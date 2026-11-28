@@ -1,6 +1,7 @@
-import type { PullUploadState } from 'main/types';
-import type { SignInState } from 'main/types';
+import type { PullUploadState, SignInState } from 'main/types';
 import { timeOfDay } from './clock';
+import { friendlyError } from './friendlyError';
+import type { BackfillFailure } from 'main/backfillFailure';
 
 /**
  * [RoomFortyRecorder] One line about this PC's last pull upload, for under
@@ -81,6 +82,24 @@ export const describeUpload = (u: PullUploadState): UploadLine => {
   }
 };
 
+/** Why the app can't talk to the guild server right now, for one line. */
+const notReadyReason = (signIn?: SignInState): string => {
+  switch (signIn?.state) {
+    case 'off':
+      return 'the guild cloud is off (Cloud settings).';
+    case 'offline':
+      return "the guild server couldn't be reached. It's tried again automatically.";
+    case 'connecting':
+      return 'the app was still connecting to the guild server.';
+    case 'refused':
+      return signIn.reason || 'the guild server refused sign-in.';
+    case 'expired':
+      return 'your Discord sign-in expired. Sign in again in Cloud settings.';
+    default:
+      return 'sign in with Discord in Cloud settings.';
+  }
+};
+
 export const describeBackfill = (
   b: { at: number; uploaded: number; files: number } | null,
 ) => {
@@ -89,6 +108,32 @@ export const describeBackfill = (
     ? `sent ${b.uploaded} missing ${b.uploaded === 1 ? 'pull' : 'pulls'}`
     : 'nothing was missing';
   return `Saved combat logs checked at ${timeOfDay(b.at)}: ${sent}.`;
+};
+
+/**
+ * One line for a failed automatic check of saved combat logs, or null.
+ * "Paused" (a pull started) never gets here: it isn't a failure.
+ */
+export const describeBackfillFailure = (
+  f: BackfillFailure | null | undefined,
+  signIn?: SignInState,
+): string | null => {
+  if (!f) return null;
+  const at = timeOfDay(f.at);
+  const n = f.count ?? 0;
+  switch (f.kind) {
+    case 'notSignedIn':
+      // The app wasn't signed in to the guild server then. Say why from the
+      // sign-in state now (a server that was down isn't "sign in").
+      return `Saved combat logs weren't checked at ${at}: ${notReadyReason(signIn)}`;
+    case 'someFailed':
+      return `Saved combat logs checked at ${at}: ${n} ${n === 1 ? 'pull' : 'pulls'} couldn't be sent. They're tried again automatically.`;
+    case 'gaveUp':
+      return `Saved combat logs checked at ${at}: ${n === 1 ? 'a log file keeps' : `${n} log files keep`} failing, so the app stopped retrying ${n === 1 ? 'it' : 'them'}.`;
+    case 'error':
+    default:
+      return `Saved combat logs weren't checked at ${at}: ${friendlyError(f.reason)}`;
+  }
 };
 
 /**
