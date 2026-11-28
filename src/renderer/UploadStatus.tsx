@@ -1,9 +1,10 @@
 import React from 'react';
 import { Button } from 'renderer/components/Button/Button';
-import type { PullUploadState } from 'main/types';
+import type { PullUploadState, SignInState } from 'main/types';
 import {
   describeBackfill,
   describeBackfillFailure,
+  describeNoPulls,
   describeUpload,
 } from './uploadLines';
 import type { BackfillFailure } from 'main/backfillFailure';
@@ -31,7 +32,17 @@ const TONES = {
   bad: 'text-error-text',
 } as const;
 
-const UploadStatus = () => {
+type Props = {
+  uploadOn?: boolean;
+  signIn?: SignInState;
+  hasLogFolder?: boolean;
+};
+
+const UploadStatus = ({
+  uploadOn = true,
+  signIn,
+  hasLogFolder = true,
+}: Props) => {
   const [state, setState] = React.useState<State | null>(null);
 
   React.useEffect(() => {
@@ -57,7 +68,12 @@ const UploadStatus = () => {
 
   const line = state?.last ? describeUpload(state.last) : null;
   const failure = state?.backfillFailure ?? null;
-  const failureLine = describeBackfillFailure(failure);
+  // A "wasn't signed in" failure is stale once the app is connected again:
+  // the next check (within half an hour, or Try now) will run.
+  const failureLine =
+    failure?.kind === 'notSignedIn' && signIn?.state === 'connected'
+      ? null
+      : describeBackfillFailure(failure, signIn);
   // A failure replaces the "checked at ..." line: that one would say "nothing
   // was missing" next to a problem.
   const backfill = failureLine
@@ -87,7 +103,7 @@ const UploadStatus = () => {
   if (!line && !backfill && !failureLine) {
     return (
       <p className="text-xs text-foreground m-0" data-state="idle">
-        No pulls sent since the app started.
+        {describeNoPulls({ uploadOn, signIn, hasLogFolder })}
       </p>
     );
   }

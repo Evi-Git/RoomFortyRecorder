@@ -48,6 +48,32 @@ describe('describeBackfillFailure', () => {
     expect(describeBackfillFailure(null)).toBeNull();
   });
 
+  it('words "not signed in" from the sign-in state now', () => {
+    const f = notSignedInFailure(at);
+    expect(describeBackfillFailure(f, { state: 'signedOut' })).toContain(
+      'sign in with Discord',
+    );
+    expect(
+      describeBackfillFailure(f, {
+        state: 'offline',
+        attempt: 2,
+        nextRetryAt: 0,
+      }),
+    ).toContain("the guild server couldn't be reached");
+    expect(describeBackfillFailure(f, { state: 'off' })).toContain(
+      'the guild cloud is off',
+    );
+    expect(describeBackfillFailure(f, { state: 'connecting' })).toContain(
+      'still connecting',
+    );
+    expect(
+      describeBackfillFailure(f, { state: 'refused', reason: 'Not a raider' }),
+    ).toContain('Not a raider');
+    expect(
+      describeBackfillFailure(f, { state: 'expired', reason: 'x' }),
+    ).toContain('sign-in expired');
+  });
+
   it('words each kind in plain English with the time', () => {
     expect(describeBackfillFailure(notSignedInFailure(at))).toBe(
       "Saved combat logs weren't checked at 3:05 PM: sign in with Discord in Cloud settings.",
