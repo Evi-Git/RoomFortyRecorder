@@ -1,3 +1,4 @@
+import { useId, type ReactNode } from 'react';
 import { reasonText } from './reason';
 
 /**
@@ -20,3 +21,13 @@ export const DisabledReason = ({
     </span>
   ) : null;
 };
+
+/**
+ * For cell renderers (plain functions, no hooks): gives the children a
+ * unique, valid id for the reason text (never built from video names).
+ */
+export const WithReasonId = ({
+  children,
+}: {
+  children: (id: string) => ReactNode;
+}) => <>{children(useId())}</>;

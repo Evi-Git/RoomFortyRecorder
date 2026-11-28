@@ -114,8 +114,24 @@ export const describeNoPulls = (i: NoPullsInput): string => {
   if (s === 'expired') {
     return 'Nothing is sent: your Discord sign-in expired. Sign in again in Cloud settings.';
   }
+  if (s === 'off') {
+    return 'Nothing is sent: the guild cloud is off (Cloud settings).';
+  }
+  if (s === 'refused') {
+    return `Nothing is sent: ${
+      i.signIn?.state === 'refused' && i.signIn.reason
+        ? i.signIn.reason
+        : 'the guild server refused sign-in.'
+    }`;
+  }
+  if (s === 'offline') {
+    return "Can't reach the guild server; pulls are sent when it's back.";
+  }
+  if (s === 'connecting') {
+    return 'Connecting to the guild server…';
+  }
   if (!i.hasLogFolder) {
-    return 'Nothing is sent: no combat log folder is set (Settings, General).';
+    return 'Nothing is sent: no combat log folder is set. Set the retail log folder above.';
   }
   return 'No boss pulls seen since the app started.';
 };

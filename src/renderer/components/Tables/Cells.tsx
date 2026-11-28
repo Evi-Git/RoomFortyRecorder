@@ -26,7 +26,7 @@ import { affixImages, specImages } from 'renderer/images';
 import { Language, Phrase } from 'localisation/phrases';
 import { Button } from '../Button/Button';
 import { Tooltip } from '../Tooltip/Tooltip';
-import { DisabledReason } from '../Tooltip/DisabledReason';
+import { DisabledReason, WithReasonId } from '../Tooltip/DisabledReason';
 import { nameAndReason } from '../Tooltip/reason';
 import { getLocalePhrase } from 'localisation/translations';
 import {
@@ -276,7 +276,6 @@ export const populateSourceCell = (
   const tooltip = disabled
     ? getLocalePhrase(language, Phrase.ClipSourceUnavailableTooltip)
     : name;
-  const reasonId = `clip-source-why-${clip.uniqueId}`;
 
   const goToSource = (e: React.MouseEvent<HTMLButtonElement>) => {
     stopPropagation(e);
@@ -284,21 +283,25 @@ export const populateSourceCell = (
   };
 
   return (
-    <Tooltip content={tooltip}>
-      <div>
-        <Button
-          variant="ghost"
-          size="xs"
-          className={rowButtonClass()}
-          {...nameAndReason(name, tooltip, reasonId)}
-          onClick={goToSource}
-          disabled={disabled}
-        >
-          <ExternalLink size={ROW_ICON_SIZE} />
-        </Button>
-        <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
-      </div>
-    </Tooltip>
+    <WithReasonId>
+      {(reasonId) => (
+        <Tooltip content={tooltip}>
+          <div>
+            <Button
+              variant="ghost"
+              size="xs"
+              className={rowButtonClass()}
+              {...nameAndReason(name, tooltip, reasonId)}
+              onClick={goToSource}
+              disabled={disabled}
+            >
+              <ExternalLink size={ROW_ICON_SIZE} />
+            </Button>
+            <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
+          </div>
+        </Tooltip>
+      )}
+    </WithReasonId>
   );
 };
 
@@ -317,7 +320,6 @@ export const populateKillVideoCell = (
   // read through aria-describedby.
   const name = getLocalePhrase(language, Phrase.KillVideoCreatorTooltip);
   let tooltip = name;
-  const reasonId = `kill-video-why-${video.uniqueId}`;
 
   if (disabled && cloud.length + disk.length > 1) {
     tooltip = getLocalePhrase(
@@ -332,25 +334,29 @@ export const populateKillVideoCell = (
   }
 
   return (
-    <Tooltip content={tooltip}>
-      <div>
-        <Button
-          variant="ghost"
-          size="xs"
-          className={rowButtonClass()}
-          {...nameAndReason(name, tooltip, reasonId)}
-          disabled={disabled}
-          onClick={(event) => {
-            stopPropagation(event);
-            setKillVideoDialogVideoTargetId(video.uniqueId);
-            setDialog(DialogType.KILL);
-          }}
-        >
-          <Clapperboard size={ROW_ICON_SIZE} />
-        </Button>
-        <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
-      </div>
-    </Tooltip>
+    <WithReasonId>
+      {(reasonId) => (
+        <Tooltip content={tooltip}>
+          <div>
+            <Button
+              variant="ghost"
+              size="xs"
+              className={rowButtonClass()}
+              {...nameAndReason(name, tooltip, reasonId)}
+              disabled={disabled}
+              onClick={(event) => {
+                stopPropagation(event);
+                setKillVideoDialogVideoTargetId(video.uniqueId);
+                setDialog(DialogType.KILL);
+              }}
+            >
+              <Clapperboard size={ROW_ICON_SIZE} />
+            </Button>
+            <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
+          </div>
+        </Tooltip>
+      )}
+    </WithReasonId>
   );
 };
 

@@ -1,4 +1,4 @@
-import type { PullUploadState } from '../../main/types';
+import type { PullUploadState, SignInState } from '../../main/types';
 import {
   describeBackfill,
   describeNoPulls,
@@ -105,6 +105,27 @@ describe('describeNoPulls', () => {
   test('falls back to the plain line', () => {
     expect(describeNoPulls({ ...ok, signIn: { state: 'connected' } })).toBe(
       'No boss pulls seen since the app started.',
+    );
+  });
+});
+
+describe('describeNoPulls: every sign-in state', () => {
+  const base = { uploadOn: true, hasLogFolder: true } as const;
+  const line = (signIn: SignInState) => describeNoPulls({ ...base, signIn });
+  test('off, refused, offline, connecting each say so', () => {
+    expect(line({ state: 'off' })).toMatch(/guild cloud is off/);
+    expect(line({ state: 'refused', reason: 'Not in the guild.' })).toContain(
+      'Not in the guild.',
+    );
+    expect(line({ state: 'refused', reason: '' })).toMatch(/refused sign-in/);
+    expect(line({ state: 'offline', attempt: 1, nextRetryAt: 0 })).toMatch(
+      /Can't reach the guild server/,
+    );
+    expect(line({ state: 'connecting' })).toMatch(/Connecting/);
+  });
+  test('the folder hint points at the field above', () => {
+    expect(describeNoPulls({ ...base, hasLogFolder: false })).toMatch(
+      /retail log folder above/,
     );
   });
 });

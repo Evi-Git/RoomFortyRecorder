@@ -207,6 +207,7 @@ const Tree = ({
   taken: Taken;
 }) => {
   const { at, cols, rows } = React.useMemo(() => gridOf(nodes), [nodes]);
+  const helpId = React.useId();
   const { groupProps, itemProps } = useRoving(
     nodes.filter((n) => at.has(n.id)).map((n) => String(n.id)),
   );
@@ -235,7 +236,8 @@ const Tree = ({
         className="relative"
         style={{ width, height }}
         role="group"
-        aria-label={`${title} talents: Tab to enter, arrow keys to move between them`}
+        aria-label={`${title} talents`}
+        aria-describedby={helpId}
         {...groupProps}
       >
         <svg className="absolute inset-0" width={width} height={height}>
@@ -261,6 +263,9 @@ const Tree = ({
               }),
           )}
         </svg>
+        <span id={helpId} className="sr-only">
+          Tab to enter, arrow keys to move between talents.
+        </span>
         {nodes.map((n) => {
           const p = at.get(n.id);
           if (!p) return null;

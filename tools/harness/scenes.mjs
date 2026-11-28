@@ -747,7 +747,7 @@ export const scenes = [
       await t.settle(1200);
       // Prints "TABSTOPS talents {...}" (fixture trees, see fixtures.mjs) and
       // tries the arrow keys inside the class tree.
-      const probe = t.page.locator('[aria-label$="Tab to enter, arrow keys to move between them"]');
+      const probe = t.page.locator('[role="group"][aria-label$=" talents"]');
       if (await probe.count()) {
         await probe.first().scrollIntoViewIfNeeded();
         const stops = await t.page.evaluate(() => ({
