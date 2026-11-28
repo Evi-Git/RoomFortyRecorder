@@ -101,9 +101,13 @@ export const pollDelay = (
 export const failureDelay = (failures: number): number | null =>
   failures > 6 ? null : Math.min(30000, 1000 * 2 ** failures);
 
-/** The failed rows, to send with Retry. */
-export const failedRows = <T extends { state: string }>(rows: T[]): T[] =>
-  rows.filter((r) => r.state === 'failed');
+/**
+ * The failed rows Retry can help (the server says `retriable: false` for a
+ * private or deleted report); a server that doesn't say counts them all.
+ */
+export const failedRows = <T extends { state: string; retriable?: boolean }>(
+  rows: T[],
+): T[] => rows.filter((r) => r.state === 'failed' && r.retriable !== false);
 
 // ---- Sorting ------------------------------------------------------------
 

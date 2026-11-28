@@ -463,23 +463,27 @@ test('a crawl that used its share does not freeze page requests (they have a big
 
 test('a fetch that never answers times out and fails instead of blocking the queue forever', async () => {
   const wcl = stubWcl({ names: ['Aa', 'Bb'], head: (vars) => (vars.code.endsWith('0000abcd') ? new Promise(() => {}) : Promise.resolve(reportAnswer(vars))) });
-  const { ask } = await makeTop(wcl, { jobTimeoutMs: 30, retryDelaysMs: [5, 5] });
+  const { ask, top } = await makeTop(wcl, { jobTimeoutMs: 30, retryDelaysMs: [5, 5], abandonMs: 40 });
   await ask('rankings', RANK);
   const a = await until(async () => { const x = await ask('rankings', RANK); return x.body.pending === 0 && x; }, 'both rows to finish');
   assert.deepEqual(a.body.rows.map((r) => r.state), ['failed', 'ready'], 'the hung one failed, the other was not blocked');
   assert.equal(a.body.rows[0].error, 'Warcraft Logs took too long to answer');
+  assert.equal(a.body.rows[0].retriable, true);
+  top.stop();
 });
 
 test('after a restart the same page asks again and the rows finish', async () => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'toplogs-'));
   const hung = stubWcl({ names: ['Aa'], head: () => new Promise(() => {}) });
-  const one = await makeTop(hung, { storage, jobTimeoutMs: 50 });
+  const one = await makeTop(hung, { storage, jobTimeoutMs: 50, abandonMs: 50 });
   const first = await one.ask('rankings', RANK);
   assert.equal(first.body.rows[0].state, 'queued');
   // "Restart": a new instance on the same storage, a working Warcraft Logs.
   const two = await makeTop(stubWcl({ names: ['Aa'] }), { storage });
   await two.ask('rankings', RANK);
   await until(async () => (await two.ask('rankings', RANK)).body.rows[0].state === 'ready', 'the row after a restart');
+  one.top.stop();
+  two.top.stop();
 });
 
 test('rankings that take too long answer 503 and finish in the background', async () => {
@@ -548,4 +552,42 @@ test('opening another spec puts its logs ahead of the one you left', async () =>
   release();
   await until(async () => (await ask('rankings', { ...RANK, specId: 72 })).body.pending === 0, 'the new spec');
   assert.deepEqual(order.slice(0, 4), ['XXXX00000', 'YYYY00000', 'YYYY00001', 'YYYY00002'], 'the page you are on first, in rank order');
+});
+
+test('a slow attempt is waited for, not run a second time beside it', async () => {
+  let answer;
+  const slow = new Promise((r) => { answer = r; });
+  let heads = 0;
+  const wcl = stubWcl({ names: ['Aa'], head: async (vars) => { heads += 1; if (heads === 1) await slow; return reportAnswer(vars); } });
+  const { ask, top } = await makeTop(wcl, { jobTimeoutMs: 30, retryDelaysMs: [10, 10], abandonMs: 60000 });
+  await ask('rankings', RANK);
+  await new Promise((done) => setTimeout(done, 250)); // the timeout and several retry delays
+  const mid = await ask('rankings', RANK);
+  assert.equal(heads, 1, 'still one call to Warcraft Logs');
+  assert.equal(mid.body.rows[0].state, 'queued');
+  answer();
+  await until(async () => (await ask('rankings', RANK)).body.rows[0].state === 'ready', 'the slow attempt to finish the row');
+  assert.equal(heads, 1, 'and never a second copy');
+  top.stop();
+});
+
+test('Retry only re-queues what failed, and rows say whether Retry can help', async () => {
+  let calls = 0;
+  const wcl = stubWcl({ names: ['Aa', 'Bb'], head: async (vars) => { calls += 1; throw new Error('Warcraft Logs query error: You do not have permission to view this report.'); } });
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'toplogs-'));
+  const r = respond();
+  const asked = [{ code: 'REPORT0000abcd', fight: 2, name: 'Aa' }, { code: 'ZZZZ99990000', fight: 1, name: 'Nobody' }];
+  const top = createTopLogs({ storage, env: {}, json: r.json, fail: r.fail, wcl, season: { zone: async () => null }, retryDelaysMs: [5], readBody: async () => ({ rows: asked }) });
+  const get = async () => {
+    await top.handle({ method: 'GET' }, {}, ['rankings'], new URL(`http://x/rankings?${new URLSearchParams(RANK)}`));
+    return { ...r.out };
+  };
+  await get();
+  const a = await until(async () => { const x = await get(); return x.body.pending === 0 && x; }, 'both rows to fail');
+  assert.equal(a.body.rows[0].retriable, false, 'a private report will not change');
+  const before = calls;
+  await top.handle({ method: 'POST' }, {}, ['retry'], new URL('http://x/retry'));
+  assert.equal(r.out.body.queued, 1, 'only the failed row; a log nobody asked about is not queued');
+  await until(async () => calls > before, 'the retried fetch');
+  top.stop();
 });

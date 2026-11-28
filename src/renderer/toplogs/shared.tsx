@@ -34,6 +34,8 @@ export type RankRow = {
    */
   state: 'ready' | 'queued' | 'waiting' | 'failed';
   error?: string;
+  /** failed rows: false when asking again can't help (private or deleted report). */
+  retriable?: boolean;
   attempt?: number;
   resumesAt?: number;
 };

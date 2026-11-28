@@ -237,17 +237,19 @@ const Lane = ({
     )}
     {row.state === 'failed' && (
       <span className="absolute inset-0 flex items-center gap-x-2 px-2 text-xs">
-        <span className="text-red-400 truncate" title={row.error}>
+        <span className="text-error-text truncate" title={row.error}>
           {row.error || "Couldn't fetch this log"}
         </span>
-        <button
-          type="button"
-          onClick={() => onRetry(row)}
-          aria-label={`Retry fetching ${row.name}'s log`}
-          className={`flex shrink-0 items-center gap-x-1 rounded px-1.5 py-0.5 text-brand hover:bg-brand/10 ${FOCUS_RING}`}
-        >
-          <RotateCcw size={11} /> Retry
-        </button>
+        {row.retriable !== false && (
+          <button
+            type="button"
+            onClick={() => onRetry(row)}
+            aria-label={`Retry fetching ${row.name}'s log`}
+            className={`flex shrink-0 items-center gap-x-1 rounded px-1.5 py-0.5 text-brand hover:bg-brand/10 ${FOCUS_RING}`}
+          >
+            <RotateCcw size={11} /> Retry
+          </button>
+        )}
       </span>
     )}
     {(row.casts ?? [])
@@ -458,14 +460,34 @@ const RankingsGrid = ({
 
   return (
     <div className="flex flex-col gap-y-3">
-      {(line || failedNote || reconnecting || stalled || retryNote) && (
-        <div
-          role="status"
-          className="flex items-center gap-x-3 flex-wrap gap-y-1 rounded-md border border-panel-line bg-panel px-3 py-2 text-xs"
-        >
-          {line && (
+      {(line ||
+        failedNote ||
+        reconnecting ||
+        stalled ||
+        retryNote ||
+        error) && (
+        <div className="flex items-center gap-x-3 flex-wrap gap-y-1 rounded-md border border-panel-line bg-panel px-3 py-2 text-xs">
+          {line && !error && (
             <span className="flex items-center gap-x-1.5 text-foreground-lighter">
-              <RefreshCw size={12} className="animate-spin" /> {line}
+              <RefreshCw
+                size={12}
+                className="animate-spin"
+                aria-hidden="true"
+              />
+              {/* Only this short summary is live, and its text changes only when the counts do. */}
+              <span aria-live="polite">{line}</span>
+            </span>
+          )}
+          {error && (
+            <span className="flex items-center gap-x-2 text-error-text">
+              Couldn&apos;t refresh the casts: {error}
+              <button
+                type="button"
+                onClick={() => askNow()}
+                className={`flex items-center gap-x-1 rounded text-brand hover:underline ${FOCUS_RING}`}
+              >
+                <RotateCcw size={11} /> Try again
+              </button>
             </span>
           )}
           {reconnecting && (
@@ -488,16 +510,18 @@ const RankingsGrid = ({
           {failedNote && (
             <span className="flex items-center gap-x-2 text-foreground-lighter">
               {failedNote}
-              <button
-                type="button"
-                onClick={() => retry(failed)}
-                className={`flex items-center gap-x-1 rounded text-brand hover:underline ${FOCUS_RING}`}
-              >
-                <RotateCcw size={11} /> Retry failed
-              </button>
+              {failed.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => retry(failed)}
+                  className={`flex items-center gap-x-1 rounded text-brand hover:underline ${FOCUS_RING}`}
+                >
+                  <RotateCcw size={11} /> Retry failed
+                </button>
+              )}
             </span>
           )}
-          {retryNote && <span className="text-red-400">{retryNote}</span>}
+          {retryNote && <span className="text-error-text">{retryNote}</span>}
         </div>
       )}
       <div className="flex items-center gap-x-2 flex-wrap gap-y-1 text-xs">
@@ -844,7 +868,7 @@ const TopLogsPage = ({
         </div>
         <div className="flex-1 overflow-y-auto p-4">
           {infoError && (
-            <p className="text-sm text-red-400">
+            <p className="text-sm text-error-text">
               {/Unknown API route/.test(infoError)
                 ? 'Top logs need the 1.9.96 guild server: run update-server.cmd.'
                 : infoError}

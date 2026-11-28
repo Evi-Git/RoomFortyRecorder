@@ -280,6 +280,9 @@ export const createTopLogs = ({
   // Tests shorten these.
   retryDelaysMs = [15000, 90000],
   jobTimeoutMs = 4 * 60 * 1000,
+  // How long a timed-out attempt that never settles is waited for (after it
+  // was told to stop) before the job is given up on.
+  abandonMs = 10 * 60 * 1000,
   rankingsWaitMs = 40000,
   trialWaitMs = 8000,
 }) => {
@@ -563,6 +566,7 @@ export const createTopLogs = ({
   const failed = new Map(); // key -> { at, error, detail, attempts }
   let working = false;
   let pumpTimer = null;
+  let stopped = false;
 
   /** The promise's value, or undefined after `ms` (the timer is cleared). */
   const raceFor = async (promise, ms) => {
@@ -572,16 +576,6 @@ export const createTopLogs = ({
     } finally {
       clearTimeout(timer);
     }
-  };
-
-  const withTimeout = (promise, ms) => {
-    let timer;
-    return Promise.race([
-      promise,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Timed out')), ms);
-      }),
-    ]).finally(() => clearTimeout(timer));
   };
 
   /** The next job that may run now, or when to look again. */
@@ -608,13 +602,86 @@ export const createTopLogs = ({
   };
 
   const finish = (job, result) => {
+    clearTimeout(job.abandonTimer);
     queued.delete(job.key);
     jobsByKey.delete(job.key);
     job.resolve(result);
   };
 
+  /** An attempt ended (answered or threw): done, or retry, or failed. */
+  const settleJob = (job, error, result) => {
+    clearTimeout(job.abandonTimer);
+    job.inflight = false;
+    job.running = false;
+    if (!error) {
+      failed.delete(job.key);
+      finish(job, result);
+      return;
+    }
+    // An attempt we told to stop after its time ran out says "Stopped".
+    const err = job.timedOut && error.message === 'Stopped' ? new Error('Timed out') : error;
+    const info = explainError(err);
+    job.attempts += 1;
+    if (info.retriable && job.attempts < MAX_ATTEMPTS && !stopped) {
+      job.notBefore = Date.now() + retryDelaysMs[Math.min(job.attempts - 1, retryDelaysMs.length - 1)];
+      log(`${job.key}: ${err.message}; trying again (${job.attempts + 1} of ${MAX_ATTEMPTS}).`);
+      (job.first ? urgent : background).push(job);
+      pump();
+    } else {
+      failed.set(job.key, { at: Date.now(), error: info.reason, detail: err.message, attempts: job.attempts, retriable: info.retriable });
+      if (err.message !== 'Stopped') log(`${job.key}: ${err.message}`);
+      finish(job, null);
+    }
+  };
+
+  /**
+   * One attempt. It gets a handle of its own so it can be told to stop. Only
+   * one attempt per job is ever in flight: a slow one is waited for, not
+   * run a second time beside it.
+   */
+  const startAttempt = (job) => {
+    job.running = true;
+    job.inflight = true;
+    job.timedOut = false;
+    const share = job.client.budget?.().share;
+    const handle = job.client.forConsumer
+      ? job.client.forConsumer({ log, ...(share ? { budgetShare: share } : {}) })
+      : job.client;
+    job.handle = handle;
+    const attempt = (job.attemptNo = (job.attemptNo || 0) + 1);
+    return new Promise((done) => {
+      Promise.resolve()
+        .then(() => job.run(handle))
+        .then(
+          (result) => {
+            if (job.attemptNo === attempt && job.inflight) settleJob(job, null, result);
+            done();
+          },
+          (error) => {
+            if (job.attemptNo === attempt && job.inflight) settleJob(job, error);
+            done();
+          },
+        );
+    });
+  };
+
+  /** The attempt ran out of time and is still going. */
+  const onSlow = (job) => {
+    const budget = job.client.budget?.();
+    // Paused by the hourly limit, not stuck: it goes on by itself at the reset.
+    if (budget?.exhausted) return;
+    job.timedOut = true;
+    job.handle?.stop?.();
+    // If it still doesn't settle, give up on it (a late answer is ignored).
+    job.abandonTimer = setTimeout(() => {
+      if (!job.inflight) return;
+      job.attemptNo += 1;
+      settleJob(job, new Error('Timed out'));
+    }, abandonMs);
+  };
+
   const pump = async () => {
-    if (working) return;
+    if (working || stopped) return;
     working = true;
     clearTimeout(pumpTimer);
     try {
@@ -625,36 +692,14 @@ export const createTopLogs = ({
           // minute, the hour's numbers move).
           if (Number.isFinite(wakeAt)) {
             pumpTimer = setTimeout(pump, Math.min(60000, Math.max(50, wakeAt - Date.now())));
+            pumpTimer.unref?.();
           }
           break;
         }
-        job.running = true;
-        try {
-          // eslint-disable-next-line no-await-in-loop
-          const result = await withTimeout(job.run(job.client), jobTimeoutMs);
-          failed.delete(job.key);
-          finish(job, result);
-        } catch (error) {
-          job.running = false;
-          const budget = job.client.budget?.();
-          if (error.message === 'Timed out' && budget?.exhausted) {
-            // It sat in the hourly-limit pause, not stuck: go again at reset.
-            job.notBefore = budget.resumesAt || Date.now() + 60000;
-            (job.first ? urgent : background).push(job);
-          } else {
-            const info = explainError(error);
-            job.attempts += 1;
-            if (info.retriable && job.attempts < MAX_ATTEMPTS) {
-              job.notBefore = Date.now() + retryDelaysMs[Math.min(job.attempts - 1, retryDelaysMs.length - 1)];
-              log(`${job.key}: ${error.message}; trying again (${job.attempts + 1} of ${MAX_ATTEMPTS}).`);
-              (job.first ? urgent : background).push(job);
-            } else {
-              failed.set(job.key, { at: Date.now(), error: info.reason, detail: error.message, attempts: job.attempts });
-              if (error.message !== 'Stopped') log(`${job.key}: ${error.message}`);
-              finish(job, null);
-            }
-          }
-        }
+        const attempt = startAttempt(job);
+        // eslint-disable-next-line no-await-in-loop
+        await raceFor(attempt, jobTimeoutMs);
+        if (job.inflight) onSlow(job);
       }
     } finally {
       working = false;
@@ -785,7 +830,7 @@ export const createTopLogs = ({
     if (track) return { ...row, casts: track.casts, phases: track.phases, names: track.names || null, state: 'ready' };
     const key = trackKey(row);
     const error = recentlyFailed(key);
-    if (error) return { ...row, casts: null, state: 'failed', error, attempts: failed.get(key).attempts };
+    if (error) return { ...row, casts: null, state: 'failed', error, attempts: failed.get(key).attempts, retriable: failed.get(key).retriable !== false };
     return { ...row, casts: null, state: 'queued' };
   };
   /** Adds the job's progress to a row that is still being fetched. */
@@ -805,7 +850,8 @@ export const createTopLogs = ({
       const name = String(r?.name || '');
       if (!SAFE_CODE.test(code) || !(fight > 0) || !SAFE_NAME.test(name)) return;
       const key = trackKey({ code, fight, name });
-      if (jobsByKey.has(key)) return;
+      // Only what actually failed: Retry is not a way to queue anything.
+      if (jobsByKey.has(key) || !failed.has(key)) return;
       failed.delete(key);
       enqueue(key, (c) => fetchTrack(code, fight, name, {}, c), { client: wclNow });
       keys.push(key);
@@ -954,5 +1000,16 @@ export const createTopLogs = ({
     return fail(res, 404, 'Unknown API route');
   };
 
-  return { handle, start, crawl, status, enabled };
+  /** Stops the timers (shutdown, tests). Queued work is dropped; the next page request would queue it again. */
+  const stop = () => {
+    stopped = true;
+    clearTimeout(pumpTimer);
+    clearInterval(timer);
+    [...jobsByKey.values()].forEach((job) => {
+      clearTimeout(job.abandonTimer);
+      job.handle?.stop?.();
+    });
+  };
+
+  return { handle, start, stop, crawl, status, enabled };
 };
