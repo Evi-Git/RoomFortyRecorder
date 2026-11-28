@@ -68,12 +68,20 @@ const UploadStatus = () => {
   const [waitingOn, setWaitingOn] = React.useState<State | null | undefined>(
     undefined,
   );
+  const tryTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => () => {
+      if (tryTimer.current) clearTimeout(tryTimer.current);
+    },
+    [],
+  );
   const trying = waitingOn !== undefined && waitingOn === state;
 
   const tryNow = () => {
     setWaitingOn(state);
+    if (tryTimer.current) clearTimeout(tryTimer.current);
     ipc.invoke('pullDesk', [{ action: 'backfillNow' }]).catch(() => {});
-    setTimeout(() => setWaitingOn(undefined), 15000);
+    tryTimer.current = setTimeout(() => setWaitingOn(undefined), 15000);
   };
 
   if (!line && !backfill && !failureLine) {

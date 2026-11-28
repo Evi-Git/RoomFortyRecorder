@@ -396,7 +396,8 @@ export default class PullDesk {
       })
       .catch((error) =>
         console.warn('[PullDesk] Automatic backfill failed', String(error)),
-      );
+      )
+      .finally(() => send('pullDeskUploadState', this.uploadState()));
   }
 
   /** Raw combat log line from the retail log watcher. */

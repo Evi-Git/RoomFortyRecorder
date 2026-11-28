@@ -89,6 +89,9 @@ export default class CombatLogWatcher extends EventEmitter {
   /** How many re-watch attempts have failed since the watcher last worked. */
   private rewatchAttempts = 0;
 
+  /** Startup offsets were taken (the folder existed at watch() time). */
+  private seeded = false;
+
   /** True between WATCHER_DOWN and WATCHER_UP. */
   private down = false;
 
@@ -114,6 +117,7 @@ export default class CombatLogWatcher extends EventEmitter {
     this.stopped = false;
     try {
       await this.getLogDirectoryState();
+      this.seeded = true;
       this.startWatcher();
     } catch (e) {
       // e.g. the folder doesn't exist yet: keep trying rather than throwing.
@@ -237,6 +241,14 @@ export default class CombatLogWatcher extends EventEmitter {
 
   private async rewatch() {
     if (this.stopped) return;
+    const seededNow = !this.seeded;
+    if (!this.seeded) {
+      // The folder was missing at startup: files already in it are old, so
+      // take their sizes as startup would (never replay them from byte 0).
+      await this.getLogDirectoryState();
+      this.seeded = true;
+      if (this.stopped) return;
+    }
     this.startWatcher();
     // startWatcher can succeed on a folder that is already gone again; the
     // watcher's own error event then brings us back here.
@@ -246,6 +258,7 @@ export default class CombatLogWatcher extends EventEmitter {
       console.info('[CombatLogWatcher] Watching the folder again');
       this.emit('WARCRAFT_RECORDER_WATCHER_UP');
     }
+    if (seededNow) return;
     await this.catchUp();
   }
 

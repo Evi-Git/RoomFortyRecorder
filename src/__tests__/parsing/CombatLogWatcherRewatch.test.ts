@@ -178,3 +178,26 @@ describe('CombatLogWatcher folder watcher errors', () => {
     fs.mkdirSync(dir);
   });
 });
+
+describe('CombatLogWatcher missing folder at startup', () => {
+  it('does not replay files that already exist when the folder shows up', async () => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    (fs.watch as jest.Mock).mockImplementationOnce(() => {
+      throw new Error('ENOENT');
+    });
+    const w = new CombatLogWatcher(dir);
+    const lines: string[] = [];
+    w.lineTap = (l) => lines.push(l);
+    await w.watch();
+    // The folder appears with an old log in it.
+    fs.mkdirSync(dir);
+    fs.writeFileSync(
+      path.join(dir, FILE),
+      '8/3 22:09:58.548  ENCOUNTER_START,9999,"Old",16,21,2481\n',
+    );
+    await jest.advanceTimersByTimeAsync(2000);
+    await flush();
+    await w.unwatch();
+    expect(lines).toEqual([]);
+  });
+});

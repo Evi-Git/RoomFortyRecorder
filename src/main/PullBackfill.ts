@@ -479,11 +479,22 @@ export default class PullBackfill {
     }
 
     const now = Date.now();
-    const files = (await this.listLogs()).filter(
-      (f) =>
-        now - f.modified < AUTO_MAX_AGE_MS && now - f.modified > AUTO_QUIET_MS,
-    );
-    const done = await this.readDone();
+    let files: LogFile[];
+    let done: Done;
+    try {
+      files = (await this.listLogs()).filter(
+        (f) =>
+          now - f.modified < AUTO_MAX_AGE_MS &&
+          now - f.modified > AUTO_QUIET_MS,
+      );
+      done = await this.readDone();
+    } catch (error) {
+      // No log folder set, or it can't be read: say so instead of rejecting.
+      const reason = String((error as Error)?.message || error);
+      console.warn('[PullBackfill] Could not list saved logs', reason);
+      this.lastFailure = { kind: 'error', at: Date.now(), reason };
+      return;
+    }
     const todo = files.filter((f) => done[f.name] !== doneKey(f));
     if (!todo.length) {
       this.lastFailure = failureAfterIdleRun(this.lastFailure);
