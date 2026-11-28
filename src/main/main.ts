@@ -268,6 +268,20 @@ const createWindow = async () => {
     }
   });
 
+  // [RoomFortyRecorder] The renderer's console doesn't reach the log file; a
+  // load the Content-Security-Policy blocked is reported by the renderer as
+  // "[CSP] blocked <directive> <uri>". Chromium's own "Refused to ..." line
+  // says the same, so only ours is forwarded, once per directive+URI per
+  // session (a repeating blocked icon must not flood the log).
+  const loggedCsp = new Set<string>();
+  window.webContents.on('console-message', (event) => {
+    if (!event.message.startsWith('[CSP]') || loggedCsp.has(event.message)) {
+      return;
+    }
+    loggedCsp.add(event.message);
+    console.warn('[Renderer]', event.message);
+  });
+
   // Prevent Windows from opening the native window menu on draggable regions.
   window.on('system-context-menu', (event) => event.preventDefault());
 
