@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.169] - Unreleased
+**Needs the guild server update (`update-server.cmd`)** for the Top logs fixes. The app still works with the older server until then (Top logs just can't retry).
+### Fixed
+- **Top logs no longer leaves rows stuck on "Fetching casts…".** Every log now ends as done or failed within a bounded time. A failed fetch is tried again up to three times, then says why (report private or deleted, Warcraft Logs too slow, hourly limit). The casts you open on the page are fetched ahead of the daily rankings crawl, the newest page you opened goes first, and the page keeps asking if the guild server restarts or is slow instead of giving up.
+- **The recorder recovers if the combat log folder disappears** or a network drive drops; before, it silently stopped hearing new pulls until the app restarted. It keeps trying until the folder is back, and it doesn't replay old logs when the folder shows up late.
+- **Checking saved combat logs no longer freezes the app for long stretches.** It waits until you're not recording, uploading or live, and gives way to everything else while it reads (the longest pause on a 300 MB log went from about 0.2 s to under 0.05 s).
+- **The Logs Casts table shows one sort arrow** instead of two.
+- **The Journal lists difficulties as Mythic, Heroic, Normal, LFR**, like the rest of the app.
+- **Time trial cast labels no longer print on top of each other** when casts are close together. Hover a cast for its time.
+### Changed
+- **Failures you used to miss are now shown:**
+  - If a spell timeline can't be uploaded, you're told. The video is still up, and Try again sends just the timeline.
+  - If the automatic check of your saved combat logs fails, Send my logs says why (for example the guild server couldn't be reached) and has a Try now button.
+  - Under Send my logs, "No pulls sent" now says why: Send my logs is off, you're signed out, your sign-in expired, the guild cloud is off, the guild server can't be reached, or no combat log folder is set.
+  - Failed update checks and downloads are retried automatically (after 2, 10 and 30 minutes), and the update card says when.
+- **Top logs shows its progress.** A line above the list says how many logs are still coming ("Fetching casts for 4 more of 12 logs…"); when Warcraft Logs' hourly limit pauses the work, it says when it goes on. Failed rows have Retry (hidden when retrying can't help), and there's a Retry failed button. The pull desk always keeps 5% of the Warcraft Logs hourly points ahead of Top logs page requests; the daily crawl still stops at 85%.
+- **The Top logs list can be sorted** by rank, player, item level, date, DPS or HPS, and time (rank stays the default). Each row has one main button, Race me; Open log is a small icon button.
+- **The Analyze widget builder says what to pick** when Add widget is greyed out.
+- **Keyboard and screen readers:** talent trees and the Buffs/Debuffs uptime bars are one Tab stop each (arrow keys move inside, Home and End jump, Tab leaves). Buttons are announced by what they do ("Delete", "Lock", "Download"), with any "you don't have permission" reason read as a description. The Time trial timeline's rows are readable by screen readers.
+- **Extra protection: the app's page now has a strict Content-Security-Policy.** Anything it blocks is written to the app log as `[CSP] blocked`.
+
 ## [1.9.168] - Unreleased
 **Needs the guild server update (`update-server.cmd`).** Update the app too: an older app's Stop sharing button doesn't say that it now also stops clips.
 ### Changed
