@@ -19,9 +19,33 @@ const HEALER_SPECS = new Set([65, 105, 264, 270, 256, 257, 1468, 1473]);
 
 // Warrior (Arms) cooldowns; other specs reuse them (made-up names below).
 const COOLDOWNS = [
-  { spellId: 107574, name: 'Fixture Avatar', share: 0.96, medianGap: 90, medianCasts: 3, medianFirst: 2, cooldown: 90 },
-  { spellId: 227847, name: 'Fixture Bladestorm', share: 0.88, medianGap: 90, medianCasts: 3, medianFirst: 12, cooldown: 90 },
-  { spellId: 262161, name: 'Fixture Warbreaker', share: 0.74, medianGap: 45, medianCasts: 6, medianFirst: 6, cooldown: 45 },
+  {
+    spellId: 107574,
+    name: 'Fixture Avatar',
+    share: 0.96,
+    medianGap: 90,
+    medianCasts: 3,
+    medianFirst: 2,
+    cooldown: 90,
+  },
+  {
+    spellId: 227847,
+    name: 'Fixture Bladestorm',
+    share: 0.88,
+    medianGap: 90,
+    medianCasts: 3,
+    medianFirst: 12,
+    cooldown: 90,
+  },
+  {
+    spellId: 262161,
+    name: 'Fixture Warbreaker',
+    share: 0.74,
+    medianGap: 45,
+    medianCasts: 6,
+    medianFirst: 6,
+    cooldown: 45,
+  },
 ];
 const SPELL_NAMES = {
   107574: 'Fixture Avatar',
@@ -34,7 +58,11 @@ const SPELL_NAMES = {
 const castsFor = (rand, duration) => {
   const out = [];
   for (const c of COOLDOWNS) {
-    for (let t = c.medianFirst + rand() * 4; t < duration; t += c.medianGap + rand() * 6) {
+    for (
+      let t = c.medianFirst + rand() * 4;
+      t < duration;
+      t += c.medianGap + rand() * 6
+    ) {
       out.push([Math.round(t * 10) / 10, c.spellId]);
     }
   }
@@ -49,28 +77,74 @@ const topLogs = () => ({
   status: { running: false, done: 0, total: 0 },
 });
 
+// Top logs states (1.9.169), by what the scene picks: region US has casts
+// still coming (some on a second try), EU is paused by the hourly limit,
+// Heroic has logs that failed until Retry is pressed; anything else is done.
+let topRetried = false;
+const RESUMES_AT = Date.UTC(2026, 10, 15, 4, 40, 0);
 const topRankings = (req) => {
   const specId = Number(req.specId);
   const metric = HEALER_SPECS.has(specId) ? 'hps' : 'dps';
   const rand = rng(Number(req.encounterId) * 31 + specId);
+  const mode =
+    req.region === 'US'
+      ? 'coming'
+      : req.region === 'EU'
+        ? 'paused'
+        : Number(req.difficultyId) === 15 && !topRetried
+          ? 'failed'
+          : 'done';
+  const FAILS = [
+    'The report is private or was deleted',
+    'Warcraft Logs took too long to answer',
+    'Warcraft Logs returned an error',
+  ];
   const rows = Array.from({ length: 25 }, (_, i) => {
     const duration = 262 + Math.round(rand() * 70);
+    const ready =
+      mode === 'done' ||
+      (mode === 'coming' && i < 11) ||
+      (mode === 'paused' && i < 6) ||
+      (mode === 'failed' && i < 20);
+    const state = ready
+      ? 'ready'
+      : mode === 'failed'
+        ? 'failed'
+        : mode === 'paused'
+          ? 'waiting'
+          : 'queued';
+    const casts = castsFor(rand, duration);
     return {
       rank: i + 1,
       name: `Fixture Player ${String(i + 1).padStart(2, '0')}`,
       server: 'Fixture-Realm',
       region: i % 2 ? 'EU' : 'US',
       guild: i % 3 ? 'Fixture Guild' : `Fixture Guild ${i}`,
-      amount: Math.round((metric === 'hps' ? 410000 : 640000) * (1 - i * 0.006)),
+      amount: Math.round(
+        (metric === 'hps' ? 410000 : 640000) * (1 - i * 0.006),
+      ),
       duration,
       ilvl: 281 + (i % 4),
+      startTime: Date.UTC(2026, 10, 3 + ((i * 7) % 11), 20, 15, 0),
       code: `FixtureCode${String(i + 1).padStart(2, '0')}`,
       fight: 1 + (i % 9),
-      casts: castsFor(rand, duration),
-      phases: [[0, 1], [Math.round(duration * 0.35), 2], [Math.round(duration * 0.7), 3]],
-      state: 'ready',
+      casts: ready ? casts : null,
+      phases: ready
+        ? [
+            [0, 1],
+            [Math.round(duration * 0.35), 2],
+            [Math.round(duration * 0.7), 3],
+          ]
+        : undefined,
+      state,
+      ...(state === 'failed'
+        ? { error: FAILS[i % 3], retriable: i % 3 !== 0 }
+        : {}),
+      ...(state === 'queued' && i >= 11 && i < 13 ? { attempt: 2 } : {}),
+      ...(state === 'waiting' ? { resumesAt: RESUMES_AT } : {}),
     };
   });
+  const count = (state) => rows.filter((r) => r.state === state).length;
   return {
     encounterId: Number(req.encounterId),
     difficultyId: Number(req.difficultyId),
@@ -79,7 +153,18 @@ const topRankings = (req) => {
     region: req.region || 'world',
     at: Date.UTC(2026, 10, 14, 5, 0, 0),
     rows,
-    pending: 0,
+    pending: count('queued') + count('waiting'),
+    progress: {
+      total: rows.length,
+      ready: count('ready'),
+      queued: count('queued'),
+      waiting: count('waiting'),
+      failed: count('failed'),
+      retrying: rows.filter((r) => r.attempt > 1).length,
+    },
+    waiting: count('waiting')
+      ? { resumesAt: RESUMES_AT, reason: 'Warcraft Logs hourly limit' }
+      : null,
     cooldowns: COOLDOWNS,
   };
 };
@@ -102,16 +187,37 @@ const topTrial = (req) => {
       duration,
       amounts,
       casts: castsFor(rand, duration),
-      phases: [[0, 1], [98, 2], [196, 3]],
-      phaseNames: { 1: 'Fixture Stage One', 2: 'Fixture Stage Two', 3: 'Fixture Stage Three' },
+      phases: [
+        [0, 1],
+        [98, 2],
+        [196, 3],
+      ],
+      phaseNames: {
+        1: 'Fixture Stage One',
+        2: 'Fixture Stage Two',
+        3: 'Fixture Stage Three',
+      },
       names: SPELL_NAMES,
-      enemy: [[20, 1302319], [75, 1304424], [140, 1302319], [210, 1304424]],
+      enemy: [
+        [20, 1302319],
+        [75, 1304424],
+        [140, 1302319],
+        [210, 1304424],
+      ],
     },
   };
 };
 
 // ---- Journal ---------------------------------------------------------------
-const ability = (id, title, spellId, text, tags = []) => ({ id, title, text, spellId, tags, depth: 2, children: [] });
+const ability = (id, title, spellId, text, tags = []) => ({
+  id,
+  title,
+  text,
+  spellId,
+  tags,
+  depth: 2,
+  children: [],
+});
 const FIXTURE_JOURNAL = (name) => ({
   journalId: 999001,
   name,
@@ -143,16 +249,40 @@ const FIXTURE_JOURNAL = (name) => ({
   ],
 });
 const FIXTURE_SPELLS = {
-  1302319: { name: 'Fixture Venom Spray', text: 'Sprays venom at random raiders for moderate Nature damage. (Fixture text.)', icon: 'inv_misc_questionmark' },
-  1304424: { name: 'Fixture Extinguish', text: 'Deals heavy damage to the whole raid. (Fixture text.)', icon: 'inv_misc_questionmark' },
-  1302727: { name: 'Fixture Nightfall', text: 'Darkness falls over the room. (Fixture text.)', icon: 'inv_misc_questionmark' },
+  1302319: {
+    name: 'Fixture Venom Spray',
+    text: 'Sprays venom at random raiders for moderate Nature damage. (Fixture text.)',
+    icon: 'inv_misc_questionmark',
+  },
+  1304424: {
+    name: 'Fixture Extinguish',
+    text: 'Deals heavy damage to the whole raid. (Fixture text.)',
+    icon: 'inv_misc_questionmark',
+  },
+  1302727: {
+    name: 'Fixture Nightfall',
+    text: 'Darkness falls over the room. (Fixture text.)',
+    icon: 'inv_misc_questionmark',
+  },
 };
 
 // ---- Talent tree (Logs page, damage prevented) -----------------------------
 const talentTree = (req) => ({
   specId: Number(req.specId),
   nodes: {
-    1001: [{ rank: 1, options: [{ entryId: 2001, spellId: 990001, name: 'Fixture Resilience', text: 'Reduces damage taken by 3%. (Fixture text.)' }] }],
+    1001: [
+      {
+        rank: 1,
+        options: [
+          {
+            entryId: 2001,
+            spellId: 990001,
+            name: 'Fixture Resilience',
+            text: 'Reduces damage taken by 3%. (Fixture text.)',
+          },
+        ],
+      },
+    ],
   },
   // A made-up 5 x 4 class tree and 3 x 3 spec tree (node 1001 is the one
   // with a damage reduction, above); only the layout matters here.
@@ -197,7 +327,9 @@ const watched = (state) => {
     pulls: 9,
     nights: 3,
     best: kill ? 0 : 12,
-    kill: kill ? { pull: 9, at: Date.UTC(2026, 9, 22, 0, 30, 0), night: '2026-10-22' } : null,
+    kill: kill
+      ? { pull: 9, at: Date.UTC(2026, 9, 22, 0, 30, 0), night: '2026-10-22' }
+      : null,
     series: series(kill),
   });
   return {
@@ -215,7 +347,10 @@ const watched = (state) => {
           realm: 'Fixture-Realm',
           region: 'US',
           updatedAt: Date.UTC(2026, 10, 14, 5, 0, 0),
-          bosses: { 3492: boss(3492, "Ula'tek", true), 3513: boss(3513, "Kith'ix", false) },
+          bosses: {
+            3492: boss(3492, "Ula'tek", true),
+            3513: boss(3513, "Kith'ix", false),
+          },
         },
       ],
     },
@@ -225,9 +360,14 @@ const watched = (state) => {
 export const fixtureAnswer = async (request, real) => {
   switch (request?.action) {
     case 'topLogs':
+      // A fresh visit to the page: Retry has not been pressed yet.
+      topRetried = false;
       return { ok: true, data: topLogs() };
     case 'topRankings':
       return { ok: true, data: topRankings(request) };
+    case 'topRetry':
+      topRetried = true;
+      return { ok: true, data: { queued: request.rows?.length ?? 0 } };
     case 'topTrial':
       return { ok: true, data: topTrial(request) };
     case 'talentTree':
@@ -250,8 +390,14 @@ export const fixtureAnswer = async (request, real) => {
     case 'spellNames': {
       const r = await real(request);
       const names = {};
-      for (const id of request.ids ?? []) if (SPELL_NAMES[id]) names[id] = SPELL_NAMES[id];
-      return r.ok ? { ok: true, data: { ...r.data, names: { ...names, ...(r.data.names ?? {}) } } } : { ok: true, data: { names } };
+      for (const id of request.ids ?? [])
+        if (SPELL_NAMES[id]) names[id] = SPELL_NAMES[id];
+      return r.ok
+        ? {
+            ok: true,
+            data: { ...r.data, names: { ...names, ...(r.data.names ?? {}) } },
+          }
+        : { ok: true, data: { names } };
     }
     case 'watcher': {
       const r = await real(request);
