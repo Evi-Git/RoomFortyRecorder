@@ -113,6 +113,7 @@ const RecorderPreview = (props: {
       // off and not consuming GPU resources rather than just hidden from view.
       disablePreview();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only, on purpose: setup and cleanup must be the same render's closures (they share that render's resizeObserver variable), and the boxes are read from the backend once here
   }, []);
 
   useEffect(() => {
@@ -130,6 +131,7 @@ const RecorderPreview = (props: {
 
   useEffect(() => {
     configureDraggableBoxes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- configureDraggableBoxes reads only config.chatOverlayEnabled, which is already a dependency
   }, [snapEnabled, config.chatOverlayEnabled]);
 
   // The display maintains the canvas ratio, so it is either X limited,
@@ -237,18 +239,26 @@ const RecorderPreview = (props: {
     }
   };
 
+  // The listener is registered once and always runs the latest
+  // configureDraggableBoxes (it reads config.chatOverlayEnabled).
+  const latestConfigureBoxes = useRef(configureDraggableBoxes);
   useEffect(() => {
-    ipc.on('redrawPreview', configureDraggableBoxes);
+    latestConfigureBoxes.current = configureDraggableBoxes;
+  });
+
+  useEffect(() => {
+    ipc.on('redrawPreview', () => latestConfigureBoxes.current());
 
     return () => {
       ipc.removeAllListeners('redrawPreview');
     };
-  }, [configureDraggableBoxes]);
+  }, []);
 
   useEffect(() => {
     if (initialRender.current) return;
     // If the crop sliders change we need to redraw.
     configureDraggableBoxes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- redraw only when the crop sliders move; a change of config.chatOverlayEnabled is redrawn by the effect above
   }, [config.chatOverlayCropX, config.chatOverlayCropY]);
 
   useEffect(() => {
@@ -326,20 +336,17 @@ const RecorderPreview = (props: {
     });
   };
 
-  const onMouseMove = useCallback(
-    (event: MouseEvent) => {
-      if (draggingOverlay.current === SceneInteraction.MOVE) {
-        onSourceMove(event, SceneItem.OVERLAY);
-      } else if (draggingGame.current === SceneInteraction.MOVE) {
-        onSourceMove(event, SceneItem.GAME);
-      } else if (draggingGame.current === SceneInteraction.SCALE) {
-        onSourceScale(event, SceneItem.GAME);
-      } else if (draggingOverlay.current === SceneInteraction.SCALE) {
-        onSourceScale(event, SceneItem.OVERLAY);
-      }
-    },
-    [onSourceMove],
-  );
+  const onMouseMove = (event: MouseEvent) => {
+    if (draggingOverlay.current === SceneInteraction.MOVE) {
+      onSourceMove(event, SceneItem.OVERLAY);
+    } else if (draggingGame.current === SceneInteraction.MOVE) {
+      onSourceMove(event, SceneItem.GAME);
+    } else if (draggingGame.current === SceneInteraction.SCALE) {
+      onSourceScale(event, SceneItem.GAME);
+    } else if (draggingOverlay.current === SceneInteraction.SCALE) {
+      onSourceScale(event, SceneItem.OVERLAY);
+    }
+  };
 
   const onMouseUp = () => {
     draggingGame.current = SceneInteraction.NONE;
@@ -363,19 +370,29 @@ const RecorderPreview = (props: {
     [],
   );
 
+  // onSourceMove reads the snap state and preview size of the latest render,
+  // so the document listeners below call the latest handlers through a ref.
+  const latestMouse = useRef({ onMouseMove, onMouseUp });
   useEffect(() => {
+    latestMouse.current = { onMouseMove, onMouseUp };
+  });
+
+  useEffect(() => {
+    const move = (event: MouseEvent) => latestMouse.current.onMouseMove(event);
+    const up = () => latestMouse.current.onMouseUp();
+
     // Listen on the document for mouse events other than mousedown,
     // so that if the cursor goes outwith the draggable area, we can
     // still capture the events.
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
 
     return () => {
       // Remove the mouse event listeners.
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
     };
-  }, [onMouseMove, onMouseUp]);
+  }, []);
 
   const cleanupResizeObserver = () => {
     if (resizeObserver !== undefined) {
