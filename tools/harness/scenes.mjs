@@ -953,6 +953,22 @@ export const scenes = [
     },
   },
   {
+    name: 'toplogs-waiting-member',
+    shows: 'Top logs, EU Heroic (scrolled to the end): the member\'s own hourly Top logs limit is used up (more at ...)',
+    steps: async (t) => {
+      await t.nav('Top logs');
+      await t.settle(800);
+      await t.page.getByRole('button', { name: 'Heroic', exact: true }).click();
+      await t.page.getByRole('button', { name: 'EU', exact: true }).click();
+      await t.page.getByText(/Your hourly Top logs limit is used up/).first().waitFor({ timeout: 10000 });
+      await t.settle(800);
+      await t.page.evaluate(() => {
+        document.querySelectorAll('.overflow-y-auto').forEach((e) => { e.scrollTop = e.scrollHeight; });
+      });
+      await t.settle(300);
+    },
+  },
+  {
     name: 'toplogs-failed',
     shows: 'Top logs, Heroic: logs that failed, each with its reason and Retry; Retry failed above',
     steps: async (t) => {

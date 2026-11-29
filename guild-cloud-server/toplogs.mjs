@@ -21,6 +21,8 @@
 //                      casts (queued when missing), derived cooldowns. A row
 //                      is ready, queued, waiting (the hourly limit; resumesAt)
 //                      or failed (error says why); `progress` counts them
+//                      A row over the caller's hourly allowance (below) is
+//                      waiting with `limit: 'member'` and `resumesAt`
 //   POST retry         {rows:[{code,fight,name}]}: ask again for failed rows
 //   GET  trial         ?code&fight&name: one player's track (casts + amounts)
 //   POST crawl         officers: crawl rankings now
@@ -31,6 +33,11 @@
 //   GUILD_CLOUD_TOPLOGS_DIFFICULTIES  default "mythic,heroic"
 //   GUILD_CLOUD_TOPLOGS_REGIONS       default "world" (e.g. "world,US,EU")
 //   GUILD_CLOUD_TOPLOGS_HOUR          daily crawl hour, server time (default 5)
+//   GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES  new Warcraft Logs fetches a non-officer may
+//                                     start per rolling hour (default 150; 0 = no limit)
+//   GUILD_CLOUD_TOPLOGS_TRACK_DAYS    track files not in today's rankings and untouched
+//                                     for this many days are deleted (default 30;
+//                                     0 or "off" = keep for good)
 
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -267,6 +274,91 @@ export const explainError = (error) => {
   return { reason: 'Warcraft Logs returned an error', retriable: true };
 };
 
+/**
+ * A small least-recently-used map: `get` and `set` move a key to the front,
+ * and `set` drops the oldest keys beyond `max`. No dependency, no timers.
+ * @template K, V
+ * @param {number} max
+ */
+export const createLru = (max) => {
+  const map = new Map();
+  const limit = Math.max(1, Math.floor(max) || 1);
+  return {
+    get(key) {
+      if (!map.has(key)) return undefined;
+      const value = map.get(key);
+      map.delete(key);
+      map.set(key, value);
+      return value;
+    },
+    has: (key) => map.has(key),
+    set(key, value) {
+      map.delete(key);
+      map.set(key, value);
+      while (map.size > limit) map.delete(map.keys().next().value);
+    },
+    delete: (key) => map.delete(key),
+    clear: () => map.clear(),
+    get size() {
+      return map.size;
+    },
+  };
+};
+
+/**
+ * Per-member allowance of new fetches in a rolling window. `take` either
+ * charges `n` units and says ok, or says when enough have come back
+ * (`resumesAt`) and charges nothing. `limit` 0 means no limit.
+ * @param {{ limit: number, windowMs?: number, now?: () => number }} options
+ */
+export const createAllowance = ({ limit, windowMs = 60 * 60 * 1000, now = Date.now }) => {
+  const used = new Map(); // member -> charge times, oldest first
+  const fresh = (member) => {
+    const cutoff = now() - windowMs;
+    const list = (used.get(member) || []).filter((at) => at > cutoff);
+    if (list.length) used.set(member, list);
+    else used.delete(member);
+    return list;
+  };
+  return {
+    take(member, n = 1) {
+      if (!(limit > 0)) return { ok: true };
+      const cost = Math.min(n, limit);
+      const list = fresh(member);
+      if (list.length + cost <= limit) {
+        for (let i = 0; i < cost; i += 1) list.push(now());
+        used.set(member, list);
+        // Members who stopped asking leave no entries behind for long.
+        if (used.size > 500) [...used.keys()].forEach(fresh);
+        return { ok: true };
+      }
+      return { ok: false, resumesAt: list[list.length + cost - limit - 1] + windowMs };
+    },
+    get members() {
+      return used.size;
+    },
+  };
+};
+
+/** A track file's name as trackFile() makes it (and nothing else in tracks/). */
+const TRACK_FILE = /^[A-Za-z0-9]{8,32}-\d+-[A-Za-z0-9%._~!'()*-]+\.json$/;
+
+/** How many days an unused track is kept: default 30; 0, "off" or "never" = for good. */
+export const trackDaysOf = (value) => {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (text === 'off' || text === 'never') return 0;
+  const days = Number(text);
+  return text !== '' && Number.isFinite(days) && days >= 0 ? days : 30;
+};
+
+// What one non-officer fetch costs against the hourly allowance: a casts
+// fetch is one unit; Race me (damage or healing for the player and pets,
+// page by page, plus the enemies' casts) is several times the queries.
+const AMOUNTS_COST = 4;
+const MEMO_TRACKS = 500; // a track is a few KB to tens of KB with amounts: tens of MB at most
+const MEMO_REPORTS = 100; // a report's ability list is up to ~100 KB
+const MAX_FAILED = 1000;
+
 export const createTopLogs = ({
   storage,
   env,
@@ -285,6 +377,11 @@ export const createTopLogs = ({
   abandonMs = 10 * 60 * 1000,
   rankingsWaitMs = 40000,
   trialWaitMs = 8000,
+  // Who is asking (a Discord ID or user name), for the per-member allowance.
+  memberOf = () => null,
+  now = Date.now,
+  memoTracks = MEMO_TRACKS,
+  memoReports = MEMO_REPORTS,
 }) => {
   const enabled = String(env.GUILD_CLOUD_TOPLOGS ?? 'on').toLowerCase() !== 'off';
   const dir = path.join(storage, 'toplogs');
@@ -301,6 +398,12 @@ export const createTopLogs = ({
         .map((r) => (r.toLowerCase() === 'world' ? 'world' : r.toUpperCase())),
     ),
   ];
+  const memberFetches = (() => {
+    const n = Number(env.GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES ?? 150);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 150;
+  })();
+  const allowance = createAllowance({ limit: memberFetches, now });
+  const trackDays = trackDaysOf(env.GUILD_CLOUD_TOPLOGS_TRACK_DAYS);
   const crawlHour = Math.min(23, Math.max(0, Number(env.GUILD_CLOUD_TOPLOGS_HOUR ?? 5) || 0));
 
   const status = { running: false, startedAt: null, finishedAt: null, done: 0, total: 0, log: [], error: '' };
@@ -350,7 +453,7 @@ export const createTopLogs = ({
     `${encounterId}:${wclDifficulty(difficultyId)}:${specId}:${region}`;
   const trackFile = (code, fight, name) =>
     path.join(dir, 'tracks', `${code}-${fight}-${encodeURIComponent(name.toLowerCase())}.json`);
-  const trackMemo = new Map();
+  const trackMemo = createLru(memoTracks);
   const readTrack = async (code, fight, name) => {
     const key = `${code}:${fight}:${name.toLowerCase()}`;
     if (trackMemo.has(key)) return trackMemo.get(key);
@@ -389,7 +492,7 @@ export const createTopLogs = ({
   // also their damage or healing second by second.
   // Each report's ability names, kept while the server runs (one report
   // holds many ranked players).
-  const reportAbilities = new Map();
+  const reportAbilities = createLru(memoReports);
   const abilitiesOf = async (code, client = wcl) => {
     if (reportAbilities.has(code)) return reportAbilities.get(code);
     const data = await client.query(
@@ -568,6 +671,15 @@ export const createTopLogs = ({
   let pumpTimer = null;
   let stopped = false;
 
+  // Failures are remembered for an hour (recentlyFailed); older ones, and
+  // the oldest beyond MAX_FAILED, are forgotten so the map can't grow forever.
+  const pruneFailed = () => {
+    if (failed.size <= MAX_FAILED / 2) return;
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    for (const [key, f] of failed) if (f.at < cutoff) failed.delete(key);
+    while (failed.size > MAX_FAILED) failed.delete(failed.keys().next().value);
+  };
+
   /** The promise's value, or undefined after `ms` (the timer is cleared). */
   const raceFor = async (promise, ms) => {
     let timer;
@@ -629,6 +741,7 @@ export const createTopLogs = ({
       pump();
     } else {
       failed.set(job.key, { at: Date.now(), error: info.reason, detail: err.message, attempts: job.attempts, retriable: info.retriable });
+      pruneFailed();
       if (err.message !== 'Stopped') log(`${job.key}: ${err.message}`);
       finish(job, null);
     }
@@ -806,7 +919,77 @@ export const createTopLogs = ({
     } finally {
       status.running = false;
       status.finishedAt = Date.now();
+      housekeep().catch(() => {});
     }
+  };
+
+  // ---- Clean-up of old tracks ---------------------------------------------
+  // Rankings change daily, so most track files stop being shown. A file goes
+  // when no row of today's rankings.json points at it AND it hasn't been
+  // modified for `trackDays`. Only <storage>/toplogs/tracks/*.json files named
+  // like a track are looked at. A wrong delete costs one re-fetch of that
+  // track's casts (and amounts, if someone raced it) the next time it's needed.
+  let cleaning = null;
+  const cleanTracks = async () => {
+    const result = { removed: 0, bytes: 0 };
+    if (!(trackDays > 0)) return result;
+    const all = await loadRankings();
+    // No rankings (lost or unreadable rankings.json) would make every file
+    // look unreferenced: do nothing until a crawl has filled them in.
+    if (!Object.keys(all.sets || {}).length) return result;
+    const referenced = new Set();
+    Object.values(all.sets).forEach((set) =>
+      (set?.rows || []).forEach((row) => {
+        if (row?.code && row.fight && typeof row.name === 'string') {
+          referenced.add(path.basename(trackFile(row.code, row.fight, row.name)));
+        }
+      }),
+    );
+    const tracksDir = path.join(dir, 'tracks');
+    let names;
+    try {
+      names = await fsp.readdir(tracksDir);
+    } catch {
+      return result;
+    }
+    const cutoff = now() - trackDays * DAY;
+    for (const name of names) {
+      if (!TRACK_FILE.test(name) || referenced.has(name)) continue;
+      const file = path.join(tracksDir, name);
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const info = await fsp.stat(file);
+        if (!info.isFile() || info.mtimeMs > cutoff) continue;
+        // eslint-disable-next-line no-await-in-loop
+        await fsp.unlink(file);
+        result.removed += 1;
+        result.bytes += info.size;
+      } catch {
+        // Gone already or busy: the next run looks again.
+      }
+    }
+    if (result.removed) {
+      // Forget them in memory too (a deleted file would otherwise come back on a write).
+      trackMemo.clear();
+    }
+    return result;
+  };
+  /** Deletes old unused tracks; one run at a time, never throws. */
+  const housekeep = () => {
+    cleaning ??= cleanTracks()
+      .catch(() => ({ removed: 0, bytes: 0 }))
+      .then((result) => {
+        if (trackDays > 0) {
+          const line = `[toplogs] Clean-up: removed ${result.removed} old tracks (${(result.bytes / (1024 * 1024)).toFixed(1)} MB)`;
+          log(line);
+          console.log(line);
+        }
+        return result;
+      })
+      .finally(() => {
+        cleaning = null;
+      });
+    return cleaning;
   };
   let timer = null;
   const start = () => {
@@ -819,6 +1002,8 @@ export const createTopLogs = ({
     timer = setInterval(tick, 30 * 60 * 1000);
     timer.unref?.();
     setTimeout(tick, 60 * 1000).unref?.();
+    // Once at startup, after the server has settled.
+    setTimeout(() => housekeep().catch(() => {}), 3 * 60 * 1000).unref?.();
   };
 
   // ---- Routes ---------------------------------------------------------------
@@ -842,8 +1027,27 @@ export const createTopLogs = ({
     return job?.attempts ? { ...row, attempt: job.attempts + 1 } : row;
   };
 
-  const retryRows = (list) => {
+  /**
+   * The caller's fetch gate for this request: officers (and a server with
+   * the allowance off) always pass; others spend `n` of their hourly units.
+   * @returns {Promise<(n?: number) => { ok: true } | { ok: false, resumesAt: number }>}
+   */
+  const gateFor = async (req) => {
+    let officer = false;
+    try {
+      officer = Boolean(await isOfficer(req));
+    } catch {
+      officer = false;
+    }
+    if (officer) return () => ({ ok: true });
+    const member = String(memberOf(req) || 'anonymous');
+    return (n = 1) => allowance.take(member, n);
+  };
+
+  const retryRows = (list, gate) => {
     const keys = [];
+    let limited = 0;
+    let resumesAt = 0;
     (Array.isArray(list) ? list : []).slice(0, TOP_N).forEach((r) => {
       const code = String(r?.code || '');
       const fight = Number(r?.fight);
@@ -853,11 +1057,19 @@ export const createTopLogs = ({
       // Only what actually failed: Retry is not a way to queue anything.
       if (jobsByKey.has(key) || !failed.has(key)) return;
       failed.delete(key);
+      // Over the allowance: the failure is cleared, but nothing is queued; the
+      // row shows as waiting (with the reason) until the allowance frees up.
+      const turn = gate();
+      if (!turn.ok) {
+        limited += 1;
+        resumesAt = turn.resumesAt;
+        return;
+      }
       enqueue(key, (c) => fetchTrack(code, fight, name, {}, c), { client: wclNow });
       keys.push(key);
     });
     prioritize(keys);
-    return keys.length;
+    return { queued: keys.length, ...(limited ? { limited, limit: 'member', resumesAt } : {}) };
   };
 
   const handle = async (req, res, rest, url) => {
@@ -894,7 +1106,7 @@ export const createTopLogs = ({
       } catch {
         return fail(res, 400, 'Bad request');
       }
-      return json(res, 200, { queued: retryRows(body?.rows) });
+      return json(res, 200, retryRows(body?.rows, await gateFor(req)));
     }
 
     if (first === 'rankings' && req.method === 'GET') {
@@ -933,8 +1145,22 @@ export const createTopLogs = ({
         }
       }
       let rows = await Promise.all(set.rows.map(rowState));
-      // Fetch missing casts in rank order, the newest page's first.
-      const wanted = rows.filter((r) => r.state === 'queued');
+      // Fetch missing casts in rank order, the newest page's first. A row
+      // nobody has queued yet is a new fetch: it spends the caller's hourly
+      // allowance, and past it the row waits (limit 'member') instead.
+      const gate = await gateFor(req);
+      const wanted = [];
+      rows = rows.map((r) => {
+        if (r.state !== 'queued') return r;
+        if (jobsByKey.has(trackKey(r))) {
+          wanted.push(r);
+          return r;
+        }
+        const turn = gate();
+        if (!turn.ok) return { ...r, state: 'waiting', resumesAt: turn.resumesAt, limit: 'member' };
+        wanted.push(r);
+        return r;
+      });
       wanted.forEach((r) =>
         enqueue(trackKey(r), (c) => fetchTrack(r.code, r.fight, r.name, {}, c), { client: wclNow }),
       );
@@ -970,7 +1196,14 @@ export const createTopLogs = ({
           failed: count('failed'),
           retrying: rows.filter((r) => r.state === 'queued' && r.attempt > 1).length,
         },
-        waiting: resumes.length ? { resumesAt: Math.min(...resumes), reason: 'Warcraft Logs hourly limit' } : null,
+        waiting: resumes.length
+          ? {
+              resumesAt: Math.min(...resumes),
+              reason: rows.every((r) => !r.resumesAt || r.limit === 'member')
+                ? 'Your hourly Top logs limit'
+                : 'Warcraft Logs hourly limit',
+            }
+          : null,
         cooldowns: deriveCooldowns(ready.map((r) => ({ duration: r.duration, casts: r.casts, names: r.names }))),
       });
     }
@@ -987,6 +1220,12 @@ export const createTopLogs = ({
       if (q('retry')) failed.delete(key);
       const error = recentlyFailed(key);
       if (error) return json(res, 200, { state: 'failed', error });
+      if (!jobsByKey.has(key)) {
+        // A new amounts fetch spends the caller's hourly allowance (several
+        // units: it is many queries); the casts alone may already be on disk.
+        const turn = (await gateFor(req))(AMOUNTS_COST);
+        if (!turn.ok) return json(res, 200, { state: 'queued', resumesAt: turn.resumesAt, limit: 'member' });
+      }
       const job = enqueue(key, (c) => fetchTrack(code, fight, name, { amounts: true, metric }, c), { client: wclNow });
       // Answer within a few seconds either way; the app asks again.
       const track = await raceFor(job, trialWaitMs);
@@ -1011,5 +1250,5 @@ export const createTopLogs = ({
     });
   };
 
-  return { handle, start, stop, crawl, status, enabled };
+  return { handle, start, stop, crawl, housekeep, status, enabled };
 };
