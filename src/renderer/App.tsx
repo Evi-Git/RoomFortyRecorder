@@ -432,14 +432,13 @@ const RoomFortyToolkit = () => {
   const displayAddCloudVideo = (video: unknown) => {
     const rv = video as RendererVideo;
 
-    const match = videoState.find((v) => videoMatch(v, rv));
-
-    if (match && _.isEqual(match, rv)) {
-      // Video already exact match, no need to re-render.
-      return;
-    }
-
-    setVideoState((prev) => [...prev.filter((v) => !videoMatch(v, rv)), rv]);
+    // An exact match needs no re-render: checked against the pending state,
+    // not the last render's.
+    setVideoState((prev) => {
+      const match = prev.find((v) => videoMatch(v, rv));
+      if (match && _.isEqual(match, rv)) return prev;
+      return [...prev.filter((v) => !videoMatch(v, rv)), rv];
+    });
 
     setAppState((prevState) => {
       return {

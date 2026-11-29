@@ -99,20 +99,24 @@ const VideoChat = (props: IProps) => {
 
   useEffect(() => {
     // We get a websocket message if a new chat is added/deleted.
-    ipc.on('displayAddChatMessage', (message) =>
+    // Each subscription is removed on its own: every tab's chat stays
+    // mounted, so removeAllListeners would also drop the other tabs' ones.
+    const offAdd = ipc.on('displayAddChatMessage', (message) =>
       latestHandlers.current.addChatMessage(message),
     );
-    ipc.on('displayDeleteChatMessage', (id) =>
+    const offDelete = ipc.on('displayDeleteChatMessage', (id) =>
       latestHandlers.current.deleteChatMessage(id),
     );
 
     // If guild websocket reconnects, refresh the chat in case we missed any messages.
-    ipc.on('refreshChatMessages', () => latestHandlers.current.refetch());
+    const offRefresh = ipc.on('refreshChatMessages', () =>
+      latestHandlers.current.refetch(),
+    );
 
     return () => {
-      ipc.removeAllListeners('displayAddChatMessage');
-      ipc.removeAllListeners('displayDeleteChatMessage');
-      ipc.removeAllListeners('refreshChatMessages');
+      offAdd?.();
+      offDelete?.();
+      offRefresh?.();
     };
   }, []);
 

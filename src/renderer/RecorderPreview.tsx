@@ -247,10 +247,10 @@ const RecorderPreview = (props: {
   });
 
   useEffect(() => {
-    ipc.on('redrawPreview', () => latestConfigureBoxes.current());
+    const off = ipc.on('redrawPreview', () => latestConfigureBoxes.current());
 
     return () => {
-      ipc.removeAllListeners('redrawPreview');
+      off?.();
     };
   }, []);
 

@@ -1151,17 +1151,19 @@ export const createTopLogs = ({
       const region = regions.includes(q('region')) ? q('region') : regions[0];
       if (!encounterId || !spec) return fail(res, 400, 'Expected encounterId and specId');
       if (!wcl.configured) return fail(res, 503, 'Warcraft Logs API keys are not set on the server');
-      // Only this season's bosses (what the daily crawl uses): a made-up ID
-      // would otherwise cost a Warcraft Logs query. If the boss list isn't
-      // known (season lookup failed or not set up), don't block the page.
-      const seasonBosses = await bosses();
-      if (seasonBosses.length && !seasonBosses.some((b) => b.id === encounterId)) {
-        return fail(res, 400, 'Unknown boss for this season');
-      }
       const all = await loadRankings();
       const key = setKey(encounterId, difficultyId, spec.specId, region);
       let set = all.sets[key];
       if (!set) {
+        // Only this season's bosses (what the daily crawl uses) may start a
+        // Warcraft Logs query: a made-up ID would otherwise cost one. A boss
+        // already in rankings.json is still served (an app left open across a
+        // tier change keeps working). If the boss list isn't known (season
+        // lookup failed or not set up), don't block the page.
+        const seasonBosses = await bosses();
+        if (seasonBosses.length && !seasonBosses.some((b) => b.id === encounterId)) {
+          return fail(res, 400, 'Unknown boss for this season');
+        }
         // Not crawled yet: ask now (a few seconds). Don't hold the request
         // for longer than the app waits: the job goes on and the next ask
         // finds it.

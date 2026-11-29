@@ -70,10 +70,10 @@ const ChatOverlayControls = (props: IProps) => {
   useEffect(() => {
     // If the user changes an overlay source, it will fire the source
     //  callback, which we react to to ensure the sliders are sensible.
-    ipc.on('initCropSliders', initCropSliders);
+    const off = ipc.on('initCropSliders', initCropSliders);
 
     return () => {
-      ipc.removeAllListeners('initCropSliders');
+      off?.();
     };
   }, [initCropSliders]);
 

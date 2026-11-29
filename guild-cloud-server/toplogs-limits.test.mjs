@@ -18,6 +18,7 @@ const stubWcl = (count, counters = {}) => ({
   query: async (text, vars) => {
     counters.queries = (counters.queries || 0) + 1;
     if (text.includes('characterRankings')) {
+      counters.rankings = (counters.rankings || 0) + 1;
       return {
         worldData: {
           encounter: {
@@ -378,6 +379,24 @@ test('rankings: an encounterId that is not a boss of the season is a 400 and cos
   const known = await ask('rankings', RANK);
   assert.equal(known.status, 200);
   assert.equal(known.body.encounterId, 3129);
+});
+
+test('rankings: a boss already cached is still served after the season changes; an uncached unknown one is refused', async () => {
+  const counters = {};
+  let encounters = [{ id: 3129 }];
+  const { ask } = await make({ counters, zone: async () => ({ encounters }) });
+  assert.equal((await ask('rankings', RANK)).status, 200, 'crawled while it was a boss of the season');
+  const before = counters.rankings;
+
+  encounters = [{ id: 4000 }]; // a new tier: 3129 is no longer this season's
+  const cached = await ask('rankings', RANK);
+  assert.equal(cached.status, 200, 'the cached old boss is still served');
+  const unknown = await ask('rankings', { ...RANK, encounterId: 999999 });
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.body.error, 'Unknown boss for this season');
+  const oldUncached = await ask('rankings', { ...RANK, specId: 72 });
+  assert.equal(oldUncached.status, 400, 'an uncached set of a boss outside the season would query Warcraft Logs');
+  assert.equal(counters.rankings, before, 'no rankings query for the cached or the refused ones');
 });
 
 test('rankings: an unavailable boss list never blocks the page', async () => {

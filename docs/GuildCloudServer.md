@@ -329,9 +329,10 @@ playbackTrustedProxies: ['127.0.0.1'] # only if you serve playback through the p
 ```
 
 (`webrtcTrustedProxies`, `hlsTrustedProxies` and `playbackTrustedProxies` are
-MediaMTX options: "IPs or CIDRs of proxies placed before the" WebRTC / HLS /
-playback server. The playback server needs the same treatment as WebRTC
-whenever it is used through a proxy. Restart MediaMTX after changing them.) Without them a remote viewer is reported as `127.0.0.1`. This
+MediaMTX options, each listing the IPs or CIDRs of proxies placed before that
+server (WebRTC, HLS, playback). The playback server needs the same treatment as
+WebRTC whenever it is used through a proxy. Restart MediaMTX after changing
+them.) Without them a remote viewer is reported as `127.0.0.1`. This
 server refuses to treat that as the home network, so such a viewer must log in;
 with them set, LAN viewers show their real LAN address and are let in by rule 1.
 
