@@ -43,10 +43,10 @@ Why each setting is needed (all were silent before):
   seeded file's dates (temp copy only) to 1, 3, 5... days ago. Leave it off for
   real logs whose dates the other scenes (`logs-ulatek-*`) rely on. Year-less
   logs (`raid_wipe`) stay in the current year, so avoid it in early January.
-- The backend's dummy env (`SERVER_ENV` in `backend.mjs`) tracks every
-  difficulty (the server default is Mythic only: Heroic logs were "skipped")
-  and turns the 30-day log clean-up off (it deleted the full log right after
-  upload).
+- The backend's dummy env (`serverEnv` in `backend.mjs`) turns the 30-day log
+  clean-up off on every run (it deleted the full log right after upload) and,
+  with `--shift-dates` only, tracks every difficulty (the server default is
+  Mythic only: Heroic logs were "skipped"). Real-log runs keep the default.
 - `raid_holy_priest_angel_death` is never seeded: its boss is encounter 9999,
   the app's "Test button", which backfill ignores on purpose.
 - `kithix_calibration` is a 53-line excerpt (no casts); Belo'ren (mythic wipe,

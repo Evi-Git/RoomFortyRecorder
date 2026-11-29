@@ -27,16 +27,17 @@ const repo = path.resolve(here, '../..');
 
 export const GUILD = 'Room Forty';
 export const SECRET = 'harness-secret';
-// Dummy-env settings that let test logs of any date or difficulty through
-// (the server defaults skip them silently, see README "Which logs"):
-// - DIFFICULTIES: default is Mythic only, so the heroic/normal test logs
-//   were "skipped" by the claim route.
-// - LOG_DAYS=0: default 30 days; the daily clean-up deleted the full log of
-//   any pull whose log date is older than that (the repo logs are from 2026).
-export const SERVER_ENV = {
-  GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic,heroic,normal,lfr',
+// Dummy-env settings that let test logs through (the server defaults drop
+// them silently, see README "Which logs"):
+// - LOG_DAYS=0 (every run): the default 30-day clean-up deleted the full log
+//   right after upload for any pull whose log date is older than that.
+// - DIFFICULTIES (only with --shift-dates, i.e. the repo test logs): the
+//   default is Mythic only, so the Heroic test logs were "skipped". Real-log
+//   runs keep the server default so their seed is unchanged.
+export const serverEnv = (shiftDates = false) => ({
   GUILD_CLOUD_PULLDESK_LOG_DAYS: '0',
-};
+  ...(shiftDates ? { GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic,heroic,normal,lfr' } : {}),
+});
 
 export const USER = { id: '100000000000000001', name: 'Harness Raider' };
 
@@ -133,7 +134,7 @@ export const startBackend = async ({
   const files = logFiles(logsDir);
   const key = crypto
     .createHash('sha1')
-    .update(JSON.stringify([files, SERVER_ENV, shiftDates]))
+    .update(JSON.stringify([files, serverEnv(shiftDates), shiftDates]))
     .digest('hex')
     .slice(0, 10);
   // A kept dir is reused when it was seeded from the same logs.
@@ -182,7 +183,7 @@ export const startBackend = async ({
     GUILD_CLOUD_GUILD: GUILD,
     GUILD_CLOUD_SECRET: SECRET,
     GUILD_CLOUD_OWNER_IDS: USER.id,
-    ...SERVER_ENV,
+    ...serverEnv(shiftDates),
   };
   const child = spawn(
     process.execPath,
