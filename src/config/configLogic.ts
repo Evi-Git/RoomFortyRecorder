@@ -312,6 +312,10 @@ export const backupContent = (
 ): ConfigObject =>
   Object.fromEntries(Object.entries(stored).filter(([key]) => !isSecret(key)));
 
+/** Whether a file name in the store's folder is one of its backups. */
+export const isBackupName = (storeName: string, name: string): boolean =>
+  name.startsWith(`${storeName}.backup-`) && name.endsWith('.json');
+
 /**
  * Backups to delete: those beyond the newest `keep`, by modified time.
  * `files` are names in the store's folder; others are ignored.
@@ -322,13 +326,104 @@ export const backupsToPrune = (
   keep = BACKUPS_KEPT,
 ): string[] =>
   files
-    .filter(
-      (f) =>
-        f.name.startsWith(`${storeName}.backup-`) && f.name.endsWith('.json'),
-    )
+    .filter((f) => isBackupName(storeName, f.name))
     .sort((a, b) => b.mtimeMs - a.mtimeMs)
     .slice(keep)
     .map((f) => f.name);
+
+/**
+ * A write the settings page should hear about (the page keeps what the user
+ * typed until told otherwise). `refused`: the value was unusable and the old
+ * one stays.
+ */
+export type ConfigCorrection = {
+  key: string;
+  /** What is stored now (what the page should show). */
+  value: unknown;
+  /** What the page asked to store (the toast compares it with the limits). */
+  requested?: unknown;
+  refused: boolean;
+};
+
+/**
+ * What to tell the renderer after a write: null when the stored value is
+ * exactly what it asked for, else the stored value. A converted value ("30"
+ * saved as 30) counts, so the page's state gets the right type.
+ */
+export const correctionAfterWrite = (
+  key: string,
+  requested: unknown,
+  stored: unknown,
+  refused: boolean,
+): ConfigCorrection | null =>
+  !refused && same(requested, stored)
+    ? null
+    : { key, value: stored, requested, refused };
+
+/** Reads a `configCorrected` message from the main process; null if malformed. */
+export const parseCorrection = (payload: unknown): ConfigCorrection | null => {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const { key, value, requested, refused } = payload as Record<string, unknown>;
+  if (typeof key !== 'string' || !key) return null;
+  return { key, value, requested, refused: refused === true };
+};
+
+/**
+ * The page's settings with one corrected value put in. Returns the same
+ * object when nothing differs (so React doesn't re-render), and ignores a
+ * key the page doesn't hold.
+ */
+export const applyCorrection = <T extends object>(
+  config: T,
+  correction: ConfigCorrection,
+): T => {
+  if (!(correction.key in config)) return config;
+  const current = (config as Record<string, unknown>)[correction.key];
+  if (same(current, correction.value)) return config;
+  return { ...config, [correction.key]: correction.value };
+};
+
+/**
+ * A short plain sentence for a correction worth a toast: a number held at
+ * its limit, or a value that couldn't be used. Null for quiet fixes (text
+ * saved as a number) and for values too long to show.
+ */
+export const correctionNote = (
+  entry: SchemaEntry | undefined,
+  correction: ConfigCorrection,
+): string | null => {
+  const { value, refused } = correction;
+  if (!refused) {
+    if (typeof value !== 'number' || !entry) return null;
+    // Only a real clamp: the requested number was beyond the limit ("10000"
+    // converted to 10000 is a quiet fix).
+    const asked = Number(correction.requested);
+    if (
+      entry.maximum !== undefined &&
+      value === entry.maximum &&
+      asked > entry.maximum
+    ) {
+      return `Set to ${value}, the most allowed`;
+    }
+    if (
+      entry.minimum !== undefined &&
+      value === entry.minimum &&
+      asked < entry.minimum
+    ) {
+      return `Set to ${value}, the least allowed`;
+    }
+    return null;
+  }
+  const shown =
+    typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : typeof value === 'string' && value.length > 0 && value.length <= 40
+        ? value
+        : null;
+  return shown === null
+    ? "That value can't be used; the old one is kept"
+    : `That value can't be used; kept ${shown}`;
+};
 
 /** One log line per change; `mask` hides secret values. */
 export const describeChanges = (

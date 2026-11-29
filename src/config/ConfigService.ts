@@ -1,5 +1,5 @@
 import ElectronStore from 'electron-store';
-import { app, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { EventEmitter } from 'stream';
@@ -15,7 +15,10 @@ import {
   backupContent,
   backupFileName,
   backupsToPrune,
+  ConfigCorrection,
+  correctionAfterWrite,
   describeChanges,
+  isBackupName,
   planStartup,
   planWrites,
   readValue,
@@ -227,6 +230,7 @@ export default class ConfigService
       console.warn(
         `[Config Service] Refused ${key} = ${shown} (${result.reason}); kept the old value`,
       );
+      this.tellRenderers(correctionAfterWrite(key, value, this.get(key), true));
       return false;
     }
 
@@ -237,7 +241,27 @@ export default class ConfigService
     }
 
     this._store.set(key, result.value);
+    // The page may still show what was typed (clamped, or converted).
+    this.tellRenderers(correctionAfterWrite(key, value, this.get(key), false));
     return true;
+  }
+
+  /**
+   * Send the stored value of a setting whose write didn't land as asked to
+   * every window, so a settings page stops showing what was typed. Never
+   * for secrets, and never throws (a window may be closing).
+   */
+  private tellRenderers(correction: ConfigCorrection | null): void {
+    if (!correction || isSecretKey(correction.key)) return;
+
+    try {
+      BrowserWindow.getAllWindows().forEach((win) => {
+        if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+        win.webContents.send('configCorrected', correction);
+      });
+    } catch (error) {
+      console.warn('[Config Service] Could not send a correction', error);
+    }
   }
 
   getPath(key: keyof ConfigurationSchema): string {
@@ -347,13 +371,34 @@ export default class ConfigService
     }
 
     try {
-      const files = fs.readdirSync(folder).map((name) => ({
-        name,
-        mtimeMs: fs.statSync(path.join(folder, name)).mtimeMs,
-      }));
-      backupsToPrune(STORE_NAME, files).forEach((name) =>
-        fs.rmSync(path.join(folder, name), { force: true }),
-      );
+      // Name first, stat only the backups: one unreadable unrelated file
+      // (or a folder full of logs) can't stop or slow the pruning.
+      const files: { name: string; mtimeMs: number }[] = [];
+      fs.readdirSync(folder)
+        .filter((name) => isBackupName(STORE_NAME, name))
+        .forEach((name) => {
+          try {
+            files.push({
+              name,
+              mtimeMs: fs.statSync(path.join(folder, name)).mtimeMs,
+            });
+          } catch (error) {
+            console.warn(
+              '[Config Service] Could not read a settings backup, skipping it',
+              error,
+            );
+          }
+        });
+      backupsToPrune(STORE_NAME, files).forEach((name) => {
+        try {
+          fs.rmSync(path.join(folder, name), { force: true });
+        } catch (error) {
+          console.warn(
+            '[Config Service] Could not delete an old settings backup',
+            error,
+          );
+        }
+      });
     } catch (error) {
       console.warn(
         '[Config Service] Could not prune old settings backups',

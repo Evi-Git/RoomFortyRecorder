@@ -192,6 +192,23 @@ const dashFixture = (rich = false) => {
 };
 
 
+// What the main process pushes when the retail combat log folder can't be
+// watched (renamed or deleted while the app runs), and when it's back.
+const WATCHER_UP = {
+  retail: { advanced: true, latestLogAgeMs: 4000 },
+  retailPtr: { advanced: true, latestLogAgeMs: -1 },
+};
+const WATCHER_DOWN = {
+  ...WATCHER_UP,
+  retail: {
+    ...WATCHER_UP.retail,
+    watcherDown: {
+      reason: "ENOENT: no such file or directory, scandir 'D:\\World of Warcraft\\_retail_\\Logs'",
+      folder: 'D:\\World of Warcraft\\_retail_\\Logs',
+    },
+  },
+};
+
 export const scenes = [
   // ---- Shell ---------------------------------------------------------------
   {
@@ -1624,6 +1641,43 @@ export const scenes = [
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.settle(800);
+    },
+  },
+  {
+    name: 'status-watcher-down',
+    shows: "Sidebar card: warning line \"Can't see the combat log folder, retrying\" (folder and reason on hover)",
+    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    steps: async (t) => {
+      await t.emit('updateRecStatus', 3, '');
+      await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
+      await t.settle(800);
+      await t.page.locator('[data-status="log-watcher"]').hover();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'status-watcher-recovered',
+    shows: 'Sidebar card: the warning line is gone once the watcher is back',
+    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    steps: async (t) => {
+      await t.emit('updateRecStatus', 3, '');
+      await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
+      await t.settle(500);
+      await t.emit('updateCombatLoggingStatus', WATCHER_UP);
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'status-rail-watcher-down',
+    shows: 'Folded sidebar: the status dot turns yellow, hover card has the warning line',
+    viewport: smallest,
+    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    steps: async (t) => {
+      await t.emit('updateRecStatus', 3, '');
+      await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
+      await t.settle(600);
+      await t.page.locator('[data-status="recorder"]').hover();
+      await t.settle(900);
     },
   },
   {

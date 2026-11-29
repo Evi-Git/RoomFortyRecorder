@@ -1,4 +1,5 @@
 import { ConfigurationSchema } from 'config/configSchema';
+import { applyCorrection, parseCorrection } from 'config/configLogic';
 import { AudioSource, CharacterFilter } from 'main/types';
 import * as React from 'react';
 
@@ -122,5 +123,22 @@ export const useSettings = (): [
   React.Dispatch<React.SetStateAction<ConfigurationSchema>>,
 ] => {
   const configValues = getSettings();
-  return React.useState<ConfigurationSchema>(configValues);
+  const [config, setConfig] = React.useState<ConfigurationSchema>(configValues);
+
+  // The main process checks every write. When it clamps, converts or refuses
+  // one, it sends the stored value back and the page shows that, not what was
+  // typed. This only sets state: it never writes the value again (no loop).
+  React.useEffect(() => {
+    const unsubscribe = window.electron.ipcRenderer.on(
+      'configCorrected',
+      (payload) => {
+        const correction = parseCorrection(payload);
+        if (!correction) return;
+        setConfig((prev) => applyCorrection(prev, correction));
+      },
+    );
+    return () => unsubscribe?.();
+  }, []);
+
+  return [config, setConfig];
 };

@@ -22,6 +22,12 @@ import Layout from './Layout';
 import RendererTitleBar from './RendererTitleBar';
 import './App.css';
 import { useSettings } from './useSettings';
+import { configSchema } from 'config/configSchema';
+import {
+  correctionNote,
+  parseCorrection,
+  SchemaEntry,
+} from 'config/configLogic';
 import {
   getCategoryFromConfig,
   videoMatch,
@@ -561,6 +567,25 @@ const RoomFortyToolkit = () => {
       return { ...prev, current: incoming };
     });
   };
+
+  // A setting the main process clamped or refused: say so briefly (the
+  // settings pages show the stored value themselves, see useSettings).
+  const correctionToast = useRef<ReturnType<typeof toast> | null>(null);
+  useEffect(() => {
+    const unsubscribe = ipc.on('configCorrected', (payload) => {
+      const correction = parseCorrection(payload);
+      if (!correction) return;
+      const entry = (configSchema as Record<string, SchemaEntry>)[
+        correction.key
+      ];
+      const note = correctionNote(entry, correction);
+      if (!note) return;
+      correctionToast.current?.dismiss();
+      correctionToast.current = toast({ title: note });
+    });
+    return () => unsubscribe?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toast is stable; subscribe once
+  }, []);
 
   useEffect(() => {
     ipc.on('updateRecStatus', updateRecStatus);

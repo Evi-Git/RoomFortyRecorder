@@ -20,6 +20,7 @@ export type Channels =
   | 'videoPlayerSettings'
   | 'recorder'
   | 'config'
+  | 'configCorrected'
   | 'getEncoders'
   | 'selectPath'
   | 'selectImage'
