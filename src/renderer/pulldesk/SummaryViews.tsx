@@ -1,5 +1,6 @@
 import JournalView from '../PullDeskJournal';
-import { NightSummaryView, ProgressionView } from '../PullDeskSummary';
+import { NightSummaryView } from './summary/NightSummaryView';
+import { ProgressionView } from './summary/ProgressionView';
 import type { View } from './types';
 
 interface SummaryViewsProps {

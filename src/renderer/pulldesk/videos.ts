@@ -1,6 +1,6 @@
 import type { RendererVideo } from 'main/types';
 import { VideoCategory } from 'types/VideoCategory';
-import type { BossPercentHint } from '../PullDeskSummary';
+import type { BossPercentHint } from './summary/ImportTools';
 import { VIDEO_MATCH_MS } from './constants';
 import type { Report } from './types';
 
