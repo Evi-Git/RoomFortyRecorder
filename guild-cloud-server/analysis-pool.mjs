@@ -131,12 +131,15 @@ export const createAnalysisPool = ({
       dropWorker();
       finish(new Error(`Analysis took longer than ${Math.round(limitMs / 1000)} s`));
     }, limitMs);
-    current = { job, timer };
+    // A fresh object per start: a job requeued after a worker death starts
+    // again, and only this start's loader may post it.
+    const attempt = {};
+    current = { job, timer, attempt };
     // A loader reads the log now, when the job starts, not when it was queued,
     // so a log replaced while the job waited is the one analysed.
     (async () => (typeof job.gz === 'function' ? job.gz() : job.gz))().then(
       (gz) => {
-        if (current?.job !== job) return; // timed out or pool closed while loading
+        if (current?.attempt !== attempt) return; // timed out, closed or restarted while loading
         if (off) {
           // A timed-out inline job can't be stopped; ignore its late answer.
           runInline(gz, job.options).then(
@@ -145,7 +148,7 @@ export const createAnalysisPool = ({
           );
         } else post(job, gz);
       },
-      (error) => current?.job === job && finish(error),
+      (error) => current?.attempt === attempt && finish(error),
     );
   };
 
