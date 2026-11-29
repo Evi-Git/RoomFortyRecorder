@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.172] - Unreleased
+**Needs the guild server update (`update-server.cmd`)** for the meter refresh and the role-name check. The app still works with the older server until then; it checks again after the server is updated.
+### Changed
+- **Each pull's meters now record which counting rules produced them, and newer rules replace older ones.** The app version that counted them is stored as well. Before, a pull kept whatever numbers the first app to send it had worked out, even after the counting improved. After this update, the app re-sends last week's pulls once wherever the server holds older numbers. Only the filtered log is sent, not the full log again. Each pull is sent by one raider and keeps its number, notes and Discord post; only its report and meters are refreshed. This works whichever is updated first, the app or the guild server. An older app can no longer overwrite newer numbers, and the server gives up on a log it can't analyse after 3 tries instead of being sent it again and again.
+- **The guild server warns at start-up about role names that match no Discord role.** A typo in the server settings (for example "Raider +" for "Raider+") used to lock people out with no error. The check runs after the server is up and never delays or stops start-up.
+### Fixed
+- **Settings pages show what was actually saved.** If a value is out of range or can't be used (for example Min encounter duration above 10000), the field now changes to the value the app kept, and a short note says so.
+- **Clearing the Raid overrun, Dungeon overrun or Min encounter duration box no longer saves a bad value.** An emptied box is simply left unsaved until you type a number.
+- **The sidebar says when the combat log folder can't be watched.** If the folder is renamed, deleted or goes offline, the status card shows "Can't see the combat log folder, retrying…" with a yellow dot until the app is watching it again. Hover over it for the folder and the reason.
+- **The guild server no longer analyses the same pull twice** when a retried upload arrives just after the first one finished.
+- **Old settings backups are cleaned up by file name**, so an unrelated unreadable file in the settings folder can no longer stop the clean-up.
+
 ## [1.9.171] - Unreleased
 App only; no guild server update needed. The first time this version starts it saves a copy of your settings beside the settings file (`config-v3.backup-1.9.171.json` in the app's data folder; the newest three copies are kept, without your Discord sign-in).
 ### Fixed
