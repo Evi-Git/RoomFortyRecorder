@@ -533,36 +533,44 @@ const PullOverview = ({ prep, data }: { prep: Prep; data: PrepSummary }) => {
             Raid buffs at the pull
           </h4>
         </SummaryRow>
-        <ColumnHeader
-          chevron={false}
-          cols={[
-            { label: 'Buff', className: 'w-48 shrink-0' },
-            { label: 'Raiders', className: 'w-24 shrink-0' },
-            { label: 'Brought by', className: 'flex-1' },
-          ]}
-        />
-        {prep.raidBuffs.map((b) => (
-          <div
-            key={b.key}
-            className="flex min-h-10 items-center gap-x-3 border-b border-panel-line px-3 py-2 last:border-b-0"
-          >
-            <span className="w-48 shrink-0 truncate font-semibold text-foreground-lighter">
-              {b.name}
-            </span>
-            <span
-              className={`w-24 shrink-0 tabular-nums ${toneClass(pctOf(b.have, b.of))}`}
-            >
-              {b.have
-                ? `${tone(pctOf(b.have, b.of)).mark} ${b.have} / ${b.of}`
-                : '! Nobody'}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-foreground">
-              {b.providers.length
-                ? `from ${b.providers.join(', ')}`
-                : 'nobody brought it'}
-            </span>
-          </div>
-        ))}
+        {prep.raidBuffs.length === 0 ? (
+          <p className="m-0 px-3 py-2.5 text-[13px] text-foreground">
+            No raid buffs in this log
+          </p>
+        ) : (
+          <>
+            <ColumnHeader
+              chevron={false}
+              cols={[
+                { label: 'Buff', className: 'w-48 shrink-0' },
+                { label: 'Raiders', className: 'w-24 shrink-0' },
+                { label: 'Brought by', className: 'flex-1' },
+              ]}
+            />
+            {prep.raidBuffs.map((b) => (
+              <div
+                key={b.key}
+                className="flex min-h-10 items-center gap-x-3 border-b border-panel-line px-3 py-2 last:border-b-0"
+              >
+                <span className="w-48 shrink-0 truncate font-semibold text-foreground-lighter">
+                  {b.name}
+                </span>
+                <span
+                  className={`w-24 shrink-0 tabular-nums ${toneClass(pctOf(b.have, b.of))}`}
+                >
+                  {b.have
+                    ? `${tone(pctOf(b.have, b.of)).mark} ${b.have} / ${b.of}`
+                    : '! Nobody'}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-foreground">
+                  {b.providers.length
+                    ? `from ${b.providers.join(', ')}`
+                    : 'nobody brought it'}
+                </span>
+              </div>
+            ))}
+          </>
+        )}
       </section>
       <section className={SECTION_CARD}>
         <SummaryRow>
