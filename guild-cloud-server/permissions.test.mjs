@@ -207,8 +207,8 @@ test('role names in .env that match no Discord role are reported, compared the w
     discord,
   );
   assert.deepEqual(lines, [
-    '[server] Role "Raider +" in GUILD_CLOUD_DISCORD_ALLOWED_ROLES matches no Discord role (roles: Officer, Raider+, Trial)',
-    '[server] Role "Offcer" in GUILD_CLOUD_RECRUIT_ROLES matches no Discord role (roles: Officer, Raider+, Trial)',
+    '[guild-cloud] Role "Raider +" in GUILD_CLOUD_DISCORD_ALLOWED_ROLES matches no Discord role (roles: Officer, Raider+, Trial)',
+    '[guild-cloud] Role "Offcer" in GUILD_CLOUD_RECRUIT_ROLES matches no Discord role (roles: Officer, Raider+, Trial)',
   ]);
 });
 
@@ -216,7 +216,7 @@ test('unset role settings are checked against their defaults and say so', () => 
   assert.deepEqual(unmatchedRoleWarnings({}, ['Officer', 'Raider+']), []);
   const lines = unmatchedRoleWarnings({}, ['Officer', 'Raider']);
   assert.deepEqual(lines, [
-    '[server] Role "Raider+" in GUILD_CLOUD_LIVE_VIEWER_ROLES (default) matches no Discord role (roles: Officer, Raider)',
+    '[guild-cloud] Role "Raider+" in GUILD_CLOUD_LIVE_VIEWER_ROLES (default) matches no Discord role (roles: Officer, Raider)',
   ]);
   // Set to empty on purpose: nothing to check. Editors follow viewers when unset.
   assert.deepEqual(unmatchedRoleWarnings({ GUILD_CLOUD_LIVE_VIEWER_ROLES: '', GUILD_CLOUD_COACH_OFFICER_ROLES: '', GUILD_CLOUD_RECRUIT_ROLES: '' }, []), []);

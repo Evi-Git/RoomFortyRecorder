@@ -57,7 +57,7 @@ export const unmatchedRoleWarnings = (env = {}, discordRoleNames = []) => {
       const role = raw.trim();
       if (!role || role.toLowerCase() === EVERYONE || known.has(role.toLowerCase())) continue;
       lines.push(
-        `[server] Role "${role}" in ${setting.name}${isDefault ? ' (default)' : ''} matches no Discord role (roles: ${shown.join(', ')})`,
+        `[guild-cloud] Role "${role}" in ${setting.name}${isDefault ? ' (default)' : ''} matches no Discord role (roles: ${shown.join(', ')})`,
       );
     }
   }

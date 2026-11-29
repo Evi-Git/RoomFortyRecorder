@@ -2326,7 +2326,7 @@ const warnUnmatchedRoles = async () => {
       .map((role) => String(role.name || ''));
     for (const line of unmatchedRoleWarnings(process.env, names)) console.warn(line);
   } catch (error) {
-    console.warn(`[server] Could not check the configured role names against Discord: ${error?.message || error}`);
+    console.warn(`[guild-cloud] Could not check the configured role names against Discord: ${error?.message || error}`);
   }
 };
 
