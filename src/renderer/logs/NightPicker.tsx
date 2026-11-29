@@ -1,3 +1,4 @@
+import { local, PREF, PrefKey } from '../prefs';
 import React from 'react';
 import { monthDay, monthShort, nightLabel } from '../clock';
 import {
@@ -57,9 +58,9 @@ const todayKey = () => {
 type Zoom = 'week' | 'month' | 'season';
 type View = 'pop' | 'full';
 
-const VIEW_KEY = 'rf-logs-night-view';
-const ZOOM_KEY = 'rf-logs-night-zoom';
-const DIFF_KEY = 'rf-logs-night-difficulty';
+const VIEW_KEY = PREF.logsNightView;
+const ZOOM_KEY = PREF.logsNightZoom;
+const DIFF_KEY = PREF.logsNightDifficulty;
 
 const SQUARE: Record<string, { fill: string; line: string; text: string }> = {
   Mythic: {
@@ -94,20 +95,12 @@ const colorsOf = (b: CalendarBoss) =>
 export const bossKeyOf = (b: CalendarBoss) =>
   `${b.encounterId}:${b.difficultyId}`;
 
-const stored = <T extends string>(key: string, allowed: T[], fallback: T) => {
-  try {
-    const v = localStorage.getItem(key) as T | null;
-    return v && allowed.includes(v) ? v : fallback;
-  } catch {
-    return fallback;
-  }
+const stored = <T extends string>(key: PrefKey, allowed: T[], fallback: T) => {
+  const v = local.getString(key, '') as T;
+  return v && allowed.includes(v) ? v : fallback;
 };
-const store = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Not remembered.
-  }
+const store = (key: PrefKey, value: string) => {
+  local.setString(key, value);
 };
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -275,13 +268,9 @@ const NightPicker = ({
     store(ZOOM_KEY, z);
   };
   const options = difficultiesOf(nights);
-  const [difficultyState, setDifficultyState] = React.useState(() => {
-    try {
-      return localStorage.getItem(DIFF_KEY) || 'All';
-    } catch {
-      return 'All';
-    }
-  });
+  const [difficultyState, setDifficultyState] = React.useState(
+    () => local.getString(DIFF_KEY, '') || 'All',
+  );
   const difficulty = options.includes(difficultyState)
     ? difficultyState
     : 'All';

@@ -3,6 +3,7 @@
  * boss, difficulty and spec, Lorrgs-style, with the spec's main cooldowns on
  * the fight clock; Race me opens a Time trial against any raider's pull.
  */
+import { isPlainObject, local, PREF } from '../prefs';
 import { dateTime, shortDate, timeOfDay } from 'renderer/clock';
 import React, { Dispatch, RefObject, SetStateAction } from 'react';
 import { AppState, RendererVideo } from 'main/types';
@@ -75,20 +76,21 @@ type Info = {
   status: { running: boolean; done: number; total: number };
 };
 
-const SAVED = 'rf-toplogs';
 type Choice = {
   encounterId: number;
   difficultyId: number;
   specId: number;
   region: string;
 };
-const loadChoice = (): Partial<Choice> => {
-  try {
-    return JSON.parse(localStorage.getItem(SAVED) || '{}');
-  } catch {
-    return {};
-  }
-};
+// Each saved field is used as a number or text below, so check it is one.
+const isSavedChoice = (v: unknown): v is Partial<Choice> =>
+  isPlainObject(v) &&
+  (['encounterId', 'difficultyId', 'specId'] as const).every(
+    (k) => v[k] === undefined || typeof v[k] === 'number',
+  ) &&
+  (v.region === undefined || typeof v.region === 'string');
+const loadChoice = (): Partial<Choice> =>
+  local.getJson<Partial<Choice>>(PREF.topLogs, {}, isSavedChoice);
 
 const CLASS_ORDER = [
   'DEATHKNIGHT',
@@ -768,14 +770,7 @@ const TopLogsPage = ({
 
   const { encounterId, difficultyId, specId, region } = choice;
   React.useEffect(() => {
-    try {
-      localStorage.setItem(
-        SAVED,
-        JSON.stringify({ encounterId, difficultyId, specId, region }),
-      );
-    } catch {
-      // Not remembered.
-    }
+    local.setJson(PREF.topLogs, { encounterId, difficultyId, specId, region });
   }, [encounterId, difficultyId, specId, region]);
 
   const boss = season?.find((b) => b.encounterId === choice.encounterId);

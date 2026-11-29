@@ -1,3 +1,4 @@
+import { local, PREF } from './prefs';
 import { timeOfDay } from 'renderer/clock';
 import { formatDuration } from './format';
 import React from 'react';
@@ -52,13 +53,7 @@ export type CoachConfig = {
 
 const selectClass = 'w-full';
 
-const loadLastChannel = () => {
-  try {
-    return localStorage.getItem('rf-coach-last-channel') || '';
-  } catch {
-    return '';
-  }
-};
+const loadLastChannel = () => local.getString(PREF.coachLastChannel, '');
 
 interface SendClipProps {
   open: boolean;
@@ -146,11 +141,7 @@ export const SendClipDialog = (props: SendClipProps) => {
       setError(response.error);
       return;
     }
-    try {
-      localStorage.setItem('rf-coach-last-channel', channelId);
-    } catch {
-      // Storage unavailable: the channel just isn't remembered.
-    }
+    local.setString(PREF.coachLastChannel, channelId);
     const channel = config?.channels.find((c) => c.id === channelId);
     setSent(channel ? `#${channel.name}` : 'the channel');
   };

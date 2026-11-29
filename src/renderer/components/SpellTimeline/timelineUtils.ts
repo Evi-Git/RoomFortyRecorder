@@ -2,7 +2,7 @@ import { SpellTimeline as SpellTimelineData } from 'main/types';
 
 /**
  * [RoomFortyRecorder] Shared pieces of the spell timeline: row building,
- * colours, formatting and a localStorage wrapper that never throws.
+ * colours and formatting.
  */
 
 export type Row = {
@@ -24,23 +24,6 @@ export const KIND_LABEL: Record<Row['kind'], string> = {
   boss: 'Boss',
   enemy: 'Adds',
   player: 'You',
-};
-
-export const store = {
-  get(key: string) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  set(key: string, value: string) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // Storage unavailable; settings just won't persist.
-    }
-  },
 };
 
 export const spellColor = (spellId: number) => {

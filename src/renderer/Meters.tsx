@@ -1,3 +1,12 @@
+import {
+  isBoolean,
+  isString,
+  isStringArray,
+  local,
+  PREF,
+  PrefKey,
+  session,
+} from './prefs';
 import { timeOfDay } from 'renderer/clock';
 import {
   bossPercent,
@@ -1252,25 +1261,42 @@ type NightPull = {
   startedAt?: number | null;
 };
 
-/** State that lasts through a reload of this window (sessionStorage). */
-const useSessionState = <T,>(key: string, initial: T) => {
-  const [value, setValue] = React.useState<T>(() => {
-    try {
-      const raw = sessionStorage.getItem(key);
-      return raw === null ? initial : (JSON.parse(raw) as T);
-    } catch {
-      return initial;
-    }
-  });
+/**
+ * State that lasts through a reload of this window (sessionStorage). A
+ * stored value of the wrong shape (`isValid` says no) starts fresh.
+ */
+const useSessionState = <T,>(
+  key: PrefKey,
+  initial: T,
+  isValid: (v: unknown) => v is T,
+) => {
+  const [value, setValue] = React.useState<T>(() =>
+    session.getJson(key, initial, isValid),
+  );
   React.useEffect(() => {
-    try {
-      sessionStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Not kept: a reload starts fresh.
-    }
+    // Not kept if storage is unavailable: a reload starts fresh.
+    session.setJson(key, value);
   }, [key, value]);
   return [value, setValue] as const;
 };
+
+/** Storage keys of a Logs pane: "" is the first, "-b" the compare pane. */
+const paneKeys = (suffix: string) =>
+  suffix === ''
+    ? {
+        night: PREF.logsNight,
+        boss: PREF.logsBoss,
+        pull: PREF.logsPull,
+        picked: PREF.logsPicked,
+        folded: PREF.pullsFolded,
+      }
+    : {
+        night: PREF.logsNightB,
+        boss: PREF.logsBossB,
+        pull: PREF.logsPullB,
+        picked: PREF.logsPickedB,
+        folded: PREF.pullsFoldedB,
+      };
 
 /**
  * One Logs pane: browse a night's pulls and their meters; pick several pulls
@@ -1296,7 +1322,8 @@ const LogsPane = ({
     { night: string; bosses: NightBoss[] }[] | null
   >(null);
   // Kept for this window so a reload (Ctrl+R) opens the same pulls.
-  const [night, setNight] = useSessionState(`rf-logs-night${suffix}`, '');
+  const keys = paneKeys(suffix);
+  const [night, setNight] = useSessionState(keys.night, '', isString);
   // A night's bosses, kept with the night they belong to: while another
   // night loads, nothing of the previous one is shown (or read).
   const [nightData, setNightData] = React.useState<{
@@ -1316,11 +1343,12 @@ const LogsPane = ({
   React.useEffect(() => {
     nightDataRef.current = nightData;
   }, [nightData]);
-  const [bossKey, setBossKey] = useSessionState(`rf-logs-boss${suffix}`, '');
-  const [pullId, setPullId] = useSessionState(`rf-logs-pull${suffix}`, '');
+  const [bossKey, setBossKey] = useSessionState(keys.boss, '', isString);
+  const [pullId, setPullId] = useSessionState(keys.pull, '', isString);
   const [picked, setPicked] = useSessionState<string[]>(
-    `rf-logs-picked${suffix}`,
+    keys.picked,
     [],
+    isStringArray,
   );
   const anchorRef = React.useRef<string | null>(null);
   const [showResets, setShowResets] = useShowResets();
@@ -1329,20 +1357,12 @@ const LogsPane = ({
   // another night or boss drops it, so it can't apply later.
   const targetRef = React.useRef<LogsTarget | null>(target);
   // The pull list folds to a thin strip so the logs get the width.
-  const [listFolded, setListFolded] = React.useState(() => {
-    try {
-      return localStorage.getItem(`rf-pulls-folded${suffix}`) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [listFolded, setListFolded] = React.useState(() =>
+    local.getFlag(keys.folded, false),
+  );
   const foldList = (folded: boolean) => {
     setListFolded(folded);
-    try {
-      localStorage.setItem(`rf-pulls-folded${suffix}`, folded ? '1' : '0');
-    } catch {
-      // Not remembered.
-    }
+    local.setFlag(keys.folded, folded);
   };
   const [error, setError] = React.useState('');
   // What's on screen now, so a refresh can keep it there.
@@ -1867,15 +1887,14 @@ const LogsPane = ({
 
 /** Copies the first pane's night and boss to the second when it opens. */
 const seedSecondPane = () => {
-  try {
-    ['night', 'boss'].forEach((k) => {
-      const from = sessionStorage.getItem(`rf-logs-${k}`);
-      if (from !== null && sessionStorage.getItem(`rf-logs-${k}-b`) === null)
-        sessionStorage.setItem(`rf-logs-${k}-b`, from);
-    });
-  } catch {
-    // The second pane starts on the latest night.
-  }
+  // If storage is unavailable the second pane starts on the latest night.
+  const first = paneKeys('');
+  const second = paneKeys('-b');
+  (['night', 'boss'] as const).forEach((k) => {
+    const from = session.getString(first[k], '\0');
+    if (from !== '\0' && session.getString(second[k], '\0') === '\0')
+      session.setString(second[k], from);
+  });
 };
 
 const compareButton =
@@ -1957,23 +1976,13 @@ export const LogsPage = ({
   const [target] = React.useState<LogsTarget | null>(() => takeLogsTarget());
   const [mode, setMode] = React.useState<'pulls' | 'trends'>(() => {
     if (target) return 'pulls';
-    try {
-      return localStorage.getItem('rf-logs-mode') === 'trends'
-        ? 'trends'
-        : 'pulls';
-    } catch {
-      return 'pulls';
-    }
+    return local.getString(PREF.logsMode, '') === 'trends' ? 'trends' : 'pulls';
   });
   const change = (next: 'pulls' | 'trends') => {
     setMode(next);
-    try {
-      localStorage.setItem('rf-logs-mode', next);
-    } catch {
-      // Not remembered.
-    }
+    local.setString(PREF.logsMode, next);
   };
-  const [split, setSplit] = useSessionState('rf-logs-split', false);
+  const [split, setSplit] = useSessionState(PREF.logsSplit, false, isBoolean);
   return (
     <WatchContext.Provider value={watcher}>
       <div className="flex flex-col w-full h-full bg-walnut text-foreground-lighter pt-[32px]">

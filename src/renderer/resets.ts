@@ -1,3 +1,4 @@
+import { local, PREF } from './prefs';
 import React from 'react';
 
 /**
@@ -40,16 +41,9 @@ export const pullLabel = (
   prefix = 'Pull ',
 ) => (isReset(p) ? 'Reset' : `${prefix}${p.pullNumber}`);
 
-const KEY = 'rf-show-resets';
 const listeners = new Set<() => void>();
 
-const read = () => {
-  try {
-    return window.localStorage.getItem(KEY) === '1';
-  } catch {
-    return false;
-  }
-};
+const read = () => local.getFlag(PREF.showResets, false);
 
 let current = read();
 
@@ -62,11 +56,8 @@ const subscribe = (listener: () => void) => {
 
 export const setShowResets = (on: boolean) => {
   current = on;
-  try {
-    window.localStorage.setItem(KEY, on ? '1' : '0');
-  } catch {
-    // Storage can be unavailable; the switch still works until restart.
-  }
+  // If storage is unavailable the switch still works until restart.
+  local.setFlag(PREF.showResets, on);
   listeners.forEach((l) => l());
 };
 

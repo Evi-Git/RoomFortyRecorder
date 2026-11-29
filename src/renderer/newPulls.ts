@@ -1,3 +1,4 @@
+import { local, PREF } from './prefs';
 import React from 'react';
 
 /**
@@ -6,7 +7,6 @@ import React from 'react';
  * and right after this PC sends a pull.
  */
 
-const SEEN_KEY = 'rf-dashboard-seen';
 const CHECK_EVERY_MS = 60 * 1000;
 
 type Response<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -16,20 +16,11 @@ type Summary = { id: string; createdAt: number };
 export const countNew = (pulls: Summary[], seenAt: number) =>
   seenAt ? pulls.filter((p) => p.createdAt > seenAt).length : 0;
 
-const readSeen = () => {
-  try {
-    return Number(localStorage.getItem(SEEN_KEY)) || 0;
-  } catch {
-    return 0;
-  }
-};
+const readSeen = () => Number(local.getString(PREF.dashboardSeen, '')) || 0;
 
+// If it can't be saved the pulls are counted again next time.
 const markSeen = () => {
-  try {
-    localStorage.setItem(SEEN_KEY, String(Date.now()));
-  } catch {
-    // Counted again next time.
-  }
+  local.setString(PREF.dashboardSeen, String(Date.now()));
 };
 
 /** How many new pulls; `onDashboard` marks them seen. */

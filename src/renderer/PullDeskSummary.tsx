@@ -1,3 +1,4 @@
+import { isPlainObject, isStringArray, local, PREF } from './prefs';
 import {
   dateTime,
   nightLabel,
@@ -1015,22 +1016,20 @@ const BossNightCard = ({
   );
 };
 
-/** Raiders left out of Night summary, per night (this PC only). */
-const NIGHT_LEFT_OUT_KEY = 'rf-pulldesk-night-leftout';
-const loadNightLeftOut = (): Record<string, string[]> => {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(NIGHT_LEFT_OUT_KEY) || '{}');
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-};
+/**
+ * Raiders left out of Night summary, per night (this PC only). Only the
+ * newest 60 nights are kept (about four months of raiding): every night with
+ * someone left out would otherwise stay in storage for good.
+ */
+const NIGHT_LEFT_OUT_MAX = 60;
+const loadNightLeftOut = (): Record<string, string[]> =>
+  local.getBoundedMap(
+    PREF.pulldeskNightLeftOut,
+    isStringArray,
+    NIGHT_LEFT_OUT_MAX,
+  );
 const saveNightLeftOut = (value: Record<string, string[]>) => {
-  try {
-    localStorage.setItem(NIGHT_LEFT_OUT_KEY, JSON.stringify(value));
-  } catch {
-    // Not remembered.
-  }
+  local.setBoundedMap(PREF.pulldeskNightLeftOut, value, NIGHT_LEFT_OUT_MAX);
 };
 
 export const NightSummaryView = ({
@@ -1066,8 +1065,9 @@ export const NightSummaryView = ({
         ? own.filter((n) => n !== name)
         : [...own, name];
       const next = { ...prev };
+      // Delete first so a changed night moves to the end (the newest).
+      delete next[night];
       if (nextOwn.length) next[night] = nextOwn;
-      else delete next[night];
       saveNightLeftOut(next);
       return next;
     });
@@ -1864,13 +1864,7 @@ type BossOption = {
   lastNight: string;
 };
 
-const loadBossChoice = () => {
-  try {
-    return localStorage.getItem('rf-pulldesk-progression-boss') || '';
-  } catch {
-    return '';
-  }
-};
+const loadBossChoice = () => local.getString(PREF.pulldeskProgressionBoss, '');
 
 type PhaseInfo = {
   phase: 'progression' | 'reclear';
@@ -1884,24 +1878,25 @@ type PhaseInfo = {
 // What's left out of Progression / Reclears, per boss and phase: wipe
 // causes (their pulls drop out of every widget) and raiders (their rows).
 type Filters = Record<string, { causes: string[]; raiders: string[] }>;
-const FILTER_KEY = 'rf-pulldesk-progression-filters';
+// One entry per boss, difficulty and phase; the newest 100 are kept so old
+// tiers don't pile up.
+const FILTER_MAX = 100;
+const isFilter = (v: unknown): v is { causes: string[]; raiders: string[] } =>
+  isPlainObject(v) && isStringArray(v.causes) && isStringArray(v.raiders);
 const loadFilters = (): Filters => {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(FILTER_KEY) || '{}');
-    if (!parsed || typeof parsed !== 'object') return {};
-    // Servers before 1.9.148 named a raid-wide wipe "Ability (raid-wide)";
-    // it is the same cause as "Ability" now.
-    Object.values(parsed as Filters).forEach((f) => {
-      if (Array.isArray(f?.causes)) {
-        f.causes = [
-          ...new Set(f.causes.map((c) => c.replace(/ \(raid-wide\)$/, ''))),
-        ];
-      }
-    });
-    return parsed;
-  } catch {
-    return {};
-  }
+  const parsed = local.getBoundedMap(
+    PREF.pulldeskProgressionFilters,
+    isFilter,
+    FILTER_MAX,
+  );
+  // Servers before 1.9.148 named a raid-wide wipe "Ability (raid-wide)";
+  // it is the same cause as "Ability" now.
+  Object.values(parsed).forEach((f) => {
+    f.causes = [
+      ...new Set(f.causes.map((c) => c.replace(/ \(raid-wide\)$/, ''))),
+    ];
+  });
+  return parsed;
 };
 const NO_FILTER = { causes: [] as string[], raiders: [] as string[] };
 
@@ -2038,11 +2033,7 @@ export const ProgressionView = ({
 
   React.useEffect(() => {
     if (!choice) return undefined;
-    try {
-      localStorage.setItem('rf-pulldesk-progression-boss', choice);
-    } catch {
-      // Storage unavailable: the choice just isn't remembered.
-    }
+    local.setString(PREF.pulldeskProgressionBoss, choice);
     const [encounterId, difficultyId] = choice.split(':').map(Number);
     let cancelled = false;
     call<Progression & PhaseInfo>({
@@ -2089,15 +2080,11 @@ export const ProgressionView = ({
     },
   ) => {
     setFilters((prev) => {
-      const next = {
-        ...prev,
-        [filterKey]: change(prev[filterKey] ?? NO_FILTER),
-      };
-      try {
-        localStorage.setItem(FILTER_KEY, JSON.stringify(next));
-      } catch {
-        // Storage unavailable: the filter lasts until the app closes.
-      }
+      const { [filterKey]: before, ...others } = prev;
+      // Re-added last so the filter just changed counts as the newest.
+      const next = { ...others, [filterKey]: change(before ?? NO_FILTER) };
+      // If storage is unavailable the filter lasts until the app closes.
+      local.setBoundedMap(PREF.pulldeskProgressionFilters, next, FILTER_MAX);
       return next;
     });
   };

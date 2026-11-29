@@ -1,3 +1,4 @@
+import { local, PREF } from './prefs';
 import React from 'react';
 import { formatDurationLong } from './format';
 import {
@@ -55,21 +56,10 @@ const ipc = window.electron.ipcRenderer;
 const LIST_REFRESH_MS = 4000;
 const MAX_RETRIES = 3;
 
-const store = {
-  get(key: string) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  set(key: string, value: string) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // Storage unavailable; settings just won't persist.
-    }
-  },
+// A corrupt saved volume would make the video element throw: use the default.
+const savedVolume = () => {
+  const v = Number(local.getString(PREF.liveVolume, '0.8'));
+  return Number.isFinite(v) ? v : 0.8;
 };
 
 const liveFor = (since: string | null) => {
@@ -119,11 +109,9 @@ const LivePage: React.FC = () => {
   const [message, setMessage] = React.useState('');
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [muted, setMuted] = React.useState(
-    store.get('rf-live-muted') === 'true',
+    local.getString(PREF.liveMuted, '') === 'true',
   );
-  const [volume, setVolume] = React.useState(
-    Number(store.get('rf-live-volume') ?? '0.8'),
-  );
+  const [volume, setVolume] = React.useState(savedVolume());
 
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const boxRef = React.useRef<HTMLDivElement>(null);
@@ -138,7 +126,7 @@ const LivePage: React.FC = () => {
     null,
   );
   const [lipSync, setLipSync] = React.useState(
-    store.get('rf-live-lipsync') === 'true',
+    local.getString(PREF.liveLipSync, '') === 'true',
   );
   const lipSyncRef = React.useRef(lipSync);
 
@@ -341,7 +329,7 @@ const LivePage: React.FC = () => {
     const next = !lipSyncRef.current;
     lipSyncRef.current = next;
     setLipSync(next);
-    store.set('rf-live-lipsync', String(next));
+    local.setString(PREF.liveLipSync, String(next));
     if (watchingRef.current && status !== 'error') watch(watchingRef.current);
   };
 
@@ -355,8 +343,8 @@ const LivePage: React.FC = () => {
       video.muted = muted;
       video.volume = Math.min(1, Math.max(0, volume));
     }
-    store.set('rf-live-muted', String(muted));
-    store.set('rf-live-volume', String(volume));
+    local.setString(PREF.liveMuted, String(muted));
+    local.setString(PREF.liveVolume, String(volume));
   }, [muted, volume, status]);
 
   // Stats: resolution, fps, bitrate and the receive buffer.

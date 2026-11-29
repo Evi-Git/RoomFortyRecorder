@@ -1,3 +1,4 @@
+import { local, PREF } from './prefs';
 import React from 'react';
 import { SimpleSelect } from './components/Select/SimpleSelect';
 import { Check, Plus, RefreshCw } from 'lucide-react';
@@ -90,13 +91,7 @@ const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const flatten = (sections: Section[]): Section[] =>
   sections.flatMap((s) => [s, ...flatten(s.children)]);
 
-const loadChoice = () => {
-  try {
-    return localStorage.getItem('rf-pulldesk-journal-boss') || '';
-  } catch {
-    return '';
-  }
-};
+const loadChoice = () => local.getString(PREF.pulldeskJournalBoss, '');
 
 const JournalView = ({ canEdit }: { canEdit: boolean }) => {
   const [bosses, setBosses] = React.useState<
@@ -172,11 +167,7 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
 
   React.useEffect(() => {
     if (!choice) return undefined;
-    try {
-      localStorage.setItem('rf-pulldesk-journal-boss', choice);
-    } catch {
-      // Not remembered; fine.
-    }
+    local.setString(PREF.pulldeskJournalBoss, choice);
     let cancelled = false;
     call<BossJournal>({
       action: 'journalBoss',

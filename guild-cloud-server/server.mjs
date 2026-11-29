@@ -150,6 +150,11 @@ const LIVE_URL = (
 const LIVE_RAIDER_PASSWORD = process.env.GUILD_CLOUD_LIVE_RAIDER_PASSWORD || '';
 // Optional: lets someone outside the house watch (browser login viewer/<password>).
 const LIVE_VIEWER_PASSWORD = process.env.GUILD_CLOUD_LIVE_VIEWER_PASSWORD || '';
+// Viewers on the home network (private LAN addresses as MediaMTX reports them)
+// may watch without logging in. "off" turns that shortcut off entirely.
+const LIVE_HOME_NETWORK = !/^(off|false|0|no)$/i.test(
+  String(process.env.GUILD_CLOUD_LIVE_HOME_NETWORK || '').trim(),
+);
 // Discord roles allowed to watch live streams in the app (comma-separated
 // role names, any case). Everyone else can still go live, but not watch.
 const LIVE_VIEWER_ROLE_LABELS = (
@@ -379,11 +384,18 @@ const liveStreamName = (userName, discordId) => {
   return slug || `raider-${String(discordId || '').slice(-6) || 'unknown'}`;
 };
 
+// Loopback is never "home network": a reverse proxy (Caddy) on this PC in
+// front of MediaMTX makes every remote viewer look like 127.0.0.1 unless
+// MediaMTX trusts the proxy's X-Forwarded-For. Only private LAN ranges count.
+const isLoopbackIp = (ip = '') => {
+  const v4 = String(ip).replace(/^::ffff:/, '');
+  return v4 === '127.0.0.1' || v4 === '::1' || /^127\./.test(v4);
+};
+
 const isHomeNetworkIp = (ip = '') => {
   const v4 = String(ip).replace(/^::ffff:/, '');
+  if (!LIVE_HOME_NETWORK || isLoopbackIp(v4)) return false;
   return (
-    v4 === '127.0.0.1' ||
-    v4 === '::1' ||
     /^10\./.test(v4) ||
     /^192\.168\./.test(v4) ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(v4)
@@ -554,6 +566,12 @@ const handleMediamtxAuth = async (req, res) => {
     console.info(`[live] Denied ${action} ${streamPath} from ${ip}: ${why}`);
     return text(res, 401, 'Unauthorized');
   };
+  // One line per allowed read, saying which rule let it in (never the token
+  // or password), so the owner can see in the log what is happening.
+  const allowRead = (rule) => {
+    console.info(`[live] Allowed ${action} ${streamPath} from ${ip}: ${rule}`);
+    return text(res, 200, 'OK');
+  };
 
   if (!/^rf\/[A-Za-z0-9_-]+$/.test(streamPath)) return deny('bad path');
 
@@ -574,15 +592,19 @@ const handleMediamtxAuth = async (req, res) => {
   }
 
   if (action === 'read' || action === 'playback') {
-    if (isHomeNetworkIp(ip)) return text(res, 200, 'OK');
+    if (isHomeNetworkIp(ip)) return allowRead('home network');
     if (session) {
-      if (await canWatchLive(session)) return text(res, 200, 'OK');
+      if (await canWatchLive(session)) return allowRead('Discord session with a live viewer role');
       return deny(`${session.userName} doesn't have a live viewer role`);
     }
     if (user === 'viewer' && passwordMatches(password, LIVE_VIEWER_PASSWORD)) {
-      return text(res, 200, 'OK');
+      return allowRead('viewer password');
     }
-    return deny('remote viewer without login');
+    return deny(
+      isLoopbackIp(ip)
+        ? 'no login (the viewer shows as this PC; behind a proxy, see MediaMTX webrtcTrustedProxies in docs/GuildCloudServer.md)'
+        : 'remote viewer without login',
+    );
   }
 
   return deny(`action ${action} not allowed`);

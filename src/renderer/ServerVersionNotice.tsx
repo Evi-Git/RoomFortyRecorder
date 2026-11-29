@@ -1,3 +1,4 @@
+import { local, PREF } from './prefs';
 import React from 'react';
 import { ServerCog, X } from 'lucide-react';
 import { usePermissions } from './usePermissions';
@@ -10,15 +11,7 @@ import { useServerCheck } from './useSidebarStatus';
  * yet. Dismissed per server version (it comes back for the next change).
  */
 
-const DISMISS_KEY = 'rf-server-notice-dismissed';
-
-const dismissedFor = () => {
-  try {
-    return localStorage.getItem(DISMISS_KEY) || '';
-  } catch {
-    return '';
-  }
-};
+const dismissedFor = () => local.getString(PREF.serverNoticeDismissed, '');
 
 const ServerVersionNotice = () => {
   const check = useServerCheck();
@@ -31,11 +24,8 @@ const ServerVersionNotice = () => {
 
   const dismiss = () => {
     setDismissed(key);
-    try {
-      localStorage.setItem(DISMISS_KEY, key);
-    } catch {
-      // Shown again next time.
-    }
+    // If it can't be saved the notice shows again next time.
+    local.setString(PREF.serverNoticeDismissed, key);
   };
 
   return (

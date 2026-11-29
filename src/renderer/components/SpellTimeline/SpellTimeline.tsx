@@ -1,3 +1,4 @@
+import { isPlainObject, local, PREF } from '../../prefs';
 import React from 'react';
 import {
   ChevronDown,
@@ -12,7 +13,7 @@ import DeathIcon from '../../../../assets/icon/death.png';
 import SpellIcon from './SpellIcon';
 import SpellFilterMenu from './SpellFilterMenu';
 import { formatDurationRounded, formatDurationTenths } from '../../format';
-import { buildRows, Item, Row, spellColor, store } from './timelineUtils';
+import { buildRows, Item, Row, spellColor } from './timelineUtils';
 
 /**
  * [RoomFortyRecorder] Review timeline under the video: it is the scrub bar
@@ -84,28 +85,26 @@ const SpellTimeline: React.FC<IProps> = ({
   onScrubEnd,
 }) => {
   const [open, setOpen] = React.useState(
-    store.get('rf-timeline-open') !== 'false',
+    local.getString(PREF.timelineOpen, '') !== 'false',
   );
   const [height, setHeight] = React.useState(() => {
-    const saved = Number(store.get('rf-timeline-height'));
+    const saved = Number(local.getString(PREF.timelineHeight, ''));
     return Number.isFinite(saved) && saved > 0 ? saved : DEFAULT_HEIGHT;
   });
   const [zoom, setZoom] = React.useState(1);
-  const [hidden, setHidden] = React.useState<Record<string, boolean>>(() => {
-    try {
-      return JSON.parse(store.get('rf-timeline-hidden') || '{}');
-    } catch {
-      return {};
-    }
-  });
-  const [hiddenSpells, setHiddenSpells] = React.useState<number[]>(() => {
-    try {
-      const parsed = JSON.parse(store.get('rf-timeline-hidden-spells') || '[]');
-      return Array.isArray(parsed) ? parsed.map(Number) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [hidden, setHidden] = React.useState<Record<string, boolean>>(
+    () =>
+      local.getJson(PREF.timelineHidden, {}, isPlainObject) as Record<
+        string,
+        boolean
+      >,
+  );
+  const [hiddenSpells, setHiddenSpells] = React.useState<number[]>(() =>
+    local
+      .getJson<unknown[]>(PREF.timelineHiddenSpells, [], Array.isArray)
+      .map(Number)
+      .filter(Number.isFinite),
+  );
   const [icons, setIcons] = React.useState<Record<string, string>>({});
   const [viewWidth, setViewWidth] = React.useState(800);
   const [scrollLeft, setScrollLeft] = React.useState(0);
@@ -122,15 +121,15 @@ const SpellTimeline: React.FC<IProps> = ({
   const contentWidth = viewWidth * zoom;
   const pxPerSec = contentWidth / total;
 
-  React.useEffect(() => store.set('rf-timeline-open', String(open)), [open]);
-  React.useEffect(
-    () => store.set('rf-timeline-hidden', JSON.stringify(hidden)),
-    [hidden],
-  );
-  React.useEffect(
-    () => store.set('rf-timeline-hidden-spells', JSON.stringify(hiddenSpells)),
-    [hiddenSpells],
-  );
+  React.useEffect(() => {
+    local.setString(PREF.timelineOpen, String(open));
+  }, [open]);
+  React.useEffect(() => {
+    local.setJson(PREF.timelineHidden, hidden);
+  }, [hidden]);
+  React.useEffect(() => {
+    local.setJson(PREF.timelineHiddenSpells, hiddenSpells);
+  }, [hiddenSpells]);
 
   // Icons for every spell in this pull (cached after the first lookup).
   React.useEffect(() => {
@@ -310,7 +309,7 @@ const SpellTimeline: React.FC<IProps> = ({
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
       setHeight((h) => {
-        store.set('rf-timeline-height', String(h));
+        local.setString(PREF.timelineHeight, String(h));
         return h;
       });
     };
