@@ -89,6 +89,9 @@ const TimeTrial = ({
   const [trackError, setTrackError] = React.useState('');
   // When Warcraft Logs' hourly limit lets the server go on (1.9.169 servers).
   const [trackResumes, setTrackResumes] = React.useState(0);
+  // The caller's own hourly Top logs allowance is used up (not Warcraft Logs').
+  const [trackLimited, setTrackLimited] = React.useState(false);
+  const [limitedAsk, setLimitedAsk] = React.useState(0);
   const [poll, setPoll] = React.useState(0);
   const [pulls, setPulls] = React.useState<OurPull[] | null>(null);
   const [pullsError, setPullsError] = React.useState('');
@@ -115,6 +118,7 @@ const TimeTrial = ({
       track?: Track;
       error?: string;
       resumesAt?: number;
+      limit?: string;
     }>({
       action: 'topTrial',
       code: them.code,
@@ -131,19 +135,34 @@ const TimeTrial = ({
       } else if (r.data.state === 'failed') {
         setTrackState('failed');
         setTrackError(r.data.error || 'Warcraft Logs refused');
-      } else if (poll >= MAX_POLLS) {
+      } else if (poll >= MAX_POLLS && !(r.data.limit === 'member')) {
         // About two minutes: stop asking and offer Try again.
         setTrackState('slow');
       } else {
         setTrackState('queued');
         setTrackResumes(r.data.resumesAt ?? 0);
-        setTimeout(() => live && setPoll((n) => n + 1), 3000);
+        const limited = r.data.limit === 'member';
+        setTrackLimited(limited);
+        // Limited: look again when the allowance frees (at most a minute),
+        // without counting toward the two-minute error.
+        const wait = limited
+          ? Math.max(
+              3000,
+              Math.min(60000, (r.data.resumesAt ?? 0) - Date.now()),
+            )
+          : 3000;
+        setTimeout(
+          () =>
+            live &&
+            (limited ? setLimitedAsk((n) => n + 1) : setPoll((n) => n + 1)),
+          wait,
+        );
       }
     });
     return () => {
       live = false;
     };
-  }, [them, metric, poll, trackTick]);
+  }, [them, metric, poll, trackTick, limitedAsk]);
   const retryTrack = () => {
     setTrackState('loading');
     setTrackError('');
@@ -380,9 +399,11 @@ const TimeTrial = ({
       {!track && (trackState === 'loading' || trackState === 'queued') && (
         <p className="text-sm text-foreground">
           {trackState === 'queued'
-            ? trackResumes
-              ? `Waiting for the Warcraft Logs hourly limit, resumes around ${timeOfDay(trackResumes)}…`
-              : 'Asking Warcraft Logs for their damage and casts (only the first time)…'
+            ? trackLimited && trackResumes
+              ? `Your hourly Top logs limit is used up; more at ${timeOfDay(trackResumes)}`
+              : trackResumes
+                ? `Waiting for the Warcraft Logs hourly limit, resumes around ${timeOfDay(trackResumes)}…`
+                : 'Asking Warcraft Logs for their damage and casts (only the first time)…'
             : 'Loading their log…'}
         </p>
       )}

@@ -56,7 +56,10 @@ export const progressLine = (data: FetchData): string | null => {
   const coming = p.queued + p.waiting;
   if (coming <= 0) return null;
   if (p.waiting > 0 && data.waiting?.resumesAt) {
-    return `Waiting for the Warcraft Logs hourly limit, resumes around ${timeOfDay(
+    const who = /^Your hourly/.test(data.waiting.reason ?? '')
+      ? 'Your hourly Top logs limit is used up; more at'
+      : 'Waiting for the Warcraft Logs hourly limit, resumes around';
+    return `${who} ${timeOfDay(
       data.waiting.resumesAt,
     )} (${plural(coming, 'log', 'logs')} still to fetch)`;
   }

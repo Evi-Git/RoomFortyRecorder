@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
-import { createAllowance, createLru, createTopLogs, trackDaysOf } from './toplogs.mjs';
+import { SPECS, createAllowance, createLru, createTopLogs, trackDaysOf, wclDifficulty } from './toplogs.mjs';
 
 const DAY = 86400000;
 const RANK = { encounterId: 3129, difficulty: 16, specId: 71 };
@@ -63,7 +63,7 @@ const make = async ({ count = 10, env = {}, officer = false, clock = { t: Date.n
   const r = respond();
   const who = { user: 'alice' };
   const top = createTopLogs({
-    storage, env, json: r.json, fail: r.fail, wcl: stubWcl(count, counters), season: { zone: async () => null },
+    storage, env, json: r.json, fail: r.fail, wcl: stubWcl(count, counters), season: { zone: async () => ({ encounters: [{ id: 3129 }] }) },
     isOfficer: async (req) => req.officer ?? officer,
     memberOf: (req) => req.user ?? who.user,
     now: () => clock.t,
@@ -145,11 +145,13 @@ const seedTracks = async (storage, clock) => {
     tmp: await put(`${codeOf(0)}-1-${nameOf(0).toLowerCase()}.json.tmp`, 90),
   };
   const rankingsFile = path.join(storage, 'toplogs', 'rankings.json');
-  await fsp.writeFile(
-    rankingsFile,
-    JSON.stringify({ lastCrawl: clock.t, sets: { a: { at: clock.t, rows: [{ name: nameOf(0), code: codeOf(0), fight: 1 }] } } }),
-  );
-  return { files, rankingsFile };
+  // Every configured set (default: mythic and heroic, world) has rows.
+  const sets = {};
+  [16, 15].forEach((d) => SPECS.forEach((sp) => {
+    sets[`3129:${wclDifficulty(d)}:${sp.specId}:world`] = { at: clock.t, rows: [{ name: nameOf(0), code: codeOf(0), fight: 1 }] };
+  }));
+  await fsp.writeFile(rankingsFile, JSON.stringify({ lastCrawl: clock.t, sets }));
+  return { files, rankingsFile, sets };
 };
 const exists = (file) => fsp.access(file).then(() => true, () => false);
 
@@ -187,13 +189,70 @@ test('clean-up: "off" and 0 delete nothing; the days setting moves the line', as
   assert.equal(await exists(files.unreferencedNew), false);
 });
 
-test('clean-up: without any rankings nothing is deleted', async () => {
+test('clean-up: rankings missing, partly filled or never crawled delete nothing', async () => {
   const clock = { t: Date.now() };
   const { top, storage } = await make({ clock });
-  const { files, rankingsFile } = await seedTracks(storage, clock);
-  await fsp.writeFile(rankingsFile, JSON.stringify({ lastCrawl: 0, sets: {} }));
+  const { files, rankingsFile, sets } = await seedTracks(storage, clock);
+  // rankings.json lost: one set gets added in memory (a page opened an uncrawled spec).
+  await fsp.rm(rankingsFile);
+  await top.handle({ method: 'GET' }, {}, ['rankings'], new URL(`http://x/rankings?${new URLSearchParams(RANK)}`));
   assert.equal((await top.housekeep()).removed, 0);
   assert.equal(await exists(files.unreferencedOld), true);
+  // Never crawled (lastCrawl 0), even with every set present.
+  const b = await make({ clock });
+  const seeded = await seedTracks(b.storage, clock);
+  await fsp.writeFile(seeded.rankingsFile, JSON.stringify({ lastCrawl: 0, sets: seeded.sets }));
+  assert.equal((await b.top.housekeep()).removed, 0);
+  assert.equal(await exists(seeded.files.unreferencedOld), true);
+  // One configured set missing (a crawl where jobs failed).
+  const c = await make({ clock });
+  const partial = await seedTracks(c.storage, clock);
+  const some = { ...partial.sets };
+  delete some[Object.keys(some)[0]];
+  await fsp.writeFile(partial.rankingsFile, JSON.stringify({ lastCrawl: clock.t, sets: some }));
+  assert.equal((await c.top.housekeep()).removed, 0);
+  assert.equal(await exists(partial.files.unreferencedOld), true);
+});
+
+test('clean-up: waits while a crawl is running, then deletes once the sets are complete', async () => {
+  const clock = { t: Date.now() };
+  const { top, storage } = await make({ clock });
+  const { files } = await seedTracks(storage, clock);
+  top.status.running = true;
+  assert.equal((await top.housekeep()).removed, 0);
+  assert.equal(await exists(files.unreferencedOld), true);
+  top.status.running = false;
+  assert.equal((await top.housekeep()).removed, 2);
+  assert.equal(await exists(files.unreferencedOld), false);
+});
+
+test('clean-up: a track with a job in flight is kept', async () => {
+  const clock = { t: Date.now() };
+  const counters = {};
+  const { top, storage, ask } = await make({ clock, counters, count: 1 });
+  const { files } = await seedTracks(storage, clock);
+  // Race me on an old unreferenced track whose fetch is slow: it has a job.
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const slow = createTopLogs({
+    storage, env: {}, json: () => {}, fail: () => {}, season: { zone: async () => ({ encounters: [{ id: 3129 }] }) },
+    wcl: { configured: true, query: async () => { await gate; throw new Error('Stopped'); } },
+    isOfficer: async () => true, now: () => clock.t,
+  });
+  void slow.handle({ method: 'GET' }, {}, ['trial'], new URL('http://x/trial?code=OLDOLD0000&fight=5&name=gone'));
+  await new Promise((d) => setTimeout(d, 30));
+  assert.equal((await slow.housekeep()).removed, 1, 'only the one without a job');
+  assert.equal(await exists(files.unreferencedOld), true);
+  assert.equal(await exists(files.unreferencedOldEncoded), false);
+  release();
+  slow.stop();
+  assert.ok(top && ask);
+});
+
+test('member fetches: "off" means no limit', async () => {
+  const { ask } = await make({ count: 5, env: { GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES: 'off' } });
+  await ask('rankings', RANK);
+  assert.equal((await ask('rankings', RANK)).body.progress.waiting, 0);
 });
 
 test('clean-up: runs one at a time', async () => {

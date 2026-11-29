@@ -399,7 +399,9 @@ export const createTopLogs = ({
     ),
   ];
   const memberFetches = (() => {
-    const n = Number(env.GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES ?? 150);
+    const raw = String(env.GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES ?? 150).trim().toLowerCase();
+    if (raw === 'off') return 0;
+    const n = raw === '' ? NaN : Number(raw);
     return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 150;
   })();
   const allowance = createAllowance({ limit: memberFetches, now });
@@ -740,6 +742,7 @@ export const createTopLogs = ({
       (job.first ? urgent : background).push(job);
       pump();
     } else {
+      failed.delete(job.key); // so the map's order is the order of the latest failures
       failed.set(job.key, { at: Date.now(), error: info.reason, detail: err.message, attempts: job.attempts, retriable: info.retriable });
       pruneFailed();
       if (err.message !== 'Stopped') log(`${job.key}: ${err.message}`);
@@ -933,10 +936,24 @@ export const createTopLogs = ({
   const cleanTracks = async () => {
     const result = { removed: 0, bytes: 0 };
     if (!(trackDays > 0)) return result;
+    // Rankings still filling (a crawl is running) or incomplete would make
+    // files of specs not re-crawled yet look unreferenced: delete nothing
+    // until a crawl has finished and every configured set has rows.
+    if (status.running) return result;
     const all = await loadRankings();
-    // No rankings (lost or unreadable rankings.json) would make every file
-    // look unreferenced: do nothing until a crawl has filled them in.
-    if (!Object.keys(all.sets || {}).length) return result;
+    if (!(all.lastCrawl > 0)) return result;
+    const have = all.sets || {};
+    const listed = await bosses();
+    if (!listed.length) return result;
+    for (const boss of listed) {
+      for (const difficultyId of difficulties) {
+        for (const spec of SPECS) {
+          for (const region of regions) {
+            if (!have[setKey(boss.id, difficultyId, spec.specId, region)]?.rows?.length) return result;
+          }
+        }
+      }
+    }
     const referenced = new Set();
     Object.values(all.sets).forEach((set) =>
       (set?.rows || []).forEach((row) => {
@@ -953,6 +970,18 @@ export const createTopLogs = ({
       return result;
     }
     const cutoff = now() - trackDays * DAY;
+    // Jobs are keyed by code:fight:name (lower case); files by the encoded name.
+    const inUse = (file) => {
+      const m = /^([A-Za-z0-9]+)-(\d+)-(.+)\.json$/.exec(file);
+      if (!m) return false;
+      let who;
+      try {
+        who = decodeURIComponent(m[3]);
+      } catch {
+        return false;
+      }
+      return ['track', 'trial', 'names'].some((kind) => jobsByKey.has(`${kind}:${m[1]}:${m[2]}:${who}`));
+    };
     for (const name of names) {
       if (!TRACK_FILE.test(name) || referenced.has(name)) continue;
       const file = path.join(tracksDir, name);
@@ -960,6 +989,11 @@ export const createTopLogs = ({
         // eslint-disable-next-line no-await-in-loop
         const info = await fsp.stat(file);
         if (!info.isFile() || info.mtimeMs > cutoff) continue;
+        // A track being fetched or upgraded (Race me) right now is in use.
+        if (inUse(name)) continue;
+        // eslint-disable-next-line no-await-in-loop
+        const again = await fsp.stat(file);
+        if (again.mtimeMs !== info.mtimeMs || again.size !== info.size || inUse(name)) continue;
         // eslint-disable-next-line no-await-in-loop
         await fsp.unlink(file);
         result.removed += 1;
@@ -979,7 +1013,7 @@ export const createTopLogs = ({
     cleaning ??= cleanTracks()
       .catch(() => ({ removed: 0, bytes: 0 }))
       .then((result) => {
-        if (trackDays > 0) {
+        if (trackDays > 0 && result.removed > 0) {
           const line = `[toplogs] Clean-up: removed ${result.removed} old tracks (${(result.bytes / (1024 * 1024)).toFixed(1)} MB)`;
           log(line);
           console.log(line);
