@@ -389,7 +389,7 @@ if ($current -eq $Tag -and -not $Force) {
 # The release marked "latest" can be an older one (Set as latest ticked by
 # mistake). The daily task must not roll the server back on its own.
 if (-not $PinnedTag -and -not $Force -and $current -match $TagPattern -and
-    ([version]$Tag.TrimStart('vV') -lt [version]$current.TrimStart('vV'))) {
+    ([version]($Tag.TrimStart('vV')) -lt [version]($current.TrimStart('vV')))) {
   Write-Log "The latest release ($Tag) is older than this server ($current). Not going back; use -Tag $Tag to do that on purpose." 'Yellow'
   Finish 0
 }
