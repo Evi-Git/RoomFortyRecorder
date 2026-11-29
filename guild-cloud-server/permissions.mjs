@@ -27,6 +27,43 @@ const list = (value) =>
 // An empty .env list meant "everyone" for these settings.
 const orEveryone = (roles) => (roles.length ? roles : [EVERYONE]);
 
+// The .env settings that name Discord roles, with what each falls back to when
+// it is not set at all. A role is matched the way `granted` does it: names are
+// trimmed and lower-cased, and compared whole ("Raider+" is a different role
+// from "Raider").
+const ROLE_SETTINGS = [
+  { name: 'GUILD_CLOUD_DISCORD_ALLOWED_ROLES', fallback: '' },
+  { name: 'GUILD_CLOUD_LIVE_VIEWER_ROLES', fallback: 'Raider+,Officer' },
+  // Unset, this follows the live viewer roles, which are checked above.
+  { name: 'GUILD_CLOUD_PULLDESK_EDITOR_ROLES', fallback: '', inherits: true },
+  { name: 'GUILD_CLOUD_COACH_OFFICER_ROLES', fallback: 'Officer' },
+  { name: 'GUILD_CLOUD_RECRUIT_ROLES', fallback: 'Officer' },
+];
+
+/**
+ * One warning line per configured role name that matches no Discord role, so a
+ * typo ("Raider +") is seen at start-up instead of silently locking people out.
+ * `discordRoleNames` are the guild's role names as Discord has them.
+ */
+export const unmatchedRoleWarnings = (env = {}, discordRoleNames = []) => {
+  const known = new Set(discordRoleNames.map((name) => String(name).trim().toLowerCase()));
+  const shown = discordRoleNames.map((name) => String(name).trim()).filter((name) => name && name !== EVERYONE);
+  const lines = [];
+  for (const setting of ROLE_SETTINGS) {
+    const value = env[setting.name];
+    const isDefault = value === undefined || value === null;
+    if (isDefault && setting.inherits) continue;
+    for (const raw of String(isDefault ? setting.fallback : value).split(',')) {
+      const role = raw.trim();
+      if (!role || role.toLowerCase() === EVERYONE || known.has(role.toLowerCase())) continue;
+      lines.push(
+        `[guild-cloud] Role "${role}" in ${setting.name}${isDefault ? ' (default)' : ''} matches no Discord role (roles: ${shown.join(', ')})`,
+      );
+    }
+  }
+  return lines;
+};
+
 /** The capabilities, in the order the Admin page shows them. */
 export const capabilities = (env = {}) => {
   const liveViewers = list(env.GUILD_CLOUD_LIVE_VIEWER_ROLES ?? 'Raider+,Officer');
