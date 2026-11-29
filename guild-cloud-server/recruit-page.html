@@ -189,11 +189,14 @@ const renderStatus = () => {
   const last = state?.lastRun;
   const usage = state?.usage || {};
   const running = s.running;
-  $('runBtn').disabled = running || !state?.configured;
-  $('testBtn').disabled = running || !state?.configured;
+  const busy = running || s.stopping;
+  $('runBtn').disabled = busy || !state?.configured;
+  $('testBtn').disabled = busy || !state?.configured;
   $('stopBtn').hidden = !running;
   let html;
-  if (running) {
+  if (s.stopping) {
+    html = '<span class="dot run"></span> Stopping the crawl, finishing the current request...';
+  } else if (running) {
     const pct = s.guildCount ? Math.round((100 * (s.guildIndex - 1)) / s.guildCount) : 0;
     html = `<span class="dot run"></span> Crawling · ${esc(s.phase)}${s.guildCount ? ` · guild ${s.guildIndex}/${s.guildCount}` : ''}${s.currentGuild ? ` · ${esc(s.currentGuild)}` : ''}
       <span class="progress"><i style="width:${pct}%"></i></span>`;

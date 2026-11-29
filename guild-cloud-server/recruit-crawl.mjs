@@ -76,8 +76,18 @@ export const createRecruitCrawler = ({
     guildCount: 0,
     currentGuild: null,
     error: null,
+    // True between Stop and the old crawl really ending (it finishes its
+    // in-flight request first). A new crawl can't start until then.
+    stopping: false,
     log: [],
   };
+
+  // The crawl in progress, or still winding down after Stop: { token,
+  // stopRequested, promise }. Only one at a time. Each run checks "am I still
+  // the current run and not stopped" instead of the shared status flag, and
+  // only the current run writes status fields or results.
+  let current = null;
+  let generation = 0;
 
   const log = (message) => {
     const line = `${new Date().toISOString().slice(11, 19)} ${message}`;
@@ -311,7 +321,7 @@ export const createRecruitCrawler = ({
 
   // ---- Parses ---------------------------------------------------------------------
 
-  const fetchParses = async (candidates, encounters, settings) => {
+  const fetchParses = async (candidates, encounters, settings, live) => {
     const cache = await readJson(file('parses.json'), {});
     const stale = candidates.filter((c) => {
       const hit = cache[c.parseKey];
@@ -321,7 +331,7 @@ export const createRecruitCrawler = ({
 
     const bossEntries = Object.entries(encounters);
     for (let i = 0; i < stale.length; i += 6) {
-      if (!status.running) break;
+      if (!live()) break;
       const batch = stale.slice(i, i + 6);
       const fields = batch
         .map(
@@ -363,11 +373,23 @@ export const createRecruitCrawler = ({
     );
   };
 
+  const STILL_STOPPING = 'Still stopping the last crawl, try again in a moment';
+
   const run = async ({ guildLimit = 0 } = {}) => {
     if (status.running) return false;
+    // Stop returns at once, but the old crawl is still waiting on a request.
+    // Refuse (rather than queue behind it) so the page answers right away and
+    // the old crawl can never share files or status with the new one.
+    if (current) throw new Error(STILL_STOPPING);
     if (!wcl.configured) throw new Error('Warcraft Logs API credentials are not set on the server.');
+    generation += 1;
+    const token = generation;
+    const me = { token, stopRequested: false, promise: null };
+    current = me;
+    const live = () => current === me && !me.stopRequested;
     Object.assign(status, {
       running: true,
+      stopping: false,
       phase: 'starting',
       startedAt: Date.now(),
       finishedAt: null,
@@ -377,7 +399,11 @@ export const createRecruitCrawler = ({
       currentGuild: null,
     });
     wcl.resume();
+    me.promise = execute(me, live, guildLimit);
+    return me.promise;
+  };
 
+  const execute = async (me, live, guildLimit) => {
     try {
       const settings = await getSettings();
       log(`Crawl started${guildLimit ? ` (test: first ${guildLimit} guild${guildLimit === 1 ? '' : 's'})` : ''}.`);
@@ -445,7 +471,7 @@ export const createRecruitCrawler = ({
       const players = new Map(); // guild|playerKey -> candidate
 
       for (const guild of guilds) {
-        if (!status.running) throw new Error('Stopped');
+        if (!live()) throw new Error('Stopped');
         if (guildLimit && !guild.home && guildsWithPulls >= guildLimit) break;
         status.guildIndex += 1;
         status.currentGuild = `${guild.name} (${guild.worldRank})`;
@@ -471,7 +497,7 @@ export const createRecruitCrawler = ({
           let sawBoss = false;
           let emptyRun = 0;
           for (const report of reports) {
-            if (!status.running) throw new Error('Stopped');
+            if (!live()) throw new Error('Stopped');
             // eslint-disable-next-line no-await-in-loop
             const entry = await reportFights(report, encounters, settings);
             entries.push(entry);
@@ -584,7 +610,8 @@ export const createRecruitCrawler = ({
       status.phase = 'parses';
       status.currentGuild = null;
       const candidates = [...players.values()];
-      const parses = await fetchParses(candidates, encounters, settings);
+      const parses = await fetchParses(candidates, encounters, settings, live);
+      if (!live()) throw new Error('Stopped');
       candidates.forEach((c) => {
         Object.keys(c.bosses).forEach((bossName) => {
           c.bosses[bossName].parse = parseSummary(parses[c.parseKey]?.byBoss?.[bossName], c.spec);
@@ -606,26 +633,35 @@ export const createRecruitCrawler = ({
       log(`Done: ${candidates.length} candidates from ${guildResults.length} guilds; ${Math.round(wcl.usage.spentByUs)} points used, ${wcl.usage.queries} queries.`);
       return true;
     } catch (error) {
-      status.error = error.message;
-      status.phase = error.message === 'Stopped' ? 'stopped' : 'failed';
-      log(`Crawl ${status.phase}: ${error.message}`);
+      if (current === me) {
+        status.error = error.message;
+        status.phase = error.message === 'Stopped' ? 'stopped' : 'failed';
+      }
+      log(`Crawl ${error.message === 'Stopped' ? 'stopped' : 'failed'}: ${error.message}`);
       return false;
     } finally {
-      status.running = false;
-      status.finishedAt = Date.now();
-      await writeJson(file('last-run.json'), {
-        startedAt: status.startedAt,
-        finishedAt: status.finishedAt,
-        phase: status.phase,
-        error: status.error,
-      }).catch(() => {});
+      if (current === me) {
+        status.finishedAt = Date.now();
+        await writeJson(file('last-run.json'), {
+          startedAt: status.startedAt,
+          finishedAt: status.finishedAt,
+          phase: status.phase,
+          error: status.error,
+        }).catch(() => {});
+        // Free the slot only after the files are written, in one step.
+        status.running = false;
+        status.stopping = false;
+        current = null;
+      }
     }
   };
 
   const stop = () => {
-    if (!status.running) return;
+    if (!status.running || !current) return;
     log('Stopping...');
+    current.stopRequested = true;
     status.running = false;
+    status.stopping = true;
     wcl.stop();
   };
 

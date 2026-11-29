@@ -165,6 +165,7 @@ export const createRecruit = ({ storage, readBody, json, fail, sessionFromToken,
         return fail(res, 400, 'Add GUILD_CLOUD_WCL_CLIENT_ID and GUILD_CLOUD_WCL_CLIENT_SECRET to the server .env first.');
       }
       if (crawler.status.running) return fail(res, 409, 'A crawl is already running');
+      if (crawler.status.stopping) return fail(res, 409, 'Still stopping the last crawl, try again in a moment');
       const body = await readBody(req, 16 * 1024).catch(() => ({}));
       crawler.run({ guildLimit: body?.test ? 1 : 0 }).catch(() => {});
       return json(res, 202, { started: true });
@@ -186,7 +187,7 @@ export const createRecruit = ({ storage, readBody, json, fail, sessionFromToken,
   const timer = setInterval(async () => {
     try {
       const settings = await crawler.getSettings();
-      if (!wcl.configured || crawler.status.running || settings.autoCrawlHour < 0) return;
+      if (!wcl.configured || crawler.status.running || crawler.status.stopping || settings.autoCrawlHour < 0) return;
       const now = new Date();
       if (now.getHours() !== settings.autoCrawlHour) return;
       const last = await crawler.lastRun();
