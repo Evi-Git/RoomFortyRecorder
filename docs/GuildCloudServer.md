@@ -429,8 +429,9 @@ that proxy's address.
 - Those copies are on the same disk. Back up the storage folder to a second
   disk or off-site storage as well. Tailscale and Caddy are not backups.
 - **Clean-up.** A minute after start-up and then every 24 hours the server
-  deletes pull logs older than `GUILD_CLOUD_PULLDESK_LOG_DAYS` (even if no
-  pull has been uploaded), share links whose recording is gone with their
+  deletes pull logs older than `GUILD_CLOUD_PULLDESK_LOG_DAYS` (counted from
+  the pull's date or from when its log last arrived, whichever is later; even
+  if no pull has been uploaded), share links whose recording is gone with their
   preview pictures, preview pictures with no link, and chats with no
   messages. It writes one line to its window with the counts when it removed
   anything. After `state.json` was restored from a backup it leaves links and
