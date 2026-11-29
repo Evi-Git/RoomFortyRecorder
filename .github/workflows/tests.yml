@@ -45,7 +45,7 @@ jobs:
     # Warnings are capped so they can't grow; lower the number when you fix some.
     - name: Lint
       if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-      run: npx eslint src --ext .ts,.tsx --max-warnings 12
+      run: npx eslint src --ext .ts,.tsx --max-warnings 0
 
     - name: App tests (parsing, renderer, main, cloud)
       if: ${{ !cancelled() && steps.install.outcome == 'success' }}

@@ -78,9 +78,8 @@ The main conversation model (Fable when available, otherwise Opus) is the
   using it show them too). The CI config also points the native Windows
   modules at their real typings: `noobs` at `native/noobs/index.d.ts`,
   `uiohook-napi` at `src/types/ci/uiohook-napi.d.ts`.
-- Lint: `npx eslint src --ext .ts,.tsx --max-warnings 12`, must be 0 errors;
-  the warning count may only go down (then lower the number here and in
-  `tests.yml`). `npx eslint --fix <files>` for formatting. A lint disable
+- Lint: `npx eslint src --ext .ts,.tsx --max-warnings 0`, must be 0 errors and
+  0 warnings. `npx eslint --fix <files>` for formatting. A lint disable
   needs its reason on the same line (`-- why`).
 - Don't run Prettier over `guild-cloud-server/*.mjs` (they aren't formatted
   with it).

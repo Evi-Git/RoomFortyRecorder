@@ -1757,9 +1757,16 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
 
   // Listener for keydown events when the player is open.
   // [RoomFortyRecorder] Only the showing tab's player takes keys.
+  // The listener is added once; it calls the latest handleKeyDown (which uses
+  // the current props: persistentProgressRef, setPlaying, ...).
+  const handleKeyDownRef = useRef(handleKeyDown);
+  useEffect(() => {
+    handleKeyDownRef.current = handleKeyDown;
+  });
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (tabActiveRef.current) handleKeyDown(e);
+      if (tabActiveRef.current) handleKeyDownRef.current(e);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1769,7 +1776,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
   useEffect(() => {
     if (tabActive) return;
     players.forEach((player) => player.current?.pause());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- players are refs (stable); pause only when the tab turns hidden
   }, [tabActive]);
 
   // This hook updates some state to force a re-render on window resize,
