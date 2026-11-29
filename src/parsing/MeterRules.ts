@@ -8,8 +8,9 @@
  * Which counting rules produced the meters. Bump it in any change that
  * alters a number PullMeters produces (meters, casts, buffs, timelines).
  * The server keeps the newest rules' meters for a pull and asks apps to
- * re-send older ones; stored meters without it count as 0 (see
- * docs/PullDesk.md, "Rules version").
+ * re-send older ones (the backfill checks every recent log file again after
+ * a bump, once the server has been updated); stored meters without it count
+ * as 0 (see docs/PullDesk.md, "Meters and the rules version").
  */
 export const METER_RULES_VERSION = 1;
 

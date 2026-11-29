@@ -62,6 +62,8 @@ type ClaimResponse = {
   waitMs?: number;
   // Someone else was chosen; check once more in case they never upload.
   standby?: boolean;
+  // /backfill only: the server already has the pull's full log.
+  hasFull?: boolean;
 };
 
 // If the raider chosen to upload hasn't after this long, the server hands
@@ -787,9 +789,12 @@ export default class PullDesk {
       send('pullDeskUpdated');
       return;
     }
-    const full = await uploadFullLog(client, pullId, pull, (request) =>
-      this.inFlight(request),
-    );
+    // A re-send for newer meters rules: the server has the full log already.
+    const full = claim.hasFull
+      ? 'sent'
+      : await uploadFullLog(client, pullId, pull, (request) =>
+          this.inFlight(request),
+        );
     this.setUpload(pull, 'sent', {
       full: full === 'refused' ? 'refused' : full,
     });

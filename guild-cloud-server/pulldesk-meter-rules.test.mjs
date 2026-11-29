@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createPullDesk } from './pulldesk.mjs';
 
@@ -19,7 +19,6 @@ const lines = fs.readFileSync(path.join(here, '../tests/logs/retail/beloren_boss
 const start = lines.findIndex((l) => l.includes('  ENCOUNTER_START,'));
 const end = lines.findIndex((l) => l.includes('  ENCOUNTER_END,'));
 const slice = `${lines.slice(start, end + 1).join('\n')}\n`;
-const killSlice = slice.replace(/(ENCOUNTER_END,\d+,"[^"]*",\d+,\d+,)0,/, '$11,');
 const encounterId = 3182;
 const HOUR = 60 * 60 * 1000;
 
@@ -89,7 +88,7 @@ const setup = async (env = {}, botToken = '') => {
     await desk.handle(req, res, rest, new URL(`http://x/${query}`));
     return res;
   };
-  return { call, storage };
+  return { call, storage, desk };
 };
 
 // Moves the server's clock past the backfill lock (another raider's turn).
@@ -115,6 +114,28 @@ const sendPull = async (call, startedAt, m, { text = slice, result = false, rule
   assert.equal((await call('PUT', ['pulls', id, 'full'], FULL)).body.status, 'stored');
   return id;
 };
+
+test('check echoes the rules it applied; every register answer says whether the server has the full log', async () => {
+  const { call } = await setup();
+  const startedAt = Date.now() - HOUR;
+  const ask = (rules) => call('POST', ['backfill', 'check'], { pulls: [pullBody(startedAt)], ...(rules === undefined ? {} : { rules }) });
+  assert.equal((await ask(1)).body.rules, 1);
+  assert.equal((await ask()).body.rules, 0);
+  // No full log yet: the claim says so.
+  const claim = await call('POST', ['backfill'], { ...pullBody(startedAt), rules: 1 });
+  assert.deepEqual([claim.body.upload, claim.body.hasFull], [true, false]);
+  const id = claim.body.pullId;
+  await call('PUT', ['pulls', id, 'log'], logOf(meters({}, 1000)), '1');
+  assert.equal((await call('POST', ['backfill'], { ...pullBody(startedAt), rules: 1 })).body.hasFull, false);
+  await call('PUT', ['pulls', id, 'full'], FULL);
+  // Complete for rules 0, wanted for rules 1: both answers carry hasFull.
+  const old = await call('POST', ['backfill'], pullBody(startedAt));
+  assert.deepEqual([old.body.upload, old.body.hasFull], [false, true]);
+  const newer = await call('POST', ['backfill'], { ...pullBody(startedAt), rules: 1 });
+  assert.deepEqual([newer.body.upload, newer.body.hasFull], [true, true]);
+  const busy = await call('POST', ['backfill'], { ...pullBody(startedAt), rules: 1 }, '3');
+  assert.deepEqual([busy.body.upload, busy.body.busy, busy.body.hasFull], [false, true, true]);
+});
 
 test('check: rules 0 stored, an app with rules 1 lists the pull; rules 0 or none do not', async () => {
   const { call } = await setup();
@@ -240,37 +261,86 @@ test('an older app racing a newer one never overwrites newer meters', async () =
   assert.equal(readMeters(storage, id).damage[0].total, 2000);
 });
 
-test('a refresh whose analysis fails leaves the pull as it was', async () => {
+test('a log for another boss is refused before a refresh starts, and the old files stay', async () => {
   const { call, storage } = await setup();
   const startedAt = Date.now() - HOUR;
   const id = await sendPull(call, startedAt, meters({}, 1000));
   const logPath = path.join(storage, 'pulldesk', 'logs', `${id}.log.gz`);
   const oldLog = fs.readFileSync(logPath);
   await call('POST', ['backfill'], { ...pullBody(startedAt), rules: 1 }, '1');
-  // Meters line with rules 1 but a log that isn't the pull's boss: refused up front.
   const bad = await call('PUT', ['pulls', id, 'log'], zlib.gzipSync(`ENCOUNTER_START,1,"x",16\nROOMFORTY_METERS ${JSON.stringify(meters({ rules: 1 }))}\n`), '1', '?rules=1');
   assert.equal(bad.status, 400);
   assert.deepEqual(fs.readFileSync(logPath), oldLog);
   assert.equal(readIndex(storage).pulls[0].status, 'ready');
   assert.equal(readMeters(storage, id).damage[0].total, 1000);
-  assert.deepEqual(fs.readdirSync(path.dirname(logPath)).filter((f) => f.endsWith('.tmp')), []);
 });
 
-test('trends: mixedRules is set only when the pulls were counted by more than one rules version', async () => {
-  const { call } = await setup();
-  const trends = async () => (await call('GET', ['meters', 'trends'], undefined, '1', `?encounterId=${encounterId}&difficulty=16`)).body;
-  const first = Date.now() - 50 * HOUR;
-  const second = Date.now() - 2 * HOUR;
-  await sendPull(call, first, meters({ rules: 1 }), { text: killSlice, result: true, rulesQuery: '1' });
-  const t1 = await trends();
-  assert.equal(t1.nights.length, 1);
-  assert.equal('mixedRules' in t1, false);
-  const id2 = await sendPull(call, second, meters({}), { text: killSlice, result: true });
-  const t2 = await trends();
-  assert.equal(t2.mixedRules, true);
-  assert.ok(t2.nights.length >= 1);
-  // The second pull is refreshed with rules 1: uniform again.
-  await call('POST', ['backfill'], { ...pullBody(second, true), rules: 1 }, '1');
-  await call('PUT', ['pulls', id2, 'log'], logOf(meters({ rules: 1 }), killSlice), '1', '?rules=1');
-  assert.equal('mixedRules' in (await trends()), false);
+// Passes the upload's checks (right boss, a meters line) but not the analysis:
+// the ENCOUNTER_START line has no timestamp, so analyzePull throws.
+const UNANALYSABLE = zlib.gzipSync(`ENCOUNTER_START,${encounterId},"x",16\nROOMFORTY_METERS ${JSON.stringify(meters({ rules: 1, app: '2.0.0' }, 9))}\n`);
+
+test('a refresh whose analysis throws leaves the pull as it was, is counted, and stops being asked for after 3', async () => {
+  const { call, storage } = await setup();
+  const startedAt = Date.now() - HOUR;
+  const id = await sendPull(call, startedAt, meters({}, 1000));
+  const dir = path.join(storage, 'pulldesk');
+  const logPath = path.join(dir, 'logs', `${id}.log.gz`);
+  const reportPath = path.join(dir, 'reports', `${id}.json`);
+  const before = { log: fs.readFileSync(logPath), report: fs.readFileSync(reportPath), meters: fs.readFileSync(path.join(dir, 'meters', `${id}.json`)) };
+  const unchanged = () => {
+    assert.deepEqual(fs.readFileSync(logPath), before.log);
+    assert.deepEqual(fs.readFileSync(reportPath), before.report);
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'meters', `${id}.json`)), before.meters);
+    assert.deepEqual(fs.readdirSync(path.dirname(logPath)).filter((f) => f.endsWith('.tmp')), []);
+    const pull = readIndex(storage).pulls[0];
+    assert.equal(pull.status, 'ready');
+    assert.equal(pull.metersRules ?? 0, 0);
+    return pull;
+  };
+  const wants = async () => (await call('POST', ['backfill', 'check'], { pulls: [pullBody(startedAt)], rules: 1 })).body.missing;
+
+  for (let n = 1; n <= 3; n++) {
+    assert.deepEqual(await wants(), [0], `still asked for before failure ${n}`);
+    const claim = await call('POST', ['backfill'], { ...pullBody(startedAt), rules: 1 }, '1');
+    assert.equal(claim.body.upload, true);
+    const put = await call('PUT', ['pulls', id, 'log'], UNANALYSABLE, '1', '?rules=1');
+    assert.equal(put.body.status, 'failed');
+    assert.equal(unchanged().refreshFailed.n, n);
+  }
+  // Given up for rules 1: not asked for, not told to upload, a PUT is ignored.
+  assert.deepEqual(await wants(), []);
+  assert.equal((await call('POST', ['backfill'], { ...pullBody(startedAt), rules: 1 }, '1')).body.upload, false);
+  assert.equal((await call('PUT', ['pulls', id, 'log'], UNANALYSABLE, '1', '?rules=1')).body.status, 'ready');
+  assert.equal(unchanged().refreshFailed.n, 3);
+  // An app with newer rules is still asked.
+  assert.deepEqual((await call('POST', ['backfill', 'check'], { pulls: [pullBody(startedAt)], rules: 2 })).body.missing, [0]);
+});
+
+test('a retry whose body arrives after the first upload finished is not analysed again', async () => {
+  const { call, desk, storage } = await setup();
+  const startedAt = Date.now() - HOUR;
+  const claim = await call('POST', ['backfill'], pullBody(startedAt), '1');
+  const id = claim.body.pullId;
+  // Upload B starts first, with the same rules as A, and its body is held back.
+  const heldReq = Object.assign(new PassThrough(), { method: 'PUT', cloudUserId: '1', cloudUserName: 'Raider1' });
+  const held = {
+    writeHead(status) {
+      this.status = status;
+    },
+    end(data) {
+      this.raw = data;
+    },
+  };
+  const second = desk.handle(heldReq, held, ['pulls', id, 'log'], new URL('http://x/?rules=1'));
+  await settle();
+  const first = await call('PUT', ['pulls', id, 'log'], logOf(meters({ rules: 1 }, 2000)), '1', '?rules=1');
+  assert.equal(first.body.status, 'ready');
+  const afterFirst = readIndex(storage).pulls[0];
+  // B's body (with different numbers, so a second analysis would show) arrives now.
+  heldReq.end(logOf(meters({ rules: 1 }, 3000)));
+  await second;
+  assert.equal(held.status, 200);
+  assert.equal(held.body.status, 'ready');
+  assert.equal(readMeters(storage, id).damage[0].total, 2000, 'the second body was not analysed');
+  assert.deepEqual(readIndex(storage).pulls[0], afterFirst);
 });

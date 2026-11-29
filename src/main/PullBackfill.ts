@@ -12,6 +12,12 @@ import PullLogCapture, {
 import { leadingFields } from 'parsing/PullLogFilter';
 import CloudClient from 'storage/CloudClient';
 import { sendWithRetry } from './pullUploadClient';
+import {
+  doneKey as markerKey,
+  markerFor,
+  needsCheck,
+  rulesApplied,
+} from './backfillDoneKey';
 import { createYielder } from './yieldToLoop';
 import {
   BackfillFailure,
@@ -103,16 +109,6 @@ const SAME_PULL_MS = 2000;
 
 type Done = Record<string, string>; // file name -> "v:size:mtime" checked
 
-// Bump to check every recent file again after the capture rules change
-// (2: flex Mythic pulls were skipped before).
-// 3: re-send last week's pulls with the app's meters (1.9.30).
-// 5: meters v4, counted like the Logs page (1.9.88).
-// 6: meters carry a rules version (METER_RULES_VERSION): pulls the server
-//    holds with older rules are sent again.
-const DONE_VERSION = 6;
-const doneKey = (f: LogFile) =>
-  `${DONE_VERSION}:${f.size}:${Math.round(f.modified)}`;
-
 export type LogFile = { name: string; size: number; modified: number };
 
 export type LogBoss = {
@@ -153,6 +149,9 @@ const lines = (file: string) =>
   });
 
 export default class PullBackfill {
+  /** When a file marked without the rules was last checked (see doneKey). */
+  private unechoedAt = new Map<string, number>();
+
   public status: BackfillStatus = {
     running: false,
     auto: false,
@@ -348,6 +347,7 @@ export default class PullBackfill {
         skip?: boolean;
         pullId?: string;
         upload?: boolean;
+        hasFull?: boolean;
       }>('post', '/backfill', {
         encounterId: pull.encounterId,
         encounterName: pull.encounterName,
@@ -373,13 +373,16 @@ export default class PullBackfill {
         body,
         { contentType: 'application/gzip', timeout: 180000 },
       );
-      const full = await uploadFullLog(
-        client,
-        claim.pullId,
-        pull,
-        undefined,
-        shouldStop,
-      );
+      // A re-send for newer meters rules: the server has the full log.
+      const full: FullLogResult | null = claim.hasFull
+        ? null
+        : await uploadFullLog(
+            client,
+            claim.pullId,
+            pull,
+            undefined,
+            shouldStop,
+          );
       this.status.uploaded += 1;
       // The report is in, but the full log isn't and may still go: count it as
       // failed so the automatic check looks at this file again (a few times)
@@ -504,7 +507,15 @@ export default class PullBackfill {
       this.lastFailure = { kind: 'error', at: Date.now(), reason };
       return;
     }
-    const todo = files.filter((f) => done[f.name] !== doneKey(f));
+    const todo = files.filter((f) =>
+      needsCheck(
+        done[f.name],
+        f,
+        METER_RULES_VERSION,
+        now,
+        this.unechoedAt.get(f.name),
+      ),
+    );
     if (!todo.length) {
       this.lastFailure = failureAfterIdleRun(this.lastFailure);
       return;
@@ -534,12 +545,17 @@ export default class PullBackfill {
         const file = this.resolve(f.name);
         const starts = await this.pullStarts(file, shouldStop);
         let complete = true;
+        // The server applied the rules version (it echoes it back).
+        let applied = true;
         if (starts.length) {
-          const check = await client.pullDeskRequest<{ missing: number[] }>(
-            'post',
-            '/backfill/check',
-            { pulls: starts, rules: METER_RULES_VERSION },
-          );
+          const check = await client.pullDeskRequest<{
+            missing: number[];
+            rules?: number;
+          }>('post', '/backfill/check', {
+            pulls: starts,
+            rules: METER_RULES_VERSION,
+          });
+          applied = rulesApplied(check.rules, METER_RULES_VERSION);
           const missing = check.missing.map((i) => starts[i]);
           if (missing.length) {
             console.info(
@@ -569,7 +585,10 @@ export default class PullBackfill {
         if (!complete) {
           // Give up on a file after a few rechecks, so a log the server
           // keeps failing on isn't sent every half hour for a week.
-          const again = recordRecheck(done[`${f.name}#tries`], doneKey(f));
+          const again = recordRecheck(
+            done[`${f.name}#tries`],
+            markerKey(f, METER_RULES_VERSION),
+          );
           if (again.giveUp) {
             console.warn(
               `[PullBackfill] ${f.name}: still failing after ${MAX_FILE_RECHECKS} checks, leaving it`,
@@ -582,7 +601,8 @@ export default class PullBackfill {
           }
         }
         if (complete) {
-          done[f.name] = doneKey(f);
+          done[f.name] = markerFor(f, METER_RULES_VERSION, applied);
+          if (!applied) this.unechoedAt.set(f.name, Date.now());
           delete done[`${f.name}#tries`];
           await this.writeDone(done);
         }

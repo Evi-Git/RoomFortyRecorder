@@ -217,14 +217,23 @@ fields:
 The apps send their `rules` in the `/backfill/check` and `/backfill` bodies and
 as `?rules=` on the log upload. The server keeps the newest rules' meters for
 a pull: stored meters from older rules make the pull "missing" again for an
-app with newer rules, which re-sends it once (the backfill lock gives it to
-one raider; the file is checked again after an app update because the
-backfill's done-marker version changed). A re-upload refreshes only the log,
-report and meters: the pull keeps its id, number, chosen raider, uploaders and
-Discord post (never a second one). A log whose meters have older rules than
-the stored ones never replaces them. `pull.metersRules` and `pull.metersApp`
-are in the pull list; Trends shows a note when the pulls it draws come from
-more than one rules version.
+app with newer rules, which re-sends the log once (the backfill lock gives it
+to one raider). The full log is not sent again: the `/backfill` answer carries
+`hasFull`. A re-upload refreshes only the log, report and meters: the pull
+keeps its id, number, chosen raider, uploaders (a refreshing raider is added)
+and Discord post (never a second one). A log whose meters have older rules than
+the stored ones never replaces them. A refresh whose analysis fails changes
+nothing and is counted (`refreshFailed`); after 3 failures on the same server
+code the pull stops being asked for. `pull.metersRules` and `pull.metersApp`
+are in the pull list.
+
+The backfill remembers which log files it has checked (file size and time,
+plus `METER_RULES_VERSION`), so a bump checks every file of the last week
+again. `/backfill/check` answers with the `rules` it applied; an app only
+writes the new marker when the server echoed rules at least as new as its
+own. A server that hasn't been updated yet doesn't, so the app looks at such
+files again (every few hours while it runs) and re-sends as soon as the
+server is updated, whichever of the two was updated first.
 
 Raiders can turn **Send my Logs** off in Settings → Game → Game Settings. Pulls are
 only captured on retail raid difficulties, and the server only reports on
