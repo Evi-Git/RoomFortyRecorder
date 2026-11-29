@@ -286,14 +286,33 @@ const SideMenu = (props: IProps) => {
     </Menu.Item>
   );
 
-  const renderAdminTab = () => (
-    <Menu.Item value={Pages.Admin} label="Admin">
-      <Menu.Item.Icon>
-        <ShieldCheck size={16} />
-      </Menu.Item.Icon>
-      Admin
-    </Menu.Item>
-  );
+  // [RoomFortyRecorder] Admin lives in the bottom icon row (owner only, as
+  // its menu item was). Same opening rules as a menu item: Ctrl/Cmd-click or
+  // middle-click opens a new tab.
+  const renderAdminButton = () => {
+    const open = appState.page === Pages.Admin;
+    return (
+      <Tooltip content="Admin" side="top">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Admin"
+          aria-current={open ? 'page' : undefined}
+          className={
+            open
+              ? '!text-brand hover:!text-brand'
+              : '!text-brand/70 hover:!text-brand'
+          }
+          onClick={(e) => handleChangePage(Pages.Admin, e.ctrlKey || e.metaKey)}
+          onAuxClick={(e) => {
+            if (e.button === 1) handleChangePage(Pages.Admin, true);
+          }}
+        >
+          <ShieldCheck size={16} />
+        </Button>
+      </Tooltip>
+    );
+  };
 
   const renderSettingsTab = () => {
     return (
@@ -547,6 +566,8 @@ const SideMenu = (props: IProps) => {
                   : false
               }
               onChange={handleChangePage}
+              label="Live"
+              foldKey="live"
             >
               {renderInstantReplayTab()}
               {allows(permissions, 'liveWatch') && renderLiveTab()}
@@ -591,8 +612,7 @@ const SideMenu = (props: IProps) => {
             className="mt-5"
             initialValue={
               appState.page === Pages.Settings ||
-              appState.page === Pages.SceneEditor ||
-              appState.page === Pages.Admin
+              appState.page === Pages.SceneEditor
                 ? appState.page
                 : false
             }
@@ -602,12 +622,11 @@ const SideMenu = (props: IProps) => {
           >
             {renderSettingsTab()}
             {renderSceneTab()}
-            {permissions?.owner && renderAdminTab()}
           </Menu>
         </ScrollArea>
         <div className="mt-auto w-full shrink-0 border-t border-panel-line pt-2 pb-2">
           <div
-            className={`flex items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-8 [&_button]:w-8 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
+            className={`flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-8 [&_button]:w-8 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
               rail ? 'flex-col gap-y-1' : 'gap-x-3'
             }`}
           >
@@ -633,6 +652,7 @@ const SideMenu = (props: IProps) => {
               appState={appState}
               setPreviewEnabled={setPreviewEnabled}
             />
+            {permissions?.owner && renderAdminButton()}
             <Tooltip
               content={rail ? 'Show the sidebar' : 'Fold the sidebar'}
               side="top"

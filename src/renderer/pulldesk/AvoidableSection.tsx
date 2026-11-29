@@ -1,9 +1,16 @@
-import { ChevronRight, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { EmptyState } from '../components/States/States';
 import { avoidableTotal } from '../dashboard/stats';
 import { compact, formatDuration } from '../format';
 import ColumnHeader from './ColumnHeader';
-import { HIT_LEAD_SECONDS, SECTION_CARD } from './constants';
+import {
+  CHIP,
+  HIT_LEAD_SECONDS,
+  SECTION_CARD,
+  SECTION_ROW,
+  SECTION_SUBROW,
+} from './constants';
+import { RowChevron, SummaryRow } from './SectionParts';
 import { hitsLabel, nameColor, roleOf } from './format';
 import type { FindVideo, Report, WatchVideo } from './types';
 
@@ -24,7 +31,7 @@ const HitTimes = ({
 }) => {
   if (!times) {
     return (
-      <span className="flex-1 text-xs text-foreground">
+      <span className="flex-1 text-[13px] text-foreground">
         Re-run the report to see when each hit landed
       </span>
     );
@@ -43,7 +50,7 @@ const HitTimes = ({
               ? `Watch ${name} from ${formatDuration(Math.max(0, hit.t - HIT_LEAD_SECONDS))}: ${hitsLabel(hit.hits)}${hit.end ? ` over ${Math.round(hit.end - hit.t)} s` : ''}, ${compact(hit.damage)} damage`
               : `No recording from ${name} for this pull`
           }
-          className="inline-flex items-center gap-x-1 rounded border border-panel-line px-1.5 py-0.5 text-xs tabular-nums enabled:hover:border-brand enabled:hover:text-foreground-lighter disabled:opacity-50"
+          className={`${CHIP} enabled:hover:border-brand enabled:hover:text-foreground-lighter disabled:opacity-50`}
         >
           {video && <Play size={10} />}
           {formatDuration(hit.t)}
@@ -94,15 +101,15 @@ const AvoidableSection = (props: AvoidableSectionProps) => {
 
   return (
     <div className={SECTION_CARD}>
-      <p className="m-0 px-3 pt-2 text-xs text-foreground">
+      <SummaryRow>
         {hitsLabel(hitTotal)} on {raiderCount}{' '}
         {raiderCount === 1 ? 'raider' : 'raiders'}
-      </p>
+      </SummaryRow>
       <ColumnHeader
         cols={[
-          { label: 'Raider', className: 'w-40' },
-          { label: 'Hits', className: 'w-24' },
-          { label: 'Damage', className: 'w-32' },
+          { label: 'Raider', className: 'w-40 shrink-0' },
+          { label: 'Hits', className: 'w-24 shrink-0' },
+          { label: 'Damage', className: 'w-32 shrink-0' },
           { label: 'Spells', className: 'flex-1' },
         ]}
       />
@@ -117,42 +124,40 @@ const AvoidableSection = (props: AvoidableSectionProps) => {
           >
             <button
               type="button"
-              className="flex w-full items-center gap-x-2 px-3 py-2 text-left hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60"
+              className={SECTION_ROW}
               onClick={() => toggleRow(key)}
             >
-              <ChevronRight
-                size={14}
-                className={`shrink-0 text-foreground transition-transform ${open ? 'rotate-90' : ''}`}
-              />
+              <RowChevron open={open} />
               <span
-                className="font-semibold w-40 truncate"
+                className="w-40 shrink-0 truncate font-semibold"
                 style={{ color: nameColor(r.roster, row.name) }}
                 title={roleOf(r.roster, row.name) || undefined}
               >
                 {row.name}
               </span>
-              <span className="w-24">{hitsLabel(row.hits)}</span>
-              <span className="w-32 text-foreground">
+              <span className="w-24 shrink-0 tabular-nums">
+                {hitsLabel(row.hits)}
+              </span>
+              <span className="w-32 shrink-0 tabular-nums text-foreground">
                 {compact(row.damage)} damage
               </span>
-              <span className="flex-1 truncate text-xs text-foreground">
+              <span className="flex-1 truncate text-[13px] text-foreground">
                 {spells
                   .map((spell) => spell.spellName || `Spell ${spell.spellId}`)
                   .join(', ')}
               </span>
             </button>
             {open && (
-              <div className="bg-panel-deep py-1 pr-3">
+              <div className="bg-panel-deep py-1">
                 {spells.map((spell) => (
-                  <div
-                    key={spell.spellId}
-                    className="flex items-center gap-x-2 py-1 pl-[34px] pr-2"
-                  >
-                    <span className="w-40 truncate text-foreground-lighter">
+                  <div key={spell.spellId} className={SECTION_SUBROW}>
+                    <span className="w-40 shrink-0 truncate text-foreground-lighter">
                       {spell.spellName || `Spell ${spell.spellId}`}
                     </span>
-                    <span className="w-24">{hitsLabel(spell.hits)}</span>
-                    <span className="w-32 text-foreground">
+                    <span className="w-24 shrink-0 tabular-nums">
+                      {hitsLabel(spell.hits)}
+                    </span>
+                    <span className="w-32 shrink-0 tabular-nums text-foreground">
                       {spell.damage !== null
                         ? `${compact(spell.damage)} damage`
                         : ''}

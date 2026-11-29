@@ -2,6 +2,10 @@ import React from 'react';
 import { getSpecClass, getWoWClassColor } from './rendererutils';
 import { PANEL_LINE } from './brand';
 import { SimpleSelect } from './components/Select/SimpleSelect';
+import { EmptyState } from './components/States/States';
+import ColumnHeader from './pulldesk/ColumnHeader';
+import { SECTION_CARD } from './pulldesk/constants';
+import { SummaryRow } from './pulldesk/SectionParts';
 
 /**
  * [RoomFortyRecorder] Consumables & buffs: what raiders had at each pull
@@ -96,6 +100,10 @@ const tone = (pct: number) =>
     : pct >= 75
       ? { fg: WARN, bg: 'rgba(227,179,65,0.13)', mark: '~' }
       : { fg: BAD, bg: 'rgba(229,115,95,0.14)', mark: '!' };
+
+// The same three tones as `tone`, as Tailwind tokens (the pull's report card).
+const toneClass = (pct: number) =>
+  pct >= 95 ? 'text-success' : pct >= 75 ? 'text-warning' : 'text-error-text';
 
 const pctOf = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
 
@@ -519,69 +527,83 @@ const PullOverview = ({ prep, data }: { prep: Prep; data: PrepSummary }) => {
   const of = data.raiders.length;
   return (
     <div className="flex flex-col gap-y-4">
-      <section className="flex flex-col gap-y-2">
-        <h4 className="font-display text-base text-foreground-lighter">
-          Raid buffs at the pull
-        </h4>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-          {prep.raidBuffs.map((b) => {
-            const tn = tone(pctOf(b.have, b.of));
-            return (
+      <section className={SECTION_CARD}>
+        <SummaryRow>
+          <h4 className="m-0 font-medium text-foreground-lighter">
+            Raid buffs at the pull
+          </h4>
+        </SummaryRow>
+        {prep.raidBuffs.length === 0 ? (
+          <p className="m-0 px-3 py-2.5 text-[13px] text-foreground">
+            No raid buffs in this log
+          </p>
+        ) : (
+          <>
+            <ColumnHeader
+              chevron={false}
+              cols={[
+                { label: 'Buff', className: 'w-48 shrink-0' },
+                { label: 'Raiders', className: 'w-24 shrink-0' },
+                { label: 'Brought by', className: 'flex-1' },
+              ]}
+            />
+            {prep.raidBuffs.map((b) => (
               <div
                 key={b.key}
-                className="rounded-md border bg-background/40 px-3 py-2 flex flex-col gap-y-0.5"
-                style={{ borderColor: `${tn.fg}55` }}
+                className="flex min-h-10 items-center gap-x-3 border-b border-panel-line px-3 py-2 last:border-b-0"
               >
-                <span className="text-[13px] font-semibold text-foreground-lighter">
+                <span className="w-48 shrink-0 truncate font-semibold text-foreground-lighter">
                   {b.name}
                 </span>
                 <span
-                  className="text-xs font-semibold tabular-nums"
-                  style={{ color: tn.fg }}
+                  className={`w-24 shrink-0 tabular-nums ${toneClass(pctOf(b.have, b.of))}`}
                 >
-                  {b.have ? `${tn.mark} ${b.have} / ${b.of}` : '! Nobody'}
+                  {b.have
+                    ? `${tone(pctOf(b.have, b.of)).mark} ${b.have} / ${b.of}`
+                    : '! Nobody'}
                 </span>
-                <span className="text-[11px] text-foreground truncate">
+                <span className="min-w-0 flex-1 truncate text-foreground">
                   {b.providers.length
                     ? `from ${b.providers.join(', ')}`
                     : 'nobody brought it'}
                 </span>
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </>
+        )}
       </section>
-      <section className="flex flex-col gap-y-2">
-        <h4 className="font-display text-base text-foreground-lighter">
-          Who was missing something
-        </h4>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-          {lists.map((l) => {
-            const pct = pctOf(of - l.names.length, of);
-            const tn = tone(pct);
-            return (
-              <div
-                key={l.what}
-                className="rounded-lg border border-panel-line bg-panel-deep px-3 py-2 flex flex-col gap-y-1"
-              >
-                <div className="flex items-baseline gap-x-2">
-                  <span className="text-sm font-semibold text-foreground-lighter">
-                    {l.what}
-                  </span>
-                  <span
-                    className="ml-auto text-xs font-bold tabular-nums"
-                    style={{ color: tn.fg }}
-                  >
-                    {l.names.length} of {of}
-                  </span>
-                </div>
-                <span className="text-[13px] text-foreground leading-snug">
-                  {l.names.length ? l.names.join(', ') : 'Everyone'}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+      <section className={SECTION_CARD}>
+        <SummaryRow>
+          <h4 className="m-0 font-medium text-foreground-lighter">
+            Who was missing something
+          </h4>
+        </SummaryRow>
+        <ColumnHeader
+          chevron={false}
+          cols={[
+            { label: 'Check', className: 'w-48 shrink-0' },
+            { label: 'Missing', className: 'w-24 shrink-0' },
+            { label: 'Raiders', className: 'flex-1' },
+          ]}
+        />
+        {lists.map((l) => (
+          <div
+            key={l.what}
+            className="flex min-h-10 items-center gap-x-3 border-b border-panel-line px-3 py-2 last:border-b-0"
+          >
+            <span className="w-48 shrink-0 truncate font-semibold text-foreground-lighter">
+              {l.what}
+            </span>
+            <span
+              className={`w-24 shrink-0 tabular-nums ${toneClass(pctOf(of - l.names.length, of))}`}
+            >
+              {l.names.length} of {of}
+            </span>
+            <span className="min-w-0 flex-1 text-foreground">
+              {l.names.length ? l.names.join(', ') : 'Everyone'}
+            </span>
+          </div>
+        ))}
       </section>
     </div>
   );
@@ -629,10 +651,10 @@ const ConsumablesPanel = ({
 
   if (!data || !data.raiders.length) {
     return (
-      <p className="text-sm text-foreground">
+      <EmptyState>
         No consumables data yet. It comes from pulls sent with advanced combat
         logging; older pulls are rechecked while their logs are kept.
-      </p>
+      </EmptyState>
     );
   }
   const names = data.raiders.map((r) => r.name).sort();
