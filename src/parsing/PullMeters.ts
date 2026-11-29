@@ -26,6 +26,7 @@ import {
   DEFERRED_ABSORBS,
   HEALER_SPECS,
   HEALING_COSTS,
+  METER_RULES_VERSION,
   NOT_HEALING_ABSORBS,
   NOT_TAKEN,
 } from './MeterRules';
@@ -219,6 +220,13 @@ export type PullMetersData = {
    * between raiders, healers on others' pets, procs aren't casts; 1.9.88).
    */
   v: 4;
+  /**
+   * METER_RULES_VERSION when these were counted (MeterRules). Meters from
+   * before it existed have none and count as 0.
+   */
+  rules: number;
+  /** The app version that counted them (for finding which build did). */
+  app?: string;
   source: 'app';
   bucketSeconds: number;
   duration: number;
@@ -769,7 +777,7 @@ export default class PullMeters {
   }
 
   /** The finished meters for the raiders in the pull. */
-  public finish(duration: number): PullMetersData {
+  public finish(duration: number, appVersion?: string): PullMetersData {
     const rows = (kind: Kind): MeterRow[] =>
       [...this.stats[kind].entries()]
         .filter(([guid, s]) => this.names.has(guid) && s.total > 0)
@@ -816,6 +824,8 @@ export default class PullMeters {
 
     return {
       v: 4,
+      rules: METER_RULES_VERSION,
+      ...(appVersion ? { app: appVersion } : {}),
       source: 'app',
       bucketSeconds: BUCKET_SECONDS,
       duration: Math.round(duration * 10) / 10,

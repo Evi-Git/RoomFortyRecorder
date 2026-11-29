@@ -38,6 +38,8 @@ type RaiderNight = { seconds: number; pulls: number } & Partial<
 >;
 type Trends = {
   nights: NightTotals[];
+  /** Some pulls were counted by an older app version's rules. */
+  mixedRules?: boolean;
   raiders: {
     name: string;
     specId: number;
@@ -464,6 +466,12 @@ export const LogsTrends = () => {
             <p className="text-xs text-foreground mt-1 mb-0">
               Click raiders below to add their line (up to {MAX_LINES}).
             </p>
+            {data.mixedRules && (
+              <p className="text-xs text-foreground mt-1 mb-0">
+                Some pulls were counted by an older app version, so their
+                numbers may differ slightly.
+              </p>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="text-sm border-separate border-spacing-[2px]">

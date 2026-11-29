@@ -3,6 +3,8 @@ import path from 'path';
 import readline from 'readline';
 import zlib from 'zlib';
 import { promisify } from 'util';
+import { app } from 'electron';
+import { METER_RULES_VERSION } from 'parsing/MeterRules';
 import PullLogCapture, {
   CapturedPull,
   logLineEpochMs,
@@ -105,7 +107,9 @@ type Done = Record<string, string>; // file name -> "v:size:mtime" checked
 // (2: flex Mythic pulls were skipped before).
 // 3: re-send last week's pulls with the app's meters (1.9.30).
 // 5: meters v4, counted like the Logs page (1.9.88).
-const DONE_VERSION = 5;
+// 6: meters carry a rules version (METER_RULES_VERSION): pulls the server
+//    holds with older rules are sent again.
+const DONE_VERSION = 6;
 const doneKey = (f: LogFile) =>
   `${DONE_VERSION}:${f.size}:${Math.round(f.modified)}`;
 
@@ -290,9 +294,13 @@ export default class PullBackfill {
     }
 
     const queue: CapturedPull[] = [];
-    const capture = new PullLogCapture((pull) => {
-      if (want(pull)) queue.push(pull);
-    });
+    const capture = new PullLogCapture(
+      (pull) => {
+        if (want(pull)) queue.push(pull);
+      },
+      () => true,
+      app.getVersion(),
+    );
 
     let count = 0;
     // A saved log can be hundreds of MB: let the rest of the app (OBS, the UI's
@@ -348,6 +356,7 @@ export default class PullBackfill {
         duration: pull.duration,
         result: pull.result,
         bossPercent: pull.result ? 0 : hint?.bossPercent,
+        rules: METER_RULES_VERSION,
       });
       if (claim.skip) {
         this.status.skipped += 1;
@@ -360,7 +369,7 @@ export default class PullBackfill {
       const body = await gzip(Buffer.from(pull.log, 'utf8'));
       await client.pullDeskRequest(
         'put',
-        `/pulls/${encodeURIComponent(claim.pullId)}/log`,
+        `/pulls/${encodeURIComponent(claim.pullId)}/log?rules=${METER_RULES_VERSION}`,
         body,
         { contentType: 'application/gzip', timeout: 180000 },
       );
@@ -529,7 +538,7 @@ export default class PullBackfill {
           const check = await client.pullDeskRequest<{ missing: number[] }>(
             'post',
             '/backfill/check',
-            { pulls: starts },
+            { pulls: starts, rules: METER_RULES_VERSION },
           );
           const missing = check.missing.map((i) => starts[i]);
           if (missing.length) {

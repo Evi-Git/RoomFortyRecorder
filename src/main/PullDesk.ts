@@ -6,6 +6,7 @@ import { promisify } from 'util';
 import axios from 'axios';
 import ConfigService from 'config/ConfigService';
 import CloudClient from 'storage/CloudClient';
+import { METER_RULES_VERSION } from 'parsing/MeterRules';
 import PullLogCapture, { CapturedPull } from 'parsing/PullLogCapture';
 import PullBackfill, { BossPercentHint, uploadFullLog } from './PullBackfill';
 import { BACKFILL_BUSY_RETRY_MS, backfillDecision } from './backfillSchedule';
@@ -255,6 +256,7 @@ export default class PullDesk {
   private capture = new PullLogCapture(
     (pull) => this.onPullFinished(pull),
     () => this.cfg.get<boolean>('pullDeskUpload'),
+    app.getVersion(),
   );
 
   /** An encounter has started in the combat log and not ended yet. */
@@ -649,6 +651,7 @@ export default class PullDesk {
         result: pull.result,
         startedAt: pull.startedAt,
         bossPercent: pull.result ? 0 : bossPercent,
+        rules: METER_RULES_VERSION,
       };
       let failed = false;
       const claim = await sendWithRetry(
@@ -758,7 +761,7 @@ export default class PullDesk {
           this.inFlight(() =>
             client.pullDeskRequest<{ status: string }>(
               'put',
-              `/pulls/${encodeURIComponent(pullId)}/log`,
+              `/pulls/${encodeURIComponent(pullId)}/log?rules=${METER_RULES_VERSION}`,
               body,
               { contentType: 'application/gzip', timeout: 120000 },
             ),

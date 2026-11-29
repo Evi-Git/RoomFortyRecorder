@@ -197,6 +197,35 @@ cost few points.
    200-300 MB of disk per raid night until then. The app caches the logs
    you open (up to 1.5 GB) in its settings folder.
 
+### Meters and the rules version
+
+The app works out each pull's meters (damage, healing, damage taken,
+mitigation, casts, buffs) from every line and appends them to the log it
+uploads as one `ROOMFORTY_METERS {json}` line. The payload has three version
+fields:
+
+- `v` (4): the shape of the payload. The server only accepts meters of the
+  version it knows (`METERS_VERSION`).
+- `rules`: which counting rules made the numbers
+  (`METER_RULES_VERSION` in `src/parsing/MeterRules.ts`). **Bump it in any
+  change that alters a number `PullMeters` produces** (a new `NOT_CASTS`
+  entry, a changed absorb or damage-taken rule, a different timeline), and in
+  no other change. Meters stored without it count as 0.
+- `app`: the app version that counted them, so you can tell which build made
+  a pull's numbers.
+
+The apps send their `rules` in the `/backfill/check` and `/backfill` bodies and
+as `?rules=` on the log upload. The server keeps the newest rules' meters for
+a pull: stored meters from older rules make the pull "missing" again for an
+app with newer rules, which re-sends it once (the backfill lock gives it to
+one raider; the file is checked again after an app update because the
+backfill's done-marker version changed). A re-upload refreshes only the log,
+report and meters: the pull keeps its id, number, chosen raider, uploaders and
+Discord post (never a second one). A log whose meters have older rules than
+the stored ones never replaces them. `pull.metersRules` and `pull.metersApp`
+are in the pull list; Trends shows a note when the pulls it draws come from
+more than one rules version.
+
 Raiders can turn **Send my Logs** off in Settings → Game → Game Settings. Pulls are
 only captured on retail raid difficulties, and the server only reports on
 the difficulties in `GUILD_CLOUD_PULLDESK_DIFFICULTIES` (Mythic by default).

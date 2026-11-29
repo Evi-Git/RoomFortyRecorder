@@ -5,6 +5,15 @@
  */
 
 /**
+ * Which counting rules produced the meters. Bump it in any change that
+ * alters a number PullMeters produces (meters, casts, buffs, timelines).
+ * The server keeps the newest rules' meters for a pull and asks apps to
+ * re-send older ones; stored meters without it count as 0 (see
+ * docs/PullDesk.md, "Rules version").
+ */
+export const METER_RULES_VERSION = 1;
+
+/**
  * Spells the combat log reports as cast that nobody presses: procs,
  * passives, pets' buffs and things picked up. They stay in Events, but
  * don't count as casts.

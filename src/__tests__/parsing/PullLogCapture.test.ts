@@ -3,6 +3,7 @@ import zlib from 'zlib';
 import path from 'path';
 import PullLogCapture, { CapturedPull } from '../../parsing/PullLogCapture';
 import { METERS_LINE_PREFIX } from '../../parsing/PullMeters';
+import { METER_RULES_VERSION } from '../../parsing/MeterRules';
 import PullLogFilter, { leadingFields } from '../../parsing/PullLogFilter';
 
 /**
@@ -179,4 +180,32 @@ test("captures flex Mythic (difficulty 233, e.g. Kith'ix)", () => {
     .forEach((line) => capturer.onLine(line));
   expect(pulls).toHaveLength(1);
   expect(pulls[0].difficultyId).toBe(233);
+});
+
+test('the meters line carries the rules version and the app version', () => {
+  const pulls: CapturedPull[] = [];
+  const capturer = new PullLogCapture(
+    (pull) => pulls.push(pull),
+    () => true,
+    '9.9.9-test',
+  );
+  fs.readFileSync(path.join(logs, 'beloren_boss_hp.txt'), 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .forEach((line) => capturer.onLine(line));
+  expect(pulls).toHaveLength(1);
+  const last = pulls[0].log.trim().split('\n').pop() as string;
+  const meters = JSON.parse(last.slice(METERS_LINE_PREFIX.length));
+  expect(meters.v).toBe(4);
+  expect(meters.rules).toBe(METER_RULES_VERSION);
+  expect(meters.app).toBe('9.9.9-test');
+});
+
+test('without an app version the meters line has no app field', () => {
+  const [pull] = capture('beloren_boss_hp.txt');
+  const last = pull.log.trim().split('\n').pop() as string;
+  const meters = JSON.parse(last.slice(METERS_LINE_PREFIX.length));
+  expect(meters.rules).toBe(METER_RULES_VERSION);
+  expect('app' in meters).toBe(false);
 });
