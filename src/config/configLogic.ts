@@ -340,6 +340,8 @@ export type ConfigCorrection = {
   key: string;
   /** What is stored now (what the page should show). */
   value: unknown;
+  /** What the page asked to store (the toast compares it with the limits). */
+  requested?: unknown;
   refused: boolean;
 };
 
@@ -354,14 +356,16 @@ export const correctionAfterWrite = (
   stored: unknown,
   refused: boolean,
 ): ConfigCorrection | null =>
-  !refused && same(requested, stored) ? null : { key, value: stored, refused };
+  !refused && same(requested, stored)
+    ? null
+    : { key, value: stored, requested, refused };
 
 /** Reads a `configCorrected` message from the main process; null if malformed. */
 export const parseCorrection = (payload: unknown): ConfigCorrection | null => {
   if (typeof payload !== 'object' || payload === null) return null;
-  const { key, value, refused } = payload as Record<string, unknown>;
+  const { key, value, requested, refused } = payload as Record<string, unknown>;
   if (typeof key !== 'string' || !key) return null;
-  return { key, value, refused: refused === true };
+  return { key, value, requested, refused: refused === true };
 };
 
 /**
@@ -391,10 +395,21 @@ export const correctionNote = (
   const { value, refused } = correction;
   if (!refused) {
     if (typeof value !== 'number' || !entry) return null;
-    if (entry.maximum !== undefined && value === entry.maximum) {
+    // Only a real clamp: the requested number was beyond the limit ("10000"
+    // converted to 10000 is a quiet fix).
+    const asked = Number(correction.requested);
+    if (
+      entry.maximum !== undefined &&
+      value === entry.maximum &&
+      asked > entry.maximum
+    ) {
       return `Set to ${value}, the most allowed`;
     }
-    if (entry.minimum !== undefined && value === entry.minimum) {
+    if (
+      entry.minimum !== undefined &&
+      value === entry.minimum &&
+      asked < entry.minimum
+    ) {
       return `Set to ${value}, the least allowed`;
     }
     return null;

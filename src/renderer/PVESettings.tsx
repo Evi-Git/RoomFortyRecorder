@@ -46,16 +46,14 @@ const PVESettings = (props: IProps) => {
 
     const toSet: Record<string, boolean | string | number> = {
       recordRaids: config.recordRaids,
-      minEncounterDuration: config.minEncounterDuration,
       minRaidDifficulty: config.minRaidDifficulty,
       recordDungeons: config.recordDungeons,
-      raidOverrun: config.raidOverrun,
-      dungeonOverrun: config.dungeonOverrun,
       recordCurrentRaidEncountersOnly: config.recordCurrentRaidEncountersOnly,
     };
 
-    // Only set these if they are valid values. We allow -1 set in the
-    // frontend to represent temporarily unset values in the Input fields.
+    // The number fields are added only when valid: the frontend holds -1 for
+    // an emptied Input, which must never be written (main would clamp it and
+    // snap the field to the limit).
     if (config.minEncounterDuration >= 0) {
       toSet.minEncounterDuration = config.minEncounterDuration;
     }

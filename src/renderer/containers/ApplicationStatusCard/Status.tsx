@@ -38,7 +38,7 @@ type StatusProps = {
   compact?: boolean;
   /** The card's other lines, shown first in the hover card when folded. */
   summary?: React.ReactNode;
-  /** Folded sidebar: the dot's colour when it isn't the recorder's own. */
+  /** The dot's colour when it isn't the recorder's own (folder unwatched). */
   dotTone?: Tone;
 };
 
@@ -271,10 +271,10 @@ const Status = ({
         ) : (
           <div
             data-status="recorder"
-            data-state={line.tone}
+            data-state={dotTone ?? line.tone}
             className="w-full flex items-center gap-x-2 hover:cursor-pointer min-h-5"
           >
-            <Dot tone={line.tone} pulse={line.pulse} />
+            <Dot tone={dotTone ?? line.tone} pulse={line.pulse} />
             <div
               className="rf-status-text min-w-0 flex items-center gap-x-1.5 text-[13px] leading-5 font-medium text-foreground-lighter whitespace-nowrap"
               title={

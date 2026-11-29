@@ -239,15 +239,25 @@ test('a clamped, converted or refused renderer write is sent back to the windows
   expect(sent).toEqual([
     {
       channel: 'configCorrected',
-      payload: { key: 'minEncounterDuration', value: 10000, refused: false },
+      payload: {
+        key: 'minEncounterDuration',
+        value: 10000,
+        requested: 20000,
+        refused: false,
+      },
     },
     {
       channel: 'configCorrected',
-      payload: { key: 'obsFPS', value: 60, refused: true },
+      payload: { key: 'obsFPS', value: 60, requested: 'abc', refused: true },
     },
     {
       channel: 'configCorrected',
-      payload: { key: 'chatOverlayScale', value: 0.5, refused: false },
+      payload: {
+        key: 'chatOverlayScale',
+        value: 0.5,
+        requested: '0.5',
+        refused: false,
+      },
     },
   ]);
   expect(read().minEncounterDuration).toBe(10000);
@@ -262,7 +272,12 @@ test('set_values sends corrections too, and a clean write sends none', () => {
   ]);
 
   expect(sent.map((s) => s.payload)).toEqual([
-    { key: 'minEncounterDuration', value: 10000, refused: false },
+    {
+      key: 'minEncounterDuration',
+      value: 10000,
+      requested: 99999,
+      refused: false,
+    },
   ]);
 });
 

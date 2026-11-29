@@ -71,6 +71,12 @@ const ApplicationStatusCard = ({
   );
   // The combat log folder can't be watched: nothing will record from it.
   const watcher = watcherLine(combatLoggingStatus, labels);
+  // "Ready to record" in a green dot while the folder is unwatched would be
+  // untrue, so the dot turns yellow (text kept); when it is red or brass
+  // already (recording, broken) the folded card's small dot carries it.
+  const recTone = recorderLine(recorderStatus, error, labels).tone;
+  const mainDot: 'warn' | undefined =
+    watcher && (recTone === 'good' || recTone === 'quiet') ? 'warn' : undefined;
 
   if (compact) {
     // Folded sidebar: one dot for the recorder, a small second dot when the
@@ -91,13 +97,6 @@ const ApplicationStatusCard = ({
     if (srv.tone === 'bad' || failedUploads > 0 || pull?.tone === 'bad')
       attention = 'bad';
     if (!attention && pull?.tone === 'warn') attention = 'warn';
-    // "Ready to record" in green while the folder is unwatched would be
-    // untrue, so the main dot turns yellow; when it is red or brass already
-    // (recording, broken) the small dot carries it.
-    const mainDot: 'warn' | undefined =
-      watcher && (rec.tone === 'good' || rec.tone === 'quiet')
-        ? 'warn'
-        : undefined;
     if (watcher && !mainDot && !attention) attention = 'warn';
     const summary = (
       <>
@@ -170,6 +169,7 @@ const ApplicationStatusCard = ({
             activityStatus={activityStatus}
             combatLoggingStatus={combatLoggingStatus}
             setPreviewEnabled={setPreviewEnabled}
+            dotTone={mainDot}
           />
         </div>
         <div className="flex items-center gap-x-1.5 text-foreground shrink-0 [&_svg]:w-4 [&_svg]:h-4">

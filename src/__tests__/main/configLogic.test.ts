@@ -518,15 +518,22 @@ describe('helpers', () => {
     test('clamped, converted and refused writes send the stored value', () => {
       expect(
         correctionAfterWrite('minEncounterDuration', 20000, 10000, false),
-      ).toEqual({ key: 'minEncounterDuration', value: 10000, refused: false });
+      ).toEqual({
+        key: 'minEncounterDuration',
+        value: 10000,
+        requested: 20000,
+        refused: false,
+      });
       expect(correctionAfterWrite('obsFPS', '30', 30, false)).toEqual({
         key: 'obsFPS',
         value: 30,
+        requested: '30',
         refused: false,
       });
       expect(correctionAfterWrite('obsFPS', 'abc', 60, true)).toEqual({
         key: 'obsFPS',
         value: 60,
+        requested: 'abc',
         refused: true,
       });
     });
@@ -554,15 +561,23 @@ describe('helpers', () => {
 
     test('notes: limits and refusals get a sentence, quiet fixes do not', () => {
       const entry = { type: 'integer', default: 5, minimum: 1, maximum: 9 };
-      const c = (value: unknown, refused = false) => ({
+      const c = (value: unknown, refused = false, requested?: unknown) => ({
         key: 'k',
         value,
+        requested,
         refused,
       });
-      expect(correctionNote(entry, c(9))).toBe('Set to 9, the most allowed');
-      expect(correctionNote(entry, c(1))).toBe('Set to 1, the least allowed');
-      expect(correctionNote(entry, c(4))).toBeNull();
-      expect(correctionNote(undefined, c(9))).toBeNull();
+      expect(correctionNote(entry, c(9, false, 20))).toBe(
+        'Set to 9, the most allowed',
+      );
+      // Text converted to a number that happens to be the limit: quiet.
+      expect(correctionNote(entry, c(9, false, '9'))).toBeNull();
+      expect(correctionNote(entry, c(1, false, '1'))).toBeNull();
+      expect(correctionNote(entry, c(1, false, -4))).toBe(
+        'Set to 1, the least allowed',
+      );
+      expect(correctionNote(entry, c(4, false, '4'))).toBeNull();
+      expect(correctionNote(undefined, c(9, false, 20))).toBeNull();
       expect(correctionNote(entry, c(5, true))).toBe(
         "That value can't be used; kept 5",
       );
