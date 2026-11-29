@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.174] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** The app still works with the older server until then.
+### Fixed
+- **The guild server no longer freezes while it analyses a pull.** Reading a pull's log now happens in a background thread, so the Dashboard, uploads, Watch live and the server's health check keep answering during a long or very large log.
+  - Raiders' fresh uploads are analysed before background re-analysis.
+  - An analysis that hangs or crashes now fails just that pull, after 120 seconds at most, and the next one starts fresh.
+  - If it ever misbehaves, set `GUILD_CLOUD_ANALYSIS_WORKER=off` in the server's `.env` and restart the server to go back to the old way (see `docs/PullDesk.md`).
+
 ## [1.9.173] - Unreleased
 **Needs the guild server update (`update-server.cmd`)** for the Top logs limits, the recruiting and live-streaming fixes and log retention. The app still works with the older server until then.
 ### Changed

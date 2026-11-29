@@ -97,12 +97,10 @@ test('timeout rejects, then the next job gets a fresh worker', async () => {
     'flaky.mjs',
     `import fs from 'node:fs';
 import { parentPort } from 'node:worker_threads';
-import { analyzePull } from ${JSON.stringify(path.join(here, 'pulldesk-analyze.mjs').replaceAll('\\', '/'))};
-import zlib from 'node:zlib';
-parentPort.on('message', ({ id, gz, options }) => {
+parentPort.on('message', ({ id }) => {
   if (!fs.existsSync(${JSON.stringify(marker)})) { fs.writeFileSync(${JSON.stringify(marker)}, '1'); return; }
-  const text = zlib.gunzipSync(Buffer.from(gz)).toString('utf8');
-  parentPort.postMessage({ id, report: analyzePull(text, options), unzipMs: 0, analyzeMs: 0, chars: text.length });
+  // Answer at once: a real analysis could pass the short test timeout on a busy CI machine.
+  parentPort.postMessage({ id, report: { fresh: true }, unzipMs: 0, analyzeMs: 0, chars: 0 });
 });
 `,
   );
@@ -112,7 +110,7 @@ parentPort.on('message', ({ id, gz, options }) => {
   const first = pool.analyze(GZ, {}).catch((error) => error);
   const second = pool.analyze(GZ, {}); // queued behind the hung one
   assert.match((await first).message, /took longer than/);
-  assert.ok((await second).report);
+  assert.deepEqual((await second).report, { fresh: true });
   assert.equal(pool.stats().running, 0);
 });
 
