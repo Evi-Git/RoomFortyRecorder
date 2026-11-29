@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.173] - Unreleased
+**Needs the guild server update (`update-server.cmd`)** for the Top logs limits, the recruiting and live-streaming fixes and log retention. The app still works with the older server until then.
+### Changed
+- **Top logs can't be run dry by one raider, and its storage stays small.** Each raider can start up to 150 new Warcraft Logs fetches an hour (about 6 specs; Race me counts as 4); officers aren't limited, and rows already fetched never count. Rows past the limit, the progress line and Time trial's Race me say "Your hourly Top logs limit is used up; more at …". Top logs tracks that aren't in today's rankings and haven't been used for 30 days are cleaned up after each daily crawl, and the server's memory use for Top logs is capped. Settings: `GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES`, `GUILD_CLOUD_TOPLOGS_TRACK_DAYS` (see `docs/TopLogs.md`).
+- **Pull logs are kept for 30 days from when they arrive**, not from the pull's own date. A log uploaded today for an old pull (a manual upload, a late backfill, refreshed meters) used to be deleted at the next clean-up. Pulls stored before this update still count from their own date.
+### Fixed
+- **Live streams: remote viewers can no longer get in as "home network".** A viewer coming through the server PC's web proxy looked like the PC itself and could watch without signing in. Now only real home-network addresses (192.168.x, 10.x, 172.16–31.x) skip sign-in, and `GUILD_CLOUD_LIVE_HOME_NETWORK=off` turns that off. The server log says why each viewer was let in, and the server guide explains MediaMTX's `webrtcTrustedProxies`. Watch live in the app always signs in, so it's unaffected; someone watching in a browser from outside needs the viewer password.
+- **Recruiting crawls can no longer overlap.** Pressing Stop and then starting again right away could run two crawls at once. Starting while the stopped crawl is still finishing now says "Still stopping the last crawl, try again in a moment", and Run is greyed out until it ends. A crawl stopped during its last step no longer saves partial results.
+- **Saved preferences can no longer break a page.** A corrupt saved preference, or full or blocked storage, now falls back to the default. The raiders left out of Night summary keep only the newest 60 nights, and Progression filters the newest 100 entries, so they stop growing forever. A damaged saved volume in Watch live no longer breaks the player.
+
 ## [1.9.172] - Unreleased
 **Needs the guild server update (`update-server.cmd`)** for the meter refresh and the role-name check. The app still works with the older server until then; it checks again after the server is updated.
 ### Changed
