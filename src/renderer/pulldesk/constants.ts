@@ -27,7 +27,6 @@ export const DIFFICULTY_BADGE: Record<string, string> = {
 };
 export const difficultyOf = (id: number) =>
   DIFFICULTY_NAME[id] ?? `Difficulty ${id}`;
-export const DIFFICULTY_KEY = 'rf-pulldesk-difficulty';
 
 export const STATUS_STYLE: Record<
   PlanStatus,

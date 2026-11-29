@@ -1,3 +1,5 @@
+/** @jest-environment jsdom */
+
 import {
   difficultyOf,
   hitsLabel,
@@ -66,22 +68,16 @@ describe('pulldesk format helpers', () => {
 });
 
 describe('pulldesk saved choices', () => {
-  const store: Record<string, string> = {};
-  beforeEach(() => {
-    Object.keys(store).forEach((k) => delete store[k]);
-    (global as unknown as { localStorage: unknown }).localStorage = {
-      getItem: (k: string) => store[k] ?? null,
-    };
-  });
+  beforeEach(() => window.localStorage.clear());
 
   it('loadSection and loadView accept known values only', () => {
     expect(loadSection()).toBe('deaths');
-    store['rf-pulldesk-section'] = 'plan';
+    window.localStorage.setItem('rf-pulldesk-section', 'plan');
     expect(loadSection()).toBe('plan');
-    store['rf-pulldesk-section'] = 'nope';
+    window.localStorage.setItem('rf-pulldesk-section', 'nope');
     expect(loadSection()).toBe('deaths');
     expect(loadView()).toBe('pulls');
-    store['rf-pulldesk-view'] = 'journal';
+    window.localStorage.setItem('rf-pulldesk-view', 'journal');
     expect(loadView()).toBe('journal');
   });
 });

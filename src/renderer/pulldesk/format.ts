@@ -2,6 +2,7 @@ import { formatDuration } from '../format';
 import { classColor } from '../logs/format';
 import { DIFFICULTY_NAME } from './constants';
 import type { Section, View } from './types';
+import { local, PREF } from '../prefs';
 
 // The raid night a moment belongs to: the server counts pulls before 6 AM
 // as the night before (guild-cloud-server/pulldesk.mjs nightOf).
@@ -36,7 +37,7 @@ export const difficultyOf = (id: number) =>
 
 export const loadSection = (): Section => {
   try {
-    const saved = localStorage.getItem('rf-pulldesk-section');
+    const saved = local.getString(PREF.pulldeskSection, '');
     if (
       saved === 'deaths' ||
       saved === 'defensives' ||
@@ -55,7 +56,7 @@ export const loadSection = (): Section => {
 
 export const loadView = (): View => {
   try {
-    const saved = localStorage.getItem('rf-pulldesk-view');
+    const saved = local.getString(PREF.pulldeskView, '');
     if (
       saved === 'pulls' ||
       saved === 'night' ||

@@ -262,10 +262,6 @@ describe('registry', () => {
 });
 
 describe('static guard: storage only through prefs.ts', () => {
-  // Until the PullDeskPage split lands; then migrate.
-  const ALLOWED = (rel: string) =>
-    rel === 'PullDeskPage.tsx' || rel.startsWith('pulldesk/');
-
   const walk = (dir: string): string[] =>
     fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
       const full = path.join(dir, e.name);
@@ -290,7 +286,6 @@ describe('static guard: storage only through prefs.ts', () => {
 
   test('no direct localStorage / sessionStorage use', () => {
     const bad = files
-      .filter((f) => !ALLOWED(f.rel))
       .filter((f) => /\b(localStorage|sessionStorage)\b/.test(f.text))
       .map((f) => f.rel);
     expect(bad).toEqual([]);
@@ -298,7 +293,6 @@ describe('static guard: storage only through prefs.ts', () => {
 
   test('no "rf-" key written as a string outside the registry', () => {
     const bad = files
-      .filter((f) => !ALLOWED(f.rel))
       .filter((f) => /['"`]rf-[a-z0-9-]+(['"`]|\$\{)/.test(f.text))
       .map((f) => f.rel);
     expect(bad).toEqual([]);
@@ -309,21 +303,5 @@ describe('static guard: storage only through prefs.ts', () => {
       .filter((f) => /\b(local|session)\.\w+\(\s*['"`]/.test(f.text))
       .map((f) => f.rel);
     expect(bad).toEqual([]);
-  });
-
-  test('the allow-listed Pull Desk keys are still in the registry', () => {
-    const keys = PREF_REGISTRY.map((e) => e.key);
-    const page = fs.readFileSync(
-      path.join(RENDERER, 'PullDeskPage.tsx'),
-      'utf8',
-    );
-    const used = [...page.matchAll(/['"`](rf-[a-z0-9-]+)['"`]/g)].map(
-      (m) => m[1],
-    );
-    expect(used.length).toBeGreaterThan(0);
-    used.forEach((k) => expect(keys).toContain(k));
-    expect(keys).toContain('rf-pulldesk-section');
-    expect(keys).toContain('rf-pulldesk-view');
-    expect(keys).toContain('rf-pulldesk-difficulty');
   });
 });
