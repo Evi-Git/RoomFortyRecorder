@@ -20,7 +20,8 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
-import { analyzePull, formatTime, METERS_LINE_PREFIX, parseNote } from './pulldesk-analyze.mjs';
+import { formatTime, MAX_LOG_TEXT_BYTES, METERS_LINE_PREFIX, parseNote } from './pulldesk-analyze.mjs';
+import { createAnalysisPool } from './analysis-pool.mjs';
 import { abilityStats, listNights, summarizeNight, summarizeProgression, wipeCause } from './pulldesk-summary.mjs';
 import { isReset, numberPulls } from './pulldesk-resets.mjs';
 import { createJournal, journalAbilities, norm } from './journal.mjs';
@@ -44,14 +45,13 @@ export const PREP_VERSION = 3;
 const KNOWN_AURAS = new Set(RAID_BUFFS.flatMap((b) => b.ids));
 
 const MAX_LOG_BYTES = 40 * 1024 * 1024; // gzipped upload
-const MAX_LOG_TEXT_BYTES = 400 * 1024 * 1024; // after gunzip
-// Unzipped on libuv's thread pool, so other requests aren't held up while a
-// log unzips (gunzipSync blocked the whole server for ~70 ms per pull).
+// Upload validation unzips on libuv's thread pool; the analysis itself
+// (unzip + decode + analyzePull) runs in a worker thread (analysis-pool.mjs).
 const gunzipAsync = promisify(zlib.gunzip);
 // Analyses at least this long are logged (a re-run of every pull would
 // otherwise write a line per pull).
 const SLOW_ANALYSIS_MS = 1000;
-const gunzipLog = async (gz) => (await gunzipAsync(gz, { maxOutputLength: MAX_LOG_TEXT_BYTES })).toString('utf8');
+const gunzipBytes = (gz) => gunzipAsync(gz, { maxOutputLength: MAX_LOG_TEXT_BYTES });
 // A pull's full combat log (every line, gzipped) for the app's Logs page.
 const MAX_FULL_BYTES = 150 * 1024 * 1024;
 // Meters the app works out (src/parsing/PullMeters.ts): 3 counts every hit
@@ -776,25 +776,26 @@ export const createPullDesk = (options) => {
 
   // ---- Analysis -------------------------------------------------------------
 
-  // `unzipped`: the log's text when the caller already has it (an upload),
-  // so it isn't unzipped a second time.
-  const runAnalysis = async (pull, unzipped = null) => {
-    const startedAt = performance.now();
-    const text = unzipped ?? (await gunzipLog(await fsp.readFile(logFile(pull.id))));
-    const unzipMs = performance.now() - startedAt;
+  // Unzip + decode + analyzePull run in a worker thread (analysis-pool.mjs) so
+  // a long or odd log can't block the event loop. `gz`: the gzipped log when
+  // the caller already has it (an upload); otherwise it's read from disk.
+  // `priority`: 'high' for uploads, 'background' for every re-analysis.
+  const analysisPool = createAnalysisPool({ env });
+  const runAnalysis = async (pull, gz = null, priority = 'background') => {
+    const logGz = gz ?? (await fsp.readFile(logFile(pull.id)));
     const settings = bossSettings(pull.encounterId);
-    // analyzePull runs on the main thread (~0.3-0.4 s for a 5-minute Mythic
-    // pull, Nov 2026). Slow ones are logged so they show up in the server
-    // log; move it to a worker thread if these grow past ~2 s.
-    const report = analyzePull(text, {
-      note: settings.note,
-      avoidable: settings.avoidable,
-      combatPotions: index.settings.combatPotions,
-    });
-    const analyzeMs = performance.now() - startedAt - unzipMs;
+    const { report, unzipMs, analyzeMs, chars, waitMs } = await analysisPool.analyze(
+      logGz,
+      {
+        note: settings.note,
+        avoidable: settings.avoidable,
+        combatPotions: index.settings.combatPotions,
+      },
+      { priority },
+    );
     if (analyzeMs >= SLOW_ANALYSIS_MS) {
       console.log(
-        `[pulldesk] Slow analysis: ${pull.id} took ${Math.round(analyzeMs)} ms (unzip ${Math.round(unzipMs)} ms, ${(text.length / 1e6).toFixed(0)}M characters)`,
+        `[pulldesk] Slow analysis: ${pull.id} took ${Math.round(analyzeMs)} ms (unzip ${Math.round(unzipMs)} ms, waited ${Math.round(waitMs)} ms, ${(chars / 1e6).toFixed(0)}M characters)`,
       );
     }
 
@@ -1454,20 +1455,26 @@ export const createPullDesk = (options) => {
       return json(res, 200, { status: pull.status });
     }
     // Validate before storing: it must gunzip and contain an encounter.
-    let text;
+    // Checked on the bytes (the needles are ASCII), so the big text is never
+    // built on the main thread; the worker unzips again for the analysis.
+    let unzipped;
     try {
-      text = await gunzipLog(gz);
+      unzipped = await gunzipBytes(gz);
     } catch {
       return fail(res, 400, 'Upload is not a gzipped log');
     }
-    if (!text.includes('ENCOUNTER_START')) return fail(res, 400, 'Log has no ENCOUNTER_START');
+    const hasMeters = unzipped.includes(`\n${METERS_LINE_PREFIX}`);
+    const hasStart = unzipped.includes('ENCOUNTER_START');
+    const forThisBoss = hasStart && unzipped.includes(`ENCOUNTER_START,${pull.encounterId},`);
+    unzipped = null; // let the (up to 400 MB) buffer go before analysing
+    if (!hasStart) return fail(res, 400, 'Log has no ENCOUNTER_START');
     // The app always keeps the ENCOUNTER_START line (PullLogFilter), so a log
     // for another boss is not this pull's.
-    if (!text.includes(`ENCOUNTER_START,${pull.encounterId},`)) {
+    if (!forThisBoss) {
       return fail(res, 400, 'This log is for a different boss than the pull it was sent to.');
     }
     // A pull that already has a log only takes a new one that brings meters.
-    if (pull.hasLog && !text.includes(`\n${METERS_LINE_PREFIX}`)) return json(res, 200, { status: pull.status });
+    if (pull.hasLog && !hasMeters) return json(res, 200, { status: pull.status });
 
     // Two uploads can both be past the check at the top while reading their
     // bodies: the later one stops here, and the first takes the pull now (no
@@ -1487,7 +1494,7 @@ export const createPullDesk = (options) => {
         const temp = `${logFile(pull.id)}.tmp`;
         await fsp.writeFile(temp, gz);
         try {
-          report = await runAnalysis(pull, text);
+          report = await runAnalysis(pull, gz, 'high');
           await fsp.rename(temp, logFile(pull.id));
           pull.logAt = Date.now();
         } catch (error) {
@@ -1515,7 +1522,7 @@ export const createPullDesk = (options) => {
         await persist();
 
         try {
-          report = await runAnalysis(pull, text);
+          report = await runAnalysis(pull, gz, 'high');
         } catch (error) {
           console.error('[pulldesk] Analysis failed', pull.id, error);
           pull.status = 'failed';
@@ -2244,5 +2251,5 @@ export const createPullDesk = (options) => {
   };
 
   // `idle` resolves once background work (re-analysis) is done; for tests.
-  return { handle, ready, housekeep, analyze: runAnalysis, idle: () => backgroundQueue };
+  return { handle, ready, housekeep, analyze: runAnalysis, idle: () => backgroundQueue, close: () => analysisPool.close() };
 };

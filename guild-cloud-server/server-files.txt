@@ -35,3 +35,5 @@ health.mjs
 pulldesk-resets.mjs
 routes.mjs
 rate-limit.mjs
+analysis-pool.mjs
+analysis-worker.mjs
