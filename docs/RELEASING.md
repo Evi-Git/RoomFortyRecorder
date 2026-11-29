@@ -19,9 +19,12 @@ changelog line for each change. (The Claude workflow for this is in
 2. **Add a changelog entry** at the top of `CHANGELOG.md`.
 3. **Build it.** On GitHub, go to **Actions -> Release -> Run workflow**. It
    takes roughly 10-20 minutes. At the very end it creates a **draft**
-   release called `v<version>` with three files attached: the installer,
-   its `.blockmap` and `latest.yml`. Publish only a draft that shows all
-   three; without `latest.yml` installed apps can't update.
+   release called `v<version>` with four files attached: the installer,
+   its `.blockmap`, `latest.yml` and `server-files.sha256`. Publish only a
+   draft that shows all four; without `latest.yml` installed apps can't
+   update, and without `server-files.sha256` the guild server updater
+   refuses the release. Don't upload or replace files on a release by hand:
+   the server updater only trusts a checksum list that the workflow uploaded.
    - If the run fails at "Pre-flight checks", the error message says what
      to fix (usually the version wasn't bumped).
 4. **Test the draft.** On the **Releases** page, open the draft and download

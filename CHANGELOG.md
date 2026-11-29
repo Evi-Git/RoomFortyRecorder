@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.170] - Unreleased
+**Needs the guild server update (`update-server.cmd`)** to install the new updater. This first update is still done by the old one; every update after it is checked. Nothing changes in the app itself.
+### Changed
+- **The guild server updater checks every file before installing it.** Each release now carries a checksum list made by the Release workflow. The updater (including the daily 06:00 task, which runs as SYSTEM) refuses a release if the list is missing or wasn't uploaded by the workflow, if the release's tag was moved to another commit, or if any downloaded file doesn't match. It downloads from the release's exact commit instead of the tag name. A refused update changes nothing and says why in `update-server.log`.
+- **The updater warns if other accounts on the server PC can change the server's files.** Those files run with full rights, so it prints a one-line command that lets only administrators change them.
+### Fixed
+- **Re-running the Release workflow for an existing draft now moves the draft to the newest commit.** Before, the installer was rebuilt from the new commit but the tag (and the server files) would still have been made at the commit from the first run.
+
 ## [1.9.169] - Unreleased
 **Needs the guild server update (`update-server.cmd`)** for the Top logs fixes. The app still works with the older server until then (Top logs just can't retry).
 ### Fixed
