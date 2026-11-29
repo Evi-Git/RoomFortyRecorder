@@ -547,6 +547,8 @@ const SideMenu = (props: IProps) => {
                   : false
               }
               onChange={handleChangePage}
+              label="Live"
+              foldKey="live"
             >
               {renderInstantReplayTab()}
               {allows(permissions, 'liveWatch') && renderLiveTab()}

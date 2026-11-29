@@ -1,8 +1,15 @@
-import { ChevronRight } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { EmptyState } from '../components/States/States';
 import { formatDuration } from '../format';
 import ColumnHeader from './ColumnHeader';
-import { SECTION_CARD, STATUS_STYLE } from './constants';
+import {
+  SECTION_CARD,
+  SECTION_ROW,
+  SECTION_SUBROW,
+  STATUS_STYLE,
+  TIME_CELL,
+} from './constants';
+import { RowChevron, SummaryRow } from './SectionParts';
 import { lines, nameColor, roleOf, signed } from './format';
 import { ipc } from './api';
 import type { FindVideo, PlanStatus, Report, WatchVideo } from './types';
@@ -45,7 +52,7 @@ const renderPlanStatus = (item: Report['plan']['items'][number]) => {
         <span
           className={
             item.status === 'late' || item.status === 'early'
-              ? 'text-yellow-400'
+              ? 'text-warning'
               : 'text-foreground'
           }
         >
@@ -67,8 +74,8 @@ interface PlanProps {
 
 // One header row per player, problems first; click to see each
 // assignment with how far off it was.
-const PlanPlayers = (props: PlanProps) => {
-  const { r, openRows, toggleRow, findVideo, watch } = props;
+const PlanPlayers = (props: PlanProps & { summary: ReactNode }) => {
+  const { r, openRows, toggleRow, findVideo, watch, summary } = props;
   const byPlayer = new Map<string, Report['plan']['items']>();
   r.plan.items.forEach((item) => {
     byPlayer.set(item.name, [...(byPlayer.get(item.name) || []), item]);
@@ -94,9 +101,10 @@ const PlanPlayers = (props: PlanProps) => {
 
   return (
     <div className={SECTION_CARD}>
+      <SummaryRow>{summary}</SummaryRow>
       <ColumnHeader
         cols={[
-          { label: 'Raider', className: 'w-40' },
+          { label: 'Raider', className: 'w-40 shrink-0' },
           { label: 'Result', className: 'flex-1' },
           { label: 'Assignments', className: 'text-right' },
         ]}
@@ -112,15 +120,12 @@ const PlanPlayers = (props: PlanProps) => {
           >
             <button
               type="button"
-              className="flex w-full items-center gap-x-2 px-3 py-2 text-left hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60"
+              className={SECTION_ROW}
               onClick={() => toggleRow(key)}
             >
-              <ChevronRight
-                size={14}
-                className={`shrink-0 text-foreground transition-transform ${open ? 'rotate-90' : ''}`}
-              />
+              <RowChevron open={open} />
               <span
-                className="font-semibold w-40 truncate"
+                className="w-40 shrink-0 truncate font-semibold"
                 style={{ color: nameColor(r.roster, player.name) }}
                 title={roleOf(r.roster, player.name) || undefined}
               >
@@ -128,16 +133,18 @@ const PlanPlayers = (props: PlanProps) => {
               </span>
               <span className="flex-1">
                 {clean && player.dead === 0 && (
-                  <span className="text-green-400">
+                  <span className="text-success">
                     All {player.ontime} on time
                   </span>
                 )}
                 {player.missed > 0 && (
-                  <span className="text-red-400">{player.missed} missed</span>
+                  <span className="text-error-text">
+                    {player.missed} missed
+                  </span>
                 )}
                 {player.missed > 0 && player.off > 0 && ' · '}
                 {player.off > 0 && (
-                  <span className="text-yellow-400">
+                  <span className="text-warning">
                     {player.off} late or early
                   </span>
                 )}
@@ -148,24 +155,24 @@ const PlanPlayers = (props: PlanProps) => {
                   </span>
                 )}
               </span>
-              <span className="text-xs text-foreground">
+              <span className="text-[13px] text-foreground">
                 {player.items.length}{' '}
                 {player.items.length === 1 ? 'assignment' : 'assignments'}
               </span>
             </button>
             {open && (
-              <div className="bg-panel-deep py-1 pr-3">
+              <div className="bg-panel-deep py-1">
                 {player.items.map((item) => (
                   <div
                     key={`${item.t}-${item.spellId}`}
-                    className="flex items-center gap-x-2 py-1 pl-[34px] pr-2"
+                    className={SECTION_SUBROW}
                   >
-                    <span className="w-40 font-mono text-foreground">
+                    <span className={`w-40 shrink-0 ${TIME_CELL}`}>
                       {formatDuration(item.t)}
                     </span>
                     <span className="w-56 truncate">{renderSpell(item)}</span>
                     <span className="flex-1">{renderPlanStatus(item)}</span>
-                    <span className="w-20 text-right">
+                    <span className="shrink-0 text-right">
                       {item.status !== 'ontime' && item.status !== 'dead' && (
                         <WatchButton
                           name={item.name}
@@ -202,29 +209,13 @@ const PlanSection = (props: PlanProps) => {
   const { summary } = plan;
   return (
     <>
-      <p className="text-sm mb-2">
-        <span className="text-green-400">{summary.ontime} on time</span>
-        {' · '}
-        <span className="text-yellow-400">
-          {summary.late + summary.early} late or early
-        </span>
-        {' · '}
-        <span className="text-red-400">{summary.missed} missed</span>
-        {summary.dead > 0 && ` · ${summary.dead} dead before their timing`}
-        {plan.phaseSkipped > 0 && (
-          <span className="text-foreground">
-            {' '}
-            · {lines(plan.phaseSkipped)} timed by phase, not checked yet
-          </span>
-        )}
-      </p>
       {!!plan.missingNames?.length && (
-        <p className="text-xs text-foreground mb-2">
+        <p className="mb-2 text-[13px] text-foreground">
           Not in this pull, so not checked: {plan.missingNames.join(', ')}
         </p>
       )}
       {!!plan.noteEncounterId && plan.noteEncounterId !== r.encounterId && (
-        <p className="text-xs text-yellow-400 mb-2">
+        <p className="mb-2 text-[13px] text-warning">
           This note was exported for a different boss (encounter{' '}
           {plan.noteEncounterId}). Check Boss settings.
         </p>
@@ -235,6 +226,20 @@ const PlanSection = (props: PlanProps) => {
         toggleRow={toggleRow}
         findVideo={findVideo}
         watch={watch}
+        summary={
+          <p className="m-0">
+            <span className="text-success">{summary.ontime} on time</span>
+            {' · '}
+            <span className="text-warning">
+              {summary.late + summary.early} late or early
+            </span>
+            {' · '}
+            <span className="text-error-text">{summary.missed} missed</span>
+            {summary.dead > 0 && ` · ${summary.dead} dead before their timing`}
+            {plan.phaseSkipped > 0 &&
+              ` · ${lines(plan.phaseSkipped)} timed by phase, not checked yet`}
+          </p>
+        }
       />
     </>
   );

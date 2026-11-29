@@ -285,7 +285,14 @@ const pullDesk = async (req: { action?: string } & Record<string, any>) => {
   if (req?.action === 'fullLog' && (res.headers.get('content-type') ?? '').includes('octet-stream')) {
     return { ok: true, data: { bytes: new Uint8Array(await res.arrayBuffer()) } };
   }
-  return res.json();
+  const body = await res.json();
+  // The harness's guild server wasn't installed by update-server.cmd, so its
+  // /health has no version (the card would read "Guild server ·"). A real
+  // server reports the release it was installed from: the app's own.
+  if (req?.action === 'serverHealth' && body?.ok && body.data?.server === null) {
+    body.data.server = version;
+  }
+  return body;
 };
 
 // ---- Channel table --------------------------------------------------------

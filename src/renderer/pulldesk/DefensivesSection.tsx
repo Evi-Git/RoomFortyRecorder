@@ -1,9 +1,16 @@
-import { ChevronRight } from 'lucide-react';
 import { EmptyState } from '../components/States/States';
 import { formatDuration } from '../format';
 import { classColor } from '../logs/format';
 import ColumnHeader from './ColumnHeader';
-import { KIND_LABEL, KIND_STYLE, SECTION_CARD } from './constants';
+import {
+  CHIP,
+  KIND_LABEL,
+  SECTION_CARD,
+  SECTION_ROW,
+  SECTION_SUBROW,
+  TIME_CELL,
+} from './constants';
+import { RowChevron } from './SectionParts';
 import type { FindVideo, Report, WatchVideo } from './types';
 import { WatchButton } from './WatchButtons';
 
@@ -46,31 +53,28 @@ const DefensivesSection = (props: DefensivesSectionProps) => {
         <div className="border-b border-panel-line">
           <button
             type="button"
-            className="flex w-full items-center gap-x-2 px-3 py-2 text-left hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60"
+            className={`${SECTION_ROW} min-h-9 py-1.5 text-[13px]`}
             onClick={() => toggleRow(raidKey)}
           >
-            <ChevronRight
-              size={14}
-              className={`shrink-0 text-foreground transition-transform ${raidOpen ? 'rotate-90' : ''}`}
-            />
-            <span className="font-semibold">Raid cooldowns</span>
+            <RowChevron open={raidOpen} />
+            <span className="font-medium text-foreground-lighter">
+              Raid cooldowns
+            </span>
             <span className="text-foreground">({d.raid.length})</span>
           </button>
           {raidOpen && (
-            <div className="mb-3 flex flex-wrap gap-1.5 pl-[34px] pr-3">
+            <div className="mb-3 flex flex-wrap gap-1.5 pl-[38px] pr-3">
               {d.raid.length === 0 && (
                 <span className="text-foreground">None used.</span>
               )}
               {d.raid.map((use) => (
                 <span
                   key={`${use.t}-${use.name}-${use.ability}`}
-                  className="rounded border border-panel-line bg-panel-raised px-2 py-0.5 text-[13px]"
+                  className={CHIP}
                 >
-                  <span className="font-mono text-foreground">
-                    {formatDuration(use.t)}
-                  </span>{' '}
-                  <span className="text-brand-soft">{use.ability}</span>
-                  <span className="text-foreground"> · {use.name}</span>
+                  <span>{formatDuration(use.t)}</span>
+                  <span className="text-foreground-lighter">{use.ability}</span>
+                  <span>· {use.name}</span>
                 </span>
               ))}
             </div>
@@ -79,8 +83,8 @@ const DefensivesSection = (props: DefensivesSectionProps) => {
 
         <ColumnHeader
           cols={[
-            { label: 'Raider', className: 'w-40' },
-            { label: 'Status', className: 'w-24' },
+            { label: 'Raider', className: 'w-40 shrink-0' },
+            { label: 'Status', className: 'w-24 shrink-0' },
             { label: 'Used', className: 'flex-1' },
           ]}
         />
@@ -102,23 +106,20 @@ const DefensivesSection = (props: DefensivesSectionProps) => {
             >
               <button
                 type="button"
-                className="flex w-full items-center gap-x-2 px-3 py-2 text-left hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60"
+                className={SECTION_ROW}
                 onClick={() => toggleRow(key)}
               >
-                <ChevronRight
-                  size={14}
-                  className={`shrink-0 text-foreground transition-transform ${open ? 'rotate-90' : ''}`}
-                />
+                <RowChevron open={open} />
                 <span
-                  className="font-semibold w-40 truncate"
+                  className="w-40 shrink-0 truncate font-semibold"
                   style={{ color: classColor(player.specId) }}
                   title={player.role || undefined}
                 >
                   {player.name}
                 </span>
-                <span className="w-24 text-xs">
+                <span className="w-24 shrink-0 text-[13px] tabular-nums">
                   {player.diedAt !== null ? (
-                    <span className="text-red-400">
+                    <span className="text-error-text">
                       died {formatDuration(player.diedAt)}
                     </span>
                   ) : (
@@ -136,18 +137,18 @@ const DefensivesSection = (props: DefensivesSectionProps) => {
                 </span>
               </button>
               {open && (
-                <div className="bg-panel-deep py-1 pr-3">
+                <div className="bg-panel-deep py-1">
                   {player.uses.length === 0 && (
-                    <div className="py-1 pl-[22px] text-foreground">
+                    <div className="py-1 pl-[38px] text-foreground">
                       Nothing tracked this pull.
                     </div>
                   )}
                   {player.uses.map((use) => (
                     <div
                       key={`${use.t}-${use.ability}`}
-                      className="flex items-center gap-x-2 py-1 pl-[34px] pr-2"
+                      className={SECTION_SUBROW}
                     >
-                      <span className="w-40 font-mono text-foreground">
+                      <span className={`w-40 shrink-0 ${TIME_CELL}`}>
                         {formatDuration(use.t)}
                       </span>
                       <span className="w-56 truncate">
@@ -159,12 +160,10 @@ const DefensivesSection = (props: DefensivesSectionProps) => {
                           </span>
                         )}
                       </span>
-                      <span
-                        className={`flex-1 text-xs ${KIND_STYLE[use.kind]}`}
-                      >
-                        {KIND_LABEL[use.kind]}
+                      <span className="flex-1">
+                        <span className={CHIP}>{KIND_LABEL[use.kind]}</span>
                       </span>
-                      <span className="w-20 text-right">
+                      <span className="shrink-0 text-right">
                         {use.t >= 0 && (
                           <WatchButton
                             name={player.name}
