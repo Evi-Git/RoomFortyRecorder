@@ -583,6 +583,36 @@ export const scenes = [
     },
   },
   {
+    name: 'dash-night-upload',
+    shows: 'Dashboard > Night summary with "Upload from combat log" opened',
+    steps: async (t) => {
+      await t.nav('Dashboard');
+      await t.click('Night summary');
+      await t.click('Upload from combat log');
+      await t.settle(1000);
+    },
+  },
+  {
+    name: 'dash-night-import',
+    shows: 'Dashboard > Night summary with "Import from Warcraft Logs" opened',
+    steps: async (t) => {
+      await t.nav('Dashboard');
+      await t.click('Night summary');
+      await t.click('Import from Warcraft Logs');
+      await t.settle(1000);
+    },
+  },
+  {
+    name: 'dash-night-avoidable',
+    shows: 'Dashboard > Night summary scrolled to the "Avoidable damage" panel, first row opened',
+    steps: async (t) => {
+      await t.nav('Dashboard');
+      await t.click('Night summary');
+      await t.page.getByText('Avoidable damage', { exact: true }).first().scrollIntoViewIfNeeded({ timeout: 20000 });
+      await t.settle(500);
+    },
+  },
+  {
     name: 'dash-journal',
     shows: 'Dashboard > Journal (fixture boss)',
     steps: async (t) => {
