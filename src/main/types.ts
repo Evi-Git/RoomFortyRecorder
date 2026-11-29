@@ -405,6 +405,11 @@ type AppState = {
 type CombatLogPathStatus = {
   advanced: boolean;
   latestLogAgeMs: number;
+  /**
+   * Set while the combat log folder watcher is down (folder renamed or
+   * deleted, drive dropped); it re-watches by itself and this clears.
+   */
+  watcherDown?: { reason: string; folder: string };
 };
 
 type CombatLoggingStatus = {

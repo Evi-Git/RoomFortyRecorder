@@ -110,7 +110,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let backend;
   if (arg('logs')) {
     const { startBackend } = await import('./backend.mjs');
-    backend = await startBackend({ out, logsDir: arg('logs'), keep: arg('keep') });
+    backend = await startBackend({ out, logsDir: arg('logs'), keep: arg('keep'),
+      shiftDates: process.argv.includes('--shift-dates'),
+    });
   }
   await serve({ out, log: arg('log'), port, backend });
   console.log(`http://127.0.0.1:${port}/?entry=${backend ? 'app' : 'logs-explorer'}`);

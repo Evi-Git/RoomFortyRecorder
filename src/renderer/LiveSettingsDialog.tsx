@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from './components/Select/Select';
 import Label from './components/Label/Label';
+import { parseCorrection } from 'config/configLogic';
 import { getConfigValue, setConfigValue } from './useSettings';
 
 /**
@@ -59,6 +60,21 @@ const LiveSettingsDialog = ({ children }: IProps) => {
     setBitrate(getConfigValue<number>('liveBitrate') || 7000);
     setRecordingFps(getConfigValue<number>('obsFPS') || 60);
   }, [open]);
+
+  // The main process may clamp or refuse a write: show what it stored.
+  React.useEffect(() => {
+    const unsubscribe = window.electron.ipcRenderer.on(
+      'configCorrected',
+      (payload) => {
+        const c = parseCorrection(payload);
+        if (!c) return;
+        if (c.key === 'liveResolution') setResolution(String(c.value));
+        if (c.key === 'liveFps') setFps(String(c.value));
+        if (c.key === 'liveBitrate') setBitrate(Number(c.value));
+      },
+    );
+    return () => unsubscribe?.();
+  }, []);
 
   const streamFps = fps === 'half' ? recordingFps / 2 : recordingFps;
   const suggested = suggestedKbps(resolution, streamFps);

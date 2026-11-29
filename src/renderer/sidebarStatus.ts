@@ -1,4 +1,5 @@
 import { RecStatus } from '../main/types';
+import type { CombatLoggingStatus } from '../main/types';
 import type { PullUploadState } from '../main/types';
 import type { ServerCheck } from './serverVersion';
 import { timeOfDay } from './clock';
@@ -25,6 +26,7 @@ export type SidebarLabels = {
   notSent: string;
   sending: string;
   connected: string;
+  watcherDown: string;
 };
 
 /** English; the app passes its own language's (sidebarLabels.ts). */
@@ -44,6 +46,7 @@ export const EN_LABELS: SidebarLabels = {
   notSent: 'not sent',
   sending: 'Sending the last pull…',
   connected: 'connected',
+  watcherDown: "Can't see the combat log folder, retrying…",
 };
 
 export type Tone = 'good' | 'brass' | 'bad' | 'warn' | 'quiet';
@@ -175,4 +178,35 @@ export const pullLine = (
       // Another raider's log, undecided, skipped: nothing to act on.
       return null;
   }
+};
+
+export type WatcherLine = { tone: Tone; text: string; title: string };
+
+/**
+ * The combat log folder can't be watched (renamed, deleted, drive dropped).
+ * Shown while any watcher (retail or PTR) is down; `title` says why and
+ * where, and `null` when all are fine. The app retries by itself.
+ */
+export const watcherLine = (
+  status: CombatLoggingStatus | null | undefined,
+  labels: SidebarLabels = EN_LABELS,
+): WatcherLine | null => {
+  const down = (
+    [
+      ['Retail', status?.retail?.watcherDown],
+      ['PTR', status?.retailPtr?.watcherDown],
+    ] as const
+  ).flatMap(([name, d]) => (d ? [{ name, ...d }] : []));
+  if (down.length === 0) return null;
+  const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const title = down
+    .map((d) => {
+      const why = clean(d.reason);
+      const where = clean(d.folder);
+      return `${down.length > 1 ? `${d.name}: ` : ''}${[where, why]
+        .filter(Boolean)
+        .join(': ')}`;
+    })
+    .join('\n');
+  return { tone: 'warn', text: labels.watcherDown, title };
 };

@@ -9,7 +9,7 @@ driven and screenshotted with Playwright. Nothing here is shipped.
 From the repo root:
 
     node tools/harness/build.mjs [--out /tmp/rf-harness-out]
-    node tools/harness/shots.mjs --logs <dir of pull .log.gz> --out <dir> [--only a,b] [--reseed]
+    node tools/harness/shots.mjs --logs <dir of pull .log.gz> --out <dir> [--only a,b] [--reseed] [--shift-dates]
     node tools/harness/serve.mjs --logs <dir> [--keep <dir>] [--port 4173]
     # then open http://127.0.0.1:4173/?entry=app
     node tools/harness/smoke.mjs --log <pull.log.gz>      # single-page Logs explorer check
@@ -24,6 +24,35 @@ seeds the logs (about a minute); the seeded data is kept in
 `/tmp/rf-harness-backend-cache` and reused while the log files are the same
 (`--reseed` or `--keep` to change). esbuild and Playwright come from the repo's
 `node_modules`, or `/opt/npm-tools/node_modules`.
+
+## Which logs (the `logs-any-*` scenes, with the repo's own test logs)
+
+The `logs-any-casts|summary|buffs` scenes open a seeded pull that has a full
+log (the richest one under 8 MB) and fail with an error in `manifest.json` if
+none has one. Gzip these test logs into a folder (never commit them):
+
+    mkdir -p /tmp/harness-logs && for f in coiled_altar_boss_hp beloren_boss_hp raid_wipe kithix_calibration; do
+      gzip -c tests/logs/retail/$f.txt > /tmp/harness-logs/$f.log.gz; done
+    node tools/harness/shots.mjs --logs /tmp/harness-logs --shift-dates --out /tmp/shots \
+      --build /tmp/rf-build-x --keep /tmp/rf-keep-x --only logs-any-casts,logs-any-summary,logs-any-buffs
+
+Why each setting is needed (all were silent before):
+- `--shift-dates`: the server's pull list and the Logs page only reach back 120
+  days, and the server deletes a pull's logs 30 days after the pull's date, so
+  the 2026-dated test logs vanish from the page as time passes. This moves each
+  seeded file's dates (temp copy only) to 1, 3, 5... days ago. Leave it off for
+  real logs whose dates the other scenes (`logs-ulatek-*`) rely on. Year-less
+  logs (`raid_wipe`) stay in the current year, so avoid it in early January.
+- The backend's dummy env (`serverEnv` in `backend.mjs`) turns the 30-day log
+  clean-up off on every run (it deleted the full log right after upload) and,
+  with `--shift-dates` only, tracks every difficulty (the server default is
+  Mythic only: Heroic logs were "skipped"). Real-log runs keep the default.
+- `raid_holy_priest_angel_death` is never seeded: its boss is encounter 9999,
+  the app's "Test button", which backfill ignores on purpose.
+- `kithix_calibration` is a 53-line excerpt (no casts); Belo'ren (mythic wipe,
+  20 players) is the one the scenes open. The Buffs keyboard probe needs an
+  uptime bar linked to a recording; none matches these logs, so it prints a
+  warning and is skipped (the Buffs table is still checked for rows).
 
 ## What is real, fixture, or mocked
 

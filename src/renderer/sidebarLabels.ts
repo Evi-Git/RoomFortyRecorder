@@ -24,5 +24,6 @@ export const sidebarLabels = (
     notSent: t(Phrase.SidebarNotSent),
     sending: t(Phrase.SidebarSending),
     connected: t(Phrase.SidebarConnected),
+    watcherDown: t(Phrase.SidebarWatcherDown),
   };
 };

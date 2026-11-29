@@ -1,7 +1,7 @@
 // Walks the whole app in Chromium and saves a screenshot per scene.
 //
 //   node tools/harness/shots.mjs --logs <dir of pull .log.gz> --out <dir>
-//        [--only name1,name2] [--keep <dir>] [--reseed] [--no-build]
+//        [--only name1,name2] [--keep <dir>] [--reseed] [--shift-dates] [--no-build]
 //
 // Builds if the sources changed, starts a local guild server seeded from the
 // logs (backend.mjs), serves the app entry (serve.mjs), then runs the scenes
@@ -68,6 +68,7 @@ const backend = await startBackend({
   logsDir,
   keep,
   reseed: flag('reseed'),
+  shiftDates: flag('shift-dates'),
 });
 const server = await serve({ out: buildDir, port: 0, backend });
 const port = server.address().port;

@@ -611,6 +611,7 @@ enum Phrase {
   SidebarNotSent,
   SidebarSending,
   SidebarConnected,
+  SidebarWatcherDown,
 }
 
 enum Language {

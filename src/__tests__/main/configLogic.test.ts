@@ -3,8 +3,13 @@ import path from 'path';
 import {
   backupContent,
   backupFileName,
+  applyCorrection,
   backupsToPrune,
   CONFIG_VERSION,
+  correctionAfterWrite,
+  correctionNote,
+  isBackupName,
+  parseCorrection,
   describeChanges,
   Migration,
   MIGRATIONS,
@@ -488,5 +493,133 @@ describe('helpers', () => {
     expect(backupFileName('config-v3', '1.9/../x')).toBe(
       'config-v3.backup-1.9_.._x.json',
     );
+  });
+
+  test('isBackupName matches this store only', () => {
+    expect(isBackupName('config-v3', 'config-v3.backup-1.9.171.json')).toBe(
+      true,
+    );
+    expect(isBackupName('config-v3', 'config-v3.json')).toBe(false);
+    expect(isBackupName('config-v3', 'config-v3.backup-1.9.171.txt')).toBe(
+      false,
+    );
+    expect(isBackupName('config-v3', 'other.backup-1.json')).toBe(false);
+    expect(isBackupName('config-v3', 'WoWCombatLog-1.txt')).toBe(false);
+  });
+
+  describe('corrections sent to the settings page', () => {
+    test('nothing to say when the stored value is what was asked for', () => {
+      expect(correctionAfterWrite('obsFPS', 30, 30, false)).toBeNull();
+      expect(
+        correctionAfterWrite('x', [{ a: 1 }], [{ a: 1 }], false),
+      ).toBeNull();
+    });
+
+    test('clamped, converted and refused writes send the stored value', () => {
+      expect(
+        correctionAfterWrite('minEncounterDuration', 20000, 10000, false),
+      ).toEqual({
+        key: 'minEncounterDuration',
+        value: 10000,
+        requested: 20000,
+        refused: false,
+      });
+      expect(correctionAfterWrite('obsFPS', '30', 30, false)).toEqual({
+        key: 'obsFPS',
+        value: 30,
+        requested: '30',
+        refused: false,
+      });
+      expect(correctionAfterWrite('obsFPS', 'abc', 60, true)).toEqual({
+        key: 'obsFPS',
+        value: 60,
+        requested: 'abc',
+        refused: true,
+      });
+    });
+
+    test('a refused write always counts, even if the values look alike', () => {
+      expect(
+        correctionAfterWrite('startUp', false, false, true),
+      ).not.toBeNull();
+    });
+
+    test('the real minEncounterDuration rule produces a correction', () => {
+      const entry = schema.minEncounterDuration;
+      const result = sanitizeValue(entry, 20000);
+      expect(result.ok && result.value).toBe(10000);
+      const correction = correctionAfterWrite(
+        'minEncounterDuration',
+        20000,
+        result.ok ? result.value : undefined,
+        false,
+      );
+      expect(correctionNote(entry, correction!)).toBe(
+        'Set to 10000, the most allowed',
+      );
+    });
+
+    test('notes: limits and refusals get a sentence, quiet fixes do not', () => {
+      const entry = { type: 'integer', default: 5, minimum: 1, maximum: 9 };
+      const c = (value: unknown, refused = false, requested?: unknown) => ({
+        key: 'k',
+        value,
+        requested,
+        refused,
+      });
+      expect(correctionNote(entry, c(9, false, 20))).toBe(
+        'Set to 9, the most allowed',
+      );
+      // Text converted to a number that happens to be the limit: quiet.
+      expect(correctionNote(entry, c(9, false, '9'))).toBeNull();
+      expect(correctionNote(entry, c(1, false, '1'))).toBeNull();
+      expect(correctionNote(entry, c(1, false, -4))).toBe(
+        'Set to 1, the least allowed',
+      );
+      expect(correctionNote(entry, c(4, false, '4'))).toBeNull();
+      expect(correctionNote(undefined, c(9, false, 20))).toBeNull();
+      expect(correctionNote(entry, c(5, true))).toBe(
+        "That value can't be used; kept 5",
+      );
+      expect(correctionNote(entry, c('x'.repeat(50), true))).toBe(
+        "That value can't be used; the old one is kept",
+      );
+      expect(correctionNote(entry, c([1], true))).toBe(
+        "That value can't be used; the old one is kept",
+      );
+    });
+
+    test('parseCorrection rejects malformed messages', () => {
+      expect(parseCorrection(null)).toBeNull();
+      expect(parseCorrection('x')).toBeNull();
+      expect(parseCorrection({ value: 1 })).toBeNull();
+      expect(parseCorrection({ key: '', value: 1 })).toBeNull();
+      expect(parseCorrection({ key: 'a', value: 1 })).toEqual({
+        key: 'a',
+        value: 1,
+        refused: false,
+      });
+      expect(
+        parseCorrection({ key: 'a', value: 1, refused: true })?.refused,
+      ).toBe(true);
+    });
+
+    test('applyCorrection changes one key and keeps the object if unchanged', () => {
+      const config = { a: 1, b: 'x' };
+      const next = applyCorrection(config, {
+        key: 'a',
+        value: 2,
+        refused: false,
+      });
+      expect(next).toEqual({ a: 2, b: 'x' });
+      expect(next).not.toBe(config);
+      expect(config.a).toBe(1);
+      expect(
+        applyCorrection(config, { key: 'a', value: 1, refused: false }),
+      ).toBe(config);
+      expect(
+        applyCorrection(config, { key: 'zzz', value: 1, refused: false }),
+      ).toBe(config);
+    });
   });
 });

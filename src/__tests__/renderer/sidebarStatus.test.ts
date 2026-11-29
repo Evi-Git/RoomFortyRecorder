@@ -6,6 +6,7 @@ import {
   pullLine,
   recorderLine,
   serverLine,
+  watcherLine,
 } from '../../renderer/sidebarStatus';
 
 describe('recorderLine', () => {
@@ -145,5 +146,54 @@ describe('pullLine', () => {
     expect(pullLine({ ...base, state: 'uploading' }, '')?.tone).toBe('brass');
     expect(pullLine({ ...base, state: 'failed' }, '')?.tone).toBe('bad');
     expect(pullLine({ ...base, full: 'failed' }, '')?.tone).toBe('warn');
+  });
+});
+
+describe('watcherLine', () => {
+  const ok = { advanced: true, latestLogAgeMs: -1 };
+  const down = {
+    reason: 'ENOENT: no such file',
+    folder: 'D:\\WoW\\_retail_\\Logs',
+  };
+
+  it('is null when every watcher is fine or there is no status yet', () => {
+    expect(watcherLine({ retail: ok, retailPtr: ok })).toBeNull();
+    expect(watcherLine(null)).toBeNull();
+    expect(watcherLine(undefined)).toBeNull();
+  });
+
+  it('warns with the folder and reason in the hover text', () => {
+    expect(
+      watcherLine({ retail: { ...ok, watcherDown: down }, retailPtr: ok }),
+    ).toEqual({
+      tone: 'warn',
+      text: "Can't see the combat log folder, retrying…",
+      title: 'D:\\WoW\\_retail_\\Logs: ENOENT: no such file',
+    });
+  });
+
+  it('shows if either one is down, naming both when both are', () => {
+    const ptr = { ...ok, watcherDown: { reason: 'EPERM', folder: 'E:\\Logs' } };
+    expect(watcherLine({ retail: ok, retailPtr: ptr })?.title).toBe(
+      'E:\\Logs: EPERM',
+    );
+    expect(
+      watcherLine({ retail: { ...ok, watcherDown: down }, retailPtr: ptr })
+        ?.title,
+    ).toBe(
+      'Retail: D:\\WoW\\_retail_\\Logs: ENOENT: no such file\nPTR: E:\\Logs: EPERM',
+    );
+  });
+
+  it('uses the labels it is given and copes with an empty reason', () => {
+    const line = watcherLine(
+      {
+        retail: { ...ok, watcherDown: { reason: '', folder: 'C:\\L' } },
+        retailPtr: ok,
+      },
+      { ...EN_LABELS, watcherDown: 'Ordner nicht lesbar' },
+    );
+    expect(line?.text).toBe('Ordner nicht lesbar');
+    expect(line?.title).toBe('C:\\L');
   });
 });

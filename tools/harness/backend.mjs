@@ -18,6 +18,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import readline from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -26,6 +27,18 @@ const repo = path.resolve(here, '../..');
 
 export const GUILD = 'Room Forty';
 export const SECRET = 'harness-secret';
+// Dummy-env settings that let test logs through (the server defaults drop
+// them silently, see README "Which logs"):
+// - LOG_DAYS=0 (every run): the default 30-day clean-up deleted the full log
+//   right after upload for any pull whose log date is older than that.
+// - DIFFICULTIES (only with --shift-dates, i.e. the repo test logs): the
+//   default is Mythic only, so the Heroic test logs were "skipped". Real-log
+//   runs keep the server default so their seed is unchanged.
+export const serverEnv = (shiftDates = false) => ({
+  GUILD_CLOUD_PULLDESK_LOG_DAYS: '0',
+  ...(shiftDates ? { GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic,heroic,normal,lfr' } : {}),
+});
+
 export const USER = { id: '100000000000000001', name: 'Harness Raider' };
 
 const freePort = () =>
@@ -78,6 +91,32 @@ const logFiles = (dir) =>
         .map((f) => ({ name: f, size: fs.statSync(path.join(dir, f)).size }))
     : [];
 
+// --shift-dates: the Logs page and the server's pull list only reach back 120
+// days from today, and the server's clean-up works from the pull's date, so
+// repo test logs dated months ago can't be opened. Each seeded file's dates
+// are moved (whole days, the clock time is kept) so its first line falls
+// (index * 2 + 1) days before today: one raid night per file. Only the temp
+// copy under /tmp is changed. Year-less logs (like raid_wipe) stay in the
+// current year, so in the first days of January this puts them in the wrong
+// year: reseed later or leave --shift-dates off.
+const STAMP = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?=\s+\d)/;
+const DAY = 86400000;
+const dayOf = (m, d, y) => Date.UTC(y, m - 1, d) / DAY;
+export const makeDateShifter = (daysAgo, today = new Date()) => {
+  const target = dayOf(today.getMonth() + 1, today.getDate(), today.getFullYear()) - daysAgo;
+  let delta = null;
+  return (line) => {
+    const m = STAMP.exec(line);
+    if (!m) return line;
+    const [all, mo, da, yr] = m;
+    const year = yr ? Number(yr) : today.getFullYear();
+    delta ??= target - dayOf(Number(mo), Number(da), year);
+    const t = new Date((dayOf(Number(mo), Number(da), year) + delta) * DAY);
+    const stamp = `${t.getUTCMonth() + 1}/${t.getUTCDate()}${yr ? `/${t.getUTCFullYear()}` : ''}`;
+    return stamp + line.slice(all.length);
+  };
+};
+
 const log = (m) => console.log(`[backend] ${m}`);
 
 /**
@@ -90,11 +129,12 @@ export const startBackend = async ({
   keep,
   port,
   reseed = false,
+  shiftDates = false,
 } = {}) => {
   const files = logFiles(logsDir);
   const key = crypto
     .createHash('sha1')
-    .update(JSON.stringify(files))
+    .update(JSON.stringify([files, serverEnv(shiftDates), shiftDates]))
     .digest('hex')
     .slice(0, 10);
   // A kept dir is reused when it was seeded from the same logs.
@@ -104,7 +144,9 @@ export const startBackend = async ({
   const marker = path.join(root, 'seeded.json');
   let seeded = false;
   if (keep && !reseed && fs.existsSync(marker)) {
-    seeded = JSON.parse(fs.readFileSync(marker, 'utf8')).key === key;
+    const m = JSON.parse(fs.readFileSync(marker, 'utf8'));
+    // Shifted dates go stale (the 120-day window): seed again after 10 days.
+    seeded = m.key === key && (!shiftDates || Date.now() - (m.at ?? 0) < 10 * DAY);
   }
   if (keep && !seeded) await fsp.rm(root, { recursive: true, force: true });
   const storage = path.join(root, 'server');
@@ -141,6 +183,7 @@ export const startBackend = async ({
     GUILD_CLOUD_GUILD: GUILD,
     GUILD_CLOUD_SECRET: SECRET,
     GUILD_CLOUD_OWNER_IDS: USER.id,
+    ...serverEnv(shiftDates),
   };
   const child = spawn(
     process.execPath,
@@ -187,25 +230,38 @@ export const startBackend = async ({
   };
 
   if (!seeded && files.length) {
-    await seed(backend, logsDir, files, logDir);
-    fs.writeFileSync(marker, JSON.stringify({ key, files }));
+    await seed(backend, logsDir, files, logDir, shiftDates);
+    fs.writeFileSync(marker, JSON.stringify({ key, files, at: Date.now() }));
   } else if (seeded) {
     log(`reusing seeded data in ${root}`);
   }
   return backend;
 };
 
-const seed = async (backend, logsDir, files, logDir) => {
+const seed = async (backend, logsDir, files, logDir, shiftDates) => {
   const { handle } = backend.desk;
-  for (const f of files) {
+  for (const [i, f] of files.entries()) {
     const t0 = Date.now();
     const name = `WoWCombatLog-${f.name.replace(/\.log\.gz$/, '')}.txt`;
     // Temp copy under the wow log dir; deleted after (never in the repo).
-    await pipeline(
-      fs.createReadStream(path.join(logsDir, f.name)),
-      zlib.createGunzip(),
-      fs.createWriteStream(path.join(logDir, name)),
-    );
+    if (shiftDates) {
+      const shift = makeDateShifter(i * 2 + 1);
+      const rl = readline.createInterface({
+        input: fs.createReadStream(path.join(logsDir, f.name)).pipe(zlib.createGunzip()),
+        crlfDelay: Infinity,
+      });
+      const outFile = fs.createWriteStream(path.join(logDir, name));
+      for await (const line of rl) {
+        if (!outFile.write(`${shift(line)}\n`)) await new Promise((r) => outFile.once('drain', r));
+      }
+      await new Promise((r) => outFile.end(r));
+    } else {
+      await pipeline(
+        fs.createReadStream(path.join(logsDir, f.name)),
+        zlib.createGunzip(),
+        fs.createWriteStream(path.join(logDir, name)),
+      );
+    }
     const scan = await handle({ action: 'scanLog', file: name });
     if (!scan.ok) throw new Error(`scanLog ${name}: ${scan.error}`);
     const bosses = scan.data.map((b) => `${b.encounterId}:${b.difficultyId}`);
@@ -236,6 +292,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     keep: arg('keep'),
     port: arg('port') ? Number(arg('port')) : undefined,
     reseed: process.argv.includes('--reseed'),
+    shiftDates: process.argv.includes('--shift-dates'),
   });
   console.log(`guild server on ${b.base} (storage ${b.storage}); Ctrl+C to stop`);
 }

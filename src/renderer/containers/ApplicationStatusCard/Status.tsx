@@ -19,6 +19,7 @@ import {
 import Separator from 'renderer/components/Separator/Separator';
 import { Tooltip } from 'renderer/components/Tooltip/Tooltip';
 import { recorderLine } from 'renderer/sidebarStatus';
+import type { Tone } from 'renderer/sidebarStatus';
 import { sidebarLabels } from 'renderer/sidebarLabels';
 import Dot from './Dot';
 import { cn } from 'renderer/components/utils';
@@ -37,6 +38,8 @@ type StatusProps = {
   compact?: boolean;
   /** The card's other lines, shown first in the hover card when folded. */
   summary?: React.ReactNode;
+  /** The dot's colour when it isn't the recorder's own (folder unwatched). */
+  dotTone?: Tone;
 };
 
 const Status = ({
@@ -50,6 +53,7 @@ const Status = ({
   setPreviewEnabled,
   compact = false,
   summary,
+  dotTone,
 }: StatusProps) => {
   const { language } = appState;
   const [recTimerSec, setRecTimerSec] = useState(0);
@@ -258,19 +262,19 @@ const Status = ({
           <button
             type="button"
             data-status="recorder"
-            data-state={line.tone}
+            data-state={dotTone ?? line.tone}
             aria-label={line.text}
             className="relative flex h-6 w-6 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
           >
-            <Dot tone={line.tone} pulse={line.pulse} />
+            <Dot tone={dotTone ?? line.tone} pulse={line.pulse} />
           </button>
         ) : (
           <div
             data-status="recorder"
-            data-state={line.tone}
+            data-state={dotTone ?? line.tone}
             className="w-full flex items-center gap-x-2 hover:cursor-pointer min-h-5"
           >
-            <Dot tone={line.tone} pulse={line.pulse} />
+            <Dot tone={dotTone ?? line.tone} pulse={line.pulse} />
             <div
               className="rf-status-text min-w-0 flex items-center gap-x-1.5 text-[13px] leading-5 font-medium text-foreground-lighter whitespace-nowrap"
               title={

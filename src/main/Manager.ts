@@ -45,6 +45,7 @@ import { ERecordingState } from './obsEnums';
 import { runRetailRecordingTest } from '../utils/testButtonUtils';
 import VideoProcessQueue from './VideoProcessQueue';
 import LogHandler from 'parsing/LogHandler';
+import { withWatcherState } from './watcherStatus';
 import { PTTKeyPressEvent } from 'types/KeyTypesUIOHook';
 import { send } from './main';
 import DiskClient from 'storage/DiskClient';
@@ -350,7 +351,15 @@ export default class Manager {
    * Push the cached combat logging status to the frontend.
    */
   public pushCombatLoggingStatus() {
-    send('updateCombatLoggingStatus', this.combatLoggingStatus);
+    // The folder watchers' state lives in the log handlers; fold it in here
+    // so a rebuilt status (refreshCombatLoggingStatus) can't lose it.
+    send(
+      'updateCombatLoggingStatus',
+      withWatcherState(this.combatLoggingStatus, {
+        retail: this.retailLogHandler?.watcherDown,
+        retailPtr: this.retailPtrLogHandler?.watcherDown,
+      }),
+    );
   }
 
   /**
@@ -490,12 +499,19 @@ export default class Manager {
 
     if (config.recordRetail) {
       this.retailLogHandler = new RetailLogHandler(config.retailLogPath);
+      this.retailLogHandler.onWatcherChange = () =>
+        this.pushCombatLoggingStatus();
     }
 
     if (config.recordRetailPtr) {
       this.retailPtrLogHandler = new RetailLogHandler(config.retailPtrLogPath);
       this.retailPtrLogHandler.setIsPtr();
+      this.retailPtrLogHandler.onWatcherChange = () =>
+        this.pushCombatLoggingStatus();
     }
+
+    // Handlers were replaced: drop a "can't watch" state of the old ones.
+    this.pushCombatLoggingStatus();
   }
 
   /**

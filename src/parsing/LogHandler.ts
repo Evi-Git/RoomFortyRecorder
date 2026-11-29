@@ -56,6 +56,14 @@ export default abstract class LogHandler {
 
   protected player: Combatant | undefined;
 
+  /**
+   * [RoomFortyRecorder] Set while the folder watcher is down (and why), so
+   * the sidebar can say so. `onWatcherChange` tells Manager to push it.
+   */
+  public watcherDown: { reason: string; folder: string } | null = null;
+
+  public onWatcherChange?: () => void;
+
   private static stateChangeCallback: () => void;
 
   /**
@@ -97,10 +105,14 @@ export default abstract class LogHandler {
         "[LogHandler] Can't watch the combat log folder, retrying:",
         why,
       );
+      this.watcherDown = { reason: String(why ?? ''), folder: logPath };
+      this.onWatcherChange?.();
     });
 
     this.combatLogWatcher.on('WARCRAFT_RECORDER_WATCHER_UP', () => {
       console.info('[LogHandler] Watching the combat log folder again');
+      this.watcherDown = null;
+      this.onWatcherChange?.();
     });
 
     this.combatLogWatcher.on('WARCRAFT_RECORDER_LOG_ACTIVITY', () => {
@@ -115,6 +127,8 @@ export default abstract class LogHandler {
   };
 
   public destroy() {
+    this.watcherDown = null;
+    this.onWatcherChange = undefined;
     this.combatLogWatcher.unwatch();
     this.combatLogWatcher.removeAllListeners();
   }
