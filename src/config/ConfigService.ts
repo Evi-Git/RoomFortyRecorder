@@ -1,10 +1,28 @@
 import ElectronStore from 'electron-store';
-import { ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
+import fs from 'fs';
 import path from 'path';
 import { EventEmitter } from 'stream';
 import { configSchema, ConfigurationSchema } from './configSchema';
 import _ from 'lodash';
-import { redactForLog, rendererMayWrite, valueForRenderer } from './secretKeys';
+import {
+  isSecretKey,
+  redactForLog,
+  rendererMayWrite,
+  valueForRenderer,
+} from './secretKeys';
+import {
+  backupFileName,
+  describeChanges,
+  planStartup,
+  planWrites,
+  readValue,
+  sanitizeValue,
+  Schema,
+} from './configLogic';
+
+const STORE_NAME = 'config-v3';
+const schema = configSchema as Schema;
 
 /**
  * Interface for the ConfigService class.
@@ -57,11 +75,11 @@ export default class ConfigService
    */
   private static instance: ConfigService;
 
+  // No `schema` option on purpose: electron-store throws on any saved value
+  // that breaks a rule, which would stop the app from starting. configLogic
+  // checks values instead (at start, on every read and on every write).
   private _store = new ElectronStore<ConfigurationSchema>({
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore 'schema' is "wrong", but it really isn't.
-    configSchema,
-    name: 'config-v3',
+    name: STORE_NAME,
   });
 
   /**
@@ -76,7 +94,7 @@ export default class ConfigService
   private constructor() {
     super();
 
-    this.cleanupStore();
+    this.checkStore();
 
     const loggable = redactForLog({ ...this._store.store });
 
@@ -103,7 +121,7 @@ export default class ConfigService
 
           if (!rendererMayWrite(key)) {
             console.warn(
-              '[ConfigService] Ignored renderer write to a secret key',
+              '[ConfigService] Ignored renderer write to a main-only key',
             );
             return;
           }
@@ -112,9 +130,10 @@ export default class ConfigService
             return;
           }
 
-          this.set(key, value);
-          this.emit('change', key, value);
-          ConfigService.logConfigChanged({ [key]: value });
+          if (!this.trySet(key, value)) return;
+          const stored = this.get(key);
+          this.emit('change', key, stored);
+          ConfigService.logConfigChanged({ [key]: stored });
           return;
         }
 
@@ -126,7 +145,7 @@ export default class ConfigService
           configKeys.forEach((key: string) => {
             if (!rendererMayWrite(key)) {
               console.warn(
-                '[ConfigService] Ignored renderer write to a secret key',
+                '[ConfigService] Ignored renderer write to a main-only key',
               );
               return;
             }
@@ -138,14 +157,18 @@ export default class ConfigService
             newConfigValues[key] = configObject[key];
           });
 
-          Object.keys(newConfigValues).forEach((key) => {
-            const value = newConfigValues[key];
+          const applied: { [key: string]: unknown } = {};
 
-            this.set(key as keyof ConfigurationSchema, value);
-            this.emit('change', key, value);
+          Object.keys(newConfigValues).forEach((key) => {
+            const configKey = key as keyof ConfigurationSchema;
+            if (!this.trySet(configKey, newConfigValues[key])) return;
+            applied[key] = this.get(configKey);
+            this.emit('change', key, applied[key]);
           });
 
-          ConfigService.logConfigChanged(newConfigValues);
+          if (Object.keys(applied).length) {
+            ConfigService.logConfigChanged(applied);
+          }
 
           return;
         }
@@ -170,18 +193,20 @@ export default class ConfigService
       );
     }
 
-    const value = this._store.get(key);
-
-    if (!this._store.has(key) || value === null || value === undefined) {
-      if (configSchema[key] && configSchema[key].default !== undefined) {
-        return configSchema[key].default as T;
-      }
-    }
-
-    return value as T;
+    // The saved value if usable, else the default (configLogic.readValue).
+    return readValue(schema[key], this._store.get(key)) as T;
   }
 
   set(key: keyof ConfigurationSchema, value: unknown): void {
+    this.trySet(key, value);
+  }
+
+  /**
+   * Write one value after checking it. A value that can be fixed (a number
+   * sent as text, out of range) is stored fixed; one that can't is refused
+   * and the old value kept. Returns whether anything was written.
+   */
+  private trySet(key: keyof ConfigurationSchema, value: unknown): boolean {
     if (!configSchema[key]) {
       throw Error(
         `[Config Service] Attempted to set invalid configuration key '${key}'`,
@@ -190,10 +215,27 @@ export default class ConfigService
 
     if (value === null || value === undefined) {
       this._store.delete(key);
-      return;
+      return true;
     }
 
-    this._store.set(key, value);
+    const result = sanitizeValue(schema[key], value);
+    const shown = isSecretKey(key) ? '**********' : JSON.stringify(value);
+
+    if (!result.ok) {
+      console.warn(
+        `[Config Service] Refused ${key} = ${shown} (${result.reason}); kept the old value`,
+      );
+      return false;
+    }
+
+    if (result.fixed) {
+      console.warn(
+        `[Config Service] Stored ${key} = ${JSON.stringify(isSecretKey(key) ? '**********' : result.value)} instead of ${shown} (${result.fixed})`,
+      );
+    }
+
+    this._store.set(key, result.value);
+    return true;
   }
 
   getPath(key: keyof ConfigurationSchema): string {
@@ -215,30 +257,76 @@ export default class ConfigService
   }
 
   /**
-   * Ensure that only keys specified in the `configSchema` exists in the store
-   * and delete any that are no longer relevant. This is necessary to keep the
-   * config store up to date when config keys occasionally change/become obsolete.
+   * Startup check (audit M13): run pending migrations, fix or drop bad
+   * values and retired keys. The file is copied to
+   * `config-v3.backup-<app version>.json` before anything is written; if
+   * that copy fails, nothing is written (reads still use safe values).
    */
-  private cleanupStore(): void {
-    const configSchemaKeys = Object.keys(configSchema);
-    const keysToDelete = Object.keys(this._store.store).filter(
-      (k) => !configSchemaKeys.includes(k),
-    );
-
-    if (!keysToDelete.length) {
+  private checkStore(): void {
+    let plan;
+    try {
+      plan = planStartup({ ...this._store.store }, schema);
+    } catch (error) {
+      console.error('[Config Service] Startup check failed', error);
       return;
     }
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore complains about 'string' not being assignable to
-    // keyof ConfigurationSchema, which is true but also moot since we're
-    // trying to remove keys that _don't_ exist in the schema.
-    keysToDelete.forEach((k) => this._store.delete(k));
+    if (plan.newerStore) {
+      console.warn(
+        `[Config Service] Settings were saved by a newer version (config version ${plan.fromVersion}); left as they are`,
+      );
+    }
 
-    console.info(
-      '[Config Service] Deleted deprecated keys from configuration store',
-      keysToDelete,
+    if (plan.migrationError) {
+      const e = plan.migrationError;
+      console.error(
+        `[Config Service] Migration ${e.version} (${e.name}) failed: ${e.message}. Later migrations wait for the next start.`,
+      );
+    }
+
+    if (!planWrites(plan)) return;
+
+    if (!this.backupStore()) {
+      console.warn(
+        '[Config Service] Could not back up the settings file; left it unchanged',
+      );
+      return;
+    }
+
+    this._store.store = plan.next as ConfigurationSchema;
+
+    if (plan.toVersion !== plan.fromVersion) {
+      console.info(
+        `[Config Service] Config version ${plan.fromVersion} -> ${plan.toVersion}`,
+      );
+    }
+
+    describeChanges(plan.changes, isSecretKey).forEach((line) =>
+      console.warn(`[Config Service] Changed ${line}`),
     );
+  }
+
+  /**
+   * Copy the settings file beside itself, once per app version. True when a
+   * backup exists afterwards (or there is no file yet to back up).
+   */
+  private backupStore(): boolean {
+    const source = this._store.path;
+    const target = path.join(
+      path.dirname(source),
+      backupFileName(STORE_NAME, app.getVersion()),
+    );
+
+    try {
+      fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      console.info('[Config Service] Backed up settings to', target);
+      return true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST' || code === 'ENOENT') return true;
+      console.error('[Config Service] Settings backup failed', error);
+      return false;
+    }
   }
 
   /**

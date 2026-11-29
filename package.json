@@ -109,13 +109,17 @@
     }
   },
   "jest": {
+    "modulePaths": [
+      "<rootDir>/src"
+    ],
     "transform": {
       "\\.(ts|tsx|js|jsx)$": [
         "ts-jest",
         {
           "diagnostics": {
             "exclude": [
-              "**/src/main/LiveStreamer.ts"
+              "**/src/main/LiveStreamer.ts",
+              "**/src/config/ConfigService.ts"
             ]
           }
         }

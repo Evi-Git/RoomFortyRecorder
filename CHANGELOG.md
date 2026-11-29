@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.171] - Unreleased
+App only; no guild server update needed. Settings are now checked, and the settings file is backed up beside itself the first time this version starts (`config-v3.backup-1.9.171.json` in the app's data folder).
+### Fixed
+- **A bad saved setting can no longer break the app.** Every setting is checked when the app starts, when it's read and when it's saved. A value saved as text where a number belongs is converted, an out-of-range number is set to the nearest allowed value, and anything unusable falls back to the default. Each change is logged with the old and new value (the Discord session is never shown). Before, nothing was checked at all.
+- **The monitor setting counts from 0, as the recorder does.** The rules said 1 to 4, so the default (the first monitor) broke them.
+### Changed
+- **Settings can be renamed without being lost.** Settings now carry a version number and the app runs one-time migrations that move a value to its new name. Before, any saved setting the app didn't recognise was deleted at start, so renaming one would have reset it for everyone. Unrecognised settings are now kept (for example after going back to an older version) unless they're listed as retired.
+- **The settings file is copied before the app changes it** (once per version). If the copy fails, the app leaves the file as it is.
+
 ## [1.9.170] - Unreleased
 **Needs the guild server update (`update-server.cmd`)** to install the new updater. This first update is still done by the old one; every update after it is checked. Nothing changes in the app itself.
 ### Changed
