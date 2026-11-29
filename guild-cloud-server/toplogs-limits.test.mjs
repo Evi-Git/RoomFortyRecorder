@@ -58,12 +58,12 @@ const respond = () => {
   return { out, json: (_r, status, body) => Object.assign(out, { status, body }), fail: (_r, status, error) => Object.assign(out, { status, body: { error } }) };
 };
 
-const make = async ({ count = 10, env = {}, officer = false, clock = { t: Date.now() }, counters, rows } = {}) => {
+const make = async ({ count = 10, env = {}, officer = false, clock = { t: Date.now() }, counters, rows, zone = async () => ({ encounters: [{ id: 3129 }] }) } = {}) => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'toplogs-limits-'));
   const r = respond();
   const who = { user: 'alice' };
   const top = createTopLogs({
-    storage, env, json: r.json, fail: r.fail, wcl: stubWcl(count, counters), season: { zone: async () => ({ encounters: [{ id: 3129 }] }) },
+    storage, env, json: r.json, fail: r.fail, wcl: stubWcl(count, counters), season: { zone },
     isOfficer: async (req) => req.officer ?? officer,
     memberOf: (req) => req.user ?? who.user,
     now: () => clock.t,
@@ -365,4 +365,25 @@ test('allowance: Race me costs several units for a member, nothing for a track a
   const officer = await ask('trial', { code: codeOf(1), fight: 1, name: nameOf(1) }, { method: 'GET', user: 'alice', officer: true });
   assert.notEqual(officer.body.limit, 'member');
   assert.ok(r);
+});
+
+test('rankings: an encounterId that is not a boss of the season is a 400 and costs no Warcraft Logs query', async () => {
+  const counters = {};
+  const { ask } = await make({ counters });
+  const unknown = await ask('rankings', { ...RANK, encounterId: 999999 });
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.body.error, 'Unknown boss for this season');
+  assert.equal(counters.queries || 0, 0, 'no Warcraft Logs call for an unknown boss');
+
+  const known = await ask('rankings', RANK);
+  assert.equal(known.status, 200);
+  assert.equal(known.body.encounterId, 3129);
+});
+
+test('rankings: an unavailable boss list never blocks the page', async () => {
+  for (const zone of [async () => null, async () => ({ encounters: [] }), async () => { throw new Error('Warcraft Logs is down'); }]) {
+    const { ask } = await make({ zone });
+    const answer = await ask('rankings', { ...RANK, encounterId: 999999 });
+    assert.equal(answer.status, 200, 'allowed as before when the season is unknown');
+  }
 });
