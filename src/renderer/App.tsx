@@ -432,14 +432,13 @@ const RoomFortyToolkit = () => {
   const displayAddCloudVideo = (video: unknown) => {
     const rv = video as RendererVideo;
 
-    const match = videoState.find((v) => videoMatch(v, rv));
-
-    if (match && _.isEqual(match, rv)) {
-      // Video already exact match, no need to re-render.
-      return;
-    }
-
-    setVideoState((prev) => [...prev.filter((v) => !videoMatch(v, rv)), rv]);
+    // An exact match needs no re-render: checked against the pending state,
+    // not the last render's.
+    setVideoState((prev) => {
+      const match = prev.find((v) => videoMatch(v, rv));
+      if (match && _.isEqual(match, rv)) return prev;
+      return [...prev.filter((v) => !videoMatch(v, rv)), rv];
+    });
 
     setAppState((prevState) => {
       return {
@@ -578,25 +577,68 @@ const RoomFortyToolkit = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toast is stable; subscribe once
   }, []);
 
+  // The IPC listeners below are registered once, but these handlers read
+  // props/state (onUpdateAvailable the language, displayAddCloudVideo the
+  // video list). They go through a ref refreshed after every render, so a
+  // listener always runs the latest handler.
+  const latestHandlers = useRef({
+    cloudActionFailed,
+    displayAddCloudVideo,
+    displayProtectCloudVideos,
+    displayRemoveCloudVideos,
+    displayTagCloudVideo,
+    displayUnprotectCloudVideos,
+    onUpdateAvailable,
+    setCloudVideos,
+    setDiskVideos,
+    updateCloudStatus,
+    updateDiskStatus,
+    uploadFailed,
+  });
   useEffect(() => {
+    latestHandlers.current = {
+      cloudActionFailed,
+      displayAddCloudVideo,
+      displayProtectCloudVideos,
+      displayRemoveCloudVideos,
+      displayTagCloudVideo,
+      displayUnprotectCloudVideos,
+      onUpdateAvailable,
+      setCloudVideos,
+      setDiskVideos,
+      updateCloudStatus,
+      updateDiskStatus,
+      uploadFailed,
+    };
+  });
+
+  useEffect(() => {
+    const latest =
+      (name: keyof typeof latestHandlers.current) =>
+      (...args: unknown[]) =>
+        (latestHandlers.current[name] as (...a: unknown[]) => void)(...args);
+
     ipc.on('updateRecStatus', updateRecStatus);
     ipc.on('updateActivityStatus', updateActivityStatus);
     ipc.on('updateSaveStatus', updateSaveStatus);
     ipc.on('updateMicStatus', updateMicStatus);
     ipc.on('updateErrorReport', updateErrorReports);
-    ipc.on('updateDiskStatus', updateDiskStatus);
-    ipc.on('updateCloudStatus', updateCloudStatus);
-    ipc.on('cloudActionFailed', cloudActionFailed);
-    ipc.on('uploadFailed', uploadFailed);
-    ipc.on('updateAvailable', onUpdateAvailable);
+    ipc.on('updateDiskStatus', latest('updateDiskStatus'));
+    ipc.on('updateCloudStatus', latest('updateCloudStatus'));
+    ipc.on('cloudActionFailed', latest('cloudActionFailed'));
+    ipc.on('uploadFailed', latest('uploadFailed'));
+    ipc.on('updateAvailable', latest('onUpdateAvailable'));
     ipc.on('playAudio', playAudio);
-    ipc.on('setCloudVideos', setCloudVideos);
-    ipc.on('setDiskVideos', setDiskVideos);
-    ipc.on('displayAddCloudVideo', displayAddCloudVideo);
-    ipc.on('displayRemoveCloudVideos', displayRemoveCloudVideos);
-    ipc.on('displayProtectCloudVideos', displayProtectCloudVideos);
-    ipc.on('displayUnprotectCloudVideos', displayUnprotectCloudVideos);
-    ipc.on('displayTagCloudVideo', displayTagCloudVideo);
+    ipc.on('setCloudVideos', latest('setCloudVideos'));
+    ipc.on('setDiskVideos', latest('setDiskVideos'));
+    ipc.on('displayAddCloudVideo', latest('displayAddCloudVideo'));
+    ipc.on('displayRemoveCloudVideos', latest('displayRemoveCloudVideos'));
+    ipc.on('displayProtectCloudVideos', latest('displayProtectCloudVideos'));
+    ipc.on(
+      'displayUnprotectCloudVideos',
+      latest('displayUnprotectCloudVideos'),
+    );
+    ipc.on('displayTagCloudVideo', latest('displayTagCloudVideo'));
     ipc.on('updateCombatLoggingStatus', updateCombatLoggingStatus);
     ipc.on('updateInstantReplayState', updateInstantReplayState);
 

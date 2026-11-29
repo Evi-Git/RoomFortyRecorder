@@ -90,19 +90,35 @@ const VideoChat = (props: IProps) => {
     );
   };
 
+  // The listeners are registered once and always run the handlers of the
+  // latest render (they use the current video's query key).
+  const latestHandlers = useRef({ addChatMessage, deleteChatMessage, refetch });
+  useEffect(() => {
+    latestHandlers.current = { addChatMessage, deleteChatMessage, refetch };
+  });
+
   useEffect(() => {
     // We get a websocket message if a new chat is added/deleted.
-    ipc.on('displayAddChatMessage', addChatMessage);
-    ipc.on('displayDeleteChatMessage', deleteChatMessage);
+    // Each subscription is removed on its own: every tab's chat stays
+    // mounted, so removeAllListeners would also drop the other tabs' ones.
+    const offAdd = ipc.on('displayAddChatMessage', (message) =>
+      latestHandlers.current.addChatMessage(message),
+    );
+    const offDelete = ipc.on('displayDeleteChatMessage', (id) =>
+      latestHandlers.current.deleteChatMessage(id),
+    );
 
     // If guild websocket reconnects, refresh the chat in case we missed any messages.
-    ipc.on('refreshChatMessages', () => refetch());
+    const offRefresh = ipc.on('refreshChatMessages', () =>
+      latestHandlers.current.refetch(),
+    );
 
     return () => {
-      ipc.removeAllListeners('displayAddChatMessage');
-      ipc.removeAllListeners('refreshChatMessages');
+      offAdd?.();
+      offDelete?.();
+      offRefresh?.();
     };
-  }, [addChatMessage]);
+  }, []);
 
   // Scrolls to the bottom of the chat on loading it, or receiving a new message.
   useEffect(() => {

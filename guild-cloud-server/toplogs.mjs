@@ -1155,6 +1155,15 @@ export const createTopLogs = ({
       const key = setKey(encounterId, difficultyId, spec.specId, region);
       let set = all.sets[key];
       if (!set) {
+        // Only this season's bosses (what the daily crawl uses) may start a
+        // Warcraft Logs query: a made-up ID would otherwise cost one. A boss
+        // already in rankings.json is still served (an app left open across a
+        // tier change keeps working). If the boss list isn't known (season
+        // lookup failed or not set up), don't block the page.
+        const seasonBosses = await bosses();
+        if (seasonBosses.length && !seasonBosses.some((b) => b.id === encounterId)) {
+          return fail(res, 400, 'Unknown boss for this season');
+        }
         // Not crawled yet: ask now (a few seconds). Don't hold the request
         // for longer than the app waits: the job goes on and the next ask
         // finds it.

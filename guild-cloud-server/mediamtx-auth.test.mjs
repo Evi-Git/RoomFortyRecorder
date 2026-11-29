@@ -104,7 +104,8 @@ test('loopback and LAN viewers, sessions and the viewer password', async () => {
   const server = await startServer();
   try {
     // A viewer proxied on the same PC shows as loopback: no free pass.
-    for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+    // All of 127/8 is loopback, not just 127.0.0.1.
+    for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '127.0.0.5', '::ffff:127.0.0.5']) {
       assert.equal(await server.ask(read(ip)), 401, `loopback ${ip} without a login`);
     }
     assert.match(server.output(), /Denied read rf\/Raider1 from 127\.0\.0\.1: no login .*webrtcTrustedProxies/);

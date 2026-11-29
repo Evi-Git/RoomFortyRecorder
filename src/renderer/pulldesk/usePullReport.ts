@@ -73,7 +73,6 @@ export const usePullReport = (
     setReportError,
     pendingId,
     dpsMeters,
-    reportTick,
     setReportTick,
   };
 };

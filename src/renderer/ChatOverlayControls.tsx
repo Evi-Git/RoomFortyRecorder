@@ -1,4 +1,11 @@
-import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
+import {
+  Dispatch,
+  SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { configSchema, ConfigurationSchema } from 'config/configSchema';
 import { Lock } from 'lucide-react';
 import { AppState, SceneItem } from 'main/types';
@@ -32,14 +39,17 @@ const ChatOverlayControls = (props: IProps) => {
   const [cropMaxX, setCropMaxX] = useState(0);
   const [cropMaxY, setCropMaxY] = useState(0);
 
-  const initCropSliders = async () => {
-    if (!config.chatOverlayEnabled) return;
+  // Reads only config.chatOverlayEnabled (the setters and ipc are stable), so
+  // the listener effect below re-registers only when that changes.
+  const { chatOverlayEnabled } = config;
+  const initCropSliders = useCallback(async () => {
+    if (!chatOverlayEnabled) return;
     const pos = await ipc.getSourcePosition(SceneItem.OVERLAY);
     // Don't let them scale to less than 80% of the dimension.
     // That seems reasonable to avoid weird issues.
     setCropMaxX(0.8 * Math.round(pos.width / 2));
     setCropMaxY(0.8 * Math.round(pos.height / 2));
-  };
+  }, [chatOverlayEnabled]);
 
   useEffect(() => {
     if (initialRender.current) return;
@@ -60,10 +70,10 @@ const ChatOverlayControls = (props: IProps) => {
   useEffect(() => {
     // If the user changes an overlay source, it will fire the source
     //  callback, which we react to to ensure the sliders are sensible.
-    ipc.on('initCropSliders', initCropSliders);
+    const off = ipc.on('initCropSliders', initCropSliders);
 
     return () => {
-      ipc.removeAllListeners('initCropSliders');
+      off?.();
     };
   }, [initCropSliders]);
 
@@ -71,6 +81,7 @@ const ChatOverlayControls = (props: IProps) => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- false positive: initCropSliders sets state only after an awaited IPC call
     initCropSliders();
     initialRender.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only: sets the sliders once; later changes arrive through the initCropSliders listener above
   }, []);
 
   const setOverlayEnabled = (checked: boolean) => {

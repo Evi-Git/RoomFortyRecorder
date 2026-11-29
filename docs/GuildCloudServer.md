@@ -325,13 +325,23 @@ address:
 ```yaml
 webrtcTrustedProxies: ['127.0.0.1']
 hlsTrustedProxies: ['127.0.0.1'] # only if you serve HLS through the proxy
+playbackTrustedProxies: ['127.0.0.1'] # only if you serve playback through the proxy
 ```
 
-(`webrtcTrustedProxies` and `hlsTrustedProxies` are MediaMTX options: "IPs or
-CIDRs of proxies placed before the WebRTC / HLS server". Restart MediaMTX after
-changing them.) Without them a remote viewer is reported as `127.0.0.1`. This
+(`webrtcTrustedProxies`, `hlsTrustedProxies` and `playbackTrustedProxies` are
+MediaMTX options, each listing the IPs or CIDRs of proxies placed before that
+server (WebRTC, HLS, playback). The playback server needs the same treatment as
+WebRTC whenever it is used through a proxy. Restart MediaMTX after changing
+them.) Without them a remote viewer is reported as `127.0.0.1`. This
 server refuses to treat that as the home network, so such a viewer must log in;
 with them set, LAN viewers show their real LAN address and are let in by rule 1.
+
+**LAN viewers who come in through Cloudflare look remote.** The home network
+shortcut only applies to direct LAN addresses (a viewer on the same network
+opening the server's LAN address). Someone at home who opens the public
+hostname (`live.<your domain>`) goes out to Cloudflare and back, so MediaMTX
+sees a public address, not their LAN one. They need a live viewer role (signed
+in with Discord in the app) or the viewer password, like any remote viewer.
 
 **Check what is happening in the server log.** Each allowed watch writes one
 line saying why, for example `[live] Allowed read rf/Name from 192.168.1.5: home
