@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.171] - Unreleased
+App only; no guild server update needed. The first time this version starts it saves a copy of your settings beside the settings file (`config-v3.backup-1.9.171.json` in the app's data folder; the newest three copies are kept, without your Discord sign-in).
+### Fixed
+- **A bad saved setting can no longer break the app.** Settings are checked when the app starts, whenever they're read and whenever they're saved. A number saved as text is converted and an out-of-range number is set to the nearest allowed value. At start, anything unusable is cleared so the default applies; a save with an unusable value is refused and the old value kept. Each change is logged with the old and new value (the Discord sign-in is never shown). Before, nothing was checked at all.
+- **The monitor setting counts from 0, as the recorder does.** The rules said 1 to 4, so the default (the first monitor) broke them. The frame-rate rules now allow 10 fps, which the settings page offers.
+### Changed
+- **Settings can be renamed without being lost.** Settings now carry a version number and the app runs one-time migrations that move a value to its new name. Before, any saved setting the app didn't recognise was deleted at start, so renaming one would have reset it for everyone. Unrecognised settings are now kept unless they're listed as retired.
+- **The app saves a copy of your settings before it changes them at start** (once per version). If the copy or the change can't be saved, the app leaves the file as it is and still starts, using safe values.
+
 ## [1.9.170] - Unreleased
 **Needs the guild server update (`update-server.cmd`)** to install the new updater. This first update is still done by the old one; every update after it is checked. Nothing changes in the app itself.
 ### Changed

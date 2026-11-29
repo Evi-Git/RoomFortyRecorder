@@ -85,6 +85,8 @@ export type ConfigurationSchema = {
   validateLogPaths: boolean;
   validateNtfs: boolean;
   characterUploadFilters: CharacterFilter[];
+  // Main process only: which config migrations have run (configLogic.ts).
+  configVersion?: number;
 };
 
 export type ConfigurationSchemaKey = keyof ConfigurationSchema;
@@ -128,8 +130,8 @@ export const configSchema = {
     description: Phrase.MonitorIndexDescription,
     type: 'integer',
     default: 0,
-    minimum: 1,
-    maximum: 4,
+    // Counts from 0 (Recorder picks monitors[monitorIndex]).
+    minimum: 0,
   },
   selectedCategory: {
     description: Phrase.SelectedCategoryDescription,
@@ -183,7 +185,8 @@ export const configSchema = {
     description: Phrase.ObsFPSDescription,
     type: 'integer',
     default: 60,
-    minimum: 15,
+    // VideoBaseControls offers 10, 20, 30 and 60 (a test checks).
+    minimum: 10,
     maximum: 60,
   },
   obsForceMono: {
@@ -268,17 +271,17 @@ export const configSchema = {
   },
   chatOverlayScale: {
     description: Phrase.ChatOverlayScaleDescription,
-    type: 'integer',
+    type: 'number',
     default: 1,
   },
   chatOverlayXPosition: {
     description: Phrase.ChatOverlayXPositionDescription,
-    type: 'integer',
+    type: 'number',
     default: 0,
   },
   chatOverlayYPosition: {
     description: Phrase.ChatOverlayYPositionDescription,
-    type: 'integer',
+    type: 'number',
     default: 0,
   },
   chatOverlayCropX: {
@@ -298,7 +301,7 @@ export const configSchema = {
   },
   encounterMarkers: {
     description: Phrase.EncounterMarkersDescription,
-    type: 'integer',
+    type: 'boolean',
     default: true,
   },
   pushToTalk: {
@@ -532,5 +535,11 @@ export const configSchema = {
     description: Phrase.Unknown, // Not actually exposed.
     type: 'array',
     default: [],
+  },
+  configVersion: {
+    description: Phrase.Unknown, // Not exposed; set by ConfigService at start.
+    type: 'integer',
+    default: 0,
+    minimum: 0,
   },
 };
