@@ -241,9 +241,29 @@ export const createPullDesk = (options) => {
       }
     }
   };
-  // Everything the app can send for a pull is here.
-  const complete = (pull) =>
-    Boolean(pull?.hasLog && pull.appMeters && (pull.metersV || 2) >= METERS_VERSION && pull.hasFull);
+  // The counting rules an app says its meters use (MeterRules.ts in the app).
+  // Apps from before it existed send nothing: 0.
+  const rulesOf = (value) => {
+    const n = Number(value);
+    return Number.isInteger(n) && n > 0 ? Math.min(n, 1e6) : 0;
+  };
+  // Everything the app can send for a pull is here. `rules` is the sender's
+  // rules version: a pull whose stored meters were counted by older rules is
+  // not complete for an app that has newer ones (it replaces them), but is for
+  // an app with the same or older rules (nothing newer to bring).
+  const metersCurrent = (pull, rules = 0) =>
+    Boolean(pull?.hasLog && pull.appMeters && (pull.metersV || 2) >= METERS_VERSION && (pull.metersRules || 0) >= rules);
+  // A refresh with these rules failed on this server's code every time: more
+  // sends won't help until the server changes (PREP_VERSION), so the pull
+  // counts as complete for that sender. The pull itself stays as it was.
+  const refreshGaveUp = (pull, rules) => {
+    const failed = pull?.refreshFailed;
+    return Boolean(
+      failed && failed.prep === PREP_VERSION && rules === failed.rules && failed.n >= MAX_ANALYSIS_TRIES && pull.hasLog,
+    );
+  };
+  const complete = (pull, rules = 0) =>
+    Boolean((metersCurrent(pull, rules) && pull.hasFull) || refreshGaveUp(pull, rules));
   const logFile = (id) => path.join(dir, 'logs', `${id}.log.gz`);
 
   // Warcraft Logs, for importing pulls the app didn't capture. Someone is
@@ -435,6 +455,10 @@ export const createPullDesk = (options) => {
     error: pull.error || null,
     source: pull.source || 'app',
     hasFull: Boolean(pull.hasFull),
+    // Which counting rules and app version made the stored meters (0/null:
+    // none, or from before the rules version existed).
+    metersRules: pull.appMeters ? pull.metersRules || 0 : null,
+    metersApp: pull.appMeters ? pull.metersApp || null : null,
   });
 
   // Pulls the summaries count: analyzed ones, imported ones, and claims that
@@ -491,10 +515,14 @@ export const createPullDesk = (options) => {
         p.difficultyId === difficultyId &&
         Math.abs((p.startedAt ?? p.createdAt) - startedAt) <= IMPORT_MATCH_MS,
     );
-    if (complete(pull)) return json(res, 200, { pullId: pull.id, upload: false });
+    // hasFull: the server has the pull's full log already, so a re-send of the
+    // log (newer meters rules) doesn't need to send it again.
+    if (complete(pull, rulesOf(body.rules))) {
+      return json(res, 200, { pullId: pull.id, upload: false, hasFull: Boolean(pull.hasFull) });
+    }
     const who = String(req.cloudUserId || req.cloudUserName);
     if (pull && pull.backfillBy && pull.backfillBy !== who && Date.now() - (pull.backfillAt || 0) < BACKFILL_LOCK_MS) {
-      return json(res, 200, { pullId: pull.id, upload: false, busy: true });
+      return json(res, 200, { pullId: pull.id, upload: false, busy: true, hasFull: Boolean(pull.hasFull) });
     }
 
     if (!pull) {
@@ -526,7 +554,7 @@ export const createPullDesk = (options) => {
     addUploader(pull, who);
     pull.backfillAt = Date.now();
     await persist();
-    return json(res, 200, { pullId: pull.id, upload: true });
+    return json(res, 200, { pullId: pull.id, upload: true, hasFull: Boolean(pull.hasFull) });
   };
 
   // Which of these pulls (from a raider's saved log) does the server still
@@ -536,6 +564,7 @@ export const createPullDesk = (options) => {
     const pulls = Array.isArray(body?.pulls) ? body.pulls.slice(0, MAX_BACKFILL_CHECK) : [];
     const who = String(req.cloudUserId || req.cloudUserName);
     const now = Date.now();
+    const rules = rulesOf(body?.rules);
     const missing = [];
     pulls.forEach((item, i) => {
       const encounterId = Number(item?.encounterId);
@@ -548,8 +577,9 @@ export const createPullDesk = (options) => {
           p.difficultyId === difficultyId &&
           Math.abs((p.startedAt ?? p.createdAt) - startedAt) <= IMPORT_MATCH_MS,
       );
-      // Has a log, current meters and the full log: nothing to send.
-      if (complete(pull)) return;
+      // Has a log, meters counted by these rules or newer, and the full log:
+      // nothing to send.
+      if (complete(pull, rules)) return;
       // Another raider's app is sending it right now.
       if (pull?.backfillBy && pull.backfillBy !== who && now - (pull.backfillAt || 0) < BACKFILL_LOCK_MS) return;
       // Its analysis failed every time on this server's code: sending the
@@ -559,7 +589,9 @@ export const createPullDesk = (options) => {
       if (pull && pull.status === 'claimed' && now - pull.createdAt < STALE_CLAIM_MS) return;
       missing.push(i);
     });
-    return json(res, 200, { missing });
+    // `rules` echoes what this server applied, so an app can tell a server that
+    // ignores the rules version (older) from one that checked against it.
+    return json(res, 200, { missing, rules });
   };
 
   const importReports = async (codes, client = wcl) => {
@@ -791,12 +823,19 @@ export const createPullDesk = (options) => {
     report.noteUpdatedAt = settings.noteUpdatedAt || null;
     // Meters only come from the app (worked out from every line); a log
     // without them keeps any meters it had.
+    // Newer counting rules replace older ones, never the reverse: a log from
+    // an older app (racing a newer one) leaves the stored meters alone.
     if (report.meters) {
-      await fsp.mkdir(path.dirname(metersFile(pull.id)), { recursive: true });
-      await fsp.writeFile(metersFile(pull.id), JSON.stringify(report.meters));
-      pull.metersV = Number(report.meters.v) || 2;
+      const rules = rulesOf(report.meters.rules);
+      if (!pull.appMeters || rules >= (pull.metersRules || 0)) {
+        await fsp.mkdir(path.dirname(metersFile(pull.id)), { recursive: true });
+        await fsp.writeFile(metersFile(pull.id), JSON.stringify(report.meters));
+        pull.metersV = Number(report.meters.v) || 2;
+        pull.metersRules = rules;
+        pull.metersApp = typeof report.meters.app === 'string' ? report.meters.app.slice(0, 40) : null;
+        pull.appMeters = true;
+      }
       delete report.meters;
-      pull.appMeters = true;
     }
     report.hasMeters = Boolean(pull.appMeters);
     await fsp.writeFile(reportFile(pull.id), JSON.stringify(report));
@@ -1382,15 +1421,23 @@ export const createPullDesk = (options) => {
     return body;
   };
 
-  const uploadLog = async (req, res, pull) => {
+  const uploadLog = async (req, res, pull, url = null) => {
     // A retry (client timeout) or a second raider while the first log is being
     // analysed: don't write the log again or run a second analysis.
     if (analysing.has(pull.id)) return json(res, 200, { status: 'analyzing' });
-    if (pull.hasLog && pull.appMeters && (pull.metersV || 2) >= METERS_VERSION) {
+    // Meters counted by the sender's rules or newer are already stored: only
+    // an app with newer counting rules (?rules=) replaces them.
+    const senderRules = rulesOf(url?.searchParams.get('rules'));
+    if (metersCurrent(pull, senderRules) || refreshGaveUp(pull, senderRules)) {
       return json(res, 200, { status: pull.status });
     }
 
     const gz = await readRawBody(req, MAX_LOG_BYTES);
+    // A retry whose body arrived after the first upload was analysed: that
+    // upload's meters are current now, so don't analyse a second time.
+    if (metersCurrent(pull, senderRules) || refreshGaveUp(pull, senderRules)) {
+      return json(res, 200, { status: pull.status });
+    }
     // Validate before storing: it must gunzip and contain an encounter.
     let text;
     try {
@@ -1415,33 +1462,62 @@ export const createPullDesk = (options) => {
     analysing.add(pull.id);
     let report;
     try {
-      await fsp.writeFile(logFile(pull.id), gz);
-      pull.hasLog = true;
-      pull.status = 'analyzing';
-      // A Warcraft Logs import gets the full report from the real log.
-      if (pull.source === 'wcl') delete pull.source;
-      pull.uploadedBy = req.cloudUserName;
-      pull.uploadedById = String(req.cloudUserId || req.cloudUserName);
-      await persist();
-
-      try {
-        report = await runAnalysis(pull, text);
-      } catch (error) {
-        console.error('[pulldesk] Analysis failed', pull.id, error);
-        pull.status = 'failed';
-        pull.error = error.message;
-        pull.failures = (pull.failures || 0) + 1;
-        pull.failedPrep = PREP_VERSION;
+      // A pull that was already analysed is refreshed in place (newer meters
+      // rules): it stays 'ready' and keeps its uploader, id, number, chosen
+      // raider and Discord post (postedAt). The new log only replaces
+      // the old one once its analysis worked, so a failure leaves the pull
+      // as it was.
+      const refresh = pull.hasLog && pull.status === 'ready';
+      if (refresh) {
+        const temp = `${logFile(pull.id)}.tmp`;
+        await fsp.writeFile(temp, gz);
+        try {
+          report = await runAnalysis(pull, text);
+          await fsp.rename(temp, logFile(pull.id));
+        } catch (error) {
+          await fsp.unlink(temp).catch(() => {});
+          console.error('[pulldesk] Refreshing the analysis failed, keeping the old one', pull.id, error);
+          // Counted, so a log this server can't analyse isn't asked for again
+          // and again (refreshGaveUp); the pull's status and files stay.
+          const failed = pull.refreshFailed;
+          const same = failed && failed.prep === PREP_VERSION && failed.rules === senderRules;
+          pull.refreshFailed = { rules: senderRules, prep: PREP_VERSION, n: same ? failed.n + 1 : 1 };
+          await persist();
+          return json(res, 200, { status: 'failed' });
+        }
+        delete pull.refreshFailed;
         await persist();
-        return json(res, 200, { status: 'failed' });
+      } else {
+        await fsp.writeFile(logFile(pull.id), gz);
+        pull.hasLog = true;
+        pull.status = 'analyzing';
+        // A Warcraft Logs import gets the full report from the real log.
+        if (pull.source === 'wcl') delete pull.source;
+        pull.uploadedBy = req.cloudUserName;
+        pull.uploadedById = String(req.cloudUserId || req.cloudUserName);
+        await persist();
+
+        try {
+          report = await runAnalysis(pull, text);
+        } catch (error) {
+          console.error('[pulldesk] Analysis failed', pull.id, error);
+          pull.status = 'failed';
+          pull.error = error.message;
+          pull.failures = (pull.failures || 0) + 1;
+          pull.failedPrep = PREP_VERSION;
+          await persist();
+          return json(res, 200, { status: 'failed' });
+        }
+        await persist();
       }
-      await persist();
     } finally {
       analysing.delete(pull.id);
     }
     json(res, 200, { status: 'ready' });
 
     // After responding: Discord and housekeeping don't hold up the app.
+    // discordPost does nothing for a pull that was posted already (postedAt),
+    // so a refreshed pull isn't posted again; one whose post failed is retried.
     if (postPulls) await discordPost(pull, report);
     await housekeep();
     return undefined;
@@ -1908,7 +1984,7 @@ export const createPullDesk = (options) => {
 
       if (third === 'log' && req.method === 'PUT') {
         try {
-          return await uploadLog(req, res, pull);
+          return await uploadLog(req, res, pull, url);
         } catch (error) {
           if (error.status === 413) return fail(res, 413, 'Log upload too large');
           throw error;

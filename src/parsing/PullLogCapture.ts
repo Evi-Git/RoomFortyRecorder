@@ -139,6 +139,8 @@ export default class PullLogCapture {
   constructor(
     private onPull: (pull: CapturedPull) => void,
     private enabled: () => boolean = () => true,
+    /** The app version, written into the meters (parsing can't ask Electron). */
+    private appVersion?: string,
   ) {}
 
   public get capturing() {
@@ -224,7 +226,7 @@ export default class PullLogCapture {
     // The meters ride along as one extra line at the end of the log.
     let metersLine = '';
     try {
-      metersLine = `${METERS_LINE_PREFIX}${JSON.stringify(pull.meters.finish(duration))}\n`;
+      metersLine = `${METERS_LINE_PREFIX}${JSON.stringify(pull.meters.finish(duration, this.appVersion))}\n`;
     } catch (error) {
       console.warn('[PullLogCapture] Meters failed', String(error));
     }

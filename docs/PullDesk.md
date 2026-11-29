@@ -197,6 +197,44 @@ cost few points.
    200-300 MB of disk per raid night until then. The app caches the logs
    you open (up to 1.5 GB) in its settings folder.
 
+### Meters and the rules version
+
+The app works out each pull's meters (damage, healing, damage taken,
+mitigation, casts, buffs) from every line and appends them to the log it
+uploads as one `ROOMFORTY_METERS {json}` line. The payload has three version
+fields:
+
+- `v` (4): the shape of the payload. The server only accepts meters of the
+  version it knows (`METERS_VERSION`).
+- `rules`: which counting rules made the numbers
+  (`METER_RULES_VERSION` in `src/parsing/MeterRules.ts`). **Bump it in any
+  change that alters a number `PullMeters` produces** (a new `NOT_CASTS`
+  entry, a changed absorb or damage-taken rule, a different timeline), and in
+  no other change. Meters stored without it count as 0.
+- `app`: the app version that counted them, so you can tell which build made
+  a pull's numbers.
+
+The apps send their `rules` in the `/backfill/check` and `/backfill` bodies and
+as `?rules=` on the log upload. The server keeps the newest rules' meters for
+a pull: stored meters from older rules make the pull "missing" again for an
+app with newer rules, which re-sends the log once (the backfill lock gives it
+to one raider). The full log is not sent again: the `/backfill` answer carries
+`hasFull`. A re-upload refreshes only the log, report and meters: the pull
+keeps its id, number, chosen raider, uploaders (a refreshing raider is added)
+and Discord post (never a second one). A log whose meters have older rules than
+the stored ones never replaces them. A refresh whose analysis fails changes
+nothing and is counted (`refreshFailed`); after 3 failures on the same server
+code the pull stops being asked for. `pull.metersRules` and `pull.metersApp`
+are in the pull list.
+
+The backfill remembers which log files it has checked (file size and time,
+plus `METER_RULES_VERSION`), so a bump checks every file of the last week
+again. `/backfill/check` answers with the `rules` it applied; an app only
+writes the new marker when the server echoed rules at least as new as its
+own. A server that hasn't been updated yet doesn't, so the app looks at such
+files again (every few hours while it runs) and re-sends as soon as the
+server is updated, whichever of the two was updated first.
+
 Raiders can turn **Send my Logs** off in Settings → Game → Game Settings. Pulls are
 only captured on retail raid difficulties, and the server only reports on
 the difficulties in `GUILD_CLOUD_PULLDESK_DIFFICULTIES` (Mythic by default).

@@ -37,6 +37,8 @@ The main conversation model (Fable when available, otherwise Opus) is the
   `PullBackfill.ts`.
 - `src/parsing/` combat log reading: `LogEvents.ts` (one line -> fields),
   `PullMeters.ts` (meters, `DAMAGE_REDUCTION` table), `PullLogCapture.ts`.
+  Bump `METER_RULES_VERSION` (MeterRules.ts) when a change alters a meter
+  number.
 - `src/renderer/logs/` the Logs page (Warcraft Logs-style explorer):
   `store.ts` (columnar event store), `query.ts` (meters, auras, mitigation
   estimate, ability grouping), `MeterView.tsx`, `LogsExplorer.tsx`,
