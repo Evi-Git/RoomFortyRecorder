@@ -782,7 +782,9 @@ export const createPullDesk = (options) => {
   // `priority`: 'high' for uploads, 'background' for every re-analysis.
   const analysisPool = createAnalysisPool({ env });
   const runAnalysis = async (pull, gz = null, priority = 'background') => {
-    const logGz = gz ?? (await fsp.readFile(logFile(pull.id)));
+    // Without a gz the pool reads the file when the job starts, not now: a
+    // refresh upload may replace the log while this job waits in the queue.
+    const logGz = gz ?? (() => fsp.readFile(logFile(pull.id)));
     const settings = bossSettings(pull.encounterId);
     const { report, unzipMs, analyzeMs, chars, waitMs } = await analysisPool.analyze(
       logGz,

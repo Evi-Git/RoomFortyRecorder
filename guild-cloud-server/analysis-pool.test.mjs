@@ -132,12 +132,30 @@ parentPort.on('message', ({ id, gz, options }) => {
 });
 `,
   );
+  // Dies on every job: retried once on a fresh worker, then rejected.
   await assert.rejects(make({ workerFile: crash }).analyze(GZ, {}), /stopped unexpectedly|failed/);
+  // Dies on the first job only: the retry on a fresh worker succeeds.
   const pool = make({ workerFile: flaky });
-  const first = pool.analyze(GZ, {}).catch((error) => error);
+  const first = pool.analyze(GZ, {});
   const second = pool.analyze(GZ, {});
-  assert.match((await first).message, /stopped unexpectedly|failed/);
+  assert.ok((await first).report);
   assert.ok((await second).report);
+});
+
+test('a job posted to a worker that answers then exits is retried', async () => {
+  const dying = fixture(
+    'answer-exit.mjs',
+    `import { parentPort } from 'node:worker_threads';
+parentPort.on('message', ({ id }) => {
+  parentPort.postMessage({ id, report: { id }, unzipMs: 0, analyzeMs: 0, chars: 0 });
+  setTimeout(() => process.exit(0), 50);
+});
+`,
+  );
+  const pool = make({ workerFile: dying });
+  const results = await Promise.all([pool.analyze(GZ, {}), pool.analyze(GZ, {}), pool.analyze(GZ, {})]);
+  assert.equal(results.length, 3);
+  results.forEach((r) => assert.ok(r.report));
 });
 
 test('a worker file that is missing rejects instead of crashing', async () => {
@@ -196,4 +214,36 @@ test('close rejects queued jobs and the process can exit', async () => {
   assert.match((await a).message, /closed/);
   assert.match((await b).message, /closed/);
   await assert.rejects(pool.analyze(GZ, {}), /closed/);
+});
+
+test('a loader reads the log when the job starts, not when it was queued', async () => {
+  const slow = fixture(
+    'slow-loader.mjs',
+    `import { parentPort } from 'node:worker_threads';
+import zlib from 'node:zlib';
+parentPort.on('message', ({ id, gz }) => { const text = zlib.gunzipSync(Buffer.from(gz)).toString('utf8'); setTimeout(() => parentPort.postMessage({ id, report: { text }, unzipMs: 0, analyzeMs: 0, chars: text.length }), 150); });
+`,
+  );
+  const file = path.join(tmp, 'log.gz');
+  fs.writeFileSync(file, zlib.gzipSync('old'));
+  const pool = make({ workerFile: slow });
+  const busy = pool.analyze(zlib.gzipSync('busy'), {}, { priority: 'high' });
+  const waiting = pool.analyze(() => fs.promises.readFile(file), {});
+  fs.writeFileSync(file, zlib.gzipSync('new')); // replaced while the job waits
+  await busy;
+  assert.equal((await waiting).report.text, 'new');
+  // Loader errors reject with their own message.
+  await assert.rejects(pool.analyze(() => fs.promises.readFile(path.join(tmp, 'missing.gz')), {}), /ENOENT/);
+  assert.ok((await make({ inline: true }).analyze(async () => GZ, {})).report);
+});
+
+test('the worker keeps its stack on an analysis error', async () => {
+  const pool = make({});
+  await assert.rejects(pool.analyze(UNANALYSABLE, {}), (error) => /pulldesk-analyze\.mjs/.test(error.stack));
+});
+
+test('a job that cannot be cloned rejects with its own error and keeps the worker', async () => {
+  const pool = make({});
+  await assert.rejects(pool.analyze(GZ, { note: () => 1 }), /could not be cloned|DataCloneError/i);
+  assert.ok((await pool.analyze(GZ, {})).report);
 });

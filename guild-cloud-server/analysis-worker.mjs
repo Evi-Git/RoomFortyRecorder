@@ -14,6 +14,6 @@ parentPort.on('message', ({ id, gz, options, maxBytes }) => {
     const analyzeMs = performance.now() - startedAt - unzipMs;
     parentPort.postMessage({ id, report, unzipMs, analyzeMs, chars: text.length });
   } catch (error) {
-    parentPort.postMessage({ id, error: { message: error?.message || String(error), code: error?.code } });
+    parentPort.postMessage({ id, error: { message: error?.message || String(error), code: error?.code, stack: error?.stack } });
   }
 });

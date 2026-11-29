@@ -62,24 +62,64 @@ export const createAnalysisPool = ({
     pump();
   };
 
+  // The worker died under the in-flight job (not a timeout): a job posted to a
+  // worker that was about to exit gets one more try on a fresh worker.
+  const workerDied = (message) => {
+    if (!current) return;
+    const { job } = current;
+    if (job.retried) {
+      finish(new Error(message));
+      return;
+    }
+    job.retried = true;
+    clearTimeout(current.timer);
+    current = null;
+    (job.priority === 'high' ? high : background).unshift(job);
+    pump();
+  };
+
   const startWorker = () => {
-    const w = new Worker(workerFile);
+    // The analysis modules read no env, so the worker gets none.
+    const w = new Worker(workerFile, { env: {} });
     w.on('message', (msg) => {
       if (w !== worker || !current || msg?.id !== current.job.id) return;
-      if (msg.error) finish(Object.assign(new Error(msg.error.message), { code: msg.error.code }));
-      else finish(null, msg);
+      if (msg.error) {
+        const error = Object.assign(new Error(msg.error.message), { code: msg.error.code });
+        if (msg.error.stack) error.stack = msg.error.stack;
+        finish(error);
+      } else finish(null, msg);
     });
     w.on('error', (error) => {
       if (w !== worker) return;
       dropWorker();
-      finish(new Error(`Analysis worker failed: ${error?.message || error}`));
+      workerDied(`Analysis worker failed: ${error?.message || error}`);
     });
     w.on('exit', (code) => {
       if (w !== worker) return;
       worker = null;
-      finish(new Error(`Analysis worker stopped unexpectedly (exit code ${code})`));
+      workerDied(`Analysis worker stopped unexpectedly (exit code ${code})`);
     });
     return w;
+  };
+
+  const post = (job, gz) => {
+    try {
+      worker ||= startWorker();
+    } catch (error) {
+      dropWorker();
+      finish(new Error(`Analysis worker could not start: ${error?.message || error}`));
+      return;
+    }
+    try {
+      worker.ref();
+      // Copy into a fresh ArrayBuffer: a Buffer may be a slice of Node's shared pool.
+      const copy = new Uint8Array(gz.byteLength);
+      copy.set(gz);
+      worker.postMessage({ id: job.id, gz: copy.buffer, options: job.options, maxBytes: maxLogTextBytes }, [copy.buffer]);
+    } catch (error) {
+      // This job's own data can't be sent (DataCloneError...): fail it, keep the worker.
+      finish(error instanceof Error ? error : new Error(String(error)));
+    }
   };
 
   const pump = () => {
@@ -92,25 +132,21 @@ export const createAnalysisPool = ({
       finish(new Error(`Analysis took longer than ${Math.round(limitMs / 1000)} s`));
     }, limitMs);
     current = { job, timer };
-    if (off) {
-      // A timed-out inline job can't be stopped; ignore its late answer.
-      runInline(job.gz, job.options).then(
-        (result) => current?.job === job && finish(null, result),
-        (error) => current?.job === job && finish(error),
-      );
-      return;
-    }
-    try {
-      worker ||= startWorker();
-      worker.ref();
-      // Copy into a fresh ArrayBuffer: a Buffer may be a slice of Node's shared pool.
-      const copy = new Uint8Array(job.gz.byteLength);
-      copy.set(job.gz);
-      worker.postMessage({ id: job.id, gz: copy.buffer, options: job.options, maxBytes: maxLogTextBytes }, [copy.buffer]);
-    } catch (error) {
-      dropWorker();
-      finish(new Error(`Analysis worker could not start: ${error?.message || error}`));
-    }
+    // A loader reads the log now, when the job starts, not when it was queued,
+    // so a log replaced while the job waited is the one analysed.
+    (async () => (typeof job.gz === 'function' ? job.gz() : job.gz))().then(
+      (gz) => {
+        if (current?.job !== job) return; // timed out or pool closed while loading
+        if (off) {
+          // A timed-out inline job can't be stopped; ignore its late answer.
+          runInline(gz, job.options).then(
+            (result) => current?.job === job && finish(null, result),
+            (error) => current?.job === job && finish(error),
+          );
+        } else post(job, gz);
+      },
+      (error) => current?.job === job && finish(error),
+    );
   };
 
   return {
@@ -120,7 +156,7 @@ export const createAnalysisPool = ({
           reject(new Error('Analysis pool is closed'));
           return;
         }
-        const job = { id: nextId++, gz, options, resolve, reject, queuedAt: Date.now(), startedAt: 0 };
+        const job = { id: nextId++, gz, priority, options, resolve, reject, queuedAt: Date.now(), startedAt: 0 };
         (priority === 'high' ? high : background).push(job);
         pump();
       }),
