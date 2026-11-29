@@ -186,6 +186,13 @@ const dashFixture = (rich = false) => {
   const row = (name, specId, total) => ({ name, specId, total, abilities: [] });
   return {
     'pullDesk:list': { ok: true, data: { pulls } },
+    // The made-up night in the calendar too: otherwise, with a seeded backend
+    // (and always with --shift-dates), the picker opens on the backend's
+    // newest night and this one never shows.
+    'pullDesk:nights': {
+      ok: true,
+      data: { nights: [{ night, bosses: [{ encounterId: 3182, encounterName: "Kith'ix", difficultyId: 16, pulls: 3, kills: 1, bestPercent: 38 }] }] },
+    },
     'pullDesk:report': { ok: true, data: report },
     'pullDesk:meters': { ok: true, data: { v: 2, bucketSeconds: 5, duration: 292, damage: roster.map((p, i) => row(p.name, p.specId, 90e6 - i * 12e6)), healing: [], taken: [], mitigation: [] } },
   };
