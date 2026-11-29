@@ -15,7 +15,8 @@ import { recentNights } from './logs/nightCalendar';
 import ActionsBar from './pulldesk/ActionsBar';
 import { call } from './pulldesk/api';
 import BossSettingsPanel from './pulldesk/BossSettingsPanel';
-import { DIFFICULTY_KEY, WATCH_LEAD_SECONDS } from './pulldesk/constants';
+import { WATCH_LEAD_SECONDS } from './pulldesk/constants';
+import { local, PREF } from './prefs';
 import {
   difficultyOf,
   loadSection,
@@ -75,13 +76,9 @@ const PullDeskPage = (props: IProps) => {
     loadPulls,
     firstPull,
   } = usePullList(showResets);
-  const [difficulty, setDifficulty] = React.useState<string>(() => {
-    try {
-      return localStorage.getItem(DIFFICULTY_KEY) ?? 'All';
-    } catch {
-      return 'All';
-    }
-  });
+  const [difficulty, setDifficulty] = React.useState<string>(() =>
+    local.getString(PREF.pulldeskDifficulty, 'All'),
+  );
   const [tab, setTab] = React.useState<'report' | 'boss'>('report');
   const { canEdit, tracked } = usePullConfig();
   const [expandedDeath, setExpandedDeath] = React.useState<number | null>(null);
@@ -99,11 +96,7 @@ const PullDeskPage = (props: IProps) => {
 
   const changeView = (next: View) => {
     setView(next);
-    try {
-      localStorage.setItem('rf-pulldesk-view', next);
-    } catch {
-      // Storage unavailable: the view just isn't remembered.
-    }
+    local.setString(PREF.pulldeskView, next);
   };
 
   // From a summary: open that pull's report in the Pulls view.
@@ -168,11 +161,7 @@ const PullDeskPage = (props: IProps) => {
 
   const pickDifficulty = (next: string) => {
     setDifficulty(next);
-    try {
-      localStorage.setItem(DIFFICULTY_KEY, next);
-    } catch {
-      // Not remembered.
-    }
+    local.setString(PREF.pulldeskDifficulty, next);
     // Keep a pull selected that the list still shows.
     const visible =
       next === 'All'
@@ -201,11 +190,7 @@ const PullDeskPage = (props: IProps) => {
 
   const pickSection = (next: Section) => {
     setSection(next);
-    try {
-      localStorage.setItem('rf-pulldesk-section', next);
-    } catch {
-      // Not remembered; fine.
-    }
+    local.setString(PREF.pulldeskSection, next);
   };
 
   // "Open in Logs": the Logs page opens (in a new tab) on this pull.

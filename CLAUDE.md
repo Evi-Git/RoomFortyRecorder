@@ -44,6 +44,9 @@ The main conversation model (Fable when available, otherwise Opus) is the
   estimate, ability grouping), `MeterView.tsx`, `LogsExplorer.tsx`,
   `SpellIcon.tsx` (icons + tooltips), `talents.ts` (talent/buff damage
   reductions).
+- `src/renderer/PullDeskPage.tsx` the Dashboard: state and layout only;
+  its sections, hooks (`usePullList`, `usePullReport`) and helpers live in
+  `src/renderer/pulldesk/`.
 - `guild-cloud-server/` `server.mjs`, `pulldesk.mjs` (routes), `journal.mjs`
   (Blizzard journal, spell cache, icons, Warcraft Logs names),
   `icon-pack.mjs` (BLP/TGA -> PNG), `server-files.txt` (what the server
@@ -163,6 +166,10 @@ run with worker agents.
   Copy details; errors go through `renderer/friendlyError.ts`). They set
   `data-state="loading|empty|failed"` so harness tests can wait on them.
 - Times of day: `renderer/clock.ts` (12-hour, the PC's time zone).
+- Saved preferences: `renderer/prefs.ts` (`local` / `session` stores that
+  never throw, `PREF` registry of every key; add new keys there). No direct
+  `localStorage` / `sessionStorage` anywhere else (`prefs.test.ts` checks).
+  Don't rename an existing key: that resets it for everyone.
 - Design A ("Brass & Walnut everywhere", design canvas "Room Forty Toolkit:
   one visual language"): page titles and view tabs through
   `components/PageHeader/PageHeader.tsx` (`PageHeader`, and `UnderlineTabs`
