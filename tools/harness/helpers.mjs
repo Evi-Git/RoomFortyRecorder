@@ -52,6 +52,80 @@ export const makeHelpers = (page) => {
         .catch(() => {});
       await page.waitForTimeout(500);
     },
+    /**
+     * For the `logs-any-*` scenes: open the Logs page on a seeded pull that has
+     * a full log (the richest one under ~8 MB gzipped, so the scene is quick),
+     * on its night, difficulty and boss. Throws (the scene is recorded as an
+     * error) when no seeded pull has a full log, or the page shows no
+     * table rows, instead of screenshotting an empty page.
+     * Returns the pull summary it opened.
+     */
+    async openFullLogPull() {
+      const res = await page.evaluate(async () => {
+        const r = await fetch('/ipc/pullDesk', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'list', days: 120 }),
+        });
+        return r.json();
+      });
+      const pulls = res?.ok ? (res.data?.pulls ?? []) : [];
+      const full = pulls.filter((p) => p.hasFull);
+      if (!full.length) {
+        throw new Error(
+          `harness: none of the ${pulls.length} seeded pulls has a full log (hasFull). ` +
+            'Seed from the repo test logs, see tools/harness/README.md "Which logs".',
+        );
+      }
+      const cap = 8 * 1024 * 1024;
+      const fits = full.filter((p) => (p.fullBytes ?? 0) <= cap);
+      const target = (fits.length ? fits : full).sort(
+        (a, b) => (fits.length ? b.fullBytes - a.fullBytes : a.fullBytes - b.fullBytes),
+      )[0];
+      const label = (iso) =>
+        new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          timeZone: 'UTC',
+        });
+      const want = label(target.night);
+      await h.nav('Logs');
+      await h.logsLoaded();
+      // The night picker's button reads "Wed, Oct 21 · Mythic 1/1".
+      const night = () =>
+        page
+          .locator('button', { hasText: / · / })
+          .filter({ hasText: /^\w{3}, \w{3} \d+/ })
+          .first()
+          .innerText()
+          .then((s) => s.split(' · ')[0].trim());
+      for (let i = 0; i < 60 && (await night()) !== want; i++) {
+        const prev = page.getByRole('button', { name: 'Previous raid night' });
+        if (await prev.isDisabled()) break;
+        await prev.click();
+        await h.settle(150);
+      }
+      if ((await night()) !== want) throw new Error(`harness: could not reach the night ${want} in the Logs page`);
+      const diff = { 14: 'Normal', 15: 'Heroic', 16: 'Mythic', 17: 'LFR', 233: 'Mythic' }[target.difficultyId];
+      const diffBtn = page.getByRole('button', { name: diff, exact: false }).filter({ hasText: new RegExp(`^${diff}$`) });
+      if (await diffBtn.count()) {
+        await diffBtn.first().click();
+        await h.settle(150);
+      }
+      // The boss strip's buttons are titled "<boss> — <result> · N pulls".
+      await page.locator(`button[title^="${target.encounterName} —"]`).first().click({ timeout: T });
+      await h.settle(150);
+      // The boss's first pull is opened on its own (its tab title shows it).
+      await h.logsLoaded();
+      return target;
+    },
+    /** Throws when the Logs table on screen has no rows. */
+    async expectRows(what) {
+      const rows = await page.locator('table tbody tr').count();
+      if (!rows) throw new Error(`harness: ${what} shows no table rows (does the seeded pull's full log have this data?)`);
+      return rows;
+    },
     /** Pick a night in the (open or closed) calendar popover: 'YYYY-MM-DD'. */
     async pickNight(iso, trigger) {
       const [y, m, d] = iso.split('-').map(Number);
