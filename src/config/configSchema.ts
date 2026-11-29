@@ -185,7 +185,8 @@ export const configSchema = {
     description: Phrase.ObsFPSDescription,
     type: 'integer',
     default: 60,
-    minimum: 15,
+    // VideoBaseControls offers 10, 20, 30 and 60 (a test checks).
+    minimum: 10,
     maximum: 60,
   },
   obsForceMono: {

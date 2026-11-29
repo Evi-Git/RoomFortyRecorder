@@ -12,7 +12,9 @@ import {
   valueForRenderer,
 } from './secretKeys';
 import {
+  backupContent,
   backupFileName,
+  backupsToPrune,
   describeChanges,
   planStartup,
   planWrites,
@@ -293,7 +295,16 @@ export default class ConfigService
       return;
     }
 
-    this._store.store = plan.next as ConfigurationSchema;
+    try {
+      this._store.store = plan.next as ConfigurationSchema;
+    } catch (error) {
+      // Optional (reads are checked anyway); never stop the app starting.
+      console.error(
+        '[Config Service] Could not save the checked settings; will try again next start',
+        error,
+      );
+      return;
+    }
 
     if (plan.toVersion !== plan.fromVersion) {
       console.info(
@@ -307,26 +318,50 @@ export default class ConfigService
   }
 
   /**
-   * Copy the settings file beside itself, once per app version. True when a
-   * backup exists afterwards (or there is no file yet to back up).
+   * Save a copy of the settings beside the file, once per app version,
+   * without the Discord session (so a backup can't outlive a sign-out), and
+   * keep only the newest few. True when a backup for this version exists
+   * afterwards (or there is no file yet to back up).
    */
   private backupStore(): boolean {
     const source = this._store.path;
+    const folder = path.dirname(source);
     const target = path.join(
-      path.dirname(source),
+      folder,
       backupFileName(STORE_NAME, app.getVersion()),
     );
 
+    if (!fs.existsSync(source)) return true;
+
     try {
-      fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      const content = backupContent({ ...this._store.store }, isSecretKey);
+      fs.writeFileSync(target, JSON.stringify(content, null, '\t'), {
+        flag: 'wx',
+      });
       console.info('[Config Service] Backed up settings to', target);
-      return true;
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'EEXIST' || code === 'ENOENT') return true;
-      console.error('[Config Service] Settings backup failed', error);
-      return false;
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        console.error('[Config Service] Settings backup failed', error);
+        return false;
+      }
     }
+
+    try {
+      const files = fs.readdirSync(folder).map((name) => ({
+        name,
+        mtimeMs: fs.statSync(path.join(folder, name)).mtimeMs,
+      }));
+      backupsToPrune(STORE_NAME, files).forEach((name) =>
+        fs.rmSync(path.join(folder, name), { force: true }),
+      );
+    } catch (error) {
+      console.warn(
+        '[Config Service] Could not prune old settings backups',
+        error,
+      );
+    }
+
+    return true;
   }
 
   /**

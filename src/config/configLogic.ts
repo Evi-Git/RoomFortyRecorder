@@ -77,9 +77,9 @@ const describe = (value: unknown): string => {
 const toNumber = (value: unknown): number | undefined => {
   if (typeof value === 'number')
     return Number.isFinite(value) ? value : undefined;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const n = Number(value.trim());
-    return Number.isFinite(n) ? n : undefined;
+  // Plain decimal text only ("30", "-1", "0.5"), not "0x1F" or "1e3".
+  if (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value.trim())) {
+    return Number(value.trim());
   }
   return undefined;
 };
@@ -301,6 +301,34 @@ export const planWrites = (plan: StartupPlan): boolean =>
 /** Backup file name beside the store, one per app version. */
 export const backupFileName = (storeName: string, appVersion: string) =>
   `${storeName}.backup-${appVersion.replace(/[^0-9A-Za-z.-]/g, '_')}.json`;
+
+/** How many settings backups to keep (newest first). */
+export const BACKUPS_KEPT = 3;
+
+/** What goes in a backup: the store without secret keys. */
+export const backupContent = (
+  stored: ConfigObject,
+  isSecret: (key: string) => boolean,
+): ConfigObject =>
+  Object.fromEntries(Object.entries(stored).filter(([key]) => !isSecret(key)));
+
+/**
+ * Backups to delete: those beyond the newest `keep`, by modified time.
+ * `files` are names in the store's folder; others are ignored.
+ */
+export const backupsToPrune = (
+  storeName: string,
+  files: { name: string; mtimeMs: number }[],
+  keep = BACKUPS_KEPT,
+): string[] =>
+  files
+    .filter(
+      (f) =>
+        f.name.startsWith(`${storeName}.backup-`) && f.name.endsWith('.json'),
+    )
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .slice(keep)
+    .map((f) => f.name);
 
 /** One log line per change; `mask` hides secret values. */
 export const describeChanges = (

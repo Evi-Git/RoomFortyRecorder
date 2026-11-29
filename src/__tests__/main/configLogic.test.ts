@@ -1,5 +1,9 @@
+import fs from 'fs';
+import path from 'path';
 import {
+  backupContent,
   backupFileName,
+  backupsToPrune,
   CONFIG_VERSION,
   describeChanges,
   Migration,
@@ -165,6 +169,29 @@ describe('config schema rules', () => {
     });
   });
 
+  test('every choice the settings pages offer fits the rules unchanged', () => {
+    const src = (file: string) =>
+      fs.readFileSync(path.join(__dirname, '../../renderer', file), 'utf8');
+    const list = (text: string, name: string) => {
+      const m = text.match(new RegExp(`const ${name} = \\[([^\\]]*)\\]`));
+      if (!m) throw new Error(`${name} not found`);
+      return m[1].split(',').map((v) => Number(v.trim()));
+    };
+    const fps = list(src('VideoBaseControls.tsx'), 'fpsOptions');
+    const bitrates = list(src('LiveSettingsDialog.tsx'), 'BITRATES');
+    expect(fps.length).toBeGreaterThan(0);
+    expect(bitrates.length).toBeGreaterThan(0);
+    fps.forEach((v) =>
+      expect(sanitizeValue(schema.obsFPS, v)).toEqual({ ok: true, value: v }),
+    );
+    bitrates.forEach((v) =>
+      expect(sanitizeValue(schema.liveBitrate, v)).toEqual({
+        ok: true,
+        value: v,
+      }),
+    );
+  });
+
   test('the renderer may not write configVersion', () => {
     expect(rendererMayWrite('configVersion')).toBe(false);
     expect(rendererMayWrite('obsFPS')).toBe(true);
@@ -199,7 +226,7 @@ describe('sanitizeValue', () => {
   });
 
   test('numbers: unusable values are refused', () => {
-    [NaN, Infinity, '', 'abc', true, [], {}, null].forEach((v) =>
+    [NaN, Infinity, '', 'abc', '0x1F', '1e3', true, [], {}, null].forEach((v) =>
       expect(sanitizeValue(int, v).ok).toBe(false),
     );
   });
@@ -427,6 +454,31 @@ describe('helpers', () => {
     expect(lines[0]).toBe('cloudSessionToken: ********** -> (unset) (r)');
     expect(lines[1]).toMatch(/^storagePath: "x+\.\.\. -> "y" \(r\)$/);
     expect(lines[1].length).toBeLessThan(150);
+  });
+
+  test('backupContent leaves secrets out', () => {
+    expect(
+      backupContent(
+        { obsFPS: 30, cloudSessionToken: 't', cloudSessionTokenEnc: 'e' },
+        isSecretKey,
+      ),
+    ).toEqual({ obsFPS: 30 });
+  });
+
+  test('backupsToPrune keeps the newest three of this store only', () => {
+    const files = [
+      { name: 'config-v3.json', mtimeMs: 9 },
+      { name: 'config-v3.backup-1.9.171.json', mtimeMs: 5 },
+      { name: 'config-v3.backup-1.9.172.json', mtimeMs: 6 },
+      { name: 'config-v3.backup-1.9.173.json', mtimeMs: 7 },
+      { name: 'config-v3.backup-1.9.174.json', mtimeMs: 8 },
+      { name: 'config-v3.backup-1.9.170.json', mtimeMs: 1 },
+      { name: 'other.backup-1.json', mtimeMs: 0 },
+    ];
+    expect(backupsToPrune('config-v3', files)).toEqual([
+      'config-v3.backup-1.9.171.json',
+      'config-v3.backup-1.9.170.json',
+    ]);
   });
 
   test('backupFileName', () => {

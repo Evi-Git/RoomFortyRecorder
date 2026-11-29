@@ -20,6 +20,8 @@ jest.mock('electron', () => ({
   },
 }));
 
+const fail = { storeWrite: false };
+
 jest.mock('electron-store', () => {
   class FakeStore {
     path = file;
@@ -33,6 +35,8 @@ jest.mock('electron-store', () => {
     }
 
     set store(value: Record<string, unknown>) {
+      if (fail.storeWrite)
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' });
       fs.writeFileSync(file, JSON.stringify(value));
     }
 
@@ -74,8 +78,10 @@ const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
 const backup = path.join(dir, 'config-v3.backup-1.9.171.json');
 
 beforeEach(() => {
-  fs.rmSync(file, { force: true });
-  fs.rmSync(backup, { force: true });
+  fail.storeWrite = false;
+  fs.readdirSync(dir).forEach((f) =>
+    fs.rmSync(path.join(dir, f), { force: true }),
+  );
   jest.spyOn(console, 'info').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -84,9 +90,12 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-test('startup backs up the old file, then fixes it', () => {
+test('startup backs up the old file (without the session), then fixes it', () => {
   const original = { obsFPS: 120, monitorIndex: 0, startUp: 'yes', other: 1 };
-  fs.writeFileSync(file, JSON.stringify(original));
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...original, cloudSessionTokenEnc: 'secret' }),
+  );
 
   const cfg = load();
 
@@ -95,6 +104,7 @@ test('startup backs up the old file, then fixes it', () => {
     obsFPS: 60,
     monitorIndex: 0,
     other: 1,
+    cloudSessionTokenEnc: 'secret',
     configVersion: 1,
   });
   expect(cfg.get('obsFPS')).toBe(60);
@@ -158,4 +168,48 @@ test('the renderer cannot write configVersion or secrets, and sees stored values
   expect(read().obsFPS).toBe(60);
   expect(read().startUp).toBeUndefined();
   expect(changes).toEqual([['obsFPS', 60]]);
+});
+
+test('a failed backup leaves the settings file unchanged', () => {
+  fs.writeFileSync(file, JSON.stringify({ obsFPS: 120 }));
+  const real = fs.writeFileSync;
+  jest.spyOn(fs, 'writeFileSync').mockImplementation((target, ...rest) => {
+    if (String(target) === backup) {
+      throw Object.assign(new Error('denied'), { code: 'EACCES' });
+    }
+    return real(target, ...rest);
+  });
+
+  const cfg = load();
+
+  expect(read()).toEqual({ obsFPS: 120 });
+  expect(cfg.get('obsFPS')).toBe(60);
+});
+
+test('a failed settings write at startup does not stop the app', () => {
+  fs.writeFileSync(file, JSON.stringify({ obsFPS: 120 }));
+  fail.storeWrite = true;
+
+  const cfg = load();
+
+  expect(read()).toEqual({ obsFPS: 120 });
+  expect(cfg.get('obsFPS')).toBe(60);
+});
+
+test('only the newest three backups are kept', () => {
+  ['1.9.160', '1.9.161', '1.9.162', '1.9.163'].forEach((v, i) => {
+    const name = path.join(dir, `config-v3.backup-${v}.json`);
+    fs.writeFileSync(name, '{}');
+    fs.utimesSync(name, 1000 + i, 1000 + i);
+  });
+  fs.writeFileSync(file, JSON.stringify({ obsFPS: 120 }));
+
+  load();
+
+  expect(fs.readdirSync(dir).sort()).toEqual([
+    'config-v3.backup-1.9.162.json',
+    'config-v3.backup-1.9.163.json',
+    'config-v3.backup-1.9.171.json',
+    'config-v3.json',
+  ]);
 });
