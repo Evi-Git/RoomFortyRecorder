@@ -10,9 +10,22 @@ import path from 'path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-config-'));
 const file = path.join(dir, 'config-v3.json');
 const ipcHandlers: Record<string, (...args: unknown[]) => void> = {};
+const sent: { channel: string; payload: unknown }[] = [];
 
 jest.mock('electron', () => ({
   app: { getVersion: () => '1.9.171' },
+  BrowserWindow: {
+    getAllWindows: () => [
+      {
+        isDestroyed: () => false,
+        webContents: {
+          isDestroyed: () => false,
+          send: (channel: string, payload: unknown) =>
+            sent.push({ channel, payload }),
+        },
+      },
+    ],
+  },
   ipcMain: {
     on: (channel: string, handler: (...args: unknown[]) => void) => {
       ipcHandlers[channel] = handler;
@@ -79,6 +92,7 @@ const backup = path.join(dir, 'config-v3.backup-1.9.171.json');
 
 beforeEach(() => {
   fail.storeWrite = false;
+  sent.length = 0;
   fs.readdirSync(dir).forEach((f) =>
     fs.rmSync(path.join(dir, f), { force: true }),
   );
@@ -212,4 +226,80 @@ test('only the newest three backups are kept', () => {
     'config-v3.backup-1.9.171.json',
     'config-v3.json',
   ]);
+});
+
+test('a clamped, converted or refused renderer write is sent back to the windows', () => {
+  load();
+
+  ipcHandlers.config({}, ['set', 'minEncounterDuration', 20000]);
+  ipcHandlers.config({}, ['set', 'obsFPS', 'abc']);
+  ipcHandlers.config({}, ['set', 'chatOverlayScale', '0.5']);
+  ipcHandlers.config({}, ['set', 'obsFPS', 30]);
+
+  expect(sent).toEqual([
+    {
+      channel: 'configCorrected',
+      payload: { key: 'minEncounterDuration', value: 10000, refused: false },
+    },
+    {
+      channel: 'configCorrected',
+      payload: { key: 'obsFPS', value: 60, refused: true },
+    },
+    {
+      channel: 'configCorrected',
+      payload: { key: 'chatOverlayScale', value: 0.5, refused: false },
+    },
+  ]);
+  expect(read().minEncounterDuration).toBe(10000);
+});
+
+test('set_values sends corrections too, and a clean write sends none', () => {
+  load();
+
+  ipcHandlers.config({}, [
+    'set_values',
+    { obsFPS: 30, minEncounterDuration: 99999 },
+  ]);
+
+  expect(sent.map((s) => s.payload)).toEqual([
+    { key: 'minEncounterDuration', value: 10000, refused: false },
+  ]);
+});
+
+test('secrets are never sent back', () => {
+  const cfg = load();
+  cfg.set('cloudSessionTokenEnc', 5);
+  expect(sent).toEqual([]);
+});
+
+test('pruning backups ignores unrelated files and survives an unreadable one', () => {
+  ['1.9.160', '1.9.161', '1.9.162', '1.9.163'].forEach((v, i) => {
+    const name = path.join(dir, `config-v3.backup-${v}.json`);
+    fs.writeFileSync(name, '{}');
+    fs.utimesSync(name, 1000 + i, 1000 + i);
+  });
+  fs.writeFileSync(path.join(dir, 'unrelated.log'), 'x');
+  fs.writeFileSync(file, JSON.stringify({ obsFPS: 120 }));
+  const realStat = fs.statSync;
+  const statted: string[] = [];
+  jest.spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike) => {
+    statted.push(path.basename(String(target)));
+    if (String(target).endsWith('backup-1.9.161.json')) {
+      throw Object.assign(new Error('denied'), { code: 'EACCES' });
+    }
+    return realStat(target);
+  }) as typeof fs.statSync);
+
+  load();
+
+  expect(statted).not.toContain('unrelated.log');
+  expect(statted).not.toContain('config-v3.json');
+  // 161 couldn't be read, so it is skipped; the readable ones still pruned.
+  expect(fs.existsSync(path.join(dir, 'config-v3.backup-1.9.160.json'))).toBe(
+    false,
+  );
+  expect(fs.existsSync(path.join(dir, 'unrelated.log'))).toBe(true);
+  expect(fs.existsSync(path.join(dir, 'config-v3.backup-1.9.163.json'))).toBe(
+    true,
+  );
 });
