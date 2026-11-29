@@ -234,6 +234,7 @@ const AudioSourceControls = (props: IProps) => {
       // Remove the audio devices so Windows can still sleep on unmounting.
       ipc.audioSettingsClosed();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only: opens the audio devices once and reads the sources saved at that point; later source changes fetch their own choices
   }, []);
 
   const setForceMono = (checked: boolean) => {
