@@ -614,6 +614,7 @@ const GERMAN: Translations = {
   [Phrase.SidebarNotSent]: 'not sent',
   [Phrase.SidebarSending]: 'Sending the last pull…',
   [Phrase.SidebarConnected]: 'connected',
+  [Phrase.SidebarWatcherDown]: "Can't see the combat log folder, retrying…",
 };
 
 export default GERMAN;

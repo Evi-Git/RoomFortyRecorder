@@ -14,7 +14,12 @@ import Status from './Status';
 import ErrorReporter from './ErrorReporter';
 import CloudStatus, { signInRow } from './CloudStatus';
 import Dot, { TONE_TEXT } from './Dot';
-import { pullLine, recorderLine, serverLine } from 'renderer/sidebarStatus';
+import {
+  pullLine,
+  recorderLine,
+  serverLine,
+  watcherLine,
+} from 'renderer/sidebarStatus';
 import {
   useLastPull,
   useServerCheck,
@@ -64,6 +69,8 @@ const ApplicationStatusCard = ({
     lastPull ? describeUpload(lastPull).text : '',
     labels,
   );
+  // The combat log folder can't be watched: nothing will record from it.
+  const watcher = watcherLine(combatLoggingStatus, labels);
 
   if (compact) {
     // Folded sidebar: one dot for the recorder, a small second dot when the
@@ -84,6 +91,14 @@ const ApplicationStatusCard = ({
     if (srv.tone === 'bad' || failedUploads > 0 || pull?.tone === 'bad')
       attention = 'bad';
     if (!attention && pull?.tone === 'warn') attention = 'warn';
+    // "Ready to record" in green while the folder is unwatched would be
+    // untrue, so the main dot turns yellow; when it is red or brass already
+    // (recording, broken) the small dot carries it.
+    const mainDot: 'warn' | undefined =
+      watcher && (rec.tone === 'good' || rec.tone === 'quiet')
+        ? 'warn'
+        : undefined;
+    if (watcher && !mainDot && !attention) attention = 'warn';
     const summary = (
       <>
         <span className={cn('text-sm font-semibold', TONE_TEXT[rec.tone])}>
@@ -92,6 +107,14 @@ const ApplicationStatusCard = ({
         <span className={cn('text-xs', TONE_TEXT[srv.tone])}>
           {srv.trail ? `${srv.lead} · ${srv.trail}` : srv.lead}
         </span>
+        {watcher && (
+          <span
+            title={watcher.title}
+            className={cn('text-xs', TONE_TEXT[watcher.tone])}
+          >
+            {watcher.text}
+          </span>
+        )}
         {failedUploads > 0 && (
           <span className={cn('text-xs', TONE_TEXT.bad)}>
             {`${failedUploads} upload${failedUploads === 1 ? '' : 's'} failed`}
@@ -118,6 +141,7 @@ const ApplicationStatusCard = ({
             setPreviewEnabled={setPreviewEnabled}
             compact
             summary={summary}
+            dotTone={mainDot}
           />
           {attention && (
             <Dot
@@ -160,6 +184,20 @@ const ApplicationStatusCard = ({
         setConfig={setConfig}
         server={server}
       />
+      {watcher && (
+        <p
+          data-status="log-watcher"
+          data-state={watcher.tone}
+          title={watcher.title}
+          className={cn(
+            'pl-4 text-xs leading-4 font-sans m-0 flex items-start gap-x-1.5 min-w-0',
+            TONE_TEXT[watcher.tone],
+          )}
+        >
+          <Dot tone="warn" className="mt-[3px] h-1.5 w-1.5 shadow-none" />
+          <span>{watcher.text}</span>
+        </p>
+      )}
       {pull && (
         <p
           data-status="last-pull"
