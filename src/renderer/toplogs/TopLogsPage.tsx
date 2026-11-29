@@ -230,11 +230,17 @@ const Lane = ({
     {row.state === 'waiting' && (
       <span
         className="absolute inset-0 flex items-center px-2 text-xs text-foreground truncate"
-        title="Warcraft Logs' hourly limit is used up; this goes on when it resets."
+        title={
+          row.limit === 'member'
+            ? 'Each member can start a limited number of new Warcraft Logs fetches per hour.'
+            : "Warcraft Logs' hourly limit is used up; this goes on when it resets."
+        }
       >
-        {row.resumesAt
-          ? `Waiting for the hourly limit, resumes around ${timeOfDay(row.resumesAt)}`
-          : 'Waiting for the hourly limit'}
+        {row.limit === 'member'
+          ? `Your hourly Top logs limit is used up; more at ${row.resumesAt ? timeOfDay(row.resumesAt) : 'later'}`
+          : row.resumesAt
+            ? `Waiting for the hourly limit, resumes around ${timeOfDay(row.resumesAt)}`
+            : 'Waiting for the hourly limit'}
       </span>
     )}
     {row.state === 'failed' && (

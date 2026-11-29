@@ -428,7 +428,17 @@ export const createPullDesk = (options) => {
   // Top logs: Warcraft Logs' top 25 per spec and the Time trial tracks.
   const topLogs =
     options.topLogs ||
-    createTopLogs({ storage: options.storage, env, json, fail, readBody, season, wcl, isOfficer: (req) => canEdit(req) });
+    createTopLogs({
+      storage: options.storage,
+      env,
+      json,
+      fail,
+      readBody,
+      season,
+      wcl,
+      isOfficer: (req) => canEdit(req),
+      memberOf: (req) => req.cloudUserId || req.cloudUserName,
+    });
   if (!options.noTimers) topLogs.start();
 
   const summaryOf = (pull) => ({

@@ -90,7 +90,9 @@ const topRankings = (req) => {
     req.region === 'US'
       ? 'coming'
       : req.region === 'EU'
-        ? 'paused'
+        ? Number(req.difficultyId) === 15
+          ? 'member' // the caller's own hourly allowance is used up
+          : 'paused'
         : Number(req.difficultyId) === 15 && !topRetried
           ? 'failed'
           : 'done';
@@ -104,13 +106,13 @@ const topRankings = (req) => {
     const ready =
       mode === 'done' ||
       (mode === 'coming' && i < 11) ||
-      (mode === 'paused' && i < 6) ||
+      ((mode === 'paused' || mode === 'member') && i < 6) ||
       (mode === 'failed' && i < 20);
     const state = ready
       ? 'ready'
       : mode === 'failed'
         ? 'failed'
-        : mode === 'paused'
+        : mode === 'paused' || mode === 'member'
           ? 'waiting'
           : 'queued';
     const casts = castsFor(rand, duration);
@@ -142,6 +144,7 @@ const topRankings = (req) => {
         : {}),
       ...(state === 'queued' && i >= 11 && i < 13 ? { attempt: 2 } : {}),
       ...(state === 'waiting' ? { resumesAt: RESUMES_AT } : {}),
+      ...(state === 'waiting' && mode === 'member' ? { limit: 'member' } : {}),
     };
   });
   const count = (state) => rows.filter((r) => r.state === state).length;
@@ -163,7 +166,7 @@ const topRankings = (req) => {
       retrying: rows.filter((r) => r.attempt > 1).length,
     },
     waiting: count('waiting')
-      ? { resumesAt: RESUMES_AT, reason: 'Warcraft Logs hourly limit' }
+      ? { resumesAt: RESUMES_AT, reason: mode === 'member' ? 'Your hourly Top logs limit' : 'Warcraft Logs hourly limit' }
       : null,
     cooldowns: COOLDOWNS,
   };

@@ -38,6 +38,8 @@ export type RankRow = {
   retriable?: boolean;
   attempt?: number;
   resumesAt?: number;
+  /** waiting rows: 'member' when the caller's own hourly allowance is used up (not Warcraft Logs' limit). */
+  limit?: 'member';
 };
 
 export type SpecInfo = {

@@ -57,6 +57,18 @@ describe('progress line', () => {
     );
   });
 
+  it("names the member's own hourly limit when that is the reason", () => {
+    const resumesAt = new Date(2026, 10, 28, 23, 40).getTime();
+    const data = {
+      pending: 5,
+      rows: [row('waiting'), row('waiting'), row('ready')],
+      waiting: { resumesAt, reason: 'Your hourly Top logs limit' },
+    };
+    expect(progressLine(data)).toBe(
+      'Your hourly Top logs limit is used up; more at 11:40 PM (2 logs still to fetch)',
+    );
+  });
+
   it('is empty when nothing is coming', () => {
     expect(
       progressLine({ pending: 0, rows: [row('ready'), row('failed')] }),
