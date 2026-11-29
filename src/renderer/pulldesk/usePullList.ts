@@ -96,7 +96,6 @@ export const usePullList = (showResets: boolean) => {
     pulls,
     error,
     loading,
-    picked,
     setPicked,
     nightList,
     shownNights,
