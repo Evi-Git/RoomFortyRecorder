@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.175] - Unreleased
+**Needs the guild server update (`update-server.cmd`)** for the Top logs boss check. The app still works with the older server until then.
+### Changed
+- **The Dashboard's report sections match the rest of the app.** Defensives, Cooldown plan, Avoidable hits and Consumables & buffs now share one look with the Deaths list: one card per section with its summary line on top, the same column labels, rows and expand arrows. Times show as m:ss in the app's own font. Green means on time, yellow late or early, red missed or died. The blue "Personal" and "External" tags are now plain tags. "Who was missing something" is a table like the other sections.
+- **The sidebar has a "Live" heading** above Instant replay and Watch live, and **the Admin page moved to the icon row at the bottom of the sidebar** (brass icon, owner only), so the whole sidebar fits on a 900-pixel-tall window again.
+### Fixed
+- **The "update available" notice follows the app's language**, and a cloud video that arrives unchanged no longer kicks you out of full screen.
+- **Video player keyboard shortcuts act on the video you're looking at**, also with several tabs open.
+- **Live chat keeps working in every open tab.** Changing video or closing a tab no longer stops new chat messages and deletes from reaching the other tabs.
+- **Top logs won't start a Warcraft Logs query for a boss outside this season** ("Unknown boss for this season"). Rankings it already has are still shown, so an app left open across a new tier keeps working.
+
 ## [1.9.174] - Unreleased
 **Needs the guild server update (`update-server.cmd`).** The app still works with the older server until then.
 ### Fixed
