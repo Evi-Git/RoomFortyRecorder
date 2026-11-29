@@ -1,3 +1,4 @@
+import { local, PREF, PrefKey } from './prefs';
 import {
   Castle,
   Clapperboard,
@@ -86,24 +87,17 @@ interface IProps {
 }
 
 const NARROW_PX = 1200;
-const RAIL_KEY = 'rf-sidebar-rail';
-const RAIL_NARROW_KEY = 'rf-sidebar-rail-narrow';
+const RAIL_KEY = PREF.sidebarRail;
+const RAIL_NARROW_KEY = PREF.sidebarRailNarrow;
 
-const readRailPref = (key: string): boolean | undefined => {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null ? undefined : v === '1';
-  } catch {
-    return undefined;
-  }
+// Undefined until the user has chosen (the default depends on the width).
+const readRailPref = (key: PrefKey): boolean | undefined => {
+  const v = local.getString(key, '');
+  return v === '' ? undefined : v === '1';
 };
 
-const writeRailPref = (key: string, folded: boolean) => {
-  try {
-    localStorage.setItem(key, folded ? '1' : '0');
-  } catch {
-    // Not remembered.
-  }
+const writeRailPref = (key: PrefKey, folded: boolean) => {
+  local.setFlag(key, folded);
 };
 
 const SideMenu = (props: IProps) => {

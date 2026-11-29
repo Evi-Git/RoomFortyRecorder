@@ -2,6 +2,7 @@
 // Disabled the above because the only other option here is to make this context
 // with generics, which is just an unnecessary PITA.
 
+import { local, PREF } from '../../prefs';
 import React, { PropsWithChildren, ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../utils';
@@ -12,20 +13,10 @@ import { cn } from '../utils';
  */
 export const SidebarRailContext = React.createContext(false);
 
-const readFold = (key: string) => {
-  try {
-    return localStorage.getItem(`rf-menu-fold-${key}`) === '1';
-  } catch {
-    return false;
-  }
-};
+const readFold = (key: string) => local.getFlag(PREF.menuFold(key), false);
 
 const writeFold = (key: string, folded: boolean) => {
-  try {
-    localStorage.setItem(`rf-menu-fold-${key}`, folded ? '1' : '0');
-  } catch {
-    // Not remembered.
-  }
+  local.setFlag(PREF.menuFold(key), folded);
 };
 
 type MenuProps = {

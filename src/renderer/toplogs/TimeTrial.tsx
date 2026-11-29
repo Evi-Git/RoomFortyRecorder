@@ -5,6 +5,7 @@
  * cooldowns (merged by name) on one time axis, lined up by pull start or
  * by each phase; then "where the time went".
  */
+import { local, PREF } from '../prefs';
 import React from 'react';
 import { SimpleSelect } from '../components/Select/SimpleSelect';
 import { ClipboardCopy, Play, Timer } from 'lucide-react';
@@ -50,10 +51,8 @@ type OurPull = {
   difficultyId: number;
 };
 
-const CHARACTER_KEY = 'rf-trial-character';
 // Their track is asked for every 3 s while Warcraft Logs works on it.
 const MAX_POLLS = 40;
-const LINE_UP_KEY = 'rf-trial-line-up';
 type LineUp = 'start' | 'phase';
 
 const pullLabel = (p: OurPull) =>
@@ -94,29 +93,17 @@ const TimeTrial = ({
   const [pulls, setPulls] = React.useState<OurPull[] | null>(null);
   const [pullsError, setPullsError] = React.useState('');
   const [pullId, setPullId] = React.useState('');
-  const [character, setCharacter] = React.useState(() => {
-    try {
-      return localStorage.getItem(CHARACTER_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [character, setCharacter] = React.useState(() =>
+    local.getString(PREF.trialCharacter, ''),
+  );
   const [marker, setMarker] = React.useState<number | null>(null);
   const [nsrtOpen, setNsrtOpen] = React.useState(false);
-  const [lineUp, setLineUpState] = React.useState<LineUp>(() => {
-    try {
-      return localStorage.getItem(LINE_UP_KEY) === 'phase' ? 'phase' : 'start';
-    } catch {
-      return 'start';
-    }
-  });
+  const [lineUp, setLineUpState] = React.useState<LineUp>(() =>
+    local.getString(PREF.trialLineUp, '') === 'phase' ? 'phase' : 'start',
+  );
   const setLineUp = (v: LineUp) => {
     setLineUpState(v);
-    try {
-      localStorage.setItem(LINE_UP_KEY, v);
-    } catch {
-      // Not remembered.
-    }
+    local.setString(PREF.trialLineUp, v);
   };
 
   // Their track (casts and amounts) from the guild server; it may take a
@@ -249,11 +236,7 @@ const TimeTrial = ({
 
   const pickCharacter = (name: string) => {
     setCharacter(name);
-    try {
-      localStorage.setItem(CHARACTER_KEY, name);
-    } catch {
-      // Not remembered.
-    }
+    local.setString(PREF.trialCharacter, name);
   };
   // Our raider's recording of the pull (else anyone's who recorded it).
   const watcher = React.useContext(WatchContext);

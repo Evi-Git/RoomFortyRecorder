@@ -3,6 +3,7 @@
  * for one raider in one pull. Each spec has its own layout on this PC
  * (guild presets per spec come later); "+ Add widget" opens the builder.
  */
+import { isPlainObject, local, PREF } from '../prefs';
 import { FOCUS_RING_INSET, activateOnKey } from '../a11y';
 import React from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react';
@@ -38,23 +39,21 @@ const BAD = '#E57F7F';
 const BRASS = '#CCA85C';
 const BLUE = '#6EA8FE';
 
-const layoutKey = (specId: number) => `rf-analyze-layout-${specId}`;
+const layoutKey = (specId: number) => PREF.analyzeLayout(specId);
+// Each widget needs a string `id` and `kind`; anything else is corrupt.
+const isLayout = (v: unknown): v is WidgetSpec[] =>
+  Array.isArray(v) &&
+  v.every(
+    (w) =>
+      isPlainObject(w) &&
+      typeof w.id === 'string' &&
+      typeof w.kind === 'string',
+  );
 /** This PC's own layout for a spec, if it changed one. */
-const loadLayout = (specId: number): WidgetSpec[] | null => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(layoutKey(specId)) || 'null');
-    if (Array.isArray(saved)) return saved;
-  } catch {
-    // None.
-  }
-  return null;
-};
+const loadLayout = (specId: number): WidgetSpec[] | null =>
+  local.getJson<WidgetSpec[] | null>(layoutKey(specId), null, isLayout);
 const clearLayout = (specId: number) => {
-  try {
-    localStorage.removeItem(layoutKey(specId));
-  } catch {
-    // Nothing to clear.
-  }
+  local.remove(layoutKey(specId));
 };
 
 /** A spec's layout shared with the guild (guild server, 1.9.112). */
@@ -69,11 +68,7 @@ const presetCall = (request: Record<string, unknown>) =>
     Response<{ presets: Record<string, GuildPreset> }>
   >;
 const saveLayout = (specId: number, list: WidgetSpec[]) => {
-  try {
-    localStorage.setItem(layoutKey(specId), JSON.stringify(list));
-  } catch {
-    // Not saved.
-  }
+  local.setJson(layoutKey(specId), list);
 };
 
 const specInfo = (id: number) =>
@@ -989,13 +984,9 @@ const AnalyzeView = ({
 }) => {
   const store: PullStore | undefined = ctx.pulls[0];
   const roster = raiders(ctx);
-  const [guid, setGuid] = React.useState(() => {
-    try {
-      return localStorage.getItem('rf-analyze-raider') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [guid, setGuid] = React.useState(() =>
+    local.getString(PREF.analyzeRaider, ''),
+  );
   const me =
     roster.find((r) => r.guid === guid) ??
     roster.find((r) => r.name === guid) ??
@@ -1087,14 +1078,10 @@ const AnalyzeView = ({
   const pick = (g: string) => {
     setGuid(g);
     setEditing(null);
-    try {
-      localStorage.setItem(
-        'rf-analyze-raider',
-        roster.find((r) => r.guid === g)?.name ?? g,
-      );
-    } catch {
-      // Not remembered.
-    }
+    local.setString(
+      PREF.analyzeRaider,
+      roster.find((r) => r.guid === g)?.name ?? g,
+    );
   };
   const results = list.map((w) => runWidget(store, me.guid, w));
   const hidden = list.filter((_, i) => results[i].kind === 'notTalented');

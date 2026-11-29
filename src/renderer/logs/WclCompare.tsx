@@ -1,3 +1,4 @@
+import { local, PREF } from '../prefs';
 import React from 'react';
 import { SimpleSelect } from '../components/Select/SimpleSelect';
 import { ChevronDown, ChevronRight, Copy } from 'lucide-react';
@@ -89,7 +90,6 @@ const TYPES: Record<string, string> = {
   debuffs: 'Debuffs',
 };
 
-const REPORT_KEY = 'rf-wcl-report';
 const norm = (name: string) =>
   name
     .replace(/-.*$/, '')
@@ -97,19 +97,9 @@ const norm = (name: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-const readReport = () => {
-  try {
-    return localStorage.getItem(REPORT_KEY) ?? '';
-  } catch {
-    return '';
-  }
-};
+const readReport = () => local.getString(PREF.wclReport, '');
 const saveReport = (value: string) => {
-  try {
-    localStorage.setItem(REPORT_KEY, value);
-  } catch {
-    // Not kept; fine.
-  }
+  local.setString(PREF.wclReport, value);
 };
 
 /** The fight in a report that is this pull: same boss, closest start. */
