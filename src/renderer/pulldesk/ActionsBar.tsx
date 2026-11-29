@@ -5,7 +5,7 @@ import {
   BossPercentHint,
   ImportFromLogs,
   UploadFromLog,
-} from '../PullDeskSummary';
+} from './summary/ImportTools';
 import NightPicker from '../logs/NightPicker';
 import type { CalendarNight } from '../logs/nightCalendar';
 import { SECONDARY_BUTTON } from './constants';

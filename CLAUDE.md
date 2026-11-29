@@ -46,7 +46,8 @@ The main conversation model (Fable when available, otherwise Opus) is the
   reductions).
 - `src/renderer/PullDeskPage.tsx` the Dashboard: state and layout only;
   its sections, hooks (`usePullList`, `usePullReport`) and helpers live in
-  `src/renderer/pulldesk/`.
+  `src/renderer/pulldesk/` (night summary, progression and import tools in
+  `pulldesk/summary/`).
 - `guild-cloud-server/` `server.mjs`, `pulldesk.mjs` (routes), `journal.mjs`
   (Blizzard journal, spell cache, icons, Warcraft Logs names),
   `icon-pack.mjs` (BLP/TGA -> PNG), `server-files.txt` (what the server

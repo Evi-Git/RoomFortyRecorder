@@ -145,7 +145,7 @@ export const PREF = {
     'Warcraft Logs compare: last report code or link.',
   ),
 
-  // Pull Desk (PullDeskSummary.tsx, PullDeskJournal.tsx; PullDeskPage.tsx
+  // Pull Desk (pulldesk/summary/*, PullDeskJournal.tsx; PullDeskPage.tsx
   // still reads its own three until its split lands)
   pulldeskSection: def(
     'rf-pulldesk-section',
