@@ -723,26 +723,21 @@ export const scenes = [
     },
   },
   {
-    // Works with whatever pull logs the harness was seeded with (no real
-    // Oct 21 logs needed): the first boss of the newest night, then Casts.
+    // Works with the repo's test logs (README "Which logs"): opens a seeded
+    // pull that has a full log (t.openFullLogPull), then Casts. Throws if none.
     name: 'logs-any-casts',
     shows: 'Logs > Casts table (sort arrows) on the first boss found',
     steps: async (t) => {
-      await t.nav('Logs');
-      await t.logsLoaded();
-      await t.page.getByRole('option').first().click();
-      await t.logsLoaded();
+      await t.openFullLogPull();
       await tab(t, 'Casts');
+      await t.expectRows('Casts');
     },
   },
   {
     name: 'logs-any-summary',
     shows: 'Logs > Summary on the first boss found (talent trees)',
     steps: async (t) => {
-      await t.nav('Logs');
-      await t.logsLoaded();
-      await t.page.getByRole('option').first().click();
-      await t.logsLoaded();
+      await t.openFullLogPull();
       await tab(t, 'Summary');
       await t.settle(1200);
       // Prints "TABSTOPS talents {...}" (fixture trees, see fixtures.mjs) and
@@ -771,7 +766,7 @@ export const scenes = [
         console.log('TABSTOPS back with Shift+Tab', await label());
         await probe.first().scrollIntoViewIfNeeded();
       } else {
-        console.log('TABSTOPS talents: no talent tree on this page');
+        console.warn('[harness] logs-any-summary: no talent tree on this page (no COMBATANT_INFO in the seeded full log?)');
       }
     },
   },
@@ -781,11 +776,9 @@ export const scenes = [
     name: 'logs-any-buffs',
     shows: 'Logs > Buffs table (one tab stop for the uptime bars)',
     steps: async (t) => {
-      await t.nav('Logs');
-      await t.logsLoaded();
-      await t.page.getByRole('option').first().click();
-      await t.logsLoaded();
+      await t.openFullLogPull();
       await tab(t, 'Buffs');
+      await t.expectRows('Buffs');
       await t.settle(800);
       const stops = await t.page.evaluate(() => {
         const sel = '[tabindex]:not([tabindex="-1"]), button:not([disabled]), a[href], input, select';
@@ -798,6 +791,12 @@ export const scenes = [
         };
       });
       console.log('TABSTOPS buffs', JSON.stringify(stops));
+      if (!stops.items) {
+        // The bars are only keyboard targets when a recording matches the pull
+        // (the fixture recordings are Kith'ix on Oct 21); the table itself is real.
+        console.warn('[harness] logs-any-buffs: no uptime bar is linked to a recording for this pull; keyboard probe skipped');
+        return;
+      }
       // Real keys: enter the bars, arrow down twice, Home, End, then Tab out.
       const key = () =>
         t.page.evaluate(() => document.activeElement?.getAttribute('data-roving-key') ?? `(${document.activeElement?.tagName})`);
