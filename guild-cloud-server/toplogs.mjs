@@ -938,7 +938,8 @@ export const createTopLogs = ({
     if (!(trackDays > 0)) return result;
     // Rankings still filling (a crawl is running) or incomplete would make
     // files of specs not re-crawled yet look unreferenced: delete nothing
-    // until a crawl has finished and every configured set has rows.
+    // until a crawl has finished and every configured set was fetched (a set
+    // with no rows, e.g. a boss nobody has killed on Mythic, still counts).
     if (status.running) return result;
     const all = await loadRankings();
     if (!(all.lastCrawl > 0)) return result;
@@ -949,7 +950,7 @@ export const createTopLogs = ({
       for (const difficultyId of difficulties) {
         for (const spec of SPECS) {
           for (const region of regions) {
-            if (!have[setKey(boss.id, difficultyId, spec.specId, region)]?.rows?.length) return result;
+            if (!Array.isArray(have[setKey(boss.id, difficultyId, spec.specId, region)]?.rows)) return result;
           }
         }
       }

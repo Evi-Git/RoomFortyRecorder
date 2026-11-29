@@ -174,6 +174,17 @@ test('clean-up: deletes only unreferenced AND old track files', async () => {
   assert.equal((await top.housekeep()).removed, 0);
 });
 
+test('clean-up: a crawled set with no rows (nobody ranked yet) still counts as complete', async () => {
+  const clock = { t: Date.now() };
+  const { top, storage } = await make({ clock });
+  const { files, rankingsFile, sets } = await seedTracks(storage, clock);
+  const [first] = Object.keys(sets);
+  sets[first] = { at: clock.t, rows: [] };
+  await fsp.writeFile(rankingsFile, JSON.stringify({ lastCrawl: clock.t, sets }));
+  assert.equal((await top.housekeep()).removed, 2);
+  assert.equal(await exists(files.unreferencedOld), false);
+});
+
 test('clean-up: "off" and 0 delete nothing; the days setting moves the line', async () => {
   for (const value of ['off', '0']) {
     const clock = { t: Date.now() };
