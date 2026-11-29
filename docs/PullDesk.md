@@ -187,7 +187,18 @@ cost few points.
    that app uploads. If it never does, the next best uploads after about a
    minute.
 3. The server analyzes the log and saves the report (and posts to Discord if
-   `GUILD_CLOUD_PULLDESK_POST_PULLS` is on).
+   `GUILD_CLOUD_PULLDESK_POST_PULLS` is on). Since 1.9.174 the analysis
+   (unzip + reading the log) runs in a background worker thread
+   (`analysis-pool.mjs`), so a long log doesn't hold up other requests or
+   `/health`. Fresh uploads go ahead of re-analyses; one analysis runs at a
+   time. An analysis that takes longer than
+   `GUILD_CLOUD_ANALYSIS_TIMEOUT_SECONDS` (120) or crashes fails just that
+   pull ("Analysis took longer than 120 s" / "Analysis worker …") and the
+   next one gets a fresh worker. If the worker ever misbehaves, set
+   `GUILD_CLOUD_ANALYSIS_WORKER=off` in `.env` and restart the server: it then
+   analyses on the main thread as before. The server log's
+   `[pulldesk] Slow analysis:` line (1 s or more) also shows how long the
+   pull waited in the queue.
 4. From 1.9.32 the same app also sends the pull's **full** combat log
    (every line, gzipped: about 10 MB for a 5-minute Mythic pull) for the
    **Logs** page. The server stores it under `full/` and serves it to the

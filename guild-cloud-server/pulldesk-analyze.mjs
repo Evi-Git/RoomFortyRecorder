@@ -296,6 +296,9 @@ const HIT_HISTORY = 8;
 // Holy priest "death" auras: Spirit of Redemption and Restitution.
 const PRIEST_DEATH_AURAS = new Set([27827, 211319]);
 
+// Largest a log may be after gunzip (shared by the upload path and the analysis worker).
+export const MAX_LOG_TEXT_BYTES = 400 * 1024 * 1024;
+
 /**
  * @param {string} logText  filtered log slice, ENCOUNTER_START..ENCOUNTER_END
  * @param {{
