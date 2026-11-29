@@ -193,7 +193,10 @@ cost few points.
    **Logs** page. The server stores it under `full/` and serves it to the
    app, which reads it on your PC: Tables, Timelines, Events and Queries,
    with every filter. Full logs are pruned with the other logs after
-   `GUILD_CLOUD_PULLDESK_LOG_DAYS` (30 by default), so expect roughly
+   `GUILD_CLOUD_PULLDESK_LOG_DAYS` (30 by default), counted from the pull's
+   date or from when its log last arrived, whichever is later (a log
+   uploaded today for an old pull is kept for the full 30 days; pulls stored
+   by an older server version count from their own date). So expect roughly
    200-300 MB of disk per raid night until then. The app caches the logs
    you open (up to 1.5 GB) in its settings folder.
 

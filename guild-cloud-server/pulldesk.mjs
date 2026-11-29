@@ -1247,7 +1247,12 @@ export const createPullDesk = (options) => {
   const pruneLogs = async () => {
     if (!(logRetentionDays > 0)) return 0;
     const cutoff = Date.now() - logRetentionDays * 24 * 60 * 60 * 1000;
-    const old = index.pulls.filter((pull) => pull.createdAt < cutoff && (pull.hasLog || pull.hasFull));
+    // Counted from when the log arrived (logAt), so a log uploaded today for an
+    // old pull (manual upload, late backfill, rules refresh) gets the full
+    // retention. Pulls stored before logAt existed use their own date.
+    const old = index.pulls.filter(
+      (pull) => Math.max(pull.createdAt, pull.logAt || 0) < cutoff && (pull.hasLog || pull.hasFull),
+    );
     for (const pull of old) {
       await fsp.unlink(logFile(pull.id)).catch(() => {});
       await fsp.unlink(fullFile(pull.id)).catch(() => {});
@@ -1474,6 +1479,7 @@ export const createPullDesk = (options) => {
         try {
           report = await runAnalysis(pull, text);
           await fsp.rename(temp, logFile(pull.id));
+          pull.logAt = Date.now();
         } catch (error) {
           await fsp.unlink(temp).catch(() => {});
           console.error('[pulldesk] Refreshing the analysis failed, keeping the old one', pull.id, error);
@@ -1490,6 +1496,7 @@ export const createPullDesk = (options) => {
       } else {
         await fsp.writeFile(logFile(pull.id), gz);
         pull.hasLog = true;
+        pull.logAt = Date.now();
         pull.status = 'analyzing';
         // A Warcraft Logs import gets the full report from the real log.
         if (pull.source === 'wcl') delete pull.source;
@@ -2019,6 +2026,7 @@ export const createPullDesk = (options) => {
         await fsp.writeFile(temp, gz);
         await fsp.rename(temp, fullFile(pull.id));
         pull.hasFull = true;
+        pull.logAt = Date.now();
         pull.fullBytes = gz.length;
         await persist();
         // Look up what the Logs page will ask for while nobody is waiting.
