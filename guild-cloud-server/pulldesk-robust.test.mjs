@@ -85,28 +85,53 @@ const setup = async (env = {}, botToken = '', existing = null, journalOverride =
 
 test('a second PUT of the log while the pull is analysing is answered without a second analysis or post', async () => {
   const discord = await discordStub();
-  const { call } = await setup(
+  // A journal that holds the first analysis open until the second PUT is in,
+  // so the order of events doesn't depend on timing.
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let entered = 0;
+  let started;
+  const running = new Promise((resolve) => {
+    started = resolve;
+  });
+  const { call, storage } = await setup(
     {
       GUILD_CLOUD_PULLDESK_POST_PULLS: '1',
       GUILD_CLOUD_PULLDESK_DEFAULT_CHANNEL: '555',
       GUILD_CLOUD_PULLDESK_DISCORD_API: discord.url,
     },
     'bot-token',
+    null,
+    {
+      configured: true,
+      spells: async () => {
+        entered += 1;
+        started();
+        await gate;
+        return { spells: {} };
+      },
+    },
   );
   try {
     const id = await newPull(call);
-    // Both uploads arrive together (a retry after a client timeout).
-    const [a, b] = await Promise.all([
-      call('PUT', ['pulls', id, 'log'], LOG, '1'),
-      call('PUT', ['pulls', id, 'log'], LOG, '1'),
-    ]);
-    const statuses = [a.body.status, b.body.status].sort();
-    assert.deepEqual(statuses, ['analyzing', 'ready']);
+    const first = call('PUT', ['pulls', id, 'log'], LOG, '1');
+    await Promise.race([running, new Promise((resolve) => setTimeout(resolve, 5000))]);
+    assert.equal(entered, 1, 'the first analysis is running');
+    // The retry (a client timeout) arrives while it runs.
+    const second = await call('PUT', ['pulls', id, 'log'], LOG, '1');
+    assert.equal(second.status, 200);
+    assert.deepEqual(second.body, { status: 'analyzing' });
+    assert.equal(entered, 1, 'the retry did not start a second analysis');
+    release();
+    const a = await first;
     assert.equal(a.status, 200);
-    assert.equal(b.status, 200);
+    assert.equal(a.body.status, 'ready');
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(discord.posts.length, 1, 'one Discord post');
   } finally {
+    release();
     discord.close();
   }
 });
