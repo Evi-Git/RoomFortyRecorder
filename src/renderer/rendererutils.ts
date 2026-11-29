@@ -302,50 +302,6 @@ const isClip = (video: RendererVideo) => {
   return category === VideoCategory.Clips;
 };
 
-const getResultColor = (video: RendererVideo) => {
-  const { result, upgradeLevel } = video;
-
-  if (
-    isMythicPlusUtil(video) &&
-    result &&
-    upgradeLevel !== undefined &&
-    upgradeLevel < 1
-  ) {
-    // It's a completed, but depleted mythic+.
-    return 'hsl(var(--warning))';
-  }
-
-  if (result) {
-    return 'hsl(var(--success))';
-  }
-
-  if (isRaidUtil(video)) {
-    const bossPercent = raidResultToPercent(video);
-
-    if (bossPercent !== undefined) {
-      let color = '';
-
-      if (bossPercent > 99) {
-        color = '#ccc';
-      } else if (bossPercent > 75) {
-        color = '#0f8000';
-      } else if (bossPercent > 50) {
-        color = '#0070ff';
-      } else if (bossPercent > 25) {
-        color = '#a335ee';
-      } else if (bossPercent > 5) {
-        color = '#ff8000';
-      } else {
-        color = '#e268a8';
-      }
-
-      return color;
-    }
-  }
-
-  return 'hsl(var(--error))';
-};
-
 const getPlayerName = (video: RendererVideo) => {
   const { player } = video;
 
@@ -1064,7 +1020,6 @@ export {
   isMythicPlusUtil,
   isRaidUtil,
   isClip,
-  getResultColor,
   getPlayerName,
   getPlayerRealm,
   getPlayerSpecID,
