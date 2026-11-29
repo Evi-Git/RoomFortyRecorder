@@ -1,3 +1,4 @@
+import { PREF, session } from './prefs';
 import { MemoryRouter as Router, Routes, Route } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import UpdatingOverlay from './components/Brand/UpdatingOverlay';
@@ -70,18 +71,11 @@ const queryClient = new QueryClient();
 // [RoomFortyRecorder] The page the window was on, so a reload (Ctrl+R)
 // comes back to it. sessionStorage lasts for this window only: a fresh
 // start still opens on the recordings.
-const PAGE_KEY = 'rf-page';
 const savedPage = () => {
-  try {
-    const name = sessionStorage.getItem(PAGE_KEY);
-    const page = name ? Pages[name as keyof typeof Pages] : undefined;
-    // Instant replay needs state that doesn't survive a reload.
-    return page === undefined || page === Pages.InstantReplay
-      ? Pages.None
-      : page;
-  } catch {
-    return Pages.None;
-  }
+  const name = session.getString(PREF.page, '');
+  const page = name ? Pages[name as keyof typeof Pages] : undefined;
+  // Instant replay needs state that doesn't survive a reload.
+  return page === undefined || page === Pages.InstantReplay ? Pages.None : page;
 };
 
 const RoomFortyToolkit = () => {
@@ -184,11 +178,8 @@ const RoomFortyToolkit = () => {
   const { appState, setAppState } = tabSet;
 
   useEffect(() => {
-    try {
-      sessionStorage.setItem(PAGE_KEY, Pages[appState.page]);
-    } catch {
-      // Storage blocked: a reload just opens on the recordings.
-    }
+    // Storage blocked: a reload just opens on the recordings.
+    session.setString(PREF.page, Pages[appState.page]);
   }, [appState.page]);
 
   // The video state contains most of the frontend state.

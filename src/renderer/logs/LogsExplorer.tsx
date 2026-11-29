@@ -1,3 +1,4 @@
+import { local, PREF, PrefKey } from '../prefs';
 import React from 'react';
 import {
   Clock,
@@ -109,23 +110,15 @@ const MODES: { key: Mode; label: string; icon: React.ReactNode }[] = [
 const METER_TABS = new Set<Tab>(['damage', 'taken', 'healing', 'prevented']);
 
 const remembered = <T extends string>(
-  key: string,
+  key: PrefKey,
   fallback: T,
   allowed: T[],
 ) => {
-  try {
-    const v = localStorage.getItem(key) as T | null;
-    return v && allowed.includes(v) ? v : fallback;
-  } catch {
-    return fallback;
-  }
+  const v = local.getString(key, '') as T;
+  return v && allowed.includes(v) ? v : fallback;
 };
-const remember = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Not remembered.
-  }
+const remember = (key: PrefKey, value: string) => {
+  local.setString(key, value);
 };
 
 export type Watch = {
@@ -254,7 +247,7 @@ const LogsExplorer = ({
 }) => {
   const load = usePullStores(metas);
   const [mode, setModeState] = React.useState<Mode>(() =>
-    remembered('rf-logs-view', 'tables', [
+    remembered(PREF.logsView, 'tables', [
       'tables',
       'timelines',
       'events',
@@ -263,7 +256,7 @@ const LogsExplorer = ({
   );
   const [tab, setTabState] = React.useState<Tab>(() =>
     remembered<Tab>(
-      'rf-logs-tab',
+      PREF.logsTab,
       'damage',
       TABS.map((t) => t.key),
     ),
@@ -275,15 +268,14 @@ const LogsExplorer = ({
   const [exprText, setExprText] = React.useState('');
   // With a slice picked: show only it (zoomed in), or it within the fight.
   const [zoomed, setZoomedState] = React.useState(
-    () =>
-      remembered<'in' | 'out'>('rf-logs-zoom', 'in', ['in', 'out']) === 'in',
+    () => remembered<'in' | 'out'>(PREF.logsZoom, 'in', ['in', 'out']) === 'in',
   );
   const zoom = React.useMemo(
     () => ({
       zoomed,
       setZoomed: (z: boolean) => {
         setZoomedState(z);
-        remember('rf-logs-zoom', z ? 'in' : 'out');
+        remember(PREF.logsZoom, z ? 'in' : 'out');
       },
     }),
     [zoomed],
@@ -299,12 +291,12 @@ const LogsExplorer = ({
 
   const setMode = (m: Mode) => {
     setModeState(m);
-    remember('rf-logs-view', m);
+    remember(PREF.logsView, m);
   };
   const setTab = (t: Tab) => {
     setTabState(t);
     setWho(null);
-    remember('rf-logs-tab', t);
+    remember(PREF.logsTab, t);
   };
   const patch = (p: Partial<Filters>) => setFilters((f) => ({ ...f, ...p }));
 

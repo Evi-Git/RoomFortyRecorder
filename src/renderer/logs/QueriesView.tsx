@@ -1,3 +1,4 @@
+import { isPlainObject, local, PREF } from '../prefs';
 import React from 'react';
 import { Trash2 } from 'lucide-react';
 import { compileExpression, EXPRESSION_FIELDS } from './expression';
@@ -14,21 +15,19 @@ import ExpressionInput, { Vocabulary } from './ExpressionInput';
  * and the matching events underneath.
  */
 
-const SAVED_KEY = 'rf-logs-queries';
-const readSaved = (): { name: string; expr: string }[] => {
-  try {
-    const list = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-};
-const writeSaved = (list: { name: string; expr: string }[]) => {
-  try {
-    localStorage.setItem(SAVED_KEY, JSON.stringify(list));
-  } catch {
-    // Not kept.
-  }
+type SavedQuery = { name: string; expr: string };
+const isSavedQueries = (v: unknown): v is SavedQuery[] =>
+  Array.isArray(v) &&
+  v.every(
+    (q) =>
+      isPlainObject(q) &&
+      typeof q.name === 'string' &&
+      typeof q.expr === 'string',
+  );
+const readSaved = (): SavedQuery[] =>
+  local.getJson(PREF.logsQueries, [], isSavedQueries);
+const writeSaved = (list: SavedQuery[]) => {
+  local.setJson(PREF.logsQueries, list);
 };
 
 const Tally = ({
