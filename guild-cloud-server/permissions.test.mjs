@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
-import { createPermissions, EVERYONE, IMPLIES } from './permissions.mjs';
+import { createPermissions, EVERYONE, IMPLIES, unmatchedRoleWarnings } from './permissions.mjs';
 
 const ROLES = { '1': ['officer'], '2': ['raider'], '3': ['trial'], '9': ['evi', 'officer'] };
 
@@ -192,4 +192,33 @@ test("the app's Admin grid shows the same needs as IMPLIES", async () => {
     needs[match[1]] = [...match[2].matchAll(/'(\w+)'/g)].map((m) => m[1]);
   }
   assert.deepEqual(needs, IMPLIES);
+});
+
+test('role names in .env that match no Discord role are reported, compared the way permissions compare', () => {
+  const discord = ['@everyone', 'Officer', 'Raider+', 'Trial'];
+  // Case and spaces around a name don't matter; "Raider +" is not "Raider+".
+  const lines = unmatchedRoleWarnings(
+    {
+      GUILD_CLOUD_DISCORD_ALLOWED_ROLES: ' officer , Raider +,TRIAL',
+      GUILD_CLOUD_LIVE_VIEWER_ROLES: 'raider+',
+      GUILD_CLOUD_COACH_OFFICER_ROLES: '@everyone',
+      GUILD_CLOUD_RECRUIT_ROLES: 'Offcer',
+    },
+    discord,
+  );
+  assert.deepEqual(lines, [
+    '[server] Role "Raider +" in GUILD_CLOUD_DISCORD_ALLOWED_ROLES matches no Discord role (roles: Officer, Raider+, Trial)',
+    '[server] Role "Offcer" in GUILD_CLOUD_RECRUIT_ROLES matches no Discord role (roles: Officer, Raider+, Trial)',
+  ]);
+});
+
+test('unset role settings are checked against their defaults and say so', () => {
+  assert.deepEqual(unmatchedRoleWarnings({}, ['Officer', 'Raider+']), []);
+  const lines = unmatchedRoleWarnings({}, ['Officer', 'Raider']);
+  assert.deepEqual(lines, [
+    '[server] Role "Raider+" in GUILD_CLOUD_LIVE_VIEWER_ROLES (default) matches no Discord role (roles: Officer, Raider)',
+  ]);
+  // Set to empty on purpose: nothing to check. Editors follow viewers when unset.
+  assert.deepEqual(unmatchedRoleWarnings({ GUILD_CLOUD_LIVE_VIEWER_ROLES: '', GUILD_CLOUD_COACH_OFFICER_ROLES: '', GUILD_CLOUD_RECRUIT_ROLES: '' }, []), []);
+  assert.equal(unmatchedRoleWarnings({ GUILD_CLOUD_PULLDESK_EDITOR_ROLES: 'Nope' }, ['Officer', 'Raider+']).length, 1);
 });

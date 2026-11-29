@@ -18,7 +18,7 @@ import { createWclClient } from './recruit-clients.mjs';
 import { createCoach } from './coach.mjs';
 import { createWatcher } from './watcher.mjs';
 import { createRecruit, SESSION_COOKIE } from './recruit.mjs';
-import { createPermissions } from './permissions.mjs';
+import { createPermissions, unmatchedRoleWarnings } from './permissions.mjs';
 import { matchRoute, deniedMessage } from './routes.mjs';
 import { createBugReport } from './bug-report.mjs';
 import {
@@ -2307,6 +2307,29 @@ const requestHandler = async (req, res) => {
   return text(res, 404, 'Not found');
 };
 
+// ---- Role names in .env ---------------------------------------------------------
+// A role name that matches nothing in Discord (a typo) locks people out
+// without any error, so say so once at start-up. Not part of /health.
+const warnUnmatchedRoles = async () => {
+  if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID) return;
+  try {
+    const roles = await Promise.race([
+      discordJson(`${DISCORD_API}/guilds/${encodeURIComponent(DISCORD_GUILD_ID)}/roles`, {
+        headers: { Authorization: `Bot ${DISCORD_BOT_TOKEN}` },
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 10000).unref()),
+    ]);
+    if (!Array.isArray(roles)) throw new Error('unexpected answer');
+    const names = roles
+      .slice()
+      .sort((a, b) => (b.position || 0) - (a.position || 0))
+      .map((role) => String(role.name || ''));
+    for (const line of unmatchedRoleWarnings(process.env, names)) console.warn(line);
+  } catch (error) {
+    console.warn(`[server] Could not check the configured role names against Discord: ${error?.message || error}`);
+  }
+};
+
 // ---- Daily clean-up -----------------------------------------------------------
 // The server's data should stop only growing: old pull logs go even when
 // nobody uploads a pull, share links to deleted recordings and their preview
@@ -2402,6 +2425,9 @@ const main = async () => {
     console.log(`[guild-cloud] Playback via Worker: ${WORKER_URL || '(not set!)'}`);
     console.log(`[guild-cloud] Guild: ${GUILD}`);
     scheduleCleanup();
+    // After the server is up, and never awaited: a Discord problem can't
+    // hold up or stop start-up.
+    warnUnmatchedRoles();
   });
 };
 

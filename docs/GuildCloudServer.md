@@ -139,7 +139,9 @@ Forty server, choose **Copy Server ID**, and use that value for
 through Discord's server API. The comma-separated allowed role names are case-
 insensitive; a user must have at least one of them to sign in. Keep the bot
 token private and ensure the bot is in the Room Forty server with permission to
-read members and roles.
+read members and roles. At start-up the server also logs one line for every role
+name in the `.env` role settings that matches no Discord role (a typo such as
+`Raider +`), after it is listening, so it never delays start-up.
 
 ## 3. Configure the router
 
