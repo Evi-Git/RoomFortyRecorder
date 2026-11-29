@@ -25,7 +25,12 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      # No token left in .git/config: npm packages run during install and
+      # build, and a write token there could make a matching checksum list.
+      # Only the draft step gets the token, through GH_TOKEN.
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Setup Node JS
         uses: actions/setup-node@v6

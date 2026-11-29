@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **Needs the guild server update (`update-server.cmd`)** to install the new updater. This first update is still done by the old one; every update after it is checked. Nothing changes in the app itself.
 ### Changed
 - **The guild server updater checks every file before installing it.** Each release now carries a checksum list made by the Release workflow. The updater (including the daily 06:00 task, which runs as SYSTEM) refuses a release if the list is missing or wasn't uploaded by the workflow, if the release's tag was moved to another commit, or if any downloaded file doesn't match. It downloads from the release's exact commit instead of the tag name. A refused update changes nothing and says why in `update-server.log`.
+- **The daily server update never goes back to an older release on its own**, even if an older release gets marked "latest" by mistake. `update-server.ps1 -Tag vX.Y.Z` still installs an older one on purpose.
+- **The release build keeps its GitHub write token away from the npm install and build steps**, and the test and build workflows only get read access.
 - **The updater warns if other accounts on the server PC can change the server's files.** Those files run with full rights, so it prints a one-line command that lets only administrators change them.
 ### Fixed
 - **Re-running the Release workflow for an existing draft now moves the draft to the newest commit.** Before, the installer was rebuilt from the new commit but the tag (and the server files) would still have been made at the commit from the first run.

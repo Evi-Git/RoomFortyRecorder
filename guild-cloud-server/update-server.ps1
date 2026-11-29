@@ -25,6 +25,12 @@
   Register a daily scheduled task ("RoomFortyRecorder Server Update") that
   runs this script at -DailyAt (default 06:00) and exits.
 
+.PARAMETER Tag
+  Install this release (for example v1.9.170) instead of the latest one,
+  even if it is older. Only releases with a checksum list (v1.9.170 and
+  later) can be installed. The daily task installs the latest release again
+  on its next run, so disable it first if you mean to stay on this one.
+
 .PARAMETER Force
   Reinstall even if the server is already on the latest release.
 #>
@@ -193,6 +199,11 @@ function Write-LooseAccessWarning {
   Write-Log ('Other accounts on this PC can change files that run with full rights: ' + ($loose -join '; ') + '.') 'Yellow'
   Write-Log '  To let only administrators and SYSTEM change this folder (everyone else can still read it), run once in an administrator PowerShell:' 'Yellow'
   Write-Log ("  icacls `"$ServerDir`" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX'") 'Yellow'
+  $envPath = Join-Path $ServerDir '.env'
+  if (Test-Path -LiteralPath $envPath) {
+    Write-Log '  and, so only administrators can read the secrets in .env:' 'Yellow'
+    Write-Log ("  icacls `"$envPath`" /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F'") 'Yellow'
+  }
 }
 
 function Get-NodePath {
@@ -349,6 +360,8 @@ if ($InstallDaily) {
 }
 
 # ---- Find the release ---------------------------------------------------------
+# -Tag picks a release on purpose (also an older one); otherwise only newer.
+$PinnedTag = [bool]$Tag
 try {
   if ($Tag) {
     if ($Tag -notmatch $TagPattern) { throw "'$Tag' is not a release tag like v1.9.170." }
@@ -370,6 +383,14 @@ if (Test-Path $VersionFile) { $current = (Get-Content $VersionFile -Raw).Trim() 
 
 if ($current -eq $Tag -and -not $Force) {
   Write-Log "Server is already on $Tag. Nothing to do." 'Green'
+  Finish 0
+}
+
+# The release marked "latest" can be an older one (Set as latest ticked by
+# mistake). The daily task must not roll the server back on its own.
+if (-not $PinnedTag -and -not $Force -and $current -match $TagPattern -and
+    ([version]$Tag.TrimStart('vV') -lt [version]$current.TrimStart('vV'))) {
+  Write-Log "The latest release ($Tag) is older than this server ($current). Not going back; use -Tag $Tag to do that on purpose." 'Yellow'
   Finish 0
 }
 
@@ -414,7 +435,7 @@ try {
 
   foreach ($file in $files) {
     # Plain file names only, and never the secrets file.
-    if ($file -notmatch '^[A-Za-z0-9._-]+$' -or $file -eq '.env') {
+    if ($file -notmatch '^[A-Za-z0-9._-]+$' -or $file -eq '.env' -or $file -eq '.' -or $file -eq '..') {
       throw "Refusing to install '$file' from server-files.txt."
     }
   }

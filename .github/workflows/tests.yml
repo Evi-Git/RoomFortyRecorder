@@ -12,6 +12,10 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+# Read-only token: these jobs run npm packages and never write to the repo.
+permissions:
+  contents: read
+
 jobs:
   tests:
     runs-on: ubuntu-latest

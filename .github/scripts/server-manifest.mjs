@@ -12,7 +12,8 @@
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const MANIFEST_NAME = 'server-files.sha256';
 
@@ -75,7 +76,10 @@ function main() {
   console.log(`Wrote ${out}: ${files.length} server files at ${commit.slice(0, 7)} for v${app.version}.`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const invoked =
+  process.argv[1] &&
+  path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+if (invoked) {
   try {
     main();
   } catch (error) {

@@ -31,7 +31,11 @@ changelog line for each change. (The Claude workflow for this is in
    `RoomFortyRecorder-Setup<version>.exe`. Install it over your current copy
    (don't uninstall first) and check sign-in, playback and one upload.
 5. **Publish.** Edit the draft and click **Publish release**. Raiders get
-   the prompt the next time their app starts, or within 24 hours.
+   the prompt the next time their app starts, or within 24 hours. Don't
+   change the draft's target branch in the form: the tag is made at publish,
+   at the commit the draft was built from, and the guild server updater
+   refuses the release if the tag points anywhere else (its
+   `server-files.sha256` names that commit).
 
 Release Thursday-Sunday. A broken build that goes out Monday afternoon
 lands right before raid.

@@ -416,7 +416,15 @@ Windows asks for administrator rights. It:
    running), it puts the old files back and restarts that version.
 
 `.env` is never touched. If a release adds settings, the updater lists the new
-names from `.env.example` at the end.
+names from `.env.example` at the end. If the server is already on the latest
+release it says so and does nothing, and it never goes back to an older
+release on its own (if an older one is marked "latest" by mistake, it says so
+and stops). A log is kept in `update-server.log`.
+
+To install a particular release, also an older one, run
+`.\update-server.ps1 -Tag v1.9.170` in an administrator PowerShell. The daily
+task installs the latest release again on its next run, so disable it first if
+you mean to stay there.
 
 Releases before v1.9.170 have no checksum list, so `-Tag` can't install one of
 those; to go back that far, copy the files from a folder in `backup\`. The
@@ -425,17 +433,19 @@ first update to v1.9.170 is still done by the older updater already on the PC
 
 The checks stop a moved tag, a changed or cut-off download, or a file added to
 a release by hand. They don't protect against someone who controls the GitHub
-account itself, since that person could also run the Release workflow; keep
-two-factor sign-in on that account.
+account itself, or code that runs in this repository's workflows with write
+access, since either could run the Release workflow; keep two-factor sign-in
+on that account. The Release workflow keeps its write token away from the
+npm install and build steps, and the other workflows only get read access.
 
 After an update (and after `-InstallDaily`), the updater also checks who can
 change the server folder. The daily task runs this script as SYSTEM and the
 Node task runs with highest privileges, so if other accounts on the PC (Users,
 Authenticated Users, Everyone) can change the folder, the script, `server.mjs`
 or `node_modules`, it prints a warning with an `icacls` command that leaves
-change rights to administrators and SYSTEM only. The server still runs after
-that, because both tasks run as an administrator. If the server is already on the latest
-release it says so and does nothing. A log is kept in `update-server.log`.
+change rights to administrators and SYSTEM only (others can still read the
+folder), and a second one that lets only administrators read `.env`. The
+server still runs after that, because both tasks run as an administrator.
 
 **Update automatically:** run this once in an administrator PowerShell in the
 server folder:
