@@ -288,6 +288,57 @@ In **Settings → Cloud**:
 A successful Discord sign-in confirms that the server login works. No Tailscale
 installation or invitation is required.
 
+## Live streaming and MediaMTX
+
+Live streams run through MediaMTX on the server PC. MediaMTX does not know
+who anyone is: for every publish and every watch it calls this server
+(`POST /internal/mediamtx-auth`, local requests only) and plays the stream only
+if the answer is 200. Set this in `mediamtx.yml`:
+
+```yaml
+authMethod: http
+authHTTPAddress: http://127.0.0.1:8787/internal/mediamtx-auth # your server's port
+```
+
+The call carries the viewer's IP address as MediaMTX sees it, and the server
+allows a watch (`read` or `playback`) for one of these reasons, checked in this
+order:
+
+1. **Home network.** The viewer's address is a private LAN address (`10.x`,
+   `172.16-31.x`, `192.168.x`). Set `GUILD_CLOUD_LIVE_HOME_NETWORK=off` in the
+   `.env` to turn this shortcut off; everyone then needs one of the next two.
+2. **Discord session** with a live viewer role (`GUILD_CLOUD_LIVE_VIEWER_ROLES`,
+   or the Admin page).
+3. **Viewer password** (`viewer` / `GUILD_CLOUD_LIVE_VIEWER_PASSWORD`).
+
+Loopback (`127.0.0.1`, `::1`) never counts as the home network. A viewer on the
+server PC itself signs in like everyone else (the app's session or the viewer
+password).
+
+**Put every proxy in front of MediaMTX in its trusted-proxy list.** When
+`live.<your domain>` goes through Cloudflare to Caddy on the server PC, and
+Caddy hands the WebRTC (WHEP) request to MediaMTX on the same PC, MediaMTX
+sees Caddy's address (`127.0.0.1`), not the viewer's. Tell MediaMTX to believe
+the `X-Forwarded-For` header from that proxy, so it reports the real viewer
+address:
+
+```yaml
+webrtcTrustedProxies: ['127.0.0.1']
+hlsTrustedProxies: ['127.0.0.1'] # only if you serve HLS through the proxy
+```
+
+(`webrtcTrustedProxies` and `hlsTrustedProxies` are MediaMTX options: "IPs or
+CIDRs of proxies placed before the WebRTC / HLS server". Restart MediaMTX after
+changing them.) Without them a remote viewer is reported as `127.0.0.1`. This
+server refuses to treat that as the home network, so such a viewer must log in;
+with them set, LAN viewers show their real LAN address and are let in by rule 1.
+
+**Check what is happening in the server log.** Each allowed watch writes one
+line saying why, for example `[live] Allowed read rf/Name from 192.168.1.5: home
+network`; refusals say `Denied`. Tokens and passwords are never logged. If you
+see a remote viewer allowed as `home network` from an address you don't
+recognise, set `GUILD_CLOUD_LIVE_HOME_NETWORK=off`.
+
 ## Share links and likes
 
 The player’s link button is enabled for cloud videos and clips. It copies a
