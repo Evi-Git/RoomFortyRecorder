@@ -25,7 +25,12 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      # No token left in .git/config: npm packages run during install and
+      # build, and a write token there could make a matching checksum list.
+      # Only the draft step gets the token, through GH_TOKEN.
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Setup Node JS
         uses: actions/setup-node@v6
@@ -56,6 +61,13 @@ jobs:
         shell: bash
         run: bash .github/scripts/run-logged.sh "Package" npx electron-builder build --win --publish never
 
+      # The guild server updater (update-server.ps1) checks every file it
+      # downloads against this list before installing anything, and only
+      # trusts it when GitHub Actions uploaded it.
+      - name: Server files checksum list
+        shell: bash
+        run: node .github/scripts/server-manifest.mjs release/build/server-files.sha256
+
       - name: Create the draft release with the installer
         shell: bash
         env:
@@ -64,7 +76,8 @@ jobs:
           version=$(node -p "require('./release/app/package.json').version")
           tag="v$version"
           exe="release/build/RoomFortyToolkit-Setup${version}.exe"
-          for f in "$exe" "$exe.blockmap" release/build/latest.yml; do
+          sums=release/build/server-files.sha256
+          for f in "$exe" "$exe.blockmap" release/build/latest.yml "$sums"; do
             if [ ! -f "$f" ]; then
               echo "::error::Missing $f after packaging."
               exit 1
@@ -76,13 +89,17 @@ jobs:
             exit 1
           elif [ "$existing" = "true" ]; then
             echo "Updating the existing draft for $tag"
-            gh release upload "$tag" "$exe" "$exe.blockmap" release/build/latest.yml --clobber -R "${{ github.repository }}"
+            # The draft's tag is only made when it is published, at the draft's
+            # target. Point it at this build, or the tag (and the server files
+            # the updater fetches from it) would be an older commit.
+            gh release edit "$tag" --target "${{ github.sha }}" -R "${{ github.repository }}"
+            gh release upload "$tag" "$exe" "$exe.blockmap" release/build/latest.yml "$sums" --clobber -R "${{ github.repository }}"
           else
-            gh release create "$tag" "$exe" "$exe.blockmap" release/build/latest.yml \
+            gh release create "$tag" "$exe" "$exe.blockmap" release/build/latest.yml "$sums" \
               --draft --title "$version" --target "${{ github.sha }}" \
               --notes "Room Forty Toolkit $version. See CHANGELOG.md." -R "${{ github.repository }}"
           fi
-          echo "Draft $tag is ready with the installer, blockmap and latest.yml."
+          echo "Draft $tag is ready with the installer, blockmap, latest.yml and the server checksum list."
 
       # Keeps a copy on the workflow run too, in case the upload step misbehaves.
       - name: Save installer as a workflow artifact
@@ -93,4 +110,5 @@ jobs:
             release/build/*.exe
             release/build/*.blockmap
             release/build/latest.yml
+            release/build/server-files.sha256
           retention-days: 14

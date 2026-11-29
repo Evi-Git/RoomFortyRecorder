@@ -5,8 +5,12 @@
 .DESCRIPTION
   1. Finds the latest *published* RoomFortyRecorder release on GitHub. Drafts
      are ignored, so publishing a release is what approves a server update.
-  2. Downloads the files listed in server-files.txt from that release's tag
-     into a staging folder and checks each .mjs file with `node --check`.
+  2. Reads the release's checksum list (server-files.sha256, which only the
+     Release workflow uploads), checks that the release's tag points at the
+     commit the list was made from, downloads the files listed in
+     server-files.txt from that commit into a staging folder, and refuses to
+     go on unless every file matches its SHA-256. Each .mjs file is also
+     checked with `node --check`.
   3. Backs up the current files, stops the Node scheduled task, copies the
      new files in and starts the task again.
   4. Waits for /health. If the server doesn't come back, it restores the
@@ -20,6 +24,12 @@
 .PARAMETER InstallDaily
   Register a daily scheduled task ("RoomFortyRecorder Server Update") that
   runs this script at -DailyAt (default 06:00) and exits.
+
+.PARAMETER Tag
+  Install this release (for example v1.9.170) instead of the latest one,
+  even if it is older. Only releases with a checksum list (v1.9.170 and
+  later) can be installed. The daily task installs the latest release again
+  on its next run, so disable it first if you mean to stay on this one.
 
 .PARAMETER Force
   Reinstall even if the server is already on the latest release.
@@ -94,12 +104,106 @@ function Test-Admin {
   return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-function Get-Text([string]$Url) {
+function Get-Text([string]$Url, [string]$Accept = '') {
   $headers = @{ 'User-Agent' = 'RoomFortyRecorder-server-updater' }
+  if ($Accept) { $headers['Accept'] = $Accept }
   $content = (Invoke-WebRequest -Uri $Url -Headers $headers -UseBasicParsing -TimeoutSec 30).Content
   # Some responses come back as bytes depending on content type and version.
   if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
   return [string]$content
+}
+
+function Get-Json([string]$Url) {
+  return (Get-Text $Url | ConvertFrom-Json)
+}
+
+# The release's checksum list, and who may have uploaded it: the Release
+# workflow's GITHUB_TOKEN. Someone uploading a file by hand shows up as
+# themselves, so a hand-made list is refused.
+$ManifestName = 'server-files.sha256'
+$TrustedUploader = 'github-actions[bot]'
+$TagPattern = '^v\d+\.\d+\.\d+$'
+
+# The commit a tag points at (following an annotated tag to its commit).
+function Get-TagCommit([string]$TagName) {
+  $ref = Get-Json "$ApiBase/repos/$Repo/git/ref/tags/$TagName"
+  if ($ref -is [array]) { throw "Tag $TagName matched more than one ref." }
+  $object = $ref.object
+  $hops = 0
+  while ($object -and $object.type -eq 'tag' -and $hops -lt 5) {
+    $object = (Get-Json "$ApiBase/repos/$Repo/git/tags/$($object.sha)").object
+    $hops++
+  }
+  if (-not $object -or $object.type -ne 'commit' -or [string]$object.sha -notmatch '^[0-9a-fA-F]{40}$') {
+    throw "Tag $TagName does not point at a commit."
+  }
+  return ([string]$object.sha).ToLowerInvariant()
+}
+
+# Reads server-files.sha256: "version vX.Y.Z", "commit <sha>" and one
+# "sha256 <hash> <file>" line per file. Anything else is refused.
+function Read-Manifest([string]$Text) {
+  $result = @{ Version = ''; Commit = ''; Files = [ordered]@{} }
+  foreach ($raw in ($Text -split "`r?`n")) {
+    $line = $raw.Trim()
+    if (-not $line -or $line.StartsWith('#')) { continue }
+    $parts = @($line -split ' ')
+    if ($parts.Count -eq 2 -and $parts[0] -ceq 'version') {
+      $result.Version = $parts[1]
+    } elseif ($parts.Count -eq 2 -and $parts[0] -ceq 'commit' -and $parts[1] -cmatch '^[0-9a-f]{40}$') {
+      $result.Commit = $parts[1]
+    } elseif ($parts.Count -eq 3 -and $parts[0] -ceq 'sha256' -and $parts[1] -cmatch '^[0-9a-f]{64}$') {
+      if ($result.Files.Contains($parts[2])) { throw "$ManifestName lists $($parts[2]) twice." }
+      $result.Files[$parts[2]] = $parts[1]
+    } else {
+      throw "$ManifestName has a line the updater doesn't understand: '$line'"
+    }
+  }
+  if (-not $result.Commit) { throw "$ManifestName names no commit." }
+  if ($result.Files.Count -eq 0) { throw "$ManifestName lists no files." }
+  return $result
+}
+
+# Accounts other than administrators and SYSTEM that can change what runs with
+# full rights here: this folder, this script (the daily task runs it as
+# SYSTEM), server.mjs and node_modules (the Node task runs with highest
+# privileges). Returns "<account> on <path>" for each one found.
+function Get-LooseWriteAccess {
+  if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { return @() }
+  # Everyone, Authenticated Users, Users, INTERACTIVE
+  $looseSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4')
+  $writeRights = [int]([Security.AccessControl.FileSystemRights]'WriteData, AppendData, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership')
+  $writeRights = $writeRights -bor 0x40000000 -bor 0x10000000  # GENERIC_WRITE, GENERIC_ALL
+  $found = @()
+  $paths = @($ServerDir, $ScriptPath, (Join-Path $ServerDir 'server.mjs'), (Join-Path $ServerDir 'node_modules'))
+  foreach ($path in $paths) {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { continue }
+    try { $acl = Get-Acl -LiteralPath $path } catch { continue }
+    foreach ($rule in $acl.Access) {
+      if ($rule.AccessControlType -ne 'Allow') { continue }
+      if (($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+      try { $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { continue }
+      if ($looseSids -notcontains $sid) { continue }
+      if (([int]$rule.FileSystemRights -band $writeRights) -ne 0) {
+        $found += "$($rule.IdentityReference.Value) on $path"
+        break
+      }
+    }
+  }
+  return $found
+}
+
+function Write-LooseAccessWarning {
+  try { $loose = @(Get-LooseWriteAccess) } catch { return }
+  if ($loose.Count -eq 0) { return }
+  Write-Log ('Other accounts on this PC can change files that run with full rights: ' + ($loose -join '; ') + '.') 'Yellow'
+  Write-Log '  To let only administrators and SYSTEM change this folder (everyone else can still read it), run once in an administrator PowerShell:' 'Yellow'
+  Write-Log ("  icacls `"$ServerDir`" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX'") 'Yellow'
+  $envPath = Join-Path $ServerDir '.env'
+  if (Test-Path -LiteralPath $envPath) {
+    Write-Log '  and, so only administrators can read the secrets in .env:' 'Yellow'
+    Write-Log ("  icacls `"$envPath`" /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F'") 'Yellow'
+  }
 }
 
 function Get-NodePath {
@@ -251,16 +355,24 @@ if ($InstallDaily) {
     -Principal $principal -Settings $settings -Force | Out-Null
   Write-Log "Daily update task installed: '$UpdateTaskName' at $DailyAt. It only installs releases you have published." 'Green'
   Write-Log "To remove it: Unregister-ScheduledTask -TaskName '$UpdateTaskName'"
+  Write-LooseAccessWarning
   Finish 0
 }
 
 # ---- Find the release ---------------------------------------------------------
+# -Tag picks a release on purpose (also an older one); otherwise only newer.
+$PinnedTag = [bool]$Tag
 try {
-  if (-not $Tag) {
-    $release = Get-Text "$ApiBase/repos/$Repo/releases/latest" | ConvertFrom-Json
-    $Tag = $release.tag_name
+  if ($Tag) {
+    if ($Tag -notmatch $TagPattern) { throw "'$Tag' is not a release tag like v1.9.170." }
+    $release = Get-Json "$ApiBase/repos/$Repo/releases/tags/$Tag"
+  } else {
+    $release = Get-Json "$ApiBase/repos/$Repo/releases/latest"
   }
+  $Tag = [string]$release.tag_name
   if (-not $Tag) { throw 'No published release found.' }
+  if ($Tag -notmatch $TagPattern) { throw "The release's tag '$Tag' is not like v1.9.170." }
+  if ($release.draft -eq $true) { throw "$Tag is still a draft. Publish it first." }
 } catch {
   Write-Log "Could not find the latest release: $($_.Exception.Message)" 'Red'
   Finish 1
@@ -274,6 +386,14 @@ if ($current -eq $Tag -and -not $Force) {
   Finish 0
 }
 
+# The release marked "latest" can be an older one (Set as latest ticked by
+# mistake). The daily task must not roll the server back on its own.
+if (-not $PinnedTag -and -not $Force -and $current -match $TagPattern -and
+    ([version]($Tag.TrimStart('vV')) -lt [version]($current.TrimStart('vV')))) {
+  Write-Log "The latest release ($Tag) is older than this server ($current). Not going back; use -Tag $Tag to do that on purpose." 'Yellow'
+  Finish 0
+}
+
 $fromLabel = $current
 if (-not $fromLabel) { $fromLabel = 'unknown version' }
 Write-Log "Updating server from $fromLabel to $Tag..." 'Cyan'
@@ -284,7 +404,28 @@ if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 New-Item -ItemType Directory -Path $staging | Out-Null
 
 try {
-  $base = "$RawBase/$Repo/$Tag/guild-cloud-server"
+  # The checksum list must be on the release and come from the Release workflow.
+  $assets = @($release.assets | Where-Object { $_.name -eq $ManifestName })
+  if ($assets.Count -ne 1) {
+    throw "$Tag has no $ManifestName, so its files can't be checked (releases before v1.9.170 don't have one). To go back to an older version, copy its files from a folder in backup\."
+  }
+  $asset = $assets[0]
+  if ([string]$asset.uploader.login -ne $TrustedUploader) {
+    throw "$ManifestName on $Tag was uploaded by '$($asset.uploader.login)', not by the Release workflow."
+  }
+  if ([string]$asset.state -ne 'uploaded' -or [string]$asset.id -notmatch '^\d+$') {
+    throw "$ManifestName on $Tag is not a finished upload."
+  }
+  $sums = Read-Manifest (Get-Text "$ApiBase/repos/$Repo/releases/assets/$($asset.id)" 'application/octet-stream')
+  if ($sums.Version -cne $Tag) { throw "$ManifestName is for '$($sums.Version)', not $Tag." }
+
+  # Download from the commit itself, not the tag name: a commit can't change.
+  $commit = Get-TagCommit $Tag
+  if ($commit -ne $sums.Commit) {
+    throw "Tag $Tag points at commit $($commit.Substring(0, 7)), but $ManifestName was made for $($sums.Commit.Substring(0, 7))."
+  }
+
+  $base = "$RawBase/$Repo/$commit/guild-cloud-server"
   $manifest = Get-Text "$base/server-files.txt"
   $files = @(
     $manifest -split "`r?`n" |
@@ -294,18 +435,26 @@ try {
 
   foreach ($file in $files) {
     # Plain file names only, and never the secrets file.
-    if ($file -notmatch '^[A-Za-z0-9._-]+$' -or $file -eq '.env') {
+    if ($file -notmatch '^[A-Za-z0-9._-]+$' -or $file -eq '.env' -or $file -eq '.' -or $file -eq '..') {
       throw "Refusing to install '$file' from server-files.txt."
     }
   }
   if ($files.Count -eq 0) { throw 'server-files.txt is empty.' }
+  $listed = @($files | Sort-Object) -join '|'
+  $hashed = @($sums.Files.Keys | Sort-Object) -join '|'
+  if ($listed -cne $hashed) { throw "server-files.txt and $ManifestName don't name the same files." }
 
   foreach ($file in $files) {
     $target = Join-Path $staging $file
     $headers = @{ 'User-Agent' = 'RoomFortyRecorder-server-updater' }
     Invoke-WebRequest -Uri "$base/$file" -Headers $headers -UseBasicParsing -TimeoutSec 60 -OutFile $target
+    $actual = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+    if ($actual -ine $sums.Files[$file]) {
+      throw "$file does not match $ManifestName (expected $($sums.Files[$file]), got $($actual.ToLowerInvariant()))."
+    }
     Write-Log "  downloaded $file"
   }
+  Write-Log "  all $($files.Count) files match the release's checksum list (commit $($commit.Substring(0, 7)))" 'Green'
 
   $node = Get-NodePath
   foreach ($file in ($files | Where-Object { $_ -like '*.mjs' })) {
@@ -314,7 +463,7 @@ try {
   }
   Write-Log '  files check out' 'Green'
 } catch {
-  Write-Log "Download failed, nothing changed: $($_.Exception.Message)" 'Red'
+  Write-Log "Download or check failed, nothing changed: $($_.Exception.Message)" 'Red'
   Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
   Finish 1
 }
@@ -385,6 +534,7 @@ if (-not $NoRestart) {
 }
 
 Write-Log "Server updated to $Tag." 'Green'
+Write-LooseAccessWarning
 
 # ---- Housekeeping ----------------------------------------------------------------
 $backupRoot = Join-Path $ServerDir 'backup'

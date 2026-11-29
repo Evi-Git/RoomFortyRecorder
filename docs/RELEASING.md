@@ -19,16 +19,23 @@ changelog line for each change. (The Claude workflow for this is in
 2. **Add a changelog entry** at the top of `CHANGELOG.md`.
 3. **Build it.** On GitHub, go to **Actions -> Release -> Run workflow**. It
    takes roughly 10-20 minutes. At the very end it creates a **draft**
-   release called `v<version>` with three files attached: the installer,
-   its `.blockmap` and `latest.yml`. Publish only a draft that shows all
-   three; without `latest.yml` installed apps can't update.
+   release called `v<version>` with four files attached: the installer,
+   its `.blockmap`, `latest.yml` and `server-files.sha256`. Publish only a
+   draft that shows all four; without `latest.yml` installed apps can't
+   update, and without `server-files.sha256` the guild server updater
+   refuses the release. Don't upload or replace files on a release by hand:
+   the server updater only trusts a checksum list that the workflow uploaded.
    - If the run fails at "Pre-flight checks", the error message says what
      to fix (usually the version wasn't bumped).
 4. **Test the draft.** On the **Releases** page, open the draft and download
    `RoomFortyRecorder-Setup<version>.exe`. Install it over your current copy
    (don't uninstall first) and check sign-in, playback and one upload.
 5. **Publish.** Edit the draft and click **Publish release**. Raiders get
-   the prompt the next time their app starts, or within 24 hours.
+   the prompt the next time their app starts, or within 24 hours. Don't
+   change the draft's target branch in the form: the tag is made at publish,
+   at the commit the draft was built from, and the guild server updater
+   refuses the release if the tag points anywhere else (its
+   `server-files.sha256` names that commit).
 
 Release Thursday-Sunday. A broken build that goes out Monday afternoon
 lands right before raid.

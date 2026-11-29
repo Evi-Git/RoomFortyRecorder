@@ -399,9 +399,15 @@ as well as for the app.
 **Update by hand:** double-click `update-server.cmd` and choose **Yes** when
 Windows asks for administrator rights. It:
 
-1. finds the latest published release and downloads the files listed in
-   `server-files.txt` from it,
-2. checks every `.mjs` file with `node --check`,
+1. finds the latest published release and reads its `server-files.sha256`,
+   a list of every server file's SHA-256 that the Release workflow makes and
+   attaches. It refuses the release if that list is missing or was uploaded
+   by anyone other than the workflow (`github-actions[bot]`), or if the
+   release's tag doesn't point at the commit the list was made from,
+2. downloads the files listed in `server-files.txt` from that commit (not
+   from the tag name, which could be moved later) and refuses to install
+   anything unless every file matches the list; then checks every `.mjs`
+   file with `node --check`,
 3. backs up the current files to `backup\<date>-<version>\` (keeps 5),
 4. stops the `RoomFortyRecorder Guild Cloud` task, copies the files in and
    starts it again,
@@ -411,7 +417,35 @@ Windows asks for administrator rights. It:
 
 `.env` is never touched. If a release adds settings, the updater lists the new
 names from `.env.example` at the end. If the server is already on the latest
-release it says so and does nothing. A log is kept in `update-server.log`.
+release it says so and does nothing, and it never goes back to an older
+release on its own (if an older one is marked "latest" by mistake, it says so
+and stops). A log is kept in `update-server.log`.
+
+To install a particular release, also an older one, run
+`.\update-server.ps1 -Tag v1.9.170` in an administrator PowerShell. The daily
+task installs the latest release again on its next run, so disable it first if
+you mean to stay there.
+
+Releases before v1.9.170 have no checksum list, so `-Tag` can't install one of
+those; to go back that far, copy the files from a folder in `backup\`. The
+first update to v1.9.170 is still done by the older updater already on the PC
+(it installs the new one); every update after that is checked.
+
+The checks stop a moved tag, a changed or cut-off download, or a file added to
+a release by hand. They don't protect against someone who controls the GitHub
+account itself, or code that runs in this repository's workflows with write
+access, since either could run the Release workflow; keep two-factor sign-in
+on that account. The Release workflow keeps its write token away from the
+npm install and build steps, and the other workflows only get read access.
+
+After an update (and after `-InstallDaily`), the updater also checks who can
+change the server folder. The daily task runs this script as SYSTEM and the
+Node task runs with highest privileges, so if other accounts on the PC (Users,
+Authenticated Users, Everyone) can change the folder, the script, `server.mjs`
+or `node_modules`, it prints a warning with an `icacls` command that leaves
+change rights to administrators and SYSTEM only (others can still read the
+folder), and a second one that lets only administrators read `.env`. The
+server still runs after that, because both tasks run as an administrator.
 
 **Update automatically:** run this once in an administrator PowerShell in the
 server folder:
