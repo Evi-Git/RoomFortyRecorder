@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.176] - Unreleased
+No guild server update needed.
+### Fixed
+- **Cooldown plan shows the spell's name for missed assignments.** A spell nobody cast in the pull has no name in the log, so the row showed "Spell 383013"; it now looks the name up (e.g. Poison Cleansing Totem) and still opens Wowhead when clicked.
+- **"Who was missing something" is only green when nobody was.** One raider missing out of 20 showed in green and read as fine; any missing raider now shows amber (~) or, past a quarter of the raid, red (!). Nobody missing shows "✓ None".
+- **Changelog:** the 1.9.173 note on Top logs clean-up now says it also runs a few minutes after the server starts, not only after each daily crawl (as `docs/TopLogs.md` already said).
+
 ## [1.9.175] - Unreleased
 **Needs the guild server update (`update-server.cmd`)** for the Top logs boss check. The app still works with the older server until then.
 ### Changed
@@ -26,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.9.173] - Unreleased
 **Needs the guild server update (`update-server.cmd`)** for the Top logs limits, the recruiting and live-streaming fixes and log retention. The app still works with the older server until then.
 ### Changed
-- **Top logs can't be run dry by one raider, and its storage stays small.** Each raider can start up to 150 new Warcraft Logs fetches an hour (about 6 specs; Race me counts as 4); officers aren't limited, and rows already fetched never count. Rows past the limit, the progress line and Time trial's Race me say "Your hourly Top logs limit is used up; more at …". Top logs tracks that aren't in today's rankings and haven't been used for 30 days are cleaned up after each daily crawl, and the server's memory use for Top logs is capped. Settings: `GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES`, `GUILD_CLOUD_TOPLOGS_TRACK_DAYS` (see `docs/TopLogs.md`).
+- **Top logs can't be run dry by one raider, and its storage stays small.** Each raider can start up to 150 new Warcraft Logs fetches an hour (about 6 specs; Race me counts as 4); officers aren't limited, and rows already fetched never count. Rows past the limit, the progress line and Time trial's Race me say "Your hourly Top logs limit is used up; more at …". Top logs tracks that aren't in today's rankings and haven't been used for 30 days are cleaned up after each daily crawl and a few minutes after each server start, and the server's memory use for Top logs is capped. Settings: `GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES`, `GUILD_CLOUD_TOPLOGS_TRACK_DAYS` (see `docs/TopLogs.md`).
 - **Pull logs are kept for 30 days from when they arrive**, not from the pull's own date. A log uploaded today for an old pull (a manual upload, a late backfill, refreshed meters) used to be deleted at the next clean-up. Pulls stored before this update still count from their own date.
 ### Fixed
 - **Live streams: remote viewers can no longer get in as "home network".** A viewer coming through the server PC's web proxy looked like the PC itself and could watch without signing in. Now only real home-network addresses (192.168.x, 10.x, 172.16–31.x) skip sign-in, and `GUILD_CLOUD_LIVE_HOME_NETWORK=off` turns that off. The server log says why each viewer was let in, and the server guide explains MediaMTX's `webrtcTrustedProxies`. Watch live in the app always signs in, so it's unaffected; someone watching in a browser from outside needs the viewer password.
