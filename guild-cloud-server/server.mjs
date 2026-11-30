@@ -21,6 +21,9 @@ import { createRecruit, SESSION_COOKIE } from './recruit.mjs';
 import { createPermissions, unmatchedRoleWarnings } from './permissions.mjs';
 import { matchRoute, deniedMessage } from './routes.mjs';
 import { createBugReport } from './bug-report.mjs';
+import { createLiveHub } from './live.mjs';
+import { createCollab } from './collab.mjs';
+import { createAudit } from './audit.mjs';
 import {
   logUnhandledRejections,
   secretProblem,
@@ -521,6 +524,39 @@ const permissions = createPermissions({
       .map((role) => ({ id: role.id, name: role.name, position: role.position, color: role.color || 0 }));
   },
 });
+
+// ---- Live updates, shared documents, audit log (live.mjs, collab.mjs, audit.mjs)
+// The event stream is a long-lived GET: requestTimeout only covers receiving
+// the request, and live.mjs clears the socket timeout, so no server timeout
+// cuts it. Streams are re-checked against Discord roles every 5 minutes.
+const audit = createAudit({ storage: STORAGE });
+const hub = createLiveHub({
+  stillAllowed: async (discordId) =>
+    !sessionsRevoked(discordId, state.knownUsers[discordId]) && (await rolesStillAllowed(discordId)).ok,
+});
+const collab = createCollab({
+  storage: STORAGE,
+  hub,
+  audit,
+  can: (person, key) => permissions.canUser(person.discordId, key),
+});
+const personOf = (req) => ({
+  discordId: req.cloudUserId,
+  userName: req.cloudUserName,
+  owner: permissions.isOwner(req.cloudUserId),
+});
+let shuttingDown = false;
+const shutdown = async () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  hub.close();
+  const limit = setTimeout(() => process.exit(0), 5000);
+  limit.unref();
+  await Promise.allSettled([collab.close(), audit.close()]);
+  process.exit(0);
+};
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
 
 // `req` (an app request) honors the owner's "view as role".
 const canWatchLive = async (session, req = null) => {
@@ -1722,6 +1758,18 @@ const handleApi = async (req, res, url, parts) => {
 
   if (parts[3] === 'permissions') {
     return permissions.handle(req, res, parts.slice(4), { readBody, json, fail });
+  }
+
+  if (parts[3] === 'events' && parts.length === 4) {
+    hub.handle(req, res, personOf(req));
+    return undefined;
+  }
+  if (parts[3] === 'docs') {
+    return collab.handle(req, res, parts.slice(4), { readBody, json, fail, person: personOf(req) });
+  }
+  if (parts[3] === 'audit' && parts.length === 4) {
+    const q = url.searchParams;
+    return json(res, 200, await audit.list({ before: q.get('before') ?? undefined, limit: q.get('limit') ?? undefined, action: q.get('action') ?? undefined }));
   }
 
   if (parts[3] === 'pulldesk' && parts[4] === 'watcher') {

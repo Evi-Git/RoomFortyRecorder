@@ -37,3 +37,6 @@ routes.mjs
 rate-limit.mjs
 analysis-pool.mjs
 analysis-worker.mjs
+live.mjs
+collab.mjs
+audit.mjs

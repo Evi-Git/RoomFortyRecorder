@@ -228,6 +228,14 @@ const APP_CALLS = [
   ['GET', `${G}/permissions/members`],
   ['POST', `${G}/permissions/sign-out`],
   ['POST', `${G}/permissions/reset`],
+  // src/main/PullDesk.ts (live stream, documents, audit)
+  ['GET', `${G}/events`],
+  ['GET', `${G}/docs/plan/p1`],
+  ['GET', `${G}/docs/plan/p1/ops?since=3`],
+  ['POST', `${G}/docs/plan/p1/ops`],
+  ['POST', `${G}/docs/subscribe`],
+  ['POST', `${G}/docs/unsubscribe`],
+  ['GET', `${G}/audit?limit=50`],
   // src/main/PullBackfill.ts, PullDesk.ts (uploads)
   ['POST', `${PD}/backfill/check`],
   ['PUT', `${PD}/pulls/p1/log`],
@@ -352,6 +360,11 @@ const startServer = async ({ countFile } = {}) => {
       },
       body: ['GET', 'HEAD'].includes(method) ? undefined : JSON.stringify(body ?? {}),
     });
+    // The event stream never ends: the headers are all a test needs.
+    if (res.headers.get('content-type')?.startsWith('text/event-stream')) {
+      await res.body.cancel().catch(() => {});
+      return { status: res.status, body: null, stream: true };
+    }
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   const stop = () => {
