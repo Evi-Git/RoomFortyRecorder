@@ -40,6 +40,7 @@ export default class CloudClient {
     if (CloudClient.viewAsRole) {
       headers['X-View-As-Role'] = CloudClient.viewAsRole;
     }
+    headers['X-App-Version'] = '9.9.9-harness';
     if (options.contentType) headers['Content-Type'] = options.contentType;
     const res = await axios.request({
       method,

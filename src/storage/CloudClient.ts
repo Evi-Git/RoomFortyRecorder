@@ -37,6 +37,7 @@ import {
 } from 'main/secretStore';
 import { DiscordSignInError, runDiscordSignIn } from 'main/discordSignIn';
 import { startStallWatch } from 'main/stallTimer';
+import { installAppVersionHeader } from 'main/appVersionHeader';
 import { classifyUpload, StallError } from 'main/uploadFailures';
 import { withRetry } from 'main/pullUploadRetry';
 import ConfigService from 'config/ConfigService';
@@ -66,6 +67,10 @@ const REQUEST_TIMEOUT_MS = 30000;
 
 /** One axios instance, so no request can be left without a timeout. */
 const cloudHttp = axios.create({ timeout: REQUEST_TIMEOUT_MS });
+
+// Every request to the guild server says which app version it comes from (the
+// Members list shows it). Not sent to R2 presigned URLs or other hosts.
+installAppVersionHeader(cloudHttp, cloudService.apiUrl, () => app.getVersion());
 
 /** A video upload step (signing, one PUT, one part) is tried this often. */
 const UPLOAD_ATTEMPTS = 3;
@@ -1038,6 +1043,26 @@ export default class CloudClient implements StorageClient {
    */
   public pullDeskReady() {
     return Boolean(this.authHeader && this.guild && this.authenticated);
+  }
+
+  /**
+   * [RoomFortyRecorder] Where the live event stream connects, or null while
+   * signed out. The URL and the auth header, for LiveEvents.
+   */
+  public liveTarget(): { url: string; authorization: string } | null {
+    if (!this.pullDeskReady() || !this.authHeader) return null;
+    return {
+      url: `${CloudClient.api}/guild/${encodeURIComponent(this.guild)}/events`,
+      authorization: this.authHeader,
+    };
+  }
+
+  /**
+   * The live event stream got a 401: look at the sign-in again (it shows the
+   * reason). Same as any other 401 from a guild call.
+   */
+  public noteUnauthorized() {
+    this.recheckAfter401();
   }
 
   /**

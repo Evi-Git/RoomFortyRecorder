@@ -33,6 +33,8 @@ import {
 import { makeCoachClip } from './CoachClip';
 import { PullUploadState, RendererVideo } from './types';
 import { send } from './main';
+import LiveEvents from './LiveEvents';
+import { createSelfReporter } from './selfReport';
 import { cloudService } from './cloudService';
 
 /**
@@ -233,11 +235,38 @@ export type PullDeskRequest =
   | { action: 'signOutMember'; discordId: string }
   | {
       action: 'setPermissions';
-      grants: Record<string, string[]>;
-      columns: string[];
+      buckets: unknown[];
+      roleMap: Record<string, string>;
     }
   | { action: 'resetPermissions' }
+  // The value is a bucket id (the name `role` is kept for compatibility).
   | { action: 'setViewAs'; role: string | null }
+  | {
+      action: 'setMemberOverrides';
+      discordId: string;
+      overrides: Record<string, boolean | null>;
+    }
+  | { action: 'members' }
+  | {
+      action: 'setMemberCharacters';
+      discordId: string;
+      add?: { name: string; realm: string; region?: string }[];
+      remove?: string[];
+    }
+  | { action: 'audit'; before?: number; limit?: number; actionFilter?: string }
+  | { action: 'docGet'; type: string; id: string }
+  | {
+      action: 'docOps';
+      type: string;
+      id: string;
+      opId: string;
+      baseVersion: number;
+      ops: unknown[];
+    }
+  | { action: 'docSince'; type: string; id: string; since: number }
+  | { action: 'docSubscribe'; docs: { type: string; id: string }[] }
+  | { action: 'docUnsubscribe'; docs: { type: string; id: string }[] }
+  | { action: 'liveStatus' }
   | { action: 'settings' }
   | { action: 'setSettings'; combatPotions: string[] }
   | { action: 'analyzePresets' }
@@ -273,6 +302,18 @@ export default class PullDesk {
     () => this.cfg.get<string>('storagePath'),
     path.join(app.getPath('userData'), 'pull-backfill.json'),
   );
+
+  // Tells the server which character this PC played (once per character).
+  private selfReporter = createSelfReporter({
+    post: (body) =>
+      CloudClient.getInstance().pullDeskRequest(
+        'post',
+        '/me/characters',
+        body,
+        { area: 'members' },
+      ),
+    log: (message) => console.warn(message),
+  });
 
   // Boss % from the recorder's encounter logic, by encounter ID.
   private bossPercents = new Map<number, number>();
@@ -736,6 +777,8 @@ export default class PullDesk {
     if (!claim.upload || !claim.pullId) {
       console.info('[PullDesk] Another raider is uploading this pull');
       this.setUpload(pull, 'otherRaider');
+      // The server knows us now, whoever uploads: link our character too.
+      void this.selfReporter.report(pull.self);
       return;
     }
     const { pullId } = claim;
@@ -778,6 +821,7 @@ export default class PullDesk {
     }
 
     console.info('[PullDesk] Pull report', result.status);
+    void this.selfReporter.report(pull.self);
     // "sent" means the report is in (that is what makes the pull show up);
     // the full log for the Logs page follows and has its own status.
     this.setUpload(pull, 'sent', { full: 'sending' });
@@ -1110,6 +1154,11 @@ export default class PullDesk {
   /** Renderer requests from the Pull desk page. */
   public async handle(request: PullDeskRequest): Promise<PullDeskResponse> {
     const client = CloudClient.getInstance();
+
+    // Answers 'off' while signed out, so it isn't behind the sign-in gate.
+    if (request.action === 'liveStatus') {
+      return { ok: true, data: LiveEvents.getInstance().status() };
+    }
 
     if (!client.pullDeskReady()) {
       return {
@@ -1550,9 +1599,82 @@ export default class PullDesk {
         return client.pullDeskRequest(
           'put',
           '',
-          { grants: request.grants, columns: request.columns },
+          { buckets: request.buckets, roleMap: request.roleMap },
           { area: 'permissions' },
         );
+      case 'setMemberOverrides':
+        return client.pullDeskRequest(
+          'put',
+          `/members/${id(request.discordId)}/overrides`,
+          { overrides: request.overrides },
+          { area: 'permissions' },
+        );
+      case 'members':
+        return client.pullDeskRequest('get', '', undefined, {
+          area: 'members',
+        });
+      case 'setMemberCharacters':
+        return client.pullDeskRequest(
+          'put',
+          `/${id(request.discordId)}/characters`,
+          { add: request.add, remove: request.remove },
+          { area: 'members' },
+        );
+      case 'audit': {
+        const query = new URLSearchParams();
+        if (request.before !== undefined)
+          query.set('before', String(request.before));
+        if (request.limit !== undefined)
+          query.set('limit', String(request.limit));
+        if (request.actionFilter) query.set('action', request.actionFilter);
+        const text = query.toString();
+        return client.pullDeskRequest(
+          'get',
+          text ? `?${text}` : '',
+          undefined,
+          { area: 'audit' },
+        );
+      }
+      case 'docGet':
+        return client.pullDeskRequest(
+          'get',
+          `/${id(request.type)}/${id(request.id)}`,
+          undefined,
+          { area: 'docs' },
+        );
+      case 'docOps':
+        return client.pullDeskRequest(
+          'post',
+          `/${id(request.type)}/${id(request.id)}/ops`,
+          {
+            opId: request.opId,
+            baseVersion: request.baseVersion,
+            ops: request.ops,
+          },
+          { area: 'docs' },
+        );
+      case 'docSince':
+        return client.pullDeskRequest(
+          'get',
+          `/${id(request.type)}/${id(request.id)}/ops?since=${id(request.since)}`,
+          undefined,
+          { area: 'docs' },
+        );
+      case 'docSubscribe':
+      case 'docUnsubscribe': {
+        const connectionId = LiveEvents.getInstance().connectionId();
+        if (!connectionId) {
+          return Promise.reject(new Error('Not connected'));
+        }
+        return client.pullDeskRequest(
+          'post',
+          request.action === 'docSubscribe' ? '/subscribe' : '/unsubscribe',
+          { connectionId, docs: request.docs },
+          { area: 'docs' },
+        );
+      }
+      case 'liveStatus':
+        return Promise.resolve(LiveEvents.getInstance().status());
       case 'resetPermissions':
         return client.pullDeskRequest('post', '/reset', undefined, {
           area: 'permissions',
