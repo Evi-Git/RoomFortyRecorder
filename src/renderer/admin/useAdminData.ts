@@ -1,7 +1,13 @@
 import React from 'react';
 import { subscribeLive, LiveStatus } from '../liveEvents';
 import { call, isNotFound } from './api';
-import type { Bucket, Capability, GuildRole, MemberRow } from './model';
+import {
+  reconnected,
+  type Bucket,
+  type Capability,
+  type GuildRole,
+  type MemberRow,
+} from './model';
 
 /**
  * [RoomFortyRecorder] What the Admin tabs share: the ranks table (server v2),
@@ -51,6 +57,7 @@ export const useAdminData = () => {
     now: null,
   });
   const [live, setLive] = React.useState<LiveStatus | null>(null);
+  const liveRef = React.useRef<LiveStatus | null>(null);
   const permsSeq = React.useRef(0);
   const membersSeq = React.useRef(0);
 
@@ -96,11 +103,24 @@ export const useAdminData = () => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     call<LiveStatus>({ action: 'liveStatus' }).then((response) => {
-      if (!cancelled && response.ok) setLive(response.data);
+      if (cancelled || !response.ok) return;
+      liveRef.current = response.data;
+      setLive(response.data);
     });
     const unsubscribe = subscribeLive(({ event, data }) => {
       if (event === 'liveStatus') {
-        setLive(data as LiveStatus);
+        const next = data as LiveStatus;
+        const again = reconnected(liveRef.current, next);
+        liveRef.current = next;
+        setLive(next);
+        // Events missed while the stream was down: read everything again.
+        if (again) {
+          loadPerms();
+          loadMembers();
+        }
+      } else if (event === 'resync') {
+        loadPerms();
+        loadMembers();
       } else if (event === 'members' || event === 'permissions') {
         // Presence flaps in bursts: one refetch per half second at most.
         clearTimeout(timer);
@@ -114,7 +134,7 @@ export const useAdminData = () => {
       clearTimeout(timer);
       unsubscribe();
     };
-  }, [loadMembers]);
+  }, [loadMembers, loadPerms]);
 
   /** Shows a saved answer without asking again. */
   const setPermsData = React.useCallback((data: PermissionsV2) => {

@@ -232,7 +232,7 @@ const MembersTab = ({ data }: { data: AdminData }) => {
                             {ranks.map((b) => (
                               <RankChip key={b.id} bucket={b} />
                             ))}
-                            {m.rolesUnknown && (
+                            {m.rolesUnknown && !m.owner && (
                               <NeutralChip title="Discord didn't answer, so their ranks aren't known right now">
                                 Ranks unknown
                               </NeutralChip>

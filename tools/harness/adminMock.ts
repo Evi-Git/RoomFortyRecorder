@@ -337,14 +337,14 @@ const AUDIT = (): Record<string, unknown>[] => [
       guid: 'Player-1234-0ABCDEF',
     },
   },
-  { at: now - 3 * HOUR, by: 'd1', byName: 'Evi', action: 'permissions.save' },
+  { at: now - 3 * HOUR, by: 'd1', byName: 'Evi', action: 'permissions.save', detail: { buckets: 4, roles: 4 } },
   {
     at: now - 5 * HOUR,
     by: 'd1',
     byName: 'Evi',
     action: 'characters.add',
     target: 'd2',
-    detail: { added: [{ name: 'Puzzlepal', realm: "Zul'jin" }] },
+    detail: { keys: ['puzzlepal-zuljin'] },
   },
   {
     at: now - 1 * DAY,
@@ -352,7 +352,7 @@ const AUDIT = (): Record<string, unknown>[] => [
     byName: 'Brindle',
     action: 'doc.ops',
     target: 'plan/belorenn-mythic',
-    detail: { count: 7, firstVersion: 12, lastVersion: 18 },
+    detail: { count: 1, ops: 7, firstVersion: 12, lastVersion: 12 },
   },
   {
     at: now - 1 * DAY - HOUR,
@@ -430,6 +430,11 @@ export const adminMock = (req: Record<string, any>): unknown | undefined => {
     case 'permissions':
       return ok(permissions());
     case 'setPermissions': {
+      // Strict, like the main process: it forwards only these fields.
+      const extra = Object.keys(req).filter(
+        (k) => !['action', 'buckets', 'roleMap', 'grantOnly'].includes(k),
+      );
+      if (extra.length) return fail(`Unexpected fields: ${extra.join(', ')}`);
       const buckets = req.buckets as Bucket[];
       const roleMap = req.roleMap as Record<string, string>;
       if (!Object.keys(roleMap).length)
@@ -441,7 +446,7 @@ export const adminMock = (req: Record<string, any>): unknown | undefined => {
       state.grantOnly = { ...(req.grantOnly ?? state.grantOnly) };
       state.customized = true;
       state.updatedAt = Date.now();
-      record({ action: 'permissions.save' });
+      record({ action: 'permissions.save', detail: { buckets: state.buckets.length, roles: Object.keys(state.roleMap).length } });
       return ok(permissions());
     }
     case 'resetPermissions':
@@ -491,7 +496,7 @@ export const adminMock = (req: Record<string, any>): unknown | undefined => {
         record({
           action: 'characters.remove',
           target: m.discordId,
-          detail: { removed: [key] },
+          detail: { keys: [key] },
         });
       });
       (req.add as { name: string; realm: string }[] | undefined)?.forEach(
@@ -503,7 +508,7 @@ export const adminMock = (req: Record<string, any>): unknown | undefined => {
           record({
             action: 'characters.add',
             target: m.discordId,
-            detail: { added: [{ name, realm }] },
+            detail: { keys: [m.characters[m.characters.length - 1].key] },
           });
         },
       );

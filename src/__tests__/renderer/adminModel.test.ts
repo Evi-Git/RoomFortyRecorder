@@ -1,5 +1,6 @@
 import {
   accessLosses,
+  reconnected,
   compareVersions,
   describeAudit,
   filterMembers,
@@ -256,6 +257,26 @@ describe('members list', () => {
   });
 });
 
+describe('live reconnect', () => {
+  test('only a return to open from another state counts', () => {
+    expect(reconnected({ state: 'closed' }, { state: 'open' })).toBe(true);
+    expect(reconnected({ state: 'connecting' }, { state: 'open' })).toBe(true);
+    expect(reconnected({ state: 'open' }, { state: 'open' })).toBe(false);
+    expect(reconnected(null, { state: 'open' })).toBe(false);
+    expect(reconnected({ state: 'open' }, { state: 'closed' })).toBe(false);
+  });
+  test('a role called like an Object method is not a mapped role', () => {
+    const m = {
+      discordId: '1',
+      userName: 'x',
+      lastLogin: 1,
+      signedOut: false,
+      roles: ['constructor'],
+    };
+    expect(accessLosses([m], {}, {})).toEqual([]);
+  });
+});
+
 describe('last seen', () => {
   const now = new Date(2026, 10, 30, 21, 30).getTime();
   const seen = (at: Date | number | null, online = false) => ({
@@ -372,6 +393,10 @@ describe('describeAudit', () => {
   const names: AuditNames = {
     people: { '1': 'Evi', '2': 'Puzzlebox' },
     capabilities: { planEditAll: "Edit everyone's plan rows" },
+    characters: {
+      'puzzlebox-zuljin': "Puzzlebox-Zul'jin",
+      'alt-area52': 'Alt-Area 52',
+    },
   };
   const at = 1;
   test('saves and resets', () => {
@@ -431,11 +456,38 @@ describe('describeAudit', () => {
           byName: 'Puzzlebox',
           action: 'characters.auto',
           target: '2',
+          detail: { guid: 'Player-1-0A', key: 'puzzlebox-zuljin', from: '1' },
+        },
+        names,
+      ),
+    ).toBe("Puzzlebox's app linked Puzzlebox-Zul'jin (it was Evi's)");
+    // Fallback: the older name + realm shape.
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '2',
+          byName: 'Puzzlebox',
+          action: 'characters.auto',
+          target: '2',
           detail: { name: 'Puzzlebox', realm: "Zul'jin" },
         },
         names,
       ),
     ).toBe("Puzzlebox's app linked Puzzlebox-Zul'jin");
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '1',
+          byName: 'Evi',
+          action: 'characters.add',
+          target: '2',
+          detail: { keys: ['alt-area52', 'unknown-key'] },
+        },
+        names,
+      ),
+    ).toBe('Evi linked Alt-Area 52, unknown-key to Puzzlebox');
     expect(
       describeAudit(
         {
@@ -457,11 +509,24 @@ describe('describeAudit', () => {
           byName: 'Evi',
           action: 'characters.remove',
           target: '2',
-          detail: { removed: ['alt-area52'] },
+          detail: { keys: ['alt-area52'] },
         },
         names,
       ),
-    ).toBe('Evi unlinked alt-area52 from Puzzlebox');
+    ).toBe('Evi unlinked Alt-Area 52 from Puzzlebox');
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '1',
+          byName: 'Evi',
+          action: 'characters.remove',
+          target: '2',
+          detail: { keys: ['alt-area52'], movedTo: '1' },
+        },
+        names,
+      ),
+    ).toBe('Evi unlinked Alt-Area 52 from Puzzlebox (moved to Evi)');
   });
   test('plan edits, unknown people and unknown actions', () => {
     expect(
@@ -472,7 +537,7 @@ describe('describeAudit', () => {
           byName: 'Puzzlebox',
           action: 'doc.ops',
           target: 'plan/boss-1',
-          detail: { count: 3 },
+          detail: { count: 1, ops: 3, firstVersion: 4, lastVersion: 4 },
         },
         names,
       ),

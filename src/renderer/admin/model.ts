@@ -175,8 +175,8 @@ export const accessLosses = (
 ): MemberRow[] =>
   members.filter((m) => {
     if (m.owner || m.signedOut || m.rolesUnknown || !m.roles) return false;
-    const had = m.roles.some((r) => r in before);
-    const has = m.roles.some((r) => r in after);
+    const had = m.roles.some((r) => Object.hasOwn(before, r));
+    const has = m.roles.some((r) => Object.hasOwn(after, r));
     return had && !has;
   });
 
@@ -371,6 +371,8 @@ export type AuditNames = {
   people: Record<string, string>;
   /** Capability key -> label. */
   capabilities: Record<string, string>;
+  /** Character key ("name-realm", lower case) -> "Name-Realm", from the members list. */
+  characters?: Record<string, string>;
 };
 
 export const AUDIT_ACTIONS: { value: string; label: string }[] = [
@@ -392,31 +394,44 @@ const nameOf = (id: string | null | undefined, names: AuditNames, hint = '') =>
 const capLabel = (key: string, names: AuditNames) =>
   names.capabilities[key] ?? key;
 
-/** The characters named in an entry's detail ("Puzzlebox-Zul'jin"). */
-const detailCharacters = (d: Record<string, unknown>): string => {
+/**
+ * The characters an entry names. The server writes `detail.keys` (lower-case
+ * "name-realm" keys, members.mjs) or, for an auto link, `detail.key`; the
+ * members list turns a key into "Name-Realm". Older shapes stay readable.
+ */
+const detailCharacters = (
+  d: Record<string, unknown>,
+  names: AuditNames,
+): string => {
+  const label = (key: string) => names.characters?.[key] ?? key;
   const one = (v: unknown): string => {
-    if (typeof v === 'string') return v;
+    if (typeof v === 'string') return label(v);
     if (v && typeof v === 'object') {
       const o = v as Record<string, unknown>;
       const name = str(o.name);
       const realm = str(o.realm);
       if (name) return realm ? `${name}-${realm}` : name;
-      return str(o.key);
+      return label(str(o.key));
     }
     return '';
   };
-  const list = [d.characters, d.character, d.added, d.removed, d.add, d.remove]
+  const list = [
+    d.keys,
+    d.characters,
+    d.character,
+    d.added,
+    d.removed,
+    d.add,
+    d.remove,
+  ]
     .flatMap((v) => (Array.isArray(v) ? v : v ? [v] : []))
     .map(one)
     .filter(Boolean);
   if (list.length) return list.join(', ');
+  if (str(d.key)) return label(str(d.key));
   const name = str(d.name);
   const realm = str(d.realm);
-  return name
-    ? realm
-      ? `${name}-${realm}`
-      : name
-    : str(d.key) || 'a character';
+  return name ? (realm ? `${name}-${realm}` : name) : 'a character';
 };
 
 /** One sentence for the Activity list. Unknown actions fall back to the key. */
@@ -459,16 +474,19 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       return `${who} ${parts.join('; ')}`;
     }
     case 'characters.add':
-      return `${who} linked ${detailCharacters(d)} to ${target}`;
-    case 'characters.remove':
-      return `${who} unlinked ${detailCharacters(d)} from ${target}`;
+      return `${who} linked ${detailCharacters(d, names)} to ${target}`;
+    case 'characters.remove': {
+      const moved = str(d.movedTo);
+      return `${who} unlinked ${detailCharacters(d, names)} from ${target}${moved ? ` (moved to ${nameOf(moved, names)})` : ''}`;
+    }
     case 'characters.auto': {
       const from = str(d.from);
-      const base = `${who}'s app linked ${detailCharacters(d)}`;
+      const base = `${who}'s app linked ${detailCharacters(d, names)}`;
       return from ? `${base} (it was ${nameOf(from, names)}'s)` : base;
     }
     case 'doc.ops': {
-      const count = Number(d.count) || 0;
+      // `ops` is how many changes the batch held; `count` how many batches.
+      const count = Number(d.ops) || Number(d.count) || 0;
       const what = entry.target
         ? ` on ${entry.target.replace(/[/_-]+/g, ' ')}`
         : '';
@@ -478,3 +496,14 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       return `${who}: ${entry.action}${entry.target ? ` ${entry.target}` : ''}`;
   }
 };
+
+// ---- Live channel ---------------------------------------------------------------
+
+/**
+ * True when the live stream came back after being down (or just came up), so
+ * what was missed meanwhile has to be fetched again.
+ */
+export const reconnected = (
+  prev: { state: string } | null,
+  next: { state: string } | null,
+): boolean => next?.state === 'open' && prev !== null && prev.state !== 'open';

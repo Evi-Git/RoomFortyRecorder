@@ -87,6 +87,11 @@ const ActivityTab = ({
       people: Object.fromEntries(
         (data.members.rows ?? []).map((m) => [m.discordId, m.userName]),
       ),
+      characters: Object.fromEntries(
+        (data.members.rows ?? []).flatMap((m) =>
+          (m.characters ?? []).map((c) => [c.key, `${c.name}-${c.realm}`]),
+        ),
+      ),
       capabilities:
         data.perms.kind === 'ready'
           ? Object.fromEntries(

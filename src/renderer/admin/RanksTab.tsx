@@ -186,9 +186,9 @@ const Editor = ({
     edit({ ...draft, roleMap, grantOnly });
   };
   const roleChoice = (lower: string) =>
-    draft.roleMap[lower]
+    Object.hasOwn(draft.roleMap, lower)
       ? `in:${draft.roleMap[lower]}`
-      : draft.grantOnly[lower]
+      : Object.hasOwn(draft.grantOnly, lower)
         ? `add:${draft.grantOnly[lower]}`
         : NO_ACCESS;
 
@@ -217,6 +217,11 @@ const Editor = ({
       return;
     }
     applyAnswer(response.data);
+    // Show what the server says it saved, not what was asked: a server that
+    // ignored something (an older one, a bug) then shows the difference.
+    if ((response.data as PermissionsV2)?.version === 2) {
+      setDraft(fromServer(response.data as PermissionsV2));
+    }
     setNotice('Saved. It applies right away, in every open app.');
     refreshPermissions();
     data.loadMembers();
