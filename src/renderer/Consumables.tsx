@@ -107,6 +107,15 @@ const toneClass = (pct: number) =>
 
 const pctOf = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
 
+// "Who was missing something": green only when nobody was; one raider
+// missing out of 20 is still worth a look, so anything else is at least amber.
+const missingTone = (missing: number, of: number) => {
+  if (!missing) return { className: 'text-success', mark: '✓' };
+  return pctOf(of - missing, of) >= 75
+    ? { className: 'text-warning', mark: '~' }
+    : { className: 'text-error-text', mark: '!' };
+};
+
 const classColor = (specId: number) =>
   getWoWClassColor(getSpecClass(specId)) || undefined;
 
@@ -595,9 +604,11 @@ const PullOverview = ({ prep, data }: { prep: Prep; data: PrepSummary }) => {
               {l.what}
             </span>
             <span
-              className={`w-24 shrink-0 tabular-nums ${toneClass(pctOf(of - l.names.length, of))}`}
+              className={`w-24 shrink-0 tabular-nums ${missingTone(l.names.length, of).className}`}
             >
-              {l.names.length} of {of}
+              {l.names.length
+                ? `${missingTone(l.names.length, of).mark} ${l.names.length} of ${of}`
+                : '✓ None'}
             </span>
             <span className="min-w-0 flex-1 text-foreground">
               {l.names.length ? l.names.join(', ') : 'Everyone'}

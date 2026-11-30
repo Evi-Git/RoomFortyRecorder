@@ -252,6 +252,12 @@ const FIXTURE_JOURNAL = (name) => ({
   ],
 });
 const FIXTURE_SPELLS = {
+  // A Cooldown plan spell nobody cast in the made-up night (named from here).
+  198103: {
+    name: 'Earth Elemental',
+    text: 'Calls forth a Greater Earth Elemental. (Fixture text.)',
+    icon: 'inv_misc_questionmark',
+  },
   1302319: {
     name: 'Fixture Venom Spray',
     text: 'Sprays venom at random raiders for moderate Nature damage. (Fixture text.)',
