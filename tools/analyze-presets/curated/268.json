@@ -1,0 +1,158 @@
+{
+ "spec": 268,
+ "name": "Brewmaster Monk",
+ "widgets": [
+  {
+   "id": "active",
+   "ref": "active",
+   "section": "Core Skills"
+  },
+  {
+   "id": "up-215479",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Shuffle",
+    "id": 215479
+   },
+   "title": "Shuffle up",
+   "target": 0.98,
+   "section": "Stagger Management",
+   "source": "monk/brewmaster/modules/spells/Shuffle/index.tsx (minor 0.98 of hits taken with Shuffle)"
+  },
+  {
+   "id": "up-123725",
+   "kind": "buffUptime",
+   "on": "enemies",
+   "spell": {
+    "name": "Breath of Fire",
+    "id": 123725
+   },
+   "title": "Breath of Fire on enemies",
+   "section": "Stagger Management",
+   "source": "monk/brewmaster/modules/spells/BreathOfFire.tsx (WoWAnalyzer grades hits mitigated, minor 0.70; the debuff uptime is the nearest we can show)"
+  },
+  {
+   "id": "n-119582",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Purifying Brew",
+     "id": 119582
+    },
+    {
+     "name": "Celestial Infusion",
+     "id": 1241059
+    }
+   ],
+   "title": "Purifying Brew + Celestial Infusion casts",
+   "section": "Stagger Management",
+   "source": "monk/brewmaster/modules/talents/PurifyingBrew.ts, spells/CelestialBrew"
+  },
+  {
+   "id": "proc-228563",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Blackout Combo",
+    "id": 228563
+   },
+   "spells": [
+    {
+     "name": "Tiger Palm",
+     "id": 100780
+    }
+   ],
+   "title": "Blackout Combo spent on Tiger Palm",
+   "target": 0.95,
+   "section": "Rotation & Cooldowns",
+   "talentFrom": "BLACKOUT_COMBO_TALENT",
+   "source": "monk/brewmaster/modules/spells/BlackoutCombo/index.tsx (minor 0.95)"
+  },
+  {
+   "id": "n-121253",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Keg Smash",
+     "id": 121253
+    },
+    {
+     "name": "Breath of Fire",
+     "id": 115181
+    }
+   ],
+   "title": "Keg Smash + Breath of Fire casts",
+   "section": "Rotation & Cooldowns",
+   "source": "monk/brewmaster/constants.tsx ROTATIONAL_SPELLS; cast efficiency is meaningless here, Brew CDR makes the logs show ~75 casts of each per pull"
+  },
+  {
+   "id": "n-132578",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Invoke Niuzao, the Black Ox",
+     "id": 132578
+    }
+   ],
+   "title": "Invoke Niuzao casts",
+   "section": "Rotation & Cooldowns",
+   "talentFrom": "INVOKE_NIUZAO_THE_BLACK_OX_TALENT",
+   "source": "monk/brewmaster/Guide.tsx Cooldowns (120s base, cast ~4 times per pull in the logs: Brew CDR)"
+  },
+  {
+   "id": "ce-325153",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Exploding Keg",
+    "id": 325153
+   },
+   "cooldown": 60,
+   "title": "Exploding Keg",
+   "section": "Rotation & Cooldowns",
+   "talentFrom": "EXPLODING_KEG_TALENT",
+   "source": "monk/brewmaster/Guide.tsx Cooldowns (60s)"
+  },
+  {
+   "id": "ce-123986",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Chi Burst",
+    "id": 123986
+   },
+   "cooldown": 30,
+   "title": "Chi Burst",
+   "section": "Rotation & Cooldowns",
+   "talentFrom": "CHI_BURST_TALENT",
+   "source": "monk/brewmaster/Guide.tsx Cooldowns (30s)"
+  },
+  {
+   "id": "ce-115203",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Fortifying Brew",
+    "id": 115203
+   },
+   "cooldown": 120,
+   "title": "Fortifying Brew",
+   "section": "Major Defensives",
+   "optional": true,
+   "source": "monk/brewmaster/modules/core/MajorDefensives/FortifyingBrew.tsx (120s)"
+  },
+  {
+   "id": "breakdown",
+   "ref": "breakdown",
+   "section": "Breakdown"
+  }
+ ],
+ "gaps": [
+  "Stagger pool over time and purify timing (stagger level when purified): monk/brewmaster/modules/core/StaggerPool, features/StaggerPoolGraph.tsx",
+  "Major defensives: damage mitigated by each (Fortifying Brew, Celestial Brew, Diffuse Magic) vs damage taken: monk/brewmaster/modules/core/MajorDefensives",
+  "Brew cooldown reduction (Brew CDR shortens Keg Smash/Purifying/Celestial charges; cast efficiency cannot follow it): monk/brewmaster/modules/core/BrewCDR.tsx",
+  "Blackout Combo spent on Tiger Palm (0.95 minor) and Breath of Fire hits mitigated (0.70 minor): monk/brewmaster/modules/spells/BlackoutCombo/index.tsx, BreathOfFire.tsx",
+  "APL check of rotation: monk/brewmaster/modules/core/AplCheck.tsx",
+  "Invoke Niuzao: stomps and damage: monk/brewmaster/modules/talents/InvokeNiuzao",
+  "Master of Harmony hero spells (Aspect of Harmony): monk/brewmaster/modules/talents/AspectOfHarmony.tsx"
+ ]
+}

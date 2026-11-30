@@ -1,0 +1,202 @@
+{
+  "spec": 72,
+  "name": "Fury Warrior",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Always Be Casting"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Always Be Casting",
+      "source": "warrior/fury/modules/core/RageDetails.tsx"
+    },
+    {
+      "id": "up-184362",
+      "kind": "buffUptime",
+      "spell": {
+        "name": "Enrage",
+        "id": 184362
+      },
+      "title": "Enrage uptime",
+      "target": 0.7,
+      "section": "Rotation",
+      "source": "warrior/fury/modules/buffdebuff/Enrage.tsx (minor 0.7)"
+    },
+    {
+      "id": "n-184367",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Rampage",
+          "id": 184367
+        },
+        {
+          "name": "Bloodthirst",
+          "id": 23881
+        },
+        {
+          "name": "Bloodbath",
+          "id": 335096
+        },
+        {
+          "name": "Raging Blow",
+          "id": 85288
+        },
+        {
+          "name": "Crushing Blow",
+          "id": 335097
+        },
+        {
+          "name": "Execute",
+          "id": 5308
+        }
+      ],
+      "title": "Core casts (Rampage, Bloodthirst/Bloodbath, Raging Blow/Crushing Blow, Execute)",
+      "section": "Rotation",
+      "source": "warrior/fury/modules/core/AplCheck.tsx (priority list)"
+    },
+    {
+      "id": "ce-85288",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Raging Blow",
+        "id": 85288
+      },
+      "spells": [
+        {
+          "name": "Crushing Blow",
+          "id": 335097
+        }
+      ],
+      "cooldown": 8,
+      "charges": 2,
+      "target": 0.8,
+      "section": "Rotation",
+      "note": "Crushing Blow shares the charges; haste-scaled",
+      "source": "warrior/fury/modules/Abilities.ts (8s haste-scaled, 2 charges with Improved Raging Blow)"
+    },
+    {
+      "id": "proc-85739",
+      "kind": "procConsumption",
+      "spell": {
+        "name": "Whirlwind",
+        "id": 85739
+      },
+      "spells": [
+        {
+          "name": "Rampage",
+          "id": 184367
+        },
+        {
+          "name": "Bloodthirst",
+          "id": 23881
+        },
+        {
+          "name": "Bloodbath",
+          "id": 335096
+        },
+        {
+          "name": "Raging Blow",
+          "id": 85288
+        },
+        {
+          "name": "Crushing Blow",
+          "id": 335097
+        }
+      ],
+      "title": "Whirlwind (Meat Cleaver) stacks used",
+      "section": "Rotation",
+      "source": "warrior/fury/modules/spells/Whirlwind.tsx (minor 0.05 wasted)"
+    },
+    {
+      "ref": "ce-1719",
+      "section": "Cooldowns"
+    },
+    {
+      "id": "cw-1719",
+      "kind": "cooldownWindow",
+      "spell": {
+        "name": "Recklessness",
+        "id": 1719
+      },
+      "ends": "buff",
+      "spells": [
+        {
+          "name": "Rampage",
+          "id": 184367
+        },
+        {
+          "name": "Bloodthirst",
+          "id": 23881
+        },
+        {
+          "name": "Bloodbath",
+          "id": 335096
+        },
+        {
+          "name": "Raging Blow",
+          "id": 85288
+        },
+        {
+          "name": "Crushing Blow",
+          "id": 335097
+        }
+      ],
+      "min": 6,
+      "show": "table",
+      "title": "Recklessness: core casts inside",
+      "talentFrom": "RECKLESSNESS_TALENT",
+      "section": "Cooldowns",
+      "source": "warrior/fury/modules/Abilities.ts (no module; use the window)"
+    },
+    {
+      "ref": "ce-446035",
+      "section": "Cooldowns"
+    },
+    {
+      "ref": "ce-385059",
+      "section": "Cooldowns"
+    },
+    {
+      "id": "ce-97462",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Rallying Cry",
+        "id": 97462
+      },
+      "cooldown": 180,
+      "target": 0.6,
+      "optional": true,
+      "section": "Defensives",
+      "source": "warrior/fury/modules/Abilities.ts (recommended 0.6)"
+    },
+    {
+      "id": "ce-23920",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Spell Reflection",
+        "id": 23920
+      },
+      "cooldown": 25,
+      "target": 0.3,
+      "optional": true,
+      "section": "Defensives",
+      "source": "warrior/fury/modules/Abilities.ts (25s)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Rotation priority check (APL): warrior/fury/modules/core/AplCheck.tsx",
+    "Rampage missed / wasted rage: modules/spells/MissedRampage.tsx",
+    "Whirlwind buff stacks (Meat Cleaver) use: modules/spells/Whirlwind.tsx",
+    "Enrage refresh timing: modules/normalizers/EnrageRefresh.ts"
+  ]
+}

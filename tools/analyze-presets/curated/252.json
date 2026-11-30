@@ -1,0 +1,38 @@
+{
+  "spec": 252,
+  "name": "Unholy Death Knight",
+  "widgets": [
+    { "id": "active", "ref": "active", "section": "Active Time" },
+    { "id": "up-191587", "kind": "buffUptime", "on": "enemies", "spell": { "name": "Virulent Plague", "id": 191587 },
+      "title": "Virulent Plague uptime", "target": 0.95, "section": "Core Spells and Buffs",
+      "source": "deathknight/unholy/modules/features/PlagueEfficiency.tsx" },
+    { "id": "up-1240996", "kind": "buffUptime", "on": "enemies", "spell": { "name": "Dread Plague", "id": 1240996 },
+      "title": "Dread Plague uptime", "target": 0.99, "section": "Core Spells and Buffs",
+      "source": "deathknight/unholy/modules/features/PlagueEfficiency.tsx (good coverage 0.99)" },
+    { "id": "proc-81340", "kind": "procConsumption", "spell": { "name": "Sudden Doom", "id": 81340 },
+      "spells": [{ "name": "Death Coil", "id": 47541 }, { "name": "Necrotic Coil", "id": 1242174 }],
+      "goodSpells": [{ "name": "Epidemic", "id": 207317 }],
+      "title": "Sudden Doom used", "target": 0.9, "talentFrom": "SUDDEN_DOOM_TALENT", "section": "Core Spells and Buffs",
+      "source": "deathknight/unholy/modules/talents/SuddenDoom.tsx (minor 0.1 wasted)" },
+    { "id": "ce-1247378", "ref": "ce-1247378", "section": "Core Spells and Buffs", "charges": 3 },
+    { "id": "ce-343294", "kind": "castEfficiency", "spell": { "name": "Soul Reaper", "id": 343294 },
+      "cooldown": 15, "target": 0.8, "optional": true, "talentFrom": "SOUL_REAPER_TALENT", "section": "Core Spells and Buffs",
+      "source": "deathknight/unholy/modules/Abilities.tsx (15s)" },
+    { "id": "waste", "ref": "waste", "section": "Resource Use" },
+    { "ref": "ce-1233448", "section": "Cooldown Tracking" },
+    { "ref": "ce-42650", "section": "Cooldown Tracking" },
+    { "id": "ce-48707", "kind": "castEfficiency", "spell": { "name": "Anti-Magic Shell", "id": 48707 },
+      "cooldown": 60, "target": 0.5, "optional": true, "section": "Defensives",
+      "source": "deathknight/unholy/modules/Abilities.tsx (60s, 40s with Anti-Magic Barrier)" },
+    { "id": "ce-48792", "kind": "castEfficiency", "spell": { "name": "Icebound Fortitude", "id": 48792 },
+      "cooldown": 120, "target": 0.4, "optional": true, "talentFrom": "ICEBOUND_FORTITUDE_TALENT", "section": "Defensives",
+      "source": "deathknight/unholy/modules/Abilities.tsx (120s)" },
+    { "id": "breakdown", "ref": "breakdown", "section": "Breakdown" }
+  ],
+  "gaps": [
+    "Festering Scythe stacks and Scourge Strike/Vampiric Strike use: deathknight/unholy/modules/talents/FesteringScythe.tsx, ScourgeStrike.tsx",
+    "Rune graph and Runic Power graph: modules/core/RuneGraph.tsx, RunicPowerGraph.tsx",
+    "Putrefy charges spent (Putrid Echoes): modules/talents/Putrefy.tsx",
+    "Commander of the Dead buffed summons, Unholy Aura stacks: modules/talents/CommanderOfTheDead.tsx, UnholyAura.tsx"
+  ]
+}

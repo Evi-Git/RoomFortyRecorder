@@ -1,0 +1,29 @@
+{
+  "spec": 260,
+  "name": "Outlaw Rogue",
+  "widgets": [
+    { "id": "active", "ref": "active", "section": "Core Skills" },
+    { "id": "up-315496", "kind": "buffUptime", "spell": { "name": "Slice and Dice", "id": 315496 }, "title": "Slice and Dice up", "target": 0.95, "section": "Core Skills", "source": "rogue/outlaw/modules/spells/SliceAndDiceUptime.tsx (no numeric line, 0.95 is ours)" },
+    { "id": "up-1214909", "kind": "buffUptime", "spell": { "name": "Roll the Bones", "id": 1214909 }, "title": "Roll the Bones up", "target": 0.95, "section": "Core Skills", "source": "rogue/outlaw/modules/spells/RollTheBonesBuffs.tsx (guide subsection under Core Skills; 0.95 is ours; aura ID unproven)" },
+    { "id": "waste", "ref": "waste", "title": "Energy wasted", "section": "Resource Use", "source": "rogue/outlaw Guide.tsx Resource Use" },
+    { "id": "proc-195627", "kind": "procConsumption", "spell": { "name": "Opportunity", "id": 195627 }, "spells": [{ "name": "Pistol Shot", "id": 185763 }], "title": "Opportunity used on Pistol Shot", "section": "Core Rotation", "source": "rogue/outlaw/modules/spells/Opportunity.tsx" },
+    { "id": "proc-386270", "kind": "procConsumption", "spell": { "name": "Audacity", "id": 386270 }, "spells": [{ "name": "Ambush", "id": 8676 }], "title": "Audacity used on Ambush", "section": "Core Rotation", "talentFrom": "AUDACITY_TALENT", "source": "rogue/outlaw/modules/spells/Audacity.tsx" },
+    { "id": "ce-315341", "kind": "castEfficiency", "spell": { "name": "Between the Eyes", "id": 315341 }, "cooldown": 45, "title": "Between the Eyes", "section": "Core Rotation", "source": "rogue/outlaw/modules/Abilities.tsx (45s)" },
+    { "id": "ce-1214909", "kind": "castEfficiency", "spell": { "name": "Roll the Bones", "id": 1214909 }, "cooldown": 45, "title": "Roll the Bones", "section": "Core Rotation", "source": "rogue/outlaw/modules/Abilities.tsx (45s)" },
+    { "ref": "ce-13750", "section": "Cooldowns" },
+    { "id": "cw-13750", "kind": "cooldownWindow", "spell": { "name": "Adrenaline Rush", "id": 13750 }, "ends": "buff", "spells": [{ "name": "Between the Eyes", "id": 315341 }, { "name": "Dispatch", "id": 2098 }], "min": 3, "show": "table", "title": "Adrenaline Rush: finishers inside", "section": "Cooldowns", "source": "rogue/outlaw/modules/talents/AdrenalineRush.tsx (spend combo points inside it; min 3 is ours)" },
+    { "ref": "ce-271877", "section": "Cooldowns" },
+    { "ref": "ce-51690", "section": "Cooldowns" },
+    { "id": "ce-381989", "kind": "castEfficiency", "spell": { "name": "Keep it Rolling", "id": 381989 }, "cooldown": 360, "title": "Keep it Rolling", "section": "Cooldowns", "talentFrom": "KEEP_IT_ROLLING_TALENT", "source": "rogue/outlaw/modules/Abilities.tsx (360s)" },
+    { "id": "ce-1856", "kind": "castEfficiency", "spell": { "name": "Vanish", "id": 1856 }, "cooldown": 120, "title": "Vanish", "section": "Cooldowns", "source": "rogue/outlaw/modules/Abilities.tsx (120s, 2 charges Without a Trace)" },
+    { "id": "breakdown", "ref": "breakdown", "section": "Breakdown" }
+  ],
+  "gaps": [
+    "Roll the Bones buff count and which buffs rolled (Broadside, True Bearing, Ruthless Precision, Skull and Crossbones, Buried Treasure, Grand Melee): rogue/outlaw/modules/spells/RollTheBonesBuffs.tsx, features/RollTheBonesCastTracker.tsx",
+    "Finisher use (right combo points, Between the Eyes on cooldown): rogue/outlaw/modules/core/FinisherUse.tsx, features/Finishers.tsx",
+    "Combo point builder use: rogue/outlaw/modules/core/BuilderUse.tsx",
+    "Between the Eyes damage tracked across buffs: rogue/outlaw/modules/spells/BetweenTheEyes.tsx",
+    "APL check (Hidden Opportunity and Keep It Rolling rotations): rogue/outlaw/modules/apl/AplCheck.tsx",
+    "Preparation (reset cooldowns): rogue/outlaw/modules/talents/Preparation.ts"
+  ]
+}

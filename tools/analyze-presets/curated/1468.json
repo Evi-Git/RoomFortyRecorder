@@ -1,0 +1,108 @@
+{
+  "spec": 1468,
+  "name": "Preservation Evoker",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core Spells and Buffs"
+    },
+    {
+      "id": "proc-369299",
+      "kind": "procConsumption",
+      "section": "Core Spells and Buffs",
+      "title": "Essence Burst used",
+      "spell": {
+        "name": "Essence Burst",
+        "id": 369299
+      },
+      "spells": [
+        {
+          "name": "Emerald Blossom",
+          "id": 355913
+        },
+        {
+          "name": "Echo",
+          "id": 364343
+        }
+      ],
+      "target": 0.9,
+      "source": "evoker/preservation/modules/talents/EssenceBurst.tsx"
+    },
+    {
+      "id": "up-364343",
+      "kind": "buffUptime",
+      "on": "allies",
+      "measure": "average",
+      "section": "Core Spells and Buffs",
+      "title": "Echoes out (average)",
+      "spell": {
+        "name": "Echo",
+        "id": 364343
+      },
+      "talentFrom": "ECHO_TALENT"
+    },
+    {
+      "id": "up-366155",
+      "kind": "buffUptime",
+      "on": "allies",
+      "measure": "average",
+      "section": "Core Spells and Buffs",
+      "title": "Reversions out (average)",
+      "spell": {
+        "name": "Reversion",
+        "id": 366155
+      }
+    },
+    {
+      "id": "ce-355936",
+      "kind": "castEfficiency",
+      "section": "Core Spells and Buffs",
+      "title": "Dream Breath casts",
+      "spell": {
+        "name": "Dream Breath",
+        "id": 355936
+      },
+      "cooldown": 20,
+      "target": 0.9,
+      "source": "evoker/preservation/modules/features/Abilities.tsx (30 s, 20 with Spiritual Clarity)",
+      "charges": 2
+    },
+    {
+      "id": "ce-363534",
+      "kind": "castEfficiency",
+      "section": "Healing cooldowns",
+      "title": "Rewind casts",
+      "spell": {
+        "name": "Rewind",
+        "id": 363534
+      },
+      "cooldown": 240,
+      "optional": true,
+      "talentFrom": "REWIND_TALENT",
+      "source": "evoker/preservation/modules/features/Abilities.tsx (240 s, 180 with Temporal Artificer)"
+    },
+    {
+      "ref": "ce-359816",
+      "section": "Healing cooldowns",
+      "title": "Dream Flight casts",
+      "optional": true
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Dream Breath average targets hit (minor 5): evoker/preservation/modules/talents/DreamBreath.tsx",
+    "Dream Flight share of group hit (minor 0.7): modules/talents/DreamFlight.tsx",
+    "Stasis usage and what was stored: modules/talents/Stasis.tsx",
+    "Echo type breakdown and HoT tracking per target: modules/talents/EchoBreakdown.tsx, EchoTypeBreakdown.tsx, core/HotTrackerPrevoker.tsx",
+    "Essence use / waste: modules/features/EssenceDetails.tsx; Mastery effectiveness: core/MasteryEffectiveness.tsx",
+    "Temporal Anomaly / Fire Breath cast efficiency: casts duplicate through Echo and haste-scaled cooldowns, so any fixed cooldown reads 47-60%; left out"
+  ],
+  "ideas": [
+    "HoTs-out-on-N-allies count over time (Reversion, Echo, Dream Breath): a stacked count rather than the union"
+  ]
+}

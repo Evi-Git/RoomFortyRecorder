@@ -1,0 +1,284 @@
+{
+  "spec": 65,
+  "name": "Holy Paladin",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Always Be Casting"
+    },
+    {
+      "ref": "ce-20473",
+      "section": "Core",
+      "title": "Holy Shock casts",
+      "target": 0.8
+    },
+    {
+      "ref": "ce-375576",
+      "section": "Core",
+      "title": "Divine Toll casts",
+      "target": 0.8
+    },
+    {
+      "ref": "ce-114165",
+      "section": "Core",
+      "title": "Holy Prism casts",
+      "optional": true
+    },
+    {
+      "id": "proc-54149",
+      "kind": "procConsumption",
+      "title": "Infusion of Light used",
+      "section": "Infusion of Light",
+      "spell": {
+        "name": "Infusion of Light",
+        "id": 54149
+      },
+      "spells": [
+        {
+          "name": "Flash of Light",
+          "id": 19750
+        },
+        {
+          "name": "Judgment",
+          "id": 275773
+        }
+      ],
+      "target": 0.9,
+      "source": "paladin/holy/modules/talents/InfusionOfLight.tsx (only Flash of Light and Judgment spend it)"
+    },
+    {
+      "id": "proc-223819",
+      "kind": "procConsumption",
+      "title": "Divine Purpose used",
+      "section": "Core",
+      "spell": {
+        "name": "Divine Purpose",
+        "id": 223819
+      },
+      "spells": [
+        {
+          "name": "Light of Dawn",
+          "id": 85222
+        },
+        {
+          "name": "Eternal Flame",
+          "id": 156322
+        },
+        {
+          "name": "Word of Glory",
+          "id": 85673
+        }
+      ],
+      "target": 0.9,
+      "talentFrom": "DIVINE_PURPOSE_SHARED_TALENT",
+      "source": "paladin/holy/modules/features/Buffs.ts (Divine Purpose, free Holy Power spender)"
+    },
+    {
+      "id": "up-1244893",
+      "kind": "buffUptime",
+      "on": "allies",
+      "title": "Beacon of the Savior uptime",
+      "section": "Beacons",
+      "spell": {
+        "name": "Beacon of the Savior",
+        "id": 1244893
+      },
+      "target": 0.9,
+      "talentFrom": "BEACON_OF_THE_SAVIOR_1_HOLY_TALENT",
+      "source": "paladin/holy/modules/beacons/BeaconUptime.tsx (BoL/BoF minor 0.9; the 12.0 beacon buff is Beacon of the Savior, Beacon of Light is not in the logs)"
+    },
+    {
+      "id": "up-156910",
+      "kind": "buffUptime",
+      "on": "allies",
+      "title": "Beacon of Faith uptime",
+      "section": "Beacons",
+      "spell": {
+        "name": "Beacon of Faith",
+        "id": 156910
+      },
+      "target": 0.9,
+      "talentFrom": "BEACON_OF_FAITH_TALENT",
+      "source": "paladin/holy/modules/beacons/BeaconUptime.tsx (minor 0.9)"
+    },
+    {
+      "id": "up-200025b",
+      "kind": "buffUptime",
+      "on": "allies",
+      "section": "Beacons",
+      "title": "Beacon of Virtue uptime",
+      "spell": {
+        "name": "Beacon of Virtue",
+        "id": 200025
+      },
+      "target": 0.25,
+      "talentFrom": "BEACON_OF_VIRTUE_TALENT",
+      "source": "paladin/holy/modules/beacons/BeaconUptime.tsx (BoV minor 0.25)"
+    },
+    {
+      "id": "up-200025",
+      "kind": "buffUptime",
+      "on": "allies",
+      "title": "Beacon of Virtue targets (average)",
+      "section": "Beacons",
+      "spell": {
+        "name": "Beacon of Virtue",
+        "id": 200025
+      },
+      "talentFrom": "BEACON_OF_VIRTUE_TALENT",
+      "source": "paladin/holy/modules/beacons/BeaconUptime.tsx (BoV minor 0.25)",
+      "measure": "average",
+      "note": "Average allies carrying it; WoWAnalyzer minor 0.25 is a share of time up, shown in the next widget"
+    },
+    {
+      "id": "up-1244893b",
+      "kind": "buffUptime",
+      "on": "allies",
+      "measure": "average",
+      "section": "Beacons",
+      "title": "Beacon of the Savior targets (average)",
+      "spell": {
+        "name": "Beacon of the Savior",
+        "id": 1244893
+      },
+      "talentFrom": "BEACON_OF_THE_SAVIOR_1_HOLY_TALENT"
+    },
+    {
+      "id": "ce-200025",
+      "kind": "castEfficiency",
+      "title": "Beacon of Virtue casts",
+      "section": "Beacons",
+      "spell": {
+        "name": "Beacon of Virtue",
+        "id": 200025
+      },
+      "cooldown": 15,
+      "talentFrom": "BEACON_OF_VIRTUE_TALENT",
+      "source": "paladin/holy/modules/features/Abilities.tsx (15 s)"
+    },
+    {
+      "id": "cw-200025",
+      "kind": "cooldownWindow",
+      "title": "Beacon of Virtue window",
+      "section": "Beacons",
+      "spell": {
+        "name": "Beacon of Virtue",
+        "id": 200025
+      },
+      "ends": "buff",
+      "min": 4,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Holy Shock",
+          "id": 20473
+        },
+        {
+          "name": "Flash of Light",
+          "id": 19750
+        },
+        {
+          "name": "Judgment",
+          "id": 275773
+        },
+        {
+          "name": "Light of Dawn",
+          "id": 85222
+        },
+        {
+          "name": "Eternal Flame",
+          "id": 156322
+        },
+        {
+          "name": "Holy Prism",
+          "id": 114165
+        },
+        {
+          "name": "Divine Toll",
+          "id": 375576
+        }
+      ],
+      "talentFrom": "BEACON_OF_VIRTUE_TALENT",
+      "source": "paladin/holy/modules/talents/BeaconOfVirtue.tsx (window graded on active time; min 4 casts is ours)"
+    },
+    {
+      "ref": "ce-31884",
+      "section": "Healing cooldowns",
+      "title": "Avenging Wrath casts"
+    },
+    {
+      "id": "cw-31884",
+      "kind": "cooldownWindow",
+      "title": "Avenging Wrath window",
+      "section": "Healing cooldowns",
+      "spell": {
+        "name": "Avenging Wrath",
+        "id": 31884
+      },
+      "ends": "buff",
+      "min": 3,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Holy Shock",
+          "id": 20473
+        },
+        {
+          "name": "Judgment",
+          "id": 275773
+        },
+        {
+          "name": "Holy Prism",
+          "id": 114165
+        },
+        {
+          "name": "Divine Toll",
+          "id": 375576
+        },
+        {
+          "name": "Light of Dawn",
+          "id": 85222
+        }
+      ],
+      "talentFrom": 31884
+    },
+    {
+      "ref": "ce-216331",
+      "section": "Healing cooldowns",
+      "title": "Avenging Crusader casts",
+      "optional": true
+    },
+    {
+      "ref": "ce-1241275",
+      "section": "Healing cooldowns",
+      "title": "Tyr's Deliverance casts",
+      "optional": true
+    },
+    {
+      "ref": "ce-31821",
+      "section": "Healing cooldowns",
+      "title": "Aura Mastery casts"
+    },
+    {
+      "id": "ce-498",
+      "kind": "castEfficiency",
+      "title": "Divine Protection casts",
+      "section": "Defensives",
+      "spell": {
+        "name": "Divine Protection",
+        "id": 498
+      },
+      "cooldown": 60,
+      "target": 0.6,
+      "source": "paladin/holy/modules/features/Abilities.tsx (60 s, 42 s with Unbreakable Spirit; minor 0.6)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [],
+  "ideas": []
+}

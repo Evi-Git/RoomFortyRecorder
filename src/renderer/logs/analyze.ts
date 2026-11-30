@@ -465,9 +465,20 @@ export const runWidget = (
         const near = uses.filter(
           (c) => c.t >= t - 0.4 && c.t <= t + 0.4 && c.t >= from - 0.05,
         );
+        const wanted = (c: { spell: Spell }) =>
+          matchesAny(spec.spells, c.spell) ||
+          matchesAny(spec.goodSpells, c.spell);
+        // A channel can hold the buff a while after it begins (Power of the
+        // Dark Side into Penance): a wanted spell begun in the 3 s before.
+        const channel = uses.filter(
+          (c) =>
+            c.t >= Math.max(from - 0.05, t - 3) && c.t < t - 0.4 && wanted(c),
+        );
         return (
           near.find((c) => matchesAny(spec.spells, c.spell)) ??
           near.find((c) => matchesAny(spec.goodSpells, c.spell)) ??
+          channel.find((c) => matchesAny(spec.spells, c.spell)) ??
+          channel.find((c) => matchesAny(spec.goodSpells, c.spell)) ??
           near[0]
         );
       };
@@ -534,9 +545,11 @@ export const runWidget = (
             }
             have = d.n;
           });
-          // The last stack: spent if a cast came as it fell off.
-          if (have > 0) add(pending.shift() ?? s.end, usedAt(s.end, s.start));
-          pending.forEach((at) => procs.push({ at, grade: 'wasted' }));
+          // Falling off with a cast right then: that cast spent every stack
+          // left (Obliterate takes all of Killing Machine); else they ran out.
+          const last = usedAt(s.end, s.start);
+          if (have > 0 && last) pending.forEach((at) => add(at, last));
+          else pending.forEach((at) => procs.push({ at, grade: 'wasted' }));
           // Refreshes that didn't add a stack: a proc at the cap, lost.
           for (let b = 0; b < Math.max(0, s.bumps - gained); b += 1)
             procs.push({ at: s.start, grade: 'wasted' });

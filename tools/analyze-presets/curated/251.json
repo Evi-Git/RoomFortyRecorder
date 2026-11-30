@@ -1,0 +1,210 @@
+{
+  "spec": 251,
+  "name": "Frost Death Knight",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Resource Use"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Resource Use",
+      "source": "deathknight/frost/modules/runicpower/RunicPowerDetails.tsx"
+    },
+    {
+      "id": "up-55095",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "spell": {
+        "name": "Frost Fever",
+        "id": 55095
+      },
+      "title": "Frost Fever uptime",
+      "section": "Resource Use",
+      "source": "deathknight/frost/modules/features/FrostFeverUptime.tsx (no threshold)"
+    },
+    {
+      "id": "proc-51124",
+      "kind": "procConsumption",
+      "spell": {
+        "name": "Killing Machine",
+        "id": 51124
+      },
+      "spells": [
+        {
+          "name": "Obliterate",
+          "id": 49020
+        },
+        {
+          "name": "Frostscythe",
+          "id": 207230
+        }
+      ],
+      "goodSpells": [
+        {
+          "name": "Frost Strike",
+          "id": 49143
+        }
+      ],
+      "title": "Killing Machine used",
+      "target": 0.95,
+      "section": "Proc Usage",
+      "source": "deathknight/frost/modules/features/KillingMachine.tsx (minor 0.95)"
+    },
+    {
+      "id": "proc-59052",
+      "kind": "procConsumption",
+      "spell": {
+        "name": "Rime",
+        "id": 59052
+      },
+      "spells": [
+        {
+          "name": "Howling Blast",
+          "id": 49184
+        }
+      ],
+      "title": "Rime used",
+      "target": 0.95,
+      "section": "Proc Usage",
+      "source": "deathknight/frost/modules/features/RimeEfficiency.tsx (minor 0.95)"
+    },
+    {
+      "id": "ce-51271",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Pillar of Frost",
+        "id": 51271
+      },
+      "cooldown": 60,
+      "target": 0.85,
+      "talentFrom": "PILLAR_OF_FROST_TALENT",
+      "section": "Cooldowns",
+      "source": "deathknight/frost/modules/Abilities.tsx (recommended 0.85)"
+    },
+    {
+      "id": "cw-51271",
+      "kind": "cooldownWindow",
+      "spell": {
+        "name": "Pillar of Frost",
+        "id": 51271
+      },
+      "ends": "buff",
+      "spells": [
+        {
+          "name": "Obliterate",
+          "id": 49020
+        },
+        {
+          "name": "Frost Strike",
+          "id": 49143
+        },
+        {
+          "name": "Frostscythe",
+          "id": 207230
+        }
+      ],
+      "min": 5,
+      "show": "table",
+      "title": "Pillar of Frost: spenders inside",
+      "talentFrom": "PILLAR_OF_FROST_TALENT",
+      "section": "Cooldowns",
+      "source": "deathknight/frost/modules/Abilities.tsx (no module; best practice: spend inside Pillar)"
+    },
+    {
+      "id": "ce-47568",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Empower Rune Weapon",
+        "id": 47568
+      },
+      "cooldown": 120,
+      "charges": 1,
+      "target": 0.8,
+      "talentFrom": "EMPOWER_RUNE_WEAPON_TALENT",
+      "section": "Cooldowns",
+      "source": "deathknight/frost/modules/Abilities.tsx (recommended 0.8)"
+    },
+    {
+      "id": "ce-1249658",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Breath of Sindragosa",
+        "id": 1249658
+      },
+      "cooldown": 120,
+      "target": 0.9,
+      "talentFrom": "BREATH_OF_SINDRAGOSA_TALENT",
+      "section": "Cooldowns",
+      "source": "deathknight/frost/modules/Abilities.tsx (recommended 0.9)"
+    },
+    {
+      "id": "ce-279302",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Frostwyrm's Fury",
+        "id": 279302
+      },
+      "cooldown": 180,
+      "target": 0.9,
+      "talentFrom": "FROSTWYRMS_FURY_TALENT",
+      "section": "Cooldowns",
+      "source": "deathknight/frost/modules/Abilities.tsx (recommended 0.9)"
+    },
+    {
+      "id": "ce-439843",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Reaper's Mark",
+        "id": 439843
+      },
+      "cooldown": 45,
+      "target": 0.9,
+      "talentFrom": "REAPERS_MARK_TALENT",
+      "section": "Cooldowns",
+      "note": "30s with Reaper's Onslaught",
+      "source": "deathknight/frost/modules/Abilities.tsx (recommended 0.9)"
+    },
+    {
+      "id": "ce-48707",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Anti-Magic Shell",
+        "id": 48707
+      },
+      "cooldown": 60,
+      "target": 0.5,
+      "optional": true,
+      "section": "Defensives",
+      "source": "deathknight/frost/modules/Abilities.tsx (60s, 40s with Anti-Magic Barrier)"
+    },
+    {
+      "id": "ce-48792",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Icebound Fortitude",
+        "id": 48792
+      },
+      "cooldown": 120,
+      "target": 0.4,
+      "optional": true,
+      "talentFrom": "ICEBOUND_FORTITUDE_TALENT",
+      "section": "Defensives",
+      "source": "deathknight/frost/modules/Abilities.tsx"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Rune graph and rune waste at 4+ runes: deathknight/frost/modules/features/RuneGraph.tsx, RuneTracker.ts",
+    "Killing Machine wasted to resource cap vs refreshed (stack logic): modules/features/KillingMachine.tsx",
+    "Breath of Sindragosa average duration (>= 60s) and resources stored before it: modules/talents/BreathOfSindragosa.tsx, EmpowerRuneWeapon.tsx",
+    "Hard-cast Howling Blast without Rime: modules/features/HardHowlingBlastCasts.tsx",
+    "Frostscythe use, Runic Power graph: modules/talents/Frostscythe.tsx, runicpower/RunicPowerGraph.tsx"
+  ]
+}

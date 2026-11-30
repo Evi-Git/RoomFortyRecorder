@@ -1,0 +1,208 @@
+{
+  "spec": 73,
+  "name": "Protection Warrior",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "source": "warrior/protection/modules/core/RageDetails.tsx (wasted minor 0.05)"
+    },
+    {
+      "id": "ce-23922",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Shield Slam",
+        "id": 23922
+      },
+      "cooldown": 9,
+      "target": 0.8,
+      "section": "Core",
+      "note": "9s base, haste-scaled; Violent Outburst / Heavy Repercussions shorten it",
+      "source": "warrior/protection/modules/Abilities.ts (9s haste-scaled)"
+    },
+    {
+      "id": "proc-5302",
+      "kind": "procConsumption",
+      "spell": {
+        "name": "Revenge",
+        "id": 5302
+      },
+      "spells": [
+        {
+          "name": "Revenge",
+          "id": 6572
+        }
+      ],
+      "title": "Free Revenge used",
+      "section": "Core",
+      "source": "warrior/protection/modules/Abilities.ts (Revenge! proc)"
+    },
+    {
+      "id": "n-6572",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Shield Slam",
+          "id": 23922
+        },
+        {
+          "name": "Revenge",
+          "id": 6572
+        },
+        {
+          "name": "Thunder Clap",
+          "id": 6343
+        },
+        {
+          "name": "Thunder Blast",
+          "id": 435222
+        },
+        {
+          "name": "Execute",
+          "id": 163201
+        }
+      ],
+      "title": "Core casts (Shield Slam, Revenge, Thunder Clap/Blast, Execute)",
+      "section": "Core",
+      "source": "warrior/protection/modules/Abilities.ts (rotational)"
+    },
+    {
+      "id": "up-132404",
+      "kind": "buffUptime",
+      "spell": {
+        "name": "Shield Block",
+        "id": 132404
+      },
+      "title": "Shield Block uptime",
+      "section": "Mitigation",
+      "source": "warrior/protection/modules/features/BlockCheck.tsx, spells/ShieldBlock.tsx (guide: block while Shield Slam / big hits)"
+    },
+    {
+      "id": "ce-2565",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Shield Block",
+        "id": 2565
+      },
+      "cooldown": 16,
+      "charges": 2,
+      "target": 0.8,
+      "section": "Mitigation",
+      "note": "16s base, haste-scaled",
+      "source": "warrior/protection/modules/Abilities.ts (2 charges, 16s haste-scaled)"
+    },
+    {
+      "id": "up-190456",
+      "kind": "buffUptime",
+      "spell": {
+        "name": "Ignore Pain",
+        "id": 190456
+      },
+      "title": "Ignore Pain uptime",
+      "section": "Mitigation",
+      "source": "warrior/protection/modules/spells/IgnorePainExpired.tsx, IgnorePainOvercap.tsx"
+    },
+    {
+      "ref": "ce-107574",
+      "section": "Cooldowns"
+    },
+    {
+      "id": "cw-107574",
+      "kind": "cooldownWindow",
+      "spell": {
+        "name": "Avatar",
+        "id": 107574
+      },
+      "ends": "buff",
+      "spells": [
+        {
+          "name": "Shield Slam",
+          "id": 23922
+        },
+        {
+          "name": "Revenge",
+          "id": 6572
+        },
+        {
+          "name": "Thunder Clap",
+          "id": 6343
+        },
+        {
+          "name": "Thunder Blast",
+          "id": 435222
+        }
+      ],
+      "min": 4,
+      "show": "table",
+      "title": "Avatar: core casts inside",
+      "talentFrom": "AVATAR_TALENT",
+      "section": "Cooldowns",
+      "source": "warrior/protection/modules/spells/Avatar.tsx"
+    },
+    {
+      "ref": "ce-385954",
+      "section": "Cooldowns"
+    },
+    {
+      "id": "ce-871",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Shield Wall",
+        "id": 871
+      },
+      "cooldown": 180,
+      "target": 0.5,
+      "talentFrom": "SHIELD_WALL_TALENT",
+      "section": "Defensives",
+      "note": "120s with Defender's Aegis (2 charges)",
+      "source": "warrior/protection/modules/Abilities.ts (180s, Defender's Aegis -60s, 2 charges)"
+    },
+    {
+      "id": "ce-1160",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Demoralizing Shout",
+        "id": 1160
+      },
+      "cooldown": 45,
+      "target": 0.6,
+      "optional": true,
+      "talentFrom": "DEMORALIZING_SHOUT_TALENT",
+      "section": "Defensives",
+      "source": "warrior/protection/modules/Abilities.ts (45s)"
+    },
+    {
+      "id": "ce-23920",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Spell Reflection",
+        "id": 23920
+      },
+      "cooldown": 20,
+      "target": 0.25,
+      "optional": true,
+      "talentFrom": "SPELL_REFLECTION_TALENT",
+      "section": "Defensives",
+      "source": "warrior/protection/modules/spells/SpellReflect.tsx (minor 0.25)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Shield Block good/bad casts (blocked a big physical hit): warrior/protection/modules/spells/ShieldBlock.tsx (minor 0.9), BlockCheck.tsx",
+    "Mitigation check, was a defensive up for each big hit: modules/features/MitigationCheck.ts, BigHitGraph.tsx",
+    "Ignore Pain expired / overcap: modules/spells/IgnorePainExpired.tsx, IgnorePainOvercap.tsx",
+    "Heavy Repercussions, Violent Outburst waste and timing: modules/spells/HeavyRepercussions.tsx (minor 0.9), ViolentOutburst*.tsx",
+    "Ravager hit check: modules/spells/RavagerHitCheck.tsx"
+  ]
+}

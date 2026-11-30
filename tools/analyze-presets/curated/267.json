@@ -1,0 +1,149 @@
+{
+  "spec": 267,
+  "name": "Destruction Warlock",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core",
+      "source": "warlock/destruction Guide Core"
+    },
+    {
+      "id": "up-445474",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "DoT Uptime",
+      "title": "Wither uptime",
+      "spell": {
+        "name": "Wither",
+        "id": 445474
+      },
+      "target": 0.95,
+      "talentFrom": "WITHER_TALENT",
+      "source": "warlock/destruction/modules/guide/ImmolateUptime.tsx"
+    },
+    {
+      "id": "proc-117828",
+      "kind": "procConsumption",
+      "section": "Backdraft Usage",
+      "title": "Backdraft used",
+      "target": 0.9,
+      "spell": {
+        "name": "Backdraft",
+        "id": 117828
+      },
+      "spells": [
+        {
+          "name": "Incinerate",
+          "id": 29722
+        }
+      ],
+      "goodSpells": [
+        {
+          "name": "Chaos Bolt",
+          "id": 116858
+        },
+        {
+          "name": "Soul Fire",
+          "id": 6353
+        }
+      ],
+      "talentFrom": "BACKDRAFT_TALENT",
+      "source": "warlock/destruction/modules/analyzers/Backdraft.tsx, guide/BackdraftGuide.tsx"
+    },
+    {
+      "ref": "ce-1122",
+      "section": "Cooldown Usage",
+      "title": "Summon Infernal",
+      "cooldown": 90
+    },
+    {
+      "ref": "ce-442726",
+      "section": "Cooldown Usage",
+      "title": "Malevolence"
+    },
+    {
+      "ref": "ce-17962",
+      "section": "Cooldown Usage",
+      "title": "Conflagrate",
+      "cooldown": 13
+    },
+    {
+      "id": "n-17877",
+      "kind": "count",
+      "what": "casts",
+      "section": "Cooldown Usage",
+      "title": "Shadowburn casts",
+      "spells": [
+        {
+          "name": "Shadowburn",
+          "id": 17877
+        }
+      ],
+      "talentFrom": "SHADOWBURN_TALENT",
+      "source": "warlock/destruction/modules/core/Abilities.ts (no cooldown given by WA; a shard spender, so counted)"
+    },
+    {
+      "ref": "ce-6353",
+      "section": "Cooldown Usage",
+      "title": "Soul Fire"
+    },
+    {
+      "ref": "ce-196447",
+      "section": "Cooldown Usage",
+      "title": "Channel Demonfire"
+    },
+    {
+      "id": "cw-80240",
+      "kind": "cooldownWindow",
+      "section": "Havoc Usage",
+      "title": "Chaos Bolt during Havoc",
+      "spell": {
+        "name": "Havoc",
+        "id": 80240
+      },
+      "ends": "buff",
+      "min": 1,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Chaos Bolt",
+          "id": 116858
+        }
+      ],
+      "talentFrom": "HAVOC_TALENT",
+      "source": "warlock/destruction/modules/analyzers/HavocAnalyzer.ts"
+    },
+    {
+      "id": "ce-80240",
+      "kind": "castEfficiency",
+      "section": "Havoc Usage",
+      "title": "Havoc",
+      "spell": {
+        "name": "Havoc",
+        "id": 80240
+      },
+      "cooldown": 30,
+      "talentFrom": "HAVOC_TALENT",
+      "optional": true,
+      "source": "warlock/destruction/modules/core/Abilities.ts (30 s)"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Resource Usage",
+      "title": "Soul shards wasted"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Havoc: cleaved Chaos Bolts vs wasted, targets: warlock/destruction/modules/guide/HavocGuide.tsx",
+    "Backdraft stacks spent on Chaos Bolt (stacking): warlock/destruction/modules/guide/BackdraftGuide.tsx",
+    "Shard graph: warlock/shared/resources/SoulShardGraph.tsx",
+    "Defensives / Healthstone: warlock/shared/Defensives.tsx"
+  ]
+}

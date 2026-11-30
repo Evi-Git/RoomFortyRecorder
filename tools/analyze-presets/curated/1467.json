@@ -1,0 +1,145 @@
+{
+  "spec": 1467,
+  "name": "Devastation Evoker",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "title": "Essence wasted"
+    },
+    {
+      "id": "proc-359618",
+      "kind": "procConsumption",
+      "section": "Core",
+      "title": "Essence Burst used",
+      "spell": {
+        "name": "Essence Burst",
+        "id": 359618
+      },
+      "spells": [
+        {
+          "name": "Disintegrate",
+          "id": 356995
+        },
+        {
+          "name": "Pyre",
+          "id": 357211
+        }
+      ],
+      "target": 0.9,
+      "source": "evoker/devastation/modules/abilities/EssenceBurst.tsx (spent on Disintegrate or Pyre)"
+    },
+    {
+      "id": "proc-375802",
+      "kind": "procConsumption",
+      "section": "Core",
+      "title": "Burnout used",
+      "spell": {
+        "name": "Burnout",
+        "id": 375802
+      },
+      "spells": [
+        {
+          "name": "Living Flame",
+          "id": 361469
+        }
+      ],
+      "target": 0.9,
+      "source": "evoker/devastation/modules/Abilities.tsx"
+    },
+    {
+      "ref": "ce-382266",
+      "section": "Core",
+      "title": "Fire Breath casts",
+      "cooldown": 30,
+      "target": 0.95
+    },
+    {
+      "id": "ce-359073",
+      "kind": "castEfficiency",
+      "section": "Core",
+      "title": "Eternity Surge casts",
+      "spell": {
+        "name": "Eternity Surge",
+        "id": 359073
+      },
+      "cooldown": 30,
+      "target": 0.95,
+      "optional": true,
+      "source": "evoker/devastation/modules/Abilities.tsx (30 s, 27 with Event Horizon; 0.95)"
+    },
+    {
+      "ref": "ce-375087",
+      "section": "Cooldowns",
+      "title": "Dragonrage casts",
+      "target": 0.95
+    },
+    {
+      "id": "cw-375087",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Dragonrage window",
+      "spell": {
+        "name": "Dragonrage",
+        "id": 375087
+      },
+      "ends": "buff",
+      "min": 6,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Disintegrate",
+          "id": 356995
+        },
+        {
+          "name": "Fire Breath",
+          "id": 382266
+        },
+        {
+          "name": "Eternity Surge",
+          "id": 359073
+        },
+        {
+          "name": "Shattering Star",
+          "id": 370452
+        },
+        {
+          "name": "Pyre",
+          "id": 357211
+        }
+      ],
+      "source": "evoker/devastation/modules/guide/DragonRageSection.tsx, abilities/DragonRage.tsx; min is ours"
+    },
+    {
+      "id": "ce-370553",
+      "kind": "castEfficiency",
+      "section": "Cooldowns",
+      "title": "Tip the Scales casts",
+      "spell": {
+        "name": "Tip the Scales",
+        "id": 370553
+      },
+      "cooldown": 120,
+      "optional": true,
+      "source": "evoker/devastation/modules/guide/Cooldown.tsx (graph)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Disintegrate window analysis (chain/clip/refresh at the right moment): evoker/devastation/modules/abilities/Disintegrate.tsx, components/DisintegrateWindowAnalysis.tsx",
+    "Dragonrage window detail (empower levels, buffs): modules/guide/DragonRageWindows.tsx",
+    "Rotation priority list: modules/AplCheck/",
+    "Cancelled casts (minor 0.05): modules/features/CancelledCasts.tsx"
+  ],
+  "ideas": []
+}

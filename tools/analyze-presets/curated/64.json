@@ -1,0 +1,101 @@
+{
+  "spec": 64,
+  "name": "Frost Mage",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core",
+      "source": "mage/frost/core/AlwaysBeCasting.tsx"
+    },
+    {
+      "id": "proc-190446",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Brain Freeze used",
+      "target": 0.95,
+      "spell": {
+        "name": "Brain Freeze",
+        "id": 190446
+      },
+      "spells": [
+        {
+          "name": "Flurry",
+          "id": 44614
+        }
+      ],
+      "source": "mage/frost/core/BrainFreeze.tsx (minor 0.95, average 0.9, major 0.8)"
+    },
+    {
+      "id": "proc-44544",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Fingers of Frost used",
+      "target": 0.9,
+      "spell": {
+        "name": "Fingers of Frost",
+        "id": 44544
+      },
+      "spells": [
+        {
+          "name": "Ice Lance",
+          "id": 30455
+        }
+      ],
+      "source": "mage/frost/core/FingersOfFrost.tsx"
+    },
+    {
+      "id": "proc-1222865",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Glacial Spike ready used",
+      "target": 0.9,
+      "spell": {
+        "name": "Glacial Spike!",
+        "id": 1222865
+      },
+      "spells": [
+        {
+          "name": "Glacial Spike",
+          "id": 199786
+        }
+      ],
+      "source": "mage/frost Glacial Spike proc (log buff 1222865)"
+    },
+    {
+      "id": "ce-44614",
+      "kind": "castEfficiency",
+      "section": "Procs",
+      "title": "Flurry",
+      "spell": {
+        "name": "Flurry",
+        "id": 44614
+      },
+      "cooldown": 30,
+      "charges": 2,
+      "source": "mage/frost/core/Abilities.tsx (hasted 30 s, 2 charges)"
+    },
+    {
+      "ref": "ce-84714",
+      "section": "Cooldowns",
+      "title": "Frozen Orb"
+    },
+    {
+      "ref": "ce-205021",
+      "section": "Cooldowns",
+      "title": "Ray of Frost",
+      "charges": 2
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Ice Lance casts at Fingers/Freezing (shatter) vs not: mage/frost/core/IceLance.tsx",
+    "Brain Freeze overwritten/expired, Flurry into Freezing: mage/frost/talents/Flurry.tsx",
+    "Cancelled casts: mage/shared",
+    "Comet Storm (id changed to 1247777, cooldown tied to Ray of Frost): mage/frost/talents/CometStorm.tsx"
+  ]
+}

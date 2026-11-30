@@ -1,0 +1,162 @@
+{
+  "spec": 262,
+  "name": "Elemental Shaman",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Guide"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Resource usage",
+      "title": "Maelstrom wasted"
+    },
+    {
+      "id": "up-188389",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Guide",
+      "title": "Flame Shock uptime",
+      "spell": {
+        "name": "Flame Shock",
+        "id": 188389
+      },
+      "target": 0.95,
+      "source": "shaman/elemental/modules/core/FlameShock.tsx (shown, no threshold; 0.95 is ours)"
+    },
+    {
+      "id": "proc-77762",
+      "kind": "procConsumption",
+      "section": "Guide",
+      "title": "Lava Surge used",
+      "spell": {
+        "name": "Lava Surge",
+        "id": 77762
+      },
+      "spells": [
+        {
+          "name": "Lava Burst",
+          "id": 51505
+        }
+      ],
+      "target": 0.9,
+      "source": "shaman/elemental/modules/core/LavaSurge.tsx"
+    },
+    {
+      "ref": "ce-117014",
+      "section": "Guide",
+      "title": "Elemental Blast casts",
+      "cooldown": 12,
+      "target": 0.6,
+      "charges": 2
+    },
+    {
+      "id": "ce-443454",
+      "kind": "castEfficiency",
+      "section": "Guide",
+      "title": "Ancestral Swiftness casts",
+      "spell": {
+        "name": "Ancestral Swiftness",
+        "id": 443454
+      },
+      "cooldown": 30,
+      "optional": true,
+      "source": "shaman/elemental/modules/Abilities.tsx (30 s)"
+    },
+    {
+      "ref": "ce-191634",
+      "section": "Cooldowns",
+      "title": "Stormkeeper casts",
+      "cooldown": 45,
+      "target": 0.9
+    },
+    {
+      "id": "cw-191634",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Stormkeeper used on Lightning",
+      "spell": {
+        "name": "Stormkeeper",
+        "id": 191634
+      },
+      "ends": "buff",
+      "min": 2,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Lightning Bolt",
+          "id": 188196
+        },
+        {
+          "name": "Chain Lightning",
+          "id": 188443
+        },
+        {
+          "name": "Lava Burst",
+          "id": 51505
+        }
+      ],
+      "talentFrom": "STORMKEEPER_TALENT",
+      "source": "shaman/elemental/modules/talents/Stormkeeper.tsx; spells and min are ours"
+    },
+    {
+      "ref": "ce-114050",
+      "section": "Cooldowns",
+      "title": "Ascendance casts",
+      "cooldown": 120,
+      "target": 0.9
+    },
+    {
+      "id": "cw-114050",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Ascendance window",
+      "spell": {
+        "name": "Ascendance",
+        "id": 114050
+      },
+      "ends": "buff",
+      "min": 5,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Lava Burst",
+          "id": 51505
+        },
+        {
+          "name": "Elemental Blast",
+          "id": 117014
+        },
+        {
+          "name": "Earthquake",
+          "id": 61882
+        },
+        {
+          "name": "Earth Shock",
+          "id": 8042
+        },
+        {
+          "name": "Lightning Bolt",
+          "id": 188196
+        }
+      ],
+      "talentFrom": 114050,
+      "source": "shaman/elemental/modules/talents/Ascendance.tsx; ours"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Maelstrom spenders: Earthquake/Earth Shock/Elemental Blast timing and overcap: shaman/elemental/modules/features/MaelstromSpenders.tsx, resources/MaelstromDetails.tsx",
+    "Chain Lightning cast on a single target (minor 0): modules/features/SubOptimalChainLightning.tsx",
+    "Cancelled casts share (minor 0.05): modules/features/CancelledCasts.tsx",
+    "Master of the Elements empowered casts: modules/talents/MasterOfTheElements.tsx",
+    "Aftershock / Power of the Maelstrom stack use: modules/talents/Aftershock.tsx, PowerOfTheMaelstrom.tsx"
+  ],
+  "ideas": []
+}

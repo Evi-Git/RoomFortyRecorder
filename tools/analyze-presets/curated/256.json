@@ -1,0 +1,130 @@
+{
+  "spec": 256,
+  "name": "Discipline Priest",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Short cooldowns",
+      "source": "priest/discipline/modules/features/AlwaysBeCasting.ts"
+    },
+    {
+      "id": "up-194384",
+      "kind": "buffUptime",
+      "on": "allies",
+      "measure": "average",
+      "section": "Short cooldowns",
+      "title": "Atonements up (average)",
+      "spell": {
+        "name": "Atonement",
+        "id": 194384
+      },
+      "source": "priest/discipline/modules/spells/Atonement.tsx, core/AtonementAnalyzer.ts (no WA threshold; target left unset until the guild median is known)"
+    },
+    {
+      "id": "ce-47540",
+      "kind": "castEfficiency",
+      "section": "Short cooldowns",
+      "title": "Penance",
+      "spell": {
+        "name": "Penance",
+        "id": 47540
+      },
+      "cooldown": 9,
+      "charges": 2,
+      "target": 0.9,
+      "source": "priest/discipline/modules/Abilities.ts (9 s / haste, 2 charges with Guiding Light)"
+    },
+    {
+      "id": "proc-198069",
+      "kind": "procConsumption",
+      "spell": {
+        "name": "Power of the Dark Side",
+        "id": 198069
+      },
+      "spells": [
+        {
+          "name": "Penance",
+          "id": 47540
+        }
+      ],
+      "goodSpells": [
+        {
+          "name": "Dark Reprimand"
+        }
+      ],
+      "title": "Power of the Dark Side used",
+      "section": "Short cooldowns",
+      "source": "priest/discipline/modules/spells/PowerOfTheDarkSide.tsx; spent as Penance's channel begins (1.9.177 channel match)"
+    },
+    {
+      "ref": "ce-194509",
+      "section": "Short cooldowns",
+      "title": "Power Word: Radiance",
+      "cooldown": 18,
+      "charges": 2
+    },
+    {
+      "id": "up-589",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "DoTs",
+      "title": "Shadow Word: Pain uptime",
+      "spell": {
+        "name": "Shadow Word: Pain",
+        "id": 589
+      },
+      "target": 0.9,
+      "source": "priest/discipline/modules/features/DotUptimes.tsx (our line 0.9)"
+    },
+    {
+      "ref": "ce-472433",
+      "section": "Cooldowns",
+      "title": "Evangelism"
+    },
+    {
+      "ref": "ce-421453",
+      "section": "Cooldowns",
+      "title": "Ultimate Penitence"
+    },
+    {
+      "id": "ce-33206",
+      "kind": "castEfficiency",
+      "section": "Defensives",
+      "title": "Pain Suppression",
+      "spell": {
+        "name": "Pain Suppression",
+        "id": 33206
+      },
+      "cooldown": 180,
+      "optional": true,
+      "source": "priest/discipline/modules/Abilities.ts (180 s, 2 charges with Protector of the Frail)"
+    },
+    {
+      "id": "ce-19236",
+      "kind": "castEfficiency",
+      "section": "Defensives",
+      "title": "Desperate Prayer",
+      "spell": {
+        "name": "Desperate Prayer",
+        "id": 19236
+      },
+      "cooldown": 90,
+      "optional": true,
+      "source": "priest/discipline/modules/Abilities.ts"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Power of the Dark Side spent on Penance: the buff stays up through the Penance channel and drops ~1 s after the cast, outside the engine's match window (0% in real logs); priest/discipline/modules/spells/Penance.tsx",
+    "Atonement healing by source (damage that heals, applicators): priest/discipline/modules/features/Atonement*Breakdown.tsx",
+    "Power Word: Shield wasted/absorb used: priest/discipline/modules/features/PowerWordShieldWasted.tsx",
+    "Radiance atonements applied per cast: priest/discipline/modules/spells/PowerWordRadiance.tsx",
+    "Master the Darkness / Harsh Discipline procs: priest/discipline/modules/spells/*",
+    "Atonement healing by source: priest/discipline/modules/features/Atonement*Breakdown.tsx"
+  ]
+}

@@ -243,11 +243,31 @@ describe('Analyze widgets', () => {
     expect([r.perfect, r.good, r.wasted]).toEqual([1, 1, 2]);
   });
 
+  test('a cast that takes the whole buff spends every stack on it', () => {
+    const km = (t: number, type: string, extra = '') =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},51124,"Killing Machine",0x1,BUFF${extra}`;
+    const q = pull(251, [
+      km(10, 'APPLIED'),
+      km(11, 'APPLIED_DOSE', ',2'),
+      `${stamp(12)}SPELL_CAST_SUCCESS,${src},${none},49020,"Obliterate",0x1,${adv}`,
+      km(12, 'REMOVED'),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'km',
+      kind: 'procConsumption',
+      spell: { name: 'Killing Machine' },
+      spells: [{ name: 'Obliterate' }],
+    });
+    if (r.kind !== 'procConsumption') throw new Error(r.kind);
+    expect([r.perfect, r.wasted]).toEqual([2, 0]);
+  });
+
   test('proc spent by a channel counts the cast start', () => {
     const q = pull(256, [
       `${stamp(40)}SPELL_AURA_APPLIED,${src},${src},198068,"Power of the Dark Side",0x20,BUFF`,
       `${stamp(45)}SPELL_CAST_START,${src},${none},47540,"Penance",0x2`,
-      `${stamp(45)}SPELL_AURA_REMOVED,${src},${src},198068,"Power of the Dark Side",0x20,BUFF`,
+      // The channel holds the buff a second before it drops.
+      `${stamp(46)}SPELL_AURA_REMOVED,${src},${src},198068,"Power of the Dark Side",0x20,BUFF`,
       `${stamp(47)}SPELL_CAST_SUCCESS,${src},${none},47540,"Penance",0x2,${adv}`,
     ]);
     const r = runWidget(q, ME, {

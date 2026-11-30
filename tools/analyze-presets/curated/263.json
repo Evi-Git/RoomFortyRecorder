@@ -1,0 +1,167 @@
+{
+  "spec": 263,
+  "name": "Enhancement Shaman",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Always Be Casting"
+    },
+    {
+      "id": "up-188389",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Core",
+      "title": "Flame Shock uptime",
+      "spell": {
+        "name": "Flame Shock",
+        "id": 188389
+      },
+      "target": 0.9,
+      "note": "Not graded by WoWAnalyzer's guide; ours"
+    },
+    {
+      "id": "proc-201846",
+      "kind": "procConsumption",
+      "section": "Core",
+      "title": "Stormsurge used",
+      "spell": {
+        "name": "Stormsurge",
+        "id": 201846
+      },
+      "spells": [
+        {
+          "name": "Stormstrike",
+          "id": 17364
+        },
+        {
+          "name": "Windstrike",
+          "id": 115356
+        }
+      ],
+      "target": 0.9,
+      "note": "Ours"
+    },
+    {
+      "id": "proc-454015",
+      "kind": "procConsumption",
+      "section": "Core",
+      "title": "Tempest proc used",
+      "spell": {
+        "name": "Tempest",
+        "id": 454015
+      },
+      "spells": [
+        {
+          "name": "Tempest",
+          "id": 452201
+        }
+      ],
+      "target": 0.9,
+      "note": "Ours (Stormbringer hero); hidden when never cast is not available for procs"
+    },
+    {
+      "id": "cw-466772",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Doom Winds window",
+      "spell": {
+        "name": "Doom Winds buff",
+        "id": 466772
+      },
+      "ends": "buff",
+      "min": 5,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Stormstrike",
+          "id": 17364
+        },
+        {
+          "name": "Windstrike",
+          "id": 115356
+        },
+        {
+          "name": "Crash Lightning",
+          "id": 187874
+        },
+        {
+          "name": "Lava Lash",
+          "id": 60103
+        },
+        {
+          "name": "Tempest",
+          "id": 452201
+        }
+      ],
+      "source": "shaman/enhancement/modules/Abilities.tsx (Doom Winds; opens on its buff since the cast is not logged); min is ours",
+      "note": "Name differs on purpose: the log has a 1 s periodic cast also called Doom Winds, which would open 45 windows a pull"
+    },
+    {
+      "id": "ce-114051",
+      "kind": "castEfficiency",
+      "section": "Cooldowns",
+      "title": "Ascendance casts",
+      "spell": {
+        "name": "Ascendance",
+        "id": 114051
+      },
+      "cooldown": 120,
+      "optional": true,
+      "talentFrom": "ASCENDANCE_ENHANCEMENT_TALENT",
+      "source": "shaman/enhancement/modules/Abilities.tsx (180 s, 120 with Thorim's Invocation)"
+    },
+    {
+      "id": "cw-114051",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Ascendance window",
+      "spell": {
+        "name": "Ascendance",
+        "id": 114051
+      },
+      "ends": "buff",
+      "min": 6,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Windstrike",
+          "id": 115356
+        },
+        {
+          "name": "Stormstrike",
+          "id": 17364
+        },
+        {
+          "name": "Lava Lash",
+          "id": 60103
+        },
+        {
+          "name": "Crash Lightning",
+          "id": 187874
+        },
+        {
+          "name": "Tempest",
+          "id": 452201
+        }
+      ],
+      "talentFrom": "ASCENDANCE_ENHANCEMENT_TALENT",
+      "note": "Ours"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Doom Winds cast efficiency (recommended 1.0): its cast isn't in the log, only the buff, so castEfficiency can't see it",
+    "Maelstrom Weapon spenders (spent at 5+ stacks, overcap): shaman/enhancement/modules/guide/MaelstromUsage.tsx, resourcetracker/MaelstromWeaponSpenders.tsx (stacking buff; resourceWaste reads 100% and is dropped)",
+    "Hero talent sections (Stormbringer/Totemic): modules/hero/",
+    "Cooldown section graphs: modules/guide/Cooldowns.tsx"
+  ],
+  "ideas": [
+    "castEfficiency/cooldownWindow that treats a buff application as the cast (Doom Winds)",
+    "Stack count at spend (Maelstrom Weapon)"
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "spec": 266,
+  "name": "Demonology Warlock",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core",
+      "source": "warlock/demonology/modules/features/AlwaysBeCasting.tsx (minor 10% downtime)"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "title": "Soul shards wasted",
+      "source": "warlock/demonology/modules/guide/ResourceUsage.tsx"
+    },
+    {
+      "id": "proc-264173",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Demonic Core used",
+      "target": 0.9,
+      "spell": {
+        "name": "Demonic Core",
+        "id": 264173
+      },
+      "spells": [
+        {
+          "name": "Demonbolt",
+          "id": 264178
+        }
+      ],
+      "source": "warlock/demonology/modules/features/Abilities.ts"
+    },
+    {
+      "id": "proc-433885",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Ruination used",
+      "target": 0.9,
+      "spell": {
+        "name": "Ruination",
+        "id": 433885
+      },
+      "spells": [
+        {
+          "name": "Ruination",
+          "id": 434635
+        }
+      ],
+      "talentFrom": "RUINATION_TALENT",
+      "source": "warlock/demonology Diabolist: Ruination buff then cast"
+    },
+    {
+      "id": "proc-433891",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Infernal Bolt used",
+      "target": 0.9,
+      "spell": {
+        "name": "Infernal Bolt",
+        "id": 433891
+      },
+      "spells": [
+        {
+          "name": "Infernal Bolt",
+          "id": 434506
+        }
+      ],
+      "talentFrom": "RUINATION_TALENT",
+      "source": "warlock/demonology Diabolist: Infernal Bolt buff then cast"
+    },
+    {
+      "ref": "ce-265187",
+      "section": "Cooldowns",
+      "title": "Summon Demonic Tyrant"
+    },
+    {
+      "id": "cw-265187",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Hand of Gul'dan in Tyrant window",
+      "spell": {
+        "name": "Summon Demonic Tyrant",
+        "id": 265187
+      },
+      "ends": "buff",
+      "min": 5,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Hand of Gul'dan",
+          "id": 105174
+        },
+        {
+          "name": "Ruination",
+          "id": 434635
+        }
+      ],
+      "source": "warlock/demonology/modules/guide/DemonicTyrantGuide.tsx (scores spender casts in the window; Dreadstalkers up before Tyrant)"
+    },
+    {
+      "ref": "ce-104316",
+      "section": "Cooldowns",
+      "title": "Call Dreadstalkers"
+    },
+    {
+      "ref": "ce-1276452",
+      "section": "Cooldowns",
+      "title": "Grimoire: Imp Lord"
+    },
+    {
+      "ref": "ce-196277",
+      "section": "Cooldowns",
+      "title": "Implosion"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Dreadstalkers active when Tyrant is cast / cast inside the window; Grimoire timing; shards at Tyrant cast (weighted window score): warlock/demonology/modules/guide/DemonicTyrantGuide.tsx",
+    "Demon (pet) count and timeline at Tyrant / Implosion: warlock/demonology/modules/pets/*",
+    "Demonic Calling / Power Siphon / Doom thresholds (wasted procs): warlock/demonology/modules/talents/*",
+    "Soul shard graph over time: warlock/shared/resources/SoulShardGraph.tsx",
+    "Defensives and Healthstone tracker: warlock/shared/Defensives.tsx, DHSGuide.tsx"
+  ]
+}

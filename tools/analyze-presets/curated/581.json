@@ -1,0 +1,146 @@
+{
+  "spec": 581,
+  "name": "Vengeance Demon Hunter",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "source": "demonhunter/vengeance/modules/resourcetracker/FuryDetails.tsx (efficiency 0.95)"
+    },
+    {
+      "id": "up-247456",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "spell": {
+        "name": "Frailty",
+        "id": 247456
+      },
+      "title": "Frailty uptime",
+      "target": 0.9,
+      "talentFrom": "FRAILTY_TALENT",
+      "section": "Core",
+      "source": "demonhunter/vengeance/modules/talents/FrailtyDebuff.tsx (minor 0.9)"
+    },
+    {
+      "ref": "ce-263642",
+      "section": "Rotation",
+      "title": "Fracture charges"
+    },
+    {
+      "ref": "ce-258920",
+      "section": "Rotation",
+      "cooldown": 15
+    },
+    {
+      "ref": "ce-204596",
+      "section": "Rotation"
+    },
+    {
+      "id": "ce-247454",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Spirit Bomb",
+        "id": 247454
+      },
+      "cooldown": 25,
+      "target": 0.7,
+      "optional": true,
+      "talentFrom": "SPIRIT_BOMB_TALENT",
+      "section": "Rotation",
+      "source": "demonhunter/vengeance/modules/Abilities.tsx (25s haste-scaled), talents/SpiritBomb.tsx"
+    },
+    {
+      "id": "ce-212084",
+      "ref": "ce-212084",
+      "section": "Cooldowns"
+    },
+    {
+      "ref": "ce-390163",
+      "section": "Cooldowns"
+    },
+    {
+      "id": "ce-207407",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Soul Carver",
+        "id": 207407
+      },
+      "cooldown": 60,
+      "target": 0.8,
+      "optional": true,
+      "talentFrom": "SOUL_CARVER_TALENT",
+      "section": "Cooldowns",
+      "source": "demonhunter/vengeance/modules/Abilities.tsx (60s, recommended 0.8)"
+    },
+    {
+      "id": "ce-203720",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Demon Spikes",
+        "id": 203720
+      },
+      "cooldown": 20,
+      "charges": 2,
+      "target": 0.8,
+      "section": "Defensive Cooldowns and Mitigation",
+      "note": "20s haste-scaled; 2 charges with Demonic Resilience",
+      "source": "demonhunter/vengeance/modules/Abilities.tsx"
+    },
+    {
+      "id": "ce-204021",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Fiery Brand",
+        "id": 204021
+      },
+      "cooldown": 60,
+      "charges": 1,
+      "target": 0.5,
+      "section": "Defensive Cooldowns and Mitigation",
+      "note": "shorter / 2 charges with Down in Flames",
+      "source": "demonhunter/vengeance/modules/Abilities.tsx (recommended 0.5)"
+    },
+    {
+      "id": "up-207771",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "spell": {
+        "name": "Fiery Brand",
+        "id": 207771
+      },
+      "title": "Fiery Brand uptime",
+      "target": 0.2,
+      "section": "Defensive Cooldowns and Mitigation",
+      "source": "demonhunter/vengeance/modules/talents/FieryBrand/index.tsx (minor 0.2)"
+    },
+    {
+      "id": "ce-187827",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Metamorphosis",
+        "id": 187827
+      },
+      "cooldown": 180,
+      "target": 0.5,
+      "section": "Defensive Cooldowns and Mitigation",
+      "source": "demonhunter/vengeance/modules/Abilities.tsx (recommended 0.5)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Soul fragment overcap and consume efficiency: demonhunter/vengeance/modules/statistics/SoulsOvercap.tsx (minor 0.05), SoulFragmentsConsume.tsx, resourcetracker/SoulFragmentsGraph.tsx",
+    "Hit-by-hit mitigation timeline (was Demon Spikes / Fiery Brand / Meta up for each hit): guide/HitTimeline.tsx, features/MitigationCheck.tsx",
+    "Soul Barrier, Void Reaver debuff uptimes: modules/talents/SoulBarrier.tsx, VoidReaver/index.tsx",
+    "Fracture waste of fragments: modules/spells/Fracture.tsx"
+  ]
+}

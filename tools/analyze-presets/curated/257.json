@@ -1,0 +1,161 @@
+{
+  "spec": 257,
+  "name": "Holy Priest",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core",
+      "source": "priest/holy/modules/features/AlwaysBeCasting.tsx"
+    },
+    {
+      "id": "n-2050",
+      "kind": "count",
+      "what": "casts",
+      "section": "Holy Words",
+      "title": "Holy Word: Serenity casts",
+      "spells": [
+        {
+          "name": "Holy Word: Serenity",
+          "id": 2050
+        }
+      ],
+      "source": "priest/holy/modules/Abilities.ts (60 s base, charges with Miracle Worker, cut by every Holy Word CDR source: real logs show ~50 casts a pull, so a fixed-cooldown efficiency means nothing)"
+    },
+    {
+      "id": "n-88625",
+      "kind": "count",
+      "what": "casts",
+      "section": "Holy Words",
+      "title": "Holy Word: Chastise casts",
+      "spells": [
+        {
+          "name": "Holy Word: Chastise",
+          "id": 88625
+        }
+      ],
+      "note": "Fine to be zero for most pulls."
+    },
+    {
+      "id": "proc-114255",
+      "kind": "procConsumption",
+      "section": "Core Spells",
+      "title": "Surge of Light used",
+      "spell": {
+        "name": "Surge of Light",
+        "id": 114255
+      },
+      "spells": [
+        {
+          "name": "Flash Heal",
+          "id": 2061
+        }
+      ],
+      "goodSpells": [
+        {
+          "name": "Prayer of Healing",
+          "id": 596
+        },
+        {
+          "name": "Benediction",
+          "id": 1262763
+        }
+      ],
+      "target": 0.9,
+      "talentFrom": "SURGE_OF_LIGHT_TALENT",
+      "source": "priest/holy/modules/spells/PrayerOfHealing.tsx (Surge of Light tracked among the PoH/Flash Heal uses)"
+    },
+    {
+      "id": "n-33076",
+      "kind": "count",
+      "what": "casts",
+      "section": "Core Spells",
+      "title": "Prayer of Mending casts",
+      "spells": [
+        {
+          "name": "Prayer of Mending",
+          "id": 33076
+        }
+      ],
+      "source": "priest/holy/modules/spells/PrayerOfMending.tsx (cooldown shortened by Holy Words, so counted)"
+    },
+    {
+      "ref": "ce-200183",
+      "section": "Healing Cooldowns",
+      "title": "Apotheosis"
+    },
+    {
+      "id": "cw-200183",
+      "kind": "cooldownWindow",
+      "section": "Healing Cooldowns",
+      "title": "Holy Words in Apotheosis",
+      "spell": {
+        "name": "Apotheosis",
+        "id": 200183
+      },
+      "ends": "buff",
+      "min": 3,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Holy Word: Serenity",
+          "id": 2050
+        },
+        {
+          "name": "Holy Word: Sanctify",
+          "id": 34861
+        }
+      ],
+      "talentFrom": 200183,
+      "source": "priest/holy Apotheosis: the buff speeds Holy Word cooldowns, so spend them inside it"
+    },
+    {
+      "ref": "ce-64843",
+      "section": "Healing Cooldowns",
+      "title": "Divine Hymn"
+    },
+    {
+      "id": "ce-47788",
+      "kind": "castEfficiency",
+      "section": "Defensives",
+      "title": "Guardian Spirit",
+      "spell": {
+        "name": "Guardian Spirit",
+        "id": 47788
+      },
+      "cooldown": 180,
+      "optional": true,
+      "source": "priest/holy/modules/Abilities.ts (180 s utility)"
+    },
+    {
+      "id": "ce-19236",
+      "kind": "castEfficiency",
+      "section": "Defensives",
+      "title": "Desperate Prayer",
+      "spell": {
+        "name": "Desperate Prayer",
+        "id": 19236
+      },
+      "cooldown": 90,
+      "target": 0.35,
+      "optional": true,
+      "source": "priest/holy/modules/Abilities.ts (90 s, 70 with Angel's Mercy, recommended 35%)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Holy Word cooldown reduction wasted / by source (Holy Word CDR tracker): priest/holy/modules/core/HolyWordCDR.tsx, HolyWordCDRBySpell.tsx",
+    "Echo of Light mastery overhealing and healing target spread: priest/holy/modules/core/EchoOfLightMastery.tsx, features/HealingTargetTracker.tsx",
+    "Healing per cooldown (throughput inside Apotheosis / Divine Hymn): priest/holy/modules/features/CooldownThroughputTracker.tsx",
+    "Prayer of Healing targets hit and Lightweaver stack use: priest/holy/modules/spells/PrayerOfHealing.tsx, talents/BottomRow/Lightweaver.tsx",
+    "Prayer of Mending bounce efficiency: priest/holy/modules/spells/PrayerOfMending.tsx",
+    "Mana efficiency per spell: priest/holy/modules/features/HolyPriestHealingEfficiency*.tsx"
+  ],
+  "ideas": [
+    "cast efficiency from the median gap when cooldown is affected by resets: show 'casts per minute' rather than %"
+  ]
+}

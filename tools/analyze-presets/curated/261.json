@@ -1,0 +1,151 @@
+{
+ "spec": 261,
+ "name": "Subtlety Rogue",
+ "widgets": [
+  {
+   "id": "active",
+   "ref": "active",
+   "section": "Resource Use"
+  },
+  {
+   "id": "waste",
+   "ref": "waste",
+   "title": "Energy wasted",
+   "section": "Resource Use",
+   "source": "rogue/subtlety Guide.tsx Resource Use (energy at cap)"
+  },
+  {
+   "id": "up-315496",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Slice and Dice",
+    "id": 315496
+   },
+   "title": "Slice and Dice up",
+   "target": 0.95,
+   "section": "Core Rotation",
+   "note": "rotational buff; 0.95 is ours"
+  },
+  {
+   "id": "up-196911",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Shadow Techniques",
+    "id": 196911
+   },
+   "title": "Shadow Techniques up",
+   "section": "Core Rotation"
+  },
+  {
+   "id": "up-441326",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Flawless Form",
+    "id": 441326
+   },
+   "title": "Flawless Form up",
+   "section": "Core Rotation",
+   "note": "Trickster hero talent buff seen on 17 of 19 raiders"
+  },
+  {
+   "id": "cw-185313",
+   "kind": "cooldownWindow",
+   "spell": {
+    "name": "Shadow Dance",
+    "id": 185313
+   },
+   "ends": "buff",
+   "spells": [
+    {
+     "name": "Secret Technique",
+     "id": 280719
+    }
+   ],
+   "min": 1,
+   "show": "table",
+   "title": "Shadow Dance with Secret Technique",
+   "section": "Core Rotation",
+   "source": "rogue/subtlety/guide/ShadowDanceGuide.tsx (align Secret Technique with Shadow Dance)"
+  },
+  {
+   "id": "cw-121471",
+   "kind": "cooldownWindow",
+   "spell": {
+    "name": "Shadow Blades",
+    "id": 121471
+   },
+   "ends": "buff",
+   "spells": [
+    {
+     "name": "Shadow Dance",
+     "id": 185313
+    },
+    {
+     "name": "Secret Technique",
+     "id": 280719
+    }
+   ],
+   "min": 2,
+   "show": "table",
+   "title": "Shadow Blades: Dance and Secret Technique",
+   "section": "Core Rotation",
+   "source": "rogue/subtlety/modules/spells/ShadowBlades.tsx (Shadow Dance used twice, Secret Technique available)"
+  },
+  {
+   "id": "ce-185313",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Shadow Dance",
+    "id": 185313
+   },
+   "cooldown": 20,
+   "charges": 2,
+   "target": 0.95,
+   "title": "Shadow Dance",
+   "section": "Cooldowns",
+   "source": "rogue/subtlety/modules/Abilities.ts (20s, +1 charge Double Dance, 0.95)"
+  },
+  {
+   "ref": "ce-121471",
+   "target": 0.9,
+   "section": "Cooldowns"
+  },
+  {
+   "ref": "ce-426591",
+   "section": "Cooldowns"
+  },
+  {
+   "ref": "ce-280719",
+   "section": "Cooldowns",
+   "cooldown": 25,
+   "note": "WoWAnalyzer: 25s hasted, target 0.80. Logs show it is cast sooner (resets from Shadow Dance), so efficiency reads high",
+   "target": 0.8
+  },
+  {
+   "id": "ce-1856",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Vanish",
+    "id": 1856
+   },
+   "cooldown": 120,
+   "target": 0.8,
+   "title": "Vanish",
+   "section": "Cooldowns",
+   "source": "rogue/subtlety/modules/Abilities.ts (120s, 0.80)"
+  },
+  {
+   "id": "breakdown",
+   "ref": "breakdown",
+   "section": "Breakdown"
+  }
+ ],
+ "gaps": [
+  "Shadow Dance guide: Shadowstrike/finisher casts inside each Dance, second Dance during Shadow Blades: rogue/subtlety/guide/ShadowDanceGuide.tsx",
+  "Combo point builder/finisher use (overcap, finishing at 5+ CP): rogue/subtlety/modules/core/BuilderUse.tsx, FinisherUse.tsx",
+  "Shadow Blades uptime and what was cast inside (Backstab/Gloomblade vs Shadowstrike): rogue/subtlety/modules/features/ShadowBladesUptime.tsx",
+  "Vanish followed by the right generator (Find Weakness): rogue/subtlety/modules/features/VanishFindWeakness.tsx, core/GeneratorFollowingVanish.tsx",
+  "Black Powder hit count / AoE: rogue/subtlety/modules/core/BlackPowder.tsx",
+  "Dark Shadow contribution: rogue/subtlety/modules/talents/DarkShadow"
+ ]
+}

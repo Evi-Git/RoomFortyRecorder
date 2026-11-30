@@ -1,0 +1,151 @@
+{
+  "spec": 250,
+  "name": "Blood Death Knight",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core Skills"
+    },
+    {
+      "id": "up-195181",
+      "kind": "buffUptime",
+      "spell": {
+        "name": "Bone Shield",
+        "id": 195181
+      },
+      "title": "Bone Shield uptime",
+      "target": 0.95,
+      "section": "Core Skills",
+      "source": "deathknight/blood/modules/features/BoneShield.tsx (minor 0.95)"
+    },
+    {
+      "id": "up-55078",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "spell": {
+        "name": "Blood Plague",
+        "id": 55078
+      },
+      "title": "Blood Plague uptime",
+      "target": 0.95,
+      "section": "Core Skills",
+      "source": "deathknight/blood/modules/features/BloodPlagueUptime.tsx (minor 0.95)"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core Skills"
+    },
+    {
+      "ref": "ce-50842",
+      "section": "Core Skills",
+      "title": "Blood Boil charges"
+    },
+    {
+      "ref": "ce-43265",
+      "section": "Core Skills",
+      "title": "Death and Decay",
+      "note": "Crimson Scourge resets it, so efficiency reads low and casts come sooner than 15s"
+    },
+    {
+      "id": "n-49998",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Death Strike",
+          "id": 49998
+        }
+      ],
+      "title": "Death Strike casts",
+      "section": "Death Strike",
+      "source": "deathknight/blood/modules/features/DeathStrikeTiming.tsx (timing only; count is a proxy)"
+    },
+    {
+      "ref": "ce-49028",
+      "section": "Cooldowns"
+    },
+    {
+      "id": "cw-49028",
+      "kind": "cooldownWindow",
+      "spell": {
+        "name": "Dancing Rune Weapon",
+        "id": 49028
+      },
+      "ends": "buff",
+      "spells": [
+        {
+          "name": "Heart Strike",
+          "id": 206930
+        },
+        {
+          "name": "Vampiric Strike",
+          "id": 433895
+        }
+      ],
+      "min": 4,
+      "show": "table",
+      "title": "Dancing Rune Weapon: Heart Strikes",
+      "section": "Cooldowns",
+      "talentFrom": "DANCING_RUNE_WEAPON_TALENT",
+      "source": "deathknight/blood/modules/features/DancingRuneWeapon.tsx"
+    },
+    {
+      "id": "ce-55233",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Vampiric Blood",
+        "id": 55233
+      },
+      "cooldown": 90,
+      "target": 0.7,
+      "talentFrom": "VAMPIRIC_BLOOD_TALENT",
+      "section": "Defensives",
+      "source": "deathknight/blood/modules/Abilities.ts (90s, no suggestion)",
+      "note": "Red Thirst (runic power spent) shortens the cooldown"
+    },
+    {
+      "id": "ce-48792",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Icebound Fortitude",
+        "id": 48792
+      },
+      "cooldown": 120,
+      "target": 0.5,
+      "talentFrom": "ICEBOUND_FORTITUDE_TALENT",
+      "section": "Defensives",
+      "source": "deathknight/blood/modules/Abilities.ts (120s)"
+    },
+    {
+      "id": "ce-48707",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Anti-Magic Shell",
+        "id": 48707
+      },
+      "cooldown": 60,
+      "target": 0.5,
+      "optional": true,
+      "section": "Defensives",
+      "note": "40s with Anti-Magic Barrier",
+      "source": "deathknight/blood/modules/Abilities.ts (60s, 40s with Anti-Magic Barrier)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Death Strike timing / runic power at cast and healing vs damage taken: deathknight/blood/modules/features/DeathStrikeTiming.tsx, spells/DeathStrike",
+    "Bone Shield stack-count time (Marrowrend refresh at <= N stacks): features/BoneShieldTimesByStacks.ts, MarrowrendUsage.tsx",
+    "Ossuary / Crimson Scourge proc use (Death and Decay resets): features/Ossuary.tsx, CrimsonScourge.tsx",
+    "Rune waste and capped runes: features/RuneWaste.tsx",
+    "Mitigation check (was a defensive up for each big hit): features/MitigationCheck.ts"
+  ],
+  "ideas": [
+    "Damage-taken timeline with defensive windows overlaid (needs damage-taken events by hit)"
+  ]
+}

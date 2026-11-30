@@ -1,0 +1,225 @@
+{
+ "spec": 102,
+ "name": "Balance Druid",
+ "widgets": [
+  {
+   "id": "active",
+   "ref": "active",
+   "section": "Core"
+  },
+  {
+   "id": "up-164812",
+   "kind": "buffUptime",
+   "on": "enemies",
+   "spell": {
+    "name": "Moonfire",
+    "id": 164812
+   },
+   "title": "Moonfire uptime",
+   "target": 0.9,
+   "section": "Core",
+   "source": "druid/balance/modules/spells/DoTs/MoonfireUptime.tsx (good 0.90, perfect 0.95)"
+  },
+  {
+   "id": "up-164815",
+   "kind": "buffUptime",
+   "on": "enemies",
+   "spell": {
+    "name": "Sunfire",
+    "id": 164815
+   },
+   "title": "Sunfire uptime",
+   "target": 0.9,
+   "section": "Core",
+   "source": "druid/balance/modules/spells/DoTs/SunfireUptime.tsx (good 0.90, perfect 0.95)"
+  },
+  {
+   "id": "waste",
+   "ref": "waste",
+   "title": "Astral Power wasted",
+   "section": "Core",
+   "source": "druid/balance/modules/core/astralpower/AstralPowerTracker.tsx"
+  },
+  {
+   "id": "up-48517",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Eclipse (Solar)",
+    "id": 48517
+   },
+   "title": "Solar Eclipse up",
+   "section": "Eclipse",
+   "talentFrom": "ECLIPSE_TALENT"
+  },
+  {
+   "id": "up-48518",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Eclipse (Lunar)",
+    "id": 48518
+   },
+   "title": "Lunar Eclipse up",
+   "section": "Eclipse",
+   "talentFrom": "ECLIPSE_TALENT"
+  },
+  {
+   "id": "ce-1233346",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Solar Eclipse",
+    "id": 1233346
+   },
+   "spells": [
+    {
+     "name": "Lunar Eclipse",
+     "id": 1233272
+    }
+   ],
+   "cooldown": 32,
+   "charges": 2,
+   "title": "Eclipse",
+   "section": "Eclipse",
+   "talentFrom": "ECLIPSE_TALENT",
+   "source": "druid/balance/modules/Abilities.tsx (32s, 2 charges with Improved Eclipse, -2s Sculpt the Stars)"
+  },
+  {
+   "id": "up-279709",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Starlord",
+    "id": 279709
+   },
+   "title": "Starlord up",
+   "section": "Rotation",
+   "talentFrom": "STARLORD_TALENT"
+  },
+  {
+   "id": "proc-450360",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Touch the Cosmos",
+    "id": 450360
+   },
+   "spells": [
+    {
+     "name": "Starsurge",
+     "id": 78674
+    },
+    {
+     "name": "Starfall",
+     "id": 191034
+    }
+   ],
+   "title": "Touch the Cosmos used",
+   "section": "Rotation",
+   "talentFrom": "TOUCH_THE_COSMOS_TALENT",
+   "source": "druid/balance/modules/spells/TouchTheCosmos.tsx"
+  },
+  {
+   "id": "proc-393944",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Starweaver's Weft",
+    "id": 393944
+   },
+   "spells": [
+    {
+     "name": "Starsurge",
+     "id": 78674
+    }
+   ],
+   "title": "Free Starsurge used",
+   "section": "Rotation",
+   "talentFrom": "STARWEAVER_TALENT",
+   "source": "druid/balance/modules/spells/Starweaver.tsx"
+  },
+  {
+   "id": "proc-393942",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Starweaver's Warp",
+    "id": 393942
+   },
+   "spells": [
+    {
+     "name": "Starfall",
+     "id": 191034
+    }
+   ],
+   "title": "Free Starfall used",
+   "section": "Rotation",
+   "talentFrom": "STARWEAVER_TALENT",
+   "source": "druid/balance/modules/spells/Starweaver.tsx"
+  },
+  {
+   "id": "ce-102560",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Incarnation: Chosen of Elune",
+    "id": 102560
+   },
+   "cooldown": 120,
+   "target": 0.9,
+   "title": "Incarnation",
+   "section": "Cooldowns",
+   "talentFrom": "INCARNATION_CHOSEN_OF_ELUNE_TALENT",
+   "source": "druid/balance/modules/Abilities.tsx (180s, -60s Whirling Stars, -60s Orbital Strike; 0.90)",
+   "charges": 2
+  },
+  {
+   "id": "cw-102560",
+   "kind": "cooldownWindow",
+   "spell": {
+    "name": "Incarnation: Chosen of Elune",
+    "id": 102560
+   },
+   "ends": "buff",
+   "spells": [
+    {
+     "name": "Wrath"
+    },
+    {
+     "name": "Starfire"
+    },
+    {
+     "name": "Starsurge"
+    },
+    {
+     "name": "Starfall"
+    }
+   ],
+   "min": 12,
+   "show": "table",
+   "title": "Incarnation: casts inside",
+   "section": "Cooldowns",
+   "talentFrom": "INCARNATION_CHOSEN_OF_ELUNE_TALENT",
+   "source": "druid/balance/modules/spells/CelestialAlignment.tsx (active time inside >= 0.90 good)"
+  },
+  {
+   "ref": "ce-205636",
+   "section": "Cooldowns"
+  },
+  {
+   "ref": "ce-202770",
+   "section": "Cooldowns"
+  },
+  {
+   "ref": "ce-88747",
+   "section": "Cooldowns"
+  },
+  {
+   "id": "breakdown",
+   "ref": "breakdown",
+   "section": "Breakdown"
+  }
+ ],
+ "gaps": [
+  "Active time inside Celestial Alignment/Incarnation as a %: druid/balance/modules/spells/CelestialAlignment.tsx",
+  "Useful-cast % per DoT (refresh in pandemic window, DoT cast before/after cooldown): druid/balance/modules/spells/DoTs/DotUptimeHelper.tsx",
+  "Filler usage by Eclipse type and target count (Wrath in Lunar, Starfire on too few targets): druid/balance/modules/features/FillerUsage.tsx",
+  "Spenders per Eclipse window (4+ is good): druid/balance/modules/features/SpenderUsage.tsx",
+  "Starlord stack count (average stacks): druid/balance/modules/spells/Starlord.tsx",
+  "Cancelled casts %: druid/balance/modules/features/CancelledCasts.tsx",
+  "Astral Power over time graph: druid/balance/modules/core/astralpower"
+ ]
+}

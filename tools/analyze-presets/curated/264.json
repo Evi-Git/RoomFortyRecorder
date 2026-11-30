@@ -1,0 +1,210 @@
+{
+  "spec": 264,
+  "name": "Restoration Shaman",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Always Be Casting"
+    },
+    {
+      "id": "up-383648",
+      "kind": "buffUptime",
+      "on": "allies",
+      "section": "Core Spells and Buffs",
+      "title": "Earth Shield uptime",
+      "spell": {
+        "name": "Earth Shield",
+        "id": 383648
+      },
+      "target": 0.9,
+      "talentFrom": "EARTH_SHIELD_TALENT",
+      "source": "shaman/restoration/modules/spells/EarthShield.ts (minor 0.9)"
+    },
+    {
+      "id": "up-61295",
+      "kind": "buffUptime",
+      "on": "allies",
+      "measure": "average",
+      "section": "Core Spells and Buffs",
+      "title": "Riptides out (average)",
+      "spell": {
+        "name": "Riptide",
+        "id": 61295
+      }
+    },
+    {
+      "id": "proc-53390",
+      "kind": "procConsumption",
+      "section": "Core Spells and Buffs",
+      "title": "Tidal Waves used",
+      "spell": {
+        "name": "Tidal Waves",
+        "id": 53390
+      },
+      "spells": [
+        {
+          "name": "Healing Wave",
+          "id": 77472
+        },
+        {
+          "name": "Chain Heal",
+          "id": 1064
+        }
+      ],
+      "target": 0.5,
+      "source": "shaman/restoration/modules/features/TidalWaves.tsx (unused share minor 0.5, i.e. at least half used)"
+    },
+    {
+      "id": "ce-61295",
+      "kind": "castEfficiency",
+      "section": "Core Spells and Buffs",
+      "title": "Riptide casts",
+      "spell": {
+        "name": "Riptide",
+        "id": 61295
+      },
+      "cooldown": 5,
+      "charges": 2,
+      "optional": true,
+      "source": "shaman/restoration/modules/Abilities.ts (6 s, 5 with Rip Current; charges by talents)"
+    },
+    {
+      "id": "ce-1221348",
+      "kind": "castEfficiency",
+      "section": "Core Spells and Buffs",
+      "title": "Surging Totem casts",
+      "spell": {
+        "name": "Surging Totem",
+        "id": 444995
+      },
+      "cooldown": 25,
+      "target": 0.9,
+      "talentFrom": "SURGING_TOTEM_TALENT",
+      "source": "shaman/restoration/modules/Abilities.ts (30 s minus totem CDR; real min gap 24 s)"
+    },
+    {
+      "id": "ce-73685",
+      "kind": "castEfficiency",
+      "section": "Core Spells and Buffs",
+      "title": "Unleash Life casts",
+      "spell": {
+        "name": "Unleash Life",
+        "id": 73685
+      },
+      "cooldown": 20,
+      "target": 0.9,
+      "talentFrom": "UNLEASH_LIFE_TALENT",
+      "source": "shaman/restoration/modules/Abilities.ts (20 s)"
+    },
+    {
+      "id": "ce-114052",
+      "kind": "castEfficiency",
+      "section": "Healing Cooldowns",
+      "title": "Ascendance casts",
+      "spell": {
+        "name": "Ascendance",
+        "id": 114052
+      },
+      "cooldown": 180,
+      "target": 0.9,
+      "talentFrom": "ASCENDANCE_RESTORATION_TALENT",
+      "source": "shaman/restoration/modules/Abilities.ts (180 s, 120 s with First Ascendant)"
+    },
+    {
+      "id": "cw-114052",
+      "kind": "cooldownWindow",
+      "section": "Healing Cooldowns",
+      "title": "Ascendance window",
+      "spell": {
+        "name": "Ascendance",
+        "id": 114052
+      },
+      "ends": "buff",
+      "min": 8,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Riptide",
+          "id": 61295
+        },
+        {
+          "name": "Chain Heal",
+          "id": 1064
+        },
+        {
+          "name": "Healing Wave",
+          "id": 77472
+        },
+        {
+          "name": "Healing Rain",
+          "id": 73920
+        },
+        {
+          "name": "Unleash Life",
+          "id": 73685
+        }
+      ],
+      "talentFrom": "ASCENDANCE_RESTORATION_TALENT",
+      "note": "Our own pick: heal buttons inside the window (min 8)"
+    },
+    {
+      "id": "ce-98008",
+      "kind": "castEfficiency",
+      "section": "Healing Cooldowns",
+      "title": "Spirit Link Totem casts",
+      "spell": {
+        "name": "Spirit Link Totem",
+        "id": 98008
+      },
+      "cooldown": 180,
+      "optional": true,
+      "talentFrom": "SPIRIT_LINK_TOTEM_TALENT",
+      "source": "shaman/restoration/modules/Abilities.ts (180 s minus totem CDR)"
+    },
+    {
+      "id": "ce-108280",
+      "kind": "castEfficiency",
+      "section": "Healing Cooldowns",
+      "title": "Healing Tide Totem casts",
+      "spell": {
+        "name": "Healing Tide Totem",
+        "id": 108280
+      },
+      "cooldown": 180,
+      "optional": true,
+      "talentFrom": "HEALING_TIDE_TOTEM_TALENT",
+      "source": "shaman/restoration/modules/Abilities.ts"
+    },
+    {
+      "id": "ce-378081",
+      "kind": "castEfficiency",
+      "section": "Healing Cooldowns",
+      "title": "Nature's Swiftness casts",
+      "spell": {
+        "name": "Nature's Swiftness",
+        "id": 378081
+      },
+      "cooldown": 60,
+      "optional": true,
+      "source": "shaman/restoration/modules/Abilities.ts (observed gaps min 60.8 s)",
+      "note": "talent IDs from WoWAnalyzer hid it for everyone who casts it, so no talent gate"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Tidal Waves unused rate (minor 0.5): shaman/restoration/modules/features/TidalWaves.tsx (stacking buff)",
+    "Healing Rain average targets hit per tick (minor 4): modules/spells/HealingRain.tsx",
+    "Chain Heal targets hit (minor: missed 1 target): modules/spells/ChainHeal.tsx",
+    "Surging Totem targets (minor 4): modules/talents/totemic/SurgingTotem.tsx",
+    "Mastery effectiveness, Undercurrent/Coalescing Water graphs: modules/features/MasteryEffectiveness.tsx, UndercurrentGraph.tsx",
+    "Defensive timeline: Guide.tsx DefensivesSection"
+  ],
+  "ideas": [
+    "Stack-count buff (Tidal Waves) as a consumption widget; 'targets hit per cast' for AoE heals"
+  ]
+}
