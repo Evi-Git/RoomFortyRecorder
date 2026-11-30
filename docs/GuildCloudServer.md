@@ -430,7 +430,10 @@ Who may sign in and what each person may do is set in the app's Admin page
   buckets' capabilities.
 - **The role map** says which Discord role puts someone in which bucket. A
   Discord role that is in the map lets its members sign in; a role that is not
-  in it grants nothing and lets nobody in. Buckets follow Discord: when
+  in it grants nothing and lets nobody in. Roles are matched by name: a role
+  renamed or deleted in Discord stops matching, so the server warns at start-up
+  and on the Admin page, and refuses a save where none of the mapped roles
+  exist in Discord. Buckets follow Discord: when
   someone's Discord roles change, their buckets change (roles are re-read
   every 5 minutes; a change to the map itself applies on the next request).
 - **Overrides** are per person: allow or deny any one capability for them,
@@ -467,12 +470,14 @@ until a role map is saved, and what a reset goes back to.
 
 **Roll back.** Stop the server first.
 
-- Back to the old setup on this server: delete `permissions.json` **and** the
-  `permissions.*.json` copies in `backups` (the server puts back the newest
-  copy of a missing file at start, so a lone delete is undone), then start it.
-  The server then uses the `.env` role lists again, as before any save. The
-  Admin page's reset button does the same for the permissions, but it does not
-  clear those copies.
+- Back to the old setup on this server: use the Admin page's reset button.
+  It writes a small `permissions.json` that says "reset", so the server
+  works out the buckets from the `.env` role lists again, and a restart can't
+  bring an older saved map back from `backups`. (`permissions.v1.json` stays.)
+- The hard reset, if the page is not reachable: with the server stopped,
+  delete `permissions.json` **and** the `permissions.*.json` copies in
+  `backups` (the server puts back the newest copy of a missing file at start,
+  so deleting the file alone is undone), then start it.
 - Back to the table you had before the first save: copy `permissions.v1.json`
   over `permissions.json` (the new server reads it as the old setup, still
   without changing anyone's access).

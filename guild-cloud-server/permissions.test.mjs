@@ -277,7 +277,7 @@ test('PUT checks its input and says why in plain words', async () => {
   // Exactly 20 buckets and 100 roles are fine.
   const full = await call('99999', 'PUT', [], {
     buckets: Array.from({ length: 20 }, (_, i) => ({ id: `b${i}`, name: `B${i}`, rank: i, grants: [] })),
-    roleMap: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`r${i}`, 'b0'])),
+    roleMap: { officer: 'b0', ...Object.fromEntries(Array.from({ length: 99 }, (_, i) => [`r${i}`, 'b0'])) },
   });
   assert.equal(full.status, 200);
   // A refused save changed nothing.
@@ -310,7 +310,7 @@ test('the role map decides who may sign in; the next call sees a change at once'
 
 test('roles that are Object.prototype names are just names', async () => {
   const names = ['constructor', '__proto__', 'hasOwnProperty'];
-  const { perms, call } = await setup({}, { memberRoleNames: async () => names });
+  const { perms, call } = await setup({}, { memberRoleNames: async () => names, guildRoles: async () => names.map((name, i) => ({ id: String(i), name, position: i, color: 0 })) });
   await perms.ready();
   assert.deepEqual(perms.bucketsOf(names), []);
   const put = await call('99999', 'PUT', [], {
@@ -713,12 +713,13 @@ test('derived buckets: ids are unique and valid, ranks follow Discord, names com
   assert.equal(a.buckets.find((x) => x.id === 'member').name, 'Member');
   assert.equal(a.buckets.find((x) => x.id === 'member').rank, 0);
   assert.equal(a.roleMap.raider, 'raider');
+  assert.ok(a.buckets.some((x) => x.id === 'raider-plus'), 'Raider+ slugs as raider-plus');
   assert.equal(a.roleMap.officer, 'officer');
   // "member" the role is not the member bucket.
   assert.equal(a.buckets.find((x) => x.name === 'Member' && x.id !== 'member').id, 'member-2');
-  assert.equal(a.buckets.find((x) => x.id === 'raider-2').name, 'Raider+');
+  assert.equal(a.buckets.find((x) => x.id === 'raider-plus').name, 'Raider+');
   const rank = (id) => a.buckets.find((x) => x.id === id).rank;
-  assert.ok(rank('officer') > rank('raider-2') && rank('raider-2') > rank('raider') && rank('raider') > rank('member'));
+  assert.ok(rank('officer') > rank('raider-plus') && rank('raider-plus') > rank('raider') && rank('raider') > rank('member'));
   assert.deepEqual(a.buckets.map((x) => x.rank), [...a.buckets.map((x) => x.rank)].sort((x, y) => y - x), 'highest rank first');
   for (const bucket of a.buckets) {
     assert.ok(bucket.name.length >= 1 && bucket.name.length <= 40);
@@ -728,14 +729,14 @@ test('derived buckets: ids are unique and valid, ranks follow Discord, names com
   const c = deriveV2({ caps, savedV1: saved, env: {} });
   assert.equal(c.buckets[0].id, 'officer');
   assert.deepEqual(c, deriveV2({ caps, savedV1: saved, env: {} }));
-  assert.equal(c.buckets.find((x) => x.id === 'raider-2').name, 'Raider+');
+  assert.equal(c.buckets.find((x) => x.id === 'raider-plus').name, 'Raider+');
 });
 
 test('the Admin page gets Discord names for derived buckets once Discord answers', async () => {
   const { call } = await setup();
   const got = await call('99999', 'GET', []);
   assert.deepEqual(got.body.buckets.map((b) => b.name), ['Officer', 'Raider+', 'Member']);
-  assert.deepEqual(got.body.buckets.map((b) => b.id), ['officer', 'raider', 'member']);
+  assert.deepEqual(got.body.buckets.map((b) => b.id), ['officer', 'raider-plus', 'member']);
   assert.ok(got.body.buckets[0].rank > got.body.buckets[1].rank && got.body.buckets[1].rank > 0);
 });
 
@@ -783,4 +784,116 @@ test('unset role settings are checked against their defaults and say so', () => 
   // Set to empty on purpose: nothing to check. Editors follow viewers when unset.
   assert.deepEqual(unmatchedRoleWarnings({ GUILD_CLOUD_LIVE_VIEWER_ROLES: '', GUILD_CLOUD_COACH_OFFICER_ROLES: '', GUILD_CLOUD_RECRUIT_ROLES: '' }, []), []);
   assert.equal(unmatchedRoleWarnings({ GUILD_CLOUD_PULLDESK_EDITOR_ROLES: 'Nope' }, ['Officer', 'Raider+']).length, 1);
+});
+
+// ---- Sign-in eligibility, reset, renamed roles ---------------------------------------
+
+test('nobody keeps access once no role of theirs lets them in: overrides and grant-only buckets included', async () => {
+  const members = createMembers({ storage: await fsp.mkdtemp(path.join(os.tmpdir(), 'perm-m-')) });
+  const roles = { current: ['raider'] };
+  // "raider+" has grants (liveWatch by default) but is not a sign-in role: grant-only.
+  const { perms } = await setup(
+    { GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'raider,officer' },
+    { memberRoleNames: async () => roles.current, overridesOf: members.overridesOf, setOverrides: members.setOverrides },
+  );
+  await members.setOverrides('7', { recruit: true, liveWatch: true });
+  assert.equal(await perms.canUser('7', 'recruit'), true, 'signed in: the override applies');
+  // Their only mapped role goes: nothing at all, overrides included.
+  roles.current = ['alumni'];
+  for (const key of ['recruit', 'liveWatch', 'analysisView', 'clipSendOwn']) assert.equal(await perms.canUser('7', key), false, key);
+  assert.equal(await perms.can(req('7'), 'recruit'), false);
+  roles.current = [];
+  assert.equal(await perms.canUser('7', 'recruit'), false);
+  // Only a grant-only role (raider+): not signed in, so nothing.
+  roles.current = ['raider+'];
+  assert.equal(await perms.canUser('7', 'liveWatch'), false);
+  assert.equal(await perms.canUser('8', 'liveWatch'), false);
+  // Roles unknown (Discord down): the member bucket, as before, and overrides.
+  roles.current = null;
+  assert.equal(await perms.canUser('8', 'analysisView'), true);
+  assert.equal(await perms.canUser('8', 'liveWatch'), false);
+  assert.equal(await perms.canUser('7', 'recruit'), true);
+  // The owner is unaffected.
+  roles.current = [];
+  assert.equal(await perms.canUser('99999', 'recruit'), true);
+  assert.equal(await perms.can(req('99999'), 'recruit'), true);
+});
+
+test('reset sticks: a restart (and backups) can not bring the old map back', async () => {
+  const { storage, call, perms } = await setup();
+  const env = { GUILD_CLOUD_OWNER_IDS: '99999', GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'officer,raider,trial,evi' };
+  const put = await saveWith(call, (next) => {
+    next.roleMap = { trial: 'member' };
+  });
+  assert.equal(put.status, 200);
+  // A second save: the first one is now in backups/ as the newest copy.
+  assert.equal((await saveWith(call, (next) => (next.roleMap = { trial: 'member', raider: 'member' }))).status, 200);
+  assert.equal((await call('99999', 'POST', ['reset'])).status, 200);
+  assert.deepEqual(perms.signInRoles().sort(), ['evi', 'officer', 'raider', 'trial']);
+  const marker = JSON.parse(await fsp.readFile(path.join(storage, 'permissions.json'), 'utf8'));
+  assert.equal(marker.version, 2);
+  assert.equal(marker.reset, true);
+  // New process, same storage.
+  const again = createPermissions({ storage, env, memberRoleNames: async () => ['trial'] });
+  await again.ready();
+  assert.deepEqual(again.signInRoles().sort(), ['evi', 'officer', 'raider', 'trial']);
+  assert.equal(again.signInAllowed(['raider']), true);
+  const res = {};
+  await again.handle({ method: 'GET', headers: {}, cloudUserId: '99999', cloudUserName: 'Owner' }, res, [], {
+    readBody: async () => ({}),
+    json: (r, status, body) => Object.assign(r, { status, body }),
+    fail: () => {},
+  });
+  assert.equal(res.body.customized, false);
+  // And the owner can save again from there.
+  const second = await saveWith(call, () => {});
+  assert.equal(second.status, 200);
+  assert.equal(second.body.customized, true);
+});
+
+test('renamed or deleted Discord roles: warnings, and a save with no real role is refused', async () => {
+  const warned = [];
+  const realWarn = console.warn;
+  console.warn = (line) => warned.push(String(line));
+  try {
+    const { call, perms } = await setup({ GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'officer,raider,old-name' });
+    // Discord has Officer, Raider, Trial, Evi: "old-name" matches none.
+    const got = await call('99999', 'GET', []);
+    // old-name (role map) and raider+ (grant-only, from the .env default live viewers).
+    assert.equal(got.body.roleWarnings.length, 2);
+    assert.ok(got.body.roleWarnings.some((w) => /"old-name" in the role map matches no Discord role/.test(w)));
+    assert.ok(got.body.roleWarnings.some((w) => /"raider\+" \(grant-only\) matches no Discord role/.test(w)));
+    assert.ok(warned.some((w) => /old-name/.test(w)));
+    const count = warned.length;
+    await call('99999', 'GET', []);
+    assert.equal(warned.length, count, 'the same warning is not repeated');
+    assert.equal(perms.roleWarnings(['officer', 'raider']).length, 2);
+    assert.deepEqual(perms.roleWarnings([]), [], 'Discord list unknown: nothing to say');
+    // Refuse a map where none of the roles exist.
+    const bad = await saveWith(call, (next) => (next.roleMap = { gone: 'member', 'old-name': 'member' }));
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.error, /^None of the roles that can sign in exist in Discord any more/);
+    assert.equal(perms.signInAllowed(['officer']), true, 'nothing changed');
+    // One real role is enough (a stale one only warns).
+    assert.equal((await saveWith(call, (next) => (next.roleMap = { raider: 'member', gone: 'member' }))).status, 200);
+  } finally {
+    console.warn = realWarn;
+  }
+  // Discord's list unknown (it failed): never blocks.
+  const down = await setup({}, { guildRoles: async () => { throw new Error('down'); } });
+  const put = await saveWith(down.call, (next) => (next.roleMap = { whatever: 'member' }));
+  assert.equal(put.status, 200);
+  assert.deepEqual((await down.call('99999', 'GET', [])).body.roleWarnings, []);
+});
+
+test('sign-out with a broken body is a 400, not a crash', async () => {
+  const io2 = {
+    readBody: async () => { throw new SyntaxError('bad json'); },
+    json: (r, status, body) => Object.assign(r, { status, body }),
+    fail: (r, status, error) => Object.assign(r, { status, body: { error } }),
+  };
+  const { perms } = await setup({}, { signOutMember: async () => true });
+  const res = {};
+  await perms.handle({ method: 'POST', headers: {}, cloudUserId: '99999', cloudUserName: 'x' }, res, ['sign-out'], io2);
+  assert.equal(res.status, 400);
 });

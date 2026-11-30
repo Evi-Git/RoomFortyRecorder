@@ -292,6 +292,17 @@ export const createMembers = ({
     return true;
   };
 
+  const undoer = () => {
+    const before = new Map();
+    return {
+      snap: (pid) => {
+        const q = people.get(pid);
+        if (q && !before.has(pid)) before.set(pid, structuredClone(q.characters));
+      },
+      restore: () => before.forEach((chars, pid) => people.has(pid) && (people.get(pid).characters = chars)),
+    };
+  };
+
   const findByGuid = (guid) => {
     for (const [id, p] of people) {
       const c = p.characters.find((entry) => entry.guid === guid);
@@ -320,8 +331,9 @@ export const createMembers = ({
     if (!p) throw new Refused('Too many members', 503);
     const at = now();
 
-    const snapshot = [...people].map(([pid, q]) => [pid, structuredClone(q.characters)]);
-    const restore = () => snapshot.forEach(([pid, chars]) => people.has(pid) && (people.get(pid).characters = chars));
+    // Only the people this change touches are put back if it fails.
+    const { snap, restore } = undoer();
+    snap(id);
     const bail = (answer) => {
       restore();
       return answer;
@@ -334,17 +346,30 @@ export const createMembers = ({
       if (hit && hit.id !== id) {
         if (hit.c.source === 'manual') return { linked: false, reason: 'manual' };
         // The last recorder wins: the character moves to this person.
+        snap(hit.id);
         hit.p.characters = hit.p.characters.filter((c) => c !== hit.c);
         changedIds.add(hit.id);
         audits.push({ action: 'characters.auto', target: id, detail: { guid, key: hit.c.key, from: hit.id } });
       }
       const mine = p.characters.find((c) => c.guid === guid) ?? null;
       if (mine) {
+        let keep = mine;
         if (mine.name !== name || mine.realm !== realm || (region && mine.region !== region)) {
-          Object.assign(mine, { name, realm, key, ...(region ? { region } : {}) });
+          // Renamed or transferred: no two entries on one person share a key.
+          const clash = p.characters.find((c) => c !== mine && c.key === key);
+          if (clash && clash.source === 'manual' && clash.guid === null) {
+            clash.guid = guid; // the hand-made entry takes the guid; the old one goes
+            p.characters = p.characters.filter((c) => c !== mine);
+            keep = clash;
+          } else if (clash && clash.source === 'manual') {
+            return bail({ linked: false, reason: 'manual' });
+          } else {
+            if (clash) p.characters = p.characters.filter((c) => c !== clash);
+            Object.assign(mine, { name, realm, key, ...(region ? { region } : {}) });
+          }
           changedIds.add(id);
         }
-        result = { linked: true, character: { ...mine } };
+        result = { linked: true, character: { ...keep } };
       } else {
         // The same name and realm on this person without a guid yet (a manual
         // entry gets its guid, and stays manual), or another guid.
@@ -407,8 +432,9 @@ export const createMembers = ({
     const by = String(actor?.discordId ?? '') || null;
     const byName = String(actor?.userName ?? '');
     const at = now();
-    const snapshot = [...people].map(([pid, q]) => [pid, structuredClone(q.characters)]);
-    const restore = () => snapshot.forEach(([pid, chars]) => people.has(pid) && (people.get(pid).characters = chars));
+    // Only the people this change touches are put back if it fails.
+    const { snap, restore } = undoer();
+    snap(discordId);
     const audits = [];
     const changedIds = new Set([discordId]);
     try {
@@ -441,6 +467,7 @@ export const createMembers = ({
             throw new Refused(`${name} is already linked to ${nameOf(pid)} by hand; remove it there first`);
           }
           guid = theirs.guid;
+          snap(pid);
           q.characters = q.characters.filter((c) => c !== theirs);
           changedIds.add(pid);
           audits.push({ action: 'characters.remove', target: pid, detail: { keys: [key], movedTo: discordId } });
