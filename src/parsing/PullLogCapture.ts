@@ -1,6 +1,7 @@
 import zlib from 'zlib';
 import PullLogFilter, { leadingFields } from './PullLogFilter';
 import PullMeters, { METERS_LINE_PREFIX } from './PullMeters';
+import { SelfCharacter, selfFromLine } from './selfCharacter';
 
 /**
  * [RoomFortyRecorder] Pull desk: collects one raid pull's combat log lines,
@@ -25,6 +26,8 @@ export type CapturedPull = {
   lineCount: number;
   /** Every line of the pull, gzipped (null if it got too big). */
   full: Promise<Buffer | null>;
+  /** The character this PC's player used in the pull, when the log shows it. */
+  self?: SelfCharacter;
 };
 
 // The full log is gzipped as it comes in; above this (raw) it's dropped.
@@ -134,6 +137,8 @@ export default class PullLogCapture {
     fullLog: FullLog;
     lines: string[];
     bytes: number;
+    // The recording player's own character: the first line that shows it.
+    self?: SelfCharacter;
   } | null = null;
 
   constructor(
@@ -161,6 +166,7 @@ export default class PullLogCapture {
     if (!pull) return;
 
     pull.fullLog.add(line);
+    if (!pull.self) pull.self = selfFromLine(line);
     try {
       pull.meters.feed(line);
     } catch {
@@ -241,6 +247,7 @@ export default class PullLogCapture {
       log: `${pull.lines.join('\n')}\n${metersLine}`,
       lineCount: pull.lines.length,
       full: pull.fullLog.finish(),
+      ...(pull.self ? { self: pull.self } : {}),
     });
   }
 }
