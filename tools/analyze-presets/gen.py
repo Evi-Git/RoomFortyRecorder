@@ -27,7 +27,7 @@ HEALERS={65,105,256,257,264,270,1468}
 CURATED=os.path.join(os.path.dirname(os.path.abspath(__file__)),'curated')
 KINDS={'castEfficiency','cooldownWindow','procConsumption','buffUptime','resourceWaste','count','breakdown','activeTime'}
 NEEDS_SPELL={'castEfficiency','cooldownWindow','procConsumption','buffUptime'}
-ALLOWED={'id','kind','title','section','spell','cooldown','charges','ends','spells','min','goodSpells','what','power','metric','show','talent','target','optional','on'}
+ALLOWED={'id','kind','title','section','spell','cooldown','charges','ends','spells','min','goodSpells','what','power','metric','show','talent','target','optional','on','measure'}
 errors=[]
 def talent_for(cls, key):
     if isinstance(key,int): return by_id.get(key)
@@ -56,7 +56,8 @@ def curated(sid, cls, generated):
         if e.get('kind') in NEEDS_SPELL and not (e.get('spell') or {}).get('name'): errors.append('%d: %s needs spell.name'%(sid,e.get('id')))
         if e.get('on') not in (None,'self','enemies','allies'): errors.append('%d: %s on=%r'%(sid,e.get('id'),e.get('on')))
         t=e.get('target')
-        if t is not None and not (0<t<=1): errors.append('%d: %s target %r not in (0,1]'%(sid,e.get('id'),t))
+        if e.get('measure') not in (None,'average'): errors.append('%d: %s measure=%r'%(sid,e.get('id'),e.get('measure')))
+        if t is not None and e.get('measure')!='average' and not (0<t<=1): errors.append('%d: %s target %r not in (0,1]'%(sid,e.get('id'),t))
         if e.get('id') in ids: errors.append('%d: duplicate id %s'%(sid,e.get('id')))
         ids.add(e.get('id'))
         out.append(e)

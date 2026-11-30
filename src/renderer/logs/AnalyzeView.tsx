@@ -395,18 +395,37 @@ const WidgetBody = ({
     case 'buffUptime':
       return (
         <>
-          <div className="flex items-baseline gap-x-2">
-            <Big
-              color={pctColor(result.uptime, spec.target)}
-            >{`${Math.round(result.uptime * 100)}%`}</Big>
-            <Note>
-              {`uptime${{ enemies: ' on enemies', allies: ' on anyone', self: '' }[spec.on ?? 'self']}${
-                spec.target
-                  ? ` · aim for ${Math.round(spec.target * 100)}%`
-                  : ''
-              }`}
-            </Note>
-          </div>
+          {spec.measure === 'average' ? (
+            <div className="flex items-baseline gap-x-2">
+              <Big
+                color={
+                  spec.target
+                    ? pctColor(result.average / spec.target, 1)
+                    : undefined
+                }
+              >
+                {result.average.toFixed(1)}
+              </Big>
+              <Note>
+                {`on average · ${result.targets} target${result.targets === 1 ? '' : 's'} · on someone ${Math.round(result.uptime * 100)}% of the pull${
+                  spec.target ? ` · aim for ${spec.target}` : ''
+                }`}
+              </Note>
+            </div>
+          ) : (
+            <div className="flex items-baseline gap-x-2">
+              <Big
+                color={pctColor(result.uptime, spec.target)}
+              >{`${Math.round(result.uptime * 100)}%`}</Big>
+              <Note>
+                {`uptime${{ enemies: ' on enemies', allies: ' on anyone', self: '' }[spec.on ?? 'self']}${
+                  spec.target
+                    ? ` · aim for ${Math.round(spec.target * 100)}%`
+                    : ''
+                }`}
+              </Note>
+            </div>
+          )}
           <Strip
             duration={duration}
             spans={result.windows}
@@ -522,7 +541,13 @@ const WidgetBody = ({
             </Big>
             <Note>{`active · ${formatDuration(result.active)} of ${formatDuration(duration)}`}</Note>
           </div>
-          <Note>Casting or hitting, with a global cooldown after each.</Note>
+          <Note>
+            {`Casting or hitting, with a global cooldown after each.${
+              result.begun
+                ? ` ${ratioPercent(result.cancelled / result.begun)} of casts begun were cancelled (${result.cancelled} of ${result.begun}).`
+                : ''
+            }`}
+          </Note>
         </>
       );
     default:
@@ -899,6 +924,20 @@ const Builder = ({
                 { value: 'enemies', label: 'Their debuff on enemies (DoTs)' },
               ]}
             />
+            {(w.on === 'enemies' || w.on === 'allies') && (
+              <SimpleSelect
+                className={selectInput}
+                aria-label="What to show"
+                value={w.measure ?? 'any'}
+                onChange={(v) =>
+                  set({ measure: v === 'average' ? 'average' : undefined })
+                }
+                options={[
+                  { value: 'any', label: 'Uptime on at least one target' },
+                  { value: 'average', label: 'Targets with it, on average' },
+                ]}
+              />
+            )}
             <SpellField
               id="an-buff"
               value={w.spell}

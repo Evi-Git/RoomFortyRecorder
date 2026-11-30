@@ -84,6 +84,10 @@ export type WidgetSpec = {
    * enemies (their DoTs), or a buff they keep on anyone, themselves
    * included (allies); time with it on at least one target. */
   on?: 'self' | 'enemies' | 'allies';
+  /** buffUptime on enemies/allies: 'average' shows how many targets had it
+   * on average (Atonement, Renewing Mist) instead of any-target uptime;
+   * target is then a count. */
+  measure?: 'average';
   /** castEfficiency: hidden when never cast (a talent we can't check). */
   optional?: boolean;
 };
@@ -256,6 +260,10 @@ export type Result =
       windows: [number, number][];
       /** Windows with a wanted cast in them (null when none asked). */
       filled: number | null;
+      /** Targets with it on, on average (1 at most for a buff on them). */
+      average: number;
+      /** Different targets it was on. */
+      targets: number;
     }
   | {
       kind: 'resourceWaste';
@@ -277,7 +285,14 @@ export type Result =
       total: number;
       rows: { name: string; id: number; total: number; share: number }[];
     }
-  | { kind: 'activeTime'; active: number; share: number }
+  | {
+      kind: 'activeTime';
+      active: number;
+      share: number;
+      /** Casts with a cast time begun, and how many never finished. */
+      begun: number;
+      cancelled: number;
+    }
   | { kind: 'empty'; reason: string };
 
 /**
@@ -379,8 +394,14 @@ export const runWidget = (
     case 'cooldownWindow': {
       if (!spec.spell) return { kind: 'empty', reason: 'Pick the cooldown.' };
       const all = casts();
-      const opens = all.filter((c) => matches(spec.spell, c.spell));
       const spans = buffSpans(store, unit, spec.spell);
+      let opens = all.filter((c) => matches(spec.spell, c.spell));
+      // A cooldown logged only as its buff (Doom Winds): the buff opens it.
+      if (!opens.length)
+        opens = spans
+          .filter((s) => s.dst === unit)
+          .map((s) => ({ t: s.start, spell: store.spells[s.spell] }))
+          .filter((o): o is { t: number; spell: Spell } => Boolean(o.spell));
       const min = Math.max(1, spec.min ?? 1);
       const windows = opens.map((o, i) => {
         let end: number;
@@ -532,7 +553,7 @@ export const runWidget = (
     }
     case 'buffUptime': {
       if (!spec.spell) return { kind: 'empty', reason: 'Pick a buff.' };
-      const windows = merge(
+      const spansOn: { dst: number; span: [number, number] }[] =
         spec.on === 'enemies' || spec.on === 'allies'
           ? store.auras
               .filter(
@@ -541,13 +562,26 @@ export const runWidget = (
                   ownedBy(store, a.src, unit) &&
                   matches(spec.spell, store.spells[a.spell]),
               )
-              .map(
-                (a) => [a.start, Math.min(a.end, duration)] as [number, number],
-              )
+              .map((a) => ({
+                dst: a.dst,
+                span: [a.start, Math.min(a.end, duration)] as [number, number],
+              }))
           : buffSpans(store, unit, spec.spell)
               .filter((s) => s.dst === unit)
-              .map((s) => [s.start, s.end] as [number, number]),
+              .map((s) => ({
+                dst: s.dst,
+                span: [s.start, s.end] as [number, number],
+              }));
+      const windows = merge(spansOn.map((x) => x.span));
+      // Per target, merged, then added up: the average count.
+      const byTarget = new Map<number, [number, number][]>();
+      spansOn.forEach((x) =>
+        byTarget.set(x.dst, [...(byTarget.get(x.dst) ?? []), x.span]),
       );
+      let covered = 0;
+      byTarget.forEach((list) => {
+        covered += unionLength(merge(list));
+      });
       const up = unionLength(windows);
       let filled: number | null = null;
       if (spec.spells?.length) {
@@ -561,6 +595,8 @@ export const runWidget = (
         uptime: duration > 0 ? up / duration : 0,
         windows,
         filled,
+        average: duration > 0 ? covered / duration : 0,
+        targets: byTarget.size,
       };
     }
     case 'resourceWaste': {
@@ -671,10 +707,32 @@ export const runWidget = (
           (m) => meterRows(ctx, m).find((r) => r.key === guid)?.active ?? 0,
         ),
       );
+      // Cancelled casts: a cast begun that no cast of it finished (before
+      // their next cast began).
+      const begins: { t: number; sp: number }[] = [];
+      const done: { t: number; sp: number }[] = [];
+      for (let i = 0; i < store.n; i += 1) {
+        if (store.s[i] !== unit) continue;
+        if (store.k[i] === K.BEGIN)
+          begins.push({ t: store.t[i], sp: store.sp[i] });
+        else if (store.k[i] === K.CAST)
+          done.push({ t: store.t[i], sp: store.sp[i] });
+      }
+      let cancelled = 0;
+      begins.forEach((b, i) => {
+        const until = begins[i + 1]?.t ?? Infinity;
+        const finished = done.some(
+          (d) =>
+            d.sp === b.sp && d.t >= b.t && d.t <= Math.min(until, b.t + 15),
+        );
+        if (!finished) cancelled += 1;
+      });
       return {
         kind: 'activeTime',
         active,
         share: duration > 0 ? active / duration : 0,
+        begun: begins.length,
+        cancelled,
       };
     }
     default:

@@ -198,7 +198,8 @@ files.forEach((file, fi) => {
           break;
         }
         case 'buffUptime':
-          st.values.push(r.uptime);
+          // measure: 'average' prints the average count as a % (240% = 2.4).
+          st.values.push(w.measure === 'average' ? r.average : r.uptime);
           st.extra.push(r.windows.length);
           break;
         case 'procConsumption': {

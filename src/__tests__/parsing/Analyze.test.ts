@@ -279,6 +279,40 @@ describe('Analyze widgets', () => {
     expect(r.casts).toEqual([10, 20, 30]);
   });
 
+  test('a cooldown logged only as its buff opens its window', () => {
+    const q = pull(263, [
+      `${stamp(30)}SPELL_AURA_APPLIED,${src},${src},466772,"Doom Winds",0x8,BUFF`,
+      `${stamp(32)}SPELL_CAST_SUCCESS,${src},${none},17364,"Stormstrike",0x8,${adv}`,
+      `${stamp(38)}SPELL_AURA_REMOVED,${src},${src},466772,"Doom Winds",0x8,BUFF`,
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'dw',
+      kind: 'cooldownWindow',
+      spell: { name: 'Doom Winds' },
+      spells: [{ name: 'Stormstrike' }],
+    });
+    if (r.kind !== 'cooldownWindow') throw new Error(r.kind);
+    expect(r.windows.map((x) => [x.at, x.end, x.good])).toEqual([
+      [30, 38, true],
+    ]);
+  });
+
+  test('active time counts cancelled casts', () => {
+    const begin = (t: number, id: number, name: string) =>
+      `${stamp(t)}SPELL_CAST_START,${src},${none},${id},"${name}",0x8`;
+    const q = pull(1468, [
+      begin(50, 361469, 'Living Flame'),
+      `${stamp(52)}SPELL_CAST_SUCCESS,${src},${none},361469,"Living Flame",0x4,${adv}`,
+      // Begun, then moved: never finished before the next cast began.
+      begin(60, 361469, 'Living Flame'),
+      begin(61, 361469, 'Living Flame'),
+      `${stamp(63)}SPELL_CAST_SUCCESS,${src},${none},361469,"Living Flame",0x4,${adv}`,
+    ]);
+    const r = runWidget(q, ME, { id: 'a', kind: 'activeTime' });
+    if (r.kind !== 'activeTime') throw new Error(r.kind);
+    expect([r.begun, r.cancelled]).toEqual([3, 1]);
+  });
+
   test('buff uptime on anyone: their HoT on others and themselves', () => {
     const tank = `Player-61-0TANK0001,"Tank-Zul'jin-US",0x514,0x0`;
     const hot = (t: number, type: string, who: string, on: string) =>
@@ -300,6 +334,9 @@ describe('Analyze widgets', () => {
     });
     if (r.kind !== 'buffUptime') throw new Error(r.kind);
     expect(r.windows).toEqual([[0, 50]]);
+    // 30 s on the tank and 30 s on themselves over a 120 s pull.
+    expect(r.average).toBeCloseTo(60 / 120);
+    expect(r.targets).toBe(2);
     // Their own buffs (Stasis, Essence Burst) are theirs too.
     expect(spellChoices(q, unitOf(q, ME)).given.map((d) => d.name)).toEqual([
       'Essence Burst',
