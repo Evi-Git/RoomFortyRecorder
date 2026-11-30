@@ -8,12 +8,6 @@
       "section": "Core"
     },
     {
-      "id": "waste",
-      "ref": "waste",
-      "section": "Core",
-      "title": "Essence wasted"
-    },
-    {
       "id": "proc-359618",
       "kind": "procConsumption",
       "section": "Core",
@@ -54,25 +48,30 @@
       "source": "evoker/devastation/modules/Abilities.tsx"
     },
     {
-      "ref": "ce-382266",
       "section": "Core",
-      "title": "Fire Breath",
-      "cooldown": 30,
-      "target": 0.95
+      "id": "n-382266",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Fire Breath",
+          "id": 382266
+        }
+      ],
+      "title": "Fire Breath casts"
     },
     {
-      "id": "ce-359073",
-      "kind": "castEfficiency",
+      "id": "n-359073",
       "section": "Core",
-      "title": "Eternity Surge",
-      "spell": {
-        "name": "Eternity Surge",
-        "id": 359073
-      },
-      "cooldown": 30,
-      "target": 0.95,
-      "optional": true,
-      "source": "evoker/devastation/modules/Abilities.tsx (30 s, 27 with Event Horizon; 0.95)"
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Eternity Surge",
+          "id": 359073
+        }
+      ],
+      "title": "Eternity Surge casts"
     },
     {
       "ref": "ce-375087",

@@ -43,10 +43,18 @@
       "title": "Blood Boil charges"
     },
     {
-      "ref": "ce-43265",
+      "id": "n-43265",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Death and Decay",
+          "id": 43265
+        }
+      ],
+      "title": "Death and Decay casts",
       "section": "Core Skills",
-      "title": "Death and Decay",
-      "note": "Crimson Scourge resets it, so efficiency reads low and casts come sooner than 15s"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "n-49998",
@@ -92,18 +100,18 @@
       "source": "deathknight/blood/modules/features/DancingRuneWeapon.tsx"
     },
     {
-      "id": "ce-55233",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Vampiric Blood",
-        "id": 55233
-      },
-      "cooldown": 90,
-      "target": 0.7,
-      "talentFrom": "VAMPIRIC_BLOOD_TALENT",
+      "id": "n-55233",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Vampiric Blood",
+          "id": 55233
+        }
+      ],
+      "title": "Vampiric Blood casts",
       "section": "Defensives",
-      "source": "deathknight/blood/modules/Abilities.ts (90s, no suggestion)",
-      "note": "Red Thirst (runic power spent) shortens the cooldown"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "ce-48792",
@@ -130,7 +138,13 @@
       "optional": true,
       "section": "Defensives",
       "note": "40s with Anti-Magic Barrier",
-      "source": "deathknight/blood/modules/Abilities.ts (60s, 40s with Anti-Magic Barrier)"
+      "source": "deathknight/blood/modules/Abilities.ts (60s, 40s with Anti-Magic Barrier)",
+      "talentCooldowns": [
+        {
+          "talentFrom": "ANTI_MAGIC_BARRIER_TALENT",
+          "cooldown": 40
+        }
+      ]
     },
     {
       "id": "breakdown",

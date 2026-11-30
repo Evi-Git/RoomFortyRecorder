@@ -46,17 +46,17 @@
       "note": "Average allies with Prescience (the log shows ~8, more than the 2 base targets)"
     },
     {
-      "id": "ce-395152",
-      "kind": "castEfficiency",
+      "id": "n-395152",
       "section": "Core Rotation",
-      "title": "Ebon Might",
-      "spell": {
-        "name": "Ebon Might",
-        "id": 395152
-      },
-      "cooldown": 30,
-      "target": 0.9,
-      "source": "evoker/augmentation/modules/Abilities.tsx (30 s)"
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Ebon Might",
+          "id": 395152
+        }
+      ],
+      "title": "Ebon Might casts"
     },
     {
       "id": "ce-409311",
@@ -73,31 +73,30 @@
       "source": "evoker/augmentation/modules/Abilities.tsx (12 s, 10 s with Nozdormu's Adept; 2 charges)"
     },
     {
-      "id": "ce-396286",
-      "kind": "castEfficiency",
+      "id": "n-396286",
       "section": "Core Rotation",
-      "title": "Upheaval",
-      "spell": {
-        "name": "Upheaval",
-        "id": 396286
-      },
-      "cooldown": 40,
-      "target": 0.95,
-      "talentFrom": "UPHEAVAL_TALENT",
-      "source": "evoker/augmentation/modules/Abilities.tsx (40 s, 30 s with tier; minor 0.95)"
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Upheaval",
+          "id": 396286
+        }
+      ],
+      "title": "Upheaval casts"
     },
     {
-      "ref": "ce-382266",
       "section": "Core Rotation",
-      "title": "Fire Breath",
-      "cooldown": 30,
-      "target": 0.9
-    },
-    {
-      "id": "waste",
-      "ref": "waste",
-      "section": "Core Rotation",
-      "title": "Essence wasted"
+      "id": "n-382266",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Fire Breath",
+          "id": 382266
+        }
+      ],
+      "title": "Fire Breath casts"
     },
     {
       "id": "proc-392268",

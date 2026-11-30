@@ -33,9 +33,18 @@
       "title": "Fracture charges"
     },
     {
-      "ref": "ce-258920",
+      "id": "n-258920",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Immolation Aura",
+          "id": 258920
+        }
+      ],
+      "title": "Immolation Aura casts",
       "section": "Rotation",
-      "cooldown": 15
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "ref": "ce-204596",
@@ -49,18 +58,18 @@
       ]
     },
     {
-      "id": "ce-247454",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Spirit Bomb",
-        "id": 247454
-      },
-      "cooldown": 25,
-      "target": 0.7,
-      "optional": true,
-      "talentFrom": "SPIRIT_BOMB_TALENT",
+      "id": "n-247454",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Spirit Bomb",
+          "id": 247454
+        }
+      ],
+      "title": "Spirit Bomb casts",
       "section": "Rotation",
-      "source": "demonhunter/vengeance/modules/Abilities.tsx (25s haste-scaled), talents/SpiritBomb.tsx"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "ce-212084",
@@ -107,18 +116,18 @@
       "source": "demonhunter/vengeance/modules/Abilities.tsx"
     },
     {
-      "id": "ce-204021",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Fiery Brand",
-        "id": 204021
-      },
-      "cooldown": 60,
-      "charges": 1,
-      "target": 0.5,
+      "id": "n-204021",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Fiery Brand",
+          "id": 204021
+        }
+      ],
+      "title": "Fiery Brand casts",
       "section": "Defensive Cooldowns and Mitigation",
-      "note": "shorter / 2 charges with Down in Flames",
-      "source": "demonhunter/vengeance/modules/Abilities.tsx (recommended 0.5)"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "up-207771",
@@ -134,16 +143,18 @@
       "source": "demonhunter/vengeance/modules/talents/FieryBrand/index.tsx (minor 0.2)"
     },
     {
-      "id": "ce-187827",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Metamorphosis",
-        "id": 187827
-      },
-      "cooldown": 120,
-      "target": 0.5,
+      "id": "n-187827",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Metamorphosis",
+          "id": 187827
+        }
+      ],
+      "title": "Metamorphosis casts",
       "section": "Defensive Cooldowns and Mitigation",
-      "source": "demonhunter/vengeance/modules/Abilities.tsx (recommended 0.5)"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "breakdown",

@@ -14,17 +14,18 @@
       "source": "warrior/protection/modules/core/RageDetails.tsx (wasted minor 0.05)"
     },
     {
-      "id": "ce-23922",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Shield Slam",
-        "id": 23922
-      },
-      "cooldown": 9,
-      "target": 0.8,
+      "id": "n-23922",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Shield Slam",
+          "id": 23922
+        }
+      ],
+      "title": "Shield Slam casts",
       "section": "Core",
-      "note": "9s base, haste-scaled; Violent Outburst / Heavy Repercussions shorten it",
-      "source": "warrior/protection/modules/Abilities.ts (9s haste-scaled)"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "proc-5302",
@@ -69,7 +70,7 @@
           "id": 163201
         }
       ],
-      "title": "Core casts (Shield Slam, Revenge, Thunder Clap/Blast, Execute)",
+      "title": "Core spell casts",
       "section": "Core",
       "source": "warrior/protection/modules/Abilities.ts (rotational)"
     },
@@ -111,7 +112,8 @@
     },
     {
       "ref": "ce-107574",
-      "section": "Cooldowns"
+      "section": "Cooldowns",
+      "cooldown": 50
     },
     {
       "id": "cw-107574",
@@ -151,32 +153,32 @@
       "section": "Cooldowns"
     },
     {
-      "id": "ce-871",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Shield Wall",
-        "id": 871
-      },
-      "cooldown": 180,
-      "target": 0.5,
-      "talentFrom": "SHIELD_WALL_TALENT",
+      "id": "n-871",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Shield Wall",
+          "id": 871
+        }
+      ],
+      "title": "Shield Wall casts",
       "section": "Defensives",
-      "note": "120s with Defender's Aegis (2 charges)",
-      "source": "warrior/protection/modules/Abilities.ts (180s, Defender's Aegis -60s, 2 charges)"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
-      "id": "ce-1160",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Demoralizing Shout",
-        "id": 1160
-      },
-      "cooldown": 45,
-      "target": 0.6,
-      "optional": true,
-      "talentFrom": "DEMORALIZING_SHOUT_TALENT",
+      "id": "n-1160",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Demoralizing Shout",
+          "id": 1160
+        }
+      ],
+      "title": "Demoralizing Shout casts",
       "section": "Defensives",
-      "source": "warrior/protection/modules/Abilities.ts (45s)"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "ce-23920",

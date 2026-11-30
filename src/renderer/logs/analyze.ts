@@ -711,7 +711,13 @@ export const runWidget = (
     case 'resourceWaste': {
       const by = new Map<number, [number, number]>();
       for (let i = 0; i < store.n; i += 1) {
-        if (store.k[i] === K.ENERGIZE && store.d[i] === unit) {
+        // Their own gains only: someone else's gift (Mana Spring, Source of
+        // Magic) landing on a full bar isn't their waste.
+        if (
+          store.k[i] === K.ENERGIZE &&
+          store.d[i] === unit &&
+          ownedBy(store, store.s[i], unit)
+        ) {
           const e = by.get(store.aux[i]) ?? [0, 0];
           e[0] += store.x[i];
           // Spending (Void Metamorphosis logs Fury as -2) isn't a gain.

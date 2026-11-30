@@ -63,28 +63,45 @@
       "source": "mage/frost Glacial Spike proc (log buff 1222865)"
     },
     {
-      "id": "ce-44614",
-      "kind": "castEfficiency",
+      "id": "n-44614",
+      "kind": "count",
+      "what": "casts",
       "section": "Procs",
-      "title": "Flurry",
-      "spell": {
-        "name": "Flurry",
-        "id": 44614
-      },
-      "cooldown": 30,
-      "charges": 2,
-      "source": "mage/frost/core/Abilities.tsx (hasted 30 s, 2 charges)"
+      "title": "Flurry casts",
+      "spells": [
+        {
+          "name": "Flurry",
+          "id": 44614
+        }
+      ],
+      "source": "cast off Brain Freeze, one every ~7 s regardless of its cooldown"
     },
     {
-      "ref": "ce-84714",
+      "id": "n-84714",
+      "kind": "count",
+      "what": "casts",
       "section": "Cooldowns",
-      "title": "Frozen Orb"
+      "title": "Frozen Orb casts",
+      "spells": [
+        {
+          "name": "Frozen Orb",
+          "id": 84714
+        }
+      ],
+      "source": "Spellfrost Teachings (Frost Splinter hits) shortens the cooldown; 7/10 raiders cast it far under 60 s"
     },
     {
       "ref": "ce-205021",
       "section": "Cooldowns",
       "title": "Ray of Frost",
-      "charges": 2
+      "cooldown": 60,
+      "talentCooldowns": [
+        {
+          "talentFrom": "HAND_OF_FROST_3_FROST_TALENT",
+          "cooldown": 60,
+          "charges": 2
+        }
+      ]
     },
     {
       "id": "breakdown",

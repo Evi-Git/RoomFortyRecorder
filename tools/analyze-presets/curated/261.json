@@ -115,11 +115,18 @@
    "section": "Cooldowns"
   },
   {
-   "ref": "ce-280719",
+   "id": "n-280719",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Secret Technique",
+     "id": 280719
+    }
+   ],
+   "title": "Secret Technique casts",
    "section": "Cooldowns",
-   "cooldown": 25,
-   "note": "WoWAnalyzer: 25s hasted, target 0.80. Logs show it is cast sooner (resets from Shadow Dance), so efficiency reads high",
-   "target": 0.8
+   "note": "cast efficiency dropped: cooldown is reset/reduced in the logs"
   },
   {
    "id": "ce-1856",

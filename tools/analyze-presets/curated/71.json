@@ -2,43 +2,183 @@
   "spec": 71,
   "name": "Arms Warrior",
   "widgets": [
-    { "id": "active", "ref": "active", "section": "Always Be Casting" },
-    { "id": "waste", "ref": "waste", "section": "Always Be Casting",
-      "source": "warrior/arms/modules/features/RageDetails.tsx" },
-    { "id": "up-262115", "kind": "buffUptime", "on": "enemies", "spell": { "name": "Deep Wounds", "id": 262115 },
-      "title": "Deep Wounds uptime", "target": 0.8, "section": "Rotation",
-      "source": "warrior/arms/modules/core/Dots/DeepWoundsUptime.tsx (minor 0.8)" },
-    { "id": "up-388539", "kind": "buffUptime", "on": "enemies", "spell": { "name": "Rend", "id": 388539 },
-      "title": "Rend uptime", "target": 0.7, "talentFrom": "REND_TALENT", "section": "Rotation",
-      "source": "warrior/arms/modules/core/Dots/RendUptime.tsx (minor 0.7)" },
-    { "id": "ce-12294", "kind": "castEfficiency", "spell": { "name": "Mortal Strike", "id": 12294 },
-      "cooldown": 6, "target": 0.8, "section": "Rotation",
-      "note": "6s base, haste-scaled",
-      "source": "warrior/arms/modules/Abilities.ts (recommended 0.8)" },
-    { "id": "ce-7384", "kind": "castEfficiency", "spell": { "name": "Overpower", "id": 7384 },
-      "cooldown": 12, "charges": 2, "target": 0.8, "section": "Rotation",
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Always Be Casting"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Always Be Casting",
+      "source": "warrior/arms/modules/features/RageDetails.tsx"
+    },
+    {
+      "id": "up-262115",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "spell": {
+        "name": "Deep Wounds",
+        "id": 262115
+      },
+      "title": "Deep Wounds uptime",
+      "target": 0.8,
+      "section": "Rotation",
+      "source": "warrior/arms/modules/core/Dots/DeepWoundsUptime.tsx (minor 0.8)"
+    },
+    {
+      "id": "up-388539",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "spell": {
+        "name": "Rend",
+        "id": 388539
+      },
+      "title": "Rend uptime",
+      "target": 0.7,
+      "talentFrom": "REND_TALENT",
+      "section": "Rotation",
+      "source": "warrior/arms/modules/core/Dots/RendUptime.tsx (minor 0.7)"
+    },
+    {
+      "id": "n-12294",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Mortal Strike",
+          "id": 12294
+        }
+      ],
+      "title": "Mortal Strike casts",
+      "section": "Rotation",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
+    },
+    {
+      "id": "ce-7384",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Overpower",
+        "id": 7384
+      },
+      "cooldown": 12,
+      "charges": 2,
+      "target": 0.8,
+      "section": "Rotation",
       "note": "2 charges with Improved Overpower",
-      "source": "warrior/arms/modules/Abilities.ts (recommended 0.8)" },
-    { "ref": "ce-107574", "section": "Cooldowns" },
-    { "id": "cw-107574", "kind": "cooldownWindow", "spell": { "name": "Avatar", "id": 107574 }, "ends": "buff",
-      "spells": [{ "name": "Mortal Strike", "id": 12294 }, { "name": "Execute", "id": 281000 }, { "name": "Overpower", "id": 7384 }],
-      "min": 4, "show": "table", "title": "Avatar: spenders inside", "talentFrom": "AVATAR_TALENT", "section": "Cooldowns",
-      "source": "warrior/arms/modules/talents/Avatar.tsx" },
-    { "ref": "ce-167105", "section": "Cooldowns" },
-    { "id": "cw-167105", "kind": "cooldownWindow", "spell": { "name": "Colossus Smash", "id": 167105 }, "ends": 10,
-      "spells": [{ "name": "Mortal Strike", "id": 12294 }, { "name": "Execute", "id": 281000 }],
-      "min": 3, "show": "table", "title": "Colossus Smash: Mortal Strikes inside", "talentFrom": "COLOSSUS_SMASH_TALENT",
-      "section": "Cooldowns", "source": "warrior/arms/modules/talents/ColossusSmash.tsx" },
-    { "id": "ce-446035", "kind": "castEfficiency", "spell": { "name": "Bladestorm", "id": 446035 },
-      "cooldown": 90, "target": 0.7, "optional": true, "section": "Cooldowns",
-      "source": "warrior/arms/modules/Abilities.ts (recommended 0.7)" },
-    { "id": "ce-118038", "kind": "castEfficiency", "spell": { "name": "Die by the Sword", "id": 118038 },
-      "cooldown": 120, "target": 0.4, "optional": true, "section": "Defensives",
-      "source": "warrior/arms/modules/Abilities.ts (recommended 0.4)" },
-    { "id": "ce-97462", "kind": "castEfficiency", "spell": { "name": "Rallying Cry", "id": 97462 },
-      "cooldown": 180, "target": 0.6, "optional": true, "section": "Defensives",
-      "source": "warrior/arms/modules/Abilities.ts (recommended 0.6)" },
-    { "id": "breakdown", "ref": "breakdown", "section": "Breakdown" }
+      "source": "warrior/arms/modules/Abilities.ts (recommended 0.8)"
+    },
+    {
+      "ref": "ce-107574",
+      "section": "Cooldowns",
+      "cooldown": 60,
+      "target": 0.8
+    },
+    {
+      "id": "cw-107574",
+      "kind": "cooldownWindow",
+      "spell": {
+        "name": "Avatar",
+        "id": 107574
+      },
+      "ends": "buff",
+      "spells": [
+        {
+          "name": "Mortal Strike",
+          "id": 12294
+        },
+        {
+          "name": "Execute",
+          "id": 281000
+        },
+        {
+          "name": "Overpower",
+          "id": 7384
+        }
+      ],
+      "min": 4,
+      "show": "table",
+      "title": "Avatar: spenders inside",
+      "talentFrom": "AVATAR_TALENT",
+      "section": "Cooldowns",
+      "source": "warrior/arms/modules/talents/Avatar.tsx"
+    },
+    {
+      "ref": "ce-167105",
+      "section": "Cooldowns",
+      "cooldown": 30,
+      "target": 0.8
+    },
+    {
+      "id": "cw-167105",
+      "kind": "cooldownWindow",
+      "spell": {
+        "name": "Colossus Smash",
+        "id": 167105
+      },
+      "ends": 10,
+      "spells": [
+        {
+          "name": "Mortal Strike",
+          "id": 12294
+        },
+        {
+          "name": "Execute",
+          "id": 281000
+        }
+      ],
+      "min": 3,
+      "show": "table",
+      "title": "Colossus Smash: Mortal Strikes inside",
+      "talentFrom": "COLOSSUS_SMASH_TALENT",
+      "section": "Cooldowns",
+      "source": "warrior/arms/modules/talents/ColossusSmash.tsx"
+    },
+    {
+      "id": "n-446035",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Bladestorm",
+          "id": 446035
+        }
+      ],
+      "title": "Bladestorm casts",
+      "section": "Cooldowns",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
+    },
+    {
+      "id": "ce-118038",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Die by the Sword",
+        "id": 118038
+      },
+      "cooldown": 120,
+      "target": 0.4,
+      "optional": true,
+      "section": "Defensives",
+      "source": "warrior/arms/modules/Abilities.ts (recommended 0.4)"
+    },
+    {
+      "id": "ce-97462",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Rallying Cry",
+        "id": 97462
+      },
+      "cooldown": 180,
+      "target": 0.6,
+      "optional": true,
+      "section": "Defensives",
+      "source": "warrior/arms/modules/Abilities.ts (recommended 0.6)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
   ],
   "gaps": [
     "Rotation priority check (APL): warrior/arms/modules/core/AplCheck.tsx",
@@ -47,5 +187,7 @@
     "Sudden Death / Tactician proc use: modules/talents/SuddenDeath.tsx, modules/core/TacticianProc.jsx",
     "Overpower / Slam / Sweeping Strikes / Bladestorm wasted-cast checks: modules/core/*.tsx"
   ],
-  "ideas": ["Pull the 'Executioner' / 'Overwhelmed' buffs as stack uptimes"]
+  "ideas": [
+    "Pull the 'Executioner' / 'Overwhelmed' buffs as stack uptimes"
+  ]
 }

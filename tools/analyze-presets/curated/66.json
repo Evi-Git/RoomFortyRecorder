@@ -54,7 +54,7 @@
         }
       ],
       "source": "paladin/protection/modules/spells/WordOfGlory.tsx (wasted Shining Light minor 1) | review: 182104 is the stack counter Shield of the Righteous builds; the free Word of Glory proc is 327510 (exact: the two share a name)",
-      "note": "Stack buff now counted per stack; 12% used = most Shining Light stacks expire, WoWAnalyzer allows 1 wasted per pull",
+      "note": "43% used = about as many used as Word of Glory casts; the proc arrives faster than WoG is cast. WoWAnalyzer grades wasted procs as a count (minor 1), not a share, so no target.",
       "exact": true
     },
     {

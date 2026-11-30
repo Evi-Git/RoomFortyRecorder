@@ -55,7 +55,7 @@
           "id": 5308
         }
       ],
-      "title": "Core casts (Rampage, Bloodthirst/Bloodbath, Raging Blow/Crushing Blow, Execute)",
+      "title": "Core spell casts",
       "section": "Rotation",
       "source": "warrior/fury/modules/core/AplCheck.tsx (priority list)"
     },
@@ -113,8 +113,18 @@
       "source": "warrior/fury/modules/spells/Whirlwind.tsx (minor 0.05 wasted)"
     },
     {
-      "ref": "ce-1719",
-      "section": "Cooldowns"
+      "id": "n-1719",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Recklessness",
+          "id": 1719
+        }
+      ],
+      "title": "Recklessness casts",
+      "section": "Cooldowns",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "cw-1719",
@@ -154,8 +164,18 @@
       "source": "warrior/fury/modules/Abilities.ts (no module; use the window)"
     },
     {
-      "ref": "ce-446035",
-      "section": "Cooldowns"
+      "id": "n-446035",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Bladestorm",
+          "id": 446035
+        }
+      ],
+      "title": "Bladestorm casts",
+      "section": "Cooldowns",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "ref": "ce-385059",

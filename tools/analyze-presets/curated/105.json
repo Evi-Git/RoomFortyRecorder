@@ -62,18 +62,18 @@
    "source": "druid/restoration/modules/spells/RegrowthAndClearcasting.tsx"
   },
   {
-   "id": "ce-18562",
-   "kind": "castEfficiency",
-   "spell": {
-    "name": "Swiftmend",
-    "id": 18562
-   },
-   "cooldown": 15,
-   "charges": 2,
-   "target": 0.8,
-   "title": "Swiftmend",
+   "id": "n-18562",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Swiftmend",
+     "id": 18562
+    }
+   ],
+   "title": "Swiftmend casts",
    "section": "Core Spells and Buffs",
-   "source": "druid/restoration/modules/Abilities.tsx (15s, 2 charges with Prosperity, 0.80)"
+   "note": "cast efficiency dropped: cooldown is reset/reduced in the logs"
   },
   {
    "id": "ce-48438",

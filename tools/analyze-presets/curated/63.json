@@ -33,18 +33,18 @@
       "source": "mage/fire/guide/HotStreak.tsx (expired procs and unprepared casts are the fails)"
     },
     {
-      "id": "ce-108853",
-      "kind": "castEfficiency",
+      "id": "n-108853",
+      "kind": "count",
+      "what": "casts",
       "section": "Heating Up & Hot Streak",
-      "title": "Fire Blast",
-      "spell": {
-        "name": "Fire Blast",
-        "id": 108853
-      },
-      "cooldown": 12,
-      "charges": 2,
-      "target": 0.9,
-      "source": "mage/fire/core/Abilities.tsx (12 s with Flame On, 14 s without; charges from Fervent Flickering / Flame On; generated id 2136 was the old spell)"
+      "title": "Fire Blast casts",
+      "spells": [
+        {
+          "name": "Fire Blast",
+          "id": 108853
+        }
+      ],
+      "source": "~190 casts a pull, 2 s apart: its charges are refunded constantly, a 12 s cooldown means nothing"
     },
     {
       "id": "up-383395",

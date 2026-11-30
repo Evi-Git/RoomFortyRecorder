@@ -174,7 +174,13 @@
       "cooldown": 180,
       "optional": true,
       "talentFrom": "HEALING_TIDE_TOTEM_TALENT",
-      "source": "shaman/restoration/modules/Abilities.ts"
+      "source": "shaman/restoration/modules/Abilities.ts",
+      "talentCooldowns": [
+        {
+          "talentFrom": "FIRST_ASCENDANT_TALENT",
+          "cooldown": 120
+        }
+      ]
     },
     {
       "id": "ce-378081",

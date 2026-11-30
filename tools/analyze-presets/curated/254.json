@@ -62,12 +62,17 @@
       "target": 0.9
     },
     {
-      "ref": "ce-257044",
       "section": "Rotation",
-      "title": "Rapid Fire",
-      "cooldown": 16,
-      "target": 0.9,
-      "note": "WoWAnalyzer base 16 s; Trueshot resets it so it casts sooner"
+      "id": "n-257044",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Rapid Fire",
+          "id": 257044
+        }
+      ],
+      "title": "Rapid Fire casts"
     },
     {
       "ref": "ce-288613",

@@ -59,32 +59,34 @@
       "source": "demonhunter/devourer/modules/buffs/Voidstep.tsx (consumed by Vengeful Retreat)"
     },
     {
-      "id": "ce-1245414",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Voidblade",
-        "id": 1245414
-      },
-      "cooldown": 30,
-      "target": 0.8,
-      "optional": true,
-      "talentFrom": "VOIDBLADE_TALENT",
+      "id": "n-1245414",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Voidblade",
+          "id": 1245414
+        }
+      ],
+      "title": "Voidblade casts",
       "section": "Cooldowns",
-      "source": "demonhunter/devourer/modules/Abilities.tsx (30s)"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced",
+      "talentFrom": "VOIDBLADE_TALENT"
     },
     {
-      "id": "ce-1246169",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "The Hunt",
-        "id": 1246169
-      },
-      "cooldown": 90,
-      "target": 0.8,
-      "optional": true,
-      "talentFrom": "THE_HUNT_DEVOURER_TALENT",
+      "id": "n-1246169",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "The Hunt",
+          "id": 1246169
+        }
+      ],
+      "title": "The Hunt casts",
       "section": "Cooldowns",
-      "source": "demonhunter/devourer/modules/Abilities.tsx (90s)"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced",
+      "talentFrom": "THE_HUNT_DEVOURER_TALENT"
     },
     {
       "id": "ce-198589",

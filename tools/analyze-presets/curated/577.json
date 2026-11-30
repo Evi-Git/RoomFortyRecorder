@@ -42,38 +42,36 @@
       "source": "demonhunter/havoc/modules/Abilities.tsx (9s haste-scaled, charges by talent)"
     },
     {
-      "id": "ce-188499",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Blade Dance",
-        "id": 188499
-      },
-      "cooldown": 18,
-      "target": 0.95,
-      "optional": true,
-      "section": "Core",
-      "note": "Death Sweep (in Metamorphosis) shares the cooldown; 30s base, much shorter with haste and Metamorphosis",
-      "source": "demonhunter/havoc/modules/Abilities.tsx (recommended 0.95)",
-      "forms": [
+      "id": "n-188499",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Blade Dance",
+          "id": 188499
+        },
         {
           "name": "Death Sweep",
           "id": 210152
         }
-      ]
+      ],
+      "title": "Blade Dance casts",
+      "section": "Core",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
-      "id": "ce-213243",
-      "kind": "castEfficiency",
-      "spell": {
-        "name": "Felblade",
-        "id": 213243
-      },
-      "cooldown": 15,
-      "target": 0.8,
-      "optional": true,
-      "talentFrom": 232893,
+      "id": "n-213243",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Felblade",
+          "id": 213243
+        }
+      ],
+      "title": "Felblade casts",
       "section": "Core",
-      "source": "demonhunter/havoc/modules/Abilities.tsx (cast ID in logs is 213243)"
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "id": "up-208628",
@@ -89,12 +87,24 @@
       "source": "demonhunter/havoc/modules/talents/Exergy.tsx (minor 0.55)"
     },
     {
-      "ref": "ce-198013",
-      "section": "Cooldowns"
+      "id": "n-198013",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Eye Beam",
+          "id": 198013
+        }
+      ],
+      "title": "Eye Beam casts",
+      "section": "Cooldowns",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
     },
     {
       "ref": "ce-258860",
-      "section": "Cooldowns"
+      "section": "Cooldowns",
+      "cooldown": 30,
+      "target": 0.8
     },
     {
       "id": "cw-258860",
@@ -131,7 +141,8 @@
     },
     {
       "ref": "ce-370965",
-      "section": "Cooldowns"
+      "section": "Cooldowns",
+      "cooldown": 60
     },
     {
       "ref": "ce-200166",

@@ -62,17 +62,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       title: 'Blood Boil charges',
     },
     {
-      id: 'ce-43265',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Death and Decay',
-        id: 43265,
-      },
-      cooldown: 15.0,
-      target: 0.8,
-      optional: true,
+      id: 'n-43265',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Death and Decay',
+          id: 43265,
+        },
+      ],
+      title: 'Death and Decay casts',
       section: 'Core Skills',
-      title: 'Death and Decay',
     },
     {
       id: 'n-49998',
@@ -124,16 +124,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       talent: [96269],
     },
     {
-      id: 'ce-55233',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Vampiric Blood',
-        id: 55233,
-      },
-      cooldown: 90,
-      target: 0.7,
+      id: 'n-55233',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Vampiric Blood',
+          id: 55233,
+        },
+      ],
+      title: 'Vampiric Blood casts',
       section: 'Defensives',
-      talent: [96308],
     },
     {
       id: 'ce-48792',
@@ -158,6 +159,12 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       target: 0.5,
       optional: true,
       section: 'Defensives',
+      talentCooldowns: [
+        {
+          cooldown: 40,
+          talent: [96174],
+        },
+      ],
     },
     {
       id: 'breakdown',
@@ -232,7 +239,7 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: 'Pillar of Frost',
         id: 51271,
       },
-      cooldown: 60,
+      cooldown: 45,
       target: 0.85,
       section: 'Cooldowns',
       talent: [125874],
@@ -266,26 +273,13 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       talent: [125874],
     },
     {
-      id: 'ce-47568',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Empower Rune Weapon',
-        id: 47568,
-      },
-      cooldown: 120,
-      charges: 1,
-      target: 0.8,
-      section: 'Cooldowns',
-      talent: [96225],
-    },
-    {
       id: 'ce-1249658',
       kind: 'castEfficiency',
       spell: {
         name: 'Breath of Sindragosa',
         id: 1249658,
       },
-      cooldown: 120,
+      cooldown: 90,
       target: 0.9,
       section: 'Cooldowns',
       talent: [96222],
@@ -297,9 +291,10 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: "Frostwyrm's Fury",
         id: 279302,
       },
-      cooldown: 180,
+      cooldown: 90,
       target: 0.9,
       section: 'Cooldowns',
+      exact: true,
       talent: [96236],
     },
     {
@@ -325,6 +320,12 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       target: 0.5,
       optional: true,
       section: 'Defensives',
+      talentCooldowns: [
+        {
+          cooldown: 40,
+          talent: [96174],
+        },
+      ],
     },
     {
       id: 'ce-48792',
@@ -467,6 +468,12 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       target: 0.5,
       optional: true,
       section: 'Defensives',
+      talentCooldowns: [
+        {
+          cooldown: 40,
+          talent: [96174],
+        },
+      ],
     },
     {
       id: 'ce-48792',
@@ -543,28 +550,30 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       talent: [133531],
     },
     {
-      id: 'ce-1245414',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Voidblade',
-        id: 1245414,
-      },
-      cooldown: 30,
-      target: 0.8,
-      optional: true,
+      id: 'n-1245414',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Voidblade',
+          id: 1245414,
+        },
+      ],
+      title: 'Voidblade casts',
       section: 'Cooldowns',
       talent: [134272],
     },
     {
-      id: 'ce-1246169',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'The Hunt',
-        id: 1246169,
-      },
-      cooldown: 90,
-      target: 0.8,
-      optional: true,
+      id: 'n-1246169',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'The Hunt',
+          id: 1246169,
+        },
+      ],
+      title: 'The Hunt casts',
       section: 'Cooldowns',
       talent: [135736],
     },
@@ -624,35 +633,34 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Core',
     },
     {
-      id: 'ce-188499',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Blade Dance',
-        id: 188499,
-      },
-      cooldown: 18,
-      target: 0.95,
-      optional: true,
-      section: 'Core',
-      forms: [
+      id: 'n-188499',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Blade Dance',
+          id: 188499,
+        },
         {
           name: 'Death Sweep',
           id: 210152,
         },
       ],
+      title: 'Blade Dance casts',
+      section: 'Core',
     },
     {
-      id: 'ce-213243',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Felblade',
-        id: 213243,
-      },
-      cooldown: 15,
-      target: 0.8,
-      optional: true,
+      id: 'n-213243',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Felblade',
+          id: 213243,
+        },
+      ],
+      title: 'Felblade casts',
       section: 'Core',
-      talent: [112928, 134271],
     },
     {
       id: 'up-208628',
@@ -667,15 +675,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       talent: [112943],
     },
     {
-      id: 'ce-198013',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Eye Beam',
-        id: 198013,
-      },
-      cooldown: 40.0,
-      target: 0.95,
-      talent: [112939],
+      id: 'n-198013',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Eye Beam',
+          id: 198013,
+        },
+      ],
+      title: 'Eye Beam casts',
       section: 'Cooldowns',
     },
     {
@@ -685,8 +694,8 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: 'Essence Break',
         id: 258860,
       },
-      cooldown: 40.0,
-      target: 0.95,
+      cooldown: 30,
+      target: 0.8,
       talent: [112956],
       section: 'Cooldowns',
     },
@@ -729,7 +738,7 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: 'The Hunt',
         id: 370965,
       },
-      cooldown: 90.0,
+      cooldown: 60,
       target: 0.8,
       talent: [112830],
       section: 'Cooldowns',
@@ -824,15 +833,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       title: 'Fracture charges',
     },
     {
-      id: 'ce-258920',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Immolation Aura',
-        id: 258920,
-      },
-      target: 0.9,
+      id: 'n-258920',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Immolation Aura',
+          id: 258920,
+        },
+      ],
+      title: 'Immolation Aura casts',
       section: 'Rotation',
-      cooldown: 15,
     },
     {
       id: 'ce-204596',
@@ -853,17 +864,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       ],
     },
     {
-      id: 'ce-247454',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Spirit Bomb',
-        id: 247454,
-      },
-      cooldown: 25,
-      target: 0.7,
-      optional: true,
+      id: 'n-247454',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Spirit Bomb',
+          id: 247454,
+        },
+      ],
+      title: 'Spirit Bomb casts',
       section: 'Rotation',
-      talent: [112907],
     },
     {
       id: 'ce-212084',
@@ -921,15 +932,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Defensive Cooldowns and Mitigation',
     },
     {
-      id: 'ce-204021',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Fiery Brand',
-        id: 204021,
-      },
-      cooldown: 60,
-      charges: 1,
-      target: 0.5,
+      id: 'n-204021',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Fiery Brand',
+          id: 204021,
+        },
+      ],
+      title: 'Fiery Brand casts',
       section: 'Defensive Cooldowns and Mitigation',
     },
     {
@@ -945,14 +957,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Defensive Cooldowns and Mitigation',
     },
     {
-      id: 'ce-187827',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Metamorphosis',
-        id: 187827,
-      },
-      cooldown: 120,
-      target: 0.5,
+      id: 'n-187827',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Metamorphosis',
+          id: 187827,
+        },
+      ],
+      title: 'Metamorphosis casts',
       section: 'Defensive Cooldowns and Mitigation',
     },
     {
@@ -1112,7 +1126,7 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: 'Incarnation: Chosen of Elune',
         id: 102560,
       },
-      cooldown: 120,
+      cooldown: 60,
       target: 0.9,
       title: 'Incarnation',
       section: 'Cooldowns',
@@ -1157,15 +1171,7 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       target: 0.9,
       talent: [109844],
       section: 'Cooldowns',
-      cooldown: 60,
-      charges: 2,
-      talentCooldowns: [
-        {
-          cooldown: 45,
-          charges: 2,
-          talent: [117895],
-        },
-      ],
+      cooldown: 30,
     },
     {
       id: 'ce-202770',
@@ -1384,26 +1390,29 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Rotation',
     },
     {
-      id: 'ce-33917',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Mangle',
-        id: 33917,
-      },
-      target: 0.7,
-      optional: true,
-      title: 'Mangle',
+      id: 'n-33917',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Mangle',
+          id: 33917,
+        },
+      ],
+      title: 'Mangle casts',
       section: 'Rotation',
     },
     {
-      id: 'ce-77758',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Thrash',
-        id: 77758,
-      },
-      optional: true,
-      title: 'Thrash',
+      id: 'n-77758',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Thrash',
+          id: 77758,
+        },
+      ],
+      title: 'Thrash casts',
       section: 'Rotation',
     },
     {
@@ -1558,16 +1567,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Core Spells and Buffs',
     },
     {
-      id: 'ce-18562',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Swiftmend',
-        id: 18562,
-      },
-      cooldown: 15,
-      charges: 2,
-      target: 0.8,
-      title: 'Swiftmend',
+      id: 'n-18562',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Swiftmend',
+          id: 18562,
+        },
+      ],
+      title: 'Swiftmend casts',
       section: 'Core Spells and Buffs',
     },
     {
@@ -1681,16 +1690,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       },
     },
     {
-      id: 'ce-395152',
-      kind: 'castEfficiency',
+      id: 'n-395152',
       section: 'Core Rotation',
-      title: 'Ebon Might',
-      spell: {
-        name: 'Ebon Might',
-        id: 395152,
-      },
-      cooldown: 30,
-      target: 0.9,
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Ebon Might',
+          id: 395152,
+        },
+      ],
+      title: 'Ebon Might casts',
     },
     {
       id: 'ce-409311',
@@ -1706,36 +1716,30 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       target: 0.9,
     },
     {
-      id: 'ce-396286',
-      kind: 'castEfficiency',
+      id: 'n-396286',
       section: 'Core Rotation',
-      title: 'Upheaval',
-      spell: {
-        name: 'Upheaval',
-        id: 396286,
-      },
-      cooldown: 40,
-      target: 0.95,
-      talent: [115502],
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Upheaval',
+          id: 396286,
+        },
+      ],
+      title: 'Upheaval casts',
     },
     {
-      id: 'ce-382266',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Fire Breath',
-        id: 382266,
-      },
-      target: 0.9,
-      optional: true,
       section: 'Core Rotation',
-      title: 'Fire Breath',
-      cooldown: 30,
-    },
-    {
-      id: 'waste',
-      kind: 'resourceWaste',
-      section: 'Core Rotation',
-      title: 'Essence wasted',
+      id: 'n-382266',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Fire Breath',
+          id: 382266,
+        },
+      ],
+      title: 'Fire Breath casts',
     },
     {
       id: 'proc-392268',
@@ -1830,12 +1834,6 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Core',
     },
     {
-      id: 'waste',
-      kind: 'resourceWaste',
-      section: 'Core',
-      title: 'Essence wasted',
-    },
-    {
       id: 'proc-359618',
       kind: 'procConsumption',
       section: 'Core',
@@ -1874,30 +1872,30 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       target: 0.9,
     },
     {
-      id: 'ce-382266',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Fire Breath',
-        id: 382266,
-      },
-      target: 0.95,
-      optional: true,
       section: 'Core',
-      title: 'Fire Breath',
-      cooldown: 30,
+      id: 'n-382266',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Fire Breath',
+          id: 382266,
+        },
+      ],
+      title: 'Fire Breath casts',
     },
     {
-      id: 'ce-359073',
-      kind: 'castEfficiency',
+      id: 'n-359073',
       section: 'Core',
-      title: 'Eternity Surge',
-      spell: {
-        name: 'Eternity Surge',
-        id: 359073,
-      },
-      cooldown: 30,
-      target: 0.95,
-      optional: true,
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Eternity Surge',
+          id: 359073,
+        },
+      ],
+      title: 'Eternity Surge casts',
     },
     {
       id: 'ce-375087',
@@ -2238,17 +2236,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       cooldown: 12,
     },
     {
-      id: 'ce-257044',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Rapid Fire',
-        id: 257044,
-      },
-      cooldown: 16,
-      target: 0.9,
-      talent: [128383],
       section: 'Rotation',
-      title: 'Rapid Fire',
+      id: 'n-257044',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Rapid Fire',
+          id: 257044,
+        },
+      ],
+      title: 'Rapid Fire casts',
     },
     {
       id: 'ce-288613',
@@ -2349,17 +2347,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       target: 0.85,
     },
     {
-      id: 'ce-259495',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Wildfire Bomb',
-        id: 259495,
-      },
-      target: 0.85,
-      talent: [126324],
       section: 'Core',
-      title: 'Wildfire Bomb',
-      cooldown: 18,
+      id: 'n-259495',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Wildfire Bomb',
+          id: 259495,
+        },
+      ],
+      title: 'Wildfire Bomb casts',
     },
     {
       id: 'ce-1261193',
@@ -2622,17 +2620,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       ],
     },
     {
-      id: 'ce-108853',
-      kind: 'castEfficiency',
+      id: 'n-108853',
+      kind: 'count',
+      what: 'casts',
       section: 'Heating Up & Hot Streak',
-      title: 'Fire Blast',
-      spell: {
-        name: 'Fire Blast',
-        id: 108853,
-      },
-      cooldown: 12,
-      charges: 2,
-      target: 0.9,
+      title: 'Fire Blast casts',
+      spells: [
+        {
+          name: 'Fire Blast',
+          id: 108853,
+        },
+      ],
     },
     {
       id: 'up-383395',
@@ -2764,29 +2762,30 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       ],
     },
     {
-      id: 'ce-44614',
-      kind: 'castEfficiency',
+      id: 'n-44614',
+      kind: 'count',
+      what: 'casts',
       section: 'Procs',
-      title: 'Flurry',
-      spell: {
-        name: 'Flurry',
-        id: 44614,
-      },
-      cooldown: 30,
-      charges: 2,
+      title: 'Flurry casts',
+      spells: [
+        {
+          name: 'Flurry',
+          id: 44614,
+        },
+      ],
     },
     {
-      id: 'ce-84714',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Frozen Orb',
-        id: 84714,
-      },
-      cooldown: 60.0,
-      target: 0.9,
-      talent: [80242],
+      id: 'n-84714',
+      kind: 'count',
+      what: 'casts',
       section: 'Cooldowns',
-      title: 'Frozen Orb',
+      title: 'Frozen Orb casts',
+      spells: [
+        {
+          name: 'Frozen Orb',
+          id: 84714,
+        },
+      ],
     },
     {
       id: 'ce-205021',
@@ -2795,11 +2794,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: 'Ray of Frost',
         id: 205021,
       },
-      cooldown: 60.0,
+      cooldown: 60,
       talent: [80216],
       section: 'Cooldowns',
       title: 'Ray of Frost',
-      charges: 2,
+      talentCooldowns: [
+        {
+          cooldown: 60,
+          charges: 2,
+          talent: [137032],
+        },
+      ],
     },
     {
       id: 'breakdown',
@@ -2976,25 +2981,29 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       measure: 'average',
     },
     {
-      id: 'ce-116680',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Thunder Focus Tea',
-        id: 116680,
-      },
-      cooldown: 30.0,
-      talent: [124921],
-      charges: 2,
+      id: 'n-116680',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Thunder Focus Tea',
+          id: 116680,
+        },
+      ],
+      title: 'Thunder Focus Tea casts',
       section: 'Core Spells and Buffs',
     },
     {
-      id: 'ce-467307',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Rushing Wind Kick',
-        id: 467307,
-      },
-      talent: [128221],
+      id: 'n-467307',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Rushing Wind Kick',
+          id: 467307,
+        },
+      ],
+      title: 'Rushing Wind Kick casts',
       section: 'Core Spells and Buffs',
     },
     {
@@ -3117,9 +3126,8 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         id: 116849,
       },
       talent: [124875],
-      cooldown: 120,
+      cooldown: 45,
       section: 'Healing Cooldowns',
-      charges: 2,
     },
     {
       id: 'breakdown',
@@ -3267,7 +3275,7 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       charges: 2,
       target: 0.95,
       talent: [124826],
-      cooldown: 90,
+      cooldown: 60,
       section: 'Major cooldowns',
     },
     {
@@ -4969,15 +4977,17 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Cooldowns',
     },
     {
-      id: 'ce-280719',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Secret Technique',
-        id: 280719,
-      },
-      target: 0.8,
+      id: 'n-280719',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Secret Technique',
+          id: 280719,
+        },
+      ],
+      title: 'Secret Technique casts',
       section: 'Cooldowns',
-      cooldown: 25,
     },
     {
       id: 'ce-1856',
@@ -5473,6 +5483,12 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       },
       cooldown: 180,
       optional: true,
+      talentCooldowns: [
+        {
+          cooldown: 120,
+          talent: [127921, 101913],
+        },
+      ],
       talent: [135486],
     },
     {
@@ -5998,14 +6014,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       talent: [135597],
     },
     {
-      id: 'ce-12294',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Mortal Strike',
-        id: 12294,
-      },
-      cooldown: 6,
-      target: 0.8,
+      id: 'n-12294',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Mortal Strike',
+          id: 12294,
+        },
+      ],
+      title: 'Mortal Strike casts',
       section: 'Rotation',
     },
     {
@@ -6027,8 +6045,8 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: 'Avatar',
         id: 107574,
       },
-      cooldown: 90.0,
-      target: 0.9,
+      cooldown: 60,
+      target: 0.8,
       talent: [136703, 112285, 112305],
       section: 'Cooldowns',
     },
@@ -6067,8 +6085,8 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: 'Colossus Smash',
         id: 167105,
       },
-      cooldown: 45.0,
-      target: 0.9,
+      cooldown: 30,
+      target: 0.8,
       talent: [112144],
       section: 'Cooldowns',
     },
@@ -6097,15 +6115,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       talent: [112144],
     },
     {
-      id: 'ce-446035',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Bladestorm',
-        id: 446035,
-      },
-      cooldown: 90,
-      target: 0.7,
-      optional: true,
+      id: 'n-446035',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Bladestorm',
+          id: 446035,
+        },
+      ],
+      title: 'Bladestorm casts',
       section: 'Cooldowns',
     },
     {
@@ -6191,8 +6210,7 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
           id: 5308,
         },
       ],
-      title:
-        'Core casts (Rampage, Bloodthirst/Bloodbath, Raging Blow/Crushing Blow, Execute)',
+      title: 'Core spell casts',
       section: 'Rotation',
     },
     {
@@ -6246,15 +6264,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Rotation',
     },
     {
-      id: 'ce-1719',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Recklessness',
-        id: 1719,
-      },
-      cooldown: 90.0,
-      target: 0.95,
-      talent: [112281],
+      id: 'n-1719',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Recklessness',
+          id: 1719,
+        },
+      ],
+      title: 'Recklessness casts',
       section: 'Cooldowns',
     },
     {
@@ -6294,15 +6313,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       talent: [112281],
     },
     {
-      id: 'ce-446035',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Bladestorm',
-        id: 446035,
-      },
-      cooldown: 90.0,
-      target: 0.95,
-      talent: [112314, 112284],
+      id: 'n-446035',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Bladestorm',
+          id: 446035,
+        },
+      ],
+      title: 'Bladestorm casts',
       section: 'Cooldowns',
     },
     {
@@ -6360,14 +6380,16 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Core',
     },
     {
-      id: 'ce-23922',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Shield Slam',
-        id: 23922,
-      },
-      cooldown: 9,
-      target: 0.8,
+      id: 'n-23922',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Shield Slam',
+          id: 23922,
+        },
+      ],
+      title: 'Shield Slam casts',
       section: 'Core',
     },
     {
@@ -6412,7 +6434,7 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
           id: 163201,
         },
       ],
-      title: 'Core casts (Shield Slam, Revenge, Thunder Clap/Blast, Execute)',
+      title: 'Core spell casts',
       section: 'Core',
     },
     {
@@ -6454,7 +6476,7 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
         name: 'Avatar',
         id: 107574,
       },
-      cooldown: 90.0,
+      cooldown: 50,
       talent: [136703, 112285, 112305],
       section: 'Cooldowns',
     },
@@ -6502,29 +6524,30 @@ export const SPEC_PRESETS: Record<number, WidgetSpec[]> = {
       section: 'Cooldowns',
     },
     {
-      id: 'ce-871',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Shield Wall',
-        id: 871,
-      },
-      cooldown: 180,
-      target: 0.5,
+      id: 'n-871',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Shield Wall',
+          id: 871,
+        },
+      ],
+      title: 'Shield Wall casts',
       section: 'Defensives',
-      talent: [112156],
     },
     {
-      id: 'ce-1160',
-      kind: 'castEfficiency',
-      spell: {
-        name: 'Demoralizing Shout',
-        id: 1160,
-      },
-      cooldown: 45,
-      target: 0.6,
-      optional: true,
+      id: 'n-1160',
+      kind: 'count',
+      what: 'casts',
+      spells: [
+        {
+          name: 'Demoralizing Shout',
+          id: 1160,
+        },
+      ],
+      title: 'Demoralizing Shout casts',
       section: 'Defensives',
-      talent: [112159],
     },
     {
       id: 'ce-23920',
