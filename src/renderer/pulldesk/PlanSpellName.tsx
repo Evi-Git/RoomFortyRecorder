@@ -5,20 +5,9 @@
 import { useSpell } from '../logs/SpellIcon';
 import { ipc } from './api';
 
-/**
- * A Cooldown plan spell's name. The log only names spells someone cast, so a
- * spell nobody cast (a missed assignment) takes its name from the guild
- * server's spell cache instead, and links to Wowhead either way.
- */
-const PlanSpellName = ({
-  spellId,
-  spellName,
-}: {
-  spellId: number;
-  spellName: string | null;
-}) => {
-  const looked = useSpell(spellName ? 0 : spellId);
-  if (spellName) return <>{spellName}</>;
+// Only rows without a name subscribe to the spell cache.
+const LookedUpSpell = ({ spellId }: { spellId: number }) => {
+  const looked = useSpell(spellId);
   return (
     <button
       type="button"
@@ -32,5 +21,18 @@ const PlanSpellName = ({
     </button>
   );
 };
+
+/**
+ * A Cooldown plan spell's name. The log only names spells someone cast, so a
+ * spell nobody cast (a missed assignment) takes its name from the guild
+ * server's spell cache instead, and links to Wowhead.
+ */
+const PlanSpellName = ({
+  spellId,
+  spellName,
+}: {
+  spellId: number;
+  spellName: string | null;
+}) => (spellName ? <>{spellName}</> : <LookedUpSpell spellId={spellId} />);
 
 export default PlanSpellName;
