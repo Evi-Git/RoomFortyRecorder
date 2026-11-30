@@ -419,13 +419,82 @@ before a server restart can be lost. The limits assume Caddy runs on this PC as 
 step 4; behind another proxy on another machine every request would look like
 that proxy's address.
 
+## Members and permissions
+
+Who may sign in and what each person may do is set in the app's Admin page
+(the owner only; owners are the Discord IDs in `GUILD_CLOUD_OWNER_IDS`).
+
+- **Buckets** are ranks such as Trial, Raider and Officer. A bucket has a
+  name, a rank number (higher means more senior; it only orders things) and a
+  list of capabilities. A person's capabilities are the union of their
+  buckets' capabilities.
+- **The role map** says which Discord role puts someone in which bucket. A
+  Discord role that is in the map lets its members sign in; a role that is not
+  in it grants nothing and lets nobody in. Roles are matched by name: a role
+  renamed or deleted in Discord stops matching, so the server warns at start-up
+  and on the Admin page, and refuses a save where none of the mapped roles
+  exist in Discord. Buckets follow Discord: when
+  someone's Discord roles change, their buckets change (roles are re-read
+  every 5 minutes; a change to the map itself applies on the next request).
+- **Overrides** are per person: allow or deny any one capability for them,
+  on top of their buckets. A capability that needs another (Edit Analysis
+  needs See Analysis, editing plan rows needs seeing plans) counts only when
+  the other one is also allowed after the overrides.
+- **View as** shows the app as exactly one bucket would see it (no overrides).
+- **Lock-out guard:** a save that would leave the role map empty is refused
+  ("At least one Discord role must be able to sign in"). The owner can always
+  sign in, whatever the map says.
+- The Members list also shows each person's app version, when they were last
+  seen and whether they are online, and the WoW characters linked to them (the
+  app reports the character it recorded; an officer can link or unlink them
+  by hand with the "Link characters to people" capability).
+
+**Files** (in the storage folder): `permissions.json` (buckets, role map; version
+2) and `members.json` (characters, overrides, last seen and app version).
+Both are backed up like the other files (see "Backups and maintenance").
+Last seen and app version are written at most once a minute, so stopping the
+server can lose up to a minute of them; overrides and characters are written
+at once.
+
+**Update from an older server.** Nothing changes for anyone: until the owner
+first saves, the server works out the buckets and role map in memory from the
+old setup (the saved table in `permissions.json`, or the `.env` role lists).
+Each role named in the old table becomes a bucket with the same powers, the
+roles in `GUILD_CLOUD_DISCORD_ALLOWED_ROLES` become the role map, and a
+`Member` bucket holds what "everyone" had. A role that had powers but could
+not sign in on its own keeps adding its powers for people who sign in with
+another role (it is kept in a `grantOnly` list in the file). The first save
+writes the new file and keeps the old one as `permissions.v1.json`.
+`GUILD_CLOUD_DISCORD_ALLOWED_ROLES` stays required: it is the sign-in roles
+until a role map is saved, and what a reset goes back to.
+
+**Roll back.** Stop the server first.
+
+- Back to the old setup on this server: use the Admin page's reset button.
+  It writes a small `permissions.json` that says "reset", so the server
+  works out the buckets from the `.env` role lists again, and a restart can't
+  bring an older saved map back from `backups`. (`permissions.v1.json` stays.)
+- The hard reset, if the page is not reachable: with the server stopped,
+  delete `permissions.json` **and** the `permissions.*.json` copies in
+  `backups` (the server puts back the newest copy of a missing file at start,
+  so deleting the file alone is undone), then start it.
+- Back to the table you had before the first save: copy `permissions.v1.json`
+  over `permissions.json` (the new server reads it as the old setup, still
+  without changing anyone's access).
+- An old server version reading a new `permissions.json` finds no table in it
+  and uses the `.env` role lists, so keep `GUILD_CLOUD_DISCORD_ALLOWED_ROLES`
+  and the other `*_ROLES` lines in `.env` correct.
+- `members.json` can be deleted (with its `backups` copies) to forget
+  characters, overrides and versions; an older server ignores it.
+
 ## Backups and maintenance
 
 - The recordings themselves are in the R2 bucket, not on this PC.
 - The storage folder (`GUILD_CLOUD_STORAGE_PATH`) holds everything else. Four
   files can't be rebuilt: `state.json` (the video list, chat, share links),
   `pulldesk\index.json` (every pull), `coach.json` (flags) and
-  `permissions.json` (the Admin table).
+  `permissions.json` (the Admin buckets and role map). `members.json`
+  (characters, overrides) is saved and copied the same way.
 - The server copies each of those four into a `backups` folder next to it:
   when it starts (so also right before an update takes effect) and at most
   once an hour while it changes. It keeps the newest 24 copies, then the last
@@ -573,3 +642,41 @@ The bug icon at the bottom of the app's sidebar sends a short report, with the r
 - `GUILD_CLOUD_BUG_CHANNEL_ID`: the channel's ID, posted by the guild bot (it needs Send Messages there).
 
 Each raider can send one report every 20 seconds; mentions in reports never ping anyone.
+
+## Live updates
+
+Besides normal requests, every open app keeps one long-lived connection to
+`GET /api/guild/<guild>/events` (Server-Sent Events, `live.mjs`). The server
+uses it to tell apps something changed ("your permissions changed", "this
+shared document changed") so they don't have to poll. The same server also
+keeps shared documents (`collab.mjs`, saved under `docs/<type>/<id>.json` in
+the storage folder, with the usual `backups` copies) and an audit log
+(`audit.mjs`, one `audit/YYYY-MM.jsonl` file per month, kept 13 months, read by
+the owner through `GET /audit`).
+
+- **Limits.** 4 streams per person (a fifth closes the oldest), 300 in all
+  (the next one gets `503`). A stream that stops reading is dropped once about
+  1 MB is waiting for it. Each stream costs a few tens of KB of memory.
+- **Heartbeat.** The server sends `: ping` every 20 seconds. Cloudflare closes
+  silent streams after about 100 seconds, so this keeps them open; the app
+  reconnects by itself (3 seconds) if a stream does drop.
+- **Access.** A stream is closed within about 5 minutes of someone losing
+  their Discord role (or being signed out): the app gets `signedOut` first.
+- **Caddy.** The Caddyfile in step 4 is enough: Caddy sends
+  `text/event-stream` straight through without buffering. If you ever add
+  `encode`/compression or another proxy in front, switch buffering off for
+  `/api/guild/*/events` (the server also sends `X-Accel-Buffering: no`).
+- **Server timeouts.** Node's request, header and keep-alive timeouts don't
+  apply to an open stream (it clears the socket timeout), so nothing needs
+  changing.
+- **If apps don't update live:** open
+  `https://<your host>/api/guild/Room%20Forty/events` with a session token
+  (`curl -N -H "Authorization: Bearer <token>" ...`): you should see `retry`,
+  a `hello` event and a `: ping` every 20 seconds. Nothing at all means a proxy
+  is buffering; a stream that ends after a minute or so means something in the
+  path closes idle connections. The server log shows documents that could not
+  be saved (`Could not save document`) and audit-log problems (`Audit log:`).
+- **After a restart** the server forgets who was connected; apps reconnect
+  within a few seconds and catch up from each document's last version.
+  Documents are saved at most once a second and when the server is stopped
+  with Ctrl+C or a service stop; a power cut can lose the last second of edits.

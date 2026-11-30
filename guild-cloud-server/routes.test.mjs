@@ -228,6 +228,18 @@ const APP_CALLS = [
   ['GET', `${G}/permissions/members`],
   ['POST', `${G}/permissions/sign-out`],
   ['POST', `${G}/permissions/reset`],
+  // src/main/PullDesk.ts (live stream, documents, audit)
+  ['GET', `${G}/events`],
+  ['GET', `${G}/docs/plan/p1`],
+  ['GET', `${G}/docs/plan/p1/ops?since=3`],
+  ['POST', `${G}/docs/plan/p1/ops`],
+  ['POST', `${G}/docs/subscribe`],
+  ['POST', `${G}/docs/unsubscribe`],
+  ['GET', `${G}/audit?limit=50`],
+  ['PUT', `${G}/permissions/members/100000000000000003/overrides`],
+  ['GET', `${G}/members`],
+  ['POST', `${G}/members/me/characters`],
+  ['PUT', `${G}/members/100000000000000003/characters`],
   // src/main/PullBackfill.ts, PullDesk.ts (uploads)
   ['POST', `${PD}/backfill/check`],
   ['PUT', `${PD}/pulls/p1/log`],
@@ -352,6 +364,11 @@ const startServer = async ({ countFile } = {}) => {
       },
       body: ['GET', 'HEAD'].includes(method) ? undefined : JSON.stringify(body ?? {}),
     });
+    // The event stream never ends: the headers are all a test needs.
+    if (res.headers.get('content-type')?.startsWith('text/event-stream')) {
+      await res.body.cancel().catch(() => {});
+      return { status: res.status, body: null, stream: true };
+    }
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   const stop = () => {
@@ -378,6 +395,12 @@ const fill = (route) =>
 const noSuchRoute = (r) => /^Unknown .* route$|^Unknown summary$/.test(r.body?.error || '');
 
 const gated = ROUTES.filter((r) => r.access !== 'other');
+// A save of the permissions where Raider (Bob's only role) is in the one
+// `member` bucket with exactly these grants.
+const memberBucket = (grants) => ({
+  buckets: [{ id: 'member', name: 'Member', rank: 0, grants }],
+  roleMap: { raider: 'member' },
+});
 const owner = [OWNER, 'Owner'];
 const bob = [BOB, 'Bob'];
 const unknownRoute = (r) => r.status === 404 && r.body?.error === 'Unknown API route';
@@ -385,9 +408,8 @@ const unknownRoute = (r) => r.status === 404 && r.body?.error === 'Unknown API r
 test('the gate: signed out, no grants, unknown paths and wrong methods, for every route', { timeout: 240000 }, async () => {
   const { call, stop } = await startServer();
   try {
-    // Nobody is granted anything: every capability list is emptied.
-    const emptied = Object.fromEntries(CAPABILITY_KEYS.map((key) => [key, []]));
-    const saved = await call('PUT', `${G}/permissions`, { who: owner, body: { grants: emptied } });
+    // Nobody is granted anything: the one bucket Raider maps to has no grants.
+    const saved = await call('PUT', `${G}/permissions`, { who: owner, body: memberBucket([]) });
     assert.equal(saved.status, 200);
 
     for (const route of gated) {
@@ -451,7 +473,7 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     // permissions ones (so they can switch back).
     assert.equal((await call('GET', `${G}/permissions`, { who: owner })).status, 200);
     assert.equal((await call('GET', `${PD}/import/guild`, { who: owner })).status, 200);
-    const asRaider = { who: owner, headers: { 'X-View-As-Role': 'raider' } };
+    const asRaider = { who: owner, headers: { 'X-View-As-Role': 'member' } };
     assert.equal((await call('GET', `${G}/permissions`, asRaider)).status, 200);
     const blocked = await call('GET', `${PD}/import/guild`, asRaider);
     assert.equal(blocked.status, 403);
@@ -462,7 +484,7 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     // A capability everyone has by default is open; one the owner revokes is
     // shut, and "view as" a role without it shuts it for the owner too.
     assert.equal((await call('GET', `${PD}/season`, { who: bob })).status, 200);
-    const noView = await call('PUT', `${G}/permissions`, { who: owner, body: { grants: { analysisView: [] } } });
+    const noView = await call('PUT', `${G}/permissions`, { who: owner, body: memberBucket(['clipSendOwn']) });
     assert.equal(noView.status, 200);
     const denied = await call('GET', `${PD}/season`, { who: bob });
     assert.equal(denied.status, 403);
@@ -478,11 +500,11 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     // Flagged moments: Watch live or See Analysis is enough to read them,
     // making one needs Watch live, and with neither they're shut.
     const flagBody = { at: Date.now(), streamer: 'Evi', note: 'swirl' };
-    const liveOnly = await call('PUT', `${G}/permissions`, { who: owner, body: { grants: { analysisView: [], liveWatch: ['raider'] } } });
+    const liveOnly = await call('PUT', `${G}/permissions`, { who: owner, body: memberBucket(['liveWatch']) });
     assert.equal(liveOnly.status, 200);
     assert.equal((await call('GET', `${PD}/coach/flags`, { who: bob })).status, 200, 'Watch live alone reads flags');
     assert.equal((await call('POST', `${PD}/coach/flags`, { who: bob, body: flagBody })).status, 200);
-    const shut = await call('PUT', `${G}/permissions`, { who: owner, body: { grants: { analysisView: [], liveWatch: [] } } });
+    const shut = await call('PUT', `${G}/permissions`, { who: owner, body: memberBucket([]) });
     assert.equal(shut.status, 200);
     const noFlags = await call('GET', `${PD}/coach/flags`, { who: bob });
     assert.equal(noFlags.status, 403);
@@ -490,7 +512,7 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     const noFlagging = await call('POST', `${PD}/coach/flags`, { who: bob, body: flagBody });
     assert.equal(noFlagging.status, 403);
     assert.equal(noFlagging.body.error, 'Your Discord role cannot flag moments');
-    const viewOnly = await call('PUT', `${G}/permissions`, { who: owner, body: { grants: { analysisView: ['@everyone'], liveWatch: [] } } });
+    const viewOnly = await call('PUT', `${G}/permissions`, { who: owner, body: memberBucket(['analysisView']) });
     assert.equal(viewOnly.status, 200);
     assert.equal((await call('GET', `${PD}/coach/flags`, { who: bob })).status, 200, 'See Analysis alone reads flags');
     assert.equal((await call('POST', `${PD}/coach/flags`, { who: bob, body: flagBody })).status, 403);
@@ -498,7 +520,7 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     // Edit Analysis without See Analysis edits nothing.
     const blind = await call('PUT', `${G}/permissions`, {
       who: owner,
-      body: { grants: { analysisView: [], analysisEdit: ['@everyone'] } },
+      body: memberBucket(['analysisEdit']),
     });
     assert.equal(blind.status, 200);
     const blindEdit = await call('PUT', `${PD}/progression-list`, { who: bob, body: { shown: [] } });
@@ -506,7 +528,7 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     assert.equal(blindEdit.body.error, 'Your Discord role cannot edit the pull desk');
     const both = await call('PUT', `${G}/permissions`, {
       who: owner,
-      body: { grants: { analysisView: ['@everyone'], analysisEdit: ['@everyone'] } },
+      body: memberBucket(['analysisView', 'analysisEdit']),
     });
     assert.equal(both.status, 200);
     assert.notEqual((await call('PUT', `${PD}/progression-list`, { who: bob, body: { shown: [] } })).status, 403);
