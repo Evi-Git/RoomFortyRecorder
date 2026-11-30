@@ -111,8 +111,14 @@ export const moveBucket = (
 };
 
 /** The Discord roles (lower-case names) that still map to a bucket. */
-export const rolesUsing = (roleMap: Record<string, string>, id: string) =>
-  Object.keys(roleMap).filter((role) => roleMap[role] === id);
+export const rolesUsing = (
+  roleMap: Record<string, string>,
+  id: string,
+  grantOnly: Record<string, string> = {},
+) => [
+  ...Object.keys(roleMap).filter((role) => roleMap[role] === id),
+  ...Object.keys(grantOnly).filter((role) => grantOnly[role] === id),
+];
 
 /** What a bucket's capability needs that the bucket lacks (keys). */
 export const missingNeeds = (
@@ -132,8 +138,16 @@ export const needsFrom = (capabilities: Capability[]) => {
 
 /** Edits compare equal regardless of key order and list order. */
 export const sameDraft = (
-  a: { buckets: Bucket[]; roleMap: Record<string, string> },
-  b: { buckets: Bucket[]; roleMap: Record<string, string> },
+  a: {
+    buckets: Bucket[];
+    roleMap: Record<string, string>;
+    grantOnly?: Record<string, string>;
+  },
+  b: {
+    buckets: Bucket[];
+    roleMap: Record<string, string>;
+    grantOnly?: Record<string, string>;
+  },
 ) => {
   const bucketKey = (list: Bucket[]) =>
     JSON.stringify(
@@ -145,7 +159,8 @@ export const sameDraft = (
     JSON.stringify(Object.entries(m).sort(([x], [y]) => (x < y ? -1 : 1)));
   return (
     bucketKey(a.buckets) === bucketKey(b.buckets) &&
-    mapKey(a.roleMap) === mapKey(b.roleMap)
+    mapKey(a.roleMap) === mapKey(b.roleMap) &&
+    mapKey(a.grantOnly ?? {}) === mapKey(b.grantOnly ?? {})
   );
 };
 
@@ -168,7 +183,11 @@ export const accessLosses = (
 // ---- App versions -------------------------------------------------------------
 
 const parseVersion = (v: string) => {
-  const [core, pre = ''] = v.split(/[-+]/, 2);
+  // Build metadata ("+build5") never counts; "-beta.1" marks a pre-release.
+  const [noBuild] = v.split('+', 1);
+  const dash = noBuild.indexOf('-');
+  const core = dash < 0 ? noBuild : noBuild.slice(0, dash);
+  const pre = dash < 0 ? '' : noBuild.slice(dash + 1);
   return {
     nums: core.split('.').map((n) => Number.parseInt(n, 10) || 0),
     pre,

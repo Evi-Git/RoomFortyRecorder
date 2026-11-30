@@ -41,7 +41,7 @@ import {
   sortBuckets,
   type Bucket,
 } from './model';
-import { Card, FIELD, TABLE_BOX, TH, roleColor } from './parts';
+import { Card, FIELD, TH, roleColor } from './parts';
 import type { AdminData, PermissionsV2 } from './useAdminData';
 
 /**
@@ -50,13 +50,18 @@ import type { AdminData, PermissionsV2 } from './useAdminData';
  * One Save / Discard bar for both; nothing is sent until Save.
  */
 
-type Draft = { buckets: Bucket[]; roleMap: Record<string, string> };
+type Draft = {
+  buckets: Bucket[];
+  roleMap: Record<string, string>;
+  grantOnly: Record<string, string>;
+};
 
 const NO_ACCESS = '';
 
 const fromServer = (p: PermissionsV2): Draft => ({
   buckets: p.buckets.map((b) => ({ ...b, grants: [...b.grants] })),
   roleMap: { ...p.roleMap },
+  grantOnly: { ...(p.grantOnly ?? {}) },
 });
 
 const Editor = ({
@@ -117,7 +122,7 @@ const Editor = ({
         color: r.color,
         known: true,
       })),
-    ...Object.keys(draft.roleMap)
+    ...[...Object.keys(draft.roleMap), ...Object.keys(draft.grantOnly)]
       .filter((r) => !roleByName.has(r))
       .map((r) => ({ lower: r, name: r, color: 0, known: false })),
   ];
@@ -169,12 +174,23 @@ const Editor = ({
   const removeBucket = (id: string) =>
     edit({ ...draft, buckets: draft.buckets.filter((b) => b.id !== id) });
 
-  const setRole = (lower: string, bucketId: string) => {
+  // A role is in one list at most: it lets people in ("in:<rank>"), only
+  // adds the rank for people already in ("add:<rank>"), or does neither.
+  const setRole = (lower: string, choice: string) => {
     const roleMap = { ...draft.roleMap };
-    if (bucketId === NO_ACCESS) delete roleMap[lower];
-    else roleMap[lower] = bucketId;
-    edit({ ...draft, roleMap });
+    const grantOnly = { ...draft.grantOnly };
+    delete roleMap[lower];
+    delete grantOnly[lower];
+    if (choice.startsWith('in:')) roleMap[lower] = choice.slice(3);
+    else if (choice.startsWith('add:')) grantOnly[lower] = choice.slice(4);
+    edit({ ...draft, roleMap, grantOnly });
   };
+  const roleChoice = (lower: string) =>
+    draft.roleMap[lower]
+      ? `in:${draft.roleMap[lower]}`
+      : draft.grantOnly[lower]
+        ? `add:${draft.grantOnly[lower]}`
+        : NO_ACCESS;
 
   const applyAnswer = (answer: unknown) => {
     if (answer && (answer as { version?: unknown }).version === 2) {
@@ -191,6 +207,7 @@ const Editor = ({
       action: 'setPermissions',
       buckets: draft.buckets.map((b) => ({ ...b, name: b.name.trim() })),
       roleMap: draft.roleMap,
+      grantOnly: draft.grantOnly,
     });
     setBusy(false);
     if (!response.ok) {
@@ -253,19 +270,23 @@ const Editor = ({
           rank, and everyone gets the permissions of every rank they have. You
           can still change one person at a time on the Members tab.
         </p>
-        <div className={TABLE_BOX}>
+        <div className="overflow-x-auto rounded-lg border border-panel-line bg-panel-deep">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr>
-                <th className={`${TH} min-w-[260px] text-left`}>Permission</th>
+                <th className={`${TH} min-w-[220px] text-left`}>Permission</th>
                 <th className={`${TH} text-center`}>You</th>
                 {ordered.map((b, index) => {
-                  const using = rolesUsing(draft.roleMap, b.id).map(roleName);
+                  const using = rolesUsing(
+                    draft.roleMap,
+                    b.id,
+                    draft.grantOnly,
+                  ).map(roleName);
                   const blocked = using.length > 0;
                   return (
                     <th
                       key={b.id}
-                      className={`${TH} min-w-[150px] align-top font-normal`}
+                      className={`${TH} min-w-[130px] align-top font-normal`}
                     >
                       <div className="flex flex-col items-center gap-y-1 py-1.5">
                         <input
@@ -441,7 +462,9 @@ const Editor = ({
       <Card title="Discord roles">
         <p className="m-0 text-sm text-foreground">
           Members with this role can sign in and get the rank&apos;s
-          permissions. Everyone gets the rank of each role they have.
+          permissions. Everyone gets the rank of each role they have. A role set
+          to &ldquo;adds the rank only&rdquo; gives its rank to people who can
+          already sign in, but doesn&apos;t let anyone in.
         </p>
         {server.roleError && (
           <ErrorState
@@ -476,15 +499,25 @@ const Editor = ({
               <SimpleSelect
                 className="w-48"
                 aria-label={`Rank for ${r.name}`}
-                value={draft.roleMap[r.lower] ?? NO_ACCESS}
+                value={roleChoice(r.lower)}
                 onChange={(v) => setRole(r.lower, v)}
-                options={[
-                  { value: NO_ACCESS, label: 'No access' },
-                  ...ordered.map((b) => ({
-                    value: b.id,
-                    label: b.name || '(unnamed)',
-                  })),
+                groups={[
+                  {
+                    label: 'Can sign in',
+                    options: ordered.map((b) => ({
+                      value: `in:${b.id}`,
+                      label: `${b.name || '(unnamed)'} (can sign in)`,
+                    })),
+                  },
+                  {
+                    label: 'Adds the rank only',
+                    options: ordered.map((b) => ({
+                      value: `add:${b.id}`,
+                      label: `${b.name || '(unnamed)'} (adds the rank only)`,
+                    })),
+                  },
                 ]}
+                options={[{ value: NO_ACCESS, label: 'No access' }]}
               />
             </li>
           ))}

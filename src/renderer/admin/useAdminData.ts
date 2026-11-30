@@ -14,6 +14,8 @@ export type PermissionsV2 = {
   capabilities: Capability[];
   buckets: Bucket[];
   roleMap: Record<string, string>;
+  /** Roles that add a rank for people already in but let nobody sign in. */
+  grantOnly?: Record<string, string>;
   roles: GuildRole[];
   roleError: string;
   customized: boolean;

@@ -51,7 +51,7 @@ const ActivityTab = ({
         action: 'audit',
         limit: PAGE,
         ...(before ? { before } : {}),
-        ...(action ? { action } : {}),
+        ...(action ? { actionFilter: action } : {}),
       });
       if (mine !== seq.current) return;
       setBusy(false);

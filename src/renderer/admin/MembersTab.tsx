@@ -1,6 +1,6 @@
 import React from 'react';
 import { Search } from 'lucide-react';
-import { FOCUS_RING_INSET, focusableProps } from '../a11y';
+import { FOCUS_RING_INSET, isActivation } from '../a11y';
 import { SimpleSelect } from '../components/Select/SimpleSelect';
 import { Tooltip } from '../components/Tooltip/Tooltip';
 import {
@@ -77,6 +77,8 @@ const MembersTab = ({ data }: { data: AdminData }) => {
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<MemberFilter>('all');
   const [openId, setOpenId] = React.useState<string | null>(null);
+  // The row that opened the panel, so closing it gives focus back there.
+  const opener = React.useRef<HTMLElement | null>(null);
   // The list's own clock for "5 min ago": refreshed with the data and each minute.
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
@@ -196,11 +198,17 @@ const MembersTab = ({ data }: { data: AdminData }) => {
                           : [{ id, name: id, rank: 0, grants: [] }];
                       }),
                     );
-                    const open_ = () => setOpenId(m.discordId);
+                    const open_ = (e: React.SyntheticEvent<HTMLElement>) => {
+                      opener.current = e.currentTarget;
+                      setOpenId(m.discordId);
+                    };
                     return (
                       <tr
                         key={m.discordId}
-                        {...focusableProps(open_)}
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (isActivation(e)) open_(e);
+                        }}
                         onClick={open_}
                         aria-label={`${m.userName}: open details`}
                         className={`cursor-pointer border-t border-panel-line hover:bg-panel-raised ${FOCUS_RING_INSET}`}
@@ -273,6 +281,7 @@ const MembersTab = ({ data }: { data: AdminData }) => {
         newest={newest}
         now={now}
         onClose={() => setOpenId(null)}
+        onReturnFocus={() => opener.current?.focus()}
       />
     </Card>
   );

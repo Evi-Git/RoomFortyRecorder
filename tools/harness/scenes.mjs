@@ -1216,89 +1216,438 @@ export const scenes = [
   },
   {
     name: 'admin',
-    shows: 'Admin / permissions (owner)',
+    shows:
+      'Admin > Members: online dots, ranks, app versions (one out of date), last seen, characters, a Custom chip, live badge',
     steps: async (t) => {
       await t.nav('Admin');
-      await t.settle(1000);
+      await t.page.getByRole('row', { name: /Puzzlebox/ }).waitFor();
+      await t.settle(600);
     },
   },
   {
-    name: 'admin-members',
-    shows: 'Admin > Members list (owner row and a signed-out row disabled)',
+    name: 'admin-members-filter',
+    shows:
+      'Admin > Members: filtered to Out of date, then searched by character name',
     continue: true,
     steps: async (t) => {
-      await t.page.getByRole('heading', { name: 'Members' }).scrollIntoViewIfNeeded();
-      await t.settle();
+      await t.page.getByRole('combobox', { name: 'Show members' }).click();
+      await t.page.getByRole('option', { name: 'Out of date' }).click();
+      await t.settle(300);
+      const rows = await t.page
+        .getByRole('row')
+        .filter({ hasText: /\d+\.\d+\.\d+/ })
+        .count();
+      if (rows !== 2)
+        throw new Error(`Out of date filter: expected 2 rows, saw ${rows}`);
+      await t.page.getByRole('combobox', { name: 'Show members' }).click();
+      await t.page.getByRole('option', { name: 'Custom permissions' }).click();
+      await t.page
+        .getByRole('searchbox', { name: /Search members/ })
+        .fill('brindlette');
+      await t.settle(300);
+      const hits = await t.page
+        .getByRole('row')
+        .filter({ hasText: /\d+\.\d+\.\d+/ })
+        .count();
+      if (hits !== 1)
+        throw new Error(`search by character: expected 1 row, saw ${hits}`);
     },
   },
   {
-    name: 'admin-sign-out-confirm',
-    shows: 'Admin > Members: confirm signing a member out',
-    continue: true,
-    steps: async (t) => {
-      await t.page.getByRole('row', { name: /Fixture Raider/ }).getByRole('button', { name: 'Sign out' }).click();
-      await t.text('Sign out Fixture Raider?');
-      await t.settle();
-    },
-  },
-
-  {
-    name: 'admin-view-as-open',
-    shows: 'Admin: the "view as role" select open (shared select)',
+    name: 'admin-member-panel',
+    shows:
+      'Admin > Members: the side panel of Puzzlebox (two ranks), opened with Enter; 40 Tab presses stay inside it',
     steps: async (t) => {
       await t.nav('Admin');
-      await t.settle(800);
-      await t.page.getByRole('combobox', { name: 'Role to view as' }).click();
+      const row = t.page.getByRole('row', { name: /Puzzlebox/ });
+      await row.waitFor();
+      await row.focus();
+      await t.page.keyboard.press('Enter');
+      const dialog = t.page.getByRole('dialog');
+      await dialog.waitFor();
+      await t.settle(500);
+      // Focus trap: many Tab presses never leave the panel.
+      for (let i = 0; i < 40; i++) await t.page.keyboard.press('Tab');
+      const inside = await t.page.evaluate(
+        () => !!document.activeElement?.closest('[role=dialog]'),
+      );
+      if (!inside) throw new Error('Focus left the side panel');
+    },
+  },
+  {
+    name: 'admin-member-panel-escape',
+    shows:
+      'Admin > Members: after Escape the panel is closed and focus is back on the Puzzlebox row',
+    continue: true,
+    steps: async (t) => {
+      await t.page.keyboard.press('Escape');
+      await t.page.getByRole('dialog').waitFor({ state: 'hidden' });
+      await t.settle(400);
+      const back = await t.page.evaluate(() => document.activeElement?.tagName);
+      if (back !== 'TR') throw new Error(`Focus after Escape: ${back}`);
+    },
+  },
+  {
+    name: 'admin-member-override',
+    shows:
+      "Admin > Members: Brindle's panel after Deny on See cooldown plans: Edit everyone's plan rows (allowed for them) now warns it needs it",
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('row', { name: /Brindle:/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.waitFor();
+      const group = dialog.getByRole('radiogroup', {
+        name: /^See cooldown plans/,
+      });
+      // Keyboard: arrow keys move through Rank default / Allow / Deny.
+      await group.getByRole('radio', { name: /^Rank default/ }).focus();
+      await t.page.keyboard.press('ArrowRight');
+      await t.page.keyboard.press('ArrowRight');
+      const checked = await group
+        .getByRole('radio', { name: 'Deny' })
+        .getAttribute('aria-checked');
+      if (checked !== 'true')
+        throw new Error('Deny not chosen by the arrow keys');
+      await t.settle(600);
+      await dialog
+        .getByText('Only works with See cooldown plans')
+        .first()
+        .scrollIntoViewIfNeeded();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'admin-member-characters',
+    shows:
+      'Admin > Members: panel scrolled to Characters (auto and by-hand ones), a new one added, one removed',
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('row', { name: /Brindle:/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.waitFor();
+      await dialog.getByLabel('Name').fill('Brindlefox');
+      await dialog.getByLabel('Realm').fill('Area 52');
+      await dialog.getByRole('button', { name: 'Add character' }).click();
+      await dialog.getByText('Brindlefox-Area 52').waitFor();
+      await dialog
+        .getByRole('button', { name: 'Remove Brindleboo-Area 52' })
+        .click();
+      await dialog.getByText('Brindleboo-Area 52').waitFor({ state: 'hidden' });
+      await dialog
+        .getByRole('heading', { name: 'Characters' })
+        .scrollIntoViewIfNeeded();
       await t.settle(400);
     },
   },
   {
-    name: 'admin-locked-checkbox',
-    shows: 'Admin: a locked checkbox (Everyone has the permission) hovered: the tooltip says why',
+    name: 'admin-sign-out-confirm',
+    shows:
+      'Admin > Members: confirm signing a member out (from the side panel)',
     steps: async (t) => {
       await t.nav('Admin');
-      await t.settle(800);
-      const first = t.page.locator('tbody tr').nth(1);
-      const boxes = first.locator('input[type=checkbox]');
-      const n = await boxes.count();
-      await t.page.locator('thead th').last().waitFor();
-      if (n > 2) {
-        // See Analysis already has Everyone ticked, so the role boxes are locked.
-        await boxes.nth(1).hover();
-      }
+      await t.page.getByRole('row', { name: /Tessaly/ }).click();
+      const dialog = t.page.getByRole('dialog').first();
+      await dialog.waitFor();
+      await dialog.getByRole('button', { name: 'Sign out' }).click();
+      await t.text('Sign out Tessaly?');
+      await t.settle();
+    },
+  },
+  {
+    name: 'admin-owner-panel',
+    shows: "Admin > Members: the owner's own panel (no overrides, no sign-out)",
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('row', { name: /Evi:/ }).click();
+      await t.page.getByRole('dialog').waitFor();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'admin-ranks',
+    shows:
+      'Admin > Ranks & permissions: ranks as columns (highest left), ticks per permission, Discord roles list, Save / Discard bar',
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('tab', { name: 'Ranks & permissions' }).click();
+      await t.page.getByRole('table').waitFor();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'admin-roles',
+    shows:
+      "Admin > Ranks & permissions: the Discord roles list with each role's rank",
+    continue: true,
+    steps: async (t) => {
+      await t.page
+        .getByRole('heading', { name: 'Discord roles' })
+        .scrollIntoViewIfNeeded();
+      await t.page
+        .getByRole('combobox', { name: 'Rank for Recruiter' })
+        .click();
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'admin-roles-warning',
+    shows:
+      'Admin > Ranks & permissions: Trial set to No access: amber warning that a signed-in person loses access; Save and Discard now enabled',
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('tab', { name: 'Ranks & permissions' }).click();
+      await t.page.getByRole('table').waitFor();
+      await t.page.getByRole('combobox', { name: 'Rank for Trial' }).click();
+      await t.page.getByRole('option', { name: 'No access' }).click();
+      await t.page.getByText(/takes sign-in away from/).waitFor();
+      await t.page
+        .getByRole('heading', { name: 'Discord roles' })
+        .scrollIntoViewIfNeeded();
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'admin-rank-delete-blocked',
+    shows:
+      'Admin > Ranks: the delete button of a rank that Discord roles still use, hovered (says why); a new rank added by "+ Rank"',
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('tab', { name: 'Ranks & permissions' }).click();
+      await t.page.getByRole('table').waitFor();
+      await t.page
+        .getByRole('button', { name: '+ Rank' })
+        .or(t.page.getByRole('button', { name: 'Rank', exact: true }))
+        .click();
+      await t.page.getByLabel('Rank name (New rank)').waitFor();
+      await t.page.getByRole('button', { name: 'Delete Trial' }).hover();
       await t.settle(900);
+    },
+  },
+  {
+    name: 'admin-view-as-open',
+    shows: 'Admin: the "View as rank" select open (shared select)',
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('combobox', { name: 'Rank to view as' }).waitFor();
+      await t.page.getByRole('combobox', { name: 'Rank to view as' }).click();
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'admin-view-as-active',
+    shows:
+      'Admin: viewing as Trial (header says so, title-bar banner, Back to yourself)',
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('combobox', { name: 'Rank to view as' }).click();
+      await t.page.getByRole('option', { name: 'Trial' }).click();
+      await t.page.getByRole('button', { name: 'View as' }).click();
+      await t.page.getByText('Back to yourself').waitFor();
+      await t.settle(500);
     },
   },
   {
     name: 'admin-needs-analysis',
-    shows: 'Admin: See Analysis unticked for Everyone, so Edit Analysis ticks turn grey with a hint icon; one hint hovered',
+    shows:
+      'Admin > Ranks: See Analysis unticked for Officer, so its Edit Analysis tick turns grey with a hint icon; the hint hovered',
     steps: async (t) => {
       await t.nav('Admin');
-      await t.settle(800);
-      const view = t.page.locator('tbody tr', { hasText: 'See Analysis' }).first();
-      // Everyone is the first column; its See Analysis tick is what the other roles lean on.
-      await view.locator('input[type=checkbox]').first().uncheck();
-      const edit = t.page.locator('tbody tr', { hasText: 'Edit Analysis' }).first();
+      await t.page.getByRole('tab', { name: 'Ranks & permissions' }).click();
+      await t.page.getByRole('table').waitFor();
+      await t.page
+        .getByRole('checkbox', { name: 'See Analysis: Officer' })
+        .uncheck();
       // Keyboard: Space on a grey tick keeps focus on it (the cell isn't rebuilt).
-      const box = edit.locator('input[type=checkbox]:checked:not(:disabled)').first();
+      const box = t.page.getByRole('checkbox', {
+        name: 'Edit Analysis: Officer',
+      });
       await box.focus();
       await t.page.keyboard.press('Space');
       await t.page.keyboard.press('Space');
-      const focused = await t.page.evaluate(() => document.activeElement?.tagName);
-      if (focused !== 'INPUT') throw new Error(`Focus left the tick (${focused})`);
-      await edit.locator('svg.lucide-circle-alert').first().hover();
+      const focused = await t.page.evaluate(
+        () => document.activeElement?.tagName,
+      );
+      if (focused !== 'INPUT')
+        throw new Error(`Focus left the tick (${focused})`);
+      await t.page
+        .locator('tbody tr', { hasText: 'Edit Analysis' })
+        .first()
+        .locator('svg.lucide-circle-alert')
+        .first()
+        .hover();
       await t.settle(900);
     },
   },
   {
-    name: 'admin-fail',
-    shows: 'Admin: the guild server did not answer (ErrorState with Try again)',
-    init: { answers: { 'pullDesk:permissions': { ok: false, error: 'connect ECONNREFUSED' } } },
+    name: 'admin-activity',
+    shows: 'Admin > Activity: the audit log, newest first, one sentence each',
     steps: async (t) => {
       await t.nav('Admin');
-      await t.settle(1000);
+      await t.page.getByRole('tab', { name: 'Activity' }).click();
+      await t.page.getByText(/Evi allowed Brindle: Edit everyone/).waitFor();
+      await t.settle(400);
     },
   },
+  {
+    name: 'admin-old-server',
+    shows:
+      'Admin > Ranks & permissions against an old guild server: one EmptyState telling to update',
+    init: {
+      answers: {
+        'pullDesk:permissions': {
+          ok: true,
+          data: {
+            capabilities: [],
+            columns: [],
+            roles: [],
+            roleError: '',
+            customized: false,
+            updatedAt: null,
+            updatedBy: null,
+          },
+        },
+        'pullDesk:permissionMembers': {
+          ok: true,
+          data: {
+            members: [
+              {
+                discordId: 'd1',
+                userName: 'Evi',
+                lastLogin: Math.floor(Date.now() / 1000) - 600,
+                signedOut: false,
+                owner: true,
+              },
+              {
+                discordId: 'd2',
+                userName: 'Puzzlebox',
+                lastLogin: Math.floor(Date.now() / 1000) - 86400,
+                signedOut: false,
+              },
+              {
+                discordId: 'd3',
+                userName: 'Gnomeregan Jim',
+                lastLogin: Math.floor(Date.now() / 1000) - 9 * 86400,
+                signedOut: true,
+              },
+            ],
+          },
+        },
+        'pullDesk:liveStatus': { ok: false, error: 'Unknown API route' },
+        'pullDesk:audit': { ok: false, error: 'Unknown API route' },
+      },
+    },
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('tab', { name: 'Ranks & permissions' }).click();
+      await t.text(
+        'Update the guild server to use ranks and per-person permissions.',
+      );
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'admin-old-server-members',
+    shows:
+      'Admin > Members against an old guild server: the old rows with dashes, panel says to update',
+    init: {
+      answers: {
+        'pullDesk:permissions': {
+          ok: true,
+          data: {
+            capabilities: [],
+            columns: [],
+            roles: [],
+            roleError: '',
+            customized: false,
+            updatedAt: null,
+            updatedBy: null,
+          },
+        },
+        'pullDesk:permissionMembers': {
+          ok: true,
+          data: {
+            members: [
+              {
+                discordId: 'd1',
+                userName: 'Evi',
+                lastLogin: Math.floor(Date.now() / 1000) - 600,
+                signedOut: false,
+                owner: true,
+              },
+              {
+                discordId: 'd2',
+                userName: 'Puzzlebox',
+                lastLogin: Math.floor(Date.now() / 1000) - 86400,
+                signedOut: false,
+              },
+              {
+                discordId: 'd3',
+                userName: 'Gnomeregan Jim',
+                lastLogin: Math.floor(Date.now() / 1000) - 9 * 86400,
+                signedOut: true,
+              },
+            ],
+          },
+        },
+        'pullDesk:liveStatus': { ok: false, error: 'Unknown API route' },
+      },
+    },
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('row', { name: /Puzzlebox/ }).click();
+      await t.page.getByRole('dialog').waitFor();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'admin-fail',
+    shows:
+      'Admin > Ranks: the guild server did not answer (ErrorState with Try again)',
+    init: {
+      answers: {
+        'pullDesk:permissions': { ok: false, error: 'connect ECONNREFUSED' },
+      },
+    },
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('tab', { name: 'Ranks & permissions' }).click();
+      await t.page.locator('[data-state="failed"]').first().waitFor();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'smallest-admin-members',
+    shows: 'Admin > Members at 1024x640',
+    viewport: smallest,
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('row', { name: /Puzzlebox/ }).waitFor();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'smallest-admin-panel',
+    shows: 'Admin > Members: side panel at 1024x640',
+    viewport: smallest,
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('row', { name: /Brindle:/ }).click();
+      await t.page.getByRole('dialog').waitFor();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'smallest-admin-ranks',
+    shows: 'Admin > Ranks & permissions at 1024x640',
+    viewport: smallest,
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('tab', { name: 'Ranks & permissions' }).click();
+      await t.page.getByRole('table').waitFor();
+      await t.settle(500);
+    },
+  },
+
 
   // ---- Dialogs and notices -------------------------------------------------
   {
