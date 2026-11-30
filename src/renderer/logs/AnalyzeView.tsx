@@ -333,8 +333,20 @@ const WidgetBody = ({
     }
     case 'procConsumption': {
       const color = { perfect: BLUE, good: GOOD, wasted: BAD };
+      const total = result.procs.length;
+      const used = total ? (result.perfect + result.good) / total : 0;
       return (
         <>
+          {spec.target && total ? (
+            <div className="flex items-baseline gap-x-2">
+              <Big color={pctColor(used, spec.target)}>
+                {`${Math.round(used * 100)}%`}
+              </Big>
+              <Note>
+                {`of ${total} proc${total === 1 ? '' : 's'} used · aim for ${Math.round(spec.target * 100)}%`}
+              </Note>
+            </div>
+          ) : null}
           <div className="flex gap-2 flex-wrap text-xs">
             {spec.spells?.length ? (
               <span
@@ -385,9 +397,15 @@ const WidgetBody = ({
         <>
           <div className="flex items-baseline gap-x-2">
             <Big
-              color={pctColor(result.uptime)}
+              color={pctColor(result.uptime, spec.target)}
             >{`${Math.round(result.uptime * 100)}%`}</Big>
-            <Note>uptime</Note>
+            <Note>
+              {`uptime${spec.on === 'enemies' ? ' on enemies' : ''}${
+                spec.target
+                  ? ` · aim for ${Math.round(spec.target * 100)}%`
+                  : ''
+              }`}
+            </Note>
           </div>
           <Strip
             duration={duration}
@@ -644,7 +662,7 @@ const Builder = ({
   onClose,
 }: {
   initial: WidgetSpec | null;
-  choices: { casts: SpellRef[]; buffs: SpellRef[] };
+  choices: { casts: SpellRef[]; buffs: SpellRef[]; debuffs: SpellRef[] };
   powers: number[];
   specName: string;
   onSave: (w: WidgetSpec) => void;
@@ -861,12 +879,28 @@ const Builder = ({
         )}
         {k === 'buffUptime' && (
           <>
+            <SimpleSelect
+              className={selectInput}
+              aria-label="Where the aura is"
+              value={w.on ?? 'self'}
+              onChange={(v) =>
+                set({ on: v === 'enemies' ? 'enemies' : undefined })
+              }
+              options={[
+                { value: 'self', label: 'A buff on them' },
+                { value: 'enemies', label: 'Their debuff on enemies (DoTs)' },
+              ]}
+            />
             <SpellField
               id="an-buff"
               value={w.spell}
               onChange={(spell) => set({ spell })}
-              options={choices.buffs}
-              placeholder="The buff (e.g. Inner Flame)"
+              options={w.on === 'enemies' ? choices.debuffs : choices.buffs}
+              placeholder={
+                w.on === 'enemies'
+                  ? 'The debuff (e.g. Shadow Word: Pain)'
+                  : 'The buff (e.g. Inner Flame)'
+              }
             />
             <span className={label}>
               Casts that should land inside (optional)
@@ -940,6 +974,15 @@ const Builder = ({
             value={w.title ?? ''}
             placeholder={titleOf(w)}
             onChange={(e) => set({ title: e.target.value || undefined })}
+          />
+        </label>
+        <label className="flex flex-col gap-y-1">
+          <span className={label}>Section (optional)</span>
+          <input
+            className={input}
+            value={w.section ?? ''}
+            placeholder="e.g. Core, Cooldowns, Procs"
+            onChange={(e) => set({ section: e.target.value || undefined })}
           />
         </label>
       </div>
@@ -1205,82 +1248,96 @@ const AnalyzeView = ({
             list.map((w, i) => {
               const result = results[i];
               if (result.kind === 'notTalented') return null;
+              // A heading where the section changes (like WoWAnalyzer's
+              // guide), counting only the widgets shown.
+              const prev = list
+                .slice(0, i)
+                .filter((_, j) => results[j].kind !== 'notTalented')
+                .pop();
+              const heading =
+                w.section && w.section !== prev?.section ? w.section : null;
               const wide =
                 (w.kind === 'cooldownWindow' &&
                   (w.show ?? 'table') === 'table') ||
                 w.kind === 'breakdown';
               return (
-                <section
-                  key={w.id}
-                  className={`rounded-lg border bg-panel px-4 py-3.5 flex flex-col gap-y-2.5 min-w-0 ${
-                    wide ? 'lg:col-span-2' : ''
-                  } ${editing !== 'new' && editing?.id === w.id ? 'border-brand' : 'border-card'}`}
-                >
-                  <div className="flex items-center gap-x-1.5">
-                    <span className="text-[11px] text-foreground uppercase tracking-wide">
-                      {w.kind === 'breakdown' && w.metric === 'damage'
-                        ? 'Damage breakdown'
-                        : KIND_INFO[w.kind].name}
-                    </span>
-                    <span className="ml-auto flex gap-x-0.5 text-foreground">
-                      <button
-                        type="button"
-                        title="Move up"
-                        aria-label="Move up"
-                        disabled={i === 0}
-                        onClick={() => move(i, -1)}
-                        className="p-1 rounded hover:bg-card/50 disabled:opacity-30"
-                      >
-                        <ArrowUp size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Move down"
-                        aria-label="Move down"
-                        disabled={i === list.length - 1}
-                        onClick={() => move(i, 1)}
-                        className="p-1 rounded hover:bg-card/50 disabled:opacity-30"
-                      >
-                        <ArrowDown size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Edit"
-                        aria-label="Edit"
-                        onClick={() => setEditing(w)}
-                        className="p-1 rounded hover:bg-card/50"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Remove"
-                        aria-label="Remove"
-                        onClick={() =>
-                          update(list.filter((x) => x.id !== w.id))
-                        }
-                        className="p-1 rounded hover:bg-card/50"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </span>
-                  </div>
-                  <h3 className="m-0 text-[15px] font-semibold text-[#E5C46F] flex items-center gap-x-2">
-                    {w.spell && result.kind !== 'empty' && (
-                      <SpellIcon
-                        spellId={w.spell.id ?? 0}
-                        name={w.spell.name}
-                      />
-                    )}
-                    {titleOf(w)}
-                  </h3>
-                  <WidgetBody
-                    spec={w}
-                    result={result}
-                    duration={store.duration}
-                    onWatch={watch}
-                  />
-                </section>
+                <React.Fragment key={w.id}>
+                  {heading && (
+                    <h2 className="lg:col-span-2 m-0 mt-2 font-display text-[17px] text-foreground-lighter border-b border-panel-line pb-1">
+                      {heading}
+                    </h2>
+                  )}
+                  <section
+                    className={`rounded-lg border bg-panel px-4 py-3.5 flex flex-col gap-y-2.5 min-w-0 ${
+                      wide ? 'lg:col-span-2' : ''
+                    } ${editing !== 'new' && editing?.id === w.id ? 'border-brand' : 'border-card'}`}
+                  >
+                    <div className="flex items-center gap-x-1.5">
+                      <span className="text-[11px] text-foreground uppercase tracking-wide">
+                        {w.kind === 'breakdown' && w.metric === 'damage'
+                          ? 'Damage breakdown'
+                          : KIND_INFO[w.kind].name}
+                      </span>
+                      <span className="ml-auto flex gap-x-0.5 text-foreground">
+                        <button
+                          type="button"
+                          title="Move up"
+                          aria-label="Move up"
+                          disabled={i === 0}
+                          onClick={() => move(i, -1)}
+                          className="p-1 rounded hover:bg-card/50 disabled:opacity-30"
+                        >
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Move down"
+                          aria-label="Move down"
+                          disabled={i === list.length - 1}
+                          onClick={() => move(i, 1)}
+                          className="p-1 rounded hover:bg-card/50 disabled:opacity-30"
+                        >
+                          <ArrowDown size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Edit"
+                          aria-label="Edit"
+                          onClick={() => setEditing(w)}
+                          className="p-1 rounded hover:bg-card/50"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Remove"
+                          aria-label="Remove"
+                          onClick={() =>
+                            update(list.filter((x) => x.id !== w.id))
+                          }
+                          className="p-1 rounded hover:bg-card/50"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </span>
+                    </div>
+                    <h3 className="m-0 text-[15px] font-semibold text-[#E5C46F] flex items-center gap-x-2">
+                      {w.spell && result.kind !== 'empty' && (
+                        <SpellIcon
+                          spellId={w.spell.id ?? 0}
+                          name={w.spell.name}
+                        />
+                      )}
+                      {titleOf(w)}
+                    </h3>
+                    <WidgetBody
+                      spec={w}
+                      result={result}
+                      duration={store.duration}
+                      onWatch={watch}
+                    />
+                  </section>
+                </React.Fragment>
               );
             })}
         </div>

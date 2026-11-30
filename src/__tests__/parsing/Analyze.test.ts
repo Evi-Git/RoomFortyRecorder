@@ -7,7 +7,9 @@ import {
   MOST_WASTED,
   notReadyReason,
   runWidget,
+  spellChoices,
   starterLayout,
+  unitOf,
   WidgetKind,
   WidgetSpec,
 } from '../../renderer/logs/analyze';
@@ -171,6 +173,44 @@ describe('Analyze widgets', () => {
     });
     if (count.kind !== 'count') throw new Error(count.kind);
     expect(count.total).toBe(3);
+  });
+
+  test('debuff uptime on enemies: any enemy counts, only their own', () => {
+    const boss = (n: number) =>
+      `Creature-0-3767-2912-1-24950${n}-0000000001,"Add ${n}",0x10a48,0x0`;
+    const other = `Player-61-0BADBEEF,"Someone-Zul'jin-US",0x514,0x0`;
+    const dot = (t: number, type: string, who: string, n: number) =>
+      `${stamp(t)}SPELL_AURA_${type},${who},${boss(n)},357209,"Fire Breath",0x4,DEBUFF`;
+    const q = pull(1467, [
+      dot(10, 'APPLIED', src, 1),
+      dot(40, 'REMOVED', src, 1),
+      dot(30, 'APPLIED', src, 2),
+      dot(60, 'REMOVED', src, 2),
+      // Someone else's Fire Breath doesn't count.
+      dot(70, 'APPLIED', other, 1),
+      dot(110, 'REMOVED', other, 1),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'dot',
+      kind: 'buffUptime',
+      on: 'enemies',
+      spell: { name: 'Fire Breath' },
+      target: 0.8,
+    });
+    if (r.kind !== 'buffUptime') throw new Error(r.kind);
+    expect(r.windows).toEqual([[10, 60]]);
+    expect(r.uptime).toBeCloseTo(50 / 120);
+    // As a buff on them it's not there.
+    const self = runWidget(q, ME, {
+      id: 'self',
+      kind: 'buffUptime',
+      spell: { name: 'Fire Breath' },
+    });
+    if (self.kind !== 'buffUptime') throw new Error(self.kind);
+    expect(self.uptime).toBe(0);
+    expect(spellChoices(q, unitOf(q, ME)).debuffs.map((d) => d.name)).toContain(
+      'Fire Breath',
+    );
   });
 
   test('talent-gated widgets hide for raiders without the talent', () => {

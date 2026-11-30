@@ -1,11 +1,13 @@
 /**
  * [RoomFortyRecorder] Logs → Analyze: starting widgets per spec (1.9.111).
  *
- * GENERATED from WoWAnalyzer (github.com/WoWAnalyzer/WoWAnalyzer, 2026-11-07):
+ * GENERATED from WoWAnalyzer (github.com/WoWAnalyzer/WoWAnalyzer, 2026-11-29):
  * each spec's graded abilities (its Abilities module: cast efficiency
  * suggestions, cooldowns, charges and recommended efficiency) and the
- * talent entry IDs from its talent tables. Only facts (spell IDs, names,
- * cooldowns) are taken. Regenerate rather than hand-edit; the guild
+ * talent entry IDs from its talent tables, plus the hand-picked layer in
+ * tools/analyze-presets/curated/ (buff and DoT uptimes, procs, cooldown
+ * windows, sections). Only facts (spell IDs, names, cooldowns) are taken.
+ * Regenerate rather than hand-edit; the guild
  * preset (shared on the server) overrides these.
  */
 import type { WidgetSpec } from './analyze';

@@ -8,7 +8,9 @@
  *   castEfficiency   casts vs possible, from the cooldown (and charges)
  *   cooldownWindow   what was cast while a cooldown (or its buff) was up
  *   procConsumption  a proc buff spent on the right spell, other, or wasted
- *   buffUptime       % up and its windows (and casts made inside them)
+ *   buffUptime       % up and its windows (and casts made inside them); a
+ *                    buff on the raider, or (on: 'enemies') a debuff the
+ *                    raider keeps on enemies, any enemy counting (1.9.177)
  *   resourceWaste    resource lost at the cap
  *   count            casts, hits, dispels or interrupts
  *   breakdown        healing or damage by spell
@@ -38,6 +40,9 @@ export type WidgetSpec = {
   id: string;
   kind: WidgetKind;
   title?: string;
+  /** Heading the widget sits under, like WoWAnalyzer's guide sections
+   * ("Core", "Cooldowns", "Procs"). Presets set it; unset sits on top. */
+  section?: string;
   /** The cooldown, buff or proc it's about. */
   spell?: SpellRef;
   /** castEfficiency: seconds (estimated from the casts when missing). */
@@ -66,8 +71,14 @@ export type WidgetSpec = {
    * for a raider whose talents are known and has none of them (presets).
    */
   talent?: number[];
-  /** castEfficiency: the efficiency that counts as good (WoWAnalyzer's). */
+  /**
+   * The share that counts as good (WoWAnalyzer's thresholds):
+   * castEfficiency efficiency, buffUptime uptime, procConsumption procs used.
+   */
   target?: number;
+  /** buffUptime: a buff on the raider (default), or a debuff they keep on
+   * enemies (their DoTs; time with it on at least one enemy). */
+  on?: 'self' | 'enemies';
   /** castEfficiency: hidden when never cast (a talent we can't check). */
   optional?: boolean;
 };
@@ -137,6 +148,10 @@ export const castsBy = (store: PullStore, unit: number) => {
   return out;
 };
 
+/** The raider, or one of their pets. */
+const ownedBy = (store: PullStore, src: number, unit: number) =>
+  src === unit || (src >= 0 && store.units[src]?.root === unit);
+
 /** Spells to offer in the builder: what they cast, and buffs on them. */
 export const spellChoices = (store: PullStore, unit: number) => {
   const casts = new Map<string, SpellRef>();
@@ -144,14 +159,19 @@ export const spellChoices = (store: PullStore, unit: number) => {
     casts.set(norm(spell.name), { name: spell.name, id: spell.id }),
   );
   const buffs = new Map<string, SpellRef>();
+  const debuffs = new Map<string, SpellRef>();
   store.auras.forEach((a) => {
-    if (a.dst !== unit || a.debuff) return;
     const spell = store.spells[a.spell];
-    if (spell) buffs.set(norm(spell.name), { name: spell.name, id: spell.id });
+    if (!spell) return;
+    if (a.debuff) {
+      if (ownedBy(store, a.src, unit))
+        debuffs.set(norm(spell.name), { name: spell.name, id: spell.id });
+    } else if (a.dst === unit)
+      buffs.set(norm(spell.name), { name: spell.name, id: spell.id });
   });
   const sort = (m: Map<string, SpellRef>) =>
     [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { casts: sort(casts), buffs: sort(buffs) };
+  return { casts: sort(casts), buffs: sort(buffs), debuffs: sort(debuffs) };
 };
 
 /** Spans of a buff on the raider (or one they put up), merged. */
@@ -430,9 +450,20 @@ export const runWidget = (
     case 'buffUptime': {
       if (!spec.spell) return { kind: 'empty', reason: 'Pick a buff.' };
       const windows = merge(
-        buffSpans(store, unit, spec.spell)
-          .filter((s) => s.dst === unit)
-          .map((s) => [s.start, s.end] as [number, number]),
+        spec.on === 'enemies'
+          ? store.auras
+              .filter(
+                (a) =>
+                  a.debuff &&
+                  ownedBy(store, a.src, unit) &&
+                  matches(spec.spell, store.spells[a.spell]),
+              )
+              .map(
+                (a) => [a.start, Math.min(a.end, duration)] as [number, number],
+              )
+          : buffSpans(store, unit, spec.spell)
+              .filter((s) => s.dst === unit)
+              .map((s) => [s.start, s.end] as [number, number]),
       );
       const up = unionLength(windows);
       let filled: number | null = null;
