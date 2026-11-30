@@ -19,6 +19,7 @@
  */
 import { configSchema } from 'config/configSchema';
 import { cloudVideos, diskVideos } from './fixtures/recordings';
+import { adminMock } from './adminMock';
 
 type Answer = (...args: any[]) => unknown;
 type Listener = (...args: any[]) => void;
@@ -47,6 +48,8 @@ type Init = {
   version?: string;
   /** Force the sidebar's sign-in state (default: from config). */
   signIn?: { state: string; [key: string]: unknown };
+  /** Talk to a real wave 1 server for the admin routes instead of adminMock.ts. */
+  adminReal?: boolean;
 };
 const init: Init = (window as any).__harnessInit ?? {};
 
@@ -298,7 +301,12 @@ const pullDesk = async (req: { action?: string } & Record<string, any>) => {
 // ---- Channel table --------------------------------------------------------
 
 const table: Record<string, Answer> = {
-  pullDesk: (args) => pullDesk(args?.[0] ?? {}),
+  pullDesk: (args) => {
+    const req = args?.[0] ?? {};
+    // The wave 1 admin routes, until the real server has them (adminMock.ts).
+    const mocked = init.adminReal ? undefined : adminMock(req);
+    return mocked !== undefined ? mocked : pullDesk(req);
+  },
   // Caller reads got?.[id]: an empty map means "no icon known".
   spellIcons: () => ({}),
   // null: the image falls back to the CDN (fails offline; fine).

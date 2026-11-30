@@ -1,9 +1,10 @@
 import React from 'react';
+import { subscribeLive } from './liveEvents';
 
 /**
  * [RoomFortyRecorder] What the signed-in person can do, from the guild
  * server (guild-cloud-server/permissions.mjs). Shared by every component;
- * refreshed every minute and after "view as" changes.
+ * refreshed every minute, on the server's live "permissions" event, and after "view as" changes.
  */
 
 export type Permissions = {
@@ -11,6 +12,9 @@ export type Permissions = {
   viewAs: string | null;
   roles: string[];
   can: Record<string, boolean>;
+  /** Rank ids, highest first, and the owner's per-person overrides (server v2). */
+  buckets?: string[];
+  overrides?: Record<string, boolean>;
 };
 
 type Response<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -23,6 +27,9 @@ let inFlight: Promise<void> | null = null;
 // Bumped by every answer that is published, so a refresh that was asked
 // before it (a slow "who am I" after "view as") doesn't overwrite it.
 let published = 0;
+// A live "permissions changed" event arrived while an answer was on its way:
+// that answer may predate the change, so ask once more when it lands.
+let askAgain = false;
 
 const publish = (next: Permissions | null) => {
   published += 1;
@@ -47,11 +54,23 @@ export const refreshPermissions = () => {
     })
     .finally(() => {
       inFlight = null;
+      if (askAgain) {
+        askAgain = false;
+        refreshPermissions();
+      }
     });
   return inFlight;
 };
 
-/** Switch "view as role" (owner only); null goes back to yourself. */
+/** The server says this person's permissions changed (or they were signed out). */
+const onLive = ({ event }: { event: string }) => {
+  if (event !== 'permissions' && event !== 'signedOut' && event !== 'resync')
+    return;
+  if (inFlight) askAgain = true;
+  else refreshPermissions();
+};
+
+/** Switch "view as rank" (owner only; the value is a rank id); null goes back to yourself. */
 let viewAsSeq = 0;
 
 export const setViewAs = async (role: string | null) => {
@@ -78,10 +97,13 @@ export const usePermissions = () => {
   React.useEffect(() => {
     listeners.add(setValue);
     if (!current) refreshPermissions();
+    // The 60 s poll stays as the fallback (and the only path on an old server).
     const timer = setInterval(refreshPermissions, 60000);
+    const unsubscribe = subscribeLive(onLive);
     return () => {
       listeners.delete(setValue);
       clearInterval(timer);
+      unsubscribe();
     };
   }, []);
   return value;
