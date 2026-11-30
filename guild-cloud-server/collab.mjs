@@ -36,6 +36,8 @@ export const LIMITS = {
   ringBatches: 500,
   ringBytes: 1024 * 1024,
   opIds: 1000,
+  // The newest of those are saved in the doc file, so a retry after a restart or an eviction is still answered.
+  savedOpIds: 200,
   subscribeDocs: 50,
 };
 
@@ -187,7 +189,13 @@ export const createCollab = ({
     exists: Boolean(stored),
     ring: [],
     ringBytes: 0,
-    opIds: new Map(),
+    opIds: new Map(
+      (Array.isArray(stored?.opIds) ? stored.opIds : [])
+        .filter((x) => x && typeof x.opId === 'string' && LIMITS.opId.test(x.opId) && Number.isSafeInteger(x.version))
+        .slice(-LIMITS.savedOpIds)
+        .map((x) => [x.opId, { version: x.version }]),
+    ),
+    saving: 0,
     dirty: false,
     timer: null,
     lastWriteAt: 0,
@@ -223,16 +231,23 @@ export const createCollab = ({
       data: entry.data,
       updatedAt: entry.updatedAt,
       updatedBy: entry.updatedBy,
+      opIds: [...entry.opIds].slice(-LIMITS.savedOpIds).map(([opId, r]) => ({ opId, version: r.version })),
     });
     entry.sizeEstimate = body.length;
     entry.lastWriteAt = now();
     const wantBackup = entry.lastWriteAt - entry.lastBackupAt >= BACKUP_GAP_MS;
     if (wantBackup) entry.lastBackupAt = entry.lastWriteAt;
+    // `saving` keeps the entry in memory until its file is on disk: reopening
+    // it earlier would read the previous version.
+    entry.saving += 1;
     entry.writing = entry.writing
       .then(() => writeJsonSafe(fileOf(entry.type, entry.id), body, { backup: wantBackup }))
       .catch((error) => {
         entry.dirty = true; // try again on the next change or flush
         log('[guild-cloud] Could not save document', entry.key, error?.message || error);
+      })
+      .finally(() => {
+        entry.saving -= 1;
       });
     return entry.writing;
   };
@@ -254,7 +269,7 @@ export const createCollab = ({
     else await entry.writing;
   };
 
-  const evictable = (entry) => entry.busy === 0 && !entry.dirty && !entry.timer;
+  const evictable = (entry) => entry.busy === 0 && entry.saving === 0 && !entry.dirty && !entry.timer;
 
   const makeRoom = () => {
     if (loaded.size < maxLoaded) return true;
@@ -428,7 +443,7 @@ export const createCollab = ({
     }
   };
 
-  const parseOps = (body, def) => {
+  const parseOps = (body) => {
     if (!isPlain(body)) throw new HttpError(400, 'Expected a JSON object');
     if (typeof body.opId !== 'string' || !LIMITS.opId.test(body.opId)) throw new HttpError(400, 'opId must be 1 to 64 printable characters');
     if (body.baseVersion !== undefined && !Number.isSafeInteger(body.baseVersion)) throw new HttpError(400, 'baseVersion must be a whole number');
@@ -440,7 +455,6 @@ export const createCollab = ({
       if (problem) throw new HttpError(400, problem, { op: i });
       return normalize(op);
     });
-    void def;
     return { opId: body.opId, ops };
   };
 
@@ -511,7 +525,7 @@ export const createCollab = ({
     if (c === 'ops' && req.method === 'POST') {
       if (!(await mayView(def, person, type, id))) throw new HttpError(403, 'You cannot change this document');
       const body = await readJson(req, readBody, LIMITS.bodyBytes);
-      const parsed = parseOps(body, def);
+      const parsed = parseOps(body);
       const entry = await open(type, id, { create: true, hold: true });
       try {
         const result = await commit(entry, def, person, parsed);
@@ -572,6 +586,7 @@ export const createCollab = ({
         await flushEntry(entry).catch(() => {});
         continue; // leaves at the next sweep, once its save is on disk
       }
+      if (entry.saving > 0) continue;
       loaded.delete(entry.key);
     }
   };

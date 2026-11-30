@@ -63,6 +63,9 @@ export const createAudit = ({ storage, now = Date.now, log = console.warn } = {}
   // `by\ntarget` -> { entry (the line to write), timer }
   const pending = new Map();
   let warned = 0;
+  // `at` is strictly increasing per writer (and across restarts), so a page
+  // that ends at `before = last.at` never splits lines that share a millisecond.
+  let lastAt = null;
 
   const warn = (...args) => {
     // At most one line a minute, so a dead disk can't fill the log.
@@ -76,13 +79,29 @@ export const createAudit = ({ storage, now = Date.now, log = console.warn } = {}
     }
   };
 
+  const seedLastAt = async () => {
+    lastAt = 0;
+    for (const month of await files()) {
+      await readBackwards(path.join(dir, `${month}.jsonl`), (entry) => {
+        if (Number.isFinite(entry.at)) lastAt = Math.max(lastAt, entry.at);
+        return false;
+      });
+      if (lastAt > 0) break;
+    }
+  };
+
   const drain = async () => {
+    if (lastAt === null) await seedLastAt().catch(() => {
+      lastAt = 0;
+    });
     while (queue.length > 0) {
       const batch = queue;
       queue = [];
       // Group by month file (almost always one group).
       const byFile = new Map();
       for (const entry of batch) {
+        entry.at = Math.max(Number(entry.at) || 0, lastAt + 1);
+        lastAt = entry.at;
         const name = `${monthOf(entry.at)}.jsonl`;
         if (!byFile.has(name)) byFile.set(name, []);
         byFile.get(name).push(JSON.stringify(entry));

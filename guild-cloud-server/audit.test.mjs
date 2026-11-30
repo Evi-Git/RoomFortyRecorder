@@ -115,3 +115,26 @@ test('a write failure never throws to the caller', async () => {
   assert.deepEqual(await audit.list(), { entries: [], more: false });
   await audit.close();
 });
+
+test('three lines in one millisecond page exactly with before = last.at, also across a restart', async () => {
+  const storage = tmp();
+  const fixed = ms('2026-11-05T00:00:00Z');
+  let audit = createAudit({ storage, now: () => fixed });
+  for (const target of ['a', 'b', 'c']) audit.append({ by: '1', byName: 'x', action: 'characters.add', target });
+  await audit.flush();
+  const first = await audit.list({ limit: 2 });
+  assert.deepEqual(first.entries.map((e) => e.target), ['c', 'b']);
+  assert.equal(first.more, true);
+  const second = await audit.list({ limit: 2, before: first.entries[1].at });
+  assert.deepEqual(second.entries.map((e) => e.target), ['a']);
+  assert.equal(second.more, false);
+  assert.equal(new Set([...first.entries, ...second.entries].map((e) => e.at)).size, 3);
+  await audit.close();
+  // A new writer whose clock is behind the newest line still goes after it.
+  audit = createAudit({ storage, now: () => fixed - 5000 });
+  audit.append({ by: '1', byName: 'x', action: 'characters.add', target: 'd' });
+  await audit.flush();
+  const all = await audit.list({ limit: 10 });
+  assert.deepEqual(all.entries.map((e) => e.target), ['d', 'c', 'b', 'a']);
+  await audit.close();
+});

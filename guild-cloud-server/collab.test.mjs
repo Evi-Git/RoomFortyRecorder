@@ -420,3 +420,43 @@ test('applyOp never touches the previous root and ignores prototype names in val
   assert.equal({}.polluted, undefined);
   assert.equal(viaJson.p.polluted, undefined);
 });
+
+test('a doc still being written is not evicted: reopening it never reads the old file', async () => {
+  const storage = tmp();
+  const { collab } = makeCollab(storage, { maxLoaded: 1 });
+  await post(collab, 'evi', 'a', [{ op: 'inc', path: ['n'], by: 1 }]);
+  await sleep(30); // saved once
+  await post(collab, 'evi', 'a', [{ op: 'inc', path: ['n'], by: 1 }]);
+  // Force the save to start now and make room for another doc while it is in flight.
+  const flushing = collab.flush();
+  const other = await post(collab, 'evi', 'b', [{ op: 'inc', path: ['n'], by: 1 }]);
+  await flushing;
+  assert.equal(other.status, 503); // a is mid-save: it is not evicted to make room
+  const r = await post(collab, 'evi', 'a', [{ op: 'inc', path: ['n'], by: 1 }]);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { version: 3 });
+  await collab.close();
+});
+
+test('the last opIds survive a restart and an eviction: a retried batch is not applied twice', async () => {
+  const storage = tmp();
+  let clock = 1_000_000;
+  const a = makeCollab(storage, { now: () => clock, idleMs: 1000 });
+  const body = { opId: 'retry-me', baseVersion: 0, ops: [{ op: 'inc', path: ['n'], by: 5 }] };
+  assert.deepEqual((await call(a.collab, 'evi', 'POST', ['plan', 'p', 'ops'], { body })).body, { version: 1 });
+  clock += 5000;
+  await a.collab.sweep(); // saves
+  await a.collab.sweep(); // evicts
+  assert.equal(a.collab.loadedCount(), 0);
+  assert.deepEqual((await call(a.collab, 'evi', 'POST', ['plan', 'p', 'ops'], { body })).body, { version: 1 });
+  await a.collab.close();
+  const b = makeCollab(storage);
+  assert.deepEqual((await call(b.collab, 'evi', 'POST', ['plan', 'p', 'ops'], { body })).body, { version: 1 });
+  const doc = await call(b.collab, 'evi', 'GET', ['plan', 'p']);
+  assert.equal(doc.body.version, 1);
+  assert.equal(doc.body.data.n, 5);
+  // Only the newest 200 are kept in the file.
+  for (let i = 0; i < 230; i += 1) await post(b.collab, 'evi', 'p', [{ op: 'inc', path: ['n'], by: 1 }]);
+  await b.collab.close();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(storage, 'docs', 'plan', 'p.json'), 'utf8')).opIds.length, 200);
+});

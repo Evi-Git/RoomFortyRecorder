@@ -1670,12 +1670,14 @@ const handleApi = async (req, res, url, parts) => {
       }
       state.revokedUsers[body.discordId] = Math.floor(Date.now() / 1000);
       await persist();
+      hub.closePerson(body.discordId); // their live streams end now, not at the next re-check
       return json(res, 200, {});
     }
 
     if (parts[2] === 'revoke-all' && req.method === 'POST') {
       state.revokedAllBefore = Math.floor(Date.now() / 1000);
       await persist();
+      for (const id of new Set(hub.connections().map((c) => c.discordId))) hub.closePerson(id);
       return json(res, 200, {});
     }
 

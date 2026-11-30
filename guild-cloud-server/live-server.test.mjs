@@ -65,6 +65,7 @@ const start = async () => {
         GUILD_CLOUD_GUILD: GUILD,
         GUILD_CLOUD_OWNER_IDS: OWNER,
         GUILD_CLOUD_LIVE_HEARTBEAT_MS: '150',
+        GUILD_CLOUD_ADMIN_SECRET: 'live-server-admin-secret',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -115,7 +116,13 @@ const start = async () => {
     fs.rmSync(storage, { recursive: true, force: true });
     fs.rmSync(fixtureFile, { force: true });
   };
-  return { call, stream, stop, storage };
+  const admin = (route, body) =>
+    fetch(`${base}/api/admin/${route}`, {
+      method: 'POST',
+      headers: { 'x-admin-secret': 'live-server-admin-secret', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    });
+  return { call, stream, stop, storage, admin };
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -217,6 +224,26 @@ test('wiring: an override reaches that person\'s app live, owners hear member ch
     assert.ok(actions.includes('member.signOut'), actions.join());
     assert.ok(actions.includes('characters.auto') || actions.length >= 2);
     for (const s of [theirs, owners]) s.abort.abort();
+  } finally {
+    await stop();
+  }
+});
+
+test('the admin revoke routes close the affected streams at once', { timeout: 60000 }, async () => {
+  const { stream, stop, admin } = await start();
+  try {
+    const other = ['200000000000000001', 'Other'];
+    const a = await stream(evi);
+    const b = await stream(other);
+    await sleep(200);
+    assert.equal((await admin('revoke', { discordId: EVI })).status, 200);
+    await sleep(300);
+    assert.equal(a.ended, true);
+    assert.equal(b.ended, false);
+    assert.equal((await admin('revoke-all')).status, 200);
+    await sleep(300);
+    assert.equal(b.ended, true);
+    assert.match(b.text, /event: signedOut/);
   } finally {
     await stop();
   }
