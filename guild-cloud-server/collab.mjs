@@ -270,12 +270,13 @@ export const createCollab = ({
 
   const loading = new Map();
   /** The entry for a doc, loading it. Missing docs: `create` false = not kept. */
-  const open = async (type, id, { create }) => {
+  const open = async (type, id, { create, hold = false }) => {
     const def = types.get(type);
     const key = `${type}/${id}`;
     const have = loaded.get(key);
     if (have) {
       have.lastUsed = now();
+      if (hold) have.busy += 1;
       return have;
     }
     let promise = loading.get(key);
@@ -287,6 +288,7 @@ export const createCollab = ({
     const again = loaded.get(key);
     if (again) {
       again.lastUsed = now();
+      if (hold) again.busy += 1;
       return again;
     }
     const entry = newEntry(type, id, def, stored);
@@ -294,6 +296,7 @@ export const createCollab = ({
     if (!stored && !create) return entry; // a read of a doc nobody wrote: not kept
     if (!makeRoom()) throw new HttpError(503, 'Too many documents are open. Try again shortly.');
     loaded.set(key, entry);
+    if (hold) entry.busy += 1; // before anything else can run: it can't be evicted under the request
     return entry;
   };
 
@@ -509,8 +512,7 @@ export const createCollab = ({
       if (!(await mayView(def, person, type, id))) throw new HttpError(403, 'You cannot change this document');
       const body = await readJson(req, readBody, LIMITS.bodyBytes);
       const parsed = parseOps(body, def);
-      const entry = await open(type, id, { create: true });
-      entry.busy += 1;
+      const entry = await open(type, id, { create: true, hold: true });
       try {
         const result = await commit(entry, def, person, parsed);
         return json(res, 200, result);

@@ -530,7 +530,10 @@ const permissions = createPermissions({
 // the request, and live.mjs clears the socket timeout, so no server timeout
 // cuts it. Streams are re-checked against Discord roles every 5 minutes.
 const audit = createAudit({ storage: STORAGE });
+// GUILD_CLOUD_LIVE_HEARTBEAT_MS exists only for tests (default 20 s).
+const LIVE_HEARTBEAT_TEST = Number.parseInt(process.env.GUILD_CLOUD_LIVE_HEARTBEAT_MS ?? '', 10);
 const hub = createLiveHub({
+  ...(Number.isInteger(LIVE_HEARTBEAT_TEST) && LIVE_HEARTBEAT_TEST > 0 ? { heartbeatMs: LIVE_HEARTBEAT_TEST } : {}),
   stillAllowed: async (discordId) =>
     !sessionsRevoked(discordId, state.knownUsers[discordId]) && (await rolesStillAllowed(discordId)).ok,
 });

@@ -573,3 +573,41 @@ The bug icon at the bottom of the app's sidebar sends a short report, with the r
 - `GUILD_CLOUD_BUG_CHANNEL_ID`: the channel's ID, posted by the guild bot (it needs Send Messages there).
 
 Each raider can send one report every 20 seconds; mentions in reports never ping anyone.
+
+## Live updates
+
+Besides normal requests, every open app keeps one long-lived connection to
+`GET /api/guild/<guild>/events` (Server-Sent Events, `live.mjs`). The server
+uses it to tell apps something changed ("your permissions changed", "this
+shared document changed") so they don't have to poll. The same server also
+keeps shared documents (`collab.mjs`, saved under `docs/<type>/<id>.json` in
+the storage folder, with the usual `backups` copies) and an audit log
+(`audit.mjs`, one `audit/YYYY-MM.jsonl` file per month, kept 13 months, read by
+the owner through `GET /audit`).
+
+- **Limits.** 4 streams per person (a fifth closes the oldest), 300 in all
+  (the next one gets `503`). A stream that stops reading is dropped once about
+  1 MB is waiting for it. Each stream costs a few tens of KB of memory.
+- **Heartbeat.** The server sends `: ping` every 20 seconds. Cloudflare closes
+  silent streams after about 100 seconds, so this keeps them open; the app
+  reconnects by itself (3 seconds) if a stream does drop.
+- **Access.** A stream is closed within about 5 minutes of someone losing
+  their Discord role (or being signed out): the app gets `signedOut` first.
+- **Caddy.** The Caddyfile in step 4 is enough: Caddy sends
+  `text/event-stream` straight through without buffering. If you ever add
+  `encode`/compression or another proxy in front, switch buffering off for
+  `/api/guild/*/events` (the server also sends `X-Accel-Buffering: no`).
+- **Server timeouts.** Node's request, header and keep-alive timeouts don't
+  apply to an open stream (it clears the socket timeout), so nothing needs
+  changing.
+- **If apps don't update live:** open
+  `https://<your host>/api/guild/Room%20Forty/events` with a session token
+  (`curl -N -H "Authorization: Bearer <token>" ...`): you should see `retry`,
+  a `hello` event and a `: ping` every 20 seconds. Nothing at all means a proxy
+  is buffering; a stream that ends after a minute or so means something in the
+  path closes idle connections. The server log shows documents that could not
+  be saved (`Could not save document`) and audit-log problems (`Audit log:`).
+- **After a restart** the server forgets who was connected; apps reconnect
+  within a few seconds and catch up from each document's last version.
+  Documents are saved at most once a second and when the server is stopped
+  with Ctrl+C or a service stop; a power cut can lose the last second of edits.

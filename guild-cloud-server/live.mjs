@@ -129,11 +129,13 @@ export const createLiveHub = ({
   const write = (conn, text) => {
     if (conn.dropped) return false;
     try {
-      const ok = conn.res.write(text);
+      // Still backed up past the limit from earlier events: the client is
+      // not reading. (One big event on its own is let through.)
       if (conn.res.writableLength > maxBufferBytes) {
         drop(conn);
         return false;
       }
+      const ok = conn.res.write(text);
       if (!ok && conn.stalledSince === null) conn.stalledSince = now();
       return true;
     } catch {
@@ -236,10 +238,12 @@ export const createLiveHub = ({
       for (const [discordId, list] of byPerson) {
         if (list.length === 0) continue;
         const last = lastCheck.get(discordId) ?? list[0].since;
-        if (at - last >= recheckMs) due.push(discordId);
-        if (due.length >= recheckPerTick) break;
+        if (at - last >= recheckMs) due.push({ discordId, last });
       }
-      for (const discordId of due) {
+      // Longest-waiting first, so nobody is starved by the per-tick cap.
+      due.sort((x, y) => x.last - y.last);
+      due.length = Math.min(due.length, recheckPerTick);
+      for (const { discordId } of due) {
         lastCheck.set(discordId, at);
         let allowed = true;
         try {
