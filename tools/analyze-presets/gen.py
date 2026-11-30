@@ -54,7 +54,7 @@ def curated(sid, cls, generated):
         if bad: errors.append('%d: %s has unknown keys %s'%(sid,e.get('id'),sorted(bad)))
         if e.get('kind') not in KINDS: errors.append('%d: %s has unknown kind %r'%(sid,e.get('id'),e.get('kind')))
         if e.get('kind') in NEEDS_SPELL and not (e.get('spell') or {}).get('name'): errors.append('%d: %s needs spell.name'%(sid,e.get('id')))
-        if e.get('on') not in (None,'self','enemies'): errors.append('%d: %s on=%r'%(sid,e.get('id'),e.get('on')))
+        if e.get('on') not in (None,'self','enemies','allies'): errors.append('%d: %s on=%r'%(sid,e.get('id'),e.get('on')))
         t=e.get('target')
         if t is not None and not (0<t<=1): errors.append('%d: %s target %r not in (0,1]'%(sid,e.get('id'),t))
         if e.get('id') in ids: errors.append('%d: duplicate id %s'%(sid,e.get('id')))

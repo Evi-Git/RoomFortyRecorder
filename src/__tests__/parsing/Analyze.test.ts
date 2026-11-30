@@ -213,6 +213,35 @@ describe('Analyze widgets', () => {
     );
   });
 
+  test('buff uptime on anyone: their HoT on others and themselves', () => {
+    const tank = `Player-61-0TANK0001,"Tank-Zul'jin-US",0x514,0x0`;
+    const hot = (t: number, type: string, who: string, on: string) =>
+      `${stamp(t)}SPELL_AURA_${type},${who},${on},33763,"Lifebloom",0x8,BUFF`;
+    const q = pull(105, [
+      hot(0, 'APPLIED', src, tank),
+      hot(30, 'REMOVED', src, tank),
+      hot(20, 'APPLIED', src, src),
+      hot(50, 'REMOVED', src, src),
+      // The tank's own Lifebloom on themselves isn't theirs.
+      hot(60, 'APPLIED', tank, tank),
+      hot(100, 'REMOVED', tank, tank),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'lb',
+      kind: 'buffUptime',
+      on: 'allies',
+      spell: { name: 'Lifebloom' },
+    });
+    if (r.kind !== 'buffUptime') throw new Error(r.kind);
+    expect(r.windows).toEqual([[0, 50]]);
+    // Their own buffs (Stasis, Essence Burst) are theirs too.
+    expect(spellChoices(q, unitOf(q, ME)).given.map((d) => d.name)).toEqual([
+      'Essence Burst',
+      'Lifebloom',
+      'Stasis',
+    ]);
+  });
+
   test('talent-gated widgets hide for raiders without the talent', () => {
     const entry = p.units.find((u) => u.guid === ME)!.talents![0][1];
     const w = {

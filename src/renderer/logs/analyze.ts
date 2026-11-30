@@ -9,8 +9,10 @@
  *   cooldownWindow   what was cast while a cooldown (or its buff) was up
  *   procConsumption  a proc buff spent on the right spell, other, or wasted
  *   buffUptime       % up and its windows (and casts made inside them); a
- *                    buff on the raider, or (on: 'enemies') a debuff the
- *                    raider keeps on enemies, any enemy counting (1.9.177)
+ *                    buff on the raider, (on: 'enemies') a debuff the
+ *                    raider keeps on enemies, or (on: 'allies') a buff they
+ *                    keep on anyone (Lifebloom, Earth Shield); any target
+ *                    counts (1.9.177)
  *   resourceWaste    resource lost at the cap
  *   count            casts, hits, dispels or interrupts
  *   breakdown        healing or damage by spell
@@ -76,9 +78,10 @@ export type WidgetSpec = {
    * castEfficiency efficiency, buffUptime uptime, procConsumption procs used.
    */
   target?: number;
-  /** buffUptime: a buff on the raider (default), or a debuff they keep on
-   * enemies (their DoTs; time with it on at least one enemy). */
-  on?: 'self' | 'enemies';
+  /** buffUptime: a buff on the raider (default), a debuff they keep on
+   * enemies (their DoTs), or a buff they keep on anyone, themselves
+   * included (allies); time with it on at least one target. */
+  on?: 'self' | 'enemies' | 'allies';
   /** castEfficiency: hidden when never cast (a talent we can't check). */
   optional?: boolean;
 };
@@ -160,18 +163,26 @@ export const spellChoices = (store: PullStore, unit: number) => {
   );
   const buffs = new Map<string, SpellRef>();
   const debuffs = new Map<string, SpellRef>();
+  const given = new Map<string, SpellRef>();
   store.auras.forEach((a) => {
     const spell = store.spells[a.spell];
     if (!spell) return;
+    const ref = { name: spell.name, id: spell.id };
     if (a.debuff) {
-      if (ownedBy(store, a.src, unit))
-        debuffs.set(norm(spell.name), { name: spell.name, id: spell.id });
-    } else if (a.dst === unit)
-      buffs.set(norm(spell.name), { name: spell.name, id: spell.id });
+      if (ownedBy(store, a.src, unit)) debuffs.set(norm(spell.name), ref);
+      return;
+    }
+    if (a.dst === unit) buffs.set(norm(spell.name), ref);
+    if (ownedBy(store, a.src, unit)) given.set(norm(spell.name), ref);
   });
   const sort = (m: Map<string, SpellRef>) =>
     [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { casts: sort(casts), buffs: sort(buffs), debuffs: sort(debuffs) };
+  return {
+    casts: sort(casts),
+    buffs: sort(buffs),
+    debuffs: sort(debuffs),
+    given: sort(given),
+  };
 };
 
 /** Spans of a buff on the raider (or one they put up), merged. */
@@ -450,11 +461,11 @@ export const runWidget = (
     case 'buffUptime': {
       if (!spec.spell) return { kind: 'empty', reason: 'Pick a buff.' };
       const windows = merge(
-        spec.on === 'enemies'
+        spec.on === 'enemies' || spec.on === 'allies'
           ? store.auras
               .filter(
                 (a) =>
-                  a.debuff &&
+                  a.debuff === (spec.on === 'enemies') &&
                   ownedBy(store, a.src, unit) &&
                   matches(spec.spell, store.spells[a.spell]),
               )

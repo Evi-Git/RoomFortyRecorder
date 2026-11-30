@@ -400,7 +400,7 @@ const WidgetBody = ({
               color={pctColor(result.uptime, spec.target)}
             >{`${Math.round(result.uptime * 100)}%`}</Big>
             <Note>
-              {`uptime${spec.on === 'enemies' ? ' on enemies' : ''}${
+              {`uptime${{ enemies: ' on enemies', allies: ' on anyone', self: '' }[spec.on ?? 'self']}${
                 spec.target
                   ? ` · aim for ${Math.round(spec.target * 100)}%`
                   : ''
@@ -662,7 +662,12 @@ const Builder = ({
   onClose,
 }: {
   initial: WidgetSpec | null;
-  choices: { casts: SpellRef[]; buffs: SpellRef[]; debuffs: SpellRef[] };
+  choices: {
+    casts: SpellRef[];
+    buffs: SpellRef[];
+    debuffs: SpellRef[];
+    given: SpellRef[];
+  };
   powers: number[];
   specName: string;
   onSave: (w: WidgetSpec) => void;
@@ -884,10 +889,13 @@ const Builder = ({
               aria-label="Where the aura is"
               value={w.on ?? 'self'}
               onChange={(v) =>
-                set({ on: v === 'enemies' ? 'enemies' : undefined })
+                set({
+                  on: v === 'enemies' || v === 'allies' ? v : undefined,
+                })
               }
               options={[
                 { value: 'self', label: 'A buff on them' },
+                { value: 'allies', label: 'Their buff on anyone (HoTs)' },
                 { value: 'enemies', label: 'Their debuff on enemies (DoTs)' },
               ]}
             />
@@ -895,7 +903,13 @@ const Builder = ({
               id="an-buff"
               value={w.spell}
               onChange={(spell) => set({ spell })}
-              options={w.on === 'enemies' ? choices.debuffs : choices.buffs}
+              options={
+                {
+                  enemies: choices.debuffs,
+                  allies: choices.given,
+                  self: choices.buffs,
+                }[w.on ?? 'self']
+              }
               placeholder={
                 w.on === 'enemies'
                   ? 'The debuff (e.g. Shadow Word: Pain)'

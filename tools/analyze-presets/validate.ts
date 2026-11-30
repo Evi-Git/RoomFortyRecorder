@@ -2,11 +2,13 @@
  * [RoomFortyRecorder] Dev tool: runs every spec's Analyze preset on every
  * raider of that spec in real pull logs and reports what looks wrong.
  * Run through validate.mjs (bundles this with esbuild):
- *   node tools/analyze-presets/validate.mjs --logs <folder of .log.gz> [--spec 102,103] [--json out.json]
+ *   node tools/analyze-presets/validate.mjs --logs <folder of .log.gz>
+ *     [--spec 102,103] [--json out.json] [--cache <dir for parsed pulls>]
  */
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
+import v8 from 'v8';
 import { StoreBuilder, PullStore, K, F } from '../../src/renderer/logs/store';
 import {
   runWidget,
@@ -14,7 +16,6 @@ import {
   matches,
   WidgetSpec,
 } from '../../src/renderer/logs/analyze';
-import { SPEC_PRESETS } from '../../src/renderer/logs/specPresets';
 
 const arg = (name: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -22,13 +23,12 @@ const arg = (name: string) => {
 };
 const logsDir = arg('logs');
 if (!logsDir) {
-  console.error('usage: --logs <folder> [--spec 102,103] [--json out.json]');
+  console.error(
+    'usage: --logs <folder> [--spec 102,103] [--json out.json] [--cache <dir>]',
+  );
   process.exit(2);
 }
-const onlySpecs = arg('spec')
-  ?.split(',')
-  .map(Number)
-  .filter(Boolean);
+const onlySpecs = arg('spec')?.split(',').map(Number).filter(Boolean);
 
 const HEALERS = new Set([65, 105, 256, 257, 264, 270, 1468]);
 const median = (xs: number[]) => {
@@ -37,7 +37,19 @@ const median = (xs: number[]) => {
   return s[Math.floor(s.length / 2)];
 };
 
+const cacheDir = arg('cache');
+/** Parsed pulls kept with v8.serialize, so repeat runs skip the parsing. */
 const load = (file: string): PullStore | null => {
+  if (!cacheDir) return parse(file);
+  const cached = path.join(cacheDir, `${path.basename(file)}.v8`);
+  if (fs.existsSync(cached))
+    return v8.deserialize(fs.readFileSync(cached)) as PullStore;
+  const store = parse(file);
+  fs.mkdirSync(cacheDir, { recursive: true });
+  if (store) fs.writeFileSync(cached, v8.serialize(store));
+  return store;
+};
+const parse = (file: string): PullStore | null => {
   const text = zlib.gunzipSync(fs.readFileSync(file)).toString('utf8');
   const start = text.match(/ENCOUNTER_START,(\d+),"[^"]*",(\d+)/);
   if (!start) return null;
@@ -161,7 +173,9 @@ files.forEach((file, fi) => {
         if (
           w.talent?.length &&
           w.spell &&
-          myCasts.some((c) => matches(w.spell, { id: c.id, name: c.name } as never))
+          myCasts.some((c) =>
+            matches(w.spell, { id: c.id, name: c.name } as never),
+          )
         )
           st.hiddenButCast += 1;
         return;
@@ -220,7 +234,8 @@ files.forEach((file, fi) => {
 });
 process.stderr.write('\n');
 
-const pct = (v: number) => (Number.isNaN(v) ? '  -  ' : `${Math.round(v * 100)}%`.padStart(5));
+const pct = (v: number) =>
+  Number.isNaN(v) ? '  -  ' : `${Math.round(v * 100)}%`.padStart(5);
 const out: Record<string, unknown> = {};
 [...reports.entries()]
   .sort((a, b) => a[0] - b[0])
@@ -244,12 +259,22 @@ const out: Record<string, unknown> = {};
       if (w.kind === 'castEfficiency' && st.seen && median(st.extra) === 0)
         flags.push('NEVER CAST (spell ID/name wrong, or rarely talented)');
       if (w.kind === 'castEfficiency' && st.sooner > st.seen / 3)
-        flags.push(`CAST SOONER than ${w.cooldown}s by ${st.sooner}/${st.seen} (CDR/reset or wrong cooldown/charges?)`);
+        flags.push(
+          `CAST SOONER than ${w.cooldown}s by ${st.sooner}/${st.seen} (CDR/reset or wrong cooldown/charges?)`,
+        );
       if (w.kind === 'buffUptime' && st.seen && Math.max(0, ...st.values) === 0)
         flags.push('NEVER UP (aura ID/name wrong, or on: self/enemies wrong?)');
-      if (w.kind === 'procConsumption' && st.seen && Math.max(0, ...st.extra) === 0)
+      if (
+        w.kind === 'procConsumption' &&
+        st.seen &&
+        Math.max(0, ...st.extra) === 0
+      )
         flags.push('NO PROCS (aura ID/name wrong?)');
-      if (w.kind === 'cooldownWindow' && st.seen && Math.max(0, ...st.extra) === 0)
+      if (
+        w.kind === 'cooldownWindow' &&
+        st.seen &&
+        Math.max(0, ...st.extra) === 0
+      )
         flags.push('NO WINDOWS (opener never cast?)');
       if (!st.seen && st.hidden) flags.push('hidden for everyone');
       const name = w.title ?? w.spell?.name ?? w.kind;
@@ -261,9 +286,15 @@ const out: Record<string, unknown> = {};
     const casters = (r: Set<string>) => r.size;
     const notCovered = [...rep.casts.entries()]
       .filter(([n]) => !covered.has(n.toLowerCase()))
-      .sort((a, b) => casters(b[1].raiders) - casters(a[1].raiders) || b[1].n - a[1].n)
+      .sort(
+        (a, b) =>
+          casters(b[1].raiders) - casters(a[1].raiders) || b[1].n - a[1].n,
+      )
       .slice(0, 15)
-      .map(([n, c]) => `${n} (${c.id}) ${c.n} casts by ${casters(c.raiders)}/${rep.raiders}`);
+      .map(
+        ([n, c]) =>
+          `${n} (${c.id}) ${c.n} casts by ${casters(c.raiders)}/${rep.raiders}`,
+      );
     const topAuras = (m: Map<string, { id: number; up: number[] }>) =>
       [...m.entries()]
         .filter(([n]) => !covered.has(n.toLowerCase()))
@@ -273,8 +304,12 @@ const out: Record<string, unknown> = {};
         .slice(0, 12)
         .map(([n, id, up, c]) => `${n} (${id}) ${pct(up)} on ${c}`);
     lines.push(`  not covered, cast: ${notCovered.join(' | ')}`);
-    lines.push(`  not covered, buffs on them: ${topAuras(rep.buffs).join(' | ')}`);
-    lines.push(`  not covered, their debuffs: ${topAuras(rep.debuffs).join(' | ')}`);
+    lines.push(
+      `  not covered, buffs on them: ${topAuras(rep.buffs).join(' | ')}`,
+    );
+    lines.push(
+      `  not covered, their debuffs: ${topAuras(rep.debuffs).join(' | ')}`,
+    );
     console.log(lines.join('\n'));
     out[specId] = { raiders: rep.raiders, flags: flagsAll };
   });
