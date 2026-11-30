@@ -1,17 +1,26 @@
-// [RoomFortyRecorder] Who can do what, per Discord role, edited by the owner
-// in the app (Admin page). One file: <storage>/permissions.json.
+// [RoomFortyRecorder] Who can do what, edited by the owner in the app (Admin
+// page). One file: <storage>/permissions.json (version 2).
 //
 //   GUILD_CLOUD_OWNER_IDS  Discord user IDs (comma-separated) with every
 //                          capability, always, and the only ones who can edit
-//                          this or "view as" a role.
+//                          this or "view as" a bucket.
 //
-// Until the owner saves the table, each capability uses the role list from
-// the old .env setting it replaces, so nothing changes on update.
+// Discord roles only decide who may sign in and drop each person into a
+// preset "bucket" (a rank such as Trial, Raider, Officer): the role map is
+// { discord role name (lower case): bucket id }. A person's grants are the
+// union of their buckets' grants, then the owner's per-person overrides
+// ({ capability: true | false }, kept by members.mjs), then IMPLIES.
 //
-// "View as role": the owner's app sends `X-View-As-Role: <role>`, and every
-// check for that request answers as if they only had that role. Admin
-// routes ignore it, so the owner can always switch back.
+// Until the owner first saves, the buckets and role map are derived in memory
+// from the old setup (a version 1 permissions.json, or the .env role lists),
+// so nothing changes on update: see `deriveV2`. The first save writes
+// version 2 and keeps the old file as permissions.v1.json.
+//
+// "View as": the owner's app sends `X-View-As-Role: <bucket id>`, and every
+// check for that request answers as exactly that bucket's grants (no
+// overrides). Admin routes ignore it, so the owner can always switch back.
 
+import { constants as fsConstants } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { readJsonSafe, writeJsonSafe } from './safe-json.mjs';
@@ -150,13 +159,279 @@ export const capabilities = (env = {}) => {
       help: 'The /recruit web page.',
       defaults: orEveryone(recruiters),
     },
+    // Wave 1 (WoWUtils replacement). No .env setting behind these: the
+    // migration gives them to buckets itself (see `deriveV2`).
+    {
+      key: 'planView',
+      group: 'Plans',
+      label: 'See cooldown plans',
+      help: "Open the raid's cooldown plans and your own assignments.",
+      defaults: [],
+    },
+    {
+      key: 'planEditOwn',
+      group: 'Plans',
+      label: 'Edit their own plan rows',
+      help: 'Move their own cooldowns on a plan.',
+      defaults: [],
+    },
+    {
+      key: 'planEditAll',
+      group: 'Plans',
+      label: "Edit everyone's plan rows",
+      help: "Move anyone's cooldowns, add and remove rows, change boss timelines.",
+      defaults: [],
+    },
+    {
+      key: 'charactersManage',
+      group: 'People',
+      label: 'Link characters to people',
+      help: 'Add or remove which WoW characters belong to which member.',
+      defaults: [],
+    },
   ];
 };
 
-/** A capability that only works together with these others. */
-export const IMPLIES = { analysisEdit: ['analysisView'], watcherManage: ['analysisView'] };
+
+/**
+ * A capability that only works together with these others. It counts only
+ * when the other is also allowed, after the person's overrides.
+ */
+export const IMPLIES = {
+  analysisEdit: ['analysisView'],
+  watcherManage: ['analysisView'],
+  planEditOwn: ['planView'],
+  planEditAll: ['planView'],
+};
+
+/** The bucket everyone's own (`@everyone`) grants were moved into. */
+export const MEMBER_BUCKET = 'member';
+const BUCKET_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const MAX_BUCKETS = 20;
+const MAX_ROLE_MAP = 100;
+const MAX_RANK = 1000000;
+const OFFICER_LIKE = /officer|admin|leader|guild ?master|\bgm\b|council|owner|\blead\b/i;
+const NO_SIGN_IN_MESSAGE = 'At least one Discord role must be able to sign in';
 
 const cleanRole = (role) => String(role ?? '').trim().toLowerCase().slice(0, 100);
+
+// Role names are user-controlled keys ("constructor", "__proto__"): keep them
+// in objects with no prototype and always ask with Object.hasOwn.
+const dict = (entries = []) => {
+  const out = Object.create(null);
+  for (const [key, value] of entries) out[key] = value;
+  return out;
+};
+const has = (object, key) => Object.hasOwn(object, key);
+
+/** A bucket id from a role name: "Raider+" -> "raider". */
+export const slugOf = (name) => {
+  const slug = String(name ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return slug || 'role';
+};
+
+const titleCase = (name) =>
+  String(name)
+    .split(' ')
+    .map((word) => (word ? word[0].toUpperCase() + word.slice(1) : word))
+    .join(' ');
+
+/**
+ * Run `fn` over `items` with at most `limit` at a time, and stop waiting after
+ * `ms` (items not done by then are `undefined`; they keep running and only
+ * fill caches). Used so listing everyone's Discord roles can't hang a request.
+ */
+export const mapLimit = async (items, limit, fn, ms) => {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        results[i] = await fn(items[i], i);
+      } catch {
+        results[i] = undefined;
+      }
+    }
+  };
+  const workers = Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  let timer;
+  await Promise.race([
+    workers,
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]);
+  clearTimeout(timer);
+  return results;
+};
+
+/**
+ * The buckets and role map that give every person exactly the access they
+ * have today, derived from the version 1 setup: the saved table `savedV1`
+ * ({ grants: { cap: roles[] } }) or, where a capability isn't in it, that
+ * capability's .env default. Pure: nothing is read or written.
+ *
+ *  - One bucket per role named in any grant list (not `@everyone`): the
+ *    capabilities whose list has that role or `@everyone`.
+ *  - A `member` bucket with the `@everyone` grants, lowest rank.
+ *  - roleMap: every sign-in role (GUILD_CLOUD_DISCORD_ALLOWED_ROLES) -> its
+ *    own bucket, else `member`.
+ *  - grantOnly (not in the contract): a role that had grants but is not a
+ *    sign-in role. It must keep adding its bucket for people who got in by
+ *    another role, or they would lose what they have today; it still lets
+ *    nobody in.
+ *  - The new capabilities: planView and planEditOwn for every bucket,
+ *    planEditAll and charactersManage for buckets that have videoManage.
+ *
+ * `discordRoles` ([{ name, position }]) only names and ranks the buckets.
+ */
+export const deriveV2 = ({ caps, savedV1 = null, env = {}, discordRoles = [] }) => {
+  const grantsFor = (cap) => {
+    const stored = savedV1?.grants?.[cap.key];
+    return Array.isArray(stored) ? stored : cap.defaults;
+  };
+  const everyone = new Set();
+  const byRole = new Map();
+  for (const cap of caps) {
+    for (const entry of grantsFor(cap)) {
+      if (entry === EVERYONE) everyone.add(cap.key);
+      // A name that isn't already trimmed and lower-case never matched a
+      // person's role in version 1 (their names are), so it grants nothing.
+      else if (typeof entry === 'string' && entry && entry === entry.trim().toLowerCase()) {
+        if (!byRole.has(entry)) byRole.set(entry, new Set());
+        byRole.get(entry).add(cap.key);
+      }
+    }
+  }
+
+  const withNew = (set) => {
+    set.add('planView');
+    set.add('planEditOwn');
+    if (set.has('videoManage')) {
+      set.add('planEditAll');
+      set.add('charactersManage');
+    }
+    return set;
+  };
+  const inOrder = (set) => caps.map((c) => c.key).filter((key) => set.has(key));
+
+  const known = new Map();
+  for (const role of discordRoles) {
+    const lower = cleanRole(role?.name);
+    if (!lower) continue;
+    const prev = known.get(lower);
+    if (!prev || (role.position || 0) > prev.position) {
+      known.set(lower, { name: String(role.name).trim(), position: role.position || 0 });
+    }
+  }
+
+  const taken = new Set([MEMBER_BUCKET]);
+  const idOf = new Map();
+  const roleBuckets = [];
+  for (const role of [...byRole.keys()].sort()) {
+    const base = slugOf(role);
+    let id = base;
+    for (let n = 2; taken.has(id); n += 1) id = `${base.slice(0, 40 - `-${n}`.length)}-${n}`;
+    taken.add(id);
+    idOf.set(role, id);
+    const grants = withNew(new Set([...everyone, ...byRole.get(role)]));
+    const name = (known.get(role)?.name || titleCase(role)).slice(0, 40).trim() || id;
+    const position = known.get(role)?.position;
+    const score = position ?? (OFFICER_LIKE.test(role) ? 1e6 : 0);
+    roleBuckets.push({ id, name, grants, score });
+  }
+  roleBuckets.sort((a, b) => a.score - b.score || a.grants.size - b.grants.size || (a.id < b.id ? -1 : 1));
+  const buckets = [
+    ...roleBuckets
+      .map((b, i) => ({ id: b.id, name: b.name, rank: i + 1, grants: inOrder(b.grants) }))
+      .reverse(),
+    { id: MEMBER_BUCKET, name: 'Member', rank: 0, grants: inOrder(withNew(new Set(everyone))) },
+  ];
+
+  const signIn = [...new Set(String(env.GUILD_CLOUD_DISCORD_ALLOWED_ROLES ?? '').split(',').map(cleanRole))].filter(
+    (role) => role && role !== EVERYONE,
+  );
+  const roleMap = dict(signIn.map((role) => [role, idOf.get(role) ?? MEMBER_BUCKET]));
+  const grantOnly = dict(
+    [...byRole.keys()].filter((role) => !signIn.includes(role)).sort().map((role) => [role, idOf.get(role)]),
+  );
+  return { version: 2, buckets, roleMap, grantOnly, updatedAt: null, updatedBy: null };
+};
+
+/**
+ * Check an owner's { buckets, roleMap, grantOnly? } (or a version 2 file).
+ * Returns { model } or { error } with a plain message.
+ * `previous` is the model being replaced (names deleted buckets in the message).
+ */
+const validateModel = (body, caps, previous) => {
+  const capOrder = caps.map((c) => c.key);
+  const capKeys = new Set(capOrder);
+  if (!body || typeof body !== 'object' || !Array.isArray(body.buckets) || !body.roleMap || typeof body.roleMap !== 'object' || Array.isArray(body.roleMap)) {
+    return { error: 'Expected { buckets, roleMap }' };
+  }
+  if (body.buckets.length > MAX_BUCKETS) return { error: `At most ${MAX_BUCKETS} buckets` };
+  if (Object.keys(body.roleMap).length > MAX_ROLE_MAP) return { error: `At most ${MAX_ROLE_MAP} roles in the role map` };
+
+  const buckets = [];
+  const ids = new Set();
+  for (const raw of body.buckets) {
+    if (!raw || typeof raw !== 'object') return { error: 'Each bucket must be an object' };
+    const id = typeof raw.id === 'string' ? raw.id : '';
+    if (!BUCKET_ID.test(id)) {
+      return { error: `Bucket id "${String(raw.id).slice(0, 40)}" is not valid (lower-case letters, digits and dashes, up to 40)` };
+    }
+    if (ids.has(id)) return { error: `Two buckets have the id "${id}"` };
+    ids.add(id);
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    if (name.length < 1 || name.length > 40) return { error: `Bucket "${id}" needs a name of 1 to 40 characters` };
+    if (!Number.isInteger(raw.rank) || Math.abs(raw.rank) > MAX_RANK) {
+      return { error: `Bucket "${name}" needs a whole-number rank` };
+    }
+    if (!Array.isArray(raw.grants)) return { error: `Bucket "${name}" needs a list of grants` };
+    // Unknown capability keys are dropped (an older app, a removed key).
+    const wanted = new Set(raw.grants.filter((key) => typeof key === 'string' && capKeys.has(key)));
+    buckets.push({ id, name, rank: raw.rank, grants: capOrder.filter((key) => wanted.has(key)) });
+  }
+
+  const previousName = (id) => previous?.buckets.find((b) => b.id === id)?.name;
+  const mapRoles = (raw, label) => {
+    const out = dict();
+    for (const [role, id] of Object.entries(raw)) {
+      const key = cleanRole(role);
+      if (!key || key === EVERYONE) continue;
+      if (typeof id !== 'string' || !ids.has(id)) {
+        const old = typeof id === 'string' ? previousName(id) : undefined;
+        if (old && label === 'roleMap') return { error: `Move the roles off ${old} first` };
+        if (label === 'roleMap') return { error: `Role "${key.slice(0, 40)}" points at a bucket that doesn't exist` };
+        continue; // grantOnly: a deleted bucket's entries just go
+      }
+      out[key] = id;
+    }
+    return { out };
+  };
+  const mapped = mapRoles(body.roleMap, 'roleMap');
+  if (mapped.error) return { error: mapped.error };
+  if (Object.keys(mapped.out).length === 0) return { error: NO_SIGN_IN_MESSAGE };
+
+  let grantOnly = previous?.grantOnly ?? dict();
+  if (body.grantOnly !== undefined) {
+    if (!body.grantOnly || typeof body.grantOnly !== 'object' || Array.isArray(body.grantOnly)) {
+      return { error: 'grantOnly must be an object' };
+    }
+    if (Object.keys(body.grantOnly).length > MAX_ROLE_MAP) return { error: `At most ${MAX_ROLE_MAP} grant-only roles` };
+    grantOnly = mapRoles(body.grantOnly, 'grantOnly').out;
+  } else {
+    grantOnly = dict(Object.entries(grantOnly).filter(([, id]) => ids.has(id)));
+  }
+  buckets.sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : 1));
+  return { model: { version: 2, buckets, roleMap: mapped.out, grantOnly } };
+};
 
 /**
  * @param {object} options
@@ -166,6 +441,12 @@ const cleanRole = (role) => String(role ?? '').trim().toLowerCase().slice(0, 100
  * @param {() => Promise<{id:string,name:string,position:number,color:number}[]>} [options.guildRoles]
  * @param {() => {now:number,members:object[]}} [options.listMembers] everyone who has signed in
  * @param {(discordId: string) => Promise<boolean>} [options.signOutMember] false when unknown
+ * @param {(discordId: string) => Record<string, boolean>} [options.overridesOf] one person's overrides (members.mjs)
+ * @param {(discordId: string, patch: object) => Promise<Record<string, boolean>>} [options.setOverrides]
+ * @param {(discordId: string) => {characters?: object[], appVersion?: string|null, lastSeenAt?: number|null}} [options.memberExtras]
+ * @param {(discordId: string) => boolean} [options.isOnline]
+ * @param {(change: {kind: string, discordId?: string}) => void} [options.onChange]
+ * @param {{append: (entry: object) => void}} [options.audit]
  */
 export const createPermissions = ({
   storage,
@@ -174,6 +455,12 @@ export const createPermissions = ({
   guildRoles,
   listMembers,
   signOutMember,
+  overridesOf = () => ({}),
+  setOverrides,
+  memberExtras = () => ({}),
+  isOnline = () => false,
+  onChange = () => {},
+  audit = { append: () => {} },
 }) => {
   const file = path.join(storage, 'permissions.json');
   const caps = capabilities(env);
@@ -185,97 +472,217 @@ export const createPermissions = ({
       .filter((id) => /^\d{5,25}$/.test(id)),
   );
 
-  // { grants: { [cap]: string[] }, columns: string[], updatedAt, updatedBy }
-  let saved = null;
+  // What is on disk: null (nothing), 'v1' (the old table) or 'v2'.
+  let onDisk = null;
+  let legacy = null; // the version 1 file's content, while that is what's on disk
+  let fileMeta = { updatedAt: null, updatedBy: null };
+  let model = null;
+  // Looked up by id and role name on every request.
+  let bucketById = new Map();
+  let grantSets = new Map();
+
+  const useModel = (next) => {
+    model = next;
+    bucketById = new Map(model.buckets.map((b) => [b.id, b]));
+    grantSets = new Map(model.buckets.map((b) => [b.id, new Set(b.grants)]));
+  };
+  const derive = (discordRoles = []) =>
+    deriveV2({ caps, savedV1: legacy, env, discordRoles });
+
   let loaded = null;
   const ready = () => {
     loaded ??= readJsonSafe(file)
       .then(({ value }) => {
-        if (value && typeof value === 'object') saved = value;
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          if (value.version === 2) {
+            const checked = validateModel(value, caps, null);
+            if (checked.error) {
+              console.warn(`[permissions] permissions.json is not usable (${checked.error}); using the .env setup instead`);
+            } else {
+              onDisk = 'v2';
+              fileMeta = { updatedAt: value.updatedAt ?? null, updatedBy: value.updatedBy ?? null };
+              useModel(checked.model);
+              return;
+            }
+          } else {
+            onDisk = 'v1';
+            legacy = value;
+            fileMeta = { updatedAt: value.updatedAt ?? null, updatedBy: value.updatedBy ?? null };
+          }
+        }
+        useModel(derive());
       })
       .catch((error) => {
         console.warn('[permissions] Could not read', error.message);
+        onDisk = null;
+        legacy = null;
+        useModel(derive());
       });
     return loaded;
   };
 
-  const grantsFor = (key) => {
-    const cap = caps.find((c) => c.key === key);
-    if (!cap) return [];
-    const stored = saved?.grants?.[key];
-    return Array.isArray(stored) ? stored : cap.defaults;
-  };
-
   const isOwner = (discordId) => owners.has(String(discordId ?? ''));
 
-  // The role the owner is viewing as, or null.
+  // The bucket the owner is viewing as, or null.
   const viewAsOf = (req) => {
     if (!isOwner(req?.cloudUserId)) return null;
     const raw = req?.headers?.['x-view-as-role'];
-    const role = cleanRole(Array.isArray(raw) ? raw[0] : raw);
-    return role || null;
+    const id = cleanRole(Array.isArray(raw) ? raw[0] : raw);
+    return id || null;
+  };
+  // A bucket id to view as, or null for one that doesn't exist. The old
+  // "@everyone" view means the member bucket.
+  const viewBucket = (id) => {
+    const wanted = id === EVERYONE ? MEMBER_BUCKET : id;
+    return bucketById.has(wanted) ? wanted : null;
   };
 
-  /** The role names a check uses for this person (lower-case), or null. */
-  const rolesOf = async (discordId, viewAs = null) => {
-    if (viewAs) return viewAs === EVERYONE ? [] : [viewAs];
-    return memberRoleNames(discordId);
+  const rankOf = (id) => bucketById.get(id)?.rank ?? 0;
+  const byRankDesc = (ids) => [...ids].sort((a, b) => rankOf(b) - rankOf(a) || (a < b ? -1 : 1));
+
+  /** The bucket ids a person's Discord roles put them in (highest rank first). */
+  const bucketsOf = (roleNames) => {
+    const ids = new Set();
+    for (const role of roleNames ?? []) {
+      const lower = String(role).trim().toLowerCase();
+      if (has(model.roleMap, lower)) ids.add(model.roleMap[lower]);
+      if (has(model.grantOnly, lower)) ids.add(model.grantOnly[lower]);
+    }
+    return byRankDesc([...ids].filter((id) => bucketById.has(id)));
   };
 
-  const granted = (key, roles) => {
-    const grants = grantsFor(key);
-    if (grants.includes(EVERYONE)) return true;
-    return Boolean(roles?.some((role) => grants.includes(String(role).toLowerCase())));
-  };
+  /** Can someone with these Discord roles sign in? (The owner always can.) */
+  const signInAllowed = (roleNames) =>
+    Array.isArray(roleNames) && roleNames.some((role) => has(model.roleMap, String(role).trim().toLowerCase()));
+  /** The Discord role names (lower-case) that let people sign in. */
+  const signInRoles = () => Object.keys(model.roleMap);
 
-  const allowed = (key, roles, owner) => {
-    if (!capKeys.has(key)) return false;
-    if (owner) return true;
-    // Editing Analysis (or the watcher, which lives in Progression) without
-    // seeing it would be editing blind, and the Admin table could be set up
-    // that way by mistake: it needs both.
-    if ((IMPLIES[key] || []).some((needed) => !granted(needed, roles))) return false;
-    return granted(key, roles);
+  // Every capability for a set of bucket ids and one person's overrides:
+  // union of the buckets' grants, overrides on top, then IMPLIES.
+  const evaluate = (bucketIds, overrides) => {
+    const union = new Set();
+    for (const id of bucketIds) for (const key of grantSets.get(id) ?? []) union.add(key);
+    const direct = {};
+    for (const cap of caps) {
+      const o = overrides && has(overrides, cap.key) ? overrides[cap.key] : undefined;
+      direct[cap.key] = o === true ? true : o === false ? false : union.has(cap.key);
+    }
+    const out = {};
+    for (const cap of caps) {
+      out[cap.key] = direct[cap.key] && (IMPLIES[cap.key] || []).every((needed) => direct[needed]);
+    }
+    return out;
+  };
+  const everything = () => Object.fromEntries(caps.map((c) => [c.key, true]));
+
+  // Roles Discord can't tell us (down, nothing cached): the member bucket, the
+  // same as the `@everyone` grants those people had before buckets.
+  const grantBucketIds = (roleNames) =>
+    roleNames == null ? (bucketById.has(MEMBER_BUCKET) ? [MEMBER_BUCKET] : []) : bucketsOf(roleNames);
+
+  /** Every capability for a Discord ID (no request): { [key]: boolean }. */
+  const grantsOf = async (discordId) => {
+    await ready();
+    if (isOwner(discordId)) return everything();
+    return evaluate(grantBucketIds(await memberRoleNames(discordId)), overridesOf(discordId));
   };
 
   /** Can this signed-in request do `key`? Honors "view as". */
   const can = async (req, key) => {
     await ready();
+    if (!capKeys.has(key)) return false;
     const viewAs = viewAsOf(req);
-    const owner = isOwner(req?.cloudUserId) && !viewAs;
-    if (owner) return capKeys.has(key);
-    return allowed(key, await rolesOf(req?.cloudUserId, viewAs), false);
+    if (viewAs) {
+      const bucket = viewBucket(viewAs);
+      return evaluate(bucket ? [bucket] : [], null)[key];
+    }
+    if (isOwner(req?.cloudUserId)) return true;
+    const discordId = req?.cloudUserId;
+    return evaluate(grantBucketIds(await memberRoleNames(discordId)), overridesOf(discordId))[key];
   };
 
   /** Same, for a Discord ID without a request (web sessions, MediaMTX). */
   const canUser = async (discordId, key) => {
     await ready();
-    if (isOwner(discordId)) return capKeys.has(key);
-    return allowed(key, await memberRoleNames(discordId), false);
-  };
-
-  const save = async (next) => {
-    await writeJsonSafe(file, JSON.stringify(next, null, 1), { backup: true });
-    saved = next;
-  };
-
-  // Columns the table shows: what the owner picked, else every role the
-  // defaults mention plus "trial" if the server has it.
-  const columnsOf = (roleNames) => {
-    if (Array.isArray(saved?.columns)) return saved.columns;
-    const named = new Set(caps.flatMap((c) => c.defaults));
-    if (roleNames.includes('trial')) named.add('trial');
-    named.add(EVERYONE);
-    return [...named];
+    if (!capKeys.has(key)) return false;
+    return (await grantsOf(discordId))[key];
   };
 
   /**
-   * Routes under /api/permissions:
-   *   GET  /api/permissions/me   what this person (or the role they view as) can do
-   *   GET  /api/permissions      the table (owner only)
-   *   PUT  /api/permissions      { grants, columns } (owner only)
-   *   GET  /api/permissions/members   who has signed in (owner only)
-   *   POST /api/permissions/sign-out  { discordId } ends that person's sessions (owner only)
+   * What the server knows about a person's access: their roles (null when
+   * Discord can't say), whether those let them in, and their buckets.
+   */
+  const accessOf = async (discordId) => {
+    await ready();
+    const owner = isOwner(discordId);
+    const roles = await memberRoleNames(discordId);
+    if (roles == null) return { owner, rolesKnown: false, allowed: owner, buckets: [] };
+    return { owner, rolesKnown: true, allowed: owner || signInAllowed(roles), buckets: bucketsOf(roles) };
+  };
+
+  const writeModel = async (next, { by }) => {
+    const body = { ...next, updatedAt: Date.now(), updatedBy: by };
+    // The first save over a version 1 table keeps that table, for a rollback.
+    if (onDisk === 'v1') {
+      await fsp.copyFile(file, path.join(storage, 'permissions.v1.json'), fsConstants.COPYFILE_EXCL).catch((error) => {
+        if (error.code !== 'EEXIST') throw error;
+      });
+    }
+    await writeJsonSafe(file, JSON.stringify(body, null, 1), { backup: true });
+    onDisk = 'v2';
+    legacy = null;
+    fileMeta = { updatedAt: body.updatedAt, updatedBy: body.updatedBy };
+    useModel(next);
+  };
+
+  const rowOf = (m, roles) => {
+    const extras = memberExtras(m.discordId) ?? {};
+    const row = {
+      discordId: m.discordId,
+      userName: m.userName,
+      lastLogin: m.lastLogin,
+      signedOut: m.signedOut,
+      ...(isOwner(m.discordId) ? { owner: true } : {}),
+      roles: roles ?? [],
+      buckets: roles ? bucketsOf(roles) : [],
+      overrides: { ...(overridesOf(m.discordId) ?? {}) },
+      characters: extras.characters ?? [],
+      appVersion: extras.appVersion ?? null,
+      lastSeenAt: extras.lastSeenAt ?? null,
+      online: Boolean(isOnline(m.discordId)),
+    };
+    if (!roles) row.rolesUnknown = true;
+    return row;
+  };
+  const sortKey = (row) => row.lastSeenAt ?? (row.lastLogin || 0) * 1000;
+
+  const audited = (req, entry) => {
+    try {
+      audit.append({ at: Date.now(), by: req.cloudUserId ?? null, byName: req.cloudUserName ?? '', ...entry });
+    } catch (error) {
+      console.warn('[permissions] audit failed', error?.message || error);
+    }
+  };
+
+  const safeBody = async (req, res, readBody, fail, max) => {
+    try {
+      return { body: await readBody(req, max) };
+    } catch {
+      fail(res, 400, 'Invalid request body');
+      return null;
+    }
+  };
+
+  /**
+   * Routes under /api/guild/:guild/permissions:
+   *   GET  /me                what this person (or the bucket they view as) can do
+   *   GET  /                  buckets, role map, capabilities (owner only)
+   *   PUT  /                  { buckets, roleMap } (owner only)
+   *   GET  /members           who has signed in, with roles, buckets, overrides,
+   *                           characters, app version, presence (owner only)
+   *   PUT  /members/:id/overrides  { overrides: { cap: true | false | null } } (owner only)
+   *   POST /sign-out          { discordId } ends that person's sessions (owner only)
+   *   POST /reset             back to the derived defaults (owner only)
    */
   const handle = async (req, res, rest, { readBody, json, fail }) => {
     await ready();
@@ -283,29 +690,68 @@ export const createPermissions = ({
     if (first === 'me' && req.method === 'GET') {
       const viewAs = viewAsOf(req);
       const owner = isOwner(req.cloudUserId);
-      const roles = await rolesOf(req.cloudUserId, viewAs);
-      const result = {};
-      for (const cap of caps) result[cap.key] = allowed(cap.key, roles, owner && !viewAs);
+      if (viewAs) {
+        const bucket = viewBucket(viewAs);
+        return json(res, 200, {
+          owner,
+          viewAs,
+          roles: [],
+          buckets: bucket ? [bucket] : [],
+          overrides: {},
+          can: evaluate(bucket ? [bucket] : [], null),
+        });
+      }
+      const roles = await memberRoleNames(req.cloudUserId);
+      const overrides = { ...(overridesOf(req.cloudUserId) ?? {}) };
       return json(res, 200, {
         owner,
         viewAs,
-        roles: viewAs ? (viewAs === EVERYONE ? [] : [viewAs]) : roles || [],
-        can: result,
+        roles: roles || [],
+        buckets: bucketsOf(roles),
+        overrides,
+        can: owner ? everything() : evaluate(grantBucketIds(roles), overrides),
       });
     }
 
     if (!isOwner(req.cloudUserId)) return fail(res, 403, 'Only the owner can change permissions');
 
     // Owner only and never "view as": the isOwner check above ignores it.
-    if (first === 'members' && req.method === 'GET') {
+    if (first === 'members' && rest.length === 1 && req.method === 'GET') {
       if (!listMembers) return fail(res, 404, 'Not found');
       const { now, members } = listMembers();
-      return json(res, 200, {
-        now,
-        members: members
-          .map((m) => (isOwner(m.discordId) ? { ...m, owner: true } : m))
-          .sort((a, b) => (b.lastLogin || 0) - (a.lastLogin || 0)),
-      });
+      const roles = await mapLimit(members, 8, (m) => memberRoleNames(m.discordId), 8000);
+      const rows = members
+        .map((m, i) => rowOf(m, Array.isArray(roles[i]) ? roles[i] : null))
+        .sort((a, b) => sortKey(b) - sortKey(a));
+      return json(res, 200, { now, members: rows });
+    }
+
+    if (first === 'members' && rest.length === 3 && rest[2] === 'overrides' && req.method === 'PUT') {
+      if (!listMembers || !setOverrides) return fail(res, 404, 'Not found');
+      const discordId = rest[1];
+      if (isOwner(discordId)) return fail(res, 400, "The owner's permissions can't be limited here.");
+      const member = listMembers().members.find((m) => m.discordId === discordId);
+      if (!member) return fail(res, 400, 'Unknown member');
+      const read = await safeBody(req, res, readBody, fail, 8 * 1024);
+      if (!read) return undefined;
+      const given = read.body?.overrides;
+      if (!given || typeof given !== 'object' || Array.isArray(given)) return fail(res, 400, 'Expected { overrides }');
+      const patch = {};
+      const entries = Object.entries(given);
+      if (entries.length > caps.length) return fail(res, 400, 'Too many overrides');
+      for (const [key, value] of entries) {
+        if (!capKeys.has(key)) return fail(res, 400, `Unknown capability "${key.slice(0, 40)}"`);
+        if (value !== true && value !== false && value !== null) {
+          return fail(res, 400, `Override for "${key}" must be true, false or null`);
+        }
+        patch[key] = value;
+      }
+      await setOverrides(discordId, patch);
+      audited(req, { action: 'member.overrides', target: discordId, detail: { overrides: patch } });
+      onChange({ kind: 'permissions', discordId });
+      onChange({ kind: 'members', discordId });
+      const [names] = await mapLimit([member], 1, (m) => memberRoleNames(m.discordId), 5000);
+      return json(res, 200, rowOf(member, Array.isArray(names) ? names : null));
     }
 
     if (first === 'sign-out' && req.method === 'POST') {
@@ -316,6 +762,8 @@ export const createPermissions = ({
       if (!discordId || !(await signOutMember(discordId))) {
         return fail(res, 400, 'Unknown member');
       }
+      audited(req, { action: 'member.signOut', target: discordId });
+      onChange({ kind: 'members', discordId });
       return json(res, 200, {});
     }
 
@@ -326,56 +774,77 @@ export const createPermissions = ({
     } catch (error) {
       roleError = error.message;
     }
-    // The owner's own role (named like them, e.g. "Evi") isn't a column:
-    // the "You" column already covers it.
+    // The owner's own role (named like them, e.g. "Evi") isn't a role to map:
+    // the owner already has everything.
     const personal = String(req.cloudUserName ?? '').trim().toLowerCase();
     roleList = roleList.filter((r) => r.name.toLowerCase() !== personal);
-    const roleNames = roleList.map((r) => r.name.toLowerCase());
+
+    const describe = () => ({
+      version: 2,
+      capabilities: caps.map(({ key, group, label, help }) => ({
+        key,
+        group,
+        label,
+        help,
+        ...(IMPLIES[key] ? { implies: [...IMPLIES[key]] } : {}),
+      })),
+      buckets: model.buckets,
+      roleMap: model.roleMap,
+      grantOnly: model.grantOnly,
+      roles: roleList,
+      roleError,
+      customized: onDisk !== null,
+      updatedAt: fileMeta.updatedAt,
+      updatedBy: fileMeta.updatedBy,
+    });
 
     if (!first && req.method === 'GET') {
-      return json(res, 200, {
-        capabilities: caps.map(({ key, group, label, help, defaults }) => ({
-          key,
-          group,
-          label,
-          help,
-          defaults,
-          grants: grantsFor(key),
-        })),
-        columns: columnsOf(roleNames).filter((c) => c !== personal),
-        roles: roleList,
-        roleError,
-        customized: Boolean(saved),
-        updatedAt: saved?.updatedAt ?? null,
-        updatedBy: saved?.updatedBy ?? null,
-      });
+      // Until the owner saves, the names and ranks come from Discord as soon
+      // as we can see it (the access derived stays the same).
+      if (onDisk !== 'v2' && roleList.length) useModel(derive(roleList));
+      return json(res, 200, describe());
     }
 
     if (!first && req.method === 'PUT') {
-      const body = await readBody(req, 64 * 1024);
-      if (!body || typeof body.grants !== 'object') return fail(res, 400, 'Expected { grants, columns }');
-      const grants = {};
-      for (const cap of caps) {
-        const value = body.grants[cap.key];
-        grants[cap.key] = Array.isArray(value)
-          ? [...new Set(value.map(cleanRole).filter(Boolean))].slice(0, 100)
-          : grantsFor(cap.key);
-      }
-      const columns = Array.isArray(body.columns)
-        ? [...new Set(body.columns.map(cleanRole).filter(Boolean))].slice(0, 50)
-        : columnsOf(roleNames);
-      await save({ grants, columns, updatedAt: Date.now(), updatedBy: req.cloudUserName || req.cloudUserId });
-      return json(res, 200, { ok: true, grants, columns });
+      const read = await safeBody(req, res, readBody, fail, 64 * 1024);
+      if (!read) return undefined;
+      const checked = validateModel(read.body, caps, model);
+      if (checked.error) return fail(res, 400, checked.error);
+      await writeModel(checked.model, { by: req.cloudUserName || req.cloudUserId });
+      audited(req, {
+        action: 'permissions.save',
+        detail: { buckets: model.buckets.length, roles: Object.keys(model.roleMap).length },
+      });
+      onChange({ kind: 'permissions' });
+      return json(res, 200, describe());
     }
 
     if (first === 'reset' && req.method === 'POST') {
       await fsp.rm(file, { force: true });
-      saved = null;
+      onDisk = null;
+      legacy = null;
+      fileMeta = { updatedAt: null, updatedBy: null };
+      useModel(derive(roleList));
+      audited(req, { action: 'permissions.reset' });
+      onChange({ kind: 'permissions' });
       return json(res, 200, { ok: true });
     }
 
     return fail(res, 404, 'Not found');
   };
 
-  return { ready, can, canUser, isOwner, handle, capabilities: caps, configured: owners.size > 0 };
+  return {
+    ready,
+    can,
+    canUser,
+    isOwner,
+    handle,
+    capabilities: caps,
+    configured: owners.size > 0,
+    signInAllowed,
+    signInRoles,
+    bucketsOf,
+    grantsOf,
+    accessOf,
+  };
 };

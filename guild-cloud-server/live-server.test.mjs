@@ -44,7 +44,7 @@ const start = async () => {
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-live-'));
   fs.writeFileSync(
     path.join(storage, 'state.json'),
-    JSON.stringify({ videos: [], chats: [], links: [], knownUsers: {}, nextMessageId: 1 }),
+    JSON.stringify({ videos: [], chats: [], links: [], knownUsers: { [EVI]: { userName: 'Evi', lastLogin: Math.floor(Date.now() / 1000) - 60 }, '200000000000000001': { userName: 'Raider1', lastLogin: Math.floor(Date.now() / 1000) - 60 } }, nextMessageId: 1 }),
   );
   const child = spawn(
     process.execPath,
@@ -85,8 +85,9 @@ const start = async () => {
     child.on('exit', () => reject(new Error(`server exited\n${out}`)));
   });
   const url = (route) => `${base}/api/guild/${encodeURIComponent(GUILD)}${route}`;
-  const call = async (who, route) => {
-    const res = await fetch(url(route), { headers: who ? { Authorization: `Bearer ${tokenFor(...who)}` } : {} });
+  const call = async (who, route, init = {}) => {
+    const headers = { ...(who ? { Authorization: `Bearer ${tokenFor(...who)}` } : {}), ...(init.body ? { 'Content-Type': 'application/json' } : {}) };
+    const res = await fetch(url(route), { method: init.method || 'GET', headers, body: init.body ? JSON.stringify(init.body) : undefined });
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   // Opens the stream and collects its text.
@@ -170,6 +171,52 @@ test('30 apps reconnecting at once (after a server restart) all get a stream', {
     assert.ok(all.every((s) => !s.ended && s.text.includes('event: hello')));
     assert.equal((await call(evi, '/usage')).status, 200); // the server still answers
     for (const s of all) s.abort.abort();
+  } finally {
+    await stop();
+  }
+});
+
+test('wiring: an override reaches that person\'s app live, owners hear member changes, sign-out closes the stream, audit records it', { timeout: 60000 }, async () => {
+  const { call, stream, stop } = await start();
+  const owner = [OWNER, 'Owner'];
+  const other = ['200000000000000001', 'Raider1'];
+  try {
+    // Both signed in before (knownUsers in state.json).
+    assert.equal((await call(evi, '/permissions/me')).status, 200);
+    assert.equal((await call(other, '/permissions/me')).status, 200);
+    const mine = await stream(evi);
+    const theirs = await stream(other);
+    const owners = await stream(owner);
+    await sleep(300);
+    assert.ok(owners.text.includes('event: members'), 'presence reached the owner');
+
+    const put = await call(owner, `/permissions/members/${EVI}/overrides`, { method: 'PUT', body: { overrides: { planEditAll: true } } });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    await sleep(300);
+    assert.ok(mine.text.includes('event: permissions'), 'the person changed was told');
+    assert.ok(!theirs.text.includes('event: permissions'), 'someone else was not');
+    const me = await call(evi, '/permissions/me');
+    assert.equal(me.body.can.planEditAll, true);
+
+    // A character report is news for every member.
+    const before = theirs.text.split('event: members').length;
+    const rep = await call(evi, '/members/me/characters', { method: 'POST', body: { guid: 'Player-3676-0ABCDEF1', name: 'Evipaladin', realm: "Zul'jin", region: 'US' } });
+    assert.equal(rep.status, 200, JSON.stringify(rep.body));
+    await sleep(300);
+    assert.ok(theirs.text.split('event: members').length > before, 'members event to everyone');
+
+    const out = await call(owner, '/permissions/sign-out', { method: 'POST', body: { discordId: EVI } });
+    assert.equal(out.status, 200);
+    await sleep(300);
+    assert.ok(mine.text.includes('event: signedOut'));
+    assert.equal(mine.ended, true);
+
+    const log = await call(owner, '/audit?limit=10');
+    const actions = log.body.entries.map((e) => e.action);
+    assert.ok(actions.includes('member.overrides'), actions.join());
+    assert.ok(actions.includes('member.signOut'), actions.join());
+    assert.ok(actions.includes('characters.auto') || actions.length >= 2);
+    for (const s of [theirs, owners]) s.abort.abort();
   } finally {
     await stop();
   }

@@ -19,6 +19,7 @@ import { createCoach } from './coach.mjs';
 import { createWatcher } from './watcher.mjs';
 import { createRecruit, SESSION_COOKIE } from './recruit.mjs';
 import { createPermissions, unmatchedRoleWarnings } from './permissions.mjs';
+import { createMembers } from './members.mjs';
 import { matchRoute, deniedMessage } from './routes.mjs';
 import { createBugReport } from './bug-report.mjs';
 import { createLiveHub } from './live.mjs';
@@ -295,7 +296,7 @@ const fail = (res, status, message) => json(res, status, { error: message });
 
 const withCors = (headers = {}) => ({
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-View-As-Role',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-View-As-Role, X-App-Version',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   ...headers,
 });
@@ -336,14 +337,17 @@ const sessionsRevoked = (discordId, info) =>
   );
 
 // Roles are otherwise only checked at sign-in and sessions last 30 days.
-// memberRoleNames is cached for 5 minutes.
+// memberRoleNames is cached for 5 minutes. Who may sign in is the role map
+// (permissions.mjs); until the owner saves one it is
+// GUILD_CLOUD_DISCORD_ALLOWED_ROLES, and a change applies on the next request.
 const rolesStillAllowed = async (discordId) => {
-  if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID || DISCORD_ALLOWED_ROLES.length === 0) return { ok: true };
+  if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID) return { ok: true };
+  await permissions.ready();
   const owner = permissions.isOwner(discordId);
   return roleRecheck({
     isOwner: owner,
     roleNames: owner ? null : await memberRoleNames(discordId),
-    allowedRoles: DISCORD_ALLOWED_ROLES,
+    allowedRoles: permissions.signInRoles(),
   });
 };
 
@@ -372,6 +376,8 @@ const authorized = async (req, res) => {
 
   req.cloudUserName = session.userName;
   req.cloudUserId = session.discordId;
+  const appVersion = req.headers['x-app-version'];
+  members.touch(session.discordId, session.userName, typeof appVersion === 'string' ? appVersion : null);
   return true;
 };
 
@@ -491,12 +497,57 @@ const memberRoleNames = async (discordId) => {
   return lookup;
 };
 
-// [RoomFortyRecorder] Who can do what, per Discord role (Admin page in the
-// app). See permissions.mjs. Defaults to the .env role lists.
+// [RoomFortyRecorder] The people (characters, per-person overrides, app
+// version, last seen). See members.mjs. It needs permissions for its routes,
+// and permissions needs its overrides: each reaches the other when called.
+// Changes to people and permissions reach open apps through the live stream
+// (hub, below): a person's own app refetches its permissions, owners' Admin
+// pages refetch the member list, and doc subscriptions a person can no longer
+// view are dropped. Function declaration: hub and collab are made further down.
+function liveChanged(change) {
+  try {
+    const id = change?.discordId ? String(change.discordId) : null;
+    if (change?.kind === 'permissions') {
+      if (id) hub.sendTo(id, 'permissions', {});
+      else hub.broadcast('permissions', {});
+      for (const who of id ? [id] : hub.onlineIds()) {
+        collab.revalidate(who).catch(() => {});
+      }
+    } else if (change?.kind === 'characters') {
+      // /members (names, ranks, characters) is open to every member.
+      hub.broadcast('members', {});
+    } else if (change?.kind === 'members') {
+      hub.sendToOwners('members', {});
+    }
+  } catch (error) {
+    console.warn('[live] Could not send a change', error?.message || error);
+  }
+}
+
+const members = createMembers({
+  storage: STORAGE,
+  onChange: liveChanged,
+  audit: { append: (entry) => audit.append(entry) },
+  isOnline: (discordId) => hub.isOnline(discordId),
+  knownUsers: () =>
+    Object.entries(state.knownUsers).map(([discordId, info]) => ({ discordId, userName: info.userName })),
+  accessOf: (discordId) => permissions.accessOf(discordId),
+  can: (req, key) => permissions.can(req, key),
+});
+
+// [RoomFortyRecorder] Who can do what: Discord roles sign people in and put
+// them in buckets (Admin page in the app). See permissions.mjs. Until the
+// owner saves, the buckets are derived from the .env role lists.
 const permissions = createPermissions({
   storage: STORAGE,
   env: process.env,
   memberRoleNames,
+  overridesOf: members.overridesOf,
+  setOverrides: members.setOverrides,
+  memberExtras: (discordId) => members.get(discordId) ?? {},
+  onChange: liveChanged,
+  audit: { append: (entry) => audit.append(entry) },
+  isOnline: (discordId) => hub.isOnline(discordId),
   listMembers: () => ({
     now: Math.floor(Date.now() / 1000),
     members: Object.entries(state.knownUsers).map(([discordId, info]) => ({
@@ -511,6 +562,8 @@ const permissions = createPermissions({
     if (!Object.hasOwn(state.knownUsers, discordId)) return false;
     state.revokedUsers[discordId] = Math.floor(Date.now() / 1000);
     await persist();
+    // Their open apps hear `signedOut` and their streams close now.
+    hub.closePerson(discordId);
     return true;
   },
   guildRoles: async () => {
@@ -542,24 +595,19 @@ const collab = createCollab({
   hub,
   audit,
   can: (person, key) => permissions.canUser(person.discordId, key),
+  charactersOf: (discordId) => members.charactersOf(discordId),
 });
+// Someone's app opened or closed its stream: owners' member lists show it.
+hub.onPresence(() => hub.sendToOwners('members', {}));
 const personOf = (req) => ({
   discordId: req.cloudUserId,
   userName: req.cloudUserName,
   owner: permissions.isOwner(req.cloudUserId),
 });
-let shuttingDown = false;
-const shutdown = async () => {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  hub.close();
-  const limit = setTimeout(() => process.exit(0), 5000);
-  limit.unref();
-  await Promise.allSettled([collab.close(), audit.close()]);
-  process.exit(0);
-};
-process.once('SIGINT', shutdown);
-process.once('SIGTERM', shutdown);
+// No signal handlers: on the server PC the updater and the scheduled task stop
+// the process with Stop-Process -Force, so they would never run, and in tests
+// they race the storage clean-up. Docs are written within a second of an edit;
+// at most the last minute of coalesced audit lines and presence is lost.
 
 // `req` (an app request) honors the owner's "view as role".
 const canWatchLive = async (session, req = null) => {
@@ -849,11 +897,14 @@ const handleDiscordAuth = async (req, res, url, parts) => {
             ])
           : [],
       );
+      // The role map decides (permissions.mjs); the owner always gets in.
+      await permissions.ready();
       const hasAllowedRole =
-        Array.isArray(member.roles) &&
-        member.roles.some((roleId) =>
-          DISCORD_ALLOWED_ROLES.includes(roleNames.get(roleId)),
-        );
+        permissions.isOwner(user.id) ||
+        (Array.isArray(member.roles) &&
+          permissions.signInAllowed(
+            member.roles.map((roleId) => roleNames.get(roleId)).filter(Boolean),
+          ));
       if (!hasAllowedRole) {
         if (pending.web) return webError('Your Discord account does not have a Room Forty role.');
         return redirect(
@@ -1775,6 +1826,10 @@ const handleApi = async (req, res, url, parts) => {
     return json(res, 200, await audit.list({ before: q.get('before') ?? undefined, limit: q.get('limit') ?? undefined, action: q.get('action') ?? undefined }));
   }
 
+  if (parts[3] === 'members') {
+    return members.handle(req, res, parts.slice(4), { readBody, json, fail });
+  }
+
   if (parts[3] === 'pulldesk' && parts[4] === 'watcher') {
     return watcher.handle(req, res, parts.slice(5), url);
   }
@@ -2417,6 +2472,8 @@ const CLEANUP_EVERY_MS = CLEANUP_TEST ? CLEANUP_TEST_MS : 24 * 60 * 60 * 1000;
 
 const dailyCleanup = async () => {
   const logs = await pullDesk.housekeep();
+  // The audit log keeps 13 months.
+  await audit.prune(13).catch((error) => console.warn('[audit] Prune failed', error?.message || error));
   let deadLinks = 0;
   let previews = 0;
   // A state.json restored from a backup can miss newer videos and links, so
@@ -2474,6 +2531,10 @@ const main = async () => {
   if (shortSecret) console.warn(`[guild-cloud] ${shortSecret}`);
   logUnhandledRejections();
   await loadState();
+  // Presence (last seen, app version) is written by a timer at most once a
+  // minute; there is no shutdown hook in this server, so a stop loses at most
+  // that last minute of it. Overrides and characters are written at once.
+  await members.ready();
   await classifyOldLinks();
   await pullDesk.ready();
   const server = http.createServer((req, res) => {

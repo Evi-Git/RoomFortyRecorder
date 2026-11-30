@@ -34,6 +34,7 @@ export const DENIED = {
   analysisEdit: 'Your Discord role cannot edit the pull desk',
   watcherManage: 'Only officers can change the guild watcher',
   clipChannels: 'Your Discord role cannot edit personal channels',
+  charactersManage: 'Your Discord role cannot link characters',
   owner: 'Only the owner can do that',
   ownerAlways: 'Only the owner can change permissions',
 };
@@ -103,6 +104,10 @@ export const ROUTES = [
   { method: 'POST', path: '/api/guild/:guild/docs/subscribe', access: 'member', note: 'Subscribe the caller\'s own event stream to documents they may view (collab.mjs).' },
   { method: 'POST', path: '/api/guild/:guild/docs/unsubscribe', access: 'member', note: 'Undo a subscribe on the caller\'s own event stream (collab.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/audit', access: 'ownerAlways', denied: 'Only the owner can read the audit log', note: 'audit.mjs; newest first, ?before=<epoch ms>&limit=&action=.' },
+  { method: 'PUT', path: '/api/guild/:guild/permissions/members/:discordId/overrides', access: 'ownerAlways', note: 'One person\'s allow/deny overrides (members.json). permissions.mjs ignores "view as", so the owner can always switch back.' },
+  { method: 'GET', path: '/api/guild/:guild/members', access: 'member', note: 'Who is who: names, buckets and linked characters only. Overrides, app versions and presence are owner-only (/permissions/members).' },
+  { method: 'POST', path: '/api/guild/:guild/members/me/characters', access: 'member', note: 'The app reports the character it recorded; always the caller\'s own link (members.mjs).' },
+  { method: 'PUT', path: '/api/guild/:guild/members/:discordId/characters', access: 'charactersManage', note: 'Link or unlink characters for anyone (members.mjs checks charactersManage itself too).' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/claim', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/backfill', access: 'member' },

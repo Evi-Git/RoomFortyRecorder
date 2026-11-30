@@ -419,13 +419,77 @@ before a server restart can be lost. The limits assume Caddy runs on this PC as 
 step 4; behind another proxy on another machine every request would look like
 that proxy's address.
 
+## Members and permissions
+
+Who may sign in and what each person may do is set in the app's Admin page
+(the owner only; owners are the Discord IDs in `GUILD_CLOUD_OWNER_IDS`).
+
+- **Buckets** are ranks such as Trial, Raider and Officer. A bucket has a
+  name, a rank number (higher means more senior; it only orders things) and a
+  list of capabilities. A person's capabilities are the union of their
+  buckets' capabilities.
+- **The role map** says which Discord role puts someone in which bucket. A
+  Discord role that is in the map lets its members sign in; a role that is not
+  in it grants nothing and lets nobody in. Buckets follow Discord: when
+  someone's Discord roles change, their buckets change (roles are re-read
+  every 5 minutes; a change to the map itself applies on the next request).
+- **Overrides** are per person: allow or deny any one capability for them,
+  on top of their buckets. A capability that needs another (Edit Analysis
+  needs See Analysis, editing plan rows needs seeing plans) counts only when
+  the other one is also allowed after the overrides.
+- **View as** shows the app as exactly one bucket would see it (no overrides).
+- **Lock-out guard:** a save that would leave the role map empty is refused
+  ("At least one Discord role must be able to sign in"). The owner can always
+  sign in, whatever the map says.
+- The Members list also shows each person's app version, when they were last
+  seen and whether they are online, and the WoW characters linked to them (the
+  app reports the character it recorded; an officer can link or unlink them
+  by hand with the "Link characters to people" capability).
+
+**Files** (in the storage folder): `permissions.json` (buckets, role map; version
+2) and `members.json` (characters, overrides, last seen and app version).
+Both are backed up like the other files (see "Backups and maintenance").
+Last seen and app version are written at most once a minute, so stopping the
+server can lose up to a minute of them; overrides and characters are written
+at once.
+
+**Update from an older server.** Nothing changes for anyone: until the owner
+first saves, the server works out the buckets and role map in memory from the
+old setup (the saved table in `permissions.json`, or the `.env` role lists).
+Each role named in the old table becomes a bucket with the same powers, the
+roles in `GUILD_CLOUD_DISCORD_ALLOWED_ROLES` become the role map, and a
+`Member` bucket holds what "everyone" had. A role that had powers but could
+not sign in on its own keeps adding its powers for people who sign in with
+another role (it is kept in a `grantOnly` list in the file). The first save
+writes the new file and keeps the old one as `permissions.v1.json`.
+`GUILD_CLOUD_DISCORD_ALLOWED_ROLES` stays required: it is the sign-in roles
+until a role map is saved, and what a reset goes back to.
+
+**Roll back.** Stop the server first.
+
+- Back to the old setup on this server: delete `permissions.json` **and** the
+  `permissions.*.json` copies in `backups` (the server puts back the newest
+  copy of a missing file at start, so a lone delete is undone), then start it.
+  The server then uses the `.env` role lists again, as before any save. The
+  Admin page's reset button does the same for the permissions, but it does not
+  clear those copies.
+- Back to the table you had before the first save: copy `permissions.v1.json`
+  over `permissions.json` (the new server reads it as the old setup, still
+  without changing anyone's access).
+- An old server version reading a new `permissions.json` finds no table in it
+  and uses the `.env` role lists, so keep `GUILD_CLOUD_DISCORD_ALLOWED_ROLES`
+  and the other `*_ROLES` lines in `.env` correct.
+- `members.json` can be deleted (with its `backups` copies) to forget
+  characters, overrides and versions; an older server ignores it.
+
 ## Backups and maintenance
 
 - The recordings themselves are in the R2 bucket, not on this PC.
 - The storage folder (`GUILD_CLOUD_STORAGE_PATH`) holds everything else. Four
   files can't be rebuilt: `state.json` (the video list, chat, share links),
   `pulldesk\index.json` (every pull), `coach.json` (flags) and
-  `permissions.json` (the Admin table).
+  `permissions.json` (the Admin buckets and role map). `members.json`
+  (characters, overrides) is saved and copied the same way.
 - The server copies each of those four into a `backups` folder next to it:
   when it starts (so also right before an update takes effect) and at most
   once an hour while it changes. It keeps the newest 24 copies, then the last
