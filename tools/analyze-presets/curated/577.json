@@ -1,0 +1,207 @@
+{
+  "spec": 577,
+  "name": "Havoc Demon Hunter",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "source": "demonhunter/havoc/modules/resourcetracker/FuryTracker.tsx (time at fury cap)"
+    },
+    {
+      "id": "ce-258920",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Immolation Aura",
+        "id": 258920
+      },
+      "cooldown": 30,
+      "charges": 2,
+      "target": 0.95,
+      "section": "Core",
+      "note": "30s base, haste-scaled; 2 charges with A Fire Inside",
+      "source": "demonhunter/havoc/modules/Abilities.tsx (recommended 0.95)"
+    },
+    {
+      "id": "ce-185123",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Throw Glaive",
+        "id": 185123
+      },
+      "cooldown": 9,
+      "charges": 2,
+      "target": 0.8,
+      "optional": true,
+      "section": "Core",
+      "source": "demonhunter/havoc/modules/Abilities.tsx (9s haste-scaled, charges by talent)"
+    },
+    {
+      "id": "n-188499",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Blade Dance",
+          "id": 188499
+        },
+        {
+          "name": "Death Sweep",
+          "id": 210152
+        }
+      ],
+      "title": "Blade Dance casts",
+      "section": "Core",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
+    },
+    {
+      "id": "n-213243",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Felblade",
+          "id": 213243
+        }
+      ],
+      "title": "Felblade casts",
+      "section": "Core",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
+    },
+    {
+      "id": "up-208628",
+      "kind": "buffUptime",
+      "spell": {
+        "name": "Exergy",
+        "id": 208628
+      },
+      "title": "Exergy uptime",
+      "target": 0.55,
+      "talentFrom": "EXERGY_TALENT",
+      "section": "Core",
+      "source": "demonhunter/havoc/modules/talents/Exergy.tsx (minor 0.55)"
+    },
+    {
+      "id": "n-198013",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Eye Beam",
+          "id": 198013
+        }
+      ],
+      "title": "Eye Beam casts",
+      "section": "Cooldowns",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced"
+    },
+    {
+      "ref": "ce-258860",
+      "section": "Cooldowns",
+      "cooldown": 30,
+      "target": 0.8
+    },
+    {
+      "id": "cw-258860",
+      "kind": "cooldownWindow",
+      "spell": {
+        "name": "Essence Break",
+        "id": 258860
+      },
+      "ends": 4,
+      "spells": [
+        {
+          "name": "Annihilation",
+          "id": 201427
+        },
+        {
+          "name": "Death Sweep",
+          "id": 210152
+        },
+        {
+          "name": "Chaos Strike",
+          "id": 162794
+        },
+        {
+          "name": "Blade Dance",
+          "id": 188499
+        }
+      ],
+      "min": 3,
+      "show": "table",
+      "title": "Essence Break: buffed casts",
+      "talentFrom": "ESSENCE_BREAK_TALENT",
+      "section": "Cooldowns",
+      "source": "demonhunter/havoc/modules/talents/EssenceBreak.tsx, guide/EssenceBreakGuide.tsx"
+    },
+    {
+      "ref": "ce-370965",
+      "section": "Cooldowns",
+      "cooldown": 60
+    },
+    {
+      "ref": "ce-200166",
+      "section": "Cooldowns",
+      "cooldown": 120
+    },
+    {
+      "id": "up-162264",
+      "kind": "buffUptime",
+      "spell": {
+        "name": "Metamorphosis",
+        "id": 162264
+      },
+      "title": "Metamorphosis uptime",
+      "section": "Cooldowns",
+      "source": "demonhunter/havoc/modules/spells/MetaBuffUptime.tsx"
+    },
+    {
+      "id": "ce-198589",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Blur",
+        "id": 198589
+      },
+      "cooldown": 60,
+      "target": 0.6,
+      "section": "Defensives",
+      "note": "2 charges with Demonic Resilience",
+      "source": "demonhunter/havoc/modules/Abilities.tsx (60s), spells/Blur.tsx",
+      "charges": 2
+    },
+    {
+      "id": "ce-196718",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Darkness",
+        "id": 196718
+      },
+      "cooldown": 300,
+      "target": 0.5,
+      "optional": true,
+      "talentFrom": "DARKNESS_TALENT",
+      "section": "Defensives",
+      "source": "demonhunter/havoc/modules/Abilities.tsx"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Fury cap graph and per-cast fury waste: demonhunter/havoc/modules/resourcetracker/FuryTracker.tsx, guide/FuryCapWaste.tsx",
+    "Eye Beam per-cast checks (Fury at cast, Meta, Essence Break overlap): modules/talents/EyeBeam",
+    "Eternal Hunt, Inertia, Initiative, Tactical Retreat uptimes by hero/talent path: modules/talents/Inertia.tsx, Initiative.tsx, TacticalRetreat.tsx",
+    "Blur covering damage spikes: modules/spells/Blur.tsx",
+    "Death Sweep and Blade Dance share a cooldown and two spell IDs: no single castEfficiency can follow both"
+  ],
+  "ideas": [
+    "castEfficiency spells list (several IDs sharing one cooldown, like Blade Dance / Death Sweep)"
+  ]
+}

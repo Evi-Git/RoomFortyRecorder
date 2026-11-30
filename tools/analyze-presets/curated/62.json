@@ -1,0 +1,155 @@
+{
+  "spec": 62,
+  "name": "Arcane Mage",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core",
+      "source": "mage/arcane/core/AlwaysBeCasting.tsx (guide Core > Active Time)"
+    },
+    {
+      "id": "proc-263725",
+      "kind": "procConsumption",
+      "section": "Rotation",
+      "title": "Clearcasting used",
+      "target": 0.9,
+      "spell": {
+        "name": "Clearcasting",
+        "id": 263725
+      },
+      "spells": [
+        {
+          "name": "Arcane Missiles",
+          "id": 5143
+        }
+      ],
+      "source": "mage/arcane/guide/ArcaneMissiles.tsx (capped Clearcasting stacks are the fail)"
+    },
+    {
+      "id": "proc-1295942",
+      "kind": "procConsumption",
+      "section": "Rotation",
+      "title": "Prismatic Bolt proc used",
+      "spell": {
+        "name": "Prismatic Bolt!",
+        "id": 1295942
+      },
+      "spells": [
+        {
+          "name": "Prismatic Bolt",
+          "id": 1295924
+        }
+      ],
+      "target": 0.9,
+      "source": "mage/arcane/guide/PrismaticBolt.tsx (munched/expired procs are the fails)"
+    },
+    {
+      "ref": "ce-153626",
+      "section": "Rotation",
+      "title": "Arcane Orb",
+      "charges": 2,
+      "source": "mage/arcane/core/Abilities.tsx (20 s, 2 charges with Charged Orb; guide wants it cast to cap or empty Arcane Charges, not on cooldown)"
+    },
+    {
+      "ref": "ce-365350",
+      "section": "Cooldowns",
+      "title": "Arcane Surge"
+    },
+    {
+      "id": "cw-365350",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Casting during Arcane Surge",
+      "spell": {
+        "name": "Arcane Surge",
+        "id": 365350
+      },
+      "ends": "buff",
+      "min": 10,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Arcane Blast",
+          "id": 30451
+        },
+        {
+          "name": "Arcane Barrage",
+          "id": 44425
+        },
+        {
+          "name": "Arcane Missiles",
+          "id": 5143
+        },
+        {
+          "name": "Prismatic Bolt",
+          "id": 1295924
+        },
+        {
+          "name": "Arcane Orb",
+          "id": 153626
+        }
+      ],
+      "source": "mage/arcane/analyzers/ArcaneSurge.tsx (active time in the 15 s window: perfect 95%, good 90%, ok 80%); here: at least 10 real casts in the buff",
+      "note": "Proxy for active time in the window (about 11 GCDs fit)."
+    },
+    {
+      "ref": "ce-321507",
+      "section": "Cooldowns",
+      "title": "Touch of the Magi"
+    },
+    {
+      "id": "cw-321507",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Casting during Touch of the Magi",
+      "spell": {
+        "name": "Touch of the Magi",
+        "id": 321507
+      },
+      "ends": 12,
+      "min": 7,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Arcane Blast",
+          "id": 30451
+        },
+        {
+          "name": "Arcane Barrage",
+          "id": 44425
+        },
+        {
+          "name": "Arcane Missiles",
+          "id": 5143
+        },
+        {
+          "name": "Prismatic Bolt",
+          "id": 1295924
+        },
+        {
+          "name": "Arcane Orb",
+          "id": 153626
+        }
+      ],
+      "source": "mage/arcane/analyzers/TouchOfTheMagi.tsx (active time during the debuff: 95/90/80%)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Active time inside each burn window as a percentage (Arcane Surge / Touch of the Magi graded 95/90/80%): mage/arcane/analyzers/ArcaneSurge.tsx, TouchOfTheMagi.tsx (we proxy with a count of real casts)",
+    "Arcane Charges and Arcane Salvo stack count when casting Barrage, Orb, Missiles, Prismatic Bolt (per-cast good/bad rules): mage/arcane/guide/ArcaneBarrage.tsx, ArcaneOrb.tsx, PrismaticBolt.tsx",
+    "Mana chart / mana level at Surge and Touch: mage/arcane/guide/ManaChart.tsx",
+    "Arcane Missiles ticks, clipped or cancelled channels: mage/arcane/analyzers/ArcaneMissiles.tsx",
+    "Targets hit per Arcane Orb / Barrage (AoE value): mage/arcane/analyzers/ArcaneOrb.tsx",
+    "Cancelled cast percentage: mage/shared (CancelledCasts)",
+    "Defensives (Prismatic Barrier, Ice Cold, Alter Time): mage/shared/defensives/DefensivesGuide"
+  ],
+  "ideas": [
+    "A 'stacks at cast' widget: for each cast of spell X, the stack count of buff Y (Arcane Salvo, Arcane Charges) as a small table"
+  ]
+}

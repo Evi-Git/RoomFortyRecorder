@@ -1,0 +1,160 @@
+{
+ "spec": 103,
+ "name": "Feral Druid",
+ "widgets": [
+  {
+   "id": "active",
+   "ref": "active",
+   "section": "Core Rotation"
+  },
+  {
+   "id": "waste",
+   "ref": "waste",
+   "title": "Energy wasted",
+   "section": "Core Rotation",
+   "source": "druid/feral Guide.tsx Resource Use (energy at cap)"
+  },
+  {
+   "id": "up-155722",
+   "kind": "buffUptime",
+   "on": "enemies",
+   "spell": {
+    "name": "Rake",
+    "id": 155722
+   },
+   "title": "Rake uptime",
+   "target": 0.95,
+   "section": "Core Rotation",
+   "source": "druid/feral/modules/spells/RakeUptimeAndSnapshots.tsx (keep it up; 0.95 is ours)"
+  },
+  {
+   "id": "up-1079",
+   "kind": "buffUptime",
+   "on": "enemies",
+   "spell": {
+    "name": "Rip",
+    "id": 1079
+   },
+   "title": "Rip uptime",
+   "target": 0.95,
+   "section": "Core Rotation",
+   "source": "druid/feral/modules/spells/RipUptimeAndSnapshots.tsx (keep it up; 0.95 is ours)"
+  },
+  {
+   "id": "proc-135700",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Clearcasting",
+    "id": 135700
+   },
+   "spells": [
+    {
+     "name": "Shred",
+     "id": 5221
+    },
+    {
+     "name": "Swipe",
+     "id": 106785
+    }
+   ],
+   "title": "Clearcasting used",
+   "section": "Advanced Rotation",
+   "talentFrom": "OMEN_OF_CLARITY_FERAL_TALENT",
+   "source": "druid/feral/modules/spells/OmenAndMomentOfClarity.tsx (spend on Shred, or Swipe against several targets)"
+  },
+  {
+   "id": "up-69369",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Predatory Swiftness",
+    "id": 69369
+   },
+   "title": "Predatory Swiftness up",
+   "section": "Advanced Rotation",
+   "note": "instant Regrowth proc; seen on 9 of 14 raiders"
+  },
+  {
+   "ref": "ce-5217",
+   "section": "Cooldowns"
+  },
+  {
+   "ref": "ce-106951",
+   "section": "Cooldowns",
+   "cooldown": 180,
+   "talentCooldowns": [
+    {
+     "talentFrom": "BERSERK_HEART_OF_THE_LION_TALENT",
+     "cooldown": 120
+    }
+   ]
+  },
+  {
+   "id": "cw-106951",
+   "kind": "cooldownWindow",
+   "spell": {
+    "name": "Berserk",
+    "id": 106951
+   },
+   "ends": "buff",
+   "spells": [
+    {
+     "name": "Ferocious Bite",
+     "id": 22568
+    },
+    {
+     "name": "Rip",
+     "id": 1079
+    },
+    {
+     "name": "Primal Wrath",
+     "id": 285381
+    }
+   ],
+   "min": 3,
+   "show": "table",
+   "title": "Berserk: finishers inside",
+   "section": "Cooldowns",
+   "source": "druid/feral/modules/spells/Berserk.tsx (spend combo points during Berserk)"
+  },
+  {
+   "ref": "ce-391528",
+   "section": "Cooldowns",
+   "cooldown": 120,
+   "talentCooldowns": [
+    {
+     "talentFrom": "ASHAMANES_GUIDANCE_TALENT",
+     "cooldown": 60
+    }
+   ]
+  },
+  {
+   "ref": "ce-274837",
+   "section": "Cooldowns",
+   "cooldown": 45,
+   "talentCooldowns": [
+    {
+     "talentFrom": "FOCUSED_FRENZY_TALENT",
+     "cooldown": 30
+    }
+   ]
+  },
+  {
+   "ref": "ce-1244258",
+   "section": "Cooldowns"
+  },
+  {
+   "id": "breakdown",
+   "ref": "breakdown",
+   "section": "Breakdown"
+  }
+ ],
+ "gaps": [
+  "Rake/Rip/Moonfire snapshot quality (Tiger's Fury, Bloodtalons, clipped refreshes): druid/feral/modules/core/Snapshots.ts, DotUptimesAndSnapshots.tsx",
+  "Tiger's Fury windows (what was cast inside, energy at use): druid/feral/modules/spells/TigersFury/TigersFuryWindows.tsx",
+  "Combo point builder/finisher use (finishing at 5 CP, wasted points): druid/feral/modules/core/combopoints",
+  "Berserk active/energy-at-cap: druid/feral/modules/spells/Berserk.tsx",
+  "Ferocious Bite energy use (extra energy at cast), Sudden Ambush, Apex Predator's Craving: druid/feral/modules/spells/FerociousBite.tsx, SuddenAmbush.tsx",
+  "Hit count in AoE: druid/feral/modules/spells/HitCountAoE.tsx",
+  "Moonfire (Lunar Inspiration) uptime: left out because the talent gate did not match (4 raiders hid but cast it) and the ungated median was 10%: druid/feral/modules/spells/MoonfireUptimeAndSnapshots.tsx"
+ ]
+}

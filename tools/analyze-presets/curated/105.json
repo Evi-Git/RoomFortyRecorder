@@ -1,0 +1,141 @@
+{
+ "spec": 105,
+ "name": "Restoration Druid",
+ "widgets": [
+  {
+   "id": "active",
+   "ref": "active",
+   "section": "Always Be Casting"
+  },
+  {
+   "id": "up-1227806",
+   "kind": "buffUptime",
+   "on": "allies",
+   "spell": {
+    "name": "Lifebloom",
+    "id": 1227806
+   },
+   "title": "Lifebloom on average",
+   "section": "Core Spells and Buffs",
+   "source": "druid/restoration/modules/spells/Lifebloom.tsx (keep it on a target; 0.95 is ours)",
+   "measure": "average"
+  },
+  {
+   "id": "up-774",
+   "kind": "buffUptime",
+   "on": "allies",
+   "measure": "average",
+   "spell": {
+    "name": "Rejuvenation",
+    "id": 774
+   },
+   "title": "Rejuvenation on average",
+   "section": "Core Spells and Buffs",
+   "source": "druid/restoration/modules/spells/Rejuvenation.tsx (no count given)"
+  },
+  {
+   "id": "up-1232285",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Efflorescence",
+    "id": 1232285
+   },
+   "title": "Efflorescence up",
+   "section": "Core Spells and Buffs",
+   "source": "druid/restoration/modules/spells/LifebloomAndEffloUptime.tsx"
+  },
+  {
+   "id": "proc-16870",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Clearcasting",
+    "id": 16870
+   },
+   "spells": [
+    {
+     "name": "Regrowth",
+     "id": 8936
+    }
+   ],
+   "title": "Clearcasting used on Regrowth",
+   "section": "Core Spells and Buffs",
+   "source": "druid/restoration/modules/spells/RegrowthAndClearcasting.tsx"
+  },
+  {
+   "id": "n-18562",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Swiftmend",
+     "id": 18562
+    }
+   ],
+   "title": "Swiftmend casts",
+   "section": "Core Spells and Buffs",
+   "note": "cast efficiency dropped: cooldown is reset/reduced in the logs"
+  },
+  {
+   "id": "ce-48438",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Wild Growth",
+    "id": 48438
+   },
+   "cooldown": 10,
+   "title": "Wild Growth",
+   "section": "Core Spells and Buffs",
+   "talentFrom": "WILD_GROWTH_TALENT",
+   "source": "druid/restoration/modules/Abilities.tsx (10s, Early Spring -1s)"
+  },
+  {
+   "id": "ce-132158",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Nature's Swiftness",
+    "id": 132158
+   },
+   "cooldown": 60,
+   "target": 0.8,
+   "title": "Nature's Swiftness",
+   "section": "Core Spells and Buffs",
+   "talentFrom": "NATURES_SWIFTNESS_TALENT",
+   "source": "druid/restoration/modules/Abilities.tsx (60s, Passing Seasons -15s, 0.80)"
+  },
+  {
+   "id": "ce-391528",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Convoke the Spirits",
+    "id": 391528
+   },
+   "cooldown": 60,
+   "target": 0.8,
+   "title": "Convoke the Spirits",
+   "section": "Healing Cooldowns",
+   "talentFrom": "CONVOKE_THE_SPIRITS_TALENT",
+   "source": "druid/restoration/modules/Abilities.tsx (120s, 60s with Cenarius' Guidance, 0.80); logs show 60s (Cenarius Guidance)"
+  },
+  {
+   "ref": "ce-33891",
+   "section": "Healing Cooldowns"
+  },
+  {
+   "ref": "ce-29166",
+   "section": "Healing Cooldowns"
+  },
+  {
+   "id": "breakdown",
+   "ref": "breakdown",
+   "section": "Breakdown"
+  }
+ ],
+ "gaps": [
+  "HoT count on the raid over time (average HoTs, Rejuvenation count, Abundance): druid/restoration/modules/features/AverageHots.tsx, HotCountGraph.tsx",
+  "Lifebloom stack/dual-target uptime (Undergrowth): druid/restoration/modules/spells/Lifebloom.tsx",
+  "Regrowth/Clearcasting use (Regrowth on Clearcasting, mastery stacks on target): druid/restoration/modules/spells/RegrowthAndClearcasting.tsx",
+  "Wild Growth hits per cast and overheal; Swiftmend target quality: druid/restoration/modules/spells/WildGrowth.tsx, Swiftmend.tsx",
+  "Healing during Convoke/Incarnation/Tranquility windows: druid/restoration/modules/spells/ConvokeSpiritsResto.tsx, TreeOfLife.tsx",
+  "Tranquility cast efficiency: the log only has its 157982 pulses as casts (12+ per pull), so cast counting is meaningless: druid/restoration/modules/spells/Tranquility.tsx"
+ ]
+}

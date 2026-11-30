@@ -1,0 +1,189 @@
+{
+ "spec": 270,
+ "name": "Mistweaver Monk",
+ "widgets": [
+  {
+   "id": "active",
+   "ref": "active",
+   "section": "Core Spells and Buffs"
+  },
+  {
+   "id": "ce-115151",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Renewing Mist",
+    "id": 115151
+   },
+   "cooldown": 9,
+   "charges": 2,
+   "title": "Renewing Mist",
+   "section": "Core Spells and Buffs",
+   "source": "monk/mistweaver/modules/features/Abilities.tsx (9s, 2 charges, 3 with Pool of Mists; suggestion on, no number)"
+  },
+  {
+   "id": "up-119611",
+   "kind": "buffUptime",
+   "on": "allies",
+   "spell": {
+    "name": "Renewing Mist",
+    "id": 119611
+   },
+   "title": "Renewing Mist on average",
+   "section": "Core Spells and Buffs",
+   "source": "monk/mistweaver/modules/spells/RenewingMist.tsx",
+   "measure": "average"
+  },
+  {
+   "id": "n-116680",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Thunder Focus Tea",
+     "id": 116680
+    }
+   ],
+   "title": "Thunder Focus Tea casts",
+   "section": "Core Spells and Buffs",
+   "note": "cast efficiency dropped: cooldown is reset/reduced in the logs"
+  },
+  {
+   "id": "n-467307",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Rushing Wind Kick",
+     "id": 467307
+    }
+   ],
+   "title": "Rushing Wind Kick casts",
+   "section": "Core Spells and Buffs",
+   "note": "cast efficiency dropped: cooldown is reset/reduced in the logs"
+  },
+  {
+   "id": "proc-392883",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Vivacious Vivification",
+    "id": 392883
+   },
+   "spells": [
+    {
+     "name": "Vivify",
+     "id": 116670
+    }
+   ],
+   "title": "Vivacious Vivification used on Vivify",
+   "section": "Core Spells and Buffs",
+   "talentFrom": "VIVACIOUS_VIVIFICATION_TALENT",
+   "source": "monk/mistweaver/modules/spells/VivaciousVivify.tsx"
+  },
+  {
+   "id": "proc-1260565",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Spiritfont",
+    "id": 1260565
+   },
+   "spells": [
+    {
+     "name": "Enveloping Mist",
+     "id": 124682
+    },
+    {
+     "name": "Rushing Wind Kick",
+     "id": 467307
+    }
+   ],
+   "title": "Spiritfont spent",
+   "section": "Core Spells and Buffs",
+   "talentFrom": "SPIRITFONT_1_MISTWEAVER_TALENT",
+   "source": "monk/mistweaver/modules/spells/Spiritfont.tsx",
+   "exact": true
+  },
+  {
+   "id": "n-115294",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Mana Tea",
+     "id": 115294
+    }
+   ],
+   "title": "Mana Tea casts",
+   "section": "Mana",
+   "talentFrom": "MANA_TEA_TALENT",
+   "note": "WoWAnalyzer grades Mana Tea cast efficiency but it has no cooldown (stack-based), so a count is honest"
+  },
+  {
+   "ref": "ce-322118",
+   "section": "Healing Cooldowns",
+   "cooldown": 120,
+   "talentCooldowns": [
+    {
+     "talentFrom": "GIFT_OF_THE_CELESTIALS_TALENT",
+     "cooldown": 60
+    }
+   ]
+  },
+  {
+   "ref": "ce-325197",
+   "optional": true,
+   "section": "Healing Cooldowns",
+   "cooldown": 120,
+   "talentCooldowns": [
+    {
+     "talentFrom": "GIFT_OF_THE_CELESTIALS_TALENT",
+     "cooldown": 60
+    }
+   ]
+  },
+  {
+   "id": "ce-443028",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Celestial Conduit",
+    "id": 443028
+   },
+   "cooldown": 90,
+   "title": "Celestial Conduit",
+   "section": "Healing Cooldowns",
+   "talentFrom": "CELESTIAL_CONDUIT_MISTWEAVER_TALENT",
+   "source": "monk/mistweaver/modules/features/Abilities.tsx (90s)"
+  },
+  {
+   "id": "ce-115310",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Revival",
+    "id": 115310
+   },
+   "cooldown": 180,
+   "title": "Revival",
+   "section": "Healing Cooldowns",
+   "optional": true,
+   "source": "monk/mistweaver/modules/features/Abilities.tsx (180s, 150s with Uplifted Spirits)"
+  },
+  {
+   "ref": "ce-116849",
+   "cooldown": 45,
+   "section": "Healing Cooldowns"
+  },
+  {
+   "id": "breakdown",
+   "ref": "breakdown",
+   "section": "Breakdown"
+  }
+ ],
+ "gaps": [
+  "Renewing Mist / HoT count on the raid over time (REM graph, HoT count graph): monk/mistweaver/modules/features/REMGraph.tsx, HotCountGraph.tsx",
+  "Vivify cast quality (Renewing Mists out when cast, hits per cast): monk/mistweaver/modules/spells/Vivify.tsx",
+  "Thunder Focus Tea use (which spell it empowered): monk/mistweaver/modules/spells/ThunderFocusTea.tsx",
+  "Mana over time with Mana Tea / Innervate markers: monk/mistweaver/modules/features/ManaGraph.tsx",
+  "Healing inside Invoke Yu'lon / Chi-Ji and Celestial Conduit windows (healing done, not casts): monk/mistweaver/modules/spells/InvokeYulon.tsx",
+  "Casting while moving: monk/mistweaver/modules/features/CastingWhileMoving.tsx",
+  "Enveloping Mist to Vivify ratio: monk/mistweaver/modules/features/EvmVivCastRatio.tsx"
+ ]
+}

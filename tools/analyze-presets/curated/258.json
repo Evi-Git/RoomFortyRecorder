@@ -1,0 +1,197 @@
+{
+  "spec": 258,
+  "name": "Shadow Priest",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core",
+      "source": "priest/shadow/modules/features/AlwaysBeCasting.tsx"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "title": "Insanity wasted",
+      "source": "priest/shadow/modules/resources/InsanityUsage.tsx"
+    },
+    {
+      "id": "up-34914",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "DoTs",
+      "title": "Vampiric Touch uptime",
+      "spell": {
+        "name": "Vampiric Touch",
+        "id": 34914
+      },
+      "target": 0.95,
+      "source": "priest/shadow/modules/spells/VampiricTouch.tsx (downtime <=1% perfect, <=5% good, <=10% ok)"
+    },
+    {
+      "id": "up-589",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "DoTs",
+      "title": "Shadow Word: Pain uptime",
+      "spell": {
+        "name": "Shadow Word: Pain",
+        "id": 589
+      },
+      "target": 0.95,
+      "source": "priest/shadow/modules/features/DotUptimes.tsx (same thresholds)"
+    },
+    {
+      "id": "up-335467",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "DoTs",
+      "title": "Shadow Word: Madness uptime",
+      "spell": {
+        "name": "Shadow Word: Madness",
+        "id": 335467
+      },
+      "target": 0.8,
+      "source": "priest/shadow/modules/spells/ShadowWordMadness.tsx (keep it up; 0.8 is our own line, WA has no number)"
+    },
+    {
+      "id": "proc-1242171",
+      "kind": "procConsumption",
+      "section": "Proc Usage",
+      "title": "Void Volley used",
+      "target": 0.9,
+      "spell": {
+        "name": "Void Volley",
+        "id": 1242171
+      },
+      "spells": [
+        {
+          "name": "Void Volley",
+          "id": 1242173
+        }
+      ],
+      "source": "priest/shadow/modules/spells/VoidVolley.tsx"
+    },
+    {
+      "id": "proc-391401",
+      "kind": "procConsumption",
+      "spell": {
+        "name": "Mind Flay: Insanity",
+        "id": 391401
+      },
+      "spells": [
+        {
+          "name": "Mind Flay: Insanity",
+          "id": 391403
+        }
+      ],
+      "title": "Mind Flay: Insanity used",
+      "section": "Proc Usage",
+      "source": "priest/shadow/modules/spells/MindFlayInsanity.tsx; channel spends it",
+      "exact": true
+    },
+    {
+      "ref": "ce-228260",
+      "section": "Cooldowns",
+      "title": "Voidform"
+    },
+    {
+      "id": "cw-228260",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Inside Voidform",
+      "spell": {
+        "name": "Voidform",
+        "id": 228260
+      },
+      "ends": "buff",
+      "min": 5,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Shadow Word: Madness",
+          "id": 335467
+        },
+        {
+          "name": "Void Volley",
+          "id": 1242173
+        },
+        {
+          "name": "Mind Blast",
+          "id": 8092
+        },
+        {
+          "name": "Tentacle Slam",
+          "id": 1227280
+        },
+        {
+          "name": "Mind Flay: Insanity",
+          "id": 391403
+        }
+      ],
+      "source": "priest/shadow/modules/spells/Voidform.tsx (spend Insanity and keep casting in the window); count of real casts is our proxy"
+    },
+    {
+      "id": "ce-120644",
+      "kind": "castEfficiency",
+      "section": "Cooldowns",
+      "title": "Halo",
+      "spell": {
+        "name": "Halo",
+        "id": 120644
+      },
+      "cooldown": 60,
+      "optional": true,
+      "source": "priest/shadow/modules/Abilities.tsx (60 s)"
+    },
+    {
+      "ref": "ce-8092",
+      "section": "Cooldowns",
+      "title": "Mind Blast",
+      "cooldown": 8,
+      "target": 0.5,
+      "source": "priest/shadow/modules/Abilities.tsx (9 s / haste; WA recommends 50% for Archon, 85% otherwise)",
+      "charges": 2
+    },
+    {
+      "id": "ce-47585",
+      "kind": "castEfficiency",
+      "section": "Defensives",
+      "title": "Dispersion",
+      "spell": {
+        "name": "Dispersion",
+        "id": 47585
+      },
+      "cooldown": 120,
+      "optional": true,
+      "source": "priest/shadow/modules/spells/Dispersion.tsx"
+    },
+    {
+      "id": "ce-19236",
+      "kind": "castEfficiency",
+      "section": "Defensives",
+      "title": "Desperate Prayer",
+      "spell": {
+        "name": "Desperate Prayer",
+        "id": 19236
+      },
+      "cooldown": 90,
+      "optional": true,
+      "source": "priest/shadow/modules/Abilities.tsx"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Mind Flay: Insanity proc use: channel, buff drops at channel end so engine scored 54% median; priest/shadow/modules/talents/Archon/MindFlayInsanity.tsx",
+    "Insanity graph and spending at cap/overcap: priest/shadow/modules/guide/InsanityGraph.tsx, resources/InsanityUsage.tsx",
+    "DoT uptime weighted over multiple targets and Mastery Shadow Weaving: priest/shadow/modules/features/DotUptimes.tsx",
+    "Shadowform uptime outside Voidform: priest/shadow/modules/spells/Shadowform.tsx",
+    "Shadowy Apparitions / Tentacle Slam / Entropic Rift / Void Torrent per-cast checks: priest/shadow/modules/talents/*",
+    "Mind Blast with Shadowy Insight, charges (haste-scaled cooldown): priest/shadow/modules/talents/ShadowyInsight.tsx",
+    "Cancelled casts and channel clipping: priest/shadow/modules/features/CancelledCasts.tsx"
+  ]
+}

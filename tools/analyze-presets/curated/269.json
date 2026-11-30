@@ -1,0 +1,143 @@
+{
+ "spec": 269,
+ "name": "Windwalker Monk",
+ "widgets": [
+  {
+   "id": "active",
+   "ref": "active",
+   "section": "Core Spells and Buffs"
+  },
+  {
+   "id": "waste",
+   "ref": "waste",
+   "title": "Energy wasted",
+   "section": "Core Spells and Buffs",
+   "source": "monk/windwalker/modules/resources/EnergyCapTracker.jsx"
+  },
+  {
+   "id": "n-113656",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Fists of Fury",
+     "id": 113656
+    },
+    {
+     "name": "Rising Sun Kick",
+     "id": 107428
+    }
+   ],
+   "title": "Fists of Fury + Rising Sun Kick casts",
+   "section": "Core Spells and Buffs",
+   "source": "monk/windwalker/modules/Abilities.tsx (FoF 24s, RSK 10s hasted; cooldown resets make cast efficiency meaningless in the logs: ~34 and ~32 casts per pull)"
+  },
+  {
+   "ref": "ce-152175",
+   "section": "Core Spells and Buffs"
+  },
+  {
+   "ref": "ce-392983",
+   "section": "Core Spells and Buffs"
+  },
+  {
+   "ref": "ce-1217413",
+   "section": "Core Spells and Buffs"
+  },
+  {
+   "id": "up-196741",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Hit Combo",
+    "id": 196741
+   },
+   "title": "Hit Combo up",
+   "section": "Core Spells and Buffs",
+   "talentFrom": "HIT_COMBO_TALENT",
+   "source": "monk/windwalker/modules/talents/HitCombo.tsx"
+  },
+  {
+   "id": "proc-116768",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Blackout Kick!",
+    "id": 116768
+   },
+   "spells": [
+    {
+     "name": "Blackout Kick",
+     "id": 100784
+    }
+   ],
+   "title": "Blackout Kick! used",
+   "section": "Other cooldowns, buffs and procs",
+   "talentFrom": "COMBO_BREAKER_TALENT",
+   "source": "monk/windwalker/modules/spells/ComboBreaker.tsx"
+  },
+  {
+   "id": "proc-325202",
+   "kind": "procConsumption",
+   "spell": {
+    "name": "Dance of Chi-Ji",
+    "id": 325202
+   },
+   "spells": [
+    {
+     "name": "Spinning Crane Kick",
+     "id": 101546
+    }
+   ],
+   "title": "Dance of Chi-Ji used",
+   "section": "Other cooldowns, buffs and procs",
+   "talentFrom": "DANCE_OF_CHI_JI_WINDWALKER_TALENT",
+   "source": "monk/windwalker/modules/talents/DanceOfChiJi.tsx"
+  },
+  {
+   "id": "up-202090",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Teachings of the Monastery",
+    "id": 202090
+   },
+   "title": "Teachings of the Monastery up",
+   "section": "Other cooldowns, buffs and procs"
+  },
+  {
+   "ref": "ce-122470",
+   "section": "Other cooldowns, buffs and procs"
+  },
+  {
+   "ref": "ce-1249625",
+   "cooldown": 60,
+   "section": "Major cooldowns",
+   "charges": 2
+  },
+  {
+   "ref": "ce-123904",
+   "section": "Major cooldowns",
+   "cooldown": 120,
+   "talentCooldowns": [
+    {
+     "talentFrom": "XUENS_BOND_TALENT",
+     "cooldown": 90
+    }
+   ]
+  },
+  {
+   "ref": "ce-1248989",
+   "section": "Major cooldowns"
+  },
+  {
+   "ref": "breakdown",
+   "section": "Breakdown"
+  }
+ ],
+ "gaps": [
+  "Cooldown reductions that move Fists of Fury / Rising Sun Kick (Zenith, Blackout Kick, Chi spenders): the cast-efficiency widget cannot follow resets: monk/windwalker/modules/core/SpellUsable.tsx",
+  "APL check of the whole rotation (which spell was best at each moment): monk/windwalker/modules/apl/AplCheck.tsx, WindwalkerApl.tsx",
+  "Combo Strikes / Hit Combo graph (repeated spell breaks it): monk/windwalker/modules/spells/ComboStrikes.tsx, talents/HitComboGraph.tsx",
+  "Zenith / Xuen / Celestial Conduit windows (what was spent inside, Heart of the Jade Serpent timing): monk/windwalker/modules/talents/CelestialConduit.tsx, spells/HeartOfTheJadeSerpent.tsx",
+  "Chi wasted (not just energy): monk/windwalker/modules/resources/ChiTracker.ts",
+  "Spinning Crane Kick hits/mark stacks: monk/windwalker/modules/spells/SpinningCraneKick.tsx"
+ ]
+}

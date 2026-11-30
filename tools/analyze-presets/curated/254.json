@@ -1,0 +1,144 @@
+{
+  "spec": 254,
+  "name": "Marksmanship Hunter",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "title": "Focus wasted"
+    },
+    {
+      "id": "proc-260242",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Precise Shots used",
+      "spell": {
+        "name": "Precise Shots",
+        "id": 260242
+      },
+      "spells": [
+        {
+          "name": "Arcane Shot",
+          "id": 185358
+        },
+        {
+          "name": "Multi-Shot",
+          "id": 257620
+        }
+      ],
+      "target": 0.9,
+      "source": "hunter/marksmanship/modules/talents/PreciseShots.tsx (utilisation minor 0.9)"
+    },
+    {
+      "id": "proc-194594",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Lock and Load used",
+      "spell": {
+        "name": "Lock and Load",
+        "id": 194594
+      },
+      "spells": [
+        {
+          "name": "Aimed Shot",
+          "id": 19434
+        }
+      ],
+      "target": 0.9,
+      "talentFrom": "LOCK_AND_LOAD_TALENT",
+      "source": "hunter/marksmanship/modules/talents/LockAndLoad.tsx"
+    },
+    {
+      "ref": "ce-19434",
+      "section": "Rotation",
+      "title": "Aimed Shot",
+      "cooldown": 12,
+      "target": 0.9
+    },
+    {
+      "section": "Rotation",
+      "id": "n-257044",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Rapid Fire",
+          "id": 257044
+        }
+      ],
+      "title": "Rapid Fire casts"
+    },
+    {
+      "ref": "ce-288613",
+      "section": "Cooldowns",
+      "title": "Trueshot",
+      "cooldown": 120,
+      "target": 0.95
+    },
+    {
+      "id": "cw-288613",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Trueshot window",
+      "spell": {
+        "name": "Trueshot",
+        "id": 288613
+      },
+      "ends": "buff",
+      "min": 6,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Aimed Shot",
+          "id": 19434
+        },
+        {
+          "name": "Rapid Fire",
+          "id": 257044
+        },
+        {
+          "name": "Volley",
+          "id": 260243
+        }
+      ],
+      "source": "hunter/marksmanship/modules/talents/Trueshot.tsx + RapidFire.tsx (Aimed Shot / Rapid Fire in Trueshot)"
+    },
+    {
+      "ref": "ce-260243",
+      "section": "Cooldowns",
+      "title": "Volley",
+      "optional": true
+    },
+    {
+      "id": "up-257044",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Debuffs",
+      "title": "Spotter's Mark uptime",
+      "spell": {
+        "name": "Spotter's Mark: Rapid Fire",
+        "id": 1301098
+      },
+      "note": "Not graded by WoWAnalyzer; an observation"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Calling the Shots wasted Trueshot reduction: hunter/marksmanship/modules/talents/CallingTheShots.tsx (minor 0.975)",
+    "Focus usage/spend detail: marksmanship/modules/resources/MarksmanshipFocusUsage.tsx",
+    "Aimed Shot cast quality (with Precise Shots up, movement): talents/AimedShot.tsx"
+  ],
+  "ideas": [
+    "Haste-aware cooldowns (Aimed Shot 15 s / haste)"
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "spec": 1480,
+  "name": "Devourer Demon Hunter",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "source": "demonhunter/devourer/modules/resourcetracker/FuryDetails.tsx (minor 0.15 wasted)"
+    },
+    {
+      "id": "n-1226019",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Reap",
+          "id": 1226019
+        },
+        {
+          "name": "Cull",
+          "id": 1245453
+        },
+        {
+          "name": "Void Ray",
+          "id": 473728
+        },
+        {
+          "name": "Collapsing Star",
+          "id": 1221150
+        }
+      ],
+      "title": "Reap, Cull, Void Ray, Collapsing Star casts",
+      "section": "Core",
+      "source": "demonhunter/devourer/modules/spells/Reap.tsx, Cull.tsx, talents/VoidRay.tsx, CollapsingStar.tsx"
+    },
+    {
+      "id": "proc-1223157",
+      "kind": "procConsumption",
+      "spell": {
+        "name": "Voidstep",
+        "id": 1223157
+      },
+      "spells": [
+        {
+          "name": "Vengeful Retreat",
+          "id": 198793
+        }
+      ],
+      "target": 0.9,
+      "talentFrom": "HUNGERING_SLASH_TALENT",
+      "title": "Voidstep used",
+      "section": "Procs",
+      "source": "demonhunter/devourer/modules/buffs/Voidstep.tsx (consumed by Vengeful Retreat)"
+    },
+    {
+      "id": "n-1245414",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Voidblade",
+          "id": 1245414
+        }
+      ],
+      "title": "Voidblade casts",
+      "section": "Cooldowns",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced",
+      "talentFrom": "VOIDBLADE_TALENT"
+    },
+    {
+      "id": "n-1246169",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "The Hunt",
+          "id": 1246169
+        }
+      ],
+      "title": "The Hunt casts",
+      "section": "Cooldowns",
+      "note": "Cast efficiency was meaningless here: the cooldown is routinely reset or reduced",
+      "talentFrom": "THE_HUNT_DEVOURER_TALENT"
+    },
+    {
+      "id": "ce-198589",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Blur",
+        "id": 198589
+      },
+      "cooldown": 60,
+      "charges": 2,
+      "target": 0.6,
+      "section": "Defensives",
+      "note": "2 charges with Demonic Resilience",
+      "source": "demonhunter/devourer/modules/Abilities.tsx, majordefensives/BlurAnalyzer.tsx"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Reap / Cull / Eradicate per-cast analysis (WoWAnalyzer itself marks it broken): demonhunter/devourer/modules/spells/Reap.tsx, Cull.tsx",
+    "Void Ray fury and uptime checks: modules/talents/VoidRay.tsx",
+    "Void Metamorphosis fury-spend extension and Smuggled Reaper's Toll: modules/talents/VoidMetamorphosis.tsx",
+    "Blur covering damage spikes: modules/majordefensives/BlurAnalyzer.tsx",
+    "Void Metamorphosis is a long-lived form in the logs (97% up), not a cast cooldown, so no cast efficiency or window: modules/talents/VoidMetamorphosis.tsx"
+  ]
+}

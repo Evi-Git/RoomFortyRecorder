@@ -1,0 +1,195 @@
+{
+  "spec": 70,
+  "name": "Retribution Paladin",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "title": "Holy Power wasted"
+    },
+    {
+      "id": "up-383346",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Core",
+      "title": "Expurgation uptime",
+      "spell": {
+        "name": "Expurgation",
+        "id": 383346
+      },
+      "target": 0.95,
+      "talentFrom": "EXPURGATION_TALENT",
+      "source": "paladin/retribution/modules/talents/Expurgation.tsx (>= 0.95 good, 0.99 perfect)"
+    },
+    {
+      "ref": "ce-184575",
+      "section": "Core",
+      "title": "Blade of Justice",
+      "cooldown": 10,
+      "target": 0.75,
+      "charges": 2
+    },
+    {
+      "ref": "ce-20271",
+      "section": "Core",
+      "title": "Judgment",
+      "cooldown": 10,
+      "charges": 2
+    },
+    {
+      "id": "proc-406086",
+      "kind": "procConsumption",
+      "section": "Core",
+      "title": "Art of War used",
+      "spell": {
+        "name": "Art of War",
+        "id": 406086
+      },
+      "spells": [
+        {
+          "name": "Blade of Justice",
+          "id": 184575
+        }
+      ],
+      "goodSpells": [
+        {
+          "name": "Hammer of Wrath",
+          "id": 1241413
+        }
+      ],
+      "target": 0.9,
+      "talentFrom": "ART_OF_WAR_TALENT",
+      "source": "paladin/retribution/modules/talents/ArtOfWar.tsx (spent by Blade of Justice, Hammer of Wrath)"
+    },
+    {
+      "id": "proc-408458",
+      "kind": "procConsumption",
+      "section": "Core",
+      "title": "Divine Purpose used",
+      "spell": {
+        "name": "Divine Purpose",
+        "id": 408458
+      },
+      "spells": [
+        {
+          "name": "Final Verdict",
+          "id": 383328
+        },
+        {
+          "name": "Divine Storm",
+          "id": 53385
+        },
+        {
+          "name": "Templar's Verdict",
+          "id": 85256
+        }
+      ],
+      "target": 0.9,
+      "note": "Talent gate left off: WoWAnalyzer talent IDs hid it for everyone who has the buff"
+    },
+    {
+      "ref": "ce-255937",
+      "section": "Cooldowns",
+      "title": "Wake of Ashes"
+    },
+    {
+      "ref": "ce-31884",
+      "section": "Cooldowns",
+      "title": "Avenging Wrath"
+    },
+    {
+      "id": "cw-31884",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Avenging Wrath window",
+      "spell": {
+        "name": "Avenging Wrath",
+        "id": 31884
+      },
+      "ends": "buff",
+      "min": 6,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Wake of Ashes",
+          "id": 255937
+        },
+        {
+          "name": "Execution Sentence",
+          "id": 343527
+        },
+        {
+          "name": "Blade of Justice",
+          "id": 184575
+        },
+        {
+          "name": "Final Verdict",
+          "id": 383328
+        },
+        {
+          "name": "Divine Storm",
+          "id": 53385
+        },
+        {
+          "name": "Hammer of Wrath",
+          "id": 1241413
+        }
+      ],
+      "talentFrom": 31884,
+      "source": "paladin/retribution/Guide.tsx (Avenging Wrath is the cooldown that matters); min 6 is ours"
+    },
+    {
+      "id": "ce-343527",
+      "kind": "castEfficiency",
+      "section": "Cooldowns",
+      "title": "Execution Sentence",
+      "spell": {
+        "name": "Execution Sentence",
+        "id": 343527
+      },
+      "cooldown": 60,
+      "target": 0.9,
+      "talentFrom": "EXECUTION_SENTENCE_TALENT",
+      "source": "paladin/retribution/modules/Abilities.tsx (60 s, 0.9)"
+    },
+    {
+      "id": "ce-375576",
+      "kind": "castEfficiency",
+      "section": "Cooldowns",
+      "title": "Divine Toll",
+      "spell": {
+        "name": "Divine Toll",
+        "id": 375576
+      },
+      "cooldown": 60,
+      "target": 0.9,
+      "talentFrom": "DIVINE_TOLL_TALENT",
+      "source": "paladin/retribution/modules/Abilities.tsx (60 s, 30 with Quickened Invocation; 0.9)",
+      "talentCooldowns": [
+        {
+          "talentFrom": "QUICKENED_INVOCATION_TALENT",
+          "cooldown": 30
+        }
+      ]
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Holy Power builders/spenders per minute: paladin/retribution/modules/core/BuilderUse.tsx; Crusader Strike / Templar Strikes: core/CrusaderStrike.tsx",
+    "Art of War at 2 stacks spent in time: modules/talents/ArtOfWar.tsx (stacking buff)",
+    "Final Verdict reset use: modules/talents/FinalVerdict.tsx; Empyrean Power Divine Storm: talents/EmpyreanPower.tsx",
+    "Shield of Vengeance absorb used (minor 0.8): talents/ShieldOfVengeance.tsx (absorb events)",
+    "Instrument of Retribution: core/InstrumentOfRetribution.tsx; Wake of Ashes usage detail: talents/WakeOfAshes.tsx"
+  ],
+  "ideas": []
+}

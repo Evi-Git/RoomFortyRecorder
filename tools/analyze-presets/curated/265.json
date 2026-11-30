@@ -1,0 +1,143 @@
+{
+  "spec": 265,
+  "name": "Affliction Warlock",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Always Be Casting",
+      "source": "warlock/affliction/modules/core/AlwaysBeCasting.tsx (minor 10% downtime)"
+    },
+    {
+      "id": "up-980",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Dot Uptimes",
+      "title": "Agony uptime",
+      "spell": {
+        "name": "Agony",
+        "id": 980
+      },
+      "target": 0.95,
+      "source": "warlock/affliction/modules/analyzers/Agony.tsx, guide/DotUptimesGuide.tsx"
+    },
+    {
+      "id": "up-445474",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Dot Uptimes",
+      "title": "Wither uptime",
+      "spell": {
+        "name": "Wither",
+        "id": 445474
+      },
+      "target": 0.95,
+      "talentFrom": "WITHER_TALENT",
+      "source": "warlock/affliction/modules/guide/DotUptimesGuide.tsx (Hellcaller: Wither replaces Corruption)"
+    },
+    {
+      "id": "up-48181",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Dot Uptimes",
+      "title": "Haunt uptime",
+      "spell": {
+        "name": "Haunt",
+        "id": 48181
+      },
+      "target": 0.9,
+      "talentFrom": "HAUNT_TALENT",
+      "source": "warlock/affliction/modules/analyzers/Haunt.tsx (minor 0.9)"
+    },
+    {
+      "id": "up-1259790",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Unstable Affliction",
+      "title": "Unstable Affliction uptime",
+      "spell": {
+        "name": "Unstable Affliction",
+        "id": 1259790
+      },
+      "target": 0.9,
+      "source": "warlock/affliction/modules/analyzers/UnstableAffliction.tsx, guide/UnstableAfflictionGuide.tsx"
+    },
+    {
+      "id": "proc-264571",
+      "kind": "procConsumption",
+      "section": "Unstable Affliction",
+      "title": "Nightfall used",
+      "spell": {
+        "name": "Nightfall",
+        "id": 264571
+      },
+      "spells": [
+        {
+          "name": "Shadow Bolt",
+          "id": 686
+        }
+      ],
+      "target": 0.9,
+      "talentFrom": "NIGHTFALL_TALENT",
+      "source": "warlock/affliction/modules/analyzers/Nightfall.tsx",
+      "goodSpells": [
+        {
+          "name": "Malefic Grasp",
+          "id": 1261153
+        },
+        {
+          "name": "Unstable Affliction",
+          "id": 1259790
+        }
+      ]
+    },
+    {
+      "ref": "ce-48181",
+      "section": "Cooldown Usage",
+      "title": "Haunt"
+    },
+    {
+      "ref": "ce-1257052",
+      "section": "Cooldown Usage",
+      "title": "Dark Harvest"
+    },
+    {
+      "ref": "ce-205180",
+      "section": "Cooldown Usage",
+      "title": "Summon Darkglare"
+    },
+    {
+      "id": "ce-442726",
+      "kind": "castEfficiency",
+      "section": "Cooldown Usage",
+      "title": "Malevolence",
+      "spell": {
+        "name": "Malevolence",
+        "id": 442726
+      },
+      "cooldown": 60,
+      "target": 0.9,
+      "talentFrom": "MALEVOLENCE_TALENT",
+      "source": "warlock/affliction/modules/core/Abilities.ts (60 s)"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Resource Usage",
+      "title": "Soul shards wasted",
+      "source": "warlock/affliction/modules/guide/ResourceUsage.tsx"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "DoT uptime per target and on the primary target only: warlock/affliction/modules/guide/DotUptimesGuide.tsx",
+    "Unstable Affliction stacks / efficiency and shard use per cast: warlock/affliction/modules/analyzers/UnstableAfflictionEfficiency.ts",
+    "Shard Instability usage and Dark Harvest window contents: warlock/affliction/modules/guide/ShardInstabilityGuide.tsx, DarkHarvestGuide.tsx",
+    "Darkglare: number of DoTs extended: warlock/affliction/modules/analyzers/Darkglare.tsx",
+    "Defensives (Dark Pact, Unending Resolve) and Healthstone: warlock/shared/Defensives.tsx"
+  ]
+}

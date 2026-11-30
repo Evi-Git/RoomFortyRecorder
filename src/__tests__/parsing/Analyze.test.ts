@@ -7,7 +7,10 @@ import {
   MOST_WASTED,
   notReadyReason,
   runWidget,
+  spellChoices,
   starterLayout,
+  unitOf,
+  withKind,
   WidgetKind,
   WidgetSpec,
 } from '../../renderer/logs/analyze';
@@ -173,6 +176,292 @@ describe('Analyze widgets', () => {
     expect(count.total).toBe(3);
   });
 
+  test('debuff uptime on enemies: any enemy counts, only their own', () => {
+    const boss = (n: number) =>
+      `Creature-0-3767-2912-1-24950${n}-0000000001,"Add ${n}",0x10a48,0x0`;
+    const other = `Player-61-0BADBEEF,"Someone-Zul'jin-US",0x514,0x0`;
+    const dot = (t: number, type: string, who: string, n: number) =>
+      `${stamp(t)}SPELL_AURA_${type},${who},${boss(n)},357209,"Fire Breath",0x4,DEBUFF`;
+    const q = pull(1467, [
+      dot(10, 'APPLIED', src, 1),
+      dot(40, 'REMOVED', src, 1),
+      dot(30, 'APPLIED', src, 2),
+      dot(60, 'REMOVED', src, 2),
+      // Someone else's Fire Breath doesn't count.
+      dot(70, 'APPLIED', other, 1),
+      dot(110, 'REMOVED', other, 1),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'dot',
+      kind: 'buffUptime',
+      on: 'enemies',
+      spell: { name: 'Fire Breath' },
+      target: 0.8,
+    });
+    if (r.kind !== 'buffUptime') throw new Error(r.kind);
+    expect(r.windows).toEqual([[10, 60]]);
+    expect(r.uptime).toBeCloseTo(50 / 120);
+    // As a buff on them it's not there.
+    const self = runWidget(q, ME, {
+      id: 'self',
+      kind: 'buffUptime',
+      spell: { name: 'Fire Breath' },
+    });
+    if (self.kind !== 'buffUptime') throw new Error(self.kind);
+    expect(self.uptime).toBe(0);
+    expect(spellChoices(q, unitOf(q, ME)).debuffs.map((d) => d.name)).toContain(
+      'Fire Breath',
+    );
+  });
+
+  test('proc consumption counts each stack of a stacking proc', () => {
+    const km = (t: number, type: string, extra = '') =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},51124,"Killing Machine",0x1,BUFF${extra}`;
+    const hit = (t: number, id: number, name: string) =>
+      `${stamp(t)}SPELL_CAST_SUCCESS,${src},${none},${id},"${name}",0x1,${adv}`;
+    const q = pull(251, [
+      km(10, 'APPLIED'),
+      km(12, 'APPLIED_DOSE', ',2'),
+      // A third proc at the cap of 2: lost.
+      km(13, 'REFRESH'),
+      hit(14, 49020, 'Obliterate'),
+      km(14, 'REMOVED_DOSE', ',1'),
+      // The last one runs out.
+      km(20, 'REMOVED'),
+      // A one-stack proc spent on Frost Strike.
+      km(40, 'APPLIED'),
+      hit(41, 49143, 'Frost Strike'),
+      km(41, 'REMOVED'),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'km',
+      kind: 'procConsumption',
+      spell: { name: 'Killing Machine' },
+      spells: [{ name: 'Obliterate' }],
+      goodSpells: [{ name: 'Frost Strike' }],
+    });
+    if (r.kind !== 'procConsumption') throw new Error(r.kind);
+    expect([r.perfect, r.good, r.wasted]).toEqual([1, 1, 2]);
+  });
+
+  test('a cast that takes the whole buff spends every stack on it', () => {
+    const km = (t: number, type: string, extra = '') =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},51124,"Killing Machine",0x1,BUFF${extra}`;
+    const q = pull(251, [
+      km(10, 'APPLIED'),
+      km(11, 'APPLIED_DOSE', ',2'),
+      `${stamp(12)}SPELL_CAST_SUCCESS,${src},${none},49020,"Obliterate",0x1,${adv}`,
+      km(12, 'REMOVED'),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'km',
+      kind: 'procConsumption',
+      spell: { name: 'Killing Machine' },
+      spells: [{ name: 'Obliterate' }],
+    });
+    if (r.kind !== 'procConsumption') throw new Error(r.kind);
+    expect([r.perfect, r.wasted]).toEqual([2, 0]);
+  });
+
+  test('review fixes: exact IDs, one proc per cast, refresh at the same ms', () => {
+    const sl = (t: number, type: string, id: number, extra = '') =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},${id},"Shining Light",0x2,BUFF${extra}`;
+    const wog = (t: number) =>
+      `${stamp(t)}SPELL_CAST_SUCCESS,${src},${none},85673,"Word of Glory",0x2,${adv}`;
+    const q = pull(66, [
+      // The stack counter (182104) and the free Word of Glory (327510).
+      sl(10, 'APPLIED', 182104),
+      sl(20, 'REMOVED', 182104),
+      sl(30, 'APPLIED', 327510),
+      wog(31),
+      sl(31, 'REMOVED', 327510),
+      // Two procs fall off together with one Word of Glory: one is spent.
+      sl(40, 'APPLIED', 327510),
+      sl(41, 'APPLIED', 327511),
+      wog(45),
+      sl(45, 'REMOVED', 327510),
+      sl(45, 'REMOVED', 327511),
+    ]);
+    const spec = {
+      id: 'sl',
+      kind: 'procConsumption' as const,
+      spell: { name: 'Shining Light', id: 327510 },
+      spells: [{ name: 'Word of Glory' }],
+    };
+    const byName = runWidget(q, ME, spec);
+    const exact = runWidget(q, ME, { ...spec, exact: true });
+    if (byName.kind !== 'procConsumption' || exact.kind !== 'procConsumption')
+      throw new Error('kind');
+    // By name all three spellings count; exactly, only 327510's two procs.
+    expect(byName.procs.length).toBe(4);
+    expect([exact.perfect, exact.wasted]).toEqual([2, 0]);
+    // 327511 (same name) falls with 327510 at 45: one cast, one proc.
+    expect([byName.perfect, byName.wasted]).toEqual([2, 2]);
+
+    // A dose in the same ms as the apply, then two refreshes at the cap.
+    const km = (t: number, type: string, extra = '') =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},51124,"Killing Machine",0x1,BUFF${extra}`;
+    const k = runWidget(
+      pull(251, [
+        km(10, 'APPLIED'),
+        km(10, 'APPLIED_DOSE', ',2'),
+        km(11, 'REFRESH'),
+        km(12, 'REFRESH'),
+        km(20, 'REMOVED'),
+      ]),
+      ME,
+      { id: 'km', kind: 'procConsumption', spell: { name: 'Killing Machine' } },
+    );
+    if (k.kind !== 'procConsumption') throw new Error(k.kind);
+    // 2 stacks + 2 lost at the cap, none spent.
+    expect([k.procs.length, k.wasted]).toEqual([4, 4]);
+  });
+
+  test('switching kind keeps only what the new kind uses', () => {
+    const w = withKind(
+      {
+        id: 'w',
+        kind: 'cooldownWindow',
+        title: 'Mine',
+        spell: { name: 'Combustion' },
+        spells: [{ name: 'Fireball' }],
+        ends: 'buff',
+      },
+      'castEfficiency',
+    );
+    expect(w).toEqual({
+      id: 'w',
+      kind: 'castEfficiency',
+      title: 'Mine',
+      spell: { name: 'Combustion' },
+    });
+  });
+
+  test('proc spent by a channel counts the cast start', () => {
+    const q = pull(256, [
+      `${stamp(40)}SPELL_AURA_APPLIED,${src},${src},198068,"Power of the Dark Side",0x20,BUFF`,
+      `${stamp(45)}SPELL_CAST_START,${src},${none},47540,"Penance",0x2`,
+      // The channel holds the buff a second before it drops.
+      `${stamp(46)}SPELL_AURA_REMOVED,${src},${src},198068,"Power of the Dark Side",0x20,BUFF`,
+      `${stamp(47)}SPELL_CAST_SUCCESS,${src},${none},47540,"Penance",0x2,${adv}`,
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'potds',
+      kind: 'procConsumption',
+      spell: { name: 'Power of the Dark Side' },
+      spells: [{ name: 'Penance' }],
+    });
+    if (r.kind !== 'procConsumption') throw new Error(r.kind);
+    expect([r.perfect, r.wasted]).toEqual([1, 0]);
+  });
+
+  test('cast efficiency takes the cooldown for the raider’s talent', () => {
+    // The made-up raider has talent entry 80141 (from the Kith'ix log).
+    const base = {
+      id: 'st',
+      kind: 'castEfficiency' as const,
+      spell: { name: 'Stasis' },
+    };
+    const hasIt = runWidget(p, ME, {
+      ...base,
+      cooldown: 90,
+      talentCooldowns: [{ talent: [80141], cooldown: 30 }],
+    });
+    const lacksIt = runWidget(p, ME, {
+      ...base,
+      cooldown: 90,
+      talentCooldowns: [{ talent: [1], cooldown: 30 }],
+    });
+    if (hasIt.kind !== 'castEfficiency' || lacksIt.kind !== 'castEfficiency')
+      throw new Error('kind');
+    expect([hasIt.cooldown, lacksIt.cooldown]).toEqual([30, 90]);
+  });
+
+  test('cast efficiency counts other forms on the same cooldown', () => {
+    const cast = (t: number, id: number, name: string) =>
+      `${stamp(t)}SPELL_CAST_SUCCESS,${src},${none},${id},"${name}",0x1,${adv}`;
+    const q = pull(577, [
+      cast(10, 188499, 'Blade Dance'),
+      cast(20, 210152, 'Death Sweep'),
+      cast(30, 188499, 'Blade Dance'),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'bd',
+      kind: 'castEfficiency',
+      spell: { name: 'Blade Dance', id: 188499 },
+      forms: [{ name: 'Death Sweep', id: 210152 }],
+      cooldown: 10,
+    });
+    if (r.kind !== 'castEfficiency') throw new Error(r.kind);
+    expect(r.casts).toEqual([10, 20, 30]);
+  });
+
+  test('a cooldown logged only as its buff opens its window', () => {
+    const q = pull(263, [
+      `${stamp(30)}SPELL_AURA_APPLIED,${src},${src},466772,"Doom Winds",0x8,BUFF`,
+      `${stamp(32)}SPELL_CAST_SUCCESS,${src},${none},17364,"Stormstrike",0x8,${adv}`,
+      `${stamp(38)}SPELL_AURA_REMOVED,${src},${src},466772,"Doom Winds",0x8,BUFF`,
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'dw',
+      kind: 'cooldownWindow',
+      spell: { name: 'Doom Winds' },
+      spells: [{ name: 'Stormstrike' }],
+    });
+    if (r.kind !== 'cooldownWindow') throw new Error(r.kind);
+    expect(r.windows.map((x) => [x.at, x.end, x.good])).toEqual([
+      [30, 38, true],
+    ]);
+  });
+
+  test('active time counts cancelled casts', () => {
+    const begin = (t: number, id: number, name: string) =>
+      `${stamp(t)}SPELL_CAST_START,${src},${none},${id},"${name}",0x8`;
+    const q = pull(1468, [
+      begin(50, 361469, 'Living Flame'),
+      `${stamp(52)}SPELL_CAST_SUCCESS,${src},${none},361469,"Living Flame",0x4,${adv}`,
+      // Begun, then moved: never finished before the next cast began.
+      begin(60, 361469, 'Living Flame'),
+      begin(61, 361469, 'Living Flame'),
+      `${stamp(63)}SPELL_CAST_SUCCESS,${src},${none},361469,"Living Flame",0x4,${adv}`,
+    ]);
+    const r = runWidget(q, ME, { id: 'a', kind: 'activeTime' });
+    if (r.kind !== 'activeTime') throw new Error(r.kind);
+    expect([r.begun, r.cancelled]).toEqual([3, 1]);
+  });
+
+  test('buff uptime on anyone: their HoT on others and themselves', () => {
+    const tank = `Player-61-0TANK0001,"Tank-Zul'jin-US",0x514,0x0`;
+    const hot = (t: number, type: string, who: string, on: string) =>
+      `${stamp(t)}SPELL_AURA_${type},${who},${on},33763,"Lifebloom",0x8,BUFF`;
+    const q = pull(105, [
+      hot(0, 'APPLIED', src, tank),
+      hot(30, 'REMOVED', src, tank),
+      hot(20, 'APPLIED', src, src),
+      hot(50, 'REMOVED', src, src),
+      // The tank's own Lifebloom on themselves isn't theirs.
+      hot(60, 'APPLIED', tank, tank),
+      hot(100, 'REMOVED', tank, tank),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'lb',
+      kind: 'buffUptime',
+      on: 'allies',
+      spell: { name: 'Lifebloom' },
+    });
+    if (r.kind !== 'buffUptime') throw new Error(r.kind);
+    expect(r.windows).toEqual([[0, 50]]);
+    // 30 s on the tank and 30 s on themselves over a 120 s pull.
+    expect(r.average).toBeCloseTo(60 / 120);
+    expect(r.targets).toBe(2);
+    // Their own buffs (Stasis, Essence Burst) are theirs too.
+    expect(spellChoices(q, unitOf(q, ME)).given.map((d) => d.name)).toEqual([
+      'Essence Burst',
+      'Lifebloom',
+      'Stasis',
+    ]);
+  });
+
   test('talent-gated widgets hide for raiders without the talent', () => {
     const entry = p.units.find((u) => u.guid === ME)!.talents![0][1];
     const w = {
@@ -190,11 +479,11 @@ describe('Analyze widgets', () => {
 
   test('spec presets from WoWAnalyzer', () => {
     const pres = starterLayout(true, 1468);
-    expect(pres.some((w) => w.spell?.name === 'Stasis')).toBe(true);
+    expect(pres.some((w) => w.spell?.name === 'Essence Burst')).toBe(true);
     expect(pres[0].kind).toBe('activeTime');
     // A copy: editing it doesn't touch the preset.
     pres[0].title = 'changed';
-    expect(SPEC_PRESETS[1468][0].title).toBeUndefined();
+    expect(SPEC_PRESETS[1468][0].title).not.toBe('changed');
     // An unknown spec gets the basic three.
     expect(starterLayout(false, 1).map((w) => w.kind)).toEqual([
       'activeTime',
@@ -207,6 +496,11 @@ describe('Analyze widgets', () => {
       list.forEach((w) => {
         expect(KIND_INFO[w.kind]).toBeDefined();
         if (w.kind === 'castEfficiency') expect(w.spell?.name).toBeTruthy();
+        // Hand-picked layouts (1.9.177): every widget sits in a section, and
+        // a target is a share unless it's an average count.
+        expect(w.section).toBeTruthy();
+        if (w.target !== undefined && w.measure !== 'average')
+          expect(w.target > 0 && w.target <= 1).toBe(true);
       });
       expect(Number(spec)).toBeGreaterThan(0);
     });

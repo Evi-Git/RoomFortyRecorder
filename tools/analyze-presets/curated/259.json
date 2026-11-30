@@ -1,0 +1,186 @@
+{
+ "spec": 259,
+ "name": "Assassination Rogue",
+ "widgets": [
+  {
+   "id": "active",
+   "ref": "active",
+   "section": "Core"
+  },
+  {
+   "id": "waste",
+   "ref": "waste",
+   "title": "Energy wasted",
+   "section": "Core",
+   "source": "rogue/assassination Guide.tsx Resource Use (energy at cap)"
+  },
+  {
+   "id": "up-1943",
+   "kind": "buffUptime",
+   "on": "enemies",
+   "spell": {
+    "name": "Rupture",
+    "id": 1943
+   },
+   "title": "Rupture uptime",
+   "target": 0.95,
+   "section": "Core Rotation",
+   "source": "rogue/assassination/modules/spells/RuptureUptimeAndSnapshots.tsx (guide says keep 100%; no numeric threshold, 0.95 is ours)"
+  },
+  {
+   "id": "up-703",
+   "kind": "buffUptime",
+   "on": "enemies",
+   "spell": {
+    "name": "Garrote",
+    "id": 703
+   },
+   "title": "Garrote uptime",
+   "target": 0.9,
+   "section": "Core Rotation",
+   "source": "rogue/assassination/modules/spells/GarroteUptimeAndSnapshots.tsx (no numeric threshold, 0.90 is ours)"
+  },
+  {
+   "id": "up-315496",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Slice and Dice",
+    "id": 315496
+   },
+   "title": "Slice and Dice up",
+   "target": 0.95,
+   "section": "Core Rotation",
+   "source": "rogue/assassination/modules/Abilities.tsx (Slice and Dice is a rotational buff)"
+  },
+  {
+   "id": "up-32645",
+   "kind": "buffUptime",
+   "spell": {
+    "name": "Envenom",
+    "id": 32645
+   },
+   "title": "Envenom up",
+   "section": "Core Rotation",
+   "source": "rogue/assassination/modules/spells/Envenom.tsx (envenom buff uptime bar)"
+  },
+  {
+   "id": "n-1247227",
+   "kind": "count",
+   "what": "casts",
+   "spells": [
+    {
+     "name": "Crimson Tempest",
+     "id": 1247227
+    }
+   ],
+   "title": "Crimson Tempest casts",
+   "section": "Core Rotation",
+   "talentFrom": "CRIMSON_TEMPEST_TALENT",
+   "source": "rogue/assassination/modules/talents/CrimsonTempest.tsx"
+  },
+  {
+   "id": "ce-360194",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Deathmark",
+    "id": 360194
+   },
+   "cooldown": 120,
+   "target": 0.9,
+   "title": "Deathmark",
+   "section": "Cooldowns",
+   "talentFrom": "DEATHMARK_TALENT",
+   "source": "rogue/assassination/modules/Abilities.tsx (120s, 0.90)"
+  },
+  {
+   "id": "cw-360194",
+   "kind": "cooldownWindow",
+   "spell": {
+    "name": "Deathmark",
+    "id": 360194
+   },
+   "ends": 16,
+   "spells": [
+    {
+     "name": "Kingsbane",
+     "id": 385627
+    }
+   ],
+   "min": 1,
+   "show": "table",
+   "title": "Deathmark with Kingsbane",
+   "section": "Cooldowns",
+   "talentFrom": "DEATHMARK_TALENT",
+   "source": "rogue/assassination/modules/spells/Deathmark.tsx (Kingsbane inside Deathmark)"
+  },
+  {
+   "ref": "ce-385627",
+   "section": "Cooldowns"
+  },
+  {
+   "id": "cw-385627",
+   "kind": "cooldownWindow",
+   "spell": {
+    "name": "Kingsbane",
+    "id": 385627
+   },
+   "ends": 14,
+   "spells": [
+    {
+     "name": "Envenom",
+     "id": 32645
+    },
+    {
+     "name": "Shiv",
+     "id": 5938
+    }
+   ],
+   "min": 2,
+   "show": "table",
+   "title": "Kingsbane window: Envenom and Shiv",
+   "section": "Cooldowns",
+   "talentFrom": "KINGSBANE_TALENT",
+   "source": "rogue/assassination/modules/talents/Kingsbane.tsx (Envenom uptime and Shiv inside)"
+  },
+  {
+   "id": "ce-1856",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Vanish",
+    "id": 1856
+   },
+   "cooldown": 120,
+   "target": 0.9,
+   "title": "Vanish",
+   "section": "Cooldowns",
+   "source": "rogue/assassination/modules/Abilities.tsx (120s, +1 charge Without a Trace, 0.90)"
+  },
+  {
+   "id": "ce-5938",
+   "kind": "castEfficiency",
+   "spell": {
+    "name": "Shiv",
+    "id": 5938
+   },
+   "cooldown": 15,
+   "title": "Shiv",
+   "section": "Cooldowns",
+   "optional": true,
+   "source": "rogue/assassination/modules/Abilities.tsx (30s, Toxic Stiletto -15s); logs show 2 charges at 30s",
+   "charges": 1
+  },
+  {
+   "id": "breakdown",
+   "ref": "breakdown",
+   "section": "Breakdown"
+  }
+ ],
+ "gaps": [
+  "Snapshot quality of Rupture/Garrote (Improved Garrote, Deathmark/Kingsbane buffed refreshes, early refresh): rogue/assassination/modules/core/Snapshots.tsx",
+  "Combo point builder/finisher use (spending at 4-5 CP, overcapped builders): rogue/assassination/modules/core/BuilderUse.tsx, FinisherUse.tsx",
+  "Kingsbane cast on the same target as Deathmark / buffed by Shiv timing: rogue/assassination/modules/talents/Kingsbane.tsx",
+  "Crimson Tempest: spread Garrote+Rupture to targets: rogue/assassination/modules/talents/CrimsonTempest.tsx",
+  "Hit count in AoE (Fan of Knives targets): rogue/assassination/modules/core/HitCountAoE.tsx",
+  "Mutilate/Ambush usage vs Improved Garrote: rogue/assassination/modules/spells/Mutilate.tsx"
+ ]
+}

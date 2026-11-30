@@ -1,0 +1,193 @@
+{
+  "spec": 1473,
+  "name": "Augmentation Evoker",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core Rotation"
+    },
+    {
+      "id": "up-395296",
+      "kind": "buffUptime",
+      "section": "Core Rotation",
+      "title": "Ebon Might on yourself",
+      "spell": {
+        "name": "Ebon Might",
+        "id": 395296
+      },
+      "target": 0.9,
+      "source": "evoker/augmentation/modules/abilities/EbonMight.tsx (keep it rolling; 30 s cooldown); uptime target is ours"
+    },
+    {
+      "id": "up-395152",
+      "kind": "buffUptime",
+      "on": "allies",
+      "measure": "average",
+      "section": "Core Rotation",
+      "title": "Ebon Might on allies (average)",
+      "spell": {
+        "name": "Ebon Might",
+        "id": 395152
+      },
+      "note": "Average number of allies with Ebon Might"
+    },
+    {
+      "id": "up-410089",
+      "kind": "buffUptime",
+      "on": "allies",
+      "measure": "average",
+      "section": "Core Rotation",
+      "title": "Prescience on allies (average)",
+      "spell": {
+        "name": "Prescience",
+        "id": 410089
+      },
+      "note": "Average allies with Prescience (the log shows ~8, more than the 2 base targets)"
+    },
+    {
+      "id": "n-395152",
+      "section": "Core Rotation",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Ebon Might",
+          "id": 395152
+        }
+      ],
+      "title": "Ebon Might casts"
+    },
+    {
+      "id": "ce-409311",
+      "kind": "castEfficiency",
+      "section": "Core Rotation",
+      "title": "Prescience",
+      "spell": {
+        "name": "Prescience",
+        "id": 409311
+      },
+      "cooldown": 12,
+      "charges": 2,
+      "target": 0.9,
+      "source": "evoker/augmentation/modules/Abilities.tsx (12 s, 10 s with Nozdormu's Adept; 2 charges)"
+    },
+    {
+      "id": "n-396286",
+      "section": "Core Rotation",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Upheaval",
+          "id": 396286
+        }
+      ],
+      "title": "Upheaval casts"
+    },
+    {
+      "section": "Core Rotation",
+      "id": "n-382266",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Fire Breath",
+          "id": 382266
+        }
+      ],
+      "title": "Fire Breath casts"
+    },
+    {
+      "id": "proc-392268",
+      "kind": "procConsumption",
+      "section": "Procs",
+      "title": "Essence Burst used",
+      "spell": {
+        "name": "Essence Burst",
+        "id": 392268
+      },
+      "spells": [
+        {
+          "name": "Eruption",
+          "id": 395160
+        }
+      ],
+      "target": 0.9,
+      "source": "evoker/augmentation/modules/Buffs.tsx"
+    },
+    {
+      "id": "ce-403631",
+      "kind": "castEfficiency",
+      "section": "Cooldowns",
+      "title": "Breath of Eons",
+      "spell": {
+        "name": "Breath of Eons",
+        "id": 403631
+      },
+      "cooldown": 80,
+      "target": 0.95,
+      "talentFrom": "BREATH_OF_EONS_TALENT",
+      "source": "evoker/augmentation/modules/Abilities.tsx (WoWAnalyzer 120 s, 108 with Interwoven Threads; logs show ~70-90 s gaps)"
+    },
+    {
+      "id": "cw-403631",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Breath of Eons window",
+      "spell": {
+        "name": "Breath of Eons",
+        "id": 403631
+      },
+      "ends": 10,
+      "min": 3,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Eruption",
+          "id": 395160
+        },
+        {
+          "name": "Ebon Might",
+          "id": 395152
+        },
+        {
+          "name": "Upheaval",
+          "id": 396286
+        },
+        {
+          "name": "Fire Breath",
+          "id": 382266
+        },
+        {
+          "name": "Prescience",
+          "id": 409311
+        }
+      ],
+      "talentFrom": "BREATH_OF_EONS_TALENT",
+      "source": "evoker/augmentation/modules/breahtofeons/BreathOfEonsRotational.tsx (what happens around Breath); ours"
+    },
+    {
+      "ref": "ce-404977",
+      "section": "Cooldowns",
+      "title": "Time Skip",
+      "cooldown": 135,
+      "target": 0.95
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Ebon Might uptime and duration per target, who is missing it: evoker/augmentation/modules/abilities/EbonMight.tsx, features/BuffTargetHelper, BuffTrackerGraph.tsx",
+    "Prescience on the right targets / uptime per target: modules/normalizers/PrescienceNormalizer.ts, features/BuffTargetHelper",
+    "Damage done by buffed allies (Ebon Might / Prescience / Breath contributions): abilities/EbonMight.tsx, breahtofeons/BreathOfEonsSection.tsx",
+    "Breath of Eons rotation (Ebon Might refresh before Breath, empower level): breahtofeons/BreathOfEonsRotational.tsx",
+    "Empower level of Fire Breath/Upheaval: abilities/ExternalGraph.tsx, EMPOWER_MINIMUM_GCD logic in Abilities.tsx"
+  ],
+  "ideas": [
+    "A per-ally table for buffs you keep on others (Ebon Might, Prescience): uptime per target, not the union"
+  ]
+}

@@ -1,0 +1,194 @@
+{
+  "spec": 66,
+  "name": "Protection Paladin",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core Skills"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core Skills",
+      "title": "Holy Power wasted"
+    },
+    {
+      "ref": "ce-275779",
+      "section": "Rotation",
+      "title": "Judgment",
+      "optional": true
+    },
+    {
+      "id": "proc-85416",
+      "kind": "procConsumption",
+      "section": "Rotation",
+      "title": "Grand Crusader used",
+      "spell": {
+        "name": "Grand Crusader",
+        "id": 85416
+      },
+      "spells": [
+        {
+          "name": "Avenger's Shield",
+          "id": 31935
+        }
+      ],
+      "target": 0.9,
+      "source": "paladin/protection/modules/talents/GrandCrusader.tsx",
+      "note": "Median 59%: players often press Avenger's Shield on cooldown anyway before the proc is spent"
+    },
+    {
+      "id": "proc-327510",
+      "kind": "procConsumption",
+      "section": "Resource Use",
+      "title": "Shining Light used (free Word of Glory)",
+      "spell": {
+        "name": "Shining Light",
+        "id": 327510
+      },
+      "spells": [
+        {
+          "name": "Word of Glory",
+          "id": 85673
+        }
+      ],
+      "source": "paladin/protection/modules/spells/WordOfGlory.tsx (wasted Shining Light minor 1) | review: 182104 is the stack counter Shield of the Righteous builds; the free Word of Glory proc is 327510 (exact: the two share a name)",
+      "note": "43% used = about as many used as Word of Glory casts; the proc arrives faster than WoG is cast. WoWAnalyzer grades wasted procs as a count (minor 1), not a share, so no target.",
+      "exact": true
+    },
+    {
+      "id": "proc-223819",
+      "kind": "procConsumption",
+      "section": "Resource Use",
+      "title": "Divine Purpose used",
+      "spell": {
+        "name": "Divine Purpose",
+        "id": 223819
+      },
+      "spells": [
+        {
+          "name": "Shield of the Righteous",
+          "id": 53600
+        },
+        {
+          "name": "Word of Glory",
+          "id": 85673
+        }
+      ],
+      "talentFrom": "DIVINE_PURPOSE_SHARED_TALENT",
+      "target": 0.9
+    },
+    {
+      "id": "up-132403",
+      "kind": "buffUptime",
+      "section": "Active Mitigation",
+      "title": "Shield of the Righteous uptime",
+      "spell": {
+        "name": "Shield of the Righteous",
+        "id": 132403
+      },
+      "target": 0.5,
+      "source": "paladin/protection/modules/features/ShieldOfTheRighteous.tsx (WoWAnalyzer grades hits mitigated, minor 0.95; no hits data here, so buff uptime)"
+    },
+    {
+      "id": "up-188370",
+      "kind": "buffUptime",
+      "section": "Active Mitigation",
+      "title": "Consecration uptime (standing in it)",
+      "spell": {
+        "name": "Consecration",
+        "id": 188370
+      },
+      "target": 0.95,
+      "source": "paladin/protection/modules/spells/Consecration.tsx (hits taken in Consecration minor 0.95)"
+    },
+    {
+      "ref": "ce-389539",
+      "section": "Cooldowns",
+      "title": "Sentinel",
+      "cooldown": 60,
+      "target": 0.9
+    },
+    {
+      "id": "cw-389539",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Sentinel window",
+      "spell": {
+        "name": "Sentinel",
+        "id": 389539
+      },
+      "ends": "buff",
+      "min": 4,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Avenger's Shield",
+          "id": 31935
+        },
+        {
+          "name": "Judgment",
+          "id": 275779
+        },
+        {
+          "name": "Hammer of Wrath",
+          "id": 1241413
+        },
+        {
+          "name": "Blessed Hammer",
+          "id": 204019
+        },
+        {
+          "name": "Divine Toll",
+          "id": 375576
+        }
+      ],
+      "note": "Our own pick: spend the window on damage buttons"
+    },
+    {
+      "ref": "ce-375576",
+      "section": "Cooldowns",
+      "title": "Divine Toll",
+      "cooldown": 60,
+      "target": 0.9,
+      "optional": true
+    },
+    {
+      "id": "ce-31850",
+      "kind": "castEfficiency",
+      "section": "Defensives",
+      "title": "Ardent Defender",
+      "spell": {
+        "name": "Ardent Defender",
+        "id": 31850
+      },
+      "cooldown": 120,
+      "optional": true,
+      "talentFrom": "ARDENT_DEFENDER_TALENT",
+      "source": "paladin/protection/modules/Abilities.tsx (120 s, 84 s with Unbreakable Spirit)",
+      "talentCooldowns": [
+        {
+          "talentFrom": "UNBREAKABLE_SPIRIT_TALENT",
+          "cooldown": 84
+        }
+      ]
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Shield of the Righteous / Consecration share of HITS mitigated (minor 0.95): paladin/protection/modules/features/ShieldOfTheRighteous.tsx, spells/Consecration.tsx",
+    "Shield of the Righteous cast with no damage coming / overcapped: features/NoDamageShieldOfTheRighteous.tsx (0.98), OvercapShieldOfTheRighteous.tsx",
+    "Rotation priority list: core/AplCheck.tsx; builder use: core/BuilderUse.tsx",
+    "Defensive cooldown timeline vs damage taken: core/Defensives/",
+    "Word of Glory overheal share (minor 0.1): spells/WordOfGlory.tsx",
+    "Shining Light free Word of Glory (wasted stacks minor 1, overheal minor 0.1): spells/WordOfGlory.tsx; it's a stacking buff, procConsumption reads 4%, left out"
+  ],
+  "ideas": [
+    "Mitigation 'hits covered by buff X' as a widget (needs damage-taken events by hit)"
+  ]
+}

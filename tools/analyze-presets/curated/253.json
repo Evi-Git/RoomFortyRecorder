@@ -1,0 +1,112 @@
+{
+  "spec": 253,
+  "name": "Beast Mastery Hunter",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "title": "Focus wasted"
+    },
+    {
+      "id": "up-272790",
+      "kind": "buffUptime",
+      "on": "allies",
+      "section": "Core",
+      "title": "Pet Frenzy uptime",
+      "spell": {
+        "name": "Frenzy",
+        "id": 272790
+      },
+      "target": 0.9,
+      "spells": [
+        {
+          "name": "Barbed Shot",
+          "id": 217200
+        }
+      ],
+      "note": "Ours: Frenzy lives on the pet; Barbed Shot should land inside each window"
+    },
+    {
+      "ref": "ce-34026",
+      "section": "Core",
+      "title": "Kill Command",
+      "target": 0.85,
+      "cooldown": 6,
+      "charges": 2,
+      "note": "Fitted to logs (hasted 7.5 s, Alpha Predator 2 charges)"
+    },
+    {
+      "id": "ce-217200",
+      "kind": "castEfficiency",
+      "section": "Core",
+      "title": "Barbed Shot",
+      "spell": {
+        "name": "Barbed Shot",
+        "id": 217200
+      },
+      "cooldown": 12,
+      "charges": 2,
+      "target": 0.9,
+      "source": "hunter/beastmastery/modules/Abilities.tsx (18 s hasted, 2 charges; 12 s fits the logs)"
+    },
+    {
+      "ref": "ce-19574",
+      "section": "Cooldowns",
+      "title": "Bestial Wrath",
+      "cooldown": 30,
+      "target": 0.9
+    },
+    {
+      "id": "cw-19574",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Bestial Wrath window",
+      "spell": {
+        "name": "Bestial Wrath",
+        "id": 19574
+      },
+      "ends": "buff",
+      "min": 4,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Kill Command",
+          "id": 34026
+        },
+        {
+          "name": "Barbed Shot",
+          "id": 217200
+        },
+        {
+          "name": "Cobra Shot",
+          "id": 193455
+        },
+        {
+          "name": "Dire Beast",
+          "id": 132764
+        }
+      ],
+      "source": "hunter/beastmastery/modules/talents/BestialWrath.tsx; spells and min are ours"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Cobra Shot Kill Command CDR efficiency (minor 0.85) and wasted Cobra Shots (minor 0): hunter/beastmastery/modules/talents/CobraShot.tsx",
+    "Beast Cleave casts without hits (minor 0): modules/talents/BeastCleave.tsx; Killer Cobra: KillerCobra.tsx",
+    "Pet basic attack uptime: modules/pets/BasicAttacksTracker.tsx",
+    "Focus usage / cap: modules/resources/BeastMasteryFocusUsage.tsx, BeastMasteryFocusCapTracker.tsx"
+  ],
+  "ideas": [
+    "Pet-owned buff uptimes with per-pet view (Frenzy stacks)"
+  ]
+}

@@ -17,6 +17,70 @@ for f in glob.glob(os.environ.get('WA_DIR','../WoWAnalyzer')+'/src/common/TALENT
         by_id.setdefault(int(im.group(1)),ents)
         if nm: by_name.setdefault((cls,nm.group(2).replace("\\'","'")),ents)
 HEALERS={65,105,256,257,264,270,1468}
+# The header carries the WoWAnalyzer commit's date, so regenerating from the
+# same clone gives the same file on any day.
+import subprocess
+WA_DATE=subprocess.run(['git','-C',os.environ.get('WA_DIR','.'),'log','-1','--format=%cs'],capture_output=True,text=True).stdout.strip() or datetime.date.today().isoformat()
+
+# Hand-picked layer (1.9.177): tools/analyze-presets/curated/<specId>.json
+# replaces a spec's generated list. {"ref": "<generated id>", ...overrides}
+# keeps a generated widget (its cooldown and talent IDs follow WoWAnalyzer on
+# the next regeneration); "talentFrom": <spell ID or WoWAnalyzer TALENTS key>
+# looks the talent entry IDs up like the generated ones. "source" and "note"
+# are for people and are left out of specPresets.ts.
+CURATED=os.path.join(os.path.dirname(os.path.abspath(__file__)),'curated')
+KINDS={'castEfficiency','cooldownWindow','procConsumption','buffUptime','resourceWaste','count','breakdown','activeTime'}
+NEEDS_SPELL={'castEfficiency','cooldownWindow','procConsumption','buffUptime'}
+ALLOWED={'id','kind','title','section','spell','cooldown','charges','ends','spells','min','goodSpells','what','power','metric','show','talent','target','optional','on','measure','talentCooldowns','forms','exact'}
+errors=[]
+def talent_for(cls, key):
+    if isinstance(key,int): return by_id.get(key)
+    return talent_entries.get(key) or by_name.get((cls,key))
+def curated(sid, cls, generated):
+    f=os.path.join(CURATED,'%d.json'%sid)
+    if not os.path.exists(f): return None
+    data=json.load(open(f))
+    gen={w['id']:w for w in generated}
+    out=[]; ids=set()
+    for e in data['widgets']:
+        e=dict(e)
+        if 'ref' in e:
+            ref=e.pop('ref')
+            base=gen.get(ref)
+            if not base: errors.append('%d: ref %r not in the generated list'%(sid,ref)); continue
+            e={**base,**e}
+        tf=e.pop('talentFrom',None)
+        if tf is not None:
+            ents=talent_for(cls,tf)
+            if not ents: errors.append('%d: talentFrom %r not found'%(sid,tf))
+            else: e['talent']=ents
+        for tc in e.get('talentCooldowns') or []:
+            tf2=tc.pop('talentFrom',None)
+            if tf2 is not None:
+                ents=talent_for(cls,tf2)
+                if not ents: errors.append('%d: %s talentCooldowns talentFrom %r not found'%(sid,e.get('id'),tf2))
+                else: tc['talent']=ents
+            if not tc.get('talent') or not tc.get('cooldown'): errors.append('%d: %s talentCooldowns entry needs talent and cooldown'%(sid,e.get('id')))
+        e.pop('source',None); e.pop('note',None)
+        bad=set(e)-ALLOWED
+        if bad: errors.append('%d: %s has unknown keys %s'%(sid,e.get('id'),sorted(bad)))
+        if e.get('kind') not in KINDS: errors.append('%d: %s has unknown kind %r'%(sid,e.get('id'),e.get('kind')))
+        if e.get('kind') in NEEDS_SPELL and not (e.get('spell') or {}).get('name'): errors.append('%d: %s needs spell.name'%(sid,e.get('id')))
+        if e.get('on') not in (None,'self','enemies','allies'): errors.append('%d: %s on=%r'%(sid,e.get('id'),e.get('on')))
+        t=e.get('target')
+        if e.get('measure') not in (None,'average'): errors.append('%d: %s measure=%r'%(sid,e.get('id'),e.get('measure')))
+        if t is not None and e.get('measure')!='average' and not (0<t<=1): errors.append('%d: %s target %r not in (0,1]'%(sid,e.get('id'),t))
+        if e.get('id') in ids: errors.append('%d: duplicate id %s'%(sid,e.get('id')))
+        ids.add(e.get('id'))
+        out.append(e)
+    # One heading per section: a section's widgets sit together.
+    seen=[]
+    for w in out:
+        sec=w.get('section')
+        if seen and seen[-1]==sec: continue
+        if sec in seen: errors.append('%d: section %r is split (move its widgets together)'%(sid,sec))
+        seen.append(sec)
+    return out
 KEEP={'ROTATIONAL','ROTATIONAL_AOE','COOLDOWNS','SEMI_DEFENSIVE','HEALER_DAMAGING_SPELL'}
 out={}; notes={}
 for path,v in specs.items():
@@ -47,16 +111,21 @@ for path,v in specs.items():
         if ents: w['talent']=ents
         elif a.get('talentGated') or sp['key'].endswith('_TALENT'): w['optional']=True
         ws.append(w)
+    cur=curated(sid, path.split('/')[0], ws)
+    if cur is not None:
+        ws=cur; src='curated'
     out[sid]=ws
     notes[sid]={'path':path,'patch':v['patch'],'sections':v['sections'],'source':src}
 lines=['/**',
  ' * [RoomFortyRecorder] Logs → Analyze: starting widgets per spec (1.9.111).',
  ' *',
- ' * GENERATED from WoWAnalyzer (github.com/WoWAnalyzer/WoWAnalyzer, '+datetime.date.today().isoformat()+'):',
+ ' * GENERATED from WoWAnalyzer (github.com/WoWAnalyzer/WoWAnalyzer, '+WA_DATE+'):',
  ' * each spec\'s graded abilities (its Abilities module: cast efficiency',
  ' * suggestions, cooldowns, charges and recommended efficiency) and the',
- ' * talent entry IDs from its talent tables. Only facts (spell IDs, names,',
- ' * cooldowns) are taken. Regenerate rather than hand-edit; the guild',
+ ' * talent entry IDs from its talent tables, plus the hand-picked layer in',
+ ' * tools/analyze-presets/curated/ (buff and DoT uptimes, procs, cooldown',
+ ' * windows, sections). Only facts (spell IDs, names, cooldowns) are taken.',
+ ' * Regenerate rather than hand-edit; the guild',
  ' * preset (shared on the server) overrides these.',
  ' */',
  "import type { WidgetSpec } from './analyze';",'',
@@ -64,6 +133,8 @@ lines=['/**',
  'export const SPEC_PRESETS: Record<number, WidgetSpec[]> = '+json.dumps(out,indent=2)+';','',
  "/** spec ID -> WoWAnalyzer's guide sections (shown as a hint), and patch. */",
  'export const SPEC_GUIDE: Record<number, { sections: string[]; patch: string | null }> = '+json.dumps({k:{'sections':n['sections'],'patch':n['patch']} for k,n in notes.items()},indent=2)+';','']
+if errors:
+    print('\n'.join('ERROR '+e for e in errors)); raise SystemExit(1)
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../src/renderer/logs/specPresets.ts'),'w').write('\n'.join(lines))
 for k,n in sorted(notes.items(), key=lambda x:x[1]['path']):
     ce=[w for w in out[k] if w['kind']=='castEfficiency']

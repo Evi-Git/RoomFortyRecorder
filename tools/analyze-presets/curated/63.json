@@ -1,0 +1,124 @@
+{
+  "spec": 63,
+  "name": "Fire Mage",
+  "widgets": [
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core",
+      "source": "mage/fire/core/AlwaysBeCasting.tsx"
+    },
+    {
+      "id": "proc-48108",
+      "kind": "procConsumption",
+      "section": "Heating Up & Hot Streak",
+      "title": "Hot Streak used",
+      "target": 0.9,
+      "spell": {
+        "name": "Hot Streak!",
+        "id": 48108
+      },
+      "spells": [
+        {
+          "name": "Pyroblast",
+          "id": 11366
+        }
+      ],
+      "goodSpells": [
+        {
+          "name": "Flamestrike",
+          "id": 2120
+        }
+      ],
+      "source": "mage/fire/guide/HotStreak.tsx (expired procs and unprepared casts are the fails)"
+    },
+    {
+      "id": "n-108853",
+      "kind": "count",
+      "what": "casts",
+      "section": "Heating Up & Hot Streak",
+      "title": "Fire Blast casts",
+      "spells": [
+        {
+          "name": "Fire Blast",
+          "id": 108853
+        }
+      ],
+      "source": "~190 casts a pull, 2 s apart: its charges are refunded constantly, a 12 s cooldown means nothing"
+    },
+    {
+      "id": "up-383395",
+      "kind": "buffUptime",
+      "section": "Buffs & Procs",
+      "title": "Feel the Burn",
+      "spell": {
+        "name": "Feel the Burn",
+        "id": 383395
+      },
+      "talentFrom": "FEEL_THE_BURN_TALENT",
+      "source": "mage/fire talents (Feel the Burn buff)",
+      "note": "Our own pick; no WA threshold."
+    },
+    {
+      "ref": "ce-190319",
+      "section": "Cooldowns",
+      "title": "Combustion",
+      "cooldown": 60
+    },
+    {
+      "id": "cw-190319",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Hot Streak spenders in Combustion",
+      "spell": {
+        "name": "Combustion",
+        "id": 190319
+      },
+      "ends": "buff",
+      "min": 4,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Pyroblast",
+          "id": 11366
+        },
+        {
+          "name": "Flamestrike",
+          "id": 2120
+        },
+        {
+          "name": "Fire Blast",
+          "id": 108853
+        }
+      ],
+      "source": "mage/fire/guide/Combustion.tsx (active time in the window; no hardcast Fireballs)"
+    },
+    {
+      "id": "ce-153561",
+      "kind": "castEfficiency",
+      "section": "Cooldowns",
+      "title": "Meteor",
+      "spell": {
+        "name": "Meteor",
+        "id": 153561
+      },
+      "cooldown": 30,
+      "target": 0.9,
+      "talentFrom": "METEOR_TALENT",
+      "optional": true,
+      "source": "mage/fire/core/Abilities.tsx (45 s, 30 with Blast Zone); 30 s here (Blast Zone taken by the guild)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
+  ],
+  "gaps": [
+    "Hot Streak precast / guaranteed crit buff check per proc: mage/fire/guide/HotStreak.tsx",
+    "Heating Up wasted by Fire Blast timing: mage/fire/guide/HeatingUp.tsx",
+    "Active time inside Combustion as % and Fireball hardcasts: mage/fire/guide/Combustion.tsx",
+    "Heat Shimmer / Scorch uptime windows: mage/fire/guide/HeatShimmer.tsx",
+    "Meteor target count: mage/fire/guide/Meteor.tsx"
+  ]
+}
