@@ -54,6 +54,7 @@ import LiveStreamer from './LiveStreamer';
 import LiveViewer from './LiveViewer';
 import sendBugReport from './BugReport';
 import PullDesk from './PullDesk';
+import LiveEvents from './LiveEvents';
 import SpellIcons from './SpellIcons';
 import AsyncQueue from 'utils/AsyncQueue';
 import { getApplicationLogDir, setupApplicationLogging } from './logging';
@@ -753,6 +754,7 @@ app.on('before-quit', () => {
     tray = null;
   }
 
+  LiveEvents.getInstance().stop();
   Poller.getInstance().stop();
   uIOhook.stop();
   Recorder.getInstance().shutdownOBS();
@@ -790,6 +792,10 @@ app
         decodeURIComponent(new URL(request.url).pathname.replace(/^\/+/, '')),
       ),
     );
+
+    // [RoomFortyRecorder] Live event stream from the guild server: follows
+    // the guild sign-in, pushes `liveEvent` to the renderer.
+    LiveEvents.getInstance().watch(CloudClient.getInstance());
 
     createWindow();
   })

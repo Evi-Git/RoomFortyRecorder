@@ -1,0 +1,573 @@
+// [RoomFortyRecorder] Who is who: the people who use the server, their WoW
+// characters, the owner's per-person permission overrides, and which app
+// version and when each was last seen. One file: <storage>/members.json.
+//
+// Presence and app version live in memory and are written at most once a
+// minute (and on shutdown): `touch` runs on every authorized request, so it
+// never writes. Overrides and characters change rarely and are written at
+// once.
+//
+//   GET  /api/guild/:guild/members                      everyone still allowed in
+//   POST /api/guild/:guild/members/me/characters        the app reports its character
+//   PUT  /api/guild/:guild/members/:discordId/characters  link / unlink (charactersManage)
+//
+// Overrides are read by permissions.mjs (`overridesOf`) and edited through
+// its owner-only route; this module only stores them.
+
+import { writeJsonSafe, readJsonSafe } from './safe-json.mjs';
+import path from 'node:path';
+import { mapLimit } from './permissions.mjs';
+
+const MAX_CHARACTERS = 40;
+const MAX_PEOPLE = 5000;
+const FIELD_MAX = 40;
+const GUID = /^Player-(\d{1,6})-([0-9A-Fa-f]{1,16})$/;
+const DISCORD_ID = /^\d{1,25}$/;
+const VERSION = /^[0-9][0-9A-Za-z.+-]*$/;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const CAP_KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+
+/** `lower(name)-lower(realm)`, the realm without spaces and apostrophes. */
+export const characterKey = (name, realm) => {
+  const n = String(name).toLowerCase();
+  const r = String(realm ?? '').toLowerCase().replace(/[\s'’`]/g, '');
+  return r ? `${n}-${r}` : n;
+};
+
+const text = (value, max = FIELD_MAX) => {
+  if (typeof value !== 'string') return null;
+  const t = value.trim();
+  if (!t || t.length > max || CONTROL.test(t)) return null;
+  return t;
+};
+
+// { name, realm, region } -> a clean entry, or { error }.
+const parseNameRealm = (input, { realmRequired }) => {
+  if (!input || typeof input !== 'object') return { error: 'Expected a character' };
+  const name = text(input.name);
+  if (!name) return { error: 'A character needs a name of 1 to 40 characters' };
+  let realm = '';
+  if (input.realm !== undefined && input.realm !== null && input.realm !== '') {
+    realm = text(input.realm);
+    if (!realm) return { error: 'The realm must be 1 to 40 characters' };
+  } else if (realmRequired) {
+    return { error: `${name} needs a realm` };
+  }
+  const region = typeof input.region === 'string' && /^[A-Za-z]{2,4}$/.test(input.region.trim())
+    ? input.region.trim().toUpperCase()
+    : null;
+  return { value: { name, realm, region } };
+};
+
+const normalGuid = (guid) => {
+  const m = GUID.exec(String(guid ?? '').trim());
+  return m ? `Player-${m[1]}-${m[2].toUpperCase()}` : null;
+};
+
+const cleanCharacter = (c) => {
+  if (!c || typeof c !== 'object') return null;
+  const name = text(c.name);
+  if (!name) return null;
+  const realm = typeof c.realm === 'string' ? c.realm.trim().slice(0, FIELD_MAX) : '';
+  return {
+    key: characterKey(name, realm),
+    guid: normalGuid(c.guid),
+    name,
+    realm,
+    region: typeof c.region === 'string' && /^[A-Za-z]{2,4}$/.test(c.region) ? c.region.toUpperCase() : null,
+    source: c.source === 'manual' ? 'manual' : 'auto',
+    addedAt: Number.isFinite(c.addedAt) ? c.addedAt : 0,
+    addedBy: typeof c.addedBy === 'string' && DISCORD_ID.test(c.addedBy) ? c.addedBy : null,
+  };
+};
+
+const cleanOverrides = (raw) => {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw).slice(0, 80)) {
+    if (CAP_KEY.test(key) && typeof value === 'boolean') out[key] = value;
+  }
+  return out;
+};
+
+class Refused extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * @param {object} options
+ * @param {string} options.storage
+ * @param {() => number} [options.now] epoch ms
+ * @param {(change: {kind: string, discordId?: string}) => void} [options.onChange]
+ * @param {{append: (entry: object) => void}} [options.audit]
+ * @param {(discordId: string) => boolean} [options.isOnline]
+ * @param {() => {discordId: string, userName: string}[]} [options.knownUsers] everyone who has signed in
+ * @param {(discordId: string) => Promise<{owner: boolean, rolesKnown: boolean, allowed: boolean, buckets: string[]}>} [options.accessOf]
+ * @param {(req: object, key: string) => Promise<boolean>} [options.can]
+ * @param {number} [options.flushMs] longest wait before presence is written
+ */
+export const createMembers = ({
+  storage,
+  now = Date.now,
+  onChange = () => {},
+  audit = { append: () => {} },
+  isOnline = () => false,
+  knownUsers = () => [],
+  accessOf,
+  can = async () => false,
+  flushMs = 60 * 1000,
+}) => {
+  const file = path.join(storage, 'members.json');
+  /** @type {Map<string, {userName: string, appVersion: string|null, lastSeenAt: number|null, overrides: Record<string, boolean>, characters: object[]}>} */
+  const people = new Map();
+  let dirty = false;
+  let timer = null;
+  let unreadable = null;
+  let saveQueue = Promise.resolve();
+  const stats = { writes: 0 };
+
+  let loaded = null;
+  const ready = () => {
+    loaded ??= readJsonSafe(file)
+      .then(({ value }) => {
+        const raw = value?.people && typeof value.people === 'object' ? value.people : {};
+        for (const [id, p] of Object.entries(raw).slice(0, MAX_PEOPLE)) {
+          if (!DISCORD_ID.test(id) || !p || typeof p !== 'object') continue;
+          people.set(id, {
+            userName: typeof p.userName === 'string' ? p.userName.slice(0, 80) : '',
+            appVersion: typeof p.appVersion === 'string' && p.appVersion.length <= 32 && VERSION.test(p.appVersion) ? p.appVersion : null,
+            lastSeenAt: Number.isFinite(p.lastSeenAt) ? p.lastSeenAt : null,
+            overrides: cleanOverrides(p.overrides),
+            characters: (Array.isArray(p.characters) ? p.characters : []).map(cleanCharacter).filter(Boolean).slice(0, MAX_CHARACTERS),
+          });
+        }
+      })
+      .catch((error) => {
+        // Don't start from empty over a file someone could still repair, and
+        // don't write over it: this run keeps everything in memory only.
+        unreadable = error.message;
+        console.warn('[members] Could not read members.json; changes will not be saved:', error.message);
+      });
+    return loaded;
+  };
+
+  const personOf = (id, create = false) => {
+    let p = people.get(id);
+    if (!p && create && people.size < MAX_PEOPLE) {
+      p = { userName: '', appVersion: null, lastSeenAt: null, overrides: {}, characters: [] };
+      people.set(id, p);
+    }
+    return p;
+  };
+
+  // True when what was pending is on disk (or nothing was pending).
+  const write = async () => {
+    if (!dirty || unreadable) return true;
+    dirty = false;
+    const snapshot = JSON.stringify({ version: 1, people: Object.fromEntries(people) }, null, 1);
+    let ok = true;
+    saveQueue = saveQueue
+      .then(() => writeJsonSafe(file, snapshot, { backup: true }))
+      .then(() => {
+        stats.writes += 1;
+      })
+      .catch((error) => {
+        ok = false;
+        dirty = true;
+        console.warn('[members] Could not save members.json', error?.message || error);
+      });
+    await saveQueue;
+    return ok;
+  };
+
+  const schedule = () => {
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      write().catch(() => {});
+    }, flushMs);
+    timer.unref?.();
+  };
+
+  /** Write what is pending now (shutdown, or after an owner's change). */
+  const flush = async () => {
+    await ready();
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    return write();
+  };
+
+  const mustSave = async () => {
+    if (unreadable) throw new Refused('members.json could not be read, so changes are not saved. See the server log.', 503);
+    dirty = true;
+    if (!(await flush())) throw new Refused('Could not save members.json. See the server log.', 500);
+  };
+
+  const rowOf = (id, p) => ({
+    discordId: id,
+    userName: p.userName,
+    appVersion: p.appVersion,
+    lastSeenAt: p.lastSeenAt,
+    online: Boolean(isOnline(id)),
+    overrides: { ...p.overrides },
+    characters: p.characters.map((c) => ({ ...c })),
+  });
+
+  const touch = (discordId, userName, appVersion) => {
+    if (!DISCORD_ID.test(String(discordId ?? ''))) return;
+    const p = personOf(discordId, true);
+    if (!p) return;
+    let changed = p.lastSeenAt === null;
+    p.lastSeenAt = now();
+    const name = typeof userName === 'string' ? userName.trim().slice(0, 80) : '';
+    if (name && name !== p.userName) {
+      p.userName = name;
+      changed = true;
+    }
+    if (typeof appVersion === 'string' && appVersion.length <= 32 && VERSION.test(appVersion) && appVersion !== p.appVersion) {
+      p.appVersion = appVersion;
+      changed = true;
+    }
+    dirty = true;
+    schedule();
+    if (changed) onChange({ kind: 'members', discordId });
+  };
+
+  const get = (id) => {
+    const p = people.get(id);
+    return p ? rowOf(id, p) : null;
+  };
+  const all = () => [...people].map(([id, p]) => rowOf(id, p));
+  const charactersOf = (id) => (people.get(id)?.characters ?? []).map((c) => ({ ...c }));
+  const overridesOf = (id) => ({ ...(people.get(id)?.overrides ?? {}) });
+
+  /** Who has this character: a guid (`Player-…`) or a key (`name-realm`). */
+  const ownerOf = (guidOrKey) => {
+    const guid = normalGuid(guidOrKey);
+    const key = String(guidOrKey ?? '').toLowerCase();
+    for (const [id, p] of people) {
+      if (p.characters.some((c) => (guid ? c.guid === guid : c.key === key))) return id;
+    }
+    return null;
+  };
+
+  const known = (id) => people.has(id) || knownUsers().some((u) => u.discordId === id);
+  const nameOf = (id) => people.get(id)?.userName || knownUsers().find((u) => u.discordId === id)?.userName || id;
+
+  const setOverrides = async (discordId, patch) => {
+    await ready();
+    if (!DISCORD_ID.test(String(discordId))) throw new Refused('Unknown member');
+    const p = personOf(discordId, true);
+    if (!p) throw new Refused('Too many members', 503);
+    const before = { ...p.overrides };
+    for (const [key, value] of Object.entries(patch ?? {})) {
+      if (!CAP_KEY.test(key)) throw new Refused('Unknown capability');
+      if (value === null) delete p.overrides[key];
+      else if (typeof value === 'boolean') p.overrides[key] = value;
+      else throw new Refused('Overrides are true, false or null');
+    }
+    try {
+      await mustSave();
+    } catch (error) {
+      p.overrides = before;
+      throw error;
+    }
+    return { ...p.overrides };
+  };
+
+  // ---- Characters --------------------------------------------------------------
+
+  const dropOldestAuto = (p, keep) => {
+    let oldest = -1;
+    p.characters.forEach((c, i) => {
+      if (c.source === 'auto' && c !== keep && (oldest < 0 || c.addedAt < p.characters[oldest].addedAt)) oldest = i;
+    });
+    if (oldest < 0) return false;
+    p.characters.splice(oldest, 1);
+    return true;
+  };
+
+  const undoer = () => {
+    const before = new Map();
+    return {
+      snap: (pid) => {
+        const q = people.get(pid);
+        if (q && !before.has(pid)) before.set(pid, structuredClone(q.characters));
+      },
+      restore: () => before.forEach((chars, pid) => people.has(pid) && (people.get(pid).characters = chars)),
+    };
+  };
+
+  const findByGuid = (guid) => {
+    for (const [id, p] of people) {
+      const c = p.characters.find((entry) => entry.guid === guid);
+      if (c) return { id, p, c };
+    }
+    return null;
+  };
+
+  /**
+   * The app reports the character it recorded (`body` is { guid, name,
+   * realm?, region? }). Idempotent by guid. Last recorder wins over another
+   * person's `auto` link; a `manual` link is never taken.
+   * -> { linked: true, character } | { linked: false, reason }
+   */
+  const reportCharacter = async (person, body) => {
+    await ready();
+    const id = String(person?.discordId ?? '');
+    if (!DISCORD_ID.test(id)) throw new Refused('Unknown member');
+    const guid = normalGuid(body?.guid);
+    if (!guid) throw new Refused('A character guid looks like Player-1234-0ABCDEF1');
+    const parsed = parseNameRealm(body, { realmRequired: false });
+    if (parsed.error) throw new Refused(parsed.error);
+    const { name, realm, region } = parsed.value;
+    const key = characterKey(name, realm);
+    const p = personOf(id, true);
+    if (!p) throw new Refused('Too many members', 503);
+    const at = now();
+
+    // Only the people this change touches are put back if it fails.
+    const { snap, restore } = undoer();
+    snap(id);
+    const bail = (answer) => {
+      restore();
+      return answer;
+    };
+    const changedIds = new Set();
+    const audits = [];
+    let result;
+    try {
+      const hit = findByGuid(guid);
+      if (hit && hit.id !== id) {
+        if (hit.c.source === 'manual') return { linked: false, reason: 'manual' };
+        // The last recorder wins: the character moves to this person.
+        snap(hit.id);
+        hit.p.characters = hit.p.characters.filter((c) => c !== hit.c);
+        changedIds.add(hit.id);
+        audits.push({ action: 'characters.auto', target: id, detail: { guid, key: hit.c.key, from: hit.id } });
+      }
+      const mine = p.characters.find((c) => c.guid === guid) ?? null;
+      if (mine) {
+        let keep = mine;
+        if (mine.name !== name || mine.realm !== realm || (region && mine.region !== region)) {
+          // Renamed or transferred: no two entries on one person share a key.
+          const clash = p.characters.find((c) => c !== mine && c.key === key);
+          if (clash && clash.source === 'manual' && clash.guid === null) {
+            clash.guid = guid; // the hand-made entry takes the guid; the old one goes
+            p.characters = p.characters.filter((c) => c !== mine);
+            keep = clash;
+          } else if (clash && clash.source === 'manual') {
+            return bail({ linked: false, reason: 'manual' });
+          } else {
+            if (clash) p.characters = p.characters.filter((c) => c !== clash);
+            Object.assign(mine, { name, realm, key, ...(region ? { region } : {}) });
+          }
+          changedIds.add(id);
+        }
+        result = { linked: true, character: { ...keep } };
+      } else {
+        // The same name and realm on this person without a guid yet (a manual
+        // entry gets its guid, and stays manual), or another guid.
+        const same = p.characters.find((c) => c.key === key);
+        if (same && same.guid === null) {
+          same.guid = guid;
+          if (region) same.region = region;
+          changedIds.add(id);
+          result = { linked: true, character: { ...same } };
+        } else if (same && same.source === 'manual') {
+          return bail({ linked: false, reason: 'manual' });
+        } else {
+          const heldByHand = [...people].some(
+            ([pid, q]) => pid !== id && q.characters.some((c) => c.key === key && c.source === 'manual' && c.guid === null),
+          );
+          if (heldByHand) return bail({ linked: false, reason: 'manual' });
+          if (same) p.characters = p.characters.filter((c) => c !== same); // a new character with the old one's name
+          const entry = { key, guid, name, realm, region, source: 'auto', addedAt: at, addedBy: id };
+          p.characters.push(entry);
+          while (p.characters.length > MAX_CHARACTERS && dropOldestAuto(p, entry)) { /* make room */ }
+          if (p.characters.length > MAX_CHARACTERS) return bail({ linked: false, reason: 'full' });
+          changedIds.add(id);
+          result = { linked: true, character: { ...entry } };
+        }
+      }
+      if (changedIds.size) await mustSave();
+    } catch (error) {
+      restore();
+      throw error;
+    }
+    for (const entry of audits) audit.append({ at, by: id, byName: String(person.userName ?? ''), ...entry });
+    for (const changed of changedIds) onChange({ kind: 'characters', discordId: changed });
+    return result;
+  };
+
+  /**
+   * `actor` links or unlinks characters for `discordId`:
+   * body { add?: [{name, realm, region?}], remove?: [key] } -> the person's characters.
+   */
+  const setCharacters = async (actor, discordId, body) => {
+    await ready();
+    if (!DISCORD_ID.test(String(discordId))) throw new Refused('Unknown member');
+    if (!known(discordId)) throw new Refused('Unknown member');
+    const add = body?.add === undefined ? [] : body.add;
+    const remove = body?.remove === undefined ? [] : body.remove;
+    if (!Array.isArray(add) || !Array.isArray(remove)) throw new Refused('Expected { add, remove } lists');
+    if (add.length > 20 || remove.length > MAX_CHARACTERS) throw new Refused('Too many characters in one request');
+    const wanted = add.map((entry) => {
+      const parsed = parseNameRealm(entry, { realmRequired: true });
+      if (parsed.error) throw new Refused(parsed.error);
+      return parsed.value;
+    });
+    const removeKeys = remove.map((k) => {
+      if (typeof k !== 'string' || !k || k.length > 100) throw new Refused('A character key is text');
+      return k.toLowerCase();
+    });
+
+    const target = personOf(discordId, true);
+    if (!target) throw new Refused('Too many members', 503);
+    const by = String(actor?.discordId ?? '') || null;
+    const byName = String(actor?.userName ?? '');
+    const at = now();
+    // Only the people this change touches are put back if it fails.
+    const { snap, restore } = undoer();
+    snap(discordId);
+    const audits = [];
+    const changedIds = new Set([discordId]);
+    try {
+      const removed = [];
+      for (const key of removeKeys) {
+        const before = target.characters.length;
+        target.characters = target.characters.filter((c) => c.key !== key);
+        if (target.characters.length !== before) removed.push(key);
+      }
+      const added = [];
+      for (const { name, realm, region } of wanted) {
+        const key = characterKey(name, realm);
+        const mine = target.characters.find((c) => c.key === key);
+        if (mine) {
+          if (mine.source !== 'manual') {
+            mine.source = 'manual';
+            mine.addedBy = by;
+            added.push(key);
+          }
+          if (region && mine.region !== region) mine.region = region;
+          continue;
+        }
+        // Someone else already has it: an auto link moves, a manual one stays.
+        let guid = null;
+        for (const [pid, q] of people) {
+          if (pid === discordId) continue;
+          const theirs = q.characters.find((c) => c.key === key);
+          if (!theirs) continue;
+          if (theirs.source === 'manual') {
+            throw new Refused(`${name} is already linked to ${nameOf(pid)} by hand; remove it there first`);
+          }
+          guid = theirs.guid;
+          snap(pid);
+          q.characters = q.characters.filter((c) => c !== theirs);
+          changedIds.add(pid);
+          audits.push({ action: 'characters.remove', target: pid, detail: { keys: [key], movedTo: discordId } });
+        }
+        const entry = { key, guid, name, realm, region, source: 'manual', addedAt: at, addedBy: by };
+        target.characters.push(entry);
+        while (target.characters.length > MAX_CHARACTERS && dropOldestAuto(target, entry)) { /* make room */ }
+        if (target.characters.length > MAX_CHARACTERS) throw new Refused(`A person can have at most ${MAX_CHARACTERS} characters`);
+        added.push(key);
+      }
+      if (added.length) audits.push({ action: 'characters.add', target: discordId, detail: { keys: added } });
+      if (removed.length) audits.push({ action: 'characters.remove', target: discordId, detail: { keys: removed } });
+      if (audits.length) await mustSave();
+    } catch (error) {
+      restore();
+      throw error;
+    }
+    for (const entry of audits) audit.append({ at, by, byName, ...entry });
+    if (audits.length) for (const changed of changedIds) onChange({ kind: 'characters', discordId: changed });
+    return { characters: charactersOf(discordId) };
+  };
+
+  // ---- Routes ------------------------------------------------------------------
+
+  const listEveryone = async () => {
+    const byId = new Map(knownUsers().map((u) => [u.discordId, u.userName]));
+    for (const [id, p] of people) if (!byId.has(id) || p.userName) byId.set(id, p.userName || byId.get(id) || '');
+    const ids = [...byId.keys()];
+    const access = accessOf ? await mapLimit(ids, 8, (id) => accessOf(id), 8000) : [];
+    const out = [];
+    ids.forEach((id, i) => {
+      const a = access[i];
+      // Allowed in, or roles unknown right now (Discord down): listed. Left or unmapped: not.
+      if (a && a.rolesKnown && !a.owner && !a.allowed) return;
+      out.push({
+        discordId: id,
+        userName: byId.get(id) ?? '',
+        buckets: a?.rolesKnown ? a.buckets : [],
+        characters: charactersOf(id),
+      });
+    });
+    return out.sort((a, b) => a.userName.localeCompare(b.userName) || (a.discordId < b.discordId ? -1 : 1));
+  };
+
+  const refusal = (error, res, fail) => {
+    if (error instanceof Refused) return fail(res, error.status, error.message);
+    throw error;
+  };
+
+  /** `rest` is what follows /members in the path. */
+  const handle = async (req, res, rest, { readBody, json, fail }) => {
+    await ready();
+    const person = { discordId: req.cloudUserId, userName: req.cloudUserName };
+    const bodyOf = async (max) => {
+      try {
+        return await readBody(req, max);
+      } catch {
+        fail(res, 400, 'Invalid request body');
+        return undefined;
+      }
+    };
+    try {
+      if (rest.length === 0 && req.method === 'GET') {
+        return json(res, 200, { members: await listEveryone() });
+      }
+      if (rest.length === 2 && rest[0] === 'me' && rest[1] === 'characters' && req.method === 'POST') {
+        const body = await bodyOf(4 * 1024);
+        if (body === undefined) return undefined;
+        return json(res, 200, await reportCharacter(person, body));
+      }
+      if (rest.length === 2 && rest[1] === 'characters' && rest[0] !== 'me' && req.method === 'PUT') {
+        if (!(await can(req, 'charactersManage'))) return fail(res, 403, 'Your Discord role cannot link characters');
+        const body = await bodyOf(16 * 1024);
+        if (body === undefined) return undefined;
+        return json(res, 200, await setCharacters(person, rest[0], body));
+      }
+    } catch (error) {
+      return refusal(error, res, fail);
+    }
+    return fail(res, 404, 'Not found');
+  };
+
+  const close = async () => {
+    await flush();
+  };
+
+  return {
+    ready,
+    touch,
+    get,
+    all,
+    charactersOf,
+    overridesOf,
+    ownerOf,
+    reportCharacter,
+    setCharacters,
+    setOverrides,
+    flush,
+    close,
+    handle,
+    stats,
+  };
+};

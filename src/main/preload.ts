@@ -79,6 +79,7 @@ export type Channels =
   | 'pullDesk'
   | 'pullDeskUpdated'
   | 'pullDeskUploadState'
+  | 'liveEvent'
   | 'coachClipStage'
   | 'uploadFailureAction';
 
