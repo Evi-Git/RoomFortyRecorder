@@ -280,6 +280,28 @@ describe('Analyze widgets', () => {
     expect([r.perfect, r.wasted]).toEqual([1, 0]);
   });
 
+  test('cast efficiency takes the cooldown for the raider’s talent', () => {
+    // The made-up raider has talent entry 80141 (from the Kith'ix log).
+    const base = {
+      id: 'st',
+      kind: 'castEfficiency' as const,
+      spell: { name: 'Stasis' },
+    };
+    const hasIt = runWidget(p, ME, {
+      ...base,
+      cooldown: 90,
+      talentCooldowns: [{ talent: [80141], cooldown: 30 }],
+    });
+    const lacksIt = runWidget(p, ME, {
+      ...base,
+      cooldown: 90,
+      talentCooldowns: [{ talent: [1], cooldown: 30 }],
+    });
+    if (hasIt.kind !== 'castEfficiency' || lacksIt.kind !== 'castEfficiency')
+      throw new Error('kind');
+    expect([hasIt.cooldown, lacksIt.cooldown]).toEqual([30, 90]);
+  });
+
   test('cast efficiency counts other forms on the same cooldown', () => {
     const cast = (t: number, id: number, name: string) =>
       `${stamp(t)}SPELL_CAST_SUCCESS,${src},${none},${id},"${name}",0x1,${adv}`;
@@ -382,11 +404,11 @@ describe('Analyze widgets', () => {
 
   test('spec presets from WoWAnalyzer', () => {
     const pres = starterLayout(true, 1468);
-    expect(pres.some((w) => w.spell?.name === 'Stasis')).toBe(true);
+    expect(pres.some((w) => w.spell?.name === 'Essence Burst')).toBe(true);
     expect(pres[0].kind).toBe('activeTime');
     // A copy: editing it doesn't touch the preset.
     pres[0].title = 'changed';
-    expect(SPEC_PRESETS[1468][0].title).toBeUndefined();
+    expect(SPEC_PRESETS[1468][0].title).not.toBe('changed');
     // An unknown spec gets the basic three.
     expect(starterLayout(false, 1).map((w) => w.kind)).toEqual([
       'activeTime',
@@ -399,6 +421,11 @@ describe('Analyze widgets', () => {
       list.forEach((w) => {
         expect(KIND_INFO[w.kind]).toBeDefined();
         if (w.kind === 'castEfficiency') expect(w.spell?.name).toBeTruthy();
+        // Hand-picked layouts (1.9.177): every widget sits in a section, and
+        // a target is a share unless it's an average count.
+        expect(w.section).toBeTruthy();
+        if (w.target !== undefined && w.measure !== 'average')
+          expect(w.target > 0 && w.target <= 1).toBe(true);
       });
       expect(Number(spec)).toBeGreaterThan(0);
     });

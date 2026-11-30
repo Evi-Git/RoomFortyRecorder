@@ -27,7 +27,7 @@ HEALERS={65,105,256,257,264,270,1468}
 CURATED=os.path.join(os.path.dirname(os.path.abspath(__file__)),'curated')
 KINDS={'castEfficiency','cooldownWindow','procConsumption','buffUptime','resourceWaste','count','breakdown','activeTime'}
 NEEDS_SPELL={'castEfficiency','cooldownWindow','procConsumption','buffUptime'}
-ALLOWED={'id','kind','title','section','spell','cooldown','charges','ends','spells','min','goodSpells','what','power','metric','show','talent','target','optional','on','measure'}
+ALLOWED={'id','kind','title','section','spell','cooldown','charges','ends','spells','min','goodSpells','what','power','metric','show','talent','target','optional','on','measure','talentCooldowns'}
 errors=[]
 def talent_for(cls, key):
     if isinstance(key,int): return by_id.get(key)
@@ -49,7 +49,14 @@ def curated(sid, cls, generated):
             ents=talent_for(cls,tf)
             if not ents: errors.append('%d: talentFrom %r not found'%(sid,tf))
             else: e['talent']=ents
-        e.pop('source',None); e.pop('note',None)
+        for tc in e.get('talentCooldowns') or []:
+            tf2=tc.pop('talentFrom',None)
+            if tf2 is not None:
+                ents=talent_for(cls,tf2)
+                if not ents: errors.append('%d: %s talentCooldowns talentFrom %r not found'%(sid,e.get('id'),tf2))
+                else: tc['talent']=ents
+            if not tc.get('talent') or not tc.get('cooldown'): errors.append('%d: %s talentCooldowns entry needs talent and cooldown'%(sid,e.get('id')))
+                e.pop('source',None); e.pop('note',None)
         bad=set(e)-ALLOWED
         if bad: errors.append('%d: %s has unknown keys %s'%(sid,e.get('id'),sorted(bad)))
         if e.get('kind') not in KINDS: errors.append('%d: %s has unknown kind %r'%(sid,e.get('id'),e.get('kind')))

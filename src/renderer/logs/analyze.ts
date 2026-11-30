@@ -50,6 +50,10 @@ export type WidgetSpec = {
   spell?: SpellRef;
   /** castEfficiency: seconds (estimated from the casts when missing). */
   cooldown?: number;
+  /** castEfficiency: the cooldown (and charges) for raiders with one of a
+   * talent's entry IDs; the first that matches wins (presets: WoWAnalyzer's
+   * talent-dependent cooldowns). */
+  talentCooldowns?: { talent: number[]; cooldown: number; charges?: number }[];
   charges?: number;
   /** cooldownWindow: when the window ends: its buff ends, or seconds. */
   ends?: 'buff' | number;
@@ -369,13 +373,17 @@ export const runWidget = (
         )
         .map((c) => c.t);
       if (!times.length && spec.optional) return { kind: 'notTalented' };
-      let cooldown = spec.cooldown ?? 0;
+      const taken = store.units[unit].talents;
+      const byTalent = spec.talentCooldowns?.find((tc) =>
+        taken?.some(([, entry]) => tc.talent.includes(entry)),
+      );
+      let cooldown = byTalent?.cooldown ?? spec.cooldown ?? 0;
       const estimated = !cooldown;
       if (!cooldown) {
         const gaps = times.slice(1).map((t, i) => t - times[i]);
         cooldown = gaps.length ? Math.max(5, Math.min(...gaps)) : duration;
       }
-      const charges = Math.max(1, spec.charges ?? 1);
+      const charges = Math.max(1, byTalent?.charges ?? spec.charges ?? 1);
       const idle = idleTime(times, cooldown, charges, duration);
       const idleSeconds = idle.reduce((s, [a, b]) => s + b - a, 0);
       const lost = idleSeconds / cooldown;
