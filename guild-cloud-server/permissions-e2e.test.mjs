@@ -191,7 +191,7 @@ test('the role map decides who signs in and which bucket they get, and a change 
     assert.equal(table.body.version, 2);
     assert.deepEqual(Object.keys(table.body.roleMap).sort(), ['raider', 'trial']);
     // The derived buckets: Officer and Raider+ had grants, everyone else is Member.
-    assert.deepEqual(table.body.buckets.map((b) => b.id), ['officer', 'raider', 'member']);
+    assert.deepEqual(table.body.buckets.map((b) => b.id), ['officer', 'raider-plus', 'member']);
     assert.deepEqual((await call('GET', `${G}/permissions/me`, { who: alice })).body.buckets, ['member']);
 
     // Raider and Trial go in different buckets: raiders see Analysis, trials do not.

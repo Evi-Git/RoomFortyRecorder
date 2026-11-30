@@ -374,3 +374,39 @@ test('the routes: who may call what, and what /members leaves out', async () => 
   assert.equal((await call(members, A, 'GET', ['x', 'y', 'z'])).status, 404);
 });
 const D_OWNER = () => '100000000000000009';
+
+test('a failed save puts back only the people that change touched', async () => {
+  const { members, storage } = await make();
+  await members.reportCharacter(me(A), { guid: G1, name: 'Evi', realm: 'Area 52' });
+  await members.reportCharacter(me(C), { guid: G2, name: 'Cy', realm: 'Area 52' });
+  // Make the next write fail: the storage folder is replaced by a file.
+  await fsp.rm(storage, { recursive: true, force: true });
+  await fsp.writeFile(storage, 'not a folder');
+  // Someone else's list changes in memory while B's report is being saved...
+  const pending = members.reportCharacter(me(B), { guid: G1, name: 'Evi', realm: 'Area 52' });
+  await assert.rejects(pending);
+  // ...A's character is back with A, B has nothing, C is untouched.
+  assert.equal(members.ownerOf(G1), A);
+  assert.equal(members.charactersOf(B).length, 0);
+  assert.equal(members.ownerOf(G2), C);
+  await fsp.rm(storage, { force: true });
+});
+
+test('a renamed guid never leaves two entries with one key on a person', async () => {
+  const { members } = await make();
+  await members.reportCharacter(me(A), { guid: G1, name: 'Evi', realm: 'Area 52' });
+  await members.reportCharacter(me(A), { guid: G2, name: 'Eve', realm: 'Area 52' });
+  // G2 is renamed to Evi (an old Evi entry with another guid exists): one Evi.
+  const r = await members.reportCharacter(me(A), { guid: G2, name: 'Evi', realm: 'Area 52' });
+  assert.equal(r.linked, true);
+  const list = members.charactersOf(A);
+  assert.deepEqual(list.map((c) => [c.key, c.guid]), [['evi-area52', G2]]);
+  // A hand-made entry without a guid takes the renamed guid and stays manual.
+  await members.setCharacters(me(C), A, { add: [{ name: 'Zed', realm: 'Area 52' }] });
+  await members.reportCharacter(me(A), { guid: G1, name: 'Old', realm: 'Area 52' });
+  const merged = await members.reportCharacter(me(A), { guid: G1, name: 'Zed', realm: 'Area 52' });
+  assert.deepEqual([merged.linked, merged.character.source, merged.character.guid], [true, 'manual', G1]);
+  const keys = members.charactersOf(A).map((c) => c.key);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.ok(!keys.includes('old-area52'));
+});

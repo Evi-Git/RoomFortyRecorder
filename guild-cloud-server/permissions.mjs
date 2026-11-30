@@ -224,10 +224,11 @@ const dict = (entries = []) => {
 };
 const has = (object, key) => Object.hasOwn(object, key);
 
-/** A bucket id from a role name: "Raider+" -> "raider". */
+/** A bucket id from a role name: "Raider+" -> "raider-plus". */
 export const slugOf = (name) => {
   const slug = String(name ?? '')
     .toLowerCase()
+    .replace(/\+/g, ' plus ')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
@@ -494,6 +495,13 @@ export const createPermissions = ({
     loaded ??= readJsonSafe(file)
       .then(({ value }) => {
         if (value && typeof value === 'object' && !Array.isArray(value)) {
+          if (value.version === 2 && value.reset === true) {
+            // The owner pressed Reset: the same as no file, but a file, so a
+            // restart can't bring an older copy back from backups/.
+            onDisk = 'reset';
+            useModel(derive());
+            return;
+          }
           if (value.version === 2) {
             const checked = validateModel(value, caps, null);
             if (checked.error) {
@@ -584,7 +592,11 @@ export const createPermissions = ({
   const grantsOf = async (discordId) => {
     await ready();
     if (isOwner(discordId)) return everything();
-    return evaluate(grantBucketIds(await memberRoleNames(discordId)), overridesOf(discordId));
+    const roles = await memberRoleNames(discordId);
+    // Roles known and none of them lets this person in (any more): nothing,
+    // overrides and grant-only buckets included. Unknown: the member bucket.
+    if (roles != null && !signInAllowed(roles)) return evaluate([], null);
+    return evaluate(grantBucketIds(roles), overridesOf(discordId));
   };
 
   /** Can this signed-in request do `key`? Honors "view as". */
@@ -598,7 +610,7 @@ export const createPermissions = ({
     }
     if (isOwner(req?.cloudUserId)) return true;
     const discordId = req?.cloudUserId;
-    return evaluate(grantBucketIds(await memberRoleNames(discordId)), overridesOf(discordId))[key];
+    return (await grantsOf(discordId))[key];
   };
 
   /** Same, for a Discord ID without a request (web sessions, MediaMTX). */
@@ -633,6 +645,27 @@ export const createPermissions = ({
     legacy = null;
     fileMeta = { updatedAt: body.updatedAt, updatedBy: body.updatedBy };
     useModel(next);
+  };
+
+  /** One line per role map / grant-only name that matches no Discord role (names known only). */
+  const roleWarnings = (discordRoleNames) => {
+    if (!discordRoleNames?.length) return [];
+    const known = new Set(discordRoleNames.map((n) => String(n).trim().toLowerCase()));
+    const lines = [];
+    for (const role of Object.keys(model.roleMap)) {
+      if (!known.has(role)) lines.push(`[permissions] Role "${role}" in the role map matches no Discord role: people with only that role can't sign in`);
+    }
+    for (const role of Object.keys(model.grantOnly)) {
+      if (!known.has(role)) lines.push(`[permissions] Role "${role}" (grant-only) matches no Discord role`);
+    }
+    return lines;
+  };
+  let lastWarned = '';
+  const warnOnce = (lines) => {
+    const key = lines.join('\n');
+    if (key === lastWarned) return;
+    lastWarned = key;
+    for (const line of lines) console.warn(line);
   };
 
   const rowOf = (m, roles) => {
@@ -756,7 +789,9 @@ export const createPermissions = ({
 
     if (first === 'sign-out' && req.method === 'POST') {
       if (!signOutMember) return fail(res, 404, 'Not found');
-      const body = await readBody(req, 4 * 1024);
+      const read = await safeBody(req, res, readBody, fail, 4 * 1024);
+      if (!read) return undefined;
+      const body = read.body;
       const discordId = typeof body?.discordId === 'string' ? body.discordId : '';
       if (isOwner(discordId)) return fail(res, 400, "The owner can't be signed out here.");
       if (!discordId || !(await signOutMember(discordId))) {
@@ -774,6 +809,7 @@ export const createPermissions = ({
     } catch (error) {
       roleError = error.message;
     }
+    const discordNames = roleList.map((r) => String(r.name).trim().toLowerCase());
     // The owner's own role (named like them, e.g. "Evi") isn't a role to map:
     // the owner already has everything.
     const personal = String(req.cloudUserName ?? '').trim().toLowerCase();
@@ -793,7 +829,8 @@ export const createPermissions = ({
       grantOnly: model.grantOnly,
       roles: roleList,
       roleError,
-      customized: onDisk !== null,
+      roleWarnings: roleWarnings(discordNames),
+      customized: onDisk === 'v1' || onDisk === 'v2',
       updatedAt: fileMeta.updatedAt,
       updatedBy: fileMeta.updatedBy,
     });
@@ -802,7 +839,9 @@ export const createPermissions = ({
       // Until the owner saves, the names and ranks come from Discord as soon
       // as we can see it (the access derived stays the same).
       if (onDisk !== 'v2' && roleList.length) useModel(derive(roleList));
-      return json(res, 200, describe());
+      const answer = describe();
+      warnOnce(answer.roleWarnings);
+      return json(res, 200, answer);
     }
 
     if (!first && req.method === 'PUT') {
@@ -810,6 +849,15 @@ export const createPermissions = ({
       if (!read) return undefined;
       const checked = validateModel(read.body, caps, model);
       if (checked.error) return fail(res, 400, checked.error);
+      // Discord's list is known and none of the roles that sign in are on it
+      // (renamed or deleted): saving would lock everyone but the owner out.
+      if (discordNames.length && !Object.keys(checked.model.roleMap).some((role) => discordNames.includes(role))) {
+        return fail(
+          res,
+          400,
+          'None of the roles that can sign in exist in Discord any more. Check their names (a renamed or deleted role locks its people out).',
+        );
+      }
       await writeModel(checked.model, { by: req.cloudUserName || req.cloudUserId });
       audited(req, {
         action: 'permissions.save',
@@ -820,8 +868,14 @@ export const createPermissions = ({
     }
 
     if (first === 'reset' && req.method === 'POST') {
-      await fsp.rm(file, { force: true });
-      onDisk = null;
+      // A marker file, not a delete: with no file the next start would put
+      // the newest backup (an old role map) back. permissions.v1.json stays.
+      await writeJsonSafe(
+        file,
+        JSON.stringify({ version: 2, reset: true, updatedAt: Date.now(), updatedBy: req.cloudUserName || req.cloudUserId }, null, 1),
+        { backup: true },
+      );
+      onDisk = 'reset';
       legacy = null;
       fileMeta = { updatedAt: null, updatedBy: null };
       useModel(derive(roleList));
@@ -846,5 +900,6 @@ export const createPermissions = ({
     bucketsOf,
     grantsOf,
     accessOf,
+    roleWarnings,
   };
 };
