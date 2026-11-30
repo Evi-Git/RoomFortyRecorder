@@ -256,6 +256,7 @@ const buffSpans = (store: PullStore, unit: number, ref?: SpellRef) =>
       end: Math.min(a.end, store.duration),
       bumps: a.bumps ?? 0,
       dst: a.dst,
+      src: a.src,
       spell: a.spell,
     }));
 
@@ -466,9 +467,11 @@ export const runWidget = (
       // A cooldown logged only as its buff (Doom Winds): the buff opens it.
       if (!opens.length)
         opens = spans
-          .filter((s) => s.dst === unit)
+          // Their own buff on them (not a same-named one from someone else).
+          .filter((s) => s.dst === unit && s.src === unit)
           .map((s) => ({ t: s.start, spell: store.spells[s.spell] }))
-          .filter((o): o is { t: number; spell: Spell } => Boolean(o.spell));
+          .filter((o): o is { t: number; spell: Spell } => Boolean(o.spell))
+          .sort((a, b) => a.t - b.t);
       const min = Math.max(1, spec.min ?? 1);
       const windows = opens.map((o, i) => {
         let end: number;
@@ -603,9 +606,12 @@ export const runWidget = (
           const steps = (doses.get(s.spell) ?? []).filter(
             (d) => d.t >= s.start && d.t <= s.end,
           );
+          // Still up when the pull ended: not spent, not wasted either.
+          const open = s.end >= duration - 0.05;
           if (!steps.length) {
             // One proc: spent if a cast came right when it fell off.
-            add(s.start, usedAt(s.end, s.start));
+            const by = usedAt(s.end, s.start);
+            if (by || !open) add(s.start, by);
             // A refresh while it was up overwrote a proc.
             for (let b = 0; b < s.bumps; b += 1)
               procs.push({ at: s.start, grade: 'wasted' });
@@ -633,7 +639,8 @@ export const runWidget = (
           // left (Obliterate takes all of Killing Machine); else they ran out.
           const last = usedAt(s.end, s.start);
           if (have > 0 && last) pending.forEach((at) => add(at, last));
-          else pending.forEach((at) => procs.push({ at, grade: 'wasted' }));
+          else if (!open)
+            pending.forEach((at) => procs.push({ at, grade: 'wasted' }));
           // Refreshes that didn't add a stack: a proc at the cap, lost.
           for (let b = 0; b < Math.max(0, s.bumps - laterDoses); b += 1)
             procs.push({ at: s.start, grade: 'wasted' });

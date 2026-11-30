@@ -1317,8 +1317,18 @@ const AnalyzeView = ({
                 .slice(0, i)
                 .filter((_, j) => results[j].kind !== 'notTalented')
                 .pop();
+              // A widget with no section after sectioned ones (added by the
+              // user to a preset) goes under "Other".
+              const section =
+                w.section ?? (prev?.section ? 'Other' : undefined);
+              const prevSection = prev
+                ? (prev.section ??
+                  (list.slice(0, list.indexOf(prev)).some((x) => x.section)
+                    ? 'Other'
+                    : undefined))
+                : undefined;
               const heading =
-                w.section && w.section !== prev?.section ? w.section : null;
+                section && section !== prevSection ? section : null;
               const wide =
                 (w.kind === 'cooldownWindow' &&
                   (w.show ?? 'table') === 'table') ||
