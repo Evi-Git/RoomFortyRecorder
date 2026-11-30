@@ -18,7 +18,7 @@ export type LiveEvent = { event: string; data: unknown; id?: string | null };
 type Listener = (event: LiveEvent) => void;
 
 const ipc = window.electron.ipcRenderer;
-const CHANNEL = 'liveEvent' as Parameters<typeof ipc.on>[0];
+const CHANNEL = 'liveEvent';
 
 const listeners = new Set<Listener>();
 let detach: (() => void) | undefined;
