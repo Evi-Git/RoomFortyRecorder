@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.178] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps. Nobody's access changes on update: your current permission table (or the `.env` role lists) becomes ranks automatically, and nothing is saved until you press Save. Includes 1.9.177 if that draft wasn't published.
+### Added
+- **Ranks and per-person permissions.** Permissions now belong to ranks (such as Trial, Raider, Officer). Each Discord role either lets its members sign in with a rank, adds a rank to people who can already sign in, or does nothing. When someone's Discord role changes, their rank follows. You can still allow or deny any single permission for one person.
+- **The Admin page has Members, Ranks & permissions and Activity tabs.**
+  - Members shows who is online, each person's app version (with an "Out of date" flag), when they were last seen and their characters. Open a person to allow or deny single permissions, link or unlink their characters, or sign them out.
+  - Ranks & permissions is a ranks × permissions grid (add, rename, reorder, delete) with each Discord role's choice, a warning when a change would take access away from people signed in, and Reset.
+  - Activity shows who changed what (kept 13 months).
+  - "View as" now picks a rank.
+- **Live connection to the guild server.** Each signed-in app keeps one light connection open, so permission changes reach that person's app within a second or two and the Members list updates as people come and go. If the connection drops, the app reconnects and catches up.
+- **Characters are linked to people.** After a pull is sent, the app tells the guild server which character you played; officers can link characters by hand.
+- **New permissions for the coming cooldown planner:** See cooldown plans, Edit their own plan rows (everyone by default), Edit everyone's plan rows and Link characters to people (officers by default).
+- **The guild server can hold shared, live-edited documents** (the groundwork for the cooldown planner).
+### Changed
+- **Someone with no role that can sign in has no access at all**, including per-person permissions, the recruiting web page and watching live streams.
+- **The server warns when a Discord role in the sign-in list no longer exists** (renamed or deleted), and won't save a list where none of them do.
+- **Reset to defaults lasts across a server restart.**
+- **Signing someone out closes their live connection at once**, also from the server's admin revoke routes.
+
 ## [1.9.177] - Unreleased
 No guild server update needed. Includes 1.9.176 (never published).
 ### Added
