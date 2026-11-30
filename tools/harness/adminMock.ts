@@ -331,11 +331,7 @@ const AUDIT = (): Record<string, unknown>[] => [
     byName: 'Puzzlebox',
     action: 'characters.auto',
     target: 'd2',
-    detail: {
-      name: 'Puzzlebox',
-      realm: "Zul'jin",
-      guid: 'Player-1234-0ABCDEF',
-    },
+    detail: { guid: 'Player-1234-0ABCDEF', key: 'puzzlebox-zuljin', from: 'd7' },
   },
   { at: now - 3 * HOUR, by: 'd1', byName: 'Evi', action: 'permissions.save', detail: { buckets: 4, roles: 4 } },
   {
