@@ -7,7 +7,8 @@
  * Kinds:
  *   castEfficiency   casts vs possible, from the cooldown (and charges)
  *   cooldownWindow   what was cast while a cooldown (or its buff) was up
- *   procConsumption  a proc buff spent on the right spell, other, or wasted
+ *   procConsumption  a proc buff spent on the right spell, other, or wasted;
+ *                    one proc per stack when it stacks (1.9.177)
  *   buffUptime       % up and its windows (and casts made inside them); a
  *                    buff on the raider, (on: 'enemies') a debuff the
  *                    raider keeps on enemies, or (on: 'allies') a buff they
@@ -53,7 +54,8 @@ export type WidgetSpec = {
   /** cooldownWindow: when the window ends: its buff ends, or seconds. */
   ends?: 'buff' | number;
   /** cooldownWindow: good casts inside; count: what to count;
-   * buffUptime: casts that should land inside; procConsumption: best use. */
+   * buffUptime: casts that should land inside; procConsumption: best use;
+   * castEfficiency: other forms sharing the cooldown (Death Sweep). */
   spells?: SpellRef[];
   /** cooldownWindow: how many good casts make it good (default 1). */
   min?: number;
@@ -199,6 +201,7 @@ const buffSpans = (store: PullStore, unit: number, ref?: SpellRef) =>
       end: Math.min(a.end, store.duration),
       bumps: a.bumps ?? 0,
       dst: a.dst,
+      spell: a.spell,
     }));
 
 const merge = (spans: [number, number][]) => {
@@ -342,8 +345,13 @@ export const runWidget = (
   switch (spec.kind) {
     case 'castEfficiency': {
       if (!spec.spell) return { kind: 'empty', reason: 'Pick a spell.' };
+      // spells: other forms on the same cooldown (Death Sweep for Blade
+      // Dance, Crushing Blow for Raging Blow).
       const times = casts()
-        .filter((c) => matches(spec.spell, c.spell))
+        .filter(
+          (c) =>
+            matches(spec.spell, c.spell) || matchesAny(spec.spells, c.spell),
+        )
         .map((c) => c.t);
       if (!times.length && spec.optional) return { kind: 'notTalented' };
       let cooldown = spec.cooldown ?? 0;
@@ -417,35 +425,99 @@ export const runWidget = (
     case 'procConsumption': {
       if (!spec.spell)
         return { kind: 'empty', reason: 'Pick the proc (a buff).' };
-      const all = casts();
+      // Spending counts the start of a cast too: channels and cast-time
+      // spells take the buff when they begin.
+      const uses: { t: number; spell: Spell }[] = [];
+      for (let i = 0; i < store.n; i += 1) {
+        const k = store.k[i];
+        if (
+          (k === K.CAST || k === K.BEGIN) &&
+          store.s[i] === unit &&
+          !(store.f[i] & F.PROC)
+        ) {
+          const spell = store.spells[store.sp[i]];
+          if (spell) uses.push({ t: store.t[i], spell });
+        }
+      }
+      // Of the casts right then, the best use wins (two can share a moment).
+      const usedAt = (t: number, from: number) => {
+        const near = uses.filter(
+          (c) => c.t >= t - 0.4 && c.t <= t + 0.4 && c.t >= from - 0.05,
+        );
+        return (
+          near.find((c) => matchesAny(spec.spells, c.spell)) ??
+          near.find((c) => matchesAny(spec.goodSpells, c.spell)) ??
+          near[0]
+        );
+      };
+      const gradeOf = (used?: { spell: Spell }) => {
+        if (used && matchesAny(spec.spells, used.spell)) return 'perfect';
+        if (
+          used &&
+          (matchesAny(spec.goodSpells, used.spell) ||
+            (!spec.spells?.length && !spec.goodSpells?.length))
+        )
+          return 'good';
+        return 'wasted';
+      };
       const procs: {
         at: number;
         grade: 'perfect' | 'good' | 'wasted';
         by?: string;
       }[] = [];
+      const add = (at: number, used?: { spell: Spell }) => {
+        const grade = gradeOf(used);
+        procs.push({
+          at,
+          grade,
+          by: grade === 'wasted' ? undefined : used?.spell.name,
+        });
+      };
+      // Stack changes of this buff on them (1.9.177): a buff that stacks
+      // (Killing Machine, Clearcasting, Demonic Core) is one proc per stack.
+      const doses = new Map<number, { t: number; n: number }[]>();
+      for (let i = 0; i < store.n; i += 1) {
+        if (store.k[i] !== K.DOSE || store.d[i] !== unit) continue;
+        const sp = store.sp[i];
+        if (!matches(spec.spell, store.spells[sp])) continue;
+        const list = doses.get(sp) ?? [];
+        list.push({ t: store.t[i], n: store.x[i] });
+        doses.set(sp, list);
+      }
       buffSpans(store, unit, spec.spell)
         .filter((s) => s.dst === unit)
         .forEach((s) => {
-          // Spent: a cast right when it fell off.
-          const used = all.find(
-            (c) => c.t >= s.end - 0.4 && c.t <= s.end + 0.4 && c.t >= s.start,
+          const steps = (doses.get(s.spell) ?? []).filter(
+            (d) => d.t >= s.start && d.t <= s.end,
           );
-          let grade: 'perfect' | 'good' | 'wasted' = 'wasted';
-          if (used && matchesAny(spec.spells, used.spell)) grade = 'perfect';
-          else if (
-            used &&
-            (matchesAny(spec.goodSpells, used.spell) ||
-              (!spec.spells?.length && !spec.goodSpells?.length))
-          )
-            grade = 'good';
-
-          procs.push({
-            at: s.start,
-            grade,
-            by: grade === 'wasted' ? undefined : used?.spell.name,
+          if (!steps.length) {
+            // One proc: spent if a cast came right when it fell off.
+            add(s.start, usedAt(s.end, s.start));
+            // A refresh while it was up overwrote a proc.
+            for (let b = 0; b < s.bumps; b += 1)
+              procs.push({ at: s.start, grade: 'wasted' });
+            return;
+          }
+          // Stacks: each one gained is a proc; each one lost with a cast
+          // right then was spent; what's left when it ends ran out.
+          let have = 1;
+          let gained = 0;
+          const pending: number[] = [s.start];
+          steps.forEach((d) => {
+            if (d.n > have) {
+              for (let g = have; g < d.n; g += 1) pending.push(d.t);
+              gained += d.n - have;
+            } else if (d.n < have) {
+              for (let l = d.n; l < have; l += 1)
+                add(pending.shift() ?? d.t, usedAt(d.t, s.start));
+            }
+            have = d.n;
           });
-          // A refresh while it was up overwrote a proc.
-          for (let b = 0; b < s.bumps; b += 1)
+          // The last stack: spent if a cast came as it fell off.
+          if (have > 0) add(pending.shift() ?? s.end, usedAt(s.end, s.start));
+          pending.forEach((at) => procs.push({ at, grade: 'wasted' }));
+          // Refreshes that didn't add a stack: a proc at the cap, lost.
+          for (let b = 0; b < Math.max(0, s.bumps - gained); b += 1)
             procs.push({ at: s.start, grade: 'wasted' });
         });
       procs.sort((a, b) => a.at - b.at);

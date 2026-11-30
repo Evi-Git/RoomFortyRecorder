@@ -213,6 +213,72 @@ describe('Analyze widgets', () => {
     );
   });
 
+  test('proc consumption counts each stack of a stacking proc', () => {
+    const km = (t: number, type: string, extra = '') =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},51124,"Killing Machine",0x1,BUFF${extra}`;
+    const hit = (t: number, id: number, name: string) =>
+      `${stamp(t)}SPELL_CAST_SUCCESS,${src},${none},${id},"${name}",0x1,${adv}`;
+    const q = pull(251, [
+      km(10, 'APPLIED'),
+      km(12, 'APPLIED_DOSE', ',2'),
+      // A third proc at the cap of 2: lost.
+      km(13, 'REFRESH'),
+      hit(14, 49020, 'Obliterate'),
+      km(14, 'REMOVED_DOSE', ',1'),
+      // The last one runs out.
+      km(20, 'REMOVED'),
+      // A one-stack proc spent on Frost Strike.
+      km(40, 'APPLIED'),
+      hit(41, 49143, 'Frost Strike'),
+      km(41, 'REMOVED'),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'km',
+      kind: 'procConsumption',
+      spell: { name: 'Killing Machine' },
+      spells: [{ name: 'Obliterate' }],
+      goodSpells: [{ name: 'Frost Strike' }],
+    });
+    if (r.kind !== 'procConsumption') throw new Error(r.kind);
+    expect([r.perfect, r.good, r.wasted]).toEqual([1, 1, 2]);
+  });
+
+  test('proc spent by a channel counts the cast start', () => {
+    const q = pull(256, [
+      `${stamp(40)}SPELL_AURA_APPLIED,${src},${src},198068,"Power of the Dark Side",0x20,BUFF`,
+      `${stamp(45)}SPELL_CAST_START,${src},${none},47540,"Penance",0x2`,
+      `${stamp(45)}SPELL_AURA_REMOVED,${src},${src},198068,"Power of the Dark Side",0x20,BUFF`,
+      `${stamp(47)}SPELL_CAST_SUCCESS,${src},${none},47540,"Penance",0x2,${adv}`,
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'potds',
+      kind: 'procConsumption',
+      spell: { name: 'Power of the Dark Side' },
+      spells: [{ name: 'Penance' }],
+    });
+    if (r.kind !== 'procConsumption') throw new Error(r.kind);
+    expect([r.perfect, r.wasted]).toEqual([1, 0]);
+  });
+
+  test('cast efficiency counts other forms on the same cooldown', () => {
+    const cast = (t: number, id: number, name: string) =>
+      `${stamp(t)}SPELL_CAST_SUCCESS,${src},${none},${id},"${name}",0x1,${adv}`;
+    const q = pull(577, [
+      cast(10, 188499, 'Blade Dance'),
+      cast(20, 210152, 'Death Sweep'),
+      cast(30, 188499, 'Blade Dance'),
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'bd',
+      kind: 'castEfficiency',
+      spell: { name: 'Blade Dance', id: 188499 },
+      spells: [{ name: 'Death Sweep', id: 210152 }],
+      cooldown: 10,
+    });
+    if (r.kind !== 'castEfficiency') throw new Error(r.kind);
+    expect(r.casts).toEqual([10, 20, 30]);
+  });
+
   test('buff uptime on anyone: their HoT on others and themselves', () => {
     const tank = `Player-61-0TANK0001,"Tank-Zul'jin-US",0x514,0x0`;
     const hot = (t: number, type: string, who: string, on: string) =>
