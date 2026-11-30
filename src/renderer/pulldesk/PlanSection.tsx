@@ -11,25 +11,9 @@ import {
 } from './constants';
 import { RowChevron, SummaryRow } from './SectionParts';
 import { lines, nameColor, roleOf, signed } from './format';
-import { ipc } from './api';
+import PlanSpellName from './PlanSpellName';
 import type { FindVideo, PlanStatus, Report, WatchVideo } from './types';
 import { WatchButton } from './WatchButtons';
-
-const renderSpell = (item: Report['plan']['items'][number]) =>
-  item.spellName || (
-    <button
-      type="button"
-      className="underline decoration-dotted"
-      title="Nobody cast this spell in the pull, so its name isn't in the log. Open it on Wowhead."
-      onClick={() =>
-        ipc.sendMessage('openURL', [
-          `https://www.wowhead.com/spell=${item.spellId}`,
-        ])
-      }
-    >
-      Spell {item.spellId}
-    </button>
-  );
 
 // Status plus the signed offset from the assigned time.
 const renderPlanStatus = (item: Report['plan']['items'][number]) => {
@@ -170,7 +154,12 @@ const PlanPlayers = (props: PlanProps & { summary: ReactNode }) => {
                     <span className={`w-40 shrink-0 ${TIME_CELL}`}>
                       {formatDuration(item.t)}
                     </span>
-                    <span className="w-56 truncate">{renderSpell(item)}</span>
+                    <span className="w-56 truncate">
+                      <PlanSpellName
+                        spellId={item.spellId}
+                        spellName={item.spellName}
+                      />
+                    </span>
                     <span className="flex-1">{renderPlanStatus(item)}</span>
                     <span className="shrink-0 text-right">
                       {item.status !== 'ontime' && item.status !== 'dead' && (

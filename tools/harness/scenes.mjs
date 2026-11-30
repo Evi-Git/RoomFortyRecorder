@@ -143,7 +143,7 @@ const dashFixture = (rich = false) => {
       phaseSkipped: 0,
       unmatched: 0,
       noteEncounterId: 3182,
-      summary: { ontime: 3, late: 1, early: 0, missed: 2, dead: 0 },
+      summary: { ontime: 3, late: 1, early: 0, missed: 3, dead: 0 },
       items: [
         {
           t: 60,
@@ -178,6 +178,16 @@ const dashFixture = (rich = false) => {
           status: 'missed',
           delta: null,
           nearest: 14,
+        },
+        {
+          // Nobody cast it, so the log has no name: the app looks it up.
+          t: 230,
+          name: 'Azraelus',
+          spellId: 198103,
+          spellName: null,
+          status: 'missed',
+          delta: null,
+          nearest: null,
         },
       ],
     };
@@ -520,6 +530,12 @@ export const scenes = [
       await t.settle(600);
       if (tab === 'Defensives') {
         await t.page.getByText('Smoggw', { exact: true }).last().click();
+        await t.settle(300);
+      }
+      if (tab === 'Cooldown plan') {
+        // Azraelus's assignments include a spell nobody cast (named by lookup).
+        await t.page.getByText('Azraelus', { exact: true }).last().click();
+        await t.text('Earth Elemental');
         await t.settle(300);
       }
     },
