@@ -34,6 +34,7 @@ export const DENIED = {
   analysisEdit: 'Your Discord role cannot edit the pull desk',
   watcherManage: 'Only officers can change the guild watcher',
   clipChannels: 'Your Discord role cannot edit personal channels',
+  charactersManage: 'Your Discord role cannot link characters',
   owner: 'Only the owner can do that',
   ownerAlways: 'Only the owner can change permissions',
 };
@@ -96,6 +97,10 @@ export const ROUTES = [
   { method: 'GET', path: '/api/guild/:guild/permissions/members', access: 'ownerAlways', note: 'permissions.mjs ignores "view as", so the owner can always switch back.' },
   { method: 'POST', path: '/api/guild/:guild/permissions/sign-out', access: 'ownerAlways', note: 'permissions.mjs ignores "view as", so the owner can always switch back.' },
   { method: 'POST', path: '/api/guild/:guild/permissions/reset', access: 'ownerAlways', note: 'permissions.mjs ignores "view as", so the owner can always switch back.' },
+  { method: 'PUT', path: '/api/guild/:guild/permissions/members/:discordId/overrides', access: 'ownerAlways', note: 'One person\'s allow/deny overrides (members.json). permissions.mjs ignores "view as", so the owner can always switch back.' },
+  { method: 'GET', path: '/api/guild/:guild/members', access: 'member', note: 'Who is who: names, buckets and linked characters only. Overrides, app versions and presence are owner-only (/permissions/members).' },
+  { method: 'POST', path: '/api/guild/:guild/members/me/characters', access: 'member', note: 'The app reports the character it recorded; always the caller\'s own link (members.mjs).' },
+  { method: 'PUT', path: '/api/guild/:guild/members/:discordId/characters', access: 'charactersManage', note: 'Link or unlink characters for anyone (members.mjs checks charactersManage itself too).' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/claim', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/backfill', access: 'member' },

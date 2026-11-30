@@ -19,6 +19,7 @@ import { createCoach } from './coach.mjs';
 import { createWatcher } from './watcher.mjs';
 import { createRecruit, SESSION_COOKIE } from './recruit.mjs';
 import { createPermissions, unmatchedRoleWarnings } from './permissions.mjs';
+import { createMembers } from './members.mjs';
 import { matchRoute, deniedMessage } from './routes.mjs';
 import { createBugReport } from './bug-report.mjs';
 import {
@@ -292,7 +293,7 @@ const fail = (res, status, message) => json(res, status, { error: message });
 
 const withCors = (headers = {}) => ({
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-View-As-Role',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-View-As-Role, X-App-Version',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   ...headers,
 });
@@ -333,14 +334,17 @@ const sessionsRevoked = (discordId, info) =>
   );
 
 // Roles are otherwise only checked at sign-in and sessions last 30 days.
-// memberRoleNames is cached for 5 minutes.
+// memberRoleNames is cached for 5 minutes. Who may sign in is the role map
+// (permissions.mjs); until the owner saves one it is
+// GUILD_CLOUD_DISCORD_ALLOWED_ROLES, and a change applies on the next request.
 const rolesStillAllowed = async (discordId) => {
-  if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID || DISCORD_ALLOWED_ROLES.length === 0) return { ok: true };
+  if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID) return { ok: true };
+  await permissions.ready();
   const owner = permissions.isOwner(discordId);
   return roleRecheck({
     isOwner: owner,
     roleNames: owner ? null : await memberRoleNames(discordId),
-    allowedRoles: DISCORD_ALLOWED_ROLES,
+    allowedRoles: permissions.signInRoles(),
   });
 };
 
@@ -369,6 +373,8 @@ const authorized = async (req, res) => {
 
   req.cloudUserName = session.userName;
   req.cloudUserId = session.discordId;
+  const appVersion = req.headers['x-app-version'];
+  members.touch(session.discordId, session.userName, typeof appVersion === 'string' ? appVersion : null);
   return true;
 };
 
@@ -488,12 +494,27 @@ const memberRoleNames = async (discordId) => {
   return lookup;
 };
 
-// [RoomFortyRecorder] Who can do what, per Discord role (Admin page in the
-// app). See permissions.mjs. Defaults to the .env role lists.
+// [RoomFortyRecorder] The people (characters, per-person overrides, app
+// version, last seen). See members.mjs. It needs permissions for its routes,
+// and permissions needs its overrides: each reaches the other when called.
+const members = createMembers({
+  storage: STORAGE,
+  knownUsers: () =>
+    Object.entries(state.knownUsers).map(([discordId, info]) => ({ discordId, userName: info.userName })),
+  accessOf: (discordId) => permissions.accessOf(discordId),
+  can: (req, key) => permissions.can(req, key),
+});
+
+// [RoomFortyRecorder] Who can do what: Discord roles sign people in and put
+// them in buckets (Admin page in the app). See permissions.mjs. Until the
+// owner saves, the buckets are derived from the .env role lists.
 const permissions = createPermissions({
   storage: STORAGE,
   env: process.env,
   memberRoleNames,
+  overridesOf: members.overridesOf,
+  setOverrides: members.setOverrides,
+  memberExtras: (discordId) => members.get(discordId) ?? {},
   listMembers: () => ({
     now: Math.floor(Date.now() / 1000),
     members: Object.entries(state.knownUsers).map(([discordId, info]) => ({
@@ -810,11 +831,14 @@ const handleDiscordAuth = async (req, res, url, parts) => {
             ])
           : [],
       );
+      // The role map decides (permissions.mjs); the owner always gets in.
+      await permissions.ready();
       const hasAllowedRole =
-        Array.isArray(member.roles) &&
-        member.roles.some((roleId) =>
-          DISCORD_ALLOWED_ROLES.includes(roleNames.get(roleId)),
-        );
+        permissions.isOwner(user.id) ||
+        (Array.isArray(member.roles) &&
+          permissions.signInAllowed(
+            member.roles.map((roleId) => roleNames.get(roleId)).filter(Boolean),
+          ));
       if (!hasAllowedRole) {
         if (pending.web) return webError('Your Discord account does not have a Room Forty role.');
         return redirect(
@@ -1724,6 +1748,10 @@ const handleApi = async (req, res, url, parts) => {
     return permissions.handle(req, res, parts.slice(4), { readBody, json, fail });
   }
 
+  if (parts[3] === 'members') {
+    return members.handle(req, res, parts.slice(4), { readBody, json, fail });
+  }
+
   if (parts[3] === 'pulldesk' && parts[4] === 'watcher') {
     return watcher.handle(req, res, parts.slice(5), url);
   }
@@ -2423,6 +2451,10 @@ const main = async () => {
   if (shortSecret) console.warn(`[guild-cloud] ${shortSecret}`);
   logUnhandledRejections();
   await loadState();
+  // Presence (last seen, app version) is written by a timer at most once a
+  // minute; there is no shutdown hook in this server, so a stop loses at most
+  // that last minute of it. Overrides and characters are written at once.
+  await members.ready();
   await classifyOldLinks();
   await pullDesk.ready();
   const server = http.createServer((req, res) => {
