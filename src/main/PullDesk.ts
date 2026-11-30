@@ -35,6 +35,7 @@ import { PullUploadState, RendererVideo } from './types';
 import { send } from './main';
 import LiveEvents from './LiveEvents';
 import { createSelfReporter } from './selfReport';
+import { permissionsBody } from './permissionsBody';
 import { cloudService } from './cloudService';
 
 /**
@@ -237,6 +238,8 @@ export type PullDeskRequest =
       action: 'setPermissions';
       buckets: unknown[];
       roleMap: Record<string, string>;
+      // { [discord role name, lower case]: bucket id }; left out = unchanged.
+      grantOnly?: Record<string, string>;
     }
   | { action: 'resetPermissions' }
   // The value is a bucket id (the name `role` is kept for compatibility).
@@ -1596,12 +1599,9 @@ export default class PullDesk {
           { area: 'permissions' },
         );
       case 'setPermissions':
-        return client.pullDeskRequest(
-          'put',
-          '',
-          { buckets: request.buckets, roleMap: request.roleMap },
-          { area: 'permissions' },
-        );
+        return client.pullDeskRequest('put', '', permissionsBody(request), {
+          area: 'permissions',
+        });
       case 'setMemberOverrides':
         return client.pullDeskRequest(
           'put',

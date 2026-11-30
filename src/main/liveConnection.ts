@@ -110,6 +110,9 @@ export const createLiveConnection = (
   let failureStreak = 0;
   let lastFailure = '';
   let loggedNoRoute = false;
+  // Opened at least once since start-up or the last stop(): a later open is a
+  // re-connect, and the server doesn't replay what was missed in the gap.
+  let hasOpened = false;
 
   const setStatus = (state: LiveState, connectionId: string | null = null) => {
     if (status.state === state && status.connectionId === connectionId) return;
@@ -184,6 +187,15 @@ export const createLiveConnection = (
             ? body.connectionId
             : null;
         setStatus('open', id);
+        if (hasOpened) {
+          // After the `open` status, so pages refetch over a live stream.
+          try {
+            onEvent({ event: 'resync', data: {}, id: null });
+          } catch (error) {
+            log(`[LiveEvents] Event handler failed: ${String(error)}`);
+          }
+        }
+        hasOpened = true;
         if (!stableTimer) {
           stableTimer = setTimeout(() => {
             stableTimer = null;
@@ -283,6 +295,7 @@ export const createLiveConnection = (
       drop();
       lastEventId = null;
       serverRetryMs = null;
+      hasOpened = false;
       setStatus('off');
     },
     reconnectNow() {

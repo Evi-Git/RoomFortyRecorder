@@ -292,4 +292,31 @@ describe('createLiveConnection', () => {
     t.conn.start();
     expect(t.calls).toHaveLength(1);
   });
+
+  it('sends resync after a re-connect, not after the first open', () => {
+    const t = setup();
+    t.conn.start();
+    t.hello();
+    expect(t.events.filter((e) => e.event === 'resync')).toHaveLength(0);
+    t.last().h.onEnd();
+    jest.advanceTimersByTime(60_000);
+    t.hello(t.last(), 'c2');
+    expect(t.conn.status()).toMatchObject({
+      state: 'open',
+      connectionId: 'c2',
+    });
+    expect(t.events).toEqual([{ event: 'resync', data: {}, id: null }]);
+    // The open status came first.
+    expect(t.statuses[t.statuses.length - 1].state).toBe('open');
+  });
+
+  it('a fresh start after stop() is a first open again', () => {
+    const t = setup();
+    t.conn.start();
+    t.hello();
+    t.conn.stop();
+    t.conn.start();
+    t.hello();
+    expect(t.events).toHaveLength(0);
+  });
 });
