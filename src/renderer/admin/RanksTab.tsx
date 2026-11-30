@@ -497,7 +497,7 @@ const Editor = ({
                 )}
               </span>
               <SimpleSelect
-                className="w-48"
+                className="w-64"
                 aria-label={`Rank for ${r.name}`}
                 value={roleChoice(r.lower)}
                 onChange={(v) => setRole(r.lower, v)}
