@@ -59,7 +59,7 @@
       "id": "ce-61295",
       "kind": "castEfficiency",
       "section": "Core Spells and Buffs",
-      "title": "Riptide casts",
+      "title": "Riptide",
       "spell": {
         "name": "Riptide",
         "id": 61295
@@ -73,7 +73,7 @@
       "id": "ce-1221348",
       "kind": "castEfficiency",
       "section": "Core Spells and Buffs",
-      "title": "Surging Totem casts",
+      "title": "Surging Totem",
       "spell": {
         "name": "Surging Totem",
         "id": 444995
@@ -87,7 +87,7 @@
       "id": "ce-73685",
       "kind": "castEfficiency",
       "section": "Core Spells and Buffs",
-      "title": "Unleash Life casts",
+      "title": "Unleash Life",
       "spell": {
         "name": "Unleash Life",
         "id": 73685
@@ -101,7 +101,7 @@
       "id": "ce-114052",
       "kind": "castEfficiency",
       "section": "Healing Cooldowns",
-      "title": "Ascendance casts",
+      "title": "Ascendance",
       "spell": {
         "name": "Ascendance",
         "id": 114052
@@ -152,7 +152,7 @@
       "id": "ce-98008",
       "kind": "castEfficiency",
       "section": "Healing Cooldowns",
-      "title": "Spirit Link Totem casts",
+      "title": "Spirit Link Totem",
       "spell": {
         "name": "Spirit Link Totem",
         "id": 98008
@@ -166,7 +166,7 @@
       "id": "ce-108280",
       "kind": "castEfficiency",
       "section": "Healing Cooldowns",
-      "title": "Healing Tide Totem casts",
+      "title": "Healing Tide Totem",
       "spell": {
         "name": "Healing Tide Totem",
         "id": 108280
@@ -180,7 +180,7 @@
       "id": "ce-378081",
       "kind": "castEfficiency",
       "section": "Healing Cooldowns",
-      "title": "Nature's Swiftness casts",
+      "title": "Nature's Swiftness",
       "spell": {
         "name": "Nature's Swiftness",
         "id": 378081

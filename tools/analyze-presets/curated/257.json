@@ -112,7 +112,14 @@
     {
       "ref": "ce-64843",
       "section": "Healing Cooldowns",
-      "title": "Divine Hymn"
+      "title": "Divine Hymn",
+      "cooldown": 180,
+      "talentCooldowns": [
+        {
+          "talentFrom": "SERAPHIC_CRESCENDO_TALENT",
+          "cooldown": 120
+        }
+      ]
     },
     {
       "id": "ce-47788",

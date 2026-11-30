@@ -87,7 +87,8 @@
       ],
       "title": "Mind Flay: Insanity used",
       "section": "Proc Usage",
-      "source": "priest/shadow/modules/spells/MindFlayInsanity.tsx; channel spends it"
+      "source": "priest/shadow/modules/spells/MindFlayInsanity.tsx; channel spends it",
+      "exact": true
     },
     {
       "ref": "ce-228260",

@@ -86,7 +86,8 @@
     {
       "ref": "ce-6353",
       "section": "Cooldown Usage",
-      "title": "Soul Fire"
+      "title": "Soul Fire",
+      "cooldown": 45
     },
     {
       "ref": "ce-196447",

@@ -30,7 +30,7 @@
     {
       "ref": "ce-184575",
       "section": "Core",
-      "title": "Blade of Justice casts",
+      "title": "Blade of Justice",
       "cooldown": 10,
       "target": 0.75,
       "charges": 2
@@ -38,7 +38,7 @@
     {
       "ref": "ce-20271",
       "section": "Core",
-      "title": "Judgment casts",
+      "title": "Judgment",
       "cooldown": 10,
       "charges": 2
     },
@@ -96,12 +96,12 @@
     {
       "ref": "ce-255937",
       "section": "Cooldowns",
-      "title": "Wake of Ashes casts"
+      "title": "Wake of Ashes"
     },
     {
       "ref": "ce-31884",
       "section": "Cooldowns",
-      "title": "Avenging Wrath casts"
+      "title": "Avenging Wrath"
     },
     {
       "id": "cw-31884",
@@ -148,7 +148,7 @@
       "id": "ce-343527",
       "kind": "castEfficiency",
       "section": "Cooldowns",
-      "title": "Execution Sentence casts",
+      "title": "Execution Sentence",
       "spell": {
         "name": "Execution Sentence",
         "id": 343527
@@ -162,7 +162,7 @@
       "id": "ce-375576",
       "kind": "castEfficiency",
       "section": "Cooldowns",
-      "title": "Divine Toll casts",
+      "title": "Divine Toll",
       "spell": {
         "name": "Divine Toll",
         "id": 375576
@@ -170,7 +170,13 @@
       "cooldown": 60,
       "target": 0.9,
       "talentFrom": "DIVINE_TOLL_TALENT",
-      "source": "paladin/retribution/modules/Abilities.tsx (60 s, 30 with Quickened Invocation; 0.9)"
+      "source": "paladin/retribution/modules/Abilities.tsx (60 s, 30 with Quickened Invocation; 0.9)",
+      "talentCooldowns": [
+        {
+          "talentFrom": "QUICKENED_INVOCATION_TALENT",
+          "cooldown": 30
+        }
+      ]
     },
     {
       "id": "breakdown",

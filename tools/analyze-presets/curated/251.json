@@ -42,16 +42,10 @@
           "id": 207230
         }
       ],
-      "goodSpells": [
-        {
-          "name": "Frost Strike",
-          "id": 49143
-        }
-      ],
       "title": "Killing Machine used",
-      "target": 0.95,
       "section": "Proc Usage",
-      "source": "deathknight/frost/modules/features/KillingMachine.tsx (minor 0.95)"
+      "source": "deathknight/frost/modules/features/KillingMachine.tsx (minor 0.95)",
+      "note": "No target: WoWAnalyzer leaves out refreshes made while short on runes; we count every refresh at the cap. Frost Strike never takes Killing Machine."
     },
     {
       "id": "proc-59052",

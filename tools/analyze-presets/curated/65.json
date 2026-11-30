@@ -10,42 +10,28 @@
     {
       "ref": "ce-20473",
       "section": "Core",
-      "title": "Holy Shock casts",
+      "title": "Holy Shock",
       "target": 0.8
     },
     {
       "ref": "ce-375576",
       "section": "Core",
-      "title": "Divine Toll casts",
-      "target": 0.8
+      "title": "Divine Toll",
+      "target": 0.8,
+      "cooldown": 60,
+      "talentCooldowns": [
+        {
+          "talentFrom": "QUICKENED_INVOCATION_TALENT",
+          "cooldown": 30
+        }
+      ],
+      "note": "WoWAnalyzer says 45 with Quickened Invocation; real gaps bottom out at 30 s (as for Ret)"
     },
     {
       "ref": "ce-114165",
       "section": "Core",
-      "title": "Holy Prism casts",
+      "title": "Holy Prism",
       "optional": true
-    },
-    {
-      "id": "proc-54149",
-      "kind": "procConsumption",
-      "title": "Infusion of Light used",
-      "section": "Infusion of Light",
-      "spell": {
-        "name": "Infusion of Light",
-        "id": 54149
-      },
-      "spells": [
-        {
-          "name": "Flash of Light",
-          "id": 19750
-        },
-        {
-          "name": "Judgment",
-          "id": 275773
-        }
-      ],
-      "target": 0.9,
-      "source": "paladin/holy/modules/talents/InfusionOfLight.tsx (only Flash of Light and Judgment spend it)"
     },
     {
       "id": "proc-223819",
@@ -73,6 +59,28 @@
       "target": 0.9,
       "talentFrom": "DIVINE_PURPOSE_SHARED_TALENT",
       "source": "paladin/holy/modules/features/Buffs.ts (Divine Purpose, free Holy Power spender)"
+    },
+    {
+      "id": "proc-54149",
+      "kind": "procConsumption",
+      "title": "Infusion of Light used",
+      "section": "Infusion of Light",
+      "spell": {
+        "name": "Infusion of Light",
+        "id": 54149
+      },
+      "spells": [
+        {
+          "name": "Flash of Light",
+          "id": 19750
+        },
+        {
+          "name": "Judgment",
+          "id": 275773
+        }
+      ],
+      "target": 0.9,
+      "source": "paladin/holy/modules/talents/InfusionOfLight.tsx (only Flash of Light and Judgment spend it)"
     },
     {
       "id": "up-1244893",
@@ -103,20 +111,6 @@
       "source": "paladin/holy/modules/beacons/BeaconUptime.tsx (minor 0.9)"
     },
     {
-      "id": "up-200025b",
-      "kind": "buffUptime",
-      "on": "allies",
-      "section": "Beacons",
-      "title": "Beacon of Virtue uptime",
-      "spell": {
-        "name": "Beacon of Virtue",
-        "id": 200025
-      },
-      "target": 0.25,
-      "talentFrom": "BEACON_OF_VIRTUE_TALENT",
-      "source": "paladin/holy/modules/beacons/BeaconUptime.tsx (BoV minor 0.25)"
-    },
-    {
       "id": "up-200025",
       "kind": "buffUptime",
       "on": "allies",
@@ -132,22 +126,9 @@
       "note": "Average allies carrying it; WoWAnalyzer minor 0.25 is a share of time up, shown in the next widget"
     },
     {
-      "id": "up-1244893b",
-      "kind": "buffUptime",
-      "on": "allies",
-      "measure": "average",
-      "section": "Beacons",
-      "title": "Beacon of the Savior targets (average)",
-      "spell": {
-        "name": "Beacon of the Savior",
-        "id": 1244893
-      },
-      "talentFrom": "BEACON_OF_THE_SAVIOR_1_HOLY_TALENT"
-    },
-    {
       "id": "ce-200025",
       "kind": "castEfficiency",
-      "title": "Beacon of Virtue casts",
+      "title": "Beacon of Virtue",
       "section": "Beacons",
       "spell": {
         "name": "Beacon of Virtue",
@@ -205,7 +186,7 @@
     {
       "ref": "ce-31884",
       "section": "Healing cooldowns",
-      "title": "Avenging Wrath casts"
+      "title": "Avenging Wrath"
     },
     {
       "id": "cw-31884",
@@ -246,24 +227,31 @@
     {
       "ref": "ce-216331",
       "section": "Healing cooldowns",
-      "title": "Avenging Crusader casts",
+      "title": "Avenging Crusader",
       "optional": true
     },
     {
       "ref": "ce-1241275",
       "section": "Healing cooldowns",
-      "title": "Tyr's Deliverance casts",
+      "title": "Tyr's Deliverance",
       "optional": true
     },
     {
       "ref": "ce-31821",
       "section": "Healing cooldowns",
-      "title": "Aura Mastery casts"
+      "title": "Aura Mastery",
+      "cooldown": 180,
+      "talentCooldowns": [
+        {
+          "talentFrom": "UNWAVERING_SPIRIT_TALENT",
+          "cooldown": 150
+        }
+      ]
     },
     {
       "id": "ce-498",
       "kind": "castEfficiency",
-      "title": "Divine Protection casts",
+      "title": "Divine Protection",
       "section": "Defensives",
       "spell": {
         "name": "Divine Protection",
@@ -271,7 +259,13 @@
       },
       "cooldown": 60,
       "target": 0.6,
-      "source": "paladin/holy/modules/features/Abilities.tsx (60 s, 42 s with Unbreakable Spirit; minor 0.6)"
+      "source": "paladin/holy/modules/features/Abilities.tsx (60 s, 42 s with Unbreakable Spirit; minor 0.6)",
+      "talentCooldowns": [
+        {
+          "talentFrom": "UNBREAKABLE_SPIRIT_TALENT",
+          "cooldown": 42
+        }
+      ]
     },
     {
       "id": "breakdown",

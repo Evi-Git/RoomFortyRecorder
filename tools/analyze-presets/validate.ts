@@ -38,10 +38,12 @@ const median = (xs: number[]) => {
 };
 
 const cacheDir = arg('cache');
+/** Set by validate.mjs: a hash of store.ts, so a parser change re-parses. */
+const PARSER = process.env.RF_PARSER_HASH ?? 'dev';
 /** Parsed pulls kept with v8.serialize, so repeat runs skip the parsing. */
 const load = (file: string): PullStore | null => {
   if (!cacheDir) return parse(file);
-  const cached = path.join(cacheDir, `${path.basename(file)}.v8`);
+  const cached = path.join(cacheDir, `${path.basename(file)}.${PARSER}.v8`);
   if (fs.existsSync(cached))
     return v8.deserialize(fs.readFileSync(cached)) as PullStore;
   const store = parse(file);
@@ -189,10 +191,11 @@ files.forEach((file, fi) => {
           st.values.push(r.efficiency);
           st.extra.push(r.casts.length);
           const gaps = r.casts.slice(1).map((t, i) => t - r.casts[i]);
+          // The raider's own cooldown (talentCooldowns picked), not the base.
           if (
-            w.cooldown &&
-            (w.charges ?? 1) === 1 &&
-            gaps.some((g) => g < w.cooldown! * 0.85)
+            !r.estimated &&
+            r.charges === 1 &&
+            gaps.some((g) => g < r.cooldown * 0.85)
           )
             st.sooner += 1;
           break;

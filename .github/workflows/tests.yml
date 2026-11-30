@@ -47,6 +47,9 @@ jobs:
       if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       run: npx eslint src --ext .ts,.tsx --max-warnings 0
 
+    - name: Analyze preset generator compiles
+      run: python3 -m py_compile tools/analyze-presets/extract.py tools/analyze-presets/gen.py
+
     - name: App tests (parsing, renderer, main, cloud)
       if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       run: npx jest src/__tests__/parsing src/__tests__/renderer src/__tests__/main src/__tests__/cloud

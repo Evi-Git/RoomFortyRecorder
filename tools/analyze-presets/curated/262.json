@@ -8,12 +8,6 @@
       "section": "Guide"
     },
     {
-      "id": "waste",
-      "ref": "waste",
-      "section": "Resource usage",
-      "title": "Maelstrom wasted"
-    },
-    {
       "id": "up-188389",
       "kind": "buffUptime",
       "on": "enemies",
@@ -47,7 +41,7 @@
     {
       "ref": "ce-117014",
       "section": "Guide",
-      "title": "Elemental Blast casts",
+      "title": "Elemental Blast",
       "cooldown": 12,
       "target": 0.6,
       "charges": 2
@@ -56,7 +50,7 @@
       "id": "ce-443454",
       "kind": "castEfficiency",
       "section": "Guide",
-      "title": "Ancestral Swiftness casts",
+      "title": "Ancestral Swiftness",
       "spell": {
         "name": "Ancestral Swiftness",
         "id": 443454
@@ -66,9 +60,15 @@
       "source": "shaman/elemental/modules/Abilities.tsx (30 s)"
     },
     {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Resource usage",
+      "title": "Maelstrom wasted"
+    },
+    {
       "ref": "ce-191634",
       "section": "Cooldowns",
-      "title": "Stormkeeper casts",
+      "title": "Stormkeeper",
       "cooldown": 45,
       "target": 0.9
     },
@@ -104,7 +104,7 @@
     {
       "ref": "ce-114050",
       "section": "Cooldowns",
-      "title": "Ascendance casts",
+      "title": "Ascendance",
       "cooldown": 120,
       "target": 0.9
     },

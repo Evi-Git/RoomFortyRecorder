@@ -48,18 +48,18 @@
         "name": "Blade Dance",
         "id": 188499
       },
-      "spells": [
-        {
-          "name": "Death Sweep",
-          "id": 210152
-        }
-      ],
       "cooldown": 18,
       "target": 0.95,
       "optional": true,
       "section": "Core",
       "note": "Death Sweep (in Metamorphosis) shares the cooldown; 30s base, much shorter with haste and Metamorphosis",
-      "source": "demonhunter/havoc/modules/Abilities.tsx (recommended 0.95)"
+      "source": "demonhunter/havoc/modules/Abilities.tsx (recommended 0.95)",
+      "forms": [
+        {
+          "name": "Death Sweep",
+          "id": 210152
+        }
+      ]
     },
     {
       "id": "ce-213243",
@@ -135,7 +135,8 @@
     },
     {
       "ref": "ce-200166",
-      "section": "Cooldowns"
+      "section": "Cooldowns",
+      "cooldown": 120
     },
     {
       "id": "up-162264",

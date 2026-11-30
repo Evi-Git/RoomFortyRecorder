@@ -58,7 +58,7 @@
       "id": "ce-355936",
       "kind": "castEfficiency",
       "section": "Core Spells and Buffs",
-      "title": "Dream Breath casts",
+      "title": "Dream Breath",
       "spell": {
         "name": "Dream Breath",
         "id": 355936
@@ -72,7 +72,7 @@
       "id": "ce-363534",
       "kind": "castEfficiency",
       "section": "Healing cooldowns",
-      "title": "Rewind casts",
+      "title": "Rewind",
       "spell": {
         "name": "Rewind",
         "id": 363534
@@ -85,7 +85,7 @@
     {
       "ref": "ce-359816",
       "section": "Healing cooldowns",
-      "title": "Dream Flight casts",
+      "title": "Dream Flight",
       "optional": true
     },
     {

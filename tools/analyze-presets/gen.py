@@ -17,6 +17,10 @@ for f in glob.glob(os.environ.get('WA_DIR','../WoWAnalyzer')+'/src/common/TALENT
         by_id.setdefault(int(im.group(1)),ents)
         if nm: by_name.setdefault((cls,nm.group(2).replace("\\'","'")),ents)
 HEALERS={65,105,256,257,264,270,1468}
+# The header carries the WoWAnalyzer commit's date, so regenerating from the
+# same clone gives the same file on any day.
+import subprocess
+WA_DATE=subprocess.run(['git','-C',os.environ.get('WA_DIR','.'),'log','-1','--format=%cs'],capture_output=True,text=True).stdout.strip() or datetime.date.today().isoformat()
 
 # Hand-picked layer (1.9.177): tools/analyze-presets/curated/<specId>.json
 # replaces a spec's generated list. {"ref": "<generated id>", ...overrides}
@@ -27,7 +31,7 @@ HEALERS={65,105,256,257,264,270,1468}
 CURATED=os.path.join(os.path.dirname(os.path.abspath(__file__)),'curated')
 KINDS={'castEfficiency','cooldownWindow','procConsumption','buffUptime','resourceWaste','count','breakdown','activeTime'}
 NEEDS_SPELL={'castEfficiency','cooldownWindow','procConsumption','buffUptime'}
-ALLOWED={'id','kind','title','section','spell','cooldown','charges','ends','spells','min','goodSpells','what','power','metric','show','talent','target','optional','on','measure','talentCooldowns'}
+ALLOWED={'id','kind','title','section','spell','cooldown','charges','ends','spells','min','goodSpells','what','power','metric','show','talent','target','optional','on','measure','talentCooldowns','forms','exact'}
 errors=[]
 def talent_for(cls, key):
     if isinstance(key,int): return by_id.get(key)
@@ -41,8 +45,9 @@ def curated(sid, cls, generated):
     for e in data['widgets']:
         e=dict(e)
         if 'ref' in e:
-            base=gen.get(e.pop('ref'))
-            if not base: errors.append('%d: ref %s not in the generated list'%(sid,e)); continue
+            ref=e.pop('ref')
+            base=gen.get(ref)
+            if not base: errors.append('%d: ref %r not in the generated list'%(sid,ref)); continue
             e={**base,**e}
         tf=e.pop('talentFrom',None)
         if tf is not None:
@@ -56,7 +61,7 @@ def curated(sid, cls, generated):
                 if not ents: errors.append('%d: %s talentCooldowns talentFrom %r not found'%(sid,e.get('id'),tf2))
                 else: tc['talent']=ents
             if not tc.get('talent') or not tc.get('cooldown'): errors.append('%d: %s talentCooldowns entry needs talent and cooldown'%(sid,e.get('id')))
-                e.pop('source',None); e.pop('note',None)
+        e.pop('source',None); e.pop('note',None)
         bad=set(e)-ALLOWED
         if bad: errors.append('%d: %s has unknown keys %s'%(sid,e.get('id'),sorted(bad)))
         if e.get('kind') not in KINDS: errors.append('%d: %s has unknown kind %r'%(sid,e.get('id'),e.get('kind')))
@@ -68,6 +73,13 @@ def curated(sid, cls, generated):
         if e.get('id') in ids: errors.append('%d: duplicate id %s'%(sid,e.get('id')))
         ids.add(e.get('id'))
         out.append(e)
+    # One heading per section: a section's widgets sit together.
+    seen=[]
+    for w in out:
+        sec=w.get('section')
+        if seen and seen[-1]==sec: continue
+        if sec in seen: errors.append('%d: section %r is split (move its widgets together)'%(sid,sec))
+        seen.append(sec)
     return out
 KEEP={'ROTATIONAL','ROTATIONAL_AOE','COOLDOWNS','SEMI_DEFENSIVE','HEALER_DAMAGING_SPELL'}
 out={}; notes={}
@@ -107,7 +119,7 @@ for path,v in specs.items():
 lines=['/**',
  ' * [RoomFortyRecorder] Logs → Analyze: starting widgets per spec (1.9.111).',
  ' *',
- ' * GENERATED from WoWAnalyzer (github.com/WoWAnalyzer/WoWAnalyzer, '+datetime.date.today().isoformat()+'):',
+ ' * GENERATED from WoWAnalyzer (github.com/WoWAnalyzer/WoWAnalyzer, '+WA_DATE+'):',
  ' * each spec\'s graded abilities (its Abilities module: cast efficiency',
  ' * suggestions, cooldowns, charges and recommended efficiency) and the',
  ' * talent entry IDs from its talent tables, plus the hand-picked layer in',

@@ -2,24 +2,105 @@
   "spec": 255,
   "name": "Survival Hunter",
   "widgets": [
-    { "id": "active", "ref": "active", "section": "Core" },
-    { "id": "waste", "ref": "waste", "section": "Core", "title": "Focus wasted" },
-    { "ref": "ce-259489", "section": "Core", "title": "Kill Command casts", "cooldown": 5, "charges": 2, "target": 0.85,
-      "source": "hunter/survival/modules/Abilities.tsx (5 s hasted, 2 charges; 0.85, 0.65 with Alpha Predator)" },
-    { "ref": "ce-259495", "section": "Core", "title": "Wildfire Bomb casts", "cooldown": 18, "target": 0.85,
-      "source": "hunter/survival/modules/Abilities.tsx (18 s hasted; 2 charges with Guerrilla Tactics; 0.85)" },
-    { "id": "ce-1261193", "kind": "castEfficiency", "section": "Core", "title": "Boomstick casts",
-      "spell": { "name": "Boomstick", "id": 1261193 }, "cooldown": 45, "optional": true, "talentFrom": "BOOMSTICK_TALENT",
-      "source": "hunter/survival/modules/Abilities.tsx (45 s)" },
-    { "id": "up-1253171", "kind": "buffUptime", "on": "enemies", "section": "Core", "title": "Wildfire Bomb burning",
-      "spell": { "name": "Wildfire Bomb", "id": 1253171 }, "note": "Ours; shows how often the bomb DoT is running" },
-    { "ref": "ce-1253859", "section": "Cooldowns", "title": "Takedown casts", "cooldown": 90, "target": 0.85,
-      "source": "hunter/survival/modules/Abilities.tsx (90 s, minus 15 s per Savagery rank; 0.85)" },
-    { "id": "cw-1253859", "kind": "cooldownWindow", "section": "Cooldowns", "title": "Takedown window",
-      "spell": { "name": "Takedown", "id": 1253859 }, "ends": "buff", "min": 4, "show": "table",
-      "spells": [{ "name": "Kill Command", "id": 259489 }, { "name": "Wildfire Bomb", "id": 259495 }, { "name": "Raptor Strike", "id": 186270 }, { "name": "Boomstick", "id": 1261193 }],
-      "note": "Ours; the buff id may differ from the cast (Takedown buff 1250646)" },
-    { "id": "breakdown", "ref": "breakdown", "section": "Breakdown" }
+    {
+      "id": "active",
+      "ref": "active",
+      "section": "Core"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "section": "Core",
+      "title": "Focus wasted"
+    },
+    {
+      "ref": "ce-259489",
+      "section": "Core",
+      "title": "Kill Command",
+      "cooldown": 5,
+      "charges": 2,
+      "target": 0.85,
+      "source": "hunter/survival/modules/Abilities.tsx (5 s hasted, 2 charges; 0.85, 0.65 with Alpha Predator)"
+    },
+    {
+      "ref": "ce-259495",
+      "section": "Core",
+      "title": "Wildfire Bomb",
+      "cooldown": 18,
+      "target": 0.85,
+      "source": "hunter/survival/modules/Abilities.tsx (18 s hasted; 2 charges with Guerrilla Tactics; 0.85)"
+    },
+    {
+      "id": "ce-1261193",
+      "kind": "castEfficiency",
+      "section": "Core",
+      "title": "Boomstick",
+      "spell": {
+        "name": "Boomstick",
+        "id": 1261193
+      },
+      "cooldown": 45,
+      "optional": true,
+      "talentFrom": "BOOMSTICK_TALENT",
+      "source": "hunter/survival/modules/Abilities.tsx (45 s)"
+    },
+    {
+      "id": "up-1253171",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "section": "Core",
+      "title": "Wildfire Bomb burning",
+      "spell": {
+        "name": "Wildfire Bomb",
+        "id": 1253171
+      },
+      "note": "Ours; shows how often the bomb DoT is running"
+    },
+    {
+      "ref": "ce-1253859",
+      "section": "Cooldowns",
+      "title": "Takedown",
+      "cooldown": 90,
+      "target": 0.85,
+      "source": "hunter/survival/modules/Abilities.tsx (90 s, minus 15 s per Savagery rank; 0.85)"
+    },
+    {
+      "id": "cw-1253859",
+      "kind": "cooldownWindow",
+      "section": "Cooldowns",
+      "title": "Takedown window",
+      "spell": {
+        "name": "Takedown",
+        "id": 1253859
+      },
+      "ends": "buff",
+      "min": 4,
+      "show": "table",
+      "spells": [
+        {
+          "name": "Kill Command",
+          "id": 259489
+        },
+        {
+          "name": "Wildfire Bomb",
+          "id": 259495
+        },
+        {
+          "name": "Raptor Strike",
+          "id": 186270
+        },
+        {
+          "name": "Boomstick",
+          "id": 1261193
+        }
+      ],
+      "note": "Ours; the buff id may differ from the cast (Takedown buff 1250646)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
+    }
   ],
   "gaps": [
     "Rotation priority list: hunter/survival/modules/apl/AplCheck.tsx",

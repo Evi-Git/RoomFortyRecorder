@@ -14,6 +14,7 @@ import { Ctx, raiders } from './query';
 import { POWER_NAMES, PullStore } from './store';
 import {
   KIND_INFO,
+  withKind,
   newWidgetId,
   MOST_WASTED,
   notReadyReason,
@@ -395,7 +396,8 @@ const WidgetBody = ({
     case 'buffUptime':
       return (
         <>
-          {spec.measure === 'average' ? (
+          {spec.measure === 'average' &&
+          (spec.on === 'enemies' || spec.on === 'allies') ? (
             <div className="flex items-baseline gap-x-2">
               <Big
                 color={
@@ -415,7 +417,11 @@ const WidgetBody = ({
           ) : (
             <div className="flex items-baseline gap-x-2">
               <Big
-                color={pctColor(result.uptime, spec.target)}
+                // No target: no grade (a buff meant to be up part of the
+                // time, like Eclipse, would read red against a made-up line).
+                color={
+                  spec.target ? pctColor(result.uptime, spec.target) : undefined
+                }
               >{`${Math.round(result.uptime * 100)}%`}</Big>
               <Note>
                 {`uptime${{ enemies: ' on enemies', allies: ' on anyone', self: '' }[spec.on ?? 'self']}${
@@ -743,7 +749,7 @@ const Builder = ({
             <button
               key={kind}
               type="button"
-              onClick={() => set({ kind })}
+              onClick={() => setW((old) => withKind(old, kind))}
               className={`flex flex-col items-start gap-y-0.5 min-h-[52px] px-2.5 py-2 rounded-md text-left border ${
                 k === kind
                   ? 'border-brand bg-panel-line'
@@ -916,6 +922,10 @@ const Builder = ({
               onChange={(v) =>
                 set({
                   on: v === 'enemies' || v === 'allies' ? v : undefined,
+                  // Average targets only means something on others.
+                  ...(v === 'enemies' || v === 'allies'
+                    ? {}
+                    : { measure: undefined }),
                 })
               }
               options={[

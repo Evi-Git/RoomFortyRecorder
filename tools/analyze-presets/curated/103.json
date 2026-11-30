@@ -79,7 +79,14 @@
   },
   {
    "ref": "ce-106951",
-   "section": "Cooldowns"
+   "section": "Cooldowns",
+   "cooldown": 180,
+   "talentCooldowns": [
+    {
+     "talentFrom": "BERSERK_HEART_OF_THE_LION_TALENT",
+     "cooldown": 120
+    }
+   ]
   },
   {
    "id": "cw-106951",
@@ -111,11 +118,25 @@
   },
   {
    "ref": "ce-391528",
-   "section": "Cooldowns"
+   "section": "Cooldowns",
+   "cooldown": 120,
+   "talentCooldowns": [
+    {
+     "talentFrom": "ASHAMANES_GUIDANCE_TALENT",
+     "cooldown": 60
+    }
+   ]
   },
   {
    "ref": "ce-274837",
-   "section": "Cooldowns"
+   "section": "Cooldowns",
+   "cooldown": 45,
+   "talentCooldowns": [
+    {
+     "talentFrom": "FOCUSED_FRENZY_TALENT",
+     "cooldown": 30
+    }
+   ]
   },
   {
    "ref": "ce-1244258",

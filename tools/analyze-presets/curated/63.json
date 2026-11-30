@@ -33,19 +33,6 @@
       "source": "mage/fire/guide/HotStreak.tsx (expired procs and unprepared casts are the fails)"
     },
     {
-      "id": "up-383395",
-      "kind": "buffUptime",
-      "section": "Buffs & Procs",
-      "title": "Feel the Burn",
-      "spell": {
-        "name": "Feel the Burn",
-        "id": 383395
-      },
-      "talentFrom": "FEEL_THE_BURN_TALENT",
-      "source": "mage/fire talents (Feel the Burn buff)",
-      "note": "Our own pick; no WA threshold."
-    },
-    {
       "id": "ce-108853",
       "kind": "castEfficiency",
       "section": "Heating Up & Hot Streak",
@@ -58,6 +45,19 @@
       "charges": 2,
       "target": 0.9,
       "source": "mage/fire/core/Abilities.tsx (12 s with Flame On, 14 s without; charges from Fervent Flickering / Flame On; generated id 2136 was the old spell)"
+    },
+    {
+      "id": "up-383395",
+      "kind": "buffUptime",
+      "section": "Buffs & Procs",
+      "title": "Feel the Burn",
+      "spell": {
+        "name": "Feel the Burn",
+        "id": 383395
+      },
+      "talentFrom": "FEEL_THE_BURN_TALENT",
+      "source": "mage/fire talents (Feel the Burn buff)",
+      "note": "Our own pick; no WA threshold."
     },
     {
       "ref": "ce-190319",

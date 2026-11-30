@@ -66,18 +66,18 @@
         "name": "Raging Blow",
         "id": 85288
       },
-      "spells": [
-        {
-          "name": "Crushing Blow",
-          "id": 335097
-        }
-      ],
       "cooldown": 8,
       "charges": 2,
       "target": 0.8,
       "section": "Rotation",
       "note": "Crushing Blow shares the charges; haste-scaled",
-      "source": "warrior/fury/modules/Abilities.ts (8s haste-scaled, 2 charges with Improved Raging Blow)"
+      "source": "warrior/fury/modules/Abilities.ts (8s haste-scaled, 2 charges with Improved Raging Blow)",
+      "forms": [
+        {
+          "name": "Crushing Blow",
+          "id": 335097
+        }
+      ]
     },
     {
       "id": "proc-85739",

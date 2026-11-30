@@ -1,130 +1,130 @@
 {
- "spec": 104,
- "name": "Guardian Druid",
- "widgets": [
-  {
-   "id": "active",
-   "ref": "active",
-   "section": "Rotation"
-  },
-  {
-   "id": "up-192081",
-   "kind": "buffUptime",
-   "spell": {
-    "name": "Ironfur",
-    "id": 192081
-   },
-   "title": "Ironfur up",
-   "target": 0.9,
-   "section": "Ironfur",
-   "source": "druid/guardian/modules/spells/Ironfur.tsx (old suggestion minor 0.90, commented out)"
-  },
-  {
-   "id": "waste",
-   "ref": "waste",
-   "title": "Rage wasted",
-   "section": "Rage",
-   "source": "druid/guardian Guide.tsx Rage (rage at cap)"
-  },
-  {
-   "ref": "ce-33917",
-   "title": "Mangle",
-   "section": "Rotation"
-  },
-  {
-   "ref": "ce-77758",
-   "title": "Thrash",
-   "section": "Rotation"
-  },
-  {
-   "id": "up-164812",
-   "kind": "buffUptime",
-   "on": "enemies",
-   "spell": {
-    "name": "Moonfire",
-    "id": 164812
-   },
-   "title": "Moonfire uptime",
-   "section": "Rotation",
-   "source": "druid/guardian/modules/spells/Moonfire.tsx (guide section commented out, no threshold)"
-  },
-  {
-   "id": "n-6807",
-   "kind": "count",
-   "what": "casts",
-   "spells": [
+  "spec": 104,
+  "name": "Guardian Druid",
+  "widgets": [
     {
-     "name": "Maul",
-     "id": 6807
+      "id": "active",
+      "ref": "active",
+      "section": "Rotation"
+    },
+    {
+      "ref": "ce-33917",
+      "title": "Mangle",
+      "section": "Rotation"
+    },
+    {
+      "ref": "ce-77758",
+      "title": "Thrash",
+      "section": "Rotation"
+    },
+    {
+      "id": "up-164812",
+      "kind": "buffUptime",
+      "on": "enemies",
+      "spell": {
+        "name": "Moonfire",
+        "id": 164812
+      },
+      "title": "Moonfire uptime",
+      "section": "Rotation",
+      "source": "druid/guardian/modules/spells/Moonfire.tsx (guide section commented out, no threshold)"
+    },
+    {
+      "id": "up-192081",
+      "kind": "buffUptime",
+      "spell": {
+        "name": "Ironfur",
+        "id": 192081
+      },
+      "title": "Ironfur up",
+      "target": 0.9,
+      "section": "Ironfur",
+      "source": "druid/guardian/modules/spells/Ironfur.tsx (old suggestion minor 0.90, commented out)"
+    },
+    {
+      "id": "waste",
+      "ref": "waste",
+      "title": "Rage wasted",
+      "section": "Rage",
+      "source": "druid/guardian Guide.tsx Rage (rage at cap)"
+    },
+    {
+      "id": "n-6807",
+      "kind": "count",
+      "what": "casts",
+      "spells": [
+        {
+          "name": "Maul",
+          "id": 6807
+        }
+      ],
+      "title": "Maul casts",
+      "section": "Rage",
+      "source": "druid/guardian/modules/Abilities.ts (rage dump)"
+    },
+    {
+      "id": "ce-22812",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Barkskin",
+        "id": 22812
+      },
+      "cooldown": 30,
+      "title": "Barkskin",
+      "section": "Major Defensives",
+      "source": "druid/guardian/modules/spells/Barkskin.tsx (60s); logs show casts closer than 60s, 30s is the shortest gap that stays clean"
+    },
+    {
+      "id": "ce-102558",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Incarnation: Guardian of Ursoc",
+        "id": 102558
+      },
+      "cooldown": 120,
+      "title": "Incarnation: Guardian of Ursoc",
+      "section": "Offensive Cooldowns",
+      "optional": true,
+      "source": "druid/guardian/modules/Abilities.ts (180s); logs: casts closer than 180s, 120s stays clean"
+    },
+    {
+      "id": "ce-1270292",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Lunar Beam",
+        "id": 1270292
+      },
+      "cooldown": 30,
+      "title": "Lunar Beam",
+      "section": "Offensive Cooldowns",
+      "talentFrom": "LUNAR_BEAM_TALENT",
+      "source": "druid/guardian/modules/Abilities.ts (60s); logs: 30s stays clean (60s flagged 10/10)"
+    },
+    {
+      "id": "ce-1252871",
+      "kind": "castEfficiency",
+      "spell": {
+        "name": "Red Moon",
+        "id": 1252871
+      },
+      "cooldown": 30,
+      "title": "Red Moon",
+      "section": "Offensive Cooldowns",
+      "talentFrom": "RED_MOON_TALENT",
+      "source": "druid/guardian/modules/Abilities.ts (30s)"
+    },
+    {
+      "id": "breakdown",
+      "ref": "breakdown",
+      "section": "Breakdown"
     }
-   ],
-   "title": "Maul casts",
-   "section": "Rage",
-   "source": "druid/guardian/modules/Abilities.ts (rage dump)"
-  },
-  {
-   "id": "ce-22812",
-   "kind": "castEfficiency",
-   "spell": {
-    "name": "Barkskin",
-    "id": 22812
-   },
-   "cooldown": 30,
-   "title": "Barkskin",
-   "section": "Major Defensives",
-   "source": "druid/guardian/modules/spells/Barkskin.tsx (60s); logs show casts closer than 60s, 30s is the shortest gap that stays clean"
-  },
-  {
-   "id": "ce-102558",
-   "kind": "castEfficiency",
-   "spell": {
-    "name": "Incarnation: Guardian of Ursoc",
-    "id": 102558
-   },
-   "cooldown": 120,
-   "title": "Incarnation: Guardian of Ursoc",
-   "section": "Offensive Cooldowns",
-   "optional": true,
-   "source": "druid/guardian/modules/Abilities.ts (180s); logs: casts closer than 180s, 120s stays clean"
-  },
-  {
-   "id": "ce-1270292",
-   "kind": "castEfficiency",
-   "spell": {
-    "name": "Lunar Beam",
-    "id": 1270292
-   },
-   "cooldown": 30,
-   "title": "Lunar Beam",
-   "section": "Offensive Cooldowns",
-   "talentFrom": "LUNAR_BEAM_TALENT",
-   "source": "druid/guardian/modules/Abilities.ts (60s); logs: 30s stays clean (60s flagged 10/10)"
-  },
-  {
-   "id": "ce-1252871",
-   "kind": "castEfficiency",
-   "spell": {
-    "name": "Red Moon",
-    "id": 1252871
-   },
-   "cooldown": 30,
-   "title": "Red Moon",
-   "section": "Offensive Cooldowns",
-   "talentFrom": "RED_MOON_TALENT",
-   "source": "druid/guardian/modules/Abilities.ts (30s)"
-  },
-  {
-   "id": "breakdown",
-   "ref": "breakdown",
-   "section": "Breakdown"
-  }
- ],
- "gaps": [
-  "Ironfur stacks and mitigation per hit (damage taken with/without Ironfur): druid/guardian/modules/spells/IronfurGuideSection.tsx",
-  "Damage taken as a tank (damage taken by ability, mitigated %): no tank-side breakdown kind exists",
-  "Frenzied Regeneration healing efficiency and Guardian of Elune/Galactic Guardian procs: druid/guardian/modules/spells/FrenziedRegeneration.jsx, features/GuardianOfElune.jsx, GalacticGuardian.jsx",
-  "Major defensives timeline (which defensive covered which damage spike): druid/guardian Guide.tsx MajorDefensivesSection",
-  "Rage graph: druid/guardian/modules/core/rage",
-  "Survival Instincts and Frenzied Regeneration cast efficiency: cooldown changes with talents/haste and the log casts them sooner than any fixed cooldown; defensives are about when, not how often: druid/guardian/modules/spells/SurvivalInstincts.tsx, FrenziedRegeneration.jsx"
- ]
+  ],
+  "gaps": [
+    "Ironfur stacks and mitigation per hit (damage taken with/without Ironfur): druid/guardian/modules/spells/IronfurGuideSection.tsx",
+    "Damage taken as a tank (damage taken by ability, mitigated %): no tank-side breakdown kind exists",
+    "Frenzied Regeneration healing efficiency and Guardian of Elune/Galactic Guardian procs: druid/guardian/modules/spells/FrenziedRegeneration.jsx, features/GuardianOfElune.jsx, GalacticGuardian.jsx",
+    "Major defensives timeline (which defensive covered which damage spike): druid/guardian Guide.tsx MajorDefensivesSection",
+    "Rage graph: druid/guardian/modules/core/rage",
+    "Survival Instincts and Frenzied Regeneration cast efficiency: cooldown changes with talents/haste and the log casts them sooner than any fixed cooldown; defensives are about when, not how often: druid/guardian/modules/spells/SurvivalInstincts.tsx, FrenziedRegeneration.jsx"
+  ]
 }

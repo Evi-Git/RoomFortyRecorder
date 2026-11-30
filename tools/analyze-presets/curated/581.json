@@ -39,7 +39,14 @@
     },
     {
       "ref": "ce-204596",
-      "section": "Rotation"
+      "section": "Rotation",
+      "cooldown": 30,
+      "talentCooldowns": [
+        {
+          "talentFrom": "CYCLE_OF_BINDING_TALENT",
+          "cooldown": 25.5
+        }
+      ]
     },
     {
       "id": "ce-247454",
@@ -62,7 +69,14 @@
     },
     {
       "ref": "ce-390163",
-      "section": "Cooldowns"
+      "section": "Cooldowns",
+      "cooldown": 60,
+      "talentCooldowns": [
+        {
+          "talentFrom": "CYCLE_OF_BINDING_TALENT",
+          "cooldown": 51
+        }
+      ]
     },
     {
       "id": "ce-207407",
@@ -126,7 +140,7 @@
         "name": "Metamorphosis",
         "id": 187827
       },
-      "cooldown": 180,
+      "cooldown": 120,
       "target": 0.5,
       "section": "Defensive Cooldowns and Mitigation",
       "source": "demonhunter/vengeance/modules/Abilities.tsx (recommended 0.5)"

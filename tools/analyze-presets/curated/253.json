@@ -35,7 +35,7 @@
     {
       "ref": "ce-34026",
       "section": "Core",
-      "title": "Kill Command casts",
+      "title": "Kill Command",
       "target": 0.85,
       "cooldown": 6,
       "charges": 2,
@@ -45,7 +45,7 @@
       "id": "ce-217200",
       "kind": "castEfficiency",
       "section": "Core",
-      "title": "Barbed Shot casts",
+      "title": "Barbed Shot",
       "spell": {
         "name": "Barbed Shot",
         "id": 217200
@@ -58,7 +58,7 @@
     {
       "ref": "ce-19574",
       "section": "Cooldowns",
-      "title": "Bestial Wrath casts",
+      "title": "Bestial Wrath",
       "cooldown": 30,
       "target": 0.9
     },

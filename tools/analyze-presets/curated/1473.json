@@ -49,7 +49,7 @@
       "id": "ce-395152",
       "kind": "castEfficiency",
       "section": "Core Rotation",
-      "title": "Ebon Might casts",
+      "title": "Ebon Might",
       "spell": {
         "name": "Ebon Might",
         "id": 395152
@@ -62,7 +62,7 @@
       "id": "ce-409311",
       "kind": "castEfficiency",
       "section": "Core Rotation",
-      "title": "Prescience casts",
+      "title": "Prescience",
       "spell": {
         "name": "Prescience",
         "id": 409311
@@ -76,7 +76,7 @@
       "id": "ce-396286",
       "kind": "castEfficiency",
       "section": "Core Rotation",
-      "title": "Upheaval casts",
+      "title": "Upheaval",
       "spell": {
         "name": "Upheaval",
         "id": 396286
@@ -89,7 +89,7 @@
     {
       "ref": "ce-382266",
       "section": "Core Rotation",
-      "title": "Fire Breath casts",
+      "title": "Fire Breath",
       "cooldown": 30,
       "target": 0.9
     },
@@ -121,7 +121,7 @@
       "id": "ce-403631",
       "kind": "castEfficiency",
       "section": "Cooldowns",
-      "title": "Breath of Eons casts",
+      "title": "Breath of Eons",
       "spell": {
         "name": "Breath of Eons",
         "id": 403631
@@ -171,7 +171,7 @@
     {
       "ref": "ce-404977",
       "section": "Cooldowns",
-      "title": "Time Skip casts",
+      "title": "Time Skip",
       "cooldown": 135,
       "target": 0.95
     },

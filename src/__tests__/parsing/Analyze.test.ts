@@ -10,6 +10,7 @@ import {
   spellChoices,
   starterLayout,
   unitOf,
+  withKind,
   WidgetKind,
   WidgetSpec,
 } from '../../renderer/logs/analyze';
@@ -262,6 +263,80 @@ describe('Analyze widgets', () => {
     expect([r.perfect, r.wasted]).toEqual([2, 0]);
   });
 
+  test('review fixes: exact IDs, one proc per cast, refresh at the same ms', () => {
+    const sl = (t: number, type: string, id: number, extra = '') =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},${id},"Shining Light",0x2,BUFF${extra}`;
+    const wog = (t: number) =>
+      `${stamp(t)}SPELL_CAST_SUCCESS,${src},${none},85673,"Word of Glory",0x2,${adv}`;
+    const q = pull(66, [
+      // The stack counter (182104) and the free Word of Glory (327510).
+      sl(10, 'APPLIED', 182104),
+      sl(20, 'REMOVED', 182104),
+      sl(30, 'APPLIED', 327510),
+      wog(31),
+      sl(31, 'REMOVED', 327510),
+      // Two procs fall off together with one Word of Glory: one is spent.
+      sl(40, 'APPLIED', 327510),
+      sl(41, 'APPLIED', 327511),
+      wog(45),
+      sl(45, 'REMOVED', 327510),
+      sl(45, 'REMOVED', 327511),
+    ]);
+    const spec = {
+      id: 'sl',
+      kind: 'procConsumption' as const,
+      spell: { name: 'Shining Light', id: 327510 },
+      spells: [{ name: 'Word of Glory' }],
+    };
+    const byName = runWidget(q, ME, spec);
+    const exact = runWidget(q, ME, { ...spec, exact: true });
+    if (byName.kind !== 'procConsumption' || exact.kind !== 'procConsumption')
+      throw new Error('kind');
+    // By name all three spellings count; exactly, only 327510's two procs.
+    expect(byName.procs.length).toBe(4);
+    expect([exact.perfect, exact.wasted]).toEqual([2, 0]);
+    // 327511 (same name) falls with 327510 at 45: one cast, one proc.
+    expect([byName.perfect, byName.wasted]).toEqual([2, 2]);
+
+    // A dose in the same ms as the apply, then two refreshes at the cap.
+    const km = (t: number, type: string, extra = '') =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},51124,"Killing Machine",0x1,BUFF${extra}`;
+    const k = runWidget(
+      pull(251, [
+        km(10, 'APPLIED'),
+        km(10, 'APPLIED_DOSE', ',2'),
+        km(11, 'REFRESH'),
+        km(12, 'REFRESH'),
+        km(20, 'REMOVED'),
+      ]),
+      ME,
+      { id: 'km', kind: 'procConsumption', spell: { name: 'Killing Machine' } },
+    );
+    if (k.kind !== 'procConsumption') throw new Error(k.kind);
+    // 2 stacks + 2 lost at the cap, none spent.
+    expect([k.procs.length, k.wasted]).toEqual([4, 4]);
+  });
+
+  test('switching kind keeps only what the new kind uses', () => {
+    const w = withKind(
+      {
+        id: 'w',
+        kind: 'cooldownWindow',
+        title: 'Mine',
+        spell: { name: 'Combustion' },
+        spells: [{ name: 'Fireball' }],
+        ends: 'buff',
+      },
+      'castEfficiency',
+    );
+    expect(w).toEqual({
+      id: 'w',
+      kind: 'castEfficiency',
+      title: 'Mine',
+      spell: { name: 'Combustion' },
+    });
+  });
+
   test('proc spent by a channel counts the cast start', () => {
     const q = pull(256, [
       `${stamp(40)}SPELL_AURA_APPLIED,${src},${src},198068,"Power of the Dark Side",0x20,BUFF`,
@@ -314,7 +389,7 @@ describe('Analyze widgets', () => {
       id: 'bd',
       kind: 'castEfficiency',
       spell: { name: 'Blade Dance', id: 188499 },
-      spells: [{ name: 'Death Sweep', id: 210152 }],
+      forms: [{ name: 'Death Sweep', id: 210152 }],
       cooldown: 10,
     });
     if (r.kind !== 'castEfficiency') throw new Error(r.kind);

@@ -36,21 +36,6 @@
       "source": "hunter/marksmanship/modules/talents/PreciseShots.tsx (utilisation minor 0.9)"
     },
     {
-      "ref": "ce-19434",
-      "section": "Rotation",
-      "title": "Aimed Shot casts",
-      "cooldown": 12,
-      "target": 0.9
-    },
-    {
-      "ref": "ce-257044",
-      "section": "Rotation",
-      "title": "Rapid Fire casts",
-      "cooldown": 16,
-      "target": 0.9,
-      "note": "WoWAnalyzer base 16 s; Trueshot resets it so it casts sooner"
-    },
-    {
       "id": "proc-194594",
       "kind": "procConsumption",
       "section": "Procs",
@@ -70,9 +55,24 @@
       "source": "hunter/marksmanship/modules/talents/LockAndLoad.tsx"
     },
     {
+      "ref": "ce-19434",
+      "section": "Rotation",
+      "title": "Aimed Shot",
+      "cooldown": 12,
+      "target": 0.9
+    },
+    {
+      "ref": "ce-257044",
+      "section": "Rotation",
+      "title": "Rapid Fire",
+      "cooldown": 16,
+      "target": 0.9,
+      "note": "WoWAnalyzer base 16 s; Trueshot resets it so it casts sooner"
+    },
+    {
       "ref": "ce-288613",
       "section": "Cooldowns",
-      "title": "Trueshot casts",
+      "title": "Trueshot",
       "cooldown": 120,
       "target": 0.95
     },
@@ -107,7 +107,7 @@
     {
       "ref": "ce-260243",
       "section": "Cooldowns",
-      "title": "Volley casts",
+      "title": "Volley",
       "optional": true
     },
     {

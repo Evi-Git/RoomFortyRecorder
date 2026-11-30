@@ -27,7 +27,7 @@ import { PRIMARY_POWER } from './primaryPower';
 /** WidgetSpec.power: the resource wasted most in the pull. */
 export const MOST_WASTED = -1;
 
-export type SpellRef = { name: string; id?: number };
+export type SpellRef = { name: string; id?: number; exact?: boolean };
 
 export type WidgetKind =
   | 'castEfficiency'
@@ -48,6 +48,12 @@ export type WidgetSpec = {
   section?: string;
   /** The cooldown, buff or proc it's about. */
   spell?: SpellRef;
+  /** castEfficiency: other forms on the same cooldown (Death Sweep for
+   * Blade Dance, Lunar for Solar Eclipse). */
+  forms?: SpellRef[];
+  /** Match this widget's spells by ID only (two auras can share a name:
+   * Shining Light's stack counter and its free Word of Glory). */
+  exact?: boolean;
   /** castEfficiency: seconds (estimated from the casts when missing). */
   cooldown?: number;
   /** castEfficiency: the cooldown (and charges) for raiders with one of a
@@ -58,8 +64,7 @@ export type WidgetSpec = {
   /** cooldownWindow: when the window ends: its buff ends, or seconds. */
   ends?: 'buff' | number;
   /** cooldownWindow: good casts inside; count: what to count;
-   * buffUptime: casts that should land inside; procConsumption: best use;
-   * castEfficiency: other forms sharing the cooldown (Death Sweep). */
+   * buffUptime: casts that should land inside; procConsumption: best use. */
   spells?: SpellRef[];
   /** cooldownWindow: how many good casts make it good (default 1). */
   min?: number;
@@ -135,6 +140,9 @@ export const matches = (
 ) => {
   if (!ref || !spell) return false;
   if (ref.id && spell.id === ref.id) return true;
+  // exact: by ID only (two auras can share a name: Shining Light). A ref
+  // with no ID still matches by name.
+  if (ref.exact && ref.id) return false;
   const a = norm(ref.name);
   const b = norm(spell.name);
   return Boolean(a) && (a === b || b.startsWith(`${a} (`));
@@ -164,6 +172,45 @@ export const castsBy = (store: PullStore, unit: number) => {
 /** The raider, or one of their pets. */
 const ownedBy = (store: PullStore, src: number, unit: number) =>
   src === unit || (src >= 0 && store.units[src]?.root === unit);
+
+/** The fields each kind reads (besides id, title, section, talent, exact):
+ * switching kind in the builder drops the rest, so a stale field can't
+ * change what the new kind counts. */
+export const KIND_FIELDS: Record<WidgetKind, (keyof WidgetSpec)[]> = {
+  castEfficiency: [
+    'spell',
+    'forms',
+    'cooldown',
+    'charges',
+    'talentCooldowns',
+    'target',
+    'optional',
+  ],
+  cooldownWindow: ['spell', 'ends', 'spells', 'min', 'show'],
+  procConsumption: ['spell', 'spells', 'goodSpells', 'target'],
+  buffUptime: ['spell', 'on', 'measure', 'spells', 'target'],
+  resourceWaste: ['power'],
+  count: ['what', 'spells'],
+  breakdown: ['metric'],
+  activeTime: [],
+};
+
+/** A widget switched to another kind, keeping only what that kind uses. */
+export const withKind = (w: WidgetSpec, kind: WidgetKind): WidgetSpec => {
+  const keep: (keyof WidgetSpec)[] = [
+    'id',
+    'title',
+    'section',
+    'talent',
+    'exact',
+    ...KIND_FIELDS[kind],
+  ];
+  const out: Record<string, unknown> = { kind };
+  keep.forEach((key) => {
+    if (w[key] !== undefined) out[key] = w[key];
+  });
+  return out as WidgetSpec;
+};
 
 /** Spells to offer in the builder: what they cast, and buffs on them. */
 export const spellChoices = (store: PullStore, unit: number) => {
@@ -348,6 +395,18 @@ export const runWidget = (
   guid: string,
   spec: WidgetSpec,
 ): Result => {
+  if (spec.exact) {
+    const ex = (r?: SpellRef) => r && { ...r, exact: true };
+    const exs = (rs?: SpellRef[]) => rs?.map((r) => ({ ...r, exact: true }));
+    return runWidget(store, guid, {
+      ...spec,
+      exact: false,
+      spell: ex(spec.spell),
+      spells: exs(spec.spells),
+      goodSpells: exs(spec.goodSpells),
+      forms: exs(spec.forms),
+    });
+  }
   const unit = unitOf(store, guid);
   if (unit < 0) return { kind: 'empty', reason: 'Not in this pull.' };
   if (spec.talent?.length) {
@@ -364,12 +423,12 @@ export const runWidget = (
   switch (spec.kind) {
     case 'castEfficiency': {
       if (!spec.spell) return { kind: 'empty', reason: 'Pick a spell.' };
-      // spells: other forms on the same cooldown (Death Sweep for Blade
+      // forms: other forms on the same cooldown (Death Sweep for Blade
       // Dance, Crushing Blow for Raging Blow).
       const times = casts()
         .filter(
           (c) =>
-            matches(spec.spell, c.spell) || matchesAny(spec.spells, c.spell),
+            matches(spec.spell, c.spell) || matchesAny(spec.forms, c.spell),
         )
         .map((c) => c.t);
       if (!times.length && spec.optional) return { kind: 'notTalented' };
@@ -468,27 +527,41 @@ export const runWidget = (
           if (spell) uses.push({ t: store.t[i], spell });
         }
       }
+      // Each cast spends one proc (a cast that takes every stack at once is
+      // handled where the buff falls off).
+      const taken = new Set<number>();
       // Of the casts right then, the best use wins (two can share a moment).
       const usedAt = (t: number, from: number) => {
-        const near = uses.filter(
-          (c) => c.t >= t - 0.4 && c.t <= t + 0.4 && c.t >= from - 0.05,
-        );
+        const free = uses
+          .map((c, i) => ({ ...c, i }))
+          .filter((c) => !taken.has(c.i) && c.t >= from - 0.05);
+        const near = free.filter((c) => c.t >= t - 0.4 && c.t <= t + 0.4);
         const wanted = (c: { spell: Spell }) =>
           matchesAny(spec.spells, c.spell) ||
           matchesAny(spec.goodSpells, c.spell);
         // A channel can hold the buff a while after it begins (Power of the
-        // Dark Side into Penance): a wanted spell begun in the 3 s before.
-        const channel = uses.filter(
+        // Dark Side into Penance): a wanted spell begun in the 3 s before,
+        // with no other cast of it since (so it was still channelling).
+        const channel = free.filter(
           (c) =>
-            c.t >= Math.max(from - 0.05, t - 3) && c.t < t - 0.4 && wanted(c),
+            c.t >= t - 3 &&
+            c.t < t - 0.4 &&
+            wanted(c) &&
+            !uses.some(
+              (o) =>
+                o.t > c.t &&
+                o.t < t &&
+                norm(o.spell.name) === norm(c.spell.name),
+            ),
         );
-        return (
+        const pick =
           near.find((c) => matchesAny(spec.spells, c.spell)) ??
           near.find((c) => matchesAny(spec.goodSpells, c.spell)) ??
           channel.find((c) => matchesAny(spec.spells, c.spell)) ??
           channel.find((c) => matchesAny(spec.goodSpells, c.spell)) ??
-          near[0]
-        );
+          near[0];
+        if (pick) taken.add(pick.i);
+        return pick;
       };
       const gradeOf = (used?: { spell: Spell }) => {
         if (used && matchesAny(spec.spells, used.spell)) return 'perfect';
@@ -541,15 +614,18 @@ export const runWidget = (
           // Stacks: each one gained is a proc; each one lost with a cast
           // right then was spent; what's left when it ends ran out.
           let have = 1;
-          let gained = 0;
+          // Stacks gained after the apply: the store's bumps count those plus
+          // its refreshes, so refreshes = bumps - these.
+          let laterDoses = 0;
           const pending: number[] = [s.start];
           steps.forEach((d) => {
+            if (d.n > have && d.t > s.start) laterDoses += 1;
             if (d.n > have) {
               for (let g = have; g < d.n; g += 1) pending.push(d.t);
-              gained += d.n - have;
             } else if (d.n < have) {
+              const by = usedAt(d.t, s.start);
               for (let l = d.n; l < have; l += 1)
-                add(pending.shift() ?? d.t, usedAt(d.t, s.start));
+                add(pending.shift() ?? d.t, by);
             }
             have = d.n;
           });
@@ -559,7 +635,7 @@ export const runWidget = (
           if (have > 0 && last) pending.forEach((at) => add(at, last));
           else pending.forEach((at) => procs.push({ at, grade: 'wasted' }));
           // Refreshes that didn't add a stack: a proc at the cap, lost.
-          for (let b = 0; b < Math.max(0, s.bumps - gained); b += 1)
+          for (let b = 0; b < Math.max(0, s.bumps - laterDoses); b += 1)
             procs.push({ at: s.start, grade: 'wasted' });
         });
       procs.sort((a, b) => a.at - b.at);
@@ -581,6 +657,11 @@ export const runWidget = (
                 (a) =>
                   a.debuff === (spec.on === 'enemies') &&
                   ownedBy(store, a.src, unit) &&
+                  // On anyone = on players and their own pets (Frenzy), not
+                  // other people's pets or guardians.
+                  (spec.on === 'enemies' ||
+                    Boolean(store.units[a.dst]?.guid.startsWith('Player-')) ||
+                    ownedBy(store, a.dst, unit)) &&
                   matches(spec.spell, store.spells[a.spell]),
               )
               .map((a) => ({

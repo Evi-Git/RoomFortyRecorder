@@ -16,7 +16,7 @@
     {
       "ref": "ce-275779",
       "section": "Rotation",
-      "title": "Judgment casts",
+      "title": "Judgment",
       "optional": true
     },
     {
@@ -39,13 +39,13 @@
       "note": "Median 59%: players often press Avenger's Shield on cooldown anyway before the proc is spent"
     },
     {
-      "id": "proc-182104",
+      "id": "proc-327510",
       "kind": "procConsumption",
       "section": "Resource Use",
-      "title": "Shining Light used",
+      "title": "Shining Light used (free Word of Glory)",
       "spell": {
         "name": "Shining Light",
-        "id": 182104
+        "id": 327510
       },
       "spells": [
         {
@@ -53,8 +53,9 @@
           "id": 85673
         }
       ],
-      "source": "paladin/protection/modules/spells/WordOfGlory.tsx (wasted Shining Light minor 1)",
-      "note": "Stack buff now counted per stack; 12% used = most Shining Light stacks expire, WoWAnalyzer allows 1 wasted per pull"
+      "source": "paladin/protection/modules/spells/WordOfGlory.tsx (wasted Shining Light minor 1) | review: 182104 is the stack counter Shield of the Righteous builds; the free Word of Glory proc is 327510 (exact: the two share a name)",
+      "note": "Stack buff now counted per stack; 12% used = most Shining Light stacks expire, WoWAnalyzer allows 1 wasted per pull",
+      "exact": true
     },
     {
       "id": "proc-223819",
@@ -105,7 +106,7 @@
     {
       "ref": "ce-389539",
       "section": "Cooldowns",
-      "title": "Sentinel casts",
+      "title": "Sentinel",
       "cooldown": 60,
       "target": 0.9
     },
@@ -148,7 +149,7 @@
     {
       "ref": "ce-375576",
       "section": "Cooldowns",
-      "title": "Divine Toll casts",
+      "title": "Divine Toll",
       "cooldown": 60,
       "target": 0.9,
       "optional": true
@@ -157,15 +158,21 @@
       "id": "ce-31850",
       "kind": "castEfficiency",
       "section": "Defensives",
-      "title": "Ardent Defender casts",
+      "title": "Ardent Defender",
       "spell": {
         "name": "Ardent Defender",
         "id": 31850
       },
-      "cooldown": 84,
+      "cooldown": 120,
       "optional": true,
       "talentFrom": "ARDENT_DEFENDER_TALENT",
-      "source": "paladin/protection/modules/Abilities.tsx (120 s, 84 s with Unbreakable Spirit)"
+      "source": "paladin/protection/modules/Abilities.tsx (120 s, 84 s with Unbreakable Spirit)",
+      "talentCooldowns": [
+        {
+          "talentFrom": "UNBREAKABLE_SPIRIT_TALENT",
+          "cooldown": 84
+        }
+      ]
     },
     {
       "id": "breakdown",
