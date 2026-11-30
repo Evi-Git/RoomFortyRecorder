@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.177] - Unreleased
+No guild server update needed. Includes 1.9.176 (never published).
+### Added
+- **Analyze has a hand-picked starting layout for every spec**, modelled on WoWAnalyzer's guide and checked on 54 of the guild's own Mythic and Heroic pulls. Each spec now gets 8–17 widgets under headings (Core, Rotation, Procs, Cooldowns, Defensives, Breakdown) instead of 4–7: DoT and buff uptimes, procs used, cooldown windows, and cast efficiency where the cooldown really is fixed. Spells whose cooldown is reset or shortened in play show how many times they were cast instead. Your own layout and the guild preset still come first.
+- **Buff uptime can follow your DoTs on enemies, and your HoTs or shields on others** (Moonfire, Agony, Lifebloom, Earth Shield), and can show how many targets had it on average (Atonement, Renewing Mist, Riptide, Ebon Might, Prescience).
+- **Uptime and proc widgets can have a target** and turn green or amber against it, like Cast efficiency. An uptime with no target isn't coloured.
+- **Section headings** over widgets, and a Section field in the widget builder.
+- **Active time shows how many casts were cancelled.**
+### Fixed
+- **Procs that stack are counted per stack** (Killing Machine, Clearcasting, Demonic Core, Fingers of Frost): each stack is a proc, a proc gained at the cap is lost, and a cast that takes every stack spends them all. A channel that starts as the proc drops (Power of the Dark Side into Penance) counts as using it, and each cast spends one proc.
+- **Cast efficiency counts both forms of a spell on one cooldown** (Blade Dance and Death Sweep, Solar and Lunar Eclipse), and uses the cooldown that matches your talents (Divine Toll with Quickened Invocation, Anti-Magic Shell with Anti-Magic Barrier).
+- **A cooldown that only shows up as a buff** (Doom Winds) opens its window.
+- **Resource waste only counts your own gains**: someone else's Mana Spring landing on your full mana bar was counted as your waste.
+- **Switching a widget's kind in the builder** no longer keeps settings from the old kind that could change what the new one counts.
+
 ## [1.9.176] - Unreleased
 No guild server update needed.
 ### Fixed
