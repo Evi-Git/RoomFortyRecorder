@@ -139,7 +139,7 @@ const SideMenu = (props: IProps) => {
   useEffect(() => {
     document.documentElement.dataset.rail = rail ? '1' : '0';
   }, [rail]);
-  const { category, language } = appState;
+  const { language } = appState;
   const lastManualStartStopClickRef = useRef(0);
 
   useEffect(() => {
