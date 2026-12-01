@@ -9,6 +9,7 @@
  * row, not in a group.
  */
 import {
+  CalendarClock,
   Castle,
   Clapperboard,
   ClipboardList,
@@ -69,6 +70,23 @@ export const DESTINATIONS: Destination[] = [
     icon: Home,
     keywords: ['your week', 'start', 'landing'],
     to: { page: Pages.Home },
+  },
+  {
+    id: 'plans',
+    label: 'Cooldown plans',
+    group: 'raid',
+    icon: CalendarClock,
+    keywords: [
+      'cooldowns',
+      'cd plan',
+      'assignments',
+      'nsrt',
+      'note',
+      'wowutils',
+      'my assignments',
+    ],
+    needs: 'planView',
+    to: { page: Pages.Plans },
   },
   {
     id: 'dashboard',

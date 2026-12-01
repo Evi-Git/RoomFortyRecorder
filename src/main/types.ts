@@ -373,6 +373,8 @@ enum Pages {
   // [RoomFortyRecorder] Home ("Your week"). Appended: the enum's numbers
   // must not shift (pages are saved by name, but keep it safe).
   'Home',
+  // [RoomFortyRecorder] Cooldown plans (wave 2b). Appended, as above.
+  'Plans',
 }
 
 /**

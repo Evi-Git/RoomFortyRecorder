@@ -2593,3 +2593,83 @@ async function openPalette(t) {
   await t.page.getByRole('combobox', { name: 'Search or jump to' }).waitFor({ timeout: 10000 });
   await t.settle(300);
 }
+
+// --- wave 2b: cooldown plans -------------------------------------------------
+// The planner needs a boss with a kill's full log (a saved timeline): the
+// seeded logs from --shift-dates give one (see the README). `seedPlan`
+// writes a plan straight through the doc API, as an officer would.
+
+/** The first boss the planner offers with a timeline, or throws. */
+export async function planBoss(t) {
+  const r = await t.ipc({ action: 'planBosses' });
+  const bosses = r?.ok ? r.data.bosses : [];
+  const boss = bosses.find((b) => b.hasTimeline) ?? null;
+  if (!boss) throw new Error(`harness: no boss with a kill's full log among ${bosses.length} (seed with --shift-dates)`);
+  return boss;
+}
+
+/** This raid week, as the app's weekOf works it out. */
+export function planWeek(ms = Date.now()) {
+  const shifted = new Date(ms - 15 * 3600000);
+  const back = (shifted.getUTCDay() - 2 + 7) % 7;
+  const d = new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()) - back * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Apply ops to this week's plan for `boss` (one batch of at most 200). */
+export async function seedPlan(t, boss, ops) {
+  const id = `${boss.encounterId}-${boss.difficultyId}-${planWeek()}`;
+  const doc = await t.ipc({ action: 'docGet', type: 'plan', id });
+  const r = await t.ipc({ action: 'docOps', type: 'plan', id, opId: `seed-${Date.now()}-${Math.random()}`, baseVersion: doc?.data?.version ?? 0, ops });
+  if (!r?.ok) throw new Error(`harness: seeding the plan failed: ${r?.error}`);
+  return id;
+}
+
+/** A small plan: two healers and a tank, a few cooldowns, a note. */
+export const SAMPLE_PLAN_OPS = [
+  { op: 'set', path: ['rows', 'rtank0001'], value: { name: 'Evipaladin', realm: "Zul'jin", class: 'PALADIN', spec: '66', order: 1, inactive: false } },
+  { op: 'set', path: ['rows', 'rheal0001'], value: { name: 'Puzzlebox', realm: "Zul'jin", class: 'SHAMAN', spec: '264', order: 1, inactive: false } },
+  { op: 'set', path: ['rows', 'rheal0002'], value: { name: 'Shadeaux', realm: "Zul'jin", class: 'PRIEST', spec: '257', order: 2, inactive: false } },
+  { op: 'set', path: ['cds', 'cseed0001'], value: { row: 'rheal0001', spellId: 108280, t: 40 } },
+  { op: 'set', path: ['cds', 'cseed0002'], value: { row: 'rheal0001', spellId: 98008, t: 95 } },
+  { op: 'set', path: ['cds', 'cseed0003'], value: { row: 'rheal0001', spellId: 108280, t: 120 } },
+  { op: 'set', path: ['cds', 'cseed0004'], value: { row: 'rheal0002', spellId: 64843, t: 70 } },
+  { op: 'set', path: ['notes', 'nseed0001'], value: { t: 30, text: 'Stack in the middle' } },
+];
+
+/** Open the planner on a boss (page target) and wait for it to settle. */
+export async function openPlans(t, boss, view = 'timeline') {
+  await t.page.evaluate(
+    ([b, v]) => {
+      localStorage.setItem('rf-plans-boss', `${b.encounterId}-${b.difficultyId}`);
+      localStorage.setItem('rf-plans-view', v);
+      sessionStorage.setItem('rf-page', 'Plans');
+    },
+    [boss, view],
+  );
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Cooldown plans' }).waitFor({ timeout: 20000 });
+  await t.settle(800);
+}
+
+scenes.push(
+  {
+    name: 'plans-start',
+    shows: 'Cooldown plans on a boss with no plan this week: officers see Start',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await openPlans(t, boss);
+      await t.text("Start this week's plan");
+    },
+  },
+  {
+    name: 'plans-seeded',
+    shows: 'Cooldown plans with a small seeded plan (the Timeline view)',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, SAMPLE_PLAN_OPS);
+      await openPlans(t, boss);
+      await t.page.getByTestId('plan-sync').waitFor({ timeout: 20000 });
+    },
+  },
+);

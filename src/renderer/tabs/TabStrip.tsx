@@ -8,6 +8,7 @@
 import React from 'react';
 import { isPaletteOpen } from '../nav/paletteOpen';
 import {
+  CalendarClock,
   Castle,
   Clapperboard,
   HardHat,
@@ -52,6 +53,8 @@ const tabIcon = (tab: Tab) => {
       return <ShieldCheck size={ICON} />;
     case Pages.Home:
       return <Home size={ICON} />;
+    case Pages.Plans:
+      return <CalendarClock size={ICON} />;
     default:
       switch (tab.nav.category) {
         case VideoCategory.MythicPlus:

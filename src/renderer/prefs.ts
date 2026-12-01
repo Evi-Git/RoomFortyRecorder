@@ -280,6 +280,22 @@ export const PREF = {
     'local',
     'Ctrl+K palette: JSON list of up to 8 recently opened item ids, newest first.',
   ),
+  // Wave 2b: cooldown planner (plans/*)
+  plansBoss: def(
+    'rf-plans-boss',
+    'local',
+    'Cooldown plans: last boss opened, "encounterId-difficultyId".',
+  ),
+  plansView: def(
+    'rf-plans-view',
+    'local',
+    'Cooldown plans: last view (timeline, grid, mine, versions).',
+  ),
+  plansHiddenCategories: def(
+    'rf-plans-hidden-categories',
+    'local',
+    'Cooldown plans: JSON list of spell categories hidden by the filter chips.',
+  ),
 };
 
 /** Every key and family above, for the docs and the tests. */

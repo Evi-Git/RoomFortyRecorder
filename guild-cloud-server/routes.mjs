@@ -112,6 +112,8 @@ export const ROUTES = [
   { method: 'POST', path: '/api/guild/:guild/members/me/characters', access: 'member', note: 'The app reports the character it recorded; always the caller\'s own link (members.mjs).' },
   { method: 'PUT', path: '/api/guild/:guild/members/:discordId/characters', access: 'charactersManage', note: 'Link or unlink characters for anyone (members.mjs checks charactersManage itself too).' },
   { method: 'GET', path: '/api/guild/:guild/plans', access: 'planView', note: 'Which cooldown plans exist (plans.mjs); ?encounterId=&difficultyId=. The plans themselves are shared documents (docs/plan/:id).' },
+  { method: 'GET', path: '/api/guild/:guild/plans/bosses', access: 'planView', note: 'Bosses with pulls, by difficulty, for the planner (plan-info.mjs).' },
+  { method: 'GET', path: '/api/guild/:guild/plans/roster', access: 'planView', note: 'Raiders seen on a boss lately, with linked realms (plan-info.mjs); ?encounterId=&difficultyId=.' },
   { method: 'GET', path: '/api/guild/:guild/plans/timeline', access: 'planView', note: 'A boss timeline from one pull (boss-timeline.mjs); ?encounterId=&difficultyId=[&pullId=], newest kill by default.' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/claim', access: 'member' },

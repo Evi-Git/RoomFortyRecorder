@@ -1,0 +1,426 @@
+// [RoomFortyRecorder] One shared cooldown plan, live: loads it, follows
+// everyone's changes (the live stream's `doc` events, or polling when the
+// stream is down), sends our own changes one batch at a time, and keeps an
+// undo/redo history of our own edits. The bookkeeping is in sync.ts (pure).
+//
+// Live events: `doc` carries each accepted batch; `resync` (after a
+// re-connect, which doesn't replay the gap) and a skipped version both mean
+// "catch up with GET .../ops?since=". The stream isn't there (older server,
+// signed out, the harness): poll every few seconds instead.
+import React from 'react';
+import { subscribeLive } from '../liveEvents';
+import type { CollabOp, PlanData } from './model';
+import { EMPTY_PLAN, splitOps } from './model';
+import {
+  getPlanDoc,
+  isRefusal,
+  planOpsSince,
+  postPlanOps,
+  subscribePlans,
+  unsubscribePlans,
+} from './api';
+import {
+  accept,
+  initialSync,
+  inverseOps,
+  queue,
+  rebase,
+  receive,
+  refuse,
+  ServerBatch,
+  SyncState,
+  viewOf,
+} from './sync';
+
+/** Poll this often while the live stream isn't following the plan. */
+export const POLL_MS = 5000;
+/** And this often while it is (a dropped event can't leave us stale for long). */
+export const SAFETY_POLL_MS = 60000;
+const RETRY_MAX_MS = 30000;
+const HISTORY_MAX = 100;
+const REMOTE_MAX = 30;
+
+export type RemoteChange = {
+  version: number;
+  ops: CollabOp[];
+  by: { discordId: string; userName: string } | null;
+  /** Epoch ms (when we saw it, when the server didn't say). */
+  at: number;
+};
+
+export type PlanDoc = {
+  status: 'loading' | 'ready' | 'failed';
+  /** Load error (status 'failed'). */
+  error: string | null;
+  /** What to draw: the server's copy with our unsent changes on top. */
+  plan: PlanData;
+  version: number;
+  /** The plan has been started (version > 0). */
+  exists: boolean;
+  /** 'live' = following the live stream; 'polling' = asking every few seconds. */
+  mode: 'live' | 'polling';
+  /** Our changes are on their way (or waiting to be retried). */
+  saving: boolean;
+  /** Couldn't reach the server for the last send; retrying. */
+  offline: boolean;
+  /** The server refused our last change: its message. */
+  refusal: string | null;
+  clearRefusal: () => void;
+  /** Other people's changes, newest first (for "X moved Y just now"). */
+  remote: RemoteChange[];
+  /**
+   * Make a change. `ops` is one list (cut into batches of 200 as needed) or
+   * batches to send in order (`removeRow`). Undoable unless told otherwise.
+   */
+  send: (
+    ops: CollabOp[] | CollabOp[][],
+    options?: { undoable?: boolean },
+  ) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Load the plan again from scratch. */
+  reload: () => void;
+};
+
+type HistoryEntry = { undo: CollabOp[]; redo: CollabOp[] };
+
+const newOpId = () =>
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+const isBatchList = (ops: CollabOp[] | CollabOp[][]): ops is CollabOp[][] =>
+  ops.length > 0 && Array.isArray(ops[0]);
+
+export const usePlanDoc = (docId: string | null): PlanDoc => {
+  const [sync, setSync] = React.useState<SyncState | null>(null);
+  const [status, setStatus] = React.useState<PlanDoc['status']>('loading');
+  const [error, setError] = React.useState<string | null>(null);
+  const [mode, setMode] = React.useState<PlanDoc['mode']>('polling');
+  const [offline, setOffline] = React.useState(false);
+  const [refusal, setRefusal] = React.useState<string | null>(null);
+  const [remote, setRemote] = React.useState<RemoteChange[]>([]);
+  const [history, setHistoryState] = React.useState<{
+    undo: HistoryEntry[];
+    redo: HistoryEntry[];
+  }>({ undo: [], redo: [] });
+  // Undo/redo read the history from here, never inside a state updater
+  // (updaters may run twice; sending is a side effect).
+  const historyRef = React.useRef(history);
+  const setHistory = React.useCallback(
+    (next: { undo: HistoryEntry[]; redo: HistoryEntry[] }) => {
+      historyRef.current = next;
+      setHistoryState(next);
+    },
+    [],
+  );
+
+  // The live values the async code works on (state is for drawing).
+  const ref = React.useRef({
+    docId,
+    sync: null as SyncState | null,
+    sending: false,
+    retryMs: 0,
+    retryTimer: null as ReturnType<typeof setTimeout> | null,
+    catchingUp: null as Promise<void> | null,
+    alive: true,
+    generation: 0,
+  });
+
+  const put = React.useCallback((next: SyncState | null) => {
+    ref.current.sync = next;
+    setSync(next);
+  }, []);
+
+  const noteRemote = React.useCallback((batches: ServerBatch[]) => {
+    const theirs = batches.filter(
+      (b) => !ref.current.sync?.pending.some((p) => p.opId === b.opId),
+    );
+    if (!theirs.length) return;
+    setRemote((old) =>
+      [
+        ...theirs
+          .map((b) => ({
+            version: b.version,
+            ops: b.ops,
+            by: b.by ?? null,
+            at: b.at ?? Date.now(),
+          }))
+          .reverse(),
+        ...old,
+      ].slice(0, REMOTE_MAX),
+    );
+  }, []);
+
+  const load = React.useCallback(async () => {
+    const { generation } = ref.current;
+    const id = ref.current.docId;
+    if (!id) return;
+    const answer = await getPlanDoc(id);
+    if (generation !== ref.current.generation) return;
+    if (!answer.ok) {
+      if (!ref.current.sync) {
+        setStatus('failed');
+        setError(answer.error);
+      }
+      return;
+    }
+    const { data, version } = answer.data;
+    const current = ref.current.sync;
+    put(
+      current
+        ? rebase(current, data ?? EMPTY_PLAN, version)
+        : initialSync(data ?? EMPTY_PLAN, version),
+    );
+    setStatus('ready');
+    setError(null);
+  }, [put]);
+
+  // Catch up from our version. One at a time; a second ask joins the first.
+  const catchUp = React.useCallback((): Promise<void> => {
+    if (ref.current.catchingUp) return ref.current.catchingUp;
+    const run = (async () => {
+      const { generation } = ref.current;
+      const id = ref.current.docId;
+      const state = ref.current.sync;
+      if (!id || !state) return;
+      const answer = await planOpsSince(id, state.version);
+      if (generation !== ref.current.generation) return;
+      if (!answer.ok) return;
+      if ('reset' in answer.data) {
+        await load();
+        return;
+      }
+      let next = ref.current.sync;
+      if (!next) return;
+      const seen: ServerBatch[] = [];
+      for (const batch of answer.data.batches) {
+        const result = receive(next, batch);
+        if (result.gap) break;
+        if (result.state !== next && batch.version > next.version)
+          seen.push(batch);
+        next = result.state;
+      }
+      noteRemote(seen);
+      put(next);
+    })().finally(() => {
+      ref.current.catchingUp = null;
+    });
+    ref.current.catchingUp = run;
+    return run;
+  }, [load, noteRemote, put]);
+
+  // pump calls itself (the next batch, a retry) through this ref.
+  const pumpRef = React.useRef<() => void>(() => {});
+
+  // Send the first pending batch; then the next, until none are left.
+  const pump = React.useCallback(async () => {
+    const r = ref.current;
+    if (r.sending || r.retryTimer) return;
+    const id = r.docId;
+    const first = r.sync?.pending.find((p) => !(p.opId in r.sync!.accepted));
+    if (!id || !r.sync || !first) return;
+    r.sending = true;
+    const { generation } = r;
+    const answer = await postPlanOps(id, first.opId, r.sync.version, first.ops);
+    r.sending = false;
+    if (generation !== r.generation || !r.sync) return;
+    if (answer.ok) {
+      r.retryMs = 0;
+      setOffline(false);
+      const result = accept(r.sync, first.opId, answer.data.version);
+      put(result.state);
+      if (result.gap) await catchUp();
+      pumpRef.current();
+      return;
+    }
+    if (isRefusal(answer)) {
+      put(refuse(r.sync, first.opId));
+      setRefusal(answer.error);
+      // Our history may point at things that no longer happened.
+      setHistory({ undo: [], redo: [] });
+      await catchUp();
+      pumpRef.current();
+      return;
+    }
+    // Lost connection or the server is busy: try the same batch again (the
+    // opId makes a repeat harmless).
+    setOffline(true);
+    r.retryMs = Math.min(RETRY_MAX_MS, r.retryMs ? r.retryMs * 2 : 2000);
+    r.retryTimer = setTimeout(() => {
+      r.retryTimer = null;
+      pumpRef.current();
+    }, r.retryMs);
+  }, [catchUp, put, setHistory]);
+  React.useEffect(() => {
+    pumpRef.current = () => {
+      pump();
+    };
+  }, [pump]);
+
+  const enqueue = React.useCallback(
+    (batches: CollabOp[][]) => {
+      let state = ref.current.sync;
+      if (!state) return;
+      for (const ops of batches) {
+        if (ops.length) state = queue(state, { opId: newOpId(), ops });
+      }
+      put(state);
+      pump();
+    },
+    [pump, put],
+  );
+
+  const send = React.useCallback<PlanDoc['send']>(
+    (ops, options) => {
+      const state = ref.current.sync;
+      if (!state || ops.length === 0) return;
+      const batches = isBatchList(ops) ? ops : splitOps(ops);
+      const flat = batches.flat();
+      if (!flat.length) return;
+      if (options?.undoable !== false) {
+        const entry = { undo: inverseOps(viewOf(state), flat), redo: flat };
+        const h = historyRef.current;
+        setHistory({ undo: [...h.undo, entry].slice(-HISTORY_MAX), redo: [] });
+      }
+      enqueue(batches);
+    },
+    [enqueue, setHistory],
+  );
+
+  const undo = React.useCallback(() => {
+    const h = historyRef.current;
+    const entry = h.undo[h.undo.length - 1];
+    if (!entry || !ref.current.sync) return;
+    setHistory({ undo: h.undo.slice(0, -1), redo: [...h.redo, entry] });
+    enqueue(splitOps(entry.undo));
+  }, [enqueue, setHistory]);
+
+  const redo = React.useCallback(() => {
+    const h = historyRef.current;
+    const entry = h.redo[h.redo.length - 1];
+    if (!entry || !ref.current.sync) return;
+    setHistory({ undo: [...h.undo, entry], redo: h.redo.slice(0, -1) });
+    enqueue(splitOps(entry.redo));
+  }, [enqueue, setHistory]);
+
+  // A new plan: start over.
+  React.useEffect(() => {
+    const r = ref.current;
+    r.generation += 1;
+    r.docId = docId;
+    r.sending = false;
+    r.retryMs = 0;
+    if (r.retryTimer) clearTimeout(r.retryTimer);
+    r.retryTimer = null;
+    r.catchingUp = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- another plan was opened: forget the last one's state before loading
+    put(null);
+    setStatus('loading');
+    setError(null);
+    setRefusal(null);
+    setRemote([]);
+    setOffline(false);
+    setHistory({ undo: [], redo: [] });
+    if (docId) load();
+  }, [docId, load, put, setHistory]);
+
+  // Follow the live stream; poll while it isn't following this plan.
+  React.useEffect(() => {
+    if (!docId) return undefined;
+    let live = false;
+    let stopped = false;
+
+    const trySubscribe = async () => {
+      const answer = await subscribePlans([docId]);
+      if (stopped) return;
+      live = answer.ok && answer.data.docs.some((d) => d.id === docId);
+      setMode(live ? 'live' : 'polling');
+    };
+
+    const unsubscribeLive = subscribeLive(({ event, data }) => {
+      if (event === 'liveStatus') {
+        const state = (data as { state?: string } | null)?.state;
+        if (state === 'open') trySubscribe();
+        else {
+          live = false;
+          setMode('polling');
+        }
+        return;
+      }
+      if (event === 'resync') {
+        trySubscribe();
+        catchUp();
+        return;
+      }
+      if (event !== 'doc') return;
+      const batch = data as
+        | (ServerBatch & { type?: string; id?: string })
+        | null;
+      if (!batch || batch.type !== 'plan' || batch.id !== docId) return;
+      const state = ref.current.sync;
+      if (!state) return;
+      const result = receive(state, batch);
+      if (result.gap) catchUp();
+      else if (result.state !== state) {
+        noteRemote([batch]);
+        put(result.state);
+      }
+    });
+
+    trySubscribe();
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      timer = setTimeout(
+        () => {
+          if (stopped) return;
+          if (document.visibilityState !== 'hidden') catchUp();
+          tick();
+        },
+        live ? SAFETY_POLL_MS : POLL_MS,
+      );
+    };
+    tick();
+
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      unsubscribeLive();
+      unsubscribePlans([docId]);
+    };
+  }, [docId, catchUp, noteRemote, put]);
+
+  React.useEffect(
+    () => () => {
+      const r = ref.current;
+      r.alive = false;
+      r.generation += 1;
+      if (r.retryTimer) clearTimeout(r.retryTimer);
+    },
+    [],
+  );
+
+  const plan = React.useMemo(() => (sync ? viewOf(sync) : EMPTY_PLAN), [sync]);
+
+  return {
+    status,
+    error,
+    plan,
+    version: sync?.version ?? 0,
+    exists: (sync?.version ?? 0) > 0 || (sync?.pending.length ?? 0) > 0,
+    mode,
+    saving: (sync?.pending.length ?? 0) > 0,
+    offline,
+    refusal,
+    clearRefusal: () => setRefusal(null),
+    remote,
+    send,
+    undo,
+    redo,
+    canUndo: history.undo.length > 0,
+    canRedo: history.redo.length > 0,
+    reload: () => {
+      load();
+    },
+  };
+};

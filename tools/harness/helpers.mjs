@@ -52,6 +52,17 @@ export const makeHelpers = (page) => {
         .catch(() => {});
       await page.waitForTimeout(500);
     },
+    /** Send a pullDesk IPC request through the app's real PullDesk (seeding, checks). */
+    async ipc(request) {
+      return page.evaluate(async (body) => {
+        const r = await fetch('/ipc/pullDesk', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        return r.json();
+      }, request);
+    },
     /**
      * For the `logs-any-*` scenes: open the Logs page on a seeded pull that has
      * a full log (the richest one under ~8 MB gzipped, so the scene is quick),

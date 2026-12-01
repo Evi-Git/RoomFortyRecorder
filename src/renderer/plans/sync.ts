@@ -1,0 +1,211 @@
+// [RoomFortyRecorder] Keeping one shared plan in step with the guild server,
+// without React (tested in PlansSync.test.ts). usePlanDoc.ts drives it.
+//
+// `base` is the server's document at `version`, as far as we know it.
+// `pending` are our own batches not yet seen back from the server, in the
+// order we made them; the first one may be on its way. What the page shows
+// is `viewOf(state)`: base with pending applied on top, so our own edits
+// show at once and someone else's edits land underneath them (last writer
+// wins per path, as on the server).
+import type { CollabOp, PlanData } from './model';
+
+export type Batch = { opId: string; ops: CollabOp[] };
+
+/** One accepted batch, as `GET .../ops?since=` and the live `doc` event carry it. */
+export type ServerBatch = {
+  version: number;
+  ops: CollabOp[];
+  opId: string;
+  by?: { discordId: string; userName: string };
+  at?: number;
+};
+
+export type SyncState = {
+  base: PlanData;
+  version: number;
+  pending: Batch[];
+  /** opId -> the version the server gave it (POST answered, not seen back yet). */
+  accepted: Record<string, number>;
+};
+
+const isPlain = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Copy-on-write, as collab.mjs `applyOp`: a non-object on the way is replaced.
+const setAt = (
+  node: unknown,
+  path: string[],
+  i: number,
+  fn: (old: unknown) => unknown,
+): Record<string, unknown> => {
+  const base = isPlain(node) ? node : {};
+  const key = path[i];
+  if (i === path.length - 1) return { ...base, [key]: fn(base[key]) };
+  return { ...base, [key]: setAt(base[key], path, i + 1, fn) };
+};
+
+const delAt = (node: unknown, path: string[], i = 0): unknown => {
+  if (!isPlain(node) || !Object.hasOwn(node, path[i])) return node;
+  const copy = { ...node };
+  if (i === path.length - 1) delete copy[path[i]];
+  else copy[path[i]] = delAt(node[path[i]], path, i + 1);
+  return copy;
+};
+
+/** Apply one op the way the server does. Never throws. */
+export const applyOp = <T>(root: T, op: CollabOp): T => {
+  if (op.op === 'del') return delAt(root, op.path) as T;
+  if (op.op === 'set') {
+    const value = structuredClone(op.value);
+    return setAt(root, op.path, 0, () => value) as T;
+  }
+  return setAt(root, op.path, 0, (old) => {
+    const base = typeof old === 'number' && Number.isFinite(old) ? old : 0;
+    return base + op.by;
+  }) as T;
+};
+
+export const applyOps = <T>(root: T, ops: readonly CollabOp[]): T =>
+  ops.reduce((acc, op) => applyOp(acc, op), root);
+
+/** The value at `path`, or undefined. */
+export const valueAt = (root: unknown, path: readonly string[]): unknown => {
+  let node: unknown = root;
+  for (const key of path) {
+    if (!isPlain(node) || !Object.hasOwn(node, key)) return undefined;
+    node = node[key];
+  }
+  return node;
+};
+
+/**
+ * The ops that undo `ops` when applied after them, worked out against the
+ * document they were applied to (`before`).
+ */
+export const inverseOps = (
+  before: unknown,
+  ops: readonly CollabOp[],
+): CollabOp[] => {
+  const out: CollabOp[] = [];
+  let doc = before;
+  for (const op of ops) {
+    if (op.op === 'inc') {
+      out.push({ op: 'inc', path: op.path, by: -op.by });
+    } else {
+      const old = valueAt(doc, op.path);
+      out.push(
+        old === undefined
+          ? { op: 'del', path: op.path }
+          : { op: 'set', path: op.path, value: structuredClone(old) },
+      );
+    }
+    doc = applyOp(doc, op);
+  }
+  return out.reverse();
+};
+
+export const initialSync = (base: PlanData, version: number): SyncState => ({
+  base,
+  version,
+  pending: [],
+  accepted: {},
+});
+
+export const viewOf = (state: SyncState): PlanData =>
+  state.pending.reduce((doc, batch) => applyOps(doc, batch.ops), state.base);
+
+/** Drop pending batches the base already holds (accepted at a version <= base's). */
+const settle = (state: SyncState): SyncState => {
+  let { pending } = state;
+  const accepted = { ...state.accepted };
+  while (pending.length) {
+    const v = accepted[pending[0].opId];
+    if (v === undefined || v > state.version) break;
+    delete accepted[pending[0].opId];
+    pending = pending.slice(1);
+  }
+  return pending === state.pending ? state : { ...state, pending, accepted };
+};
+
+export const queue = (state: SyncState, batch: Batch): SyncState => ({
+  ...state,
+  pending: [...state.pending, batch],
+});
+
+/**
+ * A batch from the server (live event or catch-up). Returns the new state and
+ * whether versions were skipped (then ask `since` = state.version).
+ */
+export const receive = (
+  state: SyncState,
+  batch: ServerBatch,
+): { state: SyncState; gap: boolean } => {
+  if (batch.version <= state.version) return { state, gap: false };
+  if (batch.version > state.version + 1) return { state, gap: true };
+  let next: SyncState = {
+    ...state,
+    base: applyOps(state.base, batch.ops),
+    version: batch.version,
+  };
+  const mine = next.pending.findIndex((p) => p.opId === batch.opId);
+  if (mine !== -1) {
+    const accepted = { ...next.accepted };
+    delete accepted[batch.opId];
+    next = {
+      ...next,
+      pending: next.pending.filter((_, i) => i !== mine),
+      accepted,
+    };
+  }
+  return { state: settle(next), gap: false };
+};
+
+/**
+ * Our POST was accepted at `version`. Applied straight away when nothing came
+ * between; otherwise it waits for the live echo or a catch-up (`gap`).
+ */
+export const accept = (
+  state: SyncState,
+  opId: string,
+  version: number,
+): { state: SyncState; gap: boolean } => {
+  const batch = state.pending.find((p) => p.opId === opId);
+  if (!batch) return { state, gap: false };
+  if (version <= state.version) {
+    // Already part of base (a catch-up got there first).
+    return {
+      state: settle({
+        ...state,
+        accepted: { ...state.accepted, [opId]: version },
+      }),
+      gap: false,
+    };
+  }
+  if (version > state.version + 1) {
+    // Others' batches came first: remember ours, and catch up.
+    return {
+      state: { ...state, accepted: { ...state.accepted, [opId]: version } },
+      gap: true,
+    };
+  }
+  return receive(state, { version, ops: batch.ops, opId });
+};
+
+/** The server refused this batch: drop it and everything queued after it. */
+export const refuse = (state: SyncState, opId: string): SyncState => {
+  const i = state.pending.findIndex((p) => p.opId === opId);
+  if (i === -1) return state;
+  const accepted = { ...state.accepted };
+  state.pending.slice(i).forEach((p) => delete accepted[p.opId]);
+  return { ...state, pending: state.pending.slice(0, i), accepted };
+};
+
+/** A fresh copy of the whole document (after a `reset` or a reload). */
+export const rebase = (
+  state: SyncState,
+  base: PlanData,
+  version: number,
+): SyncState => {
+  if (version < state.version) return state;
+  return settle({ ...state, base, version });
+};

@@ -26,6 +26,25 @@ module.exports = {
           raised: '#231F1C',
           line: '#2A2521',
         },
+        // Cooldown planner (wave 2b, design D "Brass & Walnut additions"):
+        // a spell's sunken sub-row, boss mechanic kinds, spell categories.
+        // Literal copies for inline styles: renderer/brand.ts.
+        'row-sub': '#1A1714',
+        mech: {
+          raid: '#E8875A',
+          tank: '#E07A9B',
+          soak: '#C9BE62',
+          debuff: '#B48AE6',
+          move: '#5FB7D6',
+          other: '#958C83',
+        },
+        cat: {
+          healing: '#A6D08A',
+          external: '#F0A3C8',
+          personal: '#9FB3C8',
+          movement: '#5FB7D6',
+          utility: '#958C83',
+        },
         brand: {
           DEFAULT: 'hsl(var(--brand))',
           soft: 'hsl(var(--brand-soft))',
