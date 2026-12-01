@@ -35,6 +35,7 @@ export const DENIED = {
   watcherManage: 'Only officers can change the guild watcher',
   clipChannels: 'Your Discord role cannot edit personal channels',
   charactersManage: 'Your Discord role cannot link characters',
+  planView: 'Your Discord role cannot see cooldown plans',
   owner: 'Only the owner can do that',
   ownerAlways: 'Only the owner can change permissions',
 };
@@ -47,6 +48,7 @@ export const deniedMessage = (route) =>
 export const ROUTES = [
   { method: 'GET', path: '/health', access: 'other', note: 'Local health check (health.mjs). Handled in requestHandler, not by the gate.' },
   { method: 'POST', path: '/internal/mediamtx-auth', access: 'other', note: 'MediaMTX asks who may publish or watch (session token or raider/viewer password). Handled in requestHandler.' },
+  { method: 'POST', path: '/internal/flush', access: 'other', note: 'update-server.ps1 asks the server to save what it holds in memory before stopping it. Only from this PC itself (loopback, no X-Forwarded-For). Handled in requestHandler.' },
   { method: 'GET', path: '/auth/discord/start', access: 'other', note: 'Discord OAuth start. Handled in requestHandler.' },
   { method: 'GET', path: '/auth/discord/callback', access: 'other', note: 'Discord OAuth callback. Handled in requestHandler.' },
   { method: 'GET', path: '/link/:id', access: 'other', note: 'Public share page (Discord embed). Handled in requestHandler.' },
@@ -106,8 +108,11 @@ export const ROUTES = [
   { method: 'GET', path: '/api/guild/:guild/audit', access: 'ownerAlways', denied: 'Only the owner can read the audit log', note: 'audit.mjs; newest first, ?before=<epoch ms>&limit=&action=.' },
   { method: 'PUT', path: '/api/guild/:guild/permissions/members/:discordId/overrides', access: 'ownerAlways', note: 'One person\'s allow/deny overrides (members.json). permissions.mjs ignores "view as", so the owner can always switch back.' },
   { method: 'GET', path: '/api/guild/:guild/members', access: 'member', note: 'Who is who: names, buckets and linked characters only. Overrides, app versions and presence are owner-only (/permissions/members).' },
+  { method: 'GET', path: '/api/guild/:guild/members/me', access: 'member', note: 'The caller\'s own Discord id, name, buckets and linked characters (members.mjs).' },
   { method: 'POST', path: '/api/guild/:guild/members/me/characters', access: 'member', note: 'The app reports the character it recorded; always the caller\'s own link (members.mjs).' },
   { method: 'PUT', path: '/api/guild/:guild/members/:discordId/characters', access: 'charactersManage', note: 'Link or unlink characters for anyone (members.mjs checks charactersManage itself too).' },
+  { method: 'GET', path: '/api/guild/:guild/plans', access: 'planView', note: 'Which cooldown plans exist (plans.mjs); ?encounterId=&difficultyId=. The plans themselves are shared documents (docs/plan/:id).' },
+  { method: 'GET', path: '/api/guild/:guild/plans/timeline', access: 'planView', note: 'A boss timeline from one pull (boss-timeline.mjs); ?encounterId=&difficultyId=[&pullId=], newest kill by default.' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/claim', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/backfill', access: 'member' },

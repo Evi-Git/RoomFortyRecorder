@@ -25,6 +25,8 @@ import { createBugReport } from './bug-report.mjs';
 import { createLiveHub } from './live.mjs';
 import { createCollab } from './collab.mjs';
 import { createAudit } from './audit.mjs';
+import { registerPlanType, createPlans } from './plans.mjs';
+import { createBossTimelines } from './boss-timeline.mjs';
 import {
   logUnhandledRejections,
   secretProblem,
@@ -597,6 +599,9 @@ const collab = createCollab({
   can: (person, key) => permissions.canUser(person.discordId, key),
   charactersOf: (discordId) => members.charactersOf(discordId),
 });
+// Cooldown plans (plans.mjs): the `plan` document type and the plan list.
+registerPlanType(collab);
+const plans = createPlans({ storage: STORAGE });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));
 const personOf = (req) => ({
@@ -641,6 +646,12 @@ const passwordMatches = (given, expected) =>
   Boolean(expected) && constantTimeEqual(String(given || ''), expected);
 
 // MediaMTX calls this for every publish/read. 2xx = allowed.
+// POST /internal/flush: update-server.ps1 asks the server to write what it
+// holds in memory (documents, audit lines, presence) before stopping it.
+// Only from this PC itself, never through Caddy.
+// FOUNDATION STUB (wu2a/base): the `server-small` worker fills this in.
+const handleFlush = async (req, res) => fail(res, 501, 'Not built yet');
+
 const handleMediamtxAuth = async (req, res) => {
   // Only MediaMTX on this PC may ask. Requests that came through Caddy carry
   // X-Forwarded-For and are refused.
@@ -1472,6 +1483,8 @@ const pullDesk = createPullDesk({
   can: permissions.can,
   isOwner: permissions.isOwner,
 });
+// Boss timelines for cooldown plans (boss-timeline.mjs), kept per pull.
+const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pullDesk });
 
 // A public /link/<id> page for a video (Discord embeds it as a player).
 // A recording has one 'video' link, so the app's link button hands out the
@@ -1830,6 +1843,12 @@ const handleApi = async (req, res, url, parts) => {
 
   if (parts[3] === 'members') {
     return members.handle(req, res, parts.slice(4), { readBody, json, fail });
+  }
+
+  if (parts[3] === 'plans') {
+    const tools = { readBody, json, fail, person: personOf(req), url };
+    if (parts[4] === 'timeline') return bossTimelines.handle(req, res, parts.slice(5), tools);
+    return plans.handle(req, res, parts.slice(4), tools);
   }
 
   if (parts[3] === 'pulldesk' && parts[4] === 'watcher') {
@@ -2410,6 +2429,9 @@ const requestHandler = async (req, res) => {
   }
   if (parts[0] === 'internal' && parts[1] === 'mediamtx-auth' && req.method === 'POST') {
     return handleMediamtxAuth(req, res);
+  }
+  if (parts[0] === 'internal' && parts[1] === 'flush' && req.method === 'POST') {
+    return handleFlush(req, res);
   }
   // Note: no /upload or /download routes anymore -- uploads go straight to
   // R2 via a presigned URL, and downloads go straight to the Worker. This
