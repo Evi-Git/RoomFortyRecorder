@@ -1,0 +1,520 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createCollab } from './collab.mjs';
+import {
+  PLAN_TYPE,
+  planDocType,
+  registerPlanType,
+  createPlans,
+  parsePlanId,
+  planDocId,
+  weekOf,
+  validatePlanOp,
+  authorizePlanOp,
+} from './plans.mjs';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rf-plans-'));
+const T = (y, m, d, h = 0, min = 0, s = 0, ms = 0) => Date.UTC(y, m - 1, d, h, min, s, ms);
+
+// ---- ids and weeks --------------------------------------------------------------
+
+test('weekOf: the newest Tuesday 15:00 UTC at or before the time', () => {
+  assert.equal(weekOf(T(2026, 12, 1, 15)), '2026-12-01');
+  assert.equal(weekOf(T(2026, 12, 1, 14, 59, 59, 999)), '2026-11-24');
+  assert.equal(weekOf(T(2026, 12, 1, 0)), '2026-11-24');
+  assert.equal(weekOf(T(2026, 12, 7, 23, 59)), '2026-12-01');
+  assert.equal(weekOf(T(2026, 12, 8, 14, 59)), '2026-12-01');
+  assert.equal(weekOf(T(2026, 12, 8, 15)), '2026-12-08');
+  assert.equal(weekOf(T(2027, 1, 1, 12)), '2026-12-29'); // across a year
+  assert.equal(weekOf(T(2024, 3, 1, 12)), '2024-02-27'); // leap day week
+  assert.equal(weekOf(T(2024, 2, 29, 12)), '2024-02-27');
+});
+
+test('parsePlanId and planDocId', () => {
+  assert.deepEqual(parsePlanId('3182-16-2026-12-01'), { encounterId: 3182, difficultyId: 16, week: '2026-12-01' });
+  assert.deepEqual(parsePlanId('99999999-14-2026-12-01'), { encounterId: 99999999, difficultyId: 14, week: '2026-12-01' });
+  for (const bad of [
+    '3182-16-2026-12-02', // not a Tuesday
+    '3182-13-2026-12-01', // difficulty
+    '3182-16-2026-02-30',
+    '03182-16-2026-12-01',
+    '0-16-2026-12-01',
+    '100000000-16-2026-12-01',
+    '3182-16-2026-12-01x',
+    '3182-16-2026-1-01',
+    '',
+    null,
+    42,
+  ]) {
+    assert.equal(parsePlanId(bad), null, String(bad));
+  }
+  assert.equal(planDocId(3182, 16, '2026-12-01'), '3182-16-2026-12-01');
+  assert.equal(planDocId(3182, 16, '2026-12-02'), null);
+});
+
+// ---- validate -------------------------------------------------------------------
+
+const row = (extra = {}) => ({ name: 'Evi', realm: 'Area 52', class: 'PALADIN', spec: 'Holy', order: 1, inactive: false, ...extra });
+const cd = (extra = {}) => ({ row: 'rabcdef1', spellId: 31884, t: 30, ...extra });
+const set = (p, value) => ({ op: 'set', path: p, value });
+const del = (p) => ({ op: 'del', path: p });
+const inc = (p, by) => ({ op: 'inc', path: p, by });
+const NOT = "That isn't part of a cooldown plan";
+
+test('validate accepts the documented ops', () => {
+  const ok = [
+    set(['timeline'], { pullId: null }),
+    set(['timeline'], { pullId: 'abc_DEF-1' }),
+    set(['timeline', 'pullId'], null),
+    set(['timeline', 'pullId'], 'x'),
+    set(['rows', 'rabcdef1'], row()),
+    set(['rows', 'rabcdef1'], row({ realm: '', class: '', spec: '' })),
+    del(['rows', 'rabcdef1']),
+    set(['rows', 'rabcdef1', 'name'], 'Bob'),
+    set(['rows', 'rabcdef1', 'inactive'], true),
+    set(['rows', 'rabcdef1', 'order'], 2.5),
+    inc(['rows', 'rabcdef1', 'order'], -1),
+    set(['cds', 'cabcdef1'], cd()),
+    set(['cds', 'cabcdef1'], cd({ ph: 2, pt: 12.5, note: 'Soak', anchor: { spellId: 99, n: 3 } })),
+    del(['cds', 'cabcdef1']),
+    set(['cds', 'cabcdef1', 'row'], 'rzzzzzz1'),
+    set(['cds', 'cabcdef1', 'anchor'], { spellId: 5, n: 1 }),
+    del(['cds', 'cabcdef1', 'ph']),
+    del(['cds', 'cabcdef1', 'pt']),
+    del(['cds', 'cabcdef1', 'note']),
+    del(['cds', 'cabcdef1', 'anchor']),
+    inc(['cds', 'cabcdef1', 't'], 0.1),
+    inc(['cds', 'cabcdef1', 'pt'], -1),
+    set(['notes', 'nabcdef1'], { t: 10, text: 'Stack' }),
+    set(['notes', 'nabcdef1'], { t: 10, text: 'Stack', ph: 2, pt: 3 }),
+    del(['notes', 'nabcdef1']),
+    set(['notes', 'nabcdef1', 'text'], 'x'),
+    del(['notes', 'nabcdef1', 'ph']),
+    inc(['notes', 'nabcdef1', 't'], 5),
+  ];
+  for (const op of ok) assert.equal(validatePlanOp(op), true, JSON.stringify(op));
+});
+
+test('validate refuses everything else, with a sentence', () => {
+  const bad = [
+    set(['v'], 2),
+    del(['v']),
+    set([], 1),
+    set(['other'], 1),
+    set(['timeline'], { pullId: null, extra: 1 }),
+    set(['timeline'], {}),
+    set(['timeline'], { pullId: 'bad id' }),
+    set(['timeline'], { pullId: 5 }),
+    set(['timeline', 'pullId'], ''),
+    set(['timeline', 'other'], 'x'),
+    del(['timeline']),
+    del(['timeline', 'pullId']),
+    inc(['timeline', 'pullId'], 1),
+    set(['rows', 'bad'], row()),
+    set(['rows', 'Rabcdef1'], row()),
+    set(['rows', 'rabcdef1'], row({ extra: 1 })), // extra key
+    set(['rows', 'rabcdef1'], { ...row(), __proto__: undefined, ['__proto__']: 1 }),
+    set(['rows', 'rabcdef1'], (() => { const r = row(); delete r.spec; return r; })()), // missing key
+    set(['rows', 'rabcdef1'], row({ name: '' })),
+    set(['rows', 'rabcdef1'], row({ name: 'x'.repeat(25) })),
+    set(['rows', 'rabcdef1'], row({ name: 'a\nb' })),
+    set(['rows', 'rabcdef1'], row({ realm: 'x'.repeat(41) })),
+    set(['rows', 'rabcdef1'], row({ class: 'x'.repeat(21) })),
+    set(['rows', 'rabcdef1'], row({ spec: 'x'.repeat(31) })),
+    set(['rows', 'rabcdef1'], row({ order: Infinity })),
+    set(['rows', 'rabcdef1'], row({ order: NaN })),
+    set(['rows', 'rabcdef1'], row({ order: '1' })),
+    set(['rows', 'rabcdef1'], row({ inactive: 0 })),
+    set(['rows', 'rabcdef1'], [row()]),
+    set(['rows', 'rabcdef1'], null),
+    set(['rows', 'rabcdef1', 'order'], NaN),
+    set(['rows', 'rabcdef1', 'zzz'], 1),
+    del(['rows', 'rabcdef1', 'name']),
+    inc(['rows', 'rabcdef1'], 1),
+    inc(['rows', 'rabcdef1', 'name'], 1),
+    inc(['rows', 'rabcdef1', 'order'], Infinity),
+    set(['rows', 'rabcdef1', 'order', 'x'], 1),
+    set(['cds', 'cabcdef1'], cd({ row: 'bad' })),
+    set(['cds', 'cabcdef1'], cd({ spellId: 0 })),
+    set(['cds', 'cabcdef1'], cd({ spellId: 1.5 })),
+    set(['cds', 'cabcdef1'], cd({ spellId: 10000000 })),
+    set(['cds', 'cabcdef1'], cd({ t: -0.1 })),
+    set(['cds', 'cabcdef1'], cd({ t: 1800.1 })),
+    set(['cds', 'cabcdef1'], cd({ t: Infinity })),
+    set(['cds', 'cabcdef1'], cd({ ph: 0 })),
+    set(['cds', 'cabcdef1'], cd({ ph: 10 })),
+    set(['cds', 'cabcdef1'], cd({ pt: 1801 })),
+    set(['cds', 'cabcdef1'], cd({ note: 'x'.repeat(121) })),
+    set(['cds', 'cabcdef1'], cd({ anchor: { spellId: 1 } })),
+    set(['cds', 'cabcdef1'], cd({ anchor: { spellId: 1, n: 1, extra: 1 } })),
+    set(['cds', 'cabcdef1'], cd({ anchor: { spellId: 1, n: 1000 } })),
+    set(['cds', 'cabcdef1'], cd({ extra: true })),
+    set(['cds', 'cabcdef1'], { row: 'rabcdef1', spellId: 1 }), // missing t
+    del(['cds', 'cabcdef1', 'row']),
+    del(['cds', 'cabcdef1', 't']),
+    del(['cds', 'cabcdef1', 'spellId']),
+    inc(['cds', 'cabcdef1', 'spellId'], 1),
+    inc(['cds', 'cabcdef1', 'ph'], 1),
+    set(['cds', 'cabcdef1', 'anchor', 'n'], 1),
+    set(['notes', 'nabcdef1'], { t: 1, text: '' }),
+    set(['notes', 'nabcdef1'], { t: 1, text: 'x'.repeat(201) }),
+    set(['notes', 'nabcdef1'], { t: 1801, text: 'x' }),
+    set(['notes', 'nabcdef1'], { t: 1, text: 'x', row: 'r' }),
+    set(['notes', 'nabcdef1'], { text: 'x' }),
+    del(['notes', 'nabcdef1', 'text']),
+    del(['notes', 'nabcdef1', 't']),
+    inc(['notes', 'nabcdef1', 'text'], 1),
+    set(['notes', 'cabcdef1'], { t: 1, text: 'x' }),
+  ];
+  for (const op of bad) {
+    const v = validatePlanOp(op);
+    assert.equal(typeof v, 'string', JSON.stringify(op));
+    assert.match(v, /^[A-Z]/);
+    assert.doesNotMatch(v, /please|!/i);
+  }
+  assert.equal(validatePlanOp(set(['v'], 2)), NOT);
+  assert.equal(validatePlanOp(set(['other'], 1)), NOT);
+});
+
+test('validate counts lengths in UTF-16 units and refuses control characters', () => {
+  assert.equal(validatePlanOp(set(['rows', 'rabcdef1', 'name'], '😀'.repeat(12))), true); // 24 units
+  assert.equal(typeof validatePlanOp(set(['rows', 'rabcdef1', 'name'], '😀'.repeat(13))), 'string');
+  for (const c of ['\u0000', '\u001f', '\u007f', '\t']) {
+    assert.equal(typeof validatePlanOp(set(['rows', 'rabcdef1', 'name'], `a${c}b`)), 'string');
+  }
+});
+
+// ---- authorize and view with a fake ctx ------------------------------------------
+
+const ID = planDocId(3182, 16, weekOf(Date.now()));
+const caps = {
+  officer: ['planView', 'planEditOwn', 'planEditAll'],
+  evi: ['planView', 'planEditOwn'],
+  bob: ['planView', 'planEditOwn'],
+  viewer: ['planView'],
+  denied: [],
+};
+const chars = { evi: ['evi-area52', 'eviii-area52'], bob: ['bob-area52'], officer: ['off-area52'] };
+const makeCtx = (id = ID, over = {}) => ({
+  id,
+  type: PLAN_TYPE,
+  can: async (p, key) => !(over.deny ?? []).includes(`${p.discordId}:${key}`) && (caps[p.discordId] ?? []).includes(key),
+  charactersOf: (id2) => (chars[id2] ?? []).map((key) => ({ key })),
+});
+const who = (id) => ({ discordId: id, userName: id, owner: false });
+const data = () => ({
+  v: 1,
+  timeline: { pullId: null },
+  rows: {
+    rrowevi1: row({ name: 'Evi', realm: "Area 52" }),
+    rrowbob1: row({ name: 'Bob', realm: 'Area 52' }),
+    rrowevi2: row({ name: 'Eviii', realm: 'Area 52' }),
+  },
+  cds: {
+    cevi0001: cd({ row: 'rrowevi1', t: 100 }),
+    cbob0001: cd({ row: 'rrowbob1', t: 200 }),
+    corph001: cd({ row: 'rgone001', t: 50 }),
+  },
+  notes: { nnote001: { t: 5, text: 'Hi' } },
+});
+const auth = (id, op, d = data(), ctx = makeCtx()) => authorizePlanOp(who(id), op, { type: 'plan', id: ctx.id, version: 1, data: d }, ctx);
+
+test('view needs a valid id and planView', async () => {
+  assert.equal(await planDocType.view(who('viewer'), makeCtx()), true);
+  assert.equal(await planDocType.view(who('officer'), makeCtx()), true);
+  assert.equal(await planDocType.view(who('denied'), makeCtx()), false);
+  assert.equal(await planDocType.view(who('viewer'), makeCtx('3182-16-2026-12-02')), false);
+  assert.equal(await planDocType.view(who('viewer'), makeCtx('whatever')), false);
+});
+
+test('initial is the v1 empty plan, new each time', () => {
+  const a = planDocType.initial();
+  assert.deepEqual(a, { v: 1, timeline: { pullId: null }, rows: {}, cds: {}, notes: {} });
+  assert.notEqual(a, planDocType.initial());
+});
+
+test('authorize refuses a doc id that is not a plan', async () => {
+  assert.equal(await auth('officer', set(['rows', 'rnew00001'], row()), data(), makeCtx('3182-16-2026-12-02')), 'Not a cooldown plan');
+  assert.equal(await auth('officer', set(['rows', 'rnew00001'], row()), data(), makeCtx('raid-1')), 'Not a cooldown plan');
+});
+
+test('only officers change the timeline, rows and notes', async () => {
+  const ops = [
+    set(['timeline', 'pullId'], 'p1'),
+    set(['rows', 'rnew00001'], row()),
+    set(['rows', 'rrowevi1', 'order'], 3),
+    inc(['rows', 'rrowevi1', 'order'], 1),
+    del(['rows', 'rrowevi1']),
+    set(['notes', 'nnew00001'], { t: 1, text: 'x' }),
+    del(['notes', 'nnote001']),
+  ];
+  for (const op of ops) {
+    assert.equal(await auth('officer', op), true, JSON.stringify(op));
+    for (const p of ['evi', 'viewer', 'denied']) assert.equal(await auth(p, op), 'Only officers can change that', `${p} ${JSON.stringify(op)}`);
+  }
+});
+
+test('officers may change any cooldown, orphans too', async () => {
+  assert.equal(await auth('officer', set(['cds', 'cbob0001', 'row'], 'rrowevi1')), true);
+  assert.equal(await auth('officer', del(['cds', 'corph001'])), true);
+  assert.equal(await auth('officer', set(['cds', 'cnew00001'], cd({ row: 'rrowbob1' }))), true);
+});
+
+test('a raider changes only cooldowns on their own rows', async () => {
+  assert.equal(await auth('evi', set(['cds', 'cnew00001'], cd({ row: 'rrowevi1' }))), true); // add to own row
+  assert.equal(await auth('evi', set(['cds', 'cnew00001'], cd({ row: 'rrowevi2' }))), true); // second character
+  assert.equal(await auth('evi', set(['cds', 'cevi0001', 't'], 5)), true);
+  assert.equal(await auth('evi', inc(['cds', 'cevi0001', 't'], 5)), true);
+  assert.equal(await auth('evi', del(['cds', 'cevi0001'])), true);
+  assert.equal(await auth('evi', del(['cds', 'cevi0001', 'note'])), true);
+  assert.equal(await auth('evi', set(['cds', 'cevi0001', 'row'], 'rrowevi2')), true); // between own rows
+  const OWN = 'You can only change your own cooldowns';
+  assert.equal(await auth('evi', set(['cds', 'cnew00001'], cd({ row: 'rrowbob1' }))), OWN);
+  assert.equal(await auth('evi', set(['cds', 'cbob0001'], cd({ row: 'rrowevi1' }))), OWN); // take over theirs
+  assert.equal(await auth('evi', set(['cds', 'cbob0001', 't'], 5)), OWN);
+  assert.equal(await auth('evi', inc(['cds', 'cbob0001', 't'], 1)), OWN);
+  assert.equal(await auth('evi', del(['cds', 'cbob0001'])), OWN);
+  assert.equal(await auth('evi', del(['cds', 'cbob0001', 'note'])), OWN);
+  assert.equal(await auth('evi', set(['cds', 'cevi0001', 'row'], 'rrowbob1')), OWN); // hand off
+  assert.equal(await auth('evi', set(['cds', 'cbob0001', 'row'], 'rrowevi1')), OWN); // pull in
+  assert.equal(await auth('evi', del(['cds', 'corph001'])), OWN); // row is gone: not provably theirs
+  assert.equal(await auth('viewer', set(['cds', 'cnew00001'], cd({ row: 'rrowevi1' }))), OWN);
+  assert.equal(await auth('denied', set(['cds', 'cnew00001'], cd({ row: 'rrowevi1' }))), OWN);
+});
+
+test('a raider with planEditOwn denied by an override cannot change cooldowns', async () => {
+  const ctx = makeCtx(ID, { deny: ['evi:planEditOwn'] });
+  assert.equal(await auth('evi', set(['cds', 'cevi0001', 't'], 5), data(), ctx), 'You can only change your own cooldowns');
+  assert.equal(await auth('bob', set(['cds', 'cbob0001', 't'], 5), data(), ctx), true);
+});
+
+test('missing targets: a raider that is not on the plan, a cooldown that is not there', async () => {
+  const NO = "That raider isn't on this plan";
+  assert.equal(await auth('officer', set(['cds', 'cnew00001'], cd({ row: 'rnobody1' }))), NO);
+  assert.equal(await auth('officer', set(['cds', 'cevi0001', 'row'], 'rnobody1')), NO);
+  assert.equal(await auth('evi', set(['cds', 'cnew00001'], cd({ row: 'rnobody1' }))), NO); // not a row that exists
+  assert.equal(await auth('evi', set(['cds', 'cevi0001', 'row'], 'rnobody1')), NO);
+  // a field of something that is not there would make a half entry
+  assert.equal(await auth('officer', set(['cds', 'cnone0001', 't'], 5)), "That cooldown isn't on this plan");
+  assert.equal(await auth('officer', inc(['cds', 'cnone0001', 't'], 5)), "That cooldown isn't on this plan");
+  assert.equal(await auth('officer', set(['rows', 'rnone0001', 'name'], 'x')), NO);
+  assert.equal(await auth('officer', set(['notes', 'nnone0001', 'text'], 'x')), "That note isn't on this plan");
+  // removing what is not there is a no-op, not an error
+  assert.equal(await auth('officer', del(['cds', 'cnone0001'])), true);
+  assert.equal(await auth('officer', del(['cds', 'cnone0001', 'note'])), true);
+  assert.equal(await auth('officer', del(['rows', 'rnone0001'])), true);
+});
+
+test('inc must stay inside the fight', async () => {
+  const OUT = 'That time is outside the fight';
+  const d = data();
+  d.cds.cevi0001.t = 1799;
+  d.cds.cevi0001.pt = 3;
+  assert.equal(await auth('evi', inc(['cds', 'cevi0001', 't'], 1), d), true);
+  assert.equal(await auth('evi', inc(['cds', 'cevi0001', 't'], 1.5), d), OUT);
+  assert.equal(await auth('evi', inc(['cds', 'cevi0001', 't'], -1800), d), OUT);
+  assert.equal(await auth('evi', inc(['cds', 'cevi0001', 't'], -1799), d), true);
+  assert.equal(await auth('evi', inc(['cds', 'cevi0001', 'pt'], -3), d), true);
+  assert.equal(await auth('evi', inc(['cds', 'cevi0001', 'pt'], -3.1), d), OUT);
+  assert.equal(await auth('officer', inc(['notes', 'nnote001', 't'], 1800), d), OUT);
+  assert.equal(await auth('officer', inc(['notes', 'nnote001', 't'], -5), d), true);
+  assert.equal(await auth('officer', inc(['notes', 'nnote001', 't'], -5.1), d), OUT);
+  assert.equal(await auth('officer', inc(['notes', 'nnote001', 'pt'], -1), d), OUT); // missing pt counts as 0
+  assert.equal(await auth('officer', inc(['rows', 'rrowevi1', 'order'], -1e6), d), true);
+});
+
+test('plans are limited to 40 raiders, 600 cooldowns and 200 notes', async () => {
+  const full = (n, make, prefix) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${prefix}${String(i).padStart(5, '0')}`, make(i)]));
+  const d = data();
+  d.rows = full(40, (i) => row({ name: `P${i}` }), 'rrow');
+  d.rows.rrow00000 = row({ name: 'Evi', realm: 'Area 52' });
+  d.cds = full(600, () => cd({ row: 'rrow00000' }), 'ccd');
+  d.notes = full(200, () => ({ t: 1, text: 'x' }), 'nn');
+  const FULL = 'This plan is full';
+  assert.equal(await auth('officer', set(['rows', 'rnew00001'], row()), d), FULL);
+  assert.equal(await auth('officer', set(['rows', 'rrow00001'], row({ name: 'Changed' })), d), true); // replacing is not growing
+  assert.equal(await auth('evi', set(['cds', 'cnew00001'], cd({ row: 'rrow00000' })), d), FULL);
+  assert.equal(await auth('evi', set(['cds', 'ccd00001'], cd({ row: 'rrow00000' })), d), true);
+  assert.equal(await auth('officer', set(['notes', 'nnew00001'], { t: 1, text: 'x' }), d), FULL);
+  d.rows = Object.fromEntries(Object.entries(d.rows).slice(0, 39));
+  d.rows.rrow00000 = row({ name: 'Evi', realm: 'Area 52' });
+  assert.equal(await auth('officer', set(['rows', 'rnew00001'], row()), d), true);
+});
+
+// ---- the whole thing through collab ------------------------------------------------
+
+const json = (res, status, body) => {
+  res.status = status;
+  res.body = body;
+};
+const readBody = async (req) => req.body ?? {};
+const makeCollab = (storage) => {
+  const ctx = makeCtx();
+  const collab = createCollab({
+    storage,
+    can: ctx.can,
+    charactersOf: ctx.charactersOf,
+    sweepMs: 3600000,
+    log: () => {},
+  });
+  registerPlanType(collab);
+  return collab;
+};
+const post = async (collab, who2, id, ops) => {
+  const res = {};
+  await collab.handle({ method: 'POST', url: '/x', body: { opId: `op-${Math.random()}`, ops } }, res, [PLAN_TYPE, id, 'ops'], {
+    readBody,
+    json,
+    fail: () => {},
+    person: who(who2),
+  });
+  return res;
+};
+const getDoc = async (collab, who2, id) => {
+  const res = {};
+  await collab.handle({ method: 'GET', url: '/x' }, res, [PLAN_TYPE, id], { readBody, json, fail: () => {}, person: who(who2) });
+  return res;
+};
+
+test('collab: a full editing session, all or nothing per batch', async () => {
+  const collab = makeCollab(tmp());
+  let r = await post(collab, 'officer', ID, [
+    set(['rows', 'rrowevi1'], row({ name: 'Evi', realm: 'Area 52' })),
+    set(['rows', 'rrowbob1'], row({ name: 'Bob', realm: 'Area 52', order: 2 })),
+    set(['timeline', 'pullId'], 'pull_1'),
+  ]);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { version: 1 });
+
+  // a raider adds to their own row, then edits it
+  r = await post(collab, 'evi', ID, [set(['cds', 'cevi0001'], cd({ row: 'rrowevi1' })), inc(['cds', 'cevi0001', 't'], 10), set(['cds', 'cevi0001', 'note'], 'Boss')]);
+  assert.equal(r.status, 200);
+  assert.equal((await getDoc(collab, 'viewer', ID)).body.data.cds.cevi0001.t, 40);
+
+  // moving to someone else's row first refuses the whole batch
+  r = await post(collab, 'evi', ID, [set(['cds', 'cevi0001', 't'], 99), set(['cds', 'cevi0001', 'row'], 'rrowbob1'), set(['cds', 'cevi0001', 't'], 1)]);
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'You can only change your own cooldowns');
+  assert.equal(r.body.op, 1);
+  assert.equal((await getDoc(collab, 'viewer', ID)).body.data.cds.cevi0001.t, 40);
+
+  // a raider cannot touch rows, and bad values are 400 with the plan's sentence
+  r = await post(collab, 'evi', ID, [set(['rows', 'rrowevi1', 'name'], 'Eve')]);
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'Only officers can change that');
+  r = await post(collab, 'officer', ID, [set(['v'], 2)]);
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, NOT);
+  r = await post(collab, 'evi', ID, [inc(['cds', 'cevi0001', 't'], 5000)]);
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'That time is outside the fight');
+  r = await post(collab, 'viewer', ID, [set(['cds', 'cnew00001'], cd({ row: 'rrowevi1' }))]);
+  assert.equal(r.status, 403);
+  r = await post(collab, 'denied', ID, [set(['cds', 'cnew00001'], cd({ row: 'rrowevi1' }))]);
+  assert.equal(r.status, 403); // cannot even view the doc
+
+  // removing a raider: their cooldowns first, then the row, in one batch
+  r = await post(collab, 'officer', ID, [del(['cds', 'cevi0001']), del(['rows', 'rrowevi1'])]);
+  assert.equal(r.status, 200);
+  const doc = (await getDoc(collab, 'viewer', ID)).body;
+  assert.deepEqual(Object.keys(doc.data.rows), ['rrowbob1']);
+  assert.deepEqual(doc.data.cds, {});
+  assert.equal(doc.data.v, 1);
+  assert.equal(doc.data.timeline.pullId, 'pull_1');
+
+  // a doc id that is not a plan cannot be opened at all
+  assert.equal((await getDoc(collab, 'officer', '3182-16-2026-12-02')).status, 403);
+  assert.equal((await post(collab, 'officer', 'raid-1', [set(['rows', 'rnew00001'], row())])).status, 403);
+  await collab.close();
+});
+
+// ---- the list ----------------------------------------------------------------------
+
+const list = async (plans, query = '') => {
+  const res = {};
+  await plans.handle({ method: 'GET', url: `/x?${query}` }, res, [], {
+    json,
+    fail: (r, status, error) => json(r, status, { error }),
+    url: new URL(`http://x/plans?${query}`),
+  });
+  return res;
+};
+
+test('the plan list: newest week first, counts only cooldowns whose raider exists, unsaved edits included', async () => {
+  const storage = tmp();
+  const collab = makeCollab(storage);
+  const plans = createPlans({ storage, collab });
+  const now = Date.now();
+  const w0 = weekOf(now);
+  const w1 = weekOf(now - 7 * 86400000);
+  const w2 = weekOf(now - 14 * 86400000);
+  const a = planDocId(3182, 16, w1);
+  const b = planDocId(3182, 16, w0);
+  const c = planDocId(3183, 15, w2);
+  const d = planDocId(3182, 15, w0);
+  await post(collab, 'officer', a, [set(['rows', 'rrowevi1'], row())]);
+  await collab.flush(); // saved
+  await post(collab, 'officer', b, [set(['rows', 'rrowevi1'], row()), set(['rows', 'rrowbob1'], row({ name: 'Bob' }))]); // only in memory
+  await post(collab, 'evi', b, [set(['cds', 'cevi0001'], cd({ row: 'rrowevi1' }))]);
+  await post(collab, 'officer', b, [set(['cds', 'corph001'], cd({ row: 'rrowbob1' })), del(['rows', 'rrowbob1']), set(['cds', 'cgone0001'], cd({ row: 'rrowevi1' }))]);
+  await post(collab, 'officer', c, [set(['timeline', 'pullId'], null)]);
+  await post(collab, 'officer', d, [set(['rows', 'rrowevi1'], row())]);
+  // a stray file that is not a plan id is ignored
+  fs.mkdirSync(path.join(storage, 'docs', 'plan'), { recursive: true });
+  fs.writeFileSync(path.join(storage, 'docs', 'plan', 'notes.json'), '{}');
+  fs.writeFileSync(path.join(storage, 'docs', 'plan', '3182-16-2026-12-02.json'), '{}');
+
+  let r = await list(plans);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.plans.map((p) => p.id), [d, b, a, c]); // same week: by boss, then difficulty
+  const pb = r.body.plans.find((p) => p.id === b);
+  assert.deepEqual(
+    { rows: pb.rows, cds: pb.cds, version: pb.version, encounterId: pb.encounterId, difficultyId: pb.difficultyId, week: pb.week },
+    { rows: 1, cds: 2, version: 3, encounterId: 3182, difficultyId: 16, week: w0 },
+  );
+  assert.deepEqual(pb.updatedBy, { discordId: 'officer', userName: 'officer' });
+  assert.equal(typeof pb.updatedAt, 'number');
+  assert.equal(r.body.plans.find((p) => p.id === c).rows, 0);
+
+  r = await list(plans, 'encounterId=3182&difficultyId=16');
+  assert.deepEqual(r.body.plans.map((p) => p.id), [b, a]);
+  r = await list(plans, 'encounterId=999&difficultyId=16');
+  assert.deepEqual(r.body, { plans: [] });
+  await collab.close();
+});
+
+test('the plan list: query errors and other routes', async () => {
+  const storage = tmp();
+  const collab = makeCollab(storage);
+  const plans = createPlans({ storage, collab });
+  for (const q of ['encounterId=3182', 'difficultyId=16', 'encounterId=abc&difficultyId=16', 'encounterId=3182&difficultyId=9', 'encounterId=0&difficultyId=16']) {
+    const r = await list(plans, q);
+    assert.equal(r.status, 400, q);
+    assert.equal(r.body.error, 'Pick a boss and difficulty');
+  }
+  const res = {};
+  await plans.handle({ method: 'POST', url: '/x' }, res, [], { json, fail: (r, s, e) => json(r, s, { error: e }), url: new URL('http://x/') });
+  assert.deepEqual([res.status, res.body.error], [404, 'Unknown API route']);
+  const res2 = {};
+  await plans.handle({ method: 'GET', url: '/x' }, res2, ['3182'], { json, fail: (r, s, e) => json(r, s, { error: e }), url: new URL('http://x/') });
+  assert.deepEqual([res2.status, res2.body.error], [404, 'Unknown API route']);
+  await collab.close();
+});
+
+test('the plan list holds at most 200 plans', async () => {
+  const storage = tmp();
+  const collab = makeCollab(storage);
+  const plans = createPlans({ storage, collab });
+  fs.mkdirSync(path.join(storage, 'docs', 'plan'), { recursive: true });
+  const start = Date.UTC(2026, 11, 1);
+  for (let i = 0; i < 230; i += 1) {
+    const id = planDocId(100 + i, 16, '2026-12-01');
+    fs.writeFileSync(path.join(storage, 'docs', 'plan', `${id}.json`), JSON.stringify({ type: 'plan', id, version: 1, data: planDocType.initial(), updatedAt: start, updatedBy: null }));
+  }
+  const r = await list(plans);
+  assert.equal(r.body.plans.length, 200);
+  await collab.close();
+});
