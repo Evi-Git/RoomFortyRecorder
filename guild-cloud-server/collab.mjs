@@ -353,6 +353,9 @@ export const createCollab = ({
     updatedBy: entry.updatedBy,
   });
 
+  // Listeners told after each accepted batch (see `onCommit`).
+  const commitListeners = new Set();
+
   // ---- Writing ------------------------------------------------------------------
 
   const commit = async (entry, def, person, body) => {
@@ -426,6 +429,13 @@ export const createCollab = ({
         by: entry.updatedBy,
         opId,
       });
+      for (const listener of [...commitListeners]) {
+        try {
+          listener({ type: entry.type, id: entry.id, version: entry.version });
+        } catch (error) {
+          log('[guild-cloud] A change listener failed', error?.message || error);
+        }
+      }
       return result;
     });
     entry.lock = run.catch(() => {});
@@ -635,6 +645,17 @@ export const createCollab = ({
     };
   };
 
+  /**
+   * Call `fn({ type, id, version })` after every accepted batch (once per
+   * batch; not for a repeated opId, a refused or an empty one). A listener
+   * that throws is logged and does not undo the change. Returns a function
+   * that removes the listener.
+   */
+  const onCommit = (fn) => {
+    commitListeners.add(fn);
+    return () => commitListeners.delete(fn);
+  };
+
   const sweep = async () => {
     const at = now();
     for (const entry of [...loaded.values()]) {
@@ -668,6 +689,7 @@ export const createCollab = ({
     revalidate,
     listIds,
     peek,
+    onCommit,
     sweep,
     loadedCount: () => loaded.size,
   };

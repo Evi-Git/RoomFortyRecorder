@@ -503,3 +503,27 @@ test('listIds is bounded by maxDocsPerType', async () => {
   assert.equal((await collab.listIds('plan')).length, 3);
   await collab.close();
 });
+
+test('onCommit: told once per accepted batch, not for refused or repeated ones; a failing listener changes nothing; off stops it', async () => {
+  const { collab } = makeCollab(tmp());
+  const seen = [];
+  const off = collab.onCommit((c) => seen.push(c));
+  collab.onCommit(() => {
+    throw new Error('listener bug');
+  });
+  const body = { opId: 'same-1', baseVersion: 0, ops: [{ op: 'inc', path: ['n'], by: 1 }] };
+  assert.equal((await call(collab, 'evi', 'POST', ['plan', 'p', 'ops'], { body })).status, 200);
+  assert.deepEqual(seen, [{ type: 'plan', id: 'p', version: 1 }]);
+  await call(collab, 'evi', 'POST', ['plan', 'p', 'ops'], { body }); // repeated opId
+  assert.equal((await post(collab, 'evi', 'p', [{ op: 'set', path: ['bad'], value: 1 }])).status, 400);
+  assert.equal((await post(collab, 'evi', 'locked', [{ op: 'inc', path: ['n'], by: 1 }])).status, 403);
+  assert.equal(seen.length, 1);
+  assert.equal((await post(collab, 'evi', 'p', [{ op: 'inc', path: ['n'], by: 1 }, { op: 'inc', path: ['n'], by: 1 }])).status, 200);
+  assert.deepEqual(seen.at(-1), { type: 'plan', id: 'p', version: 2 });
+  assert.equal(seen.length, 2);
+  assert.equal((await call(collab, 'evi', 'GET', ['plan', 'p'])).body.data.n, 3); // the throwing listener undid nothing
+  off();
+  await post(collab, 'evi', 'p', [{ op: 'inc', path: ['n'], by: 1 }]);
+  assert.equal(seen.length, 2);
+  await collab.close();
+});
