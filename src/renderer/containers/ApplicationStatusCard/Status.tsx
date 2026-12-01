@@ -309,7 +309,8 @@ const Status = ({
       {hasCard && (
         <HoverCardContent
           className={compact ? 'w-[340px] mx-4' : 'w-[500px] mx-4'}
-          side={compact ? 'right' : undefined}
+          side="right"
+          align="end"
         >
           {compact && summary && (
             <div className="flex flex-col gap-y-1 mb-3">{summary}</div>

@@ -426,7 +426,7 @@ const CloudStatus = ({
             {renderUploadIcon()}
           </div>
         </RowTag>
-        <HoverCardContent className="w-[300px] mx-4">
+        <HoverCardContent className="w-[300px] mx-4" side="right" align="end">
           {description}
         </HoverCardContent>
       </HoverCardTrigger>
