@@ -67,6 +67,16 @@ const PaletteDialog = () => {
   );
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
+  // Where focus was when the palette opened: it goes back there on close.
+  const [returnTo] = React.useState(
+    () => document.activeElement as HTMLElement | null,
+  );
+  React.useEffect(
+    () => () => {
+      window.setTimeout(() => returnTo?.focus?.(), 0);
+    },
+    [returnTo],
+  );
   const baseId = React.useId();
   const listId = `${baseId}-list`;
 
@@ -142,6 +152,7 @@ const PaletteDialog = () => {
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          onCloseAutoFocus={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             inputRef.current?.focus();

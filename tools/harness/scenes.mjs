@@ -1283,6 +1283,7 @@ export const scenes = [
       await t.page.keyboard.press('Escape');
       await t.page.getByRole('dialog').waitFor({ state: 'hidden' });
       await t.settle(400);
+      await t.page.waitForTimeout(200);
       const back = await t.page.evaluate(() => document.activeElement?.tagName);
       if (back !== 'TR') throw new Error(`Focus after Escape: ${back}`);
     },
@@ -2246,10 +2247,11 @@ export const scenes = [
       for (const name of ['Dashboard', 'Top logs', 'Admin']) {
         if (await dialog.getByRole('option', { name, exact: true }).count()) throw new Error(`${name} is offered`);
       }
-      await t.page.keyboard.type('kith');
+      const box = t.page.getByRole('combobox', { name: 'Search or jump to' });
+      await box.fill('kith');
       await t.text('No matches for');
-      await t.page.keyboard.press('Control+a');
-      await t.page.keyboard.press('Backspace');
+      await box.fill('');
+      await t.text('Pages');
       await t.settle(300);
     },
   },
@@ -2309,6 +2311,8 @@ export const scenes = [
     steps: async (t) => {
       const raids = t.page.locator('[data-sidebar]').first().getByRole('button', { name: /^Raids/ }).first();
       await raids.focus();
+      const before = await t.page.evaluate(() => document.activeElement?.textContent ?? '');
+      if (!/^Raids/.test(before)) throw new Error(`could not focus Raids: ${before.slice(0, 40)}`);
       await openPalette(t);
       await t.page.keyboard.press('Escape');
       await t.page.getByRole('dialog', { name: 'Search or jump to' }).waitFor({ state: 'hidden', timeout: 5000 });
