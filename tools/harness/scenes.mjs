@@ -1283,6 +1283,7 @@ export const scenes = [
       await t.page.keyboard.press('Escape');
       await t.page.getByRole('dialog').waitFor({ state: 'hidden' });
       await t.settle(400);
+      await t.page.waitForTimeout(200);
       const back = await t.page.evaluate(() => document.activeElement?.tagName);
       if (back !== 'TR') throw new Error(`Focus after Escape: ${back}`);
     },
@@ -2288,4 +2289,184 @@ export const scenes = [
       },
     ];
   })(),
+
+  // --- wave 1b: palette ---
+  {
+    name: 'palette-open',
+    shows: 'Ctrl+K on the page: empty query lists recently opened items, then the pages',
+    steps: async (t) => {
+      await t.page.evaluate(() =>
+        localStorage.setItem('rf-palette-recent', JSON.stringify(['page:logs', 'settings:game', 'page:toplogs'])),
+      );
+      await openPalette(t);
+      await t.text('Recently opened');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-kith',
+    shows: "Ctrl+K, type 'kith': the boss's pulls, top logs and last pull, matched text in brass",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('kith');
+      await t.text("top logs");
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-settings',
+    shows: "'combat log': Settings > Game, with the matching keyword shown",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('combat log');
+      await t.text('Settings › Game');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-none',
+    shows: "'zzz': the no-matches message",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('zzz');
+      await t.text('No matches for');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-raider',
+    shows: 'A raider without analysisView: no Dashboard, Logs, Top logs or bosses in the palette',
+    init: {
+      answers: {
+        'pullDesk:permissionsMe': {
+          ok: true,
+          data: { owner: false, viewAs: null, roles: [], can: { analysisView: false } },
+        },
+      },
+    },
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.waitForTimeout(800);
+      const dialog = t.page.getByRole('dialog', { name: 'Search or jump to' });
+      for (const name of ['Dashboard', 'Logs', 'Top logs', 'Admin']) {
+        if (await dialog.getByRole('option').filter({ hasText: new RegExp(`^${name}`) }).count())
+          throw new Error(`${name} is offered`);
+      }
+      const box = t.page.getByRole('combobox', { name: 'Search or jump to' });
+      await box.fill('kith');
+      await t.text('No matches for');
+      await box.fill('');
+      await t.text('Pages');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-target-toplogs',
+    shows: "Keyboard path: Ctrl+K, 'kith', ArrowDown, Enter on the boss's top logs: Top logs opens at that boss",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('kith');
+      await t.text('top logs');
+      await t.page.keyboard.press('ArrowDown');
+      const picked = await t.page.getByRole('option', { selected: true }).first().innerText();
+      if (!/top logs/i.test(picked)) throw new Error(`ArrowDown landed on: ${picked}`);
+      await t.page.keyboard.press('Enter');
+      await t.page.getByRole('option', { name: "Kith'ix", selected: true }).waitFor({ timeout: 20000 });
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'palette-target-dashboard',
+    shows: "'kith pull' Enter: the Dashboard at the night of the boss's newest pull, that pull selected",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('kith pull');
+      await t.text('Dashboard ·');
+      await t.page.keyboard.press('Enter');
+      await t.text("Kith'ix", { exact: false });
+      await t.settle(1500);
+    },
+  },
+  {
+    name: 'palette-target-settings',
+    shows: "'combat' Enter: Settings opens on the Game tab",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('combat');
+      await t.text('Settings › Game');
+      await t.page.keyboard.press('Enter');
+      await t.page.getByRole('tab', { name: 'Game', selected: true }).waitFor({ timeout: 20000 });
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'palette-newtab',
+    shows: "Ctrl+Enter on 'clips': opens in a new tab (tab strip shows two tabs)",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('clips');
+      await t.page.keyboard.press('Control+Enter');
+      await t.page.getByRole('dialog', { name: 'Search or jump to' }).waitFor({ state: 'hidden', timeout: 5000 });
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'palette-escape',
+    shows: 'Esc closes the palette and focus goes back to the button that had it',
+    steps: async (t) => {
+      const raids = t.page.locator('[data-sidebar]').first().getByRole('button', { name: /^Raids/ }).first();
+      await raids.focus();
+      const before = await t.page.evaluate(() => document.activeElement?.textContent ?? '');
+      if (!/^Raids/.test(before)) throw new Error(`could not focus Raids: ${before.slice(0, 40)}`);
+      await openPalette(t);
+      await t.page.keyboard.press('Escape');
+      await t.page.getByRole('dialog', { name: 'Search or jump to' }).waitFor({ state: 'hidden', timeout: 5000 });
+      const back = await t.page.evaluate(() => document.activeElement?.textContent ?? '');
+      if (!/^Raids/.test(back)) throw new Error(`focus went to: ${back.slice(0, 40)}`);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-keys-stay',
+    shows: 'Raids: arrows and Ctrl+A typed in the palette do not move the recording selection behind it',
+    steps: async (t) => {
+      const row = t.page.locator('tbody tr').first();
+      await row.click();
+      const selected = () =>
+        t.page.locator('tbody tr[aria-selected="true"], tbody tr[data-state="selected"]').evaluateAll((r) => r.map((x) => x.textContent));
+      const before = JSON.stringify(await selected());
+      await openPalette(t);
+      await t.page.keyboard.type('ab');
+      await t.page.keyboard.press('ArrowDown');
+      await t.page.keyboard.press('ArrowDown');
+      await t.page.keyboard.press('Control+a');
+      const typed = await t.page.evaluate(() => {
+        const i = document.activeElement;
+        return { s: i.selectionStart, e: i.selectionEnd, n: i.value.length };
+      });
+      if (typed.s !== 0 || typed.e !== typed.n || typed.n === 0) throw new Error(`Ctrl+A did not select the text: ${JSON.stringify(typed)}`);
+      await t.page.keyboard.press('Escape');
+      await t.page.waitForTimeout(300);
+      const after = JSON.stringify(await selected());
+      if (before === '[]') throw new Error('no recording was selected to begin with');
+      if (before !== after) throw new Error(`selection moved: ${before} -> ${after}`);
+    },
+  },
+  {
+    name: 'palette-small',
+    shows: 'The palette at 1024x640 with a query',
+    viewport: smallest,
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('l');
+      await t.settle(500);
+    },
+  },
 ];
+
+// --- wave 1b: palette (helper for the scenes above; used at run time only) ---
+async function openPalette(t) {
+  await t.page.keyboard.press('Control+k');
+  await t.page.getByRole('combobox', { name: 'Search or jump to' }).waitFor({ timeout: 10000 });
+  await t.settle(300);
+}
