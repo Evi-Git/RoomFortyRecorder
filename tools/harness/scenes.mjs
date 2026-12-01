@@ -2659,7 +2659,7 @@ scenes.push(
     steps: async (t) => {
       const boss = await planBoss(t);
       await openPlans(t, boss);
-      await t.text("Start this week's plan");
+      await t.text('Start empty');
     },
   },
   {
