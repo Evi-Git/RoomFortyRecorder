@@ -72,12 +72,12 @@ const queryClient = new QueryClient();
 
 // [RoomFortyRecorder] The page the window was on, so a reload (Ctrl+R)
 // comes back to it. sessionStorage lasts for this window only: a fresh
-// start still opens on the recordings.
+// start opens on Home.
 const savedPage = () => {
   const name = session.getString(PREF.page, '');
   const page = name ? Pages[name as keyof typeof Pages] : undefined;
   // Instant replay needs state that doesn't survive a reload.
-  return page === undefined || page === Pages.InstantReplay ? Pages.None : page;
+  return page === undefined || page === Pages.InstantReplay ? Pages.Home : page;
 };
 
 const RoomFortyToolkit = () => {

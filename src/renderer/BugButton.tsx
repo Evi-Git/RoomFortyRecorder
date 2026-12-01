@@ -17,6 +17,7 @@ import { Textarea } from './components/TextArea/textarea';
 const ipc = window.electron.ipcRenderer;
 
 const PAGE_NAMES: Record<number, string> = {
+  [Pages.Home]: 'Home',
   [Pages.SceneEditor]: 'Scene',
   [Pages.Settings]: 'Settings',
   [Pages.InstantReplay]: 'Instant replay',

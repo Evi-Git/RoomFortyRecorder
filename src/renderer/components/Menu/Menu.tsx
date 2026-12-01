@@ -20,7 +20,11 @@ const writeFold = (key: string, folded: boolean) => {
 };
 
 type MenuProps = {
-  initialValue?: any;
+  /**
+   * The current item (one for the whole sidebar, from the page the tab is
+   * on). Ctrl/middle-click opens a new tab and doesn't move it.
+   */
+  value?: any;
   /** newTab: Ctrl+click or middle-click (open in a new tab). */
   onChange: (value: any, newTab?: boolean) => void;
   className?: string;
@@ -52,14 +56,13 @@ export const useMenuContext = (): MenuContextType => {
 };
 
 export const Menu = ({
-  initialValue,
+  value,
   children,
   onChange,
   className,
   label,
   foldKey,
 }: PropsWithChildren<MenuProps>) => {
-  const [currentValue, setCurrentValue] = React.useState(initialValue);
   const rail = React.useContext(SidebarRailContext);
   const [folded, setFolded] = React.useState(() =>
     foldKey ? readFold(foldKey) : false,
@@ -74,18 +77,8 @@ export const Menu = ({
   const hidden = folded && !rail;
 
   const onValueChange = (newValue: string, newTab?: boolean) => {
-    // A new tab leaves this tab's selection alone.
-    if (!newTab) setCurrentValue(newValue);
     onChange(newValue, newTab);
   };
-
-  // This is a bit of a janky way to handle it I guess, but it accounts for
-  // the fact that the two sections of content and settings are two different menus
-  // so when one gets selected, the other needs to be cleared
-  React.useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- mirrors a prop into local selection state
-    setCurrentValue(initialValue || undefined);
-  }, [initialValue]);
 
   return (
     <div
@@ -111,7 +104,7 @@ export const Menu = ({
             />
           </button>
         ))}
-      <MenuContext.Provider value={{ currentValue, onValueChange }}>
+      <MenuContext.Provider value={{ currentValue: value, onValueChange }}>
         {!hidden && children}
       </MenuContext.Provider>
     </div>

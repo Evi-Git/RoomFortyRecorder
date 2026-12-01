@@ -157,7 +157,7 @@ const ApplicationStatusCard = ({
   // recording, not ready) with the mic and crash icons; line 2 the guild
   // server and sign-in; line 3 the last pull, only when there is one.
   return (
-    <div className="w-full rounded-lg border border-panel-line bg-walnut p-3 mb-3 flex flex-col gap-y-2">
+    <div className="w-full rounded-lg border border-panel-line bg-walnut p-3 mb-2 flex flex-col gap-y-2">
       <div className="flex items-center gap-x-2">
         <div className="min-w-0 flex-1">
           <Status
