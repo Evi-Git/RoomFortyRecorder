@@ -4,7 +4,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.178] - Unreleased
+## [1.9.179] - Unreleased
+No guild server update needed.
+### Added
+- **Home.** The app now opens on "Your week". A reload (Ctrl+R) still returns to the page you were on.
+  - Chips at the top for anything that needs you: recorder not ready, guild server or app update, failed uploads. They use the same wording as the status card, and some link straight to the setting that fixes them.
+  - Cards for your last raid night (pulls, kills, wipes, best pull per boss, new pulls since you last looked), bosses this tier with links to their pulls and top logs, who is live, your characters, and this week's recordings.
+- **Ctrl+K to jump anywhere.** Press Ctrl+K on any page, even in a text box, to search or jump to:
+  - a page or a recordings category;
+  - a boss's pulls on the Dashboard, its top logs, or its last pull in Logs (Kith'ix, kithix and kith all work);
+  - a setting, by the words you'd type ("combat log", "mic", "upload", "hotkey");
+  - Go live or Check for updates.
+  - Enter opens, Ctrl+Enter opens in a new tab, Esc puts you back. Recently opened items come first.
+### Changed
+- **A new sidebar.** Search box on top, then Home, then the Review group (Dashboard, Logs, Top logs) and the Media group (Raids, Mythic+, Clips, Manual, Instant replay, Watch live). Groups fold.
+  - The recorder status and Go live sit at the bottom, and only the page list scrolls.
+  - Settings and Scene moved to the icon row at the bottom.
+  - One page is highlighted across the whole sidebar.
+  - Folded to icons, the sidebar shows more pages at small window sizes and keeps the current page in view.
+- **Status hover cards open to the right of the sidebar**, so they're never cut off.
+### Fixed
+- **Arrow keys and Ctrl+A typed in a text box no longer move the recording selection** in the list behind it.
+
+## [1.9.178] - 2026-11-30
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps. Nobody's access changes on update: your current permission table (or the `.env` role lists) becomes ranks automatically, and nothing is saved until you press Save. Includes 1.9.177 if that draft wasn't published.
 ### Added
 - **Ranks and per-person permissions.** Permissions now belong to ranks (such as Trial, Raider, Officer). Each Discord role either lets its members sign in with a rank, adds a rank to people who can already sign in, or does nothing. When someone's Discord role changes, their rank follows. You can still allow or deny any single permission for one person.
