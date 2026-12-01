@@ -54,7 +54,7 @@ const Palette = ({
   return (
     <aside
       aria-label="Spells to place"
-      className="flex max-w-[290px] flex-[1_1_260px] flex-col gap-3 border-r border-panel-line bg-panel px-[18px] py-4"
+      className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-panel-line bg-panel px-4 py-4"
     >
       <h2 className="m-0 font-display text-lg font-bold">Spells</h2>
       <p className="m-0 text-[13px] text-foreground">

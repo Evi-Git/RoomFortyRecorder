@@ -2673,3 +2673,163 @@ scenes.push(
     },
   },
 );
+
+// --- wave 2b: grid ------------------------------------------------------------
+// The grid and the roster dialog. The seeded plan has a tank and two healers;
+// Puzzlebox's row is rheal0001.
+
+// The seeded kill is a short excerpt with no boss casts, so the grid's
+// columns come from a made-up timeline in the real answer's shape
+// (GET /plans/timeline: { timeline, pull, pulls }).
+const GRID_TIMELINE = {
+  v: 1,
+  pullId: 'harness-pull',
+  encounterId: 0,
+  difficultyId: 16,
+  duration: 330,
+  phases: [
+    { n: 1, t: 0, label: 'Phase 1' },
+    { n: 2, t: 180, label: 'Phase 2' },
+  ],
+  casts: [
+    [20, 1001], [21.5, 1001], [50, 1002], [65, 1001], [110, 1001], [140, 1002],
+    [155, 1003], [200, 1001], [230, 1002], [245, 1001], [290, 1001], [320, 1002],
+  ].map(([t, spellId]) => ({ t, spellId, kind: 'cast', npcId: 5000 })),
+  abilities: {
+    1001: { name: 'Void Eruption', npcId: 5000, count: 7 },
+    1002: { name: 'Gathering Darkness', npcId: 5000, count: 3 },
+    1003: { name: 'Shifting Ground', npcId: 5000, count: 1 },
+  },
+  npcs: { 5000: { name: 'Kith\'ix' } },
+};
+const GRID_PULL = { id: 'harness-pull', startedAt: Date.now() - 86400000, night: '2026-11-30', result: 'kill', duration: 330, hasTimeline: true };
+const GRID_ANSWERS = { 'pullDesk:planTimeline': { ok: true, data: { timeline: GRID_TIMELINE, pull: GRID_PULL, pulls: [GRID_PULL] } } };
+// (Ability kinds need the wave's server change: its plans.mjs knows `abilities`.)
+const GRID_PLAN_OPS = SAMPLE_PLAN_OPS;
+const gridPlanDoc = async (t, boss) => {
+  const id = `${boss.encounterId}-${boss.difficultyId}-${planWeek()}`;
+  const r = await t.ipc({ action: 'docGet', type: 'plan', id });
+  return r?.data?.data;
+};
+const gridCds = (plan, row) => Object.values(plan?.cds ?? {}).filter((cd) => cd.row === row);
+
+scenes.push(
+  {
+    name: 'plans-grid',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Cooldown plans, Grid view: seeded plan, boss casts across, raiders down, coverage row',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.text('Coverage');
+    },
+  },
+  {
+    name: 'plans-grid-stamp',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Grid stamp mode: Healing Tide Totem stamped into two cells of Puzzlebox',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.page.getByRole('button', { name: 'Puzzlebox', exact: false }).first().click();
+      await t.page.getByRole('button', { name: /Healing Tide Totem/ }).first().click();
+      await t.text('Stamping Healing Tide Totem for Puzzlebox');
+      const before = gridCds(await gridPlanDoc(t, boss), 'rheal0001').length;
+      const empty = t.page.locator('[data-cell^="rheal0001:"]:not(:has([data-cd]))');
+      await empty.first().click();
+      await t.settle(600);
+      await empty.last().click();
+      await t.settle(1500);
+      const after = gridCds(await gridPlanDoc(t, boss), 'rheal0001');
+      if (after.length !== before + 2 || !after.every((cd) => cd.t >= 0)) throw new Error(`stamp: expected ${before + 2} cds on Puzzlebox, got ${after.length}`);
+      if (!after.some((cd) => cd.anchor)) throw new Error('stamp: placed cds have no anchor');
+    },
+  },
+  {
+    name: 'plans-grid-drag',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Grid: a spell dragged from the palette into a cell',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.page.getByRole('button', { name: 'Shadeaux', exact: false }).first().click();
+      const before = gridCds(await gridPlanDoc(t, boss), 'rheal0002').length;
+      await t.page.getByRole('button', { name: /Power Word: Barrier|Divine Hymn/ }).first().dragTo(t.page.locator('[data-cell^="rheal0002:"]:not(:has([data-cd]))').nth(2));
+      await t.settle(1500);
+      const after = gridCds(await gridPlanDoc(t, boss), 'rheal0002');
+      if (after.length !== before + 1) throw new Error(`drag: expected ${before + 1} cds on Shadeaux, got ${after.length}`);
+    },
+  },
+  {
+    name: 'plans-grid-raider',
+    shows: 'Grid for a raider whose character is Puzzlebox: only that row has "+" and the palette lists only that raider',
+    init: {
+      config: { cloudDiscordName: 'Puzzlebox' },
+      answers: {
+        ...GRID_ANSWERS,
+        'pullDesk:permissionsMe': { ok: true, data: { owner: false, viewAs: null, roles: ['raider'], can: { planView: true, planEditAll: false, planEditOwn: true } } },
+        'pullDesk:membersMe': { ok: true, data: { discordId: 'd2', userName: 'Puzzlebox', buckets: ['raider'], characters: [{ key: "puzzlebox-zuljin", guid: 'Player-1-0A', name: 'Puzzlebox', realm: "Zul'jin", region: 'us', source: 'auto', addedAt: 1760000000000, addedBy: null }] } },
+      },
+    },
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.text('Coverage');
+      const plus = await t.page.getByRole('button', { name: /^Add a spell for/ }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+      if (!plus.length || !plus.every((l) => l.includes('Puzzlebox'))) throw new Error(`raider: "+" buttons for others: ${plus.filter((l) => !l.includes('Puzzlebox')).length} of ${plus.length}`);
+      if (await t.page.getByRole('button', { name: 'Edit roster' }).count()) throw new Error('raider: sees Edit roster');
+      await t.page.locator('[data-cell="rheal0001:2"]').hover();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-grid-small',
+    shows: 'Grid at 1024x640',
+    viewport: smallest,
+    init: { answers: GRID_ANSWERS },
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.text('Coverage');
+    },
+  },
+  {
+    name: 'plans-roster',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Edit roster dialog with the seeded raiders',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.page.getByRole('button', { name: 'Edit roster' }).click();
+      await t.text('Add by hand');
+      await t.settle(1200);
+    },
+  },
+  {
+    name: 'plans-roster-add',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Roster: a raider added by hand (verified through the doc)',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.page.getByRole('button', { name: 'Edit roster' }).click();
+      await t.text('Add by hand');
+      await t.page.getByLabel('Name', { exact: true }).fill('Handmade');
+      await t.page.getByLabel('Class', { exact: true }).selectOption('MAGE');
+      await t.page.getByLabel('Spec', { exact: true }).selectOption({ label: 'Frost' });
+      await t.page.getByRole('button', { name: 'Add', exact: true }).click();
+      await t.settle(1500);
+      const plan = await gridPlanDoc(t, boss);
+      const row = Object.values(plan?.rows ?? {}).find((r) => r.name === 'Handmade');
+      if (!row || row.class !== 'MAGE' || !row.spec) throw new Error(`roster add: row is ${JSON.stringify(row)}`);
+      await t.text('Handmade');
+    },
+  },
+);

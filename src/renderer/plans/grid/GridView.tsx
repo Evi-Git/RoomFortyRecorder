@@ -287,7 +287,7 @@ const GridView = () => {
   const addRow = open?.kind === 'add' ? plan.rows[open.rowId] : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-wrap">
+    <div className="flex min-h-0 flex-1">
       {canEditAny && (
         <Palette
           raiders={editable}
@@ -317,7 +317,7 @@ const GridView = () => {
       )}
       <section
         aria-label="Cooldown grid"
-        className="flex min-w-0 flex-[999_1_760px] flex-col gap-3 px-6 py-3.5"
+        className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3.5"
       >
         {mayEditAll && (
           <div className="flex justify-end">
@@ -605,7 +605,11 @@ const GridView = () => {
                                   e.stopPropagation();
                                   openAdd(e, rowId, col);
                                 }}
-                                className="grid h-6 w-6 place-items-center rounded-[5px] border border-dashed border-brand bg-transparent p-0 text-brand opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                                className={cn(
+                                  'grid h-6 w-6 place-items-center rounded-[5px] border border-dashed border-brand bg-walnut p-0 text-brand opacity-0 focus-visible:opacity-100 group-hover:opacity-100',
+                                  ids.length > 0 &&
+                                    'absolute bottom-0 right-0 z-[1] h-4 w-4',
+                                )}
                               >
                                 <Plus size={14} />
                               </button>
