@@ -186,11 +186,13 @@ const PlanPlayers = (props: PlanProps & { summary: ReactNode }) => {
 const PlanSection = (props: PlanProps) => {
   const { r, openRows, toggleRow, findVideo, watch } = props;
   const { plan } = r;
+  const fromPlan = plan.source === 'plan';
   if (!plan.parsed) {
     return (
       <EmptyState>
-        No cooldown note for this boss yet. Paste wowutils&apos; Copy all output
-        into Boss settings to check every assignment.
+        {fromPlan
+          ? "This week's cooldown plan has nothing to check in this pull yet: cooldowns timed by phase are skipped."
+          : "No cooldown note for this boss yet. Paste wowutils' Copy all output into Boss settings to check every assignment."}
       </EmptyState>
     );
   }
@@ -198,6 +200,11 @@ const PlanSection = (props: PlanProps) => {
   const { summary } = plan;
   return (
     <>
+      <p className="mb-2 text-[13px] text-foreground" data-testid="plan-source">
+        {fromPlan
+          ? "Checked against this week's cooldown plan"
+          : 'Checked against the boss note'}
+      </p>
       {!!plan.missingNames?.length && (
         <p className="mb-2 text-[13px] text-foreground">
           Not in this pull, so not checked: {plan.missingNames.join(', ')}

@@ -150,3 +150,28 @@ test("meters come from the app's line after ENCOUNTER_END", () => {
   // A cut-off line is ignored.
   assert.equal(analyzePull(`${slice()}\nROOMFORTY_METERS {"v":2,"so`, {}).meters, undefined);
 });
+
+test('options.plan replaces the note: its assignments are checked, source and plan id are on the report', () => {
+  const note = '{time:1:20}Livs {spell:33206}';
+  const plan = {
+    assignments: [
+      { name: 'rubiscomonk', spellId: 388615, t: 38 }, // any case of a roster name
+      { name: 'Zinic', spellId: 102342, t: 63 },
+    ],
+    phaseSkipped: 2,
+    planId: '3182-16-2026-12-01',
+    planVersion: 7,
+  };
+  const report = analyzePull(slice(), { note, plan });
+  assert.equal(report.plan.source, 'plan');
+  assert.equal(report.plan.planId, '3182-16-2026-12-01');
+  assert.equal(report.plan.planVersion, 7);
+  assert.equal(report.plan.phaseSkipped, 2);
+  assert.equal(report.plan.parsed, 2);
+  assert.deepEqual(report.plan.items.map((i) => `${i.name}${i.spellId}:${i.status}`), ['Rubiscomonk388615:ontime', 'Zinic102342:ontime']);
+  // without a plan it is the note, as before
+  const noted = analyzePull(slice(), { note });
+  assert.equal(noted.plan.source, 'note');
+  assert.equal('planId' in noted.plan, false);
+  assert.deepEqual(noted.plan.items.map((i) => i.name), ['Livs']);
+});

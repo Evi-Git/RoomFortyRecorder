@@ -653,6 +653,9 @@ keeps shared documents (`collab.mjs`, saved under `docs/<type>/<id>.json` in
 the storage folder, with the usual `backups` copies) and an audit log
 (`audit.mjs`, one `audit/YYYY-MM.jsonl` file per month, kept 13 months, read by
 the owner through `GET /audit`).
+Other server code can ask to be told after each accepted change with
+`collab.onCommit(fn)` (`fn({ type, id, version })`); the pull desk uses it to
+recheck pulls when a cooldown plan changes (see `docs/CooldownPlans.md`).
 
 - **Limits.** 4 streams per person (a fifth closes the oldest), 300 in all
   (the next one gets `503`). A stream that stops reading is dropped once about
