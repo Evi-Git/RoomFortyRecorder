@@ -30,15 +30,15 @@ const BossesCard = ({ goTo, week }: CardProps) => {
         {rows.map((b) => (
           <li
             key={`${b.encounterId}:${b.difficultyId}`}
-            className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-panel-line py-1.5 text-[13px] last:border-b-0"
+            className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-panel-line py-2 text-[13px] last:border-b-0"
           >
-            <span className="min-w-0 flex-1 truncate text-foreground-lighter">
+            <span className="w-full text-foreground-lighter">
               {b.encounterName}
               <span className="text-foreground">
                 {` · ${difficultyName(b.difficultyId)}`}
               </span>
             </span>
-            <span className="tabular-nums text-foreground">
+            <span className="flex-1 tabular-nums text-foreground">
               {`${b.kills}/${b.pulls} ${b.killed ? 'killed' : b.bestPercent === null ? '' : `· best ${Math.round(b.bestPercent)}%`}`.trim()}
             </span>
             <span className="flex gap-x-3">

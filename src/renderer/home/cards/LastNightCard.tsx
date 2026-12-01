@@ -69,9 +69,9 @@ const LastNightCard = ({ active, goTo, week }: CardProps) => {
           {stats.bosses.slice(0, SHOWN_BOSSES).map((b) => (
             <li
               key={`${b.encounterId}:${b.difficultyId}`}
-              className="flex items-center gap-x-3 text-[13px]"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]"
             >
-              <span className="min-w-0 flex-1 truncate text-foreground-lighter">
+              <span className="w-full text-foreground-lighter">
                 {b.encounterName}
                 <span className="text-foreground">
                   {` · ${difficultyName(b.difficultyId)}`}
@@ -80,7 +80,7 @@ const LastNightCard = ({ active, goTo, week }: CardProps) => {
               <BossBar
                 bossPercent={b.bestPercent}
                 kill={b.killed}
-                className="w-16 shrink-0"
+                className="min-w-0 flex-1"
               />
               <span className="w-[68px] shrink-0 text-right tabular-nums text-foreground">
                 {b.killed

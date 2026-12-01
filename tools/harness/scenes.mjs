@@ -2184,4 +2184,107 @@ export const scenes = [
       await t.settle(500);
     },
   },
+
+  // --- wave 1b: home ---
+  ...(() => {
+    // Until the sidebar's start page change lands the app opens on the
+    // recordings: set the page the window "was on" and reload.
+    const openHome = async (t) => {
+      await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+      await t.page.reload();
+      await t.page.getByRole('main', { name: 'Home' }).waitFor({ timeout: 20000 });
+      await t.text('Last raid night');
+      await t.settle(600);
+    };
+    const as = { config: { cloudDiscordName: 'Puzzlebox' } };
+    const health = (server) => ({ ok: true, data: { server, app: '1.9.178' } });
+    const raider = {
+      ok: true,
+      data: { owner: false, viewAs: null, roles: ['raider'], can: { analysisView: false, liveWatch: true } },
+    };
+    return [
+      {
+        name: 'home',
+        shows: 'Home at 1440x900: header, chips, cards (seeded nights)',
+        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.178') } },
+        steps: async (t) => {
+          await t.emit('updateRecStatus', 3, '');
+          await openHome(t);
+        },
+      },
+      {
+        name: 'home-dashboard',
+        shows: 'The Dashboard (Pulls tab) after Home: same night, to compare its pull count with the Last raid night card',
+        continue: true,
+        steps: async (t) => {
+          await t.nav('Dashboard');
+          await t.settle(800);
+        },
+      },
+      {
+        name: 'home-small',
+        shows: 'Home at 1024x640',
+        viewport: smallest,
+        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.178') } },
+        steps: async (t) => {
+          await t.emit('updateRecStatus', 3, '');
+          await openHome(t);
+        },
+      },
+      {
+        name: 'home-raider',
+        shows: 'Home for someone without Dashboard access: no night or boss cards',
+        init: { ...as, answers: { 'pullDesk:permissionsMe': raider, 'pullDesk:serverHealth': health('1.9.178') } },
+        steps: async (t) => {
+          await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+          await t.page.reload();
+          await t.text('Recordings');
+          await t.settle(600);
+        },
+      },
+      {
+        name: 'home-attention',
+        shows: 'Home with the guild server behind and the recorder not ready',
+        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.120') } },
+        steps: async (t) => {
+          await openHome(t);
+          await t.emit('updateRecStatus', 2, 'Retail log path is not a folder: D:\\World of Warcraft\\_retail_\\Logs');
+          await t.text('Not ready');
+          await t.text('needs an update');
+        },
+      },
+      {
+        name: 'home-empty',
+        shows: 'Home for a fresh guild: no raid nights',
+        init: {
+          ...as,
+          answers: {
+            'pullDesk:nights': { ok: true, data: { nights: [] } },
+            'pullDesk:list': { ok: true, data: { pulls: [] } },
+            'pullDesk:serverHealth': health('1.9.178'),
+          },
+        },
+        steps: async (t) => {
+          await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+          await t.page.reload();
+          await t.text('No raid nights yet');
+          await t.settle(600);
+        },
+      },
+      {
+        name: 'home-old-server',
+        shows: 'Home on an old guild server: the characters card is hidden',
+        init: {
+          ...as,
+          answers: {
+            'pullDesk:members': { ok: false, error: 'Not found' },
+            'pullDesk:serverHealth': health('1.9.100'),
+          },
+        },
+        steps: async (t) => {
+          await openHome(t);
+        },
+      },
+    ];
+  })(),
 ];
