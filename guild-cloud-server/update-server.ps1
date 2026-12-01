@@ -321,7 +321,15 @@ function Save-ServerWork {
       Write-Log "  the server couldn't save all of its open work ($($answer.failed -join ', ')); stopping it anyway" 'Yellow'
     }
   } catch {
-    Write-Log "  couldn't ask the server to save first ($($_.Exception.Message)); stopping it anyway" 'Yellow'
+    $statusCode = 0
+    if ($_.Exception.Response) {
+      try { $statusCode = [int]$_.Exception.Response.StatusCode } catch { $statusCode = 0 }
+    }
+    if ($statusCode -eq 404) {
+      Write-Log "  this server version doesn't save on request; stopping it"
+    } else {
+      Write-Log "  couldn't ask the server to save first ($($_.Exception.Message)); stopping it anyway" 'Yellow'
+    }
   }
 }
 
