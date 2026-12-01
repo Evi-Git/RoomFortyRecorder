@@ -4,7 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.179] - Unreleased
+## [1.9.180] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps. This is the groundwork for the cooldown planner; the planner itself comes in the next update.
+### Added
+- **Cooldown plans on the guild server.** One plan per boss, difficulty and raid week, edited live by several people at once. Everyone can see plans and move their own cooldowns; officers can change everything and start new plans. Every change is checked by the server.
+- **Boss timelines from our own kills.** The server reads what the boss cast and when from the newest kill's full log (an officer can pick another pull), and keeps each timeline for good, so it outlives the 30-day log clean-up. New kills get theirs as soon as their full log arrives. Phases come from the boss's Warcraft Logs top kill once Time trial has fetched one.
+### Changed
+- **Your characters on Home finds you by your Discord account**, not your display name, so two members with the same name no longer hide the card.
+- **Server updates save open work first.** From this version's updater on, `update-server.cmd` asks the server to write shared plans, the activity log and who's online before stopping it. (The update that installs 1.9.180 still runs the old updater.)
+
+## [1.9.179] - 2026-12-01
 No guild server update needed.
 ### Added
 - **Home.** The app now opens on "Your week". A reload (Ctrl+R) still returns to the page you were on.
