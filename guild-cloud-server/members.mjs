@@ -245,6 +245,9 @@ export const createMembers = ({
     return p ? rowOf(id, p) : null;
   };
   const all = () => [...people].map(([id, p]) => rowOf(id, p));
+  /** Every character of every person: { discordId, userName, name, realm } (read-only; the planner's roster). */
+  const allCharacters = () =>
+    [...people].flatMap(([id, p]) => p.characters.map((c) => ({ discordId: id, userName: p.userName, name: c.name, realm: c.realm })));
   const charactersOf = (id) => (people.get(id)?.characters ?? []).map((c) => ({ ...c }));
   const overridesOf = (id) => ({ ...(people.get(id)?.overrides ?? {}) });
 
@@ -581,6 +584,7 @@ export const createMembers = ({
     get,
     all,
     charactersOf,
+    allCharacters,
     overridesOf,
     ownerOf,
     reportCharacter,

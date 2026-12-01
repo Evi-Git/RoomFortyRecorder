@@ -433,6 +433,14 @@ test('a saved timeline is served after the full log is gone, and still listed', 
   assert.equal(desk.builds.length, 1);
 });
 
+test('savedIds lists the pulls with a saved timeline, including new ones', async () => {
+  const { get, timelines, desk } = await fixture([pull('kill', 1)], { logs: { kill: SMALL } });
+  assert.deepEqual([...(await timelines.savedIds())], []);
+  assert.equal((await get('encounterId=3429&difficultyId=16')).status, 200);
+  desk.logs = {};
+  assert.deepEqual([...(await timelines.savedIds())], ['kill']);
+});
+
 test('a damaged saved file is built again from the log', async () => {
   const { get, desk, file } = await fixture([pull('kill', 1)], { logs: { kill: SMALL } });
   await get('encounterId=3429&difficultyId=16');

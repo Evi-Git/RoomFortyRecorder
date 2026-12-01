@@ -2291,6 +2291,15 @@ export const createPullDesk = (options) => {
         hasFull: Boolean(p.hasFull),
         reset: isReset(p),
       }));
+  // The raiders in a pull's report ({ name (short), specId, role }), or null when it has no report.
+  const rosterOf = async (id) => {
+    try {
+      const report = JSON.parse(await fsp.readFile(reportFile(id), 'utf8'));
+      return Array.isArray(report.roster) ? report.roster.map((p) => ({ name: p.name, specId: p.specId || 0, role: p.role })) : null;
+    } catch {
+      return null;
+    }
+  };
   const readFullLog = (id) => fsp.readFile(fullFile(id));
   const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
     (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
@@ -2306,6 +2315,7 @@ export const createPullDesk = (options) => {
     housekeep,
     analyze: runAnalysis,
     pullsFor,
+    rosterOf,
     readFullLog,
     buildTimeline,
     idle: () => backgroundQueue,

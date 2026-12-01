@@ -1526,7 +1526,7 @@ const pullDesk = createPullDesk({
 // Boss timelines for cooldown plans (boss-timeline.mjs), kept per pull.
 const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pullDesk });
 // What the planner knows of bosses and raiders (plan-info.mjs).
-const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members });
+const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members, savedIds: () => bossTimelines.savedIds() });
 
 // A public /link/<id> page for a video (Discord embeds it as a player).
 // A recording has one 'video' link, so the app's link button hands out the
