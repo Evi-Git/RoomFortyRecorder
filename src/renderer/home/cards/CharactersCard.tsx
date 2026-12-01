@@ -1,6 +1,7 @@
 import { isNotFound } from '../../admin/api';
 import { characterLabel, type MemberRow } from '../../admin/model';
 import { useServerCheck } from '../../useSidebarStatus';
+import { compareVersions, parseVersion } from '../../serverVersion';
 import { call } from '../../pulldesk/api';
 import { useCardData } from '../useCardData';
 import { Card, CardError, CardLoading } from './Card';
@@ -12,6 +13,7 @@ type Mine =
   | { unavailable: false; me: MemberRow | null };
 
 const OLD_SERVER = /not set up on the guild server/i;
+const MEMBERS_SINCE = [1, 9, 178];
 
 const sameName = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -23,7 +25,11 @@ const sameName = (a: string, b: string) =>
  */
 const CharactersCard = ({ active, userName }: CardProps) => {
   // The route came with 1.9.178: skip the call on a known older server.
-  const olderServer = useServerCheck().state === 'behind';
+  // (Compared with 1.9.178 itself, not SERVER_CHANGED_IN, which moves on.)
+  const check = useServerCheck();
+  const server = check.state === 'unknown' ? null : parseVersion(check.server);
+  const olderServer =
+    server !== null && compareVersions(server, MEMBERS_SINCE) < 0;
   const data = useCardData<Mine>({
     active,
     enabled: Boolean(userName) && !olderServer,
