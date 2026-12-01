@@ -290,6 +290,64 @@ export const registerPlanType = (collab) => {
   collab.registerDocType(PLAN_TYPE, planDocType);
 };
 
+// ---- The Dashboard plan check ---------------------------------------------------------
+
+/**
+ * What the Dashboard checks pulls against, read from a plan's data: one
+ * assignment per cooldown on a raider (row) that exists and is not inactive.
+ * A cooldown timed from its phase's start (`timer: 'phase'`, or no timer on a
+ * plan with phases) in a later phase can't be checked (a combat log has no
+ * phases): it is counted in `phaseSkipped` instead. `used` is false when the
+ * plan has no cooldown on an active raider (the boss note is used then).
+ * @returns {{ used: boolean, assignments: {name: string, spellId: number, t: number}[], phaseSkipped: number }}
+ */
+export const planAssignments = (data) => {
+  const rows = isPlain(data?.rows) ? data.rows : {};
+  const out = { used: false, assignments: [], phaseSkipped: 0 };
+  for (const cd of isPlain(data?.cds) ? Object.values(data.cds) : []) {
+    if (!isPlain(cd) || typeof cd.row !== 'string' || !Object.hasOwn(rows, cd.row)) continue;
+    const row = rows[cd.row];
+    if (!isPlain(row) || row.inactive === true || typeof row.name !== 'string' || !row.name) continue;
+    if (!Number.isInteger(cd.spellId) || !num(cd.t, 0, LIMITS.maxTime)) continue;
+    out.used = true;
+    const timer = cd.timer ?? (Number.isInteger(cd.ph) ? 'phase' : 'pull');
+    if (timer === 'phase' && Number.isInteger(cd.ph) && cd.ph > 1) {
+      out.phaseSkipped += 1;
+      continue;
+    }
+    out.assignments.push({ name: row.name, spellId: cd.spellId, t: cd.t });
+  }
+  out.assignments.sort((a, b) => a.t - b.t || (a.name < b.name ? -1 : a.name > b.name ? 1 : a.spellId - b.spellId));
+  return out;
+};
+
+/**
+ * The pull desk's way to the plans: `forPull(encounterId, difficultyId,
+ * startedAt)` answers `{ assignments, phaseSkipped, planId, planVersion }` for
+ * that week's plan when it has cooldowns (plain data, safe to hand to the
+ * analysis worker), else null; `onChange(fn)` calls `fn({ id, encounterId,
+ * difficultyId, week, version })` after each accepted change of a plan.
+ * @param {ReturnType<import('./collab.mjs').createCollab>} collab
+ */
+export const createPlanLookup = (collab) => ({
+  forPull: async (encounterId, difficultyId, startedAt) => {
+    if (!collab || !Number.isFinite(startedAt)) return null;
+    const id = planDocId(encounterId, difficultyId === 233 ? 16 : difficultyId, weekOf(startedAt));
+    if (!id) return null;
+    const doc = await collab.peek(PLAN_TYPE, id);
+    if (!doc) return null;
+    const found = planAssignments(doc.data);
+    if (!found.used) return null;
+    return { assignments: found.assignments, phaseSkipped: found.phaseSkipped, planId: id, planVersion: doc.version };
+  },
+  onChange: (fn) =>
+    collab.onCommit((change) => {
+      if (change.type !== PLAN_TYPE) return;
+      const parsed = parsePlanId(change.id);
+      if (parsed) fn({ id: change.id, ...parsed, version: change.version });
+    }),
+});
+
 // ---- The plan list ----------------------------------------------------------------
 
 const POSITIVE = /^[1-9][0-9]{0,7}$/;
