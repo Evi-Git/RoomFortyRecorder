@@ -33,7 +33,6 @@ import {
   Dispatch,
   RefObject,
   SetStateAction,
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -44,8 +43,6 @@ import {
   getLocalePhrase,
 } from 'localisation/translations';
 import { VideoCategory } from '../types/VideoCategory';
-import { setConfigValue } from './useSettings';
-import { getCategoryIndex } from './rendererutils';
 import Menu from './components/Menu';
 import { SidebarRailContext } from './components/Menu/Menu';
 import TestButton from './TestButton';
@@ -61,7 +58,7 @@ import DiagnosticsDialog from './DiagnosticsDialog';
 import { ScrollArea } from './components/ScrollArea/ScrollArea';
 import { allows, usePermissions } from './usePermissions';
 import { useNewPulls } from './newPulls';
-import { SINGLETON_PAGES, TabsContext } from './tabs/tabs';
+import { useGoTo } from './nav/goTo';
 
 const ipc = window.electron.ipcRenderer;
 
@@ -106,8 +103,6 @@ const SideMenu = (props: IProps) => {
     recorderCategory,
     videoCounters,
     appState,
-    setAppState,
-    persistentProgressRef,
     error,
     micStatus,
     errorReports,
@@ -119,9 +114,7 @@ const SideMenu = (props: IProps) => {
     combatLoggingStatus,
     setPreviewEnabled,
     instantReplayState,
-    setInstantReplayState,
   } = props;
-  const tabs = useContext(TabsContext);
 
   const [appVersion, setAppVersion] = useState<string>();
   // [RoomFortyRecorder] The sidebar folds down to an icon strip; the page
@@ -460,67 +453,13 @@ const SideMenu = (props: IProps) => {
     </Menu.Item>
   );
 
-  const handleChangeCategory = (value: VideoCategory, newTab?: boolean) => {
-    const index = getCategoryIndex(value);
-    setConfigValue('selectedCategory', index);
-
-    if (newTab && tabs) {
-      tabs.openTab({ page: Pages.None, category: value });
-      return;
-    }
-
-    persistentProgressRef.current = 0;
-
-    setAppState((prevState) => {
-      return {
-        ...prevState,
-        videoFilterTags: [],
-        page: Pages.None,
-        category: value,
-        selectedVideos: [],
-        multiPlayerMode: false,
-        playing: false,
-      };
-    });
-  };
-
-  const handleChangePage = (newPage: Pages, newTab?: boolean) => {
-    if (
-      newPage === Pages.InstantReplay &&
-      (newTab || appState.page !== Pages.InstantReplay)
-    ) {
-      setInstantReplayState((prev) => {
-        return {
-          ...prev,
-          open: prev.current,
-        };
-      });
-    }
-
-    if (newTab && tabs) {
-      tabs.openTab({ page: newPage });
-      return;
-    }
-
-    // [RoomFortyRecorder] Settings, Scene, Instant replay, Watch live and
-    // Admin have one tab at most: go to it if another tab has it.
-    const elsewhere = tabs?.tabs.find(
-      (t) => t.nav.page === newPage && t.id !== tabs.activeId,
-    );
-    if (tabs && elsewhere && SINGLETON_PAGES.has(newPage)) {
-      tabs.activate(elsewhere.id);
-      return;
-    }
-
-    persistentProgressRef.current = 0;
-
-    setAppState((prevState) => {
-      return {
-        ...prevState,
-        page: newPage,
-      };
-    });
-  };
+  // [RoomFortyRecorder] Opening pages goes through nav/goTo.ts (shared
+  // with Home and Ctrl+K).
+  const goTo = useGoTo();
+  const handleChangeCategory = (value: VideoCategory, newTab?: boolean) =>
+    goTo({ category: value }, { newTab });
+  const handleChangePage = (newPage: Pages, newTab?: boolean) =>
+    goTo({ page: newPage }, { newTab });
 
   // [RoomFortyRecorder] One line-icon style across the sidebar (16 px, muted).
   const ICON = 16;

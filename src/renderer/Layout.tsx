@@ -18,6 +18,7 @@ import AdminPage from './AdminPage';
 import { LogsPage } from './Meters';
 import TopLogsPage from './toplogs/TopLogsPage';
 import PullDeskPage from './PullDeskPage';
+import HomePage from './home/HomePage';
 
 interface IProps {
   recorderStatus: RecStatus;
@@ -151,6 +152,7 @@ const Layout = (props: IProps) => {
           persistentProgressRef={persistentProgressRef}
         />
       )}
+      {page === Pages.Home && <HomePage />}
       {page === Pages.None && renderCategoryPage()}
     </>
   );

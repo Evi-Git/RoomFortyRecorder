@@ -1,0 +1,213 @@
+/**
+ * [RoomFortyRecorder] Every place in the app you can go to, in one list.
+ * The sidebar (layout A: grouped), Home and the Ctrl+K palette all read it,
+ * so a page added here shows up in all three.
+ *
+ * Groups, top to bottom in the sidebar: Home on its own, then Raid (empty
+ * until the cooldown planner and friends arrive; an empty group isn't
+ * shown), Review, Media. `setup` items live in the sidebar's bottom icon
+ * row, not in a group.
+ */
+import {
+  Castle,
+  Clapperboard,
+  ClipboardList,
+  Cog,
+  HardHat,
+  Home,
+  LucideIcon,
+  MonitorCog,
+  Radio,
+  ScrollText,
+  ShieldCheck,
+  Swords,
+  Trophy,
+  Tv,
+} from 'lucide-react';
+import { Pages } from 'main/types';
+import { Language } from 'localisation/phrases';
+import { VideoCategory } from 'types/VideoCategory';
+import {
+  getLocaleCategoryLabel,
+  getLocalePhrase,
+} from 'localisation/translations';
+import { Phrase } from 'localisation/phrases';
+import { allows, Permissions } from '../usePermissions';
+import { Where } from './goTo';
+
+export type DestinationGroup = 'home' | 'raid' | 'review' | 'media' | 'setup';
+
+export type Destination = {
+  /** Stable id (palette "recently opened", tests, harness). */
+  id: string;
+  /** English name; `destinationLabel` gives the localised one. */
+  label: string;
+  group: DestinationGroup;
+  icon: LucideIcon;
+  /** Extra words the palette matches (lower case). */
+  keywords: string[];
+  /** A capability key the person needs, or 'owner'. None = everyone. */
+  needs?: string;
+  to: Where;
+};
+
+/** Sidebar group headings, in order. */
+export const GROUPS: {
+  id: Exclude<DestinationGroup, 'home' | 'setup'>;
+  label: string;
+}[] = [
+  { id: 'raid', label: 'Raid' },
+  { id: 'review', label: 'Review' },
+  { id: 'media', label: 'Media' },
+];
+
+export const DESTINATIONS: Destination[] = [
+  {
+    id: 'home',
+    label: 'Home',
+    group: 'home',
+    icon: Home,
+    keywords: ['your week', 'start', 'landing'],
+    to: { page: Pages.Home },
+  },
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    group: 'review',
+    icon: ClipboardList,
+    keywords: ['pulls', 'wipes', 'night', 'report', 'pull desk'],
+    needs: 'analysisView',
+    to: { page: Pages.PullDesk },
+  },
+  {
+    id: 'logs',
+    label: 'Logs',
+    group: 'review',
+    icon: ScrollText,
+    keywords: ['meters', 'damage', 'healing', 'casts', 'analyze'],
+    needs: 'analysisView',
+    to: { page: Pages.Logs },
+  },
+  {
+    id: 'toplogs',
+    label: 'Top logs',
+    group: 'review',
+    icon: Trophy,
+    keywords: ['rankings', 'warcraft logs', 'time trial', 'best'],
+    needs: 'analysisView',
+    to: { page: Pages.TopLogs },
+  },
+  {
+    id: 'raids',
+    label: 'Raids',
+    group: 'media',
+    icon: Swords,
+    keywords: ['recordings', 'videos', 'raid videos'],
+    to: { category: VideoCategory.Raids },
+  },
+  {
+    id: 'mythicplus',
+    label: 'Mythic+',
+    group: 'media',
+    icon: Castle,
+    keywords: ['recordings', 'videos', 'dungeons', 'keys', 'm+'],
+    to: { category: VideoCategory.MythicPlus },
+  },
+  {
+    id: 'clips',
+    label: 'Clips',
+    group: 'media',
+    icon: Clapperboard,
+    keywords: ['recordings', 'videos', 'clip'],
+    to: { category: VideoCategory.Clips },
+  },
+  {
+    id: 'manual',
+    label: 'Manual',
+    group: 'media',
+    icon: HardHat,
+    keywords: ['recordings', 'videos', 'manual recording'],
+    to: { category: VideoCategory.Manual },
+  },
+  {
+    id: 'instantreplay',
+    label: 'Instant replay',
+    group: 'media',
+    icon: Radio,
+    keywords: ['replay', 'buffer'],
+    to: { page: Pages.InstantReplay },
+  },
+  {
+    id: 'live',
+    label: 'Watch live',
+    group: 'media',
+    icon: Tv,
+    keywords: ['stream', 'live', 'watch'],
+    needs: 'liveWatch',
+    to: { page: Pages.Live },
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    group: 'setup',
+    icon: Cog,
+    keywords: ['options', 'preferences', 'config'],
+    to: { page: Pages.Settings },
+  },
+  {
+    id: 'scene',
+    label: 'Scene',
+    group: 'setup',
+    icon: MonitorCog,
+    keywords: ['obs', 'capture', 'video source', 'overlay', 'chat'],
+    to: { page: Pages.SceneEditor },
+  },
+  {
+    id: 'admin',
+    label: 'Admin',
+    group: 'setup',
+    icon: ShieldCheck,
+    keywords: ['members', 'permissions', 'ranks', 'roles', 'activity'],
+    needs: 'owner',
+    to: { page: Pages.Admin },
+  },
+];
+
+/** May this person see the destination? (Unknown permissions = yes, as `allows`.) */
+export const canSee = (d: Destination, p: Permissions | null) => {
+  if (!d.needs) return true;
+  if (d.needs === 'owner') return Boolean(p?.owner);
+  return allows(p, d.needs);
+};
+
+export const visibleDestinations = (p: Permissions | null) =>
+  DESTINATIONS.filter((d) => canSee(d, p));
+
+export const destinationById = (id: string) =>
+  DESTINATIONS.find((d) => d.id === id);
+
+/** The name as the app shows it in the chosen language. */
+export const destinationLabel = (d: Destination, language: Language) => {
+  if ('category' in d.to)
+    return getLocaleCategoryLabel(language, d.to.category);
+  switch (d.id) {
+    case 'settings':
+      return getLocalePhrase(language, Phrase.GeneralButtonText);
+    case 'scene':
+      return getLocalePhrase(language, Phrase.SceneButtonText);
+    case 'instantreplay':
+      return getLocalePhrase(language, Phrase.InstantReplayLabel);
+    default:
+      return d.label;
+  }
+};
+
+/** The page a tab is on, as a destination id (for "current" highlighting). */
+export const destinationIdOf = (page: Pages, category: VideoCategory) => {
+  const found = DESTINATIONS.find((d) =>
+    'category' in d.to
+      ? page === Pages.None && d.to.category === category
+      : d.to.page === page,
+  );
+  return found?.id;
+};

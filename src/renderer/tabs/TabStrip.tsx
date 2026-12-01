@@ -10,6 +10,7 @@ import {
   Castle,
   Clapperboard,
   HardHat,
+  Home,
   LayoutDashboard,
   Plus,
   Radio,
@@ -48,6 +49,8 @@ const tabIcon = (tab: Tab) => {
       return <Wrench size={ICON} />;
     case Pages.Admin:
       return <ShieldCheck size={ICON} />;
+    case Pages.Home:
+      return <Home size={ICON} />;
     default:
       switch (tab.nav.category) {
         case VideoCategory.MythicPlus:
