@@ -238,6 +238,7 @@ const APP_CALLS = [
   ['GET', `${G}/audit?limit=50`],
   ['PUT', `${G}/permissions/members/100000000000000003/overrides`],
   ['GET', `${G}/members`],
+  ['GET', `${G}/members/me`],
   ['POST', `${G}/members/me/characters`],
   ['PUT', `${G}/members/100000000000000003/characters`],
   // src/main/PullBackfill.ts, PullDesk.ts (uploads)

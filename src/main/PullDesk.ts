@@ -250,6 +250,7 @@ export type PullDeskRequest =
       overrides: Record<string, boolean | null>;
     }
   | { action: 'members' }
+  | { action: 'membersMe' }
   | {
       action: 'setMemberCharacters';
       discordId: string;
@@ -1611,6 +1612,10 @@ export default class PullDesk {
         );
       case 'members':
         return client.pullDeskRequest('get', '', undefined, {
+          area: 'members',
+        });
+      case 'membersMe':
+        return client.pullDeskRequest('get', '/me', undefined, {
           area: 'members',
         });
       case 'setMemberCharacters':

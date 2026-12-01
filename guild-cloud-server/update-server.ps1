@@ -307,6 +307,33 @@ function Stop-Server {
   Start-Sleep -Seconds 3
 }
 
+# Asks the running server to write what it holds in memory (documents, audit
+# lines, presence) before it is stopped. Never fails the update.
+function Save-ServerWork {
+  if ($NoRestart) { return }
+  try {
+    $flushUrl = ([Uri]$HealthUrl).GetLeftPart([UriPartial]::Authority) + '/internal/flush'
+    $response = Invoke-WebRequest -Uri $flushUrl -Method Post -UseBasicParsing -TimeoutSec 15
+    $answer = [string]$response.Content | ConvertFrom-Json
+    if ($answer.ok) {
+      Write-Log "  saved the server's open work ($($answer.ms) ms)"
+    } else {
+      Write-Log "  the server couldn't save all of its open work ($($answer.failed -join ', ')); stopping it anyway" 'Yellow'
+    }
+  } catch {
+    $failure = $_.Exception
+    $statusCode = 0
+    if ($failure.Response) {
+      try { $statusCode = [int]$failure.Response.StatusCode } catch { $statusCode = 0 }
+    }
+    if ($statusCode -eq 404) {
+      Write-Log "  this server version doesn't save on request; stopping it"
+    } else {
+      Write-Log "  couldn't ask the server to save first ($($failure.Message)); stopping it anyway" 'Yellow'
+    }
+  }
+}
+
 function Start-Server {
   if ($NoRestart) { return }
   if ($script:ServerTask) {
@@ -505,6 +532,7 @@ function Restore-Backup {
 }
 
 try {
+  Save-ServerWork
   Stop-Server
   foreach ($file in $files) {
     Copy-Item (Join-Path $staging $file) (Join-Path $ServerDir $file) -Force

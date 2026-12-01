@@ -41,3 +41,6 @@ analysis-worker.mjs
 live.mjs
 collab.mjs
 audit.mjs
+plans.mjs
+boss-timeline.mjs
+boss-timeline-extract.mjs

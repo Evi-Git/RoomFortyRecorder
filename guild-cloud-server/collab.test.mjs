@@ -460,3 +460,46 @@ test('the last opIds survive a restart and an eviction: a retried batch is not a
   await b.collab.close();
   assert.equal(JSON.parse(fs.readFileSync(path.join(storage, 'docs', 'plan', 'p.json'), 'utf8')).opIds.length, 200);
 });
+
+test('listIds and peek read through memory and disk without loading or changing anything', async () => {
+  const storage = tmp();
+  const { collab } = makeCollab(storage);
+  assert.deepEqual(await collab.listIds('plan'), []);
+  assert.deepEqual(await collab.listIds('nope'), []);
+  await post(collab, 'evi', 'a', [{ op: 'set', path: ['title'], value: 'A' }]);
+  await collab.flush();
+  await post(collab, 'bob', 'b', [{ op: 'set', path: ['title'], value: 'B' }]); // not saved yet
+  fs.writeFileSync(path.join(storage, 'docs', 'plan', 'notes.txt'), 'x');
+  assert.deepEqual((await collab.listIds('plan')).sort(), ['a', 'b']);
+  // unsaved changes show; a doc read for the first time is not kept in memory
+  const b = await collab.peek('plan', 'b');
+  assert.equal(b.version, 1);
+  assert.equal(b.data.title, 'B');
+  assert.deepEqual(b.updatedBy, { discordId: 'bob', userName: 'Bob' });
+  await collab.close();
+
+  const again = makeCollab(storage).collab;
+  assert.equal(again.loadedCount(), 0);
+  const a = await again.peek('plan', 'a');
+  assert.equal(a.version, 1);
+  assert.equal(a.data.title, 'A');
+  assert.equal(again.loadedCount(), 0);
+  assert.equal(await again.peek('plan', 'missing'), null);
+  assert.equal(await again.peek('plan', '../x'), null);
+  assert.equal(await again.peek('other', 'a'), null);
+  fs.writeFileSync(path.join(storage, 'docs', 'plan', 'bad.json'), '{ nope');
+  assert.equal(await again.peek('plan', 'bad'), null);
+  // a missing doc that was only read is not listed
+  await call(again, 'evi', 'GET', ['plan', 'ghost']);
+  assert.equal((await again.listIds('plan')).includes('ghost'), false);
+  await again.close();
+});
+
+test('listIds is bounded by maxDocsPerType', async () => {
+  const storage = tmp();
+  fs.mkdirSync(path.join(storage, 'docs', 'plan'), { recursive: true });
+  for (const id of ['a', 'b', 'c', 'd']) fs.writeFileSync(path.join(storage, 'docs', 'plan', `${id}.json`), '{}');
+  const { collab } = makeCollab(storage, { maxDocsPerType: 3 });
+  assert.equal((await collab.listIds('plan')).length, 3);
+  await collab.close();
+});

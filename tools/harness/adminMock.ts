@@ -467,6 +467,18 @@ export const adminMock = (req: Record<string, any>): unknown | undefined => {
           characters: m.characters,
         })),
       });
+    case 'membersMe': {
+      // The harness user signs in as Puzzlebox (scenes' cloudDiscordName).
+      const m = state.members.find((x) => x.userName === 'Puzzlebox');
+      return m
+        ? ok({
+            discordId: m.discordId,
+            userName: m.userName,
+            buckets: bucketsOf(m.roles, m.rolesUnknown),
+            characters: m.characters,
+          })
+        : undefined;
+    }
     case 'setMemberOverrides': {
       const m = state.members.find((x) => x.discordId === req.discordId);
       if (!m) return fail('Not found');

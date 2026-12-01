@@ -2556,6 +2556,37 @@ export const scenes = [
   },
 ];
 
+// --- wave 2a: server-small ---
+scenes.push({
+  name: 'home-characters-me',
+  shows: 'Home on a 1.9.180 server: Your characters comes from /members/me (a character the display name could not find; the member list answer is empty)',
+  init: {
+    config: { cloudDiscordName: 'Puzzlebox' },
+    answers: {
+      'pullDesk:serverHealth': { ok: true, data: { server: '1.9.180', app: '1.9.180' } },
+      'pullDesk:members': { ok: true, data: { members: [] } },
+      'pullDesk:membersMe': {
+        ok: true,
+        data: {
+          discordId: 'd2',
+          userName: 'Puzzlebox',
+          buckets: ['raider'],
+          characters: [
+            { key: 'mirrorbox-zuljin', guid: 'Player-3676-0A1B2C3D', name: 'Mirrorbox', realm: "Zul'jin", region: 'us', source: 'auto', addedAt: 1760000000000, addedBy: null },
+          ],
+        },
+      },
+    },
+  },
+  steps: async (t) => {
+    await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+    await t.page.reload();
+    await t.page.getByRole('main', { name: 'Home' }).waitFor({ timeout: 20000 });
+    await t.text('Mirrorbox');
+    await t.settle(600);
+  },
+});
+
 // --- wave 1b: palette (helper for the scenes above; used at run time only) ---
 async function openPalette(t) {
   await t.page.keyboard.press('Control+k');
