@@ -21,8 +21,10 @@ export type SettingsSection = 'application' | 'game' | 'pro';
 /** What each page can be asked to show. */
 export type PageTargets = {
   [Pages.Settings]: { tab: SettingsSection };
-  [Pages.TopLogs]: { encounterId: number };
-  [Pages.PullDesk]: { night?: string; encounterId?: number };
+  /** Top logs at a boss (and difficulty: 16 Mythic, 15 Heroic). */
+  [Pages.TopLogs]: { encounterId: number; difficultyId?: 15 | 16 };
+  /** The Dashboard at a raid night (`YYYY-MM-DD`), optionally one pull. */
+  [Pages.PullDesk]: { night: string; pullId?: string };
 };
 
 export type TargetPage = keyof PageTargets;
