@@ -6,6 +6,7 @@ import { useShowResets } from '../../resets';
 import { useNewPulls } from '../../newPulls';
 import { difficultyName } from '../../logs/nightCalendar';
 import { latestNight, nightStats } from '../model';
+import { useWindowVisible } from '../useCardData';
 import { Card, CardError, CardLoading, GoLink } from './Card';
 import type { CardProps } from './types';
 
@@ -34,8 +35,9 @@ const Tile = ({
 
 const LastNightCard = ({ active, goTo, week }: CardProps) => {
   const [showResets] = useShowResets();
+  const visible = useWindowVisible();
   // Pulls that came in since this PC last had the Dashboard open.
-  const newPulls = useNewPulls(active, false);
+  const newPulls = useNewPulls(active && visible, false);
   const night = week.data ? latestNight(week.data.nights) : undefined;
   const stats =
     week.data && night ? nightStats(week.data.pulls, night, showResets) : null;

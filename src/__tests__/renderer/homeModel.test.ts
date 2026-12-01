@@ -1,3 +1,4 @@
+import { RecStatus } from '../../main/types';
 import { VideoCategory } from '../../types/VideoCategory';
 import {
   attentionChips,
@@ -7,6 +8,7 @@ import {
   isRaidNightToday,
   latestNight,
   nightStats,
+  recorderFix,
   topLogsDifficulty,
   weekCounts,
   WEEK_MS,
@@ -163,6 +165,7 @@ describe('attention chips', () => {
     watcher: null,
     pull: null,
     failedUploads: 0,
+    updateState: 'upToDate',
     updateReady: false,
     appVersion: '1.9.178',
   };
@@ -176,16 +179,37 @@ describe('attention chips', () => {
       'Guild server 1.9.178',
     ]);
   });
-  it('flags a recorder that is not ready and links to Settings > Game', () => {
+  it('flags a recorder that is not ready and links where the fix is', () => {
     const chips = attentionChips({
       ...ok,
       recorder: { tone: 'bad', pulse: false, text: 'Not ready: bad folder' },
+      recorderAction: { kind: 'settings', tab: 'game' },
     });
     expect(chips[0]).toMatchObject({
       id: 'recorder',
       tone: 'bad',
       action: { kind: 'settings', tab: 'game' },
     });
+  });
+  it('picks the Settings tab from the recorder problem', () => {
+    const inv = RecStatus.InvalidConfig;
+    expect(recorderFix(inv, 'Retail log path is not a folder')).toEqual({
+      kind: 'settings',
+      tab: 'game',
+    });
+    expect(recorderFix(inv, 'Storage path is invalid')).toEqual({
+      kind: 'settings',
+      tab: 'application',
+    });
+    expect(recorderFix(inv, 'Buffer path same as storage')).toEqual({
+      kind: 'settings',
+      tab: 'application',
+    });
+    expect(recorderFix(inv, '')).toEqual({
+      kind: 'settings',
+      tab: 'application',
+    });
+    expect(recorderFix(RecStatus.FatalError, 'OBS crashed')).toBeUndefined();
   });
   it('does not flag waiting for WoW', () => {
     expect(
@@ -259,6 +283,25 @@ describe('attention chips', () => {
     expect(ids({ ...ok, pull: { ...pullLine, tone: 'quiet' } })).toContain(
       'allset',
     );
+  });
+  it('claims "up to date" only when the updater says so', () => {
+    const texts = (updateState: AttentionInput['updateState']) =>
+      attentionChips({ ...ok, updateState }).map((c) => c.text);
+    expect(texts('upToDate')).toContain('App up to date · 1.9.178');
+    expect(texts('downloading')).toContain('Downloading update');
+    ['idle', 'checking', 'error'].forEach((st) => {
+      const t = texts(st as AttentionInput['updateState']);
+      expect(t.some((x) => /up to date|Downloading/.test(x))).toBe(false);
+    });
+  });
+  it('shows no server chip while the sign-in is connecting', () => {
+    const chips = attentionChips({
+      ...ok,
+      serverConnected: false,
+      signingIn: true,
+      server: { tone: 'quiet', lead: 'Guild server: Connecting…', trail: '' },
+    });
+    expect(chips.map((c) => c.id)).not.toContain('server');
   });
   it('leaves the version out when it is not known', () => {
     expect(

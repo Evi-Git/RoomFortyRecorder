@@ -1,3 +1,4 @@
+import React from 'react';
 import { VideoCategory } from 'types/VideoCategory';
 import { destinationById, destinationLabel } from '../../nav/destinations';
 import { weekCounts } from '../model';
@@ -13,7 +14,14 @@ const ROWS: { id: string; category: VideoCategory }[] = [
 
 /** This week's recordings per category (from the list the sidebar counts). */
 const RecordingsCard = ({ goTo, videoState, language }: CardProps) => {
-  const counts = weekCounts(videoState, new Date().getTime());
+  // `now` ticks, so a Home left open keeps counting the last 7 days (the
+  // compiler memoizes on videoState alone otherwise).
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const counts = weekCounts(videoState, now);
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   return (
     <Card id="recordings" title="Recordings">

@@ -1,5 +1,6 @@
 import { isNotFound } from '../../admin/api';
 import { characterLabel, type MemberRow } from '../../admin/model';
+import { useServerCheck } from '../../useSidebarStatus';
 import { call } from '../../pulldesk/api';
 import { useCardData } from '../useCardData';
 import { Card, CardError, CardLoading } from './Card';
@@ -10,6 +11,8 @@ type Mine =
   | { unavailable: true }
   | { unavailable: false; me: MemberRow | null };
 
+const OLD_SERVER = /not set up on the guild server/i;
+
 const sameName = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -19,18 +22,32 @@ const sameName = (a: string, b: string) =>
  * name). Not shown on an older server or when signed out.
  */
 const CharactersCard = ({ active, userName }: CardProps) => {
+  // The route came with 1.9.178: skip the call on a known older server.
+  const olderServer = useServerCheck().state === 'behind';
   const data = useCardData<Mine>({
     active,
-    enabled: Boolean(userName),
+    enabled: Boolean(userName) && !olderServer,
+    refetchKey: userName,
     load: async () => {
       const r = await call<{ members: MemberRow[] }>({ action: 'members' });
       if (r.ok) {
-        const me =
-          r.data.members.find((m) => sameName(m.userName, userName)) ?? null;
-        return { ok: true, data: { unavailable: false, me } };
+        // Display names aren't unique and the app has no Discord id (wave 2:
+        // /members/me): if two members share the name, don't guess.
+        const mine = r.data.members.filter((m) =>
+          sameName(m.userName, userName),
+        );
+        return {
+          ok: true,
+          data: { unavailable: false, me: mine.length === 1 ? mine[0] : null },
+        };
       }
-      // An older server has no such route; signed out has no one to show.
-      if (isNotFound(r.error) || ('signedOut' in r && r.signedOut))
+      // An older server has no such route (main words that 404 as "not set
+      // up"); signed out has no one to show.
+      if (
+        isNotFound(r.error) ||
+        OLD_SERVER.test(r.error) ||
+        ('signedOut' in r && r.signedOut)
+      )
         return { ok: true, data: { unavailable: true } };
       return r;
     },

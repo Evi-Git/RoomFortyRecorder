@@ -2,6 +2,7 @@
  * [RoomFortyRecorder] One way for a Home card to load its data: fetch when
  * the tab is showing, again when it comes back after 60 s, on a timer while
  * showing, when the live channel says `resync` and on the IPC events given.
+ * Nothing runs while the window is hidden or minimised (visibilityState).
  * A refresh that fails keeps the old data on screen.
  */
 import React from 'react';
@@ -19,6 +20,18 @@ export type CardData<T> = {
 };
 
 const STALE_MS = 60 * 1000;
+
+const subscribeVisible = (listener: () => void) => {
+  document.addEventListener('visibilitychange', listener);
+  return () => document.removeEventListener('visibilitychange', listener);
+};
+
+/** The window is showing (not minimised, not in the tray). */
+export const useWindowVisible = () =>
+  React.useSyncExternalStore(
+    subscribeVisible,
+    () => document.visibilityState === 'visible',
+  );
 const ipc = window.electron.ipcRenderer;
 
 export const useCardData = <T>(opts: {
@@ -29,8 +42,11 @@ export const useCardData = <T>(opts: {
   everyMs?: number;
   /** IPC channels that mean "the data changed". */
   ipcEvents?: string[];
+  /** A change here (e.g. who is signed in) loads again at once. */
+  refetchKey?: string;
 }): CardData<T> => {
-  const { active, enabled = true, everyMs = STALE_MS } = opts;
+  const { active, enabled = true, everyMs = STALE_MS, refetchKey = '' } = opts;
+  const visible = useWindowVisible();
   const [state, setState] = React.useState<{
     data: T | null;
     error: string;
@@ -39,13 +55,14 @@ export const useCardData = <T>(opts: {
   const [tick, setTick] = React.useState(0);
   const loadRef = React.useRef(opts.load);
   const lastAt = React.useRef(0);
+  const lastKey = React.useRef(refetchKey);
   const eventsKey = (opts.ipcEvents ?? []).join(',');
   React.useEffect(() => {
     loadRef.current = opts.load;
   });
 
   React.useEffect(() => {
-    if (!active || !enabled) return undefined;
+    if (!active || !enabled || !visible) return undefined;
     let cancelled = false;
     // Only the newest answer counts.
     let asked = 0;
@@ -72,7 +89,12 @@ export const useCardData = <T>(opts: {
           }));
         });
     };
-    if (Date.now() - lastAt.current >= STALE_MS || tick > 0) fetchNow();
+    // Old data, a Try again (reload zeroes lastAt) or another person.
+    if (lastKey.current !== refetchKey) {
+      lastKey.current = refetchKey;
+      lastAt.current = 0;
+    }
+    if (Date.now() - lastAt.current >= STALE_MS) fetchNow();
     const timer = setInterval(fetchNow, everyMs);
     const unsubs = [
       subscribeLive(({ event }) => {
@@ -87,7 +109,7 @@ export const useCardData = <T>(opts: {
       clearInterval(timer);
       unsubs.forEach((u) => u?.());
     };
-  }, [active, enabled, everyMs, eventsKey, tick]);
+  }, [active, enabled, visible, everyMs, eventsKey, tick, refetchKey]);
 
   const reload = React.useCallback(() => {
     lastAt.current = 0;

@@ -41,6 +41,8 @@ import {
   isRaidNightToday,
   latestNight,
   RECENT_DAYS,
+  recorderFix,
+  type UpdateState,
   type AttentionChip,
 } from './model';
 import { HOME_CARDS } from './cards';
@@ -76,6 +78,33 @@ const loadWeek = async () => {
     ok: true as const,
     data: { nights: nights.data.nights, pulls: list.data.pulls } as WeekData,
   };
+};
+
+/** The app updater's state, as the sidebar's version line reads it. */
+const useUpdateState = (): UpdateState => {
+  const [state, setState] = React.useState<UpdateState>('idle');
+  React.useEffect(() => {
+    let live = true;
+    // A push that lands first beats the slower first answer.
+    let pushed = false;
+    ipc
+      .invoke('getUpdateStatus', [])
+      .then((s) => {
+        const next = (s as { state?: UpdateState } | null)?.state;
+        if (live && !pushed && next) setState(next);
+      })
+      .catch(() => {});
+    const unsubscribe = ipc.on('updateStatus', (s) => {
+      pushed = true;
+      const next = (s as { state?: UpdateState } | null)?.state;
+      if (next) setState(next);
+    });
+    return () => {
+      live = false;
+      unsubscribe?.();
+    };
+  }, []);
+  return state;
 };
 
 const DOT: Record<AttentionChip['tone'], string> = {
@@ -132,19 +161,25 @@ const HomePage = ({
   const permissions = usePermissions();
   const labels = sidebarLabels(appState.language);
 
-  const [appVersion, setAppVersion] = React.useState<string>();
-  React.useEffect(
-    () =>
-      ipc.on('updateVersionDisplay', (t: unknown) => {
-        if (typeof t === 'string') setAppVersion(t.split('v')[1]);
-      }),
-    [],
-  );
+  const updateState = useUpdateState();
+  // The app's own version, as the guild server's /health reports it back
+  // (the one-time updateVersionDisplay message is missed by a later Home).
+  const health = useCardData<{ app?: string }>({
+    active,
+    load: async () => {
+      const r = await call<{ app?: string }>({ action: 'serverHealth' });
+      return r;
+    },
+    everyMs: 10 * 60 * 1000,
+  });
+  const appVersion = health.data?.app || undefined;
 
   const week = useCardData<WeekData>({
     active,
     enabled: allows(permissions, 'analysisView'),
     load: loadWeek,
+    // pullDeskUpdated and live resync keep it fresh; this is the fallback.
+    everyMs: 5 * 60 * 1000,
     ipcEvents: ['pullDeskUpdated'],
   });
 
@@ -155,6 +190,7 @@ const HomePage = ({
   const row = signInRow(appState.cloudStatus, appState.language);
   const chips = attentionChips({
     recorder: recorderLine(recorderStatus, recorderError, labels),
+    recorderAction: recorderFix(recorderStatus, recorderError),
     server: serverLine({
       variant: row.variant,
       rowLabel: row.rowLabel,
@@ -163,6 +199,7 @@ const HomePage = ({
       labels,
     }),
     serverConnected: row.variant === 'connected',
+    signingIn: appState.cloudStatus.signIn.state === 'connecting',
     serverCheck: server,
     watcher: watcherLine(combatLoggingStatus, labels),
     pull: pullLine(
@@ -171,6 +208,7 @@ const HomePage = ({
       labels,
     ),
     failedUploads,
+    updateState,
     updateReady: updateAvailable,
     appVersion,
   });
@@ -231,6 +269,13 @@ const HomePage = ({
                   { newTab: e.ctrlKey || e.metaKey },
                 )
               }
+              onAuxClick={(e) => {
+                if (e.button === 1)
+                  goTo(
+                    { page: Pages.PullDesk, target: { night: lastNight } },
+                    { newTab: true },
+                  );
+              }}
               className={cn(
                 'flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-semibold text-walnut hover:brightness-110',
                 FOCUS,

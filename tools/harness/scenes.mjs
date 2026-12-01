@@ -2277,8 +2277,9 @@ export const scenes = [
         init: {
           ...as,
           answers: {
-            'pullDesk:members': { ok: false, error: 'Not found' },
-            'pullDesk:serverHealth': health('1.9.100'),
+            // What main says for a real 1.9.158-1.9.177 server's 404 Unknown API route.
+            'pullDesk:members': { ok: false, error: 'The pull desk is not set up on the guild server yet.' },
+            'pullDesk:serverHealth': health('1.9.170'),
           },
         },
         steps: async (t) => {

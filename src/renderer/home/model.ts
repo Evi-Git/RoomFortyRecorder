@@ -3,6 +3,7 @@
  * rows and the "needs your attention" chips are worked out here from plain
  * inputs, so they are tested without React (homeModel.test.ts).
  */
+import { RecStatus } from 'main/types';
 import { VideoCategory } from 'types/VideoCategory';
 import { isReset } from '../resets';
 import type {
@@ -208,15 +209,46 @@ export type AttentionChip = {
   action?: ChipAction;
 };
 
+/** The app updater's state (main/AppUpdater.ts `UpdateStatus['state']`). */
+export type UpdateState =
+  | 'idle'
+  | 'checking'
+  | 'upToDate'
+  | 'downloading'
+  | 'ready'
+  | 'error';
+
+/**
+ * Where to fix a recorder that isn't ready. Log folder problems are on the
+ * Game tab, storage and buffer folders on the Application tab; an OBS fatal
+ * error has no fix in Settings, so no link.
+ */
+export const recorderFix = (
+  status: RecStatus,
+  error: string,
+): ChipAction | undefined => {
+  if (status === RecStatus.FatalError) return undefined;
+  if (/storage|buffer/i.test(error))
+    return { kind: 'settings', tab: 'application' };
+  if (/log/i.test(error)) return { kind: 'settings', tab: 'game' };
+  return { kind: 'settings', tab: 'application' };
+};
+
 export type AttentionInput = {
   recorder: RecorderLine;
+  /** Where the recorder chip goes (see `recorderFix`). */
+  recorderAction?: ChipAction;
   server: ServerLine;
   /** The sign-in is connected (the server line shows its version). */
   serverConnected: boolean;
+  /** Sign-in is still connecting (start-up): not a problem yet. */
+  signingIn?: boolean;
   serverCheck: ServerCheck;
   watcher: WatcherLine | null;
   pull: PullLine | null;
   failedUploads: number;
+  /** The updater's state; `updateReady` also counts (App's own flag). */
+  updateState: UpdateState;
   updateReady: boolean;
   /** "1.9.178", when known. */
   appVersion?: string;
@@ -238,9 +270,10 @@ export const attentionChips = (input: AttentionInput): AttentionChip[] => {
     watcher,
     pull,
     failedUploads,
-    updateReady,
+    updateState,
     appVersion,
   } = input;
+  const updateReady = input.updateReady || updateState === 'ready';
   const chips: AttentionChip[] = [];
 
   if (recorder.tone === 'bad') {
@@ -248,7 +281,7 @@ export const attentionChips = (input: AttentionInput): AttentionChip[] => {
       id: 'recorder',
       tone: 'bad',
       text: recorder.text,
-      action: { kind: 'settings', tab: 'game' },
+      action: input.recorderAction,
     });
   }
   if (watcher) {
@@ -259,7 +292,7 @@ export const attentionChips = (input: AttentionInput): AttentionChip[] => {
       title: watcher.title,
     });
   }
-  if (!serverConnected) {
+  if (!serverConnected && !input.signingIn) {
     chips.push({
       id: 'server',
       tone: server.tone === 'bad' ? 'bad' : 'warn',
@@ -300,7 +333,9 @@ export const attentionChips = (input: AttentionInput): AttentionChip[] => {
   if (chips.length === 0) {
     chips.push({ id: 'allset', tone: 'good', text: 'All set' });
   }
-  if (!updateReady) {
+  if (!updateReady && updateState === 'downloading') {
+    chips.push({ id: 'app', tone: 'good', text: 'Downloading update' });
+  } else if (!updateReady && updateState === 'upToDate') {
     chips.push({
       id: 'app',
       tone: 'good',
