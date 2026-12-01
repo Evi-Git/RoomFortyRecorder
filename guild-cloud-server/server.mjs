@@ -601,7 +601,7 @@ const collab = createCollab({
 });
 // Cooldown plans (plans.mjs): the `plan` document type and the plan list.
 registerPlanType(collab);
-const plans = createPlans({ storage: STORAGE });
+const plans = createPlans({ storage: STORAGE, collab });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));
 const personOf = (req) => ({

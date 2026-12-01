@@ -154,10 +154,11 @@ test('events: 401 without a session, 401 for a revoked role, hello and pings for
   }
 });
 
-test('documents and audit through the gate: no type is registered yet, audit is owner only', { timeout: 60000 }, async () => {
+test('documents and audit through the gate: only known types, audit is owner only', { timeout: 60000 }, async () => {
   const { call, stop } = await start();
   try {
-    assert.equal((await call(evi, '/docs/plan/p1')).status, 404);
+    assert.equal((await call(evi, '/docs/nope/p1')).status, 404);
+    assert.equal((await call(evi, '/docs/plan/p1')).status, 403); // `plan` exists, but p1 is not a plan id
     assert.equal((await call(evi, '/audit')).status, 403);
     const r = await call([OWNER, 'Owner'], '/audit?limit=10');
     assert.equal(r.status, 200);

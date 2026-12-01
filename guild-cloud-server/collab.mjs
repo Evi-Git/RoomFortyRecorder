@@ -578,6 +578,63 @@ export const createCollab = ({
     return dropped;
   };
 
+  // ---- Read-only helpers for modules that list a type's docs (no person, no
+  // permission check: the caller decides who may see what) ------------------
+
+  /**
+   * Ids of a type's docs: the files on disk plus docs only held in memory so
+   * far (not saved yet). At most `maxDocsPerType`. Order is not defined.
+   */
+  const listIds = async (type) => {
+    if (!types.has(type)) return [];
+    const ids = new Set();
+    try {
+      for (const name of await fsp.readdir(path.join(storage, 'docs', type))) {
+        if (!name.endsWith('.json')) continue;
+        const id = name.slice(0, -5);
+        if (LIMITS.docId.test(id) && !RESERVED.test(id)) ids.add(id);
+      }
+    } catch {
+      // no folder yet: nothing saved
+    }
+    for (const entry of loaded.values()) if (entry.type === type && entry.exists) ids.add(entry.id);
+    return [...ids].slice(0, maxDocsPerType);
+  };
+
+  /**
+   * A doc as `GET` would answer it ({ type, id, version, data, updatedAt,
+   * updatedBy }) without loading it into memory, or null when it does not
+   * exist or cannot be read. Unsaved changes are included.
+   */
+  const peek = async (type, id) => {
+    if (!types.has(type) || !LIMITS.docId.test(id || '') || RESERVED.test(id)) return null;
+    const key = `${type}/${id}`;
+    const fromMemory = () => {
+      const have = loaded.get(key);
+      return have?.exists ? view(have) : null;
+    };
+    const have = fromMemory();
+    if (have) return have;
+    let stored = null;
+    try {
+      stored = await readStored(type, id);
+    } catch {
+      return null;
+    }
+    // Loaded while we were reading: memory is newer than the file.
+    const newer = fromMemory();
+    if (newer) return newer;
+    if (!stored) return null;
+    return {
+      type,
+      id,
+      version: stored.version,
+      data: stored.data,
+      updatedAt: stored.updatedAt ?? null,
+      updatedBy: stored.updatedBy ?? null,
+    };
+  };
+
   const sweep = async () => {
     const at = now();
     for (const entry of [...loaded.values()]) {
@@ -609,6 +666,8 @@ export const createCollab = ({
     flush,
     close,
     revalidate,
+    listIds,
+    peek,
     sweep,
     loadedCount: () => loaded.size,
   };

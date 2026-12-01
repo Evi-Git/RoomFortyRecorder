@@ -4,35 +4,343 @@
 // One plan per boss, difficulty and raid week: doc id
 // `<encounterId>-<difficultyId>-<yyyy>-<mm>-<dd>`, the date being that week's
 // US reset (Tuesday, 15:00 UTC). The data shape, who may change what and the
-// limits are in the wave 2a contract (claude/worker-blueprints-wu2a.md in the
-// project; docs/CooldownPlans.md in the repo once written).
+// limits are in docs/CooldownPlans.md. The app mirrors the id, week and
+// character-key helpers in src/renderer/plans/model.ts; keep them in step.
 //
-// FOUNDATION STUB (wu2a/base): the `plan-type` worker fills this in.
+//   GET /api/guild/:guild/plans[?encounterId=&difficultyId=]   the plans that exist
+
+import { characterKey } from './members.mjs';
 
 /** The collab type name. */
 export const PLAN_TYPE = 'plan';
+
+export const DIFFICULTIES = [14, 15, 16, 17];
+export const LIMITS = { rows: 40, cds: 600, notes: 200, maxTime: 1800, listMax: 200 };
+
+const DAY = 86400000;
+const MAX_WEEKS_AHEAD = 4;
+const HOUR = 3600000;
+
+const pad = (n, width = 2) => String(n).padStart(width, '0');
+const ymd = (date) => `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+
+/** The raid week `ms` falls in: the date of the newest Tuesday 15:00 UTC at or before it, as 'yyyy-mm-dd'. */
+export const weekOf = (ms) => {
+  const shifted = new Date(ms - 15 * HOUR); // Tuesday 15:00 becomes Tuesday 00:00
+  const back = (shifted.getUTCDay() - 2 + 7) % 7; // Tuesday is 2
+  return ymd(new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()) - back * DAY));
+};
+
+const ID = /^([1-9][0-9]{0,7})-(14|15|16|17)-([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+
+/** `{ encounterId, difficultyId, week }` for a plan doc id, or null when it is not one. */
+export const parsePlanId = (id) => {
+  const m = typeof id === 'string' ? ID.exec(id) : null;
+  if (!m) return null;
+  const [year, month, day] = [Number(m[3]), Number(m[4]), Number(m[5])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  // Real calendar date (no 2026-02-30) and a Tuesday.
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  if (date.getUTCDay() !== 2) return null;
+  return { encounterId: Number(m[1]), difficultyId: Number(m[2]), week: `${m[3]}-${m[4]}-${m[5]}` };
+};
+
+/** The doc id for a boss, difficulty and week ('yyyy-mm-dd'), or null when those do not make a plan id. */
+export const planDocId = (encounterId, difficultyId, week) => {
+  const id = `${encounterId}-${difficultyId}-${week}`;
+  return parsePlanId(id) ? id : null;
+};
+
+// ---- Validation -----------------------------------------------------------------
+
+const MSG = {
+  notPlan: "That isn't part of a cooldown plan",
+  name: 'A raider name must be 1 to 24 characters',
+  realm: 'A realm name can be at most 40 characters',
+  class: 'A class can be at most 20 characters',
+  spec: 'A spec can be at most 30 characters',
+  order: 'A raider order must be a number',
+  inactive: 'Inactive must be true or false',
+  row: 'A cooldown needs a raider',
+  spell: 'A spell id must be a whole number from 1 to 9999999',
+  time: 'That time is outside the fight',
+  phase: 'A phase must be a whole number from 1 to 9',
+  cdNote: 'A cooldown note can be at most 120 characters',
+  anchor: 'An anchor needs a spell id and a cast number from 1 to 999',
+  text: 'A note must be 1 to 200 characters',
+  pullId: 'That is not a pull id',
+  shape: "That doesn't look like a cooldown plan entry",
+  notDeletable: "That can't be removed on its own",
+  notIncrementable: "That can't be changed by an amount",
+};
+
+// eslint-disable-next-line no-control-regex -- the point is to refuse control characters
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const ROW_ID = /^r[a-z0-9]{6,20}$/;
+const CD_ID = /^c[a-z0-9]{6,20}$/;
+const NOTE_ID = /^n[a-z0-9]{6,20}$/;
+const PULL_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const str = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max && !CONTROL.test(v);
+const num = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+
+// Each check returns true or the message to show.
+const check = (ok, message) => (ok ? true : message);
+
+const anchorOk = (v) =>
+  isPlain(v) &&
+  Object.keys(v).every((k) => k === 'spellId' || k === 'n') &&
+  int(v.spellId, 1, 9999999) &&
+  int(v.n, 1, 999);
+
+// field -> [validator for a `set` value, message]
+const ROW_FIELDS = {
+  name: [(v) => str(v, 1, 24), MSG.name],
+  realm: [(v) => str(v, 0, 40), MSG.realm],
+  class: [(v) => str(v, 0, 20), MSG.class],
+  spec: [(v) => str(v, 0, 30), MSG.spec],
+  order: [(v) => typeof v === 'number' && Number.isFinite(v), MSG.order],
+  inactive: [(v) => typeof v === 'boolean', MSG.inactive],
+};
+const CD_FIELDS = {
+  row: [(v) => typeof v === 'string' && ROW_ID.test(v), MSG.row],
+  spellId: [(v) => int(v, 1, 9999999), MSG.spell],
+  t: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
+  ph: [(v) => int(v, 1, 9), MSG.phase],
+  pt: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
+  note: [(v) => str(v, 0, 120), MSG.cdNote],
+  anchor: [anchorOk, MSG.anchor],
+};
+const NOTE_FIELDS = {
+  t: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
+  text: [(v) => str(v, 1, 200), MSG.text],
+  ph: [(v) => int(v, 1, 9), MSG.phase],
+  pt: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
+};
+
+const SECTIONS = {
+  rows: { id: ROW_ID, fields: ROW_FIELDS, required: ['name', 'realm', 'class', 'spec', 'order', 'inactive'], del: [], inc: ['order'] },
+  cds: { id: CD_ID, fields: CD_FIELDS, required: ['row', 'spellId', 't'], del: ['ph', 'pt', 'note', 'anchor'], inc: ['t', 'pt'] },
+  notes: { id: NOTE_ID, fields: NOTE_FIELDS, required: ['t', 'text'], del: ['ph', 'pt'], inc: ['t', 'pt'] },
+};
+
+const ownKeys = (v) => Object.keys(v);
+
+const validateWhole = (section, value) => {
+  const def = SECTIONS[section];
+  if (!isPlain(value)) return MSG.shape;
+  for (const key of ownKeys(value)) if (!Object.hasOwn(def.fields, key)) return MSG.shape;
+  for (const key of def.required) if (!Object.hasOwn(value, key)) return MSG.shape;
+  for (const [key, v] of Object.entries(value)) {
+    const [ok, message] = def.fields[key];
+    if (!ok(v)) return message;
+  }
+  return true;
+};
+
+/** Does this op change a cooldown plan in a way the type allows? true, or the message to show. */
+export const validatePlanOp = (op) => {
+  const p = Array.isArray(op?.path) ? op.path : [];
+  const [section, id, field] = p;
+  if (section === 'timeline') {
+    if (p.length === 1) {
+      if (op.op !== 'set') return MSG.notPlan;
+      const v = op.value;
+      return check(isPlain(v) && ownKeys(v).length === 1 && Object.hasOwn(v, 'pullId') && (v.pullId === null || (typeof v.pullId === 'string' && PULL_ID.test(v.pullId))), MSG.pullId);
+    }
+    if (p.length === 2 && field === undefined && id === 'pullId') {
+      if (op.op !== 'set') return MSG.notPlan;
+      return check(op.value === null || (typeof op.value === 'string' && PULL_ID.test(op.value)), MSG.pullId);
+    }
+    return MSG.notPlan;
+  }
+  const def = SECTIONS[section];
+  if (!def || p.length < 2 || p.length > 3 || !def.id.test(id)) return MSG.notPlan;
+  if (p.length === 2) {
+    if (op.op === 'del') return true;
+    if (op.op === 'set') return validateWhole(section, op.value);
+    return MSG.notPlan;
+  }
+  if (!Object.hasOwn(def.fields, field)) return MSG.notPlan;
+  if (op.op === 'set') {
+    const [ok, message] = def.fields[field];
+    return check(ok(op.value), message);
+  }
+  if (op.op === 'del') return check(def.del.includes(field), MSG.notDeletable);
+  if (op.op === 'inc') {
+    if (!def.inc.includes(field)) return MSG.notIncrementable;
+    return check(typeof op.by === 'number' && Number.isFinite(op.by), MSG.notIncrementable);
+  }
+  return MSG.notPlan;
+};
+
+// ---- Authorization --------------------------------------------------------------
+
+const ONLY_OFFICERS = 'Only officers can change that';
+const ONLY_OWN = 'You can only change your own cooldowns';
+const NO_CD = "That cooldown isn't on this plan";
+const NO_ROW = "That raider isn't on this plan";
+const NO_NOTE = "That note isn't on this plan";
+const OUTSIDE = 'That time is outside the fight';
+const FULL = 'This plan is full';
+
+const countOf = (v) => (isPlain(v) ? Object.keys(v).length : 0);
+const own = (v, key) => (isPlain(v) && Object.hasOwn(v, key) ? v[key] : undefined);
+
+/**
+ * Who may apply `op` to `doc` (the data as it is before this op).
+ * Returns true or the message to show.
+ */
+export const authorizePlanOp = async (person, op, doc, ctx) => {
+  const parsed = parsePlanId(ctx?.id ?? doc?.id);
+  if (!parsed) return 'Not a cooldown plan';
+  // Past weeks stay editable; a week more than 4 weeks ahead is never a real plan.
+  const current = weekOf((ctx.now ?? Date.now)());
+  const latest = ymd(new Date(Date.parse(`${current}T00:00:00Z`) + MAX_WEEKS_AHEAD * 7 * DAY));
+  if (parsed.week > latest) return 'That raid week is too far ahead';
+  const data = doc.data ?? {};
+  const [section, id, field] = op.path;
+  const all = await ctx.can(person, 'planEditAll');
+  // Even a batch that changes nothing would create the doc and use one of the type's slots.
+  if (!doc.version && !all) return 'Only officers can start a plan';
+
+  if (section !== 'cds' && !all) return ONLY_OFFICERS;
+
+  const rows = isPlain(data.rows) ? data.rows : {};
+  const existing = section === 'timeline' ? undefined : own(data[section], id);
+
+  // What the op needs to exist, and the range an inc must stay in.
+  if (op.path.length === 2 && op.op === 'set' && section === 'cds' && !Object.hasOwn(rows, op.value.row)) return NO_ROW;
+  if (op.path.length === 3) {
+    // A field of something that isn't there would leave a half-made entry (removing one is a no-op).
+    if (section !== 'timeline' && op.op !== 'del' && existing === undefined) return { rows: NO_ROW, cds: NO_CD, notes: NO_NOTE }[section];
+    if (section === 'cds' && field === 'row' && op.op === 'set' && !Object.hasOwn(rows, op.value)) return NO_ROW;
+  }
+
+  if (op.op === 'inc') {
+    if (field === 't' || field === 'pt') {
+      const base = typeof existing?.[field] === 'number' && Number.isFinite(existing[field]) ? existing[field] : 0;
+      const next = base + op.by;
+      if (!Number.isFinite(next) || next < 0 || next > LIMITS.maxTime) return OUTSIDE;
+    } else {
+      const base = typeof existing?.[field] === 'number' && Number.isFinite(existing[field]) ? existing[field] : 0;
+      if (!Number.isFinite(base + op.by)) return 'That number is out of range';
+    }
+  }
+
+  if (section === 'cds' && !all) {
+    if (!(await ctx.can(person, 'planEditOwn'))) return ONLY_OWN;
+    const mine = new Set((await ctx.charactersOf(person.discordId)).map((c) => c.key));
+    const isMine = (rowId) => {
+      const row = typeof rowId === 'string' ? own(rows, rowId) : undefined;
+      return Boolean(row) && typeof row.name === 'string' && mine.has(characterKey(row.name, row.realm));
+    };
+    // The cd's current row (if it exists) and the row it would end up on.
+    if (existing !== undefined && !isMine(existing.row)) return ONLY_OWN;
+    if (op.path.length === 2 && op.op === 'set' && !isMine(op.value.row)) return ONLY_OWN;
+    if (op.path.length === 3 && field === 'row' && op.op === 'set' && !isMine(op.value)) return ONLY_OWN;
+  }
+
+  // Limits on the result: only a new whole entry can grow a section.
+  if (op.path.length === 2 && op.op === 'set' && existing === undefined) {
+    const max = { rows: LIMITS.rows, cds: LIMITS.cds, notes: LIMITS.notes }[section];
+    if (max !== undefined && countOf(data[section]) + 1 > max) return FULL;
+  }
+  return true;
+};
+
+/** Who may open a plan. */
+export const viewPlan = async (person, ctx) => parsePlanId(ctx?.id) !== null && (await ctx.can(person, 'planView')) === true;
+
+/** The `plan` document type, as collab.registerDocType takes it. */
+export const planDocType = {
+  view: viewPlan,
+  authorize: authorizePlanOp,
+  validate: validatePlanOp,
+  initial: () => ({ v: 1, timeline: { pullId: null }, rows: {}, cds: {}, notes: {} }),
+};
 
 /**
  * Register the `plan` document type on a collab engine.
  * @param {ReturnType<import('./collab.mjs').createCollab>} collab
  */
 export const registerPlanType = (collab) => {
-  void collab;
+  collab.registerDocType(PLAN_TYPE, planDocType);
+};
+
+// ---- The plan list ----------------------------------------------------------------
+
+const POSITIVE = /^[1-9][0-9]{0,7}$/;
+
+/** Counts for the list: `rows`, and the `cds` whose row exists. */
+const countsOf = (data) => {
+  const rows = isPlain(data?.rows) ? data.rows : {};
+  const cds = isPlain(data?.cds) ? Object.values(data.cds) : [];
+  return {
+    rows: Object.keys(rows).length,
+    cds: cds.filter((cd) => isPlain(cd) && typeof cd.row === 'string' && Object.hasOwn(rows, cd.row)).length,
+  };
 };
 
 /**
  * GET /api/guild/:guild/plans?encounterId=&difficultyId= : the plans that
- * exist (newest week first).
+ * exist (newest week first, at most 200), read through collab so unsaved
+ * edits count.
  * @param {object} options
- * @param {string} options.storage the server's storage folder
+ * @param {string} [options.storage] the server's storage folder (plans live in collab's docs folder)
+ * @param {ReturnType<import('./collab.mjs').createCollab>} [options.collab]
  */
-export const createPlans = ({ storage } = {}) => {
+export const createPlans = ({ storage, collab } = {}) => {
   void storage;
-  const handle = async (req, res, rest, { json, fail }) => {
-    void req;
-    void rest;
-    void json;
-    return fail(res, 501, 'Cooldown plans are not built yet');
+  const handle = async (req, res, rest, { json, fail, url }) => {
+    if (rest.length !== 0 || req.method !== 'GET') return fail(res, 404, 'Unknown API route');
+    if (!collab) return fail(res, 503, 'Cooldown plans are not available');
+    const q = url?.searchParams ?? new URL(req.url, 'http://x').searchParams;
+    const rawE = q.get('encounterId');
+    const rawD = q.get('difficultyId');
+    const given = [rawE, rawD].filter((v) => v !== null && v !== '');
+    let encounterId = null;
+    let difficultyId = null;
+    if (given.length === 1) return fail(res, 400, 'Pick a boss and difficulty');
+    if (given.length === 2) {
+      if (!POSITIVE.test(rawE) || !DIFFICULTIES.includes(Number(rawD)) || !/^[0-9]+$/.test(rawD)) {
+        return fail(res, 400, 'Pick a boss and difficulty');
+      }
+      encounterId = Number(rawE);
+      difficultyId = Number(rawD);
+    }
+
+    const wanted = [];
+    for (const id of await collab.listIds(PLAN_TYPE)) {
+      const parsed = parsePlanId(id);
+      if (!parsed) continue;
+      if (encounterId !== null && (parsed.encounterId !== encounterId || parsed.difficultyId !== difficultyId)) continue;
+      wanted.push({ id, ...parsed });
+    }
+    // Newest week first; the rest only to keep the order stable.
+    wanted.sort((a, b) => (a.week < b.week ? 1 : a.week > b.week ? -1 : a.encounterId - b.encounterId || a.difficultyId - b.difficultyId));
+
+    const plans = [];
+    for (let i = 0; i < wanted.length && plans.length < LIMITS.listMax; i += 25) {
+      const docs = await Promise.all(wanted.slice(i, i + 25).map((w) => collab.peek(PLAN_TYPE, w.id)));
+      docs.forEach((doc, k) => {
+        if (!doc || plans.length >= LIMITS.listMax) return;
+        const w = wanted[i + k];
+        plans.push({
+          id: w.id,
+          encounterId: w.encounterId,
+          difficultyId: w.difficultyId,
+          week: w.week,
+          version: doc.version,
+          updatedAt: doc.updatedAt ?? null,
+          updatedBy: doc.updatedBy ?? null,
+          ...countsOf(doc.data),
+        });
+      });
+    }
+    return json(res, 200, { plans });
   };
   return { handle };
 };
