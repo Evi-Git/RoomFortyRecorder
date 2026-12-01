@@ -2833,3 +2833,363 @@ scenes.push(
     },
   },
 );
+
+// --- wave 2b: timeline -------------------------------------------------------
+// A fuller plan for the Timeline view: tanks, healers, DPS, an absent raider,
+// casts (one placed while still on cooldown), two notes.
+const TL_OPS = [
+  ...SAMPLE_PLAN_OPS,
+  {
+    op: 'set',
+    path: ['rows', 'rtank0002'],
+    value: {
+      name: 'Grimhorn',
+      realm: "Zul'jin",
+      class: 'DEATHKNIGHT',
+      spec: '250',
+      order: 2,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rheal0003'],
+    value: {
+      name: 'Paladrip',
+      realm: "Zul'jin",
+      class: 'PALADIN',
+      spec: '65',
+      order: 3,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rdps00001'],
+    value: {
+      name: 'Blaake',
+      realm: "Zul'jin",
+      class: 'WARRIOR',
+      spec: '71',
+      order: 1,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rdps00002'],
+    value: {
+      name: 'Kaelthorn',
+      realm: "Zul'jin",
+      class: 'DEMONHUNTER',
+      spec: '577',
+      order: 2,
+      inactive: true,
+    },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0005'],
+    value: { row: 'rheal0003', spellId: 31821, t: 60 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0006'],
+    value: { row: 'rheal0003', spellId: 31821, t: 110 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0007'],
+    value: { row: 'rdps00001', spellId: 97462, t: 80 },
+  },
+  {
+    op: 'set',
+    path: ['notes', 'nseed0002'],
+    value: { t: 90, text: 'Healers: spread out', who: 'healer' },
+  },
+];
+
+// The seeded kill's log has no boss casts, so the Timeline scenes answer
+// planTimeline themselves: three phases and four boss abilities.
+const TL_MOCK = (() => {
+  const abilities = {
+    1: { name: 'Voidtouched Barrage', npcId: 1, count: 6 },
+    2: { name: 'Crushing Blow', npcId: 1, count: 5 },
+    3: { name: 'Anchor of Shadows', npcId: 1, count: 3 },
+    4: { name: 'Rift Eruption', npcId: 1, count: 3 },
+  };
+  const at = (spellId, times) =>
+    times.map((t) => ({ t, spellId, kind: 'cast', npcId: 1 }));
+  const casts = [
+    ...at(2, [35, 80, 125, 215, 260]),
+    ...at(1, [20, 65, 110, 200, 245, 290]),
+    ...at(3, [50, 140, 230]),
+    ...at(4, [10, 95, 190]),
+  ].sort((a, b) => a.t - b.t);
+  const pull = {
+    id: 'pull-mock',
+    startedAt: Date.parse('2026-11-10T02:00:00Z'),
+    night: '2026-11-10',
+    result: 'kill',
+    duration: 360,
+    hasTimeline: true,
+  };
+  const wipe = {
+    ...pull,
+    id: 'pull-mock-2',
+    night: '2026-11-03',
+    result: 'wipe',
+    duration: 212,
+  };
+  return {
+    ok: true,
+    data: {
+      timeline: {
+        v: 1,
+        pullId: pull.id,
+        encounterId: 1,
+        difficultyId: 16,
+        duration: 360,
+        phases: [
+          { n: 1, t: 0, label: 'Phase 1' },
+          { n: 2, t: 150, label: 'Intermission' },
+          { n: 3, t: 180, label: 'Phase 2' },
+        ],
+        casts,
+        abilities,
+        npcs: { 1: { name: "Kith'ix" } },
+      },
+      pull,
+      pulls: [pull, wipe],
+    },
+  };
+})();
+const tlInit = (extra = {}) => ({
+  ...extra,
+  answers: { 'pullDesk:planTimeline': TL_MOCK, ...(extra.answers ?? {}) },
+});
+
+async function tlOpen(t, view = 'timeline') {
+  const boss = await planBoss(t);
+  await seedPlan(t, boss, TL_OPS);
+  await openPlans(t, boss, view);
+  await t.page.getByTestId('tl-view').waitFor({ timeout: 20000 });
+  await t.page.getByTestId('tl-player').first().waitFor({ timeout: 20000 });
+  await t.settle(600);
+  const tl = await t.ipc({
+    action: 'planTimeline',
+    encounterId: boss.encounterId,
+    difficultyId: boss.difficultyId,
+  });
+  console.log(
+    `  timeline: ${tl?.data?.timeline?.casts?.length} casts, ${Object.keys(tl?.data?.timeline?.abilities ?? {}).length} abilities, ${tl?.data?.timeline?.phases?.length} phases, ${tl?.data?.timeline?.duration}s`,
+  );
+  return boss;
+}
+
+const tlPlan = async (t, boss) => {
+  const week = planWeek();
+  const r = await t.ipc({
+    action: 'docGet',
+    type: 'plan',
+    id: `${boss.encounterId}-${boss.difficultyId}-${week}`,
+  });
+  return r.data.data;
+};
+
+const tlChip = (t, cd) => t.page.locator(`[data-chip][data-cd="${cd}"]`);
+
+scenes.push(
+  {
+    name: 'plans-timeline',
+    shows:
+      'Planner Timeline view: toolbar, ruler, boss track, notes lane, players with spell sub-rows',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+    },
+  },
+  {
+    name: 'plans-timeline-select',
+    shows:
+      'Timeline: a cast selected (brass ring, hairline) with its settings panel open',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await tlChip(t, 'cseed0001').click();
+      await t.page
+        .getByRole('region', { name: /settings$/ })
+        .waitFor({ timeout: 5000 });
+      await t.page
+        .getByTestId('tl-hairline')
+        .first()
+        .waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-place',
+    shows:
+      'Timeline: clicking an empty spot on a spell row places the cooldown there',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      const before = Object.keys((await tlPlan(t, boss)).cds).length;
+      const lane = t.page.locator(
+        '[data-lane-row="rheal0003"][data-lane-spell="31821"]',
+      );
+      await lane.scrollIntoViewIfNeeded();
+      const box = await lane.boundingBox();
+      await t.page.mouse.click(
+        box.x + box.width * 0.37,
+        box.y + box.height / 2,
+      );
+      await t.page.waitForTimeout(1500);
+      const plan = await tlPlan(t, boss);
+      const added = Object.values(plan.cds).filter(
+        (c) => c.row === 'rheal0003' && c.spellId === 31821,
+      );
+      if (Object.keys(plan.cds).length !== before + 1 || added.length < 3) {
+        throw new Error(
+          `place: expected one new Avenging Wrath, cds ${before} -> ${Object.keys(plan.cds).length}`,
+        );
+      }
+      console.log(
+        `  place: new cd at t=${added[0].t} (clicked at 37% of the fight)`,
+      );
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'plans-timeline-drag',
+    shows: 'Timeline: a cast dragged sideways lands at its new time',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      const chip = tlChip(t, 'cseed0004');
+      const box = await chip.boundingBox();
+      const before = (await tlPlan(t, boss)).cds.cseed0004.t;
+      const x = box.x + 8;
+      const y = box.y + box.height / 2;
+      await t.page.mouse.move(x, y);
+      await t.page.mouse.down();
+      await t.page.mouse.move(x + 60, y, { steps: 6 });
+      await t.page.mouse.move(x + 120, y, { steps: 6 });
+      await t.page.mouse.up();
+      await t.page.waitForTimeout(1500);
+      const after = (await tlPlan(t, boss)).cds.cseed0004.t;
+      if (!(after > before + 10))
+        throw new Error(`drag: t ${before} -> ${after}`);
+      console.log(`  drag: t ${before} -> ${after}`);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-notes',
+    shows: 'Timeline: general assignments lane and the note popover',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await t.page.getByTestId('tl-note').first().click();
+      await t.page.getByTestId('tl-note-popover').waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-raider',
+    shows:
+      'Timeline as a raider linked to Puzzlebox: only Puzzlebox rows take edits (hover on his row)',
+    init: tlInit({
+      config: { cloudDiscordName: 'Puzzlebox' },
+      answers: {
+        'pullDesk:permissionsMe': {
+          ok: true,
+          data: {
+            owner: false,
+            viewAs: null,
+            roles: ['raider'],
+            can: { planView: true, planEditOwn: true, planEditAll: false },
+          },
+        },
+        'pullDesk:membersMe': {
+          ok: true,
+          data: {
+            discordId: 'd2',
+            userName: 'Puzzlebox',
+            buckets: ['raider'],
+            characters: [
+              {
+                key: 'puzzlebox-zuljin',
+                guid: 'Player-1-0A',
+                name: 'Puzzlebox',
+                realm: "Zul'jin",
+                region: 'us',
+                source: 'auto',
+                addedAt: 1760000000000,
+                addedBy: null,
+              },
+            ],
+          },
+        },
+      },
+    }),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      // His own row takes a click; someone else's does nothing.
+      const count = (plan) => Object.keys(plan.cds).length;
+      const before = count(await tlPlan(t, boss));
+      const other = t.page.locator(
+        '[data-lane-row="rheal0002"][data-lane-spell="64843"]',
+      );
+      await other.scrollIntoViewIfNeeded();
+      const ob = await other.boundingBox();
+      await t.page.mouse.click(ob.x + ob.width * 0.5, ob.y + ob.height / 2);
+      await t.page.waitForTimeout(1000);
+      if (count(await tlPlan(t, boss)) !== before)
+        throw new Error('raider placed a cooldown on someone else');
+      if ((await t.page.getByText('Hide this ability').count()) !== 0)
+        throw new Error('raider sees officer menus');
+      const own = t.page.locator('[data-lane-row="rheal0001"]').first();
+      await own.scrollIntoViewIfNeeded();
+      const b = await own.boundingBox();
+      await t.page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-small',
+    shows: 'Timeline at 1024x640',
+    viewport: smallest,
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await tlChip(t, 'cseed0001').click();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-abilities',
+    shows:
+      'Timeline: an officer sets a boss ability to Soak / adds; its dot and rings change colour',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      await t.page
+        .getByTestId('tl-boss-lane')
+        .first()
+        .getByRole('button')
+        .first()
+        .click();
+      await t.page.getByRole('button', { name: 'Soak / adds' }).click();
+      await t.page.waitForTimeout(1500);
+      const abilities = (await tlPlan(t, boss)).abilities ?? {};
+      if (!Object.values(abilities).some((a) => a.kind === 'soak'))
+        throw new Error('ability kind not saved');
+      await t.page
+        .locator('[data-kind="soak"]')
+        .first()
+        .waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+);
