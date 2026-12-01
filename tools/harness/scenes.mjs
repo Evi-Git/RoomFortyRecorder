@@ -2430,6 +2430,8 @@ export const scenes = [
     name: 'palette-keys-stay',
     shows: 'Raids: arrows and Ctrl+A typed in the palette do not move the recording selection behind it',
     steps: async (t) => {
+      await t.nav('Raids');
+      await t.settle(500);
       const row = t.page.locator('tbody tr').first();
       await row.click();
       const selected = () =>

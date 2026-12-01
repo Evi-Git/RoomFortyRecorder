@@ -58,7 +58,7 @@ const CharactersCard = ({ active, userName }: CardProps) => {
       return r;
     },
   });
-  if (!userName || data.data?.unavailable) return null;
+  if (!userName || olderServer || data.data?.unavailable) return null;
 
   let body;
   if (data.status === 'loading') body = <CardLoading />;
