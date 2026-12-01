@@ -1281,9 +1281,14 @@ export const createPullDesk = (options) => {
   // it is safe next to an upload.
   let housekeeping = null;
   const housekeep = () => {
-    housekeeping ??= pruneLogs().finally(() => {
-      housekeeping = null;
-    });
+    // First anything the full logs are still needed for (boss timelines), then
+    // the deletion; a failure there never stops the clean-up.
+    housekeeping ??= Promise.resolve(options.onHousekeep?.())
+      .catch((error) => console.warn(`[pulldesk] Clean-up hook failed: ${error?.message || error}`))
+      .then(() => pruneLogs())
+      .finally(() => {
+        housekeeping = null;
+      });
     return housekeeping;
   };
 
@@ -2044,10 +2049,19 @@ export const createPullDesk = (options) => {
         const temp = `${fullFile(pull.id)}.tmp`;
         await fsp.writeFile(temp, gz);
         await fsp.rename(temp, fullFile(pull.id));
+        // A bigger log took the place of a smaller one already stored.
+        const replaced = Boolean(pull.hasFull);
         pull.hasFull = true;
         pull.logAt = Date.now();
         pull.fullBytes = gz.length;
         await persist();
+        // Boss timelines for cooldown plans are built from the full log now,
+        // before the clean-up deletes it (boss-timeline.mjs).
+        try {
+          options.onFullLog?.(pull, { replaced });
+        } catch (error) {
+          console.warn(`[pulldesk] Full log hook for ${pull.id} failed: ${error.message}`);
+        }
         // Look up what the Logs page will ask for while nobody is waiting.
         warmFullLog(scan).catch((error) => console.warn(`[pulldesk] Warm-up for ${pull.id} failed: ${error.message}`));
         return json(res, 200, { status: 'stored' });
@@ -2252,10 +2266,49 @@ export const createPullDesk = (options) => {
     return fail(res, 404, 'Unknown pull desk route');
   };
 
+  // Read-only views for boss-timeline.mjs: the pulls of one boss (all when no
+  // boss is given; imported ones never; flex Mythic counts as Mythic), their
+  // full logs, and the worker that turns a full log into a timeline.
+  const mythicOf = (difficultyId) => (difficultyId === 233 ? 16 : difficultyId);
+  const pullsFor = (encounterId = null, difficultyId = null) =>
+    countedPulls()
+      .filter(
+        (p) =>
+          p.source !== 'wcl' &&
+          (encounterId === null || p.encounterId === encounterId) &&
+          (difficultyId === null || mythicOf(p.difficultyId) === mythicOf(difficultyId)),
+      )
+      .map((p) => ({
+        id: p.id,
+        encounterId: p.encounterId,
+        difficultyId: mythicOf(p.difficultyId),
+        startedAt: p.startedAt || p.createdAt,
+        createdAt: p.createdAt,
+        night: p.night,
+        result: p.result,
+        duration: p.duration,
+        hasFull: Boolean(p.hasFull),
+        reset: isReset(p),
+      }));
+  const readFullLog = (id) => fsp.readFile(fullFile(id));
+  const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
+    (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
+
   // `idle` resolves once background work (re-analysis) is done; for tests.
   // `flush` writes what is held for later (the Top logs rankings); see handleFlush in server.mjs.
   const flush = async () => {
     await topLogs.flush?.();
   };
-  return { handle, ready, housekeep, analyze: runAnalysis, idle: () => backgroundQueue, close: () => analysisPool.close(), flush };
+  return {
+    handle,
+    ready,
+    housekeep,
+    analyze: runAnalysis,
+    pullsFor,
+    readFullLog,
+    buildTimeline,
+    idle: () => backgroundQueue,
+    close: () => analysisPool.close(),
+    flush,
+  };
 };
