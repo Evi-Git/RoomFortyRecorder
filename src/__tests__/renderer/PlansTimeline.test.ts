@@ -18,8 +18,22 @@ import {
 } from '../../renderer/plans/timeline/geometry';
 
 const rows = {
-  rrow00001: { name: 'Puzzlebox', realm: '', class: 'SHAMAN', spec: '264', order: 1, inactive: false },
-  rrow00002: { name: 'Shadeaux', realm: '', class: 'PRIEST', spec: '257', order: 2, inactive: false },
+  rrow00001: {
+    name: 'Puzzlebox',
+    realm: '',
+    class: 'SHAMAN',
+    spec: '264',
+    order: 1,
+    inactive: false,
+  },
+  rrow00002: {
+    name: 'Shadeaux',
+    realm: '',
+    class: 'PRIEST',
+    spec: '257',
+    order: 2,
+    inactive: false,
+  },
 };
 
 describe('timeline geometry', () => {
@@ -53,7 +67,9 @@ describe('timeline geometry', () => {
     };
     const all = visibleBossCasts(tl, undefined);
     expect(all.map((c) => c.n)).toEqual([1, 1, 2]);
-    const visible = visibleBossCasts(tl, { '2': { kind: 'raid', hidden: true } });
+    const visible = visibleBossCasts(tl, {
+      '2': { kind: 'raid', hidden: true },
+    });
     expect(visible).toHaveLength(2);
     expect(nearestCast(visible, 29.2, 1.5)).toMatchObject({ spellId: 1, n: 2 });
     expect(nearestCast(visible, 20, 1.5)).toBeNull();
@@ -65,7 +81,12 @@ describe('timeline geometry', () => {
     const subs = subRowsFor([108280], 'SHAMAN', 264, new Set());
     expect(subs[0].spellId).toBe(108280);
     expect(new Set(subs.map((s) => s.spellId)).size).toBe(subs.length);
-    const hidden = subRowsFor([108280], 'SHAMAN', 264, new Set(subs.map((s) => s.category)));
+    const hidden = subRowsFor(
+      [108280],
+      'SHAMAN',
+      264,
+      new Set(subs.map((s) => s.category)),
+    );
     expect(hidden).toEqual([]);
   });
 
@@ -77,7 +98,10 @@ describe('timeline geometry', () => {
       ],
     };
     const own = planPaste(clip, 50, null, rows, 300, () => true);
-    expect(own.items.map((i) => [i.row, i.t])).toEqual([['rrow00001', 50], ['rrow00001', 60]]);
+    expect(own.items.map((i) => [i.row, i.t])).toEqual([
+      ['rrow00001', 50],
+      ['rrow00001', 60],
+    ]);
     const other = planPaste(clip, 50, 'rrow00002', rows, 300, () => true);
     expect(other.items.every((i) => i.row === 'rrow00002')).toBe(true);
     const mixed = planPaste(
@@ -89,9 +113,13 @@ describe('timeline geometry', () => {
       (r) => r === 'rrow00001',
     );
     expect(mixed.items).toHaveLength(1);
-    expect(pasteNotice(mixed, 2)).toBe("1 of 2 pasted: the others are someone else's rows.");
+    expect(pasteNotice(mixed, 2)).toBe(
+      "1 of 2 pasted: the others are someone else's rows.",
+    );
     expect(pasteNotice(own, 2)).toBe('');
-    expect(planPaste(clip, 295, null, rows, 300, () => true).items[1].t).toBe(300);
+    expect(planPaste(clip, 295, null, rows, 300, () => true).items[1].t).toBe(
+      300,
+    );
   });
 
   it('labels who a note is for', () => {
@@ -103,7 +131,13 @@ describe('timeline geometry', () => {
   });
 
   it('packs overlapping items onto lines', () => {
-    expect(packLines([{ start: 0, size: 10 }, { start: 5, size: 10 }, { start: 12, size: 4 }])).toEqual([0, 1, 0]);
+    expect(
+      packLines([
+        { start: 0, size: 10 },
+        { start: 5, size: 10 },
+        { start: 12, size: 4 },
+      ]),
+    ).toEqual([0, 1, 0]);
   });
 
   it('parses clock text and relative times', () => {

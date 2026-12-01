@@ -27,7 +27,7 @@ const Footer = ({ canEdit, notice }: { canEdit: boolean; notice: string }) => {
   return (
     <footer
       data-testid="tl-footer"
-      className="sticky bottom-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-panel-line bg-panel px-4 py-2 text-xs text-foreground"
+      className="sticky -bottom-8 z-20 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-panel-line bg-panel px-4 py-2 text-xs text-foreground"
     >
       {canEdit ? (
         <>

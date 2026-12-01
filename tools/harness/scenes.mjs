@@ -46,11 +46,25 @@ const dashFixture = (rich = false) => {
   ];
   const night = '2026-10-21';
   const mk = (i, result, bossPercent, duration, deaths, startedAt) => ({
-    id: `fx${i}`, encounterId: 3182, encounterName: "Kith'ix", difficultyId: 16, night,
-    pullNumber: i, totalPullNumber: i, createdAt: startedAt, startedAt, uploadedBy: 'Shadeaux',
-    status: 'done', result, duration, bossPercent, deaths, wipeText: null,
+    id: `fx${i}`,
+    encounterId: 3182,
+    encounterName: "Kith'ix",
+    difficultyId: 16,
+    night,
+    pullNumber: i,
+    totalPullNumber: i,
+    createdAt: startedAt,
+    startedAt,
+    uploadedBy: 'Shadeaux',
+    status: 'done',
+    result,
+    duration,
+    bossPercent,
+    deaths,
+    wipeText: null,
     plan: i === 3 ? { ontime: 3, late: 1, early: 0, missed: 2, dead: 0 } : null,
-    avoidableHits: i === 3 ? 6 : 0, error: null,
+    avoidableHits: i === 3 ? 6 : 0,
+    error: null,
   });
   const base = Date.parse('2026-10-21T23:00:00');
   const pulls = [
@@ -59,26 +73,120 @@ const dashFixture = (rich = false) => {
     mk(2, 'wipe', 71, 6, 0, base + 1.5e6),
     mk(1, 'wipe', 55, 201, 3, base + 1e6),
   ];
-  const hit = (t, spellName, amount, overkill) => ({ t, spellId: 1, spellName, source: 'Kith\'ix', amount, overkill });
+  const hit = (t, spellName, amount, overkill) => ({
+    t,
+    spellId: 1,
+    spellName,
+    source: "Kith'ix",
+    amount,
+    overkill,
+  });
   const report = {
-    id: 'fx4', encounterId: 3182, encounterName: "Kith'ix", difficultyId: 16, difficulty: 'Mythic',
-    result: 'kill', duration: 292, bossPercent: 0, pullNumber: 4, totalPullNumber: 4,
-    startedAt: base + 3e6, uploadedBy: 'Shadeaux', roster,
-    bossHpCurve: [[0, 100], [40, 90], [80, 74], [120, 60], [160, 41], [200, 28], [240, 12], [292, 0]],
+    id: 'fx4',
+    encounterId: 3182,
+    encounterName: "Kith'ix",
+    difficultyId: 16,
+    difficulty: 'Mythic',
+    result: 'kill',
+    duration: 292,
+    bossPercent: 0,
+    pullNumber: 4,
+    totalPullNumber: 4,
+    startedAt: base + 3e6,
+    uploadedBy: 'Shadeaux',
+    roster,
+    bossHpCurve: [
+      [0, 100],
+      [40, 90],
+      [80, 74],
+      [120, 60],
+      [160, 41],
+      [200, 28],
+      [240, 12],
+      [292, 0],
+    ],
     deaths: [
-      { t: 119, name: 'Smoggw', role: 'tank', killingBlow: hit(119, 'Void Slam', 612000, 88000), lastHits: [hit(118, 'Void Slam', 612000, 88000)],
-        available: [{ ability: 'Shield Wall', kind: 'personal', status: 'ready', readyIn: 0, lastUsed: null, usedCount: 0 }, { ability: 'Rallying Cry', kind: 'raid', status: 'ready', readyIn: 0, lastUsed: null, usedCount: 0 }] },
-      { t: 203, name: 'Milkbagman', role: 'dps', killingBlow: hit(203, 'Dark Eruption', 240000, 0), lastHits: [], available: [] },
+      {
+        t: 119,
+        name: 'Smoggw',
+        role: 'tank',
+        killingBlow: hit(119, 'Void Slam', 612000, 88000),
+        lastHits: [hit(118, 'Void Slam', 612000, 88000)],
+        available: [
+          {
+            ability: 'Shield Wall',
+            kind: 'personal',
+            status: 'ready',
+            readyIn: 0,
+            lastUsed: null,
+            usedCount: 0,
+          },
+          {
+            ability: 'Rallying Cry',
+            kind: 'raid',
+            status: 'ready',
+            readyIn: 0,
+            lastUsed: null,
+            usedCount: 0,
+          },
+        ],
+      },
+      {
+        t: 203,
+        name: 'Milkbagman',
+        role: 'dps',
+        killingBlow: hit(203, 'Dark Eruption', 240000, 0),
+        lastHits: [],
+        available: [],
+      },
     ],
     defensives: { players: [], raid: [], warlockInRaid: false },
     wipe: null,
-    plan: { parsed: 0, phaseSkipped: 0, unmatched: 0, items: [], summary: { ontime: 0, late: 0, early: 0, missed: 0, dead: 0 } },
+    plan: {
+      parsed: 0,
+      phaseSkipped: 0,
+      unmatched: 0,
+      items: [],
+      summary: { ontime: 0, late: 0, early: 0, missed: 0, dead: 0 },
+    },
     avoidable: [
-      { name: 'Evipaladin', hits: 3, damage: 90000, bySpell: {}, spells: [{ spellId: 11, spellName: 'Void Pool', hits: 3, damage: 90000 }] },
-      { name: 'Milkbagman', hits: 2, damage: 40000, bySpell: {}, spells: [{ spellId: 11, spellName: 'Void Pool', hits: 1, damage: 20000 }, { spellId: 12, spellName: 'Cleave', hits: 1, damage: 20000 }] },
+      {
+        name: 'Evipaladin',
+        hits: 3,
+        damage: 90000,
+        bySpell: {},
+        spells: [
+          { spellId: 11, spellName: 'Void Pool', hits: 3, damage: 90000 },
+        ],
+      },
+      {
+        name: 'Milkbagman',
+        hits: 2,
+        damage: 40000,
+        bySpell: {},
+        spells: [
+          { spellId: 11, spellName: 'Void Pool', hits: 1, damage: 20000 },
+          { spellId: 12, spellName: 'Cleave', hits: 1, damage: 20000 },
+        ],
+      },
     ],
     prep: {
-      players: roster.map((p, i) => ({ name: p.name, specId: p.specId, food: i === 3 ? null : 'Feast', flask: 'Flask', augment: null, vantus: null, weaponOil: null, prepot: true, potsUsed: 1, potsPossible: 1, enchants: [], gems: [], enchantsMissing: 0, gemsMissing: 0 })),
+      players: roster.map((p, i) => ({
+        name: p.name,
+        specId: p.specId,
+        food: i === 3 ? null : 'Feast',
+        flask: 'Flask',
+        augment: null,
+        vantus: null,
+        weaponOil: null,
+        prepot: true,
+        potsUsed: 1,
+        potsPossible: 1,
+        enchants: [],
+        gems: [],
+        enchantsMissing: 0,
+        gemsMissing: 0,
+      })),
       raidBuffs: [],
     },
   };
@@ -201,13 +309,39 @@ const dashFixture = (rich = false) => {
     // newest night and this one never shows.
     'pullDesk:nights': {
       ok: true,
-      data: { nights: [{ night, bosses: [{ encounterId: 3182, encounterName: "Kith'ix", difficultyId: 16, pulls: 3, kills: 1, bestPercent: 38 }] }] },
+      data: {
+        nights: [
+          {
+            night,
+            bosses: [
+              {
+                encounterId: 3182,
+                encounterName: "Kith'ix",
+                difficultyId: 16,
+                pulls: 3,
+                kills: 1,
+                bestPercent: 38,
+              },
+            ],
+          },
+        ],
+      },
     },
     'pullDesk:report': { ok: true, data: report },
-    'pullDesk:meters': { ok: true, data: { v: 2, bucketSeconds: 5, duration: 292, damage: roster.map((p, i) => row(p.name, p.specId, 90e6 - i * 12e6)), healing: [], taken: [], mitigation: [] } },
+    'pullDesk:meters': {
+      ok: true,
+      data: {
+        v: 2,
+        bucketSeconds: 5,
+        duration: 292,
+        damage: roster.map((p, i) => row(p.name, p.specId, 90e6 - i * 12e6)),
+        healing: [],
+        taken: [],
+        mitigation: [],
+      },
+    },
   };
 };
-
 
 // What the main process pushes when the retail combat log folder can't be
 // watched (renamed or deleted while the app runs), and when it's back.
@@ -220,7 +354,8 @@ const WATCHER_DOWN = {
   retail: {
     ...WATCHER_UP.retail,
     watcherDown: {
-      reason: "ENOENT: no such file or directory, scandir 'D:\\World of Warcraft\\_retail_\\Logs'",
+      reason:
+        "ENOENT: no such file or directory, scandir 'D:\\World of Warcraft\\_retail_\\Logs'",
       folder: 'D:\\World of Warcraft\\_retail_\\Logs',
     },
   },
@@ -230,14 +365,18 @@ export const scenes = [
   // ---- Shell ---------------------------------------------------------------
   {
     name: 'sidebar-expanded',
-    shows: 'Start-up view: the app opens on Home, sidebar expanded with Home current, recorder waiting for WoW',
+    shows:
+      'Start-up view: the app opens on Home, sidebar expanded with Home current, recorder waiting for WoW',
     steps: async (t) => t.text('Raids'),
   },
   {
     name: 'sidebar-folded',
     shows: 'Sidebar folded to the icon rail',
     steps: async (t) => {
-      await t.page.locator('svg.lucide-panel-left-close').locator('xpath=..').click();
+      await t.page
+        .locator('svg.lucide-panel-left-close')
+        .locator('xpath=..')
+        .click();
       await t.settle();
     },
   },
@@ -253,7 +392,8 @@ export const scenes = [
   },
   {
     name: 'rec-raids-selected',
-    shows: 'A raid recording selected: player (no video file: its own error state), timeline, chat',
+    shows:
+      'A raid recording selected: player (no video file: its own error state), timeline, chat',
     continue: true,
     steps: async (t) => {
       await t.page.locator('tr', { hasText: "Ula'tek" }).first().click();
@@ -263,12 +403,20 @@ export const scenes = [
   {
     // Accessible names of the row/selection buttons (prints "A11YNAMES ...").
     name: 'rec-button-names',
-    shows: 'Recordings > Raids; prints the buttons accessible names and descriptions',
+    shows:
+      'Recordings > Raids; prints the buttons accessible names and descriptions',
     continue: true,
     steps: async (t) => {
       const names = await t.page.evaluate(() =>
         [...document.querySelectorAll('button[aria-label]')]
-          .map((b) => [b.getAttribute('aria-label'), b.hasAttribute('disabled'), b.getAttribute('aria-describedby') ? document.getElementById(b.getAttribute('aria-describedby'))?.textContent : null])
+          .map((b) => [
+            b.getAttribute('aria-label'),
+            b.hasAttribute('disabled'),
+            b.getAttribute('aria-describedby')
+              ? document.getElementById(b.getAttribute('aria-describedby'))
+                  ?.textContent
+              : null,
+          ])
           .filter((n) => n[1] || n[2]),
       );
       console.log('A11YNAMES', JSON.stringify(names));
@@ -276,40 +424,55 @@ export const scenes = [
   },
   {
     name: 'rec-raids-multiselect',
-    shows: 'Raids with three rows selected (Ctrl-click): selection count and the protected, tagged row',
+    shows:
+      'Raids with three rows selected (Ctrl-click): selection count and the protected, tagged row',
     continue: true,
     steps: async (t) => {
       await t.page.locator('tr', { hasText: "Ula'tek" }).first().click();
-      await t.page.locator('tr', { hasText: 'Heroic' }).first().click({ modifiers: ['Control'] });
-      await t.page.locator('tr', { hasText: "Kith'ix" }).first().click({ modifiers: ['Control'] });
+      await t.page
+        .locator('tr', { hasText: 'Heroic' })
+        .first()
+        .click({ modifiers: ['Control'] });
+      await t.page
+        .locator('tr', { hasText: "Kith'ix" })
+        .first()
+        .click({ modifiers: ['Control'] });
       await t.settle(600);
     },
   },
   {
     name: 'rec-raids-protected',
-    shows: 'Raids sorted by date, oldest first: the protected, tagged Heroic kill with a brass lock',
+    shows:
+      'Raids sorted by date, oldest first: the protected, tagged Heroic kill with a brass lock',
     steps: async (t) => {
       await t.nav('Raids');
       await t.text("Ula'tek");
       await t.page.getByRole('columnheader', { name: 'Date' }).click();
       await t.settle(800);
-      await t.page.locator('tr', { hasText: 'Heroic' }).first().scrollIntoViewIfNeeded();
+      await t.page
+        .locator('tr', { hasText: 'Heroic' })
+        .first()
+        .scrollIntoViewIfNeeded();
     },
   },
   {
     name: 'rec-search-dropdown',
-    shows: 'Raids with the search suggestions open: the list sits above the sticky table header',
+    shows:
+      'Raids with the search suggestions open: the list sits above the sticky table header',
     steps: async (t) => {
       await t.nav('Raids');
       await t.text("Ula'tek");
-      await t.page.getByRole('combobox', { name: 'Search boss or player' }).click();
+      await t.page
+        .getByRole('combobox', { name: 'Search boss or player' })
+        .click();
       await t.page.keyboard.type('k');
       await t.settle(600);
     },
   },
   {
     name: 'smallest-tall-player',
-    shows: 'Raids: player dragged tall at 1440x900, then the window shrunk to 1024x640 (filter row and table stay on screen)',
+    shows:
+      'Raids: player dragged tall at 1440x900, then the window shrunk to 1024x640 (filter row and table stay on screen)',
     steps: async (t) => {
       await t.nav('Raids');
       await t.text("Ula'tek");
@@ -317,7 +480,9 @@ export const scenes = [
       const box = await grip.boundingBox();
       await t.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await t.page.mouse.down();
-      await t.page.mouse.move(box.x + box.width / 2, box.y + 250, { steps: 10 });
+      await t.page.mouse.move(box.x + box.width / 2, box.y + 250, {
+        steps: 10,
+      });
       await t.page.mouse.up();
       await t.settle(500);
       await t.page.setViewportSize({ width: 1024, height: 640 });
@@ -329,7 +494,10 @@ export const scenes = [
     shows: 'The date filter open (Nov-style range, "Any date" when empty)',
     continue: true,
     steps: async (t) => {
-      await t.page.getByRole('group', { name: 'Date filter' }).locator('input').click();
+      await t.page
+        .getByRole('group', { name: 'Date filter' })
+        .locator('input')
+        .click();
       await t.settle(600);
     },
   },
@@ -423,7 +591,8 @@ export const scenes = [
   },
   {
     name: 'watch-live-no-picture',
-    shows: 'Opening a stream: no WebRTC server here, so the page shows its own connect error',
+    shows:
+      'Opening a stream: no WebRTC server here, so the page shows its own connect error',
     continue: true,
     steps: async (t) => {
       await t.click('Fixture-Aldra', { exact: false });
@@ -493,7 +662,7 @@ export const scenes = [
   },
   {
     name: 'dash-pulls-oct21',
-    shows: 'Dashboard > Pulls on the 21 Oct night: five Kith\'ix pulls',
+    shows: "Dashboard > Pulls on the 21 Oct night: five Kith'ix pulls",
     steps: async (t) => {
       await t.nav('Dashboard');
       await t.pickNight(OCT21, 'Nov 10');
@@ -502,7 +671,7 @@ export const scenes = [
   },
   {
     name: 'dash-pull-report',
-    shows: 'A wipe\'s report: deaths, defensives, cooldown plan',
+    shows: "A wipe's report: deaths, defensives, cooldown plan",
     continue: true,
     steps: async (t) => {
       await t.page.getByText('#3', { exact: false }).first().click();
@@ -511,7 +680,8 @@ export const scenes = [
   },
   {
     name: 'dash-fixture-report',
-    shows: 'Dashboard > Pulls with a made-up night: wipes, a kill, a reset; deaths, boss health, stat tiles',
+    shows:
+      'Dashboard > Pulls with a made-up night: wipes, a kill, a reset; deaths, boss health, stat tiles',
     init: { answers: dashFixture() },
     steps: async (t) => {
       await t.nav('Dashboard');
@@ -519,7 +689,12 @@ export const scenes = [
       await t.settle(600);
     },
   },
-  ...['Defensives', 'Cooldown plan', 'Avoidable hits', 'Consumables & buffs'].map((tab) => ({
+  ...[
+    'Defensives',
+    'Cooldown plan',
+    'Avoidable hits',
+    'Consumables & buffs',
+  ].map((tab) => ({
     name: `dash-fixture-${tab.split(' ')[0].toLowerCase()}`,
     shows: `Dashboard > Pulls, report section "${tab}" (made-up night)`,
     init: { answers: dashFixture(true) },
@@ -622,7 +797,7 @@ export const scenes = [
   },
   {
     name: 'logs-boss-strip',
-    shows: 'Logs on 21 Oct: boss strip (K, U), five Kith\'ix pulls',
+    shows: "Logs on 21 Oct: boss strip (K, U), five Kith'ix pulls",
     continue: true,
     steps: async (t) => {
       await t.page.locator('[role="dialog"] >> text=/^21$/').first().click();
@@ -649,7 +824,12 @@ export const scenes = [
     shows: 'Damage Done: one player drilled into (their abilities)',
     continue: true,
     steps: async (t) => {
-      await t.page.locator('table tbody tr').first().getByRole('button').first().click();
+      await t.page
+        .locator('table tbody tr')
+        .first()
+        .getByRole('button')
+        .first()
+        .click();
       await t.settle(800);
     },
   },
@@ -758,7 +938,10 @@ export const scenes = [
     continue: true,
     steps: async (t) => {
       await t.page.getByText('Tables', { exact: true }).first().click();
-      await t.page.getByRole('button', { name: 'Enemies', exact: true }).first().click();
+      await t.page
+        .getByRole('button', { name: 'Enemies', exact: true })
+        .first()
+        .click();
       await t.logsLoaded();
     },
   },
@@ -786,16 +969,33 @@ export const scenes = [
       if (await probe.count()) {
         await probe.first().scrollIntoViewIfNeeded();
         const stops = await t.page.evaluate(() => ({
-          nodes: document.querySelectorAll('[role="img"][aria-label*="rank"], [role="img"][aria-label*="not taken"]').length,
-          tabbableNodes: document.querySelectorAll('[role="img"][tabindex="0"]').length,
-          groups: document.querySelectorAll('[role="group"][aria-label*="talents"]').length,
+          nodes: document.querySelectorAll(
+            '[role="img"][aria-label*="rank"], [role="img"][aria-label*="not taken"]',
+          ).length,
+          tabbableNodes: document.querySelectorAll('[role="img"][tabindex="0"]')
+            .length,
+          groups: document.querySelectorAll(
+            '[role="group"][aria-label*="talents"]',
+          ).length,
         }));
         console.log('TABSTOPS talents', JSON.stringify(stops));
         await t.page.keyboard.press('Tab'); // keyboard is now the last input
         await t.page.locator('[role="img"][tabindex="0"]').first().focus();
-        const label = () => t.page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? `(${document.activeElement?.tagName})`);
+        const label = () =>
+          t.page.evaluate(
+            () =>
+              document.activeElement?.getAttribute('aria-label') ??
+              `(${document.activeElement?.tagName})`,
+          );
         const seen = [await label()];
-        for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'End', 'Home']) {
+        for (const k of [
+          'ArrowRight',
+          'ArrowRight',
+          'ArrowDown',
+          'ArrowLeft',
+          'End',
+          'Home',
+        ]) {
           await t.page.keyboard.press(k);
           seen.push(await label());
         }
@@ -806,7 +1006,9 @@ export const scenes = [
         console.log('TABSTOPS back with Shift+Tab', await label());
         await probe.first().scrollIntoViewIfNeeded();
       } else {
-        console.warn('[harness] logs-any-summary: no talent tree on this page (no COMBATANT_INFO in the seeded full log?)');
+        console.warn(
+          '[harness] logs-any-summary: no talent tree on this page (no COMBATANT_INFO in the seeded full log?)',
+        );
       }
     },
   },
@@ -821,12 +1023,16 @@ export const scenes = [
       await t.expectRows('Buffs');
       await t.settle(800);
       const stops = await t.page.evaluate(() => {
-        const sel = '[tabindex]:not([tabindex="-1"]), button:not([disabled]), a[href], input, select';
-        const main = document.querySelector('table')?.closest('section') ?? document.body;
+        const sel =
+          '[tabindex]:not([tabindex="-1"]), button:not([disabled]), a[href], input, select';
+        const main =
+          document.querySelector('table')?.closest('section') ?? document.body;
         const all = [...main.querySelectorAll(sel)];
         return {
           focusable: all.length,
-          bars: all.filter((e) => e.getAttribute('aria-label')?.startsWith('Open a recording')).length,
+          bars: all.filter((e) =>
+            e.getAttribute('aria-label')?.startsWith('Open a recording'),
+          ).length,
           items: main.querySelectorAll('[data-roving-key]').length,
         };
       });
@@ -834,12 +1040,18 @@ export const scenes = [
       if (!stops.items) {
         // The bars are only keyboard targets when a recording matches the pull
         // (the fixture recordings are Kith'ix on Oct 21); the table itself is real.
-        console.warn('[harness] logs-any-buffs: no uptime bar is linked to a recording for this pull; keyboard probe skipped');
+        console.warn(
+          '[harness] logs-any-buffs: no uptime bar is linked to a recording for this pull; keyboard probe skipped',
+        );
         return;
       }
       // Real keys: enter the bars, arrow down twice, Home, End, then Tab out.
       const key = () =>
-        t.page.evaluate(() => document.activeElement?.getAttribute('data-roving-key') ?? `(${document.activeElement?.tagName})`);
+        t.page.evaluate(
+          () =>
+            document.activeElement?.getAttribute('data-roving-key') ??
+            `(${document.activeElement?.tagName})`,
+        );
       // A Tab press marks the keyboard as the last input (after clicks, arrows seek).
       await t.page.keyboard.press('Tab');
       await t.page.locator('[data-roving-key][tabindex="0"]').first().focus();
@@ -861,7 +1073,9 @@ export const scenes = [
       await t.page.getByRole('option', { name: "Kith'ix" }).click();
       await t.logsLoaded();
       await t.page.getByRole('button', { name: /^Pull 5,/ }).click();
-      await t.page.getByRole('button', { name: /^Pull 3,/ }).click({ modifiers: ['Control'] });
+      await t.page
+        .getByRole('button', { name: /^Pull 3,/ })
+        .click({ modifiers: ['Control'] });
       await t.logsLoaded();
     },
   },
@@ -885,10 +1099,13 @@ export const scenes = [
   },
   {
     name: 'logs-analyze-preset',
-    shows: "Analyze: after 'Share as guild preset' the header says the guild's preset (undone afterwards)",
+    shows:
+      "Analyze: after 'Share as guild preset' the header says the guild's preset (undone afterwards)",
     continue: true,
     steps: async (t) => {
-      await t.page.getByRole('button', { name: /Share as guild preset/ }).click();
+      await t.page
+        .getByRole('button', { name: /Share as guild preset/ })
+        .click();
       await t.text('Shared with the guild');
       await t.settle(800);
     },
@@ -902,7 +1119,10 @@ export const scenes = [
     shows: 'Analyze: the widget builder open',
     continue: true,
     steps: async (t) => {
-      await t.page.getByRole('button', { name: /Add widget/ }).first().click();
+      await t.page
+        .getByRole('button', { name: /Add widget/ })
+        .first()
+        .click();
       const builder = t.page.locator('aside').last();
       await builder.waitFor({ timeout: 10000 });
       await builder.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -924,7 +1144,10 @@ export const scenes = [
     shows: 'Time trial: a fixture track against our pull',
     continue: true,
     steps: async (t) => {
-      await t.page.getByRole('button', { name: /Race me/ }).first().click();
+      await t.page
+        .getByRole('button', { name: /Race me/ })
+        .first()
+        .click();
       await t.page.waitForTimeout(2500);
       await t.settle(1500);
     },
@@ -951,57 +1174,78 @@ export const scenes = [
   },
   {
     name: 'toplogs-progress',
-    shows: 'Top logs, US: casts still coming (progress line, two rows on a second try)',
+    shows:
+      'Top logs, US: casts still coming (progress line, two rows on a second try)',
     steps: async (t) => {
       await t.nav('Top logs');
       await t.settle(800);
       await t.page.getByRole('button', { name: 'US', exact: true }).click();
-      await t.page.getByText(/Fetching casts for/).first().waitFor({ timeout: 10000 });
+      await t.page
+        .getByText(/Fetching casts for/)
+        .first()
+        .waitFor({ timeout: 10000 });
       await t.settle(800);
     },
   },
   {
     name: 'toplogs-waiting',
-    shows: 'Top logs, EU (scrolled to the end): paused by the Warcraft Logs hourly limit (resumes around ...)',
+    shows:
+      'Top logs, EU (scrolled to the end): paused by the Warcraft Logs hourly limit (resumes around ...)',
     steps: async (t) => {
       await t.nav('Top logs');
       await t.settle(800);
       await t.page.getByRole('button', { name: 'EU', exact: true }).click();
-      await t.page.getByText(/Waiting for the Warcraft Logs hourly limit/).first().waitFor({ timeout: 10000 });
+      await t.page
+        .getByText(/Waiting for the Warcraft Logs hourly limit/)
+        .first()
+        .waitFor({ timeout: 10000 });
       await t.settle(800);
       await t.page.evaluate(() => {
-        document.querySelectorAll('.overflow-y-auto').forEach((e) => { e.scrollTop = e.scrollHeight; });
+        document.querySelectorAll('.overflow-y-auto').forEach((e) => {
+          e.scrollTop = e.scrollHeight;
+        });
       });
       await t.settle(300);
     },
   },
   {
     name: 'toplogs-waiting-member',
-    shows: 'Top logs, EU Heroic (scrolled to the end): the member\'s own hourly Top logs limit is used up (more at ...)',
+    shows:
+      "Top logs, EU Heroic (scrolled to the end): the member's own hourly Top logs limit is used up (more at ...)",
     steps: async (t) => {
       await t.nav('Top logs');
       await t.settle(800);
       await t.page.getByRole('button', { name: 'Heroic', exact: true }).click();
       await t.page.getByRole('button', { name: 'EU', exact: true }).click();
-      await t.page.getByText(/Your hourly Top logs limit is used up/).first().waitFor({ timeout: 10000 });
+      await t.page
+        .getByText(/Your hourly Top logs limit is used up/)
+        .first()
+        .waitFor({ timeout: 10000 });
       await t.settle(800);
       await t.page.evaluate(() => {
-        document.querySelectorAll('.overflow-y-auto').forEach((e) => { e.scrollTop = e.scrollHeight; });
+        document.querySelectorAll('.overflow-y-auto').forEach((e) => {
+          e.scrollTop = e.scrollHeight;
+        });
       });
       await t.settle(300);
     },
   },
   {
     name: 'toplogs-failed',
-    shows: 'Top logs, Heroic: logs that failed, each with its reason and Retry; Retry failed above',
+    shows:
+      'Top logs, Heroic: logs that failed, each with its reason and Retry; Retry failed above',
     steps: async (t) => {
       await t.nav('Top logs');
       await t.settle(800);
       await t.page.getByRole('button', { name: 'Heroic', exact: true }).click();
-      await t.page.getByRole('button', { name: /Retry failed/ }).waitFor({ timeout: 10000 });
+      await t.page
+        .getByRole('button', { name: /Retry failed/ })
+        .waitFor({ timeout: 10000 });
       await t.settle(800);
       await t.page.evaluate(() => {
-        document.querySelectorAll('.overflow-y-auto').forEach((e) => { e.scrollTop = e.scrollHeight; });
+        document.querySelectorAll('.overflow-y-auto').forEach((e) => {
+          e.scrollTop = e.scrollHeight;
+        });
       });
       await t.settle(300);
     },
@@ -1012,7 +1256,9 @@ export const scenes = [
     continue: true,
     steps: async (t) => {
       await t.page.getByRole('button', { name: /Retry failed/ }).click();
-      await t.page.getByRole('button', { name: /Retry failed/ }).waitFor({ state: 'hidden', timeout: 10000 });
+      await t.page
+        .getByRole('button', { name: /Retry failed/ })
+        .waitFor({ state: 'hidden', timeout: 10000 });
       await t.settle(800);
     },
   },
@@ -1024,16 +1270,23 @@ export const scenes = [
       await t.nav('Top logs');
       await t.settle(800);
       await t.page.getByRole('button', { name: 'US', exact: true }).click();
-      await t.page.getByText(/Fetching casts for/).first().waitFor({ timeout: 10000 });
+      await t.page
+        .getByText(/Fetching casts for/)
+        .first()
+        .waitFor({ timeout: 10000 });
       await t.settle(800);
     },
   },
   {
     name: 'toplogs-timeline-close-casts',
-    shows: 'Time trial timeline on made-up tracks with close casts (labels must not overprint)',
+    shows:
+      'Time trial timeline on made-up tracks with close casts (labels must not overprint)',
     entry: 'trial-timeline',
     steps: async (t) => {
-      await t.page.getByText('Fixture Avatar').first().waitFor({ timeout: 20000 });
+      await t.page
+        .getByText('Fixture Avatar')
+        .first()
+        .waitFor({ timeout: 20000 });
       await t.settle(600);
     },
   },
@@ -1043,16 +1296,23 @@ export const scenes = [
     entry: 'trial-timeline',
     viewport: smallest,
     steps: async (t) => {
-      await t.page.getByText('Fixture Avatar').first().waitFor({ timeout: 20000 });
+      await t.page
+        .getByText('Fixture Avatar')
+        .first()
+        .waitFor({ timeout: 20000 });
       await t.settle(600);
     },
   },
   {
     name: 'toplogs-timeline-marker',
-    shows: 'The same timeline with the keyboard slider moved (Tab, then arrows): marker box and focus ring',
+    shows:
+      'The same timeline with the keyboard slider moved (Tab, then arrows): marker box and focus ring',
     entry: 'trial-timeline',
     steps: async (t) => {
-      await t.page.getByText('Fixture Avatar').first().waitFor({ timeout: 20000 });
+      await t.page
+        .getByText('Fixture Avatar')
+        .first()
+        .waitFor({ timeout: 20000 });
       await t.page.keyboard.press('Tab');
       for (let i = 0; i < 31; i += 1) await t.page.keyboard.press('ArrowRight');
       await t.settle(400);
@@ -1065,7 +1325,9 @@ export const scenes = [
     shows: 'Settings > Application tab',
     steps: async (t) => {
       await t.nav('General');
-      await t.page.getByRole('tab', { name: 'Application', exact: true }).click();
+      await t.page
+        .getByRole('tab', { name: 'Application', exact: true })
+        .click();
       await t.settle();
     },
   },
@@ -1080,7 +1342,8 @@ export const scenes = [
   },
   {
     name: 'settings-game-send-off',
-    shows: 'Settings > Game: "Send my logs" off, the status line says why nothing is sent',
+    shows:
+      'Settings > Game: "Send my logs" off, the status line says why nothing is sent',
     continue: true,
     steps: async (t) => {
       await t.page.getByRole('switch', { name: 'Send my logs' }).click();
@@ -1098,28 +1361,40 @@ export const scenes = [
   },
   {
     name: 'settings-cloud-lower',
-    shows: 'Settings > Cloud tab scrolled to the bottom (filters, character filter)',
+    shows:
+      'Settings > Cloud tab scrolled to the bottom (filters, character filter)',
     continue: true,
     steps: async (t) => {
       await t.page.evaluate(() => {
         document
           .querySelectorAll('[data-radix-scroll-area-viewport]')
-          .forEach((e) => { e.scrollTop = e.scrollHeight; });
+          .forEach((e) => {
+            e.scrollTop = e.scrollHeight;
+          });
       });
       await t.settle(400);
     },
   },
   {
     name: 'settings-game-backfill-failed',
-    shows: 'Settings > Game: Send my Logs says the automatic check of saved logs failed, with Try now',
+    shows:
+      'Settings > Game: Send my Logs says the automatic check of saved logs failed, with Try now',
     init: {
       answers: {
         'pullDesk:uploadState': {
           ok: true,
           data: {
             last: null,
-            backfill: { at: Date.parse('2026-10-21T22:41:00'), uploaded: 0, files: 3 },
-            backfillFailure: { kind: 'error', at: Date.parse('2026-10-21T22:41:00'), reason: 'connect ECONNREFUSED 192.168.1.5:8080' },
+            backfill: {
+              at: Date.parse('2026-10-21T22:41:00'),
+              uploaded: 0,
+              files: 3,
+            },
+            backfillFailure: {
+              kind: 'error',
+              at: Date.parse('2026-10-21T22:41:00'),
+              reason: 'connect ECONNREFUSED 192.168.1.5:8080',
+            },
           },
         },
       },
@@ -1128,13 +1403,17 @@ export const scenes = [
       await t.nav('General');
       await t.page.getByRole('tab', { name: 'Game', exact: true }).click();
       await t.settle();
-      await t.page.getByText('Send my Logs', { exact: false }).first().scrollIntoViewIfNeeded();
+      await t.page
+        .getByText('Send my Logs', { exact: false })
+        .first()
+        .scrollIntoViewIfNeeded();
       await t.settle(400);
     },
   },
   {
     name: 'smallest-settings-game-backfill-failed',
-    shows: 'Smallest window, Settings > Game: Send my Logs says the automatic check of saved logs failed, with Try now',
+    shows:
+      'Smallest window, Settings > Game: Send my Logs says the automatic check of saved logs failed, with Try now',
     viewport: smallest,
     init: {
       answers: {
@@ -1142,8 +1421,16 @@ export const scenes = [
           ok: true,
           data: {
             last: null,
-            backfill: { at: Date.parse('2026-10-21T22:41:00'), uploaded: 0, files: 3 },
-            backfillFailure: { kind: 'error', at: Date.parse('2026-10-21T22:41:00'), reason: 'connect ECONNREFUSED 192.168.1.5:8080' },
+            backfill: {
+              at: Date.parse('2026-10-21T22:41:00'),
+              uploaded: 0,
+              files: 3,
+            },
+            backfillFailure: {
+              kind: 'error',
+              at: Date.parse('2026-10-21T22:41:00'),
+              reason: 'connect ECONNREFUSED 192.168.1.5:8080',
+            },
           },
         },
       },
@@ -1152,20 +1439,26 @@ export const scenes = [
       await t.nav('General');
       await t.page.getByRole('tab', { name: 'Game', exact: true }).click();
       await t.settle();
-      await t.page.getByText('Send my Logs', { exact: false }).first().scrollIntoViewIfNeeded();
+      await t.page
+        .getByText('Send my Logs', { exact: false })
+        .first()
+        .scrollIntoViewIfNeeded();
       await t.settle(400);
     },
   },
   {
     name: 'settings-game-lower',
-    shows: 'Settings > Game tab scrolled to the bottom (Mythic+, manual recording)',
+    shows:
+      'Settings > Game tab scrolled to the bottom (Mythic+, manual recording)',
     continue: true,
     steps: async (t) => {
       await t.page.getByRole('tab', { name: 'Game', exact: true }).click();
       await t.page.evaluate(() => {
         document
           .querySelectorAll('[data-radix-scroll-area-viewport]')
-          .forEach((e) => { e.scrollTop = e.scrollHeight; });
+          .forEach((e) => {
+            e.scrollTop = e.scrollHeight;
+          });
       });
       await t.settle(400);
     },
@@ -1649,7 +1942,6 @@ export const scenes = [
     },
   },
 
-
   // ---- Dialogs and notices -------------------------------------------------
   {
     name: 'bug-report-dialog',
@@ -1664,30 +1956,41 @@ export const scenes = [
     shows: 'Bug report dialog with some text typed (Send enabled)',
     steps: async (t) => {
       await t.page.locator('svg.lucide-bug').locator('xpath=..').click();
-      await t.page.getByRole('textbox', { name: 'What went wrong' }).fill('The meters page freezes when I switch nights.');
+      await t.page
+        .getByRole('textbox', { name: 'What went wrong' })
+        .fill('The meters page freezes when I switch nights.');
       await t.settle();
     },
   },
   {
     name: 'delete-dialog',
-    shows: 'Delete dialog for a selected raid recording (panel surface, serif title, outline Cancel, destructive Delete)',
+    shows:
+      'Delete dialog for a selected raid recording (panel surface, serif title, outline Cancel, destructive Delete)',
     steps: async (t) => {
       await t.nav('Raids');
       await t.text("Ula'tek");
       await t.page.locator('tr', { hasText: "Ula'tek" }).first().click();
       await t.settle(400);
-      await t.page.locator('svg.lucide-trash').locator('xpath=..').first().click();
+      await t.page
+        .locator('svg.lucide-trash')
+        .locator('xpath=..')
+        .first()
+        .click();
       await t.settle();
     },
   },
   {
     name: 'character-filter-dialog',
-    shows: 'Add character filter dialog (Settings > Cloud): help line instead of the (i) icon',
+    shows:
+      'Add character filter dialog (Settings > Cloud): help line instead of the (i) icon',
     steps: async (t) => {
       await t.nav('General');
       await t.page.getByRole('tab', { name: 'Cloud', exact: true }).click();
       await t.settle();
-      await t.page.getByRole('button', { name: /Add character/i }).first().click();
+      await t.page
+        .getByRole('button', { name: /Add character/i })
+        .first()
+        .click();
       await t.settle();
     },
   },
@@ -1716,7 +2019,11 @@ export const scenes = [
     init: {
       config: { cloudSessionToken: '', cloudDiscordName: '' },
       answers: {
-        pullDesk: { ok: false, signedOut: true, error: 'Sign in with Discord in Cloud settings to use the pull desk.' },
+        pullDesk: {
+          ok: false,
+          signedOut: true,
+          error: 'Sign in with Discord in Cloud settings to use the pull desk.',
+        },
         liveListStreams: { allowed: false, signedIn: false, streams: [] },
       },
     },
@@ -1743,7 +2050,10 @@ export const scenes = [
     name: 'status-expired',
     shows: 'Sidebar card: sign-in expired, with the server reason',
     init: {
-      signIn: { state: 'expired', reason: 'Invalid or expired Discord session' },
+      signIn: {
+        state: 'expired',
+        reason: 'Invalid or expired Discord session',
+      },
     },
     steps: async (t) => {
       await t.page.locator('[data-status="server"]').hover();
@@ -1752,19 +2062,30 @@ export const scenes = [
   },
   {
     name: 'status-signing-in',
-    shows: 'Sidebar card: Sign in again pressed, waiting for Discord, with Cancel',
+    shows:
+      'Sidebar card: Sign in again pressed, waiting for Discord, with Cancel',
     init: {
-      signIn: { state: 'expired', reason: 'Invalid or expired Discord session' },
+      signIn: {
+        state: 'expired',
+        reason: 'Invalid or expired Discord session',
+      },
     },
     steps: async (t) => {
       // Discord never answers: the card stays on "Waiting for Discord".
       await t.page.evaluate(() =>
-        window.__harness.answer('signInWithDiscord', () => new Promise(() => {})),
+        window.__harness.answer(
+          'signInWithDiscord',
+          () => new Promise(() => {}),
+        ),
       );
       await t.page.locator('[data-status="server"]').hover();
       await t.settle(800);
-      await t.page.getByRole('button', { name: 'Sign in again', exact: true }).click();
-      await t.page.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
+      await t.page
+        .getByRole('button', { name: 'Sign in again', exact: true })
+        .click();
+      await t.page
+        .getByRole('button', { name: 'Cancel', exact: true })
+        .waitFor();
       // The card can close as the browser takes focus; look again.
       await t.page.mouse.move(700, 450);
       await t.settle(500);
@@ -1776,7 +2097,10 @@ export const scenes = [
     name: 'status-sign-in-failed',
     shows: 'Sidebar card: sign-in came back with a reason (no Room Forty role)',
     init: {
-      signIn: { state: 'expired', reason: 'Invalid or expired Discord session' },
+      signIn: {
+        state: 'expired',
+        reason: 'Invalid or expired Discord session',
+      },
       answers: {
         signInWithDiscord: {
           ok: false,
@@ -1789,14 +2113,17 @@ export const scenes = [
     steps: async (t) => {
       await t.page.locator('[data-status="server"]').hover();
       await t.settle(800);
-      await t.page.getByRole('button', { name: 'Sign in again', exact: true }).click();
+      await t.page
+        .getByRole('button', { name: 'Sign in again', exact: true })
+        .click();
       await t.page.getByText('no Room Forty role yet').waitFor();
       await t.settle(300);
     },
   },
   {
     name: 'live-reconnecting',
-    shows: 'Sidebar Go live button after the stream dropped: Reconnecting, with the try number',
+    shows:
+      'Sidebar Go live button after the stream dropped: Reconnecting, with the try number',
     init: {
       answers: {
         liveStreamGetState: {
@@ -1814,7 +2141,8 @@ export const scenes = [
   },
   {
     name: 'live-gave-up',
-    shows: 'Sidebar Go live button after reconnecting gave up: the reason under the button',
+    shows:
+      'Sidebar Go live button after reconnecting gave up: the reason under the button',
     init: {
       answers: {
         liveStreamGetState: {
@@ -1834,7 +2162,10 @@ export const scenes = [
     name: 'status-refused',
     shows: 'Sidebar card: signed in but not allowed (role check)',
     init: {
-      signIn: { state: 'refused', reason: 'You no longer have a Room Forty raider role.' },
+      signIn: {
+        state: 'refused',
+        reason: 'You no longer have a Room Forty raider role.',
+      },
     },
     steps: async (t) => {
       await t.page.locator('[data-status="server"]').hover();
@@ -1843,7 +2174,8 @@ export const scenes = [
   },
   {
     name: 'status-upload-failed',
-    shows: 'Sidebar card: two video uploads that failed (storage full, stalled) with Try again and Dismiss, plus the toast',
+    shows:
+      'Sidebar card: two video uploads that failed (storage full, stalled) with Try again and Dismiss, plus the toast',
     steps: async (t) => {
       await t.settle(500);
       await t.emit('uploadFailures', [
@@ -1898,7 +2230,9 @@ export const scenes = [
   {
     name: 'fail-server-unreachable-logs',
     shows: 'Guild server unreachable: Logs page',
-    init: { answers: { pullDesk: { ok: false, error: 'connect ECONNREFUSED' } } },
+    init: {
+      answers: { pullDesk: { ok: false, error: 'connect ECONNREFUSED' } },
+    },
     steps: async (t) => {
       await t.nav('Logs');
       await t.settle(1000);
@@ -1907,7 +2241,14 @@ export const scenes = [
   {
     name: 'fail-server-older',
     shows: 'Guild server older than the app: update card bottom right',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.100', app: '1.9.125' } } } },
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.100', app: '1.9.125' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.text('guild server needs an update');
     },
@@ -1930,7 +2271,12 @@ export const scenes = [
     name: 'fail-no-full-log',
     shows: 'Logs for a pull whose full log was never uploaded',
     init: {
-      answers: { 'pullDesk:fullLog': { ok: false, error: 'The guild server said no (404).' } },
+      answers: {
+        'pullDesk:fullLog': {
+          ok: false,
+          error: 'The guild server said no (404).',
+        },
+      },
     },
     steps: async (t) => {
       await t.nav('Logs');
@@ -1980,7 +2326,14 @@ export const scenes = [
   {
     name: 'status-ready',
     shows: 'Sidebar card: ready to record, guild server 1.9.146, signed in',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.146', app: '1.9.146' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.settle(600);
@@ -1989,19 +2342,34 @@ export const scenes = [
   {
     name: 'status-recording',
     shows: 'Sidebar card: recording with the timer, mic listening',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.146', app: '1.9.146' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.emit('updateMicStatus', 2);
       await t.emit('updateRecStatus', 1, '');
-      await t.emit('updateActivityStatus', { category: 'Raids', start: Date.now() - 125000 });
+      await t.emit('updateActivityStatus', {
+        category: 'Raids',
+        start: Date.now() - 125000,
+      });
       await t.settle(1200);
     },
   },
   {
     name: 'status-not-ready',
-    shows: 'Sidebar card: not ready, with the recorder reason, and the hover card',
+    shows:
+      'Sidebar card: not ready, with the recorder reason, and the hover card',
     steps: async (t) => {
-      await t.emit('updateRecStatus', 2, 'Retail log path is not a folder: D:\\World of Warcraft\\_retail_\\Logs');
+      await t.emit(
+        'updateRecStatus',
+        2,
+        'Retail log path is not a folder: D:\\World of Warcraft\\_retail_\\Logs',
+      );
       await t.settle(400);
       await t.page.locator('[data-status="recorder"]').hover();
       await t.settle(900);
@@ -2009,8 +2377,16 @@ export const scenes = [
   },
   {
     name: 'status-needs-update',
-    shows: 'Sidebar card: guild server older than SERVER_CHANGED_IN (warning line, hover card)',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.120', app: '1.9.146' } } } },
+    shows:
+      'Sidebar card: guild server older than SERVER_CHANGED_IN (warning line, hover card)',
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.120', app: '1.9.146' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.settle(800);
@@ -2020,11 +2396,27 @@ export const scenes = [
   },
   {
     name: 'status-last-pull',
-    shows: 'Sidebar card: third line, last pull queued (guild server was unreachable)',
+    shows:
+      'Sidebar card: third line, last pull queued (guild server was unreachable)',
     init: {
       answers: {
-        'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } },
-        'pullDesk:uploadState': { ok: true, data: { last: { state: 'queued', encounterName: "Kith'ix", difficultyId: 16, result: 'wipe', at: Date.parse('2026-10-21T22:41:00') }, backfill: null } },
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.146', app: '1.9.146' },
+        },
+        'pullDesk:uploadState': {
+          ok: true,
+          data: {
+            last: {
+              state: 'queued',
+              encounterName: "Kith'ix",
+              difficultyId: 16,
+              result: 'wipe',
+              at: Date.parse('2026-10-21T22:41:00'),
+            },
+            backfill: null,
+          },
+        },
       },
     },
     steps: async (t) => {
@@ -2034,8 +2426,16 @@ export const scenes = [
   },
   {
     name: 'status-watcher-down',
-    shows: "Sidebar card: warning line \"Can't see the combat log folder, retrying\" (folder and reason on hover)",
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    shows:
+      'Sidebar card: warning line "Can\'t see the combat log folder, retrying" (folder and reason on hover)',
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.146', app: '1.9.146' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
@@ -2047,7 +2447,14 @@ export const scenes = [
   {
     name: 'status-watcher-recovered',
     shows: 'Sidebar card: the warning line is gone once the watcher is back',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.146', app: '1.9.146' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
@@ -2058,9 +2465,17 @@ export const scenes = [
   },
   {
     name: 'status-rail-watcher-down',
-    shows: 'Folded sidebar: the status dot turns yellow, hover card has the warning line',
+    shows:
+      'Folded sidebar: the status dot turns yellow, hover card has the warning line',
     viewport: smallest,
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.146', app: '1.9.146' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
@@ -2073,7 +2488,14 @@ export const scenes = [
     name: 'status-rail-ready',
     shows: 'Folded sidebar (1024x640): green dot, hover card with the lines',
     viewport: smallest,
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.146', app: '1.9.146' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.settle(600);
@@ -2083,9 +2505,17 @@ export const scenes = [
   },
   {
     name: 'status-rail-attention',
-    shows: 'Folded sidebar: recorder not ready + server needs an update (second dot)',
+    shows:
+      'Folded sidebar: recorder not ready + server needs an update (second dot)',
     viewport: smallest,
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.120', app: '1.9.146' } } } },
+    init: {
+      answers: {
+        'pullDesk:serverHealth': {
+          ok: true,
+          data: { server: '1.9.120', app: '1.9.146' },
+        },
+      },
+    },
     steps: async (t) => {
       await t.emit('updateRecStatus', 2, 'Retail log path is not a folder');
       await t.settle(800);
@@ -2104,10 +2534,14 @@ export const scenes = [
   },
   {
     name: 'status-1100-unfolded',
-    shows: 'Sidebar unfolded at 1100x700: nav list scrolls, status card and bottom bar stay',
+    shows:
+      'Sidebar unfolded at 1100x700: nav list scrolls, status card and bottom bar stay',
     viewport: small,
     steps: async (t) => {
-      await t.page.locator('svg.lucide-panel-left-open').locator('xpath=..').click();
+      await t.page
+        .locator('svg.lucide-panel-left-open')
+        .locator('xpath=..')
+        .click();
       await t.settle(800);
       await t.emit('updateRecStatus', 3, '');
       await t.settle(400);
@@ -2138,7 +2572,10 @@ export const scenes = [
     shows: `${label} at 1024x640 with the sidebar unfolded`,
     viewport: smallest,
     steps: async (t) => {
-      await t.page.locator('svg.lucide-panel-left-open').locator('xpath=..').click();
+      await t.page
+        .locator('svg.lucide-panel-left-open')
+        .locator('xpath=..')
+        .click();
       await t.settle();
       await t.nav(label);
       await t.settle(1200);
@@ -2146,7 +2583,8 @@ export const scenes = [
   })),
   {
     name: 'smallest-then-wide-raids',
-    shows: 'Raids after a narrow moment, back at 1440x900: the player is 500 again',
+    shows:
+      'Raids after a narrow moment, back at 1440x900: the player is 500 again',
     viewport: smallest,
     steps: async (t) => {
       await t.nav('Raids');
@@ -2177,11 +2615,15 @@ export const scenes = [
   },
   {
     name: 'dash-night-avoidable',
-    shows: 'Dashboard > Night summary scrolled to the "Avoidable damage" panel (empty state: the harness data has no avoidable hits)',
+    shows:
+      'Dashboard > Night summary scrolled to the "Avoidable damage" panel (empty state: the harness data has no avoidable hits)',
     steps: async (t) => {
       await t.nav('Dashboard');
       await t.click('Night summary');
-      await t.page.getByText('Avoidable damage', { exact: true }).first().scrollIntoViewIfNeeded({ timeout: 20000 });
+      await t.page
+        .getByText('Avoidable damage', { exact: true })
+        .first()
+        .scrollIntoViewIfNeeded({ timeout: 20000 });
       await t.settle(500);
     },
   },
@@ -2193,7 +2635,9 @@ export const scenes = [
     const openHome = async (t) => {
       await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
       await t.page.reload();
-      await t.page.getByRole('main', { name: 'Home' }).waitFor({ timeout: 20000 });
+      await t.page
+        .getByRole('main', { name: 'Home' })
+        .waitFor({ timeout: 20000 });
       await t.text('Last raid night');
       await t.settle(600);
     };
@@ -2201,13 +2645,21 @@ export const scenes = [
     const health = (server) => ({ ok: true, data: { server, app: '1.9.178' } });
     const raider = {
       ok: true,
-      data: { owner: false, viewAs: null, roles: ['raider'], can: { analysisView: false, liveWatch: true } },
+      data: {
+        owner: false,
+        viewAs: null,
+        roles: ['raider'],
+        can: { analysisView: false, liveWatch: true },
+      },
     };
     return [
       {
         name: 'home',
         shows: 'Home at 1440x900: header, chips, cards (seeded nights)',
-        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.178') } },
+        init: {
+          ...as,
+          answers: { 'pullDesk:serverHealth': health('1.9.178') },
+        },
         steps: async (t) => {
           await t.emit('updateRecStatus', 3, '');
           await openHome(t);
@@ -2215,7 +2667,8 @@ export const scenes = [
       },
       {
         name: 'home-dashboard',
-        shows: 'The Dashboard (Pulls tab) after Home: same night, to compare its pull count with the Last raid night card',
+        shows:
+          'The Dashboard (Pulls tab) after Home: same night, to compare its pull count with the Last raid night card',
         continue: true,
         steps: async (t) => {
           await t.nav('Dashboard');
@@ -2226,7 +2679,10 @@ export const scenes = [
         name: 'home-small',
         shows: 'Home at 1024x640',
         viewport: smallest,
-        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.178') } },
+        init: {
+          ...as,
+          answers: { 'pullDesk:serverHealth': health('1.9.178') },
+        },
         steps: async (t) => {
           await t.emit('updateRecStatus', 3, '');
           await openHome(t);
@@ -2234,10 +2690,19 @@ export const scenes = [
       },
       {
         name: 'home-raider',
-        shows: 'Home for someone without Dashboard access: no night or boss cards',
-        init: { ...as, answers: { 'pullDesk:permissionsMe': raider, 'pullDesk:serverHealth': health('1.9.178') } },
+        shows:
+          'Home for someone without Dashboard access: no night or boss cards',
+        init: {
+          ...as,
+          answers: {
+            'pullDesk:permissionsMe': raider,
+            'pullDesk:serverHealth': health('1.9.178'),
+          },
+        },
         steps: async (t) => {
-          await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+          await t.page.evaluate(() =>
+            sessionStorage.setItem('rf-page', 'Home'),
+          );
           await t.page.reload();
           await t.text('Recordings');
           await t.settle(600);
@@ -2246,10 +2711,17 @@ export const scenes = [
       {
         name: 'home-attention',
         shows: 'Home with the guild server behind and the recorder not ready',
-        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.120') } },
+        init: {
+          ...as,
+          answers: { 'pullDesk:serverHealth': health('1.9.120') },
+        },
         steps: async (t) => {
           await openHome(t);
-          await t.emit('updateRecStatus', 2, 'Retail log path is not a folder: D:\\World of Warcraft\\_retail_\\Logs');
+          await t.emit(
+            'updateRecStatus',
+            2,
+            'Retail log path is not a folder: D:\\World of Warcraft\\_retail_\\Logs',
+          );
           await t.text('Not ready');
           await t.text('needs an update');
         },
@@ -2266,7 +2738,9 @@ export const scenes = [
           },
         },
         steps: async (t) => {
-          await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+          await t.page.evaluate(() =>
+            sessionStorage.setItem('rf-page', 'Home'),
+          );
           await t.page.reload();
           await t.text('No raid nights yet');
           await t.settle(600);
@@ -2279,7 +2753,10 @@ export const scenes = [
           ...as,
           answers: {
             // What main says for a real 1.9.158-1.9.177 server's 404 Unknown API route.
-            'pullDesk:members': { ok: false, error: 'The pull desk is not set up on the guild server yet.' },
+            'pullDesk:members': {
+              ok: false,
+              error: 'The pull desk is not set up on the guild server yet.',
+            },
             'pullDesk:serverHealth': health('1.9.170'),
           },
         },
@@ -2293,10 +2770,14 @@ export const scenes = [
   // --- wave 1b: palette ---
   {
     name: 'palette-open',
-    shows: 'Ctrl+K on the page: empty query lists recently opened items, then the pages',
+    shows:
+      'Ctrl+K on the page: empty query lists recently opened items, then the pages',
     steps: async (t) => {
       await t.page.evaluate(() =>
-        localStorage.setItem('rf-palette-recent', JSON.stringify(['page:logs', 'settings:game', 'page:toplogs'])),
+        localStorage.setItem(
+          'rf-palette-recent',
+          JSON.stringify(['page:logs', 'settings:game', 'page:toplogs']),
+        ),
       );
       await openPalette(t);
       await t.text('Recently opened');
@@ -2305,11 +2786,12 @@ export const scenes = [
   },
   {
     name: 'palette-kith',
-    shows: "Ctrl+K, type 'kith': the boss's pulls, top logs and last pull, matched text in brass",
+    shows:
+      "Ctrl+K, type 'kith': the boss's pulls, top logs and last pull, matched text in brass",
     steps: async (t) => {
       await openPalette(t);
       await t.page.keyboard.type('kith');
-      await t.text("top logs");
+      await t.text('top logs');
       await t.settle(300);
     },
   },
@@ -2335,12 +2817,18 @@ export const scenes = [
   },
   {
     name: 'palette-raider',
-    shows: 'A raider without analysisView: no Dashboard, Logs, Top logs or bosses in the palette',
+    shows:
+      'A raider without analysisView: no Dashboard, Logs, Top logs or bosses in the palette',
     init: {
       answers: {
         'pullDesk:permissionsMe': {
           ok: true,
-          data: { owner: false, viewAs: null, roles: [], can: { analysisView: false } },
+          data: {
+            owner: false,
+            viewAs: null,
+            roles: [],
+            can: { analysisView: false },
+          },
         },
       },
     },
@@ -2349,7 +2837,12 @@ export const scenes = [
       await t.page.waitForTimeout(800);
       const dialog = t.page.getByRole('dialog', { name: 'Search or jump to' });
       for (const name of ['Dashboard', 'Logs', 'Top logs', 'Admin']) {
-        if (await dialog.getByRole('option').filter({ hasText: new RegExp(`^${name}`) }).count())
+        if (
+          await dialog
+            .getByRole('option')
+            .filter({ hasText: new RegExp(`^${name}`) })
+            .count()
+        )
           throw new Error(`${name} is offered`);
       }
       const box = t.page.getByRole('combobox', { name: 'Search or jump to' });
@@ -2362,22 +2855,30 @@ export const scenes = [
   },
   {
     name: 'palette-target-toplogs',
-    shows: "Keyboard path: Ctrl+K, 'kith', ArrowDown, Enter on the boss's top logs: Top logs opens at that boss",
+    shows:
+      "Keyboard path: Ctrl+K, 'kith', ArrowDown, Enter on the boss's top logs: Top logs opens at that boss",
     steps: async (t) => {
       await openPalette(t);
       await t.page.keyboard.type('kith');
       await t.text('top logs');
       await t.page.keyboard.press('ArrowDown');
-      const picked = await t.page.getByRole('option', { selected: true }).first().innerText();
-      if (!/top logs/i.test(picked)) throw new Error(`ArrowDown landed on: ${picked}`);
+      const picked = await t.page
+        .getByRole('option', { selected: true })
+        .first()
+        .innerText();
+      if (!/top logs/i.test(picked))
+        throw new Error(`ArrowDown landed on: ${picked}`);
       await t.page.keyboard.press('Enter');
-      await t.page.getByRole('option', { name: "Kith'ix", selected: true }).waitFor({ timeout: 20000 });
+      await t.page
+        .getByRole('option', { name: "Kith'ix", selected: true })
+        .waitFor({ timeout: 20000 });
       await t.settle(800);
     },
   },
   {
     name: 'palette-target-dashboard',
-    shows: "'kith pull' Enter: the Dashboard at the night of the boss's newest pull, that pull selected",
+    shows:
+      "'kith pull' Enter: the Dashboard at the night of the boss's newest pull, that pull selected",
     steps: async (t) => {
       await openPalette(t);
       await t.page.keyboard.type('kith pull');
@@ -2395,47 +2896,70 @@ export const scenes = [
       await t.page.keyboard.type('combat');
       await t.text('Settings › Game');
       await t.page.keyboard.press('Enter');
-      await t.page.getByRole('tab', { name: 'Game', selected: true }).waitFor({ timeout: 20000 });
+      await t.page
+        .getByRole('tab', { name: 'Game', selected: true })
+        .waitFor({ timeout: 20000 });
       await t.settle(600);
     },
   },
   {
     name: 'palette-newtab',
-    shows: "Ctrl+Enter on 'clips': opens in a new tab (tab strip shows two tabs)",
+    shows:
+      "Ctrl+Enter on 'clips': opens in a new tab (tab strip shows two tabs)",
     steps: async (t) => {
       await openPalette(t);
       await t.page.keyboard.type('clips');
       await t.page.keyboard.press('Control+Enter');
-      await t.page.getByRole('dialog', { name: 'Search or jump to' }).waitFor({ state: 'hidden', timeout: 5000 });
+      await t.page
+        .getByRole('dialog', { name: 'Search or jump to' })
+        .waitFor({ state: 'hidden', timeout: 5000 });
       await t.settle(800);
     },
   },
   {
     name: 'palette-escape',
-    shows: 'Esc closes the palette and focus goes back to the button that had it',
+    shows:
+      'Esc closes the palette and focus goes back to the button that had it',
     steps: async (t) => {
-      const raids = t.page.locator('[data-sidebar]').first().getByRole('button', { name: /^Raids/ }).first();
+      const raids = t.page
+        .locator('[data-sidebar]')
+        .first()
+        .getByRole('button', { name: /^Raids/ })
+        .first();
       await raids.focus();
-      const before = await t.page.evaluate(() => document.activeElement?.textContent ?? '');
-      if (!/^Raids/.test(before)) throw new Error(`could not focus Raids: ${before.slice(0, 40)}`);
+      const before = await t.page.evaluate(
+        () => document.activeElement?.textContent ?? '',
+      );
+      if (!/^Raids/.test(before))
+        throw new Error(`could not focus Raids: ${before.slice(0, 40)}`);
       await openPalette(t);
       await t.page.keyboard.press('Escape');
-      await t.page.getByRole('dialog', { name: 'Search or jump to' }).waitFor({ state: 'hidden', timeout: 5000 });
-      const back = await t.page.evaluate(() => document.activeElement?.textContent ?? '');
-      if (!/^Raids/.test(back)) throw new Error(`focus went to: ${back.slice(0, 40)}`);
+      await t.page
+        .getByRole('dialog', { name: 'Search or jump to' })
+        .waitFor({ state: 'hidden', timeout: 5000 });
+      const back = await t.page.evaluate(
+        () => document.activeElement?.textContent ?? '',
+      );
+      if (!/^Raids/.test(back))
+        throw new Error(`focus went to: ${back.slice(0, 40)}`);
       await t.settle(300);
     },
   },
   {
     name: 'palette-keys-stay',
-    shows: 'Raids: arrows and Ctrl+A typed in the palette do not move the recording selection behind it',
+    shows:
+      'Raids: arrows and Ctrl+A typed in the palette do not move the recording selection behind it',
     steps: async (t) => {
       await t.nav('Raids');
       await t.settle(500);
       const row = t.page.locator('tbody tr').first();
       await row.click();
       const selected = () =>
-        t.page.locator('tbody tr[aria-selected="true"], tbody tr[data-state="selected"]').evaluateAll((r) => r.map((x) => x.textContent));
+        t.page
+          .locator(
+            'tbody tr[aria-selected="true"], tbody tr[data-state="selected"]',
+          )
+          .evaluateAll((r) => r.map((x) => x.textContent));
       const before = JSON.stringify(await selected());
       await openPalette(t);
       await t.page.keyboard.type('ab');
@@ -2446,12 +2970,17 @@ export const scenes = [
         const i = document.activeElement;
         return { s: i.selectionStart, e: i.selectionEnd, n: i.value.length };
       });
-      if (typed.s !== 0 || typed.e !== typed.n || typed.n === 0) throw new Error(`Ctrl+A did not select the text: ${JSON.stringify(typed)}`);
+      if (typed.s !== 0 || typed.e !== typed.n || typed.n === 0)
+        throw new Error(
+          `Ctrl+A did not select the text: ${JSON.stringify(typed)}`,
+        );
       await t.page.keyboard.press('Escape');
       await t.page.waitForTimeout(300);
       const after = JSON.stringify(await selected());
-      if (before === '[]') throw new Error('no recording was selected to begin with');
-      if (before !== after) throw new Error(`selection moved: ${before} -> ${after}`);
+      if (before === '[]')
+        throw new Error('no recording was selected to begin with');
+      if (before !== after)
+        throw new Error(`selection moved: ${before} -> ${after}`);
     },
   },
   {
@@ -2474,12 +3003,19 @@ export const scenes = [
       answers: {
         'pullDesk:list': {
           ok: true,
-          data: { pulls: [{ id: 'n1', createdAt: 4102444800000 }, { id: 'n2', createdAt: 4102444800000 }] },
+          data: {
+            pulls: [
+              { id: 'n1', createdAt: 4102444800000 },
+              { id: 'n2', createdAt: 4102444800000 },
+            ],
+          },
         },
       },
     },
     steps: async (t) => {
-      await t.page.evaluate(() => localStorage.setItem('rf-dashboard-seen', '1000'));
+      await t.page.evaluate(() =>
+        localStorage.setItem('rf-dashboard-seen', '1000'),
+      );
       await t.emit('updateRecStatus', 3, '');
       await t.emit('pullDeskUpdated');
       await t.text('2 new');
@@ -2490,13 +3026,19 @@ export const scenes = [
   },
   {
     name: 'sidebar-a-small',
-    shows: 'Layout A sidebar at 1024x640 unfolded: the list scrolls (scrolled to the end) between the search box and the pinned bottom block',
+    shows:
+      'Layout A sidebar at 1024x640 unfolded: the list scrolls (scrolled to the end) between the search box and the pinned bottom block',
     viewport: smallest,
     steps: async (t) => {
-      await t.page.locator('svg.lucide-panel-left-open').locator('xpath=..').click();
+      await t.page
+        .locator('svg.lucide-panel-left-open')
+        .locator('xpath=..')
+        .click();
       await t.settle();
       await t.page.evaluate(() => {
-        const vp = document.querySelector('[data-sidebar] [data-radix-scroll-area-viewport]');
+        const vp = document.querySelector(
+          '[data-sidebar] [data-radix-scroll-area-viewport]',
+        );
         if (vp) vp.scrollTop = vp.scrollHeight;
       });
       await t.settle(400);
@@ -2504,7 +3046,8 @@ export const scenes = [
   },
   {
     name: 'sidebar-a-rail',
-    shows: 'Layout A folded rail: search icon, Home, group dividers, a brass dot on Dashboard and a green one on Watch live, icon column',
+    shows:
+      'Layout A folded rail: search icon, Home, group dividers, a brass dot on Dashboard and a green one on Watch live, icon column',
     init: {
       answers: {
         'pullDesk:list': {
@@ -2514,20 +3057,31 @@ export const scenes = [
       },
     },
     steps: async (t) => {
-      await t.page.evaluate(() => localStorage.setItem('rf-dashboard-seen', '1000'));
-      await t.page.locator('svg.lucide-panel-left-close').locator('xpath=..').click();
+      await t.page.evaluate(() =>
+        localStorage.setItem('rf-dashboard-seen', '1000'),
+      );
+      await t.page
+        .locator('svg.lucide-panel-left-close')
+        .locator('xpath=..')
+        .click();
       await t.emit('pullDeskUpdated');
       await t.settle(900);
     },
   },
   {
     name: 'sidebar-a-raider',
-    shows: 'A member without analysisView: no Review group; Home and Media only',
+    shows:
+      'A member without analysisView: no Review group; Home and Media only',
     init: {
       answers: {
         'pullDesk:permissionsMe': {
           ok: true,
-          data: { owner: false, viewAs: null, roles: ['raider'], can: { analysisView: false, liveWatch: true } },
+          data: {
+            owner: false,
+            viewAs: null,
+            roles: ['raider'],
+            can: { analysisView: false, liveWatch: true },
+          },
         },
       },
     },
@@ -2538,7 +3092,8 @@ export const scenes = [
   },
   {
     name: 'sidebar-a-status-hover',
-    shows: 'Layout A: the status card hover opens to the right, bottom-aligned, not off-screen',
+    shows:
+      'Layout A: the status card hover opens to the right, bottom-aligned, not off-screen',
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.settle(500);
@@ -2559,11 +3114,15 @@ export const scenes = [
 // --- wave 2a: server-small ---
 scenes.push({
   name: 'home-characters-me',
-  shows: 'Home on a 1.9.180 server: Your characters comes from /members/me (a character the display name could not find; the member list answer is empty)',
+  shows:
+    'Home on a 1.9.180 server: Your characters comes from /members/me (a character the display name could not find; the member list answer is empty)',
   init: {
     config: { cloudDiscordName: 'Puzzlebox' },
     answers: {
-      'pullDesk:serverHealth': { ok: true, data: { server: '1.9.180', app: '1.9.180' } },
+      'pullDesk:serverHealth': {
+        ok: true,
+        data: { server: '1.9.180', app: '1.9.180' },
+      },
       'pullDesk:members': { ok: true, data: { members: [] } },
       'pullDesk:membersMe': {
         ok: true,
@@ -2572,7 +3131,16 @@ scenes.push({
           userName: 'Puzzlebox',
           buckets: ['raider'],
           characters: [
-            { key: 'mirrorbox-zuljin', guid: 'Player-3676-0A1B2C3D', name: 'Mirrorbox', realm: "Zul'jin", region: 'us', source: 'auto', addedAt: 1760000000000, addedBy: null },
+            {
+              key: 'mirrorbox-zuljin',
+              guid: 'Player-3676-0A1B2C3D',
+              name: 'Mirrorbox',
+              realm: "Zul'jin",
+              region: 'us',
+              source: 'auto',
+              addedAt: 1760000000000,
+              addedBy: null,
+            },
           ],
         },
       },
@@ -2581,7 +3149,9 @@ scenes.push({
   steps: async (t) => {
     await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
     await t.page.reload();
-    await t.page.getByRole('main', { name: 'Home' }).waitFor({ timeout: 20000 });
+    await t.page
+      .getByRole('main', { name: 'Home' })
+      .waitFor({ timeout: 20000 });
     await t.text('Mirrorbox');
     await t.settle(600);
   },
@@ -2590,7 +3160,9 @@ scenes.push({
 // --- wave 1b: palette (helper for the scenes above; used at run time only) ---
 async function openPalette(t) {
   await t.page.keyboard.press('Control+k');
-  await t.page.getByRole('combobox', { name: 'Search or jump to' }).waitFor({ timeout: 10000 });
+  await t.page
+    .getByRole('combobox', { name: 'Search or jump to' })
+    .waitFor({ timeout: 10000 });
   await t.settle(300);
 }
 
@@ -2604,7 +3176,10 @@ export async function planBoss(t) {
   const r = await t.ipc({ action: 'planBosses' });
   const bosses = r?.ok ? r.data.bosses : [];
   const boss = bosses.find((b) => b.hasTimeline) ?? null;
-  if (!boss) throw new Error(`harness: no boss with a kill's full log among ${bosses.length} (seed with --shift-dates)`);
+  if (!boss)
+    throw new Error(
+      `harness: no boss with a kill's full log among ${bosses.length} (seed with --shift-dates)`,
+    );
   return boss;
 }
 
@@ -2612,7 +3187,14 @@ export async function planBoss(t) {
 export function planWeek(ms = Date.now()) {
   const shifted = new Date(ms - 15 * 3600000);
   const back = (shifted.getUTCDay() - 2 + 7) % 7;
-  const d = new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()) - back * 86400000);
+  const d = new Date(
+    Date.UTC(
+      shifted.getUTCFullYear(),
+      shifted.getUTCMonth(),
+      shifted.getUTCDate(),
+    ) -
+      back * 86400000,
+  );
   return d.toISOString().slice(0, 10);
 }
 
@@ -2620,42 +3202,108 @@ export function planWeek(ms = Date.now()) {
 export async function seedPlan(t, boss, ops) {
   const id = `${boss.encounterId}-${boss.difficultyId}-${planWeek()}`;
   const doc = await t.ipc({ action: 'docGet', type: 'plan', id });
-  const r = await t.ipc({ action: 'docOps', type: 'plan', id, opId: `seed-${Date.now()}-${Math.random()}`, baseVersion: doc?.data?.version ?? 0, ops });
+  const r = await t.ipc({
+    action: 'docOps',
+    type: 'plan',
+    id,
+    opId: `seed-${Date.now()}-${Math.random()}`,
+    baseVersion: doc?.data?.version ?? 0,
+    ops,
+  });
   if (!r?.ok) throw new Error(`harness: seeding the plan failed: ${r?.error}`);
   return id;
 }
 
 /** A small plan: two healers and a tank, a few cooldowns, a note. */
 export const SAMPLE_PLAN_OPS = [
-  { op: 'set', path: ['rows', 'rtank0001'], value: { name: 'Evipaladin', realm: "Zul'jin", class: 'PALADIN', spec: '66', order: 1, inactive: false } },
-  { op: 'set', path: ['rows', 'rheal0001'], value: { name: 'Puzzlebox', realm: "Zul'jin", class: 'SHAMAN', spec: '264', order: 1, inactive: false } },
-  { op: 'set', path: ['rows', 'rheal0002'], value: { name: 'Shadeaux', realm: "Zul'jin", class: 'PRIEST', spec: '257', order: 2, inactive: false } },
-  { op: 'set', path: ['cds', 'cseed0001'], value: { row: 'rheal0001', spellId: 108280, t: 40 } },
-  { op: 'set', path: ['cds', 'cseed0002'], value: { row: 'rheal0001', spellId: 98008, t: 95 } },
-  { op: 'set', path: ['cds', 'cseed0003'], value: { row: 'rheal0001', spellId: 108280, t: 120 } },
-  { op: 'set', path: ['cds', 'cseed0004'], value: { row: 'rheal0002', spellId: 64843, t: 70 } },
-  { op: 'set', path: ['notes', 'nseed0001'], value: { t: 30, text: 'Stack in the middle' } },
+  {
+    op: 'set',
+    path: ['rows', 'rtank0001'],
+    value: {
+      name: 'Evipaladin',
+      realm: "Zul'jin",
+      class: 'PALADIN',
+      spec: '66',
+      order: 1,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rheal0001'],
+    value: {
+      name: 'Puzzlebox',
+      realm: "Zul'jin",
+      class: 'SHAMAN',
+      spec: '264',
+      order: 1,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rheal0002'],
+    value: {
+      name: 'Shadeaux',
+      realm: "Zul'jin",
+      class: 'PRIEST',
+      spec: '257',
+      order: 2,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0001'],
+    value: { row: 'rheal0001', spellId: 108280, t: 40 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0002'],
+    value: { row: 'rheal0001', spellId: 98008, t: 95 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0003'],
+    value: { row: 'rheal0001', spellId: 108280, t: 120 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0004'],
+    value: { row: 'rheal0002', spellId: 64843, t: 70 },
+  },
+  {
+    op: 'set',
+    path: ['notes', 'nseed0001'],
+    value: { t: 30, text: 'Stack in the middle' },
+  },
 ];
 
 /** Open the planner on a boss (page target) and wait for it to settle. */
 export async function openPlans(t, boss, view = 'timeline') {
   await t.page.evaluate(
     ([b, v]) => {
-      localStorage.setItem('rf-plans-boss', `${b.encounterId}-${b.difficultyId}`);
+      localStorage.setItem(
+        'rf-plans-boss',
+        `${b.encounterId}-${b.difficultyId}`,
+      );
       localStorage.setItem('rf-plans-view', v);
       sessionStorage.setItem('rf-page', 'Plans');
     },
     [boss, view],
   );
   await t.page.reload();
-  await t.page.getByRole('main', { name: 'Cooldown plans' }).waitFor({ timeout: 20000 });
+  await t.page
+    .getByRole('main', { name: 'Cooldown plans' })
+    .waitFor({ timeout: 20000 });
   await t.settle(800);
 }
 
 scenes.push(
   {
     name: 'plans-start',
-    shows: 'Cooldown plans on a boss with no plan this week: officers see Start',
+    shows:
+      'Cooldown plans on a boss with no plan this week: officers see Start',
     steps: async (t) => {
       const boss = await planBoss(t);
       await openPlans(t, boss);
@@ -2670,6 +3318,366 @@ scenes.push(
       await seedPlan(t, boss, SAMPLE_PLAN_OPS);
       await openPlans(t, boss);
       await t.page.getByTestId('plan-sync').waitFor({ timeout: 20000 });
+    },
+  },
+);
+
+// --- wave 2b: timeline -------------------------------------------------------
+// A fuller plan for the Timeline view: tanks, healers, DPS, an absent raider,
+// casts (one placed while still on cooldown), two notes.
+const TL_OPS = [
+  ...SAMPLE_PLAN_OPS,
+  {
+    op: 'set',
+    path: ['rows', 'rtank0002'],
+    value: {
+      name: 'Grimhorn',
+      realm: "Zul'jin",
+      class: 'DEATHKNIGHT',
+      spec: '250',
+      order: 2,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rheal0003'],
+    value: {
+      name: 'Paladrip',
+      realm: "Zul'jin",
+      class: 'PALADIN',
+      spec: '65',
+      order: 3,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rdps00001'],
+    value: {
+      name: 'Blaake',
+      realm: "Zul'jin",
+      class: 'WARRIOR',
+      spec: '71',
+      order: 1,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rdps00002'],
+    value: {
+      name: 'Kaelthorn',
+      realm: "Zul'jin",
+      class: 'DEMONHUNTER',
+      spec: '577',
+      order: 2,
+      inactive: true,
+    },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0005'],
+    value: { row: 'rheal0003', spellId: 31821, t: 60 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0006'],
+    value: { row: 'rheal0003', spellId: 31821, t: 110 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0007'],
+    value: { row: 'rdps00001', spellId: 97462, t: 80 },
+  },
+  {
+    op: 'set',
+    path: ['notes', 'nseed0002'],
+    value: { t: 90, text: 'Healers: spread out', who: 'healer' },
+  },
+];
+
+// The seeded kill's log has no boss casts, so the Timeline scenes answer
+// planTimeline themselves: three phases and four boss abilities.
+const TL_MOCK = (() => {
+  const abilities = {
+    1: { name: 'Voidtouched Barrage', npcId: 1, count: 6 },
+    2: { name: 'Crushing Blow', npcId: 1, count: 5 },
+    3: { name: 'Anchor of Shadows', npcId: 1, count: 3 },
+    4: { name: 'Rift Eruption', npcId: 1, count: 3 },
+  };
+  const at = (spellId, times) =>
+    times.map((t) => ({ t, spellId, kind: 'cast', npcId: 1 }));
+  const casts = [
+    ...at(2, [35, 80, 125, 215, 260]),
+    ...at(1, [20, 65, 110, 200, 245, 290]),
+    ...at(3, [50, 140, 230]),
+    ...at(4, [10, 95, 190]),
+  ].sort((a, b) => a.t - b.t);
+  const pull = {
+    id: 'pull-mock',
+    startedAt: Date.parse('2026-11-10T02:00:00Z'),
+    night: '2026-11-10',
+    result: 'kill',
+    duration: 360,
+    hasTimeline: true,
+  };
+  const wipe = {
+    ...pull,
+    id: 'pull-mock-2',
+    night: '2026-11-03',
+    result: 'wipe',
+    duration: 212,
+  };
+  return {
+    ok: true,
+    data: {
+      timeline: {
+        v: 1,
+        pullId: pull.id,
+        encounterId: 1,
+        difficultyId: 16,
+        duration: 360,
+        phases: [
+          { n: 1, t: 0, label: 'Phase 1' },
+          { n: 2, t: 150, label: 'Intermission' },
+          { n: 3, t: 180, label: 'Phase 2' },
+        ],
+        casts,
+        abilities,
+        npcs: { 1: { name: "Kith'ix" } },
+      },
+      pull,
+      pulls: [pull, wipe],
+    },
+  };
+})();
+const tlInit = (extra = {}) => ({
+  ...extra,
+  answers: { 'pullDesk:planTimeline': TL_MOCK, ...(extra.answers ?? {}) },
+});
+
+async function tlOpen(t, view = 'timeline') {
+  const boss = await planBoss(t);
+  await seedPlan(t, boss, TL_OPS);
+  await openPlans(t, boss, view);
+  await t.page.getByTestId('tl-view').waitFor({ timeout: 20000 });
+  await t.page.getByTestId('tl-player').first().waitFor({ timeout: 20000 });
+  await t.settle(600);
+  const tl = await t.ipc({
+    action: 'planTimeline',
+    encounterId: boss.encounterId,
+    difficultyId: boss.difficultyId,
+  });
+  console.log(
+    `  timeline: ${tl?.data?.timeline?.casts?.length} casts, ${Object.keys(tl?.data?.timeline?.abilities ?? {}).length} abilities, ${tl?.data?.timeline?.phases?.length} phases, ${tl?.data?.timeline?.duration}s`,
+  );
+  return boss;
+}
+
+const tlPlan = async (t, boss) => {
+  const week = planWeek();
+  const r = await t.ipc({
+    action: 'docGet',
+    type: 'plan',
+    id: `${boss.encounterId}-${boss.difficultyId}-${week}`,
+  });
+  return r.data.data;
+};
+
+const tlChip = (t, cd) => t.page.locator(`[data-chip][data-cd="${cd}"]`);
+
+scenes.push(
+  {
+    name: 'plans-timeline',
+    shows:
+      'Planner Timeline view: toolbar, ruler, boss track, notes lane, players with spell sub-rows',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+    },
+  },
+  {
+    name: 'plans-timeline-select',
+    shows:
+      'Timeline: a cast selected (brass ring, hairline) with its settings panel open',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await tlChip(t, 'cseed0001').click();
+      await t.page
+        .getByRole('region', { name: /settings$/ })
+        .waitFor({ timeout: 5000 });
+      await t.page
+        .getByTestId('tl-hairline')
+        .first()
+        .waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-place',
+    shows:
+      'Timeline: clicking an empty spot on a spell row places the cooldown there',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      const before = Object.keys((await tlPlan(t, boss)).cds).length;
+      const lane = t.page.locator(
+        '[data-lane-row="rheal0003"][data-lane-spell="31821"]',
+      );
+      await lane.scrollIntoViewIfNeeded();
+      const box = await lane.boundingBox();
+      await t.page.mouse.click(
+        box.x + box.width * 0.37,
+        box.y + box.height / 2,
+      );
+      await t.page.waitForTimeout(1500);
+      const plan = await tlPlan(t, boss);
+      const added = Object.values(plan.cds).filter(
+        (c) => c.row === 'rheal0003' && c.spellId === 31821,
+      );
+      if (Object.keys(plan.cds).length !== before + 1 || added.length < 3) {
+        throw new Error(
+          `place: expected one new Avenging Wrath, cds ${before} -> ${Object.keys(plan.cds).length}`,
+        );
+      }
+      console.log(
+        `  place: new cd at t=${added[0].t} (clicked at 37% of the fight)`,
+      );
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'plans-timeline-drag',
+    shows: 'Timeline: a cast dragged sideways lands at its new time',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      const chip = tlChip(t, 'cseed0004');
+      const box = await chip.boundingBox();
+      const before = (await tlPlan(t, boss)).cds.cseed0004.t;
+      const x = box.x + 8;
+      const y = box.y + box.height / 2;
+      await t.page.mouse.move(x, y);
+      await t.page.mouse.down();
+      await t.page.mouse.move(x + 60, y, { steps: 6 });
+      await t.page.mouse.move(x + 120, y, { steps: 6 });
+      await t.page.mouse.up();
+      await t.page.waitForTimeout(1500);
+      const after = (await tlPlan(t, boss)).cds.cseed0004.t;
+      if (!(after > before + 10))
+        throw new Error(`drag: t ${before} -> ${after}`);
+      console.log(`  drag: t ${before} -> ${after}`);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-notes',
+    shows: 'Timeline: general assignments lane and the note popover',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await t.page.getByTestId('tl-note').first().click();
+      await t.page.getByTestId('tl-note-popover').waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-raider',
+    shows:
+      'Timeline as a raider linked to Puzzlebox: only Puzzlebox rows take edits (hover on his row)',
+    init: tlInit({
+      config: { cloudDiscordName: 'Puzzlebox' },
+      answers: {
+        'pullDesk:permissionsMe': {
+          ok: true,
+          data: {
+            owner: false,
+            viewAs: null,
+            roles: ['raider'],
+            can: { planView: true, planEditOwn: true, planEditAll: false },
+          },
+        },
+        'pullDesk:membersMe': {
+          ok: true,
+          data: {
+            discordId: 'd2',
+            userName: 'Puzzlebox',
+            buckets: ['raider'],
+            characters: [
+              {
+                key: 'puzzlebox-zuljin',
+                guid: 'Player-1-0A',
+                name: 'Puzzlebox',
+                realm: "Zul'jin",
+                region: 'us',
+                source: 'auto',
+                addedAt: 1760000000000,
+                addedBy: null,
+              },
+            ],
+          },
+        },
+      },
+    }),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      // His own row takes a click; someone else's does nothing.
+      const count = (plan) => Object.keys(plan.cds).length;
+      const before = count(await tlPlan(t, boss));
+      const other = t.page.locator(
+        '[data-lane-row="rheal0002"][data-lane-spell="64843"]',
+      );
+      await other.scrollIntoViewIfNeeded();
+      const ob = await other.boundingBox();
+      await t.page.mouse.click(ob.x + ob.width * 0.5, ob.y + ob.height / 2);
+      await t.page.waitForTimeout(1000);
+      if (count(await tlPlan(t, boss)) !== before)
+        throw new Error('raider placed a cooldown on someone else');
+      if ((await t.page.getByText('Hide this ability').count()) !== 0)
+        throw new Error('raider sees officer menus');
+      const own = t.page.locator('[data-lane-row="rheal0001"]').first();
+      await own.scrollIntoViewIfNeeded();
+      const b = await own.boundingBox();
+      await t.page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-small',
+    shows: 'Timeline at 1024x640',
+    viewport: smallest,
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await tlChip(t, 'cseed0001').click();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-abilities',
+    shows:
+      'Timeline: an officer sets a boss ability to Soak / adds; its dot and rings change colour',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      await t.page
+        .getByTestId('tl-boss-lane')
+        .first()
+        .getByRole('button')
+        .first()
+        .click();
+      await t.page.getByRole('button', { name: 'Soak / adds' }).click();
+      await t.page.waitForTimeout(1500);
+      const abilities = (await tlPlan(t, boss)).abilities ?? {};
+      if (!Object.values(abilities).some((a) => a.kind === 'soak'))
+        throw new Error('ability kind not saved');
+      await t.page
+        .locator('[data-kind="soak"]')
+        .first()
+        .waitFor({ timeout: 5000 });
+      await t.settle(300);
     },
   },
 );

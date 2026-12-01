@@ -6,7 +6,7 @@ import { clock } from '../layout';
 import { inWindow, pct, spanPct, ticksFor, TimeWindow } from './geometry';
 import type { Timeline } from '../model';
 
-export const NAME_COL = 176;
+export const NAME_COL = 192;
 
 export const Ruler = ({
   win,

@@ -87,13 +87,12 @@ const SubRow = ({
         />
         <span className="truncate text-xs text-foreground-lighter" title={name}>
           {name}
-          {spell && spell.cd >= 60 && mode !== 'condensed' && (
-            <span className="text-foreground">
-              {' '}
-              · {Math.round(spell.cd / 60)} min
-            </span>
-          )}
         </span>
+        {spell && spell.cd >= 60 && mode !== 'condensed' && (
+          <span className="shrink-0 text-xs text-foreground">
+            {Math.round(spell.cd / 60)} min
+          </span>
+        )}
       </div>
       <div
         data-timecol=""
@@ -243,8 +242,7 @@ const PlayerCard = ({ entry }: { entry: RowEntry }) => {
           aria-pressed={only}
           title={only ? 'Show everyone again' : `Show only ${row.name}`}
           onClick={() => setOnlyRow(only ? null : id)}
-          className="sticky left-0 z-10 flex min-w-0 items-center gap-2 py-1 pl-3 text-left"
-          style={{ background: 'inherit' }}
+          className="flex min-w-0 items-center gap-2 py-1 pl-3 text-left"
         >
           <span className="flex min-w-0 flex-col leading-4">
             <span className="truncate font-semibold" style={{ color }}>
