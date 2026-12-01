@@ -9,11 +9,16 @@
 // before 'background' (re-analyses). A timeout or crash rejects that job and
 // the next job gets a fresh worker. GUILD_CLOUD_ANALYSIS_WORKER=off (or
 // `inline: true`) runs on the main thread as before.
+//
+// A second kind of job shares the worker: `pool.run('timeline', gz, options,
+// { priority })` reads a boss timeline out of a full log (boss-timeline-
+// extract.mjs) and resolves { timeline, unzipMs, analyzeMs, chars, waitMs }.
 import { Worker } from 'node:worker_threads';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { analyzePull, MAX_LOG_TEXT_BYTES } from './pulldesk-analyze.mjs';
+import { extractBossTimeline } from './boss-timeline-extract.mjs';
 
 const gunzipAsync = promisify(zlib.gunzip);
 const DEFAULT_WORKER_FILE = fileURLToPath(new URL('./analysis-worker.mjs', import.meta.url));
@@ -37,12 +42,12 @@ export const createAnalysisPool = ({
   let closed = false;
   let nextId = 1;
 
-  const runInline = async (gz, options) => {
+  const runInline = async (gz, options, kind) => {
     const startedAt = performance.now();
     const text = (await gunzipAsync(gz, { maxOutputLength: maxLogTextBytes })).toString('utf8');
     const unzipMs = performance.now() - startedAt;
-    const report = analyzePull(text, options);
-    return { report, unzipMs, analyzeMs: performance.now() - startedAt - unzipMs, chars: text.length };
+    const answer = kind === 'timeline' ? { timeline: extractBossTimeline(text, options) } : { report: analyzePull(text, options) };
+    return { ...answer, unzipMs, analyzeMs: performance.now() - startedAt - unzipMs, chars: text.length };
   };
 
   const dropWorker = () => {
@@ -115,7 +120,7 @@ export const createAnalysisPool = ({
       // Copy into a fresh ArrayBuffer: a Buffer may be a slice of Node's shared pool.
       const copy = new Uint8Array(gz.byteLength);
       copy.set(gz);
-      worker.postMessage({ id: job.id, gz: copy.buffer, options: job.options, maxBytes: maxLogTextBytes }, [copy.buffer]);
+      worker.postMessage({ id: job.id, kind: job.kind, gz: copy.buffer, options: job.options, maxBytes: maxLogTextBytes }, [copy.buffer]);
     } catch (error) {
       // This job's own data can't be sent (DataCloneError...): fail it, keep the worker.
       finish(error instanceof Error ? error : new Error(String(error)));
@@ -142,7 +147,7 @@ export const createAnalysisPool = ({
         if (current?.attempt !== attempt) return; // timed out, closed or restarted while loading
         if (off) {
           // A timed-out inline job can't be stopped; ignore its late answer.
-          runInline(gz, job.options).then(
+          runInline(gz, job.options, job.kind).then(
             (result) => current?.job === job && finish(null, result),
             (error) => current?.job === job && finish(error),
           );
@@ -152,17 +157,20 @@ export const createAnalysisPool = ({
     );
   };
 
+  const run = (kind, gz, options = {}, { priority = 'background' } = {}) =>
+    new Promise((resolve, reject) => {
+      if (closed) {
+        reject(new Error('Analysis pool is closed'));
+        return;
+      }
+      const job = { id: nextId++, kind, gz, priority, options, resolve, reject, queuedAt: Date.now(), startedAt: 0 };
+      (priority === 'high' ? high : background).push(job);
+      pump();
+    });
+
   return {
-    analyze: (gz, options = {}, { priority = 'background' } = {}) =>
-      new Promise((resolve, reject) => {
-        if (closed) {
-          reject(new Error('Analysis pool is closed'));
-          return;
-        }
-        const job = { id: nextId++, gz, priority, options, resolve, reject, queuedAt: Date.now(), startedAt: 0 };
-        (priority === 'high' ? high : background).push(job);
-        pump();
-      }),
+    analyze: (gz, options = {}, opts = {}) => run('analyze', gz, options, opts),
+    run,
     close: () => {
       closed = true;
       const error = new Error('Analysis pool is closed');

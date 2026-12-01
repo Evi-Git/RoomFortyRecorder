@@ -253,6 +253,46 @@ Raiders can turn **Send my Logs** off in Settings → Game → Game Settings. Pu
 only captured on retail raid difficulties, and the server only reports on
 the difficulties in `GUILD_CLOUD_PULLDESK_DIFFICULTIES` (Mythic by default).
 
+## Boss timelines (for cooldown plans)
+
+`GET /api/guild/:guild/plans/timeline?encounterId=&difficultyId=[&pullId=]`
+(`planView`) answers what the boss side cast and when, from one pull's full
+log: `{ timeline, pull, pulls }`. Without `pullId` it is the newest kill of that
+boss and difficulty that has a saved timeline or a full log (imported pulls
+never count; flex Mythic counts as Mythic); `pulls` lists up to 50 pulls of the
+boss (kills and wipes, newest first, resets left out) that have either, so an
+officer can pick another. The contract's 400/404 messages apply.
+
+- **Where it lives.** `<storage>/pulldesk/timelines/<pullId>.json`, written once
+  and kept for good: the daily log clean-up deletes only `pulldesk/logs` and
+  `pulldesk/full` (a test checks). A damaged file is built again if the full
+  log is still there.
+- **When it is built.** On first request, or in the background: when a kill's
+  full log is stored (`onFullLog`), and once after start-up (30 s later) for
+  every kill that has a full log and no timeline, newest first, one at a time
+  (`[pulldesk] Built N boss timelines`). Builds run in the analysis worker
+  thread (`pool.run('timeline', ...)`, `GUILD_CLOUD_ANALYSIS_WORKER=off` runs
+  them inline). Requests for one pull share one build; a request's build goes
+  before background ones.
+- **Which enemies and casts count.** `boss-timeline-extract.mjs` is a port of
+  the app's rules: the bosses are the enemy the raid hit hardest plus any enemy
+  with at least 30% of the top max health that has at most 3 copies
+  (`enemyInfo`); `cast` is SPELL_CAST_SUCCESS without procs (`NOT_CASTS` and
+  friends, copied from `MeterRules.ts`), with a spell cast again within 1.5 s
+  one mark (`bossCasts`); `begin` is SPELL_CAST_START with the same 1.5 s rule
+  and no proc filter. Both kinds are kept (the app's marks are the `cast`
+  ones), at most 5,000, time order. `abilities[id].count` is the number of
+  `cast` entries (or `begin` for a spell only seen starting). Times are seconds
+  from ENCOUNTER_START in 0.1 s steps, the same float rounding the Logs page
+  uses. `BossTimelineParity.test.ts` and `boss-timeline.test.mjs` hold the same
+  numbers from two real logs; change them together.
+- **Phases.** A log has no phase markers; Time trial finds ours from Warcraft
+  Logs' phase transitions of a top kill plus the enemy casts that mark each
+  start (`ourPhases`). The timeline does the same with a reference kill read
+  from the top-logs cache (`toplogs/rankings.json` and `toplogs/tracks`, a track
+  that has phases and enemy casts, which Time trial saves). With none cached
+  the timeline has one phase, "Phase 1". A saved timeline is not revisited.
+
 ## Server setup (one time)
 
 1. Update the server code with `update-server.cmd` (see "Updating the

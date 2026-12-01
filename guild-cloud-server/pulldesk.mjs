@@ -2048,6 +2048,13 @@ export const createPullDesk = (options) => {
         pull.logAt = Date.now();
         pull.fullBytes = gz.length;
         await persist();
+        // Boss timelines for cooldown plans are built from the full log now,
+        // before the clean-up deletes it (boss-timeline.mjs).
+        try {
+          options.onFullLog?.(pull);
+        } catch (error) {
+          console.warn(`[pulldesk] Full log hook for ${pull.id} failed: ${error.message}`);
+        }
         // Look up what the Logs page will ask for while nobody is waiting.
         warmFullLog(scan).catch((error) => console.warn(`[pulldesk] Warm-up for ${pull.id} failed: ${error.message}`));
         return json(res, 200, { status: 'stored' });
@@ -2252,6 +2259,44 @@ export const createPullDesk = (options) => {
     return fail(res, 404, 'Unknown pull desk route');
   };
 
+  // Read-only views for boss-timeline.mjs: the pulls of one boss (all when no
+  // boss is given; imported ones never; flex Mythic counts as Mythic), their
+  // full logs, and the worker that turns a full log into a timeline.
+  const mythicOf = (difficultyId) => (difficultyId === 233 ? 16 : difficultyId);
+  const pullsFor = (encounterId = null, difficultyId = null) =>
+    countedPulls()
+      .filter(
+        (p) =>
+          p.source !== 'wcl' &&
+          (encounterId === null || p.encounterId === encounterId) &&
+          (difficultyId === null || mythicOf(p.difficultyId) === mythicOf(difficultyId)),
+      )
+      .map((p) => ({
+        id: p.id,
+        encounterId: p.encounterId,
+        difficultyId: mythicOf(p.difficultyId),
+        startedAt: p.startedAt || p.createdAt,
+        createdAt: p.createdAt,
+        night: p.night,
+        result: p.result,
+        duration: p.duration,
+        hasFull: Boolean(p.hasFull),
+        reset: isReset(p),
+      }));
+  const readFullLog = (id) => fsp.readFile(fullFile(id));
+  const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
+    (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
+
   // `idle` resolves once background work (re-analysis) is done; for tests.
-  return { handle, ready, housekeep, analyze: runAnalysis, idle: () => backgroundQueue, close: () => analysisPool.close() };
+  return {
+    handle,
+    ready,
+    housekeep,
+    analyze: runAnalysis,
+    pullsFor,
+    readFullLog,
+    buildTimeline,
+    idle: () => backgroundQueue,
+    close: () => analysisPool.close(),
+  };
 };
