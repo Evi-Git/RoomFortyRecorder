@@ -2281,6 +2281,7 @@ export const createPullDesk = (options) => {
       .map((p) => ({
         id: p.id,
         encounterId: p.encounterId,
+        encounterName: p.encounterName || '',
         difficultyId: mythicOf(p.difficultyId),
         startedAt: p.startedAt || p.createdAt,
         createdAt: p.createdAt,
