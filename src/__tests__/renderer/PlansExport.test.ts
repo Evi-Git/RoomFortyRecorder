@@ -1,0 +1,193 @@
+import {
+  allNotes,
+  bossNote,
+  myNote,
+  noteAppliesTo,
+  whoTag,
+} from '../../renderer/plans/export';
+import type { PlanData } from '../../renderer/plans/model';
+
+const row = (name: string, spec: string, cls: string, inactive = false) => ({
+  name,
+  realm: "Zul'jin",
+  class: cls,
+  spec,
+  order: 1,
+  inactive,
+});
+
+const plan: PlanData = {
+  v: 1,
+  timeline: { pullId: null },
+  rows: {
+    rtank00001: row('Evipaladin', '66', 'PALADIN'),
+    rheal00001: row('Puzzlebox', '264', 'SHAMAN'),
+    rheal00002: row('Shadeaux', '257', 'PRIEST', true),
+    rdps000001: row('Weird;Na:me', '63', 'MAGE'),
+  },
+  cds: {
+    c1: { row: 'rheal00001', spellId: 108280, t: 125.4 },
+    c2: {
+      row: 'rheal00001',
+      spellId: 98008,
+      t: 40,
+      countdown: 3,
+      note: 'Soak: left; now',
+    },
+    c3: { row: 'rheal00002', spellId: 64843, t: 70 },
+    c4: { row: 'rdps000001', spellId: 190319, t: 10 },
+    c5: {
+      row: 'rtank00001',
+      spellId: 31884,
+      t: 200,
+      ph: 2,
+      pt: 20,
+      timer: 'phase',
+    },
+  },
+  notes: {
+    n1: { t: 30, text: 'Stack in the middle' },
+    n2: { t: 60, text: 'Heal up', who: 'healer' },
+    n3: { t: 90, text: 'Just you', who: 'row:rheal00001' },
+    n4: { t: 95, text: 'Gone', who: 'row:rheal00002' },
+  },
+};
+const phases = [
+  { n: 1, t: 0, label: 'P1' },
+  { n: 2, t: 180, label: 'P2' },
+];
+const src = {
+  plan,
+  timeline: null,
+  encounterId: 3513,
+  difficultyId: 16,
+  bossName: "Kith'ix",
+};
+
+describe('bossNote', () => {
+  it('writes the header and lines by time, pull timer without phases', () => {
+    const { text, reminders } = bossNote(src);
+    const lines = text.split('\n');
+    expect(lines[0]).toBe("EncounterID:3513;Difficulty:Mythic;Name:Kith'ix;");
+    expect(lines.slice(1)).toEqual([
+      'time:10;ph:1;tag:WeirdName;spellid:190319;',
+      'time:30;ph:1;tag:everyone;text:Stack in the middle;',
+      'time:40;ph:1;tag:Puzzlebox;spellid:98008;countdown:3;text:Soak left now;',
+      'time:60;ph:1;tag:healer;text:Heal up;',
+      'time:90;ph:1;tag:Puzzlebox;text:Just you;',
+      'time:125;ph:1;tag:Puzzlebox;spellid:108280;',
+      'time:20;ph:2;tag:Evipaladin;spellid:31884;',
+    ]);
+    expect(reminders).toBe(7);
+  });
+
+  it('times from the phase when the timeline has phases', () => {
+    const lines = bossNote({ ...src, timeline: { phases } }).text.split('\n');
+    // stored ph/pt used; the others worked out from the phases
+    expect(lines).toContain('time:20;ph:2;tag:Evipaladin;spellid:31884;');
+    expect(lines).toContain('time:125;ph:1;tag:Puzzlebox;spellid:108280;');
+    const late = bossNote({
+      ...src,
+      timeline: { phases },
+      plan: {
+        ...plan,
+        cds: { x: { row: 'rheal00001', spellId: 1, t: 190.4 } },
+        notes: {},
+      },
+    });
+    expect(late.text).toContain('time:10;ph:2;tag:Puzzlebox;spellid:1;');
+  });
+
+  it('timer pull on a plan with phases writes the time from the pull', () => {
+    const p: PlanData = {
+      ...plan,
+      cds: {
+        x: {
+          row: 'rheal00001',
+          spellId: 1,
+          t: 200,
+          ph: 2,
+          pt: 20,
+          timer: 'pull',
+        },
+      },
+      notes: {},
+    };
+    expect(bossNote({ ...src, plan: p, timeline: { phases } }).text).toContain(
+      'time:200;ph:1;tag:Puzzlebox;spellid:1;',
+    );
+  });
+
+  it('leaves out inactive rows and notes for them', () => {
+    const { text } = bossNote(src);
+    expect(text).not.toContain('Shadeaux');
+    expect(text).not.toContain('spellid:64843');
+    expect(text).not.toContain('Gone');
+  });
+
+  it('cleans names and text of separators', () => {
+    const { text } = bossNote(src);
+    expect(text).toContain('tag:WeirdName;');
+    expect(text).not.toMatch(/text:[^;]*:/);
+  });
+
+  it('header only for an empty plan, LFR named', () => {
+    const r = bossNote({
+      ...src,
+      difficultyId: 17,
+      plan: { ...plan, cds: {}, notes: {} },
+    });
+    expect(r).toEqual({
+      text: "EncounterID:3513;Difficulty:LFR;Name:Kith'ix;",
+      reminders: 0,
+    });
+  });
+});
+
+describe('whoTag', () => {
+  it('maps audiences to NSRT tags', () => {
+    expect(whoTag(undefined, plan.rows)).toBe('everyone');
+    expect(whoTag('dps', plan.rows)).toBe('damager');
+    expect(whoTag('g3', plan.rows)).toBe('group3');
+    expect(whoTag('class:PRIEST', plan.rows)).toBe('5');
+    expect(whoTag('spec:264', plan.rows)).toBe('264');
+    expect(whoTag('melee', plan.rows)).toBe('melee');
+    expect(whoTag('row:rheal00001', plan.rows)).toBe('Puzzlebox');
+    expect(whoTag('row:rgone00001', plan.rows)).toBeNull();
+  });
+});
+
+describe('myNote', () => {
+  const keys = new Set(['puzzlebox-zuljin']);
+  it('has my rows and the notes that apply to me', () => {
+    const { text, reminders } = myNote({ ...src, myKeys: keys });
+    expect(text.split('\n').slice(1)).toEqual([
+      'time:30;ph:1;tag:everyone;text:Stack in the middle;',
+      'time:40;ph:1;tag:Puzzlebox;spellid:98008;countdown:3;text:Soak left now;',
+      'time:60;ph:1;tag:healer;text:Heal up;',
+      'time:90;ph:1;tag:Puzzlebox;text:Just you;',
+      'time:125;ph:1;tag:Puzzlebox;spellid:108280;',
+    ]);
+    expect(reminders).toBe(5);
+  });
+  it('drops notes for other roles and nothing when no rows are mine', () => {
+    const tank = myNote({ ...src, myKeys: new Set(['evipaladin-zuljin']) });
+    expect(tank.text).not.toContain('Heal up');
+    expect(tank.text).toContain('spellid:31884');
+    expect(myNote({ ...src, myKeys: new Set(['nobody']) }).reminders).toBe(1);
+  });
+  it('noteAppliesTo: groups count for everyone', () => {
+    expect(noteAppliesTo('g5', [])).toBe(true);
+    expect(noteAppliesTo('healer', [])).toBe(false);
+  });
+});
+
+describe('allNotes', () => {
+  it('joins bosses with a blank line and skips empty ones', () => {
+    const a = bossNote(src);
+    const empty = bossNote({ ...src, plan: { ...plan, cds: {}, notes: {} } });
+    const all = allNotes([a, empty, a]);
+    expect(all.text).toBe(`${a.text}\n\n${a.text}`);
+    expect(all.reminders).toBe(14);
+  });
+});
