@@ -14,6 +14,9 @@ const set = (next: boolean) => {
   listeners.forEach((listener) => listener());
 };
 
+/** For event handlers (not render): is the palette open right now? */
+export const isPaletteOpen = () => open;
+
 export const openPalette = () => set(true);
 export const closePalette = () => set(false);
 export const togglePalette = () => set(!open);

@@ -485,7 +485,7 @@ const SideMenu = (props: IProps) => {
           <div
             className={`mt-2 flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-8 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
               rail
-                ? 'grid grid-cols-2 justify-items-center gap-y-0.5 [&_button]:h-7 [&_button]:w-[22px]'
+                ? 'grid grid-cols-2 justify-items-center gap-x-0.5 gap-y-0.5 [&_button]:h-7 [&_button]:w-6'
                 : 'gap-x-0.5 gap-y-1 [&_button]:w-7'
             }`}
           >
