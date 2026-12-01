@@ -1,3 +1,4 @@
+import * as r from '../../renderer/plans/roster/rosterModel';
 import {
   buildCells,
   buildColumns,
@@ -214,5 +215,54 @@ describe('ops', () => {
     p.rows.rheal0001.order = 1;
     p.rows.rheal0002.order = 2;
     expect(organiseOps(p)).toEqual([]);
+  });
+});
+
+describe('roster model', () => {
+  const rows = plan().rows;
+  it('matches players already in the plan by key or by name when a realm is unknown', () => {
+    expect(r.inPlan({ name: 'puzzlebox', realm: '' }, rows)).toBe(true);
+    expect(r.inPlan({ name: 'Puzzlebox', realm: "Zul'jin" }, rows)).toBe(true);
+    expect(r.inPlan({ name: 'Other', realm: '' }, rows)).toBe(false);
+  });
+  it('builds rows with a class token, spec string and the next order', () => {
+    const row = r.newRow(
+      { rows },
+      { name: 'Newbie', realm: '', class: 'MAGE', specId: 63 },
+      1,
+    );
+    expect(row).toEqual({
+      name: 'Newbie',
+      realm: '',
+      class: 'MAGE',
+      spec: '63',
+      order: 3,
+      inactive: false,
+    });
+    expect(
+      r.newRow({ rows }, { name: 'X', realm: '', class: '', specId: 0 }).spec,
+    ).toBe('');
+  });
+  it("lists a class's specs", () => {
+    expect(
+      r
+        .specsOfClass('SHAMAN')
+        .map((s) => s.id)
+        .sort(),
+    ).toEqual([262, 263, 264]);
+  });
+  it('moves within a group by swapping orders, renumbering on ties', () => {
+    const p = plan();
+    p.rows.rheal0002.inactive = false;
+    p.rows.rheal0002.order = 2;
+    expect(
+      r
+        .moveOps(p, 'rheal0002', -1)
+        .map((o) => o.path.join('.'))
+        .sort(),
+    ).toEqual(['rows.rheal0001.order', 'rows.rheal0002.order']);
+    expect(r.moveOps(p, 'rheal0001', -1)).toEqual([]);
+    p.rows.rheal0002.order = 1;
+    expect(r.moveOps(p, 'rheal0002', -1)).toHaveLength(2);
   });
 });

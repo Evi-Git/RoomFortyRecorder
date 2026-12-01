@@ -37,6 +37,7 @@ import {
 import { cdText, rowColor, rowSpecText, tint } from './rowLook';
 import { BossChip, ChipFace, SpellChip } from './chips';
 import Floating, { FloatPlace, placeBelow } from './Floating';
+import RosterButton from '../roster/RosterButton';
 import Palette, { paletteSpells } from './Palette';
 
 const NAME_W = 170;
@@ -236,9 +237,9 @@ const GridView = () => {
     );
   if (!groups.length)
     return (
-      <EmptyState>
+      <EmptyState action={<RosterButton />}>
         No raiders in the plan yet.
-        {mayEditAll && ' Use Edit roster to add them.'}
+        {mayEditAll && ' Add them with Edit roster.'}
       </EmptyState>
     );
 
@@ -318,6 +319,11 @@ const GridView = () => {
         aria-label="Cooldown grid"
         className="flex min-w-0 flex-[999_1_760px] flex-col gap-3 px-6 py-3.5"
       >
+        {mayEditAll && (
+          <div className="flex justify-end">
+            <RosterButton />
+          </div>
+        )}
         {activeStamp && who && (
           <div
             role="status"

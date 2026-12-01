@@ -1,0 +1,489 @@
+// [RoomFortyRecorder] Cooldown plans: the roster editor (officers). Who is in
+// the plan, their spec, absent, order and removal; add raiders seen on this
+// boss lately, or by hand. Every action is one send (one undo step).
+import React from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../../components/Dialog/Dialog';
+import { Button } from '../../components/Button/Button';
+import MiniSwitch from '../../components/Switch/MiniSwitch';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../../components/States/States';
+import { cn } from '../../components/utils';
+import { usePlanEditor } from '../editor';
+import { getRoster, RosterPlayer } from '../api';
+import { groupedRows, ROLE_LABEL, specIdOf } from '../layout';
+import {
+  addRow,
+  characterKey,
+  newId,
+  PLAN_LIMITS,
+  PlanRow,
+  removeRow,
+  setRowField,
+} from '../model';
+import { classOfSpec } from '../spells';
+import { classColorOf, rowColor, rowSpecText } from '../grid/rowLook';
+import {
+  CLASS_OPTIONS,
+  inPlan,
+  moveOps,
+  NAME_MAX,
+  newRow,
+  REALM_MAX,
+  specsOfClass,
+} from './rosterModel';
+
+const fieldClass =
+  'h-8 rounded-md border border-panel-line bg-panel-raised px-2 text-sm text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand';
+
+const SpecSelect = ({
+  classToken,
+  value,
+  onChange,
+  label,
+}: {
+  classToken: string;
+  value: number;
+  onChange: (specId: number) => void;
+  label: string;
+}) => (
+  <select
+    aria-label={label}
+    className={cn(fieldClass, 'w-40')}
+    value={value}
+    onChange={(e) => onChange(Number(e.target.value))}
+  >
+    {value === 0 && <option value={0}>Unknown spec</option>}
+    {specsOfClass(classToken).map((s) => (
+      <option key={s.id} value={s.id}>
+        {s.name}
+      </option>
+    ))}
+  </select>
+);
+
+const RosterRow = ({
+  rowId,
+  row,
+  first,
+  last,
+}: {
+  rowId: string;
+  row: PlanRow;
+  first: boolean;
+  last: boolean;
+}) => {
+  const { plan, doc } = usePlanEditor();
+  const [realm, setRealm] = React.useState(row.realm);
+  const [confirm, setConfirm] = React.useState(false);
+  const cds = Object.values(plan.cds).filter((cd) => cd.row === rowId).length;
+  const color = rowColor(row);
+  const specId = specIdOf(row);
+  const commitRealm = () => {
+    const next = realm.trim().slice(0, REALM_MAX);
+    if (next !== row.realm) doc.send(setRowField(rowId, 'realm', next));
+  };
+  return (
+    <li
+      className="flex flex-wrap items-center gap-2 border-t border-panel-line py-1.5 first:border-t-0"
+      data-roster-row={row.name}
+    >
+      <span
+        className="w-32 shrink-0 truncate font-semibold"
+        style={{ color: row.inactive ? undefined : color }}
+        title={rowSpecText(row)}
+      >
+        <span className={row.inactive ? 'text-foreground' : undefined}>
+          {row.name}
+        </span>
+      </span>
+      <input
+        aria-label={`Realm of ${row.name}`}
+        className={cn(fieldClass, 'w-36')}
+        value={realm}
+        maxLength={REALM_MAX}
+        placeholder="Realm"
+        onChange={(e) => setRealm(e.target.value)}
+        onBlur={commitRealm}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+      <SpecSelect
+        label={`Spec of ${row.name}`}
+        classToken={row.class || classOfSpec(specId)}
+        value={specId}
+        onChange={(id) => {
+          const ops = setRowField(rowId, 'spec', String(id));
+          doc.send(
+            row.class
+              ? ops
+              : [...ops, ...setRowField(rowId, 'class', classOfSpec(id))],
+          );
+        }}
+      />
+      <label className="flex items-center gap-1.5 text-xs text-foreground">
+        <MiniSwitch
+          checked={row.inactive}
+          label={`Absent: ${row.name}`}
+          onChange={(on) => doc.send(setRowField(rowId, 'inactive', on))}
+        />
+        Absent
+      </label>
+      <div className="flex-1" />
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-label={`Move ${row.name} up`}
+        disabled={first}
+        onClick={() => doc.send(moveOps(plan, rowId, -1))}
+      >
+        <ArrowUp size={14} />
+      </Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-label={`Move ${row.name} down`}
+        disabled={last}
+        onClick={() => doc.send(moveOps(plan, rowId, 1))}
+      >
+        <ArrowDown size={14} />
+      </Button>
+      {confirm ? (
+        <span className="flex items-center gap-2 text-xs">
+          <span className="text-foreground-lighter">
+            Also removes their {cds} cooldown{cds === 1 ? '' : 's'}.
+          </span>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => doc.send(removeRow(plan, rowId))}
+          >
+            Remove {row.name}
+          </Button>
+          <Button variant="ghost" size="xs" onClick={() => setConfirm(false)}>
+            Keep
+          </Button>
+        </span>
+      ) : (
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-label={`Remove ${row.name}`}
+          onClick={() =>
+            cds ? setConfirm(true) : doc.send(removeRow(plan, rowId))
+          }
+        >
+          Remove
+        </Button>
+      )}
+    </li>
+  );
+};
+
+const seenKey = (p: RosterPlayer) => characterKey(p.name, p.realm);
+
+const AddFromPulls = ({ room }: { room: number }) => {
+  const { plan, doc, encounterId, difficultyId } = usePlanEditor();
+  const [state, setState] = React.useState<
+    | { status: 'loading' }
+    | { status: 'failed'; error: string }
+    | { status: 'ready'; players: RosterPlayer[] }
+  >({ status: 'loading' });
+  const [tries, setTries] = React.useState(0);
+  const [picked, setPicked] = React.useState<ReadonlySet<string>>(new Set());
+  React.useEffect(() => {
+    let live = true;
+    getRoster(encounterId, difficultyId).then((r) => {
+      if (!live) return;
+      setState(
+        r.ok
+          ? { status: 'ready', players: r.data.players }
+          : { status: 'failed', error: r.error },
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [encounterId, difficultyId, tries]);
+
+  if (state.status === 'loading')
+    return <LoadingState label="Looking at recent pulls…" />;
+  if (state.status === 'failed')
+    return (
+      <ErrorState
+        error={state.error}
+        what="Couldn't load the raiders seen on this boss"
+        onRetry={() => {
+          setState({ status: 'loading' });
+          setTries((n) => n + 1);
+        }}
+      />
+    );
+  if (!state.players.length)
+    return (
+      <EmptyState>
+        No raiders seen on this boss yet. Add them by hand.
+      </EmptyState>
+    );
+  const fresh = state.players.filter((p) => !inPlan(p, plan.rows));
+  if (!fresh.length)
+    return (
+      <EmptyState>
+        Everyone seen on this boss lately is already in the plan.
+      </EmptyState>
+    );
+  const chosen = fresh.filter((p) => picked.has(seenKey(p)));
+  const toggle = (p: RosterPlayer) => {
+    const next = new Set(picked);
+    if (next.has(seenKey(p))) next.delete(seenKey(p));
+    else next.add(seenKey(p));
+    setPicked(next);
+  };
+  const add = () => {
+    const ops = chosen.flatMap((p, i) =>
+      addRow(
+        newId('r'),
+        newRow(
+          plan,
+          {
+            name: p.name,
+            realm: p.realm,
+            class: p.class || classOfSpec(p.specId),
+            specId: p.specId,
+          },
+          i,
+        ),
+      ),
+    );
+    doc.send(ops);
+    setPicked(new Set());
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <ul className="m-0 flex max-h-56 list-none flex-col overflow-y-auto p-0">
+        {fresh.map((p) => {
+          const token = p.class || classOfSpec(p.specId);
+          return (
+            <li
+              key={seenKey(p)}
+              className="border-t border-panel-line first:border-t-0"
+            >
+              <label className="flex cursor-pointer items-center gap-2.5 py-1.5 text-sm">
+                <input
+                  type="checkbox"
+                  className="accent-brand"
+                  checked={picked.has(seenKey(p))}
+                  onChange={() => toggle(p)}
+                />
+                <span
+                  className="w-32 shrink-0 truncate font-semibold"
+                  style={{ color: classColorOf(token) }}
+                >
+                  {p.name}
+                </span>
+                <span className="w-44 shrink-0 truncate text-xs text-foreground">
+                  {rowSpecText({ class: token, spec: String(p.specId) })}
+                  {p.realm ? ` · ${p.realm}` : ''}
+                </span>
+                <span className="flex-1 truncate text-xs text-foreground">
+                  {p.member ? `linked to ${p.member.userName}` : ''}
+                </span>
+                <span className="text-xs text-foreground">
+                  {p.pulls} pull{p.pulls === 1 ? '' : 's'}
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex items-center gap-3">
+        <Button
+          size="xs"
+          disabled={!chosen.length || chosen.length > room}
+          onClick={add}
+        >
+          Add selected{chosen.length ? ` (${chosen.length})` : ''}
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() =>
+            setPicked(new Set(fresh.slice(0, room).map((p) => seenKey(p))))
+          }
+        >
+          Select all
+        </Button>
+        {chosen.length > room && (
+          <span className="text-xs text-warning">
+            Only {room} more fit in a plan.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const AddByHand = ({ room }: { room: number }) => {
+  const { plan, doc } = usePlanEditor();
+  const [name, setName] = React.useState('');
+  const [realm, setRealm] = React.useState('');
+  const [classToken, setClassToken] = React.useState('');
+  const [specId, setSpecId] = React.useState(0);
+  const [error, setError] = React.useState<string | null>(null);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !classToken) return;
+    if (inPlan({ name: name.trim(), realm: realm.trim() }, plan.rows)) {
+      setError(`${name.trim()} is already in the plan.`);
+      return;
+    }
+    doc.send(
+      addRow(
+        newId('r'),
+        newRow(plan, { name, realm, class: classToken, specId }),
+      ),
+    );
+    setName('');
+    setError(null);
+  };
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
+      <input
+        aria-label="Name"
+        className={cn(fieldClass, 'w-36')}
+        placeholder="Name"
+        maxLength={NAME_MAX}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <input
+        aria-label="Realm"
+        className={cn(fieldClass, 'w-36')}
+        placeholder="Realm (optional)"
+        maxLength={REALM_MAX}
+        value={realm}
+        onChange={(e) => setRealm(e.target.value)}
+      />
+      <select
+        aria-label="Class"
+        className={cn(fieldClass, 'w-40')}
+        value={classToken}
+        onChange={(e) => {
+          setClassToken(e.target.value);
+          setSpecId(0);
+        }}
+      >
+        <option value="">Class</option>
+        {CLASS_OPTIONS.map((c) => (
+          <option key={c.token} value={c.token}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Spec"
+        className={cn(fieldClass, 'w-40')}
+        value={specId}
+        disabled={!classToken}
+        onChange={(e) => setSpecId(Number(e.target.value))}
+      >
+        <option value={0}>Spec (optional)</option>
+        {specsOfClass(classToken).map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+      <Button
+        type="submit"
+        size="xs"
+        disabled={!name.trim() || !classToken || room < 1}
+      >
+        Add
+      </Button>
+      {error && <span className="text-xs text-error-text">{error}</span>}
+    </form>
+  );
+};
+
+const Section = ({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) => (
+  <section className="flex flex-col gap-2">
+    <h3 className="m-0 font-display text-base font-bold">{title}</h3>
+    {children}
+  </section>
+);
+
+const RosterDialog = ({ onClose }: { onClose: () => void }) => {
+  const { plan } = usePlanEditor();
+  const groups = groupedRows(plan);
+  const count = Object.keys(plan.rows).length;
+  const room = PLAN_LIMITS.rows - count;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[88vh] max-w-3xl flex-col gap-4 overflow-y-auto">
+        <div>
+          <DialogTitle>Roster</DialogTitle>
+          <DialogDescription>
+            Who is in this week&apos;s plan, for every boss at this difficulty.
+            {room <= 0
+              ? ` The plan is full (${PLAN_LIMITS.rows} raiders).`
+              : ` ${count} of ${PLAN_LIMITS.rows} raiders.`}
+          </DialogDescription>
+        </div>
+        <Section title="Raiders">
+          {groups.length === 0 && (
+            <EmptyState>No raiders yet. Add some below.</EmptyState>
+          )}
+          {groups.map((g) => (
+            <div key={g.group}>
+              <h4 className="m-0 mb-1 text-xs font-medium text-foreground">
+                {ROLE_LABEL[g.group]}
+              </h4>
+              <ul className="m-0 list-none p-0">
+                {g.rows.map((e, i) => (
+                  <RosterRow
+                    key={e.id}
+                    rowId={e.id}
+                    row={e.row}
+                    first={i === 0}
+                    last={i === g.rows.length - 1}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </Section>
+        <Section title="Add raiders seen on this boss">
+          {room <= 0 ? (
+            <EmptyState>
+              The plan holds {PLAN_LIMITS.rows} raiders. Remove one to add
+              another.
+            </EmptyState>
+          ) : (
+            <AddFromPulls room={room} />
+          )}
+        </Section>
+        <Section title="Add by hand">
+          <AddByHand room={room} />
+        </Section>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export default RosterDialog;
