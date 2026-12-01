@@ -261,9 +261,19 @@ const makeDesk = (pulls, { logs = {}, builds = [] } = {}) => {
   return desk;
 };
 
+const asked = async (timelines, query) => {
+  const res = {};
+  await timelines.handle({ method: 'GET' }, res, [], {
+    url: new URL(`http://x/?${query}`),
+    json: (r, status, body) => Object.assign(r, { status, body }),
+    fail: (r, status, error) => Object.assign(r, { status, body: { error } }),
+  });
+  return res;
+};
+
 const setup = async (desk) => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'rf-timeline-'));
-  const timelines = createBossTimelines({ storage, pullDesk: () => desk, backfillDelayMs: -1, log: () => {} });
+  const timelines = createBossTimelines({ storage, pullDesk: () => desk, backfillDelayMs: -1, referenceMs: 0, log: () => {} });
   const get = async (query) => {
     const res = {};
     const url = new URL(`http://x/api/guild/g/plans/timeline?${query}`);
@@ -332,7 +342,12 @@ test('without a pullId the newest kill is chosen, and the pulls list has kills a
   assert.equal(t.difficultyId, 16);
   assert.ok(t.casts.length > 10);
   assert.ok(fs.existsSync(file('new-kill')), 'saved');
-  assert.deepEqual(JSON.parse(fs.readFileSync(file('new-kill'), 'utf8')), t);
+  const onDisk = JSON.parse(fs.readFileSync(file('new-kill'), 'utf8'));
+  assert.equal(onDisk.phaseSource, 'none');
+  assert.ok(Object.keys(onDisk._enemy).length > 0);
+  const { _enemy, phaseSource, ...contract } = onDisk;
+  assert.deepEqual(contract, t, 'private keys are never sent');
+  assert.equal(_enemy === undefined || phaseSource === undefined, false);
 });
 
 test('a pullId picks that pull (a wipe too); another boss or difficulty, or a pull without anything, is 404', async () => {
@@ -456,6 +471,136 @@ test('a reference kill from the top logs gives the timeline its phases', async (
   assert.equal(res.body.timeline.casts.filter((c) => c.kind === 'cast').length, 88);
 });
 
+const writeReference = (storage, { key = '3429:5:262:world', phaseNames = REFERENCE.phaseNames } = {}) => {
+  const tracks = path.join(storage, 'toplogs', 'tracks');
+  fs.mkdirSync(tracks, { recursive: true });
+  fs.writeFileSync(path.join(storage, 'toplogs', 'rankings.json'), JSON.stringify({ lastCrawl: 0, sets: { [key]: { at: 0, rows: [{ code: 'AbCdEfGh', fight: 4, name: 'Someone' }] } } }));
+  fs.writeFileSync(
+    path.join(tracks, 'AbCdEfGh-4-someone.json'),
+    JSON.stringify({ code: 'AbCdEfGh', fight: 4, name: 'Someone', encounterId: 3429, kill: true, duration: 330, casts: [], phases: REFERENCE.phases, phaseNames, enemy: REFERENCE.enemy }),
+  );
+};
+
+test('a Mythic reference kill never gives phases to a Heroic timeline', async () => {
+  const { get, storage } = await fixture([pull('heroic', 1, { difficultyId: 15 }), pull('mythic', 2)], { logs: { heroic: SMALL, mythic: SMALL } });
+  writeReference(storage); // wclDifficulty 5 = Mythic
+  const heroic = await get('encounterId=3429&difficultyId=15');
+  assert.equal(heroic.status, 200);
+  assert.deepEqual(heroic.body.timeline.phases, [{ n: 1, t: 0, label: 'Phase 1' }]);
+  const mythic = await get('encounterId=3429&difficultyId=16');
+  assert.equal(mythic.body.timeline.pullId, 'mythic');
+  assert.equal(mythic.body.timeline.phases.length >= 1, true);
+});
+
+test('phases are found later, once, when a reference kill turns up (and then stay put)', async () => {
+  const { get, storage, desk, file } = await fixture([pull('kill', 1)], { logs: { kill: zlib.gzipSync(ALTAR) } });
+  const first = await get('encounterId=3429&difficultyId=16');
+  assert.deepEqual(first.body.timeline.phases, [{ n: 1, t: 0, label: 'Phase 1' }]);
+  assert.equal(JSON.parse(fs.readFileSync(file('kill'), 'utf8')).phaseSource, 'none');
+  // The log is cleaned up; then a reference appears.
+  desk.logs = {};
+  desk.pulls[0].hasFull = false;
+  writeReference(storage);
+  const second = await get('encounterId=3429&difficultyId=16');
+  assert.deepEqual(second.body.timeline.phases, [
+    { n: 1, t: 0, label: 'Stage One' },
+    { n: 2, t: 125.6, label: 'Stage Two' },
+    { n: 3, t: 223.2, label: 'Stage Three' },
+  ]);
+  assert.equal(second.body.timeline.casts.length, first.body.timeline.casts.length);
+  assert.equal(JSON.parse(fs.readFileSync(file('kill'), 'utf8')).phaseSource, 'reference');
+  assert.equal(desk.builds.length, 1, 'no second build');
+  // A newer reference with other names moves nothing.
+  writeReference(storage, { phaseNames: { 1: 'A', 2: 'B', 3: 'C' } });
+  const third = await get('encounterId=3429&difficultyId=16');
+  assert.deepEqual(third.body.timeline.phases, second.body.timeline.phases);
+});
+
+test('a file saved without the enemy casts is built again once while the log exists', async () => {
+  const { get, desk, file } = await fixture([pull('kill', 1)], { logs: { kill: SMALL } });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  fs.writeFileSync(file('kill'), JSON.stringify({ v: 1, pullId: 'kill', encounterId: 3429, difficultyId: 16, duration: 1, phases: [{ n: 1, t: 0, label: 'Phase 1' }], casts: [], abilities: {}, npcs: {} }));
+  const res = await get('encounterId=3429&difficultyId=16');
+  assert.equal(res.status, 200);
+  assert.ok(res.body.timeline.casts.length > 10);
+  assert.ok(Object.keys(JSON.parse(fs.readFileSync(file('kill'), 'utf8'))._enemy).length > 0);
+  await get('encounterId=3429&difficultyId=16');
+  assert.equal(desk.builds.length, 1);
+  // Without a log it is served as it is.
+  const old = await fixture([pull('kill', 1, { hasFull: false })]);
+  fs.mkdirSync(path.dirname(old.file('kill')), { recursive: true });
+  fs.writeFileSync(old.file('kill'), JSON.stringify({ v: 1, pullId: 'kill', encounterId: 3429, difficultyId: 16, duration: 1, phases: [{ n: 1, t: 0, label: 'Phase 1' }], casts: [], abilities: {}, npcs: {} }));
+  const kept = await old.get('encounterId=3429&difficultyId=16');
+  assert.equal(kept.status, 200);
+  assert.equal(old.desk.builds.length, 0);
+});
+
+test('a failed build is not tried again at once, and one request tries at most two builds', async () => {
+  const { get, desk } = await fixture([pull('bad1', 1), pull('good', 2), pull('bad2', 3)], { logs: { bad1: Buffer.from('not gzip'), good: SMALL, bad2: Buffer.from('nope') } });
+  const first = await get('encounterId=3429&difficultyId=16');
+  assert.equal(first.status, 200);
+  assert.equal(first.body.pull.id, 'good');
+  assert.equal(desk.builds.length, 2, 'bad1, then good');
+  const second = await get('encounterId=3429&difficultyId=16');
+  assert.equal(second.body.pull.id, 'good');
+  assert.equal(desk.builds.length, 2, 'bad1 is skipped without a build');
+  const direct = await get('encounterId=3429&difficultyId=16&pullId=bad1');
+  assert.equal(direct.status, 500);
+  assert.deepEqual(direct.body, { error: "This pull's timeline couldn't be built" });
+  assert.equal(desk.builds.length, 2);
+  // Three bad kills: two builds, then the contract's 404.
+  const bad = await fixture([pull('a', 1), pull('b', 2), pull('c', 3)], { logs: { a: Buffer.from('x'), b: Buffer.from('y'), c: Buffer.from('z') } });
+  const none = await bad.get('encounterId=3429&difficultyId=16');
+  assert.equal(none.status, 404);
+  assert.deepEqual(none.body, { error: 'No kill with a full log yet for this boss' });
+  assert.equal(bad.desk.builds.length, 2);
+});
+
+test('a bigger full log that replaces the first builds the timeline again', async () => {
+  const half = zlib.gzipSync(`${ALTAR.split('\n').slice(0, 30000).join('\n')}\n`);
+  const { timelines, get, desk } = await fixture([pull('kill', 1)], { logs: { kill: half } });
+  const first = await get('encounterId=3429&difficultyId=16');
+  const before = first.body.timeline.casts.length;
+  desk.logs.kill = SMALL;
+  timelines.onFullLog({ id: 'kill', encounterId: 3429, difficultyId: 16, result: 'kill' }, { replaced: true });
+  await timelines.idle();
+  const second = await get('encounterId=3429&difficultyId=16');
+  assert.ok(second.body.timeline.casts.length > before, `${second.body.timeline.casts.length} > ${before}`);
+  assert.equal(desk.builds.at(-1).priority, 'background');
+  // A wipe is never rebuilt.
+  timelines.onFullLog({ id: 'w', encounterId: 3429, difficultyId: 16, result: 'wipe' }, { replaced: true });
+  await timelines.idle();
+  assert.equal(desk.builds.length, 2);
+});
+
+test('a request does not wait behind a queued background build', async () => {
+  const desk = makeDesk([pull('kill', 1)], { logs: { kill: SMALL } });
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const build = desk.buildTimeline;
+  desk.buildTimeline = async (gz, options, opts) => {
+    if (opts?.priority === 'background') await gate;
+    return build(gz, options, opts);
+  };
+  const s = await setup(desk);
+  cleanup.push(() => {
+    release();
+    desk.close();
+    s.timelines.close();
+    fs.rmSync(s.storage, { recursive: true, force: true });
+  });
+  s.timelines.onFullLog({ id: 'kill', encounterId: 3429, difficultyId: 16, result: 'kill' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const res = await s.get('encounterId=3429&difficultyId=16');
+  assert.equal(res.status, 200);
+  assert.deepEqual(desk.builds.map((b) => b.priority), ['high']);
+  release();
+  await s.timelines.idle();
+  assert.equal(res.body.timeline.pullId, 'kill');
+});
+
 // ---- Background builds -----------------------------------------------------------------
 
 test('onFullLog queues kills only (not wipes, not imported pulls) and builds them in the background', async () => {
@@ -530,7 +675,7 @@ const BELOREN = zlib.gzipSync(`${slice}ROOMFORTY_METERS ${JSON.stringify(METERS)
 // The same fight as a kill (the log's ENCOUNTER_END says whether it was one).
 const BELOREN_KILL = zlib.gzipSync(`${slice.replace(/(ENCOUNTER_END,3182,[^\n]*,)0,(\d+)\s*\n/, '$11,$2\n')}ROOMFORTY_METERS ${JSON.stringify(METERS)}\n`);
 
-const realDesk = async (storage) => {
+const realDesk = async (storage, extra = {}) => {
   let bossTimelines = null;
   const desk = createPullDesk({
     storage,
@@ -542,7 +687,8 @@ const realDesk = async (storage) => {
     botToken: '',
     env: {},
     wcl: { configured: false },
-    onFullLog: (p) => bossTimelines.onFullLog(p),
+    onFullLog: (p, info) => bossTimelines.onFullLog(p, info),
+    ...extra,
   });
   bossTimelines = createBossTimelines({ storage, pullDesk: () => desk, backfillDelayMs: -1, log: () => {} });
   await desk.ready();
@@ -622,4 +768,54 @@ test('a stored full log of a kill gets its timeline at once and keeps it through
   assert.equal(await again.desk.housekeep(), 2);
   assert.ok(!fs.existsSync(path.join(storage, 'pulldesk', 'full', `${kill}.log.gz`)), 'the full log is gone');
   assert.deepEqual(fs.readdirSync(timelines), [`${kill}.json`], 'the timeline is not');
+});
+
+test('the daily clean-up first builds the timelines still missing, then deletes the logs', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'rf-timeline-hk-'));
+  let bossTimelines = null;
+  const seen = [];
+  const { desk, bossTimelines: made, call } = await realDesk(storage, {
+    onHousekeep: async () => {
+      seen.push(fs.readdirSync(path.join(storage, 'pulldesk', 'full')).length);
+      await bossTimelines.backfill();
+      seen.push(fs.readdirSync(path.join(storage, 'pulldesk', 'timelines')).length);
+    },
+  });
+  bossTimelines = made;
+  cleanup.push(() => {
+    desk.close();
+    made.close();
+    fs.rmSync(storage, { recursive: true, force: true });
+  });
+  const id = (await call('POST', ['backfill'], { encounterId: 3182, encounterName: 'x', difficultyId: 16, startedAt: Date.now() - 60 * DAY, duration: 172, result: true, bossPercent: 0 })).body.pullId;
+  await call('PUT', ['pulls', id, 'log'], BELOREN_KILL);
+  await call('PUT', ['pulls', id, 'full'], BELOREN_KILL);
+  await made.idle();
+  fs.rmSync(path.join(storage, 'pulldesk', 'timelines'), { recursive: true, force: true }); // as if its build had failed
+  const index = JSON.parse(fs.readFileSync(path.join(storage, 'pulldesk', 'index.json'), 'utf8'));
+  index.pulls.forEach((p) => {
+    p.logAt = Date.now() - 400 * DAY;
+    p.createdAt = Date.now() - 400 * DAY;
+  });
+  desk.close();
+  made.close();
+  fs.writeFileSync(path.join(storage, 'pulldesk', 'index.json'), JSON.stringify(index));
+  fs.mkdirSync(path.join(storage, 'pulldesk', 'timelines'), { recursive: true });
+  seen.length = 0;
+  const again = await realDesk(storage, {
+    onHousekeep: async () => {
+      seen.push(fs.readdirSync(path.join(storage, 'pulldesk', 'full')).length);
+      await bossTimelines.backfill();
+      seen.push(fs.readdirSync(path.join(storage, 'pulldesk', 'timelines')).length);
+    },
+  });
+  bossTimelines = again.bossTimelines;
+  cleanup.push(() => {
+    again.desk.close();
+    again.bossTimelines.close();
+  });
+  assert.equal(await again.desk.housekeep(), 1);
+  assert.deepEqual(seen, [1, 1], 'the log was still there, and the timeline was built from it');
+  assert.equal(fs.readdirSync(path.join(storage, 'pulldesk', 'full')).length, 0);
+  assert.equal(fs.readdirSync(path.join(storage, 'pulldesk', 'timelines')).length, 1);
 });

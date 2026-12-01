@@ -38,6 +38,8 @@
 //    timeline has one phase.
 
 export const MAX_CASTS = 5000;
+/** Enemy cast times kept in the result (for finding phases later). */
+export const MAX_ENEMY_TIMES = 20000;
 
 const NO_GUID = '0000000000000000';
 
@@ -542,6 +544,7 @@ export const extractBossTimeline = (source, { encounterId = 0, reference = null 
       casts: [],
       abilities: {},
       npcs: {},
+      enemy: {},
     };
   }
 
@@ -631,20 +634,34 @@ export const extractBossTimeline = (source, { encounterId = 0, reference = null 
     npcs[c.npcId] = { name: named?.name || `Creature ${c.npcId}` };
   });
 
+  // Every hostile non-player cast, by spell (what ourPhases looks for). Kept
+  // in the result too, so phases can be found later when a reference kill
+  // turns up (boss-timeline.mjs keeps it, privately, in the saved file).
+  const ours = new Map();
+  events.forEach((ev) => {
+    if (!ev.cast) return;
+    const u = units[ev.src];
+    if (!u.player && !u.friendly && !units[u.root].player) {
+      const list = ours.get(ev.spellId) ?? [];
+      list.push(ev.t);
+      ours.set(ev.spellId, list);
+    }
+  });
+  const enemy = {};
+  let kept = 0;
+  const all = [];
+  ours.forEach((times, spellId) => times.forEach((t) => all.push([t, spellId])));
+  all.sort((x, y) => x[0] - y[0]);
+  for (const [t, spellId] of all) {
+    if (kept >= MAX_ENEMY_TIMES) break;
+    (enemy[spellId] ??= []).push(round1(t));
+    kept += 1;
+  }
+
   // Phases.
   let phases = [{ n: 1, t: 0, label: 'Phase 1' }];
   if (reference) {
     try {
-      const ours = new Map();
-      events.forEach((ev) => {
-        if (!ev.cast) return;
-        const u = units[ev.src];
-        if (!u.player && !u.friendly && !units[u.root].player) {
-          const list = ours.get(ev.spellId) ?? [];
-          list.push(ev.t);
-          ours.set(ev.spellId, list);
-        }
-      });
       const found = ourPhases(reference, ours, duration);
       if (found.length) phases = found.map((p, i) => ({ n: i + 1, t: p.from, label: p.name }));
     } catch {
@@ -660,5 +677,6 @@ export const extractBossTimeline = (source, { encounterId = 0, reference = null 
     casts,
     abilities,
     npcs,
+    enemy,
   };
 };

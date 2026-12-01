@@ -1482,7 +1482,8 @@ const pullDesk = createPullDesk({
   env: process.env,
   can: permissions.can,
   isOwner: permissions.isOwner,
-  onFullLog: (pull) => bossTimelines.onFullLog(pull),
+  onFullLog: (pull, info) => bossTimelines.onFullLog(pull, info),
+  onHousekeep: () => bossTimelines.backfill(),
 });
 // Boss timelines for cooldown plans (boss-timeline.mjs), kept per pull.
 const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pullDesk });

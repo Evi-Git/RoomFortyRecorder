@@ -1281,9 +1281,14 @@ export const createPullDesk = (options) => {
   // it is safe next to an upload.
   let housekeeping = null;
   const housekeep = () => {
-    housekeeping ??= pruneLogs().finally(() => {
-      housekeeping = null;
-    });
+    // First anything the full logs are still needed for (boss timelines), then
+    // the deletion; a failure there never stops the clean-up.
+    housekeeping ??= Promise.resolve(options.onHousekeep?.())
+      .catch((error) => console.warn(`[pulldesk] Clean-up hook failed: ${error?.message || error}`))
+      .then(() => pruneLogs())
+      .finally(() => {
+        housekeeping = null;
+      });
     return housekeeping;
   };
 
@@ -2044,6 +2049,8 @@ export const createPullDesk = (options) => {
         const temp = `${fullFile(pull.id)}.tmp`;
         await fsp.writeFile(temp, gz);
         await fsp.rename(temp, fullFile(pull.id));
+        // A bigger log took the place of a smaller one already stored.
+        const replaced = Boolean(pull.hasFull);
         pull.hasFull = true;
         pull.logAt = Date.now();
         pull.fullBytes = gz.length;
@@ -2051,7 +2058,7 @@ export const createPullDesk = (options) => {
         // Boss timelines for cooldown plans are built from the full log now,
         // before the clean-up deletes it (boss-timeline.mjs).
         try {
-          options.onFullLog?.(pull);
+          options.onFullLog?.(pull, { replaced });
         } catch (error) {
           console.warn(`[pulldesk] Full log hook for ${pull.id} failed: ${error.message}`);
         }

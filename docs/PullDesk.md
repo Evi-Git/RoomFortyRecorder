@@ -261,7 +261,8 @@ log: `{ timeline, pull, pulls }`. Without `pullId` it is the newest kill of that
 boss and difficulty that has a saved timeline or a full log (imported pulls
 never count; flex Mythic counts as Mythic); `pulls` lists up to 50 pulls of the
 boss (kills and wipes, newest first, resets left out) that have either, so an
-officer can pick another. The contract's 400/404 messages apply.
+officer can pick another. Resets (pulls under 10 s) are left out of `pulls`
+and cannot be asked for by `pullId`. The contract's 400/404 messages apply.
 
 - **Where it lives.** `<storage>/pulldesk/timelines/<pullId>.json`, written once
   and kept for good: the daily log clean-up deletes only `pulldesk/logs` and
@@ -291,7 +292,20 @@ officer can pick another. The contract's 400/404 messages apply.
   start (`ourPhases`). The timeline does the same with a reference kill read
   from the top-logs cache (`toplogs/rankings.json` and `toplogs/tracks`, a track
   that has phases and enemy casts, which Time trial saves). With none cached
-  the timeline has one phase, "Phase 1". A saved timeline is not revisited.
+  the timeline has one phase, "Phase 1". The reference must be of the same
+  difficulty (rankings are keyed by Warcraft Logs difficulty). The file also
+  keeps, privately (never sent), `_enemy` (every hostile cast time by spell) and
+  `phaseSource`; when a timeline with one phase is served and a reference now
+  exists, phases are found from `_enemy` once and written to the file, and stay
+  (cooldowns use phase numbers, so a newer reference never moves them). A file
+  saved without `_enemy` is built again once while its full log exists.
+- **Failures and bigger logs.** A build that failed is not tried again for 10
+  minutes (a request for that pull answers 500; the newest-kill search skips
+  it and tries at most two builds per request, then 404). When a bigger full
+  log replaces the stored one, a kill's timeline is built again in the
+  background. The daily clean-up first builds any kill timeline still missing,
+  then deletes old logs. A request that finds a background build queued starts
+  its own high-priority one.
 
 ## Server setup (one time)
 
