@@ -240,7 +240,9 @@ export const splitOps = (
 };
 
 const clampTime = (t: number) =>
-  Math.min(PLAN_LIMITS.maxTime, Math.max(0, Math.round(t * 10) / 10));
+  Number.isFinite(t)
+    ? Math.min(PLAN_LIMITS.maxTime, Math.max(0, Math.round(t * 10) / 10))
+    : 0;
 
 export const addRow = (rowId: string, row: PlanRow): CollabOp[] => [
   { op: 'set', path: ['rows', rowId], value: row },

@@ -18,6 +18,7 @@ export const DIFFICULTIES = [14, 15, 16, 17];
 export const LIMITS = { rows: 40, cds: 600, notes: 200, maxTime: 1800, listMax: 200 };
 
 const DAY = 86400000;
+const MAX_WEEKS_AHEAD = 4;
 const HOUR = 3600000;
 
 const pad = (n, width = 2) => String(n).padStart(width, '0');
@@ -193,10 +194,17 @@ const own = (v, key) => (isPlain(v) && Object.hasOwn(v, key) ? v[key] : undefine
  * Returns true or the message to show.
  */
 export const authorizePlanOp = async (person, op, doc, ctx) => {
-  if (!parsePlanId(ctx?.id ?? doc?.id)) return 'Not a cooldown plan';
+  const parsed = parsePlanId(ctx?.id ?? doc?.id);
+  if (!parsed) return 'Not a cooldown plan';
+  // Past weeks stay editable; a week more than 4 weeks ahead is never a real plan.
+  const current = weekOf((ctx.now ?? Date.now)());
+  const latest = ymd(new Date(Date.parse(`${current}T00:00:00Z`) + MAX_WEEKS_AHEAD * 7 * DAY));
+  if (parsed.week > latest) return 'That raid week is too far ahead';
   const data = doc.data ?? {};
   const [section, id, field] = op.path;
   const all = await ctx.can(person, 'planEditAll');
+  // Even a batch that changes nothing would create the doc and use one of the type's slots.
+  if (!doc.version && !all) return 'Only officers can start a plan';
 
   if (section !== 'cds' && !all) return ONLY_OFFICERS;
 

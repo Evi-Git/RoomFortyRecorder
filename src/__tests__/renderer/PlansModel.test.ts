@@ -172,6 +172,11 @@ describe('op builders', () => {
     ]);
     expect(moveCd('cevi0001', -5)[0]).toMatchObject({ value: 0 });
     expect(moveCd('cevi0001', 5000)[0]).toMatchObject({ value: 1800 });
+    expect(moveCd('cevi0001', NaN)[0]).toMatchObject({ value: 0 });
+    expect(moveCd('cevi0001', Infinity)[0]).toMatchObject({ value: 0 });
+    expect(moveCd('cevi0001', 5, { ph: 1, pt: NaN })[2]).toMatchObject({
+      value: 0,
+    });
     expect(moveCd('cevi0001', 100, { ph: 2, pt: 10 })).toEqual([
       { op: 'set', path: ['cds', 'cevi0001', 't'], value: 100 },
       { op: 'set', path: ['cds', 'cevi0001', 'ph'], value: 2 },

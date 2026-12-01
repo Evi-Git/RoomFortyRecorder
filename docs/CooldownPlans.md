@@ -47,6 +47,8 @@ part of a plan; the app shows its message as it is.
   them, is refused.
 - Rows, notes and the timeline pull are officers only.
 - Viewing needs `planView`.
+- Only officers can start a plan: a raider's batch on a plan that has no edits yet is refused, even one that changes nothing.
+- A plan for a week more than 4 weeks after the current one is refused for everyone (past weeks stay editable).
 - Cooldowns must point at a row that exists. The timeline `t` and `pt` stay
   between 0 and 1800, also after an increment.
 - A plan holds at most 40 rows, 600 cooldowns and 200 notes.

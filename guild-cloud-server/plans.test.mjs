@@ -518,3 +518,30 @@ test('the plan list holds at most 200 plans', async () => {
   assert.equal(r.body.plans.length, 200);
   await collab.close();
 });
+
+test('collab: only officers start a plan, even with a batch that changes nothing', async () => {
+  const storage = tmp();
+  const collab = makeCollab(storage);
+  const r = await post(collab, 'evi', ID, [del(['cds', 'cmissing1'])]);
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'Only officers can start a plan');
+  assert.deepEqual(await collab.listIds(PLAN_TYPE), []);
+  assert.equal(fs.existsSync(path.join(storage, 'docs')), false);
+  assert.equal((await post(collab, 'officer', ID, [set(['rows', 'rrowevi1'], row())])).status, 200);
+  // once it exists a raider's no-op is fine
+  assert.equal((await post(collab, 'evi', ID, [del(['cds', 'cmissing1'])])).status, 200);
+  await collab.close();
+});
+
+test('collab: a week more than 4 weeks ahead is refused for everyone, past weeks are not', async () => {
+  const collab = makeCollab(tmp());
+  const at = (weeks) => planDocId(3182, 16, weekOf(Date.now() + weeks * 7 * 86400000));
+  const op = [set(['rows', 'rrowevi1'], row())];
+  assert.equal((await post(collab, 'officer', at(4), op)).status, 200);
+  const r = await post(collab, 'officer', at(5), op);
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'That raid week is too far ahead');
+  assert.equal((await post(collab, 'officer', at(-30), op)).status, 200);
+  assert.equal((await post(collab, 'officer', '3182-16-9999-12-28', op)).status, 403);
+  await collab.close();
+});
