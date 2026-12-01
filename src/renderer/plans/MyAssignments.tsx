@@ -134,7 +134,7 @@ const NoteLine = ({ editor, note }: { editor: PlanEditor; note: PlanNote }) => {
         {phase && <span className="text-xs text-foreground">{phase}</span>}
       </span>
       <span aria-hidden="true" className="text-xs text-brand">
-        All
+        Note
       </span>
       <span className="flex min-w-0 flex-col gap-y-0.5">
         <span className="text-foreground-lighter">{note.text}</span>
