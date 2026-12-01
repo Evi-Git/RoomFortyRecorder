@@ -427,11 +427,11 @@ const SideMenu = (props: IProps) => {
             aria-label="Search or jump to"
             aria-keyshortcuts="Control+K"
             onClick={openPalette}
-            className="flex h-9 w-full shrink-0 items-center gap-x-2 rounded-md border border-panel-line bg-walnut px-2.5 text-[13px] font-sans text-foreground hover:text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+            className="flex h-9 w-full shrink-0 items-center gap-x-2 whitespace-nowrap rounded-md border border-panel-line bg-walnut px-2.5 text-[13px] font-sans text-foreground hover:text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
           >
             <Search size={16} aria-hidden="true" />
             <span className="flex-1 text-left">Search or jump to…</span>
-            <kbd className="rounded border border-panel-line px-1.5 text-xs font-sans">
+            <kbd className="rounded border border-panel-line px-1 text-[11px] font-sans">
               Ctrl K
             </kbd>
           </button>
@@ -473,8 +473,10 @@ const SideMenu = (props: IProps) => {
           />
           <LiveButton compact={rail} />
           <div
-            className={`mt-2 flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-8 [&_button]:w-8 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
-              rail ? 'flex-col gap-y-1' : 'gap-x-1 gap-y-1'
+            className={`mt-2 flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-8 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
+              rail
+                ? 'flex-col gap-y-1 [&_button]:w-8'
+                : 'gap-x-0.5 gap-y-1 [&_button]:w-7'
             }`}
           >
             {setupDestinations.map(renderSetupButton)}

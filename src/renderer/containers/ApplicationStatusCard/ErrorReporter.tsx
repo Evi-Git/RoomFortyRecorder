@@ -22,7 +22,7 @@ const ErrorReporter = ({
       <HoverCardTrigger>
         <ShieldAlert size={20} className="text-destructive" />
       </HoverCardTrigger>
-      <HoverCardContent side="right" align="end">
+      <HoverCardContent side="right" align="end" sideOffset={24}>
         <div className="flex flex-col gap-y-2">
           <p className="text-xs text-popover-foreground/75">
             {getLocalePhrase(appState.language, Phrase.CrashHappenedText)}
