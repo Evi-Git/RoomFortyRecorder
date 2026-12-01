@@ -39,8 +39,8 @@ export const loadBosses = (): Promise<BossEntry[]> => {
           : [],
         pulls.ok && Array.isArray(pulls.data?.pulls) ? pulls.data.pulls : [],
       );
-      // Nothing (server down, or no pulls yet and no season): try again later.
-      if (nights.ok || season.length) cache = { at: Date.now(), bosses };
+      // Only a complete answer is kept; a failed call is tried again next open.
+      if (nights.ok && pulls.ok) cache = { at: Date.now(), bosses };
       return bosses;
     })
     .finally(() => {

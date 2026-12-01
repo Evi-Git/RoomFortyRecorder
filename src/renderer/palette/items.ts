@@ -299,7 +299,14 @@ export const buildItems = ({
             notify?.('You are already live');
             return undefined;
           }
-          return ipc().invoke('liveStreamToggle', []);
+          return ipc()
+            .invoke('liveStreamToggle', [])
+            .then((after) => {
+              const a = after as
+                | { status?: string; error?: string }
+                | undefined;
+              if (a?.status === 'error') notify?.('Could not go live', a.error);
+            });
         })
         .catch(() => notify?.('Could not start the stream'));
     },

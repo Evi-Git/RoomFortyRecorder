@@ -2244,8 +2244,9 @@ export const scenes = [
       await openPalette(t);
       await t.page.waitForTimeout(800);
       const dialog = t.page.getByRole('dialog', { name: 'Search or jump to' });
-      for (const name of ['Dashboard', 'Top logs', 'Admin']) {
-        if (await dialog.getByRole('option', { name, exact: true }).count()) throw new Error(`${name} is offered`);
+      for (const name of ['Dashboard', 'Logs', 'Top logs', 'Admin']) {
+        if (await dialog.getByRole('option').filter({ hasText: new RegExp(`^${name}`) }).count())
+          throw new Error(`${name} is offered`);
       }
       const box = t.page.getByRole('combobox', { name: 'Search or jump to' });
       await box.fill('kith');
@@ -2322,6 +2323,32 @@ export const scenes = [
     },
   },
   {
+    name: 'palette-keys-stay',
+    shows: 'Raids: arrows and Ctrl+A typed in the palette do not move the recording selection behind it',
+    steps: async (t) => {
+      const row = t.page.locator('tbody tr').first();
+      await row.click();
+      const selected = () =>
+        t.page.locator('tbody tr[aria-selected="true"], tbody tr[data-state="selected"]').evaluateAll((r) => r.map((x) => x.textContent));
+      const before = JSON.stringify(await selected());
+      await openPalette(t);
+      await t.page.keyboard.type('ab');
+      await t.page.keyboard.press('ArrowDown');
+      await t.page.keyboard.press('ArrowDown');
+      await t.page.keyboard.press('Control+a');
+      const typed = await t.page.evaluate(() => {
+        const i = document.activeElement;
+        return { s: i.selectionStart, e: i.selectionEnd, n: i.value.length };
+      });
+      if (typed.s !== 0 || typed.e !== typed.n || typed.n === 0) throw new Error(`Ctrl+A did not select the text: ${JSON.stringify(typed)}`);
+      await t.page.keyboard.press('Escape');
+      await t.page.waitForTimeout(300);
+      const after = JSON.stringify(await selected());
+      if (before === '[]') throw new Error('no recording was selected to begin with');
+      if (before !== after) throw new Error(`selection moved: ${before} -> ${after}`);
+    },
+  },
+  {
     name: 'palette-small',
     shows: 'The palette at 1024x640 with a query',
     viewport: smallest,
@@ -2334,8 +2361,8 @@ export const scenes = [
 ];
 
 // --- wave 1b: palette (helper for the scenes above; used at run time only) ---
-const openPalette = async (t) => {
+async function openPalette(t) {
   await t.page.keyboard.press('Control+k');
   await t.page.getByRole('combobox', { name: 'Search or jump to' }).waitFor({ timeout: 10000 });
   await t.settle(300);
-};
+}

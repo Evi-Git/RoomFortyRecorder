@@ -102,7 +102,10 @@ export const usePullList = (showResets: boolean) => {
       showResets,
     );
     openedRef.current = plan.opened;
-    setPicked([plan.night]);
+    // The newest night keeps following new raid nights (picked = null).
+    setPicked(
+      nightList[0] && plan.night === nightList[0].night ? null : [plan.night],
+    );
     setSelectedId(plan.selectedId);
   };
 

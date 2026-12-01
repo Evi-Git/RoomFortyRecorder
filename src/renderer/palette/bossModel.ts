@@ -13,6 +13,7 @@ export type PalettePull = {
   id: string;
   encounterId: number;
   night: string;
+  difficultyId?: number;
   startedAt?: number | null;
   createdAt?: number;
   duration?: number | null;
@@ -63,14 +64,22 @@ export const buildBosses = (
     );
     const heroicOnly = modes.has('Heroic') && !modes.has('Mythic');
     const night = seen[0]?.night;
-    const last = pulls
+    const wanted = heroicOnly ? 'Heroic' : 'Mythic';
+    const onNight = pulls
       .filter(
         (p) =>
           p.encounterId === boss.encounterId &&
           p.night === night &&
           !isReset(p),
       )
-      .sort((a, b) => when(b) - when(a))[0];
+      .sort((a, b) => when(b) - when(a));
+    // The newest pull at the difficulty Top logs opens at (else any).
+    const last =
+      onNight.find(
+        (p) =>
+          p.difficultyId !== undefined &&
+          difficultyName(p.difficultyId) === wanted,
+      ) ?? onNight[0];
     return {
       encounterId: boss.encounterId,
       name: boss.name,

@@ -23,7 +23,8 @@ import {
   usePaletteOpen,
 } from '../nav/paletteOpen';
 import { cn } from '../components/utils';
-import { loadBosses } from './bossData';
+import { subscribeLive } from '../liveEvents';
+import { forgetBosses, loadBosses } from './bossData';
 import type { BossEntry } from './bossModel';
 import { buildItems, flatten, pushRecent, ResultItem, search } from './items';
 import { matchItem, Range } from './match';
@@ -61,7 +62,8 @@ const PaletteDialog = () => {
   );
   const [bosses, setBosses] = React.useState<BossEntry[]>([]);
   const [query, setQuery] = React.useState('');
-  const [active, setActive] = React.useState(0);
+  // The highlighted item by id, so rows shifting (bosses arriving) don't move it.
+  const [activeId, setActiveId] = React.useState<string | null>(null);
   const [recent, setRecent] = React.useState(() =>
     local.getJson<string[]>(PREF.paletteRecent, [], isStringArray),
   );
@@ -105,7 +107,8 @@ const PaletteDialog = () => {
       ),
     [groups],
   );
-  const current = Math.min(active, Math.max(rows.length - 1, 0));
+  const found = rows.findIndex((r) => r.item.id === activeId);
+  const current = found < 0 ? 0 : found;
   const optionId = (i: number) => `${baseId}-opt-${i}`;
 
   React.useEffect(() => {
@@ -127,11 +130,21 @@ const PaletteDialog = () => {
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
+    // Keys the palette uses stay here: the page under it has its own
+    // document-level key handlers (the recordings table).
+    const mine =
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'Enter' ||
+      event.key === 'Tab' ||
+      (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey));
+    if (mine) event.stopPropagation();
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (!rows.length) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActive((current + step + rows.length) % rows.length);
+      setActiveId(rows[(current + step + rows.length) % rows.length].item.id);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       open(rows[current], event.ctrlKey || event.metaKey);
@@ -173,7 +186,7 @@ const PaletteDialog = () => {
               type="text"
               role="combobox"
               aria-label="Search or jump to"
-              aria-expanded
+              aria-expanded={rows.length > 0}
               aria-controls={listId}
               aria-autocomplete="list"
               aria-activedescendant={
@@ -185,7 +198,7 @@ const PaletteDialog = () => {
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
-                setActive(0);
+                setActiveId(null);
               }}
               onKeyDown={onKeyDown}
               className="h-10 min-w-0 flex-1 border-0 bg-transparent text-base text-foreground-lighter outline-none placeholder:text-foreground"
@@ -229,7 +242,9 @@ const PaletteDialog = () => {
                         role="option"
                         aria-selected={selected}
                         onMouseDown={(event) => event.preventDefault()}
-                        onMouseMove={() => i !== current && setActive(i)}
+                        onMouseMove={() =>
+                          i !== current && setActiveId(row.item.id)
+                        }
                         onClick={(event) =>
                           open(row, event.ctrlKey || event.metaKey)
                         }
@@ -304,8 +319,9 @@ const CommandPalette = () => {
   // a page's own key handler can't swallow it. Nothing else is taken here.
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // By key position, so non-Latin layouts work too.
       if (
-        event.key.toLowerCase() !== 'k' ||
+        event.code !== 'KeyK' ||
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
         event.shiftKey
@@ -313,10 +329,18 @@ const CommandPalette = () => {
         return;
       event.preventDefault();
       event.stopPropagation();
+      if (event.repeat) return;
       togglePalette();
     };
+    // The boss list is stale after a sign-out or a permissions change.
+    const unsubscribe = subscribeLive(({ event }) => {
+      if (event === 'signedOut' || event === 'permissions') forgetBosses();
+    });
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      unsubscribe();
+    };
   }, []);
 
   return open ? <PaletteDialog /> : null;

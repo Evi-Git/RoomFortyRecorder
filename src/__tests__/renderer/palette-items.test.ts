@@ -108,6 +108,28 @@ describe('buildBosses', () => {
     expect(bosses[1].pullId).toBeUndefined();
   });
 
+  it('the last pull prefers the difficulty Top logs opens at', () => {
+    const mixed = buildBosses(season, nights, [
+      {
+        id: 'm',
+        encounterId: 1,
+        night: '2026-11-27',
+        difficultyId: 16,
+        startedAt: 100,
+        duration: 200,
+      },
+      {
+        id: 'n',
+        encounterId: 1,
+        night: '2026-11-27',
+        difficultyId: 14,
+        startedAt: 900,
+        duration: 200,
+      },
+    ]);
+    expect(mixed[0].pullId).toBe('m');
+  });
+
   it('works without a season list (older server)', () => {
     expect(buildBosses([], nights, []).map((b) => b.name)).toEqual([
       "Kith'ix",
