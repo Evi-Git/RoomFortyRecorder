@@ -8,6 +8,7 @@ import { setConfigValue } from './useSettings';
 import { useRecordingWatch } from './Meters';
 import { setLogsTarget } from './logs/openTarget';
 import { TabsContext } from './tabs/tabs';
+import { usePageTarget } from './nav/targets';
 import { useShowResets } from './resets';
 import { PageHeader, UnderlineTabs } from './components/PageHeader/PageHeader';
 import { ErrorState } from './components/States/States';
@@ -67,6 +68,7 @@ const PullDeskPage = (props: IProps) => {
     error,
     loading,
     setPicked,
+    showTarget,
     nightList,
     shownNights,
     openedRef,
@@ -125,6 +127,18 @@ const PullDeskPage = (props: IProps) => {
   } = usePullReport(selectedId, summaryKey);
   // Flags from Watch live (last 30 days) and whether you're an officer.
   const { flags, officer } = useCoachInfo(listTick);
+
+  // Ctrl+K and Home open the Dashboard at a night, and a pull on it.
+  usePageTarget(Pages.PullDesk, (target) => {
+    showTarget(target);
+    // Whatever the saved difficulty filter says, the pull must be listed.
+    setDifficulty('All');
+    setExpandedDeath(null);
+    setOpenGroups([]);
+    setReportError('');
+    setTab('report');
+    changeView('pulls');
+  });
 
   /** This raider's recording of the selected pull, if we have it. */
   const findVideo = (name?: string) =>

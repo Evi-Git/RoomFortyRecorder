@@ -230,7 +230,7 @@ export const scenes = [
   // ---- Shell ---------------------------------------------------------------
   {
     name: 'sidebar-expanded',
-    shows: 'Start-up view: sidebar expanded, Raids list, recorder waiting for WoW',
+    shows: 'Start-up view: the app opens on Home, sidebar expanded with Home current, recorder waiting for WoW',
     steps: async (t) => t.text('Raids'),
   },
   {
@@ -1283,6 +1283,7 @@ export const scenes = [
       await t.page.keyboard.press('Escape');
       await t.page.getByRole('dialog').waitFor({ state: 'hidden' });
       await t.settle(400);
+      await t.page.waitForTimeout(200);
       const back = await t.page.evaluate(() => document.activeElement?.tagName);
       if (back !== 'TR') throw new Error(`Focus after Escape: ${back}`);
     },
@@ -2184,4 +2185,380 @@ export const scenes = [
       await t.settle(500);
     },
   },
+
+  // --- wave 1b: home ---
+  ...(() => {
+    // Until the sidebar's start page change lands the app opens on the
+    // recordings: set the page the window "was on" and reload.
+    const openHome = async (t) => {
+      await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+      await t.page.reload();
+      await t.page.getByRole('main', { name: 'Home' }).waitFor({ timeout: 20000 });
+      await t.text('Last raid night');
+      await t.settle(600);
+    };
+    const as = { config: { cloudDiscordName: 'Puzzlebox' } };
+    const health = (server) => ({ ok: true, data: { server, app: '1.9.178' } });
+    const raider = {
+      ok: true,
+      data: { owner: false, viewAs: null, roles: ['raider'], can: { analysisView: false, liveWatch: true } },
+    };
+    return [
+      {
+        name: 'home',
+        shows: 'Home at 1440x900: header, chips, cards (seeded nights)',
+        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.178') } },
+        steps: async (t) => {
+          await t.emit('updateRecStatus', 3, '');
+          await openHome(t);
+        },
+      },
+      {
+        name: 'home-dashboard',
+        shows: 'The Dashboard (Pulls tab) after Home: same night, to compare its pull count with the Last raid night card',
+        continue: true,
+        steps: async (t) => {
+          await t.nav('Dashboard');
+          await t.settle(800);
+        },
+      },
+      {
+        name: 'home-small',
+        shows: 'Home at 1024x640',
+        viewport: smallest,
+        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.178') } },
+        steps: async (t) => {
+          await t.emit('updateRecStatus', 3, '');
+          await openHome(t);
+        },
+      },
+      {
+        name: 'home-raider',
+        shows: 'Home for someone without Dashboard access: no night or boss cards',
+        init: { ...as, answers: { 'pullDesk:permissionsMe': raider, 'pullDesk:serverHealth': health('1.9.178') } },
+        steps: async (t) => {
+          await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+          await t.page.reload();
+          await t.text('Recordings');
+          await t.settle(600);
+        },
+      },
+      {
+        name: 'home-attention',
+        shows: 'Home with the guild server behind and the recorder not ready',
+        init: { ...as, answers: { 'pullDesk:serverHealth': health('1.9.120') } },
+        steps: async (t) => {
+          await openHome(t);
+          await t.emit('updateRecStatus', 2, 'Retail log path is not a folder: D:\\World of Warcraft\\_retail_\\Logs');
+          await t.text('Not ready');
+          await t.text('needs an update');
+        },
+      },
+      {
+        name: 'home-empty',
+        shows: 'Home for a fresh guild: no raid nights',
+        init: {
+          ...as,
+          answers: {
+            'pullDesk:nights': { ok: true, data: { nights: [] } },
+            'pullDesk:list': { ok: true, data: { pulls: [] } },
+            'pullDesk:serverHealth': health('1.9.178'),
+          },
+        },
+        steps: async (t) => {
+          await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+          await t.page.reload();
+          await t.text('No raid nights yet');
+          await t.settle(600);
+        },
+      },
+      {
+        name: 'home-old-server',
+        shows: 'Home on an old guild server: the characters card is hidden',
+        init: {
+          ...as,
+          answers: {
+            // What main says for a real 1.9.158-1.9.177 server's 404 Unknown API route.
+            'pullDesk:members': { ok: false, error: 'The pull desk is not set up on the guild server yet.' },
+            'pullDesk:serverHealth': health('1.9.170'),
+          },
+        },
+        steps: async (t) => {
+          await openHome(t);
+        },
+      },
+    ];
+  })(),
+
+  // --- wave 1b: palette ---
+  {
+    name: 'palette-open',
+    shows: 'Ctrl+K on the page: empty query lists recently opened items, then the pages',
+    steps: async (t) => {
+      await t.page.evaluate(() =>
+        localStorage.setItem('rf-palette-recent', JSON.stringify(['page:logs', 'settings:game', 'page:toplogs'])),
+      );
+      await openPalette(t);
+      await t.text('Recently opened');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-kith',
+    shows: "Ctrl+K, type 'kith': the boss's pulls, top logs and last pull, matched text in brass",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('kith');
+      await t.text("top logs");
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-settings',
+    shows: "'combat log': Settings > Game, with the matching keyword shown",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('combat log');
+      await t.text('Settings › Game');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-none',
+    shows: "'zzz': the no-matches message",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('zzz');
+      await t.text('No matches for');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-raider',
+    shows: 'A raider without analysisView: no Dashboard, Logs, Top logs or bosses in the palette',
+    init: {
+      answers: {
+        'pullDesk:permissionsMe': {
+          ok: true,
+          data: { owner: false, viewAs: null, roles: [], can: { analysisView: false } },
+        },
+      },
+    },
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.waitForTimeout(800);
+      const dialog = t.page.getByRole('dialog', { name: 'Search or jump to' });
+      for (const name of ['Dashboard', 'Logs', 'Top logs', 'Admin']) {
+        if (await dialog.getByRole('option').filter({ hasText: new RegExp(`^${name}`) }).count())
+          throw new Error(`${name} is offered`);
+      }
+      const box = t.page.getByRole('combobox', { name: 'Search or jump to' });
+      await box.fill('kith');
+      await t.text('No matches for');
+      await box.fill('');
+      await t.text('Pages');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-target-toplogs',
+    shows: "Keyboard path: Ctrl+K, 'kith', ArrowDown, Enter on the boss's top logs: Top logs opens at that boss",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('kith');
+      await t.text('top logs');
+      await t.page.keyboard.press('ArrowDown');
+      const picked = await t.page.getByRole('option', { selected: true }).first().innerText();
+      if (!/top logs/i.test(picked)) throw new Error(`ArrowDown landed on: ${picked}`);
+      await t.page.keyboard.press('Enter');
+      await t.page.getByRole('option', { name: "Kith'ix", selected: true }).waitFor({ timeout: 20000 });
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'palette-target-dashboard',
+    shows: "'kith pull' Enter: the Dashboard at the night of the boss's newest pull, that pull selected",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('kith pull');
+      await t.text('Dashboard ·');
+      await t.page.keyboard.press('Enter');
+      await t.text("Kith'ix", { exact: false });
+      await t.settle(1500);
+    },
+  },
+  {
+    name: 'palette-target-settings',
+    shows: "'combat' Enter: Settings opens on the Game tab",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('combat');
+      await t.text('Settings › Game');
+      await t.page.keyboard.press('Enter');
+      await t.page.getByRole('tab', { name: 'Game', selected: true }).waitFor({ timeout: 20000 });
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'palette-newtab',
+    shows: "Ctrl+Enter on 'clips': opens in a new tab (tab strip shows two tabs)",
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('clips');
+      await t.page.keyboard.press('Control+Enter');
+      await t.page.getByRole('dialog', { name: 'Search or jump to' }).waitFor({ state: 'hidden', timeout: 5000 });
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'palette-escape',
+    shows: 'Esc closes the palette and focus goes back to the button that had it',
+    steps: async (t) => {
+      const raids = t.page.locator('[data-sidebar]').first().getByRole('button', { name: /^Raids/ }).first();
+      await raids.focus();
+      const before = await t.page.evaluate(() => document.activeElement?.textContent ?? '');
+      if (!/^Raids/.test(before)) throw new Error(`could not focus Raids: ${before.slice(0, 40)}`);
+      await openPalette(t);
+      await t.page.keyboard.press('Escape');
+      await t.page.getByRole('dialog', { name: 'Search or jump to' }).waitFor({ state: 'hidden', timeout: 5000 });
+      const back = await t.page.evaluate(() => document.activeElement?.textContent ?? '');
+      if (!/^Raids/.test(back)) throw new Error(`focus went to: ${back.slice(0, 40)}`);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'palette-keys-stay',
+    shows: 'Raids: arrows and Ctrl+A typed in the palette do not move the recording selection behind it',
+    steps: async (t) => {
+      await t.nav('Raids');
+      await t.settle(500);
+      const row = t.page.locator('tbody tr').first();
+      await row.click();
+      const selected = () =>
+        t.page.locator('tbody tr[aria-selected="true"], tbody tr[data-state="selected"]').evaluateAll((r) => r.map((x) => x.textContent));
+      const before = JSON.stringify(await selected());
+      await openPalette(t);
+      await t.page.keyboard.type('ab');
+      await t.page.keyboard.press('ArrowDown');
+      await t.page.keyboard.press('ArrowDown');
+      await t.page.keyboard.press('Control+a');
+      const typed = await t.page.evaluate(() => {
+        const i = document.activeElement;
+        return { s: i.selectionStart, e: i.selectionEnd, n: i.value.length };
+      });
+      if (typed.s !== 0 || typed.e !== typed.n || typed.n === 0) throw new Error(`Ctrl+A did not select the text: ${JSON.stringify(typed)}`);
+      await t.page.keyboard.press('Escape');
+      await t.page.waitForTimeout(300);
+      const after = JSON.stringify(await selected());
+      if (before === '[]') throw new Error('no recording was selected to begin with');
+      if (before !== after) throw new Error(`selection moved: ${before} -> ${after}`);
+    },
+  },
+  {
+    name: 'palette-small',
+    shows: 'The palette at 1024x640 with a query',
+    viewport: smallest,
+    steps: async (t) => {
+      await openPalette(t);
+      await t.page.keyboard.type('l');
+      await t.settle(500);
+    },
+  },
+
+  // --- wave 1b: sidebar ---
+  {
+    name: 'sidebar-a-full',
+    shows:
+      'Layout A sidebar at 1440x900: search box, Home, Review/Media groups, Raids current (a static page, so the shot is repeatable), Dashboard "2 new" (the badge hides while the Dashboard itself is open), status card, Go live and icon row pinned at the bottom',
+    init: {
+      answers: {
+        'pullDesk:list': {
+          ok: true,
+          data: { pulls: [{ id: 'n1', createdAt: 4102444800000 }, { id: 'n2', createdAt: 4102444800000 }] },
+        },
+      },
+    },
+    steps: async (t) => {
+      await t.page.evaluate(() => localStorage.setItem('rf-dashboard-seen', '1000'));
+      await t.emit('updateRecStatus', 3, '');
+      await t.emit('pullDeskUpdated');
+      await t.text('2 new');
+      await t.nav('Raids');
+      await t.text("Ula'tek");
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'sidebar-a-small',
+    shows: 'Layout A sidebar at 1024x640 unfolded: the list scrolls (scrolled to the end) between the search box and the pinned bottom block',
+    viewport: smallest,
+    steps: async (t) => {
+      await t.page.locator('svg.lucide-panel-left-open').locator('xpath=..').click();
+      await t.settle();
+      await t.page.evaluate(() => {
+        const vp = document.querySelector('[data-sidebar] [data-radix-scroll-area-viewport]');
+        if (vp) vp.scrollTop = vp.scrollHeight;
+      });
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'sidebar-a-rail',
+    shows: 'Layout A folded rail: search icon, Home, group dividers, a brass dot on Dashboard and a green one on Watch live, icon column',
+    init: {
+      answers: {
+        'pullDesk:list': {
+          ok: true,
+          data: { pulls: [{ id: 'n1', createdAt: 4102444800000 }] },
+        },
+      },
+    },
+    steps: async (t) => {
+      await t.page.evaluate(() => localStorage.setItem('rf-dashboard-seen', '1000'));
+      await t.page.locator('svg.lucide-panel-left-close').locator('xpath=..').click();
+      await t.emit('pullDeskUpdated');
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'sidebar-a-raider',
+    shows: 'A member without analysisView: no Review group; Home and Media only',
+    init: {
+      answers: {
+        'pullDesk:permissionsMe': {
+          ok: true,
+          data: { owner: false, viewAs: null, roles: ['raider'], can: { analysisView: false, liveWatch: true } },
+        },
+      },
+    },
+    steps: async (t) => {
+      await t.gone('Top logs');
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'sidebar-a-status-hover',
+    shows: 'Layout A: the status card hover opens to the right, bottom-aligned, not off-screen',
+    steps: async (t) => {
+      await t.emit('updateRecStatus', 3, '');
+      await t.settle(500);
+      await t.page.locator('[data-status="recorder"]').hover();
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'sidebar-a-folded-groups',
+    shows: 'Layout A: the Review group folded (chevron), Media still open',
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: 'Review', exact: true }).click();
+      await t.settle(500);
+    },
+  },
 ];
+
+// --- wave 1b: palette (helper for the scenes above; used at run time only) ---
+async function openPalette(t) {
+  await t.page.keyboard.press('Control+k');
+  await t.page.getByRole('combobox', { name: 'Search or jump to' }).waitFor({ timeout: 10000 });
+  await t.settle(300);
+}

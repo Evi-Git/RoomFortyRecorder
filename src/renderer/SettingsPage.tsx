@@ -2,6 +2,7 @@ import React, { Dispatch, SetStateAction, useState } from 'react';
 import {
   CombatLoggingStatus,
   AppState,
+  Pages,
   RecStatus,
   RendererVideo,
 } from 'main/types';
@@ -17,6 +18,7 @@ import LocaleSettings from './LocaleSettings';
 import WindowsSettings from './WindowsSettings';
 import { Phrase } from 'localisation/phrases';
 import ManualSettings from './ManualSettings';
+import { usePageTarget } from './nav/targets';
 
 interface IProps {
   recorderStatus: RecStatus;
@@ -42,6 +44,8 @@ const SettingsPage: React.FC<IProps> = (props: IProps) => {
   } = props;
   const { language } = appState;
   const [tab, setTab] = useState<SettingsTab>('application');
+  // Ctrl+K and Home can open a section directly (nav/targets.ts).
+  usePageTarget(Pages.Settings, (target) => setTab(target.tab));
 
   return (
     <div className="w-full h-full bg-background-higher pt-[32px]">

@@ -51,6 +51,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import KillVideoProgress from './KillVideoProgress';
 import { MAX_TABS, TabContext, TabsContext, useTabs } from './tabs/tabs';
 import TabStrip from './tabs/TabStrip';
+import { GoToContext, makeGoTo } from './nav/goTo';
+import CommandPalette from './palette/CommandPalette';
 import ServerVersionNotice from './ServerVersionNotice';
 
 // One stable context value per tab and visibility.
@@ -70,12 +72,12 @@ const queryClient = new QueryClient();
 
 // [RoomFortyRecorder] The page the window was on, so a reload (Ctrl+R)
 // comes back to it. sessionStorage lasts for this window only: a fresh
-// start still opens on the recordings.
+// start opens on Home.
 const savedPage = () => {
   const name = session.getString(PREF.page, '');
   const page = name ? Pages[name as keyof typeof Pages] : undefined;
   // Instant replay needs state that doesn't survive a reload.
-  return page === undefined || page === Pages.InstantReplay ? Pages.None : page;
+  return page === undefined || page === Pages.InstantReplay ? Pages.Home : page;
 };
 
 const RoomFortyToolkit = () => {
@@ -222,6 +224,26 @@ const RoomFortyToolkit = () => {
 
   // Used to remember the player height when switching categories.
   const playerHeightRef = useRef(500);
+
+  // [RoomFortyRecorder] One way to open a page (sidebar, Home, Ctrl+K):
+  // nav/goTo.ts.
+  const goTo = useMemo(
+    () =>
+      makeGoTo({
+        tabs: tabSet.api,
+        page: appState.page,
+        setAppState,
+        persistentProgressRef,
+        setInstantReplayState,
+      }),
+    [
+      tabSet.api,
+      appState.page,
+      setAppState,
+      persistentProgressRef,
+      setInstantReplayState,
+    ],
+  );
 
   const updateRecStatus = (status: unknown, err: unknown) => {
     setRecorderStatus(status as RecStatus);
@@ -683,68 +705,73 @@ const RoomFortyToolkit = () => {
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             <RendererTitleBar />
-            <div className="flex flex-row items-center h-full w-full font-sans">
-              <TabsContext.Provider value={tabSet.api}>
-                <SideMenu
-                  recorderStatus={recorderStatus}
-                  videoCounters={videoCounters}
-                  appState={appState}
-                  setAppState={setAppState}
-                  persistentProgressRef={persistentProgressRef}
-                  error={error}
-                  micStatus={micStatus}
-                  errorReports={errorReports}
-                  savingStatus={savingStatus}
-                  config={config}
-                  setConfig={setConfig}
-                  updateAvailable={updateAvailable}
-                  recorderCategory={activityStatus?.category}
-                  activityStatus={activityStatus}
-                  combatLoggingStatus={combatLoggingStatus}
-                  setPreviewEnabled={setPreviewEnabled}
-                  instantReplayState={instantReplayState}
-                  setInstantReplayState={setInstantReplayState}
-                />
-              </TabsContext.Provider>
-              <TabsContext.Provider value={tabSet.api}>
-                <div className="relative flex-1 min-w-0 h-full">
-                  <TabStrip tabs={tabSet.api} />
-                  {tabSet.api.tabs.map((tab) => {
-                    const active = tab.id === tabSet.api.activeId;
-                    return (
-                      <div
-                        key={tab.id}
-                        className="absolute inset-0 flex flex-row"
-                        style={{ display: active ? 'flex' : 'none' }}
-                      >
-                        <TabContext.Provider
-                          value={tabContextFor(tab.id, active)}
+            <GoToContext.Provider value={goTo}>
+              <div className="flex flex-row items-center h-full w-full font-sans">
+                <TabsContext.Provider value={tabSet.api}>
+                  <SideMenu
+                    recorderStatus={recorderStatus}
+                    videoCounters={videoCounters}
+                    appState={appState}
+                    setAppState={setAppState}
+                    persistentProgressRef={persistentProgressRef}
+                    error={error}
+                    micStatus={micStatus}
+                    errorReports={errorReports}
+                    savingStatus={savingStatus}
+                    config={config}
+                    setConfig={setConfig}
+                    updateAvailable={updateAvailable}
+                    recorderCategory={activityStatus?.category}
+                    activityStatus={activityStatus}
+                    combatLoggingStatus={combatLoggingStatus}
+                    setPreviewEnabled={setPreviewEnabled}
+                    instantReplayState={instantReplayState}
+                    setInstantReplayState={setInstantReplayState}
+                  />
+                </TabsContext.Provider>
+                <TabsContext.Provider value={tabSet.api}>
+                  <div className="relative flex-1 min-w-0 h-full">
+                    <TabStrip tabs={tabSet.api} />
+                    {tabSet.api.tabs.map((tab) => {
+                      const active = tab.id === tabSet.api.activeId;
+                      return (
+                        <div
+                          key={tab.id}
+                          className="absolute inset-0 flex flex-row"
+                          style={{ display: active ? 'flex' : 'none' }}
                         >
-                          <Layout
-                            recorderStatus={recorderStatus}
-                            videoState={videoState}
-                            setVideoState={setVideoState}
-                            appState={tabSet.appStateFor(tab)}
-                            setAppState={tabSet.setterFor(tab.id)}
-                            persistentProgressRef={tab.progress}
-                            playerHeightRef={playerHeightRef}
-                            config={config}
-                            setConfig={setConfig}
-                            combatLoggingStatus={combatLoggingStatus}
-                            previewEnabled={previewEnabled}
-                            setPreviewEnabled={setPreviewEnabled}
-                            instantReplayState={instantReplayState}
-                            setInstantReplayState={setInstantReplayState}
-                            active={active}
-                            revision={tab.rev}
-                          />
-                        </TabContext.Provider>
-                      </div>
-                    );
-                  })}
-                </div>
-              </TabsContext.Provider>
-            </div>
+                          <TabContext.Provider
+                            value={tabContextFor(tab.id, active)}
+                          >
+                            <Layout
+                              recorderStatus={recorderStatus}
+                              videoState={videoState}
+                              setVideoState={setVideoState}
+                              appState={tabSet.appStateFor(tab)}
+                              setAppState={tabSet.setterFor(tab.id)}
+                              persistentProgressRef={tab.progress}
+                              playerHeightRef={playerHeightRef}
+                              config={config}
+                              setConfig={setConfig}
+                              combatLoggingStatus={combatLoggingStatus}
+                              previewEnabled={previewEnabled}
+                              setPreviewEnabled={setPreviewEnabled}
+                              instantReplayState={instantReplayState}
+                              setInstantReplayState={setInstantReplayState}
+                              active={active}
+                              revision={tab.rev}
+                              recorderError={error}
+                              updateAvailable={updateAvailable}
+                            />
+                          </TabContext.Provider>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </TabsContext.Provider>
+              </div>
+              <CommandPalette />
+            </GoToContext.Provider>
             <ServerVersionNotice />
           </TooltipProvider>
         </QueryClientProvider>

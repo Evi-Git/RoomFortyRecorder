@@ -370,6 +370,9 @@ enum Pages {
   'Admin',
   'Logs',
   'TopLogs',
+  // [RoomFortyRecorder] Home ("Your week"). Appended: the enum's numbers
+  // must not shift (pages are saved by name, but keep it safe).
+  'Home',
 }
 
 /**

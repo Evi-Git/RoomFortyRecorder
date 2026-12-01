@@ -6,10 +6,12 @@
  * Ctrl+1–9 jump.
  */
 import React from 'react';
+import { isPaletteOpen } from '../nav/paletteOpen';
 import {
   Castle,
   Clapperboard,
   HardHat,
+  Home,
   LayoutDashboard,
   Plus,
   Radio,
@@ -48,6 +50,8 @@ const tabIcon = (tab: Tab) => {
       return <Wrench size={ICON} />;
     case Pages.Admin:
       return <ShieldCheck size={ICON} />;
+    case Pages.Home:
+      return <Home size={ICON} />;
     default:
       switch (tab.nav.category) {
         case VideoCategory.MythicPlus:
@@ -77,6 +81,15 @@ const TabStrip = ({ tabs }: { tabs: TabsApi }) => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey) return;
       const t = latest.current;
+      // [RoomFortyRecorder] While the Ctrl+K palette is open the tab keys do
+      // nothing (they'd close or switch the tab behind it).
+      if (isPaletteOpen()) {
+        if (e.key === 'Tab' || /^[tw1-9]$/i.test(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
       if (e.key === 'Tab') {
         t.cycle(e.shiftKey ? -1 : 1);
       } else if (e.key.toLowerCase() === 't' && !e.shiftKey) {

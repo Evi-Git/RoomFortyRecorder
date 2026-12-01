@@ -274,6 +274,12 @@ export const PREF = {
     'local',
     'Send to coach: last Discord channel id.',
   ),
+  // Wave 1b: Ctrl+K palette (palette/CommandPalette.tsx)
+  paletteRecent: def(
+    'rf-palette-recent',
+    'local',
+    'Ctrl+K palette: JSON list of up to 8 recently opened item ids, newest first.',
+  ),
 };
 
 /** Every key and family above, for the docs and the tests. */

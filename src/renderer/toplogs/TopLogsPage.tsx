@@ -6,7 +6,7 @@
 import { isPlainObject, local, PREF } from '../prefs';
 import { dateTime, shortDate, timeOfDay } from 'renderer/clock';
 import React, { Dispatch, RefObject, SetStateAction } from 'react';
-import { AppState, RendererVideo } from 'main/types';
+import { AppState, Pages, RendererVideo } from 'main/types';
 import { useRecordingWatch, WatchContext } from '../Meters';
 import {
   ArrowDown,
@@ -26,6 +26,7 @@ import SpellIcon from '../logs/SpellIcon';
 import { classColor } from '../logs/format';
 import { compact, formatDuration } from '../format';
 import { useTabTitle } from '../tabs/tabs';
+import { usePageTarget } from '../nav/targets';
 import { FOCUS_RING } from '../a11y';
 import { ErrorState } from '../components/States/States';
 import TimeTrial from './TimeTrial';
@@ -786,6 +787,14 @@ const TopLogsPage = ({
     setRace(null);
     setChoice({ ...choice, ...patch });
   };
+  // Ctrl+K, Home and the Dashboard can open a boss (nav/targets.ts): the same
+  // as picking it here, keeping the spec and region.
+  usePageTarget(Pages.TopLogs, (target) =>
+    set({
+      encounterId: target.encounterId,
+      ...(target.difficultyId ? { difficultyId: target.difficultyId } : {}),
+    }),
+  );
 
   return (
     <WatchContext.Provider value={watcher}>
