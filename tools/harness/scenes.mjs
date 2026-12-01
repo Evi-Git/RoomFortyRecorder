@@ -230,7 +230,7 @@ export const scenes = [
   // ---- Shell ---------------------------------------------------------------
   {
     name: 'sidebar-expanded',
-    shows: 'Start-up view: sidebar expanded, Raids list, recorder waiting for WoW',
+    shows: 'Start-up view: the app opens on Home (placeholder), sidebar expanded with Home current, recorder waiting for WoW',
     steps: async (t) => t.text('Raids'),
   },
   {
@@ -2181,6 +2181,95 @@ export const scenes = [
       await t.nav('Dashboard');
       await t.click('Night summary');
       await t.page.getByText('Avoidable damage', { exact: true }).first().scrollIntoViewIfNeeded({ timeout: 20000 });
+      await t.settle(500);
+    },
+  },
+
+  // --- wave 1b: sidebar ---
+  {
+    name: 'sidebar-a-full',
+    shows:
+      'Layout A sidebar at 1440x900: search box, Home, Review/Media groups, Logs current, Dashboard "2 new" (the badge hides while the Dashboard itself is open), status card, Go live and icon row pinned at the bottom',
+    init: {
+      answers: {
+        'pullDesk:list': {
+          ok: true,
+          data: { pulls: [{ id: 'n1', createdAt: 4102444800000 }, { id: 'n2', createdAt: 4102444800000 }] },
+        },
+      },
+    },
+    steps: async (t) => {
+      await t.page.evaluate(() => localStorage.setItem('rf-dashboard-seen', '1000'));
+      await t.emit('updateRecStatus', 3, '');
+      await t.emit('pullDeskUpdated');
+      await t.text('2 new');
+      await t.nav('Logs');
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'sidebar-a-small',
+    shows: 'Layout A sidebar at 1024x640 unfolded: the list scrolls (scrolled to the end) between the search box and the pinned bottom block',
+    viewport: smallest,
+    steps: async (t) => {
+      await t.page.locator('svg.lucide-panel-left-open').locator('xpath=..').click();
+      await t.settle();
+      await t.page.evaluate(() => {
+        const vp = document.querySelector('[data-sidebar] [data-radix-scroll-area-viewport]');
+        if (vp) vp.scrollTop = vp.scrollHeight;
+      });
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'sidebar-a-rail',
+    shows: 'Layout A folded rail: search icon, Home, group dividers, a brass dot on Dashboard and a green one on Watch live, icon column',
+    init: {
+      answers: {
+        'pullDesk:list': {
+          ok: true,
+          data: { pulls: [{ id: 'n1', createdAt: 4102444800000 }] },
+        },
+      },
+    },
+    steps: async (t) => {
+      await t.page.evaluate(() => localStorage.setItem('rf-dashboard-seen', '1000'));
+      await t.page.locator('svg.lucide-panel-left-close').locator('xpath=..').click();
+      await t.emit('pullDeskUpdated');
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'sidebar-a-raider',
+    shows: 'A member without analysisView: no Review group; Home and Media only',
+    init: {
+      answers: {
+        'pullDesk:permissionsMe': {
+          ok: true,
+          data: { owner: false, viewAs: null, roles: ['raider'], can: { analysisView: false, liveWatch: true } },
+        },
+      },
+    },
+    steps: async (t) => {
+      await t.gone('Top logs');
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'sidebar-a-status-hover',
+    shows: 'Layout A: the status card hover opens to the right, bottom-aligned, not off-screen',
+    steps: async (t) => {
+      await t.emit('updateRecStatus', 3, '');
+      await t.settle(500);
+      await t.page.locator('[data-status="recorder"]').hover();
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'sidebar-a-folded-groups',
+    shows: 'Layout A: the Review group folded (chevron), Media still open',
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: 'Review', exact: true }).click();
       await t.settle(500);
     },
   },
