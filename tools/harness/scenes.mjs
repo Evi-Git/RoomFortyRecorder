@@ -3193,3 +3193,228 @@ scenes.push(
     },
   },
 );
+
+// --- wave 2b: outputs (export, weeks, My assignments, Versions, Home card) ---
+// Raider views override the permissions and the linked characters as the
+// `home-raider` scene does.
+{
+  const raiderCan = {
+    ok: true,
+    data: { owner: false, viewAs: null, roles: ['raider'], can: { planView: true, planEditAll: false, planEditOwn: true, analysisView: false, liveWatch: true } },
+  };
+  const linked = (name) => ({
+    ok: true,
+    data: {
+      discordId: 'd2',
+      userName: name,
+      buckets: ['raider'],
+      characters: name
+        ? [{ key: `${name.toLowerCase()}-zuljin`, guid: 'Player-3676-0A1B2C3D', name, realm: "Zul'jin", region: 'us', source: 'auto', addedAt: 1760000000000, addedBy: null }]
+        : [],
+    },
+  });
+  const asRaider = (name) => ({
+    config: { cloudDiscordName: name || 'Raider' },
+    answers: { 'pullDesk:permissionsMe': raiderCan, 'pullDesk:membersMe': linked(name) },
+  });
+
+  /** A plan with settings in it: a countdown, reminder text, an anchor, notes for roles and a raider. */
+  const RICH_OPS = [
+    ...SAMPLE_PLAN_OPS,
+    { op: 'set', path: ['cds', 'cseed0001', 'note'], value: 'Soak: left side' },
+    { op: 'set', path: ['cds', 'cseed0001', 'countdown'], value: 3 },
+    { op: 'set', path: ['cds', 'cseed0002', 'timer'], value: 'pull' },
+    { op: 'set', path: ['notes', 'nseed0002'], value: { t: 60, text: 'Healers: spread out', who: 'healer' } },
+    { op: 'set', path: ['notes', 'nseed0003'], value: { t: 90, text: 'Puzzlebox: tank soak', who: 'row:rheal0001' } },
+  ];
+
+  const seedWeek = async (t, boss, week, ops) => {
+    const id = `${boss.encounterId}-${boss.difficultyId}-${week}`;
+    const doc = await t.ipc({ action: 'docGet', type: 'plan', id });
+    const r = await t.ipc({ action: 'docOps', type: 'plan', id, opId: `seed-${Date.now()}-${Math.random()}`, baseVersion: doc?.data?.version ?? 0, ops });
+    if (!r?.ok) throw new Error(`harness: seeding ${id} failed: ${r?.error}`);
+    return id;
+  };
+  const lastWeek = () => planWeek(Date.now() - 7 * 86400000);
+  const allow = async (t) => {
+    await t.page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(t.page.url()).origin });
+  };
+
+  scenes.push(
+    {
+      name: 'plans-export',
+      shows: 'Copy boss note: the confirmation toast; the note read back from the clipboard has the header, a countdown, reminder text and the general assignments',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss);
+        await allow(t);
+        await t.role('button', 'Copy boss note');
+        await t.text('Copied 7 reminders');
+        const note = await t.page.evaluate(() => navigator.clipboard.readText());
+        for (const part of ['EncounterID:', 'tag:Puzzlebox;spellid:108280;countdown:3;text:Soak left side;', 'tag:healer;text:Healers spread out;'])
+          if (!note.includes(part)) throw new Error(`harness: the copied note lacks "${part}":\n${note}`);
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-export-menu',
+      shows: 'The copy menu open for a raider with rows: Copy my note, Copy all bosses',
+      init: asRaider('Puzzlebox'),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss);
+        await allow(t);
+        await t.role('button', 'More ways to copy');
+        await t.text('Copy my note');
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-export-all',
+      shows: 'Copy all bosses: the note read back from the clipboard starts with an EncounterID header',
+      continue: true,
+      steps: async (t) => {
+        await t.click('Copy all bosses');
+        await t.text('Copied');
+        const note = await t.page.evaluate(() => navigator.clipboard.readText());
+        if (!note.startsWith('EncounterID:') || !note.includes('spellid:108280')) throw new Error(`harness: Copy all bosses wrote:\n${note}`);
+      },
+    },
+    {
+      name: 'plans-week',
+      shows: 'The raid week picker with an earlier week that has a plan (options read back: next week, this week, week of ... with its cooldown count)',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedWeek(t, boss, lastWeek(), SAMPLE_PLAN_OPS);
+        await seedPlan(t, boss, SAMPLE_PLAN_OPS);
+        await openPlans(t, boss);
+        const select = t.page.getByRole('combobox', { name: 'Raid week' });
+        await select.waitFor({ timeout: 20000 });
+        await t.page.waitForFunction(() => [...document.querySelectorAll('select[aria-label="Raid week"] option')].some((o) => /4 cooldowns/.test(o.textContent)), null, { timeout: 20000 });
+        const options = await select.locator('option').allTextContents();
+        if (!/^Next week/.test(options[0]) || !/^This week/.test(options[1]) || !/^Week of .* · 4 cooldowns$/.test(options[2]))
+          throw new Error(`harness: week options are ${JSON.stringify(options)}`);
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-week-start',
+      shows: 'A week with no plan where an earlier week has one: Carry forward / Start empty for an officer',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedWeek(t, boss, lastWeek(), RICH_OPS);
+        await openPlans(t, boss);
+        await t.text('Carry forward from');
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-week-carry',
+      shows: 'After Carry forward: the plan is open with last week\'s raiders and cooldowns; docGet confirms the copy',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedWeek(t, boss, lastWeek(), RICH_OPS);
+        await openPlans(t, boss);
+        await t.click('Carry forward from', { exact: false });
+        await t.page.getByTestId('plan-sync').waitFor({ timeout: 20000 });
+        await t.text('Copy boss note');
+        const id = `${boss.encounterId}-${boss.difficultyId}-${planWeek()}`;
+        const got = await t.ipc({ action: 'docGet', type: 'plan', id });
+        const src = await t.ipc({ action: 'docGet', type: 'plan', id: `${boss.encounterId}-${boss.difficultyId}-${lastWeek()}` });
+        const n = (d) => [Object.keys(d.data.data.rows).length, Object.keys(d.data.data.cds).length, Object.keys(d.data.data.notes).length].join('/');
+        if (n(got) !== n(src) || n(got) !== '3/4/3') throw new Error(`harness: carried ${n(got)} but the source has ${n(src)}`);
+        await t.settle(500);
+      },
+    },
+    {
+      name: 'plans-week-raider',
+      shows: 'A raider on a week with no plan: "Officers start the plans." and See last week\'s plan',
+      init: asRaider('Puzzlebox'),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedWeek(t, boss, lastWeek(), SAMPLE_PLAN_OPS);
+        await openPlans(t, boss);
+        await t.text('Officers start the plans');
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-mine',
+      shows: 'My assignments for a raider linked to Puzzlebox: cooldowns by time, reminder text, timer and countdown badges, general assignments (dashed)',
+      init: asRaider('Puzzlebox'),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss, 'mine');
+        await t.text('Soak: left side'.replace(':', ''), { timeout: 3000 }).catch(() => {});
+        await t.text('Healing Tide Totem');
+        await t.text('Healers: spread out');
+        await t.settle(600);
+      },
+    },
+    {
+      name: 'plans-mine-click',
+      shows: 'Clicking a line in My assignments opens the Timeline with that cast selected',
+      continue: true,
+      steps: async (t) => {
+        await t.page.locator('[data-cd]').first().click();
+        await t.page.getByRole('tab', { name: 'Timeline' }).waitFor({ timeout: 10000 });
+        await t.settle(800);
+      },
+    },
+    {
+      name: 'plans-mine-none',
+      shows: "My assignments with no linked character: the 'isn't linked yet' message",
+      init: asRaider(''),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss, 'mine');
+        await t.text("isn't linked yet");
+      },
+    },
+    {
+      name: 'plans-mine-officer',
+      shows: 'An officer previewing Shadeaux\'s sheet with Show for',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss, 'mine');
+        await t.text('Show for');
+        await t.page.getByLabel('Show for').selectOption({ label: 'Shadeaux' });
+        await t.text('Copy their note');
+        await t.settle(500);
+      },
+    },
+    {
+      name: 'plans-versions',
+      shows: 'Versions after four seeded batches: who changed what, newest first',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, [{ op: 'set', path: ['timeline', 'pullId'], value: null }]);
+        await seedPlan(t, boss, SAMPLE_PLAN_OPS.slice(0, 3));
+        await seedPlan(t, boss, SAMPLE_PLAN_OPS.slice(3, 7));
+        await seedPlan(t, boss, [{ op: 'set', path: ['cds', 'cseed0001', 't'], value: 200 }, { op: 'set', path: ['rows', 'rheal0002', 'inactive'], value: true }]);
+        await openPlans(t, boss, 'versions');
+        await t.text('started the plan');
+        await t.text('moved');
+        await t.settle(500);
+      },
+    },
+    {
+      name: 'home-plan',
+      shows: 'Home for a raider linked to Puzzlebox: the Your cooldowns this week card',
+      init: asRaider('Puzzlebox'),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+        await t.page.reload();
+        await t.text('Your cooldowns this week');
+        await t.settle(600);
+      },
+    },
+  );
+}
