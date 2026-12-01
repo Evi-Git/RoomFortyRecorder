@@ -52,6 +52,7 @@ import KillVideoProgress from './KillVideoProgress';
 import { MAX_TABS, TabContext, TabsContext, useTabs } from './tabs/tabs';
 import TabStrip from './tabs/TabStrip';
 import { GoToContext, makeGoTo } from './nav/goTo';
+import CommandPalette from './palette/CommandPalette';
 import ServerVersionNotice from './ServerVersionNotice';
 
 // One stable context value per tab and visibility.
@@ -767,6 +768,7 @@ const RoomFortyToolkit = () => {
                   </div>
                 </TabsContext.Provider>
               </div>
+              <CommandPalette />
             </GoToContext.Provider>
             <ServerVersionNotice />
           </TooltipProvider>

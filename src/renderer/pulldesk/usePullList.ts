@@ -5,6 +5,7 @@ import { call, ipc } from './api';
 import { REFRESH_MS } from './constants';
 import { todayKey } from './format';
 import type { PullSummary } from './types';
+import { PullTarget, planTarget } from './target';
 
 /**
  * The Pulls tab's list: which raid nights are shown, the pulls on them, and
@@ -92,7 +93,21 @@ export const usePullList = (showResets: boolean) => {
     };
   }, [nightsKey, listTick]);
 
+  // Open the list at a raid night (and a pull): Ctrl+K and Home use it.
+  const showTarget = (target: PullTarget) => {
+    const plan = planTarget(
+      target,
+      shownNights.length === 1 ? shownNights[0] : undefined,
+      pulls,
+      showResets,
+    );
+    openedRef.current = plan.opened;
+    setPicked([plan.night]);
+    setSelectedId(plan.selectedId);
+  };
+
   return {
+    showTarget,
     pulls,
     error,
     loading,
