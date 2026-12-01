@@ -99,6 +99,9 @@ const BossSettingsPanel = (props: BossSettingsProps) => {
           {settings.noteUpdatedAt &&
             ` Last saved ${dateTime(settings.noteUpdatedAt)} by ${settings.noteUpdatedBy}.`}
         </p>
+        <p className="text-xs text-foreground">
+          This week&apos;s cooldown plan is used instead when it has cooldowns.
+        </p>
         <Textarea
           value={note}
           onChange={(event) => setNote(event.target.value)}

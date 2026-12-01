@@ -25,7 +25,7 @@ import { createBugReport } from './bug-report.mjs';
 import { createLiveHub } from './live.mjs';
 import { createCollab } from './collab.mjs';
 import { createAudit } from './audit.mjs';
-import { registerPlanType, createPlans } from './plans.mjs';
+import { registerPlanType, createPlans, createPlanLookup } from './plans.mjs';
 import { createPlanInfo } from './plan-info.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import {
@@ -1520,13 +1520,14 @@ const pullDesk = createPullDesk({
   env: process.env,
   can: permissions.can,
   isOwner: permissions.isOwner,
+  plans: createPlanLookup(collab),
   onFullLog: (pull, info) => bossTimelines.onFullLog(pull, info),
   onHousekeep: () => bossTimelines.backfill(),
 });
 // Boss timelines for cooldown plans (boss-timeline.mjs), kept per pull.
 const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pullDesk });
 // What the planner knows of bosses and raiders (plan-info.mjs).
-const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members });
+const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members, savedIds: () => bossTimelines.savedIds() });
 
 // A public /link/<id> page for a video (Discord embeds it as a player).
 // A recording has one 'video' link, so the app's link button hands out the
