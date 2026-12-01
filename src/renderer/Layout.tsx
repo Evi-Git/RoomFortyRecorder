@@ -39,6 +39,9 @@ interface IProps {
   active?: boolean;
   /** Bumped when Watch reuses this tab, so the recording reloads. */
   revision?: number;
+  /** [RoomFortyRecorder] For Home's "needs your attention" chips. */
+  recorderError?: string;
+  updateAvailable?: boolean;
 }
 
 /**
@@ -62,6 +65,8 @@ const Layout = (props: IProps) => {
     setInstantReplayState,
     active = true,
     revision = 0,
+    recorderError = '',
+    updateAvailable = false,
   } = props;
   const { page, category } = appState;
   // Settings, Scene, Instant replay, Watch live and Admin hold one-of-a-kind
@@ -152,7 +157,17 @@ const Layout = (props: IProps) => {
           persistentProgressRef={persistentProgressRef}
         />
       )}
-      {page === Pages.Home && <HomePage />}
+      {page === Pages.Home && (
+        <HomePage
+          recorderStatus={recorderStatus}
+          recorderError={recorderError}
+          config={config}
+          appState={appState}
+          combatLoggingStatus={combatLoggingStatus}
+          videoState={videoState}
+          updateAvailable={updateAvailable}
+        />
+      )}
       {page === Pages.None && renderCategoryPage()}
     </>
   );

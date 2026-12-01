@@ -759,6 +759,8 @@ const RoomFortyToolkit = () => {
                               setInstantReplayState={setInstantReplayState}
                               active={active}
                               revision={tab.rev}
+                              recorderError={error}
+                              updateAvailable={updateAvailable}
                             />
                           </TabContext.Provider>
                         </div>
