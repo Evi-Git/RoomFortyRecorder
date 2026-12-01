@@ -2189,7 +2189,7 @@ export const scenes = [
   {
     name: 'sidebar-a-full',
     shows:
-      'Layout A sidebar at 1440x900: search box, Home, Review/Media groups, Logs current, Dashboard "2 new" (the badge hides while the Dashboard itself is open), status card, Go live and icon row pinned at the bottom',
+      'Layout A sidebar at 1440x900: search box, Home, Review/Media groups, Raids current (a static page, so the shot is repeatable), Dashboard "2 new" (the badge hides while the Dashboard itself is open), status card, Go live and icon row pinned at the bottom',
     init: {
       answers: {
         'pullDesk:list': {
@@ -2203,7 +2203,8 @@ export const scenes = [
       await t.emit('updateRecStatus', 3, '');
       await t.emit('pullDeskUpdated');
       await t.text('2 new');
-      await t.nav('Logs');
+      await t.nav('Raids');
+      await t.text("Ula'tek");
       await t.settle(600);
     },
   },

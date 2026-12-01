@@ -249,6 +249,15 @@ const SideMenu = (props: IProps) => {
   // One current page for the whole sidebar.
   const currentId = destinationIdOf(appState.page, appState.category);
 
+  // Keep the current page's row on screen when the list scrolls (the rail
+  // at a small window height shows only a few rows).
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    listRef.current
+      ?.querySelector('[data-active="true"]')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [currentId, rail]);
+
   const visible = visibleDestinations(permissions);
   const homeDestination = visible.find((d) => d.group === 'home');
   const setupDestinations = visible.filter((d) => d.group === 'setup');
@@ -439,8 +448,9 @@ const SideMenu = (props: IProps) => {
 
         {/* Only this list scrolls; the status card and Go live stay put. */}
         <ScrollArea
+          ref={listRef}
           className="w-full flex-1 min-h-0 mt-3"
-          withScrollIndicators={false}
+          withScrollIndicators={rail}
         >
           <>
             {homeDestination &&
@@ -475,7 +485,7 @@ const SideMenu = (props: IProps) => {
           <div
             className={`mt-2 flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-8 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
               rail
-                ? 'flex-col gap-y-1 [&_button]:w-8'
+                ? 'grid grid-cols-2 justify-items-center gap-y-0.5 [&_button]:h-7 [&_button]:w-[22px]'
                 : 'gap-x-0.5 gap-y-1 [&_button]:w-7'
             }`}
           >
