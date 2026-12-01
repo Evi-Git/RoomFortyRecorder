@@ -3,11 +3,13 @@
 // version and when each was last seen. One file: <storage>/members.json.
 //
 // Presence and app version live in memory and are written at most once a
-// minute (and on shutdown): `touch` runs on every authorized request, so it
+// minute (and when the updater asks the server to flush; see handleFlush in
+// server.mjs): `touch` runs on every authorized request, so it
 // never writes. Overrides and characters change rarely and are written at
 // once.
 //
 //   GET  /api/guild/:guild/members                      everyone still allowed in
+//   GET  /api/guild/:guild/members/me                   the caller's own entry
 //   POST /api/guild/:guild/members/me/characters        the app reports its character
 //   PUT  /api/guild/:guild/members/:discordId/characters  link / unlink (charactersManage)
 //
@@ -512,6 +514,22 @@ export const createMembers = ({
     return out.sort((a, b) => a.userName.localeCompare(b.userName) || (a.discordId < b.discordId ? -1 : 1));
   };
 
+  // The caller's own entry, in the same shape as one entry of the list, even
+  // when they aren't in it (left the server, or never signed in with a name).
+  const entryOfMe = async (person) => {
+    const a = accessOf ? (await mapLimit([person.discordId], 1, (id) => accessOf(id), 8000))[0] : null;
+    return {
+      discordId: person.discordId,
+      userName:
+        people.get(person.discordId)?.userName ||
+        knownUsers().find((u) => u.discordId === person.discordId)?.userName ||
+        person.userName ||
+        '',
+      buckets: a?.rolesKnown ? a.buckets : [],
+      characters: charactersOf(person.discordId),
+    };
+  };
+
   const refusal = (error, res, fail) => {
     if (error instanceof Refused) return fail(res, error.status, error.message);
     throw error;
@@ -532,6 +550,9 @@ export const createMembers = ({
     try {
       if (rest.length === 0 && req.method === 'GET') {
         return json(res, 200, { members: await listEveryone() });
+      }
+      if (rest.length === 1 && rest[0] === 'me' && req.method === 'GET') {
+        return json(res, 200, await entryOfMe(person));
       }
       if (rest.length === 2 && rest[0] === 'me' && rest[1] === 'characters' && req.method === 'POST') {
         const body = await bodyOf(4 * 1024);

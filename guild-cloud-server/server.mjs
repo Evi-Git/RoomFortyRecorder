@@ -611,8 +611,10 @@ const personOf = (req) => ({
 });
 // No signal handlers: on the server PC the updater and the scheduled task stop
 // the process with Stop-Process -Force, so they would never run, and in tests
-// they race the storage clean-up. Docs are written within a second of an edit;
-// at most the last minute of coalesced audit lines and presence is lost.
+// they race the storage clean-up. Docs are written within a second of an edit.
+// The updater asks for POST /internal/flush just before it stops the server
+// (handleFlush below); a plain Stop-Process without that still loses up to the
+// last minute of coalesced audit lines and presence.
 
 // `req` (an app request) honors the owner's "view as role".
 const canWatchLive = async (session, req = null) => {
@@ -645,13 +647,48 @@ const listLiveStreams = async () => {
 const passwordMatches = (given, expected) =>
   Boolean(expected) && constantTimeEqual(String(given || ''), expected);
 
-// MediaMTX calls this for every publish/read. 2xx = allowed.
 // POST /internal/flush: update-server.ps1 asks the server to write what it
 // holds in memory (documents, audit lines, presence) before stopping it.
 // Only from this PC itself, never through Caddy.
-// FOUNDATION STUB (wu2a/base): the `server-small` worker fills this in.
-const handleFlush = async (req, res) => fail(res, 501, 'Not built yet');
+const FLUSH_LIMIT_MS = 10 * 1000;
+const handleFlush = async (req, res) => {
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+  if (!local || req.headers['x-forwarded-for']) return text(res, 404, 'Not found');
+  const started = Date.now();
+  // Each part is bounded to 10 seconds; a part that fails
+  // or runs out of time is named in the answer and the others still finish.
+  const failed = [];
+  const part = (name, work) => {
+    let timer;
+    const limit = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timed out')), FLUSH_LIMIT_MS);
+    });
+    return Promise.race([Promise.resolve().then(work), limit])
+      .then((result) => {
+        if (result === false) throw new Error('the write failed');
+      })
+      .catch((error) => {
+        failed.push(name);
+        console.warn(`[guild-cloud] Flush: ${name} did not save (${error?.message || error})`);
+      })
+      .finally(() => clearTimeout(timer));
+  };
+  await Promise.all([
+    part('documents', () => collab.flush()),
+    part('audit', () => audit.flush()),
+    part('members', () => members.flush()),
+    part('state', async () => {
+      await flushLikes();
+      await saveQueue;
+      if (stateSaveFailedAt) throw new Error('state.json could not be written');
+    }),
+    part('pulldesk', () => pullDesk.flush()),
+  ]);
+  const ms = Date.now() - started;
+  return json(res, 200, failed.length ? { ok: false, failed: failed.sort(), ms } : { ok: true, ms });
+};
 
+// MediaMTX calls this for every publish/read. 2xx = allowed.
 const handleMediamtxAuth = async (req, res) => {
   // Only MediaMTX on this PC may ask. Requests that came through Caddy carry
   // X-Forwarded-For and are refused.
@@ -2364,6 +2401,14 @@ const persistLikesSoon = () => {
     likeSaveTimer = null;
     persist();
   }, LIKE_SAVE_MS);
+};
+
+// Saves likes now when their timer is waiting (POST /internal/flush).
+const flushLikes = async () => {
+  if (!likeSaveTimer) return;
+  clearTimeout(likeSaveTimer);
+  likeSaveTimer = null;
+  await persist();
 };
 
 const handleLike = async (req, res, id) => {

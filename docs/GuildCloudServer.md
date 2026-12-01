@@ -678,5 +678,9 @@ the owner through `GET /audit`).
   be saved (`Could not save document`) and audit-log problems (`Audit log:`).
 - **After a restart** the server forgets who was connected; apps reconnect
   within a few seconds and catch up from each document's last version.
-  Documents are saved at most once a second and when the server is stopped
-  with Ctrl+C or a service stop; a power cut can lose the last second of edits.
+  Documents are saved at most once a second. The server has no stop handler:
+  `update-server.cmd` asks it to save what it holds (`POST /internal/flush`,
+  answered only to this PC) just before stopping it, so an update loses
+  nothing. A plain Stop-Process, a crash or a power cut can lose the last
+  second of document edits and up to the last minute of audit lines and
+  presence.

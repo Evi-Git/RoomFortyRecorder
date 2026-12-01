@@ -448,8 +448,18 @@ export const createTopLogs = ({
   let saveTimer = null;
   const saveRankings = () => {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => writeJson(rankingsFile, rankings).catch(() => {}), 500);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      writeJson(rankingsFile, rankings).catch(() => {});
+    }, 500);
     saveTimer.unref?.();
+  };
+  // Writes the rankings now when a save is waiting (the updater's flush).
+  const flush = async () => {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    await writeJson(rankingsFile, rankings);
   };
   const setKey = (encounterId, difficultyId, specId, region) =>
     `${encounterId}:${wclDifficulty(difficultyId)}:${specId}:${region}`;
@@ -1294,5 +1304,5 @@ export const createTopLogs = ({
     });
   };
 
-  return { handle, start, stop, crawl, housekeep, status, enabled };
+  return { handle, start, stop, crawl, housekeep, status, enabled, flush };
 };

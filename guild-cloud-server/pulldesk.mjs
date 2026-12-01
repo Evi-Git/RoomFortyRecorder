@@ -2253,5 +2253,9 @@ export const createPullDesk = (options) => {
   };
 
   // `idle` resolves once background work (re-analysis) is done; for tests.
-  return { handle, ready, housekeep, analyze: runAnalysis, idle: () => backgroundQueue, close: () => analysisPool.close() };
+  // `flush` writes what is held for later (the Top logs rankings); see handleFlush in server.mjs.
+  const flush = async () => {
+    await topLogs.flush?.();
+  };
+  return { handle, ready, housekeep, analyze: runAnalysis, idle: () => backgroundQueue, close: () => analysisPool.close(), flush };
 };

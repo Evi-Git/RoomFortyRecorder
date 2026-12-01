@@ -410,3 +410,34 @@ test('a renamed guid never leaves two entries with one key on a person', async (
   assert.equal(new Set(keys).size, keys.length);
   assert.ok(!keys.includes('old-area52'));
 });
+
+test('GET members/me: the caller\'s own entry, even when the list leaves them out', async () => {
+  const roles = {
+    [A]: { owner: false, rolesKnown: true, allowed: true, buckets: ['raider'] },
+    [C]: { owner: false, rolesKnown: true, allowed: false, buckets: [] },
+  };
+  const { members } = await make({ accessOf: async (id) => roles[id] });
+  await members.reportCharacter(me(A), { guid: G1, name: 'Evi', realm: 'Area 52' });
+  await members.reportCharacter(me(C), { guid: G2, name: 'Cyra', realm: 'Area 52' });
+
+  let r = await call(members, A, 'GET', ['me']);
+  assert.equal(r.status, 200);
+  assert.deepEqual(Object.keys(r.body).sort(), ['buckets', 'characters', 'discordId', 'userName']);
+  assert.deepEqual([r.body.discordId, r.body.userName, r.body.buckets], [A, 'Anna', ['raider']]);
+  assert.equal(r.body.characters[0].guid, G1);
+  const list = await call(members, A, 'GET', []);
+  assert.deepEqual(list.body.members.find((m) => m.discordId === A), r.body, 'same shape as the list entry');
+
+  // Not in the list (no allowed role), still answered, with their own characters.
+  assert.ok(!(await call(members, C, 'GET', [])).body.members.some((m) => m.discordId === C));
+  r = await call(members, C, 'GET', ['me']);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.discordId, C);
+  assert.equal(r.body.characters[0].guid, G2);
+  assert.deepEqual(r.body.buckets, []);
+
+  // Someone never seen: their request's name, no characters.
+  r = await call(members, '100000000000000077', 'GET', ['me']);
+  assert.deepEqual([r.status, r.body.userName, r.body.characters], [200, 'name-100000000000000077', []]);
+  assert.equal((await call(members, A, 'POST', ['me'], {})).status, 404);
+});
