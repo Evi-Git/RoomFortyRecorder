@@ -263,6 +263,6 @@ describe('roster model', () => {
     ).toEqual(['rows.rheal0001.order', 'rows.rheal0002.order']);
     expect(r.moveOps(p, 'rheal0001', -1)).toEqual([]);
     p.rows.rheal0002.order = 1;
-    expect(r.moveOps(p, 'rheal0002', -1)).toHaveLength(2);
+    expect(r.moveOps(p, 'rheal0002', -1)).toEqual([{ op: 'set', path: ['rows', 'rheal0001', 'order'], value: 2 }]);
   });
 });
