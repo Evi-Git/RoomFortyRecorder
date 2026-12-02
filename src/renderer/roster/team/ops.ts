@@ -35,8 +35,12 @@ export type CharSeed = {
 };
 
 export const cleanText = (text: string, max: number): string =>
-  // eslint-disable-next-line no-control-regex -- the server refuses control characters in names
-  text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
+  // The server refuses control characters in names.
+  [...text]
+    .filter((ch) => ch.charCodeAt(0) > 31 && ch.charCodeAt(0) !== 127)
+    .join('')
+    .trim()
+    .slice(0, max);
 
 /** Characters that may be added: room left on the team. */
 export const roomForChars = (data: RosterData, extra = 1): boolean =>
@@ -160,8 +164,9 @@ const successor = (
   pid: string,
   leaving: string,
 ): string | null =>
-  charsOf(data, pid).find(([id, c]) => id !== leaving && c.status === 'alt')?.[0] ??
-  null;
+  charsOf(data, pid).find(
+    ([id, c]) => id !== leaving && c.status === 'alt',
+  )?.[0] ?? null;
 
 /**
  * Set a character's status. Main: the old main becomes an alt. Inactive or
@@ -239,9 +244,7 @@ export const setClassOps = (
 export const roleGroup = (data: RosterData, role: Role): string[] =>
   Object.entries(data.players)
     .filter(([, p]) => p.role === role)
-    .sort(
-      ([, a], [, b]) => a.order - b.order || a.name.localeCompare(b.name),
-    )
+    .sort(([, a], [, b]) => a.order - b.order || a.name.localeCompare(b.name))
     .map(([id]) => id);
 
 /** Move a card one place up (-1) or down (1) inside its role. */

@@ -322,6 +322,12 @@ export const PREF = {
     'local',
     'Roster report: JSON of the filters (mains/alts, roles, group by).',
   ),
+  // Wave 3: roster, Raid team tab
+  rosterTeamOverviewCollapsed: def(
+    'rf-roster-team-overview-collapsed',
+    'local',
+    'Roster raid team: the overview card is folded to one line.',
+  ),
 };
 
 /** Every key and family above, for the docs and the tests. */

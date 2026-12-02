@@ -6,6 +6,7 @@ import {
 } from '../../../renderer/roster/model';
 import {
   addCharOps,
+  cleanText,
   moveOps,
   newCardOps,
   noteOps,
@@ -28,6 +29,7 @@ const char = (
 
 /** Apply set/del ops to a copy of the data (just enough for these tests). */
 const apply = (data: RosterData, ops: CollabOp[]): RosterData => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a tiny path walker for plain JSON
   const next = structuredClone(data) as unknown as Record<string, any>;
   ops.forEach((o) => {
     let at = next;
@@ -214,6 +216,9 @@ describe('order and role', () => {
 });
 
 describe('text fields', () => {
+  it('drops control characters', () => {
+    expect(cleanText('Ab\u0000c\n d ', 24)).toBe('Abc d');
+  });
   it('trims, limits and skips no-ops', () => {
     expect(renameOps(team(), 'pa', '   ')).toEqual([]);
     expect(renameOps(team(), 'pa', 'A')).toEqual([]);

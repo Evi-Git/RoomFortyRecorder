@@ -14,10 +14,7 @@ export type Member = {
 
 /** Lower-case without accents, for matching what a person types. */
 export const fold = (text: string): string =>
-  text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
+  text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const seenIndex = (seen: SeenCharacter[]) => {
   const byKey = new Map<string, SeenCharacter>();
@@ -76,7 +73,9 @@ export const seedsOfMember = (
     (at, s, i) => (s.lastSeenAt > seeds[at].lastSeenAt ? i : at),
     0,
   );
-  return seeds.length ? [seeds[best], ...seeds.filter((_, i) => i !== best)] : [];
+  return seeds.length
+    ? [seeds[best], ...seeds.filter((_, i) => i !== best)]
+    : [];
 };
 
 export const SUGGESTION_LIMIT = 8;

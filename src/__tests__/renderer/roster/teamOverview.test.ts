@@ -14,10 +14,7 @@ import {
   planFromMembers,
   opsOfPlan,
 } from '../../../renderer/roster/team/startFromMembers';
-import {
-  seedsOfMember,
-  suggestions,
-} from '../../../renderer/roster/team/seen';
+import { seedsOfMember, suggestions } from '../../../renderer/roster/team/seen';
 
 const c = (
   player: string,
@@ -147,14 +144,16 @@ describe('suggestions', () => {
     }),
   ];
   it('leaves out characters already on the team', () => {
-    expect(
-      suggestions(list, team(), '', null).map((s) => s.name),
-    ).toEqual(['Brenda', 'Zed', 'Brandon']);
+    expect(suggestions(list, team(), '', null).map((s) => s.name)).toEqual([
+      'Brenda',
+      'Zed',
+      'Brandon',
+    ]);
   });
   it('filters by what is typed, accents ignored, prefix first', () => {
-    expect(
-      suggestions(list, team(), 'bren', null).map((s) => s.name),
-    ).toEqual(['Brenda']);
+    expect(suggestions(list, team(), 'bren', null).map((s) => s.name)).toEqual([
+      'Brenda',
+    ]);
     expect(
       suggestions(list, team(), 'KAZ', null).map((s) => s.name),
     ).toHaveLength(3);
@@ -173,16 +172,18 @@ describe('seedsOfMember', () => {
           { name: 'Zed', realm: 'Kazzak' },
         ],
       },
-      [seen('Zed', 'Kazzak', 'ROGUE', 260, 20), seen('Old', 'Kazzak', 'MAGE', 64, 5)],
+      [
+        seen('Zed', 'Kazzak', 'ROGUE', 260, 20),
+        seen('Old', 'Kazzak', 'MAGE', 64, 5),
+      ],
     );
     expect(seeds.map((s) => s.name)).toEqual(['Zed', 'Old']);
     expect(seeds[0]).toMatchObject({ class: 'ROGUE', spec: 260 });
   });
   it('a linked character with no realm matches the one seen with that name', () => {
-    const [s] = seedsOfMember(
-      { characters: [{ name: 'Zed' }] },
-      [seen('Zed', 'Kazzak', 'ROGUE', 260, 20)],
-    );
+    const [s] = seedsOfMember({ characters: [{ name: 'Zed' }] }, [
+      seen('Zed', 'Kazzak', 'ROGUE', 260, 20),
+    ]);
     expect(s).toMatchObject({ realm: 'Kazzak', spec: 260 });
   });
 });

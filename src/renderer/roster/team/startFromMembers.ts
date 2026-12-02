@@ -64,7 +64,9 @@ export const planFromMembers = (
     }
     const seeds = seedsOfMember(member, seen);
     const anySeen = seeds.some((s) => s.lastSeenAt > 0);
-    const wanted = (anySeen ? seeds.filter((s) => s.lastSeenAt > 0) : seeds.slice(0, 1))
+    const wanted = (
+      anySeen ? seeds.filter((s) => s.lastSeenAt > 0) : seeds.slice(0, 1)
+    )
       .filter((s) => s.name && !taken.has(characterKey(s.name, s.realm)))
       .map(
         (s): CharSeed => ({

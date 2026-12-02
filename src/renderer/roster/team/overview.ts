@@ -15,13 +15,7 @@ import {
   Utility,
   UTILITIES,
 } from '../classData';
-import {
-  characterKey,
-  Role,
-  ROLES,
-  RosterChar,
-  RosterData,
-} from '../model';
+import { characterKey, Role, ROLES, RosterChar, RosterData } from '../model';
 
 export type TeamFilter = 'mains' | 'alts' | 'all';
 export const TEAM_FILTERS: { key: TeamFilter; label: string }[] = [
@@ -51,7 +45,9 @@ export const classTokenOf = (c: Pick<RosterChar, 'class' | 'spec'>): string =>
 
 /** Role of a character: its spec's, else the role of its player's card. */
 export const roleOfChar = (data: RosterData, c: RosterChar): Role =>
-  (c.spec ? roleOfSpec(c.spec) : null) ?? data.players[c.player]?.role ?? 'ranged';
+  (c.spec ? roleOfSpec(c.spec) : null) ??
+  data.players[c.player]?.role ??
+  'ranged';
 
 export type BuffRow = {
   buff: RaidBuff;
@@ -112,9 +108,7 @@ export const computeOverview = (
   });
   const namesOf = (tokens: string[]) =>
     tokens.flatMap((t) => byClass.get(t) ?? []);
-  const { missing } = buffCoverage(
-    chars.map(classTokenOf).filter((t) => t),
-  );
+  const { missing } = buffCoverage(chars.map(classTokenOf).filter((t) => t));
   const buffs = RAID_BUFFS.map((buff) => ({
     buff,
     from: namesOf(buff.classes),
