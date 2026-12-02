@@ -32,26 +32,51 @@ const Versions = () => {
   const [tries, setTries] = React.useState(0);
   const [opened] = React.useState(() => new Date());
 
+  // The history for this plan and the newest version in it: loaded once,
+  // then only the batches after it are asked for.
+  const seen = React.useRef<{
+    docId: string;
+    version: number;
+    batches: ServerBatch[];
+  } | null>(null);
+
   React.useEffect(() => {
     let live = true;
+    const done = (batches: ServerBatch[]) => {
+      seen.current = { docId, version, batches };
+      setLoaded({ docId, status: 'ready', batches });
+    };
+    const fail = (error: string) => {
+      seen.current = null;
+      setLoaded({ docId, status: 'failed', error });
+    };
     (async () => {
+      const prev = seen.current?.docId === docId ? seen.current : null;
+      if (prev) {
+        if (prev.version >= version) return;
+        const r = await planOpsSince(docId, prev.version);
+        if (!live) return;
+        if (!r.ok) return fail(r.error);
+        if (!('reset' in r.data)) {
+          const known = new Set(prev.batches.map((b) => b.version));
+          const added = r.data.batches.filter((b) => !known.has(b.version));
+          return done(
+            [...added, ...prev.batches].sort((a, b) => b.version - a.version),
+          );
+        }
+      }
+      // First load, or the server no longer has what follows: the whole history.
       for (const back of STEPS) {
         const r = await planOpsSince(docId, Math.max(0, version - back));
         if (!live) return;
-        if (!r.ok) {
-          setLoaded({ docId, status: 'failed', error: r.error });
-          return;
-        }
+        if (!r.ok) return fail(r.error);
         if (!('reset' in r.data)) {
-          setLoaded({
-            docId,
-            status: 'ready',
-            batches: [...r.data.batches].sort((a, b) => b.version - a.version),
-          });
-          return;
+          return done(
+            [...r.data.batches].sort((a, b) => b.version - a.version),
+          );
         }
       }
-      setLoaded({ docId, status: 'ready', batches: [] });
+      return done([]);
     })();
     return () => {
       live = false;
@@ -65,7 +90,10 @@ const Versions = () => {
       <ErrorState
         error={mine.error}
         what="Couldn't load the changes"
-        onRetry={() => setTries((n) => n + 1)}
+        onRetry={() => {
+          seen.current = null;
+          setTries((n) => n + 1);
+        }}
       />
     );
   }

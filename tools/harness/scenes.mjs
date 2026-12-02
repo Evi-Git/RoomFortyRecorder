@@ -3263,7 +3263,7 @@ scenes.push(
     },
     {
       name: 'plans-export-menu',
-      shows: 'The copy menu open for a raider with rows: Copy my note, Copy all bosses',
+      shows: 'The copy menu open for a raider with rows: Copy my note, Copy all Mythic bosses',
       init: asRaider('Puzzlebox'),
       steps: async (t) => {
         const boss = await planBoss(t);
@@ -3280,7 +3280,7 @@ scenes.push(
       shows: 'Copy all bosses: the note read back from the clipboard starts with an EncounterID header',
       continue: true,
       steps: async (t) => {
-        await t.click('Copy all bosses');
+        await t.click('Copy all Mythic bosses');
         await t.text('Copied');
         const note = await t.page.evaluate(() => navigator.clipboard.readText());
         if (!note.startsWith('EncounterID:') || !note.includes('spellid:108280')) throw new Error(`harness: Copy all bosses wrote:\n${note}`);
