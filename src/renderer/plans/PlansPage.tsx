@@ -192,40 +192,41 @@ const PlansPage = () => {
     error: null,
   });
   const timelinePullId = plan.timeline?.pullId ?? null;
+  const bossEncounterId = boss?.encounterId ?? 0;
+  const bossDifficultyId = boss?.difficultyId ?? 0;
   const [timelineTry, setTimelineTry] = React.useState(0);
   React.useEffect(() => {
-    if (!boss || doc.status !== 'ready') return undefined;
+    if (!bossEncounterId || !bossDifficultyId || doc.status !== 'ready')
+      return undefined;
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- shows "loading" while another boss's or pull's timeline is fetched
     setTimeline((t) => ({ ...t, status: 'loading', error: null }));
-    getTimeline(boss.encounterId, boss.difficultyId, timelinePullId).then(
-      (r) => {
-        if (!live) return;
-        if (r.ok) {
-          setTimeline({
-            status: 'ready',
-            timeline: r.data.timeline,
-            pull: r.data.pull,
-            pulls: r.data.pulls,
-            error: null,
-          });
-        } else {
-          setTimeline({
-            status: r.status === 404 ? 'none' : 'failed',
-            timeline: null,
-            pull: null,
-            pulls: [],
-            error: r.error,
-          });
-        }
-      },
-    );
+    getTimeline(bossEncounterId, bossDifficultyId, timelinePullId).then((r) => {
+      if (!live) return;
+      if (r.ok) {
+        setTimeline({
+          status: 'ready',
+          timeline: r.data.timeline,
+          pull: r.data.pull,
+          pulls: r.data.pulls,
+          error: null,
+        });
+      } else {
+        setTimeline({
+          status: r.status === 404 ? 'none' : 'failed',
+          timeline: null,
+          pull: null,
+          pulls: [],
+          error: r.error,
+        });
+      }
+    });
     return () => {
       live = false;
     };
   }, [
-    boss?.encounterId,
-    boss?.difficultyId,
+    bossEncounterId,
+    bossDifficultyId,
     timelinePullId,
     doc.status,
     timelineTry,
