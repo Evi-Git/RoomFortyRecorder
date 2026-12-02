@@ -266,7 +266,7 @@ const AutoCompDialog = ({
         </div>
         {result.warnings.length > 0 && (
           <ul
-            className="m-0 max-h-24 list-none overflow-y-auto p-0 text-xs text-warning"
+            className="m-0 max-h-28 list-none overflow-y-auto p-0 text-xs text-warning"
             aria-label="Warnings"
           >
             {result.warnings.map((w) => (

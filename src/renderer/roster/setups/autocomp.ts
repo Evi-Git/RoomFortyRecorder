@@ -324,12 +324,11 @@ export const autoComp = (
       dps,
     };
     const have = covers(chars());
-    const missingCoverable = NEEDS.filter(
-      (n) =>
-        n.id !== 'lust' &&
-        n.id !== 'brez' &&
-        coverablePool.has(n.id) &&
-        !have.has(n.id),
+    const lacking = NEEDS.filter(
+      (n) => coverablePool.has(n.id) && !have.has(n.id),
+    );
+    const missingCoverable = lacking.filter(
+      (n) => n.id !== 'lust' && n.id !== 'brez',
     ).length;
     const missingUtility = (['lust', 'brez'] as const).filter(
       (id) => coverablePool.has(id) && !have.has(id),
@@ -361,8 +360,10 @@ export const autoComp = (
       result.warnings.push(
         `${name}: ${size - stats.seated} short of ${size} players`,
       );
-    if (missingCoverable + missingUtility > 0)
-      result.warnings.push(`${name}: a buff the team can cover is missing`);
+    if (lacking.length)
+      result.warnings.push(
+        `${name}: missing ${lacking.map((n) => n.name).join(', ')} (the team can cover it)`,
+      );
   });
 
   cands.forEach((c) => {
