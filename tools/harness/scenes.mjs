@@ -3836,7 +3836,7 @@ scenes.push(
   {
     name: 'roster-team-raider',
     shows: 'A raider (Odonkey, no rosterEdit): only their own card is editable, no card menus, no Add player',
-    init: { answers: RAIDER_ANSWERS(HARNESS_DISCORD_ID, [{ name: 'Odonkey', realm: 'TwistingNether' }]) },
+    init: { answers: RAIDER_ANSWERS(HARNESS_DISCORD_ID, [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }]) },
     steps: async (t) => {
       await clearTeam(t);
       await seedTeam(t);
@@ -3861,7 +3861,7 @@ scenes.push(
   {
     name: 'roster-team-raider-new',
     shows: 'A raider with no card: "Add my card" and its dialog (their linked characters come along)',
-    init: { answers: RAIDER_ANSWERS('100000000000999', [{ name: 'Brightwing', realm: 'Kazzak' }, { name: 'Brightalt', realm: 'Kazzak' }]) },
+    init: { answers: RAIDER_ANSWERS('100000000000999', [{ key: 'brightwing-kazzak', name: 'Brightwing', realm: 'Kazzak' }, { key: 'brightalt-kazzak', name: 'Brightalt', realm: 'Kazzak' }]) },
     steps: async (t) => {
       await clearTeam(t);
       await seedTeam(t);
