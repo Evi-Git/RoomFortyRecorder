@@ -3534,3 +3534,103 @@ scenes.push(
     },
   },
 );
+
+// --- wave 3: report ---
+import { rosterReportFixture } from './fixtures/roster-report.mjs';
+
+const reportInit = (opts = {}) => ({ answers: { 'pullDesk:rosterReport': rosterReportFixture(opts) } });
+
+// The Report tab for a view; `prefs` are written to storage before the page loads.
+async function openReport(t, view = 'summary', filters) {
+  await t.page.evaluate(([v, f]) => {
+    localStorage.setItem('rf-roster-report-view', v);
+    if (f) localStorage.setItem('rf-roster-report-filters', JSON.stringify(f));
+    else localStorage.removeItem('rf-roster-report-filters');
+  }, [view, filters ?? null]);
+  await openRoster(t, 'report');
+  await t.page.getByTestId('roster-report').waitFor({ timeout: 20000 });
+  await t.settle(500);
+}
+
+scenes.push(
+  ...['summary', 'gear', 'enchants', 'raid', 'mplus', 'data'].map((view) => ({
+    name: `roster-report-${view}`,
+    shows: `Roster Report, ${view} view, fixture data for the 20 seeded raiders`,
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, view);
+    },
+  })),
+  {
+    name: 'roster-report-filter-healers',
+    shows: 'Report summary: healers only, alts and mains',
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary', { status: 'both', roles: ['healer'], group: 'role' });
+    },
+  },
+  {
+    name: 'roster-report-group-armor',
+    shows: 'Report summary: grouped by armor type',
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary', { group: 'armor' });
+    },
+  },
+  {
+    name: 'roster-report-sorted-ilvl',
+    shows: 'Report summary: no grouping, sorted by item level (click the header twice for ascending)',
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary', { group: 'none' });
+      await t.page.getByRole('button', { name: 'Sort by item level' }).click();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'roster-report-flag-tooltip',
+    shows: 'Report summary: a needs-attention chip tooltip',
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary', { group: 'none' });
+      await t.page.getByText('Missing enchants', { exact: true }).first().hover();
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'roster-report-armory-off',
+    shows: 'Report summary with the armory off (source line, no gear data)',
+    init: reportInit({ armory: 'off' }),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary');
+    },
+  },
+  {
+    name: 'roster-report-real-server',
+    shows: 'Report against the real local server (no mock): every character shows No data yet',
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary');
+    },
+  },
+  {
+    name: 'roster-report-small-gear',
+    shows: 'Report gear view at 1024x640: scrolls sideways, name column sticks',
+    init: reportInit(),
+    viewport: { width: 1024, height: 640 },
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'gear');
+      await t.page.evaluate(() => {
+        for (const el of document.querySelectorAll('div.overflow-x-auto')) el.scrollLeft = 400;
+      });
+      await t.settle(300);
+    },
+  },
+);
