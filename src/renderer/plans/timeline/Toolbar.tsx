@@ -30,6 +30,64 @@ const seg = (on: boolean) =>
       : 'text-foreground hover:text-foreground-lighter',
   );
 
+/** "Change pull" (officers): lay the plan on another pull, or the newest kill. */
+export const PullMenu = () => {
+  const { timeline, plan, mayEditAll, pickTimelinePull } = usePlanEditor();
+  const [menu, setMenu] = React.useState(false);
+  const current = plan.timeline?.pullId ?? null;
+  // A pull whose timeline is gone leaves no list: "Newest kill" is still the way out.
+  if (!mayEditAll || (timeline.pulls.length === 0 && current === null))
+    return null;
+  return (
+    <Popover open={menu} onOpenChange={setMenu}>
+      <PopoverTrigger className="text-brand hover:text-brand-soft">
+        Change pull
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="flex max-h-72 w-72 flex-col gap-0.5 overflow-y-auto border-panel-line bg-panel-raised p-1"
+      >
+        <button
+          type="button"
+          aria-pressed={current === null}
+          onClick={() => {
+            pickTimelinePull(null);
+            setMenu(false);
+          }}
+          className={cn(
+            'rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel-line',
+            current === null ? 'text-brand' : 'text-foreground-lighter',
+          )}
+        >
+          Newest kill
+        </button>
+        {timeline.pulls.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            aria-pressed={current === p.id}
+            onClick={() => {
+              pickTimelinePull(p.id);
+              setMenu(false);
+            }}
+            className={cn(
+              'flex justify-between rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel-line',
+              current === p.id ? 'text-brand' : 'text-foreground-lighter',
+            )}
+          >
+            <span>
+              {nightLabel(p.night)} · {p.result === 'kill' ? 'Kill' : 'Wipe'}
+            </span>
+            <span className="tabular-nums text-foreground">
+              {clock(p.duration)}
+            </span>
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+};
+
 const Toolbar = ({
   mode,
   setMode,
@@ -53,18 +111,9 @@ const Toolbar = ({
   onlyName: string | null;
   clearOnly: () => void;
 }) => {
-  const {
-    timeline,
-    plan,
-    hiddenCategories,
-    setHiddenCategories,
-    mayEditAll,
-    pickTimelinePull,
-  } = usePlanEditor();
+  const { timeline, hiddenCategories, setHiddenCategories } = usePlanEditor();
   const tl = timeline.timeline;
   const phases = tl ? [...tl.phases].sort((a, b) => a.t - b.t) : [];
-  const [menu, setMenu] = React.useState(false);
-  const current = plan.timeline?.pullId ?? null;
   return (
     <div className="flex flex-col gap-2" data-testid="tl-toolbar">
       <div className="flex flex-wrap items-center gap-2">
@@ -143,55 +192,7 @@ const Toolbar = ({
             {clock(timeline.pull.duration)})
           </span>
         )}
-        {mayEditAll && timeline.pulls.length > 0 && (
-          <Popover open={menu} onOpenChange={setMenu}>
-            <PopoverTrigger className="text-brand hover:text-brand-soft">
-              Change pull
-            </PopoverTrigger>
-            <PopoverContent
-              align="start"
-              className="flex max-h-72 w-72 flex-col gap-0.5 overflow-y-auto border-panel-line bg-panel-raised p-1"
-            >
-              <button
-                type="button"
-                aria-pressed={current === null}
-                onClick={() => {
-                  pickTimelinePull(null);
-                  setMenu(false);
-                }}
-                className={cn(
-                  'rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel-line',
-                  current === null ? 'text-brand' : 'text-foreground-lighter',
-                )}
-              >
-                Newest kill
-              </button>
-              {timeline.pulls.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  aria-pressed={current === p.id}
-                  onClick={() => {
-                    pickTimelinePull(p.id);
-                    setMenu(false);
-                  }}
-                  className={cn(
-                    'flex justify-between rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel-line',
-                    current === p.id ? 'text-brand' : 'text-foreground-lighter',
-                  )}
-                >
-                  <span>
-                    {nightLabel(p.night)} ·{' '}
-                    {p.result === 'kill' ? 'Kill' : 'Wipe'}
-                  </span>
-                  <span className="tabular-nums text-foreground">
-                    {clock(p.duration)}
-                  </span>
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
-        )}
+        <PullMenu />
         <div className="flex-1" />
         <span className="text-xs">Zoom</span>
         <div

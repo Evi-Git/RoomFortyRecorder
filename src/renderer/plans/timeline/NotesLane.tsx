@@ -17,7 +17,7 @@ import {
   TimerMode,
 } from '../model';
 import { usePlanEditor } from '../editor';
-import { clock, phaseFieldsFor } from '../layout';
+import { clock, hasPhases, phaseFieldsFor } from '../layout';
 import {
   classLabel,
   inWindow,
@@ -264,7 +264,11 @@ const NotePopover = ({
                 }}
               >
                 <option value="">Default</option>
-                <option value="phase">From phase</option>
+                <option value="phase" disabled={!hasPhases(timeline)}>
+                  {hasPhases(timeline)
+                    ? 'From phase'
+                    : 'From phase (this boss has no phases)'}
+                </option>
                 <option value="pull">From pull</option>
               </select>
             </label>

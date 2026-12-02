@@ -12,6 +12,7 @@ import { usePlanEditor } from './editor';
 import {
   castWindows,
   clock,
+  anchoredCast,
   hasPhases,
   phaseFieldsFor,
   timerOf,
@@ -77,14 +78,7 @@ const CastSettings = ({
   );
   const casts = visibleBossCasts(timeline, plan.abilities);
   const anchored =
-    cd.anchor && timeline
-      ? (casts.find(
-          (c) => c.spellId === cd.anchor!.spellId && c.n === cd.anchor!.n,
-        ) ??
-        timeline.casts
-          .map((c, i) => ({ t: c.t, spellId: c.spellId, n: 0, index: i }))
-          .find((c) => c.spellId === cd.anchor!.spellId))
-      : null;
+    cd.anchor && timeline ? anchoredCast(timeline, cd.anchor) : null;
   const bossName = (id: number) =>
     timeline?.abilities[String(id)]?.name ?? `Spell ${id}`;
   const near = nearestCast(casts, cd.t, 10);
