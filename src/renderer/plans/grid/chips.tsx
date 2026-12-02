@@ -6,20 +6,35 @@ import SpellIcon, { useSpell } from '../../logs/SpellIcon';
 import { cn } from '../../components/utils';
 import { MECH_COLORS } from '../../brand';
 import type { AbilityKind } from '../model';
+import { tint } from './rowLook';
 
 export const ChipFace = ({
   spellId,
   abbr,
   name,
+  muted,
 }: {
   spellId: number;
   abbr: string;
   name?: string;
+  /** Absent raider: fade the icon (a graphic), never the text. */
+  muted?: boolean;
 }) => {
   const icon = useSpell(spellId)?.icon;
-  if (icon) return <SpellIcon spellId={spellId} name={name} />;
+  if (icon)
+    return (
+      <span className={cn('inline-flex', muted && 'opacity-60')}>
+        <SpellIcon spellId={spellId} name={name} />
+      </span>
+    );
   return (
-    <span aria-hidden="true" className="text-xs font-semibold leading-none">
+    <span
+      aria-hidden="true"
+      className={cn(
+        'text-xs font-semibold leading-none',
+        muted && 'text-foreground-lighter',
+      )}
+    >
       {abbr}
     </span>
   );
@@ -54,16 +69,15 @@ export const SpellChip = ({
   <button
     type="button"
     {...rest}
-    style={{ background: color, ...style }}
+    style={{ background: muted ? tint(color, 40) : color, ...style }}
     className={cn(
       'grid h-6 w-6 shrink-0 place-items-center rounded-[5px] border-0 p-0 text-walnut',
       onCooldown && 'ring-2 ring-error-text',
       selected && 'outline outline-2 outline-offset-2 outline-brand',
-      muted && 'opacity-60',
       className,
     )}
   >
-    <ChipFace spellId={spellId} abbr={abbr} name={name} />
+    <ChipFace spellId={spellId} abbr={abbr} name={name} muted={muted} />
   </button>
 );
 

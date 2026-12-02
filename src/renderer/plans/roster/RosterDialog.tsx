@@ -70,26 +70,41 @@ const SpecSelect = ({
   </select>
 );
 
+type SeenState =
+  | { status: 'loading' }
+  | { status: 'failed'; error: string }
+  | { status: 'ready'; players: RosterPlayer[] };
+
 const RosterRow = ({
   rowId,
   row,
   first,
   last,
+  suggestion,
 }: {
   rowId: string;
   row: PlanRow;
   first: boolean;
   last: boolean;
+  /** A realm the roster route knows for this name. */
+  suggestion: string;
 }) => {
   const { plan, doc } = usePlanEditor();
-  const [realm, setRealm] = React.useState(row.realm);
+  // While the field has focus it shows what is typed; otherwise the plan's
+  // realm (so other officers' changes show up). Sent only when it changed.
+  const [edit, setEdit] = React.useState<{ from: string; text: string } | null>(
+    null,
+  );
+  const realm = edit ? edit.text : row.realm;
   const [confirm, setConfirm] = React.useState(false);
   const cds = Object.values(plan.cds).filter((cd) => cd.row === rowId).length;
   const color = rowColor(row);
   const specId = specIdOf(row);
   const commitRealm = () => {
-    const next = realm.trim().slice(0, REALM_MAX);
-    if (next !== row.realm) doc.send(setRowField(rowId, 'realm', next));
+    if (!edit) return;
+    const next = edit.text.trim().slice(0, REALM_MAX);
+    setEdit(null);
+    if (next !== edit.from.trim()) doc.send(setRowField(rowId, 'realm', next));
   };
   return (
     <li
@@ -111,7 +126,10 @@ const RosterRow = ({
         value={realm}
         maxLength={REALM_MAX}
         placeholder="Realm"
-        onChange={(e) => setRealm(e.target.value)}
+        onFocus={() => setEdit({ from: row.realm, text: row.realm })}
+        onChange={(e) =>
+          setEdit({ from: edit?.from ?? row.realm, text: e.target.value })
+        }
         onBlur={commitRealm}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();
@@ -185,36 +203,37 @@ const RosterRow = ({
           Remove
         </Button>
       )}
+      {!row.realm.trim() && (
+        <p className="m-0 flex w-full flex-wrap items-center gap-2 text-xs text-foreground">
+          Add the realm so {row.name} can move their own cooldowns.
+          {suggestion && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => doc.send(setRowField(rowId, 'realm', suggestion))}
+            >
+              Use {suggestion}
+            </Button>
+          )}
+        </p>
+      )}
     </li>
   );
 };
 
 const seenKey = (p: RosterPlayer) => characterKey(p.name, p.realm);
 
-const AddFromPulls = ({ room }: { room: number }) => {
-  const { plan, doc, encounterId, difficultyId } = usePlanEditor();
-  const [state, setState] = React.useState<
-    | { status: 'loading' }
-    | { status: 'failed'; error: string }
-    | { status: 'ready'; players: RosterPlayer[] }
-  >({ status: 'loading' });
-  const [tries, setTries] = React.useState(0);
+const AddFromPulls = ({
+  room,
+  state,
+  reload,
+}: {
+  room: number;
+  state: SeenState;
+  reload: () => void;
+}) => {
+  const { plan, doc } = usePlanEditor();
   const [picked, setPicked] = React.useState<ReadonlySet<string>>(new Set());
-  React.useEffect(() => {
-    let live = true;
-    getRoster(encounterId, difficultyId).then((r) => {
-      if (!live) return;
-      setState(
-        r.ok
-          ? { status: 'ready', players: r.data.players }
-          : { status: 'failed', error: r.error },
-      );
-    });
-    return () => {
-      live = false;
-    };
-  }, [encounterId, difficultyId, tries]);
-
   if (state.status === 'loading')
     return <LoadingState label="Looking at recent pulls…" />;
   if (state.status === 'failed')
@@ -222,10 +241,7 @@ const AddFromPulls = ({ room }: { room: number }) => {
       <ErrorState
         error={state.error}
         what="Couldn't load the raiders seen on this boss"
-        onRetry={() => {
-          setState({ status: 'loading' });
-          setTries((n) => n + 1);
-        }}
+        onRetry={reload}
       />
     );
   if (!state.players.length)
@@ -429,7 +445,29 @@ const Section = ({
 );
 
 const RosterDialog = ({ onClose }: { onClose: () => void }) => {
-  const { plan } = usePlanEditor();
+  const { plan, encounterId, difficultyId, bossName } = usePlanEditor();
+  const [seen, setSeen] = React.useState<SeenState>({ status: 'loading' });
+  const [tries, setTries] = React.useState(0);
+  React.useEffect(() => {
+    let live = true;
+    getRoster(encounterId, difficultyId).then((r) => {
+      if (!live) return;
+      setSeen(
+        r.ok
+          ? { status: 'ready', players: r.data.players }
+          : { status: 'failed', error: r.error },
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [encounterId, difficultyId, tries]);
+  const realmOf = (name: string) =>
+    (seen.status === 'ready' &&
+      seen.players.find(
+        (p) => p.realm && p.name.toLowerCase() === name.toLowerCase(),
+      )?.realm) ||
+    '';
   const groups = groupedRows(plan);
   const count = Object.keys(plan.rows).length;
   const room = PLAN_LIMITS.rows - count;
@@ -439,7 +477,7 @@ const RosterDialog = ({ onClose }: { onClose: () => void }) => {
         <div>
           <DialogTitle>Roster</DialogTitle>
           <DialogDescription>
-            Who is in this week&apos;s plan, for every boss at this difficulty.
+            Who is in this plan: {bossName}, this difficulty, this raid week.
             {room <= 0
               ? ` The plan is full (${PLAN_LIMITS.rows} raiders).`
               : ` ${count} of ${PLAN_LIMITS.rows} raiders.`}
@@ -462,6 +500,7 @@ const RosterDialog = ({ onClose }: { onClose: () => void }) => {
                     row={e.row}
                     first={i === 0}
                     last={i === g.rows.length - 1}
+                    suggestion={realmOf(e.row.name)}
                   />
                 ))}
               </ul>
@@ -475,7 +514,14 @@ const RosterDialog = ({ onClose }: { onClose: () => void }) => {
               another.
             </EmptyState>
           ) : (
-            <AddFromPulls room={room} />
+            <AddFromPulls
+              room={room}
+              state={seen}
+              reload={() => {
+                setSeen({ status: 'loading' });
+                setTries((n) => n + 1);
+              }}
+            />
           )}
         </Section>
         <Section title="Add by hand">

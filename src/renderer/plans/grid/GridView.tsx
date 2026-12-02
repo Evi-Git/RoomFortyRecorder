@@ -10,6 +10,7 @@ import {
   ErrorState,
   LoadingState,
 } from '../../components/States/States';
+import { Button } from '../../components/Button/Button';
 import { cn } from '../../components/utils';
 import { MECH_COLORS, SPELL_CATEGORY_COLORS } from '../../brand';
 import { isTyping, usePlanEditor } from '../editor';
@@ -37,6 +38,7 @@ import {
 import { cdText, rowColor, rowSpecText, tint } from './rowLook';
 import { BossChip, ChipFace, SpellChip } from './chips';
 import Floating, { FloatPlace, placeBelow } from './Floating';
+import { pasteNotice } from '../timeline/geometry';
 import RosterButton from '../roster/RosterButton';
 import Palette, { paletteSpells } from './Palette';
 
@@ -70,7 +72,16 @@ const GridView = () => {
     setSelection,
     clipboard,
     setClipboard,
+    active,
+    pickTimelinePull,
+    reloadTimeline,
   } = usePlanEditor();
+  // Plans tabs stay mounted while hidden: keys do nothing unless this one shows.
+  const activeRef = React.useRef(active);
+  React.useEffect(() => {
+    activeRef.current = active;
+  });
+  const [notice, setNotice] = React.useState('');
 
   const [picked, setPicked] = React.useState<string | null>(null);
   const [stamp, setStamp] = React.useState<{
@@ -94,11 +105,16 @@ const GridView = () => {
     .flatMap((g) => g.rows)
     .filter((e) => mayEditCd(null, e.id));
   const who = editable.find((e) => e.id === picked) ?? editable[0] ?? null;
-  const activeStamp = stamp && who && stamp.rowId === who.id ? stamp : null;
+  const activeStamp =
+    active && stamp && who && stamp.rowId === who.id ? stamp : null;
   const full = Object.keys(plan.cds).length >= PLAN_LIMITS.cds;
   const organise = organiseOps(plan);
 
   const stop = () => setStamp(null);
+  const flash = (text: string) => {
+    setNotice(text);
+    if (text) setTimeout(() => setNotice((n) => (n === text ? '' : n)), 6000);
+  };
 
   // ---- Changes ----------------------------------------------------------------
   const place = (rowId: string, spellId: number, col: number) => {
@@ -125,7 +141,7 @@ const GridView = () => {
   // ---- Keys: Esc, Ctrl+C / Ctrl+V, arrows on one selected chip -------------------
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (!activeRef.current || isTyping(e.target)) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       if (e.key === 'Escape') {
@@ -159,14 +175,21 @@ const GridView = () => {
         e.preventDefault();
         const oneRow = new Set(clipboard.items.map((i) => i.row)).size === 1;
         const added: string[] = [];
+        let skipped = 0;
+        let missing = 0;
         const ops = clipboard.items.flatMap((item) => {
           const rowId = oneRow ? at.rowId : item.row;
+          if (!Object.hasOwn(plan.rows, rowId)) {
+            missing += 1;
+            return [];
+          }
           if (
-            !Object.hasOwn(plan.rows, rowId) ||
             !mayEditCd(null, rowId) ||
             Object.keys(plan.cds).length + added.length >= PLAN_LIMITS.cds
-          )
+          ) {
+            skipped += 1;
             return [];
+          }
           const id = newId('c');
           added.push(id);
           if (item.dt === 0)
@@ -192,6 +215,12 @@ const GridView = () => {
           doc.send(ops);
           setSelection(added);
         }
+        flash(
+          pasteNotice(
+            { items: added.map(() => null as never), skipped, missing },
+            clipboard.items.length,
+          ),
+        );
       } else if (
         (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
         !ctrl &&
@@ -215,18 +244,38 @@ const GridView = () => {
   // ---- States -----------------------------------------------------------------
   if (tl.status === 'loading')
     return <LoadingState label="Loading the boss's casts…" />;
+  const pinned = plan.timeline.pullId !== null;
   if (tl.status === 'failed')
     return (
       <ErrorState
         error={tl.error ?? ''}
-        what="Couldn't load the boss's casts"
+        what={
+          pinned
+            ? "Couldn't load the timeline of this plan's pull"
+            : "Couldn't load the boss's casts"
+        }
+        onRetry={reloadTimeline}
       />
     );
   if (tl.status === 'none')
     return (
-      <EmptyState>
-        {tl.error ?? 'No kill with a full log yet for this boss'}. The grid
-        needs the boss&apos;s casts to lay cooldowns on.
+      <EmptyState
+        action={
+          pinned && mayEditAll ? (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => pickTimelinePull(null)}
+            >
+              Use the newest kill
+            </Button>
+          ) : undefined
+        }
+      >
+        {pinned
+          ? "The timeline of the pull this plan is laid on isn't available."
+          : `${tl.error ?? 'No kill with a full log yet for this boss'}.`}{' '}
+        The grid needs the boss&apos;s casts to lay cooldowns on.
       </EmptyState>
     );
   if (!timeline || !columns.length)
@@ -287,7 +336,7 @@ const GridView = () => {
   const addRow = open?.kind === 'add' ? plan.rows[open.rowId] : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex shrink-0 items-stretch">
       {canEditAny && (
         <Palette
           raiders={editable}
@@ -357,7 +406,7 @@ const GridView = () => {
           </div>
         )}
 
-        <div className="overflow-x-auto rounded-lg border border-panel-line">
+        <div className="shrink-0 overflow-x-auto rounded-lg border border-panel-line">
           <div
             role="table"
             aria-label="Cooldown grid"
@@ -711,6 +760,11 @@ const GridView = () => {
             boss ability kind (set in the Timeline)
           </span>
         </div>
+        {notice && (
+          <p className="m-0 text-xs text-foreground-lighter" role="status">
+            {notice}
+          </p>
+        )}
         {full && canEditAny && (
           <p className="m-0 text-xs text-warning" role="status">
             This plan holds the most cooldowns it can ({PLAN_LIMITS.cds}).
