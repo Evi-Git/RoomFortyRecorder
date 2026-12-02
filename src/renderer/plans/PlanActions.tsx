@@ -14,6 +14,7 @@ import type { PlanEditor } from './editor';
 import {
   allNotes,
   bossNote,
+  difficultyLabel,
   myNote,
   myRows,
   reminderCount,
@@ -83,6 +84,8 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
     await copyNote(myNote({ ...src, myKeys: editor.myKeys }), 'your note');
   };
 
+  const difficulty = difficultyLabel(editor.difficultyId);
+
   const copyAll = async () => {
     setOpen(false);
     setBusy(true);
@@ -99,7 +102,12 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
           : [],
       );
       const week = plans.data.plans
-        .filter((p) => p.week === editor.week && p.version > 0)
+        .filter(
+          (p) =>
+            p.week === editor.week &&
+            p.version > 0 &&
+            p.difficultyId === editor.difficultyId,
+        )
         .sort(
           (a, b) =>
             a.encounterId - b.encounterId || a.difficultyId - b.difficultyId,
@@ -140,7 +148,10 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
       const used = notes.filter((n) => n.reminders > 0).length;
       const all = allNotes(notes);
       if (
-        await copyNote(all, `${used} boss${used === 1 ? '' : 'es'} this week`)
+        await copyNote(
+          all,
+          `${used} ${difficulty} boss${used === 1 ? '' : 'es'} this week`,
+        )
       )
         flash();
     } finally {
@@ -190,7 +201,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
             className="justify-start"
             onClick={copyAll}
           >
-            Copy all bosses
+            {`Copy all ${difficulty} bosses`}
           </Button>
         </PopoverContent>
       </Popover>

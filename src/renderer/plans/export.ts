@@ -52,6 +52,9 @@ const DIFFICULTY: Record<number, string> = {
   17: 'LFR',
 };
 
+/** 'Mythic' for a difficulty id (the note header's word). */
+export const difficultyLabel = (id: number) => DIFFICULTY[id] ?? 'Mythic';
+
 /** WoW's class ids (NSRT matches the class tag by this number). */
 export const CLASS_ID: Record<string, number> = {
   WARRIOR: 1,
