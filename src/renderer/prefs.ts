@@ -322,6 +322,12 @@ export const PREF = {
     'local',
     'Roster report: JSON of the filters (mains/alts, roles, group by).',
   ),
+  // Wave 3: roster setups (roster/setups/*)
+  rosterAutoComp: def(
+    'rf-roster-autocomp',
+    'local',
+    'Roster setups: JSON of the AutoComp options (tanks, healers, keep current seats).',
+  ),
 };
 
 /** Every key and family above, for the docs and the tests. */

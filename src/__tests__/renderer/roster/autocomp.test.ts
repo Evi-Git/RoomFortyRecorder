@@ -1,33 +1,101 @@
-import { autoComp, applyOps, changedSeats, type AutoOptions } from '../../../renderer/roster/setups/autocomp';
+import {
+  autoComp,
+  applyOps,
+  changedSeats,
+  type AutoOptions,
+} from '../../../renderer/roster/setups/autocomp';
 import type { RosterData, SetupData } from '../../../renderer/roster/model';
 
 // Specs: 73 Prot Warrior (tank), 250 Blood DK (tank), 65 Holy Paladin,
 // 264 Resto Shaman, 256 Disc Priest, 105 Resto Druid (healers), 63 Fire Mage,
 // 262 Elemental Shaman, 266 Warlock, 253 Hunter, 260 Outlaw, 71 Arms (dps).
-type P = [string, string, number, string, 'tank' | 'healer' | 'melee' | 'ranged'];
+type P = [
+  string,
+  string,
+  number,
+  string,
+  'tank' | 'healer' | 'melee' | 'ranged',
+];
 
-const team = (list: P[], alts: Record<string, [string, string, number]> = {}): RosterData => {
+const team = (
+  list: P[],
+  alts: Record<string, [string, string, number]> = {},
+): RosterData => {
   const t: RosterData = { v: 1, players: {}, chars: {}, settings: {} };
   list.forEach(([name, cls, spec, , role], i) => {
     t.players[`p${name}`] = { name, role, discordId: null, note: '', order: i };
-    t.chars[`h${name}`] = { player: `p${name}`, name, realm: 'R', class: cls, spec, status: 'main' };
+    t.chars[`h${name}`] = {
+      player: `p${name}`,
+      name,
+      realm: 'R',
+      class: cls,
+      spec,
+      status: 'main',
+    };
   });
   Object.entries(alts).forEach(([owner, [cls, , spec]]) => {
-    t.chars[`h${owner}alt`] = { player: `p${owner}`, name: `${owner}alt`, realm: 'R', class: cls, spec, status: 'alt' };
+    t.chars[`h${owner}alt`] = {
+      player: `p${owner}`,
+      name: `${owner}alt`,
+      realm: 'R',
+      class: cls,
+      spec,
+      status: 'alt',
+    };
   });
   return t;
 };
 
 const setupOf = (n: number, seats: SetupData['seats'] = {}): SetupData => ({
   v: 1,
-  bosses: Object.fromEntries(Array.from({ length: n }, (_, i) => [String(100 + i), { name: `Boss${i}`, order: i, off: false }])),
+  bosses: Object.fromEntries(
+    Array.from({ length: n }, (_, i) => [
+      String(100 + i),
+      { name: `Boss${i}`, order: i, off: false },
+    ]),
+  ),
   seats,
 });
 
-const opts = (o: Partial<AutoOptions> = {}): AutoOptions => ({ raidSize: 20, tanks: 2, healers: 4, keepCurrent: false, seed: 1, ...o });
+const opts = (o: Partial<AutoOptions> = {}): AutoOptions => ({
+  raidSize: 20,
+  tanks: 2,
+  healers: 4,
+  keepCurrent: false,
+  seed: 1,
+  ...o,
+});
 
-const CLASSES = ['MAGE', 'PRIEST', 'WARRIOR', 'DRUID', 'SHAMAN', 'EVOKER', 'MONK', 'DEMONHUNTER', 'HUNTER', 'PALADIN', 'WARLOCK', 'ROGUE', 'DEATHKNIGHT'];
-const SPEC_FOR: Record<string, number> = { MAGE: 63, PRIEST: 258, WARRIOR: 71, DRUID: 102, SHAMAN: 262, EVOKER: 1467, MONK: 269, DEMONHUNTER: 577, HUNTER: 253, PALADIN: 70, WARLOCK: 266, ROGUE: 260, DEATHKNIGHT: 251 };
+const CLASSES = [
+  'MAGE',
+  'PRIEST',
+  'WARRIOR',
+  'DRUID',
+  'SHAMAN',
+  'EVOKER',
+  'MONK',
+  'DEMONHUNTER',
+  'HUNTER',
+  'PALADIN',
+  'WARLOCK',
+  'ROGUE',
+  'DEATHKNIGHT',
+];
+const SPEC_FOR: Record<string, number> = {
+  MAGE: 63,
+  PRIEST: 258,
+  WARRIOR: 71,
+  DRUID: 102,
+  SHAMAN: 262,
+  EVOKER: 1467,
+  MONK: 269,
+  DEMONHUNTER: 577,
+  HUNTER: 253,
+  PALADIN: 70,
+  WARLOCK: 266,
+  ROGUE: 260,
+  DEATHKNIGHT: 251,
+};
 
 /** 2 tanks, 5 healers, 17 dps = 24 players. */
 const bigTeam = (): RosterData => {
@@ -48,7 +116,9 @@ const bigTeam = (): RosterData => {
 };
 
 const seatedOn = (r: ReturnType<typeof autoComp>, enc: string) =>
-  Object.entries(r.seats[enc]).filter(([, s]) => s.in).map(([pid]) => pid);
+  Object.entries(r.seats[enc])
+    .filter(([, s]) => s.in)
+    .map(([pid]) => pid);
 
 describe('autoComp', () => {
   it('seats a full raid with the role targets on every boss', () => {
@@ -73,7 +143,10 @@ describe('autoComp', () => {
   it('keeps pinned-in players seated and pinned-out players benched', () => {
     const t = bigTeam();
     const setup = setupOf(3, {
-      '100': { pH5: { in: false, char: null, lock: 'out' }, pD3: { in: true, char: null, lock: 'in' } },
+      '100': {
+        pH5: { in: false, char: null, lock: 'out' },
+        pD3: { in: true, char: null, lock: 'in' },
+      },
       '101': { pT1: { in: false, char: null, lock: 'out' } },
     });
     const r = autoComp(t, setup, opts());
@@ -81,14 +154,24 @@ describe('autoComp', () => {
     expect(r.seats['100'].pD3.in).toBe(true);
     expect(r.seats['101'].pT1.in).toBe(false);
     expect(r.counts['101'].tanks).toBe(1);
-    expect(r.warnings.some((w) => w.includes('Boss1') && w.includes('tank'))).toBe(true);
+    expect(
+      r.warnings.some((w) => w.includes('Boss1') && w.includes('tank')),
+    ).toBe(true);
   });
 
   it('keeps the tanks and healers in when there are exactly enough', () => {
     const list: P[] = [
       ['T1', 'WARRIOR', 73, '', 'tank'],
       ['T2', 'DEATHKNIGHT', 250, '', 'tank'],
-      ...[65, 264, 256, 105].map((s, i): P => [`H${i}`, ['PALADIN', 'SHAMAN', 'PRIEST', 'DRUID'][i], s, '', 'healer']),
+      ...[65, 264, 256, 105].map(
+        (s, i): P => [
+          `H${i}`,
+          ['PALADIN', 'SHAMAN', 'PRIEST', 'DRUID'][i],
+          s,
+          '',
+          'healer',
+        ],
+      ),
     ];
     for (let i = 0; i < 16; i += 1) {
       const cls = CLASSES[i % CLASSES.length];
@@ -96,7 +179,9 @@ describe('autoComp', () => {
     }
     const t = team(list);
     const r = autoComp(t, setupOf(6), opts());
-    ['T1', 'T2', 'H0', 'H1', 'H2', 'H3'].forEach((n) => expect(r.benched[`p${n}`]).toBe(0));
+    ['T1', 'T2', 'H0', 'H1', 'H2', 'H3'].forEach((n) =>
+      expect(r.benched[`p${n}`]).toBe(0),
+    );
   });
 
   it('spreads the bench evenly', () => {
@@ -105,9 +190,12 @@ describe('autoComp', () => {
       ['T2', 'DEATHKNIGHT', 250, '', 'tank'],
       ...[0, 1, 2, 3].map((i): P => [`H${i}`, 'PRIEST', 256, '', 'healer']),
     ];
-    for (let i = 0; i < 18; i += 1) list.push([`D${i}`, 'ROGUE', 260, '', 'melee']);
+    for (let i = 0; i < 18; i += 1)
+      list.push([`D${i}`, 'ROGUE', 260, '', 'melee']);
     const r = autoComp(team(list), setupOf(6), opts());
-    const counts = Object.keys(r.benched).filter((p) => p.startsWith('pD')).map((p) => r.benched[p]);
+    const counts = Object.keys(r.benched)
+      .filter((p) => p.startsWith('pD'))
+      .map((p) => r.benched[p]);
     expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
     expect(Object.values(r.benched).reduce((a, b) => a + b, 0)).toBe(4 * 6);
   });
@@ -116,11 +204,22 @@ describe('autoComp', () => {
     const t = bigTeam();
     const r = autoComp(t, setupOf(6), opts({ seed: 3 }));
     r.bosses.forEach((enc) => {
-      const classes = new Set(seatedOn(r, enc).map((pid) => t.chars[`h${pid.slice(1)}`].class));
-      // MAGE (int), PRIEST (stamina), WARRIOR (shout), DRUID, SHAMAN, EVOKER, MONK, DH, HUNTER, PALADIN are all in the pool.
-      ['MAGE', 'PRIEST', 'WARRIOR', 'DRUID', 'SHAMAN', 'EVOKER', 'MONK', 'DEMONHUNTER', 'HUNTER', 'PALADIN'].forEach((c) =>
-        expect(classes.has(c)).toBe(true),
+      const classes = new Set(
+        seatedOn(r, enc).map((pid) => t.chars[`h${pid.slice(1)}`].class),
       );
+      // MAGE (int), PRIEST (stamina), WARRIOR (shout), DRUID, SHAMAN, EVOKER, MONK, DH, HUNTER, PALADIN are all in the pool.
+      [
+        'MAGE',
+        'PRIEST',
+        'WARRIOR',
+        'DRUID',
+        'SHAMAN',
+        'EVOKER',
+        'MONK',
+        'DEMONHUNTER',
+        'HUNTER',
+        'PALADIN',
+      ].forEach((c) => expect(classes.has(c)).toBe(true));
     });
   });
 
@@ -133,10 +232,15 @@ describe('autoComp', () => {
       ['H3', 'DRUID', 105, '', 'healer'],
       ['H4', 'SHAMAN', 264, '', 'healer'],
     ];
-    for (let i = 0; i < 6; i += 1) list.push([`D${i}`, 'ROGUE', 260, '', 'melee']);
+    for (let i = 0; i < 6; i += 1)
+      list.push([`D${i}`, 'ROGUE', 260, '', 'melee']);
     list.push(['Mage', 'MAGE', 63, '', 'ranged']);
     const t = team(list);
-    const r = autoComp(t, setupOf(8), opts({ raidSize: 10, tanks: 2, healers: 3, seed: 11 }));
+    const r = autoComp(
+      t,
+      setupOf(8),
+      opts({ raidSize: 10, tanks: 2, healers: 3, seed: 11 }),
+    );
     r.bosses.forEach((enc) => expect(r.seats[enc].pMage.in).toBe(true));
   });
 
@@ -149,7 +253,11 @@ describe('autoComp', () => {
     ];
     // D1 has a tank alt (Blood DK).
     const t = team(list, { D1: ['DEATHKNIGHT', '', 250] });
-    const r = autoComp(t, setupOf(1), opts({ raidSize: 4, tanks: 2, healers: 1 }));
+    const r = autoComp(
+      t,
+      setupOf(1),
+      opts({ raidSize: 4, tanks: 2, healers: 1 }),
+    );
     expect(r.seats['100'].pD1).toEqual({ in: true, char: 'hD1alt' });
     expect(r.counts['100'].tanks).toBe(2);
   });
@@ -157,10 +265,16 @@ describe('autoComp', () => {
   it('warns when there are too few tanks or healers', () => {
     const list: P[] = [
       ['T1', 'WARRIOR', 73, '', 'tank'],
-      ...[0, 1, 2, 3, 4, 5, 6, 7].map((i): P => [`D${i}`, 'ROGUE', 260, '', 'melee']),
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map(
+        (i): P => [`D${i}`, 'ROGUE', 260, '', 'melee'],
+      ),
       ['H1', 'PRIEST', 256, '', 'healer'],
     ];
-    const r = autoComp(team(list), setupOf(1), opts({ raidSize: 10, tanks: 2, healers: 2 }));
+    const r = autoComp(
+      team(list),
+      setupOf(1),
+      opts({ raidSize: 10, tanks: 2, healers: 2 }),
+    );
     expect(r.warnings.join('|')).toMatch(/Boss0: 1 tank available, wanted 2/);
     expect(r.warnings.join('|')).toMatch(/Boss0: 1 healer available, wanted 2/);
     expect(r.scores['100']).toBeLessThan(100);
@@ -171,7 +285,12 @@ describe('autoComp', () => {
     const first = autoComp(t, setupOf(3), opts({ seed: 5 }));
     const seats: SetupData['seats'] = {};
     first.bosses.forEach((enc) => {
-      seats[enc] = Object.fromEntries(Object.entries(first.seats[enc]).map(([pid, s]) => [pid, { ...s, lock: null }]));
+      seats[enc] = Object.fromEntries(
+        Object.entries(first.seats[enc]).map(([pid, s]) => [
+          pid,
+          { ...s, lock: null },
+        ]),
+      );
     });
     // One tank is pinned out on the first boss: only that seat and one replacement may change.
     const setup = setupOf(3, seats);
@@ -195,7 +314,9 @@ describe('autoComp', () => {
 
   it('applyOps writes only what changes and keeps pins', () => {
     const t = bigTeam();
-    const setup = setupOf(1, { '100': { pD3: { in: false, char: null, lock: 'out' } } });
+    const setup = setupOf(1, {
+      '100': { pD3: { in: false, char: null, lock: 'out' } },
+    });
     const r = autoComp(t, setup, opts());
     const ops = applyOps(setup, r);
     expect(ops.length).toBe(20); // 20 seated, everyone else already empty

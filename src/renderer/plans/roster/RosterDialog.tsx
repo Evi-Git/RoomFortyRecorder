@@ -470,10 +470,7 @@ const SetupLink = () => {
   React.useEffect(() => {
     let live = true;
     const id = setupDocId(difficultyId, week);
-    if (!id) {
-      setState({ status: 'none' });
-      return undefined;
-    }
+    if (!id) return undefined;
     Promise.all([
       getDoc<SetupData>('setup', id),
       getDoc<RosterData>('roster', 'team'),

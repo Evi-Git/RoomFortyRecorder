@@ -40,7 +40,10 @@ export type AutoResult = {
   bosses: string[];
   /** 0-100 per boss. */
   scores: Record<string, number>;
-  counts: Record<string, { seated: number; tanks: number; healers: number; dps: number }>;
+  counts: Record<
+    string,
+    { seated: number; tanks: number; healers: number; dps: number }
+  >;
   /** Plain sentences, each naming its boss when it is about one. */
   warnings: string[];
   /** Player id -> bosses they sit out. */
@@ -243,7 +246,9 @@ export const autoComp = (
     // 5. Cover what the pool can cover, swapping like for like.
     for (let round = 0; round < NEEDS.length * 2; round += 1) {
       const have = covers(chars());
-      const want = NEEDS.filter((n) => coverablePool.has(n.id) && !have.has(n.id));
+      const want = NEEDS.filter(
+        (n) => coverablePool.has(n.id) && !have.has(n.id),
+      );
       if (!want.length) break;
       let swapped = false;
       for (const need of want) {
@@ -251,7 +256,9 @@ export const autoComp = (
           .filter((c) => !chosen.has(c.pid) && !out(c))
           .sort(byNeed);
         for (const p of providers) {
-          const options2 = p.chars.filter((ch) => need.classes.includes(ch.class));
+          const options2 = p.chars.filter((ch) =>
+            need.classes.includes(ch.class),
+          );
           let done = false;
           for (const pch of options2) {
             // The victim: same role, not pinned, whose leaving uncovers nothing.
@@ -271,7 +278,9 @@ export const autoComp = (
                 pch,
               ];
               const keeps = covers(after);
-              return keeps.has(need.id) && [...have].every((id) => keeps.has(id));
+              return (
+                keeps.has(need.id) && [...have].every((id) => keeps.has(id))
+              );
             });
             if (victim) {
               chosen.delete(victim.pid);
@@ -316,16 +325,30 @@ export const autoComp = (
     };
     const have = covers(chars());
     const missingCoverable = NEEDS.filter(
-      (n) => n.id !== 'lust' && n.id !== 'brez' && coverablePool.has(n.id) && !have.has(n.id),
+      (n) =>
+        n.id !== 'lust' &&
+        n.id !== 'brez' &&
+        coverablePool.has(n.id) &&
+        !have.has(n.id),
     ).length;
     const missingUtility = (['lust', 'brez'] as const).filter(
       (id) => coverablePool.has(id) && !have.has(id),
     ).length;
     const available = cands.filter((c) => !out(c));
-    result.scores[enc] = scoreOf(stats, options, missingCoverable, missingUtility, Math.min(size, available.length));
+    result.scores[enc] = scoreOf(
+      stats,
+      options,
+      missingCoverable,
+      missingUtility,
+      Math.min(size, available.length),
+    );
 
-    const tanksAvail = available.filter((c) => c.chars.some((ch) => ch.group === 'tank')).length;
-    const healsAvail = available.filter((c) => c.chars.some((ch) => ch.group === 'healer')).length;
+    const tanksAvail = available.filter((c) =>
+      c.chars.some((ch) => ch.group === 'tank'),
+    ).length;
+    const healsAvail = available.filter((c) =>
+      c.chars.some((ch) => ch.group === 'healer'),
+    ).length;
     if (stats.tanks < options.tanks)
       result.warnings.push(
         `${name}: ${stats.tanks} tank${stats.tanks === 1 ? '' : 's'} ${tanksAvail <= stats.tanks ? 'available' : 'seated'}, wanted ${options.tanks}`,
@@ -335,7 +358,9 @@ export const autoComp = (
         `${name}: ${stats.healers} healer${stats.healers === 1 ? '' : 's'} ${healsAvail <= stats.healers ? 'available' : 'seated'}, wanted ${options.healers}`,
       );
     if (stats.seated < size)
-      result.warnings.push(`${name}: ${size - stats.seated} short of ${size} players`);
+      result.warnings.push(
+        `${name}: ${size - stats.seated} short of ${size} players`,
+      );
     if (missingCoverable + missingUtility > 0)
       result.warnings.push(`${name}: a buff the team can cover is missing`);
   });

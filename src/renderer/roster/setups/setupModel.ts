@@ -4,7 +4,6 @@
 // setups.test.ts.
 import {
   buffCoverage,
-  RAID_BUFFS,
   roleOfSpec,
   UTILITIES,
   type RaidBuff,
@@ -70,7 +69,12 @@ export const playedCharId = (
   seat: Seat,
 ): string | null => {
   const chosen = seat.char ? team.chars[seat.char] : undefined;
-  if (seat.char && chosen && chosen.player === pid && chosen.status !== 'inactive')
+  if (
+    seat.char &&
+    chosen &&
+    chosen.player === pid &&
+    chosen.status !== 'inactive'
+  )
     return seat.char;
   return defaultCharId(team, pid);
 };
@@ -78,9 +82,7 @@ export const playedCharId = (
 /** Boss ids in column order (`order`, then encounter id). */
 export const bossIds = (setup: SetupData): string[] =>
   Object.entries(setup.bosses ?? {})
-    .sort(
-      ([ia, a], [ib, b]) => a.order - b.order || Number(ia) - Number(ib),
-    )
+    .sort(([ia, a], [ib, b]) => a.order - b.order || Number(ia) - Number(ib))
     .map(([id]) => id);
 
 /** Bosses that count this week (not switched off). */
@@ -126,7 +128,8 @@ export const statsOf = (seated: readonly SeatedChar[]): Stats => {
     lust: bringsUtility('lust', classes),
     brez: bringsUtility('brez', classes),
     ilvl: levels.length
-      ? Math.round((levels.reduce((a, b) => a + b, 0) / levels.length) * 10) / 10
+      ? Math.round((levels.reduce((a, b) => a + b, 0) / levels.length) * 10) /
+        10
       : null,
   };
 };
@@ -181,8 +184,10 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const warningsOf = (stats: Stats, t: Targets): string[] => {
   if (stats.seated === 0) return ['Nobody is seated yet'];
   const out: string[] = [];
-  if (stats.seated < t.size) out.push(`${t.size - stats.seated} short of ${t.size}`);
-  if (stats.seated > t.size) out.push(`${stats.seated - t.size} over ${t.size}`);
+  if (stats.seated < t.size)
+    out.push(`${t.size - stats.seated} short of ${t.size}`);
+  if (stats.seated > t.size)
+    out.push(`${stats.seated - t.size} over ${t.size}`);
   if (stats.tanks !== t.tanks)
     out.push(`${plural(stats.tanks, 'tank')} (wanted ${t.tanks})`);
   if (stats.healers < t.healersMin || stats.healers > t.healersMax)
@@ -190,7 +195,9 @@ export const warningsOf = (stats: Stats, t: Targets): string[] => {
       `${plural(stats.healers, 'healer')} (wanted ${t.healersMin}-${t.healersMax})`,
     );
   if (stats.missing.length)
-    out.push(`Missing raid buffs: ${stats.missing.map((b) => b.name).join(', ')}`);
+    out.push(
+      `Missing raid buffs: ${stats.missing.map((b) => b.name).join(', ')}`,
+    );
   if (!stats.lust) out.push('No Bloodlust');
   if (!stats.brez) out.push('No battle rez');
   return out;
@@ -260,20 +267,15 @@ const free = (setup: SetupData, enc: string, pid: string) =>
  * Click a player's name: in on every boss, or out on every boss when they
  * are already in on all of them. Pinned cells and bosses that are off stay.
  */
-export const togglePlayerOps = (
-  setup: SetupData,
-  pid: string,
-): CollabOp[] => {
-  const bosses = liveBossIds(setup);
+export const togglePlayerOps = (setup: SetupData, pid: string): CollabOp[] => {
+  const bosses = liveBossIds(setup).filter((enc) => free(setup, enc, pid));
   const allIn = bosses.every((enc) => seatOf(setup, enc, pid).in);
-  return bosses
-    .filter((enc) => free(setup, enc, pid))
-    .flatMap((enc) =>
-      seatOps(setup, enc, pid, {
-        ...seatOf(setup, enc, pid),
-        in: !allIn,
-      }),
-    );
+  return bosses.flatMap((enc) =>
+    seatOps(setup, enc, pid, {
+      ...seatOf(setup, enc, pid),
+      in: !allIn,
+    }),
+  );
 };
 
 /** Click the area under a boss: everyone in, or everyone out when all are in. */
@@ -282,13 +284,11 @@ export const toggleBossOps = (
   setup: SetupData,
   enc: string,
 ): CollabOp[] => {
-  const players = activePlayerIds(team);
+  const players = activePlayerIds(team).filter((pid) => free(setup, enc, pid));
   const allIn = players.every((pid) => seatOf(setup, enc, pid).in);
-  return players
-    .filter((pid) => free(setup, enc, pid))
-    .flatMap((pid) =>
-      seatOps(setup, enc, pid, { ...seatOf(setup, enc, pid), in: !allIn }),
-    );
+  return players.flatMap((pid) =>
+    seatOps(setup, enc, pid, { ...seatOf(setup, enc, pid), in: !allIn }),
+  );
 };
 
 /** A player's character on every boss (null = their main). */
@@ -296,8 +296,7 @@ export const charAllOps = (
   setup: SetupData,
   pid: string,
   cid: string | null,
-): CollabOp[] =>
-  bossIds(setup).flatMap((enc) => charOps(setup, enc, pid, cid));
+): CollabOp[] => bossIds(setup).flatMap((enc) => charOps(setup, enc, pid, cid));
 
 /** Lock comp: everyone seated is pinned in, everyone else pinned out. */
 export const lockCompOps = (team: RosterData, setup: SetupData): CollabOp[] =>
@@ -316,7 +315,9 @@ export const unlockAllOps = (setup: SetupData): CollabOp[] =>
   bossIds(setup).flatMap((enc) =>
     Object.entries(setup.seats?.[enc] ?? {})
       .filter(([, seat]) => seat.lock !== null)
-      .flatMap(([pid, seat]) => seatOps(setup, enc, pid, { ...seat, lock: null })),
+      .flatMap(([pid, seat]) =>
+        seatOps(setup, enc, pid, { ...seat, lock: null }),
+      ),
   );
 
 /** Is every player on every live boss pinned (then Lock comp offers Unlock)? */
@@ -490,5 +491,3 @@ export const bossesIn = (
     of: live.length,
   };
 };
-
-export { RAID_BUFFS };
