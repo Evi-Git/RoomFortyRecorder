@@ -48,6 +48,8 @@ export type PlanEditor = {
   timeline: TimelineState;
   /** Lay the plan on another pull's timeline (officers); null = newest kill. */
   pickTimelinePull: (pullId: string | null) => void;
+  /** Fetch the boss timeline again (Try again after a failure). */
+  reloadTimeline: () => void;
   grants: PlanGrants;
   /** characterKey()s of my linked characters. */
   myKeys: ReadonlySet<string>;

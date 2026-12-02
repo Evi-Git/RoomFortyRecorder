@@ -192,6 +192,7 @@ const PlansPage = () => {
     error: null,
   });
   const timelinePullId = plan.timeline?.pullId ?? null;
+  const [timelineTry, setTimelineTry] = React.useState(0);
   React.useEffect(() => {
     if (!boss || doc.status !== 'ready') return undefined;
     let live = true;
@@ -222,7 +223,13 @@ const PlansPage = () => {
     return () => {
       live = false;
     };
-  }, [boss?.encounterId, boss?.difficultyId, timelinePullId, doc.status]); // eslint-disable-line react-hooks/exhaustive-deps -- the boss object changes identity on every render
+  }, [
+    boss?.encounterId,
+    boss?.difficultyId,
+    timelinePullId,
+    doc.status,
+    timelineTry,
+  ]);
 
   // ---- Selection, clipboard, filters ----------------------------------------------
   // Kept with the plan it belongs to, so opening another plan clears it.
@@ -337,6 +344,7 @@ const PlansPage = () => {
           plan,
           timeline,
           pickTimelinePull: (pullId) => doc.send(setTimelinePull(pullId)),
+          reloadTimeline: () => setTimelineTry((n) => n + 1),
           grants,
           myKeys,
           mayEditCd,
