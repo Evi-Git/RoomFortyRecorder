@@ -4,7 +4,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.180] - Unreleased
+## [1.9.181] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Added
+- **Cooldown plans.** A new page in the Raid group (or Ctrl+K "cooldowns") replaces WoWUtils' planner. One plan per boss, difficulty and raid week, and several people can edit it at once: changes show up for everyone within a moment and save as you go. Ctrl+Z / Ctrl+Shift+Z undo and redo your own changes. Everyone sees every plan and can move their own cooldowns; officers change everything.
+  - **Timeline:** the boss's abilities from our newest kill (officers mark each as raid damage, tank hit, soak, debuff or movement, or hide it), phases, and each raider's cooldowns with how long they last and when they're ready again. Casts placed while still on cooldown are marked red. Click a row to place, drag to move, right-click to remove, Ctrl+C / Ctrl+V to copy, arrows to nudge.
+  - **Grid:** raiders down the side, boss casts across the top, with a spell palette and stamp mode for quick placing, and a coverage row that shows how many healing and raid cooldowns cover each boss cast.
+  - **Per cast:** the boss cast it covers, a timer from the phase or from the pull, a countdown, and reminder text.
+  - **General assignments:** text reminders for everyone, a role, melee or ranged, a group, a class, a spec or one raider.
+  - **Roster:** add the raiders seen on the boss lately, or by hand; mark someone absent and they're left out of the note.
+  - **Copy for Northern Sky Raid Tools:** this boss's note, just your own reminders, or every boss this week at this difficulty.
+  - **Raid weeks:** this week, next week and earlier weeks; carry last week's plan forward.
+  - **My assignments** lists your cooldowns and reminders in order, and **Versions** shows who changed what.
+- **Your cooldowns this week** on Home.
+### Changed
+- **The Dashboard's cooldown plan check uses this week's plan from the Toolkit** when it has cooldowns, and the pasted boss note otherwise. Changing the plan re-checks that week's pulls of the boss.
+
+## [1.9.180] - 2026-12-01
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps. This is the groundwork for the cooldown planner; the planner itself comes in the next update.
 ### Added
 - **Cooldown plans on the guild server.** One plan per boss, difficulty and raid week, edited live by several people at once. Everyone can see plans and move their own cooldowns; officers can change everything and start new plans. Every change is checked by the server.
