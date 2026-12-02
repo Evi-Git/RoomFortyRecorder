@@ -438,6 +438,8 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
     onFullLog,
     backfill,
     close,
+    /** The pull ids that have a saved timeline file (read-only; do not change the set). */
+    savedIds: () => saved(),
     /** Resolves when queued background builds are done (tests). */
     idle: async () => {
       await backfillRun;

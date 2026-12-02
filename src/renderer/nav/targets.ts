@@ -25,6 +25,13 @@ export type PageTargets = {
   [Pages.TopLogs]: { encounterId: number; difficultyId?: 15 | 16 };
   /** The Dashboard at a raid night (`YYYY-MM-DD`), optionally one pull. */
   [Pages.PullDesk]: { night: string; pullId?: string };
+  /** A cooldown plan: boss, difficulty, raid week ('YYYY-MM-DD'), a view. */
+  [Pages.Plans]: {
+    encounterId: number;
+    difficultyId: number;
+    week?: string;
+    view?: 'timeline' | 'grid' | 'mine' | 'versions';
+  };
 };
 
 export type TargetPage = keyof PageTargets;

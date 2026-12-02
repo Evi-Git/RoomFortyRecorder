@@ -119,6 +119,15 @@ export const shortName = (name) => {
   return short === 'nil' ? '' : short;
 };
 
+// Spells cast under more than one id (a form or stance changes it): the check
+// treats these ids as the same spell as the catalog's (note and plan alike).
+// Stampeding Roar: 77764 cat form, 77761 bear form, 106898 caster form.
+const CAST_ALIASES = new Map([
+  [77761, 77764],
+  [106898, 77764],
+]);
+const canonicalSpell = (id) => CAST_ALIASES.get(id) ?? id;
+
 const isPlayerGuid = (guid) => String(guid).startsWith('Player-');
 const isNpcGuid = (guid) =>
   String(guid).startsWith('Creature-') || String(guid).startsWith('Vehicle-');
@@ -709,7 +718,32 @@ export const analyzePull = (logText, options = {}) => {
   }
 
   // Plan check.
-  const note = parseNote(options.note || '', roster.map((player) => player.name));
+  // The week's cooldown plan (plans.mjs `planAssignments`), when the server
+  // found one with cooldowns; otherwise the boss's pasted note.
+  const fromPlan = Array.isArray(options.plan?.assignments);
+  const note = fromPlan
+    ? (() => {
+        const byLower = new Map(roster.map((player) => [player.name.toLowerCase(), player.name]));
+        return {
+          assignments: options.plan.assignments
+            .map((a) => ({ t: a.t, name: byLower.get(String(a.name).toLowerCase()) ?? a.name, spellId: a.spellId }))
+            .sort((x, y) => x.t - y.t),
+          phaseSkipped: options.plan.phaseSkipped || 0,
+          unmatched: 0,
+          // Raiders on the plan who were not in this pull (as with a note's tags).
+          missingNames: roster.length
+            ? [
+                ...new Set(
+                  options.plan.assignments
+                    .map((a) => String(a.name))
+                    .filter((name) => !byLower.has(name.toLowerCase())),
+                ),
+              ].sort()
+            : [],
+          encounterId: null,
+        };
+      })()
+    : parseNote(options.note || '', roster.map((player) => player.name));
   const planItems = note.assignments
     .filter((item) => item.t <= duration && (inPull.size === 0 || inPull.has(item.name)))
     .map((item) => {
@@ -719,7 +753,7 @@ export const analyzePull = (logText, options = {}) => {
         return { ...item, spellName, status: 'dead', delta: null };
       }
       const playerCasts = (casts.get(item.name) || []).filter(
-        (cast) => cast.spellId === item.spellId,
+        (cast) => canonicalSpell(cast.spellId) === canonicalSpell(item.spellId),
       );
       let best = null;
       for (const cast of playerCasts) {
@@ -796,6 +830,8 @@ export const analyzePull = (logText, options = {}) => {
       // Tagged names that weren't in this pull (benched, or a typo).
       missingNames: note.missingNames,
       noteEncounterId: note.encounterId,
+      source: fromPlan ? 'plan' : 'note',
+      ...(fromPlan ? { planId: options.plan.planId ?? null, planVersion: options.plan.planVersion ?? null } : {}),
       items: planItems,
       summary: planSummary,
     },

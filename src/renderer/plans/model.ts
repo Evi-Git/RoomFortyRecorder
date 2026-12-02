@@ -21,6 +21,37 @@ export type PlanRow = {
 
 export type PlanAnchor = { spellId: number; n: number };
 
+/**
+ * How the in-game reminder is timed (wave 2b): from the start of its phase
+ * (NSRT `ph`/`time`, follows the boss mod; the default when the plan's
+ * timeline has phases) or from the pull (always phase 1).
+ */
+export type TimerMode = 'pull' | 'phase';
+
+/** Who a general assignment (a plan note) is for. */
+export type NoteWho =
+  | 'all'
+  | 'tank'
+  | 'healer'
+  | 'dps'
+  | 'melee'
+  | 'ranged'
+  | `g${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`
+  | `class:${string}`
+  | `spec:${number}`
+  | `row:${string}`;
+
+/** What a boss ability is, for its colour and filters (officers set it per plan). */
+export type AbilityKind =
+  | 'raid'
+  | 'tank'
+  | 'soak'
+  | 'debuff'
+  | 'move'
+  | 'other';
+
+export type PlanAbility = { kind: AbilityKind; hidden?: boolean };
+
 export type PlanCd = {
   row: string;
   spellId: number;
@@ -32,6 +63,10 @@ export type PlanCd = {
   note?: string;
   /** The boss cast this cooldown covers (spell id, and which cast of it). */
   anchor?: PlanAnchor;
+  /** Wave 2b. Left out: 'phase' when the plan's timeline has phases. */
+  timer?: TimerMode;
+  /** Seconds of countdown before the cast in game (NSRT `countdown`), 1 to 10. */
+  countdown?: number;
 };
 
 export type PlanNote = {
@@ -39,6 +74,10 @@ export type PlanNote = {
   text: string;
   ph?: number;
   pt?: number;
+  /** Wave 2b. Left out: everyone. */
+  who?: NoteWho;
+  timer?: TimerMode;
+  countdown?: number;
 };
 
 export type PlanData = {
@@ -47,6 +86,8 @@ export type PlanData = {
   rows: Record<string, PlanRow>;
   cds: Record<string, PlanCd>;
   notes: Record<string, PlanNote>;
+  /** Wave 2b: boss abilities by spell id (decimal string). Missing = not set. */
+  abilities?: Record<string, PlanAbility>;
 };
 
 /** The boss timeline a plan is laid out on (guild server, boss-timeline.mjs). */
@@ -94,6 +135,7 @@ export const PLAN_LIMITS = {
   rows: 40,
   cds: 600,
   notes: 200,
+  abilities: 200,
   maxTime: 1800,
   opsPerBatch: 200,
 } as const;
@@ -306,3 +348,77 @@ export const removeCd = (cdId: string): CollabOp[] => [
 export const setTimelinePull = (pullId: string | null): CollabOp[] => [
   { op: 'set', path: ['timeline', 'pullId'], value: pullId },
 ];
+
+// ---- Wave 2b ------------------------------------------------------------------
+
+export const ABILITY_KINDS: readonly AbilityKind[] = [
+  'raid',
+  'tank',
+  'soak',
+  'debuff',
+  'move',
+  'other',
+];
+
+/** Same pattern as the server's (plans.mjs `WHO`). */
+export const WHO_PATTERN =
+  /^(all|tank|healer|dps|melee|ranged|g[1-8]|class:[A-Z]{4,12}|spec:[1-9][0-9]{1,3}|row:r[a-z0-9]{6,20})$/;
+
+export const isNoteWho = (value: unknown): value is NoteWho =>
+  typeof value === 'string' && WHO_PATTERN.test(value);
+
+type CdSetting = 'note' | 'anchor' | 'timer' | 'countdown';
+
+/** Set (or, with null, remove) one optional setting of a cooldown. */
+export const setCdSetting = <K extends CdSetting>(
+  cdId: string,
+  key: K,
+  value: PlanCd[K] | null,
+): CollabOp[] =>
+  value === null || value === undefined
+    ? [{ op: 'del', path: ['cds', cdId, key] }]
+    : [{ op: 'set', path: ['cds', cdId, key], value }];
+
+export const addNote = (noteId: string, note: PlanNote): CollabOp[] => [
+  { op: 'set', path: ['notes', noteId], value: note },
+];
+
+type NoteSetting = 'who' | 'timer' | 'countdown' | 'ph' | 'pt';
+
+/** Change a note's text, time or one optional setting (null removes it). */
+export const setNoteField = <K extends 'text' | 't' | NoteSetting>(
+  noteId: string,
+  key: K,
+  value: PlanNote[K] | null,
+): CollabOp[] =>
+  value === null || value === undefined
+    ? [{ op: 'del', path: ['notes', noteId, key] }]
+    : [
+        {
+          op: 'set',
+          path: ['notes', noteId, key],
+          value:
+            key === 't' || key === 'pt' ? clampTime(value as number) : value,
+        },
+      ];
+
+export const removeNote = (noteId: string): CollabOp[] => [
+  { op: 'del', path: ['notes', noteId] },
+];
+
+/** Set a boss ability's kind/hidden (officers), or forget it (null). */
+export const setAbility = (
+  spellId: number,
+  ability: PlanAbility | null,
+): CollabOp[] =>
+  ability === null
+    ? [{ op: 'del', path: ['abilities', String(spellId)] }]
+    : [{ op: 'set', path: ['abilities', String(spellId)], value: ability }];
+
+type RowField = 'name' | 'realm' | 'class' | 'spec' | 'order' | 'inactive';
+
+export const setRowField = <K extends RowField>(
+  rowId: string,
+  key: K,
+  value: PlanRow[K],
+): CollabOp[] => [{ op: 'set', path: ['rows', rowId, key], value }];

@@ -13,9 +13,10 @@ Each report has:
 - **Boss HP** over the pull, with a tick for each death.
 - **Deaths**: time, killing blow, the last hits on that raider, and a
   **Watch** button that opens their recording 10 s before the death.
-- **Cooldown plan**: every assignment in the boss's note checked against what
-  the raider actually cast: on time, late, early, missed, or dead before
-  their timing.
+- **Cooldown plan**: every assignment in that week's cooldown plan (or, when
+  the plan has none, the boss's note) checked against what the raider
+  actually cast: on time, late, early, missed, or dead before their timing.
+  The section says which one it used (`plan.source`).
 - **Avoidable hits**: hits per raider from a per-boss list of abilities.
   An ability matches by spell ID *or name*, so every ID it hits as counts
   (casts and hits often differ, e.g. Venom Roar hits as two IDs, one magic
@@ -350,6 +351,29 @@ gets an **Admin** item under Settings:
   Room Forty role. The owner can't be signed out here.
 - **Combat potions**: the names counted as combat potions.
 
+## Where the plan check gets its assignments
+
+When a pull is analysed (`runAnalysis` in `pulldesk.mjs`), the server looks for
+the cooldown plan `<encounterId>-<difficultyId>-<week of the pull's start>`
+(`createPlanLookup` in `plans.mjs`, reading through collab so unsaved edits
+count; flex Mythic uses the Mythic plan). If it has at least one cooldown on a
+raider (row) that is not `inactive`, the check uses it instead of the boss's
+pasted note: one assignment per cooldown, `{ name: row.name, spellId, t }`.
+Cooldowns timed from their phase (`timer: 'phase'`, or no timer on a plan with
+phases) in phase 2 or later are skipped and counted in `plan.phaseSkipped`,
+because a combat log has no phases. Without a plan, with an empty one, or with
+only inactive raiders, the note is used as before.
+
+The report says which: `plan.source` (`'plan'` or `'note'`; missing on older
+reports means the note), and with a plan `plan.planId` and `plan.planVersion`.
+The Cooldown plan section shows "Checked against this week's cooldown plan" or
+"Checked against the boss note".
+
+A change to a plan rechecks that boss and difficulty's pulls of the plan's
+week (last 24 hours, ready, not imported: the limits of a note change), once,
+30 seconds after the last change (`collab.onCommit` tells the pull desk). The
+recheck runs in the background queue.
+
 ## Per-boss settings (in the app)
 
 Open a pull for the boss, then **Boss settings**:
@@ -358,7 +382,9 @@ Open a pull for the boss, then **Boss settings**:
   (`{time:1:30}Name {spell:31821}`) and NSRT style
   (`time:90;tag:Name;spellid:31821;`) lines are both read. Lines timed by
   phase (`{time:0:30,p2}`) are skipped for now. Saving re-checks the last 24
-  hours of pulls for that boss.
+  hours of pulls for that boss. A cooldown plan for the pull's week, when it
+has cooldowns, is used instead of this note (see "Where the plan check gets its
+assignments").
 - **Avoidable spells**: spell IDs, comma-separated (or add them from an
   ability's hover card or the Journal, which also records the name so every
   spell ID it hits as counts). Saving re-checks recent pulls now and older

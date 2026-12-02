@@ -31,6 +31,7 @@ import { createSeason, seasonBosses } from './season.mjs';
 import { createTopLogs } from './toplogs.mjs';
 import { createWclCompare } from './pulldesk-wcl-compare.mjs';
 import { serverSlug } from './recruit-analyze.mjs';
+import { weekOf } from './plans.mjs';
 import { buildPrep, RAID_BUFFS, rawPrep } from './consumables.mjs';
 import { sendFile } from './startup.mjs';
 import { readJsonSafe, writeJsonSafe } from './safe-json.mjs';
@@ -786,10 +787,19 @@ export const createPullDesk = (options) => {
     // refresh upload may replace the log while this job waits in the queue.
     const logGz = gz ?? (() => fsp.readFile(logFile(pull.id)));
     const settings = bossSettings(pull.encounterId);
+    // That week's cooldown plan (plans.mjs) replaces the boss note when it has
+    // cooldowns. Plain data only: the analysis runs in a worker thread.
+    let plan = null;
+    try {
+      plan = (await options.plans?.forPull(pull.encounterId, pull.difficultyId, pull.startedAt ?? pull.createdAt)) ?? null;
+    } catch (error) {
+      console.warn('[pulldesk] Could not read the cooldown plan', pull.id, error.message);
+    }
     const { report, unzipMs, analyzeMs, chars, waitMs } = await analysisPool.analyze(
       logGz,
       {
         note: settings.note,
+        plan,
         avoidable: settings.avoidable,
         combatPotions: index.settings.combatPotions,
       },
@@ -895,9 +905,66 @@ export const createPullDesk = (options) => {
     return pulls.length;
   };
 
+  let backgroundQueue = Promise.resolve();
+  // A cooldown plan changed: recheck that boss and difficulty's recent pulls
+  // of the plan's week (ready, not imported). A burst of edits is one recheck, 30 s after the last one.
+  const mythicOfDifficulty = (difficultyId) => (difficultyId === 233 ? 16 : difficultyId);
+  // The plan covers the whole raid week, so every pull of that week gets the
+  // recheck (the newest PLAN_RECHECK_MAX; older ones keep their report until
+  // something else re-analyses them).
+  const PLAN_RECHECK_MAX = 60;
+  // What the last check of each plan used (a hash of its assignments), so an
+  // edit that can't change the check (notes, ability kinds, order, realms)
+  // is not re-analysed. In memory: the first change after a restart rechecks.
+  const planPrints = new Map();
+  const printOf = (plan) =>
+    plan ? crypto.createHash('sha1').update(JSON.stringify([plan.assignments, plan.phaseSkipped])).digest('hex') : 'none';
+  const reanalyzePlanWeek = async ({ id, encounterId, difficultyId, week }) => {
+    let print = 'none';
+    try {
+      print = printOf(await options.plans?.forPull(encounterId, difficultyId, Date.parse(`${week}T15:00:00Z`)));
+    } catch {
+      // Could not read the plan: recheck anyway.
+      planPrints.delete(id);
+    }
+    if (planPrints.get(id) === print) return 0;
+    planPrints.set(id, print);
+    const pulls = index.pulls
+      .filter(
+        (pull) =>
+          pull.encounterId === encounterId &&
+          mythicOfDifficulty(pull.difficultyId) === difficultyId &&
+          pull.status === 'ready' &&
+          pull.source !== 'wcl' &&
+          weekOf(pull.startedAt ?? pull.createdAt) === week,
+      )
+      .sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt))
+      .slice(0, PLAN_RECHECK_MAX);
+    for (const pull of pulls) {
+      try {
+        await runAnalysis(pull);
+      } catch (error) {
+        console.warn('[pulldesk] Reanalysis failed', pull.id, error.message);
+      }
+    }
+    if (pulls.length) await persist();
+    return pulls.length;
+  };
+  const planTimers = new Map();
+  const planDebounceMs = options.planDebounceMs ?? 30000;
+  const planChanged = (change) => {
+    clearTimeout(planTimers.get(change.id));
+    const timer = setTimeout(() => {
+      planTimers.delete(change.id);
+      backgroundQueue = backgroundQueue.then(() => reanalyzePlanWeek(change)).catch(() => {});
+    }, planDebounceMs);
+    timer.unref?.();
+    planTimers.set(change.id, timer);
+  };
+  const stopPlanChanges = options.plans?.onChange?.(planChanged);
+
   // After an avoidable or potion change: recheck the older pulls too (those
   // with a log still kept), one at a time in the background.
-  let backgroundQueue = Promise.resolve();
   const auraInfo = (report, looked, id) => {
     if (looked[id]) return looked[id];
     const name = report.prepRaw?.auraNames?.[id];
@@ -2281,6 +2348,7 @@ export const createPullDesk = (options) => {
       .map((p) => ({
         id: p.id,
         encounterId: p.encounterId,
+        encounterName: p.encounterName || '',
         difficultyId: mythicOf(p.difficultyId),
         startedAt: p.startedAt || p.createdAt,
         createdAt: p.createdAt,
@@ -2290,6 +2358,15 @@ export const createPullDesk = (options) => {
         hasFull: Boolean(p.hasFull),
         reset: isReset(p),
       }));
+  // The raiders in a pull's report ({ name (short), specId, role }), or null when it has no report.
+  const rosterOf = async (id) => {
+    try {
+      const report = JSON.parse(await fsp.readFile(reportFile(id), 'utf8'));
+      return Array.isArray(report.roster) ? report.roster.map((p) => ({ name: p.name, specId: p.specId || 0, role: p.role })) : null;
+    } catch {
+      return null;
+    }
+  };
   const readFullLog = (id) => fsp.readFile(fullFile(id));
   const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
     (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
@@ -2305,10 +2382,16 @@ export const createPullDesk = (options) => {
     housekeep,
     analyze: runAnalysis,
     pullsFor,
+    rosterOf,
     readFullLog,
     buildTimeline,
     idle: () => backgroundQueue,
-    close: () => analysisPool.close(),
+    close: () => {
+      stopPlanChanges?.();
+      planTimers.forEach((timer) => clearTimeout(timer));
+      planTimers.clear();
+      return analysisPool.close();
+    },
     flush,
   };
 };

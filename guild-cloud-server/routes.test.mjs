@@ -241,6 +241,10 @@ const APP_CALLS = [
   ['GET', `${G}/members/me`],
   ['POST', `${G}/members/me/characters`],
   ['PUT', `${G}/members/100000000000000003/characters`],
+  ['GET', `${G}/plans?encounterId=3182&difficultyId=16`],
+  ['GET', `${G}/plans/timeline?encounterId=3182&difficultyId=16&pullId=p1`],
+  ['GET', `${G}/plans/bosses`],
+  ['GET', `${G}/plans/roster?encounterId=3182&difficultyId=16`],
   // src/main/PullBackfill.ts, PullDesk.ts (uploads)
   ['POST', `${PD}/backfill/check`],
   ['PUT', `${PD}/pulls/p1/log`],

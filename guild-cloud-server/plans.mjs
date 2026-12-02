@@ -15,7 +15,7 @@ import { characterKey } from './members.mjs';
 export const PLAN_TYPE = 'plan';
 
 export const DIFFICULTIES = [14, 15, 16, 17];
-export const LIMITS = { rows: 40, cds: 600, notes: 200, maxTime: 1800, listMax: 200 };
+export const LIMITS = { rows: 40, cds: 600, notes: 200, abilities: 200, maxTime: 1800, listMax: 200 };
 
 const DAY = 86400000;
 const MAX_WEEKS_AHEAD = 4;
@@ -66,6 +66,11 @@ const MSG = {
   time: 'That time is outside the fight',
   phase: 'A phase must be a whole number from 1 to 9',
   cdNote: 'A cooldown note can be at most 120 characters',
+  timer: 'A timer must be pull or phase',
+  countdown: 'A countdown must be a whole number from 1 to 10',
+  who: 'That is not a group a note can be for',
+  kind: 'An ability kind must be raid, tank, soak, debuff, move or other',
+  hidden: 'Hidden must be true or false',
   anchor: 'An anchor needs a spell id and a cast number from 1 to 999',
   text: 'A note must be 1 to 200 characters',
   pullId: 'That is not a pull id',
@@ -79,6 +84,10 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const ROW_ID = /^r[a-z0-9]{6,20}$/;
 const CD_ID = /^c[a-z0-9]{6,20}$/;
 const NOTE_ID = /^n[a-z0-9]{6,20}$/;
+const ABILITY_ID = /^[1-9][0-9]{0,6}$/;
+// Same pattern as model.ts WHO_PATTERN in the app.
+const WHO = /^(all|tank|healer|dps|melee|ranged|g[1-8]|class:[A-Z]{4,12}|spec:[1-9][0-9]{1,3}|row:r[a-z0-9]{6,20})$/;
+const KINDS = ['raid', 'tank', 'soak', 'debuff', 'move', 'other'];
 const PULL_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -112,18 +121,28 @@ const CD_FIELDS = {
   pt: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
   note: [(v) => str(v, 0, 120), MSG.cdNote],
   anchor: [anchorOk, MSG.anchor],
+  timer: [(v) => v === 'pull' || v === 'phase', MSG.timer],
+  countdown: [(v) => int(v, 1, 10), MSG.countdown],
 };
 const NOTE_FIELDS = {
   t: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
   text: [(v) => str(v, 1, 200), MSG.text],
   ph: [(v) => int(v, 1, 9), MSG.phase],
   pt: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
+  who: [(v) => typeof v === 'string' && WHO.test(v), MSG.who],
+  timer: [(v) => v === 'pull' || v === 'phase', MSG.timer],
+  countdown: [(v) => int(v, 1, 10), MSG.countdown],
+};
+const ABILITY_FIELDS = {
+  kind: [(v) => KINDS.includes(v), MSG.kind],
+  hidden: [(v) => typeof v === 'boolean', MSG.hidden],
 };
 
 const SECTIONS = {
   rows: { id: ROW_ID, fields: ROW_FIELDS, required: ['name', 'realm', 'class', 'spec', 'order', 'inactive'], del: [], inc: ['order'] },
-  cds: { id: CD_ID, fields: CD_FIELDS, required: ['row', 'spellId', 't'], del: ['ph', 'pt', 'note', 'anchor'], inc: ['t', 'pt'] },
-  notes: { id: NOTE_ID, fields: NOTE_FIELDS, required: ['t', 'text'], del: ['ph', 'pt'], inc: ['t', 'pt'] },
+  cds: { id: CD_ID, fields: CD_FIELDS, required: ['row', 'spellId', 't'], del: ['ph', 'pt', 'note', 'anchor', 'timer', 'countdown'], inc: ['t', 'pt'] },
+  notes: { id: NOTE_ID, fields: NOTE_FIELDS, required: ['t', 'text'], del: ['ph', 'pt', 'who', 'timer', 'countdown'], inc: ['t', 'pt'] },
+  abilities: { id: ABILITY_ID, fields: ABILITY_FIELDS, required: ['kind'], del: ['hidden'], inc: [] },
 };
 
 const ownKeys = (v) => Object.keys(v);
@@ -183,6 +202,7 @@ const ONLY_OWN = 'You can only change your own cooldowns';
 const NO_CD = "That cooldown isn't on this plan";
 const NO_ROW = "That raider isn't on this plan";
 const NO_NOTE = "That note isn't on this plan";
+const NO_ABILITY = "That ability isn't on this plan";
 const OUTSIDE = 'That time is outside the fight';
 const FULL = 'This plan is full';
 
@@ -215,7 +235,7 @@ export const authorizePlanOp = async (person, op, doc, ctx) => {
   if (op.path.length === 2 && op.op === 'set' && section === 'cds' && !Object.hasOwn(rows, op.value.row)) return NO_ROW;
   if (op.path.length === 3) {
     // A field of something that isn't there would leave a half-made entry (removing one is a no-op).
-    if (section !== 'timeline' && op.op !== 'del' && existing === undefined) return { rows: NO_ROW, cds: NO_CD, notes: NO_NOTE }[section];
+    if (section !== 'timeline' && op.op !== 'del' && existing === undefined) return { rows: NO_ROW, cds: NO_CD, notes: NO_NOTE, abilities: NO_ABILITY }[section];
     if (section === 'cds' && field === 'row' && op.op === 'set' && !Object.hasOwn(rows, op.value)) return NO_ROW;
   }
 
@@ -245,7 +265,7 @@ export const authorizePlanOp = async (person, op, doc, ctx) => {
 
   // Limits on the result: only a new whole entry can grow a section.
   if (op.path.length === 2 && op.op === 'set' && existing === undefined) {
-    const max = { rows: LIMITS.rows, cds: LIMITS.cds, notes: LIMITS.notes }[section];
+    const max = { rows: LIMITS.rows, cds: LIMITS.cds, notes: LIMITS.notes, abilities: LIMITS.abilities }[section];
     if (max !== undefined && countOf(data[section]) + 1 > max) return FULL;
   }
   return true;
@@ -269,6 +289,64 @@ export const planDocType = {
 export const registerPlanType = (collab) => {
   collab.registerDocType(PLAN_TYPE, planDocType);
 };
+
+// ---- The Dashboard plan check ---------------------------------------------------------
+
+/**
+ * What the Dashboard checks pulls against, read from a plan's data: one
+ * assignment per cooldown on a raider (row) that exists and is not inactive.
+ * A cooldown timed from its phase's start (`timer: 'phase'`, or no timer on a
+ * plan with phases) in a later phase can't be checked (a combat log has no
+ * phases): it is counted in `phaseSkipped` instead. `used` is false when the
+ * plan has no cooldown on an active raider (the boss note is used then).
+ * @returns {{ used: boolean, assignments: {name: string, spellId: number, t: number}[], phaseSkipped: number }}
+ */
+export const planAssignments = (data) => {
+  const rows = isPlain(data?.rows) ? data.rows : {};
+  const out = { used: false, assignments: [], phaseSkipped: 0 };
+  for (const cd of isPlain(data?.cds) ? Object.values(data.cds) : []) {
+    if (!isPlain(cd) || typeof cd.row !== 'string' || !Object.hasOwn(rows, cd.row)) continue;
+    const row = rows[cd.row];
+    if (!isPlain(row) || row.inactive === true || typeof row.name !== 'string' || !row.name) continue;
+    if (!Number.isInteger(cd.spellId) || !num(cd.t, 0, LIMITS.maxTime)) continue;
+    out.used = true;
+    const timer = cd.timer ?? (Number.isInteger(cd.ph) ? 'phase' : 'pull');
+    if (timer === 'phase' && Number.isInteger(cd.ph) && cd.ph > 1) {
+      out.phaseSkipped += 1;
+      continue;
+    }
+    out.assignments.push({ name: row.name, spellId: cd.spellId, t: cd.t });
+  }
+  out.assignments.sort((a, b) => a.t - b.t || (a.name < b.name ? -1 : a.name > b.name ? 1 : a.spellId - b.spellId));
+  return out;
+};
+
+/**
+ * The pull desk's way to the plans: `forPull(encounterId, difficultyId,
+ * startedAt)` answers `{ assignments, phaseSkipped, planId, planVersion }` for
+ * that week's plan when it has cooldowns (plain data, safe to hand to the
+ * analysis worker), else null; `onChange(fn)` calls `fn({ id, encounterId,
+ * difficultyId, week, version })` after each accepted change of a plan.
+ * @param {ReturnType<import('./collab.mjs').createCollab>} collab
+ */
+export const createPlanLookup = (collab) => ({
+  forPull: async (encounterId, difficultyId, startedAt) => {
+    if (!collab || !Number.isFinite(startedAt)) return null;
+    const id = planDocId(encounterId, difficultyId === 233 ? 16 : difficultyId, weekOf(startedAt));
+    if (!id) return null;
+    const doc = await collab.peek(PLAN_TYPE, id);
+    if (!doc) return null;
+    const found = planAssignments(doc.data);
+    if (!found.used) return null;
+    return { assignments: found.assignments, phaseSkipped: found.phaseSkipped, planId: id, planVersion: doc.version };
+  },
+  onChange: (fn) =>
+    collab.onCommit((change) => {
+      if (change.type !== PLAN_TYPE) return;
+      const parsed = parsePlanId(change.id);
+      if (parsed) fn({ id: change.id, ...parsed, version: change.version });
+    }),
+});
 
 // ---- The plan list ----------------------------------------------------------------
 

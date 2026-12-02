@@ -1,0 +1,167 @@
+DEATHKNIGHT	51052	Anti-Magic Zone
+DEATHKNIGHT	48707	Anti-Magic Shell
+DEATHKNIGHT	48792	Icebound Fortitude
+DEATHKNIGHT	55233	Vampiric Blood
+DEATHKNIGHT	49028	Dancing Rune Weapon
+DEATHKNIGHT	49039	Lichborne
+DEATHKNIGHT	48743	Death Pact
+DEATHKNIGHT	108199	Gorefiend's Grasp
+DEATHKNIGHT	61999	Raise Ally
+DEATHKNIGHT	48265	Death's Advance
+DEATHKNIGHT	219809	Tombstone
+DEMONHUNTER	196718	Darkness
+DEMONHUNTER	196555	Netherwalk
+DEMONHUNTER	198589	Blur
+DEMONHUNTER	187827	Metamorphosis Vengeance
+DEMONHUNTER	191427	Metamorphosis Havoc
+DEMONHUNTER	204021	Fiery Brand
+DEMONHUNTER	203720	Demon Spikes
+DEMONHUNTER	202138	Sigil of Chains
+DEMONHUNTER	202137	Sigil of Silence
+DRUID	740	Tranquility
+DRUID	102342	Ironbark
+DRUID	22812	Barkskin
+DRUID	61336	Survival Instincts
+DRUID	77764	Stampeding Roar
+DRUID	391528	Convoke the Spirits
+DRUID	197721	Flourish
+DRUID	33891	Incarnation Tree of Life
+DRUID	319454	Heart of the Wild
+DRUID	29166	Innervate
+DRUID	20484	Rebirth
+DRUID	108238	Renewal
+DRUID	102558	Incarnation Guardian of Ursoc
+DRUID	22842	Frenzied Regeneration
+DRUID	106898	Stampeding Roar alt
+DRUID	102793	Ursol's Vortex
+DRUID	132469	Typhoon
+EVOKER	363534	Rewind
+EVOKER	359816	Dream Flight
+EVOKER	370960	Emerald Communion
+EVOKER	357170	Time Dilation
+EVOKER	374227	Zephyr
+EVOKER	363916	Obsidian Scales
+EVOKER	374348	Renewing Blaze
+EVOKER	374968	Time Spiral
+EVOKER	406732	Spatial Paradox
+EVOKER	370537	Stasis
+EVOKER	360995	Verdant Embrace
+EVOKER	390386	Fury of the Aspects
+EVOKER	370665	Rescue
+EVOKER	403631	Breath of Eons
+EVOKER	395152	Ebon Might
+EVOKER	404977	Time Skip
+EVOKER	358267	Hover
+HUNTER	186265	Aspect of the Turtle
+HUNTER	109304	Exhilaration
+HUNTER	264735	Survival of the Fittest
+HUNTER	53480	Roar of Sacrifice
+HUNTER	264667	Primal Rage
+HUNTER	34477	Misdirection
+HUNTER	781	Disengage
+HUNTER	186257	Aspect of the Cheetah
+MAGE	45438	Ice Block
+MAGE	414658	Ice Cold
+MAGE	342245	Alter Time
+MAGE	110959	Greater Invisibility
+MAGE	414660	Mass Barrier
+MAGE	80353	Time Warp
+MAGE	414664	Mass Invisibility
+MAGE	1953	Blink
+MAGE	212653	Shimmer
+MAGE	55342	Mirror Image
+MONK	115310	Revival
+MONK	388615	Restoral
+MONK	116849	Life Cocoon
+MONK	115203	Fortifying Brew
+MONK	122783	Diffuse Magic
+MONK	122278	Dampen Harm
+MONK	122470	Touch of Karma
+MONK	322118	Invoke Yu'lon
+MONK	325197	Invoke Chi-Ji
+MONK	443028	Celestial Conduit
+MONK	322507	Celestial Brew
+MONK	132578	Invoke Niuzao
+MONK	116841	Tiger's Lust
+MONK	115176	Zen Meditation
+MONK	115213	Avert Harm
+MONK	116844	Ring of Peace
+MONK	119996	Transcendence Transfer
+PALADIN	642	Divine Shield
+PALADIN	498	Divine Protection
+PALADIN	633	Lay on Hands
+PALADIN	1022	Blessing of Protection
+PALADIN	6940	Blessing of Sacrifice
+PALADIN	1044	Blessing of Freedom
+PALADIN	204018	Blessing of Spellwarding
+PALADIN	31821	Aura Mastery
+PALADIN	31884	Avenging Wrath
+PALADIN	216331	Avenging Crusader
+PALADIN	375576	Divine Toll
+PALADIN	31850	Ardent Defender
+PALADIN	86659	Guardian of Ancient Kings
+PALADIN	184662	Shield of Vengeance
+PALADIN	387174	Eye of Tyr
+PALADIN	200652	Tyr's Deliverance
+PALADIN	190784	Divine Steed
+PRIEST	64843	Divine Hymn
+PRIEST	62618	Power Word: Barrier
+PRIEST	33206	Pain Suppression
+PRIEST	47788	Guardian Spirit
+PRIEST	10060	Power Infusion
+PRIEST	200183	Apotheosis
+PRIEST	472433	Evangelism
+PRIEST	47536	Rapture
+PRIEST	421453	Ultimate Penitence
+PRIEST	15286	Vampiric Embrace
+PRIEST	47585	Dispersion
+PRIEST	19236	Desperate Prayer
+PRIEST	64901	Symbol of Hope
+PRIEST	265202	Holy Word: Salvation
+PRIEST	32375	Mass Dispel
+PRIEST	73325	Leap of Faith
+PRIEST	121536	Angelic Feather
+PRIEST	108968	Void Shift
+PRIEST	428924	Premonition
+PRIEST	586	Fade
+ROGUE	31224	Cloak of Shadows
+ROGUE	5277	Evasion
+ROGUE	185311	Crimson Vial
+ROGUE	114018	Shroud of Concealment
+ROGUE	57934	Tricks of the Trade
+ROGUE	2983	Sprint
+ROGUE	1966	Feint
+SHAMAN	98008	Spirit Link Totem
+SHAMAN	108280	Healing Tide Totem
+SHAMAN	108271	Astral Shift
+SHAMAN	108281	Ancestral Guidance
+SHAMAN	114052	Ascendance Restoration
+SHAMAN	198838	Earthen Wall Totem
+SHAMAN	192077	Wind Rush Totem
+SHAMAN	32182	Heroism
+SHAMAN	2825	Bloodlust
+SHAMAN	108270	Stone Bulwark Totem
+SHAMAN	198103	Earth Elemental
+SHAMAN	79206	Spiritwalker's Grace
+SHAMAN	8143	Tremor Totem
+SHAMAN	192063	Gust of Wind
+SHAMAN	207399	Ancestral Protection Totem
+SHAMAN	16191	Mana Tide Totem
+SHAMAN	58875	Spirit Walk
+WARLOCK	104773	Unending Resolve
+WARLOCK	108416	Dark Pact
+WARLOCK	111771	Demonic Gateway
+WARLOCK	48020	Demonic Circle Teleport
+WARLOCK	20707	Soulstone
+WARLOCK	111400	Burning Rush
+WARRIOR	97462	Rallying Cry
+WARRIOR	871	Shield Wall
+WARRIOR	12975	Last Stand
+WARRIOR	118038	Die by the Sword
+WARRIOR	184364	Enraged Regeneration
+WARRIOR	23920	Spell Reflection
+WARRIOR	3411	Intervene
+WARRIOR	6544	Heroic Leap
+WARRIOR	1160	Demoralizing Shout
+WARRIOR	383762	Bitter Immunity
+WARRIOR	1161	Challenging Shout

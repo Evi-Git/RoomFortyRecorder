@@ -19,6 +19,7 @@ import { LogsPage } from './Meters';
 import TopLogsPage from './toplogs/TopLogsPage';
 import PullDeskPage from './PullDeskPage';
 import HomePage from './home/HomePage';
+import PlansPage from './plans/PlansPage';
 
 interface IProps {
   recorderStatus: RecStatus;
@@ -157,6 +158,7 @@ const Layout = (props: IProps) => {
           persistentProgressRef={persistentProgressRef}
         />
       )}
+      {page === Pages.Plans && <PlansPage />}
       {page === Pages.Home && (
         <HomePage
           recorderStatus={recorderStatus}

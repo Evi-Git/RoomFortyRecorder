@@ -103,6 +103,11 @@ export type Report = {
     unmatched: number;
     missingNames?: string[];
     noteEncounterId?: number | null;
+    // What the check used: that week's cooldown plan, or the boss note
+    // (missing on older reports: the note). planId/planVersion only with a plan.
+    source?: 'plan' | 'note';
+    planId?: string | null;
+    planVersion?: number | null;
     items: {
       t: number;
       name: string;

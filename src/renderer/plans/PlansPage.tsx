@@ -1,0 +1,544 @@
+// [RoomFortyRecorder] Cooldown plans (wave 2b, design D "WoWUtils blend"): one
+// plan per boss, difficulty and raid week, edited live by everyone. This is
+// the shell: boss and week pickers, sync status, undo/redo, the views. The
+// views live in their own files (timeline/, grid/, MyAssignments, Versions).
+import React from 'react';
+import { ChevronLeft, ChevronRight, Redo2, Undo2 } from 'lucide-react';
+import { Pages } from 'main/types';
+import { PageHeader } from '../components/PageHeader/PageHeader';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../components/States/States';
+import { Button } from '../components/Button/Button';
+import { allows, usePermissions } from '../usePermissions';
+import { usePageTarget } from '../nav/targets';
+import { local, PREF } from '../prefs';
+import { cn } from '../components/utils';
+import { TabContext } from '../tabs/tabs';
+import {
+  characterKey,
+  planDocId,
+  removeCd,
+  setTimelinePull,
+  weekOf,
+} from './model';
+import { getTimeline, listBosses, PlanBoss } from './api';
+import { usePlanDoc } from './usePlanDoc';
+import {
+  Clipboard,
+  isTyping,
+  makeMayEditCd,
+  PlanEditor,
+  PlanEditorProvider,
+  PlanView,
+  TimelineState,
+} from './editor';
+import { SPELL_CATEGORIES, SpellCategory } from './spells';
+import TimelineView from './timeline/TimelineView';
+import GridView from './grid/GridView';
+import MyAssignments from './MyAssignments';
+import Versions from './Versions';
+import WeekPicker from './WeekPicker';
+import PlanActions from './PlanActions';
+import StartPlan from './StartPlan';
+
+export const DIFFICULTY_NAME: Record<number, string> = {
+  14: 'Normal',
+  15: 'Heroic',
+  16: 'Mythic',
+  17: 'LFR',
+};
+
+const VIEWS: { key: PlanView; label: string }[] = [
+  { key: 'timeline', label: 'Timeline' },
+  { key: 'grid', label: 'Grid' },
+  { key: 'mine', label: 'My assignments' },
+  { key: 'versions', label: 'Versions' },
+];
+
+const isView = (v: unknown): v is PlanView =>
+  v === 'timeline' || v === 'grid' || v === 'mine' || v === 'versions';
+
+const ipc = window.electron.ipcRenderer;
+
+/** My linked characters' keys (GET /members/me); empty when unknown. */
+const useMyKeys = () => {
+  const [keys, setKeys] = React.useState<ReadonlySet<string>>(new Set());
+  React.useEffect(() => {
+    let live = true;
+    (
+      ipc.invoke('pullDesk', [{ action: 'membersMe' }]) as Promise<
+        | {
+            ok: true;
+            data: { characters?: { name: string; realm?: string }[] };
+          }
+        | { ok: false }
+      >
+    )
+      .then((r) => {
+        if (!live || !r.ok) return;
+        setKeys(
+          new Set(
+            (r.data.characters ?? []).map((c) => characterKey(c.name, c.realm)),
+          ),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return keys;
+};
+
+const bossKey = (b: { encounterId: number; difficultyId: number }) =>
+  `${b.encounterId}-${b.difficultyId}`;
+
+const PlansPage = () => {
+  const permissions = usePermissions();
+  const grants = {
+    planEditAll: allows(permissions, 'planEditAll'),
+    planEditOwn: allows(permissions, 'planEditOwn'),
+  };
+  const myKeys = useMyKeys();
+  // Hidden tabs stay mounted: their shortcuts must stay quiet.
+  const { active } = React.useContext(TabContext);
+
+  // ---- Which boss --------------------------------------------------------------
+  const [bosses, setBosses] = React.useState<PlanBoss[] | null>(null);
+  const [bossError, setBossError] = React.useState<string | null>(null);
+  const [picked, setPicked] = React.useState<{
+    encounterId: number;
+    difficultyId: number;
+  } | null>(null);
+  const [week, setWeek] = React.useState(() => weekOf(Date.now()));
+  const [view, setViewState] = React.useState<PlanView>(() => {
+    const saved = local.getString(PREF.plansView, 'timeline');
+    return isView(saved) ? saved : 'timeline';
+  });
+  const setView = React.useCallback((next: PlanView) => {
+    setViewState(next);
+    local.setString(PREF.plansView, next);
+  }, []);
+
+  const [bossTry, setBossTry] = React.useState(0);
+  const loadBosses = () => {
+    setBossError(null);
+    setBosses(null);
+    setBossTry((n) => n + 1);
+  };
+  React.useEffect(() => {
+    let live = true;
+    listBosses().then((r) => {
+      if (!live) return;
+      if (r.ok) setBosses(r.data.bosses);
+      // An older guild server has no planner routes yet.
+      else if (r.status === 404)
+        setBossError(
+          'The guild server needs an update for cooldown plans. Ask the owner to run the server update.',
+        );
+      else setBossError(r.error);
+    });
+    return () => {
+      live = false;
+    };
+  }, [bossTry]);
+
+  usePageTarget(Pages.Plans, (target) => {
+    setPicked({
+      encounterId: target.encounterId,
+      difficultyId: target.difficultyId,
+    });
+    if (target.week) setWeek(target.week);
+    if (target.view) setView(target.view);
+  });
+
+  // The boss shown: picked, else the last one opened, else the newest with a kill.
+  const boss = React.useMemo(() => {
+    if (picked) return picked;
+    if (!bosses?.length) return null;
+    const saved = local.getString(PREF.plansBoss, '');
+    return (
+      bosses.find((b) => bossKey(b) === saved) ??
+      [...bosses]
+        .sort((a, b) => b.lastPullAt - a.lastPullAt)
+        .find((b) => b.hasTimeline) ??
+      bosses[0]
+    );
+  }, [picked, bosses]);
+  const pickBoss = (b: { encounterId: number; difficultyId: number }) => {
+    setPicked({ encounterId: b.encounterId, difficultyId: b.difficultyId });
+    local.setString(PREF.plansBoss, bossKey(b));
+  };
+  const bossInfo = boss
+    ? bosses?.find(
+        (b) =>
+          b.encounterId === boss.encounterId &&
+          b.difficultyId === boss.difficultyId,
+      )
+    : undefined;
+  const bossName =
+    bossInfo?.encounterName ?? (boss ? `Boss ${boss.encounterId}` : '');
+
+  const docId = boss
+    ? planDocId(boss.encounterId, boss.difficultyId, week)
+    : null;
+  const doc = usePlanDoc(docId);
+  const { plan } = doc;
+
+  // ---- The boss timeline ---------------------------------------------------------
+  const [timeline, setTimeline] = React.useState<TimelineState>({
+    status: 'loading',
+    timeline: null,
+    pull: null,
+    pulls: [],
+    error: null,
+  });
+  const timelinePullId = plan.timeline?.pullId ?? null;
+  const bossEncounterId = boss?.encounterId ?? 0;
+  const bossDifficultyId = boss?.difficultyId ?? 0;
+  const [timelineTry, setTimelineTry] = React.useState(0);
+  React.useEffect(() => {
+    if (!bossEncounterId || !bossDifficultyId || doc.status !== 'ready')
+      return undefined;
+    let live = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- shows "loading" while another boss's or pull's timeline is fetched
+    setTimeline((t) => ({ ...t, status: 'loading', error: null }));
+    getTimeline(bossEncounterId, bossDifficultyId, timelinePullId).then((r) => {
+      if (!live) return;
+      if (r.ok) {
+        setTimeline({
+          status: 'ready',
+          timeline: r.data.timeline,
+          pull: r.data.pull,
+          pulls: r.data.pulls,
+          error: null,
+        });
+      } else {
+        setTimeline({
+          status: r.status === 404 ? 'none' : 'failed',
+          timeline: null,
+          pull: null,
+          pulls: [],
+          error: r.error,
+        });
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [
+    bossEncounterId,
+    bossDifficultyId,
+    timelinePullId,
+    doc.status,
+    timelineTry,
+  ]);
+
+  // ---- Selection, clipboard, filters ----------------------------------------------
+  // Kept with the plan it belongs to, so opening another plan clears it.
+  const [picks, setPicks] = React.useState<{
+    docId: string | null;
+    ids: string[];
+  }>({
+    docId: null,
+    ids: [],
+  });
+  const setSelection = React.useCallback(
+    (ids: Iterable<string>) => setPicks({ docId, ids: [...ids] }),
+    [docId],
+  );
+  // Selected cooldowns that are gone (someone removed them) drop out.
+  const selection: ReadonlySet<string> = React.useMemo(
+    () =>
+      new Set(
+        picks.docId === docId
+          ? picks.ids.filter((id) => Object.hasOwn(plan.cds, id))
+          : [],
+      ),
+    [picks, docId, plan],
+  );
+  const [clipboard, setClipboard] = React.useState<Clipboard | null>(null);
+  const [hiddenCategories, setHiddenState] = React.useState<
+    ReadonlySet<SpellCategory>
+  >(
+    () =>
+      new Set(
+        local
+          .getJson<
+            string[]
+          >(PREF.plansHiddenCategories, [], (v): v is string[] => Array.isArray(v))
+          .filter((c): c is SpellCategory =>
+            (SPELL_CATEGORIES as readonly string[]).includes(c),
+          ),
+      ),
+  );
+  const setHiddenCategories = React.useCallback(
+    (cats: Iterable<SpellCategory>) => {
+      const next = new Set(cats);
+      setHiddenState(next);
+      local.setJson(PREF.plansHiddenCategories, [...next]);
+    },
+    [],
+  );
+
+  const mayEditCd = makeMayEditCd(grants, myKeys, plan);
+
+  // ---- Page shortcuts: undo/redo, Delete, Esc (views add C/V and the rest) ----
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!active || isTyping(e.target)) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (ctrl && key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        doc.undo();
+      } else if (ctrl && ((key === 'z' && e.shiftKey) || key === 'y')) {
+        e.preventDefault();
+        doc.redo();
+      } else if (e.key === 'Escape' && selection.size) {
+        setSelection([]);
+      } else if (e.key === 'Delete' && selection.size) {
+        const ids = [...selection].filter(
+          (id) => Object.hasOwn(plan.cds, id) && mayEditCd(plan.cds[id]),
+        );
+        if (ids.length) {
+          e.preventDefault();
+          doc.send(ids.flatMap((id) => removeCd(id)));
+          setSelection([]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // ---- Render --------------------------------------------------------------------
+  const sortedBosses = React.useMemo(
+    () =>
+      [...(bosses ?? [])].sort(
+        (a, b) =>
+          a.encounterName.localeCompare(b.encounterName) ||
+          b.difficultyId - a.difficultyId,
+      ),
+    [bosses],
+  );
+  const bossIndex = boss
+    ? sortedBosses.findIndex((b) => bossKey(b) === bossKey(boss))
+    : -1;
+  const stepBoss = (by: number) => {
+    if (!sortedBosses.length) return;
+    const next =
+      sortedBosses[
+        (Math.max(0, bossIndex) + by + sortedBosses.length) %
+          sortedBosses.length
+      ];
+    pickBoss(next);
+  };
+
+  const editor: PlanEditor | null =
+    boss && docId
+      ? {
+          encounterId: boss.encounterId,
+          difficultyId: boss.difficultyId,
+          week,
+          docId,
+          bossName,
+          doc,
+          plan,
+          timeline,
+          pickTimelinePull: (pullId) => doc.send(setTimelinePull(pullId)),
+          reloadTimeline: () => setTimelineTry((n) => n + 1),
+          grants,
+          myKeys,
+          mayEditCd,
+          mayEditAll: grants.planEditAll,
+          selection,
+          setSelection,
+          clipboard,
+          setClipboard,
+          hiddenCategories,
+          setHiddenCategories,
+          setView,
+          active,
+        }
+      : null;
+
+  const syncLine = (() => {
+    if (doc.status !== 'ready') return null;
+    if (doc.offline)
+      return { text: "Can't reach the guild server · retrying", tone: 'warn' };
+    if (doc.saving) return { text: 'Saving…', tone: 'muted' };
+    if (doc.mode === 'live')
+      return { text: 'Connected · saves as you go', tone: 'ok' };
+    return {
+      text: 'Saves as you go · checking for changes every few seconds',
+      tone: 'muted',
+    };
+  })();
+
+  const header = (
+    <PageHeader
+      title="Cooldown plans"
+      tabs={VIEWS}
+      tab={view}
+      onTab={setView}
+      actions={
+        <>
+          {boss && (
+            <div className="flex items-center gap-1" aria-label="Boss">
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-label="Previous boss"
+                onClick={() => stepBoss(-1)}
+              >
+                <ChevronLeft size={16} />
+              </Button>
+              <select
+                aria-label="Boss and difficulty"
+                className="h-8 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter"
+                value={bossKey(boss)}
+                onChange={(e) => {
+                  const b = sortedBosses.find(
+                    (x) => bossKey(x) === e.target.value,
+                  );
+                  if (b) pickBoss(b);
+                }}
+              >
+                {!bossInfo && (
+                  <option value={bossKey(boss)}>
+                    {bossName} ·{' '}
+                    {DIFFICULTY_NAME[boss.difficultyId] ?? boss.difficultyId}
+                  </option>
+                )}
+                {sortedBosses.map((b) => (
+                  <option key={bossKey(b)} value={bossKey(b)}>
+                    {b.encounterName} ·{' '}
+                    {DIFFICULTY_NAME[b.difficultyId] ?? b.difficultyId}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-label="Next boss"
+                onClick={() => stepBoss(1)}
+              >
+                <ChevronRight size={16} />
+              </Button>
+            </div>
+          )}
+          {editor && <WeekPicker editor={editor} onWeek={setWeek} />}
+          {syncLine && (
+            <span
+              className={cn(
+                'text-xs',
+                syncLine.tone === 'ok' && 'text-foreground-lighter',
+                syncLine.tone === 'muted' && 'text-foreground',
+                syncLine.tone === 'warn' && 'text-warning',
+              )}
+              data-testid="plan-sync"
+            >
+              {syncLine.text}
+            </span>
+          )}
+          {editor && doc.exists && (
+            <>
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-label="Undo (Ctrl+Z)"
+                title="Undo (Ctrl+Z)"
+                disabled={!doc.canUndo}
+                onClick={doc.undo}
+              >
+                <Undo2 size={16} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-label="Redo (Ctrl+Shift+Z)"
+                title="Redo (Ctrl+Shift+Z)"
+                disabled={!doc.canRedo}
+                onClick={doc.redo}
+              >
+                <Redo2 size={16} />
+              </Button>
+              <PlanActions editor={editor} />
+            </>
+          )}
+        </>
+      }
+    />
+  );
+
+  let body: React.ReactNode;
+  if (bossError) {
+    body = (
+      <ErrorState
+        error={bossError}
+        what="Couldn't load the bosses"
+        onRetry={loadBosses}
+      />
+    );
+  } else if (!bosses) {
+    body = <LoadingState label="Loading bosses…" />;
+  } else if (!editor) {
+    body = (
+      <EmptyState>
+        No boss pulls yet. A plan is laid out on a kill&apos;s timeline, so
+        record a pull with Send my Logs on first.
+      </EmptyState>
+    );
+  } else if (doc.status === 'loading') {
+    body = <LoadingState label="Loading the plan…" />;
+  } else if (doc.status === 'failed') {
+    body = (
+      <ErrorState
+        error={doc.error ?? ''}
+        what="Couldn't load this plan"
+        onRetry={doc.reload}
+      />
+    );
+  } else if (!doc.exists) {
+    body = <StartPlan editor={editor} />;
+  } else if (view === 'timeline') {
+    body = <TimelineView />;
+  } else if (view === 'grid') {
+    body = <GridView />;
+  } else if (view === 'mine') {
+    body = <MyAssignments />;
+  } else {
+    body = <Versions />;
+  }
+
+  return (
+    <main
+      aria-label="Cooldown plans"
+      className="flex h-full w-full flex-col gap-y-4 overflow-y-auto bg-walnut px-7 pb-8 pt-[52px] text-foreground-lighter"
+    >
+      {header}
+      {doc.refusal && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-md border border-error-border bg-panel px-3 py-2 text-sm"
+        >
+          <span className="text-error-text">{doc.refusal}</span>
+          <Button variant="ghost" size="xs" onClick={doc.clearRefusal}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+      {editor ? (
+        <PlanEditorProvider value={editor}>{body}</PlanEditorProvider>
+      ) : (
+        body
+      )}
+    </main>
+  );
+};
+
+export default PlansPage;

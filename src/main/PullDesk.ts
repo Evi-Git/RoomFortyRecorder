@@ -258,6 +258,15 @@ export type PullDeskRequest =
       remove?: string[];
     }
   | { action: 'audit'; before?: number; limit?: number; actionFilter?: string }
+  | { action: 'plansList'; encounterId?: number; difficultyId?: number }
+  | { action: 'planBosses' }
+  | { action: 'planRoster'; encounterId: number; difficultyId: number }
+  | {
+      action: 'planTimeline';
+      encounterId: number;
+      difficultyId: number;
+      pullId?: string;
+    }
   | { action: 'docGet'; type: string; id: string }
   | {
       action: 'docOps';
@@ -281,7 +290,8 @@ export type PullDeskRequest =
 
 export type PullDeskResponse =
   | { ok: true; data: unknown }
-  | { ok: false; error: string; signedOut?: boolean };
+  // `status`: the guild server's HTTP status, when it answered (wave 2b).
+  | { ok: false; error: string; signedOut?: boolean; status?: number };
 
 export default class PullDesk {
   private static instance: PullDesk;
@@ -1208,11 +1218,13 @@ export default class PullDesk {
         if (status === 404 && message === 'Unknown API route') {
           return {
             ok: false,
+            status,
             error: 'The pull desk is not set up on the guild server yet.',
           };
         }
         return {
           ok: false,
+          status,
           error:
             message || `The guild server said no (${status ?? error.message}).`,
         };
@@ -1638,6 +1650,45 @@ export default class PullDesk {
           text ? `?${text}` : '',
           undefined,
           { area: 'audit' },
+        );
+      }
+      case 'plansList': {
+        const query = new URLSearchParams();
+        if (request.encounterId !== undefined)
+          query.set('encounterId', String(request.encounterId));
+        if (request.difficultyId !== undefined)
+          query.set('difficultyId', String(request.difficultyId));
+        const text = query.toString();
+        return client.pullDeskRequest(
+          'get',
+          text ? `?${text}` : '',
+          undefined,
+          { area: 'plans' },
+        );
+      }
+      case 'planBosses':
+        return client.pullDeskRequest('get', '/bosses', undefined, {
+          area: 'plans',
+        });
+      case 'planRoster':
+        return client.pullDeskRequest(
+          'get',
+          `/roster?encounterId=${id(request.encounterId)}&difficultyId=${id(request.difficultyId)}`,
+          undefined,
+          { area: 'plans' },
+        );
+      case 'planTimeline': {
+        const query = new URLSearchParams({
+          encounterId: String(request.encounterId),
+          difficultyId: String(request.difficultyId),
+        });
+        if (request.pullId) query.set('pullId', request.pullId);
+        // Building a timeline from a full log can take a while.
+        return client.pullDeskRequest(
+          'get',
+          `/timeline?${query.toString()}`,
+          undefined,
+          { area: 'plans', timeout: 90000 },
         );
       }
       case 'docGet':

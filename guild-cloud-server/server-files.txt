@@ -42,5 +42,6 @@ live.mjs
 collab.mjs
 audit.mjs
 plans.mjs
+plan-info.mjs
 boss-timeline.mjs
 boss-timeline-extract.mjs

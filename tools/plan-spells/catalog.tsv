@@ -1,0 +1,104 @@
+# class	id	name	specs	cat	cd	dur	charges	abbr	note
+DEATHKNIGHT	51052	Anti-Magic Zone	*	raidDr	240	8		AZ	180 s with Assimilation
+DEATHKNIGHT	48707	Anti-Magic Shell	*	personal	60	5		AS	40 s with Anti-Magic Barrier
+DEATHKNIGHT	48792	Icebound Fortitude	*	personal	120	8		IF	
+DEATHKNIGHT	55233	Vampiric Blood	250	personal	90	10		VB	
+DEATHKNIGHT	49028	Dancing Rune Weapon	250	personal	90	8		DR	
+DEATHKNIGHT	48743	Death Pact	*	personal	120	0		DP	talent
+DEATHKNIGHT	108199	Gorefiend's Grasp	*	utility	90	0		GG	talent; cooldown from memory, not cross-checked
+DEATHKNIGHT	61999	Raise Ally	*	utility	600	0		RA	combat resurrection
+DEMONHUNTER	196718	Darkness	*	raidDr	300	8		Dk	talent; cooldown shortened by talents
+DEMONHUNTER	198589	Blur	577,1480	personal	60	10		Bl	
+DEMONHUNTER	187827	Metamorphosis	581	personal	180	15		Mt	Vengeance form (Havoc's is a damage cooldown)
+DEMONHUNTER	204021	Fiery Brand	581	personal	60	10		FB	charges with Down in Flames
+DRUID	740	Tranquility	105	healing	180	6		Tq	8 s channel, shorter with haste
+DRUID	391528	Convoke the Spirits	105	healing	120	4		Cv	60 s with Cenarius' Guidance
+DRUID	33891	Incarnation: Tree of Life	105	healing	180	30		ToL	
+DRUID	102342	Ironbark	105	external	90	12		Ib	70 s with Improved Ironbark
+DRUID	29166	Innervate	*	external	180	8		In	
+DRUID	22812	Barkskin	*	personal	60	8		Bk	Guardian has it on 30 s
+DRUID	61336	Survival Instincts	103,104	personal	180	6		SI	
+DRUID	77764	Stampeding Roar	*	movement	120	8		SR	
+DRUID	20484	Rebirth	*	utility	600	0		Rb	combat resurrection
+EVOKER	363534	Rewind	1468	healing	240	0		Rw	180 s with Temporal Artificer
+EVOKER	359816	Dream Flight	1468	healing	120	15		DF	
+EVOKER	370537	Stasis	1468	healing	90	0		St	
+EVOKER	357170	Time Dilation	1468	external	60	8		TD	
+EVOKER	374227	Zephyr	*	raidDr	120	8		Zp	
+EVOKER	363916	Obsidian Scales	*	personal	90	12		OS	
+EVOKER	374348	Renewing Blaze	*	personal	90	8		RB	
+EVOKER	374968	Time Spiral	*	movement	120	10		TS	
+EVOKER	406732	Spatial Paradox	*	utility	180	10		SP	
+EVOKER	370665	Rescue	*	utility	60	0		Rs	
+EVOKER	390386	Fury of the Aspects	*	utility	300	40		Fy	Bloodlust effect
+HUNTER	186265	Aspect of the Turtle	*	personal	180	8		AT	150 s with Born to Be Wild
+HUNTER	109304	Exhilaration	*	personal	120	0		Ex	60 s with Natural Mending
+HUNTER	264735	Survival of the Fittest	*	personal	120	6		SF	90 s with Lone Survivor
+HUNTER	53480	Roar of Sacrifice	*	external	60	12		RS	pet ability (talent)
+HUNTER	34477	Misdirection	*	utility	30	8		Md	
+HUNTER	264667	Primal Rage	253	utility	360	40		PR	Bloodlust effect (Beast Mastery pet)
+HUNTER	466904	Harrier's Cry	254	utility	360	40		HC	Bloodlust effect (Marksmanship)
+MAGE	45438	Ice Block	*	personal	240	10		IB	
+MAGE	414658	Ice Cold	*	personal	240	6		IC	replaces Ice Block (talent); WoWAnalyzer lists 414659, the log casts 414658
+MAGE	342245	Alter Time	*	personal	60	10		AT	
+MAGE	110959	Greater Invisibility	*	personal	120	6		GI	3 s invisible, 3 s of reduced damage
+MAGE	80353	Time Warp	*	utility	300	40		TW	Bloodlust effect
+MONK	115310	Revival	270	healing	180	0		Rv	150 s with Uplifted Spirits
+MONK	388615	Restoral	270	healing	180	0		Rs	replaces Revival (talent)
+MONK	322118	Invoke Yu'lon, the Jade Serpent	270	healing	120	12		Yu	60 s with Gift of the Celestials
+MONK	325197	Invoke Chi-Ji, the Red Crane	270	healing	120	12		CJ	60 s with Gift of the Celestials
+MONK	443028	Celestial Conduit	270	healing	90	4		CC	
+MONK	116849	Life Cocoon	270	external	120	12		LC	75 s with Chrysalis
+MONK	115203	Fortifying Brew	*	personal	120	15		FB	90 s with Expeditious Fortification
+MONK	122470	Touch of Karma	269	personal	90	10		TK	
+PALADIN	31821	Aura Mastery	65	raidDr	180	8		AM	150 s with Unwavering Spirit
+PALADIN	31884	Avenging Wrath	65	healing	120	20		AW	Holy; Retribution's is a damage cooldown
+PALADIN	216331	Avenging Crusader	65	healing	60	12		AC	replaces Avenging Wrath (talent)
+PALADIN	375576	Divine Toll	65	healing	60	0		DT	45 s with Quickened Invocation
+PALADIN	1241275	Tyr's Deliverance	65	healing	90	20		TD	talent; id is the talent id WoWAnalyzer casts by, not seen in logs
+PALADIN	633	Lay on Hands	*	external	600	0		LH	
+PALADIN	1022	Blessing of Protection	*	external	300	10		BP	240 s with Improved Blessing of Protection
+PALADIN	6940	Blessing of Sacrifice	*	external	120	12		BS	60 s with Sacrifice of the Just
+PALADIN	204018	Blessing of Spellwarding	*	external	180	10		BW	replaces Blessing of Protection (talent)
+PALADIN	1044	Blessing of Freedom	*	movement	25	8		BF	
+PALADIN	642	Divine Shield	*	personal	300	8		DS	
+PALADIN	498	Divine Protection	65,66	personal	60	8		Dp	
+PALADIN	31850	Ardent Defender	66	personal	120	8		AD	
+PALADIN	86659	Guardian of Ancient Kings	66	personal	300	8		GK	
+PALADIN	184662	Shield of Vengeance	70	personal	90	15		SV	
+PALADIN	391054	Intercession	*	utility	600	0		In	combat resurrection (talent)
+PRIEST	64843	Divine Hymn	257	healing	180	5		DH	120 s with Seraphic Crescendo
+PRIEST	200183	Apotheosis	257	healing	120	20		Ap	
+PRIEST	472433	Evangelism	256	healing	90	0		Ev	
+PRIEST	421453	Ultimate Penitence	256	healing	240	6		UP	
+PRIEST	15286	Vampiric Embrace	258	healing	120	12		VE	
+PRIEST	62618	Power Word: Barrier	256	raidDr	180	10		PB	
+PRIEST	33206	Pain Suppression	256	external	180	8		PS	
+PRIEST	47788	Guardian Spirit	257	external	180	10		GS	
+PRIEST	10060	Power Infusion	*	external	120	20		PI	
+PRIEST	47585	Dispersion	258	personal	120	6		Dsp	90 s with Intangibility
+PRIEST	19236	Desperate Prayer	*	personal	90	10		DP	70 s with Angel's Mercy
+PRIEST	121536	Angelic Feather	*	movement	20	5	3	AF	talent
+PRIEST	73325	Leap of Faith	*	utility	90	0		LF	60 s with Move With Grace
+PRIEST	32375	Mass Dispel	*	utility	120	0		MD	
+ROGUE	31224	Cloak of Shadows	*	personal	120	5		CS	
+ROGUE	5277	Evasion	*	personal	120	10		Ev	
+ROGUE	114018	Shroud of Concealment	*	utility	360	15		SC	
+SHAMAN	98008	Spirit Link Totem	264	raidDr	180	6		SL	
+SHAMAN	108280	Healing Tide Totem	264	healing	180	10		HT	
+SHAMAN	114052	Ascendance	264	healing	180	15		Asc	120 s with First Ascendant
+SHAMAN	108271	Astral Shift	*	personal	120	12		AS	90 s with Planes Traveler
+SHAMAN	192077	Wind Rush Totem	*	movement	120	5		WR	
+SHAMAN	8143	Tremor Totem	*	utility	60	13		Tr	
+SHAMAN	2825	Bloodlust	*	utility	300	40		BL	Horde
+SHAMAN	32182	Heroism	*	utility	300	40		Hr	Alliance
+WARLOCK	104773	Unending Resolve	*	personal	180	8		UR	135 s with Dark Accord
+WARLOCK	108416	Dark Pact	*	personal	60	20		DP	talent
+WARLOCK	20707	Soulstone	*	utility	600	0		SS	combat resurrection
+WARRIOR	97462	Rallying Cry	*	raidDr	180	10		RC	
+WARRIOR	871	Shield Wall	73	personal	180	8		SW	120 s with Defender's Aegis
+WARRIOR	12975	Last Stand	73	personal	180	15		LS	talent
+WARRIOR	118038	Die by the Sword	71	personal	120	8		DB	
+WARRIOR	184364	Enraged Regeneration	72	personal	120	8		ER	
+WARRIOR	23920	Spell Reflection	*	personal	25	5		SR	20 s for Protection
+WARRIOR	1160	Demoralizing Shout	73	personal	45	8		DS	talent

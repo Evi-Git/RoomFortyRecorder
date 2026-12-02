@@ -33,6 +33,25 @@ test('weekOf: the newest Tuesday 15:00 UTC at or before the time', () => {
   assert.equal(weekOf(T(2024, 2, 29, 12)), '2024-02-27');
 });
 
+test('weekOf and the who pattern match the app (src/renderer/plans/model.ts)', () => {
+  const src = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../src/renderer/plans/model.ts'), 'utf8');
+  const fn = /export const weekOf = \(ms: number\): string => \{[\s\S]*?\n\};/.exec(src)?.[0];
+  assert.ok(fn, 'weekOf not found in model.ts');
+  const js = fn.replace('export const', 'const').replace('(ms: number): string', '(ms)');
+  const appWeekOf = new Function('DAY', 'HOUR', 'ymd', `${js}; return weekOf;`)(86400000, 3600000, (date) =>
+    `${String(date.getUTCFullYear()).padStart(4, '0')}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`,
+  );
+  for (const ms of [T(2026, 12, 1, 15), T(2026, 12, 1, 14, 59), T(2027, 1, 1, 12), T(2024, 2, 29, 12), T(2026, 3, 8, 3), T(2026, 11, 4, 20), T(2025, 12, 30, 15)]) {
+    assert.equal(weekOf(ms), appWeekOf(ms), new Date(ms).toISOString());
+  }
+  const m = /export const WHO_PATTERN =\s*(\/.*\/);/.exec(src);
+  assert.ok(m, 'WHO_PATTERN not found in model.ts');
+  const appWho = new Function(`return ${m[1]}`)();
+  for (const w of ['all', 'g8', 'g9', 'class:SHAMAN', 'class:sham', 'spec:264', 'spec:5', 'spec:12345', 'row:rabcdef1', 'row:x', 'healer', 'everyone', '']) {
+    assert.equal(validatePlanOp(set(['notes', 'nabcdef1', 'who'], w)) === true, appWho.test(w), w);
+  }
+});
+
 test('parsePlanId and planDocId', () => {
   assert.deepEqual(parsePlanId('3182-16-2026-12-01'), { encounterId: 3182, difficultyId: 16, week: '2026-12-01' });
   assert.deepEqual(parsePlanId('99999999-14-2026-12-01'), { encounterId: 99999999, difficultyId: 14, week: '2026-12-01' });
@@ -342,6 +361,162 @@ test('plans are limited to 40 raiders, 600 cooldowns and 200 notes', async () =>
   d.rows = Object.fromEntries(Object.entries(d.rows).slice(0, 39));
   d.rows.rrow00000 = row({ name: 'Evi', realm: 'Area 52' });
   assert.equal(await auth('officer', set(['rows', 'rnew00001'], row()), d), true);
+});
+
+// ---- wave 2b: timer, countdown, who, abilities --------------------------------------
+
+test('validate: cd timer and countdown, note who/timer/countdown', () => {
+  const ok = [
+    set(['cds', 'cabcdef1'], cd({ timer: 'pull', countdown: 10 })),
+    set(['cds', 'cabcdef1'], cd({ timer: 'phase', countdown: 1 })),
+    set(['cds', 'cabcdef1', 'timer'], 'phase'),
+    set(['cds', 'cabcdef1', 'countdown'], 5),
+    del(['cds', 'cabcdef1', 'timer']),
+    del(['cds', 'cabcdef1', 'countdown']),
+    set(['notes', 'nabcdef1'], { t: 1, text: 'x', who: 'healer', timer: 'pull', countdown: 3 }),
+    set(['notes', 'nabcdef1', 'timer'], 'phase'),
+    set(['notes', 'nabcdef1', 'countdown'], 2),
+    del(['notes', 'nabcdef1', 'who']),
+    del(['notes', 'nabcdef1', 'timer']),
+    del(['notes', 'nabcdef1', 'countdown']),
+    ...['all', 'tank', 'healer', 'dps', 'melee', 'ranged', 'g1', 'g8', 'class:SHAMAN', 'class:DEMONHUNTER', 'spec:264', 'spec:73', 'row:rabcdef1'].map((w) =>
+      set(['notes', 'nabcdef1', 'who'], w),
+    ),
+  ];
+  for (const op of ok) assert.equal(validatePlanOp(op), true, JSON.stringify(op));
+  const bad = [
+    [set(['cds', 'cabcdef1'], cd({ timer: 'later' })), 'A timer must be pull or phase'],
+    [set(['cds', 'cabcdef1', 'timer'], null), 'A timer must be pull or phase'],
+    [set(['notes', 'nabcdef1', 'timer'], 1), 'A timer must be pull or phase'],
+    [set(['cds', 'cabcdef1', 'countdown'], 0), 'A countdown must be a whole number from 1 to 10'],
+    [set(['cds', 'cabcdef1', 'countdown'], 11), 'A countdown must be a whole number from 1 to 10'],
+    [set(['cds', 'cabcdef1', 'countdown'], 2.5), 'A countdown must be a whole number from 1 to 10'],
+    [set(['cds', 'cabcdef1', 'countdown'], '3'), 'A countdown must be a whole number from 1 to 10'],
+    [set(['notes', 'nabcdef1', 'countdown'], 0), 'A countdown must be a whole number from 1 to 10'],
+    [set(['notes', 'nabcdef1'], { t: 1, text: 'x', countdown: 11 }), 'A countdown must be a whole number from 1 to 10'],
+    [inc(['cds', 'cabcdef1', 'countdown'], 1), "That can't be changed by an amount"],
+    [inc(['notes', 'nabcdef1', 'countdown'], 1), "That can't be changed by an amount"],
+    [del(['cds', 'cabcdef1', 'spellId']), "That can't be removed on its own"],
+    [del(['notes', 'nabcdef1', 'text']), "That can't be removed on its own"],
+    [set(['notes', 'nabcdef1', 'who'], 'everyone'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 'g9'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 'g0'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 'class:shaman'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 'class:SHA'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 'spec:0'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 'spec:12345'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 'row:bad'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 'all\n'), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1', 'who'], 5), 'That is not a group a note can be for'],
+    [set(['notes', 'nabcdef1'], { t: 1, text: 'x', who: '' }), 'That is not a group a note can be for'],
+  ];
+  for (const [op, message] of bad) assert.equal(validatePlanOp(op), message, JSON.stringify(op));
+});
+
+test('validate: abilities', () => {
+  const ok = [
+    set(['abilities', '1234'], { kind: 'raid' }),
+    set(['abilities', '9999999'], { kind: 'other', hidden: true }),
+    set(['abilities', '1'], { kind: 'soak', hidden: false }),
+    ...['raid', 'tank', 'soak', 'debuff', 'move', 'other'].map((k) => set(['abilities', '1234', 'kind'], k)),
+    set(['abilities', '1234', 'hidden'], true),
+    set(['abilities', '1234', 'hidden'], false),
+    del(['abilities', '1234']),
+    del(['abilities', '1234', 'hidden']),
+  ];
+  for (const op of ok) assert.equal(validatePlanOp(op), true, JSON.stringify(op));
+  const KIND = 'An ability kind must be raid, tank, soak, debuff, move or other';
+  const bad = [
+    [set(['abilities', '1234'], { kind: 'aoe' }), KIND],
+    [set(['abilities', '1234'], { kind: 5 }), KIND],
+    [set(['abilities', '1234'], { hidden: true }), "That doesn't look like a cooldown plan entry"], // kind is required
+    [set(['abilities', '1234'], { kind: 'raid', extra: 1 }), "That doesn't look like a cooldown plan entry"],
+    [set(['abilities', '1234'], { kind: 'raid', hidden: 'yes' }), 'Hidden must be true or false'],
+    [set(['abilities', '1234'], 'raid'), "That doesn't look like a cooldown plan entry"],
+    [set(['abilities', '1234'], null), "That doesn't look like a cooldown plan entry"],
+    [set(['abilities', '1234', 'kind'], 'aoe'), KIND],
+    [set(['abilities', '1234', 'hidden'], 1), 'Hidden must be true or false'],
+    [set(['abilities', '1234', 'other'], 1), NOT],
+    [set(['abilities', '0'], { kind: 'raid' }), NOT],
+    [set(['abilities', '01234'], { kind: 'raid' }), NOT],
+    [set(['abilities', '12345678'], { kind: 'raid' }), NOT],
+    [set(['abilities', '12a'], { kind: 'raid' }), NOT],
+    [set(['abilities', 'rabcdef1'], { kind: 'raid' }), NOT],
+    [set(['abilities'], {}), NOT],
+    [del(['abilities', '1234', 'kind']), "That can't be removed on its own"],
+    [inc(['abilities', '1234', 'kind'], 1), "That can't be changed by an amount"],
+    [inc(['abilities', '1234'], 1), NOT],
+    [set(['abilities', '1234', 'hidden', 'x'], true), NOT],
+  ];
+  for (const [op, message] of bad) assert.equal(validatePlanOp(op), message, JSON.stringify(op));
+});
+
+test('authorize: abilities are for officers; own-row timer and countdown follow the cd rule', async () => {
+  const d = data();
+  d.abilities = { 1234: { kind: 'raid' } };
+  const ops = [
+    set(['abilities', '5678'], { kind: 'tank' }),
+    set(['abilities', '1234', 'kind'], 'soak'),
+    set(['abilities', '1234', 'hidden'], true),
+    del(['abilities', '1234', 'hidden']),
+    del(['abilities', '1234']),
+  ];
+  for (const op of ops) {
+    assert.equal(await auth('officer', op, d), true, JSON.stringify(op));
+    for (const p of ['evi', 'viewer', 'denied']) assert.equal(await auth(p, op, d), 'Only officers can change that', `${p} ${JSON.stringify(op)}`);
+  }
+  // a field of an ability that is not there would leave a half entry
+  assert.equal(await auth('officer', set(['abilities', '9', 'kind'], 'raid'), d), "That ability isn't on this plan");
+  assert.equal(await auth('officer', set(['abilities', '9', 'hidden'], true), d), "That ability isn't on this plan");
+  assert.equal(await auth('officer', del(['abilities', '9', 'hidden']), d), true);
+
+  const OWN = 'You can only change your own cooldowns';
+  for (const op of [set(['cds', 'cevi0001', 'timer'], 'pull'), set(['cds', 'cevi0001', 'countdown'], 5), del(['cds', 'cevi0001', 'timer']), del(['cds', 'cevi0001', 'countdown'])]) {
+    assert.equal(await auth('evi', op), true, JSON.stringify(op));
+    assert.equal(await auth('officer', op), true);
+  }
+  for (const op of [set(['cds', 'cbob0001', 'timer'], 'pull'), set(['cds', 'cbob0001', 'countdown'], 5), del(['cds', 'cbob0001', 'countdown'])]) {
+    assert.equal(await auth('evi', op), OWN, JSON.stringify(op));
+  }
+  assert.equal(await auth('evi', set(['cds', 'cnew00001'], cd({ row: 'rrowevi1', timer: 'pull', countdown: 3 }))), true);
+  assert.equal(await auth('evi', set(['cds', 'cnew00001'], cd({ row: 'rrowbob1', timer: 'pull', countdown: 3 }))), OWN);
+  // note who/timer/countdown are officers' like the rest of a note
+  for (const op of [set(['notes', 'nnote001', 'who'], 'tank'), set(['notes', 'nnote001', 'countdown'], 3), del(['notes', 'nnote001', 'timer'])]) {
+    assert.equal(await auth('evi', op), 'Only officers can change that', JSON.stringify(op));
+    assert.equal(await auth('officer', op), true);
+  }
+});
+
+test('abilities are limited to 200', async () => {
+  const d = data();
+  d.abilities = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [String(i + 1), { kind: 'raid' }]));
+  assert.equal(await auth('officer', set(['abilities', '5000'], { kind: 'raid' }), d), 'This plan is full');
+  assert.equal(await auth('officer', set(['abilities', '5'], { kind: 'tank' }), d), true); // replacing is not growing
+  delete d.abilities['200'];
+  assert.equal(await auth('officer', set(['abilities', '5000'], { kind: 'raid' }), d), true);
+});
+
+test('collab: abilities and cd settings round-trip; initial has no abilities', async () => {
+  const collab = makeCollab(tmp());
+  let r = await post(collab, 'officer', ID, [
+    set(['rows', 'rrowevi1'], row({ name: 'Evi', realm: 'Area 52' })),
+    set(['abilities', '1234'], { kind: 'soak' }),
+    set(['abilities', '1234', 'hidden'], true),
+    set(['notes', 'nnote0001'], { t: 5, text: 'Hi', who: 'class:SHAMAN', timer: 'pull', countdown: 4 }),
+  ]);
+  assert.equal(r.status, 200);
+  r = await post(collab, 'evi', ID, [set(['cds', 'cevi0001'], cd({ row: 'rrowevi1' })), set(['cds', 'cevi0001', 'timer'], 'phase'), set(['cds', 'cevi0001', 'countdown'], 7)]);
+  assert.equal(r.status, 200);
+  const doc = (await getDoc(collab, 'viewer', ID)).body.data;
+  assert.deepEqual(doc.abilities, { 1234: { kind: 'soak', hidden: true } });
+  assert.equal(doc.cds.cevi0001.countdown, 7);
+  assert.equal(doc.notes.nnote0001.who, 'class:SHAMAN');
+  r = await post(collab, 'evi', ID, [set(['abilities', '99'], { kind: 'raid' })]);
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'Only officers can change that');
+  r = await post(collab, 'officer', ID, [set(['abilities', '99'], { kind: 'nope' })]);
+  assert.equal(r.status, 400);
+  await collab.close();
 });
 
 // ---- the whole thing through collab ------------------------------------------------

@@ -150,3 +150,40 @@ test("meters come from the app's line after ENCOUNTER_END", () => {
   // A cut-off line is ignored.
   assert.equal(analyzePull(`${slice()}\nROOMFORTY_METERS {"v":2,"so`, {}).meters, undefined);
 });
+
+test('options.plan replaces the note: its assignments are checked, source and plan id are on the report', () => {
+  const note = '{time:1:20}Livs {spell:33206}';
+  const plan = {
+    assignments: [
+      { name: 'rubiscomonk', spellId: 388615, t: 38 }, // any case of a roster name
+      { name: 'Zinic', spellId: 102342, t: 63 },
+    ],
+    phaseSkipped: 2,
+    planId: '3182-16-2026-12-01',
+    planVersion: 7,
+  };
+  const report = analyzePull(slice(), { note, plan });
+  assert.equal(report.plan.source, 'plan');
+  assert.equal(report.plan.planId, '3182-16-2026-12-01');
+  assert.equal(report.plan.planVersion, 7);
+  assert.equal(report.plan.phaseSkipped, 2);
+  assert.equal(report.plan.parsed, 2);
+  assert.deepEqual(report.plan.items.map((i) => `${i.name}${i.spellId}:${i.status}`), ['Rubiscomonk388615:ontime', 'Zinic102342:ontime']);
+  // without a plan it is the note, as before
+  const noted = analyzePull(slice(), { note });
+  assert.equal(noted.plan.source, 'note');
+  assert.equal('planId' in noted.plan, false);
+  assert.deepEqual(noted.plan.items.map((i) => i.name), ['Livs']);
+});
+
+test('Stampeding Roar cast under another form id matches the catalog id (plan and note)', () => {
+  // Zinic's Rejuvenation (774) cast line, rewritten as Stampeding Roar from caster form (106898).
+  const text = slice().replace(/,774,"Rejuvenation",/, ',106898,"Stampeding Roar",');
+  assert.ok(text.includes(',106898,"Stampeding Roar",'));
+  const never = (item) => item.status === 'missed' && item.nearest === null;
+  const plan = (spellId) => ({ assignments: [{ name: 'Zinic', spellId, t: 0 }], phaseSkipped: 0, planId: 'x', planVersion: 1 });
+  assert.equal(never(analyzePull(text, { plan: plan(77764) }).plan.items[0]), false, 'plan: 106898 counts as 77764');
+  assert.equal(never(analyzePull(text, { plan: plan(77761) }).plan.items[0]), false, 'plan: 77761 is the same spell too');
+  assert.equal(never(analyzePull(text, { note: 'time:0;tag:Zinic;spellid:77764;' }).plan.items[0]), false, 'note');
+  assert.equal(never(analyzePull(text, { plan: plan(77765) }).plan.items[0]), true, 'another spell is not an alias');
+});

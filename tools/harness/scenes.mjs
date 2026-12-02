@@ -2593,3 +2593,841 @@ async function openPalette(t) {
   await t.page.getByRole('combobox', { name: 'Search or jump to' }).waitFor({ timeout: 10000 });
   await t.settle(300);
 }
+
+// --- wave 2b: cooldown plans -------------------------------------------------
+// The planner needs a boss with a kill's full log (a saved timeline): the
+// seeded logs from --shift-dates give one (see the README). `seedPlan`
+// writes a plan straight through the doc API, as an officer would.
+
+/** The first boss the planner offers with a timeline, or throws. */
+export async function planBoss(t) {
+  const r = await t.ipc({ action: 'planBosses' });
+  const bosses = r?.ok ? r.data.bosses : [];
+  const boss = bosses.find((b) => b.hasTimeline) ?? null;
+  if (!boss) throw new Error(`harness: no boss with a kill's full log among ${bosses.length} (seed with --shift-dates)`);
+  return boss;
+}
+
+/** This raid week, as the app's weekOf works it out. */
+export function planWeek(ms = Date.now()) {
+  const shifted = new Date(ms - 15 * 3600000);
+  const back = (shifted.getUTCDay() - 2 + 7) % 7;
+  const d = new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()) - back * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Apply ops to this week's plan for `boss` (one batch of at most 200). */
+export async function seedPlan(t, boss, ops) {
+  const id = `${boss.encounterId}-${boss.difficultyId}-${planWeek()}`;
+  const doc = await t.ipc({ action: 'docGet', type: 'plan', id });
+  const r = await t.ipc({ action: 'docOps', type: 'plan', id, opId: `seed-${Date.now()}-${Math.random()}`, baseVersion: doc?.data?.version ?? 0, ops });
+  if (!r?.ok) throw new Error(`harness: seeding the plan failed: ${r?.error}`);
+  return id;
+}
+
+/** A small plan: two healers and a tank, a few cooldowns, a note. */
+export const SAMPLE_PLAN_OPS = [
+  { op: 'set', path: ['rows', 'rtank0001'], value: { name: 'Evipaladin', realm: "Zul'jin", class: 'PALADIN', spec: '66', order: 1, inactive: false } },
+  { op: 'set', path: ['rows', 'rheal0001'], value: { name: 'Puzzlebox', realm: "Zul'jin", class: 'SHAMAN', spec: '264', order: 1, inactive: false } },
+  { op: 'set', path: ['rows', 'rheal0002'], value: { name: 'Shadeaux', realm: "Zul'jin", class: 'PRIEST', spec: '257', order: 2, inactive: false } },
+  { op: 'set', path: ['cds', 'cseed0001'], value: { row: 'rheal0001', spellId: 108280, t: 40 } },
+  { op: 'set', path: ['cds', 'cseed0002'], value: { row: 'rheal0001', spellId: 98008, t: 95 } },
+  { op: 'set', path: ['cds', 'cseed0003'], value: { row: 'rheal0001', spellId: 108280, t: 120 } },
+  { op: 'set', path: ['cds', 'cseed0004'], value: { row: 'rheal0002', spellId: 64843, t: 70 } },
+  { op: 'set', path: ['notes', 'nseed0001'], value: { t: 30, text: 'Stack in the middle' } },
+];
+
+/** Open the planner on a boss (page target) and wait for it to settle. */
+export async function openPlans(t, boss, view = 'timeline') {
+  await t.page.evaluate(
+    ([b, v]) => {
+      localStorage.setItem('rf-plans-boss', `${b.encounterId}-${b.difficultyId}`);
+      localStorage.setItem('rf-plans-view', v);
+      sessionStorage.setItem('rf-page', 'Plans');
+    },
+    [boss, view],
+  );
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Cooldown plans' }).waitFor({ timeout: 20000 });
+  await t.settle(800);
+}
+
+scenes.push(
+  {
+    name: 'plans-start',
+    shows: 'Cooldown plans on a boss with no plan this week: officers see Start',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await openPlans(t, boss);
+      await t.text('Start empty');
+    },
+  },
+  {
+    name: 'plans-seeded',
+    shows: 'Cooldown plans with a small seeded plan (the Timeline view)',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, SAMPLE_PLAN_OPS);
+      await openPlans(t, boss);
+      await t.page.getByTestId('plan-sync').waitFor({ timeout: 20000 });
+    },
+  },
+);
+
+// --- wave 2b: grid ------------------------------------------------------------
+// The grid and the roster dialog. The seeded plan has a tank and two healers;
+// Puzzlebox's row is rheal0001.
+
+// The seeded kill is a short excerpt with no boss casts, so the grid's
+// columns come from a made-up timeline in the real answer's shape
+// (GET /plans/timeline: { timeline, pull, pulls }).
+const GRID_TIMELINE = {
+  v: 1,
+  pullId: 'harness-pull',
+  encounterId: 0,
+  difficultyId: 16,
+  duration: 330,
+  phases: [
+    { n: 1, t: 0, label: 'Phase 1' },
+    { n: 2, t: 180, label: 'Phase 2' },
+  ],
+  casts: [
+    [20, 1001], [21.5, 1001], [50, 1002], [65, 1001], [110, 1001], [140, 1002],
+    [155, 1003], [200, 1001], [230, 1002], [245, 1001], [290, 1001], [320, 1002],
+  ].map(([t, spellId]) => ({ t, spellId, kind: 'cast', npcId: 5000 })),
+  abilities: {
+    1001: { name: 'Void Eruption', npcId: 5000, count: 7 },
+    1002: { name: 'Gathering Darkness', npcId: 5000, count: 3 },
+    1003: { name: 'Shifting Ground', npcId: 5000, count: 1 },
+  },
+  npcs: { 5000: { name: 'Kith\'ix' } },
+};
+const GRID_PULL = { id: 'harness-pull', startedAt: Date.now() - 86400000, night: '2026-11-30', result: 'kill', duration: 330, hasTimeline: true };
+const GRID_ANSWERS = { 'pullDesk:planTimeline': { ok: true, data: { timeline: GRID_TIMELINE, pull: GRID_PULL, pulls: [GRID_PULL] } } };
+const GRID_PLAN_OPS = [
+  ...SAMPLE_PLAN_OPS,
+  { op: 'set', path: ['abilities', '1001'], value: { kind: 'raid' } },
+  { op: 'set', path: ['abilities', '1002'], value: { kind: 'soak' } },
+  { op: 'set', path: ['abilities', '1003'], value: { kind: 'move' } },
+];
+const gridPlanDoc = async (t, boss) => {
+  const id = `${boss.encounterId}-${boss.difficultyId}-${planWeek()}`;
+  const r = await t.ipc({ action: 'docGet', type: 'plan', id });
+  return r?.data?.data;
+};
+const gridCds = (plan, row) => Object.values(plan?.cds ?? {}).filter((cd) => cd.row === row);
+
+scenes.push(
+  {
+    name: 'plans-grid',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Cooldown plans, Grid view: seeded plan, boss casts across, raiders down, coverage row',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.text('Coverage');
+    },
+  },
+  {
+    name: 'plans-grid-stamp',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Grid stamp mode: Healing Tide Totem stamped into two cells of Puzzlebox',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.page.getByRole('button', { name: 'Puzzlebox', exact: false }).first().click();
+      await t.page.getByRole('button', { name: /Healing Tide Totem/ }).first().click();
+      await t.text('Stamping Healing Tide Totem for Puzzlebox');
+      const before = gridCds(await gridPlanDoc(t, boss), 'rheal0001').length;
+      const empty = t.page.locator('[data-cell^="rheal0001:"]:not(:has([data-cd]))');
+      await empty.first().click();
+      await t.settle(600);
+      await empty.last().click();
+      await t.settle(1500);
+      const after = gridCds(await gridPlanDoc(t, boss), 'rheal0001');
+      if (after.length !== before + 2 || !after.every((cd) => cd.t >= 0)) throw new Error(`stamp: expected ${before + 2} cds on Puzzlebox, got ${after.length}`);
+      if (!after.some((cd) => cd.anchor)) throw new Error('stamp: placed cds have no anchor');
+    },
+  },
+  {
+    name: 'plans-grid-drag',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Grid: a spell dragged from the palette into a cell',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.page.getByRole('button', { name: 'Shadeaux', exact: false }).first().click();
+      const before = gridCds(await gridPlanDoc(t, boss), 'rheal0002').length;
+      await t.page.getByRole('button', { name: /Power Word: Barrier|Divine Hymn/ }).first().dragTo(t.page.locator('[data-cell^="rheal0002:"]:not(:has([data-cd]))').nth(2));
+      await t.settle(1500);
+      const after = gridCds(await gridPlanDoc(t, boss), 'rheal0002');
+      if (after.length !== before + 1) throw new Error(`drag: expected ${before + 1} cds on Shadeaux, got ${after.length}`);
+    },
+  },
+  {
+    name: 'plans-grid-raider',
+    shows: 'Grid for a raider whose character is Puzzlebox: only that row has "+" and the palette lists only that raider',
+    init: {
+      config: { cloudDiscordName: 'Puzzlebox' },
+      answers: {
+        ...GRID_ANSWERS,
+        'pullDesk:permissionsMe': { ok: true, data: { owner: false, viewAs: null, roles: ['raider'], can: { planView: true, planEditAll: false, planEditOwn: true } } },
+        'pullDesk:membersMe': { ok: true, data: { discordId: 'd2', userName: 'Puzzlebox', buckets: ['raider'], characters: [{ key: "puzzlebox-zuljin", guid: 'Player-1-0A', name: 'Puzzlebox', realm: "Zul'jin", region: 'us', source: 'auto', addedAt: 1760000000000, addedBy: null }] } },
+      },
+    },
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.text('Coverage');
+      const plus = await t.page.getByRole('button', { name: /^Add a spell for/ }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+      if (!plus.length || !plus.every((l) => l.includes('Puzzlebox'))) throw new Error(`raider: "+" buttons for others: ${plus.filter((l) => !l.includes('Puzzlebox')).length} of ${plus.length}`);
+      if (await t.page.getByRole('button', { name: 'Edit roster' }).count()) throw new Error('raider: sees Edit roster');
+      await t.page.locator('[data-cell="rheal0001:2"]').hover();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-grid-small',
+    shows: 'Grid at 1024x640',
+    viewport: smallest,
+    init: { answers: GRID_ANSWERS },
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.text('Coverage');
+    },
+  },
+  {
+    name: 'plans-roster',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Edit roster dialog with the seeded raiders',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.page.getByRole('button', { name: 'Edit roster' }).click();
+      await t.text('Add by hand');
+      await t.settle(1200);
+    },
+  },
+  {
+    name: 'plans-roster-add',
+    init: { answers: GRID_ANSWERS },
+    shows: 'Roster: a raider added by hand (verified through the doc)',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, GRID_PLAN_OPS);
+      await openPlans(t, boss, 'grid');
+      await t.page.getByRole('button', { name: 'Edit roster' }).click();
+      await t.text('Add by hand');
+      await t.page.getByLabel('Name', { exact: true }).fill('Handmade');
+      await t.page.getByLabel('Class', { exact: true }).selectOption('MAGE');
+      await t.page.getByLabel('Spec', { exact: true }).selectOption({ label: 'Frost' });
+      await t.page.getByRole('button', { name: 'Add', exact: true }).click();
+      await t.settle(1500);
+      const plan = await gridPlanDoc(t, boss);
+      const row = Object.values(plan?.rows ?? {}).find((r) => r.name === 'Handmade');
+      if (!row || row.class !== 'MAGE' || !row.spec) throw new Error(`roster add: row is ${JSON.stringify(row)}`);
+      await t.text('Handmade');
+    },
+  },
+);
+
+// --- wave 2b: timeline -------------------------------------------------------
+// A fuller plan for the Timeline view: tanks, healers, DPS, an absent raider,
+// casts (one placed while still on cooldown), two notes.
+const TL_OPS = [
+  ...SAMPLE_PLAN_OPS,
+  {
+    op: 'set',
+    path: ['rows', 'rtank0002'],
+    value: {
+      name: 'Grimhorn',
+      realm: "Zul'jin",
+      class: 'DEATHKNIGHT',
+      spec: '250',
+      order: 2,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rheal0003'],
+    value: {
+      name: 'Paladrip',
+      realm: "Zul'jin",
+      class: 'PALADIN',
+      spec: '65',
+      order: 3,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rdps00001'],
+    value: {
+      name: 'Blaake',
+      realm: "Zul'jin",
+      class: 'WARRIOR',
+      spec: '71',
+      order: 1,
+      inactive: false,
+    },
+  },
+  {
+    op: 'set',
+    path: ['rows', 'rdps00002'],
+    value: {
+      name: 'Kaelthorn',
+      realm: "Zul'jin",
+      class: 'DEMONHUNTER',
+      spec: '577',
+      order: 2,
+      inactive: true,
+    },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0005'],
+    value: { row: 'rheal0003', spellId: 31821, t: 60 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0006'],
+    value: { row: 'rheal0003', spellId: 31821, t: 110 },
+  },
+  {
+    op: 'set',
+    path: ['cds', 'cseed0007'],
+    value: { row: 'rdps00001', spellId: 97462, t: 80 },
+  },
+  {
+    op: 'set',
+    path: ['notes', 'nseed0002'],
+    value: { t: 90, text: 'Healers: spread out', who: 'healer' },
+  },
+];
+
+// The seeded kill's log has no boss casts, so the Timeline scenes answer
+// planTimeline themselves: three phases and four boss abilities.
+const TL_MOCK = (() => {
+  const abilities = {
+    1: { name: 'Voidtouched Barrage', npcId: 1, count: 6 },
+    2: { name: 'Crushing Blow', npcId: 1, count: 5 },
+    3: { name: 'Anchor of Shadows', npcId: 1, count: 3 },
+    4: { name: 'Rift Eruption', npcId: 1, count: 3 },
+  };
+  const at = (spellId, times) =>
+    times.map((t) => ({ t, spellId, kind: 'cast', npcId: 1 }));
+  const casts = [
+    ...at(2, [35, 80, 125, 215, 260]),
+    ...at(1, [20, 65, 110, 200, 245, 290]),
+    ...at(3, [50, 140, 230]),
+    ...at(4, [10, 95, 190]),
+  ].sort((a, b) => a.t - b.t);
+  const pull = {
+    id: 'pull-mock',
+    startedAt: Date.parse('2026-11-10T02:00:00Z'),
+    night: '2026-11-10',
+    result: 'kill',
+    duration: 360,
+    hasTimeline: true,
+  };
+  const wipe = {
+    ...pull,
+    id: 'pull-mock-2',
+    night: '2026-11-03',
+    result: 'wipe',
+    duration: 212,
+  };
+  return {
+    ok: true,
+    data: {
+      timeline: {
+        v: 1,
+        pullId: pull.id,
+        encounterId: 1,
+        difficultyId: 16,
+        duration: 360,
+        phases: [
+          { n: 1, t: 0, label: 'Phase 1' },
+          { n: 2, t: 150, label: 'Intermission' },
+          { n: 3, t: 180, label: 'Phase 2' },
+        ],
+        casts,
+        abilities,
+        npcs: { 1: { name: "Kith'ix" } },
+      },
+      pull,
+      pulls: [pull, wipe],
+    },
+  };
+})();
+const tlInit = (extra = {}) => ({
+  ...extra,
+  answers: { 'pullDesk:planTimeline': TL_MOCK, ...(extra.answers ?? {}) },
+});
+
+async function tlOpen(t, view = 'timeline') {
+  const boss = await planBoss(t);
+  // Casts placed by earlier runs of these scenes go, so every run starts alike.
+  const week = planWeek();
+  const old = await t.ipc({ action: 'docGet', type: 'plan', id: `${boss.encounterId}-${boss.difficultyId}-${week}` });
+  const strays = Object.keys(old?.data?.data?.cds ?? {})
+    .filter((id) => !id.startsWith('cseed'))
+    .map((id) => ({ op: 'del', path: ['cds', id] }));
+  await seedPlan(t, boss, [...strays, ...TL_OPS]);
+  await openPlans(t, boss, view);
+  await t.page.getByTestId('tl-view').waitFor({ timeout: 20000 });
+  await t.page.getByTestId('tl-player').first().waitFor({ timeout: 20000 });
+  await t.settle(600);
+  const tl = await t.ipc({
+    action: 'planTimeline',
+    encounterId: boss.encounterId,
+    difficultyId: boss.difficultyId,
+  });
+  console.log(
+    `  timeline: ${tl?.data?.timeline?.casts?.length} casts, ${Object.keys(tl?.data?.timeline?.abilities ?? {}).length} abilities, ${tl?.data?.timeline?.phases?.length} phases, ${tl?.data?.timeline?.duration}s`,
+  );
+  return boss;
+}
+
+const tlPlan = async (t, boss) => {
+  const week = planWeek();
+  const r = await t.ipc({
+    action: 'docGet',
+    type: 'plan',
+    id: `${boss.encounterId}-${boss.difficultyId}-${week}`,
+  });
+  return r.data.data;
+};
+
+const tlChip = (t, cd) => t.page.locator(`[data-chip][data-cd="${cd}"]`);
+
+scenes.push(
+  {
+    name: 'plans-timeline',
+    shows:
+      'Planner Timeline view: toolbar, ruler, boss track, notes lane, players with spell sub-rows',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+    },
+  },
+  {
+    name: 'plans-timeline-select',
+    shows:
+      'Timeline: a cast selected (brass ring, hairline) with its settings panel open',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await tlChip(t, 'cseed0001').click();
+      await t.page
+        .getByRole('region', { name: /settings$/ })
+        .waitFor({ timeout: 5000 });
+      await t.page
+        .getByTestId('tl-hairline')
+        .first()
+        .waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-place',
+    shows:
+      'Timeline: clicking an empty spot on a spell row places the cooldown there',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      const before = Object.keys((await tlPlan(t, boss)).cds).length;
+      const lane = t.page.locator(
+        '[data-lane-row="rheal0003"][data-lane-spell="31821"]',
+      );
+      await lane.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const box = await lane.boundingBox();
+      await t.page.mouse.click(
+        box.x + box.width * 0.85,
+        box.y + box.height / 2,
+      );
+      await t.page.waitForTimeout(1500);
+      const plan = await tlPlan(t, boss);
+      const added = Object.values(plan.cds).filter(
+        (c) => c.row === 'rheal0003' && c.spellId === 31821,
+      );
+      if (Object.keys(plan.cds).length !== before + 1 || added.length < 3) {
+        throw new Error(
+          `place: expected one new Avenging Wrath, cds ${before} -> ${Object.keys(plan.cds).length}`,
+        );
+      }
+      console.log(
+        `  place: new cd at t=${added[0].t} (clicked at 85% of the fight)`,
+      );
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'plans-timeline-drag',
+    shows: 'Timeline: a cast dragged sideways lands at its new time',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      const chip = tlChip(t, 'cseed0004');
+      await chip.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const box = await chip.boundingBox();
+      const before = (await tlPlan(t, boss)).cds.cseed0004.t;
+      const x = box.x + 8;
+      const y = box.y + box.height / 2;
+      await t.page.mouse.move(x, y);
+      await t.page.mouse.down();
+      await t.page.mouse.move(x + 60, y, { steps: 6 });
+      await t.page.mouse.move(x + 120, y, { steps: 6 });
+      await t.page.mouse.up();
+      await t.page.waitForTimeout(1500);
+      const after = (await tlPlan(t, boss)).cds.cseed0004.t;
+      if (!(after > before + 10))
+        throw new Error(`drag: t ${before} -> ${after}`);
+      console.log(`  drag: t ${before} -> ${after}`);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-notes',
+    shows: 'Timeline: general assignments lane and the note popover',
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await t.page.getByTestId('tl-note').first().click();
+      await t.page.getByTestId('tl-note-popover').waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-raider',
+    shows:
+      'Timeline as a raider linked to Puzzlebox: only Puzzlebox rows take edits (hover on his row)',
+    init: tlInit({
+      config: { cloudDiscordName: 'Puzzlebox' },
+      answers: {
+        'pullDesk:permissionsMe': {
+          ok: true,
+          data: {
+            owner: false,
+            viewAs: null,
+            roles: ['raider'],
+            can: { planView: true, planEditOwn: true, planEditAll: false },
+          },
+        },
+        'pullDesk:membersMe': {
+          ok: true,
+          data: {
+            discordId: 'd2',
+            userName: 'Puzzlebox',
+            buckets: ['raider'],
+            characters: [
+              {
+                key: 'puzzlebox-zuljin',
+                guid: 'Player-1-0A',
+                name: 'Puzzlebox',
+                realm: "Zul'jin",
+                region: 'us',
+                source: 'auto',
+                addedAt: 1760000000000,
+                addedBy: null,
+              },
+            ],
+          },
+        },
+      },
+    }),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      // His own row takes a click; someone else's does nothing.
+      const count = (plan) => Object.keys(plan.cds).length;
+      const before = count(await tlPlan(t, boss));
+      const other = t.page.locator(
+        '[data-lane-row="rheal0002"][data-lane-spell="64843"]',
+      );
+      await other.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const ob = await other.boundingBox();
+      await t.page.mouse.click(ob.x + ob.width * 0.5, ob.y + ob.height / 2);
+      await t.page.waitForTimeout(1000);
+      if (count(await tlPlan(t, boss)) !== before)
+        throw new Error('raider placed a cooldown on someone else');
+      if ((await t.page.getByText('Hide this ability').count()) !== 0)
+        throw new Error('raider sees officer menus');
+      const own = t.page.locator('[data-lane-row="rheal0001"]').first();
+      await own.scrollIntoViewIfNeeded();
+      const b = await own.boundingBox();
+      await t.page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-small',
+    shows: 'Timeline at 1024x640',
+    viewport: smallest,
+    init: tlInit(),
+    steps: async (t) => {
+      await tlOpen(t);
+      await tlChip(t, 'cseed0001').click();
+      await t.page.getByTestId('tl-note').first().scrollIntoViewIfNeeded();
+      await t.page.getByRole('main', { name: 'Cooldown plans' }).evaluate((el) => { el.scrollTop = 260; });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-timeline-abilities',
+    shows:
+      'Timeline: an officer sets a boss ability to Soak / adds; its dot and rings change colour',
+    init: tlInit(),
+    steps: async (t) => {
+      const boss = await tlOpen(t);
+      await t.page
+        .getByTestId('tl-boss-lane')
+        .first()
+        .getByRole('button')
+        .first()
+        .click();
+      await t.page.getByRole('button', { name: 'Soak / adds' }).click();
+      await t.page.waitForTimeout(1500);
+      const abilities = (await tlPlan(t, boss)).abilities ?? {};
+      if (!Object.values(abilities).some((a) => a.kind === 'soak'))
+        throw new Error('ability kind not saved');
+      await t.page
+        .locator('[data-kind="soak"]')
+        .first()
+        .waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+);
+
+// --- wave 2b: outputs (export, weeks, My assignments, Versions, Home card) ---
+// Raider views override the permissions and the linked characters as the
+// `home-raider` scene does.
+{
+  const raiderCan = {
+    ok: true,
+    data: { owner: false, viewAs: null, roles: ['raider'], can: { planView: true, planEditAll: false, planEditOwn: true, analysisView: false, liveWatch: true } },
+  };
+  const linked = (name) => ({
+    ok: true,
+    data: {
+      discordId: 'd2',
+      userName: name,
+      buckets: ['raider'],
+      characters: name
+        ? [{ key: `${name.toLowerCase()}-zuljin`, guid: 'Player-3676-0A1B2C3D', name, realm: "Zul'jin", region: 'us', source: 'auto', addedAt: 1760000000000, addedBy: null }]
+        : [],
+    },
+  });
+  const asRaider = (name) => ({
+    config: { cloudDiscordName: name || 'Raider' },
+    answers: { 'pullDesk:permissionsMe': raiderCan, 'pullDesk:membersMe': linked(name) },
+  });
+
+  /** A plan with settings in it: a countdown, reminder text, an anchor, notes for roles and a raider. */
+  const RICH_OPS = [
+    ...SAMPLE_PLAN_OPS,
+    { op: 'set', path: ['cds', 'cseed0001', 'note'], value: 'Soak: left side' },
+    { op: 'set', path: ['cds', 'cseed0001', 'countdown'], value: 3 },
+    { op: 'set', path: ['cds', 'cseed0002', 'timer'], value: 'pull' },
+    { op: 'set', path: ['notes', 'nseed0002'], value: { t: 60, text: 'Healers: spread out', who: 'healer' } },
+    { op: 'set', path: ['notes', 'nseed0003'], value: { t: 90, text: 'Puzzlebox: tank soak', who: 'row:rheal0001' } },
+  ];
+
+  const seedWeek = async (t, boss, week, ops) => {
+    const id = `${boss.encounterId}-${boss.difficultyId}-${week}`;
+    const doc = await t.ipc({ action: 'docGet', type: 'plan', id });
+    const r = await t.ipc({ action: 'docOps', type: 'plan', id, opId: `seed-${Date.now()}-${Math.random()}`, baseVersion: doc?.data?.version ?? 0, ops });
+    if (!r?.ok) throw new Error(`harness: seeding ${id} failed: ${r?.error}`);
+    return id;
+  };
+  const lastWeek = () => planWeek(Date.now() - 7 * 86400000);
+  const allow = async (t) => {
+    await t.page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(t.page.url()).origin });
+  };
+
+  scenes.push(
+    {
+      name: 'plans-export',
+      shows: 'Copy boss note: the confirmation toast; the note read back from the clipboard has the header, a countdown, reminder text and the general assignments',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss);
+        await allow(t);
+        await t.role('button', 'Copy boss note');
+        await t.text('Copied 7 reminders');
+        const note = await t.page.evaluate(() => navigator.clipboard.readText());
+        for (const part of ['EncounterID:', 'tag:Puzzlebox;spellid:108280;countdown:3;text:Soak left side;', 'tag:healer;text:Healers spread out;'])
+          if (!note.includes(part)) throw new Error(`harness: the copied note lacks "${part}":\n${note}`);
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-export-menu',
+      shows: 'The copy menu open for a raider with rows: Copy my note, Copy all Mythic bosses',
+      init: asRaider('Puzzlebox'),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss);
+        await allow(t);
+        await t.role('button', 'More ways to copy');
+        await t.text('Copy my note');
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-export-all',
+      shows: 'Copy all bosses: the note read back from the clipboard starts with an EncounterID header',
+      continue: true,
+      steps: async (t) => {
+        await t.click('Copy all Mythic bosses');
+        await t.text('Copied');
+        const note = await t.page.evaluate(() => navigator.clipboard.readText());
+        if (!note.startsWith('EncounterID:') || !note.includes('spellid:108280')) throw new Error(`harness: Copy all bosses wrote:\n${note}`);
+      },
+    },
+    {
+      name: 'plans-week',
+      shows: 'The raid week picker with an earlier week that has a plan (options read back: next week, this week, week of ... with its cooldown count)',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedWeek(t, boss, lastWeek(), SAMPLE_PLAN_OPS);
+        await seedPlan(t, boss, SAMPLE_PLAN_OPS);
+        await openPlans(t, boss);
+        const select = t.page.getByRole('combobox', { name: 'Raid week' });
+        await select.waitFor({ timeout: 20000 });
+        await t.page.waitForFunction(() => [...document.querySelectorAll('select[aria-label="Raid week"] option')].some((o) => /4 cooldowns/.test(o.textContent)), null, { timeout: 20000 });
+        const options = await select.locator('option').allTextContents();
+        if (!/^Next week/.test(options[0]) || !/^This week/.test(options[1]) || !/^Week of .* · 4 cooldowns$/.test(options[2]))
+          throw new Error(`harness: week options are ${JSON.stringify(options)}`);
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-week-start',
+      shows: 'A week with no plan where an earlier week has one: Carry forward / Start empty for an officer',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedWeek(t, boss, lastWeek(), RICH_OPS);
+        await openPlans(t, boss);
+        await t.text('Carry forward from');
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-week-carry',
+      shows: 'After Carry forward: the plan is open with last week\'s raiders and cooldowns; docGet confirms the copy',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedWeek(t, boss, lastWeek(), RICH_OPS);
+        await openPlans(t, boss);
+        await t.click('Carry forward from', { exact: false });
+        await t.page.getByTestId('plan-sync').waitFor({ timeout: 20000 });
+        await t.text('Copy boss note');
+        const id = `${boss.encounterId}-${boss.difficultyId}-${planWeek()}`;
+        const got = await t.ipc({ action: 'docGet', type: 'plan', id });
+        const src = await t.ipc({ action: 'docGet', type: 'plan', id: `${boss.encounterId}-${boss.difficultyId}-${lastWeek()}` });
+        const n = (d) => [Object.keys(d.data.data.rows).length, Object.keys(d.data.data.cds).length, Object.keys(d.data.data.notes).length].join('/');
+        if (n(got) !== n(src) || n(got) !== '3/4/3') throw new Error(`harness: carried ${n(got)} but the source has ${n(src)}`);
+        await t.settle(500);
+      },
+    },
+    {
+      name: 'plans-week-raider',
+      shows: 'A raider on a week with no plan: "Officers start the plans." and See last week\'s plan',
+      init: asRaider('Puzzlebox'),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedWeek(t, boss, lastWeek(), SAMPLE_PLAN_OPS);
+        await openPlans(t, boss);
+        await t.text('Officers start the plans');
+        await t.settle(300);
+      },
+    },
+    {
+      name: 'plans-mine',
+      shows: 'My assignments for a raider linked to Puzzlebox: cooldowns by time, reminder text, timer and countdown badges, general assignments (dashed)',
+      init: asRaider('Puzzlebox'),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss, 'mine');
+        await t.text('Soak: left side'.replace(':', ''), { timeout: 3000 }).catch(() => {});
+        await t.text('Healing Tide Totem');
+        await t.text('Healers: spread out');
+        await t.settle(600);
+      },
+    },
+    {
+      name: 'plans-mine-click',
+      shows: 'Clicking a line in My assignments opens the Timeline with that cast selected',
+      continue: true,
+      steps: async (t) => {
+        await t.page.locator('[data-cd]').first().click();
+        await t.page.getByRole('tab', { name: 'Timeline' }).waitFor({ timeout: 10000 });
+        await t.settle(800);
+      },
+    },
+    {
+      name: 'plans-mine-none',
+      shows: "My assignments with no linked character: the 'isn't linked yet' message",
+      init: asRaider(''),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss, 'mine');
+        await t.text("isn't linked yet");
+      },
+    },
+    {
+      name: 'plans-mine-officer',
+      shows: 'An officer previewing Shadeaux\'s sheet with Show for',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await openPlans(t, boss, 'mine');
+        await t.text('Show for');
+        await t.page.getByLabel('Show for').selectOption({ label: 'Shadeaux' });
+        await t.text('Copy their note');
+        await t.settle(500);
+      },
+    },
+    {
+      name: 'plans-versions',
+      shows: 'Versions after four seeded batches: who changed what, newest first',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, [{ op: 'set', path: ['timeline', 'pullId'], value: null }]);
+        await seedPlan(t, boss, SAMPLE_PLAN_OPS.slice(0, 3));
+        await seedPlan(t, boss, SAMPLE_PLAN_OPS.slice(3, 7));
+        await seedPlan(t, boss, [{ op: 'set', path: ['cds', 'cseed0001', 't'], value: 200 }, { op: 'set', path: ['rows', 'rheal0002', 'inactive'], value: true }]);
+        await openPlans(t, boss, 'versions');
+        await t.text('started the plan');
+        await t.text('moved');
+        await t.settle(500);
+      },
+    },
+    {
+      name: 'home-plan',
+      shows: 'Home for a raider linked to Puzzlebox: the Your cooldowns this week card',
+      init: asRaider('Puzzlebox'),
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await seedPlan(t, boss, RICH_OPS);
+        await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+        await t.page.reload();
+        await t.text('Your cooldowns this week');
+        await t.settle(600);
+      },
+    },
+  );
+}

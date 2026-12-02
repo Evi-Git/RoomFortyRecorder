@@ -441,3 +441,21 @@ test('GET members/me: the caller\'s own entry, even when the list leaves them ou
   assert.deepEqual([r.status, r.body.userName, r.body.characters], [200, 'name-100000000000000077', []]);
   assert.equal((await call(members, A, 'POST', ['me'], {})).status, 404);
 });
+
+test('allCharacters: every character of every person, with who has it', async () => {
+  const { members } = await make();
+  assert.deepEqual(members.allCharacters(), []);
+  await members.setCharacters(me(C), A, { add: [{ name: 'Evi', realm: 'Area 52' }, { name: 'Eviii', realm: 'Area 52' }] });
+  await members.setCharacters(me(C), B, { add: [{ name: 'Bob', realm: 'Tichondrius' }] });
+  const all = members.allCharacters().sort((a, b) => a.name.localeCompare(b.name));
+  assert.equal(all.length, 3);
+  assert.equal(all[0].name, 'Bob');
+  assert.equal(all[0].realm, 'Tichondrius');
+  assert.equal(all[0].discordId, B);
+  assert.equal(all[2].name, 'Eviii');
+  assert.equal(all[2].discordId, A);
+  assert.deepEqual(Object.keys(all[0]).sort(), ['discordId', 'name', 'realm', 'userName']);
+  // a copy: changing it changes nothing
+  all[0].name = 'x';
+  assert.equal(members.allCharacters().some((c) => c.name === 'x'), false);
+});
