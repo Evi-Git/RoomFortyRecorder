@@ -907,20 +907,39 @@ export const createPullDesk = (options) => {
 
   let backgroundQueue = Promise.resolve();
   // A cooldown plan changed: recheck that boss and difficulty's recent pulls
-  // of the plan's week (same limits as a note change: last 24 hours, ready,
-  // not imported). A burst of edits is one recheck, 30 s after the last one.
+  // of the plan's week (ready, not imported). A burst of edits is one recheck, 30 s after the last one.
   const mythicOfDifficulty = (difficultyId) => (difficultyId === 233 ? 16 : difficultyId);
-  const reanalyzePlanWeek = async ({ encounterId, difficultyId, week }) => {
-    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-    const pulls = index.pulls.filter(
-      (pull) =>
-        pull.encounterId === encounterId &&
-        mythicOfDifficulty(pull.difficultyId) === difficultyId &&
-        pull.status === 'ready' &&
-        pull.source !== 'wcl' &&
-        pull.createdAt >= cutoff &&
-        weekOf(pull.startedAt ?? pull.createdAt) === week,
-    );
+  // The plan covers the whole raid week, so every pull of that week gets the
+  // recheck (the newest PLAN_RECHECK_MAX; older ones keep their report until
+  // something else re-analyses them).
+  const PLAN_RECHECK_MAX = 60;
+  // What the last check of each plan used (a hash of its assignments), so an
+  // edit that can't change the check (notes, ability kinds, order, realms)
+  // is not re-analysed. In memory: the first change after a restart rechecks.
+  const planPrints = new Map();
+  const printOf = (plan) =>
+    plan ? crypto.createHash('sha1').update(JSON.stringify([plan.assignments, plan.phaseSkipped])).digest('hex') : 'none';
+  const reanalyzePlanWeek = async ({ id, encounterId, difficultyId, week }) => {
+    let print = 'none';
+    try {
+      print = printOf(await options.plans?.forPull(encounterId, difficultyId, Date.parse(`${week}T15:00:00Z`)));
+    } catch {
+      // Could not read the plan: recheck anyway.
+      planPrints.delete(id);
+    }
+    if (planPrints.get(id) === print) return 0;
+    planPrints.set(id, print);
+    const pulls = index.pulls
+      .filter(
+        (pull) =>
+          pull.encounterId === encounterId &&
+          mythicOfDifficulty(pull.difficultyId) === difficultyId &&
+          pull.status === 'ready' &&
+          pull.source !== 'wcl' &&
+          weekOf(pull.startedAt ?? pull.createdAt) === week,
+      )
+      .sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt))
+      .slice(0, PLAN_RECHECK_MAX);
     for (const pull of pulls) {
       try {
         await runAnalysis(pull);

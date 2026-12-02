@@ -248,17 +248,43 @@ test('a plan change rechecks that week\'s recent pulls once, 30 s (here 40 ms) a
     assert.equal(after.planVersion, 3);
     assert.deepEqual((await s.report(oldWeek)).plan, before);
 
-    // a later edit rechecks again, with the new version
+    // an edit that cannot change the check (a cooldown note) is not rechecked
     await s.planPost(planId, [set(['cds', 'crubis001', 'note'], 'z')]);
+    await s.planPost(planId, [set(['abilities', '1234'], { kind: 'soak' })]);
     await sleep(300);
     await s.desk.idle();
-    assert.equal((await s.report(id)).plan.planVersion, 4);
+    assert.equal((await s.report(id)).plan.planVersion, 3);
+
+    // one that can (a new time) rechecks, with the new version
+    await s.planPost(planId, [set(['cds', 'crubis001', 't'], 39)]);
+    await sleep(300);
+    await s.desk.idle();
+    assert.equal((await s.report(id)).plan.planVersion, 6);
 
     // removing every cooldown goes back to the note
     await s.planPost(planId, [{ op: 'del', path: ['cds', 'crubis001'] }]);
     await sleep(300);
     await s.desk.idle();
     assert.equal((await s.report(id)).plan.source, 'note');
+  } finally {
+    await s.close();
+  }
+});
+
+test('a plan change rechecks the whole week, not only the last 24 hours; names on the plan but not in the pull are listed', async () => {
+  const s = await setup();
+  try {
+    const startedAt = Date.now() - 30 * HOUR;
+    const planId = planDocId(encounterId, 16, weekOf(startedAt));
+    const id = await s.send(startedAt);
+    assert.equal((await s.report(id)).plan.source, 'note');
+    await s.planPost(planId, [...planOps, set(['rows', 'rbench001'], row('Benchwarmer', { order: 4 })), set(['cds', 'cbench001'], { row: 'rbench001', spellId: 740, t: 10 })]);
+    await sleep(300);
+    await s.desk.idle();
+    const { plan } = await s.report(id);
+    assert.equal(plan.source, 'plan');
+    assert.deepEqual(plan.missingNames, ['Benchwarmer']);
+    assert.equal(plan.items.some((i) => i.name === 'Benchwarmer'), false);
   } finally {
     await s.close();
   }
