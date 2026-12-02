@@ -137,8 +137,8 @@ test('roster limits: only a new entry can grow a section', async () => {
   assert.equal((await R(collab, 'officer', [set(['players', 'pextra001'], player())])).body.error, 'The roster is full');
   assert.equal((await R(collab, 'officer', [set(['players', pids[0]], player({ note: 'x' }))])).status, 200);
   const cids = Array.from({ length: 200 }, (_, i) => `h${String(i).padStart(6, '0')}`);
-  assert.equal((await R(collab, 'officer', cids.map((c) => set(['chars', c], char({ player: pids[0] }))))).status, 200);
-  assert.equal((await R(collab, 'officer', [set(['chars', 'hextra001'], char({ player: pids[0] }))])).body.error, 'The roster is full');
+  assert.equal((await R(collab, 'officer', cids.map((c, i) => set(['chars', c], char({ player: pids[0], name: `Char${i}` }))))).status, 200);
+  assert.equal((await R(collab, 'officer', [set(['chars', 'hextra001'], char({ player: pids[0], name: 'Extra' }))])).body.error, 'The roster is full');
 });
 
 const tuesday = (ahead) => {
@@ -204,4 +204,40 @@ test('routes through createRoster: report, refresh limits, characters', async ()
   assert.equal((await call('GET', ['nope'])).status, 404);
   assert.ok(calls.every((u) => u.startsWith('https://raider.io/')));
   await roster.close();
+});
+
+test('a raider has at most 8 characters on their card; officers are not capped', async () => {
+  const collab = makeCollab();
+  await R(collab, 'evi', [set(['players', 'pevi0001'], player({ discordId: EVI }))]);
+  const mk = (n) => set(['chars', `h${String(n).padStart(6, '0')}`], char({ name: `Alt${n}` }));
+  assert.equal((await R(collab, 'evi', Array.from({ length: 8 }, (_, i) => mk(i)))).status, 200);
+  const r = await R(collab, 'evi', [mk(9)]);
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'You can have at most 8 characters on your card');
+  // changing one of the 8 is fine, so is removing one then adding
+  assert.equal((await R(collab, 'evi', [set(['chars', 'h000001', 'spec'], 3)])).status, 200);
+  assert.equal((await R(collab, 'evi', [del(['chars', 'h000001']), mk(9)])).status, 200);
+  assert.equal((await R(collab, 'officer', [mk(20), mk(21)])).status, 200);
+});
+
+test('the same character is never on two cards, or twice on one', async () => {
+  const collab = makeCollab();
+  await R(collab, 'officer', [
+    set(['players', 'pevi0001'], player()), set(['players', 'pbob00001'], player({ name: 'Bob', discordId: '10000000003' })),
+    set(['chars', 'hevi0001'], char()),
+  ]);
+  const dup = char({ player: 'pbob00001', name: 'evi', realm: 'area52' }); // same characterKey
+  let r = await R(collab, 'officer', [set(['chars', 'hbob00001'], dup)]);
+  assert.equal(r.body.error, "evi-area52 is already on Evi's card");
+  r = await R(collab, 'bob', [set(['chars', 'hbob00001'], dup)]);
+  assert.equal(r.status, 403);
+  r = await R(collab, 'officer', [set(['chars', 'hevi0002'], char())]); // twice on the same card
+  assert.equal(r.status, 403);
+  // renaming into someone else's character
+  await R(collab, 'officer', [set(['chars', 'hbob00001'], char({ player: 'pbob00001', name: 'Bobchar' }))]);
+  assert.equal((await R(collab, 'officer', [set(['chars', 'hbob00001', 'name'], 'Evi')])).status, 403);
+  assert.equal((await R(collab, 'officer', [set(['chars', 'hbob00001', 'realm'], 'Illidan')])).status, 200);
+  assert.equal((await R(collab, 'officer', [set(['chars', 'hbob00001', 'name'], 'Evi')])).status, 200); // other realm now
+  // setting a character to what it already is is not a duplicate
+  assert.equal((await R(collab, 'officer', [set(['chars', 'hevi0001'], char())])).status, 200);
 });

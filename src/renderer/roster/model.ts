@@ -404,7 +404,8 @@ export type CharacterReport = {
   errors: string[];
 };
 
-export type SourceState = 'ok' | 'off' | 'error';
+/** 'pending': configured but not asked yet (before the first refresh). */
+export type SourceState = 'ok' | 'off' | 'error' | 'pending';
 
 export type RosterReport = {
   /** When the last refresh finished (epoch ms), null before the first. */

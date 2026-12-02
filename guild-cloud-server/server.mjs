@@ -687,6 +687,7 @@ const handleFlush = async (req, res) => {
       if (stateSaveFailedAt) throw new Error('state.json could not be written');
     }),
     part('pulldesk', () => pullDesk.flush()),
+    part('roster', () => roster.flush()),
   ]);
   const ms = Date.now() - started;
   return json(res, 200, failed.length ? { ok: false, failed: failed.sort(), ms } : { ok: true, ms });

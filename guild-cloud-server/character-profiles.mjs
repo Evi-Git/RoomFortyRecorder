@@ -37,6 +37,8 @@ export const LIMITS = {
   addedDelayMs: 20 * 1000, // after a character is added to the roster
   logScanReports: 40, // newest pulls read for a character's gear
   logMemoMs: 2 * 60 * 1000,
+  responseMax: 2_000_000, // bytes read from one answer
+  lookupsPer10Min: 20, // characters looked up because the roster changed
 };
 
 const SLOT_KEYS = [
@@ -74,21 +76,18 @@ const JOINED = new Set(['kelthuzad', 'malganis', 'dathremar', 'quelthalas', 'mok
  * azjol-nerub, "Kel'Thuzad" / "KelThuzad" -> kelthuzad.
  */
 export const realmSlug = (realm) => {
-  let text = String(realm ?? '').trim();
+  let text = String(realm ?? '').trim().replace(/['’`]/g, '');
   if (!text) return '';
-  const hadApostrophe = /['’`]/.test(text);
-  text = text.replace(/['’`]/g, '');
   // Run-together words: split before a capital that follows a lower-case letter, and before digits.
-  if (!/\s/.test(text) && !hadApostrophe) {
-    text = text.replace(/([a-z])([A-Z])/g, '$1-$2').replace(/([A-Za-z])([0-9])/g, '$1-$2');
-  } else if (!/\s/.test(text)) {
-    text = text.replace(/([A-Za-z])([0-9])/g, '$1-$2');
-  }
+  text = text.replace(/([a-z])([A-Z])/g, '$1-$2').replace(/([A-Za-z])([0-9])/g, '$1-$2');
   let slug = text.toLowerCase().replace(/\s+/g, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '');
   const joined = slug.replace(/-/g, '');
   if (JOINED.has(joined)) slug = joined;
   return slug;
 };
+
+/** A slug that is safe to put in a URL path (what Blizzard and Raider.io use), or false. */
+export const slugOk = (slug) => /^[a-z0-9-]{1,40}$/.test(slug);
 
 // ---- Parsing the answers -----------------------------------------------------------
 
@@ -98,9 +97,11 @@ const slotKeyOf = (type) => (SLOT_KEYS.includes(type) ? type : null);
 export const parseEquipment = (answer) => {
   const out = [];
   const items = Array.isArray(answer?.equipped_items) ? answer.equipped_items : [];
-  for (const it of items) {
+  const taken = new Set();
+  for (const it of items.slice(0, 40)) {
     const slot = slotKeyOf(it?.slot?.type);
-    if (!slot || !isPlain(it)) continue;
+    if (!slot || !isPlain(it) || taken.has(slot)) continue;
+    taken.add(slot);
     const enchants = (Array.isArray(it.enchantments) ? it.enchantments : []).filter(
       (e) => !e?.enchantment_slot?.type || e.enchantment_slot.type === 'PERMANENT',
     );
@@ -109,7 +110,8 @@ export const parseEquipment = (answer) => {
       : null;
     const sockets = Array.isArray(it.sockets) ? it.sockets : [];
     const typeOf = it.inventory_type?.type;
-    const enchantable = slot === 'OFF_HAND' ? typeOf === 'WEAPON' : ENCHANT_KEYS.has(slot);
+    // The off hand takes an enchant when it holds a weapon (anything but a shield or a held item).
+    const enchantable = slot === 'OFF_HAND' ? typeof typeOf === 'string' && typeOf !== 'SHIELD' && typeOf !== 'HOLDABLE' : ENCHANT_KEYS.has(slot);
     const track = String(it.name_description?.display_string ?? '');
     out.push({
       slot,
@@ -120,8 +122,8 @@ export const parseEquipment = (answer) => {
       track: /\d+\s*\/\s*\d+/.test(track) ? track.slice(0, 40) : null,
       enchant: enchantText,
       enchantable,
-      sockets: sockets.length,
-      gems: sockets.filter((s) => s?.item).length,
+      sockets: Math.min(sockets.length, 6),
+      gems: sockets.slice(0, 6).filter((s) => s?.item).length,
       tier: TIER_KEYS.has(slot) && Boolean(it.set?.item_set),
     });
   }
@@ -245,7 +247,7 @@ export const createCharacterProfiles = ({
   const armoryOn = Boolean(clientId && clientSecret);
 
   /** { chars: { key: { armory, raiderio } }, updatedAt, sources } */
-  let state = { v: 1, updatedAt: null, sources: { armory: armoryOn ? 'ok' : 'off', raiderio: 'off' }, chars: {} };
+  let state = { v: 1, updatedAt: null, lastFullAt: null, sources: { armory: armoryOn ? 'ok' : 'off', raiderio: 'pending' }, chars: {} };
   let loaded = null;
   let running = null; // the refresh in progress
   let closed = false;
@@ -255,6 +257,8 @@ export const createCharacterProfiles = ({
   let lastWholeAt = 0; // a manual refresh of the whole roster
   const lastKeyAt = new Map(); // key -> a manual refresh of that character
   let logMemo = null;
+  let again = false; // the roster changed while a refresh ran
+  const lookups = []; // when characters were looked up because the roster changed (epoch ms)
 
   const load = () => {
     loaded ??= (async () => {
@@ -264,7 +268,8 @@ export const createCharacterProfiles = ({
           state = {
             v: 1,
             updatedAt: num(value.updatedAt),
-            sources: { armory: armoryOn ? value.sources?.armory === 'error' ? 'error' : 'ok' : 'off', raiderio: value.sources?.raiderio === 'ok' || value.sources?.raiderio === 'error' ? value.sources.raiderio : 'off' },
+            lastFullAt: num(value.lastFullAt),
+            sources: { armory: armoryOn ? value.sources?.armory === 'error' ? 'error' : 'ok' : 'off', raiderio: value.sources?.raiderio === 'ok' || value.sources?.raiderio === 'error' ? value.sources.raiderio : 'pending' },
             chars: value.chars,
           };
         }
@@ -312,7 +317,14 @@ export const createCharacterProfiles = ({
           last.status = response.status;
         } else {
           // eslint-disable-next-line no-await-in-loop
-          const body = await response.json().catch(() => null);
+          const text = await response.text();
+          if (text.length > L.responseMax) throw new Error('The answer was too large');
+          let body = null;
+          try {
+            body = JSON.parse(text);
+          } catch {
+            body = null;
+          }
           return { status: response.status, ok: response.ok, body };
         }
       } catch (error) {
@@ -388,7 +400,7 @@ export const createCharacterProfiles = ({
   };
 
   const armoryChar = async (name, realm, signal) => {
-    const base = `/profile/wow/character/${realmSlug(realm)}/${encodeURIComponent(name.toLowerCase())}`;
+    const base = `/profile/wow/character/${encodeURIComponent(realmSlug(realm))}/${encodeURIComponent(name.toLowerCase())}`;
     const summary = await armoryGet(base, signal);
     if (!summary) return { notFound: true };
     const [equipment, mplus] = await Promise.all([armoryGet(`${base}/equipment`, signal), armoryGet(`${base}/mythic-keystone-profile`, signal)]);
@@ -430,7 +442,7 @@ export const createCharacterProfiles = ({
    * Fetch both sources for these characters ([{ key, name, realm }]). Resolves
    * when done; never rejects. One at a time: asking while one runs shares it.
    */
-  const refreshNow = (chars) => {
+  const refreshNow = (chars, { full = false } = {}) => {
     if (running) return running;
     const list = chars.slice(0, L.chars);
     const control = new AbortController();
@@ -449,6 +461,11 @@ export const createCharacterProfiles = ({
         if (!realm) {
           const message = 'Add the realm to look this character up';
           for (const src of ['armory', 'raiderio']) entry[src] = { ...(entry[src] ?? {}), error: message, errorAt: now() };
+          stats.errors += 1;
+          return;
+        }
+        if (!slugOk(realmSlug(realm)) || !c.name || c.name.length > 24) {
+          for (const src of ['armory', 'raiderio']) entry[src] = { ...(entry[src] ?? {}), error: "That realm name can't be looked up", errorAt: now() };
           stats.errors += 1;
           return;
         }
@@ -497,6 +514,7 @@ export const createCharacterProfiles = ({
       const live = new Set((await rosterChars().catch(() => [])).map((c) => c.key));
       if (live.size) for (const key of Object.keys(state.chars)) if (!live.has(key)) delete state.chars[key];
       state.updatedAt = now();
+      if (full && !control.signal.aborted) state.lastFullAt = state.updatedAt;
       logMemo = null;
       await save();
       log(`[roster] Refreshed ${list.length} characters (armory ${stats.armory}, raider.io ${stats.raiderio}, errors ${stats.errors}) in ${Math.round((now() - started) / 1000)}s`);
@@ -510,6 +528,11 @@ export const createCharacterProfiles = ({
       .finally(() => {
         clearTimeout(deadline);
         running = null;
+        // Characters added while this ran are looked up now.
+        if (again && !closed) {
+          again = false;
+          rosterChanged();
+        }
       });
     return running;
   };
@@ -529,20 +552,22 @@ export const createCharacterProfiles = ({
         const next = Math.max(...recent.map((k) => lastKeyAt.get(k) + L.keyEveryMs));
         return { ok: false, status: 429, message: `That character was refreshed a moment ago. Try again in ${Math.ceil((next - at) / 1000)} seconds.`, nextRefreshAt: next };
       }
+      if (running) return { ok: true, queued: 0, running: true, nextRefreshAt: nextRefreshAt() };
       wanted.forEach((k) => lastKeyAt.set(k, at));
       // Remember a bounded number of keys.
       while (lastKeyAt.size > 500) lastKeyAt.delete(lastKeyAt.keys().next().value);
       void refreshNow(wanted.map((k) => byKey.get(k)));
       return { ok: true, queued: running ? wanted.length : 0, nextRefreshAt: nextRefreshAt() };
     }
+    // A refresh is already running: it counts, and no lockout starts.
+    if (running) return { ok: true, queued: 0, running: true, nextRefreshAt: nextRefreshAt() };
     if (lastWholeAt && at - lastWholeAt < L.wholeEveryMs) {
       const next = lastWholeAt + L.wholeEveryMs;
       return { ok: false, status: 429, message: `The roster was refreshed a moment ago. Try again in ${Math.ceil((next - at) / 60000)} minutes.`, nextRefreshAt: next };
     }
     lastWholeAt = at;
-    const alreadyRunning = Boolean(running);
-    void refreshNow(chars);
-    return { ok: true, queued: alreadyRunning ? 0 : Math.min(chars.length, L.chars), nextRefreshAt: nextRefreshAt() };
+    void refreshNow(chars, { full: true });
+    return { ok: true, queued: Math.min(chars.length, L.chars), nextRefreshAt: nextRefreshAt() };
   };
 
   const nextRefreshAt = () => (lastWholeAt && lastWholeAt + L.wholeEveryMs > now() ? lastWholeAt + L.wholeEveryMs : null);
@@ -554,7 +579,7 @@ export const createCharacterProfiles = ({
     try {
       await load();
       const chars = await rosterChars();
-      if (chars.length && !running && now() - (state.updatedAt ?? 0) >= L.backgroundEveryMs) await refreshNow(chars);
+      if (chars.length && !running && now() - (state.lastFullAt ?? 0) >= L.backgroundEveryMs) await refreshNow(chars, { full: true });
     } catch (error) {
       warn('[roster] Background refresh failed', error?.message || error);
     }
@@ -576,10 +601,26 @@ export const createCharacterProfiles = ({
     if (closed) return;
     clearTimeout(addedTimer);
     addedTimer = setTimeout(async () => {
+      if (running) {
+        again = true; // looked up when the refresh in progress finishes
+        return;
+      }
       try {
         await load();
         const fresh = (await rosterChars()).filter((c) => !state.chars[c.key]?.armory && !state.chars[c.key]?.raiderio);
-        if (fresh.length && !running) await refreshNow(fresh);
+        // At most `lookupsPer10Min` characters this way, however often the roster is edited.
+        const t = now();
+        while (lookups.length && t - lookups[0] > 10 * 60000) lookups.shift();
+        const room = Math.max(0, L.lookupsPer10Min - lookups.length);
+        const batch = fresh.slice(0, room);
+        if (fresh.length > batch.length && lookups.length) {
+          addedTimer = setTimeout(rosterChanged, Math.max(1000, lookups[0] + 10 * 60000 - t + 1000));
+          addedTimer.unref?.();
+        }
+        if (batch.length) {
+          batch.forEach(() => lookups.push(t));
+          await refreshNow(batch);
+        }
       } catch (error) {
         warn('[roster] Looking up new characters failed', error?.message || error);
       }
@@ -679,12 +720,13 @@ export const createCharacterProfiles = ({
         specId: c.spec || armory?.specId || 0,
         ilvl: armory?.ilvl ?? fromLog.log?.ilvl ?? null,
         gear,
-        tier: useArmory ? armory.tier : 0,
+        // null when unknown (gear read from the logs has no set information).
+        tier: useArmory ? armory.tier : null,
         missing,
         mplus: mplusRating === null || mplusRating === undefined ? null : { rating: mplusRating, weekRuns: rio?.weekRuns ?? 0, weekBest: rio?.weekBest ?? [] },
         raid: rio?.raid ?? null,
         week: fromLog.week,
-        vault: vaultOf(fromLog.week.length, rio?.weekRuns ?? 0),
+        vault: vaultOf(new Set(fromLog.week.map((w) => w.encounterId)).size, rio?.weekRuns ?? 0),
         lastLogin: armory?.lastLogin ?? null,
         sources: { armory: entry.armory?.at ?? null, raiderio: entry.raiderio?.at ?? null, log: fromLog.seenAt },
         errors: [...new Set(errors)],
@@ -708,6 +750,10 @@ export const createCharacterProfiles = ({
     return Promise.all([running, saveQueue]).then(() => {});
   };
 
-  return { start, close, report, refresh, refreshNow, rosterChanged, isRunning: () => Boolean(running), ready: load, file, characterKey };
+  const flush = async () => {
+    await saveQueue;
+  };
+
+  return { start, close, flush, report, refresh, refreshNow, rosterChanged, isRunning: () => Boolean(running), ready: load, file, characterKey };
 };
 

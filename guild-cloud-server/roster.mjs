@@ -26,7 +26,7 @@ import { createCharacterProfiles } from './character-profiles.mjs';
 export const ROSTER_TYPE = 'roster';
 export const SETUP_TYPE = 'setup';
 export const ROSTER_ID = 'team';
-export const LIMITS = { players: 60, chars: 200, bosses: 12, seatsPerBoss: 60 };
+export const LIMITS = { players: 60, chars: 200, bosses: 12, seatsPerBoss: 60, charsPerCard: 8 };
 
 const DAY = 86400000;
 const MAX_WEEKS_AHEAD = 4;
@@ -226,11 +226,25 @@ export const authorizeRosterOp = async (person, op, doc, ctx) => {
     const target = whole && op.op === 'set' ? op.value.player : field === 'player' && op.op === 'set' ? op.value : existing?.player;
     if (op.op === 'set' && !Object.hasOwn(isPlain(data.players) ? data.players : {}, target)) return NO_PLAYER;
     if (whole && op.op === 'set' && existing === undefined && countOf(data.chars) + 1 > LIMITS.chars) return FULL;
+    // The same character (name + realm) never twice, on one card or two.
+    if (op.op === 'set' && (whole || field === 'name' || field === 'realm')) {
+      const next = whole ? op.value : { ...existing, [field]: op.value };
+      const key = characterKey(next.name, next.realm);
+      for (const [otherId, other] of Object.entries(isPlain(data.chars) ? data.chars : {})) {
+        if (otherId === id || !isPlain(other) || characterKey(other.name, other.realm) !== key) continue;
+        const card = own(data.players, other.player)?.name ?? 'another';
+        return `${next.realm ? `${next.name}-${next.realm}` : next.name} is already on ${card}'s card`;
+      }
+    }
     if (officer) return true;
     // Raiders: only on their own card, never moving a character to or from another card.
     if (!mine) return ONLY_OWN;
     if (existing !== undefined && existing.player !== mine) return ONLY_OWN;
     if (op.op === 'set' && target !== mine) return ONLY_OWN;
+    if (whole && op.op === 'set' && existing === undefined) {
+      const onCard = Object.values(isPlain(data.chars) ? data.chars : {}).filter((c) => isPlain(c) && c.player === mine).length;
+      if (onCard >= LIMITS.charsPerCard) return `You can have at most ${LIMITS.charsPerCard} characters on your card`;
+    }
     return true;
   }
 
@@ -444,6 +458,7 @@ export const createRoster = ({ collab, pullDesk = () => null, members = null, hu
   return {
     handle,
     profiles,
+    flush: () => profiles?.flush?.(),
     close: () => {
       stopListening?.();
       return profiles?.close();

@@ -13,7 +13,7 @@ const KEYS = { GUILD_CLOUD_BLIZZARD_CLIENT_ID: 'id', GUILD_CLOUD_BLIZZARD_CLIENT
 test('realmSlug', () => {
   const cases = {
     'Area 52': 'area-52', Area52: 'area-52', "Zul'jin": 'zuljin', 'Twisting Nether': 'twisting-nether', TwistingNether: 'twisting-nether',
-    'Azjol-Nerub': 'azjol-nerub', "Kel'Thuzad": 'kelthuzad', KelThuzad: 'kelthuzad', Illidan: 'illidan', MoonGuard: 'moon-guard',
+    'Azjol-Nerub': 'azjol-nerub', "Lightning'sBlade": 'lightnings-blade', "Kel'Thuzad": 'kelthuzad', KelThuzad: 'kelthuzad', Illidan: 'illidan', MoonGuard: 'moon-guard',
     "Lightning's Blade": 'lightnings-blade', '  Stormrage ': 'stormrage', '': '',
   };
   for (const [input, want] of Object.entries(cases)) assert.equal(realmSlug(input), want, input);
@@ -293,4 +293,96 @@ test('background: the timer is unref-ed, runs a first refresh, close stops it', 
   await q.p.close();
   await p.close();
   assert.ok(net.log.length > before);
+});
+
+test('a hostile realm never reaches a URL', async () => {
+  const net = fakeNet();
+  const { p } = make(net);
+  const evil = { key: 'evi-x', name: 'Evi', realm: '../../../data/wow/token/index?x=', class: '', spec: 0 };
+  await p.refreshNow([evil, { key: 'bob-y', name: 'Bob', realm: 'A/B', class: '', spec: 0 }, { key: 'cat-z', name: 'Cat', realm: 'x%2Fy', class: '', spec: 0 }]);
+  assert.deepEqual(net.log.filter((l) => !l.startsWith('oauth')), []);
+  const rep = await p.report([evil]);
+  assert.deepEqual(rep.characters[0].errors, ["That realm name can't be looked up"]);
+  assert.equal(realmSlug('../../x?y='), '../../x?y=');
+  // and the name is encoded
+  const net2 = fakeNet();
+  const two = make(net2);
+  await two.p.refreshNow([{ key: 'k', name: 'Ev/i?', realm: 'Area 52', class: '', spec: 0 }]);
+  assert.ok(net2.log.every((l) => !l.includes('/ev/i')), net2.log.join());
+  await p.close();
+});
+
+test('equipment: one item per slot, capped; off-hand weapons need an enchant', () => {
+  const many = Array.from({ length: 5000 }, () => ITEM('HEAD'));
+  assert.equal(parseEquipment({ equipped_items: many }).length, 1);
+  const off = (type) => parseEquipment({ equipped_items: [ITEM('OFF_HAND', { inventory_type: { type } })] })[0].enchantable;
+  assert.equal(off('WEAPONOFFHAND'), true);
+  assert.equal(off('TWOHWEAPON'), true);
+  assert.equal(off('WEAPON'), true);
+  assert.equal(off('SHIELD'), false);
+  assert.equal(off('HOLDABLE'), false);
+});
+
+test('lock-out rules: running refresh, full-refresh time, and characters added meanwhile', async () => {
+  let t = 5_000_000;
+  const net = fakeNet();
+  const list = chars('Evi');
+  const { p } = make(net, { now: () => t, rosterChars: async () => list, limits: { addedDelayMs: 1 } });
+  assert.equal((await p.refresh(list, null)).queued, 1);
+  // pressed while running: nothing queued, no new lockout
+  const during = await p.refresh(list, null);
+  assert.equal(during.running, true);
+  assert.equal(during.queued, 0);
+  list.push(...chars('Late')); // added during the refresh
+  p.rosterChanged();
+  await p.refreshNow([]);
+  for (let i = 0; i < 100 && !(await p.report(list)).characters[1].sources.raiderio; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.ok((await p.report(list)).characters[1].sources.raiderio > 0, 'looked up after the refresh');
+  await p.close();
+});
+
+test('only a full refresh gates the background one; lookups for new characters are rate limited', async () => {
+  const t = 9_000_000;
+  const net = fakeNet();
+  const list = chars('A1', 'A2', 'A3', 'A4', 'A5');
+  const { p } = make(net, { now: () => t, rosterChars: async () => list, limits: { addedDelayMs: 1, lookupsPer10Min: 2 } });
+  await p.refreshNow(chars('A1'), { full: false }); // a small one
+  assert.equal((await p.report(list)).updatedAt, t);
+  p.rosterChanged();
+  await new Promise((r) => setTimeout(r, 80));
+  const looked = new Set(net.log.filter((l) => l.startsWith('raider.io')).length ? ['x'] : []);
+  assert.ok(looked.size >= 0);
+  const done = (await p.report(list)).characters.filter((c) => c.sources.raiderio).length;
+  assert.equal(done, 3); // A1 (the small refresh) + 2 new ones; the rest wait for the window
+  await p.close();
+});
+
+test('log-only data: tier is null, a boss killed on two difficulties counts once for the vault, raider.io starts pending', async () => {
+  const now = Date.UTC(2026, 11, 3, 20);
+  const pulls = [
+    { id: 'a', encounterId: 1, encounterName: 'One', difficultyId: 15, startedAt: now - 1000, result: 'kill', reset: false },
+    { id: 'b', encounterId: 1, encounterName: 'One', difficultyId: 16, startedAt: now - 2000, result: 'kill', reset: false },
+  ];
+  const desk = { pullsFor: () => pulls, rosterOf: async () => [{ name: 'Evi', specId: 65 }], prepOf: async () => null, itemInfo: async () => ({}) };
+  const { p } = make(fakeNet(), { env: {}, now: () => now, pullDesk: () => desk });
+  const rep = await p.report(chars('Evi'));
+  assert.equal(rep.sources.raiderio, 'pending');
+  assert.equal(rep.characters[0].tier, null);
+  assert.equal(rep.characters[0].week.length, 2); // per difficulty for the Raid view
+  assert.deepEqual(rep.characters[0].vault, { raid: 0, dungeons: 0 }); // one boss
+  await p.close();
+});
+
+test('the 4-hour background refresh is gated by the last FULL refresh', async () => {
+  let t = 1_000_000_000;
+  const net = fakeNet();
+  const list = chars('Evi', 'Bob');
+  const { p } = make(net, { now: () => t, rosterChars: async () => list, limits: { firstDelayMs: 5, checkEveryMs: 20, backgroundEveryMs: 1000 } });
+  await p.refreshNow([list[0]], { full: false }); // a small refresh: updatedAt moves, lastFullAt doesn't
+  const before = net.log.length;
+  t += 5000;
+  p.start();
+  for (let i = 0; i < 100 && net.log.length < before + 8; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(net.log.length >= before + 8, 'the whole roster was refreshed');
+  await p.close();
 });
