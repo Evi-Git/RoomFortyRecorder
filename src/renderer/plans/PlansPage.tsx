@@ -16,6 +16,7 @@ import { allows, usePermissions } from '../usePermissions';
 import { usePageTarget } from '../nav/targets';
 import { local, PREF } from '../prefs';
 import { cn } from '../components/utils';
+import { TabContext } from '../tabs/tabs';
 import {
   characterKey,
   planDocId,
@@ -102,6 +103,8 @@ const PlansPage = () => {
     planEditOwn: allows(permissions, 'planEditOwn'),
   };
   const myKeys = useMyKeys();
+  // Hidden tabs stay mounted: their shortcuts must stay quiet.
+  const { active } = React.useContext(TabContext);
 
   // ---- Which boss --------------------------------------------------------------
   const [bosses, setBosses] = React.useState<PlanBoss[] | null>(null);
@@ -273,7 +276,7 @@ const PlansPage = () => {
   // ---- Page shortcuts: undo/redo, Delete, Esc (views add C/V and the rest) ----
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (!active || isTyping(e.target)) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       if (ctrl && key === 'z' && !e.shiftKey) {
@@ -345,6 +348,7 @@ const PlansPage = () => {
           hiddenCategories,
           setHiddenCategories,
           setView,
+          active,
         }
       : null;
 

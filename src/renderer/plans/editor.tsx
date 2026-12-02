@@ -68,6 +68,11 @@ export type PlanEditor = {
   setHiddenCategories: (cats: Iterable<SpellCategory>) => void;
   /** Open another view (e.g. My assignments -> Timeline at a cast). */
   setView: (view: PlanView) => void;
+  /**
+   * This page's tab is the one showing. Plans tabs stay mounted while hidden:
+   * window key listeners must do nothing unless `active`.
+   */
+  active: boolean;
 };
 
 const PlanEditorContext = React.createContext<PlanEditor | null>(null);

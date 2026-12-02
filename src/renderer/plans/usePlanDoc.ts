@@ -86,6 +86,19 @@ export type PlanDoc = {
 
 type HistoryEntry = { undo: CollabOp[]; redo: CollabOp[] };
 
+// The guild server keeps one live subscription per plan for this app, so two
+// tabs on the same plan share it: only the last one to close unsubscribes.
+const followers = new Map<string, number>();
+const follow = (docId: string) =>
+  followers.set(docId, (followers.get(docId) ?? 0) + 1);
+/** True when nobody else in this window follows the plan any more. */
+const unfollow = (docId: string) => {
+  const left = (followers.get(docId) ?? 1) - 1;
+  if (left > 0) followers.set(docId, left);
+  else followers.delete(docId);
+  return left <= 0;
+};
+
 const newOpId = () =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -368,6 +381,7 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
       }
     });
 
+    follow(docId);
     trySubscribe();
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
@@ -386,7 +400,7 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
       stopped = true;
       clearTimeout(timer);
       unsubscribeLive();
-      unsubscribePlans([docId]);
+      if (unfollow(docId)) unsubscribePlans([docId]);
     };
   }, [docId, catchUp, noteRemote, put]);
 
