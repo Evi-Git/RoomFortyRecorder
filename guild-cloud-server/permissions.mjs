@@ -197,7 +197,8 @@ export const capabilities = (env = {}) => {
       help: 'Open the raid team, setups and the team report, and edit their own roster card.',
       defaults: [],
       since: 3,
-      upgrade: () => true,
+      // Whoever may see cooldown plans (a rank the owner emptied stays empty).
+      upgrade: (grants) => grants.has('planView'),
     },
     {
       key: 'rosterEdit',
@@ -362,7 +363,8 @@ export const deriveV2 = ({ caps, savedV1 = null, env = {}, discordRoles = [] }) 
       set.add('planEditAll');
       set.add('charactersManage');
     }
-    // Wave 3: the same rules as upgradeModel uses for a saved file.
+    // Wave 3: the same rules as upgradeModel uses for a saved file (every
+    // derived bucket has planView, added just above).
     set.add('rosterView');
     if (set.has('planEditAll')) set.add('rosterEdit');
     return set;

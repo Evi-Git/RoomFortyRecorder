@@ -3468,7 +3468,7 @@ export const rosterPid = (i) => `pseed${String(i).padStart(4, '0')}`;
 export const rosterCid = (i, alt = 0) => `hseed${String(i).padStart(4, '0')}${alt ? `a${alt}` : ''}`;
 export const HARNESS_DISCORD_ID = '100000000000000001';
 
-/** A full raid team: 20 players, each with a main; three alts; one inactive; a gear floor. */
+/** A full raid team: 20 players, each with a main; three alts; one inactive; a gear floor (Midnight item levels: ~265–290). */
 export const SAMPLE_ROSTER_OPS = [
   ...RAIDERS.flatMap(([name, realm, cls, spec, role], i) => [
     {
@@ -3482,7 +3482,7 @@ export const SAMPLE_ROSTER_OPS = [
   { op: 'set', path: ['chars', rosterCid(0, 1)], value: { player: rosterPid(0), name: 'Ascendshaman', realm: 'TwistingNether', class: 'SHAMAN', spec: 264, status: 'alt' } },
   { op: 'set', path: ['chars', rosterCid(17, 1)], value: { player: rosterPid(17), name: 'Lobedruid', realm: 'TwistingNether', class: 'DRUID', spec: 105, status: 'alt' } },
   { op: 'set', path: ['chars', rosterCid(18, 1)], value: { player: rosterPid(18), name: 'Viskold', realm: 'Sunstrider', class: 'ROGUE', spec: 260, status: 'inactive' } },
-  { op: 'set', path: ['settings', 'gearFloor'], value: 700 },
+  { op: 'set', path: ['settings', 'gearFloor'], value: 280 },
 ];
 
 /** Apply ops to a shared document, in batches of 200. */
