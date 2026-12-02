@@ -134,6 +134,11 @@ const PlansPage = () => {
     listBosses().then((r) => {
       if (!live) return;
       if (r.ok) setBosses(r.data.bosses);
+      // An older guild server has no planner routes yet.
+      else if (r.status === 404)
+        setBossError(
+          'The guild server needs an update for cooldown plans. Ask the owner to run the server update.',
+        );
       else setBossError(r.error);
     });
     return () => {
@@ -519,7 +524,7 @@ const PlansPage = () => {
       {doc.refusal && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-md border border-red-400/30 bg-red-400/5 px-3 py-2 text-sm"
+          className="flex items-center justify-between gap-3 rounded-md border border-error-border bg-panel px-3 py-2 text-sm"
         >
           <span className="text-error-text">{doc.refusal}</span>
           <Button variant="ghost" size="xs" onClick={doc.clearRefusal}>

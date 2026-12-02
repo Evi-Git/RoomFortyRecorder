@@ -9,6 +9,7 @@
 // signed out, the harness): poll every few seconds instead.
 import React from 'react';
 import { subscribeLive } from '../liveEvents';
+import { TabContext } from '../tabs/tabs';
 import type { CollabOp, PlanData } from './model';
 import { EMPTY_PLAN, splitOps } from './model';
 import {
@@ -128,6 +129,16 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     [],
   );
 
+  // A hidden tab stops polling (it catches up when shown again).
+  const { active } = React.useContext(TabContext);
+  const catchUpRef = React.useRef<() => void>(() => {});
+  const activeRef = React.useRef(active);
+  React.useEffect(() => {
+    const wasHidden = !activeRef.current;
+    activeRef.current = active;
+    if (active && wasHidden && docId) catchUpRef.current();
+  }, [active, docId]);
+
   // The live values the async code works on (state is for drawing).
   const ref = React.useRef({
     docId,
@@ -226,6 +237,12 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
   // pump calls itself (the next batch, a retry) through this ref.
   const pumpRef = React.useRef<() => void>(() => {});
 
+  React.useEffect(() => {
+    catchUpRef.current = () => {
+      catchUp();
+    };
+  }, [catchUp]);
+
   // Send the first pending batch; then the next, until none are left.
   const pump = React.useCallback(async () => {
     const r = ref.current;
@@ -236,8 +253,10 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     r.sending = true;
     const { generation } = r;
     const answer = await postPlanOps(id, first.opId, r.sync.version, first.ops);
+    // Another plan opened meanwhile: its own send state was reset then.
+    if (generation !== r.generation) return;
     r.sending = false;
-    if (generation !== r.generation || !r.sync) return;
+    if (!r.sync) return;
     if (answer.ok) {
       r.retryMs = 0;
       setOffline(false);
@@ -388,7 +407,8 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
       timer = setTimeout(
         () => {
           if (stopped) return;
-          if (document.visibilityState !== 'hidden') catchUp();
+          if (document.visibilityState !== 'hidden' && activeRef.current)
+            catchUp();
           tick();
         },
         live ? SAFETY_POLL_MS : POLL_MS,
