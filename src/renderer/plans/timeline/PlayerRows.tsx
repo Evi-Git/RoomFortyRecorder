@@ -26,6 +26,7 @@ import {
   spanPct,
   pct,
   subRowsFor,
+  DEFAULT_CATEGORIES,
   withAlpha,
   inWindow,
   phaseTag,
@@ -43,6 +44,7 @@ type SubRowProps = {
   color: string;
   height: number;
   editable: boolean;
+  faded?: boolean;
 };
 
 const SubRow = ({
@@ -52,6 +54,7 @@ const SubRow = ({
   color,
   height,
   editable,
+  faded,
 }: SubRowProps) => {
   const {
     win,
@@ -131,6 +134,7 @@ const SubRow = ({
                     height: 14,
                     borderRadius: 4,
                     background: withAlpha(color, 0.1),
+                    opacity: faded ? 0.55 : undefined,
                   }}
                 />
               )}
@@ -145,6 +149,7 @@ const SubRow = ({
                     height: 14,
                     borderRadius: 4,
                     background: withAlpha(color, 0.38),
+                    opacity: faded ? 0.55 : undefined,
                   }}
                 />
               )}
@@ -177,6 +182,7 @@ const SubRow = ({
                     size={chip}
                     mark={spell?.abbr}
                     className={cn(
+                      faded && 'opacity-[0.55]',
                       selected && 'ring-2 ring-brand',
                       !selected && w.onCooldown && 'ring-2 ring-error-text',
                       panelCd === w.cdId && !selected && 'ring-2 ring-brand',
@@ -186,9 +192,9 @@ const SubRow = ({
                   <span
                     className={cn(
                       'rounded-[3px] bg-row-sub px-[3px] text-xs tabular-nums',
-                      w.onCooldown
-                        ? 'text-error-text'
-                        : 'text-foreground-lighter',
+                      w.onCooldown && 'text-error-text',
+                      !w.onCooldown && faded && 'text-foreground',
+                      !w.onCooldown && !faded && 'text-foreground-lighter',
                     )}
                   >
                     {clock(w.t)}
@@ -211,12 +217,19 @@ const PlayerCard = ({ entry }: { entry: RowEntry }) => {
   const color = classHex(token);
   const placed = spellsOnRow(plan, id);
   const count = Object.values(plan.cds).filter((c) => c.row === id).length;
-  const subs = subRowsFor(
-    placed,
-    token,
-    specIdOf(row),
-    hiddenCategories,
-  ).filter((s) => mode !== 'assigned' || placed.includes(s.spellId));
+  const [showAll, setShowAll] = React.useState(false);
+  const all = subRowsFor(placed, token, specIdOf(row), hiddenCategories);
+  const basic =
+    mode === 'default' && !showAll
+      ? all.filter(
+          (s) =>
+            placed.includes(s.spellId) || DEFAULT_CATEGORIES.has(s.category),
+        )
+      : all;
+  const more = mode === 'default' ? all.length - basic.length : 0;
+  const subs = basic.filter(
+    (s) => mode !== 'assigned' || placed.includes(s.spellId),
+  );
   const height = mode === 'condensed' ? 24 : 32;
   const editable = mayEditCd(null, id);
   const only = onlyRow === id;
@@ -224,17 +237,14 @@ const PlayerCard = ({ entry }: { entry: RowEntry }) => {
     <div
       data-testid="tl-player"
       data-row={id}
-      className={cn(
-        'overflow-hidden rounded-lg ring-1 ring-panel-line',
-        row.inactive && 'opacity-[0.55]',
-      )}
+      className="overflow-hidden rounded-lg ring-1 ring-panel-line"
     >
       <div
         className="grid min-h-[34px] items-center"
         style={{
           gridTemplateColumns: `${NAME_COL}px minmax(0,1fr)`,
-          background: withAlpha(color, 0.1),
-          boxShadow: `inset 4px 0 0 ${color}`,
+          background: withAlpha(color, row.inactive ? 0.04 : 0.1),
+          boxShadow: `inset 4px 0 0 ${row.inactive ? withAlpha(color, 0.5) : color}`,
         }}
       >
         <button
@@ -245,7 +255,13 @@ const PlayerCard = ({ entry }: { entry: RowEntry }) => {
           className="flex min-w-0 items-center gap-2 py-1 pl-3 text-left"
         >
           <span className="flex min-w-0 flex-col leading-4">
-            <span className="truncate font-semibold" style={{ color }}>
+            <span
+              className={cn(
+                'truncate font-semibold',
+                row.inactive && 'text-foreground',
+              )}
+              style={row.inactive ? undefined : { color }}
+            >
               {row.name}
             </span>
             <span className="truncate text-xs text-foreground">
@@ -271,8 +287,19 @@ const PlayerCard = ({ entry }: { entry: RowEntry }) => {
           color={color}
           height={height}
           editable={editable}
+          faded={row.inactive}
         />
       ))}
+      {(more > 0 || (showAll && mode === 'default')) && (
+        <button
+          type="button"
+          data-testid="tl-more"
+          onClick={() => setShowAll(!showAll)}
+          className="flex h-6 w-full items-center border-t border-panel-line bg-row-sub pl-[22px] text-xs text-foreground hover:text-foreground-lighter"
+        >
+          {showAll ? 'Show fewer' : `+${more} more`}
+        </button>
+      )}
     </div>
   );
 };

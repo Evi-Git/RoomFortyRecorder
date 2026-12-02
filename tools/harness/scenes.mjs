@@ -2971,7 +2971,13 @@ const tlInit = (extra = {}) => ({
 
 async function tlOpen(t, view = 'timeline') {
   const boss = await planBoss(t);
-  await seedPlan(t, boss, TL_OPS);
+  // Casts placed by earlier runs of these scenes go, so every run starts alike.
+  const week = planWeek();
+  const old = await t.ipc({ action: 'docGet', type: 'plan', id: `${boss.encounterId}-${boss.difficultyId}-${week}` });
+  const strays = Object.keys(old?.data?.data?.cds ?? {})
+    .filter((id) => !id.startsWith('cseed'))
+    .map((id) => ({ op: 'del', path: ['cds', id] }));
+  await seedPlan(t, boss, [...strays, ...TL_OPS]);
   await openPlans(t, boss, view);
   await t.page.getByTestId('tl-view').waitFor({ timeout: 20000 });
   await t.page.getByTestId('tl-player').first().waitFor({ timeout: 20000 });
@@ -3038,10 +3044,10 @@ scenes.push(
       const lane = t.page.locator(
         '[data-lane-row="rheal0003"][data-lane-spell="31821"]',
       );
-      await lane.scrollIntoViewIfNeeded();
+      await lane.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       const box = await lane.boundingBox();
       await t.page.mouse.click(
-        box.x + box.width * 0.37,
+        box.x + box.width * 0.85,
         box.y + box.height / 2,
       );
       await t.page.waitForTimeout(1500);
@@ -3055,7 +3061,7 @@ scenes.push(
         );
       }
       console.log(
-        `  place: new cd at t=${added[0].t} (clicked at 37% of the fight)`,
+        `  place: new cd at t=${added[0].t} (clicked at 85% of the fight)`,
       );
       await t.settle(400);
     },
@@ -3067,6 +3073,7 @@ scenes.push(
     steps: async (t) => {
       const boss = await tlOpen(t);
       const chip = tlChip(t, 'cseed0004');
+      await chip.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       const box = await chip.boundingBox();
       const before = (await tlPlan(t, boss)).cds.cseed0004.t;
       const x = box.x + 8;
@@ -3141,7 +3148,7 @@ scenes.push(
       const other = t.page.locator(
         '[data-lane-row="rheal0002"][data-lane-spell="64843"]',
       );
-      await other.scrollIntoViewIfNeeded();
+      await other.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       const ob = await other.boundingBox();
       await t.page.mouse.click(ob.x + ob.width * 0.5, ob.y + ob.height / 2);
       await t.page.waitForTimeout(1000);
@@ -3164,6 +3171,8 @@ scenes.push(
     steps: async (t) => {
       await tlOpen(t);
       await tlChip(t, 'cseed0001').click();
+      await t.page.getByTestId('tl-note').first().scrollIntoViewIfNeeded();
+      await t.page.getByRole('main', { name: 'Cooldown plans' }).evaluate((el) => { el.scrollTop = 260; });
       await t.settle(300);
     },
   },

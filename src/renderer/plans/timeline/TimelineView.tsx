@@ -12,7 +12,7 @@ import { usePlanEditor, isTyping } from '../editor';
 import { addCd, moveCd, newId, PlanCd, removeCd, setCdSetting } from '../model';
 import { phaseFieldsFor } from '../layout';
 import CastSettings from '../CastSettings';
-import Toolbar from './Toolbar';
+import Toolbar, { PullMenu } from './Toolbar';
 import Footer from './Footer';
 import BossTrack from './BossTrack';
 import NotesLane from './NotesLane';
@@ -84,6 +84,25 @@ const TimelineBody = () => {
   const isFull = win.a <= 0 && win.b >= duration;
   const setWin = (w: TimeWindow) => setZoom({ key, a: w.a, b: w.b });
 
+  const maskRef = React.useRef<HTMLDivElement>(null);
+  const [masked, setMasked] = React.useState(false);
+  React.useEffect(() => {
+    let scroller: HTMLElement | null = maskRef.current?.parentElement ?? null;
+    while (
+      scroller &&
+      !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)
+    )
+      scroller = scroller.parentElement;
+    if (!scroller) return undefined;
+    const check = () =>
+      setMasked((maskRef.current?.getBoundingClientRect().top ?? 999) < 70);
+    scroller.addEventListener('scroll', check, { passive: true });
+    const first = requestAnimationFrame(check);
+    return () => {
+      cancelAnimationFrame(first);
+      scroller?.removeEventListener('scroll', check);
+    };
+  }, []);
   const timeRef = React.useRef<HTMLDivElement | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const labelRef = React.useRef<HTMLDivElement>(null);
@@ -390,7 +409,7 @@ const TimelineBody = () => {
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (!ed.active || isTyping(e.target)) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (k === 'z' && e.shiftKey && !ctrl) {
@@ -419,7 +438,9 @@ const TimelineBody = () => {
         );
         if (dt)
           doc.send(
-            ids.flatMap((id) => moveOps(id, tenth(plan.cds[id].t + dt), 0.5)),
+            ids.flatMap((id) =>
+              moveOps(id, tenth(plan.cds[id].t + dt), snapSec),
+            ),
           );
       }
     };
@@ -432,7 +453,7 @@ const TimelineBody = () => {
     const el = rootRef.current;
     if (!el) return undefined;
     const onWheel = (e: WheelEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
+      if (!ed.active || !(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
       setWin(
         zoomAround(win, duration, e.deltaY > 0 ? 1.25 : 0.8, timeAt(e.clientX)),
@@ -483,7 +504,20 @@ const TimelineBody = () => {
 
   return (
     <TlProvider value={ctx}>
-      <div className="flex flex-wrap items-stretch gap-0" data-testid="tl-view">
+      <div
+        className="isolate flex flex-wrap items-stretch gap-0"
+        data-testid="tl-view"
+      >
+        {/* The tab strip has no background: once rows scroll up to it, this keeps them from showing through. */}
+        <div
+          ref={maskRef}
+          aria-hidden="true"
+          className="pointer-events-none sticky -top-5 z-30 h-0 w-full"
+        >
+          {masked && (
+            <div className="absolute bottom-0 left-0 h-8 w-full bg-walnut" />
+          )}
+        </div>
         <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-3">
           <Toolbar
             mode={mode}
@@ -572,24 +606,44 @@ const TimelineBody = () => {
   );
 };
 
+const NoTimeline = ({ failed }: { failed: boolean }) => {
+  const ed = usePlanEditor();
+  const { timeline, bossName, plan } = ed;
+  const pinned = (plan.timeline?.pullId ?? null) !== null;
+  return (
+    <div className="flex flex-col gap-3" data-testid="tl-no-timeline">
+      {pinned && <PullMenu />}
+      {failed ? (
+        <ErrorState
+          error={timeline.error ?? ''}
+          what={
+            pinned
+              ? "Couldn't load that pull's timeline"
+              : "Couldn't load the boss timeline"
+          }
+          onRetry={ed.reloadTimeline}
+        />
+      ) : (
+        <EmptyState>
+          {pinned
+            ? "This plan is laid out on a pull whose timeline isn't available. Officers can pick another pull, or the newest kill."
+            : `No kill with a full log for ${bossName} yet, so there is no boss timeline to lay the plan on.`}
+        </EmptyState>
+      )}
+    </div>
+  );
+};
+
 const TimelineView = () => {
-  const { timeline, bossName } = usePlanEditor();
+  const { timeline } = usePlanEditor();
   if (timeline.status === 'loading')
     return <LoadingState label="Loading the boss timeline…" />;
-  if (timeline.status === 'failed')
-    return (
-      <ErrorState
-        error={timeline.error ?? ''}
-        what="Couldn't load the boss timeline"
-      />
-    );
-  if (timeline.status === 'none' || !timeline.timeline)
-    return (
-      <EmptyState>
-        No kill with a full log for {bossName} yet, so there is no boss timeline
-        to lay the plan on.
-      </EmptyState>
-    );
+  if (
+    timeline.status === 'failed' ||
+    timeline.status === 'none' ||
+    !timeline.timeline
+  )
+    return <NoTimeline failed={timeline.status === 'failed'} />;
   return <TimelineBody />;
 };
 

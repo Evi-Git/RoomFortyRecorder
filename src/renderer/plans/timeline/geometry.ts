@@ -258,6 +258,14 @@ export const subRowsFor = (
   return out;
 };
 
+/** Categories listed by default for a raider; the rest sit behind "+N more". */
+export const DEFAULT_CATEGORIES: ReadonlySet<SpellCategory> = new Set([
+  'healing',
+  'raidDr',
+  'external',
+  'movement',
+]);
+
 /** A row's class token: its own, else the spec's. */
 export const rowClass = (row: { class: string; spec: string }) =>
   row.class || classOfSpec(specIdOf(row));
