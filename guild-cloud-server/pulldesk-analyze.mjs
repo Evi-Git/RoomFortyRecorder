@@ -119,6 +119,15 @@ export const shortName = (name) => {
   return short === 'nil' ? '' : short;
 };
 
+// Spells cast under more than one id (a form or stance changes it): the check
+// treats these ids as the same spell as the catalog's (note and plan alike).
+// Stampeding Roar: 77764 cat form, 77761 bear form, 106898 caster form.
+const CAST_ALIASES = new Map([
+  [77761, 77764],
+  [106898, 77764],
+]);
+const canonicalSpell = (id) => CAST_ALIASES.get(id) ?? id;
+
 const isPlayerGuid = (guid) => String(guid).startsWith('Player-');
 const isNpcGuid = (guid) =>
   String(guid).startsWith('Creature-') || String(guid).startsWith('Vehicle-');
@@ -721,7 +730,16 @@ export const analyzePull = (logText, options = {}) => {
             .sort((x, y) => x.t - y.t),
           phaseSkipped: options.plan.phaseSkipped || 0,
           unmatched: 0,
-          missingNames: [],
+          // Raiders on the plan who were not in this pull (as with a note's tags).
+          missingNames: roster.length
+            ? [
+                ...new Set(
+                  options.plan.assignments
+                    .map((a) => String(a.name))
+                    .filter((name) => !byLower.has(name.toLowerCase())),
+                ),
+              ].sort()
+            : [],
           encounterId: null,
         };
       })()
@@ -735,7 +753,7 @@ export const analyzePull = (logText, options = {}) => {
         return { ...item, spellName, status: 'dead', delta: null };
       }
       const playerCasts = (casts.get(item.name) || []).filter(
-        (cast) => cast.spellId === item.spellId,
+        (cast) => canonicalSpell(cast.spellId) === canonicalSpell(item.spellId),
       );
       let best = null;
       for (const cast of playerCasts) {
