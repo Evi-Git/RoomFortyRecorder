@@ -296,6 +296,32 @@ export const PREF = {
     'local',
     'Cooldown plans: JSON list of spell categories hidden by the filter chips.',
   ),
+  // Wave 3: roster (roster/*)
+  rosterTab: def(
+    'rf-roster-tab',
+    'local',
+    'Roster: last tab (team, setups, report).',
+  ),
+  rosterSetupDifficulty: def(
+    'rf-roster-setup-difficulty',
+    'local',
+    'Roster setups: last difficulty id opened.',
+  ),
+  rosterTeamFilter: def(
+    'rf-roster-team-filter',
+    'local',
+    'Roster raid team: which characters the overview counts (mains, alts, all).',
+  ),
+  rosterReportView: def(
+    'rf-roster-report-view',
+    'local',
+    'Roster report: last view (summary, gear, enchants, raid, mplus, data).',
+  ),
+  rosterReportFilters: def(
+    'rf-roster-report-filters',
+    'local',
+    'Roster report: JSON of the filters (mains/alts, roles, group by).',
+  ),
 };
 
 /** Every key and family above, for the docs and the tests. */

@@ -189,7 +189,50 @@ export const capabilities = (env = {}) => {
       help: 'Add or remove which WoW characters belong to which member.',
       defaults: [],
     },
+    // Wave 3 (roster). Added to a saved permissions.json by `upgradeModel`.
+    {
+      key: 'rosterView',
+      group: 'Roster',
+      label: 'See the roster',
+      help: 'Open the raid team, setups and the team report, and edit their own roster card.',
+      defaults: [],
+      since: 3,
+      upgrade: () => true,
+    },
+    {
+      key: 'rosterEdit',
+      group: 'Roster',
+      label: 'Edit the roster and setups',
+      help: "Add and remove players, change anyone's characters, build setups and refresh the team report.",
+      defaults: [],
+      since: 3,
+      upgrade: (grants) => grants.has('planEditAll'),
+    },
   ];
+};
+
+/**
+ * The capability list's level. A saved permissions.json records the level it
+ * was saved at (`capsLevel`; none = 2, wave 1). A capability with a higher
+ * `since` is new to that file: `upgradeModel` gives it to the buckets its
+ * `upgrade(grants)` picks, in memory, and the next save writes it down.
+ */
+export const CAPS_LEVEL = 3;
+
+/** A saved model with the capabilities added since `level` (a copy). */
+export const upgradeModel = (model, caps, level) => {
+  const added = caps.filter((cap) => Number.isInteger(cap.since) && cap.since > level && typeof cap.upgrade === 'function');
+  if (!added.length) return model;
+  const order = caps.map((c) => c.key);
+  return {
+    ...model,
+    buckets: model.buckets.map((bucket) => {
+      const grants = new Set(bucket.grants);
+      const before = new Set(grants);
+      for (const cap of added) if (cap.upgrade(before)) grants.add(cap.key);
+      return { ...bucket, grants: order.filter((key) => grants.has(key)) };
+    }),
+  };
 };
 
 
@@ -202,6 +245,7 @@ export const IMPLIES = {
   watcherManage: ['analysisView'],
   planEditOwn: ['planView'],
   planEditAll: ['planView'],
+  rosterEdit: ['rosterView'],
 };
 
 /** The bucket everyone's own (`@everyone`) grants were moved into. */
@@ -318,6 +362,9 @@ export const deriveV2 = ({ caps, savedV1 = null, env = {}, discordRoles = [] }) 
       set.add('planEditAll');
       set.add('charactersManage');
     }
+    // Wave 3: the same rules as upgradeModel uses for a saved file.
+    set.add('rosterView');
+    if (set.has('planEditAll')) set.add('rosterEdit');
     return set;
   };
   const inOrder = (set) => caps.map((c) => c.key).filter((key) => set.has(key));
@@ -509,7 +556,8 @@ export const createPermissions = ({
             } else {
               onDisk = 'v2';
               fileMeta = { updatedAt: value.updatedAt ?? null, updatedBy: value.updatedBy ?? null };
-              useModel(checked.model);
+              const level = Number.isInteger(value.capsLevel) ? value.capsLevel : 2;
+              useModel(upgradeModel(checked.model, caps, level));
               return;
             }
           } else {
@@ -633,7 +681,7 @@ export const createPermissions = ({
   };
 
   const writeModel = async (next, { by }) => {
-    const body = { ...next, updatedAt: Date.now(), updatedBy: by };
+    const body = { ...next, capsLevel: CAPS_LEVEL, updatedAt: Date.now(), updatedBy: by };
     // The first save over a version 1 table keeps that table, for a rollback.
     if (onDisk === 'v1') {
       await fsp.copyFile(file, path.join(storage, 'permissions.v1.json'), fsConstants.COPYFILE_EXCL).catch((error) => {

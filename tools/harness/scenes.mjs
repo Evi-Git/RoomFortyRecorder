@@ -3431,3 +3431,106 @@ scenes.push(
     },
   );
 }
+
+// --- wave 3: roster (foundation helpers; each tab's worker adds its scenes below) ---
+// The roster is a shared document (`roster/team`) and setups are
+// `setup/<difficultyId>-<week>`; `seedRoster` / `seedSetup` write them
+// through the doc API as an officer would. The names are the raiders in the
+// seeded Belo'ren log (beloren_boss_hp), with their specs from that log.
+// The harness user (Harness Raider, the owner) is discordId
+// 100000000000000001; Odonkey's card is theirs.
+
+const RAIDERS = [
+  ['Ascendclap', 'TwistingNether', 'WARRIOR', 73, 'tank'],
+  ['Cordidk', 'TwistingNether', 'DEATHKNIGHT', 250, 'tank'],
+  ['Rubiscomonk', 'TwistingNether', 'MONK', 270, 'healer'],
+  ['Zinic', 'TwistingNether', 'DRUID', 105, 'healer'],
+  ['Livs', 'TwistingNether', 'PRIEST', 256, 'healer'],
+  ['Odonkey', 'TwistingNether', 'MONK', 269, 'melee'],
+  ['Psiethyr', 'TwistingNether', 'DEATHKNIGHT', 252, 'melee'],
+  ['Skoopi', 'TwistingNether', 'ROGUE', 261, 'melee'],
+  ['Fartfarmer', 'TwistingNether', 'WARLOCK', 266, 'ranged'],
+  ['Fitzyy', 'TwistingNether', 'WARLOCK', 266, 'ranged'],
+  ['Twati', 'Draenor', 'HUNTER', 254, 'ranged'],
+  ['Meraned', 'TwistingNether', 'HUNTER', 254, 'ranged'],
+  ['Flakecope', 'TwistingNether', 'DEMONHUNTER', 1480, 'ranged'],
+  ['Yargi', 'Kazzak', 'DEMONHUNTER', 1480, 'ranged'],
+  ['Nuggetpriest', 'Kazzak', 'PRIEST', 258, 'ranged'],
+  ['Dragonper', 'TwistingNether', 'EVOKER', 1473, 'ranged'],
+  ['Catza', 'TwistingNether', 'DRUID', 102, 'ranged'],
+  ['Lobedanz', 'TwistingNether', 'MAGE', 64, 'ranged'],
+  ['Visk', 'Sunstrider', 'MAGE', 64, 'ranged'],
+  ['Vutar', 'TwistingNether', 'MAGE', 64, 'ranged'],
+];
+
+/** Player id `p…` and character id `h…` for raider index `i` (stable across scenes). */
+export const rosterPid = (i) => `pseed${String(i).padStart(4, '0')}`;
+export const rosterCid = (i, alt = 0) => `hseed${String(i).padStart(4, '0')}${alt ? `a${alt}` : ''}`;
+export const HARNESS_DISCORD_ID = '100000000000000001';
+
+/** A full raid team: 20 players, each with a main; three alts; one inactive; a gear floor. */
+export const SAMPLE_ROSTER_OPS = [
+  ...RAIDERS.flatMap(([name, realm, cls, spec, role], i) => [
+    {
+      op: 'set',
+      path: ['players', rosterPid(i)],
+      value: { name, role, discordId: name === 'Odonkey' ? HARNESS_DISCORD_ID : null, note: '', order: i },
+    },
+    { op: 'set', path: ['chars', rosterCid(i)], value: { player: rosterPid(i), name, realm, class: cls, spec, status: 'main' } },
+  ]),
+  { op: 'set', path: ['chars', rosterCid(5, 1)], value: { player: rosterPid(5), name: 'Odonkeypal', realm: 'TwistingNether', class: 'PALADIN', spec: 65, status: 'alt' } },
+  { op: 'set', path: ['chars', rosterCid(0, 1)], value: { player: rosterPid(0), name: 'Ascendshaman', realm: 'TwistingNether', class: 'SHAMAN', spec: 264, status: 'alt' } },
+  { op: 'set', path: ['chars', rosterCid(17, 1)], value: { player: rosterPid(17), name: 'Lobedruid', realm: 'TwistingNether', class: 'DRUID', spec: 105, status: 'alt' } },
+  { op: 'set', path: ['chars', rosterCid(18, 1)], value: { player: rosterPid(18), name: 'Viskold', realm: 'Sunstrider', class: 'ROGUE', spec: 260, status: 'inactive' } },
+  { op: 'set', path: ['settings', 'gearFloor'], value: 700 },
+];
+
+/** Apply ops to a shared document, in batches of 200. */
+async function seedDoc(t, type, id, ops) {
+  for (let i = 0; i < ops.length; i += 200) {
+    const doc = await t.ipc({ action: 'docGet', type, id });
+    const r = await t.ipc({
+      action: 'docOps',
+      type,
+      id,
+      opId: `seed-${Date.now()}-${Math.random()}`,
+      baseVersion: doc?.data?.version ?? 0,
+      ops: ops.slice(i, i + 200),
+    });
+    if (!r?.ok) throw new Error(`harness: seeding ${type}/${id} failed: ${r?.error}`);
+  }
+}
+
+/** Write the raid team (`roster/team`). */
+export async function seedRoster(t, ops = SAMPLE_ROSTER_OPS) {
+  await seedDoc(t, 'roster', 'team', ops);
+}
+
+/** Write this week's setup at a difficulty (16 = Mythic); returns its id. */
+export async function seedSetup(t, difficultyId, ops, week = planWeek()) {
+  const id = `${difficultyId}-${week}`;
+  await seedDoc(t, 'setup', id, ops);
+  return id;
+}
+
+/** Open the Roster page at a tab ('team', 'setups', 'report') and wait for it. */
+export async function openRoster(t, tab = 'team') {
+  await t.page.evaluate((v) => {
+    localStorage.setItem('rf-roster-tab', v);
+    sessionStorage.setItem('rf-page', 'Roster');
+  }, tab);
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Roster' }).waitFor({ timeout: 20000 });
+  await t.settle(800);
+}
+
+scenes.push(
+  {
+    name: 'roster-shell',
+    shows: 'Roster page shell (foundation): the three tabs, a seeded team',
+    steps: async (t) => {
+      await seedRoster(t);
+      await openRoster(t, 'team');
+    },
+  },
+);

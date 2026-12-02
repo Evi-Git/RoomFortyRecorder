@@ -10,4 +10,5 @@ export const CAPABILITY_NEEDS: Record<string, string[]> = {
   watcherManage: ['analysisView'],
   planEditOwn: ['planView'],
   planEditAll: ['planView'],
+  rosterEdit: ['rosterView'],
 };

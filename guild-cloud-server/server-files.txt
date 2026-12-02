@@ -43,5 +43,6 @@ collab.mjs
 audit.mjs
 plans.mjs
 plan-info.mjs
+roster.mjs
 boss-timeline.mjs
 boss-timeline-extract.mjs

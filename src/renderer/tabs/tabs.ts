@@ -199,6 +199,8 @@ export const tabLabel = (tab: Tab): string => {
       return 'Home';
     case Pages.Plans:
       return 'Cooldown plans';
+    case Pages.Roster:
+      return 'Roster';
     default: {
       const video: RendererVideo | undefined = nav.selectedVideos[0];
       if (!video) return nav.category;
