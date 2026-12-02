@@ -328,6 +328,12 @@ export const PREF = {
     'local',
     'Roster setups: JSON of the AutoComp options (tanks, healers, keep current seats).',
   ),
+  // Wave 3: roster, Raid team tab
+  rosterTeamOverviewCollapsed: def(
+    'rf-roster-team-overview-collapsed',
+    'local',
+    'Roster raid team: the overview card is folded to one line.',
+  ),
 };
 
 /** Every key and family above, for the docs and the tests. */
