@@ -2704,8 +2704,12 @@ const GRID_TIMELINE = {
 };
 const GRID_PULL = { id: 'harness-pull', startedAt: Date.now() - 86400000, night: '2026-11-30', result: 'kill', duration: 330, hasTimeline: true };
 const GRID_ANSWERS = { 'pullDesk:planTimeline': { ok: true, data: { timeline: GRID_TIMELINE, pull: GRID_PULL, pulls: [GRID_PULL] } } };
-// (Ability kinds need the wave's server change: its plans.mjs knows `abilities`.)
-const GRID_PLAN_OPS = SAMPLE_PLAN_OPS;
+const GRID_PLAN_OPS = [
+  ...SAMPLE_PLAN_OPS,
+  { op: 'set', path: ['abilities', '1001'], value: { kind: 'raid' } },
+  { op: 'set', path: ['abilities', '1002'], value: { kind: 'soak' } },
+  { op: 'set', path: ['abilities', '1003'], value: { kind: 'move' } },
+];
 const gridPlanDoc = async (t, boss) => {
   const id = `${boss.encounterId}-${boss.difficultyId}-${planWeek()}`;
   const r = await t.ipc({ action: 'docGet', type: 'plan', id });
