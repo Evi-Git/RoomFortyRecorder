@@ -3634,3 +3634,150 @@ scenes.push(
     },
   },
 );
+
+// --- wave 3: setups ---
+// The week's setup (`setup/<difficultyId>-<week>`) for the bosses the seeded
+// logs have pulled. `setupBossOps` lays out a believable week: everyone in
+// except a rotating bench, two pins, and two alt choices.
+
+/** The bosses pulled at the planner boss's difficulty, with that difficulty. */
+async function setupBossList(t) {
+  const first = await planBoss(t);
+  const r = await t.ipc({ action: 'planBosses' });
+  const list = new Map();
+  for (const b of r.data.bosses) if (b.difficultyId === first.difficultyId) list.set(b.encounterId, b);
+  return { difficultyId: first.difficultyId, bosses: [...list.values()].sort((a, b) => a.encounterId - b.encounterId) };
+}
+
+function setupBossOps(bosses) {
+  const ops = [];
+  bosses.forEach((b, i) => {
+    ops.push({ op: 'del', path: ['seats', String(b.encounterId)] });
+    ops.push({ op: 'set', path: ['bosses', String(b.encounterId)], value: { name: b.encounterName, order: i + 1, off: false } });
+    for (let p = 0; p < 20; p += 1) {
+      // Two sit out each boss in turn; player 17's seat is an alt on the second boss.
+      const sits = p % 10 === (i * 3) % 10 || p === (i * 7 + 4) % 20;
+      if (sits) continue;
+      const seat = { in: true, char: null, lock: null };
+      if (p === 5 && i === 1) seat.char = rosterCid(5, 1);
+      if (p === 0 && i === 2) seat.char = rosterCid(0, 1);
+      if (p === 2 || p === 3) seat.lock = 'in';
+      ops.push({ op: 'set', path: ['seats', String(b.encounterId), rosterPid(p)], value: seat });
+    }
+    ops.push({ op: 'set', path: ['seats', String(b.encounterId), rosterPid(12)], value: { in: false, char: null, lock: 'out' } });
+  });
+  return ops;
+}
+
+async function openSetups(t, bosses, difficultyId) {
+  await seedRoster(t);
+  await seedSetup(t, difficultyId, setupBossOps(bosses));
+  await t.page.evaluate((d) => localStorage.setItem('rf-roster-setup-difficulty', String(d)), difficultyId);
+  await openRoster(t, 'setups');
+  await t.page.getByRole('grid', { name: 'Setup grid' }).waitFor({ timeout: 20000 });
+  await t.settle(600);
+}
+
+const RAIDER_VIEW = {
+  config: { cloudDiscordName: 'Odonkey' },
+  answers: {
+    'pullDesk:permissionsMe': { ok: true, data: { owner: false, viewAs: null, roles: ['raider'], can: { rosterView: true, rosterEdit: false, planView: true } } },
+    'pullDesk:membersMe': { ok: true, data: { discordId: HARNESS_DISCORD_ID, userName: 'Odonkey', buckets: ['raider'], characters: [] } },
+  },
+};
+
+scenes.push(
+  {
+    name: 'roster-setups-new',
+    shows: 'Setups on a week with no setup: pick the bosses and Start this week',
+    steps: async (t) => {
+      const { difficultyId } = await setupBossList(t);
+      await seedRoster(t);
+      await t.page.evaluate((d) => localStorage.setItem('rf-roster-setup-difficulty', String(d)), difficultyId);
+      await openRoster(t, 'setups');
+      await t.page.getByLabel('Raid week').selectOption(planWeek(Date.now() + 14 * 86400000));
+      await t.page.getByRole('region', { name: 'Start this week' }).waitFor({ timeout: 20000 });
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'roster-setups-grid',
+    shows: 'Setups grid: boss headers with counts, warnings and CD, pinned seats, alt choices, totals band',
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      await openSetups(t, bosses, difficultyId);
+    },
+  },
+  {
+    name: 'roster-setups-menu',
+    shows: 'Right-click on a cell: pin in/out, play another character here',
+    continue: true,
+    steps: async (t) => {
+      await t.page.locator('[data-player="Odonkey"] button[data-c="0"]').click({ button: 'right' });
+      await t.page.getByRole('menu', { name: 'Seat options' }).waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'roster-setups-warnings',
+    shows: 'A boss header warning tooltip (missing tanks, buffs)',
+    continue: true,
+    steps: async (t) => {
+      await t.page.keyboard.press('Escape');
+      await t.page.locator('[data-testid^="boss-warn-"]').first().hover();
+      await t.settle(700);
+    },
+  },
+  {
+    name: 'roster-setups-auto',
+    shows: 'AutoComp dialog: suggestion grid with changed seats ringed, fit scores, warnings',
+    continue: true,
+    steps: async (t) => {
+      await t.page.mouse.move(5, 5);
+      await t.page.getByRole('button', { name: 'AutoComp' }).click();
+      await t.page.getByRole('dialog').getByRole('table', { name: 'Suggested setup' }).waitFor({ timeout: 5000 });
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'roster-setups-raider',
+    shows: "A raider's Setups: the grid read-only, their own row highlighted, no editing controls",
+    init: RAIDER_VIEW,
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      await seedRoster(t);
+      await seedSetup(t, difficultyId, setupBossOps(bosses));
+      await t.page.evaluate((d) => localStorage.setItem('rf-roster-setup-difficulty', String(d)), difficultyId);
+      await openRoster(t, 'setups');
+      await t.page.getByRole('grid', { name: 'Setup grid' }).waitFor({ timeout: 20000 });
+      if (await t.page.getByRole('button', { name: 'AutoComp' }).count()) throw new Error('raider sees AutoComp');
+      if (await t.page.locator('button[data-c]').count()) throw new Error('raider can click cells');
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'roster-setups-small',
+    shows: 'Setups at 1024x640',
+    viewport: { width: 1024, height: 640 },
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      await openSetups(t, bosses, difficultyId);
+    },
+  },
+  {
+    name: 'roster-setups-plan-link',
+    shows: "The planner's Roster dialog with the \"Use this week's setup\" button and what it will change",
+    init: { answers: GRID_ANSWERS },
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      const boss = bosses.find((b) => b.hasTimeline) ?? bosses[0];
+      await seedRoster(t);
+      await seedSetup(t, difficultyId, setupBossOps(bosses));
+      await seedPlan(t, { encounterId: boss.encounterId, difficultyId }, GRID_PLAN_OPS);
+      await openPlans(t, { encounterId: boss.encounterId, difficultyId }, 'grid');
+      await t.page.getByRole('button', { name: 'Edit roster' }).click();
+      await t.page.getByRole('button', { name: /Use this week's setup/ }).waitFor({ timeout: 10000 });
+      await t.settle(400);
+    },
+  },
+);
