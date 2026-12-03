@@ -26,9 +26,14 @@ and independent audits to cover blind spots.
     codebase mapping, and worker subagents for bounded implementation.
 - **Cross-model review & handoff.** Keep branches and PRs as the handoff
   boundary between Fable and Neon — never have both edit the same uncommitted
-  working tree. Before squash-merging a PR built by one family, have the
-  other run a read-only adversarial review over `gh pr diff` against the
-  invariants in this file.
+  working tree. Fill out the **Cross-Model Handoff** section of
+  `.github/pull_request_template.md` when opening a PR. Before squash-merging
+  a PR built by one family, have the other run a read-only adversarial review
+  over `gh pr diff` against the invariants in this file and post findings on
+  the PR (Claude Code: `/review-pr <n>`, `/address-pr <n>`). Shared wave
+  state (`WAVE.md`) and private audit reports live in the private companion
+  notes repo (`../RoomForty-Notes`, synced via `/sync-wave`), never in this
+  public repo.
 - **Verify, then merge.** Review every worker's diff yourself, run the checks
   below, send fixes back to the same worker, and only then open the PR.
   Never pass on a worker's claim unchecked.
