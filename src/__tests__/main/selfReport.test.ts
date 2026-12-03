@@ -65,4 +65,53 @@ describe('createSelfReporter', () => {
     await first;
     expect(post).toHaveBeenCalledTimes(1);
   });
+
+  it('reset() clears sent and warned state for a new session', async () => {
+    const post = jest
+      .fn()
+      .mockResolvedValueOnce({ linked: true })
+      .mockRejectedValueOnce({ code: 'ECONNREFUSED' })
+      .mockRejectedValueOnce({ code: 'ECONNREFUSED' });
+    const log = jest.fn();
+    const r = createSelfReporter({ post, log });
+    await r.report(self);
+    await r.report(self);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    r.reset();
+    await r.report(self);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(1);
+
+    r.reset();
+    await r.report(self);
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
+  it('reset() ignores an in-flight failure from the previous session', async () => {
+    let failFirst: (err: unknown) => void = () => {};
+    const post = jest
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            failFirst = reject;
+          }),
+      )
+      .mockResolvedValueOnce({ linked: true });
+    const log = jest.fn();
+    const r = createSelfReporter({ post, log });
+
+    const first = r.report(self);
+    r.reset();
+    await r.report(self);
+    failFirst({ code: 'ECONNRESET' });
+    await first;
+
+    // Stale failure did not log or remove the new session's sent entry.
+    expect(log).not.toHaveBeenCalled();
+    await r.report(self);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
 });

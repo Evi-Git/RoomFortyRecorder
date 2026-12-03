@@ -35,11 +35,14 @@ export const backoffMs = (
   serverRetryMs: number | null = null,
 ): number => {
   const n = Math.max(0, Math.floor(attempt));
-  const base = Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(n, 20));
-  const delay = base + Math.floor(random() * base * JITTER);
-  if (serverRetryMs === null || !(serverRetryMs > 0)) return delay;
+  const exp = Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(n, 20));
   // The server's `retry:` is a floor, but a silly value can't park us.
-  return Math.max(delay, Math.min(serverRetryMs, BACKOFF_MAX_MS));
+  const floor =
+    serverRetryMs !== null && serverRetryMs > 0
+      ? Math.min(serverRetryMs, BACKOFF_MAX_MS)
+      : 0;
+  const base = Math.max(exp, floor);
+  return base + Math.floor(random() * base * JITTER);
 };
 
 export type TransportHandlers = {
@@ -70,10 +73,14 @@ export type LiveConnectionOptions = {
 export type LiveConnection = {
   /** Connect now (or after the 401 cool-down). Does nothing if running. */
   start(): void;
+  /** Stop retrying while waiting for sign-in to return (keeps resync state). */
+  pause(): void;
   /** Close and stay closed until start() is called again. */
   stop(): void;
   /** Drop the connection (if any) and connect again right away. */
   reconnectNow(): void;
+  /** Forget any 401 cool-down (call on sign-out or new credentials). */
+  resetAuthCooldown(): void;
   status(): LiveStatus;
 };
 
@@ -290,6 +297,11 @@ export const createLiveConnection = (
       }
       connect();
     },
+    pause() {
+      running = false;
+      drop();
+      setStatus('closed');
+    },
     stop() {
       running = false;
       drop();
@@ -300,8 +312,12 @@ export const createLiveConnection = (
     },
     reconnectNow() {
       if (!running) return;
+      if (lastUnauthorizedAt + AUTH_COOLDOWN_MS - now() > 0) return;
       attempt = 0;
       connect();
+    },
+    resetAuthCooldown() {
+      lastUnauthorizedAt = -Infinity;
     },
     status: () => status,
   };

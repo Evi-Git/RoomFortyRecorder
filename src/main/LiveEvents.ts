@@ -1,6 +1,6 @@
 import http from 'http';
 import https from 'https';
-import { app } from 'electron';
+import { app, powerMonitor } from 'electron';
 import CloudClient from 'storage/CloudClient';
 import { send } from './main';
 import { isSendableVersion } from './appVersionHeader';
@@ -19,6 +19,9 @@ import {
  * liveConnection.ts. Costs one idle HTTPS connection: the server sends a
  * ~7-byte ping every 20 s (about 1 KB an hour) plus the events themselves.
  */
+
+/** Wait after wake from sleep so the network has a moment to come back. */
+const RESUME_SETTLE_MS = 3_000;
 
 /** A request over Node's http(s), no timeout (the stream is meant to idle). */
 const httpTransport =
@@ -84,6 +87,8 @@ export default class LiveEvents {
 
   private watching = false;
 
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+
   private constructor() {
     this.connection = this.build();
   }
@@ -93,9 +98,17 @@ export default class LiveEvents {
       transport: (request, handlers) => {
         const target = CloudClient.getInstance().liveTarget();
         if (!target) {
-          // Signed out between start and connect: not an error to retry on.
-          setTimeout(() => handlers.onEnd({ message: 'not signed in' }), 0);
-          return { abort() {} };
+          // Sign-in is offline or re-checking: pause quietly instead of
+          // spinning in a retry loop; watch() starts again on 'connected'.
+          let aborted = false;
+          queueMicrotask(() => {
+            if (!aborted) this.connection.pause();
+          });
+          return {
+            abort() {
+              aborted = true;
+            },
+          };
         }
         return httpTransport(target)(request, handlers);
       },
@@ -129,10 +142,15 @@ export default class LiveEvents {
         if (!target) return;
         const key = `${target.url}|${target.authorization}`;
         if (this.targetKey !== null && this.targetKey !== key) {
-          // A different sign-in or guild: start over.
+          // A different sign-in or guild: forget any old 401 cool-down and start over.
+          this.connection.resetAuthCooldown();
           this.connection.stop();
         }
         this.targetKey = key;
+        if (this.connection.status().state === 'closed') {
+          // Back online while sitting on a reconnect backoff: connect right away.
+          this.connection.reconnectNow();
+        }
         this.connection.start();
       } else if (
         state === 'off' ||
@@ -146,10 +164,33 @@ export default class LiveEvents {
     };
     client.onSignInChange((next) => apply(next.state));
     apply(client.signInSnapshot().state);
+
+    // After sleep the TCP socket can sit half-open until the 60 s idle
+    // timeout; reconnect promptly once the network has had a moment to wake.
+    app
+      .whenReady()
+      .then(() => {
+        powerMonitor.on('resume', () => {
+          if (this.resumeTimer) clearTimeout(this.resumeTimer);
+          this.resumeTimer = setTimeout(() => {
+            this.resumeTimer = null;
+            const { state } = this.connection.status();
+            if (state === 'open' || state === 'closed') {
+              this.connection.reconnectNow();
+            }
+          }, RESUME_SETTLE_MS);
+        });
+      })
+      .catch(() => {});
   }
 
   public stop() {
+    if (this.resumeTimer) {
+      clearTimeout(this.resumeTimer);
+      this.resumeTimer = null;
+    }
     this.targetKey = null;
+    this.connection.resetAuthCooldown();
     this.connection.stop();
   }
 }

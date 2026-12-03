@@ -616,6 +616,15 @@ export default class CloudClient implements StorageClient {
     const prev = this.signIn;
     this.signIn = next;
 
+    if (
+      next.state === 'off' ||
+      next.state === 'signedOut' ||
+      next.state === 'expired' ||
+      next.state === 'refused'
+    ) {
+      CloudClient.viewAsRole = null;
+    }
+
     // Log settled states only: a retry goes offline -> connecting -> offline
     // every few seconds and that would flood the log.
     if (next.state !== 'connecting' && next.state !== this.lastLoggedSignIn) {
@@ -658,7 +667,9 @@ export default class CloudClient implements StorageClient {
    * uploads that arrive during a re-check so they aren't dropped.
    */
   public waitForSignIn(timeoutMs: number): Promise<void> {
-    if (this.signIn.state !== 'connecting') return Promise.resolve();
+    if (this.signIn.state !== 'connecting' && !this.configureFlight.running) {
+      return Promise.resolve();
+    }
 
     return new Promise<void>((resolve) => {
       const done = () => {
@@ -943,6 +954,7 @@ export default class CloudClient implements StorageClient {
       await setSessionToken(token);
       cfg.set('cloudDiscordName', userName);
       cfg.set('cloudStorage', true);
+      CloudClient.viewAsRole = null;
     } catch (error) {
       // Not a network problem: the code is used up, but nothing was saved.
       throw new DiscordSignInError('saveFailed', String(error));
@@ -951,6 +963,7 @@ export default class CloudClient implements StorageClient {
   }
 
   public async signOutDiscord() {
+    CloudClient.viewAsRole = null;
     const cfg = ConfigService.getInstance();
     await clearSessionToken();
     cfg.set('cloudDiscordName', '');
@@ -1045,6 +1058,11 @@ export default class CloudClient implements StorageClient {
     return Boolean(this.authHeader && this.guild && this.authenticated);
   }
 
+  /** The currently authenticated Discord display name, or empty if signed out. */
+  public get currentUser() {
+    return this.authenticated ? this.user : '';
+  }
+
   /**
    * [RoomFortyRecorder] Where the live event stream connects, or null while
    * signed out. The URL and the auth header, for LiveEvents.
@@ -1078,6 +1096,7 @@ export default class CloudClient implements StorageClient {
       timeout?: number;
       area?: string;
       responseType?: 'json' | 'arraybuffer';
+      viewAsRole?: string | null;
     } = {},
   ): Promise<T> {
     const guild = encodeURIComponent(this.guild);
@@ -1085,8 +1104,11 @@ export default class CloudClient implements StorageClient {
     const url = `${CloudClient.api}/guild/${guild}/${area}${path}`;
     const headers: Record<string, string> = {};
     if (this.authHeader) headers.Authorization = this.authHeader;
-    if (CloudClient.viewAsRole)
-      headers['X-View-As-Role'] = CloudClient.viewAsRole;
+    const viewAs =
+      options.viewAsRole !== undefined
+        ? options.viewAsRole
+        : CloudClient.viewAsRole;
+    if (viewAs) headers['X-View-As-Role'] = viewAs;
     if (options.contentType) headers['Content-Type'] = options.contentType;
 
     const res = await cloudHttp
@@ -1489,13 +1511,17 @@ export default class CloudClient implements StorageClient {
 
     try {
       // Trigger videos to be refreshed. No need to await this.
-      this.refreshVideos();
+      this.refreshVideos().catch((error) =>
+        console.error('[CloudClient] Failed to refresh videos', String(error)),
+      );
 
       // Make sure we have the latest limit and usage for the guild.
-      const usagePromise = this.getUsage();
-      const limitPromise = this.getStorageLimit();
-      this.usage = await usagePromise;
-      this.limit = await limitPromise;
+      const [usage, limit] = await Promise.all([
+        this.getUsage(),
+        this.getStorageLimit(),
+      ]);
+      this.usage = usage;
+      this.limit = limit;
       this.refreshStatus();
     } catch (error) {
       console.error(
@@ -1806,8 +1832,13 @@ export default class CloudClient implements StorageClient {
    * more 401s say nothing new and must not restart the check.
    */
   private recheckAfter401() {
-    if (this.signIn.state !== 'connected') return;
+    if (this.signIn.state !== 'connected' || this.configureFlight.running) {
+      return;
+    }
     console.warn('[CloudClient] Got a 401, checking the sign-in again');
+    // Flip to connecting before the async token read so concurrent 401s don't
+    // queue a second check and waitForSignIn() waits for the result.
+    this.setSignIn({ state: 'connecting' });
     this.configure();
   }
 

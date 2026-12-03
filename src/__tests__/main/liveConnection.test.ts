@@ -85,6 +85,15 @@ describe('backoffMs', () => {
     expect(backoffMs(3, () => 0, 3000)).toBe(8000);
     expect(backoffMs(0, () => 0, 10 * 60_000)).toBe(BACKOFF_MAX_MS);
   });
+
+  it('keeps jitter when server retry raises the floor', () => {
+    const low = backoffMs(0, () => 0, 3000);
+    const mid = backoffMs(0, () => 0.5, 3000);
+    const high = backoffMs(0, () => 0.999999, 3000);
+    expect(low).toBe(3000);
+    expect(mid).toBeGreaterThan(low);
+    expect(high).toBeLessThanOrEqual(3000 * (1 + JITTER));
+  });
 });
 
 describe('createLiveConnection', () => {
@@ -318,5 +327,48 @@ describe('createLiveConnection', () => {
     t.conn.start();
     t.hello();
     expect(t.events).toHaveLength(0);
+  });
+
+  it('resetAuthCooldown lets a fresh sign-in connect right away after 401', () => {
+    const t = setup();
+    t.conn.start();
+    t.last().h.onResponse(401);
+    t.conn.resetAuthCooldown();
+    t.conn.start();
+    expect(t.calls).toHaveLength(2);
+    expect(t.conn.status().state).toBe('connecting');
+  });
+
+  it('reconnectNow does not bypass the 401 cool-down', () => {
+    const t = setup();
+    t.conn.start();
+    t.last().h.onResponse(401);
+    t.conn.start();
+    t.conn.reconnectNow();
+    expect(t.calls).toHaveLength(1);
+    jest.advanceTimersByTime(AUTH_COOLDOWN_MS);
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it('pause() stops retrying while preserving Last-Event-ID and resync', () => {
+    const t = setup();
+    t.conn.start();
+    t.hello();
+    t.last().h.onData('id: 17\nevent: members\ndata: {}\n\n');
+    t.conn.pause();
+    expect(t.conn.status().state).toBe('closed');
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(10 * 60_000);
+    expect(t.calls).toHaveLength(1);
+
+    t.conn.start();
+    expect(t.calls).toHaveLength(2);
+    expect(t.last().lastEventId).toBe('17');
+    t.hello(t.last(), 'c2');
+    expect(t.events[t.events.length - 1]).toEqual({
+      event: 'resync',
+      data: {},
+      id: null,
+    });
   });
 });

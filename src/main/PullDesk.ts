@@ -374,6 +374,16 @@ export default class PullDesk {
 
   private watchingSignIn = false;
 
+  // The session and Discord account PullDesk last saw connected, so an account
+  // switch drops queued pulls from the old account and resets self-reporting.
+  private sessionKey: string | null = null;
+
+  private sessionUser = '';
+
+  // Bumped on every setViewAs call and sign-out so an older in-flight switch
+  // cannot overwrite a newer choice or re-enable view-as after sign-out.
+  private viewAsSeq = 0;
+
   // A pull's boss % is taken once, so a pull sent again later keeps it.
   private pullBoss = new WeakMap<CapturedPull, number | undefined>();
 
@@ -426,6 +436,8 @@ export default class PullDesk {
   }
 
   constructor() {
+    this.watchSignIn();
+
     // Automatic backfill: shortly after start, then every half hour. Only
     // with "Send my Logs" on, and never during a pull.
     let retry: NodeJS.Timeout | undefined;
@@ -598,30 +610,68 @@ export default class PullDesk {
     this.flushTimer.unref();
   }
 
+  private clearWaiting() {
+    this.waiting = [];
+    if (this.flushTimer) {
+      clearInterval(this.flushTimer);
+      this.flushTimer = null;
+    }
+  }
+
+  private markQueuedNotSignedIn() {
+    const startedAt = this.lastUpload?.startedAt;
+    const entry = this.waiting.find((e) => e.item.startedAt === startedAt);
+    if (entry && this.lastUpload?.state === 'queued') {
+      this.setUpload(entry.item, 'notSignedIn');
+    }
+  }
+
   private watchSignIn() {
     if (this.watchingSignIn) return;
     this.watchingSignIn = true;
-    CloudClient.getInstance().onSignInChange((next) => {
-      if (next.state === 'connected') {
-        this.flushWaiting().catch((error) =>
-          console.warn(
-            '[PullDesk] Sending waiting pulls failed',
-            String(error),
-          ),
-        );
-      } else if (
-        next.state === 'expired' ||
-        next.state === 'refused' ||
-        next.state === 'signedOut'
-      ) {
-        // Needs the user now; they stay queued in case it's fixed in time.
-        const startedAt = this.lastUpload?.startedAt;
-        const entry = this.waiting.find((e) => e.item.startedAt === startedAt);
-        if (entry && this.lastUpload?.state === 'queued') {
-          this.setUpload(entry.item, 'notSignedIn');
+    const client = CloudClient.getInstance();
+    const apply = (state: string) => {
+      if (state === 'connected') {
+        const target = client.liveTarget();
+        const key = target ? `${target.url}|${target.authorization}` : null;
+        const user = client.currentUser;
+        if (this.sessionUser && user && this.sessionUser !== user) {
+          // Different Discord account: don't upload the previous user's pulls.
+          this.clearWaiting();
+          this.selfReporter.reset();
+          this.viewAsSeq += 1;
+        } else if (this.sessionKey && key && this.sessionKey !== key) {
+          this.selfReporter.reset();
+          this.viewAsSeq += 1;
         }
+        if (key) this.sessionKey = key;
+        if (user) this.sessionUser = user;
+        if (this.waiting.length) {
+          this.flushWaiting().catch((error) =>
+            console.warn(
+              '[PullDesk] Sending waiting pulls failed',
+              String(error),
+            ),
+          );
+        }
+      } else if (state === 'signedOut' || state === 'off') {
+        // Explicit sign-out: drop queued pulls and per-session state so a
+        // later account on the same PC can't inherit them.
+        this.markQueuedNotSignedIn();
+        this.clearWaiting();
+        this.selfReporter.reset();
+        this.sessionKey = null;
+        this.sessionUser = '';
+        this.viewAsSeq += 1;
+      } else if (state === 'expired' || state === 'refused') {
+        // Needs the user now; they stay queued in case it's fixed in time.
+        this.markQueuedNotSignedIn();
+        this.selfReporter.reset();
+        this.viewAsSeq += 1;
       }
-    });
+    };
+    client.onSignInChange((next) => apply(next.state));
+    apply(client.signInSnapshot().state);
   }
 
   /** The guild server is back: send waiting pulls, oldest first, one by one. */
@@ -1169,9 +1219,15 @@ export default class PullDesk {
   public async handle(request: PullDeskRequest): Promise<PullDeskResponse> {
     const client = CloudClient.getInstance();
 
-    // Answers 'off' while signed out, so it isn't behind the sign-in gate.
+    // Local/unauthenticated status calls work even while signed out or offline.
     if (request.action === 'liveStatus') {
       return { ok: true, data: LiveEvents.getInstance().status() };
+    }
+    if (request.action === 'uploadState') {
+      return { ok: true, data: this.uploadState() };
+    }
+    if (request.action === 'serverHealth') {
+      return { ok: true, data: await this.serverHealth() };
     }
 
     if (!client.pullDeskReady()) {
@@ -1267,21 +1323,43 @@ export default class PullDesk {
 
   /**
    * The guild server's version (its /health, from the release tag
-   * update-server.cmd wrote; null when it wasn't installed that way), and
-   * this app's.
+   * update-server.cmd wrote; null when it wasn't installed that way or when
+   * unreachable), and this app's.
    */
   private async serverHealth() {
     const base = cloudService.apiUrl.replace(/\/api$/, '');
-    // A 503 (storage or state broken) still carries the version.
-    const res = await axios.get(`${base}/health`, {
-      timeout: 8000,
-      validateStatus: (status) => status === 200 || status === 503,
+    try {
+      // A 503 (storage or state broken) still carries the version.
+      const res = await axios.get(`${base}/health`, {
+        timeout: 8000,
+        validateStatus: (status) => status === 200 || status === 503,
+      });
+      const version = (res.data as { version?: unknown })?.version;
+      return {
+        server: typeof version === 'string' ? version : null,
+        app: app.getVersion(),
+      };
+    } catch {
+      return {
+        server: null,
+        app: app.getVersion(),
+      };
+    }
+  }
+
+  /** Verify a view-as role with the server before committing CloudClient.viewAsRole. */
+  private async setViewAs(client: CloudClient, role: string | null) {
+    const next = role ? role.trim().toLowerCase() || null : null;
+    this.viewAsSeq += 1;
+    const seq = this.viewAsSeq;
+    const data = await client.pullDeskRequest('get', '/me', undefined, {
+      area: 'permissions',
+      viewAsRole: next,
     });
-    const version = (res.data as { version?: unknown })?.version;
-    return {
-      server: typeof version === 'string' ? version : null,
-      app: app.getVersion(),
-    };
+    if (seq === this.viewAsSeq) {
+      CloudClient.viewAsRole = next;
+    }
+    return data;
   }
 
   private route(client: CloudClient, request: PullDeskRequest) {
@@ -1729,25 +1807,14 @@ export default class PullDesk {
           { area: 'docs' },
         );
       }
-      case 'liveStatus':
-        return Promise.resolve(LiveEvents.getInstance().status());
       case 'resetPermissions':
         return client.pullDeskRequest('post', '/reset', undefined, {
           area: 'permissions',
         });
       case 'setViewAs':
-        CloudClient.viewAsRole = request.role
-          ? request.role.trim().toLowerCase()
-          : null;
-        return client.pullDeskRequest('get', '/me', undefined, {
-          area: 'permissions',
-        });
+        return this.setViewAs(client, request.role);
       case 'analyzePresets':
         return client.pullDeskRequest('get', '/analyze-presets');
-      case 'serverHealth':
-        return this.serverHealth();
-      case 'uploadState':
-        return Promise.resolve(this.uploadState());
       case 'setAnalyzePreset':
         return client.pullDeskRequest(
           'put',
