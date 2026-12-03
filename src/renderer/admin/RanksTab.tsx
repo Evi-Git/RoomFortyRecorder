@@ -76,20 +76,22 @@ const Editor = ({
   const [synced, setSynced] = React.useState(server);
   const [error, setError] = React.useState('');
   const [errorWhat, setErrorWhat] = React.useState("Couldn't save the ranks");
-  const [retry, setRetry] = React.useState<(() => void) | null>(null);
+  const [retry, setRetry] = React.useState<'save' | 'reset' | null>(null);
   const [notice, setNotice] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [confirmReset, setConfirmReset] = React.useState(false);
   const focusId = React.useRef<string | null>(null);
   const nameRefs = React.useRef(new Map<string, HTMLInputElement>());
 
-  const dirty = !sameDraft(draft, fromServer(server));
+  const hadLocalEdits = !sameDraft(draft, fromServer(synced));
 
   // A newer answer from the server replaces the draft unless it has edits.
   if (synced !== server) {
     setSynced(server);
-    if (!dirty) setDraft(fromServer(server));
+    if (!hadLocalEdits) setDraft(fromServer(server));
   }
+
+  const dirty = !sameDraft(draft, fromServer(server));
 
   // A rank just added gets its name field focused, ready to type over.
   React.useEffect(() => {
@@ -212,7 +214,7 @@ const Editor = ({
     setBusy(false);
     if (!response.ok) {
       setErrorWhat("Couldn't save the ranks");
-      setRetry(() => save);
+      setRetry('save');
       setError(response.error);
       return;
     }
@@ -235,7 +237,7 @@ const Editor = ({
     setBusy(false);
     if (!response.ok) {
       setErrorWhat("Couldn't reset the ranks");
-      setRetry(() => reset);
+      setRetry('reset');
       setError(response.error);
       return;
     }
@@ -550,9 +552,10 @@ const Editor = ({
           error={error}
           what={errorWhat}
           onRetry={() => {
-            const again = retry;
+            const kind = retry;
             setError('');
-            again?.();
+            if (kind === 'save') save();
+            else if (kind === 'reset') reset();
           }}
         />
       )}

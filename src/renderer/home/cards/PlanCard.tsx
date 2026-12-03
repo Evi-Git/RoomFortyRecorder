@@ -41,7 +41,10 @@ const load = async (): Promise<LoadResult<Mine[]>> => {
   if (keys.size === 0) return { ok: true, data: [] };
   const week = weekOf(Date.now());
   const plans = await listPlans();
-  if (!plans.ok) return plans;
+  if (!plans.ok) {
+    if (plans.status === 404) return { ok: true, data: [] };
+    return plans;
+  }
   const names = await listBosses();
   const out: Mine[] = [];
   for (const entry of plans.data.plans.filter(
@@ -51,7 +54,7 @@ const load = async (): Promise<LoadResult<Mine[]>> => {
     if (!ids) continue;
 
     const doc = await getPlanDoc(entry.id);
-    if (!doc.ok) return doc;
+    if (!doc.ok) continue;
     const plan: PlanData = doc.data.data;
     const rows = new Set(
       Object.entries(plan.rows)
@@ -83,8 +86,19 @@ const load = async (): Promise<LoadResult<Mine[]>> => {
 
 const SHOWN = 5;
 
-const PlanCard = ({ active, goTo }: CardProps) => {
-  const data = useCardData<Mine[]>({ active, load, everyMs: 5 * 60 * 1000 });
+const PlanCard = ({
+  active,
+  goTo,
+  permissions,
+  userName,
+  signInState = '',
+}: CardProps) => {
+  const data = useCardData<Mine[]>({
+    active,
+    load,
+    everyMs: 5 * 60 * 1000,
+    refetchKey: `${signInState}:${userName}:${permissions?.viewAs ?? ''}`,
+  });
   if (data.status === 'error') {
     return (
       <Card id="plans" title="Your cooldowns this week">

@@ -174,17 +174,20 @@ const HomePage = ({
   });
   const appVersion = health.data?.app || undefined;
 
+  const canAnalysis = allows(permissions, 'analysisView');
+  const signInState = appState.cloudStatus.signIn.state;
   const week = useCardData<WeekData>({
     active,
-    enabled: allows(permissions, 'analysisView'),
+    enabled: canAnalysis,
     load: loadWeek,
     // pullDeskUpdated and live resync keep it fresh; this is the fallback.
     everyMs: 5 * 60 * 1000,
     ipcEvents: ['pullDeskUpdated'],
+    refetchKey: `${signInState}:${config.cloudDiscordName}:${permissions?.viewAs ?? ''}`,
   });
 
   // The status card's own lines (sidebarStatus.ts), so the two agree.
-  const server = useServerCheck(appState.cloudStatus.signIn.state);
+  const server = useServerCheck(signInState);
   const lastPull = useLastPull();
   const failedUploads = useUploadFailureCount();
   const row = signInRow(appState.cloudStatus, appState.language);
@@ -199,7 +202,7 @@ const HomePage = ({
       labels,
     }),
     serverConnected: row.variant === 'connected',
-    signingIn: appState.cloudStatus.signIn.state === 'connecting',
+    signingIn: signInState === 'connecting',
     serverCheck: server,
     watcher: watcherLine(combatLoggingStatus, labels),
     pull: pullLine(
@@ -218,7 +221,7 @@ const HomePage = ({
     else if (chip.action?.kind === 'update') ipc.sendMessage('doAppUpdate', []);
   };
 
-  const nights = week.data?.nights ?? [];
+  const nights = canAnalysis ? (week.data?.nights ?? []) : [];
   const lastNight = latestNight(nights);
   const name = config.cloudDiscordName;
   const cardProps = {
@@ -226,6 +229,7 @@ const HomePage = ({
     goTo,
     permissions,
     userName: name,
+    signInState,
     language: appState.language,
     week,
     videoState,

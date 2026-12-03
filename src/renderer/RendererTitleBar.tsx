@@ -56,15 +56,19 @@ const ViewAsBanner = () => {
   if (!permissions?.viewAs) return null;
   return (
     <div
-      className="absolute left-1/2 -translate-x-1/2 top-[4px] flex items-center gap-x-2 rounded-full bg-brand px-3 h-[24px] text-xs font-semibold text-background"
+      className="absolute right-[104px] top-[4px] z-30 flex items-center gap-x-2 rounded-full bg-brand px-3 h-[24px] max-w-[240px] text-xs font-semibold text-background"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
-      Viewing as{' '}
-      {rankName?.id === permissions.viewAs ? rankName.name : permissions.viewAs}
+      <span className="truncate">
+        Viewing as{' '}
+        {rankName?.id === permissions.viewAs
+          ? rankName.name
+          : permissions.viewAs}
+      </span>
       <button
         type="button"
         onClick={() => setViewAs(null)}
-        className="underline underline-offset-2"
+        className="shrink-0 underline underline-offset-2"
       >
         Exit
       </button>

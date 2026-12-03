@@ -70,9 +70,9 @@ const Layout = (props: IProps) => {
     updateAvailable = false,
   } = props;
   const { page, category } = appState;
-  // Settings, Scene, Instant replay, Watch live and Admin hold one-of-a-kind
-  // things (the OBS preview, the live connection), so they unmount while
-  // their tab is hidden. Recordings, Logs and Dashboard stay mounted.
+  // Settings, Scene, Instant replay and Watch live hold one-of-a-kind things
+  // (the OBS preview, the live connection), so they unmount while their tab
+  // is hidden. Recordings, Logs, Dashboard, Plans and Admin stay mounted.
   const shown = (p: Pages) => page === p && active;
 
   const renderCategoryPage = () => {
@@ -136,7 +136,7 @@ const Layout = (props: IProps) => {
       {shown(Pages.SceneEditor) && renderSceneEditor()}
       {shown(Pages.InstantReplay) && renderInstantReplay()}
       {shown(Pages.Live) && <LivePage />}
-      {shown(Pages.Admin) && <AdminPage />}
+      {page === Pages.Admin && <AdminPage />}
       {page === Pages.Logs && (
         <LogsPage
           videoState={videoState}
