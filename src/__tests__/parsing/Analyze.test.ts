@@ -263,6 +263,23 @@ describe('Analyze widgets', () => {
     expect([r.perfect, r.wasted]).toEqual([2, 0]);
   });
 
+  test('a proc still active when the pull ends is not graded by a cast in the final 0.4 s', () => {
+    const km = (t: number, type: string) =>
+      `${stamp(t)}SPELL_AURA_${type},${src},${src},51124,"Killing Machine",0x1,BUFF`;
+    const q = pull(251, [
+      km(118, 'APPLIED'),
+      `${stamp(119.8)}SPELL_CAST_SUCCESS,${src},${none},49184,"Howling Blast",0x10,${adv}`,
+    ]);
+    const r = runWidget(q, ME, {
+      id: 'km',
+      kind: 'procConsumption',
+      spell: { name: 'Killing Machine' },
+      spells: [{ name: 'Obliterate' }],
+    });
+    if (r.kind !== 'procConsumption') throw new Error(r.kind);
+    expect([r.perfect, r.good, r.wasted, r.procs.length]).toEqual([0, 0, 0, 0]);
+  });
+
   test('review fixes: exact IDs, one proc per cast, refresh at the same ms', () => {
     const sl = (t: number, type: string, id: number, extra = '') =>
       `${stamp(t)}SPELL_AURA_${type},${src},${src},${id},"Shining Light",0x2,BUFF${extra}`;

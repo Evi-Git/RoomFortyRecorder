@@ -73,7 +73,7 @@ export const useCardData = <T>(opts: {
         .current()
         .then((r) => {
           if (cancelled || mine !== asked) return;
-          lastAt.current = Date.now();
+          if (r.ok) lastAt.current = Date.now();
           setState((prev) =>
             r.ok
               ? { data: r.data, error: '', done: true }
@@ -89,10 +89,11 @@ export const useCardData = <T>(opts: {
           }));
         });
     };
-    // Old data, a Try again (reload zeroes lastAt) or another person.
+    // Old data, a Try again (reload zeroes lastAt) or another person/role.
     if (lastKey.current !== refetchKey) {
       lastKey.current = refetchKey;
       lastAt.current = 0;
+      setState({ data: null, error: '', done: false });
     }
     if (Date.now() - lastAt.current >= STALE_MS) fetchNow();
     const timer = setInterval(fetchNow, everyMs);
@@ -115,6 +116,10 @@ export const useCardData = <T>(opts: {
     lastAt.current = 0;
     setTick((t) => t + 1);
   }, []);
+
+  if (!enabled) {
+    return { status: 'loading', data: null, error: '', reload };
+  }
 
   let status: CardData<T>['status'] = 'loading';
   if (state.done)

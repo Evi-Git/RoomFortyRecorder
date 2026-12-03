@@ -69,13 +69,16 @@ const PaletteDialog = () => {
   );
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
-  // Where focus was when the palette opened: it goes back there on close.
+  // Where focus was when the palette opened: it goes back there on cancel.
   const [returnTo] = React.useState(
     () => document.activeElement as HTMLElement | null,
   );
+  const picked = React.useRef(false);
   React.useEffect(
     () => () => {
-      window.setTimeout(() => returnTo?.focus?.(), 0);
+      if (!picked.current) {
+        window.setTimeout(() => returnTo?.focus?.(), 0);
+      }
     },
     [returnTo],
   );
@@ -119,6 +122,7 @@ const PaletteDialog = () => {
 
   const open = (row: ResultItem | undefined, newTab: boolean) => {
     if (!row) return;
+    picked.current = true;
     const next = pushRecent(recent, row.item.id);
     setRecent(next);
     local.setJson(PREF.paletteRecent, next);
@@ -314,6 +318,10 @@ const PaletteDialog = () => {
 
 const CommandPalette = () => {
   const open = usePaletteOpen();
+  const openRef = React.useRef(open);
+  React.useEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   // Ctrl+K (Cmd+K on a Mac) from anywhere, text boxes included. Capture, so
   // a page's own key handler can't swallow it. Nothing else is taken here.
@@ -325,6 +333,12 @@ const CommandPalette = () => {
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
         event.shiftKey
+      )
+        return;
+      // Don't stack over an open modal dialog (e.g. MemberDrawer, RosterDialog).
+      if (
+        !openRef.current &&
+        document.querySelector('[role="dialog"], [aria-modal="true"]')
       )
         return;
       event.preventDefault();

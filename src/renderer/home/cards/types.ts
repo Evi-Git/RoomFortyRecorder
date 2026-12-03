@@ -17,6 +17,8 @@ export type CardProps = {
   permissions: Permissions | null;
   /** The signed-in Discord name ('' when signed out). */
   userName: string;
+  /** Cloud sign-in state (so cards refetch when startup sign-in finishes). */
+  signInState?: string;
   language: Language;
   week: CardData<WeekData>;
   videoState: RendererVideo[];
