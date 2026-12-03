@@ -1,0 +1,24 @@
+Read and address the cross-model review comments on Pull Request `$ARGUMENTS` in `Evi-Git/RoomFortyRecorder`.
+
+## Rules
+
+- **Verify before editing:** Never accept a review comment blindly. Read the exact `file:line` in source first to confirm whether the issue is real, partially right, or a false positive.
+- **Keep scope tight:** Fix confirmed issues cleanly without unrelated refactors or Prettier-formatting `guild-cloud-server/*.mjs`.
+- **Public repo hygiene:** Keep PR replies strictly technical (no secrets, raider names, or real log snippets).
+
+## Steps
+
+1. Inspect the PR, comments, and inline review threads:
+   - `gh pr view $ARGUMENTS --comments`
+   - `gh api repos/Evi-Git/RoomFortyRecorder/pulls/$ARGUMENTS/comments`
+   - `gh api repos/Evi-Git/RoomFortyRecorder/pulls/$ARGUMENTS/reviews`
+2. Check out the PR branch (`gh pr checkout $ARGUMENTS`) and confirm the working tree is clean.
+3. Triage every review point against the live code:
+   - **Confirmed:** Implement the fix and add/update unit tests where practical.
+   - **Disputed / False positive:** Prepare a short, concrete explanation citing `file:line` and behavior.
+4. Run the full verification suite from `CLAUDE.md`:
+   - `node node_modules/typescript/bin/tsc --noEmit -p tsconfig.ci.json`
+   - `npx eslint src --ext .ts,.tsx --max-warnings 0`
+   - `npx jest src/__tests__/parsing src/__tests__/renderer src/__tests__/main src/__tests__/cloud`
+   - `cd guild-cloud-server && node --test`
+5. Commit and push the fix commit(s) to the PR branch, then post a concise summary comment (`gh pr comment $ARGUMENTS`) listing each review item as **Fixed** (with commit SHA) or **Not changed** (with `file:line` rationale).
