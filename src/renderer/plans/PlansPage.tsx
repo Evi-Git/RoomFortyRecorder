@@ -28,6 +28,7 @@ import { getTimeline, listBosses, PlanBoss } from './api';
 import { usePlanDoc } from './usePlanDoc';
 import {
   Clipboard,
+  hasModalDialog,
   isTyping,
   makeMayEditCd,
   PlanEditor,
@@ -189,40 +190,67 @@ const PlansPage = () => {
   const { plan } = doc;
 
   // ---- The boss timeline ---------------------------------------------------------
-  const [timeline, setTimeline] = React.useState<TimelineState>({
-    status: 'loading',
-    timeline: null,
-    pull: null,
-    pulls: [],
-    error: null,
-  });
   const timelinePullId = plan.timeline?.pullId ?? null;
   const bossEncounterId = boss?.encounterId ?? 0;
   const bossDifficultyId = boss?.difficultyId ?? 0;
+  const timelineKey = `${bossEncounterId}:${bossDifficultyId}:${timelinePullId ?? ''}`;
+  const [timelineBox, setTimelineBox] = React.useState<{
+    key: string;
+    state: TimelineState;
+  }>({
+    key: '',
+    state: {
+      status: 'loading',
+      timeline: null,
+      pull: null,
+      pulls: [],
+      error: null,
+    },
+  });
   const [timelineTry, setTimelineTry] = React.useState(0);
   React.useEffect(() => {
     if (!bossEncounterId || !bossDifficultyId || doc.status !== 'ready')
       return undefined;
     let live = true;
+    const key = timelineKey;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- shows "loading" while another boss's or pull's timeline is fetched
-    setTimeline((t) => ({ ...t, status: 'loading', error: null }));
+    setTimelineBox((prev) =>
+      prev.key === key
+        ? { key, state: { ...prev.state, status: 'loading', error: null } }
+        : {
+            key,
+            state: {
+              status: 'loading',
+              timeline: null,
+              pull: null,
+              pulls: [],
+              error: null,
+            },
+          },
+    );
     getTimeline(bossEncounterId, bossDifficultyId, timelinePullId).then((r) => {
       if (!live) return;
       if (r.ok) {
-        setTimeline({
-          status: 'ready',
-          timeline: r.data.timeline,
-          pull: r.data.pull,
-          pulls: r.data.pulls,
-          error: null,
+        setTimelineBox({
+          key,
+          state: {
+            status: 'ready',
+            timeline: r.data.timeline,
+            pull: r.data.pull,
+            pulls: r.data.pulls,
+            error: null,
+          },
         });
       } else {
-        setTimeline({
-          status: r.status === 404 ? 'none' : 'failed',
-          timeline: null,
-          pull: null,
-          pulls: [],
-          error: r.error,
+        setTimelineBox({
+          key,
+          state: {
+            status: r.status === 404 ? 'none' : 'failed',
+            timeline: null,
+            pull: null,
+            pulls: [],
+            error: r.error,
+          },
         });
       }
     });
@@ -233,9 +261,20 @@ const PlansPage = () => {
     bossEncounterId,
     bossDifficultyId,
     timelinePullId,
+    timelineKey,
     doc.status,
     timelineTry,
   ]);
+  const timeline: TimelineState =
+    timelineBox.key === timelineKey
+      ? timelineBox.state
+      : {
+          status: 'loading',
+          timeline: null,
+          pull: null,
+          pulls: [],
+          error: null,
+        };
 
   // ---- Selection, clipboard, filters ----------------------------------------------
   // Kept with the plan it belongs to, so opening another plan clears it.
@@ -289,7 +328,7 @@ const PlansPage = () => {
   // ---- Page shortcuts: undo/redo, Delete, Esc (views add C/V and the rest) ----
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!active || isTyping(e.target)) return;
+      if (!active || isTyping(e.target) || hasModalDialog()) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       if (ctrl && key === 'z' && !e.shiftKey) {

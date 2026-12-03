@@ -121,6 +121,9 @@ const PlanPlayers = (props: PlanProps & { summary: ReactNode }) => {
                     All {player.ontime} on time
                   </span>
                 )}
+                {clean && player.dead > 0 && player.ontime > 0 && (
+                  <span className="text-success">{player.ontime} on time</span>
+                )}
                 {player.missed > 0 && (
                   <span className="text-error-text">
                     {player.missed} missed

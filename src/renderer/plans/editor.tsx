@@ -105,3 +105,11 @@ export const isTyping = (target: EventTarget | null) => {
     el.isContentEditable === true
   );
 };
+
+/** A modal dialog (RosterDialog, CommandPalette, etc.) is open above the page. */
+export const hasModalDialog = () =>
+  Boolean(
+    document.querySelector(
+      '[aria-modal="true"], [role="dialog"][data-state="open"]',
+    ),
+  );

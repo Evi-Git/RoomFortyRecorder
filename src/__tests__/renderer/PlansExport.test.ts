@@ -83,9 +83,21 @@ describe('bossNote', () => {
 
   it('times from the phase when the timeline has phases', () => {
     const lines = bossNote({ ...src, timeline: { phases } }).text.split('\n');
-    // stored ph/pt used; the others worked out from the phases
+    // worked out from the active timeline's phases
     expect(lines).toContain('time:20;ph:2;tag:Evipaladin;spellid:31884;');
     expect(lines).toContain('time:125;ph:1;tag:Puzzlebox;spellid:108280;');
+    // switching to a newer pull with shifted phase 2 updates phase timing
+    // instead of keeping stale stored ph/pt
+    const shifted = bossNote({
+      ...src,
+      timeline: {
+        phases: [
+          { n: 1, t: 0, label: 'P1' },
+          { n: 2, t: 165, label: 'P2' },
+        ],
+      },
+    }).text.split('\n');
+    expect(shifted).toContain('time:35;ph:2;tag:Evipaladin;spellid:31884;');
     const late = bossNote({
       ...src,
       timeline: { phases },

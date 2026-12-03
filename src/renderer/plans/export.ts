@@ -186,6 +186,10 @@ export const timingOf = (
   if (timerOf(item, timeline) === 'pull') {
     return { ph: 1, time: seconds(item.t) };
   }
+  if (timeline && timeline.phases.length >= 2) {
+    const at = phaseAt(timeline.phases, item.t);
+    return { ph: at.ph, time: seconds(at.pt) };
+  }
   if (item.ph !== undefined && item.pt !== undefined) {
     return { ph: item.ph, time: seconds(item.pt) };
   }
