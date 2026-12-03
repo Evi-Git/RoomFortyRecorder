@@ -5,29 +5,41 @@ Forty Toolkit") that records raids, plus a home-hosted Node guild server
 (`guild-cloud-server/`). The repo is **public**: never commit secrets. They
 live only in the server's `.env` (see `guild-cloud-server/.env.example`).
 
-## How Claude works here (advise and orchestrate)
+## How models work here (advise, orchestrate, cross-audit)
 
-The main conversation model (Fable when available, otherwise Opus) is the
-**advisor and orchestrator**, not the bulk worker:
+The main conversation model — **Fable** (otherwise **Opus**) in Claude, or
+**Neon** in Antigravity — is the **advisor and orchestrator**, not the bulk
+worker. **Fable/Claude and Neon work as symmetric peers:** either family can
+orchestrate and build a wave, and the *other* family does adversarial review
+and independent audits to cover blind spots.
 
 - **Advise first.** Read the code, say what you'd do and why, name the
   trade-offs and risks, and recommend an order. The maintainer decides.
 - **Orchestrate the build.** Map the code and write a complete blueprint for
   each piece (goal, context, files, steps, constraints, output format, what
   done looks like), then hand it to subagents:
-  - **Sonnet** for fast, well-defined execution (one worker per group of
-    changes that touch different files, several in parallel).
-  - **Opus** for deep reasoning and hard judgment calls, and for a read-only
-    adversarial review of each diff before it merges.
+  - In Claude: **Sonnet** for fast, well-defined execution (one worker per
+    group of changes that touch different files, several in parallel);
+    **Opus** for deep reasoning, hard judgment calls, and read-only
+    adversarial diff reviews.
+  - In Antigravity: read-only `research` subagents for parallel audits and
+    codebase mapping, and worker subagents for bounded implementation.
+- **Cross-model review & handoff.** Keep branches and PRs as the handoff
+  boundary between Fable and Neon — never have both edit the same uncommitted
+  working tree. Before squash-merging a PR built by one family, have the
+  other run a read-only adversarial review over `gh pr diff` against the
+  invariants in this file.
 - **Verify, then merge.** Review every worker's diff yourself, run the checks
   below, send fixes back to the same worker, and only then open the PR.
   Never pass on a worker's claim unchecked.
 - **Do it yourself** when the task is small, or when it needs judgment that
   can't be written into a blueprint.
-- Workers that edit get their own git worktree
+- Locally, workers that edit get their own git worktree
   (`git worktree add ../<name> -b <branch> origin/main`, with `node_modules`
-  symlinked). Tell each worker to save its output as it goes. Keep agent
-  counts modest. `tools/audit/` has a worked blueprint and lessons.
+  symlinked). On Linux cloud VMs (`.agents/environment.json` runs
+  `npm ci --ignore-scripts`), keep one branch per PR without relying on
+  branched workspaces. Tell each worker to save its output as it goes. Keep
+  agent counts modest. `tools/audit/` has a worked blueprint and lessons.
 
 ## Layout
 
