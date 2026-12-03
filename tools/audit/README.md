@@ -7,14 +7,17 @@ names from real logs).
 
 ## Roles
 
-- **Orchestrator** (the strongest model): plans, writes each worker's brief,
-  checks the high-impact findings against the code itself, ranks, and writes
-  the report. It also looks at the real app for what a mock can't show
-  (recording, Go live, sign-in, real server data).
-- **Workers** (a cheaper model, one per area, in parallel): read-only. Each
-  gets `BLUEPRINT.md` plus an area brief and writes one findings file.
-- **Reviewer** (optional, a different strong model): an independent pass over
-  a finished diff or the final ranking.
+- **Orchestrator** (a strong model — **Fable/Opus** or **Neon**): plans,
+  writes each worker's brief, checks every high-impact finding against the
+  code itself, ranks, and writes the report. It also looks at the real app
+  for what a mock can't show (recording, Go live, sign-in, real server data).
+- **Workers** (read-only, one per area, in parallel): each gets
+  `BLUEPRINT.md` plus an area brief and writes one findings file (or returns
+  findings directly when running in a read-only sandbox).
+- **Cross-model reviewer / builder** (the *other* strong model family — Neon
+  reviewing Fable's waves, or Fable reviewing Neon's): an independent pass
+  over a finished diff, the final ranking, or the waves the other family just
+  shipped.
 
 ## Steps
 
