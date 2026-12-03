@@ -208,7 +208,7 @@ export const createCollab = ({
   });
 
   const readStored = async (type, id) => {
-    const { value } = await readJsonSafe(fileOf(type, id), { log });
+    const { value } = await readJsonSafe(fileOf(type, id), { log, backupOnRead: false });
     if (value === null) return null;
     if (
       !isPlain(value) ||
@@ -341,8 +341,10 @@ export const createCollab = ({
     owner: Boolean(person.owner),
   });
 
-  const mayView = async (def, person, type, id) =>
-    (await def.view(person, { ...ctx, type, id })) === true;
+  const ctxFor = (reqCan) => (reqCan ? { ...ctx, can: reqCan } : ctx);
+
+  const mayView = async (def, person, type, id, reqCan) =>
+    (await def.view(person, { ...ctxFor(reqCan), type, id })) === true;
 
   const view = (entry) => ({
     type: entry.type,
@@ -358,7 +360,7 @@ export const createCollab = ({
 
   // ---- Writing ------------------------------------------------------------------
 
-  const commit = async (entry, def, person, body) => {
+  const commit = async (entry, def, person, body, reqCan) => {
     const { opId, ops } = body;
     // Everything that needs the document runs one request at a time, in the
     // order the requests arrived.
@@ -368,13 +370,14 @@ export const createCollab = ({
 
       const doc = (data) => ({ type: entry.type, id: entry.id, version: entry.version, data });
       let data = entry.data;
+      const opCtx = { ...ctxFor(reqCan), type: entry.type, id: entry.id };
       for (let i = 0; i < ops.length; i += 1) {
         const op = ops[i];
         if (def.validate) {
           const problem = await def.validate(op);
           if (problem !== true) throw new HttpError(400, typeof problem === 'string' ? problem : 'Invalid op', { op: i });
         }
-        const verdict = await def.authorize(person, op, doc(data), { ...ctx, type: entry.type, id: entry.id });
+        const verdict = await def.authorize(person, op, doc(data), opCtx);
         if (verdict !== true) {
           throw new HttpError(403, typeof verdict === 'string' && verdict ? verdict : 'You cannot change that', { op: i });
         }
@@ -468,7 +471,7 @@ export const createCollab = ({
     return { opId: body.opId, ops };
   };
 
-  const subscribeCall = async (req, res, rest, { readBody, json, person }, on) => {
+  const subscribeCall = async (req, res, rest, { readBody, json, person, can: reqCan }, on) => {
     const body = await readJson(req, readBody, 16 * 1024);
     if (!isPlain(body) || typeof body.connectionId !== 'string') throw new HttpError(400, 'connectionId is required');
     if (!Array.isArray(body.docs) || body.docs.length > LIMITS.subscribeDocs) {
@@ -484,7 +487,7 @@ export const createCollab = ({
       try {
         const def = checkIds(type, id);
         if (on) {
-          if (!(await mayView(def, person, type, id))) throw new HttpError(403, 'Not allowed');
+          if (!(await mayView(def, person, type, id, reqCan))) throw new HttpError(403, 'Not allowed');
           if (!hub.subscribe(body.connectionId, topicOf(type, id))) throw new HttpError(429, 'Too many subscriptions');
         } else {
           hub.unsubscribe(body.connectionId, topicOf(type, id));
@@ -499,7 +502,7 @@ export const createCollab = ({
   };
 
   const route = async (req, res, rest, helpers) => {
-    const { readBody, json } = helpers;
+    const { readBody, json, can: reqCan } = helpers;
     const person = personOf(helpers.person);
     const args = { ...helpers, person };
     const [a, b, c] = rest;
@@ -512,13 +515,13 @@ export const createCollab = ({
     const def = checkIds(type, id);
 
     if (rest.length === 2 && req.method === 'GET') {
-      if (!(await mayView(def, person, type, id))) throw new HttpError(403, 'You cannot open this document');
+      if (!(await mayView(def, person, type, id, reqCan))) throw new HttpError(403, 'You cannot open this document');
       const entry = await open(type, id, { create: false });
       return json(res, 200, view(entry));
     }
 
     if (c === 'ops' && req.method === 'GET') {
-      if (!(await mayView(def, person, type, id))) throw new HttpError(403, 'You cannot open this document');
+      if (!(await mayView(def, person, type, id, reqCan))) throw new HttpError(403, 'You cannot open this document');
       const raw = new URL(req.url, 'http://x').searchParams.get('since');
       const since = Number(raw);
       if (raw === null || raw === '' || !Number.isSafeInteger(since) || since < 0) throw new HttpError(400, 'since must be a whole number');
@@ -533,16 +536,17 @@ export const createCollab = ({
     }
 
     if (c === 'ops' && req.method === 'POST') {
-      if (!(await mayView(def, person, type, id))) throw new HttpError(403, 'You cannot change this document');
+      if (!(await mayView(def, person, type, id, reqCan))) throw new HttpError(403, 'You cannot change this document');
       const body = await readJson(req, readBody, LIMITS.bodyBytes);
       const parsed = parseOps(body);
       const entry = await open(type, id, { create: true, hold: true });
       try {
-        const result = await commit(entry, def, person, parsed);
+        const result = await commit(entry, def, person, parsed, reqCan);
         return json(res, 200, result);
       } finally {
         entry.busy -= 1;
         entry.lastUsed = now();
+        if (!entry.exists && entry.busy === 0 && !entry.dirty && entry.saving === 0) loaded.delete(entry.key);
       }
     }
     throw new HttpError(405, 'Method not allowed');
@@ -672,7 +676,18 @@ export const createCollab = ({
   sweeper.unref?.();
 
   const flush = async () => {
-    await Promise.all([...loaded.values()].map((entry) => flushEntry(entry).catch(() => {})));
+    let ok = true;
+    await Promise.all(
+      [...loaded.values()].map(async (entry) => {
+        try {
+          await flushEntry(entry);
+          if (entry.dirty) ok = false;
+        } catch {
+          ok = false;
+        }
+      }),
+    );
+    return ok;
   };
 
   const close = async () => {

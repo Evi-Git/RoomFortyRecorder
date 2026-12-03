@@ -759,7 +759,7 @@ export const analyzePull = (logText, options = {}) => {
       for (const cast of playerCasts) {
         const delta = cast.t - item.t;
         if (delta < -25 || delta > 25) continue;
-        if (!best || Math.abs(delta) < Math.abs(best)) best = delta;
+        if (best === null || Math.abs(delta) < Math.abs(best)) best = delta;
       }
       // For a miss, the closest cast of that spell anywhere in the pull (or
       // none), so the report can say "cast 48s late" or "never cast".

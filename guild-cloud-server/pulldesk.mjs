@@ -34,7 +34,7 @@ import { serverSlug } from './recruit-analyze.mjs';
 import { weekOf } from './plans.mjs';
 import { buildPrep, RAID_BUFFS, rawPrep } from './consumables.mjs';
 import { sendFile } from './startup.mjs';
-import { readJsonSafe, writeJsonSafe } from './safe-json.mjs';
+import { readJsonSafe, writeFileAtomic, writeJsonSafe } from './safe-json.mjs';
 import { addUploader, mayUploadFor, scanFullLog } from './pull-upload-access.mjs';
 
 // Bump to refetch extras (consumables, avoidable hits) for imported pulls.
@@ -671,7 +671,7 @@ export const createPullDesk = (options) => {
           error: null,
         });
         // eslint-disable-next-line no-await-in-loop
-        await fsp.writeFile(
+        await writeFileAtomic(
           reportFile(pull.id),
           JSON.stringify({ ...item.report, id: pull.id, night: pull.night, startedAt: pull.startedAt, bossPercent: pull.bossPercent }),
         );
@@ -852,7 +852,7 @@ export const createPullDesk = (options) => {
       const rules = rulesOf(report.meters.rules);
       if (!pull.appMeters || rules >= (pull.metersRules || 0)) {
         await fsp.mkdir(path.dirname(metersFile(pull.id)), { recursive: true });
-        await fsp.writeFile(metersFile(pull.id), JSON.stringify(report.meters));
+        await writeFileAtomic(metersFile(pull.id), JSON.stringify(report.meters));
         pull.metersV = Number(report.meters.v) || 2;
         pull.metersRules = rules;
         pull.metersApp = typeof report.meters.app === 'string' ? report.meters.app.slice(0, 40) : null;
@@ -861,7 +861,7 @@ export const createPullDesk = (options) => {
       delete report.meters;
     }
     report.hasMeters = Boolean(pull.appMeters);
-    await fsp.writeFile(reportFile(pull.id), JSON.stringify(report));
+    await writeFileAtomic(reportFile(pull.id), JSON.stringify(report));
 
     delete pull.failures;
     delete pull.failedPrep;
@@ -1042,7 +1042,7 @@ export const createPullDesk = (options) => {
           report.prep = buildPrep(report, (id) => auraInfo(report, {}, id), index.settings.combatPotions);
         }
         // eslint-disable-next-line no-await-in-loop
-        await fsp.writeFile(reportFile(pull.id), JSON.stringify(report));
+        await writeFileAtomic(reportFile(pull.id), JSON.stringify(report));
         const m = meters.get(report.wclFight);
         if (m && !pull.appMeters && (m.damage.length || m.healing.length)) {
           const specOf = new Map(x.players.map((p) => [p.name, p.specId]));
@@ -1051,7 +1051,7 @@ export const createPullDesk = (options) => {
           // eslint-disable-next-line no-await-in-loop
           await fsp.mkdir(path.dirname(metersFile(pull.id)), { recursive: true });
           // eslint-disable-next-line no-await-in-loop
-          await fsp.writeFile(
+          await writeFileAtomic(
             metersFile(pull.id),
             JSON.stringify({
               v: 'wcl',
@@ -1483,6 +1483,7 @@ export const createPullDesk = (options) => {
       return hit.body;
     }
     let body = await fsp.readFile(file);
+    let parsed = false;
     try {
       body = Buffer.from(
         JSON.stringify({
@@ -1492,9 +1493,11 @@ export const createPullDesk = (options) => {
           reset,
         }),
       );
+      parsed = true;
     } catch {
-      // Unreadable JSON: send it as stored.
+      // Unreadable JSON: send it as stored, without caching a torn write.
     }
+    if (!parsed) return body;
     // Another request may have filled this pull's entry while we were reading.
     const current = patchedReports.get(pull.id);
     if (current) patchedBytes -= current.body.length;
@@ -2113,9 +2116,7 @@ export const createPullDesk = (options) => {
         }
         if (pull.hasFull && (pull.fullBytes || 0) >= gz.length) return json(res, 200, { status: 'kept' });
         await fsp.mkdir(path.dirname(fullFile(pull.id)), { recursive: true });
-        const temp = `${fullFile(pull.id)}.tmp`;
-        await fsp.writeFile(temp, gz);
-        await fsp.rename(temp, fullFile(pull.id));
+        await writeFileAtomic(fullFile(pull.id), gz);
         // A bigger log took the place of a smaller one already stored.
         const replaced = Boolean(pull.hasFull);
         pull.hasFull = true;
@@ -2374,7 +2375,7 @@ export const createPullDesk = (options) => {
   // `idle` resolves once background work (re-analysis) is done; for tests.
   // `flush` writes what is held for later (the Top logs rankings); see handleFlush in server.mjs.
   const flush = async () => {
-    await topLogs.flush?.();
+    await Promise.all([saveQueue, topLogs.flush?.()]);
   };
   return {
     handle,
