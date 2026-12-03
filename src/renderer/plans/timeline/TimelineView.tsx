@@ -8,9 +8,9 @@ import {
   ErrorState,
   LoadingState,
 } from '../../components/States/States';
-import { usePlanEditor, isTyping } from '../editor';
+import { hasModalDialog, isTyping, usePlanEditor } from '../editor';
 import { addCd, moveCd, newId, PlanCd, removeCd, setCdSetting } from '../model';
-import { phaseFieldsFor } from '../layout';
+import { clock, phaseFieldsFor } from '../layout';
 import CastSettings from '../CastSettings';
 import Toolbar, { PullMenu } from './Toolbar';
 import Footer from './Footer';
@@ -196,14 +196,19 @@ const TimelineBody = () => {
         label.style.left = `${m.clientX + 12}px`;
         label.style.top = `${m.clientY - 28}px`;
         const t = Math.max(0, tenth(lead + dt));
-        label.textContent = `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
+        label.textContent = clock(t);
       }
     };
     const stop = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('keydown', key2, true);
     };
+    function cancel() {
+      stop();
+      reset();
+    }
     function up() {
       stop();
       reset();
@@ -220,8 +225,7 @@ const TimelineBody = () => {
     function key2(k: KeyboardEvent) {
       if (k.key !== 'Escape') return;
       k.stopPropagation();
-      stop();
-      reset();
+      cancel();
       justDragged.current = true;
       setTimeout(() => {
         justDragged.current = false;
@@ -229,6 +233,7 @@ const TimelineBody = () => {
     }
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
     window.addEventListener('keydown', key2, true);
   };
 
@@ -409,14 +414,19 @@ const TimelineBody = () => {
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!ed.active || isTyping(e.target)) return;
+      if (!ed.active || isTyping(e.target) || hasModalDialog()) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (k === 'z' && e.shiftKey && !ctrl) {
         setZoom(null);
       } else if (e.key === 'Escape') {
         if (onlyRow) setOnlyRow(null);
-      } else if (ctrl && k === 'c' && selection.size) {
+      } else if (
+        ctrl &&
+        k === 'c' &&
+        selection.size &&
+        !window.getSelection()?.toString()
+      ) {
         e.preventDefault();
         copySelection();
       } else if (ctrl && k === 'v' && canEdit) {
@@ -479,6 +489,8 @@ const TimelineBody = () => {
       [...selection].filter((id) => plan.cds[id]).map((id) => plan.cds[id].t),
     ),
   ];
+  const activeOnlyRow =
+    onlyRow && Object.hasOwn(plan.rows, onlyRow) ? onlyRow : null;
   const ctx: TlContext = {
     timeline,
     win,
@@ -487,7 +499,7 @@ const TimelineBody = () => {
     bossCasts: bossCasts as BossCast[],
     panelCd,
     canEdit,
-    onlyRow,
+    onlyRow: activeOnlyRow,
     setOnlyRow,
     timeAt,
     chipPointerDown,
@@ -497,8 +509,7 @@ const TimelineBody = () => {
     rowPointerDown,
     rowClick,
   };
-  const onlyName =
-    onlyRow && plan.rows[onlyRow] ? plan.rows[onlyRow].name : null;
+  const onlyName = activeOnlyRow ? plan.rows[activeOnlyRow].name : null;
   const panelOpen =
     !!panelCd && selection.has(panelCd) && Object.hasOwn(plan.cds, panelCd);
 
@@ -545,7 +556,7 @@ const TimelineBody = () => {
               />
               <section
                 aria-label="Boss timeline"
-                className="mb-3 overflow-hidden rounded-lg border border-panel-line bg-panel-deep px-0 pb-1 pt-2"
+                className="mb-3 overflow-clip rounded-lg border border-panel-line bg-panel-deep px-0 pb-1 pt-2"
               >
                 <div
                   className="grid"

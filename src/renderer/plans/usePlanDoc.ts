@@ -75,7 +75,7 @@ export type PlanDoc = {
    */
   send: (
     ops: CollabOp[] | CollabOp[][],
-    options?: { undoable?: boolean },
+    options?: { undoable?: boolean; docId?: string },
   ) => void;
   undo: () => void;
   redo: () => void;
@@ -86,6 +86,36 @@ export type PlanDoc = {
 };
 
 type HistoryEntry = { undo: CollabOp[]; redo: CollabOp[] };
+
+const BG_MAX_RETRIES = 3;
+
+// Drain unsent batches for a plan the user just switched away from so
+// multi-batch actions (like Carry forward) finish instead of leaving a
+// half-saved plan on the server. Each batch has an idempotent opId.
+const drainInBackground = async (
+  docId: string,
+  baseVersion: number,
+  batches: { opId: string; ops: CollabOp[] }[],
+) => {
+  let version = baseVersion;
+  for (const batch of batches) {
+    let sent = false;
+    for (let attempt = 0; attempt <= BG_MAX_RETRIES; attempt += 1) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+      }
+
+      const answer = await postPlanOps(docId, batch.opId, version, batch.ops);
+      if (answer.ok) {
+        version = answer.data.version;
+        sent = true;
+        break;
+      }
+      if (isRefusal(answer)) return;
+    }
+    if (!sent) return;
+  }
+};
 
 // The guild server keeps one live subscription per plan for this app, so two
 // tabs on the same plan share it: only the last one to close unsubscribes.
@@ -107,6 +137,7 @@ const isBatchList = (ops: CollabOp[] | CollabOp[][]): ops is CollabOp[][] =>
   ops.length > 0 && Array.isArray(ops[0]);
 
 export const usePlanDoc = (docId: string | null): PlanDoc => {
+  const [stateDocId, setStateDocId] = React.useState<string | null>(docId);
   const [sync, setSync] = React.useState<SyncState | null>(null);
   const [status, setStatus] = React.useState<PlanDoc['status']>('loading');
   const [error, setError] = React.useState<string | null>(null);
@@ -147,9 +178,25 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     retryMs: 0,
     retryTimer: null as ReturnType<typeof setTimeout> | null,
     catchingUp: null as Promise<void> | null,
+    missedDoc: false,
     alive: true,
     generation: 0,
   });
+
+  const clearOfflineIfDrained = React.useCallback((next: SyncState | null) => {
+    const r = ref.current;
+    const hasUnsent = Boolean(
+      next?.pending.some((p) => !(p.opId in next.accepted)),
+    );
+    if (!hasUnsent) {
+      r.retryMs = 0;
+      if (r.retryTimer) {
+        clearTimeout(r.retryTimer);
+        r.retryTimer = null;
+      }
+      setOffline(false);
+    }
+  }, []);
 
   const put = React.useCallback((next: SyncState | null) => {
     ref.current.sync = next;
@@ -184,6 +231,7 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     if (generation !== ref.current.generation) return;
     if (!answer.ok) {
       if (!ref.current.sync) {
+        setStateDocId(id);
         setStatus('failed');
         setError(answer.error);
       }
@@ -191,14 +239,19 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     }
     const { data, version } = answer.data;
     const current = ref.current.sync;
-    put(
-      current
-        ? rebase(current, data ?? EMPTY_PLAN, version)
-        : initialSync(data ?? EMPTY_PLAN, version),
-    );
+    const next = current
+      ? rebase(current, data ?? EMPTY_PLAN, version)
+      : initialSync(data ?? EMPTY_PLAN, version);
+    setStateDocId(id);
+    put(next);
+    clearOfflineIfDrained(next);
     setStatus('ready');
     setError(null);
-  }, [put]);
+    if (ref.current.missedDoc) {
+      ref.current.missedDoc = false;
+      catchUpRef.current();
+    }
+  }, [clearOfflineIfDrained, put]);
 
   // Catch up from our version. One at a time; a second ask joins the first.
   const catchUp = React.useCallback((): Promise<void> => {
@@ -227,12 +280,13 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
       }
       noteRemote(seen);
       put(next);
+      clearOfflineIfDrained(next);
     })().finally(() => {
       ref.current.catchingUp = null;
     });
     ref.current.catchingUp = run;
     return run;
-  }, [load, noteRemote, put]);
+  }, [clearOfflineIfDrained, load, noteRemote, put]);
 
   // pump calls itself (the next batch, a retry) through this ref.
   const pumpRef = React.useRef<() => void>(() => {});
@@ -249,7 +303,10 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     if (r.sending || r.retryTimer) return;
     const id = r.docId;
     const first = r.sync?.pending.find((p) => !(p.opId in r.sync!.accepted));
-    if (!id || !r.sync || !first) return;
+    if (!id || !r.sync || !first) {
+      clearOfflineIfDrained(r.sync);
+      return;
+    }
     r.sending = true;
     const { generation } = r;
     const answer = await postPlanOps(id, first.opId, r.sync.version, first.ops);
@@ -283,7 +340,7 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
       r.retryTimer = null;
       pumpRef.current();
     }, r.retryMs);
-  }, [catchUp, put, setHistory]);
+  }, [catchUp, clearOfflineIfDrained, put, setHistory]);
   React.useEffect(() => {
     pumpRef.current = () => {
       pump();
@@ -305,6 +362,7 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
 
   const send = React.useCallback<PlanDoc['send']>(
     (ops, options) => {
+      if (options?.docId && options.docId !== ref.current.docId) return;
       const state = ref.current.sync;
       if (!state || ops.length === 0) return;
       const batches = isBatchList(ops) ? ops : splitOps(ops);
@@ -336,17 +394,28 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     enqueue(splitOps(entry.redo));
   }, [enqueue, setHistory]);
 
-  // A new plan: start over.
+  // A new plan: flush any unsent batches from the previous plan in the
+  // background before resetting state.
   React.useEffect(() => {
     const r = ref.current;
+    if (r.docId && r.docId !== docId && r.sync) {
+      const unsent = r.sync.pending.filter(
+        (p) => !(p.opId in r.sync!.accepted),
+      );
+      if (unsent.length) {
+        drainInBackground(r.docId, r.sync.version, unsent);
+      }
+    }
     r.generation += 1;
     r.docId = docId;
     r.sending = false;
     r.retryMs = 0;
+    r.missedDoc = false;
     if (r.retryTimer) clearTimeout(r.retryTimer);
     r.retryTimer = null;
     r.catchingUp = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- another plan was opened: forget the last one's state before loading
+    setStateDocId(docId);
     put(null);
     setStatus('loading');
     setError(null);
@@ -362,27 +431,61 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     if (!docId) return undefined;
     let live = false;
     let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const reschedule = () => {
+      if (stopped) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(
+        () => {
+          timer = null;
+          if (stopped) return;
+          if (document.visibilityState !== 'hidden' && activeRef.current)
+            catchUp();
+          reschedule();
+        },
+        live ? SAFETY_POLL_MS : POLL_MS,
+      );
+    };
+
+    const setLive = (next: boolean) => {
+      const changed = live !== next;
+      live = next;
+      setMode(live ? 'live' : 'polling');
+      if (changed) reschedule();
+    };
 
     const trySubscribe = async () => {
       const answer = await subscribePlans([docId]);
       if (stopped) return;
-      live = answer.ok && answer.data.docs.some((d) => d.id === docId);
-      setMode(live ? 'live' : 'polling');
+      setLive(answer.ok && answer.data.docs.some((d) => d.id === docId));
+    };
+
+    const wakePump = () => {
+      const r = ref.current;
+      if (r.retryTimer) {
+        clearTimeout(r.retryTimer);
+        r.retryTimer = null;
+      }
+      r.retryMs = 0;
+      pumpRef.current();
     };
 
     const unsubscribeLive = subscribeLive(({ event, data }) => {
       if (event === 'liveStatus') {
         const state = (data as { state?: string } | null)?.state;
-        if (state === 'open') trySubscribe();
-        else {
-          live = false;
-          setMode('polling');
+        if (state === 'open') {
+          trySubscribe();
+          wakePump();
+        } else {
+          setLive(false);
         }
         return;
       }
       if (event === 'resync') {
         trySubscribe();
         catchUp();
+        wakePump();
         return;
       }
       if (event !== 'doc') return;
@@ -391,42 +494,42 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
         | null;
       if (!batch || batch.type !== 'plan' || batch.id !== docId) return;
       const state = ref.current.sync;
-      if (!state) return;
+      if (!state) {
+        ref.current.missedDoc = true;
+        return;
+      }
       const result = receive(state, batch);
       if (result.gap) catchUp();
       else if (result.state !== state) {
         noteRemote([batch]);
         put(result.state);
+        clearOfflineIfDrained(result.state);
       }
     });
 
     follow(docId);
     trySubscribe();
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      timer = setTimeout(
-        () => {
-          if (stopped) return;
-          if (document.visibilityState !== 'hidden' && activeRef.current)
-            catchUp();
-          tick();
-        },
-        live ? SAFETY_POLL_MS : POLL_MS,
-      );
-    };
-    tick();
+    reschedule();
 
     return () => {
       stopped = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       unsubscribeLive();
       if (unfollow(docId)) unsubscribePlans([docId]);
     };
-  }, [docId, catchUp, noteRemote, put]);
+  }, [docId, catchUp, clearOfflineIfDrained, noteRemote, put]);
 
   React.useEffect(
     () => () => {
       const r = ref.current;
+      if (r.docId && r.sync) {
+        const unsent = r.sync.pending.filter(
+          (p) => !(p.opId in r.sync!.accepted),
+        );
+        if (unsent.length) {
+          drainInBackground(r.docId, r.sync.version, unsent);
+        }
+      }
       r.alive = false;
       r.generation += 1;
       if (r.retryTimer) clearTimeout(r.retryTimer);
@@ -434,25 +537,31 @@ export const usePlanDoc = (docId: string | null): PlanDoc => {
     [],
   );
 
-  const plan = React.useMemo(() => (sync ? viewOf(sync) : EMPTY_PLAN), [sync]);
+  const stale = stateDocId !== docId;
+  const activeSync = stale ? null : sync;
+  const plan = React.useMemo(
+    () => (activeSync ? viewOf(activeSync) : EMPTY_PLAN),
+    [activeSync],
+  );
 
   return {
-    status,
-    error,
+    status: stale ? 'loading' : status,
+    error: stale ? null : error,
     plan,
-    version: sync?.version ?? 0,
-    exists: (sync?.version ?? 0) > 0 || (sync?.pending.length ?? 0) > 0,
+    version: activeSync?.version ?? 0,
+    exists:
+      (activeSync?.version ?? 0) > 0 || (activeSync?.pending.length ?? 0) > 0,
     mode,
-    saving: (sync?.pending.length ?? 0) > 0,
-    offline,
-    refusal,
+    saving: (activeSync?.pending.length ?? 0) > 0,
+    offline: stale ? false : offline,
+    refusal: stale ? null : refusal,
     clearRefusal: () => setRefusal(null),
-    remote,
+    remote: stale ? [] : remote,
     send,
     undo,
     redo,
-    canUndo: history.undo.length > 0,
-    canRedo: history.redo.length > 0,
+    canUndo: !stale && history.undo.length > 0,
+    canRedo: !stale && history.redo.length > 0,
     reload: () => {
       load();
     },

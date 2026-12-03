@@ -54,12 +54,25 @@ const StartPlan = ({ editor }: { editor: PlanEditor }) => {
   const [error, setError] = React.useState<string | null>(null);
   const [total, setTotal] = React.useState(0);
   const busy = loading || (total > 0 && doc.saving);
+  const activeDocIdRef = React.useRef(editor.docId);
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    activeDocIdRef.current = editor.docId;
+  }, [editor.docId]);
+  React.useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
 
   const carry = async () => {
     if (!source) return;
+    const targetDocId = editor.docId;
     setLoading(true);
     setError(null);
     const r = await getPlanDoc(source.id);
+    if (!mountedRef.current || activeDocIdRef.current !== targetDocId) return;
     setLoading(false);
     if (!r.ok) {
       setError(r.error);
@@ -67,7 +80,7 @@ const StartPlan = ({ editor }: { editor: PlanEditor }) => {
     }
     const ops = carryForwardOps(r.data.data);
     setTotal(ops.length);
-    doc.send(splitOps(ops), { undoable: false });
+    doc.send(splitOps(ops), { undoable: false, docId: targetDocId });
   };
 
   if (!editor.mayEditAll) {
