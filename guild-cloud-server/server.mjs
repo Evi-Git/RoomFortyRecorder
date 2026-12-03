@@ -515,6 +515,11 @@ function liveChanged(change) {
       else hub.broadcast('permissions', {});
       for (const who of id ? [id] : hub.onlineIds()) {
         collab.revalidate(who).catch(() => {});
+        rolesStillAllowed(who)
+          .then((check) => {
+            if (!check.ok) hub.closePerson(who);
+          })
+          .catch(() => {});
       }
     } else if (change?.kind === 'characters') {
       // /members (names, ranks, characters) is open to every member.
@@ -1877,7 +1882,13 @@ const handleApi = async (req, res, url, parts) => {
     return undefined;
   }
   if (parts[3] === 'docs') {
-    return collab.handle(req, res, parts.slice(4), { readBody, json, fail, person: personOf(req) });
+    return collab.handle(req, res, parts.slice(4), {
+      readBody,
+      json,
+      fail,
+      person: personOf(req),
+      can: (_person, key) => permissions.can(req, key),
+    });
   }
   if (parts[3] === 'audit' && parts.length === 4) {
     const q = url.searchParams;

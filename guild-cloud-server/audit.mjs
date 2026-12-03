@@ -90,6 +90,8 @@ export const createAudit = ({ storage, now = Date.now, log = console.warn } = {}
     }
   };
 
+  let lastWriteFailed = false;
+
   const drain = async () => {
     if (lastAt === null) await seedLastAt().catch(() => {
       lastAt = 0;
@@ -114,8 +116,10 @@ export const createAudit = ({ storage, now = Date.now, log = console.warn } = {}
         for (const [name, lines] of byFile) {
           await fsp.appendFile(path.join(dir, name), `${lines.join('\n')}\n`, 'utf8');
         }
+        lastWriteFailed = false;
       } catch (error) {
         dirReady = false;
+        lastWriteFailed = true;
         warn('could not write', error?.message || error);
       }
     }
@@ -124,7 +128,10 @@ export const createAudit = ({ storage, now = Date.now, log = console.warn } = {}
   const kick = () => {
     if (writing) return writing;
     writing = drain()
-      .catch((error) => warn('writer failed', error?.message || error))
+      .catch((error) => {
+        lastWriteFailed = true;
+        warn('writer failed', error?.message || error);
+      })
       .finally(() => {
         writing = null;
         if (queue.length > 0) kick();
@@ -194,6 +201,7 @@ export const createAudit = ({ storage, now = Date.now, log = console.warn } = {}
   const flush = async () => {
     for (const key of [...pending.keys()]) flushPending(key);
     while (writing || queue.length > 0) await kick();
+    return !lastWriteFailed;
   };
 
   const files = async () => {

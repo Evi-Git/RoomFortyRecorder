@@ -321,7 +321,8 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
     assert.equal(list.status, 200);
     assert.deepEqual(list.body.members.map((m) => m.userName), ['Alice', 'Carl', 'Owner'], 'Lost has no mapped role: not listed');
     assert.deepEqual(list.body.members.find((m) => m.discordId === ALICE).buckets, ['raider']);
-    assert.equal(list.body.members.find((m) => m.discordId === ALICE).characters[0].guid, g1);
+    assert.equal(list.body.members.find((m) => m.discordId === ALICE).characters[0].name, 'Evi');
+    assert.equal('guid' in list.body.members.find((m) => m.discordId === ALICE).characters[0], false, 'public member list omits guids');
     assert.ok(!JSON.stringify(list.body).includes('overrides') && !JSON.stringify(list.body).includes('1.9.178'));
 
     // Owner view.
@@ -331,6 +332,7 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
     assert.deepEqual([row(ALICE).roles, row(ALICE).buckets, row(ALICE).appVersion], [['raider'], ['raider'], '1.9.178']);
     assert.deepEqual(row(ALICE).overrides, { analysisView: false, planEditOwn: false });
     assert.equal(row(ALICE).characters[0].name, 'Evi');
+    assert.equal(row(ALICE).characters[0].guid, g1);
     assert.equal(typeof row(ALICE).lastSeenAt, 'number');
     assert.equal(row(ALICE).online, false);
     assert.equal(row(CARL).appVersion, null, 'a bad X-App-Version is ignored');
@@ -338,6 +340,24 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
     assert.deepEqual(row(LOST).buckets, []);
     assert.equal(full.body.members[0].discordId === ALICE || full.body.members[0].discordId === CARL, true, 'seen most recently first');
     assert.equal((await call('GET', `${G}/permissions/members`, { who: alice })).status, 403);
+
+    // /docs honors X-View-As-Role when the owner previews a rank without planView.
+    const planPath = `${G}/docs/plan/3182-16-2026-12-01`;
+    assert.equal((await call('GET', planPath, { who: owner })).status, 200);
+    assert.equal((await call('GET', planPath, { who: owner, headers: { 'X-View-As-Role': 'raider' } })).status, 200);
+    const addGuest = await call('PUT', `${G}/permissions`, {
+      who: owner,
+      body: {
+        buckets: [
+          { id: 'raider', name: 'Raider', rank: 3, grants: ['analysisView', 'planView', 'planEditOwn'] },
+          { id: 'trial', name: 'Trial', rank: 2, grants: ['planView'] },
+          { id: 'guest', name: 'Guest', rank: 1, grants: [] },
+        ],
+        roleMap: { raider: 'raider', trial: 'trial' },
+      },
+    });
+    assert.equal(addGuest.status, 200);
+    assert.equal((await call('GET', planPath, { who: owner, headers: { 'X-View-As-Role': 'guest' } })).status, 403);
 
     // Overrides and characters were written at once.
     const file = JSON.parse(fs.readFileSync(path.join(storage, 'members.json'), 'utf8'));

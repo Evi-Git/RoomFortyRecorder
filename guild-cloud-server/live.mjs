@@ -77,11 +77,23 @@ export const createLiveHub = ({
     }
   };
 
-  const endConnection = (conn) => {
+  const endConnection = (conn, { graceful = false } = {}) => {
     try {
       if (!conn.res.writableEnded) conn.res.end();
     } catch {
       // already gone
+    }
+    if (graceful) {
+      const kill = setTimeout(() => {
+        try {
+          if (!conn.res.destroyed) conn.res.destroy();
+        } catch {
+          // already gone
+        }
+      }, 1000);
+      kill.unref?.();
+      conn.res.once?.('close', () => clearTimeout(kill));
+      return;
     }
     try {
       conn.res.destroy();
@@ -91,7 +103,7 @@ export const createLiveHub = ({
   };
 
   // Idempotent; called from every close/error path.
-  const drop = (conn) => {
+  const drop = (conn, opts) => {
     if (conn.dropped) return;
     conn.dropped = true;
     conns.delete(conn.id);
@@ -121,7 +133,7 @@ export const createLiveHub = ({
         }
       }
     }
-    endConnection(conn);
+    endConnection(conn, opts);
     stopTimerIfIdle();
   };
 
@@ -224,7 +236,7 @@ export const createLiveHub = ({
     const all = [...list];
     for (const conn of all) {
       if (text) write(conn, text);
-      drop(conn);
+      drop(conn, { graceful: Boolean(text) });
     }
     return all.length;
   };
@@ -244,6 +256,7 @@ export const createLiveHub = ({
       due.sort((x, y) => x.last - y.last);
       due.length = Math.min(due.length, recheckPerTick);
       for (const { discordId } of due) {
+        if (!byPerson.has(discordId)) continue;
         lastCheck.set(discordId, at);
         let allowed = true;
         try {

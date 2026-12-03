@@ -527,3 +527,25 @@ test('onCommit: told once per accepted batch, not for refused or repeated ones; 
   assert.equal(seen.length, 2);
   await collab.close();
 });
+
+test('peek and open do not write backup copies on read, and refused POST /ops leaves loaded clean', async () => {
+  const storage = tmp();
+  const { collab } = makeCollab(storage);
+  assert.equal((await post(collab, 'evi', 'p', [{ op: 'set', path: ['title'], value: 'Hi' }])).status, 200);
+  assert.equal(await collab.flush(), true);
+  await collab.close();
+
+  const backupDir = path.join(storage, 'docs', 'plan', 'backups');
+  const before = fs.existsSync(backupDir) ? fs.readdirSync(backupDir) : [];
+
+  const again = makeCollab(storage).collab;
+  assert.equal((await again.peek('plan', 'p')).data.title, 'Hi');
+  assert.equal((await call(again, 'evi', 'GET', ['plan', 'p'])).status, 200);
+  const after = fs.existsSync(backupDir) ? fs.readdirSync(backupDir) : [];
+  assert.deepEqual(after, before, 'reading/peeking a doc creates no backup files');
+
+  const loadedBefore = again.loadedCount();
+  assert.equal((await post(again, 'evi', 'locked', [{ op: 'inc', path: ['n'], by: 1 }])).status, 403);
+  assert.equal(again.loadedCount(), loadedBefore, 'refused POST /ops does not keep an uncreated doc in loaded');
+  await again.close();
+});

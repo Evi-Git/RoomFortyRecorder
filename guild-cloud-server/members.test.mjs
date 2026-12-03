@@ -146,7 +146,7 @@ test('a members.json nobody can read is left alone and changes are refused', asy
   const { members } = await make({ storage });
   await assert.rejects(members.setOverrides(A, { recruit: true }), (e) => e.status === 503);
   members.touch(A, 'Anna', '1.0');
-  await members.flush();
+  assert.equal(await members.flush(), false);
   assert.equal(await fsp.readFile(file, 'utf8'), '{ not json');
   assert.equal(members.stats.writes, 0);
 });
@@ -201,24 +201,33 @@ test('a report with bad parts is refused', async () => {
   assert.deepEqual([ok.character.key, ok.character.realm, ok.character.region], ['evi', '', null]);
 });
 
-test('last recorder wins over an auto link, and the move is audited once', async () => {
+test('once claimed, a character is locked to that member and cannot be claimed by another guid or rename', async () => {
   const { members, changes, audits } = await make();
   await members.reportCharacter(me(A, 'Anna'), { guid: G1, name: 'Evi', realm: 'Area 52' });
   changes.length = 0;
-  const moved = await members.reportCharacter(me(B, 'Ben'), { guid: G1, name: 'Evi', realm: 'Area 52' });
-  assert.equal(moved.linked, true);
-  assert.equal(members.charactersOf(A).length, 0);
-  assert.equal(members.charactersOf(B).length, 1);
-  assert.equal(members.ownerOf(G1), B);
-  assert.deepEqual(audits.map((a) => [a.action, a.by, a.target, a.detail.from, a.detail.guid]), [['characters.auto', B, B, A, G1]]);
-  assert.deepEqual(changes.filter((c) => c.kind === 'characters').map((c) => c.discordId).sort(), [A, B]);
-  // Back again.
-  await members.reportCharacter(me(A), { guid: G1, name: 'Evi', realm: 'Area 52' });
+  // Another member reporting the same guid is refused.
+  assert.deepEqual(
+    await members.reportCharacter(me(B, 'Ben'), { guid: G1, name: 'Evi', realm: 'Area 52' }),
+    { linked: false, reason: 'claimed' },
+  );
+  // Another member reporting a different guid with the same name+realm is also refused.
+  assert.deepEqual(
+    await members.reportCharacter(me(B, 'Ben'), { guid: G2, name: 'Evi', realm: 'Area 52' }),
+    { linked: false, reason: 'claimed' },
+  );
+  // Another member renaming their own character onto Anna's name+realm is refused.
+  await members.reportCharacter(me(B, 'Ben'), { guid: G2, name: 'Benchar', realm: 'Area 52' });
+  assert.deepEqual(
+    await members.reportCharacter(me(B, 'Ben'), { guid: G2, name: 'Evi', realm: 'Area 52' }),
+    { linked: false, reason: 'claimed' },
+  );
   assert.equal(members.ownerOf(G1), A);
-  assert.equal(audits.length, 2);
+  assert.equal(members.ownerOf('evi-area52'), A);
+  assert.deepEqual(members.charactersOf(B).map((c) => c.key), ['benchar-area52']);
+  assert.equal(audits.length, 0);
 });
 
-test('a manual link is never taken by an auto report', async () => {
+test('a manual link is never taken by an auto report, before or after its guid is known', async () => {
   const { members, audits } = await make();
   // The officer links Evi to Anna by hand: no guid yet.
   const set = await members.setCharacters(me(C, 'Cy'), A, { add: [{ name: 'Evi', realm: 'Area 52', region: 'US' }] });
@@ -231,8 +240,10 @@ test('a manual link is never taken by an auto report', async () => {
   const own = await members.reportCharacter(me(A), { guid: G1, name: 'Evi', realm: 'Area 52' });
   assert.deepEqual([own.linked, own.character.source, own.character.guid, own.character.addedBy], [true, 'manual', G1, C]);
   assert.equal(members.charactersOf(A).length, 1);
-  // Now the guid is known: Ben still can't take it.
+  // Now the guid is known: Ben still can't take it with the same guid OR a different guid.
   assert.deepEqual(await members.reportCharacter(me(B), { guid: G1, name: 'Evi', realm: 'Area 52' }), { linked: false, reason: 'manual' });
+  assert.deepEqual(await members.reportCharacter(me(B), { guid: G2, name: 'Evi', realm: 'Area 52' }), { linked: false, reason: 'manual' });
+  assert.equal(members.charactersOf(B).length, 0);
   assert.equal(members.ownerOf(G1), A);
   assert.equal(audits.filter((a) => a.action === 'characters.auto').length, 0);
   // Same guid, different name on the manual person's list: still not taken.
@@ -337,7 +348,8 @@ test('the routes: who may call what, and what /members leaves out', async () => 
   assert.deepEqual(Object.keys(list.body.members[0]).sort(), ['buckets', 'characters', 'discordId', 'userName']);
   assert.deepEqual(list.body.members[0].buckets, ['raider']);
   assert.deepEqual(list.body.members[1].buckets, [], 'roles unknown right now: listed without buckets');
-  assert.equal(list.body.members[0].characters[0].guid, G1);
+  assert.equal(list.body.members[0].characters[0].name, 'Evi');
+  assert.equal('guid' in list.body.members[0].characters[0], false, 'no guids in public member list');
   assert.ok(!JSON.stringify(list.body).includes('liveWatch'), 'no overrides');
   assert.ok(!JSON.stringify(list.body).includes('1.9.178'), 'no versions');
   assert.ok(!JSON.stringify(list.body).includes('lastSeen'), 'no presence');
@@ -351,17 +363,17 @@ test('the routes: who may call what, and what /members leaves out', async () => 
   r = await call(members, B, 'POST', ['me', 'characters'], { guid: 'nope', name: 'Bo' });
   assert.equal(r.status, 400);
   r = await call(members, B, 'POST', ['me', 'characters'], { guid: G1, name: 'Evi', realm: 'Area 52' });
-  assert.equal(r.status, 200); // an auto link moves
-  assert.equal(members.ownerOf(G1), B);
+  assert.deepEqual([r.status, r.body.linked, r.body.reason], [200, false, 'claimed']); // locked to A
+  assert.equal(members.ownerOf(G1), A);
 
   // Linking someone else's needs charactersManage.
   r = await call(members, B, 'PUT', [A, 'characters'], { add: [{ name: 'Zed', realm: 'x' }] });
   assert.deepEqual([r.status, r.body.error], [403, 'Your Discord role cannot link characters']);
-  assert.equal(members.charactersOf(A).length, 0);
+  assert.equal(members.charactersOf(A).length, 1);
   manage.add(B);
   r = await call(members, B, 'PUT', [A, 'characters'], { add: [{ name: 'Zed', realm: 'x' }] });
   assert.equal(r.status, 200);
-  assert.equal(r.body.characters[0].name, 'Zed');
+  assert.equal(r.body.characters.some((c) => c.name === 'Zed'), true);
   r = await call(members, B, 'PUT', ['404', 'characters'], { add: [{ name: 'Zed', realm: 'x' }] });
   assert.equal(r.status, 400);
   r = await call(members, B, 'PUT', [A, 'characters'], { add: [{ name: 'Nope' }] });
@@ -382,8 +394,8 @@ test('a failed save puts back only the people that change touched', async () => 
   // Make the next write fail: the storage folder is replaced by a file.
   await fsp.rm(storage, { recursive: true, force: true });
   await fsp.writeFile(storage, 'not a folder');
-  // Someone else's list changes in memory while B's report is being saved...
-  const pending = members.reportCharacter(me(B), { guid: G1, name: 'Evi', realm: 'Area 52' });
+  // Officer moves A's auto-linked character to B while saving fails...
+  const pending = members.setCharacters(me(C), B, { add: [{ name: 'Evi', realm: 'Area 52' }] });
   await assert.rejects(pending);
   // ...A's character is back with A, B has nothing, C is untouched.
   assert.equal(members.ownerOf(G1), A);
@@ -424,7 +436,8 @@ test('GET members/me: the caller\'s own entry, even when the list leaves them ou
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.body).sort(), ['buckets', 'characters', 'discordId', 'userName']);
   assert.deepEqual([r.body.discordId, r.body.userName, r.body.buckets], [A, 'Anna', ['raider']]);
-  assert.equal(r.body.characters[0].guid, G1);
+  assert.equal(r.body.characters[0].name, 'Evi');
+  assert.equal('guid' in r.body.characters[0], false);
   const list = await call(members, A, 'GET', []);
   assert.deepEqual(list.body.members.find((m) => m.discordId === A), r.body, 'same shape as the list entry');
 
@@ -433,7 +446,7 @@ test('GET members/me: the caller\'s own entry, even when the list leaves them ou
   r = await call(members, C, 'GET', ['me']);
   assert.equal(r.status, 200);
   assert.equal(r.body.discordId, C);
-  assert.equal(r.body.characters[0].guid, G2);
+  assert.equal(r.body.characters[0].name, 'Cyra');
   assert.deepEqual(r.body.buckets, []);
 
   // Someone never seen: their request's name, no characters.
