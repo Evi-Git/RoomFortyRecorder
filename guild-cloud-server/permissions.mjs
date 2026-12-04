@@ -229,8 +229,11 @@ export const upgradeModel = (model, caps, level) => {
     ...model,
     buckets: model.buckets.map((bucket) => {
       const grants = new Set(bucket.grants);
-      const before = new Set(grants);
-      for (const cap of added) if (cap.upgrade(before)) grants.add(cap.key);
+      // One level at a time, so a level-4 rule sees what level 3 handed out.
+      for (const lvl of [...new Set(added.map((cap) => cap.since))].sort((a, b) => a - b)) {
+        const before = new Set(grants);
+        for (const cap of added) if (cap.since === lvl && cap.upgrade(before)) grants.add(cap.key);
+      }
       return { ...bucket, grants: order.filter((key) => grants.has(key)) };
     }),
   };

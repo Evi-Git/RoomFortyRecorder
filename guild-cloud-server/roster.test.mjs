@@ -241,3 +241,96 @@ test('the same character is never on two cards, or twice on one', async () => {
   // setting a character to what it already is is not a duplicate
   assert.equal((await R(collab, 'officer', [set(['chars', 'hevi0001'], char())])).status, 200);
 });
+
+test('N2: empty seat maps do not count toward the 12-boss limit', async () => {
+  const collab = makeCollab();
+  const seat = { in: true, char: null, lock: null };
+  const week = tuesday(0);
+  const empties = Array.from({ length: 12 }, (_, i) => set(['seats', String(100 + i)], {}));
+  assert.equal((await S(collab, 'officer', week, empties)).status, 200);
+  assert.equal((await S(collab, 'officer', week, [set(['seats', '999', 'pevi0001'], seat)])).status, 200);
+  const full = makeCollab();
+  const filled = Array.from({ length: 12 }, (_, i) => set(['seats', String(100 + i), 'pevi0001'], seat));
+  assert.equal((await S(full, 'officer', week, filled)).status, 200);
+  assert.equal((await S(full, 'officer', week, [set(['seats', '999', 'pevi0001'], seat)])).body.error, 'This setup is full');
+  assert.equal((await S(full, 'officer', week, [set(['seats', '100', 'pevi0002'], seat)])).status, 200); // an existing boss is fine
+});
+
+test('N10: blank names and names with spaces at the ends are refused', () => {
+  for (const op of [
+    set(['players', 'pevi0001', 'name'], '   '), set(['players', 'pevi0001'], player({ name: ' ' })),
+    set(['chars', 'hevi0001', 'name'], 'Thrall '), set(['chars', 'hevi0001'], char({ name: ' Thrall' })), set(['chars', 'hevi0001', 'name'], '  '),
+  ]) assert.notEqual(validateRosterOp(op), true, JSON.stringify(op));
+  assert.notEqual(validateSetupOp(set(['bosses', '3182'], { name: '  ', order: 1, off: false })), true);
+  assert.equal(validateRosterOp(set(['players', 'pevi0001', 'name'], 'Mary Ann')), true);
+});
+
+test('N11: prototype is not a player id', () => {
+  assert.notEqual(validateRosterOp(set(['players', 'prototype'], player())), true);
+  assert.notEqual(validateRosterOp(set(['chars', 'hevi0001', 'player'], 'prototype')), true);
+  assert.notEqual(validateSetupOp(set(['seats', '3182', 'prototype'], { in: true })), true);
+  assert.notEqual(validateSetupOp(set(['seats', '3182'], { prototype: { in: true } })), true);
+});
+
+test('N22: one card per member id; raiders get the officer message first when removing a card with characters', async () => {
+  const collab = makeCollab();
+  assert.equal((await R(collab, 'officer', [set(['players', 'pevi0001'], player({ discordId: '10000000077' })), set(['chars', 'hevi0001'], char())])).status, 200);
+  const dup = await R(collab, 'officer', [set(['players', 'pbob0001'], player({ name: 'Bob', discordId: '10000000077' }))]);
+  assert.equal(dup.status, 403);
+  assert.equal((await R(collab, 'officer', [set(['players', 'pbob0001'], player({ name: 'Bob' }))])).status, 200);
+  assert.equal((await R(collab, 'officer', [set(['players', 'pbob0001', 'discordId'], '10000000077')])).status, 403);
+  assert.equal((await R(collab, 'officer', [set(['players', 'pbob0001', 'discordId'], '10000000078')])).status, 200);
+  const raider = await R(collab, 'bob', [del(['players', 'pevi0001'])]);
+  assert.equal(raider.status, 403);
+  assert.notEqual(raider.body.error, "Remove that player's characters first");
+  assert.equal((await R(collab, 'officer', [del(['players', 'pevi0001'])])).body.error, "Remove that player's characters first");
+});
+
+test('refresh: bad bodies, keys: [], running, and seen() with real pulls', async () => {
+  const collab = makeCollab();
+  await R(collab, 'officer', [set(['players', 'pevi0001'], player()), set(['chars', 'hevi0001'], char())]);
+  const reads = [];
+  const pulls = Array.from({ length: 500 }, (_, i) => ({ id: `pull${i}`, startedAt: 1000 - i, reset: false }));
+  pulls.push({ id: 'wipe', startedAt: 5000, reset: true });
+  const desk = {
+    pullsFor: () => pulls,
+    rosterOf: async (id) => {
+      reads.push(id);
+      if (id === 'pull0') return [{ name: 'Zed', specId: 65 }, { name: 'zed', specId: 0 }, { name: '  ' }];
+      if (id === 'pull1') return [{ name: 'Yan', specId: 0 }];
+      return null; // reports that are gone
+    },
+    prepOf: async () => null,
+    itemInfo: async () => ({}),
+  };
+  const roster = createRoster({ collab, pullDesk: () => desk, members: { allCharacters: () => [] }, env: {}, storage: tmp(), profileOptions: { log: () => {}, warn: () => {}, limits: { retryMs: 0 } } });
+  const call = async (method, rest, body, rb = readBody) => {
+    const res = {};
+    await roster.handle({ method, url: '/x', body }, res, rest, { json, fail: (r, s, m) => json(r, s, { error: m }), readBody: rb });
+    return res;
+  };
+  let r = await call('GET', ['characters']);
+  assert.deepEqual(r.body.characters.map((c) => [c.name, c.pulls]), [['Zed', 1], ['Yan', 1]].map(([n]) => [n, n === 'Zed' ? 2 : 1]));
+  assert.ok(reads.length <= 400, `scanned ${reads.length} pulls`);
+  assert.equal(r.body.characters.find((c) => c.name === 'Zed').class, 'PALADIN');
+  // refresh bodies
+  assert.equal((await call('POST', ['refresh'], [])).status, 400);
+  assert.equal((await call('POST', ['refresh'], 'x')).status, 400);
+  assert.equal((await call('POST', ['refresh'], { keys: Array.from({ length: 201 }, (_, i) => `k${i}`) })).status, 400);
+  r = await call('POST', ['refresh'], { keys: [] });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.queued, 0);
+  assert.equal((await call('POST', ['refresh'], {}, async () => { throw new Error('Request body too large'); })).status, 413);
+  assert.equal((await call('POST', ['refresh'], {}, async () => { throw new SyntaxError('Unexpected token'); })).status, 400);
+  r = await call('POST', ['refresh'], {});
+  assert.equal(r.status, 200);
+  await roster.profiles.refreshNow([]);
+  await roster.close();
+  // a running refresh is reported
+  const stub = createRoster({ collab, pullDesk: () => desk, env: {}, storage: tmp(), profileOptions: { log: () => {}, warn: () => {} } });
+  stub.profiles.refresh = async () => ({ ok: true, queued: 0, running: true, nextRefreshAt: 5 });
+  const res = {};
+  await stub.handle({ method: 'POST', url: '/x', body: {} }, res, ['refresh'], { json, fail: () => {}, readBody });
+  assert.equal(res.body.running, true);
+  await stub.close();
+});
