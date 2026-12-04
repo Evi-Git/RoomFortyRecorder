@@ -4,7 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.182] - Unreleased
+## [1.9.183] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Added
+- **Roster.** A new page in the Raid group (or Ctrl+K "roster", "setups", "team report") replaces WoWUtils' Raid Team, Roster Setups and Raid Team Report. This is a first version of each part; we'll go over them one by one.
+  - **Raid team:** players by role, each with characters marked Main, Alt or Inactive, and an overview of roles, classes, armor types, missing raid buffs, Bloodlust, battle res, movement and immunities, item level and who is under the gear floor. Officers start it from the guild's members and add, rename, reorder or remove players; raiders add their own card and keep its note and characters (up to 8) up to date.
+  - **Setups:** who plays which boss, one sheet per difficulty and raid week, with pinned players, the character each one brings, counts and warnings per boss and a link to that boss's cooldown plan. **AutoComp** fills the week from role targets, raid buffs, Bloodlust and battle res, keeps pins and rotates the bench fairly. Lock the comp, start this week fresh or from last week. The cooldown planner's roster dialog can use the week's setup.
+  - **Team report:** item level, gear, enchants and gems, raid progress and Mythic+ for every character, with chips for what needs attention. Data comes from the Blizzard armory, Raider.io and our own logs (gear from logs when the armory has none, this week's kills, a Great Vault estimate). Officers can refresh the whole roster or one character.
+- **Roster permissions:** "See the roster" (which also lets you edit your own card) and "Edit the roster and setups". Ranks that can see cooldown plans get the first, and ranks that can edit every plan get the second, the first time the new server starts.
+
+## [1.9.182] - 2026-12-04
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Changed
 - **Claimed characters stay locked to your account.** Once a character is claimed on a Discord account, only an officer can reassign it from Admin → Members; refused claims are logged in Admin → Activity.
