@@ -183,7 +183,8 @@ const HomePage = ({
     // pullDeskUpdated and live resync keep it fresh; this is the fallback.
     everyMs: 5 * 60 * 1000,
     ipcEvents: ['pullDeskUpdated'],
-    refetchKey: `${signInState}:${config.cloudDiscordName}:${permissions?.viewAs ?? ''}`,
+    refetchKey: `${config.cloudDiscordName}:${permissions?.viewAs ?? ''}`,
+    refreshKey: signInState === 'connected' ? 'connected' : '',
   });
 
   // The status card's own lines (sidebarStatus.ts), so the two agree.

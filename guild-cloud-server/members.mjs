@@ -126,6 +126,7 @@ export const createMembers = ({
   /** @type {Map<string, {userName: string, appVersion: string|null, lastSeenAt: number|null, overrides: Record<string, boolean>, characters: object[]}>} */
   const people = new Map();
   let dirty = false;
+  let lastSaveOk = true;
   let timer = null;
   let unreadable = null;
   let saveQueue = Promise.resolve();
@@ -170,7 +171,7 @@ export const createMembers = ({
     if (unreadable) return false;
     if (!dirty) {
       await saveQueue;
-      return !dirty;
+      return lastSaveOk;
     }
     dirty = false;
     const snapshot = JSON.stringify({ version: 1, people: Object.fromEntries(people) }, null, 1);
@@ -178,10 +179,12 @@ export const createMembers = ({
     saveQueue = saveQueue
       .then(() => writeJsonSafe(file, snapshot, { backup: true }))
       .then(() => {
+        lastSaveOk = true;
         stats.writes += 1;
       })
       .catch((error) => {
         ok = false;
+        lastSaveOk = false;
         dirty = true;
         console.warn('[members] Could not save members.json', error?.message || error);
       });
@@ -338,6 +341,27 @@ export const createMembers = ({
     return null;
   };
 
+  const REFUSED_COOLDOWN_MS = 60 * 60 * 1000;
+  const MAX_REFUSED_LOG = 500;
+  const refusedAt = new Map();
+
+  const recordRefusal = (reporterId, reporterName, holderId, key, reason, at) => {
+    const rkey = `${reporterId}\n${holderId}\n${key}`;
+    const prev = refusedAt.get(rkey);
+    if (prev !== undefined && at - prev < REFUSED_COOLDOWN_MS) return;
+    if (refusedAt.size >= MAX_REFUSED_LOG) refusedAt.delete(refusedAt.keys().next().value);
+    refusedAt.set(rkey, at);
+    console.warn(`[members] Refused character claim ${key} by ${reporterId} (held by ${holderId}, ${reason})`);
+    audit.append({
+      at,
+      by: reporterId,
+      byName: String(reporterName ?? ''),
+      action: 'characters.refused',
+      target: reporterId,
+      detail: { key, holder: holderId, reason },
+    });
+  };
+
   /**
    * The app reports the character it recorded (`body` is { guid, name,
    * realm?, region? }). Idempotent by guid. Once a character (guid or
@@ -366,13 +390,18 @@ export const createMembers = ({
       restore();
       return answer;
     };
+    const refuseClaim = (holderId, source) => {
+      const reason = source === 'manual' ? 'manual' : 'claimed';
+      recordRefusal(id, person?.userName, holderId, key, reason, at);
+      return bail({ linked: false, reason });
+    };
     const changedIds = new Set();
     const audits = [];
     let result;
     try {
       const hit = findByGuid(guid);
       if (hit && hit.id !== id) {
-        return bail({ linked: false, reason: hit.c.source === 'manual' ? 'manual' : 'claimed' });
+        return refuseClaim(hit.id, hit.c.source);
       }
       const mine = p.characters.find((c) => c.guid === guid) ?? null;
       if (mine) {
@@ -381,7 +410,7 @@ export const createMembers = ({
           if (mine.key !== key) {
             const other = findKeyHolder(key, id);
             if (other) {
-              return bail({ linked: false, reason: other.c.source === 'manual' ? 'manual' : 'claimed' });
+              return refuseClaim(other.id, other.c.source);
             }
           }
           // Renamed or transferred: no two entries on one person share a key.
@@ -413,7 +442,7 @@ export const createMembers = ({
         } else {
           const other = findKeyHolder(key, id);
           if (other) {
-            return bail({ linked: false, reason: other.c.source === 'manual' ? 'manual' : 'claimed' });
+            return refuseClaim(other.id, other.c.source);
           }
           if (same) p.characters = p.characters.filter((c) => c !== same); // a new character with the old one's name
           const entry = { key, guid, name, realm, region, source: 'auto', addedAt: at, addedBy: id };
@@ -487,7 +516,9 @@ export const createMembers = ({
           continue;
         }
         // Someone else already has it: an auto link moves, a manual one stays.
-        let guid = null;
+        // Drop the old holder's guid so a wrong or forged guid does not lock
+        // out the real player's next self-report.
+        const guid = null;
         for (const [pid, q] of people) {
           if (pid === discordId) continue;
           const theirs = q.characters.find((c) => c.key === key);
@@ -495,7 +526,6 @@ export const createMembers = ({
           if (theirs.source === 'manual') {
             throw new Refused(`${name} is already linked to ${nameOf(pid)} by hand; remove it there first`);
           }
-          guid = theirs.guid;
           snap(pid);
           q.characters = q.characters.filter((c) => c !== theirs);
           changedIds.add(pid);

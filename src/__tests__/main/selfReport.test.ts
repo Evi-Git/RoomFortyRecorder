@@ -114,4 +114,37 @@ describe('createSelfReporter', () => {
     await r.report(self);
     expect(post).toHaveBeenCalledTimes(2);
   });
+
+  it('retries once per run when the server refuses a claim, then stops', async () => {
+    const post = jest
+      .fn()
+      .mockResolvedValueOnce({ linked: false, reason: 'claimed' })
+      .mockResolvedValueOnce({ linked: false, reason: 'claimed' })
+      .mockResolvedValueOnce({ linked: true });
+    const log = jest.fn();
+    const r = createSelfReporter({ post, log });
+
+    await r.report(self);
+    await r.report(self);
+    await r.report(self);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(1);
+
+    r.reset();
+    await r.report(self);
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it('links on retry once an officer reassigns a refused claim', async () => {
+    const post = jest
+      .fn()
+      .mockResolvedValueOnce({ linked: false, reason: 'manual' })
+      .mockResolvedValueOnce({ linked: true });
+    const r = createSelfReporter({ post, log: () => {} });
+
+    await r.report(self);
+    await r.report(self);
+    await r.report(self);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
 });

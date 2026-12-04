@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.181] - Unreleased
+## [1.9.182] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Changed
+- **Claimed characters stay locked to your account.** Once a character is claimed on a Discord account, only an officer can reassign it from Admin → Members; refused claims are logged in Admin → Activity.
+### Fixed
+- **Guild server reliability & permissions:** "View as" is now enforced on shared documents, reading a plan no longer makes extra server backup copies, shutdown flushes and PullDesk saves write safely without losing data, and live connections close immediately when an owner's rank or role-map save removes someone's sign-in.
+- **Cooldown planner:** Carrying last week's plan forward no longer races with edits, live edits drain and recover cleanly if the connection drops, exported phase times follow the reference pull, timeline sticky columns and interrupted drags behave cleanly, and the Dashboard plan check handles on-time casts and dead players accurately.
+- **Permissions, View as & UI:** Live permission updates reflect immediately across every page, the "View as" banner no longer overlaps the tab strip, Ranks & permissions tracks unsaved edits and retries cleanly, Admin keeps its state when switching tabs, Home cards keep cached data across sign-in reconnects, Ctrl+K Command Palette modal focus is fixed, and Analyze edge cases are fixed.
+- **Live connection & sign-in:** Live reconnects back off with jitter and recover cleanly after sleep/wake or quiet periods, signing out clears auth cooldowns right away, "View as" verifies with the server before applying, sign-in/401 races and PullDesk session resets are fixed, upload/server health reports accurately before sign-in, and LiveEvents state is included in diagnostic bundles.
+
+## [1.9.181] - 2026-12-01
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Added
 - **Cooldown plans.** A new page in the Raid group (or Ctrl+K "cooldowns") replaces WoWUtils' planner. One plan per boss, difficulty and raid week, and several people can edit it at once: changes show up for everyone within a moment and save as you go. Ctrl+Z / Ctrl+Shift+Z undo and redo your own changes. Everyone sees every plan and can move their own cooldowns; officers change everything.

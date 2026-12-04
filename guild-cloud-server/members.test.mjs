@@ -202,15 +202,16 @@ test('a report with bad parts is refused', async () => {
 });
 
 test('once claimed, a character is locked to that member and cannot be claimed by another guid or rename', async () => {
-  const { members, changes, audits } = await make();
+  let clock = 1_700_000_000_000;
+  const { members, changes, audits } = await make({ now: () => clock });
   await members.reportCharacter(me(A, 'Anna'), { guid: G1, name: 'Evi', realm: 'Area 52' });
   changes.length = 0;
-  // Another member reporting the same guid is refused.
+  // Another member reporting the same guid is refused and audited once per cooldown window.
   assert.deepEqual(
     await members.reportCharacter(me(B, 'Ben'), { guid: G1, name: 'Evi', realm: 'Area 52' }),
     { linked: false, reason: 'claimed' },
   );
-  // Another member reporting a different guid with the same name+realm is also refused.
+  // Another member reporting a different guid with the same name+realm is also refused (rate-limited audit).
   assert.deepEqual(
     await members.reportCharacter(me(B, 'Ben'), { guid: G2, name: 'Evi', realm: 'Area 52' }),
     { linked: false, reason: 'claimed' },
@@ -224,7 +225,16 @@ test('once claimed, a character is locked to that member and cannot be claimed b
   assert.equal(members.ownerOf(G1), A);
   assert.equal(members.ownerOf('evi-area52'), A);
   assert.deepEqual(members.charactersOf(B).map((c) => c.key), ['benchar-area52']);
-  assert.equal(audits.length, 0);
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'characters.refused');
+  assert.deepEqual(audits[0].detail, { key: 'evi-area52', holder: A, reason: 'claimed' });
+  // After the cooldown window passes, another refusal is audited again.
+  clock += 61 * 60 * 1000;
+  assert.deepEqual(
+    await members.reportCharacter(me(B, 'Ben'), { guid: G1, name: 'Evi', realm: 'Area 52' }),
+    { linked: false, reason: 'claimed' },
+  );
+  assert.equal(audits.length, 2);
 });
 
 test('a manual link is never taken by an auto report, before or after its guid is known', async () => {
@@ -246,30 +256,34 @@ test('a manual link is never taken by an auto report, before or after its guid i
   assert.equal(members.charactersOf(B).length, 0);
   assert.equal(members.ownerOf(G1), A);
   assert.equal(audits.filter((a) => a.action === 'characters.auto').length, 0);
+  assert.equal(audits.filter((a) => a.action === 'characters.refused').length, 1);
   // Same guid, different name on the manual person's list: still not taken.
   assert.equal((await members.reportCharacter(me(B), { guid: G1, name: 'Evi2', realm: 'Area 52' })).linked, false);
 });
 
-test('a manual add by an officer takes an auto link; a manual link elsewhere is refused', async () => {
+test('a manual add by an officer takes an auto link and drops the old guid; a manual link elsewhere is refused', async () => {
   const { members, audits, changes } = await make();
   await members.reportCharacter(me(A), { guid: G1, name: 'Evi', realm: 'Area 52' });
   changes.length = 0;
   const moved = await members.setCharacters(me(C), B, { add: [{ name: 'EVI', realm: 'area 52' }] });
-  assert.deepEqual(moved.characters.map((c) => [c.key, c.source, c.guid]), [['evi-area52', 'manual', G1]]);
+  assert.deepEqual(moved.characters.map((c) => [c.key, c.source, c.guid]), [['evi-area52', 'manual', null]]);
   assert.equal(members.charactersOf(A).length, 0);
   assert.deepEqual(audits.map((a) => a.action).sort(), ['characters.add', 'characters.remove']);
   assert.deepEqual([...new Set(changes.map((c) => c.discordId))].sort(), [A, B]);
+  // The real owner can now attach their own guid on the next report.
+  const attached = await members.reportCharacter(me(B), { guid: G2, name: 'Evi', realm: 'Area 52' });
+  assert.deepEqual([attached.linked, attached.character.source, attached.character.guid], [true, 'manual', G2]);
   await assert.rejects(
     members.setCharacters(me(C), A, { add: [{ name: 'Evi', realm: 'Area 52' }] }),
     /already linked to Ben by hand/,
   );
   assert.equal(members.charactersOf(B).length, 1, 'a refused change left both lists alone');
   assert.equal(members.charactersOf(A).length, 0);
-  // An auto entry on the same person becomes manual.
-  await members.reportCharacter(me(A), { guid: G2, name: 'Eve', realm: 'Area 52' });
+  // An auto entry on the same person becomes manual and keeps its own guid.
+  await members.reportCharacter(me(A), { guid: G1, name: 'Eve', realm: 'Area 52' });
   const up = await members.setCharacters(me(C), A, { add: [{ name: 'Eve', realm: 'Area 52' }] });
   assert.equal(up.characters[0].source, 'manual');
-  assert.equal(up.characters[0].guid, G2);
+  assert.equal(up.characters[0].guid, G1);
   // Remove by key, case-insensitively; an unknown key is ignored.
   const gone = await members.setCharacters(me(C), A, { remove: ['EVE-Area52', 'nobody-nowhere'] });
   assert.deepEqual(gone.characters, []);

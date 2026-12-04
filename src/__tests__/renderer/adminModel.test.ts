@@ -527,6 +527,21 @@ describe('describeAudit', () => {
         names,
       ),
     ).toBe('Evi unlinked Alt-Area 52 from Puzzlebox (moved to Evi)');
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '2',
+          byName: 'Puzzlebox',
+          action: 'characters.refused',
+          target: '2',
+          detail: { key: 'alt-area52', holder: '1', reason: 'claimed' },
+        },
+        names,
+      ),
+    ).toBe(
+      "Puzzlebox's app tried to claim Alt-Area 52 (already linked to Evi)",
+    );
   });
   test('plan edits, unknown people and unknown actions', () => {
     expect(
