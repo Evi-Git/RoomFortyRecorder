@@ -16,7 +16,7 @@ Code: `guild-cloud-server/roster.mjs` (documents and routes),
 A whole-entry `set` needs every field and no others; a field `set` checks that field; nothing can
 be `del`eted but whole players, whole characters and `gearFloor`; there is no `inc`.
 Control characters are refused. A field of an entry that is not there is refused (no half entries).
-A character must belong to a player on the roster; a player with characters is removed after them.
+A character must belong to a player on the roster; the same `characterKey(name, realm)` can't be on two cards or twice on one ("<Name>-<Realm> is already on <Player>'s card", for officers too); a non-officer can have at most 8 characters on their card; a player with characters is removed after them.
 One main per player is kept by the app, not the server.
 
 Access: `rosterEdit` (officers) everything. `rosterView` only: add **one** card for themselves
@@ -45,7 +45,7 @@ Sources, each cached/kept per character:
 | Raider.io | M+ rating, the newest raid's progress, keys this week | nothing |
 | Our own pulls | bosses killed this raid week (kills only, no resets, `weekOf`), gear in the newest pull the character was in (fallback), Great Vault estimate | pulls analysed after this version carry full gear; older ones only say which enchant slots were bare |
 
-Great Vault estimate: raid 2/4/6 distinct bosses killed in our pulls this week = 1/2/3 slots;
+Great Vault estimate: raid 2/4/6 distinct bosses (a boss killed on two difficulties counts once) killed in our pulls this week = 1/2/3 slots;
 dungeons 1/4/8 keys this week (Raider.io) = 1/2/3 slots. It is an estimate: kills in other groups
 do not count.
 
@@ -64,6 +64,14 @@ and a character added to the roster is looked up within about 20 seconds.
 
 `GET /roster/characters` (rosterView): characters seen in the newest 40 pull reports, plus linked
 characters never seen (`lastSeenAt: 0`), at most 200.
+
+Details of the report's fields:
+- `tier` is the number of tier pieces from the armory, or `null` when only log data exists (the log has no set information).
+- `sources.raiderio` is `pending` until the first refresh has run; `armory` is `off` without Blizzard keys.
+- A realm that can't make a safe slug (`[a-z0-9-]`, 1-40) is never put in a URL: the character shows "That realm name can't be looked up".
+- A refresh pressed while another runs answers `{ queued: 0, running: true, nextRefreshAt }` and starts no lockout.
+- Only a full-roster refresh restarts the 4-hour background timer. Characters added to the roster are looked up after a short delay (after the running refresh if there is one), at most 20 per 10 minutes.
+- The server's shutdown flush (`POST /internal/flush`) waits for `profiles.json` to be saved.
 
 ## Not possible without an in-game addon
 Real Great Vault items, Crests, Sparks, saved bosses from other groups.
