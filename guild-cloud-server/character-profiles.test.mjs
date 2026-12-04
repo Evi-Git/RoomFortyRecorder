@@ -15,6 +15,8 @@ test('realmSlug', () => {
     'Area 52': 'area-52', Area52: 'area-52', "Zul'jin": 'zuljin', 'Twisting Nether': 'twisting-nether', TwistingNether: 'twisting-nether',
     'Azjol-Nerub': 'azjol-nerub', "Lightning'sBlade": 'lightnings-blade', "Kel'Thuzad": 'kelthuzad', KelThuzad: 'kelthuzad', Illidan: 'illidan', MoonGuard: 'moon-guard',
     "Lightning's Blade": 'lightnings-blade', '  Stormrage ': 'stormrage', '': '',
+    'Altar of Storms': 'altar-of-storms', AltarOfStorms: 'altar-of-storms', altarofstorms: 'altar-of-storms',
+    "Al'Akir": 'alakir', "Ahn'Qiraj": 'ahnqiraj', 'Pozzo dell\'Eternità': 'pozzo-delleternita', 'Confrérie du Thorium': 'confrerie-du-thorium', 'Festung der Stürme': 'festung-der-sturme',
   };
   for (const [input, want] of Object.entries(cases)) assert.equal(realmSlug(input), want, input);
 });
@@ -151,6 +153,7 @@ test('a refresh: armory + raider.io answers become the report; at most 3 request
   // saved: a new service reads it
   const again = createCharacterProfiles({ storage: p.file.replace(/\/roster\/profiles\.json$/, ''), env: {}, fetchImpl: async () => { throw new Error('no network'); }, log: () => {}, warn: () => {} });
   assert.equal((await again.report(list)).characters[0].ilvl, 701);
+  await again.close();
   await p.close();
 });
 
@@ -207,6 +210,8 @@ test('raider.io unreachable: source error, old data kept', async () => {
   assert.equal(rep.characters[0].mplus.rating, 2000);
   assert.deepEqual(rep.characters[0].errors, ["Couldn't reach Raider.io"]);
   assert.ok(bad.log.length >= 3); // retried
+  await second.close();
+  await p.close();
 });
 
 test('refresh limits: whole roster once per 5 minutes, one character once a minute, one at a time', async () => {
@@ -341,19 +346,25 @@ test('lock-out rules: running refresh, full-refresh time, and characters added m
   await p.close();
 });
 
-test('only a full refresh gates the background one; lookups for new characters are rate limited', async () => {
-  const t = 9_000_000;
+test('lookups for new characters are rate limited, and the overflow is looked up when the window moves on (fake clock)', async () => {
+  let t = 9_000_000;
   const net = fakeNet();
-  const list = chars('A1', 'A2', 'A3', 'A4', 'A5');
-  const { p } = make(net, { now: () => t, rosterChars: async () => list, limits: { addedDelayMs: 1, lookupsPer10Min: 2 } });
-  await p.refreshNow(chars('A1'), { full: false }); // a small one
+  const list = chars('Aaa', 'Abb', 'Acc', 'Add', 'Aee');
+  const { p } = make(net, { now: () => t, rosterChars: async () => list, limits: { addedDelayMs: 1, lookupsPer10Min: 2, lookupWindowMs: 1000, followUpPadMs: 5 } });
+  await p.refreshNow(chars('Aaa'), { full: false }); // a small one
   assert.equal((await p.report(list)).updatedAt, t);
+  const done = async () => (await p.report(list)).characters.filter((c) => c.sources.raiderio).length;
   p.rosterChanged();
-  await new Promise((r) => setTimeout(r, 80));
-  const looked = new Set(net.log.filter((l) => l.startsWith('raider.io')).length ? ['x'] : []);
-  assert.ok(looked.size >= 0);
-  const done = (await p.report(list)).characters.filter((c) => c.sources.raiderio).length;
-  assert.equal(done, 3); // A1 (the small refresh) + 2 new ones; the rest wait for the window
+  for (let i = 0; i < 100 && (await done()) < 3; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await done(), 3); // Aaa (the small refresh) + 2 new ones; the rest wait for the window
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(await done(), 3, 'no quota left in this window');
+  // the window moves on: the follow-up (scheduled although the first batch started with no lookups) takes the next two
+  for (let i = 0; i < 200 && (await done()) < 5; i += 1) {
+    t += 1500;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.equal(await done(), 5);
   await p.close();
 });
 
@@ -385,4 +396,236 @@ test('the 4-hour background refresh is gated by the last FULL refresh', async ()
   for (let i = 0; i < 100 && net.log.length < before + 8; i += 1) await new Promise((r) => setTimeout(r, 10));
   assert.ok(net.log.length >= before + 8, 'the whole roster was refreshed');
   await p.close();
+});
+
+// ---- Hardening (review of PR 241) -------------------------------------------------
+
+const storageOf = (p) => p.file.replace(/\/roster\/profiles\.json$/, '');
+const one = (name, realm, key = `${name.toLowerCase()}-${String(realm).toLowerCase().replace(/\s/g, '')}`) => ({ key, name, realm, class: '', spec: 0 });
+
+test('a character called __proto__ never reaches Object.prototype', async () => {
+  for (const realm of ['', 'Area 52']) {
+    const net = fakeNet();
+    const { p } = make(net);
+    const evil = [one('__proto__', realm, '__proto__'), one('constructor', realm, 'constructor'), one('Evi', realm || 'Area 52')];
+    await p.refreshNow(evil);
+    const rep = await p.report(evil);
+    assert.equal(({}).armory, undefined);
+    assert.equal(({}).raiderio, undefined);
+    assert.equal(Object.prototype.armory, undefined);
+    assert.equal(rep.characters.length, 3);
+    assert.equal(rep.characters[2].ilvl, 701);
+    assert.ok(net.log.every((l) => !l.includes('proto')), net.log.join());
+    assert.equal(await p.flush(), true); // and the file still saves
+    const saved = JSON.parse(fs.readFileSync(p.file, 'utf8'));
+    assert.deepEqual(Object.keys(saved.chars), ['evi-area52']);
+    await p.close();
+  }
+});
+
+test('a profiles.json with a __proto__ key does not pollute and is dropped', async () => {
+  const storage = tmp();
+  fs.mkdirSync(path.join(storage, 'roster'));
+  fs.writeFileSync(
+    path.join(storage, 'roster', 'profiles.json'),
+    '{"v":1,"updatedAt":5,"chars":{"__proto__":{"armory":{"error":"x"},"polluted":true},"constructor":{"armory":{}},"evi-area52":{"armory":{"at":1,"data":null},"raiderio":"nope"},"bad":7}}',
+  );
+  const p = createCharacterProfiles({ storage, env: {}, fetchImpl: async () => { throw new Error('no network'); }, log: () => {}, warn: () => {} });
+  const list = chars('Evi');
+  const rep = await p.report(list);
+  assert.equal(({}).polluted, undefined);
+  assert.equal(({}).armory, undefined);
+  assert.equal(rep.updatedAt, 5);
+  assert.equal(rep.characters[0].sources.armory, 1);
+  assert.equal(rep.characters[0].sources.raiderio, null);
+  await p.close();
+});
+
+test('names: trimmed, letters only; ".." and "." never reach a URL; a region outside us/eu/kr/tw falls back to us', async () => {
+  const net = fakeNet();
+  const { p, warns } = make(net, { env: { ...KEYS, GUILD_CLOUD_BLIZZARD_REGION: 'evil.example/x' } });
+  assert.match(warns[0], /REGION must be us, eu, kr or tw/);
+  const list = [one('..', 'Area 52'), one('.', 'Area 52'), one('A/b', 'Area 52'), one('Evi1', 'Area 52'), one('E', 'Area 52'), one('A'.repeat(25), 'Area 52'), one('  Bob  ', 'Area 52', 'bob-area52'), one('Ñandú', 'Area 52')];
+  await p.refreshNow(list);
+  const rep = await p.report(list);
+  for (const i of [0, 1, 2, 3, 4, 5]) assert.deepEqual(rep.characters[i].errors, ["That character name can't be looked up"], list[i].name);
+  assert.equal(rep.characters[6].ilvl, 701); // the trimmed name was looked up
+  assert.equal(rep.characters[7].ilvl, 701);
+  assert.ok(net.log.every((l) => !/\/\.\.?(\/|$)/.test(l)), net.log.join());
+  assert.ok(net.log.filter((l) => l.includes('blizzard.com')).every((l) => l.startsWith('us.api.blizzard.com')));
+  await p.close();
+});
+
+test('log matching uses the trimmed name', async () => {
+  const now = Date.UTC(2026, 11, 3, 20);
+  const desk = { pullsFor: () => [{ id: 'a', encounterId: 1, encounterName: 'One', difficultyId: 16, startedAt: now - 1000, result: 'kill', reset: false }], rosterOf: async () => [{ name: 'Evi' }], prepOf: async () => null, itemInfo: async () => ({}) };
+  const { p } = make(fakeNet(), { env: {}, now: () => now, pullDesk: () => desk });
+  const rep = await p.report([one(' Evi ', 'Area 52', 'evi-area52')]);
+  assert.equal(rep.characters[0].week.length, 1);
+  await p.close();
+});
+
+test('responseMax: an oversized answer (Content-Length or a stream) is one try, not three, and keeps the old data', async () => {
+  const good = fakeNet();
+  const first = make(good, { env: {} });
+  const list = chars('Evi');
+  await first.p.refreshNow(list);
+  await first.p.close();
+  const run = async (makeResponse) => {
+    let calls = 0;
+    let cancelled = false;
+    const fetchImpl = async () => {
+      calls += 1;
+      return makeResponse(() => { cancelled = true; });
+    };
+    const p = createCharacterProfiles({ storage: storageOf(first.p), env: {}, fetchImpl, log: () => {}, warn: () => {}, limits: { retryMs: 0, responseMax: 1000 } });
+    await p.refreshNow(list);
+    const rep = await p.report(list);
+    await p.close();
+    return { calls, cancelled, rep };
+  };
+  // declared too large: not even read
+  let r = await run((cancel) => new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(10)); }, cancel }), { headers: { 'content-length': '5000' } }));
+  assert.equal(r.calls, 1);
+  assert.equal(r.cancelled, true);
+  assert.equal(r.rep.characters[0].mplus.rating, 2000);
+  assert.deepEqual(r.rep.characters[0].errors, ["Couldn't reach Raider.io"]);
+  // no length: the stream is cut off at the cap
+  let sent = 0;
+  r = await run((cancel) => new Response(new ReadableStream({ pull(c) { sent += 400; c.enqueue(new Uint8Array(400)); }, cancel })));
+  assert.equal(r.calls, 1);
+  assert.equal(r.cancelled, true);
+  assert.ok(sent <= 400 * 6, `read ${sent} bytes`);
+});
+
+test('429 is retried (and its body released); a non-JSON 200 keeps old armory data instead of "not found"', async () => {
+  const good = fakeNet();
+  const first = make(good);
+  const list = chars('Evi');
+  await first.p.refreshNow(list);
+  await first.p.close();
+  let rate = 0;
+  let cancelled = 0;
+  const html = fakeNet();
+  const fetchImpl = async (url) => {
+    const u = new URL(String(url));
+    if (u.hostname === 'oauth.battle.net') return reply({ access_token: 't', expires_in: 3600 });
+    if (u.hostname === 'raider.io') {
+      rate += 1;
+      if (rate === 1) return new Response(new ReadableStream({ cancel() { cancelled += 1; } }), { status: 429 });
+      return reply({ mythic_plus_scores_by_season: [{ scores: { all: 2500 } }] });
+    }
+    return new Response('<html>Maintenance</html>', { status: 200 });
+  };
+  const p = createCharacterProfiles({ storage: storageOf(first.p), env: KEYS, fetchImpl, log: () => {}, warn: () => {}, limits: { retryMs: 0 } });
+  await p.refreshNow(list);
+  const rep = await p.report(list);
+  assert.equal(rate, 2);
+  assert.equal(cancelled, 1);
+  assert.equal(rep.characters[0].ilvl, 701, 'old armory data kept');
+  assert.equal(rep.characters[0].mplus.rating, 2500);
+  assert.deepEqual(rep.characters[0].errors, ["Couldn't reach the armory"]);
+  assert.equal(html.log.length, 0);
+  await p.close();
+});
+
+test('sign-in: transient 503 is retried; 401 is fatal and not retried; a refresh with no armory attempt keeps the source state', async () => {
+  let signIns = 0;
+  const net = fakeNet();
+  const flaky = async (url, init) => {
+    if (new URL(String(url)).hostname === 'oauth.battle.net') {
+      signIns += 1;
+      return signIns < 3 ? reply({}, 503) : reply({ access_token: 't', expires_in: 3600 });
+    }
+    return net.fetchImpl(url, init);
+  };
+  const a = make({ fetchImpl: flaky });
+  const list = chars('Evi');
+  await a.p.refreshNow(list);
+  assert.equal(signIns, 3);
+  assert.equal((await a.p.report(list)).characters[0].ilvl, 701);
+  await a.p.close();
+
+  let refused = 0;
+  const denied = async (url, init) => {
+    if (new URL(String(url)).hostname === 'oauth.battle.net') {
+      refused += 1;
+      return reply({}, 401);
+    }
+    return net.fetchImpl(url, init);
+  };
+  const b = make({ fetchImpl: denied });
+  await b.p.refreshNow(list);
+  assert.equal(refused, 1);
+  assert.equal((await b.p.report(list)).sources.armory, 'error');
+  // nothing for the armory to do (a character that can't be looked up): the error state stays
+  await b.p.refreshNow([one('..', 'Area 52')]);
+  assert.equal((await b.p.report(list)).sources.armory, 'error');
+  await b.p.close();
+});
+
+test('close() aborts hanging requests and the refresh is not stamped as a full one', async () => {
+  let aborted = 0;
+  const fetchImpl = (url, init) =>
+    new Promise((resolve, reject) => {
+      if (new URL(String(url)).hostname === 'oauth.battle.net') return resolve(reply({ access_token: 't', expires_in: 3600 }));
+      init.signal.addEventListener('abort', () => {
+        aborted += 1;
+        reject(new Error('aborted'));
+      });
+      return undefined;
+    });
+  const { p } = make({ fetchImpl }, { limits: { requestMs: 60_000, retries: 2 } });
+  const list = chars('Evi', 'Bob');
+  const done = p.refreshNow(list, { full: true });
+  await new Promise((r) => setTimeout(r, 30));
+  const started = Date.now();
+  await p.close();
+  await done;
+  assert.ok(Date.now() - started < 1000, 'close did not wait for the 60 s timeout');
+  assert.ok(aborted >= 1);
+  assert.equal(JSON.parse(fs.readFileSync(p.file, 'utf8')).lastFullAt, null);
+});
+
+test('a retry sleep is cut short by close()', async () => {
+  const { p } = make({ fetchImpl: async (url) => (new URL(String(url)).hostname === 'oauth.battle.net' ? reply({ access_token: 't' }) : reply({}, 500)) }, { env: {}, limits: { retryMs: 60_000 } });
+  const done = p.refreshNow(chars('Evi'));
+  await new Promise((r) => setTimeout(r, 30));
+  const started = Date.now();
+  await p.close();
+  await done;
+  assert.ok(Date.now() - started < 1000);
+});
+
+test('keys: [] does nothing; a keyed refresh also waits out a whole-roster refresh', async () => {
+  let t = 3_000_000;
+  const net = fakeNet();
+  const { p } = make(net, { now: () => t });
+  const list = chars('Evi', 'Bob');
+  assert.deepEqual(await p.refresh(list, []), { ok: true, queued: 0, nextRefreshAt: null });
+  assert.equal(net.log.length, 0);
+  assert.equal((await p.refresh(list, null)).ok, true);
+  await p.refreshNow([]);
+  t += 30_000;
+  const r = await p.refresh(list, ['evi-area52']);
+  assert.equal(r.status, 429);
+  assert.match(r.message, /Try again in 30 seconds/);
+  t += 30_000;
+  assert.equal((await p.refresh(list, ['evi-area52'])).ok, true);
+  await p.close();
+});
+
+test('flush() is false when the last save failed, true again after a good one', async () => {
+  const blocker = path.join(tmp(), 'file');
+  fs.writeFileSync(blocker, 'x'); // storage is a file: roster/ can't be created in it
+  const warns = [];
+  const p = createCharacterProfiles({ storage: blocker, env: {}, fetchImpl: fakeNet().fetchImpl, log: () => {}, warn: (...m) => warns.push(m.join(' ')), limits: { retryMs: 0 } });
+  await p.refreshNow(chars('Evi'));
+  assert.equal(await p.flush(), false);
+  assert.ok(warns.some((w) => w.includes('Could not save profiles.json')));
+  await p.close();
+  const ok = make(fakeNet(), { env: {} });
+  await ok.p.refreshNow(chars('Evi'));
+  assert.equal(await ok.p.flush(), true);
+  await ok.p.close();
 });
