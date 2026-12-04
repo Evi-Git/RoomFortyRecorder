@@ -219,9 +219,9 @@ export const SUMMARY: (c: ColumnContext) => Column[] = (c) => [
     label: 'Tier',
     name: 'tier pieces',
     align: 'center',
-    sort: (r) => (r.report?.gear.length ? r.report.tier : null),
+    sort: (r) => (r.report?.gear.length ? (r.report.tier ?? null) : null),
     render: (row) =>
-      row.report?.gear.length ? (
+      row.report?.gear.length && row.report.tier !== null ? (
         <Chip
           tone={
             row.report.tier >= 4

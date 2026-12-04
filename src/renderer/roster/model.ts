@@ -371,7 +371,8 @@ export type CharacterReport = {
   ilvl: number | null;
   gear: GearItem[];
   /** Tier pieces equipped (0–5). */
-  tier: number;
+  /** Tier pieces equipped (0–5), null when unknown (gear from logs only). */
+  tier: number | null;
   missing: { enchants: SlotKey[]; sockets: number };
   mplus: {
     rating: number;
@@ -404,7 +405,7 @@ export type CharacterReport = {
   errors: string[];
 };
 
-export type SourceState = 'ok' | 'off' | 'error';
+export type SourceState = 'ok' | 'off' | 'error' | 'pending';
 
 export type RosterReport = {
   /** When the last refresh finished (epoch ms), null before the first. */

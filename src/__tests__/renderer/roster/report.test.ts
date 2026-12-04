@@ -244,6 +244,12 @@ describe('needs attention', () => {
     expect(label(1)).toBe('No tier bonus');
     expect(label(3)).toBe('No 4-piece bonus');
     expect(label(4)).toBeUndefined();
+    // unknown tier (gear from logs only): never flagged
+    expect(
+      attentionFlags(row(rep({ gear, tier: null })), opts).some(
+        (f) => f.id === 'tier',
+      ),
+    ).toBe(false);
   });
   it('clean character has no flags', () => {
     expect(ids(rep({}))).toEqual([]);
@@ -262,12 +268,12 @@ describe('time and misc', () => {
     expect(freshness(NOW - 72 * H, NOW).tone).toBe('stale');
   });
   it('gear tone shows a forgotten slot', () => {
-    expect(gearTone(715, 715)).toBe('ok');
-    expect(gearTone(700, 715)).toBe('low');
-    expect(gearTone(695, 715)).toBe('bad');
-    expect(gearTone(640, 715)).toBe('worst');
-    expect(gearTone(null, 715)).toBe('empty');
-    expect(gearTone(640, null)).toBe('ok');
+    expect(gearTone(284, 285)).toBe('ok');
+    expect(gearTone(279, 285)).toBe('low');
+    expect(gearTone(274, 285)).toBe('bad');
+    expect(gearTone(250, 285)).toBe('worst');
+    expect(gearTone(null, 285)).toBe('empty');
+    expect(gearTone(250, null)).toBe('ok');
   });
   it('mplus tiers', () => {
     expect([0, 500, 1500, 2000, 2800].map(mplusTier)).toEqual([0, 1, 2, 3, 4]);

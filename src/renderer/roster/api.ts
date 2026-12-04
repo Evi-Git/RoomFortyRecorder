@@ -32,7 +32,7 @@ export const getRosterReport = () =>
  * 429 = too soon (the answer's error says when).
  */
 export const refreshRoster = (keys?: string[]) =>
-  call<{ queued: number; nextRefreshAt: number | null }>({
+  call<{ queued: number; running?: boolean; nextRefreshAt: number | null }>({
     action: 'rosterRefresh',
     keys,
   });

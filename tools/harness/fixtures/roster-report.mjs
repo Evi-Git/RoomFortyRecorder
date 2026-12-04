@@ -47,6 +47,8 @@ const CHARS = [
   ['Lobedruid', 'TwistingNether', 'DRUID', 105, 702, 2, 1300, {}],
 ];
 
+// Midnight item levels (~265-295): the old made-up values (~690-730) squeezed onto that scale.
+const scale = (v) => (v ? Math.round(280 + (v - 701) * 0.45) : 0);
 const characterKey = (name, realm) => `${name.toLowerCase()}-${realm.toLowerCase().replace(/[\s'’`]/g, '')}`;
 
 const rng = (seed) => {
@@ -58,7 +60,8 @@ const rng = (seed) => {
 };
 
 export const rosterReportFixture = ({ armory = 'ok', raiderio = 'ok', now = Date.now() } = {}) => {
-  const characters = CHARS.map(([name, realm, cls, spec, base, tier, rating, q], index) => {
+  const characters = CHARS.map(([name, realm, cls, spec, oldBase, tier, rating, q], index) => {
+    const base = scale(oldBase);
     const rand = rng(index * 7919 + 13);
     const key = characterKey(name, realm);
     const fetched = now - (q.stale ? q.stale * 24 * HOUR : (1 + Math.floor(rand() * 3)) * HOUR);
@@ -73,7 +76,7 @@ export const rosterReportFixture = ({ armory = 'ok', raiderio = 'ok', now = Date
     const heroic = BOSSES.slice(0, 2 + Math.floor(rand() * 3)).map(([encounterId, bn]) => ({ encounterId, name: bn, difficultyId: 15 }));
     const killed = [...week, ...(index % 3 === 0 ? heroic : [])];
     if (q.logOnly) {
-      return { ...empty, week: killed };
+      return { ...empty, week: killed, tier: null };
     }
     let tiered = 0;
     const gear = [];
@@ -81,8 +84,8 @@ export const rosterReportFixture = ({ armory = 'ok', raiderio = 'ok', now = Date
       if (slot === 'OFF_HAND' && TWO_HAND.has(spec)) continue;
       const isTier = TIER.has(slot) && tiered < tier;
       if (isTier) tiered += 1;
-      let ilvl = base + Math.round((rand() - 0.5) * 12);
-      if (q.forgot === slot) ilvl = base - 62;
+      let ilvl = base + Math.round((rand() - 0.5) * 6);
+      if (q.forgot === slot) ilvl = base - 30;
       if (armory === 'off') continue;
       const missingEnchant = (q.enchants ?? []).includes(slot);
       const sockets = SOCKETS[slot] ?? 0;

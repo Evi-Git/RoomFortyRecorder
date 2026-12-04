@@ -154,7 +154,9 @@ const ReportTab = () => {
     setNote(null);
     const answer = await refreshRoster(keys);
     setRefreshing(null);
-    if (answer.ok) {
+    if (answer.ok && answer.data.running && answer.data.queued === 0) {
+      setNote({ text: 'A refresh is already running.', bad: false });
+    } else if (answer.ok) {
       setNote({
         text: `Refresh queued for ${answer.data.queued} character${answer.data.queued === 1 ? '' : 's'}.`,
         bad: false,
