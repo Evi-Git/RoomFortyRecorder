@@ -13,10 +13,6 @@
 //   - rosterEdit (officers): everything.
 //   - rosterView: their own card only: add a card for themselves when they
 //     have none, its note, and the characters on it.
-//
-// FOUNDATION: the doc types below check paths, ids and access. The `server`
-// worker hardens value validation (every field, limits) and builds the
-// report, refresh and characters routes (character-profiles.mjs).
 
 import { weekOf } from './plans.mjs';
 import { characterKey } from './members.mjs';
@@ -32,6 +28,9 @@ const DAY = 86400000;
 const MAX_WEEKS_AHEAD = 4;
 
 const PLAYER_ID = /^p[a-z0-9]{6,20}$/;
+// 'prototype' fits the pattern but is never a real id, and no seat op could address it.
+const RESERVED_IDS = new Set(['prototype', 'constructor', '__proto__']);
+const playerIdOk = (id) => typeof id === 'string' && PLAYER_ID.test(id) && !RESERVED_IDS.has(id);
 const CHAR_ID = /^h[a-z0-9]{6,20}$/;
 const ENCOUNTER_ID = /^[1-9][0-9]{0,7}$/;
 const SETUP_ID = /^(14|15|16|17)-([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
@@ -61,6 +60,8 @@ const STATUSES = ['main', 'alt', 'inactive'];
 const LOCKS = ['in', 'out'];
 
 const str = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max && !CONTROL.test(v);
+/** A name: not blank once trimmed. `exact` also refuses leading/trailing spaces. */
+const nameStr = (v, max, exact = false) => str(v, 1, max) && v.trim().length > 0 && (!exact || v === v.trim());
 const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const finite = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e9;
 const countOf = (v) => (isPlain(v) ? Object.keys(v).length : 0);
@@ -69,6 +70,8 @@ const MSG = {
   notRoster: "That isn't part of the roster",
   notSetup: "That isn't part of a setup",
   name: 'A name must be 1 to 24 characters',
+  charName: 'A character name must be 1 to 24 characters, with no spaces at the ends',
+  discordTaken: 'That member already has a roster card',
   role: 'A role must be tank, healer, melee or ranged',
   discordId: 'That is not a member id',
   note: 'A note can be at most 120 characters',
@@ -91,22 +94,22 @@ const MSG = {
 
 // field -> [validator for a `set` value, message]
 const PLAYER_FIELDS = {
-  name: [(v) => str(v, 1, 24), MSG.name],
+  name: [(v) => nameStr(v, 24), MSG.name],
   role: [(v) => ROLES.includes(v), MSG.role],
   discordId: [(v) => v === null || (typeof v === 'string' && DISCORD_ID.test(v)), MSG.discordId],
   note: [(v) => str(v, 0, 120), MSG.note],
   order: [finite, MSG.order],
 };
 const CHAR_FIELDS = {
-  player: [(v) => typeof v === 'string' && PLAYER_ID.test(v), MSG.player],
-  name: [(v) => str(v, 1, 24), MSG.name],
+  player: [(v) => playerIdOk(v), MSG.player],
+  name: [(v) => nameStr(v, 24, true), MSG.charName],
   realm: [(v) => str(v, 0, 40), MSG.realm],
   class: [(v) => typeof v === 'string' && CLASS_TOKEN.test(v), MSG.class],
   spec: [(v) => int(v, 0, 99999), MSG.spec],
   status: [(v) => STATUSES.includes(v), MSG.status],
 };
 const BOSS_FIELDS = {
-  name: [(v) => str(v, 1, 60), MSG.bossName],
+  name: [(v) => nameStr(v, 60), MSG.bossName],
   order: [finite, MSG.order],
   off: [(v) => typeof v === 'boolean', MSG.bool],
 };
@@ -164,7 +167,7 @@ const HAS_CHARS = "Remove that player's characters first";
 /** Paths the roster type knows (values are checked by `validateRosterOp`). */
 const rosterPathOk = (path) => {
   const [section, id] = path;
-  if (section === 'players') return path.length >= 2 && path.length <= 3 && PLAYER_ID.test(id);
+  if (section === 'players') return path.length >= 2 && path.length <= 3 && playerIdOk(id);
   if (section === 'chars') return path.length >= 2 && path.length <= 3 && CHAR_ID.test(id);
   if (section === 'settings') return path.length === 2 && id === 'gearFloor';
   return false;
@@ -206,8 +209,15 @@ export const authorizeRosterOp = async (person, op, doc, ctx) => {
     if (!whole && op.op !== 'del' && existing === undefined) return NO_PLAYER;
     if (whole && op.op === 'set' && existing === undefined && countOf(data.players) + 1 > LIMITS.players) return FULL;
     // A card with characters on it is removed after them (removePlayer sends them first).
-    if (whole && op.op === 'del' && existing !== undefined) {
+    if (officer && whole && op.op === 'del' && existing !== undefined) {
       if (Object.values(isPlain(data.chars) ? data.chars : {}).some((c) => isPlain(c) && c.player === id)) return HAS_CHARS;
+    }
+    // One card per member: an officer can't put a member id on two cards (a raider's own card is covered below).
+    const nextId = whole && op.op === 'set' ? op.value.discordId : field === 'discordId' && op.op === 'set' ? op.value : null;
+    if (officer && typeof nextId === 'string') {
+      for (const [otherId, other] of Object.entries(isPlain(data.players) ? data.players : {})) {
+        if (otherId !== id && isPlain(other) && other.discordId === nextId) return MSG.discordTaken;
+      }
     }
     if (officer) return true;
     // A card for myself, when I have none.
@@ -267,7 +277,7 @@ const setupPathOk = (path) => {
   if (section === 'seats') {
     if (!ENCOUNTER_ID.test(enc ?? '')) return false;
     if (path.length === 2) return true; // a whole boss's seats (del, or set to clear / carry forward)
-    return path.length >= 3 && path.length <= 4 && PLAYER_ID.test(pid);
+    return path.length >= 3 && path.length <= 4 && playerIdOk(pid);
   }
   return false;
 };
@@ -285,7 +295,7 @@ export const validateSetupOp = (op) => {
     if (!isPlain(op.value)) return MSG.shape;
     if (Object.keys(op.value).length > LIMITS.seatsPerBoss) return MSG.seats;
     for (const [pid, seat] of Object.entries(op.value)) {
-      if (!PLAYER_ID.test(pid)) return MSG.shape;
+      if (!playerIdOk(pid)) return MSG.shape;
       const problem = checkEntry(SEAT_FIELDS, SEAT_DEF.required, seat);
       if (problem !== true) return problem;
     }
@@ -325,7 +335,9 @@ export const authorizeSetupOp = async (person, op, doc, ctx) => {
   }
   const boss = own(data.seats, enc);
   // A boss's seats appearing: at most as many bosses as a setup holds.
-  if (boss === undefined && op.op !== 'del' && countOf(data.seats) + 1 > LIMITS.bosses) return SETUP_FULL;
+  // Empty seat maps (left behind by an undo) don't count.
+  const filled = isPlain(data.seats) ? Object.values(data.seats).filter((s) => countOf(s) > 0).length : 0;
+  if (countOf(boss) === 0 && op.op !== 'del' && filled + 1 > LIMITS.bosses) return SETUP_FULL;
   if (op.path.length >= 3) {
     const seat = own(boss, pid);
     if (op.path.length === 4 && op.op !== 'del' && seat === undefined) return NO_SEAT;
@@ -351,6 +363,7 @@ export const registerRosterTypes = (collab) => {
 // ---- Routes -----------------------------------------------------------------------
 
 const SEEN_REPORTS = 40; // newest pulls read for GET /characters
+const SEEN_SCAN = 400; // pulls looked at, whether or not their report exists
 const SEEN_MAX = 200;
 const lower = (v) => String(v ?? '').trim().toLowerCase();
 
@@ -395,8 +408,10 @@ export const createRoster = ({ collab, pullDesk = () => null, members = null, hu
     const byName = new Map();
     const pulls = (desk?.pullsFor?.() ?? []).filter((p) => !p.reset).sort((a, b) => b.startedAt - a.startedAt);
     let read = 0;
+    let scanned = 0;
     for (const p of pulls) {
-      if (read >= SEEN_REPORTS) break;
+      if (read >= SEEN_REPORTS || scanned >= SEEN_SCAN) break;
+      scanned += 1;
       // eslint-disable-next-line no-await-in-loop
       const list = await desk.rosterOf?.(p.id);
       if (!list) continue;
@@ -443,14 +458,21 @@ export const createRoster = ({ collab, pullDesk = () => null, members = null, hu
     }
     if (first === 'refresh' && req.method === 'POST') {
       if (!profiles) return fail(res, 503, 'The roster report is not available');
-      const body = (await readBody(req, 4096)) ?? {};
+      let body;
+      try {
+        body = (await readBody(req, 32 * 1024)) ?? {};
+      } catch (error) {
+        return /too large/i.test(error?.message || '') ? fail(res, 413, 'Request body too large') : fail(res, 400, 'Invalid JSON');
+      }
+      if (!isPlain(body)) return fail(res, 400, 'Expected a JSON object');
       const keys = body.keys;
-      if (keys !== undefined && (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string' || k.length > 100))) {
+      if (keys !== undefined && (!Array.isArray(keys) || keys.length > LIMITS.chars || keys.some((k) => typeof k !== 'string' || k.length > 100))) {
         return fail(res, 400, 'keys must be a list of character keys');
       }
+      if (Array.isArray(keys) && keys.length === 0) return json(res, 200, { queued: 0, nextRefreshAt: null });
       const result = await profiles.refresh(await rosterChars(), keys);
       if (!result.ok) return json(res, result.status, { error: result.message, nextRefreshAt: result.nextRefreshAt ?? null });
-      return json(res, 200, { queued: result.queued, nextRefreshAt: result.nextRefreshAt });
+      return json(res, 200, { queued: result.queued, nextRefreshAt: result.nextRefreshAt, ...(result.running ? { running: true } : {}) });
     }
     if (first === 'characters' && req.method === 'GET') return json(res, 200, { characters: await seen() });
     return fail(res, 404, 'Unknown API route');

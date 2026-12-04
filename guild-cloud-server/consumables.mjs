@@ -78,14 +78,15 @@ export const rawPrep = (args) => {
   // Every equipped item, compact, for the roster's team report: [COMBATANT_INFO
   // slot index, item id, item level, permanent enchant id, gems held].
   const items = [];
-  gear.forEach((_, index) => {
+  // WoW has gear slots 0..18; never store more than 20 whatever the log says.
+  for (let index = 0; index < Math.min(gear.length, 20); index += 1) {
     const it = item(index);
-    if (!it) return;
+    if (!it) continue;
     const list = Array.isArray(it[4]) ? it[4] : [];
     let held = 0;
     for (let i = 0; i < list.length; i += 2) if (num(list[i])) held += 1;
     items.push([index, num(it[0]), num(it[1]), Array.isArray(it[2]) ? num(it[2][0]) : 0, held]);
-  });
+  }
   return { auras, enchants, gems, weaponOil, gear: items };
 };
 

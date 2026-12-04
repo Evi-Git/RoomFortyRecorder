@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
-import { createPermissions, deriveV2, capabilities, EVERYONE, IMPLIES, unmatchedRoleWarnings } from './permissions.mjs';
+import { createPermissions, upgradeModel, deriveV2, capabilities, EVERYONE, IMPLIES, unmatchedRoleWarnings } from './permissions.mjs';
 import { createMembers } from './members.mjs';
 
 const ROLES = { '1': ['officer'], '2': ['raider'], '3': ['trial'], '9': ['evi', 'officer'] };
@@ -128,6 +128,11 @@ test('Edit Analysis needs See Analysis too (1.9.159), after overrides', async ()
   await members.setOverrides('2', { planView: false, planEditOwn: true, planEditAll: true });
   assert.equal(await perms.can(req('2'), 'planEditOwn'), false);
   assert.equal(await perms.can(req('2'), 'planEditAll'), false);
+  // And so does the roster.
+  await members.setOverrides('2', { rosterView: false, rosterEdit: true });
+  assert.equal(await perms.can(req('2'), 'rosterEdit'), false);
+  await members.setOverrides('2', { rosterView: true });
+  assert.equal(await perms.can(req('2'), 'rosterEdit'), true);
 });
 
 test('overrides: allow beats no grant, deny beats a grant, null removes, the owner is untouched', async () => {
@@ -960,4 +965,17 @@ test('a saved file from before the roster gets rosterView with planView and rost
   assert.equal(await again.canUser('4', 'rosterView'), false);
   assert.equal(await again.canUser('3', 'rosterView'), true);
   assert.equal(await again.canUser('2', 'rosterEdit'), true);
+});
+
+test('upgradeModel applies added capabilities level by level', () => {
+  const caps = [
+    { key: 'a' },
+    { key: 'b', since: 3, upgrade: (g) => g.has('a') },
+    { key: 'c', since: 4, upgrade: (g) => g.has('b') },
+  ];
+  const model = { buckets: [{ id: 'x', grants: ['a'] }, { id: 'y', grants: [] }] };
+  const from2 = upgradeModel(model, caps, 2);
+  assert.deepEqual(from2.buckets.map((b) => b.grants), [['a', 'b', 'c'], []]);
+  const from3 = upgradeModel(model, caps, 3);
+  assert.deepEqual(from3.buckets.map((b) => b.grants), [['a'], []]);
 });
