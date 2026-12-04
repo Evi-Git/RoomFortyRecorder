@@ -150,6 +150,15 @@ describe('suggestions', () => {
       'Brandon',
     ]);
   });
+  it('a seen character without a realm is hidden when that name is on the team', () => {
+    const noRealm = [
+      seen('Mage', '', 'MAGE', 64, 5),
+      seen('Other', '', 'MAGE', 64, 4),
+    ];
+    expect(suggestions(noRealm, team(), '', null).map((s) => s.name)).toEqual([
+      'Other',
+    ]);
+  });
   it('filters by what is typed, accents ignored, prefix first', () => {
     expect(suggestions(list, team(), 'bren', null).map((s) => s.name)).toEqual([
       'Brenda',
@@ -221,6 +230,31 @@ describe('planFromMembers', () => {
     expect(plan.cards[0].role).toBe('ranged');
     expect(plan.skipped).toBe(1);
     expect(planCharCount(plan)).toBe(3);
+  });
+  it('says which card a linked character is on and leaves it out', () => {
+    const data = team();
+    data.chars.z = c('p2', 'Zedalt', 'MAGE', 64, 'alt', 'Kazzak');
+    const plan = planFromMembers(members, seenList, data);
+    expect(plan.conflicts).toEqual([{ name: 'Zedalt', player: 'Two' }]);
+    const zed = plan.cards.find((p) => p.name === 'Zed');
+    expect(zed?.chars.map((x) => x.name)).toEqual(['Zed']);
+  });
+  it('a character linked to two members goes to the first card only', () => {
+    const twice = [
+      {
+        discordId: '2000001',
+        userName: 'Aaa',
+        characters: [{ name: 'Shared', realm: 'K' }],
+      },
+      {
+        discordId: '2000002',
+        userName: 'Bbb',
+        characters: [{ name: 'Shared', realm: 'K' }],
+      },
+    ];
+    const plan = planFromMembers(twice, [], EMPTY_ROSTER);
+    expect(plan.cards.map((p) => p.name)).toEqual(['Aaa']);
+    expect(plan.skipped).toBe(1);
   });
   it('skips members who already have a card or whose characters are on the team', () => {
     const data = team();

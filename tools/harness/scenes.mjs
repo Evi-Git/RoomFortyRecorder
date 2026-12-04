@@ -3815,7 +3815,7 @@ const TEAM_SEEN = [
   { name: 'Brandon', realm: 'Kazzak', class: 'PALADIN', specId: 66, lastSeenAt: Date.now() - 4 * 86400e3, pulls: 1, member: null },
 ];
 const TEAM_REPORT = (() => {
-  const levels = [722, 719, 716, 712, 708, 705, 703, 701, 699, 698, 697, 696, 695, 694, 690, 688, 686, 684, 680, 676];
+  const levels = [290, 289, 288, 287, 286, 285, 284, 283, 282, 281, 280, 279, 278, 277, 276, 275, 274, 273, 272, 271];
   return {
     ok: true,
     data: {
@@ -3925,8 +3925,8 @@ scenes.push(
       await t.text('Overview');
       await t.settle(800);
       const under = await t.page.getByTestId('under-count').innerText();
-      // Mains below 700: levels 699..676 for the last 12 raiders minus alts.
-      if (!/^\d+$/.test(under)) throw new Error(`default: under count "${under}"`);
+      // Floor 280: the mains at 279..271 are under it.
+      if (under.trim() !== '9') throw new Error(`default: under count "${under}", expected 9`);
     },
   },
   {
@@ -4135,3 +4135,41 @@ scenes.push(
     },
   },
 );
+
+// --- wave 3: team, fix round (real server) ---
+scenes.push({
+  name: 'roster-team-real-suggestions',
+  shows: 'Add character with the real /roster/characters (no rosterCharacters mock): suggestions come from the server',
+  init: { answers: { 'pullDesk:members': TEAM_ANSWERS['pullDesk:members'], 'pullDesk:rosterReport': TEAM_REPORT } },
+  steps: async (t) => {
+    await clearTeam(t);
+    await seedTeam(t);
+    await teamPrefs(t);
+    await openRoster(t, 'team');
+    await t.page.getByRole('article', { name: 'Zinic' }).getByRole('button', { name: 'Add character' }).click();
+    await t.text('Add a character');
+    await t.settle(1500);
+    const real = await t.ipc({ action: 'rosterCharacters' });
+    const names = (real?.data?.characters ?? []).map((c) => c.name);
+    const shown = await t.page.getByRole('list', { name: 'Characters seen in our pulls' }).getByRole('button').count();
+    if (!names.length) throw new Error(`real suggestions: server answered ${JSON.stringify(real).slice(0, 200)}`);
+    if (!shown && !(await t.page.getByText(/Nobody new has been seen/).count())) throw new Error('real suggestions: dialog shows neither list nor empty line');
+  },
+});
+scenes.push({
+  name: 'roster-team-raider-cap',
+  shows: 'A raider with 8 characters on their card: Add character is disabled with a hint',
+  init: { answers: RAIDER_ANSWERS(HARNESS_DISCORD_ID, [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }]) },
+  steps: async (t) => {
+    await clearTeam(t);
+    await seedTeam(t);
+    await seedRoster(t, Array.from({ length: 6 }, (_, i) => ({
+      op: 'set', path: ['chars', `hcap000${i}`], value: { player: rosterPid(5), name: `Odoalt${i}`, realm: 'TwistingNether', class: 'MONK', spec: 269, status: 'alt' },
+    })));
+    await teamPrefs(t);
+    await openRoster(t, 'team');
+    const btn = t.page.getByRole('article', { name: 'Odonkey' }).getByRole('button', { name: 'Add character' });
+    await btn.waitFor();
+    if (!(await btn.isDisabled())) throw new Error('cap: Add character is enabled at 8');
+  },
+});

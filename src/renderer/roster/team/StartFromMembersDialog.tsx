@@ -72,6 +72,18 @@ const StartFromMembersDialog = ({
                 ` ${plan.skipped} ${plan.skipped === 1 ? 'member is' : 'members are'} left out (no linked characters, or already on the team).`}
               {plan.truncated && ' The team limit cuts the list short.'}
             </p>
+            {plan.conflicts.length > 0 && (
+              <p
+                className="m-0 text-sm text-foreground"
+                data-testid="start-conflicts"
+              >
+                Left out because they are on a card already:{' '}
+                {plan.conflicts
+                  .map((c) => `${c.name} (${c.player}'s card)`)
+                  .join(', ')}
+                .
+              </p>
+            )}
             {plan.cards.length > 0 && (
               <ul
                 aria-label="Cards that would be added"

@@ -216,6 +216,9 @@ describe('order and role', () => {
 });
 
 describe('text fields', () => {
+  it('drops C1 control characters too', () => {
+    expect(cleanText('A\u0080b\u009fc\u007f', 24)).toBe('Abc');
+  });
   it('drops control characters', () => {
     expect(cleanText('Ab\u0000c\n d ', 24)).toBe('Abc d');
   });
@@ -227,5 +230,33 @@ describe('text fields', () => {
     const note = noteOps(team(), 'pa', 'a'.repeat(200));
     expect((note[0] as { value: string }).value).toHaveLength(120);
     expect(noteOps(team(), 'pa', '')).toEqual([]);
+  });
+});
+
+describe('a character on two cards', () => {
+  it('add character refuses one that is on a card already', () => {
+    expect(
+      addCharOps(team(), 'pb', {
+        name: 'alpha',
+        realm: 'DRAENOR',
+        class: '',
+        spec: 0,
+      }),
+    ).toEqual([]);
+  });
+  it('a new card skips characters on another card', () => {
+    const { ops } = newCardOps(team(), {
+      name: 'N',
+      role: 'melee',
+      discordId: null,
+      chars: [
+        { name: 'Alpha', realm: 'Draenor', class: '', spec: 0 },
+        { name: 'Fresh', realm: 'Draenor', class: '', spec: 0 },
+      ],
+    });
+    const names = ops
+      .filter((o) => o.path[0] === 'chars')
+      .map((o) => (o as { value: RosterChar }).value.name);
+    expect(names).toEqual(['Fresh']);
   });
 });
