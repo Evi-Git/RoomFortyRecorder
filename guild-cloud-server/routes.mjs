@@ -36,6 +36,8 @@ export const DENIED = {
   clipChannels: 'Your Discord role cannot edit personal channels',
   charactersManage: 'Your Discord role cannot link characters',
   planView: 'Your Discord role cannot see cooldown plans',
+  rosterView: 'Your Discord role cannot see the roster',
+  rosterEdit: 'Only officers can change the roster',
   owner: 'Only the owner can do that',
   ownerAlways: 'Only the owner can change permissions',
 };
@@ -114,6 +116,9 @@ export const ROUTES = [
   { method: 'GET', path: '/api/guild/:guild/plans', access: 'planView', note: 'Which cooldown plans exist (plans.mjs); ?encounterId=&difficultyId=. The plans themselves are shared documents (docs/plan/:id).' },
   { method: 'GET', path: '/api/guild/:guild/plans/bosses', access: 'planView', note: 'Bosses with pulls, by difficulty, for the planner (plan-info.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/plans/roster', access: 'planView', note: 'Raiders seen on a boss lately, with linked realms (plan-info.mjs); ?encounterId=&difficultyId=.' },
+  { method: 'GET', path: '/api/guild/:guild/roster/report', access: 'rosterView', note: 'The team report: every roster character\'s gear, M+ and raid week (roster.mjs).' },
+  { method: 'POST', path: '/api/guild/:guild/roster/refresh', access: 'rosterEdit', note: 'Fetch fresh armory and Raider.io data for the roster (roster.mjs); rate limited.' },
+  { method: 'GET', path: '/api/guild/:guild/roster/characters', access: 'rosterView', note: 'Characters seen in the guild\'s pulls lately, for adding to the roster (roster.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/plans/timeline', access: 'planView', note: 'A boss timeline from one pull (boss-timeline.mjs); ?encounterId=&difficultyId=[&pullId=], newest kill by default.' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/claim', access: 'member' },

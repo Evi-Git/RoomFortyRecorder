@@ -24,6 +24,7 @@ import {
   Swords,
   Trophy,
   Tv,
+  Users,
 } from 'lucide-react';
 import { Pages } from 'main/types';
 import { Language } from 'localisation/phrases';
@@ -49,6 +50,8 @@ export type Destination = {
   keywords: string[];
   /** A capability key the person needs, or 'owner'. None = everyone. */
   needs?: string;
+  /** Only in the Ctrl+K palette (a tab of a page the sidebar already lists). */
+  paletteOnly?: true;
   to: Where;
 };
 
@@ -87,6 +90,63 @@ export const DESTINATIONS: Destination[] = [
     ],
     needs: 'planView',
     to: { page: Pages.Plans },
+  },
+  {
+    id: 'roster',
+    label: 'Roster',
+    group: 'raid',
+    icon: Users,
+    keywords: ['raid team', 'team', 'players', 'mains', 'alts', 'roster'],
+    needs: 'rosterView',
+    to: { page: Pages.Roster },
+  },
+  {
+    id: 'roster-team',
+    label: 'Raid team',
+    group: 'raid',
+    icon: Users,
+    keywords: ['team', 'players', 'mains', 'alts', 'roster'],
+    needs: 'rosterView',
+    paletteOnly: true,
+    to: { page: Pages.Roster, target: { tab: 'team' } },
+  },
+  {
+    id: 'roster-setups',
+    label: 'Setups',
+    group: 'raid',
+    icon: Users,
+    keywords: [
+      'setup',
+      'comp',
+      'autocomp',
+      'bench',
+      'who is in',
+      'roster setups',
+    ],
+    needs: 'rosterView',
+    paletteOnly: true,
+    to: { page: Pages.Roster, target: { tab: 'setups' } },
+  },
+  {
+    id: 'roster-report',
+    label: 'Team report',
+    group: 'raid',
+    icon: Users,
+    keywords: [
+      'audit',
+      'raid team report',
+      'gear',
+      'enchants',
+      'gems',
+      'item level',
+      'ilvl',
+      'vault',
+      'mythic+',
+      'rating',
+    ],
+    needs: 'rosterView',
+    paletteOnly: true,
+    to: { page: Pages.Roster, target: { tab: 'report' } },
   },
   {
     id: 'dashboard',

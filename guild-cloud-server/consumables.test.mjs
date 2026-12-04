@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzePull } from './pulldesk-analyze.mjs';
-import { buildPrep, classifyAura, consumablesOf } from './consumables.mjs';
+import { buildPrep, classifyAura, consumablesOf, rawPrep } from './consumables.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const log = () => {
@@ -63,4 +63,12 @@ test('a pull: raid buffs with providers, consumables and gear per raider', () =>
   assert.equal(r.food, 2);
   assert.equal(r.names.food, 'Hearty Well Fed');
   assert.equal(sum.total.pulls, 40);
+});
+
+test('rawPrep stores at most 20 gear slots', () => {
+  const args = [];
+  args[28] = Array.from({ length: 40 }, (_, i) => [1000 + i, 600, [0, 0, 0], [], []]);
+  const { gear } = rawPrep(args);
+  assert.equal(gear.length, 20);
+  assert.equal(gear.at(-1)[0], 19);
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
-import { createPermissions, deriveV2, capabilities, EVERYONE, IMPLIES, unmatchedRoleWarnings } from './permissions.mjs';
+import { createPermissions, upgradeModel, deriveV2, capabilities, EVERYONE, IMPLIES, unmatchedRoleWarnings } from './permissions.mjs';
 import { createMembers } from './members.mjs';
 
 const ROLES = { '1': ['officer'], '2': ['raider'], '3': ['trial'], '9': ['evi', 'officer'] };
@@ -128,6 +128,11 @@ test('Edit Analysis needs See Analysis too (1.9.159), after overrides', async ()
   await members.setOverrides('2', { planView: false, planEditOwn: true, planEditAll: true });
   assert.equal(await perms.can(req('2'), 'planEditOwn'), false);
   assert.equal(await perms.can(req('2'), 'planEditAll'), false);
+  // And so does the roster.
+  await members.setOverrides('2', { rosterView: false, rosterEdit: true });
+  assert.equal(await perms.can(req('2'), 'rosterEdit'), false);
+  await members.setOverrides('2', { rosterView: true });
+  assert.equal(await perms.can(req('2'), 'rosterEdit'), true);
 });
 
 test('overrides: allow beats no grant, deny beats a grant, null removes, the owner is untouched', async () => {
@@ -191,7 +196,8 @@ test('only the owner reads and saves buckets; a saved role map applies and survi
   );
   assert.ok(!asEvi.body.roles.some((r) => r.name === 'Evi'));
   const keys = table.body.capabilities.map((c) => c.key);
-  assert.deepEqual(keys.slice(-4), ['planView', 'planEditOwn', 'planEditAll', 'charactersManage']);
+  assert.deepEqual(keys.slice(-6), ['planView', 'planEditOwn', 'planEditAll', 'charactersManage', 'rosterView', 'rosterEdit']);
+  assert.deepEqual(table.body.capabilities.find((c) => c.key === 'rosterEdit').implies, ['rosterView']);
   assert.deepEqual(table.body.capabilities.find((c) => c.key === 'analysisEdit').implies, ['analysisView']);
   assert.deepEqual(table.body.capabilities.find((c) => c.key === 'planEditAll').implies, ['planView']);
   assert.equal(table.body.capabilities.find((c) => c.key === 'liveWatch').implies, undefined);
@@ -564,6 +570,8 @@ const proveSame = async (name, env, savedV1, { saveFirst = false } = {}) => {
       const officerLike = old('videoManage', roles);
       assert.equal(await perms.canUser('5', 'planEditAll'), officerLike, `${label}: planEditAll`);
       assert.equal(await perms.canUser('5', 'charactersManage'), officerLike, `${label}: charactersManage`);
+      assert.equal(await perms.canUser('5', 'rosterView'), true, `${label}: rosterView`);
+      assert.equal(await perms.canUser('5', 'rosterEdit'), officerLike, `${label}: rosterEdit`);
     }
   }
   assert.ok(checked > 1000);
@@ -896,4 +904,78 @@ test('sign-out with a broken body is a 400, not a crash', async () => {
   const res = {};
   await perms.handle({ method: 'POST', headers: {}, cloudUserId: '99999', cloudUserName: 'x' }, res, ['sign-out'], io2);
   assert.equal(res.status, 400);
+});
+
+// Wave 3: a permissions.json saved before the roster capabilities existed
+// (no capsLevel) gets them at load: rosterView where the owner gave
+// planView, rosterEdit where they gave planEditAll. Saving writes capsLevel, and from then
+// on what the owner saved is kept (a bucket without rosterView stays so).
+test('a saved file from before the roster gets rosterView with planView and rosterEdit with planEditAll', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'perm-up-'));
+  const saved = {
+    version: 2,
+    buckets: [
+      { id: 'officer', name: 'Officer', rank: 3, grants: ['analysisView', 'planView', 'planEditOwn', 'planEditAll'] },
+      { id: 'lead', name: 'Lead', rank: 2, grants: ['planView', 'planEditAll'] },
+      { id: 'raider', name: 'Raider', rank: 1, grants: ['analysisView', 'planView', 'planEditOwn'] },
+      { id: 'member', name: 'Member', rank: 0, grants: ['planView'] },
+      { id: 'guest', name: 'Guest', rank: -1, grants: [] },
+    ],
+    roleMap: { officer: 'officer', lead: 'lead', raider: 'raider', trial: 'member', guest: 'guest' },
+    grantOnly: {},
+    updatedAt: 1,
+    updatedBy: 'Evi',
+  };
+  await fsp.writeFile(path.join(storage, 'permissions.json'), JSON.stringify(saved));
+  const roles = { 1: ['officer'], 2: ['lead'], 3: ['raider'], 4: ['trial'], 5: ['guest'] };
+  const make = () =>
+    createPermissions({
+      storage,
+      env: { GUILD_CLOUD_OWNER_IDS: '99999', GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'officer,raider' },
+      memberRoleNames: async (id) => roles[id] ?? [],
+    });
+  const perms = make();
+  for (const id of ['1', '2', '3', '4']) assert.equal(await perms.canUser(id, 'rosterView'), true, `${id} rosterView`);
+  assert.equal(await perms.canUser('5', 'rosterView'), false, 'a rank without planView stays without the roster');
+  assert.equal(await perms.canUser('1', 'rosterEdit'), true);
+  assert.equal(await perms.canUser('2', 'rosterEdit'), true);
+  assert.equal(await perms.canUser('3', 'rosterEdit'), false);
+  assert.equal(await perms.canUser('4', 'rosterEdit'), false);
+  // Nothing else changed, and nothing was written.
+  assert.equal(await perms.canUser('4', 'analysisView'), false);
+  assert.equal(await perms.canUser('3', 'planEditAll'), false);
+  assert.equal(JSON.parse(await fsp.readFile(path.join(storage, 'permissions.json'), 'utf8')).capsLevel, undefined);
+
+  // The owner takes rosterView off the member bucket and saves.
+  const call = async (method, rest, body) => {
+    const res = {};
+    await perms.handle({ method, body, headers: {}, cloudUserId: '99999', cloudUserName: 'Owner' }, res, rest, {
+      readBody: async () => body,
+      json: (r, status, b) => Object.assign(r, { status, body: b }),
+      fail: (r, status, error) => Object.assign(r, { status, body: { error } }),
+    });
+    return res;
+  };
+  const got = await call('GET', []);
+  const buckets = got.body.buckets.map((b) => (b.id === 'member' ? { ...b, grants: b.grants.filter((k) => k !== 'rosterView') } : b));
+  assert.equal((await call('PUT', [], { buckets, roleMap: got.body.roleMap, grantOnly: got.body.grantOnly })).status, 200);
+  assert.equal(JSON.parse(await fsp.readFile(path.join(storage, 'permissions.json'), 'utf8')).capsLevel, 3);
+  // A restart keeps the owner's choice (no second upgrade).
+  const again = make();
+  assert.equal(await again.canUser('4', 'rosterView'), false);
+  assert.equal(await again.canUser('3', 'rosterView'), true);
+  assert.equal(await again.canUser('2', 'rosterEdit'), true);
+});
+
+test('upgradeModel applies added capabilities level by level', () => {
+  const caps = [
+    { key: 'a' },
+    { key: 'b', since: 3, upgrade: (g) => g.has('a') },
+    { key: 'c', since: 4, upgrade: (g) => g.has('b') },
+  ];
+  const model = { buckets: [{ id: 'x', grants: ['a'] }, { id: 'y', grants: [] }] };
+  const from2 = upgradeModel(model, caps, 2);
+  assert.deepEqual(from2.buckets.map((b) => b.grants), [['a', 'b', 'c'], []]);
+  const from3 = upgradeModel(model, caps, 3);
+  assert.deepEqual(from3.buckets.map((b) => b.grants), [['a'], []]);
 });

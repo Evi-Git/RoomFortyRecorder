@@ -75,7 +75,19 @@ export const rawPrep = (args) => {
   });
   const weapon = item(MAIN_HAND);
   const weaponOil = weapon ? Array.isArray(weapon[2]) && num(weapon[2][1]) > 0 : null;
-  return { auras, enchants, gems, weaponOil };
+  // Every equipped item, compact, for the roster's team report: [COMBATANT_INFO
+  // slot index, item id, item level, permanent enchant id, gems held].
+  const items = [];
+  // WoW has gear slots 0..18; never store more than 20 whatever the log says.
+  for (let index = 0; index < Math.min(gear.length, 20); index += 1) {
+    const it = item(index);
+    if (!it) continue;
+    const list = Array.isArray(it[4]) ? it[4] : [];
+    let held = 0;
+    for (let i = 0; i < list.length; i += 2) if (num(list[i])) held += 1;
+    items.push([index, num(it[0]), num(it[1]), Array.isArray(it[2]) ? num(it[2][0]) : 0, held]);
+  }
+  return { auras, enchants, gems, weaponOil, gear: items };
 };
 
 /** What an aura is, from its Wowhead name and tooltip text. */

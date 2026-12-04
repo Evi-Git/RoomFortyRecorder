@@ -2368,6 +2368,28 @@ export const createPullDesk = (options) => {
       return null;
     }
   };
+  // For the roster's team report (character-profiles.mjs): the gear and prep
+  // each raider had at a pull ({ name (short), specId, gear, enchants, gems }
+  // from the report's prepRaw; `gear` is absent in reports made before the
+  // roster), or null when the pull has no report.
+  const prepOf = async (id) => {
+    try {
+      const report = JSON.parse(await fsp.readFile(reportFile(id), 'utf8'));
+      if (!Array.isArray(report.prepRaw?.players)) return null;
+      return report.prepRaw.players.map((p) => ({
+        name: p.name,
+        specId: p.specId || 0,
+        gear: Array.isArray(p.gear) ? p.gear : null,
+        enchants: Array.isArray(p.enchants) ? p.enchants : [],
+        gems: Array.isArray(p.gems) ? p.gems : [],
+      }));
+    } catch {
+      return null;
+    }
+  };
+  // Item names and qualities already known to the journal (never waits for
+  // the Blizzard API; the lookup carries on in the background).
+  const itemInfo = async (ids) => (journal.items ? (await journal.items(ids, 30, 0)).items : {});
   const readFullLog = (id) => fsp.readFile(fullFile(id));
   const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
     (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
@@ -2384,6 +2406,8 @@ export const createPullDesk = (options) => {
     analyze: runAnalysis,
     pullsFor,
     rosterOf,
+    prepOf,
+    itemInfo,
     readFullLog,
     buildTimeline,
     idle: () => backgroundQueue,

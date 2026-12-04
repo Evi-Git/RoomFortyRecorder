@@ -27,6 +27,7 @@ import { createCollab } from './collab.mjs';
 import { createAudit } from './audit.mjs';
 import { registerPlanType, createPlans, createPlanLookup } from './plans.mjs';
 import { createPlanInfo } from './plan-info.mjs';
+import { registerRosterTypes, createRoster } from './roster.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import {
   logUnhandledRejections,
@@ -607,6 +608,8 @@ const collab = createCollab({
 });
 // Cooldown plans (plans.mjs): the `plan` document type and the plan list.
 registerPlanType(collab);
+// The roster (roster.mjs): the `roster` and `setup` document types.
+registerRosterTypes(collab);
 const plans = createPlans({ storage: STORAGE, collab });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));
@@ -689,6 +692,7 @@ const handleFlush = async (req, res) => {
       if (stateSaveFailedAt) throw new Error('state.json could not be written');
     }),
     part('pulldesk', () => pullDesk.flush()),
+    part('roster', () => roster.flush()),
   ]);
   const ms = Date.now() - started;
   return json(res, 200, failed.length ? { ok: false, failed: failed.sort(), ms } : { ok: true, ms });
@@ -1533,6 +1537,8 @@ const pullDesk = createPullDesk({
 const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pullDesk });
 // What the planner knows of bosses and raiders (plan-info.mjs).
 const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members, savedIds: () => bossTimelines.savedIds() });
+// The roster's report, refresh and characters routes (roster.mjs).
+const roster = createRoster({ collab, pullDesk: () => pullDesk, members, hub, env: process.env, storage: STORAGE });
 
 // A public /link/<id> page for a video (Discord embeds it as a player).
 // A recording has one 'video' link, so the app's link button hands out the
@@ -1897,6 +1903,10 @@ const handleApi = async (req, res, url, parts) => {
 
   if (parts[3] === 'members') {
     return members.handle(req, res, parts.slice(4), { readBody, json, fail });
+  }
+
+  if (parts[3] === 'roster') {
+    return roster.handle(req, res, parts.slice(4), { readBody, json, fail, person: personOf(req), url });
   }
 
   if (parts[3] === 'plans') {

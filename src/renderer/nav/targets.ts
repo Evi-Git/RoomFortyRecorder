@@ -32,6 +32,12 @@ export type PageTargets = {
     week?: string;
     view?: 'timeline' | 'grid' | 'mine' | 'versions';
   };
+  /** The Roster page at a tab; Setups at a difficulty and raid week. */
+  [Pages.Roster]: {
+    tab: 'team' | 'setups' | 'report';
+    difficultyId?: number;
+    week?: string;
+  };
 };
 
 export type TargetPage = keyof PageTargets;

@@ -18,7 +18,19 @@ import {
 } from '../../components/States/States';
 import { cn } from '../../components/utils';
 import { usePlanEditor } from '../editor';
-import { getRoster, RosterPlayer } from '../api';
+import { getDoc, getRoster, RosterPlayer } from '../api';
+import {
+  EMPTY_ROSTER,
+  EMPTY_SETUP,
+  setupDocId,
+  type RosterData,
+  type SetupData,
+} from '../../roster/model';
+import {
+  planLinkChange,
+  planLinkEmpty,
+  planLinkOps,
+} from '../../roster/setups/planLink';
 import { groupedRows, ROLE_LABEL, specIdOf } from '../layout';
 import {
   addRow,
@@ -444,6 +456,78 @@ const Section = ({
   </section>
 );
 
+/** What a setup holds for one boss of one week, tagged with what it was read for. */
+type SetupLinkState = {
+  key: string;
+  team: RosterData;
+  setup: SetupData;
+} | null;
+
+/** "Use this week's setup": shown only when the week's setup has this boss (and it isn't off). */
+const SetupLink = () => {
+  const { plan, doc, encounterId, difficultyId, week } = usePlanEditor();
+  const id = setupDocId(difficultyId, week);
+  const key = `${id}|${encounterId}`;
+  const [state, setState] = React.useState<SetupLinkState>(null);
+  React.useEffect(() => {
+    let live = true;
+    if (!id) return undefined;
+    Promise.all([
+      getDoc<SetupData>('setup', id),
+      getDoc<RosterData>('roster', 'team'),
+    ]).then(([s, t]) => {
+      if (!live) return;
+      const boss = s.ok
+        ? s.data.data?.bosses?.[String(encounterId)]
+        : undefined;
+      setState(
+        s.ok && t.ok && s.data.version > 0 && boss && !boss.off
+          ? {
+              key: `${id}|${encounterId}`,
+              team: t.data.data ?? EMPTY_ROSTER,
+              setup: s.data.data ?? EMPTY_SETUP,
+            }
+          : null,
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [id, encounterId]);
+  // A result read for another boss or week is not this one's.
+  if (!state || state.key !== key) return null;
+  const change = planLinkChange(state.team, state.setup, encounterId, plan);
+  const parts = [
+    change.add.length && `add ${change.add.length}`,
+    change.activate.length && `mark ${change.activate.length} present`,
+    change.deactivate.length && `mark ${change.deactivate.length} absent`,
+  ].filter(Boolean);
+  return (
+    <Section title="This week's setup">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-foreground">
+          The setup has {change.seated} raider{change.seated === 1 ? '' : 's'}{' '}
+          in on this boss.{' '}
+          {planLinkEmpty(change)
+            ? 'The plan already matches.'
+            : `Using it will ${parts.join(', ')}.`}
+          {change.skipped > 0 && ` ${change.skipped} don't fit in the plan.`}
+          {change.offTeam > 0 &&
+            ` ${change.offTeam} raider${change.offTeam === 1 ? '' : 's'} on the plan ${change.offTeam === 1 ? "isn't" : "aren't"} on the team and stay${change.offTeam === 1 ? 's' : ''} as they are.`}
+        </span>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={planLinkEmpty(change)}
+          onClick={() => doc.send(planLinkOps(plan, change))}
+        >
+          Use this week&apos;s setup
+        </Button>
+      </div>
+    </Section>
+  );
+};
+
 const RosterDialog = ({ onClose }: { onClose: () => void }) => {
   const { plan, encounterId, difficultyId, bossName } = usePlanEditor();
   const [seen, setSeen] = React.useState<SeenState>({ status: 'loading' });
@@ -507,6 +591,7 @@ const RosterDialog = ({ onClose }: { onClose: () => void }) => {
             </div>
           ))}
         </Section>
+        <SetupLink />
         <Section title="Add raiders seen on this boss">
           {room <= 0 ? (
             <EmptyState>

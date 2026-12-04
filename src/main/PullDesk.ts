@@ -261,6 +261,9 @@ export type PullDeskRequest =
   | { action: 'plansList'; encounterId?: number; difficultyId?: number }
   | { action: 'planBosses' }
   | { action: 'planRoster'; encounterId: number; difficultyId: number }
+  | { action: 'rosterReport' }
+  | { action: 'rosterRefresh'; keys?: string[] }
+  | { action: 'rosterCharacters' }
   | {
       action: 'planTimeline';
       encounterId: number;
@@ -1755,6 +1758,29 @@ export default class PullDesk {
           undefined,
           { area: 'plans' },
         );
+      // Wave 3: the roster (roster.mjs). The team and setups are shared
+      // documents (docGet/docOps with type 'roster' / 'setup').
+      case 'rosterReport':
+        return client.pullDeskRequest('get', '/report', undefined, {
+          area: 'roster',
+        });
+      case 'rosterRefresh':
+        return client.pullDeskRequest(
+          'post',
+          '/refresh',
+          Array.isArray(request.keys)
+            ? {
+                keys: request.keys
+                  .filter((k) => typeof k === 'string')
+                  .slice(0, 200),
+              }
+            : {},
+          { area: 'roster' },
+        );
+      case 'rosterCharacters':
+        return client.pullDeskRequest('get', '/characters', undefined, {
+          area: 'roster',
+        });
       case 'planTimeline': {
         const query = new URLSearchParams({
           encounterId: String(request.encounterId),

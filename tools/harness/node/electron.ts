@@ -7,4 +7,6 @@ export const app = {
 };
 export const ipcMain = { on() {}, handle() {} };
 export const clipboard = {};
-export default { app, ipcMain, clipboard };
+// LiveEvents listens for the PC waking up; the harness never sleeps.
+export const powerMonitor = { on() {}, off() {}, removeListener() {} };
+export default { app, ipcMain, clipboard, powerMonitor };

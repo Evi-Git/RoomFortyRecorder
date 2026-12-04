@@ -459,7 +459,7 @@ const SideMenu = (props: IProps) => {
               renderGroup(
                 g.id,
                 g.label,
-                visible.filter((d) => d.group === g.id),
+                visible.filter((d) => d.group === g.id && !d.paletteOnly),
                 'mt-4',
               ),
             )}

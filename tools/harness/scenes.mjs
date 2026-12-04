@@ -3431,3 +3431,745 @@ scenes.push(
     },
   );
 }
+
+// --- wave 3: roster (foundation helpers; each tab's worker adds its scenes below) ---
+// The roster is a shared document (`roster/team`) and setups are
+// `setup/<difficultyId>-<week>`; `seedRoster` / `seedSetup` write them
+// through the doc API as an officer would. The names are the raiders in the
+// seeded Belo'ren log (beloren_boss_hp), with their specs from that log.
+// The harness user (Harness Raider, the owner) is discordId
+// 100000000000000001; Odonkey's card is theirs.
+
+const RAIDERS = [
+  ['Ascendclap', 'TwistingNether', 'WARRIOR', 73, 'tank'],
+  ['Cordidk', 'TwistingNether', 'DEATHKNIGHT', 250, 'tank'],
+  ['Rubiscomonk', 'TwistingNether', 'MONK', 270, 'healer'],
+  ['Zinic', 'TwistingNether', 'DRUID', 105, 'healer'],
+  ['Livs', 'TwistingNether', 'PRIEST', 256, 'healer'],
+  ['Odonkey', 'TwistingNether', 'MONK', 269, 'melee'],
+  ['Psiethyr', 'TwistingNether', 'DEATHKNIGHT', 252, 'melee'],
+  ['Skoopi', 'TwistingNether', 'ROGUE', 261, 'melee'],
+  ['Fartfarmer', 'TwistingNether', 'WARLOCK', 266, 'ranged'],
+  ['Fitzyy', 'TwistingNether', 'WARLOCK', 266, 'ranged'],
+  ['Twati', 'Draenor', 'HUNTER', 254, 'ranged'],
+  ['Meraned', 'TwistingNether', 'HUNTER', 254, 'ranged'],
+  ['Flakecope', 'TwistingNether', 'DEMONHUNTER', 1480, 'ranged'],
+  ['Yargi', 'Kazzak', 'DEMONHUNTER', 1480, 'ranged'],
+  ['Nuggetpriest', 'Kazzak', 'PRIEST', 258, 'ranged'],
+  ['Dragonper', 'TwistingNether', 'EVOKER', 1473, 'ranged'],
+  ['Catza', 'TwistingNether', 'DRUID', 102, 'ranged'],
+  ['Lobedanz', 'TwistingNether', 'MAGE', 64, 'ranged'],
+  ['Visk', 'Sunstrider', 'MAGE', 64, 'ranged'],
+  ['Vutar', 'TwistingNether', 'MAGE', 64, 'ranged'],
+];
+
+/** Player id `p…` and character id `h…` for raider index `i` (stable across scenes). */
+export const rosterPid = (i) => `pseed${String(i).padStart(4, '0')}`;
+export const rosterCid = (i, alt = 0) => `hseed${String(i).padStart(4, '0')}${alt ? `a${alt}` : ''}`;
+export const HARNESS_DISCORD_ID = '100000000000000001';
+
+/** A full raid team: 20 players, each with a main; three alts; one inactive; a gear floor (Midnight item levels: ~265–290). */
+export const SAMPLE_ROSTER_OPS = [
+  ...RAIDERS.flatMap(([name, realm, cls, spec, role], i) => [
+    {
+      op: 'set',
+      path: ['players', rosterPid(i)],
+      value: { name, role, discordId: name === 'Odonkey' ? HARNESS_DISCORD_ID : null, note: '', order: i },
+    },
+    { op: 'set', path: ['chars', rosterCid(i)], value: { player: rosterPid(i), name, realm, class: cls, spec, status: 'main' } },
+  ]),
+  { op: 'set', path: ['chars', rosterCid(5, 1)], value: { player: rosterPid(5), name: 'Odonkeypal', realm: 'TwistingNether', class: 'PALADIN', spec: 65, status: 'alt' } },
+  { op: 'set', path: ['chars', rosterCid(0, 1)], value: { player: rosterPid(0), name: 'Ascendshaman', realm: 'TwistingNether', class: 'SHAMAN', spec: 264, status: 'alt' } },
+  { op: 'set', path: ['chars', rosterCid(17, 1)], value: { player: rosterPid(17), name: 'Lobedruid', realm: 'TwistingNether', class: 'DRUID', spec: 105, status: 'alt' } },
+  { op: 'set', path: ['chars', rosterCid(18, 1)], value: { player: rosterPid(18), name: 'Viskold', realm: 'Sunstrider', class: 'ROGUE', spec: 260, status: 'inactive' } },
+  { op: 'set', path: ['settings', 'gearFloor'], value: 280 },
+];
+
+/** Apply ops to a shared document, in batches of 200. */
+async function seedDoc(t, type, id, ops) {
+  for (let i = 0; i < ops.length; i += 200) {
+    const doc = await t.ipc({ action: 'docGet', type, id });
+    const r = await t.ipc({
+      action: 'docOps',
+      type,
+      id,
+      opId: `seed-${Date.now()}-${Math.random()}`,
+      baseVersion: doc?.data?.version ?? 0,
+      ops: ops.slice(i, i + 200),
+    });
+    if (!r?.ok) throw new Error(`harness: seeding ${type}/${id} failed: ${r?.error}`);
+  }
+}
+
+/** Write the raid team (`roster/team`). */
+export async function seedRoster(t, ops = SAMPLE_ROSTER_OPS) {
+  await seedDoc(t, 'roster', 'team', ops);
+}
+
+/** Write this week's setup at a difficulty (16 = Mythic); returns its id. */
+export async function seedSetup(t, difficultyId, ops, week = planWeek()) {
+  const id = `${difficultyId}-${week}`;
+  await seedDoc(t, 'setup', id, ops);
+  return id;
+}
+
+/** Open the Roster page at a tab ('team', 'setups', 'report') and wait for it. */
+export async function openRoster(t, tab = 'team') {
+  await t.page.evaluate((v) => {
+    localStorage.setItem('rf-roster-tab', v);
+    sessionStorage.setItem('rf-page', 'Roster');
+  }, tab);
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Roster' }).waitFor({ timeout: 20000 });
+  await t.settle(800);
+}
+
+scenes.push(
+  {
+    name: 'roster-shell',
+    shows: 'Roster page shell (foundation): the three tabs, a seeded team',
+    steps: async (t) => {
+      await seedRoster(t);
+      await openRoster(t, 'team');
+    },
+  },
+);
+
+// --- wave 3: report ---
+import { rosterReportFixture } from './fixtures/roster-report.mjs';
+
+const reportInit = (opts = {}) => ({ answers: { 'pullDesk:rosterReport': rosterReportFixture(opts) } });
+
+// The Report tab for a view; `prefs` are written to storage before the page loads.
+async function openReport(t, view = 'summary', filters) {
+  await t.page.evaluate(([v, f]) => {
+    localStorage.setItem('rf-roster-report-view', v);
+    if (f) localStorage.setItem('rf-roster-report-filters', JSON.stringify(f));
+    else localStorage.removeItem('rf-roster-report-filters');
+  }, [view, filters ?? null]);
+  await openRoster(t, 'report');
+  await t.page.getByTestId('roster-report').waitFor({ timeout: 20000 });
+  await t.settle(500);
+}
+
+scenes.push(
+  ...['summary', 'gear', 'enchants', 'raid', 'mplus', 'data'].map((view) => ({
+    name: `roster-report-${view}`,
+    shows: `Roster Report, ${view} view, fixture data for the 20 seeded raiders`,
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, view);
+    },
+  })),
+  {
+    name: 'roster-report-filter-healers',
+    shows: 'Report summary: healers only, alts and mains',
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary', { status: 'both', roles: ['healer'], group: 'role' });
+    },
+  },
+  {
+    name: 'roster-report-group-armor',
+    shows: 'Report summary: grouped by armor type',
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary', { group: 'armor' });
+    },
+  },
+  {
+    name: 'roster-report-sorted-ilvl',
+    shows: 'Report summary: no grouping, sorted by item level (click the header twice for ascending)',
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary', { group: 'none' });
+      await t.page.getByRole('button', { name: 'Sort by item level' }).click();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'roster-report-flag-tooltip',
+    shows: 'Report summary: a needs-attention chip tooltip',
+    init: reportInit(),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary', { group: 'none' });
+      await t.page.getByText('Missing enchants', { exact: true }).first().hover();
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'roster-report-armory-off',
+    shows: 'Report summary with the armory off (source line, no gear data)',
+    init: reportInit({ armory: 'off' }),
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary');
+    },
+  },
+  {
+    name: 'roster-report-real-server',
+    shows: 'Report against the real local server (no mock): every character shows No data yet',
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'summary');
+    },
+  },
+  {
+    name: 'roster-report-small-gear',
+    shows: 'Report gear view at 1024x640: scrolls sideways, name column sticks',
+    init: reportInit(),
+    viewport: { width: 1024, height: 640 },
+    steps: async (t) => {
+      await seedRoster(t);
+      await openReport(t, 'gear');
+      await t.page.evaluate(() => {
+        for (const el of document.querySelectorAll('div.overflow-x-auto')) el.scrollLeft = 400;
+      });
+      await t.settle(300);
+    },
+  },
+);
+
+// --- wave 3: setups ---
+// The week's setup (`setup/<difficultyId>-<week>`) for the bosses the seeded
+// logs have pulled. `setupBossOps` lays out a believable week: everyone in
+// except a rotating bench, two pins, and two alt choices.
+
+/** The bosses pulled at the planner boss's difficulty, with that difficulty. */
+async function setupBossList(t) {
+  const first = await planBoss(t);
+  const r = await t.ipc({ action: 'planBosses' });
+  const list = new Map();
+  for (const b of r.data.bosses) if (b.difficultyId === first.difficultyId) list.set(b.encounterId, b);
+  return { difficultyId: first.difficultyId, bosses: [...list.values()].sort((a, b) => a.encounterId - b.encounterId) };
+}
+
+function setupBossOps(bosses) {
+  const ops = [];
+  bosses.forEach((b, i) => {
+    ops.push({ op: 'del', path: ['seats', String(b.encounterId)] });
+    ops.push({ op: 'set', path: ['bosses', String(b.encounterId)], value: { name: b.encounterName, order: i + 1, off: false } });
+    for (let p = 0; p < 20; p += 1) {
+      // Two sit out each boss in turn; player 17's seat is an alt on the second boss.
+      const sits = p % 10 === (i * 3) % 10 || p === (i * 7 + 4) % 20;
+      if (sits) continue;
+      const seat = { in: true, char: null, lock: null };
+      if (p === 5 && i === 1) seat.char = rosterCid(5, 1);
+      if (p === 0 && i === 2) seat.char = rosterCid(0, 1);
+      if (p === 2 || p === 3) seat.lock = 'in';
+      ops.push({ op: 'set', path: ['seats', String(b.encounterId), rosterPid(p)], value: seat });
+    }
+    ops.push({ op: 'set', path: ['seats', String(b.encounterId), rosterPid(12)], value: { in: false, char: null, lock: 'out' } });
+  });
+  return ops;
+}
+
+async function openSetups(t, bosses, difficultyId) {
+  await seedRoster(t);
+  await seedSetup(t, difficultyId, setupBossOps(bosses));
+  await t.page.evaluate((d) => localStorage.setItem('rf-roster-setup-difficulty', String(d)), difficultyId);
+  await openRoster(t, 'setups');
+  await t.page.getByRole('grid', { name: 'Setup grid' }).waitFor({ timeout: 20000 });
+  await t.settle(600);
+}
+
+const RAIDER_VIEW = {
+  config: { cloudDiscordName: 'Odonkey' },
+  answers: {
+    'pullDesk:permissionsMe': { ok: true, data: { owner: false, viewAs: null, roles: ['raider'], can: { rosterView: true, rosterEdit: false, planView: true } } },
+    'pullDesk:membersMe': { ok: true, data: { discordId: HARNESS_DISCORD_ID, userName: 'Odonkey', buckets: ['raider'], characters: [] } },
+  },
+};
+
+scenes.push(
+  {
+    name: 'roster-setups-new',
+    shows: 'Setups on a week with no setup: pick the bosses and Start this week',
+    steps: async (t) => {
+      const { difficultyId } = await setupBossList(t);
+      await seedRoster(t);
+      await t.page.evaluate((d) => localStorage.setItem('rf-roster-setup-difficulty', String(d)), difficultyId);
+      await openRoster(t, 'setups');
+      await t.page.getByLabel('Raid week').selectOption(planWeek(Date.now() + 14 * 86400000));
+      await t.page.getByRole('region', { name: 'Start this week' }).waitFor({ timeout: 20000 });
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'roster-setups-grid',
+    shows: 'Setups grid: boss headers with counts, warnings and CD, pinned seats, alt choices, totals band',
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      await openSetups(t, bosses, difficultyId);
+    },
+  },
+  {
+    name: 'roster-setups-menu',
+    shows: 'Right-click on a cell: pin in/out, play another character here',
+    continue: true,
+    steps: async (t) => {
+      await t.page.locator('[data-player="Odonkey"] button[data-c="0"]').click({ button: 'right' });
+      await t.page.getByRole('menu', { name: 'Seat options' }).waitFor({ timeout: 5000 });
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'roster-setups-warnings',
+    shows: 'A boss header warning tooltip (missing tanks, buffs)',
+    continue: true,
+    steps: async (t) => {
+      await t.page.keyboard.press('Escape');
+      await t.page.locator('[data-testid^="boss-warn-"]').first().hover();
+      await t.settle(700);
+    },
+  },
+  {
+    name: 'roster-setups-auto',
+    shows: 'AutoComp dialog: suggestion grid with changed seats ringed, fit scores, warnings',
+    continue: true,
+    steps: async (t) => {
+      await t.page.mouse.move(5, 5);
+      await t.page.getByRole('button', { name: 'AutoComp' }).click();
+      await t.page.getByRole('dialog').getByRole('table', { name: 'Suggested setup' }).waitFor({ timeout: 5000 });
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'roster-setups-raider',
+    shows: "A raider's Setups: the grid read-only, their own row highlighted, no editing controls",
+    init: RAIDER_VIEW,
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      await seedRoster(t);
+      await seedSetup(t, difficultyId, setupBossOps(bosses));
+      await t.page.evaluate((d) => localStorage.setItem('rf-roster-setup-difficulty', String(d)), difficultyId);
+      await openRoster(t, 'setups');
+      await t.page.getByRole('grid', { name: 'Setup grid' }).waitFor({ timeout: 20000 });
+      if (await t.page.getByRole('button', { name: 'AutoComp' }).count()) throw new Error('raider sees AutoComp');
+      if (await t.page.locator('button[data-c]').count()) throw new Error('raider can click cells');
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'roster-setups-small',
+    shows: 'Setups at 1024x640',
+    viewport: { width: 1024, height: 640 },
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      await openSetups(t, bosses, difficultyId);
+    },
+  },
+  {
+    name: 'roster-setups-plan-link',
+    shows: "The planner's Roster dialog with the \"Use this week's setup\" button and what it will change",
+    init: { answers: GRID_ANSWERS },
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      const boss = bosses.find((b) => b.hasTimeline) ?? bosses[0];
+      await seedRoster(t);
+      await seedSetup(t, difficultyId, setupBossOps(bosses));
+      await seedPlan(t, { encounterId: boss.encounterId, difficultyId }, GRID_PLAN_OPS);
+      await openPlans(t, { encounterId: boss.encounterId, difficultyId }, 'grid');
+      await t.page.getByRole('button', { name: 'Edit roster' }).click();
+      await t.page.getByRole('button', { name: /Use this week's setup/ }).waitFor({ timeout: 10000 });
+      await t.settle(400);
+    },
+  },
+);
+
+// --- wave 3: team ---
+// Raid team tab. `members` and `rosterCharacters` are mocked so the lists are
+// the same on every run (the real answers depend on who is linked in the
+// seeded server). The team document itself is the real one: every scene
+// clears it first (the keep dir is shared between scenes of one run).
+
+const TEAM_MEMBERS = [
+  ...RAIDERS.map(([name, realm], i) => ({
+    discordId: i === 5 ? HARNESS_DISCORD_ID : String(100000000000100 + i),
+    userName: name,
+    characters: [{ name, realm, region: 'us', source: 'auto' }],
+  })),
+  { discordId: '100000000000200', userName: 'Brightwing', characters: [{ name: 'Brightwing', realm: 'Kazzak' }, { name: 'Brightalt', realm: 'Kazzak' }] },
+  { discordId: '100000000000201', userName: 'Newtrial', characters: [{ name: 'Newtrial', realm: 'Draenor' }] },
+  { discordId: '100000000000202', userName: 'Quietone', characters: [] },
+];
+const TEAM_SEEN = [
+  ...RAIDERS.map(([name, realm, cls, spec], i) => ({
+    name,
+    realm,
+    class: cls,
+    specId: spec,
+    lastSeenAt: Date.now() - (i + 1) * 3600e3,
+    pulls: 20 - i,
+    member: { discordId: i === 5 ? HARNESS_DISCORD_ID : String(100000000000100 + i), userName: name },
+  })),
+  { name: 'Brightwing', realm: 'Kazzak', class: 'PALADIN', specId: 65, lastSeenAt: Date.now() - 2 * 86400e3, pulls: 6, member: { discordId: '100000000000200', userName: 'Brightwing' } },
+  { name: 'Brightalt', realm: 'Kazzak', class: 'SHAMAN', specId: 264, lastSeenAt: Date.now() - 5 * 86400e3, pulls: 2, member: { discordId: '100000000000200', userName: 'Brightwing' } },
+  { name: 'Newtrial', realm: 'Draenor', class: 'MAGE', specId: 62, lastSeenAt: Date.now() - 86400e3, pulls: 3, member: { discordId: '100000000000201', userName: 'Newtrial' } },
+  { name: 'Brenda', realm: 'Kazzak', class: 'PRIEST', specId: 257, lastSeenAt: Date.now() - 3 * 86400e3, pulls: 4, member: null },
+  { name: 'Brandon', realm: 'Kazzak', class: 'PALADIN', specId: 66, lastSeenAt: Date.now() - 4 * 86400e3, pulls: 1, member: null },
+];
+const TEAM_REPORT = (() => {
+  const levels = [290, 289, 288, 287, 286, 285, 284, 283, 282, 281, 280, 279, 278, 277, 276, 275, 274, 273, 272, 271];
+  return {
+    ok: true,
+    data: {
+      updatedAt: Date.now() - 600e3,
+      refreshing: false,
+      nextRefreshAt: null,
+      sources: { armory: 'ok', raiderio: 'ok' },
+      characters: RAIDERS.map(([name, realm, cls, spec], i) => ({
+        key: `${name.toLowerCase()}-${realm.toLowerCase()}`,
+        name, realm, class: cls, specId: spec, ilvl: levels[i], gear: [], tier: 2,
+        missing: { enchants: [], sockets: 0 }, mplus: null, raid: null, week: [],
+        vault: { raid: 0, dungeons: 0 }, lastLogin: null,
+        sources: { armory: Date.now(), raiderio: null, log: null }, errors: [],
+      })),
+    },
+  };
+})();
+const TEAM_ANSWERS = {
+  'pullDesk:members': { ok: true, data: { members: TEAM_MEMBERS } },
+  'pullDesk:rosterCharacters': { ok: true, data: { characters: TEAM_SEEN } },
+  'pullDesk:rosterReport': TEAM_REPORT,
+};
+const RAIDER_ANSWERS = (discordId, characters) => ({
+  ...TEAM_ANSWERS,
+  'pullDesk:permissionsMe': { ok: true, data: { owner: false, viewAs: null, roles: ['raider'], can: { rosterView: true, rosterEdit: false, planView: true } } },
+  'pullDesk:membersMe': { ok: true, data: { discordId, userName: 'Odonkey', buckets: ['raider'], characters } },
+});
+
+/** Link the first twelve cards to their members (Odonkey's is linked already). */
+const TEAM_LINK_OPS = RAIDERS.slice(0, 12)
+  .map((_, i) => i)
+  .filter((i) => i !== 5)
+  .map((i) => ({ op: 'set', path: ['players', rosterPid(i), 'discordId'], value: String(100000000000100 + i) }));
+const seedTeam = (t) => seedRoster(t, [...SAMPLE_ROSTER_OPS, ...TEAM_LINK_OPS]);
+
+/** Empty the team document (the harness user is the owner). */
+async function clearTeam(t) {
+  const r = await t.ipc({ action: 'docGet', type: 'roster', id: 'team' });
+  const doc = r?.data?.data ?? r?.data?.doc ?? r?.data ?? {};
+  const ops = [
+    ...Object.keys(doc.chars ?? {}).map((id) => ({ op: 'del', path: ['chars', id] })),
+    ...Object.keys(doc.players ?? {}).map((id) => ({ op: 'del', path: ['players', id] })),
+    ...(doc.settings?.gearFloor ? [{ op: 'del', path: ['settings', 'gearFloor'] }] : []),
+  ];
+  if (ops.length) await seedDoc(t, 'roster', 'team', ops);
+}
+
+async function teamPrefs(t, prefs = {}) {
+  await t.page.evaluate((p) => {
+    localStorage.removeItem('rf-roster-team-overview-collapsed');
+    localStorage.removeItem('rf-roster-team-filter');
+    Object.entries(p).forEach(([k, v]) => localStorage.setItem(k, v));
+  }, prefs);
+}
+
+scenes.push(
+  {
+    name: 'roster-team-empty',
+    shows: 'Raid team, no players yet, as an officer: Start from members / Add player',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await openRoster(t, 'team');
+      await t.text('No raid team yet');
+    },
+  },
+  {
+    name: 'roster-team-start',
+    shows: 'Start from members: the confirm lists what would be added',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await openRoster(t, 'team');
+      await t.page.getByRole('button', { name: 'Start from members' }).first().click();
+      await t.text('This adds');
+      await t.settle(500);
+      const summary = await t.page.getByTestId('start-summary').innerText();
+      if (!/This adds 22 cards with 23 characters/.test(summary)) throw new Error(`start: summary was "${summary}"`);
+    },
+  },
+  {
+    name: 'roster-team-started',
+    shows: 'After confirming Start from members: cards by role, verified through the document',
+    init: { answers: TEAM_ANSWERS },
+    continue: true,
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: /^Add \d+ cards$/ }).click();
+      await t.settle(1500);
+      const r = await t.ipc({ action: 'docGet', type: 'roster', id: 'team' });
+      const doc = r?.data?.data ?? r?.data?.doc ?? r?.data ?? {};
+      const players = Object.values(doc.players ?? {});
+      const mains = Object.values(doc.chars ?? {}).filter((c) => c.status === 'main');
+      if (players.length !== 22 || mains.length !== 22) throw new Error(`start: ${players.length} players, ${mains.length} mains`);
+      const bright = Object.values(doc.chars).filter((c) => c.name.startsWith('Bright'));
+      if (bright.length !== 2) throw new Error('start: Brightwing and Brightalt should both come');
+    },
+  },
+  {
+    name: 'roster-team-default',
+    shows: 'Raid team, seeded: overview (Mains), four role sections, the gear floor',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      await t.text('Overview');
+      await t.settle(800);
+      const under = await t.page.getByTestId('under-count').innerText();
+      // Floor 280: the mains at 279..271 are under it.
+      if (under.trim() !== '9') throw new Error(`default: under count "${under}", expected 9`);
+    },
+  },
+  {
+    name: 'roster-team-all',
+    shows: 'Overview counting mains and alts (All): more characters, Lobedruid and the alts included',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t, { 'rf-roster-team-filter': 'all' });
+      await openRoster(t, 'team');
+      await t.text('Overview');
+      await t.text('Counting mains and alts');
+      await t.settle(500);
+      const text = await t.page.getByTestId('team-overview').innerText();
+      if (!/23\s*characters/.test(text)) throw new Error(`all: overview text "${text.slice(0, 120)}"`);
+    },
+  },
+  {
+    name: 'roster-team-collapsed',
+    shows: 'Overview folded to one line: role counts, item level, a dot per missing buff',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t, { 'rf-roster-team-overview-collapsed': '1' });
+      await openRoster(t, 'team');
+      await t.text('Overview');
+      await t.settle(500);
+      const collapsed = await t.page.getByTestId('team-overview').getAttribute('data-collapsed');
+      if (collapsed !== 'true') throw new Error('collapsed: overview is not folded');
+    },
+  },
+  {
+    name: 'roster-team-add-player',
+    shows: 'Add player dialog: the member list (members already on the team greyed out)',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      await t.page.getByRole('button', { name: 'Add player', exact: true }).click();
+      await t.text('Pick a guild member');
+      await t.page.getByRole('button', { name: /Brightwing/ }).click();
+      await t.text('Characters that come with the card');
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'roster-team-add-player-done',
+    shows: 'The card Brightwing was added with (verified through the document)',
+    init: { answers: TEAM_ANSWERS },
+    continue: true,
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: 'Add player', exact: true }).last().click();
+      await t.settle(1500);
+      const r = await t.ipc({ action: 'docGet', type: 'roster', id: 'team' });
+      const doc = r?.data?.data ?? r?.data?.doc ?? r?.data ?? {};
+      const card = Object.entries(doc.players ?? {}).find(([, p]) => p.discordId === '100000000000200');
+      if (!card) throw new Error('add player: no card for Brightwing');
+      const chars = Object.values(doc.chars).filter((c) => c.player === card[0]);
+      if (card[1].role !== 'melee' && card[1].role !== 'healer') throw new Error(`add player: role ${card[1].role}`);
+      if (chars.length !== 2 || chars[0].status === chars[1].status) throw new Error('add player: wrong characters');
+      await t.text('Brightwing');
+    },
+  },
+  {
+    name: 'roster-team-add-character',
+    shows: 'Add character on a card: typing "bre" filters the seen characters',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      const card = t.page.getByRole('article', { name: 'Zinic' });
+      await card.getByRole('button', { name: 'Add character' }).click();
+      await t.text('Add a character');
+      await t.page.getByLabel('Name', { exact: true }).fill('bre');
+      await t.text('Seen in our pulls');
+      await t.page.getByRole('button', { name: /Brenda/ }).waitFor();
+      if (await t.page.getByRole('button', { name: /Brandon/ }).count()) throw new Error('add character: "bre" matched Brandon');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'roster-team-add-character-done',
+    shows: 'Brenda added to Zinic as an alt (verified through the document)',
+    init: { answers: TEAM_ANSWERS },
+    continue: true,
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: /Brenda/ }).click();
+      const cls = await t.page.getByRole('dialog').getByLabel(/^Class/).inputValue();
+      if (cls !== 'PRIEST') throw new Error(`add character: class ${cls}`);
+      await t.page.getByRole('button', { name: 'Add character', exact: true }).last().click();
+      await t.settle(1500);
+      const r = await t.ipc({ action: 'docGet', type: 'roster', id: 'team' });
+      const doc = r?.data?.data ?? r?.data?.doc ?? r?.data ?? {};
+      const brenda = Object.values(doc.chars ?? {}).find((c) => c.name === 'Brenda');
+      if (!brenda || brenda.status !== 'alt' || brenda.spec !== 257 || brenda.player !== 'pseed0003') throw new Error(`add character: ${JSON.stringify(brenda)}`);
+    },
+  },
+  {
+    name: 'roster-team-character',
+    shows: 'A character panel open: status, class, spec, remove',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      await t.page.getByRole('button', { name: /^Ascendshaman/ }).click();
+      await t.page.getByTestId('character-panel').waitFor();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'roster-team-character-main',
+    shows: 'Main on Ascendshaman: Ascendclap becomes the alt (verified through the document)',
+    init: { answers: TEAM_ANSWERS },
+    continue: true,
+    steps: async (t) => {
+      await t.page.getByTestId('character-panel').getByRole('button', { name: 'Main', exact: true }).click();
+      await t.settle(1500);
+      const r = await t.ipc({ action: 'docGet', type: 'roster', id: 'team' });
+      const doc = r?.data?.data ?? r?.data?.doc ?? r?.data ?? {};
+      if (doc.chars.hseed0000a1.status !== 'main' || doc.chars.hseed0000.status !== 'alt') throw new Error('make main: statuses did not swap');
+      // Ctrl+Z puts it back.
+      await t.page.keyboard.press('Escape');
+      await t.page.locator('body').click({ position: { x: 5, y: 5 } });
+      await t.settle(600);
+      await t.page.keyboard.press('Control+z');
+      await t.settle(1500);
+      const again = await t.ipc({ action: 'docGet', type: 'roster', id: 'team' });
+      const back = again?.data?.data ?? again?.data?.doc ?? again?.data ?? {};
+      if (back.chars.hseed0000.status !== 'main') throw new Error('make main: Ctrl+Z did not undo');
+    },
+  },
+  {
+    name: 'roster-team-menu',
+    shows: 'Card menu (officer) on Zinic',
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      await t.page.getByRole('button', { name: 'Card menu for Zinic' }).click();
+      await t.text('Change role');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'roster-team-raider',
+    shows: 'A raider (Odonkey, no rosterEdit): only their own card is editable, no card menus, no Add player',
+    init: { answers: RAIDER_ANSWERS(HARNESS_DISCORD_ID, [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }]) },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      await t.text('Overview');
+      if (await t.page.getByRole('button', { name: 'Add player', exact: true }).count()) throw new Error('raider: sees Add player');
+      if (await t.page.getByRole('button', { name: /^Card menu/ }).count()) throw new Error('raider: sees card menus');
+      if (await t.page.getByRole('button', { name: 'Edit the gear floor' }).count()) throw new Error('raider: sees the gear floor pencil');
+      const own = t.page.getByRole('article', { name: 'Odonkey' });
+      await own.getByRole('button', { name: /Add a note/ }).click();
+      await t.page.getByLabel('Note for Odonkey').fill('Late on Tuesday');
+      await t.page.keyboard.press('Enter');
+      await own.getByRole('button', { name: 'Add character' }).waitFor();
+      const other = t.page.getByRole('article', { name: 'Zinic' });
+      if (await other.getByRole('button', { name: 'Add character' }).count()) throw new Error("raider: can add to someone else's card");
+      if (await other.getByRole('button', { name: /^Zinic,/ }).count()) throw new Error("raider: other card's characters are buttons");
+      await t.settle(1200);
+      await own.scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: 'roster-team-raider-new',
+    shows: 'A raider with no card: "Add my card" and its dialog (their linked characters come along)',
+    init: { answers: RAIDER_ANSWERS('100000000000999', [{ key: 'brightwing-kazzak', name: 'Brightwing', realm: 'Kazzak' }, { key: 'brightalt-kazzak', name: 'Brightalt', realm: 'Kazzak' }]) },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      await t.page.getByRole('button', { name: 'Add my card' }).click();
+      await t.text('Your own card on the raid team');
+      await t.text('Characters that come with the card');
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'roster-team-small',
+    shows: 'Raid team at 1024x640',
+    viewport: smallest,
+    init: { answers: TEAM_ANSWERS },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      await t.text('Overview');
+      await t.settle(600);
+    },
+  },
+);
+
+// --- wave 3: team, fix round (real server) ---
+scenes.push({
+  name: 'roster-team-real-suggestions',
+  shows: 'Add character with the real /roster/characters (no rosterCharacters mock): suggestions come from the server',
+  init: { answers: { 'pullDesk:members': TEAM_ANSWERS['pullDesk:members'], 'pullDesk:rosterReport': TEAM_REPORT } },
+  steps: async (t) => {
+    await clearTeam(t);
+    await seedTeam(t);
+    await teamPrefs(t);
+    await openRoster(t, 'team');
+    await t.page.getByRole('article', { name: 'Zinic' }).getByRole('button', { name: 'Add character' }).click();
+    await t.text('Add a character');
+    await t.settle(1500);
+    const real = await t.ipc({ action: 'rosterCharacters' });
+    const names = (real?.data?.characters ?? []).map((c) => c.name);
+    const shown = await t.page.getByRole('list', { name: 'Characters seen in our pulls' }).getByRole('button').count();
+    if (!names.length) throw new Error(`real suggestions: server answered ${JSON.stringify(real).slice(0, 200)}`);
+    if (!shown && !(await t.page.getByText(/Nobody new has been seen/).count())) throw new Error('real suggestions: dialog shows neither list nor empty line');
+  },
+});
+scenes.push({
+  name: 'roster-team-raider-cap',
+  shows: 'A raider with 8 characters on their card: Add character is disabled with a hint',
+  init: { answers: RAIDER_ANSWERS(HARNESS_DISCORD_ID, [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }]) },
+  steps: async (t) => {
+    await clearTeam(t);
+    await seedTeam(t);
+    await seedRoster(t, Array.from({ length: 6 }, (_, i) => ({
+      op: 'set', path: ['chars', `hcap000${i}`], value: { player: rosterPid(5), name: `Odoalt${i}`, realm: 'TwistingNether', class: 'MONK', spec: 269, status: 'alt' },
+    })));
+    await teamPrefs(t);
+    await openRoster(t, 'team');
+    const btn = t.page.getByRole('article', { name: 'Odonkey' }).getByRole('button', { name: 'Add character' });
+    await btn.waitFor();
+    if (!(await btn.isDisabled())) throw new Error('cap: Add character is enabled at 8');
+  },
+});

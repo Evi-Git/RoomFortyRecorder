@@ -20,8 +20,8 @@ export type ServerBatch = {
   at?: number;
 };
 
-export type SyncState = {
-  base: PlanData;
+export type SyncState<T = PlanData> = {
+  base: T;
   version: number;
   pending: Batch[];
   /** opId -> the version the server gave it (POST answered, not seen back yet). */
@@ -104,18 +104,21 @@ export const inverseOps = (
   return out.reverse();
 };
 
-export const initialSync = (base: PlanData, version: number): SyncState => ({
+export const initialSync = <T = PlanData>(
+  base: T,
+  version: number,
+): SyncState<T> => ({
   base,
   version,
   pending: [],
   accepted: {},
 });
 
-export const viewOf = (state: SyncState): PlanData =>
+export const viewOf = <T = PlanData>(state: SyncState<T>): T =>
   state.pending.reduce((doc, batch) => applyOps(doc, batch.ops), state.base);
 
 /** Drop pending batches the base already holds (accepted at a version <= base's). */
-const settle = (state: SyncState): SyncState => {
+const settle = <T>(state: SyncState<T>): SyncState<T> => {
   let { pending } = state;
   const accepted = { ...state.accepted };
   while (pending.length) {
@@ -127,7 +130,7 @@ const settle = (state: SyncState): SyncState => {
   return pending === state.pending ? state : { ...state, pending, accepted };
 };
 
-export const queue = (state: SyncState, batch: Batch): SyncState => ({
+export const queue = <T>(state: SyncState<T>, batch: Batch): SyncState<T> => ({
   ...state,
   pending: [...state.pending, batch],
 });
@@ -136,13 +139,13 @@ export const queue = (state: SyncState, batch: Batch): SyncState => ({
  * A batch from the server (live event or catch-up). Returns the new state and
  * whether versions were skipped (then ask `since` = state.version).
  */
-export const receive = (
-  state: SyncState,
+export const receive = <T>(
+  state: SyncState<T>,
   batch: ServerBatch,
-): { state: SyncState; gap: boolean } => {
+): { state: SyncState<T>; gap: boolean } => {
   if (batch.version <= state.version) return { state, gap: false };
   if (batch.version > state.version + 1) return { state, gap: true };
-  let next: SyncState = {
+  let next: SyncState<T> = {
     ...state,
     base: applyOps(state.base, batch.ops),
     version: batch.version,
@@ -164,11 +167,11 @@ export const receive = (
  * Our POST was accepted at `version`. Applied straight away when nothing came
  * between; otherwise it waits for the live echo or a catch-up (`gap`).
  */
-export const accept = (
-  state: SyncState,
+export const accept = <T>(
+  state: SyncState<T>,
   opId: string,
   version: number,
-): { state: SyncState; gap: boolean } => {
+): { state: SyncState<T>; gap: boolean } => {
   const batch = state.pending.find((p) => p.opId === opId);
   if (!batch) return { state, gap: false };
   if (version <= state.version) {
@@ -192,7 +195,7 @@ export const accept = (
 };
 
 /** The server refused this batch: drop it and everything queued after it. */
-export const refuse = (state: SyncState, opId: string): SyncState => {
+export const refuse = <T>(state: SyncState<T>, opId: string): SyncState<T> => {
   const i = state.pending.findIndex((p) => p.opId === opId);
   if (i === -1) return state;
   const accepted = { ...state.accepted };
@@ -201,11 +204,11 @@ export const refuse = (state: SyncState, opId: string): SyncState => {
 };
 
 /** A fresh copy of the whole document (after a `reset` or a reload). */
-export const rebase = (
-  state: SyncState,
-  base: PlanData,
+export const rebase = <T>(
+  state: SyncState<T>,
+  base: T,
   version: number,
-): SyncState => {
+): SyncState<T> => {
   if (version < state.version) return state;
   return settle({ ...state, base, version });
 };

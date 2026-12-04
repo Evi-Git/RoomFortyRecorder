@@ -25,14 +25,7 @@ const call = async <T>(
 
 export const PLAN_TYPE = 'plan';
 
-export type PlanDocAnswer = {
-  type: string;
-  id: string;
-  version: number;
-  data: PlanData;
-  updatedAt: number | null;
-  updatedBy: { discordId: string; userName: string } | null;
-};
+export type PlanDocAnswer = DocAnswer<PlanData>;
 
 export type SinceAnswer =
   | { version: number; reset: true }
@@ -123,10 +116,21 @@ export const getTimeline = (
     pullId: pullId ?? undefined,
   });
 
-export const getPlanDoc = (id: string) =>
-  call<PlanDocAnswer>({ action: 'docGet', type: PLAN_TYPE, id });
+/** One shared document (collab.mjs) of any type, as `GET /docs/:type/:id` answers it. */
+export type DocAnswer<T> = {
+  type: string;
+  id: string;
+  version: number;
+  data: T;
+  updatedAt: number | null;
+  updatedBy: { discordId: string; userName: string } | null;
+};
 
-export const postPlanOps = (
+export const getDoc = <T>(type: string, id: string) =>
+  call<DocAnswer<T>>({ action: 'docGet', type, id });
+
+export const postDocOps = (
+  type: string,
   id: string,
   opId: string,
   baseVersion: number,
@@ -134,27 +138,44 @@ export const postPlanOps = (
 ) =>
   call<{ version: number }>({
     action: 'docOps',
-    type: PLAN_TYPE,
+    type,
     id,
     opId,
     baseVersion,
     ops,
   });
 
-export const planOpsSince = (id: string, since: number) =>
-  call<SinceAnswer>({ action: 'docSince', type: PLAN_TYPE, id, since });
+export const docOpsSince = (type: string, id: string, since: number) =>
+  call<SinceAnswer>({ action: 'docSince', type, id, since });
 
-export const subscribePlans = (ids: string[]) =>
+export const subscribeDocs = (type: string, ids: string[]) =>
   call<{ docs: { type: string; id: string }[]; refused: unknown[] }>({
     action: 'docSubscribe',
-    docs: ids.map((id) => ({ type: PLAN_TYPE, id })),
+    docs: ids.map((id) => ({ type, id })),
   });
 
-export const unsubscribePlans = (ids: string[]) =>
+export const unsubscribeDocs = (type: string, ids: string[]) =>
   call<unknown>({
     action: 'docUnsubscribe',
-    docs: ids.map((id) => ({ type: PLAN_TYPE, id })),
+    docs: ids.map((id) => ({ type, id })),
   });
+
+export const getPlanDoc = (id: string) => getDoc<PlanData>(PLAN_TYPE, id);
+
+export const postPlanOps = (
+  id: string,
+  opId: string,
+  baseVersion: number,
+  ops: CollabOp[],
+) => postDocOps(PLAN_TYPE, id, opId, baseVersion, ops);
+
+export const planOpsSince = (id: string, since: number) =>
+  docOpsSince(PLAN_TYPE, id, since);
+
+export const subscribePlans = (ids: string[]) => subscribeDocs(PLAN_TYPE, ids);
+
+export const unsubscribePlans = (ids: string[]) =>
+  unsubscribeDocs(PLAN_TYPE, ids);
 
 /** A refusal (the server looked at the batch and said no), not a lost connection. */
 export const isRefusal = (answer: Answer<unknown>) =>

@@ -375,6 +375,8 @@ enum Pages {
   'Home',
   // [RoomFortyRecorder] Cooldown plans (wave 2b). Appended, as above.
   'Plans',
+  // [RoomFortyRecorder] Roster: raid team, setups, report (wave 3). Appended.
+  'Roster',
 }
 
 /**
