@@ -41,7 +41,7 @@ const ServerVersionNotice = () => {
         </span>
         <span className="text-xs text-foreground">
           {`It's on ${check.server}; ${check.needed} changed it.`}{' '}
-          {perms?.owner
+          {perms?.owner && !perms.viewAs
             ? 'Run update-server.cmd on the server PC.'
             : 'Some newer features may not work until the guild owner updates it.'}
         </span>

@@ -32,7 +32,7 @@ const sectionLabel = (label: string, badge: string, alert = false) => (
     {label}
     {badge && (
       <span
-        className={`text-xs font-normal ${alert ? 'text-red-400' : 'text-foreground'}`}
+        className={`text-xs font-normal ${alert ? 'text-error-text' : 'text-foreground'}`}
       >
         {badge}
       </span>

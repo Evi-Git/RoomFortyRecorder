@@ -245,7 +245,7 @@ const TierImport = ({ onImported }: { onImported: () => void }) => {
             {job.errors.length ? ` ${job.errors.length} reports failed.` : ''}
           </span>
           {!job.running && job.errors.length > 0 && (
-            <ul className="text-xs text-red-400 m-0 pl-4">
+            <ul className="text-xs text-error-text m-0 pl-4">
               {job.errors.slice(0, 5).map((e) => (
                 <li key={e}>{e}</li>
               ))}
@@ -253,7 +253,7 @@ const TierImport = ({ onImported }: { onImported: () => void }) => {
           )}
         </div>
       )}
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      {error && <p className="text-sm text-error-text">{error}</p>}
     </div>
   );
 };
@@ -338,13 +338,13 @@ export const ImportFromLogs = ({ onImported }: { onImported: () => void }) => {
           </span>
         )}
       </div>
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      {error && <p className="text-sm text-error-text">{error}</p>}
       {results && (
         <ul className="text-sm flex flex-col gap-y-1">
           {results.map((r) => (
             <li key={r.code}>
               {r.error ? (
-                <span className="text-red-400">
+                <span className="text-error-text">
                   {r.code}: {r.error}
                 </span>
               ) : (
@@ -609,9 +609,6 @@ export const UploadFromLog = ({
                 >
                   {b.encounterName}
                 </span>
-                {!ok && (
-                  <span className="text-xs text-foreground">(not tracked)</span>
-                )}
                 <span className="text-foreground">
                   {difficultyOf(b.difficultyId)} · {b.pulls}{' '}
                   {b.pulls === 1 ? 'pull' : 'pulls'}
@@ -651,15 +648,15 @@ export const UploadFromLog = ({
           {status.alreadyThere > 0 && `, ${status.alreadyThere} already here`}
           {status.skipped > 0 && `, ${status.skipped} not tracked`}
           {status.failed > 0 && (
-            <span className="text-red-400">, {status.failed} failed</span>
+            <span className="text-error-text">, {status.failed} failed</span>
           )}
           {status.running && ` (${status.found} found so far)`}
           {status.error && (
-            <span className="text-red-400"> · {status.error}</span>
+            <span className="text-error-text"> · {status.error}</span>
           )}
         </p>
       )}
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      {error && <p className="text-sm text-error-text">{error}</p>}
     </div>
   );
 };

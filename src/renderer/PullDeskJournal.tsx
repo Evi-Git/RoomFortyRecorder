@@ -395,7 +395,8 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
     );
   };
 
-  if (error && !bosses) return <p className="text-sm text-red-400">{error}</p>;
+  if (error && !bosses)
+    return <p className="text-sm text-error-text">{error}</p>;
   if (!bosses) return <p className="text-sm text-foreground">Loading…</p>;
   if (!bosses.length) {
     return <p className="text-sm text-foreground">No pulls yet.</p>;
@@ -449,7 +450,7 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
         <span className="text-xs text-foreground">
           Stats are from your pulls on this difficulty.
         </span>
-        {error && <span className="text-sm text-red-400">{error}</span>}
+        {error && <span className="text-sm text-error-text">{error}</span>}
       </div>
 
       {data && !data.configured && (

@@ -2,6 +2,7 @@ import React from 'react';
 import { dateTime } from 'renderer/clock';
 import { Button } from '../components/Button/Button';
 import { Input } from '../components/Input/Input';
+import { ErrorState, LoadingState } from '../components/States/States';
 import { Textarea } from '../components/TextArea/textarea';
 import { call } from './api';
 import { lines } from './format';
@@ -21,6 +22,8 @@ const BossSettingsPanel = (props: BossSettingsProps) => {
   const [note, setNote] = React.useState('');
   const [avoidable, setAvoidable] = React.useState('');
   const [channel, setChannel] = React.useState('');
+  const [loadError, setLoadError] = React.useState('');
+  const [loadTick, setLoadTick] = React.useState(0);
   const [message, setMessage] = React.useState('');
   const [saving, setSaving] = React.useState(false);
 
@@ -29,9 +32,10 @@ const BossSettingsPanel = (props: BossSettingsProps) => {
     call<BossSettings>({ action: 'boss', encounterId }).then((response) => {
       if (cancelled) return;
       if (!response.ok) {
-        setMessage(response.error);
+        setLoadError(response.error);
         return;
       }
+      setLoadError('');
       setSettings(response.data);
       setNote(response.data.note);
       setAvoidable(response.data.avoidable.map((spell) => spell.id).join(', '));
@@ -40,7 +44,7 @@ const BossSettingsPanel = (props: BossSettingsProps) => {
     return () => {
       cancelled = true;
     };
-  }, [encounterId]);
+  }, [encounterId, loadTick]);
 
   const save = async (request: Record<string, unknown>, done: string) => {
     setSaving(true);
@@ -77,7 +81,19 @@ const BossSettingsPanel = (props: BossSettingsProps) => {
     .filter((value) => Number.isInteger(value) && value > 0);
 
   if (!settings) {
-    return <p className="text-foreground">{message || 'Loading…'}</p>;
+    if (loadError) {
+      return (
+        <ErrorState
+          what="Couldn't load boss settings"
+          error={loadError}
+          onRetry={() => {
+            setLoadError('');
+            setLoadTick((tick) => tick + 1);
+          }}
+        />
+      );
+    }
+    return <LoadingState label="Loading boss settings…" />;
   }
 
   return (

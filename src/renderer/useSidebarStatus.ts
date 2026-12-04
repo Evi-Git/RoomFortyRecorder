@@ -20,9 +20,16 @@ let serverCheck: ServerCheck = { state: 'unknown' };
 const serverListeners = new Set<(c: ServerCheck) => void>();
 let serverTimer: ReturnType<typeof setInterval> | null = null;
 let serverInFlight: Promise<void> | null = null;
+// A sign-in state change arrived while /health was already in flight: ask once
+// more when it finishes so reconnect transitions aren't dropped.
+let serverAskAgain = false;
 
 const refreshServerCheck = () => {
-  serverInFlight ??= (
+  if (serverInFlight) {
+    serverAskAgain = true;
+    return;
+  }
+  serverInFlight = (
     ipc.invoke('pullDesk', [{ action: 'serverHealth' }]) as Promise<
       Response<Health>
     >
@@ -35,6 +42,10 @@ const refreshServerCheck = () => {
     })
     .finally(() => {
       serverInFlight = null;
+      if (serverAskAgain) {
+        serverAskAgain = false;
+        refreshServerCheck();
+      }
     });
 };
 

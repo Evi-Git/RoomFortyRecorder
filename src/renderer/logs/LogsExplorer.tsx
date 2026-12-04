@@ -848,7 +848,7 @@ const LogsExplorer = ({
                   onClick={() =>
                     setLayers((list) => list.filter((x) => x.id !== l.id))
                   }
-                  className="text-foreground hover:text-red-400"
+                  className="text-foreground hover:text-error-text"
                 >
                   <X size={13} />
                 </button>
@@ -866,7 +866,7 @@ const LogsExplorer = ({
           </div>
         )}
         {exprError && showFilters && (
-          <p className="text-xs text-red-400 m-0">{exprError}</p>
+          <p className="text-xs text-error-text m-0">{exprError}</p>
         )}
 
         {(!(mode === 'tables' && meter) ||

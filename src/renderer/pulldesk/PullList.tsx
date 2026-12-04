@@ -207,7 +207,7 @@ const PullList = (props: PullListProps) => {
                         kill
                           ? 'text-green-400'
                           : failed
-                            ? 'text-red-400'
+                            ? 'text-error-text'
                             : 'text-foreground-lighter'
                       }`}
                     >
@@ -229,7 +229,7 @@ const PullList = (props: PullListProps) => {
                         <span>{pull.avoidableHits} avoidable</span>
                       )}
                     {pull.plan && pull.plan.missed > 0 && (
-                      <span className="text-red-400">
+                      <span className="text-error-text">
                         {pull.plan.missed} missed
                       </span>
                     )}

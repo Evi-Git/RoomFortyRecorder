@@ -269,7 +269,7 @@ const DeathsSection = (props: DeathsSectionProps) => {
         <span className="w-11 shrink-0 tabular-nums text-foreground">
           {formatDuration(first.t)}
         </span>
-        <span className="w-32 shrink-0 truncate font-semibold text-red-400">
+        <span className="w-32 shrink-0 truncate font-semibold text-error-text">
           {segment.length} raiders
         </span>
         <span className="min-w-0 flex-1 truncate">

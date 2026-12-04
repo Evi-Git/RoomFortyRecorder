@@ -60,22 +60,37 @@ const BOSS_CDNS = [
 const cdnsFor = (icon: string) =>
   icon.startsWith('wclboss-') ? BOSS_CDNS : SPELL_CDNS;
 
-// Data URLs from the app (null = it has none), shared by every icon.
-const iconData = new Map<string, string | null>();
+// Data URLs from the app, shared by every icon. Empty/missing responses expire
+// after 60 s (and IPC rejections are never cached) so a brief server outage
+// does not permanently suppress icons for the rest of the session.
+const ICON_MISS_TTL_MS = 60_000;
+const iconData = new Map<string, string>();
+const iconMissUntil = new Map<string, number>();
 const iconDataFlight = new Map<string, Promise<string | null>>();
 const loadIconData = (icon: string) => {
-  if (iconData.has(icon)) return Promise.resolve(iconData.get(icon) ?? null);
+  const cached = iconData.get(icon);
+  if (cached !== undefined) return Promise.resolve(cached);
+  const missUntil = iconMissUntil.get(icon);
+  if (missUntil !== undefined && Date.now() < missUntil) {
+    return Promise.resolve(null);
+  }
   let job = iconDataFlight.get(icon);
   if (!job) {
     job = (ipc.invoke('iconImage', [icon]) as Promise<string | null>)
-      .then((url) =>
-        typeof url === 'string' && url.startsWith('data:image/') ? url : null,
-      )
-      .catch(() => null)
       .then((url) => {
-        iconData.set(icon, url);
+        const valid =
+          typeof url === 'string' && url.startsWith('data:image/') ? url : null;
+        if (valid) {
+          iconData.set(icon, valid);
+          iconMissUntil.delete(icon);
+        } else {
+          iconMissUntil.set(icon, Date.now() + ICON_MISS_TTL_MS);
+        }
+        return valid;
+      })
+      .catch(() => null)
+      .finally(() => {
         iconDataFlight.delete(icon);
-        return url;
       });
     iconDataFlight.set(icon, job);
   }
@@ -496,7 +511,7 @@ const AbilityName = (props: Props) => {
                 : 'Add to avoidable for this boss'}
             </button>
           )}
-          {error && <p className="text-xs text-red-400">{error}</p>}
+          {error && <p className="text-xs text-error-text">{error}</p>}
         </div>,
         document.body,
       )

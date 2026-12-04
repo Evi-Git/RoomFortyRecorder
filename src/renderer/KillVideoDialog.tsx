@@ -70,21 +70,25 @@ const KillVideoDialog = (props: IProps) => {
     // Calculate the length of the video as the shortest source. That
     // avoids weird conditions due to misclipped videos. Not perfect
     // but should be good enough for now.
-    let videoDuration = Number.MAX_SAFE_INTEGER;
+    if (sourcesRef.current.length === 0) {
+      setSegments([]);
+    } else {
+      let videoDuration = Number.MAX_SAFE_INTEGER;
 
-    sourcesRef.current.forEach((rv) => {
-      videoDuration = Math.min(videoDuration, rv.duration);
-    });
+      sourcesRef.current.forEach((rv) => {
+        videoDuration = Math.min(videoDuration, rv.duration);
+      });
 
-    const segmentDuration = videoDuration / sourcesRef.current.length;
+      const segmentDuration = videoDuration / sourcesRef.current.length;
 
-    setSegments(
-      sourcesRef.current.map((rv, idx) => ({
-        video: rv,
-        start: idx * segmentDuration,
-        stop: (idx + 1) * segmentDuration,
-      })),
-    );
+      setSegments(
+        sourcesRef.current.map((rv, idx) => ({
+          video: rv,
+          start: idx * segmentDuration,
+          stop: (idx + 1) * segmentDuration,
+        })),
+      );
+    }
 
     setFps('60');
     setResolution('1920x1080');
@@ -101,6 +105,7 @@ const KillVideoDialog = (props: IProps) => {
   };
 
   const createKillVideo = () => {
+    if (segments.length === 0) return;
     const { width, height } = obsResolutions[resolution];
     const audioSegmentIndex = getSingleAudioSourceIndex();
 
@@ -295,7 +300,10 @@ const KillVideoDialog = (props: IProps) => {
             <Button
               onClick={() => createKillVideo()}
               type="submit"
-              disabled={singleAudioSource && getSingleAudioSourceIndex() === -1}
+              disabled={
+                segments.length === 0 ||
+                (singleAudioSource && getSingleAudioSourceIndex() === -1)
+              }
             >
               {getLocalePhrase(language, Phrase.Render)}
             </Button>

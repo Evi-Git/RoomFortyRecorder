@@ -295,7 +295,8 @@ export const LogsTrends = () => {
     };
   }, [boss]);
 
-  if (error && !bosses) return <p className="text-sm text-red-400">{error}</p>;
+  if (error && !bosses)
+    return <p className="text-sm text-error-text">{error}</p>;
   if (!bosses) return <p className="text-sm text-foreground">Loading…</p>;
 
   const meta = KINDS.find((k) => k.key === kind)!;
@@ -542,7 +543,7 @@ export const LogsTrends = () => {
                             ? 'text-foreground/50'
                             : (kind === 'taken' ? r.change < 0 : r.change > 0)
                               ? 'text-green-400'
-                              : 'text-red-400'
+                              : 'text-error-text'
                         }`}
                       >
                         {r.change === null

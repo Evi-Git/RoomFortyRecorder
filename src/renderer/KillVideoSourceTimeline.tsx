@@ -589,7 +589,7 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
           className={[
             'flex items-center justify-center gap-2 w-full h-8 mt-1 rounded-md border-2 border-dashed transition-colors',
             overBin
-              ? 'border-red-500 bg-red-500/20 text-red-400'
+              ? 'border-error-border bg-error/20 text-error-text'
               : dragIdx !== null
                 ? 'border-card bg-muted/10 text-card-foreground'
                 : 'border-transparent bg-transparent text-transparent',
