@@ -393,7 +393,7 @@ export const attentionFlags = (
       detail: `${r.missing.sockets} empty socket${r.missing.sockets === 1 ? '' : 's'}.`,
       severity: 'warn',
     });
-  if (r.gear.length > 0 && r.tier < 4)
+  if (r.gear.length > 0 && r.tier !== null && r.tier < 4)
     flags.push({
       id: 'tier',
       label: r.tier < 2 ? 'No tier bonus' : 'No 4-piece bonus',
@@ -434,9 +434,9 @@ export const gearTone = (
   if (ilvl === null || ilvl === undefined) return 'empty';
   if (average === null) return 'ok';
   const gap = average - ilvl;
-  if (gap <= 8) return 'ok';
-  if (gap <= 15) return 'low';
-  if (gap <= 25) return 'bad';
+  if (gap <= 4) return 'ok';
+  if (gap <= 8) return 'low';
+  if (gap <= 14) return 'bad';
   return 'worst';
 };
 
@@ -522,6 +522,11 @@ export const mplusTier = (
 export const sourceNotes = (report: RosterReport | null): string[] => {
   if (!report) return [];
   const notes: string[] = [];
+  if (
+    report.sources.armory === 'pending' ||
+    report.sources.raiderio === 'pending'
+  )
+    notes.push('Not fetched yet: the first refresh has not finished.');
   if (report.sources.armory === 'off')
     notes.push(
       "Armory data is off: add Blizzard API keys to the guild server's .env.",

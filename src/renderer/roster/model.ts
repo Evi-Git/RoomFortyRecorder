@@ -371,7 +371,8 @@ export type CharacterReport = {
   ilvl: number | null;
   gear: GearItem[];
   /** Tier pieces equipped (0–5). */
-  tier: number;
+  /** Tier pieces equipped (0–5), null when unknown (gear from logs only). */
+  tier: number | null;
   missing: { enchants: SlotKey[]; sockets: number };
   mplus: {
     rating: number;
