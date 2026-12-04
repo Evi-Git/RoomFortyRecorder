@@ -111,7 +111,7 @@ const RosterPage = () => {
       {me.rosterView && setupsSeen && (
         <div className={tab === 'setups' ? 'contents' : 'hidden'}>
           <RosterContext.Provider value={setupsValue}>
-            <SetupsTab active={setupsValue.active} />
+            <SetupsTab />
           </RosterContext.Provider>
         </div>
       )}
