@@ -39,6 +39,9 @@ export const LIMITS = {
   logMemoMs: 2 * 60 * 1000,
   responseMax: 2_000_000, // bytes read from one answer
   lookupsPer10Min: 20, // characters looked up because the roster changed
+  lookupWindowMs: 10 * 60 * 1000, // the window `lookupsPer10Min` counts in
+  followUpPadMs: 1000, // wait this long past the window before looking up the overflow
+  tokenMax: 64_000, // bytes read from the sign-in answer
 };
 
 const SLOT_KEYS = [
@@ -60,14 +63,33 @@ const CLASS_TOKEN_OF_NAME = {
   warlock: 'WARLOCK', warrior: 'WARRIOR',
 };
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const stopped = () => Object.assign(new Error('Stopped'), { noRetry: true });
+/** Wait `ms`; rejects at once when `signal` aborts. */
+const sleep = (ms, signal = null) =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(stopped());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(stopped());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 // ---- Names -------------------------------------------------------------------------
 
 // Realms whose real slug has no dash where the capitals suggest one.
-const JOINED = new Set(['kelthuzad', 'malganis', 'dathremar', 'quelthalas', 'moknathal', 'amanthul', 'jubeithos', 'draktharon', 'altarofstorms']);
+const JOINED = new Set(['kelthuzad', 'malganis', 'dathremar', 'quelthalas', 'moknathal', 'amanthul', 'jubeithos', 'draktharon', 'alakir', 'ahnqiraj']);
+// Run-together spellings (a log writes "AltarOfStorms" or all lower case) -> the real slug.
+const ALIASES = { altarofstorms: 'altar-of-storms' };
 
 /**
  * The Blizzard / Raider.io slug for a realm as the roster or the log writes it:
@@ -76,18 +98,27 @@ const JOINED = new Set(['kelthuzad', 'malganis', 'dathremar', 'quelthalas', 'mok
  * azjol-nerub, "Kel'Thuzad" / "KelThuzad" -> kelthuzad.
  */
 export const realmSlug = (realm) => {
-  let text = String(realm ?? '').trim().replace(/['’`]/g, '');
-  if (!text) return '';
+  let text = String(realm ?? '').trim().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  if (!text.replace(/['’`]/g, '')) return '';
   // Run-together words: split before a capital that follows a lower-case letter, and before digits.
-  text = text.replace(/([a-z])([A-Z])/g, '$1-$2').replace(/([A-Za-z])([0-9])/g, '$1-$2');
+  // (Before the apostrophes go, so "dell'Eternità" stays one word and "Lightning'sBlade" splits.)
+  text = text.replace(/([a-z])([A-Z])/g, '$1-$2').replace(/([A-Za-z])([0-9])/g, '$1-$2').replace(/['’`]/g, '');
   let slug = text.toLowerCase().replace(/\s+/g, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '');
   const joined = slug.replace(/-/g, '');
   if (JOINED.has(joined)) slug = joined;
+  else if (Object.hasOwn(ALIASES, joined)) slug = ALIASES[joined];
   return slug;
 };
 
 /** A slug that is safe to put in a URL path (what Blizzard and Raider.io use), or false. */
 export const slugOk = (slug) => /^[a-z0-9-]{1,40}$/.test(slug);
+
+/** A character name the armory can have: letters only, 2-24 of them (so never "." or ".." or anything with a slash). */
+export const nameOk = (name) => /^\p{L}{2,24}$/u.test(name);
+
+const REGIONS = new Set(['us', 'eu', 'kr', 'tw']);
+// Keys that would reach Object.prototype on a plain object.
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // ---- Parsing the answers -----------------------------------------------------------
 
@@ -240,14 +271,39 @@ export const createCharacterProfiles = ({
   const file = path.join(storage, 'roster', 'profiles.json');
   const clientId = env.GUILD_CLOUD_BLIZZARD_CLIENT_ID || '';
   const clientSecret = env.GUILD_CLOUD_BLIZZARD_CLIENT_SECRET || '';
-  const region = String(env.GUILD_CLOUD_BLIZZARD_REGION || 'us').toLowerCase();
+  const wantedRegion = String(env.GUILD_CLOUD_BLIZZARD_REGION || 'us').trim().toLowerCase();
+  const region = REGIONS.has(wantedRegion) ? wantedRegion : 'us';
+  if (region !== wantedRegion) warn(`[roster] GUILD_CLOUD_BLIZZARD_REGION must be us, eu, kr or tw; using us (got "${wantedRegion.slice(0, 20)}")`);
   const apiBase = env.GUILD_CLOUD_BLIZZARD_API || `https://${region}.api.blizzard.com`;
   const oauthUrl = env.GUILD_CLOUD_BLIZZARD_OAUTH || 'https://oauth.battle.net/token';
   const raiderioBase = env.GUILD_CLOUD_RAIDERIO_API || 'https://raider.io/api/v1';
   const armoryOn = Boolean(clientId && clientSecret);
 
   /** { chars: { key: { armory, raiderio } }, updatedAt, sources } */
-  let state = { v: 1, updatedAt: null, lastFullAt: null, sources: { armory: armoryOn ? 'ok' : 'off', raiderio: 'pending' }, chars: {} };
+  // `chars` has no prototype: a character key like "__proto__" is only ever a plain key.
+  const newChars = () => Object.create(null);
+  let state = { v: 1, updatedAt: null, lastFullAt: null, sources: { armory: armoryOn ? 'ok' : 'off', raiderio: 'pending' }, chars: newChars() };
+  const keyOk = (key) => typeof key === 'string' && key !== '' && !BAD_KEYS.has(key);
+  const entryOf = (key) => (keyOk(key) && Object.hasOwn(state.chars, key) ? state.chars[key] : undefined);
+  const entryFor = (key) => {
+    if (!Object.hasOwn(state.chars, key)) state.chars[key] = {};
+    return state.chars[key];
+  };
+  /** The loaded `chars`: own entries only, no bad keys, plain values, and only the two sources we know. */
+  const cleanChars = (loadedChars) => {
+    const out = newChars();
+    for (const key of Object.keys(loadedChars)) {
+      const value = loadedChars[key];
+      if (!keyOk(key) || !isPlain(value)) continue;
+      const entry = {};
+      for (const src of ['armory', 'raiderio']) if (isPlain(value[src])) entry[src] = value[src];
+      out[key] = entry;
+    }
+    return out;
+  };
+  let activeControl = null; // the running refresh's abort controller
+  const shutdown = new AbortController();
+  let lastSaveOk = true;
   let loaded = null;
   let running = null; // the refresh in progress
   let closed = false;
@@ -270,7 +326,7 @@ export const createCharacterProfiles = ({
             updatedAt: num(value.updatedAt),
             lastFullAt: num(value.lastFullAt),
             sources: { armory: armoryOn ? value.sources?.armory === 'error' ? 'error' : 'ok' : 'off', raiderio: value.sources?.raiderio === 'ok' || value.sources?.raiderio === 'error' ? value.sources.raiderio : 'pending' },
-            chars: value.chars,
+            chars: cleanChars(value.chars),
           };
         }
       } catch {
@@ -280,7 +336,15 @@ export const createCharacterProfiles = ({
     return loaded;
   };
   const save = () => {
-    saveQueue = saveQueue.then(() => writeJsonSafe(file, state)).catch((error) => warn('[roster] Could not save profiles.json', error.message));
+    saveQueue = saveQueue
+      .then(async () => {
+        await writeJsonSafe(file, state);
+        lastSaveOk = true;
+      })
+      .catch((error) => {
+        lastSaveOk = false;
+        warn('[roster] Could not save profiles.json', error.message);
+      });
     return saveQueue;
   };
 
@@ -298,27 +362,75 @@ export const createCharacterProfiles = ({
     else slots += 1;
   };
 
+  /** Throw away a body we won't read (so the socket is freed). */
+  const drop = async (response) => {
+    try {
+      await response?.body?.cancel?.();
+    } catch {
+      // Nothing to free.
+    }
+  };
+
+  /** The body as text, never more than `max` bytes: Content-Length first, then a capped stream read. */
+  const readCapped = async (response, max) => {
+    const tooLarge = () => Object.assign(new Error('The answer was too large'), { noRetry: true });
+    const declared = Number(response.headers?.get?.('content-length'));
+    if (Number.isFinite(declared) && declared > max) {
+      await drop(response);
+      throw tooLarge();
+    }
+    const reader = response.body?.getReader?.();
+    if (!reader) {
+      const text = await response.text();
+      if (Buffer.byteLength(text) > max) throw tooLarge();
+      return text;
+    }
+    const parts = [];
+    let total = 0;
+    try {
+      for (;;) {
+        // eslint-disable-next-line no-await-in-loop
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > max) {
+          // eslint-disable-next-line no-await-in-loop
+          await reader.cancel().catch(() => {});
+          throw tooLarge();
+        }
+        parts.push(value);
+      }
+    } finally {
+      reader.releaseLock?.();
+    }
+    return Buffer.concat(parts).toString('utf8');
+  };
+
   /** One HTTP GET with a timeout and a small retry. Resolves { status, body } (body null when not JSON); 404 and 400 are answers. */
   const request = async (url, headers = {}, signal = null) => {
     let last = null;
     for (let attempt = 0; attempt <= L.retries; attempt += 1) {
-      if (closed || signal?.aborted) throw new Error('Stopped');
+      if (closed || signal?.aborted) throw stopped();
       // eslint-disable-next-line no-await-in-loop
       await acquire();
       let response = null;
       try {
+        // The slot may have come late: the refresh could be over by now.
+        if (closed || signal?.aborted) throw stopped();
+        const timeout = AbortSignal.timeout(L.requestMs);
         // eslint-disable-next-line no-await-in-loop
         response = await fetchImpl(url, {
           headers: { Accept: 'application/json', ...headers },
-          signal: AbortSignal.timeout(L.requestMs),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
         if (response.status === 429 || response.status >= 500) {
           last = new Error(`HTTP ${response.status}`);
           last.status = response.status;
+          // eslint-disable-next-line no-await-in-loop
+          await drop(response);
         } else {
           // eslint-disable-next-line no-await-in-loop
-          const text = await response.text();
-          if (text.length > L.responseMax) throw new Error('The answer was too large');
+          const text = await readCapped(response, L.responseMax);
           let body = null;
           try {
             body = JSON.parse(text);
@@ -328,6 +440,8 @@ export const createCharacterProfiles = ({
           return { status: response.status, ok: response.ok, body };
         }
       } catch (error) {
+        // Too large or stopped: asking again would not help.
+        if (error?.noRetry) throw error;
         last = error;
         last.status = last.status ?? 0;
       } finally {
@@ -336,7 +450,7 @@ export const createCharacterProfiles = ({
       if (attempt < L.retries) {
         const retryAfter = Number(response?.headers?.get?.('retry-after'));
         // eslint-disable-next-line no-await-in-loop
-        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : L.retryMs ?? 800 * (attempt + 1));
+        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : L.retryMs ?? 800 * (attempt + 1), signal);
       }
     }
     throw last;
@@ -349,28 +463,59 @@ export const createCharacterProfiles = ({
   const getToken = async () => {
     if (token && now() < tokenExpires - 60000) return token;
     tokenRequest ??= (async () => {
-      await acquire();
-      let response;
-      try {
-        response = await fetchImpl(oauthUrl, {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: 'grant_type=client_credentials',
-          signal: AbortSignal.timeout(L.requestMs),
-        });
-      } finally {
-        release();
+      let last = null;
+      for (let attempt = 0; attempt <= L.retries; attempt += 1) {
+        if (closed) throw stopped();
+        // eslint-disable-next-line no-await-in-loop
+        await acquire();
+        let response = null;
+        try {
+          if (closed) throw stopped();
+          // eslint-disable-next-line no-await-in-loop
+          response = await fetchImpl(oauthUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: 'grant_type=client_credentials',
+            signal: AbortSignal.any([shutdown.signal, AbortSignal.timeout(L.requestMs)]),
+          });
+          if (response.status === 400 || response.status === 401 || response.status === 403) {
+            // eslint-disable-next-line no-await-in-loop
+            await drop(response);
+            throw Object.assign(new Error(`Blizzard sign-in failed (${response.status}). Check GUILD_CLOUD_BLIZZARD_CLIENT_ID and GUILD_CLOUD_BLIZZARD_CLIENT_SECRET.`), { fatal: true, noRetry: true });
+          }
+          if (response.status === 429 || response.status >= 500 || !response.ok) {
+            // eslint-disable-next-line no-await-in-loop
+            await drop(response);
+            last = new Error(`Blizzard sign-in answered ${response.status}`);
+          } else {
+            // eslint-disable-next-line no-await-in-loop
+            const text = await readCapped(response, L.tokenMax);
+            let data = null;
+            try {
+              data = JSON.parse(text);
+            } catch {
+              data = null;
+            }
+            if (!isPlain(data) || typeof data.access_token !== 'string' || !data.access_token) throw Object.assign(new Error('Blizzard sign-in sent an unexpected answer'), { noRetry: true });
+            token = data.access_token;
+            tokenExpires = now() + (Number(data.expires_in) || 3600) * 1000;
+            return token;
+          }
+        } catch (error) {
+          if (error?.noRetry) throw error;
+          last = error;
+        } finally {
+          release();
+        }
+        if (attempt < L.retries) {
+          // eslint-disable-next-line no-await-in-loop
+          await sleep(L.retryMs ?? 800 * (attempt + 1), shutdown.signal);
+        }
       }
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.access_token) {
-        throw Object.assign(new Error(`Blizzard sign-in failed (${response.status}). Check GUILD_CLOUD_BLIZZARD_CLIENT_ID and GUILD_CLOUD_BLIZZARD_CLIENT_SECRET.`), { fatal: true });
-      }
-      token = data.access_token;
-      tokenExpires = now() + (Number(data.expires_in) || 3600) * 1000;
-      return token;
+      throw last;
     })().finally(() => {
       tokenRequest = null;
     });
@@ -394,6 +539,8 @@ export const createCharacterProfiles = ({
         throw Object.assign(new Error(`Blizzard refused the request (${res.status}). Check the API keys in the server .env.`), { fatal: true });
       }
       if (!res.ok) throw new Error(`Blizzard answered ${res.status}`);
+      // A 200 that isn't JSON (a maintenance page) is a failure, not "not found": the old data stays.
+      if (!isPlain(res.body)) throw new Error('Blizzard sent an unexpected answer');
       return res.body;
     }
     return null;
@@ -432,9 +579,11 @@ export const createCharacterProfiles = ({
 
   // ---- A refresh --------------------------------------------------------------------
 
+  const nameOf = (c) => String(c?.name ?? '').trim();
   const realmOf = (c) => {
     if (c.realm) return c.realm;
-    const matches = (members?.allCharacters?.() ?? []).filter((m) => m.name.toLowerCase() === c.name.toLowerCase());
+    const wanted = nameOf(c).toLowerCase();
+    const matches = (members?.allCharacters?.() ?? []).filter((m) => String(m.name ?? '').trim().toLowerCase() === wanted);
     return matches.length === 1 ? matches[0].realm || '' : '';
   };
 
@@ -446,6 +595,7 @@ export const createCharacterProfiles = ({
     if (running) return running;
     const list = chars.slice(0, L.chars);
     const control = new AbortController();
+    activeControl = control;
     const deadline = setTimeout(() => control.abort(), L.refreshMs);
     deadline.unref?.();
     const started = now();
@@ -456,15 +606,26 @@ export const createCharacterProfiles = ({
       let consecutive = { armory: 0, raiderio: 0 };
       const queue = [...list];
       const one = async (c) => {
+        const name = nameOf(c);
+        // A key that would reach Object.prototype is never looked up (and never stored).
+        if (!keyOk(c.key) || BAD_KEYS.has(name.toLowerCase())) {
+          stats.errors += 1;
+          return;
+        }
+        const entry = entryFor(c.key);
+        if (!nameOk(name)) {
+          for (const src of ['armory', 'raiderio']) entry[src] = { ...(entry[src] ?? {}), error: "That character name can't be looked up", errorAt: now() };
+          stats.errors += 1;
+          return;
+        }
         const realm = realmOf(c);
-        const entry = (state.chars[c.key] ??= {});
         if (!realm) {
           const message = 'Add the realm to look this character up';
           for (const src of ['armory', 'raiderio']) entry[src] = { ...(entry[src] ?? {}), error: message, errorAt: now() };
           stats.errors += 1;
           return;
         }
-        if (!slugOk(realmSlug(realm)) || !c.name || c.name.length > 24) {
+        if (!slugOk(realmSlug(realm))) {
           for (const src of ['armory', 'raiderio']) entry[src] = { ...(entry[src] ?? {}), error: "That realm name can't be looked up", errorAt: now() };
           stats.errors += 1;
           return;
@@ -473,7 +634,7 @@ export const createCharacterProfiles = ({
           if (!enabled || down[src]) return;
           stats[`${src}Tried`] += 1;
           try {
-            const got = await fn(c.name, realm, control.signal);
+            const got = await fn(name, realm, control.signal);
             consecutive[src] = 0;
             if (got.notFound) {
               entry[src] = { at: now(), data: null, error: src === 'armory' ? 'Not found on the armory' : 'Not found on Raider.io' };
@@ -483,7 +644,7 @@ export const createCharacterProfiles = ({
               stats[src] += 1;
             }
           } catch (error) {
-            if (control.signal.aborted) return;
+            if (control.signal.aborted || closed) return;
             stats[`${src}Fail`] += 1;
             consecutive[src] += 1;
             // Keep the old data; say why it is old.
@@ -503,7 +664,7 @@ export const createCharacterProfiles = ({
       await Promise.all(workers);
 
       if (!armoryOn) state.sources.armory = 'off';
-      else state.sources.armory = stats.armoryTried && stats.armoryFail && !stats.armory ? 'error' : 'ok';
+      else if (stats.armoryTried) state.sources.armory = stats.armoryFail && !stats.armory ? 'error' : 'ok';
       if (stats.raiderioTried) state.sources.raiderio = stats.raiderioFail && !stats.raiderio ? 'error' : 'ok';
       if (down.armory) warn(`[roster] Armory: ${down.armory}`);
       else if (!armoryOn && list.length) log('[roster] No Blizzard API keys: the report uses Raider.io and our own logs only');
@@ -514,7 +675,7 @@ export const createCharacterProfiles = ({
       const live = new Set((await rosterChars().catch(() => [])).map((c) => c.key));
       if (live.size) for (const key of Object.keys(state.chars)) if (!live.has(key)) delete state.chars[key];
       state.updatedAt = now();
-      if (full && !control.signal.aborted) state.lastFullAt = state.updatedAt;
+      if (full && !control.signal.aborted && !closed) state.lastFullAt = state.updatedAt;
       logMemo = null;
       await save();
       log(`[roster] Refreshed ${list.length} characters (armory ${stats.armory}, raider.io ${stats.raiderio}, errors ${stats.errors}) in ${Math.round((now() - started) / 1000)}s`);
@@ -527,6 +688,7 @@ export const createCharacterProfiles = ({
       .catch((error) => warn('[roster] A refresh failed', error?.message || error))
       .finally(() => {
         clearTimeout(deadline);
+        if (activeControl === control) activeControl = null;
         running = null;
         // Characters added while this ran are looked up now.
         if (again && !closed) {
@@ -542,17 +704,22 @@ export const createCharacterProfiles = ({
     await load();
     const at = now();
     const byKey = new Map(chars.map((c) => [c.key, c]));
-    if (keys && keys.length) {
+    if (Array.isArray(keys)) {
+      // Nothing asked for is nothing to do (never a whole-roster refresh).
+      if (!keys.length) return { ok: true, queued: 0, nextRefreshAt: nextRefreshAt() };
       const wanted = [...new Set(keys)];
       if (wanted.length > L.keysMax) return { ok: false, status: 400, message: `Pick at most ${L.keysMax} characters to refresh` };
       const unknown = wanted.filter((k) => !byKey.has(k));
       if (unknown.length) return { ok: false, status: 400, message: "Those characters aren't on the roster" };
-      const recent = wanted.filter((k) => at - (lastKeyAt.get(k) ?? 0) < L.keyEveryMs);
+      // A refresh is already running: it counts, and no lockout starts.
+      if (running) return { ok: true, queued: 0, running: true, nextRefreshAt: nextRefreshAt() };
+      // A character refreshed on its own, or with the whole roster, waits a minute.
+      const lastOf = (k) => Math.max(lastKeyAt.get(k) ?? 0, lastWholeAt);
+      const recent = wanted.filter((k) => at - lastOf(k) < L.keyEveryMs);
       if (recent.length) {
-        const next = Math.max(...recent.map((k) => lastKeyAt.get(k) + L.keyEveryMs));
+        const next = Math.max(...recent.map((k) => lastOf(k) + L.keyEveryMs));
         return { ok: false, status: 429, message: `That character was refreshed a moment ago. Try again in ${Math.ceil((next - at) / 1000)} seconds.`, nextRefreshAt: next };
       }
-      if (running) return { ok: true, queued: 0, running: true, nextRefreshAt: nextRefreshAt() };
       wanted.forEach((k) => lastKeyAt.set(k, at));
       // Remember a bounded number of keys.
       while (lastKeyAt.size > 500) lastKeyAt.delete(lastKeyAt.keys().next().value);
@@ -579,6 +746,7 @@ export const createCharacterProfiles = ({
     try {
       await load();
       const chars = await rosterChars();
+      if (closed) return;
       if (chars.length && !running && now() - (state.lastFullAt ?? 0) >= L.backgroundEveryMs) await refreshNow(chars, { full: true });
     } catch (error) {
       warn('[roster] Background refresh failed', error?.message || error);
@@ -601,26 +769,33 @@ export const createCharacterProfiles = ({
     if (closed) return;
     clearTimeout(addedTimer);
     addedTimer = setTimeout(async () => {
+      if (closed) return;
       if (running) {
         again = true; // looked up when the refresh in progress finishes
         return;
       }
       try {
         await load();
-        const fresh = (await rosterChars()).filter((c) => !state.chars[c.key]?.armory && !state.chars[c.key]?.raiderio);
+        const roster = await rosterChars();
+        if (closed) return;
+        // A refresh may have started while we waited: it takes these characters, and costs no quota here.
+        if (running) {
+          again = true;
+          return;
+        }
+        const fresh = roster.filter((c) => !entryOf(c.key)?.armory && !entryOf(c.key)?.raiderio);
         // At most `lookupsPer10Min` characters this way, however often the roster is edited.
         const t = now();
-        while (lookups.length && t - lookups[0] > 10 * 60000) lookups.shift();
+        while (lookups.length && t - lookups[0] > L.lookupWindowMs) lookups.shift();
         const room = Math.max(0, L.lookupsPer10Min - lookups.length);
         const batch = fresh.slice(0, room);
+        batch.forEach(() => lookups.push(t));
+        // The rest waits for the window to move on.
         if (fresh.length > batch.length && lookups.length) {
-          addedTimer = setTimeout(rosterChanged, Math.max(1000, lookups[0] + 10 * 60000 - t + 1000));
+          addedTimer = setTimeout(rosterChanged, Math.max(L.followUpPadMs, lookups[0] + L.lookupWindowMs - t + L.followUpPadMs));
           addedTimer.unref?.();
         }
-        if (batch.length) {
-          batch.forEach(() => lookups.push(t));
-          await refreshNow(batch);
-        }
+        if (batch.length) await refreshNow(batch);
       } catch (error) {
         warn('[roster] Looking up new characters failed', error?.message || error);
       }
@@ -700,12 +875,12 @@ export const createCharacterProfiles = ({
   /** `RosterReport` (model.ts) for the roster's characters ([{ key, name, realm, class, spec }], not inactive). */
   const report = async (chars) => {
     await load();
-    const logs = await logsFor(new Set(chars.map((c) => c.name.toLowerCase())));
+    const logs = await logsFor(new Set(chars.map((c) => nameOf(c).toLowerCase())));
     const characters = chars.map((c) => {
-      const entry = state.chars[c.key] ?? {};
+      const entry = entryOf(c.key) ?? {};
       const armory = entry.armory?.data ?? null;
       const rio = entry.raiderio?.data ?? null;
-      const fromLog = logs.get(c.name.toLowerCase()) ?? { week: [], seenAt: null, log: null };
+      const fromLog = logs.get(nameOf(c).toLowerCase()) ?? { week: [], seenAt: null, log: null };
       const useArmory = Boolean(armory && armory.gear.length);
       const gear = useArmory ? armory.gear : fromLog.log?.gear ?? [];
       const missing = useArmory || fromLog.log?.gear.length ? missingOf(gear) : { enchants: fromLog.log?.missingEnchants ?? [], sockets: 0 };
@@ -743,6 +918,8 @@ export const createCharacterProfiles = ({
 
   const close = () => {
     closed = true;
+    shutdown.abort();
+    activeControl?.abort();
     clearTimeout(startTimer);
     clearTimeout(addedTimer);
     startTimer = null;
@@ -750,8 +927,10 @@ export const createCharacterProfiles = ({
     return Promise.all([running, saveQueue]).then(() => {});
   };
 
+  /** Waits for the saves in flight; false when the last one failed. */
   const flush = async () => {
     await saveQueue;
+    return lastSaveOk;
   };
 
   return { start, close, flush, report, refresh, refreshNow, rosterChanged, isRunning: () => Boolean(running), ready: load, file, characterKey };
