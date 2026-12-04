@@ -79,15 +79,23 @@ const SetupsTab = () => {
   const { team, me, active, showTab, setupTarget, takeSetupTarget } =
     useRosterContext();
   const goTo = useGoTo();
-  const [now] = React.useState(() => Date.now());
+  // Ticks once a minute so "This week" rolls over at reset with the tab open.
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
   const current = weekOf(now);
 
   const [difficulty, setDifficultyState] = React.useState<number>(
     () => setupTarget?.difficultyId ?? savedDifficulty(),
   );
-  const [week, setWeek] = React.useState<string>(
-    () => setupTarget?.week ?? current,
+  // null = follow the current week.
+  const [weekPick, setWeekPick] = React.useState<string | null>(
+    () => setupTarget?.week ?? null,
   );
+  const week = weekPick ?? current;
+  const setWeek = (w: string) => setWeekPick(w === current ? null : w);
   // A page target that arrives while the tab is open: adjust during render.
   const [seenTarget, setSeenTarget] = React.useState(setupTarget);
   if (setupTarget && setupTarget !== seenTarget) {

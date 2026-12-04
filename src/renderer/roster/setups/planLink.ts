@@ -29,6 +29,8 @@ export type PlanLinkChange = {
   seated: number;
   /** Raiders that didn't fit in the plan. */
   skipped: number;
+  /** Plan rows for characters that aren't on the team (left as they are). */
+  offTeam: number;
 };
 
 const sameCharacter = (
@@ -53,6 +55,10 @@ export const planLinkChange = (
     deactivate: [],
     seated: 0,
     skipped: 0,
+    offTeam: rows.filter(
+      ([, row]) =>
+        !Object.values(team.chars).some((char) => sameCharacter(row, char)),
+    ).length,
   };
   const room = PLAN_LIMITS.rows - rows.length;
   activePlayerIds(team).forEach((pid) => {

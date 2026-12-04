@@ -3,6 +3,7 @@
 // the warnings. Apply writes it as one change (one undo step); Close changes
 // nothing.
 import React from 'react';
+import { Lock } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
 import {
   Dialog,
@@ -28,15 +29,16 @@ import {
   DEFAULT_AUTO,
   type AutoOptions,
 } from './autocomp';
-import { activePlayerIds, defaultCharId } from './setupModel';
+import { activePlayerIds, defaultCharId, seatOf } from './setupModel';
 
-type Saved = Pick<AutoOptions, 'tanks' | 'healers' | 'keepCurrent'>;
+type Saved = Pick<AutoOptions, 'tanks' | 'healers' | 'keepCurrent' | 'perBoss'>;
 
 const isSaved = (v: unknown): v is Saved =>
   isPlainObject(v) &&
   typeof v.tanks === 'number' &&
   typeof v.healers === 'number' &&
-  typeof v.keepCurrent === 'boolean';
+  typeof v.keepCurrent === 'boolean' &&
+  (v.perBoss === undefined || isPlainObject(v.perBoss));
 
 const clamp = (n: number, max: number) =>
   Math.max(0, Math.min(max, Math.round(Number.isFinite(n) ? n : 0)));
@@ -52,8 +54,8 @@ const field =
   'h-8 w-16 rounded-md border border-panel-line bg-panel-raised px-2 text-sm text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand';
 
 const AutoCompDialog = ({
-  team,
-  setup,
+  team: liveTeam,
+  setup: liveSetup,
   difficultyId,
   onApply,
   onClose,
@@ -64,6 +66,16 @@ const AutoCompDialog = ({
   onApply: (ops: CollabOp[]) => void;
   onClose: () => void;
 }) => {
+  // The inputs are frozen at open (or at Recompute): another officer's edit
+  // doesn't change the suggestion under the person reading it.
+  const [frozen, setFrozen] = React.useState({
+    team: liveTeam,
+    setup: liveSetup,
+  });
+  const { team, setup } = frozen;
+  const stale =
+    JSON.stringify(liveTeam) !== JSON.stringify(team) ||
+    JSON.stringify(liveSetup) !== JSON.stringify(setup);
   const [saved, setSaved] = React.useState<Saved>(() =>
     local.getJson(
       PREF.rosterAutoComp,
@@ -71,11 +83,26 @@ const AutoCompDialog = ({
         tanks: DEFAULT_AUTO.tanks,
         healers: DEFAULT_AUTO.healers,
         keepCurrent: DEFAULT_AUTO.keepCurrent,
+        perBoss: {},
       },
       isSaved,
     ),
   );
   const [round, setRound] = React.useState(0);
+  const setBoss = (
+    enc: string,
+    field: 'tanks' | 'healers',
+    text: string,
+    max: number,
+  ) => {
+    const perBoss = { ...(saved.perBoss ?? {}) };
+    const entry = { ...(perBoss[enc] ?? {}) };
+    if (text === '') delete entry[field];
+    else entry[field] = clamp(Number(text), max);
+    if (Object.keys(entry).length) perBoss[enc] = entry;
+    else delete perBoss[enc];
+    change({ ...saved, perBoss });
+  };
   const change = (next: Saved) => {
     setSaved(next);
     local.setJson(PREF.rosterAutoComp, next);
@@ -106,6 +133,21 @@ const AutoCompDialog = ({
             you apply it.
           </DialogDescription>
         </div>
+        {stale && (
+          <div
+            role="status"
+            className="flex items-center gap-3 rounded-md border border-warning-border bg-panel px-3 py-1.5 text-sm text-warning"
+          >
+            The setup changed since you opened this.
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => setFrozen({ team: liveTeam, setup: liveSetup })}
+            >
+              Recompute
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-4 text-sm">
           <label className="flex items-center gap-2">
             Tanks
@@ -183,6 +225,34 @@ const AutoCompDialog = ({
                     <span className="ml-1 text-foreground tabular-nums">
                       {result.counts[enc].seated}/{size}
                     </span>
+                    <span className="mt-1 flex items-center gap-1 text-[11px] font-normal text-foreground">
+                      T
+                      <input
+                        type="number"
+                        aria-label={`Tanks for ${setup.bosses[enc].name}`}
+                        className="h-6 w-10 rounded border border-panel-line bg-panel-raised px-1 text-xs text-foreground-lighter"
+                        min={0}
+                        max={6}
+                        placeholder={String(saved.tanks)}
+                        value={saved.perBoss?.[enc]?.tanks ?? ''}
+                        onChange={(e) =>
+                          setBoss(enc, 'tanks', e.target.value, 6)
+                        }
+                      />
+                      H
+                      <input
+                        type="number"
+                        aria-label={`Healers for ${setup.bosses[enc].name}`}
+                        className="h-6 w-10 rounded border border-panel-line bg-panel-raised px-1 text-xs text-foreground-lighter"
+                        min={0}
+                        max={10}
+                        placeholder={String(saved.healers)}
+                        value={saved.perBoss?.[enc]?.healers ?? ''}
+                        onChange={(e) =>
+                          setBoss(enc, 'healers', e.target.value, 10)
+                        }
+                      />
+                    </span>
                   </th>
                 ))}
                 <th className="bg-panel-deep px-2 py-1.5 text-right font-normal text-foreground">
@@ -218,11 +288,12 @@ const AutoCompDialog = ({
                           const alt =
                             seat.in && seat.char && team.chars[seat.char];
                           const isChanged = changed[enc].has(pid);
+                          const pinned = seatOf(setup, enc, pid).lock;
                           return (
                             <td key={enc} className="px-1 py-0.5">
                               <span
                                 data-changed={isChanged ? 'true' : 'false'}
-                                aria-label={`${team.players[pid].name} on ${setup.bosses[enc].name}: ${seat.in ? 'in' : 'out'}${isChanged ? ' (changed)' : ''}`}
+                                aria-label={`${team.players[pid].name} on ${setup.bosses[enc].name}: ${seat.in ? 'in' : 'out'}${pinned ? `, pinned ${pinned}` : ''}${isChanged ? ' (changed)' : ''}`}
                                 role="img"
                                 className={cn(
                                   'flex h-6 items-center justify-center rounded text-[11px] font-semibold',
@@ -249,6 +320,9 @@ const AutoCompDialog = ({
                                 }
                               >
                                 {alt ? alt.name.slice(0, 2) : ''}
+                                {pinned && (
+                                  <Lock size={11} aria-hidden="true" />
+                                )}
                               </span>
                             </td>
                           );
@@ -277,7 +351,7 @@ const AutoCompDialog = ({
         <div className="flex items-center gap-3">
           <Button
             size="sm"
-            disabled={ops.length === 0}
+            disabled={ops.length === 0 || stale}
             onClick={() => {
               onApply(ops);
               onClose();

@@ -322,4 +322,89 @@ describe('autoComp', () => {
     expect(ops.length).toBe(20); // 20 seated, everyone else already empty
     expect(ops.some((o) => o.path[2] === 'pD3')).toBe(false);
   });
+
+  it('switches a seated player to their alt to cover a buff', () => {
+    const list: P[] = [
+      ['T1', 'WARRIOR', 73, '', 'tank'],
+      ['H1', 'PRIEST', 256, '', 'healer'],
+      ['D1', 'ROGUE', 260, '', 'melee'],
+      ['D2', 'MAGE', 63, '', 'ranged'],
+      ['D3', 'ROGUE', 260, '', 'melee'],
+    ];
+    // Only D1's elemental shaman alt brings Skyfury.
+    const t = team(list, { D1: ['SHAMAN', '', 262] });
+    const r = autoComp(
+      t,
+      setupOf(1),
+      opts({ raidSize: 5, tanks: 1, healers: 1 }),
+    );
+    expect(r.seats['100'].pD1).toEqual({ in: true, char: 'hD1alt' });
+    expect(r.warnings.join('|')).not.toMatch(/Skyfury/);
+  });
+
+  it('keep current seats does not block the healer target (re-roles a seated dps)', () => {
+    const list: P[] = [
+      ['T1', 'WARRIOR', 73, '', 'tank'],
+      ['T2', 'DEATHKNIGHT', 250, '', 'tank'],
+      ['H1', 'PRIEST', 256, '', 'healer'],
+      ['H2', 'PALADIN', 65, '', 'healer'],
+      ['H3', 'SHAMAN', 264, '', 'healer'],
+      ['Lob', 'MAGE', 63, '', 'ranged'],
+      ['D1', 'ROGUE', 260, '', 'melee'],
+      ['D2', 'ROGUE', 260, '', 'melee'],
+      ['D3', 'ROGUE', 260, '', 'melee'],
+      ['D4', 'ROGUE', 260, '', 'melee'],
+    ];
+    const t = team(list, { Lob: ['DRUID', '', 105] });
+    const seats: SetupData['seats'] = {
+      '100': Object.fromEntries(
+        ['T1', 'T2', 'H1', 'H2', 'H3', 'Lob', 'D1', 'D2'].map((n) => [
+          `p${n}`,
+          { in: true, char: null, lock: null },
+        ]),
+      ),
+    };
+    const r = autoComp(
+      t,
+      setupOf(1, seats),
+      opts({ raidSize: 8, keepCurrent: true }),
+    );
+    expect(r.counts['100']).toMatchObject({
+      seated: 8,
+      tanks: 2,
+      healers: 4,
+      dps: 2,
+    });
+    expect(r.seats['100'].pLob).toEqual({ in: true, char: 'hLobalt' });
+  });
+
+  it('per-boss tanks and healers override the defaults', () => {
+    const t = bigTeam();
+    const r = autoComp(
+      t,
+      setupOf(2),
+      opts({ perBoss: { '101': { tanks: 1, healers: 5 } } }),
+    );
+    expect(r.counts['100']).toMatchObject({ tanks: 2, healers: 4 });
+    expect(r.counts['101']).toMatchObject({ tanks: 1, healers: 5 });
+  });
+
+  it('names the pinned-out players when the raid is short', () => {
+    const list: P[] = [
+      ['T1', 'WARRIOR', 73, '', 'tank'],
+      ['H1', 'PRIEST', 256, '', 'healer'],
+      ['D1', 'ROGUE', 260, '', 'melee'],
+    ];
+    const setup = setupOf(1, {
+      '100': { pD1: { in: false, char: null, lock: 'out' } },
+    });
+    const r = autoComp(
+      team(list),
+      setup,
+      opts({ raidSize: 3, tanks: 1, healers: 1 }),
+    );
+    expect(r.warnings.join('|')).toMatch(
+      /Boss0: 1 short of 3 \(D1 is pinned out\)/,
+    );
+  });
 });
