@@ -32,6 +32,7 @@ const StartSetup = ({
   canEdit,
   onStart,
   onCopyLast,
+  copying = false,
 }: {
   bosses: PlanBoss[];
   difficultyId: number;
@@ -39,6 +40,8 @@ const StartSetup = ({
   canEdit: boolean;
   onStart: (picked: StartBoss[]) => void;
   onCopyLast: () => void;
+  /** "Start from last week" is looking for an earlier setup. */
+  copying?: boolean;
 }) => {
   const [now] = React.useState(() => Date.now());
   const list = startCandidates(bosses, difficultyId);
@@ -119,8 +122,13 @@ const StartSetup = ({
         >
           Start this week
         </Button>
-        <Button size="sm" variant="outline" onClick={onCopyLast}>
-          Start from last week
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={copying}
+          onClick={onCopyLast}
+        >
+          {copying ? 'Looking…' : 'Start from last week'}
         </Button>
         {chosen.length > SETUP_LIMITS.bosses && (
           <span className="text-xs text-warning">

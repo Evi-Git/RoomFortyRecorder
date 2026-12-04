@@ -456,44 +456,46 @@ const Section = ({
   </section>
 );
 
-type SetupLinkState =
-  | { status: 'loading' }
-  | { status: 'none' }
-  | { status: 'ready'; team: RosterData; setup: SetupData };
+/** What a setup holds for one boss of one week, tagged with what it was read for. */
+type SetupLinkState = {
+  key: string;
+  team: RosterData;
+  setup: SetupData;
+} | null;
 
-/** "Use this week's setup": shown only when the week's setup has this boss. */
+/** "Use this week's setup": shown only when the week's setup has this boss (and it isn't off). */
 const SetupLink = () => {
   const { plan, doc, encounterId, difficultyId, week } = usePlanEditor();
-  const [state, setState] = React.useState<SetupLinkState>({
-    status: 'loading',
-  });
+  const id = setupDocId(difficultyId, week);
+  const key = `${id}|${encounterId}`;
+  const [state, setState] = React.useState<SetupLinkState>(null);
   React.useEffect(() => {
     let live = true;
-    const id = setupDocId(difficultyId, week);
     if (!id) return undefined;
     Promise.all([
       getDoc<SetupData>('setup', id),
       getDoc<RosterData>('roster', 'team'),
     ]).then(([s, t]) => {
       if (!live) return;
+      const boss = s.ok
+        ? s.data.data?.bosses?.[String(encounterId)]
+        : undefined;
       setState(
-        s.ok &&
-          t.ok &&
-          s.data.version > 0 &&
-          Object.hasOwn(s.data.data?.bosses ?? {}, String(encounterId))
+        s.ok && t.ok && s.data.version > 0 && boss && !boss.off
           ? {
-              status: 'ready',
+              key: `${id}|${encounterId}`,
               team: t.data.data ?? EMPTY_ROSTER,
               setup: s.data.data ?? EMPTY_SETUP,
             }
-          : { status: 'none' },
+          : null,
       );
     });
     return () => {
       live = false;
     };
-  }, [encounterId, difficultyId, week]);
-  if (state.status !== 'ready') return null;
+  }, [id, encounterId]);
+  // A result read for another boss or week is not this one's.
+  if (!state || state.key !== key) return null;
   const change = planLinkChange(state.team, state.setup, encounterId, plan);
   const parts = [
     change.add.length && `add ${change.add.length}`,

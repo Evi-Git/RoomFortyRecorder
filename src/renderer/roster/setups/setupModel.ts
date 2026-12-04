@@ -56,8 +56,13 @@ export const charRole = (team: RosterData, cid: string): Role => {
 
 export const EMPTY_SEAT: Seat = { in: false, char: null, lock: null };
 
-export const seatOf = (setup: SetupData, enc: string, pid: string): Seat =>
-  setup.seats?.[enc]?.[pid] ?? EMPTY_SEAT;
+export const seatOf = (setup: SetupData, enc: string, pid: string): Seat => {
+  const raw = setup.seats?.[enc]?.[pid];
+  // The server lets `char` and `lock` be absent: read them as "none".
+  return raw
+    ? { in: raw.in, char: raw.char ?? null, lock: raw.lock ?? null }
+    : EMPTY_SEAT;
+};
 
 /**
  * The character that plays this seat: the one chosen when it still belongs to
@@ -400,14 +405,14 @@ export const startOps = (
     value: { name: b.name.slice(0, 60), order: i + 1, off: false },
   }));
   if (seatAll) {
+    // One op per boss (a whole seat map), so undo is one `del` per boss and
+    // leaves no empty seat map behind.
     picked.forEach((b) => {
+      const value: Record<string, Seat> = {};
       withMain.forEach((pid) => {
-        ops.push({
-          op: 'set',
-          path: ['seats', String(b.encounterId), pid],
-          value: { in: true, char: null, lock: null },
-        });
+        value[pid] = { in: true, char: null, lock: null };
       });
+      ops.push({ op: 'set', path: ['seats', String(b.encounterId)], value });
     });
   }
   return ops;
@@ -440,17 +445,17 @@ export const carryOps = (
   });
   Object.entries(from.seats ?? {}).forEach(([enc, seats]) => {
     if (!Object.hasOwn(from.bosses ?? {}, enc)) return;
+    const value: Record<string, Seat> = {};
     Object.entries(seats).forEach(([pid, seat]) => {
       if (!Object.hasOwn(team.players, pid)) return;
       const char =
         seat.char && team.chars[seat.char]?.player === pid ? seat.char : null;
       if (!seat.in && char === null) return;
-      ops.push({
-        op: 'set',
-        path: ['seats', enc, pid],
-        value: { in: seat.in, char, lock: null },
-      });
+      value[pid] = { in: seat.in, char, lock: null };
     });
+    if (Object.keys(value).length > 0) {
+      ops.push({ op: 'set', path: ['seats', enc], value });
+    }
   });
   return ops;
 };

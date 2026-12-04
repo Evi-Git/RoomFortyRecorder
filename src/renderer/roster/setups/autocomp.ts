@@ -184,6 +184,16 @@ export const autoComp = (
     };
     const seatFor = (c: Cand) => seatOf(setup, enc, c.pid);
     const out = (c: Cand) => seatFor(c).lock === 'out';
+    // What this boss can still cover: only players not pinned out on it.
+    const coverable = new Set<string>();
+    NEEDS.forEach((n) => {
+      if (
+        cands.some(
+          (c) => !out(c) && c.chars.some((ch) => n.classes.includes(ch.class)),
+        )
+      )
+        coverable.add(n.id);
+    });
     const chosen = new Map<string, Ch>();
     const chars = () => [...chosen.values()];
     const inGroup = (g: Group) => chars().filter((c) => c.group === g).length;
@@ -265,7 +275,10 @@ export const autoComp = (
               cur &&
               seatFor(c).lock !== 'in' &&
               cur.group !== g &&
-              inGroup(cur.group) > quota[cur.group] &&
+              // A seated DPS may flex to a short tank or healer slot even
+              // when DPS is not over its quota (fewer than raidSize available).
+              (inGroup(cur.group) > quota[cur.group] ||
+                (cur.group === 'dps' && inGroup('dps') > 0)) &&
               c.chars.some((ch) => ch.group === g)
             );
           })
@@ -275,17 +288,20 @@ export const autoComp = (
       }
     });
 
-    const roleCost = (list: readonly Ch[]) =>
-      Math.abs(list.filter((c) => c.group === 'tank').length - wantTanks) +
-      Math.abs(list.filter((c) => c.group === 'healer').length - wantHealers);
+    const count = (list: readonly Ch[], g: Group) =>
+      list.filter((c) => c.group === g).length;
+    /** Neither the tank nor the healer shortfall gets worse on its own. */
+    const rolesNoWorse = (after: readonly Ch[], before: readonly Ch[]) =>
+      Math.abs(count(after, 'tank') - wantTanks) <=
+        Math.abs(count(before, 'tank') - wantTanks) &&
+      Math.abs(count(after, 'healer') - wantHealers) <=
+        Math.abs(count(before, 'healer') - wantHealers);
 
     // 5. Cover what the team can cover: swap in a benched player, or switch a
     // seated player to an alt, as long as the role targets don't get worse.
     for (let round = 0; round < NEEDS.length * 2; round += 1) {
       const have = covers(chars());
-      const want = NEEDS.filter(
-        (n) => coverablePool.has(n.id) && !have.has(n.id),
-      );
+      const want = NEEDS.filter((n) => coverable.has(n.id) && !have.has(n.id));
       if (!want.length) break;
       let swapped = false;
       for (const need of want) {
@@ -330,7 +346,7 @@ export const autoComp = (
           if (done) break;
         }
         if (!swapped) {
-          const before = roleCost(chars());
+          const before = chars();
           for (const c of cands) {
             const cur = chosen.get(c.pid);
             if (!cur || seatFor(c).lock === 'in') continue;
@@ -344,7 +360,7 @@ export const autoComp = (
               return (
                 keeps.has(need.id) &&
                 [...have].every((id) => keeps.has(id)) &&
-                roleCost(after) <= before
+                rolesNoWorse(after, before)
               );
             });
             if (alt) {
@@ -386,14 +402,12 @@ export const autoComp = (
       dps,
     };
     const have = covers(chars());
-    const lacking = NEEDS.filter(
-      (n) => coverablePool.has(n.id) && !have.has(n.id),
-    );
+    const lacking = NEEDS.filter((n) => coverable.has(n.id) && !have.has(n.id));
     const missingCoverable = lacking.filter(
       (n) => n.id !== 'lust' && n.id !== 'brez',
     ).length;
     const missingUtility = (['lust', 'brez'] as const).filter(
-      (id) => coverablePool.has(id) && !have.has(id),
+      (id) => coverable.has(id) && !have.has(id),
     ).length;
     const available = cands.filter((c) => !out(c));
     result.scores[enc] = scoreOf(
