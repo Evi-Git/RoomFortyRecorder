@@ -21,6 +21,26 @@ export default class CloudClient {
   // The real one waits out a sign-in check; the harness is always settled.
   public async waitForSignIn(_timeoutMs: number) {}
 
+  // Sign-in state (PullDesk and LiveEvents follow it): settled, never changes.
+  public signInSnapshot(): { state: string } {
+    return { state: state().token ? 'connected' : 'off' };
+  }
+
+  public onSignInChange(_listener: (next: { state: string }) => void) {
+    return () => {};
+  }
+
+  public get currentUser() {
+    return '';
+  }
+
+  // No live event stream in the harness: scenes push events through the mock.
+  public liveTarget(): { url: string; authorization: string } | null {
+    return null;
+  }
+
+  public noteUnauthorized() {}
+
   public async pullDeskRequest<T>(
     method: 'get' | 'post' | 'put' | 'patch' | 'delete',
     path: string,
