@@ -165,8 +165,16 @@ const NotePopover = ({
   };
   const patch = (next: Partial<typeof draft>) =>
     setDraft({ ...draft, ...next });
-  const timerOps = (v: '' | TimerMode) =>
-    setNoteField(noteId, 'timer', v === '' ? null : v);
+  // Pin it where it's drawn now: 'pull' keeps `t`, 'phase' keeps ph/pt.
+  const timerOps = (v: '' | TimerMode) => {
+    const ph = phaseFieldsFor(timeline, t);
+    return [
+      ...setNoteField(noteId, 't', t),
+      ...setNoteField(noteId, 'ph', ph ? ph.ph : null),
+      ...setNoteField(noteId, 'pt', ph ? ph.pt : null),
+      ...setNoteField(noteId, 'timer', v === '' ? null : v),
+    ];
+  };
   const commitText = () => {
     const text = draft.text.trim();
     if (!isNew && existing && text && text !== existing.text)

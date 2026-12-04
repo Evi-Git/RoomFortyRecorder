@@ -26,6 +26,7 @@ import {
 } from './model';
 import { getTimeline, listBosses, PlanBoss } from './api';
 import { usePlanDoc } from './usePlanDoc';
+import { onTimeline } from './layout';
 import {
   Clipboard,
   hasModalDialog,
@@ -187,10 +188,9 @@ const PlansPage = () => {
     ? planDocId(boss.encounterId, boss.difficultyId, week)
     : null;
   const doc = usePlanDoc(docId);
-  const { plan } = doc;
 
   // ---- The boss timeline ---------------------------------------------------------
-  const timelinePullId = plan.timeline?.pullId ?? null;
+  const timelinePullId = doc.plan.timeline?.pullId ?? null;
   const bossEncounterId = boss?.encounterId ?? 0;
   const bossDifficultyId = boss?.difficultyId ?? 0;
   const timelineKey = `${bossEncounterId}:${bossDifficultyId}:${timelinePullId ?? ''}`;
@@ -275,6 +275,12 @@ const PlansPage = () => {
           pulls: [],
           error: null,
         };
+  // The plan as laid on this timeline: phase-timed casts sit at their phase's
+  // start plus their seconds into it (layout.ts `onTimeline`).
+  const plan = React.useMemo(
+    () => onTimeline(doc.plan, timeline.timeline),
+    [doc.plan, timeline.timeline],
+  );
 
   // ---- Selection, clipboard, filters ----------------------------------------------
   // Kept with the plan it belongs to, so opening another plan clears it.

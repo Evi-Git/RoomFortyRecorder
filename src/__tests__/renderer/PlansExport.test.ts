@@ -86,8 +86,8 @@ describe('bossNote', () => {
     // worked out from the active timeline's phases
     expect(lines).toContain('time:20;ph:2;tag:Evipaladin;spellid:31884;');
     expect(lines).toContain('time:125;ph:1;tag:Puzzlebox;spellid:108280;');
-    // switching to a newer pull with shifted phase 2 updates phase timing
-    // instead of keeping stale stored ph/pt
+    // a newer reference pull whose phase 2 came 15 s earlier: a phase-timed
+    // cast keeps its phase and seconds into it (WoWUtils' "from phase")
     const shifted = bossNote({
       ...src,
       timeline: {
@@ -97,7 +97,11 @@ describe('bossNote', () => {
         ],
       },
     }).text.split('\n');
-    expect(shifted).toContain('time:35;ph:2;tag:Evipaladin;spellid:31884;');
+    expect(shifted).toContain('time:20;ph:2;tag:Evipaladin;spellid:31884;');
+    // still last: it now sits at 185 s, after the 125 s cast
+    expect(shifted.indexOf('time:20;ph:2;tag:Evipaladin;spellid:31884;')).toBe(
+      shifted.length - 1,
+    );
     const late = bossNote({
       ...src,
       timeline: { phases },

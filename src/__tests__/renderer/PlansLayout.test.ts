@@ -5,7 +5,9 @@ import {
   clock,
   groupedRows,
   onCooldownIds,
+  onTimeline,
   phaseAt,
+  placedAt,
   phaseFieldsFor,
   timerOf,
 } from '../../renderer/plans/layout';
@@ -67,6 +69,49 @@ describe('phases', () => {
     expect(timerOf({}, { phases })).toBe('phase');
     expect(timerOf({}, null)).toBe('pull');
     expect(timerOf({ timer: 'pull' }, { phases })).toBe('pull');
+  });
+  it('places phase-timed casts from their phase start on this timeline', () => {
+    const early = [
+      { n: 1, t: 0, label: 'P1' },
+      { n: 2, t: 105.5, label: 'P2' },
+    ];
+    // placed on the old reference at P2 + 20 (140 s), phase 2 now 14.5 s earlier
+    const cd = { t: 140, ph: 2, pt: 20 };
+    expect(placedAt(cd, { phases })).toBe(140);
+    expect(placedAt(cd, { phases: early })).toBe(125.5);
+    // "From pull" stays put
+    expect(placedAt({ ...cd, timer: 'pull' as const }, { phases: early })).toBe(
+      140,
+    );
+    // no stored phase, no phases, or a phase this timeline lacks: t
+    expect(placedAt({ t: 140 }, { phases: early })).toBe(140);
+    expect(placedAt(cd, null)).toBe(140);
+    expect(placedAt({ t: 300, ph: 3, pt: 10 }, { phases: early })).toBe(300);
+    // clamped to the plan's limits
+    expect(placedAt({ t: 1790, ph: 2, pt: 1790 }, { phases: early })).toBe(
+      1800,
+    );
+  });
+  it('lays a plan on a timeline, keeping objects that do not move', () => {
+    const early = [
+      { n: 1, t: 0, label: 'P1' },
+      { n: 2, t: 110, label: 'P2' },
+    ];
+    const p = {
+      cds: {
+        a: { row: 'r1', spellId: 1, t: 30, ph: 1, pt: 30 },
+        b: { row: 'r1', spellId: 2, t: 140, ph: 2, pt: 20 },
+      },
+      notes: { n: { t: 125, text: 'x', ph: 2, pt: 5 } },
+    };
+    expect(onTimeline(p, { phases })).toBe(p);
+    expect(onTimeline(p, null)).toBe(p);
+    const moved = onTimeline(p, { phases: early });
+    expect(moved.cds.a).toBe(p.cds.a);
+    expect(moved.cds.b.t).toBe(130);
+    expect(moved.cds.b.pt).toBe(20);
+    expect(moved.notes.n.t).toBe(115);
+    expect(p.cds.b.t).toBe(140);
   });
 });
 

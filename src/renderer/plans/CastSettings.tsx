@@ -105,7 +105,11 @@ const CastSettings = ({
   };
   const setTimer = (m: TimerMode) => {
     const def = hasPhases(timeline) ? 'phase' : 'pull';
-    doc.send(setCdSetting(cdId, 'timer', m === def ? null : m));
+    // Pin it where it's drawn now: 'pull' keeps `t`, 'phase' keeps ph/pt.
+    doc.send([
+      ...moveCd(cdId, cd.t, phaseFieldsFor(timeline, cd.t)),
+      ...setCdSetting(cdId, 'timer', m === def ? null : m),
+    ]);
   };
   const applyNote = () => {
     const v = note.text.trim();
