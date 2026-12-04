@@ -66,17 +66,27 @@ export const useLookups = (): Lookups => {
     seen: [],
   });
   const started = React.useRef(false);
+  // Only the newest answer counts; a failed refresh keeps the lists we have.
+  const generation = React.useRef(0);
   const run = React.useCallback(async () => {
+    generation.current += 1;
+    const mine = generation.current;
     const [members, seen] = await Promise.all([
       getMembers(),
       getSeenCharacters(),
     ]);
-    setState({
-      status: members.ok || seen.ok ? 'ready' : 'failed',
-      error: members.ok ? null : members.error,
-      members: members.ok ? members.data.members : [],
-      seen: seen.ok ? (seen.data.characters ?? []) : [],
-    });
+    if (mine !== generation.current) return;
+    setState((old) => ({
+      status:
+        members.ok || seen.ok || old.status === 'ready' ? 'ready' : 'failed',
+      error: members.ok
+        ? null
+        : old.status === 'ready'
+          ? old.error
+          : members.error,
+      members: members.ok ? members.data.members : old.members,
+      seen: seen.ok ? (seen.data.characters ?? []) : old.seen,
+    }));
   }, []);
   const load = React.useCallback(
     (force?: boolean) => {

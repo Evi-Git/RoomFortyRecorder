@@ -168,7 +168,12 @@ const ReportTab = () => {
   };
 
   const allRows = joinReport(team.data, report);
-  const rows = filterRows(allRows, filters);
+  // A saved player focus that is no longer on the team means Everyone.
+  const shown =
+    filters.member && !allRows.some((r) => r.pid === filters.member)
+      ? { ...filters, member: null }
+      : filters;
+  const rows = filterRows(allRows, shown);
   const gearFloor = team.data.settings.gearFloor ?? null;
   const columnContext: ColumnContext = {
     gearFloor,
@@ -177,6 +182,7 @@ const ReportTab = () => {
     rows,
     canRefresh: me.rosterEdit,
     refreshing,
+    reportRefreshing: Boolean(report?.refreshing),
     onRefreshOne: (key) => {
       refresh([key]);
     },
@@ -336,7 +342,7 @@ const ReportTab = () => {
         <select
           aria-label="Player"
           className={selectClass}
-          value={filters.member ?? ''}
+          value={shown.member ?? ''}
           onChange={(e) => setFilters({ member: e.target.value || null })}
         >
           <option value="">Everyone</option>

@@ -32,6 +32,8 @@ export type ColumnContext = {
   rows: ReportRow[];
   canRefresh: boolean;
   refreshing: string | null;
+  /** The server is already refreshing the report (someone else's refresh). */
+  reportRefreshing: boolean;
   onRefreshOne: (key: string) => void;
 };
 
@@ -192,6 +194,17 @@ const GearCell = ({ row, slot }: { row: ReportRow; slot: SlotKey }) => {
   );
 };
 
+/** No gear data (never fetched, or an empty list) sorts as missing, not as 0. */
+const hasGear = (r: ReportRow) => Boolean(r.report?.gear.length);
+
+/** Raid progress as one sortable number: mythic, then heroic, then normal. */
+const raidProgress = (r: ReportRow): number | null =>
+  r.report?.raid
+    ? r.report.raid.mythic * 1_000_000 +
+      r.report.raid.heroic * 1_000 +
+      r.report.raid.normal
+    : null;
+
 const SlotChips = ({ slots }: { slots: SlotKey[] }) =>
   slots.length ? (
     <span className="flex flex-wrap gap-1">
@@ -264,7 +277,7 @@ export const SUMMARY: (c: ColumnContext) => Column[] = (c) => [
     label: 'Raid',
     name: 'raid progress',
     align: 'center',
-    sort: (r) => r.report?.raid?.mythic ?? null,
+    sort: raidProgress,
     render: (row) =>
       row.report?.raid ? (
         <span className="tabular-nums">{row.report.raid.summary}</span>
@@ -300,7 +313,7 @@ export const SUMMARY: (c: ColumnContext) => Column[] = (c) => [
     title: 'Missing enchants',
     name: 'missing enchants',
     align: 'center',
-    sort: (r) => r.report?.missing.enchants.length ?? null,
+    sort: (r) => (hasGear(r) ? r.report!.missing.enchants.length : null),
     firstDir: 'desc',
     render: (row) =>
       !row.report || !row.report.gear.length ? (
@@ -326,7 +339,7 @@ export const SUMMARY: (c: ColumnContext) => Column[] = (c) => [
     title: 'Empty gem sockets',
     name: 'empty sockets',
     align: 'center',
-    sort: (r) => r.report?.missing.sockets ?? null,
+    sort: (r) => (hasGear(r) ? r.report!.missing.sockets : null),
     render: (row) =>
       !row.report || !row.report.gear.length ? (
         <Dash />
@@ -378,17 +391,21 @@ export const ENCHANTS: (c: ColumnContext) => Column[] = () => [
   {
     key: 'enchants',
     label: 'Missing enchants',
-    sort: (r) => r.report?.missing.enchants.length ?? null,
+    sort: (r) => (hasGear(r) ? r.report!.missing.enchants.length : null),
     render: (row) =>
-      row.report ? <SlotChips slots={row.report.missing.enchants} /> : <Dash />,
+      hasGear(row) ? (
+        <SlotChips slots={row.report!.missing.enchants} />
+      ) : (
+        <Dash />
+      ),
   },
   {
     key: 'sockets',
     label: 'Empty sockets',
-    sort: (r) => r.report?.missing.sockets ?? null,
+    sort: (r) => (hasGear(r) ? r.report!.missing.sockets : null),
     render: (row) =>
-      row.report ? (
-        <SlotChips slots={emptySocketSlots(row.report)} />
+      hasGear(row) ? (
+        <SlotChips slots={emptySocketSlots(row.report!)} />
       ) : (
         <Dash />
       ),
@@ -401,7 +418,7 @@ export const RAID: (c: ColumnContext) => Column[] = (c) => [
     label: 'Progress',
     name: 'raid progress',
     align: 'center',
-    sort: (r) => r.report?.raid?.mythic ?? null,
+    sort: raidProgress,
     render: (row) =>
       row.report?.raid ? (
         <span className="tabular-nums">{row.report.raid.summary}</span>
@@ -598,7 +615,7 @@ export const DATA: (c: ColumnContext) => Column[] = (c) => [
           render: (row: ReportRow) => (
             <button
               type="button"
-              disabled={c.refreshing !== null}
+              disabled={c.refreshing !== null || c.reportRefreshing}
               onClick={() => c.onRefreshOne(row.key)}
               aria-label={`Refresh ${row.name}`}
               title="Refresh this character"

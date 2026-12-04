@@ -32,6 +32,11 @@ const LinkMemberDialog = ({
   onClose: () => void;
 }) => {
   const player = pid ? data.players[pid] : undefined;
+  // The card was deleted by someone else while this was open.
+  const gone = Boolean(pid) && !player;
+  React.useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
   const [picked, setPicked] = React.useState<string | null>(null);
   const taken = React.useMemo(
     () =>
@@ -43,7 +48,10 @@ const LinkMemberDialog = ({
     [data.players, pid],
   );
   return (
-    <Dialog open={Boolean(pid)} onOpenChange={(next) => !next && onClose()}>
+    <Dialog
+      open={Boolean(pid) && !gone}
+      onOpenChange={(next) => !next && onClose()}
+    >
       <DialogContent className="max-w-md">
         {pid && player && (
           <>

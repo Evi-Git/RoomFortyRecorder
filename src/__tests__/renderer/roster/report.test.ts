@@ -15,6 +15,11 @@ import {
   DEFAULT_FILTERS,
   STALE_MS,
 } from '../../../renderer/roster/report/derive';
+import {
+  ENCHANTS,
+  RAID,
+  SUMMARY,
+} from '../../../renderer/roster/report/columns';
 import type {
   CharacterReport,
   RosterData,
@@ -314,5 +319,41 @@ describe('time and misc', () => {
       true,
     );
     expect(refreshAvailability(r, NOW).disabled).toBe(false);
+  });
+});
+
+describe('column sorts', () => {
+  const ctx = {
+    gearFloor: null,
+    now: NOW,
+    difficulty: 16,
+    rows: [],
+    canRefresh: true,
+    refreshing: null,
+    reportRefreshing: false,
+    onRefreshOne: () => {},
+  };
+  const rowOf = (over: Partial<CharacterReport>) =>
+    joinReport(team, fullReport([rep({ key: 'tanky-zuljin', ...over })]))[0];
+  const sortOf = (cols: ReturnType<typeof ENCHANTS>, key: string) =>
+    cols.find((c) => c.key === key)!.sort!;
+
+  it('sorts empty gear as missing, not as zero enchants', () => {
+    const noGear = rowOf({ gear: [] });
+    expect(sortOf(ENCHANTS(ctx), 'enchants')(noGear)).toBeNull();
+    expect(sortOf(SUMMARY(ctx), 'enchants')(noGear)).toBeNull();
+    expect(sortOf(SUMMARY(ctx), 'sockets')(noGear)).toBeNull();
+  });
+  it('sorts raid progress by mythic, then heroic, then normal', () => {
+    const prog = (mythic: number, heroic: number, normal: number) =>
+      sortOf(
+        RAID(ctx),
+        'progress',
+      )(
+        rowOf({ raid: { summary: '', normal, heroic, mythic, total: 8 } }),
+      ) as number;
+    expect(prog(1, 0, 0)).toBeGreaterThan(prog(0, 8, 8));
+    expect(prog(0, 5, 0)).toBeGreaterThan(prog(0, 4, 8));
+    expect(prog(0, 5, 6)).toBeGreaterThan(prog(0, 5, 5));
   });
 });

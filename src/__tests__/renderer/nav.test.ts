@@ -218,3 +218,17 @@ describe('page targets', () => {
     expect(takePageTarget(Pages.PullDesk)).toEqual({ night: '2026-11-30' });
   });
 });
+
+describe('roster destinations', () => {
+  it('the sidebar entry keeps the saved tab; the palette can open each tab', () => {
+    const sidebar = DESTINATIONS.find((d) => d.id === 'roster');
+    expect(sidebar?.to).toEqual({ page: Pages.Roster });
+    const tabs = ['roster-team', 'roster-setups', 'roster-report'].map((id) =>
+      DESTINATIONS.find((d) => d.id === id),
+    );
+    expect(tabs.map((d) => d?.paletteOnly)).toEqual([true, true, true]);
+    expect(
+      tabs.map((d) => (d?.to as { target?: { tab: string } }).target?.tab),
+    ).toEqual(['team', 'setups', 'report']);
+  });
+});

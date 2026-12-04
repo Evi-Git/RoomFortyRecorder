@@ -60,8 +60,9 @@ const NO_DIALOGS: Dialogs = {
   link: null,
 };
 
-const TeamTab = () => {
-  const { team, me, active } = useRosterContext();
+/** `active`: the Raid team tab is showing (not another tab or a hidden app tab). */
+const TeamTab = ({ active }: { active: boolean }) => {
+  const { team, me } = useRosterContext();
   const { report } = useRosterReport();
   const lookups = useLookups();
   const [filter, setFilterState] = React.useState<TeamFilter>(() => {
@@ -92,6 +93,9 @@ const TeamTab = () => {
     else lookups.load();
   };
   const close = () => setDialogs(NO_DIALOGS);
+  // Hidden: close every dialog (they are portaled and would show over the
+  // tab that took this one's place).
+  if (!active && dialogs !== NO_DIALOGS) setDialogs(NO_DIALOGS);
 
   const { data } = team;
   const mayManage = me.rosterEdit;
@@ -214,7 +218,10 @@ const TeamTab = () => {
     <div className="flex flex-col gap-4" data-testid="team-tab">
       {toolbar}
       {empty ? (
-        <div className="flex flex-col items-start gap-3 rounded-lg border border-panel-line bg-panel p-4">
+        <div
+          data-state="empty"
+          className="flex flex-col items-start gap-3 rounded-lg border border-panel-line bg-panel p-4"
+        >
           <h2 className="m-0 font-display text-lg font-bold text-foreground-lighter">
             No raid team yet
           </h2>
@@ -322,7 +329,7 @@ const TeamTab = () => {
       )}
 
       <AddPlayerDialog
-        open={Boolean(dialogs.addPlayer) || dialogs.addMine}
+        open={active && (Boolean(dialogs.addPlayer) || dialogs.addMine)}
         kind={dialogs.addMine ? 'self' : 'officer'}
         role={dialogs.addPlayer?.role ?? null}
         data={data}
@@ -335,7 +342,7 @@ const TeamTab = () => {
         onClose={close}
       />
       <StartFromMembersDialog
-        open={dialogs.start}
+        open={active && dialogs.start}
         data={data}
         members={lookups.members}
         seen={lookups.seen}
@@ -345,7 +352,7 @@ const TeamTab = () => {
         onClose={close}
       />
       <AddCharacterDialog
-        open={Boolean(dialogs.addChar)}
+        open={active && Boolean(dialogs.addChar)}
         data={data}
         pid={dialogs.addChar}
         seen={lookups.seen}
@@ -358,7 +365,7 @@ const TeamTab = () => {
       />
       <LinkMemberDialog
         key={dialogs.link ?? 'none'}
-        pid={dialogs.link}
+        pid={active ? dialogs.link : null}
         data={data}
         members={lookups.members}
         loading={lookupsLoading}
@@ -367,7 +374,7 @@ const TeamTab = () => {
         onClose={close}
       />
       <ConfirmDialog
-        open={Boolean(removing)}
+        open={active && Boolean(removing)}
         title={`Remove ${removing?.name ?? 'player'}?`}
         confirmLabel="Remove player"
         danger

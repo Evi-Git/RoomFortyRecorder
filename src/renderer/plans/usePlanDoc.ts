@@ -153,7 +153,9 @@ export const useSharedDoc = <T>(
   docId: string | null,
   empty: T,
 ): SharedDoc<T> => {
-  const [stateDocId, setStateDocId] = React.useState<string | null>(docId);
+  // A document is identified by its type and id together.
+  const key = docId ? `${type}:${docId}` : null;
+  const [stateDocId, setStateDocId] = React.useState<string | null>(key);
   const [sync, setSync] = React.useState<SyncState<T> | null>(null);
   const [status, setStatus] = React.useState<PlanDoc['status']>('loading');
   const [error, setError] = React.useState<string | null>(null);
@@ -189,6 +191,7 @@ export const useSharedDoc = <T>(
   // The live values the async code works on (state is for drawing).
   const ref = React.useRef({
     docId,
+    type,
     sync: null as SyncState<T> | null,
     sending: false,
     retryMs: 0,
@@ -250,7 +253,7 @@ export const useSharedDoc = <T>(
     if (generation !== ref.current.generation) return;
     if (!answer.ok) {
       if (!ref.current.sync) {
-        setStateDocId(id);
+        setStateDocId(`${type}:${id}`);
         setStatus('failed');
         setError(answer.error);
       }
@@ -261,7 +264,7 @@ export const useSharedDoc = <T>(
     const next = current
       ? rebase(current, data ?? empty, version)
       : initialSync(data ?? empty, version);
-    setStateDocId(id);
+    setStateDocId(`${type}:${id}`);
     put(next);
     clearOfflineIfDrained(next);
     setStatus('ready');
@@ -388,6 +391,7 @@ export const useSharedDoc = <T>(
 
   const send = React.useCallback<PlanDoc['send']>(
     (ops, options) => {
+      if (!ref.current.alive) return;
       if (options?.docId && options.docId !== ref.current.docId) return;
       const state = ref.current.sync;
       if (!state || ops.length === 0) return;
@@ -424,16 +428,17 @@ export const useSharedDoc = <T>(
   // background before resetting state.
   React.useEffect(() => {
     const r = ref.current;
-    if (r.docId && r.docId !== docId && r.sync) {
+    if (r.docId && (r.docId !== docId || r.type !== type) && r.sync) {
       const unsent = r.sync.pending.filter(
         (p) => !(p.opId in r.sync!.accepted),
       );
       if (unsent.length) {
-        drainInBackground(type, r.docId, r.sync.version, unsent);
+        drainInBackground(r.type, r.docId, r.sync.version, unsent);
       }
     }
     r.generation += 1;
     r.docId = docId;
+    r.type = type;
     r.sending = false;
     r.retryMs = 0;
     r.missedDoc = false;
@@ -441,7 +446,7 @@ export const useSharedDoc = <T>(
     r.retryTimer = null;
     r.catchingUp = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- another plan was opened: forget the last one's state before loading
-    setStateDocId(docId);
+    setStateDocId(docId ? `${type}:${docId}` : null);
     put(null);
     setStatus('loading');
     setError(null);
@@ -484,7 +489,10 @@ export const useSharedDoc = <T>(
     const trySubscribe = async () => {
       const answer = await subscribeDocs(type, [docId]);
       if (stopped) return;
-      setLive(answer.ok && answer.data.docs.some((d) => d.id === docId));
+      setLive(
+        answer.ok &&
+          answer.data.docs.some((d) => d.type === type && d.id === docId),
+      );
     };
 
     const wakePump = () => {
@@ -545,26 +553,28 @@ export const useSharedDoc = <T>(
     };
   }, [docId, type, catchUp, clearOfflineIfDrained, noteRemote, put]);
 
-  React.useEffect(
-    () => () => {
-      const r = ref.current;
+  React.useEffect(() => {
+    // The state object is never replaced, so this is the same one on cleanup.
+    const r = ref.current;
+    // Mounted (again: development re-runs effects).
+    r.alive = true;
+    return () => {
       if (r.docId && r.sync) {
         const unsent = r.sync.pending.filter(
           (p) => !(p.opId in r.sync!.accepted),
         );
         if (unsent.length) {
-          drainInBackground(type, r.docId, r.sync.version, unsent);
+          drainInBackground(r.type, r.docId, r.sync.version, unsent);
         }
       }
       r.alive = false;
+      r.sync = null;
       r.generation += 1;
       if (r.retryTimer) clearTimeout(r.retryTimer);
-    },
-    // `type` never changes for one hook; listed for the linter.
-    [type],
-  );
+    };
+  }, []);
 
-  const stale = stateDocId !== docId;
+  const stale = stateDocId !== key;
   const activeSync = stale ? null : sync;
   const view = React.useMemo(
     () => (activeSync ? viewOf(activeSync) : empty),
