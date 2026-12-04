@@ -713,6 +713,17 @@ export default class VideoProcessQueue {
         const item: UploadQueueItem = { path: videoPath };
         this.queueUpload(item);
       }
+    } catch (error) {
+      console.error(
+        '[VideoProcessQueue] Error creating kill video:',
+        String(error),
+      );
+      send(
+        'cloudActionFailed',
+        `Couldn't create that kill video. ${friendlyError(
+          error instanceof Error ? error.message : '',
+        )}`,
+      );
     } finally {
       done();
     }
@@ -901,7 +912,7 @@ export default class VideoProcessQueue {
   private async downloadQueueEmpty() {
     console.info('[VideoProcessQueue] Download processing queue empty');
     const sizeMonitor = new DiskSizeMonitor();
-    sizeMonitor.run();
+    await sizeMonitor.run();
     const usage = await sizeMonitor.usage();
 
     const status: DiskStatus = {

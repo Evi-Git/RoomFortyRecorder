@@ -8,6 +8,7 @@ import fs, {
 } from 'fs';
 import { app, Display, screen, shell } from 'electron';
 import { nearestExistingDirectory, validateExplorerPath } from './explorerPath';
+import { writeFileAtomic } from './fullLogCache';
 import {
   EventType,
   uIOhook,
@@ -319,9 +320,7 @@ const writeMetadataFile = async (videoPath: string, metadata: Metadata) => {
   const metadataFileName = getMetadataFileNameForVideo(videoPath);
   const jsonString = JSON.stringify(metadata, null, 2);
 
-  await fspromise.writeFile(metadataFileName, jsonString, {
-    encoding: 'utf-8',
-  });
+  await writeFileAtomic(metadataFileName, jsonString, 'utf-8');
 };
 
 /**
@@ -654,22 +653,59 @@ const convertUioHookEvent = (
   };
 };
 
-const nextKeyPressPromise = (): Promise<PTTKeyPressEvent> => {
-  return new Promise((resolve) => {
-    uIOhook.once('keyup', (event) => {
-      resolve(convertUioHookEvent(event));
-    });
-  });
-};
+/**
+ * Wait for the next keyboard keyup or mouse mousedown and remove both uIOhook
+ * listeners as soon as either fires (or when `cancel` is invoked), avoiding
+ * leaked listeners from racing two independent `.once()` calls.
+ */
+const nextInputPressPromise = (): {
+  promise: Promise<PTTKeyPressEvent>;
+  cancel: () => void;
+} => {
+  let settled = false;
+  let onKey: ((event: UiohookKeyboardEvent) => void) | null = null;
+  let onMouse: ((event: UiohookMouseEvent) => void) | null = null;
+  let rejectPromise: ((reason?: unknown) => void) | null = null;
 
-const nextMousePressPromise = (): Promise<PTTKeyPressEvent> => {
-  return new Promise((resolve) => {
-    // Deliberatly 'mousedown' else we fire on the initial click
-    // and always get mouse button 1.
-    uIOhook.once('mousedown', (event) => {
+  const cleanup = () => {
+    if (onKey) {
+      uIOhook.off('keyup', onKey);
+      onKey = null;
+    }
+    if (onMouse) {
+      uIOhook.off('mousedown', onMouse);
+      onMouse = null;
+    }
+  };
+
+  const promise = new Promise<PTTKeyPressEvent>((resolve, reject) => {
+    rejectPromise = reject;
+    onKey = (event: UiohookKeyboardEvent) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       resolve(convertUioHookEvent(event));
-    });
+    };
+    onMouse = (event: UiohookMouseEvent) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(convertUioHookEvent(event));
+    };
+    uIOhook.on('keyup', onKey);
+    // Deliberately 'mousedown' else we fire on the initial click
+    // and always get mouse button 1.
+    uIOhook.on('mousedown', onMouse);
   });
+
+  const cancel = () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    rejectPromise?.(new Error('Key capture cancelled'));
+  };
+
+  return { promise, cancel };
 };
 
 /**
@@ -1382,8 +1418,7 @@ export {
   getAssetPath,
   getWowFlavour,
   isPushToTalkHotkey,
-  nextKeyPressPromise,
-  nextMousePressPromise,
+  nextInputPressPromise,
   convertUioHookEvent,
   getPromiseBomb,
   emitErrorReport,

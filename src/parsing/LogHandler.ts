@@ -127,6 +127,10 @@ export default abstract class LogHandler {
   };
 
   public destroy() {
+    if (LogHandler.logDataTimeout) {
+      clearTimeout(LogHandler.logDataTimeout);
+      LogHandler.logDataTimeout = null;
+    }
     this.watcherDown = null;
     this.onWatcherChange = undefined;
     this.combatLogWatcher.unwatch();
@@ -185,7 +189,10 @@ export default abstract class LogHandler {
     );
 
     if (!isRecognisedDifficulty) {
-      throw new Error(`[LogHandler] Unknown difficulty ID: ${difficultyID}`);
+      console.info(
+        `[LogHandler] Ignoring unknown difficulty ID: ${difficultyID}`,
+      );
+      return;
     }
 
     const isRaidEncounter =
@@ -221,9 +228,16 @@ export default abstract class LogHandler {
     }
 
     const difficultyID = parseInt(line.arg(3), 10);
+    const difficulty = instanceDifficulty[difficultyID];
 
-    const isRaidEncounter =
-      instanceDifficulty[difficultyID].partyType === 'raid';
+    if (!difficulty) {
+      console.info(
+        `[LogHandler] Ignoring ENCOUNTER_END with unknown difficulty ID: ${difficultyID}`,
+      );
+      return;
+    }
+
+    const isRaidEncounter = difficulty.partyType === 'raid';
 
     if (!isRaidEncounter) {
       console.debug('[LogHandler] Not a raid encounter, do nothing');
@@ -282,14 +296,9 @@ export default abstract class LogHandler {
     // Add player death and subtract 2 seconds from the time of death to allow the
     // user to view a bit of the video before the death and not at the actual millisecond
     // it happens.
-    const deathDate = (line.date().getTime() - 2) / 1000;
+    const deathDate = (line.date().getTime() - 2000) / 1000;
     const activityStartDate = LogHandler.activity.startDate.getTime() / 1000;
-    let relativeTime = deathDate - activityStartDate;
-
-    if (relativeTime < 0) {
-      console.error('[LogHandler] Tried to set timestamp to', relativeTime);
-      relativeTime = 0;
-    }
+    const relativeTime = Math.max(0, deathDate - activityStartDate);
 
     const playerDeath: PlayerDeathType = {
       name: playerName,

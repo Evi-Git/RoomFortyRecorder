@@ -203,7 +203,8 @@ export default class Recorder extends EventEmitter {
    * saving that optimization for if it causes a problem.
    */
   private instantReplayTimer = setInterval(async () => {
-    if (!this.currentFile || this.instantReplayFile) {
+    const file = this.currentFile;
+    if (!file || this.instantReplayFile) {
       return;
     }
 
@@ -211,14 +212,14 @@ export default class Recorder extends EventEmitter {
     let data: Buffer | null = null;
 
     try {
-      fh = await fs.promises.open(this.currentFile, 'r');
+      fh = await fs.promises.open(file, 'r');
       // 256KB buffer is plenty to see the boxes we care about.
       const buf = new Uint8Array(256 * 1024);
       const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
       data = Buffer.from(buf.subarray(0, bytesRead));
     } catch (err) {
       // Failed to read the file. Shouldn't happen.
-      console.error('[Recorder] fMP4 check failed on', this.currentFile, err);
+      console.error('[Recorder] fMP4 check failed on', file, err);
     } finally {
       if (fh) {
         await fh.close();
@@ -227,13 +228,15 @@ export default class Recorder extends EventEmitter {
     }
 
     if (
+      this.currentFile === file &&
+      !this.instantReplayFile &&
       data &&
       data.includes(moov) &&
       data.includes(moof) &&
       data.includes(mdat)
     ) {
-      console.info('[Recorder] Enable instant replay for', this.currentFile);
-      this.instantReplayFile = this.currentFile;
+      console.info('[Recorder] Enable instant replay for', file);
+      this.instantReplayFile = file;
       this.emit('state-change');
     }
   }, 1000);

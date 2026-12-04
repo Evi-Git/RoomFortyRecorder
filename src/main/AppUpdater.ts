@@ -69,7 +69,9 @@ export default class AppUpdater {
     autoUpdater.on('update-downloaded', (info) => {
       this.errorsInARow = 0;
       this.setStatus({ state: 'ready', version: info?.version });
-      window.webContents.send('updateAvailable');
+      if (!window.isDestroyed()) {
+        window.webContents.send('updateAvailable');
+      }
     });
 
     autoUpdater.on('error', (err) => this.onError(err));
@@ -94,7 +96,11 @@ export default class AppUpdater {
     this.periodicallyCheckUpdate();
   }
 
+  private installing = false;
+
   private install() {
+    if (this.installing) return;
+    this.installing = true;
     // Show our own "Updating" screen, then hand over to the installer's
     // progress window, which stays up until it reopens the app. (A silent
     // install left nothing on screen while it ran, which looked like a

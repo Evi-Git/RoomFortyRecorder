@@ -172,6 +172,8 @@ const WANTED = new Set([
   'SPELL_CAST_SUCCESS',
   'SPELL_SUMMON',
   'SPELL_AURA_APPLIED',
+  'SPELL_AURA_APPLIED_DOSE',
+  'SPELL_AURA_REMOVED_DOSE',
   'SPELL_AURA_REMOVED',
 ]);
 
@@ -271,8 +273,11 @@ export default class PullMeters {
   // Casts by owner guid -> spellId -> bucket -> count.
   private casts = new Map<string, Map<number, Map<number, number>>>();
 
-  // Damage-reduction buffs on raiders: target guid -> spellId -> caster guid.
-  private reductions = new Map<string, Map<number, string>>();
+  // Damage-reduction buffs on raiders: target guid -> spellId -> { caster, stacks }.
+  private reductions = new Map<
+    string,
+    Map<number, { caster: string; stacks: number }>
+  >();
 
   // Every cast with its time: owner guid -> spellId -> { name, times }.
   private castTimes = new Map<
@@ -367,20 +372,32 @@ export default class PullMeters {
       return;
     }
 
-    if (e.type === 'SPELL_AURA_APPLIED' || e.type === 'SPELL_AURA_REMOVED') {
+    if (
+      e.type === 'SPELL_AURA_APPLIED' ||
+      e.type === 'SPELL_AURA_REMOVED' ||
+      e.type === 'SPELL_AURA_APPLIED_DOSE' ||
+      e.type === 'SPELL_AURA_REMOVED_DOSE'
+    ) {
       const applied = e.type === 'SPELL_AURA_APPLIED';
-      this.trackAura(
-        applied,
-        e.src,
-        e.dst,
-        e.dstFlags,
-        e.spellId,
-        e.spellName,
-        e.auraType,
-        t,
-      );
+      const removed = e.type === 'SPELL_AURA_REMOVED';
+      if (applied || removed) {
+        this.trackAura(
+          applied,
+          e.src,
+          e.dst,
+          e.dstFlags,
+          e.spellId,
+          e.spellName,
+          e.auraType,
+          t,
+        );
+      }
       const dr = DAMAGE_REDUCTION[e.spellId];
       if (!dr || !isPlayer(e.dst)) return;
+      if (removed) {
+        this.reductions.get(e.dst)?.delete(e.spellId);
+        return;
+      }
       // Whoever put it on: a raider (or their totem); "personal" ones put
       // on by nobody we know count for the wearer.
       const caster =
@@ -390,11 +407,23 @@ export default class PullMeters {
           : dr.castId
             ? this.lastCaster.get(dr.castId)
             : undefined);
-      if (!caster) return;
       const onTarget = this.reductions.get(e.dst) ?? new Map();
-      if (applied) onTarget.set(e.spellId, caster);
-      else onTarget.delete(e.spellId);
-      this.reductions.set(e.dst, onTarget);
+      if (applied) {
+        if (!caster) return;
+        onTarget.set(e.spellId, {
+          caster,
+          stacks: dr.perStack ? (dr.stacks ?? 1) : 1,
+        });
+        this.reductions.set(e.dst, onTarget);
+      } else if (dr.perStack) {
+        const existing = onTarget.get(e.spellId);
+        if (existing) {
+          existing.stacks = e.stacks;
+        } else if (caster && e.stacks > 0) {
+          onTarget.set(e.spellId, { caster, stacks: e.stacks });
+          this.reductions.set(e.dst, onTarget);
+        }
+      }
       return;
     }
 
@@ -448,13 +477,33 @@ export default class PullMeters {
         // Damage a cooldown kept off this raider. Spirit Link's
         // redistribution only moves health around: nothing to reduce.
         if (NOT_REDUCED.has(e.spellId)) return;
-        this.reductions.get(e.dst)?.forEach((caster, drId) => {
+        const active = this.reductions.get(e.dst);
+        if (!active || active.size === 0) return;
+        // Skip auras replaced by another active aura (e.g. Gift of the Golden
+        // Val'kyr puts 86659 on alongside 393108).
+        const replaced = new Set<number>();
+        active.forEach((_, drId) => {
+          const rep = DAMAGE_REDUCTION[drId]?.replaces;
+          if (rep) replaced.add(rep);
+        });
+        // A killing blow's overkill wasn't taken, so nothing was kept off.
+        const taken = Math.max(0, amount - (e.overkill > 0 ? e.overkill : 0));
+        active.forEach((entry, drId) => {
+          if (replaced.has(drId)) return;
           const dr = DAMAGE_REDUCTION[drId];
           if (!dr || (dr.magicOnly && e.school === 1)) return;
-          // A killing blow's overkill wasn't taken, so nothing was kept off.
-          const taken = Math.max(0, amount - (e.overkill > 0 ? e.overkill : 0));
-          const prevented = Math.round((taken * dr.r) / (1 - dr.r));
-          this.add('mitigation', caster, bucket, drId, dr.name, prevented, {});
+          const r = dr.perStack ? entry.stacks * dr.perStack : dr.r;
+          if (r <= 0 || r >= 1) return;
+          const prevented = Math.round((taken * r) / (1 - r));
+          this.add(
+            'mitigation',
+            entry.caster,
+            bucket,
+            drId,
+            dr.name,
+            prevented,
+            {},
+          );
         });
       }
       return;

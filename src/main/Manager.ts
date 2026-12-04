@@ -6,8 +6,7 @@ import {
   checkAdvancedCombatLogging,
   getOBSFormattedDate,
   isManualRecordHotKey,
-  nextKeyPressPromise,
-  nextMousePressPromise,
+  nextInputPressPromise,
   pushActivityStatus,
   resetInstantReplayState,
   refreshInstantReplayState,
@@ -96,6 +95,8 @@ export default class Manager {
    * it starts a recording mid changing it, so set this to true while doing so.
    */
   private manualHotKeyDisabled = false;
+
+  private cancelKeyCapture: (() => void) | null = null;
 
   /**
    * File watchers for Config.wtf files, used to detect changes to
@@ -335,7 +336,7 @@ export default class Manager {
       key === 'retail'
         ? this.cfg.get<string>('retailLogPath')
         : this.cfg.get<string>('retailPtrLogPath');
-    const advanced = enabled && (await checkAdvancedCombatLogging(logPath));
+    const advanced = !enabled || (await checkAdvancedCombatLogging(logPath));
 
     if (this.combatLoggingStatus[key].advanced !== advanced) {
       console.info('[Manager] Advanced logging status changed', key, advanced);
@@ -681,13 +682,6 @@ export default class Manager {
       LogHandler.forceEndActivity();
     });
 
-    // Test listener, to enable the test button to start a test.
-    ipcMain.on('test', (_event, args) => {
-      const testCategory = args[0] as VideoCategory;
-      const endTest = Boolean(args[1]);
-      this.test(testCategory, endTest);
-    });
-
     /**
      * Get the next key pressed by the user. This can be modifier keys, so if
      * you want to catch the next non-modifier key you may need to call this
@@ -697,15 +691,18 @@ export default class Manager {
      * specific to Push to Talk, it's just like that for historical reasons.
      */
     ipcMain.handle('getNextKeyPress', async (): Promise<PTTKeyPressEvent> => {
+      this.cancelKeyCapture?.();
       this.manualHotKeyDisabled = true;
-
-      const event = await Promise.race([
-        nextKeyPressPromise(),
-        nextMousePressPromise(),
-      ]);
-
-      this.manualHotKeyDisabled = false;
-      return event;
+      const capture = nextInputPressPromise();
+      this.cancelKeyCapture = capture.cancel;
+      try {
+        return await capture.promise;
+      } finally {
+        if (this.cancelKeyCapture === capture.cancel) {
+          this.cancelKeyCapture = null;
+          this.manualHotKeyDisabled = false;
+        }
+      }
     });
 
     ipcMain.on('refreshCombatLogStatus', () => {

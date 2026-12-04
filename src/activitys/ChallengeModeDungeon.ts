@@ -104,7 +104,12 @@ export default class ChallengeModeDungeon extends Activity {
 
   get upgradeLevel(): number {
     if (!this.timings) {
-      throw new Error("Don't have timings data for this dungeon.");
+      console.warn(
+        '[ChallengeModeDungeon] No timings data for dungeon map',
+        this.mapID,
+        'defaulting upgradeLevel to 0',
+      );
+      return 0;
     }
 
     if (!this.CMDuration) {

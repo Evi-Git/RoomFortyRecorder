@@ -246,7 +246,15 @@ export default class RetailLogHandler extends LogHandler {
       }
 
       const logDifficultyID = parseInt(line.arg(3), 10);
-      const { difficultyID } = instanceDifficulty[logDifficultyID];
+      const difficulty = instanceDifficulty[logDifficultyID];
+      if (!difficulty) {
+        console.info(
+          '[RetailLogHandler] Ignoring unknown difficulty ID:',
+          logDifficultyID,
+        );
+        return;
+      }
+      const { difficultyID } = difficulty;
       const orderedDifficulty = ['lfr', 'normal', 'heroic', 'mythic'];
 
       const minDifficultyToRecord = ConfigService.getInstance()
@@ -408,9 +416,9 @@ export default class RetailLogHandler extends LogHandler {
     if (id === 211319) {
       // This is the Holy priest "Restitution" debuff being applied, count
       // that as a death (https://www.wowhead.com/spell=211319).
-      const deathDate = (line.date().getTime() - 2) / 1000;
+      const deathDate = (line.date().getTime() - 2000) / 1000;
       const activityStartDate = LogHandler.activity.startDate.getTime() / 1000;
-      const relativeTime = deathDate - activityStartDate;
+      const relativeTime = Math.max(0, deathDate - activityStartDate);
 
       const playerDeath: PlayerDeathType = {
         name: srcNameRealm,

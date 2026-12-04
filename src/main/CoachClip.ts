@@ -2,9 +2,11 @@ import path from 'path';
 import { promises as fsp } from 'fs';
 import ffmpeg from 'fluent-ffmpeg';
 import CloudClient from 'storage/CloudClient';
+import DiskClient from 'storage/DiskClient';
 import { CloudMetadata, RendererVideo } from './types';
 import {
   buildClipMetadata,
+  getMetadataFileNameForVideo,
   getOBSFormattedDate,
   rendererVideoToMetadata,
   writeMetadataFile,
@@ -63,62 +65,76 @@ export const makeCoachClip = async (
   } - Coaching clip`.replace(/[\\/:*?"<>|]/g, '-');
   const videoPath = path.join(storageDir, `${name}.mp4`);
   const thumbPath = path.join(storageDir, `${name}.thumb.jpg`);
+  const metaPath = getMetadataFileNameForVideo(videoPath);
 
-  onStage('cutting');
-  // Seek before the input (fast), then re-encode for Discord.
-  await run(
-    ffmpeg(source)
-      .inputOptions([`-ss ${start}`])
-      .outputOptions([
-        `-t ${LENGTH_SECONDS}`,
-        '-map 0:v:0',
-        // Track 1 carries every audio source unless someone re-routed them.
-        '-map 0:a:0?',
-        '-vf scale=-2:720',
-        '-c:v libx264',
-        '-preset veryfast',
-        '-crf 24',
-        '-pix_fmt yuv420p',
-        '-c:a aac',
-        '-b:a 128k',
-        '-movflags +faststart',
-      ])
-      .output(videoPath),
-  );
+  try {
+    onStage('cutting');
+    // Seek before the input (fast), then re-encode for Discord.
+    await run(
+      ffmpeg(source)
+        .inputOptions([`-ss ${start}`])
+        .outputOptions([
+          `-t ${LENGTH_SECONDS}`,
+          '-map 0:v:0',
+          // Track 1 carries every audio source unless someone re-routed them.
+          '-map 0:a:0?',
+          '-vf scale=-2:720',
+          '-c:v libx264',
+          '-preset veryfast',
+          '-crf 24',
+          '-pix_fmt yuv420p',
+          '-c:a aac',
+          '-b:a 128k',
+          '-movflags +faststart',
+        ])
+        .output(videoPath),
+    );
 
-  // The frame being sent, for Discord's preview image.
-  await run(
-    ffmpeg(videoPath)
-      .inputOptions([`-ss ${Math.min(at - start, LENGTH_SECONDS - 1)}`])
-      .outputOptions(['-frames:v 1', '-vf scale=-2:480', '-q:v 6'])
-      .output(thumbPath),
-  );
-  const thumbnail = (await fsp.readFile(thumbPath)).toString('base64');
-  await fsp.unlink(thumbPath).catch(() => {});
+    // The frame being sent, for Discord's preview image.
+    await run(
+      ffmpeg(videoPath)
+        .inputOptions([`-ss ${Math.min(at - start, LENGTH_SECONDS - 1)}`])
+        .outputOptions(['-frames:v 1', '-vf scale=-2:480', '-q:v 6'])
+        .output(thumbPath),
+    );
+    const thumbnail = (await fsp.readFile(thumbPath)).toString('base64');
 
-  // A normal clip's metadata, so it appears under Clips too.
-  const stat = await fsp.stat(videoPath);
-  const metadata = buildClipMetadata(
-    rendererVideoToMetadata({ ...video }),
-    LENGTH_SECONDS,
-    now,
-    start,
-    video.videoName,
-  );
-  metadata.size = stat.size;
-  await writeMetadataFile(videoPath, metadata);
+    // A normal clip's metadata, so it appears under Clips too.
+    const stat = await fsp.stat(videoPath);
+    const metadata = buildClipMetadata(
+      rendererVideoToMetadata({ ...video }),
+      LENGTH_SECONDS,
+      now,
+      start,
+      video.videoName,
+    );
+    metadata.size = stat.size;
+    await writeMetadataFile(videoPath, metadata);
 
-  onStage('uploading');
-  const client = CloudClient.getInstance();
-  await client.putFile(videoPath, -1, () => {});
-  const cloudMetadata: CloudMetadata = {
-    ...metadata,
-    start: metadata.start || now.getTime(),
-    uniqueHash: metadata.uniqueHash || '',
-    videoName: name,
-    videoKey: `${name}.mp4`,
-  };
-  await client.postVideo(cloudMetadata);
+    onStage('uploading');
+    const client = CloudClient.getInstance();
+    await client.putFile(videoPath, -1, () => {});
+    const cloudMetadata: CloudMetadata = {
+      ...metadata,
+      start: metadata.start || now.getTime(),
+      uniqueHash: metadata.uniqueHash || '',
+      videoName: name,
+      videoKey: `${name}.mp4`,
+    };
+    await client.postVideo(cloudMetadata);
 
-  return { videoName: name, thumbnail, start };
+    DiskClient.getInstance().refreshStatus();
+    DiskClient.getInstance().refreshVideos();
+
+    return { videoName: name, thumbnail, start };
+  } catch (error) {
+    // Don't leave orphan clip files in storageDir when cutting or upload fails.
+    await Promise.all([
+      fsp.unlink(videoPath).catch(() => {}),
+      fsp.unlink(metaPath).catch(() => {}),
+    ]);
+    throw error;
+  } finally {
+    await fsp.unlink(thumbPath).catch(() => {});
+  }
 };
