@@ -17,9 +17,16 @@ import {
 } from './model';
 import { getRosterReport } from './api';
 
-/** The raid team (`roster/team`), live. */
-export const useRosterDoc = (): SharedDoc<RosterData> =>
-  useSharedDoc<RosterData>(ROSTER_TYPE, ROSTER_ID, EMPTY_ROSTER);
+/**
+ * The raid team (`roster/team`), live. `enabled` false (the rank can't see
+ * the roster) neither loads nor polls it.
+ */
+export const useRosterDoc = (enabled = true): SharedDoc<RosterData> =>
+  useSharedDoc<RosterData>(
+    ROSTER_TYPE,
+    enabled ? ROSTER_ID : null,
+    EMPTY_ROSTER,
+  );
 
 /** One setup (`setup/<difficultyId>-<week>`), live. null = none open. */
 export const useSetupDoc = (id: string | null): SharedDoc<SetupData> =>
@@ -46,7 +53,7 @@ type MeAnswer =
         characters?: { name: string; realm?: string }[];
       };
     }
-  | { ok: false };
+  | { ok: false; signedOut?: boolean };
 
 const ipc = window.electron.ipcRenderer;
 
@@ -58,11 +65,18 @@ export const useRosterMe = (): RosterMe => {
     userName: string;
     characters: { name: string; realm: string }[];
   }>({ discordId: null, userName: '', characters: [] });
-  React.useEffect(() => {
-    let live = true;
+  const generation = React.useRef(0);
+  const load = React.useCallback(() => {
+    generation.current += 1;
+    const mine = generation.current;
     (ipc.invoke('pullDesk', [{ action: 'membersMe' }]) as Promise<MeAnswer>)
       .then((r) => {
-        if (!live || !r.ok) return;
+        if (mine !== generation.current) return;
+        if (!r.ok) {
+          if (r.signedOut)
+            setMe({ discordId: null, userName: '', characters: [] });
+          return;
+        }
         setMe({
           discordId: r.data.discordId ?? null,
           userName: r.data.userName ?? '',
@@ -73,10 +87,27 @@ export const useRosterMe = (): RosterMe => {
         });
       })
       .catch(() => {});
-    return () => {
-      live = false;
-    };
   }, []);
+  // Load now, whenever the permissions change (sign-in, another account, View
+  // As) and on the server's live events that can change who I am.
+  React.useEffect(() => {
+    load();
+    return () => {
+      generation.current += 1;
+    };
+  }, [load, permissions]);
+  React.useEffect(
+    () =>
+      subscribeLive(({ event }) => {
+        if (
+          event === 'resync' ||
+          event === 'characters' ||
+          event === 'signedOut'
+        )
+          load();
+      }),
+    [load],
+  );
   return {
     ...me,
     rosterView: allows(permissions, 'rosterView'),

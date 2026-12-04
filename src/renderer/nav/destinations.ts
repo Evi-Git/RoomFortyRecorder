@@ -98,6 +98,16 @@ export const DESTINATIONS: Destination[] = [
     icon: Users,
     keywords: ['raid team', 'team', 'players', 'mains', 'alts', 'roster'],
     needs: 'rosterView',
+    to: { page: Pages.Roster },
+  },
+  {
+    id: 'roster-team',
+    label: 'Raid team',
+    group: 'raid',
+    icon: Users,
+    keywords: ['team', 'players', 'mains', 'alts', 'roster'],
+    needs: 'rosterView',
+    paletteOnly: true,
     to: { page: Pages.Roster, target: { tab: 'team' } },
   },
   {

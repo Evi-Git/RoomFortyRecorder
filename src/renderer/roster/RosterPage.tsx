@@ -24,8 +24,9 @@ import ReportTab from './report/ReportTab';
 
 const RosterPage = () => {
   const { active } = React.useContext(TabContext);
-  const team = useRosterDoc();
   const me = useRosterMe();
+  // A rank that can't see the roster neither loads nor polls the team.
+  const team = useRosterDoc(me.rosterView);
   const [tab, setTabState] = React.useState<RosterTab>(() => {
     const saved = local.getString(PREF.rosterTab, 'team');
     return isRosterTab(saved) ? saved : 'team';
@@ -76,7 +77,7 @@ const RosterPage = () => {
       </EmptyState>
     );
   } else if (tab === 'team') {
-    body = <TeamTab />;
+    body = <TeamTab active={active && tab === 'team'} />;
   } else if (tab === 'setups') {
     body = null;
   } else {
@@ -90,12 +91,12 @@ const RosterPage = () => {
     >
       <PageHeader
         title="Roster"
-        tabs={ROSTER_TABS}
+        tabs={me.rosterView ? ROSTER_TABS : undefined}
         tab={tab}
         onTab={setTab}
         tabsLabel="Roster views"
       />
-      {team.refusal && (
+      {me.rosterView && team.refusal && (
         <div
           role="alert"
           className="flex items-center justify-between gap-3 rounded-md border border-error-border bg-panel px-3 py-2 text-sm"
@@ -110,7 +111,7 @@ const RosterPage = () => {
       {me.rosterView && setupsSeen && (
         <div className={tab === 'setups' ? 'contents' : 'hidden'}>
           <RosterContext.Provider value={setupsValue}>
-            <SetupsTab />
+            <SetupsTab active={setupsValue.active} />
           </RosterContext.Provider>
         </div>
       )}

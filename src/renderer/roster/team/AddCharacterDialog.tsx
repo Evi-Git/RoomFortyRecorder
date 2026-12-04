@@ -45,8 +45,13 @@ const AddCharacterDialog = ({
   onClose: () => void;
 }) => {
   const player = pid ? data.players[pid] : undefined;
+  // The card was deleted by someone else while this was open.
+  const gone = open && Boolean(pid) && !player;
+  React.useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open && !gone} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-w-lg">
         {open && pid && player && (
           <Form

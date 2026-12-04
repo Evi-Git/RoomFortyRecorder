@@ -124,10 +124,13 @@ const ReportTable = ({
                 type="button"
                 className="inline-flex items-center gap-1 hover:text-foreground-lighter focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60"
                 onClick={() =>
+                  // A to Z, then Z to A, then the default order.
                   onSort(
-                    sort?.col === 'name' && sort.dir === 'asc'
-                      ? null
-                      : { col: 'name', dir: 'asc' },
+                    sort?.col !== 'name'
+                      ? { col: 'name', dir: 'asc' }
+                      : sort.dir === 'asc'
+                        ? { col: 'name', dir: 'desc' }
+                        : null,
                   )
                 }
               >
