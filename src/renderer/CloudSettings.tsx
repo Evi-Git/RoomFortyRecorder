@@ -63,8 +63,6 @@ const raidDifficultyOptions = [
   { name: 'Mythic', phrase: Phrase.Mythic },
 ];
 
-let debounceTimer: NodeJS.Timeout | undefined;
-
 interface IProps {
   appState: AppState;
   config: ConfigurationSchema;
@@ -78,6 +76,8 @@ const CloudSettings = (props: IProps) => {
   const { language } = appState;
   const initialRender1 = useRef(true);
   const initialRender2 = useRef(true);
+  const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  const skipNextReconfigure = useRef(false);
   const [discordAuthBusy, setDiscordAuthBusy] = useState(false);
   const [discordAuthError, setDiscordAuthError] = useState('');
   const [discordSigningIn, setDiscordSigningIn] = useState(false);
@@ -85,14 +85,20 @@ const CloudSettings = (props: IProps) => {
   useEffect(() => {
     if (initialRender1.current) {
       initialRender1.current = false;
-      return;
+      return undefined;
     }
 
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
+    if (skipNextReconfigure.current) {
+      skipNextReconfigure.current = false;
+      return undefined;
     }
 
-    debounceTimer = setTimeout(() => {
+    if (debounceTimer.current) {
+      clearTimeout(debounceTimer.current);
+    }
+
+    debounceTimer.current = setTimeout(() => {
+      debounceTimer.current = null;
       setConfigValues({
         cloudStorage: config.cloudStorage,
         cloudDiscordName: config.cloudDiscordName,
@@ -109,6 +115,13 @@ const CloudSettings = (props: IProps) => {
         ipc.reconfigureOverlay();
       }
     }, 2000); // Want to be long enough that it doesn't trigger mid-typing.
+
+    return () => {
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+        debounceTimer.current = null;
+      }
+    };
   }, [
     config.cloudStorage,
     config.cloudDiscordName,
@@ -404,7 +417,12 @@ const CloudSettings = (props: IProps) => {
   const signOutDiscord = async () => {
     setDiscordAuthBusy(true);
     try {
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+        debounceTimer.current = null;
+      }
       await ipc.signOutDiscord();
+      skipNextReconfigure.current = true;
       setConfig((prevState) => ({
         ...prevState,
         cloudStorage: false,

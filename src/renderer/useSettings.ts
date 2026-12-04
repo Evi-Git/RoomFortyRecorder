@@ -122,8 +122,7 @@ export const useSettings = (): [
   ConfigurationSchema,
   React.Dispatch<React.SetStateAction<ConfigurationSchema>>,
 ] => {
-  const configValues = getSettings();
-  const [config, setConfig] = React.useState<ConfigurationSchema>(configValues);
+  const [config, setConfig] = React.useState<ConfigurationSchema>(getSettings);
 
   // The main process checks every write. When it clamps, converts or refuses
   // one, it sends the stored value back and the page shows that, not what was

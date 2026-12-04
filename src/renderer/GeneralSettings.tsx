@@ -25,7 +25,6 @@ interface IProps {
 }
 
 const ipc = window.electron.ipcRenderer;
-let debounceTimeout: NodeJS.Timeout | null;
 
 const GeneralSettings: React.FC<IProps> = (props: IProps) => {
   const sid = useScopedIds();
@@ -33,13 +32,14 @@ const GeneralSettings: React.FC<IProps> = (props: IProps) => {
   const { language } = appState;
   const [config, setConfig] = useSettings();
   const initialRenderVideoConfig = useRef(true);
+  const debounceTimeout = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (initialRenderVideoConfig.current) {
       // Drop out if initial render, we don't care about settings
       // changes until the user has had a chance to make some.
       initialRenderVideoConfig.current = false;
-      return;
+      return undefined;
     }
 
     const toSet: Record<string, unknown> = {
@@ -54,13 +54,21 @@ const GeneralSettings: React.FC<IProps> = (props: IProps) => {
 
     setConfigValues(toSet);
 
-    if (debounceTimeout) {
-      clearTimeout(debounceTimeout);
+    if (debounceTimeout.current) {
+      clearTimeout(debounceTimeout.current);
     }
 
-    debounceTimeout = setTimeout(() => {
+    debounceTimeout.current = setTimeout(() => {
+      debounceTimeout.current = null;
       ipc.reconfigureBase();
     }, 500);
+
+    return () => {
+      if (debounceTimeout.current) {
+        clearTimeout(debounceTimeout.current);
+        debounceTimeout.current = null;
+      }
+    };
   }, [
     config.separateBufferPath,
     config.storagePath,

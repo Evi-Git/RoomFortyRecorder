@@ -63,6 +63,8 @@ interface ReportPanelProps {
   recordingWatch: ReturnType<typeof useRecordingWatch>;
   openInLogs: (r: Report) => void;
   reanalyze: () => void;
+  reanalyzing: boolean;
+  reanalyzeError: string;
 }
 
 /** The selected pull: header, stat tiles, boss health chart, section tabs. */
@@ -90,6 +92,8 @@ const ReportPanel = (props: ReportPanelProps) => {
     recordingWatch,
     openInLogs,
     reanalyze,
+    reanalyzing,
+    reanalyzeError,
   } = props;
 
   // The streamer's own recording if their Discord name matches a raider,
@@ -180,16 +184,28 @@ const ReportPanel = (props: ReportPanelProps) => {
             >
               <BarChart3 size={14} /> Open in Logs
             </button>
-            <button
-              type="button"
-              className={SECONDARY_BUTTON}
-              onClick={reanalyze}
-              title="Rebuild this report with the current note and avoidable list"
-            >
-              <RefreshCw size={14} /> Re-run
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                className={SECONDARY_BUTTON}
+                disabled={reanalyzing}
+                onClick={reanalyze}
+                title="Rebuild this report with the current note and avoidable list"
+              >
+                <RefreshCw
+                  size={14}
+                  className={reanalyzing ? 'animate-spin' : undefined}
+                />{' '}
+                {reanalyzing ? 'Re-running…' : 'Re-run'}
+              </button>
+            )}
           </div>
         </div>
+        {reanalyzeError && (
+          <p role="alert" className="mt-2 text-xs text-error-text">
+            {`Couldn't re-run this report: ${reanalyzeError}`}
+          </p>
+        )}
         {r.wipe?.text && (
           <p className="mt-2 text-sm text-foreground-lighter">{r.wipe.text}</p>
         )}

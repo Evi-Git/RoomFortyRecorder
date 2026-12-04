@@ -271,9 +271,11 @@ const ExpressionInput = ({
           )
             return;
           setCaret(e.currentTarget.selectionStart ?? 0);
+          setActive(0);
         }}
         onClick={(e) => {
           setCaret(e.currentTarget.selectionStart ?? 0);
+          setActive(0);
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
@@ -282,19 +284,20 @@ const ExpressionInput = ({
           if (applyOnBlur) onApply(value);
         }}
         onKeyDown={(e) => {
+          const idx = Math.min(active, Math.max(0, shown.length - 1));
           if (e.key === 'ArrowDown' && shown.length) {
             e.preventDefault();
             setActive((a) => (a + 1) % shown.length);
           } else if (e.key === 'ArrowUp' && shown.length) {
             e.preventDefault();
             setActive((a) => (a - 1 + shown.length) % shown.length);
-          } else if (e.key === 'Tab' && shown.length) {
+          } else if (e.key === 'Tab' && shown[idx]) {
             e.preventDefault();
-            accept(shown[active]);
+            accept(shown[idx]);
           } else if (e.key === 'Enter') {
             e.preventDefault();
-            if (shown.length && open && value.slice(from, caret)) {
-              accept(shown[active]);
+            if (shown[idx] && open && value.slice(from, caret)) {
+              accept(shown[idx]);
             } else {
               setOpen(false);
               onApply(value);

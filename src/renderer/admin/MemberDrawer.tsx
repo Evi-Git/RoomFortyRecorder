@@ -168,16 +168,24 @@ const Permissions = ({
       discordId: member.discordId,
       overrides: overrideChange(cap.key, state),
     };
-    queue.current = queue.current.then(async () => {
-      const response = await call<MemberRow>(body);
-      pending.current -= 1;
-      if (!response.ok) {
-        setError(response.error);
-        data.loadMembers();
-      } else if (pending.current === 0 && response.data?.discordId) {
-        data.setMemberRow(response.data);
-      }
-    });
+    queue.current = queue.current
+      .then(async () => {
+        try {
+          const response = await call<MemberRow>(body);
+          if (!response.ok) {
+            setError(response.error);
+            data.loadMembers();
+          } else if (pending.current === 1 && response.data?.discordId) {
+            data.setMemberRow(response.data);
+          }
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+          data.loadMembers();
+        } finally {
+          pending.current = Math.max(0, pending.current - 1);
+        }
+      })
+      .catch(() => {});
   };
 
   return (
@@ -281,22 +289,30 @@ const Characters = ({
   const run = async (body: Record<string, unknown>) => {
     setBusy(true);
     setError('');
-    const response = await call<{ characters: MemberRow['characters'] }>({
-      action: 'setMemberCharacters',
-      discordId: member.discordId,
-      ...body,
-    });
-    setBusy(false);
-    if (!response.ok) {
-      setError(response.error);
+    try {
+      const response = await call<{ characters: MemberRow['characters'] }>({
+        action: 'setMemberCharacters',
+        discordId: member.discordId,
+        ...body,
+      });
+      if (!response.ok) {
+        setError(response.error);
+        return false;
+      }
+      if (response.data?.characters) {
+        data.patchMemberRow(member.discordId, {
+          characters: response.data.characters,
+        });
+      } else {
+        data.loadMembers();
+      }
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
       return false;
+    } finally {
+      setBusy(false);
     }
-    if (response.data?.characters) {
-      data.setMemberRow({ ...member, characters: response.data.characters });
-    } else {
-      data.loadMembers();
-    }
-    return true;
   };
 
   const add = async (e: React.FormEvent) => {

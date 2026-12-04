@@ -62,9 +62,9 @@ import {
   audioTrack6,
   defaultAudioTrack,
 } from 'main/constants';
+import { usePreviewOverlay } from './usePreviewOverlay';
 
 const ipc = window.electron.ipcRenderer;
-let debounceTimer: NodeJS.Timeout | undefined;
 interface IProps {
   appState: AppState;
   setPreviewEnabled: Dispatch<SetStateAction<boolean>>;
@@ -81,10 +81,12 @@ const obsAudioTracks = [
 
 const AudioSourceControls = (props: IProps) => {
   const { appState, setPreviewEnabled } = props;
+  const setOverlayOpen = usePreviewOverlay(setPreviewEnabled);
   const { language } = appState;
   const [config, setConfig] = useSettings();
   const sid = useScopedIds();
   const initialRender = useRef(true);
+  const debounceTimer = useRef<NodeJS.Timeout | null>(null);
   const pttInputRef = useRef<HTMLInputElement>(null);
 
   // Available choices per source.
@@ -122,10 +124,11 @@ const AudioSourceControls = (props: IProps) => {
   );
 
   useEffect(() => {
-    if (initialRender.current) return;
-    if (debounceTimer) clearTimeout(debounceTimer);
+    if (initialRender.current) return undefined;
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
 
-    debounceTimer = setTimeout(() => {
+    debounceTimer.current = setTimeout(() => {
+      debounceTimer.current = null;
       setConfigValues({
         pushToTalk: config.pushToTalk,
         pushToTalkKey: config.pushToTalkKey,
@@ -138,6 +141,13 @@ const AudioSourceControls = (props: IProps) => {
       // the config is applied.
       ipc.reconfigureAudio();
     }, 500);
+
+    return () => {
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+        debounceTimer.current = null;
+      }
+    };
   }, [
     config.pushToTalk,
     config.pushToTalkKey,
@@ -159,7 +169,8 @@ const AudioSourceControls = (props: IProps) => {
   }, [config.audioSources, config.obsAudioSuppression, config.obsForceMono]);
 
   useEffect(() => {
-    if (initialRender.current) return;
+    if (initialRender.current || !pttHotKeyFieldFocused) return undefined;
+    let cancelled = false;
 
     const setPushToTalkKey = (event: PTTKeyPressEvent) => {
       setConfig((prevState) => {
@@ -173,16 +184,22 @@ const AudioSourceControls = (props: IProps) => {
     };
 
     const listenNextKeyPress = async () => {
-      if (pttHotKeyFieldFocused) {
+      try {
         const keyPressEvent = await getNextKeyOrMouseEvent();
+        if (cancelled) return;
         setPttHotKeyFieldFocused(false);
         setPttHotKey(keyPressEvent);
         setPushToTalkKey(keyPressEvent);
         pttInputRef.current?.blur();
+      } catch {
+        // Capture cancelled or failed.
       }
     };
 
     listenNextKeyPress();
+    return () => {
+      cancelled = true;
+    };
   }, [pttHotKeyFieldFocused, setConfig]);
 
   useEffect(() => {
@@ -197,7 +214,7 @@ const AudioSourceControls = (props: IProps) => {
   };
 
   useEffect(() => {
-    ipc.on('volmeter', (id: unknown, magnitude: unknown) =>
+    const offVolmeter = ipc.on('volmeter', (id: unknown, magnitude: unknown) =>
       volmeterRefresh(id as string, magnitude as number),
     );
 
@@ -229,7 +246,7 @@ const AudioSourceControls = (props: IProps) => {
     initAudioSettings();
 
     return () => {
-      ipc.removeAllListeners('volmeter');
+      offVolmeter?.();
 
       // Remove the audio devices so Windows can still sleep on unmounting.
       ipc.audioSettingsClosed();
@@ -553,7 +570,7 @@ const AudioSourceControls = (props: IProps) => {
       <Select
         value={src.device}
         onValueChange={(value) => setSourceDevice(src, value)}
-        onOpenChange={(open) => setPreviewEnabled(!open)}
+        onOpenChange={setOverlayOpen}
       >
         <SelectTrigger className={`${settingsFieldClass} w-[320px]`}>
           <SelectValue

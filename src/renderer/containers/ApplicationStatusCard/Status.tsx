@@ -24,6 +24,7 @@ import { sidebarLabels } from 'renderer/sidebarLabels';
 import Dot from './Dot';
 import { cn } from 'renderer/components/utils';
 import { secToMmSs } from 'renderer/rendererutils';
+import { usePreviewOverlay } from 'renderer/usePreviewOverlay';
 
 type StatusProps = {
   status: RecStatus;
@@ -249,11 +250,13 @@ const Status = ({
   const isSaving = savingStatus === SaveStatus.Saving;
   const hasCard = !!statusDescription || (compact && !!summary);
 
+  const setOverlayOpen = usePreviewOverlay(setPreviewEnabled);
+
   return (
     <HoverCard
       openDelay={300}
       onOpenChange={(open) => {
-        if (statusDescription) setPreviewEnabled(!open);
+        if (!open || hasCard) setOverlayOpen(open);
       }}
     >
       <HoverCardTrigger asChild>

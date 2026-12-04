@@ -23,10 +23,10 @@ const KillVideoProgress = (props: IProps) => {
   };
 
   useEffect(() => {
-    ipc.on('updateKillVideoStatus', updateKillVideoStatus);
+    const off = ipc.on('updateKillVideoStatus', updateKillVideoStatus);
 
     return () => {
-      ipc.removeAllListeners('updateKillVideoStatus');
+      off?.();
     };
   }, []);
 

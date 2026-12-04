@@ -338,7 +338,13 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
   const endPlacementDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (placementDrag.current?.pointerId !== event.pointerId) return;
     placementDrag.current = null;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture?.(event.pointerId);
+      }
+    } catch {
+      // Browser already released pointer capture.
+    }
   };
 
   const renderPlacement = (placement: PlacedDrawingPreset) => {

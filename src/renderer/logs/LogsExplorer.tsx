@@ -307,6 +307,7 @@ const LogsExplorer = ({
     setShownKey(key);
     setFilters((f) => ({ ...f, range: null, enemy: null, abilities: [] }));
     setWho(null);
+    setAuraWho(null);
     setTimelinePull(0);
     setNotice('');
   }
@@ -457,7 +458,7 @@ const LogsExplorer = ({
     if (!load.loading && missing.length === metas.length)
       return <>{fallback(missing)}</>;
     return (
-      <div className="flex flex-col gap-y-2 max-w-[520px]">
+      <div data-state="loading" className="flex flex-col gap-y-2 max-w-[520px]">
         <p className="text-sm text-foreground m-0">Reading the combat log…</p>
         {metas.map((m) => {
           const f = load.progress[m.id];

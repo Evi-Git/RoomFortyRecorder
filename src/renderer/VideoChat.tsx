@@ -64,8 +64,10 @@ const VideoChat = (props: IProps) => {
     // like updating state does.
     queryClient.setQueryData(
       ['chats', video.videoName],
-      (prev: TChatMessageWithId[]) => {
-        return [...prev, parsed].sort((a, b) => a.timestamp - b.timestamp);
+      (prev: TChatMessageWithId[] | undefined) => {
+        const list = prev ?? [];
+        if (list.some((m) => m.id === parsed.id)) return list;
+        return [...list, parsed].sort((a, b) => a.timestamp - b.timestamp);
       },
     );
   };

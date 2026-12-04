@@ -4,6 +4,11 @@ import { SimpleSelect } from './components/Select/SimpleSelect';
 import { Check, Plus, RefreshCw } from 'lucide-react';
 import { Button } from './components/Button/Button';
 import { Input } from './components/Input/Input';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from './components/States/States';
 import { sortDifficultyIds } from './logs/nightCalendar';
 import {
   Ability,
@@ -118,6 +123,8 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const [bossesTick, setBossesTick] = React.useState(0);
+
   // Bosses the guild has pulled, newest first, with their difficulties.
   React.useEffect(() => {
     let cancelled = false;
@@ -127,6 +134,7 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
         setError(response.error);
         return;
       }
+      setError('');
       const map = new Map<
         number,
         { encounterId: number; name: string; difficulties: number[] }
@@ -155,7 +163,7 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [bossesTick]);
 
   const boss = bosses?.find((b) => String(b.encounterId) === choice);
   // Mythic, Heroic, Normal, LFR: the same order as the rest of the app.
@@ -169,6 +177,7 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
     if (!choice) return undefined;
     local.setString(PREF.pulldeskJournalBoss, choice);
     let cancelled = false;
+    let fillTimer: ReturnType<typeof setTimeout> | null = null;
     call<BossJournal>({
       action: 'journalBoss',
       encounterId: Number(choice),
@@ -190,6 +199,7 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
       // The server returns what it has and fetches a batch more each call,
       // so text and icons fill in over a few calls on a boss's first visit.
       const fill = async () => {
+        let prevPending = Number.POSITIVE_INFINITY;
         for (let round = 0; round < 25 && ids.length; round += 1) {
           const r = await call<{
             spells: Record<
@@ -204,13 +214,19 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
           });
           if (cancelled || !r.ok) return;
           setSpellInfo((current) => ({ ...current, ...r.data.spells }));
-          if (!r.data.pending) return;
+          if (!r.data.pending || r.data.pending >= prevPending) return;
+          prevPending = r.data.pending;
+          await new Promise<void>((resolve) => {
+            fillTimer = setTimeout(resolve, 400);
+          });
+          if (cancelled) return;
         }
       };
       fill();
     });
     return () => {
       cancelled = true;
+      if (fillTimer !== null) clearTimeout(fillTimer);
     };
   }, [choice, shownDifficulty, tick]);
 
@@ -395,10 +411,21 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
     );
   };
 
-  if (error && !bosses) return <p className="text-sm text-red-400">{error}</p>;
-  if (!bosses) return <p className="text-sm text-foreground">Loading…</p>;
+  if (error && !bosses) {
+    return (
+      <ErrorState
+        what="Couldn't load the encounter journal"
+        error={error}
+        onRetry={() => {
+          setError('');
+          setBossesTick((t) => t + 1);
+        }}
+      />
+    );
+  }
+  if (!bosses) return <LoadingState label="Loading encounter journal…" />;
   if (!bosses.length) {
-    return <p className="text-sm text-foreground">No pulls yet.</p>;
+    return <EmptyState>No pulls yet.</EmptyState>;
   }
 
   const journal = data?.journal ?? null;

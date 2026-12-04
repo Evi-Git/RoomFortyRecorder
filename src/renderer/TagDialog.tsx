@@ -68,8 +68,30 @@ export default function TagDialog(props: IProps) {
   const debounceTimer = 2000;
   const [debounceProgress, setDebounceProgress] = useState<number | null>(null);
 
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) setDebounceProgress(null);
+  }
+
   const previousOpen = useRef(open);
   const previousParentId = useRef(targetVideoId);
+
+  const clearDebounce = () => {
+    if (debounceRef.current) {
+      clearInterval(debounceRef.current);
+      debounceRef.current = null;
+    }
+    debounceStartRef.current = null;
+  };
+
+  useEffect(() => {
+    if (!open) {
+      clearDebounce();
+    }
+  }, [open]);
+
+  useEffect(() => () => clearDebounce(), []);
 
   useEffect(() => {
     const openButNotOpening = open && previousOpen.current;
@@ -79,6 +101,7 @@ export default function TagDialog(props: IProps) {
       // Close an open dialog if:
       //   - The video has been deleted remotely by another user.
       //   - The video has been modified in a way that the filters exclude it.
+      clearDebounce();
       onOpenChange(false);
     }
 

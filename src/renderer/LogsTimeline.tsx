@@ -118,6 +118,8 @@ const Track = ({
   const { at, v0, len, zoom } = useView(duration);
   const box = React.useRef<HTMLDivElement>(null);
   const [drag, setDrag] = React.useState<[number, number] | null>(null);
+  const stopDragRef = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => () => stopDragRef.current?.(), []);
   const secondsAt = (clientX: number) => {
     const r = box.current?.getBoundingClientRect();
     if (!r) return v0;
@@ -126,6 +128,7 @@ const Track = ({
   // Drag across to zoom in; a click (barely moved) opens a recording.
   const down = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
+    stopDragRef.current?.();
     const a = secondsAt(e.clientX);
     let b = a;
     setDrag([a, a]);
@@ -133,15 +136,20 @@ const Track = ({
       b = secondsAt(ev.clientX);
       setDrag([a, b]);
     };
-    const up = () => {
+    const cleanup = () => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
+      if (stopDragRef.current === cleanup) stopDragRef.current = null;
+    };
+    const up = () => {
+      cleanup();
       setDrag(null);
       const lo = Math.min(a, b);
       const hi = Math.max(a, b);
       if (zoom && (hi - lo) / len >= 0.01) zoom([lo, hi]);
       else onPick?.(a);
     };
+    stopDragRef.current = cleanup;
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
   };
