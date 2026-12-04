@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.9.182] - Unreleased
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Changed
-- **Claimed characters stay locked to your account.** Once a character is claimed on a Discord account, only an officer can reassign it to someone else.
+- **Claimed characters stay locked to your account.** Once a character is claimed on a Discord account, only an officer can reassign it from Admin → Members; refused claims are logged in Admin → Activity.
 ### Fixed
-- **Guild server reliability & permissions:** "View as" is now enforced on shared documents, server backups no longer overwrite on reads, shutdown flushes and PullDesk saves write safely without losing data, and live connections close immediately if a Discord role is removed.
-- **Cooldown planner:** Carrying last week's plan forward no longer races with edits, live edits drain and recover cleanly if the connection drops, phase timings update live, timeline sticky columns and interrupted drags behave cleanly, and the Dashboard plan check handles on-time casts and dead players accurately.
-- **Permissions, View as & UI:** Live permission updates reflect immediately across every page, the "View as" banner no longer overlaps the tab strip, Ranks & permissions tracks unsaved edits and retries cleanly, Admin keeps its state when switching tabs, Home cards refresh cleanly, Ctrl+K Command Palette modal focus is fixed, and Analyze edge cases are fixed.
+- **Guild server reliability & permissions:** "View as" is now enforced on shared documents, reading a plan no longer makes extra server backup copies, shutdown flushes and PullDesk saves write safely without losing data, and live connections close immediately when an owner's rank or role-map save removes someone's sign-in.
+- **Cooldown planner:** Carrying last week's plan forward no longer races with edits, live edits drain and recover cleanly if the connection drops, exported phase times follow the reference pull, timeline sticky columns and interrupted drags behave cleanly, and the Dashboard plan check handles on-time casts and dead players accurately.
+- **Permissions, View as & UI:** Live permission updates reflect immediately across every page, the "View as" banner no longer overlaps the tab strip, Ranks & permissions tracks unsaved edits and retries cleanly, Admin keeps its state when switching tabs, Home cards keep cached data across sign-in reconnects, Ctrl+K Command Palette modal focus is fixed, and Analyze edge cases are fixed.
 - **Live connection & sign-in:** Live reconnects back off with jitter and recover cleanly after sleep/wake or quiet periods, signing out clears auth cooldowns right away, "View as" verifies with the server before applying, sign-in/401 races and PullDesk session resets are fixed, upload/server health reports accurately before sign-in, and LiveEvents state is included in diagnostic bundles.
 
 ## [1.9.181] - 2026-12-01

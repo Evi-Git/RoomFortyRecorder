@@ -25,6 +25,8 @@ export const createSelfReporter = (deps: {
   const log = deps.log ?? (() => {});
   // Reported (or in flight) this run.
   const sent = new Set<string>();
+  // Refused claims already given one retry this run.
+  const retried = new Set<string>();
   // Failures already logged, so a down server logs once per character.
   const warned = new Set<string>();
   // Bumped on reset() so an in-flight failure from the old session can't
@@ -35,6 +37,7 @@ export const createSelfReporter = (deps: {
     reset() {
       generation += 1;
       sent.clear();
+      retried.clear();
       warned.clear();
     },
     async report(self) {
@@ -48,7 +51,29 @@ export const createSelfReporter = (deps: {
         ...(self.region ? { region: self.region } : {}),
       };
       try {
-        await deps.post(body);
+        const answer = await deps.post(body);
+        if (mine !== generation) return;
+        const result =
+          answer && typeof answer === 'object'
+            ? (answer as { linked?: unknown; reason?: unknown })
+            : null;
+        if (
+          result?.linked === false &&
+          (result.reason === 'claimed' || result.reason === 'manual')
+        ) {
+          // Allow one retry per app run so the next pull links after an
+          // officer reassigns the character in Admin -> Members.
+          if (!retried.has(self.guid)) {
+            retried.add(self.guid);
+            sent.delete(self.guid);
+          }
+          if (!warned.has(self.guid)) {
+            warned.add(self.guid);
+            log(
+              `[PullDesk] Character ${self.name} was not linked (${result.reason})`,
+            );
+          }
+        }
       } catch (error) {
         if (mine !== generation) return;
         const status = (error as { response?: { status?: unknown } })?.response
