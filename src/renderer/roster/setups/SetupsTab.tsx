@@ -163,17 +163,42 @@ const SetupsTab = () => {
     };
   }, [active, me.planView, week, difficulty]);
 
-  const [autoOpen, setAutoOpen] = React.useState(false);
+  // The doc each dialog was opened for: it closes when the setup changes or
+  // the tab is hidden, and its writes carry that doc id (the #236 guard).
+  const [autoDoc, setAutoDoc] = React.useState<string | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [confirm, setConfirm] = React.useState<{
     from: SetupData;
     fromWeek: string;
+    docId: string;
   } | null>(null);
   const [copying, setCopying] = React.useState(false);
+  const autoOpen = active && docId !== null && autoDoc === docId;
+  const confirmOpen = active && confirm !== null && confirm.docId === docId;
+  const docIdRef = React.useRef(docId);
+  const dataRef = React.useRef(setup.data);
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    docIdRef.current = docId;
+    dataRef.current = setup.data;
+  });
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // Another setup, or the tab hidden: close the dialogs (adjust during render).
+  const [seenView, setSeenView] = React.useState({ docId, active });
+  if (seenView.docId !== docId || seenView.active !== active) {
+    setSeenView({ docId, active });
+    setAutoDoc(null);
+    setConfirm(null);
+  }
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!active || isTyping(e.target) || autoOpen || confirm) return;
+      if (!active || isTyping(e.target) || autoOpen || confirmOpen) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       if (ctrl && key === 'z' && !e.shiftKey) {
@@ -225,6 +250,8 @@ const SetupsTab = () => {
 
   /** Probe the eight weeks before this one for the newest setup. */
   const copyLast = async () => {
+    const targetDocId = docId;
+    if (targetDocId === null) return;
     setCopying(true);
     const answers = await Promise.all(
       Array.from({ length: 8 }, (_, i) => addWeeks(week, -(i + 1))).map(
@@ -235,7 +262,10 @@ const SetupsTab = () => {
         },
       ),
     );
+    // The tab went away, or another week or difficulty was picked meanwhile.
+    if (!mountedRef.current) return;
     setCopying(false);
+    if (docIdRef.current !== targetDocId) return;
     const found = answers.find(
       (a) =>
         a.r?.ok &&
@@ -250,8 +280,10 @@ const SetupsTab = () => {
       return;
     }
     const from = found.r.data.data;
-    if (hasBosses) setConfirm({ from, fromWeek: found.w });
-    else setup.send(carryOps(teamData, from, data));
+    const now = dataRef.current;
+    if (bossIds(now).length > 0)
+      setConfirm({ from, fromWeek: found.w, docId: targetDocId });
+    else setup.send(carryOps(teamData, from, now), { docId: targetDocId });
   };
 
   const lockAll = allLocked(teamData, data);
@@ -361,7 +393,7 @@ const SetupsTab = () => {
           >
             {lockAll ? 'Unlock all' : 'Lock comp'}
           </Button>
-          <Button size="xs" onClick={() => setAutoOpen(true)}>
+          <Button size="xs" onClick={() => setAutoDoc(docId)}>
             AutoComp
           </Button>
           <Popover open={menuOpen} onOpenChange={setMenuOpen}>
@@ -470,6 +502,8 @@ const SetupsTab = () => {
         />
       ) : (
         <StartSetup
+          key={docId}
+          copying={copying}
           bosses={bosses.list}
           difficultyId={difficulty}
           week={week}
@@ -525,11 +559,11 @@ const SetupsTab = () => {
           team={teamData}
           setup={data}
           difficultyId={difficulty}
-          onApply={(ops) => setup.send(ops)}
-          onClose={() => setAutoOpen(false)}
+          onApply={(ops) => setup.send(ops, { docId })}
+          onClose={() => setAutoDoc(null)}
         />
       )}
-      {confirm && (
+      {confirm && confirmOpen && (
         <Dialog open onOpenChange={(open) => !open && setConfirm(null)}>
           <DialogContent className="max-w-md">
             <DialogTitle>Replace this week&apos;s setup?</DialogTitle>
@@ -542,7 +576,9 @@ const SetupsTab = () => {
               <Button
                 size="sm"
                 onClick={() => {
-                  setup.send(carryOps(teamData, confirm.from, data));
+                  setup.send(carryOps(teamData, confirm.from, data), {
+                    docId: confirm.docId,
+                  });
                   setConfirm(null);
                 }}
               >

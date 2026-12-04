@@ -407,4 +407,60 @@ describe('autoComp', () => {
       /Boss0: 1 short of 3 \(D1 is pinned out\)/,
     );
   });
+
+  it('does not drop the only tank for a healer alt when both roles are short', () => {
+    const list: P[] = [
+      ['T1', 'WARRIOR', 73, '', 'tank'],
+      ['H1', 'PALADIN', 65, '', 'healer'],
+      ['H2', 'SHAMAN', 264, '', 'healer'],
+      ['H3', 'DRUID', 105, '', 'healer'],
+      ['D1', 'WARRIOR', 71, '', 'melee'],
+      ['D2', 'ROGUE', 260, '', 'melee'],
+      ['D3', 'ROGUE', 260, '', 'melee'],
+      ['D4', 'ROGUE', 260, '', 'melee'],
+    ];
+    // Only the tank's holy priest alt brings the missing stamina buff.
+    const t = team(list, { T1: ['PRIEST', '', 257] });
+    const r = autoComp(t, setupOf(1), opts({ raidSize: 8 }));
+    expect(r.counts['100']).toMatchObject({ tanks: 1, healers: 3 });
+    expect(r.seats['100'].pT1).toEqual({ in: true, char: null });
+  });
+
+  it('judges what a boss can cover by who is not pinned out on it', () => {
+    const list: P[] = [
+      ['T1', 'WARRIOR', 73, '', 'tank'],
+      ['H1', 'PRIEST', 256, '', 'healer'],
+      ['D1', 'ROGUE', 260, '', 'melee'],
+    ];
+    const setup = setupOf(2, {
+      '100': { pH1: { in: false, char: null, lock: 'out' } },
+    });
+    const r = autoComp(
+      team(list),
+      setup,
+      opts({ raidSize: 3, tanks: 1, healers: 1 }),
+    );
+    expect(r.warnings.join('|')).not.toMatch(/Boss0: missing/);
+  });
+
+  it('flexes a seated dps to a short healer slot with fewer than a full raid', () => {
+    const list: P[] = [
+      ['T1', 'WARRIOR', 73, '', 'tank'],
+      ['T2', 'DEATHKNIGHT', 250, '', 'tank'],
+      ['H1', 'PRIEST', 256, '', 'healer'],
+      ['H2', 'PALADIN', 65, '', 'healer'],
+      ['H3', 'SHAMAN', 264, '', 'healer'],
+    ];
+    for (let i = 0; i < 14; i += 1)
+      list.push([`D${i}`, 'ROGUE', 260, '', 'melee']);
+    const t = team(list, { D0: ['SHAMAN', '', 264] });
+    const seats: SetupData['seats'] = {
+      '100': Object.fromEntries(
+        list.map(([n]) => [`p${n}`, { in: true, char: null, lock: null }]),
+      ),
+    };
+    const r = autoComp(t, setupOf(1, seats), opts({ keepCurrent: true }));
+    expect(r.counts['100']).toMatchObject({ seated: 19, tanks: 2, healers: 4 });
+    expect(r.seats['100'].pD0).toEqual({ in: true, char: 'hD0alt' });
+  });
 });

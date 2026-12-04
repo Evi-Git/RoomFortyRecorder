@@ -1,4 +1,4 @@
-import { applyOps as applyAll } from '../../../renderer/plans/sync';
+import { applyOps as applyAll, inverseOps } from '../../../renderer/plans/sync';
 import type { PlanData } from '../../../renderer/plans/model';
 import type { RosterData, SetupData } from '../../../renderer/roster/model';
 import {
@@ -15,6 +15,7 @@ import {
   pinOps,
   playedCharId,
   removeBossOps,
+  seatOf,
   startOps,
   statsOf,
   targetsFor,
@@ -248,6 +249,17 @@ describe('column stats and warnings', () => {
   });
 });
 
+describe('seats missing char or lock', () => {
+  it('reads absent fields as none', () => {
+    const s = {
+      v: 1,
+      bosses: {},
+      seats: { '1': { pa: { in: true } } },
+    } as unknown as SetupData;
+    expect(seatOf(s, '1', 'pa')).toEqual({ in: true, char: null, lock: null });
+  });
+});
+
 describe('starting a week', () => {
   const bosses = [
     { encounterId: 3000, name: 'Alpha' },
@@ -261,6 +273,17 @@ describe('starting a week', () => {
     expect(Object.keys(s.bosses)).toEqual(['3000', '3001']);
     expect(Object.keys(s.seats['3000'])).toHaveLength(4);
     expect(s.seats['3001'].pa).toEqual({ in: true, char: null, lock: null });
+  });
+  it('writes one whole seat map per boss, and undoing leaves no empty map', () => {
+    const before = { v: 1, bosses: {}, seats: {} } as SetupData;
+    const ops = startOps(team(), bosses, 20);
+    const seatOps = ops.filter((o) => o.path[0] === 'seats');
+    expect(seatOps.map((o) => o.path)).toEqual([
+      ['seats', '3000'],
+      ['seats', '3001'],
+    ]);
+    const undone = applyAll(applyAll(before, ops), inverseOps(before, ops));
+    expect(undone).toEqual(before);
   });
   it('seats nobody when there are more mains than seats', () => {
     const s = applyAll(
@@ -315,6 +338,31 @@ describe('carrying a week forward', () => {
     expect(next.seats['100'].pa).toEqual({ in: true, char: null, lock: null });
     expect(next.seats['100'].pgone).toBeUndefined();
     expect(next.seats['100'].pc.char).toBe('hcalt');
+  });
+  it('carries whole seat maps, and undoing restores the old week exactly', () => {
+    const t = team();
+    const from: SetupData = {
+      v: 1,
+      bosses: {
+        '100': { name: 'One', order: 1, off: false },
+        '101': { name: 'Two', order: 2, off: false },
+      },
+      seats: { '100': { pa: { in: true, char: null, lock: null } } },
+    };
+    const to: SetupData = {
+      v: 1,
+      bosses: { '999': { name: 'Old', order: 1, off: false } },
+      seats: { '999': { pb: { in: true, char: null, lock: null } } },
+    };
+    const ops = carryOps(t, from, to);
+    expect(ops.filter((o) => o.op === 'set' && o.path[0] === 'seats')).toEqual([
+      {
+        op: 'set',
+        path: ['seats', '100'],
+        value: { pa: { in: true, char: null, lock: null } },
+      },
+    ]);
+    expect(applyAll(applyAll(to, ops), inverseOps(to, ops))).toEqual(to);
   });
 });
 
@@ -396,6 +444,54 @@ describe('the planner link', () => {
     expect(next.rows.r2.inactive).toBe(true);
     expect(next.rows.r3.inactive).toBe(false);
     expect(Object.values(next.rows).some((r) => r.name === 'Cyalt')).toBe(true);
+  });
+  it('keeps a seated raider active when a same-name alt on another realm is out', () => {
+    const t = team();
+    t.chars.xa = { ...t.chars.ha, player: 'pb', realm: 'Other', status: 'alt' };
+    const s: SetupData = {
+      v: 1,
+      bosses: { '100': { name: 'One', order: 1, off: false } },
+      seats: { '100': { pa: { in: true, char: null, lock: null } } },
+    };
+    const rows: Pick<PlanData, 'rows'> = {
+      rows: {
+        r1: {
+          name: 'Ann',
+          realm: '',
+          class: 'WARRIOR',
+          spec: '73',
+          order: 1,
+          inactive: false,
+        },
+      },
+    };
+    const change = planLinkChange(t, s, 100, rows);
+    expect(change.deactivate).toEqual([]);
+    expect(change.activate).toEqual([]);
+  });
+  it('deactivates rows of inactive team characters instead of counting them off-team', () => {
+    const t = team();
+    t.chars.hd = { ...t.chars.hd, status: 'inactive' };
+    const s: SetupData = {
+      v: 1,
+      bosses: { '100': { name: 'One', order: 1, off: false } },
+      seats: {},
+    };
+    const rows: Pick<PlanData, 'rows'> = {
+      rows: {
+        r1: {
+          name: t.chars.hd.name,
+          realm: t.chars.hd.realm,
+          class: 'ROGUE',
+          spec: '259',
+          order: 1,
+          inactive: false,
+        },
+      },
+    };
+    const change = planLinkChange(t, s, 100, rows);
+    expect(change.deactivate).toEqual(['r1']);
+    expect(change.offTeam).toBe(0);
   });
   it('is empty when the plan already matches', () => {
     const t = team();

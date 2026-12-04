@@ -258,7 +258,12 @@ const SetupGrid = ({
     role,
     pids: pids.filter((pid) => team.players[pid]?.role === role),
   })).filter((g) => g.pids.length);
-  const [focus, setFocus] = React.useState({ r: 0, c: 0 });
+  const [focusAt, setFocus] = React.useState({ r: 0, c: 0 });
+  // Rows or columns can shrink under the saved cell: keep one cell tabbable.
+  const focus = {
+    r: Math.min(focusAt.r, Math.max(0, pids.length - 1)),
+    c: Math.min(focusAt.c, Math.max(0, bosses.length - 1)),
+  };
   const [menu, setMenu] = React.useState<MenuState | null>(null);
   const [bossMenu, setBossMenu] = React.useState<{
     enc: string;

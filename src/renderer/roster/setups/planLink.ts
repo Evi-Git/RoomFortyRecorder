@@ -12,12 +12,7 @@ import {
 } from '../../plans/model';
 import { newRow } from '../../plans/roster/rosterModel';
 import type { RosterData, SetupData } from '../model';
-import {
-  activePlayerIds,
-  playedCharId,
-  seatOf,
-  usableChars,
-} from './setupModel';
+import { activePlayerIds, playedCharId, seatOf } from './setupModel';
 
 export type PlanLinkChange = {
   add: { name: string; realm: string; class: string; specId: number }[];
@@ -55,35 +50,41 @@ export const planLinkChange = (
     deactivate: [],
     seated: 0,
     skipped: 0,
-    offTeam: rows.filter(
-      ([, row]) =>
-        !Object.values(team.chars).some((char) => sameCharacter(row, char)),
-    ).length,
+    offTeam: 0,
   };
-  const room = PLAN_LIMITS.rows - rows.length;
+  // The characters the setup wants on this boss.
+  const wanted: RosterData['chars'][string][] = [];
   activePlayerIds(team).forEach((pid) => {
     const seat = seatOf(setup, enc, pid);
     const played = seat.in ? playedCharId(team, pid, seat) : null;
-    if (played) change.seated += 1;
-    usableChars(team, pid).forEach(([cid, char]) => {
-      const matching = rows.filter(([, row]) => sameCharacter(row, char));
-      const wanted = cid === played;
-      if (matching.length) {
-        matching.forEach(([rowId, row]) => {
-          if (wanted && row.inactive) change.activate.push(rowId);
-          if (!wanted && !row.inactive) change.deactivate.push(rowId);
-        });
-      } else if (wanted) {
-        if (change.add.length < room)
-          change.add.push({
-            name: char.name,
-            realm: char.realm,
-            class: char.class,
-            specId: char.spec,
-          });
-        else change.skipped += 1;
-      }
-    });
+    const char = played ? team.chars[played] : undefined;
+    if (char) {
+      change.seated += 1;
+      wanted.push(char);
+    }
+  });
+  // Each plan row is classified once: wanted, else on the team, else off it.
+  const teamChars = Object.values(team.chars);
+  rows.forEach(([rowId, row]) => {
+    if (wanted.some((char) => sameCharacter(row, char))) {
+      if (row.inactive) change.activate.push(rowId);
+    } else if (teamChars.some((char) => sameCharacter(row, char))) {
+      if (!row.inactive) change.deactivate.push(rowId);
+    } else {
+      change.offTeam += 1;
+    }
+  });
+  const room = PLAN_LIMITS.rows - rows.length;
+  wanted.forEach((char) => {
+    if (rows.some(([, row]) => sameCharacter(row, char))) return;
+    if (change.add.length < room)
+      change.add.push({
+        name: char.name,
+        realm: char.realm,
+        class: char.class,
+        specId: char.spec,
+      });
+    else change.skipped += 1;
   });
   return change;
 };
