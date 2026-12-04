@@ -22,7 +22,9 @@ type Response<T> = { ok: true; data: T } | { ok: false; error: string };
 const ipc = window.electron.ipcRenderer;
 
 let current: Permissions | null = null;
-const listeners = new Set<(p: Permissions | null) => void>();
+const listeners = new Set<() => void>();
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let stopLive: (() => void) | null = null;
 let inFlight: Promise<void> | null = null;
 // Bumped by every answer that is published, so a refresh that was asked
 // before it (a slow "who am I" after "view as") doesn't overwrite it.
@@ -34,7 +36,7 @@ let askAgain = false;
 const publish = (next: Permissions | null) => {
   published += 1;
   current = next;
-  listeners.forEach((listener) => listener(next));
+  listeners.forEach((listener) => listener());
 };
 
 export const refreshPermissions = () => {
@@ -70,6 +72,30 @@ const onLive = ({ event }: { event: string }) => {
   else refreshPermissions();
 };
 
+const subscribe = (listener: () => void) => {
+  const first = listeners.size === 0;
+  listeners.add(listener);
+  if (first) {
+    if (!current) refreshPermissions();
+    // The 60 s poll stays as the fallback (and the only path on an old server).
+    pollTimer = setInterval(refreshPermissions, 60000);
+    stopLive = subscribeLive(onLive);
+  }
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      stopLive?.();
+      stopLive = null;
+    }
+  };
+};
+
+const getSnapshot = () => current;
+
 /** Switch "view as rank" (owner only; the value is a rank id); null goes back to yourself. */
 let viewAsSeq = 0;
 
@@ -92,19 +118,5 @@ export const setViewAs = async (role: string | null) => {
 export const allows = (p: Permissions | null, key: string) =>
   !p || p.can[key] !== false;
 
-export const usePermissions = () => {
-  const [value, setValue] = React.useState<Permissions | null>(current);
-  React.useEffect(() => {
-    listeners.add(setValue);
-    if (!current) refreshPermissions();
-    // The 60 s poll stays as the fallback (and the only path on an old server).
-    const timer = setInterval(refreshPermissions, 60000);
-    const unsubscribe = subscribeLive(onLive);
-    return () => {
-      listeners.delete(setValue);
-      clearInterval(timer);
-      unsubscribe();
-    };
-  }, []);
-  return value;
-};
+export const usePermissions = () =>
+  React.useSyncExternalStore(subscribe, getSnapshot);

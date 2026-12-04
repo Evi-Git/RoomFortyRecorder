@@ -187,3 +187,25 @@ test('Stampeding Roar cast under another form id matches the catalog id (plan an
   assert.equal(never(analyzePull(text, { note: 'time:0;tag:Zinic;spellid:77764;' }).plan.items[0]), false, 'note');
   assert.equal(never(analyzePull(text, { plan: plan(77765) }).plan.items[0]), true, 'another spell is not an alias');
 });
+
+test('a cooldown cast at the exact assigned second (delta === 0) is not overwritten by a later cast', () => {
+  // Synthetic minimal pull: one player casts spell 100 at t=10s (exact) and again at t=20s (+10s late).
+  const log = [
+    '10/21/2026 20:00:00.000  ENCOUNTER_START,3182,"Test Boss",16,20,1',
+    '10/21/2026 20:00:00.000  COMBATANT_INFO,Player-1-00000001,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,65',
+    '10/21/2026 20:00:10.000  SPELL_CAST_SUCCESS,Player-1-00000001,"Alice-Area52",0x514,0x0,0000000000000000,nil,0x80000000,0x80000000,100,"Test CD",0x2',
+    '10/21/2026 20:00:20.000  SPELL_CAST_SUCCESS,Player-1-00000001,"Alice-Area52",0x514,0x0,0000000000000000,nil,0x80000000,0x80000000,100,"Test CD",0x2',
+    '10/21/2026 20:00:30.000  ENCOUNTER_END,3182,"Test Boss",16,20,1',
+  ].join('\n');
+  const report = analyzePull(log, {
+    plan: {
+      assignments: [{ name: 'Alice', spellId: 100, t: 10 }],
+      phaseSkipped: 0,
+      planId: 'p1',
+      planVersion: 1,
+    },
+  });
+  assert.equal(report.plan.items.length, 1);
+  assert.equal(report.plan.items[0].delta, 0);
+  assert.equal(report.plan.items[0].status, 'ontime');
+});

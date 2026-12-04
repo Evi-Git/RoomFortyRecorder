@@ -14,6 +14,8 @@ export type SelfReportBody = {
 export type SelfReporter = {
   /** Fire and forget; resolves when the attempt is over, never rejects. */
   report(self: SelfCharacter | undefined): Promise<void>;
+  /** Forget what was reported this session (sign-out or account change). */
+  reset(): void;
 };
 
 export const createSelfReporter = (deps: {
@@ -25,10 +27,19 @@ export const createSelfReporter = (deps: {
   const sent = new Set<string>();
   // Failures already logged, so a down server logs once per character.
   const warned = new Set<string>();
+  // Bumped on reset() so an in-flight failure from the old session can't
+  // touch the new session's state.
+  let generation = 0;
 
   return {
+    reset() {
+      generation += 1;
+      sent.clear();
+      warned.clear();
+    },
     async report(self) {
       if (!self || sent.has(self.guid)) return;
+      const mine = generation;
       sent.add(self.guid);
       const body: SelfReportBody = {
         guid: self.guid,
@@ -39,6 +50,7 @@ export const createSelfReporter = (deps: {
       try {
         await deps.post(body);
       } catch (error) {
+        if (mine !== generation) return;
         const status = (error as { response?: { status?: unknown } })?.response
           ?.status;
         // An older guild server has no such route: asking again is pointless.

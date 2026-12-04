@@ -13,7 +13,7 @@ import {
 import { Button } from '../../components/Button/Button';
 import { cn } from '../../components/utils';
 import { MECH_COLORS, SPELL_CATEGORY_COLORS } from '../../brand';
-import { isTyping, usePlanEditor } from '../editor';
+import { hasModalDialog, isTyping, usePlanEditor } from '../editor';
 import CastSettings from '../CastSettings';
 import {
   clock,
@@ -141,7 +141,7 @@ const GridView = () => {
   // ---- Keys: Esc, Ctrl+C / Ctrl+V, arrows on one selected chip -------------------
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!activeRef.current || isTyping(e.target)) return;
+      if (!activeRef.current || isTyping(e.target) || hasModalDialog()) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       if (e.key === 'Escape') {

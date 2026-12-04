@@ -324,13 +324,18 @@ const createWindow = async () => {
     const disk = DiskClient.getInstance();
     const cloud = CloudClient.getInstance();
 
-    await Promise.all([
+    const results = await Promise.allSettled([
       manager.refreshStatus(),
       disk.refreshStatus(),
       disk.refreshVideos(),
       cloud.refreshStatus(),
       cloud.refreshVideos(),
     ]);
+    results.forEach((result) => {
+      if (result.status === 'rejected') {
+        console.error('[Main] Initial refresh failed', result.reason);
+      }
+    });
 
     manager.pushCombatLoggingStatus();
   });
@@ -521,7 +526,7 @@ ipcMain.on('logPath', (_event, args) => {
 ipcMain.handle('getLogDiagnostics', async () => {
   const dir = getApplicationLogDir();
   const pattern =
-    /\[(SpellIcons|PullDesk|Logging|AutoUpdater|LiveStreamer|LiveViewer)\]|journal|\b(error|warn)/i;
+    /\[(SpellIcons|PullDesk|Logging|AutoUpdater|LiveStreamer|LiveViewer|LiveEvents)\]|journal|\b(error|warn)/i;
   try {
     const names = (await fs.promises.readdir(dir)).filter(
       (name) => name.startsWith('RoomFortyRecorder') && name.endsWith('.log'),
@@ -707,12 +712,16 @@ ipcMain.handle('getChatMessages', async (event, correlator) => {
 
 ipcMain.on('postChatMessage', (event, correlator, message) => {
   const client = CloudClient.getInstance();
-  client.postChatMessage(correlator, message);
+  client.postChatMessage(correlator, message).catch((error) => {
+    console.error('[Main] Failed to post chat message', String(error));
+  });
 });
 
 ipcMain.on('deleteChatMessage', (event, id) => {
   const client = CloudClient.getInstance();
-  client.deleteChatMessage(id);
+  client.deleteChatMessage(id).catch((error) => {
+    console.error('[Main] Failed to delete chat message', String(error));
+  });
 });
 
 /**

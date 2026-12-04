@@ -443,10 +443,11 @@ export const runWidget = (
         const gaps = times.slice(1).map((t, i) => t - times[i]);
         cooldown = gaps.length ? Math.max(5, Math.min(...gaps)) : duration;
       }
+      cooldown = Math.max(1, cooldown);
       const charges = Math.max(1, byTalent?.charges ?? spec.charges ?? 1);
       const idle = idleTime(times, cooldown, charges, duration);
       const idleSeconds = idle.reduce((s, [a, b]) => s + b - a, 0);
-      const lost = idleSeconds / cooldown;
+      const lost = duration > 0 ? idleSeconds / cooldown : 0;
       return {
         kind: 'castEfficiency',
         casts: times,
@@ -610,8 +611,7 @@ export const runWidget = (
           const open = s.end >= duration - 0.05;
           if (!steps.length) {
             // One proc: spent if a cast came right when it fell off.
-            const by = usedAt(s.end, s.start);
-            if (by || !open) add(s.start, by);
+            if (!open) add(s.start, usedAt(s.end, s.start));
             // A refresh while it was up overwrote a proc.
             for (let b = 0; b < s.bumps; b += 1)
               procs.push({ at: s.start, grade: 'wasted' });
@@ -637,7 +637,7 @@ export const runWidget = (
           });
           // Falling off with a cast right then: that cast spent every stack
           // left (Obliterate takes all of Killing Machine); else they ran out.
-          const last = usedAt(s.end, s.start);
+          const last = open ? undefined : usedAt(s.end, s.start);
           if (have > 0 && last) pending.forEach((at) => add(at, last));
           else if (!open)
             pending.forEach((at) => procs.push({ at, grade: 'wasted' }));

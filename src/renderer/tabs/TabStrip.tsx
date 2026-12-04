@@ -29,6 +29,7 @@ import {
 import { Pages } from 'main/types';
 import { VideoCategory } from 'types/VideoCategory';
 import { cn } from '../components/utils';
+import { usePermissions } from '../usePermissions';
 import { Tab, tabLabel, TabsApi } from './tabs';
 import { focusFromPointer } from '../a11y';
 
@@ -117,11 +118,17 @@ const TabStrip = ({ tabs }: { tabs: TabsApi }) => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
+  const permissions = usePermissions();
+  const hasViewAs = Boolean(permissions?.viewAs);
+
   return (
     <div
       role="tablist"
       aria-label="Open pages"
-      className="absolute top-0 left-0 right-[104px] h-[32px] flex items-end gap-x-0.5 pl-1 z-20 overflow-hidden"
+      className={cn(
+        'absolute top-0 left-0 h-[32px] flex items-end gap-x-0.5 pl-1 z-20 overflow-hidden',
+        hasViewAs ? 'right-[352px]' : 'right-[104px]',
+      )}
     >
       {tabs.tabs.map((tab, index) => {
         const active = tab.id === activeId;

@@ -147,13 +147,13 @@ export const writeJsonSafe = async (file, body, { backup = false, now, log } = {
  * Throws when the file is damaged and no copy reads either: the caller must
  * not start from empty data over a file a person could still repair.
  */
-export const readJsonSafe = async (file, { log = console.error, now = Date.now() } = {}) => {
+export const readJsonSafe = async (file, { log = console.error, now = Date.now(), backupOnRead = true } = {}) => {
   let problem = null;
   try {
     const value = JSON.parse(await fsp.readFile(file, 'utf8'));
     // A copy at every start: the updater restarts the server, so this is
     // also the copy from just before a new version touches the file.
-    await backupNow(file, { now, log, gap: START_GAP_MS });
+    if (backupOnRead) await backupNow(file, { now, log, gap: START_GAP_MS });
     return { value, from: 'file' };
   } catch (error) {
     problem = error;

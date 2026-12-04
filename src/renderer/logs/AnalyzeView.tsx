@@ -126,14 +126,15 @@ const Strip = ({
   onPick?: (t: number) => void;
 }) => {
   const pct = (t: number) =>
-    `${Math.max(0, Math.min(100, (t / duration) * 100))}%`;
+    `${duration > 0 ? Math.max(0, Math.min(100, (t / duration) * 100)) : 0}%`;
   return (
     <div
       className={`relative h-[18px] rounded-[3px] overflow-hidden ${onPick ? `cursor-pointer ${FOCUS_RING_INSET}` : ''}`}
       style={{ background: base }}
       onClick={(e) => {
-        if (!onPick) return;
+        if (!onPick || duration <= 0) return;
         const r = e.currentTarget.getBoundingClientRect();
+        if (r.width <= 0) return;
         onPick(((e.clientX - r.left) / r.width) * duration);
       }}
       role={onPick ? 'button' : undefined}
@@ -146,20 +147,20 @@ const Strip = ({
       }
       title={onPick ? 'Click to watch our VoD there' : undefined}
     >
-      {spans.map(([a, b]) => (
+      {spans.map(([a, b], i) => (
         <span
-          key={`${a}`}
+          key={`s${i}-${a}`}
           className="absolute inset-y-0"
           style={{
             left: pct(a),
-            width: `${Math.max(0.3, ((b - a) / duration) * 100)}%`,
+            width: `${duration > 0 ? Math.max(0.3, ((b - a) / duration) * 100) : 0}%`,
             background: span,
           }}
         />
       ))}
-      {ticks.map((t) => (
+      {ticks.map((t, i) => (
         <span
-          key={`t${t}`}
+          key={`t${i}-${t}`}
           className="absolute top-0.5 bottom-0.5 w-0.5 -translate-x-1/2"
           style={{ left: pct(t), background: tick }}
         />
@@ -1104,8 +1105,9 @@ const AnalyzeView = ({
     Record<number, WidgetSpec[] | null>
   >({});
   const perms = usePermissions();
-  // Sharing needs a yes from the server (an older one says nothing).
-  const canShare = Boolean(perms?.owner || perms?.can.analysisEdit === true);
+  // Sharing needs a yes from the server (respecting View-as; owner already
+  // has analysisEdit: true outside View-as).
+  const canShare = perms?.can.analysisEdit === true;
   const [guild, setGuild] = React.useState<Record<string, GuildPreset>>({});
   // The guild's presets: still coming, here, or couldn't be had (then the
   // starting widgets show, and say why).
@@ -1115,6 +1117,10 @@ const AnalyzeView = ({
   const [guildError, setGuildError] = React.useState('');
   const [guildTick, setGuildTick] = React.useState(0);
   const [shareNote, setShareNote] = React.useState('');
+  const [shareBusy, setShareBusy] = React.useState(false);
+  const [confirmShare, setConfirmShare] = React.useState<
+    'set' | 'clear' | null
+  >(null);
   React.useEffect(() => {
     let live = true;
     presetCall({ action: 'analyzePresets' })
@@ -1157,12 +1163,16 @@ const AnalyzeView = ({
     setLayouts((l) => ({ ...l, [specId]: null }));
   };
   const share = async (clear: boolean) => {
+    if (shareBusy) return;
+    setConfirmShare(null);
+    setShareBusy(true);
     setShareNote('');
     const r = await presetCall(
       clear
         ? { action: 'clearAnalyzePreset', specId }
         : { action: 'setAnalyzePreset', specId, widgets: list },
     ).catch((e) => ({ ok: false as const, error: String(e) }));
+    setShareBusy(false);
     if (!r.ok) {
       setShareNote(r.error);
       return;
@@ -1184,6 +1194,7 @@ const AnalyzeView = ({
   const pick = (g: string) => {
     setGuid(g);
     setEditing(null);
+    setConfirmShare(null);
     local.setString(
       PREF.analyzeRaider,
       roster.find((r) => r.guid === g)?.name ?? g,
@@ -1191,10 +1202,20 @@ const AnalyzeView = ({
   };
   const results = list.map((w) => runWidget(store, me.guid, w));
   const hidden = list.filter((_, i) => results[i].kind === 'notTalented');
+  const visibleIndices = list.reduce<number[]>((acc, _, i) => {
+    if (results[i].kind !== 'notTalented') acc.push(i);
+    return acc;
+  }, []);
+  const firstVisible = visibleIndices[0] ?? -1;
+  const lastVisible = visibleIndices[visibleIndices.length - 1] ?? -1;
   const move = (i: number, by: number) => {
+    const pos = visibleIndices.indexOf(i);
+    const targetPos = pos + by;
+    if (pos < 0 || targetPos < 0 || targetPos >= visibleIndices.length) return;
+    const target = visibleIndices[targetPos];
     const next = [...list];
     const [w] = next.splice(i, 1);
-    next.splice(Math.max(0, Math.min(next.length, i + by)), 0, w);
+    next.splice(target, 0, w);
     update(next);
   };
 
@@ -1238,15 +1259,41 @@ const AnalyzeView = ({
               · the guild has a preset: Reset layout to use it
             </span>
           )}
-          {canShare && preset && (
+          {canShare && preset && confirmShare !== 'clear' && (
             <button
               type="button"
-              className="text-xs text-brand hover:underline"
-              onClick={() => share(true)}
+              disabled={shareBusy}
+              className="text-xs text-brand hover:underline disabled:opacity-50"
+              onClick={() => setConfirmShare('clear')}
               title="Remove the guild's preset for this spec (everyone goes back to the starting widgets)"
             >
               Remove guild preset
             </button>
+          )}
+          {canShare && confirmShare && (
+            <span className="inline-flex items-center gap-x-2 rounded border border-panel-line bg-panel px-2.5 py-1 text-xs text-foreground-lighter">
+              <span>
+                {confirmShare === 'clear'
+                  ? `Remove the guild's ${specName} preset for everyone?`
+                  : `Replace the guild's ${specName} preset for everyone?`}
+              </span>
+              <button
+                type="button"
+                disabled={shareBusy}
+                onClick={() => share(confirmShare === 'clear')}
+                className="font-semibold text-brand hover:underline disabled:opacity-50"
+              >
+                {confirmShare === 'clear' ? 'Remove' : 'Replace'}
+              </button>
+              <button
+                type="button"
+                disabled={shareBusy}
+                onClick={() => setConfirmShare(null)}
+                className="text-foreground hover:text-foreground-lighter"
+              >
+                Cancel
+              </button>
+            </span>
           )}
           {shareNote && (
             <span className="text-xs text-foreground-lighter">{shareNote}</span>
@@ -1260,10 +1307,10 @@ const AnalyzeView = ({
             {canShare && (
               <button
                 type="button"
-                disabled={waiting}
+                disabled={waiting || shareBusy}
                 aria-describedby={waiting ? sourceId : undefined}
-                onClick={() => share(false)}
-                className="min-h-[34px] px-3 rounded-md border border-brand/60 text-brand bg-panel text-[13px] hover:bg-card/50"
+                onClick={() => (preset ? setConfirmShare('set') : share(false))}
+                className="min-h-[34px] px-3 rounded-md border border-brand/60 text-brand bg-panel text-[13px] hover:bg-card/50 disabled:opacity-50"
                 title={`Make this the ${specName} layout for everyone in the guild who hasn't changed theirs`}
               >
                 Share as guild preset
@@ -1356,7 +1403,7 @@ const AnalyzeView = ({
                           type="button"
                           title="Move up"
                           aria-label="Move up"
-                          disabled={i === 0}
+                          disabled={i === firstVisible}
                           onClick={() => move(i, -1)}
                           className="p-1 rounded hover:bg-card/50 disabled:opacity-30"
                         >
@@ -1366,7 +1413,7 @@ const AnalyzeView = ({
                           type="button"
                           title="Move down"
                           aria-label="Move down"
-                          disabled={i === list.length - 1}
+                          disabled={i === lastVisible}
                           onClick={() => move(i, 1)}
                           className="p-1 rounded hover:bg-card/50 disabled:opacity-30"
                         >

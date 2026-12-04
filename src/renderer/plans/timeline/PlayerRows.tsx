@@ -237,7 +237,7 @@ const PlayerCard = ({ entry }: { entry: RowEntry }) => {
     <div
       data-testid="tl-player"
       data-row={id}
-      className="overflow-hidden rounded-lg ring-1 ring-panel-line"
+      className="overflow-clip rounded-lg ring-1 ring-panel-line"
     >
       <div
         className="grid min-h-[34px] items-center"

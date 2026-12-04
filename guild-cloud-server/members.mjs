@@ -167,7 +167,11 @@ export const createMembers = ({
 
   // True when what was pending is on disk (or nothing was pending).
   const write = async () => {
-    if (!dirty || unreadable) return true;
+    if (unreadable) return false;
+    if (!dirty) {
+      await saveQueue;
+      return !dirty;
+    }
     dirty = false;
     const snapshot = JSON.stringify({ version: 1, people: Object.fromEntries(people) }, null, 1);
     let ok = true;
@@ -183,6 +187,13 @@ export const createMembers = ({
       });
     await saveQueue;
     return ok;
+  };
+
+  let mutateLock = Promise.resolve();
+  const serialize = (fn) => {
+    const run = mutateLock.then(fn);
+    mutateLock = run.catch(() => {});
+    return run;
   };
 
   const schedule = () => {
@@ -249,6 +260,8 @@ export const createMembers = ({
   const allCharacters = () =>
     [...people].flatMap(([id, p]) => p.characters.map((c) => ({ discordId: id, userName: p.userName, name: c.name, realm: c.realm })));
   const charactersOf = (id) => (people.get(id)?.characters ?? []).map((c) => ({ ...c }));
+  const publicCharactersOf = (id) =>
+    (people.get(id)?.characters ?? []).map(({ guid: _guid, ...rest }) => ({ ...rest }));
   const overridesOf = (id) => ({ ...(people.get(id)?.overrides ?? {}) });
 
   /** Who has this character: a guid (`Player-…`) or a key (`name-realm`). */
@@ -264,7 +277,7 @@ export const createMembers = ({
   const known = (id) => people.has(id) || knownUsers().some((u) => u.discordId === id);
   const nameOf = (id) => people.get(id)?.userName || knownUsers().find((u) => u.discordId === id)?.userName || id;
 
-  const setOverrides = async (discordId, patch) => {
+  const setOverrides = (discordId, patch) => serialize(async () => {
     await ready();
     if (!DISCORD_ID.test(String(discordId))) throw new Refused('Unknown member');
     const p = personOf(discordId, true);
@@ -283,7 +296,7 @@ export const createMembers = ({
       throw error;
     }
     return { ...p.overrides };
-  };
+  });
 
   // ---- Characters --------------------------------------------------------------
 
@@ -316,13 +329,23 @@ export const createMembers = ({
     return null;
   };
 
+  const findKeyHolder = (key, exceptId) => {
+    for (const [id, p] of people) {
+      if (id === exceptId) continue;
+      const c = p.characters.find((entry) => entry.key === key);
+      if (c) return { id, p, c };
+    }
+    return null;
+  };
+
   /**
    * The app reports the character it recorded (`body` is { guid, name,
-   * realm?, region? }). Idempotent by guid. Last recorder wins over another
-   * person's `auto` link; a `manual` link is never taken.
+   * realm?, region? }). Idempotent by guid. Once a character (guid or
+   * name+realm) is claimed by a member, it stays locked to that Discord ID;
+   * only an admin can reassign it via setCharacters.
    * -> { linked: true, character } | { linked: false, reason }
    */
-  const reportCharacter = async (person, body) => {
+  const reportCharacter = (person, body) => serialize(async () => {
     await ready();
     const id = String(person?.discordId ?? '');
     if (!DISCORD_ID.test(id)) throw new Refused('Unknown member');
@@ -349,17 +372,18 @@ export const createMembers = ({
     try {
       const hit = findByGuid(guid);
       if (hit && hit.id !== id) {
-        if (hit.c.source === 'manual') return { linked: false, reason: 'manual' };
-        // The last recorder wins: the character moves to this person.
-        snap(hit.id);
-        hit.p.characters = hit.p.characters.filter((c) => c !== hit.c);
-        changedIds.add(hit.id);
-        audits.push({ action: 'characters.auto', target: id, detail: { guid, key: hit.c.key, from: hit.id } });
+        return bail({ linked: false, reason: hit.c.source === 'manual' ? 'manual' : 'claimed' });
       }
       const mine = p.characters.find((c) => c.guid === guid) ?? null;
       if (mine) {
         let keep = mine;
         if (mine.name !== name || mine.realm !== realm || (region && mine.region !== region)) {
+          if (mine.key !== key) {
+            const other = findKeyHolder(key, id);
+            if (other) {
+              return bail({ linked: false, reason: other.c.source === 'manual' ? 'manual' : 'claimed' });
+            }
+          }
           // Renamed or transferred: no two entries on one person share a key.
           const clash = p.characters.find((c) => c !== mine && c.key === key);
           if (clash && clash.source === 'manual' && clash.guid === null) {
@@ -387,10 +411,10 @@ export const createMembers = ({
         } else if (same && same.source === 'manual') {
           return bail({ linked: false, reason: 'manual' });
         } else {
-          const heldByHand = [...people].some(
-            ([pid, q]) => pid !== id && q.characters.some((c) => c.key === key && c.source === 'manual' && c.guid === null),
-          );
-          if (heldByHand) return bail({ linked: false, reason: 'manual' });
+          const other = findKeyHolder(key, id);
+          if (other) {
+            return bail({ linked: false, reason: other.c.source === 'manual' ? 'manual' : 'claimed' });
+          }
           if (same) p.characters = p.characters.filter((c) => c !== same); // a new character with the old one's name
           const entry = { key, guid, name, realm, region, source: 'auto', addedAt: at, addedBy: id };
           p.characters.push(entry);
@@ -408,13 +432,13 @@ export const createMembers = ({
     for (const entry of audits) audit.append({ at, by: id, byName: String(person.userName ?? ''), ...entry });
     for (const changed of changedIds) onChange({ kind: 'characters', discordId: changed });
     return result;
-  };
+  });
 
   /**
    * `actor` links or unlinks characters for `discordId`:
    * body { add?: [{name, realm, region?}], remove?: [key] } -> the person's characters.
    */
-  const setCharacters = async (actor, discordId, body) => {
+  const setCharacters = (actor, discordId, body) => serialize(async () => {
     await ready();
     if (!DISCORD_ID.test(String(discordId))) throw new Refused('Unknown member');
     if (!known(discordId)) throw new Refused('Unknown member');
@@ -493,7 +517,7 @@ export const createMembers = ({
     for (const entry of audits) audit.append({ at, by, byName, ...entry });
     if (audits.length) for (const changed of changedIds) onChange({ kind: 'characters', discordId: changed });
     return { characters: charactersOf(discordId) };
-  };
+  });
 
   // ---- Routes ------------------------------------------------------------------
 
@@ -511,7 +535,7 @@ export const createMembers = ({
         discordId: id,
         userName: byId.get(id) ?? '',
         buckets: a?.rolesKnown ? a.buckets : [],
-        characters: charactersOf(id),
+        characters: publicCharactersOf(id),
       });
     });
     return out.sort((a, b) => a.userName.localeCompare(b.userName) || (a.discordId < b.discordId ? -1 : 1));
@@ -529,7 +553,7 @@ export const createMembers = ({
         person.userName ||
         '',
       buckets: a?.rolesKnown ? a.buckets : [],
-      characters: charactersOf(person.discordId),
+      characters: publicCharactersOf(person.discordId),
     };
   };
 

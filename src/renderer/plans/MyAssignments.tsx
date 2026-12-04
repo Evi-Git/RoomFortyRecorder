@@ -36,10 +36,7 @@ const phaseText = (
 ) => {
   const phases = editor.timeline.timeline?.phases ?? [];
   if (phases.length < 2) return '';
-  const at =
-    item.ph !== undefined && item.pt !== undefined
-      ? { ph: item.ph, pt: item.pt }
-      : phaseAt(phases, item.t);
+  const at = phaseAt(phases, item.t);
   const label = phases.find((p) => p.n === at.ph)?.label;
   return `${label && label.length <= 12 ? label : `P${at.ph}`} +${clock(at.pt)}`;
 };
