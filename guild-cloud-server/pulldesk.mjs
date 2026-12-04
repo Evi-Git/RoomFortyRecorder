@@ -1805,14 +1805,14 @@ export const createPullDesk = (options) => {
     if (kind === 'spell' && /^\d+$/.test(idText || '') && req.method === 'GET') {
       const spellId = Number(idText);
       const viewer = await canView(req);
-      const encounterId = viewer ? Number(q('encounterId')) || null : null;
+      const encounterId = Number(q('encounterId')) || null;
       const difficultyId = Number(q('difficulty')) || null;
       const wantedName = q('name') || '';
       let section = null;
       let info = null;
       let error = '';
       try {
-        if (viewer && journal.configured && encounterId) {
+        if (journal.configured && encounterId) {
           const name = bossName(encounterId);
           const j = name
             ? await journal.encounter({ name, journalId: bossSettings(encounterId).journalId || null })

@@ -1033,9 +1033,13 @@ const requireGuild = (value) => {
 // Cloudflare's own network. This server only presigns uploads and manages
 // housekeeping/deletion.
 
+const R2_TIMEOUT_MS = 60 * 1000;
+
 const r2HeadObject = async (key) => {
   try {
-    return await s3.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+    return await s3.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }), {
+      abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS),
+    });
   } catch (error) {
     if (error.$metadata?.httpStatusCode === 404 || error.name === 'NotFound') {
       return null;
@@ -1065,7 +1069,9 @@ const r2PresignedPutUrl = async (key, bytes, expiresInSeconds = 60 * 60) =>
 
 const r2DeleteObject = async (key) => {
   try {
-    await s3.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+    await s3.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key }), {
+      abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS),
+    });
   } catch (error) {
     console.error(`[guild-cloud] R2 delete failed for ${key}`, error.message);
   }
@@ -1083,6 +1089,7 @@ const r2DeleteObjects = async (keys) => {
           Bucket: R2_BUCKET,
           Delete: { Objects: batch.map((Key) => ({ Key })) },
         }),
+        { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) },
       );
       // A 200 response can still contain per-object failures here -- this
       // was previously never checked, so a partial failure looked
@@ -1113,6 +1120,7 @@ const r2ListAllObjects = async () => {
         Bucket: R2_BUCKET,
         ContinuationToken: continuationToken,
       }),
+      { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) },
     );
     for (const item of response.Contents || []) {
       objects.push({ key: item.Key, size: item.Size, lastModified: item.LastModified });
@@ -1197,7 +1205,7 @@ const readBody = async (req, maxBytes = 2 * 1024 * 1024) => {
   for await (const chunk of req) {
     length += chunk.length;
     if (length > maxBytes) {
-      throw Object.assign(new Error('Request body too large'), { status: 413 });
+      throw Object.assign(new Error('Request body too large'), { status: 413, expose: true });
     }
     chunks.push(chunk);
   }
@@ -1206,7 +1214,7 @@ const readBody = async (req, maxBytes = 2 * 1024 * 1024) => {
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
-    throw Object.assign(new Error('Invalid JSON body'), { status: 400 });
+    throw Object.assign(new Error('Invalid JSON body'), { status: 400, expose: true });
   }
 };
 
@@ -1408,14 +1416,43 @@ const runHousekeep = async () => {
   return usage;
 };
 
+const HOUSEKEEP_TIMEOUT_MS = 60 * 1000;
 let housekeepFlight = null;
+let housekeepNext = null;
+const runHousekeepBounded = () => {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Housekeeping timed out after ${HOUSEKEEP_TIMEOUT_MS / 1000}s`)),
+      HOUSEKEEP_TIMEOUT_MS,
+    );
+    timer.unref?.();
+  });
+  return Promise.race([runHousekeep(), timeout]).finally(() => clearTimeout(timer));
+};
+const startHousekeep = () => {
+  const flight = runHousekeepBounded().finally(() => {
+    if (housekeepFlight === flight) housekeepFlight = null;
+  });
+  housekeepFlight = flight;
+  return flight;
+};
 const housekeep = () => {
-  if (!housekeepFlight) {
-    housekeepFlight = runHousekeep().finally(() => {
-      housekeepFlight = null;
-    });
+  if (!housekeepFlight) return startHousekeep();
+  // A run is already in flight whose R2 listing predates this caller: queue one
+  // trailing rerun so every caller gets a listing taken after it asked while
+  // runs remain strictly serialized.
+  if (!housekeepNext) {
+    const after = housekeepFlight;
+    const next = after
+      .catch(() => {})
+      .then(() => {
+        if (housekeepNext === next) housekeepNext = null;
+        return startHousekeep();
+      });
+    housekeepNext = next;
   }
-  return housekeepFlight;
+  return housekeepNext;
 };
 
 // The app asks for a run after every upload, but the server already runs
@@ -2705,7 +2742,12 @@ const main = async () => {
   await pullDesk.ready();
   const server = http.createServer((req, res) => {
     requestHandler(req, res).catch((error) => {
-      if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+      if (
+        error?.expose === true &&
+        Number.isInteger(error?.status) &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
         if (!res.headersSent) fail(res, error.status, error.message || 'Bad request');
         else res.destroy();
         return;

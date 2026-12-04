@@ -221,8 +221,7 @@ export const createRecruitCrawler = ({
   // All boss fights at this difficulty in one report (cached; reports older
   // than a day are final). Every encounterID > 0 fight is stored so adding a
   // boss to settings later still finds its pulls in previously cached reports.
-  const reportFights = async (report, encounterIds, settings) => {
-    void encounterIds;
+  const reportFights = async (report, settings) => {
     const cachePath = path.join(reportsDir, `${report.code}.json`);
     const cached = await readJson(cachePath, null);
     if (
@@ -513,7 +512,7 @@ export const createRecruitCrawler = ({
           for (const report of reports) {
             if (!live()) throw new Error('Stopped');
             // eslint-disable-next-line no-await-in-loop
-            const entry = await reportFights(report, encounters, settings);
+            const entry = await reportFights(report, settings);
             entries.push(entry);
             if (entry.fights.some((f) => wantedEncounters.has(f.encounterID))) {
               sawBoss = true;

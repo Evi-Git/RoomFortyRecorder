@@ -641,6 +641,46 @@ test('the housekeeper evicts by when a file reached R2, not by the start the cli
   }
 });
 
+test('a failed R2 eviction keeps the video in the library and usage until R2 deletes it', async () => {
+  const { call, stop, library, objects, bucketFile } = await start({
+    env: { GUILD_CLOUD_LIMIT_GB: String(2500 / GIB), GUILD_CLOUD_HOUSEKEEPER_GAP_MS: '0' },
+    bucket: {
+      'evi.mp4': { size: 1000, lastModified: old(1) },
+      'old.mp4': { size: 1000, lastModified: old(48) },
+      'bob.mp4': { size: 1000, lastModified: old(24) },
+      failDeletes: ['old.mp4'],
+    },
+    state: {
+      videos: [
+        { videoKey: 'evi.mp4', videoName: 'evi', uploadedBy: EVI, uploadedByName: 'Evi', start: 1 },
+        { videoKey: 'old.mp4', videoName: 'old', start: 2 },
+        { videoKey: 'bob.mp4', videoName: 'bob', uploadedBy: BOB, uploadedByName: 'Bob', start: 3 },
+      ],
+    },
+  });
+  try {
+    const first = await call(bob, 'POST', '/housekeeper');
+    assert.equal(first.status, 200);
+    assert.equal(first.body.bytes, 3000, 'failed eviction still counts toward usage');
+    assert.ok('old.mp4' in objects(), 'failed eviction remains in R2');
+    assert.deepEqual(
+      library().videos.map((v) => v.videoKey),
+      ['evi.mp4', 'old.mp4', 'bob.mp4'],
+      'failed eviction remains tracked in state.json',
+    );
+
+    // Once R2 allows the delete, the next run retries and evicts it.
+    fs.writeFileSync(bucketFile, JSON.stringify(objects()));
+    const second = await call(bob, 'POST', '/housekeeper');
+    assert.equal(second.status, 200);
+    assert.equal(second.body.bytes, 2000);
+    assert.deepEqual(Object.keys(objects()).sort(), ['bob.mp4', 'evi.mp4']);
+    assert.deepEqual(library().videos.map((v) => v.videoKey), ['evi.mp4', 'bob.mp4']);
+  } finally {
+    stop();
+  }
+});
+
 // ---- Signed upload size (1.9.132) ------------------------------------------
 
 test('the upload URL is signed for the declared size, unless that is switched off', async () => {

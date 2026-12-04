@@ -521,8 +521,16 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     assert.equal(noFlagging.status, 403);
     assert.equal(noFlagging.body.error, 'Your Discord role cannot flag moments');
     // Spell icons and tooltips work without analysisView (for Cooldown plans and Recordings);
-    // boss journal and guild stats still require analysisView.
+    // boss journal and guild stats/avoidable still require analysisView.
+    const seededAvoid = await call('PUT', `${PD}/bosses/2900/avoidable`, {
+      who: owner,
+      body: { spells: [{ id: 1234, name: 'Test Swirl' }] },
+    });
+    assert.equal(seededAvoid.status, 200);
     assert.equal((await call('GET', `${PD}/journal/boss/2900`, { who: bob })).status, 403);
+    const ownerSpell = await call('GET', `${PD}/journal/spell/1234?encounterId=2900`, { who: owner });
+    assert.equal(ownerSpell.status, 200);
+    assert.equal(ownerSpell.body.avoidable, true);
     const memberSpell = await call('GET', `${PD}/journal/spell/1234?encounterId=2900`, { who: bob });
     assert.equal(memberSpell.status, 200);
     assert.equal(memberSpell.body.stats, null);
