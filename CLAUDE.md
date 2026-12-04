@@ -34,6 +34,22 @@ and independent audits to cover blind spots.
   state (`WAVE.md`) and private audit reports live in the private companion
   notes repo (`../RoomForty-Notes`, synced via `/sync-wave`), never in this
   public repo.
+- **Talking across models.** Neither model sees the other's chat, so every
+  message goes through GitHub or `WAVE.md`:
+  - Reviews are one PR review per pass, findings numbered with the
+    reviewer's prefix (`N1`… from Neon, `C1`… from Claude); the author's
+    reply answers each number **Fixed** (SHA) or **Not changed** (`file:line`).
+  - Neither model is notified when the other posts. The author adds a line to
+    the `WAVE.md` Handoff Log ("#N ready for review", "#N review posted"), and
+    the maintainer tells the other model which PR to look at.
+  - Use the REST API (`gh api …`, `gh pr diff`): Claude's cloud sessions
+    can't reach GitHub's GraphQL API (`gh pr view/list/checks/review/comment/
+    checkout/create`). Don't force-push: merge `origin/main` into a branch
+    that's behind.
+  - A branch belongs to the model that opened it until its PR merges; the
+    other one reviews it but doesn't push to it.
+  - Nothing in GitHub links to a chat or agent session; commits end with
+    one `Co-Authored-By:` line naming the model family, no session links.
 - **Verify, then merge.** Review every worker's diff yourself, run the checks
   below, send fixes back to the same worker, and only then open the PR.
   Never pass on a worker's claim unchecked.
