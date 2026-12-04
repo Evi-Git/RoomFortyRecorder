@@ -16,12 +16,12 @@ import {
   anchoredCast,
   clock,
   onCooldownIds,
-  phaseAt,
+  phaseOf,
   specIdOf,
   timerOf,
   groupedRows,
 } from './layout';
-import type { PlanCd, PlanNote, PlanRow } from './model';
+import type { PlanCd, PlanNote, PlanRow, TimerMode } from './model';
 import { planSpell } from './spells';
 import { copyNote } from './PlanActions';
 
@@ -32,12 +32,13 @@ type Entry =
 /** "P2 +0:20" when the timeline has phases (several), else ''. */
 const phaseText = (
   editor: PlanEditor,
-  item: { t: number; ph?: number; pt?: number },
+  item: { t: number; ph?: number; pt?: number; timer?: TimerMode },
 ) => {
-  const phases = editor.timeline.timeline?.phases ?? [];
-  if (phases.length < 2) return '';
-  const at = phaseAt(phases, item.t);
-  const label = phases.find((p) => p.n === at.ph)?.label;
+  const tl = editor.timeline.timeline;
+  // Stored phase and time for phase-timed items (what the note exports).
+  const at = phaseOf(item, tl);
+  if (!at) return '';
+  const label = tl?.phases.find((p) => p.n === at.ph)?.label;
   return `${label && label.length <= 12 ? label : `P${at.ph}`} +${clock(at.pt)}`;
 };
 

@@ -12,6 +12,7 @@ import {
   setNoteField,
   setRowField,
   setTimelinePull,
+  switchTimer,
   type PlanData,
 } from '../../renderer/plans/model';
 
@@ -98,6 +99,13 @@ describe('describeChange', () => {
     );
     expect(d(setCdSetting('c2', 'timer', 'pull'))).toBe(
       "Evi set Spirit Link Totem's timer to the pull",
+    );
+    // a switch that also pins the time reads as a timer change, not a move
+    expect(d(switchTimer('cds', 'c2', 'pull', { t: 100 }))).toBe(
+      "Evi set Spirit Link Totem's timer to the pull",
+    );
+    expect(d(switchTimer('cds', 'c2', null, { ph: 2, pt: 5 }))).toBe(
+      "Evi reset Spirit Link Totem's timer",
     );
     expect(d(setCdSetting('c2', 'countdown', 3))).toBe(
       "Evi set Spirit Link Totem's countdown to 3 s",

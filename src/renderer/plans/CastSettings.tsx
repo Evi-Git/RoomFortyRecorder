@@ -16,14 +16,21 @@ import {
   hasPhases,
   phaseFieldsFor,
   timerOf,
+  timerPin,
 } from './layout';
 import { CATEGORY_LABEL, planSpell } from './spells';
-import { moveCd, removeCd, setCdSetting, TimerMode } from './model';
+import {
+  moveCd,
+  removeCd,
+  setCdSetting,
+  switchTimer,
+  TimerMode,
+} from './model';
 import ChipIcon from './timeline/ChipIcon';
 import {
   nearestCast,
   parseClock,
-  phaseTag,
+  phaseLabel,
   rowClass,
   visibleBossCasts,
 } from './timeline/geometry';
@@ -84,7 +91,7 @@ const CastSettings = ({
   const near = nearestCast(casts, cd.t, 10);
   const phased = hasPhases(timeline);
   const timer = timerOf(cd, timeline);
-  const tag = timeline ? phaseTag(timeline.phases, cd.t) : '';
+  const tag = phaseLabel(cd, timeline);
 
   const applyTime = () => {
     const v = parseClock(at.text);
@@ -104,12 +111,15 @@ const CastSettings = ({
     ]);
   };
   const setTimer = (m: TimerMode) => {
+    if (m === timer) return;
     const def = hasPhases(timeline) ? 'phase' : 'pull';
-    // Pin it where it's drawn now: 'pull' keeps `t`, 'phase' keeps ph/pt.
-    doc.send([
-      ...moveCd(cdId, cd.t, phaseFieldsFor(timeline, cd.t)),
-      ...setCdSetting(cdId, 'timer', m === def ? null : m),
-    ]);
+    const stored = Object.hasOwn(doc.plan.cds, cdId) ? doc.plan.cds[cdId] : cd;
+    const value = m === def ? null : m;
+    // Pinned where it's drawn now: 'pull' keeps the placed `t`, 'phase' the
+    // phase that time falls in (layout.ts `timerPin`).
+    const pin = timerPin(stored, value ?? undefined, timeline);
+    if (!pin) return;
+    doc.send(switchTimer('cds', cdId, value, pin));
   };
   const applyNote = () => {
     const v = note.text.trim();

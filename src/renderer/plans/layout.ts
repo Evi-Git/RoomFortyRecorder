@@ -145,6 +145,52 @@ export const onTimeline = <P extends Pick<PlanData, 'cds' | 'notes'>>(
 };
 
 /**
+ * The phase and seconds into it to show for a cooldown or note (stored times
+ * or placed ones both work), or null without phases. Timer 'phase' with a
+ * stored phase: that phase and time, as `ph:`/`time:` in the export say, even
+ * when the cast runs past its phase's end or this timeline lacks the phase.
+ * Otherwise the phase its `t` falls in.
+ */
+export const phaseOf = (
+  item: { t: number; ph?: number; pt?: number; timer?: TimerMode },
+  timeline: Pick<Timeline, 'phases'> | null,
+): { ph: number; pt: number } | null => {
+  if (!hasPhases(timeline)) return null;
+  if (
+    timerOf(item, timeline) === 'phase' &&
+    typeof item.ph === 'number' &&
+    typeof item.pt === 'number'
+  )
+    return { ph: item.ph, pt: item.pt };
+  return phaseAt(timeline!.phases, item.t);
+};
+
+/**
+ * What to store when a cooldown's or note's timer is switched to `next`
+ * (undefined: the default), so it stays where it's drawn now. Only the fields
+ * that change; null when the timer it runs on doesn't change (the same
+ * button again, or Default and the mode it already defaults to).
+ * To 'pull': `t` becomes where it's placed. To 'phase': ph/pt become the
+ * phase that `t` falls in. Pass the stored item (doc.plan), not a placed one.
+ */
+export const timerPin = (
+  item: { t: number; ph?: number; pt?: number; timer?: TimerMode },
+  next: TimerMode | undefined,
+  timeline: Pick<Timeline, 'phases'> | null,
+): { t?: number; ph?: number; pt?: number } | null => {
+  const from = timerOf(item, timeline);
+  const to = timerOf({ timer: next }, timeline);
+  if (from === to) return null;
+  if (to === 'pull') {
+    const t = placedAt(item, timeline);
+    return t === item.t ? {} : { t };
+  }
+  const at = phaseFieldsFor(timeline, item.t);
+  if (!at || (at.ph === item.ph && at.pt === item.pt)) return {};
+  return at;
+};
+
+/**
  * The ph/pt to store with a time: the phase it falls in when the timeline
  * has phases, else null (remove them). For `moveCd`'s `phase` argument.
  */

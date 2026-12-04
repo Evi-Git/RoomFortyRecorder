@@ -43,7 +43,11 @@ export type PlanEditor = {
   docId: string;
   bossName: string;
   doc: PlanDoc;
-  /** Shortcut for doc.plan. */
+  /**
+   * doc.plan as laid on the current timeline (layout.ts `onTimeline`):
+   * phase-timed cooldowns and notes have their placed `t`. Edits and undo
+   * work against doc.plan, which holds the stored times.
+   */
   plan: PlanData;
   timeline: TimelineState;
   /** Lay the plan on another pull's timeline (officers); null = newest kill. */

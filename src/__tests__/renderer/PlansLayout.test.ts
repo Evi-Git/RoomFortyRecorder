@@ -7,9 +7,11 @@ import {
   onCooldownIds,
   onTimeline,
   phaseAt,
+  phaseOf,
   placedAt,
   phaseFieldsFor,
   timerOf,
+  timerPin,
 } from '../../renderer/plans/layout';
 import { spellsFor, planSpell } from '../../renderer/plans/spells';
 import type { PlanData, PlanRow } from '../../renderer/plans/model';
@@ -91,6 +93,50 @@ describe('phases', () => {
     expect(placedAt({ t: 1790, ph: 2, pt: 1790 }, { phases: early })).toBe(
       1800,
     );
+  });
+  it('shows the stored phase of phase-timed items, as the export does', () => {
+    const three = [
+      { n: 1, t: 0, label: 'P1' },
+      { n: 2, t: 100, label: 'P2' },
+      { n: 3, t: 180, label: 'P3' },
+    ];
+    // P2 + 1:40 on a kill whose P2 lasts 80 s: placed in P3, still P2 + 1:40
+    const cd = { t: 200, ph: 2, pt: 100 };
+    expect(phaseOf(cd, { phases: three })).toEqual({ ph: 2, pt: 100 });
+    // a phase this timeline lacks: still the stored one
+    expect(phaseOf({ t: 300, ph: 3, pt: 10 }, { phases })).toEqual({
+      ph: 3,
+      pt: 10,
+    });
+    // pull-timed or nothing stored: the phase its time falls in
+    expect(
+      phaseOf({ ...cd, timer: 'pull' as const }, { phases: three }),
+    ).toEqual({ ph: 3, pt: 20 });
+    expect(phaseOf({ t: 130 }, { phases })).toEqual({ ph: 2, pt: 10 });
+    expect(phaseOf(cd, null)).toBeNull();
+  });
+  it('pins only what changes when the timer switches', () => {
+    const early = [
+      { n: 1, t: 0, label: 'P1' },
+      { n: 2, t: 105.5, label: 'P2' },
+    ];
+    const cd = { t: 140, ph: 2, pt: 20 };
+    // same effective timer: nothing (the same button, Default vs its mode)
+    expect(timerPin(cd, 'phase', { phases })).toBeNull();
+    expect(
+      timerPin({ ...cd, timer: 'phase' as const }, undefined, { phases }),
+    ).toBeNull();
+    expect(timerPin({ t: 40 }, 'pull', null)).toBeNull();
+    // to pull: the placed time, ph/pt kept
+    expect(timerPin(cd, 'pull', { phases: early })).toEqual({ t: 125.5 });
+    expect(timerPin(cd, 'pull', { phases })).toEqual({});
+    // to phase: the phase its time falls in, only if different
+    const pull = { ...cd, timer: 'pull' as const };
+    expect(timerPin(pull, undefined, { phases })).toEqual({});
+    expect(timerPin(pull, 'phase', { phases: early })).toEqual({
+      ph: 2,
+      pt: 34.5,
+    });
   });
   it('lays a plan on a timeline, keeping objects that do not move', () => {
     const early = [

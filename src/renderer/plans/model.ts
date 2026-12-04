@@ -337,6 +337,32 @@ export const moveCd = (
   return ops;
 };
 
+/**
+ * Switch a cooldown's or note's timer (null: the default), timer first so
+ * Versions describes it as a timer change, then the fields that keep it in
+ * place (layout.ts `timerPin`).
+ */
+export const switchTimer = (
+  section: 'cds' | 'notes',
+  id: string,
+  timer: TimerMode | null,
+  pin: { t?: number; ph?: number; pt?: number },
+): CollabOp[] => {
+  const ops: CollabOp[] = [
+    timer === null
+      ? { op: 'del', path: [section, id, 'timer'] }
+      : { op: 'set', path: [section, id, 'timer'], value: timer },
+  ];
+  if (pin.t !== undefined)
+    ops.push({ op: 'set', path: [section, id, 't'], value: clampTime(pin.t) });
+  if (pin.ph !== undefined && pin.pt !== undefined)
+    ops.push(
+      { op: 'set', path: [section, id, 'ph'], value: pin.ph },
+      { op: 'set', path: [section, id, 'pt'], value: clampTime(pin.pt) },
+    );
+  return ops;
+};
+
 export const setCdRow = (cdId: string, rowId: string): CollabOp[] => [
   { op: 'set', path: ['cds', cdId, 'row'], value: rowId },
 ];
