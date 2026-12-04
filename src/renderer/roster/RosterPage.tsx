@@ -34,6 +34,10 @@ const RosterPage = () => {
     setTabState(next);
     local.setString(PREF.rosterTab, next);
   }, []);
+  // Setups stays mounted once opened (hidden on the other tabs), so its
+  // undo history and open week survive switching tabs.
+  const [setupsSeen, setSetupsSeen] = React.useState(tab === 'setups');
+  if (tab === 'setups' && !setupsSeen) setSetupsSeen(true);
   const [setupTarget, setSetupTarget] =
     React.useState<RosterContextValue['setupTarget']>(null);
 
@@ -56,6 +60,13 @@ const RosterPage = () => {
     [team, me, active, setTab, setupTarget],
   );
 
+  // The hidden Setups tab must not act on keys or poll: its `active` is
+  // false unless it's the tab showing.
+  const setupsValue = React.useMemo<RosterContextValue>(
+    () => ({ ...value, active: value.active && tab === 'setups' }),
+    [value, tab],
+  );
+
   let body: React.ReactNode;
   if (!me.rosterView) {
     body = (
@@ -67,7 +78,7 @@ const RosterPage = () => {
   } else if (tab === 'team') {
     body = <TeamTab />;
   } else if (tab === 'setups') {
-    body = <SetupsTab />;
+    body = null;
   } else {
     body = <ReportTab />;
   }
@@ -96,6 +107,13 @@ const RosterPage = () => {
         </div>
       )}
       <RosterContext.Provider value={value}>{body}</RosterContext.Provider>
+      {me.rosterView && setupsSeen && (
+        <div className={tab === 'setups' ? 'contents' : 'hidden'}>
+          <RosterContext.Provider value={setupsValue}>
+            <SetupsTab />
+          </RosterContext.Provider>
+        </div>
+      )}
     </main>
   );
 };
