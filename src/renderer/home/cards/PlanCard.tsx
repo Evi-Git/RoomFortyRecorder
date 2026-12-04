@@ -97,7 +97,8 @@ const PlanCard = ({
     active,
     load,
     everyMs: 5 * 60 * 1000,
-    refetchKey: `${signInState}:${userName}:${permissions?.viewAs ?? ''}`,
+    refetchKey: `${userName}:${permissions?.viewAs ?? ''}`,
+    refreshKey: signInState === 'connected' ? 'connected' : '',
   });
   if (data.status === 'error') {
     return (

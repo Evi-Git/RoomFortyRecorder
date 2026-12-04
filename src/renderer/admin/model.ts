@@ -383,6 +383,7 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: 'characters.add', label: 'Characters linked by hand' },
   { value: 'characters.remove', label: 'Characters unlinked' },
   { value: 'characters.auto', label: 'Characters moved by recordings' },
+  { value: 'characters.refused', label: 'Character claims refused' },
   { value: 'doc.ops', label: 'Plan edits' },
 ];
 
@@ -483,6 +484,13 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       const from = str(d.from);
       const base = `${who}'s app linked ${detailCharacters(d, names)}`;
       return from ? `${base} (it was ${nameOf(from, names)}'s)` : base;
+    }
+    case 'characters.refused': {
+      const holder = str(d.holder);
+      const base = `${who}'s app tried to claim ${detailCharacters(d, names)}`;
+      return holder
+        ? `${base} (already linked to ${nameOf(holder, names)})`
+        : base;
     }
     case 'doc.ops': {
       // `ops` is how many changes the batch held; `count` how many batches.

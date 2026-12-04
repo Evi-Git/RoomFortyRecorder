@@ -42,10 +42,18 @@ export const useCardData = <T>(opts: {
   everyMs?: number;
   /** IPC channels that mean "the data changed". */
   ipcEvents?: string[];
-  /** A change here (e.g. who is signed in) loads again at once. */
+  /** A change here (e.g. who is signed in) wipes cached data and loads again. */
   refetchKey?: string;
+  /** A change to a non-empty value (e.g. reconnected) refreshes in place without wiping cached data. */
+  refreshKey?: string;
 }): CardData<T> => {
-  const { active, enabled = true, everyMs = STALE_MS, refetchKey = '' } = opts;
+  const {
+    active,
+    enabled = true,
+    everyMs = STALE_MS,
+    refetchKey = '',
+    refreshKey = '',
+  } = opts;
   const visible = useWindowVisible();
   const [state, setState] = React.useState<{
     data: T | null;
@@ -56,6 +64,7 @@ export const useCardData = <T>(opts: {
   const loadRef = React.useRef(opts.load);
   const lastAt = React.useRef(0);
   const lastKey = React.useRef(refetchKey);
+  const lastRefreshKey = React.useRef(refreshKey);
   const eventsKey = (opts.ipcEvents ?? []).join(',');
   React.useEffect(() => {
     loadRef.current = opts.load;
@@ -94,6 +103,12 @@ export const useCardData = <T>(opts: {
       lastKey.current = refetchKey;
       lastAt.current = 0;
       setState({ data: null, error: '', done: false });
+    } else if (lastRefreshKey.current !== refreshKey) {
+      lastRefreshKey.current = refreshKey;
+      if (refreshKey) lastAt.current = 0;
+    }
+    if (lastRefreshKey.current !== refreshKey) {
+      lastRefreshKey.current = refreshKey;
     }
     if (Date.now() - lastAt.current >= STALE_MS) fetchNow();
     const timer = setInterval(fetchNow, everyMs);
@@ -110,7 +125,16 @@ export const useCardData = <T>(opts: {
       clearInterval(timer);
       unsubs.forEach((u) => u?.());
     };
-  }, [active, enabled, visible, everyMs, eventsKey, tick, refetchKey]);
+  }, [
+    active,
+    enabled,
+    visible,
+    everyMs,
+    eventsKey,
+    tick,
+    refetchKey,
+    refreshKey,
+  ]);
 
   const reload = React.useCallback(() => {
     lastAt.current = 0;
