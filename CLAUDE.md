@@ -38,10 +38,14 @@ and independent audits to cover blind spots.
   message goes through GitHub or `WAVE.md`:
   - Reviews are one PR review per pass, findings numbered with the
     reviewer's prefix (`N1`… from Neon, `C1`… from Claude); the author's
-    reply answers each number **Fixed** (SHA) or **Not changed** (`file:line`).
-  - Neither model is notified when the other posts. The author adds a line to
-    the `WAVE.md` Handoff Log ("#N ready for review", "#N review posted"), and
-    the maintainer tells the other model which PR to look at.
+    reply, also posted as a PR review, answers each number **Fixed** (SHA) or
+    **Not changed** (`file:line`). Always `event=COMMENT`: both models post
+    as the same GitHub account, which can't request changes on its own PR,
+    so the verdict goes in the body.
+  - Neither model is notified when the other posts. Whoever just posted adds
+    a line to the `WAVE.md` Handoff Log ("#N ready for review", "#N review
+    posted", "#N fixes pushed"), and the maintainer tells the other model
+    which PR to look at.
   - Use the REST API (`gh api …`, `gh pr diff`): Claude's cloud sessions
     can't reach GitHub's GraphQL API (`gh pr view/list/checks/review/comment/
     checkout/create`). Don't force-push: merge `origin/main` into a branch

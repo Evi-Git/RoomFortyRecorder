@@ -12,11 +12,11 @@ Read and address the cross-model review comments on Pull Request `$ARGUMENTS` in
 
 1. Inspect the PR, comments, and inline review threads (`R=repos/Evi-Git/RoomFortyRecorder`):
    - `gh api $R/pulls/$ARGUMENTS --jq '{title, head: .head.ref, sha: .head.sha, body}'`
-   - `gh api $R/issues/$ARGUMENTS/comments`
-   - `gh api $R/pulls/$ARGUMENTS/reviews`
-   - `gh api $R/pulls/$ARGUMENTS/comments` (inline threads)
-2. Check out the PR branch and confirm the working tree is clean:
-   `git fetch origin <head ref> && git switch <head ref>` (or a worktree: `git worktree add ../pr-$ARGUMENTS origin/<head ref>`).
+   - `gh api --paginate $R/issues/$ARGUMENTS/comments`
+   - `gh api --paginate $R/pulls/$ARGUMENTS/reviews`
+   - `gh api --paginate $R/pulls/$ARGUMENTS/comments` (inline threads)
+2. Check out the PR branch and confirm the working tree is clean. The explicit refspec also works in single-branch clones:
+   `git fetch origin +refs/heads/<head ref>:refs/remotes/origin/<head ref> && git switch -c <head ref> --track origin/<head ref>` (or `git switch <head ref>` if the branch exists locally; or a worktree: `git worktree add ../pr-$ARGUMENTS -b <head ref> origin/<head ref>`).
 3. Triage every review point (by its number, e.g. `N3`) against the live code:
    - **Confirmed:** Implement the fix and add/update unit tests where practical.
    - **Disputed / False positive:** Prepare a short, concrete explanation citing `file:line` and behavior.
@@ -25,5 +25,5 @@ Read and address the cross-model review comments on Pull Request `$ARGUMENTS` in
    - `npx eslint src --ext .ts,.tsx --max-warnings 0`
    - `npx jest src/__tests__/parsing src/__tests__/renderer src/__tests__/main src/__tests__/cloud`
    - `cd guild-cloud-server && node --test`
-5. Commit and push the fix commit(s) to the PR branch, then post one summary comment listing each review item by number as **Fixed** (with commit SHA) or **Not changed** (with `file:line` rationale):
-   `gh api $R/issues/$ARGUMENTS/comments -F body=@reply.md`
+5. Commit and push the fix commit(s) to the PR branch, then post one reply listing each review item by number as **Fixed** (with commit SHA) or **Not changed** (with `file:line` rationale). Post it as a PR review, like the review it answers, starting with `**Reply (<model>) to review <id>** · head <short sha>`:
+   `gh api $R/pulls/$ARGUMENTS/reviews -f event=COMMENT -F body=@reply.md`
