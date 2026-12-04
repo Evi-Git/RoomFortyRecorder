@@ -35,7 +35,7 @@ import {
   secretWarning,
   sendFile,
 } from './startup.mjs';
-import { readJsonSafe, writeJsonSafe } from './safe-json.mjs';
+import { readJsonSafe, writeFileAtomic, writeJsonSafe } from './safe-json.mjs';
 import { installServerLog, logUncaughtExceptions } from './server-log.mjs';
 import { createHealth } from './health.mjs';
 import {
@@ -686,6 +686,7 @@ const handleFlush = async (req, res) => {
     part('documents', () => collab.flush()),
     part('audit', () => audit.flush()),
     part('members', () => members.flush()),
+    part('coach', () => coach.flush()),
     part('state', async () => {
       await flushLikes();
       await saveQueue;
@@ -1195,12 +1196,18 @@ const readBody = async (req, maxBytes = 2 * 1024 * 1024) => {
 
   for await (const chunk of req) {
     length += chunk.length;
-    if (length > maxBytes) throw new Error('Request body too large');
+    if (length > maxBytes) {
+      throw Object.assign(new Error('Request body too large'), { status: 413 });
+    }
     chunks.push(chunk);
   }
 
   if (length === 0) return {};
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw Object.assign(new Error('Invalid JSON body'), { status: 400 });
+  }
 };
 
 const persist = () => {
@@ -1323,7 +1330,7 @@ const abandonedUploadKeys = (objects) => {
   return { keys: entries.map((entry) => entry.key), entries, changed: true };
 };
 
-const housekeep = async () => {
+const runHousekeep = async () => {
   // Only videos already tracked BEFORE the bucket listing starts may be
   // dropped for "missing from R2". The listing is a snapshot from the moment
   // it was requested; a video uploaded and registered while it was in flight
@@ -1336,11 +1343,13 @@ const housekeep = async () => {
   let changed = false;
 
   // Drop metadata for anything that no longer actually exists in R2.
+  const videosBefore = state.videos.length;
   state.videos = state.videos.filter(
     (video) =>
       !trackedBeforeListing.has(video.videoKey) ||
       entries.some((entry) => entry.video.videoKey === video.videoKey),
   );
+  if (state.videos.length !== videosBefore) changed = true;
 
   // Uploads that were asked for but never registered (see
   // abandonedUploadKeys). Decided now, against the state as it is after the
@@ -1357,18 +1366,31 @@ const housekeep = async () => {
     .sort((left, right) => uploadedAt(left) - uploadedAt(right));
 
   const toDelete = [];
+  let projectedUsage = usage;
   for (const entry of entries) {
-    if (usage <= limitBytes()) break;
-    toDelete.push(entry.video.videoKey);
-    state.videos = state.videos.filter(
-      (video) => video.videoKey !== entry.video.videoKey,
-    );
-    usage -= entry.size;
-    changed = true;
+    if (projectedUsage <= limitBytes()) break;
+    toDelete.push(entry);
+    projectedUsage -= entry.size;
   }
   if (toDelete.length > 0 || abandoned.keys.length > 0) {
-    const failed = new Set(await r2DeleteObjects([...toDelete, ...abandoned.keys]));
+    const failed = new Set(
+      await r2DeleteObjects([...toDelete.map((e) => e.video.videoKey), ...abandoned.keys]),
+    );
     invalidateListingCache();
+    // Only remove videos that R2 actually deleted: a failed eviction stays in
+    // state.videos (and keeps counting toward usage) so the next run retries
+    // instead of leaving an unaccounted R2 orphan.
+    const deletedKeys = new Set(
+      toDelete.map((e) => e.video.videoKey).filter((key) => !failed.has(key)),
+    );
+    if (deletedKeys.size > 0) {
+      state.videos = state.videos.filter((video) => !deletedKeys.has(video.videoKey));
+      for (const entry of toDelete) {
+        if (deletedKeys.has(entry.video.videoKey)) usage -= entry.size;
+      }
+      for (const key of deletedKeys) evictDownloadUrl(key);
+      changed = true;
+    }
     // A file that would not delete keeps its (expired) reservation so the
     // next run tries again, instead of becoming an unaccounted orphan.
     // (Unless the key was reserved again meanwhile: that newer one stays.)
@@ -1384,6 +1406,16 @@ const housekeep = async () => {
   if (changed) await persist();
   await pruneTimelines();
   return usage;
+};
+
+let housekeepFlight = null;
+const housekeep = () => {
+  if (!housekeepFlight) {
+    housekeepFlight = runHousekeep().finally(() => {
+      housekeepFlight = null;
+    });
+  }
+  return housekeepFlight;
 };
 
 // The app asks for a run after every upload, but the server already runs
@@ -1450,7 +1482,14 @@ const parseParts = (pathname) =>
 
 // ---- Download URLs (served entirely by the Worker + R2) -------------------
 
+const MAX_DOWNLOAD_URL_CACHE = 2000;
 const downloadUrlCache = new Map();
+const evictDownloadUrl = (key) => {
+  const needle = `\0${key}\0`;
+  for (const cacheKey of downloadUrlCache.keys()) {
+    if (cacheKey.includes(needle)) downloadUrlCache.delete(cacheKey);
+  }
+};
 const signedDownloadUrl = (guild, key, ttlSeconds = DOWNLOAD_TOKEN_TTL_SECONDS) => {
   const cacheKey = `${guild}\0${key}\0${ttlSeconds}`;
   const now = Math.floor(Date.now() / 1000);
@@ -1460,12 +1499,27 @@ const signedDownloadUrl = (guild, key, ttlSeconds = DOWNLOAD_TOKEN_TTL_SECONDS) 
 
   // See DOWNLOAD_TOKEN_TTL_SECONDS above for why this stays stable for a
   // while rather than being reissued on every metadata poll.
-  if (cached && cached.expires > now + DOWNLOAD_MIN_LIFE_SECONDS) return cached.url;
+  if (cached && cached.expires > now + DOWNLOAD_MIN_LIFE_SECONDS) {
+    downloadUrlCache.delete(cacheKey);
+    downloadUrlCache.set(cacheKey, cached);
+    return cached.url;
+  }
 
   const expires = now + ttlSeconds;
   const token = encodeToken({ action: 'download', guild, key, exp: expires });
   const url = `${WORKER_URL}/download/${token}`;
-  if (ttlSeconds === DOWNLOAD_TOKEN_TTL_SECONDS) downloadUrlCache.set(cacheKey, { expires, url });
+  if (ttlSeconds === DOWNLOAD_TOKEN_TTL_SECONDS) {
+    downloadUrlCache.delete(cacheKey);
+    if (downloadUrlCache.size >= MAX_DOWNLOAD_URL_CACHE) {
+      for (const [k, entry] of downloadUrlCache) {
+        if (entry.expires <= now + DOWNLOAD_MIN_LIFE_SECONDS) downloadUrlCache.delete(k);
+      }
+      while (downloadUrlCache.size >= MAX_DOWNLOAD_URL_CACHE) {
+        downloadUrlCache.delete(downloadUrlCache.keys().next().value);
+      }
+    }
+    downloadUrlCache.set(cacheKey, { expires, url });
+  }
   return url;
 };
 
@@ -2017,6 +2071,7 @@ const handleApi = async (req, res, url, parts) => {
         ...stampVideo(body, existing, req.cloudUserId, req.cloudUserName),
         videoKey: key,
       });
+      evictDownloadUrl(key);
       releaseReservation(state.uploadReservations, key);
       // New object in the bucket: any cached listing is now out of date.
       invalidateListingCache();
@@ -2055,7 +2110,7 @@ const handleApi = async (req, res, url, parts) => {
         return fail(res, 400, 'Invalid timeline');
       }
       await fsp.mkdir(TIMELINE_DIR, { recursive: true });
-      await fsp.writeFile(timelineFile(key), JSON.stringify(body));
+      await writeFileAtomic(timelineFile(key), JSON.stringify(body));
       return json(res, 200, {});
     }
 
@@ -2064,6 +2119,7 @@ const handleApi = async (req, res, url, parts) => {
 
   if (parts[3] === 'video' && parts[4] && parts[5] === 'size') {
     if (req.method !== 'GET') return fail(res, 405, 'Method not allowed');
+    if (!isSafeKey(parts[4])) return fail(res, 400, 'Invalid video key');
     const head = await r2HeadObject(parts[4]);
     if (!head) return fail(res, 404, 'Video not found');
     return json(res, 200, { bytes: head.ContentLength });
@@ -2174,10 +2230,20 @@ const handleApi = async (req, res, url, parts) => {
     // library while the bytes are still sitting in the bucket, unreachable
     // and unaccounted for.
     const failedVideos = matched.filter((video) => failedKeys.has(video.videoKey));
-    state.videos = state.videos.filter(
-      (video) => !matched.some((m) => m.videoKey === video.videoKey) || failedKeys.has(video.videoKey),
+    const deletedKeys = new Set(
+      matched.map((video) => video.videoKey).filter((key) => !failedKeys.has(key)),
     );
+    state.videos = state.videos.filter((video) => !deletedKeys.has(video.videoKey));
+    const removedLinks = state.links.filter((link) => deletedKeys.has(link.key));
+    if (removedLinks.length > 0) {
+      state.links = state.links.filter((link) => !deletedKeys.has(link.key));
+    }
+    for (const key of deletedKeys) evictDownloadUrl(key);
     await persist();
+    await Promise.all([
+      ...removedLinks.map((link) => coach.removeThumbnail(link.id)),
+      ...[...deletedKeys].map((key) => fsp.unlink(timelineFile(key)).catch(() => {})),
+    ]);
 
     if (failedVideos.length > 0) {
       return fail(
@@ -2461,13 +2527,14 @@ const rateLimits = createRateLimits({
 });
 
 const requestHandler = async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let url;
   let parts;
   try {
+    url = new URL(req.url, 'http://localhost');
     parts = parseParts(url.pathname);
   } catch (error) {
-    // A bad %-escape in the path (anyone can send one): not worth a log line.
-    if (error instanceof URIError) return fail(res, 400, 'Bad request');
+    // A bad URL or %-escape in the path (anyone can send one): not worth a log line.
+    if (error instanceof URIError || error instanceof TypeError) return fail(res, 400, 'Bad request');
     throw error;
   }
   res.setHeader('Cache-Control', 'no-store');
@@ -2638,6 +2705,11 @@ const main = async () => {
   await pullDesk.ready();
   const server = http.createServer((req, res) => {
     requestHandler(req, res).catch((error) => {
+      if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+        if (!res.headersSent) fail(res, error.status, error.message || 'Bad request');
+        else res.destroy();
+        return;
+      }
       console.error('[guild-cloud] Request failed', error);
       if (!res.headersSent) fail(res, 500, 'Internal server error');
       else res.destroy();

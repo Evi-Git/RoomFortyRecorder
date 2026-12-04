@@ -1094,3 +1094,57 @@ test('a share link\'s video redirect skips the R2 check and may be cached a minu
     await server.stop();
   }
 });
+
+test('readBody returns 400 for malformed JSON and 413 for oversized bodies; /size checks isSafeKey', async () => {
+  const server = await start();
+  try {
+    const headers = { Authorization: `Bearer ${tokenFor(...evi)}`, 'Content-Type': 'application/json' };
+    const badJson = await fetch(`${server.base}/api/guild/${encodeURIComponent(GUILD)}/upload`, {
+      method: 'POST',
+      headers,
+      body: '{not-json',
+    });
+    assert.equal(badJson.status, 400);
+
+    const tooBig = await fetch(`${server.base}/api/guild/${encodeURIComponent(GUILD)}/upload`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ key: 'a.mp4', bytes: 10, pad: 'x'.repeat(70 * 1024) }),
+    });
+    assert.equal(tooBig.status, 413);
+
+    const badSize = await server.call(evi, 'GET', '/video/..%2Fsecret.txt/size');
+    assert.equal(badSize.status, 400);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('bulk/delete removes share links, coaching thumbnails and timelines right away', async () => {
+  const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-bulkclean-'));
+  fs.mkdirSync(path.join(storage, 'coach-thumbs'), { recursive: true });
+  fs.mkdirSync(path.join(storage, 'timelines'), { recursive: true });
+  fs.writeFileSync(path.join(storage, 'coach-thumbs', 'clip1.jpg'), 'jpg');
+  fs.writeFileSync(path.join(storage, 'timelines', 'evi.mp4.json'), JSON.stringify({ v: 1, casts: [] }));
+  fs.writeFileSync(
+    path.join(storage, 'state.json'),
+    JSON.stringify({
+      videos: [{ videoKey: 'evi.mp4', videoName: 'evi', uploadedBy: EVI, uploadedByName: 'Evi' }],
+      chats: [],
+      links: [{ id: 'clip1', guild: GUILD, key: 'evi.mp4', likes: 0, kind: 'clip' }],
+      knownUsers: {},
+      nextMessageId: 1,
+    }),
+  );
+  const server = await start({ reuse: { storage } });
+  try {
+    const del = await server.call(evi, 'POST', '/bulk/delete', ['evi']);
+    assert.equal(del.status, 200);
+    assert.deepEqual(server.library().links, []);
+    assert.equal(fs.existsSync(path.join(storage, 'coach-thumbs', 'clip1.jpg')), false);
+    assert.equal(fs.existsSync(path.join(storage, 'timelines', 'evi.mp4.json')), false);
+    assert.equal((await fetch(`${server.base}/link/clip1/thumb.jpg`)).status, 404);
+  } finally {
+    await server.stop();
+  }
+});

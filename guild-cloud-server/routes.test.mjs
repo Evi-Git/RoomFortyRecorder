@@ -520,6 +520,15 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     const noFlagging = await call('POST', `${PD}/coach/flags`, { who: bob, body: flagBody });
     assert.equal(noFlagging.status, 403);
     assert.equal(noFlagging.body.error, 'Your Discord role cannot flag moments');
+    // Spell icons and tooltips work without analysisView (for Cooldown plans and Recordings);
+    // boss journal and guild stats still require analysisView.
+    assert.equal((await call('GET', `${PD}/journal/boss/2900`, { who: bob })).status, 403);
+    const memberSpell = await call('GET', `${PD}/journal/spell/1234?encounterId=2900`, { who: bob });
+    assert.equal(memberSpell.status, 200);
+    assert.equal(memberSpell.body.stats, null);
+    assert.equal(memberSpell.body.avoidable, false);
+    assert.equal((await call('POST', `${PD}/journal/spells`, { who: bob, body: { ids: [] } })).status, 200);
+    assert.notEqual((await call('GET', `${PD}/journal/icon/inv_misc_questionmark`, { who: bob })).status, 403);
     const viewOnly = await call('PUT', `${G}/permissions`, { who: owner, body: memberBucket(['analysisView']) });
     assert.equal(viewOnly.status, 200);
     assert.equal((await call('GET', `${PD}/coach/flags`, { who: bob })).status, 200, 'See Analysis alone reads flags');

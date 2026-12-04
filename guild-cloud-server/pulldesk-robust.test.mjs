@@ -316,3 +316,22 @@ test('the cached report is much cheaper than parsing and re-serialising a large 
   console.log(`report ${mb} MB: first request ${cold.toFixed(1)} ms, repeat ${best.toFixed(1)} ms`);
   assert.ok(best < cold, `repeat ${best} ms should beat first ${cold} ms`);
 });
+
+test('editing combatPotions persists after recent pulls re-analyse so summary cache refreshes', async () => {
+  const { call, desk } = await setup();
+  const id = await newPull(call);
+  assert.equal((await call('PUT', ['pulls', id, 'log'], LOG, '1')).body.status, 'ready');
+  const nightsBefore = await call('GET', ['summary', 'nights']);
+  assert.equal(nightsBefore.status, 200);
+  const night = nightsBefore.body.nights[0].night;
+  const before = await call('GET', ['summary', 'night', night]);
+  assert.equal(before.status, 200);
+
+  const edit = await call('PUT', ['settings'], { combatPotions: ['Test Combat Potion'] });
+  assert.equal(edit.status, 200);
+  assert.equal(edit.body.rechecking, 1);
+  await desk.idle();
+  const after = await call('GET', ['summary', 'night', night]);
+  assert.equal(after.status, 200);
+  assert.notEqual(after.body, before.body, 'summary cache refreshed after background recent reanalysis persisted');
+});

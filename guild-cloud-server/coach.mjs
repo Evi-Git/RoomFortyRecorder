@@ -405,6 +405,11 @@ export const createCoach = ({
     await fsp.unlink(thumbFile(linkId)).catch(() => {});
   };
 
+  /** Wait for any queued coach.json write to finish (shutdown / update flush). */
+  const flush = async () => {
+    await saveQueue;
+  };
+
   // persist is exposed for tests.
-  return { handle, ready, thumbnailPath, removeThumbnails, removeThumbnail, persist };
+  return { handle, ready, thumbnailPath, removeThumbnails, removeThumbnail, persist, flush };
 };

@@ -377,11 +377,14 @@ export const createPullDesk = (options) => {
   let indexVersion = 0;
   const summaryCache = new Map();
   const cached = async (key, build) => {
+    const version = indexVersion;
     const hit = summaryCache.get(key);
-    if (hit && hit.version === indexVersion) return hit.data;
+    if (hit && hit.version === version) return hit.data;
     const data = await build();
-    summaryCache.set(key, { version: indexVersion, data });
-    if (summaryCache.size > 50) summaryCache.delete(summaryCache.keys().next().value);
+    if (indexVersion === version) {
+      summaryCache.set(key, { version, data });
+      if (summaryCache.size > 50) summaryCache.delete(summaryCache.keys().next().value);
+    }
     return data;
   };
   const withReports = (pulls) =>
@@ -749,28 +752,64 @@ export const createPullDesk = (options) => {
     return [...zones.values()].sort((a, b) => b.last - a.last);
   };
 
+  // Background jobs run sequentially; one failure must never poison the queue.
+  let backgroundQueue = Promise.resolve();
+  const enqueueBackground = (label, fn) => {
+    backgroundQueue = backgroundQueue
+      .then(() => fn())
+      .catch((error) => {
+        console.error(`[pulldesk] Background job (${label}) failed`, error);
+      });
+    return backgroundQueue;
+  };
+
+  // Pull ids being analysed right now (an upload, a re-analysis or a resume),
+  // plus a per-pull promise chain so background re-analyses never overlap with
+  // a live upload or manual re-analysis of the same pull.
+  const analysing = new Set();
+  const pullLocks = new Map();
+  const acquirePullLock = (pullId) => {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const prev = pullLocks.get(pullId) || Promise.resolve();
+    const chain = prev.then(() => gate);
+    pullLocks.set(pullId, chain);
+    return {
+      prev,
+      release: () => {
+        release();
+        if (pullLocks.get(pullId) === chain) pullLocks.delete(pullId);
+      },
+    };
+  };
+
   // One import at a time, in the background; the app polls its progress.
   let tierJob = { running: false, total: 0, done: 0, added: 0, skipped: 0, errors: [], finishedAt: null };
   const startTierImport = (codes) => {
     if (tierJob.running) return false;
     tierJob = { running: true, total: codes.length, done: 0, added: 0, skipped: 0, errors: [], finishedAt: null, startedAt: Date.now() };
-    backgroundQueue = backgroundQueue.then(async () => {
-      for (let i = 0; i < codes.length; i += 5) {
-        try {
-          // eslint-disable-next-line no-await-in-loop
-          const results = await importReports(codes.slice(i, i + 5), bulkWcl);
-          results.forEach((r) => {
-            if (r.error) tierJob.errors.push(`${r.code}: ${r.error}`);
-            tierJob.added += (r.added || 0) + (r.filled || 0);
-            tierJob.skipped += r.skipped || 0;
-          });
-        } catch (error) {
-          tierJob.errors.push(error.message);
+    enqueueBackground('tier-import', async () => {
+      try {
+        for (let i = 0; i < codes.length; i += 5) {
+          try {
+            // eslint-disable-next-line no-await-in-loop
+            const results = await importReports(codes.slice(i, i + 5), bulkWcl);
+            results.forEach((r) => {
+              if (r.error) tierJob.errors.push(`${r.code}: ${r.error}`);
+              tierJob.added += (r.added || 0) + (r.filled || 0);
+              tierJob.skipped += r.skipped || 0;
+            });
+          } catch (error) {
+            tierJob.errors.push(error.message);
+          }
+          tierJob.done = Math.min(codes.length, i + 5);
         }
-        tierJob.done = Math.min(codes.length, i + 5);
+      } finally {
+        tierJob.running = false;
+        tierJob.finishedAt = Date.now();
       }
-      tierJob.running = false;
-      tierJob.finishedAt = Date.now();
     });
     return true;
   };
@@ -883,6 +922,21 @@ export const createPullDesk = (options) => {
     return report;
   };
 
+  const runLockedAnalysis = async (pull, gz = null, priority = 'background') => {
+    const lock = acquirePullLock(pull.id);
+    try {
+      await lock.prev;
+      analysing.add(pull.id);
+      try {
+        return await runAnalysis(pull, gz, priority);
+      } finally {
+        analysing.delete(pull.id);
+      }
+    } finally {
+      lock.release();
+    }
+  };
+
   // Recompute recent reports for a boss after its note or avoidable list
   // changed, so tonight's pulls reflect the new plan.
   const reanalyzeRecent = async (encounterId) => {
@@ -896,7 +950,7 @@ export const createPullDesk = (options) => {
     );
     for (const pull of pulls) {
       try {
-        await runAnalysis(pull);
+        await runLockedAnalysis(pull);
       } catch (error) {
         console.warn('[pulldesk] Reanalysis failed', pull.id, error.message);
       }
@@ -905,7 +959,6 @@ export const createPullDesk = (options) => {
     return pulls.length;
   };
 
-  let backgroundQueue = Promise.resolve();
   // A cooldown plan changed: recheck that boss and difficulty's recent pulls
   // of the plan's week (ready, not imported). A burst of edits is one recheck, 30 s after the last one.
   const mythicOfDifficulty = (difficultyId) => (difficultyId === 233 ? 16 : difficultyId);
@@ -942,7 +995,7 @@ export const createPullDesk = (options) => {
       .slice(0, PLAN_RECHECK_MAX);
     for (const pull of pulls) {
       try {
-        await runAnalysis(pull);
+        await runLockedAnalysis(pull);
       } catch (error) {
         console.warn('[pulldesk] Reanalysis failed', pull.id, error.message);
       }
@@ -956,7 +1009,7 @@ export const createPullDesk = (options) => {
     clearTimeout(planTimers.get(change.id));
     const timer = setTimeout(() => {
       planTimers.delete(change.id);
-      backgroundQueue = backgroundQueue.then(() => reanalyzePlanWeek(change)).catch(() => {});
+      enqueueBackground('plan-recheck', () => reanalyzePlanWeek(change));
     }, planDebounceMs);
     timer.unref?.();
     planTimers.set(change.id, timer);
@@ -1076,7 +1129,7 @@ export const createPullDesk = (options) => {
     if (!wcl.configured) return 0;
     const pulls = index.pulls.filter((pull) => pull.source === 'wcl' && pull.status === 'ready' && filter(pull));
     if (!pulls.length) return 0;
-    backgroundQueue = backgroundQueue.then(async () => {
+    enqueueBackground('wcl-extras', async () => {
       const todo = onlyMissing ? pulls.filter((p) => (p.wclExtras || 0) < WCL_EXTRAS_VERSION) : pulls;
       if (!todo.length) return;
       try {
@@ -1092,16 +1145,16 @@ export const createPullDesk = (options) => {
   // Pulls analyzed before consumables existed, with their logs still kept.
   // Pulls left 'analyzing' by a restart (update-server.cmd mid-raid): their
   // log is on disk, so finish the analysis instead of waiting for a re-send.
-  // Pull ids being analysed right now (an upload, a re-analysis or a resume).
-  const analysing = new Set();
-
   const resumeAnalyzing = () => {
     const pulls = index.pulls.filter((pull) => pull.status === 'analyzing' && pull.hasLog);
     if (!pulls.length) return 0;
     pulls.forEach((pull) => analysing.add(pull.id));
-    backgroundQueue = backgroundQueue.then(async () => {
+    enqueueBackground('resume-analyzing', async () => {
       for (const pull of pulls) {
+        const lock = acquirePullLock(pull.id);
         try {
+          // eslint-disable-next-line no-await-in-loop
+          await lock.prev;
           // eslint-disable-next-line no-await-in-loop
           await runAnalysis(pull);
         } catch (error) {
@@ -1112,6 +1165,7 @@ export const createPullDesk = (options) => {
           pull.failedPrep = PREP_VERSION;
         } finally {
           analysing.delete(pull.id);
+          lock.release();
         }
       }
       await persist();
@@ -1124,11 +1178,11 @@ export const createPullDesk = (options) => {
       (pull) => pull.status === 'ready' && pull.hasLog && pull.source !== 'wcl' && (pull.prepVersion || 0) < PREP_VERSION,
     );
     if (!pulls.length) return 0;
-    backgroundQueue = backgroundQueue.then(async () => {
+    enqueueBackground('recheck-prep', async () => {
       for (const pull of pulls) {
         try {
           // eslint-disable-next-line no-await-in-loop
-          await runAnalysis(pull);
+          await runLockedAnalysis(pull);
         } catch {
           pull.prepVersion = PREP_VERSION; // log gone: don't retry forever
         }
@@ -1199,16 +1253,17 @@ export const createPullDesk = (options) => {
       (pull) =>
         pull.status === 'ready' && pull.hasLog && pull.source !== 'wcl' && pull.createdAt < cutoff && filter(pull),
     );
-    backgroundQueue = backgroundQueue.then(async () => {
+    if (!pulls.length) return 0;
+    enqueueBackground('reanalyze-older', async () => {
       for (const pull of pulls) {
         try {
           // eslint-disable-next-line no-await-in-loop
-          await runAnalysis(pull);
+          await runLockedAnalysis(pull);
         } catch {
           // Its log may have been cleaned up; the old report stays.
         }
       }
-      if (pulls.length) await persist();
+      await persist();
     });
     return pulls.length;
   };
@@ -1557,8 +1612,9 @@ export const createPullDesk = (options) => {
     // bodies: the later one stops here, and the first takes the pull now (no
     // await between this check and the add). Gated by memory, not the saved
     // status, so a crash can't leave a pull that refuses every upload.
-    if (analysing.has(pull.id)) return json(res, 200, { status: 'analyzing' });
+    if (analysing.has(pull.id) || pullLocks.has(pull.id)) return json(res, 200, { status: 'analyzing' });
     analysing.add(pull.id);
+    const lock = acquirePullLock(pull.id);
     let report;
     try {
       // A pull that was already analysed is refreshed in place (newer meters
@@ -1588,7 +1644,7 @@ export const createPullDesk = (options) => {
         delete pull.refreshFailed;
         await persist();
       } else {
-        await fsp.writeFile(logFile(pull.id), gz);
+        await writeFileAtomic(logFile(pull.id), gz);
         pull.hasLog = true;
         pull.logAt = Date.now();
         pull.status = 'analyzing';
@@ -1613,6 +1669,7 @@ export const createPullDesk = (options) => {
       }
     } finally {
       analysing.delete(pull.id);
+      lock.release();
     }
     json(res, 200, { status: 'ready' });
 
@@ -1747,14 +1804,15 @@ export const createPullDesk = (options) => {
 
     if (kind === 'spell' && /^\d+$/.test(idText || '') && req.method === 'GET') {
       const spellId = Number(idText);
-      const encounterId = Number(q('encounterId')) || null;
+      const viewer = await canView(req);
+      const encounterId = viewer ? Number(q('encounterId')) || null : null;
       const difficultyId = Number(q('difficulty')) || null;
       const wantedName = q('name') || '';
       let section = null;
       let info = null;
       let error = '';
       try {
-        if (journal.configured && encounterId) {
+        if (viewer && journal.configured && encounterId) {
           const name = bossName(encounterId);
           const j = name
             ? await journal.encounter({ name, journalId: bossSettings(encounterId).journalId || null })
@@ -1770,12 +1828,12 @@ export const createPullDesk = (options) => {
       } catch (e) {
         error = e.message;
       }
-      const stats = encounterId ? await bossStats(encounterId, difficultyId) : [];
+      const stats = viewer && encounterId ? await bossStats(encounterId, difficultyId) : [];
       const stat =
         stats.find((s) => s.spellId === spellId) ||
         (wantedName ? stats.find((s) => norm(s.name) === norm(wantedName)) : null) ||
         null;
-      const avoidable = encounterId ? bossSettings(encounterId).avoidable : [];
+      const avoidable = viewer && encounterId ? bossSettings(encounterId).avoidable : [];
       const cardNames = [section?.title, info?.name, wantedName].filter(Boolean).map(norm);
       return json(res, 200, {
         configured: journal.configured,
@@ -1872,9 +1930,16 @@ export const createPullDesk = (options) => {
 
     if (first === 'claim' && req.method === 'POST') return claim(req, res);
 
+    // Spell icons and tooltips are used by Cooldown plans and Recordings too;
+    // guild hit stats and avoidable flags on /journal/spell are gated inside.
+    const isMemberJournal =
+      first === 'journal' &&
+      ((second === 'icon' && req.method === 'GET') ||
+        (second === 'spell' && req.method === 'GET') ||
+        (second === 'spells' && req.method === 'POST'));
     // Reading reports and summaries needs "See Analysis"; sending logs
     // (claims, uploads, backfill) works for everyone signed in.
-    if ((req.method === 'GET' || first === 'journal') && !(await canView(req))) {
+    if ((req.method === 'GET' || first === 'journal') && !isMemberJournal && !(await canView(req))) {
       return fail(res, 403, 'Your Discord role cannot see Analysis');
     }
 
@@ -1928,9 +1993,19 @@ export const createPullDesk = (options) => {
       const recent = index.pulls.filter(
         (p) => p.status === 'ready' && p.hasLog && p.source !== 'wcl' && p.createdAt >= day,
       );
-      recent.forEach((p) => {
-        backgroundQueue = backgroundQueue.then(() => runAnalysis(p).catch(() => {}));
-      });
+      if (recent.length) {
+        enqueueBackground('settings-recent', async () => {
+          for (const p of recent) {
+            try {
+              // eslint-disable-next-line no-await-in-loop
+              await runLockedAnalysis(p);
+            } catch {
+              // Keep going for the remaining pulls.
+            }
+          }
+          await persist();
+        });
+      }
       const older = reanalyzeOlder(() => true);
       return json(res, 200, { settings: index.settings, rechecking: recent.length + older });
     }
@@ -2161,12 +2236,14 @@ export const createPullDesk = (options) => {
         if (!(await canEdit(req))) return fail(res, 403, 'Your Discord role cannot edit the pull desk');
         if (!pull.hasLog) return fail(res, 409, 'This pull has no stored log');
         // Already being analysed: that run's result is the answer.
-        if (analysing.has(pull.id)) return json(res, 200, { status: 'analyzing' });
+        if (analysing.has(pull.id) || pullLocks.has(pull.id)) return json(res, 200, { status: 'analyzing' });
         analysing.add(pull.id);
+        const lock = acquirePullLock(pull.id);
         try {
           await runAnalysis(pull);
         } finally {
           analysing.delete(pull.id);
+          lock.release();
         }
         await persist();
         return json(res, 200, summaryOf(pull));

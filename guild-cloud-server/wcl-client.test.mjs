@@ -136,3 +136,40 @@ test('budget() says whether a handle would pause, and when the hour resets', asy
   assert.ok(resumes > 590000 && resumes <= 606000, `resumes in about 10 minutes (${resumes} ms)`);
   assert.equal(page.budget().resumesAt, null);
 });
+
+test('stop() interrupts a 429 retry wait in query() promptly', async () => {
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/oauth/token')) {
+      return { ok: true, status: 200, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
+    }
+    return { ok: false, status: 429, json: async () => ({}) };
+  };
+  const client = createWclClient({ clientId: 'a', clientSecret: 'b', fetchImpl, log: () => {} });
+  const handle = client.forConsumer();
+  const started = Date.now();
+  const pending = handle.query('{ a }');
+  await new Promise((r) => setTimeout(r, 50));
+  handle.stop();
+  await assert.rejects(pending, /Stopped/);
+  assert.ok(Date.now() - started < 3000, 'stopped without waiting 60 s');
+});
+
+test('fetchRaiderIoGuilds respects isStopped during retry waits', async () => {
+  const { fetchRaiderIoGuilds } = await import('./recruit-clients.mjs');
+  let stopped = false;
+  const started = Date.now();
+  const pending = fetchRaiderIoGuilds({
+    raid: 'test',
+    region: 'us',
+    minRank: 1,
+    maxRank: 50,
+    fetchImpl: async () => ({ ok: false, status: 500 }),
+    log: () => {},
+    isStopped: () => stopped,
+    retryMs: 60000,
+  });
+  await new Promise((r) => setTimeout(r, 50));
+  stopped = true;
+  await assert.rejects(pending, /Stopped/);
+  assert.ok(Date.now() - started < 3000, 'stopped without waiting 60 s');
+});
