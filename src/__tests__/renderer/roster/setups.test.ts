@@ -387,6 +387,7 @@ describe('the planner link', () => {
     expect(change.deactivate).toEqual(['r2']);
     expect(change.add.map((a) => a.name)).toEqual(['Cyalt']);
     expect(change.seated).toBe(2);
+    expect(change.offTeam).toBe(1); // Stranger is not on the team
     expect(planLinkEmpty(change)).toBe(false);
     const ops = planLinkOps(plan(), change);
     expect(ops).toHaveLength(3);

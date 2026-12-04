@@ -29,6 +29,8 @@ export type AutoOptions = {
   healers: number;
   keepCurrent: boolean;
   seed: number;
+  /** Tanks and healers for single bosses (boss id); the rest use the defaults above. */
+  perBoss?: Record<string, { tanks?: number; healers?: number }>;
 };
 
 export type AutoSeat = { in: boolean; char: string | null };
@@ -133,11 +135,6 @@ export const autoComp = (
   });
   const bosses = liveBossIds(setup);
   const size = Math.max(1, options.raidSize);
-  const quota: Record<Group, number> = {
-    tank: Math.max(0, options.tanks),
-    healer: Math.max(0, options.healers),
-    dps: Math.max(0, size - options.tanks - options.healers),
-  };
 
   // Bench so far. Pinned-out bosses count from the start, so the rest of the
   // team shares the bench around them.
@@ -172,6 +169,19 @@ export const autoComp = (
 
   bosses.forEach((enc) => {
     const name = setup.bosses[enc]?.name ?? `Boss ${enc}`;
+    const wantTanks = Math.max(
+      0,
+      options.perBoss?.[enc]?.tanks ?? options.tanks,
+    );
+    const wantHealers = Math.max(
+      0,
+      options.perBoss?.[enc]?.healers ?? options.healers,
+    );
+    const quota: Record<Group, number> = {
+      tank: wantTanks,
+      healer: wantHealers,
+      dps: Math.max(0, size - wantTanks - wantHealers),
+    };
     const seatFor = (c: Cand) => seatOf(setup, enc, c.pid);
     const out = (c: Cand) => seatFor(c).lock === 'out';
     const chosen = new Map<string, Ch>();
@@ -243,7 +253,34 @@ export const autoComp = (
         if (ch) chosen.set(c.pid, ch);
       });
 
-    // 5. Cover what the pool can cover, swapping like for like.
+    // 4b. A role still under its target while another is over: a seated,
+    // unpinned player who has an alt in the short role switches to it. This
+    // beats "keep current seats" and "main first": role targets come first.
+    (['tank', 'healer', 'dps'] as Group[]).forEach((g) => {
+      while (inGroup(g) < quota[g]) {
+        const donor = cands
+          .filter((c) => {
+            const cur = chosen.get(c.pid);
+            return (
+              cur &&
+              seatFor(c).lock !== 'in' &&
+              cur.group !== g &&
+              inGroup(cur.group) > quota[cur.group] &&
+              c.chars.some((ch) => ch.group === g)
+            );
+          })
+          .sort((a, b) => byNeed(b, a))[0];
+        if (!donor) break;
+        chosen.set(donor.pid, charFor(donor, g) as Ch);
+      }
+    });
+
+    const roleCost = (list: readonly Ch[]) =>
+      Math.abs(list.filter((c) => c.group === 'tank').length - wantTanks) +
+      Math.abs(list.filter((c) => c.group === 'healer').length - wantHealers);
+
+    // 5. Cover what the team can cover: swap in a benched player, or switch a
+    // seated player to an alt, as long as the role targets don't get worse.
     for (let round = 0; round < NEEDS.length * 2; round += 1) {
       const have = covers(chars());
       const want = NEEDS.filter(
@@ -292,6 +329,31 @@ export const autoComp = (
           }
           if (done) break;
         }
+        if (!swapped) {
+          const before = roleCost(chars());
+          for (const c of cands) {
+            const cur = chosen.get(c.pid);
+            if (!cur || seatFor(c).lock === 'in') continue;
+            const alt = c.chars.find((ch) => {
+              if (ch.cid === cur.cid || !need.classes.includes(ch.class))
+                return false;
+              const after = chars()
+                .filter((x) => x !== cur)
+                .concat(ch);
+              const keeps = covers(after);
+              return (
+                keeps.has(need.id) &&
+                [...have].every((id) => keeps.has(id)) &&
+                roleCost(after) <= before
+              );
+            });
+            if (alt) {
+              chosen.set(c.pid, alt);
+              swapped = true;
+              break;
+            }
+          }
+        }
         if (swapped) break;
       }
       if (!swapped) break;
@@ -336,7 +398,7 @@ export const autoComp = (
     const available = cands.filter((c) => !out(c));
     result.scores[enc] = scoreOf(
       stats,
-      options,
+      { ...options, tanks: wantTanks, healers: wantHealers },
       missingCoverable,
       missingUtility,
       Math.min(size, available.length),
@@ -348,21 +410,28 @@ export const autoComp = (
     const healsAvail = available.filter((c) =>
       c.chars.some((ch) => ch.group === 'healer'),
     ).length;
-    if (stats.tanks < options.tanks)
+    if (stats.tanks < wantTanks)
       result.warnings.push(
-        `${name}: ${stats.tanks} tank${stats.tanks === 1 ? '' : 's'} ${tanksAvail <= stats.tanks ? 'available' : 'seated'}, wanted ${options.tanks}`,
+        `${name}: ${stats.tanks} tank${stats.tanks === 1 ? '' : 's'} ${tanksAvail <= stats.tanks ? 'available' : 'seated'}, wanted ${wantTanks}`,
       );
-    if (stats.healers < options.healers)
+    if (stats.healers < wantHealers)
       result.warnings.push(
-        `${name}: ${stats.healers} healer${stats.healers === 1 ? '' : 's'} ${healsAvail <= stats.healers ? 'available' : 'seated'}, wanted ${options.healers}`,
+        `${name}: ${stats.healers} healer${stats.healers === 1 ? '' : 's'} ${healsAvail <= stats.healers ? 'available' : 'seated'}, wanted ${wantHealers}`,
       );
-    if (stats.seated < size)
+    if (stats.seated < size) {
+      const pinned = cands
+        .filter(out)
+        .map((c) => team.players[c.pid]?.name ?? c.pid);
+      const cause = pinned.length
+        ? ` (${pinned.slice(0, 3).join(', ')}${pinned.length > 3 ? ` and ${pinned.length - 3} more` : ''} ${pinned.length === 1 ? 'is' : 'are'} pinned out)`
+        : '';
       result.warnings.push(
-        `${name}: ${size - stats.seated} short of ${size} players`,
+        `${name}: ${size - stats.seated} short of ${size}${cause}`,
       );
+    }
     if (lacking.length)
       result.warnings.push(
-        `${name}: missing ${lacking.map((n) => n.name).join(', ')} (the team can cover it)`,
+        `${name}: missing ${lacking.map((n) => n.name).join(', ')} (no swap keeps the role targets)`,
       );
   });
 

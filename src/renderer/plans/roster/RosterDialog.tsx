@@ -510,6 +510,8 @@ const SetupLink = () => {
             ? 'The plan already matches.'
             : `Using it will ${parts.join(', ')}.`}
           {change.skipped > 0 && ` ${change.skipped} don't fit in the plan.`}
+          {change.offTeam > 0 &&
+            ` ${change.offTeam} raider${change.offTeam === 1 ? '' : 's'} on the plan ${change.offTeam === 1 ? "isn't" : "aren't"} on the team and stay${change.offTeam === 1 ? 's' : ''} as they are.`}
         </span>
         <Button
           size="xs"
