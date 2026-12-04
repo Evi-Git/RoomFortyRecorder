@@ -26,6 +26,8 @@ export type MembersPlan = {
   cards: PlannedCard[];
   /** Members left out: nothing linked, or already on the team. */
   skipped: number;
+  /** Linked characters left out because they are on a card already. */
+  conflicts: { name: string; player: string }[];
   /** Cards or characters dropped because the team is full. */
   truncated: boolean;
 };
@@ -51,9 +53,16 @@ export const planFromMembers = (
   );
   const cards: PlannedCard[] = [];
   let skipped = 0;
+  const conflicts: MembersPlan['conflicts'] = [];
   let truncated = false;
   let players = Object.keys(data.players).length;
   let chars = Object.keys(data.chars).length;
+  const ownerName = new Map(
+    Object.values(data.chars).map((c) => [
+      characterKey(c.name, c.realm),
+      data.players[c.player]?.name ?? 'another player',
+    ]),
+  );
   const sorted = [...members].sort((a, b) =>
     a.userName.localeCompare(b.userName),
   );
@@ -67,7 +76,16 @@ export const planFromMembers = (
     const wanted = (
       anySeen ? seeds.filter((s) => s.lastSeenAt > 0) : seeds.slice(0, 1)
     )
-      .filter((s) => s.name && !taken.has(characterKey(s.name, s.realm)))
+      .filter((s) => {
+        const key = characterKey(s.name, s.realm);
+        if (!s.name) return false;
+        if (!taken.has(key)) return true;
+        conflicts.push({
+          name: s.name,
+          player: ownerName.get(key) ?? 'another card',
+        });
+        return false;
+      })
       .map(
         (s): CharSeed => ({
           name: s.name,
@@ -91,7 +109,12 @@ export const planFromMembers = (
     }
     const chosen = wanted.slice(0, room);
     if (chosen.length < wanted.length) truncated = true;
-    chosen.forEach((s) => taken.add(characterKey(s.name, s.realm)));
+    const cardName =
+      cleanText(member.userName || chosen[0].name, NAME_MAX) || chosen[0].name;
+    chosen.forEach((s) => {
+      taken.add(characterKey(s.name, s.realm));
+      ownerName.set(characterKey(s.name, s.realm), cardName);
+    });
     players += 1;
     chars += chosen.length;
     const main = chosen[0];
@@ -102,7 +125,7 @@ export const planFromMembers = (
       chars: chosen,
     });
   });
-  return { cards, skipped, truncated };
+  return { cards, skipped, truncated, conflicts };
 };
 
 /** Characters in a plan. */

@@ -93,10 +93,15 @@ export const suggestions = (
   limit = SUGGESTION_LIMIT,
 ): SeenCharacter[] => {
   const q = fold(typed.trim());
+  const onTeamNames = new Set(
+    Object.values(data.chars).map((c) => fold(c.name)),
+  );
   return seen
     .filter(
       (s) =>
         !findChar(data, s.name, s.realm) &&
+        // Seen without a realm: the same name on the team is the same character.
+        !(!s.realm && onTeamNames.has(fold(s.name))) &&
         (!q || fold(s.name).includes(q) || fold(s.realm).includes(q)),
     )
     .sort((a, b) => {

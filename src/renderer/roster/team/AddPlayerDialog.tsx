@@ -12,7 +12,14 @@ import {
 import { Button } from '../../components/Button/Button';
 import { cn } from '../../components/utils';
 import { ROLES, Role, RosterData, SeenCharacter } from '../model';
-import { cleanText, NAME_MAX, NewCard, roomForPlayers } from './ops';
+import {
+  cleanText,
+  NAME_MAX,
+  NewCard,
+  ownerOf,
+  RAIDER_CHAR_CAP,
+  roomForPlayers,
+} from './ops';
 import type { Member } from './seen';
 import { planFromMembers } from './startFromMembers';
 import MemberPicker from './MemberPicker';
@@ -98,7 +105,15 @@ const Form = ({
         data,
       ).cards[0]
     : undefined;
-  const planChars = plan?.chars ?? [];
+  const planChars = (plan?.chars ?? []).slice(
+    0,
+    self ? RAIDER_CHAR_CAP : undefined,
+  );
+  // Linked characters that are on another card already are not added.
+  const conflicts = (member?.characters ?? []).flatMap((c) => {
+    const owner = ownerOf(data, c.name, c.realm ?? '');
+    return owner ? [`${c.name} (on ${owner.playerName}'s card)`] : [];
+  });
   const seeded = plan?.role ?? null;
   const role: Role = chosenRole ?? seeded ?? 'ranged';
   const cardName = cleanText(
@@ -276,6 +291,11 @@ const Form = ({
         </div>
       )}
 
+      {conflicts.length > 0 && (
+        <p className="m-0 text-sm text-foreground" data-testid="add-conflicts">
+          Not added, already on a card: {conflicts.join(', ')}.
+        </p>
+      )}
       {full && (
         <p role="alert" className="m-0 text-sm text-error-text">
           The team is full (60 players).

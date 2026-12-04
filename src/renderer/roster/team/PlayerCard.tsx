@@ -15,6 +15,7 @@ import {
   moveOps,
   NAME_MAX,
   NOTE_MAX,
+  RAIDER_CHAR_CAP,
   noteOps,
   renameOps,
   roleGroup,
@@ -309,6 +310,7 @@ const PlayerCard = ({
   const [renaming, setRenaming] = React.useState(false);
   const [showInactive, setShowInactive] = React.useState(false);
   const chars = charsOf(data, pid);
+  const capped = !mayManage && chars.length >= RAIDER_CHAR_CAP;
   const active = chars.filter(([, c]) => c.status !== 'inactive');
   const inactive = chars.filter(([, c]) => c.status === 'inactive');
   const ilvlOf = (cid: string) =>
@@ -432,6 +434,12 @@ const PlayerCard = ({
           variant="ghost"
           size="xs"
           className="mt-0.5 justify-start gap-1 self-start text-foreground"
+          disabled={capped}
+          title={
+            capped
+              ? `A raider can keep ${RAIDER_CHAR_CAP} characters on their card. Ask an officer to add more.`
+              : undefined
+          }
           onClick={() => actions.addCharacter(pid)}
         >
           <Plus size={14} /> Add character

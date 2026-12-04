@@ -37,7 +37,10 @@ export type CharSeed = {
 export const cleanText = (text: string, max: number): string =>
   // The server refuses control characters in names.
   [...text]
-    .filter((ch) => ch.charCodeAt(0) > 31 && ch.charCodeAt(0) !== 127)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code > 31 && !(code >= 127 && code <= 159);
+    })
     .join('')
     .trim()
     .slice(0, max);
@@ -62,6 +65,21 @@ export const findChar = (
     )?.[0] ?? null
   );
 };
+
+/** The card a character is on already (name + realm), or null. */
+export const ownerOf = (
+  data: RosterData,
+  name: string,
+  realm: string,
+): { cid: string; pid: string; playerName: string } | null => {
+  const cid = findChar(data, name, realm);
+  if (!cid) return null;
+  const pid = data.chars[cid].player;
+  return { cid, pid, playerName: data.players[pid]?.name ?? 'another player' };
+};
+
+/** Most characters a raider (no rosterEdit) may have on their own card (server cap). */
+export const RAIDER_CHAR_CAP = 8;
 
 /** The order value that puts a player last in their role group. */
 export const nextOrder = (data: RosterData, role: Role): number =>
@@ -123,7 +141,9 @@ export const newCardOps = (
   card.chars.forEach((raw) => {
     const seed = normalizeSeed(raw);
     const key = characterKey(seed.name, seed.realm);
-    if (!seed.name || seen.has(key)) return;
+    // Never send a character that is on a card already (the server refuses it).
+    if (!seed.name || seen.has(key) || findChar(data, seed.name, seed.realm))
+      return;
     seen.add(key);
     const char: RosterChar = {
       player: pid,
@@ -146,7 +166,8 @@ export const addCharOps = (
   raw: CharSeed,
 ): CollabOp[] => {
   const seed = normalizeSeed(raw);
-  if (!seed.name || !data.players[pid]) return [];
+  if (!seed.name || !data.players[pid] || findChar(data, seed.name, seed.realm))
+    return [];
   const hasMain = charsOf(data, pid).some(([, c]) => c.status === 'main');
   return addChar(newRosterId('h'), {
     player: pid,
