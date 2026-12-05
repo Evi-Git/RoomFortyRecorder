@@ -43,7 +43,7 @@ export const installDiscordStub = (fixturePath) => {
         .filter((id) => !after || cmp(id, after) > 0)
         .sort(cmp)
         .slice(0, limit);
-      return reply(200, ids.map((id) => ({ user: { id }, roles: fixture.members[id] })));
+      return reply(200, ids.map((id) => ({ user: { id, username: `user-${id}` }, roles: fixture.members[id] })));
     }
     const member = /\/guilds\/[^/]+\/members\/([^/]+)$/.exec(url.pathname);
     if (member) {

@@ -450,11 +450,14 @@ function liveChanged(change) {
       };
       if (id) recheck(id);
       else {
-        // Everyone online: one Discord request for all their roles first.
+        // Everyone online. Those whose roles are cached are checked at once;
+        // the rest after one Discord request for all of them (at most 5 s).
         const everyone = hub.onlineIds();
-        warmMemberRoles(everyone)
+        const unknown = everyone.filter((who) => !discordRoles.rolesKnown(who));
+        everyone.filter((who) => !unknown.includes(who)).forEach(recheck);
+        warmMemberRoles(unknown)
           .catch(() => {})
-          .then(() => everyone.forEach(recheck));
+          .then(() => unknown.forEach(recheck));
       }
     } else if (change?.kind === 'characters') {
       // /members (names, ranks, characters) is open to every member.

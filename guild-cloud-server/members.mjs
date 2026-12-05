@@ -557,8 +557,12 @@ export const createMembers = ({
     const byId = new Map(knownUsers().map((u) => [u.discordId, u.userName]));
     for (const [id, p] of people) if (!byId.has(id) || p.userName) byId.set(id, p.userName || byId.get(id) || '');
     const ids = [...byId.keys()];
+    // Discord gets 8 s in all: the member list first, then one lookup per
+    // person still unknown.
+    const started = Date.now();
     if (accessOf) await warmMemberRoles(ids);
-    const access = accessOf ? await mapLimit(ids, 8, (id) => accessOf(id), 8000) : [];
+    const left = Math.max(3000, 8000 - (Date.now() - started));
+    const access = accessOf ? await mapLimit(ids, 8, (id) => accessOf(id), left) : [];
     const out = [];
     ids.forEach((id, i) => {
       const a = access[i];

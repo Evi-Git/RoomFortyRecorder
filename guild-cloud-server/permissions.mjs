@@ -807,8 +807,12 @@ export const createPermissions = ({
     if (first === 'members' && rest.length === 1 && req.method === 'GET') {
       if (!listMembers) return fail(res, 404, 'Not found');
       const { now, members } = listMembers();
+      // Discord gets 8 s in all: the member list first (at most 5 s), then
+      // one lookup per person still unknown.
+      const started = Date.now();
       await warmMemberRoles(members.map((m) => m.discordId));
-      const roles = await mapLimit(members, 8, (m) => memberRoleNames(m.discordId), 8000);
+      const left = Math.max(3000, 8000 - (Date.now() - started));
+      const roles = await mapLimit(members, 8, (m) => memberRoleNames(m.discordId), left);
       const rows = members
         .map((m, i) => rowOf(m, Array.isArray(roles[i]) ? roles[i] : null))
         .sort((a, b) => sortKey(b) - sortKey(a));

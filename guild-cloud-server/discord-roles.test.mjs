@@ -9,7 +9,15 @@ const ROLES = [
 ];
 
 // A fake Discord. `members`: id -> role ids. Options shape the answers.
-const fakeDiscord = ({ members = {}, memberStatus = () => 200, listStatus = () => 200, delayMs = 5 } = {}) => {
+const fakeDiscord = ({
+  members = {},
+  memberStatus = () => 200,
+  listStatus = () => 200,
+  rolesBody = () => ROLES,
+  delayMs = 5,
+  memberDelayMs = delayMs,
+  listDelayMs = delayMs,
+} = {}) => {
   const calls = { roles: 0, member: [], list: [], maxActive: 0 };
   let active = 0;
   const reply = (status, body, headers = {}) =>
@@ -19,10 +27,15 @@ const fakeDiscord = ({ members = {}, memberStatus = () => 200, listStatus = () =
     active += 1;
     calls.maxActive = Math.max(calls.maxActive, active);
     try {
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      const pause = /\/members\/[^/]+$/.test(url.pathname)
+        ? memberDelayMs
+        : url.pathname.endsWith('/members')
+          ? listDelayMs
+          : delayMs;
+      await new Promise((resolve) => setTimeout(resolve, pause));
       if (url.pathname.endsWith('/roles')) {
         calls.roles += 1;
-        return reply(200, ROLES);
+        return reply(200, rolesBody(calls.roles));
       }
       const one = /\/members\/([^/]+)$/.exec(url.pathname);
       if (one) {
@@ -52,8 +65,8 @@ const fakeDiscord = ({ members = {}, memberStatus = () => 200, listStatus = () =
   return { fetchImpl, calls };
 };
 
-const setup = (discord, extra = {}) => {
-  let clock = 1_000_000;
+const setup = (discord, extra = {}, { start = 1_000_000, clockMovesOnWait = false } = {}) => {
+  let clock = start;
   const waits = [];
   const warnings = [];
   const roles = createDiscordRoles({
@@ -64,6 +77,7 @@ const setup = (discord, extra = {}) => {
     now: () => clock,
     wait: async (ms) => {
       waits.push(ms);
+      if (clockMovesOnWait) clock += ms;
     },
     warn: (line) => warnings.push(line),
     ...extra,
@@ -227,4 +241,95 @@ test('a failed member list never throws; lookups still work', async () => {
   await roles.warmMemberRoles(everyone);
   assert.equal(discord.calls.list.length, 1);
   assert.equal(warnings.length, 1);
+});
+
+
+// ---- Review fixes (#252) -------------------------------------------------------
+
+test('a lookup that fails after the member list filled the person keeps the list answer', async () => {
+  const everyone = ids(5);
+  const discord = fakeDiscord({
+    members: Object.fromEntries(everyone.map((id) => [id, ['r1']])),
+    memberStatus: () => 500,
+    listDelayMs: 10,
+    memberDelayMs: 60,
+  });
+  const { roles } = setup(discord);
+  const warming = roles.warmMemberRoles(everyone);
+  // Starts while the list is still on its way; fails after it answered.
+  const lookingUp = roles.memberRoleNames(everyone[0]);
+  await warming;
+  assert.deepEqual(await lookingUp, ['officers']);
+  assert.deepEqual(await roles.memberRoleNames(everyone[0]), ['officers']);
+  assert.equal(roles.rolesKnown(everyone[0]), true);
+});
+
+test('the member list replaces a failed lookup inside its 30 s retry block', async () => {
+  const everyone = ids(5);
+  const discord = fakeDiscord({ members: Object.fromEntries(everyone.map((id) => [id, ['r2']])), memberStatus: () => 500 });
+  const { roles } = setup(discord);
+  assert.equal(await roles.memberRoleNames(everyone[0]), null);
+  assert.equal(roles.rolesKnown(everyone[0]), false);
+  await roles.warmMemberRoles(everyone);
+  assert.deepEqual(await roles.memberRoleNames(everyone[0]), ['raider']);
+  assert.equal(discord.calls.member.length, 1);
+});
+
+test('a 429 on the retry still pauses the queue for the next lookup', async () => {
+  const discord = fakeDiscord({ members: { 100: ['r1'], 101: ['r1'] }, memberStatus: (id) => (id === '100' ? 429 : 200) });
+  const { roles, waits } = setup(discord, {}, { clockMovesOnWait: true });
+  assert.equal(await roles.memberRoleNames('100'), null); // two 429s
+  assert.deepEqual(waits, [1500]);
+  assert.deepEqual(await roles.memberRoleNames('101'), ['officers']);
+  // The second 429 set a new pause, which the next lookup waited out first.
+  assert.deepEqual(waits, [1500, 1500]);
+});
+
+test('warmMemberRoles keeps to its budget; a late list still fills the cache', async () => {
+  const everyone = ids(5);
+  const discord = fakeDiscord({ members: Object.fromEntries(everyone.map((id) => [id, ['r1']])), listDelayMs: 200 });
+  const { roles } = setup(discord);
+  const started = Date.now();
+  await roles.warmMemberRoles(everyone, { budgetMs: 20 });
+  assert.ok(Date.now() - started < 150, `took ${Date.now() - started} ms`);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(await roles.memberRoleNames(everyone[3]), ['officers']);
+  assert.equal(discord.calls.member.length, 0);
+});
+
+test('a roles answer that is not a list keeps the last good names; a clock starting at 0 still fetches', async () => {
+  const discord = fakeDiscord({ members: { 100: ['r1'] }, rolesBody: (n) => (n === 1 ? ROLES : { message: 'odd' }) });
+  const { roles, advance } = setup(discord, {}, { start: 0 });
+  assert.deepEqual(await roles.memberRoleNames('100'), ['officers']);
+  advance(ROLE_CACHE_MS + 1);
+  assert.deepEqual(await roles.memberRoleNames('100'), ['officers']);
+  assert.equal(discord.calls.roles, 2);
+});
+
+test('a full member-list page whose last entry has no id is not taken as the whole list', async () => {
+  const warnings = [];
+  const page = Array.from({ length: 1000 }, (_, i) => ({ user: { id: String(10_000 + i) }, roles: ['r1'] }));
+  page[999] = { roles: ['r1'] };
+  let memberCalls = 0;
+  const roles = createDiscordRoles({
+    api: API,
+    guildId: 'g1',
+    botToken: 'token',
+    warn: (line) => warnings.push(line),
+    fetchImpl: async (input) => {
+      const url = new URL(String(input));
+      const reply = (status, body) => new Response(JSON.stringify(body), { status });
+      if (url.pathname.endsWith('/roles')) return reply(200, ROLES);
+      if (url.pathname.endsWith('/members')) return reply(200, page);
+      memberCalls += 1;
+      return reply(404, {});
+    },
+  });
+  await roles.warmMemberRoles(['10000', '10001', '99999']);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /page without an id/);
+  // Nobody was cached from the cut list: someone past it isn't "not in the server".
+  assert.equal(roles.rolesKnown('99999'), false);
+  assert.deepEqual(await roles.memberRoleNames('99999'), []);
+  assert.equal(memberCalls, 1);
 });

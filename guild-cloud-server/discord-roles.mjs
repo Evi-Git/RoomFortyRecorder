@@ -28,6 +28,9 @@ export const LIST_MIN = 3;
 const LIST_PAGE = 1000;
 const LIST_MAX_PAGES = 10;
 const LIST_OFF_MS = 60 * 60 * 1000;
+// warmMemberRoles never keeps its caller longer than this (a list still
+// running afterwards fills the cache when it answers).
+export const WARM_BUDGET_MS = 5000;
 const MAX_WAIT_MS = 10 * 1000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -71,16 +74,16 @@ export const createDiscordRoles = ({
   let roleLookup = null;
 
   const guildRoleNames = async () => {
-    if (now() - roleCache.at < ROLE_CACHE_MS) return roleCache.names;
+    if (roleCache.at > 0 && now() - roleCache.at < ROLE_CACHE_MS) return roleCache.names;
     // Requests arriving together share one lookup; if Discord fails, the last
     // list we had (even stale) is better than none.
     roleLookup ??= (async () => {
       const response = await fetchImpl(`${guildPath}/roles`, { headers, signal: AbortSignal.timeout(10000) });
-      const roles = await response.json().catch(() => ({}));
+      const roles = await response.json().catch(() => null);
       if (!response.ok) throw new Error(`Discord request failed: ${response.status}`);
-      const names = new Map(
-        Array.isArray(roles) ? roles.map((role) => [role.id, String(role.name || '').trim().toLowerCase()]) : [],
-      );
+      // Not a list: keep the last good names (below) rather than blank them all.
+      if (!Array.isArray(roles)) throw new Error('Discord roles: not a list');
+      const names = new Map(roles.map((role) => [role.id, String(role.name || '').trim().toLowerCase()]));
       roleCache = { at: now(), names };
       return names;
     })()
@@ -100,12 +103,20 @@ export const createDiscordRoles = ({
   };
 
   // ---- Per person ------------------------------------------------------------
-  const cache = new Map(); // discordId -> { at, names: string[] | null }
+  // discordId -> { at, names: string[] | null, failed?: true }. A failed
+  // lookup is stored back-dated so it counts as fresh for ROLE_RETRY_MS only,
+  // and marked `failed` so a good answer (the member list) may replace it.
+  const cache = new Map();
   const inFlight = new Map(); // discordId -> Promise
 
   const fresh = (discordId) => {
     const hit = cache.get(discordId);
     return hit && now() - hit.at < ROLE_CACHE_MS ? hit : null;
+  };
+  /** Fresh and not a failure: roles we actually know. */
+  const known = (discordId) => {
+    const hit = fresh(String(discordId));
+    return hit && !hit.failed ? hit : null;
   };
 
   // A small queue: at most MEMBER_CONCURRENCY Discord calls at once, and
@@ -113,13 +124,22 @@ export const createDiscordRoles = ({
   let active = 0;
   let pausedUntil = 0;
   const waiting = [];
+  // Waits out the 429 pause, including any extension made meanwhile. Tracks
+  // the target it waited for, so it ends even if the clock doesn't move.
+  const waitPause = async () => {
+    let target = 0;
+    while (pausedUntil > target) {
+      target = pausedUntil;
+      const ms = target - now();
+      if (ms > 0) await wait(ms);
+    }
+  };
   const pump = () => {
     while (active < MEMBER_CONCURRENCY && waiting.length) {
       const job = waiting.shift();
       active += 1;
       (async () => {
-        const pause = pausedUntil - now();
-        if (pause > 0) await wait(pause);
+        await waitPause();
         return job.run();
       })()
         .then(job.resolve, job.reject)
@@ -135,24 +155,23 @@ export const createDiscordRoles = ({
       pump();
     });
 
-  const memberOnce = () => {
-    // One Discord call for one person; a 429 pauses the queue and tries once more.
-    const call = async (discordId, retried = false) => {
-      const response = await fetchImpl(`${guildPath}/members/${encodeURIComponent(discordId)}`, {
-        headers,
-        signal: AbortSignal.timeout(5000),
-      });
-      if (response.status === 429 && !retried) {
-        const ms = await retryAfterMs(response);
-        pausedUntil = Math.max(pausedUntil, now() + ms);
-        await wait(ms);
-        return call(discordId, true);
+  // One Discord call for one person. Every 429 pauses the queue for the time
+  // Discord asks; the first one is tried once more after the pause.
+  const callMember = async (discordId, retried = false) => {
+    const response = await fetchImpl(`${guildPath}/members/${encodeURIComponent(discordId)}`, {
+      headers,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.status === 429) {
+      const ms = await retryAfterMs(response);
+      pausedUntil = Math.max(pausedUntil, now() + ms);
+      if (!retried) {
+        await waitPause();
+        return callMember(discordId, true);
       }
-      return response;
-    };
-    return call;
+    }
+    return response;
   };
-  const callMember = memberOnce();
 
   const lookup = async (discordId) => {
     const before = cache.get(discordId);
@@ -169,8 +188,11 @@ export const createDiscordRoles = ({
       return names;
     } catch (error) {
       warn(`[live] Role lookup failed ${error.message}`);
+      // The member list may have filled this person in while we waited.
+      const meanwhile = known(discordId);
+      if (meanwhile) return meanwhile.names;
       const names = before ? before.names : null;
-      cache.set(discordId, { at: now() - ROLE_CACHE_MS + ROLE_RETRY_MS, names });
+      cache.set(discordId, { at: now() - ROLE_CACHE_MS + ROLE_RETRY_MS, names, failed: true });
       return names;
     }
   };
@@ -225,7 +247,9 @@ export const createDiscordRoles = ({
       for (const m of members) if (m?.user?.id) all.set(String(m.user.id), m.roles);
       if (members.length < LIST_PAGE) return all;
       after = String(members[members.length - 1]?.user?.id || '');
-      if (!after) return all;
+      // A full page whose last entry has no id: we can't page on, and people
+      // past it aren't known to be absent.
+      if (!after) throw new Error('Discord member list: page without an id to continue from');
     }
     // More pages than we read: people past them aren't known to be absent.
     throw new Error('Discord member list too long');
@@ -233,13 +257,26 @@ export const createDiscordRoles = ({
 
   /**
    * Before looking up many people: fill the cache for those not already known
-   * with one member-list request. Never throws; people it couldn't fill are
-   * looked up one at a time as usual.
+   * (or whose last lookup failed) with one member-list request. Never throws
+   * and never takes longer than `budgetMs`; people it couldn't fill are looked
+   * up one at a time as usual.
    */
-  const warmMemberRoles = async (discordIds) => {
+  const warmMemberRoles = async (discordIds, { budgetMs = WARM_BUDGET_MS } = {}) => {
     if (!configured || now() < listOffUntil) return;
-    const stale = [...new Set((discordIds || []).map(String))].filter((id) => !fresh(id) && !inFlight.has(id));
+    const stale = [...new Set((discordIds || []).map(String))].filter((id) => !known(id) && !inFlight.has(id));
     if (stale.length < LIST_MIN) return;
+    let timer;
+    await Promise.race([
+      fill(stale),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, budgetMs);
+        timer.unref?.();
+      }),
+    ]);
+    clearTimeout(timer);
+  };
+
+  const fill = async (stale) => {
     try {
       listLookup ??= wholeList().finally(() => {
         listLookup = null;
@@ -248,7 +285,8 @@ export const createDiscordRoles = ({
       const roleNames = await guildRoleNames();
       const at = now();
       for (const id of stale) {
-        if (fresh(id)) continue;
+        // A lookup that answered meanwhile is as new; a failed one isn't.
+        if (known(id)) continue;
         const roleIds = all.get(id);
         const names = Array.isArray(roleIds) ? roleIds.map((r) => roleNames.get(r)).filter(Boolean) : [];
         cache.set(id, { at, names });
@@ -263,5 +301,8 @@ export const createDiscordRoles = ({
     }
   };
 
-  return { memberRoleNames, warmMemberRoles, guildRoleNames };
+  /** True when this person's roles are cached and weren't a failed lookup. */
+  const rolesKnown = (discordId) => Boolean(known(discordId));
+
+  return { memberRoleNames, warmMemberRoles, rolesKnown, guildRoleNames };
 };
