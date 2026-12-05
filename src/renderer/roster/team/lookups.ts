@@ -4,7 +4,7 @@
 import React from 'react';
 import type { Answer } from '../api';
 import { getSeenCharacters } from '../api';
-import type { SeenCharacter } from '../model';
+import type { GuildListStatus, SeenCharacter } from '../model';
 import type { Member } from './seen';
 
 const ipc = window.electron.ipcRenderer;
@@ -49,6 +49,8 @@ export type Lookups = {
   error: string | null;
   members: Member[];
   seen: SeenCharacter[];
+  /** The guild's member list (null = unknown, or an older server). */
+  guild: GuildListStatus | null;
   /** Ask for the lists (once); `force` loads again (the old lists stay until the new ones come). */
   load: (force?: boolean) => void;
 };
@@ -64,6 +66,7 @@ export const useLookups = (): Lookups => {
     error: null,
     members: [],
     seen: [],
+    guild: null,
   });
   const started = React.useRef(false);
   // Only the newest answer counts; a failed refresh keeps the lists we have.
@@ -86,6 +89,7 @@ export const useLookups = (): Lookups => {
           : members.error,
       members: members.ok ? members.data.members : old.members,
       seen: seen.ok ? (seen.data.characters ?? []) : old.seen,
+      guild: seen.ok ? (seen.data.guild ?? null) : old.guild,
     }));
   }, []);
   const load = React.useCallback(

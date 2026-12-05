@@ -81,9 +81,10 @@ export const seedsOfMember = (
 export const SUGGESTION_LIMIT = 8;
 
 /**
- * Seen characters that match what is typed (name or realm contains it),
- * not on the team yet. Characters of the card's own member come first, then
- * the newest seen. Nothing typed: the newest.
+ * Seen characters (and the guild's members) that match what is typed (name
+ * or realm contains it), not on the team yet. Characters of the card's own
+ * member come first, then the newest seen, then the highest level. Nothing
+ * typed: the newest.
  */
 export const suggestions = (
   seen: SeenCharacter[],
@@ -113,6 +114,7 @@ export const suggestions = (
         mine(b) - mine(a) ||
         starts(b) - starts(a) ||
         b.lastSeenAt - a.lastSeenAt ||
+        (b.level ?? 0) - (a.level ?? 0) ||
         a.name.localeCompare(b.name)
       );
     })

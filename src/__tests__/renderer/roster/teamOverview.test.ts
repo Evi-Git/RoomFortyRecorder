@@ -170,6 +170,30 @@ describe('suggestions', () => {
   it('puts the card member’s own characters first', () => {
     expect(suggestions(list, team(), '', '123456')[0].name).toBe('Zed');
   });
+  it("the guild's members (never seen in a pull) come after the seen ones, highest level first", () => {
+    const guild = (name: string, level: number): SeenCharacter => ({
+      ...seen(name, "Zul'jin", 'MAGE', 0, 0),
+      inGuild: true,
+      level,
+    });
+    const mixed = [
+      guild('Bankalt', 12),
+      guild('Ana', 90),
+      list[1],
+      guild('Bo', 90),
+    ];
+    expect(suggestions(mixed, team(), '', null).map((s) => s.name)).toEqual([
+      'Brandon',
+      'Ana',
+      'Bo',
+      'Bankalt',
+    ]);
+    expect(suggestions(mixed, team(), 'b', null).map((s) => s.name)).toEqual([
+      'Brandon',
+      'Bo',
+      'Bankalt',
+    ]);
+  });
 });
 
 describe('seedsOfMember', () => {
