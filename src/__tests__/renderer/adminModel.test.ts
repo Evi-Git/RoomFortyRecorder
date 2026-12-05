@@ -728,11 +728,11 @@ describe('raw ids in Activity (N5, N6)', () => {
           byName: 'Evi',
           action: 'member.overrides',
           target: '2',
-          detail: { overrides: {}, targetName: 'Jay' },
+          detail: { overrides: {}, targetName: 'Rowan' },
         },
         names,
       ),
-    ).toBe("Evi changed Jay's permissions");
+    ).toBe("Evi changed Rowan's permissions");
   });
   test('an unknown action names a person by name, anything else as written', () => {
     expect(
@@ -749,11 +749,11 @@ describe('raw ids in Activity (N5, N6)', () => {
           byName: 'Evi',
           action: 'member.promoted',
           target: '2',
-          detail: { targetName: 'Jay' },
+          detail: { targetName: 'Rowan' },
         },
         names,
       ),
-    ).toBe('Evi: member.promoted Jay');
+    ).toBe('Evi: member.promoted Rowan');
     expect(
       describeAudit(
         { at, by: '1', byName: 'Evi', action: 'thing.done', target: 'x/y' },
