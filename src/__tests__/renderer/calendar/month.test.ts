@@ -1,6 +1,7 @@
 /** The Calendar tab's rules (src/renderer/calendar/month/logic.ts). */
 import {
   awayError,
+  bulkOps,
   awayRows,
   bulkEligible,
   countsLine,
@@ -48,10 +49,34 @@ const config: CalendarConfig = {
 };
 
 const players = {
-  p3: { name: 'Zed', role: 'ranged' as const, discordId: null, note: '', order: 0 },
-  p1: { name: 'Tanky', role: 'tank' as const, discordId: 'd1', note: '', order: 1 },
-  p2: { name: 'Anna', role: 'tank' as const, discordId: null, note: '', order: 0 },
-  p4: { name: 'Heal', role: 'healer' as const, discordId: null, note: '', order: 0 },
+  p3: {
+    name: 'Zed',
+    role: 'ranged' as const,
+    discordId: null,
+    note: '',
+    order: 0,
+  },
+  p1: {
+    name: 'Tanky',
+    role: 'tank' as const,
+    discordId: 'd1',
+    note: '',
+    order: 1,
+  },
+  p2: {
+    name: 'Anna',
+    role: 'tank' as const,
+    discordId: null,
+    note: '',
+    order: 0,
+  },
+  p4: {
+    name: 'Heal',
+    role: 'healer' as const,
+    discordId: null,
+    note: '',
+    order: 0,
+  },
 };
 
 const dec = () => {
@@ -89,44 +114,78 @@ describe('default night', () => {
     const noon = Date.parse('2026-12-08T17:00:00Z'); // Tue 12:00 ET
     expect(defaultNightId(nights, noon)).toMatch(/^2026-12-08-/);
     // during the night: still that night
-    expect(defaultNightId(nights, nights.find((n) => n.date === '2026-12-08')!.startAt + 3600000)).toMatch(/^2026-12-08-/);
+    expect(
+      defaultNightId(
+        nights,
+        nights.find((n) => n.date === '2026-12-08')!.startAt + 3600000,
+      ),
+    ).toMatch(/^2026-12-08-/);
   });
   it('skips cancelled nights, and falls back to the last one', () => {
     const { nights } = dec();
     const noon = Date.parse('2026-12-08T17:00:00Z');
-    const cancelled = nights.map((n) => (n.date === '2026-12-08' ? { ...n, cancelled: true } : n));
+    const cancelled = nights.map((n) =>
+      n.date === '2026-12-08' ? { ...n, cancelled: true } : n,
+    );
     expect(defaultNightId(cancelled, noon)).toMatch(/^2026-12-09-/);
-    expect(defaultNightId(nights, Date.parse('2027-02-01T00:00:00Z'))).toBe(nights[nights.length - 1].id);
+    expect(defaultNightId(nights, Date.parse('2027-02-01T00:00:00Z'))).toBe(
+      nights[nights.length - 1].id,
+    );
     expect(defaultNightId([], 0)).toBeNull();
   });
 });
 
 describe('who may answer', () => {
-  const night = nightsBetween(config, Date.parse('2026-12-08T00:00:00Z'), Date.parse('2026-12-09T12:00:00Z'))[0];
+  const night = nightsBetween(
+    config,
+    Date.parse('2026-12-08T00:00:00Z'),
+    Date.parse('2026-12-09T12:00:00Z'),
+  )[0];
   const before = night.startAt - 1000;
   const after = night.startAt + 1000;
   it('needs a card', () => {
-    expect(myAnswerAccess(night, before, { pid: null, calendarEdit: true }).ok).toBe(false);
+    expect(
+      myAnswerAccess(night, before, { pid: null, calendarEdit: true }).ok,
+    ).toBe(false);
   });
   it('lets a raider answer before the start only', () => {
-    expect(myAnswerAccess(night, before, { pid: 'p1', calendarEdit: false }).ok).toBe(true);
-    const late = myAnswerAccess(night, after, { pid: 'p1', calendarEdit: false });
+    expect(
+      myAnswerAccess(night, before, { pid: 'p1', calendarEdit: false }).ok,
+    ).toBe(true);
+    const late = myAnswerAccess(night, after, {
+      pid: 'p1',
+      calendarEdit: false,
+    });
     expect(late.ok).toBe(false);
     expect(late.reason).toMatch(/started/);
   });
   it('refuses a raider on a cancelled night', () => {
-    const r = myAnswerAccess({ ...night, cancelled: true }, before, { pid: 'p1', calendarEdit: false });
+    const r = myAnswerAccess({ ...night, cancelled: true }, before, {
+      pid: 'p1',
+      calendarEdit: false,
+    });
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/cancelled/);
   });
   it('lets an officer answer any time', () => {
-    expect(myAnswerAccess(night, after, { pid: 'p1', calendarEdit: true }).ok).toBe(true);
-    expect(myAnswerAccess({ ...night, cancelled: true }, after, { pid: 'p1', calendarEdit: true }).ok).toBe(true);
+    expect(
+      myAnswerAccess(night, after, { pid: 'p1', calendarEdit: true }).ok,
+    ).toBe(true);
+    expect(
+      myAnswerAccess({ ...night, cancelled: true }, after, {
+        pid: 'p1',
+        calendarEdit: true,
+      }).ok,
+    ).toBe(true);
   });
 });
 
 describe('people by status', () => {
-  const night = nightsBetween(config, Date.parse('2026-12-08T00:00:00Z'), Date.parse('2026-12-09T12:00:00Z'))[0];
+  const night = nightsBetween(
+    config,
+    Date.parse('2026-12-08T00:00:00Z'),
+    Date.parse('2026-12-09T12:00:00Z'),
+  )[0];
   const signups: SignupsData = {
     nights: {
       [night.id]: {
@@ -136,10 +195,23 @@ describe('people by status', () => {
     },
   };
   const away: AwayData = {
-    away: { aabcdef12: { pid: 'p2', from: '2026-12-01', to: '2026-12-10', by: 'x', note: 'Trip' } },
+    away: {
+      aabcdef12: {
+        pid: 'p2',
+        from: '2026-12-01',
+        to: '2026-12-10',
+        by: 'x',
+        note: 'Trip',
+      },
+    },
   };
   it('orders cards by role, then order', () => {
-    expect(sortedPlayers(players).map(([id]) => id)).toEqual(['p2', 'p1', 'p4', 'p3']);
+    expect(sortedPlayers(players).map(([id]) => id)).toEqual([
+      'p2',
+      'p1',
+      'p4',
+      'p3',
+    ]);
   });
   it('reads answers, time away and pending', () => {
     const rows = peopleFor(night, players, signups, away);
@@ -152,20 +224,43 @@ describe('people by status', () => {
   it('groups and counts', () => {
     const rows = peopleFor(night, players, signups, away);
     const groups = groupByStatus(rows);
-    expect(groups.map((g) => g.status)).toEqual(['present', 'late', 'tentative', 'standby', 'absent', 'pending']);
+    expect(groups.map((g) => g.status)).toEqual([
+      'present',
+      'late',
+      'tentative',
+      'standby',
+      'absent',
+      'pending',
+    ]);
     expect(groups[4].people.map((p) => p.pid)).toEqual(['p2']);
     const counts = countStatuses(rows);
-    expect(counts).toMatchObject({ present: 1, late: 1, absent: 1, pending: 1, tentative: 0 });
-    expect(countsLine(counts)).toBe('1 present · 1 late · 1 absent · 1 pending');
+    expect(counts).toMatchObject({
+      present: 1,
+      late: 1,
+      absent: 1,
+      pending: 1,
+      tentative: 0,
+    });
+    expect(countsLine(counts)).toBe(
+      '1 present · 1 late · 1 absent · 1 pending',
+    );
   });
-  it("an own answer beats time away", () => {
-    const own: SignupsData = { nights: { [night.id]: { p2: { status: 'present', by: 'x', at: 1 } } } };
-    expect(peopleFor(night, players, own, away).find((r) => r.pid === 'p2')).toMatchObject({ status: 'present', away: false });
+  it('an own answer beats time away', () => {
+    const own: SignupsData = {
+      nights: { [night.id]: { p2: { status: 'present', by: 'x', at: 1 } } },
+    };
+    expect(
+      peopleFor(night, players, own, away).find((r) => r.pid === 'p2'),
+    ).toMatchObject({ status: 'present', away: false });
   });
 });
 
 describe('bulk selection', () => {
-  const nights: Night[] = nightsBetween(config, Date.parse('2026-12-07T00:00:00Z'), Date.parse('2026-12-15T00:00:00Z'));
+  const nights: Night[] = nightsBetween(
+    config,
+    Date.parse('2026-12-07T00:00:00Z'),
+    Date.parse('2026-12-15T00:00:00Z'),
+  );
   const now = nights[1].startAt - 1;
   it('only takes upcoming, uncancelled nights', () => {
     expect(bulkEligible(nights[0], now)).toBe(false);
@@ -176,7 +271,44 @@ describe('bulk selection', () => {
   it('toggles and prunes', () => {
     expect(toggleSelected([], 'a')).toEqual(['a']);
     expect(toggleSelected(['a', 'b'], 'a')).toEqual(['b']);
-    expect(pruneSelection([nights[0].id, nights[1].id, 'gone'], nights, now)).toEqual([nights[1].id]);
+    expect(
+      pruneSelection([nights[0].id, nights[1].id, 'gone'], nights, now),
+    ).toEqual([nights[1].id]);
+  });
+});
+
+describe('bulk ops', () => {
+  it('writes one list per raid week', () => {
+    const nights = nightsBetween(
+      config,
+      Date.parse('2026-12-07T00:00:00Z'),
+      Date.parse('2026-12-15T12:00:00Z'),
+    );
+    const ops = bulkOps(nights, 'p1', 'late', 'd1', '  Work  ', 5);
+    expect(Object.keys(ops)).toEqual(['2026-12-01', '2026-12-08']);
+    expect(
+      ops['2026-12-01'].map((o) => (o as { path: string[] }).path[1]),
+    ).toEqual([nights[0].id]);
+    expect(ops['2026-12-08']).toHaveLength(3);
+    expect(ops['2026-12-01'][0]).toEqual({
+      op: 'set',
+      path: ['nights', nights[0].id, 'p1'],
+      value: { status: 'late', by: 'd1', at: 5, note: 'Work' },
+    });
+  });
+  it('leaves the note out when empty', () => {
+    const nights = nightsBetween(
+      config,
+      Date.parse('2026-12-08T00:00:00Z'),
+      Date.parse('2026-12-09T00:00:00Z'),
+    );
+    const ops = bulkOps(nights, 'p1', 'present', 'd1', ' ', 5);
+    expect(Object.values(ops)[0][0]).toMatchObject({
+      value: { status: 'present' },
+    });
+    expect(
+      'note' in (Object.values(ops)[0][0] as { value: object }).value,
+    ).toBe(false);
   });
 });
 
@@ -199,13 +331,25 @@ describe('time away', () => {
     },
   };
   it('lists mine, or everyone for officers, not the past', () => {
-    const mine = awayRows(away, players, { pid: 'p1', calendarEdit: false }, '2026-12-05');
+    const mine = awayRows(
+      away,
+      players,
+      { pid: 'p1', calendarEdit: false },
+      '2026-12-05',
+    );
     expect(mine.map((r) => r.id)).toEqual(['amine']);
-    const all = awayRows(away, players, { pid: 'p1', calendarEdit: true }, '2026-12-05');
+    const all = awayRows(
+      away,
+      players,
+      { pid: 'p1', calendarEdit: true },
+      '2026-12-05',
+    );
     expect(all.map((r) => [r.id, r.name, r.mine])).toEqual([
       ['aother', 'Anna', false],
       ['amine', 'Tanky', true],
     ]);
-    expect(awayRows(away, players, { pid: null, calendarEdit: false }, '2026-12-05')).toEqual([]);
+    expect(
+      awayRows(away, players, { pid: null, calendarEdit: false }, '2026-12-05'),
+    ).toEqual([]);
   });
 });

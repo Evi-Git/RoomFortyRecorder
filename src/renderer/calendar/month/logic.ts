@@ -18,6 +18,9 @@ import {
   statusFor,
   zonedToUtc,
   answerOpen,
+  CollabOp,
+  setAnswer,
+  SignupStatus,
 } from '../model';
 
 /** useSignupsWeeks opens at most this many raid weeks (useCalendar.ts MAX_WEEKS). */
@@ -93,10 +96,10 @@ export const myAnswerAccess = (
   now: number,
   me: { pid: string | null; calendarEdit: boolean },
 ): AnswerAccess => {
-  if (!me.pid) return { ok: false, reason: 'Claim your spot on the roster first.' };
+  if (!me.pid)
+    return { ok: false, reason: 'Claim your spot on the roster first.' };
   if (me.calendarEdit) return { ok: true, reason: '' };
-  if (night.cancelled)
-    return { ok: false, reason: 'This night is cancelled.' };
+  if (night.cancelled) return { ok: false, reason: 'This night is cancelled.' };
   if (!answerOpen(night, now))
     return { ok: false, reason: 'This night has already started.' };
   return { ok: true, reason: '' };
@@ -212,7 +215,9 @@ export const pruneSelection = (
 
 const DAY = 86400000;
 const spanDays = (from: string, to: string) =>
-  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY) + 1;
+  Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY,
+  ) + 1;
 
 /** A short reason the dates can't be saved, or null. */
 export const awayError = (from: string, to: string): string | null => {
@@ -237,7 +242,9 @@ export const awayRows = (
 ): AwayRow[] =>
   Object.entries(away?.away ?? {})
     .filter(([, a]) => a && a.to >= today)
-    .filter(([, a]) => viewer.calendarEdit || (!!viewer.pid && a.pid === viewer.pid))
+    .filter(
+      ([, a]) => viewer.calendarEdit || (!!viewer.pid && a.pid === viewer.pid),
+    )
     .map(([id, a]) => ({
       ...a,
       id,
@@ -245,3 +252,30 @@ export const awayRows = (
       mine: !!viewer.pid && a.pid === viewer.pid,
     }))
     .sort((a, b) => a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
+
+/**
+ * The ops of a bulk signup, one list per raid week (one send, one undo, per
+ * week's document). Nights not in `nights` are skipped.
+ */
+export const bulkOps = (
+  nights: readonly Night[],
+  pid: string,
+  status: SignupStatus,
+  by: string,
+  note: string,
+  at: number,
+): Record<string, CollabOp[]> => {
+  const trimmed = note.trim().slice(0, CALENDAR_LIMITS.note);
+  const out: Record<string, CollabOp[]> = {};
+  nights.forEach((n) => {
+    (out[n.week] ??= []).push(
+      ...setAnswer(n.id, pid, {
+        status,
+        by,
+        at,
+        ...(trimmed ? { note: trimmed } : {}),
+      }),
+    );
+  });
+  return out;
+};
