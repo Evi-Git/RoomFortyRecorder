@@ -1,15 +1,265 @@
-// [RoomFortyRecorder] Calendar page, Attendance tab (wave 4). Stub from the
-// foundation; built by its worker.
+// [RoomFortyRecorder] Calendar page, Attendance tab (wave 4): who came to
+// which raid night, from our logs (GET /attendance), against the roster.
+// Everyone with calendarView sees the whole team; officers can also mark a
+// player's night Benched or Excused. The pure parts (ranges, rate, rows, cell
+// words) are in logic.ts; the report loads through useAttendance.ts.
 import React from 'react';
-import { EmptyState } from '../../components/States/States';
+import { RefreshCw } from 'lucide-react';
+import { Button } from '../../components/Button/Button';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../../components/States/States';
+import { SimpleSelect } from '../../components/Select/SimpleSelect';
+import { settingsButtonClass } from '../../components/SettingsCard/SettingsCard';
+import { cn } from '../../components/utils';
+import { timeOfDay } from '../../clock';
+import { local, PREF } from '../../prefs';
+import { fieldClass } from '../../roster/team/look';
 import { useCalendarContext } from '../context';
+import { AttendanceMark, AttendanceNight, setMark } from '../model';
+import AttendanceTable from './AttendanceTable';
+import Notes, { Legend } from './AttendanceNotes';
+import {
+  buildRows,
+  CustomRange,
+  customProblem,
+  isRangeKey,
+  isSortKey,
+  newestFirst,
+  RANGES,
+  RangeKey,
+  rangeFor,
+  SORTS,
+  SortKey,
+} from './logic';
+import { useAttendance } from './useAttendance';
+
+const isCustom = (v: unknown): v is CustomRange =>
+  typeof v === 'object' &&
+  v !== null &&
+  typeof (v as CustomRange).from === 'string' &&
+  typeof (v as CustomRange).to === 'string';
+
+const ymd = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 const AttendanceTab = () => {
-  const { config } = useCalendarContext();
+  const { config, team, me, active, now } = useCalendarContext();
+  const [rangeKey, setRangeKeyState] = React.useState<RangeKey>(() => {
+    const saved = local.getString(PREF.calendarAttendanceRange, '4w');
+    return isRangeKey(saved) ? saved : '4w';
+  });
+  const [custom, setCustomState] = React.useState<CustomRange>(() =>
+    local.getJson(
+      PREF.calendarAttendanceCustom,
+      { from: ymd(now - 28 * 86400000), to: ymd(now) },
+      isCustom,
+    ),
+  );
+  const [sort, setSortState] = React.useState<SortKey>(() => {
+    const saved = local.getString(PREF.calendarAttendanceSort, 'role');
+    return isSortKey(saved) ? saved : 'role';
+  });
+  const setRange = (key: RangeKey) => {
+    setRangeKeyState(key);
+    local.setString(PREF.calendarAttendanceRange, key);
+  };
+  const setCustom = (next: CustomRange) => {
+    setCustomState(next);
+    local.setJson(PREF.calendarAttendanceCustom, next);
+  };
+  const setSort = (key: SortKey) => {
+    setSortState(key);
+    local.setString(PREF.calendarAttendanceSort, key);
+  };
+
+  const range = React.useMemo(
+    () => rangeFor(rangeKey, now, custom),
+    [rangeKey, now, custom],
+  );
+  const customError = rangeKey === 'custom' ? customProblem(custom) : null;
+  const { state, reload } = useAttendance(range, active);
+
+  // After an officer's mark is saved, ask the server again (its report has
+  // the mark; the table already shows it from the live config meanwhile).
+  const refreshAfterSave = React.useRef(false);
+  const { saving } = config;
+  React.useEffect(() => {
+    if (refreshAfterSave.current && !saving) {
+      refreshAfterSave.current = false;
+      reload();
+    }
+  }, [saving, reload]);
+  const onMark = (
+    night: AttendanceNight,
+    pid: string,
+    mark: AttendanceMark | null,
+  ) => {
+    if (!night.nightId) return;
+    refreshAfterSave.current = true;
+    config.send(setMark(night.nightId, pid, mark));
+  };
+
+  const nights = React.useMemo(
+    () => newestFirst(state.report?.nights ?? []),
+    [state.report],
+  );
+  const groups = React.useMemo(
+    () => buildRows(team.data, nights, sort, config.data.marks),
+    [team.data, nights, sort, config.data.marks],
+  );
+
+  const toolbar = (
+    <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+      <div
+        role="radiogroup"
+        aria-label="Range"
+        className="flex flex-wrap gap-1.5"
+      >
+        {RANGES.map((r) => (
+          <button
+            key={r.key}
+            type="button"
+            role="radio"
+            aria-checked={rangeKey === r.key}
+            onClick={() => setRange(r.key)}
+            className={cn(
+              'h-8 rounded-md border px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand',
+              rangeKey === r.key
+                ? 'border-brand bg-panel-raised text-foreground-lighter'
+                : 'border-panel-line text-foreground hover:text-foreground-lighter',
+            )}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+      {rangeKey === 'custom' && (
+        <div className="flex items-end gap-2">
+          <label className="grid gap-1 text-xs text-foreground">
+            From
+            <input
+              type="date"
+              className={cn(fieldClass, 'w-40 [color-scheme:dark]')}
+              value={custom.from}
+              onChange={(e) => setCustom({ ...custom, from: e.target.value })}
+            />
+          </label>
+          <label className="grid gap-1 text-xs text-foreground">
+            To
+            <input
+              type="date"
+              className={cn(fieldClass, 'w-40 [color-scheme:dark]')}
+              value={custom.to}
+              onChange={(e) => setCustom({ ...custom, to: e.target.value })}
+            />
+          </label>
+        </div>
+      )}
+      <div className="ml-auto flex items-center gap-3">
+        <div className="flex items-center gap-2 text-xs text-foreground">
+          <span>Order by</span>
+          <SimpleSelect
+            aria-label="Order players by"
+            value={sort}
+            onChange={(v) => isSortKey(v) && setSort(v)}
+            options={SORTS.map((s) => ({ value: s.key, label: s.label }))}
+            className="h-8 w-28 rounded-md bg-panel-raised"
+          />
+        </div>
+        <Button
+          variant="ghost"
+          size="xs"
+          className={settingsButtonClass}
+          aria-label="Refresh attendance"
+          disabled={!range || state.status === 'loading'}
+          onClick={reload}
+        >
+          <RefreshCw
+            size={13}
+            className={cn('mr-1', state.status === 'loading' && 'animate-spin')}
+          />
+          Refresh
+        </Button>
+      </div>
+    </div>
+  );
+
+  let body: React.ReactNode;
+  if (state.status === 'old') {
+    body = (
+      <EmptyState>
+        Attendance needs the guild server update. Ask whoever runs the server to
+        update it, then press Refresh.
+      </EmptyState>
+    );
+  } else if (customError) {
+    body = <EmptyState>{customError}</EmptyState>;
+  } else if (state.status === 'failed') {
+    body = (
+      <ErrorState
+        error={state.error}
+        what="Couldn't load attendance"
+        onRetry={reload}
+      />
+    );
+  } else if (!state.report) {
+    body = <LoadingState label="Working out who came…" />;
+  } else if (state.report.nights.length === 0) {
+    body = (
+      <EmptyState>
+        No raid nights or pulls in this range. Try a longer one.
+      </EmptyState>
+    );
+  } else if (groups.length === 0) {
+    body = (
+      <EmptyState>
+        The raid team is empty. Add players on the Roster page first.
+      </EmptyState>
+    );
+  } else {
+    body = (
+      <>
+        <Legend />
+        <AttendanceTable
+          groups={groups}
+          nights={nights}
+          team={team.data}
+          marks={config.data.marks}
+          canMark={me.calendarEdit}
+          now={now}
+          onMark={onMark}
+        />
+        {me.calendarEdit && (
+          <p className="m-0 text-[12px] text-foreground">
+            Officers: click a cell of a night that has started to mark it
+            Benched or Excused.
+          </p>
+        )}
+        <Notes nights={nights} />
+      </>
+    );
+  }
+
   return (
-    <EmptyState>
-      {config.status === 'loading' ? 'Loading the calendar…' : 'Coming soon.'}
-    </EmptyState>
+    <div className="flex flex-col gap-y-4">
+      {toolbar}
+      {state.report && (
+        <p
+          role="status"
+          className="m-0 text-xs text-foreground"
+          data-testid="attendance-updated"
+        >
+          {state.status === 'loading' ? 'Updating… ' : ''}
+          Worked out from our logs at {timeOfDay(state.report.computedAt)}.
+        </p>
+      )}
+      {body}
+    </div>
   );
 };
 

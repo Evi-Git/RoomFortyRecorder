@@ -4508,3 +4508,211 @@ scenes.push(
     },
   },
 );
+
+// --- wave 4: schedule and attendance ---
+// The officers' Schedule tab and the Attendance tab. The attendance endpoint is
+// built separately (server), so these scenes answer `pullDesk:calendarAttendance`
+// with a made-up report (fixtures/attendance.mjs) built on the seeded nights.
+import { attendanceFixture } from './fixtures/attendance.mjs';
+
+/** Empty `calendar/config` (the docs live on between scenes). */
+async function resetCalendar(t) {
+  const r = await t.ipc({ action: 'docGet', type: 'calendar', id: 'config' });
+  const doc = r?.data?.data ?? r?.data?.doc ?? r?.data ?? {};
+  const ops = ['schedules', 'extra', 'cancelled', 'marks'].flatMap((section) =>
+    Object.keys(doc[section] ?? {}).map((id) => ({ op: 'del', path: [section, id] })),
+  );
+  if (ops.length) await seedDoc(t, 'calendar', 'config', ops);
+}
+
+const DAY_MS = 86400000;
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** The schedule list scenes' config: RM40, an ended Thursday schedule and a one-off night. */
+const scheduleScreenOps = (now, cancelledNightId) => [
+  ...SAMPLE_CALENDAR_OPS(now),
+  {
+    op: 'set',
+    path: ['schedules', 'spastthu01'],
+    value: { days: [4], start: '20:00', end: '23:00', difficultyId: 15, from: isoDay(now - 140 * DAY_MS), until: isoDay(now - 63 * DAY_MS), title: 'Heroic Thursdays' },
+  },
+  {
+    op: 'set',
+    path: ['extra', `${isoDay(now + 10 * DAY_MS)}-xseedextra1`],
+    value: { date: isoDay(now + 10 * DAY_MS), start: '19:00', end: '22:00', difficultyId: 15, title: 'Heroic clear' },
+  },
+  ...(cancelledNightId
+    ? [{ op: 'set', path: ['cancelled', cancelledNightId], value: { by: HARNESS_DISCORD_ID, at: now - DAY_MS, note: 'Bank holiday' } }]
+    : []),
+];
+
+/** Past and upcoming nights of the sample schedule for the attendance scenes, one cancelled. */
+const ATTENDANCE_NOW = Date.now();
+const ATTENDANCE_NIGHTS = (() => {
+  const list = sampleNights(ATTENDANCE_NOW - 18 * DAY_MS, ATTENDANCE_NOW + 5 * DAY_MS, sampleCalendarConfig(ATTENDANCE_NOW));
+  const past = list.filter((n) => n.startAt <= ATTENDANCE_NOW);
+  return { list, cancelledId: past[past.length - 4]?.id ?? null };
+})();
+const ATTENDANCE_REPORT = attendanceFixture(
+  ATTENDANCE_NIGHTS.list.map((n) => ({ ...n, cancelled: n.id === ATTENDANCE_NIGHTS.cancelledId })),
+  { now: ATTENDANCE_NOW },
+);
+// The report is answered before the page loads (a reload would drop `t.answer`).
+const ATTENDANCE_ANSWERS = { 'pullDesk:calendarAttendance': { ok: true, data: ATTENDANCE_REPORT } };
+
+const attendanceScene = async (t) => {
+  await clearTeam(t);
+  await seedRoster(t);
+  await resetCalendar(t);
+  const ops = SAMPLE_CALENDAR_OPS(ATTENDANCE_NOW);
+  if (ATTENDANCE_NIGHTS.cancelledId) {
+    ops.push({ op: 'set', path: ['cancelled', ATTENDANCE_NIGHTS.cancelledId], value: { by: HARNESS_DISCORD_ID, at: ATTENDANCE_NOW - DAY_MS, note: 'Bank holiday' } });
+  }
+  // The officer's mark the report shows as marked (Yargi benched).
+  const marked = ATTENDANCE_REPORT.nights.find((n) => n.nightId && n.players.pseed0013?.marked);
+  if (marked) ops.push({ op: 'set', path: ['marks', marked.nightId, 'pseed0013'], value: 'benched' });
+  await seedCalendar(t, ops);
+  await openCalendar(t, 'attendance');
+};
+
+const CALENDAR_RAIDER_ANSWERS = {
+  ...RAIDER_ANSWERS(HARNESS_DISCORD_ID, [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }]),
+  ...ATTENDANCE_ANSWERS,
+  'pullDesk:permissionsMe': {
+    ok: true,
+    data: { owner: false, viewAs: null, roles: ['raider'], can: { calendarView: true, calendarEdit: false, rosterView: true, rosterEdit: false, planView: true } },
+  },
+};
+
+scenes.push(
+  {
+    name: 'cal-schedule-list',
+    shows: 'Schedule tab (officer): guild time zone, the Room Forty schedule, an ended schedule under Past schedules, the next eight weeks of nights with a one-off night',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, scheduleScreenOps(now, null));
+      await openCalendar(t, 'schedule');
+      await t.text('Raid schedules');
+      await t.page.getByRole('button', { name: /Past schedules/ }).click();
+      await t.page.getByRole('list', { name: 'Past schedules' }).waitFor();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-schedule-edit',
+    shows: 'Edit schedule dialog: Thursday added and a new start time, "Apply from" tomorrow, and the line saying what changes',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, scheduleScreenOps(now, null));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByRole('checkbox', { name: 'Thu' }).click();
+      await dialog.getByRole('checkbox', { name: 'Mon' }).click();
+      await dialog.getByPlaceholder('20:00').first().fill('19:30');
+      await dialog.getByTestId('schedule-preview').waitFor();
+      const preview = await dialog.getByTestId('schedule-preview').innerText();
+      if (!/Adds Thu/.test(preview) || !/Mon nights end after/.test(preview)) throw new Error(`edit preview: ${preview}`);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-schedule-after-edit',
+    shows: 'Schedule tab after saving that edit (old schedule ends the day before, new one from tomorrow) and after adding a one-off night',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, [...SAMPLE_CALENDAR_OPS(now)]);
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByRole('checkbox', { name: 'Thu' }).click();
+      await dialog.getByRole('button', { name: 'Save change' }).click();
+      await t.page.getByRole('list', { name: 'Raid schedules' }).getByRole('listitem').nth(1).waitFor({ timeout: 10000 });
+      await t.page.getByRole('button', { name: 'Add a one-off night' }).click();
+      const extra = t.page.getByRole('dialog');
+      await extra.getByLabel('Title (optional)').fill('Mythic extra pulls');
+      await extra.getByRole('button', { name: 'Add night' }).click();
+      await t.page.getByText('One-off').first().waitFor({ timeout: 10000 });
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'cal-schedule-cancel',
+    shows: 'Schedule tab with a cancelled night (struck through, with its note) next to Restore, and Cancel on the others',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      const [soon] = sampleNights(now + DAY_MS, now + 14 * DAY_MS);
+      await seedCalendar(t, scheduleScreenOps(now, soon.id));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Restore/ }).waitFor();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-attendance-table',
+    shows: 'Attendance tab (officer): 20 players by role × the last weeks of nights (newest first), a cancelled and an unscheduled night, a no-logs night, a marked cell, per-player rate, and the notes (Warcraft Logs, unmatched names)',
+    init: { answers: ATTENDANCE_ANSWERS },
+    steps: async (t) => {
+      await attendanceScene(t);
+      await t.text('Unmatched in logs');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-attendance-mark',
+    shows: 'Attendance tab (officer): the mark menu open on a past night (Benched / Excused), and the cell after choosing Excused',
+    init: { answers: ATTENDANCE_ANSWERS },
+    steps: async (t) => {
+      await attendanceScene(t);
+      const cell = t.page.locator('tr[data-pid="pseed0013"] button[aria-label*="Mark this night"]').first();
+      await cell.waitFor({ timeout: 10000 });
+      await cell.click();
+      const menu = t.page.getByRole('dialog');
+      await menu.getByRole('button', { name: 'Excused' }).click();
+      await t.settle(1200);
+      const marks = await t.ipc({ action: 'docGet', type: 'calendar', id: 'config' });
+      const doc = marks?.data?.data ?? marks?.data?.doc ?? marks?.data ?? {};
+      if (!Object.values(doc.marks ?? {}).some((m) => m.pseed0013 === 'excused')) throw new Error(`mark not saved `);
+      await cell.click();
+      await t.page.getByRole('dialog').getByRole('button', { name: 'Clear the mark' }).waitFor();
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'cal-attendance-raider',
+    shows: 'Attendance tab as a raider (no calendarEdit): the same table without any mark controls or officer hint',
+    init: { answers: CALENDAR_RAIDER_ANSWERS },
+    steps: async (t) => {
+      await attendanceScene(t);
+      await t.text('Unmatched in logs');
+      if (await t.page.getByRole('button', { name: /Mark this night/ }).count()) throw new Error('raider: sees mark buttons');
+      if (await t.page.getByRole('tab', { name: 'Schedule' }).count()) throw new Error('raider: sees the Schedule tab');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-attendance-old-server',
+    shows: 'Attendance tab when the guild server answers 404: "Attendance needs the guild server update", not an error',
+    init: { answers: { 'pullDesk:calendarAttendance': { ok: false, error: 'Unknown API route', status: 404 } } },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedRoster(t);
+      await seedCalendar(t);
+      await openCalendar(t, 'attendance');
+      await t.text('Attendance needs the guild server update');
+      await t.settle(300);
+    },
+  },
+);
