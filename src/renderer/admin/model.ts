@@ -1,4 +1,7 @@
-import { shortDate, timeOfDay } from '../clock';
+import { shortDate, shortNight, timeOfDay } from '../clock';
+import { difficultyName } from '../logs/nightCalendar';
+import { parsePlanId } from '../plans/model';
+import { parseSetupId, ROSTER_ID } from '../roster/model';
 import { CAPABILITY_NEEDS } from './capabilityNeeds';
 
 /**
@@ -373,6 +376,8 @@ export type AuditNames = {
   capabilities: Record<string, string>;
   /** Character key ("name-realm", lower case) -> "Name-Realm", from the members list. */
   characters?: Record<string, string>;
+  /** Encounter id -> boss name, from the planner's bosses list (`planBosses`). */
+  bosses?: Record<number, string>;
 };
 
 export const AUDIT_ACTIONS: { value: string; label: string }[] = [
@@ -385,7 +390,7 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: 'characters.remove', label: 'Characters unlinked' },
   { value: 'characters.auto', label: 'Characters moved by recordings' },
   { value: 'characters.refused', label: 'Character claims refused' },
-  { value: 'doc.ops', label: 'Plan edits' },
+  { value: 'doc.ops', label: 'Plan, setup and roster edits' },
 ];
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : '');
@@ -434,6 +439,69 @@ const detailCharacters = (
   const name = str(d.name);
   const realm = str(d.realm);
   return name ? (realm ? `${name}-${realm}` : name) : 'a character';
+};
+
+/**
+ * Encounter id -> boss name from the planner's bosses list (`planBosses`:
+ * newest first, one row per boss and difficulty). The first non-empty name
+ * wins, so an older difficulty's row never replaces a newer one.
+ */
+export const bossNameMap = (
+  list: { encounterId: number; encounterName?: string | null }[],
+): Record<number, string> => {
+  const out: Record<number, string> = {};
+  list.forEach((b) => {
+    if (b.encounterName && !out[b.encounterId]) {
+      out[b.encounterId] = b.encounterName;
+    }
+  });
+  return out;
+};
+
+/**
+ * "(Mythic, week of Dec 1)" for a difficulty and raid week ('yyyy-mm-dd', a
+ * Tuesday); a week in another year names it ("week of Dec 2, 2025"), since
+ * the log keeps 13 months.
+ */
+const weekTag = (difficultyId: number, week: string) =>
+  `(${difficultyName(difficultyId)}, week of ${shortNight(week)})`;
+
+/**
+ * What a shared document's edits are called and the words naming it, from the
+ * audit target (`<type>/<id>`, collab.mjs): a plan is named by boss,
+ * difficulty and week, a setup by difficulty and week, the roster needs no
+ * name. Ids that don't parse keep the older raw wording.
+ */
+const docTitle = (
+  target: string | null | undefined,
+  names: AuditNames,
+): { kind: string; on: string } => {
+  if (!target) return { kind: 'plan', on: '' };
+  const slash = target.indexOf('/');
+  const type = slash > 0 ? target.slice(0, slash) : '';
+  const id = slash > 0 ? target.slice(slash + 1) : target;
+  if (type === 'plan') {
+    const plan = parsePlanId(id);
+    if (plan) {
+      const boss =
+        names.bosses?.[plan.encounterId] || `boss ${plan.encounterId}`;
+      return {
+        kind: 'plan',
+        on: ` on ${boss} ${weekTag(plan.difficultyId, plan.week)}`,
+      };
+    }
+  }
+  if (type === 'setup') {
+    const setup = parseSetupId(id);
+    if (setup) {
+      return {
+        kind: 'setup',
+        on: ` ${weekTag(setup.difficultyId, setup.week)}`,
+      };
+    }
+  }
+  if (type === 'roster' && id === ROSTER_ID) return { kind: 'roster', on: '' };
+  return { kind: 'plan', on: ` on ${target.replace(/[/_-]+/g, ' ')}` };
 };
 
 /** One sentence for the Activity list. Unknown actions fall back to the key. */
@@ -498,10 +566,8 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
     case 'doc.ops': {
       // `ops` is how many changes the batch held; `count` how many batches.
       const count = Number(d.ops) || Number(d.count) || 0;
-      const what = entry.target
-        ? ` on ${entry.target.replace(/[/_-]+/g, ' ')}`
-        : '';
-      return `${who} made ${count || 'some'} plan ${count === 1 ? 'edit' : 'edits'}${what}`;
+      const { kind, on } = docTitle(entry.target, names);
+      return `${who} made ${count || 'some'} ${kind} ${count === 1 ? 'edit' : 'edits'}${on}`;
     }
     default:
       return `${who}: ${entry.action}${entry.target ? ` ${entry.target}` : ''}`;

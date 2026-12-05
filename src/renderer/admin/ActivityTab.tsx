@@ -10,6 +10,7 @@ import {
 import { call } from './api';
 import {
   AUDIT_ACTIONS,
+  bossNameMap,
   describeAudit,
   type AuditEntry,
   type AuditNames,
@@ -41,6 +42,14 @@ const ActivityTab = ({
   const [oldServer, setOldServer] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const seq = React.useRef(0);
+  // Boss names for plan edits ("plan 3421-16-…" → the boss). Read once, when
+  // the tab first opens; without them a plan shows as "boss <id>". A failed
+  // read (an owner viewing as a rank without planView, or a passing error)
+  // leaves them unread, so Refresh or opening the tab again tries again.
+  const [bosses, setBosses] = React.useState<Record<number, string> | null>(
+    null,
+  );
+  const [bossTry, setBossTry] = React.useState(0);
 
   const load = React.useCallback(
     async (before: number | null) => {
@@ -82,6 +91,28 @@ const ActivityTab = ({
     if (active) load(null);
   }, [active, load]);
 
+  React.useEffect(() => {
+    if (!active || bosses) return undefined;
+    let live = true;
+    call<{ bosses: { encounterId: number; encounterName: string }[] }>({
+      action: 'planBosses',
+    })
+      .then((response) => {
+        if (live && response.ok) {
+          setBosses(bossNameMap(response.data.bosses ?? []));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [active, bosses, bossTry]);
+
+  const refresh = () => {
+    load(null);
+    setBossTry((n) => n + 1);
+  };
+
   const names: AuditNames = React.useMemo(
     () => ({
       people: Object.fromEntries(
@@ -98,8 +129,9 @@ const ActivityTab = ({
               data.perms.data.capabilities.map((c) => [c.key, c.label]),
             )
           : {},
+      bosses: bosses ?? {},
     }),
-    [data.members.rows, data.perms],
+    [data.members.rows, data.perms, bosses],
   );
 
   if (oldServer) {
@@ -124,14 +156,7 @@ const ActivityTab = ({
             onChange={setAction}
             options={[{ value: ALL, label: 'All activity' }, ...AUDIT_ACTIONS]}
           />
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => {
-              load(null);
-            }}
-          >
+          <Button size="xs" variant="ghost" disabled={busy} onClick={refresh}>
             Refresh
           </Button>
         </>
@@ -144,9 +169,7 @@ const ActivityTab = ({
         <ErrorState
           error={error}
           what="Couldn't load the activity"
-          onRetry={() => {
-            load(null);
-          }}
+          onRetry={refresh}
         />
       )}
       {!entries && !error && <LoadingState label="Loading activity…" />}

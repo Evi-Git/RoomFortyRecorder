@@ -2,6 +2,7 @@ import {
   accessLosses,
   reconnected,
   compareVersions,
+  bossNameMap,
   describeAudit,
   filterMembers,
   isOutOfDate,
@@ -595,5 +596,80 @@ describe('describeAudit', () => {
         names,
       ),
     ).toBe('Server: something.new');
+  });
+
+  test('names plans by boss, difficulty and week; setups by difficulty and week', () => {
+    // The week tag names the year only for another year: pin "now" to Dec 2026.
+    jest.useFakeTimers().setSystemTime(new Date(2026, 11, 5, 12));
+    const at = 0;
+    const edit = (target: string, ops = 3) =>
+      describeAudit(
+        {
+          at,
+          by: '1',
+          byName: 'Evi',
+          action: 'doc.ops',
+          target,
+          detail: { count: 1, ops, firstVersion: 4, lastVersion: 4 },
+        },
+        { ...names, bosses: { 3182: "Belo'ren, Child of Al'ar" } },
+      );
+    expect(edit('plan/3182-16-2026-12-01')).toBe(
+      "Evi made 3 plan edits on Belo'ren, Child of Al'ar (Mythic, week of Dec 1)",
+    );
+    // A boss the bosses list doesn't know (or the list didn't load).
+    expect(edit('plan/3421-15-2026-11-24', 1)).toBe(
+      'Evi made 1 plan edit on boss 3421 (Heroic, week of Nov 24)',
+    );
+    expect(edit('setup/16-2026-12-01', 2)).toBe(
+      'Evi made 2 setup edits (Mythic, week of Dec 1)',
+    );
+    expect(edit('roster/team', 5)).toBe('Evi made 5 roster edits');
+    // Not a Tuesday, so not a plan id: the raw wording stays.
+    expect(edit('plan/3182-16-2026-12-02')).toBe(
+      'Evi made 3 plan edits on plan 3182 16 2026 12 02',
+    );
+    // N3: a week from last year names the year (the log keeps 13 months).
+    expect(edit('plan/3182-16-2025-12-02')).toBe(
+      "Evi made 3 plan edits on Belo'ren, Child of Al'ar (Mythic, week of Dec 2, 2025)",
+    );
+    expect(edit('setup/15-2025-12-02', 1)).toBe(
+      'Evi made 1 setup edit (Heroic, week of Dec 2, 2025)',
+    );
+    // N4: only the team roster is "roster edits"; other roster ids keep the raw wording.
+    expect(edit('roster/other', 2)).toBe(
+      'Evi made 2 plan edits on roster other',
+    );
+    jest.useRealTimers();
+  });
+
+  test('a boss with an empty name shows as "boss <id>" (N2)', () => {
+    expect(
+      describeAudit(
+        {
+          at: 0,
+          by: '1',
+          byName: 'Evi',
+          action: 'doc.ops',
+          target: 'plan/3182-16-2026-12-01',
+          detail: { count: 1, ops: 1 },
+        },
+        { ...names, bosses: { 3182: '' } },
+      ),
+    ).toMatch(/^Evi made 1 plan edit on boss 3182 \(Mythic, week of Dec 1/);
+  });
+});
+
+describe('bossNameMap (N2)', () => {
+  test('keeps the first non-empty name per boss from the newest-first list', () => {
+    expect(
+      bossNameMap([
+        { encounterId: 9, encounterName: 'Other (newest)' },
+        { encounterId: 3182, encounterName: '' },
+        { encounterId: 3182, encounterName: "Kith'ix" },
+        { encounterId: 9, encounterName: 'Other (older difficulty)' },
+        { encounterId: 5, encounterName: null },
+      ]),
+    ).toEqual({ 9: 'Other (newest)', 3182: "Kith'ix" });
   });
 });
