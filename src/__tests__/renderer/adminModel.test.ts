@@ -625,6 +625,12 @@ describe('describeAudit', () => {
       'Evi made 2 setup edits (Mythic, week of Dec 1)',
     );
     expect(edit('roster/team', 5)).toBe('Evi made 5 roster edits');
+    // Wave 4: the calendar's documents.
+    expect(edit('calendar/config', 2)).toBe('Evi made 2 calendar edits');
+    expect(edit('calendar/away', 1)).toBe('Evi made 1 time away edit');
+    expect(edit('signups/2026-12-01', 3)).toBe(
+      'Evi made 3 signup edits (week of Dec 1)',
+    );
     // Not a Tuesday, so not a plan id: the raw wording stays.
     expect(edit('plan/3182-16-2026-12-02')).toBe(
       'Evi made 3 plan edits on plan 3182 16 2026 12 02',

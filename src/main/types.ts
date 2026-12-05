@@ -377,6 +377,8 @@ enum Pages {
   'Plans',
   // [RoomFortyRecorder] Roster: raid team, setups, report (wave 3). Appended.
   'Roster',
+  // [RoomFortyRecorder] Calendar: raid nights, signups, attendance (wave 4). Appended.
+  'Calendar',
 }
 
 /**

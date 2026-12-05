@@ -4263,3 +4263,95 @@ scenes.push({
     if (!(await btn.isDisabled())) throw new Error('cap: Add character is enabled at 8');
   },
 });
+
+// --- wave 4: calendar (foundation) ---
+// Shared documents `calendar/config`, `calendar/away`, `signups/<week>`
+// (guild-cloud-server/calendar.mjs). Nights are derived from the schedules,
+// so scenes compute them with the server's own `nightsBetween`.
+import { nightsBetween as calendarNights } from '../../guild-cloud-server/calendar.mjs';
+
+/** Room Forty's raid schedule: Mon/Tue/Wed Mythic, 8:00–11:30 PM Eastern, from 8 weeks ago. */
+export const SAMPLE_SCHEDULE_ID = 'sseedrm40';
+export const sampleCalendarConfig = (ms = Date.now()) => ({
+  tz: 'America/New_York',
+  schedules: {
+    [SAMPLE_SCHEDULE_ID]: {
+      days: [1, 2, 3],
+      start: '20:00',
+      end: '23:30',
+      difficultyId: 16,
+      from: new Date(ms - 56 * 86400000).toISOString().slice(0, 10),
+      until: null,
+      title: 'Mythic',
+    },
+  },
+});
+export const SAMPLE_CALENDAR_OPS = (ms = Date.now()) => {
+  const config = sampleCalendarConfig(ms);
+  return [
+    { op: 'set', path: ['tz'], value: config.tz },
+    { op: 'set', path: ['schedules', SAMPLE_SCHEDULE_ID], value: config.schedules[SAMPLE_SCHEDULE_ID] },
+  ];
+};
+
+/** The sample schedule's nights starting in [from, to) (epoch ms). */
+export const sampleNights = (from, to, config = sampleCalendarConfig()) => calendarNights(config, from, to);
+
+/** Write `calendar/config` (the sample schedule unless told otherwise). */
+export async function seedCalendar(t, ops = SAMPLE_CALENDAR_OPS()) {
+  await seedDoc(t, 'calendar', 'config', ops);
+}
+
+/** Write `calendar/away`. */
+export async function seedAway(t, ops) {
+  await seedDoc(t, 'calendar', 'away', ops);
+}
+
+const SAMPLE_STATUSES = ['present', 'present', 'present', 'late', 'tentative', 'standby', 'absent', null];
+/**
+ * Answers for these nights (as the owner, who may answer for anyone): a
+ * fixed mix per raider so screenshots are stable; null = left Pending.
+ * Odonkey (index 5, the harness user's card) is left Pending.
+ */
+export const sampleSignupOps = (nights, by = HARNESS_DISCORD_ID) =>
+  nights.flatMap((night, n) =>
+    RAIDERS.map((_, i) => i)
+      .filter((i) => i !== 5)
+      .map((i) => [i, SAMPLE_STATUSES[(i + n * 3) % SAMPLE_STATUSES.length]])
+      .filter(([, status]) => status)
+      .map(([i, status]) => ({
+        op: 'set',
+        path: ['nights', night.id, rosterPid(i)],
+        value: { status, by, at: night.startAt - 86400000, ...(status === 'late' ? { note: 'Work runs late' } : {}) },
+      })),
+  );
+
+/** Write the answers for `nights` into their weeks' signups documents. */
+export async function seedSignups(t, nights, opsFor = sampleSignupOps) {
+  const byWeek = new Map();
+  for (const night of nights) byWeek.set(night.week, [...(byWeek.get(night.week) ?? []), night]);
+  for (const [week, list] of byWeek) await seedDoc(t, 'signups', week, opsFor(list));
+}
+
+/** Open the Calendar page at a tab ('calendar', 'attendance', 'schedule') and wait for it. */
+export async function openCalendar(t, tab = 'calendar') {
+  await t.page.evaluate((v) => {
+    localStorage.setItem('rf-calendar-tab', v);
+    sessionStorage.setItem('rf-page', 'Calendar');
+  }, tab);
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Calendar' }).waitFor({ timeout: 20000 });
+  await t.settle(800);
+}
+
+scenes.push({
+  name: 'calendar-shell',
+  shows: 'Calendar page shell (foundation): the tabs, a seeded schedule and this week’s answers',
+  steps: async (t) => {
+    await seedRoster(t);
+    await seedCalendar(t);
+    const now = Date.now();
+    await seedSignups(t, sampleNights(now - 7 * 86400000, now + 14 * 86400000));
+    await openCalendar(t, 'calendar');
+  },
+});

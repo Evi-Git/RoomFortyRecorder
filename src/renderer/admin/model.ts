@@ -507,6 +507,14 @@ const docTitle = (
     }
   }
   if (type === 'roster' && id === ROSTER_ID) return { kind: 'roster', on: '' };
+  // Wave 4: the calendar (calendar/config, calendar/away, signups/<week>).
+  if (type === 'calendar' && id === 'config')
+    return { kind: 'calendar', on: '' };
+  if (type === 'calendar' && id === 'away')
+    return { kind: 'time away', on: '' };
+  if (type === 'signups' && /^\d{4}-\d{2}-\d{2}$/.test(id)) {
+    return { kind: 'signup', on: ` (week of ${shortNight(id)})` };
+  }
   return { kind: 'plan', on: ` on ${target.replace(/[/_-]+/g, ' ')}` };
 };
 

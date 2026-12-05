@@ -29,6 +29,7 @@ import { createAudit } from './audit.mjs';
 import { registerPlanType, createPlans, createPlanLookup } from './plans.mjs';
 import { createPlanInfo } from './plan-info.mjs';
 import { registerRosterTypes, createRoster } from './roster.mjs';
+import { registerCalendarTypes } from './calendar.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import {
   logUnhandledRejections,
@@ -565,6 +566,8 @@ const collab = createCollab({
 registerPlanType(collab);
 // The roster (roster.mjs): the `roster` and `setup` document types.
 registerRosterTypes(collab);
+// The calendar (calendar.mjs): the `calendar` and `signups` document types.
+registerCalendarTypes(collab);
 const plans = createPlans({ storage: STORAGE, collab });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));

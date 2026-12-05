@@ -160,7 +160,9 @@ export const createCollab = ({
   const typeCounts = new Map();
   let closed = false;
 
-  const ctx = { can, charactersOf, now };
+  // `peek` lets a type's authorize()/view() read another document (the
+  // calendar reads the roster and its schedule). Read-only; filled in below.
+  const ctx = { can, charactersOf, now, peek: (type, id) => peek(type, id) };
 
   const registerDocType = (type, definition) => {
     if (!LIMITS.typeName.test(type) || RESERVED.test(type)) throw new Error(`Bad document type name: ${type}`);
@@ -374,7 +376,7 @@ export const createCollab = ({
       for (let i = 0; i < ops.length; i += 1) {
         const op = ops[i];
         if (def.validate) {
-          const problem = await def.validate(op);
+          const problem = await def.validate(op, opCtx);
           if (problem !== true) throw new HttpError(400, typeof problem === 'string' ? problem : 'Invalid op', { op: i });
         }
         const verdict = await def.authorize(person, op, doc(data), opCtx);

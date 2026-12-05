@@ -296,6 +296,12 @@ export const PREF = {
     'local',
     'Cooldown plans: JSON list of spell categories hidden by the filter chips.',
   ),
+  // Wave 4: calendar (calendar/*)
+  calendarTab: def(
+    'rf-calendar-tab',
+    'local',
+    'Calendar: last tab (calendar, attendance, schedule).',
+  ),
   // Wave 3: roster (roster/*)
   rosterTab: def(
     'rf-roster-tab',

@@ -265,6 +265,7 @@ export type PullDeskRequest =
   | { action: 'rosterReport' }
   | { action: 'rosterRefresh'; keys?: string[] }
   | { action: 'rosterCharacters' }
+  | { action: 'calendarAttendance'; from: number; to: number }
   | {
       action: 'planTimeline';
       encounterId: number;
@@ -1824,6 +1825,17 @@ export default class PullDesk {
         return client.pullDeskRequest('get', '/characters', undefined, {
           area: 'roster',
         });
+      // Wave 4: attendance from our logs (attendance.mjs). The calendar
+      // itself is shared documents (docGet/docOps, 'calendar' / 'signups').
+      case 'calendarAttendance': {
+        const query = new URLSearchParams({
+          from: String(Math.round(Number(request.from) || 0)),
+          to: String(Math.round(Number(request.to) || 0)),
+        });
+        return client.pullDeskRequest('get', `?${query}`, undefined, {
+          area: 'attendance',
+        });
+      }
       case 'planTimeline': {
         const query = new URLSearchParams({
           encounterId: String(request.encounterId),

@@ -38,6 +38,8 @@ export const DENIED = {
   planView: 'Your Discord role cannot see cooldown plans',
   rosterView: 'Your Discord role cannot see the roster',
   rosterEdit: 'Only officers can change the roster',
+  calendarView: 'Your Discord role cannot see the calendar',
+  calendarEdit: 'Only officers can run the calendar',
   owner: 'Only the owner can do that',
   ownerAlways: 'Only the owner can change permissions',
 };
