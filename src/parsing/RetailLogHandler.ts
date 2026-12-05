@@ -248,7 +248,7 @@ export default class RetailLogHandler extends LogHandler {
       const logDifficultyID = parseInt(line.arg(3), 10);
       const difficulty = instanceDifficulty[logDifficultyID];
       if (!difficulty) {
-        console.info(
+        console.warn(
           '[RetailLogHandler] Ignoring unknown difficulty ID:',
           logDifficultyID,
         );

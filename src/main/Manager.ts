@@ -690,20 +690,23 @@ export default class Manager {
      * Probably should rename the PTTKeyPressEvent, it's generic and not
      * specific to Push to Talk, it's just like that for historical reasons.
      */
-    ipcMain.handle('getNextKeyPress', async (): Promise<PTTKeyPressEvent> => {
-      this.cancelKeyCapture?.();
-      this.manualHotKeyDisabled = true;
-      const capture = nextInputPressPromise();
-      this.cancelKeyCapture = capture.cancel;
-      try {
-        return await capture.promise;
-      } finally {
-        if (this.cancelKeyCapture === capture.cancel) {
-          this.cancelKeyCapture = null;
-          this.manualHotKeyDisabled = false;
+    ipcMain.handle(
+      'getNextKeyPress',
+      async (): Promise<PTTKeyPressEvent | null> => {
+        this.cancelKeyCapture?.();
+        this.manualHotKeyDisabled = true;
+        const capture = nextInputPressPromise();
+        this.cancelKeyCapture = capture.cancel;
+        try {
+          return await capture.promise;
+        } finally {
+          if (this.cancelKeyCapture === capture.cancel) {
+            this.cancelKeyCapture = null;
+            this.manualHotKeyDisabled = false;
+          }
         }
-      }
-    });
+      },
+    );
 
     ipcMain.on('refreshCombatLogStatus', () => {
       this.refreshCombatLoggingStatus();

@@ -99,40 +99,58 @@ export const makeCoachClip = async (
     );
     const thumbnail = (await fsp.readFile(thumbPath)).toString('base64');
 
-    // A normal clip's metadata, so it appears under Clips too.
-    const stat = await fsp.stat(videoPath);
-    const metadata = buildClipMetadata(
-      rendererVideoToMetadata({ ...video }),
-      LENGTH_SECONDS,
-      now,
-      start,
-      video.videoName,
-    );
-    metadata.size = stat.size;
-    await writeMetadataFile(videoPath, metadata);
+    let savedLocally = false;
+    try {
+      // A normal clip's metadata, so it appears under Clips too.
+      const stat = await fsp.stat(videoPath);
+      const metadata = buildClipMetadata(
+        rendererVideoToMetadata({ ...video }),
+        LENGTH_SECONDS,
+        now,
+        start,
+        video.videoName,
+      );
+      metadata.size = stat.size;
+      await writeMetadataFile(videoPath, metadata);
+      savedLocally = true;
 
-    onStage('uploading');
-    const client = CloudClient.getInstance();
-    await client.putFile(videoPath, -1, () => {});
-    const cloudMetadata: CloudMetadata = {
-      ...metadata,
-      start: metadata.start || now.getTime(),
-      uniqueHash: metadata.uniqueHash || '',
-      videoName: name,
-      videoKey: `${name}.mp4`,
-    };
-    await client.postVideo(cloudMetadata);
+      onStage('uploading');
+      const client = CloudClient.getInstance();
+      await client.putFile(videoPath, -1, () => {});
+      const cloudMetadata: CloudMetadata = {
+        ...metadata,
+        start: metadata.start || now.getTime(),
+        uniqueHash: metadata.uniqueHash || '',
+        videoName: name,
+        videoKey: `${name}.mp4`,
+      };
+      await client.postVideo(cloudMetadata);
 
-    DiskClient.getInstance().refreshStatus();
-    DiskClient.getInstance().refreshVideos();
+      DiskClient.getInstance().refreshStatus();
+      DiskClient.getInstance().refreshVideos();
 
-    return { videoName: name, thumbnail, start };
+      return { videoName: name, thumbnail, start };
+    } catch (error) {
+      if (savedLocally) {
+        // The clip and its metadata are already saved locally under Clips;
+        // refresh the local list so the user sees it as the UI promises.
+        DiskClient.getInstance().refreshStatus();
+        DiskClient.getInstance().refreshVideos();
+      }
+      throw error;
+    }
   } catch (error) {
-    // Don't leave orphan clip files in storageDir when cutting or upload fails.
-    await Promise.all([
-      fsp.unlink(videoPath).catch(() => {}),
-      fsp.unlink(metaPath).catch(() => {}),
-    ]);
+    // Only clean up partial files if we failed before metadata was written.
+    const hasMeta = await fsp
+      .access(metaPath)
+      .then(() => true)
+      .catch(() => false);
+    if (!hasMeta) {
+      await Promise.all([
+        fsp.unlink(videoPath).catch(() => {}),
+        fsp.unlink(metaPath).catch(() => {}),
+      ]);
+    }
     throw error;
   } finally {
     await fsp.unlink(thumbPath).catch(() => {});

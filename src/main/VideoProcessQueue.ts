@@ -613,8 +613,13 @@ export default class VideoProcessQueue {
     const client = CloudClient.getInstance();
 
     try {
+      const safeVideoName = path.basename(videoName);
+      if (!safeVideoName || safeVideoName === '.' || safeVideoName === '..') {
+        throw new Error(`Invalid video name: ${videoName}`);
+      }
+
       await client.getAsFile(
-        `${videoName}.mp4`,
+        `${safeVideoName}.mp4`,
         videoSource,
         storageDir,
         progressCallback,
@@ -625,7 +630,7 @@ export default class VideoProcessQueue {
       // the entry from the inProgressDownloads when done, meaning that a repeated
       // attempt to download would fail.
       const metadata = rendererVideoToMetadata({ ...video });
-      const videoPath = path.join(storageDir, `${videoName}.mp4`);
+      const videoPath = path.join(storageDir, `${safeVideoName}.mp4`);
       await writeMetadataFile(videoPath, metadata);
     } catch (error) {
       console.error(

@@ -273,10 +273,10 @@ export default class PullMeters {
   // Casts by owner guid -> spellId -> bucket -> count.
   private casts = new Map<string, Map<number, Map<number, number>>>();
 
-  // Damage-reduction buffs on raiders: target guid -> spellId -> { caster, stacks }.
+  // Damage-reduction buffs on raiders: target guid -> spellId -> { caster, stacks, appliedAt }.
   private reductions = new Map<
     string,
-    Map<number, { caster: string; stacks: number }>
+    Map<number, { caster: string; stacks: number; appliedAt: number }>
   >();
 
   // Every cast with its time: owner guid -> spellId -> { name, times }.
@@ -408,11 +408,13 @@ export default class PullMeters {
             ? this.lastCaster.get(dr.castId)
             : undefined);
       const onTarget = this.reductions.get(e.dst) ?? new Map();
+      const appliedAt = Math.round(t * 10);
       if (applied) {
         if (!caster) return;
         onTarget.set(e.spellId, {
           caster,
           stacks: dr.perStack ? (dr.stacks ?? 1) : 1,
+          appliedAt,
         });
         this.reductions.set(e.dst, onTarget);
       } else if (dr.perStack) {
@@ -420,7 +422,7 @@ export default class PullMeters {
         if (existing) {
           existing.stacks = e.stacks;
         } else if (caster && e.stacks > 0) {
-          onTarget.set(e.spellId, { caster, stacks: e.stacks });
+          onTarget.set(e.spellId, { caster, stacks: e.stacks, appliedAt });
           this.reductions.set(e.dst, onTarget);
         }
       }
@@ -479,17 +481,18 @@ export default class PullMeters {
         if (NOT_REDUCED.has(e.spellId)) return;
         const active = this.reductions.get(e.dst);
         if (!active || active.size === 0) return;
-        // Skip auras replaced by another active aura (e.g. Gift of the Golden
-        // Val'kyr puts 86659 on alongside 393108).
-        const replaced = new Set<number>();
-        active.forEach((_, drId) => {
+        // Skip auras applied in the same tick as another aura that replaces
+        // them (e.g. Gift of the Golden Val'kyr puts 86659 on alongside
+        // 393108), matching logs/query.ts.
+        const replaced = new Set<string>();
+        active.forEach((entry, drId) => {
           const rep = DAMAGE_REDUCTION[drId]?.replaces;
-          if (rep) replaced.add(rep);
+          if (rep) replaced.add(`${rep}|${entry.appliedAt}`);
         });
         // A killing blow's overkill wasn't taken, so nothing was kept off.
         const taken = Math.max(0, amount - (e.overkill > 0 ? e.overkill : 0));
         active.forEach((entry, drId) => {
-          if (replaced.has(drId)) return;
+          if (replaced.has(`${drId}|${entry.appliedAt}`)) return;
           const dr = DAMAGE_REDUCTION[drId];
           if (!dr || (dr.magicOnly && e.school === 1)) return;
           const r = dr.perStack ? entry.stacks * dr.perStack : dr.r;

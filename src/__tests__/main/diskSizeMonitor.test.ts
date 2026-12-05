@@ -78,7 +78,7 @@ describe('DiskSizeMonitor.run', () => {
     expect(mockDeleteVideoDisk).not.toHaveBeenCalled();
   });
 
-  it('skips files whose metadata read fails instead of deleting them', async () => {
+  it('skips files whose metadata read fails transiently instead of deleting them', async () => {
     const gb = 1024 ** 3;
     const files = [
       file('/videos/locked.mp4', Math.round(0.6 * gb)),
@@ -86,13 +86,40 @@ describe('DiskSizeMonitor.run', () => {
     ];
     mockGetSortedVideos.mockResolvedValue(files);
     mockGetMetadataForVideo.mockImplementation(async (name: string) => {
-      if (name.includes('locked')) throw new Error('EBUSY');
+      if (name.includes('locked')) {
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      }
       return { protected: false };
     });
 
     await new DiskSizeMonitor().run();
     expect(mockDeleteVideoDisk).toHaveBeenCalledTimes(1);
     expect(mockDeleteVideoDisk).toHaveBeenCalledWith('/videos/old.mp4');
+  });
+
+  it('evicts aged ENOENT and corrupt-JSON orphans while protecting fresh ones', async () => {
+    const gb = 1024 ** 3;
+    const now = Date.now();
+    const twoHoursAgo = now - 2 * 60 * 60 * 1000;
+    const fiveMinutesAgo = now - 5 * 60 * 1000;
+    const files = [
+      file('/videos/old-missing.mp4', Math.round(0.4 * gb), twoHoursAgo),
+      file('/videos/old-corrupt.mp4', Math.round(0.4 * gb), twoHoursAgo),
+      file('/videos/fresh-missing.mp4', Math.round(0.4 * gb), fiveMinutesAgo),
+    ];
+    mockGetSortedVideos.mockResolvedValue(files);
+    mockGetMetadataForVideo.mockImplementation(async (name: string) => {
+      if (name.includes('missing')) {
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      }
+      throw new SyntaxError('Unexpected end of JSON input');
+    });
+
+    await new DiskSizeMonitor().run();
+    expect(mockDeleteVideoDisk).toHaveBeenCalledWith('/videos/old-missing.mp4');
+    expect(mockDeleteVideoDisk).not.toHaveBeenCalledWith(
+      '/videos/fresh-missing.mp4',
+    );
   });
 
   it('serializes overlapping run() calls across instances', async () => {

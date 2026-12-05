@@ -58,20 +58,26 @@ const ManualSettings = (props: IProps) => {
 
     const listenNextKeyPress = async () => {
       if (manualHotKeyFieldFocused) {
-        let keyPressEvent = await getNextKeyOrMouseEvent();
+        try {
+          let keyPressEvent = await getNextKeyOrMouseEvent();
 
-        while (
-          keyPressEvent.type === PTTEventType.EVENT_MOUSE_PRESSED ||
-          keyPressEvent.type === PTTEventType.EVENT_MOUSE_RELEASED
-        ) {
-          // Don't accept mouse events
-          keyPressEvent = await getNextKeyOrMouseEvent();
+          while (
+            keyPressEvent &&
+            (keyPressEvent.type === PTTEventType.EVENT_MOUSE_PRESSED ||
+              keyPressEvent.type === PTTEventType.EVENT_MOUSE_RELEASED)
+          ) {
+            // Don't accept mouse events
+            keyPressEvent = await getNextKeyOrMouseEvent();
+          }
+
+          setManualHotKeyFieldFocused(false);
+          if (!keyPressEvent) return;
+          setManualHotKey(keyPressEvent);
+          setManualKeyConfig(keyPressEvent);
+          manualHotKeyInputRef.current?.blur();
+        } catch {
+          setManualHotKeyFieldFocused(false);
         }
-
-        setManualHotKeyFieldFocused(false);
-        setManualHotKey(keyPressEvent);
-        setManualKeyConfig(keyPressEvent);
-        manualHotKeyInputRef.current?.blur();
       }
     };
 

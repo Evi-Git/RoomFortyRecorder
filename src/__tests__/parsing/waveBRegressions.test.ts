@@ -80,7 +80,7 @@ describe('RaidEncounter.onSpellDamage NaN guard', () => {
 });
 
 describe('ChallengeModeDungeon.upgradeLevel fallback', () => {
-  it('returns 0 instead of throwing when dungeon timings are unknown', () => {
+  it('returns undefined and omits level from filename when dungeon timings are unknown', () => {
     const dungeon = new ChallengeModeDungeon(
       new Date(),
       999999,
@@ -89,7 +89,9 @@ describe('ChallengeModeDungeon.upgradeLevel fallback', () => {
       [],
       Flavour.Retail,
     );
-    dungeon.CMDuration = 1200;
-    expect(dungeon.upgradeLevel).toBe(0);
+    dungeon.endChallengeMode(new Date(), 1200, true);
+    expect(dungeon.upgradeLevel).toBeUndefined();
+    expect(dungeon.resultInfo).toBe('');
+    expect(dungeon.getFileName()).toBe('Unknown Dungeon +12');
   });
 });

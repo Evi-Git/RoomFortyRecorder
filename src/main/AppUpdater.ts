@@ -108,7 +108,13 @@ export default class AppUpdater {
     if (!this.window.isDestroyed()) {
       this.window.webContents.send('appUpdating', this.pendingVersion ?? null);
     }
-    setTimeout(() => autoUpdater.quitAndInstall(false, true), 1500);
+    setTimeout(() => {
+      try {
+        autoUpdater.quitAndInstall(false, true);
+      } catch (err) {
+        this.onError(err);
+      }
+    }, 1500);
   }
 
   private downloadTimer?: NodeJS.Timeout;
@@ -162,6 +168,7 @@ export default class AppUpdater {
    * same failure: the second one just replaces the first's timer.
    */
   private onError(err: unknown) {
+    this.installing = false;
     const message = AppUpdater.describeError(err);
     console.warn('[AutoUpdater] Failed:', err);
     this.clearRetry();

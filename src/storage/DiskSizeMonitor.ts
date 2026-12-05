@@ -77,6 +77,8 @@ export default class DiskSizeMonitor {
       'GB',
     );
 
+    const ORPHAN_GRACE_MS = 60 * 60 * 1000;
+    const now = Date.now();
     const unprotectedFiles = await asyncFilter(
       files,
       async (file: FileInfo) => {
@@ -85,8 +87,19 @@ export default class DiskSizeMonitor {
           const isUnprotected = !(metadata.protected || false);
           return isUnprotected;
         } catch (error) {
+          const code = (error as NodeJS.ErrnoException)?.code;
+          const isPermanentOrphan =
+            code === 'ENOENT' || error instanceof SyntaxError;
+          if (isPermanentOrphan && now - file.mtime >= ORPHAN_GRACE_MS) {
+            console.warn(
+              '[DiskSizeMonitor] Treating aged orphan with missing/corrupt metadata as evictable:',
+              file.name,
+              String(error),
+            );
+            return true;
+          }
           // Never delete a recording because of a transient metadata read error
-          // (e.g. antivirus lock or concurrent write); skip it for this pass.
+          // (e.g. antivirus lock or concurrent write) or a fresh cut in progress.
           console.warn(
             '[DiskSizeMonitor] Failed to get metadata for',
             file.name,

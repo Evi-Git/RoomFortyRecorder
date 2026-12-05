@@ -189,7 +189,7 @@ export default abstract class LogHandler {
     );
 
     if (!isRecognisedDifficulty) {
-      console.info(
+      console.warn(
         `[LogHandler] Ignoring unknown difficulty ID: ${difficultyID}`,
       );
       return;

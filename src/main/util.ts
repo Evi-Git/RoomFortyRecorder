@@ -659,13 +659,13 @@ const convertUioHookEvent = (
  * leaked listeners from racing two independent `.once()` calls.
  */
 const nextInputPressPromise = (): {
-  promise: Promise<PTTKeyPressEvent>;
+  promise: Promise<PTTKeyPressEvent | null>;
   cancel: () => void;
 } => {
   let settled = false;
   let onKey: ((event: UiohookKeyboardEvent) => void) | null = null;
   let onMouse: ((event: UiohookMouseEvent) => void) | null = null;
-  let rejectPromise: ((reason?: unknown) => void) | null = null;
+  let resolvePromise: ((value: PTTKeyPressEvent | null) => void) | null = null;
 
   const cleanup = () => {
     if (onKey) {
@@ -678,8 +678,8 @@ const nextInputPressPromise = (): {
     }
   };
 
-  const promise = new Promise<PTTKeyPressEvent>((resolve, reject) => {
-    rejectPromise = reject;
+  const promise = new Promise<PTTKeyPressEvent | null>((resolve) => {
+    resolvePromise = resolve;
     onKey = (event: UiohookKeyboardEvent) => {
       if (settled) return;
       settled = true;
@@ -702,7 +702,7 @@ const nextInputPressPromise = (): {
     if (settled) return;
     settled = true;
     cleanup();
-    rejectPromise?.(new Error('Key capture cancelled'));
+    resolvePromise?.(null);
   };
 
   return { promise, cancel };
