@@ -46,6 +46,9 @@ const ManualSettings = (props: IProps) => {
   );
 
   useEffect(() => {
+    if (!manualHotKeyFieldFocused) return undefined;
+    let cancelled = false;
+
     const setManualKeyConfig = (event: PTTKeyPressEvent) => {
       setConfig((prevState) => {
         return {
@@ -57,31 +60,34 @@ const ManualSettings = (props: IProps) => {
     };
 
     const listenNextKeyPress = async () => {
-      if (manualHotKeyFieldFocused) {
-        try {
-          let keyPressEvent = await getNextKeyOrMouseEvent();
+      try {
+        let keyPressEvent = await getNextKeyOrMouseEvent();
 
-          while (
-            keyPressEvent &&
-            (keyPressEvent.type === PTTEventType.EVENT_MOUSE_PRESSED ||
-              keyPressEvent.type === PTTEventType.EVENT_MOUSE_RELEASED)
-          ) {
-            // Don't accept mouse events
-            keyPressEvent = await getNextKeyOrMouseEvent();
-          }
-
-          setManualHotKeyFieldFocused(false);
-          if (!keyPressEvent) return;
-          setManualHotKey(keyPressEvent);
-          setManualKeyConfig(keyPressEvent);
-          manualHotKeyInputRef.current?.blur();
-        } catch {
-          setManualHotKeyFieldFocused(false);
+        while (
+          !cancelled &&
+          keyPressEvent &&
+          (keyPressEvent.type === PTTEventType.EVENT_MOUSE_PRESSED ||
+            keyPressEvent.type === PTTEventType.EVENT_MOUSE_RELEASED)
+        ) {
+          // Don't accept mouse events
+          keyPressEvent = await getNextKeyOrMouseEvent();
         }
+
+        if (cancelled) return;
+        setManualHotKeyFieldFocused(false);
+        if (!keyPressEvent) return;
+        setManualHotKey(keyPressEvent);
+        setManualKeyConfig(keyPressEvent);
+        manualHotKeyInputRef.current?.blur();
+      } catch {
+        if (!cancelled) setManualHotKeyFieldFocused(false);
       }
     };
 
     listenNextKeyPress();
+    return () => {
+      cancelled = true;
+    };
   }, [manualHotKeyFieldFocused, setConfig]);
 
   useEffect(() => {

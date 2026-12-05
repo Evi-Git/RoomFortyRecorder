@@ -25,7 +25,6 @@ interface IProps {
 }
 
 const ipc = window.electron.ipcRenderer;
-let debounceTimeout: NodeJS.Timeout | null;
 
 const GeneralSettings: React.FC<IProps> = (props: IProps) => {
   const sid = useScopedIds();
@@ -33,13 +32,15 @@ const GeneralSettings: React.FC<IProps> = (props: IProps) => {
   const { language } = appState;
   const [config, setConfig] = useSettings();
   const initialRenderVideoConfig = useRef(true);
+  const debounceTimeout = useRef<NodeJS.Timeout | null>(null);
+  const pendingReconfigure = useRef(false);
 
   useEffect(() => {
     if (initialRenderVideoConfig.current) {
       // Drop out if initial render, we don't care about settings
       // changes until the user has had a chance to make some.
       initialRenderVideoConfig.current = false;
-      return;
+      return undefined;
     }
 
     const toSet: Record<string, unknown> = {
@@ -54,19 +55,43 @@ const GeneralSettings: React.FC<IProps> = (props: IProps) => {
 
     setConfigValues(toSet);
 
-    if (debounceTimeout) {
-      clearTimeout(debounceTimeout);
+    if (debounceTimeout.current) {
+      clearTimeout(debounceTimeout.current);
     }
 
-    debounceTimeout = setTimeout(() => {
+    pendingReconfigure.current = true;
+    debounceTimeout.current = setTimeout(() => {
+      debounceTimeout.current = null;
+      pendingReconfigure.current = false;
       ipc.reconfigureBase();
     }, 500);
+
+    return () => {
+      if (debounceTimeout.current) {
+        clearTimeout(debounceTimeout.current);
+        debounceTimeout.current = null;
+      }
+    };
   }, [
     config.separateBufferPath,
     config.storagePath,
     config.bufferStoragePath,
     config.maxStorage,
   ]);
+
+  useEffect(
+    () => () => {
+      if (debounceTimeout.current) {
+        clearTimeout(debounceTimeout.current);
+        debounceTimeout.current = null;
+      }
+      if (pendingReconfigure.current) {
+        pendingReconfigure.current = false;
+        ipc.reconfigureBase();
+      }
+    },
+    [],
+  );
 
   const setSeparateBufferPath = (checked: boolean) => {
     setConfig((prevState) => {

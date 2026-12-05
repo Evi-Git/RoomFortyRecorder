@@ -284,19 +284,37 @@ const SpellTimeline: React.FC<IProps> = ({
     }
   };
 
+  const safeReleasePointerCapture = (
+    el: HTMLElement | null,
+    pointerId: number,
+  ) => {
+    if (!el) return;
+    try {
+      if (el.hasPointerCapture?.(pointerId)) {
+        el.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Browser already released pointer capture.
+    }
+  };
+
   const onScrubUp = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!scrubbing.current) return;
     scrubbing.current = false;
-    scroller.current?.releasePointerCapture(event.pointerId);
+    safeReleasePointerCapture(scroller.current, event.pointerId);
     onScrubEnd(timeAt(event.clientX));
   };
 
   // ---- Resizing ---------------------------------------------------------------
 
+  const resizeCleanupRef = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => () => resizeCleanupRef.current?.(), []);
+
   const onResizeDown = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    resizeCleanupRef.current?.();
     const target = event.currentTarget;
-    target.setPointerCapture(event.pointerId);
+    target.setPointerCapture?.(event.pointerId);
     const startY = event.clientY;
     const startHeight = panelHeight;
 
@@ -304,17 +322,24 @@ const SpellTimeline: React.FC<IProps> = ({
       setHeight(
         clamp(startHeight - (e.clientY - startY), minHeight, maxHeight),
       );
-    const up = (e: PointerEvent) => {
-      target.releasePointerCapture(e.pointerId);
+    const cleanup = () => {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+      if (resizeCleanupRef.current === cleanup) resizeCleanupRef.current = null;
+    };
+    const up = (e: PointerEvent) => {
+      safeReleasePointerCapture(target, e.pointerId);
+      cleanup();
       setHeight((h) => {
         local.setString(PREF.timelineHeight, String(h));
         return h;
       });
     };
+    resizeCleanupRef.current = cleanup;
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
   };
 
   // ---- Ruler ------------------------------------------------------------------

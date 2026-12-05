@@ -156,6 +156,23 @@ export const useAdminData = () => {
     );
   }, []);
 
+  /** Patches fields on one member's row without overwriting concurrent updates. */
+  const patchMemberRow = React.useCallback(
+    (discordId: string, patch: Partial<MemberRow>) => {
+      setMembers((prev) =>
+        prev.rows
+          ? {
+              ...prev,
+              rows: prev.rows.map((m) =>
+                m.discordId === discordId ? { ...m, ...patch } : m,
+              ),
+            }
+          : prev,
+      );
+    },
+    [],
+  );
+
   return {
     perms,
     members,
@@ -164,6 +181,7 @@ export const useAdminData = () => {
     loadMembers,
     setPermsData,
     setMemberRow,
+    patchMemberRow,
   };
 };
 

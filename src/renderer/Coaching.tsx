@@ -491,27 +491,38 @@ export const FlagBar = ({
   onChange,
 }: {
   flags: Flag[];
-  onChange: (flags: Flag[]) => void;
+  onChange: React.Dispatch<React.SetStateAction<Flag[]>>;
 }) => {
   const [editing, setEditing] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState('');
+  const [error, setError] = React.useState('');
 
   const saveNote = async (flag: Flag) => {
     setEditing(null);
     if (draft === flag.note) return;
+    setError('');
     const response = await coachCall<Flag>({
       action: 'editFlag',
       id: flag.id,
       note: draft,
     });
     if (response.ok) {
-      onChange(flags.map((f) => (f.id === flag.id ? response.data : f)));
+      onChange((prev) =>
+        prev.map((f) => (f.id === flag.id ? response.data : f)),
+      );
+    } else {
+      setError(response.error);
     }
   };
 
   const remove = async (flag: Flag) => {
+    setError('');
     const response = await coachCall({ action: 'deleteFlag', id: flag.id });
-    if (response.ok) onChange(flags.filter((f) => f.id !== flag.id));
+    if (response.ok) {
+      onChange((prev) => prev.filter((f) => f.id !== flag.id));
+    } else {
+      setError(response.error);
+    }
   };
 
   if (!flags.length) {
@@ -524,56 +535,63 @@ export const FlagBar = ({
   }
 
   return (
-    <div className="flex items-center gap-x-2 overflow-x-auto">
-      {flags.map((flag) => (
-        <div
-          key={flag.id}
-          className="flex items-center gap-x-1.5 shrink-0 rounded-md border border-card bg-background/60 px-2 py-1 text-xs"
-        >
-          <span className="tabular-nums text-foreground-lighter">
-            {clock(flag.at)}
-          </span>
-          <span className="text-foreground">
-            {flag.streamer || 'stream'} · {flag.by}
-          </span>
-          {editing === flag.id ? (
-            <input
-              autoFocus
-              className="bg-card rounded px-1 py-0.5 w-48 text-foreground-lighter"
-              value={draft}
-              maxLength={500}
-              placeholder="What happened?"
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={() => saveNote(flag)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') saveNote(flag);
-                if (e.key === 'Escape') setEditing(null);
-                e.stopPropagation();
-              }}
-            />
-          ) : (
+    <div className="flex flex-col gap-y-1">
+      {error && (
+        <span role="alert" className="text-xs text-error-text">
+          {error}
+        </span>
+      )}
+      <div className="flex items-center gap-x-2 overflow-x-auto">
+        {flags.map((flag) => (
+          <div
+            key={flag.id}
+            className="flex items-center gap-x-1.5 shrink-0 rounded-md border border-card bg-background/60 px-2 py-1 text-xs"
+          >
+            <span className="tabular-nums text-foreground-lighter">
+              {clock(flag.at)}
+            </span>
+            <span className="text-foreground">
+              {flag.streamer || 'stream'} · {flag.by}
+            </span>
+            {editing === flag.id ? (
+              <input
+                autoFocus
+                className="bg-card rounded px-1 py-0.5 w-48 text-foreground-lighter"
+                value={draft}
+                maxLength={500}
+                placeholder="What happened?"
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={() => saveNote(flag)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') saveNote(flag);
+                  if (e.key === 'Escape') setEditing(null);
+                  e.stopPropagation();
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className={flag.note ? 'text-foreground-lighter' : 'text-brand'}
+                onClick={() => {
+                  setDraft(flag.note);
+                  setEditing(flag.id);
+                }}
+              >
+                {flag.note || 'Add note'}
+              </button>
+            )}
             <button
               type="button"
-              className={flag.note ? 'text-foreground-lighter' : 'text-brand'}
-              onClick={() => {
-                setDraft(flag.note);
-                setEditing(flag.id);
-              }}
+              title="Remove flag"
+              aria-label="Remove flag"
+              className="text-foreground/60 hover:text-error-text"
+              onClick={() => remove(flag)}
             >
-              {flag.note || 'Add note'}
+              ×
             </button>
-          )}
-          <button
-            type="button"
-            title="Remove flag"
-            aria-label="Remove flag"
-            className="text-foreground/60 hover:text-red-400"
-            onClick={() => remove(flag)}
-          >
-            ×
-          </button>
-        </div>
-      ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 };

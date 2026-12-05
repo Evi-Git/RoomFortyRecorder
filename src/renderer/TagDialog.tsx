@@ -65,26 +65,20 @@ export default function TagDialog(props: IProps) {
   const [innerTag, setInnerTag] = useState<string>('');
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const debounceStartRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{ video: RendererVideo; tag: string } | null>(
+    null,
+  );
   const debounceTimer = 2000;
   const [debounceProgress, setDebounceProgress] = useState<number | null>(null);
 
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) setDebounceProgress(null);
+  }
+
   const previousOpen = useRef(open);
   const previousParentId = useRef(targetVideoId);
-
-  useEffect(() => {
-    const openButNotOpening = open && previousOpen.current;
-    const group = getVideoGroup(targetVideoId, parentLookupMap);
-
-    if (openButNotOpening && group.length < 1) {
-      // Close an open dialog if:
-      //   - The video has been deleted remotely by another user.
-      //   - The video has been modified in a way that the filters exclude it.
-      onOpenChange(false);
-    }
-
-    previousParentId.current = targetVideoId;
-    previousOpen.current = open;
-  }, [onOpenChange, open, parentLookupMap, targetVideoId]);
 
   const saveTag = (video: RendererVideo, tag: string) => {
     if (video.cloud) {
@@ -98,11 +92,58 @@ export default function TagDialog(props: IProps) {
     );
   };
 
-  const clearAllTags = () => {
+  const clearDebounce = () => {
     if (debounceRef.current) {
       clearInterval(debounceRef.current);
       debounceRef.current = null;
     }
+    debounceStartRef.current = null;
+  };
+
+  const flushPendingSave = () => {
+    clearDebounce();
+    const pending = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (!pending) return;
+    const group = getVideoGroup(targetVideoId, parentLookupMap);
+    if (group.some((v) => v.uniqueId === pending.video.uniqueId)) {
+      saveTag(pending.video, pending.tag);
+    }
+  };
+
+  const flushRef = useRef(flushPendingSave);
+  useEffect(() => {
+    flushRef.current = flushPendingSave;
+  });
+
+  useEffect(() => {
+    if (!open) {
+      flushRef.current();
+    }
+  }, [open]);
+
+  useEffect(() => () => flushRef.current(), []);
+
+  useEffect(() => {
+    const openButNotOpening = open && previousOpen.current;
+    const group = getVideoGroup(targetVideoId, parentLookupMap);
+
+    if (openButNotOpening && group.length < 1) {
+      // Close an open dialog if:
+      //   - The video has been deleted remotely by another user.
+      //   - The video has been modified in a way that the filters exclude it.
+      pendingSaveRef.current = null;
+      clearDebounce();
+      onOpenChange(false);
+    }
+
+    previousParentId.current = targetVideoId;
+    previousOpen.current = open;
+  }, [onOpenChange, open, parentLookupMap, targetVideoId]);
+
+  const clearAllTags = () => {
+    pendingSaveRef.current = null;
+    clearDebounce();
 
     setDebounceProgress(null);
 
@@ -124,16 +165,8 @@ export default function TagDialog(props: IProps) {
   };
 
   const handleOpenChange = (value: boolean) => {
-    if (debounceRef.current) {
-      clearInterval(debounceRef.current);
-      debounceRef.current = null;
-
-      const selected = table.getSelectedRowModel().rows;
-      const video = selected[0]?.original;
-
-      if (video) {
-        saveTag(video, innerTag);
-      }
+    if (!value) {
+      flushPendingSave();
     }
 
     setDebounceProgress(null);
@@ -183,17 +216,7 @@ export default function TagDialog(props: IProps) {
     enableRowSelection: true,
     state: { rowSelection },
     onRowSelectionChange: (newSelection) => {
-      if (debounceRef.current) {
-        clearInterval(debounceRef.current);
-        debounceRef.current = null;
-
-        const selected = table.getSelectedRowModel().rows;
-        const video = selected[0]?.original;
-
-        if (video) {
-          saveTag(video, innerTag);
-        }
-      }
+      flushPendingSave();
 
       setDebounceProgress(null);
       setRowSelection(newSelection);
@@ -309,19 +332,18 @@ export default function TagDialog(props: IProps) {
           value={innerTag}
           disabled={disabled}
           onChange={(e) => {
-            if (debounceRef.current) {
-              clearInterval(debounceRef.current);
-              debounceRef.current = null;
-            }
+            clearDebounce();
 
             const tag = e.target.value;
             setInnerTag(tag);
             const video = table.getSelectedRowModel().rows[0]?.original;
 
             if (!video) {
+              pendingSaveRef.current = null;
               return;
             }
 
+            pendingSaveRef.current = { video, tag };
             const startTime = Date.now();
             debounceStartRef.current = startTime;
             setDebounceProgress(0);
@@ -338,12 +360,8 @@ export default function TagDialog(props: IProps) {
                 return;
               }
 
-              if (debounceRef.current) {
-                clearInterval(debounceRef.current);
-                debounceRef.current = null;
-              }
-
-              debounceStartRef.current = null;
+              clearDebounce();
+              pendingSaveRef.current = null;
               setDebounceProgress(null);
               saveTag(video, tag);
             }, 100);

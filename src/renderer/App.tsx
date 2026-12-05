@@ -640,51 +640,34 @@ const RoomFortyToolkit = () => {
       (...args: unknown[]) =>
         (latestHandlers.current[name] as (...a: unknown[]) => void)(...args);
 
-    ipc.on('updateRecStatus', updateRecStatus);
-    ipc.on('updateActivityStatus', updateActivityStatus);
-    ipc.on('updateSaveStatus', updateSaveStatus);
-    ipc.on('updateMicStatus', updateMicStatus);
-    ipc.on('updateErrorReport', updateErrorReports);
-    ipc.on('updateDiskStatus', latest('updateDiskStatus'));
-    ipc.on('updateCloudStatus', latest('updateCloudStatus'));
-    ipc.on('cloudActionFailed', latest('cloudActionFailed'));
-    ipc.on('uploadFailed', latest('uploadFailed'));
-    ipc.on('updateAvailable', latest('onUpdateAvailable'));
-    ipc.on('playAudio', playAudio);
-    ipc.on('setCloudVideos', latest('setCloudVideos'));
-    ipc.on('setDiskVideos', latest('setDiskVideos'));
-    ipc.on('displayAddCloudVideo', latest('displayAddCloudVideo'));
-    ipc.on('displayRemoveCloudVideos', latest('displayRemoveCloudVideos'));
-    ipc.on('displayProtectCloudVideos', latest('displayProtectCloudVideos'));
-    ipc.on(
-      'displayUnprotectCloudVideos',
-      latest('displayUnprotectCloudVideos'),
-    );
-    ipc.on('displayTagCloudVideo', latest('displayTagCloudVideo'));
-    ipc.on('updateCombatLoggingStatus', updateCombatLoggingStatus);
-    ipc.on('updateInstantReplayState', updateInstantReplayState);
+    const unsubs = [
+      ipc.on('updateRecStatus', updateRecStatus),
+      ipc.on('updateActivityStatus', updateActivityStatus),
+      ipc.on('updateSaveStatus', updateSaveStatus),
+      ipc.on('updateMicStatus', updateMicStatus),
+      ipc.on('updateErrorReport', updateErrorReports),
+      ipc.on('updateDiskStatus', latest('updateDiskStatus')),
+      ipc.on('updateCloudStatus', latest('updateCloudStatus')),
+      ipc.on('cloudActionFailed', latest('cloudActionFailed')),
+      ipc.on('uploadFailed', latest('uploadFailed')),
+      ipc.on('updateAvailable', latest('onUpdateAvailable')),
+      ipc.on('playAudio', playAudio),
+      ipc.on('setCloudVideos', latest('setCloudVideos')),
+      ipc.on('setDiskVideos', latest('setDiskVideos')),
+      ipc.on('displayAddCloudVideo', latest('displayAddCloudVideo')),
+      ipc.on('displayRemoveCloudVideos', latest('displayRemoveCloudVideos')),
+      ipc.on('displayProtectCloudVideos', latest('displayProtectCloudVideos')),
+      ipc.on(
+        'displayUnprotectCloudVideos',
+        latest('displayUnprotectCloudVideos'),
+      ),
+      ipc.on('displayTagCloudVideo', latest('displayTagCloudVideo')),
+      ipc.on('updateCombatLoggingStatus', updateCombatLoggingStatus),
+      ipc.on('updateInstantReplayState', updateInstantReplayState),
+    ];
 
     return () => {
-      ipc.removeAllListeners('updateRecStatus');
-      ipc.removeAllListeners('updateActivityStatus');
-      ipc.removeAllListeners('updateSaveStatus');
-      ipc.removeAllListeners('updateMicStatus');
-      ipc.removeAllListeners('updateErrorReport');
-      ipc.removeAllListeners('updateDiskStatus');
-      ipc.removeAllListeners('updateCloudStatus');
-      ipc.removeAllListeners('cloudActionFailed');
-      ipc.removeAllListeners('uploadFailed');
-      ipc.removeAllListeners('updateAvailable');
-      ipc.removeAllListeners('playAudio');
-      ipc.removeAllListeners('setCloudVideos');
-      ipc.removeAllListeners('setDiskVideos');
-      ipc.removeAllListeners('displayAddCloudVideo');
-      ipc.removeAllListeners('displayRemoveCloudVideos');
-      ipc.removeAllListeners('displayProtectCloudVideos');
-      ipc.removeAllListeners('displayUnprotectCloudVideos');
-      ipc.removeAllListeners('displayTagCloudVideo');
-      ipc.removeAllListeners('updateCombatLoggingStatus');
-      ipc.removeAllListeners('updateInstantReplayState');
+      unsubs.forEach((off) => off?.());
     };
   }, []);
 

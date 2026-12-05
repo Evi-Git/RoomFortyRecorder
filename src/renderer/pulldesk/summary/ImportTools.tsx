@@ -466,14 +466,18 @@ export const UploadFromLog = ({
   // Follow a running upload.
   React.useEffect(() => {
     if (!status?.running) return undefined;
+    let cancelled = false;
     const timer = setInterval(() => {
       call<BackfillStatus>({ action: 'backfillStatus' }).then((response) => {
-        if (!response.ok) return;
+        if (cancelled || !response.ok) return;
         setStatus(response.data);
         if (!response.data.running) onUploaded();
       });
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [status?.running, onUploaded]);
 
   const scan = async () => {

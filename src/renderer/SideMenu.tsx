@@ -143,11 +143,17 @@ const SideMenu = (props: IProps) => {
   const lastManualStartStopClickRef = useRef(0);
 
   useEffect(() => {
-    window.electron.ipcRenderer.on('updateVersionDisplay', (t: unknown) => {
-      if (typeof t === 'string') {
-        setAppVersion(t.split('v')[1] as string);
-      }
-    });
+    const unsubscribe = window.electron.ipcRenderer.on(
+      'updateVersionDisplay',
+      (t: unknown) => {
+        if (typeof t === 'string') {
+          setAppVersion(t.split('v')[1] as string);
+        }
+      },
+    );
+    return () => {
+      unsubscribe?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -262,7 +268,10 @@ const SideMenu = (props: IProps) => {
   const homeDestination = visible.find((d) => d.group === 'home');
   const setupDestinations = visible.filter((d) => d.group === 'setup');
 
-  const numTotalVideos = Object.values(videoCounters).reduce((t, v) => t + v);
+  const numTotalVideos = Object.values(videoCounters).reduce(
+    (t, v) => t + v,
+    0,
+  );
 
   // What each destination adds to its row: a count, a badge, a dot in the
   // rail, a button. Rows themselves come from the registry.

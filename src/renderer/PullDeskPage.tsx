@@ -194,12 +194,27 @@ const PullDeskPage = (props: IProps) => {
       rows.includes(key) ? rows.filter((k) => k !== key) : [...rows, key],
     );
 
+  const [reanalyzing, setReanalyzing] = React.useState(false);
+  const [reanalyzeError, setReanalyzeError] = React.useState<{
+    id: string;
+    text: string;
+  } | null>(null);
+
   const reanalyze = async () => {
-    if (!report) return;
-    const response = await call({ action: 'reanalyze', id: report.id });
-    if (!response.ok) setReportError(response.error);
-    loadPulls();
-    setReportTick((tick) => tick + 1);
+    if (!report || reanalyzing) return;
+    setReanalyzing(true);
+    setReanalyzeError(null);
+    try {
+      const response = await call({ action: 'reanalyze', id: report.id });
+      if (!response.ok) {
+        setReanalyzeError({ id: report.id, text: response.error });
+        return;
+      }
+      loadPulls();
+      setReportTick((tick) => tick + 1);
+    } finally {
+      setReanalyzing(false);
+    }
   };
 
   const pickSection = (next: Section) => {
@@ -341,6 +356,10 @@ const PullDeskPage = (props: IProps) => {
                 recordingWatch={recordingWatch}
                 openInLogs={openInLogs}
                 reanalyze={reanalyze}
+                reanalyzing={reanalyzing}
+                reanalyzeError={
+                  reanalyzeError?.id === selectedId ? reanalyzeError.text : ''
+                }
               />
             ) : (
               <BossSettingsPanel
