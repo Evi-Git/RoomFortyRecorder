@@ -37,7 +37,7 @@ export const useCoachInfo = (listTick: number) => {
   const perms = usePermissions();
   const [flags, setFlags] = React.useState<Flag[]>([]);
   const [officer, setOfficer] = React.useState(false);
-  const permKey = `${perms?.viewAs ?? ''}|${perms?.can.coachPersonal ?? ''}|${perms?.can.analysisEdit ?? ''}`;
+  const permKey = `${perms?.viewAs ?? ''}|${perms?.can.clipSendAny ?? ''}|${perms?.can.analysisView ?? ''}|${perms?.can.liveWatch ?? ''}`;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -56,5 +56,10 @@ export const useCoachInfo = (listTick: number) => {
     };
   }, [listTick, permKey]);
 
-  return { flags, officer };
+  const effectiveOfficer =
+    perms && perms.can.clipSendAny !== undefined
+      ? Boolean(perms.can.clipSendAny)
+      : officer;
+
+  return { flags, officer: effectiveOfficer };
 };

@@ -1686,7 +1686,11 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
       return;
     }
 
-    if (document.querySelector('[role="dialog"], [aria-modal="true"]')) {
+    if (
+      Array.from(
+        document.querySelectorAll('[role="dialog"], [aria-modal="true"]'),
+      ).some((el) => el.getClientRects().length > 0)
+    ) {
       return;
     }
 

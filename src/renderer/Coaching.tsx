@@ -584,7 +584,7 @@ export const FlagBar = ({
               type="button"
               title="Remove flag"
               aria-label="Remove flag"
-              className="text-foreground/60 hover:text-red-400"
+              className="text-foreground/60 hover:text-error-text"
               onClick={() => remove(flag)}
             >
               ×

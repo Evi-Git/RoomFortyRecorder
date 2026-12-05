@@ -33,6 +33,7 @@ const GeneralSettings: React.FC<IProps> = (props: IProps) => {
   const [config, setConfig] = useSettings();
   const initialRenderVideoConfig = useRef(true);
   const debounceTimeout = useRef<NodeJS.Timeout | null>(null);
+  const pendingReconfigure = useRef(false);
 
   useEffect(() => {
     if (initialRenderVideoConfig.current) {
@@ -58,8 +59,10 @@ const GeneralSettings: React.FC<IProps> = (props: IProps) => {
       clearTimeout(debounceTimeout.current);
     }
 
+    pendingReconfigure.current = true;
     debounceTimeout.current = setTimeout(() => {
       debounceTimeout.current = null;
+      pendingReconfigure.current = false;
       ipc.reconfigureBase();
     }, 500);
 
@@ -75,6 +78,20 @@ const GeneralSettings: React.FC<IProps> = (props: IProps) => {
     config.bufferStoragePath,
     config.maxStorage,
   ]);
+
+  useEffect(
+    () => () => {
+      if (debounceTimeout.current) {
+        clearTimeout(debounceTimeout.current);
+        debounceTimeout.current = null;
+      }
+      if (pendingReconfigure.current) {
+        pendingReconfigure.current = false;
+        ipc.reconfigureBase();
+      }
+    },
+    [],
+  );
 
   const setSeparateBufferPath = (checked: boolean) => {
     setConfig((prevState) => {

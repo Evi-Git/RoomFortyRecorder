@@ -77,6 +77,7 @@ const CloudSettings = (props: IProps) => {
   const initialRender1 = useRef(true);
   const initialRender2 = useRef(true);
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  const pendingFlush = useRef<(() => void) | null>(null);
   const skipNextReconfigure = useRef(false);
   const [discordAuthBusy, setDiscordAuthBusy] = useState(false);
   const [discordAuthError, setDiscordAuthError] = useState('');
@@ -97,23 +98,35 @@ const CloudSettings = (props: IProps) => {
       clearTimeout(debounceTimer.current);
     }
 
-    debounceTimer.current = setTimeout(() => {
-      debounceTimer.current = null;
+    const cloudStorage = config.cloudStorage;
+    const cloudDiscordName = config.cloudDiscordName;
+    const cloudUpload = config.cloudUpload;
+    const apply = (updateState: boolean) => {
+      pendingFlush.current = null;
       setConfigValues({
-        cloudStorage: config.cloudStorage,
-        cloudDiscordName: config.cloudDiscordName,
-        cloudUpload: config.cloudUpload,
+        cloudStorage,
+        cloudDiscordName,
+        cloudUpload,
       });
 
       ipc.reconfigureCloud();
 
-      if (!config.cloudStorage) {
+      if (!cloudStorage) {
         // If the user has disabled cloud storage, also
         // disable custom image overlays and reconfigure it.
-        setConfig((prev) => ({ ...prev, chatOverlayOwnImage: false }));
+        if (updateState) {
+          setConfig((prev) => ({ ...prev, chatOverlayOwnImage: false }));
+        }
         setConfigValues({ chatOverlayOwnImage: false });
         ipc.reconfigureOverlay();
       }
+    };
+
+    pendingFlush.current = () => apply(false);
+
+    debounceTimer.current = setTimeout(() => {
+      debounceTimer.current = null;
+      apply(true);
     }, 2000); // Want to be long enough that it doesn't trigger mid-typing.
 
     return () => {
@@ -128,6 +141,17 @@ const CloudSettings = (props: IProps) => {
     config.cloudUpload,
     setConfig,
   ]);
+
+  useEffect(
+    () => () => {
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+        debounceTimer.current = null;
+      }
+      pendingFlush.current?.();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (initialRender2.current) {
@@ -417,6 +441,7 @@ const CloudSettings = (props: IProps) => {
   const signOutDiscord = async () => {
     setDiscordAuthBusy(true);
     try {
+      pendingFlush.current = null;
       if (debounceTimer.current) {
         clearTimeout(debounceTimer.current);
         debounceTimer.current = null;
@@ -427,7 +452,10 @@ const CloudSettings = (props: IProps) => {
         ...prevState,
         cloudStorage: false,
         cloudDiscordName: '',
+        chatOverlayOwnImage: false,
       }));
+      setConfigValues({ chatOverlayOwnImage: false });
+      ipc.reconfigureOverlay();
     } catch (error) {
       console.error('[CloudSettings] Discord sign-out failed', error);
     } finally {

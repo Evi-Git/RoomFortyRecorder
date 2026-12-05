@@ -146,7 +146,7 @@ const useItems = (ids: number[]) => {
       if (retryTimer !== null) clearTimeout(retryTimer);
     };
   }, [key]);
-  return new Map(items);
+  return items;
 };
 
 const th = 'px-2 py-1.5 font-normal whitespace-nowrap';

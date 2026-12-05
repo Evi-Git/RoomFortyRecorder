@@ -416,7 +416,11 @@ const LivePage: React.FC = () => {
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (isPaletteOpen()) return;
-      if (document.querySelector('[role="dialog"], [aria-modal="true"]'))
+      if (
+        Array.from(
+          document.querySelectorAll('[role="dialog"], [aria-modal="true"]'),
+        ).some((el) => el.getClientRects().length > 0)
+      )
         return;
       const target = event.target as HTMLElement | null;
       if (

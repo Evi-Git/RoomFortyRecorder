@@ -123,23 +123,32 @@ const AudioSourceControls = (props: IProps) => {
     config.pushToTalkReleaseDelay,
   );
 
+  const pendingFlush = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     if (initialRender.current) return undefined;
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
 
-    debounceTimer.current = setTimeout(() => {
-      debounceTimer.current = null;
-      setConfigValues({
-        pushToTalk: config.pushToTalk,
-        pushToTalkKey: config.pushToTalkKey,
-        pushToTalkMouseButton: config.pushToTalkMouseButton,
-        pushToTalkModifiers: config.pushToTalkModifiers,
-        pushToTalkReleaseDelay: config.pushToTalkReleaseDelay,
-      });
+    const payload = {
+      pushToTalk: config.pushToTalk,
+      pushToTalkKey: config.pushToTalkKey,
+      pushToTalkMouseButton: config.pushToTalkMouseButton,
+      pushToTalkModifiers: config.pushToTalkModifiers,
+      pushToTalkReleaseDelay: config.pushToTalkReleaseDelay,
+    };
+    const apply = () => {
+      pendingFlush.current = null;
+      setConfigValues(payload);
 
       // These parameters require a full audio reconfigure once
       // the config is applied.
       ipc.reconfigureAudio();
+    };
+    pendingFlush.current = apply;
+
+    debounceTimer.current = setTimeout(() => {
+      debounceTimer.current = null;
+      apply();
     }, 500);
 
     return () => {
@@ -155,6 +164,17 @@ const AudioSourceControls = (props: IProps) => {
     config.pushToTalkModifiers,
     config.pushToTalkReleaseDelay,
   ]);
+
+  useEffect(
+    () => () => {
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+        debounceTimer.current = null;
+      }
+      pendingFlush.current?.();
+    },
+    [],
+  );
 
   useEffect(() => {
     // No reconfigure required for these parameters, we
