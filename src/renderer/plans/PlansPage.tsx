@@ -18,6 +18,7 @@ import { local, PREF } from '../prefs';
 import { cn } from '../components/utils';
 import { TabContext } from '../tabs/tabs';
 import {
+  bossNameOf,
   characterKey,
   planDocId,
   removeCd,
@@ -51,6 +52,7 @@ export const DIFFICULTY_NAME: Record<number, string> = {
   15: 'Heroic',
   16: 'Mythic',
   17: 'LFR',
+  233: 'Mythic', // flex Mythic (Kith'ix)
 };
 
 const VIEWS: { key: PlanView; label: string }[] = [
@@ -181,8 +183,9 @@ const PlansPage = () => {
           b.difficultyId === boss.difficultyId,
       )
     : undefined;
-  const bossName =
-    bossInfo?.encounterName ?? (boss ? `Boss ${boss.encounterId}` : '');
+  const bossName = boss
+    ? bossNameOf(bosses, boss.encounterId, boss.difficultyId)
+    : '';
 
   const docId = boss
     ? planDocId(boss.encounterId, boss.difficultyId, week)

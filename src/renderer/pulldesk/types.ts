@@ -152,6 +152,8 @@ export type BossSettings = {
   avoidable: { id: number; name: string | null }[];
   channelId: string;
   effectiveChannelId: string;
+  /** The default channel's name (no "#"), when Discord says. */
+  effectiveChannelName?: string;
 };
 
 export type Response<T> =

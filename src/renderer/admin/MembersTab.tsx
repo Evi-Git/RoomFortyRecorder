@@ -190,12 +190,12 @@ const MembersTab = ({ data }: { data: AdminData }) => {
                 </thead>
                 <tbody>
                   {shown.map((m) => {
+                    // A rank the list doesn't have (still loading, or since
+                    // deleted) is left out rather than shown by its id.
                     const ranks = sortBuckets(
                       (m.buckets ?? []).flatMap((id) => {
                         const b = bucketById.get(id);
-                        return b
-                          ? [b]
-                          : [{ id, name: id, rank: 0, grants: [] }];
+                        return b ? [b] : [];
                       }),
                     );
                     const open_ = (e: React.SyntheticEvent<HTMLElement>) => {

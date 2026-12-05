@@ -3,8 +3,10 @@ import {
   bossNote,
   myNote,
   noteAppliesTo,
+  whoLabel,
   whoTag,
 } from '../../renderer/plans/export';
+import { rowSpecText } from '../../renderer/plans/grid/rowLook';
 import type { PlanData } from '../../renderer/plans/model';
 
 const row = (name: string, spec: string, cls: string, inactive = false) => ({
@@ -205,5 +207,19 @@ describe('allNotes', () => {
     const all = allNotes([a, empty, a]);
     expect(all.text).toBe(`${a.text}\n\n${a.text}`);
     expect(all.reminders).toBe(14);
+  });
+});
+
+describe('class and spec labels (N13)', () => {
+  test('whoLabel spells classes and names specs', () => {
+    expect(whoLabel('class:DEATHKNIGHT', {})).toBe('Death Knight');
+    expect(whoLabel('class:demonhunter', {})).toBe('Demon Hunter');
+    expect(whoLabel('spec:264', {})).toBe('Restoration Shaman');
+    expect(whoLabel('spec:1', {})).toBe('One spec');
+  });
+  test('a row with a class and no spec reads as the class', () => {
+    expect(rowSpecText({ class: 'DEMONHUNTER', spec: '' })).toBe(
+      'Demon Hunter',
+    );
   });
 });

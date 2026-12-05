@@ -184,7 +184,7 @@ const Node = ({
             );
           })}
           <div className="text-foreground">
-            {got ? `Rank ${rank} of ${maxRank}` : 'Not taken'} · node {node.id}
+            {got ? `Rank ${rank} of ${maxRank}` : 'Not taken'}
           </div>
           {spell?.text && (
             <p className="m-0 mt-1 text-foreground-lighter whitespace-pre-line leading-snug">

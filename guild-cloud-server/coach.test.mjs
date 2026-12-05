@@ -143,6 +143,25 @@ test('officers send anywhere; raiders only to their mapped channel', async (t) =
   assert.match(denied.body.error, /cannot post/);
 });
 
+test("channel names for Boss settings; a blank mapping name never shows the Discord id (N11, N15)", async (t) => {
+  const { discord, call, coach } = await setup();
+  t.after(() => discord.server.close());
+  assert.equal(await coach.channelName('111111'), 'evi-coaching');
+  assert.equal(await coach.channelName('333333'), null, 'not a text channel');
+  assert.equal(await coach.channelName(''), null);
+  await call('officer1', 'PUT', ['mapping'], {
+    mapping: [{ discordId: '200002', name: '   ', channelId: '222222' }],
+  });
+  const config = await call('officer1', 'GET', ['config']);
+  assert.deepEqual(config.body.personal, [{ discordId: '200002', name: 'Unnamed member', channelId: '222222' }]);
+});
+
+test('channelName is null when Discord is down', async (t) => {
+  const { discord, coach } = await setup({ discordApi: 'http://127.0.0.1:9' });
+  t.after(() => discord.server.close());
+  assert.equal(await coach.channelName('111111'), null);
+});
+
 test('a clip Discord refused takes its link and preview down; one it accepted keeps both (1.9.168)', async (t) => {
   const { discord, call, coach, removedLinks } = await setup();
   t.after(() => discord.server.close());

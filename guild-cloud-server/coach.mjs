@@ -153,6 +153,16 @@ export const createCoach = ({
     return list;
   };
 
+  /** A text channel's name (no "#"), or null when Discord can't say. */
+  const channelName = async (id) => {
+    if (!botToken || !discordGuildId || !id) return null;
+    try {
+      return (await guildChannels()).find((c) => c.id === String(id))?.name || null;
+    } catch {
+      return null;
+    }
+  };
+
   // Server members for the mapping list. Needs the bot's Server Members
   // intent; without it, falls back to people who have used the app.
   let memberCache = { at: 0, list: null };
@@ -225,7 +235,8 @@ export const createCoach = ({
       }
       const personal = Object.entries(data.channels).map(([discordId, entry]) => ({
         discordId,
-        name: entry.name,
+        // Older saves stored the Discord id when the name was blank.
+        name: entry.name && entry.name !== discordId ? entry.name : 'Unnamed member',
         channelId: entry.channelId,
       }));
       return json(res, 200, {
@@ -248,7 +259,7 @@ export const createCoach = ({
       const next = {};
       for (const row of body.mapping) {
         if (!isSnowflake(row?.discordId) || !isSnowflake(row?.channelId)) continue;
-        next[row.discordId] = { name: clean(row.name, 80) || row.discordId, channelId: row.channelId };
+        next[row.discordId] = { name: clean(row.name, 80), channelId: row.channelId };
       }
       data.channels = next;
       await persist();
@@ -417,5 +428,5 @@ export const createCoach = ({
   };
 
   // persist is exposed for tests.
-  return { handle, ready, thumbnailPath, removeThumbnails, removeThumbnail, persist, flush };
+  return { handle, ready, thumbnailPath, removeThumbnails, removeThumbnail, persist, flush, channelName };
 };

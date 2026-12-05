@@ -1,5 +1,6 @@
 import {
   addCd,
+  bossNameOf,
   addRow,
   canEditCd,
   characterKey,
@@ -238,5 +239,23 @@ describe('op builders', () => {
     expect(parts.map((p) => p.length)).toEqual([200, 200, 1]);
     expect(parts.flat()).toEqual(ops);
     expect(splitOps([])).toEqual([]);
+  });
+});
+
+describe('bossNameOf (N8)', () => {
+  const list = [
+    { encounterId: 3182, difficultyId: 15, encounterName: "Belo'ren" },
+    { encounterId: 3176, difficultyId: 16, encounterName: 'Boss 3176' },
+    { encounterId: 3176, difficultyId: 15, encounterName: 'Lightblinded' },
+  ];
+  test('this difficulty, else any, else Boss <id>', () => {
+    expect(bossNameOf(list, 3182, 15)).toBe("Belo'ren");
+    // A Mythic plan for a boss only pulled on Heroic.
+    expect(bossNameOf(list, 3182, 16)).toBe("Belo'ren");
+    // The server's placeholder doesn't hide a real name on another difficulty.
+    expect(bossNameOf(list, 3176, 16)).toBe('Lightblinded');
+    expect(bossNameOf(list, 9999, 16)).toBe('Boss 9999');
+    // The list still loading.
+    expect(bossNameOf(null, 3182, 16)).toBe('Boss 3182');
   });
 });

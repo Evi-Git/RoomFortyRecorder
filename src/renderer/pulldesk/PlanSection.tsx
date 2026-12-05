@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { instanceEncountersById } from 'main/constants';
 import { EmptyState } from '../components/States/States';
 import { formatDuration } from '../format';
 import ColumnHeader from './ColumnHeader';
@@ -215,8 +216,10 @@ const PlanSection = (props: PlanProps) => {
       )}
       {!!plan.noteEncounterId && plan.noteEncounterId !== r.encounterId && (
         <p className="mb-2 text-[13px] text-warning">
-          This note was exported for a different boss (encounter{' '}
-          {plan.noteEncounterId}). Check Boss settings.
+          This note was exported for a different boss (
+          {instanceEncountersById[plan.noteEncounterId] ??
+            `encounter ${plan.noteEncounterId}`}
+          ). Check Boss settings.
         </p>
       )}
       <PlanPlayers

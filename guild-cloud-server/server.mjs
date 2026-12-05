@@ -1569,6 +1569,8 @@ const pullDesk = createPullDesk({
   plans: createPlanLookup(collab),
   onFullLog: (pull, info) => bossTimelines.onFullLog(pull, info),
   onHousekeep: () => bossTimelines.backfill(),
+  // Boss settings name the default Discord channel (coach is set up below).
+  channelName: (id) => coach.channelName(id),
 });
 // Boss timelines for cooldown plans (boss-timeline.mjs), kept per pull.
 const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pullDesk });

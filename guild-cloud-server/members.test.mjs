@@ -227,7 +227,13 @@ test('once claimed, a character is locked to that member and cannot be claimed b
   assert.deepEqual(members.charactersOf(B).map((c) => c.key), ['benchar-area52']);
   assert.equal(audits.length, 1);
   assert.equal(audits[0].action, 'characters.refused');
-  assert.deepEqual(audits[0].detail, { key: 'evi-area52', holder: A, reason: 'claimed' });
+  assert.deepEqual(audits[0].detail, {
+    key: 'evi-area52',
+    character: { name: 'Evi', realm: 'Area 52' },
+    holder: A,
+    holderName: 'Anna',
+    reason: 'claimed',
+  });
   // After the cooldown window passes, another refusal is audited again.
   clock += 61 * 60 * 1000;
   assert.deepEqual(
@@ -287,6 +293,39 @@ test('a manual add by an officer takes an auto link and drops the old guid; a ma
   // Remove by key, case-insensitively; an unknown key is ignored.
   const gone = await members.setCharacters(me(C), A, { remove: ['EVE-Area52', 'nobody-nowhere'] });
   assert.deepEqual(gone.characters, []);
+});
+
+test('character audits keep names and realms as shown, and whose they were (N5)', async () => {
+  const { members, audits } = await make();
+  // Linked by hand, then unlinked: the entry still names Evi-Area 52 and Anna.
+  await members.setCharacters(me(C, 'Cy'), A, { add: [{ name: 'Evi', realm: 'Area 52' }] });
+  await members.setCharacters(me(C, 'Cy'), A, { remove: ['evi-area52'] });
+  assert.deepEqual(
+    audits.map((a) => [a.action, a.target, a.detail]),
+    [
+      ['characters.add', A, { keys: ['evi-area52'], characters: [{ name: 'Evi', realm: 'Area 52' }], targetName: 'Anna' }],
+      ['characters.remove', A, { keys: ['evi-area52'], characters: [{ name: 'Evi', realm: 'Area 52' }], targetName: 'Anna' }],
+    ],
+  );
+  // An auto link moved by hand names both people.
+  audits.length = 0;
+  await members.reportCharacter(me(A), { guid: G1, name: 'Evi', realm: 'Area 52' });
+  await members.setCharacters(me(C, 'Cy'), B, { add: [{ name: 'Evi', realm: 'Area 52' }] });
+  const moved = audits.find((a) => a.action === 'characters.remove');
+  assert.deepEqual(moved.detail, {
+    keys: ['evi-area52'],
+    characters: [{ name: 'Evi', realm: 'Area 52' }],
+    targetName: 'Anna',
+    movedTo: B,
+    movedToName: 'Ben',
+  });
+  // Nobody's id stands in for a missing name in an error.
+  const lonely = await make({ knownUsers: () => [{ discordId: A, userName: 'Anna' }, { discordId: B, userName: '' }] });
+  await lonely.members.setCharacters(me(C), B, { add: [{ name: 'Evi', realm: 'Area 52' }] });
+  await assert.rejects(
+    lonely.members.setCharacters(me(C), A, { add: [{ name: 'Evi', realm: 'Area 52' }] }),
+    (error) => /already linked to another member by hand/.test(error.message) && !error.message.includes(B),
+  );
 });
 
 test('setCharacters needs real parts and a known member', async () => {

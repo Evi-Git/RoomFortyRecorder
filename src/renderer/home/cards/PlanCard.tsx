@@ -11,7 +11,12 @@ import SpellIcon from '../../logs/SpellIcon';
 import { difficultyName } from '../../logs/nightCalendar';
 import { getPlanDoc, listBosses, listPlans } from '../../plans/api';
 import { clock } from '../../plans/layout';
-import { characterKey, parsePlanId, weekOf } from '../../plans/model';
+import {
+  bossNameOf,
+  characterKey,
+  parsePlanId,
+  weekOf,
+} from '../../plans/model';
 import type { PlanData } from '../../plans/model';
 import { planSpell } from '../../plans/spells';
 import { useCardData, type LoadResult } from '../useCardData';
@@ -70,14 +75,11 @@ const load = async (): Promise<LoadResult<Mine[]>> => {
     if (cds.length === 0) continue;
     out.push({
       ...ids,
-      boss:
-        (names.ok
-          ? names.data.bosses.find(
-              (b) =>
-                b.encounterId === ids.encounterId &&
-                b.difficultyId === ids.difficultyId,
-            )?.encounterName
-          : undefined) ?? `Boss ${ids.encounterId}`,
+      boss: bossNameOf(
+        names.ok ? names.data.bosses : [],
+        ids.encounterId,
+        ids.difficultyId,
+      ),
       cds,
     });
   }

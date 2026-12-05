@@ -280,7 +280,9 @@ export const createMembers = ({
   };
 
   const known = (id) => people.has(id) || knownUsers().some((u) => u.discordId === id);
-  const nameOf = (id) => people.get(id)?.userName || knownUsers().find((u) => u.discordId === id)?.userName || id;
+  const nameOf = (id) => people.get(id)?.userName || knownUsers().find((u) => u.discordId === id)?.userName || '';
+  /** Name and realm as shown ("Puzzlebox", "Zul'jin"): the audit keeps them, since an unlinked key can't be looked up later. */
+  const shown = (c) => ({ name: c.name, realm: c.realm });
 
   const setOverrides = (discordId, patch) => serialize(async () => {
     await ready();
@@ -363,7 +365,7 @@ export const createMembers = ({
   const MAX_REFUSED_LOG = 500;
   const refusedAt = new Map();
 
-  const recordRefusal = (reporterId, reporterName, holderId, key, reason, at) => {
+  const recordRefusal = (reporterId, reporterName, holderId, key, character, reason, at) => {
     const rkey = `${reporterId}\n${holderId}\n${key}`;
     const prev = refusedAt.get(rkey);
     if (prev !== undefined && at - prev < REFUSED_COOLDOWN_MS) return;
@@ -376,7 +378,7 @@ export const createMembers = ({
       byName: String(reporterName ?? ''),
       action: 'characters.refused',
       target: reporterId,
-      detail: { key, holder: holderId, reason },
+      detail: { key, character, holder: holderId, holderName: nameOf(holderId), reason },
     });
   };
 
@@ -410,7 +412,7 @@ export const createMembers = ({
     };
     const refuseClaim = (holderId, source) => {
       const reason = source === 'manual' ? 'manual' : 'claimed';
-      recordRefusal(id, person?.userName, holderId, key, reason, at);
+      recordRefusal(id, person?.userName, holderId, key, { name, realm }, reason, at);
       return bail({ linked: false, reason });
     };
     const changedIds = new Set();
@@ -516,11 +518,13 @@ export const createMembers = ({
     try {
       const removed = [];
       for (const key of removeKeys) {
-        const before = target.characters.length;
+        const gone = target.characters.find((c) => c.key === key);
+        if (!gone) continue;
         target.characters = target.characters.filter((c) => c.key !== key);
-        if (target.characters.length !== before) removed.push(key);
+        removed.push(gone);
       }
       const added = [];
+      const targetName = nameOf(discordId);
       for (const { name, realm, region } of wanted) {
         const key = characterKey(name, realm);
         const mine = target.characters.find((c) => c.key === key);
@@ -528,7 +532,7 @@ export const createMembers = ({
           if (mine.source !== 'manual') {
             mine.source = 'manual';
             mine.addedBy = by;
-            added.push(key);
+            added.push(mine);
           }
           if (region && mine.region !== region) mine.region = region;
           continue;
@@ -542,21 +546,32 @@ export const createMembers = ({
           const theirs = q.characters.find((c) => c.key === key);
           if (!theirs) continue;
           if (theirs.source === 'manual') {
-            throw new Refused(`${name} is already linked to ${nameOf(pid)} by hand; remove it there first`);
+            throw new Refused(`${name} is already linked to ${nameOf(pid) || 'another member'} by hand; remove it there first`);
           }
           snap(pid);
           q.characters = q.characters.filter((c) => c !== theirs);
           changedIds.add(pid);
-          audits.push({ action: 'characters.remove', target: pid, detail: { keys: [key], movedTo: discordId } });
+          audits.push({
+            action: 'characters.remove',
+            target: pid,
+            detail: {
+              keys: [key],
+              characters: [shown(theirs)],
+              targetName: nameOf(pid),
+              movedTo: discordId,
+              movedToName: targetName,
+            },
+          });
         }
         const entry = { key, guid, name, realm, region, source: 'manual', addedAt: at, addedBy: by };
         target.characters.push(entry);
         while (target.characters.length > MAX_CHARACTERS && dropOldestAuto(target, entry)) { /* make room */ }
         if (target.characters.length > MAX_CHARACTERS) throw new Refused(`A person can have at most ${MAX_CHARACTERS} characters`);
-        added.push(key);
+        added.push(entry);
       }
-      if (added.length) audits.push({ action: 'characters.add', target: discordId, detail: { keys: added } });
-      if (removed.length) audits.push({ action: 'characters.remove', target: discordId, detail: { keys: removed } });
+      const detail = (list) => ({ keys: list.map((c) => c.key), characters: list.map(shown), targetName });
+      if (added.length) audits.push({ action: 'characters.add', target: discordId, detail: detail(added) });
+      if (removed.length) audits.push({ action: 'characters.remove', target: discordId, detail: detail(removed) });
       if (audits.length) await mustSave();
     } catch (error) {
       restore();

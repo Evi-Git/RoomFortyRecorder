@@ -10,6 +10,8 @@ import { subscribeLive } from './liveEvents';
 export type Permissions = {
   owner: boolean;
   viewAs: string | null;
+  /** The viewed rank's name (server 1.9.188+); the id is only a slug. */
+  viewAsName?: string | null;
   roles: string[];
   can: Record<string, boolean>;
   /** Rank ids, highest first, and the owner's per-person overrides (server v2). */

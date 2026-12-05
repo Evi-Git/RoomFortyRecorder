@@ -70,7 +70,7 @@ const MemberPicker = ({
                 )}
               >
                 <span className="min-w-0 flex-1 truncate font-semibold">
-                  {m.userName || m.discordId}
+                  {m.userName || m.characters[0]?.name || 'Unnamed member'}
                 </span>
                 <span className="shrink-0 text-xs text-foreground">
                   {isTaken

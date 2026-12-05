@@ -61,9 +61,8 @@ const ViewAsBanner = () => {
     >
       <span className="truncate">
         Viewing as{' '}
-        {rankName?.id === permissions.viewAs
-          ? rankName.name
-          : permissions.viewAs}
+        {permissions.viewAsName ||
+          (rankName?.id === permissions.viewAs ? rankName.name : 'a rank')}
       </span>
       <button
         type="button"

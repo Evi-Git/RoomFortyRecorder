@@ -789,6 +789,8 @@ export const createPermissions = ({
         return json(res, 200, {
           owner,
           viewAs,
+          // The rank's name, so the app never shows its id (a slug).
+          viewAsName: (bucket && bucketById.get(bucket)?.name) || null,
           roles: [],
           buckets: bucket ? [bucket] : [],
           overrides: {},
@@ -846,7 +848,11 @@ export const createPermissions = ({
         patch[key] = value;
       }
       await setOverrides(discordId, patch);
-      audited(req, { action: 'member.overrides', target: discordId, detail: { overrides: patch } });
+      audited(req, {
+        action: 'member.overrides',
+        target: discordId,
+        detail: { overrides: patch, targetName: member.userName ?? '' },
+      });
       onChange({ kind: 'permissions', discordId });
       onChange({ kind: 'members', discordId });
       const [names] = await mapLimit([member], 1, (m) => memberRoleNames(m.discordId), 5000);
