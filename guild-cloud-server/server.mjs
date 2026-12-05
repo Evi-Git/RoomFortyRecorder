@@ -1416,22 +1416,13 @@ const runHousekeep = async () => {
   return usage;
 };
 
-const HOUSEKEEP_TIMEOUT_MS = 60 * 1000;
 let housekeepFlight = null;
 let housekeepNext = null;
-const runHousekeepBounded = () => {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`Housekeeping timed out after ${HOUSEKEEP_TIMEOUT_MS / 1000}s`)),
-      HOUSEKEEP_TIMEOUT_MS,
-    );
-    timer.unref?.();
-  });
-  return Promise.race([runHousekeep(), timeout]).finally(() => clearTimeout(timer));
-};
+// No outer timeout: every R2 call is bounded (R2_TIMEOUT_MS), and a run must
+// stay in flight until it has really finished, so two runs never overlap and
+// both evict.
 const startHousekeep = () => {
-  const flight = runHousekeepBounded().finally(() => {
+  const flight = runHousekeep().finally(() => {
     if (housekeepFlight === flight) housekeepFlight = null;
   });
   housekeepFlight = flight;
