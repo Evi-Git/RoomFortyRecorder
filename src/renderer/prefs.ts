@@ -302,6 +302,21 @@ export const PREF = {
     'local',
     'Calendar: last tab (calendar, attendance, schedule).',
   ),
+  calendarAttendanceRange: def(
+    'rf-calendar-attendance-range',
+    'local',
+    'Calendar attendance: range (4w, 8w, season, custom).',
+  ),
+  calendarAttendanceCustom: def(
+    'rf-calendar-attendance-custom',
+    'local',
+    'Calendar attendance: custom range, JSON {from, to} as yyyy-mm-dd.',
+  ),
+  calendarAttendanceSort: def(
+    'rf-calendar-attendance-sort',
+    'local',
+    'Calendar attendance: player order (role, name, rate).',
+  ),
   // Wave 3: roster (roster/*)
   rosterTab: def(
     'rf-roster-tab',
