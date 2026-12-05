@@ -462,8 +462,8 @@ const ScheduleTab = () => {
       >
         {removing && (
           <>
-            {nightLine(removing, tz)}. Answers given for it stay in the week's
-            signups, but the night disappears from the calendar.
+            {nightLine(removing, tz)}. Answers given for it stay in the
+            week&apos;s signups, but the night disappears from the calendar.
           </>
         )}
       </ConfirmDialog>
