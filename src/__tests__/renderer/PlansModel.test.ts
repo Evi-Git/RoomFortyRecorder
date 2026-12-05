@@ -9,6 +9,7 @@ import {
   parsePlanId,
   planDocId,
   removeCd,
+  switchTimer,
   removeRow,
   setCdRow,
   setTimelinePull,
@@ -146,6 +147,20 @@ describe('who may change a cooldown', () => {
 
 describe('op builders', () => {
   const cd: PlanCd = { row: 'rrowevi1', spellId: 31884, t: 30 };
+  it('switches a timer first, then pins only the given fields', () => {
+    expect(switchTimer('cds', 'c1', 'pull', { t: 125.55 })).toEqual([
+      { op: 'set', path: ['cds', 'c1', 'timer'], value: 'pull' },
+      { op: 'set', path: ['cds', 'c1', 't'], value: 125.6 },
+    ]);
+    expect(switchTimer('notes', 'n1', null, { ph: 2, pt: 5 })).toEqual([
+      { op: 'del', path: ['notes', 'n1', 'timer'] },
+      { op: 'set', path: ['notes', 'n1', 'ph'], value: 2 },
+      { op: 'set', path: ['notes', 'n1', 'pt'], value: 5 },
+    ]);
+    expect(switchTimer('cds', 'c1', 'phase', {})).toEqual([
+      { op: 'set', path: ['cds', 'c1', 'timer'], value: 'phase' },
+    ]);
+  });
   it('builds single ops', () => {
     expect(addRow('rrowevi1', rows.rrowevi1)).toEqual([
       { op: 'set', path: ['rows', 'rrowevi1'], value: rows.rrowevi1 },

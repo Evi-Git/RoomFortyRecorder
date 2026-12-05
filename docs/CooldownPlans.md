@@ -31,7 +31,10 @@ cds:      cooldowns: row (a row id), spellId, t (seconds from the pull start, 0 
           optional ph/pt (phase and seconds from its start, for NSRT), note, anchor
           (the boss cast it covers: spellId and which cast), timer ('pull' or
           'phase': which clock the time is shown and sent on), countdown (1 to 10
-          seconds, NSRT)
+          seconds, NSRT). Timer 'phase' (the default when the timeline has
+          phases) makes ph/pt the cast's real time: on another reference pull it
+          sits at that pull's phase start plus pt, like WoWUtils' "Dynamic Timer
+          from Phase"; t is where it was placed. Timer 'pull' keeps t.
 notes:    free notes on the timeline: t, text, optional ph/pt, who (who it is for),
           timer, countdown
 abilities: boss abilities by spell id: kind (raid, tank, soak, debuff, move or

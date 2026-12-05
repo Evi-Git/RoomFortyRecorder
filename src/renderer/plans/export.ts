@@ -24,7 +24,14 @@ import {
   type PlanRow,
   type Timeline,
 } from './model';
-import { phaseAt, rangeOfRow, roleOfRow, specIdOf, timerOf } from './layout';
+import {
+  onTimeline,
+  phaseAt,
+  rangeOfRow,
+  roleOfRow,
+  specIdOf,
+  timerOf,
+} from './layout';
 import { classOfSpec } from './spells';
 
 export type NoteSource = {
@@ -177,7 +184,8 @@ type Timing = { ph: number; time: number };
 /**
  * `time:` and `ph:` for a cooldown or note. Timer 'pull' (the default
  * without phases): seconds from the pull, phase 1. Timer 'phase': the stored
- * phase and seconds into it, else worked out from the timeline's phases.
+ * phase and seconds into it (they don't change when the plan's reference kill
+ * does; layout.ts `placedAt`), else worked out from `t` and the timeline.
  */
 export const timingOf = (
   item: Pick<PlanCd | PlanNote, 't' | 'ph' | 'pt' | 'timer'>,
@@ -186,11 +194,7 @@ export const timingOf = (
   if (timerOf(item, timeline) === 'pull') {
     return { ph: 1, time: seconds(item.t) };
   }
-  if (timeline && timeline.phases.length >= 2) {
-    const at = phaseAt(timeline.phases, item.t);
-    return { ph: at.ph, time: seconds(at.pt) };
-  }
-  if (item.ph !== undefined && item.pt !== undefined) {
+  if (typeof item.ph === 'number' && typeof item.pt === 'number') {
     return { ph: item.ph, time: seconds(item.pt) };
   }
   const at = phaseAt(timeline?.phases ?? [], item.t);
@@ -214,7 +218,9 @@ const header = (src: NoteSource) =>
   };Name:${cleanText(src.bossName)};`;
 
 const build = (src: NoteSource, options: Options = {}): NsrtNote => {
-  const { plan, timeline } = src;
+  const { timeline } = src;
+  // Sorted as laid on this timeline (phase-timed casts move with their phase).
+  const plan = onTimeline(src.plan, timeline);
   const lines: Line[] = [];
 
   Object.entries(plan.cds).forEach(([id, cd]) => {

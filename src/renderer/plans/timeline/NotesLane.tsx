@@ -14,10 +14,11 @@ import {
   PlanNote,
   removeNote,
   setNoteField,
+  switchTimer,
   TimerMode,
 } from '../model';
 import { usePlanEditor } from '../editor';
-import { clock, hasPhases, phaseFieldsFor } from '../layout';
+import { clock, hasPhases, phaseFieldsFor, timerPin } from '../layout';
 import {
   classLabel,
   inWindow,
@@ -165,8 +166,18 @@ const NotePopover = ({
   };
   const patch = (next: Partial<typeof draft>) =>
     setDraft({ ...draft, ...next });
-  const timerOps = (v: '' | TimerMode) =>
-    setNoteField(noteId, 'timer', v === '' ? null : v);
+  // The timer first (Versions describes it as a timer change), then only the
+  // fields that keep it where it's drawn now: 'pull' keeps the placed `t`,
+  // 'phase' the phase that time falls in (layout.ts `timerPin`). Default and
+  // the mode it defaults to change only the stored setting.
+  const timerOps = (v: '' | TimerMode) => {
+    const stored = Object.hasOwn(doc.plan.notes, noteId)
+      ? doc.plan.notes[noteId]
+      : existing;
+    if (!stored || (stored.timer ?? '') === v) return [];
+    const pin = timerPin(stored, v === '' ? undefined : v, timeline);
+    return switchTimer('notes', noteId, v === '' ? null : v, pin ?? {});
+  };
   const commitText = () => {
     const text = draft.text.trim();
     if (!isNew && existing && text && text !== existing.text)
@@ -260,7 +271,8 @@ const NotePopover = ({
                       ? e.target.value
                       : '';
                   patch({ timer: v });
-                  if (!isNew) doc.send(timerOps(v));
+                  const ops = isNew ? [] : timerOps(v);
+                  if (ops.length) doc.send(ops);
                 }}
               >
                 <option value="">Default</option>

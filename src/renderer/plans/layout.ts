@@ -3,6 +3,7 @@
 // cooldown is ready again, which casts are placed while still on cooldown.
 import { specializationById } from 'main/constants';
 import type { PlanCd, PlanData, PlanRow, Timeline, TimerMode } from './model';
+import { PLAN_LIMITS } from './model';
 import { planSpell } from './spells';
 
 // ---- Rows ----------------------------------------------------------------------
@@ -87,6 +88,107 @@ export const timerOf = (
   item: { timer?: TimerMode },
   timeline: Pick<Timeline, 'phases'> | null,
 ): TimerMode => item.timer ?? (hasPhases(timeline) ? 'phase' : 'pull');
+
+/**
+ * Where a cooldown or note sits on this timeline, in seconds from the pull.
+ * Timer 'phase' (WoWUtils' "Dynamic Timer from Phase"): the stored phase's
+ * start on this timeline plus the stored seconds into it, so a reference kill
+ * whose phases came earlier or later moves it with its phase, and the note's
+ * `ph:`/`time:` never change by themselves. Timer 'pull', no phases, no stored
+ * phase, or a phase this timeline doesn't have: `t`.
+ */
+export const placedAt = (
+  item: { t: number; ph?: number; pt?: number; timer?: TimerMode },
+  timeline: Pick<Timeline, 'phases'> | null,
+): number => {
+  if (timerOf(item, timeline) !== 'phase' || !hasPhases(timeline))
+    return item.t;
+  if (typeof item.ph !== 'number' || typeof item.pt !== 'number') return item.t;
+  const start = timeline!.phases.find((p) => p.n === item.ph);
+  if (!start) return item.t;
+  const t = start.t + item.pt;
+  return Number.isFinite(t)
+    ? Math.min(PLAN_LIMITS.maxTime, Math.max(0, Math.round(t * 10) / 10))
+    : item.t;
+};
+
+/**
+ * The plan as laid on this timeline: each cooldown's and note's `t` is where
+ * `placedAt` puts it. Everything that draws, sorts or exports a plan reads
+ * this; edits still write `t` together with `ph`/`pt` (phaseFieldsFor), and
+ * undo works against the stored plan. Unchanged entries keep their objects.
+ */
+export const onTimeline = <P extends Pick<PlanData, 'cds' | 'notes'>>(
+  plan: P,
+  timeline: Pick<Timeline, 'phases'> | null,
+): P => {
+  if (!hasPhases(timeline)) return plan;
+  let changed = false;
+  const place = <
+    T extends { t: number; ph?: number; pt?: number; timer?: TimerMode },
+  >(
+    items: Record<string, T>,
+  ): Record<string, T> => {
+    let out: Record<string, T> | null = null;
+    Object.entries(items).forEach(([id, item]) => {
+      const t = placedAt(item, timeline);
+      if (t === item.t) return;
+      out ??= { ...items };
+      out[id] = { ...item, t };
+    });
+    if (out) changed = true;
+    return out ?? items;
+  };
+  const cds = place(plan.cds);
+  const notes = place(plan.notes);
+  return changed ? { ...plan, cds, notes } : plan;
+};
+
+/**
+ * The phase and seconds into it to show for a cooldown or note (stored times
+ * or placed ones both work), or null without phases. Timer 'phase' with a
+ * stored phase: that phase and time, as `ph:`/`time:` in the export say, even
+ * when the cast runs past its phase's end or this timeline lacks the phase.
+ * Otherwise the phase its `t` falls in.
+ */
+export const phaseOf = (
+  item: { t: number; ph?: number; pt?: number; timer?: TimerMode },
+  timeline: Pick<Timeline, 'phases'> | null,
+): { ph: number; pt: number } | null => {
+  if (!hasPhases(timeline)) return null;
+  if (
+    timerOf(item, timeline) === 'phase' &&
+    typeof item.ph === 'number' &&
+    typeof item.pt === 'number'
+  )
+    return { ph: item.ph, pt: item.pt };
+  return phaseAt(timeline!.phases, item.t);
+};
+
+/**
+ * What to store when a cooldown's or note's timer is switched to `next`
+ * (undefined: the default), so it stays where it's drawn now. Only the fields
+ * that change; null when the timer it runs on doesn't change (the same
+ * button again, or Default and the mode it already defaults to).
+ * To 'pull': `t` becomes where it's placed. To 'phase': ph/pt become the
+ * phase that `t` falls in. Pass the stored item (doc.plan), not a placed one.
+ */
+export const timerPin = (
+  item: { t: number; ph?: number; pt?: number; timer?: TimerMode },
+  next: TimerMode | undefined,
+  timeline: Pick<Timeline, 'phases'> | null,
+): { t?: number; ph?: number; pt?: number } | null => {
+  const from = timerOf(item, timeline);
+  const to = timerOf({ timer: next }, timeline);
+  if (from === to) return null;
+  if (to === 'pull') {
+    const t = placedAt(item, timeline);
+    return t === item.t ? {} : { t };
+  }
+  const at = phaseFieldsFor(timeline, item.t);
+  if (!at || (at.ph === item.ph && at.pt === item.pt)) return {};
+  return at;
+};
 
 /**
  * The ph/pt to store with a time: the phase it falls in when the timeline

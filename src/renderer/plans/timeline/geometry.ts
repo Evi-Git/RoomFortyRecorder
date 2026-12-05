@@ -10,7 +10,7 @@ import type {
   Timeline,
 } from '../model';
 import type { Clipboard } from '../editor';
-import { castNumber, clock, specIdOf } from '../layout';
+import { castNumber, clock, phaseOf, specIdOf } from '../layout';
 import { planSpell, spellsFor, SpellCategory } from '../spells';
 import { classOfSpec } from '../spells';
 
@@ -367,6 +367,19 @@ export const phaseTag = (phases: Timeline['phases'], t: number) => {
   let found = sorted[0];
   for (const p of sorted) if (p.t <= t) found = p;
   return `P${found.n} +${clock(Math.max(0, t - found.t))}`;
+};
+
+/**
+ * "P2 +1:40" for a cooldown or note ('' without phases): its stored phase
+ * and time when it's phase-timed, the same `ph:`/`time:` the note exports
+ * (layout.ts `phaseOf`).
+ */
+export const phaseLabel = (
+  item: Parameters<typeof phaseOf>[0],
+  timeline: Parameters<typeof phaseOf>[1],
+) => {
+  const at = phaseOf(item, timeline);
+  return at ? `P${at.ph} +${clock(at.pt)}` : '';
 };
 
 /** 'Nov 10' for a 'YYYY-MM-DD' night. */

@@ -255,7 +255,21 @@ export const describeChange = (
     }
   };
 
-  const groups = group(ops);
+  // A timer switch also pins `t` so the item stays put (model.ts
+  // `switchTimer`): that `t` belongs to the timer change, not a move.
+  const switched = new Set(
+    ops
+      .filter((op) => op.path[2] === 'timer')
+      .map((op) => `${op.path[0]}/${op.path[1]}`),
+  );
+  const groups = group(
+    switched.size === 0
+      ? ops
+      : ops.filter(
+          (op) =>
+            op.path[2] !== 't' || !switched.has(`${op.path[0]}/${op.path[1]}`),
+        ),
+  );
   if (groups.length === 0) {
     return `${who} changed ${ops.length === 1 ? 'one thing' : `${ops.length} things`}`;
   }

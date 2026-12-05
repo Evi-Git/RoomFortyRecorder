@@ -29,7 +29,7 @@ import {
   DEFAULT_CATEGORIES,
   withAlpha,
   inWindow,
-  phaseTag,
+  phaseLabel,
 } from './geometry';
 import { useTl } from './context';
 import { NAME_COL } from './TimeHeader';
@@ -165,7 +165,7 @@ const SubRow = ({
                   title={
                     w.onCooldown
                       ? `${name} at ${clock(w.t)}. Still on cooldown: ready at ${clock(w.readyFrom ?? w.t)}`
-                      : `${name} at ${clock(w.t)}${phaseTag(timeline.phases, w.t) ? ` (${phaseTag(timeline.phases, w.t)})` : ''}`
+                      : `${name} at ${clock(w.t)}${phaseLabel(cd, timeline) ? ` (${phaseLabel(cd, timeline)})` : ''}`
                   }
                   onPointerDown={(e) => chipPointerDown(e, w.cdId)}
                   onClick={(e) => chipClick(e, w.cdId)}

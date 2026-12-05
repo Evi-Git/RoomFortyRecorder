@@ -5,9 +5,13 @@ import {
   clock,
   groupedRows,
   onCooldownIds,
+  onTimeline,
   phaseAt,
+  phaseOf,
+  placedAt,
   phaseFieldsFor,
   timerOf,
+  timerPin,
 } from '../../renderer/plans/layout';
 import { spellsFor, planSpell } from '../../renderer/plans/spells';
 import type { PlanData, PlanRow } from '../../renderer/plans/model';
@@ -67,6 +71,93 @@ describe('phases', () => {
     expect(timerOf({}, { phases })).toBe('phase');
     expect(timerOf({}, null)).toBe('pull');
     expect(timerOf({ timer: 'pull' }, { phases })).toBe('pull');
+  });
+  it('places phase-timed casts from their phase start on this timeline', () => {
+    const early = [
+      { n: 1, t: 0, label: 'P1' },
+      { n: 2, t: 105.5, label: 'P2' },
+    ];
+    // placed on the old reference at P2 + 20 (140 s), phase 2 now 14.5 s earlier
+    const cd = { t: 140, ph: 2, pt: 20 };
+    expect(placedAt(cd, { phases })).toBe(140);
+    expect(placedAt(cd, { phases: early })).toBe(125.5);
+    // "From pull" stays put
+    expect(placedAt({ ...cd, timer: 'pull' as const }, { phases: early })).toBe(
+      140,
+    );
+    // no stored phase, no phases, or a phase this timeline lacks: t
+    expect(placedAt({ t: 140 }, { phases: early })).toBe(140);
+    expect(placedAt(cd, null)).toBe(140);
+    expect(placedAt({ t: 300, ph: 3, pt: 10 }, { phases: early })).toBe(300);
+    // clamped to the plan's limits
+    expect(placedAt({ t: 1790, ph: 2, pt: 1790 }, { phases: early })).toBe(
+      1800,
+    );
+  });
+  it('shows the stored phase of phase-timed items, as the export does', () => {
+    const three = [
+      { n: 1, t: 0, label: 'P1' },
+      { n: 2, t: 100, label: 'P2' },
+      { n: 3, t: 180, label: 'P3' },
+    ];
+    // P2 + 1:40 on a kill whose P2 lasts 80 s: placed in P3, still P2 + 1:40
+    const cd = { t: 200, ph: 2, pt: 100 };
+    expect(phaseOf(cd, { phases: three })).toEqual({ ph: 2, pt: 100 });
+    // a phase this timeline lacks: still the stored one
+    expect(phaseOf({ t: 300, ph: 3, pt: 10 }, { phases })).toEqual({
+      ph: 3,
+      pt: 10,
+    });
+    // pull-timed or nothing stored: the phase its time falls in
+    expect(
+      phaseOf({ ...cd, timer: 'pull' as const }, { phases: three }),
+    ).toEqual({ ph: 3, pt: 20 });
+    expect(phaseOf({ t: 130 }, { phases })).toEqual({ ph: 2, pt: 10 });
+    expect(phaseOf(cd, null)).toBeNull();
+  });
+  it('pins only what changes when the timer switches', () => {
+    const early = [
+      { n: 1, t: 0, label: 'P1' },
+      { n: 2, t: 105.5, label: 'P2' },
+    ];
+    const cd = { t: 140, ph: 2, pt: 20 };
+    // same effective timer: nothing (the same button, Default vs its mode)
+    expect(timerPin(cd, 'phase', { phases })).toBeNull();
+    expect(
+      timerPin({ ...cd, timer: 'phase' as const }, undefined, { phases }),
+    ).toBeNull();
+    expect(timerPin({ t: 40 }, 'pull', null)).toBeNull();
+    // to pull: the placed time, ph/pt kept
+    expect(timerPin(cd, 'pull', { phases: early })).toEqual({ t: 125.5 });
+    expect(timerPin(cd, 'pull', { phases })).toEqual({});
+    // to phase: the phase its time falls in, only if different
+    const pull = { ...cd, timer: 'pull' as const };
+    expect(timerPin(pull, undefined, { phases })).toEqual({});
+    expect(timerPin(pull, 'phase', { phases: early })).toEqual({
+      ph: 2,
+      pt: 34.5,
+    });
+  });
+  it('lays a plan on a timeline, keeping objects that do not move', () => {
+    const early = [
+      { n: 1, t: 0, label: 'P1' },
+      { n: 2, t: 110, label: 'P2' },
+    ];
+    const p = {
+      cds: {
+        a: { row: 'r1', spellId: 1, t: 30, ph: 1, pt: 30 },
+        b: { row: 'r1', spellId: 2, t: 140, ph: 2, pt: 20 },
+      },
+      notes: { n: { t: 125, text: 'x', ph: 2, pt: 5 } },
+    };
+    expect(onTimeline(p, { phases })).toBe(p);
+    expect(onTimeline(p, null)).toBe(p);
+    const moved = onTimeline(p, { phases: early });
+    expect(moved.cds.a).toBe(p.cds.a);
+    expect(moved.cds.b.t).toBe(130);
+    expect(moved.cds.b.pt).toBe(20);
+    expect(moved.notes.n.t).toBe(115);
+    expect(p.cds.b.t).toBe(140);
   });
 });
 
