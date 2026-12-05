@@ -191,7 +191,6 @@ export const parsePlanId = (
   };
 };
 
-/** The doc id for a boss, difficulty and week ('yyyy-mm-dd'), or null when those do not make a plan id. */
 /**
  * A boss's name from the planner's bosses list (`planBosses`): the row for
  * this difficulty, else any difficulty's (a Mythic plan for a boss pulled only
@@ -224,6 +223,7 @@ export const bossNameOf = (
   );
 };
 
+/** The doc id for a boss, difficulty and week ('yyyy-mm-dd'), or null when those do not make a plan id. */
 export const planDocId = (
   encounterId: number,
   difficultyId: number,

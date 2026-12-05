@@ -212,7 +212,11 @@ export const createPullDesk = (options) => {
       timer = setTimeout(() => resolve(null), 3000);
     });
     try {
-      return await Promise.race([lookUpChannel(id).catch(() => null), late]);
+      // Promise.resolve().then: a lookup that throws before returning a promise is caught too.
+      const asked = Promise.resolve()
+        .then(() => lookUpChannel(id))
+        .catch(() => null);
+      return await Promise.race([asked, late]);
     } finally {
       clearTimeout(timer);
     }
@@ -1320,7 +1324,8 @@ export const createPullDesk = (options) => {
       // for it: the journal's spell cache, with a short wait for a new one.
       const unnamed = [...new Set(shown.filter((item) => !item.spellName).map((item) => item.spellId))];
       let looked = {};
-      if (journal.configured && unnamed.length) {
+      // Not gated on journal.configured (Blizzard keys): the cache and Wowhead work without them.
+      if (typeof journal?.spells === 'function' && unnamed.length) {
         try {
           looked = (await journal.spells(unnamed, 0, unnamed.length, 3000)).spells;
         } catch {
@@ -1563,10 +1568,20 @@ export const createPullDesk = (options) => {
     }
     let body = await fsp.readFile(file);
     let parsed = false;
+    // A boss we haven't pulled yet has no name: that body isn't kept, so the
+    // name shows once we have one.
+    let unnamed = false;
     try {
+      const stored = JSON.parse(body.toString('utf8'));
+      // The boss a wrong-boss note was written for, by name (the app's
+      // encounter table stops at older tiers).
+      const noteBoss = stored.plan?.noteEncounterId;
+      const noteName = noteBoss ? bossName(noteBoss) : null;
+      if (noteBoss && !noteName) unnamed = true;
       body = Buffer.from(
         JSON.stringify({
-          ...JSON.parse(body.toString('utf8')),
+          ...stored,
+          ...(noteBoss ? { plan: { ...stored.plan, noteEncounterName: noteName } } : {}),
           pullNumber: pull.pullNumber,
           totalPullNumber: pull.totalPullNumber,
           reset,
@@ -1576,7 +1591,7 @@ export const createPullDesk = (options) => {
     } catch {
       // Unreadable JSON: send it as stored, without caching a torn write.
     }
-    if (!parsed) return body;
+    if (!parsed || unnamed) return body;
     // Another request may have filled this pull's entry while we were reading.
     const current = patchedReports.get(pull.id);
     if (current) patchedBytes -= current.body.length;
@@ -2413,7 +2428,8 @@ export const createPullDesk = (options) => {
           killedBefore: Boolean(settings.killedBefore),
           channelId: settings.channelId || '',
           effectiveChannelId: channelFor(encounterId) || '',
-          effectiveChannelName: (await channelNameOf(channelFor(encounterId))) || '',
+          // Only shown for the server default (Boss settings show a boss's own id as typed).
+          effectiveChannelName: settings.channelId ? '' : (await channelNameOf(channelFor(encounterId))) || '',
         });
       }
 

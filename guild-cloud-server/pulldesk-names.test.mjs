@@ -88,7 +88,8 @@ test('a note saved under the wrong boss is named by boss, not encounter id (N9)'
   }
 });
 
-test('the Discord post names a missed cooldown nobody cast, from the journal (N10)', async () => {
+for (const configured of [true, false]) {
+test(`the Discord post names a missed cooldown nobody cast, from the journal (N10; Blizzard keys ${configured ? 'set' : 'not set'}, #257 N2)`, async () => {
   const posts = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
@@ -103,7 +104,7 @@ test('the Discord post names a missed cooldown nobody cast, from the journal (N1
     botToken: 'token',
     env: { GUILD_CLOUD_PULLDESK_DEFAULT_CHANNEL: CHANNEL, GUILD_CLOUD_PULLDESK_POST_PULLS: 'on' },
     journal: {
-      configured: true,
+      configured,
       talents: async () => null,
       spells: async (ids) => {
         asked.push(...ids);
@@ -126,6 +127,56 @@ test('the Discord post names a missed cooldown nobody cast, from the journal (N1
     assert.ok(asked.includes(98008));
   } finally {
     globalThis.fetch = realFetch;
+    await close();
+  }
+});
+}
+
+test("a pull's report names the boss its wrong-boss note was written for (#257 N1)", async () => {
+  const { call, send, close } = await setup();
+  try {
+    // Imperator: pulled (claimed) but with no log; the note under Belo'ren says it's his.
+    await call('POST', ['backfill'], {
+      encounterId: 3176,
+      encounterName: 'Imperator Averzian',
+      difficultyId: 16,
+      startedAt: Date.now() - 120000,
+      duration: 100,
+      result: false,
+      bossPercent: 50,
+    });
+    await call('PUT', ['bosses', String(encounterId), 'note'], {
+      note: 'EncounterID:3176\n{time:0:30} Rubiscomonk {spell:98008}\n',
+    });
+    const id = await send();
+    const report = JSON.parse((await call('GET', ['pulls', id])).raw);
+    assert.equal(report.plan.noteEncounterId, 3176);
+    assert.equal(report.plan.noteEncounterName, 'Imperator Averzian');
+  } finally {
+    await close();
+  }
+});
+
+test('a boss we have never pulled stays unnamed, and is named once we have (#257 N1)', async () => {
+  const { call, send, close } = await setup();
+  try {
+    await call('PUT', ['bosses', String(encounterId), 'note'], {
+      note: 'EncounterID:3176\n{time:0:30} Rubiscomonk {spell:98008}\n',
+    });
+    const id = await send();
+    assert.equal(JSON.parse((await call('GET', ['pulls', id])).raw).plan.noteEncounterName, null);
+    await call('POST', ['backfill'], {
+      encounterId: 3176,
+      encounterName: 'Imperator Averzian',
+      difficultyId: 16,
+      startedAt: Date.now() - 30000,
+      duration: 100,
+      result: false,
+      bossPercent: 50,
+    });
+    // The unnamed body wasn't kept, so the next read has the name.
+    assert.equal(JSON.parse((await call('GET', ['pulls', id])).raw).plan.noteEncounterName, 'Imperator Averzian');
+  } finally {
     await close();
   }
 });
@@ -161,6 +212,30 @@ test("Boss settings name the default Discord channel, never its id (N11)", async
     assert.equal(r.body.effectiveChannelName, '');
   } finally {
     await none.close();
+  }
+});
+
+test("a boss with its own channel doesn't ask Discord for the default's name (#257 N6, N7)", async () => {
+  let asked = 0;
+  const { call, close } = await setup({
+    env: { GUILD_CLOUD_PULLDESK_DEFAULT_CHANNEL: CHANNEL },
+    channelName: (id) => {
+      asked += 1;
+      // Not async: a throw before any promise is caught too.
+      if (id === CHANNEL) throw new Error('sync throw');
+      return null;
+    },
+  });
+  try {
+    assert.equal((await call('GET', ['bosses', String(encounterId)])).body.effectiveChannelName, '');
+    assert.equal(asked, 1);
+    await call('PUT', ['bosses', String(encounterId), 'channel'], { channelId: '223456789012345678' });
+    const r = await call('GET', ['bosses', String(encounterId)]);
+    assert.equal(r.body.channelId, '223456789012345678');
+    assert.equal(r.body.effectiveChannelName, '');
+    assert.equal(asked, 1);
+  } finally {
+    await close();
   }
 });
 

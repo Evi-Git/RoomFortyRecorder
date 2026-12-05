@@ -464,7 +464,7 @@ const PlansPage = () => {
                 )}
                 {sortedBosses.map((b) => (
                   <option key={bossKey(b)} value={bossKey(b)}>
-                    {b.encounterName} ·{' '}
+                    {bossNameOf(bosses, b.encounterId, b.difficultyId)} ·{' '}
                     {DIFFICULTY_NAME[b.difficultyId] ?? b.difficultyId}
                   </option>
                 ))}
