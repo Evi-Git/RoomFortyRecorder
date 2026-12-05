@@ -101,7 +101,7 @@ const CloudSettings = (props: IProps) => {
     const cloudStorage = config.cloudStorage;
     const cloudDiscordName = config.cloudDiscordName;
     const cloudUpload = config.cloudUpload;
-    const apply = (updateState: boolean) => {
+    const apply = () => {
       pendingFlush.current = null;
       setConfigValues({
         cloudStorage,
@@ -114,19 +114,17 @@ const CloudSettings = (props: IProps) => {
       if (!cloudStorage) {
         // If the user has disabled cloud storage, also
         // disable custom image overlays and reconfigure it.
-        if (updateState) {
-          setConfig((prev) => ({ ...prev, chatOverlayOwnImage: false }));
-        }
+        setConfig((prev) => ({ ...prev, chatOverlayOwnImage: false }));
         setConfigValues({ chatOverlayOwnImage: false });
         ipc.reconfigureOverlay();
       }
     };
 
-    pendingFlush.current = () => apply(false);
+    pendingFlush.current = apply;
 
     debounceTimer.current = setTimeout(() => {
       debounceTimer.current = null;
-      apply(true);
+      apply();
     }, 2000); // Want to be long enough that it doesn't trigger mid-typing.
 
     return () => {
