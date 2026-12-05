@@ -979,3 +979,65 @@ test('upgradeModel applies added capabilities level by level', () => {
   const from3 = upgradeModel(model, caps, 3);
   assert.deepEqual(from3.buckets.map((b) => b.grants), [['a'], []]);
 });
+
+test('remove: owner only, never the owner, signed out first, logged with the name', async () => {
+  const audits = [];
+  const changes = [];
+  const state = { '2': 'signed-out', '3': 'signed-in' };
+  const removed = [];
+  const { call } = await setup(
+    {},
+    {
+      listMembers: () => ({
+        now: 1,
+        members: [
+          { discordId: '2', userName: 'Gone', lastLogin: 1, signedOut: true },
+          { discordId: '3', userName: 'Here', lastLogin: 1, signedOut: false },
+        ],
+      }),
+      audit: { append: (e) => audits.push(e) },
+      onChange: (c) => changes.push(c),
+      removeMember: async (id) => {
+        if (!state[id]) return 'unknown';
+        if (state[id] === 'signed-in') return 'signed-in';
+        removed.push(id);
+        delete state[id];
+        return 'removed';
+      },
+    },
+  );
+
+  // Not the owner (and "view as" doesn't help anyone else).
+  let r = await call('1', 'POST', ['remove'], { discordId: '2' });
+  assert.equal(r.status, 403);
+  // The owner can't remove themself.
+  r = await call('99999', 'POST', ['remove'], { discordId: '99999' });
+  assert.equal(r.status, 400);
+  // Still signed in: sign them out first.
+  r = await call('99999', 'POST', ['remove'], { discordId: '3' });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /Sign them out first/);
+  // Unknown or missing id.
+  r = await call('99999', 'POST', ['remove'], { discordId: '404' });
+  assert.equal(r.status, 400);
+  r = await call('99999', 'POST', ['remove'], {});
+  assert.equal(r.status, 400);
+  assert.deepEqual(removed, []);
+  assert.equal(audits.length, 0);
+
+  // Signed out: removed, logged with their name, owners' lists refresh.
+  r = await call('99999', 'POST', ['remove'], { discordId: '2' }, { 'x-view-as-role': 'trial' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(removed, ['2']);
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'member.remove');
+  assert.equal(audits[0].target, '2');
+  assert.deepEqual(audits[0].detail, { targetName: 'Gone' });
+  assert.deepEqual(changes, [{ kind: 'members', discordId: '2' }]);
+});
+
+test('remove without a server hook answers 404', async () => {
+  const { call } = await setup();
+  const r = await call('99999', 'POST', ['remove'], { discordId: '2' });
+  assert.equal(r.status, 404);
+});

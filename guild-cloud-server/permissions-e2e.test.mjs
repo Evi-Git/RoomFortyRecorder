@@ -363,6 +363,24 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
     const file = JSON.parse(fs.readFileSync(path.join(storage, 'members.json'), 'utf8'));
     assert.deepEqual(file.people[CARL].overrides, { analysisView: true });
     assert.equal(file.people[CARL].characters[0].key, 'cy-area52');
+
+    // Remove from the members list: signed out first; overrides go, characters stay.
+    const listed = async () =>
+      (await call('GET', `${G}/permissions/members`, { who: owner })).body.members.map((m) => m.discordId);
+    assert.equal((await call('POST', `${G}/permissions/remove`, { who: owner, body: { discordId: CARL } })).status, 409);
+    assert.equal((await call('POST', `${G}/permissions/remove`, { who: alice, body: { discordId: CARL } })).status, 403);
+    assert.equal((await call('POST', `${G}/permissions/remove`, { who: owner, body: { discordId: OWNER } })).status, 400);
+    assert.equal((await call('POST', `${G}/permissions/sign-out`, { who: owner, body: { discordId: CARL } })).status, 200);
+    assert.ok((await listed()).includes(CARL));
+    assert.equal((await call('POST', `${G}/permissions/remove`, { who: owner, body: { discordId: CARL } })).status, 200);
+    assert.ok(!(await listed()).includes(CARL));
+    assert.equal((await call('POST', `${G}/permissions/remove`, { who: owner, body: { discordId: CARL } })).status, 400, 'already gone');
+    const after = JSON.parse(fs.readFileSync(path.join(storage, 'members.json'), 'utf8'));
+    assert.deepEqual(after.people[CARL].overrides, {});
+    assert.equal(after.people[CARL].characters[0].key, 'cy-area52');
+    const removedLog = (await call('GET', `${G}/audit?limit=50`, { who: owner })).body.entries.find((e) => e.action === 'member.remove');
+    assert.equal(removedLog.target, CARL);
+    assert.equal(removedLog.detail.targetName, 'Carl');
   } finally {
     stop();
   }

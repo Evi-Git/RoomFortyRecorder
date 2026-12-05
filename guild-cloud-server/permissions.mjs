@@ -508,6 +508,9 @@ export const createPermissions = ({
   guildRoles,
   listMembers,
   signOutMember,
+  // Takes a signed-out person off the members list: 'removed', 'unknown' or
+  // 'signed-in' (they must be signed out first).
+  removeMember,
   overridesOf = () => ({}),
   setOverrides,
   memberExtras = () => ({}),
@@ -768,6 +771,9 @@ export const createPermissions = ({
    *                           characters, app version, presence (owner only)
    *   PUT  /members/:id/overrides  { overrides: { cap: true | false | null } } (owner only)
    *   POST /sign-out          { discordId } ends that person's sessions (owner only)
+   *   POST /remove            { discordId } takes a signed-out person off the
+   *                           members list and drops their overrides; their
+   *                           characters stay linked to them (owner only)
    *   POST /reset             back to the derived defaults (owner only)
    */
   const handle = async (req, res, rest, { readBody, json, fail }) => {
@@ -851,6 +857,22 @@ export const createPermissions = ({
         return fail(res, 400, 'Unknown member');
       }
       audited(req, { action: 'member.signOut', target: discordId });
+      onChange({ kind: 'members', discordId });
+      return json(res, 200, {});
+    }
+
+    if (first === 'remove' && req.method === 'POST') {
+      if (!removeMember) return fail(res, 404, 'Not found');
+      const read = await safeBody(req, res, readBody, fail, 4 * 1024);
+      if (!read) return undefined;
+      const discordId = typeof read.body?.discordId === 'string' ? read.body.discordId : '';
+      if (isOwner(discordId)) return fail(res, 400, "The owner can't be removed.");
+      // Their name, for the activity log: once removed, the app can't look it up.
+      const targetName = listMembers?.().members.find((m) => m.discordId === discordId)?.userName ?? '';
+      const result = discordId ? await removeMember(discordId) : 'unknown';
+      if (result === 'signed-in') return fail(res, 409, 'Sign them out first.');
+      if (result !== 'removed') return fail(res, 400, 'Unknown member');
+      audited(req, { action: 'member.remove', target: discordId, detail: { targetName } });
       onChange({ kind: 'members', discordId });
       return json(res, 200, {});
     }

@@ -31,8 +31,9 @@ import type { AdminData } from './useAdminData';
 
 /**
  * [RoomFortyRecorder] The side panel for one member: their permissions with
- * a per-person override (rank default / allow / deny), their characters and
- * sign-out. A dialog underneath, so Tab stays inside and Escape closes it.
+ * a per-person override (rank default / allow / deny), their characters,
+ * sign-out and, once signed out, removing them from the list. A dialog
+ * underneath, so Tab stays inside and Escape closes it.
  */
 
 type State = 'default' | 'allow' | 'deny';
@@ -415,7 +416,9 @@ export const MemberDrawer = ({
   /** Radix only refocuses a Trigger; this panel has none, so the opener does it. */
   onReturnFocus: () => void;
 }) => {
-  const [confirm, setConfirm] = React.useState(false);
+  const [confirm, setConfirm] = React.useState<'signOut' | 'remove' | null>(
+    null,
+  );
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
   // Keep the last person while the panel slides out.
@@ -436,12 +439,30 @@ export const MemberDrawer = ({
       discordId: shown.discordId,
     });
     setBusy(false);
-    setConfirm(false);
+    setConfirm(null);
     if (!response.ok) {
-      setError(response.error);
+      setError(`Couldn't sign them out: ${friendlyError(response.error)}`);
       return;
     }
     setError('');
+    data.loadMembers();
+  };
+
+  const remove = async () => {
+    if (!shown) return;
+    setBusy(true);
+    const response = await call({
+      action: 'removeMember',
+      discordId: shown.discordId,
+    });
+    setBusy(false);
+    setConfirm(null);
+    if (!response.ok) {
+      setError(`Couldn't remove them: ${friendlyError(response.error)}`);
+      return;
+    }
+    setError('');
+    onClose();
     data.loadMembers();
   };
 
@@ -514,20 +535,36 @@ export const MemberDrawer = ({
                     <p className="m-0 text-sm text-foreground">
                       Signing someone out ends their sign-in on every PC.
                     </p>
-                    {error && (
-                      <p role="alert" className="m-0 text-sm text-error-text">
-                        {`Couldn't sign them out: ${friendlyError(error)}`}
+                    {shown.signedOut && (
+                      <p className="m-0 text-sm text-foreground">
+                        Signed out, so you can take them off this list. Their
+                        characters stay linked to them.
                       </p>
                     )}
-                    <div>
+                    {error && (
+                      <p role="alert" className="m-0 text-sm text-error-text">
+                        {error}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={busy || shown.signedOut}
-                        onClick={() => setConfirm(true)}
+                        onClick={() => setConfirm('signOut')}
                       >
                         {shown.signedOut ? 'Already signed out' : 'Sign out'}
                       </Button>
+                      {shown.signedOut && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => setConfirm('remove')}
+                        >
+                          <Trash2 size={13} className="mr-1" /> Remove from list
+                        </Button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -537,24 +574,41 @@ export const MemberDrawer = ({
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
       <Dialog
-        open={confirm}
-        onOpenChange={(open) => !open && !busy && setConfirm(false)}
+        open={confirm !== null}
+        onOpenChange={(open) => !open && !busy && setConfirm(null)}
       >
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{`Sign out ${shown?.userName ?? ''}?`}</DialogTitle>
-            <DialogDescription>
-              They&apos;re signed out of the Toolkit on every PC right away.
-              They can sign in again if they still have a Room Forty role, so to
-              keep someone out, remove their Discord role first.
-            </DialogDescription>
-          </DialogHeader>
+          {confirm === 'remove' ? (
+            <DialogHeader>
+              <DialogTitle>{`Remove ${shown?.userName ?? ''} from the list?`}</DialogTitle>
+              <DialogDescription>
+                They leave the Members list and lose any permissions you set for
+                them by hand. Their characters stay linked to them, and their
+                recordings and pulls aren&apos;t touched. If they still have a
+                Room Forty role and sign in again, they come back, so to keep
+                someone out, remove their Discord role.
+              </DialogDescription>
+            </DialogHeader>
+          ) : (
+            <DialogHeader>
+              <DialogTitle>{`Sign out ${shown?.userName ?? ''}?`}</DialogTitle>
+              <DialogDescription>
+                They&apos;re signed out of the Toolkit on every PC right away.
+                They can sign in again if they still have a Room Forty role, so
+                to keep someone out, remove their Discord role first.
+              </DialogDescription>
+            </DialogHeader>
+          )}
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline">Cancel</Button>
             </DialogClose>
-            <Button variant="destructive" onClick={signOut} disabled={busy}>
-              Sign out
+            <Button
+              variant="destructive"
+              onClick={confirm === 'remove' ? remove : signOut}
+              disabled={busy}
+            >
+              {confirm === 'remove' ? 'Remove' : 'Sign out'}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -227,6 +227,7 @@ const APP_CALLS = [
   ['PUT', `${G}/permissions`],
   ['GET', `${G}/permissions/members`],
   ['POST', `${G}/permissions/sign-out`],
+  ['POST', `${G}/permissions/remove`],
   ['POST', `${G}/permissions/reset`],
   // src/main/PullDesk.ts (live stream, documents, audit)
   ['GET', `${G}/events`],

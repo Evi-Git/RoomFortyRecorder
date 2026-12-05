@@ -530,6 +530,18 @@ export const adminMock = (req: Record<string, any>): unknown | undefined => {
       record({ action: 'member.signOut', target: m.discordId });
       return ok({});
     }
+    case 'removeMember': {
+      const m = state.members.find((x) => x.discordId === req.discordId);
+      if (!m) return fail('Unknown member');
+      if (!m.signedOut) return fail('Sign them out first.');
+      state.members = state.members.filter((x) => x !== m);
+      record({
+        action: 'member.remove',
+        target: m.discordId,
+        detail: { targetName: m.userName },
+      });
+      return ok({});
+    }
     case 'audit': {
       const limit = Math.min(Number(req.limit) || 100, 500);
       const list = state.audit.filter(

@@ -380,6 +380,7 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: 'permissions.reset', label: 'Ranks reset to defaults' },
   { value: 'member.overrides', label: 'Per-person permissions' },
   { value: 'member.signOut', label: 'Sign-outs' },
+  { value: 'member.remove', label: 'Removed from the list' },
   { value: 'characters.add', label: 'Characters linked by hand' },
   { value: 'characters.remove', label: 'Characters unlinked' },
   { value: 'characters.auto', label: 'Characters moved by recordings' },
@@ -447,6 +448,8 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       return `${who} reset ranks and roles to the defaults`;
     case 'member.signOut':
       return `${who} signed ${target} out`;
+    case 'member.remove':
+      return `${who} removed ${target} from the members list`;
     case 'member.overrides': {
       const map = (d.overrides ?? d.changes) as
         | Record<string, boolean | null>
