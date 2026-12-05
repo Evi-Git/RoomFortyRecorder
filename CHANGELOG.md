@@ -4,7 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.186] - Unreleased
+## [1.9.187] - Unreleased
+### Changed
+- **Admin → Activity names what was edited.** Plan edits read "on Kith'ix (Mythic, week of Dec 1)" instead of the plan's raw id, setup edits "(Mythic, week of Dec 1)", and roster edits "roster edits". A week from another year names the year. If the boss names can't be read, a plan shows as "boss <id>" until Refresh reads them again.
+
+## [1.9.186] - 2026-12-05
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Added
 - **Admin → Members: Remove from list.** Once someone is signed out, their panel offers Remove from list. They leave the Members list and lose any permissions set for them by hand; their characters stay linked to them, and their recordings and pulls aren't touched. It isn't a ban: if they still have a Discord role that can sign in and sign in again, they come back. Sign-outs and removals show in Activity with the person's name.
