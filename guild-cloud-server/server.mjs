@@ -20,6 +20,7 @@ import { createWatcher } from './watcher.mjs';
 import { createRecruit, SESSION_COOKIE } from './recruit.mjs';
 import { createPermissions, unmatchedRoleWarnings } from './permissions.mjs';
 import { createMembers } from './members.mjs';
+import { createDiscordRoles } from './discord-roles.mjs';
 import { matchRoute, deniedMessage } from './routes.mjs';
 import { createBugReport } from './bug-report.mjs';
 import { createLiveHub } from './live.mjs';
@@ -415,91 +416,16 @@ const isHomeNetworkIp = (ip = '') => {
   );
 };
 
-// Discord role names for a member, cached for 5 minutes so watching doesn't
-// hit Discord on every request. Returns null if Discord can't be reached and
-// nothing is cached.
-const ROLE_CACHE_MS = 5 * 60 * 1000;
-const memberRoleCache = new Map();
-let guildRoleCache = { at: 0, names: new Map() };
-
-let guildRoleLookup = null;
-
-const guildRoleNames = async () => {
-  if (Date.now() - guildRoleCache.at < ROLE_CACHE_MS) return guildRoleCache.names;
-  // Requests arriving together share one lookup; if Discord fails, the last
-  // list we had (even stale) is better than none.
-  guildRoleLookup ??= discordJson(
-    `${DISCORD_API}/guilds/${encodeURIComponent(DISCORD_GUILD_ID)}/roles`,
-    { headers: { Authorization: `Bot ${DISCORD_BOT_TOKEN}` } },
-  )
-    .then((roles) => {
-      const names = new Map(
-        Array.isArray(roles)
-          ? roles.map((role) => [role.id, String(role.name || '').trim().toLowerCase()])
-          : [],
-      );
-      guildRoleCache = { at: Date.now(), names };
-      return names;
-    })
-    .catch((error) => {
-      if (guildRoleCache.at > 0) return guildRoleCache.names;
-      throw error;
-    })
-    .finally(() => {
-      guildRoleLookup = null;
-    });
-  return guildRoleLookup;
-};
-
-// A failed lookup isn't retried for this long. Every API request asks for
-// the member's roles, so without it a Discord outage would add the 5 s
-// timeout to each one.
-const ROLE_RETRY_MS = 30 * 1000;
-const memberRoleLookups = new Map();
-
-const fetchMemberRoleNames = async (discordId) => {
-  const cached = memberRoleCache.get(discordId);
-  try {
-    const response = await fetch(
-      `${DISCORD_API}/guilds/${encodeURIComponent(DISCORD_GUILD_ID)}/members/${encodeURIComponent(discordId)}`,
-      {
-        headers: { Authorization: `Bot ${DISCORD_BOT_TOKEN}` },
-        signal: AbortSignal.timeout(5000),
-      },
-    );
-    let names = [];
-    if (response.ok) {
-      const member = await response.json();
-      const roleNames = await guildRoleNames();
-      names = (Array.isArray(member.roles) ? member.roles : [])
-        .map((id) => roleNames.get(id))
-        .filter(Boolean);
-    } else if (response.status !== 404) {
-      throw new Error(`Discord member request failed: ${response.status}`);
-    }
-    memberRoleCache.set(discordId, { at: Date.now(), names });
-    return names;
-  } catch (error) {
-    console.warn('[live] Role lookup failed', error.message);
-    const names = cached ? cached.names : null;
-    memberRoleCache.set(discordId, { at: Date.now() - ROLE_CACHE_MS + ROLE_RETRY_MS, names });
-    return names;
-  }
-};
-
-const memberRoleNames = async (discordId) => {
-  if (!DISCORD_BOT_TOKEN || !DISCORD_GUILD_ID) return null;
-  const cached = memberRoleCache.get(discordId);
-  if (cached && Date.now() - cached.at < ROLE_CACHE_MS) return cached.names;
-
-  // Requests arriving together share one lookup.
-  let lookup = memberRoleLookups.get(discordId);
-  if (!lookup) {
-    lookup = fetchMemberRoleNames(discordId).finally(() => memberRoleLookups.delete(discordId));
-    memberRoleLookups.set(discordId, lookup);
-  }
-  return lookup;
-};
+// Discord role names for a member, cached for 5 minutes (discord-roles.mjs:
+// one lookup queue that waits out Discord's rate limits, and one member-list
+// request when many people are needed at once). memberRoleNames returns null
+// if Discord can't be reached and nothing is cached.
+const discordRoles = createDiscordRoles({
+  api: DISCORD_API,
+  guildId: DISCORD_GUILD_ID,
+  botToken: DISCORD_BOT_TOKEN,
+});
+const { memberRoleNames, warmMemberRoles } = discordRoles;
 
 // [RoomFortyRecorder] The people (characters, per-person overrides, app
 // version, last seen). See members.mjs. It needs permissions for its routes,
@@ -514,13 +440,24 @@ function liveChanged(change) {
     if (change?.kind === 'permissions') {
       if (id) hub.sendTo(id, 'permissions', {});
       else hub.broadcast('permissions', {});
-      for (const who of id ? [id] : hub.onlineIds()) {
+      const recheck = (who) => {
         collab.revalidate(who).catch(() => {});
         rolesStillAllowed(who)
           .then((check) => {
             if (!check.ok) hub.closePerson(who);
           })
           .catch(() => {});
+      };
+      if (id) recheck(id);
+      else {
+        // Everyone online. Those whose roles are cached are checked at once;
+        // the rest after one Discord request for all of them (at most 5 s).
+        const everyone = hub.onlineIds();
+        const unknown = everyone.filter((who) => !discordRoles.rolesKnown(who));
+        everyone.filter((who) => !unknown.includes(who)).forEach(recheck);
+        warmMemberRoles(unknown)
+          .catch(() => {})
+          .then(() => unknown.forEach(recheck));
       }
     } else if (change?.kind === 'characters') {
       // /members (names, ranks, characters) is open to every member.
@@ -541,6 +478,7 @@ const members = createMembers({
   knownUsers: () =>
     Object.entries(state.knownUsers).map(([discordId, info]) => ({ discordId, userName: info.userName })),
   accessOf: (discordId) => permissions.accessOf(discordId),
+  warmMemberRoles,
   can: (req, key) => permissions.can(req, key),
 });
 
@@ -551,6 +489,7 @@ const permissions = createPermissions({
   storage: STORAGE,
   env: process.env,
   memberRoleNames,
+  warmMemberRoles,
   overridesOf: members.overridesOf,
   setOverrides: members.setOverrides,
   memberExtras: (discordId) => members.get(discordId) ?? {},
