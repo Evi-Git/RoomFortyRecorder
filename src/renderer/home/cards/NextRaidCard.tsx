@@ -12,7 +12,6 @@ import {
   SIGNUP_STATUSES,
   statusFor,
   STATUS_LABEL,
-  type Night,
   type SignupStatus,
 } from '../../calendar/model';
 import { nightLine } from '../../calendar/format';
