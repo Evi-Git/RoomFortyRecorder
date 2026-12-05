@@ -121,6 +121,7 @@ export const DIFFICULTY_NAME: Record<number, string> = {
   15: 'Heroic',
   16: 'Mythic',
   17: 'LFR',
+  233: 'Mythic', // flex Mythic (Kith'ix)
 };
 
 const SETUP_ID = /^(14|15|16|17)-([0-9]{4})-([0-9]{2})-([0-9]{2})$/;

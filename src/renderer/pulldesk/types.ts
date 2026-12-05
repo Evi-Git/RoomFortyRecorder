@@ -103,6 +103,8 @@ export type Report = {
     unmatched: number;
     missingNames?: string[];
     noteEncounterId?: number | null;
+    /** That boss's name, when the guild has pulled it (server 1.9.188+). */
+    noteEncounterName?: string | null;
     // What the check used: that week's cooldown plan, or the boss note
     // (missing on older reports: the note). planId/planVersion only with a plan.
     source?: 'plan' | 'note';
@@ -152,6 +154,8 @@ export type BossSettings = {
   avoidable: { id: number; name: string | null }[];
   channelId: string;
   effectiveChannelId: string;
+  /** The server default channel's name (no "#"), when Discord says; '' when this boss has its own channel. */
+  effectiveChannelName?: string;
 };
 
 export type Response<T> =

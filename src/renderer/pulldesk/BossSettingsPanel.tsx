@@ -188,8 +188,8 @@ const BossSettingsPanel = (props: BossSettingsProps) => {
           Channel ID for this boss&apos;s pull reports (right-click the channel
           in Discord with Developer Mode on, then Copy Channel ID). Empty uses
           the server default
-          {settings.effectiveChannelId && !settings.channelId
-            ? ` (${settings.effectiveChannelId})`
+          {settings.effectiveChannelName && !settings.channelId
+            ? ` (#${settings.effectiveChannelName})`
             : ''}
           .
         </p>

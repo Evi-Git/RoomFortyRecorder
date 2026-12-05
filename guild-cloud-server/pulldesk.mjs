@@ -203,6 +203,24 @@ export const createPullDesk = (options) => {
   const { readBody, json, fail, memberRoleNames, botToken, env } = options;
   // Central permission check (permissions.mjs); without it, the .env roles.
   const can = options.can || null;
+  // A Discord channel's name for Boss settings (coach.mjs), or null.
+  const lookUpChannel = options.channelName || (async () => null);
+  const channelNameOf = async (id) => {
+    if (!id) return null;
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), 3000);
+    });
+    try {
+      // Promise.resolve().then: a lookup that throws before returning a promise is caught too.
+      const asked = Promise.resolve()
+        .then(() => lookUpChannel(id))
+        .catch(() => null);
+      return await Promise.race([asked, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const dir = path.join(options.storage, 'pulldesk');
   const indexFile = path.join(dir, 'index.json');
   const reportFile = (id) => path.join(dir, 'reports', `${id}.json`);
@@ -1301,11 +1319,22 @@ export const createPullDesk = (options) => {
 
     if (report.plan.items.length > 0) {
       const { summary } = report.plan;
-      const problems = report.plan.items
-        .filter((item) => item.status !== 'ontime')
-        .slice(0, 6)
+      const shown = report.plan.items.filter((item) => item.status !== 'ontime').slice(0, 6);
+      // A cooldown nobody cast isn't in the log, so the analysis has no name
+      // for it: the journal's spell cache, with a short wait for a new one.
+      const unnamed = [...new Set(shown.filter((item) => !item.spellName).map((item) => item.spellId))];
+      let looked = {};
+      // Not gated on journal.configured (Blizzard keys): the cache and Wowhead work without them.
+      if (typeof journal?.spells === 'function' && unnamed.length) {
+        try {
+          looked = (await journal.spells(unnamed, 0, unnamed.length, 3000)).spells;
+        } catch {
+          looked = {};
+        }
+      }
+      const problems = shown
         .map((item) => {
-          const spell = item.spellName || `spell ${item.spellId}`;
+          const spell = item.spellName || looked[item.spellId]?.name || `spell ${item.spellId}`;
           const detail =
             item.status === 'late' || item.status === 'early'
               ? `${item.status} by ${Math.abs(item.delta)}s`
@@ -1539,10 +1568,20 @@ export const createPullDesk = (options) => {
     }
     let body = await fsp.readFile(file);
     let parsed = false;
+    // A boss we haven't pulled yet has no name: that body isn't kept, so the
+    // name shows once we have one.
+    let unnamed = false;
     try {
+      const stored = JSON.parse(body.toString('utf8'));
+      // The boss a wrong-boss note was written for, by name (the app's
+      // encounter table stops at older tiers).
+      const noteBoss = stored.plan?.noteEncounterId;
+      const noteName = noteBoss ? bossName(noteBoss) : null;
+      if (noteBoss && !noteName) unnamed = true;
       body = Buffer.from(
         JSON.stringify({
-          ...JSON.parse(body.toString('utf8')),
+          ...stored,
+          ...(noteBoss ? { plan: { ...stored.plan, noteEncounterName: noteName } } : {}),
           pullNumber: pull.pullNumber,
           totalPullNumber: pull.totalPullNumber,
           reset,
@@ -1552,7 +1591,7 @@ export const createPullDesk = (options) => {
     } catch {
       // Unreadable JSON: send it as stored, without caching a torn write.
     }
-    if (!parsed) return body;
+    if (!parsed || unnamed) return body;
     // Another request may have filled this pull's entry while we were reading.
     const current = patchedReports.get(pull.id);
     if (current) patchedBytes -= current.body.length;
@@ -1695,9 +1734,10 @@ export const createPullDesk = (options) => {
     // wowutils exports start with "EncounterID:<id>"; catch a note pasted
     // under the wrong boss.
     const noteBoss = parseNote(body.note, []).encounterId;
+    const named = (id) => bossName(id) || `encounter ${id}`;
     const warning =
       noteBoss && noteBoss !== encounterId
-        ? `This note's header says encounter ${noteBoss}, but it was saved for encounter ${encounterId}. Check you picked the right boss.`
+        ? `This note's header says ${named(noteBoss)}, but it was saved for ${named(encounterId)}. Check you picked the right boss.`
         : null;
     return json(res, 200, { reanalyzed, warning });
   };
@@ -2388,6 +2428,8 @@ export const createPullDesk = (options) => {
           killedBefore: Boolean(settings.killedBefore),
           channelId: settings.channelId || '',
           effectiveChannelId: channelFor(encounterId) || '',
+          // Only shown for the server default (Boss settings show a boss's own id as typed).
+          effectiveChannelName: settings.channelId ? '' : (await channelNameOf(channelFor(encounterId))) || '',
         });
       }
 

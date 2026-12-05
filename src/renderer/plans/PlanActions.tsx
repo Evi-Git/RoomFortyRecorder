@@ -21,7 +21,7 @@ import {
   type NsrtNote,
 } from './export';
 import { getPlanDoc, getTimeline, listBosses, listPlans } from './api';
-import { parsePlanId } from './model';
+import { bossNameOf, parsePlanId } from './model';
 
 /** Put a note on the clipboard and say so; says why when it can't. */
 export const copyNote = async (note: NsrtNote, what: string) => {
@@ -93,14 +93,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
       const [plans, bosses] = await Promise.all([listPlans(), listBosses()]);
       if (!plans.ok)
         return fail("Couldn't list this week's plans", plans.error);
-      const names = new Map(
-        bosses.ok
-          ? bosses.data.bosses.map((b) => [
-              `${b.encounterId}-${b.difficultyId}`,
-              b.encounterName,
-            ])
-          : [],
-      );
+      const bossList = bosses.ok ? bosses.data.bosses : [];
       const week = plans.data.plans
         .filter(
           (p) =>
@@ -121,7 +114,12 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
         let tl = timeline.timeline;
         if (!mine) {
           const doc = await getPlanDoc(entry.id);
-          if (!doc.ok) return fail(`Couldn't load ${entry.id}`, doc.error);
+          if (!doc.ok) {
+            return fail(
+              `Couldn't load the ${bossNameOf(bossList, ids.encounterId, ids.difficultyId)} plan`,
+              doc.error,
+            );
+          }
           data = doc.data.data;
 
           const t = await getTimeline(
@@ -137,11 +135,9 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
             timeline: tl,
             encounterId: ids.encounterId,
             difficultyId: ids.difficultyId,
-            bossName:
-              (mine
-                ? editor.bossName
-                : names.get(`${ids.encounterId}-${ids.difficultyId}`)) ??
-              `Boss ${ids.encounterId}`,
+            bossName: mine
+              ? editor.bossName
+              : bossNameOf(bossList, ids.encounterId, ids.difficultyId),
           }),
         );
       }

@@ -673,3 +673,100 @@ describe('bossNameMap (N2)', () => {
     ).toEqual({ 9: 'Other (newest)', 3182: "Kith'ix" });
   });
 });
+
+describe('raw ids in Activity (N5, N6)', () => {
+  const names: AuditNames = { people: { '1': 'Evi' }, capabilities: {} };
+  const at = 1;
+  test('characters keep the names stored with the entry, not the bare key', () => {
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '1',
+          byName: 'Evi',
+          action: 'characters.remove',
+          target: '2',
+          detail: {
+            keys: ['puzzlebox-zuljin'],
+            characters: [{ name: 'Puzzlebox', realm: "Zul'jin" }],
+            targetName: 'Puzzle',
+            movedTo: '3',
+            movedToName: 'Jim',
+          },
+        },
+        names,
+      ),
+    ).toBe("Evi unlinked Puzzlebox-Zul'jin from Puzzle (moved to Jim)");
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '2',
+          byName: 'Puzzle',
+          action: 'characters.refused',
+          target: '2',
+          detail: {
+            key: 'puzzlebox-zuljin',
+            character: { name: 'Puzzlebox', realm: "Zul'jin" },
+            holder: '3',
+            holderName: 'Jim',
+            reason: 'claimed',
+          },
+        },
+        names,
+      ),
+    ).toBe(
+      "Puzzle's app tried to claim Puzzlebox-Zul'jin (already linked to Jim)",
+    );
+  });
+  test('a removed person is named from the entry', () => {
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '1',
+          byName: 'Evi',
+          action: 'member.overrides',
+          target: '2',
+          detail: { overrides: {}, targetName: 'Rowan' },
+        },
+        names,
+      ),
+    ).toBe("Evi changed Rowan's permissions");
+  });
+  test('an unknown action names a person by name, anything else as written', () => {
+    expect(
+      describeAudit(
+        { at, by: '1', byName: 'Evi', action: 'member.promoted', target: '1' },
+        names,
+      ),
+    ).toBe('Evi: member.promoted Evi');
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '1',
+          byName: 'Evi',
+          action: 'member.promoted',
+          target: '2',
+          detail: { targetName: 'Rowan' },
+        },
+        names,
+      ),
+    ).toBe('Evi: member.promoted Rowan');
+    expect(
+      describeAudit(
+        { at, by: '1', byName: 'Evi', action: 'thing.done', target: 'x/y' },
+        names,
+      ),
+    ).toBe('Evi: thing.done x/y');
+  });
+  test("the server's Boss <id> placeholder never wins over a real name", () => {
+    expect(
+      bossNameMap([
+        { encounterId: 3182, encounterName: 'Boss 3182' },
+        { encounterId: 3182, encounterName: "Belo'ren" },
+      ]),
+    ).toEqual({ 3182: "Belo'ren" });
+  });
+});

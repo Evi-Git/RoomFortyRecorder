@@ -73,12 +73,15 @@ test('owner can do everything; view as a bucket answers as exactly that bucket',
   const me = await call('99999', 'GET', ['me'], undefined, { 'x-view-as-role': 'member' });
   assert.equal(me.body.owner, true);
   assert.equal(me.body.viewAs, 'member');
+  // The rank's name, so the app never shows the slug (N12).
+  assert.equal(me.body.viewAsName, 'Member');
   assert.deepEqual(me.body.buckets, ['member']);
   assert.equal(me.body.can.liveWatch, false);
   assert.equal(me.body.can.analysisView, true);
   assert.equal(me.body.can.planView, true);
   const unknown = await call('99999', 'GET', ['me'], undefined, { 'x-view-as-role': 'nope' });
   assert.deepEqual(unknown.body.buckets, []);
+  assert.equal(unknown.body.viewAsName, null);
   assert.ok(Object.values(unknown.body.can).every((v) => v === false));
 });
 
@@ -479,7 +482,8 @@ test('saving, resetting and overriding tell the rest of the server (onChange, au
   assert.equal((await call('99999', 'PUT', ['members', '2', 'overrides'], { overrides: { recruit: true } })).status, 200);
   assert.equal((await call('99999', 'POST', ['reset'])).status, 200);
   assert.deepEqual(audits.map((a) => a.action), ['permissions.save', 'member.overrides', 'permissions.reset']);
-  assert.deepEqual(audits[1].detail, { overrides: { recruit: true } });
+  // The name goes with it, so the entry reads right after they're removed (N6).
+  assert.deepEqual(audits[1].detail, { overrides: { recruit: true }, targetName: 'R' });
   assert.equal(audits[1].target, '2');
   assert.ok(audits.every((a) => a.by === '99999' && typeof a.at === 'number'));
   assert.deepEqual(changes.filter((c) => c.kind === 'permissions').map((c) => c.discordId), [undefined, '2', undefined]);

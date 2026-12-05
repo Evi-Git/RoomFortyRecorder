@@ -179,7 +179,12 @@ const GearList = ({ gear }: { gear: GearItem[] }) => {
                     style={{
                       color: QUALITY[item?.quality ?? ''] ?? undefined,
                     }}
-                    title={`Item ${g.itemId}${g.bonusIds.length ? ` · bonus ${g.bonusIds.join(':')}` : ''}`}
+                    // The ids only help while the item's name hasn't loaded.
+                    title={
+                      item?.name
+                        ? undefined
+                        : `Item ${g.itemId}${g.bonusIds.length ? ` · bonus ${g.bonusIds.join(':')}` : ''}`
+                    }
                   >
                     {item?.name || `Item ${g.itemId}`}
                   </span>
@@ -190,12 +195,7 @@ const GearList = ({ gear }: { gear: GearItem[] }) => {
               </td>
               <td className={`${td} text-xs`}>
                 {g.enchants.length ? (
-                  <span
-                    className="text-green-400"
-                    title={`Enchant ${g.enchants.join(', ')}`}
-                  >
-                    Enchanted
-                  </span>
+                  <span className="text-green-400">Enchanted</span>
                 ) : needsEnchant ? (
                   <span className="text-yellow-400">No enchant</span>
                 ) : (

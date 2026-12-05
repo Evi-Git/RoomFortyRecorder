@@ -54,7 +54,10 @@ const AdminPage = () => {
 
   const buckets =
     data.perms.kind === 'ready' ? sortBuckets(data.perms.data.buckets) : [];
-  const viewName = (id: string) => buckets.find((b) => b.id === id)?.name ?? id;
+  const viewName = (id: string) =>
+    buckets.find((b) => b.id === id)?.name ||
+    (id === permissions?.viewAs ? permissions?.viewAsName : '') ||
+    'a rank';
 
   const viewAs = permissions?.viewAs ? (
     <>

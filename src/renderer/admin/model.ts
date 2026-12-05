@@ -402,9 +402,11 @@ const capLabel = (key: string, names: AuditNames) =>
   names.capabilities[key] ?? key;
 
 /**
- * The characters an entry names. The server writes `detail.keys` (lower-case
- * "name-realm" keys, members.mjs) or, for an auto link, `detail.key`; the
- * members list turns a key into "Name-Realm". Older shapes stay readable.
+ * The characters an entry names. The server writes `detail.characters`
+ * ({ name, realm }, as shown) beside `detail.keys` (lower-case "name-realm"
+ * keys, members.mjs); entries written before 1.9.188 have only the keys, which
+ * the members list turns into "Name-Realm" while the character is still
+ * linked. Older shapes stay readable.
  */
 const detailCharacters = (
   d: Record<string, unknown>,
@@ -422,8 +424,10 @@ const detailCharacters = (
     }
     return '';
   };
+  // The readable names replace the keys they were written beside.
+  const shown = Array.isArray(d.characters) && d.characters.length > 0;
   const list = [
-    d.keys,
+    shown ? undefined : d.keys,
     d.characters,
     d.character,
     d.added,
@@ -451,7 +455,9 @@ export const bossNameMap = (
 ): Record<number, string> => {
   const out: Record<number, string> = {};
   list.forEach((b) => {
-    if (b.encounterName && !out[b.encounterId]) {
+    // The server's placeholder for a boss it has no name for doesn't count.
+    const generic = b.encounterName === `Boss ${b.encounterId}`;
+    if (b.encounterName && !generic && !out[b.encounterId]) {
       out[b.encounterId] = b.encounterName;
     }
   });
@@ -549,7 +555,8 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       return `${who} linked ${detailCharacters(d, names)} to ${target}`;
     case 'characters.remove': {
       const moved = str(d.movedTo);
-      return `${who} unlinked ${detailCharacters(d, names)} from ${target}${moved ? ` (moved to ${nameOf(moved, names)})` : ''}`;
+      const to = moved ? nameOf(moved, names, str(d.movedToName)) : '';
+      return `${who} unlinked ${detailCharacters(d, names)} from ${target}${to ? ` (moved to ${to})` : ''}`;
     }
     case 'characters.auto': {
       const from = str(d.from);
@@ -560,7 +567,7 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       const holder = str(d.holder);
       const base = `${who}'s app tried to claim ${detailCharacters(d, names)}`;
       return holder
-        ? `${base} (already linked to ${nameOf(holder, names)})`
+        ? `${base} (already linked to ${nameOf(holder, names, str(d.holderName))})`
         : base;
     }
     case 'doc.ops': {
@@ -569,8 +576,13 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       const { kind, on } = docTitle(entry.target, names);
       return `${who} made ${count || 'some'} ${kind} ${count === 1 ? 'edit' : 'edits'}${on}`;
     }
-    default:
-      return `${who}: ${entry.action}${entry.target ? ` ${entry.target}` : ''}`;
+    default: {
+      // A person's id reads as their name; anything else stays as written.
+      const person =
+        (entry.target && names.people[entry.target]) || str(d.targetName);
+      const on = person || entry.target || '';
+      return `${who}: ${entry.action}${on ? ` ${on}` : ''}`;
+    }
   }
 };
 

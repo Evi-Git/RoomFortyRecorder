@@ -33,6 +33,7 @@ import {
   timerOf,
 } from './layout';
 import { classOfSpec } from './spells';
+import { classLabel, specLabel } from './timeline/geometry';
 
 export type NoteSource = {
   plan: PlanData;
@@ -57,6 +58,7 @@ const DIFFICULTY: Record<number, string> = {
   15: 'Heroic',
   16: 'Mythic',
   17: 'LFR',
+  233: 'Mythic',
 };
 
 /** 'Mythic' for a difficulty id (the note header's word). */
@@ -130,10 +132,12 @@ export const whoLabel = (
   if (who === 'ranged') return 'Ranged';
   if (/^g[1-8]$/.test(who)) return `Group ${who.slice(1)}`;
   if (who.startsWith('class:')) {
-    const token = who.slice(6).toLowerCase();
-    return token ? token.charAt(0).toUpperCase() + token.slice(1) : 'A class';
+    const token = who.slice(6).toUpperCase();
+    return token ? classLabel(token) : 'A class';
   }
-  if (who.startsWith('spec:')) return 'One spec';
+  if (who.startsWith('spec:')) {
+    return specLabel(Number(who.slice(5))) || 'One spec';
+  }
   if (who.startsWith('row:')) {
     const id = who.slice(4);
     return Object.hasOwn(rows, id) ? rows[id].name : 'A raider';

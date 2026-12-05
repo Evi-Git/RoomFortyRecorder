@@ -29,13 +29,16 @@ const TitleBarButton = ({
 const ViewAsBanner = () => {
   const permissions = usePermissions();
   const viewAs = permissions?.viewAs ?? null;
+  // Servers from 1.9.188 send the name with "who am I" (null for a rank
+  // they don't know); only older ones need the rank list.
+  const named = permissions?.viewAsName !== undefined;
   // The rank's name (the id is only a slug), asked once per rank viewed.
   const [rankName, setRankName] = React.useState<{
     id: string;
     name: string;
   } | null>(null);
   React.useEffect(() => {
-    if (!viewAs) return undefined;
+    if (!viewAs || named) return undefined;
     let cancelled = false;
     (
       ipc.invoke('pullDesk', [{ action: 'permissions' }]) as Promise<{
@@ -52,7 +55,7 @@ const ViewAsBanner = () => {
     return () => {
       cancelled = true;
     };
-  }, [viewAs]);
+  }, [viewAs, named]);
   if (!permissions?.viewAs) return null;
   return (
     <div
@@ -61,9 +64,8 @@ const ViewAsBanner = () => {
     >
       <span className="truncate">
         Viewing as{' '}
-        {rankName?.id === permissions.viewAs
-          ? rankName.name
-          : permissions.viewAs}
+        {permissions.viewAsName ||
+          (rankName?.id === permissions.viewAs ? rankName.name : 'a rank')}
       </span>
       <button
         type="button"

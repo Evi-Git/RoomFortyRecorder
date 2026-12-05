@@ -122,9 +122,8 @@ export const EnemyPicker = ({
                     </span>
                   )}
                   <span className="ml-auto text-[10px] text-foreground shrink-0">
-                    {(counts.get(o.name) ?? 0) > 1 || o.instances > 1
-                      ? `ID ${o.npcId}`
-                      : ''}
+                    {/* Only two mobs sharing a name need the id to tell apart. */}
+                    {(counts.get(o.name) ?? 0) > 1 ? `ID ${o.npcId}` : ''}
                   </span>
                 </button>
                 {o.instances > 1 && (

@@ -5,6 +5,7 @@ import { MECH_COLORS } from '../../brand';
 import { specLabel } from '../../logs/format';
 import { specIdOf } from '../layout';
 import { classOfSpec } from '../spells';
+import { classLabel } from '../timeline/geometry';
 import type { PlanRow } from '../model';
 
 /** The class token of a row: its own, else its spec's. */
@@ -20,8 +21,7 @@ export const rowColor = (row: Pick<PlanRow, 'class' | 'spec'>) =>
 
 /** "Restoration Shaman", or the class alone, or ''. */
 export const rowSpecText = (row: Pick<PlanRow, 'class' | 'spec'>) =>
-  specLabel(specIdOf(row)) ||
-  (row.class ? row.class.charAt(0) + row.class.slice(1).toLowerCase() : '');
+  specLabel(specIdOf(row)) || (row.class ? classLabel(row.class) : '');
 
 /** A tint of a colour over whatever is behind it. */
 export const tint = (color: string, percent: number) =>

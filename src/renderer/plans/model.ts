@@ -191,6 +191,38 @@ export const parsePlanId = (
   };
 };
 
+/**
+ * A boss's name from the planner's bosses list (`planBosses`): the row for
+ * this difficulty, else any difficulty's (a Mythic plan for a boss pulled only
+ * on Heroic, or a list still loading), else "Boss <id>". The server names a
+ * boss it has no name for "Boss <id>" too, so a real name anywhere wins.
+ */
+export const bossNameOf = (
+  list:
+    | readonly {
+        encounterId: number;
+        difficultyId: number;
+        encounterName?: string | null;
+      }[]
+    | null
+    | undefined,
+  encounterId: number,
+  difficultyId?: number,
+): string => {
+  const generic = `Boss ${encounterId}`;
+  const named = (b: { encounterId: number; encounterName?: string | null }) =>
+    b.encounterId === encounterId &&
+    !!b.encounterName &&
+    b.encounterName !== generic;
+  const rows = list ?? [];
+  return (
+    rows.find((b) => b.difficultyId === difficultyId && named(b))
+      ?.encounterName ??
+    rows.find(named)?.encounterName ??
+    generic
+  );
+};
+
 /** The doc id for a boss, difficulty and week ('yyyy-mm-dd'), or null when those do not make a plan id. */
 export const planDocId = (
   encounterId: number,
