@@ -14,6 +14,7 @@ import { Wand } from 'lucide-react';
 import { getLocalePhrase } from 'localisation/translations';
 import { setConfigValues } from './useSettings';
 import {
+  byEncoderType,
   encoderFilter,
   isHighRes,
   mapEncoderToString,
@@ -92,7 +93,7 @@ const VideoBaseControls: FC<IProps> = (props: IProps) => {
       const availableEncoders = allEncoders
         .filter((s: string) => encoderFilter(s, highRes))
         .map(mapStringToEncoder)
-        .sort((a: Encoder, b: Encoder) => a.type < b.type);
+        .sort(byEncoderType);
 
       setEncoders(availableEncoders);
     };

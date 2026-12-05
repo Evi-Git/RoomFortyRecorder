@@ -95,7 +95,8 @@ const UpdateCheck: React.FC<IProps> = ({ versionLabel, version }) => {
           'text-foreground hover:text-brand disabled:cursor-default disabled:hover:text-foreground',
           {
             'text-brand font-semibold': ready,
-            'text-red-400 hover:text-red-300': status.state === 'error',
+            'text-error-text hover:text-error-text/80':
+              status.state === 'error',
           },
         )}
       >

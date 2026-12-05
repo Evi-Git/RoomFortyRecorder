@@ -309,7 +309,7 @@ export const RaiderTable = ({
                   <>
                     <td
                       className={`px-2 py-1.5 text-right tabular-nums ${
-                        r.planMissed ? 'text-red-400' : 'text-foreground'
+                        r.planMissed ? 'text-error-text' : 'text-foreground'
                       }`}
                       title={
                         r.planChecked

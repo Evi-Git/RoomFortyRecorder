@@ -73,10 +73,10 @@ export const ErrorState = ({
       className={cn(
         'flex flex-wrap items-center gap-x-3 gap-y-1 text-sm',
         !compact &&
-          'rounded-md border border-red-400/30 bg-red-400/5 px-3 py-2',
+          'rounded-md border border-error-border bg-error/15 px-3 py-2',
       )}
     >
-      <AlertTriangle size={15} className="text-red-400 shrink-0" />
+      <AlertTriangle size={15} className="text-error-text shrink-0" />
       <span className="text-foreground-lighter">
         {what ? `${what}: ` : ''}
         <span className="text-foreground">{friendly}</span>

@@ -20,9 +20,22 @@ let serverCheck: ServerCheck = { state: 'unknown' };
 const serverListeners = new Set<(c: ServerCheck) => void>();
 let serverTimer: ReturnType<typeof setInterval> | null = null;
 let serverInFlight: Promise<void> | null = null;
+// A sign-in state change arrived while /health was already in flight: ask once
+// more when it finishes so reconnect transitions aren't dropped.
+let serverAskAgain = false;
+let inFlightForState: string | null = null;
+let pendingForState: string | null = null;
 
-const refreshServerCheck = () => {
-  serverInFlight ??= (
+const refreshServerCheck = (force = false, state: string | null = null) => {
+  if (serverInFlight) {
+    if (force && inFlightForState !== state) {
+      serverAskAgain = true;
+      pendingForState = state;
+    }
+    return;
+  }
+  inFlightForState = state;
+  serverInFlight = (
     ipc.invoke('pullDesk', [{ action: 'serverHealth' }]) as Promise<
       Response<Health>
     >
@@ -35,6 +48,13 @@ const refreshServerCheck = () => {
     })
     .finally(() => {
       serverInFlight = null;
+      inFlightForState = null;
+      if (serverAskAgain) {
+        const nextState = pendingForState;
+        serverAskAgain = false;
+        pendingForState = null;
+        refreshServerCheck(false, nextState);
+      }
     });
 };
 
@@ -44,10 +64,14 @@ const refreshServerCheck = () => {
  */
 export const useServerCheck = (signInState = ''): ServerCheck => {
   const [check, setCheck] = React.useState<ServerCheck>(serverCheck);
+  const prevSignIn = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     serverListeners.add(setCheck);
-    serverTimer ??= setInterval(refreshServerCheck, CHECK_EVERY_MS);
+    serverTimer ??= setInterval(
+      () => refreshServerCheck(false, null),
+      CHECK_EVERY_MS,
+    );
     return () => {
       serverListeners.delete(setCheck);
       if (serverListeners.size === 0 && serverTimer) {
@@ -58,7 +82,10 @@ export const useServerCheck = (signInState = ''): ServerCheck => {
   }, []);
 
   React.useEffect(() => {
-    refreshServerCheck();
+    const changed =
+      prevSignIn.current !== null && prevSignIn.current !== signInState;
+    prevSignIn.current = signInState;
+    refreshServerCheck(changed, signInState || null);
   }, [signInState]);
 
   return check;

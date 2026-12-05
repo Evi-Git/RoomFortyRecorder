@@ -229,7 +229,7 @@ export const WatcherSettings = ({
             </Button>
           ))}
         {!state.configured && (
-          <span className="text-xs text-red-400">
+          <span className="text-xs text-error-text">
             Needs the Warcraft Logs API keys in the server&apos;s .env (same as
             recruiting).
           </span>
@@ -316,7 +316,7 @@ export const WatcherSettings = ({
         </p>
       )}
 
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      {error && <p className="text-sm text-error-text">{error}</p>}
 
       {(status.running || status.log.length > 0) && (
         <pre className="max-h-40 overflow-y-auto rounded bg-background/60 p-2 text-[11px] leading-4 text-foreground whitespace-pre-wrap">

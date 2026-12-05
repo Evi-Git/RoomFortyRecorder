@@ -476,7 +476,7 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
         <span className="text-xs text-foreground">
           Stats are from your pulls on this difficulty.
         </span>
-        {error && <span className="text-sm text-red-400">{error}</span>}
+        {error && <span className="text-sm text-error-text">{error}</span>}
       </div>
 
       {data && !data.configured && (

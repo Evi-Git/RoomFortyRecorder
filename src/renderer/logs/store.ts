@@ -1004,12 +1004,13 @@ export class StoreBuilder {
       if (kind === K.DMG && c.d[i] >= 0) lastHit.set(c.d[i], i);
       if (kind === K.DIED && c.d[i] >= 0 && units[c.d[i]].raider) {
         const hit = lastHit.get(c.d[i]);
+        const recent = hit !== undefined && c.t[i] - c.t[hit] < 10;
         deaths.push({
           t: c.t[i],
           unit: c.d[i],
-          spell: hit !== undefined && c.t[i] - c.t[hit] < 10 ? c.sp[hit] : -1,
-          src: hit !== undefined && c.t[i] - c.t[hit] < 10 ? c.s[hit] : -1,
-          amount: hit !== undefined ? c.a[hit] + c.b[hit] : 0,
+          spell: recent ? c.sp[hit] : -1,
+          src: recent ? c.s[hit] : -1,
+          amount: recent ? c.a[hit] + c.b[hit] : 0,
         });
       }
     }

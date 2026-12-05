@@ -190,7 +190,7 @@ const QueriesView = ({
                   setSaved(next);
                   writeSaved(next);
                 }}
-                className="px-2 text-foreground hover:text-red-400"
+                className="px-2 text-foreground hover:text-error-text"
               >
                 <Trash2 size={13} />
               </button>
@@ -245,7 +245,7 @@ const QueriesView = ({
               Save
             </button>
             {compiled.error && (
-              <span className="text-xs text-red-400">{compiled.error}</span>
+              <span className="text-xs text-error-text">{compiled.error}</span>
             )}
           </div>
           <p className="text-[11px] text-foreground m-0">

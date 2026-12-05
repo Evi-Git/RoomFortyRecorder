@@ -117,6 +117,7 @@ export const ProgressionView = ({
   const [compareKey, setCompareKey] = React.useState('');
 
   React.useEffect(() => {
+    if (!compareMode) return undefined;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const fetchState = () =>
@@ -131,7 +132,7 @@ export const ProgressionView = ({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [watcherTick]);
+  }, [compareMode, watcherTick]);
 
   React.useEffect(() => {
     let cancelled = false;

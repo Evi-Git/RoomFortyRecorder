@@ -505,7 +505,7 @@ const TimeChart = ({
           {markers
             .filter((m) => Math.abs(m.t - hover) <= Math.max(1, pointSeconds))
             .map((m) => (
-              <div key={`h${m.t}${m.label}`} className="text-red-400">
+              <div key={`h${m.t}${m.label}`} className="text-error-text">
                 {m.label}
               </div>
             ))}

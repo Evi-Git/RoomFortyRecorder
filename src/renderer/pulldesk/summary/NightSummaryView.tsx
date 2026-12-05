@@ -381,8 +381,8 @@ export const NightSummaryView = ({
             </span>
           ))}
           <span>
-            Not counted in raiders, avoidable damage or consumables. Why pulls
-            ended still counts their deaths.
+            Not counted in raiders, avoidable damage, consumables or why pulls
+            ended.
           </span>
         </div>
       )}

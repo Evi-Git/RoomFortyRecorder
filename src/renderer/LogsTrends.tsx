@@ -571,7 +571,7 @@ export const LogsTrends = () => {
                             ? 'text-foreground/50'
                             : (kind === 'taken' ? r.change < 0 : r.change > 0)
                               ? 'text-green-400'
-                              : 'text-red-400'
+                              : 'text-error-text'
                         }`}
                       >
                         {r.change === null

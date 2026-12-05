@@ -531,7 +531,7 @@ const OverTime = ({
                 m.t < (hover + 1) * bucketSeconds,
             )
             .map((m) => (
-              <div key={`${m.label}-${m.t}`} className="text-red-400">
+              <div key={`${m.label}-${m.t}`} className="text-error-text">
                 {m.label}
               </div>
             ))}

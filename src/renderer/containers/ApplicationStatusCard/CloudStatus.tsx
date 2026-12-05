@@ -322,7 +322,7 @@ const CloudStatus = ({
       {server.state === 'behind' && (
         <p className="text-xs text-yellow-400" data-state="behind">
           {`The guild server is on ${server.server}; ${server.needed} changed it. ${
-            perms?.owner
+            perms?.owner && !perms.viewAs
               ? 'Run update-server.cmd on the server PC.'
               : 'Some newer features may not work until the guild owner updates it.'
           }`}

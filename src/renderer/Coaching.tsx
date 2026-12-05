@@ -258,7 +258,7 @@ export const SendClipDialog = (props: SendClipProps) => {
           </p>
         )}
 
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        {error && <p className="text-sm text-error-text">{error}</p>}
 
         <div className="flex items-center justify-between gap-x-2">
           <span className="text-xs text-foreground">
@@ -443,7 +443,7 @@ export const PersonalChannelsDialog = ({
           app.
         </p>
 
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        {error && <p className="text-sm text-error-text">{error}</p>}
         {message && <p className="text-sm text-green-400">{message}</p>}
 
         <div className="flex justify-end">

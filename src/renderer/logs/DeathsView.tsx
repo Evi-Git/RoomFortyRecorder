@@ -292,7 +292,7 @@ const Recap = ({
                       </span>
                     )}
                     {r.overkill > 0 && (
-                      <span className="text-red-400">
+                      <span className="text-error-text">
                         {' '}
                         ({compact(r.overkill)} overkill)
                       </span>
@@ -544,7 +544,7 @@ const DeathsView = ({
                         >
                           {formatDuration(first.t)}
                         </td>
-                        <td className={`${td} font-semibold text-red-400`}>
+                        <td className={`${td} font-semibold text-error-text`}>
                           {group.length} raiders
                         </td>
                         <td className={`${td} max-w-[260px] truncate`}>

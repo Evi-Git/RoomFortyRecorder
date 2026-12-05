@@ -161,18 +161,18 @@
 
     --font-sans: 'Inter';
 
-    --success: 149, 69%, 51%;
-    --success-border: 149, 66%, 39%;
+    --success: 149 69% 51%;
+    --success-border: 149 66% 39%;
 
-    --error: 0, 70%, 35%;
-    --error-border: 0, 68%, 26%;
-    --error-foreground: 0, 70%, 66%;
+    --error: 0 70% 35%;
+    --error-border: 0 68% 26%;
+    --error-foreground: 0 70% 66%;
 
-    --warning: 45, 93%, 47%;
-    --warning-border: 45, 90%, 35%;
+    --warning: 45 93% 47%;
+    --warning-border: 45 90% 35%;
 
-    --blue-accent: 200, 98%, 39%;
-    --blue-accent-border: 200, 95%, 27%;
+    --blue-accent: 200 98% 39%;
+    --blue-accent-border: 200 95% 27%;
 
     --video-item-background: 24 10% 15%;
     --video-item-background-hover: 24 10% 20%;

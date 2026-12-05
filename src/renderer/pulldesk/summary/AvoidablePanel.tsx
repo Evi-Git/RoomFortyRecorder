@@ -61,7 +61,7 @@ export const AvoidablePanel = ({
     <td
       className={`px-2 py-1 text-right tabular-nums ${
         red && value && !muted
-          ? 'text-red-400'
+          ? 'text-error-text'
           : value && !muted
             ? 'text-foreground-lighter'
             : 'text-foreground'
