@@ -14,6 +14,7 @@ import {
 import { Button } from '../../components/Button/Button';
 import { Tooltip } from '../../components/Tooltip/Tooltip';
 import { cn } from '../../components/utils';
+import { STATUS_DOT, STATUS_TONE } from '../../calendar/StatusChip';
 import { classColorOf, tint } from '../../plans/grid/rowLook';
 import Floating from '../../plans/grid/Floating';
 import SpellIcon from '../../logs/SpellIcon';
@@ -26,6 +27,7 @@ import {
   type RosterData,
   type SetupData,
 } from '../model';
+import type { Badge } from './signups';
 import {
   activePlayerIds,
   bossIds,
@@ -59,6 +61,8 @@ export type GridProps = {
   plans: Map<string, boolean> | null;
   send: (ops: CollabOp[]) => void;
   openPlan: (enc: string) => void;
+  /** Player id -> the week's nights they are not Present on; null = no calendar access. */
+  badges?: Map<string, Badge[]> | null;
 };
 
 type MenuState = { pid: string; enc: string; left: number; top: number };
@@ -250,6 +254,7 @@ const SetupGrid = ({
   plans,
   send,
   openPlan,
+  badges = null,
 }: GridProps) => {
   const bosses = bossIds(setup);
   const targets = targetsFor(difficultyId);
@@ -560,6 +565,33 @@ const SetupGrid = ({
                                 : ''}
                               {ilvl ? ` · ${Math.round(ilvl)}` : ''}
                             </span>
+                            {badges?.get(pid) && (
+                              <ul
+                                aria-label={`${player.name}'s signups`}
+                                className="m-0 mt-0.5 flex list-none flex-wrap gap-1 p-0"
+                              >
+                                {badges.get(pid)?.map((b) => (
+                                  <li
+                                    key={b.nightId}
+                                    data-status={b.status}
+                                    title={`${b.text}${b.away ? ' (time away)' : ''}${b.note ? `: ${b.note}` : ''}`}
+                                    className={cn(
+                                      'flex items-center gap-1 whitespace-nowrap rounded border px-1 py-px text-[11px] leading-tight',
+                                      STATUS_TONE[b.status],
+                                    )}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className={cn(
+                                        'h-1.5 w-1.5 rounded-full',
+                                        STATUS_DOT[b.status],
+                                      )}
+                                    />
+                                    {b.text}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </div>
                           {canEdit && chars.length > 1 && (
                             <select

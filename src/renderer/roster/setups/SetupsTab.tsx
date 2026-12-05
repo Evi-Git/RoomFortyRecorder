@@ -33,6 +33,12 @@ import { toast } from '../../components/Toast/useToast';
 import { cn } from '../../components/utils';
 import { monthDay, nightDate } from '../../clock';
 import { useGoTo } from '../../nav/goTo';
+import {
+  useAwayDoc,
+  useCalendarConfig,
+  useSignupsDoc,
+} from '../../calendar/useCalendar';
+import { allows, usePermissions } from '../../usePermissions';
 import { getDoc, listBosses, listPlans, type PlanBoss } from '../../plans/api';
 import { isTyping } from '../../plans/editor';
 import { characterKey, weekOf } from '../../plans/model';
@@ -48,6 +54,15 @@ import { useRosterReport, useSetupDoc } from '../useRoster';
 import AutoCompDialog from './AutoCompDialog';
 import SetupGrid from './SetupGrid';
 import StartSetup, { startCandidates } from './StartSetup';
+import {
+  badgesFor,
+  benchCandidates,
+  benchMessage,
+  benchOps,
+  setupNights,
+  summarize,
+  summaryLine,
+} from './signups';
 import {
   activePlayerIds,
   addBossOps,
@@ -115,6 +130,13 @@ const SetupsTab = () => {
   const docId = setupDocId(difficulty, week);
   const setup = useSetupDoc(docId);
   const report = useRosterReport();
+
+  // Who signed up for this week's nights (only with calendar access).
+  const permissions = usePermissions();
+  const calendarView = allows(permissions, 'calendarView');
+  const calendar = useCalendarConfig(calendarView);
+  const awayDoc = useAwayDoc(calendarView);
+  const signups = useSignupsDoc(calendarView ? week : null);
 
   // The bosses the guild has pulled (for Start and Add boss).
   const [bosses, setBosses] = React.useState<
@@ -290,6 +312,84 @@ const SetupsTab = () => {
   const addable = (
     bosses.status === 'ready' ? startCandidates(bosses.list, difficulty) : []
   ).filter((b) => !Object.hasOwn(data.bosses ?? {}, String(b.encounterId)));
+
+  // Signups for this week's nights at this difficulty (hidden until loaded).
+  const signupsReady =
+    calendarView && calendar.status === 'ready' && signups.status === 'ready';
+  const nights = signupsReady
+    ? setupNights(calendar.data, week, difficulty)
+    : [];
+  const gridPids = players;
+  const badges = signupsReady
+    ? badgesFor(nights, gridPids, signups.data, awayDoc.data)
+    : null;
+  const summary = signupsReady
+    ? summarize(nights, gridPids, signups.data, awayDoc.data)
+    : null;
+  const benchPids = signupsReady
+    ? benchCandidates(teamData, nights, signups.data, awayDoc.data)
+    : [];
+  const benchAbsent = () => {
+    const plan = benchOps(data, benchPids);
+    if (plan.ops.length) setup.send(plan.ops, { docId: docId ?? undefined });
+    const msg = benchMessage(plan);
+    toast({ title: msg.title, description: msg.note || undefined });
+  };
+  const weekWords =
+    week === current ? 'this week' : `the week of ${monthDay(nightDate(week))}`;
+
+  const signupsBar =
+    signupsReady && summary ? (
+      <div
+        data-testid="setup-signups"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]"
+      >
+        {nights.length > 0 ? (
+          <span className="text-foreground-lighter">
+            <span className="text-foreground">{`Signups for ${weekWords}: `}</span>
+            {summaryLine(summary)}
+          </span>
+        ) : (
+          <span className="text-foreground">
+            {`No ${DIFFICULTY_NAME[difficulty]} raid nights on the calendar ${weekWords}.`}
+          </span>
+        )}
+        <button
+          type="button"
+          className="rounded-sm text-brand hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+          onClick={(e) =>
+            goTo(
+              {
+                page: Pages.Calendar,
+                target: {
+                  tab: 'calendar',
+                  ...(nights[0] ? { nightId: nights[0].id } : {}),
+                },
+              },
+              { newTab: e.ctrlKey || e.metaKey },
+            )
+          }
+        >
+          Open calendar
+        </button>
+        <span className="flex-1" />
+        {canEdit && nights.length > 0 && (
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={benchPids.length === 0}
+            title={
+              benchPids.length === 0
+                ? 'Nobody is Absent on every raid night this week'
+                : `Seats everyone who is Absent on all ${nights.length} raid ${nights.length === 1 ? 'night' : 'nights'} ${weekWords} (answered or on time away) out on every boss. Pinned-in seats stay. Nobody is put back in when they change their answer. Undo brings them back.`
+            }
+            onClick={benchAbsent}
+          >
+            {`Bench everyone Absent${benchPids.length ? ` (${benchPids.length})` : ''}`}
+          </Button>
+        )}
+      </div>
+    ) : null;
 
   const toolbar = (
     <div
@@ -517,6 +617,7 @@ const SetupsTab = () => {
   } else {
     body = (
       <SetupGrid
+        badges={badges}
         team={teamData}
         setup={data}
         difficultyId={difficulty}
@@ -553,6 +654,11 @@ const SetupsTab = () => {
           </Button>
         </div>
       )}
+      {hasBosses &&
+        setup.status === 'ready' &&
+        team.status === 'ready' &&
+        players.length > 0 &&
+        signupsBar}
       {body}
       {autoOpen && (
         <AutoCompDialog
