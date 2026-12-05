@@ -4383,7 +4383,11 @@ async function seedNextRaid(t) {
   await seedCalendar(t);
   await seedAway(t, [{ op: 'del', path: ['away', 'aseedaway1'] }]);
   const now = Date.now();
-  await seedSignups(t, sampleNights(now - 86400000, now + 15 * 86400000));
+  // Odonkey (the harness user) stays Pending: drop an answer an earlier run left in the keep.
+  await seedSignups(t, sampleNights(now - 86400000, now + 15 * 86400000), (list) => [
+    ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(5)] })),
+    ...sampleSignupOps(list),
+  ]);
 }
 
 scenes.push(
