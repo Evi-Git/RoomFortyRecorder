@@ -454,3 +454,71 @@ test('boss icons: Warcraft Logs boss icon first, else the journal creature portr
   // Unknown boss, no name: nothing, and not asked again right away.
   assert.equal(await journal.icon('wclboss-1'), null);
 });
+
+test('encounter index: concurrent lookups for different bosses keep both entries on disk', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-idx-'));
+  let releaseA;
+  const holdA = new Promise((r) => { releaseA = r; });
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (u.includes('oauth')) return ok({ access_token: 't', expires_in: 3600 });
+    if (u.includes('/journal-encounter/1001')) {
+      await holdA;
+      return ok({ id: 1001, name: 'Boss Alpha', sections: [] });
+    }
+    if (u.includes('/journal-encounter/1002')) {
+      return ok({ id: 1002, name: 'Boss Beta', sections: [] });
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const journal = createJournal({ storage, env, fetchImpl });
+  const first = journal.encounter({ name: 'Boss Alpha', journalId: 1001 });
+  const second = journal.encounter({ name: 'Boss Beta', journalId: 1002 });
+  await second;
+  releaseA();
+  await first;
+  const saved = JSON.parse(await fsp.readFile(path.join(storage, 'journal', 'index.json'), 'utf8'));
+  assert.equal(saved['id:1001']?.id, 1001);
+  assert.equal(saved['id:1002']?.id, 1002);
+});
+
+test('items: transient errors are not cached for 24 h and concurrent requests deduplicate', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-items-retry-'));
+  let itemCalls = 0;
+  let failOnce = true;
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (u.includes('oauth')) return ok({ access_token: 't', expires_in: 3600 });
+    if (u.includes('/data/wow/item/999')) {
+      itemCalls += 1;
+      if (failOnce) {
+        failOnce = false;
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      await gate;
+      return ok({ name: 'Test Ring', quality: { type: 'EPIC' }, inventory_type: { type: 'FINGER' } });
+    }
+    if (u.includes('/data/wow/media/item/999')) {
+      return ok({ assets: [{ key: 'icon', value: 'https://render.example/icons/56/inv_ring.jpg' }] });
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const journal = createJournal({ storage, env, fetchImpl });
+  const first = await journal.items([999]);
+  assert.equal(first.items[999], undefined);
+  assert.equal(itemCalls, 1);
+
+  // Next two concurrent calls retry and share one in-flight fetch.
+  const p1 = journal.items([999]);
+  const p2 = journal.items([999]);
+  await new Promise((r) => setTimeout(r, 20));
+  release();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.items[999]?.name, 'Test Ring');
+  assert.equal(r2.items[999]?.name, 'Test Ring');
+  assert.equal(itemCalls, 2, 'deduplicated across concurrent callers');
+});

@@ -218,12 +218,20 @@ export const createRecruitCrawler = ({
     return usable;
   };
 
-  // Mythic fights on the chosen bosses in one report (cached; reports older
-  // than a day are final).
-  const reportFights = async (report, encounterIds, settings) => {
+  // All boss fights at this difficulty in one report (cached; reports older
+  // than a day are final). Every encounterID > 0 fight is stored so adding a
+  // boss to settings later still finds its pulls in previously cached reports.
+  const reportFights = async (report, settings) => {
     const cachePath = path.join(reportsDir, `${report.code}.json`);
     const cached = await readJson(cachePath, null);
-    if (cached?.fights && cached.final) return cached;
+    if (
+      cached?.fights &&
+      cached.final &&
+      cached.allFights === true &&
+      cached.difficulty === settings.difficulty
+    ) {
+      return cached;
+    }
 
     const data = await wcl.query(
       `query($code: String!, $diff: Int!) { reportData { report(code: $code) {
@@ -231,13 +239,14 @@ export const createRecruitCrawler = ({
       { code: report.code, diff: settings.difficulty },
     );
     const r = data.reportData?.report;
-    const wanted = new Set(Object.values(encounterIds));
     const entry = {
       code: report.code,
       startTime: r?.startTime ?? report.startTime,
       endTime: report.endTime,
+      difficulty: settings.difficulty,
+      allFights: true,
       final: Date.now() - report.endTime > DAY,
-      fights: (r?.fights || []).filter((f) => wanted.has(f.encounterID)),
+      fights: (r?.fights || []).filter((f) => f.encounterID > 0),
       analyses: cached?.analyses || {},
     };
     await writeJson(cachePath, entry);
@@ -413,6 +422,7 @@ export const createRecruitCrawler = ({
       log(`Zone ${zoneId}; bosses ${Object.entries(encounters).map(([n, id]) => `${n} (${id})`).join(', ')}.`);
 
       status.phase = 'guilds';
+      const isStopped = () => !live();
       let guilds = await fetchRaiderIoGuilds({
         raid: settings.raidSlug,
         region: settings.region,
@@ -420,6 +430,7 @@ export const createRecruitCrawler = ({
         maxRank: settings.maxRank,
         baseUrl: rioBaseUrl,
         log,
+        isStopped,
       });
       log(`Raider.IO: ${guilds.length} ${settings.region.toUpperCase()} guilds ranked ${settings.minRank}-${settings.maxRank} world.`);
 
@@ -436,6 +447,7 @@ export const createRecruitCrawler = ({
               maxRank: settings.minRank - 1,
               baseUrl: rioBaseUrl,
               log,
+              isStopped,
             })
           : [];
         home = [...above, ...guilds].find(
@@ -469,6 +481,7 @@ export const createRecruitCrawler = ({
 
       const guildResults = [];
       const players = new Map(); // guild|playerKey -> candidate
+      const wantedEncounters = new Set(Object.values(encounters));
 
       for (const guild of guilds) {
         if (!live()) throw new Error('Stopped');
@@ -499,9 +512,9 @@ export const createRecruitCrawler = ({
           for (const report of reports) {
             if (!live()) throw new Error('Stopped');
             // eslint-disable-next-line no-await-in-loop
-            const entry = await reportFights(report, encounters, settings);
+            const entry = await reportFights(report, settings);
             entries.push(entry);
-            if (entry.fights.length) {
+            if (entry.fights.some((f) => wantedEncounters.has(f.encounterID))) {
               sawBoss = true;
               emptyRun = 0;
             } else if (sawBoss && (emptyRun += 1) >= 6) {

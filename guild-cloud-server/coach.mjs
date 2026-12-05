@@ -64,6 +64,7 @@ export const createCoach = ({
   let data = { flags: [], channels: {}, users: {} };
   let loaded = null;
   let saveQueue = Promise.resolve();
+  let lastSaveError = null;
 
   const ready = () => {
     loaded ??= (async () => {
@@ -86,8 +87,12 @@ export const createCoach = ({
     const body = JSON.stringify(data);
     // One failed save must not poison the queue: before, every later save
     // was skipped until a restart. The caller still gets the failure.
-    const save = saveQueue.then(() => writeJsonSafe(file, body, { backup: true }));
+    const save = saveQueue.then(async () => {
+      await writeJsonSafe(file, body, { backup: true });
+      lastSaveError = null;
+    });
     saveQueue = save.catch((error) => {
+      lastSaveError = error;
       console.error('[coach] Failed to save', error?.message || error);
     });
     return save;
@@ -405,6 +410,12 @@ export const createCoach = ({
     await fsp.unlink(thumbFile(linkId)).catch(() => {});
   };
 
+  /** Wait for any queued coach.json write to finish (shutdown / update flush). */
+  const flush = async () => {
+    await saveQueue;
+    if (lastSaveError) throw lastSaveError;
+  };
+
   // persist is exposed for tests.
-  return { handle, ready, thumbnailPath, removeThumbnails, removeThumbnail, persist };
+  return { handle, ready, thumbnailPath, removeThumbnails, removeThumbnail, persist, flush };
 };

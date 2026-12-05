@@ -190,3 +190,10 @@ test('roles: from playerDetails, else from the spec name', () => {
   assert.equal(roleForSpec('Demon Hunter', 'Devourer'), 'dps');
   assert.equal(roleForSpec('Evoker', 'Preservation'), 'healer');
 });
+
+test('parseCookies tolerates malformed percent-escapes without throwing', async () => {
+  const { parseCookies } = await import('./recruit.mjs');
+  const parsed = parseCookies('bad=%E0%A4%A; rf_session=good%20token');
+  assert.equal(parsed.bad, '%E0%A4%A');
+  assert.equal(parsed.rf_session, 'good token');
+});
