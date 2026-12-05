@@ -45,6 +45,8 @@ export const LIMITS = {
   guildEveryMs: 6 * 60 * 60 * 1000, // the guild's member list is fetched again after this
   guildRetryMs: 10 * 60 * 1000, // after a failed fetch, wait this long before asking again
   guildMax: 1000, // members kept (a guild holds at most 1000)
+  guildTimeoutMs: 20000, // one fetch of the guild's list, sign-in included, ends within this
+  guildWaitMs: 5000, // "Add a character" waits at most this long for it; the fetch goes on behind
 };
 
 const SLOT_KEYS = [
@@ -89,6 +91,30 @@ const sleep = (ms, signal = null) =>
       resolve();
     }, ms);
     signal?.addEventListener('abort', onAbort, { once: true });
+  });
+/** Rejects once `signal` aborts (to bound a whole chain of requests, not one fetch). */
+const untilAborted = (signal) =>
+  new Promise((_, reject) => {
+    const fail = () => reject(Object.assign(new Error(signal.reason?.name === 'TimeoutError' ? 'Timed out' : 'Stopped'), { noRetry: true }));
+    if (signal.aborted) fail();
+    else signal.addEventListener('abort', fail, { once: true });
+  });
+/** Resolves when `promise` settles, `ms` passes or `signal` aborts, whichever is first. Never rejects. */
+const waitFor = (promise, ms, signal = null) =>
+  new Promise((resolve) => {
+    let timer = null;
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    if (Number.isFinite(ms)) {
+      timer = setTimeout(done, ms);
+      timer.unref?.();
+    }
+    if (signal?.aborted) done();
+    else signal?.addEventListener('abort', done, { once: true });
+    promise.then(done, done);
   });
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -634,10 +660,12 @@ export const createCharacterProfiles = ({
     if (!gSlug || !slugOk(rSlug)) throw Object.assign(new Error("The guild's realm can't be looked up. Check GUILD_CLOUD_GUILD_REALM."), { fatal: true });
     const body = await armoryGet(`/data/wow/guild/${encodeURIComponent(rSlug)}/${encodeURIComponent(gSlug)}/roster`, signal);
     if (!body) throw Object.assign(new Error(`Blizzard doesn't know ${guildName} on ${guildRealm}`), { fatal: true });
+    // No member list at all is a bad answer, not an empty guild: keep the old list and ask again soon.
+    if (!Array.isArray(body.members)) throw new Error("Blizzard's guild roster had no member list");
     const bySlug = await loadRealmNames(signal);
     const members = [];
     const seenKeys = new Set();
-    for (const m of Array.isArray(body.members) ? body.members : []) {
+    for (const m of body.members) {
       const c = m?.character;
       const name = typeof c?.name === 'string' ? c.name.trim() : '';
       const slug = typeof c?.realm?.slug === 'string' ? c.realm.slug : '';
@@ -660,8 +688,11 @@ export const createCharacterProfiles = ({
   /**
    * The guild's members ([{ name, realm, class, level }]) and how the list
    * stands. Never rejects: a failure keeps the last list and says why.
+   * `quick`: wait at most `guildWaitMs` (the fetch goes on; the answer then
+   * says `pending`, or `ok` with the older list). `signal` only stops this
+   * caller's wait: the fetch is shared.
    */
-  const guildMembers = async ({ signal = null } = {}) => {
+  const guildMembers = async ({ signal = null, quick = false } = {}) => {
     const status = () => ({
       state: !armoryOn ? 'off' : guild.at ? (guild.error ? 'stale' : 'ok') : guild.error ? 'error' : 'pending',
       guild: guildName,
@@ -674,22 +705,24 @@ export const createCharacterProfiles = ({
     const waiting = guild.errorAt && now() - guild.errorAt < L.guildRetryMs;
     if (!fresh && !waiting) {
       guildRequest ??= (async () => {
+        // The whole fetch (Blizzard sign-in, roster, realm names) ends within guildTimeoutMs, and at once on close.
+        const deadline = AbortSignal.any([shutdown.signal, AbortSignal.timeout(L.guildTimeoutMs)]);
         try {
-          // A page waiting on this gets an answer within about 20 seconds either way.
-          const members = await fetchGuild(AbortSignal.any([signal ?? shutdown.signal, AbortSignal.timeout(20000)]));
+          const members = await Promise.race([fetchGuild(deadline), untilAborted(deadline)]);
+          if (closed) return;
           guild = { at: now(), members, error: null, errorAt: 0 };
           log(`[roster] Guild list: ${members.length} members of ${guildName} (${guildRealm})`);
         } catch (error) {
           if (closed) return;
-          const message = error?.fatal ? error.message : "Couldn't reach Blizzard for the guild's member list";
+          const message = error?.fatal ? error.message : "Couldn't reach Blizzard";
           guild = { ...guild, error: message, errorAt: now() };
           warn(`[roster] Guild list: ${error?.message || error}`);
         }
       })().finally(() => {
         guildRequest = null;
       });
-      await guildRequest;
     }
+    if (guildRequest) await waitFor(guildRequest, quick ? L.guildWaitMs : Infinity, signal);
     return { members: guild.members, status: status() };
   };
 

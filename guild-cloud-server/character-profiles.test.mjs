@@ -734,3 +734,60 @@ test('a roster character with no realm takes it from the guild list', async () =
   assert.deepEqual(r.characters[0].errors, []);
   await p.close();
 });
+
+test('guildMembers: an answer with no member list keeps the old list (stale) and asks again after the wait (N3)', async () => {
+  let t = 1_000_000;
+  let broken = false;
+  const ok = guildNet();
+  const p = createCharacterProfiles({
+    storage: tmp(), env: KEYS, now: () => t, log: () => {}, warn: () => {}, limits: { retryMs: 0, retries: 0 },
+    fetchImpl: async (url, init) => (broken && String(url).endsWith('/roster?namespace=profile-us&locale=en_US') ? reply({ _links: {} }) : ok.fetchImpl(url, init)),
+  });
+  assert.equal((await p.guildMembers()).members.length, 3);
+  broken = true;
+  t += 7 * 60 * 60 * 1000;
+  const b = await p.guildMembers();
+  assert.equal(b.members.length, 3, 'the old list stays');
+  assert.equal(b.status.state, 'stale');
+  broken = false;
+  t += 11 * 60 * 1000;
+  const c = await p.guildMembers();
+  assert.equal(c.status.state, 'ok', 'asked again after guildRetryMs, not six hours');
+  await p.close();
+});
+
+test('guildMembers: quick waits at most guildWaitMs; the whole fetch (sign-in too) ends at guildTimeoutMs (N2, N5)', async () => {
+  // A real server's listener keeps Node running; here nothing else does while the fetch hangs.
+  const alive = setInterval(() => {}, 1000);
+  // Blizzard's sign-in never answers (and ignores the abort signal).
+  const p = createCharacterProfiles({
+    storage: tmp(), env: KEYS, log: () => {}, warn: () => {}, limits: { retryMs: 0, guildWaitMs: 50, guildTimeoutMs: 300 },
+    fetchImpl: () => new Promise(() => {}),
+  });
+  const started = Date.now();
+  const a = await p.guildMembers({ quick: true });
+  assert.ok(Date.now() - started < 250, 'quick answer');
+  assert.equal(a.status.state, 'pending');
+  const b = await p.guildMembers();
+  assert.ok(Date.now() - started < 2000, 'bounded by guildTimeoutMs');
+  assert.equal(b.status.state, 'error');
+  await p.close();
+  clearInterval(alive);
+});
+
+test('guildMembers: close() while fetching ends the wait and changes nothing (N5)', async () => {
+  // A real server's listener keeps Node running; here nothing else does while the fetch hangs.
+  const alive = setInterval(() => {}, 1000);
+  const p = createCharacterProfiles({
+    storage: tmp(), env: KEYS, log: () => {}, warn: () => {}, limits: { retryMs: 0, guildTimeoutMs: 60_000 },
+    fetchImpl: () => new Promise(() => {}),
+  });
+  const waiting = p.guildMembers();
+  await new Promise((r) => setTimeout(r, 20));
+  const started = Date.now();
+  await p.close();
+  const a = await waiting;
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(a.status.error, null, 'nothing recorded after close');
+  clearInterval(alive);
+});

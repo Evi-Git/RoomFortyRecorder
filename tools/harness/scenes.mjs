@@ -4042,6 +4042,35 @@ scenes.push(
     },
   },
   {
+    name: 'roster-team-add-character-guild-error',
+    shows: "Add character when Blizzard's guild list failed: the pulls still suggest, the reason shows under the list",
+    init: {
+      answers: {
+        ...TEAM_ANSWERS,
+        'pullDesk:rosterCharacters': {
+          ok: true,
+          data: {
+            characters: TEAM_SEEN,
+            guild: { state: 'error', guild: 'Room Forty', realm: "Zul'jin", at: null, error: "Couldn't reach Blizzard" },
+          },
+        },
+      },
+    },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      const card = t.page.getByRole('article', { name: 'Zinic' });
+      await card.getByRole('button', { name: 'Add character' }).click();
+      await t.text('Add a character');
+      await t.page.getByLabel('Name', { exact: true }).fill('bre');
+      await t.text('Seen in our pulls');
+      await t.text("The guild's member list isn't available. Couldn't reach Blizzard.");
+      await t.settle(300);
+    },
+  },
+  {
     name: 'roster-team-add-character',
     shows: 'Add character on a card: typing "bre" filters the seen characters',
     init: { answers: TEAM_ANSWERS },

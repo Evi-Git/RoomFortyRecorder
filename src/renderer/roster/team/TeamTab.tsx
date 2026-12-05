@@ -357,7 +357,7 @@ const TeamTab = ({ active }: { active: boolean }) => {
         pid={dialogs.addChar}
         seen={lookups.seen}
         guild={lookups.guild}
-        loading={lookupsLoading}
+        loading={!lookups.seenAnswered}
         onAdd={(pid: string, seed: CharSeed) => {
           const ops: CollabOp[] = addCharOps(data, pid, seed);
           if (ops.length) team.send(ops);

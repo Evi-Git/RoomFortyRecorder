@@ -369,3 +369,37 @@ test('characters: guild members (Blizzard) fill realms and follow the pull list,
   assert.equal(res.body.guild.state, 'ok');
   await roster.close();
 });
+
+test('characters: a name two members linked on different realms keeps its member when the guild gives the realm (N6)', async () => {
+  const collab = makeCollab();
+  const desk = {
+    pullsFor: () => [{ id: 'p1', startedAt: 10, reset: false }],
+    rosterOf: async () => [{ name: 'Kai', specId: 0 }],
+    prepOf: async () => null,
+    itemInfo: async () => ({}),
+  };
+  const fetchImpl = async (url) => {
+    const u = new URL(String(url));
+    if (u.hostname === 'oauth.battle.net') return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }));
+    if (u.pathname === '/data/wow/realm/index') return new Response(JSON.stringify({ realms: [{ slug: 'zuljin', name: "Zul'jin" }] }));
+    if (u.pathname.endsWith('/roster')) {
+      return new Response(JSON.stringify({ members: [{ character: { name: 'Kai', realm: { slug: 'zuljin' }, playable_class: { id: 8 }, level: 90 } }] }));
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const members = {
+    allCharacters: () => [
+      { discordId: '1', userName: 'Ann', name: 'Kai', realm: "Zul'jin" },
+      { discordId: '2', userName: 'Bo', name: 'Kai', realm: 'Area 52' },
+    ],
+  };
+  const keys = { GUILD_CLOUD_BLIZZARD_CLIENT_ID: 'id', GUILD_CLOUD_BLIZZARD_CLIENT_SECRET: 's' };
+  const roster = createRoster({ collab, pullDesk: () => desk, members, env: keys, storage: tmp(), profileOptions: { fetchImpl, log: () => {}, warn: () => {}, limits: { retryMs: 0 } } });
+  const res = {};
+  await roster.handle({ method: 'GET', url: '/x' }, res, ['characters'], { json, fail: (r, s, m) => json(r, s, { error: m }), readBody });
+  const kai = res.body.characters.filter((c) => c.name === 'Kai');
+  assert.equal(kai.length, 1);
+  assert.equal(kai[0].realm, "Zul'jin");
+  assert.equal(kai[0].member?.userName, 'Ann');
+  await roster.close();
+});

@@ -110,7 +110,7 @@ const Form = ({
   const topLevel = Math.max(0, ...seen.map((s) => s.level ?? 0));
   const guildProblem =
     guild?.state === 'error'
-      ? `The guild's member list couldn't be loaded: ${guild.error ?? 'no answer from Blizzard'}`
+      ? `The guild's member list isn't available. ${(guild.error ?? "Blizzard didn't answer").replace(/\.$/, '')}.`
       : null;
   const name = cleanText(seed.name, NAME_MAX);
   const realm = cleanText(seed.realm, REALM_MAX);
@@ -226,7 +226,11 @@ const Form = ({
                   ? hasGuild
                     ? 'Nobody in our pulls or the guild matches. Fill in the rest by hand.'
                     : 'No seen character matches. Fill in the rest by hand.'
-                  : 'Nobody new has been seen in our pulls lately.'}
+                  : hasGuild
+                    ? 'Everyone in our pulls and the guild is on the team already.'
+                    : guild?.state === 'pending'
+                      ? 'Nobody new has been seen in our pulls lately. The guild list is still loading.'
+                      : 'Nobody new has been seen in our pulls lately.'}
           </div>
           {list.length > 0 && (
             <ul
@@ -262,11 +266,13 @@ const Form = ({
                     </span>
                     <span className="text-xs text-foreground">{s.realm}</span>
                     <span className="ml-auto truncate text-xs text-foreground">
-                      {s.level && s.level < topLevel
-                        ? `Level ${s.level} · `
-                        : ''}
-                      {specText(s.specId, s.class)}
-                      {s.member ? ` · ${s.member.userName}` : ''}
+                      {[
+                        s.level && s.level < topLevel ? `Level ${s.level}` : '',
+                        specText(s.specId, s.class),
+                        s.member?.userName ?? '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   </button>
                 </li>

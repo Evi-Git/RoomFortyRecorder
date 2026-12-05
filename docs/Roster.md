@@ -51,7 +51,8 @@ do not count.
 
 Realm slugs: "Area 52" and "Area52" become `area-52`, "Zul'jin" `zuljin`, "TwistingNether" and
 "Twisting Nether" `twisting-nether`. A character with no realm uses the realm of a single linked
-character of the same name, else it is reported with "Add the realm to look this character up".
+character of the same name, else of the guild's only member of that name (the guild's member list,
+below), else it is reported with "Add the realm to look this character up".
 The combat log has no realm, so pull data is matched by character name.
 
 Refresh: `POST /roster/refresh` (rosterEdit), body `{ keys?: string[] }` (max 4 KB, 20 keys, must be
@@ -72,7 +73,12 @@ list: people pick their own characters in "Add a character".
 The guild's member list: Blizzard's guild roster (`/data/wow/guild/<realm>/<guild>/roster`,
 `profile-<region>`) for `GUILD_CLOUD_GUILD` on `GUILD_CLOUD_GUILD_REALM` (default Zul'jin), with
 realm names from the realm index (`dynamic-<region>`, once a day). Kept in memory, fetched again after
-6 hours; after a failure the last list stays and nothing is asked again for 10 minutes. `guild` is
+6 hours; after a failure (or an answer with no member list) the last list stays and nothing is asked
+again for 10 minutes. One fetch, Blizzard sign-in included, ends within 20 seconds; `GET
+/roster/characters` waits for it at most 5 seconds and answers `pending` (or `ok` with the older list)
+while it goes on. The app shows each list as it comes, asks once more a few seconds after a
+`pending`, and asks again the next time a dialog opens when the list was `pending`, `stale` or
+`error`. `guild` is
 `{ state: off|pending|ok|stale|error, guild, realm, at, error }`. A roster character with no realm
 also takes it from the guild list when looking it up. Log: `[roster] Guild list: N members of …`.
 

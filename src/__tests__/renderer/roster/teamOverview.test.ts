@@ -167,6 +167,17 @@ describe('suggestions', () => {
       suggestions(list, team(), 'KAZ', null).map((s) => s.name),
     ).toHaveLength(3);
   });
+  it('a guild member with a realm is hidden when a realmless character of that name is on the team (N4)', () => {
+    const data = team();
+    data.chars.g = c('p1', 'Norealm', 'MAGE', 64, 'main', '');
+    const withRealm = [
+      { ...seen('Norealm', "Zul'jin", 'MAGE', 0, 0), inGuild: true, level: 90 },
+      { ...seen('Fresh', "Zul'jin", 'MAGE', 0, 0), inGuild: true, level: 90 },
+    ];
+    expect(suggestions(withRealm, data, '', null).map((s) => s.name)).toEqual([
+      'Fresh',
+    ]);
+  });
   it('puts the card member’s own characters first', () => {
     expect(suggestions(list, team(), '', '123456')[0].name).toBe('Zed');
   });
