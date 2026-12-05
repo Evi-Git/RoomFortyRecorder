@@ -273,7 +273,7 @@ const NextRaidCard = ({ active, goTo }: CardProps) => {
                 title={state.open ? undefined : state.reason}
                 onClick={() => answer(s)}
                 className={cn(
-                  'h-8 rounded-md border px-2 text-xs disabled:cursor-not-allowed disabled:opacity-50',
+                  'h-8 rounded-md border px-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50',
                   FOCUS,
                   stored === s
                     ? cn(STATUS_TONE[s], 'font-semibold')
