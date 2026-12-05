@@ -1,0 +1,355 @@
+/** The Calendar tab's rules (src/renderer/calendar/month/logic.ts). */
+import {
+  awayError,
+  bulkOps,
+  awayRows,
+  bulkEligible,
+  countsLine,
+  countStatuses,
+  defaultNightId,
+  eligibleIds,
+  groupByStatus,
+  monthKeyOf,
+  monthView,
+  myAnswerAccess,
+  nightsByDate,
+  nightsInMonth,
+  peopleFor,
+  pruneSelection,
+  sortedPlayers,
+  toggleSelected,
+  weeksFit,
+  weeksOf,
+} from '../../../renderer/calendar/month/logic';
+import {
+  CalendarConfig,
+  nightsBetween,
+  Night,
+  SignupsData,
+  AwayData,
+} from '../../../renderer/calendar/model';
+
+const config: CalendarConfig = {
+  v: 1,
+  tz: 'America/New_York',
+  schedules: {
+    sabcdef12: {
+      days: [1, 2, 3],
+      start: '20:00',
+      end: '23:30',
+      difficultyId: 16,
+      from: '2026-01-01',
+      until: null,
+      title: 'Mythic',
+    },
+  },
+  extra: {},
+  cancelled: {},
+  marks: {},
+};
+
+const players = {
+  p3: {
+    name: 'Zed',
+    role: 'ranged' as const,
+    discordId: null,
+    note: '',
+    order: 0,
+  },
+  p1: {
+    name: 'Tanky',
+    role: 'tank' as const,
+    discordId: 'd1',
+    note: '',
+    order: 1,
+  },
+  p2: {
+    name: 'Anna',
+    role: 'tank' as const,
+    discordId: null,
+    note: '',
+    order: 0,
+  },
+  p4: {
+    name: 'Heal',
+    role: 'healer' as const,
+    discordId: null,
+    note: '',
+    order: 0,
+  },
+};
+
+const dec = () => {
+  const v = monthView('2026-12-01', config.tz);
+  return { v, nights: nightsBetween(config, v.fromMs, v.toMs) };
+};
+
+describe('month grid', () => {
+  it('keys a month by its first day', () => {
+    expect(monthKeyOf('2026-12-19')).toBe('2026-12-01');
+  });
+  it('covers whole Sunday-first weeks and the nights in them', () => {
+    const { v, nights } = dec();
+    // December 2026 starts on a Tuesday: the grid begins Sunday Nov 29.
+    expect(v.weeks[0][0].date).toBe('2026-11-29');
+    expect(v.weeks).toHaveLength(5);
+    expect(nights[0].date).toBe('2026-11-30');
+    expect(nights[nights.length - 1].date).toBe('2026-12-30');
+    expect(nightsInMonth(nights, '2026-12-01')[0].date).toBe('2026-12-01');
+  });
+  it('groups nights by date and finds their weeks', () => {
+    const { nights } = dec();
+    const by = nightsByDate(nights);
+    expect(by['2026-12-01']).toHaveLength(1);
+    expect(by['2026-12-04']).toBeUndefined();
+    // Monday Nov 30 belongs to the week of Tuesday Nov 24.
+    expect(weeksOf(nights)[0]).toBe('2026-11-24');
+    expect(weeksFit(nights)).toBe(true);
+  });
+});
+
+describe('default night', () => {
+  it('is the next night that has not ended', () => {
+    const { nights } = dec();
+    const noon = Date.parse('2026-12-08T17:00:00Z'); // Tue 12:00 ET
+    expect(defaultNightId(nights, noon)).toMatch(/^2026-12-08-/);
+    // during the night: still that night
+    expect(
+      defaultNightId(
+        nights,
+        nights.find((n) => n.date === '2026-12-08')!.startAt + 3600000,
+      ),
+    ).toMatch(/^2026-12-08-/);
+  });
+  it('skips cancelled nights, and falls back to the last one', () => {
+    const { nights } = dec();
+    const noon = Date.parse('2026-12-08T17:00:00Z');
+    const cancelled = nights.map((n) =>
+      n.date === '2026-12-08' ? { ...n, cancelled: true } : n,
+    );
+    expect(defaultNightId(cancelled, noon)).toMatch(/^2026-12-09-/);
+    expect(defaultNightId(nights, Date.parse('2027-02-01T00:00:00Z'))).toBe(
+      nights[nights.length - 1].id,
+    );
+    expect(defaultNightId([], 0)).toBeNull();
+  });
+});
+
+describe('who may answer', () => {
+  const night = nightsBetween(
+    config,
+    Date.parse('2026-12-08T00:00:00Z'),
+    Date.parse('2026-12-09T12:00:00Z'),
+  )[0];
+  const before = night.startAt - 1000;
+  const after = night.startAt + 1000;
+  it('needs a card', () => {
+    expect(
+      myAnswerAccess(night, before, { pid: null, calendarEdit: true }).ok,
+    ).toBe(false);
+  });
+  it('lets a raider answer before the start only', () => {
+    expect(
+      myAnswerAccess(night, before, { pid: 'p1', calendarEdit: false }).ok,
+    ).toBe(true);
+    const late = myAnswerAccess(night, after, {
+      pid: 'p1',
+      calendarEdit: false,
+    });
+    expect(late.ok).toBe(false);
+    expect(late.reason).toMatch(/started/);
+  });
+  it('refuses a raider on a cancelled night', () => {
+    const r = myAnswerAccess({ ...night, cancelled: true }, before, {
+      pid: 'p1',
+      calendarEdit: false,
+    });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/cancelled/);
+  });
+  it('lets an officer answer any time', () => {
+    expect(
+      myAnswerAccess(night, after, { pid: 'p1', calendarEdit: true }).ok,
+    ).toBe(true);
+    expect(
+      myAnswerAccess({ ...night, cancelled: true }, after, {
+        pid: 'p1',
+        calendarEdit: true,
+      }).ok,
+    ).toBe(true);
+  });
+});
+
+describe('people by status', () => {
+  const night = nightsBetween(
+    config,
+    Date.parse('2026-12-08T00:00:00Z'),
+    Date.parse('2026-12-09T12:00:00Z'),
+  )[0];
+  const signups: SignupsData = {
+    nights: {
+      [night.id]: {
+        p1: { status: 'present', by: 'd1', at: 1 },
+        p3: { status: 'late', note: 'Work', by: 'x', at: 1 },
+      },
+    },
+  };
+  const away: AwayData = {
+    away: {
+      aabcdef12: {
+        pid: 'p2',
+        from: '2026-12-01',
+        to: '2026-12-10',
+        by: 'x',
+        note: 'Trip',
+      },
+    },
+  };
+  it('orders cards by role, then order', () => {
+    expect(sortedPlayers(players).map(([id]) => id)).toEqual([
+      'p2',
+      'p1',
+      'p4',
+      'p3',
+    ]);
+  });
+  it('reads answers, time away and pending', () => {
+    const rows = peopleFor(night, players, signups, away);
+    const by = Object.fromEntries(rows.map((r) => [r.pid, r]));
+    expect(by.p1.status).toBe('present');
+    expect(by.p3).toMatchObject({ status: 'late', note: 'Work' });
+    expect(by.p2).toMatchObject({ status: 'absent', away: true, note: 'Trip' });
+    expect(by.p4.status).toBe('pending');
+  });
+  it('groups and counts', () => {
+    const rows = peopleFor(night, players, signups, away);
+    const groups = groupByStatus(rows);
+    expect(groups.map((g) => g.status)).toEqual([
+      'present',
+      'late',
+      'tentative',
+      'standby',
+      'absent',
+      'pending',
+    ]);
+    expect(groups[4].people.map((p) => p.pid)).toEqual(['p2']);
+    const counts = countStatuses(rows);
+    expect(counts).toMatchObject({
+      present: 1,
+      late: 1,
+      absent: 1,
+      pending: 1,
+      tentative: 0,
+    });
+    expect(countsLine(counts)).toBe(
+      '1 present · 1 late · 1 absent · 1 pending',
+    );
+  });
+  it('an own answer beats time away', () => {
+    const own: SignupsData = {
+      nights: { [night.id]: { p2: { status: 'present', by: 'x', at: 1 } } },
+    };
+    expect(
+      peopleFor(night, players, own, away).find((r) => r.pid === 'p2'),
+    ).toMatchObject({ status: 'present', away: false });
+  });
+});
+
+describe('bulk selection', () => {
+  const nights: Night[] = nightsBetween(
+    config,
+    Date.parse('2026-12-07T00:00:00Z'),
+    Date.parse('2026-12-15T00:00:00Z'),
+  );
+  const now = nights[1].startAt - 1;
+  it('only takes upcoming, uncancelled nights', () => {
+    expect(bulkEligible(nights[0], now)).toBe(false);
+    expect(bulkEligible(nights[1], now)).toBe(true);
+    expect(bulkEligible({ ...nights[1], cancelled: true }, now)).toBe(false);
+    expect(eligibleIds(nights, now)).toEqual(nights.slice(1).map((n) => n.id));
+  });
+  it('toggles and prunes', () => {
+    expect(toggleSelected([], 'a')).toEqual(['a']);
+    expect(toggleSelected(['a', 'b'], 'a')).toEqual(['b']);
+    expect(
+      pruneSelection([nights[0].id, nights[1].id, 'gone'], nights, now),
+    ).toEqual([nights[1].id]);
+  });
+});
+
+describe('bulk ops', () => {
+  it('writes one list per raid week', () => {
+    const nights = nightsBetween(
+      config,
+      Date.parse('2026-12-07T00:00:00Z'),
+      Date.parse('2026-12-15T12:00:00Z'),
+    );
+    const ops = bulkOps(nights, 'p1', 'late', 'd1', '  Work  ', 5);
+    expect(Object.keys(ops)).toEqual(['2026-12-01', '2026-12-08']);
+    expect(
+      ops['2026-12-01'].map((o) => (o as { path: string[] }).path[1]),
+    ).toEqual([nights[0].id]);
+    expect(ops['2026-12-08']).toHaveLength(3);
+    expect(ops['2026-12-01'][0]).toEqual({
+      op: 'set',
+      path: ['nights', nights[0].id, 'p1'],
+      value: { status: 'late', by: 'd1', at: 5, note: 'Work' },
+    });
+  });
+  it('leaves the note out when empty', () => {
+    const nights = nightsBetween(
+      config,
+      Date.parse('2026-12-08T00:00:00Z'),
+      Date.parse('2026-12-09T00:00:00Z'),
+    );
+    const ops = bulkOps(nights, 'p1', 'present', 'd1', ' ', 5);
+    expect(Object.values(ops)[0][0]).toMatchObject({
+      value: { status: 'present' },
+    });
+    expect(
+      'note' in (Object.values(ops)[0][0] as { value: object }).value,
+    ).toBe(false);
+  });
+});
+
+describe('time away', () => {
+  it('checks the dates', () => {
+    expect(awayError('2026-12-01', '2026-12-10')).toBeNull();
+    expect(awayError('2026-12-01', '2026-12-01')).toBeNull();
+    expect(awayError('', '2026-12-10')).toMatch(/Pick/);
+    expect(awayError('2026-12-10', '2026-12-01')).toMatch(/before/);
+  });
+  it('allows exactly 180 days', () => {
+    expect(awayError('2026-01-01', '2026-06-29')).toBeNull(); // day 180
+    expect(awayError('2026-01-01', '2026-06-30')).toMatch(/180/);
+  });
+  const away: AwayData = {
+    away: {
+      amine: { pid: 'p1', from: '2026-12-20', to: '2026-12-22', by: 'd1' },
+      aother: { pid: 'p2', from: '2026-12-10', to: '2026-12-12', by: 'x' },
+      aold: { pid: 'p1', from: '2026-11-01', to: '2026-11-02', by: 'd1' },
+    },
+  };
+  it('lists mine, or everyone for officers, not the past', () => {
+    const mine = awayRows(
+      away,
+      players,
+      { pid: 'p1', calendarEdit: false },
+      '2026-12-05',
+    );
+    expect(mine.map((r) => r.id)).toEqual(['amine']);
+    const all = awayRows(
+      away,
+      players,
+      { pid: 'p1', calendarEdit: true },
+      '2026-12-05',
+    );
+    expect(all.map((r) => [r.id, r.name, r.mine])).toEqual([
+      ['aother', 'Anna', false],
+      ['amine', 'Tanky', true],
+    ]);
+    expect(
+      awayRows(away, players, { pid: null, calendarEdit: false }, '2026-12-05'),
+    ).toEqual([]);
+  });
+});

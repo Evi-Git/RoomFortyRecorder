@@ -1,0 +1,254 @@
+// [RoomFortyRecorder] Calendar tab: the month grid (wave 4). Each raid night
+// is a block with its time, my answer and a tally of the team.
+import React from 'react';
+import { ChevronLeft, ChevronRight, Check } from 'lucide-react';
+import { Button } from '../../components/Button/Button';
+import { cn } from '../../components/utils';
+import { CalendarDay, monthName } from '../../logs/nightCalendar';
+import { timeOfDay } from '../../clock';
+import { difficultyName } from '../../logs/nightCalendar';
+import { Night, ShownStatus } from '../model';
+import { nightLine } from '../format';
+import StatusChip, { STATUS_DOT } from '../StatusChip';
+import { Counts, countsLine, GROUP_ORDER } from './logic';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export type NightInfo = {
+  /** My answer (null: no card). */
+  mine: { status: ShownStatus; away: boolean } | null;
+  counts: Counts;
+};
+
+type Props = {
+  monthKey: string;
+  weeks: CalendarDay[][];
+  byDate: Record<string, Night[]>;
+  tz: string;
+  today: string;
+  now: number;
+  selectedId: string | null;
+  /** Ids picked for a bulk signup; null when not in bulk mode. */
+  picked: readonly string[] | null;
+  isPickable: (night: Night) => boolean;
+  info: (night: Night) => NightInfo;
+  onSelect: (night: Night) => void;
+  onMonth: (delta: -1 | 0 | 1) => void;
+  /** Buttons at the right end of the toolbar. */
+  actions?: React.ReactNode;
+};
+
+const Tally = ({ counts }: { counts: Counts }) => (
+  <span
+    className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+    role="img"
+    aria-label={countsLine(counts) || 'No answers'}
+  >
+    {GROUP_ORDER.filter((s) => counts[s] > 0).map((s) => (
+      <span
+        key={s}
+        className="flex items-center gap-x-0.5 text-[11px] leading-none text-foreground"
+      >
+        <span className={cn('h-1.5 w-1.5 rounded-full', STATUS_DOT[s])} />
+        {counts[s]}
+      </span>
+    ))}
+  </span>
+);
+
+const NightBlock = ({
+  night,
+  tz,
+  now,
+  selected,
+  picked,
+  pickable,
+  info,
+  onSelect,
+}: {
+  night: Night;
+  tz: string;
+  now: number;
+  selected: boolean;
+  picked: boolean | null;
+  pickable: boolean;
+  info: NightInfo;
+  onSelect: () => void;
+}) => {
+  const past = night.endAt < now;
+  const bulk = picked !== null;
+  const label = `${nightLine(night, tz)}${night.cancelled ? ', cancelled' : ''}${
+    info.mine ? `, my answer ${info.mine.status}` : ''
+  }`;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={bulk ? picked : selected}
+      disabled={bulk && !pickable}
+      data-night={night.id}
+      onClick={onSelect}
+      className={cn(
+        'flex w-full flex-col gap-y-1 rounded border px-1.5 py-1 text-left transition-colors',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+        selected && !bulk
+          ? 'border-brand bg-panel-raised'
+          : 'border-panel-line bg-panel-deep hover:bg-panel-raised',
+        bulk && picked && 'border-brand bg-panel-raised',
+        (past || night.cancelled) && 'opacity-60',
+        bulk &&
+          !pickable &&
+          'cursor-not-allowed opacity-40 hover:bg-panel-deep',
+      )}
+    >
+      <span className="flex items-center gap-x-1 whitespace-nowrap text-xs text-foreground-lighter">
+        {bulk && (
+          <span
+            aria-hidden
+            className={cn(
+              'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border',
+              picked
+                ? 'border-brand bg-brand text-walnut'
+                : 'border-panel-line',
+            )}
+          >
+            {picked && <Check size={10} strokeWidth={3} />}
+          </span>
+        )}
+        {timeOfDay(night.startAt)}
+      </span>
+      <span className="truncate text-[11px] leading-tight text-foreground">
+        {night.title || difficultyName(night.difficultyId)}
+      </span>
+      {night.cancelled ? (
+        <span className="text-[11px] text-error-text">Cancelled</span>
+      ) : (
+        info.mine && (
+          <StatusChip
+            status={info.mine.status}
+            suffix={info.mine.away ? 'away' : undefined}
+            className="max-w-full self-start overflow-hidden px-1 py-0.5 text-[11px]"
+          />
+        )
+      )}
+      {!night.cancelled && <Tally counts={info.counts} />}
+    </button>
+  );
+};
+
+const MonthGrid = ({
+  monthKey,
+  weeks,
+  byDate,
+  tz,
+  today,
+  now,
+  selectedId,
+  picked,
+  isPickable,
+  info,
+  onSelect,
+  onMonth,
+  actions,
+}: Props) => (
+  <section aria-label="Month" className="flex min-w-0 flex-col gap-y-2">
+    <div className="flex items-center gap-x-2">
+      <Button
+        variant="outline"
+        size="xs"
+        aria-label="Previous month"
+        onClick={() => onMonth(-1)}
+      >
+        <ChevronLeft size={14} />
+      </Button>
+      <Button
+        variant="outline"
+        size="xs"
+        aria-label="Next month"
+        onClick={() => onMonth(1)}
+      >
+        <ChevronRight size={14} />
+      </Button>
+      <h2
+        className="m-0 min-w-[9rem] font-display text-xl text-foreground-lighter"
+        aria-live="polite"
+      >
+        {monthName(monthKey)}
+      </h2>
+      <Button variant="ghost" size="xs" onClick={() => onMonth(0)}>
+        Today
+      </Button>
+      {actions && <div className="ml-auto">{actions}</div>}
+    </div>
+    <div
+      role="grid"
+      aria-label={`Raid nights, ${monthName(monthKey)}`}
+      className="overflow-hidden rounded-md border border-panel-line bg-panel"
+    >
+      <div role="row" className="grid grid-cols-7 border-b border-panel-line">
+        {WEEKDAYS.map((d) => (
+          <div
+            key={d}
+            role="columnheader"
+            className="px-2 py-1 text-xs text-foreground"
+          >
+            {d}
+          </div>
+        ))}
+      </div>
+      {weeks.map((week) => (
+        <div
+          role="row"
+          key={week[0].date}
+          className="grid grid-cols-7 border-b border-panel-line last:border-b-0"
+        >
+          {week.map((day) => {
+            const nights = byDate[day.date] ?? [];
+            const isToday = day.date === today;
+            return (
+              <div
+                role="gridcell"
+                key={day.date}
+                aria-label={day.date}
+                className={cn(
+                  'flex min-h-[92px] min-w-0 flex-col gap-y-1 border-r border-panel-line p-1 last:border-r-0',
+                  !day.inMonth && 'bg-panel-deep/60',
+                  isToday && 'bg-panel-raised/60',
+                )}
+              >
+                <span
+                  className={cn(
+                    'flex h-5 w-5 items-center justify-center self-end rounded-full text-xs',
+                    isToday
+                      ? 'bg-brand font-semibold text-walnut'
+                      : day.inMonth
+                        ? 'text-foreground-lighter'
+                        : 'text-foreground',
+                  )}
+                  aria-current={isToday ? 'date' : undefined}
+                >
+                  {day.day}
+                </span>
+                {nights.map((night) => (
+                  <NightBlock
+                    key={night.id}
+                    night={night}
+                    tz={tz}
+                    now={now}
+                    selected={night.id === selectedId}
+                    picked={picked ? picked.includes(night.id) : null}
+                    pickable={isPickable(night)}
+                    info={info(night)}
+                    onSelect={() => onSelect(night)}
+                  />
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  </section>
+);
+
+export default MonthGrid;
