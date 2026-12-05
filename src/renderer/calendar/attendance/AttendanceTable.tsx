@@ -242,7 +242,7 @@ const AttendanceTable = ({
               scope="col"
               className={cn(
                 stickyRate,
-                'w-[156px] min-w-[156px] border-b border-r border-panel-line px-2 py-1.5 align-bottom text-xs text-foreground',
+                'w-[190px] min-w-[190px] border-b border-r border-panel-line px-2 py-1.5 align-bottom text-xs text-foreground',
               )}
             >
               Attendance

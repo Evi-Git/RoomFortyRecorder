@@ -162,7 +162,7 @@ const AttendanceTab = () => {
       )}
       <div className="ml-auto flex items-center gap-3">
         <div className="flex items-center gap-2 text-xs text-foreground">
-          <span id="attendance-sort-label">Order by</span>
+          <span>Order by</span>
           <SimpleSelect
             aria-label="Order players by"
             value={sort}

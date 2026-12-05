@@ -70,7 +70,7 @@ export function attendanceFixture(nights, opts = {}) {
     const players = {};
     for (let i = 0; i < 20; i += 1) {
       const r = rand(k, i);
-      const show = SHOWS[i];
+      const show = SHOWS[i] * 0.8;
       if (r < show) {
         players[pid(i)] = {
           result: 'attended',
@@ -78,11 +78,11 @@ export function attendanceFixture(nights, opts = {}) {
           status: rand(k, i + 70) < 0.12 ? 'late' : 'present',
           marked: false,
         };
-      } else if (r < show + 0.06) {
+      } else if (r < show + 0.07) {
         players[pid(i)] = { result: 'benched', pulls: 0, status: rand(k, i + 5) < 0.5 ? 'standby' : 'present', marked: false };
-      } else if (r < show + 0.12) {
+      } else if (r < show + 0.14) {
         players[pid(i)] = { result: 'excused', pulls: 0, status: rand(k, i + 9) < 0.5 ? 'absent' : 'tentative', marked: false };
-      } else if (r < show + 0.2) {
+      } else if (r < show + 0.22) {
         players[pid(i)] = { result: 'noshow', pulls: 0, status: 'present', marked: false };
       } else {
         players[pid(i)] = { result: 'pending', pulls: 0, status: 'pending', marked: false };

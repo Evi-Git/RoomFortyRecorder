@@ -111,7 +111,9 @@ const ScheduleRow = ({
           <span className="text-sm font-medium text-foreground-lighter">
             {heading}
           </span>
-          <Pill>{difficultyLabel(schedule.difficultyId)}</Pill>
+          {heading !== difficultyLabel(schedule.difficultyId) && (
+            <Pill>{difficultyLabel(schedule.difficultyId)}</Pill>
+          )}
           {kind === 'upcoming' && <Pill tone="brand">Upcoming</Pill>}
           {kind === 'current' && schedule.until !== null && (
             <Pill tone="brand">Ends {shortNight(schedule.until)}</Pill>
@@ -357,7 +359,9 @@ const ScheduleTab = () => {
                       <span>{line}</span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-foreground">
-                      <Pill>{difficultyLabel(night.difficultyId)}</Pill>
+                      {night.title !== difficultyLabel(night.difficultyId) && (
+                        <Pill>{difficultyLabel(night.difficultyId)}</Pill>
+                      )}
                       {oneOff && <Pill tone="brand">One-off</Pill>}
                       {night.cancelled && <Pill tone="error">Cancelled</Pill>}
                       {night.cancelled && entry?.note && (

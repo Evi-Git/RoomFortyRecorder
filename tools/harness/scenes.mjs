@@ -4504,7 +4504,6 @@ scenes.push(
       await seedCalendar(t, scheduleScreenOps(now, soon.id));
       await openCalendar(t, 'schedule');
       await t.page.getByRole('button', { name: /^Restore/ }).waitFor();
-      await t.page.getByRole('list', { name: 'Upcoming nights' }).scrollIntoViewIfNeeded();
       await t.settle(300);
     },
   },
@@ -4535,7 +4534,7 @@ scenes.push(
       if (!Object.values(doc.marks ?? {}).some((m) => m.pseed0013 === 'excused')) throw new Error(`mark not saved `);
       await cell.click();
       await t.page.getByRole('dialog').getByRole('button', { name: 'Clear the mark' }).waitFor();
-      await t.settle(300);
+      await t.settle(900);
     },
   },
   {
