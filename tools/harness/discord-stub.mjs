@@ -7,7 +7,9 @@
 //   { "fail": false,
 //     "roles": [{ "id": "1", "name": "Raider" }],
 //     "members": { "<discordId>": ["1"] } }
-// An id not in `members` is not in the guild (404); `fail` answers 500;
+// An id not in `members` is not in the guild (404); the member list
+// (`/members?limit&after`) answers the same people, or 403 with
+// `noMemberList: true` (the bot without the Server Members intent); `fail` answers 500;
 // `hang` never answers (the request ends when its AbortSignal fires, like a
 // real fetch that times out).
 import fs from 'node:fs';
@@ -31,6 +33,18 @@ export const installDiscordStub = (fixturePath) => {
     }
     if (fixture.fail) return reply(500, { message: 'stub failure' });
     if (/\/guilds\/[^/]+\/roles$/.test(url.pathname)) return reply(200, fixture.roles ?? []);
+    if (/\/guilds\/[^/]+\/members$/.test(url.pathname)) {
+      if (fixture.noMemberList) return reply(403, { message: 'Missing Access' });
+      const after = url.searchParams.get('after') || '';
+      const limit = Number(url.searchParams.get('limit')) || 1;
+      // Discord orders by user id (snowflakes: compare by length, then text).
+      const cmp = (a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+      const ids = Object.keys(fixture.members ?? {})
+        .filter((id) => !after || cmp(id, after) > 0)
+        .sort(cmp)
+        .slice(0, limit);
+      return reply(200, ids.map((id) => ({ user: { id }, roles: fixture.members[id] })));
+    }
     const member = /\/guilds\/[^/]+\/members\/([^/]+)$/.exec(url.pathname);
     if (member) {
       const roles = fixture.members?.[decodeURIComponent(member[1])];

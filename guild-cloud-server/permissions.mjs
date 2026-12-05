@@ -505,6 +505,8 @@ export const createPermissions = ({
   storage,
   env = {},
   memberRoleNames,
+  // Before asking about many people at once: one Discord request for all.
+  warmMemberRoles = async () => {},
   guildRoles,
   listMembers,
   signOutMember,
@@ -805,6 +807,7 @@ export const createPermissions = ({
     if (first === 'members' && rest.length === 1 && req.method === 'GET') {
       if (!listMembers) return fail(res, 404, 'Not found');
       const { now, members } = listMembers();
+      await warmMemberRoles(members.map((m) => m.discordId));
       const roles = await mapLimit(members, 8, (m) => memberRoleNames(m.discordId), 8000);
       const rows = members
         .map((m, i) => rowOf(m, Array.isArray(roles[i]) ? roles[i] : null))
