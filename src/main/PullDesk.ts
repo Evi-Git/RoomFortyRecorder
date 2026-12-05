@@ -922,6 +922,14 @@ export default class PullDesk {
     Promise<{ bytes: Uint8Array; type: string } | null>
   >();
 
+  // Confirmed 404 misses (every source answered 404, e.g. missing wclboss-*
+  // portraits) stay cached for 24 h so the renderer's 60 s outage retry doesn't
+  // repeatedly ask the server and CDNs. Transport/5xx/timeout failures are NOT
+  // recorded here.
+  private static readonly ICON_NOT_FOUND_TTL_MS = 24 * 60 * 60 * 1000;
+
+  private iconNotFoundUntil = new Map<string, number>();
+
   /**
    * A spell icon's image bytes: from userData/icons-v2, else the guild
    * server's icon cache (which may serve an HD pack), else Blizzard's or
@@ -931,6 +939,10 @@ export default class PullDesk {
   private iconBytes(rawName: string) {
     const name = rawName.toLowerCase();
     if (!/^[a-z0-9_-]{1,120}$/.test(name)) return Promise.resolve(null);
+    const notFoundUntil = this.iconNotFoundUntil.get(name);
+    if (notFoundUntil !== undefined && Date.now() < notFoundUntil) {
+      return Promise.resolve(null);
+    }
     const known = this.iconFlight.get(name);
     if (known) return known;
     const started = Date.now();
@@ -1012,6 +1024,7 @@ export default class PullDesk {
       }
     };
     const client = CloudClient.getInstance();
+    let allConfirmedNotFound = true;
     const fromServer = async () => {
       if (!client.pullDeskReady()) return null;
       try {
@@ -1023,11 +1036,19 @@ export default class PullDesk {
         );
         const bytes = new Uint8Array(data);
         const ext = kind(bytes);
-        if (!ext) return null;
+        if (!ext) {
+          allConfirmedNotFound = false;
+          return null;
+        }
         await save(bytes, ext);
+        this.iconNotFoundUntil.delete(name);
         return reply(bytes, ext);
-      } catch {
-        return null; // Older server or no such icon.
+      } catch (err) {
+        const status =
+          (err as { response?: { status?: number }; status?: number })?.response
+            ?.status ?? (err as { status?: number })?.status;
+        if (status !== 404) allConfirmedNotFound = false;
+        return null; // Older server, transient outage, or no such icon.
       }
     };
 
@@ -1070,12 +1091,23 @@ export default class PullDesk {
           const ext = kind(bytes);
           if (ext) {
             await save(bytes, ext);
+            this.iconNotFoundUntil.delete(name);
             return reply(bytes, ext);
           }
+          allConfirmedNotFound = false;
+        } else if (response.status !== 404) {
+          allConfirmedNotFound = false;
         }
       } catch {
+        allConfirmedNotFound = false;
         // Next source.
       }
+    }
+    if (allConfirmedNotFound) {
+      this.iconNotFoundUntil.set(
+        name,
+        Date.now() + PullDesk.ICON_NOT_FOUND_TTL_MS,
+      );
     }
     return null;
   }

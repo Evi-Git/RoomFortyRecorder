@@ -1,5 +1,6 @@
 import { EncoderType } from '../../main/types';
 import { StoreBuilder } from '../../renderer/logs/store';
+import { byEncoderType } from '../../renderer/rendererutils';
 
 describe('Wave D polish regressions', () => {
   it('omits stale killing-blow amount when last hit was >= 10s before death (A2#15)', () => {
@@ -36,12 +37,12 @@ describe('Wave D polish regressions', () => {
     expect(recentDeath.amount).toBeGreaterThan(0);
   });
 
-  it('sorts hardware encoders before software encoders with numeric comparator (A5#10)', () => {
+  it('sorts hardware encoders before software encoders with exported byEncoderType (A5#10)', () => {
     const list = [
       { name: 'x264', value: 'obs_x264', type: EncoderType.SOFTWARE },
       { name: 'nvenc', value: 'jim_nvenc', type: EncoderType.HARDWARE },
     ];
-    const sorted = [...list].sort((a, b) => a.type - b.type);
+    const sorted = [...list].sort(byEncoderType);
     expect(sorted.map((e) => e.type)).toEqual([
       EncoderType.HARDWARE,
       EncoderType.SOFTWARE,

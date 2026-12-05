@@ -548,6 +548,11 @@ const mapStringToEncoder = (enc: string): Encoder => {
   return { name, value, type };
 };
 
+const byEncoderType = (
+  a: Pick<Encoder, 'type'>,
+  b: Pick<Encoder, 'type'>,
+): number => a.type - b.type;
+
 const pathSelect = async (): Promise<string> => {
   const ipc = window.electron.ipcRenderer;
   const path = await ipc.invoke('selectPath', []);
@@ -1075,4 +1080,5 @@ export {
   getVideoGroup,
   getVideoGroupIds,
   lockVideos,
+  byEncoderType,
 };

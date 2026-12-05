@@ -23,10 +23,11 @@ let serverInFlight: Promise<void> | null = null;
 // A sign-in state change arrived while /health was already in flight: ask once
 // more when it finishes so reconnect transitions aren't dropped.
 let serverAskAgain = false;
+let lastSignInState: string | null = null;
 
-const refreshServerCheck = () => {
+const refreshServerCheck = (force = false) => {
   if (serverInFlight) {
-    serverAskAgain = true;
+    if (force) serverAskAgain = true;
     return;
   }
   serverInFlight = (
@@ -44,7 +45,7 @@ const refreshServerCheck = () => {
       serverInFlight = null;
       if (serverAskAgain) {
         serverAskAgain = false;
-        refreshServerCheck();
+        refreshServerCheck(false);
       }
     });
 };
@@ -58,7 +59,10 @@ export const useServerCheck = (signInState = ''): ServerCheck => {
 
   React.useEffect(() => {
     serverListeners.add(setCheck);
-    serverTimer ??= setInterval(refreshServerCheck, CHECK_EVERY_MS);
+    serverTimer ??= setInterval(
+      () => refreshServerCheck(false),
+      CHECK_EVERY_MS,
+    );
     return () => {
       serverListeners.delete(setCheck);
       if (serverListeners.size === 0 && serverTimer) {
@@ -69,7 +73,9 @@ export const useServerCheck = (signInState = ''): ServerCheck => {
   }, []);
 
   React.useEffect(() => {
-    refreshServerCheck();
+    const changed = lastSignInState !== null && lastSignInState !== signInState;
+    lastSignInState = signInState;
+    refreshServerCheck(changed);
   }, [signInState]);
 
   return check;
