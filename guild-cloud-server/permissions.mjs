@@ -853,10 +853,12 @@ export const createPermissions = ({
       const body = read.body;
       const discordId = typeof body?.discordId === 'string' ? body.discordId : '';
       if (isOwner(discordId)) return fail(res, 400, "The owner can't be signed out here.");
+      // Their name, for the activity log: readable even after they're removed.
+      const targetName = listMembers?.().members.find((m) => m.discordId === discordId)?.userName ?? '';
       if (!discordId || !(await signOutMember(discordId))) {
         return fail(res, 400, 'Unknown member');
       }
-      audited(req, { action: 'member.signOut', target: discordId });
+      audited(req, { action: 'member.signOut', target: discordId, detail: { targetName } });
       onChange({ kind: 'members', discordId });
       return json(res, 200, {});
     }

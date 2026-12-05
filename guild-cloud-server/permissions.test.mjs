@@ -446,6 +446,9 @@ test('only the owner lists members and signs one out; the list has roles, bucket
   assert.equal(r.status, 200);
   assert.deepEqual(signedOut, ['2']);
   assert.deepEqual(audits.map((a) => [a.action, a.target, a.by]), [['member.signOut', '2', '99999']]);
+  // The name is kept, so the line stays readable after they're removed.
+  assert.equal(typeof audits[0].detail.targetName, 'string');
+  assert.ok(audits[0].detail.targetName.length > 0);
   assert.ok(changes.some((c) => c.kind === 'members'));
 
   r = await call('99999', 'POST', ['sign-out'], { discordId: '777' });

@@ -583,6 +583,9 @@ const permissions = createPermissions({
     if (!sessionsRevoked(discordId, state.knownUsers[discordId])) return 'signed-in';
     // Overrides first: that save can fail, and then nothing has changed.
     await members.clearOverrides(discordId);
+    // They may have signed in again while that was saved: then they stay.
+    if (!Object.hasOwn(state.knownUsers, discordId)) return 'unknown';
+    if (!sessionsRevoked(discordId, state.knownUsers[discordId])) return 'signed-in';
     delete state.knownUsers[discordId];
     await persist();
     hub.closePerson(discordId);

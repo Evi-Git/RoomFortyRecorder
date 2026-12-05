@@ -381,6 +381,10 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
     const removedLog = (await call('GET', `${G}/audit?limit=50`, { who: owner })).body.entries.find((e) => e.action === 'member.remove');
     assert.equal(removedLog.target, CARL);
     assert.equal(removedLog.detail.targetName, 'Carl');
+    const signOutLog = (await call('GET', `${G}/audit?limit=50`, { who: owner })).body.entries.find(
+      (e) => e.action === 'member.signOut' && e.target === CARL,
+    );
+    assert.equal(signOutLog.detail.targetName, 'Carl');
   } finally {
     stop();
   }

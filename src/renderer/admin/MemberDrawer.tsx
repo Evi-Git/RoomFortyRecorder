@@ -419,6 +419,13 @@ export const MemberDrawer = ({
   const [confirm, setConfirm] = React.useState<'signOut' | 'remove' | null>(
     null,
   );
+  // Keep the last kind while the confirmation fades out, so it doesn't
+  // change into the other one on the way.
+  const [lastConfirm, setLastConfirm] = React.useState<'signOut' | 'remove'>(
+    'signOut',
+  );
+  if (confirm && confirm !== lastConfirm) setLastConfirm(confirm);
+  const confirmKind = confirm ?? lastConfirm;
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
   // Keep the last person while the panel slides out.
@@ -574,11 +581,12 @@ export const MemberDrawer = ({
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
       <Dialog
-        open={confirm !== null}
+        // Closes with the panel too (the person left the list meanwhile).
+        open={confirm !== null && member !== null}
         onOpenChange={(open) => !open && !busy && setConfirm(null)}
       >
         <DialogContent>
-          {confirm === 'remove' ? (
+          {confirmKind === 'remove' ? (
             <DialogHeader>
               <DialogTitle>{`Remove ${shown?.userName ?? ''} from the list?`}</DialogTitle>
               <DialogDescription>
@@ -601,14 +609,16 @@ export const MemberDrawer = ({
           )}
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">Cancel</Button>
+              <Button variant="outline" disabled={busy}>
+                Cancel
+              </Button>
             </DialogClose>
             <Button
               variant="destructive"
-              onClick={confirm === 'remove' ? remove : signOut}
+              onClick={confirmKind === 'remove' ? remove : signOut}
               disabled={busy}
             >
-              {confirm === 'remove' ? 'Remove' : 'Sign out'}
+              {confirmKind === 'remove' ? 'Remove' : 'Sign out'}
             </Button>
           </DialogFooter>
         </DialogContent>
