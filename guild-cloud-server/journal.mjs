@@ -13,7 +13,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { toPng } from './icon-pack.mjs';
-import { writeJsonSafe } from './safe-json.mjs';
+import { writeFileAtomic, writeJsonSafe } from './safe-json.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const JOURNAL_TTL = DAY;
@@ -267,12 +267,32 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
     return rawCopy ? journalFromApi(rawCopy) : readJson(`encounter-${id}.json`, null);
   };
 
+  // Keep index.json cached in memory with a serialized write queue so
+  // concurrent boss lookups don't clobber each other's updates.
+  let encounterIndex = null;
+  let encounterIndexLoad = null;
+  let encounterIndexSave = Promise.resolve();
+  const loadEncounterIndex = async () => {
+    if (encounterIndex) return encounterIndex;
+    encounterIndexLoad ??= readJson('index.json', {}).then((loaded) => {
+      encounterIndex = loaded && typeof loaded === 'object' ? loaded : {};
+      return encounterIndex;
+    });
+    return encounterIndexLoad;
+  };
+  const saveEncounterIndex = () => {
+    const snapshot = JSON.stringify(encounterIndex);
+    const save = encounterIndexSave.then(() => writeJsonSafe(path.join(dir, 'index.json'), snapshot));
+    encounterIndexSave = save.catch(() => {});
+    return save;
+  };
+
   /**
    * The journal for a boss. `journalId` (set by an officer) wins; otherwise
    * it's found by the boss's name. Returns null if Blizzard has none.
    */
   const encounter = async ({ name, journalId = null, refresh = false }) => {
-    const index = await readJson('index.json', {});
+    const index = await loadEncounterIndex();
     const key = journalId ? `id:${journalId}` : `name:${norm(name)}`;
     const entry = index[key];
     const fresh = entry && Date.now() - entry.at < (entry.id ? JOURNAL_TTL : NOT_FOUND_TTL);
@@ -283,20 +303,20 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       const id = journalId || (await findEncounterId(name));
       if (!id) {
         index[key] = { id: null, at: Date.now() };
-        await writeJson('index.json', index);
+        await saveEncounterIndex();
         return null;
       }
       const raw = await api(`/data/wow/journal-encounter/${encodeURIComponent(id)}`);
       if (!raw) {
         index[key] = { id: null, at: Date.now() };
-        await writeJson('index.json', index);
+        await saveEncounterIndex();
         return null;
       }
       const journal = journalFromApi(raw);
       await writeJson(`encounter-${journal.journalId}.json`, journal);
       await writeJson(`raw-${journal.journalId}.json`, raw);
       index[key] = { id: journal.journalId, at: Date.now() };
-      await writeJson('index.json', index);
+      await saveEncounterIndex();
       return journal;
     } catch (error) {
       // Keep showing the cached copy if Blizzard is down.
@@ -522,6 +542,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
   // kept for good (a miss is asked again after a day).
   let itemCache = null;
   let itemSave = Promise.resolve();
+  const itemFlight = new Map();
   const ITEM_RETRY_MS = 24 * 60 * 60 * 1000;
   const fetchItem = async (id) => {
     try {
@@ -536,8 +557,16 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
         icon,
       };
     } catch {
-      return { missing: true, checkedAt: Date.now() };
+      // Transient network/429/5xx failure: do not poison the 24 h missing cache.
+      return null;
     }
+  };
+  const fetchItemOnce = (id) => {
+    if (!itemFlight.has(id)) {
+      const job = fetchItem(id).finally(() => itemFlight.delete(id));
+      itemFlight.set(id, job);
+    }
+    return itemFlight.get(id);
   };
   const items = async (itemIds, budget = 30, waitMs = 5000) => {
     const ids = [...new Set(itemIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 400);
@@ -554,17 +583,21 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
     if (todo.length && configured) {
       const batch = todo.slice(0, budget);
       let done = 0;
+      let dirty = false;
       const jobs = (async () => {
         for (let i = 0; i < batch.length; i += 6) {
           // eslint-disable-next-line no-await-in-loop
-          const got = await Promise.all(batch.slice(i, i + 6).map((id) => fetchItem(id).then((v) => [id, v])));
+          const got = await Promise.all(batch.slice(i, i + 6).map((id) => fetchItemOnce(id).then((v) => [id, v])));
           got.forEach(([id, v]) => {
-            itemCache[id] = v;
-            if (!v.missing) out[id] = v;
+            if (v) {
+              itemCache[id] = v;
+              dirty = true;
+              if (!v.missing) out[id] = v;
+            }
             done += 1;
           });
         }
-        itemSave = itemSave.then(() => writeJson('items.json', itemCache)).catch(() => {});
+        if (dirty) itemSave = itemSave.then(() => writeJson('items.json', itemCache)).catch(() => {});
       })();
       let timer;
       await Promise.race([jobs, new Promise((resolve) => (timer = setTimeout(resolve, waitMs)))]);
@@ -694,7 +727,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       if (!png) return null;
       const ext = imageType(png);
       await fsp.mkdir(packCacheDir, { recursive: true });
-      await fsp.writeFile(path.join(packCacheDir, `${name}.${ext}`), png);
+      await writeFileAtomic(path.join(packCacheDir, `${name}.${ext}`), png);
       return { bytes: png, type: ICON_TYPES[ext] };
     } catch {
       return null;
@@ -720,7 +753,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       const ext = imageType(bytes);
       if (!ext || bytes.length > 2 * 1024 * 1024) return null;
       await fsp.mkdir(iconDir, { recursive: true });
-      await fsp.writeFile(path.join(iconDir, `${name}.${ext}`), bytes);
+      await writeFileAtomic(path.join(iconDir, `${name}.${ext}`), bytes);
       return { bytes, type: ICON_TYPES[ext] };
     } catch {
       return null;
@@ -770,18 +803,24 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
   const icon = async (rawName) => {
     const name = String(rawName || '').toLowerCase();
     if (!/^[a-z0-9_-]{1,120}$/.test(name)) return null;
-    const local = (await readPack(name)) || (await readIcon(iconDir, name));
-    if (local) return local;
-    if (Date.now() - (iconMissing.get(name) || 0) < NOT_FOUND_TTL) return null;
+    // Read-only fast path for already-cached files; pack conversion and remote
+    // downloads share iconFlight so concurrent requests don't race writes.
+    const cached = (packDir ? await readIcon(packCacheDir, name) : null) || (await readIcon(iconDir, name));
+    if (cached) return cached;
     if (!iconFlight.has(name)) {
-      iconFlight.set(
-        name,
-        (/^wclboss-\d+$/.test(name) ? downloadBossIcon(name, Number(name.slice(8))) : downloadIcon(name)).then((found) => {
-          iconFlight.delete(name);
-          if (!found) iconMissing.set(name, Date.now());
-          return found;
-        }),
-      );
+      const job = (async () => {
+        const fromPack = await readPack(name);
+        if (fromPack) return fromPack;
+        if (Date.now() - (iconMissing.get(name) || 0) < NOT_FOUND_TTL) return null;
+        const found = /^wclboss-\d+$/.test(name)
+          ? await downloadBossIcon(name, Number(name.slice(8)))
+          : await downloadIcon(name);
+        if (!found) iconMissing.set(name, Date.now());
+        return found;
+      })().finally(() => {
+        iconFlight.delete(name);
+      });
+      iconFlight.set(name, job);
     }
     return iconFlight.get(name);
   };

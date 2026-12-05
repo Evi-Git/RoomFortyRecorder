@@ -69,7 +69,9 @@ export default class AppUpdater {
     autoUpdater.on('update-downloaded', (info) => {
       this.errorsInARow = 0;
       this.setStatus({ state: 'ready', version: info?.version });
-      window.webContents.send('updateAvailable');
+      if (!window.isDestroyed()) {
+        window.webContents.send('updateAvailable');
+      }
     });
 
     autoUpdater.on('error', (err) => this.onError(err));
@@ -94,7 +96,11 @@ export default class AppUpdater {
     this.periodicallyCheckUpdate();
   }
 
+  private installing = false;
+
   private install() {
+    if (this.installing) return;
+    this.installing = true;
     // Show our own "Updating" screen, then hand over to the installer's
     // progress window, which stays up until it reopens the app. (A silent
     // install left nothing on screen while it ran, which looked like a
@@ -102,7 +108,13 @@ export default class AppUpdater {
     if (!this.window.isDestroyed()) {
       this.window.webContents.send('appUpdating', this.pendingVersion ?? null);
     }
-    setTimeout(() => autoUpdater.quitAndInstall(false, true), 1500);
+    setTimeout(() => {
+      try {
+        autoUpdater.quitAndInstall(false, true);
+      } catch (err) {
+        this.onError(err);
+      }
+    }, 1500);
   }
 
   private downloadTimer?: NodeJS.Timeout;
@@ -156,6 +168,7 @@ export default class AppUpdater {
    * same failure: the second one just replaces the first's timer.
    */
   private onError(err: unknown) {
+    this.installing = false;
     const message = AppUpdater.describeError(err);
     console.warn('[AutoUpdater] Failed:', err);
     this.clearRetry();

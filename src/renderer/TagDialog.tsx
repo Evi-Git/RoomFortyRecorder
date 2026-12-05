@@ -104,7 +104,9 @@ export default function TagDialog(props: IProps) {
     clearDebounce();
     const pending = pendingSaveRef.current;
     pendingSaveRef.current = null;
-    if (pending) {
+    if (!pending) return;
+    const group = getVideoGroup(targetVideoId, parentLookupMap);
+    if (group.some((v) => v.uniqueId === pending.video.uniqueId)) {
       saveTag(pending.video, pending.tag);
     }
   };
@@ -116,20 +118,9 @@ export default function TagDialog(props: IProps) {
 
   useEffect(() => {
     if (!open) {
-      const pending = pendingSaveRef.current;
-      if (pending) {
-        const group = getVideoGroup(targetVideoId, parentLookupMap);
-        if (group.some((v) => v.uniqueId === pending.video.uniqueId)) {
-          flushRef.current();
-        } else {
-          pendingSaveRef.current = null;
-          clearDebounce();
-        }
-      } else {
-        clearDebounce();
-      }
+      flushRef.current();
     }
-  }, [open, parentLookupMap, targetVideoId]);
+  }, [open]);
 
   useEffect(() => () => flushRef.current(), []);
 

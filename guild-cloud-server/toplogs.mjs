@@ -554,9 +554,11 @@ export const createTopLogs = ({
     return { ...track, enemy, names: { ...(track.names || {}), ...names } };
   };
 
+  const hasAmountsFor = (track, metric) => hasAmounts(track) && (track.metric || 'dps') === metric;
+
   const fetchTrack = async (code, fight, name, { amounts = false, metric = 'dps' } = {}, client = wcl) => {
     const old = await readTrack(code, fight, name);
-    if (old && (!amounts || (hasAmounts(old) && hasExtras(old)))) return old;
+    if (old && (!amounts || (hasAmountsFor(old, metric) && hasExtras(old)))) return old;
     let track = old;
     if (!track) {
       const head = await client.query(
@@ -616,7 +618,7 @@ export const createTopLogs = ({
       };
       reportAbilities.set(code, report.masterData?.abilities || []);
     }
-    if (amounts && !hasAmounts(track)) {
+    if (amounts && !hasAmountsFor(track, metric)) {
       // One query per actor (the player, then each pet) with the plain
       // sourceID argument. 1.9.96 used a filter expression
       // (`source.id IN (...)`), which came back empty on the real server:
@@ -991,7 +993,12 @@ export const createTopLogs = ({
       } catch {
         return false;
       }
-      return ['track', 'trial', 'names'].some((kind) => jobsByKey.has(`${kind}:${m[1]}:${m[2]}:${who}`));
+      const base = `${m[1]}:${m[2]}:${who}`;
+      return (
+        ['track', 'trial', 'names'].some((kind) => jobsByKey.has(`${kind}:${base}`)) ||
+        jobsByKey.has(`trial:${base}:dps`) ||
+        jobsByKey.has(`trial:${base}:hps`)
+      );
     };
     for (const name of names) {
       if (!TRACK_FILE.test(name) || referenced.has(name)) continue;
@@ -1037,6 +1044,8 @@ export const createTopLogs = ({
     return cleaning;
   };
   let timer = null;
+  let startTickTimer = null;
+  let startHousekeepTimer = null;
   const start = () => {
     if (!enabled || timer) return;
     const tick = async () => {
@@ -1046,9 +1055,11 @@ export const createTopLogs = ({
     };
     timer = setInterval(tick, 30 * 60 * 1000);
     timer.unref?.();
-    setTimeout(tick, 60 * 1000).unref?.();
+    startTickTimer = setTimeout(tick, 60 * 1000);
+    startTickTimer.unref?.();
     // Once at startup, after the server has settled.
-    setTimeout(() => housekeep().catch(() => {}), 3 * 60 * 1000).unref?.();
+    startHousekeepTimer = setTimeout(() => housekeep().catch(() => {}), 3 * 60 * 1000);
+    startHousekeepTimer.unref?.();
   };
 
   // ---- Routes ---------------------------------------------------------------
@@ -1164,6 +1175,7 @@ export const createTopLogs = ({
       const all = await loadRankings();
       const key = setKey(encounterId, difficultyId, spec.specId, region);
       let set = all.sets[key];
+      let gate = null;
       if (!set) {
         // Only this season's bosses (what the daily crawl uses) may start a
         // Warcraft Logs query: a made-up ID would otherwise cost one. A boss
@@ -1181,6 +1193,13 @@ export const createTopLogs = ({
         if (q('retry')) failed.delete(rkey);
         const error = recentlyFailed(rkey);
         if (error) return fail(res, 502, error);
+        if (!jobsByKey.has(rkey)) {
+          gate = await gateFor(req);
+          const turn = gate();
+          if (!turn.ok) {
+            return fail(res, 429, 'Your hourly Top logs limit has been reached. Try again later.');
+          }
+        }
         const job = enqueue(rkey, (c) => fetchRankings(encounterId, difficultyId, spec, region, c), { client: wclNow });
         prioritize([rkey]);
         await raceFor(job, rankingsWaitMs);
@@ -1202,7 +1221,7 @@ export const createTopLogs = ({
       // Fetch missing casts in rank order, the newest page's first. A row
       // nobody has queued yet is a new fetch: it spends the caller's hourly
       // allowance, and past it the row waits (limit 'member') instead.
-      const gate = await gateFor(req);
+      gate ??= await gateFor(req);
       const wanted = [];
       rows = rows.map((r) => {
         if (r.state !== 'queued') return r;
@@ -1269,8 +1288,8 @@ export const createTopLogs = ({
       const metric = q('metric') === 'hps' ? 'hps' : 'dps';
       if (!SAFE_CODE.test(code) || !(fight > 0) || !SAFE_NAME.test(name)) return fail(res, 400, 'Bad trial');
       const have = await readTrack(code, fight, name);
-      if (hasAmounts(have) && hasExtras(have)) return json(res, 200, { state: 'ready', track: have });
-      const key = `trial:${code}:${fight}:${name.toLowerCase()}`;
+      if (hasAmountsFor(have, metric) && hasExtras(have)) return json(res, 200, { state: 'ready', track: have });
+      const key = `trial:${code}:${fight}:${name.toLowerCase()}:${metric}`;
       if (q('retry')) failed.delete(key);
       const error = recentlyFailed(key);
       if (error) return json(res, 200, { state: 'failed', error });
@@ -1283,7 +1302,7 @@ export const createTopLogs = ({
       const job = enqueue(key, (c) => fetchTrack(code, fight, name, { amounts: true, metric }, c), { client: wclNow });
       // Answer within a few seconds either way; the app asks again.
       const track = await raceFor(job, trialWaitMs);
-      if (hasAmounts(track) && hasExtras(track)) return json(res, 200, { state: 'ready', track });
+      if (hasAmountsFor(track, metric) && hasExtras(track)) return json(res, 200, { state: 'ready', track });
       const failedNow = recentlyFailed(key);
       if (failedNow) return json(res, 200, { state: 'failed', error: failedNow });
       const resumesAt = resumesAtOf(key);
@@ -1297,6 +1316,8 @@ export const createTopLogs = ({
   const stop = () => {
     stopped = true;
     clearTimeout(pumpTimer);
+    clearTimeout(startTickTimer);
+    clearTimeout(startHousekeepTimer);
     clearInterval(timer);
     [...jobsByKey.values()].forEach((job) => {
       clearTimeout(job.abandonTimer);

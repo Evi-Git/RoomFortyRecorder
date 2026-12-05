@@ -40,6 +40,7 @@ import { startStallWatch } from 'main/stallTimer';
 import { installAppVersionHeader } from 'main/appVersionHeader';
 import { classifyUpload, StallError } from 'main/uploadFailures';
 import { withRetry } from 'main/pullUploadRetry';
+import { retryOperation } from 'main/fullLogCache';
 import ConfigService from 'config/ConfigService';
 import { app, clipboard, ipcMain, powerMonitor } from 'electron';
 import VideoProcessQueue from 'main/VideoProcessQueue';
@@ -1002,7 +1003,9 @@ export default class CloudClient implements StorageClient {
     // Always run the housekeeper after an upload so that there
     // will be space for the next upload. Don't need to wait for
     // it to finish as the result doesn't impact the client.
-    this.runHousekeeping();
+    this.runHousekeeping().catch((error) =>
+      console.warn('[CloudClient] Housekeeping failed:', String(error)),
+    );
   }
 
   /**
@@ -1162,11 +1165,16 @@ export default class CloudClient implements StorageClient {
 
     console.info('[CloudClient] Bytes to download', bytes, 'for key', key);
 
-    const file = path.join(dir, key);
+    const safeKey = path.basename(key);
+    if (!safeKey || safeKey === '.' || safeKey === '..') {
+      throw new Error(`Invalid video key: ${key}`);
+    }
+
+    const file = path.join(dir, safeKey);
     // Written here and renamed when whole. The name has no ".mp4" so the
     // video scan never picks it up, and a failure can't touch a video that
     // is already on disk under the real name.
-    const partial = path.join(dir, `${path.basename(key, '.mp4')}.part`);
+    const partial = path.join(dir, `${path.basename(safeKey, '.mp4')}.part`);
 
     try {
       await withStallGuard(async (signal, record) => {
@@ -1178,7 +1186,11 @@ export default class CloudClient implements StorageClient {
           signal,
           onDownloadProgress: (event) => {
             record(event.loaded);
-            progressCallback(Math.round((100 * event.loaded) / bytes));
+            if (Number.isFinite(bytes) && bytes > 0) {
+              progressCallback(
+                Math.min(100, Math.round((100 * event.loaded) / bytes)),
+              );
+            }
           },
         });
 
@@ -1186,7 +1198,21 @@ export default class CloudClient implements StorageClient {
         // would hang) and closes the file.
         await pipeline(response.data, fs.createWriteStream(partial));
       });
-      await fs.promises.rename(partial, file);
+      let renameError: unknown;
+      const renamed = await retryOperation(async () => {
+        try {
+          await fs.promises.rename(partial, file);
+        } catch (err) {
+          renameError = err;
+          throw err;
+        }
+      });
+      if (!renamed) {
+        throw (
+          renameError ??
+          new Error(`Failed to move downloaded file into place: ${safeKey}`)
+        );
+      }
     } catch (error) {
       // Never leave half a video behind; only the partial is removed.
       await fs.promises.rm(partial, { force: true }).catch(() => {});

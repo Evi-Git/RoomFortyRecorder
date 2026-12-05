@@ -613,8 +613,13 @@ export default class VideoProcessQueue {
     const client = CloudClient.getInstance();
 
     try {
+      const safeVideoName = path.basename(videoName);
+      if (!safeVideoName || safeVideoName === '.' || safeVideoName === '..') {
+        throw new Error(`Invalid video name: ${videoName}`);
+      }
+
       await client.getAsFile(
-        `${videoName}.mp4`,
+        `${safeVideoName}.mp4`,
         videoSource,
         storageDir,
         progressCallback,
@@ -625,7 +630,7 @@ export default class VideoProcessQueue {
       // the entry from the inProgressDownloads when done, meaning that a repeated
       // attempt to download would fail.
       const metadata = rendererVideoToMetadata({ ...video });
-      const videoPath = path.join(storageDir, `${videoName}.mp4`);
+      const videoPath = path.join(storageDir, `${safeVideoName}.mp4`);
       await writeMetadataFile(videoPath, metadata);
     } catch (error) {
       console.error(
@@ -713,6 +718,17 @@ export default class VideoProcessQueue {
         const item: UploadQueueItem = { path: videoPath };
         this.queueUpload(item);
       }
+    } catch (error) {
+      console.error(
+        '[VideoProcessQueue] Error creating kill video:',
+        String(error),
+      );
+      send(
+        'cloudActionFailed',
+        `Couldn't create that kill video. ${friendlyError(
+          error instanceof Error ? error.message : '',
+        )}`,
+      );
     } finally {
       done();
     }
@@ -901,7 +917,7 @@ export default class VideoProcessQueue {
   private async downloadQueueEmpty() {
     console.info('[VideoProcessQueue] Download processing queue empty');
     const sizeMonitor = new DiskSizeMonitor();
-    sizeMonitor.run();
+    await sizeMonitor.run();
     const usage = await sizeMonitor.usage();
 
     const status: DiskStatus = {

@@ -333,5 +333,10 @@ export const createWatcher = ({ storage, readBody, json, fail, memberRoleNames, 
     return fail(res, 404, 'Unknown watcher route');
   };
 
-  return { handle, crawl, status };
+  const close = () => {
+    clearInterval(timer);
+    wcl.stop();
+  };
+
+  return { handle, crawl, status, close };
 };

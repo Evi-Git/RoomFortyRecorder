@@ -159,3 +159,101 @@ test('a new crawl held open is not touched when an older request answers late', 
   assert.equal(await second, true);
   assert.equal((await readResults()).points.queries, 2);
 });
+
+test('report cache stores all boss fights so adding a boss later finds its pulls without losing them', async (t) => {
+  const storage = await fs.mkdtemp(path.join(os.tmpdir(), 'rf-recruit-cache-'));
+  const rioServer = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        raidRankings: [
+          {
+            rank: 100,
+            regionRank: 40,
+            guild: { name: 'Alpha', realm: { name: 'Illidan', slug: 'illidan' }, region: { slug: 'us' }, path: '/g/alpha' },
+            encountersDefeated: [],
+            encountersPulled: [],
+          },
+        ],
+      }),
+    );
+  });
+  await new Promise((r) => rioServer.listen(0, '127.0.0.1', r));
+  const rioUrl = `http://127.0.0.1:${rioServer.address().port}`;
+  t.after(async () => {
+    await new Promise((r) => { rioServer.closeAllConnections?.(); rioServer.close(r); });
+    await fs.rm(storage, { recursive: true, force: true });
+  });
+
+  let reportFightQueries = 0;
+  const oldEnd = Date.now() - 3 * 24 * 60 * 60 * 1000;
+  const wcl = {
+    configured: true,
+    usage: { queries: 0, spentByUs: 0, limitPerHour: null, spentThisHour: 0, resetIn: 0 },
+    resume() {},
+    stop() {},
+    async query(text) {
+      if (text.includes('worldData')) {
+        return {
+          worldData: {
+            zones: [{ id: 1, name: 'The Venomous Abyss', encounters: [{ id: 11, name: 'Boss One' }, { id: 12, name: 'Boss Two' }] }],
+          },
+        };
+      }
+      if (text.includes('guildData')) return { guildData: { guild: { id: 77, name: 'Alpha' } } };
+      if (text.includes('reports(')) {
+        return {
+          reportData: {
+            reports: {
+              has_more_pages: false,
+              data: [{ code: 'REP001', startTime: oldEnd - 3600000, endTime: oldEnd, zone: { id: 1, name: 'The Venomous Abyss' } }],
+            },
+          },
+        };
+      }
+      if (text.includes('fights(difficulty:')) {
+        reportFightQueries += 1;
+        return {
+          reportData: {
+            report: {
+              startTime: oldEnd - 3600000,
+              fights: [
+                { id: 1, encounterID: 11, startTime: 0, endTime: 180000, kill: false, friendlyPlayers: [1] },
+                { id: 2, encounterID: 12, startTime: 200000, endTime: 380000, kill: false, friendlyPlayers: [1] },
+              ],
+            },
+          },
+        };
+      }
+      if (text.includes('masterData')) {
+        return { reportData: { report: { masterData: { actors: [{ id: 1, name: 'Tester', server: 'Illidan', subType: 'Mage' }], abilities: [] } } } };
+      }
+      if (text.includes('table(')) return { reportData: { report: { table: { data: { playerDetails: { dps: [{ id: 1, specs: [{ spec: 'Fire', count: 1 }] }] } } } } } };
+      return { reportData: { report: { events: { data: [], nextPageTimestamp: null } } } };
+    },
+  };
+
+  const crawler = createRecruitCrawler({ storage, wcl, rioBaseUrl: rioUrl, log: () => {} });
+  // First crawl only asks for Boss One.
+  await crawler.saveSettings({
+    zoneName: 'The Venomous Abyss',
+    difficulty: 5,
+    minRank: 1,
+    maxRank: 200,
+    bosses: [{ name: 'Boss One', rioSlug: 'boss-one', mechanics: [] }],
+  });
+  assert.equal(await crawler.run(), true);
+  assert.equal(reportFightQueries, 1);
+  assert.equal((await crawler.results()).guilds[0].bosses['Boss One'].pulls, 1);
+
+  // Second crawl adds Boss Two: cached final report must still hold Boss Two's fight without re-querying WCL.
+  await crawler.saveSettings({
+    bosses: [
+      { name: 'Boss One', rioSlug: 'boss-one', mechanics: [] },
+      { name: 'Boss Two', rioSlug: 'boss-two', mechanics: [] },
+    ],
+  });
+  assert.equal(await crawler.run(), true);
+  assert.equal(reportFightQueries, 1, 'reused cached final report with all boss fights');
+  assert.equal((await crawler.results()).guilds[0].bosses['Boss Two'].pulls, 1);
+});

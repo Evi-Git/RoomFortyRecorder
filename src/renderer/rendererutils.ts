@@ -649,7 +649,7 @@ const getKeyModifiersString = (keyevent: PTTKeyPressEvent) => {
   return modifiers.join(',');
 };
 
-const getNextKeyOrMouseEvent = async (): Promise<PTTKeyPressEvent> => {
+const getNextKeyOrMouseEvent = async (): Promise<PTTKeyPressEvent | null> => {
   const ipc = window.electron.ipcRenderer;
   return ipc.invoke('getNextKeyPress', []);
 };
