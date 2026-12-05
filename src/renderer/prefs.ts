@@ -302,6 +302,11 @@ export const PREF = {
     'local',
     'Calendar: last tab (calendar, attendance, schedule).',
   ),
+  calendarMonth: def(
+    'rf-calendar-month',
+    'session',
+    'Calendar tab: the month shown (yyyy-mm-01), this window only.',
+  ),
   // Wave 3: roster (roster/*)
   rosterTab: def(
     'rf-roster-tab',
