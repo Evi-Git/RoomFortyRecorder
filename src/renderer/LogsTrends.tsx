@@ -4,6 +4,7 @@ import { shortNight } from 'renderer/clock';
 import { compact, formatDurationRounded } from './format';
 import { nightHeading, nightKind } from './trendsLabel';
 import { SimpleSelect } from './components/Select/SimpleSelect';
+import { ErrorState, LoadingState } from './components/States/States';
 
 /**
  * [RoomFortyRecorder] Logs → Trends: the raid's and each raider's DPS, HPS,
@@ -241,16 +242,21 @@ export const LogsTrends = () => {
   const [data, setData] = React.useState<Trends | null>(null);
   const [loadedBoss, setLoadedBoss] = React.useState('');
   const [error, setError] = React.useState('');
+  const [nightsTick, setNightsTick] = React.useState(0);
+  const [trendsTick, setTrendsTick] = React.useState(0);
   const [lines, setLines] = React.useState<string[]>([]);
 
   React.useEffect(() => {
+    let cancelled = false;
     call<{ nights: { night: string; bosses: BossOption[] }[] }>({
       action: 'nights',
     }).then((response) => {
+      if (cancelled) return;
       if (!response.ok) {
         setError(response.error);
         return;
       }
+      setError('');
       const seen = new Map<string, BossOption>();
       response.data.nights.forEach((n) =>
         n.bosses.forEach((b) => {
@@ -271,7 +277,10 @@ export const LogsTrends = () => {
           (list[0] ? `${list[0].encounterId}:${list[0].difficultyId}` : ''),
       );
     });
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [nightsTick]);
 
   React.useEffect(() => {
     if (!boss) return undefined;
@@ -293,11 +302,21 @@ export const LogsTrends = () => {
     return () => {
       cancelled = true;
     };
-  }, [boss]);
+  }, [boss, trendsTick]);
 
-  if (error && !bosses)
-    return <p className="text-sm text-error-text">{error}</p>;
-  if (!bosses) return <p className="text-sm text-foreground">Loading…</p>;
+  if (error && !bosses) {
+    return (
+      <ErrorState
+        what="Couldn't load trends"
+        error={error}
+        onRetry={() => {
+          setError('');
+          setNightsTick((t) => t + 1);
+        }}
+      />
+    );
+  }
+  if (!bosses) return <LoadingState label="Loading trends…" />;
 
   const meta = KINDS.find((k) => k.key === kind)!;
   const nights = data?.nights.map((n) => n.night) ?? [];
@@ -380,10 +399,19 @@ export const LogsTrends = () => {
         </div>
       </div>
 
-      {loadedBoss !== boss && (
-        <p className="text-sm text-foreground">Loading…</p>
+      {loadedBoss !== boss && <LoadingState label="Loading trends…" />}
+      {loadedBoss === boss && error && (
+        <ErrorState
+          what="Couldn't load trends"
+          error={error}
+          onRetry={() => {
+            setError('');
+            setLoadedBoss('');
+            setTrendsTick((t) => t + 1);
+          }}
+        />
       )}
-      {loadedBoss === boss && (!data || !nights.length) && (
+      {loadedBoss === boss && !error && (!data || !nights.length) && (
         <p className="text-sm text-foreground">
           No meters for this boss yet. They come from the app (1.9.30 or newer).
         </p>

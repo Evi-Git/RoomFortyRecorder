@@ -119,23 +119,31 @@ const useItems = (ids: number[]) => {
     if (!want.length) return undefined;
     let cancelled = false;
     let tries = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const ask = async () => {
-      const response = (await ipc.invoke('pullDesk', [
-        { action: 'journalItems', ids: want.filter((id) => !items.has(id)) },
-      ])) as Response<{ items: Record<string, ItemInfo>; pending: number }>;
-      if (cancelled) return;
-      if (response.ok) {
-        Object.entries(response.data.items).forEach(([id, info]) =>
-          items.set(Number(id), info),
-        );
-        bump();
-        tries += 1;
-        if (response.data.pending > 0 && tries < 6) setTimeout(ask, 3000);
+      try {
+        const response = (await ipc.invoke('pullDesk', [
+          { action: 'journalItems', ids: want.filter((id) => !items.has(id)) },
+        ])) as Response<{ items: Record<string, ItemInfo>; pending: number }>;
+        if (cancelled) return;
+        if (response.ok) {
+          Object.entries(response.data.items).forEach(([id, info]) =>
+            items.set(Number(id), info),
+          );
+          bump();
+          tries += 1;
+          if (response.data.pending > 0 && tries < 6) {
+            retryTimer = setTimeout(ask, 3000);
+          }
+        }
+      } catch {
+        // Transient IPC failure: leave uncached.
       }
     };
     ask();
     return () => {
       cancelled = true;
+      if (retryTimer !== null) clearTimeout(retryTimer);
     };
   }, [key]);
   return items;

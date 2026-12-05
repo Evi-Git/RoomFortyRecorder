@@ -19,6 +19,7 @@ import { sidebarLabels } from 'renderer/sidebarLabels';
 import { usePermissions } from 'renderer/usePermissions';
 import { serverLine } from 'renderer/sidebarStatus';
 import type { ServerCheck } from 'renderer/serverVersion';
+import { usePreviewOverlay } from 'renderer/usePreviewOverlay';
 
 /**
  * [RoomFortyRecorder] How the sign-in reads on the sidebar's second line:
@@ -89,6 +90,7 @@ const CloudStatus = ({
 }: StatusProps) => {
   const { cloudStatus, language } = appState;
   const perms = usePermissions();
+  const setOverlayOpen = usePreviewOverlay(setPreviewEnabled);
 
   const [cloudState, setCloudState] = useState<CloudState>({
     uploadProgress: 0,
@@ -98,39 +100,35 @@ const CloudStatus = ({
   });
 
   useEffect(() => {
-    ipc.on('updateUploadProgress', (progress) => {
-      setCloudState((prevState) => ({
-        ...prevState,
-        uploadProgress: progress as number,
-      }));
-    });
-
-    ipc.on('updateDownloadProgress', (progress) => {
-      setCloudState((prevState) => ({
-        ...prevState,
-        downloadProgress: progress as number,
-      }));
-    });
-
-    ipc.on('updateDownloadQueueLength', (queued) => {
-      setCloudState((prevState) => ({
-        ...prevState,
-        queuedDownloads: queued as number,
-      }));
-    });
-
-    ipc.on('updateUploadQueueLength', (queued) => {
-      setCloudState((prevState) => ({
-        ...prevState,
-        queuedUploads: queued as number,
-      }));
-    });
+    const unsubs = [
+      ipc.on('updateUploadProgress', (progress) => {
+        setCloudState((prevState) => ({
+          ...prevState,
+          uploadProgress: progress as number,
+        }));
+      }),
+      ipc.on('updateDownloadProgress', (progress) => {
+        setCloudState((prevState) => ({
+          ...prevState,
+          downloadProgress: progress as number,
+        }));
+      }),
+      ipc.on('updateDownloadQueueLength', (queued) => {
+        setCloudState((prevState) => ({
+          ...prevState,
+          queuedDownloads: queued as number,
+        }));
+      }),
+      ipc.on('updateUploadQueueLength', (queued) => {
+        setCloudState((prevState) => ({
+          ...prevState,
+          queuedUploads: queued as number,
+        }));
+      }),
+    ];
 
     return () => {
-      ipc.removeAllListeners('updateUploadProgress');
-      ipc.removeAllListeners('updateDownloadProgress');
-      ipc.removeAllListeners('updateDownloadQueueLength');
-      ipc.removeAllListeners('updateUploadQueueLength');
+      unsubs.forEach((off) => off?.());
     };
   }, []);
 
@@ -384,10 +382,7 @@ const CloudStatus = ({
   };
 
   return (
-    <HoverCard
-      openDelay={300}
-      onOpenChange={(open) => setPreviewEnabled(!open)}
-    >
+    <HoverCard openDelay={300} onOpenChange={setOverlayOpen}>
       <HoverCardTrigger>
         {/* [RoomFortyRecorder] Line 2 of the status card: guild server + sign-in. */}
         <RowTag

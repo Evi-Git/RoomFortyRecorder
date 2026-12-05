@@ -38,6 +38,7 @@ import {
 import TextBanner from './components/TextBanner/TextBanner';
 import { Phrase } from 'localisation/phrases';
 import { Button } from './components/Button/Button';
+import { usePreviewOverlay } from './usePreviewOverlay';
 
 const ipc = window.electron.ipcRenderer;
 
@@ -67,6 +68,9 @@ const VideoBaseControls: FC<IProps> = (props: IProps) => {
     props;
   const { language } = appState;
   const sid = useScopedIds();
+  const setResolutionOverlayOpen = usePreviewOverlay(setPreviewEnabled);
+  const setQualityOverlayOpen = usePreviewOverlay(setPreviewEnabled);
+  const setEncoderOverlayOpen = usePreviewOverlay(setPreviewEnabled);
   const initialRender = useRef(true);
   const highRes = isHighRes(config.obsOutputResolution);
   const [encoders, setEncoders] = useState<Encoder[]>([]);
@@ -169,7 +173,7 @@ const VideoBaseControls: FC<IProps> = (props: IProps) => {
         <Select
           value={config.obsOutputResolution}
           onValueChange={setCanvasResolution}
-          onOpenChange={(open) => setPreviewEnabled(!open)}
+          onOpenChange={setResolutionOverlayOpen}
           disabled={isComponentDisabled()}
         >
           <SelectTrigger
@@ -268,7 +272,7 @@ const VideoBaseControls: FC<IProps> = (props: IProps) => {
         <Select
           value={config.obsQuality}
           onValueChange={setQuality}
-          onOpenChange={(open) => setPreviewEnabled(!open)}
+          onOpenChange={setQualityOverlayOpen}
           disabled={isComponentDisabled()}
         >
           <SelectTrigger
@@ -354,7 +358,7 @@ const VideoBaseControls: FC<IProps> = (props: IProps) => {
         <Select
           value={config.obsRecEncoder}
           onValueChange={setEncoder}
-          onOpenChange={(open) => setPreviewEnabled(!open)}
+          onOpenChange={setEncoderOverlayOpen}
           disabled={isComponentDisabled()}
         >
           <SelectTrigger

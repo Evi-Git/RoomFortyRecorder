@@ -62,6 +62,15 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
 
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const timelineWrapperRef = useRef<HTMLDivElement>(null);
+  const activeDragCleanupRef = useRef<Set<() => void>>(new Set());
+
+  useEffect(() => {
+    const cleanups = activeDragCleanupRef.current;
+    return () => {
+      [...cleanups].forEach((fn) => fn());
+      cleanups.clear();
+    };
+  }, []);
 
   const canRemove = segments.length > 2;
 
@@ -299,12 +308,18 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
       });
     };
 
-    const handleMouseUp = () => {
+    const cleanupResize = () => {
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
       resizeRef.current = null;
+      activeDragCleanupRef.current.delete(cleanupResize);
     };
 
+    const handleMouseUp = () => {
+      cleanupResize();
+    };
+
+    activeDragCleanupRef.current.add(cleanupResize);
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
   };
@@ -332,11 +347,17 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
         updatePlayheadFromMouse(me.clientX);
       };
 
-      const handleUp = () => {
+      const cleanupPlayhead = () => {
         document.removeEventListener('mousemove', handleMove);
         document.removeEventListener('mouseup', handleUp);
+        activeDragCleanupRef.current.delete(cleanupPlayhead);
       };
 
+      const handleUp = () => {
+        cleanupPlayhead();
+      };
+
+      activeDragCleanupRef.current.add(cleanupPlayhead);
       document.addEventListener('mousemove', handleMove);
       document.addEventListener('mouseup', handleUp);
     },

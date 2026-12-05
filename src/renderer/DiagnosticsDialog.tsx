@@ -13,6 +13,7 @@ import { ClipboardCopy, ExternalLink, FileText, Package } from 'lucide-react';
 import Spinner from './components/Spinner/Spinner';
 import { Phrase } from 'localisation/phrases';
 import { getLocalePhrase } from 'localisation/translations';
+import { usePreviewOverlay } from './usePreviewOverlay';
 
 type IProps = {
   children: ReactNode;
@@ -28,8 +29,10 @@ const DiagnosticsDialog = (props: IProps) => {
   const [open, setOpen] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [bundlePath, setBundlePath] = useState('');
+  const [bundleError, setBundleError] = useState('');
   const [logDir, setLogDir] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
+  const setOverlayOpen = usePreviewOverlay(setPreviewEnabled);
 
   const loadLogDir = async () => {
     try {
@@ -68,6 +71,7 @@ const DiagnosticsDialog = (props: IProps) => {
   const openLogPath = () => {
     ipc.sendMessage('logPath', ['open']);
     setOpen(false);
+    setOverlayOpen(false);
   };
 
   const renderOpenLogFolder = () => {
@@ -87,13 +91,18 @@ const DiagnosticsDialog = (props: IProps) => {
 
   const createDiagsBundle = async () => {
     setZipping(true);
+    setBundleError('');
 
     try {
       const bundlePath = await ipc.createDiagsBundle();
       setBundlePath(bundlePath);
     } catch (error) {
       console.error('Failed to create diagnostics bundle:', error);
-      throw error;
+      setBundleError(
+        error instanceof Error
+          ? error.message
+          : 'Could not create the diagnostics bundle.',
+      );
     } finally {
       setZipping(false);
     }
@@ -102,6 +111,7 @@ const DiagnosticsDialog = (props: IProps) => {
   const openBundleLocation = () => {
     ipc.openSystemExplorer(bundlePath);
     setOpen(false);
+    setOverlayOpen(false);
   };
 
   const renderCreateDiagsBundle = () => {
@@ -145,12 +155,13 @@ const DiagnosticsDialog = (props: IProps) => {
   return (
     <Dialog
       open={open}
-      onOpenChange={(open) => {
-        setOpen(open);
-        setPreviewEnabled(!open);
-        if (open) {
+      onOpenChange={(next) => {
+        setOpen(next);
+        setOverlayOpen(next);
+        if (next) {
           setZipping(false);
           setBundlePath('');
+          setBundleError('');
           setCopyStatus('');
           void loadLogDir();
         }
@@ -172,6 +183,11 @@ const DiagnosticsDialog = (props: IProps) => {
           {renderOpenLogFolder()}
           {bundlePath ? renderOpenBundleLocation() : renderCreateDiagsBundle()}
         </div>
+        {bundleError && (
+          <p role="alert" className="m-0 text-center text-xs text-error-text">
+            {bundleError}
+          </p>
+        )}
 
         <div className="flex flex-col items-center gap-2 w-full">
           <Button

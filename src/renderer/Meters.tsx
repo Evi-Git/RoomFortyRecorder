@@ -1875,6 +1875,11 @@ const LogsPane = ({
                   )
                 }
               />
+            ) : pull?.source === 'wcl' && comparing.length < 2 ? (
+              <p className="text-sm text-foreground">
+                This pull was imported from Warcraft Logs, so there&apos;s no
+                combat log here.
+              </p>
             ) : (
               <p className="text-sm text-foreground">No pulls.</p>
             )}

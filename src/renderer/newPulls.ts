@@ -18,15 +18,33 @@ export const countNew = (pulls: Summary[], seenAt: number) =>
 
 const readSeen = () => Number(local.getString(PREF.dashboardSeen, '')) || 0;
 
-// If it can't be saved the pulls are counted again next time.
+let seenCache: number | null = null;
+const seenListeners = new Set<() => void>();
+
+const subscribeSeen = (cb: () => void) => {
+  seenListeners.add(cb);
+  return () => {
+    seenListeners.delete(cb);
+  };
+};
+
+const getSeenSnapshot = () => {
+  if (seenCache === null) seenCache = readSeen();
+  return seenCache;
+};
+
 const markSeen = () => {
-  local.setString(PREF.dashboardSeen, String(Date.now()));
+  const now = Date.now();
+  seenCache = now;
+  local.setString(PREF.dashboardSeen, String(now));
+  seenListeners.forEach((cb) => cb());
 };
 
 /** How many new pulls; `onDashboard` marks them seen. */
 export const useNewPulls = (enabled: boolean, onDashboard: boolean) => {
   // Tonight's pulls from the last check; counted against the last visit.
   const [pulls, setPulls] = React.useState<Summary[]>([]);
+  const seenAt = React.useSyncExternalStore(subscribeSeen, getSeenSnapshot);
   const onDashboardRef = React.useRef(onDashboard);
 
   React.useEffect(() => {
@@ -60,7 +78,7 @@ export const useNewPulls = (enabled: boolean, onDashboard: boolean) => {
         .catch(() => {});
     };
     // The first visit counts from now, not from the beginning of time.
-    if (!readSeen()) markSeen();
+    if (!getSeenSnapshot()) markSeen();
     check();
     const timer = setInterval(check, CHECK_EVERY_MS);
     const unsubscribe = ipc.on('pullDeskUpdated', check);
@@ -71,6 +89,7 @@ export const useNewPulls = (enabled: boolean, onDashboard: boolean) => {
     };
   }, [enabled]);
 
-  // On the Dashboard everything is seen.
-  return onDashboard ? 0 : countNew(pulls, readSeen());
+  // Disabled or on the Dashboard: nothing unread.
+  if (!enabled || onDashboard) return 0;
+  return countNew(pulls, seenAt);
 };

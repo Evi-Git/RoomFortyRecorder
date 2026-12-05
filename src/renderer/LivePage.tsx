@@ -15,6 +15,7 @@ import { PageHeader } from './components/PageHeader/PageHeader';
 import { EmptyState } from './components/States/States';
 import { settingsButtonClass } from './components/SettingsCard/SettingsCard';
 import { coachCall, Flag, FlagBar } from './Coaching';
+import { isPaletteOpen } from './nav/paletteOpen';
 
 /**
  * [RoomFortyRecorder] Live page: watch a raider's live POV inside the app.
@@ -350,11 +351,18 @@ const LivePage: React.FC = () => {
   // Stats: resolution, fps, bitrate and the receive buffer.
   React.useEffect(() => {
     if (status !== 'playing') return undefined;
+    let cancelled = false;
 
     const timer = setInterval(async () => {
       const pc = pcRef.current;
       if (!pc) return;
-      const report = await pc.getStats();
+      let report: RTCStatsReport;
+      try {
+        report = await pc.getStats();
+      } catch {
+        return;
+      }
+      if (cancelled) return;
 
       report.forEach((entry) => {
         if (entry.type !== 'inbound-rtp' || entry.kind !== 'video') return;
@@ -390,7 +398,10 @@ const LivePage: React.FC = () => {
       });
     }, 1000);
 
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [status]);
 
   const toggleFullscreen = React.useCallback(() => {
@@ -404,11 +415,28 @@ const LivePage: React.FC = () => {
   // Keys: 1-9 watch, Esc stop, F fullscreen, M mute, B flag.
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (isPaletteOpen()) return;
+      if (
+        Array.from(
+          document.querySelectorAll('[role="dialog"], [aria-modal="true"]'),
+        ).some((el) => el.getClientRects().length > 0)
+      )
+        return;
       const target = event.target as HTMLElement | null;
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (
+        target &&
+        (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) ||
+          target.isContentEditable)
+      )
+        return;
       if (event.ctrlKey || event.altKey || event.metaKey) return;
 
+      const canUseLive = Boolean(
+        listRef.current?.signedIn && listRef.current?.allowed,
+      );
+
       if (/^[1-9]$/.test(event.key)) {
+        if (!canUseLive) return;
         const stream = listRef.current?.streams[Number(event.key) - 1];
         if (stream) watch(stream.name);
       } else if (event.key === 'Escape' && !document.fullscreenElement) {
@@ -418,7 +446,7 @@ const LivePage: React.FC = () => {
       } else if (event.key === 'm' || event.key === 'M') {
         setMuted((m) => !m);
       } else if (event.key === 'b' || event.key === 'B') {
-        flagMoment();
+        if (canUseLive) flagMoment();
       }
     };
 
@@ -532,6 +560,7 @@ const LivePage: React.FC = () => {
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={Boolean(gate)}
                 onClick={flagMoment}
                 title="Flag this moment (B)"
                 className={`gap-x-1 ${settingsButtonClass}`}

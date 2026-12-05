@@ -46,6 +46,9 @@ const ManualSettings = (props: IProps) => {
   );
 
   useEffect(() => {
+    if (!manualHotKeyFieldFocused) return undefined;
+    let cancelled = false;
+
     const setManualKeyConfig = (event: PTTKeyPressEvent) => {
       setConfig((prevState) => {
         return {
@@ -57,25 +60,32 @@ const ManualSettings = (props: IProps) => {
     };
 
     const listenNextKeyPress = async () => {
-      if (manualHotKeyFieldFocused) {
+      try {
         let keyPressEvent = await getNextKeyOrMouseEvent();
 
         while (
-          keyPressEvent.type === PTTEventType.EVENT_MOUSE_PRESSED ||
-          keyPressEvent.type === PTTEventType.EVENT_MOUSE_RELEASED
+          !cancelled &&
+          (keyPressEvent.type === PTTEventType.EVENT_MOUSE_PRESSED ||
+            keyPressEvent.type === PTTEventType.EVENT_MOUSE_RELEASED)
         ) {
           // Don't accept mouse events
           keyPressEvent = await getNextKeyOrMouseEvent();
         }
 
+        if (cancelled) return;
         setManualHotKeyFieldFocused(false);
         setManualHotKey(keyPressEvent);
         setManualKeyConfig(keyPressEvent);
         manualHotKeyInputRef.current?.blur();
+      } catch {
+        // Capture cancelled or failed.
       }
     };
 
     listenNextKeyPress();
+    return () => {
+      cancelled = true;
+    };
   }, [manualHotKeyFieldFocused, setConfig]);
 
   useEffect(() => {

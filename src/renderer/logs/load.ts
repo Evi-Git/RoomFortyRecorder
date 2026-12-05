@@ -138,6 +138,7 @@ export type LoadState = {
 export const usePullStores = (metas: PullMeta[]): LoadState => {
   const key = metas.map((m) => m.id).join(',');
   const [attempt, setAttempt] = React.useState(0);
+  const loadKey = `${key}#${attempt}`;
   const retry = React.useCallback(() => setAttempt((n) => n + 1), []);
   const [state, setState] = React.useState<
     Omit<LoadState, 'retry'> & { key: string }
@@ -161,17 +162,17 @@ export const usePullStores = (metas: PullMeta[]): LoadState => {
           results[i] = await loadPull(meta, (f) => {
             if (!cancelled)
               setState((s) => ({
-                ...(s.key === key
+                ...(s.key === loadKey
                   ? s
                   : {
-                      key,
+                      key: loadKey,
                       stores: [],
                       errors: {},
                       progress: {},
                       loading: true,
                     }),
                 progress: {
-                  ...(s.key === key ? s.progress : {}),
+                  ...(s.key === loadKey ? s.progress : {}),
                   [meta.id]: f,
                 },
               }));
@@ -183,7 +184,7 @@ export const usePullStores = (metas: PullMeta[]): LoadState => {
       }
       if (cancelled) return;
       setState({
-        key,
+        key: loadKey,
         stores: results.filter((s): s is PullStore => s !== null),
         progress: {},
         errors,
@@ -193,12 +194,12 @@ export const usePullStores = (metas: PullMeta[]): LoadState => {
     return () => {
       cancelled = true;
     };
-    // `key` stands for the list of pulls.
+    // `key` stands for the list of pulls; `attempt` triggers a fresh retry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, attempt]);
+  }, [loadKey]);
   if (!metas.length)
     return { stores: [], progress: {}, errors: {}, loading: false, retry };
-  if (state.key !== key)
+  if (state.key !== loadKey)
     return { stores: [], progress: {}, errors: {}, loading: true, retry };
   return { ...state, retry };
 };

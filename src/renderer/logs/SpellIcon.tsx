@@ -20,6 +20,7 @@ type Response<T> = { ok: true; data: T } | { ok: false; error: string };
 const ipc = window.electron.ipcRenderer;
 const known = new Map<number, SpellInfo | null>();
 const wanted = new Set<number>();
+const failed = new Set<number>();
 const tries = new Map<number, number>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -118,6 +119,7 @@ const flush = async () => {
         const info = response.data.spells[id];
         if (info) {
           known.set(id, info);
+          failed.delete(id);
           if (info.icon && !icons.has(id)) icons.set(id, info.icon);
           wanted.delete(id);
         }
@@ -131,13 +133,17 @@ const flush = async () => {
           tries.set(id, n);
           if (n >= 4) {
             if (!known.get(id)) known.set(id, null);
+            failed.delete(id);
             wanted.delete(id);
           }
         });
       }
     }
   } catch {
-    ids.forEach((id) => wanted.delete(id));
+    ids.forEach((id) => {
+      wanted.delete(id);
+      if (!known.has(id)) failed.add(id);
+    });
   } finally {
     busy = false;
     notify();
@@ -147,6 +153,7 @@ const flush = async () => {
 
 const ask = (id: number) => {
   if (id <= 1 || known.has(id) || wanted.has(id)) return;
+  failed.delete(id);
   wanted.add(id);
   if (!timer) timer = setTimeout(flush, 60);
 };
@@ -246,7 +253,10 @@ const SpellIcon = ({ spellId, name }: { spellId: number; name?: string }) => {
       ref={self}
       data-spell-icon=""
       className="inline-flex shrink-0 align-middle"
-      onMouseEnter={(e) => setAt(anchorOf(e.currentTarget))}
+      onMouseEnter={(e) => {
+        if (failed.has(spellId)) ask(spellId);
+        setAt(anchorOf(e.currentTarget));
+      }}
       onMouseLeave={() => setAt(null)}
     >
       <GameIcon
@@ -276,7 +286,9 @@ const SpellIcon = ({ spellId, name }: { spellId: number; name?: string }) => {
           ) : (
             spellId > 1 && (
               <p className="m-0 text-foreground">
-                {known.has(spellId) ? 'No description.' : 'Loading…'}
+                {known.has(spellId) || failed.has(spellId)
+                  ? 'No description.'
+                  : 'Loading…'}
               </p>
             )
           )}
@@ -291,6 +303,9 @@ export default SpellIcon;
 // Warcraft Logs' names for spells that share a name ("Eviscerate (Ancient
 // Arts)"), from the guild server (cached there for good).
 const labels = new Map<number, string | null>();
+// Immutable snapshot replaced whenever `labels` changes so React Compiler
+// consumers see a new Map reference and re-compute derived spell names.
+let labelsSnapshot: ReadonlyMap<number, string | null> = new Map();
 const labelWanted = new Set<number>();
 let labelTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -303,22 +318,36 @@ const flushLabels = async () => {
     const response = (await ipc.invoke('pullDesk', [
       { action: 'spellNames', ids },
     ])) as Response<{ names: Record<string, string | null> }>;
-    ids.forEach((id) =>
-      labels.set(id, response.ok ? (response.data.names[id] ?? null) : null),
-    );
+    // Only cache definitive server answers; transient 5xx/transport errors
+    // stay uncached so a later view retries.
+    if (response.ok) {
+      ids.forEach((id) => labels.set(id, response.data.names[id] ?? null));
+      labelsSnapshot = new Map(labels);
+    }
   } catch {
-    ids.forEach((id) => labels.set(id, null));
+    // Transient IPC/network failure: leave uncached for retry.
   }
   notify();
   if (labelWanted.size) labelTimer = setTimeout(flushLabels, 200);
 };
 
+const subscribeListeners = (cb: () => void) => {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+};
+
 /** Warcraft Logs' names for these spells, as they arrive. */
-export const useSpellLabels = (ids: number[]) => {
-  const [, bump] = React.useReducer((n: number) => n + 1, 0);
+export const useSpellLabels = (
+  ids: number[],
+): ReadonlyMap<number, string | null> => {
+  const snapshot = React.useSyncExternalStore(
+    subscribeListeners,
+    () => labelsSnapshot,
+  );
   const key = [...new Set(ids)].sort((a, b) => a - b).join(',');
   React.useEffect(() => {
-    listeners.add(bump);
     key
       .split(',')
       .filter(Boolean)
@@ -328,9 +357,6 @@ export const useSpellLabels = (ids: number[]) => {
       });
     if (labelWanted.size && !labelTimer)
       labelTimer = setTimeout(flushLabels, 60);
-    return () => {
-      listeners.delete(bump);
-    };
   }, [key]);
-  return labels;
+  return snapshot;
 };

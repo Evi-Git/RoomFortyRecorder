@@ -232,8 +232,11 @@ export const compileExpression = (src: string): Predicate | null => {
         });
         return (p, i) => fns.some((fn) => fn(p, i)) !== negate;
       }
+      if (negate) throw new Error('Expected "in" after "not"');
       const op = peek();
-      if (!op || op.kind !== 'op') throw new Error('Expected = after type');
+      if (!op || op.kind !== 'op' || !['=', '==', '!='].includes(op.text)) {
+        throw new Error('Expected =, !=, "in" or "not in" after type');
+      }
       pos += 1;
       const name = String(value()).toLowerCase();
       const fn = TYPE_NAMES[name];
@@ -260,6 +263,11 @@ export const compileExpression = (src: string): Predicate | null => {
       expect(')');
       const set = new Set(values.map((v) => String(v).toLowerCase()));
       return (p, i) => set.has(String(get(p, i)).toLowerCase()) !== negate;
+    }
+    if (negate) {
+      throw new Error(
+        `Expected "in" after "${field} not" (use "not (${field} ...)" to negate a comparison)`,
+      );
     }
     const op = peek();
     if (!op || op.kind !== 'op')

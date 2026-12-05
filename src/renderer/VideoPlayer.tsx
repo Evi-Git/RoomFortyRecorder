@@ -35,6 +35,7 @@ import DoneIcon from '@mui/icons-material/Done';
 import ReactPlayer from 'react-player';
 import { DisabledReason } from './components/Tooltip/DisabledReason';
 import { nameAndReason } from './components/Tooltip/reason';
+import { isPaletteOpen } from './nav/paletteOpen';
 import screenfull from 'screenfull';
 import { ConfigurationSchema } from 'config/configSchema';
 import { getLocalePhrase } from 'localisation/translations';
@@ -639,7 +640,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
   // the window isn't focused or it is minimized
   // so we override the action handlers
   useEffect(() => {
-    ipc.on('window-focus-status', (arg: unknown) => {
+    const offFocus = ipc.on('window-focus-status', (arg: unknown) => {
       const focused = arg as boolean;
       if (focused) {
         // unset action handlers when focused, making them work like initially
@@ -653,7 +654,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
       // it seems to behave differently and it clears the entire session
     });
     return () => {
-      ipc.removeAllListeners('window-focus-status');
+      offFocus?.();
     };
   }, []);
 
@@ -1681,6 +1682,18 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
    * such events, so instead we do this.
    */
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (isPaletteOpen()) {
+      return;
+    }
+
+    if (
+      Array.from(
+        document.querySelectorAll('[role="dialog"], [aria-modal="true"]'),
+      ).some((el) => el.getClientRects().length > 0)
+    ) {
+      return;
+    }
+
     // [RoomFortyRecorder] Typing in a text box (the Send to Discord note,
     // tags, chat) must not pause or seek the video.
     const target = e.target as HTMLElement | null;
@@ -1806,10 +1819,10 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
 
   // Used to pause when the app is minimized to the system tray.
   useEffect(() => {
-    ipc.on('pausePlayer', () => setPlaying(false));
+    const offPause = ipc.on('pausePlayer', () => setPlaying(false));
 
     return () => {
-      ipc.removeAllListeners('pausePlayer');
+      offPause?.();
     };
   }, [setPlaying]);
 
