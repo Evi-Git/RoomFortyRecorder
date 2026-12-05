@@ -2,6 +2,7 @@ import { app } from 'electron';
 import fs from 'fs/promises';
 import path from 'path';
 import CloudClient from 'storage/CloudClient';
+import { writeFileAtomic } from './fullLogCache';
 
 /**
  * [RoomFortyRecorder] Spell ID -> icon name (e.g. 204018 ->
@@ -61,10 +62,11 @@ export default class SpellIcons {
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
-      fs.writeFile(this.file(), JSON.stringify(this.cache)).catch((error) =>
+      writeFileAtomic(this.file(), JSON.stringify(this.cache)).catch((error) =>
         console.warn('[SpellIcons] Could not save cache', String(error)),
       );
     }, 2000);
+    this.saveTimer.unref?.();
   }
 
   private async fetchOne(spellId: number) {
@@ -74,8 +76,10 @@ export default class SpellIcons {
       });
 
       if (response.status === 404) {
-        this.cache[spellId] = '';
-        this.scheduleSave();
+        if (this.cache[spellId] !== '') {
+          this.cache[spellId] = '';
+          this.scheduleSave();
+        }
         return;
       }
 
@@ -88,10 +92,11 @@ export default class SpellIcons {
       }
       const body = (await response.json()) as { icon?: unknown };
       const icon = typeof body.icon === 'string' ? body.icon : '';
-      this.cache[spellId] = /^[a-z0-9_-]+$/i.test(icon)
-        ? icon.toLowerCase()
-        : '';
-      this.scheduleSave();
+      const next = /^[a-z0-9_-]+$/i.test(icon) ? icon.toLowerCase() : '';
+      if (this.cache[spellId] !== next) {
+        this.cache[spellId] = next;
+        this.scheduleSave();
+      }
     } catch (error) {
       // Offline or timed out: leave it uncached so a later view retries.
       if (!this.wowheadWarned) {
@@ -121,13 +126,18 @@ export default class SpellIcons {
       const data = await client.pullDeskRequest<{
         spells: Record<string, { icon?: string | null }>;
       }>('post', '/journal/spells', { ids: ask }, { timeout: 15000 });
+      let changed = false;
       Object.entries(data?.spells ?? {}).forEach(([id, info]) => {
         const icon = info?.icon;
         if (typeof icon === 'string' && /^[a-z0-9_-]+$/i.test(icon)) {
-          this.cache[id] = icon.toLowerCase();
+          const lower = icon.toLowerCase();
+          if (this.cache[id] !== lower) {
+            this.cache[id] = lower;
+            changed = true;
+          }
         }
       });
-      this.scheduleSave();
+      if (changed) this.scheduleSave();
     } catch (error) {
       // Server busy or offline: Wowhead below, and asked again later.
       console.warn('[SpellIcons] Guild server lookup failed:', String(error));
@@ -144,8 +154,9 @@ export default class SpellIcons {
     // The guild server first (quick once the guild has seen a spell), then
     // Wowhead directly for what it didn't have.
     const started = Date.now();
-    const unknown = ids.filter((id) => !this.cache[id]).length;
-    await this.fromServer(ids.filter((id) => !this.cache[id]));
+    const uncached = ids.filter((id) => this.cache[id] === undefined);
+    const unknown = uncached.length;
+    await this.fromServer(uncached);
     const serverMs = Date.now() - started;
     const missing = ids.filter((id) => this.cache[id] === undefined);
 

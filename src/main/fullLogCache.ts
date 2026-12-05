@@ -4,6 +4,8 @@
  * the names of the temporary files a download is written to before it is
  * renamed into place. No Electron imports so it can be unit tested.
  */
+import crypto from 'crypto';
+import fs from 'fs';
 import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import zlib from 'zlib';
@@ -125,4 +127,39 @@ export const retryOperation = async (
     }
   }
   return false;
+};
+
+/**
+ * Write `data` to a sibling temp file and rename it into `filePath` (with
+ * Windows antivirus retry) so a crash or concurrent reader never sees a
+ * truncated file.
+ */
+export const writeFileAtomic = async (
+  filePath: string,
+  data: string | Uint8Array,
+  encoding: BufferEncoding = 'utf-8',
+): Promise<void> => {
+  const temp = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  try {
+    if (typeof data === 'string') {
+      await fs.promises.writeFile(temp, data, { encoding });
+    } else {
+      await fs.promises.writeFile(temp, data);
+    }
+    let lastError: unknown;
+    const renamed = await retryOperation(async () => {
+      try {
+        await fs.promises.rename(temp, filePath);
+      } catch (err) {
+        lastError = err;
+        throw err;
+      }
+    });
+    if (!renamed) {
+      throw lastError ?? new Error(`Failed to atomically write ${filePath}`);
+    }
+  } catch (err) {
+    await fs.promises.unlink(temp).catch(() => {});
+    throw err;
+  }
 };

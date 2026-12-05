@@ -14,7 +14,6 @@ import {
 import { DiskStatus, RendererVideo } from 'main/types';
 import DiskSizeMonitor from './DiskSizeMonitor';
 import { ipcMain } from 'electron';
-import assert from 'assert';
 import { send } from 'main/main';
 
 /**
@@ -130,17 +129,48 @@ export default class DiskClient implements StorageClient {
   }
 
   public async deleteVideos(videoPaths: string[]) {
-    videoPaths.forEach((videoPath) => this.deleteVideoDisk(videoPath));
+    const results = await Promise.allSettled(
+      videoPaths.map((videoPath) => this.deleteVideoDisk(videoPath)),
+    );
+    results.forEach((r, i) => {
+      if (r.status === 'rejected') {
+        console.error(
+          '[DiskClient] Failed to delete video',
+          videoPaths[i],
+          String(r.reason),
+        );
+      }
+    });
   }
 
   public async tagVideos(videoPaths: string[], tag: string) {
-    videoPaths.forEach((videoPath) => this.tagVideoDisk(videoPath, tag));
+    const results = await Promise.allSettled(
+      videoPaths.map((videoPath) => this.tagVideoDisk(videoPath, tag)),
+    );
+    results.forEach((r, i) => {
+      if (r.status === 'rejected') {
+        console.error(
+          '[DiskClient] Failed to tag video',
+          videoPaths[i],
+          String(r.reason),
+        );
+      }
+    });
   }
 
   public async protectVideos(videoPaths: string[], protect: boolean) {
-    videoPaths.forEach((videoPath) =>
-      this.protectVideoDisk(protect, videoPath),
+    const results = await Promise.allSettled(
+      videoPaths.map((videoPath) => this.protectVideoDisk(protect, videoPath)),
     );
+    results.forEach((r, i) => {
+      if (r.status === 'rejected') {
+        console.error(
+          '[DiskClient] Failed to protect video',
+          videoPaths[i],
+          String(r.reason),
+        );
+      }
+    });
   }
 
   /**
@@ -224,7 +254,7 @@ export default class DiskClient implements StorageClient {
       const videos = args as RendererVideo[];
       const toDelete = videos.filter((v) => !v.cloud).map((v) => v.videoSource);
       if (toDelete.length < 1) return;
-      this.deleteVideos(toDelete);
+      await this.deleteVideos(toDelete);
     });
 
     ipcMain.on('videoButtonDisk', async (_event, args) => {
@@ -234,7 +264,12 @@ export default class DiskClient implements StorageClient {
         // Open only called for disk based video, see openURL for cloud version.
         const src = args[1] as string;
         const cloud = args[2] as boolean;
-        assert(!cloud);
+        if (cloud) {
+          console.warn(
+            '[DiskClient] Refusing to open cloud video in system explorer',
+          );
+          return;
+        }
         openSystemExplorer(src);
       }
 
@@ -243,7 +278,7 @@ export default class DiskClient implements StorageClient {
         const videos = args[2] as RendererVideo[];
         const disk = videos.filter((v) => !v.cloud);
         const toProtect = disk.map((v) => v.videoSource);
-        this.protectVideos(toProtect, protect);
+        await this.protectVideos(toProtect, protect);
       }
 
       if (action === 'tag') {
@@ -251,7 +286,7 @@ export default class DiskClient implements StorageClient {
         const videos = args[2] as RendererVideo[];
         const disk = videos.filter((v) => !v.cloud);
         const toTag = disk.map((v) => v.videoSource);
-        this.tagVideos(toTag, tag);
+        await this.tagVideos(toTag, tag);
       }
     });
   }

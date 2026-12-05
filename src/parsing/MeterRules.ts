@@ -12,7 +12,7 @@
  * a bump, once the server has been updated); stored meters without it count
  * as 0 (see docs/PullDesk.md, "Meters and the rules version").
  */
-export const METER_RULES_VERSION = 1;
+export const METER_RULES_VERSION = 2;
 
 /**
  * Spells the combat log reports as cast that nobody presses: procs,

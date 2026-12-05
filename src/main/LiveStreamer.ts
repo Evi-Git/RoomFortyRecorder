@@ -509,7 +509,18 @@ export default class LiveStreamer extends EventEmitter {
     this.lastStatsAt = Date.now();
 
     this.statsTimer = setInterval(() => {
-      const { active, bytes } = noobs.GetStreamStatus();
+      let active: boolean;
+      let bytes: number;
+      try {
+        ({ active, bytes } = noobs.GetStreamStatus());
+      } catch (error) {
+        console.warn(
+          '[LiveStreamer] Failed to read stream status:',
+          String(error),
+        );
+        this.stopStats();
+        return;
+      }
       if (!active) return;
       const now = Date.now();
       const seconds = (now - this.lastStatsAt) / 1000;

@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import zlib from 'zlib';
 import {
   createSingleFlight,
@@ -8,6 +11,7 @@ import {
   retryOperation,
   looksLikeGzip,
   tempPathFor,
+  writeFileAtomic,
 } from '../../main/fullLogCache';
 
 const gz = zlib.gzipSync('ENCOUNTER_START,1,x\n'.repeat(2000));
@@ -147,5 +151,22 @@ describe('retryOperation', () => {
     expect(ok).toBe(false);
     expect(calls).toBe(3);
     expect(waits).toEqual([5, 6]);
+  });
+});
+
+describe('writeFileAtomic', () => {
+  it('writes and overwrites atomically with no leftover temp files', async () => {
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'rf-atomic-'));
+    try {
+      const target = path.join(dir, 'meta.json');
+      await writeFileAtomic(target, '{"v":1}');
+      expect(await fs.promises.readFile(target, 'utf8')).toBe('{"v":1}');
+      await writeFileAtomic(target, '{"v":2}');
+      expect(await fs.promises.readFile(target, 'utf8')).toBe('{"v":2}');
+      const entries = await fs.promises.readdir(dir);
+      expect(entries).toEqual(['meta.json']);
+    } finally {
+      await fs.promises.rm(dir, { recursive: true, force: true });
+    }
   });
 });

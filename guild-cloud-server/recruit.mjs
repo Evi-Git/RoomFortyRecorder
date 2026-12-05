@@ -22,13 +22,21 @@ import { createRecruitCrawler } from './recruit-crawl.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SESSION_COOKIE = 'rf_session';
 
+const safeDecode = (value) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
 export const parseCookies = (header = '') =>
   Object.fromEntries(
     String(header)
       .split(';')
       .map((part) => part.trim().split('='))
       .filter(([key]) => key)
-      .map(([key, ...rest]) => [key, decodeURIComponent(rest.join('='))]),
+      .map(([key, ...rest]) => [key, safeDecode(rest.join('='))]),
   );
 
 /**

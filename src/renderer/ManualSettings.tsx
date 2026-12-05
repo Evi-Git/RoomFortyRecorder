@@ -65,6 +65,7 @@ const ManualSettings = (props: IProps) => {
 
         while (
           !cancelled &&
+          keyPressEvent &&
           (keyPressEvent.type === PTTEventType.EVENT_MOUSE_PRESSED ||
             keyPressEvent.type === PTTEventType.EVENT_MOUSE_RELEASED)
         ) {
@@ -74,11 +75,12 @@ const ManualSettings = (props: IProps) => {
 
         if (cancelled) return;
         setManualHotKeyFieldFocused(false);
+        if (!keyPressEvent) return;
         setManualHotKey(keyPressEvent);
         setManualKeyConfig(keyPressEvent);
         manualHotKeyInputRef.current?.blur();
       } catch {
-        // Capture cancelled or failed.
+        if (!cancelled) setManualHotKeyFieldFocused(false);
       }
     };
 

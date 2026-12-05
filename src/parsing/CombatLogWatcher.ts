@@ -374,7 +374,9 @@ export default class CombatLogWatcher extends EventEmitter {
         position - extra,
       ));
     } finally {
-      close(handle);
+      await close(handle).catch((error) => {
+        console.warn('[CombatLogParser] Failed closing log handle:', error);
+      });
     }
 
     if (bytesRead !== bytes + extra) {

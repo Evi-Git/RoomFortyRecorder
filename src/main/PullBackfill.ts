@@ -12,6 +12,7 @@ import PullLogCapture, {
 import { leadingFields } from 'parsing/PullLogFilter';
 import CloudClient from 'storage/CloudClient';
 import { sendWithRetry } from './pullUploadClient';
+import { writeFileAtomic } from './fullLogCache';
 import {
   doneKey as markerKey,
   markerFor,
@@ -188,13 +189,21 @@ export default class PullBackfill {
     const names = (await fs.promises.readdir(dir)).filter((name) =>
       /^WoWCombatLog.*\.txt$/i.test(name),
     );
-    const files = await Promise.all(
-      names.map(async (name) => {
-        const stat = await fs.promises.stat(path.join(dir, name));
-        return { name, size: stat.size, modified: stat.mtimeMs };
+    const maybeFiles = await Promise.all(
+      names.map(async (name): Promise<LogFile | null> => {
+        try {
+          const stat = await fs.promises.stat(path.join(dir, name));
+          return { name, size: stat.size, modified: stat.mtimeMs };
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+          throw error;
+        }
       }),
     );
-    return files.sort((a, b) => b.modified - a.modified).slice(0, 30);
+    return maybeFiles
+      .filter((f): f is LogFile => f !== null)
+      .sort((a, b) => b.modified - a.modified)
+      .slice(0, 30);
   }
 
   // Only files in the log folder, by name.
@@ -343,21 +352,27 @@ export default class PullBackfill {
       )[0];
 
     try {
-      const claim = await client.pullDeskRequest<{
-        skip?: boolean;
-        pullId?: string;
-        upload?: boolean;
-        hasFull?: boolean;
-      }>('post', '/backfill', {
-        encounterId: pull.encounterId,
-        encounterName: pull.encounterName,
-        difficultyId: pull.difficultyId,
-        startedAt: pull.startedAt,
-        duration: pull.duration,
-        result: pull.result,
-        bossPercent: pull.result ? 0 : hint?.bossPercent,
-        rules: METER_RULES_VERSION,
-      });
+      const claim = await sendWithRetry(
+        client,
+        `Backfill claim ${pull.encounterName}`,
+        () =>
+          client.pullDeskRequest<{
+            skip?: boolean;
+            pullId?: string;
+            upload?: boolean;
+            hasFull?: boolean;
+          }>('post', '/backfill', {
+            encounterId: pull.encounterId,
+            encounterName: pull.encounterName,
+            difficultyId: pull.difficultyId,
+            startedAt: pull.startedAt,
+            duration: pull.duration,
+            result: pull.result,
+            bossPercent: pull.result ? 0 : hint?.bossPercent,
+            rules: METER_RULES_VERSION,
+          }),
+        { maxElapsedMs: 5 * 60 * 1000, shouldStop },
+      );
       if (claim.skip) {
         this.status.skipped += 1;
         return;
@@ -366,23 +381,24 @@ export default class PullBackfill {
         this.status.alreadyThere += 1;
         return;
       }
+      const { pullId } = claim;
       const body = await gzip(Buffer.from(pull.log, 'utf8'));
-      await client.pullDeskRequest(
-        'put',
-        `/pulls/${encodeURIComponent(claim.pullId)}/log?rules=${METER_RULES_VERSION}`,
-        body,
-        { contentType: 'application/gzip', timeout: 180000 },
+      await sendWithRetry(
+        client,
+        `Backfill log ${pullId}`,
+        () =>
+          client.pullDeskRequest(
+            'put',
+            `/pulls/${encodeURIComponent(pullId)}/log?rules=${METER_RULES_VERSION}`,
+            body,
+            { contentType: 'application/gzip', timeout: 180000 },
+          ),
+        { maxElapsedMs: 5 * 60 * 1000, shouldStop },
       );
       // A re-send for newer meters rules: the server has the full log.
       const full: FullLogResult | null = claim.hasFull
         ? null
-        : await uploadFullLog(
-            client,
-            claim.pullId,
-            pull,
-            undefined,
-            shouldStop,
-          );
+        : await uploadFullLog(client, pullId, pull, undefined, shouldStop);
       this.status.uploaded += 1;
       // The report is in, but the full log isn't and may still go: count it as
       // failed so the automatic check looks at this file again (a few times)
@@ -390,7 +406,12 @@ export default class PullBackfill {
       if (full === 'failed') this.status.failed += 1;
     } catch (error) {
       // A raid pull started during a retry wait: stop the whole run.
-      if ((error as Error)?.message === 'Paused') throw error;
+      if (
+        (error as Error)?.message === 'Paused' ||
+        (shouldStop?.() && isRetryable(error))
+      ) {
+        throw new Error('Paused');
+      }
       console.warn('[PullBackfill] Pull failed', String(error));
       this.status.failed += 1;
     }
@@ -409,7 +430,7 @@ export default class PullBackfill {
 
   private async writeDone(done: Done) {
     if (!this.statePath) return;
-    await fs.promises.writeFile(this.statePath, JSON.stringify(done));
+    await writeFileAtomic(this.statePath, JSON.stringify(done));
   }
 
   /** Raid pull starts in a file (ENCOUNTER_START lines only). */
@@ -627,11 +648,13 @@ export default class PullBackfill {
       }
       this.status.running = false;
       this.status.finishedAt = Date.now();
-      this.lastAuto = {
-        at: Date.now(),
-        uploaded: this.status.uploaded,
-        files: todo.length,
-      };
+      if (!(stopped && this.status.uploaded === 0)) {
+        this.lastAuto = {
+          at: Date.now(),
+          uploaded: this.status.uploaded,
+          files: todo.length,
+        };
+      }
     }
   }
 }

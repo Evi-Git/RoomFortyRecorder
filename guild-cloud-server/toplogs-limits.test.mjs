@@ -279,8 +279,8 @@ test('clean-up: runs one at a time', async () => {
 test('allowance: past the cap rows wait with limit "member" and resumesAt; cached and queued rows are free', async () => {
   const clock = { t: Date.now() };
   const counters = {};
-  const { ask } = await make({ count: 10, env: { GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES: '4' }, clock, counters });
-  await ask('rankings', RANK); // not crawled yet: the rankings fetch itself is free
+  const { ask } = await make({ count: 10, env: { GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES: '5' }, clock, counters });
+  await ask('rankings', RANK); // 1 unit for uncached rankings + 4 units for first 4 rows
   const a = await ask('rankings', RANK);
   assert.deepEqual(states(a).slice(0, 4).map((s) => s === 'queued' || s === 'ready'), [true, true, true, true]);
   assert.deepEqual(states(a).slice(4), Array(6).fill('waiting'));
@@ -296,25 +296,30 @@ test('allowance: past the cap rows wait with limit "member" and resumesAt; cache
   assert.equal(again.body.progress.ready, 4);
   assert.equal(again.body.progress.waiting, 6);
   assert.equal(counters.heads, 4);
-  // The window rolls: an hour later four more rows start.
+  // An uncached spec while already at the cap is refused without querying WCL.
+  const rankingsBefore = counters.rankings;
+  const blocked = await ask('rankings', { ...RANK, specId: 72 });
+  assert.equal(blocked.status, 429);
+  assert.equal(counters.rankings, rankingsBefore);
+  // The window rolls: an hour later five more rows start.
   clock.t += 60 * 60 * 1000 + 1;
   await ask('rankings', RANK);
-  await until(async () => (await ask('rankings', RANK)).body.progress.ready === 8, 'the next four rows');
-  assert.equal(counters.heads, 8);
+  await until(async () => (await ask('rankings', RANK)).body.progress.ready === 9, 'the next five rows');
+  assert.equal(counters.heads, 9);
 });
 
 test('allowance: another member has their own, officers are never limited, 0 = no limit', async () => {
   const clock = { t: Date.now() };
-  const env = { GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES: '2' };
+  const env = { GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES: '3' };
   const { ask } = await make({ count: 6, env, clock });
   const get = (user, extra = {}) => ask('rankings', RANK, { method: 'GET', user, ...extra });
-  await get('alice');
+  await get('alice'); // 1 unit rankings + 2 units rows
   const alice = await get('alice');
   assert.equal(alice.body.progress.waiting, 4);
-  // Bob's turn: rows Alice already queued don't cost him; he queues the next two.
+  // Bob's turn: rankings and rows Alice already queued don't cost him; he queues the next three.
   const bob = await get('bob');
-  assert.equal(bob.body.rows.filter((r) => r.limit === 'member').length, 2);
-  assert.equal(bob.body.progress.waiting, 2);
+  assert.equal(bob.body.rows.filter((r) => r.limit === 'member').length, 1);
+  assert.equal(bob.body.progress.waiting, 1);
   const boss = await get('carol', { officer: true });
   assert.equal(boss.body.progress.waiting, 0, 'officers are never limited');
 
@@ -326,11 +331,11 @@ test('allowance: another member has their own, officers are never limited, 0 = n
 test('allowance: Retry over the cap queues nothing and the row then waits with the reason', async () => {
   const clock = { t: Date.now() };
   const counters = { fail: new Set([codeOf(1)]) };
-  const env = { GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES: '2' };
+  const env = { GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES: '3' };
   const rows = [{ code: codeOf(1), fight: 1, name: nameOf(1) }];
   const { ask, top, r } = await make({ count: 3, env, clock, counters, rows });
   await ask('rankings', RANK);
-  await ask('rankings', RANK); // alice's two units: rows 0 and 1
+  await ask('rankings', RANK); // alice's three units: rankings + rows 0 and 1
   const failedRow = await until(async () => { const x = await ask('rankings', RANK); return x.body.rows[1].state === 'failed' && x; }, 'row 1 to fail');
   assert.equal(failedRow.body.rows[2].limit, 'member');
   await top.handle({ method: 'POST', user: 'alice' }, {}, ['retry'], new URL('http://x/retry'));
@@ -366,6 +371,59 @@ test('allowance: Race me costs several units for a member, nothing for a track a
   const officer = await ask('trial', { code: codeOf(1), fight: 1, name: nameOf(1) }, { method: 'GET', user: 'alice', officer: true });
   assert.notEqual(officer.body.limit, 'member');
   assert.ok(r);
+});
+
+test('trial: requesting hps re-fetches amounts when cached track holds dps', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'toplogs-metric-'));
+  const r = respond();
+  const dataTypes = [];
+  const wcl = {
+    configured: true,
+    query: async (text) => {
+      if (text.includes('masterData')) {
+        return {
+          reportData: {
+            report: {
+              fights: [{ id: 1, startTime: 0, endTime: 300000, encounterID: 3129, kill: true, phaseTransitions: [] }],
+              phases: [],
+              masterData: { actors: [{ id: 5, name: 'Healer', type: 'Player' }], abilities: [{ gameID: 1, name: 'Heal' }] },
+            },
+          },
+        };
+      }
+      if (text.includes('hostilityType: Enemies')) {
+        return { reportData: { report: { events: { data: [], nextPageTimestamp: null } } } };
+      }
+      if (text.includes('dataType: Healing')) {
+        dataTypes.push('Healing');
+        return { reportData: { report: { events: { data: [{ timestamp: 1000, type: 'heal', amount: 900 }], nextPageTimestamp: null } } } };
+      }
+      if (text.includes('dataType: DamageDone')) {
+        dataTypes.push('DamageDone');
+        return { reportData: { report: { events: { data: [{ timestamp: 1000, type: 'damage', amount: 100 }], nextPageTimestamp: null } } } };
+      }
+      return { reportData: { report: { events: { data: [{ timestamp: 1000, type: 'cast', abilityGameID: 1 }], nextPageTimestamp: null } } } };
+    },
+  };
+  const top = createTopLogs({
+    storage, env: {}, json: r.json, fail: r.fail, wcl, season: { zone: async () => ({ encounters: [{ id: 3129 }] }) },
+    isOfficer: async () => true,
+  });
+  const askTrial = async (metric) => {
+    await top.handle({ method: 'GET' }, {}, ['trial'], new URL(`http://x/trial?code=${codeOf(0)}&fight=1&name=Healer&metric=${metric}`));
+    return { ...r.out };
+  };
+  try {
+    const dps = await until(async () => { const x = await askTrial('dps'); return x.body.state === 'ready' && x; }, 'dps track');
+    assert.equal(dps.body.track.metric, 'dps');
+    assert.equal(dps.body.track.amounts.at(-1), 100);
+    const hps = await until(async () => { const x = await askTrial('hps'); return x.body.state === 'ready' && x; }, 'hps track');
+    assert.equal(hps.body.track.metric, 'hps');
+    assert.equal(hps.body.track.amounts.at(-1), 900);
+    assert.deepEqual(dataTypes, ['DamageDone', 'Healing']);
+  } finally {
+    top.stop();
+  }
 });
 
 test('rankings: an encounterId that is not a boss of the season is a 400 and costs no Warcraft Logs query', async () => {

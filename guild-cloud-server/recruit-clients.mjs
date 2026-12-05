@@ -92,17 +92,22 @@ export const createWclClient = ({
       return { exhausted, resumesAt: exhausted ? shared.resetAt + 5000 : null, share };
     };
 
-    const waitForBudget = async () => {
-      if (!shared.limitPerHour) return;
-      if (spentNow() < shared.limitPerHour * share) return;
-      const waitS = Math.max(5, resetInSeconds() + 5);
-      say(`Used ${Math.round(shared.spentThisHour)} of ${shared.limitPerHour} points this hour; pausing ${Math.round(waitS / 60)} min.`);
-      const until = Date.now() + waitS * 1000;
+    const sleepStoppable = async (ms) => {
+      const until = Date.now() + ms;
       while (Date.now() < until) {
         if (stopRequested) throw new Error('Stopped');
         // eslint-disable-next-line no-await-in-loop
         await sleep(Math.min(1000, until - Date.now()));
       }
+      if (stopRequested) throw new Error('Stopped');
+    };
+
+    const waitForBudget = async () => {
+      if (!shared.limitPerHour) return;
+      if (spentNow() < shared.limitPerHour * share) return;
+      const waitS = Math.max(5, resetInSeconds() + 5);
+      say(`Used ${Math.round(shared.spentThisHour)} of ${shared.limitPerHour} points this hour; pausing ${Math.round(waitS / 60)} min.`);
+      await sleepStoppable(waitS * 1000);
       // The hour has reset (spentNow says 0); the next answer brings the real number.
     };
 
@@ -116,8 +121,10 @@ export const createWclClient = ({
       );
 
       for (let attempt = 1; ; attempt += 1) {
+        if (stopRequested) throw new Error('Stopped');
         // eslint-disable-next-line no-await-in-loop
         const bearer = await getToken();
+        if (stopRequested) throw new Error('Stopped');
         // eslint-disable-next-line no-await-in-loop
         const response = await fetchImpl(`${baseUrl}/api/v2/client`, {
           method: 'POST',
@@ -133,7 +140,7 @@ export const createWclClient = ({
           const waitMs = response.status === 429 ? 60000 * attempt : 5000 * attempt;
           say(`Warcraft Logs ${response.status === 429 ? 'rate limit' : 'error'} (${response.status}); retrying in ${Math.round(waitMs / 1000)} s.`);
           // eslint-disable-next-line no-await-in-loop
-          await sleep(waitMs);
+          await sleepStoppable(waitMs);
           continue;
         }
         if (response.status === 401) {
@@ -206,14 +213,18 @@ export const fetchRaiderIoGuilds = async ({
   baseUrl = 'https://raider.io',
   fetchImpl = fetch,
   log = () => {},
+  isStopped = () => false,
+  retryMs = 3000,
 }) => {
   const guilds = [];
   const firstPage = Math.floor((minRank - 1) / 50);
   const lastPage = Math.floor((maxRank - 1) / 50);
   for (let page = firstPage; page <= lastPage; page += 1) {
+    if (isStopped()) throw new Error('Stopped');
     const url = `${baseUrl}/api/v1/raiding/raid-rankings?raid=${encodeURIComponent(raid)}&difficulty=mythic&region=world&limit=50&page=${page}`;
     let data = null;
     for (let attempt = 1; attempt <= 4 && !data; attempt += 1) {
+      if (isStopped()) throw new Error('Stopped');
       try {
         // eslint-disable-next-line no-await-in-loop
         const response = await fetchImpl(url, { signal: AbortSignal.timeout(90000) });
@@ -221,9 +232,15 @@ export const fetchRaiderIoGuilds = async ({
         // eslint-disable-next-line no-await-in-loop
         data = await response.json();
       } catch (error) {
+        if (isStopped()) throw new Error('Stopped');
         log(`Raider.IO page ${page} failed (${error.message}); retrying.`);
-        // eslint-disable-next-line no-await-in-loop
-        await sleep(3000 * attempt);
+        const until = Date.now() + retryMs * attempt;
+        while (Date.now() < until) {
+          if (isStopped()) throw new Error('Stopped');
+          // eslint-disable-next-line no-await-in-loop
+          await sleep(Math.min(1000, until - Date.now()));
+        }
+        if (isStopped()) throw new Error('Stopped');
       }
     }
     if (!data) throw new Error(`Raider.IO rankings page ${page} could not be loaded.`);
