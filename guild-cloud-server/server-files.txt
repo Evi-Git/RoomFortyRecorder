@@ -21,6 +21,7 @@ update-server.ps1
 update-server.cmd
 permissions.mjs
 members.mjs
+discord-roles.mjs
 consumables.mjs
 icon-pack.mjs
 bug-report.mjs

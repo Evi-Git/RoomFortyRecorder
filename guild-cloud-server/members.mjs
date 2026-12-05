@@ -108,6 +108,7 @@ class Refused extends Error {
  * @param {(discordId: string) => boolean} [options.isOnline]
  * @param {() => {discordId: string, userName: string}[]} [options.knownUsers] everyone who has signed in
  * @param {(discordId: string) => Promise<{owner: boolean, rolesKnown: boolean, allowed: boolean, buckets: string[]}>} [options.accessOf]
+ * @param {(discordIds: string[]) => Promise<void>} [options.warmMemberRoles] before accessOf for many people: one Discord request for all
  * @param {(req: object, key: string) => Promise<boolean>} [options.can]
  * @param {number} [options.flushMs] longest wait before presence is written
  */
@@ -119,6 +120,7 @@ export const createMembers = ({
   isOnline = () => false,
   knownUsers = () => [],
   accessOf,
+  warmMemberRoles = async () => {},
   can = async () => false,
   flushMs = 60 * 1000,
 }) => {
@@ -555,7 +557,12 @@ export const createMembers = ({
     const byId = new Map(knownUsers().map((u) => [u.discordId, u.userName]));
     for (const [id, p] of people) if (!byId.has(id) || p.userName) byId.set(id, p.userName || byId.get(id) || '');
     const ids = [...byId.keys()];
-    const access = accessOf ? await mapLimit(ids, 8, (id) => accessOf(id), 8000) : [];
+    // Discord gets 8 s in all: the member list first, then one lookup per
+    // person still unknown.
+    const started = Date.now();
+    if (accessOf) await warmMemberRoles(ids);
+    const left = Math.max(3000, 8000 - (Date.now() - started));
+    const access = accessOf ? await mapLimit(ids, 8, (id) => accessOf(id), left) : [];
     const out = [];
     ids.forEach((id, i) => {
       const a = access[i];
