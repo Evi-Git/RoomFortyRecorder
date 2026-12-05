@@ -4,7 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.185] - Unreleased
+## [1.9.186] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Added
+- **Admin → Members: Remove from list.** Once someone is signed out, their panel offers Remove from list. They leave the Members list and lose any permissions set for them by hand; their characters stay linked to them, and their recordings and pulls aren't touched. It isn't a ban: if they still have a Discord role that can sign in and sign in again, they come back. Sign-outs and removals show in Activity with the person's name.
+### Fixed
+- **"Ranks unknown" in Admin → Members, and failed role checks when apps connect.** The guild server asked Discord about everyone's roles at once and Discord turned most of the calls away. It now asks Discord's member list once for everyone (this needs the bot's Server Members intent; without it, one person at a time), waits when Discord asks it to slow down, and keeps the whole wait under 8 seconds.
+
+## [1.9.185] - 2026-12-05
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Added
 - **Roster, "Add a character": the guild's members in game.** Besides characters seen in our pulls, the list now offers Room Forty's members from Blizzard's guild roster (Zul'jin), with their realm, class and level. Nobody is added by themselves: you still pick your own characters. If Blizzard is slow or can't be reached, the other dialogs don't wait for it, the pulls still suggest, the dialog says why, and it asks again the next time you open it.
