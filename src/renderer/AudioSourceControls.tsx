@@ -174,11 +174,16 @@ const AudioSourceControls = (props: IProps) => {
 
     const listenNextKeyPress = async () => {
       if (pttHotKeyFieldFocused) {
-        const keyPressEvent = await getNextKeyOrMouseEvent();
-        setPttHotKeyFieldFocused(false);
-        setPttHotKey(keyPressEvent);
-        setPushToTalkKey(keyPressEvent);
-        pttInputRef.current?.blur();
+        try {
+          const keyPressEvent = await getNextKeyOrMouseEvent();
+          setPttHotKeyFieldFocused(false);
+          if (!keyPressEvent) return;
+          setPttHotKey(keyPressEvent);
+          setPushToTalkKey(keyPressEvent);
+          pttInputRef.current?.blur();
+        } catch {
+          setPttHotKeyFieldFocused(false);
+        }
       }
     };
 

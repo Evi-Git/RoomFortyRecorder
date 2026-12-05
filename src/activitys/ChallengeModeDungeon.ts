@@ -102,9 +102,14 @@ export default class ChallengeModeDungeon extends Activity {
     return this._mapID;
   }
 
-  get upgradeLevel(): number {
+  get upgradeLevel(): number | undefined {
     if (!this.timings) {
-      throw new Error("Don't have timings data for this dungeon.");
+      console.warn(
+        '[ChallengeModeDungeon] No timings data for dungeon map',
+        this.mapID,
+        'leaving upgradeLevel undefined',
+      );
+      return undefined;
     }
 
     if (!this.CMDuration) {
@@ -155,7 +160,7 @@ export default class ChallengeModeDungeon extends Activity {
     }
 
     if (this.result) {
-      return `+${this.upgradeLevel}`;
+      return this.upgradeLevel !== undefined ? `+${this.upgradeLevel}` : '';
     }
 
     const language = this.cfg.get<string>('language') as Language;
@@ -236,7 +241,10 @@ export default class ChallengeModeDungeon extends Activity {
   }
 
   getFileName(): string {
-    let fileName = `${this.dungeonName} +${this.level} (${this.resultInfo})`;
+    const info = this.resultInfo;
+    let fileName = info
+      ? `${this.dungeonName} +${this.level} (${info})`
+      : `${this.dungeonName} +${this.level}`;
 
     try {
       if (this.player.name !== undefined) {

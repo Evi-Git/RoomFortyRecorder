@@ -57,7 +57,6 @@ export default class LogLine {
    */
   date(): Date {
     const timeParts = this.timestamp.split(/[^0-9]/);
-    const dateObj = new Date();
 
     if (timeParts.length >= 7) {
       // In TWW, Blizzard changed the timestamp format to include the year.
@@ -65,30 +64,23 @@ export default class LogLine {
       const [month, day, year, hours, mins, secs] = timeParts.map((v) =>
         parseInt(v, 10),
       );
-
-      dateObj.setMonth(month - 1);
-      dateObj.setDate(day);
-      dateObj.setFullYear(year);
-      dateObj.setHours(hours);
-      dateObj.setMinutes(mins);
-      dateObj.setSeconds(secs);
-      dateObj.setMilliseconds(0);
-    } else {
-      // Non-TWW timestamp, doesn't include year.
-      // e.g. "4/9 20:04:44.359"
-      const [month, day, hours, mins, secs] = timeParts.map((v) =>
-        parseInt(v, 10),
-      );
-
-      dateObj.setMonth(month - 1);
-      dateObj.setDate(day);
-      dateObj.setHours(hours);
-      dateObj.setMinutes(mins);
-      dateObj.setSeconds(secs);
-      dateObj.setMilliseconds(0);
+      return new Date(year, month - 1, day, hours, mins, secs, 0);
     }
 
-    return dateObj;
+    // Non-TWW timestamp, doesn't include year.
+    // e.g. "4/9 20:04:44.359"
+    const [month, day, hours, mins, secs] = timeParts.map((v) =>
+      parseInt(v, 10),
+    );
+    return new Date(
+      new Date().getFullYear(),
+      month - 1,
+      day,
+      hours,
+      mins,
+      secs,
+      0,
+    );
   }
 
   /**

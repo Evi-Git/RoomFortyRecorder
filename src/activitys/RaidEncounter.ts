@@ -234,6 +234,14 @@ export default class RaidEncounter extends Activity {
     const unitMaxHp = parseInt(spellDamageEvent.arg(15), 10);
     const unitCurrentHp = parseInt(spellDamageEvent.arg(14), 10);
 
+    if (
+      !Number.isFinite(unitMaxHp) ||
+      unitMaxHp <= 0 ||
+      !Number.isFinite(unitCurrentHp)
+    ) {
+      return;
+    }
+
     if (this.bossUnitId > 0) {
       const guid = spellDamageEvent.arg(5);
       const unitId = this.getNpcIdFromGuid(guid);
