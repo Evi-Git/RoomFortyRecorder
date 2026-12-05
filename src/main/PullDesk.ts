@@ -1026,7 +1026,10 @@ export default class PullDesk {
     const client = CloudClient.getInstance();
     let allConfirmedNotFound = true;
     const fromServer = async () => {
-      if (!client.pullDeskReady()) return null;
+      if (!client.pullDeskReady()) {
+        allConfirmedNotFound = false;
+        return null;
+      }
       try {
         const data = await client.pullDeskRequest<ArrayBuffer>(
           'get',

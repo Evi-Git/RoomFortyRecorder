@@ -23,13 +23,18 @@ let serverInFlight: Promise<void> | null = null;
 // A sign-in state change arrived while /health was already in flight: ask once
 // more when it finishes so reconnect transitions aren't dropped.
 let serverAskAgain = false;
-let lastSignInState: string | null = null;
+let inFlightForState: string | null = null;
+let pendingForState: string | null = null;
 
-const refreshServerCheck = (force = false) => {
+const refreshServerCheck = (force = false, state: string | null = null) => {
   if (serverInFlight) {
-    if (force) serverAskAgain = true;
+    if (force && inFlightForState !== state) {
+      serverAskAgain = true;
+      pendingForState = state;
+    }
     return;
   }
+  inFlightForState = state;
   serverInFlight = (
     ipc.invoke('pullDesk', [{ action: 'serverHealth' }]) as Promise<
       Response<Health>
@@ -43,9 +48,12 @@ const refreshServerCheck = (force = false) => {
     })
     .finally(() => {
       serverInFlight = null;
+      inFlightForState = null;
       if (serverAskAgain) {
+        const nextState = pendingForState;
         serverAskAgain = false;
-        refreshServerCheck(false);
+        pendingForState = null;
+        refreshServerCheck(false, nextState);
       }
     });
 };
@@ -56,11 +64,12 @@ const refreshServerCheck = (force = false) => {
  */
 export const useServerCheck = (signInState = ''): ServerCheck => {
   const [check, setCheck] = React.useState<ServerCheck>(serverCheck);
+  const prevSignIn = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     serverListeners.add(setCheck);
     serverTimer ??= setInterval(
-      () => refreshServerCheck(false),
+      () => refreshServerCheck(false, null),
       CHECK_EVERY_MS,
     );
     return () => {
@@ -73,9 +82,10 @@ export const useServerCheck = (signInState = ''): ServerCheck => {
   }, []);
 
   React.useEffect(() => {
-    const changed = lastSignInState !== null && lastSignInState !== signInState;
-    lastSignInState = signInState;
-    refreshServerCheck(changed);
+    const changed =
+      prevSignIn.current !== null && prevSignIn.current !== signInState;
+    prevSignIn.current = signInState;
+    refreshServerCheck(changed, signInState || null);
   }, [signInState]);
 
   return check;
