@@ -4,7 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.184] - Unreleased
+## [1.9.185] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Added
+- **Roster, "Add a character": the guild's members in game.** Besides characters seen in our pulls, the list now offers Room Forty's members from Blizzard's guild roster (Zul'jin), with their realm, class and level. Nobody is added by themselves: you still pick your own characters. If Blizzard is slow or can't be reached, the other dialogs don't wait for it, the pulls still suggest, the dialog says why, and it asks again the next time you open it.
+### Fixed
+- **Roster Report: characters with no realm** take it from the guild's member list when one member has that name, so they're looked up instead of showing "Add the realm…".
+
+## [1.9.184] - 2026-12-05
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Changed
 - **Cooldown planner: casts timed from a phase keep their phase time.** A cast set to "From phase" (P2 + 0:20) now stays 20 seconds into phase 2 when the plan's reference kill changes, in the timeline, the grid and the Northern Sky Raid Tools note, as WoWUtils does. Casts set to "From pull" keep their time from the pull. Switching a cast between the two no longer moves it.
