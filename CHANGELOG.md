@@ -4,7 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.183] - Unreleased
+## [1.9.184] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Changed
+- **Cooldown planner: casts timed from a phase keep their phase time.** A cast set to "From phase" (P2 + 0:20) now stays 20 seconds into phase 2 when the plan's reference kill changes, in the timeline, the grid and the Northern Sky Raid Tools note, as WoWUtils does. Casts set to "From pull" keep their time from the pull. Switching a cast between the two no longer moves it.
+- **Damage Prevented is worked out again for older pulls.** Mitigation that stacks or replaces another buff is now counted correctly, so the app re-sends its pulls' meters to the guild server once after the update.
+- **Top logs:** fetching rankings that aren't cached yet counts toward your hourly limit, like other Warcraft Logs requests.
+### Fixed
+- **Guild server reliability:** clean-up runs never overlap or lose track of a recording whose cloud delete failed; uploads, re-analyses and settings changes to the same pull no longer race; icon, item and encounter caches save safely and recover from a failed lookup; bad requests get a clear error instead of filling the log; shutdown saves coaching notes too; recruiting and Time trial crawls stop promptly when the server stops. After the update, the first recruiting crawl asks Warcraft Logs once more for reports it had already cached.
+- **Spell icons and tooltips on Cooldown plans and Recordings** now load for every signed-in member, not only those who can see analysis.
+- **Recordings and disk space:** the size limit never deletes a recording because its details couldn't be read for a moment, frees only as much as it needs, and saves recording details, the backfill list and the icon cache safely.
+- **Main app:** fewer silent failures in uploads, kill videos, live viewing and the updater; hotkey capture can't get stuck; combat log fixes for unknown difficulties, end-of-month dates, Mythic+ upgrade levels and death times.
+- **Logs, Dashboard, Live and Admin:** spell names and icons update as soon as they arrive, filter expressions reject invalid operators, "Try again" reloads straight away, "Re-run" is only offered to those who can edit, Admin edits can't get stuck, and loading and error states show on Trends, Meters and the boss journal.
+- **Settings and recordings:** several video players and windows no longer turn off each other's listeners, the game preview stays hidden while any menu over it is open, hotkey and setting changes save when you leave the page, and tags save when you close the dialog.
+- **Polish:** error text uses the readable error colour everywhere, "Run update-server.cmd" wording is only shown to the owner (not while viewing as a role), the server version check picks up a reconnect, hardware encoders sort first, ability icons recover after a server outage, and Kill video can't start with no recordings.
+
+## [1.9.183] - 2026-12-04
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Added
 - **Roster.** A new page in the Raid group (or Ctrl+K "roster", "setups", "team report") replaces WoWUtils' Raid Team, Roster Setups and Raid Team Report. This is a first version of each part; we'll go over them one by one.
