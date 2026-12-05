@@ -486,3 +486,21 @@ test('allCharacters: every character of every person, with who has it', async ()
   all[0].name = 'x';
   assert.equal(members.allCharacters().some((c) => c.name === 'x'), false);
 });
+
+test('clearOverrides drops every override and keeps the characters', async () => {
+  const { members, storage } = await make();
+  await members.setOverrides(A, { liveWatch: false, recruit: true });
+  await members.setCharacters(me(B), A, { add: [{ name: 'Anna', realm: "Zul'jin" }] });
+  const writes = members.stats.writes;
+  assert.deepEqual(await members.clearOverrides(A), {});
+  assert.deepEqual(members.overridesOf(A), {});
+  assert.equal(members.charactersOf(A).length, 1);
+  assert.equal(members.stats.writes, writes + 1);
+  // Nothing to clear: no write.
+  await members.clearOverrides(A);
+  await members.clearOverrides(C);
+  assert.equal(members.stats.writes, writes + 1);
+  const again = await make({ storage });
+  assert.deepEqual(again.members.overridesOf(A), {});
+  assert.equal(again.members.charactersOf(A).length, 1);
+});

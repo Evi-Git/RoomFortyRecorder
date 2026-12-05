@@ -1355,6 +1355,20 @@ export const scenes = [
     },
   },
   {
+    name: 'admin-remove-confirm',
+    shows:
+      'Admin > Members: a signed-out member\'s panel offers Remove from list, and its confirmation',
+    steps: async (t) => {
+      await t.nav('Admin');
+      await t.page.getByRole('row', { name: /Gnomeregan Jim/ }).click();
+      const dialog = t.page.getByRole('dialog').first();
+      await dialog.waitFor();
+      await dialog.getByRole('button', { name: 'Remove from list' }).click();
+      await t.text('Remove Gnomeregan Jim from the list?');
+      await t.settle();
+    },
+  },
+  {
     name: 'admin-owner-panel',
     shows: "Admin > Members: the owner's own panel (no overrides, no sign-out)",
     steps: async (t) => {

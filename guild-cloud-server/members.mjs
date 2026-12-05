@@ -303,6 +303,22 @@ export const createMembers = ({
     return { ...p.overrides };
   });
 
+  /** Drop every per-person override (someone taken off the members list). */
+  const clearOverrides = (discordId) => serialize(async () => {
+    await ready();
+    const p = people.get(String(discordId));
+    if (!p || !Object.keys(p.overrides).length) return {};
+    const before = p.overrides;
+    p.overrides = {};
+    try {
+      await mustSave();
+    } catch (error) {
+      p.overrides = before;
+      throw error;
+    }
+    return {};
+  });
+
   // ---- Characters --------------------------------------------------------------
 
   const dropOldestAuto = (p, keep) => {
@@ -651,6 +667,7 @@ export const createMembers = ({
     reportCharacter,
     setCharacters,
     setOverrides,
+    clearOverrides,
     flush,
     close,
     handle,

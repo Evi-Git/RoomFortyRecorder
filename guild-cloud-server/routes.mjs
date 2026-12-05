@@ -100,6 +100,7 @@ export const ROUTES = [
   { method: 'PUT', path: '/api/guild/:guild/permissions', access: 'ownerAlways', note: 'permissions.mjs ignores "view as", so the owner can always switch back.' },
   { method: 'GET', path: '/api/guild/:guild/permissions/members', access: 'ownerAlways', note: 'permissions.mjs ignores "view as", so the owner can always switch back.' },
   { method: 'POST', path: '/api/guild/:guild/permissions/sign-out', access: 'ownerAlways', note: 'permissions.mjs ignores "view as", so the owner can always switch back.' },
+  { method: 'POST', path: '/api/guild/:guild/permissions/remove', access: 'ownerAlways', note: 'Take a signed-out person off the members list (their characters stay theirs). permissions.mjs ignores "view as", so the owner can always switch back.' },
   { method: 'POST', path: '/api/guild/:guild/permissions/reset', access: 'ownerAlways', note: 'permissions.mjs ignores "view as", so the owner can always switch back.' },
   { method: 'GET', path: '/api/guild/:guild/events', access: 'member', note: 'Server-Sent Events stream (live.mjs): stays open, 20 s heartbeat, 4 per person, 300 in all.' },
   { method: 'GET', path: '/api/guild/:guild/docs/:type/:id', access: 'member', note: 'Shared document (collab.mjs); the document type decides who may view it (checked in the handler).' },

@@ -514,6 +514,22 @@ const permissions = createPermissions({
     hub.closePerson(discordId);
     return true;
   },
+  // Off the members list: the sign-in record goes, the revocation stays (so
+  // old sessions never work again), and so do their characters. Signing in
+  // again with a role that allows it brings them back.
+  removeMember: async (discordId) => {
+    if (!Object.hasOwn(state.knownUsers, discordId)) return 'unknown';
+    if (!sessionsRevoked(discordId, state.knownUsers[discordId])) return 'signed-in';
+    // Overrides first: that save can fail, and then nothing has changed.
+    await members.clearOverrides(discordId);
+    // They may have signed in again while that was saved: then they stay.
+    if (!Object.hasOwn(state.knownUsers, discordId)) return 'unknown';
+    if (!sessionsRevoked(discordId, state.knownUsers[discordId])) return 'signed-in';
+    delete state.knownUsers[discordId];
+    await persist();
+    hub.closePerson(discordId);
+    return 'removed';
+  },
   guildRoles: async () => {
     const roles = await discordJson(
       `${DISCORD_API}/guilds/${encodeURIComponent(DISCORD_GUILD_ID)}/roles`,

@@ -448,6 +448,20 @@ describe('describeAudit', () => {
         names,
       ),
     ).toBe('Evi signed Puzzlebox out');
+    // Removed: no longer in the members list, so the name comes from the entry.
+    expect(
+      describeAudit(
+        {
+          at,
+          by: '1',
+          byName: 'Evi',
+          action: 'member.remove',
+          target: '999',
+          detail: { targetName: 'Gone' },
+        },
+        names,
+      ),
+    ).toBe('Evi removed Gone from the members list');
     expect(
       describeAudit(
         {

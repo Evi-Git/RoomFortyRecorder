@@ -234,6 +234,7 @@ export type PullDeskRequest =
   | { action: 'permissions' }
   | { action: 'permissionMembers' }
   | { action: 'signOutMember'; discordId: string }
+  | { action: 'removeMember'; discordId: string }
   | {
       action: 'setPermissions';
       buckets: unknown[];
@@ -1724,6 +1725,13 @@ export default class PullDesk {
         return client.pullDeskRequest(
           'post',
           '/sign-out',
+          { discordId: request.discordId },
+          { area: 'permissions' },
+        );
+      case 'removeMember':
+        return client.pullDeskRequest(
+          'post',
+          '/remove',
           { discordId: request.discordId },
           { area: 'permissions' },
         );
