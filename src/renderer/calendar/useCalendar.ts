@@ -15,9 +15,13 @@ import {
   EMPTY_AWAY,
   EMPTY_CONFIG,
   EMPTY_SIGNUPS,
+  clearAnswer,
   myPid,
+  Night,
+  setAnswer,
   SIGNUPS_TYPE,
   SignupsData,
+  SignupStatus,
 } from './model';
 
 /** `calendar/config`, live. `enabled` false neither loads nor polls it. */
@@ -61,3 +65,72 @@ export const useCalendarMe = (team: SharedDoc<RosterData>): CalendarMe => {
 
 /** The team document for the calendar (players and their cards). */
 export const useCalendarTeam = (enabled: boolean) => useRosterDoc(enabled);
+
+/** At most this many raid weeks open at once (a month grid spans up to 7). */
+export const MAX_WEEKS = 7;
+
+export type SignupsWeeks = {
+  /** week → its live signups document (only the weeks asked for). */
+  byWeek: Record<string, SharedDoc<SignupsData>>;
+  /** All asked-for weeks loaded (or failed)? */
+  loading: boolean;
+  /** The first refusal from any week, and a way to clear them all. */
+  refusal: string | null;
+  clearRefusal: () => void;
+};
+
+/**
+ * Several raid weeks' signups at once (a month, or this week and the next):
+ * hooks can't run in a loop, so there are MAX_WEEKS fixed slots. Weeks past
+ * that are left out (null).
+ */
+export const useSignupsWeeks = (weeks: readonly string[]): SignupsWeeks => {
+  const unique = [...new Set(weeks)].slice(0, MAX_WEEKS);
+  const slot = (i: number) => unique[i] ?? null;
+  const d0 = useSignupsDoc(slot(0));
+  const d1 = useSignupsDoc(slot(1));
+  const d2 = useSignupsDoc(slot(2));
+  const d3 = useSignupsDoc(slot(3));
+  const d4 = useSignupsDoc(slot(4));
+  const d5 = useSignupsDoc(slot(5));
+  const d6 = useSignupsDoc(slot(6));
+  const docs = [d0, d1, d2, d3, d4, d5, d6];
+  const byWeek: Record<string, SharedDoc<SignupsData>> = {};
+  unique.forEach((week, i) => {
+    byWeek[week] = docs[i];
+  });
+  const open = docs.slice(0, unique.length);
+  return {
+    byWeek,
+    loading: open.some((d) => d.status === 'loading'),
+    refusal: open.find((d) => d.refusal)?.refusal ?? null,
+    clearRefusal: () => open.forEach((d) => d.clearRefusal()),
+  };
+};
+
+/**
+ * Set (or clear, with null) one player's answer for a night, in the right
+ * week's document. `by` is the sender's Discord id.
+ */
+export const sendAnswer = (
+  weeks: SignupsWeeks,
+  night: Night,
+  pid: string,
+  status: SignupStatus | null,
+  by: string,
+  note = '',
+): boolean => {
+  const doc = weeks.byWeek[night.week];
+  if (!doc) return false;
+  doc.send(
+    status
+      ? setAnswer(night.id, pid, {
+          status,
+          by,
+          at: Date.now(),
+          ...(note.trim() ? { note: note.trim().slice(0, 120) } : {}),
+        })
+      : clearAnswer(night.id, pid),
+  );
+  return true;
+};
