@@ -236,7 +236,7 @@ const MonthTab = () => {
         </div>
       )}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
-        <div className="min-w-0 xl:flex-[3]">
+        <div className="min-w-0 xl:flex-1">
           <MonthGrid
             monthKey={monthKey}
             weeks={view.weeks}
@@ -271,7 +271,7 @@ const MonthTab = () => {
             </p>
           )}
         </div>
-        <div className="min-w-0 xl:flex-[2]">
+        <div className="min-w-0 xl:w-[360px] xl:shrink-0">
           {bulk ? (
             <BulkPanel
               count={validPicked.length}

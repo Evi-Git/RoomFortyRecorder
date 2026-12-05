@@ -175,9 +175,14 @@ const AwaySection = ({
           Add time away
         </Button>
       </form>
-      {(problem || (!canAdd && addReason)) && (
+      {problem && (
         <p className="m-0 text-xs text-error-text" role="note">
-          {problem || addReason}
+          {problem}
+        </p>
+      )}
+      {!problem && !canAdd && addReason && (
+        <p className="m-0 text-xs text-foreground" role="note">
+          {addReason}
         </p>
       )}
     </section>

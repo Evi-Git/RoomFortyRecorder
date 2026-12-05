@@ -101,38 +101,36 @@ const NightBlock = ({
           'cursor-not-allowed opacity-40 hover:bg-panel-deep',
       )}
     >
-      <span className="flex items-center justify-between gap-x-1">
-        <span className="flex items-center gap-x-1 text-xs text-foreground-lighter">
-          {bulk && (
-            <span
-              aria-hidden
-              className={cn(
-                'flex h-3.5 w-3.5 items-center justify-center rounded-sm border',
-                picked
-                  ? 'border-brand bg-brand text-walnut'
-                  : 'border-panel-line',
-              )}
-            >
-              {picked && <Check size={10} strokeWidth={3} />}
-            </span>
-          )}
-          {timeOfDay(night.startAt)}
-        </span>
-        {night.cancelled ? (
-          <span className="text-[11px] text-error-text">Cancelled</span>
-        ) : (
-          info.mine && (
-            <StatusChip
-              status={info.mine.status}
-              suffix={info.mine.away ? 'away' : undefined}
-              className="px-1 py-0.5 text-[11px]"
-            />
-          )
+      <span className="flex items-center gap-x-1 whitespace-nowrap text-xs text-foreground-lighter">
+        {bulk && (
+          <span
+            aria-hidden
+            className={cn(
+              'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border',
+              picked
+                ? 'border-brand bg-brand text-walnut'
+                : 'border-panel-line',
+            )}
+          >
+            {picked && <Check size={10} strokeWidth={3} />}
+          </span>
         )}
+        {timeOfDay(night.startAt)}
       </span>
       <span className="truncate text-[11px] leading-tight text-foreground">
         {night.title || difficultyName(night.difficultyId)}
       </span>
+      {night.cancelled ? (
+        <span className="text-[11px] text-error-text">Cancelled</span>
+      ) : (
+        info.mine && (
+          <StatusChip
+            status={info.mine.status}
+            suffix={info.mine.away ? 'away' : undefined}
+            className="max-w-full self-start overflow-hidden px-1 py-0.5 text-[11px]"
+          />
+        )
+      )}
       {!night.cancelled && <Tally counts={info.counts} />}
     </button>
   );

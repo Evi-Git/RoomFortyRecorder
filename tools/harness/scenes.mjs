@@ -4355,3 +4355,156 @@ scenes.push({
     await openCalendar(t, 'calendar');
   },
 });
+
+// --- wave 4: calendar tab (month grid, night detail, my answers, bulk, time away) ---
+const CAL_TALL = { width: 1440, height: 1500 };
+const AWAY_SEED_ID = 'aseedaway1';
+const guildDate = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(ms));
+
+/** A fresh calendar: roster, the sample schedule, answers for ±3 weeks, no time away. */
+async function seedCalendarTab(t, rosterOps = SAMPLE_ROSTER_OPS) {
+  await seedRoster(t, rosterOps);
+  await seedCalendar(t);
+  await seedAway(t, [{ op: 'del', path: ['away', AWAY_SEED_ID] }]);
+  const now = Date.now();
+  const nights = sampleNights(now - 21 * 86400000, now + 28 * 86400000);
+  // Odonkey (the harness user) starts Pending on every night, whatever an earlier scene answered.
+  await seedSignups(t, nights, (list) => [
+    ...sampleSignupOps(list),
+    ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(5)] })),
+  ]);
+  return { now, nights };
+}
+
+/** The next night that hasn't started. */
+const nextNight = (nights, now) => nights.find((n) => n.startAt > now + 60000);
+
+/** Open a night in the grid: its month, then its block. */
+async function pickNight(t, night) {
+  await t.page.getByRole('button', { name: 'Today', exact: true }).click();
+  const here = guildDate(Date.now()).slice(0, 7);
+  if (night.date.slice(0, 7) !== here) await t.page.getByRole('button', { name: 'Next month' }).click();
+  await t.page.locator(`[data-night="${night.id}"]`).click();
+  await t.settle(300);
+}
+
+const calRaider = (discordId = HARNESS_DISCORD_ID) => ({
+  'pullDesk:permissionsMe': {
+    ok: true,
+    data: { owner: false, viewAs: null, roles: ['raider'], can: { calendarView: true, calendarEdit: false, rosterView: true, planView: true } },
+  },
+  'pullDesk:membersMe': {
+    ok: true,
+    data: { discordId, userName: 'Odonkey', buckets: ['raider'], characters: [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }] },
+  },
+});
+
+/** The owner (an officer), with the harness user's Discord id so their card is found. */
+const calOwner = () => ({
+  'pullDesk:membersMe': {
+    ok: true,
+    data: { discordId: HARNESS_DISCORD_ID, userName: 'Odonkey', buckets: ['raider'], characters: [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }] },
+  },
+});
+
+scenes.push(
+  {
+    name: 'cal-month-grid',
+    init: { answers: calOwner() },
+    shows: 'Month grid with the raid nights, my answer chips and team tallies; the next night open in the detail panel with everyone grouped by status',
+    viewport: CAL_TALL,
+    steps: async (t) => {
+      await seedCalendarTab(t);
+      await openCalendar(t, 'calendar');
+      await t.page.getByRole('region', { name: 'Night detail' }).waitFor();
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'cal-month-answer',
+    init: { answers: calOwner() },
+    shows: 'Odonkey answered Present on the next open night: the chip in the grid and the pressed button in the detail',
+    viewport: CAL_TALL,
+    steps: async (t) => {
+      const { now, nights } = await seedCalendarTab(t);
+      const night = nextNight(nights, now);
+      await openCalendar(t, 'calendar');
+      await pickNight(t, night);
+      await t.page.getByRole('group', { name: 'Set my answer' }).getByRole('button', { name: 'Present', exact: true }).click();
+      await t.page.locator(`[data-night="${night.id}"] [data-status="present"]`).waitFor({ timeout: 10000 });
+      await t.page.getByLabel('Note for my answer').fill('On my way');
+      await t.page.getByRole('button', { name: 'Save note' }).click();
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'cal-month-bulk',
+    init: { answers: calOwner() },
+    shows: 'Bulk mode: all upcoming nights this month picked, Late chosen with a note, the picked nights ticked in the grid',
+    viewport: CAL_TALL,
+    steps: async (t) => {
+      await seedCalendarTab(t);
+      await openCalendar(t, 'calendar');
+      await t.page.getByRole('button', { name: 'Sign up for several nights' }).click();
+      await t.page.getByRole('button', { name: /All nights this month/ }).click();
+      await t.page.getByRole('radio', { name: 'Late' }).click();
+      await t.page.getByLabel('Note for the picked nights').fill('Work runs late');
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'cal-month-away',
+    init: { answers: calOwner() },
+    shows: 'Time away: one entry for Odonkey in the list, and the detail shows him Absent (time away) on a night inside it',
+    viewport: CAL_TALL,
+    steps: async (t) => {
+      const { now } = await seedCalendarTab(t);
+      await seedAway(t, [
+        {
+          op: 'set',
+          path: ['away', AWAY_SEED_ID],
+          value: { pid: rosterPid(5), from: guildDate(now - 86400000), to: guildDate(now + 9 * 86400000), note: 'Family trip', by: HARNESS_DISCORD_ID },
+        },
+      ]);
+      await openCalendar(t, 'calendar');
+      await t.page.getByRole('region', { name: 'Night detail' }).getByText('(time away)').first().waitFor();
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'cal-month-raider',
+    shows: 'A raider (no calendarEdit): no per-person menus, only their own answer and time away',
+    viewport: CAL_TALL,
+    init: { answers: calRaider() },
+    steps: async (t) => {
+      await seedCalendarTab(t);
+      await openCalendar(t, 'calendar');
+      await t.page.getByRole('region', { name: 'Night detail' }).waitFor();
+      if (await t.page.getByLabel(/^Set answer for /).count()) throw new Error('raider: sees the officer answer menus');
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'cal-month-nocard',
+    shows: 'Odonkey has no linked card: the "Claim your spot" callout on top, the rest stays readable, answer buttons disabled with a reason',
+    viewport: CAL_TALL,
+    init: { answers: calRaider() },
+    steps: async (t) => {
+      await seedCalendarTab(t, [...SAMPLE_ROSTER_OPS, { op: 'set', path: ['players', rosterPid(5), 'discordId'], value: null }]);
+      await openCalendar(t, 'calendar');
+      await t.text('Claim your spot on the roster to sign up.');
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'cal-month-empty',
+    shows: 'No schedules and no one-off nights: the empty state pointing at the Schedule tab',
+    steps: async (t) => {
+      await seedRoster(t);
+      await seedCalendar(t, [{ op: 'del', path: ['schedules', SAMPLE_SCHEDULE_ID] }]);
+      await openCalendar(t, 'calendar');
+      await t.text('No raid nights yet');
+      await t.settle(400);
+    },
+  },
+);

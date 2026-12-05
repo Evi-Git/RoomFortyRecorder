@@ -166,19 +166,21 @@ const PersonLine = ({
   onAnswer: Props['onAnswer'];
 }) => (
   <li className="flex items-center gap-x-2 py-0.5 text-sm">
-    <span className="text-foreground-lighter">
+    <span className="shrink-0 whitespace-nowrap text-foreground-lighter">
       {person.name}
       {mine && <span className="text-foreground"> (you)</span>}
     </span>
-    <span className="text-xs text-foreground">
+    <span className="shrink-0 whitespace-nowrap text-xs text-foreground">
       {ROLE_LABEL[person.role].replace(/s$/, '')}
     </span>
     {person.away && (
-      <span className="text-xs text-foreground">(time away)</span>
+      <span className="shrink-0 whitespace-nowrap text-xs text-foreground">
+        (time away)
+      </span>
     )}
     {person.note && (
       <span
-        className="min-w-0 truncate text-xs italic text-foreground"
+        className="min-w-0 flex-1 truncate text-xs italic text-foreground"
         title={person.note}
       >
         {person.note}
@@ -232,9 +234,11 @@ const NightDetail = ({
         <h2 className="m-0 font-display text-xl text-foreground-lighter">
           {nightLine(night, tz)}
         </h2>
-        <p className="m-0 text-xs text-foreground">
-          {difficultyName(night.difficultyId)}
-        </p>
+        {night.title !== difficultyName(night.difficultyId) && (
+          <p className="m-0 text-xs text-foreground">
+            {difficultyName(night.difficultyId)}
+          </p>
+        )}
       </div>
       {night.cancelled && (
         <p
