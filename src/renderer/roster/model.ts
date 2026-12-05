@@ -418,14 +418,31 @@ export type RosterReport = {
   characters: CharacterReport[];
 };
 
-/** A character seen in the guild's pulls (GET /roster/characters). */
+/**
+ * A character seen in the guild's pulls, a linked one, or a member of the
+ * guild in game (GET /roster/characters).
+ */
 export type SeenCharacter = {
   name: string;
   realm: string;
   class: string;
   specId: number;
-  /** Epoch ms of the newest pull they were in (0 = only linked, never seen). */
+  /** Epoch ms of the newest pull they were in (0 = never seen in a pull). */
   lastSeenAt: number;
   pulls: number;
   member: { discordId: string; userName: string } | null;
+  /** In the guild's member list (Blizzard). Missing from servers before 1.9.185. */
+  inGuild?: boolean;
+  /** Their level, from the guild's member list (null = not in it). */
+  level?: number | null;
+};
+
+/** How the guild's member list (Blizzard guild roster) stands. */
+export type GuildListStatus = {
+  /** off = no Blizzard keys on the server; stale = the last fetch failed, the list is older. */
+  state: 'off' | 'pending' | 'ok' | 'stale' | 'error';
+  guild: string;
+  realm: string;
+  at: number | null;
+  error: string | null;
 };

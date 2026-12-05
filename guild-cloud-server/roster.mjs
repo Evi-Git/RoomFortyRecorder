@@ -427,26 +427,47 @@ export const createRoster = ({ collab, pullDesk = () => null, members = null, hu
     }
     const linked = new Map();
     for (const c of members?.allCharacters?.() ?? []) linked.set(lower(c.name), [...(linked.get(lower(c.name)) ?? []), c]);
+    // The guild's members (Blizzard), offered to pick from: nothing is added by itself.
+    const { members: inGuild = [], status: guild = null } = (await profiles?.guildMembers?.().catch(() => null)) ?? {};
+    const guildByName = new Map();
+    for (const g of inGuild) guildByName.set(lower(g.name), [...(guildByName.get(lower(g.name)) ?? []), g]);
+    const guildByKey = new Map(inGuild.map((g) => [characterKey(g.name, g.realm), g]));
+    const fromGuild = (g) => (g ? { inGuild: true, level: g.level ?? null } : { inGuild: false, level: null });
     const out = [];
     for (const [key, e] of byName) {
       const one = linked.get(key)?.length === 1 ? linked.get(key)[0] : null;
+      // The log has no realm: a linked character, else the guild's only member of that name, gives it.
+      const g = one?.realm ? guildByKey.get(characterKey(one.name, one.realm)) ?? null : guildByName.get(key)?.length === 1 ? guildByName.get(key)[0] : null;
       out.push({
         name: e.name,
-        realm: one?.realm ?? '',
-        class: CLASS_OF_SPEC.get(e.specId) ?? '',
+        realm: one?.realm || g?.realm || '',
+        class: CLASS_OF_SPEC.get(e.specId) || g?.class || '',
         specId: e.specId,
         lastSeenAt: e.lastSeenAt,
         pulls: e.pulls,
         member: one ? { discordId: one.discordId, userName: one.userName } : null,
+        ...fromGuild(g),
       });
     }
     // Linked characters never seen in a pull.
     for (const [key, list] of linked) {
       if (byName.has(key) || list.length !== 1) continue;
       const c = list[0];
-      out.push({ name: c.name, realm: c.realm ?? '', class: '', specId: 0, lastSeenAt: 0, pulls: 0, member: { discordId: c.discordId, userName: c.userName } });
+      const g = c.realm ? guildByKey.get(characterKey(c.name, c.realm)) ?? null : guildByName.get(key)?.length === 1 ? guildByName.get(key)[0] : null;
+      out.push({ name: c.name, realm: c.realm || g?.realm || '', class: g?.class ?? '', specId: 0, lastSeenAt: 0, pulls: 0, member: { discordId: c.discordId, userName: c.userName }, ...fromGuild(g) });
     }
-    return out.sort((a, b) => b.lastSeenAt - a.lastSeenAt || b.pulls - a.pulls || a.name.localeCompare(b.name)).slice(0, SEEN_MAX);
+    const sorted = out.sort((a, b) => b.lastSeenAt - a.lastSeenAt || b.pulls - a.pulls || a.name.localeCompare(b.name)).slice(0, SEEN_MAX);
+    // Then the guild's other members, highest level first.
+    const listed = new Set(sorted.map((c) => (c.realm ? characterKey(c.name, c.realm) : null)).filter(Boolean));
+    const linkedByKey = new Map((members?.allCharacters?.() ?? []).filter((c) => c.realm).map((c) => [characterKey(c.name, c.realm), c]));
+    const rest = inGuild
+      .filter((g) => !listed.has(characterKey(g.name, g.realm)))
+      .sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name))
+      .map((g) => {
+        const m = linkedByKey.get(characterKey(g.name, g.realm));
+        return { name: g.name, realm: g.realm, class: g.class, specId: 0, lastSeenAt: 0, pulls: 0, member: m ? { discordId: m.discordId, userName: m.userName } : null, inGuild: true, level: g.level ?? null };
+      });
+    return { characters: [...sorted, ...rest], guild };
   };
 
   const handle = async (req, res, rest, { json, fail, readBody }) => {
@@ -474,7 +495,7 @@ export const createRoster = ({ collab, pullDesk = () => null, members = null, hu
       if (!result.ok) return json(res, result.status, { error: result.message, nextRefreshAt: result.nextRefreshAt ?? null });
       return json(res, 200, { queued: result.queued, nextRefreshAt: result.nextRefreshAt, ...(result.running ? { running: true } : {}) });
     }
-    if (first === 'characters' && req.method === 'GET') return json(res, 200, { characters: await seen() });
+    if (first === 'characters' && req.method === 'GET') return json(res, 200, await seen());
     return fail(res, 404, 'Unknown API route');
   };
   return {

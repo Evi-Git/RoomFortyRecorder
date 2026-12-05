@@ -118,7 +118,7 @@ export const ROUTES = [
   { method: 'GET', path: '/api/guild/:guild/plans/roster', access: 'planView', note: 'Raiders seen on a boss lately, with linked realms (plan-info.mjs); ?encounterId=&difficultyId=.' },
   { method: 'GET', path: '/api/guild/:guild/roster/report', access: 'rosterView', note: 'The team report: every roster character\'s gear, M+ and raid week (roster.mjs).' },
   { method: 'POST', path: '/api/guild/:guild/roster/refresh', access: 'rosterEdit', note: 'Fetch fresh armory and Raider.io data for the roster (roster.mjs); rate limited.' },
-  { method: 'GET', path: '/api/guild/:guild/roster/characters', access: 'rosterView', note: 'Characters seen in the guild\'s pulls lately, for adding to the roster (roster.mjs).' },
+  { method: 'GET', path: '/api/guild/:guild/roster/characters', access: 'rosterView', note: 'Characters seen in the guild\'s pulls lately and the guild\'s members (Blizzard), for adding to the roster by hand (roster.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/plans/timeline', access: 'planView', note: 'A boss timeline from one pull (boss-timeline.mjs); ?encounterId=&difficultyId=[&pullId=], newest kill by default.' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/claim', access: 'member' },

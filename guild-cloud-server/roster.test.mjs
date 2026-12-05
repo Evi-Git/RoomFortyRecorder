@@ -334,3 +334,38 @@ test('refresh: bad bodies, keys: [], running, and seen() with real pulls', async
   assert.equal(res.body.running, true);
   await stub.close();
 });
+
+test('characters: guild members (Blizzard) fill realms and follow the pull list, highest level first', async () => {
+  const collab = makeCollab();
+  await R(collab, 'officer', [set(['players', 'pevi0001'], player()), set(['chars', 'hevi0001'], char())]);
+  const desk = {
+    pullsFor: () => [{ id: 'p1', startedAt: 10, reset: false }],
+    rosterOf: async () => [{ name: 'Zed', specId: 0 }],
+    prepOf: async () => null,
+    itemInfo: async () => ({}),
+  };
+  const fetchImpl = async (url) => {
+    const u = new URL(String(url));
+    if (u.hostname === 'oauth.battle.net') return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }));
+    if (u.pathname === '/data/wow/realm/index') return new Response(JSON.stringify({ realms: [{ slug: 'zuljin', name: "Zul'jin" }] }));
+    if (u.pathname.endsWith('/roster')) {
+      const m = (name, cls, level) => ({ character: { name, realm: { slug: 'zuljin' }, playable_class: { id: cls }, level } });
+      return new Response(JSON.stringify({ members: [m('Alt', 8, 70), m('Zed', 2, 90), m('Mia', 11, 90), m('Lin', 13, 90)] }));
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const members = { allCharacters: () => [{ discordId: '7', userName: 'Lina', name: 'Lin', realm: 'Zuljin' }] };
+  const keys = { GUILD_CLOUD_BLIZZARD_CLIENT_ID: 'id', GUILD_CLOUD_BLIZZARD_CLIENT_SECRET: 's' };
+  const roster = createRoster({ collab, pullDesk: () => desk, members, env: keys, storage: tmp(), profileOptions: { fetchImpl, log: () => {}, warn: () => {}, limits: { retryMs: 0 } } });
+  const res = {};
+  await roster.handle({ method: 'GET', url: '/x' }, res, ['characters'], { json, fail: (r, s, m) => json(r, s, { error: m }), readBody });
+  const rows = res.body.characters.map((c) => [c.name, c.realm, c.class, c.level, c.inGuild, c.member?.userName ?? null]);
+  assert.deepEqual(rows, [
+    ['Zed', "Zul'jin", 'PALADIN', 90, true, null], // seen in a pull: realm and class from the guild
+    ['Lin', 'Zuljin', 'EVOKER', 90, true, 'Lina'], // linked, never seen
+    ['Mia', "Zul'jin", 'DRUID', 90, true, null],
+    ['Alt', "Zul'jin", 'MAGE', 70, true, null],
+  ]);
+  assert.equal(res.body.guild.state, 'ok');
+  await roster.close();
+});
