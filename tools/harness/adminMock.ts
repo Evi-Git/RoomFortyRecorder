@@ -6,6 +6,8 @@
  * v2 server. Plain data only (made-up names, no real people).
  */
 
+import { weekOf } from '../../src/renderer/plans/model';
+
 type Bucket = { id: string; name: string; rank: number; grants: string[] };
 type Character = {
   key: string;
@@ -347,8 +349,25 @@ const AUDIT = (): Record<string, unknown>[] => [
     by: 'd3',
     byName: 'Brindle',
     action: 'doc.ops',
-    target: 'plan/belorenn-mythic',
+    // Belo'ren (beloren_boss_hp.txt), Mythic, this raid week.
+    target: `plan/3182-16-${weekOf(now)}`,
     detail: { count: 1, ops: 7, firstVersion: 12, lastVersion: 12 },
+  },
+  {
+    at: now - 1 * DAY - 20 * MIN,
+    by: 'd3',
+    byName: 'Brindle',
+    action: 'doc.ops',
+    target: `setup/16-${weekOf(now)}`,
+    detail: { count: 1, ops: 2, firstVersion: 3, lastVersion: 3 },
+  },
+  {
+    at: now - 1 * DAY - 40 * MIN,
+    by: 'd1',
+    byName: 'Evi',
+    action: 'doc.ops',
+    target: 'roster/team',
+    detail: { count: 1, ops: 1, firstVersion: 9, lastVersion: 9 },
   },
   {
     at: now - 1 * DAY - HOUR,

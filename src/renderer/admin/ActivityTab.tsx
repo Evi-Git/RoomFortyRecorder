@@ -41,6 +41,11 @@ const ActivityTab = ({
   const [oldServer, setOldServer] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const seq = React.useRef(0);
+  // Boss names for plan edits ("plan 3421-16-…" → the boss). Read once, when
+  // the tab first opens; without them a plan shows as "boss <id>".
+  const [bosses, setBosses] = React.useState<Record<number, string> | null>(
+    null,
+  );
 
   const load = React.useCallback(
     async (before: number | null) => {
@@ -82,6 +87,33 @@ const ActivityTab = ({
     if (active) load(null);
   }, [active, load]);
 
+  React.useEffect(() => {
+    if (!active || bosses) return undefined;
+    let live = true;
+    call<{ bosses: { encounterId: number; encounterName: string }[] }>({
+      action: 'planBosses',
+    })
+      .then((response) => {
+        if (!live) return;
+        setBosses(
+          response.ok
+            ? Object.fromEntries(
+                (response.data.bosses ?? []).map((b) => [
+                  b.encounterId,
+                  b.encounterName,
+                ]),
+              )
+            : {},
+        );
+      })
+      .catch(() => {
+        if (live) setBosses({});
+      });
+    return () => {
+      live = false;
+    };
+  }, [active, bosses]);
+
   const names: AuditNames = React.useMemo(
     () => ({
       people: Object.fromEntries(
@@ -98,8 +130,9 @@ const ActivityTab = ({
               data.perms.data.capabilities.map((c) => [c.key, c.label]),
             )
           : {},
+      bosses: bosses ?? {},
     }),
-    [data.members.rows, data.perms],
+    [data.members.rows, data.perms, bosses],
   );
 
   if (oldServer) {

@@ -596,4 +596,35 @@ describe('describeAudit', () => {
       ),
     ).toBe('Server: something.new');
   });
+
+  test('names plans by boss, difficulty and week; setups by difficulty and week', () => {
+    const at = 0;
+    const edit = (target: string, ops = 3) =>
+      describeAudit(
+        {
+          at,
+          by: '1',
+          byName: 'Evi',
+          action: 'doc.ops',
+          target,
+          detail: { count: 1, ops, firstVersion: 4, lastVersion: 4 },
+        },
+        { ...names, bosses: { 3182: "Belo'ren, Child of Al'ar" } },
+      );
+    expect(edit('plan/3182-16-2026-12-01')).toBe(
+      "Evi made 3 plan edits on Belo'ren, Child of Al'ar (Mythic, week of Dec 1)",
+    );
+    // A boss the bosses list doesn't know (or the list didn't load).
+    expect(edit('plan/3421-15-2026-11-24', 1)).toBe(
+      'Evi made 1 plan edit on boss 3421 (Heroic, week of Nov 24)',
+    );
+    expect(edit('setup/16-2026-12-01', 2)).toBe(
+      'Evi made 2 setup edits (Mythic, week of Dec 1)',
+    );
+    expect(edit('roster/team', 5)).toBe('Evi made 5 roster edits');
+    // Not a Tuesday, so not a plan id: the raw wording stays.
+    expect(edit('plan/3182-16-2026-12-02')).toBe(
+      'Evi made 3 plan edits on plan 3182 16 2026 12 02',
+    );
+  });
 });
