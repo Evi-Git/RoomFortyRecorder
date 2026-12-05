@@ -209,6 +209,6 @@ export const benchMessage = (
       : `Benched ${named(plan.players, 'player')} on ${named(plan.bosses, 'boss', 'bosses')}`,
   note:
     plan.locked > 0
-      ? `Left ${named(plan.lockedPlayers, 'player')} seated where pinned in (${named(plan.locked, 'seat')}).`
+      ? `${named(plan.lockedPlayers, 'player')} pinned in stays seated (${named(plan.locked, 'seat')} skipped).`
       : '',
 });

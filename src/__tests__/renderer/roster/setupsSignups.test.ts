@@ -254,7 +254,7 @@ describe('benchOps', () => {
   it('words the result', () => {
     expect(benchMessage(plan)).toEqual({
       title: 'Benched 2 players on 2 bosses',
-      note: 'Left 1 player seated where pinned in (1 seat).',
+      note: '1 player pinned in stays seated (1 seat skipped).',
     });
     expect(
       benchMessage({

@@ -4361,6 +4361,13 @@ scenes.push({
 // signup badges + "Bench everyone Absent" on Roster -> Setups. Both read the
 // sample schedule and answers from the calendar foundation helpers above.
 
+// The harness user's own answer (owner, Odonkey's card): membersMe gives the Discord id the card claims.
+const OWNER_AS_ODONKEY = {
+  answers: {
+    'pullDesk:membersMe': { ok: true, data: { discordId: HARNESS_DISCORD_ID, userName: 'Odonkey', buckets: ['owner'], characters: [] } },
+  },
+};
+
 const openHomeCard = async (t) => {
   await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
   await t.page.reload();
@@ -4374,7 +4381,7 @@ const openHomeCard = async (t) => {
 async function seedNextRaid(t) {
   await seedRoster(t);
   await seedCalendar(t);
-  await seedAway(t, [{ op: 'del', path: ['away'] }, { op: 'set', path: ['away'], value: {} }]);
+  await seedAway(t, [{ op: 'del', path: ['away', 'aseedaway1'] }]);
   const now = Date.now();
   await seedSignups(t, sampleNights(now - 86400000, now + 15 * 86400000));
 }
@@ -4383,6 +4390,7 @@ scenes.push(
   {
     name: 'home-next-raid',
     shows: 'Home with the Next raid card: when, team counts, and Odonkey Pending (brass outline, "You haven\'t answered")',
+    init: OWNER_AS_ODONKEY,
     steps: async (t) => {
       await seedNextRaid(t);
       await openHomeCard(t);
@@ -4425,8 +4433,10 @@ async function seedSetupSignups(t, difficultyId) {
     (n) => n.week === week,
   );
   const absentAll = [3, 8, 14];
+  // Player 9 never answers: their time away (below) reads as Absent.
   await seedSignups(t, nights, (list) => [
     ...sampleSignupOps(list),
+    ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(9)] })),
     ...list.flatMap((n) =>
       absentAll.map((i) => ({
         op: 'set',
@@ -4437,7 +4447,6 @@ async function seedSetupSignups(t, difficultyId) {
   ]);
   const day = (ms) => new Date(ms).toISOString().slice(0, 10);
   await seedAway(t, [
-    { op: 'set', path: ['away'], value: {} },
     {
       op: 'set',
       path: ['away', 'aseedaway1'],
@@ -4451,6 +4460,7 @@ scenes.push(
   {
     name: 'roster-setups-signups',
     shows: 'Roster Setups with the signup summary line, Bench everyone Absent, and a badge per not-Present night on each player row',
+    init: OWNER_AS_ODONKEY,
     steps: async (t) => {
       const { bosses, difficultyId } = await setupBossList(t);
       await seedSetupSignups(t, difficultyId);
