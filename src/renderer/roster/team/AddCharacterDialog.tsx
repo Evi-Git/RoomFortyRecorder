@@ -1,6 +1,7 @@
 // [RoomFortyRecorder] Roster, Raid team: add a character to a card (wave 3).
-// Typing a name filters the characters seen in our pulls (and linked ones);
-// picking one fills realm, class and spec.
+// Typing a name filters the characters seen in our pulls, linked ones and the
+// guild's members in game (Blizzard); picking one fills realm, class and spec.
+// Nothing is added by itself: people pick their own characters.
 import React from 'react';
 import { specializationById } from 'main/constants';
 import {
@@ -13,7 +14,7 @@ import {
 import { Button } from '../../components/Button/Button';
 import { cn } from '../../components/utils';
 import { CLASS_INFO, CLASS_TOKENS, specsOfClass } from '../classData';
-import type { RosterData, SeenCharacter } from '../model';
+import type { GuildListStatus, RosterData, SeenCharacter } from '../model';
 import {
   CharSeed,
   findChar,
@@ -30,6 +31,7 @@ const AddCharacterDialog = ({
   data,
   pid,
   seen,
+  guild = null,
   loading,
   onAdd,
   onClose,
@@ -39,6 +41,8 @@ const AddCharacterDialog = ({
   /** The card the character goes on. */
   pid: string | null;
   seen: SeenCharacter[];
+  /** How the guild's member list stands (null = unknown). */
+  guild?: GuildListStatus | null;
   /** The seen list hasn't come yet. */
   loading: boolean;
   onAdd: (pid: string, seed: CharSeed) => void;
@@ -61,6 +65,7 @@ const AddCharacterDialog = ({
             playerName={player.name}
             memberId={player.discordId}
             seen={seen}
+            guild={guild}
             loading={loading}
             onAdd={onAdd}
             onClose={onClose}
@@ -77,6 +82,7 @@ const Form = ({
   playerName,
   memberId,
   seen,
+  guild,
   loading,
   onAdd,
   onClose,
@@ -86,6 +92,7 @@ const Form = ({
   playerName: string;
   memberId: string | null;
   seen: SeenCharacter[];
+  guild: GuildListStatus | null;
   loading: boolean;
   onAdd: (pid: string, seed: CharSeed) => void;
   onClose: () => void;
@@ -98,6 +105,13 @@ const Form = ({
   });
   const [picked, setPicked] = React.useState(false);
   const list = suggestions(seen, data, seed.name, memberId);
+  const hasGuild = seen.some((s) => s.inGuild);
+  // The highest level in the guild list: lower ones show their level.
+  const topLevel = Math.max(0, ...seen.map((s) => s.level ?? 0));
+  const guildProblem =
+    guild?.state === 'error'
+      ? `The guild's member list isn't available. ${(guild.error ?? "Blizzard didn't answer").replace(/\.$/, '')}.`
+      : null;
   const name = cleanText(seed.name, NAME_MAX);
   const realm = cleanText(seed.realm, REALM_MAX);
   const clash = name ? findChar(data, name, realm) : null;
@@ -143,7 +157,11 @@ const Form = ({
             maxLength={NAME_MAX}
             autoFocus
             autoComplete="off"
-            placeholder="Type to search characters we've seen"
+            placeholder={
+              hasGuild
+                ? 'Type to search our pulls and the guild'
+                : "Type to search characters we've seen"
+            }
             onChange={(e) => {
               setPicked(false);
               setSeed({ ...seed, name: e.target.value });
@@ -201,14 +219,26 @@ const Form = ({
             {loading
               ? 'Looking for characters we have seen…'
               : list.length
-                ? 'Seen in our pulls'
+                ? hasGuild
+                  ? 'Seen in our pulls, or in the guild'
+                  : 'Seen in our pulls'
                 : seed.name
-                  ? 'No seen character matches. Fill in the rest by hand.'
-                  : 'Nobody new has been seen in our pulls lately.'}
+                  ? hasGuild
+                    ? 'Nobody in our pulls or the guild matches. Fill in the rest by hand.'
+                    : 'No seen character matches. Fill in the rest by hand.'
+                  : hasGuild
+                    ? 'Everyone in our pulls and the guild is on the team already.'
+                    : guild?.state === 'pending'
+                      ? 'Nobody new has been seen in our pulls lately. The guild list is still loading.'
+                      : 'Nobody new has been seen in our pulls lately.'}
           </div>
           {list.length > 0 && (
             <ul
-              aria-label="Characters seen in our pulls"
+              aria-label={
+                hasGuild
+                  ? 'Characters seen in our pulls or in the guild'
+                  : 'Characters seen in our pulls'
+              }
               className="m-0 flex max-h-44 list-none flex-col overflow-y-auto rounded-md border border-panel-line bg-panel-deep p-0"
             >
               {list.map((s) => (
@@ -236,13 +266,21 @@ const Form = ({
                     </span>
                     <span className="text-xs text-foreground">{s.realm}</span>
                     <span className="ml-auto truncate text-xs text-foreground">
-                      {specText(s.specId, s.class)}
-                      {s.member ? ` · ${s.member.userName}` : ''}
+                      {[
+                        s.level && s.level < topLevel ? `Level ${s.level}` : '',
+                        specText(s.specId, s.class),
+                        s.member?.userName ?? '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
+          )}
+          {guildProblem && (
+            <p className="m-0 text-xs text-foreground">{guildProblem}</p>
           )}
         </div>
       )}

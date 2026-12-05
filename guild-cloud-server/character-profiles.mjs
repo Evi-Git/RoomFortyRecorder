@@ -42,6 +42,11 @@ export const LIMITS = {
   lookupWindowMs: 10 * 60 * 1000, // the window `lookupsPer10Min` counts in
   followUpPadMs: 1000, // wait this long past the window before looking up the overflow
   tokenMax: 64_000, // bytes read from the sign-in answer
+  guildEveryMs: 6 * 60 * 60 * 1000, // the guild's member list is fetched again after this
+  guildRetryMs: 10 * 60 * 1000, // after a failed fetch, wait this long before asking again
+  guildMax: 1000, // members kept (a guild holds at most 1000)
+  guildTimeoutMs: 20000, // one fetch of the guild's list, sign-in included, ends within this
+  guildWaitMs: 5000, // "Add a character" waits at most this long for it; the fetch goes on behind
 };
 
 const SLOT_KEYS = [
@@ -63,6 +68,12 @@ const CLASS_TOKEN_OF_NAME = {
   warlock: 'WARLOCK', warrior: 'WARRIOR',
 };
 
+// Blizzard's playable class ids -> our class tokens.
+const CLASS_TOKEN_OF_ID = {
+  1: 'WARRIOR', 2: 'PALADIN', 3: 'HUNTER', 4: 'ROGUE', 5: 'PRIEST', 6: 'DEATHKNIGHT', 7: 'SHAMAN',
+  8: 'MAGE', 9: 'WARLOCK', 10: 'MONK', 11: 'DRUID', 12: 'DEMONHUNTER', 13: 'EVOKER',
+};
+
 const stopped = () => Object.assign(new Error('Stopped'), { noRetry: true });
 /** Wait `ms`; rejects at once when `signal` aborts. */
 const sleep = (ms, signal = null) =>
@@ -80,6 +91,30 @@ const sleep = (ms, signal = null) =>
       resolve();
     }, ms);
     signal?.addEventListener('abort', onAbort, { once: true });
+  });
+/** Rejects once `signal` aborts (to bound a whole chain of requests, not one fetch). */
+const untilAborted = (signal) =>
+  new Promise((_, reject) => {
+    const fail = () => reject(Object.assign(new Error(signal.reason?.name === 'TimeoutError' ? 'Timed out' : 'Stopped'), { noRetry: true }));
+    if (signal.aborted) fail();
+    else signal.addEventListener('abort', fail, { once: true });
+  });
+/** Resolves when `promise` settles, `ms` passes or `signal` aborts, whichever is first. Never rejects. */
+const waitFor = (promise, ms, signal = null) =>
+  new Promise((resolve) => {
+    let timer = null;
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    if (Number.isFinite(ms)) {
+      timer = setTimeout(done, ms);
+      timer.unref?.();
+    }
+    if (signal?.aborted) done();
+    else signal?.addEventListener('abort', done, { once: true });
+    promise.then(done, done);
   });
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -112,6 +147,13 @@ export const realmSlug = (realm) => {
 
 /** A slug that is safe to put in a URL path (what Blizzard and Raider.io use), or false. */
 export const slugOk = (slug) => /^[a-z0-9-]{1,40}$/.test(slug);
+
+/** The Blizzard slug of a guild name: "Room Forty" -> room-forty. */
+export const guildSlug = (name) =>
+  String(name ?? '').trim().normalize('NFKC').toLowerCase().replace(/['’`]/g, '').replace(/\s+/g, '-');
+
+/** "area-52" -> "Area 52": a realm's name when Blizzard's realm list didn't have it. */
+const titleOfSlug = (slug) => slug.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 
 /** A character name the armory can have: letters only, 2-24 of them (so never "." or ".." or anything with a slash). */
 export const nameOk = (name) => /^\p{L}{2,24}$/u.test(name);
@@ -278,6 +320,9 @@ export const createCharacterProfiles = ({
   const oauthUrl = env.GUILD_CLOUD_BLIZZARD_OAUTH || 'https://oauth.battle.net/token';
   const raiderioBase = env.GUILD_CLOUD_RAIDERIO_API || 'https://raider.io/api/v1';
   const armoryOn = Boolean(clientId && clientSecret);
+  // The guild whose member list "Add a character" offers (Blizzard guild roster).
+  const guildName = String(env.GUILD_CLOUD_GUILD || 'Room Forty').trim();
+  const guildRealm = String(env.GUILD_CLOUD_GUILD_REALM || "Zul'jin").trim();
 
   /** { chars: { key: { armory, raiderio } }, updatedAt, sources } */
   // `chars` has no prototype: a character key like "__proto__" is only ever a plain key.
@@ -522,9 +567,9 @@ export const createCharacterProfiles = ({
     return tokenRequest;
   };
 
-  /** GET a Profile API path. null on 404. Throws { fatal } when the keys are refused. */
-  const armoryGet = async (route, signal) => {
-    const url = `${apiBase}${route}?namespace=profile-${region}&locale=en_US`;
+  /** GET a Profile API path (or another namespace's). null on 404. Throws { fatal } when the keys are refused. */
+  const armoryGet = async (route, signal, namespace = 'profile') => {
+    const url = `${apiBase}${route}?namespace=${namespace}-${region}&locale=en_US`;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       // eslint-disable-next-line no-await-in-loop
       const bearer = await getToken();
@@ -577,6 +622,117 @@ export const createCharacterProfiles = ({
     return { data: parseRaiderio(res.body) };
   };
 
+  // ---- The guild's members --------------------------------------------------------
+
+  // Kept in memory only: fetched when someone opens "Add a character" (or a
+  // refresh needs a realm), again after `guildEveryMs`. Nothing is added to
+  // the roster from it: people pick their own characters.
+  let guild = { at: 0, members: [], error: null, errorAt: 0 };
+  let guildRequest = null;
+  let realmNames = { at: 0, bySlug: new Map() };
+
+  /** slug -> realm name from Blizzard's realm list (once a day; a failure keeps the old list). */
+  const loadRealmNames = async (signal) => {
+    if (realmNames.bySlug.size && now() - realmNames.at < 24 * 60 * 60 * 1000) return realmNames.bySlug;
+    try {
+      const body = await armoryGet('/data/wow/realm/index', signal, 'dynamic');
+      const bySlug = new Map();
+      for (const r of Array.isArray(body?.realms) ? body.realms : []) {
+        if (typeof r?.slug === 'string' && typeof r?.name === 'string' && r.name.trim()) bySlug.set(r.slug, r.name.trim().slice(0, 40));
+      }
+      if (bySlug.size) realmNames = { at: now(), bySlug };
+    } catch (error) {
+      if (error?.fatal) throw error;
+      // The names fall back to the slug.
+    }
+    return realmNames.bySlug;
+  };
+
+  const realmNameOf = (slug, bySlug) => {
+    if (bySlug.has(slug)) return bySlug.get(slug);
+    if (slug === realmSlug(guildRealm)) return guildRealm;
+    return titleOfSlug(slug);
+  };
+
+  const fetchGuild = async (signal) => {
+    const gSlug = guildSlug(guildName);
+    const rSlug = realmSlug(guildRealm);
+    if (!gSlug || !slugOk(rSlug)) throw Object.assign(new Error("The guild's realm can't be looked up. Check GUILD_CLOUD_GUILD_REALM."), { fatal: true });
+    const body = await armoryGet(`/data/wow/guild/${encodeURIComponent(rSlug)}/${encodeURIComponent(gSlug)}/roster`, signal);
+    if (!body) throw Object.assign(new Error(`Blizzard doesn't know ${guildName} on ${guildRealm}`), { fatal: true });
+    // No member list at all is a bad answer, not an empty guild: keep the old list and ask again soon.
+    if (!Array.isArray(body.members)) throw new Error("Blizzard's guild roster had no member list");
+    const bySlug = await loadRealmNames(signal);
+    const members = [];
+    const seenKeys = new Set();
+    for (const m of body.members) {
+      const c = m?.character;
+      const name = typeof c?.name === 'string' ? c.name.trim() : '';
+      const slug = typeof c?.realm?.slug === 'string' ? c.realm.slug : '';
+      if (!nameOk(name) || !slugOk(slug)) continue;
+      const realm = realmNameOf(slug, bySlug);
+      const key = characterKey(name, realm);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      members.push({
+        name,
+        realm,
+        class: CLASS_TOKEN_OF_ID[Number(c.playable_class?.id)] ?? '',
+        level: Number.isInteger(c.level) && c.level > 0 && c.level < 1000 ? c.level : null,
+      });
+      if (members.length >= L.guildMax) break;
+    }
+    return members;
+  };
+
+  /**
+   * The guild's members ([{ name, realm, class, level }]) and how the list
+   * stands. Never rejects: a failure keeps the last list and says why.
+   * `quick`: wait at most `guildWaitMs` (the fetch goes on; the answer then
+   * says `pending`, or `ok` with the older list). `signal` only stops this
+   * caller's wait: the fetch is shared.
+   */
+  const guildMembers = async ({ signal = null, quick = false } = {}) => {
+    const status = () => ({
+      state: !armoryOn ? 'off' : guild.at ? (guild.error ? 'stale' : 'ok') : guild.error ? 'error' : 'pending',
+      guild: guildName,
+      realm: guildRealm,
+      at: guild.at || null,
+      error: guild.error,
+    });
+    if (!armoryOn || closed) return { members: guild.members, status: status() };
+    const fresh = guild.at && now() - guild.at < L.guildEveryMs && !guild.error;
+    const waiting = guild.errorAt && now() - guild.errorAt < L.guildRetryMs;
+    if (!fresh && !waiting) {
+      guildRequest ??= (async () => {
+        // The whole fetch (Blizzard sign-in, roster, realm names) ends within guildTimeoutMs, and at once on close.
+        const deadline = AbortSignal.any([shutdown.signal, AbortSignal.timeout(L.guildTimeoutMs)]);
+        try {
+          const members = await Promise.race([fetchGuild(deadline), untilAborted(deadline)]);
+          if (closed) return;
+          guild = { at: now(), members, error: null, errorAt: 0 };
+          log(`[roster] Guild list: ${members.length} members of ${guildName} (${guildRealm})`);
+        } catch (error) {
+          if (closed) return;
+          const message = error?.fatal ? error.message : "Couldn't reach Blizzard";
+          guild = { ...guild, error: message, errorAt: now() };
+          warn(`[roster] Guild list: ${error?.message || error}`);
+        }
+      })().finally(() => {
+        guildRequest = null;
+      });
+    }
+    if (guildRequest) await waitFor(guildRequest, quick ? L.guildWaitMs : Infinity, signal);
+    return { members: guild.members, status: status() };
+  };
+
+  /** The guild member with this name, when exactly one has it (realm unknown). */
+  const guildMemberNamed = (name) => {
+    const wanted = String(name ?? '').trim().toLowerCase();
+    const hits = guild.members.filter((m) => m.name.toLowerCase() === wanted);
+    return hits.length === 1 ? hits[0] : null;
+  };
+
   // ---- A refresh --------------------------------------------------------------------
 
   const nameOf = (c) => String(c?.name ?? '').trim();
@@ -584,7 +740,9 @@ export const createCharacterProfiles = ({
     if (c.realm) return c.realm;
     const wanted = nameOf(c).toLowerCase();
     const matches = (members?.allCharacters?.() ?? []).filter((m) => String(m.name ?? '').trim().toLowerCase() === wanted);
-    return matches.length === 1 ? matches[0].realm || '' : '';
+    if (matches.length === 1 && matches[0].realm) return matches[0].realm;
+    // Else the guild's member of that name.
+    return guildMemberNamed(wanted)?.realm ?? '';
   };
 
   /**
@@ -601,6 +759,8 @@ export const createCharacterProfiles = ({
     const started = now();
     running = (async () => {
       await load();
+      // Characters without a realm can take it from the guild's member list.
+      if (armoryOn && list.some((c) => !c.realm)) await guildMembers({ signal: control.signal });
       const stats = { armory: 0, raiderio: 0, errors: 0, armoryFail: 0, raiderioFail: 0, armoryTried: 0, raiderioTried: 0 };
       const down = { armory: null, raiderio: null }; // a message once a source stops answering
       let consecutive = { armory: 0, raiderio: 0 };
@@ -933,6 +1093,6 @@ export const createCharacterProfiles = ({
     return lastSaveOk;
   };
 
-  return { start, close, flush, report, refresh, refreshNow, rosterChanged, isRunning: () => Boolean(running), ready: load, file, characterKey };
+  return { start, close, flush, report, refresh, refreshNow, rosterChanged, guildMembers, isRunning: () => Boolean(running), ready: load, file, characterKey };
 };
 

@@ -3,7 +3,7 @@
 // `{ ok: false, error, status? }` and never throws. The team and setups are
 // shared documents: see useRoster.ts.
 import type { Answer } from '../plans/api';
-import type { RosterReport, SeenCharacter } from './model';
+import type { GuildListStatus, RosterReport, SeenCharacter } from './model';
 
 export type { Answer };
 
@@ -37,6 +37,11 @@ export const refreshRoster = (keys?: string[]) =>
     keys,
   });
 
-/** Characters seen in the guild's pulls lately, and linked ones never seen. */
+/**
+ * Characters seen in the guild's pulls lately, linked ones never seen, then
+ * the guild's other members (`guild` is missing from older servers).
+ */
 export const getSeenCharacters = () =>
-  call<{ characters: SeenCharacter[] }>({ action: 'rosterCharacters' });
+  call<{ characters: SeenCharacter[]; guild?: GuildListStatus | null }>({
+    action: 'rosterCharacters',
+  });

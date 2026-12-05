@@ -81,9 +81,10 @@ export const seedsOfMember = (
 export const SUGGESTION_LIMIT = 8;
 
 /**
- * Seen characters that match what is typed (name or realm contains it),
- * not on the team yet. Characters of the card's own member come first, then
- * the newest seen. Nothing typed: the newest.
+ * Seen characters (and the guild's members) that match what is typed (name
+ * or realm contains it), not on the team yet. Characters of the card's own
+ * member come first, then the newest seen, then the highest level. Nothing
+ * typed: the newest.
  */
 export const suggestions = (
   seen: SeenCharacter[],
@@ -96,12 +97,20 @@ export const suggestions = (
   const onTeamNames = new Set(
     Object.values(data.chars).map((c) => fold(c.name)),
   );
+  // On the team with no realm: a suggestion of that name (now with a realm,
+  // from the guild) is most likely the same character.
+  const realmlessNames = new Set(
+    Object.values(data.chars)
+      .filter((c) => !c.realm)
+      .map((c) => fold(c.name)),
+  );
   return seen
     .filter(
       (s) =>
         !findChar(data, s.name, s.realm) &&
         // Seen without a realm: the same name on the team is the same character.
         !(!s.realm && onTeamNames.has(fold(s.name))) &&
+        !realmlessNames.has(fold(s.name)) &&
         (!q || fold(s.name).includes(q) || fold(s.realm).includes(q)),
     )
     .sort((a, b) => {
@@ -113,6 +122,7 @@ export const suggestions = (
         mine(b) - mine(a) ||
         starts(b) - starts(a) ||
         b.lastSeenAt - a.lastSeenAt ||
+        (b.level ?? 0) - (a.level ?? 0) ||
         a.name.localeCompare(b.name)
       );
     })

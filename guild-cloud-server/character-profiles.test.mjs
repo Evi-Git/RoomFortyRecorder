@@ -629,3 +629,165 @@ test('flush() is false when the last save failed, true again after a good one', 
   assert.equal(await ok.p.flush(), true);
   await ok.p.close();
 });
+
+// ---- The guild's member list --------------------------------------------------------
+
+const guildNet = ({ roster = 200, realms = 200 } = {}) => {
+  const log = [];
+  const fetchImpl = async (url) => {
+    const u = new URL(String(url));
+    log.push(`${u.pathname}?${u.searchParams.get('namespace')}`);
+    if (u.hostname === 'oauth.battle.net') return reply({ access_token: 't', expires_in: 3600 });
+    if (u.pathname === '/data/wow/realm/index') {
+      return realms === 200 ? reply({ realms: [{ slug: 'zuljin', name: "Zul'jin" }, { slug: 'area-52', name: 'Area 52' }] }) : reply({}, realms);
+    }
+    if (u.pathname === '/data/wow/guild/zuljin/room-forty/roster') {
+      if (roster !== 200) return reply({}, roster);
+      const m = (name, slug, cls, level) => ({ character: { name, realm: { slug }, playable_class: { id: cls }, level }, rank: 3 });
+      return reply({
+        members: [
+          m('Evi', 'zuljin', 5, 90),
+          m('Bank', 'zuljin', 1, 10),
+          m('Far', 'azjol-nerub', 13, 90), // not in the realm list
+          m('Evi', 'zuljin', 5, 90), // twice
+          m('bad name', 'zuljin', 5, 90),
+          m('Odd', '../x', 5, 90),
+          { character: null },
+        ],
+      });
+    }
+    if (u.hostname === 'raider.io') return reply({});
+    return reply({ equipped_item_level: 700, character_class: { name: 'Priest' } });
+  };
+  return { fetchImpl, log };
+};
+
+test('guildMembers: Blizzard guild roster, realm names, class tokens, cached; off without keys', async () => {
+  const net = guildNet();
+  const logs = [];
+  const p = createCharacterProfiles({ storage: tmp(), env: KEYS, fetchImpl: net.fetchImpl, log: (m) => logs.push(m), warn: () => {}, limits: { retryMs: 0 } });
+  const a = await p.guildMembers();
+  assert.deepEqual(a.members, [
+    { name: 'Evi', realm: "Zul'jin", class: 'PRIEST', level: 90 },
+    { name: 'Bank', realm: "Zul'jin", class: 'WARRIOR', level: 10 },
+    { name: 'Far', realm: 'Azjol Nerub', class: 'EVOKER', level: 90 },
+  ]);
+  assert.equal(a.status.state, 'ok');
+  assert.equal(a.status.guild, 'Room Forty');
+  assert.equal(a.status.realm, "Zul'jin");
+  assert.ok(net.log.includes('/data/wow/realm/index?dynamic-us'));
+  assert.ok(net.log.includes('/data/wow/guild/zuljin/room-forty/roster?profile-us'));
+  assert.ok(logs.some((l) => /Guild list: 3 members of Room Forty/.test(l)));
+  const calls = net.log.length;
+  await p.guildMembers();
+  assert.equal(net.log.length, calls, 'the list is kept');
+  await p.close();
+
+  const off = createCharacterProfiles({ storage: tmp(), env: {}, fetchImpl: async () => { throw new Error('no network'); }, log: () => {}, warn: () => {} });
+  const o = await off.guildMembers();
+  assert.deepEqual(o.members, []);
+  assert.equal(o.status.state, 'off');
+  await off.close();
+});
+
+test('guildMembers: another guild by env; a failure says why and waits before asking again', async () => {
+  let now = 1_000_000;
+  const net = guildNet({ roster: 404 });
+  const warns = [];
+  const p = createCharacterProfiles({
+    storage: tmp(), env: { ...KEYS, GUILD_CLOUD_GUILD: 'Room Forty', GUILD_CLOUD_GUILD_REALM: 'Zuljin' }, fetchImpl: net.fetchImpl, now: () => now,
+    log: () => {}, warn: (...m) => warns.push(m.join(' ')), limits: { retryMs: 0 },
+  });
+  const a = await p.guildMembers();
+  assert.equal(a.status.state, 'error');
+  assert.match(a.status.error, /doesn't know Room Forty on Zuljin/);
+  const calls = net.log.length;
+  now += 60_000;
+  await p.guildMembers();
+  assert.equal(net.log.length, calls, 'no new request within the retry wait');
+  await p.close();
+
+  // A list that worked, then Blizzard goes down: the old list stays, marked stale.
+  let down = false;
+  const ok = guildNet();
+  let t = 1_000_000;
+  const q = createCharacterProfiles({
+    storage: tmp(), env: KEYS, now: () => t, log: () => {}, warn: () => {}, limits: { retryMs: 0, retries: 0 },
+    fetchImpl: async (url, init) => (down && !String(url).includes('oauth') ? reply({}, 503) : ok.fetchImpl(url, init)),
+  });
+  assert.equal((await q.guildMembers()).members.length, 3);
+  down = true;
+  t += 7 * 60 * 60 * 1000;
+  const b = await q.guildMembers();
+  assert.equal(b.members.length, 3);
+  assert.equal(b.status.state, 'stale');
+  assert.match(b.status.error, /Couldn't reach Blizzard/);
+  await q.close();
+});
+
+test('a roster character with no realm takes it from the guild list', async () => {
+  const net = guildNet();
+  const p = createCharacterProfiles({ storage: tmp(), env: KEYS, fetchImpl: net.fetchImpl, log: () => {}, warn: () => {}, limits: { retryMs: 0 } });
+  await p.refreshNow([{ key: 'evi-', name: 'Evi', realm: '', class: '', spec: 0 }]);
+  assert.ok(net.log.includes('/profile/wow/character/zuljin/evi?profile-us'), net.log.join('\n'));
+  const r = await p.report([{ key: 'evi-', name: 'Evi', realm: '', class: '', spec: 0 }]);
+  assert.deepEqual(r.characters[0].errors, []);
+  await p.close();
+});
+
+test('guildMembers: an answer with no member list keeps the old list (stale) and asks again after the wait (N3)', async () => {
+  let t = 1_000_000;
+  let broken = false;
+  const ok = guildNet();
+  const p = createCharacterProfiles({
+    storage: tmp(), env: KEYS, now: () => t, log: () => {}, warn: () => {}, limits: { retryMs: 0, retries: 0 },
+    fetchImpl: async (url, init) => (broken && String(url).endsWith('/roster?namespace=profile-us&locale=en_US') ? reply({ _links: {} }) : ok.fetchImpl(url, init)),
+  });
+  assert.equal((await p.guildMembers()).members.length, 3);
+  broken = true;
+  t += 7 * 60 * 60 * 1000;
+  const b = await p.guildMembers();
+  assert.equal(b.members.length, 3, 'the old list stays');
+  assert.equal(b.status.state, 'stale');
+  broken = false;
+  t += 11 * 60 * 1000;
+  const c = await p.guildMembers();
+  assert.equal(c.status.state, 'ok', 'asked again after guildRetryMs, not six hours');
+  await p.close();
+});
+
+test('guildMembers: quick waits at most guildWaitMs; the whole fetch (sign-in too) ends at guildTimeoutMs (N2, N5)', async () => {
+  // A real server's listener keeps Node running; here nothing else does while the fetch hangs.
+  const alive = setInterval(() => {}, 1000);
+  // Blizzard's sign-in never answers (and ignores the abort signal).
+  const p = createCharacterProfiles({
+    storage: tmp(), env: KEYS, log: () => {}, warn: () => {}, limits: { retryMs: 0, guildWaitMs: 50, guildTimeoutMs: 300 },
+    fetchImpl: () => new Promise(() => {}),
+  });
+  const started = Date.now();
+  const a = await p.guildMembers({ quick: true });
+  assert.ok(Date.now() - started < 250, 'quick answer');
+  assert.equal(a.status.state, 'pending');
+  const b = await p.guildMembers();
+  assert.ok(Date.now() - started < 2000, 'bounded by guildTimeoutMs');
+  assert.equal(b.status.state, 'error');
+  await p.close();
+  clearInterval(alive);
+});
+
+test('guildMembers: close() while fetching ends the wait and changes nothing (N5)', async () => {
+  // A real server's listener keeps Node running; here nothing else does while the fetch hangs.
+  const alive = setInterval(() => {}, 1000);
+  const p = createCharacterProfiles({
+    storage: tmp(), env: KEYS, log: () => {}, warn: () => {}, limits: { retryMs: 0, guildTimeoutMs: 60_000 },
+    fetchImpl: () => new Promise(() => {}),
+  });
+  const waiting = p.guildMembers();
+  await new Promise((r) => setTimeout(r, 20));
+  const started = Date.now();
+  await p.close();
+  const a = await waiting;
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(a.status.error, null, 'nothing recorded after close');
+  clearInterval(alive);
+});

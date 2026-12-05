@@ -3995,6 +3995,82 @@ scenes.push(
     },
   },
   {
+    name: 'roster-team-add-character-guild',
+    shows: "Add character with the guild's members (Blizzard): a guild-only character, a low-level one with its level, picked by hand",
+    init: {
+      answers: {
+        ...TEAM_ANSWERS,
+        'pullDesk:rosterCharacters': {
+          ok: true,
+          data: {
+            characters: [
+              ...TEAM_SEEN.map((c) => ({ ...c, inGuild: true, level: 90 })),
+              { name: 'Brakka', realm: "Zul'jin", class: 'DEMONHUNTER', specId: 0, lastSeenAt: 0, pulls: 0, member: null, inGuild: true, level: 90 },
+              { name: 'Brambank', realm: "Zul'jin", class: 'WARRIOR', specId: 0, lastSeenAt: 0, pulls: 0, member: null, inGuild: true, level: 12 },
+            ],
+            guild: { state: 'ok', guild: 'Room Forty', realm: "Zul'jin", at: Date.now() - 600e3, error: null },
+          },
+        },
+      },
+    },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      const card = t.page.getByRole('article', { name: 'Zinic' });
+      await card.getByRole('button', { name: 'Add character' }).click();
+      await t.text('Add a character');
+      await t.page.getByLabel('Name', { exact: true }).fill('br');
+      await t.text('Seen in our pulls, or in the guild');
+      await t.page.getByRole('button', { name: /Brakka/ }).waitFor();
+      await t.page.getByRole('button', { name: /Brambank.*Level 12/ }).waitFor();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'roster-team-add-character-guild-pick',
+    shows: 'Picking a guild-only character fills its realm and class',
+    continue: true,
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: /Brakka/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      const realm = await dialog.getByLabel('Realm', { exact: true }).inputValue();
+      const cls = await dialog.getByLabel(/^Class/).inputValue();
+      if (realm !== "Zul'jin" || cls !== 'DEMONHUNTER') throw new Error(`guild pick: ${realm} ${cls}`);
+      await t.settle(200);
+    },
+  },
+  {
+    name: 'roster-team-add-character-guild-error',
+    shows: "Add character when Blizzard's guild list failed: the pulls still suggest, the reason shows under the list",
+    init: {
+      answers: {
+        ...TEAM_ANSWERS,
+        'pullDesk:rosterCharacters': {
+          ok: true,
+          data: {
+            characters: TEAM_SEEN,
+            guild: { state: 'error', guild: 'Room Forty', realm: "Zul'jin", at: null, error: "Couldn't reach Blizzard" },
+          },
+        },
+      },
+    },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedTeam(t);
+      await teamPrefs(t);
+      await openRoster(t, 'team');
+      const card = t.page.getByRole('article', { name: 'Zinic' });
+      await card.getByRole('button', { name: 'Add character' }).click();
+      await t.text('Add a character');
+      await t.page.getByLabel('Name', { exact: true }).fill('bre');
+      await t.text('Seen in our pulls');
+      await t.text("The guild's member list isn't available. Couldn't reach Blizzard.");
+      await t.settle(300);
+    },
+  },
+  {
     name: 'roster-team-add-character',
     shows: 'Add character on a card: typing "bre" filters the seen characters',
     init: { answers: TEAM_ANSWERS },

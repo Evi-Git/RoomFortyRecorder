@@ -51,7 +51,8 @@ do not count.
 
 Realm slugs: "Area 52" and "Area52" become `area-52`, "Zul'jin" `zuljin`, "TwistingNether" and
 "Twisting Nether" `twisting-nether`. A character with no realm uses the realm of a single linked
-character of the same name, else it is reported with "Add the realm to look this character up".
+character of the same name, else of the guild's only member of that name (the guild's member list,
+below), else it is reported with "Add the realm to look this character up".
 The combat log has no realm, so pull data is matched by character name.
 
 Refresh: `POST /roster/refresh` (rosterEdit), body `{ keys?: string[] }` (max 4 KB, 20 keys, must be
@@ -62,8 +63,24 @@ characters at most). The live event `rosterReport` is broadcast when it finishes
 refreshes by itself: first about 2 minutes after start, then whenever the data is over 4 hours old,
 and a character added to the roster is looked up within about 20 seconds.
 
-`GET /roster/characters` (rosterView): characters seen in the newest 40 pull reports, plus linked
-characters never seen (`lastSeenAt: 0`), at most 200.
+`GET /roster/characters` (rosterView): `{ characters, guild }`. `characters`: those seen in the newest
+40 pull reports, plus linked characters never seen (`lastSeenAt: 0`), at most 200; then the guild's
+other members, highest level first (at most 1000). Each has `inGuild` and `level` (`null` when not in
+the guild). A character seen in a pull with no linked realm takes the realm (and class, when the pull
+had no spec) from the guild's only member of that name. Nothing is added to the roster from the guild
+list: people pick their own characters in "Add a character".
+
+The guild's member list: Blizzard's guild roster (`/data/wow/guild/<realm>/<guild>/roster`,
+`profile-<region>`) for `GUILD_CLOUD_GUILD` on `GUILD_CLOUD_GUILD_REALM` (default Zul'jin), with
+realm names from the realm index (`dynamic-<region>`, once a day). Kept in memory, fetched again after
+6 hours; after a failure (or an answer with no member list) the last list stays and nothing is asked
+again for 10 minutes. One fetch, Blizzard sign-in included, ends within 20 seconds; `GET
+/roster/characters` waits for it at most 5 seconds and answers `pending` (or `ok` with the older list)
+while it goes on. The app shows each list as it comes, asks once more a few seconds after a
+`pending`, and asks again the next time a dialog opens when the list was `pending`, `stale` or
+`error`. `guild` is
+`{ state: off|pending|ok|stale|error, guild, realm, at, error }`. A roster character with no realm
+also takes it from the guild list when looking it up. Log: `[roster] Guild list: N members of …`.
 
 Details of the report's fields:
 - `tier` is the number of tier pieces from the armory, or `null` when only log data exists (the log has no set information).
