@@ -4355,3 +4355,121 @@ scenes.push({
     await openCalendar(t, 'calendar');
   },
 });
+
+// --- wave 4: home next raid and setup signups ---
+// Home's "Next raid" card (next night, team counts, my answer) and the
+// signup badges + "Bench everyone Absent" on Roster -> Setups. Both read the
+// sample schedule and answers from the calendar foundation helpers above.
+
+const openHomeCard = async (t) => {
+  await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Home' }).waitFor({ timeout: 20000 });
+  await t.page.locator('[data-card="next-raid"]').waitFor({ timeout: 20000 });
+  await t.page.locator('[data-card="next-raid"] [data-testid="next-raid-when"], [data-card="next-raid"] [data-state="empty"]').first().waitFor({ timeout: 20000 });
+  await t.settle(800);
+};
+
+/** Answers for the next two weeks, Odonkey Pending; clears any seeded time away. */
+async function seedNextRaid(t) {
+  await seedRoster(t);
+  await seedCalendar(t);
+  await seedAway(t, [{ op: 'del', path: ['away'] }, { op: 'set', path: ['away'], value: {} }]);
+  const now = Date.now();
+  await seedSignups(t, sampleNights(now - 86400000, now + 15 * 86400000));
+}
+
+scenes.push(
+  {
+    name: 'home-next-raid',
+    shows: 'Home with the Next raid card: when, team counts, and Odonkey Pending (brass outline, "You haven\'t answered")',
+    steps: async (t) => {
+      await seedNextRaid(t);
+      await openHomeCard(t);
+    },
+  },
+  {
+    name: 'home-next-raid-answered',
+    shows: 'The Next raid card after clicking Late: my chip says Late, Late is pressed, Pending count dropped, outline gone',
+    continue: true,
+    steps: async (t) => {
+      const card = t.page.locator('[data-card="next-raid"]');
+      await card.getByRole('button', { name: 'Late', exact: true }).click();
+      await card.locator('[data-testid="next-raid-answer"]:not([data-pending])').waitFor({ timeout: 10000 });
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'home-next-raid-empty',
+    shows: 'The Next raid card with no schedule at all: "No raid nights yet" and the officer link',
+    steps: async (t) => {
+      await seedRoster(t);
+      await seedCalendar(t, [{ op: 'del', path: ['schedules', SAMPLE_SCHEDULE_ID] }]);
+      await openHomeCard(t);
+    },
+  },
+);
+
+/** Calendar for the setup's difficulty, this week's answers, two players Absent all week, one away. */
+async function seedSetupSignups(t, difficultyId) {
+  await seedRoster(t);
+  const config = sampleCalendarConfig();
+  const schedule = { ...config.schedules[SAMPLE_SCHEDULE_ID], difficultyId };
+  await seedCalendar(t, [
+    { op: 'set', path: ['tz'], value: config.tz },
+    { op: 'set', path: ['schedules', SAMPLE_SCHEDULE_ID], value: schedule },
+  ]);
+  const week = planWeek();
+  const from = Date.parse(`${week}T15:00:00Z`);
+  const nights = sampleNights(from, from + 7 * 86400000, { ...config, schedules: { [SAMPLE_SCHEDULE_ID]: schedule } }).filter(
+    (n) => n.week === week,
+  );
+  const absentAll = [3, 8, 14];
+  await seedSignups(t, nights, (list) => [
+    ...sampleSignupOps(list),
+    ...list.flatMap((n) =>
+      absentAll.map((i) => ({
+        op: 'set',
+        path: ['nights', n.id, rosterPid(i)],
+        value: { status: 'absent', by: HARNESS_DISCORD_ID, at: n.startAt - 86400000, note: i === 8 ? 'Away at a wedding' : undefined },
+      })),
+    ),
+  ]);
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  await seedAway(t, [
+    { op: 'set', path: ['away'], value: {} },
+    {
+      op: 'set',
+      path: ['away', 'aseedaway1'],
+      value: { pid: rosterPid(9), from: day(from - 86400000), to: day(from + 8 * 86400000), note: 'Holiday', by: HARNESS_DISCORD_ID },
+    },
+  ]);
+  return nights.length;
+}
+
+scenes.push(
+  {
+    name: 'roster-setups-signups',
+    shows: 'Roster Setups with the signup summary line, Bench everyone Absent, and a badge per not-Present night on each player row',
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      await seedSetupSignups(t, difficultyId);
+      await seedSetup(t, difficultyId, setupBossOps(bosses));
+      await t.page.evaluate((d) => localStorage.setItem('rf-roster-setup-difficulty', String(d)), difficultyId);
+      await openRoster(t, 'setups');
+      await t.page.getByRole('grid', { name: 'Setup grid' }).waitFor({ timeout: 20000 });
+      await t.page.locator('[data-testid="setup-signups"]').waitFor({ timeout: 20000 });
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'roster-setups-signups-bench',
+    shows: 'After Bench everyone Absent: the toast ("Benched N players on M bosses", pinned seat left alone) and the benched rows',
+    continue: true,
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: /Bench everyone Absent/ }).click();
+      await t.text('Benched');
+      await t.settle(700);
+    },
+  },
+);
