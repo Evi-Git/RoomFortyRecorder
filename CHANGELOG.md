@@ -4,7 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.187] - Unreleased
+## [1.9.188] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Changed
+- **Names instead of ids, across the app.**
+  - Admin → Activity keeps the names of characters and people in link, unlink and claim entries, so an unlinked character no longer shows as its lower-case key and a removed member's history still names them. Entries from before this update keep the old wording.
+  - The Cooldown planner, Home and the NSRT copy use a boss's name from any difficulty before "Boss <id>". A plan that won't load names its boss. Flex Mythic reads Mythic.
+  - Plans spell out classes ("Death Knight") and name specs ("Restoration Shaman") on assignments.
+  - On the Dashboard, a note saved under the wrong boss names both bosses, a missed cooldown in the Discord post shows the spell's name, and Boss settings shows the default channel as #channel-name.
+  - "Viewing as" shows the rank's name, never its id.
+  - Logs tooltips drop talent node, item and enchant ids, and a mob's id shows only when two mobs share a name.
+
+## [1.9.187] - 2026-12-05
 ### Changed
 - **Admin → Activity names what was edited.** Plan edits read "on Kith'ix (Mythic, week of Dec 1)" instead of the plan's raw id, setup edits "(Mythic, week of Dec 1)", and roster edits "roster edits". A week from another year names the year. If the boss names can't be read, a plan shows as "boss <id>" until Refresh reads them again.
 
