@@ -75,8 +75,9 @@ describe('ranges', () => {
       from: '2026-12-01',
       to: '2026-12-07',
     })!;
-    expect(r.from).toBe(new Date(2026, 11, 1).getTime());
-    expect(r.to).toBeGreaterThan(new Date(2026, 11, 8).getTime() - 1);
+    // Guild-time midnights (America/New_York by default), whatever the PC's zone.
+    expect(r.from).toBe(Date.parse('2026-12-01T05:00:00Z'));
+    expect(r.to).toBe(Date.parse('2026-12-08T05:00:00Z'));
   });
   test('custom problems', () => {
     expect(customProblem({ from: '', to: '2026-12-01' })).toMatch(/both/);
