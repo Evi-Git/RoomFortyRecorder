@@ -47,7 +47,8 @@ audit trail ("Evi made 3 signup edits (week of Dec 1)").
 A schedule's `days`, times and difficulty never change in place (only
 `until` and `title` do): the app changes a schedule by setting `until` to the
 day before and adding a new one `from` that day (`changeSchedule`), so nights
-already past keep their time and their answers.
+already past keep their time and their answers. `until` and `title` change
+only a schedule that exists, and `until` is never before its `from`.
 
 Caps: at most 20 **running** schedules (no `until`, or `until` today or
 later; ended ones are history and don't count), 200 kept in all. One-off
@@ -93,8 +94,10 @@ A player is **Absent** on every night whose `date` is inside the range,
 including nights added later, unless they answered that night themselves
 (`statusFor`). Officers add, change and remove anyone's. Raiders manage their
 own, without rewriting the past: new time away starts today (guild date) or
-later; time away that has started can't be removed, only ended early (same
-`from`, `to` no earlier than yesterday); at most 20 upcoming entries each.
+later, tomorrow once one of today's (not cancelled) raids has started; time
+away that has started can't be removed, only ended early (same `from`, `to`
+no earlier than yesterday); time away that has ended can't be changed; at
+most 20 upcoming entries each.
 500 entries ending within the last year are kept for the guild.
 
 ## Attendance: `GET /api/guild/:guild/attendance?from=<ms>&to=<ms>`
