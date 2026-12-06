@@ -4,7 +4,7 @@ import React from 'react';
 import { Button } from '../../components/Button/Button';
 import { nightDate, shortDate } from '../../clock';
 import { CALENDAR_LIMITS } from '../model';
-import { AwayRow, awayError } from './logic';
+import { AwayRow, awayAction, awayAddError } from './logic';
 
 type Props = {
   rows: AwayRow[];
@@ -18,6 +18,9 @@ type Props = {
   canRemove: (row: AwayRow) => boolean;
   onAdd: (a: { pid: string; from: string; to: string; note: string }) => void;
   onRemove: (id: string) => void;
+  onEnd: (row: AwayRow) => void;
+  /** My upcoming entries (raiders are capped). */
+  upcomingMine: number;
 };
 
 const dayText = (date: string) => shortDate(nightDate(date));
@@ -36,6 +39,8 @@ const AwaySection = ({
   canRemove,
   onAdd,
   onRemove,
+  onEnd,
+  upcomingMine,
 }: Props) => {
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
@@ -44,8 +49,16 @@ const AwaySection = ({
   const who = canPickPlayer
     ? pid || defaultPid || players[0]?.pid || ''
     : (defaultPid ?? '');
-  const problem = from || to ? awayError(from, to) : null;
-  const ready = canAdd && !!who && !!from && !!to && !awayError(from, to);
+  const problem =
+    from || to
+      ? awayAddError(from, to, canPickPlayer, today, upcomingMine)
+      : null;
+  const ready =
+    canAdd &&
+    !!who &&
+    !!from &&
+    !!to &&
+    !awayAddError(from, to, canPickPlayer, today, upcomingMine);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
@@ -94,17 +107,29 @@ const AwaySection = ({
                   {r.note}
                 </span>
               )}
-              {canRemove(r) && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="ml-auto"
-                  aria-label={`Remove time away ${dayText(r.from)} to ${dayText(r.to)}${r.mine ? '' : ` for ${r.name}`}`}
-                  onClick={() => onRemove(r.id)}
-                >
-                  Remove
-                </Button>
-              )}
+              {canRemove(r) &&
+                (awayAction(r, canPickPlayer, today) === 'end' ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="ml-auto"
+                    title="It has started: you can end it early, not delete it."
+                    aria-label={`End time away early ${dayText(r.from)} to ${dayText(r.to)}`}
+                    onClick={() => onEnd(r)}
+                  >
+                    End early
+                  </Button>
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="ml-auto"
+                    aria-label={`Remove time away ${dayText(r.from)} to ${dayText(r.to)}${r.mine ? '' : ` for ${r.name}`}`}
+                    onClick={() => onRemove(r.id)}
+                  >
+                    Remove
+                  </Button>
+                ))}
             </li>
           ))}
         </ul>
@@ -137,7 +162,7 @@ const AwaySection = ({
             type="date"
             aria-label="Away from"
             value={from}
-            min={today}
+            min={canPickPlayer ? undefined : today}
             disabled={!canAdd}
             onChange={(e) => {
               setFrom(e.target.value);
@@ -152,7 +177,7 @@ const AwaySection = ({
             type="date"
             aria-label="Away to"
             value={to}
-            min={from || today}
+            min={from || (canPickPlayer ? undefined : today)}
             disabled={!canAdd}
             onChange={(e) => setTo(e.target.value)}
             className={inputClass}

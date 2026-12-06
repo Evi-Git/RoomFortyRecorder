@@ -35,6 +35,7 @@ import {
   countStatuses,
   defaultNightId,
   eligibleIds,
+  endAwayOps,
   monthKeyOf,
   localDateOf,
   monthView,
@@ -374,6 +375,8 @@ const MonthTab = () => {
           );
         }}
         onRemove={(id) => away.send(removeAway(id))}
+        onEnd={(row) => away.send(endAwayOps(row, today))}
+        upcomingMine={rows.filter((r) => r.mine).length}
       />
     </div>
   );

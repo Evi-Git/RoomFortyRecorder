@@ -1,6 +1,11 @@
 /** The Calendar tab's rules (src/renderer/calendar/month/logic.ts). */
 import {
+  awayAction,
+  awayAddError,
   awayError,
+  awayStarted,
+  endAwayOps,
+  RAIDER_AWAY_CAP,
   bulkOps,
   awayRows,
   bulkEligible,
@@ -394,6 +399,63 @@ describe('signups readiness', () => {
     );
     expect(pickReason({ ...night, cancelled: true }, before, 'ready')).toBe(
       'Cancelled',
+    );
+  });
+});
+
+describe('time away rules for raiders', () => {
+  const today = '2026-12-05';
+  const row = {
+    id: 'a1',
+    name: 'Tanky',
+    mine: true,
+    pid: 'p1',
+    from: '2026-12-01',
+    to: '2026-12-10',
+    by: 'd1',
+    note: 'Trip',
+  };
+  it('a started entry can only be ended early', () => {
+    expect(awayStarted(row, today)).toBe(true);
+    expect(awayAction(row, false, today)).toBe('end');
+    expect(awayAction({ from: '2026-12-05' }, false, today)).toBe('remove');
+    expect(awayAction({ from: '2026-12-20' }, false, today)).toBe('remove');
+  });
+  it('officers always remove', () => {
+    expect(awayAction(row, true, today)).toBe('remove');
+  });
+  it('ending early keeps the entry and sets to = yesterday', () => {
+    expect(endAwayOps(row, today)).toEqual([
+      {
+        op: 'set',
+        path: ['away', 'a1'],
+        value: {
+          pid: 'p1',
+          from: '2026-12-01',
+          to: '2026-12-04',
+          by: 'd1',
+          note: 'Trip',
+        },
+      },
+    ]);
+  });
+  it('raiders cannot start before today, nor keep more than 20 upcoming', () => {
+    expect(awayAddError('2026-12-04', '2026-12-06', false, today, 0)).toMatch(
+      /before today/,
+    );
+    expect(
+      awayAddError('2026-12-05', '2026-12-06', false, today, 0),
+    ).toBeNull();
+    expect(
+      awayAddError('2026-12-05', '2026-12-06', false, today, RAIDER_AWAY_CAP),
+    ).toMatch(/At most 20/);
+  });
+  it('officers may back-date and ignore the cap', () => {
+    expect(
+      awayAddError('2026-12-01', '2026-12-06', true, today, 99),
+    ).toBeNull();
+    expect(awayAddError('2026-12-06', '2026-12-01', true, today, 0)).toMatch(
+      /before/,
     );
   });
 });

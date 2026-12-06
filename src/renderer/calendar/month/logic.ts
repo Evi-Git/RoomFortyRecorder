@@ -23,6 +23,7 @@ import {
   SIGNUP_STATUSES,
   statusFor,
   answerOpen,
+  addAway,
   CollabOp,
   setAnswer,
   SignupStatus,
@@ -322,4 +323,49 @@ export const bulkOps = (
     );
   });
   return out;
+};
+
+/** The most upcoming time away entries a raider may keep (the server's cap). */
+export const RAIDER_AWAY_CAP = 20;
+
+/** Has this time away started (by guild date `today`)? */
+export const awayStarted = (row: Pick<Away, 'from'>, today: string): boolean =>
+  row.from < today;
+
+/**
+ * What a viewer may do with an entry. Officers remove anything; raiders
+ * remove time away that hasn't started and can only end a started one early.
+ */
+export const awayAction = (
+  row: Pick<Away, 'from'>,
+  officer: boolean,
+  today: string,
+): 'remove' | 'end' => (officer || !awayStarted(row, today) ? 'remove' : 'end');
+
+/** Ops that end a started entry yesterday (same `from`, `to` = yesterday). */
+export const endAwayOps = (row: AwayRow, today: string): CollabOp[] => {
+  return addAway(row.id, {
+    pid: row.pid,
+    from: row.from,
+    to: addDays(today, -1),
+    ...(row.note ? { note: row.note } : {}),
+    by: row.by,
+  });
+};
+
+/** Why a raider (not an officer) can't add this time away, or null. */
+export const awayAddError = (
+  from: string,
+  to: string,
+  officer: boolean,
+  today: string,
+  upcomingMine: number,
+): string | null => {
+  const dates = awayError(from, to);
+  if (dates) return dates;
+  if (officer) return null;
+  if (from < today) return "Time away can't start before today.";
+  if (upcomingMine >= RAIDER_AWAY_CAP)
+    return `At most ${RAIDER_AWAY_CAP} upcoming time away entries. Remove one first.`;
+  return null;
 };
