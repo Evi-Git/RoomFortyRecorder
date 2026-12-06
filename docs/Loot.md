@@ -197,13 +197,52 @@ level in RCLC (`ilvl: null`). Match `Name-Realm` to roster characters; keep
 unmatched rows with `cid: null`. "Loot this season" counts `COUNCIL_KINDS`
 only; bonus and personal rows are listed but counted apart.
 
-## Overview (`loot-overview.mjs`, W2)
+## Overview (`loot-overview.mjs`)
 
-`GET /loot/overview` (lootEdit): what the Team tab needs (per player: sim age
-per content, ranked count, loot this season by kind; per boss: who ranked
-which item, rank, gain, already got) so officers don't subscribe to up to 60
-wishlists. Refetched on `lootWishlists` / `lootSims` / `lootLedger`. W2
-documents the exact shape here when it lands.
+`GET /loot/overview` (`lootEdit`): built server-side from `wishlist/<pid>` via
+`collab.peek`, `sims.simsOf`, `ledger.rowsOf`, and the current season's loot
+table so officers don't subscribe to up to 60 wishlists. Refetched on
+`lootWishlists` / `lootSims` / `lootLedger`.
+
+```json
+{
+  "season": { "id": "smid2", "label": "…", "startAt": 0, "raids": [1320] } | null,
+  "builtAt": 0,
+  "players": [{
+    "pid": "p…", "name": "…", "role": "tank", "order": 1,
+    "chars": [{
+      "cid": "h…", "name": "…", "realm": "…", "class": "PALADIN", "spec": 66, "status": "main",
+      "simAge": { "raid-myth": 0 | null, "raid-heroic": 0 | null, "mplus": 0 | null },
+      "rankedCount": 0, "gotCount": 0,
+      "lootCount": 0, "lootByKind": { "bis": 1 }, "bonusCount": 0, "personalCount": 0,
+      "want": { "<journalEncounterId>": "heroic" | "mythic" | "both" }
+    }]
+  }],
+  "bosses": [{
+    "raidId": 1320, "raidName": "…", "journalId": 2895, "encounterId": 3492 | null, "name": "…",
+    "items": [{
+      "id": 268202, "name": "…", "slot": "TRINKET", "quality": "EPIC", "icon": "inv_…" | null,
+      "entries": [{
+        "pid": "p…", "playerName": "…", "cid": "h…", "charName": "…",
+        "class": "PALADIN", "spec": 66,
+        "rank": 1 | null, "note": "", "wishSpec": 65 | null,
+        "got": false, "gotAt": 0 | null,
+        "gains": {
+          "raid-myth": { "gain": 1500, "pct": 1.5, "ilvl": 341 } | null,
+          "raid-heroic": { "gain": 800, "pct": 0.8, "ilvl": 328 } | null
+        }
+      }]
+    }]
+  }]
+}
+```
+
+- `lootCount` counts `COUNCIL_KINDS` only; `bonusCount` and `personalCount` are
+  reported apart.
+- `items[].entries` includes everyone who ranked the item (`rank` 1–5) plus
+  unranked characters with a positive raid ST sim gain (`rank: null`), sorted
+  by rank then sim `pct`. Drives both the per-boss view and the **Boss × Raider**
+  matrix.
 
 ## App
 

@@ -39,6 +39,9 @@ import {
   useSignupsDoc,
 } from '../../calendar/useCalendar';
 import { allows, usePermissions } from '../../usePermissions';
+import { subscribeLive } from '../../liveEvents';
+import { getLootTable, getSims } from '../../loot/api';
+import type { LootTable, SimRecord } from '../../loot/model';
 import { getDoc, listBosses, listPlans, type PlanBoss } from '../../plans/api';
 import { isTyping } from '../../plans/editor';
 import { characterKey, weekOf } from '../../plans/model';
@@ -135,9 +138,38 @@ const SetupsTab = () => {
   // Who signed up for this week's nights (only with calendar access).
   const permissions = usePermissions();
   const calendarView = allows(permissions, 'calendarView');
+  const lootEdit = allows(permissions, 'lootEdit');
   const calendar = useCalendarConfig(calendarView);
   const awayDoc = useAwayDoc(calendarView);
   const signups = useSignupsDoc(calendarView ? week : null);
+
+  // Wave 5 (D7, lootEdit only): display-only sim gain chips per seat + boss total.
+  const [lootSims, setLootSims] = React.useState<Record<
+    string,
+    Record<string, SimRecord>
+  > | null>(null);
+  const [lootTable, setLootTable] = React.useState<LootTable | null>(null);
+  React.useEffect(() => {
+    if (!active || !lootEdit) return undefined;
+    let live = true;
+    const loadLoot = () => {
+      Promise.all([getSims(), getLootTable()])
+        .then(([sRes, tRes]) => {
+          if (!live) return;
+          if (sRes.ok) setLootSims(sRes.data.sims ?? {});
+          if (tRes.ok) setLootTable(tRes.data);
+        })
+        .catch(() => {});
+    };
+    loadLoot();
+    const unsub = subscribeLive(({ event }) => {
+      if (event === 'lootSims' || event === 'resync') loadLoot();
+    });
+    return () => {
+      live = false;
+      unsub();
+    };
+  }, [active, lootEdit]);
 
   // The bosses the guild has pulled (for Start and Add boss).
   const [bosses, setBosses] = React.useState<
@@ -629,6 +661,8 @@ const SetupsTab = () => {
         myPid={playerOfMember(teamData, me.discordId)}
         ilvlOf={ilvlOf}
         plans={me.planView ? (plans ?? new Map()) : null}
+        lootSims={lootEdit ? lootSims : null}
+        lootTable={lootEdit ? lootTable : null}
         send={(ops) => setup.send(ops)}
         openPlan={(enc) =>
           goTo({

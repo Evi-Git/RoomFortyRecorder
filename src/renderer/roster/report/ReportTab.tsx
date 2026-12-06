@@ -14,6 +14,10 @@ import { Tooltip } from '../../components/Tooltip/Tooltip';
 import { cn } from '../../components/utils';
 import { dateTime } from '../../clock';
 import { local, PREF } from '../../prefs';
+import { subscribeLive } from '../../liveEvents';
+import { allows, usePermissions } from '../../usePermissions';
+import { getSims } from '../../loot/api';
+import type { SimRecord } from '../../loot/model';
 import { useRosterContext } from '../context';
 import { DIFFICULTY_NAME, ROLES, ROLE_LABEL } from '../model';
 import type { Role } from '../model';
@@ -167,6 +171,49 @@ const ReportTab = () => {
     reload();
   };
 
+  const permissions = usePermissions();
+  const lootEdit = allows(permissions, 'lootEdit');
+  const [simsByCid, setSimsByCid] = React.useState<
+    Record<string, Record<string, SimRecord>>
+  >({});
+
+  React.useEffect(() => {
+    if (!lootEdit) return undefined;
+    let live = true;
+    const loadSims = () => {
+      getSims()
+        .then((res) => {
+          if (live && res.ok) setSimsByCid(res.data.sims ?? {});
+        })
+        .catch(() => {});
+    };
+    loadSims();
+    const unsub = subscribeLive(({ event }) => {
+      if (event === 'lootSims' || event === 'resync') loadSims();
+    });
+    return () => {
+      live = false;
+      unsub();
+    };
+  }, [lootEdit]);
+
+  const simAgeByCid = React.useMemo(() => {
+    const map = new Map<string, number | null>();
+    Object.entries(simsByCid).forEach(([cid, recs]) => {
+      let newest: number | null = null;
+      Object.values(recs ?? {}).forEach((rec) => {
+        if (
+          Number.isFinite(rec.simmedAt) &&
+          (newest === null || rec.simmedAt > newest)
+        ) {
+          newest = rec.simmedAt;
+        }
+      });
+      map.set(cid, newest);
+    });
+    return map;
+  }, [simsByCid]);
+
   const allRows = joinReport(team.data, report);
   // A saved player focus that is no longer on the team means Everyone.
   const shown =
@@ -186,6 +233,8 @@ const ReportTab = () => {
     onRefreshOne: (key) => {
       refresh([key]);
     },
+    showSimAge: lootEdit,
+    simAgeByCid,
   };
 
   // Players with a character to show, for the member focus.
