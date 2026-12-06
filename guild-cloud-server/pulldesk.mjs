@@ -699,7 +699,11 @@ export const createPullDesk = (options) => {
           index.pulls.push(pull);
           added += 1;
         }
-        options.onReport?.(pull, written);
+        try {
+          options.onReport?.(pull, written);
+        } catch (error) {
+          console.warn('[pulldesk] onReport hook failed', error?.message || error);
+        }
         touched.add(`${item.encounterId}:${item.difficultyId}`);
       }
       const bosses = [...new Set(fetched.pulls.map((p) => p.encounterName))];
@@ -936,7 +940,11 @@ export const createPullDesk = (options) => {
     // The real duration may turn a claimed pull into (or out of) a reset.
     renumber(pull.encounterId, pull.difficultyId);
     if (namesChanged) await persist();
-    options.onReport?.(pull, report);
+    try {
+      options.onReport?.(pull, report);
+    } catch (error) {
+      console.warn('[pulldesk] onReport hook failed', error?.message || error);
+    }
     return report;
   };
 

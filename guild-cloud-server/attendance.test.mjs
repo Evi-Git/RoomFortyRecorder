@@ -226,6 +226,8 @@ test('GET /attendance validates query params and 120-day range cap', async () =>
     assert.equal((await env.get(`?from=${t0}&to=${t0}`)).status, 400);
     assert.equal((await env.get(`?from=${t0}&to=${t0 - 1000}`)).status, 400);
     assert.equal((await env.get(`?from=${t0}&to=${t0 + 120 * DAY + 1}`)).status, 400);
+    assert.equal((await env.get('?from=999999999999000&to=999999999999999')).status, 400);
+    assert.equal((await env.get('?from=-1000&to=1000')).status, 400);
     assert.equal((await env.get(`?from=${t0}&to=${t0 + 120 * DAY}`)).status, 200);
 
     const badPath = {};
@@ -797,15 +799,25 @@ test('participation index persists across restarts without re-reading reports, a
       log: () => {},
     });
     // onReport + flush before ready()/report() must merge with, not wipe, the disk cache.
-    restarted.onReport(
-      { id: 'p-cached-2', encounterId: 3182, encounterName: "Belo'ren", difficultyId: 16, startedAt: monStart + 25 * MINUTE, duration: 140, result: 'wipe', reset: false, source: 'app' },
-      { roster: [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }] },
-    );
+    const cached2 = {
+      id: 'p-cached-2',
+      encounterId: 3182,
+      encounterName: "Belo'ren",
+      difficultyId: 16,
+      startedAt: monStart + 25 * MINUTE,
+      duration: 140,
+      result: 'wipe',
+      reset: false,
+      source: 'app',
+    };
+    env.pulls.push(cached2);
+    restarted.onReport(cached2, { roster: [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }] });
     await restarted.flush();
     const second = await restarted.report(monStart - HOUR, monStart + 2 * HOUR);
     assert.equal(second.nights.length, 1);
     assert.equal(second.nights[0].players[P_ALICE].pulls, 2);
     await restarted.close();
+    env.pulls.pop();
 
     // Corrupt index file + restored report file -> rebuilds cleanly without throwing.
     await fsp.writeFile(reportPath, savedRaw);
@@ -974,6 +986,315 @@ test('cancelled night pulls fall through to unscheduled; partial setup does not 
     assert.deepEqual(tueNight.players.pgone0001, { result: 'excused', pulls: 0, status: 'pending', marked: true });
   } finally {
     await env.cleanup();
+  }
+});
+
+// ---- Review fixes: C1, C2, C3, C7, C9, C10 --------------------------------------
+
+test('C1: back-to-back nights of different difficulty prefer matching difficulty over in-window', async () => {
+  const mon = recentMonday(Date.now());
+  const nowMs = zonedToUtc(addDays(mon, 1), '12:00', TZ);
+  const env = await makeEnv({ nowMs });
+  try {
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, [
+      set(['players', P_ALICE], { name: 'Alice', role: 'healer', discordId: ALICE_ID, note: '', order: 1 }),
+      set(['players', P_BOB], { name: 'Bob', role: 'tank', discordId: BOB_ID, note: '', order: 2 }),
+      set(['chars', 'halice001'], { player: P_ALICE, name: 'Alice', realm: "Zul'jin", class: 'PRIEST', spec: 256, status: 'main' }),
+      set(['chars', 'hbob00001'], { player: P_BOB, name: 'Bob', realm: "Zul'jin", class: 'WARRIOR', spec: 73, status: 'main' }),
+    ]);
+    await postDoc(env.collab, CALENDAR_TYPE, CONFIG_ID, [
+      set(['tz'], TZ),
+      set(['schedules', 'sheroic1'], { days: [1], start: '19:00', end: '20:30', difficultyId: 15, from: mon, until: null }),
+      set(['schedules', 'smythic1'], { days: [1], start: '20:30', end: '23:30', difficultyId: 16, from: mon, until: null }),
+    ]);
+
+    // Direction 1: Heroic pull running 5 min over into Mythic's span (20:35) -> must match Heroic!
+    await env.addPull(
+      {
+        id: 'p-c1-heroic-late',
+        encounterId: 3182,
+        encounterName: "Belo'ren",
+        difficultyId: 15,
+        startedAt: zonedToUtc(mon, '20:35', TZ),
+        duration: 150,
+        result: 'kill',
+        reset: false,
+        source: 'app',
+      },
+      [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }],
+    );
+    // Direction 2: Mythic pull starting 5 min early inside Heroic's span (20:25) -> must match Mythic!
+    await env.addPull(
+      {
+        id: 'p-c1-mythic-early',
+        encounterId: 3176,
+        encounterName: 'Averzian',
+        difficultyId: 16,
+        startedAt: zonedToUtc(mon, '20:25', TZ),
+        duration: 180,
+        result: 'wipe',
+        reset: false,
+        source: 'app',
+      },
+      [{ guid: 'Player-3674-0000B001', name: 'Bob', specId: 73 }],
+    );
+
+    const res = await env.get(`?from=${zonedToUtc(mon, '00:00', TZ)}&to=${zonedToUtc(addDays(mon, 1), '00:00', TZ)}`);
+    assert.equal(res.status, 200);
+    const heroic = res.body.nights.find((n) => n.nightId === `${mon}-sheroic1`);
+    const mythic = res.body.nights.find((n) => n.nightId === `${mon}-smythic1`);
+    assert.equal(heroic.pulls, 1);
+    assert.equal(heroic.players[P_ALICE].result, 'attended');
+    assert.equal(heroic.players[P_BOB].pulls, 0);
+    assert.equal(mythic.pulls, 1);
+    assert.equal(mythic.players[P_BOB].result, 'attended');
+    assert.equal(mythic.players[P_ALICE].pulls, 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('C2 & C3: syncPulls never overwrites concurrent onReport, and prunes pulls removed from allPulls()', async () => {
+  const mon = recentMonday(Date.now());
+  const monStart = zonedToUtc(mon, '20:00', TZ);
+  const nowMs = monStart + 6 * HOUR;
+  const env = await makeEnv({ nowMs });
+  try {
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, [
+      set(['players', P_ALICE], { name: 'Alice', role: 'healer', discordId: ALICE_ID, note: '', order: 1 }),
+      set(['players', P_BOB], { name: 'Bob', role: 'tank', discordId: BOB_ID, note: '', order: 2 }),
+      set(['chars', 'halice001'], { player: P_ALICE, name: 'Alice', realm: "Zul'jin", class: 'PRIEST', spec: 256, status: 'main' }),
+      set(['chars', 'hbob00001'], { player: P_BOB, name: 'Bob', realm: "Zul'jin", class: 'WARRIOR', spec: 73, status: 'main' }),
+    ]);
+
+    const pull = {
+      id: 'p-race-1',
+      encounterId: 3182,
+      encounterName: "Belo'ren",
+      difficultyId: 16,
+      startedAt: monStart + 20 * MINUTE,
+      duration: 180,
+      result: 'wipe',
+      reset: false,
+      source: 'wcl',
+    };
+    await env.addPull(pull, [{ name: 'Alice', specId: 0 }]);
+
+    // First sync caches WCL pull (Alice only).
+    const first = await env.attendance.report(monStart - HOUR, monStart + 2 * HOUR);
+    assert.equal(first.nights[0].players[P_ALICE].pulls, 1);
+    assert.equal(first.nights[0].players[P_BOB], undefined);
+
+    // Simulate WCL -> real log upgrade starting while disk still holds the old WCL report:
+    // source changes so syncPulls queues a read; pause readFile mid-flight, then fire onReport with Bob!
+    pull.source = 'app';
+    const realReadFile = fsp.readFile;
+    let releaseRead;
+    const readStarted = new Promise((resolve) => {
+      fsp.readFile = async (file, ...args) => {
+        if (String(file).endsWith('p-race-1.json')) {
+          resolve();
+          await new Promise((r) => {
+            releaseRead = r;
+          });
+        }
+        return realReadFile.call(fsp, file, ...args);
+      };
+    });
+
+    let afterRace;
+    try {
+      const inFlight = env.attendance.report(monStart - HOUR, monStart + 2 * HOUR);
+      await readStarted;
+      // onReport fires with fresh app-log players (Alice + Bob) before the stale disk read resolves.
+      env.attendance.onReport(pull, {
+        roster: [
+          { guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 },
+          { guid: 'Player-3674-0000B001', name: 'Bob', specId: 73 },
+        ],
+      });
+      fsp.readFile = realReadFile;
+      releaseRead();
+      afterRace = await inFlight;
+    } finally {
+      fsp.readFile = realReadFile;
+      if (releaseRead) releaseRead();
+    }
+    assert.equal(afterRace.nights[0].players[P_ALICE].pulls, 1);
+    assert.equal(afterRace.nights[0].players[P_BOB].pulls, 1, 'C2: stale sync read must not overwrite fresher onReport');
+    // Subsequent requests still have Bob too.
+    const nextReq = await env.attendance.report(monStart - HOUR, monStart + 2 * HOUR);
+    assert.equal(nextReq.nights[0].players[P_BOB].pulls, 1);
+
+    // C3: pull leaves allPulls() (e.g. failed re-analysis) -> pruned from index & no longer counted!
+    env.pulls.length = 0;
+    const afterPrune = await env.attendance.report(monStart - HOUR, monStart + 2 * HOUR);
+    assert.deepEqual(afterPrune.nights, []);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('C7 & C9: in-progress night keeps 0-pull players upcoming until endAt + 90m; nameless unmatched reads Unknown', async () => {
+  const mon = recentMonday(Date.now());
+  const monStart = zonedToUtc(mon, '20:00', TZ);
+  const monEnd = zonedToUtc(mon, '23:30', TZ);
+  // 30 min into the raid (still in progress!).
+  const env = await makeEnv({ nowMs: monStart + 30 * MINUTE });
+  try {
+    const sid = 'slive001';
+    const monId = `${mon}-${sid}`;
+    const monWeek = weekOf(monStart);
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, [
+      set(['players', P_ALICE], { name: 'Alice', role: 'healer', discordId: ALICE_ID, note: '', order: 1 }),
+      set(['players', P_BOB], { name: 'Bob', role: 'tank', discordId: BOB_ID, note: '', order: 2 }),
+      set(['players', P_CARA], { name: 'Cara', role: 'melee', discordId: CARA_ID, note: '', order: 3 }),
+      set(['chars', 'halice001'], { player: P_ALICE, name: 'Alice', realm: "Zul'jin", class: 'PRIEST', spec: 256, status: 'main' }),
+    ]);
+    await postDoc(env.collab, CALENDAR_TYPE, CONFIG_ID, [
+      set(['tz'], TZ),
+      set(['schedules', sid], { days: [1], start: '20:00', end: '23:30', difficultyId: 16, from: mon, until: null }),
+      set(['marks', monId, P_CARA], 'excused'),
+    ]);
+    await postDoc(env.collab, SIGNUPS_TYPE, monWeek, [
+      set(['nights', monId, P_ALICE], { status: 'present', by: OFFICER, at: monStart - HOUR }),
+      set(['nights', monId, P_BOB], { status: 'present', by: OFFICER, at: monStart - HOUR }),
+    ]);
+    await env.addPull(
+      {
+        id: 'p-live-1',
+        encounterId: 3182,
+        encounterName: "Belo'ren",
+        difficultyId: 16,
+        startedAt: monStart + 10 * MINUTE,
+        duration: 150,
+        result: 'wipe',
+        reset: false,
+        source: 'app',
+      },
+      [
+        { guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 },
+        { guid: 'Player-3674-0000DEAD', name: '', specId: 71 },
+      ],
+    );
+
+    const live = await env.attendance.report(monStart - HOUR, monEnd + 2 * HOUR);
+    const nLive = live.nights[0];
+    assert.equal(nLive.players[P_ALICE].result, 'attended');
+    assert.equal(nLive.players[P_BOB].result, 'upcoming', 'C7: not noshow while raid is still running');
+    assert.equal(nLive.players[P_CARA].result, 'excused', 'officer mark still applies during running night');
+    assert.equal(nLive.players[P_CARA].marked, true);
+    assert.deepEqual(nLive.unmatched, [{ name: 'Unknown', pulls: 1, ambiguous: false }]);
+
+    // Once past endAt + 90m, Bob becomes noshow.
+    env.setNow(monEnd + 91 * MINUTE);
+    const after = await env.attendance.report(monStart - HOUR, monEnd + 2 * HOUR);
+    assert.equal(after.nights[0].players[P_BOB].result, 'noshow');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('C10: schedule split (until + new schedule), one-off extra night, and flex Mythic 233 via real pulldesk', async () => {
+  const mon = recentMonday(Date.now());
+  const tue = addDays(mon, 1);
+  const thu = addDays(mon, 3);
+  const nowMs = zonedToUtc(addDays(thu, 1), '12:00', TZ);
+  const env = await makeEnv({ nowMs });
+  try {
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, [
+      set(['players', P_ALICE], { name: 'Alice', role: 'healer', discordId: ALICE_ID, note: '', order: 1 }),
+      set(['chars', 'halice001'], { player: P_ALICE, name: 'Alice', realm: "Zul'jin", class: 'PRIEST', spec: 256, status: 'main' }),
+    ]);
+    // Old schedule ended Monday; new schedule starts Tuesday at 21:00; one-off extra night on Thursday.
+    const extraId = `${thu}-xbonus01`;
+    await postDoc(env.collab, CALENDAR_TYPE, CONFIG_ID, [
+      set(['tz'], TZ),
+      set(['schedules', 'sold0001'], { days: [1, 2], start: '20:00', end: '23:00', difficultyId: 16, from: mon, until: mon }),
+      set(['schedules', 'snew0001'], { days: [1, 2], start: '21:00', end: '23:30', difficultyId: 16, from: tue, until: null }),
+      set(['extra', extraId], { date: thu, start: '19:30', end: '22:00', difficultyId: 15, title: 'Farm' }),
+    ]);
+    await env.addPull(
+      { id: 'p-old-mon', encounterId: 3182, encounterName: "Belo'ren", difficultyId: 16, startedAt: zonedToUtc(mon, '20:15', TZ), duration: 150, result: 'kill', reset: false, source: 'app' },
+      [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }],
+    );
+    await env.addPull(
+      { id: 'p-new-tue', encounterId: 3176, encounterName: 'Averzian', difficultyId: 233, startedAt: zonedToUtc(tue, '21:15', TZ), duration: 150, result: 'kill', reset: false, source: 'app' },
+      [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }],
+    );
+    await env.addPull(
+      { id: 'p-extra-thu', encounterId: 3182, encounterName: "Belo'ren", difficultyId: 15, startedAt: zonedToUtc(thu, '20:00', TZ), duration: 120, result: 'kill', reset: false, source: 'app' },
+      [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }],
+    );
+
+    const res = await env.get(`?from=${zonedToUtc(mon, '00:00', TZ)}&to=${zonedToUtc(addDays(thu, 1), '00:00', TZ)}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      res.body.nights.map((n) => [n.nightId, n.pulls, n.difficultyId]),
+      [
+        [`${mon}-sold0001`, 1, 16],
+        [`${tue}-snew0001`, 1, 16],
+        [extraId, 1, 15],
+      ],
+    );
+    assert.ok(res.body.nights.every((n) => n.players[P_ALICE].result === 'attended'));
+  } finally {
+    await env.cleanup();
+  }
+
+  // Real pulldesk with flex Mythic 233: allPulls() & onReport normalize 233 -> 16.
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'rf-att-233-'));
+  const lines = fs.readFileSync(path.join(here, '../tests/logs/retail/beloren_boss_hp.txt'), 'utf8').split('\n');
+  const start = lines.findIndex((l) => l.includes('  ENCOUNTER_START,'));
+  const end = lines.findIndex((l) => l.includes('  ENCOUNTER_END,'));
+  const gz = zlib.gzipSync(`${lines.slice(start, end + 1).join('\n')}\n`);
+  const pullStartedAt = Date.now() - 2 * HOUR;
+  const collab = createCollab({ storage, can: async () => true, charactersOf: () => [], sweepMs: 3600000, log: () => {} });
+  registerRosterTypes(collab);
+  registerCalendarTypes(collab);
+  let att;
+  const desk = createPullDesk({
+    storage,
+    readBody: async (req) => req.body || {},
+    json: (res, status, body) => Object.assign(res, { status, body }),
+    fail: (res, status, error) => Object.assign(res, { status, body: { error } }),
+    memberRoleNames: async () => ['officer'],
+    journal: { configured: false, talents: async () => null, spells: async () => ({ spells: {} }) },
+    botToken: '',
+    env: {},
+    wcl: { configured: false },
+    onReport: (p, r) => att.onReport(p, r),
+  });
+  att = createAttendance({ storage, collab, pullDesk: () => desk, log: () => {} });
+  try {
+    await desk.ready();
+    const callDesk = async (method, rest, body) => {
+      const req = body instanceof Buffer ? Object.assign(Readable.from([body]), { method }) : { method, body };
+      Object.assign(req, { cloudUserId: '1', cloudUserName: 'Raider1' });
+      const res = { writeHead(s) { this.status = s; }, end(d) { this.raw = d; } };
+      await desk.handle(req, res, rest, new URL('http://x/'));
+      return res;
+    };
+    const claim = await callDesk('POST', ['backfill'], {
+      encounterId: 3182,
+      encounterName: "Belo'ren, Child of Al'ar",
+      difficultyId: 233,
+      startedAt: pullStartedAt,
+      duration: 172,
+      result: false,
+      bossPercent: 61,
+    });
+    const put = await callDesk('PUT', ['pulls', claim.body.pullId, 'log'], gz);
+    assert.equal(put.body?.status, 'ready');
+    assert.equal(desk.allPulls()[0].difficultyId, 16);
+    const out = await att.report(pullStartedAt - HOUR, Date.now());
+    assert.equal(out.nights[0].difficultyId, 16);
+  } finally {
+    await att.close();
+    await desk.idle();
+    await desk.close();
+    await collab.flush();
+    await fsp.rm(storage, { recursive: true, force: true });
   }
 });
 

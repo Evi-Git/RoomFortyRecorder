@@ -2700,6 +2700,9 @@ const main = async () => {
   await members.ready();
   await classifyOldLinks();
   await pullDesk.ready();
+  // Warm the attendance participation index in the background so the first
+  // GET /attendance request doesn't have to parse every report file synchronously.
+  attendance.warm();
   const server = http.createServer((req, res) => {
     requestHandler(req, res).catch((error) => {
       if (

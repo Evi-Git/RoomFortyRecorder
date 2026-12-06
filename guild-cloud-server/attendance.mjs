@@ -88,12 +88,15 @@ export const raidDateOf = (ms, tz) => {
   return p.h < UNSCHEDULED_CUTOFF_HOUR ? addDays(date, -1) : date;
 };
 
+const MIN_EPOCH_MS = 0;
+const MAX_EPOCH_MS = 4102444800000; // 2100-01-01T00:00:00Z
+
 const parseEpoch = (raw) => {
   if (raw === null || raw === undefined) return null;
   const s = String(raw).trim();
   if (!s || !/^-?\d+(?:\.\d+)?$/.test(s)) return null;
   const n = Number(s);
-  return Number.isFinite(n) && Math.abs(n) <= 1e15 ? n : null;
+  return Number.isFinite(n) && n >= MIN_EPOCH_MS && n <= MAX_EPOCH_MS ? n : null;
 };
 
 const buildEntry = (pull, report) => {
@@ -147,9 +150,9 @@ const entryChanged = (prev, pull) => {
 /**
  * Pick which non-cancelled night a pull belongs to (or null if none matches).
  * Window: [startAt - 60 min, endAt + 90 min]. If two nights overlap (e.g. a
- * Heroic night immediately followed by Mythic), prefer a night whose actual
- * [startAt, endAt) contains the pull, then matching difficultyId, then the
- * nearest midpoint.
+ * Heroic night immediately followed by Mythic), prefer matching difficultyId
+ * first, then a night whose actual [startAt, endAt) contains the pull, then
+ * the nearest midpoint.
  */
 const matchNightForPull = (pull, activeNights) => {
   const t = pull.startedAt;
@@ -157,20 +160,20 @@ const matchNightForPull = (pull, activeNights) => {
   let bestScore = null;
   for (const n of activeNights) {
     if (t < n.startAt - WINDOW_BEFORE_MS || t > n.endAt + WINDOW_AFTER_MS) continue;
-    const inside = t >= n.startAt && t < n.endAt ? 0 : 1;
     const diffMatch = n.difficultyId === pull.difficultyId ? 0 : 1;
+    const inside = t >= n.startAt && t < n.endAt ? 0 : 1;
     const dist = Math.abs(t - (n.startAt + n.endAt) / 2);
     if (
       !best ||
-      inside < bestScore.inside ||
-      (inside === bestScore.inside &&
-        (diffMatch < bestScore.diffMatch ||
-          (diffMatch === bestScore.diffMatch &&
+      diffMatch < bestScore.diffMatch ||
+      (diffMatch === bestScore.diffMatch &&
+        (inside < bestScore.inside ||
+          (inside === bestScore.inside &&
             (dist < bestScore.dist ||
               (dist === bestScore.dist && (n.startAt < best.startAt || (n.startAt === best.startAt && n.id < best.id)))))))
     ) {
       best = n;
-      bestScore = { inside, diffMatch, dist };
+      bestScore = { diffMatch, inside, dist };
     }
   }
   return best;
@@ -231,10 +234,8 @@ const makeResolver = (rosterDoc, members) => {
     if (pid) addTo(pidsByMemberChar, lower(c?.name), pid);
   }
 
-  return (participant) => {
-    const guid = participant.guid;
-    const name = participant.name;
-    const key = lower(name);
+  const cache = new Map();
+  const compute = (guid, key) => {
     let knownOwner = null;
     if (guid && typeof members?.ownerOf === 'function') {
       knownOwner = members.ownerOf(guid) || null;
@@ -266,6 +267,18 @@ const makeResolver = (rosterDoc, members) => {
       }
     }
     return { pid: null, ambiguous: false };
+  };
+
+  return (participant) => {
+    const guid = participant.guid || '';
+    const key = lower(participant.name);
+    const cacheKey = `${guid}\0${key}`;
+    let hit = cache.get(cacheKey);
+    if (!hit) {
+      hit = compute(guid || null, key);
+      cache.set(cacheKey, hit);
+    }
+    return hit;
   };
 };
 
@@ -301,7 +314,7 @@ const summarizePulls = (pulls, resolve) => {
           pidPulls.set(hit.pid, (pidPulls.get(hit.pid) || 0) + 1);
         }
       } else {
-        const display = part.name || part.guid || 'Unknown';
+        const display = part.name || 'Unknown';
         const ukey = display.toLowerCase();
         if (!seenUnmatched.has(ukey)) {
           seenUnmatched.add(ukey);
@@ -357,6 +370,8 @@ export const createAttendance = ({
   const desk = () => (typeof pullDesk === 'function' ? pullDesk() : pullDesk);
 
   const index = new Map();
+  // Bumped by onReport so an in-flight syncPulls read never overwrites a newer entry (C2).
+  const revisions = new Map();
   let loadPromise = null;
   let syncPromise = null;
   let dirty = false;
@@ -427,9 +442,10 @@ export const createAttendance = ({
 
   /** Called by pulldesk.mjs whenever a pull is analyzed or imported. */
   const onReport = (pull, report) => {
-    if (!pull?.id) return;
+    if (!pull?.id || RESERVED_KEYS.has(pull.id)) return;
     const entry = buildEntry(pull, report);
     if (!entry) return;
+    revisions.set(pull.id, (revisions.get(pull.id) || 0) + 1);
     index.set(pull.id, entry);
     scheduleSave();
   };
@@ -450,19 +466,31 @@ export const createAttendance = ({
       const pd = desk();
       if (!pd || typeof pd.allPulls !== 'function') return;
       const list = pd.allPulls();
+      const liveIds = new Set();
       const todo = [];
       for (const p of list) {
         if (!p?.id || RESERVED_KEYS.has(p.id)) continue;
+        liveIds.add(p.id);
         const existing = index.get(p.id);
         if (!existing || entryChanged(existing, p)) todo.push(p);
       }
-      if (!todo.length) return;
+      // Drop entries whose pull is no longer ready / present in pulldesk (C3).
       let changed = false;
+      for (const id of [...index.keys()]) {
+        if (!liveIds.has(id)) {
+          index.delete(id);
+          revisions.delete(id);
+          changed = true;
+        }
+      }
       for (let i = 0; i < todo.length; i += READ_CONCURRENCY) {
         const batch = todo.slice(i, i + READ_CONCURRENCY);
+        const revs = batch.map((p) => revisions.get(p.id) || 0);
         // eslint-disable-next-line no-await-in-loop
         const reports = await Promise.all(batch.map((p) => readReport(p.id)));
         batch.forEach((p, idx) => {
+          // If onReport updated this pull while we were reading disk, keep onReport's fresher entry.
+          if ((revisions.get(p.id) || 0) !== revs[idx]) return;
           const report = reports[idx];
           if (!report) return;
           const entry = buildEntry(p, report);
@@ -477,6 +505,12 @@ export const createAttendance = ({
     });
     return syncPromise;
   };
+
+  /** Warm the index in the background at server startup (never rejects). */
+  const warm = () =>
+    syncPulls().catch((error) => {
+      log(`Initial index warm-up failed: ${error?.message || error}`);
+    });
 
   /** Compute the AttendanceReport for [from, to) (epoch ms). */
   const report = async (from, to) => {
@@ -575,7 +609,8 @@ export const createAttendance = ({
       const nightMarks = own(marks, n.id);
       const nightAnswers = own(signups?.nights, n.id);
       const encounterIds = summary.encounters.map((e) => e.encounterId);
-      const upcoming = nowMs < n.startAt;
+      const notStarted = nowMs < n.startAt;
+      const inProgress = !notStarted && nowMs < n.endAt + WINDOW_AFTER_MS;
 
       // Every player on the roster, plus any former player who still has a
       // signup or officer mark on this night.
@@ -601,13 +636,16 @@ export const createAttendance = ({
 
         let result;
         let marked = false;
-        if (upcoming) {
+        if (notStarted) {
           result = 'upcoming';
         } else if (hasMark) {
           result = mark;
           marked = true;
         } else if (pulls > 0) {
           result = 'attended';
+        } else if (inProgress) {
+          // Still inside the night's pull window: don't flag noshow/unknown mid-raid (C7).
+          result = 'upcoming';
         } else if (summary.pulls === 0) {
           result = 'unknown';
         } else if (status === 'absent' || status === 'tentative') {
@@ -706,6 +744,7 @@ export const createAttendance = ({
     handle,
     report,
     onReport,
+    warm,
     ready,
     flush,
     close,
