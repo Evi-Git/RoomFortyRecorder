@@ -13,6 +13,7 @@
 import {
   addDays,
   AttendanceNight,
+  AttendanceReport,
   DEFAULT_TZ,
   zonedToUtc,
   AttendancePlayer,
@@ -112,13 +113,18 @@ export type Summary = {
 export const nightCounts = (n: AttendanceNight): boolean =>
   n.nightId !== null && !n.cancelled;
 
-/** The player's result for a night, with an officer's mark (live config) on top. */
+/**
+ * The player's result for a night, with an officer's mark (live config) on
+ * top. As docs/Calendar.md says: a cancelled night lists no players and a
+ * night that hasn't started is `upcoming`, so a mark applies to neither.
+ */
 export const effective = (
   night: AttendanceNight,
   pid: string,
   marks: CalendarConfig['marks'] | undefined,
 ): AttendancePlayer | undefined => {
   const player = night.players[pid];
+  if (night.cancelled || player?.result === 'upcoming') return player;
   const mark = night.nightId && marks ? marks[night.nightId]?.[pid] : undefined;
   if (mark === 'benched' || mark === 'excused') {
     return {
@@ -212,7 +218,7 @@ export const buildRows = (
   );
   const removed: Row[] = [...gone].sort().map((pid) => ({
     pid,
-    name: `Former player ${pid.slice(-4)}`,
+    name: 'Former player',
     role: null,
     removed: true,
     summary: summarize(pid, nights, marks),
@@ -276,7 +282,7 @@ export const difficultyShort = (id: number): string =>
   '?';
 
 export const difficultyWord = (id: number): string =>
-  DIFFICULTY_NAME[id] ?? `Difficulty ${id}`;
+  DIFFICULTY_NAME[id] ?? 'Other difficulty';
 
 /** "Mythic · Mon, Dec 7" plus "Unscheduled" / "Cancelled" for the tooltip and column. */
 export const nightWords = (n: AttendanceNight, day: string): string =>
@@ -330,3 +336,44 @@ export const wclNights = (nights: AttendanceNight[]): AttendanceNight[] =>
 /** Nights with names in the logs no roster card could be matched to. */
 export const unmatchedNights = (nights: AttendanceNight[]): AttendanceNight[] =>
   nights.filter((n) => n.unmatched.length > 0);
+
+// ---- What the tab shows while the report loads ---------------------------------------
+
+export type AttendanceState =
+  | { status: 'loading'; report: AttendanceReport | null }
+  | { status: 'ready'; report: AttendanceReport }
+  /** No range to ask for (an invalid custom range): nothing is loading. */
+  | { status: 'idle'; report: AttendanceReport | null }
+  /** The guild server is older than this feature (404). */
+  | { status: 'old'; report: null }
+  | { status: 'failed'; report: AttendanceReport | null; error: string };
+
+/** The answer to one request, tagged with the request's key. */
+export type Answered = {
+  key: string;
+  result:
+    | { status: 'ready'; report: AttendanceReport }
+    | { status: 'old' }
+    | { status: 'failed'; error: string };
+};
+
+/**
+ * What to show: nothing to ask (`hasRange` false) is `idle`, never an endless
+ * `loading`; an answer to another request than the current `key` is stale, so
+ * `loading` (with the last report); otherwise the answer.
+ */
+export const attendanceState = (
+  answered: Answered | null,
+  key: string,
+  lastReport: AttendanceReport | null,
+  hasRange: boolean,
+): AttendanceState => {
+  if (!hasRange) return { status: 'idle', report: lastReport };
+  if (!answered || answered.key !== key)
+    return { status: 'loading', report: lastReport };
+  const { result } = answered;
+  if (result.status === 'ready')
+    return { status: 'ready', report: result.report };
+  if (result.status === 'old') return { status: 'old', report: null };
+  return { status: 'failed', report: lastReport, error: result.error };
+};

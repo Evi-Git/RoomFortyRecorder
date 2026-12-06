@@ -4,6 +4,7 @@
 import React from 'react';
 import { cn } from '../../components/utils';
 import { SimpleSelect } from '../../components/Select/SimpleSelect';
+import { useScopedIds } from '../../components/SettingsCard/SettingsCard';
 import { fieldClass } from '../../roster/team/look';
 import { Schedule } from '../model';
 import {
@@ -135,21 +136,24 @@ export const DifficultyField = ({
 }: {
   value: Schedule['difficultyId'];
   onChange: (v: Schedule['difficultyId']) => void;
-}) => (
-  <div className="grid gap-1 text-xs text-foreground">
-    <span id="difficulty-label">Difficulty</span>
-    <SimpleSelect
-      aria-label="Difficulty"
-      value={String(value)}
-      onChange={(v) => onChange(Number(v) as Schedule['difficultyId'])}
-      options={DIFFICULTY_CHOICES.map((d) => ({
-        value: String(d.id),
-        label: d.label,
-      }))}
-      className="h-8 w-32 rounded-md bg-panel-raised"
-    />
-  </div>
-);
+}) => {
+  const id = useScopedIds();
+  return (
+    <div className="grid gap-1 text-xs text-foreground">
+      <span id={id('difficulty-label')}>Difficulty</span>
+      <SimpleSelect
+        aria-label="Difficulty"
+        value={String(value)}
+        onChange={(v) => onChange(Number(v) as Schedule['difficultyId'])}
+        options={DIFFICULTY_CHOICES.map((d) => ({
+          value: String(d.id),
+          label: d.label,
+        }))}
+        className="h-8 w-32 rounded-md bg-panel-raised"
+      />
+    </div>
+  );
+};
 
 export const TitleField = ({
   value,

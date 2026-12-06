@@ -1,31 +1,26 @@
 // [RoomFortyRecorder] Calendar, Attendance tab: loads the report (wave 4).
-// Asks when the range changes, when the tab becomes active, and on
-// `reload()`. Only the newest request counts: an older answer that arrives
-// late is dropped. What was on screen stays until the new answer comes.
+// Asks when the range changes, when the tab becomes active, on `reload()`,
+// when the guild server resyncs (its live stream came back) and when who is
+// looking changes (sign-in, "view as"). Only the newest request counts: an
+// older answer that arrives late, or one that arrives after the tab went away,
+// is dropped. What was on screen stays until the new answer comes.
 import React from 'react';
+import { subscribeLive } from '../../liveEvents';
+import { usePermissions } from '../../usePermissions';
 import { getAttendance } from '../api';
 import type { AttendanceReport } from '../model';
+import { Answered, attendanceState } from './logic';
 
-export type AttendanceState =
-  | { status: 'loading'; report: AttendanceReport | null }
-  | { status: 'ready'; report: AttendanceReport }
-  /** The guild server is older than this feature (404). */
-  | { status: 'old'; report: null }
-  | { status: 'failed'; report: AttendanceReport | null; error: string };
-
-type Answered = {
-  /** Which request this answers: the range and the reload count. */
-  key: string;
-  result:
-    | { status: 'ready'; report: AttendanceReport }
-    | { status: 'old' }
-    | { status: 'failed'; error: string };
-};
+export type { AttendanceState } from './logic';
 
 export const useAttendance = (
   range: { from: number; to: number } | null,
   active: boolean,
+  /** The signed-in Discord id (a change of person means another answer). */
+  discordId: string | null,
 ) => {
+  const permissions = usePermissions();
+  const viewAs = permissions?.viewAs ?? '';
   const [answered, setAnswered] = React.useState<Answered | null>(null);
   const [lastReport, setLastReport] = React.useState<AttendanceReport | null>(
     null,
@@ -34,10 +29,10 @@ export const useAttendance = (
   const ticket = React.useRef(0);
   const from = range?.from ?? null;
   const to = range?.to ?? null;
-  const key = `${from}-${to}-${reloads}`;
+  const key = `${from}-${to}-${reloads}-${viewAs}-${discordId ?? ''}`;
 
   React.useEffect(() => {
-    if (!active || from === null || to === null) return;
+    if (!active || from === null || to === null) return undefined;
     ticket.current += 1;
     const mine = ticket.current;
     const done = (result: Answered['result']) => {
@@ -58,23 +53,23 @@ export const useAttendance = (
           error: error instanceof Error ? error.message : String(error),
         }),
       );
+    // Leaving (unmount, another range, the tab going away) drops the answer.
+    return () => {
+      ticket.current += 1;
+    };
   }, [active, from, to, key]);
+
+  // The live stream coming back may mean missed changes: ask again.
+  React.useEffect(
+    () =>
+      subscribeLive(({ event }) => {
+        if (event === 'resync') setReloads((n) => n + 1);
+      }),
+    [],
+  );
 
   const reload = React.useCallback(() => setReloads((n) => n + 1), []);
 
-  let state: AttendanceState;
-  if (!answered || answered.key !== key) {
-    state = { status: 'loading', report: lastReport };
-  } else if (answered.result.status === 'ready') {
-    state = { status: 'ready', report: answered.result.report };
-  } else if (answered.result.status === 'old') {
-    state = { status: 'old', report: null };
-  } else {
-    state = {
-      status: 'failed',
-      report: lastReport,
-      error: answered.result.error,
-    };
-  }
+  const state = attendanceState(answered, key, lastReport, range !== null);
   return { state, reload };
 };

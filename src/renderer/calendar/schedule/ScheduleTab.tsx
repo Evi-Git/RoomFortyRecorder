@@ -17,6 +17,7 @@ import {
   SettingRow,
   settingsButtonClass,
   SettingsSection,
+  useScopedIds,
 } from '../../components/SettingsCard/SettingsCard';
 import { cn } from '../../components/utils';
 import { shortNight } from '../../clock';
@@ -28,7 +29,6 @@ import {
   addExtraNight,
   addSchedule,
   cancelNight,
-  changeSchedule,
   endSchedule,
   extraNightId,
   newCalendarId,
@@ -39,7 +39,6 @@ import {
   setTimeZone,
   uncancelNight,
   zonedDate,
-  zonedToUtc,
   zoneOf,
 } from '../model';
 import ScheduleDialog from './ScheduleDialog';
@@ -51,17 +50,19 @@ import {
 import {
   daysText,
   difficultyLabel,
+  editOps,
   extraBody,
   kindOf,
+  recentExtraCount,
   runningCount,
   splitSchedules,
   timeSpan,
   viewerZone,
+  weeksAheadRange,
   zoneChoices,
 } from './logic';
 
 const WEEKS_AHEAD = 8;
-const DAY = 86400000;
 
 const Pill = ({
   children,
@@ -159,6 +160,7 @@ const ScheduleRow = ({
 
 const ScheduleTab = () => {
   const { config, me, now } = useCalendarContext();
+  const id = useScopedIds();
   const tz = zoneOf(config.data);
   const today = zonedDate(now, tz);
   const tomorrow = addDays(today, 1);
@@ -184,8 +186,8 @@ const ScheduleTab = () => {
 
   // From the start of today (guild time), so tonight stays in the list.
   const nights = React.useMemo(() => {
-    const from = zonedToUtc(today, '00:00', tz);
-    return nightsBetween(config.data, from, from + WEEKS_AHEAD * 7 * DAY);
+    const { from, to } = weeksAheadRange(today, tz, WEEKS_AHEAD);
+    return nightsBetween(config.data, from, to);
   }, [config.data, today, tz]);
 
   if (config.status === 'loading') {
@@ -196,6 +198,7 @@ const ScheduleTab = () => {
       <ErrorState
         error={config.error ?? 'Could not load'}
         what="Couldn't load the calendar"
+        onRetry={config.reload}
       />
     );
   }
@@ -205,7 +208,7 @@ const ScheduleTab = () => {
   const groups = zoneChoices(tz, viewer);
   const zoneLabel = `${abbr}, ${tz}`;
   const scheduleCount = runningCount(schedules, today);
-  const extraCount = Object.keys(extra).length;
+  const extraCount = recentExtraCount(extra, today);
   const status = config.offline
     ? 'Offline, retrying…'
     : config.saving
@@ -224,7 +227,7 @@ const ScheduleTab = () => {
       <SettingsSection title="Time zone">
         <SettingRow
           label="Guild time zone"
-          htmlFor="calendar-tz"
+          htmlFor={id('calendar-tz')}
           help={
             <>
               Raid times are kept in this zone, so an 8:00 PM raid stays at 8:00
@@ -235,7 +238,7 @@ const ScheduleTab = () => {
           }
         >
           <SimpleSelect
-            id="calendar-tz"
+            id={id('calendar-tz')}
             aria-label="Guild time zone"
             value={tz}
             onChange={(next) => send(setTimeZone(next))}
@@ -296,7 +299,7 @@ const ScheduleTab = () => {
             {showPast && (
               <ul
                 aria-label="Past schedules"
-                className="m-0 mt-2 list-none divide-y divide-panel-line rounded-lg border border-panel-line bg-panel p-0 opacity-80"
+                className="m-0 mt-2 list-none divide-y divide-panel-line rounded-lg border border-panel-line bg-panel p-0"
               >
                 {past.map(([sid, schedule]) => (
                   <ScheduleRow
@@ -427,9 +430,7 @@ const ScheduleTab = () => {
         onAdd={(body, from) =>
           send(addSchedule(newCalendarId('s'), { ...body, from }))
         }
-        onChange={(sid, old, body, from) =>
-          send(changeSchedule(sid, old, body, from))
-        }
+        onChange={(sid, old, body, from) => send(editOps(sid, old, body, from))}
         onClose={() => setDialog(null)}
       />
       <EndScheduleDialog

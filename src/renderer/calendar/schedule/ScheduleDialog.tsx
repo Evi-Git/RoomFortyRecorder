@@ -1,7 +1,9 @@
 // [RoomFortyRecorder] Calendar, Schedule tab: add a raid schedule, or edit
-// one from a date on (wave 4). An edit never changes a schedule in place: the
-// old one ends the day before "Apply from" and a new one starts that day, so
-// nights before it keep their time and their signups.
+// one from a date on (wave 4). A change of days, times or difficulty never
+// changes a schedule in place: the old one ends the day before "Apply from"
+// and a new one starts that day, so nights before it keep their time and
+// their signups (and the nights from then on start over). A title-only edit
+// is the one in-place change; no change at all can't be saved.
 import React from 'react';
 import {
   Dialog,
@@ -21,7 +23,9 @@ import {
   TitleField,
 } from './fields';
 import {
+  changeKind,
   describeChange,
+  editStart,
   emptyForm,
   formOf,
   formProblem,
@@ -66,7 +70,9 @@ const Form = ({
   onClose,
 }: ScheduleDialogProps) => {
   const [form, setForm] = React.useState<ScheduleForm>(() =>
-    editing ? formOf(editing.schedule, tomorrow) : emptyForm(today),
+    editing
+      ? formOf(editing.schedule, editStart(editing.schedule, tomorrow))
+      : emptyForm(today),
   );
   const patch = (p: Partial<ScheduleForm>) => setForm((f) => ({ ...f, ...p }));
   const problem = formProblem(form, {
@@ -75,12 +81,15 @@ const Form = ({
     edit: editing ? { today, until: editing.schedule.until } : undefined,
   });
   const body = scheduleBody(form);
+  const unchanged =
+    editing !== null &&
+    changeKind(editing.schedule, body, form.from) === 'none';
   const preview = editing
     ? describeChange(editing.schedule, body, form.from, shortNight)
     : '';
 
   const submit = () => {
-    if (problem) return;
+    if (problem || unchanged) return;
     if (editing) onChange(editing.sid, editing.schedule, body, form.from);
     else onAdd(body, form.from);
     onClose();
@@ -160,7 +169,11 @@ const Form = ({
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={Boolean(problem)}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={Boolean(problem) || unchanged}
+        >
           {editing ? 'Save change' : 'Add schedule'}
         </Button>
       </DialogFooter>

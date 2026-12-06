@@ -1,21 +1,33 @@
 import {
   daysText,
+  changeKind,
+  cleanNote,
+  cleanTitle,
   describeChange,
+  difficultyLabel,
+  editOps,
+  editStart,
   emptyExtra,
   emptyForm,
   endDefault,
   endProblem,
   endsNextDay,
+  extraBody,
   extraProblem,
   formProblem,
   hint12,
   kindOf,
+  recentExtraCount,
+  retitleOps,
   runningCount,
   scheduleBody,
   splitSchedules,
   timeSpan,
+  weeksAheadRange,
   zoneChoices,
 } from '../../../renderer/calendar/schedule/logic';
+import { shortNight } from '../../../renderer/clock';
+import { zonedDate } from '../../../renderer/calendar/model';
 import type { Schedule } from '../../../renderer/calendar/model';
 
 const base: Schedule = {
@@ -142,12 +154,16 @@ describe('describeChange', () => {
   test('adds and ends days', () => {
     expect(
       describeChange(base, next({ days: [2, 3, 4] }), '2026-12-10', fmt),
-    ).toBe('Adds Thu nights from 12-10; Mon nights end after 12-09.');
+    ).toBe(
+      'Adds Thu nights from 12-10; Mon nights end after 12-09. Answers, cancellations and marks for nights from 12-10 on start over.',
+    );
   });
   test('time change on kept days', () => {
     expect(
       describeChange(base, next({ start: '19:00' }), '2026-12-10', fmt),
-    ).toBe('Mon, Tue, Wed nights from 12-10: now 7:00 PM – 11:30 PM.');
+    ).toBe(
+      'Mon, Tue, Wed nights from 12-10: now 7:00 PM – 11:30 PM. Answers, cancellations and marks for nights from 12-10 on start over.',
+    );
   });
   test('nothing and title only', () => {
     expect(describeChange(base, next({}), '2026-12-10', fmt)).toBe(
@@ -157,11 +173,23 @@ describe('describeChange', () => {
       describeChange(base, next({ title: 'Heroic night' }), '2026-12-10', fmt),
     ).toMatch(/title/);
   });
+  test('a split says the answers from that date on start over', () => {
+    expect(
+      describeChange(base, next({ start: '19:00' }), '2026-12-10', fmt),
+    ).toBe(
+      'Mon, Tue, Wed nights from 12-10: now 7:00 PM – 11:30 PM. Answers, cancellations and marks for nights from 12-10 on start over.',
+    );
+  });
+  test('a title-only change keeps the answers', () => {
+    expect(
+      describeChange(base, next({ title: 'Heroic night' }), '2026-12-10', fmt),
+    ).toMatch(/stay/);
+  });
   test('a schedule that has not started is replaced', () => {
     expect(
       describeChange(
         { ...base, from: '2026-12-20' },
-        next({}),
+        next({ start: '19:00' }),
         '2026-12-10',
         fmt,
       ),
@@ -195,7 +223,7 @@ describe('fix round: R3, R5, R4 checks', () => {
         ...room,
         edit: { today: '2026-12-01', until: '2026-12-05' },
       }),
-    ).toMatch(/ends on 2026-12-05/);
+    ).toMatch(new RegExp(`ends on ${shortNight('2026-12-05')}`));
   });
   test('R5: a new schedule may start in the past', () => {
     expect(
@@ -218,5 +246,156 @@ describe('fix round: R3, R5, R4 checks', () => {
     expect(formProblem(ok, { scheduleCount: 20, adds: true })).toMatch(
       /20 running/,
     );
+  });
+});
+
+describe('wave 4 nf2: N3 what kind of edit is this', () => {
+  const next = (patch: Partial<Schedule> = {}) => ({
+    days: [3, 2, 1],
+    start: base.start,
+    end: base.end,
+    difficultyId: base.difficultyId,
+    until: null,
+    ...patch,
+  });
+  const NEXT_WEEK = '2026-12-10';
+  test('nothing changed (the day order does not count) is none', () => {
+    expect(changeKind(base, next(), NEXT_WEEK)).toBe('none');
+    expect(editOps('sabcdef', base, next(), NEXT_WEEK)).toEqual([]);
+  });
+  test('a title only is changed in place, not split', () => {
+    expect(changeKind(base, next({ title: 'Prog' }), NEXT_WEEK)).toBe('title');
+    expect(
+      editOps('sabcdef', base, next({ title: 'Prog' }), NEXT_WEEK),
+    ).toEqual([
+      { op: 'set', path: ['schedules', 'sabcdef', 'title'], value: 'Prog' },
+    ]);
+  });
+  test('clearing the title deletes it in place', () => {
+    const titled = { ...base, title: 'Prog' };
+    expect(changeKind(titled, next(), NEXT_WEEK)).toBe('title');
+    expect(editOps('sabcdef', titled, next(), NEXT_WEEK)).toEqual([
+      { op: 'del', path: ['schedules', 'sabcdef', 'title'] },
+    ]);
+    expect(retitleOps('sabcdef', undefined)).toHaveLength(1);
+  });
+  test('days, times or difficulty on a running schedule split it', () => {
+    ['days', 'start', 'end', 'difficultyId'].forEach((field) => {
+      const patch =
+        field === 'days'
+          ? { days: [1, 2] }
+          : field === 'start'
+            ? { start: '19:00' }
+            : field === 'end'
+              ? { end: '23:00' }
+              : { difficultyId: 15 as const };
+      expect(changeKind(base, next(patch), NEXT_WEEK)).toBe('split');
+    });
+    const ops = editOps('sabcdef', base, next({ start: '19:00' }), NEXT_WEEK);
+    expect(ops).toHaveLength(2);
+    expect(ops[0]).toEqual({
+      op: 'set',
+      path: ['schedules', 'sabcdef', 'until'],
+      value: '2026-12-09',
+    });
+  });
+  test('a schedule that has not started is replaced under its own id', () => {
+    const future = { ...base, from: '2026-12-20' };
+    expect(changeKind(future, next({ start: '19:00' }), NEXT_WEEK)).toBe(
+      'replace',
+    );
+    expect(
+      editOps('sabcdef', future, next({ start: '19:00' }), NEXT_WEEK)[0].path,
+    ).toEqual(['schedules', 'sabcdef']);
+  });
+});
+
+describe('wave 4 nf2: N16 edit ending today, dates, DST', () => {
+  test('an edit of a schedule that ends today opens on today, with no error', () => {
+    const ends = { ...base, until: '2026-12-05' };
+    const from = editStart(ends, '2026-12-06');
+    expect(from).toBe('2026-12-05');
+    expect(
+      formProblem(
+        { ...emptyForm(from), days: [1] },
+        {
+          scheduleCount: 1,
+          adds: false,
+          edit: { today: '2026-12-05', until: ends.until },
+        },
+      ),
+    ).toBeNull();
+    expect(editStart(base, '2026-12-06')).toBe('2026-12-06');
+    expect(editStart({ ...base, until: '2026-12-20' }, '2026-12-06')).toBe(
+      '2026-12-06',
+    );
+  });
+  test('messages name dates the way the page does, not as yyyy-mm-dd', () => {
+    const problem = formProblem(
+      { ...emptyForm('2026-12-10'), days: [1] },
+      {
+        scheduleCount: 1,
+        adds: false,
+        edit: { today: '2026-12-01', until: '2026-12-05' },
+      },
+    )!;
+    expect(problem).toContain(shortNight('2026-12-05'));
+    expect(problem).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    const ending = endProblem(
+      { ...base, from: '2026-12-20' },
+      '2026-12-19',
+      '2026-12-01',
+    )!;
+    expect(ending).toContain(shortNight('2026-12-20'));
+    expect(ending).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+  test('the eight weeks end at guild midnight of a calendar date, across DST', () => {
+    // US clocks go forward on 2027-03-14: 8 weeks from 2027-03-08 span it.
+    const { from, to } = weeksAheadRange('2027-03-08', 'America/New_York', 8);
+    expect(zonedDate(from, 'America/New_York')).toBe('2027-03-08');
+    expect(zonedDate(to, 'America/New_York')).toBe('2027-05-03');
+    expect(zonedDate(to - 1, 'America/New_York')).toBe('2027-05-02');
+    // Raw 8 * 7 * 24 h would land an hour off (23:00 the night before).
+    expect(to - from).not.toBe(8 * 7 * 86400000);
+  });
+});
+
+describe('wave 4 nf2: N9 one-off cap counts the last year only', () => {
+  const key = (date: string, n: number) =>
+    `${date}-x${String(n).padStart(6, '0')}`;
+  test('old nights do not count, recent and future ones do', () => {
+    const extra: Record<string, unknown> = {};
+    for (let i = 0; i < 250; i += 1) extra[key('2025-01-01', i)] = {};
+    extra[key('2025-12-05', 1)] = {}; // exactly a year back: counts
+    extra[key('2025-12-04', 2)] = {}; // a day older: does not
+    extra[key('2026-12-12', 3)] = {};
+    extra['not-a-night-id'] = {};
+    expect(recentExtraCount(extra, '2026-12-05')).toBe(2);
+  });
+  test('an old pile no longer blocks adding a night', () => {
+    const extra: Record<string, unknown> = {};
+    for (let i = 0; i < 250; i += 1) extra[key('2024-01-01', i)] = {};
+    const count = recentExtraCount(extra, '2026-12-05');
+    expect(
+      extraProblem(emptyExtra('2026-12-12'), { extraCount: count }),
+    ).toBeNull();
+  });
+});
+
+describe('wave 4 nf2: N17 titles and labels', () => {
+  test('control characters are stripped from titles and notes, like the server', () => {
+    expect(cleanTitle('  Pro\u0000g\n\tnight\u0085 ')).toBe('Prognight');
+    expect(
+      scheduleBody({ ...emptyForm('2026-12-06'), days: [1], title: 'A\u0007B' })
+        .title,
+    ).toBe('AB');
+    expect(
+      extraBody({ ...emptyExtra('2026-12-12'), title: 'X\u007fY' }).title,
+    ).toBe('XY');
+    expect(cleanNote('no\u0000te')).toBe('note');
+  });
+  test('an unknown difficulty has no raw id in its label', () => {
+    expect(difficultyLabel(99)).toBe('Other difficulty');
+    expect(difficultyLabel(99)).not.toMatch(/99/);
   });
 });

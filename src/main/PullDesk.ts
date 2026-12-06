@@ -36,6 +36,7 @@ import { send } from './main';
 import LiveEvents from './LiveEvents';
 import { createSelfReporter } from './selfReport';
 import { permissionsBody } from './permissionsBody';
+import { attendanceQuery } from './attendanceQuery';
 import { cloudService } from './cloudService';
 
 /**
@@ -1828,10 +1829,7 @@ export default class PullDesk {
       // Wave 4: attendance from our logs (attendance.mjs). The calendar
       // itself is shared documents (docGet/docOps, 'calendar' / 'signups').
       case 'calendarAttendance': {
-        const query = new URLSearchParams({
-          from: String(Math.round(Number(request.from) || 0)),
-          to: String(Math.round(Number(request.to) || 0)),
-        });
+        const query = attendanceQuery(request);
         return client.pullDeskRequest('get', `?${query}`, undefined, {
           area: 'attendance',
         });
