@@ -4935,3 +4935,44 @@ scenes.push({
     await t.settle(500);
   },
 });
+
+// --- wave 4 fixes: nf2 ---
+scenes.push(
+  {
+    name: 'cal-schedule-nf2-nochange',
+    shows: 'Edit dialog opened and left alone: "Nothing changes." and Save change is disabled; a title-only edit shows the in-place line and Save works',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, SAMPLE_CALENDAR_OPS(now));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByText('Nothing changes.').waitFor();
+      if (!(await dialog.getByRole('button', { name: 'Save change' }).isDisabled())) throw new Error('save not disabled when nothing changed');
+      await dialog.getByLabel('Title (optional)').fill('Prog night');
+      await dialog.getByText(/Only the title changes/).waitFor();
+      if (await dialog.getByRole('button', { name: 'Save change' }).isDisabled()) throw new Error('save disabled for a title change');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-schedule-nf2-split-warning',
+    shows: 'Edit dialog with a time change: the line says answers, cancellations and marks from that date on start over',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, SAMPLE_CALENDAR_OPS(now));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByPlaceholder('20:00').first().fill('19:30');
+      await dialog.getByText(/start over/).waitFor();
+      await t.settle(300);
+    },
+  },
+);
