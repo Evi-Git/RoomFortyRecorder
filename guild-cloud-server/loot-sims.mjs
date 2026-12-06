@@ -306,6 +306,7 @@ const readBodyWithCap = async (res, maxBytes, controller) => {
 const fetchReportText = async (source, fetchImpl, timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_REPORT_BYTES) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const providerLabel = source.provider === 'raidbots' ? 'Raidbots' : 'QE Live';
   try {
     let res;
     try {
@@ -320,13 +321,14 @@ const fetchReportText = async (source, fetchImpl, timeoutMs = FETCH_TIMEOUT_MS, 
       });
     } catch (error) {
       if (controller.signal.aborted) {
-        throw new SimError(`Timed out fetching the ${source.provider === 'raidbots' ? 'Raidbots' : 'QE Live'} report`, 504);
+        throw new SimError(`Timed out fetching the ${providerLabel} report`, 504);
       }
       const msg = String(error?.message || error || '');
-      if (/redirect/i.test(msg)) {
+      const causeMsg = String(error?.cause?.message || error?.cause?.code || '');
+      if (/redirect/i.test(`${msg} ${causeMsg}`)) {
         throw new SimError('Report fetch was refused because it redirected', 502);
       }
-      throw new SimError(`Could not reach ${source.provider === 'raidbots' ? 'Raidbots' : 'QE Live'} (${msg || 'network error'})`, 502);
+      throw new SimError(`Could not reach ${providerLabel} (${msg || 'network error'})`, 502);
     }
     if (res.status >= 300 && res.status < 400) {
       throw new SimError('Report fetch was refused because it redirected', 502);
@@ -337,7 +339,16 @@ const fetchReportText = async (source, fetchImpl, timeoutMs = FETCH_TIMEOUT_MS, 
     if (!res.ok) {
       throw new SimError(`Report host returned HTTP ${res.status}`, 502);
     }
-    return await readBodyWithCap(res, maxBytes, controller);
+    try {
+      return await readBodyWithCap(res, maxBytes, controller);
+    } catch (error) {
+      if (error instanceof SimError) throw error;
+      if (controller.signal.aborted) {
+        throw new SimError(`Timed out fetching the ${providerLabel} report`, 504);
+      }
+      const msg = String(error?.message || error || '');
+      throw new SimError(`Could not read ${providerLabel} report (${msg || 'stream error'})`, 502);
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -468,7 +479,9 @@ const buildBossLookup = async (context) => {
     return null;
   };
 
-  return { itemMeta, resolveCombatId };
+  const pending = Number.isInteger(tableData?.pending) && tableData.pending > 0 ? tableData.pending : 0;
+
+  return { itemMeta, resolveCombatId, pending };
 };
 
 // ---- Raidbots parser -------------------------------------------------------------------
@@ -477,7 +490,7 @@ const raidbotsContent = (rawDifficulty) => {
   const raid = contentOfDifficulty(rawDifficulty);
   if (raid) return raid;
   const s = String(rawDifficulty || '').toLowerCase();
-  if (/^(?:dungeon-mythic(?:[-_].*)?|mplus(?:[-_].*)?|mythic[_-]?plus(?:[-_].*)?)$/.test(s)) {
+  if (/^(?:dungeon-mythic|mplus|mythic[_-]?plus)/.test(s)) {
     return 'mplus';
   }
   return null;
@@ -489,7 +502,7 @@ const raidbotsTrackLabel = (rawDifficulty, boostLabel) => {
   if (/-myth(ic)?$/.test(s)) base = 'Myth';
   else if (/-heroic$/.test(s)) base = 'Hero';
   else if (s.includes('great-vault')) base = 'Vault';
-  else if (s.startsWith('dungeon-mythic') || s.startsWith('mplus') || s.startsWith('mythic_plus')) base = 'M+';
+  else if (/^(?:dungeon-mythic|mplus|mythic[_-]?plus)/.test(s)) base = 'M+';
   const boost = typeof boostLabel === 'string' && boostLabel.trim() ? boostLabel.trim() : null;
   if (boost && base) return `${boost} (${base})`;
   return boost || base || null;
@@ -639,8 +652,8 @@ export const parseRaidbotsReport = (data, { reportId, season, now, lookup }) => 
       }
     }
 
-    const gain = baseline !== null ? Math.round(row.mean - baseline) : 0;
-    const pct = baseline !== null ? round3(((row.mean - baseline) / baseline) * 100) : 0;
+    const gain = Math.round(row.mean - baseline);
+    const pct = round3(((row.mean - baseline) / baseline) * 100);
     const meanError = Number.isFinite(row.mean_error) ? Math.round(row.mean_error) : null;
     const boostLabel = boostByProfileset.get(row.name) ?? boostByItem.get(itemId) ?? null;
     const track = raidbotsTrackLabel(rawDiff, boostLabel);
@@ -684,6 +697,7 @@ export const parseRaidbotsReport = (data, { reportId, season, now, lookup }) => 
   }
 
   const records = [];
+  let addedUnsupportedWarning = false;
   for (const [content, bucket] of byContent) {
     const items = {};
     for (const [itemId, state] of bucket.items) {
@@ -715,8 +729,9 @@ export const parseRaidbotsReport = (data, { reportId, season, now, lookup }) => 
       );
       warnings.push(`Unmatched boss (no combat-log ID): ${names.join(', ')}`);
     }
-    if (skippedUnsupported > 0) {
+    if (skippedUnsupported > 0 && !addedUnsupportedWarning) {
       warnings.push(`Skipped ${skippedUnsupported} unsupported difficulty row${skippedUnsupported === 1 ? '' : 's'}`);
+      addedUnsupportedWarning = true;
     }
 
     records.push({
@@ -730,7 +745,7 @@ export const parseRaidbotsReport = (data, { reportId, season, now, lookup }) => 
       season,
       simmedAt,
       metric,
-      baseline: baseline !== null ? Math.round(baseline) : null,
+      baseline: Math.round(baseline),
       fightStyle,
       fightLength,
       enemyCount,
@@ -879,22 +894,30 @@ export const parseQeLiveReport = async (rawText, { reportId, season, now, lookup
       bucket.items.set(itemId, levels);
     }
 
-    const ilvl = Number.isInteger(row.level) && row.level > 0 ? row.level : null;
-    const gain = Number.isFinite(row.rawDiff) ? Math.round(row.rawDiff) : 0;
-    const pct = Number.isFinite(row.percDiff) ? round3(row.percDiff) : 0;
+    const rawLevel = Number(row.level);
+    const ilvl = Number.isInteger(rawLevel) && rawLevel > 0 ? rawLevel : null;
+    const rawDiff = Number(row.rawDiff);
+    const rawPerc = Number(row.percDiff);
+    const gain = Number.isFinite(rawDiff) ? Math.round(rawDiff) : 0;
+    const pct = Number.isFinite(rawPerc) ? round3(rawPerc) : 0;
     const existing = levels[levelKey];
     if (!existing || gain > existing.gain || (gain === existing.gain && (ilvl ?? 0) > (existing.ilvl ?? 0))) {
       levels[levelKey] = { ilvl, gain, pct };
     }
   }
 
-  // Look up item slots from the journal item cache for items not in the raid
-  // loot table (M+ dungeon items and unmapped raid tier pieces) so "M+ covers it"
-  // can compare slots. Best-effort: never fails the import.
+  // Look up item slots from the journal item cache for items missing from the raid
+  // loot table or missing a slot in the table (M+ dungeon items, unmapped raid tier
+  // pieces, or items whose details weren't populated yet) so "M+ covers it" can compare slots.
   const missingSlotIds = [];
+  const seenMissing = new Set();
   for (const bucket of buckets.values()) {
     for (const itemId of bucket.items.keys()) {
-      if (!lookup.itemMeta.has(itemId)) missingSlotIds.push(itemId);
+      const meta = lookup.itemMeta.get(itemId);
+      if ((!meta || !meta.slot) && !seenMissing.has(itemId)) {
+        seenMissing.add(itemId);
+        missingSlotIds.push(itemId);
+      }
     }
   }
   const extraItems = {};
@@ -1053,11 +1076,21 @@ export const createLootSims = (context) => {
     return promise;
   };
 
-  const fetchAndParse = async (text) => {
+  const requireReadyTableForQe = async (source) => {
+    if (source.provider !== 'qelive') return null;
+    const lookup = await buildBossLookup(context);
+    if (lookup.pending > 0) {
+      throw new SimError('The loot table is still loading. Try again in a few seconds', 503);
+    }
+    return lookup;
+  };
+
+  const fetchAndParse = async (text, prebuiltLookup = null) => {
     const source = detectReportSource(text);
+    const qeLookup = prebuiltLookup ?? (await requireReadyTableForQe(source));
     const [rawText, lookup, seasonObj] = await Promise.all([
       fetchSingleFlight(source),
-      buildBossLookup(context),
+      qeLookup ? Promise.resolve(qeLookup) : buildBossLookup(context),
       context.currentSeason?.().catch(() => null),
     ]);
     const season = seasonObj?.id ?? null;
@@ -1167,13 +1200,14 @@ export const createLootSims = (context) => {
       if (rest.length === 1 && rest[0] === 'preview' && req.method === 'POST') {
         const body = await readJsonBody(req, io);
         // Validate input before consuming a preview slot.
-        detectReportSource(body.text);
+        const detected = detectReportSource(body.text);
+        const qeLookup = await requireReadyTableForQe(detected);
         const rate = previewLimiter.take(String(io.person.discordId ?? ''));
         if (!rate.ok) {
           return io.fail(res, 429, `Too many sim previews — try again in ${rate.retryAfterSec}s`);
         }
 
-        const { source, character, records } = await fetchAndParse(body.text);
+        const { source, character, records } = await fetchAndParse(body.text, qeLookup);
         const team = await context.team();
         const { candidates } = buildCandidates(team, io.person, isOfficer, character);
         const problems = [];
@@ -1202,7 +1236,7 @@ export const createLootSims = (context) => {
       // POST /loot/sims/import
       if (rest.length === 1 && rest[0] === 'import' && req.method === 'POST') {
         const body = await readJsonBody(req, io);
-        detectReportSource(body.text);
+        const detected = detectReportSource(body.text);
         const cid = body.cid;
         if (!charIdOk(cid)) {
           throw new SimError('Pick a character on the roster first');
@@ -1221,12 +1255,13 @@ export const createLootSims = (context) => {
           }
         }
 
+        const qeLookup = await requireReadyTableForQe(detected);
         const rate = importLimiter.take(String(io.person.discordId ?? ''));
         if (!rate.ok) {
           return io.fail(res, 429, `You can import at most ${IMPORT_LIMIT_COUNT} sims every 10 minutes — try again in ${rate.retryAfterSec}s`);
         }
 
-        const { source, records } = await fetchAndParse(body.text);
+        const { source, records } = await fetchAndParse(body.text, qeLookup);
         if (records.length === 0) {
           throw new SimError('No supported Mythic, Heroic, or Mythic+ items were found in this report');
         }

@@ -149,7 +149,7 @@ const makeLootJournal = () => ({
   },
 });
 
-const makeHarness = async ({ fetchImpl, now = () => 1791000000000, members = null, extra = {} } = {}) => {
+const makeHarness = async ({ fetchImpl, now = () => 1791000000000, members = null, lootJournal = makeLootJournal(), extra = {} } = {}) => {
   const storage = tmp();
   const collab = await seedCollab();
   const auditEvents = [];
@@ -171,7 +171,7 @@ const makeHarness = async ({ fetchImpl, now = () => 1791000000000, members = nul
     hub,
     audit: { append: (entry) => auditEvents.push(entry) },
     canUser,
-    pullDesk: () => ({ lootJournal: makeLootJournal() }),
+    pullDesk: () => ({ lootJournal }),
     members,
     now,
     log: () => {},
@@ -675,4 +675,132 @@ test('rate limit enforces 5 imports per person per 10 minutes', async () => {
   clock += 10 * 60 * 1000;
   const resumed = await call('alice', 'POST', ['sims', 'import'], { text: 'SynthRbReport000001', cid: 'halice01' });
   assert.equal(resumed.status, 200);
+});
+
+// ---- Review regressions (C1–C7) --------------------------------------------------------
+
+test('C1: QE Live preview/import returns 503 while loot table is pending; Raidbots still succeeds', async () => {
+  let fetched = 0;
+  const fetchImpl = async (url) => {
+    fetched += 1;
+    return makeResponse(url.includes('raidbots') ? RAIDBOTS_RAW : QELIVE_RAW);
+  };
+  const pendingJournal = makeLootJournal();
+  pendingJournal.journal.encounterLoot = async (journalId) =>
+    journalId === 5001 ? { instance: { id: 1320 }, items: [{ id: 900001, name: 'Synthetic Idol' }] } : null;
+
+  const { loot, call } = await makeHarness({ fetchImpl, lootJournal: pendingJournal });
+
+  const qePrev = await call('bob', 'POST', ['sims', 'preview'], { text: 'synthqelive1' });
+  assert.equal(qePrev.status, 503);
+  assert.match(qePrev.body.error, /loot table is still loading/i);
+
+  const qeImp = await call('bob', 'POST', ['sims', 'import'], { text: 'synthqelive1', cid: 'hbob0001' });
+  assert.equal(qeImp.status, 503);
+  assert.deepEqual(await loot.sims.simsOf(['hbob0001']), {});
+  assert.equal(fetched, 0, 'QE Live should not fetch upstream while loot table is pending');
+
+  // Raidbots gets boss/slot from the report itself and still works while pending.
+  const rbPrev = await call('alice', 'POST', ['sims', 'preview'], { text: 'SynthRbReport000001' });
+  assert.equal(rbPrev.status, 200);
+});
+
+test('C1: QE Live fills slot from journal.items when table item has empty slot', async () => {
+  let journalItemsCalls = 0;
+  const lj = makeLootJournal();
+  const baseItems = lj.journal.items;
+  lj.journal.items = async (itemIds) => {
+    journalItemsCalls += 1;
+    const base = await baseItems(itemIds);
+    // First call builds the table: return empty slot for 900010 with pending: 0.
+    if (journalItemsCalls === 1) {
+      if (base.items[900010]) base.items[900010] = { ...base.items[900010], slot: '' };
+      return base;
+    }
+    // Second call is parseQeLiveReport's missingSlotIds fallback: return real slot.
+    return base;
+  };
+  const { call } = await makeHarness({ fetchImpl: async () => makeResponse(QELIVE_RAW), lootJournal: lj });
+  const prev = await call('bob', 'POST', ['sims', 'preview'], { text: 'synthqelive1' });
+  assert.equal(prev.status, 200, JSON.stringify(prev.body));
+  const myth = prev.body.records.find((r) => r.content === 'raid-myth');
+  assert.equal(myth.items['900010'].slot, 'head');
+});
+
+test('C2: timeout while reading streamed body returns 504 instead of 500', async () => {
+  const stallBodyFetch = async (_url, { signal }) => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    body: {
+      getReader() {
+        return {
+          read: () =>
+            new Promise((_resolve, reject) => {
+              signal.addEventListener('abort', () => {
+                const err = new Error('The operation was aborted');
+                err.name = 'AbortError';
+                reject(err);
+              });
+            }),
+          cancel: async () => {},
+          releaseLock: () => {},
+        };
+      },
+    },
+  });
+  const { loot, call } = await makeHarness({ fetchImpl: stallBodyFetch, extra: { fetchTimeoutMs: 25 } });
+  const res = await call('alice', 'POST', ['sims', 'import'], { text: 'SynthRbReport000001', cid: 'halice01' });
+  assert.equal(res.status, 504);
+  assert.match(res.body.error, /timed out/i);
+  assert.deepEqual(await loot.sims.simsOf(['halice01']), {});
+});
+
+test('C4: redirect error on error.cause returns 502 redirect message', async () => {
+  const redirectCauseFetch = async () => {
+    const err = new TypeError('fetch failed');
+    err.cause = new Error('unexpected redirect');
+    throw err;
+  };
+  const { call } = await makeHarness({ fetchImpl: redirectCauseFetch });
+  const res = await call('alice', 'POST', ['sims', 'preview'], { text: 'SynthRbReport000001' });
+  assert.equal(res.status, 502);
+  assert.match(res.body.error, /redirect/i);
+});
+
+test('C3 & C7: dungeon-mythic10 maps to mplus and unsupported-row warning is not duplicated across records', async () => {
+  const rb = JSON.parse(RAIDBOTS_RAW);
+  rb.sim.profilesets.results.push(
+    { name: '2000/9001/dungeon-mythic10/900099/289/3/1', mean: 103000, mean_error: 40 },
+    { name: '1320/5001/raid-lfr/900001/260/1/1', mean: 100500, mean_error: 40 },
+  );
+  const { call } = await makeHarness({ fetchImpl: async () => makeResponse(JSON.stringify(rb)) });
+  const prev = await call('alice', 'POST', ['sims', 'preview'], { text: 'SynthRbReport000001' });
+  assert.equal(prev.status, 200, JSON.stringify(prev.body));
+  const mplus = prev.body.records.find((r) => r.content === 'mplus');
+  assert.ok(mplus, 'dungeon-mythic10 row should map to mplus');
+  assert.equal(mplus.items['900099'].track, 'M+');
+  assert.equal(mplus.items['900099'].gain, 3000);
+  const unsupportedWarnings = prev.body.records.flatMap((r) =>
+    r.warnings.filter((w) => /unsupported difficulty/i.test(w)),
+  );
+  assert.equal(unsupportedWarnings.length, 1);
+});
+
+test('C6: QE Live coerces numeric string level, rawDiff, and percDiff', async () => {
+  const inner = JSON.parse(JSON.parse(QELIVE_RAW));
+  inner.results = inner.results.map((row) => ({
+    ...row,
+    level: String(row.level),
+    rawDiff: String(row.rawDiff),
+    percDiff: String(row.percDiff),
+  }));
+  const encoded = JSON.stringify(JSON.stringify(inner));
+  const { call } = await makeHarness({ fetchImpl: async () => makeResponse(encoded) });
+  const prev = await call('bob', 'POST', ['sims', 'preview'], { text: 'synthqelive1' });
+  assert.equal(prev.status, 200, JSON.stringify(prev.body));
+  const myth = prev.body.records.find((r) => r.content === 'raid-myth');
+  assert.ok(myth.items['900010'].gain > 0);
+  assert.ok(myth.items['900010'].ilvl > 0);
+  assert.ok(myth.items['900010'].pct > 0);
 });
