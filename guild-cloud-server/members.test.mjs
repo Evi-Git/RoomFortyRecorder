@@ -103,14 +103,27 @@ test('presence is not written per request: many touches, no writes until the tim
 });
 
 test('the timer writes presence once for a burst of requests', async () => {
+  // Wait for the write to land instead of a fixed sleep: on a slow CI disk
+  // the 40 ms timer plus the file write can take longer than 150 ms. Then
+  // wait several timer periods more to prove the burst gave exactly one write
+  // (slowness can delay a write but never add one).
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const writesReach = async (n) => {
+    const end = Date.now() + 5000;
+    while (members.stats.writes < n && Date.now() < end) await sleep(10);
+    assert.equal(members.stats.writes, n, `timed out waiting for write ${n}`);
+  };
   const { members } = await make({ flushMs: 40 });
   for (let i = 0; i < 300; i += 1) members.touch(A, 'Anna', '1.0');
   assert.equal(members.stats.writes, 0);
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  assert.equal(members.stats.writes, 1);
+  await writesReach(1);
+  await sleep(200);
+  assert.equal(members.stats.writes, 1, 'one burst, one write');
   for (let i = 0; i < 300; i += 1) members.touch(A, 'Anna', '1.0');
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  assert.equal(members.stats.writes, 2);
+  await writesReach(2);
+  await sleep(200);
+  assert.equal(members.stats.writes, 2, 'second burst, one more write');
+  await members.close();
 });
 
 test('overrides: kept per person, written at once, null removes, only booleans', async () => {
