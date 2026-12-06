@@ -50,3 +50,7 @@ calendar.mjs
 attendance.mjs
 boss-timeline.mjs
 boss-timeline-extract.mjs
+loot.mjs
+loot-sims.mjs
+loot-ledger.mjs
+loot-overview.mjs

@@ -31,6 +31,7 @@ import { createPlanInfo } from './plan-info.mjs';
 import { registerRosterTypes, createRoster } from './roster.mjs';
 import { registerCalendarTypes } from './calendar.mjs';
 import { createAttendance } from './attendance.mjs';
+import { registerLootTypes, createLoot } from './loot.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import {
   logUnhandledRejections,
@@ -569,6 +570,8 @@ registerPlanType(collab);
 registerRosterTypes(collab);
 // The calendar (calendar.mjs): the `calendar` and `signups` document types.
 registerCalendarTypes(collab);
+// Loot (loot.mjs): the `wishlist` and `loot` document types.
+registerLootTypes(collab);
 const plans = createPlans({ storage: STORAGE, collab });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));
@@ -654,6 +657,7 @@ const handleFlush = async (req, res) => {
     part('pulldesk', () => pullDesk.flush()),
     part('roster', () => roster.flush()),
     part('attendance', () => attendance.flush()),
+    part('loot', () => loot.flush()),
   ]);
   const ms = Date.now() - started;
   return json(res, 200, failed.length ? { ok: false, failed: failed.sort(), ms } : { ok: true, ms });
@@ -1586,6 +1590,16 @@ const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members, savedIds: (
 const roster = createRoster({ collab, pullDesk: () => pullDesk, members, hub, env: process.env, storage: STORAGE });
 // Raid attendance from our logs (attendance.mjs).
 const attendance = createAttendance({ storage: STORAGE, collab, pullDesk: () => pullDesk, members });
+// Loot: wishlists, sims, the ledger and the loot table (loot.mjs).
+const loot = createLoot({
+  storage: STORAGE,
+  collab,
+  hub,
+  audit,
+  canUser: (discordId, key) => permissions.canUser(discordId, key),
+  pullDesk: () => pullDesk,
+  members,
+});
 
 // A public /link/<id> page for a video (Discord embeds it as a player).
 // A recording has one 'video' link, so the app's link button hands out the
@@ -1958,6 +1972,17 @@ const handleApi = async (req, res, url, parts) => {
 
   if (parts[3] === 'attendance') {
     return attendance.handle(req, res, parts.slice(4), { json, fail, url });
+  }
+
+  if (parts[3] === 'loot') {
+    return loot.handle(req, res, parts.slice(4), {
+      readBody,
+      json,
+      fail,
+      url,
+      person: personOf(req),
+      can: (key) => permissions.can(req, key),
+    });
   }
 
   if (parts[3] === 'plans') {
