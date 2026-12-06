@@ -83,25 +83,35 @@ const AttendanceTab = () => {
     [rangeKey, now, custom, tz],
   );
   const customError = rangeKey === 'custom' ? customProblem(custom) : null;
-  const { state, reload } = useAttendance(range, active);
+  // A custom range is cut at midnight in the guild's zone, so it waits for
+  // the config (the zone) before asking.
+  const zoneReady = rangeKey !== 'custom' || config.status === 'ready';
+  const { state, reload } = useAttendance(
+    range,
+    active && zoneReady,
+    me.discordId,
+  );
 
-  // After an officer's mark is saved, ask the server again (its report has
-  // the mark; the table already shows it from the live config meanwhile).
-  const refreshAfterSave = React.useRef(false);
+  // When the officers' marks change (saved here, or by someone else), ask the
+  // server again once nothing is waiting to be saved: its report carries the
+  // marks (the table already shows them from the live config meanwhile).
+  const marksKey = JSON.stringify(config.data.marks ?? {});
+  const seenMarks = React.useRef<string | null>(null);
   const { saving } = config;
+  const configReady = config.status === 'ready';
   React.useEffect(() => {
-    if (refreshAfterSave.current && !saving) {
-      refreshAfterSave.current = false;
-      reload();
-    }
-  }, [saving, reload]);
+    if (!configReady || saving) return;
+    const before = seenMarks.current;
+    seenMarks.current = marksKey;
+    // The first look is what the first request already saw.
+    if (before !== null && before !== marksKey) reload();
+  }, [configReady, saving, marksKey, reload]);
   const onMark = (
     night: AttendanceNight,
     pid: string,
     mark: AttendanceMark | null,
   ) => {
     if (!night.nightId) return;
-    refreshAfterSave.current = true;
     config.send(setMark(night.nightId, pid, mark));
   };
 
@@ -200,6 +210,26 @@ const AttendanceTab = () => {
     );
   } else if (customError) {
     body = <EmptyState>{customError}</EmptyState>;
+  } else if (rangeKey === 'custom' && config.status === 'loading') {
+    body = <LoadingState label="Loading the calendar…" />;
+  } else if (rangeKey === 'custom' && config.status === 'failed') {
+    body = (
+      <ErrorState
+        error={config.error ?? 'Could not load'}
+        what="Couldn't load the calendar"
+        onRetry={config.reload}
+      />
+    );
+  } else if (team.status === 'loading') {
+    body = <LoadingState label="Loading the raid team…" />;
+  } else if (team.status === 'failed') {
+    body = (
+      <ErrorState
+        error={team.error ?? 'Could not load'}
+        what="Couldn't load the raid team"
+        onRetry={team.reload}
+      />
+    );
   } else if (state.status === 'failed') {
     body = (
       <ErrorState
@@ -209,7 +239,12 @@ const AttendanceTab = () => {
       />
     );
   } else if (!state.report) {
-    body = <LoadingState label="Working out who came…" />;
+    body =
+      state.status === 'idle' ? (
+        <EmptyState>Pick a range to see who came.</EmptyState>
+      ) : (
+        <LoadingState label="Working out who came…" />
+      );
   } else if (state.report.nights.length === 0) {
     body = (
       <EmptyState>
@@ -249,7 +284,7 @@ const AttendanceTab = () => {
   return (
     <div className="flex flex-col gap-y-4">
       {toolbar}
-      {state.report && (
+      {state.report && state.status !== 'idle' && (
         <p
           role="status"
           className="m-0 text-xs text-foreground"

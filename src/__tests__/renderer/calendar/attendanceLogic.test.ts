@@ -1,7 +1,9 @@
 import {
   buildRows,
   cellTitle,
+  attendanceState,
   customProblem,
+  difficultyWord,
   effective,
   markable,
   newestFirst,
@@ -255,5 +257,86 @@ describe('fix round: R12', () => {
     const nt = night({}, { nightId: null });
     expect(cellTitle(nt, 'Abe', undefined, 'd')).toMatch(/Not in a pull/);
     expect(cellTitle(night({}), 'Abe', undefined, 'd')).toMatch(/roster/);
+  });
+});
+
+describe('wave 4 nf2: N12 effective() follows the contract', () => {
+  const marks = (id: string) => ({ [id]: { a: 'excused' as const } });
+  test('a mark does not apply to a night that has not started (upcoming)', () => {
+    const up = night({ a: P('upcoming', { status: 'present' }) });
+    expect(effective(up, 'a', marks(up.nightId!))).toMatchObject({
+      result: 'upcoming',
+      marked: false,
+    });
+  });
+  test('a mark does not apply to a cancelled night', () => {
+    const c = night({}, { cancelled: true });
+    expect(effective(c, 'a', marks(c.nightId!))).toBeUndefined();
+  });
+  test('a mark still wins on a night that is over', () => {
+    const over = night({ a: P('noshow') });
+    expect(effective(over, 'a', marks(over.nightId!))).toMatchObject({
+      result: 'excused',
+      marked: true,
+    });
+  });
+  test('an upcoming night with a stale mark is left out of the summary', () => {
+    const up = night({ a: P('upcoming') });
+    const s = summarize('a', [up], marks(up.nightId!));
+    expect(s.excused).toBe(0);
+  });
+});
+
+describe('wave 4 nf2: N12 the report state', () => {
+  const report = { nights: [] } as never;
+  test('nothing to ask is idle, never an endless loading', () => {
+    expect(attendanceState(null, 'k', null, false).status).toBe('idle');
+    expect(attendanceState(null, 'k', report, false)).toEqual({
+      status: 'idle',
+      report,
+    });
+  });
+  test('an answer to another request is loading, with the last report', () => {
+    const answered = {
+      key: 'old',
+      result: { status: 'ready' as const, report },
+    };
+    expect(attendanceState(answered, 'k', report, true)).toEqual({
+      status: 'loading',
+      report,
+    });
+    expect(attendanceState(answered, 'old', report, true).status).toBe('ready');
+  });
+  test('failed and old answers', () => {
+    expect(
+      attendanceState(
+        { key: 'k', result: { status: 'failed', error: 'x' } },
+        'k',
+        null,
+        true,
+      ),
+    ).toMatchObject({ status: 'failed', error: 'x' });
+    expect(
+      attendanceState(
+        { key: 'k', result: { status: 'old' } },
+        'k',
+        report,
+        true,
+      ),
+    ).toEqual({
+      status: 'old',
+      report: null,
+    });
+  });
+});
+
+describe('wave 4 nf2: N17 no raw ids in labels', () => {
+  test('a player who left the roster is "Former player"', () => {
+    const gone = night({ 'p-abcd1234': P('attended') });
+    const rows = buildRows({ players: {} } as never, [gone], 'role');
+    expect(rows[0].rows[0].name).toBe('Former player');
+  });
+  test('an unknown difficulty reads "Other difficulty"', () => {
+    expect(difficultyWord(99)).toBe('Other difficulty');
   });
 });

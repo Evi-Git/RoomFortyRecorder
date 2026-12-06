@@ -59,8 +59,8 @@ export const ResultMark = ({
     aria-hidden="true"
     className={cn(
       'relative inline-flex h-7 w-7 items-center justify-center rounded-md border text-xs font-semibold leading-none',
-      RESULT_TONE[result],
-      muted && 'opacity-40',
+      // A night with nobody expected reads quieter (the plain "no logs" look).
+      RESULT_TONE[muted ? 'unknown' : result],
     )}
   >
     {RESULT_GLYPH[result]}
@@ -86,10 +86,7 @@ const NightHead = ({ night }: { night: AttendanceNight }) => {
       scope="col"
       title={words}
       aria-label={words}
-      className={cn(
-        'w-14 min-w-[56px] border-b border-panel-line px-1 py-1.5 text-center align-top font-normal',
-        night.cancelled && 'opacity-70',
-      )}
+      className="w-14 min-w-[56px] border-b border-panel-line px-1 py-1.5 text-center align-top font-normal"
     >
       <div className="text-[11px] leading-4 text-foreground">
         {weekdayShort(night.startAt)}
@@ -129,7 +126,7 @@ const Cell = ({ night, row, player, mayMark, onMark }: CellProps) => {
   const look = night.cancelled ? (
     <span
       aria-hidden="true"
-      className="inline-flex h-7 w-7 items-center justify-center text-foreground opacity-40"
+      className="inline-flex h-7 w-7 items-center justify-center text-foreground"
     >
       /
     </span>
@@ -143,7 +140,7 @@ const Cell = ({ night, row, player, mayMark, onMark }: CellProps) => {
     // An unscheduled night lists only who was in a pull: the rest stay blank.
     <span
       aria-hidden="true"
-      className="inline-flex h-7 w-7 items-center justify-center text-foreground opacity-40"
+      className="inline-flex h-7 w-7 items-center justify-center text-foreground"
     >
       {night.nightId === null ? '' : '–'}
     </span>
