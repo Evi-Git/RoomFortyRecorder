@@ -2,14 +2,19 @@
 // state, validation (the same rules as guild-cloud-server/calendar.mjs),
 // which schedules are current, upcoming or past, and the "what changes"
 // line. No React here.
+import { shortNight } from '../../clock';
 import {
   addDays,
   CALENDAR_LIMITS,
+  changeSchedule,
+  CollabOp,
   dateOk,
   ExtraNight,
+  parseNightId,
   Schedule,
   timeOk,
   timeZoneOk,
+  zonedToUtc,
 } from '../model';
 
 /** Monday first, the way raid weeks read. */
@@ -27,7 +32,15 @@ export const DIFFICULTY_CHOICES: {
 ];
 
 export const difficultyLabel = (id: number): string =>
-  DIFFICULTY_CHOICES.find((d) => d.id === id)?.label ?? `Difficulty ${id}`;
+  DIFFICULTY_CHOICES.find((d) => d.id === id)?.label ?? 'Other difficulty';
+
+/** Control characters the server refuses in a title or note (calendar.mjs CONTROL). */
+// eslint-disable-next-line no-control-regex -- the point is to strip control characters
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+
+/** A title as the server keeps it: no control characters, trimmed. */
+export const cleanTitle = (title: string): string =>
+  title.replace(CONTROL, '').trim();
 
 /** "Mon, Tue, Wed" (Monday first). */
 export const daysText = (days: readonly number[]): string =>
@@ -142,7 +155,7 @@ export const formOf = (s: Schedule, from: string): ScheduleForm => ({
 
 /** What the form says, without `from` (a change adds it itself). */
 export const scheduleBody = (f: ScheduleForm): Omit<Schedule, 'from'> => {
-  const title = f.title.trim();
+  const title = cleanTitle(f.title);
   return {
     days: WEEK_ORDER.filter((d) => f.days.includes(d)),
     start: f.start,
@@ -167,14 +180,14 @@ export const formProblem = (
   if (f.days.length === 0) return 'Pick at least one day.';
   if (!timeOk(f.start)) return 'Start time needs hours and minutes (hh:mm).';
   if (!timeOk(f.end)) return 'End time needs hours and minutes (hh:mm).';
-  if (f.title.trim().length > CALENDAR_LIMITS.title)
+  if (cleanTitle(f.title).length > CALENDAR_LIMITS.title)
     return `Title is at most ${CALENDAR_LIMITS.title} characters.`;
   if (!dateOk(f.from)) return 'Pick a date.';
   if (opts.edit) {
     if (f.from < opts.edit.today)
       return 'Apply from today or later: earlier nights keep their old times.';
     if (opts.edit.until !== null && f.from > opts.edit.until)
-      return `This schedule ends on ${opts.edit.until}: pick a date up to then.`;
+      return `This schedule ends on ${shortNight(opts.edit.until)}: pick a date up to then.`;
   }
   if (opts.adds && opts.scheduleCount >= CALENDAR_LIMITS.schedules)
     return `At most ${CALENDAR_LIMITS.schedules} running schedules. End one first.`;
@@ -228,8 +241,65 @@ export const endProblem = (
   if (!dateOk(until)) return 'Pick a date.';
   if (until < today)
     return 'Pick today or later: past nights stay as they were.';
-  if (until < s.from) return `It starts on ${s.from}: pick that day or later.`;
+  if (until < s.from)
+    return `It starts on ${shortNight(s.from)}: pick that day or later.`;
   return null;
+};
+
+/** The date an edit's "Apply from" opens on: tomorrow, but never after the schedule's last day. */
+export const editStart = (s: Schedule, tomorrow: string): string =>
+  s.until !== null && s.until < tomorrow ? s.until : tomorrow;
+
+export type ChangeKind =
+  /** Nothing the form says differs from the schedule. */
+  | 'none'
+  /** Only the title: changed in place, ids and answers stay. */
+  | 'title'
+  /** Days, times or difficulty on a schedule that hasn't started by the apply date: replaced under the same id. */
+  | 'replace'
+  /** Days, times or difficulty: the old schedule ends and a new one (new id) starts. */
+  | 'split';
+
+const sameDays = (a: readonly number[], b: readonly number[]) =>
+  a.length === b.length && a.every((d) => b.includes(d));
+
+/** What kind of change this edit is (what the server and the answers see). */
+export const changeKind = (
+  old: Schedule,
+  next: Omit<Schedule, 'from'>,
+  from: string,
+): ChangeKind => {
+  const sameShape =
+    sameDays(old.days, next.days) &&
+    old.start === next.start &&
+    old.end === next.end &&
+    old.difficultyId === next.difficultyId;
+  if (sameShape)
+    return (old.title ?? '') === (next.title ?? '') ? 'none' : 'title';
+  return old.from >= from ? 'replace' : 'split';
+};
+
+/** A title change in place: `set` the title, or `del` it when cleared. */
+export const retitleOps = (
+  sid: string,
+  title: string | undefined,
+): CollabOp[] => [
+  title
+    ? { op: 'set', path: ['schedules', sid, 'title'], value: title }
+    : { op: 'del', path: ['schedules', sid, 'title'] },
+];
+
+/** The ops an edit sends: none, an in-place title change, or a change from a date on. */
+export const editOps = (
+  sid: string,
+  old: Schedule,
+  next: Omit<Schedule, 'from'>,
+  from: string,
+): CollabOp[] => {
+  const kind = changeKind(old, next, from);
+  if (kind === 'none') return [];
+  if (kind === 'title') return retitleOps(sid, next.title);
+  return changeSchedule(sid, old, next, from);
 };
 
 /**
@@ -244,7 +314,11 @@ export const describeChange = (
   fmt: (date: string) => string,
 ): string => {
   if (!dateOk(from)) return '';
-  if (old.from >= from) {
+  const kind = changeKind(old, next, from);
+  if (kind === 'none') return 'Nothing changes.';
+  if (kind === 'title')
+    return 'Only the title changes, on every night of this schedule. Answers and cancellations stay.';
+  if (kind === 'replace') {
     return `It hasn't started by ${fmt(from)}, so it is replaced as it stands (still from ${fmt(old.from)}).`;
   }
   const last = fmt(addDays(from, -1));
@@ -277,12 +351,9 @@ export const describeChange = (
         `${kept.map(day).join(', ')} nights from ${fmt(from)}: ${what}`,
       );
   }
-  if (!parts.length) {
-    return (old.title ?? '') === (next.title ?? '')
-      ? 'Nothing changes.'
-      : `Only the title changes, from ${fmt(from)}.`;
-  }
-  return `${parts.join('; ')}.`;
+  // A new schedule means new night ids: answers, cancellations and marks
+  // are kept per night id, so those from `from` on start over.
+  return `${parts.join('; ')}. Answers, cancellations and marks for nights from ${fmt(from)} on start over.`;
 };
 
 // ---- One-off nights ----------------------------------------------------------------
@@ -303,6 +374,33 @@ export const emptyExtra = (date: string): ExtraForm => ({
   title: '',
 });
 
+/** The server counts only one-off nights from this many days back (calendar.mjs recentDays). */
+export const RECENT_EXTRA_DAYS = 365;
+
+/**
+ * How many one-off nights count toward the cap: those dated within the last
+ * year or later (older ones stay in the document but aren't counted).
+ */
+export const recentExtraCount = (
+  extra: Record<string, unknown>,
+  today: string,
+): number => {
+  const since = addDays(today, -RECENT_EXTRA_DAYS);
+  return Object.keys(extra).filter(
+    (id) => (parseNightId(id)?.date ?? '') >= since,
+  ).length;
+};
+
+/** [from, to) in epoch ms of the next `weeks` weeks, by calendar dates in the guild zone (no DST drift). */
+export const weeksAheadRange = (
+  today: string,
+  tz: string,
+  weeks: number,
+): { from: number; to: number } => ({
+  from: zonedToUtc(today, '00:00', tz),
+  to: zonedToUtc(addDays(today, weeks * 7), '00:00', tz),
+});
+
 export const extraProblem = (
   f: ExtraForm,
   opts: { extraCount: number },
@@ -310,7 +408,7 @@ export const extraProblem = (
   if (!dateOk(f.date)) return 'Pick a date.';
   if (!timeOk(f.start)) return 'Start time needs hours and minutes (hh:mm).';
   if (!timeOk(f.end)) return 'End time needs hours and minutes (hh:mm).';
-  if (f.title.trim().length > CALENDAR_LIMITS.title)
+  if (cleanTitle(f.title).length > CALENDAR_LIMITS.title)
     return `Title is at most ${CALENDAR_LIMITS.title} characters.`;
   if (opts.extraCount >= CALENDAR_LIMITS.extra)
     return `At most ${CALENDAR_LIMITS.extra} one-off nights. Remove an old one first.`;
@@ -318,7 +416,7 @@ export const extraProblem = (
 };
 
 export const extraBody = (f: ExtraForm): ExtraNight => {
-  const title = f.title.trim();
+  const title = cleanTitle(f.title);
   return {
     date: f.date,
     start: f.start,
@@ -330,4 +428,4 @@ export const extraBody = (f: ExtraForm): ExtraNight => {
 
 /** A cancel note, trimmed to what the server keeps (120 characters). */
 export const cleanNote = (note: string): string =>
-  note.trim().slice(0, CALENDAR_LIMITS.note);
+  note.replace(CONTROL, '').trim().slice(0, CALENDAR_LIMITS.note);
