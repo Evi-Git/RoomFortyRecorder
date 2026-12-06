@@ -154,6 +154,18 @@ export const SLOT_LABEL: Record<string, string> = {
   other: 'Other',
 };
 
+const ARMOR_TYPE_SLOTS = new Set([
+  'HEAD',
+  'SHOULDER',
+  'CHEST',
+  'ROBE',
+  'WRIST',
+  'HAND',
+  'WAIST',
+  'LEGS',
+  'FEET',
+]);
+
 /**
  * Approximate "my spec can use" filter (docs/Loot.md):
  * May show too much, must NEVER hide an item the spec can actually use.
@@ -169,9 +181,15 @@ export const canSpecUseItem = (
 
   const specStat = SPEC_MAIN_STAT[specId] ?? null;
 
-  // Armor (itemClass 4): check armor type (1-4) and shields (6).
+  // Armor (itemClass 4): check armor type (1-4) on armor slots only (Blizzard
+  // files cloaks as Cloth/subclass 1, so CLOAK must not be filtered here), and shields (6).
   if (item.itemClass === 4) {
-    if (item.subclass !== null && item.subclass >= 1 && item.subclass <= 4) {
+    if (
+      item.subclass !== null &&
+      item.subclass >= 1 &&
+      item.subclass <= 4 &&
+      ARMOR_TYPE_SLOTS.has(item.slot.toUpperCase())
+    ) {
       if (isClassToken(wowClass)) {
         const expected = ARMOR_SUBCLASS[CLASS_INFO[wowClass].armor];
         if (item.subclass !== expected) return false;
@@ -258,12 +276,15 @@ export const availableTargets = (
   );
 };
 
-/** Items in `sim.items` that do not appear in any boss of `table` ("Other / tier"). */
+/**
+ * Raid sim items that do not appear in any boss of `table` ("Other / tier").
+ * Returns empty for `mplus` sims so dungeon droptimizers never flood the raid wishlist.
+ */
 export const unmappedSimItems = (
   sim: SimRecord | undefined,
   table: LootTable | null,
 ): { itemId: number; simItem: SimItem }[] => {
-  if (!sim) return [];
+  if (!sim || sim.content === 'mplus') return [];
   const knownIds = new Set<number>();
   (table?.raids ?? []).forEach((raid) => {
     raid.bosses.forEach((boss) => {
@@ -271,10 +292,7 @@ export const unmappedSimItems = (
     });
   });
   return Object.entries(sim.items ?? {})
-    .filter(
-      ([idStr, item]) =>
-        item.journalEncounterId === null || !knownIds.has(Number(idStr)),
-    )
+    .filter(([idStr]) => !knownIds.has(Number(idStr)))
     .map(([idStr, simItem]) => ({ itemId: Number(idStr), simItem }))
     .sort((a, b) => b.simItem.gain - a.simItem.gain);
 };
@@ -301,4 +319,4 @@ export const isResimSuggested = (
 ): boolean =>
   simCharIlvl !== null &&
   armoryIlvl !== null &&
-  Math.abs(armoryIlvl - simCharIlvl) >= 0.5;
+  Math.abs(armoryIlvl - simCharIlvl) >= 1;

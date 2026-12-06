@@ -19,17 +19,24 @@ const SimImportBox = ({ selectedCid, onImported }: Props) => {
   const [busy, setBusy] = React.useState<'preview' | 'import' | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [preview, setPreview] = React.useState<SimPreview | null>(null);
+  const [previewText, setPreviewText] = React.useState<string>('');
   const [pickCid, setPickCid] = React.useState<string>('');
   const [success, setSuccess] = React.useState<string | null>(null);
+  const previewGenRef = React.useRef(0);
 
   const runPreview = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!text.trim()) return;
+    const submitted = text.trim();
+    if (!submitted) return;
+    previewGenRef.current += 1;
+    const myGen = previewGenRef.current;
     setBusy('preview');
     setError(null);
     setSuccess(null);
     setPreview(null);
-    const res = await previewSim(text.trim());
+    setPreviewText('');
+    const res = await previewSim(submitted);
+    if (myGen !== previewGenRef.current) return;
     setBusy(null);
     if (!res.ok) {
       setError(
@@ -40,18 +47,19 @@ const SimImportBox = ({ selectedCid, onImported }: Props) => {
       return;
     }
     setPreview(res.data);
+    setPreviewText(submitted);
     const matched = res.data.candidates.find((c) => c.match);
-    const fallback =
-      res.data.candidates.find((c) => c.cid === selectedCid) ??
-      res.data.candidates[0];
-    setPickCid(matched?.cid ?? fallback?.cid ?? '');
+    const selectedMatch = selectedCid
+      ? res.data.candidates.find((c) => c.cid === selectedCid)
+      : undefined;
+    setPickCid(matched?.cid ?? selectedMatch?.cid ?? '');
   };
 
   const runImport = async () => {
-    if (!preview || !pickCid) return;
+    if (!preview || !pickCid || !previewText) return;
     setBusy('import');
     setError(null);
-    const res = await importSim(text.trim(), pickCid);
+    const res = await importSim(previewText, pickCid);
     setBusy(null);
     if (!res.ok) {
       setError(res.error);
@@ -62,6 +70,8 @@ const SimImportBox = ({ selectedCid, onImported }: Props) => {
     );
     setText('');
     setPreview(null);
+    setPreviewText('');
+    setPickCid('');
     onImported(pickCid, res.data.saved);
   };
 
@@ -90,8 +100,12 @@ const SimImportBox = ({ selectedCid, onImported }: Props) => {
           id={sid('sim-url')}
           value={text}
           onChange={(e) => {
+            previewGenRef.current += 1;
             setText(e.target.value);
             setPreview(null);
+            setPreviewText('');
+            setPickCid('');
+            if (busy === 'preview') setBusy(null);
             setError(null);
           }}
           placeholder="https://www.raidbots.com/simbot/report/... or https://questionablyepic.com/live/upgradereport/..."
@@ -151,6 +165,7 @@ const SimImportBox = ({ selectedCid, onImported }: Props) => {
                   onChange={(e) => setPickCid(e.target.value)}
                   className="h-8 rounded-md border border-panel-line bg-walnut px-2 text-xs text-foreground-lighter focus:border-brand focus:outline-none"
                 >
+                  {!pickCid && <option value="">Choose a character…</option>}
                   {preview.candidates.map((c) => (
                     <option key={c.cid} value={c.cid}>
                       {c.name}

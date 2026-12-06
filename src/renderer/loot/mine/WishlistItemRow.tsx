@@ -23,6 +23,7 @@ type Props = {
   proposedReason: 'equipped' | 'awarded' | null;
   simItem: SimItem | undefined;
   mplusCover: MplusCover | null;
+  disabled?: boolean;
   onRank: (rank: WishRank | null) => void;
   onNote: (note: string) => void;
   onToggleGot: () => void;
@@ -33,7 +34,7 @@ const SHORT_RANK: Record<WishRank, string> = {
   2: 'Major',
   3: 'Side',
   4: 'Catalyst',
-  5: 'Pass',
+  5: 'DNW',
 };
 
 const rankButtonClass = (rank: WishRank, active: boolean): string => {
@@ -60,12 +61,14 @@ const WishlistItemRow = ({
   proposedReason,
   simItem,
   mplusCover,
+  disabled = false,
   onRank,
   onNote,
   onToggleGot,
 }: Props) => {
   const [noteDraft, setNoteDraft] = React.useState(wish?.note ?? '');
   const [editingNote, setEditingNote] = React.useState(false);
+  const noteDoneRef = React.useRef(false);
 
   const isGot = gotAt !== undefined;
   const noisy =
@@ -74,6 +77,8 @@ const WishlistItemRow = ({
     Math.abs(simItem.gain) < simItem.meanError;
 
   const commitNote = () => {
+    if (noteDoneRef.current) return;
+    noteDoneRef.current = true;
     setEditingNote(false);
     const trimmed = noteDraft.trim().slice(0, LOOT_LIMITS.note);
     if (trimmed !== (wish?.note ?? '')) {
@@ -91,13 +96,14 @@ const WishlistItemRow = ({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={disabled}
             aria-label={
               isGot ? `Unmark ${name} obtained` : `Mark ${name} obtained`
             }
             aria-pressed={isGot}
             title={isGot ? 'Obtained (click to undo)' : 'Cross off as obtained'}
             onClick={onToggleGot}
-            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors disabled:opacity-50 ${
               isGot
                 ? 'border-brand bg-brand/20 text-brand'
                 : 'border-panel-line bg-walnut text-transparent hover:border-foreground'
@@ -130,8 +136,9 @@ const WishlistItemRow = ({
           {!isGot && proposedReason && (
             <button
               type="button"
+              disabled={disabled}
               onClick={onToggleGot}
-              className="rounded border border-brand/50 bg-brand/10 px-1.5 py-0.5 text-[11px] text-brand hover:bg-brand/20"
+              className="rounded border border-brand/50 bg-brand/10 px-1.5 py-0.5 text-[11px] text-brand hover:bg-brand/20 disabled:opacity-50"
             >
               {proposedReason === 'equipped'
                 ? 'Equipped — mark obtained?'
@@ -205,11 +212,12 @@ const WishlistItemRow = ({
                 <button
                   key={r}
                   type="button"
+                  disabled={disabled}
                   title={RANK_LABEL[r]}
                   aria-label={`${RANK_LABEL[r]} for ${name}`}
                   aria-pressed={active}
                   onClick={() => onRank(active ? null : r)}
-                  className={`rounded border px-1.5 py-0.5 text-[11px] transition-colors ${rankButtonClass(r, active)}`}
+                  className={`rounded border px-1.5 py-0.5 text-[11px] transition-colors disabled:opacity-50 ${rankButtonClass(r, active)}`}
                 >
                   {SHORT_RANK[r]}
                 </button>
@@ -225,12 +233,14 @@ const WishlistItemRow = ({
             <input
               aria-label={`Note for ${name}`}
               value={noteDraft}
+              disabled={disabled}
               maxLength={LOOT_LIMITS.note}
               onChange={(e) => setNoteDraft(e.target.value)}
               onBlur={commitNote}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') commitNote();
                 if (e.key === 'Escape') {
+                  noteDoneRef.current = true;
                   setNoteDraft(wish.note);
                   setEditingNote(false);
                 }
@@ -241,12 +251,14 @@ const WishlistItemRow = ({
           ) : (
             <button
               type="button"
+              disabled={disabled}
               data-item-note={itemId}
               onClick={() => {
+                noteDoneRef.current = false;
                 setNoteDraft(wish.note);
                 setEditingNote(true);
               }}
-              className="text-left text-[11px] text-foreground hover:text-foreground-lighter"
+              className="text-left text-[11px] text-foreground hover:text-foreground-lighter disabled:opacity-50"
             >
               {wish.note ? `Note: ${wish.note}` : '+ Add note'}
             </button>

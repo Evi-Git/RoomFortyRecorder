@@ -104,6 +104,18 @@ describe('My wishlist derive helpers', () => {
         'PRIEST',
       ),
     ).toBe(true);
+    // C1: Cloaks are filed by Blizzard as Armor (4) / Cloth (1), slot CLOAK:
+    // must remain visible for Plate, Mail, Leather, and Cloth characters.
+    const cloak = {
+      slot: 'CLOAK',
+      itemClass: 4,
+      subclass: 1,
+      mainStats: ['str' as const, 'agi' as const, 'int' as const],
+    };
+    expect(canSpecUseItem(cloak, 66, 'PALADIN')).toBe(true);
+    expect(canSpecUseItem(cloak, 253, 'HUNTER')).toBe(true);
+    expect(canSpecUseItem(cloak, 260, 'ROGUE')).toBe(true);
+    expect(canSpecUseItem(cloak, 257, 'PRIEST')).toBe(true);
   });
 
   it('findMplusCover compares Mythic raid against M+ vault and Heroic raid against M+ max by slotGroup', () => {
@@ -167,7 +179,7 @@ describe('My wishlist derive helpers', () => {
     ).toBeNull();
   });
 
-  it('lists only existing target buckets and extracts unmapped sim items for Other / tier', () => {
+  it('lists only existing target buckets and extracts unmapped raid sim items for Other / tier', () => {
     const sims: Record<string, SimRecord> = {
       'raid-myth.66.st': simRecord({ targets: 'st' }),
       'raid-myth.66.aoe': simRecord({
@@ -210,7 +222,8 @@ describe('My wishlist derive helpers', () => {
     };
     const sim = simRecord({
       items: {
-        '100': simItem({ gain: 500 }),
+        // C8: Item 100 is in the loot table; even if journalEncounterId is null it must NOT duplicate under Other.
+        '100': simItem({ journalEncounterId: null, gain: 500 }),
         '200': simItem({ journalEncounterId: null, gain: 2000 }),
         '300': simItem({ journalEncounterId: 9999, gain: 1000 }),
       },
@@ -218,6 +231,16 @@ describe('My wishlist derive helpers', () => {
     expect(unmappedSimItems(sim, table).map((x) => x.itemId)).toEqual([
       200, 300,
     ]);
+
+    // C2: Mythic+ sims never populate Other / tier.
+    const mplusSim = simRecord({
+      key: 'mplus.66.st',
+      content: 'mplus',
+      items: {
+        '400': simItem({ journalEncounterId: null, gain: 2500 }),
+      },
+    });
+    expect(unmappedSimItems(mplusSim, table)).toEqual([]);
   });
 
   it('formats sim age, gains, Blizzard slots and re-sim hint threshold', () => {
@@ -227,8 +250,10 @@ describe('My wishlist derive helpers', () => {
     expect(formatSimAge(1000, 1000 + 86400000 * 10)).toBe('10d ago');
     expect(formatGain(1500, 1.5)).toBe('+1,500 (+1.50%)');
     expect(formatGain(-200, -0.2)).toBe('-200 (-0.20%)');
-    expect(isResimSuggested(334.3, 334.5)).toBe(false);
-    expect(isResimSuggested(334.3, 335.0)).toBe(true);
+    // C4: threshold >= 1 prevents permanent re-sim hints from integer armory rounding (284.9 vs 284).
+    expect(isResimSuggested(284.9, 284)).toBe(false);
+    expect(isResimSuggested(334.3, 335.0)).toBe(false);
+    expect(isResimSuggested(334.0, 335.0)).toBe(true);
     expect(isResimSuggested(null, 335.0)).toBe(false);
   });
 });

@@ -70,7 +70,7 @@ const MyWishlistTab = () => {
   const wishlist = useWishlistDoc(me.pid);
   const rosterReport = useRosterReport();
 
-  const [nowMs] = React.useState(() => Date.now());
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
   const [selectedCid, setSelectedCid] = React.useState<string>('');
   const [selectedSpec, setSelectedSpec] = React.useState<number>(0);
   const [content, setContent] = React.useState<LootContent>('raid-myth');
@@ -84,6 +84,14 @@ const MyWishlistTab = () => {
   const [simsError, setSimsError] = React.useState<string | null>(null);
   const [ledgerRows, setLedgerRows] = React.useState<LedgerRow[]>([]);
   const [deletingSim, setDeletingSim] = React.useState(false);
+  const [confirmDeleteSimKey, setConfirmDeleteSimKey] = React.useState<
+    string | null
+  >(null);
+
+  React.useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const loadSims = React.useCallback(() => {
     getSims()
@@ -210,6 +218,7 @@ const MyWishlistTab = () => {
 
   const wishChar =
     (activeCid ? wishlist.data.chars[activeCid] : undefined) ?? EMPTY_WISH_CHAR;
+  const wishlistReady = wishlist.status === 'ready';
 
   const resimHint = isResimSuggested(
     activeSim?.charIlvl ?? null,
@@ -222,7 +231,7 @@ const MyWishlistTab = () => {
 
   const handleRank = React.useCallback(
     (itemId: number, rank: WishRank | null) => {
-      if (!activeCid) return;
+      if (!activeCid || !wishlistReady) return;
       if (rank === null) {
         wishlist.send(unrankItem(activeCid, itemId));
         return;
@@ -239,11 +248,18 @@ const MyWishlistTab = () => {
         }),
       );
     },
-    [activeCid, activeCharSpec, activeSpec, wishChar.items, wishlist],
+    [
+      activeCid,
+      activeCharSpec,
+      activeSpec,
+      wishChar.items,
+      wishlist,
+      wishlistReady,
+    ],
   );
 
   const handleNote = (itemId: number, note: string) => {
-    if (!activeCid) return;
+    if (!activeCid || !wishlistReady) return;
     const prev = wishChar.items[String(itemId)];
     if (!prev) return;
     wishlist.send(
@@ -256,22 +272,23 @@ const MyWishlistTab = () => {
 
   const handleToggleGot = React.useCallback(
     (itemId: number) => {
-      if (!activeCid) return;
+      if (!activeCid || !wishlistReady) return;
       const isGot = wishChar.got[String(itemId)] !== undefined;
       wishlist.send(
         markGot(wishlist.data, activeCid, itemId, isGot ? null : Date.now()),
       );
     },
-    [activeCid, wishChar.got, wishlist],
+    [activeCid, wishChar.got, wishlist, wishlistReady],
   );
 
   const handleWant = (journalEncounterId: number, next: WantMode) => {
-    if (!activeCid) return;
+    if (!activeCid || !wishlistReady) return;
     wishlist.send(setWant(wishlist.data, activeCid, journalEncounterId, next));
   };
 
   const handleDeleteSim = async () => {
     if (!activeCid || !activeSim) return;
+    setConfirmDeleteSimKey(null);
     setDeletingSim(true);
     const res = await deleteSim(activeCid, activeSim.key);
     setDeletingSim(false);
@@ -430,6 +447,7 @@ const MyWishlistTab = () => {
               <button
                 key={c}
                 type="button"
+                aria-pressed={activeContent === c}
                 onClick={() => setContent(c)}
                 className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   activeContent === c
@@ -452,6 +470,7 @@ const MyWishlistTab = () => {
                 <button
                   key={t}
                   type="button"
+                  aria-pressed={activeTargets === t}
                   onClick={() => setTargets(t)}
                   className={`rounded px-2 py-1 text-xs font-medium uppercase transition-colors ${
                     activeTargets === t
@@ -481,6 +500,7 @@ const MyWishlistTab = () => {
               <button
                 key={k}
                 type="button"
+                aria-pressed={groupBy === k}
                 onClick={() => setGroupBy(k)}
                 className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   groupBy === k
@@ -529,7 +549,7 @@ const MyWishlistTab = () => {
             {activeSim.stage !== null && (
               <span className="text-foreground">Stage {activeSim.stage}</span>
             )}
-            {resimHint && reportChar?.ilvl !== null && (
+            {resimHint && (
               <span className="inline-flex items-center gap-1 rounded border border-brand/50 bg-brand/15 px-2 py-0.5 text-brand">
                 <AlertTriangle size={12} />
                 Armory ilvl moved ({activeSim.charIlvl} → {reportChar?.ilvl}) —
@@ -537,20 +557,65 @@ const MyWishlistTab = () => {
               </span>
             )}
           </div>
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={deletingSim}
-            onClick={handleDeleteSim}
-            className="gap-1 text-foreground hover:text-error-text"
-          >
-            <Trash2 size={12} />
-            Remove sim
-          </Button>
+          {confirmDeleteSimKey === activeSim.key ? (
+            <div className="inline-flex items-center gap-1.5">
+              <span className="text-foreground">Remove?</span>
+              <Button
+                variant="ghost"
+                size="xs"
+                disabled={deletingSim}
+                onClick={handleDeleteSim}
+                className="text-error-text hover:text-error-text"
+              >
+                Yes
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                disabled={deletingSim}
+                onClick={() => setConfirmDeleteSimKey(null)}
+              >
+                No
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={deletingSim}
+              onClick={() => setConfirmDeleteSimKey(activeSim.key)}
+              className="gap-1 text-foreground hover:text-error-text"
+            >
+              <Trash2 size={12} />
+              Remove sim
+            </Button>
+          )}
         </div>
       )}
 
       {simsError && <ErrorState error={simsError} what="Sim status" compact />}
+
+      {wishlist.status === 'loading' && (
+        <LoadingState label="Loading your wishlist…" />
+      )}
+      {wishlist.status === 'failed' && (
+        <ErrorState
+          error={wishlist.error ?? 'Could not load your wishlist'}
+          what="Wishlist"
+          compact
+        />
+      )}
+      {wishlist.refusal && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-md border border-error-border bg-panel-deep px-3 py-2 text-xs text-error-text"
+        >
+          <span>{wishlist.refusal}</span>
+          <Button variant="ghost" size="xs" onClick={wishlist.clearRefusal}>
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       {/* Import box */}
       <SimImportBox
@@ -618,11 +683,12 @@ const MyWishlistTab = () => {
                           <button
                             key={String(opt.value)}
                             type="button"
+                            disabled={!wishlistReady}
                             aria-pressed={wantVal === opt.value}
                             onClick={() =>
                               handleWant(boss.journalId, opt.value)
                             }
-                            className={`rounded px-2 py-0.5 text-[11px] transition-colors ${
+                            className={`rounded px-2 py-0.5 text-[11px] transition-colors disabled:opacity-50 ${
                               wantVal === opt.value
                                 ? 'bg-panel-raised font-medium text-brand'
                                 : 'text-foreground hover:text-foreground-lighter'
@@ -664,6 +730,7 @@ const MyWishlistTab = () => {
                             proposedReason={proposedReasonOf(it.id)}
                             simItem={simItem}
                             mplusCover={cover}
+                            disabled={!wishlistReady}
                             onRank={(r) => handleRank(it.id, r)}
                             onNote={(n) => handleNote(it.id, n)}
                             onToggleGot={() => handleToggleGot(it.id)}
@@ -711,6 +778,7 @@ const MyWishlistTab = () => {
                       proposedReason={proposedReasonOf(item.id)}
                       simItem={simItem}
                       mplusCover={cover}
+                      disabled={!wishlistReady}
                       onRank={(r) => handleRank(item.id, r)}
                       onNote={(n) => handleNote(item.id, n)}
                       onToggleGot={() => handleToggleGot(item.id)}
@@ -752,6 +820,7 @@ const MyWishlistTab = () => {
                   mplusSim,
                   activeContent,
                 )}
+                disabled={!wishlistReady}
                 onRank={(r) => handleRank(itemId, r)}
                 onNote={(n) => handleNote(itemId, n)}
                 onToggleGot={() => handleToggleGot(itemId)}
