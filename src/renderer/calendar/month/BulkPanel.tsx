@@ -1,6 +1,7 @@
 // [RoomFortyRecorder] Calendar tab: sign up for several nights at once (wave 4).
 import React from 'react';
 import { Button } from '../../components/Button/Button';
+import { cn } from '../../components/utils';
 import { CALENDAR_LIMITS, SignupStatus, SIGNUP_STATUSES } from '../model';
 import { BUTTON_LABEL } from './labels';
 
@@ -79,7 +80,7 @@ const BulkPanel = ({
           aria-label="Player to sign up"
           value={pid ?? ''}
           onChange={(e) => onPid(e.target.value)}
-          className="h-8 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter"
+          className="h-8 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           {players.map((p) => (
             <option key={p.pid} value={p.pid}>
@@ -91,21 +92,22 @@ const BulkPanel = ({
     )}
     <div
       className="flex flex-wrap gap-2"
-      role="radiogroup"
+      role="group"
       aria-label="Answer for the picked nights"
     >
       {SIGNUP_STATUSES.map((s) => (
         <button
           key={s}
           type="button"
-          role="radio"
-          aria-checked={status === s}
+          aria-pressed={status === s}
           onClick={() => onStatus(s)}
-          className={
+          className={cn(
+            'rounded-md border px-3 py-1.5 text-sm text-foreground-lighter',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
             status === s
-              ? 'rounded-md border border-brand bg-panel-raised px-3 py-1.5 text-sm text-foreground-lighter'
-              : 'rounded-md border border-panel-line bg-panel px-3 py-1.5 text-sm text-foreground-lighter hover:bg-panel-raised'
-          }
+              ? 'border-brand bg-panel-raised'
+              : 'border-panel-line bg-panel hover:bg-panel-raised',
+          )}
         >
           {BUTTON_LABEL[s]}
         </button>

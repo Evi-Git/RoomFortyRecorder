@@ -79,6 +79,9 @@ const NightBlock = ({
 }) => {
   const past = night.endAt < now;
   const bulk = picked !== null;
+  // Past, cancelled and unpickable nights recede by their frame and muted
+  // text, never by fading the text (opacity makes it hard to read).
+  const dim = past || night.cancelled || (bulk && !!unpickable);
   const label = `${nightLine(night, tz)}${night.cancelled ? ', cancelled' : ''}${
     info.mine ? `, my answer ${info.mine.status}` : ''
   }${bulk && unpickable ? `, can't pick: ${unpickable}` : ''}`;
@@ -98,13 +101,16 @@ const NightBlock = ({
           ? 'border-brand bg-panel-raised'
           : 'border-panel-line bg-panel-deep hover:bg-panel-raised',
         bulk && picked && 'border-brand bg-panel-raised',
-        (past || night.cancelled) && 'opacity-60',
-        bulk &&
-          !!unpickable &&
-          'cursor-not-allowed opacity-40 hover:bg-panel-deep',
+        dim && !(selected && !bulk) && 'border-dashed bg-panel',
+        bulk && !!unpickable && 'cursor-not-allowed hover:bg-panel',
       )}
     >
-      <span className="flex items-center gap-x-1 whitespace-nowrap text-xs text-foreground-lighter">
+      <span
+        className={cn(
+          'flex items-center gap-x-1 whitespace-nowrap text-xs',
+          dim ? 'text-foreground' : 'text-foreground-lighter',
+        )}
+      >
         {bulk && (
           <span
             aria-hidden

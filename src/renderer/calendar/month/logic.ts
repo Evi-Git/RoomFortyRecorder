@@ -28,6 +28,7 @@ import {
   setAnswer,
   SignupStatus,
 } from '../model';
+import { cleanNote } from '../format';
 
 /** useSignupsWeeks opens at most this many raid weeks (useCalendar.ts MAX_WEEKS). */
 const WEEK_SLOTS = 7;
@@ -310,7 +311,7 @@ export const bulkOps = (
   note: string,
   at: number,
 ): Record<string, CollabOp[]> => {
-  const trimmed = note.trim().slice(0, CALENDAR_LIMITS.note);
+  const trimmed = cleanNote(note, CALENDAR_LIMITS.note);
   const out: Record<string, CollabOp[]> = {};
   nights.forEach((n) => {
     (out[n.week] ??= []).push(
@@ -342,14 +343,23 @@ export const awayAction = (
   today: string,
 ): 'remove' | 'end' => (officer || !awayStarted(row, today) ? 'remove' : 'end');
 
-/** Ops that end a started entry yesterday (same `from`, `to` = yesterday). */
-export const endAwayOps = (row: AwayRow, today: string): CollabOp[] => {
+/**
+ * Ops that end a started entry yesterday (same `from`, `to` = yesterday).
+ * `by` is whoever sends the change (their Discord id): the server only takes
+ * an entry that names its sender, so a raider ending time away an officer
+ * added must not keep the officer's `by`.
+ */
+export const endAwayOps = (
+  row: AwayRow,
+  today: string,
+  by: string,
+): CollabOp[] => {
   return addAway(row.id, {
     pid: row.pid,
     from: row.from,
     to: addDays(today, -1),
     ...(row.note ? { note: row.note } : {}),
-    by: row.by,
+    by,
   });
 };
 
