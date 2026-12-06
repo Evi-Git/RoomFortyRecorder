@@ -5002,12 +5002,34 @@ export async function openLoot(t, tab = 'mine') {
   await t.settle(800);
 }
 
-scenes.push({
-  name: 'loot-shell',
-  shows: 'Loot page shell (foundation): the tabs an officer sees and the placeholder tabs',
-  steps: async (t) => {
-    await seedRoster(t);
-    await seedLootSettings(t);
-    await openLoot(t, 'mine');
+scenes.push(
+  {
+    name: 'loot-shell',
+    shows: 'Loot page shell (foundation): the tabs an officer sees and the placeholder tabs',
+    steps: async (t) => {
+      await seedRoster(t);
+      await seedLootSettings(t);
+      await openLoot(t, 'mine');
+    },
   },
-});
+  {
+    name: 'loot-wishlist',
+    shows: 'My wishlist tab: character/spec picker, sim import box, ranked drops and want-in boss toggles',
+    steps: async (t) => {
+      await seedRoster(t);
+      await seedLootSettings(t);
+      const pid = rosterPid(5);
+      const cid = rosterCid(5);
+      await seedDoc(t, 'wishlist', pid, [
+        { op: 'set', path: ['chars', cid], value: { items: {}, got: {}, want: {} } },
+        {
+          op: 'set',
+          path: ['chars', cid, 'items', '268202'],
+          value: { rank: 1, note: 'BiS weapon', at: Date.now() },
+        },
+        { op: 'set', path: ['chars', cid, 'want', '2895'], value: 'mythic' },
+      ]);
+      await openLoot(t, 'mine');
+    },
+  },
+);

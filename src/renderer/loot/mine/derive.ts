@@ -1,0 +1,304 @@
+// [RoomFortyRecorder] Pure helpers for the My wishlist tab (wave 5):
+// approximate "my spec can use" item filter, "M+ covers it" slot comparison,
+// sim age / re-sim hint, and Blizzard inventory-type slot normalization.
+import { CLASS_INFO, isClassToken } from '../../roster/classData';
+import {
+  LootContent,
+  LootTable,
+  LootTableItem,
+  SimItem,
+  SimRecord,
+  SimTargets,
+  simKey,
+  slotGroup,
+} from '../model';
+
+export type MainStat = 'str' | 'agi' | 'int';
+
+// Approximate primary stat by specId (matches src/main/constants.ts).
+// Unknown specs return null (show everything).
+const SPEC_MAIN_STAT: Record<number, MainStat> = {
+  // Death Knight
+  250: 'str',
+  251: 'str',
+  252: 'str',
+  // Demon Hunter
+  577: 'agi',
+  581: 'agi',
+  1480: 'int',
+  // Druid
+  102: 'int',
+  103: 'agi',
+  104: 'agi',
+  105: 'int',
+  // Evoker
+  1467: 'int',
+  1468: 'int',
+  1473: 'int',
+  // Hunter
+  253: 'agi',
+  254: 'agi',
+  255: 'agi',
+  // Mage
+  62: 'int',
+  63: 'int',
+  64: 'int',
+  // Monk
+  268: 'agi',
+  269: 'agi',
+  270: 'int',
+  // Paladin
+  65: 'int',
+  66: 'str',
+  70: 'str',
+  // Priest
+  256: 'int',
+  257: 'int',
+  258: 'int',
+  // Rogue
+  259: 'agi',
+  260: 'agi',
+  261: 'agi',
+  // Shaman
+  262: 'int',
+  263: 'agi',
+  264: 'int',
+  // Warlock
+  265: 'int',
+  266: 'int',
+  267: 'int',
+  // Warrior
+  71: 'str',
+  72: 'str',
+  73: 'str',
+};
+
+const ARMOR_SUBCLASS: Record<'cloth' | 'leather' | 'mail' | 'plate', number> = {
+  cloth: 1,
+  leather: 2,
+  mail: 3,
+  plate: 4,
+};
+
+const SHIELD_CLASSES = new Set(['WARRIOR', 'PALADIN', 'SHAMAN']);
+
+const BLIZZARD_SLOT_TO_SIMC: Record<string, string> = {
+  HEAD: 'head',
+  NECK: 'neck',
+  SHOULDER: 'shoulder',
+  CLOAK: 'back',
+  CHEST: 'chest',
+  ROBE: 'chest',
+  WRIST: 'wrist',
+  HAND: 'hands',
+  WAIST: 'waist',
+  LEGS: 'legs',
+  FEET: 'feet',
+  FINGER: 'finger',
+  TRINKET: 'trinket',
+  WEAPON: 'main_hand',
+  TWOHWEAPON: 'main_hand',
+  WEAPONMAINHAND: 'main_hand',
+  RANGED: 'main_hand',
+  RANGEDRIGHT: 'main_hand',
+  WEAPONOFFHAND: 'off_hand',
+  SHIELD: 'off_hand',
+  HOLDABLE: 'off_hand',
+};
+
+export const normalizeBlizzardSlot = (slot: string): string => {
+  const upper = String(slot || '')
+    .trim()
+    .toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(BLIZZARD_SLOT_TO_SIMC, upper)) {
+    return BLIZZARD_SLOT_TO_SIMC[upper];
+  }
+  return String(slot || '')
+    .trim()
+    .toLowerCase();
+};
+
+export const SLOT_ORDER = [
+  'head',
+  'neck',
+  'shoulder',
+  'back',
+  'chest',
+  'wrist',
+  'hands',
+  'waist',
+  'legs',
+  'feet',
+  'finger',
+  'trinket',
+  'main_hand',
+  'off_hand',
+  'other',
+] as const;
+
+export const SLOT_LABEL: Record<string, string> = {
+  head: 'Head',
+  neck: 'Neck',
+  shoulder: 'Shoulder',
+  back: 'Back',
+  chest: 'Chest',
+  wrist: 'Wrist',
+  hands: 'Hands',
+  waist: 'Waist',
+  legs: 'Legs',
+  feet: 'Feet',
+  finger: 'Ring',
+  trinket: 'Trinket',
+  main_hand: 'Main hand',
+  off_hand: 'Off hand',
+  other: 'Other',
+};
+
+/**
+ * Approximate "my spec can use" filter (docs/Loot.md):
+ * May show too much, must NEVER hide an item the spec can actually use.
+ */
+export const canSpecUseItem = (
+  item: Pick<LootTableItem, 'slot' | 'itemClass' | 'subclass' | 'mainStats'>,
+  specId: number,
+  wowClass: string,
+): boolean => {
+  // Unfetched or non-equipment items (tokens, tier boxes, quest items): always show.
+  if (item.itemClass === null || !item.slot) return true;
+  if (item.itemClass !== 2 && item.itemClass !== 4) return true;
+
+  const specStat = SPEC_MAIN_STAT[specId] ?? null;
+
+  // Armor (itemClass 4): check armor type (1-4) and shields (6).
+  if (item.itemClass === 4) {
+    if (item.subclass !== null && item.subclass >= 1 && item.subclass <= 4) {
+      if (isClassToken(wowClass)) {
+        const expected = ARMOR_SUBCLASS[CLASS_INFO[wowClass].armor];
+        if (item.subclass !== expected) return false;
+      }
+    } else if (item.subclass === 6 && isClassToken(wowClass)) {
+      if (!SHIELD_CLASSES.has(wowClass)) return false;
+    }
+  }
+
+  // Main-stat check (only when Blizzard gave non-empty mainStats AND we know the spec's stat).
+  if (
+    specStat &&
+    Array.isArray(item.mainStats) &&
+    item.mainStats.length > 0 &&
+    !item.mainStats.includes(specStat)
+  ) {
+    return false;
+  }
+
+  return true;
+};
+
+export type MplusCover = {
+  itemId: number;
+  gain: number;
+  pct: number;
+  level: 'vault' | 'max';
+};
+
+/**
+ * "M+ covers it" (docs/Loot.md): a raid item is covered when the character's
+ * `mplus` sim has an item in the same `slotGroup` whose gain >= the raid item's:
+ * compare against `levels.vault` for Mythic raid and `levels.max` (or `gain`) for Heroic raid.
+ */
+export const findMplusCover = (
+  raidItemSlot: string,
+  raidSimItem: SimItem | undefined,
+  mplusSim: SimRecord | undefined,
+  raidContent: LootContent,
+): MplusCover | null => {
+  if (raidContent === 'mplus' || !raidSimItem || !mplusSim) return null;
+  if (raidSimItem.gain <= 0) return null;
+
+  const targetSlot = slotGroup(
+    raidSimItem.slot || normalizeBlizzardSlot(raidItemSlot),
+  );
+  if (!targetSlot) return null;
+
+  let best: MplusCover | null = null;
+  Object.entries(mplusSim.items ?? {}).forEach(([idStr, mItem]) => {
+    const mSlot = slotGroup(mItem.slot);
+    if (!mSlot || mSlot !== targetSlot) return;
+
+    const useVault = raidContent === 'raid-myth' && mItem.levels?.vault;
+    const gain = useVault
+      ? mItem.levels!.vault!.gain
+      : (mItem.levels?.max?.gain ?? mItem.gain);
+    const pct = useVault
+      ? mItem.levels!.vault!.pct
+      : (mItem.levels?.max?.pct ?? mItem.pct);
+
+    if (gain >= raidSimItem.gain && (!best || gain > best.gain)) {
+      best = {
+        itemId: Number(idStr),
+        gain,
+        pct,
+        level: useVault ? 'vault' : 'max',
+      };
+    }
+  });
+  return best;
+};
+
+/** Target buckets that exist in `charSims` for `(content, specId)`. */
+export const availableTargets = (
+  charSims: Record<string, SimRecord> | undefined,
+  content: LootContent,
+  specId: number,
+): SimTargets[] => {
+  if (!charSims) return [];
+  const order: SimTargets[] = ['st', '2t', 'aoe'];
+  return order.filter((t) =>
+    Boolean(charSims[simKey({ content, specId, targets: t })]),
+  );
+};
+
+/** Items in `sim.items` that do not appear in any boss of `table` ("Other / tier"). */
+export const unmappedSimItems = (
+  sim: SimRecord | undefined,
+  table: LootTable | null,
+): { itemId: number; simItem: SimItem }[] => {
+  if (!sim) return [];
+  const knownIds = new Set<number>();
+  (table?.raids ?? []).forEach((raid) => {
+    raid.bosses.forEach((boss) => {
+      (boss.items ?? []).forEach((it) => knownIds.add(it.id));
+    });
+  });
+  return Object.entries(sim.items ?? {})
+    .filter(
+      ([idStr, item]) =>
+        item.journalEncounterId === null || !knownIds.has(Number(idStr)),
+    )
+    .map(([idStr, simItem]) => ({ itemId: Number(idStr), simItem }))
+    .sort((a, b) => b.simItem.gain - a.simItem.gain);
+};
+
+export const formatSimAge = (simmedAt: number, nowMs: number): string => {
+  const diff = Math.max(0, nowMs - simmedAt);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 60) return `${Math.max(1, mins)}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 48) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+};
+
+export const formatGain = (gain: number, pct: number): string => {
+  const sign = gain > 0 ? '+' : '';
+  const pctSign = pct > 0 ? '+' : '';
+  return `${sign}${Math.round(gain).toLocaleString()} (${pctSign}${pct.toFixed(2)}%)`;
+};
+
+export const isResimSuggested = (
+  simCharIlvl: number | null,
+  armoryIlvl: number | null,
+): boolean =>
+  simCharIlvl !== null &&
+  armoryIlvl !== null &&
+  Math.abs(armoryIlvl - simCharIlvl) >= 0.5;
