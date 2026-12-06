@@ -201,7 +201,8 @@ test('only the owner reads and saves buckets; a saved role map applies and survi
   const keys = table.body.capabilities.map((c) => c.key);
   assert.deepEqual(keys.slice(-8), ['planView', 'planEditOwn', 'planEditAll', 'charactersManage', 'rosterView', 'rosterEdit', 'calendarView', 'calendarEdit']);
   assert.deepEqual(table.body.capabilities.find((c) => c.key === 'rosterEdit').implies, ['rosterView']);
-  assert.deepEqual(table.body.capabilities.find((c) => c.key === 'calendarEdit').implies, ['calendarView']);
+  assert.deepEqual(table.body.capabilities.find((c) => c.key === 'calendarEdit').implies, ['calendarView', 'rosterView']);
+  assert.deepEqual(table.body.capabilities.find((c) => c.key === 'calendarView').implies, ['rosterView']);
   assert.deepEqual(table.body.capabilities.find((c) => c.key === 'analysisEdit').implies, ['analysisView']);
   assert.deepEqual(table.body.capabilities.find((c) => c.key === 'planEditAll').implies, ['planView']);
   assert.equal(table.body.capabilities.find((c) => c.key === 'liveWatch').implies, undefined);
