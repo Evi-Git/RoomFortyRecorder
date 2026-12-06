@@ -24,6 +24,9 @@ import {
   settingsWithDefaults,
   validateWishlistOp,
   validateSettingsOp,
+  DEFAULT_RESPONSES,
+  CONTENTS,
+  KINDS,
 } from './loot.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rf-loot-'));
@@ -395,4 +398,24 @@ test('createJsonStore: updates one at a time, writes, and reads back', async () 
   const value = await again.read();
   assert.equal(Object.keys(value.sims).length, 10);
   assert.equal(value.v, 1);
+});
+
+test("the app's mirror (src/renderer/loot/model.ts) has the same limits, contents, kinds and response map", () => {
+  const model = fs.readFileSync(new URL('../src/renderer/loot/model.ts', import.meta.url), 'utf8');
+  const block = (name) => {
+    const start = model.indexOf(`export const ${name}`);
+    assert.ok(start >= 0, name);
+    return model.slice(start, model.indexOf('};', start) + 2);
+  };
+  const limits = block('LOOT_LIMITS');
+  for (const [key, value] of Object.entries(LIMITS)) assert.match(limits, new RegExp(`\\b${key}: ${value},`), `LOOT_LIMITS.${key}`);
+  const responses = block('DEFAULT_RESPONSES');
+  const pairs = [...responses.matchAll(/'?([a-z0-9-]+)'?: '([a-z]+)'/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(Object.fromEntries(pairs), DEFAULT_RESPONSES);
+  const list = (name) => {
+    const start = model.indexOf(`export const ${name}:`);
+    return [...model.slice(start, model.indexOf('];', start)).matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
+  };
+  assert.deepEqual(list('CONTENTS'), CONTENTS);
+  assert.deepEqual(list('KINDS'), KINDS);
 });

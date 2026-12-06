@@ -322,6 +322,12 @@ export const PREF = {
     'local',
     'Calendar attendance: player order (role, name, rate).',
   ),
+  // Wave 5: loot (loot/*)
+  lootTab: def(
+    'rf-loot-tab',
+    'local',
+    'Loot: last tab (mine, team, ledger, settings).',
+  ),
   // Wave 3: roster (roster/*)
   rosterTab: def(
     'rf-roster-tab',

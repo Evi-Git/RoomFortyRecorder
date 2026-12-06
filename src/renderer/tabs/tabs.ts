@@ -203,6 +203,8 @@ export const tabLabel = (tab: Tab): string => {
       return 'Roster';
     case Pages.Calendar:
       return 'Calendar';
+    case Pages.Loot:
+      return 'Loot';
     default: {
       const video: RendererVideo | undefined = nav.selectedVideos[0];
       if (!video) return nav.category;
