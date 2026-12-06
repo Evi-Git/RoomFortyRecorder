@@ -4288,9 +4288,16 @@ export const sampleCalendarConfig = (ms = Date.now()) => ({
 });
 export const SAMPLE_CALENDAR_OPS = (ms = Date.now()) => {
   const config = sampleCalendarConfig(ms);
+  // Scenes share the keep: clear cancellations an earlier scene left on the
+  // sample nights around now, so each scene starts from the plain schedule.
+  const uncancel = calendarNights(config, ms - 28 * 86400000, ms + 28 * 86400000).map((n) => ({
+    op: 'del',
+    path: ['cancelled', n.id],
+  }));
   return [
     { op: 'set', path: ['tz'], value: config.tz },
     { op: 'set', path: ['schedules', SAMPLE_SCHEDULE_ID], value: config.schedules[SAMPLE_SCHEDULE_ID] },
+    ...uncancel,
   ];
 };
 
