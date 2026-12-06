@@ -220,3 +220,39 @@ describe('words', () => {
     expect(unmatchedNights([a, b])).toEqual([b]);
   });
 });
+
+describe('fix round: R12', () => {
+  test('a custom range runs between guild-time midnights', () => {
+    const r = rangeFor(
+      'custom',
+      0,
+      { from: '2026-12-01', to: '2026-12-07' },
+      'America/New_York',
+    )!;
+    expect(r.from).toBe(Date.UTC(2026, 11, 1, 5)); // midnight ET = 05:00 UTC
+    expect(r.to).toBe(Date.UTC(2026, 11, 8, 5));
+    const paris = rangeFor(
+      'custom',
+      0,
+      { from: '2026-12-01', to: '2026-12-07' },
+      'Europe/Paris',
+    )!;
+    expect(paris.from).toBe(Date.UTC(2026, 10, 30, 23));
+  });
+  test('120 days across a DST change still fits one call', () => {
+    // 2026-11-01 is the US fall-back day: 120 calendar days is 120 days + 1 h.
+    const r = rangeFor(
+      'custom',
+      0,
+      { from: '2026-10-15', to: '2027-02-11' },
+      'America/New_York',
+    )!;
+    expect(customProblem({ from: '2026-10-15', to: '2027-02-11' })).toBeNull();
+    expect(r.to - r.from).toBeLessThanOrEqual(120 * 86400000);
+  });
+  test('the unscheduled tooltip says not in a pull', () => {
+    const nt = night({}, { nightId: null });
+    expect(cellTitle(nt, 'Abe', undefined, 'd')).toMatch(/Not in a pull/);
+    expect(cellTitle(night({}), 'Abe', undefined, 'd')).toMatch(/roster/);
+  });
+});

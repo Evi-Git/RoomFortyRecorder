@@ -72,6 +72,7 @@ const Form = ({
   const problem = formProblem(form, {
     scheduleCount,
     adds: !editing || editing.schedule.from < form.from,
+    edit: editing ? { today, until: editing.schedule.until } : undefined,
   });
   const body = scheduleBody(form);
   const preview = editing
@@ -130,10 +131,14 @@ const Form = ({
         label={editing ? 'Apply from' : 'Starts on'}
         value={form.from}
         onChange={(from) => patch({ from })}
+        min={editing ? today : undefined}
+        max={editing?.schedule.until ?? undefined}
         hint={
           editing
-            ? 'The first night that uses the new times.'
-            : 'The first date it can happen on.'
+            ? 'The first night that uses the new times. Today or later.'
+            : form.from < today
+              ? 'Nights before today will appear in attendance.'
+              : 'The first date it can happen on.'
         }
       />
 

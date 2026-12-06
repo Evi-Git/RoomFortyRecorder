@@ -521,7 +521,8 @@ export const endSchedule = (sid: string, until: string | null): CollabOp[] => [
 /**
  * Change a schedule from `from` on: the old one ends the day before and a
  * new one starts on `from`, so earlier nights (and their answers) stay put.
- * A schedule that hasn't started yet by `from` is simply replaced.
+ * A schedule that hasn't started yet by `from` is simply replaced. The end
+ * date (`until`) is kept; a `from` after it changes nothing (returns []).
  */
 export const changeSchedule = (
   sid: string,
@@ -530,18 +531,21 @@ export const changeSchedule = (
   from: string,
   newSid: string = newCalendarId('s'),
 ): CollabOp[] => {
+  // An ended schedule stays ended: the new piece keeps its `until`, and a
+  // change that would start after it has nothing to change.
+  if (old.until !== null && from > old.until) return [];
   if (old.from >= from) {
     return [
       {
         op: 'set',
         path: ['schedules', sid],
-        value: { ...next, from: old.from },
+        value: { ...next, from: old.from, until: old.until },
       },
     ];
   }
   return [
     ...endSchedule(sid, addDays(from, -1)),
-    ...addSchedule(newSid, { ...next, from }),
+    ...addSchedule(newSid, { ...next, from, until: old.until }),
   ];
 };
 export const setTimeZone = (tz: string): CollabOp[] => [

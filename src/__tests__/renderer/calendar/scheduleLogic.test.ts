@@ -10,6 +10,7 @@ import {
   formProblem,
   hint12,
   kindOf,
+  runningCount,
   scheduleBody,
   splitSchedules,
   timeSpan,
@@ -120,9 +121,12 @@ describe('current, upcoming and past', () => {
     expect(endDefault({ ...base, from: '2027-01-01' }, '2026-12-01')).toBe(
       '2027-01-01',
     );
-    expect(endProblem(base, '2026-10-31')).toMatch(/starts/);
-    expect(endProblem(base, '2026-11-01')).toBeNull();
-    expect(endProblem(base, 'nope')).toMatch(/date/);
+    expect(endProblem(base, '2026-10-31', '2026-10-01')).toMatch(/starts/);
+    expect(endProblem(base, '2026-11-01', '2026-10-01')).toBeNull();
+    expect(endProblem(base, 'nope', '2026-10-01')).toMatch(/date/);
+    // R5: not before today
+    expect(endProblem(base, '2026-11-20', '2026-12-01')).toMatch(/today/);
+    expect(endProblem(base, '2026-12-01', '2026-12-01')).toBeNull();
   });
 });
 
@@ -173,5 +177,46 @@ describe('one-off nights', () => {
       /Start/,
     );
     expect(extraProblem(f, { extraCount: 200 })).toMatch(/200/);
+  });
+});
+
+describe('fix round: R3, R5, R4 checks', () => {
+  const ok = { ...emptyForm('2026-12-06'), days: [1] };
+  test('R5: an edit cannot apply before today, nor after the end', () => {
+    const room = { scheduleCount: 1, adds: true };
+    expect(
+      formProblem(ok, { ...room, edit: { today: '2026-12-07', until: null } }),
+    ).toMatch(/today or later/);
+    expect(
+      formProblem(ok, { ...room, edit: { today: '2026-12-01', until: null } }),
+    ).toBeNull();
+    expect(
+      formProblem(ok, {
+        ...room,
+        edit: { today: '2026-12-01', until: '2026-12-05' },
+      }),
+    ).toMatch(/ends on 2026-12-05/);
+  });
+  test('R5: a new schedule may start in the past', () => {
+    expect(
+      formProblem(emptyForm('2026-01-01'), { scheduleCount: 0, adds: true }),
+    ).toMatch(/day/); // only the missing day is wrong
+    expect(
+      formProblem(
+        { ...emptyForm('2026-01-01'), days: [1] },
+        { scheduleCount: 0, adds: true },
+      ),
+    ).toBeNull();
+  });
+  test('R3: only running schedules count toward the cap', () => {
+    const schedules: Record<string, Schedule> = {
+      a: base,
+      b: { ...base, until: '2026-11-30' },
+      c: { ...base, from: '2027-01-01' },
+    };
+    expect(runningCount(schedules, '2026-12-01')).toBe(2);
+    expect(formProblem(ok, { scheduleCount: 20, adds: true })).toMatch(
+      /20 running/,
+    );
   });
 });

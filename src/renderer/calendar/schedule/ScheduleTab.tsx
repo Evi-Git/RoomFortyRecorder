@@ -53,6 +53,7 @@ import {
   difficultyLabel,
   extraBody,
   kindOf,
+  runningCount,
   splitSchedules,
   timeSpan,
   viewerZone,
@@ -203,7 +204,7 @@ const ScheduleTab = () => {
   const viewer = viewerZone();
   const groups = zoneChoices(tz, viewer);
   const zoneLabel = `${abbr}, ${tz}`;
-  const scheduleCount = Object.keys(schedules).length;
+  const scheduleCount = runningCount(schedules, today);
   const extraCount = Object.keys(extra).length;
   const status = config.offline
     ? 'Offline, retrying…'

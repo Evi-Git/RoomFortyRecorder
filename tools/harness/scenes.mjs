@@ -4848,3 +4848,46 @@ scenes.push(
     },
   },
 );
+
+// --- wave 4 fixes: w2 ---
+scenes.push(
+  {
+    name: 'cal-schedule-fix-edit-past',
+    shows: 'Edit dialog on a schedule that ends in 2 weeks: Apply from before today is refused (min today, red message), the end date is kept',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, [
+        ...SAMPLE_CALENDAR_OPS(now),
+        { op: 'set', path: ['schedules', SAMPLE_SCHEDULE_ID, 'until'], value: isoDay(now + 14 * DAY_MS) },
+      ]);
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByLabel('Apply from').fill(isoDay(now - 10 * DAY_MS));
+      await dialog.getByText(/Apply from today or later/).waitFor();
+      if (!(await dialog.getByRole('button', { name: 'Save change' }).isDisabled())) throw new Error('save not disabled');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-schedule-fix-add-past',
+    shows: 'Add a schedule starting in the past: allowed, with the note that nights before today appear in attendance',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, SAMPLE_CALENDAR_OPS(now));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: 'Add schedule' }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByRole('checkbox', { name: 'Thu' }).click();
+      await dialog.getByLabel('Starts on').fill(isoDay(now - 30 * DAY_MS));
+      await dialog.getByText('Nights before today will appear in attendance.').waitFor();
+      await t.settle(300);
+    },
+  },
+);

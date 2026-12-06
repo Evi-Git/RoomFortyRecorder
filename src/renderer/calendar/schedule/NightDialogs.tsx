@@ -52,7 +52,7 @@ const EndForm = ({
   onClose: () => void;
 }) => {
   const [until, setUntil] = React.useState(endDefault(schedule, today));
-  const problem = endProblem(schedule, until);
+  const problem = endProblem(schedule, until, today);
   return (
     <form
       className="grid gap-4"
@@ -70,7 +70,12 @@ const EndForm = ({
           Nothing after it happens. Past nights and their signups are kept.
         </DialogDescription>
       </div>
-      <DateField label="Last raid date" value={until} onChange={setUntil} />
+      <DateField
+        label="Last raid date"
+        value={until}
+        onChange={setUntil}
+        min={endDefault(schedule, today)}
+      />
       {problem && (
         <p role="alert" className="m-0 text-sm text-error-text">
           {problem}

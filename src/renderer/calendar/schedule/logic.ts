@@ -156,7 +156,13 @@ export const scheduleBody = (f: ScheduleForm): Omit<Schedule, 'from'> => {
 /** The first thing wrong with the form (the server refuses the same), or null. */
 export const formProblem = (
   f: ScheduleForm,
-  opts: { scheduleCount: number; adds: boolean },
+  opts: {
+    /** Schedules that are current or upcoming (ended ones don't count). */
+    scheduleCount: number;
+    adds: boolean;
+    /** An edit: it can't apply before today, nor after the schedule's end. */
+    edit?: { today: string; until: string | null };
+  },
 ): string | null => {
   if (f.days.length === 0) return 'Pick at least one day.';
   if (!timeOk(f.start)) return 'Start time needs hours and minutes (hh:mm).';
@@ -164,10 +170,24 @@ export const formProblem = (
   if (f.title.trim().length > CALENDAR_LIMITS.title)
     return `Title is at most ${CALENDAR_LIMITS.title} characters.`;
   if (!dateOk(f.from)) return 'Pick a date.';
+  if (opts.edit) {
+    if (f.from < opts.edit.today)
+      return 'Apply from today or later: earlier nights keep their old times.';
+    if (opts.edit.until !== null && f.from > opts.edit.until)
+      return `This schedule ends on ${opts.edit.until}: pick a date up to then.`;
+  }
   if (opts.adds && opts.scheduleCount >= CALENDAR_LIMITS.schedules)
-    return `At most ${CALENDAR_LIMITS.schedules} schedules. End one first.`;
+    return `At most ${CALENDAR_LIMITS.schedules} running schedules. End one first.`;
   return null;
 };
+
+/** How many schedules count toward the cap: those not yet ended. */
+export const runningCount = (
+  schedules: Record<string, Schedule>,
+  today: string,
+): number =>
+  Object.values(schedules).filter((s) => s && kindOf(s, today) !== 'past')
+    .length;
 
 export type ScheduleKind = 'current' | 'upcoming' | 'past';
 
@@ -200,8 +220,14 @@ export const endDefault = (s: Schedule, today: string): string =>
   today < s.from ? s.from : today;
 
 /** Why `until` is wrong for this schedule, or null. */
-export const endProblem = (s: Schedule, until: string): string | null => {
+export const endProblem = (
+  s: Schedule,
+  until: string,
+  today: string,
+): string | null => {
   if (!dateOk(until)) return 'Pick a date.';
+  if (until < today)
+    return 'Pick today or later: past nights stay as they were.';
   if (until < s.from) return `It starts on ${s.from}: pick that day or later.`;
   return null;
 };

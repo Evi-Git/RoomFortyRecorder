@@ -174,3 +174,52 @@ test('changeSchedule ends the old schedule the day before and starts a new one',
     '2026-12-09-snew00001 19:30',
   ]);
 });
+
+test('R4: changeSchedule keeps the end date and refuses to start after it', () => {
+  const ending = { ...rm40, until: '2026-12-20' };
+  const ops = changeSchedule(
+    'sroom4001',
+    ending,
+    { ...ending, start: '19:30' },
+    '2026-12-09',
+    'snew00001',
+  );
+  expect(ops[1]).toEqual({
+    op: 'set',
+    path: ['schedules', 'snew00001'],
+    value: {
+      ...ending,
+      start: '19:30',
+      from: '2026-12-09',
+      until: '2026-12-20',
+    },
+  });
+  // The form body says until: null; the old end date wins.
+  const fromForm = changeSchedule(
+    'sroom4001',
+    ending,
+    { ...ending, until: null },
+    '2026-12-09',
+    'snew00001',
+  );
+  expect(fromForm[1]).toMatchObject({ value: { until: '2026-12-20' } });
+  // Replaced in place keeps it too.
+  expect(
+    changeSchedule(
+      'sx',
+      { ...ending, from: '2027-01-05', until: '2027-02-01' },
+      { ...ending, until: null },
+      '2026-12-09',
+    ),
+  ).toEqual([
+    {
+      op: 'set',
+      path: ['schedules', 'sx'],
+      value: { ...ending, from: '2027-01-05', until: '2027-02-01' },
+    },
+  ]);
+  // After the end: nothing to change.
+  expect(
+    changeSchedule('sroom4001', ending, { ...ending }, '2027-01-10'),
+  ).toEqual([]);
+});

@@ -18,7 +18,7 @@ import { timeOfDay } from '../../clock';
 import { local, PREF } from '../../prefs';
 import { fieldClass } from '../../roster/team/look';
 import { useCalendarContext } from '../context';
-import { AttendanceMark, AttendanceNight, setMark } from '../model';
+import { AttendanceMark, AttendanceNight, setMark, zoneOf } from '../model';
 import AttendanceTable from './AttendanceTable';
 import Notes, { Legend } from './AttendanceNotes';
 import {
@@ -77,9 +77,10 @@ const AttendanceTab = () => {
     local.setString(PREF.calendarAttendanceSort, key);
   };
 
+  const tz = zoneOf(config.data);
   const range = React.useMemo(
-    () => rangeFor(rangeKey, now, custom),
-    [rangeKey, now, custom],
+    () => rangeFor(rangeKey, now, custom, tz),
+    [rangeKey, now, custom, tz],
   );
   const customError = rangeKey === 'custom' ? customProblem(custom) : null;
   const { state, reload } = useAttendance(range, active);

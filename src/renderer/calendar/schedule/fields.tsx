@@ -107,17 +107,23 @@ export const DateField = ({
   value,
   onChange,
   hint,
+  min,
+  max,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   hint?: React.ReactNode;
+  min?: string;
+  max?: string;
 }) => (
   <Field label={label} hint={hint}>
     <input
       type="date"
       className={cn(fieldClass, 'w-40 [color-scheme:dark]')}
       value={value}
+      min={min}
+      max={max}
       onChange={(e) => onChange(e.target.value)}
     />
   </Field>

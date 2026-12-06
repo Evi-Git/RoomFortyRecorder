@@ -13,6 +13,8 @@
 import {
   addDays,
   AttendanceNight,
+  DEFAULT_TZ,
+  zonedToUtc,
   AttendancePlayer,
   AttendanceResult,
   AttendanceMark,
@@ -52,39 +54,40 @@ export const isRangeKey = (v: unknown): v is RangeKey =>
 
 export type CustomRange = { from: string; to: string };
 
-/** A yyyy-mm-dd date as local midnight (ms). */
-const localMidnight = (date: string): number => {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).getTime();
-};
+/** Whole days from one yyyy-mm-dd date to another (no clock, no DST). */
+const daysBetween = (a: string, b: string): number =>
+  Math.round(
+    (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY,
+  );
 
 /** Why a custom range can't be asked for, or null. */
 export const customProblem = (c: CustomRange): string | null => {
   if (!dateOk(c.from) || !dateOk(c.to)) return 'Pick both dates.';
   if (c.to < c.from) return 'The end date is before the start date.';
-  const days =
-    Math.round((localMidnight(c.to) - localMidnight(c.from)) / DAY) + 1;
-  if (days > MAX_DAYS) return `At most ${MAX_DAYS} days at a time.`;
+  if (daysBetween(c.from, c.to) + 1 > MAX_DAYS)
+    return `At most ${MAX_DAYS} days at a time.`;
   return null;
 };
 
 /**
  * [from, to) in epoch ms for a range. Presets are rounded to the hour (the
  * same key for an hour, so the fetch isn't redone every minute). A custom
- * range runs from the start of its first day to the end of its last, in the
- * viewer's time. Null when a custom range is not valid.
+ * range runs from midnight of its first day to the end of its last, in the
+ * GUILD's time zone (a raid belongs to the guild's date), and is clamped to
+ * 120 days of milliseconds (a DST change inside a 120-day range adds an
+ * hour, which the server would refuse). Null when a custom range is invalid.
  */
 export const rangeFor = (
   key: RangeKey,
   now: number,
   custom: CustomRange | null,
+  tz: string = DEFAULT_TZ,
 ): { from: number; to: number } | null => {
   if (key === 'custom') {
     if (!custom || customProblem(custom)) return null;
-    return {
-      from: localMidnight(custom.from),
-      to: localMidnight(addDays(custom.to, 1)),
-    };
+    const from = zonedToUtc(custom.from, '00:00', tz);
+    const to = zonedToUtc(addDays(custom.to, 1), '00:00', tz);
+    return { from, to: Math.min(to, from + MAX_DAYS * DAY) };
   }
   const days = RANGES.find((r) => r.key === key)?.days ?? 28;
   const base = Math.floor(now / HOUR) * HOUR;
@@ -298,7 +301,8 @@ export const cellTitle = (
 ): string => {
   const head = `${name} · ${nightWords(night, day)}`;
   if (night.cancelled) return `${head}\nThe night was cancelled.`;
-  if (!player) return `${head}\nNot on the roster that night.`;
+  if (!player)
+    return `${head}\n${night.nightId === null ? 'Not in a pull.' : 'Not on the roster that night.'}`;
   const parts = [
     RESULT_LABEL[player.result],
     `answered ${STATUS_LABEL[player.status]}`,
