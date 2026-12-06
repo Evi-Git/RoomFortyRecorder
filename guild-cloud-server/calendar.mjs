@@ -494,6 +494,15 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
       }
       if (isNew && countOf(data.schedules) + 1 > LIMITS.storedSchedules) return FULL;
     }
+    if (section === 'schedules' && op.path.length === 3) {
+      // `until` / `title` change a schedule that exists, and never end it
+      // before it began (that would erase its nights, past ones too).
+      const before = own(data.schedules, key);
+      if (!isPlain(before)) return 'That schedule is gone';
+      if (op.op === 'set' && op.path[2] === 'until' && op.value !== null && op.value < before.from) {
+        return MSG.until;
+      }
+    }
     if (section === 'schedules' && op.op === 'set' && op.path[2] === 'until') {
       // Reopening an ended schedule makes it count again.
       const before = own(data.schedules, key);
@@ -518,7 +527,8 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
 
   // calendar/away
   const existing = own(data.away, key);
-  const today = todayOf(await configOf(ctx), ctx);
+  const config = await configOf(ctx);
+  const today = todayOf(config, ctx);
   if (adding && existing === undefined) {
     const since = addDays(today, -LIMITS.recentDays);
     const recent = Object.values(isPlain(data.away) ? data.away : {}).filter((a) => isPlain(a) && a.to >= since).length;
@@ -533,18 +543,29 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
   if (!mine) return NO_CARD;
   if (existing !== undefined && existing.pid !== mine) return ONLY_OWN;
   if (op.op === 'set' && op.value.pid !== mine) return ONLY_OWN;
-  // Raiders can't excuse nights already past: new time away starts today or
-  // later, and time away that has started can only be ended early (its start
-  // stays, its end no earlier than yesterday), never removed.
-  const started = existing !== undefined && existing.from < today;
+  // Raiders can't excuse nights already past. Dates before `open` are past
+  // for this: earlier days, and today once one of tonight's raids has started
+  // (signups lock at the start too). New time away starts on `open` or later;
+  // time away that has started can only be ended early (its start stays, its
+  // end no earlier than yesterday), never removed or stretched back over past
+  // nights; time away that has ended is left as it is.
+  const now = (ctx.now ?? Date.now)();
+  const tonightStarted = nightsBetween(config, now - DAY, now + 1).some(
+    (n) => n.date === today && !n.cancelled && n.startAt <= now,
+  );
+  const open = tonightStarted ? addDays(today, 1) : today;
+  if (existing !== undefined && existing.to < today) return 'That time away has ended: ask an officer to change it';
+  const started = existing !== undefined && existing.from < open;
   if (op.op === 'del' && started) return 'That time away has started: end it early instead';
   if (op.op === 'set') {
     if (started) {
       if (op.value.from !== existing.from || op.value.to < addDays(today, -1)) {
         return 'That time away has started: you can only change when it ends';
       }
-    } else if (op.value.from < today) {
-      return 'Time away can start today at the earliest (ask an officer for earlier dates)';
+    } else if (op.value.from < open) {
+      return tonightStarted
+        ? "Tonight's raid has started: time away can start tomorrow at the earliest (ask an officer for earlier dates)"
+        : 'Time away can start today at the earliest (ask an officer for earlier dates)';
     }
     if (existing === undefined) {
       const mineCount = Object.values(isPlain(data.away) ? data.away : {}).filter(

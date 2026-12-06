@@ -372,7 +372,21 @@ export const createCollab = ({
 
       const doc = (data) => ({ type: entry.type, id: entry.id, version: entry.version, data });
       let data = entry.data;
-      const opCtx = { ...ctxFor(reqCan), type: entry.type, id: entry.id };
+      // One read per peeked doc for the whole batch; a doc peeking itself
+      // sees the batch so far (frozen, like every peek).
+      const peeked = new Map();
+      const base = ctxFor(reqCan);
+      const opCtx = {
+        ...base,
+        type: entry.type,
+        id: entry.id,
+        peek: (type, id) => {
+          if (type === entry.type && id === entry.id) return Promise.resolve(entry.exists || data !== entry.data ? doc(data) : null);
+          const key = `${type}/${id}`;
+          if (!peeked.has(key)) peeked.set(key, base.peek(type, id));
+          return peeked.get(key);
+        },
+      };
       for (let i = 0; i < ops.length; i += 1) {
         const op = ops[i];
         if (def.validate) {
@@ -645,7 +659,7 @@ export const createCollab = ({
       type,
       id,
       version: stored.version,
-      data: stored.data,
+      data: deepFreeze(stored.data),
       updatedAt: stored.updatedAt ?? null,
       updatedBy: stored.updatedBy ?? null,
     };

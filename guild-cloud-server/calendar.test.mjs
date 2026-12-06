@@ -296,11 +296,12 @@ test('R2: one raider cannot fill time away for everyone (20 upcoming entries eac
 test('R3: ended schedules do not count toward the 20 running schedules', async () => {
   const collab = await seeded(() => T('2026-12-05T17:00:00Z'));
   const C = (ops) => post(collab, 'officer', CALENDAR_TYPE, 'config', ops);
-  // 25 edits: each ends the old schedule yesterday and starts a new one today.
+  // 25 edits, one a day in November: each ends the old schedule and starts a new one the next day.
   let sid = 'sroom4001';
   for (let i = 0; i < 25; i += 1) {
     const next = `sedit${String(i).padStart(4, '0')}`;
-    const res = await C([set(['schedules', sid, 'until'], '2026-12-04'), set(['schedules', next], { ...rm40, from: '2026-12-05' })]);
+    const day = (d) => `2026-11-${String(d).padStart(2, '0')}`;
+    const res = await C([set(['schedules', sid, 'until'], day(i + 1)), set(['schedules', next], { ...rm40, from: day(i + 2) })]);
     assert.equal(res.status, 200, `edit ${i + 1}`);
     sid = next;
   }
@@ -347,4 +348,88 @@ test('R14: calendarView only counts with rosterView', async () => {
   });
   assert.equal(await perms.canUser('1', 'calendarView'), false);
   assert.equal(await perms.canUser('1', 'calendarEdit'), false);
+});
+
+// ---- Neon's review of #259 (N1, N4, N5, N15) ----------------------------------
+
+test('N1: raiders cannot stretch an ended time away back over past nights, or past the 20-entry cap', async () => {
+  let now = T('2026-11-02T17:00:00Z');
+  const collab = await seeded(() => now);
+  const A = (user, ops) => post(collab, user, CALENDAR_TYPE, 'away', ops);
+  const entry = (from, to) => ({ pid: 'pevi0001', from, to, by: EVI });
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-11-02', '2026-11-03'))])).status, 200);
+  now = T('2026-12-10T17:00:00Z'); // a month later: it ended Nov 3
+  const stretched = await A('evi', [set(['away', 'aevi00001'], entry('2026-11-02', '2026-12-09'))]);
+  assert.equal(stretched.status, 403, 'would excuse every November night she missed');
+  assert.match(JSON.stringify(stretched.body), /ended/);
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-11-02', '2026-12-20'))])).status, 403, 'into the future too');
+  // The cap counts entries still running; an ended one can't be revived to get past it.
+  const ops = Array.from({ length: 20 }, (_, i) =>
+    set(['away', `aevi${String(i + 10).padStart(5, '0')}`], entry('2026-12-20', '2026-12-21')),
+  );
+  assert.equal((await A('evi', ops)).status, 200);
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-11-02', '2026-12-25'))])).status, 403);
+  // Officers still can.
+  assert.equal((await A('officer', [set(['away', 'aevi00001'], { ...entry('2026-11-02', '2026-11-30'), by: OFFICER })])).status, 200);
+});
+
+test('N5: once tonight\'s raid has started, raiders cannot add or remove time away covering tonight', async () => {
+  // RM40 raids Tuesday Dec 8, 8:00 PM ET (01:00Z Dec 9).
+  let now = T('2026-12-08T22:00:00Z'); // 5 PM ET, before the raid
+  const collab = await seeded(() => now);
+  const A = (user, ops) => post(collab, user, CALENDAR_TYPE, 'away', ops);
+  const entry = (from, to, pid = 'pevi0001', by = EVI) => ({ pid, from, to, by });
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-08', '2026-12-08'))])).status, 200, 'before the start');
+  now = T('2026-12-09T02:00:00Z'); // 9 PM ET, raid running
+  const late = await A('bob', [set(['away', 'abob00001'], entry('2026-12-08', '2026-12-08', 'pbob0001', BOB))]);
+  assert.equal(late.status, 403, 'would turn tonight from no answer into excused');
+  assert.match(JSON.stringify(late.body), /Tonight's raid has started/);
+  assert.equal((await A('bob', [set(['away', 'abob00002'], entry('2026-12-09', '2026-12-12', 'pbob0001', BOB))])).status, 200, 'tomorrow is fine');
+  assert.equal((await A('evi', [del(['away', 'aevi00001'])])).status, 403, "tonight's excuse stays");
+  // A cancelled night doesn't lock the day.
+  assert.equal(
+    (await post(collab, 'officer', CALENDAR_TYPE, 'config', [set(['cancelled', '2026-12-08-sroom4001'], { by: OFFICER, at: 1 })])).status,
+    200,
+  );
+  assert.equal((await A('bob', [set(['away', 'abob00003'], entry('2026-12-08', '2026-12-08', 'pbob0001', BOB))])).status, 200);
+});
+
+test('N4: schedule until/title change only a schedule that exists, and never end it before it began', async () => {
+  const collab = await seeded(() => T('2026-12-05T17:00:00Z'));
+  const C = (ops) => post(collab, 'officer', CALENDAR_TYPE, 'config', ops);
+  assert.equal((await C([set(['schedules', 'sroom4001', 'until'], '2026-10-31')])).status, 403, 'until before from');
+  assert.equal((await C([set(['schedules', 'sroom4001', 'until'], '2026-11-01')])).status, 200, 'ending on its first day is fine');
+  assert.equal((await C([set(['schedules', 'sghost001', 'until'], null)])).status, 403, 'no ghost entries');
+  assert.equal((await C([set(['schedules', 'sghost001', 'title'], 'Alt night')])).status, 403);
+  assert.equal((await C([set(['schedules', 'sroom4001', 'title'], 'Main night')])).status, 200);
+  const config = (await get(collab, 'officer', CALENDAR_TYPE, 'config')).body;
+  assert.deepEqual(Object.keys(config.data.schedules), ['sroom4001']);
+});
+
+test('N15: peek gives frozen data from disk, and reads a doc once per batch', async () => {
+  const storage = tmp();
+  const first = createCollab({ storage, can, charactersOf: () => [], sweepMs: 3600000, log: () => {} });
+  registerRosterTypes(first);
+  registerCalendarTypes(first);
+  await post(first, 'officer', 'roster', 'team', [set(['players', 'pevi0001'], { name: 'Evi', role: 'healer', discordId: EVI, note: '', order: 1 })]);
+  await first.flush?.();
+  await first.close?.();
+  const collab = createCollab({ storage, can, charactersOf: () => [], sweepMs: 3600000, log: () => {} });
+  registerRosterTypes(collab);
+  const seen = [];
+  let frozen = null;
+  collab.registerDocType('probe', {
+    view: async () => true,
+    authorize: async (_person, _op, _doc, ctx) => {
+      const team = await ctx.peek('roster', 'team');
+      seen.push(team?.data);
+      frozen = Object.isFrozen(team?.data?.players?.pevi0001);
+      return team ? true : 'no team';
+    },
+  });
+  const res = await post(collab, 'officer', 'probe', 'p1', [set(['a'], 1), set(['b'], 2), set(['c'], 3)]);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(seen.length, 3);
+  assert.ok(seen[0] && seen[1] === seen[0] && seen[2] === seen[0], 'one read for the batch');
+  assert.equal(frozen, true);
 });

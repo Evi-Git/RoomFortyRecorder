@@ -1103,11 +1103,12 @@ test('with no saved file, ranks derived from .env get the calendar with the rost
     env: {
       GUILD_CLOUD_OWNER_IDS: '99999',
       GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'officers,raider',
-      GUILD_CLOUD_DISCORD_VIDEO_MANAGER_ROLES: 'officers',
+      GUILD_CLOUD_COACH_OFFICER_ROLES: 'officers',
     },
     memberRoleNames: async (id) => roles[id] ?? [],
   });
   for (const key of ['rosterView', 'calendarView']) assert.equal(await perms.canUser('2', key), true, key);
   assert.equal(await perms.canUser('2', 'calendarEdit'), false);
-  assert.equal(await perms.canUser('1', 'rosterEdit'), await perms.canUser('1', 'calendarEdit'));
+  assert.equal(await perms.canUser('1', 'rosterEdit'), true);
+  assert.equal(await perms.canUser('1', 'calendarEdit'), true);
 });
