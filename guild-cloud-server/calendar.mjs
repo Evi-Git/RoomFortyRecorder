@@ -29,8 +29,15 @@ export const AWAY_ID = 'away';
 export const DEFAULT_TZ = 'America/New_York';
 export const STATUSES = ['present', 'absent', 'tentative', 'late', 'standby'];
 export const MARKS = ['benched', 'excused'];
+// Caps on what a document can hold. `schedules` counts running and upcoming
+// schedules only (ended ones are history); `extra`, `cancelled`, `markNights`
+// and `away` count entries from the last year and later; `storedSchedules`
+// bounds everything kept. The 2 MB document cap in collab.mjs is the backstop.
 export const LIMITS = {
   schedules: 20,
+  storedSchedules: 200,
+  awayPerPlayer: 20,
+  recentDays: 365,
   extra: 200,
   cancelled: 500,
   markNights: 500,
@@ -143,8 +150,9 @@ const offsetAt = (ms, tz) => {
 
 /**
  * The instant the wall clock in `tz` reads `date` `time` ('yyyy-mm-dd',
- * 'hh:mm'). A time skipped by a DST jump lands one hour later; a time that
- * happens twice is the first one.
+ * 'hh:mm'). A time skipped by a DST jump lands one hour later. A time that
+ * happens twice (the hour clocks go back) can resolve to either occurrence,
+ * the same way here and in the app; raid times never fall in that hour.
  */
 export const zonedToUtc = (date, time, tz) => {
   const [y, mo, d] = date.split('-').map(Number);
@@ -452,6 +460,17 @@ const cardOf = (all, discordId) => {
 };
 const configOf = async (ctx) => (await ctx.peek?.(CALENDAR_TYPE, CONFIG_ID))?.data ?? {};
 
+/** Today's date in the guild's time zone. */
+const todayOf = (config, ctx) => zonedDate((ctx.now ?? Date.now)(), zoneOf(config));
+/** Entries of `section` keyed by night id whose date is within the last year or later. */
+const recentNights = (section, today) => {
+  const since = addDays(today, -LIMITS.recentDays);
+  return Object.keys(isPlain(section) ? section : {}).filter((key) => (NIGHT_ID.exec(key)?.[1] ?? '') >= since).length;
+};
+/** Schedules still running or not started yet. */
+const runningSchedules = (schedules, today) =>
+  Object.values(isPlain(schedules) ? schedules : {}).filter((s) => isPlain(s) && (s.until === null || s.until >= today)).length;
+
 export const authorizeCalendarOp = async (person, op, doc, ctx) => {
   const id = ctx?.id ?? doc?.id;
   if (id !== CONFIG_ID && id !== AWAY_ID) return 'Not the calendar';
@@ -464,14 +483,34 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
 
   if (id === CONFIG_ID) {
     if (!officer) return ONLY_OFFICERS;
-    if (adding) {
-      const caps = { schedules: LIMITS.schedules, extra: LIMITS.extra, cancelled: LIMITS.cancelled };
-      if (caps[section] !== undefined && own(data[section], key) === undefined && countOf(data[section]) + 1 > caps[section]) return FULL;
-      if (section === 'cancelled' && op.value.by !== me) return NOT_YOU;
+    const today = todayOf(data, ctx);
+    const isNew = own(data[section], key) === undefined;
+    if (adding && section === 'schedules') {
+      const stillRuns = op.value.until === null || op.value.until >= today;
+      const before = own(data.schedules, key);
+      const wasRunning = isPlain(before) && (before.until === null || before.until >= today);
+      if (stillRuns && !wasRunning && runningSchedules(data.schedules, today) + 1 > LIMITS.schedules) {
+        return `At most ${LIMITS.schedules} running schedules: end one first`;
+      }
+      if (isNew && countOf(data.schedules) + 1 > LIMITS.storedSchedules) return FULL;
     }
+    if (section === 'schedules' && op.op === 'set' && op.path[2] === 'until') {
+      // Reopening an ended schedule makes it count again.
+      const before = own(data.schedules, key);
+      const wasRunning = isPlain(before) && (before.until === null || before.until >= today);
+      const stillRuns = op.value === null || op.value >= today;
+      if (stillRuns && !wasRunning && runningSchedules(data.schedules, today) + 1 > LIMITS.schedules) {
+        return `At most ${LIMITS.schedules} running schedules: end one first`;
+      }
+    }
+    if (adding && (section === 'extra' || section === 'cancelled') && isNew) {
+      const cap = section === 'extra' ? LIMITS.extra : LIMITS.cancelled;
+      if (recentNights(data[section], today) + 1 > cap) return FULL;
+    }
+    if (adding && section === 'cancelled' && op.value.by !== me) return NOT_YOU;
     if (section === 'marks' && op.op === 'set' && op.path.length === 3) {
       const night = own(data.marks, key);
-      if (night === undefined && countOf(data.marks) + 1 > LIMITS.markNights) return FULL;
+      if (night === undefined && recentNights(data.marks, today) + 1 > LIMITS.markNights) return FULL;
       if (own(night, op.path[2]) === undefined && countOf(night) + 1 > LIMITS.marksPerNight) return FULL;
     }
     return true;
@@ -479,7 +518,12 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
 
   // calendar/away
   const existing = own(data.away, key);
-  if (adding && existing === undefined && countOf(data.away) + 1 > LIMITS.away) return FULL;
+  const today = todayOf(await configOf(ctx), ctx);
+  if (adding && existing === undefined) {
+    const since = addDays(today, -LIMITS.recentDays);
+    const recent = Object.values(isPlain(data.away) ? data.away : {}).filter((a) => isPlain(a) && a.to >= since).length;
+    if (recent + 1 > LIMITS.away) return FULL;
+  }
   if (op.op === 'set' && op.value.by !== me) return NOT_YOU;
   if (officer) {
     if (op.op === 'set' && !Object.hasOwn(await players(ctx), op.value.pid)) return NOT_ON_ROSTER;
@@ -489,6 +533,26 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
   if (!mine) return NO_CARD;
   if (existing !== undefined && existing.pid !== mine) return ONLY_OWN;
   if (op.op === 'set' && op.value.pid !== mine) return ONLY_OWN;
+  // Raiders can't excuse nights already past: new time away starts today or
+  // later, and time away that has started can only be ended early (its start
+  // stays, its end no earlier than yesterday), never removed.
+  const started = existing !== undefined && existing.from < today;
+  if (op.op === 'del' && started) return 'That time away has started: end it early instead';
+  if (op.op === 'set') {
+    if (started) {
+      if (op.value.from !== existing.from || op.value.to < addDays(today, -1)) {
+        return 'That time away has started: you can only change when it ends';
+      }
+    } else if (op.value.from < today) {
+      return 'Time away can start today at the earliest (ask an officer for earlier dates)';
+    }
+    if (existing === undefined) {
+      const mineCount = Object.values(isPlain(data.away) ? data.away : {}).filter(
+        (a) => isPlain(a) && a.pid === mine && a.to >= today,
+      ).length;
+      if (mineCount + 1 > LIMITS.awayPerPlayer) return `You can have at most ${LIMITS.awayPerPlayer} upcoming time away entries`;
+    }
+  }
   return true;
 };
 

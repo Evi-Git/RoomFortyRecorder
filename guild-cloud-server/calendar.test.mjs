@@ -261,3 +261,90 @@ test('away: raiders add and remove only their own; officers anyone on the roster
   assert.equal((await A('evi', [del(['away', 'aevi00001'])])).status, 200);
   assert.equal((await A('denied', [set(['away', 'ax0000001'], { ...mine, by: ids.denied })])).status, 403);
 });
+
+// ---- Review fixes (R1–R3, R15) ------------------------------------------------
+
+test('R1: raiders cannot add time away that starts before today, or remove one that started', async () => {
+  let now = T('2026-12-10T17:00:00Z'); // Thursday Dec 10, noon ET
+  const collab = await seeded(() => now);
+  const A = (user, ops) => post(collab, user, CALENDAR_TYPE, 'away', ops);
+  const entry = (from, to) => ({ pid: 'pevi0001', from, to, by: EVI });
+  // Past nights she never answered would turn from "no answer" into "excused".
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-07', '2026-12-12'))])).status, 403);
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-12'))])).status, 200, 'today is fine');
+  now = T('2026-12-12T17:00:00Z'); // it has started
+  assert.equal((await A('evi', [del(['away', 'aevi00001'])])).status, 403, 'removing would un-excuse past nights');
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-08', '2026-12-12'))])).status, 403, 'start moved earlier');
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-11'))])).status, 200, 'back early: ends yesterday');
+  assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-10'))])).status, 403, 'not before yesterday');
+  // Officers fix history.
+  assert.equal((await A('officer', [set(['away', 'aevi00002'], { ...entry('2026-12-01', '2026-12-02'), by: OFFICER })])).status, 200);
+  assert.equal((await A('officer', [del(['away', 'aevi00001'])])).status, 200);
+});
+
+test('R2: one raider cannot fill time away for everyone (20 upcoming entries each)', async () => {
+  const collab = await seeded(() => T('2026-12-05T17:00:00Z'));
+  const A = (user, ops) => post(collab, user, CALENDAR_TYPE, 'away', ops);
+  const ops = Array.from({ length: 20 }, (_, i) =>
+    set(['away', `aevi${String(i).padStart(5, '0')}`], { pid: 'pevi0001', from: '2026-12-20', to: '2026-12-21', by: EVI }),
+  );
+  assert.equal((await A('evi', ops)).status, 200);
+  assert.equal((await A('evi', [set(['away', 'aevi99999'], { pid: 'pevi0001', from: '2026-12-22', to: '2026-12-23', by: EVI })])).status, 403);
+  assert.equal((await A('bob', [set(['away', 'abob00001'], { pid: 'pbob0001', from: '2026-12-22', to: '2026-12-23', by: BOB })])).status, 200, 'Bob still can');
+});
+
+test('R3: ended schedules do not count toward the 20 running schedules', async () => {
+  const collab = await seeded(() => T('2026-12-05T17:00:00Z'));
+  const C = (ops) => post(collab, 'officer', CALENDAR_TYPE, 'config', ops);
+  // 25 edits: each ends the old schedule yesterday and starts a new one today.
+  let sid = 'sroom4001';
+  for (let i = 0; i < 25; i += 1) {
+    const next = `sedit${String(i).padStart(4, '0')}`;
+    const res = await C([set(['schedules', sid, 'until'], '2026-12-04'), set(['schedules', next], { ...rm40, from: '2026-12-05' })]);
+    assert.equal(res.status, 200, `edit ${i + 1}`);
+    sid = next;
+  }
+  // 20 running schedules is still the cap.
+  const running = Array.from({ length: 19 }, (_, i) => set(['schedules', `srun${String(i).padStart(5, '0')}`], { ...rm40, days: [4], from: '2026-12-10' }));
+  assert.equal((await C(running)).status, 200);
+  const tooMany = await C([set(['schedules', 'srun99999'], { ...rm40, days: [5], from: '2026-12-10' })]);
+  assert.equal(tooMany.status, 403);
+  assert.match(JSON.stringify(tooMany.body), /running schedules/);
+  // Reopening an ended one counts too.
+  assert.equal((await C([set(['schedules', 'sroom4001', 'until'], null)])).status, 403);
+});
+
+test('R15: caps on one-off nights count the last year and later only', async () => {
+  const collab = await seeded(() => T('2028-06-01T17:00:00Z'));
+  const C = (ops) => post(collab, 'officer', CALENDAR_TYPE, 'config', ops);
+  const old = Array.from({ length: 200 }, (_, i) => {
+    const date = new Date(Date.UTC(2026, 0, 1) + i * 86400000).toISOString().slice(0, 10);
+    return set(['extra', `${date}-xold${String(i).padStart(5, '0')}`], { date, start: '14:00', end: '16:00', difficultyId: 15 });
+  });
+  for (let i = 0; i < old.length; i += 50) assert.equal((await C(old.slice(i, i + 50))).status, 200);
+  assert.equal((await C([set(['extra', '2028-06-10-xnew00001'], { date: '2028-06-10', start: '14:00', end: '16:00', difficultyId: 15 })])).status, 200);
+});
+
+test('R14: calendarView only counts with rosterView', async () => {
+  const { createPermissions } = await import('./permissions.mjs');
+  const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'perm-cal-'));
+  fs.writeFileSync(
+    path.join(storage, 'permissions.json'),
+    JSON.stringify({
+      version: 2,
+      capsLevel: 4,
+      buckets: [{ id: 'raider', name: 'Raider', rank: 1, grants: ['planView', 'calendarView', 'calendarEdit'] }],
+      roleMap: { raider: 'raider' },
+      grantOnly: {},
+      updatedAt: 1,
+      updatedBy: 'Evi',
+    }),
+  );
+  const perms = createPermissions({
+    storage,
+    env: { GUILD_CLOUD_OWNER_IDS: '99999', GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'raider' },
+    memberRoleNames: async () => ['raider'],
+  });
+  assert.equal(await perms.canUser('1', 'calendarView'), false);
+  assert.equal(await perms.canUser('1', 'calendarEdit'), false);
+});

@@ -269,7 +269,9 @@ export const IMPLIES = {
   planEditOwn: ['planView'],
   planEditAll: ['planView'],
   rosterEdit: ['rosterView'],
-  calendarEdit: ['calendarView'],
+  // The calendar reads the roster (cards, names), so it counts only with rosterView.
+  calendarView: ['rosterView'],
+  calendarEdit: ['calendarView', 'rosterView'],
 };
 
 /** The bucket everyone's own (`@everyone`) grants were moved into. */
