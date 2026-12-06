@@ -105,7 +105,7 @@ subscriber. Unmocked invokes answer `{ ok: false, error: 'not mocked' }`.
 
 ## Gotchas
 
-- The harness runs the React Compiler like the real build (see CLAUDE.md).
+- The harness runs the React Compiler like the real build (see `.claude/rules/renderer.md`).
 - Harness files are not scanned by Tailwind: use inline styles in them.
 - In harness-compiled JSX, text next to an expression can lose its space; use
   template strings.

@@ -9,13 +9,11 @@
 - **Trade-offs & risks:** <!-- Key design choices, edge cases, or assumptions -->
 - **Reviewer focus areas:** <!-- Specific files, state transitions, or races for adversarial cross-review -->
 
-## Invariants Checked (`CLAUDE.md`)
+## Invariants Checked (`CLAUDE.md` + `.claude/rules/`)
 
-- [ ] No version bump or `CHANGELOG.md` edit (unless this is the dedicated wave-release PR)
+- [ ] No version bump (`release/app/package*.json`) or `CHANGELOG.md` edit (unless this is the dedicated wave-release PR)
 - [ ] No secrets, raider names, real `.log.gz` snippets, or private screenshots included
-- [ ] React Compiler mutable-cache safety checked (`'use no memo'` or `useSyncExternalStore` if reading module-level caches)
-- [ ] Server routes / auth checked (`routes.mjs`, `permissions.mjs`, `ownerAlways` vs `viewAs`, `IMPLIES`, `server-files.txt`) — *if server touched*
-- [ ] Renderer conventions checked (`PREF` registry, Design A tokens, `text-error-text`, `States.tsx` `data-state`, `clock.ts`) — *if renderer touched*
+- [ ] Checked against `CLAUDE.md` + matching `.claude/rules/*.md` (`renderer.md`, `guild-server.md`, `spell-icons.md`)
 
 ## Verification
 
