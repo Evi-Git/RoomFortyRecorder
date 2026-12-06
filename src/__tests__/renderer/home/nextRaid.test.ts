@@ -141,10 +141,22 @@ describe('myAnswerState', () => {
       myAnswerState(started, { pid: 'p', calendarEdit: true }, now).open,
     ).toBe(true);
   });
-  it('cancelled closes it for everyone', () => {
+  it('cancelled closes it for raiders, not officers', () => {
     const c = night('c', now + HOUR, { cancelled: true });
-    expect(myAnswerState(c, { pid: 'p', calendarEdit: true }, now).open).toBe(
+    expect(myAnswerState(c, { pid: 'p', calendarEdit: false }, now).open).toBe(
       false,
     );
+    expect(myAnswerState(c, { pid: 'p', calendarEdit: true }, now).open).toBe(
+      true,
+    );
+  });
+  it('waits for the signups document', () => {
+    const me = { pid: 'p', calendarEdit: true };
+    expect(myAnswerState(open, me, now, 'loading')).toMatchObject({
+      open: false,
+      reason: 'Loading signups…',
+    });
+    expect(myAnswerState(open, me, now, 'failed').open).toBe(false);
+    expect(myAnswerState(open, me, now, 'ready').open).toBe(true);
   });
 });

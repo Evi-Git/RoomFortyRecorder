@@ -122,12 +122,23 @@ export const myAnswerState = (
   night: Night,
   me: { pid: string | null; calendarEdit: boolean },
   now: number,
+  /** The night's signups document: answers wait until it has loaded. */
+  signups: 'loading' | 'ready' | 'failed' = 'ready',
 ): MyAnswer => {
   if (!me.pid) return { open: false, reason: '', noCard: true };
+  if (signups === 'loading')
+    return { open: false, reason: 'Loading signups…', noCard: false };
+  if (signups === 'failed')
+    return {
+      open: false,
+      reason: "Couldn't load this week's signups",
+      noCard: false,
+    };
+  // Officers may answer any time, also on a cancelled night (as on the Calendar tab).
+  if (me.calendarEdit) return { open: true, reason: '', noCard: false };
   if (night.cancelled)
     return { open: false, reason: 'This night is cancelled', noCard: false };
-  if (me.calendarEdit || answerOpen(night, now))
-    return { open: true, reason: '', noCard: false };
+  if (answerOpen(night, now)) return { open: true, reason: '', noCard: false };
   return {
     open: false,
     reason: 'Answers closed when the night started',

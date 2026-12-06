@@ -25,7 +25,6 @@ import {
 } from '../../calendar/useCalendar';
 import { cn } from '../../components/utils';
 import { useRosterDoc } from '../../roster/useRoster';
-import { activePlayerIds } from '../../roster/setups/setupModel';
 import {
   cancelledLine,
   COUNT_ORDER,
@@ -152,12 +151,13 @@ const NextRaidCard = ({ active, goTo }: CardProps) => {
     );
   }
 
-  const pids = activePlayerIds(team.data);
+  // Every roster card, like the Calendar tab.
+  const pids = Object.keys(team.data.players ?? {});
   const counts = countsFor(next, pids, signups?.data, away.data);
   const mine = me.pid
     ? statusFor(next, me.pid, signups?.data, away.data)
     : null;
-  const state = myAnswerState(next, me, now);
+  const state = myAnswerState(next, me, now, signups?.status ?? 'loading');
   const tz = config.data.tz;
   const answer = (status: SignupStatus | null) => {
     if (!me.pid || !me.discordId) return;

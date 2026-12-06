@@ -4848,3 +4848,18 @@ scenes.push(
     },
   },
 );
+
+// --- wave 4 fixes: w3 ---
+scenes.push({
+  name: 'home-next-raid-cancelled',
+  shows: 'Next raid card when the very next night is cancelled: the notice above the following night, counts over every roster card',
+  init: OWNER_AS_ODONKEY,
+  steps: async (t) => {
+    await seedNextRaid(t);
+    const now = Date.now();
+    const first = sampleNights(now - 3600000, now + 15 * 86400000).find((n) => n.endAt > now);
+    await seedCalendar(t, [{ op: 'set', path: ['cancelled', first.id], value: { by: HARNESS_DISCORD_ID, at: now } }]);
+    await openHomeCard(t);
+    await t.page.locator('[data-testid="next-raid-cancelled"]').waitFor({ timeout: 10000 });
+  },
+});

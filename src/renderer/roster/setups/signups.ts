@@ -13,7 +13,7 @@ import {
   type SignupsData,
 } from '../../calendar/model';
 import type { CollabOp, RosterData, SetupData } from '../model';
-import { activePlayerIds, bossIds, seatOf, seatOps } from './setupModel';
+import { activePlayerIds, liveBossIds, seatOf, seatOps } from './setupModel';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -163,7 +163,7 @@ export const benchOps = (
   const bosses = new Set<string>();
   const lockedPlayers = new Set<string>();
   let locked = 0;
-  bossIds(setup).forEach((enc) =>
+  liveBossIds(setup).forEach((enc) =>
     pids.forEach((pid) => {
       const seat = seatOf(setup, enc, pid);
       if (!seat.in) return;
