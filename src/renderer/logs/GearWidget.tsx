@@ -1,5 +1,5 @@
 // Reads the item cache (filled after a render), so the React Compiler must
-// not memoize here (see CLAUDE.md).
+// not memoize here (see .claude/rules/renderer.md).
 'use no memo';
 
 import React from 'react';

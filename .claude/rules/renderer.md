@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/renderer/**"
+  - "src/__tests__/renderer/**"
   - "tools/harness/**"
 ---
 
@@ -26,4 +27,4 @@ The renderer build runs `react-compiler-webpack`. It memoizes reads of module-le
 Builds renderer pages with esbuild + React Compiler and mocked `window.electron.ipcRenderer`, driven by Playwright (dev only, never shipped; keep real `.log.gz` files out of the repo):
 - `node tools/harness/build.mjs`
 - `node tools/harness/smoke.mjs --log <pull.log.gz>`
-- Full app (`?entry=app`) against local guild server seeded with logs: `node tools/harness/shots.mjs --logs <folder> --out <dir>` (`scenes.mjs`). See `tools/harness/README.md`.
+- Full app (`?entry=app`) against local guild server seeded with logs: `node tools/harness/shots.mjs --logs <folder> --out <dir>` (`scenes.mjs`). Use it to check UI changes before a PR; see `tools/harness/README.md`.

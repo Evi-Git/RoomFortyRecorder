@@ -1,7 +1,10 @@
 ---
 paths:
+  - "src/main/main.ts"
+  - "src/main/preload.ts"
   - "src/main/SpellIcons.ts"
   - "src/main/PullDesk.ts"
+  - "src/renderer/AbilityCard.tsx"
   - "src/renderer/logs/**"
   - "guild-cloud-server/journal.mjs"
   - "guild-cloud-server/icon-pack.mjs"

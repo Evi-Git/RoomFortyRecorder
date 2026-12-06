@@ -1,5 +1,5 @@
 // Reads the spell cache (filled after a render) through useSpell, so the
-// React Compiler must not memoize here (see CLAUDE.md).
+// React Compiler must not memoize here (see .claude/rules/renderer.md).
 'use no memo';
 
 import { useSpell } from '../logs/SpellIcon';

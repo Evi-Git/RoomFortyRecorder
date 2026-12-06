@@ -3,7 +3,7 @@
 You are one of several auditors of **Room Forty Toolkit**, an Electron app
 (a fork of Warcraft Recorder) for a World of Warcraft raiding guild, plus its
 Node guild server. Repo: the checkout you are given (read `CLAUDE.md`
-first). The orchestrator will verify, merge and rank what you return.
+and the matching `.claude/rules/*.md` for your area first). The orchestrator will verify, merge and rank what you return.
 
 ## Rules
 - **Read-only.** Do not edit, commit, or create files inside the repo. Do not
