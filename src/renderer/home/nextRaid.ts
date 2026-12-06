@@ -145,3 +145,14 @@ export const myAnswerState = (
     noCard: false,
   };
 };
+
+/** The note an answer keeps when only its status changes ('' for time away). */
+export const keptNote = (
+  mine: { note: string; away: boolean } | null | undefined,
+): string => (mine && !mine.away ? mine.note : '');
+
+/** Are the team's answers (signups and time away) loaded, so counts mean something? */
+export const answersReady = (
+  signups: 'loading' | 'ready' | 'failed',
+  away: 'loading' | 'ready' | 'failed',
+): boolean => signups === 'ready' && away === 'ready';

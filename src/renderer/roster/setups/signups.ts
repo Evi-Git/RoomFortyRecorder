@@ -212,3 +212,19 @@ export const benchMessage = (
       ? `${named(plan.lockedPlayers, 'player')} pinned in stays seated (${named(plan.locked, 'seat')} skipped).`
       : '',
 });
+
+type DocStatus = 'loading' | 'ready' | 'failed';
+
+/**
+ * Everything the signup badges and "Bench everyone Absent" read is loaded:
+ * the calendar, this week's signups and time away (without time away, people
+ * who are away would read Pending and be skipped).
+ */
+export const signupsLoaded = (
+  calendarView: boolean,
+  docs: { calendar: DocStatus; signups: DocStatus; away: DocStatus },
+): boolean =>
+  calendarView &&
+  docs.calendar === 'ready' &&
+  docs.signups === 'ready' &&
+  docs.away === 'ready';

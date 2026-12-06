@@ -4,6 +4,7 @@ import {
   benchMessage,
   benchOps,
   setupNights,
+  signupsLoaded,
   summarize,
   summaryLine,
   weekStartAt,
@@ -278,5 +279,17 @@ describe('sanity: shared nights helper', () => {
     const from = weekStartAt(WEEK);
     const all = nightsBetween(config, from, from + 7 * 86400000);
     expect(all.length).toBe(4);
+  });
+});
+
+describe('signupsLoaded', () => {
+  const ok = { calendar: 'ready', signups: 'ready', away: 'ready' } as const;
+  it('needs every document, time away included', () => {
+    expect(signupsLoaded(true, ok)).toBe(true);
+    expect(signupsLoaded(true, { ...ok, away: 'loading' })).toBe(false);
+    expect(signupsLoaded(true, { ...ok, away: 'failed' })).toBe(false);
+    expect(signupsLoaded(true, { ...ok, signups: 'failed' })).toBe(false);
+    expect(signupsLoaded(true, { ...ok, calendar: 'loading' })).toBe(false);
+    expect(signupsLoaded(false, ok)).toBe(false);
   });
 });
