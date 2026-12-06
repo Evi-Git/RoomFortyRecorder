@@ -16,16 +16,16 @@ import {
   charIdOk,
   kindOf,
   responseKey,
+  seasonAt,
 } from './loot.mjs';
 import { characterKey } from './members.mjs';
 
 const MAX_IMPORT_BYTES = 4 * 1024 * 1024; // 4 MB RCLC export cap
 const MAX_IMPORT_ROWS = 10000;
 const MAX_LEDGER_ROWS = 50000;
+const PREVIEW_SAMPLE_LIMIT = 25;
 const ROW_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SEASON_ID = /^s[a-z0-9]{2,20}$/;
-// eslint-disable-next-line no-control-regex -- refuse control characters
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (v, k) => (isPlain(v) && Object.hasOwn(v, k) ? v[k] : undefined);
@@ -44,8 +44,6 @@ class LedgerError extends Error {
 }
 
 // ---- RCLC helpers ----------------------------------------------------------------------
-
-export const parseBool = (v) => v === true || String(v ?? '').trim().toLowerCase() === 'true';
 
 /**
  * Parse RCLC `instance` string (`<raid>-<difficulty>`, optionally with
@@ -211,9 +209,6 @@ export const parseRclcExport = async (text, { existingIds, settings, team, seaso
       continue;
     }
 
-    // Coerce isAwardReason defensively (RCLC exports 'false'/'true' strings).
-    void parseBool(entry.isAwardReason);
-
     if (seenInBatch.has(id)) {
       duplicateCount += 1;
       continue;
@@ -301,7 +296,7 @@ export const parseRclcExport = async (text, { existingIds, settings, team, seaso
 
 // ---- Hand entry validation -------------------------------------------------------------
 
-const validateManualEntry = async (body, { existing, team, settings, seasonAt, now, by }) => {
+const validateManualEntry = (body, { existing, team, settings, now, by }) => {
   if (!isPlain(body)) throw new LedgerError('Expected a ledger entry');
 
   let id = existing ? existing.id : null;
@@ -382,19 +377,8 @@ const validateManualEntry = async (body, { existing, team, settings, seasonAt, n
     throw new LedgerError(`Kind must be one of ${KINDS.join(', ')}`);
   }
 
-  let season;
-  if (body.season !== undefined) {
-    if (body.season === null || body.season === '') season = null;
-    else if (typeof body.season === 'string' && SEASON_ID.test(body.season)) season = body.season;
-    else throw new LedgerError('Invalid season ID');
-  } else {
-    season = (await seasonAt(at))?.id ?? null;
-  }
-
+  const season = seasonAt(settings, at)?.id ?? null;
   const note = cleanText(body.note ?? existing?.note ?? '', 200);
-  if (typeof body.note === 'string' && CONTROL.test(body.note)) {
-    // cleaned above; allow plain text
-  }
 
   const source = existing
     ? existing.source
@@ -429,7 +413,7 @@ const validateManualEntry = async (body, { existing, team, settings, seasonAt, n
 
 export const createLootLedger = (context) => {
   const now = context.now ?? Date.now;
-  const store = context.createJsonStore('ledger.json', () => ({ v: 1, rows: {} }));
+  const store = context.createJsonStore('ledger.json', () => ({ v: 1, rows: {}, deleted: {} }));
 
   const ownersOfCids = (team, cids) => {
     const out = new Set();
@@ -443,16 +427,33 @@ export const createLootLedger = (context) => {
 
   /**
    * Ledger rows for a season (or all rows if `season === 'all'` or no season is configured).
-   * No permission check inside; callers (loot-overview.mjs) enforce access.
+   * Buckets by `seasonAt(settings, r.at)` and links unlinked (`cid === null`) rows against
+   * the current roster at read time so adding/editing seasons or claiming characters never
+   * strands old rows. No permission check inside; callers enforce access.
    */
-  const rowsOf = async (season = undefined) => {
-    const stored = await store.read();
+  const rowsOf = async (season = undefined, { settings: preSettings, team: preTeam } = {}) => {
+    const [stored, settings, team] = await Promise.all([
+      store.read(),
+      preSettings ? Promise.resolve(preSettings) : context.settings(),
+      preTeam ? Promise.resolve(preTeam) : context.team(),
+    ]);
     const map = isPlain(stored?.rows) ? stored.rows : {};
-    const all = Object.values(map).filter(isPlain);
-    if (season === 'all') return sortRows([...all]);
-    const target = season === undefined ? (await context.currentSeason?.())?.id ?? null : season;
-    const filtered = target === null ? all : all.filter((r) => r.season === target);
-    return sortRows([...filtered]);
+    const matchCid = buildRosterMatcher(team);
+    const resolved = [];
+    for (const r of Object.values(map)) {
+      if (!isPlain(r)) continue;
+      const liveSeason = seasonAt(settings, r.at)?.id ?? null;
+      const liveCid = r.cid ?? matchCid(r.name, r.realm);
+      if (liveSeason !== r.season || liveCid !== r.cid) {
+        resolved.push({ ...r, season: liveSeason, cid: liveCid });
+      } else {
+        resolved.push(r);
+      }
+    }
+    if (season === 'all') return sortRows(resolved);
+    const target = season === undefined ? seasonAt(settings, now())?.id ?? null : season;
+    const filtered = target === null ? resolved : resolved.filter((r) => r.season === target);
+    return sortRows(filtered);
   };
 
   const readJsonBody = async (req, io, maxBytes) => {
@@ -462,6 +463,14 @@ export const createLootLedger = (context) => {
     } catch (error) {
       throw new LedgerError(error?.expose ? error.message : 'Invalid request body', error?.status || 400);
     }
+  };
+
+  const knownRclcIds = (stored) => {
+    const ids = new Set(Object.keys(isPlain(stored?.rows) ? stored.rows : {}));
+    if (isPlain(stored?.deleted)) {
+      for (const id of Object.keys(stored.deleted)) ids.add(id);
+    }
+    return ids;
   };
 
   const handle = async (req, res, rest, io) => {
@@ -474,22 +483,22 @@ export const createLootLedger = (context) => {
       // GET /loot/ledger?season=<sid|all>
       if (rest.length === 0 && req.method === 'GET') {
         const param = io.url?.searchParams?.get('season');
+        const [settings, team] = await Promise.all([context.settings(), context.team()]);
         let resolvedSeason = null;
         let rows;
         if (param === 'all') {
           resolvedSeason = null;
-          rows = await rowsOf('all');
+          rows = await rowsOf('all', { settings, team });
         } else if (param) {
           if (!SEASON_ID.test(param)) throw new LedgerError('Invalid season ID');
           resolvedSeason = param;
-          rows = await rowsOf(param);
+          rows = await rowsOf(param, { settings, team });
         } else {
-          resolvedSeason = (await context.currentSeason?.())?.id ?? null;
-          rows = await rowsOf(resolvedSeason);
+          resolvedSeason = seasonAt(settings, now())?.id ?? null;
+          rows = await rowsOf(resolvedSeason, { settings, team });
         }
 
         if (!isOfficer) {
-          const team = await context.team();
           const callerPid = context.playerOf(team, String(io.person.discordId ?? ''));
           const myCids = new Set();
           if (callerPid && isPlain(team?.chars)) {
@@ -517,7 +526,7 @@ export const createLootLedger = (context) => {
           context.team(),
           buildBossMatcher(context),
         ]);
-        const existingIds = new Set(Object.keys(isPlain(stored?.rows) ? stored.rows : {}));
+        const existingIds = knownRclcIds(stored);
         const result = await parseRclcExport(body.text, {
           existingIds,
           settings,
@@ -526,7 +535,10 @@ export const createLootLedger = (context) => {
           resolveBoss,
           by: String(io.person.discordId ?? ''),
         });
-        return io.json(res, 200, result);
+        return io.json(res, 200, {
+          ...result,
+          rows: result.rows.slice(0, PREVIEW_SAMPLE_LIMIT),
+        });
       }
 
       // POST /loot/ledger/import
@@ -538,7 +550,7 @@ export const createLootLedger = (context) => {
           context.team(),
           buildBossMatcher(context),
         ]);
-        const existingIds = new Set(Object.keys(isPlain(stored?.rows) ? stored.rows : {}));
+        const existingIds = knownRclcIds(stored);
         const by = String(io.person.discordId ?? '');
         const byName = String(io.person.userName ?? '');
         const parsed = await parseRclcExport(body.text, {
@@ -555,10 +567,11 @@ export const createLootLedger = (context) => {
 
         await store.update((cur) => {
           const map = isPlain(cur?.rows) ? { ...cur.rows } : {};
+          const deleted = isPlain(cur?.deleted) ? { ...cur.deleted } : {};
           const existingCount = Object.keys(map).length;
           let added = 0;
           for (const row of parsed.rows) {
-            if (Object.hasOwn(map, row.id)) {
+            if (Object.hasOwn(map, row.id) || Object.hasOwn(deleted, row.id)) {
               if (!existingIds.has(row.id)) duplicates += 1;
               continue;
             }
@@ -569,7 +582,7 @@ export const createLootLedger = (context) => {
             addedRows.push(row);
             added += 1;
           }
-          return { v: 1, rows: map };
+          return { v: 1, rows: map, deleted };
         });
 
         if (addedRows.length > 0) {
@@ -617,11 +630,13 @@ export const createLootLedger = (context) => {
 
         await store.update((cur) => {
           const map = isPlain(cur?.rows) ? { ...cur.rows } : {};
+          const deleted = isPlain(cur?.deleted) ? { ...cur.deleted } : {};
           if (!Object.hasOwn(map, row.id) && Object.keys(map).length >= MAX_LEDGER_ROWS) {
             throw new LedgerError(`The loot ledger can hold at most ${MAX_LEDGER_ROWS} rows`, 400);
           }
           map[row.id] = row;
-          return { v: 1, rows: map };
+          if (Object.hasOwn(deleted, row.id)) delete deleted[row.id];
+          return { v: 1, rows: map, deleted };
         });
 
         context.audit?.append?.({
@@ -648,7 +663,9 @@ export const createLootLedger = (context) => {
           removed = map[id];
           const next = { ...map };
           delete next[id];
-          return { v: 1, rows: next };
+          const deleted = isPlain(cur?.deleted) ? { ...cur.deleted } : {};
+          if (removed.source === 'rclc') deleted[id] = now();
+          return { v: 1, rows: next, deleted };
         });
 
         if (removed) {

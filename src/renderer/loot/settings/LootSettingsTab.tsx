@@ -39,6 +39,23 @@ const toDateInput = (ms: number): string => {
   return `${y}-${m}-${day}`;
 };
 
+const fromLocalDateInput = (value: string): number => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!m) return NaN;
+  const y = Number(m[1]);
+  const mon = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(y, mon - 1, day);
+  if (
+    d.getFullYear() !== y ||
+    d.getMonth() !== mon - 1 ||
+    d.getDate() !== day
+  ) {
+    return NaN;
+  }
+  return d.getTime();
+};
+
 const parseRaidIds = (raw: string): { ids: number[]; error?: string } => {
   const tokens = raw
     .split(/[,\s]+/)
@@ -97,13 +114,19 @@ const LootSettingsTab = () => {
   );
 
   // Add / edit season form state.
+  const [editingSeasonId, setEditingSeasonId] = React.useState<string | null>(
+    null,
+  );
   const [seasonId, setSeasonId] = React.useState('');
   const [seasonLabel, setSeasonLabel] = React.useState('');
   const [seasonDate, setSeasonDate] = React.useState(() =>
-    toDateInput(Date.now()),
+    toDateInput(openedAt),
   );
   const [seasonRaids, setSeasonRaids] = React.useState('');
   const [seasonError, setSeasonError] = React.useState<string | null>(null);
+  const [confirmDeleteSeasonId, setConfirmDeleteSeasonId] = React.useState<
+    string | null
+  >(null);
 
   // Add response mapping state.
   const [newRespText, setNewRespText] = React.useState('');
@@ -114,7 +137,17 @@ const LootSettingsTab = () => {
     settings.send([{ op: 'set', path: ['contents', content], value: checked }]);
   };
 
+  const resetSeasonForm = () => {
+    setEditingSeasonId(null);
+    setSeasonId('');
+    setSeasonLabel('');
+    setSeasonDate(toDateInput(openedAt));
+    setSeasonRaids('');
+    setSeasonError(null);
+  };
+
   const loadSeasonForEdit = (s: LootSeason & { id: string }) => {
+    setEditingSeasonId(s.id);
     setSeasonId(s.id);
     setSeasonLabel(s.label);
     setSeasonDate(toDateInput(s.startAt));
@@ -124,7 +157,7 @@ const LootSettingsTab = () => {
 
   const saveSeason = (event: React.FormEvent) => {
     event.preventDefault();
-    const id = seasonId.trim().toLowerCase();
+    const id = (editingSeasonId ?? seasonId).trim().toLowerCase();
     if (!SEASON_ID_RE.test(id)) {
       setSeasonError(
         'Season ID must start with "s" followed by 2 to 20 lowercase letters or digits (e.g. smid2)',
@@ -136,7 +169,7 @@ const LootSettingsTab = () => {
       setSeasonError(`Label must be 1 to ${LOOT_LIMITS.label} characters`);
       return;
     }
-    const startAt = Date.parse(`${seasonDate}T00:00:00Z`);
+    const startAt = fromLocalDateInput(seasonDate);
     if (!Number.isFinite(startAt) || startAt < 0) {
       setSeasonError('Pick a valid start date');
       return;
@@ -162,13 +195,13 @@ const LootSettingsTab = () => {
         value: { label, startAt, raids: parsed.ids },
       },
     ]);
-    setSeasonId('');
-    setSeasonLabel('');
-    setSeasonRaids('');
+    resetSeasonForm();
   };
 
   const deleteSeason = (id: string) => {
     settings.send([{ op: 'del', path: ['seasons', id] }]);
+    setConfirmDeleteSeasonId(null);
+    if (editingSeasonId === id) resetSeasonForm();
   };
 
   const responseEntries = React.useMemo(
@@ -314,22 +347,45 @@ const LootSettingsTab = () => {
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => loadSeasonForEdit(s)}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      aria-label={`Remove ${s.label}`}
-                      onClick={() => deleteSeason(s.id)}
-                      className="text-foreground hover:text-error-text"
-                    >
-                      <Trash2 size={13} />
-                    </Button>
+                    {confirmDeleteSeasonId === s.id ? (
+                      <>
+                        <span className="text-xs text-foreground">Remove?</span>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => deleteSeason(s.id)}
+                          className="text-error-text hover:text-error-text"
+                        >
+                          Yes
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setConfirmDeleteSeasonId(null)}
+                        >
+                          No
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => loadSeasonForEdit(s)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          aria-label={`Remove ${s.label}`}
+                          onClick={() => setConfirmDeleteSeasonId(s.id)}
+                          className="text-foreground hover:text-error-text"
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -338,7 +394,11 @@ const LootSettingsTab = () => {
         )}
 
         <SettingRow
-          label="Add or update a season"
+          label={
+            editingSeasonId
+              ? `Edit season ${editingSeasonId}`
+              : 'Add or update a season'
+          }
           help="Enter a season ID (e.g. smid2), label, start date and comma-separated journal instance IDs (e.g. 1320, 1317, 1324)."
           stacked
         >
@@ -350,9 +410,10 @@ const LootSettingsTab = () => {
               aria-label="Season ID"
               id={sid('season-id')}
               value={seasonId}
+              disabled={editingSeasonId !== null}
               onChange={(e) => setSeasonId(e.target.value)}
               placeholder="smid2"
-              className={`${settingsFieldClass} border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground sm:col-span-2`}
+              className={`${settingsFieldClass} border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground disabled:opacity-60 sm:col-span-2`}
             />
             <input
               aria-label="Season label"
@@ -378,9 +439,22 @@ const LootSettingsTab = () => {
               placeholder="1320, 1317, 1324"
               className={`${settingsFieldClass} border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground sm:col-span-3`}
             />
-            <Button type="submit" size="sm" className="h-9 sm:col-span-1">
-              Save
-            </Button>
+            <div className="flex items-center gap-1.5 sm:col-span-1">
+              <Button type="submit" size="sm" className="h-9">
+                Save
+              </Button>
+              {editingSeasonId !== null && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-9"
+                  onClick={resetSeasonForm}
+                >
+                  Cancel
+                </Button>
+              )}
+            </div>
             {seasonError && (
               <p
                 role="alert"

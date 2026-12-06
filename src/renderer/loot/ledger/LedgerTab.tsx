@@ -89,6 +89,9 @@ const LedgerTab = () => {
   const [entryOpen, setEntryOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<LedgerRow | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(
+    null,
+  );
 
   const generation = React.useRef(0);
   const load = React.useCallback((season: string) => {
@@ -228,7 +231,15 @@ const LedgerTab = () => {
               aria-label="Season"
               id={sid('season')}
               value={seasonPick}
-              onChange={(e) => setSeasonPick(e.target.value)}
+              onChange={(e) => {
+                setSeasonPick(e.target.value);
+                setState((s) => ({
+                  status: 'loading',
+                  season: s.season,
+                  rows: [],
+                  error: null,
+                }));
+              }}
               className={controlCls}
             >
               <option value="">
@@ -424,25 +435,50 @@ const LedgerTab = () => {
                     </td>
                     {me.lootEdit && (
                       <td className="whitespace-nowrap px-3 py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            aria-label={`Edit ${row.itemName}`}
-                            onClick={() => openEdit(row)}
-                            className="rounded p-1 text-foreground hover:bg-panel-line hover:text-foreground-lighter"
-                          >
-                            <Pencil size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete ${row.itemName}`}
-                            disabled={deletingId === row.id}
-                            onClick={() => handleDelete(row)}
-                            className="rounded p-1 text-foreground hover:bg-panel-line hover:text-error-text disabled:opacity-50"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                        {confirmDeleteId === row.id ? (
+                          <div className="inline-flex items-center gap-1.5 text-[11px]">
+                            <span className="text-foreground">Delete?</span>
+                            <button
+                              type="button"
+                              disabled={deletingId === row.id}
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                handleDelete(row);
+                              }}
+                              className="rounded border border-error-border bg-panel-deep px-1.5 py-0.5 font-medium text-error-text hover:bg-panel-raised disabled:opacity-50"
+                            >
+                              Yes
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === row.id}
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded border border-panel-line bg-panel-deep px-1.5 py-0.5 text-foreground hover:text-foreground-lighter disabled:opacity-50"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Edit ${row.itemName}`}
+                              onClick={() => openEdit(row)}
+                              className="rounded p-1 text-foreground hover:bg-panel-line hover:text-foreground-lighter"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${row.itemName}`}
+                              disabled={deletingId === row.id}
+                              onClick={() => setConfirmDeleteId(row.id)}
+                              className="rounded p-1 text-foreground hover:bg-panel-line hover:text-error-text disabled:opacity-50"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        )}
                       </td>
                     )}
                   </tr>

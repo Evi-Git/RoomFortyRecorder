@@ -31,10 +31,32 @@ const toDateInput = (ms: number): string => {
   return `${y}-${m}-${day}`;
 };
 
-const fromDateInput = (value: string, fallbackMs: number): number => {
-  if (!value) return fallbackMs;
-  const parsed = Date.parse(`${value}T12:00:00Z`);
-  return Number.isFinite(parsed) ? parsed : fallbackMs;
+const fromDateInput = (value: string, originalMs: number | null): number => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!m) return originalMs ?? Date.now();
+  const y = Number(m[1]);
+  const mon = Number(m[2]);
+  const day = Number(m[3]);
+  const base = originalMs !== null ? new Date(originalMs) : null;
+  const d = base
+    ? new Date(
+        y,
+        mon - 1,
+        day,
+        base.getHours(),
+        base.getMinutes(),
+        base.getSeconds(),
+        base.getMilliseconds(),
+      )
+    : new Date(y, mon - 1, day, 12, 0, 0, 0);
+  if (
+    d.getFullYear() !== y ||
+    d.getMonth() !== mon - 1 ||
+    d.getDate() !== day
+  ) {
+    return originalMs ?? Date.now();
+  }
+  return d.getTime();
 };
 
 const LedgerEntryForm = ({
@@ -51,6 +73,9 @@ const LedgerEntryForm = ({
   onSaved: (row: LedgerRow) => void;
 }) => {
   const sid = useScopedIds();
+  const [initialDateStr] = React.useState(() =>
+    toDateInput(editing?.at ?? Date.now()),
+  );
   const [cid, setCid] = React.useState(editing?.cid ?? '');
   const [name, setName] = React.useState(editing?.name ?? '');
   const [realm, setRealm] = React.useState(editing?.realm ?? '');
@@ -74,9 +99,7 @@ const LedgerEntryForm = ({
   );
   const [kind, setKind] = React.useState<LootKind>(editing?.kind ?? 'upgrade');
   const [response, setResponse] = React.useState(editing?.response ?? '');
-  const [dateStr, setDateStr] = React.useState(() =>
-    toDateInput(editing?.at ?? Date.now()),
-  );
+  const [dateStr, setDateStr] = React.useState(initialDateStr);
   const [note, setNote] = React.useState(editing?.note ?? '');
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -129,10 +152,8 @@ const LedgerEntryForm = ({
     if (!hit) return;
     setItemId(String(hit.id));
     setItemName(hit.name);
-    if (!bossName) {
-      setBossName(hit.bossName);
-      setEncounterId(hit.encounterId);
-    }
+    setBossName(hit.bossName);
+    setEncounterId(hit.encounterId);
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -152,6 +173,7 @@ const LedgerEntryForm = ({
     }
     setSaving(true);
     setError(null);
+    const includeAt = !editing || dateStr !== initialDateStr;
     const payload: Partial<LedgerRow> = {
       ...(editing ? { id: editing.id } : {}),
       cid: cid || null,
@@ -165,7 +187,7 @@ const LedgerEntryForm = ({
       difficultyId: difficultyId ? Number(difficultyId) : null,
       kind,
       response: response.trim() || KIND_LABEL[kind],
-      at: fromDateInput(dateStr, editing?.at ?? Date.now()),
+      ...(includeAt ? { at: fromDateInput(dateStr, editing?.at ?? null) } : {}),
       note: note.trim(),
     };
     const res = await saveLedgerEntry(payload);
@@ -323,7 +345,10 @@ const LedgerEntryForm = ({
           <input
             id={sid('boss')}
             value={bossName}
-            onChange={(e) => setBossName(e.target.value)}
+            onChange={(e) => {
+              setBossName(e.target.value);
+              setEncounterId(null);
+            }}
             className={fieldCls}
           />
         </div>

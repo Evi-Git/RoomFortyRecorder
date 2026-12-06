@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createCollab } from './collab.mjs';
 import { registerRosterTypes } from './roster.mjs';
 import { createLoot, registerLootTypes } from './loot.mjs';
-import { difficultyFromInstance, parseBool, parseRclcTime, splitPlayerName } from './loot-ledger.mjs';
+import { difficultyFromInstance, parseRclcTime, splitPlayerName } from './loot-ledger.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RCLC_RAW = fs.readFileSync(path.join(HERE, 'tests', 'loot', 'rclc-export.json'), 'utf8');
@@ -19,12 +19,14 @@ const ids = {
   officer: '30000000001',
   alice: '30000000002',
   bob: '30000000003',
+  pug: '30000000004',
   denied: '30000000009',
 };
 const caps = {
   officer: ['rosterView', 'rosterEdit', 'lootView', 'lootEdit'],
   alice: ['rosterView', 'lootView'],
   bob: ['rosterView', 'lootView'],
+  pug: ['rosterView', 'lootView'],
   denied: ['rosterView'],
 };
 const who = (name) => ({ discordId: ids[name], userName: name, owner: false });
@@ -40,7 +42,7 @@ const json = (res, status, body) => {
 const readBody = async (req) => req.body ?? {};
 
 let opCounter = 0;
-const makeHarness = async () => {
+const makeHarness = async ({ withSeasons = true } = {}) => {
   const storage = tmp();
   const collab = createCollab({ storage: tmp(), can, charactersOf: () => [], sweepMs: 3600000, log: () => {} });
   registerRosterTypes(collab);
@@ -62,11 +64,13 @@ const makeHarness = async () => {
     set(['chars', 'halice01'], { player: 'palice01', name: 'Aegispal', realm: 'Area 52', class: 'PALADIN', spec: 66, status: 'main' }),
     set(['chars', 'hbob0001'], { player: 'pbob0001', name: 'Lumenpriest', realm: 'Area 52', class: 'PRIEST', spec: 257, status: 'main' }),
   ]);
-  await postDoc('loot', 'settings', [
-    // Two seasons so award-time season assignment is tested.
-    set(['seasons', 'smid1'], { label: 'Season 1', startAt: 1780000000000, raids: [1310] }),
-    set(['seasons', 'smid2'], { label: 'Season 2', startAt: 1790000000000, raids: [1320] }),
-  ]);
+  if (withSeasons) {
+    await postDoc('loot', 'settings', [
+      // Two seasons so award-time season assignment is tested.
+      set(['seasons', 'smid1'], { label: 'Season 1', startAt: 1780000000000, raids: [1310] }),
+      set(['seasons', 'smid2'], { label: 'Season 2', startAt: 1790000000000, raids: [1320] }),
+    ]);
+  }
 
   const lootJournal = {
     season: {
@@ -137,13 +141,10 @@ const makeHarness = async () => {
     return res;
   };
 
-  return { loot, storage, auditEvents, sent, call };
+  return { loot, storage, auditEvents, sent, call, postDoc };
 };
 
-test('RCLC pure helpers coerce isAwardReason, servertime, Name-Realm and instance difficulty', () => {
-  assert.equal(parseBool('true'), true);
-  assert.equal(parseBool('false'), false);
-  assert.equal(parseBool(true), true);
+test('RCLC pure helpers parse servertime, Name-Realm and instance difficulty', () => {
   assert.equal(parseRclcTime({ servertime: '1793158514' }), 1793158514000);
   assert.deepEqual(splitPlayerName('Aegispal-Area52'), { name: 'Aegispal', realm: 'Area52' });
   assert.equal(difficultyFromInstance('Synthetic Vault-Mythic - Flexible Raiding'), 16);
@@ -305,4 +306,101 @@ test('RCLC import dedupes on id, filters by season and ownership, supports hand 
   const delAgain = await call('officer', 'DELETE', ['ledger', 'entry', rowId]);
   assert.equal(delAgain.status, 200);
   assert.deepEqual(delAgain.body, { deleted: false });
+});
+
+test('C1: rows re-bucket dynamically when seasons are added or changed after import', async () => {
+  const { call, postDoc } = await makeHarness({ withSeasons: false });
+
+  // Import before any seasons exist: all 6 rows have stored season: null.
+  const imp = await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  assert.equal(imp.status, 200);
+  assert.equal(imp.body.imported, 6);
+
+  // Add a season starting at 0: all 6 rows now appear under smid1!
+  await postDoc('loot', 'settings', [
+    set(['seasons', 'smid1'], { label: 'Season 1', startAt: 0, raids: [1320] }),
+  ]);
+  const g1 = await call('officer', 'GET', ['ledger']);
+  assert.equal(g1.status, 200);
+  assert.equal(g1.body.season, 'smid1');
+  assert.equal(g1.body.rows.length, 6);
+  assert.ok(g1.body.rows.every((r) => r.season === 'smid1'));
+
+  // Add a later season smid2: rows split dynamically by award timestamp.
+  await postDoc('loot', 'settings', [
+    set(['seasons', 'smid2'], { label: 'Season 2', startAt: 1790000000000, raids: [1320] }),
+  ]);
+  const g2 = await call('officer', 'GET', ['ledger']);
+  assert.equal(g2.body.season, 'smid2');
+  assert.equal(g2.body.rows.length, 5);
+  const gOld = await call('officer', 'GET', ['ledger'], { query: '?season=smid1' });
+  assert.equal(gOld.body.rows.length, 1);
+  assert.equal(gOld.body.rows[0].id, '1786392000-5');
+});
+
+test('C2: unlinked rows resolve cid dynamically once the character is added to the roster', async () => {
+  const { call, postDoc } = await makeHarness();
+  await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+
+  // Pugrogue-Illidan is initially unlinked, so pug sees 0 rows.
+  const before = await call('pug', 'GET', ['ledger'], { query: '?season=smid1' });
+  assert.equal(before.status, 200);
+  assert.equal(before.body.rows.length, 0);
+
+  // Later, Pug claims Pugrogue-Illidan on their roster card.
+  await postDoc('roster', 'team', [
+    set(['players', 'ppug0001'], { name: 'Pug', role: 'melee', discordId: ids.pug, note: '', order: 3 }),
+    set(['chars', 'hpug0001'], { player: 'ppug0001', name: 'Pugrogue', realm: 'Illidan', class: 'ROGUE', spec: 260, status: 'main' }),
+  ]);
+
+  const after = await call('pug', 'GET', ['ledger'], { query: '?season=smid1' });
+  assert.equal(after.status, 200);
+  assert.equal(after.body.rows.length, 1);
+  assert.equal(after.body.rows[0].cid, 'hpug0001');
+  assert.equal(after.body.rows[0].id, '1786392000-5');
+});
+
+test('C3: deleting an RCLC row tombstones its ID so re-importing the same export does not bring it back', async () => {
+  const { loot, storage, call } = await makeHarness();
+  const imp1 = await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  assert.equal(imp1.body.imported, 6);
+
+  // Delete one RCLC row.
+  const del = await call('officer', 'DELETE', ['ledger', 'entry', '1793158514-1']);
+  assert.equal(del.status, 200);
+  assert.equal(del.body.deleted, true);
+
+  // Preview treats the deleted RCLC ID as a duplicate (0 new).
+  const prev = await call('officer', 'POST', ['ledger', 'preview'], { body: { text: RCLC_RAW } });
+  assert.equal(prev.status, 200);
+  assert.equal(prev.body.newCount, 0);
+  assert.equal(prev.body.duplicateCount, 6);
+
+  // Re-importing adds 0 rows and keeps the deleted row absent.
+  const imp2 = await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  assert.equal(imp2.status, 200);
+  assert.equal(imp2.body.imported, 0);
+  assert.equal(imp2.body.duplicates, 6);
+  const allRows = await loot.ledger.rowsOf('all');
+  assert.equal(allRows.length, 5);
+  assert.ok(!allRows.some((r) => r.id === '1793158514-1'));
+
+  await loot.flush();
+  const disk = JSON.parse(fs.readFileSync(path.join(storage, 'loot', 'ledger.json'), 'utf8'));
+  assert.ok(typeof disk.deleted['1793158514-1'] === 'number');
+});
+
+test('C7: preview caps sample rows while reporting exact total and newCount', async () => {
+  const { call } = await makeHarness();
+  const base = JSON.parse(RCLC_RAW)[0];
+  const many = Array.from({ length: 35 }, (_, i) => ({
+    ...base,
+    id: `1793159000-${i + 1}`,
+    servertime: String(1793159000 + i),
+  }));
+  const prev = await call('officer', 'POST', ['ledger', 'preview'], { body: { text: JSON.stringify(many) } });
+  assert.equal(prev.status, 200);
+  assert.equal(prev.body.total, 35);
+  assert.equal(prev.body.newCount, 35);
+  assert.equal(prev.body.rows.length, 25);
 });
