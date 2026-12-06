@@ -6,36 +6,20 @@ they find a newer **published** release, they download it in the background
 and show an "update available" prompt. The update only installs when the
 raider clicks that prompt. Draft releases are invisible to the app.
 
-## Every release
+## Every release (and releasing in waves)
 
-Several merged changes can share one release: bump the version once, with a
-changelog line for each change. (The Claude workflow for this is in
-`CLAUDE.md`, "Releasing (in waves)".)
+Fixes and audit work ship in **waves** (several PRs, one version): the updater only installs a higher version and drafts cannot be partly published. Risky changes (settings migrations, the server updater, anything you'd want to roll back alone) still get a release of their own.
 
-1. **Bump the version.** Change `"version"` in `release/app/package.json`
-   (not the root `package.json`) to the next number, e.g. `1.4.0` -> `1.4.1`.
-   Use the GitHub web editor if you like: open the file, click the pencil,
-   then "Commit changes".
+- **Feature / fix PRs:** branch from `origin/main` and merge **without** bumping the version or editing `CHANGELOG.md`, so parallel PRs don't conflict and can squash-merge in any order.
+- **Wave closing PR:** once the wave's PRs are merged, open one small PR that bumps the version, adds one `CHANGELOG.md` entry with a line per change, and bumps `SERVER_CHANGED_IN` if needed (below).
+
+1. **Bump the version.** Update `"version"` in `release/app/package.json` (line 3, not the root `package.json`) and `release/app/package-lock.json` (lines 3 and 9) to the next number, e.g. `1.4.0` -> `1.4.1`.
+   - If any PR in the wave changed a file listed in `guild-cloud-server/server-files.txt`, also bump `SERVER_CHANGED_IN` in `src/renderer/serverVersion.ts` to this release's version so apps show "The guild server needs an update" until `update-server.cmd` runs. (Every new server module must be listed in `server-files.txt`; a test checks.)
 2. **Add a changelog entry** at the top of `CHANGELOG.md`.
-3. **Build it.** On GitHub, go to **Actions -> Release -> Run workflow**. It
-   takes roughly 10-20 minutes. At the very end it creates a **draft**
-   release called `v<version>` with four files attached: the installer,
-   its `.blockmap`, `latest.yml` and `server-files.sha256`. Publish only a
-   draft that shows all four; without `latest.yml` installed apps can't
-   update, and without `server-files.sha256` the guild server updater
-   refuses the release. Don't upload or replace files on a release by hand:
-   the server updater only trusts a checksum list that the workflow uploaded.
-   - If the run fails at "Pre-flight checks", the error message says what
-     to fix (usually the version wasn't bumped).
-4. **Test the draft.** On the **Releases** page, open the draft and download
-   `RoomFortyRecorder-Setup<version>.exe`. Install it over your current copy
-   (don't uninstall first) and check sign-in, playback and one upload.
-5. **Publish.** Edit the draft and click **Publish release**. Raiders get
-   the prompt the next time their app starts, or within 24 hours. Don't
-   change the draft's target branch in the form: the tag is made at publish,
-   at the commit the draft was built from, and the guild server updater
-   refuses the release if the tag points anywhere else (its
-   `server-files.sha256` names that commit).
+3. **Build it.** Squash-merge the closing PR, then on GitHub go to **Actions -> Release -> Run workflow** on `main`. It takes roughly 10-20 minutes. At the very end it creates a **draft** release called `v<version>` with four files attached: the installer, its `.blockmap`, `latest.yml` and `server-files.sha256`. Publish only a draft that shows all four; without `latest.yml` installed apps can't update, and without `server-files.sha256` the guild server updater refuses the release. Don't upload or replace files on a release by hand: the server updater only trusts a checksum list that the workflow uploaded.
+   - If the run fails at "Pre-flight checks", the error message says what to fix (usually the version wasn't bumped).
+4. **Test the draft.** On the **Releases** page, open the draft and download `RoomFortyRecorder-Setup<version>.exe`. Install it over your current copy (don't uninstall first) and check sign-in, playback and one upload.
+5. **Publish & update the server.** Edit the draft and click **Publish release**. Raiders get the prompt the next time their app starts, or within 24 hours. Don't change the draft's target branch in the form: the tag is made at publish, at the commit the draft was built from, and the guild server updater refuses the release if the tag points anywhere else (its `server-files.sha256` names that commit). When server files changed, run `update-server.cmd` on the server PC; it installs only the files in `server-files.txt` and rolls back if `/health` doesn't answer.
 
 Release Thursday-Sunday. A broken build that goes out Monday afternoon
 lands right before raid.
