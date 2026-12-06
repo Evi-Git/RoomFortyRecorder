@@ -36,6 +36,7 @@ import { send } from './main';
 import LiveEvents from './LiveEvents';
 import { createSelfReporter } from './selfReport';
 import { permissionsBody } from './permissionsBody';
+import { attendanceQuery } from './attendanceQuery';
 import { cloudService } from './cloudService';
 
 /**
@@ -265,6 +266,7 @@ export type PullDeskRequest =
   | { action: 'rosterReport' }
   | { action: 'rosterRefresh'; keys?: string[] }
   | { action: 'rosterCharacters' }
+  | { action: 'calendarAttendance'; from: number; to: number }
   | {
       action: 'planTimeline';
       encounterId: number;
@@ -1824,6 +1826,14 @@ export default class PullDesk {
         return client.pullDeskRequest('get', '/characters', undefined, {
           area: 'roster',
         });
+      // Wave 4: attendance from our logs (attendance.mjs). The calendar
+      // itself is shared documents (docGet/docOps, 'calendar' / 'signups').
+      case 'calendarAttendance': {
+        const query = attendanceQuery(request);
+        return client.pullDeskRequest('get', `?${query}`, undefined, {
+          area: 'attendance',
+        });
+      }
       case 'planTimeline': {
         const query = new URLSearchParams({
           encounterId: String(request.encounterId),

@@ -1,0 +1,143 @@
+# Calendar: raid nights, signups, attendance (WoWUtils wave 4)
+
+The Calendar page (Raid group) replaces WoWUtils' calendar, signups and
+attendance. There is no Discord integration yet.
+
+- Server: `guild-cloud-server/calendar.mjs` (document types, who may change
+  what, `nightsBetween`), `guild-cloud-server/attendance.mjs` (attendance
+  from our logs, `GET /attendance`).
+- App: `src/renderer/calendar/` (`model.ts` mirrors `calendar.mjs`; keep the
+  two in step). `tests/calendar/nights.json` holds nights both sides must
+  derive the same way (`calendar.test.mjs`, `calendar/model.test.ts`).
+
+## Permissions
+
+- `calendarView`: see raid nights, everyone's answers and attendance; answer
+  for yourself and add your own time away.
+- `calendarEdit` (needs `calendarView`): the schedule, one-off and cancelled
+  nights, answering for anyone (also after a night started), attendance marks.
+- Both count only together with `rosterView` (the calendar shows roster cards).
+- Both are new at capability level 4. A saved `permissions.json` gets
+  `calendarView` on ranks with `rosterView` and `calendarEdit` on ranks with
+  `rosterEdit`; ranks derived from `.env` follow the same rule.
+
+## Documents
+
+All three are shared documents (collab.mjs): live, undoable, logged in the
+audit trail ("Evi made 3 signup edits (week of Dec 1)").
+
+### `calendar/config` (officers)
+
+```
+{
+  v: 1,
+  tz: 'America/New_York',                       // IANA time zone
+  schedules: { s<6–20 base36>: {
+    days: [1, 2, 3],                            // 0 = Sunday … 6 = Saturday
+    start: '20:00', end: '23:30',               // 24-hour, guild time; end <= start = next day
+    difficultyId: 14 | 15 | 16 | 17,
+    from: 'yyyy-mm-dd', until: 'yyyy-mm-dd' | null,
+    title?: string (≤ 40) } },
+  extra: { '<yyyy-mm-dd>-x<6–20>': { date, start, end, difficultyId, title? } },
+  cancelled: { <nightId>: { by: <discordId (must be the sender)>, at, note? } },
+  marks: { <nightId>: { <pid>: 'benched' | 'excused' } }
+}
+```
+
+A schedule's `days`, times and difficulty never change in place (only
+`until` and `title` do): the app changes a schedule by setting `until` to the
+day before and adding a new one `from` that day (`changeSchedule`), so nights
+already past keep their time and their answers. `until` and `title` change
+only a schedule that exists, and `until` is never before its `from`.
+
+Caps: at most 20 **running** schedules (no `until`, or `until` today or
+later; ended ones are history and don't count), 200 kept in all. One-off
+nights (200), cancelled nights (500) and nights with marks (500) count
+entries from the last year and later.
+
+### Nights (derived, never stored)
+
+`nightsBetween(config, fromMs, toMs)` gives every night starting in the range:
+`{ id, date, start, end, startAt, endAt, week, difficultyId, title,
+scheduleId, cancelled }`.
+
+- `id` = `<date>-<schedule id>` or the one-off's key. `date` is the night's
+  date in the guild's time zone.
+- `startAt` / `endAt` are worked out in the guild's time zone (DST-safe).
+- `week` = `weekOf(startAt)` (Tuesday 15:00 UTC): **a Monday raid belongs to
+  the raid week that started the Tuesday before**, the same key as
+  `setup/<difficulty>-<week>` and plans.
+
+### `signups/<week>` (week = a raid week's Tuesday)
+
+```
+{ v: 1, nights: { <nightId>: { <pid>: { status, note?, by, at } } } }
+```
+
+- `status`: `present | absent | tentative | late | standby`. No entry =
+  **Pending** (never stored; delete the entry to go back to it).
+- `pid` is the roster card (`roster/team` players). `by` must be the sender.
+- Raiders: only their own card (the one whose `discordId` is theirs), only
+  before the night starts and only if it isn't cancelled. Without a card:
+  "Claim your spot on the roster first".
+- Officers: any card on the roster, any time. They can also remove answers
+  for nights that no longer exist.
+- The night must exist and belong to this week; at most 26 weeks ahead.
+
+### `calendar/away`
+
+```
+{ v: 1, away: { a<6–20>: { pid, from, to, note?, by } } }   // ≤ 180 days
+```
+
+A player is **Absent** on every night whose `date` is inside the range,
+including nights added later, unless they answered that night themselves
+(`statusFor`). Officers add, change and remove anyone's. Raiders manage their
+own, without rewriting the past: new time away starts today (guild date) or
+later, tomorrow once one of today's (not cancelled) raids has started; time
+away that has started can't be removed, only ended early (same `from`, `to`
+no earlier than yesterday); time away that has ended can't be changed; at
+most 20 upcoming entries each.
+500 entries ending within the last year are kept for the guild.
+
+## Attendance: `GET /api/guild/:guild/attendance?from=<ms>&to=<ms>`
+
+Access `calendarView` (everyone with it sees the whole team). App action
+`calendarAttendance { from, to }`. At most 120 days per request.
+
+```
+{ from, to, computedAt,
+  nights: [{
+    nightId | null,          // null: pulls outside any night ("unscheduled")
+    date, startAt, endAt, difficultyId, cancelled,
+    pulls,                   // non-reset pulls (≥ 10 s) in the window
+    encounters: [{ encounterId, name, pulls, kills }],
+    wclPulls,                // how many came from Warcraft Logs imports
+    players: { <pid>: { result, pulls, status, marked } },
+    unmatched: [{ name, pulls, ambiguous }]
+  }] }
+```
+
+- A pull belongs to a night when it starts between `startAt − 60 min` and
+  `endAt + 90 min` (never by `pull.night`). Pulls in no window are grouped
+  into unscheduled nights by guild-time date (6 AM cut-off).
+- Players are matched by GUID → member → roster card, else by a character
+  name unique on the roster, else by a member's linked characters. Names that
+  match two cards are listed as `ambiguous`, never guessed.
+- `status` is the answer as `statusFor` reads it.
+- `result` per roster player:
+  - `upcoming`: the night hasn't started.
+  - an officer's mark (`benched` / `excused`) wins (`marked: true`).
+  - `attended`: in at least one non-reset pull.
+  - `unknown`: the night is over but has no pulls (no logs reached us).
+  - `excused`: answered Absent or Tentative, or on time away.
+  - `benched`: answered Present, Late or Standby but seated out (`in: false`,
+    or no seat) for every boss pulled that night in
+    `setup/<difficulty>-<week>`, or answered Standby.
+  - `noshow`: answered Present or Late, not benched, no pulls.
+    When logs reached us for only part of a night, someone who was only in
+    the missing part reads `noshow` too.
+  - `pending`: never answered and no pulls.
+- Cancelled nights list no players.
+- Unscheduled nights list only the cards that were in a pull there
+  (`attended`).

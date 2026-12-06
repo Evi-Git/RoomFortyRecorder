@@ -4263,3 +4263,716 @@ scenes.push({
     if (!(await btn.isDisabled())) throw new Error('cap: Add character is enabled at 8');
   },
 });
+
+// --- wave 4: calendar (foundation) ---
+// Shared documents `calendar/config`, `calendar/away`, `signups/<week>`
+// (guild-cloud-server/calendar.mjs). Nights are derived from the schedules,
+// so scenes compute them with the server's own `nightsBetween`.
+import { nightsBetween as calendarNights } from '../../guild-cloud-server/calendar.mjs';
+
+/** Room Forty's raid schedule: Mon/Tue/Wed Mythic, 8:00–11:30 PM Eastern, from 8 weeks ago. */
+export const SAMPLE_SCHEDULE_ID = 'sseedrm40';
+export const sampleCalendarConfig = (ms = Date.now()) => ({
+  tz: 'America/New_York',
+  schedules: {
+    [SAMPLE_SCHEDULE_ID]: {
+      days: [1, 2, 3],
+      start: '20:00',
+      end: '23:30',
+      difficultyId: 16,
+      from: new Date(ms - 56 * 86400000).toISOString().slice(0, 10),
+      until: null,
+      title: 'Mythic',
+    },
+  },
+});
+export const SAMPLE_CALENDAR_OPS = (ms = Date.now()) => {
+  const config = sampleCalendarConfig(ms);
+  // Scenes share the keep: clear cancellations an earlier scene left on the
+  // sample nights around now, so each scene starts from the plain schedule.
+  const uncancel = calendarNights(config, ms - 28 * 86400000, ms + 28 * 86400000).map((n) => ({
+    op: 'del',
+    path: ['cancelled', n.id],
+  }));
+  return [
+    { op: 'set', path: ['tz'], value: config.tz },
+    { op: 'set', path: ['schedules', SAMPLE_SCHEDULE_ID], value: config.schedules[SAMPLE_SCHEDULE_ID] },
+    ...uncancel,
+  ];
+};
+
+/** The sample schedule's nights starting in [from, to) (epoch ms). */
+export const sampleNights = (from, to, config = sampleCalendarConfig()) => calendarNights(config, from, to);
+
+/** Write `calendar/config` (the sample schedule unless told otherwise). */
+export async function seedCalendar(t, ops = SAMPLE_CALENDAR_OPS()) {
+  await seedDoc(t, 'calendar', 'config', ops);
+}
+
+/** Write `calendar/away`. */
+export async function seedAway(t, ops) {
+  await seedDoc(t, 'calendar', 'away', ops);
+}
+
+const SAMPLE_STATUSES = ['present', 'present', 'present', 'late', 'tentative', 'standby', 'absent', null];
+/**
+ * Answers for these nights (as the owner, who may answer for anyone): a
+ * fixed mix per raider so screenshots are stable; null = left Pending.
+ * Odonkey (index 5, the harness user's card) is left Pending.
+ */
+export const sampleSignupOps = (nights, by = HARNESS_DISCORD_ID) =>
+  nights.flatMap((night, n) =>
+    RAIDERS.map((_, i) => i)
+      .filter((i) => i !== 5)
+      .map((i) => [i, SAMPLE_STATUSES[(i + n * 3) % SAMPLE_STATUSES.length]])
+      .filter(([, status]) => status)
+      .map(([i, status]) => ({
+        op: 'set',
+        path: ['nights', night.id, rosterPid(i)],
+        value: { status, by, at: night.startAt - 86400000, ...(status === 'late' ? { note: 'Work runs late' } : {}) },
+      })),
+  );
+
+/** Write the answers for `nights` into their weeks' signups documents. */
+export async function seedSignups(t, nights, opsFor = sampleSignupOps) {
+  const byWeek = new Map();
+  for (const night of nights) byWeek.set(night.week, [...(byWeek.get(night.week) ?? []), night]);
+  for (const [week, list] of byWeek) await seedDoc(t, 'signups', week, opsFor(list));
+}
+
+/** Open the Calendar page at a tab ('calendar', 'attendance', 'schedule') and wait for it. */
+export async function openCalendar(t, tab = 'calendar') {
+  await t.page.evaluate((v) => {
+    localStorage.setItem('rf-calendar-tab', v);
+    sessionStorage.setItem('rf-page', 'Calendar');
+  }, tab);
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Calendar' }).waitFor({ timeout: 20000 });
+  await t.settle(800);
+}
+
+scenes.push({
+  name: 'calendar-shell',
+  shows: 'Calendar page shell (foundation): the tabs, a seeded schedule and this week’s answers',
+  steps: async (t) => {
+    await seedRoster(t);
+    await seedCalendar(t);
+    const now = Date.now();
+    await seedSignups(t, sampleNights(now - 7 * 86400000, now + 14 * 86400000));
+    await openCalendar(t, 'calendar');
+  },
+});
+
+// --- wave 4: calendar tab (month grid, night detail, my answers, bulk, time away) ---
+const CAL_TALL = { width: 1440, height: 1500 };
+const AWAY_SEED_ID = 'aseedaway1';
+const guildDate = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(ms));
+
+/** A fresh calendar: roster, the sample schedule, answers for ±3 weeks, no time away. */
+async function seedCalendarTab(t, rosterOps = SAMPLE_ROSTER_OPS) {
+  await seedRoster(t, rosterOps);
+  await seedCalendar(t);
+  await seedAway(t, [{ op: 'del', path: ['away', AWAY_SEED_ID] }]);
+  const now = Date.now();
+  const nights = sampleNights(now - 21 * 86400000, now + 28 * 86400000);
+  // Odonkey (the harness user) starts Pending on every night, whatever an earlier scene answered.
+  await seedSignups(t, nights, (list) => [
+    ...sampleSignupOps(list),
+    ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(5)] })),
+  ]);
+  return { now, nights };
+}
+
+/** The next night that hasn't started. */
+const nextNight = (nights, now) => nights.find((n) => n.startAt > now + 60000);
+
+/** Open a night in the grid: its month, then its block. */
+async function pickNight(t, night) {
+  await t.page.getByRole('button', { name: 'Today', exact: true }).click();
+  const here = guildDate(Date.now()).slice(0, 7);
+  if (night.date.slice(0, 7) !== here) await t.page.getByRole('button', { name: 'Next month' }).click();
+  await t.page.locator(`[data-night="${night.id}"]`).click();
+  await t.settle(300);
+}
+
+const calRaider = (discordId = HARNESS_DISCORD_ID) => ({
+  'pullDesk:permissionsMe': {
+    ok: true,
+    data: { owner: false, viewAs: null, roles: ['raider'], can: { calendarView: true, calendarEdit: false, rosterView: true, planView: true } },
+  },
+  'pullDesk:membersMe': {
+    ok: true,
+    data: { discordId, userName: 'Odonkey', buckets: ['raider'], characters: [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }] },
+  },
+});
+
+/** The owner (an officer), with the harness user's Discord id so their card is found. */
+const calOwner = () => ({
+  'pullDesk:membersMe': {
+    ok: true,
+    data: { discordId: HARNESS_DISCORD_ID, userName: 'Odonkey', buckets: ['raider'], characters: [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }] },
+  },
+});
+
+scenes.push(
+  {
+    name: 'cal-month-grid',
+    init: { answers: calOwner() },
+    shows: 'Month grid with the raid nights, my answer chips and team tallies; the next night open in the detail panel with everyone grouped by status',
+    viewport: CAL_TALL,
+    steps: async (t) => {
+      await seedCalendarTab(t);
+      await openCalendar(t, 'calendar');
+      await t.page.getByRole('region', { name: 'Night detail' }).waitFor();
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'cal-month-answer',
+    init: { answers: calOwner() },
+    shows: 'Odonkey answered Present on the next open night: the chip in the grid and the pressed button in the detail',
+    viewport: CAL_TALL,
+    steps: async (t) => {
+      const { now, nights } = await seedCalendarTab(t);
+      const night = nextNight(nights, now);
+      await openCalendar(t, 'calendar');
+      await pickNight(t, night);
+      await t.page.getByRole('group', { name: 'Set my answer' }).getByRole('button', { name: 'Present', exact: true }).click();
+      await t.page.locator(`[data-night="${night.id}"] [data-status="present"]`).waitFor({ timeout: 10000 });
+      await t.page.getByLabel('Note for my answer').fill('On my way');
+      await t.page.getByRole('button', { name: 'Save note' }).click();
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'cal-month-bulk',
+    init: { answers: calOwner() },
+    shows: 'Bulk mode: all upcoming nights this month picked, Late chosen with a note, the picked nights ticked in the grid',
+    viewport: CAL_TALL,
+    steps: async (t) => {
+      await seedCalendarTab(t);
+      await openCalendar(t, 'calendar');
+      await t.page.getByRole('button', { name: 'Sign up for several nights' }).click();
+      await t.page.getByRole('button', { name: /All nights this month/ }).click();
+      await t.page.getByRole('group', { name: 'Answer for the picked nights' }).getByRole('button', { name: 'Late', exact: true }).click();
+      await t.page.getByLabel('Note for the picked nights').fill('Work runs late');
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'cal-month-away',
+    init: { answers: calOwner() },
+    shows: 'Time away: one entry for Odonkey in the list, and the detail shows him Absent (time away) on a night inside it',
+    viewport: CAL_TALL,
+    steps: async (t) => {
+      const { now } = await seedCalendarTab(t);
+      await seedAway(t, [
+        {
+          op: 'set',
+          path: ['away', AWAY_SEED_ID],
+          value: { pid: rosterPid(5), from: guildDate(now - 86400000), to: guildDate(now + 9 * 86400000), note: 'Family trip', by: HARNESS_DISCORD_ID },
+        },
+      ]);
+      await openCalendar(t, 'calendar');
+      await t.page.getByRole('region', { name: 'Night detail' }).getByText('(time away)').first().waitFor();
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'cal-month-raider',
+    shows: 'A raider (no calendarEdit): no per-person menus, only their own answer and time away',
+    viewport: CAL_TALL,
+    init: { answers: calRaider() },
+    steps: async (t) => {
+      await seedCalendarTab(t);
+      await openCalendar(t, 'calendar');
+      await t.page.getByRole('region', { name: 'Night detail' }).waitFor();
+      if (await t.page.getByLabel(/^Set answer for /).count()) throw new Error('raider: sees the officer answer menus');
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'cal-month-nocard',
+    shows: 'Odonkey has no linked card: the "Claim your spot" callout on top, the rest stays readable, answer buttons disabled with a reason',
+    viewport: CAL_TALL,
+    init: { answers: calRaider() },
+    steps: async (t) => {
+      await seedCalendarTab(t, [...SAMPLE_ROSTER_OPS, { op: 'set', path: ['players', rosterPid(5), 'discordId'], value: null }]);
+      await openCalendar(t, 'calendar');
+      await t.text('Claim your spot on the roster to sign up.');
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'cal-month-empty',
+    shows: 'No schedules and no one-off nights: the empty state pointing at the Schedule tab',
+    steps: async (t) => {
+      await seedRoster(t);
+      await seedCalendar(t, [{ op: 'del', path: ['schedules', SAMPLE_SCHEDULE_ID] }]);
+      await openCalendar(t, 'calendar');
+      await t.text('No raid nights yet');
+      await t.settle(400);
+    },
+  },
+);
+
+// --- wave 4: schedule and attendance ---
+// The officers' Schedule tab and the Attendance tab. The attendance endpoint is
+// built separately (server), so these scenes answer `pullDesk:calendarAttendance`
+// with a made-up report (fixtures/attendance.mjs) built on the seeded nights.
+import { attendanceFixture } from './fixtures/attendance.mjs';
+
+/** Empty `calendar/config` (the docs live on between scenes). */
+async function resetCalendar(t) {
+  const r = await t.ipc({ action: 'docGet', type: 'calendar', id: 'config' });
+  const doc = r?.data?.data ?? r?.data?.doc ?? r?.data ?? {};
+  const ops = ['schedules', 'extra', 'cancelled', 'marks'].flatMap((section) =>
+    Object.keys(doc[section] ?? {}).map((id) => ({ op: 'del', path: [section, id] })),
+  );
+  if (ops.length) await seedDoc(t, 'calendar', 'config', ops);
+}
+
+const DAY_MS = 86400000;
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** The schedule list scenes' config: RM40, an ended Thursday schedule and a one-off night. */
+const scheduleScreenOps = (now, cancelledNightId) => [
+  ...SAMPLE_CALENDAR_OPS(now),
+  {
+    op: 'set',
+    path: ['schedules', 'spastthu01'],
+    value: { days: [4], start: '20:00', end: '23:00', difficultyId: 15, from: isoDay(now - 140 * DAY_MS), until: isoDay(now - 63 * DAY_MS), title: 'Heroic Thursdays' },
+  },
+  {
+    op: 'set',
+    path: ['extra', `${isoDay(now + 10 * DAY_MS)}-xseedextra1`],
+    value: { date: isoDay(now + 10 * DAY_MS), start: '19:00', end: '22:00', difficultyId: 15, title: 'Heroic clear' },
+  },
+  ...(cancelledNightId
+    ? [{ op: 'set', path: ['cancelled', cancelledNightId], value: { by: HARNESS_DISCORD_ID, at: now - DAY_MS, note: 'Bank holiday' } }]
+    : []),
+];
+
+/** Past and upcoming nights of the sample schedule for the attendance scenes, one cancelled. */
+const ATTENDANCE_NOW = Date.now();
+const ATTENDANCE_NIGHTS = (() => {
+  const list = sampleNights(ATTENDANCE_NOW - 18 * DAY_MS, ATTENDANCE_NOW + 5 * DAY_MS, sampleCalendarConfig(ATTENDANCE_NOW));
+  const past = list.filter((n) => n.startAt <= ATTENDANCE_NOW);
+  return { list, cancelledId: past[past.length - 4]?.id ?? null };
+})();
+const ATTENDANCE_REPORT = attendanceFixture(
+  ATTENDANCE_NIGHTS.list.map((n) => ({ ...n, cancelled: n.id === ATTENDANCE_NIGHTS.cancelledId })),
+  { now: ATTENDANCE_NOW },
+);
+// The report is answered before the page loads (a reload would drop `t.answer`).
+const ATTENDANCE_ANSWERS = { 'pullDesk:calendarAttendance': { ok: true, data: ATTENDANCE_REPORT } };
+
+const attendanceScene = async (t) => {
+  await clearTeam(t);
+  await seedRoster(t);
+  await resetCalendar(t);
+  const ops = SAMPLE_CALENDAR_OPS(ATTENDANCE_NOW);
+  if (ATTENDANCE_NIGHTS.cancelledId) {
+    ops.push({ op: 'set', path: ['cancelled', ATTENDANCE_NIGHTS.cancelledId], value: { by: HARNESS_DISCORD_ID, at: ATTENDANCE_NOW - DAY_MS, note: 'Bank holiday' } });
+  }
+  // The officer's mark the report shows as marked (Yargi benched).
+  const marked = ATTENDANCE_REPORT.nights.find((n) => n.nightId && n.players.pseed0013?.marked);
+  if (marked) ops.push({ op: 'set', path: ['marks', marked.nightId, 'pseed0013'], value: 'benched' });
+  await seedCalendar(t, ops);
+  await openCalendar(t, 'attendance');
+};
+
+const CALENDAR_RAIDER_ANSWERS = {
+  ...RAIDER_ANSWERS(HARNESS_DISCORD_ID, [{ key: 'odonkey-twistingnether', name: 'Odonkey', realm: 'TwistingNether' }]),
+  ...ATTENDANCE_ANSWERS,
+  'pullDesk:permissionsMe': {
+    ok: true,
+    data: { owner: false, viewAs: null, roles: ['raider'], can: { calendarView: true, calendarEdit: false, rosterView: true, rosterEdit: false, planView: true } },
+  },
+};
+
+scenes.push(
+  {
+    name: 'cal-schedule-list',
+    shows: 'Schedule tab (officer): guild time zone, the Room Forty schedule, an ended schedule under Past schedules, the next eight weeks of nights with a one-off night',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, scheduleScreenOps(now, null));
+      await openCalendar(t, 'schedule');
+      await t.text('Raid schedules');
+      await t.page.getByRole('button', { name: /Past schedules/ }).click();
+      await t.page.getByRole('list', { name: 'Past schedules' }).waitFor();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-schedule-edit',
+    shows: 'Edit schedule dialog: Thursday added and a new start time, "Apply from" tomorrow, and the line saying what changes',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, scheduleScreenOps(now, null));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByRole('checkbox', { name: 'Thu' }).click();
+      await dialog.getByRole('checkbox', { name: 'Mon' }).click();
+      await dialog.getByPlaceholder('20:00').first().fill('19:30');
+      await dialog.getByTestId('schedule-preview').waitFor();
+      const preview = await dialog.getByTestId('schedule-preview').innerText();
+      if (!/Adds Thu/.test(preview) || !/Mon nights end after/.test(preview)) throw new Error(`edit preview: ${preview}`);
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-schedule-after-edit',
+    shows: 'Schedule tab after saving that edit (old schedule ends the day before, new one from tomorrow) and after adding a one-off night',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, [...SAMPLE_CALENDAR_OPS(now)]);
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByRole('checkbox', { name: 'Thu' }).click();
+      await dialog.getByRole('button', { name: 'Save change' }).click();
+      await t.page.getByRole('list', { name: 'Raid schedules' }).getByRole('listitem').nth(1).waitFor({ timeout: 10000 });
+      await t.page.getByRole('button', { name: 'Add a one-off night' }).click();
+      const extra = t.page.getByRole('dialog');
+      await extra.getByLabel('Title (optional)').fill('Mythic extra pulls');
+      await extra.getByRole('button', { name: 'Add night' }).click();
+      await t.page.getByText('One-off').first().waitFor({ timeout: 10000 });
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'cal-schedule-cancel',
+    shows: 'Schedule tab with a cancelled night (struck through, with its note) next to Restore, and Cancel on the others',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      const [soon] = sampleNights(now + DAY_MS, now + 14 * DAY_MS);
+      await seedCalendar(t, scheduleScreenOps(now, soon.id));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Restore/ }).waitFor();
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-attendance-table',
+    shows: 'Attendance tab (officer): 20 players by role × the last weeks of nights (newest first), a cancelled and an unscheduled night, a no-logs night, a marked cell, per-player rate, and the notes (Warcraft Logs, unmatched names)',
+    init: { answers: ATTENDANCE_ANSWERS },
+    steps: async (t) => {
+      await attendanceScene(t);
+      await t.text('Unmatched in logs');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-attendance-mark',
+    shows: 'Attendance tab (officer): the mark menu open on a past night (Benched / Excused), and the cell after choosing Excused',
+    init: { answers: ATTENDANCE_ANSWERS },
+    steps: async (t) => {
+      await attendanceScene(t);
+      const cell = t.page.locator('tr[data-pid="pseed0013"] button[aria-label*="Mark this night"]').first();
+      await cell.waitFor({ timeout: 10000 });
+      await cell.click();
+      const menu = t.page.getByRole('dialog');
+      await menu.getByRole('button', { name: 'Excused' }).click();
+      await t.settle(1200);
+      const marks = await t.ipc({ action: 'docGet', type: 'calendar', id: 'config' });
+      const doc = marks?.data?.data ?? marks?.data?.doc ?? marks?.data ?? {};
+      if (!Object.values(doc.marks ?? {}).some((m) => m.pseed0013 === 'excused')) throw new Error(`mark not saved `);
+      await cell.click();
+      await t.page.getByRole('dialog').getByRole('button', { name: 'Clear the mark' }).waitFor();
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'cal-attendance-raider',
+    shows: 'Attendance tab as a raider (no calendarEdit): the same table without any mark controls or officer hint',
+    init: { answers: CALENDAR_RAIDER_ANSWERS },
+    steps: async (t) => {
+      await attendanceScene(t);
+      await t.text('Unmatched in logs');
+      if (await t.page.getByRole('button', { name: /Mark this night/ }).count()) throw new Error('raider: sees mark buttons');
+      if (await t.page.getByRole('tab', { name: 'Schedule' }).count()) throw new Error('raider: sees the Schedule tab');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-attendance-old-server',
+    shows: 'Attendance tab when the guild server answers 404: "Attendance needs the guild server update", not an error',
+    init: { answers: { 'pullDesk:calendarAttendance': { ok: false, error: 'Unknown API route', status: 404 } } },
+    steps: async (t) => {
+      await clearTeam(t);
+      await seedRoster(t);
+      await seedCalendar(t);
+      await openCalendar(t, 'attendance');
+      await t.text('Attendance needs the guild server update');
+      await t.settle(300);
+    },
+  },
+);
+
+// --- wave 4: home next raid and setup signups ---
+// Home's "Next raid" card (next night, team counts, my answer) and the
+// signup badges + "Bench everyone Absent" on Roster -> Setups. Both read the
+// sample schedule and answers from the calendar foundation helpers above.
+
+// The harness user's own answer (owner, Odonkey's card): membersMe gives the Discord id the card claims.
+const OWNER_AS_ODONKEY = {
+  answers: {
+    'pullDesk:membersMe': { ok: true, data: { discordId: HARNESS_DISCORD_ID, userName: 'Odonkey', buckets: ['owner'], characters: [] } },
+  },
+};
+
+const openHomeCard = async (t) => {
+  await t.page.evaluate(() => sessionStorage.setItem('rf-page', 'Home'));
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Home' }).waitFor({ timeout: 20000 });
+  await t.page.locator('[data-card="next-raid"]').waitFor({ timeout: 20000 });
+  await t.page.locator('[data-card="next-raid"] [data-testid="next-raid-when"], [data-card="next-raid"] [data-state="empty"]').first().waitFor({ timeout: 20000 });
+  await t.settle(800);
+};
+
+/** Answers for the next two weeks, Odonkey Pending; clears any seeded time away. */
+async function seedNextRaid(t) {
+  await seedRoster(t);
+  await seedCalendar(t);
+  await seedAway(t, [{ op: 'del', path: ['away', 'aseedaway1'] }]);
+  const now = Date.now();
+  // Odonkey (the harness user) stays Pending: drop an answer an earlier run left in the keep.
+  await seedSignups(t, sampleNights(now - 86400000, now + 15 * 86400000), (list) => [
+    ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(5)] })),
+    ...sampleSignupOps(list),
+  ]);
+}
+
+scenes.push(
+  {
+    name: 'home-next-raid',
+    shows: 'Home with the Next raid card: when, team counts, and Odonkey Pending (brass outline, "You haven\'t answered")',
+    init: OWNER_AS_ODONKEY,
+    steps: async (t) => {
+      await seedNextRaid(t);
+      await openHomeCard(t);
+    },
+  },
+  {
+    name: 'home-next-raid-answered',
+    shows: 'The Next raid card after clicking Late: my chip says Late, Late is pressed, Pending count dropped, outline gone',
+    continue: true,
+    steps: async (t) => {
+      const card = t.page.locator('[data-card="next-raid"]');
+      await card.getByRole('button', { name: 'Late', exact: true }).click();
+      await card.locator('[data-testid="next-raid-answer"]:not([data-pending])').waitFor({ timeout: 10000 });
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'home-next-raid-empty',
+    shows: 'The Next raid card with no schedule at all: "No raid nights yet" and the officer link',
+    steps: async (t) => {
+      await seedRoster(t);
+      await seedCalendar(t, [{ op: 'del', path: ['schedules', SAMPLE_SCHEDULE_ID] }]);
+      await openHomeCard(t);
+    },
+  },
+);
+
+/** Calendar for the setup's difficulty, this week's answers, two players Absent all week, one away. */
+async function seedSetupSignups(t, difficultyId) {
+  await seedRoster(t);
+  const config = sampleCalendarConfig();
+  const schedule = { ...config.schedules[SAMPLE_SCHEDULE_ID], difficultyId };
+  await seedCalendar(t, [
+    { op: 'set', path: ['tz'], value: config.tz },
+    { op: 'set', path: ['schedules', SAMPLE_SCHEDULE_ID], value: schedule },
+  ]);
+  const week = planWeek();
+  const from = Date.parse(`${week}T15:00:00Z`);
+  const nights = sampleNights(from, from + 7 * 86400000, { ...config, schedules: { [SAMPLE_SCHEDULE_ID]: schedule } }).filter(
+    (n) => n.week === week,
+  );
+  const absentAll = [3, 8, 14];
+  // Player 9 never answers: their time away (below) reads as Absent.
+  await seedSignups(t, nights, (list) => [
+    ...sampleSignupOps(list),
+    ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(9)] })),
+    ...list.flatMap((n) =>
+      absentAll.map((i) => ({
+        op: 'set',
+        path: ['nights', n.id, rosterPid(i)],
+        value: { status: 'absent', by: HARNESS_DISCORD_ID, at: n.startAt - 86400000, note: i === 8 ? 'Away at a wedding' : undefined },
+      })),
+    ),
+  ]);
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  await seedAway(t, [
+    {
+      op: 'set',
+      path: ['away', 'aseedaway1'],
+      value: { pid: rosterPid(9), from: day(from - 86400000), to: day(from + 8 * 86400000), note: 'Holiday', by: HARNESS_DISCORD_ID },
+    },
+  ]);
+  return nights.length;
+}
+
+scenes.push(
+  {
+    name: 'roster-setups-signups',
+    shows: 'Roster Setups with the signup summary line, Bench everyone Absent, and a badge per not-Present night on each player row',
+    init: OWNER_AS_ODONKEY,
+    steps: async (t) => {
+      const { bosses, difficultyId } = await setupBossList(t);
+      await seedSetupSignups(t, difficultyId);
+      await seedSetup(t, difficultyId, setupBossOps(bosses));
+      await t.page.evaluate((d) => localStorage.setItem('rf-roster-setup-difficulty', String(d)), difficultyId);
+      await openRoster(t, 'setups');
+      await t.page.getByRole('grid', { name: 'Setup grid' }).waitFor({ timeout: 20000 });
+      await t.page.locator('[data-testid="setup-signups"]').waitFor({ timeout: 20000 });
+      await t.settle(800);
+    },
+  },
+  {
+    name: 'roster-setups-signups-bench',
+    shows: 'After Bench everyone Absent: the toast ("Benched N players on M bosses", pinned seat left alone) and the benched rows',
+    continue: true,
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: /Bench everyone Absent/ }).click();
+      await t.text('Benched');
+      await t.settle(700);
+    },
+  },
+);
+
+// --- wave 4 fixes: w3 ---
+scenes.push({
+  name: 'home-next-raid-cancelled',
+  shows: 'Next raid card when the very next night is cancelled: the notice above the following night, counts over every roster card',
+  init: OWNER_AS_ODONKEY,
+  steps: async (t) => {
+    await seedNextRaid(t);
+    const now = Date.now();
+    const first = sampleNights(now - 3600000, now + 15 * 86400000).find((n) => n.endAt > now);
+    await seedCalendar(t, [{ op: 'set', path: ['cancelled', first.id], value: { by: HARNESS_DISCORD_ID, at: now } }]);
+    await openHomeCard(t);
+    await t.page.locator('[data-testid="next-raid-cancelled"]').waitFor({ timeout: 10000 });
+  },
+});
+
+// --- wave 4 fixes: w2 ---
+scenes.push(
+  {
+    name: 'cal-schedule-fix-edit-past',
+    shows: 'Edit dialog on a schedule that ends in 2 weeks: Apply from before today is refused (min today, red message), the end date is kept',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, [
+        ...SAMPLE_CALENDAR_OPS(now),
+        { op: 'set', path: ['schedules', SAMPLE_SCHEDULE_ID, 'until'], value: isoDay(now + 14 * DAY_MS) },
+      ]);
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByLabel('Apply from').fill(isoDay(now - 10 * DAY_MS));
+      await dialog.getByText(/Apply from today or later/).waitFor();
+      if (!(await dialog.getByRole('button', { name: 'Save change' }).isDisabled())) throw new Error('save not disabled');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-schedule-fix-add-past',
+    shows: 'Add a schedule starting in the past: allowed, with the note that nights before today appear in attendance',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, SAMPLE_CALENDAR_OPS(now));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: 'Add schedule' }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByRole('checkbox', { name: 'Thu' }).click();
+      await dialog.getByLabel('Starts on').fill(isoDay(now - 30 * DAY_MS));
+      await dialog.getByText('Nights before today will appear in attendance.').waitFor();
+      await t.settle(300);
+    },
+  },
+);
+
+// --- wave 4 fixes: w1 ---
+scenes.push({
+  name: 'cal-month-fix-raider-away',
+  shows: 'A raider with time away that has started: "End early" instead of Remove; the add form starts at today',
+  viewport: CAL_TALL,
+  init: { answers: calRaider() },
+  steps: async (t) => {
+    const { now } = await seedCalendarTab(t);
+    await seedAway(t, [
+      {
+        op: 'set',
+        path: ['away', AWAY_SEED_ID],
+        value: { pid: rosterPid(5), from: guildDate(now - 86400000), to: guildDate(now + 9 * 86400000), note: 'Family trip', by: HARNESS_DISCORD_ID },
+      },
+    ]);
+    await openCalendar(t, 'calendar');
+    await t.page.getByRole('button', { name: /^End time away early/ }).waitFor();
+    if (await t.page.getByRole('button', { name: /^Remove time away/ }).count()) throw new Error('raider can remove a started entry');
+    await t.settle(500);
+  },
+});
+
+// --- wave 4 fixes: nf2 ---
+scenes.push(
+  {
+    name: 'cal-schedule-nf2-nochange',
+    shows: 'Edit dialog opened and left alone: "Nothing changes." and Save change is disabled; a title-only edit shows the in-place line and Save works',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, SAMPLE_CALENDAR_OPS(now));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByText('Nothing changes.').waitFor();
+      if (!(await dialog.getByRole('button', { name: 'Save change' }).isDisabled())) throw new Error('save not disabled when nothing changed');
+      await dialog.getByLabel('Title (optional)').fill('Prog night');
+      await dialog.getByText(/Only the title changes/).waitFor();
+      if (await dialog.getByRole('button', { name: 'Save change' }).isDisabled()) throw new Error('save disabled for a title change');
+      await t.settle(300);
+    },
+  },
+  {
+    name: 'cal-schedule-nf2-split-warning',
+    shows: 'Edit dialog with a time change: the line says answers, cancellations and marks from that date on start over',
+    steps: async (t) => {
+      const now = Date.now();
+      await clearTeam(t);
+      await seedRoster(t);
+      await resetCalendar(t);
+      await seedCalendar(t, SAMPLE_CALENDAR_OPS(now));
+      await openCalendar(t, 'schedule');
+      await t.page.getByRole('button', { name: /^Edit Mythic, Mon, Tue, Wed/ }).click();
+      const dialog = t.page.getByRole('dialog');
+      await dialog.getByPlaceholder('20:00').first().fill('19:30');
+      await dialog.getByText(/start over/).waitFor();
+      await t.settle(300);
+    },
+  },
+);

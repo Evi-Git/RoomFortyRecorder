@@ -11,4 +11,6 @@ export const CAPABILITY_NEEDS: Record<string, string[]> = {
   planEditOwn: ['planView'],
   planEditAll: ['planView'],
   rosterEdit: ['rosterView'],
+  calendarView: ['rosterView'],
+  calendarEdit: ['calendarView', 'rosterView'],
 };

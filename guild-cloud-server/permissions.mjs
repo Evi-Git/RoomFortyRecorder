@@ -209,6 +209,25 @@ export const capabilities = (env = {}) => {
       since: 3,
       upgrade: (grants) => grants.has('planEditAll'),
     },
+    // Wave 4 (calendar). Each rank starts with what it has on the roster.
+    {
+      key: 'calendarView',
+      group: 'Calendar',
+      label: 'See the calendar',
+      help: "See raid nights, everyone's signups and attendance, and answer for themselves.",
+      defaults: [],
+      since: 4,
+      upgrade: (grants) => grants.has('rosterView'),
+    },
+    {
+      key: 'calendarEdit',
+      group: 'Calendar',
+      label: 'Run the calendar',
+      help: "Change the raid schedule, add or cancel nights, answer for anyone and correct attendance.",
+      defaults: [],
+      since: 4,
+      upgrade: (grants) => grants.has('rosterEdit'),
+    },
   ];
 };
 
@@ -218,7 +237,7 @@ export const capabilities = (env = {}) => {
  * `since` is new to that file: `upgradeModel` gives it to the buckets its
  * `upgrade(grants)` picks, in memory, and the next save writes it down.
  */
-export const CAPS_LEVEL = 3;
+export const CAPS_LEVEL = 4;
 
 /** A saved model with the capabilities added since `level` (a copy). */
 export const upgradeModel = (model, caps, level) => {
@@ -250,6 +269,9 @@ export const IMPLIES = {
   planEditOwn: ['planView'],
   planEditAll: ['planView'],
   rosterEdit: ['rosterView'],
+  // The calendar reads the roster (cards, names), so it counts only with rosterView.
+  calendarView: ['rosterView'],
+  calendarEdit: ['calendarView', 'rosterView'],
 };
 
 /** The bucket everyone's own (`@everyone`) grants were moved into. */
@@ -370,6 +392,9 @@ export const deriveV2 = ({ caps, savedV1 = null, env = {}, discordRoles = [] }) 
     // derived bucket has planView, added just above).
     set.add('rosterView');
     if (set.has('planEditAll')) set.add('rosterEdit');
+    // Wave 4: the calendar follows the roster.
+    set.add('calendarView');
+    if (set.has('rosterEdit')) set.add('calendarEdit');
     return set;
   };
   const inOrder = (set) => caps.map((c) => c.key).filter((key) => set.has(key));

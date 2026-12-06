@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
-import { createPermissions, upgradeModel, deriveV2, capabilities, EVERYONE, IMPLIES, unmatchedRoleWarnings } from './permissions.mjs';
+import { createPermissions, upgradeModel, deriveV2, capabilities, EVERYONE, IMPLIES, unmatchedRoleWarnings, CAPS_LEVEL } from './permissions.mjs';
 import { createMembers } from './members.mjs';
 
 const ROLES = { '1': ['officer'], '2': ['raider'], '3': ['trial'], '9': ['evi', 'officer'] };
@@ -199,8 +199,10 @@ test('only the owner reads and saves buckets; a saved role map applies and survi
   );
   assert.ok(!asEvi.body.roles.some((r) => r.name === 'Evi'));
   const keys = table.body.capabilities.map((c) => c.key);
-  assert.deepEqual(keys.slice(-6), ['planView', 'planEditOwn', 'planEditAll', 'charactersManage', 'rosterView', 'rosterEdit']);
+  assert.deepEqual(keys.slice(-8), ['planView', 'planEditOwn', 'planEditAll', 'charactersManage', 'rosterView', 'rosterEdit', 'calendarView', 'calendarEdit']);
   assert.deepEqual(table.body.capabilities.find((c) => c.key === 'rosterEdit').implies, ['rosterView']);
+  assert.deepEqual(table.body.capabilities.find((c) => c.key === 'calendarEdit').implies, ['calendarView', 'rosterView']);
+  assert.deepEqual(table.body.capabilities.find((c) => c.key === 'calendarView').implies, ['rosterView']);
   assert.deepEqual(table.body.capabilities.find((c) => c.key === 'analysisEdit').implies, ['analysisView']);
   assert.deepEqual(table.body.capabilities.find((c) => c.key === 'planEditAll').implies, ['planView']);
   assert.equal(table.body.capabilities.find((c) => c.key === 'liveWatch').implies, undefined);
@@ -966,7 +968,7 @@ test('a saved file from before the roster gets rosterView with planView and rost
   const got = await call('GET', []);
   const buckets = got.body.buckets.map((b) => (b.id === 'member' ? { ...b, grants: b.grants.filter((k) => k !== 'rosterView') } : b));
   assert.equal((await call('PUT', [], { buckets, roleMap: got.body.roleMap, grantOnly: got.body.grantOnly })).status, 200);
-  assert.equal(JSON.parse(await fsp.readFile(path.join(storage, 'permissions.json'), 'utf8')).capsLevel, 3);
+  assert.equal(JSON.parse(await fsp.readFile(path.join(storage, 'permissions.json'), 'utf8')).capsLevel, CAPS_LEVEL);
   // A restart keeps the owner's choice (no second upgrade).
   const again = make();
   assert.equal(await again.canUser('4', 'rosterView'), false);
@@ -1047,4 +1049,66 @@ test('remove without a server hook answers 404', async () => {
   const { call } = await setup();
   const r = await call('99999', 'POST', ['remove'], { discordId: '2' });
   assert.equal(r.status, 404);
+});
+
+// Wave 4: a file saved at level 3 gets the calendar capabilities where the
+// rank has the roster ones; a file from before the roster gets both steps.
+test('a saved level-3 file gets calendarView with rosterView and calendarEdit with rosterEdit', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'perm-up4-'));
+  const saved = {
+    version: 2,
+    capsLevel: 3,
+    buckets: [
+      { id: 'officer', name: 'Officer', rank: 3, grants: ['planView', 'planEditAll', 'rosterView', 'rosterEdit'] },
+      { id: 'raider', name: 'Raider', rank: 1, grants: ['planView', 'rosterView'] },
+      { id: 'member', name: 'Member', rank: 0, grants: ['planView'] },
+    ],
+    roleMap: { officer: 'officer', raider: 'raider', trial: 'member' },
+    grantOnly: {},
+    updatedAt: 1,
+    updatedBy: 'Evi',
+  };
+  await fsp.writeFile(path.join(storage, 'permissions.json'), JSON.stringify(saved));
+  const roles = { 1: ['officer'], 2: ['raider'], 3: ['trial'] };
+  const perms = createPermissions({
+    storage,
+    env: { GUILD_CLOUD_OWNER_IDS: '99999', GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'officer,raider,trial' },
+    memberRoleNames: async (id) => roles[id] ?? [],
+  });
+  assert.equal(await perms.canUser('1', 'calendarView'), true);
+  assert.equal(await perms.canUser('1', 'calendarEdit'), true);
+  assert.equal(await perms.canUser('2', 'calendarView'), true);
+  assert.equal(await perms.canUser('2', 'calendarEdit'), false);
+  assert.equal(await perms.canUser('3', 'calendarView'), false, 'the owner took the roster off this rank: no calendar either');
+
+  // A file from before the roster (no capsLevel): roster then calendar, level by level.
+  const old = { ...saved, capsLevel: undefined, buckets: [{ id: 'officer', name: 'Officer', rank: 3, grants: ['planView', 'planEditAll'] }, { id: 'raider', name: 'Raider', rank: 1, grants: ['planView'] }] };
+  const storage2 = await fsp.mkdtemp(path.join(os.tmpdir(), 'perm-up4b-'));
+  await fsp.writeFile(path.join(storage2, 'permissions.json'), JSON.stringify(old));
+  const perms2 = createPermissions({
+    storage: storage2,
+    env: { GUILD_CLOUD_OWNER_IDS: '99999', GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'officer,raider' },
+    memberRoleNames: async (id) => roles[id] ?? [],
+  });
+  assert.equal(await perms2.canUser('1', 'calendarEdit'), true);
+  assert.equal(await perms2.canUser('2', 'calendarView'), true);
+  assert.equal(await perms2.canUser('2', 'calendarEdit'), false);
+});
+
+test('with no saved file, ranks derived from .env get the calendar with the roster', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'perm-env4-'));
+  const roles = { 1: ['officers'], 2: ['raider'] };
+  const perms = createPermissions({
+    storage,
+    env: {
+      GUILD_CLOUD_OWNER_IDS: '99999',
+      GUILD_CLOUD_DISCORD_ALLOWED_ROLES: 'officers,raider',
+      GUILD_CLOUD_COACH_OFFICER_ROLES: 'officers',
+    },
+    memberRoleNames: async (id) => roles[id] ?? [],
+  });
+  for (const key of ['rosterView', 'calendarView']) assert.equal(await perms.canUser('2', key), true, key);
+  assert.equal(await perms.canUser('2', 'calendarEdit'), false);
+  assert.equal(await perms.canUser('1', 'rosterEdit'), true);
+  assert.equal(await perms.canUser('1', 'calendarEdit'), true);
 });

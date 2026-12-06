@@ -38,6 +38,11 @@ export type PageTargets = {
     difficultyId?: number;
     week?: string;
   };
+  /** The Calendar page at a tab; the calendar at a raid night (its id). */
+  [Pages.Calendar]: {
+    tab: 'calendar' | 'attendance' | 'schedule';
+    nightId?: string;
+  };
 };
 
 export type TargetPage = keyof PageTargets;

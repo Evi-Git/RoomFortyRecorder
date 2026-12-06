@@ -296,6 +296,32 @@ export const PREF = {
     'local',
     'Cooldown plans: JSON list of spell categories hidden by the filter chips.',
   ),
+  // Wave 4: calendar (calendar/*)
+  calendarTab: def(
+    'rf-calendar-tab',
+    'local',
+    'Calendar: last tab (calendar, attendance, schedule).',
+  ),
+  calendarMonth: def(
+    'rf-calendar-month',
+    'session',
+    'Calendar tab: the month shown (yyyy-mm-01), this window only.',
+  ),
+  calendarAttendanceRange: def(
+    'rf-calendar-attendance-range',
+    'local',
+    'Calendar attendance: range (4w, 8w, season, custom).',
+  ),
+  calendarAttendanceCustom: def(
+    'rf-calendar-attendance-custom',
+    'local',
+    'Calendar attendance: custom range, JSON {from, to} as yyyy-mm-dd.',
+  ),
+  calendarAttendanceSort: def(
+    'rf-calendar-attendance-sort',
+    'local',
+    'Calendar attendance: player order (role, name, rate).',
+  ),
   // Wave 3: roster (roster/*)
   rosterTab: def(
     'rf-roster-tab',

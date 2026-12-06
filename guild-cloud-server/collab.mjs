@@ -160,7 +160,9 @@ export const createCollab = ({
   const typeCounts = new Map();
   let closed = false;
 
-  const ctx = { can, charactersOf, now };
+  // `peek` lets a type's authorize()/view() read another document (the
+  // calendar reads the roster and its schedule). Read-only; filled in below.
+  const ctx = { can, charactersOf, now, peek: (type, id) => peek(type, id) };
 
   const registerDocType = (type, definition) => {
     if (!LIMITS.typeName.test(type) || RESERVED.test(type)) throw new Error(`Bad document type name: ${type}`);
@@ -370,11 +372,25 @@ export const createCollab = ({
 
       const doc = (data) => ({ type: entry.type, id: entry.id, version: entry.version, data });
       let data = entry.data;
-      const opCtx = { ...ctxFor(reqCan), type: entry.type, id: entry.id };
+      // One read per peeked doc for the whole batch; a doc peeking itself
+      // sees the batch so far (frozen, like every peek).
+      const peeked = new Map();
+      const base = ctxFor(reqCan);
+      const opCtx = {
+        ...base,
+        type: entry.type,
+        id: entry.id,
+        peek: (type, id) => {
+          if (type === entry.type && id === entry.id) return Promise.resolve(entry.exists || data !== entry.data ? doc(data) : null);
+          const key = `${type}/${id}`;
+          if (!peeked.has(key)) peeked.set(key, base.peek(type, id));
+          return peeked.get(key);
+        },
+      };
       for (let i = 0; i < ops.length; i += 1) {
         const op = ops[i];
         if (def.validate) {
-          const problem = await def.validate(op);
+          const problem = await def.validate(op, opCtx);
           if (problem !== true) throw new HttpError(400, typeof problem === 'string' ? problem : 'Invalid op', { op: i });
         }
         const verdict = await def.authorize(person, op, doc(data), opCtx);
@@ -643,7 +659,7 @@ export const createCollab = ({
       type,
       id,
       version: stored.version,
-      data: stored.data,
+      data: deepFreeze(stored.data),
       updatedAt: stored.updatedAt ?? null,
       updatedBy: stored.updatedBy ?? null,
     };

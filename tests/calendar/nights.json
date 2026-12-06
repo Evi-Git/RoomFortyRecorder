@@ -1,0 +1,533 @@
+{
+ "about": "Raid nights derived from calendar/config. Checked by guild-cloud-server/calendar.test.mjs and src/__tests__/renderer/calendar/model.test.ts: both must give exactly these nights.",
+ "cases": [
+  {
+   "name": "Mon/Tue/Wed Mythic across the November DST change (Monday is the week before)",
+   "config": {
+    "tz": "America/New_York",
+    "schedules": {
+     "sroom4001": {
+      "days": [
+       1,
+       2,
+       3
+      ],
+      "start": "20:00",
+      "end": "23:30",
+      "difficultyId": 16,
+      "from": "2026-10-01",
+      "until": null
+     }
+    }
+   },
+   "from": "2026-10-26T00:00:00.000Z",
+   "to": "2026-11-06T00:00:00.000Z",
+   "nights": [
+    {
+     "id": "2026-10-26-sroom4001",
+     "date": "2026-10-26",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-10-27T00:00:00.000Z",
+     "endAt": "2026-10-27T03:30:00.000Z",
+     "week": "2026-10-20",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-10-27-sroom4001",
+     "date": "2026-10-27",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-10-28T00:00:00.000Z",
+     "endAt": "2026-10-28T03:30:00.000Z",
+     "week": "2026-10-27",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-10-28-sroom4001",
+     "date": "2026-10-28",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-10-29T00:00:00.000Z",
+     "endAt": "2026-10-29T03:30:00.000Z",
+     "week": "2026-10-27",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-11-02-sroom4001",
+     "date": "2026-11-02",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-11-03T01:00:00.000Z",
+     "endAt": "2026-11-03T04:30:00.000Z",
+     "week": "2026-10-27",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-11-03-sroom4001",
+     "date": "2026-11-03",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-11-04T01:00:00.000Z",
+     "endAt": "2026-11-04T04:30:00.000Z",
+     "week": "2026-11-03",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-11-04-sroom4001",
+     "date": "2026-11-04",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-11-05T01:00:00.000Z",
+     "endAt": "2026-11-05T04:30:00.000Z",
+     "week": "2026-11-03",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    }
+   ]
+  },
+  {
+   "name": "March DST change, Monday 8 PM EST vs EDT",
+   "config": {
+    "tz": "America/New_York",
+    "schedules": {
+     "sroom4001": {
+      "days": [
+       1,
+       2,
+       3
+      ],
+      "start": "20:00",
+      "end": "23:30",
+      "difficultyId": 16,
+      "from": "2027-03-01",
+      "until": null
+     }
+    }
+   },
+   "from": "2027-03-08T00:00:00.000Z",
+   "to": "2027-03-18T00:00:00.000Z",
+   "nights": [
+    {
+     "id": "2027-03-08-sroom4001",
+     "date": "2027-03-08",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2027-03-09T01:00:00.000Z",
+     "endAt": "2027-03-09T04:30:00.000Z",
+     "week": "2027-03-02",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2027-03-09-sroom4001",
+     "date": "2027-03-09",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2027-03-10T01:00:00.000Z",
+     "endAt": "2027-03-10T04:30:00.000Z",
+     "week": "2027-03-09",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2027-03-10-sroom4001",
+     "date": "2027-03-10",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2027-03-11T01:00:00.000Z",
+     "endAt": "2027-03-11T04:30:00.000Z",
+     "week": "2027-03-09",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2027-03-15-sroom4001",
+     "date": "2027-03-15",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2027-03-16T00:00:00.000Z",
+     "endAt": "2027-03-16T03:30:00.000Z",
+     "week": "2027-03-09",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    },
+    {
+     "id": "2027-03-16-sroom4001",
+     "date": "2027-03-16",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2027-03-17T00:00:00.000Z",
+     "endAt": "2027-03-17T03:30:00.000Z",
+     "week": "2027-03-16",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    }
+   ]
+  },
+  {
+   "name": "A night past midnight ends the next day",
+   "config": {
+    "tz": "America/Los_Angeles",
+    "schedules": {
+     "slate0001": {
+      "days": [
+       4
+      ],
+      "start": "22:00",
+      "end": "01:00",
+      "difficultyId": 15,
+      "from": "2026-12-01",
+      "until": null,
+      "title": "Late farm"
+     }
+    }
+   },
+   "from": "2026-12-01T00:00:00.000Z",
+   "to": "2026-12-12T00:00:00.000Z",
+   "nights": [
+    {
+     "id": "2026-12-03-slate0001",
+     "date": "2026-12-03",
+     "start": "22:00",
+     "end": "01:00",
+     "startAt": "2026-12-04T06:00:00.000Z",
+     "endAt": "2026-12-04T09:00:00.000Z",
+     "week": "2026-12-01",
+     "difficultyId": 15,
+     "title": "Late farm",
+     "scheduleId": "slate0001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-12-10-slate0001",
+     "date": "2026-12-10",
+     "start": "22:00",
+     "end": "01:00",
+     "startAt": "2026-12-11T06:00:00.000Z",
+     "endAt": "2026-12-11T09:00:00.000Z",
+     "week": "2026-12-08",
+     "difficultyId": 15,
+     "title": "Late farm",
+     "scheduleId": "slate0001",
+     "cancelled": false
+    }
+   ]
+  },
+  {
+   "name": "A schedule ended and replaced: earlier nights keep their old time",
+   "config": {
+    "tz": "America/New_York",
+    "schedules": {
+     "sold00001": {
+      "days": [
+       1,
+       2,
+       3
+      ],
+      "start": "20:00",
+      "end": "23:30",
+      "difficultyId": 16,
+      "from": "2026-10-01",
+      "until": "2026-12-08"
+     },
+     "snew00001": {
+      "days": [
+       1,
+       2,
+       3
+      ],
+      "start": "19:30",
+      "end": "23:00",
+      "difficultyId": 16,
+      "from": "2026-12-09",
+      "until": null
+     }
+    }
+   },
+   "from": "2026-12-07T00:00:00.000Z",
+   "to": "2026-12-12T00:00:00.000Z",
+   "nights": [
+    {
+     "id": "2026-12-07-sold00001",
+     "date": "2026-12-07",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-12-08T01:00:00.000Z",
+     "endAt": "2026-12-08T04:30:00.000Z",
+     "week": "2026-12-01",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sold00001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-12-08-sold00001",
+     "date": "2026-12-08",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-12-09T01:00:00.000Z",
+     "endAt": "2026-12-09T04:30:00.000Z",
+     "week": "2026-12-08",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sold00001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-12-09-snew00001",
+     "date": "2026-12-09",
+     "start": "19:30",
+     "end": "23:00",
+     "startAt": "2026-12-10T00:30:00.000Z",
+     "endAt": "2026-12-10T04:00:00.000Z",
+     "week": "2026-12-08",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "snew00001",
+     "cancelled": false
+    }
+   ]
+  },
+  {
+   "name": "One-off night, a cancelled night, and a bad entry ignored",
+   "config": {
+    "tz": "America/New_York",
+    "schedules": {
+     "sroom4001": {
+      "days": [
+       1,
+       2,
+       3
+      ],
+      "start": "20:00",
+      "end": "23:30",
+      "difficultyId": 16,
+      "from": "2026-10-01",
+      "until": null
+     },
+     "sbroken01": {
+      "days": [
+       5
+      ],
+      "start": "25:00",
+      "end": "23:00",
+      "difficultyId": 16,
+      "from": "2026-12-01",
+      "until": null
+     }
+    },
+    "extra": {
+     "2026-12-12-xfarm0001": {
+      "date": "2026-12-12",
+      "start": "14:00",
+      "end": "16:00",
+      "difficultyId": 15,
+      "title": "Saturday farm"
+     },
+     "2026-12-13-xwrong001": {
+      "date": "2026-12-12",
+      "start": "14:00",
+      "end": "16:00",
+      "difficultyId": 15
+     }
+    },
+    "cancelled": {
+     "2026-12-14-sroom4001": {
+      "by": "10000000001",
+      "at": 1
+     }
+    }
+   },
+   "from": "2026-12-12T00:00:00.000Z",
+   "to": "2026-12-17T00:00:00.000Z",
+   "nights": [
+    {
+     "id": "2026-12-12-xfarm0001",
+     "date": "2026-12-12",
+     "start": "14:00",
+     "end": "16:00",
+     "startAt": "2026-12-12T19:00:00.000Z",
+     "endAt": "2026-12-12T21:00:00.000Z",
+     "week": "2026-12-08",
+     "difficultyId": 15,
+     "title": "Saturday farm",
+     "scheduleId": null,
+     "cancelled": false
+    },
+    {
+     "id": "2026-12-14-sroom4001",
+     "date": "2026-12-14",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-12-15T01:00:00.000Z",
+     "endAt": "2026-12-15T04:30:00.000Z",
+     "week": "2026-12-08",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": true
+    },
+    {
+     "id": "2026-12-15-sroom4001",
+     "date": "2026-12-15",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-12-16T01:00:00.000Z",
+     "endAt": "2026-12-16T04:30:00.000Z",
+     "week": "2026-12-15",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    }
+   ]
+  },
+  {
+   "name": "Unknown time zone falls back to America/New_York",
+   "config": {
+    "tz": "Mars/Olympus",
+    "schedules": {
+     "sroom4001": {
+      "days": [
+       1,
+       2,
+       3
+      ],
+      "start": "20:00",
+      "end": "23:30",
+      "difficultyId": 16,
+      "from": "2026-10-01",
+      "until": null
+     }
+    }
+   },
+   "from": "2026-12-07T00:00:00.000Z",
+   "to": "2026-12-08T12:00:00.000Z",
+   "nights": [
+    {
+     "id": "2026-12-07-sroom4001",
+     "date": "2026-12-07",
+     "start": "20:00",
+     "end": "23:30",
+     "startAt": "2026-12-08T01:00:00.000Z",
+     "endAt": "2026-12-08T04:30:00.000Z",
+     "week": "2026-12-01",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "sroom4001",
+     "cancelled": false
+    }
+   ]
+  },
+  {
+   "name": "Europe/Berlin across the October DST change",
+   "config": {
+    "tz": "Europe/Berlin",
+    "schedules": {
+     "seu000001": {
+      "days": [
+       0,
+       3
+      ],
+      "start": "19:45",
+      "end": "23:00",
+      "difficultyId": 16,
+      "from": "2026-10-01",
+      "until": null
+     }
+    }
+   },
+   "from": "2026-10-21T00:00:00.000Z",
+   "to": "2026-11-02T00:00:00.000Z",
+   "nights": [
+    {
+     "id": "2026-10-21-seu000001",
+     "date": "2026-10-21",
+     "start": "19:45",
+     "end": "23:00",
+     "startAt": "2026-10-21T17:45:00.000Z",
+     "endAt": "2026-10-21T21:00:00.000Z",
+     "week": "2026-10-20",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "seu000001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-10-25-seu000001",
+     "date": "2026-10-25",
+     "start": "19:45",
+     "end": "23:00",
+     "startAt": "2026-10-25T18:45:00.000Z",
+     "endAt": "2026-10-25T22:00:00.000Z",
+     "week": "2026-10-20",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "seu000001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-10-28-seu000001",
+     "date": "2026-10-28",
+     "start": "19:45",
+     "end": "23:00",
+     "startAt": "2026-10-28T18:45:00.000Z",
+     "endAt": "2026-10-28T22:00:00.000Z",
+     "week": "2026-10-27",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "seu000001",
+     "cancelled": false
+    },
+    {
+     "id": "2026-11-01-seu000001",
+     "date": "2026-11-01",
+     "start": "19:45",
+     "end": "23:00",
+     "startAt": "2026-11-01T18:45:00.000Z",
+     "endAt": "2026-11-01T22:00:00.000Z",
+     "week": "2026-10-27",
+     "difficultyId": 16,
+     "title": "",
+     "scheduleId": "seu000001",
+     "cancelled": false
+    }
+   ]
+  },
+  {
+   "name": "No schedules",
+   "config": {},
+   "from": "2026-12-01T00:00:00.000Z",
+   "to": "2026-12-31T00:00:00.000Z",
+   "nights": []
+  }
+ ]
+}

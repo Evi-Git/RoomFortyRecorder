@@ -46,5 +46,7 @@ plans.mjs
 plan-info.mjs
 roster.mjs
 character-profiles.mjs
+calendar.mjs
+attendance.mjs
 boss-timeline.mjs
 boss-timeline-extract.mjs

@@ -29,6 +29,8 @@ import { createAudit } from './audit.mjs';
 import { registerPlanType, createPlans, createPlanLookup } from './plans.mjs';
 import { createPlanInfo } from './plan-info.mjs';
 import { registerRosterTypes, createRoster } from './roster.mjs';
+import { registerCalendarTypes } from './calendar.mjs';
+import { createAttendance } from './attendance.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import {
   logUnhandledRejections,
@@ -565,6 +567,8 @@ const collab = createCollab({
 registerPlanType(collab);
 // The roster (roster.mjs): the `roster` and `setup` document types.
 registerRosterTypes(collab);
+// The calendar (calendar.mjs): the `calendar` and `signups` document types.
+registerCalendarTypes(collab);
 const plans = createPlans({ storage: STORAGE, collab });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));
@@ -649,6 +653,7 @@ const handleFlush = async (req, res) => {
     }),
     part('pulldesk', () => pullDesk.flush()),
     part('roster', () => roster.flush()),
+    part('attendance', () => attendance.flush()),
   ]);
   const ms = Date.now() - started;
   return json(res, 200, failed.length ? { ok: false, failed: failed.sort(), ms } : { ok: true, ms });
@@ -1568,6 +1573,7 @@ const pullDesk = createPullDesk({
   isOwner: permissions.isOwner,
   plans: createPlanLookup(collab),
   onFullLog: (pull, info) => bossTimelines.onFullLog(pull, info),
+  onReport: (pull, report) => attendance.onReport(pull, report),
   onHousekeep: () => bossTimelines.backfill(),
   // Boss settings name the default Discord channel (coach is set up below).
   channelName: (id) => coach.channelName(id),
@@ -1578,6 +1584,8 @@ const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pu
 const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members, savedIds: () => bossTimelines.savedIds() });
 // The roster's report, refresh and characters routes (roster.mjs).
 const roster = createRoster({ collab, pullDesk: () => pullDesk, members, hub, env: process.env, storage: STORAGE });
+// Raid attendance from our logs (attendance.mjs).
+const attendance = createAttendance({ storage: STORAGE, collab, pullDesk: () => pullDesk, members });
 
 // A public /link/<id> page for a video (Discord embeds it as a player).
 // A recording has one 'video' link, so the app's link button hands out the
@@ -1946,6 +1954,10 @@ const handleApi = async (req, res, url, parts) => {
 
   if (parts[3] === 'roster') {
     return roster.handle(req, res, parts.slice(4), { readBody, json, fail, person: personOf(req), url });
+  }
+
+  if (parts[3] === 'attendance') {
+    return attendance.handle(req, res, parts.slice(4), { json, fail, url });
   }
 
   if (parts[3] === 'plans') {
@@ -2688,6 +2700,9 @@ const main = async () => {
   await members.ready();
   await classifyOldLinks();
   await pullDesk.ready();
+  // Warm the attendance participation index in the background so the first
+  // GET /attendance request doesn't have to parse every report file synchronously.
+  attendance.warm();
   const server = http.createServer((req, res) => {
     requestHandler(req, res).catch((error) => {
       if (
