@@ -4,7 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.188] - Unreleased
+## [1.9.189] - Unreleased
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Added
+- **Calendar (Raid → Calendar): raid nights, signups and attendance, in place of WoWUtils.** There is no Discord posting or reminders yet.
+  - **Calendar:** a month view of our raid nights. Open a night to see everyone by answer (Present, Late, Tentative, Absent, Standby, or Pending if they haven't answered) and give your own answer with a note. Answer several nights at once, and add time away: you read Absent on those nights unless you answer one yourself.
+  - **Home:** a Next raid card to answer in one click.
+  - **Roster → Setups:** badges on each row show the week's answers, and "Bench everyone Absent" seats out everyone who is Absent all week.
+  - **Schedule (officers):** set the weekly raid nights in the guild's time zone, add one-off nights, and cancel or restore a night. A change applies from a date you pick, so past nights keep their time and their answers.
+  - **Attendance:** everyone sees the whole team's attendance, worked out from our logs: attended, benched, excused, no-show, no answer or no logs, per night and as a rate over the last 4 or 8 weeks, this season or a custom range. Officers can mark someone Benched or Excused on a night. Names in our logs that don't match a roster card are listed, never guessed.
+  - New permissions **See the calendar** and **Run the calendar**, given to the ranks that can view and edit the roster.
+
+## [1.9.188] - 2026-12-05
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Changed
 - **Names instead of ids, across the app.**

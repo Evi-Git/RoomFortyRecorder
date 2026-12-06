@@ -126,7 +126,8 @@ Access `calendarView` (everyone with it sees the whole team). App action
   match two cards are listed as `ambiguous`, never guessed.
 - `status` is the answer as `statusFor` reads it.
 - `result` per roster player:
-  - `upcoming`: the night hasn't started.
+  - `upcoming`: the night hasn't started, or it is still running (until
+    `endAt + 90 min`) and they have no pulls yet.
   - an officer's mark (`benched` / `excused`) wins (`marked: true`).
   - `attended`: in at least one non-reset pull.
   - `unknown`: the night is over but has no pulls (no logs reached us).
