@@ -691,16 +691,15 @@ export const createPullDesk = (options) => {
           uploadedBy: 'Warcraft Logs',
           error: null,
         });
+        const written = { ...item.report, id: pull.id, night: pull.night, startedAt: pull.startedAt, bossPercent: pull.bossPercent };
         // eslint-disable-next-line no-await-in-loop
-        await writeFileAtomic(
-          reportFile(pull.id),
-          JSON.stringify({ ...item.report, id: pull.id, night: pull.night, startedAt: pull.startedAt, bossPercent: pull.bossPercent }),
-        );
+        await writeFileAtomic(reportFile(pull.id), JSON.stringify(written));
         if (same) filled += 1;
         else {
           index.pulls.push(pull);
           added += 1;
         }
+        options.onReport?.(pull, written);
         touched.add(`${item.encounterId}:${item.difficultyId}`);
       }
       const bosses = [...new Set(fetched.pulls.map((p) => p.encounterName))];
@@ -937,6 +936,7 @@ export const createPullDesk = (options) => {
     // The real duration may turn a claimed pull into (or out of) a reset.
     renumber(pull.encounterId, pull.difficultyId);
     if (namesChanged) await persist();
+    options.onReport?.(pull, report);
     return report;
   };
 
@@ -2478,6 +2478,21 @@ export const createPullDesk = (options) => {
         hasFull: Boolean(p.hasFull),
         reset: isReset(p),
       }));
+  // Every ready pull (including Warcraft Logs imports), for attendance.mjs.
+  const allPulls = () =>
+    countedPulls()
+      .filter((p) => p.status === 'ready')
+      .map((p) => ({
+        id: p.id,
+        encounterId: p.encounterId,
+        encounterName: p.encounterName || '',
+        difficultyId: mythicOf(p.difficultyId),
+        startedAt: p.startedAt || p.createdAt,
+        duration: typeof p.duration === 'number' ? p.duration : null,
+        result: p.result,
+        reset: isReset(p),
+        source: p.source || 'app',
+      }));
   // The raiders in a pull's report ({ name (short), specId, role }), or null when it has no report.
   const rosterOf = async (id) => {
     try {
@@ -2524,6 +2539,7 @@ export const createPullDesk = (options) => {
     housekeep,
     analyze: runAnalysis,
     pullsFor,
+    allPulls,
     rosterOf,
     prepOf,
     itemInfo,

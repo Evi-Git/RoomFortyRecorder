@@ -249,6 +249,7 @@ const APP_CALLS = [
   ['GET', `${G}/roster/report`],
   ['POST', `${G}/roster/refresh`],
   ['GET', `${G}/roster/characters`],
+  ['GET', `${G}/attendance?from=1700000000000&to=1702592000000`],
   // src/main/PullBackfill.ts, PullDesk.ts (uploads)
   ['POST', `${PD}/backfill/check`],
   ['PUT', `${PD}/pulls/p1/log`],
