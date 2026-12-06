@@ -425,7 +425,7 @@ describe('time away rules for raiders', () => {
     expect(awayAction(row, true, today)).toBe('remove');
   });
   it('ending early keeps the entry and sets to = yesterday', () => {
-    expect(endAwayOps(row, today)).toEqual([
+    expect(endAwayOps(row, today, 'd1')).toEqual([
       {
         op: 'set',
         path: ['away', 'a1'],
@@ -438,6 +438,12 @@ describe('time away rules for raiders', () => {
         },
       },
     ]);
+  });
+  it('ending early names the sender, not whoever added the entry', () => {
+    // An officer (d9) added it; the raider (d1) ends it: the server needs by = d1.
+    const byOfficer = { ...row, by: 'd9' };
+    const [op] = endAwayOps(byOfficer, today, 'd1');
+    expect((op as { value: { by: string } }).value.by).toBe('d1');
   });
   it('raiders cannot start before today, nor keep more than 20 upcoming', () => {
     expect(awayAddError('2026-12-04', '2026-12-06', false, today, 0)).toMatch(

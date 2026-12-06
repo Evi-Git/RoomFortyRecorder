@@ -26,7 +26,12 @@ type Props = {
   access: AnswerAccess;
   canEditAll: boolean;
   cancelNote: string;
+  /** Signed in with Discord (an answer can name who gave it). */
   canSend: boolean;
+  /** Why this week's signups can't take answers yet ('' when loaded). */
+  signupsProblem: string;
+  /** Load them again (only when they failed to load). */
+  onRetry?: () => void;
   /** Set (or clear, with null) someone's answer. */
   onAnswer: (pid: string, status: SignupStatus | null, note: string) => void;
 };
@@ -36,12 +41,14 @@ const MyAnswer = ({
   me,
   access,
   canSend,
+  onRetry,
   onAnswer,
 }: {
   night: Night;
   me: PersonRow | null;
   access: AnswerAccess;
   canSend: boolean;
+  onRetry?: () => void;
   onAnswer: Props['onAnswer'];
 }) => {
   const own = me && me.status !== 'pending' && !me.away ? me : null;
@@ -144,8 +151,16 @@ const MyAnswer = ({
         </p>
       )}
       {!enabled && reason && (
-        <p className="m-0 text-xs text-foreground" role="note">
+        <p
+          className="m-0 flex items-center gap-x-2 text-xs text-foreground"
+          role="note"
+        >
           {reason}
+          {onRetry && (
+            <Button size="xs" variant="outline" onClick={onRetry}>
+              Try again
+            </Button>
+          )}
         </p>
       )}
     </section>
@@ -221,6 +236,8 @@ const NightDetail = ({
   canEditAll,
   cancelNote,
   canSend,
+  signupsProblem,
+  onRetry,
   onAnswer,
 }: Props) => {
   const me = people.find((p) => p.pid === myPid) ?? null;
@@ -253,6 +270,7 @@ const NightDetail = ({
         me={me}
         access={access}
         canSend={canSend}
+        onRetry={onRetry}
         onAnswer={onAnswer}
       />
       <section aria-label="Everyone" className="flex flex-col gap-y-2">
@@ -281,7 +299,7 @@ const NightDetail = ({
                     person={p}
                     mine={p.pid === myPid}
                     canEditAll={canEditAll}
-                    canSend={canSend}
+                    canSend={canSend && !signupsProblem}
                     onAnswer={onAnswer}
                   />
                 ))}

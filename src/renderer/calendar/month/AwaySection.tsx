@@ -15,18 +15,22 @@ type Props = {
   canPickPlayer: boolean;
   canAdd: boolean;
   addReason: string;
+  /** Can changes be sent now (signed in, time away loaded)? */
+  canChange: boolean;
   canRemove: (row: AwayRow) => boolean;
   onAdd: (a: { pid: string; from: string; to: string; note: string }) => void;
   onRemove: (id: string) => void;
   onEnd: (row: AwayRow) => void;
   /** My upcoming entries (raiders are capped). */
   upcomingMine: number;
+  /** The guild's zone ("ET") when its clock differs from the viewer's, else ''. */
+  guildZone: string;
 };
 
 const dayText = (date: string) => shortDate(nightDate(date));
 
 const inputClass =
-  'h-8 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter placeholder:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
+  'h-8 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter placeholder:text-foreground [color-scheme:dark] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
 
 const AwaySection = ({
   rows,
@@ -36,18 +40,22 @@ const AwaySection = ({
   canPickPlayer,
   canAdd,
   addReason,
+  canChange,
   canRemove,
   onAdd,
   onRemove,
   onEnd,
   upcomingMine,
+  guildZone,
 }: Props) => {
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
   const [note, setNote] = React.useState('');
   const [pid, setPid] = React.useState<string>(defaultPid ?? '');
+  // A picked card that is gone (removed from the roster meanwhile) falls back.
+  const picked = players.some((p) => p.pid === pid) ? pid : '';
   const who = canPickPlayer
-    ? pid || defaultPid || players[0]?.pid || ''
+    ? picked || defaultPid || players[0]?.pid || ''
     : (defaultPid ?? '');
   const problem =
     from || to
@@ -78,6 +86,8 @@ const AwaySection = ({
       <p className="m-0 text-xs text-foreground">
         You count as Absent on every raid night inside it, unless you answer
         that night yourself.
+        {guildZone &&
+          ` These dates are the guild's (${guildZone}), not your own time zone.`}
       </p>
       {rows.length === 0 ? (
         <p className="m-0 text-sm text-foreground" data-state="empty">
@@ -115,6 +125,7 @@ const AwaySection = ({
                     className="ml-auto"
                     title="It has started: you can end it early, not delete it."
                     aria-label={`End time away early ${dayText(r.from)} to ${dayText(r.to)}`}
+                    disabled={!canChange}
                     onClick={() => onEnd(r)}
                   >
                     End early
@@ -125,6 +136,7 @@ const AwaySection = ({
                     variant="ghost"
                     className="ml-auto"
                     aria-label={`Remove time away ${dayText(r.from)} to ${dayText(r.to)}${r.mine ? '' : ` for ${r.name}`}`}
+                    disabled={!canChange}
                     onClick={() => onRemove(r.id)}
                   >
                     Remove

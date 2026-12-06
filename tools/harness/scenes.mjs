@@ -4454,7 +4454,7 @@ scenes.push(
       await openCalendar(t, 'calendar');
       await t.page.getByRole('button', { name: 'Sign up for several nights' }).click();
       await t.page.getByRole('button', { name: /All nights this month/ }).click();
-      await t.page.getByRole('radio', { name: 'Late' }).click();
+      await t.page.getByRole('group', { name: 'Answer for the picked nights' }).getByRole('button', { name: 'Late', exact: true }).click();
       await t.page.getByLabel('Note for the picked nights').fill('Work runs late');
       await t.settle(500);
     },

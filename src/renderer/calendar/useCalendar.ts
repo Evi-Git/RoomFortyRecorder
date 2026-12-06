@@ -10,6 +10,7 @@ import {
   AWAY_ID,
   AwayData,
   CALENDAR_TYPE,
+  CALENDAR_LIMITS,
   CalendarConfig,
   CONFIG_ID,
   EMPTY_AWAY,
@@ -23,6 +24,8 @@ import {
   SignupsData,
   SignupStatus,
 } from './model';
+import { cleanNote } from './format';
+import { assignSlots, sameSlots, WeekSlots } from './signupSlots';
 
 /** `calendar/config`, live. `enabled` false neither loads nor polls it. */
 export const useCalendarConfig = (enabled = true): SharedDoc<CalendarConfig> =>
@@ -72,8 +75,14 @@ export const MAX_WEEKS = 7;
 export type SignupsWeeks = {
   /** week → its live signups document (only the weeks asked for). */
   byWeek: Record<string, SharedDoc<SignupsData>>;
-  /** All asked-for weeks loaded (or failed)? */
+  /** Any asked-for week still loading? */
   loading: boolean;
+  /** The weeks whose signups couldn't be loaded. */
+  failedWeeks: string[];
+  /** Why the first of them failed. */
+  error: string | null;
+  /** Load the failed weeks again. */
+  reload: () => void;
   /** The first refusal from any week, and a way to clear them all. */
   refusal: string | null;
   clearRefusal: () => void;
@@ -82,27 +91,37 @@ export type SignupsWeeks = {
 /**
  * Several raid weeks' signups at once (a month, or this week and the next):
  * hooks can't run in a loop, so there are MAX_WEEKS fixed slots. Weeks past
- * that are left out (null).
+ * that are left out. A week keeps its slot while it stays in the list.
  */
 export const useSignupsWeeks = (weeks: readonly string[]): SignupsWeeks => {
   const unique = [...new Set(weeks)].slice(0, MAX_WEEKS);
-  const slot = (i: number) => unique[i] ?? null;
-  const d0 = useSignupsDoc(slot(0));
-  const d1 = useSignupsDoc(slot(1));
-  const d2 = useSignupsDoc(slot(2));
-  const d3 = useSignupsDoc(slot(3));
-  const d4 = useSignupsDoc(slot(4));
-  const d5 = useSignupsDoc(slot(5));
-  const d6 = useSignupsDoc(slot(6));
+  const [held, setHeld] = React.useState<WeekSlots>(() =>
+    assignSlots([], unique, MAX_WEEKS),
+  );
+  const slots = assignSlots(held, unique, MAX_WEEKS);
+  if (!sameSlots(slots, held)) setHeld(slots);
+  const d0 = useSignupsDoc(slots[0]);
+  const d1 = useSignupsDoc(slots[1]);
+  const d2 = useSignupsDoc(slots[2]);
+  const d3 = useSignupsDoc(slots[3]);
+  const d4 = useSignupsDoc(slots[4]);
+  const d5 = useSignupsDoc(slots[5]);
+  const d6 = useSignupsDoc(slots[6]);
   const docs = [d0, d1, d2, d3, d4, d5, d6];
   const byWeek: Record<string, SharedDoc<SignupsData>> = {};
-  unique.forEach((week, i) => {
-    byWeek[week] = docs[i];
+  slots.forEach((week, i) => {
+    if (week !== null) byWeek[week] = docs[i];
   });
-  const open = docs.slice(0, unique.length);
+  const open = docs.filter((_, i) => slots[i] !== null);
+  const failed = open.filter((d) => d.status === 'failed');
   return {
     byWeek,
     loading: open.some((d) => d.status === 'loading'),
+    failedWeeks: slots.filter(
+      (w, i): w is string => w !== null && docs[i].status === 'failed',
+    ),
+    error: failed[0]?.error ?? null,
+    reload: () => failed.forEach((d) => d.reload()),
     refusal: open.find((d) => d.refusal)?.refusal ?? null,
     clearRefusal: () => open.forEach((d) => d.clearRefusal()),
   };
@@ -110,7 +129,9 @@ export const useSignupsWeeks = (weeks: readonly string[]): SignupsWeeks => {
 
 /**
  * Set (or clear, with null) one player's answer for a night, in the right
- * week's document. `by` is the sender's Discord id.
+ * week's document. `by` is the sender's Discord id. False (nothing sent)
+ * when that week's document isn't loaded yet or failed to load: it would
+ * drop the change silently.
  */
 export const sendAnswer = (
   weeks: SignupsWeeks,
@@ -121,16 +142,19 @@ export const sendAnswer = (
   note = '',
 ): boolean => {
   const doc = weeks.byWeek[night.week];
-  if (!doc) return false;
+  if (!doc || doc.status !== 'ready') return false;
+  const text = cleanNote(note, CALENDAR_LIMITS.note);
   doc.send(
     status
       ? setAnswer(night.id, pid, {
           status,
           by,
           at: Date.now(),
-          ...(note.trim() ? { note: note.trim().slice(0, 120) } : {}),
+          ...(text ? { note: text } : {}),
         })
       : clearAnswer(night.id, pid),
+    // Only ever into this night's week, whatever the slot holds by now.
+    { docId: night.week },
   );
   return true;
 };

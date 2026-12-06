@@ -15,6 +15,7 @@ import { PREF, session } from '../../prefs';
 import { useCalendarContext } from '../context';
 import {
   addAway,
+  CALENDAR_LIMITS,
   newCalendarId,
   nightById,
   nightsBetween,
@@ -24,6 +25,7 @@ import {
   zonedDate,
   Night,
 } from '../model';
+import { cleanNote, guildTime, zoneAbbr } from '../format';
 import { sendAnswer, useSignupsWeeks } from '../useCalendar';
 import AwaySection from './AwaySection';
 import BulkPanel from './BulkPanel';
@@ -86,6 +88,8 @@ const MonthTab = () => {
 
   // A night to open from Home (a page target): its month, then selected.
   const [seenTarget, setSeenTarget] = React.useState<string | null>(null);
+  // Forget it once taken, so the same night can be opened again from Home.
+  if (!nightTarget && seenTarget !== null) setSeenTarget(null);
   if (nightTarget && nightTarget !== seenTarget && config.status === 'ready') {
     setSeenTarget(nightTarget);
     const target = nightById(config.data, nightTarget);
@@ -131,6 +135,20 @@ const MonthTab = () => {
       <ErrorState
         error={config.error ?? 'unknown'}
         what="Couldn't load the calendar"
+        onRetry={config.reload}
+      />
+    );
+  }
+  // Without the raid team the grid would say "no players yet" / "claim your spot".
+  if (team.status === 'loading') {
+    return <LoadingState label="Loading the raid team…" />;
+  }
+  if (team.status === 'failed') {
+    return (
+      <ErrorState
+        error={team.error ?? 'unknown'}
+        what="Couldn't load the raid team"
+        onRetry={team.reload}
       />
     );
   }
@@ -193,6 +211,8 @@ const MonthTab = () => {
     bulkReason = 'Claim your spot on the roster first.';
   } else if (!canSend) {
     bulkReason = 'Signing in…';
+  } else if (!bulkTarget) {
+    bulkReason = 'There is no player to sign up yet.';
   } else if (validPicked.length === 0) {
     bulkReason = 'Pick at least one upcoming night.';
   }
@@ -207,7 +227,7 @@ const MonthTab = () => {
       now,
     );
     Object.entries(ops).forEach(([week, list]) => {
-      weeks.byWeek[week]?.send(list);
+      weeks.byWeek[week]?.send(list, { docId: week });
     });
     setBulkMessage(
       `Signed up for ${pickedNights.length} night${pickedNights.length === 1 ? '' : 's'} as ${BUTTON_LABEL[bulkStatus]}.`,
@@ -238,7 +258,10 @@ const MonthTab = () => {
     addReason = 'Claim your spot on the roster first.';
   } else if (!canSend) {
     addReason = 'Signing in…';
+  } else if (away.status !== 'ready') {
+    addReason = 'Loading time away…';
   }
+  const guildZone = guildTime(now, tz) ? zoneAbbr(now, tz) : '';
 
   return (
     <div className="flex flex-col gap-y-4">
@@ -341,7 +364,11 @@ const MonthTab = () => {
               access={detailAccess(selectedNight)}
               canEditAll={me.calendarEdit}
               cancelNote={config.data.cancelled[selectedNight.id]?.note ?? ''}
-              canSend={canSend && !reasonOf(selectedNight)}
+              canSend={canSend}
+              signupsProblem={reasonOf(selectedNight)}
+              onRetry={
+                statusOf(selectedNight) === 'failed' ? weeks.reload : undefined
+              }
               onAnswer={(pid, status, note) =>
                 answer(selectedNight, pid, status, note)
               }
@@ -353,31 +380,46 @@ const MonthTab = () => {
           )}
         </div>
       </div>
-      <AwaySection
-        rows={rows}
-        today={today}
-        players={awayPlayers}
-        defaultPid={me.pid}
-        canPickPlayer={me.calendarEdit}
-        canAdd={!addReason && awayPlayers.length > 0}
-        addReason={addReason}
-        canRemove={(r) => me.calendarEdit || r.pid === me.pid}
-        onAdd={({ pid, from, to, note }) => {
-          if (!me.discordId) return;
-          away.send(
-            addAway(newCalendarId('a'), {
-              pid,
-              from,
-              to,
-              ...(note.trim() ? { note: note.trim().slice(0, 120) } : {}),
-              by: me.discordId,
-            }),
-          );
-        }}
-        onRemove={(id) => away.send(removeAway(id))}
-        onEnd={(row) => away.send(endAwayOps(row, today))}
-        upcomingMine={rows.filter((r) => r.mine).length}
-      />
+      {away.status === 'failed' ? (
+        <ErrorState
+          error={away.error ?? 'unknown'}
+          what="Couldn't load time away"
+          onRetry={away.reload}
+        />
+      ) : (
+        <AwaySection
+          rows={rows}
+          today={today}
+          players={awayPlayers}
+          defaultPid={me.pid}
+          canPickPlayer={me.calendarEdit}
+          canAdd={!addReason && awayPlayers.length > 0}
+          addReason={addReason}
+          canChange={canSend && away.status === 'ready'}
+          canRemove={(r) => me.calendarEdit || r.pid === me.pid}
+          onAdd={({ pid, from, to, note }) => {
+            if (!me.discordId) return;
+            away.send(
+              addAway(newCalendarId('a'), {
+                pid,
+                from,
+                to,
+                ...(cleanNote(note, CALENDAR_LIMITS.note)
+                  ? { note: cleanNote(note, CALENDAR_LIMITS.note) }
+                  : {}),
+                by: me.discordId,
+              }),
+            );
+          }}
+          onRemove={(id) => away.send(removeAway(id))}
+          onEnd={(row) => {
+            if (!me.discordId) return;
+            away.send(endAwayOps(row, today, me.discordId));
+          }}
+          upcomingMine={rows.filter((r) => r.mine).length}
+          guildZone={guildZone}
+        />
+      )}
     </div>
   );
 };
