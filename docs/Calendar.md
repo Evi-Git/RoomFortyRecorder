@@ -135,6 +135,8 @@ Access `calendarView` (everyone with it sees the whole team). App action
     or no seat) for every boss pulled that night in
     `setup/<difficulty>-<week>`, or answered Standby.
   - `noshow`: answered Present or Late, not benched, no pulls.
+    When logs reached us for only part of a night, someone who was only in
+    the missing part reads `noshow` too.
   - `pending`: never answered and no pulls.
 - Cancelled nights list no players.
 - Unscheduled nights list only the cards that were in a pull there

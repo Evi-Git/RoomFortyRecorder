@@ -598,7 +598,7 @@ export type AttendancePlayer = {
   result: AttendanceResult;
   /** Non-reset pulls they were in, out of the night's `pulls`. */
   pulls: number;
-  /** Their answer as it read when the night started. */
+  /** Their answer as `statusFor` reads it now (answer, then time away). */
   status: ShownStatus;
   /** An officer's mark decided the result. */
   marked: boolean;
