@@ -1,6 +1,7 @@
 /**
  * [RoomFortyRecorder] Home: "My loot" card (wave 5). Shows my sim ages per
- * tracked content and my top 3 upgrades from the next raid's bosses.
+ * tracked content and my top 3 upgrades from the season's loot table (using
+ * the next raid night's difficulty when scheduled).
  */
 import React from 'react';
 import { Pages } from 'main/types';
@@ -33,7 +34,7 @@ const ageLabel = (at: number | null, nowMs: number): string => {
 };
 
 const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
-  const [nowMs] = React.useState(() => Date.now());
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
   const team = useRosterDoc(active);
   const me = useLootMe(team);
   const settings = useLootSettings(active && me.lootView);
@@ -45,6 +46,12 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
   >({});
   const [table, setTable] = React.useState<LootTable | null>(null);
   const [loaded, setLoaded] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!active) return undefined;
+    const id = window.setInterval(() => setNowMs(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, [active]);
 
   const load = React.useCallback(() => {
     Promise.all([getSims(), getLootTable()])
@@ -100,7 +107,7 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
         </GoLink>
       }
     >
-      {!loaded && team.status === 'loading' ? (
+      {!loaded || team.status === 'loading' ? (
         <CardLoading />
       ) : !summary.charName ? (
         <p className="m-0 text-xs text-foreground">

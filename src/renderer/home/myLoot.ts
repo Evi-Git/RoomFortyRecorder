@@ -1,5 +1,6 @@
 // [RoomFortyRecorder] Pure helper for the Home "My loot" card (wave 5):
-// my sim ages per content and top 3 upgrades from the next raid's bosses.
+// my sim ages per content and top 3 upgrades from the season's loot table
+// (using the next raid night's difficulty when scheduled).
 import {
   CONTENTS,
   DIFFICULTY_CONTENT,
@@ -26,8 +27,9 @@ export type MyLootSummary = {
 };
 
 /**
- * Derive my sim ages per content and top 3 upgrades from the season/next raid's
- * bosses for the first character on my roster card.
+ * Derive my sim ages per content and top 3 upgrades from the season's loot table
+ * (using the next raid night's difficulty when scheduled) for the first character
+ * on my roster card (main spec, ST — no silent fallback to off-spec sims).
  */
 export const deriveMyLoot = ({
   cids,
@@ -65,16 +67,9 @@ export const deriveMyLoot = ({
     'raid-myth';
 
   const pickSim = (content: LootContent): SimRecord | null => {
-    if (!charSims) return null;
-    if (char?.spec) {
-      const exact =
-        charSims[simKey({ content, specId: char.spec, targets: 'st' })];
-      if (exact) return exact;
-    }
+    if (!charSims || !char?.spec) return null;
     return (
-      Object.values(charSims).find(
-        (r) => r.content === content && r.targets === 'st',
-      ) ?? null
+      charSims[simKey({ content, specId: char.spec, targets: 'st' })] ?? null
     );
   };
 

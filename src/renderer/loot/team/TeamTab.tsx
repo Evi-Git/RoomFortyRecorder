@@ -61,7 +61,7 @@ const shortBoss = (name: string): string =>
 
 const TeamTab = () => {
   const { settings } = useLootContext();
-  const [nowMs] = React.useState(() => Date.now());
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
   const [view, setView] = React.useState<TeamView>('boss');
   const [content, setContent] = React.useState<RaidContent>('raid-myth');
   const [hideObtained, setHideObtained] = React.useState(true);
@@ -72,6 +72,11 @@ const TeamTab = () => {
     data: null,
     error: null,
   });
+
+  React.useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const generation = React.useRef(0);
   const load = React.useCallback(() => {
@@ -106,16 +111,28 @@ const TeamTab = () => {
 
   React.useEffect(() => {
     load();
-    return subscribeLive(({ event }) => {
+    let timer: number | null = null;
+    const scheduleReload = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        load();
+      }, 500);
+    };
+    const unsubscribe = subscribeLive(({ event }) => {
       if (
         event === 'lootWishlists' ||
         event === 'lootSims' ||
         event === 'lootLedger' ||
         event === 'resync'
       ) {
-        load();
+        scheduleReload();
       }
     });
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      unsubscribe();
+    };
   }, [load]);
 
   const trackedContents = React.useMemo(
@@ -280,18 +297,26 @@ const TeamTab = () => {
         )}
       </div>
 
-      {state.status === 'loading' && (
+      {state.status === 'loading' && !state.data && (
         <LoadingState label="Loading Team loot overview…" />
       )}
-      {state.status === 'failed' && state.error && (
+      {state.status === 'failed' && state.error && !state.data && (
         <ErrorState
           error={state.error}
           what="Couldn't load the Team loot overview"
           onRetry={load}
         />
       )}
+      {state.status === 'failed' && state.error && state.data && (
+        <ErrorState
+          error={state.error}
+          what="Couldn't refresh the Team loot overview"
+          onRetry={load}
+          compact
+        />
+      )}
 
-      {state.status === 'ready' && state.data && view === 'boss' && (
+      {state.data && view === 'boss' && (
         <>
           {filteredBosses.length === 0 ? (
             <EmptyState>
@@ -384,7 +409,7 @@ const TeamTab = () => {
         </>
       )}
 
-      {state.status === 'ready' && state.data && view === 'player' && (
+      {state.data && view === 'player' && (
         <div className="overflow-x-auto rounded-lg border border-panel-line bg-panel">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
@@ -474,7 +499,7 @@ const TeamTab = () => {
         </div>
       )}
 
-      {state.status === 'ready' && state.data && view === 'matrix' && (
+      {state.data && view === 'matrix' && (
         <>
           {state.data.bosses.length === 0 ? (
             <EmptyState>No bosses in the current season loot table.</EmptyState>
@@ -534,22 +559,26 @@ const TeamTab = () => {
                               </td>
                             );
                           }
-                          const tip = cell.items
-                            .map(
-                              (it) =>
-                                `${it.name}${it.rank ? ` (${SHORT_RANK[it.rank as WishRank]})` : ''}${it.pct !== null ? ` +${it.pct.toFixed(2)}%` : ''}`,
-                            )
-                            .join('\n');
+                          const tipLines = cell.items.map(
+                            (it) =>
+                              `${it.name}${it.rank ? ` (${SHORT_RANK[it.rank as WishRank]})` : ''}${it.pct !== null ? ` +${it.pct.toFixed(2)}%` : ''}`,
+                          );
+                          if (cell.want) {
+                            tipLines.push(`Want in: ${cell.want}`);
+                          }
+                          const tip = tipLines.join('\n');
+                          const hasPrimary =
+                            cell.bisCount > 0 ||
+                            cell.majorCount > 0 ||
+                            cell.bestPct !== null;
                           return (
                             <td
                               key={b.journalId}
                               className="px-2 py-1.5 text-center"
                             >
                               <Tooltip
-                                content={
-                                  tip ||
-                                  (cell.want ? `Want in: ${cell.want}` : '')
-                                }
+                                content={tip}
+                                className="whitespace-pre-line"
                               >
                                 <div className="inline-flex flex-col items-center gap-0.5 rounded border border-panel-line bg-walnut px-1.5 py-0.5 tabular-nums">
                                   {(cell.bisCount > 0 ||
@@ -573,6 +602,13 @@ const TeamTab = () => {
                                   {cell.bestPct !== null && (
                                     <span className="font-mono text-[10px] text-foreground">
                                       +{cell.bestPct.toFixed(1)}%
+                                    </span>
+                                  )}
+                                  {!hasPrimary && (
+                                    <span className="text-[10px] text-foreground">
+                                      {cell.otherRankedCount > 0
+                                        ? `${cell.otherRankedCount}S`
+                                        : 'Want'}
                                     </span>
                                   )}
                                 </div>

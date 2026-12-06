@@ -26,6 +26,38 @@ export type SeatSimGain = {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+export type LootTableIndex = {
+  journalIdsByEncounter: Map<number, Set<number>>;
+  itemNames: Map<number, string>;
+};
+
+const isLootTableIndex = (
+  v: LootTable | LootTableIndex | null | undefined,
+): v is LootTableIndex =>
+  Boolean(v && 'journalIdsByEncounter' in v && 'itemNames' in v);
+
+/** Build a per-encounter boss & item-name index once per loot table. */
+export const buildLootTableIndex = (
+  table: LootTable | null | undefined,
+): LootTableIndex => {
+  const journalIdsByEncounter = new Map<number, Set<number>>();
+  const itemNames = new Map<number, string>();
+  (table?.raids ?? []).forEach((raid) => {
+    raid.bosses.forEach((boss) => {
+      if (boss.encounterId !== null) {
+        let set = journalIdsByEncounter.get(boss.encounterId);
+        if (!set) {
+          set = new Set<number>();
+          journalIdsByEncounter.set(boss.encounterId, set);
+        }
+        set.add(boss.journalId);
+      }
+      (boss.items ?? []).forEach((it) => itemNames.set(it.id, it.name));
+    });
+  });
+  return { journalIdsByEncounter, itemNames };
+};
+
 /**
  * Sum of positive `pct` gains on a boss for one character (main spec, ST,
  * setup difficulty content). Returns null when the difficulty has no tracked
@@ -37,7 +69,7 @@ export const seatBossSimGain = (
   mainSpecId: number,
   difficultyId: number,
   encounterId: string,
-  table: LootTable | null | undefined,
+  tableOrIndex: LootTable | LootTableIndex | null | undefined,
 ): SeatSimGain | null => {
   const content = DIFFICULTY_CONTENT[difficultyId];
   if (!content || !cid || !mainSpecId || !simsByCid) return null;
@@ -47,15 +79,11 @@ export const seatBossSimGain = (
   const sim = charSims[simKey({ content, specId: mainSpecId, targets: 'st' })];
   if (!sim) return null;
 
+  const index = isLootTableIndex(tableOrIndex)
+    ? tableOrIndex
+    : buildLootTableIndex(tableOrIndex);
   const encNum = Number(encounterId);
-  const journalIdsForBoss = new Set<number>();
-  const itemNames = new Map<number, string>();
-  (table?.raids ?? []).forEach((raid) => {
-    raid.bosses.forEach((boss) => {
-      if (boss.encounterId === encNum) journalIdsForBoss.add(boss.journalId);
-      (boss.items ?? []).forEach((it) => itemNames.set(it.id, it.name));
-    });
-  });
+  const journalIdsForBoss = index.journalIdsByEncounter.get(encNum);
 
   const items: SeatSimItem[] = [];
   let total = 0;
@@ -64,12 +92,12 @@ export const seatBossSimGain = (
     const matchesBoss =
       it.encounterId === encNum ||
       (it.journalEncounterId !== null &&
-        journalIdsForBoss.has(it.journalEncounterId));
+        Boolean(journalIdsForBoss?.has(it.journalEncounterId)));
     if (!matchesBoss) return;
     const itemId = Number(idStr);
     items.push({
       itemId,
-      name: itemNames.get(itemId) ?? `Item #${itemId}`,
+      name: index.itemNames.get(itemId) ?? `Item #${itemId}`,
       gain: it.gain,
       pct: it.pct,
     });
@@ -87,9 +115,12 @@ export const bossTotalSimGain = (
   encounterId: string,
   difficultyId: number,
   simsByCid: Record<string, Record<string, SimRecord>> | null | undefined,
-  table: LootTable | null | undefined,
+  tableOrIndex: LootTable | LootTableIndex | null | undefined,
 ): number => {
   if (!DIFFICULTY_CONTENT[difficultyId] || !simsByCid) return 0;
+  const index = isLootTableIndex(tableOrIndex)
+    ? tableOrIndex
+    : buildLootTableIndex(tableOrIndex);
   let sum = 0;
   activePlayerIds(team).forEach((pid) => {
     const seat = seatOf(setup, encounterId, pid);
@@ -103,7 +134,7 @@ export const bossTotalSimGain = (
       char.spec,
       difficultyId,
       encounterId,
-      table,
+      index,
     );
     if (gain) sum += gain.totalPct;
   });

@@ -32,7 +32,11 @@ import {
   type LootTable,
   type SimRecord,
 } from '../../loot/model';
-import { bossTotalSimGain, seatBossSimGain } from './simGain';
+import {
+  bossTotalSimGain,
+  buildLootTableIndex,
+  seatBossSimGain,
+} from './simGain';
 import type { Badge } from './signups';
 import {
   activePlayerIds,
@@ -269,6 +273,10 @@ const SetupGrid = ({
 }: GridProps) => {
   const bosses = bossIds(setup);
   const targets = targetsFor(difficultyId);
+  const lootTableIndex = React.useMemo(
+    () => buildLootTableIndex(lootTable),
+    [lootTable],
+  );
   const pids = activePlayerIds(team);
   const groups = ROLES.map((role) => ({
     role,
@@ -653,7 +661,7 @@ const SetupGrid = ({
                                 char.spec,
                                 difficultyId,
                                 enc,
-                                lootTable,
+                                lootTableIndex,
                               )
                             : null;
                         const gainTip =
@@ -690,7 +698,10 @@ const SetupGrid = ({
                             )}
                             {seat.lock && <Lock size={12} aria-hidden="true" />}
                             {seatGain && seatGain.totalPct > 0 && gainTip && (
-                              <Tooltip content={gainTip}>
+                              <Tooltip
+                                content={gainTip}
+                                className="whitespace-pre-line"
+                              >
                                 <span
                                   className={cn(
                                     'font-mono text-[10px] font-medium tabular-nums',
@@ -834,7 +845,7 @@ const SetupGrid = ({
                         enc,
                         difficultyId,
                         lootSims,
-                        lootTable,
+                        lootTableIndex,
                       );
                   return (
                     <td

@@ -22,7 +22,6 @@ export type MatrixRow = {
   player: OverviewPlayer;
   char: OverviewChar;
   cells: Record<number, MatrixCell>; // journalId -> cell
-  totalWanted: number;
 };
 
 /**
@@ -52,7 +51,7 @@ export const buildBossRaiderMatrix = (
           items: [],
         };
       });
-      const row: MatrixRow = { player, char, cells, totalWanted: 0 };
+      const row: MatrixRow = { player, char, cells };
       rows.push(row);
       byCid.set(char.cid, row);
     });
@@ -62,6 +61,8 @@ export const buildBossRaiderMatrix = (
     boss.items.forEach((item) => {
       item.entries.forEach((entry) => {
         if (hideObtained && entry.got) return;
+        // Rank 5 ("Do not want") must not contribute to bestPct or cell counts.
+        if (entry.rank === 5) return;
         const row = byCid.get(entry.cid);
         if (!row) return;
         const cell = row.cells[boss.journalId];
@@ -70,13 +71,10 @@ export const buildBossRaiderMatrix = (
         const pct = gain && gain.pct > 0 ? gain.pct : null;
         if (entry.rank === 1) {
           cell.bisCount += 1;
-          row.totalWanted += 1;
         } else if (entry.rank === 2) {
           cell.majorCount += 1;
-          row.totalWanted += 1;
         } else if (entry.rank !== null && entry.rank < 5) {
           cell.otherRankedCount += 1;
-          row.totalWanted += 1;
         }
         if (pct !== null && (cell.bestPct === null || pct > cell.bestPct)) {
           cell.bestPct = pct;

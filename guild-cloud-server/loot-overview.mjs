@@ -35,17 +35,11 @@ const simAgesFor = (charSims) => {
   return out;
 };
 
-/** Pick the ST sim for `(content, specId)` (falling back to any ST sim for that content). */
+/** Pick the ST sim for `(content, specId)` with no silent fallback to other specs. */
 const pickRaidSim = (charSims, content, specId) => {
-  if (!isPlain(charSims)) return null;
-  if (Number.isInteger(specId) && specId > 0) {
-    const exact = own(charSims, simKey({ content, specId, targets: 'st' }));
-    if (isPlain(exact)) return exact;
-  }
-  for (const rec of Object.values(charSims)) {
-    if (isPlain(rec) && rec.content === content && rec.targets === 'st') return rec;
-  }
-  return null;
+  if (!isPlain(charSims) || !Number.isInteger(specId) || specId <= 0) return null;
+  const exact = own(charSims, simKey({ content, specId, targets: 'st' }));
+  return isPlain(exact) ? exact : null;
 };
 
 export const createLootOverview = (context) => {
@@ -152,7 +146,7 @@ export const createLootOverview = (context) => {
       .filter(Boolean)
       .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
-    // Pre-index each character's wishlist and raid ST sims for fast per-item lookup.
+    // Pre-index each character's wishlist and main-spec raid ST sims for fast per-item lookup.
     const charEntries = [];
     for (const player of players) {
       const wishData = wishByPid.get(player.pid);
@@ -160,11 +154,12 @@ export const createLootOverview = (context) => {
         const wChar = own(wishData?.chars, ch.cid);
         const itemsObj = isPlain(wChar?.items) ? wChar.items : {};
         const gotObj = isPlain(wChar?.got) ? wChar.got : {};
+        const charSims = simsByCid[ch.cid];
         const raidSims = {};
         for (const content of RAID_CONTENTS) {
-          raidSims[content] = pickRaidSim(simsByCid[ch.cid], content, ch.spec);
+          raidSims[content] = pickRaidSim(charSims, content, ch.spec);
         }
-        charEntries.push({ player, ch, itemsObj, gotObj, raidSims });
+        charEntries.push({ player, ch, itemsObj, gotObj, charSims, raidSims });
       }
     }
 
@@ -174,13 +169,17 @@ export const createLootOverview = (context) => {
         const items = (boss.items ?? []).map((it) => {
           const itemKey = String(it.id);
           const entries = [];
-          for (const { player, ch, itemsObj, gotObj, raidSims } of charEntries) {
+          for (const { player, ch, itemsObj, gotObj, charSims, raidSims } of charEntries) {
             const wish = own(itemsObj, itemKey);
             const gotAt = own(gotObj, itemKey);
+            const wishSpec = Number.isInteger(wish?.spec) && wish.spec > 0 ? wish.spec : null;
             const gains = {};
             let hasPositiveGain = false;
             for (const content of RAID_CONTENTS) {
-              const sim = raidSims[content];
+              const sim =
+                wishSpec !== null && wishSpec !== ch.spec
+                  ? pickRaidSim(charSims, content, wishSpec)
+                  : raidSims[content];
               const simItem = sim ? own(sim.items, itemKey) : undefined;
               if (isPlain(simItem)) {
                 gains[content] = {
@@ -203,7 +202,7 @@ export const createLootOverview = (context) => {
               spec: ch.spec,
               rank: wish ? wish.rank : null,
               note: wish ? wish.note : '',
-              wishSpec: wish?.spec ?? null,
+              wishSpec,
               got: gotAt !== undefined,
               gotAt: gotAt ?? null,
               gains,

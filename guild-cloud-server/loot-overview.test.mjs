@@ -198,3 +198,67 @@ test('GET /loot/overview enforces lootEdit and joins wishlists, sims, ledger and
 
   await loot.close();
 });
+
+test('C3: overview uses wishSpec ST sim when ranked for off-spec and never silently falls back to off-spec', async () => {
+  const collab = await makeCollab();
+  // Rank item 900001 for Alice's Ret off-spec (spec 70), leaving 900002 main-spec (66).
+  const res = {};
+  opCounter += 1;
+  await collab.handle(
+    {
+      method: 'POST',
+      url: '/x',
+      body: {
+        opId: `ov-op-${opCounter}`,
+        ops: [set(['chars', 'halice01', 'items', '900001'], { rank: 2, note: 'Ret OS', spec: 70, at: 1791000000000 })],
+      },
+    },
+    res,
+    ['wishlist', 'palice01', 'ops'],
+    { readBody, json, fail: (r, status, error) => json(r, status, { error }), person: who('alice') },
+  );
+  assert.equal(res.status, 200);
+
+  const lootJournal = {
+    season: { zone: async () => ({ encounters: [{ id: 6001, name: 'First Warden' }] }) },
+    journalIdOf: (c) => (c === 6001 ? 5001 : null),
+    journal: {
+      instance: async () => ({ id: 1320, name: 'Synthetic Vault', encounters: [{ id: 5001, name: 'First Warden' }] }),
+      encounterLoot: async () => ({
+        instance: { id: 1320 },
+        items: [
+          { id: 900001, name: 'Synthetic Idol' },
+          { id: 900002, name: 'Synthetic Breastplate' },
+        ],
+      }),
+      items: async () => ({ items: {}, pending: 0 }),
+    },
+  };
+  const loot = createLoot({ storage: tmp(), collab, pullDesk: () => ({ lootJournal }), now: () => 1792000000000, log: () => {} });
+
+  // Alice has both main-spec (66) and off-spec (70) sims; Bob only has Shadow (258) off-spec sim (main is Holy 257).
+  const sims = {
+    simsOf: async () => ({
+      halice01: {
+        'raid-myth.66.st': { content: 'raid-myth', specId: 66, targets: 'st', simmedAt: 1791800000000, items: { '900001': { gain: 500, pct: 0.5, ilvl: 341 } } },
+        'raid-myth.70.st': { content: 'raid-myth', specId: 70, targets: 'st', simmedAt: 1791800000000, items: { '900001': { gain: 3200, pct: 3.2, ilvl: 341 } } },
+      },
+      hbob0001: {
+        'raid-myth.258.st': { content: 'raid-myth', specId: 258, targets: 'st', simmedAt: 1791900000000, items: { '900001': { gain: 4000, pct: 4.0, ilvl: 341 } } },
+      },
+    }),
+  };
+  const overview = createLootOverview({ ...loot.context, sims, ledger: { rowsOf: async () => [] } });
+  const ok = {};
+  await overview.handle({ method: 'GET' }, ok, [], { json, fail: (r, status, error) => json(r, status, { error }), can: async () => true });
+  assert.equal(ok.status, 200);
+
+  const idol = ok.body.bosses[0].items.find((i) => i.id === 900001);
+  // Only Alice appears (using her wishSpec=70 gain of 3.2%); Bob's unranked Shadow off-spec sim does NOT leak into main-spec overview.
+  assert.equal(idol.entries.length, 1);
+  assert.equal(idol.entries[0].cid, 'halice01');
+  assert.equal(idol.entries[0].wishSpec, 70);
+  assert.equal(idol.entries[0].gains['raid-myth'].pct, 3.2);
+
+  await loot.close();
+});

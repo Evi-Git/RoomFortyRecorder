@@ -367,9 +367,42 @@ describe('Wave 5 Team, Setups chips & Home My loot helpers', () => {
     expect(shown[0].cells[5001].majorCount).toBe(1);
     expect(shown[0].cells[5001].bestPct).toBe(2.0);
     expect(formatAgeShort(1000, 1000 + 3600000 * 72)).toBe('3d');
+
+    // C6: rank 5 ("Do not want") must not advertise a bestPct on the matrix cell.
+    overview.bosses[0].items.push({
+      id: 900003,
+      name: 'Passed Trinket',
+      slot: 'TRINKET',
+      quality: 'EPIC',
+      icon: null,
+      entries: [
+        {
+          pid: 'palice01',
+          playerName: 'Alice',
+          cid: 'halice01',
+          charName: 'Aegispal',
+          class: 'PALADIN',
+          spec: 66,
+          rank: 5,
+          note: '',
+          wishSpec: null,
+          got: false,
+          gotAt: null,
+          gains: {
+            'raid-myth': { gain: 5000, pct: 5.0, ilvl: 341 },
+            'raid-heroic': null,
+          },
+        },
+      ],
+    });
+    const afterPass = buildBossRaiderMatrix(overview, 'raid-myth', true);
+    expect(afterPass[0].cells[5001].bestPct).toBe(1.5);
+    expect(
+      afterPass[0].cells[5001].items.some((i) => i.name === 'Passed Trinket'),
+    ).toBe(false);
   });
 
-  it('deriveMyLoot returns sim ages and top 3 upgrades sorted by pct desc', () => {
+  it('deriveMyLoot returns sim ages and top 3 upgrades sorted by pct desc, without silent off-spec fallback', () => {
     const summary = deriveMyLoot({
       cids: ['halice01'],
       team,
@@ -385,5 +418,19 @@ describe('Wave 5 Team, Setups chips & Home My loot helpers', () => {
       ['Synthetic Idol', 1.5],
       ['Sentinel Helm', 0.9],
     ]);
+
+    // C3: an off-spec ST sim alone must not be silently shown as main-spec upgrades.
+    const offSpecOnly = deriveMyLoot({
+      cids: ['halice01'],
+      team,
+      simsByCid: {
+        halice01: {
+          'raid-myth.70.st': sim({ key: 'raid-myth.70.st', specId: 70 }),
+        },
+      },
+      table,
+      nextDifficultyId: 16,
+    });
+    expect(offSpecOnly.topUpgrades).toEqual([]);
   });
 });
