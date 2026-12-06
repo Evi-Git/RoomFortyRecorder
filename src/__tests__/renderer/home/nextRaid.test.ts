@@ -1,6 +1,8 @@
 import {
+  answersReady,
   cancelledLine,
   countsFor,
+  keptNote,
   myAnswerState,
   pickNextNight,
   whenLabel,
@@ -158,5 +160,24 @@ describe('myAnswerState', () => {
     });
     expect(myAnswerState(open, me, now, 'failed').open).toBe(false);
     expect(myAnswerState(open, me, now, 'ready').open).toBe(true);
+  });
+});
+
+describe('keptNote', () => {
+  it('keeps the note of a stored answer when only the status changes', () => {
+    expect(keptNote({ note: 'back at 9', away: false })).toBe('back at 9');
+  });
+  it('drops the time-away note and handles no answer', () => {
+    expect(keptNote({ note: 'holiday', away: true })).toBe('');
+    expect(keptNote(null)).toBe('');
+  });
+});
+
+describe('answersReady', () => {
+  it('counts mean something only once signups and time away are loaded', () => {
+    expect(answersReady('ready', 'ready')).toBe(true);
+    expect(answersReady('loading', 'ready')).toBe(false);
+    expect(answersReady('failed', 'ready')).toBe(false);
+    expect(answersReady('ready', 'failed')).toBe(false);
   });
 });

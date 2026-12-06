@@ -13,6 +13,7 @@ import {
   statusFor,
   STATUS_LABEL,
   type SignupStatus,
+  zoneOf,
 } from '../../calendar/model';
 import { nightLine } from '../../calendar/format';
 import StatusChip, { STATUS_DOT, STATUS_TONE } from '../../calendar/StatusChip';
@@ -26,9 +27,11 @@ import {
 import { cn } from '../../components/utils';
 import { useRosterDoc } from '../../roster/useRoster';
 import {
+  answersReady,
   cancelledLine,
   COUNT_ORDER,
   countsFor,
+  keptNote,
   LOOK_AHEAD_DAYS,
   myAnswerState,
   pickNextNight,
@@ -55,7 +58,7 @@ const useMinuteClock = (active: boolean) => {
 
 const TITLE = 'Next raid';
 
-const NextRaidCard = ({ active, goTo }: CardProps) => {
+const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
   const team = useRosterDoc(true);
   const me = useCalendarMe(team);
   const config = useCalendarConfig(me.calendarView);
@@ -71,14 +74,32 @@ const NextRaidCard = ({ active, goTo }: CardProps) => {
   const weeks = useSignupsWeeks(next ? [next.week] : []);
   const signups = next ? weeks.byWeek[next.week] : undefined;
 
+  // Signed out at start-up: the documents failed. Load them again once
+  // sign-in connects (the latest reloaders are read from a ref).
+  const reloaders = [team, config, away, signups]
+    .filter((d) => d && d.status === 'failed')
+    .map((d) => d!.reload);
+  const reloadRef = React.useRef(reloaders);
+  React.useEffect(() => {
+    reloadRef.current = reloaders;
+  });
+  React.useEffect(() => {
+    if (signInState === 'connected') reloadRef.current.forEach((r) => r());
+  }, [signInState]);
+
   if (config.status === 'failed' || team.status === 'failed') {
     const failed = config.status === 'failed' ? config : team;
+    const retryAll = () => {
+      [team, config, away].forEach((d) => {
+        if (d.status === 'failed') d.reload();
+      });
+    };
     return (
       <Card id="next-raid" title={TITLE}>
         <CardError
           error={failed.error ?? ''}
           what="Couldn't load the next raid"
-          onRetry={failed.reload}
+          onRetry={retryAll}
         />
       </Card>
     );
@@ -158,14 +179,18 @@ const NextRaidCard = ({ active, goTo }: CardProps) => {
     ? statusFor(next, me.pid, signups?.data, away.data)
     : null;
   const state = myAnswerState(next, me, now, signups?.status ?? 'loading');
-  const tz = config.data.tz;
-  const answer = (status: SignupStatus | null) => {
-    if (!me.pid || !me.discordId) return;
-    sendAnswer(weeks, next, me.pid, status, me.discordId);
-  };
+  const tz = zoneOf(config.data);
   const pending = mine?.status === 'pending';
   const stored =
     mine && mine.status !== 'pending' && !mine.away ? mine.status : null;
+  const answer = (status: SignupStatus | null) => {
+    if (!me.pid || !me.discordId) return;
+    // Already my answer: nothing to send (and nothing to wipe).
+    if (status !== null && status === stored) return;
+    sendAnswer(weeks, next, me.pid, status, me.discordId, keptNote(mine));
+  };
+  const ready = answersReady(signups?.status ?? 'loading', away.status);
+  const loadFailed = signups?.status === 'failed' || away.status === 'failed';
   const refusal = weeks.refusal || config.refusal || null;
 
   return (
@@ -191,6 +216,35 @@ const NextRaidCard = ({ active, goTo }: CardProps) => {
         <p className="m-0 text-[13px] text-foreground">
           Nobody is on the raid team yet.
         </p>
+      ) : !ready ? (
+        loadFailed ? (
+          <div
+            data-testid="next-raid-answers-failed"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]"
+          >
+            <span className="text-error-text">
+              Couldn&apos;t load the team&apos;s answers
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                [signups, away].forEach((d) => {
+                  if (d && d.status === 'failed') d.reload();
+                });
+              }}
+              className={cn(
+                'rounded-sm text-xs text-brand hover:underline',
+                FOCUS,
+              )}
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p className="m-0 text-[13px] text-foreground">
+            Loading the team&apos;s answers…
+          </p>
+        )
       ) : (
         <ul
           aria-label="Team answers"
@@ -237,14 +291,14 @@ const NextRaidCard = ({ active, goTo }: CardProps) => {
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-[13px] text-foreground">My answer</span>
-            {mine && (
+            {mine && ready && (
               <StatusChip
                 status={mine.status}
                 suffix={mine.away ? 'away' : undefined}
                 title={mine.note || undefined}
               />
             )}
-            {pending && state.open && (
+            {pending && ready && state.open && (
               <span className="text-[13px] font-semibold text-brand">
                 You haven&apos;t answered
               </span>

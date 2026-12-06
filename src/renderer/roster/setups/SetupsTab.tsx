@@ -60,6 +60,7 @@ import {
   benchMessage,
   benchOps,
   setupNights,
+  signupsLoaded,
   summarize,
   summaryLine,
 } from './signups';
@@ -314,8 +315,11 @@ const SetupsTab = () => {
   ).filter((b) => !Object.hasOwn(data.bosses ?? {}, String(b.encounterId)));
 
   // Signups for this week's nights at this difficulty (hidden until loaded).
-  const signupsReady =
-    calendarView && calendar.status === 'ready' && signups.status === 'ready';
+  const signupsReady = signupsLoaded(calendarView, {
+    calendar: calendar.status,
+    signups: signups.status,
+    away: awayDoc.status,
+  });
   const nights = signupsReady
     ? setupNights(calendar.data, week, difficulty)
     : [];
