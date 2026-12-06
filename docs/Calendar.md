@@ -16,6 +16,7 @@ attendance. There is no Discord integration yet.
   for yourself and add your own time away.
 - `calendarEdit` (needs `calendarView`): the schedule, one-off and cancelled
   nights, answering for anyone (also after a night started), attendance marks.
+- Both count only together with `rosterView` (the calendar shows roster cards).
 - Both are new at capability level 4. A saved `permissions.json` gets
   `calendarView` on ranks with `rosterView` and `calendarEdit` on ranks with
   `rosterEdit`; ranks derived from `.env` follow the same rule.
@@ -47,6 +48,11 @@ A schedule's `days`, times and difficulty never change in place (only
 `until` and `title` do): the app changes a schedule by setting `until` to the
 day before and adding a new one `from` that day (`changeSchedule`), so nights
 already past keep their time and their answers.
+
+Caps: at most 20 **running** schedules (no `until`, or `until` today or
+later; ended ones are history and don't count), 200 kept in all. One-off
+nights (200), cancelled nights (500) and nights with marks (500) count
+entries from the last year and later.
 
 ### Nights (derived, never stored)
 
@@ -85,7 +91,11 @@ scheduleId, cancelled }`.
 
 A player is **Absent** on every night whose `date` is inside the range,
 including nights added later, unless they answered that night themselves
-(`statusFor`). Raiders add and remove their own; officers anyone's.
+(`statusFor`). Officers add, change and remove anyone's. Raiders manage their
+own, without rewriting the past: new time away starts today (guild date) or
+later; time away that has started can't be removed, only ended early (same
+`from`, `to` no earlier than yesterday); at most 20 upcoming entries each.
+500 entries ending within the last year are kept for the guild.
 
 ## Attendance: `GET /api/guild/:guild/attendance?from=<ms>&to=<ms>`
 
