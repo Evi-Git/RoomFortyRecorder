@@ -386,14 +386,16 @@ export const createAttendance = ({
   };
 
   const writeNow = () => {
-    if (!dirty) return saveQueue;
-    dirty = false;
-    const snapshot = { v: 1, pulls: Object.fromEntries(index) };
     saveQueue = saveQueue
       .catch(() => {})
       .then(async () => {
+        if (!dirty) return true;
+        await ready();
+        dirty = false;
+        const snapshot = { v: 1, pulls: Object.fromEntries(index) };
         await fsp.mkdir(path.dirname(indexFile), { recursive: true });
         await writeJsonSafe(indexFile, snapshot, { backup: false });
+        return true;
       })
       .catch((error) => {
         dirty = true;

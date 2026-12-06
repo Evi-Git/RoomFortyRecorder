@@ -796,9 +796,15 @@ test('participation index persists across restarts without re-reading reports, a
       now: () => nowMs,
       log: () => {},
     });
+    // onReport + flush before ready()/report() must merge with, not wipe, the disk cache.
+    restarted.onReport(
+      { id: 'p-cached-2', encounterId: 3182, encounterName: "Belo'ren", difficultyId: 16, startedAt: monStart + 25 * MINUTE, duration: 140, result: 'wipe', reset: false, source: 'app' },
+      { roster: [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }] },
+    );
+    await restarted.flush();
     const second = await restarted.report(monStart - HOUR, monStart + 2 * HOUR);
     assert.equal(second.nights.length, 1);
-    assert.equal(second.nights[0].players[P_ALICE].pulls, 1);
+    assert.equal(second.nights[0].players[P_ALICE].pulls, 2);
     await restarted.close();
 
     // Corrupt index file + restored report file -> rebuilds cleanly without throwing.
