@@ -3,7 +3,13 @@
 // unit tested (src/__tests__/renderer/calendar/month.test.ts).
 //
 // Weeks start on Sunday (monthGrid in logs/nightCalendar.ts).
-import { addDays, CalendarDay, monthGrid } from '../../logs/nightCalendar';
+import {
+  addDays,
+  CalendarDay,
+  dateKey,
+  monthGrid,
+  parseKey,
+} from '../../logs/nightCalendar';
 import type { RosterPlayer } from '../../roster/model';
 import { ROLES } from '../../roster/model';
 import {
@@ -16,7 +22,6 @@ import {
   SignupsData,
   SIGNUP_STATUSES,
   statusFor,
-  zonedToUtc,
   answerOpen,
   CollabOp,
   setAnswer,
@@ -43,23 +48,40 @@ export type MonthView = {
   toMs: number;
 };
 
-/** The grid of the month holding `monthKey`, and the time range it covers in the guild's zone. */
-export const monthView = (monthKey: string, tz: string): MonthView => {
+/** The viewer's date (yyyy-mm-dd) at `ms`: the clock the night's time shows. */
+export const localDateOf = (ms: number): string => dateKey(new Date(ms));
+/** The start of the viewer's day `date`. */
+export const localMidnight = (date: string): number => {
+  const d = parseKey(date);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+
+/**
+ * The grid of the month holding `monthKey`, and the time range it covers on
+ * the viewer's clock (nights sit in the cell of their local start date).
+ */
+export const monthView = (
+  monthKey: string,
+  startOfDay: (date: string) => number = localMidnight,
+): MonthView => {
   const weeks = monthGrid(monthKey);
   const first = weeks[0][0].date;
   const last = weeks[weeks.length - 1][6].date;
   return {
     weeks,
-    fromMs: zonedToUtc(first, '00:00', tz),
-    toMs: zonedToUtc(addDays(last, 1), '00:00', tz),
+    fromMs: startOfDay(first),
+    toMs: startOfDay(addDays(last, 1)),
   };
 };
 
-/** Nights grouped by their guild date. */
-export const nightsByDate = (nights: Night[]): Record<string, Night[]> => {
+/** Nights grouped by the viewer's date of their start. */
+export const nightsByDate = (
+  nights: Night[],
+  dateOf: (ms: number) => string = localDateOf,
+): Record<string, Night[]> => {
   const out: Record<string, Night[]> = {};
   nights.forEach((n) => {
-    (out[n.date] ??= []).push(n);
+    (out[dateOf(n.startAt)] ??= []).push(n);
   });
   return out;
 };
@@ -72,8 +94,30 @@ export const weeksFit = (nights: readonly Pick<Night, 'week'>[]): boolean =>
   weeksOf(nights).length <= WEEK_SLOTS;
 
 /** Nights in the shown month only (not the days of the neighbouring months). */
-export const nightsInMonth = (nights: Night[], monthKey: string): Night[] =>
-  nights.filter((n) => n.date.startsWith(monthKey.slice(0, 7)));
+export const nightsInMonth = (
+  nights: Night[],
+  monthKey: string,
+  dateOf: (ms: number) => string = localDateOf,
+): Night[] =>
+  nights.filter((n) => dateOf(n.startAt).startsWith(monthKey.slice(0, 7)));
+
+/** Why a week's answers can't be sent yet ('' when its document is ready). */
+export const signupsReason = (status: string | undefined): string => {
+  if (status === 'ready') return '';
+  if (status === 'loading') return 'Loading signups…';
+  return "Couldn't load this week's signups.";
+};
+
+/** Why a night can't be picked for a bulk signup ('' when it can). */
+export const pickReason = (
+  night: Night,
+  now: number,
+  status: string | undefined,
+): string => {
+  if (night.cancelled) return 'Cancelled';
+  if (now >= night.startAt) return 'Already started';
+  return signupsReason(status);
+};
 
 /**
  * The night to show first: the next one that has not ended (cancelled ones

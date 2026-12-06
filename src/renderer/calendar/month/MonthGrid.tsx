@@ -30,7 +30,8 @@ type Props = {
   selectedId: string | null;
   /** Ids picked for a bulk signup; null when not in bulk mode. */
   picked: readonly string[] | null;
-  isPickable: (night: Night) => boolean;
+  /** Why a night can't be picked in bulk mode ('' when it can). */
+  pickReason: (night: Night) => string;
   info: (night: Night) => NightInfo;
   onSelect: (night: Night) => void;
   onMonth: (delta: -1 | 0 | 1) => void;
@@ -62,7 +63,7 @@ const NightBlock = ({
   now,
   selected,
   picked,
-  pickable,
+  unpickable,
   info,
   onSelect,
 }: {
@@ -71,7 +72,8 @@ const NightBlock = ({
   now: number;
   selected: boolean;
   picked: boolean | null;
-  pickable: boolean;
+  /** Reason it can't be picked in bulk mode. */
+  unpickable: string;
   info: NightInfo;
   onSelect: () => void;
 }) => {
@@ -79,13 +81,14 @@ const NightBlock = ({
   const bulk = picked !== null;
   const label = `${nightLine(night, tz)}${night.cancelled ? ', cancelled' : ''}${
     info.mine ? `, my answer ${info.mine.status}` : ''
-  }`;
+  }${bulk && unpickable ? `, can't pick: ${unpickable}` : ''}`;
   return (
     <button
       type="button"
       aria-label={label}
       aria-pressed={bulk ? picked : selected}
-      disabled={bulk && !pickable}
+      disabled={bulk && !!unpickable}
+      title={bulk && unpickable ? unpickable : undefined}
       data-night={night.id}
       onClick={onSelect}
       className={cn(
@@ -97,7 +100,7 @@ const NightBlock = ({
         bulk && picked && 'border-brand bg-panel-raised',
         (past || night.cancelled) && 'opacity-60',
         bulk &&
-          !pickable &&
+          !!unpickable &&
           'cursor-not-allowed opacity-40 hover:bg-panel-deep',
       )}
     >
@@ -145,7 +148,7 @@ const MonthGrid = ({
   now,
   selectedId,
   picked,
-  isPickable,
+  pickReason,
   info,
   onSelect,
   onMonth,
@@ -181,24 +184,19 @@ const MonthGrid = ({
       {actions && <div className="ml-auto">{actions}</div>}
     </div>
     <div
-      role="grid"
+      role="group"
       aria-label={`Raid nights, ${monthName(monthKey)}`}
       className="overflow-hidden rounded-md border border-panel-line bg-panel"
     >
-      <div role="row" className="grid grid-cols-7 border-b border-panel-line">
+      <div className="grid grid-cols-7 border-b border-panel-line" aria-hidden>
         {WEEKDAYS.map((d) => (
-          <div
-            key={d}
-            role="columnheader"
-            className="px-2 py-1 text-xs text-foreground"
-          >
+          <div key={d} className="px-2 py-1 text-xs text-foreground">
             {d}
           </div>
         ))}
       </div>
       {weeks.map((week) => (
         <div
-          role="row"
           key={week[0].date}
           className="grid grid-cols-7 border-b border-panel-line last:border-b-0"
         >
@@ -207,7 +205,7 @@ const MonthGrid = ({
             const isToday = day.date === today;
             return (
               <div
-                role="gridcell"
+                role="group"
                 key={day.date}
                 aria-label={day.date}
                 className={cn(
@@ -237,7 +235,7 @@ const MonthGrid = ({
                     now={now}
                     selected={night.id === selectedId}
                     picked={picked ? picked.includes(night.id) : null}
-                    pickable={isPickable(night)}
+                    unpickable={pickReason(night)}
                     info={info(night)}
                     onSelect={() => onSelect(night)}
                   />

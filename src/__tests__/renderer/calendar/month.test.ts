@@ -14,6 +14,8 @@ import {
   myAnswerAccess,
   nightsByDate,
   nightsInMonth,
+  pickReason,
+  signupsReason,
   peopleFor,
   pruneSelection,
   sortedPlayers,
@@ -79,8 +81,14 @@ const players = {
   },
 };
 
+// A viewer in Paris (UTC+1 in December): the guild's 8 PM ET Monday is 2 AM Tuesday.
+const parisDate = (ms: number) =>
+  new Date(ms + 3600000).toISOString().slice(0, 10);
+const parisMidnight = (date: string) =>
+  Date.parse(`${date}T00:00:00Z`) - 3600000;
+
 const dec = () => {
-  const v = monthView('2026-12-01', config.tz);
+  const v = monthView('2026-12-01', parisMidnight);
   return { v, nights: nightsBetween(config, v.fromMs, v.toMs) };
 };
 
@@ -95,12 +103,23 @@ describe('month grid', () => {
     expect(v.weeks).toHaveLength(5);
     expect(nights[0].date).toBe('2026-11-30');
     expect(nights[nights.length - 1].date).toBe('2026-12-30');
-    expect(nightsInMonth(nights, '2026-12-01')[0].date).toBe('2026-12-01');
+    expect(nightsInMonth(nights, '2026-12-01', parisDate)[0].date).toBe(
+      '2026-11-30',
+    );
+    // Monday Nov 30 (guild) is Tuesday Dec 1 in Paris: in December.
+    expect(
+      nightsInMonth(nights, '2026-12-01', parisDate).some(
+        (n) => n.date === '2026-11-30',
+      ),
+    ).toBe(true);
   });
   it('groups nights by date and finds their weeks', () => {
     const { nights } = dec();
-    const by = nightsByDate(nights);
+    const by = nightsByDate(nights, parisDate);
+    // Monday 8 PM ET is Tuesday 2 AM in Paris: the cell is the viewer's day.
     expect(by['2026-12-01']).toHaveLength(1);
+    expect(by['2026-12-07']).toBeUndefined();
+    expect(by['2026-12-08'][0].date).toBe('2026-12-07');
     expect(by['2026-12-04']).toBeUndefined();
     // Monday Nov 30 belongs to the week of Tuesday Nov 24.
     expect(weeksOf(nights)[0]).toBe('2026-11-24');
@@ -351,5 +370,30 @@ describe('time away', () => {
     expect(
       awayRows(away, players, { pid: null, calendarEdit: false }, '2026-12-05'),
     ).toEqual([]);
+  });
+});
+
+describe('signups readiness', () => {
+  const night = nightsBetween(
+    config,
+    Date.parse('2026-12-08T00:00:00Z'),
+    Date.parse('2026-12-09T12:00:00Z'),
+  )[0];
+  it('says why a week cannot be answered yet', () => {
+    expect(signupsReason('ready')).toBe('');
+    expect(signupsReason('loading')).toMatch(/Loading/);
+    expect(signupsReason('failed')).toMatch(/Couldn't load/);
+    expect(signupsReason(undefined)).toMatch(/Couldn't load/);
+  });
+  it('explains why a night cannot be picked', () => {
+    const before = night.startAt - 1000;
+    expect(pickReason(night, before, 'ready')).toBe('');
+    expect(pickReason(night, before, 'loading')).toMatch(/Loading/);
+    expect(pickReason(night, night.startAt + 1, 'ready')).toBe(
+      'Already started',
+    );
+    expect(pickReason({ ...night, cancelled: true }, before, 'ready')).toBe(
+      'Cancelled',
+    );
   });
 });
