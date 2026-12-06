@@ -217,6 +217,11 @@ describe('benchOps', () => {
     },
   };
   const plan = benchOps(setup, ['a', 'e', 'zz']);
+  it('leaves switched-off bosses alone', () => {
+    expect(plan.ops.some((o) => 'path' in o && o.path.includes('3'))).toBe(
+      false,
+    );
+  });
   it('seats out (an empty seat is removed), keeps a character choice, skips what is already out', () => {
     expect(plan.ops).toEqual([
       { op: 'del', path: ['seats', '1', 'a'] },
@@ -225,12 +230,11 @@ describe('benchOps', () => {
         path: ['seats', '1', 'e'],
         value: { in: false, char: 'c1', lock: null },
       },
-      { op: 'del', path: ['seats', '3', 'a'] },
     ]);
   });
   it('counts players and bosses it changed', () => {
     expect(plan.players).toBe(2);
-    expect(plan.bosses).toBe(2);
+    expect(plan.bosses).toBe(1);
   });
   it('leaves seats pinned in, and says how many', () => {
     expect(plan.locked).toBe(1);
@@ -253,7 +257,7 @@ describe('benchOps', () => {
   });
   it('words the result', () => {
     expect(benchMessage(plan)).toEqual({
-      title: 'Benched 2 players on 2 bosses',
+      title: 'Benched 2 players on 1 boss',
       note: '1 player pinned in stays seated (1 seat skipped).',
     });
     expect(

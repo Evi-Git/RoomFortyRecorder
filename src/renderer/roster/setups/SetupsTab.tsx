@@ -381,7 +381,7 @@ const SetupsTab = () => {
             title={
               benchPids.length === 0
                 ? 'Nobody is Absent on every raid night this week'
-                : `Seats everyone who is Absent on all ${nights.length} raid ${nights.length === 1 ? 'night' : 'nights'} ${weekWords} (answered or on time away) out on every boss. Pinned-in seats stay. Nobody is put back in when they change their answer. Undo brings them back.`
+                : `Seats everyone who is Absent on all ${nights.length} raid ${nights.length === 1 ? 'night' : 'nights'} ${weekWords} (answered or on time away) out on every boss that is on (switched-off bosses are left alone). Pinned-in seats stay. Nobody is put back in when they change their answer. Undo brings them back.`
             }
             onClick={benchAbsent}
           >
