@@ -4913,3 +4913,25 @@ scenes.push(
     },
   },
 );
+
+// --- wave 4 fixes: w1 ---
+scenes.push({
+  name: 'cal-month-fix-raider-away',
+  shows: 'A raider with time away that has started: "End early" instead of Remove; the add form starts at today',
+  viewport: CAL_TALL,
+  init: { answers: calRaider() },
+  steps: async (t) => {
+    const { now } = await seedCalendarTab(t);
+    await seedAway(t, [
+      {
+        op: 'set',
+        path: ['away', AWAY_SEED_ID],
+        value: { pid: rosterPid(5), from: guildDate(now - 86400000), to: guildDate(now + 9 * 86400000), note: 'Family trip', by: HARNESS_DISCORD_ID },
+      },
+    ]);
+    await openCalendar(t, 'calendar');
+    await t.page.getByRole('button', { name: /^End time away early/ }).waitFor();
+    if (await t.page.getByRole('button', { name: /^Remove time away/ }).count()) throw new Error('raider can remove a started entry');
+    await t.settle(500);
+  },
+});

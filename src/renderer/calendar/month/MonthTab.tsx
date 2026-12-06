@@ -16,6 +16,7 @@ import { useCalendarContext } from '../context';
 import {
   addAway,
   newCalendarId,
+  nightById,
   nightsBetween,
   removeAway,
   SignupStatus,
@@ -30,13 +31,16 @@ import MonthGrid, { NightInfo } from './MonthGrid';
 import NightDetail from './NightDetail';
 import {
   awayRows,
-  bulkEligible,
   bulkOps,
   countStatuses,
   defaultNightId,
   eligibleIds,
+  endAwayOps,
   monthKeyOf,
+  localDateOf,
   monthView,
+  pickReason,
+  signupsReason,
   myAnswerAccess,
   nightsByDate,
   nightsInMonth,
@@ -53,7 +57,9 @@ const MonthTab = () => {
     useCalendarContext();
   const goTo = useGoTo();
   const tz = zoneOf(config.data);
+  // The guild's date matches time away; the grid uses the viewer's own date.
   const today = zonedDate(now, tz);
+  const localToday = localDateOf(now);
 
   const [monthKey, setMonth] = React.useState(() => {
     const saved = session.getString(PREF.calendarMonth, '');
@@ -72,7 +78,7 @@ const MonthTab = () => {
   const [bulkPid, setBulkPid] = React.useState<string | null>(null);
   const [bulkMessage, setBulkMessage] = React.useState('');
 
-  const view = monthView(monthKey, tz);
+  const view = monthView(monthKey);
   const nights = nightsBetween(config.data, view.fromMs, view.toMs);
   const byDate = nightsByDate(nights);
   const weeks = useSignupsWeeks(weeksOf(nights));
@@ -82,7 +88,12 @@ const MonthTab = () => {
   const [seenTarget, setSeenTarget] = React.useState<string | null>(null);
   if (nightTarget && nightTarget !== seenTarget && config.status === 'ready') {
     setSeenTarget(nightTarget);
-    setMonth(monthKeyOf(nightTarget.slice(0, 10)));
+    const target = nightById(config.data, nightTarget);
+    setMonth(
+      monthKeyOf(
+        target ? localDateOf(target.startAt) : nightTarget.slice(0, 10),
+      ),
+    );
     setSelected(nightTarget);
     setBulk(false);
   }
@@ -91,6 +102,9 @@ const MonthTab = () => {
   }, [nightTarget, config.status, takeNightTarget]);
 
   const inMonth = nightsInMonth(nights, monthKey);
+  const statusOf = (night: Night) => weeks.byWeek[night.week]?.status;
+  const reasonOf = (night: Night) => signupsReason(statusOf(night));
+  const pickable = (night: Night) => !pickReason(night, now, statusOf(night));
   const selectedNight: Night | null =
     nights.find((n) => n.id === selected) ??
     nights.find((n) => n.id === defaultNightId(inMonth, now)) ??
@@ -152,6 +166,12 @@ const MonthTab = () => {
     sendAnswer(weeks, night, pid, status, me.discordId, note);
   };
 
+  const detailAccess = (night: Night) => {
+    const access = myAnswerAccess(night, now, me);
+    const locked = reasonOf(night);
+    return locked && access.ok ? { ok: false, reason: locked } : access;
+  };
+
   const cardList = sortedPlayers(players).map(([pid, p]) => ({
     pid,
     name: p.name,
@@ -159,7 +179,7 @@ const MonthTab = () => {
   const mineList = cardList.filter((p) => p.pid === me.pid);
 
   // ---- bulk signup
-  const validPicked = pruneSelection(picked, nights, now);
+  const validPicked = pruneSelection(picked, nights.filter(pickable), now);
   const pickedNights = nights.filter((n) => validPicked.includes(n.id));
   let bulkTarget: string | null = me.pid;
   if (me.calendarEdit) {
@@ -201,7 +221,7 @@ const MonthTab = () => {
   };
   const clickNight = (night: Night) => {
     if (bulk) {
-      if (bulkEligible(night, now)) {
+      if (pickable(night)) {
         setPicked(toggleSelected(validPicked, night.id));
         setBulkMessage('');
       }
@@ -222,6 +242,17 @@ const MonthTab = () => {
 
   return (
     <div className="flex flex-col gap-y-4">
+      {weeks.refusal && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-md border border-error-border bg-panel px-3 py-2 text-sm"
+        >
+          <span className="text-error-text">{weeks.refusal}</span>
+          <Button variant="ghost" size="xs" onClick={weeks.clearRefusal}>
+            Dismiss
+          </Button>
+        </div>
+      )}
       {!me.pid && (
         <div
           role="note"
@@ -242,16 +273,18 @@ const MonthTab = () => {
             weeks={view.weeks}
             byDate={byDate}
             tz={tz}
-            today={today}
+            today={localToday}
             now={now}
             selectedId={selectedNight?.id ?? null}
             picked={bulk ? validPicked : null}
-            isPickable={(n) => bulkEligible(n, now)}
+            pickReason={(n) => pickReason(n, now, statusOf(n))}
             info={info}
             onSelect={clickNight}
             onMonth={(delta) =>
               setMonth(
-                delta === 0 ? monthKeyOf(today) : addMonths(monthKey, delta),
+                delta === 0
+                  ? monthKeyOf(localToday)
+                  : addMonths(monthKey, delta),
               )
             }
             actions={
@@ -275,7 +308,7 @@ const MonthTab = () => {
           {bulk ? (
             <BulkPanel
               count={validPicked.length}
-              monthCount={eligibleIds(inMonth, now).length}
+              monthCount={eligibleIds(inMonth.filter(pickable), now).length}
               status={bulkStatus}
               note={bulkNote}
               players={cardList}
@@ -287,7 +320,9 @@ const MonthTab = () => {
               onStatus={setBulkStatus}
               onNote={setBulkNote}
               onPid={setBulkPid}
-              onAllMonth={() => setPicked(eligibleIds(inMonth, now))}
+              onAllMonth={() =>
+                setPicked(eligibleIds(inMonth.filter(pickable), now))
+              }
               onNone={() => setPicked([])}
               onApply={applyBulk}
               onDone={() => setBulk(false)}
@@ -303,10 +338,10 @@ const MonthTab = () => {
                 away.data,
               )}
               myPid={me.pid}
-              access={myAnswerAccess(selectedNight, now, me)}
+              access={detailAccess(selectedNight)}
               canEditAll={me.calendarEdit}
               cancelNote={config.data.cancelled[selectedNight.id]?.note ?? ''}
-              canSend={canSend}
+              canSend={canSend && !reasonOf(selectedNight)}
               onAnswer={(pid, status, note) =>
                 answer(selectedNight, pid, status, note)
               }
@@ -340,6 +375,8 @@ const MonthTab = () => {
           );
         }}
         onRemove={(id) => away.send(removeAway(id))}
+        onEnd={(row) => away.send(endAwayOps(row, today))}
+        upcomingMine={rows.filter((r) => r.mine).length}
       />
     </div>
   );
