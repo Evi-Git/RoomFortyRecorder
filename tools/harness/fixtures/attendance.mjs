@@ -112,7 +112,8 @@ export function attendanceFixture(nights, opts = {}) {
     if (startAt < now) {
       const players = {};
       for (let i = 0; i < 20; i += 1) {
-        players[pid(i)] = i < 6 ? { result: 'attended', pulls: 7, status: 'pending', marked: false } : { result: 'pending', pulls: 0, status: 'pending', marked: false };
+        // Only the people in a pull are listed on an unscheduled night.
+        if (i < 6) players[pid(i)] = { result: 'attended', pulls: 7, status: 'pending', marked: false };
       }
       report.push({
         nightId: null,

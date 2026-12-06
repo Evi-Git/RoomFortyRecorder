@@ -140,11 +140,12 @@ const Cell = ({ night, row, player, mayMark, onMark }: CellProps) => {
       muted={night.nightId === null && player.result !== 'attended'}
     />
   ) : (
+    // An unscheduled night lists only who was in a pull: the rest stay blank.
     <span
       aria-hidden="true"
       className="inline-flex h-7 w-7 items-center justify-center text-foreground opacity-40"
     >
-      –
+      {night.nightId === null ? '' : '–'}
     </span>
   );
   if (!mayMark) {
