@@ -27,6 +27,16 @@ import {
   type RosterData,
   type SetupData,
 } from '../model';
+import {
+  DIFFICULTY_CONTENT,
+  type LootTable,
+  type SimRecord,
+} from '../../loot/model';
+import {
+  bossTotalSimGain,
+  buildLootTableIndex,
+  seatBossSimGain,
+} from './simGain';
 import type { Badge } from './signups';
 import {
   activePlayerIds,
@@ -63,6 +73,9 @@ export type GridProps = {
   openPlan: (enc: string) => void;
   /** Player id -> the week's nights they are not Present on; null = no calendar access. */
   badges?: Map<string, Badge[]> | null;
+  /** Wave 5 (lootEdit only): sims and loot table for display-only sim gain chips. */
+  lootSims?: Record<string, Record<string, SimRecord>> | null;
+  lootTable?: LootTable | null;
 };
 
 type MenuState = { pid: string; enc: string; left: number; top: number };
@@ -255,9 +268,15 @@ const SetupGrid = ({
   send,
   openPlan,
   badges = null,
+  lootSims = null,
+  lootTable = null,
 }: GridProps) => {
   const bosses = bossIds(setup);
   const targets = targetsFor(difficultyId);
+  const lootTableIndex = React.useMemo(
+    () => buildLootTableIndex(lootTable),
+    [lootTable],
+  );
   const pids = activePlayerIds(team);
   const groups = ROLES.map((role) => ({
     role,
@@ -634,6 +653,25 @@ const SetupGrid = ({
                             ? `in${char ? ` as ${char.name}` : ''}`
                             : 'out'
                         }${seat.lock ? `, pinned ${seat.lock}` : ''}${boss.off ? ', boss is off this week' : ''}`;
+                        const seatGain =
+                          lootSims && char
+                            ? seatBossSimGain(
+                                lootSims,
+                                cid,
+                                char.spec,
+                                difficultyId,
+                                enc,
+                                lootTableIndex,
+                              )
+                            : null;
+                        const gainTip =
+                          seatGain && seatGain.items.length > 0
+                            ? seatGain.items
+                                .map(
+                                  (it) => `${it.name}: +${it.pct.toFixed(2)}%`,
+                                )
+                                .join('\n')
+                            : null;
                         const face = (
                           <span
                             className={cn(
@@ -659,6 +697,23 @@ const SetupGrid = ({
                               </span>
                             )}
                             {seat.lock && <Lock size={12} aria-hidden="true" />}
+                            {seatGain && seatGain.totalPct > 0 && gainTip && (
+                              <Tooltip
+                                content={gainTip}
+                                className="whitespace-pre-line"
+                              >
+                                <span
+                                  className={cn(
+                                    'font-mono text-[10px] font-medium tabular-nums',
+                                    seat.in
+                                      ? 'text-foreground-lighter'
+                                      : 'text-brand',
+                                  )}
+                                >
+                                  +{seatGain.totalPct.toFixed(1)}%
+                                </span>
+                              </Tooltip>
+                            )}
                           </span>
                         );
                         return (
@@ -773,6 +828,42 @@ const SetupGrid = ({
               ))}
               <td className="bg-panel-deep" />
             </tr>
+            {lootSims && DIFFICULTY_CONTENT[difficultyId] && (
+              <tr>
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 bg-panel-deep px-3 py-1.5 text-left text-xs font-normal text-foreground"
+                >
+                  Sim gain (seated)
+                </th>
+                {bosses.map((enc) => {
+                  const total = setup.bosses[enc].off
+                    ? 0
+                    : bossTotalSimGain(
+                        setup,
+                        team,
+                        enc,
+                        difficultyId,
+                        lootSims,
+                        lootTableIndex,
+                      );
+                  return (
+                    <td
+                      key={enc}
+                      className="bg-panel-deep px-2 py-1.5 font-mono text-xs tabular-nums text-brand"
+                      data-testid={`boss-sim-${enc}`}
+                    >
+                      {setup.bosses[enc].off
+                        ? ''
+                        : total > 0
+                          ? `+${total.toFixed(1)}%`
+                          : '–'}
+                    </td>
+                  );
+                })}
+                <td className="bg-panel-deep" />
+              </tr>
+            )}
           </tfoot>
         </table>
       </div>
