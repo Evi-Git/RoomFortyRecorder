@@ -557,7 +557,7 @@ const MyWishlistTab = () => {
               </span>
             )}
           </div>
-          {confirmDeleteSimKey === activeSim.key ? (
+          {confirmDeleteSimKey === `${activeCid}:${activeSim.key}` ? (
             <div className="inline-flex items-center gap-1.5">
               <span className="text-foreground">Remove?</span>
               <Button
@@ -583,7 +583,9 @@ const MyWishlistTab = () => {
               variant="ghost"
               size="xs"
               disabled={deletingSim}
-              onClick={() => setConfirmDeleteSimKey(activeSim.key)}
+              onClick={() =>
+                setConfirmDeleteSimKey(`${activeCid}:${activeSim.key}`)
+              }
               className="gap-1 text-foreground hover:text-error-text"
             >
               <Trash2 size={12} />
@@ -602,19 +604,9 @@ const MyWishlistTab = () => {
         <ErrorState
           error={wishlist.error ?? 'Could not load your wishlist'}
           what="Wishlist"
+          onRetry={wishlist.reload}
           compact
         />
-      )}
-      {wishlist.refusal && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-2 rounded-md border border-error-border bg-panel-deep px-3 py-2 text-xs text-error-text"
-        >
-          <span>{wishlist.refusal}</span>
-          <Button variant="ghost" size="xs" onClick={wishlist.clearRefusal}>
-            Dismiss
-          </Button>
-        </div>
       )}
 
       {/* Import box */}

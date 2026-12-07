@@ -41,7 +41,7 @@ const SHORT_RANK: Record<WishRank, string> = {
   2: 'Major',
   3: 'Side',
   4: 'Catalyst',
-  5: 'Pass',
+  5: 'DNW',
 };
 
 const colorForClass = (cls: string): string | undefined =>

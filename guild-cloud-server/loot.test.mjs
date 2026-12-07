@@ -374,7 +374,7 @@ test('loot table: the season in Loot settings decides the raids, and the GET rou
   assert.deepEqual(res.body.raids.map((x) => x.id), [1320, 1317, 4242]);
   assert.deepEqual(res.body.raids[2].bosses, [], 'a raid the journal does not know');
   assert.equal(res.body.raids[0].bosses[0].encounterId, null, 'no zone: no combat id');
-  // Unknown sub-route; implemented /sims answers 200; remaining stubs answer 501.
+  // Unknown sub-route answers 404; /sims and /overview are implemented (overview requires lootEdit).
   const r404 = {};
   await loot.handle({ method: 'GET' }, r404, ['nope'], { json, fail: (x, status, error) => json(x, status, { error }) });
   assert.equal(r404.status, 404);
@@ -386,9 +386,22 @@ test('loot table: the season in Loot settings decides the raids, and the GET rou
     can: async () => true,
   });
   assert.equal(rSims.status, 200);
-  const r501 = {};
-  await loot.handle({ method: 'GET' }, r501, ['overview'], { json, fail: (x, status, error) => json(x, status, { error }) });
-  assert.equal(r501.status, 501);
+  const rOverviewDenied = {};
+  await loot.handle({ method: 'GET' }, rOverviewDenied, ['overview'], {
+    json,
+    fail: (x, status, error) => json(x, status, { error }),
+    person: who('raider'),
+    can: async () => false,
+  });
+  assert.equal(rOverviewDenied.status, 403);
+  const rOverview = {};
+  await loot.handle({ method: 'GET' }, rOverview, ['overview'], {
+    json,
+    fail: (x, status, error) => json(x, status, { error }),
+    person: who('officer'),
+    can: async () => true,
+  });
+  assert.equal(rOverview.status, 200);
   await loot.close();
 });
 

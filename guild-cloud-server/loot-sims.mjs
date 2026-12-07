@@ -499,10 +499,10 @@ const raidbotsContent = (rawDifficulty) => {
 const raidbotsTrackLabel = (rawDifficulty, boostLabel) => {
   const s = String(rawDifficulty || '').toLowerCase();
   let base = null;
-  if (/-myth(ic)?$/.test(s)) base = 'Myth';
+  if (/^(?:dungeon-mythic|mplus|mythic[_-]?plus)/.test(s)) base = 'M+';
+  else if (/-myth(ic)?$/.test(s)) base = 'Myth';
   else if (/-heroic$/.test(s)) base = 'Hero';
   else if (s.includes('great-vault')) base = 'Vault';
-  else if (/^(?:dungeon-mythic|mplus|mythic[_-]?plus)/.test(s)) base = 'M+';
   const boost = typeof boostLabel === 'string' && boostLabel.trim() ? boostLabel.trim() : null;
   if (boost && base) return `${boost} (${base})`;
   return boost || base || null;

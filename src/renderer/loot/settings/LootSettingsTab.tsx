@@ -413,7 +413,7 @@ const LootSettingsTab = () => {
               disabled={editingSeasonId !== null}
               onChange={(e) => setSeasonId(e.target.value)}
               placeholder="smid2"
-              className={`${settingsFieldClass} border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground disabled:opacity-60 sm:col-span-2`}
+              className={`${settingsFieldClass} border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground disabled:text-foreground sm:col-span-2`}
             />
             <input
               aria-label="Season label"
@@ -437,9 +437,9 @@ const LootSettingsTab = () => {
               value={seasonRaids}
               onChange={(e) => setSeasonRaids(e.target.value)}
               placeholder="1320, 1317, 1324"
-              className={`${settingsFieldClass} border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground sm:col-span-3`}
+              className={`${settingsFieldClass} border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground sm:col-span-4`}
             />
-            <div className="flex items-center gap-1.5 sm:col-span-1">
+            <div className="col-span-full flex items-center gap-1.5">
               <Button type="submit" size="sm" className="h-9">
                 Save
               </Button>
