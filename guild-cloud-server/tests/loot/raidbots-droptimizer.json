@@ -1,0 +1,144 @@
+{
+  "timestamp": 1790000000,
+  "simbot": {
+    "simId": "SynthRbReport000001",
+    "simType": "droptimizer",
+    "player": "Aegispal",
+    "date": 1790000000123,
+    "stage": 2,
+    "meta": {
+      "rawFormData": {
+        "type": "droptimizer",
+        "armory": { "region": "us", "realm": "", "name": "" },
+        "droptimizer": {
+          "instance": -102,
+          "difficulty": "raid-voidforged-myth",
+          "specId": 66
+        },
+        "profile": {
+          "identity": {
+            "name": "Aegispal",
+            "region": "us",
+            "realm": "area52",
+            "classId": 2,
+            "specId": 66
+          }
+        },
+        "simcItems": {
+          "head": { "id": 910001, "itemLevel": 340, "inventoryType": 1 },
+          "neck": { "id": 910002, "itemLevel": 340, "inventoryType": 2 },
+          "shoulder": { "id": 910003, "itemLevel": 340, "inventoryType": 3 },
+          "back": { "id": 910004, "itemLevel": 332, "inventoryType": 16 },
+          "chest": { "id": 910005, "itemLevel": 340, "inventoryType": 5 },
+          "wrist": { "id": 910006, "itemLevel": 332, "inventoryType": 9 },
+          "hands": { "id": 910007, "itemLevel": 332, "inventoryType": 10 },
+          "waist": { "id": 910008, "itemLevel": 340, "inventoryType": 6 },
+          "legs": { "id": 910009, "itemLevel": 340, "inventoryType": 7 },
+          "feet": { "id": 910010, "itemLevel": 332, "inventoryType": 8 },
+          "finger1": { "id": 910011, "itemLevel": 332, "inventoryType": 11 },
+          "finger2": { "id": 910012, "itemLevel": 332, "inventoryType": 11 },
+          "trinket1": { "id": 910013, "itemLevel": 340, "inventoryType": 12 },
+          "trinket2": { "id": 910014, "itemLevel": 340, "inventoryType": 12 },
+          "mainHand": { "id": 910015, "itemLevel": 344, "inventoryType": 21 },
+          "offHand": { "id": 910016, "itemLevel": 340, "inventoryType": 14 }
+        },
+        "droptimizerItems": []
+      },
+      "itemLibrary": [
+        {
+          "id": 900001,
+          "name": "Synthetic Idol",
+          "encounter": { "id": 5001, "name": "First Warden" },
+          "overrides": { "difficulty": "raid-voidforged-myth", "boostLabel": "Voidforged" }
+        },
+        {
+          "id": 900002,
+          "name": "Synthetic Breastplate",
+          "encounter": { "id": 5002, "name": "Second Sentinel" },
+          "overrides": { "difficulty": "raid-voidforged-myth", "boostLabel": "Voidforged" }
+        },
+        {
+          "id": 900004,
+          "name": "Mystery Signet",
+          "encounter": { "id": 5003, "name": "Unmapped Herald" },
+          "overrides": { "difficulty": "raid-voidforged-myth" }
+        }
+      ]
+    }
+  },
+  "sim": {
+    "options": {
+      "fight_style": "Patchwerk",
+      "max_time": 300,
+      "desired_targets": 1
+    },
+    "players": [
+      {
+        "name": "Aegispal",
+        "specialization": "Protection Paladin",
+        "collected_data": {
+          "dps": { "mean": 100000 }
+        }
+      }
+    ],
+    "profilesets": {
+      "metric": "Damage per Second",
+      "results": [
+        {
+          "name": "1320/5001/raid-voidforged-myth/900001/341/0/trinket2////",
+          "mean": 98000,
+          "mean_error": 400,
+          "simbot": { "stage": 0 }
+        },
+        {
+          "name": "1320/5001/raid-voidforged-myth/900001/341/0/trinket1///swap_doubleonuse/",
+          "mean": 101500,
+          "mean_error": 900,
+          "simbot": { "stage": 1 }
+        },
+        {
+          "name": "1320/5001/raid-voidforged-myth/900001/341/0/trinket1////",
+          "mean": 101000,
+          "mean_error": 300,
+          "simbot": { "stage": 2 }
+        },
+        {
+          "name": "1320/5002/raid-voidforged-myth/900002/341/0/chest////",
+          "mean": 100800,
+          "mean_error": 120,
+          "simbot": { "stage": 2 }
+        },
+        {
+          "name": "1320/5002/raid-voidforged-myth/900002/341/0/chest////900002",
+          "mean": 102500,
+          "mean_error": 150,
+          "simbot": { "stage": 2 }
+        },
+        {
+          "name": "1320/5002/raid-voidforged-myth/900003/341/0/legs////900003",
+          "mean": 101200,
+          "mean_error": 110,
+          "simbot": { "stage": 2 }
+        },
+        {
+          "name": "1324/5003/raid-voidforged-myth/900004/341/0/finger1////",
+          "mean": 100400,
+          "mean_error": 80,
+          "simbot": { "stage": 2 }
+        },
+        {
+          "name": "1320/-97/raid-voidforged-myth/900005/341/0/neck////",
+          "mean": 100250,
+          "mean_error": 90,
+          "simbot": { "stage": 2 }
+        },
+        {
+          "name": "1320/5001/raid-normal/900006/315/0/waist////",
+          "mean": 95000,
+          "mean_error": 500,
+          "simbot": { "stage": 0 }
+        }
+      ]
+    }
+  }
+}

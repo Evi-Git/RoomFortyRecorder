@@ -37,6 +37,7 @@ import LiveEvents from './LiveEvents';
 import { createSelfReporter } from './selfReport';
 import { permissionsBody } from './permissionsBody';
 import { attendanceQuery } from './attendanceQuery';
+import { LOOT_PATH } from './lootPath';
 import { cloudService } from './cloudService';
 
 /**
@@ -267,6 +268,13 @@ export type PullDeskRequest =
   | { action: 'rosterRefresh'; keys?: string[] }
   | { action: 'rosterCharacters' }
   | { action: 'calendarAttendance'; from: number; to: number }
+  | {
+      action: 'loot';
+      method: 'get' | 'post' | 'delete';
+      /** Below /loot, e.g. '/table', '/sims/preview' (checked by LOOT_PATH). */
+      path: string;
+      body?: unknown;
+    }
   | {
       action: 'planTimeline';
       encounterId: number;
@@ -1833,6 +1841,27 @@ export default class PullDesk {
         return client.pullDeskRequest('get', `?${query}`, undefined, {
           area: 'attendance',
         });
+      }
+      // Wave 5: loot (loot.mjs and its sims, ledger and overview modules).
+      // Wishlists and Loot settings are shared documents (docGet/docOps).
+      case 'loot': {
+        const method = String(request.method);
+        const path = String(request.path ?? '');
+        if (
+          !['get', 'post', 'delete'].includes(method) ||
+          !LOOT_PATH.test(path)
+        ) {
+          return { ok: false, error: 'Not a loot request' };
+        }
+        // Fetching a Raidbots / QE Live report can take a while.
+        const slow =
+          /^\/sims\/(preview|import)$|^\/ledger\/(preview|import)$/.test(path);
+        return client.pullDeskRequest(
+          method as 'get' | 'post' | 'delete',
+          path,
+          method === 'post' ? (request.body ?? {}) : undefined,
+          { area: 'loot', timeout: slow ? 60000 : 30000 },
+        );
       }
       case 'planTimeline': {
         const query = new URLSearchParams({

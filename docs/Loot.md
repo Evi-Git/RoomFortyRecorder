@@ -1,0 +1,258 @@
+# Loot (wave 5)
+
+Wishlists, droptimizer sims, the loot ledger and sim gains on setups: the
+guild's WoWUtils Loot replacement. **This file is the contract** between the
+guild server (`guild-cloud-server/loot*.mjs`) and the app
+(`src/renderer/loot/model.ts`). Change all three together.
+
+## Who sees what
+
+| Capability | Who (default) | What |
+| --- | --- | --- |
+| `lootView` | every rank with `rosterView` | The Loot page; **their own** wishlist, sims and ledger rows; edit their own wishlist; import sims for their own characters. |
+| `lootEdit` | every rank with `rosterEdit` | Everyone's wishlists, sims and ledger; the Team tab; Loot settings; the ledger import; sim chips on Setups; the Report "Sim age" column. |
+
+Both count only with `rosterView` (`IMPLIES`). Caps level 5: a saved
+`permissions.json` at level 4 gets `lootView` where a rank has `rosterView`
+and `lootEdit` where it has `rosterEdit`.
+
+Live events about one person's loot (`lootSims`, `lootLedger`,
+`lootWishlists`) go **only** to that person and to connected `lootEdit`
+holders (`loot.notify`), and carry ids only (`{ cid }`, `{ pid }`). The app
+refetches over HTTP, where the owner's "view as" applies. Never put loot data
+in an event.
+
+## Keys
+
+- **Characters:** roster character ids (`h…`, `roster/team` `chars`). Sims and
+  wishlists are keyed by them; a character must be on the card to be used.
+- **Bosses:** the **journal encounter id** everywhere in Loot (wishlist
+  `want`, sim rows, Team). Setups and pulls use the combat-log id; the loot
+  table gives both (`encounterId` is null until matched).
+- **Contents:** `raid-myth`, `raid-heroic`, `mplus`. Difficulty 16 → `raid-myth`,
+  15 → `raid-heroic`. Raidbots difficulty strings map by suffix
+  (`raid-voidforged-myth` → `raid-myth`, `contentOfDifficulty`); keep the raw
+  string.
+- **Target buckets:** `st` (1), `2t` (2), `aoe` (3+), from the sim's enemy
+  count (`targetsOf`). QE Live sims are `st`.
+- **Sim key:** `<content>.<specId>.<targets>`, e.g. `raid-myth.66.st`
+  (`simKey` / `parseSimKey`). One sim per character × key; a new import for
+  the same key replaces the old one. ST is the default view; the app offers
+  only buckets that exist.
+- **Seasons:** Loot settings `seasons[sid]`; the current season is the one
+  with the latest `startAt <= now` (`seasonAt`). Sims and ledger rows carry
+  `season` (ledger: by award time).
+
+## `wishlist/<pid>` (shared document)
+
+One per roster card. Seen and changed by the card's member (`lootView`) and by
+`lootEdit`. One wishlist per **character** (not per spec); `spec` tags an
+off-spec piece.
+
+```json
+{ "v": 1, "chars": { "<cid>": {
+  "items": { "<itemId>": { "rank": 1, "note": "", "spec": 257, "at": 1765000000000 } },
+  "got":   { "<itemId>": 1765000000000 },
+  "want":  { "<journalEncounterId>": "heroic" | "mythic" | "both" }
+} } }
+```
+
+- `rank` 1-5: Best in Slot, Major Upgrade, Sidegrade, Catalyst Only, Do not want.
+- `note` ≤ 120 characters; `spec` optional; `at` when ranked.
+- Limits: 8 characters, 80 items, 80 `got`, 40 `want` per character.
+- A set under `chars/<cid>` needs that character on this card; `del` is always
+  allowed. Add the character (`chars/<cid>` = empty sections) before its
+  items (`rankItem` does both).
+- "Obtained" is set by hand. The app may **propose** it (armory shows it
+  equipped, the ledger shows it awarded), never set it.
+
+## `loot/settings` (shared document)
+
+Read by `lootView`, changed by `lootEdit`. Defaults until first saved.
+
+```json
+{ "v": 1,
+  "contents": { "raid-myth": true, "raid-heroic": true, "mplus": true },
+  "seasons": { "<sid>": { "label": "Midnight S2", "startAt": 1765000000000, "raids": [1320, 1317, 1324] } },
+  "responses": { "<responseKey>": "<kind>" } }
+```
+
+- `sid`: `s` + 2-20 of `a-z0-9`. At most 12 seasons, 6 raids each (journal
+  instance ids, in order).
+- `responses`: `responseKey(text)` (lower case, runs of other characters → `-`;
+  "OS/M+" → `os-m`) → kind. At most 60.
+
+## `GET /loot/table` (lootView)
+
+The current season's raids (from Loot settings; with no season, the journal
+raid of `GUILD_CLOUD_RAID_ZONE`), their bosses in order and each boss's drops
+from Blizzard's journal, with item details from the journal item cache.
+`?refresh=1` rebuilds it (lootEdit only; otherwise ignored). Kept 10 minutes.
+
+```json
+{ "season": { "id": "smid2", "label": "…", "startAt": 0, "raids": [1320] } | null,
+  "raids": [{ "id": 1320, "name": "…", "bosses": [{
+    "journalId": 2895, "encounterId": 3492 | null, "name": "…",
+    "items": [{ "id": 268202, "name": "…", "quality": "EPIC", "slot": "TRINKET", "icon": "inv_…",
+                "itemClass": 4, "subclass": 0, "mainStats": ["int"] }] | null }] }],
+  "pending": 0, "builtAt": 0 }
+```
+
+- `pending > 0`: bosses or items still being fetched; ask again in a few
+  seconds (`useLootTable` does, up to 15 times). Items not fetched yet have
+  `slot: ''` and nulls.
+- `mainStats` (`str`/`agi`/`int`, from Blizzard's preview stats) and
+  `itemClass`/`subclass` drive an approximate "my spec can use" filter: it may
+  show too much, never too little.
+- Tier pieces: if the journal lists only tokens, sim rows for class tier pieces
+  have no boss (`journalEncounterId: null`). The app shows them in an
+  "Other / tier" group; they are never dropped.
+
+## Sims (`loot-sims.mjs`, Neon)
+
+Server-owned, `<storage>/loot/sims.json`, via `createJsonStore`. Flushed by
+`loot.flush()` (the updater's `/internal/flush`). Mutations go to `audit`.
+
+| Route | Access | |
+| --- | --- | --- |
+| `GET /loot/sims` | lootView | `{ sims: { <cid>: { <key>: SimRecord } } }`: own characters, everyone's with lootEdit. |
+| `POST /loot/sims/preview` | lootView | `{ text }` → `SimPreview`. Nothing saved. |
+| `POST /loot/sims/import` | lootView | `{ text, cid }` → `{ saved: [keys] }`. All or nothing. |
+| `DELETE /loot/sims/:cid/:key` | lootView | Own characters, anyone's with lootEdit. |
+
+Record (`SimRecord` in `model.ts`): `cid, key, content, specId, targets,
+source (raidbots|qelive|simc), reportId, rawDifficulty, season, simmedAt,
+importedAt, by, byName, metric (dps|hps), baseline, fightStyle, fightLength,
+enemyCount, charIlvl, stage, items: { <itemId>: SimItem }, warnings[]`.
+
+Item (`SimItem`): `journalEncounterId, encounterId, instanceId, slot,
+swapTag?, ilvl, track?, gain, pct, meanError?, levels?, catalyst?`.
+
+Rules:
+- **Input:** `text` is a pasted link or id. Detect the provider from bare ids
+  and from Raidbots / QE Live URLs in any common shape (query strings, `#`,
+  trailing slash, `/simbot/report/<id>`, `/reports/<id>/index.html`,
+  `/live/upgradereport/<id>`). Validate the id with a strict pattern, build
+  the fixed HTTPS URL server-side (never fetch a user URL), `redirect:
+  'error'`, 15 s timeout, 10 MB streamed cap. One fetch per report id at a
+  time; 5 imports per person per 10 minutes. A failure saves nothing.
+- **Raidbots** (`/reports/<id>/data.json`): identity and spec from
+  `simbot.meta.rawFormData.profile.identity` (`name`, `realm`, `specId`);
+  preselect the roster character by name + realm, the importer confirms.
+  Equipped gear (`charIlvl`) from `rawFormData.simcItems`. Rows sharing an
+  item id collapse to the **highest-gain** row (keep its `slot`, `swapTag`),
+  keeping the worst `meanError`. Catalyst rows (11th name part non-empty) go
+  to `items[id].catalyst`, never into `gain`. Store `stage`. No
+  `upgrade.fullName` exists: the track label comes from the difficulty string
+  and `overrides.boostLabel`.
+- **QE Live** (`/api/getUpgradeReport.php?reportID=<id>`, double-encoded
+  JSON): rows `drop` / `max` / `bonus` per item. Store all three as
+  `levels.drop` / `levels.max` / `levels.vault` (`bonus` = vault); **primary
+  `gain`/`pct` = `max`**. Difficulty from `ufSettings`, never assumed. One
+  report may fill raid and `mplus` (one record each). Boss from the loot table
+  by item id; raid items not in it are kept with `journalEncounterId: null`.
+  Crafted/Delves rows are skipped with a count in `warnings`. Baseline =
+  `rawDiff / (percDiff / 100)` from any positive row, else null.
+- **Boss mapping:** keep both ids; journal → combat by the officer's match
+  (`lootJournal.journalIdOf`), else by name in the season zone. Unmatched rows
+  keep `encounterId: null` and show as a preview warning, never guessed.
+- **Ownership:** `cid` must be on the caller's card unless lootEdit. If the
+  report's character is linked to the caller (members) but not on the
+  roster, the preview says "Add this character to your Roster card first".
+- After a save or delete: `notify('lootSims', { cid }, [ownerDiscordId])`.
+
+"M+ covers it" (app): a raid item is covered when the character's `mplus` sim
+has an item in the same `slotGroup` whose gain ≥ the raid item's: compare
+against the M+ item's `levels.vault` for Mythic raid and `levels.max` (or
+`gain`) for Heroic raid.
+
+Setups chips (app, lootEdit): per seat, the **sum of positive `pct`** from
+that boss's drops for the setup's difficulty content, the seat's character,
+main spec, `st`; boss total = sum over seats. Tooltip lists the items.
+
+## Ledger (`loot-ledger.mjs`, W3)
+
+Server-owned, `<storage>/loot/ledger.json`.
+
+| Route | Access | |
+| --- | --- | --- |
+| `GET /loot/ledger?season=<sid>` | lootView | `{ season, rows: LedgerRow[] }`: own rows, everyone's with lootEdit. No season: the current one. |
+| `POST /loot/ledger/preview` | lootEdit | `{ text }` (RCLC JSON export) → rows, roster matches, warnings. Nothing saved. |
+| `POST /loot/ledger/import` | lootEdit | Same, saved. Deduped on the RCLC `id`. |
+| `POST /loot/ledger/entry` | lootEdit | Add a row by hand, or fix one (same `id`). |
+| `DELETE /loot/ledger/entry/:id` | lootEdit | |
+
+Row (`LedgerRow`): `id, at, season, cid|null, name, realm, itemId, itemName,
+ilvl|null, encounterId|null, bossName, instance, difficultyId|null, response,
+responseId, kind, note?, source (rclc|manual|toolkit), by`.
+
+RCLC rules: `isAwardReason` is the string `'false'`/`'true'`; `servertime` is a
+string of epoch seconds. `kind` = `kindOf(row, settings.responses)`: system
+ids first (`BONUSROLL` bonus, `PL` personal, `PASS`/`AUTOPASS`/`NOTHING`/`WAIT`
+other), then `responseKey(response)` through the map; unknown → `other` with a
+preview warning. `responseID` alone never decides (RM40 reuses ids across
+buttons). `instance` is `<raid>-<difficulty>` (maybe " - Flexible Raiding");
+difficulty may be empty (outdoor bonus roll → `difficultyId: null`). No item
+level in RCLC (`ilvl: null`). Match `Name-Realm` to roster characters; keep
+unmatched rows with `cid: null`. "Loot this season" counts `COUNCIL_KINDS`
+only; bonus and personal rows are listed but counted apart.
+
+## Overview (`loot-overview.mjs`)
+
+`GET /loot/overview` (`lootEdit`): built server-side from `wishlist/<pid>` via
+`collab.peek`, `sims.simsOf`, `ledger.rowsOf`, and the current season's loot
+table so officers don't subscribe to up to 60 wishlists. Refetched on
+`lootWishlists` / `lootSims` / `lootLedger`.
+
+```json
+{
+  "season": { "id": "smid2", "label": "…", "startAt": 0, "raids": [1320] } | null,
+  "builtAt": 0,
+  "players": [{
+    "pid": "p…", "name": "…", "role": "tank", "order": 1,
+    "chars": [{
+      "cid": "h…", "name": "…", "realm": "…", "class": "PALADIN", "spec": 66, "status": "main",
+      "simAge": { "raid-myth": 0 | null, "raid-heroic": 0 | null, "mplus": 0 | null },
+      "rankedCount": 0, "gotCount": 0,
+      "lootCount": 0, "lootByKind": { "bis": 1 }, "bonusCount": 0, "personalCount": 0,
+      "want": { "<journalEncounterId>": "heroic" | "mythic" | "both" }
+    }]
+  }],
+  "bosses": [{
+    "raidId": 1320, "raidName": "…", "journalId": 2895, "encounterId": 3492 | null, "name": "…",
+    "items": [{
+      "id": 268202, "name": "…", "slot": "TRINKET", "quality": "EPIC", "icon": "inv_…" | null,
+      "entries": [{
+        "pid": "p…", "playerName": "…", "cid": "h…", "charName": "…",
+        "class": "PALADIN", "spec": 66,
+        "rank": 1 | null, "note": "", "wishSpec": 65 | null,
+        "got": false, "gotAt": 0 | null,
+        "gains": {
+          "raid-myth": { "gain": 1500, "pct": 1.5, "ilvl": 341 } | null,
+          "raid-heroic": { "gain": 800, "pct": 0.8, "ilvl": 328 } | null
+        }
+      }]
+    }]
+  }]
+}
+```
+
+- `lootCount` counts `COUNCIL_KINDS` only; `bonusCount` and `personalCount` are
+  reported apart.
+- `items[].entries` includes everyone who ranked the item (`rank` 1–5) plus
+  unranked characters with a positive raid ST sim gain (`rank: null`), sorted
+  by rank then sim `pct`. Drives both the per-boss view and the **Boss × Raider**
+  matrix.
+
+## App
+
+- `Pages.Loot` (Raid group), tabs `mine` (everyone), `team` (lootEdit),
+  `ledger` (everyone: own rows), `settings` (lootEdit). Palette entries:
+  Loot, Loot ledger, Team loot, Loot settings.
+- Calls go through the main process: `pullDesk` action `loot` with a path
+  checked by `src/main/lootPath.ts` (`LOOT_PATH`); wrappers in
+  `src/renderer/loot/api.ts`.
+- Shared hooks in `src/renderer/loot/useLoot.ts` (`useLootSettings`,
+  `useWishlistDoc`, `useLootMe`, `useLootTable`); the page shares them through
+  `LootContext`.
+- Harness: `seedLootSettings`, `openLoot`, scene `loot-shell`.

@@ -18,6 +18,8 @@ import { writeFileAtomic, writeJsonSafe } from './safe-json.mjs';
 const DAY = 24 * 60 * 60 * 1000;
 const JOURNAL_TTL = DAY;
 const NOT_FOUND_TTL = 6 * 60 * 60 * 1000;
+// Blizzard's stat types that make an item a strength, agility or intellect item.
+const MAIN_STATS = { STRENGTH: 'str', AGILITY: 'agi', INTELLECT: 'int' };
 
 export const norm = (value) =>
   String(value || '')
@@ -550,11 +552,19 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       if (!item) return { missing: true, checkedAt: Date.now() };
       const url = (media?.assets || []).find((a) => a.key === 'icon')?.value || '';
       const icon = url ? url.split('/').pop().replace(/\.(jpg|png)$/i, '') : null;
+      // itemClass / subclass / mainStats feed the Loot page's "my spec can
+      // use" filter (loot.mjs). Always numbers / a list, so a cached item
+      // without `itemClass` is one from before they existed (see `items`).
+      const stats = Array.isArray(item.preview_item?.stats) ? item.preview_item.stats : [];
+      const mainStats = [...new Set(stats.map((st) => MAIN_STATS[st?.type?.type]).filter(Boolean))];
       return {
         name: item.name || '',
         quality: item.quality?.type || '',
         slot: item.inventory_type?.type || '',
         icon,
+        itemClass: Number(item.item_class?.id) || 0,
+        subclass: Number(item.item_subclass?.id) || 0,
+        mainStats,
       };
     } catch {
       // Transient network/429/5xx failure: do not poison the 24 h missing cache.
@@ -568,18 +578,43 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
     }
     return itemFlight.get(id);
   };
+  // Items cached before `itemClass` existed: answered as they are, and
+  // fetched again once in the background (not counted as pending).
+  const staleTried = new Set();
+  const refreshStale = (ids) => {
+    const batch = ids.filter((id) => !staleTried.has(id)).slice(0, 30);
+    if (!batch.length || !configured) return;
+    batch.forEach((id) => staleTried.add(id));
+    (async () => {
+      let dirty = false;
+      for (let i = 0; i < batch.length; i += 6) {
+        // eslint-disable-next-line no-await-in-loop -- a few at a time, like `items`
+        const got = await Promise.all(batch.slice(i, i + 6).map((id) => fetchItemOnce(id).then((v) => [id, v])));
+        got.forEach(([id, v]) => {
+          if (v && !v.missing) {
+            itemCache[id] = v;
+            dirty = true;
+          }
+        });
+      }
+      if (dirty) itemSave = itemSave.then(() => writeJson('items.json', itemCache)).catch(() => {});
+    })().catch(() => {});
+  };
   const items = async (itemIds, budget = 30, waitMs = 5000) => {
     const ids = [...new Set(itemIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 400);
     itemCache ??= await readJson('items.json', {});
     const out = {};
+    const stale = [];
     const todo = ids.filter((id) => {
       const hit = itemCache[id];
       if (hit && !(hit.missing && Date.now() - (hit.checkedAt || 0) > ITEM_RETRY_MS)) {
         if (!hit.missing) out[id] = hit;
+        if (!hit.missing && hit.itemClass === undefined) stale.push(id);
         return false;
       }
       return true;
     });
+    refreshStale(stale);
     if (todo.length && configured) {
       const batch = todo.slice(0, budget);
       let done = 0;
@@ -828,6 +863,70 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
   /** The untouched API answer, for checking what Blizzard sends. */
   const raw = (journalId) => readJson(`raw-${Number(journalId)}.json`, null);
 
+  // ---- Loot (loot.mjs): a raid's bosses and each boss's drops ------------------
+
+  /**
+   * A journal instance (a raid) and its bosses in raid order:
+   * { id, name, encounters: [{ id, name }] }, or null. Kept a day in
+   * instance-<id>.json; the saved copy is answered when Blizzard is down.
+   */
+  const instance = async (journalInstanceId, { refresh = false } = {}) => {
+    const id = Number(journalInstanceId);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    const saved = await readJson(`instance-${id}.json`, null);
+    if (saved && !refresh && Date.now() - (saved.at || 0) < JOURNAL_TTL) return saved.instance;
+    if (!configured) return saved?.instance ?? null;
+    try {
+      const got = await api(`/data/wow/journal-instance/${id}`);
+      if (!got) return saved?.instance ?? null;
+      const value = {
+        id,
+        name: String(got.name || id),
+        encounters: (Array.isArray(got.encounters) ? got.encounters : [])
+          .filter((e) => Number(e?.id) > 0)
+          .map((e) => ({ id: Number(e.id), name: String(e.name || e.id) })),
+      };
+      await writeJson(`instance-${id}.json`, { at: Date.now(), instance: value });
+      return value;
+    } catch (error) {
+      if (saved) return saved.instance;
+      throw error;
+    }
+  };
+
+  /**
+   * A boss's drops from the journal: { journalId, name, instance: { id, name }
+   * | null, items: [{ id, name }] } or null. Uses the raw answer kept by
+   * `encounter`, fetching it when there is none yet.
+   */
+  const encounterLoot = async (journalId) => {
+    const id = Number(journalId);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    let got = await raw(id);
+    if (!got && configured) {
+      await encounter({ name: '', journalId: id });
+      got = await raw(id);
+    }
+    if (!got) return null;
+    const seen = new Set();
+    const items = [];
+    for (const entry of Array.isArray(got.items) ? got.items : []) {
+      const itemId = Number(entry?.item?.id);
+      if (!Number.isInteger(itemId) || itemId <= 0 || seen.has(itemId)) continue;
+      seen.add(itemId);
+      items.push({ id: itemId, name: String(entry.item.name || '') });
+    }
+    return {
+      journalId: id,
+      name: String(got.name || id),
+      instance: Number(got.instance?.id) > 0 ? { id: Number(got.instance.id), name: String(got.instance.name || '') } : null,
+      items,
+    };
+  };
+
+  /** A boss's journal id from its name (cached by `encounter`), or null. */
+  const journalIdOf = async (name) => (name ? (await encounter({ name }).catch(() => null))?.journalId ?? null : null);
+
   // ---- Talent trees: what COMBATANT_INFO's talent IDs are ------------------
   //
   // The combat log lists each raider's talents as (node ID, entry ID, rank).
@@ -949,5 +1048,5 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
     return talentInFlight.get(specId);
   };
 
-  return { configured, encounter, spell, spells, raw, talents, icon, names, items };
+  return { configured, encounter, spell, spells, raw, talents, icon, names, items, instance, encounterLoot, journalIdOf };
 };

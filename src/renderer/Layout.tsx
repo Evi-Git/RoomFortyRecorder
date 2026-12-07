@@ -22,6 +22,7 @@ import HomePage from './home/HomePage';
 import PlansPage from './plans/PlansPage';
 import RosterPage from './roster/RosterPage';
 import CalendarPage from './calendar/CalendarPage';
+import LootPage from './loot/LootPage';
 
 interface IProps {
   recorderStatus: RecStatus;
@@ -163,6 +164,7 @@ const Layout = (props: IProps) => {
       {page === Pages.Plans && <PlansPage />}
       {page === Pages.Roster && <RosterPage />}
       {page === Pages.Calendar && <CalendarPage />}
+      {page === Pages.Loot && <LootPage />}
       {page === Pages.Home && (
         <HomePage
           recorderStatus={recorderStatus}

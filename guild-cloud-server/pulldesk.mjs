@@ -2532,6 +2532,15 @@ export const createPullDesk = (options) => {
   // Item names and qualities already known to the journal (never waits for
   // the Blizzard API; the lookup carries on in the background).
   const itemInfo = async (ids) => (journal.items ? (await journal.items(ids, 30, 0)).items : {});
+  // The Loot page (loot.mjs) reads the journal, the season's raid zone and
+  // which journal boss an officer matched to a combat-log boss. Read-only:
+  // nothing here creates boss settings.
+  const lootJournal = {
+    journal,
+    season,
+    journalIdOf: (encounterId) => Number(index.bosses?.[String(encounterId)]?.journalId) || null,
+    bossName: (encounterId) => bossName(encounterId),
+  };
   const readFullLog = (id) => fsp.readFile(fullFile(id));
   const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
     (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
@@ -2551,6 +2560,7 @@ export const createPullDesk = (options) => {
     rosterOf,
     prepOf,
     itemInfo,
+    lootJournal,
     readFullLog,
     buildTimeline,
     idle: () => backgroundQueue,

@@ -13,4 +13,6 @@ export const CAPABILITY_NEEDS: Record<string, string[]> = {
   rosterEdit: ['rosterView'],
   calendarView: ['rosterView'],
   calendarEdit: ['calendarView', 'rosterView'],
+  lootView: ['rosterView'],
+  lootEdit: ['lootView', 'rosterView'],
 };

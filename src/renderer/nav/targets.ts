@@ -43,6 +43,10 @@ export type PageTargets = {
     tab: 'calendar' | 'attendance' | 'schedule';
     nightId?: string;
   };
+  /** The Loot page at a tab. */
+  [Pages.Loot]: {
+    tab: 'mine' | 'team' | 'ledger' | 'settings';
+  };
 };
 
 export type TargetPage = keyof PageTargets;

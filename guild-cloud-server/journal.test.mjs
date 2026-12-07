@@ -396,12 +396,27 @@ test('items: name, quality, slot and icon from Blizzard, kept', async () => {
     if (u.includes('/data/wow/media/item/271875'))
       return ok({ assets: [{ key: 'icon', value: 'https://render.example/icons/56/inv_helm_plate_raid.jpg' }] });
     if (u.includes('/data/wow/item/271875'))
-      return ok({ name: 'Crown of Coils', quality: { type: 'EPIC' }, inventory_type: { type: 'HEAD' } });
+      return ok({
+        name: 'Crown of Coils',
+        quality: { type: 'EPIC' },
+        inventory_type: { type: 'HEAD' },
+        item_class: { id: 4 },
+        item_subclass: { id: 4 },
+        preview_item: { stats: [{ type: { type: 'STRENGTH' } }, { type: { type: 'INTELLECT' }, is_negated: true }, { type: { type: 'STAMINA' } }] },
+      });
     return { ok: false, status: 404, json: async () => ({}) };
   };
   const journal = createJournal({ storage, env, fetchImpl });
   const got = await journal.items([271875, 5]);
-  assert.deepEqual(got.items[271875], { name: 'Crown of Coils', quality: 'EPIC', slot: 'HEAD', icon: 'inv_helm_plate_raid' });
+  assert.deepEqual(got.items[271875], {
+    name: 'Crown of Coils',
+    quality: 'EPIC',
+    slot: 'HEAD',
+    icon: 'inv_helm_plate_raid',
+    itemClass: 4,
+    subclass: 4,
+    mainStats: ['str', 'int'],
+  });
   assert.equal(got.items[5], undefined);
   const before = calls.length;
   await journal.items([271875, 5]);
@@ -521,4 +536,78 @@ test('items: transient errors are not cached for 24 h and concurrent requests de
   assert.equal(r1.items[999]?.name, 'Test Ring');
   assert.equal(r2.items[999]?.name, 'Test Ring');
   assert.equal(itemCalls, 2, 'deduplicated across concurrent callers');
+});
+
+test('items: an item cached before itemClass existed is answered and fetched again once in the background', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-items-stale-'));
+  await fsp.mkdir(path.join(storage, 'journal'), { recursive: true });
+  await fsp.writeFile(
+    path.join(storage, 'journal', 'items.json'),
+    JSON.stringify({ 271875: { name: 'Crown of Coils', quality: 'EPIC', slot: 'HEAD', icon: 'inv_helm' } }),
+  );
+  let itemCalls = 0;
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (u.includes('oauth')) return ok({ access_token: 't', expires_in: 3600 });
+    if (u.includes('/data/wow/media/item/')) return ok({ assets: [] });
+    if (u.includes('/data/wow/item/271875')) {
+      itemCalls += 1;
+      return ok({ name: 'Crown of Coils', quality: { type: 'EPIC' }, inventory_type: { type: 'HEAD' }, item_class: { id: 4 }, item_subclass: { id: 4 } });
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const journal = createJournal({ storage, env, fetchImpl });
+  const first = await journal.items([271875], 30, 0);
+  assert.equal(first.items[271875].name, 'Crown of Coils', 'the old copy is answered right away');
+  assert.equal(first.pending, 0, 'a refresh is not pending');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(itemCalls, 1);
+  const second = await journal.items([271875], 30, 0);
+  assert.equal(second.items[271875].itemClass, 4);
+  assert.deepEqual(second.items[271875].mainStats, []);
+  await journal.items([271875], 30, 0);
+  assert.equal(itemCalls, 1, 'fetched once');
+});
+
+test('instance and encounterLoot: a raid\'s bosses in order and a boss\'s drops, kept', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-loot-'));
+  const calls = [];
+  let down = false;
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (u.includes('oauth')) return ok({ access_token: 't', expires_in: 3600 });
+    if (down) return { ok: false, status: 503, json: async () => ({}) };
+    if (u.includes('/data/wow/journal-instance/1320'))
+      return ok({ id: 1320, name: 'Test Raid', encounters: [{ id: 2895, name: 'First Boss' }, { id: 2896, name: 'Second Boss' }] });
+    if (u.includes('/data/wow/journal-encounter/2895'))
+      return ok({
+        id: 2895,
+        name: 'First Boss',
+        instance: { id: 1320, name: 'Test Raid' },
+        items: [{ id: 1, item: { id: 268202, name: 'Blade' } }, { id: 2, item: { id: 268202, name: 'Blade' } }, { id: 3, item: { id: 271465, name: 'Helm' } }],
+      });
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const journal = createJournal({ storage, env, fetchImpl });
+  const raid = await journal.instance(1320);
+  assert.deepEqual(raid, { id: 1320, name: 'Test Raid', encounters: [{ id: 2895, name: 'First Boss' }, { id: 2896, name: 'Second Boss' }] });
+  const loot = await journal.encounterLoot(2895);
+  assert.deepEqual(loot, {
+    journalId: 2895,
+    name: 'First Boss',
+    instance: { id: 1320, name: 'Test Raid' },
+    items: [{ id: 268202, name: 'Blade' }, { id: 271465, name: 'Helm' }],
+  });
+  const before = calls.length;
+  assert.deepEqual(await journal.instance(1320), raid, 'kept');
+  assert.deepEqual(await journal.encounterLoot(2895), loot, 'kept');
+  assert.equal(calls.length, before);
+  // Blizzard down: a refresh answers the saved copy.
+  down = true;
+  assert.deepEqual(await journal.instance(1320, { refresh: true }), raid);
+  assert.equal(await journal.instance('x'), null);
+  assert.equal(await journal.encounterLoot(0), null);
 });

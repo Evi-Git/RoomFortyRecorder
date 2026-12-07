@@ -228,6 +228,26 @@ export const capabilities = (env = {}) => {
       since: 4,
       upgrade: (grants) => grants.has('rosterEdit'),
     },
+    // Wave 5 (loot). Each rank starts with what it has on the roster. Raiders
+    // see only their own loot data; lootEdit sees and runs everyone's.
+    {
+      key: 'lootView',
+      group: 'Loot',
+      label: 'See their own loot',
+      help: 'Open the Loot page: their own wishlist, sims and loot history, and import their own sims.',
+      defaults: [],
+      since: 5,
+      upgrade: (grants) => grants.has('rosterView'),
+    },
+    {
+      key: 'lootEdit',
+      group: 'Loot',
+      label: "See and run everyone's loot",
+      help: "See and edit everyone's wishlists and sims, the Team view, sim gains on setups, the loot ledger and Loot settings.",
+      defaults: [],
+      since: 5,
+      upgrade: (grants) => grants.has('rosterEdit'),
+    },
   ];
 };
 
@@ -237,7 +257,7 @@ export const capabilities = (env = {}) => {
  * `since` is new to that file: `upgradeModel` gives it to the buckets its
  * `upgrade(grants)` picks, in memory, and the next save writes it down.
  */
-export const CAPS_LEVEL = 4;
+export const CAPS_LEVEL = 5;
 
 /** A saved model with the capabilities added since `level` (a copy). */
 export const upgradeModel = (model, caps, level) => {
@@ -272,6 +292,9 @@ export const IMPLIES = {
   // The calendar reads the roster (cards, names), so it counts only with rosterView.
   calendarView: ['rosterView'],
   calendarEdit: ['calendarView', 'rosterView'],
+  // Loot reads the roster (cards, characters), so it counts only with rosterView.
+  lootView: ['rosterView'],
+  lootEdit: ['lootView', 'rosterView'],
 };
 
 /** The bucket everyone's own (`@everyone`) grants were moved into. */
@@ -395,6 +418,9 @@ export const deriveV2 = ({ caps, savedV1 = null, env = {}, discordRoles = [] }) 
     // Wave 4: the calendar follows the roster.
     set.add('calendarView');
     if (set.has('rosterEdit')) set.add('calendarEdit');
+    // Wave 5: loot follows the roster too.
+    set.add('lootView');
+    if (set.has('rosterEdit')) set.add('lootEdit');
     return set;
   };
   const inOrder = (set) => caps.map((c) => c.key).filter((key) => set.has(key));

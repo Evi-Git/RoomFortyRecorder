@@ -35,6 +35,9 @@ export type ColumnContext = {
   /** The server is already refreshing the report (someone else's refresh). */
   reportRefreshing: boolean;
   onRefreshOne: (key: string) => void;
+  /** Wave 5 (lootEdit only): newest sim timestamp (epoch ms) per roster cid. */
+  showSimAge?: boolean;
+  simAgeByCid?: Map<string, number | null>;
 };
 
 const Dash = () => (
@@ -353,6 +356,23 @@ export const SUMMARY: (c: ColumnContext) => Column[] = (c) => [
         />
       ),
   },
+  ...(c.showSimAge
+    ? [
+        {
+          key: 'simAge',
+          label: 'Sim age',
+          title: 'Age of the newest Droptimizer or QE Live sim',
+          name: 'sim age',
+          align: 'center' as const,
+          sort: (r: ReportRow) => c.simAgeByCid?.get(r.cid) ?? null,
+          firstDir: 'asc' as const,
+          render: (row: ReportRow) => {
+            const at = c.simAgeByCid?.get(row.cid) ?? null;
+            return at !== null ? <FreshCell at={at} now={c.now} /> : <Dash />;
+          },
+        },
+      ]
+    : []),
   {
     key: 'attention',
     label: 'Needs attention',

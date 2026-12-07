@@ -30,6 +30,7 @@ const PAGE_NAMES: Record<number, string> = {
   [Pages.Plans]: 'Cooldown plans',
   [Pages.Roster]: 'Roster',
   [Pages.Calendar]: 'Calendar',
+  [Pages.Loot]: 'Loot',
 };
 
 const MAX = 1500;

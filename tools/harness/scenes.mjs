@@ -4976,3 +4976,60 @@ scenes.push(
     },
   },
 );
+
+// --- wave 5: loot (foundation) ---
+// Shared documents `wishlist/<pid>` and `loot/settings`
+// (guild-cloud-server/loot.mjs); sims and the ledger are server-owned.
+
+/** A season starting a week ago with one raid (journal instance id). */
+export const SAMPLE_LOOT_SETTINGS_OPS = (ms = Date.now()) => [
+  { op: 'set', path: ['seasons', 'sharness1'], value: { label: 'Harness season', startAt: ms - 7 * 86400000, raids: [1320] } },
+];
+
+/** Write `loot/settings`. */
+export async function seedLootSettings(t, ops = SAMPLE_LOOT_SETTINGS_OPS()) {
+  await seedDoc(t, 'loot', 'settings', ops);
+}
+
+/** Open the Loot page at a tab ('mine', 'team', 'ledger', 'settings') and wait for it. */
+export async function openLoot(t, tab = 'mine') {
+  await t.page.evaluate((v) => {
+    localStorage.setItem('rf-loot-tab', v);
+    sessionStorage.setItem('rf-page', 'Loot');
+  }, tab);
+  await t.page.reload();
+  await t.page.getByRole('main', { name: 'Loot' }).waitFor({ timeout: 20000 });
+  await t.settle(800);
+}
+
+scenes.push(
+  {
+    name: 'loot-shell',
+    shows: 'Loot page shell (foundation): the tabs an officer sees and the placeholder tabs',
+    steps: async (t) => {
+      await seedRoster(t);
+      await seedLootSettings(t);
+      await openLoot(t, 'mine');
+    },
+  },
+  {
+    name: 'loot-wishlist',
+    shows: 'My wishlist tab: character/spec picker, sim import box, ranked drops and want-in boss toggles',
+    steps: async (t) => {
+      await seedRoster(t);
+      await seedLootSettings(t);
+      const pid = rosterPid(5);
+      const cid = rosterCid(5);
+      await seedDoc(t, 'wishlist', pid, [
+        { op: 'set', path: ['chars', cid], value: { items: {}, got: {}, want: {} } },
+        {
+          op: 'set',
+          path: ['chars', cid, 'items', '268202'],
+          value: { rank: 1, note: 'BiS weapon', at: Date.now() },
+        },
+        { op: 'set', path: ['chars', cid, 'want', '2895'], value: 'mythic' },
+      ]);
+      await openLoot(t, 'mine');
+    },
+  },
+);
