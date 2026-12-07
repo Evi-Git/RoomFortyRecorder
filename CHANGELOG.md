@@ -4,7 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.189] - Unreleased
+## [1.9.190] - 2026-12-06
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Added
+- **Loot (Raid → Loot): wishlists, sim imports, loot ledger and council overview, replacing WoWUtils.**
+  - **My wishlist:** pick any character on your Roster card, browse the season's raid loot by boss or by slot (with an approximate spec usability filter), rank items (BiS, Major, Side, Catalyst, Do not want), add notes, cross off drops you already have, and mark per-boss Want in preferences.
+  - **Raidbots & QE Live sims:** paste a Raidbots Droptimizer or QE Live report link to preview and import upgrade gains right onto your wishlist, with target-count switching, catalyst and Great Vault labels, "M+ covers it" hints, an Other / tier group for unmapped drops, and re-sim hints when your armory item level moves.
+  - **Ledger:** import RCLootCouncil exports (with preview and duplicate/deleted-row protection) or add, edit and delete drops by hand. View by table, player or boss with season filters and council vs bonus/personal counts. Raiders see their own drops; officers see the full team.
+  - **Team overview (officers):** see who wants each boss's drops (rank, sim gain, already got), a per-player summary grid (sim ages, ranked counts, loot by kind), and a Boss × Raider matrix with live updates.
+  - **Loot settings (officers):** configure tracked content types, seasons and raid instances, and how RCLootCouncil responses map to loot kinds.
+  - **Outside the Loot page:** **Home** adds a **My loot** card showing your sim ages and top 3 upgrades for the next raid; **Roster → Setups** shows display-only sim gain chips per seat and a seated boss total (officers); **Roster → Report** adds a **Sim age** column (officers).
+  - New permissions **See loot** and **Manage loot**, seeded from the ranks that can view and edit the roster.
+
+## [1.9.189] - 2026-12-06
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Added
 - **Calendar (Raid → Calendar): raid nights, signups and attendance, in place of WoWUtils.** There is no Discord posting or reminders yet.
