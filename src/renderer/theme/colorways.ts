@@ -356,7 +356,7 @@ export const resolveColorway = (c: Colorway) => {
   );
   const textMuted = readable(
     mix(textSecondary, c.surface, 0.2),
-    [c.surface, c.surface2],
+    [c.canvas, c.surface, c.surface2],
     c.textPrimary,
   );
   return {

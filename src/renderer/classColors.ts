@@ -1,5 +1,5 @@
 import type { WoWCharacterClassType } from 'main/constants';
-import { CLASS_COLORS, type ThemeMode } from './theme/colorways';
+import { CLASS_COLORS } from './theme/colorways';
 
 /**
  * [RoomFortyRecorder] Class colours for the app: the Atmospheric Glass
@@ -9,13 +9,16 @@ import { CLASS_COLORS, type ThemeMode } from './theme/colorways';
  * Blizzard's exact values (upstream); the renderer reads these, via
  * `getWoWClassColor` in rendererutils.
  *
- * The object is updated in place when the mode changes (theme/appearance.ts),
- * so a page picks the new set up the next time it renders.
+ * Values are CSS variable references (`var(--class-priest)`), written onto
+ * `<html>` per mode by theme/appearance.ts, so every mounted tab switches
+ * live on a dark ↔ light change without re-rendering (no mutable module
+ * state for the React Compiler to memoize). Like `brand.ts`: fine for CSS
+ * and SVG, not for canvas or colour maths (`plans/timeline/geometry.ts`
+ * `withAlpha` falls back to `color-mix` for these).
  */
-export const READABLE_CLASS_COLOR: Record<WoWCharacterClassType, string> = {
-  ...CLASS_COLORS.dark,
-};
-
-export const setClassColorMode = (mode: ThemeMode) => {
-  Object.assign(READABLE_CLASS_COLOR, CLASS_COLORS[mode]);
-};
+export const READABLE_CLASS_COLOR = Object.fromEntries(
+  Object.keys(CLASS_COLORS.dark).map((cls) => [
+    cls,
+    `var(--class-${cls.toLowerCase()})`,
+  ]),
+) as Record<WoWCharacterClassType, string>;

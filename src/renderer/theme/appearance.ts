@@ -11,7 +11,6 @@
  */
 import { useSyncExternalStore } from 'react';
 import { local, PREF } from '../prefs';
-import { setClassColorMode } from '../classColors';
 import {
   COLORWAYS,
   DEFAULT_COLORWAY,
@@ -89,7 +88,6 @@ export const applyAppearance = (
   Object.entries(deriveTokens(COLORWAYS[theme])).forEach(([name, value]) =>
     root.style.setProperty(`--${name}`, value),
   );
-  setClassColorMode(mode);
   listeners.forEach((l) => l());
 };
 

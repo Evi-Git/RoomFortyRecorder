@@ -148,5 +148,8 @@ describe('timeline geometry', () => {
     expect(ago(0, 10_000)).toBe('just now');
     expect(ago(0, 180_000)).toBe('3 min ago');
     expect(withAlpha('#3E9BFF', 0.5)).toBe('rgba(62, 155, 255, 0.5)');
+    expect(withAlpha('var(--class-mage)', 0.38)).toBe(
+      'color-mix(in srgb, var(--class-mage) 38%, transparent)',
+    );
   });
 });

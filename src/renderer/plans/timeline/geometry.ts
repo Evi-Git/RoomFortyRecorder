@@ -83,10 +83,15 @@ export const ticksFor = (win: TimeWindow): number[] => {
 
 // ---- Colours --------------------------------------------------------------------
 
-/** `#RRGGBB` at an alpha, as rgba(); anything else comes back unchanged. */
+/**
+ * A colour at an alpha: `#RRGGBB` as rgba(); anything else (class colours
+ * are `var(--class-…)` references) through `color-mix`.
+ */
 export const withAlpha = (hex: string, alpha: number) => {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return hex;
+  if (!m) {
+    return `color-mix(in srgb, ${hex} ${Math.round(alpha * 100)}%, transparent)`;
+  }
   const n = parseInt(m[1], 16);
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 };

@@ -7,10 +7,7 @@ import {
   hslTriplet,
   resolveColorway,
 } from '../../../renderer/theme/colorways';
-import {
-  READABLE_CLASS_COLOR,
-  setClassColorMode,
-} from '../../../renderer/classColors';
+import { READABLE_CLASS_COLOR } from '../../../renderer/classColors';
 
 const themes = COLORWAY_IDS.map((id) => [id, resolveColorway(COLORWAYS[id])]);
 
@@ -29,7 +26,9 @@ describe('colorways', () => {
       expect(contrast(t.textSecondary, bg)).toBeGreaterThanOrEqual(4.5);
     });
     expect(contrast(t.textSecondary, t.card)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(t.textMuted, t.surface)).toBeGreaterThanOrEqual(4.5);
+    [t.canvas, t.surface, t.surface2].forEach((bg) => {
+      expect(contrast(t.textMuted, bg)).toBeGreaterThanOrEqual(4.5);
+    });
     expect(contrast(t.textPrimary, t.line)).toBeGreaterThanOrEqual(4.5);
   });
 
@@ -56,11 +55,13 @@ describe('colorways', () => {
     },
   );
 
-  it('keeps the class colour map in step with the mode', () => {
-    setClassColorMode('light');
-    expect(READABLE_CLASS_COLOR.MAGE).toBe(CLASS_COLORS.light.MAGE);
-    setClassColorMode('dark');
-    expect(READABLE_CLASS_COLOR.MAGE).toBe(CLASS_COLORS.dark.MAGE);
+  it('points every class colour at a variable each theme writes', () => {
+    const tokens = deriveTokens(COLORWAYS['warm-linen']);
+    Object.entries(READABLE_CLASS_COLOR).forEach(([cls, value]) => {
+      const name = `class-${cls.toLowerCase()}`;
+      expect(value).toBe(`var(--${name})`);
+      expect(tokens[name]).toBe(CLASS_COLORS.light[cls as 'MAGE']);
+    });
   });
 
   it('gives every theme the same token names', () => {

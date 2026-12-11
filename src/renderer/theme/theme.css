@@ -62,9 +62,9 @@
 
 :root {
   --radius: 0.5rem;
-  --font-sans: 'Inter';
-  --font-display: 'Inter';
-  --font-mono: 'JetBrains Mono';
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-display: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
   --topbar-height: 48px;
   --sidebar-width: 232px;
   --sidebar-width-collapsed: 64px;
@@ -147,4 +147,13 @@
 /* §5: numbers (DPS/HPS, percentages, timers, timecodes). */
 .num {
   font-variant-numeric: tabular-nums;
+}
+
+/* §6: Motion "Reduced" (Settings > Appearance, or Windows' Animation effects
+   off while on System) stops every animation and transition app-wide. */
+[data-motion='reduced'] *,
+[data-motion='reduced'] *::before,
+[data-motion='reduced'] *::after {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
 }
