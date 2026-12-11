@@ -2,6 +2,7 @@ import { PREF, session } from './prefs';
 import { MemoryRouter as Router, Routes, Route } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import UpdatingOverlay from './components/Brand/UpdatingOverlay';
+import AmbientLayer from './components/Glass/AmbientLayer';
 import {
   ErrorReport,
   MicStatus,
@@ -22,6 +23,7 @@ import { getLocalePhrase, Language } from 'localisation/translations';
 import Layout from './Layout';
 import RendererTitleBar from './RendererTitleBar';
 import './App.css';
+import './theme/theme.css';
 import { useSettings } from './useSettings';
 import { configSchema } from 'config/configSchema';
 import {
@@ -682,6 +684,7 @@ const RoomFortyToolkit = () => {
           width: '100%',
         }}
       >
+        <AmbientLayer />
         <Toaster />
         <UpdatingOverlay />
         <KillVideoProgress language={appState.language} />

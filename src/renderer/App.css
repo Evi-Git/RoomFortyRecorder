@@ -114,79 +114,20 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  /* [RoomFortyRecorder] Brass theme: plaque gold on walnut. */
-  :root {
-    --background: 24 14% 8%;
-    --background-higher: 24 13% 10.5%;
-    --background-dark-gradient-from: 24 14% 6.5%;
-    --background-dark-gradient-to: 24 14% 7.5%;
-
-    --foreground: 30 8% 55%;
-    --foreground-lighter: 38 30% 86%;
-
-    --muted: 24 12% 12%;
-    --muted-foreground: 30 8% 58%;
-
-    --accent: 26 12% 18%;
-    --accent-foreground: 38 30% 92%;
-
-    --popover: 26 10% 28%;
-    --popover-foreground: 38 22% 82%;
-    --popover-border: 26 10% 24%;
-    --popover-inset: 26 10% 33%;
-
-    --border: 26 12% 18%;
-    --input: 26 12% 18%;
-
-    --card: 26 12% 20%;
-    --card-foreground: 34 14% 74%;
-
-    --primary: 41 52% 56%;
-    --primary-foreground: 24 30% 9%;
-
-    --secondary: 26 10% 26%;
-    --secondary-foreground: 34 14% 74%;
-
-    --destructive: 0 63% 31%;
-    --destructive-foreground: 210 40% 98%;
-
-    --ring: 41 40% 40%;
-
-    /* The brand accent: brass. Wins stay green (--success). */
-    --brand: 41 52% 58%;
-    --brand-soft: 41 60% 68%;
-
-    --radius: 0.5rem;
-
-    --font-sans: 'Inter';
-
-    --success: 149 69% 51%;
-    --success-border: 149 66% 39%;
-
-    --error: 0 70% 35%;
-    --error-border: 0 68% 26%;
-    --error-foreground: 0 70% 66%;
-
-    --warning: 45 93% 47%;
-    --warning-border: 45 90% 35%;
-
-    --blue-accent: 200 98% 39%;
-    --blue-accent-border: 200 95% 27%;
-
-    --video-item-background: 24 10% 15%;
-    --video-item-background-hover: 24 10% 20%;
-    --video-item-border: 24 9% 18%;
-    --video-item-foreground: 34 16% 78%;
-  }
-}
+/*
+ * [RoomFortyRecorder] Colour tokens (--background, --panel, --brand, …) are
+ * not defined here: theme/appearance.ts writes the active colorway's
+ * variables onto <html> before the first render (theme/colorways.ts is the
+ * source). Glass, ambient washes and fonts: theme/theme.css.
+ */
 
 @layer base {
   * {
     @apply border-border;
   }
+  /* Transparent so the ambient washes (theme.css) show over the <html> canvas. */
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
     font-feature-settings: 'rlig' 1, 'calt' 1;
     word-break: keep-all;
   }
@@ -197,7 +138,7 @@ html {
   height: 100%;
   width: 100%;
   overflow: clip;
-  background-color: var(--background);
+  background-color: hsl(var(--background));
 }
 
 body {

@@ -20,6 +20,8 @@
 import { configSchema } from 'config/configSchema';
 import { cloudVideos, diskVideos } from './fixtures/recordings';
 import { adminMock } from './adminMock';
+import { local, PREF } from 'renderer/prefs';
+import { applyAppearance } from 'renderer/theme/appearance';
 
 type Answer = (...args: any[]) => unknown;
 type Listener = (...args: any[]) => void;
@@ -470,3 +472,14 @@ const asInvoke = (name: string) => (...args: unknown[]) => invoke(name, args);
 } satisfies Harness;
 
 export {};
+
+// [RoomFortyRecorder] Appearance for screenshots and checks, e.g.
+// `?entry=app&theme=void-spire&glass=solid&motion=reduced` (theme/appearance.ts).
+{
+  const q = new URLSearchParams(window.location.search);
+  (['theme', 'glass', 'motion'] as const).forEach((k) => {
+    const v = q.get(k);
+    if (v) local.setString(PREF[k], v);
+  });
+  applyAppearance();
+}

@@ -249,6 +249,22 @@ export const PREF = {
     'local',
     'Sidebar folded to icons in a narrow window, "1"/"0".',
   ),
+  // Wave 7: appearance (theme/appearance.ts)
+  theme: def(
+    'rf-theme',
+    'local',
+    'Appearance: colorway id (theme/colorways.ts COLORWAY_IDS).',
+  ),
+  glass: def(
+    'rf-glass',
+    'local',
+    'Appearance: glass strength (rich, subtle, solid).',
+  ),
+  motion: def(
+    'rf-motion',
+    'local',
+    'Appearance: motion (system, normal, reduced).',
+  ),
   menuFold: family(
     'rf-menu-fold-',
     'local',

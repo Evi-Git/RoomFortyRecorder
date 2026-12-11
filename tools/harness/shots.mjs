@@ -2,6 +2,7 @@
 //
 //   node tools/harness/shots.mjs --logs <dir of pull .log.gz> --out <dir>
 //        [--only name1,name2] [--keep <dir>] [--reseed] [--shift-dates] [--no-build]
+//        [--query 'theme=void-spire&glass=solid&motion=reduced']
 //
 // Builds if the sources changed, starts a local guild server seeded from the
 // logs (backend.mjs), serves the app entry (serve.mjs), then runs the scenes
@@ -27,6 +28,8 @@ const logsDir = arg('logs');
 const out = path.resolve(arg('out', '/tmp/rf-harness-shots'));
 const buildDir = arg('build', '/tmp/rf-harness-out');
 const only = arg('only')?.split(',').filter(Boolean);
+// Extra URL parameters for every scene (appearance: tools/harness/mock.ts).
+const query = arg('query', '');
 if (!logsDir) {
   console.error('usage: shots.mjs --logs <dir> --out <dir> [--only a,b] [--keep dir] [--reseed] [--no-build]');
   process.exit(2);
@@ -72,7 +75,7 @@ const backend = await startBackend({
 });
 const server = await serve({ out: buildDir, port: 0, backend });
 const port = server.address().port;
-const url = `http://127.0.0.1:${port}/?entry=app`;
+const url = `http://127.0.0.1:${port}/?entry=app${query ? `&${query}` : ''}`;
 
 const { chromium } = resolveTool('playwright');
 const browser = await chromium.launch();
