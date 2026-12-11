@@ -9,7 +9,7 @@ driven and screenshotted with Playwright. Nothing here is shipped.
 From the repo root:
 
     node tools/harness/build.mjs [--out /tmp/rf-harness-out]
-    node tools/harness/shots.mjs --logs <dir of pull .log.gz> --out <dir> [--only a,b] [--reseed] [--shift-dates]
+    node tools/harness/shots.mjs --logs <dir of pull .log.gz> --out <dir> [--only a,b] [--reseed] [--shift-dates] [--query 'theme=void-spire&glass=solid&motion=reduced']
     node tools/harness/serve.mjs --logs <dir> [--keep <dir>] [--port 4173]
     # then open http://127.0.0.1:4173/?entry=app
     node tools/harness/smoke.mjs --log <pull.log.gz>      # single-page Logs explorer check

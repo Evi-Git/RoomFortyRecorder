@@ -194,11 +194,19 @@ export const build = async (out = arg('out', '/tmp/rf-harness-out')) => {
       fs.copyFileSync(path.join(fonts, f), path.join(out, 'fonts', f));
     }
   }
+  // esbuild drops CSS imports ('.css': 'empty'), so App.tsx's
+  // `import './theme/theme.css'` must be appended by hand, after App.css as
+  // in the app. theme.css is plain CSS (no Tailwind directives) and points
+  // one folder deeper at the fonts (../../../assets/fonts).
   const cssFile = path.join(out, 'app.css');
+  const themeCss = fs.readFileSync(
+    path.join(repo, 'src', 'renderer', 'theme', 'theme.css'),
+    'utf8',
+  );
   fs.writeFileSync(
     cssFile,
-    fs
-      .readFileSync(cssFile, 'utf8')
+    `${fs.readFileSync(cssFile, 'utf8')}\n${themeCss}`
+      .replaceAll('../../../assets/fonts/', './fonts/')
       .replaceAll('../../assets/fonts/', './fonts/'),
   );
   return out;

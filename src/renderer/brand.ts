@@ -1,18 +1,20 @@
 /**
- * [RoomFortyRecorder] Brand colors for places that need a literal color
- * (video markers, tags, MUI props, inline styles). Styling in CSS/Tailwind
- * uses the --brand token or the `brand` Tailwind color instead; keep these
- * in step with --brand and --brand-soft in App.css.
+ * [RoomFortyRecorder] Theme colours for places that need a colour string
+ * (video markers, tags, MUI props, inline styles, SVG). They are CSS
+ * variable references, so they follow the active colorway
+ * (theme/colorways.ts) — usable anywhere CSS reads a colour, not in canvas
+ * or colour maths. Styling in CSS/Tailwind uses the `brand` / `panel-*`
+ * Tailwind colours instead.
  */
-export const BRAND = '#cca85c';
+export const BRAND = 'hsl(var(--brand))';
 /** Same as the `panel-line` Tailwind token, for inline styles. */
-export const PANEL_LINE = '#2A2521';
-export const BRAND_SOFT = '#debf7c';
+export const PANEL_LINE = 'hsl(var(--panel-line))';
+export const BRAND_SOFT = 'hsl(var(--brand-soft))';
 
 /**
  * Cooldown planner (wave 2b): boss mechanic kinds and spell categories, for
  * inline styles and SVG. Same values as the `mech-*` / `cat-*` Tailwind
- * colours (tailwind.config.js); raid DR uses the brand brass.
+ * colours (tailwind.config.js); raid DR uses the brand accent.
  */
 export const MECH_COLORS = {
   raid: '#E8875A',
@@ -33,4 +35,4 @@ export const SPELL_CATEGORY_COLORS = {
 } as const;
 
 /** A spell's sunken sub-row in the planner (`row-sub`). */
-export const ROW_SUB = '#1A1714';
+export const ROW_SUB = 'hsl(var(--row-sub))';

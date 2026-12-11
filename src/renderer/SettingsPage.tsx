@@ -9,6 +9,7 @@ import {
 import { ConfigurationSchema } from 'config/configSchema';
 import { getLocalePhrase } from 'localisation/translations';
 import GeneralSettings from './GeneralSettings';
+import AppearanceSettings from './AppearanceSettings';
 import FlavourSettings from './FlavourSettings';
 import PVESettings from './PVESettings';
 import CloudSettings from './CloudSettings';
@@ -80,6 +81,7 @@ const SettingsPage: React.FC<IProps> = (props: IProps) => {
 
           {tab === 'application' && (
             <>
+              <AppearanceSettings />
               <GeneralSettings
                 recorderStatus={recorderStatus}
                 appState={appState}

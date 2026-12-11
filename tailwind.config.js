@@ -17,19 +17,22 @@ module.exports = {
     },
     extend: {
       colors: {
-        // [RoomFortyRecorder] Brand surfaces (literal, so nothing shifts):
-        // walnut page, panels, and their lines. Use these, not hex values.
-        walnut: '#171412',
+        // [RoomFortyRecorder] Surfaces follow the active colorway
+        // (renderer/theme/colorways.ts): walnut = page canvas, panel =
+        // surface, panel-raised = surface-2, panel-line = lines.
+        walnut: 'hsl(var(--walnut) / <alpha-value>)',
         panel: {
-          DEFAULT: '#1E1A17',
-          deep: '#191512',
-          raised: '#231F1C',
-          line: '#2A2521',
+          DEFAULT: 'hsl(var(--panel) / <alpha-value>)',
+          deep: 'hsl(var(--panel-deep) / <alpha-value>)',
+          raised: 'hsl(var(--panel-raised) / <alpha-value>)',
+          line: 'hsl(var(--panel-line) / <alpha-value>)',
         },
         // Cooldown planner (wave 2b, design D "Brass & Walnut additions"):
         // a spell's sunken sub-row, boss mechanic kinds, spell categories.
-        // Literal copies for inline styles: renderer/brand.ts.
-        'row-sub': '#1A1714',
+        // Copies for inline styles: renderer/brand.ts.
+        'row-sub': 'hsl(var(--row-sub) / <alpha-value>)',
+        // A selected row (class colours read here; add an accent bar).
+        'row-selected': 'hsl(var(--row-selected) / <alpha-value>)',
         mech: {
           raid: '#E8875A',
           tank: '#E07A9B',
@@ -77,8 +80,9 @@ module.exports = {
           foreground: 'hsl(var(--muted-foreground))',
         },
         accent: {
-          DEFAULT: 'hsl(var(--accent))',
-          foreground: 'hsl(var(--accent-foreground))',
+          // Hover fill (shadcn "accent"); the spec's --accent is `brand`.
+          DEFAULT: 'hsl(var(--accent-hover))',
+          foreground: 'hsl(var(--accent-hover-foreground))',
         },
         popover: {
           DEFAULT: 'hsl(var(--popover))',
@@ -121,7 +125,8 @@ module.exports = {
       },
       fontFamily: {
         sans: ['var(--font-sans)', ...fontFamily.sans],
-        display: ['"Source Serif 4"', 'Georgia', ...fontFamily.serif],
+        display: ['var(--font-display)', ...fontFamily.sans],
+        mono: ['var(--font-mono)', ...fontFamily.mono],
       },
       textShadow: {
         instance:
