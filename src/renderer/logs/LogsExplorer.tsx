@@ -1,3 +1,4 @@
+import Spinner from 'renderer/components/Spinner/Spinner';
 import { local, PREF, PrefKey } from '../prefs';
 import React from 'react';
 import {
@@ -710,9 +711,11 @@ const LogsExplorer = ({
               {meter === 'healing' &&
                 mitigations &&
                 (!auraDrs || (passive && !talentDrs)) && (
-                  <span className="text-xs text-foreground animate-pulse">
-                    Looking up buffs and talents…
-                  </span>
+                  <Spinner
+                    size={14}
+                    label="Looking up buffs and talents…"
+                    className="text-xs"
+                  />
                 )}
               <ExpressionInput
                 value={exprText}

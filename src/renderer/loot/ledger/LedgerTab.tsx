@@ -343,7 +343,7 @@ const LedgerTab = () => {
       )}
 
       {state.status === 'loading' && (
-        <LoadingState label="Loading loot ledger…" />
+        <LoadingState label="Loading loot ledger…" shape="table" />
       )}
 
       {state.status === 'failed' && state.error && (

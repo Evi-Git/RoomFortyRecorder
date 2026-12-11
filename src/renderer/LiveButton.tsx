@@ -1,4 +1,5 @@
 import React from 'react';
+import Spinner from 'renderer/components/Spinner/Spinner';
 import { Radio, Settings2 } from 'lucide-react';
 import { Button } from './components/Button/Button';
 import { Tooltip } from './components/Tooltip/Tooltip';
@@ -57,7 +58,7 @@ const LiveButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
 
   const live = state.status === 'live';
   const reconnecting = state.status === 'reconnecting';
-  // Waiting on the live server: pulse, and offer Stop.
+  // Waiting on the live server: spinner, and offer Stop.
   const connecting = state.status === 'connecting' || reconnecting;
 
   let label = 'Go live';
@@ -84,14 +85,18 @@ const LiveButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
         <Button
           variant={live ? 'destructive' : 'outline'}
           size="icon"
-          className={`h-10 w-10 ${connecting ? 'animate-pulse' : ''}`}
+          className="h-10 w-10"
           disabled={busy}
           onClick={toggle}
           aria-label={
             live ? 'Live. Stop' : connecting ? `${label} Stop` : label
           }
         >
-          <Radio size={16} className={live ? 'animate-pulse' : 'text-brand'} />
+          {connecting ? (
+            <Spinner size={14} />
+          ) : (
+            <Radio size={16} className={live ? undefined : 'text-brand'} />
+          )}
         </Button>
       </Tooltip>
     );
@@ -104,14 +109,15 @@ const LiveButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
           <Button
             variant={live ? 'destructive' : 'outline'}
             size="sm"
-            className={`h-10 flex-1 justify-center gap-x-2 text-sm text-foreground-lighter ${live ? '' : 'border-brand/60 bg-transparent hover:bg-brand/10'} ${connecting ? 'animate-pulse' : ''}`}
+            className={`h-10 flex-1 justify-center gap-x-2 text-sm text-foreground-lighter ${live ? '' : 'border-brand/60 bg-transparent hover:bg-brand/10'}`}
             disabled={busy}
             onClick={toggle}
           >
-            <Radio
-              size={15}
-              className={live ? 'animate-pulse' : 'text-brand'}
-            />
+            {connecting ? (
+              <Spinner size={14} />
+            ) : (
+              <Radio size={15} className={live ? undefined : 'text-brand'} />
+            )}
             <span>{label}</span>
             {(live || connecting) && (
               <span className="ml-1 text-xs opacity-80">· Stop</span>

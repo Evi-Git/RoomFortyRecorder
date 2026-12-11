@@ -126,7 +126,7 @@ const DiagnosticsDialog = (props: IProps) => {
       >
         {zipping ? (
           <>
-            <Spinner size={'20px'} className="pr-2" />
+            <Spinner size={14} className="mr-2" />
             {getLocalePhrase(language, Phrase.DiagnosticsZippingInProgress)}
           </>
         ) : (

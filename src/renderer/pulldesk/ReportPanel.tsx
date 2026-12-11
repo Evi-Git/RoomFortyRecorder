@@ -1,3 +1,4 @@
+import Spinner from 'renderer/components/Spinner/Spinner';
 import React from 'react';
 import { dateTime } from 'renderer/clock';
 import { BarChart3, Play, RefreshCw } from 'lucide-react';
@@ -192,10 +193,7 @@ const ReportPanel = (props: ReportPanelProps) => {
                 onClick={reanalyze}
                 title="Rebuild this report with the current note and avoidable list"
               >
-                <RefreshCw
-                  size={14}
-                  className={reanalyzing ? 'animate-spin' : undefined}
-                />{' '}
+                {reanalyzing ? <Spinner size={14} /> : <RefreshCw size={14} />}{' '}
                 {reanalyzing ? 'Re-running…' : 'Re-run'}
               </button>
             )}

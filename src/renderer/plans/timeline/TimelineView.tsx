@@ -648,7 +648,7 @@ const NoTimeline = ({ failed }: { failed: boolean }) => {
 const TimelineView = () => {
   const { timeline } = usePlanEditor();
   if (timeline.status === 'loading')
-    return <LoadingState label="Loading the boss timeline…" />;
+    return <LoadingState label="Loading the boss timeline…" shape="timeline" />;
   if (
     timeline.status === 'failed' ||
     timeline.status === 'none' ||

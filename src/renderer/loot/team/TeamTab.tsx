@@ -298,7 +298,7 @@ const TeamTab = () => {
       </div>
 
       {state.status === 'loading' && !state.data && (
-        <LoadingState label="Loading Team loot overview…" />
+        <LoadingState label="Loading Team loot overview…" shape="table" />
       )}
       {state.status === 'failed' && state.error && !state.data && (
         <ErrorState

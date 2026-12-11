@@ -49,11 +49,11 @@ export const EN_LABELS: SidebarLabels = {
   watcherDown: "Can't see the combat log folder, retrying…",
 };
 
-export type Tone = 'good' | 'brass' | 'bad' | 'warn' | 'quiet';
+export type Tone = 'rec' | 'good' | 'brass' | 'bad' | 'warn' | 'quiet';
 
 export type RecorderLine = {
   tone: Tone;
-  /** The dot pulses. */
+  /** Busy: the REC dot breathes; other tones show the spinner. */
   pulse: boolean;
   text: string;
 };
@@ -74,7 +74,7 @@ export const recorderLine = (
   };
   switch (status) {
     case RecStatus.Recording:
-      return { tone: 'brass', pulse: true, text: labels.recording };
+      return { tone: 'rec', pulse: true, text: labels.recording };
     case RecStatus.ReadyToRecord:
       return { tone: 'good', pulse: false, text: labels.ready };
     case RecStatus.WaitingForWoW:

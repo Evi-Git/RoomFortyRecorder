@@ -1,8 +1,10 @@
+import Spinner from 'renderer/components/Spinner/Spinner';
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { UpdateStatus } from 'main/AppUpdater';
 import { cn } from 'renderer/components/utils';
 import { timeOfDay } from 'renderer/clock';
+import { GlideBar } from 'renderer/components/Progress/Progress';
 
 /**
  * [RoomFortyRecorder] Version line with a "Check for updates" link under
@@ -100,9 +102,16 @@ const UpdateCheck: React.FC<IProps> = ({ versionLabel, version }) => {
           },
         )}
       >
-        <RefreshCw size={11} className={cn({ 'animate-spin': busy })} />
+        {busy ? (
+          <Spinner size={14} className="text-current" />
+        ) : (
+          <RefreshCw size={11} />
+        )}
         <span>{describe(status)}</span>
       </button>
+      {busy && (
+        <GlideBar label={describe(status)} className="mt-1 h-[3px] w-24" />
+      )}
     </div>
   );
 };

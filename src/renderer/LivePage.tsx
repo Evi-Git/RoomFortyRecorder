@@ -1,3 +1,4 @@
+import Spinner from 'renderer/components/Spinner/Spinner';
 import { local, PREF } from './prefs';
 import React from 'react';
 import { formatDurationLong } from './format';
@@ -654,9 +655,10 @@ const LivePage: React.FC = () => {
               {gate || (
                 <div className="flex flex-col items-center gap-y-2">
                   {status === 'connecting' && (
-                    <p className="m-0 animate-pulse">
-                      {message || `Connecting to ${watching}…`}
-                    </p>
+                    <Spinner
+                      size={14}
+                      label={message || `Connecting to ${watching}…`}
+                    />
                   )}
                   {status === 'error' && (
                     <>
@@ -689,9 +691,12 @@ const LivePage: React.FC = () => {
 
           {status === 'playing' && stats && stats.stalledSeconds >= 3 && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/60 px-6 text-center">
-              <p className="animate-pulse">
-                No picture from {watching} for {stats.stalledSeconds}s. Their
-                game or connection may have dropped…
+              <p className="m-0 flex items-center gap-x-2">
+                <Spinner size={14} />
+                <span>
+                  No picture from {watching} for {stats.stalledSeconds}s. Their
+                  game or connection may have dropped…
+                </span>
               </p>
             </div>
           )}

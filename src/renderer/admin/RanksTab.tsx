@@ -631,7 +631,8 @@ const Editor = ({
 
 const RanksTab = ({ data }: { data: AdminData }) => {
   const { perms } = data;
-  if (perms.kind === 'loading') return <LoadingState label="Loading ranks…" />;
+  if (perms.kind === 'loading')
+    return <LoadingState label="Loading ranks…" shape="table" />;
   if (perms.kind === 'error') {
     return (
       <ErrorState

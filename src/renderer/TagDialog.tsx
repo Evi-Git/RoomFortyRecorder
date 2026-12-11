@@ -1,4 +1,5 @@
 import { CloudStatus, RendererVideo } from 'main/types';
+import { ProgressRing } from './components/Progress/Progress';
 import {
   Dispatch,
   SetStateAction,
@@ -28,7 +29,6 @@ import {
 } from '@tanstack/react-table';
 import { getVideoGroup } from './rendererutils';
 import { ScrollArea } from './components/ScrollArea/ScrollArea';
-import CircularProgress from '@mui/material/CircularProgress/CircularProgress';
 import {
   populatePlayerCell,
   populateStorageCell,
@@ -374,11 +374,11 @@ export default function TagDialog(props: IProps) {
         />
         {debounceProgress !== null && (
           <div className="absolute right-2 top-2">
-            <CircularProgress
-              variant="determinate"
-              color="inherit"
+            <ProgressRing
               value={Math.min(debounceProgress, 100)}
               size={16}
+              stroke={2}
+              label="Saving"
             />
           </div>
         )}

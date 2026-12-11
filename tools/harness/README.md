@@ -13,6 +13,7 @@ From the repo root:
     node tools/harness/serve.mjs --logs <dir> [--keep <dir>] [--port 4173]
     # then open http://127.0.0.1:4173/?entry=app
     node tools/harness/smoke.mjs --log <pull.log.gz>      # single-page Logs explorer check
+    # ?entry=motion[&theme=warm-linen&motion=reduced]: every motion/loading primitive on one page
     node tools/harness/backend.mjs --logs <dir>            # just the seeded guild server
 
 `shots.mjs` builds if the sources changed, starts the backend, runs every

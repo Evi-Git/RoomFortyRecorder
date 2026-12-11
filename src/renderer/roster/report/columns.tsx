@@ -1,4 +1,5 @@
 // [RoomFortyRecorder] Roster, Report: the columns of every view (wave 3).
+import Spinner from 'renderer/components/Spinner/Spinner';
 import React from 'react';
 import { Check, RefreshCw } from 'lucide-react';
 import { Tooltip } from '../../components/Tooltip/Tooltip';
@@ -641,10 +642,11 @@ export const DATA: (c: ColumnContext) => Column[] = (c) => [
               title="Refresh this character"
               className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:opacity-50"
             >
-              <RefreshCw
-                size={12}
-                className={c.refreshing === row.key ? 'animate-spin' : ''}
-              />
+              {c.refreshing === row.key ? (
+                <Spinner size={14} />
+              ) : (
+                <RefreshCw size={12} />
+              )}
               Refresh
             </button>
           ),

@@ -172,7 +172,9 @@ const ActivityTab = ({
           onRetry={refresh}
         />
       )}
-      {!entries && !error && <LoadingState label="Loading activity…" />}
+      {!entries && !error && (
+        <LoadingState label="Loading activity…" shape="table" />
+      )}
       {entries && entries.length === 0 && (
         <EmptyState>Nothing here yet.</EmptyState>
       )}
