@@ -14,4 +14,5 @@ Synchronize `WAVE.md` in the private companion notes repo (`../RoomForty-Notes`,
    - Append **1 terse line** to `## Recent Handoff Log` (date, model, PR/SHA, status, next owner — leave fix details on GitHub).
    - **Rotate history:** Move shipped wave sections, checked `[x]` items, and Handoff Log rows beyond the latest 8 into `"$NOTES/archive/WAVE-YYYY-MM.md"`.
    - Keep `handoff.txt` removed unless an active mid-session scratchpad is needed (clear it once committed/handed off via PR + `WAVE.md`).
+   - Keep `**[Gemini Web: <Mode> | <When>]**` backlog items in sync with `"$NOTES/gemini-queue.md"` (add ready-to-paste prompts for newly surfaced external research / UI prototype / release-comms tasks; remove completed entries once their output is landed in `decisions/` or posted).
 4. Show the diff to the maintainer, then commit and push `"$NOTES"` `main` (never copy private audit notes or raider data into `RoomFortyRecorder`).

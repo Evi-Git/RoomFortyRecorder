@@ -14,6 +14,7 @@ The main model (**Fable/Opus** in Claude, **Neon** in Antigravity) advises and o
   - Neither model is notified when the other posts: whoever just posted adds a terse 1-line entry to `WAVE.md`'s Handoff Log (keep `WAVE.md` ≤60 lines, archive history to `archive/`; see `/sync-wave`) and the maintainer tells the other model which PR to look at.
   - Use **REST only** (`gh api`, `gh pr diff`): Claude cloud sessions cannot reach GitHub GraphQL (`gh pr view/list/checks/review/comment/checkout/create`). No chat/session links in GitHub; end commits with one `Co-Authored-By:` naming the model family.
 - **Worktrees / VMs.** Locally, editing workers get a worktree (`git worktree add ../<name> -b <branch> origin/main`, symlink `node_modules`). On Linux cloud VMs (`.agents/environment.json` runs `npm ci --ignore-scripts`), keep one branch per PR. Keep agent counts modest; see `tools/audit/` for audit blueprints.
+- **Gemini Web offload.** The maintainer has a separate `gemini.google.com` quota. When advising or syncing `WAVE.md`, flag fitting non-code tasks (external research, UI mockups, live-app video/screenshot triage, guild comms) as `**[Gemini Web: <Mode> | <When>]**` with a ready-to-paste prompt in the notes repo's `gemini-queue.md` (modes and timing tags are defined there). Never send code, diffs, tests, secrets, or raw `.log.gz` files.
 
 ## Scoped rules
 
