@@ -36,7 +36,7 @@ const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
       >
         <div
           className={cn('ag-progress-fill', sheen && 'ag-sheen')}
-          style={{ transform: `translateX(-${100 - pct}%)` }}
+          style={{ width: `${pct}%` }}
         />
       </div>
     );

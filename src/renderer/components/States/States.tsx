@@ -104,7 +104,7 @@ export const TimelineSkeleton = ({
         className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-2.5"
       >
         <Shim className="h-2.5 w-full" />
-        <div className="relative h-[18px] rounded-md border border-panel-line bg-panel-raised">
+        <div className="relative h-[18px] overflow-hidden rounded-md border border-panel-line bg-panel-deep">
           {/* Staggered blocks so lanes don't line up like a table. */}
           <div
             className="absolute top-[3px] bottom-[3px] ag-shimmer rounded"

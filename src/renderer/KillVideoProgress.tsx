@@ -51,8 +51,7 @@ const KillVideoProgress = (props: IProps) => {
       role="status"
       className={cn(
         'fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[30rem] max-w-[calc(100vw-2rem)]',
-        'glass-hud rounded-[14px] border border-panel-line px-4 py-2.5',
-        'shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)]',
+        'glass-hud glass-hud-float rounded-[14px] border border-panel-line px-4 py-2.5',
         'animate-in slide-in-from-bottom-full fade-in duration-300',
       )}
     >

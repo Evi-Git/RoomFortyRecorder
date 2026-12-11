@@ -14,14 +14,21 @@ type SpinnerProps = {
   size?: 14 | 20;
   /** Calm text shown beside it (also the accessible name). */
   label?: string;
+  /**
+   * Icon-slot use (inside a button, a status dot, next to text that already
+   * says what's happening): hidden from assistive tech, no extra live region.
+   */
+  decorative?: boolean;
   className?: string;
 };
 
 export default function Spinner({
   size = 20,
   label,
+  decorative = false,
   className = '',
 }: SpinnerProps) {
+  const silent = Boolean(label) || decorative;
   const svg = (
     <svg
       className={cn('ag-spinner text-brand', !label && className)}
@@ -30,9 +37,9 @@ export default function Spinner({
       viewBox="0 0 20 20"
       fill="none"
       strokeWidth={size === 14 ? 2.1 : 1.5}
-      aria-hidden={label ? true : undefined}
-      role={label ? undefined : 'status'}
-      aria-label={label ? undefined : 'Loading'}
+      aria-hidden={silent ? true : undefined}
+      role={silent ? undefined : 'status'}
+      aria-label={silent ? undefined : 'Loading'}
     >
       <circle className="ag-spinner-track" cx="10" cy="10" r="8" />
       {/* A quarter-plus arc of the r=8 circle (circumference ≈ 50.3). */}

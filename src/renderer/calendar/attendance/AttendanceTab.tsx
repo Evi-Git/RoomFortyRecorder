@@ -192,7 +192,7 @@ const AttendanceTab = () => {
           onClick={reload}
         >
           {state.status === 'loading' ? (
-            <Spinner size={14} className="mr-1" />
+            <Spinner size={14} decorative className="mr-1" />
           ) : (
             <RefreshCw size={13} className="mr-1" />
           )}

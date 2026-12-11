@@ -68,11 +68,12 @@
 .ag-progress-fill {
   position: relative;
   height: 100%;
-  width: 100%;
+  width: 0;
   overflow: hidden;
-  border-radius: 999px;
+  /* Follows the track (a rounded-sm meter keeps square-ish ends). */
+  border-radius: inherit;
   background: hsl(var(--brand));
-  transition: transform 160ms linear;
+  transition: width 160ms linear;
 }
 /* A highlight on the accent fill (not text or a surface), so white on every colorway. */
 .ag-sheen::after {

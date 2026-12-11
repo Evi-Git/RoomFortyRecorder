@@ -643,7 +643,7 @@ export const DATA: (c: ColumnContext) => Column[] = (c) => [
               className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:opacity-50"
             >
               {c.refreshing === row.key ? (
-                <Spinner size={14} />
+                <Spinner size={14} decorative />
               ) : (
                 <RefreshCw size={12} />
               )}

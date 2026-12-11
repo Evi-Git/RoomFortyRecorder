@@ -115,7 +115,7 @@ const UploadStatus = ({
     >
       {line && (
         <span className={`flex items-center gap-x-1.5 ${TONES[line.tone]}`}>
-          {line.tone === 'busy' && <Spinner size={14} />}
+          {line.tone === 'busy' && <Spinner size={14} decorative />}
           {line.text}
         </span>
       )}

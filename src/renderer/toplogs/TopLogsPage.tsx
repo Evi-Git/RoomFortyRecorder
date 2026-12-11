@@ -479,7 +479,7 @@ const RankingsGrid = ({
         <div className="flex items-center gap-x-3 flex-wrap gap-y-1 rounded-md border border-panel-line bg-panel px-3 py-2 text-xs">
           {line && !error && (
             <span className="flex items-center gap-x-1.5 text-foreground-lighter">
-              <Spinner size={14} />
+              <Spinner size={14} decorative />
               {/* Only this short summary is live, and its text changes only when the counts do. */}
               <span aria-live="polite">{line}</span>
             </span>
@@ -868,7 +868,7 @@ const TopLogsPage = ({
           )}
           {info?.status.running && (
             <span className="flex items-center gap-x-1 text-xs text-foreground">
-              <Spinner size={14} /> Daily crawl {info.status.done}/
+              <Spinner size={14} decorative /> Daily crawl {info.status.done}/
               {info.status.total}
             </span>
           )}

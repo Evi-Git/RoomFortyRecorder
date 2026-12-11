@@ -103,7 +103,7 @@ const UpdateCheck: React.FC<IProps> = ({ versionLabel, version }) => {
         )}
       >
         {busy ? (
-          <Spinner size={14} className="text-current" />
+          <Spinner size={14} decorative className="text-current" />
         ) : (
           <RefreshCw size={11} />
         )}

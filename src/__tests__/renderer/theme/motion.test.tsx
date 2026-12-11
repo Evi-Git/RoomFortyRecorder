@@ -88,14 +88,27 @@ describe('motion components', () => {
     expect(s.getAttribute('aria-label')).toBe('Loading');
   });
 
+  it('Spinner: decorative icon-slot use adds no live region or name', () => {
+    const { container, queryByRole } = render(
+      <button type="button">
+        <Spinner size={14} decorative /> Refresh
+      </button>,
+    );
+    expect(queryByRole('status')).toBeNull();
+    expect(container.querySelector('svg')!.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(queryByRole('button')!.textContent!.trim()).toBe('Refresh');
+  });
+
   it('Progress: sheen only when asked, value clamped', () => {
     const { container, rerender } = render(<Progress value={140} sheen />);
     const fill = () => container.querySelector('.ag-progress-fill')!;
     expect(fill().classList.contains('ag-sheen')).toBe(true);
-    expect((fill() as HTMLElement).style.transform).toBe('translateX(-0%)');
+    expect((fill() as HTMLElement).style.width).toBe('100%');
     rerender(<Progress value={40} />);
     expect(fill().classList.contains('ag-sheen')).toBe(false);
-    expect((fill() as HTMLElement).style.transform).toBe('translateX(-60%)');
+    expect((fill() as HTMLElement).style.width).toBe('40%');
   });
 
   it('GlideBar and ProgressRing', () => {

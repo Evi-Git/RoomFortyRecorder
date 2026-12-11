@@ -87,7 +87,7 @@ const Gallery = () => (
           >
             <span>Pull #140</span>
             <span />
-            <span className="justify-self-end whitespace-nowrap rounded-full border border-error-border bg-error/15 px-2 py-0.5 text-[11px] font-semibold text-error-text">
+            <span className="ml-auto whitespace-nowrap rounded-full border border-error-border bg-error/15 px-2 py-0.5 text-[11px] font-semibold text-error-text">
               Unavailable
             </span>
           </div>

@@ -314,7 +314,7 @@ const ReportTab = () => {
                   }
                 >
                   {report?.refreshing || refreshing === '*' ? (
-                    <Spinner size={14} className="mr-1.5" />
+                    <Spinner size={14} decorative className="mr-1.5" />
                   ) : (
                     <RefreshCw size={12} className="mr-1.5" />
                   )}

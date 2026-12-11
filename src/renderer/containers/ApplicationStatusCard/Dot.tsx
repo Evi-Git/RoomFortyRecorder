@@ -47,7 +47,7 @@ const Dot = ({
   if (pulse && tone !== 'rec') {
     return (
       <span data-tone={tone} className={cn('inline-flex', className)}>
-        <Spinner size={14} className={SPINNER_TONES[tone]} />
+        <Spinner size={14} decorative className={SPINNER_TONES[tone]} />
       </span>
     );
   }

@@ -692,7 +692,7 @@ const LivePage: React.FC = () => {
           {status === 'playing' && stats && stats.stalledSeconds >= 3 && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/60 px-6 text-center">
               <p className="m-0 flex items-center gap-x-2">
-                <Spinner size={14} />
+                <Spinner size={14} decorative />
                 <span>
                   No picture from {watching} for {stats.stalledSeconds}s. Their
                   game or connection may have dropped…

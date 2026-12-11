@@ -1,4 +1,6 @@
 import Spinner from 'renderer/components/Spinner/Spinner';
+import Progress, { GlideBar } from '../components/Progress/Progress';
+import { TableSkeleton } from '../components/States/States';
 import { local, PREF, PrefKey } from '../prefs';
 import React from 'react';
 import {
@@ -460,32 +462,42 @@ const LogsExplorer = ({
       return <>{fallback(missing)}</>;
     return (
       <div data-state="loading" className="flex flex-col gap-y-2 max-w-[520px]">
-        <p className="text-sm text-foreground m-0">Reading the combat log…</p>
+        <Spinner size={14} label="Reading the combat log…" />
         {metas.map((m) => {
           const f = load.progress[m.id];
+          const failed = Boolean(load.errors[m.id]);
           return (
-            <div key={m.id} className="flex items-center gap-x-3 text-xs">
-              <span className="w-[70px] text-foreground-lighter">
+            <div
+              key={m.id}
+              className="grid grid-cols-[70px_minmax(0,1fr)_96px] items-center gap-x-3 text-xs"
+            >
+              <span className="truncate text-foreground-lighter">
                 {m.label}
               </span>
-              <span className="flex-1 h-1.5 rounded bg-panel-line overflow-hidden">
-                <span
-                  className="block h-full bg-brand transition-all"
-                  style={{
-                    width: `${Math.round((f ?? (load.errors[m.id] ? 0 : 0.02)) * 100)}%`,
-                  }}
+              {failed ? (
+                <span />
+              ) : f === undefined ? (
+                <GlideBar label={`${m.label}: waiting`} />
+              ) : (
+                <Progress
+                  value={Math.round(f * 100)}
+                  sheen
+                  aria-label={m.label}
                 />
-              </span>
-              <span className="w-[120px] text-foreground">
-                {load.errors[m.id]
-                  ? 'Not available'
-                  : f === undefined
-                    ? 'Waiting'
-                    : `${Math.round(f * 100)}%`}
-              </span>
+              )}
+              {failed ? (
+                <span className="ml-auto whitespace-nowrap rounded-full border border-error-border bg-error/15 px-2 py-0.5 text-[11px] font-semibold text-error-text">
+                  Not available
+                </span>
+              ) : (
+                <span className="num text-right text-foreground">
+                  {f === undefined ? 'Waiting' : `${Math.round(f * 100)}%`}
+                </span>
+              )}
             </div>
           );
         })}
+        <TableSkeleton rows={4} className="mt-2 opacity-60" />
       </div>
     );
   }

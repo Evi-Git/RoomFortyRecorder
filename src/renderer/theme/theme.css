@@ -128,6 +128,13 @@
   backdrop-filter: var(--backdrop-hud);
   box-shadow: inset 0 1px 0 0 var(--specular-edge);
 }
+/* A floating HUD pill (kill video progress): specular edge + drop shadow in
+   one rule, since a stacked shadow-[...] utility loses to .glass-hud. */
+.glass-hud.glass-hud-float {
+  box-shadow:
+    inset 0 1px 0 0 var(--specular-edge),
+    0 10px 28px -8px rgba(0, 0, 0, 0.45);
+}
 
 /* Popovers, tooltips, palette, drawers, toasts. */
 .glass-overlay {

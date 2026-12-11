@@ -193,7 +193,11 @@ const ReportPanel = (props: ReportPanelProps) => {
                 onClick={reanalyze}
                 title="Rebuild this report with the current note and avoidable list"
               >
-                {reanalyzing ? <Spinner size={14} /> : <RefreshCw size={14} />}{' '}
+                {reanalyzing ? (
+                  <Spinner size={14} decorative />
+                ) : (
+                  <RefreshCw size={14} />
+                )}{' '}
                 {reanalyzing ? 'Re-running…' : 'Re-run'}
               </button>
             )}

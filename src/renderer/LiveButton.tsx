@@ -93,7 +93,7 @@ const LiveButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
           }
         >
           {connecting ? (
-            <Spinner size={14} />
+            <Spinner size={14} decorative />
           ) : (
             <Radio size={16} className={live ? undefined : 'text-brand'} />
           )}
@@ -114,7 +114,7 @@ const LiveButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
             onClick={toggle}
           >
             {connecting ? (
-              <Spinner size={14} />
+              <Spinner size={14} decorative />
             ) : (
               <Radio size={15} className={live ? undefined : 'text-brand'} />
             )}
