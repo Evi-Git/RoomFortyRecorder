@@ -82,7 +82,7 @@ const Root = ({
           data-rail-dot={railDot}
           className={cn(
             'absolute right-2 top-1.5 h-1.5 w-1.5 rounded-full ring-2 ring-panel',
-            railDot === 'live' ? 'bg-green-400' : 'bg-brand',
+            railDot === 'live' ? 'bg-success' : 'bg-brand',
           )}
         />
       )}

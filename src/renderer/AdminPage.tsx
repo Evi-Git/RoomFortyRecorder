@@ -46,7 +46,7 @@ const AdminPage = () => {
 
   if (permissions && !permissions.owner) {
     return (
-      <div className="h-full w-full bg-background-higher px-6 pt-[48px] text-sm text-foreground">
+      <div className="h-full w-full bg-background-higher px-6 pt-[calc(var(--topbar-height)_+_16px)] text-sm text-foreground">
         Only the owner can open the Admin page.
       </div>
     );
@@ -94,7 +94,7 @@ const AdminPage = () => {
   const pane = (key: Tab) => (tab === key ? '' : 'hidden');
 
   return (
-    <div className="flex h-full w-full flex-col bg-background-higher pt-[32px] text-foreground-lighter">
+    <div className="flex h-full w-full flex-col bg-background-higher pt-[var(--topbar-height)] text-foreground-lighter">
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[1100px] flex-col gap-y-[22px] px-7 py-6 pb-10">
           <PageHeader

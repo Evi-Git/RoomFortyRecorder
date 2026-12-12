@@ -485,14 +485,14 @@ export const MemberDrawer = ({
         }}
       >
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+          <DialogPrimitive.Overlay className="overlay-backdrop ag-backdrop fixed inset-0 z-50" />
           <DialogPrimitive.Content
             aria-describedby={undefined}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               onReturnFocus();
             }}
-            className="fixed right-0 top-0 z-50 flex h-full w-[480px] max-w-full flex-col gap-y-4 overflow-y-auto border-l border-panel-line bg-panel p-6 font-sans shadow-[0_20px_60px_rgba(0,0,0,0.45)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right"
+            className="glass-overlay glass-drawer ag-drawer fixed right-0 top-0 z-50 flex h-full w-[480px] max-w-full flex-col gap-y-4 overflow-y-auto border-l border-panel-line p-6 font-sans"
           >
             {shown && (
               <>

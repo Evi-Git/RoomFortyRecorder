@@ -77,7 +77,7 @@ const InstantReplay = (props: IProps) => {
 
   if (!open) {
     return (
-      <div className="flex h-full w-full flex-col bg-background-higher pt-[32px]">
+      <div className="flex h-full w-full flex-col bg-background-higher pt-[var(--topbar-height)]">
         {header}
         <div className="mx-7 mt-5 rounded-lg border border-panel-line bg-panel px-[18px] py-6">
           <EmptyState>
@@ -92,7 +92,7 @@ const InstantReplay = (props: IProps) => {
   const replayIsStale = current && open.path !== current.path;
 
   return (
-    <div className="flex h-full w-full flex-col bg-background-higher pt-[32px]">
+    <div className="flex h-full w-full flex-col bg-background-higher pt-[var(--topbar-height)]">
       {header}
       <div className="flex min-h-0 flex-1">
         <VideoPlayer

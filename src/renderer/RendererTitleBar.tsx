@@ -15,7 +15,7 @@ const TitleBarButton = ({
     <button
       type="button"
       className={cn(
-        'w-8 h-8 inline-flex items-center justify-center align-top bg-transparent border-0 text-foreground-lighter outline-none hover:bg-card',
+        'w-[46px] h-[var(--topbar-height)] inline-flex items-center justify-center align-top bg-transparent border-0 text-foreground outline-none transition-colors hover:bg-panel-raised hover:text-foreground-lighter focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand',
         className,
       )}
       {...props}
@@ -59,7 +59,7 @@ const ViewAsBanner = () => {
   if (!permissions?.viewAs) return null;
   return (
     <div
-      className="absolute right-[104px] top-[4px] z-30 flex items-center gap-x-2 rounded-full bg-brand px-3 h-[24px] max-w-[240px] text-xs font-semibold text-background"
+      className="absolute right-[146px] top-1/2 -translate-y-1/2 z-30 flex items-center gap-x-2 rounded-full bg-brand px-3 h-[26px] max-w-[240px] text-xs font-semibold text-background"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
       <span className="truncate">
@@ -94,10 +94,13 @@ export default function RendererTitleBar() {
   return (
     <div
       id="title-bar"
-      className="w-full h-[32px] bg-background flex items-center justify-start px-4 pr-0 absolute top-0 left-0"
+      // Layer 4 glass across the whole window (over the sidebar and the
+      // pages, which pad by --topbar-height); the tab strip and the window
+      // buttons sit above it.
+      className="glass-chrome w-full h-[var(--topbar-height)] border-b border-panel-line flex items-center justify-start px-5 pr-0 absolute top-0 left-0 z-10"
     >
       {/* [RoomFortyRecorder] Lockup sits over the sidebar, left aligned. */}
-      <KeyholeMark size={18} className="text-brand mr-2" />
+      <KeyholeMark size={20} className="shrink-0 text-brand mr-2.5" />
       <div className="text-sm whitespace-nowrap [html[data-rail='1']_&]:hidden">
         <span className="font-display font-semibold text-foreground-lighter">
           Room Forty
@@ -128,7 +131,7 @@ export default function RendererTitleBar() {
           id="close-btn"
           aria-label="Close"
           title="Close"
-          className="hover:bg-destructive hover:text-white"
+          className="hover:bg-destructive hover:text-destructive-foreground"
           onClick={clickedQuit}
         >
           <X size={14} />

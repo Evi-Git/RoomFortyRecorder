@@ -317,17 +317,17 @@ const SideMenu = (props: IProps) => {
       label = tooltip;
       if (!disabled) {
         iconClass = 'text-brand';
-        nameClass = 'text-brand drop-shadow-[0_0_6px_rgba(204,168,92,0.35)]';
+        nameClass = 'text-brand drop-shadow-[0_0_6px_hsl(var(--brand)/0.35)]';
       }
     } else if (d.id === 'live') {
       const someoneLive = liveCount > 0;
       if (someoneLive) {
         label = `Watch live (${liveCount} live)`;
         railDot = 'live';
-        iconClass = 'text-green-400';
+        iconClass = 'text-success';
         extra = (
-          <span className="ml-auto flex items-center gap-x-1.5 text-xs text-green-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-green-400 shadow-[0_0_0_3px_rgba(74,222,128,0.2)]" />
+          <span className="ml-auto flex items-center gap-x-1.5 text-xs text-success">
+            <span className="h-1.5 w-1.5 rounded-full bg-success shadow-[0_0_0_3px_hsl(var(--success)/0.2)]" />
             {`${liveCount} live`}
           </span>
         );
@@ -419,8 +419,12 @@ const SideMenu = (props: IProps) => {
   return (
     <SidebarRailContext.Provider value={rail}>
       <div
-        className={`flex flex-col h-full bg-panel shrink-0 items-center pt-[44px] border-r border-panel-line transition-[width] duration-150 ${
-          rail ? 'w-14 px-1.5' : 'w-60 px-3'
+        // Layer 4 glass chrome under the 48px top bar: 232px, or a 64px
+        // icon rail (spec §5).
+        className={`glass-chrome flex flex-col h-full shrink-0 items-center pt-[calc(var(--topbar-height)_+_12px)] border-r border-panel-line transition-[width] duration-150 ${
+          rail
+            ? 'w-[var(--sidebar-width-collapsed)] px-2'
+            : 'w-[var(--sidebar-width)] px-3'
         }`}
         data-sidebar={rail ? 'rail' : 'full'}
       >

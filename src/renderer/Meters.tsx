@@ -1990,7 +1990,7 @@ export const LogsPage = ({
   const [split, setSplit] = useSessionState(PREF.logsSplit, false, isBoolean);
   return (
     <WatchContext.Provider value={watcher}>
-      <div className="flex flex-col w-full h-full bg-walnut text-foreground-lighter pt-[32px]">
+      <div className="flex flex-col w-full h-full bg-walnut text-foreground-lighter pt-[var(--topbar-height)]">
         <div className="px-7 pt-5">
           <PageHeader
             title={

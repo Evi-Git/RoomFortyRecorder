@@ -239,7 +239,7 @@ const HomePage = ({
   return (
     <main
       aria-label="Home"
-      className="flex h-full w-full flex-col gap-y-5 overflow-y-auto bg-walnut px-7 pb-8 pt-[52px] text-foreground-lighter"
+      className="flex h-full w-full flex-col gap-y-5 overflow-y-auto bg-walnut px-7 pb-8 pt-[calc(var(--topbar-height)_+_20px)] text-foreground-lighter"
     >
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="flex flex-col gap-y-1">
