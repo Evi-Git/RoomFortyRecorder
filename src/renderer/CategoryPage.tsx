@@ -94,10 +94,11 @@ const ACTION_BUTTON =
  * (the default) also leaves room for the header, the filter bar and a few table rows.
  */
 const playerHeights = (chosen: number, windowHeight: number) => {
-  const max = Math.max(280, windowHeight - 245);
+  // Chrome reserves include the 48px in-flow top bar (+16px over legacy 32px).
+  const max = Math.max(280, windowHeight - 261);
   const shown =
     chosen === DEFAULT_PLAYER_HEIGHT
-      ? Math.min(chosen, Math.max(280, windowHeight - 345))
+      ? Math.min(chosen, Math.max(280, windowHeight - 361))
       : Math.min(chosen, max);
   return { shown, max };
 };
@@ -836,7 +837,7 @@ const CategoryPage = (props: IProps) => {
     const { actions, content } = getVideoSelection();
 
     return (
-      <div className="flex h-full w-full min-w-0 flex-col bg-walnut pt-[32px] text-foreground-lighter">
+      <div className="flex h-full w-full min-w-0 flex-col text-foreground-lighter">
         <PageHeader
           title={categoryLabel}
           subtitle={renderSubtitle(
@@ -859,7 +860,7 @@ const CategoryPage = (props: IProps) => {
   }
 
   return (
-    <div className="flex h-full w-full flex-col bg-walnut pt-[32px] text-foreground-lighter">
+    <div className="flex h-full w-full flex-col text-foreground-lighter">
       <PageHeader
         title={categoryLabel}
         subtitle={renderSubtitle(0, 0)}

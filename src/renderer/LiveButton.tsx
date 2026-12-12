@@ -85,7 +85,11 @@ const LiveButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
         <Button
           variant={live ? 'destructive' : 'outline'}
           size="icon"
-          className="h-10 w-10"
+          className={
+            live
+              ? 'h-9 w-full rounded-[10px]'
+              : 'h-9 w-full rounded-[10px] border-panel-line bg-panel-raised/40 hover:border-brand/40 hover:bg-brand/15'
+          }
           disabled={busy}
           onClick={toggle}
           aria-label={
@@ -109,7 +113,7 @@ const LiveButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
           <Button
             variant={live ? 'destructive' : 'outline'}
             size="sm"
-            className={`h-10 flex-1 justify-center gap-x-2 text-sm text-foreground-lighter ${live ? '' : 'border-brand/60 bg-transparent hover:bg-brand/10'}`}
+            className={`h-9 flex-1 justify-center gap-x-2 rounded-[10px] text-[13px] font-medium text-foreground-lighter ${live ? '' : 'border-panel-line bg-panel-raised/40 hover:border-brand/40 hover:bg-brand/15'}`}
             disabled={busy}
             onClick={toggle}
           >

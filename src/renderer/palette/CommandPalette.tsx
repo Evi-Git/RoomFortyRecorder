@@ -166,7 +166,7 @@ const PaletteDialog = () => {
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60" />
+        <DialogPrimitive.Overlay className="overlay-backdrop ag-backdrop fixed inset-0 z-50" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => event.preventDefault()}
@@ -174,7 +174,7 @@ const PaletteDialog = () => {
             event.preventDefault();
             inputRef.current?.focus();
           }}
-          className="fixed left-1/2 top-24 z-50 flex w-[min(640px,calc(100%-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-panel-line bg-panel font-sans text-foreground-lighter shadow-[0_20px_60px_rgba(0,0,0,0.45)]"
+          className="glass-overlay ag-modal fixed left-1/2 top-24 z-50 flex w-[min(640px,calc(100%-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-panel-line font-sans text-foreground-lighter"
         >
           <DialogPrimitive.Title className="sr-only">
             Search or jump to

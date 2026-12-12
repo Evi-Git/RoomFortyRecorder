@@ -1069,7 +1069,7 @@ const Builder = ({
           disabled={!ready}
           aria-describedby={ready ? undefined : saveWhyId}
           onClick={() => onSave(w)}
-          className="min-h-[36px] px-4 rounded-md bg-brand text-walnut text-[13px] font-semibold disabled:opacity-50"
+          className="min-h-[36px] px-4 rounded-md bg-brand text-primary-foreground text-[13px] font-semibold disabled:opacity-50"
         >
           {initial ? 'Save' : 'Add widget'}
         </button>
@@ -1334,7 +1334,7 @@ const AnalyzeView = ({
             <button
               type="button"
               onClick={() => setEditing('new')}
-              className="flex items-center gap-x-1 min-h-[34px] px-3.5 rounded-md bg-brand text-walnut text-[13px] font-semibold"
+              className="flex items-center gap-x-1 min-h-[34px] px-3.5 rounded-md bg-brand text-primary-foreground text-[13px] font-semibold"
             >
               <Plus size={14} /> Add widget
             </button>

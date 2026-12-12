@@ -24,10 +24,10 @@ const ErrorReporter = ({
       </HoverCardTrigger>
       <HoverCardContent side="right" align="end" sideOffset={24}>
         <div className="flex flex-col gap-y-2">
-          <p className="text-xs text-popover-foreground/75">
+          <p className="text-xs text-foreground">
             {getLocalePhrase(appState.language, Phrase.CrashHappenedText)}
           </p>
-          <ul className="text-xs text-popover-foreground/60 list-disc pl-4">
+          <ul className="text-xs text-foreground list-disc pl-4">
             {errorReports.map((report: ErrorReport) => {
               const dateString = dateTime(report.date);
               return (

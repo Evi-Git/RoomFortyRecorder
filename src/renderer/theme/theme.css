@@ -145,6 +145,13 @@
     0 12px 32px -12px rgba(0, 0, 0, 0.45);
 }
 
+/* The slide-over drawer: its shadow falls to the left, over the page. */
+.glass-overlay.glass-drawer {
+  box-shadow:
+    inset 1px 0 0 0 var(--specular-edge),
+    -16px 0 48px -12px rgba(0, 0, 0, 0.45);
+}
+
 /* The dimmed backdrop behind a modal or drawer. */
 .overlay-backdrop {
   background-color: var(--overlay-fill);

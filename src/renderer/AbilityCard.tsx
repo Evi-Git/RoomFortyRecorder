@@ -502,7 +502,7 @@ const AbilityName = (props: Props) => {
               className={`h-9 rounded-md text-[13px] font-semibold flex items-center justify-center gap-x-1.5 ${
                 data.avoidable
                   ? 'border border-brand text-brand'
-                  : 'bg-brand text-background'
+                  : 'bg-brand text-primary-foreground'
               }`}
             >
               {data.avoidable ? <Check size={14} /> : <Plus size={14} />}

@@ -32,7 +32,7 @@ const ServerVersionNotice = () => {
     <div
       role="status"
       data-state="behind"
-      className="fixed bottom-4 right-4 z-50 w-[340px] rounded-lg border border-brand/50 bg-popover shadow-lg p-3 flex gap-x-3 text-sm"
+      className="fixed bottom-4 right-4 z-50 w-[340px] rounded-lg glass-overlay border border-brand/50 p-3 flex gap-x-3 text-sm"
     >
       <ServerCog size={18} className="text-brand shrink-0 mt-0.5" />
       <div className="flex flex-col gap-y-1 min-w-0">

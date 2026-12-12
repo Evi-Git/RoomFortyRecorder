@@ -40,20 +40,14 @@ const ScrollabilityIndicator = ({
 }) => (
   <div
     className={cn(
-      'w-full flex h-2 absolute left-0 items-center justify-center transition-all text-foreground-lighter',
-      { 'bottom-0': direction === 'down' },
-      { '-top-[-2px]': direction === 'up' },
+      'pointer-events-none absolute left-0 flex h-5 w-full items-center justify-center text-foreground transition-opacity',
+      direction === 'down'
+        ? 'bottom-0 bg-gradient-to-t from-panel/90 via-panel/50 to-transparent'
+        : 'top-0 bg-gradient-to-b from-panel/90 via-panel/50 to-transparent',
       scrollabilityIndicatorClasses,
     )}
   >
-    <div
-      className={cn(
-        'w-[90%] absolute bottom-0 left-1/2 -translate-x-1/2 shadow-[0_0_8px_3px_rgba(0,0,0,0.73)]',
-        { 'bottom-0': direction === 'down' },
-        { 'bottom-[8px]': direction === 'up' },
-      )}
-    />
-    {direction === 'down' ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+    {direction === 'down' ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
   </div>
 );
 

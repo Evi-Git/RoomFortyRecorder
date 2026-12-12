@@ -66,7 +66,7 @@ const TestButton: React.FC<IProps> = (props: IProps) => {
     }
     return (
       <div className="flex flex-col gap-y-2">
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           {getLocalePhrase(appState.language, Phrase.TestButtonUnable)}
         </p>
       </div>

@@ -389,7 +389,7 @@ export const LogsTrends = () => {
               onClick={() => setKind(k.key)}
               className={`px-3 h-8 text-xs ${
                 kind === k.key
-                  ? 'bg-brand text-background font-semibold'
+                  ? 'bg-brand text-primary-foreground font-semibold'
                   : 'text-foreground-lighter hover:bg-card/50'
               }`}
             >

@@ -159,7 +159,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
     <div className="flex items-center gap-1">
       <Button
         size="xs"
-        className="bg-brand text-walnut hover:bg-brand/90"
+        className="bg-brand text-primary-foreground hover:bg-brand/90"
         disabled={busy}
         onClick={copyBoss}
       >

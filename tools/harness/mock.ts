@@ -107,6 +107,10 @@ const STICKY = new Set([
   'updateSaveStatus',
   'updateMicStatus',
   'updateActivityStatus',
+  'updateUploadProgress',
+  'updateDownloadProgress',
+  'updateUploadQueueLength',
+  'updateDownloadQueueLength',
 ]);
 
 const emit = (channel: string, ...args: unknown[]) => {

@@ -1,8 +1,8 @@
 import { Phrase } from 'localisation/phrases';
 import { getLocalePhrase } from 'localisation/translations';
-import { AlertTriangle, CloudDownload, CloudUpload } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { ConfigurationSchema } from 'config/configSchema';
-import { AppState, CloudState, CloudStatus as CloudInfo } from 'main/types';
+import { AppState, CloudStatus as CloudInfo } from 'main/types';
 import { Dispatch, SetStateAction, useEffect, useState } from 'react';
 import {
   HoverCard,
@@ -91,46 +91,6 @@ const CloudStatus = ({
   const { cloudStatus, language } = appState;
   const perms = usePermissions();
   const setOverlayOpen = usePreviewOverlay(setPreviewEnabled);
-
-  const [cloudState, setCloudState] = useState<CloudState>({
-    uploadProgress: 0,
-    downloadProgress: 0,
-    queuedUploads: 0,
-    queuedDownloads: 0,
-  });
-
-  useEffect(() => {
-    const unsubs = [
-      ipc.on('updateUploadProgress', (progress) => {
-        setCloudState((prevState) => ({
-          ...prevState,
-          uploadProgress: progress as number,
-        }));
-      }),
-      ipc.on('updateDownloadProgress', (progress) => {
-        setCloudState((prevState) => ({
-          ...prevState,
-          downloadProgress: progress as number,
-        }));
-      }),
-      ipc.on('updateDownloadQueueLength', (queued) => {
-        setCloudState((prevState) => ({
-          ...prevState,
-          queuedDownloads: queued as number,
-        }));
-      }),
-      ipc.on('updateUploadQueueLength', (queued) => {
-        setCloudState((prevState) => ({
-          ...prevState,
-          queuedUploads: queued as number,
-        }));
-      }),
-    ];
-
-    return () => {
-      unsubs.forEach((off) => off?.());
-    };
-  }, []);
 
   // [RoomFortyRecorder] Uploads that gave up. The main process owns the list
   // and sends all of it on every change.
@@ -283,7 +243,7 @@ const CloudStatus = ({
       <p
         className={cn(
           'text-xs',
-          strong ? 'text-popover-foreground' : 'text-popover-foreground/60',
+          strong ? 'text-popover-foreground' : 'text-foreground',
         )}
       >
         {offlineIn ? (
@@ -340,19 +300,6 @@ const CloudStatus = ({
   // In the states where it's the user's move the whole row is a real button.
   const RowTag = action ? 'button' : 'div';
 
-  const renderUploadIcon = () => {
-    if (cloudState.queuedUploads < 1) return <></>;
-    return (
-      <div className="inline-flex gap-x-[2px] text-xs text-foreground-lighter">
-        <CloudUpload size={14} />
-        {cloudState.uploadProgress.toFixed(0)}%
-        <span className="text-[0.60rem] text-foreground mx-[2px]">
-          {cloudState.queuedUploads > 1 && `+${cloudState.queuedUploads - 1}`}
-        </span>
-      </div>
-    );
-  };
-
   const renderFailedIcon = () => {
     if (failures.length < 1) return <></>;
     return (
@@ -363,20 +310,6 @@ const CloudStatus = ({
       >
         <AlertTriangle size={14} />
         {failures.length}
-      </div>
-    );
-  };
-
-  const renderDownloadIcon = () => {
-    if (cloudState.queuedDownloads < 1) return <></>;
-    return (
-      <div className="inline-flex gap-x-[2px] text-xs text-foreground-lighter">
-        <CloudDownload size={14} />
-        {cloudState.downloadProgress.toFixed(0)}%
-        <span className="text-[0.60rem] text-foreground mx-[2px]">
-          {cloudState.queuedDownloads > 1 &&
-            `+${cloudState.queuedDownloads - 1}`}
-        </span>
       </div>
     );
   };
@@ -417,8 +350,6 @@ const CloudStatus = ({
           </span>
           <div className="ml-auto flex items-center gap-x-2 shrink-0">
             {renderFailedIcon()}
-            {renderDownloadIcon()}
-            {renderUploadIcon()}
           </div>
         </RowTag>
         <HoverCardContent

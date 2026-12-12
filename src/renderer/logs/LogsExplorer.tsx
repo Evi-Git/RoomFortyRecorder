@@ -755,7 +755,7 @@ const LogsExplorer = ({
                     <SlidersHorizontal size={14} />
                     More filters
                     {moreCount > 0 && (
-                      <span className="rounded-full bg-brand px-1.5 text-[11px] font-semibold leading-4 text-walnut">
+                      <span className="rounded-full bg-brand px-1.5 text-[11px] font-semibold leading-4 text-primary-foreground">
                         {moreCount}
                       </span>
                     )}

@@ -52,7 +52,7 @@ const KillVideoProgress = (props: IProps) => {
       className={cn(
         'fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[30rem] max-w-[calc(100vw-2rem)]',
         'glass-hud glass-hud-float rounded-[14px] border border-panel-line px-4 py-2.5',
-        'animate-in slide-in-from-bottom-full fade-in duration-300',
+        'ag-float-in',
       )}
     >
       <div className="flex items-center gap-3">
