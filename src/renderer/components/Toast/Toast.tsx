@@ -22,16 +22,57 @@ const ToastProvider = ({
 const ToastViewport = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Viewport>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Viewport>
->(({ className, ...props }, ref) => (
-  <ToastPrimitives.Viewport
-    ref={ref}
-    className={cn(
-      'ag-toast-viewport fixed bottom-0 right-0 z-[100] flex max-h-screen w-full flex-col gap-y-2.5 p-5 md:max-w-[400px]',
-      className,
-    )}
-    {...props}
-  />
-));
+>(({ className, ...props }, ref) => {
+  const localRef = React.useRef<React.ElementRef<
+    typeof ToastPrimitives.Viewport
+  > | null>(null);
+  const [paused, setPaused] = React.useState(false);
+
+  const setRefs = React.useCallback(
+    (node: React.ElementRef<typeof ToastPrimitives.Viewport> | null) => {
+      localRef.current = node;
+      if (typeof ref === 'function') {
+        ref(node);
+      } else if (ref) {
+        (
+          ref as React.MutableRefObject<React.ElementRef<
+            typeof ToastPrimitives.Viewport
+          > | null>
+        ).current = node;
+      }
+    },
+    [ref],
+  );
+
+  React.useEffect(() => {
+    const el = localRef.current;
+    if (!el) return undefined;
+    const onPause = () => setPaused(true);
+    const onResume = () => setPaused(false);
+    el.addEventListener('toast.viewportPause', onPause);
+    el.addEventListener('toast.viewportResume', onResume);
+    // Radix detaches its window focus listener once the last toast unmounts;
+    // clear any stale pause when the window regains focus with no open toasts.
+    window.addEventListener('focus', onResume);
+    return () => {
+      el.removeEventListener('toast.viewportPause', onPause);
+      el.removeEventListener('toast.viewportResume', onResume);
+      window.removeEventListener('focus', onResume);
+    };
+  }, []);
+
+  return (
+    <ToastPrimitives.Viewport
+      ref={setRefs}
+      data-paused={paused ? '' : undefined}
+      className={cn(
+        'ag-toast-viewport fixed bottom-0 right-0 z-[100] flex max-h-screen w-full flex-col gap-y-2.5 p-5 md:max-w-[400px]',
+        className,
+      )}
+      {...props}
+    />
+  );
+});
 ToastViewport.displayName = ToastPrimitives.Viewport.displayName;
 
 const toastVariants = cva(

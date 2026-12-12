@@ -2,11 +2,19 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { TooltipProvider } from '../../../renderer/components/Tooltip/Tooltip';
 import { Segmented } from '../../../renderer/logs/Segmented';
-import { ToastHairline } from '../../../renderer/components/Toast/Toast';
-import SidebarUploadWidget from '../../../renderer/containers/ApplicationStatusCard/SidebarUploadWidget';
+import {
+  Toast,
+  ToastHairline,
+  ToastProvider,
+  ToastTitle,
+  ToastViewport,
+} from '../../../renderer/components/Toast/Toast';
+import SidebarUploadWidget, {
+  useCloudTransfers,
+} from '../../../renderer/containers/ApplicationStatusCard/SidebarUploadWidget';
 
 const read = (rel: string) =>
   fs.readFileSync(path.join(__dirname, '../../../renderer', rel), 'utf8');
@@ -95,7 +103,7 @@ describe('Wave 7.3 shell glass (Atmospheric Glass §2, §5, §6)', () => {
     expect(motion).toMatch(/\.ag-pop:not[^}]*--dur-fast/);
   });
 
-  it('toast hairline counts down the toast duration, unmounts on close, and keeps destructive actions legible', () => {
+  it('toast hairline counts down the toast duration, pauses with Radix viewport pause, unmounts on close, and keeps destructive actions legible', () => {
     const { container, rerender } = render(<ToastHairline duration={6000} />);
     const line = container.querySelector('.ag-toast-hairline') as HTMLElement;
     expect(line.style.getPropertyValue('--toast-duration')).toBe('6000ms');
@@ -105,6 +113,35 @@ describe('Wave 7.3 shell glass (Atmospheric Glass §2, §5, §6)', () => {
     expect(motion).toMatch(
       /\[data-motion='reduced'\] \.ag-toast-hairline \{[^}]*opacity: 0\.55/,
     );
+    expect(motion).toMatch(
+      /\.ag-toast-viewport\[data-paused\] \.ag-toast-hairline \{[^}]*animation-play-state: paused/,
+    );
+
+    // ToastViewport toggles data-paused in sync with Radix window blur/focus pause.
+    const mounted = render(
+      <ToastProvider>
+        <Toast open>
+          <ToastTitle>Saved</ToastTitle>
+          <ToastHairline duration={4200} />
+        </Toast>
+        <ToastViewport />
+      </ToastProvider>,
+    );
+    const viewport = mounted.container.querySelector(
+      '.ag-toast-viewport',
+    ) as HTMLElement;
+    expect(viewport).not.toBeNull();
+    expect(viewport.hasAttribute('data-paused')).toBe(false);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(viewport.hasAttribute('data-paused')).toBe(true);
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(viewport.hasAttribute('data-paused')).toBe(false);
+    mounted.unmount();
+
     // Toaster unmounts ToastHairline while closing (no 100%-width flash on fade-out).
     const toaster = read('components/Toast/Toaster.tsx');
     expect(toaster).toMatch(/open !== false && \(\s*<ToastHairline/);
@@ -116,7 +153,7 @@ describe('Wave 7.3 shell glass (Atmospheric Glass §2, §5, §6)', () => {
     expect(toastSrc).toContain('group-[.destructive]:text-destructive');
   });
 
-  it('sidebar upload widget morphs between expanded progress bar with sheen and collapsed SVG ring', () => {
+  it('sidebar upload widget morphs between expanded progress bar with sheen and collapsed SVG ring and clamps values', () => {
     const idle = {
       uploadProgress: 0,
       downloadProgress: 0,
@@ -151,6 +188,30 @@ describe('Wave 7.3 shell glass (Atmospheric Glass §2, §5, §6)', () => {
     expect(barRoot!.textContent).toContain('+2');
     expect(barRoot!.querySelector('.ag-progress-fill.ag-sheen')).not.toBeNull();
 
+    // Out-of-range and NaN values clamp consistently between visible text and aria-label.
+    rerender(
+      <TooltipProvider>
+        <SidebarUploadWidget
+          transfers={{
+            uploadProgress: 142,
+            downloadProgress: Number.NaN,
+            queuedUploads: 1,
+            queuedDownloads: 1,
+          }}
+        />
+      </TooltipProvider>,
+    );
+    const clampedBar = container.querySelector(
+      '[data-status="sidebar-upload"][data-mode="bar"]',
+    )!;
+    expect(clampedBar.textContent).toContain('100%');
+    expect(clampedBar.textContent).toContain('0%');
+    expect(clampedBar.textContent).not.toContain('142%');
+    expect(clampedBar.textContent).not.toContain('NaN');
+    const bars = clampedBar.querySelectorAll('[role="progressbar"]');
+    expect(bars[0]?.getAttribute('aria-label')).toBe('Uploading 100%');
+    expect(bars[1]?.getAttribute('aria-label')).toBe('Downloading 0%');
+
     rerender(
       <TooltipProvider>
         <SidebarUploadWidget transfers={active} compact />
@@ -163,6 +224,56 @@ describe('Wave 7.3 shell glass (Atmospheric Glass §2, §5, §6)', () => {
     const ring = ringRoot!.querySelector('[role="progressbar"]');
     expect(ring?.getAttribute('aria-valuenow')).toBe('64');
     expect(ringRoot!.querySelector('svg.ag-ring')).not.toBeNull();
+  });
+
+  it('useCloudTransfers subscribes to transfer IPC channels, updates state, and unsubscribes on unmount', () => {
+    const handlers = new Map<string, (...args: unknown[]) => void>();
+    const unsubs: jest.Mock[] = [];
+    const on = jest.fn((channel: string, cb: (...args: unknown[]) => void) => {
+      handlers.set(channel, cb);
+      const off = jest.fn();
+      unsubs.push(off);
+      return off;
+    });
+    const prevElectron = window.electron;
+    (window as unknown as { electron?: unknown }).electron = {
+      ipcRenderer: { on },
+    };
+
+    const Probe = () => {
+      const state = useCloudTransfers();
+      return <div data-testid="probe">{JSON.stringify(state)}</div>;
+    };
+
+    try {
+      const { getByTestId, unmount } = render(<Probe />);
+      expect(on).toHaveBeenCalledTimes(4);
+      expect(Array.from(handlers.keys()).sort()).toEqual([
+        'updateDownloadProgress',
+        'updateDownloadQueueLength',
+        'updateUploadProgress',
+        'updateUploadQueueLength',
+      ]);
+
+      act(() => {
+        handlers.get('updateUploadQueueLength')?.(2);
+        handlers.get('updateUploadProgress')?.(64);
+        handlers.get('updateDownloadQueueLength')?.(1);
+        handlers.get('updateDownloadProgress')?.(38);
+      });
+      expect(JSON.parse(getByTestId('probe').textContent || '{}')).toEqual({
+        uploadProgress: 64,
+        downloadProgress: 38,
+        queuedUploads: 2,
+        queuedDownloads: 1,
+      });
+
+      unmount();
+      expect(unsubs).toHaveLength(4);
+      unsubs.forEach((off) => expect(off).toHaveBeenCalledTimes(1));
+    } finally {
+      (window as unknown as { electron?: unknown }).electron = prevElectron;
+    }
   });
 
   it('segmented control keeps a sliding thumb on the active part', () => {

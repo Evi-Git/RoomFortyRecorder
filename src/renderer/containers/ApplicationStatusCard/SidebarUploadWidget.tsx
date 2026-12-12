@@ -64,12 +64,17 @@ export const useCloudTransfers = (): CloudTransferState => {
   return transfers;
 };
 
+const clampPct = (progress: number) =>
+  Math.round(
+    Math.max(0, Math.min(100, Number.isFinite(progress) ? progress : 0)),
+  );
+
 const describeTransfer = (
   kind: 'upload' | 'download',
   progress: number,
   queued: number,
 ) => {
-  const pct = Math.round(Math.max(0, Math.min(100, progress || 0)));
+  const pct = clampPct(progress);
   const verb = kind === 'upload' ? 'Uploading' : 'Downloading';
   const more = queued > 1 ? ` (+${queued - 1} queued)` : '';
   return `${verb} ${pct}%${more}`;
@@ -90,11 +95,12 @@ const SidebarUploadWidget = ({
   const hasDownload = transfers.queuedDownloads > 0;
   if (!hasUpload && !hasDownload) return null;
 
+  const uploadPct = clampPct(transfers.uploadProgress);
+  const downloadPct = clampPct(transfers.downloadProgress);
+
   if (compact) {
     const primaryKind = hasUpload ? 'upload' : 'download';
-    const primaryPct = hasUpload
-      ? transfers.uploadProgress
-      : transfers.downloadProgress;
+    const primaryPct = hasUpload ? uploadPct : downloadPct;
     const lines = [
       hasUpload
         ? describeTransfer(
@@ -162,11 +168,11 @@ const SidebarUploadWidget = ({
               )}
             </span>
             <span className="font-mono num text-[11px] font-semibold text-brand">
-              {Math.round(transfers.uploadProgress)}%
+              {uploadPct}%
             </span>
           </div>
           <Progress
-            value={transfers.uploadProgress}
+            value={uploadPct}
             sheen
             className="h-[5px]"
             aria-label={describeTransfer(
@@ -194,11 +200,11 @@ const SidebarUploadWidget = ({
               )}
             </span>
             <span className="font-mono num text-[11px] font-semibold text-brand">
-              {Math.round(transfers.downloadProgress)}%
+              {downloadPct}%
             </span>
           </div>
           <Progress
-            value={transfers.downloadProgress}
+            value={downloadPct}
             sheen
             className="h-[5px]"
             aria-label={describeTransfer(

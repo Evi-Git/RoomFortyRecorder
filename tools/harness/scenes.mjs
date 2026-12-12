@@ -5033,3 +5033,43 @@ scenes.push(
     },
   },
 );
+
+// --- wave 7.3: shell & sidebar upload widget ---
+scenes.push(
+  {
+    name: 'sidebar-upload-active',
+    shows:
+      'Expanded sidebar (232px) with active upload (64%, +2 queued) and download (38%) progress bars with specular sheen',
+    steps: async (t) => {
+      await t.emit('updateRecStatus', 3, '');
+      await t.emit('updateUploadQueueLength', 3);
+      await t.emit('updateUploadProgress', 64);
+      await t.emit('updateDownloadQueueLength', 1);
+      await t.emit('updateDownloadProgress', 38);
+      await t.page
+        .locator('[data-status="sidebar-upload"][data-mode="bar"]')
+        .waitFor({ timeout: 10000 });
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'sidebar-upload-ring',
+    shows:
+      'Folded sidebar rail (64px) with active upload/download synced into the 36px SVG ProgressRing',
+    steps: async (t) => {
+      await t.emit('updateRecStatus', 3, '');
+      await t.emit('updateUploadQueueLength', 3);
+      await t.emit('updateUploadProgress', 64);
+      await t.emit('updateDownloadQueueLength', 1);
+      await t.emit('updateDownloadProgress', 38);
+      await t.page
+        .locator('svg.lucide-panel-left-close')
+        .locator('xpath=..')
+        .click();
+      await t.page
+        .locator('[data-status="sidebar-upload"][data-mode="ring"]')
+        .waitFor({ timeout: 10000 });
+      await t.settle(500);
+    },
+  },
+);

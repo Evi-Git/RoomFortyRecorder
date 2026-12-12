@@ -287,8 +287,8 @@
 }
 
 /* Toasts: slide up 160ms; a 2px accent hairline counts down the toast's own
-   duration (--toast-duration, set per toast) and pauses while the stack is
-   hovered or focused, as Radix pauses every toast's timer then. */
+   duration (--toast-duration, set per toast) and pauses whenever Radix pauses
+   the viewport (hover, focus, F8, or window blur). */
 .ag-toast[data-state='open'] {
   animation: ag-toast-in var(--dur-modal) var(--ease-out);
 }
@@ -321,8 +321,9 @@
   animation: ag-toast-countdown var(--toast-duration, var(--dur-toast)) linear
     forwards;
 }
-.ag-toast-viewport:hover .ag-toast-hairline,
-.ag-toast-viewport:focus-within .ag-toast-hairline {
+/* Pause the hairline whenever Radix pauses the viewport (hover, focus, F8, or
+   window blur while alt-tabbed into WoW). */
+.ag-toast-viewport[data-paused] .ag-toast-hairline {
   animation-play-state: paused;
 }
 @keyframes ag-toast-countdown {

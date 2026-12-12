@@ -94,10 +94,11 @@ const ACTION_BUTTON =
  * (the default) also leaves room for the header, the filter bar and a few table rows.
  */
 const playerHeights = (chosen: number, windowHeight: number) => {
-  const max = Math.max(280, windowHeight - 245);
+  // Chrome reserves include the 48px in-flow top bar (+16px over legacy 32px).
+  const max = Math.max(280, windowHeight - 261);
   const shown =
     chosen === DEFAULT_PLAYER_HEIGHT
-      ? Math.min(chosen, Math.max(280, windowHeight - 345))
+      ? Math.min(chosen, Math.max(280, windowHeight - 361))
       : Math.min(chosen, max);
   return { shown, max };
 };
