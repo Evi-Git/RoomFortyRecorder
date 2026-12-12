@@ -217,7 +217,7 @@ const EventsView = ({
       </div>
       <div
         ref={box}
-        className="relative overflow-y-auto rounded-md border border-card bg-background/40 text-xs"
+        className="surface-card relative overflow-y-auto text-xs"
         style={{ height }}
         onScroll={(e) => setScroll({ list, top: e.currentTarget.scrollTop })}
       >

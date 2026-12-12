@@ -126,7 +126,7 @@ const CastDetail = ({
         </span>
       </div>
       {series.length > 0 && (
-        <div className="rounded-md border border-card bg-background/40 p-3">
+        <div className="surface-card p-4">
           <TimeChart
             duration={ctx.total}
             series={series}
@@ -150,7 +150,7 @@ const CastDetail = ({
           </div>
         </div>
       )}
-      <section className="rounded-md border border-card bg-background/40 overflow-hidden">
+      <section className="surface-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm table-fixed">
             <colgroup>

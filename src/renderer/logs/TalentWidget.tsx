@@ -341,7 +341,7 @@ const TalentWidget = ({ ctx }: { ctx: Ctx }) => {
   const layout = current?.layout ? cleanLayout(current.layout) : undefined;
   const hero = layout?.hero.find((h) => h.nodes.some((n) => taken.has(n.id)));
   return (
-    <section className="rounded-2xl border border-border-subtle bg-panel shadow-card overflow-hidden">
+    <section className="surface-card overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b border-panel-line bg-panel-raised px-3 py-2">
         <h4 className="m-0 text-sm font-semibold text-foreground-lighter">
           Talents

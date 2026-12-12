@@ -730,7 +730,7 @@ const Builder = ({
   const ready = notReady === null;
 
   return (
-    <aside className="flex-[1_1_340px] min-w-0 self-start rounded-[10px] border border-brand bg-panel p-4 flex flex-col gap-y-3.5">
+    <aside className="surface-card flex-[1_1_340px] min-w-0 self-start ring-1 ring-brand/60 p-5 flex flex-col gap-y-3.5">
       <div className="flex items-center">
         <h2 className="m-0 text-base font-semibold">
           {initial ? 'Edit widget' : 'New widget'}
@@ -1300,7 +1300,7 @@ const AnalyzeView = ({
             <span className="text-xs text-foreground-lighter">{shareNote}</span>
           )}
           {ctx.pulls.length > 1 && (
-            <span className="text-xs text-yellow-400">
+            <span className="text-xs text-warning">
               Analyze looks at the first pull picked.
             </span>
           )}
@@ -1311,7 +1311,7 @@ const AnalyzeView = ({
                 disabled={waiting || shareBusy}
                 aria-describedby={waiting ? sourceId : undefined}
                 onClick={() => (preset ? setConfirmShare('set') : share(false))}
-                className="min-h-[34px] px-3 rounded-md border border-brand/60 text-brand bg-panel text-[13px] hover:bg-card/50 disabled:opacity-50"
+                className="min-h-[34px] px-3 rounded-lg border border-brand/60 text-brand bg-panel text-[13px] shadow-control transition-colors hover:bg-panel-raised disabled:opacity-50"
                 title={`Make this the ${specName} layout for everyone in the guild who hasn't changed theirs`}
               >
                 Share as guild preset
@@ -1323,7 +1323,7 @@ const AnalyzeView = ({
                 resetLayout();
                 setEditing(null);
               }}
-              className="min-h-[34px] px-3 rounded-md border border-card bg-panel text-[13px] hover:bg-card/50"
+              className="min-h-[34px] px-3 rounded-lg border border-panel-line bg-panel text-[13px] shadow-control transition-colors hover:bg-panel-raised"
               title={
                 preset
                   ? "Back to the guild's preset for this spec"
@@ -1335,7 +1335,7 @@ const AnalyzeView = ({
             <button
               type="button"
               onClick={() => setEditing('new')}
-              className="flex items-center gap-x-1 min-h-[34px] px-3.5 rounded-md bg-brand text-primary-foreground text-[13px] font-semibold"
+              className="flex items-center gap-x-1 min-h-[34px] px-3.5 rounded-lg bg-brand text-primary-foreground text-[13px] font-semibold shadow-control transition-all hover:brightness-105"
             >
               <Plus size={14} /> Add widget
             </button>
@@ -1384,14 +1384,14 @@ const AnalyzeView = ({
               return (
                 <React.Fragment key={w.id}>
                   {heading && (
-                    <h2 className="lg:col-span-2 m-0 mt-2 font-display text-[17px] text-foreground-lighter border-b border-panel-line pb-1">
+                    <h2 className="lg:col-span-2 m-0 mt-2 font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground-lighter border-b border-panel-line pb-1">
                       {heading}
                     </h2>
                   )}
                   <section
-                    className={`rounded-lg border bg-panel px-4 py-3.5 flex flex-col gap-y-2.5 min-w-0 ${
+                    className={`surface-card px-4 py-3.5 flex flex-col gap-y-2.5 min-w-0 ${
                       wide ? 'lg:col-span-2' : ''
-                    } ${editing !== 'new' && editing?.id === w.id ? 'border-brand' : 'border-card'}`}
+                    } ${editing !== 'new' && editing?.id === w.id ? 'ring-1 ring-brand/60' : ''}`}
                   >
                     <div className="flex items-center gap-x-1.5">
                       <span className="text-[11px] text-foreground uppercase tracking-wide">

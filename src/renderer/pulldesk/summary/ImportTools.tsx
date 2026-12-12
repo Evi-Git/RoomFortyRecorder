@@ -301,9 +301,9 @@ export const ImportFromLogs = ({ onImported }: { onImported: () => void }) => {
   }
 
   return (
-    <div className="w-full rounded-lg border border-panel-line bg-panel p-4 flex flex-col gap-y-2">
+    <div className="surface-card w-full p-5 flex flex-col gap-y-2.5">
       <div className="flex items-center">
-        <h3 className="font-display text-base text-foreground-lighter">
+        <h3 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground-lighter">
           Import pulls from Warcraft Logs
         </h3>
         <Button
@@ -519,9 +519,9 @@ export const UploadFromLog = ({
   }
 
   return (
-    <div className="w-full rounded-lg border border-panel-line bg-panel p-4 flex flex-col gap-y-2">
+    <div className="surface-card w-full p-5 flex flex-col gap-y-2.5">
       <div className="flex items-center">
-        <h3 className="font-display text-base text-foreground-lighter">
+        <h3 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground-lighter">
           Upload pulls from your combat log
         </h3>
         <Button

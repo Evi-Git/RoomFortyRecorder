@@ -103,7 +103,7 @@ const style = { backgroundColor: 'black' };
 
 const sliderBaseSx = {
   '& .MuiSlider-thumb': {
-    color: 'white',
+    color: 'var(--text-primary)',
     width: '10px',
     height: '10px',
     '&:hover': {
@@ -458,7 +458,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
    * Get a linear gradient style for the video rail for encounter markers.
    */
   const getRailGradient = () => {
-    const fillerColor = '#5A2F27';
+    const fillerColor = 'var(--line-color)';
     const activeMarkers = getActiveMarkers();
     return markersToLinearGradient(activeMarkers, fillerColor);
   };
@@ -467,7 +467,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
    * Get a linear gradient for the video track for encounter markers.
    */
   const getTrackGradient = () => {
-    const fillerColor = '#BB4420';
+    const fillerColor = BRAND;
     const activeMarkers = getActiveMarkers();
 
     // Lower the opacity of everything in the linear gradient otherwise it
@@ -498,7 +498,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
         top: '20px',
       },
       '& .MuiSlider-mark': {
-        backgroundColor: 'white',
+        backgroundColor: 'var(--text-primary)',
         width: '2px',
         height: '4px',
       },
@@ -530,7 +530,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
       width: 'auto',
       '& .MuiSlider-thumb': {
         "&[data-index='0']": {
-          backgroundColor: 'white',
+          backgroundColor: 'var(--text-primary)',
           width: '5px',
           height: '20px',
           borderRadius: 0,
@@ -550,7 +550,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
           width: '10px',
           height: '10px',
           zIndex: 1,
-          backgroundColor: 'white',
+          backgroundColor: 'var(--text-primary)',
           '& .MuiSlider-valueLabel': {
             fontSize: '0.75rem',
             rotate: '180deg',
@@ -565,7 +565,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
           },
         },
         "&[data-index='2']": {
-          backgroundColor: 'white',
+          backgroundColor: 'var(--text-primary)',
           width: '5px',
           height: '20px',
           borderRadius: 0,
@@ -909,9 +909,11 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
         aria-label={playing ? 'Pause' : 'Play'}
         onClick={togglePlaying}
       >
-        {playing && <PauseIcon sx={{ color: 'white', fontSize: '22px' }} />}
+        {playing && (
+          <PauseIcon sx={{ color: 'currentColor', fontSize: '22px' }} />
+        )}
         {!playing && (
-          <PlayArrowIcon sx={{ color: 'white', fontSize: '22px' }} />
+          <PlayArrowIcon sx={{ color: 'currentColor', fontSize: '22px' }} />
         )}
       </Button>
     );
@@ -929,18 +931,22 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
    */
   const getAppropriateVolumeIcon = () => {
     if (muted) {
-      return <VolumeOffIcon sx={{ color: 'white', fontSize: '22px' }} />;
+      return <VolumeOffIcon sx={{ color: 'currentColor', fontSize: '22px' }} />;
     }
 
     if (volume === 0) {
-      return <VolumeMuteIcon sx={{ color: 'white', fontSize: '22px' }} />;
+      return (
+        <VolumeMuteIcon sx={{ color: 'currentColor', fontSize: '22px' }} />
+      );
     }
 
     if (volume < 0.5) {
-      return <VolumeDownIcon sx={{ color: 'white', fontSize: '22px' }} />;
+      return (
+        <VolumeDownIcon sx={{ color: 'currentColor', fontSize: '22px' }} />
+      );
     }
 
-    return <VolumeUpIcon sx={{ color: 'white', fontSize: '22px' }} />;
+    return <VolumeUpIcon sx={{ color: 'currentColor', fontSize: '22px' }} />;
   };
 
   /**
@@ -972,7 +978,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
 
     return (
       <div className="mx-1 flex">
-        <span className="whitespace-nowrap text-foreground-lighter text-[11px] font-semibold font-mono">
+        <span className="whitespace-nowrap text-foreground-lighter text-[11px] font-semibold font-mono num">
           {elapsed} / {max}
         </span>
       </div>
@@ -991,7 +997,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
           variant="ghost"
           size="xs"
           onClick={handleRateChange}
-          className="whitespace-nowrap text-foreground-lighter text-[11px] font-semibold font-mono"
+          className="whitespace-nowrap text-foreground-lighter text-[11px] font-semibold font-mono num"
         >
           {playbackRateText}
         </Button>
@@ -1037,7 +1043,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
             {...nameAndReason(name, tooltip, reasonId)}
             disabled={disabled}
           >
-            <CloudDownload size={20} color="white" />
+            <CloudDownload size={20} />
           </Button>
           <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
         </div>
@@ -1066,7 +1072,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
             {...nameAndReason(name, tooltip, reasonId)}
             disabled={disabled}
           >
-            <CloudUpload size={20} color="white" />
+            <CloudUpload size={20} />
           </Button>
           <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
         </div>
@@ -1116,8 +1122,8 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
    */
   const getCloudIcon = () => {
     const isSelected = cloudVideo?.uniqueId === videos[0].uniqueId;
-    const color = cloudVideo ? 'white' : 'gray';
-    const opacity = isSelected ? 1 : 0.3;
+    const color = cloudVideo ? 'currentColor' : 'var(--text-secondary)';
+    const opacity = isSelected ? 1 : 0.35;
 
     if (!cloudVideo && !config.cloudUpload) {
       return getNoCloudIcon();
@@ -1161,8 +1167,8 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
    */
   const getDiskIcon = () => {
     const isSelected = diskVideo?.uniqueId === videos[0].uniqueId;
-    const color = diskVideo ? 'white' : 'gray';
-    const opacity = isSelected ? 1 : 0.3;
+    const color = diskVideo ? 'currentColor' : 'var(--text-secondary)';
+    const opacity = isSelected ? 1 : 0.35;
 
     if (!diskVideo && cloudVideo) {
       return renderDownloadButton();
@@ -1247,7 +1253,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
             {...nameAndReason(name, tooltip, reasonId)}
             disabled={disabled}
           >
-            <FolderOpen size={20} color="white" />
+            <FolderOpen size={20} />
           </Button>
           <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
         </div>
@@ -1337,7 +1343,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
             onClick={stopSharing}
             aria-label={label}
           >
-            <Link2Off size={20} color="white" />
+            <Link2Off size={20} />
           </Button>
         </div>
       </Tooltip>
@@ -1370,7 +1376,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
             {...nameAndReason(name, tooltip, reasonId)}
             disabled={disabled}
           >
-            <Link size={20} color="white" />
+            <Link size={20} />
           </Button>
           <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
         </div>
@@ -1409,7 +1415,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
               disabled={!sendVideo}
               {...nameAndReason(name, tooltip, reasonId)}
             >
-              <Send size={18} color="white" />
+              <Send size={18} />
             </Button>
             <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
           </div>
@@ -1432,7 +1438,8 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
    * Returns the playback rate button for the video controls.
    */
   const renderClipButton = () => {
-    const color = clippable ? 'white' : 'rgba(239, 239, 240, 0.25)';
+    const color = clippable ? 'currentColor' : 'var(--text-secondary)';
+    const opacity = clippable ? 1 : 0.35;
     const name = getLocalePhrase(language, Phrase.ClipTooltip);
     const tooltip = clippable
       ? name
@@ -1452,7 +1459,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
               setClipMode(true);
             }}
           >
-            <MovieIcon sx={{ color, fontSize: '22px' }} />
+            <MovieIcon sx={{ color, opacity, fontSize: '22px' }} />
           </Button>
           <DisabledReason id={reasonId} name={name} tooltip={tooltip} />
         </div>
@@ -1482,7 +1489,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
           aria-label={getLocalePhrase(language, Phrase.ConfirmTooltip)}
           onClick={doClip}
         >
-          <DoneIcon sx={{ color: 'white' }} />
+          <DoneIcon sx={{ color: 'currentColor' }} />
         </Button>
       </Tooltip>
     );
@@ -1500,7 +1507,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
           aria-label={getLocalePhrase(language, Phrase.CancelTooltip)}
           onClick={() => setClipMode(false)}
         >
-          <ClearIcon sx={{ color: 'white' }} />
+          <ClearIcon sx={{ color: 'currentColor' }} />
         </Button>
       </Tooltip>
     );
@@ -1518,7 +1525,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
           aria-label={getLocalePhrase(language, Phrase.FullScreenTooltip)}
           onClick={toggleFullscreen}
         >
-          <FullscreenIcon sx={{ color: 'white' }} />
+          <FullscreenIcon sx={{ color: 'currentColor' }} />
         </Button>
       </Tooltip>
     );
@@ -1565,7 +1572,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
         aria-pressed={isDrawingEnabled}
         onClick={() => setIsDrawingEnabled(!isDrawingEnabled)}
       >
-        <Pencil size={20} color={isDrawingEnabled ? BRAND : 'white'} />
+        <Pencil size={20} color={isDrawingEnabled ? BRAND : 'currentColor'} />
       </Button>
     </Tooltip>
   );
@@ -1592,7 +1599,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
         aria-label={getLocalePhrase(language, Phrase.InstantReplayRefresh)}
         onClick={doInstantReplayRefresh}
       >
-        <RotateCw size={20} color="white" />
+        <RotateCw size={20} />
       </Button>
     </Tooltip>
   );
@@ -1612,7 +1619,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
       // (start above, playhead below, end above) stay visible.
       <div
         className={cn(
-          'w-full min-w-0 flex flex-row justify-start items-center bg-background-dark-gradient-to border border-background-dark-gradient-to px-1 rounded-br-sm [&>*]:shrink-0',
+          'vod-hud-bottom w-full min-w-0 flex flex-row justify-start items-center border-t border-border-subtle px-2 text-foreground-lighter [&>*]:shrink-0',
           clipMode
             ? 'h-20 py-6 overflow-visible'
             : 'h-10 py-2 overflow-x-auto overflow-y-hidden',
@@ -1870,11 +1877,13 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
           right: 0,
           bottom: 0,
           zIndex: 1,
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
+          backgroundColor: 'var(--overlay-fill)',
         }}
         open={spinner}
       >
-        <Spinner size={20} />
+        <div className="vod-hud-chip flex items-center justify-center rounded-full border border-border-subtle p-3">
+          <Spinner size={20} />
+        </div>
       </Backdrop>
     );
   };

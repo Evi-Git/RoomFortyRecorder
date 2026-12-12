@@ -21,11 +21,11 @@ const Tile = ({
   value: number;
   good?: boolean;
 }) => (
-  <div className="rounded-lg border border-panel-line bg-walnut px-3 py-2.5">
+  <div className="rounded-xl border border-panel-line/80 bg-panel-deep px-3 py-2.5">
     <div className="text-xs text-foreground">{label}</div>
     <div
-      className={`text-[22px] font-semibold tabular-nums ${
-        good && value > 0 ? 'text-green-400' : 'text-foreground-lighter'
+      className={`font-mono text-[22px] font-semibold num ${
+        good && value > 0 ? 'text-success' : 'text-foreground-lighter'
       }`}
     >
       {value}

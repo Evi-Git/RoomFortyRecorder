@@ -100,7 +100,7 @@ const BossSettingsPanel = (props: BossSettingsProps) => {
     <div className="flex flex-col gap-y-6 max-w-3xl">
       <h2 className="font-display text-xl font-bold">{encounterName}</h2>
       {!canEdit && (
-        <p className="text-sm text-yellow-400">
+        <p className="text-sm text-warning">
           Your Discord role can view these settings but not change them.
         </p>
       )}

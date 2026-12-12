@@ -140,12 +140,12 @@ const ReportPanel = (props: ReportPanelProps) => {
       <div>
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
-            <h2 className="font-display text-[22px] font-bold leading-tight text-foreground-lighter">
+            <h2 className="font-display text-[22px] font-semibold tracking-[-0.02em] leading-tight text-foreground-lighter">
               {pullLabel(r)} · {r.encounterName}
             </h2>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm">
               <span
-                className={`font-semibold tabular-nums ${kill ? 'text-green-400' : 'text-foreground-lighter'}`}
+                className={`font-mono font-semibold num ${kill ? 'text-success' : 'text-foreground-lighter'}`}
               >
                 {kill ? 'Kill' : bossPercent(r.bossPercent)} ·{' '}
                 {formatDuration(r.duration)}

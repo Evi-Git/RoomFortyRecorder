@@ -37,12 +37,12 @@ const Tally = ({
   title: string;
   rows: [string, number, number][];
 }) => (
-  <section className="rounded-md border border-card bg-background/40 overflow-hidden">
-    <h4 className="m-0 px-3 py-2 text-sm font-semibold text-foreground-lighter bg-card/40">
+  <section className="surface-card overflow-hidden">
+    <h4 className="m-0 border-b border-panel-line bg-panel-raised px-3.5 py-2.5 text-sm font-semibold text-foreground-lighter">
       {title}
     </h4>
     <table className="w-full text-sm">
-      <thead className="text-xs text-foreground border-b border-card">
+      <thead className="text-xs text-foreground border-b border-panel-line">
         <tr>
           <th className="px-2 py-1 text-left font-normal">Name</th>
           <th className="px-2 py-1 text-right font-normal">Count</th>
@@ -51,7 +51,7 @@ const Tally = ({
       </thead>
       <tbody>
         {rows.slice(0, 15).map(([name, n, amount]) => (
-          <tr key={name} className="border-b border-card/40">
+          <tr key={name} className="border-b border-panel-line/60">
             <td className="px-2 py-1 text-foreground-lighter truncate max-w-[200px]">
               {name || '–'}
             </td>
@@ -129,13 +129,13 @@ const QueriesView = ({
   }, [qctx, compiled.fn]);
 
   const field =
-    'bg-card text-foreground-lighter rounded px-2 py-1 text-sm border border-background';
+    'bg-panel-deep text-foreground-lighter rounded-lg px-2.5 py-1 text-sm border border-panel-line';
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)] gap-4 items-start">
       <div className="flex flex-col gap-y-3">
-        <div className="rounded-md border border-card bg-background/40 overflow-hidden">
-          <h4 className="m-0 px-3 py-2 text-xs font-semibold text-foreground bg-card/40">
+        <div className="surface-card overflow-hidden">
+          <h4 className="m-0 border-b border-panel-line bg-panel-raised px-3.5 py-2 text-xs font-semibold text-foreground">
             Ready-made
           </h4>
           {PRESETS.map((q) => (
@@ -146,18 +146,18 @@ const QueriesView = ({
                 setText(q.expr);
                 setApplied(q.expr);
               }}
-              className={`block w-full text-left px-3 py-1.5 text-sm border-b border-card/40 ${
+              className={`block w-full text-left px-3 py-1.5 text-sm border-b border-panel-line/60 last:border-b-0 ${
                 applied === q.expr
                   ? 'bg-brand/15 text-foreground-lighter'
-                  : 'hover:bg-card/30'
+                  : 'hover:bg-panel-raised'
               }`}
             >
               {q.name}
             </button>
           ))}
         </div>
-        <div className="rounded-md border border-card bg-background/40 overflow-hidden">
-          <h4 className="m-0 px-3 py-2 text-xs font-semibold text-foreground bg-card/40">
+        <div className="surface-card overflow-hidden">
+          <h4 className="m-0 border-b border-panel-line bg-panel-raised px-3.5 py-2 text-xs font-semibold text-foreground">
             Saved (on this PC)
           </h4>
           {!saved.length && (

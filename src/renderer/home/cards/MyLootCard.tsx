@@ -123,16 +123,16 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
               return (
                 <div
                   key={c}
-                  className="flex items-center gap-1.5 rounded border border-panel-line bg-walnut px-2 py-1"
+                  className="flex items-center gap-1.5 rounded-lg border border-panel-line/80 bg-panel-deep px-2.5 py-1"
                 >
                   <span className="text-foreground">{CONTENT_LABEL[c]}</span>
                   <span
                     className={
                       at === null
-                        ? 'text-foreground'
+                        ? 'font-mono num text-foreground'
                         : stale
-                          ? 'text-warning'
-                          : 'font-medium text-foreground-lighter'
+                          ? 'font-mono num font-medium text-warning'
+                          : 'font-mono num font-medium text-foreground-lighter'
                     }
                   >
                     {ageLabel(at, nowMs)}

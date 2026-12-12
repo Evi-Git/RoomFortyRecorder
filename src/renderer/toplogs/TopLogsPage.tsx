@@ -152,7 +152,7 @@ const SpecPicker = ({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-x-2 h-11 rounded-md border border-card bg-background/60 px-3 text-sm hover:bg-card/40"
+        className="flex items-center gap-x-2 h-11 rounded-xl border border-panel-line bg-panel px-3 text-sm shadow-control transition-colors hover:border-foreground/30 hover:bg-panel-raised"
       >
         <SpecImage id={specId} size={24} />
         <span className="font-semibold" style={{ color: classColor(specId) }}>
@@ -213,9 +213,9 @@ const Lane = ({
   shown: Map<number, number>;
   onRetry: (row: RankRow) => void;
 }) => (
-  <div className="relative h-7 rounded bg-background/40 overflow-hidden">
+  <div className="relative h-7 rounded-md bg-panel-deep overflow-hidden">
     <div
-      className="absolute inset-y-0 left-0 bg-card/40"
+      className="absolute inset-y-0 left-0 bg-panel-raised"
       style={{ width: `${(row.duration / max) * 100}%` }}
     />
     {(row.phases ?? []).slice(1).map(([t]) => (
@@ -479,7 +479,7 @@ const RankingsGrid = ({
         stalled ||
         retryNote ||
         error) && (
-        <div className="flex items-center gap-x-3 flex-wrap gap-y-1 rounded-md border border-panel-line bg-panel px-3 py-2 text-xs">
+        <div className="surface-panel flex items-center gap-x-3 flex-wrap gap-y-1 px-3.5 py-2 text-xs">
           {line && !error && (
             <span className="flex items-center gap-x-1.5 text-foreground-lighter">
               <Spinner size={14} decorative />
@@ -573,7 +573,7 @@ const RankingsGrid = ({
       <div
         role="table"
         aria-label={`Top ${unit} logs`}
-        className="grid grid-cols-[28px_minmax(140px,180px)_70px_48px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1"
+        className="surface-card p-3.5 grid grid-cols-[28px_minmax(140px,180px)_70px_48px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5"
       >
         <div role="row" className="contents">
           <span role="columnheader" aria-sort={ariaSort(sort, 'rank')}>

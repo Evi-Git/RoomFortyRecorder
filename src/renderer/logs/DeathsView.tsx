@@ -65,8 +65,8 @@ const Box = ({
   right?: React.ReactNode;
   children: React.ReactNode;
 }) => (
-  <section className="rounded-md border border-card bg-background/40 overflow-hidden min-w-0">
-    <div className="flex items-center gap-x-2 px-3 py-2 bg-card/40">
+  <section className="surface-card overflow-hidden min-w-0">
+    <div className="flex items-center gap-x-2 border-b border-panel-line bg-panel-raised px-3.5 py-2.5">
       <h4 className="m-0 text-sm font-semibold text-foreground-lighter">
         {title}
       </h4>
@@ -151,12 +151,12 @@ const Recap = ({
             </div>
           </div>
           <div
-            className="rounded border border-card px-2 py-1"
+            className="rounded-lg border border-panel-line bg-panel-deep px-2.5 py-1.5"
             title="Base cooldowns: talents can make them shorter"
           >
             <div className="text-foreground">Defensives ready</div>
             <div
-              className={`font-semibold ${ready.length ? 'text-yellow-400' : 'text-foreground-lighter'}`}
+              className={`font-semibold ${ready.length ? 'text-warning' : 'text-foreground-lighter'}`}
             >
               {ready.length ? ready.length : 'None'}
             </div>
@@ -192,7 +192,7 @@ const Recap = ({
           </div>
           <div>
             <span className="text-foreground">Still ready: </span>
-            <span className={ready.length ? 'text-yellow-400' : ''}>
+            <span className={ready.length ? 'text-warning' : ''}>
               {ready.length
                 ? ready.map((a) => a.ability).join(', ')
                 : 'nothing'}
@@ -416,9 +416,7 @@ const DeathsView = ({
               : 'Nothing ready'
           }
         >
-          <span
-            className={ready.length ? 'text-yellow-400' : 'text-foreground'}
-          >
+          <span className={ready.length ? 'text-warning' : 'text-foreground'}>
             {ready.length}
           </span>
         </td>

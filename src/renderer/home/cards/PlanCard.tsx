@@ -140,7 +140,7 @@ const PlanCard = ({
                 )
               }
               className={cn(
-                'flex w-full flex-col gap-y-1.5 rounded-sm py-2 text-left hover:bg-panel-raised/60',
+                'flex w-full flex-col gap-y-1.5 rounded-lg px-2 py-2 -mx-2 text-left transition-colors hover:bg-panel-raised/70',
                 FOCUS,
               )}
             >

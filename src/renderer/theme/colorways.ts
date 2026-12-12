@@ -295,6 +295,7 @@ type Semantic = {
   blueBorder: string;
   destructive: string;
   destructiveInk: string;
+  classInk: string;
   statusRec: string;
   statusReady: string;
 };
@@ -313,6 +314,7 @@ const SEMANTIC: Record<ThemeMode, Semantic> = {
     blueBorder: '#0284C7',
     destructive: '#831D1D',
     destructiveInk: '#F8FAFC',
+    classInk: '#090A0D',
     statusRec: '#F0525A',
     statusReady: '#2FD480',
   },
@@ -328,6 +330,7 @@ const SEMANTIC: Record<ThemeMode, Semantic> = {
     blueBorder: '#1E40AF',
     destructive: '#B91C1C',
     destructiveInk: '#FFFFFF',
+    classInk: '#FFFFFF',
     statusRec: '#DC2626',
     statusReady: '#157336',
   },
@@ -523,6 +526,7 @@ export const deriveTokens = (c: Colorway): Record<string, string> => {
     'secondary-foreground': t(r.softText),
     destructive: t(r.destructive),
     'destructive-foreground': t(r.destructiveInk),
+    'class-ink': t(r.classInk),
     ring: t(r.accent),
     brand: t(r.accent),
     'brand-soft': t(r.brandSoft),

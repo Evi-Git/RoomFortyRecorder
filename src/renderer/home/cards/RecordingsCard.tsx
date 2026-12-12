@@ -42,7 +42,7 @@ const RecordingsCard = ({ goTo, videoState, language }: CardProps) => {
                 onAuxClick={(e) => {
                   if (e.button === 1) goTo({ category }, { newTab: true });
                 }}
-                className={`flex h-9 w-full items-center gap-x-2.5 rounded-sm text-sm text-foreground-lighter hover:text-brand ${FOCUS}`}
+                className={`flex h-9 w-full items-center gap-x-2.5 rounded-lg px-2 -mx-2 text-sm text-foreground-lighter transition-colors hover:bg-panel-raised/70 hover:text-brand ${FOCUS}`}
               >
                 <Icon
                   size={16}
@@ -50,7 +50,7 @@ const RecordingsCard = ({ goTo, videoState, language }: CardProps) => {
                   aria-hidden="true"
                 />
                 <span className="flex-1 text-left">{label}</span>
-                <span className="tabular-nums text-foreground">
+                <span className="font-mono num text-foreground">
                   {counts[category]}
                 </span>
               </button>

@@ -36,7 +36,7 @@ export function SettingsSection({ title, children, className }: SectionProps) {
       <h2 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground-lighter">
         {title}
       </h2>
-      <div className="divide-y divide-panel-line/80 rounded-2xl border border-border-subtle bg-panel shadow-card">
+      <div className="surface-card divide-y divide-panel-line/80">
         {children}
       </div>
     </section>

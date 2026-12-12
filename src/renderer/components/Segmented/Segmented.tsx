@@ -141,7 +141,12 @@ export function Segmented<K extends string>({
   }, [thumb, placed]);
 
   const isRadio = role === 'radiogroup';
+  const activeIndex = items.findIndex((item) => item.key === value);
   const firstEnabledIndex = items.findIndex((item) => !item.disabled);
+  const tabIndexTarget =
+    activeIndex >= 0 && !items[activeIndex].disabled
+      ? activeIndex
+      : firstEnabledIndex;
 
   const onRadioKeyDown = (e: React.KeyboardEvent, index: number) => {
     if (!isRadio) return;
@@ -191,10 +196,7 @@ export function Segmented<K extends string>({
       {items.map((item, index) => {
         const on = item.key === value;
         const itemDisabled = disabled || item.disabled;
-        const tabStop =
-          !isRadio ||
-          on ||
-          (value === null && index === Math.max(0, firstEnabledIndex));
+        const tabStop = !isRadio || (!disabled && index === tabIndexTarget);
         return (
           <button
             key={item.key}

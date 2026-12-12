@@ -28,7 +28,7 @@ const StatTiles = ({ tiles }: { tiles: Tile[] }) => (
             key={tile.key}
             data-state="loading"
             aria-label={`${tile.label}, loading`}
-            className="min-h-[82px] rounded-lg border border-panel-line bg-panel px-4 py-3.5"
+            className="surface-card min-h-[82px] px-4 py-3.5"
           >
             <div className="text-[13px] text-foreground">{tile.label}</div>
             <Skeleton className="mt-2 h-6 w-2/5" />
@@ -36,12 +36,9 @@ const StatTiles = ({ tiles }: { tiles: Tile[] }) => (
         );
       }
       return (
-        <div
-          key={tile.key}
-          className="rounded-lg border border-panel-line bg-panel px-4 py-3.5"
-        >
+        <div key={tile.key} className="surface-card px-4 py-3.5">
           <div className="text-[13px] text-foreground">{tile.label}</div>
-          <div className="text-[22px] font-semibold leading-snug tabular-nums text-foreground-lighter">
+          <div className="font-mono text-[22px] font-semibold leading-snug num text-foreground-lighter">
             {stat.value}
           </div>
           {stat.note ? (

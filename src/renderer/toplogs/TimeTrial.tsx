@@ -367,7 +367,7 @@ const TimeTrial = ({
           </button>
         )}
         {me && me.specId !== specId && (
-          <span className="text-xs text-yellow-400">
+          <span className="text-xs text-warning">
             {me.name} played {specTitle(me.specId)} that pull.
           </span>
         )}

@@ -101,7 +101,7 @@ const CopyNsrt = ({
     'bg-card text-foreground-lighter rounded px-2 py-1 text-xs border border-background';
 
   return (
-    <div className="rounded-lg border border-card bg-panel p-4 flex flex-col gap-y-3">
+    <div className="surface-card p-5 flex flex-col gap-y-3">
       <div className="flex items-center gap-x-2">
         <span className="font-semibold text-sm">Copy for NSRT</span>
         <span className="text-xs text-foreground">
@@ -200,7 +200,7 @@ const CopyNsrt = ({
         readOnly
         value={text}
         rows={Math.min(10, text.split('\n').length)}
-        className="w-full rounded bg-background/60 border border-card p-2 font-mono text-[11px] text-foreground-lighter"
+        className="w-full rounded-xl bg-panel-deep border border-panel-line p-2.5 font-mono text-[11px] text-foreground-lighter"
         onFocus={(e) => e.currentTarget.select()}
       />
       <div className="flex items-center gap-x-3">

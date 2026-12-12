@@ -266,17 +266,13 @@ const VideoChat = (props: IProps) => {
     <>
       <div
         ref={chatRef}
-        className="flex-1 overflow-y-auto p-2 text-sm text-foreground 
-          bg-background-dark-gradient-to rounded-sm break-words scrollbar-thin"
+        className="flex-1 overflow-y-auto p-2.5 text-sm text-foreground bg-panel-deep rounded-xl border border-panel-line/80 break-words scrollbar-thin"
       >
         {renderChats()}
       </div>
-      <div className="text-sm text-foreground flex items-center gap-x-2">
+      <div className="text-sm text-foreground flex items-center gap-x-2 pb-2">
         <Textarea
-          className="bg-background-dark-gradient-to rounded-sm 
-            border-background-dark-gradient-to flex-1 resize-none
-            placeholder:text-foreground  focus-visible:ring-0
-            focus-visible:border-background-dark-gradient-to scrollbar-thin py-2"
+          className="bg-panel-deep rounded-xl border-panel-line/80 flex-1 resize-none placeholder:text-foreground focus-visible:ring-2 focus-visible:ring-brand/60 focus-visible:border-brand/60 scrollbar-thin py-2"
           placeholder={getLocalePhrase(
             props.language,
             Phrase.ChatTypeMessageText,
@@ -300,7 +296,7 @@ const VideoChat = (props: IProps) => {
             variant="ghost"
             size="xs"
             onClick={handleSendMessage}
-            className="rounded-sm"
+            className="rounded-lg"
             aria-label="Send message"
           >
             <SendHorizontal size={18} />

@@ -497,7 +497,7 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
                     className={`${
                       playerClass === 'UNKNOWN'
                         ? 'text-foreground-lighter'
-                        : 'text-primary-foreground'
+                        : 'text-class-ink'
                     } rounded-sm flex flex-col items-center pointer-events-none px-2 pt-2 overflow-hidden`}
                   >
                     <span className="text-[12px] font-bold truncate max-w-full">

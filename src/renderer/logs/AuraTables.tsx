@@ -146,8 +146,8 @@ const Section = ({
     />
   );
   return (
-    <section className="rounded-md border border-card bg-background/40 overflow-hidden">
-      <h4 className="m-0 px-3 py-2 text-sm font-semibold text-foreground-lighter bg-card/40">
+    <section className="surface-card overflow-hidden">
+      <h4 className="m-0 border-b border-panel-line bg-panel-raised px-3.5 py-2.5 text-sm font-semibold text-foreground-lighter">
         {title}
         <span className="ml-2 font-normal text-xs text-foreground">
           {rows.length}

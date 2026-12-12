@@ -85,7 +85,7 @@ export const BossButton = ({
     />
     {killed && (
       <span
-        className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-walnut bg-green-400"
+        className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-walnut bg-success"
         title="Killed this night"
         role="img"
         aria-label="Killed this night"
@@ -95,7 +95,7 @@ export const BossButton = ({
 );
 
 export const MODE_TEXT: Record<string, string> = {
-  Mythic: 'text-mech-frontal',
+  Mythic: 'text-mech-raid',
   Heroic: 'text-mech-debuff',
   Normal: 'text-success',
   LFR: 'text-blue-accent',

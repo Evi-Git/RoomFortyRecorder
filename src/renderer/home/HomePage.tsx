@@ -109,7 +109,7 @@ const useUpdateState = (): UpdateState => {
 
 const DOT: Record<AttentionChip['tone'], string> = {
   bad: 'bg-error-text',
-  warn: 'bg-yellow-400',
+  warn: 'bg-warning',
   good: 'bg-success',
 };
 
@@ -130,13 +130,13 @@ const Chip = ({
     </>
   );
   const base =
-    'flex items-center gap-x-2 rounded-lg border border-panel-line bg-panel px-3 py-2 text-[13px] text-foreground-lighter';
+    'flex items-center gap-x-2 rounded-xl border border-border-subtle bg-panel px-3 py-2 text-[13px] text-foreground-lighter shadow-control transition-colors';
   return chip.action ? (
     <button
       type="button"
       title={chip.title}
       onClick={() => onAct(chip)}
-      className={cn(base, 'hover:border-brand', FOCUS)}
+      className={cn(base, 'hover:border-brand/60 hover:bg-panel-raised', FOCUS)}
     >
       {inner}
     </button>
@@ -246,7 +246,7 @@ const HomePage = ({
           <p className="m-0 text-[13px] text-foreground">
             {dateLine(new Date(), isRaidNightToday(nights, todayKey()))}
           </p>
-          <h1 className="m-0 font-display text-[26px] font-bold leading-8 text-foreground-lighter">
+          <h1 className="m-0 font-display text-[26px] font-semibold tracking-[-0.02em] leading-8 text-foreground-lighter">
             {homeTitle(name)}
           </h1>
         </div>
@@ -255,13 +255,13 @@ const HomePage = ({
             type="button"
             onClick={openPalette}
             className={cn(
-              'flex h-9 items-center gap-x-2 rounded-lg border border-panel-line bg-panel px-3.5 text-sm font-medium text-foreground-lighter hover:border-brand',
+              'flex h-9 items-center gap-x-2 rounded-lg border border-panel-line bg-panel px-3.5 text-sm font-medium text-foreground-lighter shadow-control transition-colors hover:border-foreground/30 hover:bg-panel-raised',
               FOCUS,
             )}
           >
             <Search size={14} aria-hidden="true" />
             Search or jump to…
-            <kbd className="rounded border border-panel-line px-1.5 text-xs text-foreground">
+            <kbd className="rounded border border-panel-line bg-panel-raised px-1.5 py-0.5 font-mono text-[11px] text-foreground">
               Ctrl K
             </kbd>
           </button>
@@ -282,7 +282,7 @@ const HomePage = ({
                   );
               }}
               className={cn(
-                'flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-semibold text-primary-foreground hover:brightness-110',
+                'flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-semibold text-primary-foreground shadow-control transition-all hover:brightness-105',
                 FOCUS,
               )}
             >
