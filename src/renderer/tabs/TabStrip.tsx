@@ -31,7 +31,6 @@ import {
 import { Pages } from 'main/types';
 import { VideoCategory } from 'types/VideoCategory';
 import { cn } from '../components/utils';
-import { usePermissions } from '../usePermissions';
 import { Tab, tabLabel, TabsApi } from './tabs';
 import { focusFromPointer } from '../a11y';
 
@@ -124,18 +123,13 @@ const TabStrip = ({ tabs }: { tabs: TabsApi }) => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  const permissions = usePermissions();
-  const hasViewAs = Boolean(permissions?.viewAs);
-
   return (
     <div
       role="tablist"
       aria-label="Open pages"
-      className={cn(
-        'absolute top-0 left-0 h-[var(--topbar-height)] flex items-center gap-x-1 pl-2 z-20 overflow-hidden',
-        // Clear of the window buttons (3 × 46px) and the view-as pill.
-        hasViewAs ? 'right-[394px]' : 'right-[146px]',
-      )}
+      // In the top bar's flex row (RendererTitleBar): takes the room left
+      // of the view-as pill and the window buttons; the gaps stay draggable.
+      className="flex h-full min-w-0 flex-1 items-center gap-x-1 overflow-hidden pl-2"
     >
       {tabs.tabs.map((tab, index) => {
         const active = tab.id === activeId;

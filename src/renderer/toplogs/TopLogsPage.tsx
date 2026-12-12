@@ -795,7 +795,7 @@ const TopLogsPage = ({
 
   return (
     <WatchContext.Provider value={watcher}>
-      <div className="flex flex-col w-full h-full bg-background-higher text-foreground-lighter pt-[var(--topbar-height)]">
+      <div className="flex flex-col w-full h-full text-foreground-lighter pt-[var(--topbar-height)]">
         <div className="flex items-center gap-x-3 px-4 py-2 border-b border-card min-h-[52px] flex-wrap gap-y-2">
           {race ? (
             <button

@@ -204,14 +204,16 @@
 
 /* ==== Overlays (Wave 7.3). Radix sets data-state on each part, and waits
    for a closing animation before unmounting. Individual `scale` / `translate`
-   properties (not `transform`) so centring transforms survive the motion. */
+   properties (not `transform`) so centring transforms survive the motion.
+   Closing animations hold their last frame (`forwards`) until Radix unmounts,
+   so nothing flashes back for a frame. */
 
 /* Modal backdrop / drawer backdrop: fade. */
 .ag-backdrop[data-state='open'] {
   animation: ag-fade-in var(--dur-modal) var(--ease-out);
 }
 .ag-backdrop[data-state='closed'] {
-  animation: ag-fade-out var(--dur-fast) ease-out;
+  animation: ag-fade-out var(--dur-fast) ease-out forwards;
 }
 
 /* Modal / command palette: opacity + scale(0.97) + 5px rise, 160ms. */
@@ -219,7 +221,7 @@
   animation: ag-modal-in var(--dur-modal) var(--ease-out);
 }
 .ag-modal[data-state='closed'] {
-  animation: ag-fade-out var(--dur-fast) ease-out;
+  animation: ag-fade-out var(--dur-fast) ease-out forwards;
 }
 @keyframes ag-modal-in {
   from {
@@ -239,7 +241,7 @@
   animation: ag-drawer-in var(--dur-drawer) var(--ease-out);
 }
 .ag-drawer[data-state='closed'] {
-  animation: ag-drawer-out var(--dur-modal) ease-in;
+  animation: ag-drawer-out var(--dur-modal) ease-in forwards;
 }
 @keyframes ag-drawer-in {
   from {
@@ -264,7 +266,7 @@
   animation: ag-fade-in var(--dur-fast) ease-out;
 }
 .ag-pop[data-state='closed'] {
-  animation: ag-fade-out var(--dur-fast) ease-out;
+  animation: ag-fade-out var(--dur-fast) ease-out forwards;
 }
 
 @keyframes ag-fade-in {
@@ -290,8 +292,13 @@
 .ag-toast[data-state='open'] {
   animation: ag-toast-in var(--dur-modal) var(--ease-out);
 }
+/* Floating pills that aren't Radix toasts (kill video progress) rise in the
+   same way on mount. */
+.ag-float-in {
+  animation: ag-toast-in var(--dur-modal) var(--ease-out);
+}
 .ag-toast[data-state='closed'] {
-  animation: ag-fade-out var(--dur-fast) ease-out;
+  animation: ag-fade-out var(--dur-fast) ease-out forwards;
 }
 @keyframes ag-toast-in {
   from {

@@ -504,7 +504,7 @@ const LivePage: React.FC = () => {
     'text-foreground hover:text-foreground-lighter hover:bg-panel-raised';
 
   return (
-    <div className="flex h-full w-full flex-col bg-background-higher pt-[var(--topbar-height)] text-foreground-lighter">
+    <div className="flex h-full w-full flex-col pt-[var(--topbar-height)] text-foreground-lighter">
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-y-3 px-7 pb-4 pt-6">
         <PageHeader
           title="Watch live"
