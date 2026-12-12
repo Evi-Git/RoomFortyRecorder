@@ -566,7 +566,7 @@ const PlansPage = () => {
   return (
     <main
       aria-label="Cooldown plans"
-      className="flex h-full w-full flex-col gap-y-4 overflow-y-auto bg-walnut px-7 pb-8 pt-[52px] text-foreground-lighter"
+      className="flex h-full w-full flex-col gap-y-4 overflow-y-auto px-7 pb-8 pt-5 text-foreground-lighter"
     >
       {header}
       {doc.refusal && (

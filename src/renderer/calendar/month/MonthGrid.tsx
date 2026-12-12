@@ -117,7 +117,7 @@ const NightBlock = ({
             className={cn(
               'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border',
               picked
-                ? 'border-brand bg-brand text-walnut'
+                ? 'border-brand bg-brand text-primary-foreground'
                 : 'border-panel-line',
             )}
           >
@@ -224,7 +224,7 @@ const MonthGrid = ({
                   className={cn(
                     'flex h-5 w-5 items-center justify-center self-end rounded-full text-xs',
                     isToday
-                      ? 'bg-brand font-semibold text-walnut'
+                      ? 'bg-brand font-semibold text-primary-foreground'
                       : day.inMonth
                         ? 'text-foreground-lighter'
                         : 'text-foreground',

@@ -249,7 +249,7 @@ const PullDeskPage = (props: IProps) => {
   ];
 
   return (
-    <div className="flex flex-col w-full h-full bg-walnut text-foreground-lighter pt-[32px]">
+    <div className="flex flex-col w-full h-full text-foreground-lighter">
       <PageHeader
         title="Dashboard"
         tabs={viewTabs}

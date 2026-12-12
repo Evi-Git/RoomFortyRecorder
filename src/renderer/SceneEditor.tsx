@@ -140,7 +140,7 @@ const SceneEditor: React.FC<IProps> = (props: IProps) => {
   ];
 
   return (
-    <div className="flex h-full w-full flex-col bg-background-higher pt-[32px]">
+    <div className="flex h-full w-full flex-col">
       <div className="flex h-full w-full min-h-0 flex-col gap-y-3 px-7 pt-6 pb-4">
         <PageHeader
           title={getLocalePhrase(appState.language, Phrase.SceneButtonText)}

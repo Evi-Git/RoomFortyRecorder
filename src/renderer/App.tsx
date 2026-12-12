@@ -691,7 +691,6 @@ const RoomFortyToolkit = () => {
         <KillVideoProgress language={appState.language} />
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
-            <RendererTitleBar />
             <GoToContext.Provider value={goTo}>
               <div className="flex flex-row items-center h-full w-full font-sans">
                 <TabsContext.Provider value={tabSet.api}>
@@ -717,43 +716,51 @@ const RoomFortyToolkit = () => {
                   />
                 </TabsContext.Provider>
                 <TabsContext.Provider value={tabSet.api}>
-                  <div className="relative flex-1 min-w-0 h-full">
-                    <TabStrip tabs={tabSet.api} />
-                    {tabSet.api.tabs.map((tab) => {
-                      const active = tab.id === tabSet.api.activeId;
-                      return (
-                        <div
-                          key={tab.id}
-                          className="absolute inset-0 flex flex-row"
-                          style={{ display: active ? 'flex' : 'none' }}
-                        >
-                          <TabContext.Provider
-                            value={tabContextFor(tab.id, active)}
+                  <div className="flex flex-1 flex-col min-w-0 h-full">
+                    {/* In-flow 48px glass top bar for the main column (z-20),
+                        above the isolated tab panes (z-0): scrollbars start
+                        below the bar, sticky headers never hide under it, and
+                        pages need no topbar padding. */}
+                    <RendererTitleBar>
+                      <TabStrip tabs={tabSet.api} />
+                    </RendererTitleBar>
+                    <div className="relative flex-1 min-h-0 isolate z-0">
+                      {tabSet.api.tabs.map((tab) => {
+                        const active = tab.id === tabSet.api.activeId;
+                        return (
+                          <div
+                            key={tab.id}
+                            className="absolute inset-0 flex flex-row"
+                            style={{ display: active ? 'flex' : 'none' }}
                           >
-                            <Layout
-                              recorderStatus={recorderStatus}
-                              videoState={videoState}
-                              setVideoState={setVideoState}
-                              appState={tabSet.appStateFor(tab)}
-                              setAppState={tabSet.setterFor(tab.id)}
-                              persistentProgressRef={tab.progress}
-                              playerHeightRef={playerHeightRef}
-                              config={config}
-                              setConfig={setConfig}
-                              combatLoggingStatus={combatLoggingStatus}
-                              previewEnabled={previewEnabled}
-                              setPreviewEnabled={setPreviewEnabled}
-                              instantReplayState={instantReplayState}
-                              setInstantReplayState={setInstantReplayState}
-                              active={active}
-                              revision={tab.rev}
-                              recorderError={error}
-                              updateAvailable={updateAvailable}
-                            />
-                          </TabContext.Provider>
-                        </div>
-                      );
-                    })}
+                            <TabContext.Provider
+                              value={tabContextFor(tab.id, active)}
+                            >
+                              <Layout
+                                recorderStatus={recorderStatus}
+                                videoState={videoState}
+                                setVideoState={setVideoState}
+                                appState={tabSet.appStateFor(tab)}
+                                setAppState={tabSet.setterFor(tab.id)}
+                                persistentProgressRef={tab.progress}
+                                playerHeightRef={playerHeightRef}
+                                config={config}
+                                setConfig={setConfig}
+                                combatLoggingStatus={combatLoggingStatus}
+                                previewEnabled={previewEnabled}
+                                setPreviewEnabled={setPreviewEnabled}
+                                instantReplayState={instantReplayState}
+                                setInstantReplayState={setInstantReplayState}
+                                active={active}
+                                revision={tab.rev}
+                                recorderError={error}
+                                updateAvailable={updateAvailable}
+                              />
+                            </TabContext.Provider>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </TabsContext.Provider>
               </div>

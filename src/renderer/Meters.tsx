@@ -782,7 +782,7 @@ const KindTabs = ({
         title={k.help || undefined}
         className={`px-3 h-8 text-xs ${
           kind === k.key
-            ? 'bg-brand text-background font-semibold'
+            ? 'bg-brand text-primary-foreground font-semibold'
             : 'text-foreground-lighter hover:bg-card/50'
         }`}
       >
@@ -879,7 +879,7 @@ const PullMeters = ({
       onClick={() => setExtra(extra === key ? null : key)}
       className={`px-3 h-8 text-xs rounded-md border border-card ${
         extra === key
-          ? 'bg-brand text-background font-semibold'
+          ? 'bg-brand text-primary-foreground font-semibold'
           : 'text-foreground-lighter hover:bg-card/50'
       }`}
     >
@@ -1990,7 +1990,7 @@ export const LogsPage = ({
   const [split, setSplit] = useSessionState(PREF.logsSplit, false, isBoolean);
   return (
     <WatchContext.Provider value={watcher}>
-      <div className="flex flex-col w-full h-full bg-walnut text-foreground-lighter pt-[32px]">
+      <div className="flex flex-col w-full h-full text-foreground-lighter">
         <div className="px-7 pt-5">
           <PageHeader
             title={

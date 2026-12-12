@@ -109,7 +109,7 @@ const Status = ({
           {getLocalePhrase(language, Phrase.StatusDescriptionRecording)}
         </h2>
         <Separator className="my-1" />
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           {getLocalePhrase(language, Phrase.StatusDescriptionForceEnd)}
         </p>
         <div className="flex w-full justify-end">
@@ -125,7 +125,7 @@ const Status = ({
           {getLocalePhrase(language, Phrase.StatusDescriptionWaiting)}
         </h2>
         <Separator className="my-1" />
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           {getLocalePhrase(
             language,
             Phrase.StatusDescriptionConfiguredToRecord,
@@ -140,7 +140,7 @@ const Status = ({
           {getLocalePhrase(language, Phrase.StatusDescriptionMisconfigured)}
         </h2>
         <Separator className="my-1" />
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           {getLocalePhrase(language, Phrase.StatusDescriptionPleaseResolve)}
         </p>
         <p className="text-xs text-error-text">{error}</p>
@@ -152,11 +152,11 @@ const Status = ({
           {getLocalePhrase(language, Phrase.StatusDescriptionDetectedRunning)}
         </h2>
         <Separator className="my-1" />
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           {getLocalePhrase(language, Phrase.StatusDescriptionWatchingLogs)}
           {': '}
         </p>
-        <ul className="text-xs text-popover-foreground/60 list-disc pl-4">
+        <ul className="text-xs text-foreground list-disc pl-4">
           {config.recordRetail && (
             <li>
               <span className="font-bold">
@@ -206,7 +206,7 @@ const Status = ({
           )}
         </ul>
         <Separator className="my-1" />
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           <span className="font-bold">
             {getLocalePhrase(language, Phrase.StatusDescriptionTip)}
             {': '}
@@ -221,11 +221,11 @@ const Status = ({
           {getLocalePhrase(language, Phrase.StatusDescriptionFatalError)}
         </h2>
         <Separator className="my-1" />
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           {getLocalePhrase(language, Phrase.StatusDescriptionPleaseResolve)}
         </p>
         <p className="text-xs text-error-text">{error}</p>
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           {getLocalePhrase(language, Phrase.StatusDescriptionIfRecurring)}
         </p>
       </div>
@@ -234,7 +234,7 @@ const Status = ({
       <div className="flex flex-col gap-y-2">
         <h2 className="text-sm font-semibold">Overrunning ...</h2>
         <Separator className="my-1" />
-        <p className="text-xs text-popover-foreground/60">
+        <p className="text-xs text-foreground">
           {getLocalePhrase(language, Phrase.StatusDescriptionOverrunning)}
         </p>
       </div>
