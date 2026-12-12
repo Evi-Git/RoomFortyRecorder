@@ -733,7 +733,7 @@ const FullCalendar = ({
       onClick={() => setZoom(z)}
       className={`h-8 px-3 text-sm ${
         zoom === z
-          ? 'bg-brand text-background font-semibold'
+          ? 'bg-brand text-primary-foreground font-semibold'
           : 'text-foreground-lighter hover:bg-card/60'
       }`}
     >

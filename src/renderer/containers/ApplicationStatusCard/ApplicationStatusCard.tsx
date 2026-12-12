@@ -14,6 +14,7 @@ import Status from './Status';
 import ErrorReporter from './ErrorReporter';
 import CloudStatus, { signInRow } from './CloudStatus';
 import Dot, { TONE_TEXT } from './Dot';
+import SidebarUploadWidget, { useCloudTransfers } from './SidebarUploadWidget';
 import {
   pullLine,
   recorderLine,
@@ -63,6 +64,7 @@ const ApplicationStatusCard = ({
   const server = useServerCheck(signInState);
   const lastPull = useLastPull();
   const failedUploads = useUploadFailureCount();
+  const transfers = useCloudTransfers();
   const labels = sidebarLabels(appState.language);
   const pull = pullLine(
     lastPull,
@@ -127,37 +129,40 @@ const ApplicationStatusCard = ({
       </>
     );
     return (
-      <div className="w-full rounded-lg border border-panel-line bg-walnut py-2 mb-2 flex justify-center">
-        <div className="relative">
-          <Status
-            status={recorderStatus}
-            error={error}
-            savingStatus={savingStatus}
-            config={config}
-            appState={appState}
-            activityStatus={activityStatus}
-            combatLoggingStatus={combatLoggingStatus}
-            setPreviewEnabled={setPreviewEnabled}
-            compact
-            summary={summary}
-            dotTone={mainDot}
-          />
-          {attention && (
-            <Dot
-              tone={attention}
-              className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 pointer-events-none shadow-none ring-2 ring-walnut"
+      <>
+        <SidebarUploadWidget transfers={transfers} compact />
+        <div className="w-full rounded-[10px] border border-panel-line bg-panel-raised/40 py-2 mb-2 flex justify-center">
+          <div className="relative">
+            <Status
+              status={recorderStatus}
+              error={error}
+              savingStatus={savingStatus}
+              config={config}
+              appState={appState}
+              activityStatus={activityStatus}
+              combatLoggingStatus={combatLoggingStatus}
+              setPreviewEnabled={setPreviewEnabled}
+              compact
+              summary={summary}
+              dotTone={mainDot}
             />
-          )}
+            {attention && (
+              <Dot
+                tone={attention}
+                className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 pointer-events-none shadow-none ring-2 ring-panel/75"
+              />
+            )}
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
-  // [RoomFortyRecorder] Design A status card: line 1 is the recorder (ready,
-  // recording, not ready) with the mic and crash icons; line 2 the guild
-  // server and sign-in; line 3 the last pull, only when there is one.
+  // [RoomFortyRecorder] Status card: line 1 is the recorder (ready, recording,
+  // not ready) with the mic and crash icons; line 2 the guild server and
+  // sign-in; active upload/download bar (spec §6); line 3 the last pull.
   return (
-    <div className="w-full rounded-lg border border-panel-line bg-walnut p-3 mb-2 flex flex-col gap-y-2">
+    <div className="w-full rounded-[10px] border border-panel-line bg-panel-raised/40 p-3 mb-2 flex flex-col gap-y-2">
       <div className="flex items-center gap-x-2">
         <div className="min-w-0 flex-1">
           <Status
@@ -184,6 +189,7 @@ const ApplicationStatusCard = ({
         setConfig={setConfig}
         server={server}
       />
+      <SidebarUploadWidget transfers={transfers} />
       {watcher && (
         <p
           data-status="log-watcher"

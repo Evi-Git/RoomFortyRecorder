@@ -201,3 +201,154 @@
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--status-rec) 0%, transparent);
   }
 }
+
+/* ==== Overlays (Wave 7.3). Radix sets data-state on each part, and waits
+   for a closing animation before unmounting. Individual `scale` / `translate`
+   properties (not `transform`) so centring transforms survive the motion.
+   Closing animations hold their last frame (`forwards`) until Radix unmounts,
+   so nothing flashes back for a frame. */
+
+/* Modal backdrop / drawer backdrop: fade. */
+.ag-backdrop[data-state='open'] {
+  animation: ag-fade-in var(--dur-modal) var(--ease-out);
+}
+.ag-backdrop[data-state='closed'] {
+  animation: ag-fade-out var(--dur-fast) ease-out forwards;
+}
+
+/* Modal / command palette: opacity + scale(0.97) + 5px rise, 160ms. */
+.ag-modal[data-state='open'] {
+  animation: ag-modal-in var(--dur-modal) var(--ease-out);
+}
+.ag-modal[data-state='closed'] {
+  animation: ag-fade-out var(--dur-fast) ease-out forwards;
+}
+@keyframes ag-modal-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+/* Slide-over drawer: in from the right, 220ms. */
+.ag-drawer[data-state='open'] {
+  animation: ag-drawer-in var(--dur-drawer) var(--ease-out);
+}
+.ag-drawer[data-state='closed'] {
+  animation: ag-drawer-out var(--dur-modal) ease-in forwards;
+}
+@keyframes ag-drawer-in {
+  from {
+    translate: 100% 0;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+@keyframes ag-drawer-out {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 100% 0;
+  }
+}
+
+/* Popovers, menus, selects, hover cards, tooltips: strictly fade-only, 120ms
+   (tooltips open as delayed-open / instant-open). */
+.ag-pop:not([data-state='closed']) {
+  animation: ag-fade-in var(--dur-fast) ease-out;
+}
+.ag-pop[data-state='closed'] {
+  animation: ag-fade-out var(--dur-fast) ease-out forwards;
+}
+
+@keyframes ag-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ag-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Toasts: slide up 160ms; a 2px accent hairline counts down the toast's own
+   duration (--toast-duration, set per toast) and pauses while the stack is
+   hovered or focused, as Radix pauses every toast's timer then. */
+.ag-toast[data-state='open'] {
+  animation: ag-toast-in var(--dur-modal) var(--ease-out);
+}
+/* Floating pills that aren't Radix toasts (kill video progress) rise in the
+   same way on mount. */
+.ag-float-in {
+  animation: ag-toast-in var(--dur-modal) var(--ease-out);
+}
+.ag-toast[data-state='closed'] {
+  animation: ag-fade-out var(--dur-fast) ease-out forwards;
+}
+@keyframes ag-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.ag-toast-hairline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: hsl(var(--brand));
+  transform-origin: left center;
+  animation: ag-toast-countdown var(--toast-duration, var(--dur-toast)) linear
+    forwards;
+}
+.ag-toast-viewport:hover .ag-toast-hairline,
+.ag-toast-viewport:focus-within .ag-toast-hairline {
+  animation-play-state: paused;
+}
+@keyframes ag-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+[data-motion='reduced'] .ag-toast-hairline {
+  transform: scaleX(1);
+  opacity: 0.55;
+}
+
+/* Segmented control: the accent thumb slides (width + translateX), 200ms. */
+.ag-seg-thumb {
+  transition:
+    transform var(--dur-segment) var(--ease-seg),
+    width var(--dur-segment) var(--ease-seg);
+}
+/* Collapsible sidebar: 232px <-> 64px width transition, 200ms ease-out. */
+.ag-sidebar-width {
+  transition: width var(--dur-segment) var(--ease-out);
+}
+/* On a destructive (error) toast the hairline takes the toast's text colour. */
+.destructive .ag-toast-hairline {
+  background: currentColor;
+}

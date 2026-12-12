@@ -218,7 +218,7 @@ const QueriesView = ({
           <div className="flex items-center gap-x-2 flex-wrap">
             <button
               type="submit"
-              className="px-3 h-8 rounded-md bg-brand text-background text-xs font-semibold"
+              className="px-3 h-8 rounded-md bg-brand text-primary-foreground text-xs font-semibold"
             >
               Run
             </button>

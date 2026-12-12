@@ -84,25 +84,6 @@ const TimelineBody = () => {
   const isFull = win.a <= 0 && win.b >= duration;
   const setWin = (w: TimeWindow) => setZoom({ key, a: w.a, b: w.b });
 
-  const maskRef = React.useRef<HTMLDivElement>(null);
-  const [masked, setMasked] = React.useState(false);
-  React.useEffect(() => {
-    let scroller: HTMLElement | null = maskRef.current?.parentElement ?? null;
-    while (
-      scroller &&
-      !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)
-    )
-      scroller = scroller.parentElement;
-    if (!scroller) return undefined;
-    const check = () =>
-      setMasked((maskRef.current?.getBoundingClientRect().top ?? 999) < 70);
-    scroller.addEventListener('scroll', check, { passive: true });
-    const first = requestAnimationFrame(check);
-    return () => {
-      cancelAnimationFrame(first);
-      scroller?.removeEventListener('scroll', check);
-    };
-  }, []);
   const timeRef = React.useRef<HTMLDivElement | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const labelRef = React.useRef<HTMLDivElement>(null);
@@ -519,16 +500,6 @@ const TimelineBody = () => {
         className="isolate flex flex-wrap items-stretch gap-0"
         data-testid="tl-view"
       >
-        {/* The tab strip has no background: once rows scroll up to it, this keeps them from showing through. */}
-        <div
-          ref={maskRef}
-          aria-hidden="true"
-          className="pointer-events-none sticky -top-5 z-30 h-0 w-full"
-        >
-          {masked && (
-            <div className="absolute bottom-0 left-0 h-8 w-full bg-walnut" />
-          )}
-        </div>
         <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-3">
           <Toolbar
             mode={mode}

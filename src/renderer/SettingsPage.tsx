@@ -49,11 +49,8 @@ const SettingsPage: React.FC<IProps> = (props: IProps) => {
   usePageTarget(Pages.Settings, (target) => setTab(target.tab));
 
   return (
-    <div className="w-full h-full bg-background-higher pt-[32px]">
-      <ScrollArea
-        withScrollIndicators={false}
-        className="h-[calc(100svh-32px)]"
-      >
+    <div className="w-full h-full">
+      <ScrollArea withScrollIndicators={false} className="h-full">
         <div className="mx-auto flex max-w-[880px] flex-col gap-y-[22px] px-7 py-6 pb-10">
           <PageHeader<SettingsTab>
             title={getLocalePhrase(language, Phrase.SettingsHeading)}

@@ -836,7 +836,7 @@ const CategoryPage = (props: IProps) => {
     const { actions, content } = getVideoSelection();
 
     return (
-      <div className="flex h-full w-full min-w-0 flex-col bg-walnut pt-[32px] text-foreground-lighter">
+      <div className="flex h-full w-full min-w-0 flex-col text-foreground-lighter">
         <PageHeader
           title={categoryLabel}
           subtitle={renderSubtitle(
@@ -859,7 +859,7 @@ const CategoryPage = (props: IProps) => {
   }
 
   return (
-    <div className="flex h-full w-full flex-col bg-walnut pt-[32px] text-foreground-lighter">
+    <div className="flex h-full w-full flex-col text-foreground-lighter">
       <PageHeader
         title={categoryLabel}
         subtitle={renderSubtitle(0, 0)}
