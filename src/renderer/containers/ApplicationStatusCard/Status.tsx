@@ -302,7 +302,8 @@ const Status = ({
               {isSaving && (
                 <HardDriveDownload
                   size={14}
-                  className="animate-pulse text-foreground"
+                  className="text-foreground"
+                  aria-label="Saving"
                 />
               )}
             </div>

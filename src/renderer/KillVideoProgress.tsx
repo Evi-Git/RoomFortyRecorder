@@ -1,5 +1,5 @@
 import { KillVideoStatus } from 'main/types';
-import Progress from './components/Progress/Progress';
+import Progress, { GlideBar } from './components/Progress/Progress';
 import { cn } from './components/utils';
 import { useEffect, useState } from 'react';
 import { getLocalePhrase, Language } from 'localisation/translations';
@@ -41,24 +41,30 @@ const KillVideoProgress = (props: IProps) => {
 
   const progress =
     killVideoStatus.perc < 1
-      ? getLocalePhrase(language, Phrase.Preparing) + '...'
+      ? `${getLocalePhrase(language, Phrase.Preparing)}…`
       : `${killVideoStatus.perc}%`;
 
+  // Floating glass pill (layer 4): "Preparing…" glides until the first
+  // percent arrives, then a determinate bar with the travelling sheen.
   return (
     <div
+      role="status"
       className={cn(
-        'fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[30rem]',
-        'rounded-md bg-background px-4 py-2.5 shadow-lg',
+        'fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[30rem] max-w-[calc(100vw-2rem)]',
+        'glass-hud glass-hud-float rounded-[14px] border border-panel-line px-4 py-2.5',
         'animate-in slide-in-from-bottom-full fade-in duration-300',
-        'border border-white/10 bg-background shadow-[0_20px_60px_rgba(0,0,0,0.45)] sm:rounded-xl',
       )}
     >
       <div className="flex items-center gap-3">
-        <span className="text-foreground-lighter text-sm font-bold whitespace-nowrap">
+        <span className="text-foreground-lighter text-sm font-semibold whitespace-nowrap">
           {descr}
         </span>
-        <Progress value={killVideoStatus.perc} className="h-1.5" />
-        <span className="text-foreground-lighter text-sm font-bold tabular-nums  text-right">
+        {killVideoStatus.perc < 1 ? (
+          <GlideBar label={progress} />
+        ) : (
+          <Progress value={killVideoStatus.perc} sheen />
+        )}
+        <span className="num text-foreground text-sm font-semibold text-right whitespace-nowrap">
           {progress}
         </span>
       </div>

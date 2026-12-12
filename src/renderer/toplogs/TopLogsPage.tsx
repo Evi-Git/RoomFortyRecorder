@@ -3,6 +3,7 @@
  * boss, difficulty and spec, Lorrgs-style, with the spec's main cooldowns on
  * the fight clock; Race me opens a Time trial against any raider's pull.
  */
+import Spinner from 'renderer/components/Spinner/Spinner';
 import { isPlainObject, local, PREF } from '../prefs';
 import { dateTime, shortDate, timeOfDay } from 'renderer/clock';
 import React, { Dispatch, RefObject, SetStateAction } from 'react';
@@ -478,11 +479,7 @@ const RankingsGrid = ({
         <div className="flex items-center gap-x-3 flex-wrap gap-y-1 rounded-md border border-panel-line bg-panel px-3 py-2 text-xs">
           {line && !error && (
             <span className="flex items-center gap-x-1.5 text-foreground-lighter">
-              <RefreshCw
-                size={12}
-                className="animate-spin"
-                aria-hidden="true"
-              />
+              <Spinner size={14} decorative />
               {/* Only this short summary is live, and its text changes only when the counts do. */}
               <span aria-live="polite">{line}</span>
             </span>
@@ -871,8 +868,8 @@ const TopLogsPage = ({
           )}
           {info?.status.running && (
             <span className="flex items-center gap-x-1 text-xs text-foreground">
-              <RefreshCw size={12} className="animate-spin" /> Daily crawl{' '}
-              {info.status.done}/{info.status.total}
+              <Spinner size={14} decorative /> Daily crawl {info.status.done}/
+              {info.status.total}
             </span>
           )}
         </div>

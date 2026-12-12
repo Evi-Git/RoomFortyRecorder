@@ -1,6 +1,7 @@
 // [RoomFortyRecorder] Roster page, Report: gear, enchants, M+ and raid week of
 // every roster character (wave 3). The roster comes from the shared team
 // document, the numbers from the guild server's report (useRosterReport).
+import Spinner from 'renderer/components/Spinner/Spinner';
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
@@ -243,7 +244,7 @@ const ReportTab = () => {
   ].sort((a, b) => a[1].localeCompare(b[1]));
 
   if (team.status === 'loading' || status === 'loading')
-    return <LoadingState label="Loading the team report…" />;
+    return <LoadingState label="Loading the team report…" shape="table" />;
   if (team.status === 'failed')
     return (
       <ErrorState
@@ -312,14 +313,11 @@ const ReportTab = () => {
                     avail.disabled ? `Refresh. ${avail.reason}` : 'Refresh'
                   }
                 >
-                  <RefreshCw
-                    size={12}
-                    className={cn(
-                      'mr-1.5',
-                      (report?.refreshing || refreshing === '*') &&
-                        'animate-spin',
-                    )}
-                  />
+                  {report?.refreshing || refreshing === '*' ? (
+                    <Spinner size={14} decorative className="mr-1.5" />
+                  ) : (
+                    <RefreshCw size={12} className="mr-1.5" />
+                  )}
                   {report?.refreshing || refreshing === '*'
                     ? 'Refreshing…'
                     : 'Refresh'}

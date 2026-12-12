@@ -283,7 +283,7 @@ const SideMenu = (props: IProps) => {
     let disabled = false;
     let iconClass = '';
     let nameClass = '';
-    let wrapClass = 'inline-flex items-center w-full';
+    const wrapClass = 'inline-flex items-center w-full';
     let tooltip: string | undefined;
     let extra: React.ReactNode = null;
 
@@ -316,7 +316,6 @@ const SideMenu = (props: IProps) => {
         : name;
       label = tooltip;
       if (!disabled) {
-        wrapClass += ' animate-pulse';
         iconClass = 'text-brand';
         nameClass = 'text-brand drop-shadow-[0_0_6px_rgba(204,168,92,0.35)]';
       }

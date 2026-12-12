@@ -1,4 +1,5 @@
 import React from 'react';
+import Spinner from 'renderer/components/Spinner/Spinner';
 import { Button } from 'renderer/components/Button/Button';
 import type { PullUploadState, SignInState } from 'main/types';
 import {
@@ -25,7 +26,7 @@ type Response<T> = { ok: true; data: T } | { ok: false; error: string };
 const ipc = window.electron.ipcRenderer;
 
 const TONES = {
-  busy: 'text-brand animate-pulse',
+  busy: 'text-brand',
   good: 'text-green-400',
   quiet: 'text-foreground',
   warn: 'text-yellow-400',
@@ -112,7 +113,12 @@ const UploadStatus = ({
       className="flex flex-col gap-y-0.5 text-xs"
       data-state={state?.last?.state ?? 'idle'}
     >
-      {line && <span className={TONES[line.tone]}>{line.text}</span>}
+      {line && (
+        <span className={`flex items-center gap-x-1.5 ${TONES[line.tone]}`}>
+          {line.tone === 'busy' && <Spinner size={14} decorative />}
+          {line.text}
+        </span>
+      )}
       {backfill && <span className="text-foreground">{backfill}</span>}
       {failureLine && (
         <span className="flex flex-wrap items-center gap-x-2 text-error-text">

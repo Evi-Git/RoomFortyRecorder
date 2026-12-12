@@ -2107,7 +2107,7 @@ export const scenes = [
   },
   {
     name: 'status-rail-recording',
-    shows: 'Folded sidebar: recording (brass pulse), hover card with Force end',
+    shows: 'Folded sidebar: recording (breathing crimson REC dot), hover card with Force end',
     viewport: smallest,
     steps: async (t) => {
       await t.emit('updateRecStatus', 1, '');

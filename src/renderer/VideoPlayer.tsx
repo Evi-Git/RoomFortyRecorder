@@ -9,6 +9,7 @@ import {
   VideoMarker,
   VideoPlayerSettings,
 } from 'main/types';
+import Spinner from './components/Spinner/Spinner';
 import {
   forwardRef,
   RefObject,
@@ -21,7 +22,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Backdrop, Box, CircularProgress, Slider } from '@mui/material';
+import { Backdrop, Box, Slider } from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import PauseIcon from '@mui/icons-material/Pause';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
@@ -1873,7 +1874,7 @@ export const VideoPlayer = forwardRef<VideoPlayerRef, IProps>((props, ref) => {
         }}
         open={spinner}
       >
-        <CircularProgress color="inherit" />
+        <Spinner size={20} />
       </Backdrop>
     );
   };

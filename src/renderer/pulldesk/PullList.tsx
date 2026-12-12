@@ -35,7 +35,7 @@ const PullList = (props: PullListProps) => {
     onSelect,
   } = props;
 
-  if (loading) return <LoadingState label="Loading pulls…" />;
+  if (loading) return <LoadingState label="Loading pulls…" shape="table" />;
   if (!pulls.length) {
     // A failed load is shown above the page, not as "no pulls".
     if (error) return null;

@@ -63,6 +63,7 @@ const UpdatingOverlay = () => {
           0% { transform: translateX(-100%); }
           100% { transform: translateX(290%); }
         }
+        [data-motion='reduced'] .rf-updating-bar { animation: none; transform: translateX(95%); }
       `}</style>
     </div>
   );

@@ -208,9 +208,7 @@ const ApplicationStatusCard = ({
             TONE_TEXT[pull.tone],
           )}
         >
-          {pull.tone === 'brass' && (
-            <Dot tone="brass" pulse className="h-1.5 w-1.5 shadow-none" />
-          )}
+          {pull.tone === 'brass' && <Dot tone="brass" pulse />}
           <span className="truncate">{pull.text}</span>
         </p>
       )}

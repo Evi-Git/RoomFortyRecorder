@@ -3,6 +3,7 @@
 // Everyone with calendarView sees the whole team; officers can also mark a
 // player's night Benched or Excused. The pure parts (ranges, rate, rows, cell
 // words) are in logic.ts; the report loads through useAttendance.ts.
+import Spinner from 'renderer/components/Spinner/Spinner';
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
@@ -190,10 +191,11 @@ const AttendanceTab = () => {
           disabled={!range || state.status === 'loading'}
           onClick={reload}
         >
-          <RefreshCw
-            size={13}
-            className={cn('mr-1', state.status === 'loading' && 'animate-spin')}
-          />
+          {state.status === 'loading' ? (
+            <Spinner size={14} decorative className="mr-1" />
+          ) : (
+            <RefreshCw size={13} className="mr-1" />
+          )}
           Refresh
         </Button>
       </div>
@@ -243,7 +245,7 @@ const AttendanceTab = () => {
       state.status === 'idle' ? (
         <EmptyState>Pick a range to see who came.</EmptyState>
       ) : (
-        <LoadingState label="Working out who came…" />
+        <LoadingState label="Working out who came…" shape="table" />
       );
   } else if (state.report.nights.length === 0) {
     body = (

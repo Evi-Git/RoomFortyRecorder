@@ -1,0 +1,203 @@
+/*
+ * [RoomFortyRecorder] Atmospheric Glass v2.0 §6 Motion & Loading Registry
+ * (RoomForty-Notes decisions/2026-12-11-atmospheric-glass-v2-spec.md),
+ * ported from the motion lab (decisions/assets/2026-12-11-motion-loading-lab.html).
+ * Motion only: colours come from theme/colorways.ts.
+ *
+ * Components: components/Spinner (thin-stroke spinner), components/Progress
+ * (bar + sheen, glide, ring), components/States (shaped shimmer skeletons),
+ * containers/ApplicationStatusCard/Dot (REC / Ready dots).
+ *
+ * Base rules sit in :where() (zero specificity) so a caller's Tailwind
+ * size or radius (h-2, rounded-sm…) wins over these defaults.
+ *
+ * Reduced motion: theme.css stops every animation app-wide. Each primitive
+ * below also names the still frame it settles on, so "reduced" never leaves
+ * a bar half way off its track or a spinner at a random angle.
+ */
+
+:root {
+  --dur-fast: 120ms;
+  --dur-modal: 160ms;
+  --dur-segment: 200ms;
+  --dur-drawer: 220ms;
+  --dur-spin: 800ms;
+  --dur-shimmer: 1600ms;
+  --dur-glide: 1500ms;
+  --dur-sheen: 1800ms;
+  --dur-rec: 2200ms;
+  --dur-toast: 4200ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-seg: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Empty part of a bar or ring. */
+  --track-bg: hsl(var(--panel-line));
+}
+
+/* ---- Thin-stroke spinner: 14px next to calm text, 20px on its own. ---- */
+:where(.ag-spinner) {
+  display: inline-block;
+  flex-shrink: 0;
+  animation: ag-spin var(--dur-spin) linear infinite;
+}
+.ag-spinner .ag-spinner-track {
+  stroke: currentColor;
+  opacity: 0.2;
+}
+.ag-spinner .ag-spinner-arc {
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+@keyframes ag-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+[data-motion='reduced'] .ag-spinner {
+  transform: rotate(35deg);
+}
+
+/* ---- Determinate bar with a travelling specular sheen. ---- */
+:where(.ag-progress) {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track-bg);
+}
+.ag-progress-fill {
+  position: relative;
+  height: 100%;
+  width: 0;
+  overflow: hidden;
+  /* Follows the track (a rounded-sm meter keeps square-ish ends). */
+  border-radius: inherit;
+  background: hsl(var(--brand));
+  transition: width 160ms linear;
+}
+/* A highlight on the accent fill (not text or a surface), so white on every colorway. */
+.ag-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    transparent 30%,
+    rgba(255, 255, 255, 0.52) 50%,
+    transparent 70%,
+    transparent 100%
+  );
+  transform: translateX(-120%);
+  animation: ag-sheen var(--dur-sheen) ease-in-out infinite;
+}
+@keyframes ag-sheen {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(160%);
+  }
+}
+[data-motion='reduced'] .ag-sheen::after {
+  display: none;
+}
+
+/* ---- Quiet indeterminate glide (queued work, "Preparing…", updater). ---- */
+:where(.ag-glide) {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track-bg);
+}
+.ag-glide-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -36%;
+  width: 34%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, hsl(var(--brand)), transparent);
+  opacity: 0.78;
+  animation: ag-glide var(--dur-glide) ease-in-out infinite;
+}
+@keyframes ag-glide {
+  0% {
+    left: -36%;
+  }
+  100% {
+    left: 104%;
+  }
+}
+[data-motion='reduced'] .ag-glide-bar {
+  left: 0;
+  width: 100%;
+  background: hsl(var(--brand));
+  opacity: 0.35;
+}
+
+/* ---- Progress ring (the sidebar upload widget when collapsed). ---- */
+.ag-ring {
+  transform: rotate(-90deg);
+  flex-shrink: 0;
+}
+.ag-ring-track {
+  fill: none;
+  stroke: var(--track-bg);
+}
+.ag-ring-fill {
+  fill: none;
+  stroke: hsl(var(--brand));
+  stroke-linecap: round;
+  transition: stroke-dashoffset 160ms linear;
+}
+
+/* ---- Shaped directional shimmer skeletons (opaque layer 3: never blurred). ---- */
+:where(.ag-shimmer) {
+  border-radius: 6px;
+  background-image: linear-gradient(
+    90deg,
+    var(--shimmer-base) 0%,
+    var(--shimmer-peak) 50%,
+    var(--shimmer-base) 100%
+  );
+  background-size: 200% 100%;
+  animation: ag-shimmer var(--dur-shimmer) ease-in-out infinite;
+}
+/* Opaque on purpose (layer 3): beats a caller's translucent bg-* class. */
+.ag-shimmer {
+  background-color: var(--shimmer-base);
+}
+@keyframes ag-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+[data-motion='reduced'] .ag-shimmer {
+  background-image: none;
+}
+
+/* ---- OBS REC (breathing halo) vs Ready (still). ---- */
+.ag-dot-rec {
+  background-color: var(--status-rec);
+  animation: ag-rec-breathe var(--dur-rec) ease-in-out infinite;
+}
+.ag-dot-ready {
+  background-color: var(--status-ready);
+}
+@keyframes ag-rec-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-rec) 45%, transparent);
+  }
+  50% {
+    opacity: 0.48;
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--status-rec) 0%, transparent);
+  }
+}

@@ -24,6 +24,7 @@ import Layout from './Layout';
 import RendererTitleBar from './RendererTitleBar';
 import './App.css';
 import './theme/theme.css';
+import './theme/motion.css';
 import { useSettings } from './useSettings';
 import { configSchema } from 'config/configSchema';
 import {

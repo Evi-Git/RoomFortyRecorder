@@ -168,7 +168,7 @@ const TeamTab = ({ active }: { active: boolean }) => {
   })();
 
   if (team.status === 'loading')
-    return <LoadingState label="Loading the raid team…" />;
+    return <LoadingState label="Loading the raid team…" shape="table" />;
   if (team.status === 'failed')
     return (
       <ErrorState

@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Stat } from './stats';
+import { Skeleton } from 'renderer/components/States/States';
 
 /**
  * [RoomFortyRecorder] A row of stat tiles above the pull's sections. A tile
@@ -27,9 +28,10 @@ const StatTiles = ({ tiles }: { tiles: Tile[] }) => (
             key={tile.key}
             data-state="loading"
             aria-label={`${tile.label}, loading`}
-            className="min-h-[82px] animate-pulse rounded-lg border border-panel-line bg-panel px-4 py-3.5"
+            className="min-h-[82px] rounded-lg border border-panel-line bg-panel px-4 py-3.5"
           >
             <div className="text-[13px] text-foreground">{tile.label}</div>
+            <Skeleton className="mt-2 h-6 w-2/5" />
           </div>
         );
       }

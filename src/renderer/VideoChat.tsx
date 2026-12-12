@@ -1,11 +1,11 @@
 import { dateTime, shortDate, timeOfDay } from 'renderer/clock';
+import Spinner from './components/Spinner/Spinner';
 import { MessageSquare, SendHorizontal, Unplug, X } from 'lucide-react';
 import { Textarea } from './components/TextArea/textarea';
 import { Button } from './components/Button/Button';
 import { RefObject, useEffect, useRef, useState } from 'react';
 import { RendererVideo } from 'main/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircularProgress } from '@mui/material';
 import { ChatMessageWithId, TChatMessageWithId } from 'types/api';
 import { Tooltip } from './components/Tooltip/Tooltip';
 import { VideoPlayerRef } from './VideoPlayer';
@@ -192,7 +192,7 @@ const VideoChat = (props: IProps) => {
     if (isPending) {
       return (
         <div className="w-full h-full flex items-center justify-center">
-          <CircularProgress color="inherit" />
+          <Spinner size={20} />
         </div>
       );
     }

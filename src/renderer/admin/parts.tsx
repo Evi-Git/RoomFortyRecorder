@@ -113,7 +113,7 @@ export const LiveBadge = ({ live }: { live: LiveStatus | null }) => {
         aria-hidden
         className={cn(
           'h-2 w-2 rounded-full',
-          open ? 'bg-success' : 'animate-pulse bg-warning',
+          open ? 'bg-success' : 'bg-warning',
         )}
       />
       {open ? 'Live' : 'Reconnecting…'}

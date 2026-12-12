@@ -136,7 +136,9 @@ const MembersTab = ({ data }: { data: AdminData }) => {
           }}
         />
       )}
-      {!rows && !members.error && <LoadingState label="Loading members…" />}
+      {!rows && !members.error && (
+        <LoadingState label="Loading members…" shape="table" />
+      )}
       {rows && rows.length === 0 && (
         <EmptyState>Nobody has signed in yet.</EmptyState>
       )}

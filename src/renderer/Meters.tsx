@@ -1692,7 +1692,7 @@ const LogsPane = ({
       </div>
 
       {nightState === 'loading' && (
-        <LoadingState label="Loading this night's pulls…" />
+        <LoadingState label="Loading this night's pulls…" shape="table" />
       )}
       {nightState === 'failed' && (
         <ErrorState

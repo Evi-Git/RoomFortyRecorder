@@ -31,10 +31,10 @@ describe('recorderLine', () => {
     );
   });
 
-  it('pulses brass while recording', () => {
+  it('shows the breathing REC dot while recording', () => {
     const line = recorderLine(RecStatus.Recording, '');
     expect(line.text).toBe('Recording');
-    expect(line.tone).toBe('brass');
+    expect(line.tone).toBe('rec');
     expect(line.pulse).toBe(true);
   });
 

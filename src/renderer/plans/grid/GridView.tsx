@@ -243,7 +243,7 @@ const GridView = () => {
 
   // ---- States -----------------------------------------------------------------
   if (tl.status === 'loading')
-    return <LoadingState label="Loading the boss's casts…" />;
+    return <LoadingState label="Loading the boss's casts…" shape="table" />;
   const pinned = plan.timeline.pullId !== null;
   if (tl.status === 'failed')
     return (
