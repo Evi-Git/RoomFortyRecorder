@@ -180,7 +180,7 @@ const BossStrip = <B extends StripNightBoss>({
               aria-pressed={on}
               className={`px-3.5 text-[13px] font-medium transition ${
                 on
-                  ? 'bg-brand text-walnut'
+                  ? 'bg-brand text-primary-foreground'
                   : count
                     ? 'bg-panel text-foreground hover:text-foreground-lighter'
                     : 'bg-panel text-foreground/40 cursor-default'

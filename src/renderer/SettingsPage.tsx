@@ -49,10 +49,10 @@ const SettingsPage: React.FC<IProps> = (props: IProps) => {
   usePageTarget(Pages.Settings, (target) => setTab(target.tab));
 
   return (
-    <div className="w-full h-full bg-background-higher pt-[32px]">
+    <div className="w-full h-full pt-[var(--topbar-height)]">
       <ScrollArea
         withScrollIndicators={false}
-        className="h-[calc(100svh-32px)]"
+        className="h-[calc(100svh_-_var(--topbar-height))]"
       >
         <div className="mx-auto flex max-w-[880px] flex-col gap-y-[22px] px-7 py-6 pb-10">
           <PageHeader<SettingsTab>

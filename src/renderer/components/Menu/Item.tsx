@@ -25,17 +25,17 @@ const Root = ({
   const { currentValue, onValueChange } = useMenuContext();
   const rail = useContext(SidebarRailContext);
   const active = currentValue === value && !disabled;
-  // [RoomFortyRecorder] Design A: 36 px rows; the selected one gets the
-  // raised panel, main-colour text, a brass icon and a 3 px brass bar at
-  // the left edge. Icons are muted otherwise.
+  // [RoomFortyRecorder] Atmospheric Glass (spec §5): 36 px rows; the
+  // selected one is an accent-tinted pill (accent icon, main-colour text).
+  // Icons are muted otherwise.
   return (
     <div
       className={cn(
-        'group relative w-full flex flex-row bg-transparent rounded-md px-3 h-9 items-center transition-colors cursor-pointer',
+        'group relative w-full flex flex-row border border-transparent bg-transparent rounded-[10px] px-3 h-9 items-center transition-colors cursor-pointer',
         'text-foreground-lighter text-sm font-sans focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand',
         {
           'hover:bg-panel-raised/60': !active && !disabled,
-          'bg-panel-raised font-medium': active,
+          'border-brand/30 bg-brand/15 font-medium': active,
           'opacity-50 cursor-not-allowed': disabled,
           // Icon strip: only the icon shows (text is sized away).
           'justify-center px-0 text-[0px] [&_*]:text-[0px] [&_button]:hidden [&_span]:!w-auto [&_.ml-auto]:hidden':
@@ -70,19 +70,13 @@ const Root = ({
         }
       }}
     >
-      {active && (
-        <span
-          aria-hidden="true"
-          className="absolute left-0 top-2 bottom-2 w-[3px] rounded bg-brand"
-        />
-      )}
       {rail && railDot && (
         <i
           aria-hidden="true"
           data-rail-dot={railDot}
           className={cn(
             'absolute right-2 top-1.5 h-1.5 w-1.5 rounded-full ring-2 ring-panel',
-            railDot === 'live' ? 'bg-green-400' : 'bg-brand',
+            railDot === 'live' ? 'bg-success' : 'bg-brand',
           )}
         />
       )}

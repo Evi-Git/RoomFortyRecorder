@@ -295,7 +295,9 @@ const JournalView = ({ canEdit }: { canEdit: boolean }) => {
         disabled={busy === spellId}
         onClick={() => toggle(spellId, name)}
         className={`h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-x-1 ${
-          on ? 'border border-brand text-brand' : 'bg-brand text-background'
+          on
+            ? 'border border-brand text-brand'
+            : 'bg-brand text-primary-foreground'
         }`}
         title={
           on

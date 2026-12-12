@@ -204,7 +204,7 @@ const NotePopover = ({
           sideOffset={6}
           aria-label={isNew ? 'New general assignment' : 'General assignment'}
           data-testid="tl-note-popover"
-          className="z-50 flex w-72 flex-col gap-3 rounded-lg border border-panel-line bg-panel p-3 text-[13px] text-foreground-lighter shadow-xl outline-none"
+          className="glass-overlay ag-pop z-50 flex w-72 flex-col gap-3 rounded-lg border border-panel-line p-3 text-[13px] text-foreground-lighter outline-none"
         >
           <label className="flex flex-col gap-1 text-foreground">
             Text

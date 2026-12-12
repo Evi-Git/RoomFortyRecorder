@@ -5,7 +5,19 @@ import { X } from 'lucide-react';
 
 import { cn } from '../utils';
 
-const ToastProvider = ToastPrimitives.Provider;
+/**
+ * [RoomFortyRecorder] Atmospheric Glass toasts (spec §6): a glass overlay
+ * that slides up 160ms, with a 2px accent hairline counting down its own
+ * duration (theme/motion.css `ag-toast`). 4.2 s unless a toast says otherwise.
+ */
+export const TOAST_DURATION = 4200;
+
+const ToastProvider = ({
+  duration = TOAST_DURATION,
+  ...props
+}: React.ComponentProps<typeof ToastPrimitives.Provider>) => (
+  <ToastPrimitives.Provider duration={duration} {...props} />
+);
 
 const ToastViewport = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Viewport>,
@@ -14,7 +26,7 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      'fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse p-4 sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]',
+      'ag-toast-viewport fixed bottom-0 right-0 z-[100] flex max-h-screen w-full flex-col gap-y-2.5 p-5 md:max-w-[400px]',
       className,
     )}
     {...props}
@@ -23,14 +35,13 @@ const ToastViewport = React.forwardRef<
 ToastViewport.displayName = ToastPrimitives.Viewport.displayName;
 
 const toastVariants = cva(
-  'mt-4 group pointer-events-auto relative flex w-full flex-col gap-y-4 items-start justify-between overflow-hidden rounded-md border p-6 pr-8 shadow-lg transition-all data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full',
+  'ag-toast group pointer-events-auto relative flex w-full flex-col gap-y-3 items-start justify-between overflow-hidden rounded-xl border p-4 pr-9 data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)]',
   {
     variants: {
       variant: {
-        default:
-          'border bg-popover text-popover-foreground border-popover-inset border-l-8 border-r-8 border-l-primary border-r-primary',
+        default: 'glass-overlay border-panel-line text-foreground-lighter',
         destructive:
-          'destructive group border-destructive bg-destructive text-destructive-foreground',
+          'destructive border-destructive bg-destructive text-destructive-foreground shadow-lg',
       },
     },
     defaultVariants: {
@@ -38,6 +49,18 @@ const toastVariants = cva(
     },
   },
 );
+
+/** The 2px countdown hairline (still at 55% with reduced motion). */
+export const ToastHairline = ({ duration }: { duration?: number }) => {
+  if (duration === undefined || !Number.isFinite(duration)) return null;
+  return (
+    <span
+      aria-hidden
+      className="ag-toast-hairline"
+      style={{ '--toast-duration': `${duration}ms` } as React.CSSProperties}
+    />
+  );
+};
 
 const Toast = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Root>,
@@ -80,7 +103,7 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      'absolute right-2 top-2 rounded-md p-1 text-popover-foreground opacity-0 transition-opacity hover:text-popover-foreground/75 focus:opacity-100 focus:outline-none focus:ring-2  focus:ring-brand group-hover:opacity-100 group-[.destructive]:text-red-300 group-[.destructive]:hover:text-red-50 group-[.destructive]:focus:ring-red-400 group-[.destructive]:focus:ring-offset-red-600',
+      'absolute right-2 top-2 rounded-md p-1 text-foreground opacity-0 transition-opacity hover:text-foreground-lighter focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-brand group-hover:opacity-100 group-[.destructive]:text-destructive-foreground group-[.destructive]:focus:ring-destructive-foreground',
       className,
     )}
     toast-close=""
@@ -110,7 +133,10 @@ const ToastDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Description
     ref={ref}
-    className={cn('text-sm opacity-90', className)}
+    className={cn(
+      'text-sm text-foreground group-[.destructive]:text-destructive-foreground',
+      className,
+    )}
     {...props}
   />
 ));

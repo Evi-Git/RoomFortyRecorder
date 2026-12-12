@@ -27,6 +27,7 @@ import {
   useState,
 } from 'react';
 import { ConfigurationSchema } from 'config/configSchema';
+import KeyholeMark from './components/Brand/KeyholeMark';
 import { getLocalePhrase } from 'localisation/translations';
 import { VideoCategory } from '../types/VideoCategory';
 import { cn } from './components/utils';
@@ -317,17 +318,17 @@ const SideMenu = (props: IProps) => {
       label = tooltip;
       if (!disabled) {
         iconClass = 'text-brand';
-        nameClass = 'text-brand drop-shadow-[0_0_6px_rgba(204,168,92,0.35)]';
+        nameClass = 'text-brand drop-shadow-[0_0_6px_hsl(var(--brand)/0.35)]';
       }
     } else if (d.id === 'live') {
       const someoneLive = liveCount > 0;
       if (someoneLive) {
         label = `Watch live (${liveCount} live)`;
         railDot = 'live';
-        iconClass = 'text-green-400';
+        iconClass = 'text-success';
         extra = (
-          <span className="ml-auto flex items-center gap-x-1.5 text-xs text-green-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-green-400 shadow-[0_0_0_3px_rgba(74,222,128,0.2)]" />
+          <span className="ml-auto flex items-center gap-x-1.5 text-xs text-success">
+            <span className="h-1.5 w-1.5 rounded-full bg-success shadow-[0_0_0_3px_hsl(var(--success)/0.2)]" />
             {`${liveCount} live`}
           </span>
         );
@@ -336,7 +337,7 @@ const SideMenu = (props: IProps) => {
       label = `Dashboard (${newPulls} new)`;
       railDot = 'brand';
       extra = (
-        <span className="ml-auto rounded-full bg-brand px-2 text-xs leading-[18px] font-semibold text-walnut">
+        <span className="ml-auto rounded-full bg-brand px-2 text-xs leading-[18px] font-semibold text-primary-foreground">
           {`${newPulls} new`}
         </span>
       );
@@ -419,18 +420,75 @@ const SideMenu = (props: IProps) => {
   return (
     <SidebarRailContext.Provider value={rail}>
       <div
-        className={`flex flex-col h-full bg-panel shrink-0 items-center pt-[44px] border-r border-panel-line transition-[width] duration-150 ${
-          rail ? 'w-14 px-1.5' : 'w-60 px-3'
+        // Layer 4 glass chrome owning the full left height (spec §5): 232px,
+        // or a 64px icon rail. The main column's top bar starts at its right
+        // edge, so the two glass layers never stack.
+        className={`glass-chrome flex flex-col h-full shrink-0 items-center pb-3 border-r border-panel-line transition-[width] duration-150 ${
+          rail
+            ? 'w-[var(--sidebar-width-collapsed)] px-2'
+            : 'w-[var(--sidebar-width)] px-3'
         }`}
         data-sidebar={rail ? 'rail' : 'full'}
       >
+        {/* Brand lockup + fold control, on the top bar's 48px line. The row
+            drags the window like the top bar; the button doesn't. */}
+        <div
+          className={`mb-3 flex h-[var(--topbar-height)] w-full shrink-0 items-center ${
+            rail ? 'justify-center' : 'pl-2'
+          }`}
+          style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+        >
+          {rail ? (
+            <Tooltip content="Show the sidebar" side="right">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Show the sidebar"
+                onClick={toggleRail}
+                className="group h-8 w-8 text-brand"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              >
+                <KeyholeMark
+                  size={20}
+                  className="group-hover:hidden group-focus-visible:hidden"
+                />
+                <PanelLeftOpen
+                  size={16}
+                  className="hidden text-foreground-lighter group-hover:block group-focus-visible:block"
+                />
+              </Button>
+            </Tooltip>
+          ) : (
+            <>
+              <KeyholeMark size={20} className="mr-2.5 shrink-0 text-brand" />
+              <div className="min-w-0 flex-1 truncate whitespace-nowrap text-sm">
+                <span className="font-display font-semibold text-foreground-lighter">
+                  Room Forty
+                </span>{' '}
+                <span className="font-sans text-foreground">Toolkit</span>
+              </div>
+              <Tooltip content="Fold the sidebar" side="right">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Fold the sidebar"
+                  onClick={toggleRail}
+                  className="h-8 w-8 shrink-0 text-foreground hover:text-foreground-lighter"
+                  style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                >
+                  <PanelLeftClose size={16} />
+                </Button>
+              </Tooltip>
+            </>
+          )}
+        </div>
         {/* Ctrl+K: search or jump to any page, boss, setting or action. */}
         {rail ? (
           <Tooltip content="Search (Ctrl+K)" side="right">
             <Button
               variant="outline"
               size="icon"
-              className="h-9 w-full border-panel-line bg-walnut text-foreground hover:text-foreground-lighter"
+              className="h-9 w-full border-panel-line bg-panel-raised/40 text-foreground hover:text-foreground-lighter"
               aria-label="Search or jump to"
               aria-keyshortcuts="Control+K"
               onClick={openPalette}
@@ -444,7 +502,7 @@ const SideMenu = (props: IProps) => {
             aria-label="Search or jump to"
             aria-keyshortcuts="Control+K"
             onClick={openPalette}
-            className="flex h-9 w-full shrink-0 items-center gap-x-2 whitespace-nowrap rounded-md border border-panel-line bg-walnut px-2.5 text-[13px] font-sans text-foreground hover:text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+            className="flex h-9 w-full shrink-0 items-center gap-x-2 whitespace-nowrap rounded-md border border-panel-line bg-panel-raised/40 px-2.5 text-[13px] font-sans text-foreground hover:text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
           >
             <Search size={16} aria-hidden="true" />
             <span className="flex-1 text-left">Search or jump to…</span>
@@ -520,23 +578,6 @@ const SideMenu = (props: IProps) => {
               appState={appState}
               setPreviewEnabled={setPreviewEnabled}
             />
-            <Tooltip
-              content={rail ? 'Show the sidebar' : 'Fold the sidebar'}
-              side="top"
-            >
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={rail ? 'Show the sidebar' : 'Fold the sidebar'}
-                onClick={toggleRail}
-              >
-                {rail ? (
-                  <PanelLeftOpen size={16} />
-                ) : (
-                  <PanelLeftClose size={16} />
-                )}
-              </Button>
-            </Tooltip>
           </div>
           {!rail && (
             <UpdateCheck

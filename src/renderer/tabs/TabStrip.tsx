@@ -31,7 +31,6 @@ import {
 import { Pages } from 'main/types';
 import { VideoCategory } from 'types/VideoCategory';
 import { cn } from '../components/utils';
-import { usePermissions } from '../usePermissions';
 import { Tab, tabLabel, TabsApi } from './tabs';
 import { focusFromPointer } from '../a11y';
 
@@ -124,17 +123,13 @@ const TabStrip = ({ tabs }: { tabs: TabsApi }) => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  const permissions = usePermissions();
-  const hasViewAs = Boolean(permissions?.viewAs);
-
   return (
     <div
       role="tablist"
       aria-label="Open pages"
-      className={cn(
-        'absolute top-0 left-0 h-[32px] flex items-end gap-x-0.5 pl-1 z-20 overflow-hidden',
-        hasViewAs ? 'right-[352px]' : 'right-[104px]',
-      )}
+      // In the top bar's flex row (RendererTitleBar): takes the room left
+      // of the view-as pill and the window buttons; the gaps stay draggable.
+      className="flex h-full min-w-0 flex-1 items-center gap-x-1 overflow-hidden pl-2"
     >
       {tabs.tabs.map((tab, index) => {
         const active = tab.id === activeId;
@@ -208,15 +203,15 @@ const TabStrip = ({ tabs }: { tabs: TabsApi }) => {
             }}
             onDragEnd={() => setDragId(null)}
             className={cn(
-              'group relative flex items-center gap-x-1.5 h-[27px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60 min-w-[72px] max-w-[200px] flex-1 basis-[200px] pl-2.5 pr-1 rounded-t-md text-xs font-sans cursor-default select-none transition-colors',
+              'group relative flex items-center gap-x-1.5 h-[32px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60 min-w-[72px] max-w-[200px] flex-1 basis-[200px] pl-2.5 pr-1 rounded-lg border text-xs font-sans cursor-default select-none transition-colors',
               active
-                ? 'bg-background-higher text-foreground-lighter'
-                : 'text-foreground hover:bg-card/50 hover:text-foreground-lighter',
+                ? 'border-panel-line bg-panel-raised text-foreground-lighter'
+                : 'border-transparent text-foreground hover:bg-panel-raised/60 hover:text-foreground-lighter',
               dragId === tab.id && 'opacity-60',
             )}
           >
             {active && (
-              <span className="absolute top-0 left-2 right-2 h-[2px] rounded-b bg-brand" />
+              <span className="absolute bottom-0 left-2.5 right-2.5 h-[2px] rounded-t bg-brand" />
             )}
             <span
               className={cn(
@@ -238,7 +233,7 @@ const TabStrip = ({ tabs }: { tabs: TabsApi }) => {
                 close(tab.id);
               }}
               className={cn(
-                'shrink-0 w-[18px] h-[18px] flex items-center justify-center rounded hover:bg-card',
+                'shrink-0 w-[18px] h-[18px] flex items-center justify-center rounded hover:bg-panel-line',
                 active
                   ? 'opacity-80'
                   : 'opacity-0 group-hover:opacity-80 group-focus-within:opacity-80',
@@ -255,7 +250,7 @@ const TabStrip = ({ tabs }: { tabs: TabsApi }) => {
         title="New tab (Ctrl+T)"
         style={noDrag}
         onClick={() => openTab()}
-        className="shrink-0 mb-[3px] ml-0.5 w-[24px] h-[24px] flex items-center justify-center rounded-md text-foreground hover:bg-card/50 hover:text-foreground-lighter"
+        className="shrink-0 ml-0.5 w-[28px] h-[28px] flex items-center justify-center rounded-md text-foreground hover:bg-panel-raised/60 hover:text-foreground-lighter"
       >
         <Plus size={14} />
       </button>

@@ -1,7 +1,6 @@
-import React, { ComponentProps } from 'react';
+import React, { ComponentProps, ReactNode } from 'react';
 import { Copy, Minus, X } from 'lucide-react';
 import { cn } from './components/utils';
-import KeyholeMark from './components/Brand/KeyholeMark';
 import { setViewAs, usePermissions } from './usePermissions';
 
 const ipc = window.electron.ipcRenderer;
@@ -15,7 +14,7 @@ const TitleBarButton = ({
     <button
       type="button"
       className={cn(
-        'w-8 h-8 inline-flex items-center justify-center align-top bg-transparent border-0 text-foreground-lighter outline-none hover:bg-card',
+        'w-[46px] h-[var(--topbar-height)] inline-flex items-center justify-center align-top bg-transparent border-0 text-foreground outline-none transition-colors hover:bg-panel-raised hover:text-foreground-lighter focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand',
         className,
       )}
       {...props}
@@ -59,7 +58,7 @@ const ViewAsBanner = () => {
   if (!permissions?.viewAs) return null;
   return (
     <div
-      className="absolute right-[104px] top-[4px] z-30 flex items-center gap-x-2 rounded-full bg-brand px-3 h-[24px] max-w-[240px] text-xs font-semibold text-background"
+      className="mx-2 flex shrink-0 items-center gap-x-2 rounded-full bg-brand px-3 h-[26px] max-w-[240px] text-xs font-semibold text-primary-foreground"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
       <span className="truncate">
@@ -78,7 +77,16 @@ const ViewAsBanner = () => {
   );
 };
 
-export default function RendererTitleBar() {
+// [RoomFortyRecorder] The main column's 48px glass top bar (spec §5): the
+// sidebar owns the full left height (brand lockup at its top), so the two
+// glass layers never overlap. One flex row: tab strip, view-as pill, window
+// buttons. It sits at z-20 over the isolated tab panes (App.tsx), so sticky
+// table cells inside pages can't paint over it.
+export default function RendererTitleBar({
+  children,
+}: {
+  children?: ReactNode;
+}) {
   const clickedHide = () => {
     ipc.sendMessage('window', ['minimize']);
   };
@@ -94,45 +102,38 @@ export default function RendererTitleBar() {
   return (
     <div
       id="title-bar"
-      className="w-full h-[32px] bg-background flex items-center justify-start px-4 pr-0 absolute top-0 left-0"
+      className="glass-chrome absolute inset-x-0 top-0 z-20 flex h-[var(--topbar-height)] items-center border-b border-panel-line"
     >
-      {/* [RoomFortyRecorder] Lockup sits over the sidebar, left aligned. */}
-      <KeyholeMark size={18} className="text-brand mr-2" />
-      <div className="text-sm whitespace-nowrap [html[data-rail='1']_&]:hidden">
-        <span className="font-display font-semibold text-foreground-lighter">
-          Room Forty
-        </span>{' '}
-        <span className="font-sans text-foreground">Toolkit</span>
-      </div>
-      <ViewAsBanner />
-      {/* Above the tab strip and the pages: both are positioned layers that
-          start at the top of the window and would otherwise cover these. */}
-      <div id="title-bar-btns" className="absolute right-0 top-0 z-30 flex">
-        <TitleBarButton
-          id="min-btn"
-          aria-label="Minimize"
-          title="Minimize"
-          onClick={clickedHide}
-        >
-          <Minus size={14} />
-        </TitleBarButton>
-        <TitleBarButton
-          id="max-btn"
-          aria-label="Maximize or restore"
-          title="Maximize or restore"
-          onClick={clickedResize}
-        >
-          <Copy size={12} />
-        </TitleBarButton>
-        <TitleBarButton
-          id="close-btn"
-          aria-label="Close"
-          title="Close"
-          className="hover:bg-destructive hover:text-white"
-          onClick={clickedQuit}
-        >
-          <X size={14} />
-        </TitleBarButton>
+      {children}
+      <div className="ml-auto flex h-full shrink-0 items-center">
+        <ViewAsBanner />
+        <div id="title-bar-btns" className="flex self-start">
+          <TitleBarButton
+            id="min-btn"
+            aria-label="Minimize"
+            title="Minimize"
+            onClick={clickedHide}
+          >
+            <Minus size={14} />
+          </TitleBarButton>
+          <TitleBarButton
+            id="max-btn"
+            aria-label="Maximize or restore"
+            title="Maximize or restore"
+            onClick={clickedResize}
+          >
+            <Copy size={12} />
+          </TitleBarButton>
+          <TitleBarButton
+            id="close-btn"
+            aria-label="Close"
+            title="Close"
+            className="hover:bg-destructive hover:text-destructive-foreground"
+            onClick={clickedQuit}
+          >
+            <X size={14} />
+          </TitleBarButton>
+        </div>
       </div>
     </div>
   );
