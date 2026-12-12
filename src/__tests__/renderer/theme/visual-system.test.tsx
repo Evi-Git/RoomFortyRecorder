@@ -1,0 +1,223 @@
+/** @jest-environment jsdom */
+
+import fs from 'fs';
+import path from 'path';
+import { act, fireEvent, render } from '@testing-library/react';
+import { Segmented } from '../../../renderer/components/Segmented/Segmented';
+import {
+  StatusPill,
+  type StatusPillTone,
+} from '../../../renderer/components/StatusPill/StatusPill';
+import {
+  ToastProvider,
+  ToastViewport,
+} from '../../../renderer/components/Toast/Toast';
+
+const rendererDir = path.join(__dirname, '../../../renderer');
+const read = (rel: string) =>
+  fs.readFileSync(path.join(rendererDir, rel), 'utf8');
+
+const walk = (d: string, exts: string[]): string[] =>
+  fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) return walk(p, exts);
+    return exts.some((ext) => p.endsWith(ext)) ? [p] : [];
+  });
+
+describe('Wave 7.4 visual system, primitives, glass pickers & Brass/Walnut purge', () => {
+  it('ToastViewport (#274 C6) only unpauses via Radix toast.viewportResume, not bare window focus', () => {
+    const { container } = render(
+      <ToastProvider>
+        <ToastViewport />
+      </ToastProvider>,
+    );
+    const viewport = container.querySelector(
+      '.ag-toast-viewport',
+    ) as HTMLElement;
+    expect(viewport).not.toBeNull();
+    expect(viewport.hasAttribute('data-paused')).toBe(false);
+
+    // Simulate Radix pausing the viewport (e.g. hovered toast before unmount).
+    act(() => {
+      viewport.dispatchEvent(new CustomEvent('toast.viewportPause'));
+    });
+    expect(viewport.hasAttribute('data-paused')).toBe(true);
+
+    // Bare window focus with no open toast / no Radix resume must NOT clear pause.
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(viewport.hasAttribute('data-paused')).toBe(true);
+
+    // Radix resume clears it.
+    act(() => {
+      viewport.dispatchEvent(new CustomEvent('toast.viewportResume'));
+    });
+    expect(viewport.hasAttribute('data-paused')).toBe(false);
+  });
+
+  it('StatusPill renders rounded-full pills for every semantic tone with optional dot', () => {
+    const tones: StatusPillTone[] = [
+      'neutral',
+      'surface',
+      'brand',
+      'success',
+      'warning',
+      'error',
+      'info',
+    ];
+    tones.forEach((tone) => {
+      const { container, unmount } = render(
+        <StatusPill tone={tone} dot>
+          {tone}
+        </StatusPill>,
+      );
+      const pill = container.firstElementChild as HTMLElement;
+      expect(pill.className).toContain('rounded-full');
+      expect(pill.textContent).toBe(tone);
+      expect(pill.querySelector('[aria-hidden="true"]')).not.toBeNull();
+      unmount();
+    });
+  });
+
+  it('unified Segmented supports radiogroup arrow keys, nullable value, ariaLabelledBy, and tones', () => {
+    const onChange = jest.fn();
+    const { getByRole, getAllByRole, rerender } = render(
+      <>
+        <span id="seg-lbl">Permission</span>
+        <Segmented
+          role="radiogroup"
+          size="xs"
+          ariaLabelledBy="seg-lbl"
+          value="default"
+          onChange={onChange}
+          items={[
+            { key: 'default', label: 'Rank default' },
+            { key: 'allow', label: 'Allow', tone: 'success' },
+            { key: 'deny', label: 'Deny', tone: 'error' },
+          ]}
+        />
+      </>,
+    );
+    const group = getByRole('radiogroup');
+    expect(group.getAttribute('aria-labelledby')).toBe('seg-lbl');
+    const radios = getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    expect(radios[0].getAttribute('aria-checked')).toBe('true');
+    expect(radios[0].tabIndex).toBe(0);
+    expect(radios[1].tabIndex).toBe(-1);
+
+    fireEvent.keyDown(radios[0], { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenCalledWith('allow');
+
+    // Nullable value leaves every option inactive (used by custom timeline zoom).
+    rerender(
+      <Segmented
+        label="Zoom"
+        value={null}
+        onChange={onChange}
+        items={[
+          { key: 'full', label: 'Full' },
+          { key: 'p1', label: 'P1' },
+        ]}
+      />,
+    );
+    expect(
+      getByRole('group').querySelector('[data-state="active"]'),
+    ).toBeNull();
+  });
+
+  it('Layer 3 .surface-card in theme.css enforces the Blur Banlist (zero backdrop-filter)', () => {
+    const css = read('theme/theme.css');
+    expect(css).toContain('--radius-card:');
+    expect(css).toContain('--radius-panel:');
+    expect(css).toContain('--radius-control:');
+    const match = css.match(/\.surface-card\s*\{[^}]*\}/);
+    expect(match).not.toBeNull();
+    expect(match![0]).not.toMatch(/backdrop-filter|blur\(/);
+  });
+
+  it('floating pickers, tooltips, and HUD overlays use glass + ag-pop/ag-float-in and keep React Compiler guards', () => {
+    const glassOverlays: [string, string][] = [
+      ['logs/NightPicker.tsx', 'glass-overlay ag-pop'],
+      ['logs/Pickers.tsx', 'glass-overlay ag-pop'],
+      ['logs/SpellIcon.tsx', 'glass-overlay ag-pop'],
+      ['logs/TalentWidget.tsx', 'glass-overlay ag-pop'],
+      ['logs/MeterView.tsx', 'glass-overlay ag-pop'],
+      ['logs/ExpressionInput.tsx', 'glass-overlay ag-pop'],
+      ['logs/TimeChart.tsx', 'glass-overlay ag-pop'],
+      ['LogsTrends.tsx', 'glass-overlay ag-pop'],
+      ['Meters.tsx', 'glass-overlay ag-pop'],
+      ['pulldesk/summary/ProgressionChart.tsx', 'glass-overlay ag-pop'],
+      ['AbilityCard.tsx', 'glass-overlay ag-pop'],
+      ['plans/grid/Floating.tsx', 'glass-overlay ag-pop'],
+      ['toplogs/TopLogsPage.tsx', 'glass-overlay ag-pop'],
+      ['toplogs/TrialTimeline.tsx', 'glass-overlay ag-pop'],
+      ['SearchBar.tsx', 'glass-overlay ag-pop'],
+      ['toplogs/GhostOverlay.tsx', 'glass-hud glass-hud-float ag-float-in'],
+    ];
+    glassOverlays.forEach(([file, cls]) => {
+      expect(read(file)).toContain(cls);
+    });
+
+    // React Compiler 'use no memo' guards remain intact on module-cache readers.
+    ['logs/SpellIcon.tsx', 'logs/TalentWidget.tsx', 'AbilityCard.tsx'].forEach(
+      (file) => {
+        expect(read(file)).toContain("'use no memo'");
+      },
+    );
+  });
+
+  it('retires Source Serif 4 and purges legacy Brass & Walnut hexes, text-walnut/background, and bg-panel-line rows', () => {
+    const fontsDir = path.join(__dirname, '../../../../assets/fonts');
+    const serifFonts = fs
+      .readdirSync(fontsDir)
+      .filter((f) => /source-serif/i.test(f));
+    expect(serifFonts).toEqual([]);
+
+    const files = walk(rendererDir, ['.ts', '.tsx', '.css', '.js']);
+    const serifOffenders = files
+      .filter((f) =>
+        /Source Serif|source-serif|font-serif/.test(fs.readFileSync(f, 'utf8')),
+      )
+      .map((f) => path.relative(rendererDir, f));
+    expect(serifOffenders).toEqual([]);
+
+    const legacyHex =
+      /#(?:CCA85C|171412|E6DED1|E5C46F|A88A4C|2E2723|231F1C|1E1A17|39322D)\b/i;
+    const hexOffenders = files
+      .filter((f) => !f.endsWith('colorways.ts'))
+      .filter((f) => legacyHex.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.relative(rendererDir, f));
+    expect(hexOffenders).toEqual([]);
+
+    // #274 C5: zero text-walnut / text-background anywhere in renderer TSX.
+    const c5Offenders = walk(rendererDir, ['.tsx'])
+      .filter((f) =>
+        /(?<![\w:-])text-(?:walnut|background)(?![\w/-])/.test(
+          fs.readFileSync(f, 'utf8'),
+        ),
+      )
+      .map((f) => path.relative(rendererDir, f));
+    expect(c5Offenders).toEqual([]);
+
+    // UpdatingOverlay uses GlideBar and colorway tokens (no hardcoded style blocks).
+    const updating = read('components/Brand/UpdatingOverlay.tsx');
+    expect(updating).toContain('GlideBar');
+    expect(updating).not.toContain('<style>');
+
+    // bg-panel-line only appears on 1px dividers, thin progress tracks, or neutral dots.
+    const badPanelLine = walk(rendererDir, ['.ts', '.tsx']).flatMap((f) =>
+      fs
+        .readFileSync(f, 'utf8')
+        .split('\n')
+        .filter(
+          (line) =>
+            /bg-panel-line/.test(line) &&
+            !/w-px|h-1(?:\.5)?\b|pending:/.test(line),
+        )
+        .map((line) => `${path.relative(rendererDir, f)}: ${line.trim()}`),
+    );
+    expect(badPanelLine).toEqual([]);
+  });
+});

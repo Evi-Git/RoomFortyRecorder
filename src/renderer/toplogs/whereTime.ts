@@ -16,6 +16,7 @@
  *   Lull         15 s or more with no main cooldown pressed by either of
  *                you in the 15 s before, while they did more.
  */
+import { CHART_COLORS } from '../brand';
 import { compact, formatDuration } from '../format';
 import type { Track } from './trial';
 import {
@@ -30,10 +31,10 @@ import {
 export type Kind = 'late' | 'missed' | 'fewer' | 'lull';
 
 export const KINDS: Record<Kind, { label: string; color: string }> = {
-  late: { label: 'Late', color: '#E5A55F' },
-  missed: { label: 'Missed', color: '#E57F7F' },
-  fewer: { label: 'Fewer casts', color: '#C48BE0' },
-  lull: { label: 'Lull', color: '#8FA3FF' },
+  late: { label: 'Late', color: CHART_COLORS.late },
+  missed: { label: 'Missed', color: CHART_COLORS.bad },
+  fewer: { label: 'Fewer casts', color: CHART_COLORS.fewer },
+  lull: { label: 'Lull', color: CHART_COLORS.them },
 };
 
 export type Finding = {

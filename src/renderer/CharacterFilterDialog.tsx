@@ -113,7 +113,7 @@ const CharacterFilterDialog = (props: IProps) => {
               objectFit: 'cover',
             }}
           />
-          <div className="grid justify-items-center font-sans text-black font-bold leading-snug">
+          <div className="grid justify-items-center font-sans text-primary-foreground font-bold leading-snug">
             <p className="text-[10px] truncate">{character.name}</p>
             <p className="text-[8px] truncate">
               {formatRealmNameForDisplay(character.realm)}

@@ -52,14 +52,14 @@ export const SLOT_NAMES = [
 export const ENCHANTABLE = new Set([0, 2, 4, 6, 7, 10, 11, 15]);
 
 const QUALITY: Record<string, string> = {
-  POOR: '#9d9d9d',
-  COMMON: '#ffffff',
-  UNCOMMON: '#1eff00',
-  RARE: '#0070dd',
-  EPIC: '#a335ee',
-  LEGENDARY: '#ff8000',
-  ARTIFACT: '#e6cc80',
-  HEIRLOOM: '#00ccff',
+  POOR: 'hsl(var(--foreground))',
+  COMMON: 'hsl(var(--foreground-lighter))',
+  UNCOMMON: 'hsl(var(--success))',
+  RARE: 'hsl(var(--blue-accent))',
+  EPIC: 'hsl(var(--mech-debuff))',
+  LEGENDARY: 'hsl(var(--mech-raid))',
+  ARTIFACT: 'hsl(var(--brand))',
+  HEIRLOOM: 'hsl(var(--mech-move))',
 };
 
 /** Equipped item level the way the game works it out. */

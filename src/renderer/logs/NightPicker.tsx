@@ -1,6 +1,7 @@
 import { local, PREF, PrefKey } from '../prefs';
 import React from 'react';
 import { monthDay, monthShort, nightLabel } from '../clock';
+import { Segmented } from '../components/Segmented/Segmented';
 import {
   CalendarDays,
   ChevronDown,
@@ -64,24 +65,24 @@ const DIFF_KEY = PREF.logsNightDifficulty;
 
 const SQUARE: Record<string, { fill: string; line: string; text: string }> = {
   Mythic: {
-    fill: 'bg-orange-300',
-    line: 'border border-orange-300',
-    text: 'text-orange-300',
+    fill: 'bg-mech-raid',
+    line: 'border border-mech-raid',
+    text: 'text-mech-raid',
   },
   Heroic: {
-    fill: 'bg-purple-300',
-    line: 'border border-purple-300',
-    text: 'text-purple-300',
+    fill: 'bg-mech-debuff',
+    line: 'border border-mech-debuff',
+    text: 'text-mech-debuff',
   },
   Normal: {
-    fill: 'bg-green-300',
-    line: 'border border-green-300',
-    text: 'text-green-300',
+    fill: 'bg-success',
+    line: 'border border-success',
+    text: 'text-success',
   },
   LFR: {
-    fill: 'bg-sky-300',
-    line: 'border border-sky-300',
-    text: 'text-sky-300',
+    fill: 'bg-blue-accent',
+    line: 'border border-blue-accent',
+    text: 'text-blue-accent',
   },
 };
 const OTHER = {
@@ -106,10 +107,10 @@ const store = (key: PrefKey, value: string) => {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const iconButton =
-  'inline-flex items-center justify-center w-8 h-8 rounded-lg border border-panel-line bg-panel text-foreground-lighter hover:bg-panel-line disabled:opacity-40 disabled:hover:bg-panel';
+  'inline-flex items-center justify-center w-8 h-8 rounded-lg border border-panel-line bg-panel text-foreground-lighter transition-colors hover:bg-panel-raised disabled:opacity-40 disabled:hover:bg-panel';
 
 const resultClass = (b: CalendarBoss) =>
-  b.kills > 0 ? 'text-green-400' : 'text-foreground';
+  b.kills > 0 ? 'text-success' : 'text-foreground';
 
 /** One small square per boss: filled = killed, outline = wipes only. */
 const Squares = ({
@@ -439,9 +440,9 @@ const NightPicker = ({
     <div
       role="dialog"
       aria-label="Pick a night"
-      className={`absolute ${alignRight ? 'right-0' : 'left-0'} top-full mt-2 z-40 flex w-[920px] max-w-[calc(100vw-120px)] rounded-xl border border-card bg-background-higher shadow-2xl overflow-hidden`}
+      className={`glass-overlay ag-pop absolute ${alignRight ? 'right-0' : 'left-0'} top-full mt-2 z-40 flex w-[920px] max-w-[calc(100vw-120px)] rounded-2xl border border-panel-line overflow-hidden`}
     >
-      <div className="w-[540px] shrink-0 p-4 border-r border-card">
+      <div className="w-[540px] shrink-0 p-4 border-r border-panel-line">
         <div className="flex items-center gap-x-2 mb-3">
           <button
             type="button"
@@ -451,7 +452,7 @@ const NightPicker = ({
           >
             <ChevronLeft size={16} />
           </button>
-          <span className="font-serif text-lg font-bold text-foreground-lighter mx-1 min-w-[150px] text-center">
+          <span className="font-display text-lg font-bold tracking-[-0.015em] text-foreground-lighter mx-1 min-w-[150px] text-center">
             {monthName(cursor)}
           </span>
           <button
@@ -725,21 +726,6 @@ const FullCalendar = ({
     setCursor(
       zoom === 'week' ? addDays(cursor, dir * 7) : addMonths(cursor, dir),
     );
-  const zoomButton = (z: Zoom, label: string) => (
-    <button
-      type="button"
-      key={z}
-      aria-pressed={zoom === z}
-      onClick={() => setZoom(z)}
-      className={`h-8 px-3 text-sm ${
-        zoom === z
-          ? 'bg-brand text-primary-foreground font-semibold'
-          : 'text-foreground-lighter hover:bg-card/60'
-      }`}
-    >
-      {label}
-    </button>
-  );
 
   let body: React.ReactNode;
   if (zoom === 'season') {
@@ -749,7 +735,7 @@ const FullCalendar = ({
           const month = addMonths(cursor, offset);
           return (
             <div key={month} className="flex flex-col gap-y-1">
-              <span className="font-serif font-bold text-foreground-lighter">
+              <span className="font-display font-bold text-foreground-lighter">
                 {monthName(month)}
               </span>
               <div className="grid grid-cols-7 gap-1 text-[10px] text-foreground">
@@ -809,10 +795,10 @@ const FullCalendar = ({
     <div
       role="dialog"
       aria-label="Pick a night"
-      className="absolute left-0 top-0 z-40 w-full min-h-[calc(100vh-140px)] rounded-xl border border-card bg-background-higher shadow-2xl p-4 flex flex-col gap-y-3"
+      className="glass-overlay ag-pop absolute left-0 top-0 z-40 w-full min-h-[calc(100vh-140px)] rounded-2xl border border-panel-line p-4 flex flex-col gap-y-3"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-serif text-xl font-bold text-foreground-lighter mr-2">
+        <h2 className="font-display text-xl font-bold tracking-[-0.015em] text-foreground-lighter mr-2">
           Pick a night
         </h2>
         <button
@@ -837,19 +823,23 @@ const FullCalendar = ({
         <button
           type="button"
           title="Go to the newest raid night"
-          className="h-8 px-3 rounded-md border border-card text-sm text-foreground-lighter hover:bg-card/60"
+          className="h-8 px-3 rounded-lg border border-panel-line bg-panel text-sm text-foreground-lighter transition-colors hover:bg-panel-raised"
           onClick={() => setCursor(newest)}
         >
           Tonight
         </button>
-        <div
-          role="group"
-          aria-label="Zoom"
-          className="flex rounded-md border border-card overflow-hidden ml-2"
-        >
-          {zoomButton('week', 'Week')}
-          {zoomButton('month', 'Month')}
-          {zoomButton('season', 'Season')}
+        <div className="ml-2">
+          <Segmented
+            size="sm"
+            label="Zoom"
+            value={zoom}
+            onChange={setZoom}
+            items={[
+              { key: 'week', label: 'Week' },
+              { key: 'month', label: 'Month' },
+              { key: 'season', label: 'Season' },
+            ]}
+          />
         </div>
         <div className="ml-2">{chips}</div>
         <div className="ml-auto flex gap-x-2">

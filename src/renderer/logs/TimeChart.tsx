@@ -492,7 +492,7 @@ const TimeChart = ({
       )}
       {hover !== null && hoverIndex !== null && !drag && (
         <div
-          className="absolute top-1 pointer-events-none rounded-md border border-panel-line bg-panel-raised px-2 py-1 text-xs shadow-lg z-10 max-w-[260px]"
+          className="glass-overlay ag-pop absolute top-1 pointer-events-none rounded-xl border border-panel-line px-2.5 py-1.5 text-xs z-10 max-w-[260px]"
           style={{
             left: `${(x(hover) / W) * 100}%`,
             transform:

@@ -113,11 +113,11 @@ const PullList = (props: PullListProps) => {
             onClick={() => onPickDifficulty(d)}
             className={`h-7 px-2.5 rounded-full text-xs font-semibold border transition-colors ${
               on
-                ? 'bg-panel-line border-brand text-foreground-lighter'
+                ? 'bg-row-selected border-brand text-foreground-lighter'
                 : 'border-panel-line text-foreground hover:bg-panel'
             }`}
           >
-            {d} <span className="font-normal opacity-60">{count}</span>
+            {d} <span className="font-normal text-foreground">{count}</span>
           </button>
         );
       })}
@@ -180,8 +180,10 @@ const PullList = (props: PullListProps) => {
                       : `Pull ${pull.totalPullNumber} overall`
                   }
                   onClick={() => onSelect(pull.id)}
-                  className={`w-full rounded-lg px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
-                    selected ? 'bg-panel-line' : 'hover:bg-panel'
+                  className={`w-full rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
+                    selected
+                      ? 'bg-row-selected shadow-[inset_3px_0_0_0_hsl(var(--brand))]'
+                      : 'hover:bg-panel'
                   }`}
                 >
                   <div className="flex items-center gap-x-2">

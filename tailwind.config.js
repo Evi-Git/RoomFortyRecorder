@@ -27,26 +27,28 @@ module.exports = {
           raised: 'hsl(var(--panel-raised) / <alpha-value>)',
           line: 'hsl(var(--panel-line) / <alpha-value>)',
         },
-        // Cooldown planner (wave 2b, design D "Brass & Walnut additions"):
-        // a spell's sunken sub-row, boss mechanic kinds, spell categories.
+        // Cooldown planner: boss mechanic kinds and spell categories,
+        // dark/light WCAG-tuned in renderer/theme/colorways.ts.
         // Copies for inline styles: renderer/brand.ts.
         'row-sub': 'hsl(var(--row-sub) / <alpha-value>)',
         // A selected row (class colours read here; add an accent bar).
         'row-selected': 'hsl(var(--row-selected) / <alpha-value>)',
+        'border-subtle': 'var(--border-subtle)',
+        'border-strong': 'var(--border-strong)',
         mech: {
-          raid: '#E8875A',
-          tank: '#E07A9B',
-          soak: '#C9BE62',
-          debuff: '#B48AE6',
-          move: '#5FB7D6',
-          other: '#958C83',
+          raid: 'hsl(var(--mech-raid) / <alpha-value>)',
+          tank: 'hsl(var(--mech-tank) / <alpha-value>)',
+          soak: 'hsl(var(--mech-soak) / <alpha-value>)',
+          debuff: 'hsl(var(--mech-debuff) / <alpha-value>)',
+          move: 'hsl(var(--mech-move) / <alpha-value>)',
+          other: 'hsl(var(--mech-other) / <alpha-value>)',
         },
         cat: {
-          healing: '#A6D08A',
-          external: '#F0A3C8',
-          personal: '#9FB3C8',
-          movement: '#5FB7D6',
-          utility: '#958C83',
+          healing: 'hsl(var(--cat-healing) / <alpha-value>)',
+          external: 'hsl(var(--cat-external) / <alpha-value>)',
+          personal: 'hsl(var(--cat-personal) / <alpha-value>)',
+          movement: 'hsl(var(--cat-movement) / <alpha-value>)',
+          utility: 'hsl(var(--cat-utility) / <alpha-value>)',
         },
         brand: {
           DEFAULT: 'hsl(var(--brand))',
@@ -117,6 +119,10 @@ module.exports = {
           border: 'hsl(var(--video-item-border))',
           foreground: 'hsl(var(--video-item-foreground))',
         },
+      },
+      boxShadow: {
+        card: 'var(--shadow-card)',
+        control: 'var(--shadow-control)',
       },
       borderRadius: {
         lg: `var(--radius)`,

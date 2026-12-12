@@ -4,12 +4,12 @@
 import React from 'react';
 import { specializationById } from 'main/constants';
 import { Button } from '../../components/Button/Button';
+import { Segmented } from '../../components/Segmented/Segmented';
 import { CLASS_INFO, CLASS_TOKENS, specsOfClass } from '../classData';
 import type { CharStatus, CollabOp, RosterChar, RosterData } from '../model';
 import { CHAR_STATUSES } from '../model';
 import { removeCharOps, setClassOps, setSpecOps, setStatusOps } from './ops';
 import { classColor, fieldClass, statusLabel } from './look';
-import { cn } from '../../components/utils';
 
 const CharacterPanel = ({
   cid,
@@ -51,28 +51,17 @@ const CharacterPanel = ({
         <div className="text-xs text-foreground" id={`status-${cid}`}>
           Status
         </div>
-        <div
-          className="flex gap-1"
-          role="group"
-          aria-labelledby={`status-${cid}`}
-        >
-          {CHAR_STATUSES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={char.status === s}
-              onClick={() => setStatus(s)}
-              className={cn(
-                'h-8 flex-1 rounded-md border px-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand',
-                char.status === s
-                  ? 'border-brand bg-panel-line text-foreground-lighter'
-                  : 'border-panel-line text-foreground hover:text-foreground-lighter',
-              )}
-            >
-              {statusLabel(s)}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          size="sm"
+          fullWidth
+          ariaLabelledBy={`status-${cid}`}
+          value={char.status}
+          onChange={setStatus}
+          items={CHAR_STATUSES.map((s) => ({
+            key: s,
+            label: statusLabel(s),
+          }))}
+        />
         {char.status === 'inactive' ? (
           <div className="flex items-center justify-between gap-2 text-xs text-foreground">
             <span>Hidden and not counted.</span>

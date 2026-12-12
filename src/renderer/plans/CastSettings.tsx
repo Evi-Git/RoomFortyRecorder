@@ -161,8 +161,7 @@ const CastSettings = ({
       data-testid="cast-settings"
       className={cn(
         'flex flex-col gap-3.5 text-[13px] text-foreground-lighter',
-        variant === 'popover' &&
-          'w-[320px] rounded-lg border border-panel-line bg-panel p-4 shadow-xl',
+        variant === 'popover' && 'w-[320px] p-4',
       )}
     >
       <div className="flex items-center gap-2.5">

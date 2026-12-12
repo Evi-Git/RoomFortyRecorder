@@ -7,6 +7,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '../../components/Popover/Popover';
+import { Segmented } from '../../components/Segmented/Segmented';
 import { SPELL_CATEGORY_COLORS } from '../../brand';
 import { cn } from '../../components/utils';
 import { usePlanEditor } from '../editor';
@@ -21,14 +22,6 @@ const MODES: { key: RowMode; label: string }[] = [
   { key: 'condensed', label: 'Condensed' },
   { key: 'assigned', label: 'Assigned' },
 ];
-
-const seg = (on: boolean) =>
-  cn(
-    'h-7 rounded-md px-3 text-[13px] font-medium',
-    on
-      ? 'bg-panel-line text-foreground-lighter'
-      : 'text-foreground hover:text-foreground-lighter',
-  );
 
 /** "Change pull" (officers): lay the plan on another pull, or the newest kill. */
 export const PullMenu = () => {
@@ -45,7 +38,7 @@ export const PullMenu = () => {
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="flex max-h-72 w-72 flex-col gap-0.5 overflow-y-auto border-panel-line bg-panel-raised p-1"
+        className="flex max-h-72 w-72 flex-col gap-0.5 overflow-y-auto border-panel-line p-1"
       >
         <button
           type="button"
@@ -55,8 +48,10 @@ export const PullMenu = () => {
             setMenu(false);
           }}
           className={cn(
-            'rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel-line',
-            current === null ? 'text-brand' : 'text-foreground-lighter',
+            'rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-panel-raised',
+            current === null
+              ? 'text-brand font-medium'
+              : 'text-foreground-lighter',
           )}
         >
           Newest kill
@@ -71,8 +66,10 @@ export const PullMenu = () => {
               setMenu(false);
             }}
             className={cn(
-              'flex justify-between rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel-line',
-              current === p.id ? 'text-brand' : 'text-foreground-lighter',
+              'flex justify-between rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-panel-raised',
+              current === p.id
+                ? 'text-brand font-medium'
+                : 'text-foreground-lighter',
             )}
           >
             <span>
@@ -114,26 +111,30 @@ const Toolbar = ({
   const { timeline, hiddenCategories, setHiddenCategories } = usePlanEditor();
   const tl = timeline.timeline;
   const phases = tl ? [...tl.phases].sort((a, b) => a.t - b.t) : [];
+  const zoomItems = [
+    { key: 'full', label: 'Full fight' },
+    ...(phases.length > 1
+      ? phases.map((p) => ({ key: `p-${p.n}`, label: `P${p.n}` }))
+      : []),
+  ];
+  let activeZoom: string | null = isFull ? 'full' : null;
+  if (!isFull && phases.length > 1) {
+    const match = phases.find((p, i) => {
+      const end = phases[i + 1]?.t ?? full.b;
+      return Math.abs(win.a - p.t) < 0.5 && Math.abs(win.b - end) < 0.5;
+    });
+    if (match) activeZoom = `p-${match.n}`;
+  }
   return (
     <div className="flex flex-col gap-2" data-testid="tl-toolbar">
       <div className="flex flex-wrap items-center gap-2">
-        <div
-          role="group"
-          aria-label="Row detail"
-          className="flex rounded-lg border border-panel-line bg-panel p-0.5"
-        >
-          {MODES.map((m) => (
-            <button
-              key={m.key}
-              type="button"
-              aria-pressed={mode === m.key}
-              className={seg(mode === m.key)}
-              onClick={() => setMode(m.key)}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          size="sm"
+          label="Row detail"
+          items={MODES}
+          value={mode}
+          onChange={setMode}
+        />
         <span aria-hidden="true" className="mx-1 h-[22px] w-px bg-panel-line" />
         {SPELL_CATEGORIES.map((c) => {
           const on = !hiddenCategories.has(c);
@@ -149,7 +150,7 @@ const Toolbar = ({
                 setHiddenCategories(next);
               }}
               className={cn(
-                'flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium',
+                'flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors',
                 on
                   ? 'border-input bg-panel-raised text-foreground-lighter'
                   : 'border-panel-line text-foreground',
@@ -195,54 +196,42 @@ const Toolbar = ({
         <PullMenu />
         <div className="flex-1" />
         <span className="text-xs">Zoom</span>
-        <div
-          role="group"
-          aria-label="Zoom"
-          className="flex items-center rounded-lg border border-panel-line bg-walnut p-0.5"
-        >
-          <button
-            type="button"
-            aria-pressed={isFull}
-            className={seg(isFull)}
-            onClick={zoomFull}
-          >
-            Full fight
-          </button>
-          {phases.length > 1 &&
-            phases.map((p, i) => {
-              const end = phases[i + 1]?.t ?? full.b;
-              const on =
-                !isFull &&
-                Math.abs(win.a - p.t) < 0.5 &&
-                Math.abs(win.b - end) < 0.5;
-              return (
-                <button
-                  key={p.n}
-                  type="button"
-                  aria-pressed={on}
-                  className={seg(on)}
-                  onClick={() => zoomPhase(p.t, end)}
-                >
-                  P{p.n}
-                </button>
-              );
-            })}
-          <button
-            type="button"
-            aria-label="Zoom out"
-            className="grid h-7 w-7 place-items-center rounded-md text-foreground hover:text-foreground-lighter"
-            onClick={() => zoomStep(1.5)}
-          >
-            <Minus size={14} />
-          </button>
-          <button
-            type="button"
-            aria-label="Zoom in"
-            className="grid h-7 w-7 place-items-center rounded-md text-foreground hover:text-foreground-lighter"
-            onClick={() => zoomStep(1 / 1.5)}
-          >
-            <Plus size={14} />
-          </button>
+        <div className="flex items-center gap-1.5">
+          <Segmented
+            size="sm"
+            label="Zoom"
+            items={zoomItems}
+            value={activeZoom}
+            onChange={(key) => {
+              if (key === 'full') {
+                zoomFull();
+                return;
+              }
+              const idx = phases.findIndex((p) => `p-${p.n}` === key);
+              if (idx >= 0) {
+                const end = phases[idx + 1]?.t ?? full.b;
+                zoomPhase(phases[idx].t, end);
+              }
+            }}
+          />
+          <div className="inline-flex items-center rounded-lg border border-panel-line bg-panel p-[2px] shadow-control">
+            <button
+              type="button"
+              aria-label="Zoom out"
+              className="grid h-7 w-7 place-items-center rounded-md text-foreground transition-colors hover:bg-panel-raised hover:text-foreground-lighter"
+              onClick={() => zoomStep(1.5)}
+            >
+              <Minus size={14} />
+            </button>
+            <button
+              type="button"
+              aria-label="Zoom in"
+              className="grid h-7 w-7 place-items-center rounded-md text-foreground transition-colors hover:bg-panel-raised hover:text-foreground-lighter"
+              onClick={() => zoomStep(1 / 1.5)}
+            >
+              <Plus size={14} />
+            </button>
+          </div>
         </div>
       </div>
     </div>

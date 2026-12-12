@@ -10,6 +10,7 @@ import { GameIcon } from '../AbilityCard';
 import { useSpell } from './SpellIcon';
 import FloatingCard, { Anchor, anchorOf } from './Floating';
 import { useRoving } from '../roving';
+import { BRAND, PANEL_LINE } from '../brand';
 import { LayoutNode, loadTree, TalentLayout, TalentTree } from './talents';
 
 /**
@@ -23,9 +24,9 @@ import { LayoutNode, loadTree, TalentLayout, TalentTree } from './talents';
 
 const CELL = 46;
 const ICON = 34;
-const BRASS = '#CCA85C';
-const PARTIAL = '#4ade80';
-const LINE_OFF = 'rgba(230, 222, 209, 0.14)';
+const ACCENT = BRAND;
+const PARTIAL = 'hsl(var(--success))';
+const LINE_OFF = PANEL_LINE;
 
 type Taken = Map<number, { entryId: number; rank: number }>;
 
@@ -141,9 +142,9 @@ const Node = ({
       }}
     >
       <div
-        className={`w-full h-full overflow-hidden bg-background ${shape}`}
+        className={`w-full h-full overflow-hidden bg-panel-deep ${shape}`}
         style={{
-          border: `2px solid ${got ? (full ? BRASS : PARTIAL) : 'rgba(230,222,209,0.18)'}`,
+          border: `2px solid ${got ? (full ? ACCENT : PARTIAL) : LINE_OFF}`,
           filter: got ? undefined : 'grayscale(1)',
           opacity: got ? 1 : 0.35,
         }}
@@ -152,8 +153,8 @@ const Node = ({
       </div>
       {maxRank > 1 && (
         <span
-          className="absolute -bottom-1.5 -right-1.5 px-1 rounded text-[10px] leading-[14px] tabular-nums bg-background border border-card"
-          style={{ color: got ? (full ? BRASS : PARTIAL) : undefined }}
+          className="absolute -bottom-1.5 -right-1.5 px-1 rounded text-[10px] leading-[14px] tabular-nums bg-panel border border-panel-line"
+          style={{ color: got ? (full ? ACCENT : PARTIAL) : undefined }}
         >
           {rank}/{maxRank}
         </span>
@@ -161,7 +162,7 @@ const Node = ({
       {at && (
         <FloatingCard
           anchor={at}
-          className="z-[100] w-[300px] rounded-md border border-card bg-background p-2.5 shadow-xl text-xs"
+          className="glass-overlay ag-pop z-[100] w-[300px] rounded-xl border border-panel-line p-2.5 text-xs"
         >
           {node.entries.map((e) => {
             const picked = got && got.entryId === e.entryId;
@@ -170,7 +171,7 @@ const Node = ({
                 <span
                   className="font-semibold text-sm"
                   style={{
-                    color: picked || (got && !choice) ? BRASS : undefined,
+                    color: picked || (got && !choice) ? ACCENT : undefined,
                   }}
                 >
                   {e.name || `Spell ${e.spellId}`}
@@ -256,7 +257,7 @@ const Tree = ({
                     y1={a[1]}
                     x2={b[0]}
                     y2={b[1]}
-                    stroke={lit ? BRASS : LINE_OFF}
+                    stroke={lit ? ACCENT : LINE_OFF}
                     strokeWidth={lit ? 2.5 : 2}
                   />
                 );
@@ -340,8 +341,8 @@ const TalentWidget = ({ ctx }: { ctx: Ctx }) => {
   const layout = current?.layout ? cleanLayout(current.layout) : undefined;
   const hero = layout?.hero.find((h) => h.nodes.some((n) => taken.has(n.id)));
   return (
-    <section className="rounded-md border border-card bg-background/40 overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-card/40">
+    <section className="rounded-2xl border border-border-subtle bg-panel shadow-card overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 border-b border-panel-line bg-panel-raised px-3 py-2">
         <h4 className="m-0 text-sm font-semibold text-foreground-lighter">
           Talents
         </h4>

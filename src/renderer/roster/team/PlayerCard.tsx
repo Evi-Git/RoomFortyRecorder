@@ -124,7 +124,7 @@ const CharRow = ({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-80 border-panel-line bg-panel-raised p-3 text-foreground-lighter"
+          className="w-80 border-panel-line p-3 text-foreground-lighter"
         >
           <CharacterPanel
             cid={cid}
@@ -225,7 +225,7 @@ const CardMenu = ({
         onClick();
       }}
       className={cn(
-        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-panel-line disabled:pointer-events-none disabled:text-foreground',
+        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-panel-raised disabled:pointer-events-none disabled:text-foreground',
         options.danger ? 'text-error-text' : 'text-foreground-lighter',
         rowFocus,
       )}
@@ -250,7 +250,7 @@ const CardMenu = ({
         align="end"
         role="menu"
         aria-label={`Card menu for ${player.name}`}
-        className="w-52 border-panel-line bg-panel-raised p-1"
+        className="w-52 border-panel-line p-1"
       >
         {item('Rename', onRename)}
         {item('Move up', () => actions.send(moveOps(data, pid, -1)), {

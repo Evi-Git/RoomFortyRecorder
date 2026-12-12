@@ -33,12 +33,13 @@ import { usePermissions } from '../usePermissions';
 import { shortDate } from '../clock';
 import { ErrorState, Skeleton } from '../components/States/States';
 import { SimpleSelect } from '../components/Select/SimpleSelect';
+import { BRAND, CHART_COLORS } from '../brand';
 
-const GOOD = '#7CC47F';
-const OK = '#E5A55F';
-const BAD = '#E57F7F';
-const BRASS = '#CCA85C';
-const BLUE = '#6EA8FE';
+const GOOD = CHART_COLORS.good;
+const OK = CHART_COLORS.late;
+const BAD = CHART_COLORS.bad;
+const ACCENT = BRAND;
+const BLUE = CHART_COLORS.them;
 
 const layoutKey = (specId: number) => PREF.analyzeLayout(specId);
 // Each widget needs a string `id` and `kind`; anything else is corrupt.
@@ -112,9 +113,9 @@ const Strip = ({
   duration,
   spans = [],
   ticks = [],
-  base = '#171412',
-  span = BRASS,
-  tick = '#E6DED1',
+  base = 'hsl(var(--panel-deep))',
+  span = ACCENT,
+  tick = 'hsl(var(--foreground-lighter))',
   onPick,
 }: {
   duration: number;
@@ -222,15 +223,15 @@ const WidgetBody = ({
           </div>
           <Strip
             duration={duration}
-            base={BRASS}
+            base={ACCENT}
             spans={result.idle}
-            span="#171412"
+            span="hsl(var(--panel-deep))"
             ticks={result.casts}
-            tick="#171412"
+            tick="hsl(var(--primary-foreground))"
             onPick={onWatch}
           />
           <Note>
-            {`Brass = on cooldown · dark = ready but not cast (${formatDuration(idle)}) · cooldown ${Math.round(result.cooldown)} s${
+            {`Highlighted = on cooldown · empty = ready but not cast (${formatDuration(idle)}) · cooldown ${Math.round(result.cooldown)} s${
               result.estimated
                 ? ' (estimated from the casts; set it in Edit)'
                 : ''
@@ -265,7 +266,7 @@ const WidgetBody = ({
                 w.at,
                 Math.max(w.end, w.at + 1),
               ])}
-              span={BRASS}
+              span={ACCENT}
               onPick={onWatch}
             />
             <Note>{`${result.windows.length} windows${graded ? ` · ${good} good` : ''}`}</Note>
@@ -310,7 +311,7 @@ const WidgetBody = ({
                     w.casts.map((c, n) => (
                       <span
                         key={c.name}
-                        style={{ color: c.good ? BRASS : undefined }}
+                        style={{ color: c.good ? ACCENT : undefined }}
                       >
                         {`${n ? ', ' : ''}${c.name}${c.count > 1 ? ` ×${c.count}` : ''}`}
                       </span>
@@ -495,7 +496,7 @@ const WidgetBody = ({
             <Strip
               duration={duration}
               ticks={result.times}
-              tick={BRASS}
+              tick={ACCENT}
               onPick={onWatch}
             />
           )}
@@ -751,10 +752,10 @@ const Builder = ({
               key={kind}
               type="button"
               onClick={() => setW((old) => withKind(old, kind))}
-              className={`flex flex-col items-start gap-y-0.5 min-h-[52px] px-2.5 py-2 rounded-md text-left border ${
+              className={`flex flex-col items-start gap-y-0.5 min-h-[52px] px-2.5 py-2 rounded-lg text-left border transition-colors ${
                 k === kind
-                  ? 'border-brand bg-panel-line'
-                  : 'border-card hover:bg-card/40'
+                  ? 'border-brand bg-row-selected'
+                  : 'border-panel-line hover:bg-panel-raised/60'
               }`}
             >
               <b className="text-xs">{KIND_INFO[kind].name}</b>
@@ -869,10 +870,10 @@ const Builder = ({
                   key={s}
                   type="button"
                   onClick={() => set({ show: s })}
-                  className={`min-h-[32px] px-2.5 rounded-md border text-xs ${
+                  className={`min-h-[32px] px-2.5 rounded-lg border text-xs transition-colors ${
                     (w.show ?? 'table') === s
-                      ? 'border-brand bg-panel-line'
-                      : 'border-card'
+                      ? 'border-brand bg-row-selected text-foreground-lighter'
+                      : 'border-panel-line text-foreground hover:text-foreground-lighter'
                   }`}
                 >
                   {
@@ -1441,7 +1442,7 @@ const AnalyzeView = ({
                         </button>
                       </span>
                     </div>
-                    <h3 className="m-0 text-[15px] font-semibold text-[#E5C46F] flex items-center gap-x-2">
+                    <h3 className="m-0 text-[15px] font-semibold text-brand flex items-center gap-x-2">
                       {w.spell && result.kind !== 'empty' && (
                         <SpellIcon
                           spellId={w.spell.id ?? 0}

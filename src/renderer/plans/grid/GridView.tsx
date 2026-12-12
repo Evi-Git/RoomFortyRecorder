@@ -379,7 +379,7 @@ const GridView = () => {
             className="flex flex-wrap items-center gap-2.5 rounded-lg border border-brand bg-brand/10 px-3 py-2"
           >
             <span
-              className="grid h-[22px] w-[22px] place-items-center rounded-[5px] text-walnut"
+              className="grid h-[22px] w-[22px] place-items-center rounded-[5px] text-primary-foreground"
               style={{ background: rowColor(who.row) }}
             >
               <ChipFace
@@ -803,7 +803,7 @@ const GridView = () => {
                   }}
                 >
                   <span
-                    className="grid h-6 w-6 shrink-0 place-items-center rounded-[5px] text-walnut"
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded-[5px] text-primary-foreground"
                     style={{ background: rowColor(addRow) }}
                   >
                     <ChipFace

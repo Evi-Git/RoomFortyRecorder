@@ -3,6 +3,7 @@ import { classColor } from './logs/format';
 import { shortNight } from 'renderer/clock';
 import { compact, formatDurationRounded } from './format';
 import { nightHeading, nightKind } from './trendsLabel';
+import { Segmented } from './components/Segmented/Segmented';
 import { SimpleSelect } from './components/Select/SimpleSelect';
 import { ErrorState, LoadingState } from './components/States/States';
 
@@ -192,7 +193,7 @@ const TrendChart = ({
       </svg>
       {hover !== null && (
         <div
-          className="absolute top-1 pointer-events-none rounded-md border border-card bg-background px-2 py-1 text-xs shadow-lg"
+          className="glass-overlay ag-pop absolute top-1 pointer-events-none rounded-xl border border-panel-line px-2.5 py-1.5 text-xs"
           style={{
             left: x(hover),
             transform:
@@ -381,22 +382,13 @@ export const LogsTrends = () => {
             }))}
           />
         </label>
-        <div className="flex rounded-md border border-card overflow-hidden">
-          {KINDS.map((k) => (
-            <button
-              key={k.key}
-              type="button"
-              onClick={() => setKind(k.key)}
-              className={`px-3 h-8 text-xs ${
-                kind === k.key
-                  ? 'bg-brand text-primary-foreground font-semibold'
-                  : 'text-foreground-lighter hover:bg-card/50'
-              }`}
-            >
-              {k.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          size="sm"
+          label="Trend metric"
+          value={kind}
+          onChange={setKind}
+          items={KINDS.map((k) => ({ key: k.key, label: k.label }))}
+        />
       </div>
 
       {loadedBoss !== boss && <LoadingState label="Loading trends…" />}

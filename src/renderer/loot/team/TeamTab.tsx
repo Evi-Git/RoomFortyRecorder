@@ -6,6 +6,7 @@
 //   - Boss x Raider (N11): compact reclear matrix of un-obtained BiS/Major + best sim %
 import React from 'react';
 import { Check } from 'lucide-react';
+import { Segmented } from '../../components/Segmented/Segmented';
 import {
   EmptyState,
   ErrorState,
@@ -219,59 +220,29 @@ const TeamTab = () => {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-panel-line bg-panel px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Team loot view"
-            className="inline-flex rounded-md border border-panel-line bg-walnut p-0.5"
-          >
-            {(
-              [
-                ['boss', 'By boss'],
-                ['player', 'By player'],
-                ['matrix', 'Boss × Raider'],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setView(k)}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                  view === k
-                    ? 'bg-panel-raised text-foreground-lighter'
-                    : 'text-foreground hover:text-foreground-lighter'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="sm"
+            label="Team loot view"
+            value={view}
+            onChange={setView}
+            items={[
+              { key: 'boss', label: 'By boss' },
+              { key: 'player', label: 'By player' },
+              { key: 'matrix', label: 'Boss × Raider' },
+            ]}
+          />
 
           {view !== 'player' && (
-            <div
-              role="group"
-              aria-label="Sim difficulty"
-              className="inline-flex rounded-md border border-panel-line bg-walnut p-0.5"
-            >
-              {(
-                [
-                  ['raid-myth', 'Mythic'],
-                  ['raid-heroic', 'Heroic'],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setContent(k)}
-                  className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                    content === k
-                      ? 'bg-panel-raised text-foreground-lighter'
-                      : 'text-foreground hover:text-foreground-lighter'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              size="sm"
+              label="Sim difficulty"
+              value={content}
+              onChange={setContent}
+              items={[
+                { key: 'raid-myth', label: 'Mythic' },
+                { key: 'raid-heroic', label: 'Heroic' },
+              ]}
+            />
           )}
 
           <input

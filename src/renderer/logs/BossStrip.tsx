@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { GameIcon } from '../AbilityCard';
+import { Segmented } from '../components/Segmented/Segmented';
 import {
   SeasonBoss,
   StripNightBoss,
@@ -94,10 +95,10 @@ export const BossButton = ({
 );
 
 export const MODE_TEXT: Record<string, string> = {
-  Mythic: 'text-orange-300',
-  Heroic: 'text-purple-300',
-  Normal: 'text-green-300',
-  LFR: 'text-sky-300',
+  Mythic: 'text-mech-frontal',
+  Heroic: 'text-mech-debuff',
+  Normal: 'text-success',
+  LFR: 'text-blue-accent',
 };
 
 type Props<B extends StripNightBoss> = {
@@ -154,43 +155,27 @@ const BossStrip = <B extends StripNightBoss>({
           );
         })}
       </div>
-      <div className="flex h-[34px] overflow-hidden rounded-lg border border-panel-line">
-        {modes.map(({ mode: m, count }) => {
-          const on = m === mode;
-          return (
-            <button
-              key={m}
-              type="button"
-              disabled={!count}
-              title={
-                count
-                  ? `${count} ${count === 1 ? 'boss' : 'bosses'} on ${m} this night`
-                  : `No ${m} pulls this night`
-              }
-              aria-label={
-                count
-                  ? `${count} ${count === 1 ? 'boss' : 'bosses'} on ${m} this night`
-                  : `No ${m} pulls this night`
-              }
-              onClick={() => {
-                if (on) return;
-                const next = pickForMode(bosses, m, boss?.encounterId ?? null);
-                if (next) onPick(bossKey(next));
-              }}
-              aria-pressed={on}
-              className={`px-3.5 text-[13px] font-medium transition ${
-                on
-                  ? 'bg-brand text-primary-foreground'
-                  : count
-                    ? 'bg-panel text-foreground hover:text-foreground-lighter'
-                    : 'bg-panel text-foreground/40 cursor-default'
-              }`}
-            >
-              {m}
-            </button>
-          );
+      <Segmented
+        label="Difficulty"
+        value={mode}
+        onChange={(m) => {
+          if (m === mode) return;
+          const next = pickForMode(bosses, m, boss?.encounterId ?? null);
+          if (next) onPick(bossKey(next));
+        }}
+        items={modes.map(({ mode: m, count }) => {
+          const tip = count
+            ? `${count} ${count === 1 ? 'boss' : 'bosses'} on ${m} this night`
+            : `No ${m} pulls this night`;
+          return {
+            key: m,
+            label: m,
+            title: tip,
+            ariaLabel: tip,
+            disabled: !count,
+          };
         })}
-      </div>
+      />
     </div>
   );
 };

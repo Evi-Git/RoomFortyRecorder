@@ -11,6 +11,7 @@ import React from 'react';
 import SpellIcon from '../logs/SpellIcon';
 import { compact, formatDuration } from '../format';
 import { FOCUS_RING_INSET, focusFromPointer, isActivation } from '../a11y';
+import { CHART_COLORS, MECH_COLORS } from '../brand';
 import type { Track } from './trial';
 import {
   Aligned,
@@ -28,11 +29,11 @@ import {
   smooth,
 } from './timeline';
 
-export const YOU = '#CCA85C'; // brand brass
-export const THEM = '#8FA3FF';
-const GOOD = '#5FBF7F';
-const LATE = '#E5A55F';
-const BAD = '#E57F7F';
+export const YOU = CHART_COLORS.you;
+export const THEM = CHART_COLORS.them;
+const GOOD = CHART_COLORS.good;
+const LATE = CHART_COLORS.late;
+const BAD = CHART_COLORS.bad;
 
 const driftColor = (d: number | null) => {
   if (d === null) return BAD;
@@ -45,12 +46,12 @@ const driftColor = (d: number | null) => {
 export type Highlight = { spans: [number, number][]; key?: string };
 
 const BOSS_COLORS = [
-  '#C0614F',
-  '#D08A4E',
-  '#B5679E',
-  '#6FA0C8',
-  '#8FB86A',
-  '#C9B458',
+  MECH_COLORS.raid,
+  MECH_COLORS.tank,
+  MECH_COLORS.debuff,
+  MECH_COLORS.move,
+  CHART_COLORS.good,
+  MECH_COLORS.soak,
 ];
 const bossColor = (id: number) => BOSS_COLORS[id % BOSS_COLORS.length];
 
@@ -366,15 +367,15 @@ const TrialTimeline = ({
               {ourPhases.map((p, i) => (
                 <span
                   key={`${p.name}${p.from}`}
-                  className="absolute top-0 h-[18px] border-l border-card text-[11px] text-foreground px-1.5 truncate box-border"
+                  className="absolute top-0 h-[18px] border-l border-panel-line text-[11px] text-foreground px-1.5 truncate box-border"
                   style={{
                     left: pct(p.from),
                     width: `${((p.to - p.from) / max) * 100}%`,
                     background: /^Int/.test(p.short)
-                      ? '#2E2723'
+                      ? 'hsl(var(--panel-raised))'
                       : i % 2
-                        ? '#231F1C'
-                        : '#1E1A17',
+                        ? 'hsl(var(--panel-deep))'
+                        : 'hsl(var(--panel))',
                   }}
                   title={`${p.name}: ${formatDuration(p.from)}–${formatDuration(p.to)}`}
                 >
@@ -409,7 +410,7 @@ const TrialTimeline = ({
                       left: pct(p.from),
                       width: `${((p.to - p.from) / max) * 100}%`,
                       borderColor: THEM,
-                      background: `${THEM}22`,
+                      background: `color-mix(in srgb, ${THEM} 16%, transparent)`,
                     }}
                     title={`Them: ${p.name} at ${formatDuration(p.from)}`}
                   />
@@ -422,7 +423,7 @@ const TrialTimeline = ({
                       left: pct(p.from),
                       width: `${((p.to - p.from) / max) * 100}%`,
                       borderColor: YOU,
-                      background: `${YOU}22`,
+                      background: `color-mix(in srgb, ${YOU} 16%, transparent)`,
                     }}
                     title={`You: ${p.name} at ${formatDuration(p.from)}`}
                   />
@@ -514,8 +515,8 @@ const TrialTimeline = ({
                   x2={W}
                   y1={mid}
                   y2={mid}
-                  stroke="#E6DED1"
-                  opacity={0.25}
+                  stroke="hsl(var(--foreground))"
+                  opacity={0.35}
                   vectorEffect="non-scaling-stroke"
                 />
               </svg>
@@ -531,9 +532,11 @@ const TrialTimeline = ({
                 if (p.them === null) text += ' extra';
                 else if (Math.round(d as number) !== 0)
                   text += ` (${driftText(d)})`;
-                let color = GOOD;
+                let color: string = GOOD;
                 if (p.them !== null)
-                  color = Math.round(d as number) ? driftColor(d) : '#B5AB9E';
+                  color = Math.round(d as number)
+                    ? driftColor(d)
+                    : 'hsl(var(--foreground))';
                 return { text, color };
               });
               // A label stays only where it fits beside its chip (right, or
@@ -653,11 +656,11 @@ const TrialTimeline = ({
             {marker !== null && (
               <>
                 <span
-                  className="absolute top-0 bottom-0 w-0 border-l border-[#E6DED1]/60 pointer-events-none"
+                  className="absolute top-0 bottom-0 w-0 border-l border-foreground-lighter/60 pointer-events-none"
                   style={{ left: pct(marker) }}
                 />
                 <span
-                  className="absolute top-8 z-10 pointer-events-none rounded-md border border-card bg-walnut px-2.5 py-2 text-xs leading-relaxed whitespace-nowrap tabular-nums"
+                  className="glass-overlay ag-pop absolute top-8 z-10 pointer-events-none rounded-xl border border-panel-line px-2.5 py-2 text-xs leading-relaxed whitespace-nowrap tabular-nums"
                   style={
                     marker / max > 0.6
                       ? { right: `calc(${100 - (marker / max) * 100}% + 8px)` }

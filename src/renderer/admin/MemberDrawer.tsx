@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/Dialog/Dialog';
+import { Segmented } from '../components/Segmented/Segmented';
 import { cn } from '../components/utils';
 import { friendlyError } from '../friendlyError';
 import { call } from './api';
@@ -51,80 +52,30 @@ const ThreeState = ({
   rankDefault: boolean;
   disabled?: boolean;
   onChange: (next: State) => void;
-}) => {
-  const items: { key: State; text: string; hint?: string }[] = [
-    {
-      key: 'default',
-      text: 'Rank default',
-      hint: rankDefault ? '✓' : '✗',
-    },
-    { key: 'allow', text: 'Allow' },
-    { key: 'deny', text: 'Deny' },
-  ];
-  const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
-  const onKeyDown = (e: React.KeyboardEvent, index: number) => {
-    const step =
-      e.key === 'ArrowRight' || e.key === 'ArrowDown'
-        ? 1
-        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
-          ? -1
-          : 0;
-    if (!step) return;
-    e.preventDefault();
-    const next = (index + step + items.length) % items.length;
-    onChange(items[next].key);
-    refs.current[next]?.focus();
-  };
-  return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="inline-flex overflow-hidden rounded-md border border-panel-line"
-    >
-      {items.map((item, index) => {
-        const active = item.key === value;
-        return (
-          <button
-            key={item.key}
-            ref={(el) => {
-              refs.current[index] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            aria-label={
-              item.hint
-                ? `${item.text} (${rankDefault ? 'allowed' : 'not allowed'})`
-                : item.text
-            }
-            tabIndex={active ? 0 : -1}
-            disabled={disabled}
-            onClick={() => onChange(item.key)}
-            onKeyDown={(e) => onKeyDown(e, index)}
-            className={cn(
-              'h-7 whitespace-nowrap border-l border-panel-line px-2 text-xs first:border-l-0',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60 disabled:opacity-50',
-              active
-                ? item.key === 'deny'
-                  ? 'bg-panel-raised font-semibold text-error-text'
-                  : item.key === 'allow'
-                    ? 'bg-panel-raised font-semibold text-success'
-                    : 'bg-panel-raised font-semibold text-foreground-lighter'
-                : 'text-foreground hover:bg-panel-raised',
-            )}
-          >
-            {item.text}
-            {item.hint && (
-              <span aria-hidden className="ml-1">
-                {item.hint}
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-};
+}) => (
+  <Segmented
+    role="radiogroup"
+    size="xs"
+    label={label}
+    value={value}
+    disabled={disabled}
+    onChange={onChange}
+    items={[
+      {
+        key: 'default',
+        label: (
+          <>
+            Rank default
+            <span aria-hidden>{rankDefault ? '✓' : '✗'}</span>
+          </>
+        ),
+        ariaLabel: `Rank default (${rankDefault ? 'allowed' : 'not allowed'})`,
+      },
+      { key: 'allow', label: 'Allow', tone: 'success' },
+      { key: 'deny', label: 'Deny', tone: 'error' },
+    ]}
+  />
+);
 
 const SectionTitle = ({ children }: { children: React.ReactNode }) => (
   <h3 className="m-0 font-display text-base font-bold text-foreground-lighter">

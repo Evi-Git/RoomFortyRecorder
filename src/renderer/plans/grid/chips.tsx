@@ -71,7 +71,7 @@ export const SpellChip = ({
     {...rest}
     style={{ background: muted ? tint(color, 40) : color, ...style }}
     className={cn(
-      'grid h-6 w-6 shrink-0 place-items-center rounded-[5px] border-0 p-0 text-walnut',
+      'grid h-6 w-6 shrink-0 place-items-center rounded-[5px] border-0 p-0 text-primary-foreground',
       onCooldown && 'ring-2 ring-error-text',
       selected && 'outline outline-2 outline-offset-2 outline-brand',
       className,

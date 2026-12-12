@@ -66,7 +66,7 @@ const MemberPicker = ({
                   isTaken
                     ? 'cursor-not-allowed text-foreground'
                     : 'text-foreground-lighter hover:bg-panel-raised',
-                  picked && 'bg-panel-line',
+                  picked && 'bg-row-selected',
                 )}
               >
                 <span className="min-w-0 flex-1 truncate font-semibold">

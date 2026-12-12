@@ -4,12 +4,11 @@
  */
 /*
  * [RoomFortyRecorder] Fonts ship with the app (assets/fonts, SIL Open Font
- * License) so the Toolkit looks the same offline: Inter for text, Source
- * Serif 4 for headings. Latin, Latin Extended, Cyrillic (Russian WoW
- * names and the ru locale) and Greek, from @fontsource-variable (Inter
- * 5.3.0, Source Serif 4 5.3.1, opsz axis). Each file only downloads when a
- * character in its unicode-range is on screen. Source Serif 4 has no
- * extended Greek, so polytonic Greek headings use the system serif.
+ * License) so the Toolkit looks the same offline: Inter for UI & display
+ * headings (JetBrains Mono is declared in theme/theme.css). Latin, Latin
+ * Extended, Cyrillic (Russian WoW names and the ru locale) and Greek, from
+ * @fontsource-variable/inter 5.3.0 (opsz axis). Each file only downloads
+ * when a character in its unicode-range is on screen.
  */
 @font-face {
   font-family: 'Inter';
@@ -62,51 +61,6 @@
   font-display: swap;
   font-weight: 100 900;
   src: url('../../assets/fonts/inter-latin-opsz-normal.woff2') format('woff2');
-  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-}
-
-@font-face {
-  font-family: 'Source Serif 4';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 900;
-  src: url('../../assets/fonts/source-serif-4-cyrillic-ext-opsz-normal.woff2') format('woff2');
-  unicode-range: U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F;
-}
-
-@font-face {
-  font-family: 'Source Serif 4';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 900;
-  src: url('../../assets/fonts/source-serif-4-cyrillic-opsz-normal.woff2') format('woff2');
-  unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
-}
-
-@font-face {
-  font-family: 'Source Serif 4';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 900;
-  src: url('../../assets/fonts/source-serif-4-greek-opsz-normal.woff2') format('woff2');
-  unicode-range: U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF;
-}
-
-@font-face {
-  font-family: 'Source Serif 4';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 900;
-  src: url('../../assets/fonts/source-serif-4-latin-ext-opsz-normal.woff2') format('woff2');
-  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
-}
-
-@font-face {
-  font-family: 'Source Serif 4';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 900;
-  src: url('../../assets/fonts/source-serif-4-latin-opsz-normal.woff2') format('woff2');
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
@@ -166,21 +120,21 @@ div#root {
 }
 
 a {
-  color: #fff;
+  color: hsl(var(--brand));
   text-decoration: none;
 }
 
 a:hover {
-  color: black;
+  color: hsl(var(--brand-soft));
   text-decoration: none;
 }
 
 .react-tags {
   position: relative;
   padding: 0.25rem 0 0 0.25rem;
-  border: 2px solid #afb8c1;
-  border-radius: 6px;
-  background: #ffffff;
+  border: 1px solid hsl(var(--panel-line));
+  border-radius: 0.5rem;
+  background: hsl(var(--panel));
   /* shared font styles */
   font-size: 1rem;
   line-height: 1.2;
@@ -189,20 +143,20 @@ a:hover {
 }
 
 .react-tags.is-active {
-  border-color: #4f46e5;
+  border-color: hsl(var(--brand));
 }
 
 .react-tags.is-disabled {
   opacity: 0.75;
-  background-color: #eaeef2;
+  background-color: hsl(var(--panel-deep));
   /* Prevent any clicking on the component */
   pointer-events: none;
   cursor: not-allowed;
 }
 
 .react-tags.is-invalid {
-  border-color: #fd5956;
-  box-shadow: 0 0 0 2px rgba(253, 86, 83, 0.25);
+  border-color: hsl(var(--error-border));
+  box-shadow: 0 0 0 2px hsl(var(--error) / 0.25);
 }
 
 .react-tags__label {
@@ -220,11 +174,6 @@ a:hover {
   padding: 0;
 }
 
-/* .react-tags__list-item {
-  display: inline;
-  list-style: none;
-} */
-
 .react-tags__tag {
   /* match the font styles */
   font-size: inherit;
@@ -232,8 +181,8 @@ a:hover {
 }
 
 .react-tags__tag:hover {
-  color: #ffffff;
-  background-color: #4f46e5;
+  color: hsl(var(--primary-foreground));
+  background-color: hsl(var(--brand));
 }
 
 .react-tags__tag::after {
@@ -241,11 +190,11 @@ a:hover {
   display: inline-block;
   margin-left: 0.5rem;
   font-size: 0.875rem;
-  background-color: #7c7d86;
+  background-color: hsl(var(--foreground));
 }
 
 .react-tags__tag:hover::after {
-  background-color: #ffffff;
+  background-color: hsl(var(--primary-foreground));
 }
 
 .react-tags__combobox {
@@ -265,22 +214,19 @@ a:hover {
 }
 
 .react-tags__combobox-input::placeholder {
-  color: #7c7d86;
+  color: hsl(var(--foreground));
   opacity: 1;
 }
 
 .react-tags__listbox {
   position: absolute;
-  z-index: 1;
+  z-index: 30;
   top: calc(100% + 5px);
   /* Negate the border width on the container */
-  left: -2px;
-  right: -2px;
+  left: -1px;
+  right: -1px;
   max-height: 12.5rem;
   overflow-y: auto;
-  box-shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -4px,
-    rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
 }
 
 .react-tags__listbox-option {
@@ -290,15 +236,17 @@ a:hover {
 .react-tags__listbox-option:hover {
   cursor: pointer;
   background: hsl(var(--brand));
+  color: hsl(var(--primary-foreground));
 }
 
 .react-tags__listbox-option:not([aria-disabled='true']).is-active {
   background: hsl(var(--brand));
-  color: #ffffff;
+  color: hsl(var(--primary-foreground));
 }
 
 .react-tags__listbox-option[aria-disabled='true'] {
-  color: #7c7d86;
+  color: hsl(var(--foreground));
+  opacity: 0.5;
   cursor: not-allowed;
   pointer-events: none;
 }
@@ -309,15 +257,15 @@ a:hover {
 }
 
 .react-tags__listbox-option[aria-selected='true']:not(.is-active)::after {
-  color: #4f46e5;
+  color: hsl(var(--brand));
 }
 
 .react-tags__listbox-option-highlight {
-  background-color: #ffdd00;
+  background-color: hsl(var(--brand) / 0.28);
 }
 
-/* 
-   The react-tailwindcss-datepicker we're using doesn't do a great job 
+/*
+   The react-tailwindcss-datepicker we're using doesn't do a great job
    exposing ways to configure the theme, so this is a hack job to do that.
 */
 .tailwind-datepicker > div {
@@ -325,20 +273,20 @@ a:hover {
 }
 
 .tailwind-datepicker > div * {
-  @apply border-card text-foreground-lighter hover:text-white;
+  @apply border-panel-line text-foreground-lighter hover:text-foreground-lighter;
 }
 
 .tailwind-datepicker > div > div {
-  @apply bg-background-higher;
+  @apply bg-panel;
 }
 
 .tailwind-datepicker > div > div > div > div > div > div {
-  @apply  bg-card rounded-lg;
+  @apply bg-panel-raised rounded-xl;
 }
 
 /* Hacky way of overriding the color theme. */
 .tailwind-datepicker .bg-red-500 {
-  @apply text-white bg-primary;
+  @apply text-primary-foreground bg-primary;
 }
 
 /* Hacky way of overriding the current date text style. */
@@ -346,13 +294,13 @@ a:hover {
   @apply text-primary font-semibold;
 }
 
-/* 
-  Hacky way of overriding the style of dates outwith the 
+/*
+  Hacky way of overriding the style of dates outwith the
   month. Avoid changing the calendar icon which shares the
-  same class. 
+  same class.
 */
 .tailwind-datepicker .text-gray-400:not(.absolute) {
-  @apply text-secondary;
+  @apply text-foreground;
 }
 
 /* Hacky way of targetting the cancel button. */
@@ -362,11 +310,11 @@ a:hover {
 
 /* Hacky way of targetting the apply button. */
 .tailwind-datepicker .w-full.transition-all.duration-300.bg-red-500.border-red-500.font-medium.border.px-4.py-2.text-sm.rounded-md.focus\:ring-2.focus\:ring-offset-2.hover\:bg-red-600.focus\:ring-red-500 {
-  @apply border-none disabled:pointer-events-none disabled:opacity-50 bg-primary h-[40px] mx-2 hover:bg-primary/90;
+  @apply border-none disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground h-[40px] mx-2 hover:bg-primary/90;
 }
 
-/* [RoomFortyRecorder] Native scrollbars in the brass theme: a slim walnut
-   thumb on a clear track that warms to brass on hover. */
+/* [RoomFortyRecorder] Native scrollbars tuned to the active colorway: a slim
+   neutral thumb on a clear track that warms to the colorway accent on hover. */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;

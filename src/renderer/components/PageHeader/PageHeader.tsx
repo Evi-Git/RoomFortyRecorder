@@ -2,9 +2,9 @@ import React from 'react';
 import { cn } from '../utils';
 
 /**
- * [RoomFortyRecorder] Design A ("Brass & Walnut everywhere"): a page's serif
- * title, its view tabs underlined in brass, and the page's actions on the
- * right, over one line. Sub-tabs inside a page use `UnderlineTabs` alone.
+ * [RoomFortyRecorder] Atmospheric Glass v2.0 page header: Inter display title,
+ * accent-underlined view tabs, and right-aligned actions over a crisp hairline.
+ * Sub-tabs inside a page use `UnderlineTabs` alone.
  */
 
 export type TabItem<K extends string> = {
@@ -79,12 +79,12 @@ export function UnderlineTabs<K extends string>({
             onClick={() => onChange(item.key)}
             onKeyDown={(e) => onKeyDown(e, index)}
             className={cn(
-              'inline-flex items-center gap-x-1.5 whitespace-nowrap font-medium transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 rounded-sm',
+              'relative inline-flex items-center gap-x-1.5 whitespace-nowrap rounded-t-md font-medium transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60',
               'disabled:pointer-events-none disabled:opacity-50',
               size === 'md' ? 'h-[38px] text-sm' : 'h-9 text-[13px]',
               active
-                ? 'text-foreground-lighter shadow-[inset_0_-2px_0_0_hsl(var(--brand))]'
+                ? 'font-semibold text-foreground-lighter shadow-[inset_0_-2px_0_0_hsl(var(--brand))]'
                 : 'text-foreground hover:text-foreground-lighter',
             )}
           >
@@ -129,7 +129,7 @@ export function PageHeader<K extends string>({
       )}
     >
       <div className="flex flex-wrap items-end gap-x-7 gap-y-1">
-        <h1 className="pb-2.5 font-display text-[26px] font-bold leading-tight text-foreground-lighter">
+        <h1 className="pb-2.5 font-display text-[26px] font-bold leading-tight tracking-[-0.02em] text-foreground-lighter">
           {title}
         </h1>
         {subtitle && (

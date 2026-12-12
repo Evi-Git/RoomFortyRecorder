@@ -95,7 +95,7 @@ export const PhaseStrip = ({
           <span
             key={p.n}
             title={p.label || `Phase ${p.n}`}
-            className={`absolute inset-y-0 overflow-hidden whitespace-nowrap rounded pl-2 text-xs leading-[22px] text-foreground-lighter ${i % 2 ? 'bg-panel-line' : 'bg-panel-raised'}`}
+            className={`absolute inset-y-0 overflow-hidden whitespace-nowrap rounded pl-2 text-xs leading-[22px] text-foreground-lighter ${i % 2 ? 'bg-panel-deep' : 'bg-panel-raised'}`}
             style={{ left: s.left, width: s.width }}
           >
             {p.label && p.label.length <= 14 ? p.label : `P${p.n}`}

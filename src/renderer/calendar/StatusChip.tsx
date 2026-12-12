@@ -37,7 +37,7 @@ const StatusChip = ({ status, suffix, className, title }: Props) => (
     data-status={status}
     title={title}
     className={cn(
-      'inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-xs leading-none',
+      'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs leading-none',
       STATUS_TONE[status],
       className,
     )}

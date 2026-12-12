@@ -51,13 +51,9 @@ const ToastViewport = React.forwardRef<
     const onResume = () => setPaused(false);
     el.addEventListener('toast.viewportPause', onPause);
     el.addEventListener('toast.viewportResume', onResume);
-    // Radix detaches its window focus listener once the last toast unmounts;
-    // clear any stale pause when the window regains focus with no open toasts.
-    window.addEventListener('focus', onResume);
     return () => {
       el.removeEventListener('toast.viewportPause', onPause);
       el.removeEventListener('toast.viewportResume', onResume);
-      window.removeEventListener('focus', onResume);
     };
   }, []);
 

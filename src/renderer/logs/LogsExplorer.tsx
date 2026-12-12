@@ -750,7 +750,7 @@ const LogsExplorer = ({
                         ? `More filters, ${moreCount} changed`
                         : 'More filters'
                     }
-                    className="inline-flex h-9 shrink-0 items-center gap-x-1.5 rounded-lg border border-panel-line bg-panel-line px-3 text-[13px] text-foreground-lighter hover:bg-panel-raised"
+                    className="inline-flex h-9 shrink-0 items-center gap-x-1.5 rounded-lg border border-panel-line bg-panel-raised px-3 text-[13px] text-foreground-lighter shadow-control transition-colors hover:border-foreground/30 hover:bg-card"
                   >
                     <SlidersHorizontal size={14} />
                     More filters
@@ -763,7 +763,7 @@ const LogsExplorer = ({
                 </PopoverTrigger>
                 <PopoverContent
                   align="end"
-                  className="w-[300px] border-panel-line bg-panel text-foreground-lighter flex flex-col gap-y-3 text-xs"
+                  className="w-[300px] border-panel-line text-foreground-lighter flex flex-col gap-y-3 text-xs"
                 >
                   {showPets && (
                     <label className="flex items-center justify-between gap-x-3">
@@ -833,11 +833,14 @@ const LogsExplorer = ({
                     })
                   }
                   title="Switch between filtering the data and marking the charts"
-                  className="rounded px-1 text-[10px] font-semibold"
+                  className="rounded px-1.5 text-[10px] font-semibold border text-foreground-lighter"
                   style={{
                     background:
-                      l.mode === 'mark' ? l.color : 'hsl(var(--brand) / 0.25)',
-                    color: l.mode === 'mark' ? '#111' : 'hsl(var(--brand))',
+                      l.mode === 'mark'
+                        ? `color-mix(in srgb, ${l.color} 22%, transparent)`
+                        : 'hsl(var(--brand) / 0.15)',
+                    borderColor:
+                      l.mode === 'mark' ? l.color : 'hsl(var(--brand) / 0.45)',
                   }}
                 >
                   {l.mode === 'filter' ? 'Filter' : 'Marker'}

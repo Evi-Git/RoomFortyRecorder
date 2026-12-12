@@ -511,7 +511,7 @@ const OverTime = ({
       </svg>
       {hover !== null && !drag && (
         <div
-          className="absolute top-1 pointer-events-none rounded-md border border-card bg-background px-2 py-1 text-xs shadow-lg"
+          className="glass-overlay ag-pop absolute top-1 pointer-events-none rounded-xl border border-panel-line px-2.5 py-1.5 text-xs"
           style={{
             left: `${(mid(hover) / W) * 100}%`,
             transform:
@@ -1149,7 +1149,8 @@ const PullComparison = ({ pulls }: { pulls: ComparePull[] }) => {
                     className="w-full max-w-[36px] rounded-t-[4px]"
                     style={{
                       height: `${(raid[i] / raidMax) * 80}%`,
-                      background: p.result === 'kill' ? '#4ade80' : BRAND,
+                      background:
+                        p.result === 'kill' ? 'hsl(var(--success))' : BRAND,
                     }}
                   />
                   <span className="text-[10px] text-foreground truncate max-w-full">
@@ -1720,7 +1721,7 @@ const LogsPane = ({
               type="button"
               title="Show the pull list"
               onClick={() => foldList(false)}
-              className={`flex ${compact ? '' : 'lg:flex-col'} items-center gap-2 rounded-lg border border-panel-line bg-panel hover:bg-panel-line px-2 ${compact ? '' : 'lg:px-0'} py-2 text-foreground hover:text-foreground-lighter`}
+              className={`flex ${compact ? '' : 'lg:flex-col'} items-center gap-2 rounded-lg border border-panel-line bg-panel transition-colors hover:bg-panel-raised px-2 ${compact ? '' : 'lg:px-0'} py-2 text-foreground hover:text-foreground-lighter`}
             >
               <ChevronsRight size={16} className="shrink-0" />
               <span
@@ -1743,7 +1744,7 @@ const LogsPane = ({
                   title="Fold the pull list"
                   aria-label="Fold the pull list"
                   onClick={() => foldList(true)}
-                  className="rounded p-0.5 hover:bg-panel-line hover:text-foreground-lighter"
+                  className="rounded p-0.5 transition-colors hover:bg-panel-raised hover:text-foreground-lighter"
                 >
                   <ChevronsLeft size={16} />
                 </button>
@@ -1770,7 +1771,7 @@ const LogsPane = ({
                 </p>
               )}
               <div
-                className={`rounded-lg border border-panel-line bg-panel flex flex-col overflow-y-auto ${
+                className={`rounded-xl border border-border-subtle bg-panel shadow-card flex flex-col overflow-y-auto ${
                   compact ? 'max-h-[220px]' : 'max-h-[70vh]'
                 }`}
               >
@@ -1797,17 +1798,17 @@ const LogsPane = ({
                         if (e.shiftKey) e.preventDefault();
                       }}
                       onClick={(e) => choose(p.id, e)}
-                      className={`flex h-11 shrink-0 items-center gap-x-2.5 px-3 text-sm text-left select-none border-b border-panel-line last:border-b-0 ${
-                        active ? 'bg-panel-line' : 'hover:bg-panel-raised'
+                      className={`flex h-11 shrink-0 items-center gap-x-2.5 px-3 text-sm text-left select-none border-b border-panel-line last:border-b-0 transition-colors ${
+                        active
+                          ? 'bg-row-selected shadow-[inset_3px_0_0_0_hsl(var(--brand))]'
+                          : 'hover:bg-panel-raised/70'
                       }`}
                     >
                       <span className="w-6 shrink-0 text-xs tabular-nums text-foreground">
                         {isReset(p) ? '–' : p.pullNumber}
                       </span>
                       {kill ? (
-                        <span className="font-semibold text-green-400">
-                          Kill
-                        </span>
+                        <span className="font-semibold text-success">Kill</span>
                       ) : (
                         <>
                           <BossBar
@@ -1903,7 +1904,7 @@ const seedSecondPane = () => {
 };
 
 const compareButton =
-  'inline-flex items-center gap-x-1.5 rounded-lg border border-panel-line bg-panel-line px-3 h-9 text-[13px] text-foreground-lighter hover:bg-panel-raised';
+  'inline-flex items-center gap-x-1.5 rounded-lg border border-panel-line bg-panel-raised px-3 h-9 text-[13px] text-foreground-lighter shadow-control transition-colors hover:border-foreground/30 hover:bg-card';
 
 /**
  * Logs: one pane, or two side by side (Compare) to cross-reference pulls

@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { SimpleSelect } from '../components/Select/SimpleSelect';
+import { Segmented } from '../components/Segmented/Segmented';
 import { Check, ClipboardCopy, X } from 'lucide-react';
 import SpellIcon from '../logs/SpellIcon';
 import type { Track } from './trial';
@@ -23,24 +24,18 @@ const Seg = <T extends string>({
   options: { v: T; label: string; off?: string }[];
   onChange: (v: T) => void;
 }) => (
-  <span className="inline-flex rounded border border-card overflow-hidden">
-    {options.map((o) => (
-      <button
-        key={o.v}
-        type="button"
-        disabled={Boolean(o.off)}
-        title={o.off}
-        onClick={() => onChange(o.v)}
-        className={`px-2.5 py-1 text-xs ${
-          value === o.v
-            ? 'bg-brand/20 text-foreground-lighter'
-            : 'hover:bg-card/50'
-        } disabled:opacity-50 disabled:cursor-not-allowed`}
-      >
-        {o.label}
-      </button>
-    ))}
-  </span>
+  <Segmented
+    size="xs"
+    label="Timing option"
+    value={value}
+    onChange={onChange}
+    items={options.map((o) => ({
+      key: o.v,
+      label: o.label,
+      title: o.off,
+      disabled: Boolean(o.off),
+    }))}
+  />
 );
 
 const CopyNsrt = ({

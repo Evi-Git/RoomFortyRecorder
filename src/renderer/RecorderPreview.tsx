@@ -480,7 +480,7 @@ const RecorderPreview = (props: {
           cursor: 'move',
         }}
       >
-        <div className="flex w-full h-full items-center justify-center bg-black text-lg text-foreground-lighter">
+        <div className="flex w-full h-full items-center justify-center bg-black text-lg text-white">
           {text}
         </div>
         <Box

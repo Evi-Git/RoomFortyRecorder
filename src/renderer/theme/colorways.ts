@@ -218,6 +218,71 @@ export const CLASS_COLORS: Record<
   },
 };
 
+/** Mechanic kind colours per mode (Cooldown Planner; >= 4.5:1 on all surfaces). */
+export const MECH_PALETTE: Record<
+  ThemeMode,
+  Record<'raid' | 'tank' | 'soak' | 'debuff' | 'move' | 'other', string>
+> = {
+  dark: {
+    raid: '#E8875A',
+    tank: '#E07A9B',
+    soak: '#C9BE62',
+    debuff: '#B48AE6',
+    move: '#5FB7D6',
+    other: '#A69E95',
+  },
+  light: {
+    raid: '#B83C0B',
+    tank: '#A61C4D',
+    soak: '#7C6200',
+    debuff: '#6D28D9',
+    move: '#0369A1',
+    other: '#57534E',
+  },
+};
+
+/** Spell category colours per mode (Cooldown Planner; >= 4.5:1 on all surfaces). */
+export const CAT_PALETTE: Record<
+  ThemeMode,
+  Record<'healing' | 'external' | 'personal' | 'movement' | 'utility', string>
+> = {
+  dark: {
+    healing: '#A6D08A',
+    external: '#F0A3C8',
+    personal: '#9FB3C8',
+    movement: '#5FB7D6',
+    utility: '#A69E95',
+  },
+  light: {
+    healing: '#2F6B1A',
+    external: '#A21CAF',
+    personal: '#335C75',
+    movement: '#0369A1',
+    utility: '#57534E',
+  },
+};
+
+/** Time-trial / comparison chart series colours per mode (>= 4.5:1 on all surfaces). */
+export const CHART_PALETTE: Record<
+  ThemeMode,
+  Record<'them' | 'good' | 'late' | 'bad' | 'fewer', string>
+> = {
+  dark: {
+    them: '#8FA3FF',
+    good: '#4ADE80',
+    late: '#E5A55F',
+    bad: '#F07A7A',
+    fewer: '#C48BE0',
+  },
+  light: {
+    them: '#2D46B9',
+    good: '#157336',
+    late: '#9A4D06',
+    bad: '#B91C1C',
+    fewer: '#7E22CE',
+  },
+};
+
 type Semantic = {
   success: string;
   successBorder: string;
@@ -234,7 +299,7 @@ type Semantic = {
   statusReady: string;
 };
 
-/** Status colours per mode (pills, dots, error text). */
+/** Status colours per mode (pills, dots, error text; >= 4.5:1 on all surfaces). */
 const SEMANTIC: Record<ThemeMode, Semantic> = {
   dark: {
     success: '#2FD480',
@@ -244,27 +309,27 @@ const SEMANTIC: Record<ThemeMode, Semantic> = {
     errorText: '#E36464',
     warning: '#EAB308',
     warningBorder: '#AA8209',
-    blue: '#0284C7',
-    blueBorder: '#035B88',
+    blue: '#38BDF8',
+    blueBorder: '#0284C7',
     destructive: '#831D1D',
     destructiveInk: '#F8FAFC',
     statusRec: '#F0525A',
     statusReady: '#2FD480',
   },
   light: {
-    success: '#15803D',
+    success: '#157336',
     successBorder: '#166534',
     error: '#DC2626',
     errorBorder: '#B91C1C',
     errorText: '#B91C1C',
-    warning: '#B45309',
-    warningBorder: '#92400E',
+    warning: '#9A4D06',
+    warningBorder: '#7C3E05',
     blue: '#1D4ED8',
     blueBorder: '#1E40AF',
     destructive: '#B91C1C',
     destructiveInk: '#FFFFFF',
     statusRec: '#DC2626',
-    statusReady: '#15803D',
+    statusReady: '#157336',
   },
 };
 
@@ -408,6 +473,15 @@ export const deriveTokens = (c: Colorway): Record<string, string> => {
     'specular-color': dark
       ? 'rgba(255, 255, 255, 0.08)'
       : 'rgba(255, 255, 255, 0.7)',
+    // Layer 3 opaque data surface rhythm (borders & soft card elevation; zero blur).
+    'border-subtle': rgba(r.textPrimary, dark ? 0.09 : 0.1),
+    'border-strong': rgba(r.textPrimary, dark ? 0.17 : 0.18),
+    'shadow-card': dark
+      ? 'inset 0 1px 0 0 var(--specular-edge), 0 8px 24px -12px rgba(0, 0, 0, 0.55), 0 2px 6px -2px rgba(0, 0, 0, 0.35)'
+      : 'inset 0 1px 0 0 var(--specular-edge), 0 6px 20px -10px rgba(15, 23, 42, 0.1), 0 1px 3px 0 rgba(15, 23, 42, 0.06)',
+    'shadow-control': dark
+      ? '0 1px 2px 0 rgba(0, 0, 0, 0.22)'
+      : '0 1px 2px 0 rgba(15, 23, 42, 0.07)',
     'shimmer-base': r.surface2,
     'shimmer-peak': mix(r.surface2, r.textPrimary, dark ? 0.07 : 0.05),
     'status-rec': r.statusRec,
@@ -468,6 +542,15 @@ export const deriveTokens = (c: Colorway): Record<string, string> => {
   };
   Object.entries(CLASS_COLORS[c.mode]).forEach(([cls, hex]) => {
     tokens[`class-${cls.toLowerCase()}`] = hex;
+  });
+  Object.entries(MECH_PALETTE[c.mode]).forEach(([k, hex]) => {
+    tokens[`mech-${k}`] = t(hex);
+  });
+  Object.entries(CAT_PALETTE[c.mode]).forEach(([k, hex]) => {
+    tokens[`cat-${k}`] = t(hex);
+  });
+  Object.entries(CHART_PALETTE[c.mode]).forEach(([k, hex]) => {
+    tokens[`chart-${k}`] = t(hex);
   });
   return tokens;
 };
