@@ -706,7 +706,7 @@ const Drill = ({
         {hover && (
           <FloatingCard
             anchor={hover.anchor}
-            className="z-20 rounded-md border border-card bg-background p-2 shadow-xl"
+            className="glass-overlay ag-pop z-20 rounded-xl border border-panel-line p-2"
           >
             <SplitCard
               ctx={ctx}
@@ -1043,8 +1043,8 @@ const MeterView = ({
           onClick={() => setShowTotal(!showTotal)}
           aria-pressed={showTotal}
           title={showTotal ? 'Hide the raid total' : 'Show the raid total'}
-          className={`inline-flex items-center gap-x-1.5 rounded px-1 ${
-            showTotal ? 'bg-panel-line text-foreground-lighter' : 'opacity-70'
+          className={`inline-flex items-center gap-x-1.5 rounded px-1.5 ${
+            showTotal ? 'bg-row-selected text-foreground-lighter' : 'opacity-70'
           }`}
         >
           <LineSwatch color="hsl(var(--brand))" />
@@ -1074,9 +1074,9 @@ const MeterView = ({
                 : 'Put their line on the chart'
             }
             aria-pressed={picked.includes(r.key)}
-            className={`inline-flex items-center gap-x-1.5 rounded px-1 hover:text-foreground-lighter ${
+            className={`inline-flex items-center gap-x-1.5 rounded px-1.5 hover:text-foreground-lighter ${
               picked.includes(r.key)
-                ? 'bg-panel-line text-foreground-lighter'
+                ? 'bg-row-selected text-foreground-lighter'
                 : 'opacity-70'
             }`}
           >

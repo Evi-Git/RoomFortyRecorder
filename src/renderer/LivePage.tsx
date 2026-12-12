@@ -690,7 +690,7 @@ const LivePage: React.FC = () => {
           )}
 
           {status === 'playing' && stats && stats.stalledSeconds >= 3 && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/60 px-6 text-center">
+            <div className="absolute inset-0 flex items-center justify-center bg-black/60 px-6 text-center text-white">
               <p className="m-0 flex items-center gap-x-2">
                 <Spinner size={14} decorative />
                 <span>
@@ -702,7 +702,7 @@ const LivePage: React.FC = () => {
           )}
 
           {status === 'playing' && stats && (
-            <div className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-[2px] text-[11px] text-white/80">
+            <div className="vod-hud-chip absolute bottom-2 left-2 rounded-lg border border-panel-line px-2 py-0.5 text-[11px] num text-foreground-lighter">
               {watching} · {stats.width}×{stats.height} · {stats.fps.toFixed(0)}{' '}
               fps · {stats.mbps.toFixed(1)} Mbps · buffer{' '}
               {stats.bufferMs.toFixed(0)} ms

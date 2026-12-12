@@ -121,7 +121,7 @@ const Palette = ({
                   )}
                 >
                   <span
-                    className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-md text-walnut"
+                    className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-md text-primary-foreground"
                     style={{ background: color }}
                   >
                     <ChipFace

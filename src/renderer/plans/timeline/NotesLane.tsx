@@ -462,7 +462,7 @@ const NotesLane = () => {
               style={{ left: pct(win, note.t), top: 4 + lines[i] * LINE_H }}
             >
               {note.who && note.who !== 'all' && (
-                <span className="rounded bg-panel-line px-1 text-foreground">
+                <span className="rounded bg-panel-raised px-1 text-foreground">
                   {whoLabel(note.who, plan.rows)}
                 </span>
               )}

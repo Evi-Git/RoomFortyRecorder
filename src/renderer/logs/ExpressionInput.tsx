@@ -323,7 +323,7 @@ const ExpressionInput = ({
         <HelpCircle size={16} />
       </button>
       {shown.length > 0 && (
-        <div className="absolute left-0 top-full mt-1 z-30 w-[420px] max-h-[280px] overflow-y-auto rounded-md border border-card bg-background shadow-xl text-xs">
+        <div className="glass-overlay ag-pop absolute left-0 top-full mt-1 z-30 w-[420px] max-h-[280px] overflow-y-auto rounded-xl border border-panel-line text-xs">
           {shown.map((s, i) => (
             <button
               key={`${s.label}${i}`}
@@ -345,14 +345,14 @@ const ExpressionInput = ({
               )}
             </button>
           ))}
-          <div className="px-2 py-1 text-[10px] text-foreground border-t border-card">
+          <div className="px-2 py-1 text-[10px] text-foreground border-t border-panel-line">
             Tab or Enter to pick · Enter on its own to filter · ? for the cheat
             sheet
           </div>
         </div>
       )}
       {help && (
-        <div className="absolute right-0 top-full mt-1 z-30 w-[720px] max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-md border border-card bg-background shadow-xl p-3 text-xs">
+        <div className="glass-overlay ag-pop absolute right-0 top-full mt-1 z-30 w-[720px] max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-xl border border-panel-line p-3 text-xs">
           <div className="flex items-center mb-2">
             <span className="font-semibold text-sm text-foreground-lighter">
               Filter expressions

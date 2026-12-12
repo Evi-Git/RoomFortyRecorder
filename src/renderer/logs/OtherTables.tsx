@@ -1,4 +1,5 @@
 import React from 'react';
+import { Segmented } from '../components/Segmented/Segmented';
 import { SimpleSelect } from '../components/Select/SimpleSelect';
 import { useViewWindow } from './zoom';
 import { ArrowLeft } from 'lucide-react';
@@ -517,21 +518,16 @@ export const ResourceView = ({
                 label: powerName(t),
               }))}
             />
-            <div className="inline-flex rounded border border-card text-xs overflow-hidden">
-              {[
-                [true, '% of max'],
-                [false, 'Amount'],
-              ].map(([v, label]) => (
-                <button
-                  key={String(v)}
-                  type="button"
-                  onClick={() => setAsPct(v as boolean)}
-                  className={`px-2 h-7 ${asPct === v ? 'bg-brand/20 text-foreground-lighter' : 'text-foreground hover:text-foreground-lighter'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              size="xs"
+              label="Resource unit"
+              value={asPct ? 'pct' : 'amount'}
+              onChange={(k) => setAsPct(k === 'pct')}
+              items={[
+                { key: 'pct', label: '% of max' },
+                { key: 'amount', label: 'Amount' },
+              ]}
+            />
             <span className="text-xs text-foreground">
               {powerName(shownType)} over the fight · drag to slice, Zoom to
               look closer

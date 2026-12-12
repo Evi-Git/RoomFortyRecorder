@@ -2,18 +2,18 @@ import React from 'react';
 import { cn } from '../utils';
 
 /**
- * [RoomFortyRecorder] Design A settings layout: a section is a serif heading
- * over a card, and every setting is a row in that card (label and one help
- * line on the left, the control on the right).
+ * [RoomFortyRecorder] Atmospheric Glass v2.0 settings layout: an Inter heading
+ * over an opaque Layer 3 card (`rounded-2xl shadow-card`), with each setting as
+ * a clean row (label + help line on the left, control on the right).
  */
 
 /** Look for inputs and select buttons inside a settings row. */
 export const settingsFieldClass =
-  'h-9 rounded-lg border-panel-line bg-walnut hover:bg-walnut';
+  'h-9 rounded-lg border-panel-line bg-panel-deep hover:border-foreground/30 hover:bg-panel-deep transition-colors';
 
 /** Look for secondary buttons inside a settings row. */
 export const settingsButtonClass =
-  'h-9 rounded-lg border border-panel-line bg-panel-raised text-foreground-lighter hover:bg-panel-line';
+  'h-9 rounded-lg border border-panel-line bg-panel-raised text-foreground-lighter shadow-control transition-colors hover:border-foreground/30 hover:bg-card';
 
 /**
  * Ids for one pane. Hidden tabs stay mounted, so plain names would repeat;
@@ -33,10 +33,10 @@ type SectionProps = {
 export function SettingsSection({ title, children, className }: SectionProps) {
   return (
     <section className={cn('flex flex-col gap-2.5', className)}>
-      <h2 className="font-display text-lg font-bold text-foreground-lighter">
+      <h2 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground-lighter">
         {title}
       </h2>
-      <div className="divide-y divide-panel-line rounded-lg border border-panel-line bg-panel">
+      <div className="divide-y divide-panel-line/80 rounded-2xl border border-border-subtle bg-panel shadow-card">
         {children}
       </div>
     </section>

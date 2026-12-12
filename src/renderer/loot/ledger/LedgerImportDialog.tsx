@@ -106,7 +106,7 @@ const LedgerImportDialog = ({ open, onOpenChange, onImported }: Props) => {
             </label>
             <label
               htmlFor={sid('rclc-file')}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-panel-line bg-panel-raised px-2.5 py-1 text-xs text-foreground-lighter hover:bg-panel-line"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-panel-line bg-panel-raised px-2.5 py-1 text-xs text-foreground-lighter transition-colors hover:bg-card"
             >
               <Upload size={13} />
               Load .json file

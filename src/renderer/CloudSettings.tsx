@@ -721,7 +721,7 @@ const CloudSettings = (props: IProps) => {
               className="bg-background-higher h-6 w-6 rounded-[15%] border border-black object-cover"
             />
             <span
-              className="font-sans font-semibold text-md text-shadow-instance truncate "
+              className="font-sans font-semibold text-md truncate"
               style={{ color: playerClassColor }}
             >
               {filter.name}

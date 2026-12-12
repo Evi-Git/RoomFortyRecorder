@@ -9,6 +9,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '../../components/Popover/Popover';
+import { Segmented } from '../../components/Segmented/Segmented';
 import { cn } from '../../components/utils';
 import { fieldClass } from './look';
 import { TEAM_FILTERS, TeamFilter } from './overview';
@@ -57,7 +58,7 @@ const GearFloor = ({
           </PopoverTrigger>
           <PopoverContent
             align="start"
-            className="w-64 border-panel-line bg-panel-raised p-3 text-foreground-lighter"
+            className="w-64 border-panel-line p-3 text-foreground-lighter"
           >
             <form
               className="grid gap-2"
@@ -155,32 +156,14 @@ const Toolbar = ({
       <span id="team-filter-label" className="text-xs text-foreground">
         Overview counts
       </span>
-      <div
+      <Segmented
         role="radiogroup"
-        aria-labelledby="team-filter-label"
-        className="flex"
-      >
-        {TEAM_FILTERS.map((f, i) => (
-          <button
-            key={f.key}
-            type="button"
-            role="radio"
-            aria-checked={filter === f.key}
-            onClick={() => onFilter(f.key)}
-            className={cn(
-              'h-8 border px-3 text-sm focus-visible:z-10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand',
-              i === 0 && 'rounded-l-md',
-              i === TEAM_FILTERS.length - 1 && 'rounded-r-md',
-              i > 0 && '-ml-px',
-              filter === f.key
-                ? 'border-brand bg-panel-raised text-foreground-lighter'
-                : 'border-panel-line text-foreground hover:text-foreground-lighter',
-            )}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
+        size="sm"
+        ariaLabelledBy="team-filter-label"
+        value={filter}
+        onChange={onFilter}
+        items={TEAM_FILTERS.map((f) => ({ key: f.key, label: f.label }))}
+      />
     </div>
     <GearFloor floor={gearFloor} mayEdit={mayManage} onSave={onGearFloor} />
     <div className="ml-auto flex items-center gap-2">

@@ -2,14 +2,13 @@ import { nightLabel, shortNight } from 'renderer/clock';
 import { bossPercent } from '../../format';
 import { bestSoFar } from './format';
 import React from 'react';
-import { BRAND } from 'renderer/brand';
+import { BRAND, CHART_COLORS } from 'renderer/brand';
 import type { Progression } from './types';
 
-export const KILL_COLOR = '#4ade80';
-export const PULL_COLOR = 'hsl(30 8% 55%)';
-// A watched guild's line. Validated against the brass on the dark surface
-// (CVD ΔE 26, normal-vision ΔE 29).
-export const COMPARE_COLOR = '#3987e5';
+export const KILL_COLOR = CHART_COLORS.good;
+export const PULL_COLOR = 'hsl(var(--foreground))';
+// A watched guild's line, tuned for dark and light modes.
+export const COMPARE_COLOR = CHART_COLORS.them;
 
 export type CompareSeries = {
   name: string;
@@ -260,7 +259,7 @@ export const ProgressionChart = ({
 
       {hover !== null && (hovered || compare) && (
         <div
-          className="pointer-events-none absolute top-6 z-10 rounded-md border border-panel-line bg-panel-deep px-2 py-1.5 text-xs shadow-lg whitespace-nowrap"
+          className="glass-overlay ag-pop pointer-events-none absolute top-6 z-10 rounded-xl border border-panel-line px-2.5 py-1.5 text-xs whitespace-nowrap"
           style={{
             left: `${tipLeft}%`,
             transform:

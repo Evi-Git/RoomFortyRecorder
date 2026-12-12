@@ -109,12 +109,12 @@ const Lane = ({
             <span
               key={`${s}-${c}`}
               title={`${formatDuration(s)} – ${formatDuration(e)} (${(e - s).toFixed(1)} s)${maxStacks > 1 ? `, ${c} stack${c === 1 ? '' : 's'}` : ''}`}
-              className="absolute top-[2px] bottom-[2px] rounded-[2px] flex items-center justify-center text-[10px] font-semibold text-background overflow-hidden"
+              className="absolute top-[2px] bottom-[2px] rounded-[2px] flex items-center justify-center text-[10px] font-semibold text-primary-foreground overflow-hidden"
               style={{
                 left: `${left(s)}%`,
                 width: `${Math.max(0.25, w)}%`,
                 background: tint,
-                opacity: maxStacks > 1 ? 0.35 + 0.65 * (c / maxStacks) : 0.85,
+                opacity: maxStacks > 1 ? 0.55 + 0.45 * (c / maxStacks) : 0.9,
               }}
             >
               {maxStacks > 1 && w > 2.2 ? c : ''}

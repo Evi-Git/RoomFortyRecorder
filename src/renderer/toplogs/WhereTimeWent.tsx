@@ -5,12 +5,13 @@
  */
 import React from 'react';
 import { Play } from 'lucide-react';
+import { CHART_COLORS } from '../brand';
 import SpellIcon from '../logs/SpellIcon';
 import { compact, formatDuration } from '../format';
 import { byKind, Finding, KINDS } from './whereTime';
 
-const BAD = '#E57F7F';
-const GOOD = '#5FBF7F';
+const BAD = CHART_COLORS.bad;
+const GOOD = CHART_COLORS.good;
 
 const WhereTimeWent = ({
   list,
@@ -36,7 +37,8 @@ const WhereTimeWent = ({
   const kinds = byKind(list);
   const top = list[0]?.cost ?? 1;
   const behind = gapEnd < 0;
-  const card = 'rounded-lg border border-card bg-panel px-4 py-3.5';
+  const card =
+    'rounded-2xl border border-border-subtle bg-panel px-4 py-3.5 shadow-card';
   const cols =
     'grid grid-cols-[32px_minmax(180px,240px)_minmax(0,1fr)_150px_56px_140px] gap-x-3.5 items-center';
 
@@ -108,10 +110,10 @@ const WhereTimeWent = ({
       </div>
 
       {list.length > 0 && (
-        <div className="rounded-lg border border-card bg-panel overflow-x-auto">
+        <div className="rounded-2xl border border-border-subtle bg-panel shadow-card overflow-x-auto">
           <div className="min-w-[900px]">
             <div
-              className={`${cols} px-4 py-2 text-xs text-foreground border-b border-card`}
+              className={`${cols} px-4 py-2 text-xs text-foreground border-b border-panel-line`}
             >
               <span>#</span>
               <span>Cooldown</span>
@@ -130,21 +132,21 @@ const WhereTimeWent = ({
                     on ? 'bg-brand/10' : ''
                   }`}
                 >
-                  <span className="text-lg font-bold text-[#8C8276]">
+                  <span className="text-lg font-bold num text-foreground">
                     {i + 1}
                   </span>
                   <span className="flex items-center gap-x-2.5 min-w-0">
                     {f.spellId ? (
                       <SpellIcon spellId={f.spellId} name={f.title} />
                     ) : (
-                      <span className="w-[18px] h-[18px] rounded-[3px] bg-card flex-none" />
+                      <span className="w-[18px] h-[18px] rounded-[3px] bg-panel-raised flex-none" />
                     )}
                     <span className="flex flex-col gap-y-1 min-w-0">
                       <span className="font-semibold text-sm truncate">
                         {f.title}
                       </span>
                       <span
-                        className="self-start rounded-full px-2 py-px text-[11px] font-semibold text-walnut"
+                        className="self-start rounded-full px-2 py-px text-[11px] font-semibold text-primary-foreground"
                         style={{ background: kind.color }}
                       >
                         {kind.label}

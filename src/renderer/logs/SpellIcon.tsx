@@ -266,7 +266,7 @@ const SpellIcon = ({ spellId, name }: { spellId: number; name?: string }) => {
       {at && (
         <FloatingCard
           anchor={at}
-          className="z-[100] w-[320px] rounded-md border border-card bg-background p-2.5 shadow-xl text-xs"
+          className="glass-overlay ag-pop z-[100] w-[320px] rounded-xl border border-panel-line p-2.5 text-xs"
         >
           <div className="flex items-center gap-x-2 mb-1">
             <GameIcon icon={icon} className="w-8 h-8 rounded" />

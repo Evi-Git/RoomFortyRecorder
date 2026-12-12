@@ -555,7 +555,7 @@ const LootSettingsTab = () => {
                   type="button"
                   aria-label={`Delete mapping ${key}`}
                   onClick={() => removeResponse(key)}
-                  className="rounded p-1 text-foreground hover:bg-panel-line hover:text-error-text"
+                  className="rounded p-1 text-foreground transition-colors hover:bg-panel-raised hover:text-error-text"
                 >
                   <Trash2 size={13} />
                 </button>

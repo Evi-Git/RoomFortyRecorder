@@ -172,8 +172,7 @@ const Status = ({
                 >
                   <TriangleAlert
                     size={12}
-                    fill="#facc15"
-                    className="text-yellow-900 mr-1 inline align-middle -mt-0.5"
+                    className="text-warning mr-1 inline align-middle -mt-0.5"
                   />
                 </Tooltip>
               )}
@@ -196,8 +195,7 @@ const Status = ({
                 >
                   <TriangleAlert
                     size={12}
-                    fill="#facc15"
-                    className="text-yellow-900 mr-1 inline align-middle -mt-0.5"
+                    className="text-warning mr-1 inline align-middle -mt-0.5"
                   />
                 </Tooltip>
               )}

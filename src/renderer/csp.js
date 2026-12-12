@@ -34,7 +34,7 @@
  *                          ('self'); the Live page's <video> uses a
  *                          MediaStream (srcObject), which CSP doesn't gate.
  *  font-src 'self' data: blob: https:
- *                          Inter / Source Serif woff2 files (assets/fonts,
+ *                          Inter / JetBrains Mono woff2 files (assets/fonts,
  *                          'self'); Excalidraw loads its drawing fonts
  *                          through FontFace from its own package or a CDN.
  *  connect-src 'self' https: wss: blob: data: vod: rficon:

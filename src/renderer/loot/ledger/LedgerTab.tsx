@@ -5,6 +5,7 @@
 import React from 'react';
 import { Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
+import { Segmented } from '../../components/Segmented/Segmented';
 import { useScopedIds } from '../../components/SettingsCard/SettingsCard';
 import {
   EmptyState,
@@ -199,32 +200,17 @@ const LedgerTab = () => {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-panel-line bg-panel px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Ledger view"
-            className="inline-flex rounded-md border border-panel-line bg-walnut p-0.5"
-          >
-            {(
-              [
-                ['table', 'Table'],
-                ['player', 'By player'],
-                ['boss', 'By boss'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setView(key)}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                  view === key
-                    ? 'bg-panel-raised text-foreground-lighter'
-                    : 'text-foreground hover:text-foreground-lighter'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="sm"
+            label="Ledger view"
+            value={view}
+            onChange={setView}
+            items={[
+              { key: 'table', label: 'Table' },
+              { key: 'player', label: 'By player' },
+              { key: 'boss', label: 'By boss' },
+            ]}
+          />
 
           {seasons.length > 0 && (
             <select
@@ -311,7 +297,7 @@ const LedgerTab = () => {
                 variant="outline"
                 size="xs"
                 onClick={() => setImportOpen(true)}
-                className="gap-1.5 border-panel-line bg-panel-raised text-foreground-lighter hover:bg-panel-line"
+                className="gap-1.5 border-panel-line bg-panel-raised text-foreground-lighter hover:bg-card"
               >
                 <Upload size={13} />
                 Import RCLC
@@ -464,7 +450,7 @@ const LedgerTab = () => {
                               type="button"
                               aria-label={`Edit ${row.itemName}`}
                               onClick={() => openEdit(row)}
-                              className="rounded p-1 text-foreground hover:bg-panel-line hover:text-foreground-lighter"
+                              className="rounded p-1 text-foreground transition-colors hover:bg-panel-raised hover:text-foreground-lighter"
                             >
                               <Pencil size={13} />
                             </button>
@@ -473,7 +459,7 @@ const LedgerTab = () => {
                               aria-label={`Delete ${row.itemName}`}
                               disabled={deletingId === row.id}
                               onClick={() => setConfirmDeleteId(row.id)}
-                              className="rounded p-1 text-foreground hover:bg-panel-line hover:text-error-text disabled:opacity-50"
+                              className="rounded p-1 text-foreground transition-colors hover:bg-panel-raised hover:text-error-text disabled:opacity-50"
                             >
                               <Trash2 size={13} />
                             </button>

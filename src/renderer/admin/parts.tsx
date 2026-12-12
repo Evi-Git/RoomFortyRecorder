@@ -1,5 +1,6 @@
 import React from 'react';
 import { LiveStatus } from '../liveEvents';
+import { StatusPill } from '../components/StatusPill/StatusPill';
 import { cn } from '../components/utils';
 import type { Bucket } from './model';
 
@@ -9,17 +10,17 @@ import type { Bucket } from './model';
  */
 
 export const roleColor = (color: number) =>
-  color ? `#${color.toString(16).padStart(6, '0')}` : 'hsl(30 8% 55%)';
+  color ? `#${color.toString(16).padStart(6, '0')}` : 'hsl(var(--foreground))';
 
 // The Logs tables' look: a rounded box, a header row that stays in view.
 export const TABLE_BOX =
-  'overflow-auto max-h-[62vh] rounded-lg border border-panel-line bg-panel-deep';
+  'overflow-auto max-h-[62vh] rounded-xl border border-panel-line bg-panel-deep';
 export const TH =
   'sticky top-0 z-10 h-9 bg-panel-deep px-3 text-[13px] font-normal text-foreground whitespace-nowrap';
 
 /** Text field in the settings look (search, names). */
 export const FIELD =
-  'h-9 rounded-lg border border-panel-line bg-walnut px-3 text-sm text-foreground-lighter placeholder:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:opacity-50';
+  'h-9 rounded-lg border border-panel-line bg-panel-deep px-3 text-sm text-foreground-lighter placeholder:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:opacity-50';
 
 export const Card = ({
   title,
@@ -32,39 +33,25 @@ export const Card = ({
 }) => (
   <section className="flex flex-col gap-2.5">
     <div className="flex min-h-9 flex-wrap items-center gap-x-2">
-      <h2 className="font-display text-lg font-bold text-foreground-lighter">
+      <h2 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground-lighter">
         {title}
       </h2>
       {aside && <div className="ml-auto flex items-center gap-2">{aside}</div>}
     </div>
-    <div className="flex flex-col gap-y-3 rounded-lg border border-panel-line bg-panel p-[18px]">
+    <div className="flex flex-col gap-y-3 rounded-2xl border border-border-subtle bg-panel p-[18px] shadow-card">
       {children}
     </div>
   </section>
 );
 
-const PILL =
-  'inline-flex h-[22px] items-center whitespace-nowrap rounded-full border px-2 text-xs font-semibold';
-
-export const OwnerChip = () => (
-  <span className={cn(PILL, 'border-brand/50 text-brand')}>Owner</span>
-);
+export const OwnerChip = () => <StatusPill tone="brand">Owner</StatusPill>;
 
 export const RankChip = ({ bucket }: { bucket: Pick<Bucket, 'name'> }) => (
-  <span
-    className={cn(
-      PILL,
-      'border-panel-line bg-panel-raised font-medium text-foreground-lighter',
-    )}
-  >
-    {bucket.name}
-  </span>
+  <StatusPill tone="surface">{bucket.name}</StatusPill>
 );
 
 export const WarnChip = ({ children }: { children: React.ReactNode }) => (
-  <span className={cn(PILL, 'border-warning-border text-warning')}>
-    {children}
-  </span>
+  <StatusPill tone="warning">{children}</StatusPill>
 );
 
 export const NeutralChip = ({
@@ -74,12 +61,9 @@ export const NeutralChip = ({
   children: React.ReactNode;
   title?: string;
 }) => (
-  <span
-    title={title}
-    className={cn(PILL, 'border-panel-line font-medium text-foreground')}
-  >
+  <StatusPill tone="neutral" title={title}>
     {children}
-  </span>
+  </StatusPill>
 );
 
 /** Green when online; nothing when offline (the label is for screen readers). */

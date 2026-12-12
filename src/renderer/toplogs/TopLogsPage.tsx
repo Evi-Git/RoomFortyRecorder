@@ -20,7 +20,8 @@ import {
   RotateCcw,
   Timer,
 } from 'lucide-react';
-import { BossButton, loadSeason, MODE_TEXT } from '../logs/BossStrip';
+import { BossButton, loadSeason } from '../logs/BossStrip';
+import Segmented from '../components/Segmented/Segmented';
 import { zoneBosses } from '../logs/bossStripModel';
 import type { SeasonBoss } from '../logs/bossStripModel';
 import SpellIcon from '../logs/SpellIcon';
@@ -160,7 +161,7 @@ const SpecPicker = ({
         <ChevronDown size={14} />
       </button>
       {open && (
-        <div className="absolute left-0 top-full mt-1 z-[100] rounded-md border border-card bg-background p-2 shadow-xl">
+        <div className="glass-overlay ag-pop absolute left-0 top-full mt-1 z-[100] rounded-xl border border-panel-line p-2.5">
           <div className="grid grid-cols-[auto_auto] gap-x-3 gap-y-1">
             {byClass.map(({ cls, ids }) => (
               <React.Fragment key={cls}>
@@ -182,7 +183,9 @@ const SpecPicker = ({
                         setOpen(false);
                       }}
                       className={`rounded p-0.5 ${
-                        id === specId ? 'ring-2 ring-white' : 'hover:bg-card'
+                        id === specId
+                          ? 'ring-2 ring-brand'
+                          : 'hover:bg-panel-raised'
                       }`}
                     >
                       <SpecImage id={id} size={26} />
@@ -823,48 +826,31 @@ const TopLogsPage = ({
               />
             ))}
           </div>
-          <div className="flex rounded-lg border border-card bg-background/60 p-0.5">
-            {(
-              [
-                [15, 'Heroic'],
-                [16, 'Mythic'],
-              ] as [number, string][]
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => set({ difficultyId: id })}
-                className={`rounded-md px-3 py-1 text-sm font-medium ${
-                  choice.difficultyId === id
-                    ? `bg-card ${MODE_TEXT[label]}`
-                    : 'text-foreground hover:text-foreground-lighter'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Difficulty"
+            size="md"
+            value={String(choice.difficultyId)}
+            items={[
+              { key: '15', label: 'Heroic' },
+              { key: '16', label: 'Mythic' },
+            ]}
+            onChange={(k) => set({ difficultyId: Number(k) })}
+          />
           <SpecPicker
             specId={choice.specId}
             onPick={(id) => set({ specId: id })}
           />
           {regions.length > 1 && (
-            <div className="flex rounded-lg border border-card bg-background/60 p-0.5">
-              {regions.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => set({ region: r })}
-                  className={`rounded-md px-3 py-1 text-sm ${
-                    choice.region === r
-                      ? 'bg-card text-foreground-lighter'
-                      : 'text-foreground hover:text-foreground-lighter'
-                  }`}
-                >
-                  {r === 'world' ? 'World' : r}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              label="Region"
+              size="md"
+              value={choice.region}
+              items={regions.map((r) => ({
+                key: r,
+                label: r === 'world' ? 'World' : r,
+              }))}
+              onChange={(r) => set({ region: r })}
+            />
           )}
           {info?.status.running && (
             <span className="flex items-center gap-x-1 text-xs text-foreground">

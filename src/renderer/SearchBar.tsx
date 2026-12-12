@@ -241,10 +241,8 @@ const SearchBar = (props: IProps) => {
     // encapsulate all the required information into a string.
     const decoded = VideoTag.decode(tag.value);
 
-    // If they are a priest we don't want to have white text on a white bakground.
-    const closeIconColor = decoded.color === '#FFFFFF' ? 'black' : 'white';
-    const textClass = decoded.color === '#FFFFFF' ? 'text-black' : 'text-white';
-
+    // Tag backgrounds are either BRAND or WCAG-tuned WoW class colours, both
+    // of which pair with --primary-foreground (--accent-ink) in dark and light modes.
     const twTagClass = [
       'flex',
       'items-center',
@@ -253,7 +251,7 @@ const SearchBar = (props: IProps) => {
       'text-[12px]',
       'truncate',
       'gap-1',
-      textClass,
+      'text-primary-foreground',
     ].join(' ');
 
     return (
@@ -267,7 +265,7 @@ const SearchBar = (props: IProps) => {
           {renderIcon(decoded.icon)}
           {tag.label}
         </div>
-        <X size={20} className="ml-1" color={closeIconColor} />
+        <X size={20} className="ml-1 text-primary-foreground" />
       </button>
     );
   };
@@ -315,12 +313,12 @@ const SearchBar = (props: IProps) => {
     label: 'react-tags__label',
     tagList: 'flex items-center',
     tagListItem: 'react-tags__list-item inline-flex items-center',
-    tag: 'h-7 p-1 px-2 mx-1 rounded-md text-white text-sm',
+    tag: 'h-7 p-1 px-2 mx-1 rounded-md text-primary-foreground text-sm',
     tagName: 'react-tags__tag-name',
     comboBox: 'react-tags__combobox',
     input: 'react-tags__combobox-input mx-2 placeholder:text-foreground',
     listBox:
-      'react-tags__listbox  bg-panel-raised rounded-lg border border-panel-line scrollbar-thin',
+      'react-tags__listbox glass-overlay ag-pop rounded-xl border border-panel-line scrollbar-thin',
     option: 'react-tags__listbox-option',
     optionIsActive: 'is-active',
     highlight: 'react-tags__listbox-option-highlight',

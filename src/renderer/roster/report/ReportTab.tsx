@@ -6,6 +6,7 @@ import React from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
 import { UnderlineTabs } from '../../components/PageHeader/PageHeader';
+import { Segmented } from '../../components/Segmented/Segmented';
 import {
   EmptyState,
   ErrorState,
@@ -94,28 +95,13 @@ const Seg = <K extends string>({
   items: { key: K; label: string }[];
   onChange: (k: K) => void;
 }) => (
-  <div
-    role="group"
-    aria-label={label}
-    className="inline-flex overflow-hidden rounded-md border border-panel-line"
-  >
-    {items.map((i) => (
-      <button
-        key={i.key}
-        type="button"
-        aria-pressed={value === i.key}
-        onClick={() => onChange(i.key)}
-        className={cn(
-          'h-8 px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60',
-          value === i.key
-            ? 'bg-panel-raised text-foreground-lighter shadow-[inset_0_-2px_0_0_hsl(var(--brand))]'
-            : 'bg-panel text-foreground hover:text-foreground-lighter',
-        )}
-      >
-        {i.label}
-      </button>
-    ))}
-  </div>
+  <Segmented
+    size="sm"
+    label={label}
+    value={value}
+    onChange={onChange}
+    items={items}
+  />
 );
 
 const ReportTab = () => {

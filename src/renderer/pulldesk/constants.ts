@@ -50,17 +50,17 @@ export const KIND_LABEL: Record<DefensiveKind, string> = {
 };
 
 export const KIND_STYLE: Record<DefensiveKind, string> = {
-  personal: 'text-sky-300',
-  immunity: 'text-purple-300',
-  external: 'text-green-300',
-  raid: 'text-brand-soft',
-  potion: 'text-red-300',
-  healthstone: 'text-emerald-300',
-  combatPotion: 'text-amber-300',
+  personal: 'text-blue-accent',
+  immunity: 'text-mech-debuff',
+  external: 'text-success',
+  raid: 'text-brand',
+  potion: 'text-error-text',
+  healthstone: 'text-cat-healing',
+  combatPotion: 'text-warning',
 };
 
 export const SECONDARY_BUTTON =
-  'inline-flex h-9 items-center gap-x-1.5 whitespace-nowrap rounded-lg border border-panel-line bg-panel-line px-3 text-[13px] font-medium text-foreground-lighter transition-colors hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:pointer-events-none disabled:opacity-50';
+  'inline-flex h-9 items-center gap-x-1.5 whitespace-nowrap rounded-lg border border-panel-line bg-panel-raised px-3 text-[13px] font-medium text-foreground-lighter shadow-control transition-colors hover:border-foreground/30 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:pointer-events-none disabled:opacity-50';
 
 export const WATCH_LINK =
   'inline-flex items-center gap-x-1 whitespace-nowrap rounded-sm px-1 text-[13px] font-medium text-brand enabled:hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:cursor-default disabled:opacity-40';
@@ -68,7 +68,7 @@ export const WATCH_LINK =
 // Report sections share one card: a summary row, a row of muted column
 // labels, then rows of 40 px (the Deaths list's look).
 export const SECTION_CARD =
-  'overflow-hidden rounded-lg border border-panel-line bg-panel text-sm';
+  'overflow-hidden rounded-2xl border border-border-subtle bg-panel text-sm shadow-card';
 
 // A row of a section card (the whole row is the expand button).
 export const SECTION_ROW =

@@ -12,26 +12,36 @@ export const PANEL_LINE = 'hsl(var(--panel-line))';
 export const BRAND_SOFT = 'hsl(var(--brand-soft))';
 
 /**
- * Cooldown planner (wave 2b): boss mechanic kinds and spell categories, for
- * inline styles and SVG. Same values as the `mech-*` / `cat-*` Tailwind
- * colours (tailwind.config.js); raid DR uses the brand accent.
+ * Cooldown planner: boss mechanic kinds and spell categories, for inline
+ * styles and SVG. Follow the active colorway's dark/light WCAG palettes
+ * (theme/colorways.ts); raid DR uses the brand accent.
  */
 export const MECH_COLORS = {
-  raid: '#E8875A',
-  tank: '#E07A9B',
-  soak: '#C9BE62',
-  debuff: '#B48AE6',
-  move: '#5FB7D6',
-  other: '#958C83',
+  raid: 'hsl(var(--mech-raid))',
+  tank: 'hsl(var(--mech-tank))',
+  soak: 'hsl(var(--mech-soak))',
+  debuff: 'hsl(var(--mech-debuff))',
+  move: 'hsl(var(--mech-move))',
+  other: 'hsl(var(--mech-other))',
 } as const;
 
 export const SPELL_CATEGORY_COLORS = {
-  healing: '#A6D08A',
+  healing: 'hsl(var(--cat-healing))',
   raidDr: BRAND,
-  external: '#F0A3C8',
-  personal: '#9FB3C8',
-  movement: '#5FB7D6',
-  utility: '#958C83',
+  external: 'hsl(var(--cat-external))',
+  personal: 'hsl(var(--cat-personal))',
+  movement: 'hsl(var(--cat-movement))',
+  utility: 'hsl(var(--cat-utility))',
+} as const;
+
+/** Time-trial & comparison chart series colours (theme/colorways.ts). */
+export const CHART_COLORS = {
+  you: BRAND,
+  them: 'hsl(var(--chart-them))',
+  good: 'hsl(var(--chart-good))',
+  late: 'hsl(var(--chart-late))',
+  bad: 'hsl(var(--chart-bad))',
+  fewer: 'hsl(var(--chart-fewer))',
 } as const;
 
 /** A spell's sunken sub-row in the planner (`row-sub`). */

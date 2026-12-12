@@ -99,7 +99,7 @@ const LaneRow = ({
             </PopoverTrigger>
             <PopoverContent
               align="start"
-              className="w-48 border-panel-line bg-panel-raised p-1"
+              className="w-48 border-panel-line p-1"
             >
               {ABILITY_KINDS.map((k) => (
                 <button
@@ -107,7 +107,7 @@ const LaneRow = ({
                   type="button"
                   aria-pressed={k === kind}
                   onClick={() => set({ ...ab, kind: k })}
-                  className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel-line ${k === kind ? 'text-brand' : 'text-foreground-lighter'}`}
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-panel-raised ${k === kind ? 'text-brand font-medium' : 'text-foreground-lighter'}`}
                 >
                   <span
                     aria-hidden="true"
@@ -120,7 +120,7 @@ const LaneRow = ({
               <button
                 type="button"
                 onClick={() => set({ kind, hidden: true })}
-                className="mt-1 w-full rounded border-t border-panel-line px-2 py-1.5 text-left text-[13px] text-foreground-lighter hover:bg-panel-line"
+                className="mt-1 w-full rounded-md border-t border-panel-line px-2 py-1.5 text-left text-[13px] text-foreground-lighter transition-colors hover:bg-panel-raised"
               >
                 Hide this ability
               </button>

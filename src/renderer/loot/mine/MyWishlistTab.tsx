@@ -8,6 +8,7 @@
 import React from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
+import { Segmented } from '../../components/Segmented/Segmented';
 import { useScopedIds } from '../../components/SettingsCard/SettingsCard';
 import {
   EmptyState,
@@ -438,80 +439,42 @@ const MyWishlistTab = () => {
             </>
           )}
 
-          <div
-            role="group"
-            aria-label="Sim content"
-            className="inline-flex rounded-md border border-panel-line bg-walnut p-0.5"
-          >
-            {enabledContents.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-pressed={activeContent === c}
-                onClick={() => setContent(c)}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                  activeContent === c
-                    ? 'bg-panel-raised text-foreground-lighter'
-                    : 'text-foreground hover:text-foreground-lighter'
-                }`}
-              >
-                {CONTENT_LABEL[c]}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="sm"
+            label="Sim content"
+            value={activeContent}
+            onChange={setContent}
+            items={enabledContents.map((c) => ({
+              key: c,
+              label: CONTENT_LABEL[c],
+            }))}
+          />
 
           {existingTargets.length > 1 && (
-            <div
-              role="group"
-              aria-label="Target count"
-              className="inline-flex rounded-md border border-panel-line bg-walnut p-0.5"
-            >
-              {existingTargets.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  aria-pressed={activeTargets === t}
-                  onClick={() => setTargets(t)}
-                  className={`rounded px-2 py-1 text-xs font-medium uppercase transition-colors ${
-                    activeTargets === t
-                      ? 'bg-panel-raised text-foreground-lighter'
-                      : 'text-foreground hover:text-foreground-lighter'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              size="sm"
+              label="Target count"
+              value={activeTargets}
+              onChange={setTargets}
+              items={existingTargets.map((t) => ({
+                key: t,
+                label: t.toUpperCase(),
+              }))}
+            />
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div
-            role="group"
-            aria-label="Group drops"
-            className="inline-flex rounded-md border border-panel-line bg-walnut p-0.5"
-          >
-            {(
-              [
-                ['boss', 'By boss'],
-                ['slot', 'By slot'],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={groupBy === k}
-                onClick={() => setGroupBy(k)}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                  groupBy === k
-                    ? 'bg-panel-raised text-foreground-lighter'
-                    : 'text-foreground hover:text-foreground-lighter'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="sm"
+            label="Group drops"
+            value={groupBy}
+            onChange={setGroupBy}
+            items={[
+              { key: 'boss', label: 'By boss' },
+              { key: 'slot', label: 'By slot' },
+            ]}
+          />
 
           <label
             htmlFor={sid('spec-filter')}
@@ -666,30 +629,24 @@ const MyWishlistTab = () => {
                     </h3>
                     <div className="flex items-center gap-1.5 text-xs">
                       <span className="text-foreground">Want in:</span>
-                      <div
-                        role="group"
-                        aria-label={`Want in for ${boss.name}`}
-                        className="inline-flex rounded border border-panel-line bg-walnut p-0.5"
-                      >
-                        {WANT_OPTIONS.map((opt) => (
-                          <button
-                            key={String(opt.value)}
-                            type="button"
-                            disabled={!wishlistReady}
-                            aria-pressed={wantVal === opt.value}
-                            onClick={() =>
-                              handleWant(boss.journalId, opt.value)
-                            }
-                            className={`rounded px-2 py-0.5 text-[11px] transition-colors disabled:opacity-50 ${
-                              wantVal === opt.value
-                                ? 'bg-panel-raised font-medium text-brand'
-                                : 'text-foreground hover:text-foreground-lighter'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
+                      <Segmented
+                        size="xs"
+                        label={`Want in for ${boss.name}`}
+                        disabled={!wishlistReady}
+                        value={wantVal ?? 'none'}
+                        onChange={(k) =>
+                          handleWant(
+                            boss.journalId,
+                            k === 'none'
+                              ? null
+                              : (k as Exclude<WantMode, null>),
+                          )
+                        }
+                        items={WANT_OPTIONS.map((opt) => ({
+                          key: opt.value ?? 'none',
+                          label: opt.label,
+                        }))}
+                      />
                     </div>
                   </div>
 

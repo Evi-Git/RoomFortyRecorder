@@ -134,9 +134,9 @@ const BossHealthChart = ({
                     aria-label={label}
                     title={can ? `${label}. Click to watch.` : label}
                     onClick={() => onWatchDeath(death)}
-                    className={`absolute bottom-0 flex -translate-x-1/2 translate-y-1/2 items-center justify-center rounded-full bg-red-400 ring-2 ring-panel enabled:hover:scale-125 enabled:hover:ring-foreground-lighter focus-visible:outline-none focus-visible:ring-brand disabled:cursor-default ${
+                    className={`absolute bottom-0 flex -translate-x-1/2 translate-y-1/2 items-center justify-center rounded-full bg-destructive ring-2 ring-panel enabled:hover:scale-125 enabled:hover:ring-foreground-lighter focus-visible:outline-none focus-visible:ring-brand disabled:cursor-default ${
                       group.length > 1
-                        ? 'h-4 w-4 text-[9px] font-bold text-walnut'
+                        ? 'h-4 w-4 text-[9px] font-bold text-destructive-foreground'
                         : 'h-3 w-3'
                     }`}
                     style={{ left: `${pctX(death.t)}%` }}

@@ -91,15 +91,15 @@ const CHECKS: { key: Check; label: string; help: string }[] = [
   { key: 'vantus', label: 'Vantus', help: 'The boss’s vantus rune' },
 ];
 
-const GOOD = '#5CC48A';
-const WARN = '#E3B341';
-const BAD = '#E5735F';
+const GOOD = 'hsl(var(--success))';
+const WARN = 'hsl(var(--warning))';
+const BAD = 'hsl(var(--error-foreground))';
 const tone = (pct: number) =>
   pct >= 95
-    ? { fg: GOOD, bg: 'rgba(92,196,138,0.13)', mark: '✓' }
+    ? { fg: GOOD, bg: 'hsl(var(--success) / 0.12)', mark: '✓' }
     : pct >= 75
-      ? { fg: WARN, bg: 'rgba(227,179,65,0.13)', mark: '~' }
-      : { fg: BAD, bg: 'rgba(229,115,95,0.14)', mark: '!' };
+      ? { fg: WARN, bg: 'hsl(var(--warning) / 0.12)', mark: '~' }
+      : { fg: BAD, bg: 'hsl(var(--error-foreground) / 0.13)', mark: '!' };
 
 // The same three tones as `tone`, as Tailwind tokens (the pull's report card).
 const toneClass = (pct: number) =>

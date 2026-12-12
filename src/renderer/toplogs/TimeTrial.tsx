@@ -7,6 +7,8 @@
  */
 import { local, PREF } from '../prefs';
 import React from 'react';
+import { CHART_COLORS } from '../brand';
+import { Segmented } from '../components/Segmented/Segmented';
 import { SimpleSelect } from '../components/Select/SimpleSelect';
 import { ClipboardCopy, Play, Timer } from 'lucide-react';
 import { Tooltip } from '../components/Tooltip/Tooltip';
@@ -441,53 +443,47 @@ const TimeTrial = ({
             <span className="flex items-center gap-x-1.5">
               <span
                 className="inline-block w-3.5 h-[3px]"
-                style={{ background: '#CCA85C' }}
+                style={{ background: CHART_COLORS.you }}
               />
               You · {you.name}
             </span>
             <span className="flex items-center gap-x-1.5">
               <span
                 className="inline-block w-3.5 h-[3px]"
-                style={{ background: '#8FA3FF' }}
+                style={{ background: CHART_COLORS.them }}
               />
               Them · {track.name}
             </span>
             <span className="flex items-center gap-x-1.5">
-              <span className="inline-block w-2.5 h-2.5 rounded-[3px] border-[1.5px] border-dashed border-[#E57F7F]" />
+              <span
+                className="inline-block w-2.5 h-2.5 rounded-[3px] border-[1.5px] border-dashed"
+                style={{ borderColor: CHART_COLORS.bad }}
+              />
               A cooldown they pressed and you didn&apos;t
             </span>
             <span className="ml-auto flex items-center gap-x-2">
               Line up by
-              <span className="inline-flex rounded border border-card overflow-hidden">
-                {(['start', 'phase'] as LineUp[]).map((v) => {
+              <Segmented
+                size="xs"
+                label="Line up by"
+                value={lineUp === 'phase' && !canLineUp ? 'start' : lineUp}
+                onChange={setLineUp}
+                items={(['start', 'phase'] as LineUp[]).map((v) => {
                   const off = v === 'phase' && !canLineUp;
-                  return (
-                    <button
-                      key={v}
-                      type="button"
-                      disabled={off}
-                      title={
-                        off
-                          ? theirPhases.length < 2
-                            ? 'Warcraft Logs has no phases for this fight.'
-                            : "Couldn't find where their phases started in our log."
-                          : v === 'phase'
-                            ? 'Shift their timeline so each phase starts when ours did.'
-                            : 'Both from the pull.'
-                      }
-                      onClick={() => setLineUp(v)}
-                      className={`px-2.5 py-1 ${
-                        (lineUp === v && !(v === 'phase' && off)) ||
-                        (v === 'start' && lineUp === 'phase' && !canLineUp)
-                          ? 'bg-brand/20 text-foreground-lighter'
-                          : 'hover:bg-card/50'
-                      } disabled:opacity-50 disabled:cursor-not-allowed`}
-                    >
-                      {v === 'start' ? 'Pull start' : 'Each phase'}
-                    </button>
-                  );
+                  return {
+                    key: v,
+                    label: v === 'start' ? 'Pull start' : 'Each phase',
+                    disabled: off,
+                    title: off
+                      ? theirPhases.length < 2
+                        ? 'Warcraft Logs has no phases for this fight.'
+                        : "Couldn't find where their phases started in our log."
+                      : v === 'phase'
+                        ? 'Shift their timeline so each phase starts when ours did.'
+                        : 'Both from the pull.',
+                  };
                 })}
-              </span>
+              />
             </span>
           </div>
           {aligned && (

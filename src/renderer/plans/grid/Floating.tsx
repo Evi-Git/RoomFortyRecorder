@@ -49,7 +49,7 @@ const Floating = ({
       role="dialog"
       aria-label={label}
       className={cn(
-        'fixed z-[60] max-h-[70vh] overflow-y-auto rounded-lg border border-panel-line bg-panel shadow-xl',
+        'glass-overlay ag-pop fixed z-[60] max-h-[70vh] overflow-y-auto rounded-xl border border-panel-line',
         className,
       )}
       style={place}

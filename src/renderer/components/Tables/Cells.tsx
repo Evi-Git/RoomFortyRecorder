@@ -49,11 +49,8 @@ import CloudIcon from '@mui/icons-material/Cloud';
 import MultiTagButton from './MultiTagButton';
 import { BRAND } from 'renderer/brand';
 import BossBar from '../BossBar/BossBar';
+import { StatusPill } from '../StatusPill/StatusPill';
 import { ROW_ICON_SIZE, rowButtonClass } from './rowButton';
-
-/** The shape shared by every result pill (kill, timed, depleted...). */
-const PILL =
-  'inline-flex h-[22px] items-center rounded-full border px-2 text-xs font-semibold whitespace-nowrap';
 
 export const populateResultCell = (
   info: CellContext<typeof stockFeatures, RendererVideo, unknown>,
@@ -64,11 +61,7 @@ export const populateResultCell = (
 
   if (isRaidUtil(video)) {
     if (video.result) {
-      return (
-        <span className={`${PILL} border-green-400/50 text-green-400`}>
-          {resultText}
-        </span>
-      );
+      return <StatusPill tone="success">{resultText}</StatusPill>;
     }
 
     const bossPercent = raidResultToPercent(video);
@@ -96,39 +89,21 @@ export const populateResultCell = (
 
     if (!video.result) {
       // Abandoned.
-      return (
-        <span className={`${PILL} border-panel-line text-foreground`}>
-          {resultText}
-        </span>
-      );
+      return <StatusPill tone="neutral">{resultText}</StatusPill>;
     }
 
     if (video.upgradeLevel !== undefined && video.upgradeLevel < 1) {
       // Finished, but over the time limit.
-      return (
-        <span className={`${PILL} border-warning-border text-warning`}>
-          {resultText}
-        </span>
-      );
+      return <StatusPill tone="warning">{resultText}</StatusPill>;
     }
 
-    return (
-      <span className={`${PILL} border-green-400/50 text-green-400`}>
-        {resultText}
-      </span>
-    );
+    return <StatusPill tone="success">{resultText}</StatusPill>;
   }
 
   return (
-    <span
-      className={
-        video.result
-          ? `${PILL} border-green-400/50 text-green-400`
-          : `${PILL} border-panel-line text-foreground`
-      }
-    >
+    <StatusPill tone={video.result ? 'success' : 'neutral'}>
       {resultText}
-    </span>
+    </StatusPill>
   );
 };
 
@@ -549,7 +524,7 @@ export const populatePlayerCell = (
         />
 
         <div
-          className="font-sans font-semibold text-sm text-shadow-instance mx-1 truncate min-w-0"
+          className="font-sans font-semibold text-sm mx-1 truncate min-w-0"
           style={{ color: playerClassColor }}
         >
           {playerName}

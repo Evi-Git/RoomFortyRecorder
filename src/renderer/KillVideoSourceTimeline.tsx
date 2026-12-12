@@ -440,7 +440,7 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
           className="flex w-full h-20 overflow-hidden"
         >
           {showDropIndicator && overIdx === 0 && (
-            <div className="flex-shrink-0 w-1 h-full bg-white rounded-full" />
+            <div className="flex-shrink-0 w-1 h-full bg-brand rounded-full" />
           )}
           {segments.map((seg, idx) => {
             const widthPercent = ((seg.stop - seg.start) / videoDuration) * 100;
@@ -449,7 +449,7 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
             const playerClass = getPlayerClass(seg.video);
             const bgColor =
               playerClass === 'UNKNOWN'
-                ? 'gray'
+                ? 'hsl(var(--panel-raised))'
                 : getWoWClassColor(playerClass);
 
             return (
@@ -493,11 +493,17 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
                     ))}
                   </div>
 
-                  <div className="text-black rounded-sm flex flex-col items-center pointer-events-none px-2 pt-2 overflow-hidden">
+                  <div
+                    className={`${
+                      playerClass === 'UNKNOWN'
+                        ? 'text-foreground-lighter'
+                        : 'text-primary-foreground'
+                    } rounded-sm flex flex-col items-center pointer-events-none px-2 pt-2 overflow-hidden`}
+                  >
                     <span className="text-[12px] font-bold truncate max-w-full">
                       {getPlayerName(seg.video) || seg.video.videoName}
                     </span>
-                    <span className="text-[10px]">
+                    <span className="text-[10px] num">
                       {secToMmSs(seg.stop - seg.start)}
                     </span>
                   </div>
@@ -508,7 +514,7 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
                     className={[
                       'flex-shrink-0 w-3 h-full z-10 flex flex-col items-center justify-center gap-[3px] cursor-col-resize transition-colors rounded-md',
                       showDropIndicator && overIdx === idx + 1
-                        ? 'bg-white/40'
+                        ? 'bg-brand/35'
                         : '',
                     ].join(' ')}
                     onMouseDown={(e) => handleEdgeMouseDown(e, idx, 'right')}
@@ -525,8 +531,8 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
                         className={[
                           'w-[3px] h-[3px] rounded-full',
                           showDropIndicator && overIdx === idx + 1
-                            ? 'bg-white'
-                            : 'bg-white/30',
+                            ? 'bg-brand'
+                            : 'bg-foreground/45',
                         ].join(' ')}
                       />
                     ))}
@@ -536,13 +542,13 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
             );
           })}
           {showDropIndicator && overIdx === segments.length && (
-            <div className="flex-shrink-0 w-1 h-full bg-white rounded-full" />
+            <div className="flex-shrink-0 w-1 h-full bg-brand rounded-full" />
           )}
         </div>
 
         {/* Playhead */}
         <div
-          className="absolute top-0 w-0.5 bg-white z-20 cursor-ew-resize"
+          className="absolute top-0 w-0.5 bg-foreground-lighter z-20 cursor-ew-resize"
           style={{
             left: `${playheadPct}%`,
             height: '100%',
@@ -550,8 +556,8 @@ const KillVideoSourceTimeline = (props: SourceTimelineProps) => {
           }}
           onMouseDown={handlePlayheadMouseDown}
         >
-          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[5px] border-l-transparent border-r-[5px] border-r-transparent border-t-[6px] border-t-white" />
-          <span className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-full text-[9px] text-white/90 px-1 whitespace-nowrap pointer-events-none">
+          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[5px] border-l-transparent border-r-[5px] border-r-transparent border-t-[6px] border-t-foreground-lighter" />
+          <span className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-full text-[9px] num text-foreground-lighter px-1 whitespace-nowrap pointer-events-none">
             {secToMmSs(playheadTime)}
           </span>
         </div>

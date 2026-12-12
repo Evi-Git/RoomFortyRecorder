@@ -385,7 +385,7 @@ const AbilityName = (props: Props) => {
             anchor.current?.focus();
             returning.current = false;
           }}
-          className="fixed z-50 rounded-lg border border-card bg-background p-3 shadow-2xl flex flex-col gap-y-2.5 text-sm focus:outline-none"
+          className="glass-overlay ag-pop fixed z-50 rounded-2xl border border-panel-line p-3 flex flex-col gap-y-2.5 text-sm focus:outline-none"
           style={{
             left: pos.left,
             top: pos.top,
@@ -396,7 +396,7 @@ const AbilityName = (props: Props) => {
           <div className="flex items-center gap-x-3">
             <GameIcon
               icon={data?.icon}
-              className="w-10 h-10 rounded border border-brand/60 shrink-0"
+              className="w-10 h-10 rounded-lg border border-brand/60 shrink-0"
             />
             <div className="flex flex-col min-w-0">
               <span className="font-semibold text-foreground-lighter truncate">
@@ -417,7 +417,7 @@ const AbilityName = (props: Props) => {
               aria-label="Copy spell ID"
               title="Copy spell ID"
               onClick={copyId}
-              className="ml-auto w-8 h-8 rounded border border-card flex items-center justify-center hover:text-foreground-lighter"
+              className="ml-auto w-8 h-8 rounded-lg border border-panel-line flex items-center justify-center transition-colors hover:bg-panel-raised hover:text-foreground-lighter"
             >
               {copied ? <Check size={14} /> : <Copy size={14} />}
             </button>
@@ -428,7 +428,7 @@ const AbilityName = (props: Props) => {
               {data.tags.map((tag) => (
                 <span
                   key={tag}
-                  className="text-[11px] px-1.5 py-0.5 rounded bg-card text-foreground-lighter"
+                  className="text-[11px] px-2 py-0.5 rounded-full border border-panel-line bg-panel-raised text-foreground-lighter"
                 >
                   {tagLabel(tag)}
                 </span>
@@ -440,7 +440,7 @@ const AbilityName = (props: Props) => {
             <p className="text-xs text-foreground">Loading…</p>
           )}
           {data?.text && (
-            <p className="m-0 text-[13px] leading-relaxed text-foreground-lighter/90 whitespace-pre-line max-h-48 overflow-y-auto">
+            <p className="m-0 text-[13px] leading-relaxed text-foreground-lighter whitespace-pre-line max-h-48 overflow-y-auto">
               {data.text}
             </p>
           )}
@@ -451,9 +451,9 @@ const AbilityName = (props: Props) => {
           )}
 
           {data?.stats && (
-            <div className="grid grid-cols-3 gap-2 rounded-md bg-background-higher p-2">
+            <div className="grid grid-cols-3 gap-2 rounded-xl border border-panel-line bg-panel-deep p-2.5">
               <div className="flex flex-col">
-                <span className="text-base font-semibold text-foreground-lighter">
+                <span className="text-base font-semibold num text-foreground-lighter">
                   {data.stats.wipes}
                 </span>
                 <span className="text-[11px] text-foreground">
@@ -461,7 +461,7 @@ const AbilityName = (props: Props) => {
                 </span>
               </div>
               <div className="flex flex-col">
-                <span className="text-base font-semibold text-foreground-lighter">
+                <span className="text-base font-semibold num text-foreground-lighter">
                   {data.stats.deaths}
                 </span>
                 <span className="text-[11px] text-foreground">
@@ -469,7 +469,7 @@ const AbilityName = (props: Props) => {
                 </span>
               </div>
               <div className="flex flex-col">
-                <span className="text-base font-semibold text-foreground-lighter">
+                <span className="text-base font-semibold num text-foreground-lighter">
                   {data.stats.earlyDeaths}
                 </span>
                 <span className="text-[11px] text-foreground">
@@ -485,7 +485,7 @@ const AbilityName = (props: Props) => {
                     .join(', ')}
                 </span>
               )}
-              <span className="col-span-3 text-[11px] text-foreground/70">
+              <span className="col-span-3 text-[11px] text-foreground">
                 All your pulls on this boss
                 {difficultyId
                   ? ` on ${DIFFICULTY[difficultyId] ?? 'this difficulty'}`

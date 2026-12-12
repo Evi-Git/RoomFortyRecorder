@@ -215,11 +215,11 @@ export default function ViewpointSelection(props: IProps) {
             />
           )}
           {multiPlayerMode && idx > 0 && (
-            <div className="absolute flex items-center justify-center top-[2px] right-[2px] text-black font-bold text-[10px] h-[15px] w-[15px]">
+            <div className="absolute flex items-center justify-center top-[2px] right-[2px] text-primary-foreground font-bold text-[10px] h-[15px] w-[15px]">
               {idx}
             </div>
           )}
-          <span className="font-sans text-black font-bold text-[10px] truncate">
+          <span className="font-sans text-primary-foreground font-bold text-[10px] truncate">
             {name}
           </span>
         </Box>

@@ -19,6 +19,7 @@ import {
   SettingsSection,
   useScopedIds,
 } from '../../components/SettingsCard/SettingsCard';
+import { StatusPill } from '../../components/StatusPill/StatusPill';
 import { cn } from '../../components/utils';
 import { shortNight } from '../../clock';
 import ConfirmDialog from '../../roster/team/ConfirmDialog';
@@ -71,16 +72,9 @@ const Pill = ({
   children: React.ReactNode;
   tone?: 'plain' | 'brand' | 'error';
 }) => (
-  <span
-    className={cn(
-      'whitespace-nowrap rounded-full border px-1.5 py-px text-[11px] leading-4',
-      tone === 'plain' && 'border-panel-line text-foreground',
-      tone === 'brand' && 'border-brand text-brand',
-      tone === 'error' && 'border-error-border text-error-text',
-    )}
-  >
+  <StatusPill size="xs" tone={tone === 'plain' ? 'neutral' : tone}>
     {children}
-  </span>
+  </StatusPill>
 );
 
 const ScheduleRow = ({

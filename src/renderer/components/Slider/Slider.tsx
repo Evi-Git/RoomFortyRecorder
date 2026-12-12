@@ -19,7 +19,7 @@ const Slider = React.forwardRef<
     value={value}
     {...props}
   >
-    <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-card">
+    <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-panel-line">
       <SliderPrimitive.Range className="absolute h-full bg-primary" />
     </SliderPrimitive.Track>
     {withTooltip ? (
@@ -31,8 +31,8 @@ const Slider = React.forwardRef<
       >
         <SliderPrimitive.Thumb
           className={cn(
-            'block h-4 w-4 rounded-full bg-white transition-colors',
-            'focus-visible:outline-none hover:bg-primary hover:cursor-pointer',
+            'block h-4 w-4 rounded-full border-2 border-primary bg-panel shadow-control transition-colors',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 hover:bg-primary hover:cursor-pointer',
             'disabled:pointer-events-none disabled:opacity-50',
           )}
         />
@@ -40,8 +40,8 @@ const Slider = React.forwardRef<
     ) : (
       <SliderPrimitive.Thumb
         className={cn(
-          'block h-4 w-4 rounded-full bg-white transition-colors',
-          'focus-visible:outline-none hover:bg-primary hover:cursor-pointer',
+          'block h-4 w-4 rounded-full border-2 border-primary bg-panel shadow-control transition-colors',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 hover:bg-primary hover:cursor-pointer',
           'disabled:pointer-events-none disabled:opacity-50',
         )}
       />

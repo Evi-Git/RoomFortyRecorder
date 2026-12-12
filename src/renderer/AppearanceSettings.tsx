@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react';
 import { cn } from './components/utils';
+import { Segmented } from './components/Segmented/Segmented';
 import {
   SettingRow,
   SettingsSection,
@@ -20,7 +21,7 @@ import {
 /**
  * [RoomFortyRecorder] Settings > Application > Appearance (Atmospheric
  * Glass v2.0): colorway, glass strength and motion, saved on this PC.
- * Native radio buttons, so arrow keys and screen readers work as usual.
+ * Radio groups keep arrow keys and screen readers working as usual.
  */
 
 const GLASS_LABEL: Record<GlassMode, { label: string; help: string }> = {
@@ -38,48 +39,6 @@ const MOTION_LABEL: Record<MotionPref, { label: string; help: string }> = {
 const radioClass = 'peer sr-only';
 const focusRing =
   'peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-panel';
-
-function Choice<T extends string>({
-  name,
-  options,
-  value,
-  labels,
-  onPick,
-}: {
-  name: string;
-  options: readonly T[];
-  value: T;
-  labels: Record<T, { label: string; help: string }>;
-  onPick: (v: T) => void;
-}) {
-  return (
-    <div className="flex rounded-lg border border-panel-line bg-walnut p-0.5">
-      {options.map((o) => (
-        <label key={o} title={labels[o].help} className="relative">
-          <input
-            type="radio"
-            name={name}
-            value={o}
-            checked={value === o}
-            onChange={() => onPick(o)}
-            className={radioClass}
-          />
-          <span
-            className={cn(
-              'block cursor-pointer rounded-md px-3 py-1.5 text-sm transition-colors',
-              focusRing,
-              value === o
-                ? 'bg-brand text-primary-foreground'
-                : 'text-foreground hover:text-foreground-lighter',
-            )}
-          >
-            {labels[o].label}
-          </span>
-        </label>
-      ))}
-    </div>
-  );
-}
 
 export default function AppearanceSettings() {
   const sid = useScopedIds();
@@ -114,7 +73,7 @@ export default function AppearanceSettings() {
                 <span
                   data-colorway={id}
                   className={cn(
-                    'flex cursor-pointer flex-col overflow-hidden rounded-lg border-2 transition-colors',
+                    'flex cursor-pointer flex-col overflow-hidden rounded-xl border-2 transition-colors',
                     focusRing,
                     on
                       ? 'border-brand'
@@ -166,15 +125,17 @@ export default function AppearanceSettings() {
         labelId={sid('glass')}
         help={GLASS_LABEL[glass].help}
       >
-        <div role="radiogroup" aria-labelledby={sid('glass')}>
-          <Choice
-            name={sid('glass-radio')}
-            options={GLASS_MODES}
-            value={glass}
-            labels={GLASS_LABEL}
-            onPick={setGlass}
-          />
-        </div>
+        <Segmented
+          role="radiogroup"
+          ariaLabelledBy={sid('glass')}
+          value={glass}
+          onChange={setGlass}
+          items={GLASS_MODES.map((g) => ({
+            key: g,
+            label: GLASS_LABEL[g].label,
+            title: GLASS_LABEL[g].help,
+          }))}
+        />
       </SettingRow>
 
       <SettingRow
@@ -186,15 +147,17 @@ export default function AppearanceSettings() {
             : MOTION_LABEL[motion].help
         }
       >
-        <div role="radiogroup" aria-labelledby={sid('motion')}>
-          <Choice
-            name={sid('motion-radio')}
-            options={MOTION_PREFS}
-            value={motion}
-            labels={MOTION_LABEL}
-            onPick={setMotion}
-          />
-        </div>
+        <Segmented
+          role="radiogroup"
+          ariaLabelledBy={sid('motion')}
+          value={motion}
+          onChange={setMotion}
+          items={MOTION_PREFS.map((m) => ({
+            key: m,
+            label: MOTION_LABEL[m].label,
+            title: MOTION_LABEL[m].help,
+          }))}
+        />
       </SettingRow>
     </SettingsSection>
   );

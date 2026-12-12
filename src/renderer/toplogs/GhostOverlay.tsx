@@ -7,14 +7,15 @@
 import React from 'react';
 import { compact, formatDuration } from '../format';
 import { X } from 'lucide-react';
+import { CHART_COLORS } from '../brand';
 import SpellIcon from '../logs/SpellIcon';
 import { comingUp, Ghost, ghostAt, hideGhost } from './ghost';
 import { castsFor, gapSoFar, perSecond } from './timeline';
 
-const YOU = '#CCA85C';
-const THEM = '#8FA3FF';
-const GOOD = '#5FBF7F';
-const BAD = '#E57F7F';
+const YOU = CHART_COLORS.you;
+const THEM = CHART_COLORS.them;
+const GOOD = CHART_COLORS.good;
+const BAD = CHART_COLORS.bad;
 
 /** The card over the video. */
 export const GhostCard = ({ ghost, t }: { ghost: Ghost; t: number }) => {
@@ -22,7 +23,7 @@ export const GhostCard = ({ ghost, t }: { ghost: Ghost; t: number }) => {
   const next = comingUp(ghost, t);
   const behind = at.gap < 0;
   return (
-    <div className="absolute top-3 right-3 z-[2] w-[290px] flex flex-col gap-y-2 rounded-lg border border-card bg-walnut/90 px-3.5 py-3 text-xs pointer-events-auto">
+    <div className="glass-hud glass-hud-float ag-float-in absolute top-3 right-3 z-[2] w-[290px] flex flex-col gap-y-2 rounded-xl border border-panel-line px-3.5 py-3 text-xs pointer-events-auto">
       <div className="flex items-center gap-x-2 text-foreground">
         <span className="w-2 h-2 rounded-full" style={{ background: THEM }} />
         <span className="truncate">
@@ -33,7 +34,7 @@ export const GhostCard = ({ ghost, t }: { ghost: Ghost; t: number }) => {
           aria-label="Hide the ghost"
           title="Hide the ghost (turn it back on under the video)"
           onClick={() => hideGhost(ghost, true)}
-          className="ml-auto p-1 rounded hover:bg-card/60"
+          className="ml-auto p-1 rounded hover:bg-panel-raised"
         >
           <X size={14} />
         </button>
@@ -65,7 +66,9 @@ export const GhostCard = ({ ghost, t }: { ghost: Ghost; t: number }) => {
             return (
               <div key={c.cd.key} className="flex items-center gap-x-2">
                 <SpellIcon spellId={c.cd.spellId} name={c.cd.name} />
-                <span className="truncate">{c.cd.name}</span>
+                <span className="truncate text-foreground-lighter">
+                  {c.cd.name}
+                </span>
                 <span className="ml-auto whitespace-nowrap">
                   <span style={{ color: THEM }}>
                     {`them in ${Math.ceil(c.them)} s`}
@@ -111,7 +114,7 @@ export const GhostLanes = ({
   const lanes = ghost.cooldowns.slice(0, 6);
 
   return (
-    <div className="shrink-0 border-t border-card bg-background-dark-gradient-to px-2 py-1.5 text-xs">
+    <div className="shrink-0 border-t border-panel-line bg-panel px-2 py-1.5 text-xs">
       <div className="flex items-center gap-x-4 mb-1 text-[11px] text-foreground">
         <span className="font-semibold text-foreground-lighter">Ghost</span>
         <span className="flex items-center gap-x-1.5">
@@ -126,7 +129,7 @@ export const GhostLanes = ({
         <button
           type="button"
           onClick={() => hideGhost(ghost, !ghost.hidden)}
-          className="ml-auto px-2 py-0.5 rounded border border-card hover:bg-card/50"
+          className="ml-auto px-2 py-0.5 rounded-md border border-panel-line transition-colors hover:bg-panel-raised"
         >
           {ghost.hidden ? 'Show the ghost' : 'Hide the ghost'}
         </button>
@@ -140,11 +143,14 @@ export const GhostLanes = ({
                 {ghost.phases.map((p, i) => (
                   <span
                     key={`${p.name}${p.from}`}
-                    className="absolute top-0 h-3.5 rounded-sm px-1 text-[9px] leading-[14px] font-bold text-walnut truncate box-border"
+                    className="absolute top-0 h-3.5 rounded-sm px-1 text-[9px] leading-[14px] font-bold text-primary-foreground truncate box-border"
                     style={{
                       left: pct(p.from),
                       width: `calc(${((p.to - p.from) / max) * 100}% - 2px)`,
-                      background: i % 2 ? '#A88A4C' : YOU,
+                      background:
+                        i % 2
+                          ? 'color-mix(in srgb, hsl(var(--brand)) 80%, hsl(var(--panel)))'
+                          : YOU,
                     }}
                     title={`${p.name}: ${formatDuration(p.from)}–${formatDuration(p.to)}`}
                   >
@@ -152,7 +158,7 @@ export const GhostLanes = ({
                   </span>
                 ))}
                 <span
-                  className="absolute -top-0.5 -bottom-0.5 w-px bg-white/70 pointer-events-none"
+                  className="absolute -top-0.5 -bottom-0.5 w-px bg-foreground-lighter/75 pointer-events-none"
                   style={{ left: pct(t) }}
                 />
               </div>
@@ -164,7 +170,7 @@ export const GhostLanes = ({
                 <SpellIcon spellId={cd.spellId} name={cd.name} />
                 <span className="truncate">{cd.name}</span>
               </span>
-              <div className="relative h-[22px] rounded bg-panel">
+              <div className="relative h-[22px] rounded bg-panel-deep">
                 {castsFor(themSide, cd).map((c) => (
                   <button
                     key={`t${c}`}
@@ -188,14 +194,14 @@ export const GhostLanes = ({
                   />
                 ))}
                 <span
-                  className="absolute inset-y-0 w-px bg-white/70 pointer-events-none"
+                  className="absolute inset-y-0 w-px bg-foreground-lighter/75 pointer-events-none"
                   style={{ left: pct(t) }}
                 />
               </div>
             </React.Fragment>
           ))}
           <span className={label}>Gap (you − them)</span>
-          <div className="relative h-7 rounded bg-panel overflow-hidden">
+          <div className="relative h-7 rounded bg-panel-deep overflow-hidden">
             <svg
               viewBox={`0 0 ${W} ${H}`}
               preserveAspectRatio="none"
@@ -224,7 +230,7 @@ export const GhostLanes = ({
               />
             </svg>
             <span
-              className="absolute inset-y-0 w-px bg-white/70 pointer-events-none"
+              className="absolute inset-y-0 w-px bg-foreground-lighter/75 pointer-events-none"
               style={{ left: pct(t) }}
             />
           </div>

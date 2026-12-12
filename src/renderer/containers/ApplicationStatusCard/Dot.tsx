@@ -10,10 +10,11 @@ import type { Tone } from 'renderer/sidebarStatus';
  */
 const TONES: Record<Tone, string> = {
   rec: 'ag-dot-rec',
-  good: 'ag-dot-ready shadow-[0_0_0_3px_rgba(45,216,127,0.18)]',
-  brass: 'bg-brand shadow-[0_0_0_3px_rgba(204,168,92,0.2)]',
-  bad: 'bg-error-text shadow-[0_0_0_3px_rgba(240,98,98,0.2)]',
-  warn: 'bg-yellow-400 shadow-[0_0_0_3px_rgba(250,204,21,0.18)]',
+  good: 'ag-dot-ready shadow-[0_0_0_3px_color-mix(in_srgb,var(--status-ready)_22%,transparent)]',
+  brass:
+    'bg-brand shadow-[0_0_0_3px_color-mix(in_srgb,hsl(var(--brand))_22%,transparent)]',
+  bad: 'bg-error-text shadow-[0_0_0_3px_color-mix(in_srgb,hsl(var(--error-foreground))_22%,transparent)]',
+  warn: 'bg-warning shadow-[0_0_0_3px_color-mix(in_srgb,hsl(var(--warning))_22%,transparent)]',
   quiet: 'bg-foreground',
 };
 
@@ -22,7 +23,7 @@ export const TONE_TEXT: Record<Tone, string> = {
   good: 'text-foreground-lighter',
   brass: 'text-foreground-lighter',
   bad: 'text-error-text',
-  warn: 'text-yellow-400',
+  warn: 'text-warning',
   quiet: 'text-foreground',
 };
 
