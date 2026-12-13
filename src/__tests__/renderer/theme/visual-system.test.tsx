@@ -110,6 +110,44 @@ describe('Wave 7.4 visual system, primitives, glass pickers & Brass/Walnut purge
     fireEvent.keyDown(radios[0], { key: 'ArrowRight' });
     expect(onChange).toHaveBeenCalledWith('allow');
 
+    // #275 C1: radiogroup keeps a tab stop on first enabled item if value is
+    // missing or points to an individually disabled option.
+    rerender(
+      <Segmented
+        role="radiogroup"
+        label="Region"
+        value="oce"
+        onChange={onChange}
+        items={[
+          { key: 'us', label: 'US', disabled: true },
+          { key: 'eu', label: 'EU' },
+          { key: 'kr', label: 'KR' },
+        ]}
+      />,
+    );
+    const missingRadios = getAllByRole('radio');
+    expect(missingRadios[0].tabIndex).toBe(-1);
+    expect(missingRadios[1].tabIndex).toBe(0);
+    expect(missingRadios[2].tabIndex).toBe(-1);
+
+    rerender(
+      <Segmented
+        role="radiogroup"
+        label="Region"
+        value="us"
+        onChange={onChange}
+        items={[
+          { key: 'us', label: 'US', disabled: true },
+          { key: 'eu', label: 'EU' },
+          { key: 'kr', label: 'KR' },
+        ]}
+      />,
+    );
+    const disabledActiveRadios = getAllByRole('radio');
+    expect(disabledActiveRadios[0].tabIndex).toBe(-1);
+    expect(disabledActiveRadios[1].tabIndex).toBe(0);
+    expect(disabledActiveRadios[2].tabIndex).toBe(-1);
+
     // Nullable value leaves every option inactive (used by custom timeline zoom).
     rerender(
       <Segmented
@@ -219,5 +257,75 @@ describe('Wave 7.4 visual system, primitives, glass pickers & Brass/Walnut purge
         .map((line) => `${path.relative(rendererDir, f)}: ${line.trim()}`),
     );
     expect(badPanelLine).toEqual([]);
+  });
+
+  it('Wave 7.5A raid-loop pages use Layer 3 .surface-card/.surface-panel, VOD glass HUD classes, and semantic colors', () => {
+    const css = read('theme/theme.css');
+    const panelMatch = css.match(/\.surface-panel\s*\{[^}]*\}/);
+    expect(panelMatch).not.toBeNull();
+    expect(panelMatch![0]).not.toMatch(/backdrop-filter|blur\(/);
+
+    // VOD player wires spec §3 .vod-hud-bottom & .vod-hud-chip and drops hardcoded white icons.
+    const player = read('VideoPlayer.tsx');
+    expect(player).toContain('vod-hud-bottom');
+    expect(player).toContain('vod-hud-chip');
+    expect(player).not.toMatch(/color="white"|color:\s*'white'/);
+    expect(read('CategoryPage.tsx')).toContain('vod-hud-chip');
+
+    // Mode-based class ink (#275 C4) decouples KillVideoSourceTimeline from accentInk.
+    expect(read('KillVideoSourceTimeline.tsx')).toContain('text-class-ink');
+
+    // Raid-loop pages use semantic tokens (no raw Tailwind green/yellow) and opaque Layer 3 cards.
+    const raidLoopFiles = [
+      ...walk(path.join(rendererDir, 'home'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'dashboard'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'pulldesk'), ['.tsx', '.ts']),
+      ...walk(path.join(rendererDir, 'logs'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'toplogs'), ['.tsx']),
+      path.join(rendererDir, 'CategoryPage.tsx'),
+      path.join(rendererDir, 'VideoPlayer.tsx'),
+      path.join(rendererDir, 'VideoChat.tsx'),
+    ];
+    const rawPaletteOffenders = raidLoopFiles
+      .filter((f) =>
+        /(?:text|bg|border)-(?:yellow|green|orange|purple|sky)-[0-9]+/.test(
+          fs.readFileSync(f, 'utf8'),
+        ),
+      )
+      .map((f) => path.relative(rendererDir, f));
+    expect(rawPaletteOffenders).toEqual([]);
+
+    const translucentCardOffenders = raidLoopFiles
+      .filter((f) =>
+        /bg-background\/(?:40|60)/.test(fs.readFileSync(f, 'utf8')),
+      )
+      .map((f) => path.relative(rendererDir, f));
+    expect(translucentCardOffenders).toEqual([]);
+
+    // Unlayered theme.css classes set box-shadow after @tailwind utilities,
+    // so pairing them with ring-* or shadow-* utilities silently loses (#276 C1/C2).
+    const boxShadowClass =
+      /\b(?:surface-card|surface-panel|glass-chrome|glass-hud|vod-hud-chip|vod-hud-bottom|glass-overlay)\b/;
+    const shadowOrRingUtil =
+      /(?:^|[\s"'`(])(?:[a-z-]+:)*(?:ring|shadow)(?:-[\w/[\]-]+)?\b/;
+    const classNameAttr =
+      /className=(?:"([^"]*)"|\{`([^`]*)`\}|\{"([^"]*)"\}|\{cn\(([\s\S]*?)\)\})/g;
+    const shadowCollisionOffenders = walk(rendererDir, ['.ts', '.tsx']).flatMap(
+      (f) => {
+        const src = fs.readFileSync(f, 'utf8');
+        const hits: string[] = [];
+        let m: RegExpExecArray | null;
+        classNameAttr.lastIndex = 0;
+        while ((m = classNameAttr.exec(src)) !== null) {
+          const val = m[1] || m[2] || m[3] || m[4] || '';
+          if (boxShadowClass.test(val) && shadowOrRingUtil.test(val)) {
+            const line = src.slice(0, m.index).split('\n').length;
+            hits.push(`${path.relative(rendererDir, f)}:${line}`);
+          }
+        }
+        return hits;
+      },
+    );
+    expect(shadowCollisionOffenders).toEqual([]);
   });
 });

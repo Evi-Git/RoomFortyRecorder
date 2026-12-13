@@ -195,9 +195,9 @@ const GearList = ({ gear }: { gear: GearItem[] }) => {
               </td>
               <td className={`${td} text-xs`}>
                 {g.enchants.length ? (
-                  <span className="text-green-400">Enchanted</span>
+                  <span className="text-success">Enchanted</span>
                 ) : needsEnchant ? (
-                  <span className="text-yellow-400">No enchant</span>
+                  <span className="text-warning">No enchant</span>
                 ) : (
                   ''
                 )}
@@ -240,8 +240,8 @@ const GearWidget = ({ ctx }: { ctx: Ctx }) => {
   if (!rows.length) return null;
   const avg = rows.reduce((n, r) => n + r.ilvl, 0) / rows.length;
   return (
-    <section className="rounded-md border border-card bg-background/40 overflow-hidden">
-      <h4 className="m-0 px-3 py-2 text-sm font-semibold text-foreground-lighter bg-card/40">
+    <section className="surface-card overflow-hidden">
+      <h4 className="m-0 border-b border-panel-line bg-panel-raised px-3.5 py-2.5 text-sm font-semibold text-foreground-lighter">
         Item level · raid average {avg.toFixed(1)}
       </h4>
       <div className="p-2 overflow-x-auto">
@@ -258,7 +258,7 @@ const GearWidget = ({ ctx }: { ctx: Ctx }) => {
             {rows.map((r) => (
               <React.Fragment key={r.guid}>
                 <tr
-                  className={`cursor-pointer hover:bg-card/30 border-b border-card/40 ${FOCUS_RING_INSET}`}
+                  className={`cursor-pointer hover:bg-panel-raised border-b border-panel-line/60 ${FOCUS_RING_INSET}`}
                   onClick={() => setOpen(open === r.guid ? null : r.guid)}
                   {...focusableProps(() =>
                     setOpen(open === r.guid ? null : r.guid),
@@ -285,7 +285,7 @@ const GearWidget = ({ ctx }: { ctx: Ctx }) => {
                     {r.ilvl.toFixed(1)}
                   </td>
                   <td
-                    className={`${td} text-right ${r.missing ? 'text-yellow-400' : 'text-foreground'}`}
+                    className={`${td} text-right ${r.missing ? 'text-warning' : 'text-foreground'}`}
                   >
                     {r.missing || '–'}
                   </td>

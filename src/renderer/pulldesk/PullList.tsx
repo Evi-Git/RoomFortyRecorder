@@ -205,9 +205,9 @@ const PullList = (props: PullListProps) => {
                       </span>
                     )}
                     <span
-                      className={`ml-auto shrink-0 text-sm font-semibold tabular-nums ${
+                      className={`ml-auto shrink-0 font-mono text-sm font-semibold num ${
                         kill
-                          ? 'text-green-400'
+                          ? 'text-success'
                           : failed
                             ? 'text-error-text'
                             : 'text-foreground-lighter'

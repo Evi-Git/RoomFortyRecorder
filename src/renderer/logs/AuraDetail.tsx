@@ -265,7 +265,7 @@ const AuraDetail = ({
             : ''}
         </span>
       </div>
-      <div className="rounded-md border border-card bg-background/40 p-3">
+      <div className="surface-card p-4">
         <TimeChart
           duration={ctx.total}
           series={series}
@@ -295,7 +295,7 @@ const AuraDetail = ({
           <span>Drag to zoom in; the lanes below follow the chart.</span>
         </div>
       </div>
-      <section className="rounded-md border border-card bg-background/40 overflow-hidden">
+      <section className="surface-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm table-fixed">
             <colgroup>

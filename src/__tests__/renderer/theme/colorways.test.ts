@@ -59,18 +59,24 @@ describe('colorways', () => {
     '%s: class, mechanic, category, and chart colours read on all surfaces and with accentInk',
     (_id, r) => {
       const t = r as ReturnType<typeof resolveColorway>;
-      const checkPalette = (label: string, palette: Record<string, string>) => {
+      const checkPalette = (
+        label: string,
+        palette: Record<string, string>,
+        extraBgs: string[] = [],
+      ) => {
         Object.entries(palette)
           .filter(([k]) => k !== 'UNKNOWN')
           .forEach(([name, hex]) => {
-            [t.canvas, t.surface, t.surface2, t.accentInk].forEach((bg) => {
-              const ratio = contrast(hex, bg);
-              if (ratio < 4.5)
-                throw new Error(`${label}.${name} ${hex} on ${bg}: ${ratio}`);
-            });
+            [t.canvas, t.surface, t.surface2, t.accentInk, ...extraBgs].forEach(
+              (bg) => {
+                const ratio = contrast(hex, bg);
+                if (ratio < 4.5)
+                  throw new Error(`${label}.${name} ${hex} on ${bg}: ${ratio}`);
+              },
+            );
           });
       };
-      checkPalette('CLASS', CLASS_COLORS[t.mode]);
+      checkPalette('CLASS', CLASS_COLORS[t.mode], [t.classInk]);
       checkPalette('MECH', MECH_PALETTE[t.mode]);
       checkPalette('CAT', CAT_PALETTE[t.mode]);
       checkPalette('CHART', CHART_PALETTE[t.mode]);

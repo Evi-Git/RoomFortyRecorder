@@ -20,10 +20,10 @@ export const DIFFICULTY_NAME: Record<number, string> = {
 };
 export const DIFFICULTY_ORDER = ['Mythic', 'Heroic', 'Normal', 'LFR'];
 export const DIFFICULTY_BADGE: Record<string, string> = {
-  Mythic: 'text-orange-300 border-orange-300/40',
-  Heroic: 'text-purple-300 border-purple-300/40',
-  Normal: 'text-green-300 border-green-300/40',
-  LFR: 'text-sky-300 border-sky-300/40',
+  Mythic: 'text-mech-raid border-mech-raid/40 bg-mech-raid/10',
+  Heroic: 'text-mech-debuff border-mech-debuff/40 bg-mech-debuff/10',
+  Normal: 'text-success border-success-border/40 bg-success/10',
+  LFR: 'text-blue-accent border-blue-accent-border/40 bg-blue-accent/10',
 };
 export const difficultyOf = (id: number) =>
   DIFFICULTY_NAME[id] ?? `Difficulty ${id}`;
@@ -67,8 +67,7 @@ export const WATCH_LINK =
 
 // Report sections share one card: a summary row, a row of muted column
 // labels, then rows of 40 px (the Deaths list's look).
-export const SECTION_CARD =
-  'overflow-hidden rounded-2xl border border-border-subtle bg-panel text-sm shadow-card';
+export const SECTION_CARD = 'surface-card overflow-hidden text-sm';
 
 // A row of a section card (the whole row is the expand button).
 export const SECTION_ROW =

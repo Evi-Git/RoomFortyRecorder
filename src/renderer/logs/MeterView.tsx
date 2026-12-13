@@ -69,8 +69,7 @@ const th =
   'sticky top-0 z-10 h-9 bg-panel px-2 text-[13px] font-normal whitespace-nowrap';
 const td = 'px-2 py-1 tabular-nums whitespace-nowrap';
 /** The scroll container of a table: its header row stays in view. */
-const TABLE_BOX =
-  'overflow-auto max-h-[70vh] rounded-lg border border-panel-line bg-panel';
+const TABLE_BOX = 'surface-card overflow-auto max-h-[70vh]';
 /** The Total row stays in view at the bottom of a scrolled table. */
 const tdFoot = `${td} sticky bottom-0 z-10 border-t border-panel-line bg-panel`;
 const TITLE: Record<MeterKind, string> = {
@@ -453,7 +452,7 @@ const Drill = ({
           ))}
         </span>
       </div>
-      <div className="rounded-lg border border-panel-line bg-panel px-[18px] py-4">
+      <div className="surface-card px-[18px] py-4">
         <ChartHead
           meter={meter}
           info={chartInfo ? `${row.name} · ${chartInfo}` : row.name}
@@ -1019,7 +1018,7 @@ const MeterView = ({
   }
 
   const chart = (
-    <div className="rounded-lg border border-panel-line bg-panel px-[18px] py-4">
+    <div className="surface-card px-[18px] py-4">
       <ChartHead
         meter={meter}
         info={chartInfo}

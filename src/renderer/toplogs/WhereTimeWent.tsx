@@ -37,8 +37,7 @@ const WhereTimeWent = ({
   const kinds = byKind(list);
   const top = list[0]?.cost ?? 1;
   const behind = gapEnd < 0;
-  const card =
-    'rounded-2xl border border-border-subtle bg-panel px-4 py-3.5 shadow-card';
+  const card = 'surface-card px-4 py-3.5';
   const cols =
     'grid grid-cols-[32px_minmax(180px,240px)_minmax(0,1fr)_150px_56px_140px] gap-x-3.5 items-center';
 
@@ -110,7 +109,7 @@ const WhereTimeWent = ({
       </div>
 
       {list.length > 0 && (
-        <div className="rounded-2xl border border-border-subtle bg-panel shadow-card overflow-x-auto">
+        <div className="surface-card overflow-x-auto">
           <div className="min-w-[900px]">
             <div
               className={`${cols} px-4 py-2 text-xs text-foreground border-b border-panel-line`}

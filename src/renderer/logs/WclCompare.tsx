@@ -629,7 +629,7 @@ const WclCompare = ({
   const field =
     'h-8 px-2 rounded-md border border-background bg-card text-foreground-lighter text-xs';
   return (
-    <div className="rounded-md border border-card bg-card/20">
+    <div className="surface-panel overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -735,12 +735,12 @@ const WclCompare = ({
             </p>
           )}
           {shownError && (
-            <p className="text-xs text-yellow-400 m-0">{shownError}</p>
+            <p className="text-xs text-warning m-0">{shownError}</p>
           )}
           {lines.length > 0 && (
             <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
               <table className="w-full text-xs">
-                <thead className="text-foreground border-b border-card sticky top-0 bg-card">
+                <thead className="text-foreground border-b border-panel-line sticky top-0 bg-panel-raised">
                   <tr>
                     <th className="text-left px-2 py-1">Name</th>
                     <th className="text-right px-2 py-1">Ours</th>
@@ -759,7 +759,10 @@ const WclCompare = ({
                     const g = pctGap(l);
                     const far = g === null || Math.abs(g) > 5;
                     return (
-                      <tr key={l.name} className="border-b border-card/40">
+                      <tr
+                        key={l.name}
+                        className="border-b border-panel-line/60"
+                      >
                         <td className="px-2 py-1 text-foreground-lighter">
                           {l.name}
                         </td>
@@ -770,7 +773,7 @@ const WclCompare = ({
                           {fmt(l.wcl, uptime)}
                         </td>
                         <td
-                          className={`px-2 py-1 text-right ${far ? 'text-yellow-400' : 'text-foreground'}`}
+                          className={`px-2 py-1 text-right ${far ? 'text-warning' : 'text-foreground'}`}
                         >
                           {g === null
                             ? l.ours === null

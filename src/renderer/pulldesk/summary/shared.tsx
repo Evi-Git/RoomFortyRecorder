@@ -27,7 +27,7 @@ export const Stat = ({
 }) => (
   <div className="flex flex-col min-w-[96px]">
     <span className="text-xs text-foreground">{label}</span>
-    <span className="text-lg font-semibold text-foreground-lighter tabular-nums">
+    <span className="font-mono text-lg font-semibold text-foreground-lighter num">
       {value}
     </span>
   </div>
@@ -42,9 +42,9 @@ export const Panel = ({
   aside?: React.ReactNode;
   children: React.ReactNode;
 }) => (
-  <section className="rounded-lg border border-panel-line bg-panel p-4">
-    <div className="flex items-center gap-x-2 mb-2">
-      <h3 className="font-display text-base text-foreground-lighter">
+  <section className="surface-card p-5">
+    <div className="flex items-center gap-x-2 mb-3">
+      <h3 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground-lighter">
         {title}
       </h3>
       {aside && (
@@ -321,7 +321,7 @@ export const RaiderTable = ({
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right tabular-nums ${
-                        r.planOff ? 'text-yellow-400' : 'text-foreground'
+                        r.planOff ? 'text-warning' : 'text-foreground'
                       }`}
                     >
                       {r.planChecked ? r.planOff : '–'}

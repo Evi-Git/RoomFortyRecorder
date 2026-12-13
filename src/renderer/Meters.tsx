@@ -1771,7 +1771,7 @@ const LogsPane = ({
                 </p>
               )}
               <div
-                className={`rounded-xl border border-border-subtle bg-panel shadow-card flex flex-col overflow-y-auto ${
+                className={`surface-panel flex flex-col overflow-y-auto ${
                   compact ? 'max-h-[220px]' : 'max-h-[70vh]'
                 }`}
               >

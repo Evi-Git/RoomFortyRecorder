@@ -45,12 +45,9 @@ const BossHealthChart = ({
     });
 
   return (
-    <section
-      aria-label="Boss health"
-      className="rounded-lg border border-panel-line bg-panel px-4 py-3.5"
-    >
+    <section aria-label="Boss health" className="surface-card px-4 py-3.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h3 className="font-display text-[17px] font-bold text-foreground-lighter">
+        <h3 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground-lighter">
           Boss health
         </h3>
         {hasCurve && deaths.length > 0 && (

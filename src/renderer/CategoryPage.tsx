@@ -85,7 +85,7 @@ const DEFAULT_PLAYER_HEIGHT = 500;
 
 /** A 36 px icon button in the header's selection actions. */
 const ACTION_BUTTON =
-  'h-9 w-9 p-0 rounded-lg border border-panel-line bg-panel text-foreground hover:bg-panel-raised hover:text-foreground-lighter';
+  'h-9 w-9 p-0 rounded-lg border border-panel-line bg-panel text-foreground shadow-control transition-colors hover:border-foreground/30 hover:bg-panel-raised hover:text-foreground-lighter';
 
 /**
  * How tall the player shows, and the most it can be dragged to. The height
@@ -374,7 +374,7 @@ const CategoryPage = (props: IProps) => {
     return (
       // [RoomFortyRecorder] Narrower on smaller windows so the player and
       // its controls keep their room (the page used to overflow).
-      <div className="w-[clamp(320px,32vw,500px)] shrink-0 h-full bg-panel flex flex-col mx-2 gap-y-2">
+      <div className="w-[clamp(320px,32vw,500px)] shrink-0 h-full border-l border-border-subtle bg-panel flex flex-col px-2.5 gap-y-2">
         <div className="flex items-start">
           <Button
             onClick={() =>
@@ -410,7 +410,7 @@ const CategoryPage = (props: IProps) => {
         <Button
           onClick={() => setAppState((prev) => ({ ...prev, chatOpen: true }))}
           variant="ghost"
-          className="absolute top-0 right-0 m-2"
+          className="vod-hud-chip absolute top-2 right-2 z-10 rounded-lg border border-border-subtle text-foreground-lighter"
           size="xs"
           aria-label="Open chat"
         >
@@ -481,7 +481,7 @@ const CategoryPage = (props: IProps) => {
           bottom: <GripHorizontal className="text-foreground" size={18} />,
         }}
       >
-        <div className="flex h-full w-full min-w-0 overflow-hidden rounded-lg border border-panel-line bg-panel">
+        <div className="surface-card flex h-full w-full min-w-0 overflow-hidden">
           <div className="flex-1 min-w-0 h-full">
             <VideoPlayer
               ref={videoPlayerRef}
@@ -867,7 +867,7 @@ const CategoryPage = (props: IProps) => {
         className="px-7 pt-5"
       />
       <div className="px-7 pt-[18px]">
-        <div className="flex justify-center rounded-lg border border-panel-line bg-panel px-6 py-12 text-center">
+        <div className="surface-card flex justify-center px-6 py-12 text-center">
           <EmptyState>{emptyMessage()}</EmptyState>
         </div>
       </div>

@@ -31,8 +31,12 @@ module.exports = {
         // dark/light WCAG-tuned in renderer/theme/colorways.ts.
         // Copies for inline styles: renderer/brand.ts.
         'row-sub': 'hsl(var(--row-sub) / <alpha-value>)',
-        // A selected row (class colours read here; add an accent bar).
+        // Selected rows (class colours read here; add an accent bar).
         'row-selected': 'hsl(var(--row-selected) / <alpha-value>)',
+        // Mode-based ink for text painted directly over WCAG class-colour fills.
+        'class-ink': 'hsl(var(--class-ink) / <alpha-value>)',
+        // Raw rgba() hairlines from colorways.ts (built-in alpha; Tailwind /NN
+        // opacity modifiers are not supported on these two utilities).
         'border-subtle': 'var(--border-subtle)',
         'border-strong': 'var(--border-strong)',
         mech: {
@@ -125,6 +129,9 @@ module.exports = {
         control: 'var(--shadow-control)',
       },
       borderRadius: {
+        card: 'var(--radius-card)',
+        panel: 'var(--radius-panel)',
+        control: 'var(--radius-control)',
         lg: `var(--radius)`,
         md: `calc(var(--radius) - 2px)`,
         sm: 'calc(var(--radius) - 4px)',

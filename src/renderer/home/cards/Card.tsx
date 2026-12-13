@@ -10,9 +10,9 @@ import { ErrorState, Skeleton } from '../../components/States/States';
 import { cn } from '../../components/utils';
 
 export const FOCUS =
-  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60';
 
-/** A brass text link that goes somewhere; Ctrl/Cmd-click and middle-click open a new tab. */
+/** An accent text link that goes somewhere; Ctrl/Cmd-click and middle-click open a new tab. */
 export const GoLink = ({
   goTo,
   to,
@@ -35,7 +35,7 @@ export const GoLink = ({
       if (e.button === 1) goTo(to, { newTab: true });
     }}
     className={cn(
-      'rounded-sm text-[13px] text-brand hover:underline',
+      'rounded-sm text-[13px] font-medium text-brand hover:underline',
       FOCUS,
       className,
     )}
@@ -61,12 +61,12 @@ export const Card = ({
     <section
       aria-labelledby={scoped(`card-${id}`)}
       data-card={id}
-      className="flex flex-col gap-y-3 rounded-lg border border-panel-line bg-panel p-4"
+      className="surface-card flex flex-col gap-y-3.5 p-5"
     >
       <div className="flex items-baseline justify-between gap-x-3">
         <h2
           id={scoped(`card-${id}`)}
-          className="m-0 font-display text-[18px] font-bold leading-tight text-foreground-lighter"
+          className="m-0 font-display text-[17px] font-semibold tracking-[-0.015em] leading-tight text-foreground-lighter"
         >
           {title}
         </h2>

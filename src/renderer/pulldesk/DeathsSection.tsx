@@ -33,7 +33,7 @@ const renderAvailable = (death: Report['deaths'][number]) => {
       )}
       {ready.map((a) => (
         <div key={a.ability}>
-          <span className="text-yellow-400">Ready</span>{' '}
+          <span className="font-medium text-warning">Ready</span>{' '}
           <span className={KIND_STYLE[a.kind]}>{a.ability}</span>
           <span className="text-foreground">
             {a.usedCount === 0
@@ -303,11 +303,7 @@ const DeathsSection = (props: DeathsSectionProps) => {
     }
   });
 
-  return (
-    <div className="overflow-hidden rounded-lg border border-panel-line bg-panel">
-      {rows}
-    </div>
-  );
+  return <div className="surface-card overflow-hidden">{rows}</div>;
 };
 
 export default DeathsSection;

@@ -173,8 +173,8 @@ const PullByPull = ({
       .sort((a, b) => b.avg - a.avg);
   }, [stores, filters, meter]);
   return (
-    <section className="rounded-lg border border-panel-line bg-panel overflow-hidden">
-      <h4 className="m-0 px-4 py-2.5 font-display text-[15px] font-bold text-foreground-lighter">
+    <section className="surface-card overflow-hidden">
+      <h4 className="m-0 px-4 py-2.5 font-display text-[15px] font-semibold tracking-[-0.015em] text-foreground-lighter">
         Pull by pull ({RATE[meter]})
       </h4>
       <div className="overflow-x-auto p-2">
@@ -571,7 +571,7 @@ const LogsExplorer = ({
     <ZoomContext.Provider value={zoom}>
       <div className="flex flex-col gap-y-3 min-w-0">
         {missing.length > 0 && (
-          <p className="text-xs text-yellow-400 m-0 flex items-center gap-x-3">
+          <p className="text-xs text-warning m-0 flex items-center gap-x-3">
             <span>
               Left out (full log not sent yet, or it couldn&apos;t be loaded):{' '}
               {missing.map((m) => m.label).join(', ')}.
@@ -924,7 +924,7 @@ const LogsExplorer = ({
               </button>
             )}
             {showWatchHint && watch && <WatchHint can={watch.can} />}
-            {notice && <span className="text-yellow-400">{notice}</span>}
+            {notice && <span className="text-warning">{notice}</span>}
           </div>
         )}
 

@@ -531,7 +531,7 @@ const VideoSelectionTable = (props: IProps) => {
   };
 
   return (
-    <div className="h-full w-full min-h-0 overflow-hidden rounded-lg border border-panel-line bg-panel">
+    <div className="surface-card h-full w-full min-h-0 overflow-hidden">
       <ScrollArea
         withScrollIndicators={false}
         horizontal

@@ -44,8 +44,8 @@ const Box = ({
   title: string;
   children: React.ReactNode;
 }) => (
-  <section className="rounded-md border border-card bg-background/40 overflow-hidden">
-    <h4 className="m-0 px-3 py-2 text-sm font-semibold text-foreground-lighter bg-card/40">
+  <section className="surface-card overflow-hidden">
+    <h4 className="m-0 border-b border-panel-line bg-panel-raised px-3.5 py-2.5 text-sm font-semibold text-foreground-lighter">
       {title}
     </h4>
     <div className="p-2">{children}</div>
@@ -112,14 +112,11 @@ export const SummaryView = ({
   };
   return (
     <div className="flex flex-col gap-y-3">
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {tiles.map(([label, value]) => (
-          <div
-            key={label}
-            className="rounded-md border border-card bg-background/40 px-3 py-2"
-          >
+          <div key={label} className="surface-card px-4 py-3">
             <div className="text-[11px] text-foreground">{label}</div>
-            <div className="font-display text-xl font-semibold tabular-nums text-foreground-lighter">
+            <div className="font-mono text-xl font-semibold num text-foreground-lighter">
               {value}
             </div>
           </div>
@@ -503,7 +500,7 @@ export const ResourceView = ({
   return (
     <div className="flex flex-col gap-y-3">
       {shownType !== undefined && (
-        <div className="rounded-md border border-card bg-background/40 p-3">
+        <div className="surface-card p-4">
           <div className="flex items-center gap-x-2 mb-2 flex-wrap">
             <SimpleSelect
               className="h-7 text-xs"
@@ -594,9 +591,9 @@ export const ResourceView = ({
           </div>
         </div>
       )}
-      <div className="overflow-x-auto">
+      <div className="surface-card overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-xs text-foreground border-b border-card bg-card/30">
+          <thead className="text-xs text-foreground border-b border-panel-line bg-panel-raised">
             <tr>
               <th className={`${th} text-left`}>Name</th>
               <th className={`${th} text-left`}>Resource</th>
@@ -711,9 +708,9 @@ export const CastView = ({
             minute
           </span>
         </div>
-        <div className="overflow-x-auto">
+        <div className="surface-card overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-xs text-foreground border-b border-card bg-card/30">
+            <thead className="text-xs text-foreground border-b border-panel-line bg-panel-raised">
               <tr>
                 <SortTh
                   label="Spell"
@@ -803,9 +800,9 @@ export const CastView = ({
   }
   const max = Math.max(1, ...rows.map((r) => r.total));
   return (
-    <div className="overflow-x-auto">
+    <div className="surface-card overflow-x-auto">
       <table className="w-full text-sm">
-        <thead className="text-xs text-foreground border-b border-card bg-card/30">
+        <thead className="text-xs text-foreground border-b border-panel-line bg-panel-raised">
           <tr>
             <SortTh
               label="Name"

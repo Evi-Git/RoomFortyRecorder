@@ -262,7 +262,7 @@ const TrialTimeline = ({
   });
 
   return (
-    <div className="rounded-lg border border-card bg-panel overflow-x-auto">
+    <div className="surface-card overflow-x-auto">
       <div className="flex min-w-[1000px]">
         {/* Labels */}
         <div className="flex-none w-[230px] border-r border-card flex flex-col">

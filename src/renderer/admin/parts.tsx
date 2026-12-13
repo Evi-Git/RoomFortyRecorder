@@ -38,7 +38,7 @@ export const Card = ({
       </h2>
       {aside && <div className="ml-auto flex items-center gap-2">{aside}</div>}
     </div>
-    <div className="flex flex-col gap-y-3 rounded-2xl border border-border-subtle bg-panel p-[18px] shadow-card">
+    <div className="surface-card flex flex-col gap-y-3 p-[18px]">
       {children}
     </div>
   </section>

@@ -377,7 +377,7 @@ export const ProgressionView = ({
       </div>
 
       {editingList && allOptions && shownList && (
-        <div className="rounded-lg border border-panel-line bg-panel p-4 flex flex-col gap-y-1.5 max-w-[560px]">
+        <div className="surface-card p-5 flex flex-col gap-y-1.5 max-w-[560px]">
           <p className="text-xs text-foreground m-0">
             Every Mythic boss is always listed. Tick the lower-difficulty bosses
             to list too.
@@ -513,7 +513,9 @@ export const ProgressionView = ({
                           <td className="px-2 py-1">{nightLabel(p.night)}</td>
                           <td className="px-2 py-1 text-right tabular-nums">
                             {p.kill ? (
-                              <span className="text-green-400">Kill</span>
+                              <span className="font-medium text-success">
+                                Kill
+                              </span>
                             ) : (
                               bossPercent(p.percent)
                             )}
@@ -634,7 +636,9 @@ export const ProgressionView = ({
                             </td>
                             <td
                               className={`px-2 py-1 text-right tabular-nums ${
-                                n.kills ? 'text-green-400' : 'text-foreground'
+                                n.kills
+                                  ? 'font-medium text-success'
+                                  : 'text-foreground'
                               }`}
                             >
                               {n.kills}

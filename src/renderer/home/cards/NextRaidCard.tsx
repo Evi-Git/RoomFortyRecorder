@@ -267,7 +267,7 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
       )}
 
       {state.noCard ? (
-        <div className="flex flex-col items-start gap-y-1 rounded-md border border-panel-line bg-panel-deep p-3">
+        <div className="flex flex-col items-start gap-y-1 rounded-xl border border-panel-line/80 bg-panel-deep p-3">
           <p className="m-0 text-[13px] text-foreground">
             Claim your spot on the roster to answer for yourself.
           </p>
@@ -285,8 +285,8 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
           data-testid="next-raid-answer"
           data-pending={pending ? 'true' : undefined}
           className={cn(
-            'flex flex-col gap-y-2 rounded-md border bg-panel-deep p-3',
-            pending && state.open ? 'border-brand' : 'border-panel-line',
+            'flex flex-col gap-y-2.5 rounded-xl border bg-panel-deep p-3.5',
+            pending && state.open ? 'border-brand/60' : 'border-panel-line/80',
           )}
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -317,7 +317,7 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
               </button>
             )}
           </div>
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5">
             {SIGNUP_STATUSES.map((s) => (
               <button
                 key={s}
@@ -327,11 +327,11 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
                 title={state.open ? undefined : state.reason}
                 onClick={() => answer(s)}
                 className={cn(
-                  'h-8 rounded-md border px-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50',
+                  'h-8 rounded-lg border px-2.5 text-xs shadow-control transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                   FOCUS,
                   stored === s
                     ? cn(STATUS_TONE[s], 'font-semibold')
-                    : 'border-panel-line bg-panel text-foreground-lighter enabled:hover:border-brand',
+                    : 'border-panel-line bg-panel text-foreground-lighter enabled:hover:border-brand/60 enabled:hover:bg-panel-raised',
                 )}
               >
                 {STATUS_LABEL[s]}
@@ -346,7 +346,7 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
       {refusal && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-md border border-error-border px-3 py-2 text-[13px]"
+          className="flex items-center justify-between gap-3 rounded-xl border border-error-border/60 bg-error/10 px-3 py-2 text-[13px]"
         >
           <span className="text-error-text">{refusal}</span>
           <button
@@ -356,7 +356,7 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
               config.clearRefusal();
             }}
             className={cn(
-              'rounded-sm text-xs text-brand hover:underline',
+              'rounded-sm text-xs font-medium text-brand hover:underline',
               FOCUS,
             )}
           >

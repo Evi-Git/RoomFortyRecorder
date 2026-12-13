@@ -53,7 +53,7 @@ const BossNightCard = ({
             {difficultyOf(boss.difficultyId)}
           </span>
           {boss.kills > 0 && (
-            <span className="flex items-center gap-x-1 text-sm text-green-400">
+            <span className="flex items-center gap-x-1 text-sm font-medium text-success">
               <Crown size={14} /> Killed
             </span>
           )}
@@ -152,7 +152,7 @@ const BossNightCard = ({
                       </td>
                       <td className="px-2 py-1">
                         {p.result === 'kill' ? (
-                          <span className="text-green-400">Kill</span>
+                          <span className="font-medium text-success">Kill</span>
                         ) : (
                           <span className="tabular-nums">
                             {bossPercent(p.bossPercent)}
