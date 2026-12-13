@@ -730,7 +730,7 @@ const Builder = ({
   const ready = notReady === null;
 
   return (
-    <aside className="surface-card flex-[1_1_340px] min-w-0 self-start ring-1 ring-brand/60 p-5 flex flex-col gap-y-3.5">
+    <aside className="surface-card flex-[1_1_340px] min-w-0 self-start outline outline-1 -outline-offset-1 outline-brand/60 p-5 flex flex-col gap-y-3.5">
       <div className="flex items-center">
         <h2 className="m-0 text-base font-semibold">
           {initial ? 'Edit widget' : 'New widget'}
@@ -1391,7 +1391,7 @@ const AnalyzeView = ({
                   <section
                     className={`surface-card px-4 py-3.5 flex flex-col gap-y-2.5 min-w-0 ${
                       wide ? 'lg:col-span-2' : ''
-                    } ${editing !== 'new' && editing?.id === w.id ? 'ring-1 ring-brand/60' : ''}`}
+                    } ${editing !== 'new' && editing?.id === w.id ? 'outline outline-1 -outline-offset-1 outline-brand/60' : ''}`}
                   >
                     <div className="flex items-center gap-x-1.5">
                       <span className="text-[11px] text-foreground uppercase tracking-wide">

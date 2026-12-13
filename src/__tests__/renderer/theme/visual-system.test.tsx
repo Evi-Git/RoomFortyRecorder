@@ -301,5 +301,31 @@ describe('Wave 7.4 visual system, primitives, glass pickers & Brass/Walnut purge
       )
       .map((f) => path.relative(rendererDir, f));
     expect(translucentCardOffenders).toEqual([]);
+
+    // Unlayered theme.css classes set box-shadow after @tailwind utilities,
+    // so pairing them with ring-* or shadow-* utilities silently loses (#276 C1/C2).
+    const boxShadowClass =
+      /\b(?:surface-card|surface-panel|glass-chrome|glass-hud|vod-hud-chip|vod-hud-bottom|glass-overlay)\b/;
+    const shadowOrRingUtil =
+      /(?:^|[\s"'`(])(?:[a-z-]+:)*(?:ring|shadow)(?:-[\w/[\]-]+)?\b/;
+    const classNameAttr =
+      /className=(?:"([^"]*)"|\{`([^`]*)`\}|\{"([^"]*)"\}|\{cn\(([\s\S]*?)\)\})/g;
+    const shadowCollisionOffenders = walk(rendererDir, ['.ts', '.tsx']).flatMap(
+      (f) => {
+        const src = fs.readFileSync(f, 'utf8');
+        const hits: string[] = [];
+        let m: RegExpExecArray | null;
+        classNameAttr.lastIndex = 0;
+        while ((m = classNameAttr.exec(src)) !== null) {
+          const val = m[1] || m[2] || m[3] || m[4] || '';
+          if (boxShadowClass.test(val) && shadowOrRingUtil.test(val)) {
+            const line = src.slice(0, m.index).split('\n').length;
+            hits.push(`${path.relative(rendererDir, f)}:${line}`);
+          }
+        }
+        return hits;
+      },
+    );
+    expect(shadowCollisionOffenders).toEqual([]);
   });
 });

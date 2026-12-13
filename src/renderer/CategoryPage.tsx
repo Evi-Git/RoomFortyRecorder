@@ -410,7 +410,7 @@ const CategoryPage = (props: IProps) => {
         <Button
           onClick={() => setAppState((prev) => ({ ...prev, chatOpen: true }))}
           variant="ghost"
-          className="vod-hud-chip absolute top-2 right-2 z-10 rounded-lg border border-border-subtle text-foreground-lighter shadow-control"
+          className="vod-hud-chip absolute top-2 right-2 z-10 rounded-lg border border-border-subtle text-foreground-lighter"
           size="xs"
           aria-label="Open chat"
         >
