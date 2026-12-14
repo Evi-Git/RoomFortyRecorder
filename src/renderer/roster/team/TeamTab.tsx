@@ -220,7 +220,7 @@ const TeamTab = ({ active }: { active: boolean }) => {
       {empty ? (
         <div
           data-state="empty"
-          className="flex flex-col items-start gap-3 rounded-lg border border-panel-line bg-panel p-4"
+          className="surface-card flex flex-col items-start gap-3 p-4"
         >
           <h2 className="m-0 font-display text-lg font-bold text-foreground-lighter">
             No raid team yet

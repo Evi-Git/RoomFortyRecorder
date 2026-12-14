@@ -1,7 +1,9 @@
 /** @jest-environment jsdom */
 
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { act, fireEvent, render } from '@testing-library/react';
 import { Segmented } from '../../../renderer/components/Segmented/Segmented';
 import {
@@ -327,5 +329,117 @@ describe('Wave 7.4 visual system, primitives, glass pickers & Brass/Walnut purge
       },
     );
     expect(shadowCollisionOffenders).toEqual([]);
+  });
+
+  it('Wave 7.5B ops pages enforce opaque Layer 3 surfaces, glass popovers, and semantic colors, and Wave 7.6 ships v2 PNG icons', () => {
+    const opsFiles = [
+      ...walk(path.join(rendererDir, 'plans'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'roster'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'calendar'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'loot'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'admin'), ['.tsx']),
+      path.join(rendererDir, 'LivePage.tsx'),
+      path.join(rendererDir, 'SceneEditor.tsx'),
+      path.join(rendererDir, 'CloudSettings.tsx'),
+    ];
+
+    // No translucent data-surface washes in ops tables/grids/cards.
+    const translucentOpsOffenders = opsFiles
+      .filter((f) =>
+        /bg-(?:panel-deep|panel-raised|walnut|background)\/\d{1,2}\b/.test(
+          fs.readFileSync(f, 'utf8'),
+        ),
+      )
+      .map((f) => path.relative(rendererDir, f));
+    expect(translucentOpsOffenders).toEqual([]);
+
+    // No raw red/white/black literals on UI chrome/icons (video bg-black excluded).
+    expect(read('CloudSettings.tsx')).not.toMatch(/text-red-500|border-black/);
+    expect(read('LivePage.tsx')).not.toMatch(/bg-black\/60|text-white/);
+    expect(read('roster/team/OverviewCard.tsx')).not.toMatch(/border-black/);
+
+    // PopoverContent callers must not clobber .glass-overlay with opaque bg-panel*.
+    expect(read('plans/PlanActions.tsx')).not.toMatch(
+      /PopoverContent[\s\S]{0,120}bg-panel/,
+    );
+    expect(read('calendar/attendance/AttendanceTable.tsx')).not.toMatch(
+      /PopoverContent[\s\S]{0,120}bg-panel/,
+    );
+
+    // #277 C1: GridView inside .surface-card must not paint canvas bg-walnut.
+    expect(read('plans/grid/GridView.tsx')).not.toMatch(/\bbg-walnut\b/);
+
+    // #277 C2: SetupGrid mine-row sticky <th> matches the row's bg-row-selected surface.
+    expect(read('roster/setups/SetupGrid.tsx')).toMatch(
+      /mine\s*\?\s*'border-l-2 border-l-brand bg-row-selected'/,
+    );
+
+    // Every ops module uses Layer 3 .surface-card / .surface-panel.
+    [
+      'plans/MyAssignments.tsx',
+      'plans/grid/GridView.tsx',
+      'roster/team/OverviewCard.tsx',
+      'roster/setups/SetupGrid.tsx',
+      'roster/report/ReportTable.tsx',
+      'calendar/month/MonthGrid.tsx',
+      'calendar/month/NightDetail.tsx',
+      'calendar/attendance/AttendanceTable.tsx',
+      'loot/mine/MyWishlistTab.tsx',
+      'loot/team/TeamTab.tsx',
+      'loot/ledger/LedgerTab.tsx',
+      'LivePage.tsx',
+      'SceneEditor.tsx',
+      'admin/parts.tsx',
+    ].forEach((file) => {
+      expect(read(file)).toMatch(/\bsurface-(?:card|panel)\b/);
+    });
+
+    // Wave 7.6 (#277 C3): verify v2 PNG icons exist with expected IHDR dimensions,
+    // RGBA color type, transparent (0,0) corner, and v2 content hashes.
+    const assetsDir = path.join(__dirname, '../../../../assets');
+    const expectedIcons: [string, number, number, string][] = [
+      [
+        'icon.png',
+        1024,
+        1024,
+        '78b094a45bf58201313450c710e14899035cbc1ed826d9986e6571ae505728df',
+      ],
+      [
+        'icon/large-icon.png',
+        750,
+        750,
+        'a06f19ca4b62ad0d16e8868c901e8a5285df847caa6db06fe43fe86e40f92f05',
+      ],
+      [
+        'icon/small-icon.png',
+        48,
+        48,
+        'db7c58fdf42da3a96d88380fa7d68eecfb5963ac5a85ea75d10be51d8c674e93',
+      ],
+    ];
+    expectedIcons.forEach(([rel, w, h, sha256]) => {
+      const buf = fs.readFileSync(path.join(assetsDir, rel));
+      expect(
+        buf
+          .subarray(0, 8)
+          .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+      ).toBe(true);
+      expect(buf.readUInt32BE(16)).toBe(w);
+      expect(buf.readUInt32BE(20)).toBe(h);
+      expect(buf[25]).toBe(6); // RGBA
+      const idats: Buffer[] = [];
+      let pos = 8;
+      while (pos < buf.length) {
+        const len = buf.readUInt32BE(pos);
+        const type = buf.toString('ascii', pos + 4, pos + 8);
+        if (type === 'IDAT') idats.push(buf.subarray(pos + 8, pos + 8 + len));
+        pos += 12 + len;
+      }
+      const raw = zlib.inflateSync(Buffer.concat(idats));
+      expect(raw[4]).toBe(0); // transparent (0,0) corner alpha
+      expect(crypto.createHash('sha256').update(buf).digest('hex')).toBe(
+        sha256,
+      );
+    });
   });
 });

@@ -47,7 +47,7 @@ const BuffIcon = ({
             <GameIcon
               icon={icon}
               className={cn(
-                'rounded-[4px] border border-black/40',
+                'rounded-[4px] border border-panel-line',
                 size === 'md' ? 'h-6 w-6' : 'h-[18px] w-[18px]',
               )}
             />
@@ -136,7 +136,7 @@ const Overview = ({
       aria-label="Overview"
       data-testid="team-overview"
       data-collapsed={collapsed ? 'true' : 'false'}
-      className="rounded-lg border border-panel-line bg-panel px-3 py-2.5"
+      className="surface-card px-4 py-3"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <button

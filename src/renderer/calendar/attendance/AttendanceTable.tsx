@@ -169,7 +169,7 @@ const Cell = ({ night, row, player, mayMark, onMark }: CellProps) => {
         </PopoverTrigger>
         <PopoverContent
           align="center"
-          className="w-48 border-panel-line bg-panel-raised p-2 text-foreground-lighter"
+          className="w-48 p-2 text-foreground-lighter"
         >
           <div className="mb-1 px-1 text-xs text-foreground">
             {row.name} · {dayLabel(night.startAt)}
@@ -220,7 +220,7 @@ const AttendanceTable = ({
 }: Props) => {
   const columns = nights.length + 2;
   return (
-    <div className="overflow-x-auto rounded-lg border border-panel-line bg-panel">
+    <div className="surface-card overflow-x-auto">
       <table
         aria-label="Attendance"
         className="border-separate border-spacing-0 text-sm"

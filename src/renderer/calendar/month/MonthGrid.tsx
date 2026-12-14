@@ -192,11 +192,14 @@ const MonthGrid = ({
     <div
       role="group"
       aria-label={`Raid nights, ${monthName(monthKey)}`}
-      className="overflow-hidden rounded-md border border-panel-line bg-panel"
+      className="surface-card overflow-hidden"
     >
-      <div className="grid grid-cols-7 border-b border-panel-line" aria-hidden>
+      <div
+        className="grid grid-cols-7 border-b border-panel-line bg-panel-deep"
+        aria-hidden
+      >
         {WEEKDAYS.map((d) => (
-          <div key={d} className="px-2 py-1 text-xs text-foreground">
+          <div key={d} className="px-2 py-1.5 text-xs text-foreground">
             {d}
           </div>
         ))}
@@ -216,13 +219,13 @@ const MonthGrid = ({
                 aria-label={day.date}
                 className={cn(
                   'flex min-h-[92px] min-w-0 flex-col gap-y-1 border-r border-panel-line p-1 last:border-r-0',
-                  !day.inMonth && 'bg-panel-deep/60',
-                  isToday && 'bg-panel-raised/60',
+                  !day.inMonth && 'bg-panel-deep',
+                  isToday && 'bg-row-selected',
                 )}
               >
                 <span
                   className={cn(
-                    'flex h-5 w-5 items-center justify-center self-end rounded-full text-xs',
+                    'num flex h-5 w-5 items-center justify-center self-end rounded-full text-xs',
                     isToday
                       ? 'bg-brand font-semibold text-primary-foreground'
                       : day.inMonth

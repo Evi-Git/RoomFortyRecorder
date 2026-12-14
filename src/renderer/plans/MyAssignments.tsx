@@ -76,7 +76,7 @@ const CdLine = ({
           editor.setSelection([id]);
           editor.setView('timeline');
         }}
-        className="grid w-full grid-cols-[88px_28px_minmax(0,1fr)] items-start gap-x-3 rounded-md px-2 py-2 text-left hover:bg-panel-raised/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+        className="grid w-full grid-cols-[88px_28px_minmax(0,1fr)] items-start gap-x-3 rounded-md px-2 py-2 text-left hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
       >
         <span className="flex flex-col leading-tight">
           <span className="tabular-nums text-foreground-lighter">
@@ -173,7 +173,7 @@ const Sheet = ({
   return (
     <section
       aria-label={row.name}
-      className="flex flex-col gap-y-2 rounded-lg border border-panel-line bg-panel p-4"
+      className="surface-card flex flex-col gap-y-2 p-4"
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2

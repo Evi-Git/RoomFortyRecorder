@@ -157,7 +157,7 @@ const SceneEditor: React.FC<IProps> = (props: IProps) => {
 
         {/* The OBS preview is drawn by the app over this box, so anything
             that must stay readable sits above or below it, not on it. */}
-        <div className="min-h-[140px] flex-[2] overflow-hidden rounded-lg border border-panel-line bg-black">
+        <div className="min-h-[140px] flex-[2] overflow-hidden rounded-[var(--radius-card)] border border-panel-line bg-black">
           <RecorderPreview
             appState={appState}
             previewEnabled={previewEnabled}
@@ -180,7 +180,7 @@ const SceneEditor: React.FC<IProps> = (props: IProps) => {
           />
           <ScrollArea
             withScrollIndicators={false}
-            className="min-h-0 flex-1 rounded-lg border border-panel-line bg-panel"
+            className="surface-card min-h-0 flex-1"
           >
             <div>
               {tab === 'source' && <VideoSourceControls appState={appState} />}

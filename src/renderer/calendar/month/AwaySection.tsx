@@ -78,7 +78,7 @@ const AwaySection = ({
   return (
     <section
       aria-label="Time away"
-      className="flex flex-col gap-y-2 rounded-md border border-panel-line bg-panel p-3"
+      className="surface-card flex flex-col gap-y-2 p-4"
     >
       <h2 className="m-0 font-display text-xl text-foreground-lighter">
         Time away
@@ -99,7 +99,7 @@ const AwaySection = ({
             <li
               key={r.id}
               data-away={r.id}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-panel-line bg-panel-deep px-2 py-1.5 text-sm"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-panel-line bg-panel-deep px-2.5 py-1.5 text-sm"
             >
               <span className="text-foreground-lighter">
                 {r.from === r.to

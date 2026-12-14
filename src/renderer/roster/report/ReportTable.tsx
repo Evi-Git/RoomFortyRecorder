@@ -102,7 +102,7 @@ const ReportTable = ({
   };
 
   return (
-    <div className="overflow-x-auto rounded-md border border-panel-line bg-panel">
+    <div className="surface-card overflow-x-auto">
       <table
         aria-label={label}
         className="w-full border-separate border-spacing-0 text-sm"

@@ -391,7 +391,7 @@ const MyWishlistTab = () => {
       )}
 
       {/* Character, spec, content, target bucket & filter bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-panel-line bg-panel px-4 py-3">
+      <div className="surface-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={sid('char')} className="sr-only">
             Character
@@ -621,7 +621,7 @@ const MyWishlistTab = () => {
               return (
                 <section
                   key={boss.journalId}
-                  className="overflow-hidden rounded-lg border border-panel-line bg-panel"
+                  className="surface-card overflow-hidden"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-panel-line bg-panel-deep px-4 py-2.5">
                     <h3 className="font-display text-sm font-bold text-foreground-lighter">
@@ -697,10 +697,7 @@ const MyWishlistTab = () => {
       {table.status === 'ready' && table.table && groupBy === 'slot' && (
         <div className="flex flex-col gap-3">
           {bySlot.map((group) => (
-            <section
-              key={group.slot}
-              className="overflow-hidden rounded-lg border border-panel-line bg-panel"
-            >
+            <section key={group.slot} className="surface-card overflow-hidden">
               <div className="border-b border-panel-line bg-panel-deep px-4 py-2.5">
                 <h3 className="font-display text-sm font-bold text-foreground-lighter">
                   {group.label}
@@ -742,7 +739,7 @@ const MyWishlistTab = () => {
 
       {/* Other / tier group for unmapped sim items (never dropped) */}
       {unmapped.length > 0 && (
-        <section className="overflow-hidden rounded-lg border border-panel-line bg-panel">
+        <section className="surface-card overflow-hidden">
           <div className="flex items-center justify-between border-b border-panel-line bg-panel-deep px-4 py-2.5">
             <h3 className="font-display text-sm font-bold text-foreground-lighter">
               Other / tier
@@ -780,7 +777,7 @@ const MyWishlistTab = () => {
       )}
 
       {/* My ledger rows for this character */}
-      <section className="overflow-hidden rounded-lg border border-panel-line bg-panel">
+      <section className="surface-card overflow-hidden">
         <div className="flex items-center justify-between border-b border-panel-line bg-panel-deep px-4 py-2.5">
           <h3 className="font-display text-sm font-bold text-foreground-lighter">
             My loot this season

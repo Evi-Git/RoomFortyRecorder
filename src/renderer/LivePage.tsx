@@ -594,20 +594,20 @@ const LivePage: React.FC = () => {
                   title={`Press ${index + 1} to watch`}
                   className={`inline-flex h-9 items-center gap-x-2 rounded-lg border px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
                     active
-                      ? 'border-brand bg-panel-raised text-foreground-lighter'
-                      : 'border-panel-line bg-panel text-foreground hover:text-foreground-lighter'
+                      ? 'border-brand/50 bg-row-selected text-foreground-lighter'
+                      : 'border-panel-line bg-panel text-foreground hover:bg-panel-raised hover:text-foreground-lighter'
                   }`}
                 >
-                  <span className="text-xs tabular-nums text-foreground">
+                  <span className="num text-xs text-foreground">
                     {index + 1}
                   </span>
                   <span className="font-semibold text-foreground-lighter">
                     {stream.name}
                   </span>
-                  <span className="text-xs text-foreground">
+                  <span className="num text-xs text-foreground">
                     {liveFor(stream.since)}
                   </span>
-                  <span className="flex items-center gap-x-[2px] text-xs text-foreground">
+                  <span className="num flex items-center gap-x-[2px] text-xs text-foreground">
                     <Users size={12} />
                     {stream.viewers}
                   </span>
@@ -623,7 +623,7 @@ const LivePage: React.FC = () => {
         )}
 
         {!gate && (
-          <div className="flex min-h-[40px] items-center gap-x-3 rounded-lg border border-panel-line bg-panel px-3 py-1.5">
+          <div className="surface-panel flex min-h-[40px] items-center gap-x-3 px-3 py-1.5">
             <span className="shrink-0 text-xs text-foreground">
               Flags today
             </span>
@@ -637,8 +637,10 @@ const LivePage: React.FC = () => {
 
         <div
           ref={boxRef}
-          className={`relative flex min-h-[200px] flex-1 items-center justify-center overflow-hidden rounded-lg border border-panel-line [&:fullscreen]:rounded-none [&:fullscreen]:border-0 ${
-            showingPicture ? 'bg-black' : 'bg-panel'
+          className={`relative flex min-h-[200px] flex-1 items-center justify-center overflow-hidden [&:fullscreen]:rounded-none [&:fullscreen]:border-0 ${
+            showingPicture
+              ? 'rounded-[var(--radius-card)] border border-panel-line bg-black'
+              : 'surface-card'
           }`}
           onDoubleClick={() => watching && toggleFullscreen()}
         >
@@ -690,8 +692,8 @@ const LivePage: React.FC = () => {
           )}
 
           {status === 'playing' && stats && stats.stalledSeconds >= 3 && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/60 px-6 text-center text-white">
-              <p className="m-0 flex items-center gap-x-2">
+            <div className="overlay-backdrop absolute inset-0 flex items-center justify-center px-6 text-center">
+              <p className="glass-hud m-0 flex items-center gap-x-2 rounded-xl border border-panel-line px-4 py-2.5 text-sm text-foreground-lighter">
                 <Spinner size={14} decorative />
                 <span>
                   No picture from {watching} for {stats.stalledSeconds}s. Their

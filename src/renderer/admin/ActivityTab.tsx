@@ -179,7 +179,7 @@ const ActivityTab = ({
         <EmptyState>Nothing here yet.</EmptyState>
       )}
       {entries && entries.length > 0 && (
-        <ul className="m-0 flex list-none flex-col overflow-hidden rounded-lg border border-panel-line bg-panel-deep p-0 text-sm">
+        <ul className="m-0 flex list-none flex-col overflow-hidden rounded-xl border border-panel-line bg-panel-deep p-0 text-sm">
           {entries.map((e, i) => (
             <li
               key={`${e.at}-${i}`}

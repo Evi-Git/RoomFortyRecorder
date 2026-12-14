@@ -718,7 +718,7 @@ const CloudSettings = (props: IProps) => {
           <div className="flex items-center gap-x-1">
             <img
               src={specIcon}
-              className="bg-background-higher h-6 w-6 rounded-[15%] border border-black object-cover"
+              className="h-6 w-6 rounded-[15%] border border-panel-line bg-panel-raised object-cover"
             />
             <span
               className="font-sans font-semibold text-md truncate"
@@ -740,7 +740,7 @@ const CloudSettings = (props: IProps) => {
               aria-label={`Remove ${filter.name} from the upload filter`}
               onClick={() => clearCharacterFilter(index)}
             >
-              <X className="text-red-500 opacity-70" />
+              <X className="text-error-text" />
             </Button>
           </div>
         </td>

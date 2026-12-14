@@ -82,7 +82,7 @@ const SimImportBox = ({ selectedCid, onImported }: Props) => {
     busy === null;
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-panel-line bg-panel p-4">
+    <section className="surface-card flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-display text-base font-bold text-foreground-lighter">
           Import Droptimizer / QE Live sim
