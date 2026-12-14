@@ -112,14 +112,23 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
           variant: 'destructive',
         });
       } else {
+        setConfig((prev) => ({ ...prev, addonAutoSync: res.data.autoSync }));
         const ver = res.data.installedVersion
           ? ` v${res.data.installedVersion}`
           : '';
+        const description =
+          res.data.state === 'synced'
+            ? 'Raid data synced. Run /reload in WoW if the game is already open.'
+            : res.data.state === 'signedOut'
+              ? 'Sign in with Discord to sync raid plans, then run /reload in WoW.'
+              : !res.data.autoSync && !res.data.bundleHash
+                ? 'Turn Auto-sync on to load raid plans, then run /reload in WoW.'
+                : 'Run /reload in WoW if the game is already open.';
         toast({
           title: repair
             ? `Repaired Room Forty addons${ver}`
             : `Installed Room Forty addons${ver}`,
-          description: 'Run /reload in WoW if the game is already open.',
+          description,
         });
       }
     } finally {
@@ -230,7 +239,16 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
             variant="outline"
             size="xs"
             className={settingsButtonClass}
-            disabled={busy || !resolvedPath}
+            disabled={
+              busy ||
+              !resolvedPath ||
+              (!installSummary.anyInstalled && !autoSync)
+            }
+            title={
+              !installSummary.anyInstalled && !autoSync
+                ? 'Install the addons first to sync raid data'
+                : undefined
+            }
             onClick={handleSyncNow}
           >
             <RefreshCw size={13} className="mr-1.5" aria-hidden="true" />
@@ -263,7 +281,8 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
               const verLabel =
                 addon.state === 'updateAvailable' &&
                 addon.installedVersion &&
-                addon.bundledVersion
+                addon.bundledVersion &&
+                addon.installedVersion !== addon.bundledVersion
                   ? `v${addon.installedVersion} → v${addon.bundledVersion}`
                   : addon.installedVersion
                     ? `v${addon.installedVersion}`

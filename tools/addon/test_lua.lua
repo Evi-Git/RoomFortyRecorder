@@ -957,6 +957,34 @@ test("F5: Audio ignores foreign TTS FINISHED before our STARTED while watchdog n
   _G.C_VoiceChat = nil
 end)
 
+test("C2: Audio.OnTTSFailed advances queue immediately while awaiting start without 6s watchdog stall", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ResetForTests()
+
+  local calls = {}
+  _G.C_VoiceChat = {
+    SpeakText = function(_, text) calls[#calls + 1] = text end,
+  }
+
+  RF.Audio.Speak("Failing cue", { module = "Reminders" })
+  RF.Audio.Speak("Queued follow-up", { module = "Reminders" })
+  assertEqual(#calls, 1)
+  assertEqual(RF.Audio.GetTTSState().active, "Failing cue")
+
+  -- FAILED fires before STARTED (with arbitrary status code, not utteranceId): must advance immediately.
+  RF.Audio.OnTTSFailed(4)
+  assertEqual(#calls, 2)
+  assertEqual(calls[2], "Queued follow-up")
+  assertEqual(RF.Audio.GetTTSState().active, "Queued follow-up")
+
+  -- FAILED after STARTED also advances cleanly regardless of utteranceId.
+  RF.Audio.OnTTSStarted(77)
+  RF.Audio.OnTTSFailed(999)
+  assertFalse(RF.Audio.GetTTSState().speaking)
+  _G.C_VoiceChat = nil
+end)
+
 test("F6: RecoverEncounterOnLogin without saved encounter clears stale encounter fields", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()

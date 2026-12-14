@@ -67,17 +67,14 @@ const ApplicationStatusCard = ({
   const goTo = useGoTo();
   const { status: addonStatus } = useAddonSync();
   const addonInfo = describeAddonSync(addonStatus);
-  const addonNeedsUpdate =
-    Boolean(addonStatus?.bundledVersion) &&
-    addonStatus?.addonUpToDate === false;
   const addonDotTone: 'good' | 'warn' | 'bad' | 'brass' | 'quiet' =
-    addonStatus?.state === 'error'
+    addonInfo.tone === 'error'
       ? 'bad'
-      : addonStatus?.state === 'noWowPath'
+      : addonInfo.tone === 'warning'
         ? 'warn'
-        : addonStatus?.state === 'syncing' || addonNeedsUpdate
+        : addonInfo.tone === 'info'
           ? 'brass'
-          : addonStatus?.state === 'synced'
+          : addonInfo.tone === 'success'
             ? 'good'
             : 'quiet';
   const signInState = appState.cloudStatus.signIn.state;

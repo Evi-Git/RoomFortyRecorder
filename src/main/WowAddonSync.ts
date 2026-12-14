@@ -18,6 +18,7 @@ import {
   readInstalledManifest,
   uninstallManagedAddons,
   writeDataAddon,
+  type InstallResult,
 } from './addon/addonInstaller';
 import { extractLootAwards, parseSavedVariables } from './addon/luaFormat';
 import type {
@@ -169,6 +170,8 @@ export default class WowAddonSync {
 
   private pendingForce = false;
 
+  private pendingManual = false;
+
   /** Only enabled once the server bundle confirms `loot.scope === 'guild'` (lootEdit). */
   private canImportAwards = false;
 
@@ -269,7 +272,7 @@ export default class WowAddonSync {
         this.canImportAwards = false;
         this.serverSupportsBundle = true;
         if (this.status.autoSync) {
-          this.syncNow(false).catch(() => {});
+          this.syncNow(false, true).catch(() => {});
         }
       } else if (
         next.state === 'off' ||
@@ -322,13 +325,13 @@ export default class WowAddonSync {
         this.serverSupportsBundle &&
         CloudClient.getInstance().signInSnapshot().state === 'connected'
       ) {
-        this.syncNow(false).catch(() => {});
+        this.syncNow(false, true).catch(() => {});
       }
     }, SAFETY_POLL_MS);
     this.safetyTimer.unref?.();
 
     if (client.signInSnapshot().state === 'connected' && this.status.autoSync) {
-      this.syncNow(false).catch(() => {});
+      this.syncNow(false, true).catch(() => {});
     }
   }
 
@@ -390,12 +393,16 @@ export default class WowAddonSync {
       this.armSavedVariablesWatchers(resolved.dir);
     }
 
-    const [bundled, installed, dataHash, addons] = await Promise.all([
+    const [bundled, installed, dataHash] = await Promise.all([
       readBundledManifest(this.bundledRoot()).catch(() => null),
       addonsDir ? readInstalledManifest(addonsDir) : Promise.resolve(null),
       addonsDir ? readInstalledDataHash(addonsDir) : Promise.resolve(null),
-      inspectManagedAddons(this.bundledRoot(), addonsDir).catch(() => []),
     ]);
+    const addons = await inspectManagedAddons(this.bundledRoot(), addonsDir, {
+      bundled,
+      installed,
+      dataHash,
+    }).catch(() => []);
 
     const bundledRows = addons.filter((a) => a.kind === 'bundled');
     const addonUpToDate =
@@ -480,10 +487,12 @@ export default class WowAddonSync {
   }
 
   private scheduleSseSync(): void {
+    if (!this.status.autoSync || !this.serverSupportsBundle) return;
     if (this.sseTimer) clearTimeout(this.sseTimer);
     this.sseTimer = setTimeout(() => {
       this.sseTimer = null;
-      this.syncNow(false).catch(() => {});
+      if (!this.status.autoSync || !this.serverSupportsBundle) return;
+      this.syncNow(false, true).catch(() => {});
     }, SSE_DEBOUNCE_MS);
   }
 
@@ -498,32 +507,62 @@ export default class WowAddonSync {
     }, SV_DEBOUNCE_MS);
   }
 
+  private drainPendingResync(): void {
+    if (!this.pendingResync || this.inFlight || this.addonOpInFlight) return;
+    const nextForce = this.pendingForce;
+    const wasManual = this.pendingManual;
+    this.pendingResync = false;
+    this.pendingForce = false;
+    this.pendingManual = false;
+    if (wasManual || (this.status.autoSync && this.serverSupportsBundle)) {
+      this.syncNow(nextForce, !wasManual).catch(() => {});
+    }
+  }
+
   /**
    * Run one install-check + bundle sync cycle. Concurrent calls coalesce so
    * disk writes and network fetches never race.
    */
-  public syncNow(force = false): Promise<AddonSyncStatus> {
+  public syncNow(force = false, automatic = false): Promise<AddonSyncStatus> {
+    if (automatic && (!this.status.autoSync || !this.serverSupportsBundle)) {
+      return Promise.resolve(this.getStatus());
+    }
+
+    if (this.addonOpInFlight) {
+      if (!automatic || (this.status.autoSync && this.serverSupportsBundle)) {
+        this.pendingResync = true;
+        if (force) this.pendingForce = true;
+        if (!automatic) this.pendingManual = true;
+      }
+      return this.addonOpInFlight;
+    }
+
     if (this.inFlight) {
       this.pendingResync = true;
       if (force) this.pendingForce = true;
+      if (!automatic) this.pendingManual = true;
       return this.inFlight;
     }
 
-    const run = this.performSync(force).finally(() => {
+    const run = this.performSync(force, { automatic }).finally(() => {
       this.inFlight = null;
-      if (this.pendingResync) {
-        const nextForce = this.pendingForce;
-        this.pendingResync = false;
-        this.pendingForce = false;
-        this.syncNow(nextForce).catch(() => {});
+      if (!this.addonOpInFlight) {
+        this.drainPendingResync();
       }
     });
     this.inFlight = run;
     return run;
   }
 
-  private async performSync(force: boolean): Promise<AddonSyncStatus> {
+  private async performSync(
+    force: boolean,
+    opts: { automatic?: boolean; installResult?: InstallResult } = {},
+  ): Promise<AddonSyncStatus> {
     await this.refreshEnvironment();
+
+    if (opts.automatic && !this.status.autoSync) {
+      return this.getStatus();
+    }
 
     const { addonsDir, wowRetailPath } = this.status;
     if (!wowRetailPath || !addonsDir) {
@@ -535,13 +574,25 @@ export default class WowAddonSync {
       return this.updateStatus({ state: 'signedOut', error: null });
     }
 
+    // C5: Never silently reinstall bundled addons when auto-sync is off and
+    // nothing is installed (e.g. after an explicit uninstall).
+    if (!opts.installResult && !this.status.autoSync) {
+      const hasInstalledBundled =
+        this.status.installedVersion !== null ||
+        this.status.addons.some(
+          (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
+        );
+      if (!hasInstalledBundled) {
+        return this.updateStatus({ state: 'disabled', error: null });
+      }
+    }
+
     this.updateStatus({ state: 'syncing', error: null });
 
     try {
-      const installRes = await installBundledAddons(
-        this.bundledRoot(),
-        addonsDir,
-      );
+      const installRes =
+        opts.installResult ??
+        (await installBundledAddons(this.bundledRoot(), addonsDir));
 
       // Do not create an orphan RoomForty_Data addon before the bundled RoomForty
       // addon exists (or is already installed).
@@ -688,13 +739,19 @@ export default class WowAddonSync {
    */
   public installAddons(repair = false): Promise<AddonSyncStatus> {
     const run = async (): Promise<AddonSyncStatus> => {
-      if (this.inFlight) {
+      while (this.inFlight) {
         await this.inFlight.catch(() => {});
       }
       const env = await this.refreshEnvironment();
       if (!env.wowRetailPath || !env.addonsDir) {
         throw new Error('WoW _retail_ folder is not configured');
       }
+
+      const hadBundledInstalled =
+        env.installedVersion !== null ||
+        env.addons.some(
+          (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
+        );
 
       const res = await installBundledAddons(
         this.bundledRoot(),
@@ -707,16 +764,22 @@ export default class WowAddonSync {
         );
       }
 
+      // C4: Re-installing from a cleanly uninstalled/disabled state opts the
+      // raider back into auto-sync so RoomForty_Data doesn't stay missing.
+      if (!repair && !hadBundledInstalled && !env.autoSync) {
+        this.cfg.set('addonAutoSync', true);
+      }
+
       console.info(
         `[WowAddonSync] ${repair ? 'Repaired' : 'Installed'} RoomForty addons v${res.installedVersion} (${res.updatedFiles} updated, ${res.removedFiles} removed)`,
       );
 
       const refreshed = await this.refreshEnvironment();
       if (
-        refreshed.autoSync &&
-        CloudClient.getInstance().signInSnapshot().state === 'connected'
+        CloudClient.getInstance().signInSnapshot().state === 'connected' &&
+        (refreshed.autoSync || !refreshed.bundleHash)
       ) {
-        return this.syncNow(false);
+        return this.performSync(false, { installResult: res });
       }
       return refreshed;
     };
@@ -725,7 +788,10 @@ export default class WowAddonSync {
     const next = (prev ? prev.catch(() => {}) : Promise.resolve())
       .then(run)
       .finally(() => {
-        if (this.addonOpInFlight === next) this.addonOpInFlight = null;
+        if (this.addonOpInFlight === next) {
+          this.addonOpInFlight = null;
+          this.drainPendingResync();
+        }
       });
     this.addonOpInFlight = next;
     return next;
@@ -737,13 +803,30 @@ export default class WowAddonSync {
    * auto-sync so live SSE events don't silently reinstall them.
    */
   public uninstallAddons(): Promise<AddonSyncStatus> {
+    // C1: Flip autoSync off and cancel pending timers/resyncs immediately,
+    // before awaiting any in-flight sync, so SSE events cannot re-arm a sync.
+    this.cfg.set('addonAutoSync', false);
+    this.updateStatus({ autoSync: false });
+    this.pendingResync = false;
+    this.pendingForce = false;
+    this.pendingManual = false;
+    this.clearTransientTimers();
+
     const run = async (): Promise<AddonSyncStatus> => {
+      this.cfg.set('addonAutoSync', false);
+      this.updateStatus({ autoSync: false });
       this.pendingResync = false;
       this.pendingForce = false;
+      this.pendingManual = false;
       this.clearTransientTimers();
-      if (this.inFlight) {
+      while (this.inFlight) {
         await this.inFlight.catch(() => {});
       }
+      this.pendingResync = false;
+      this.pendingForce = false;
+      this.pendingManual = false;
+      this.clearTransientTimers();
+
       const env = await this.refreshEnvironment();
       if (!env.wowRetailPath || !env.addonsDir) {
         throw new Error('WoW _retail_ folder is not configured');
@@ -777,7 +860,10 @@ export default class WowAddonSync {
     const next = (prev ? prev.catch(() => {}) : Promise.resolve())
       .then(run)
       .finally(() => {
-        if (this.addonOpInFlight === next) this.addonOpInFlight = null;
+        if (this.addonOpInFlight === next) {
+          this.addonOpInFlight = null;
+          this.drainPendingResync();
+        }
       });
     this.addonOpInFlight = next;
     return next;
@@ -905,6 +991,14 @@ export default class WowAddonSync {
       case 'setConfig': {
         if (typeof request.autoSync === 'boolean') {
           this.cfg.set('addonAutoSync', request.autoSync);
+          if (!request.autoSync) {
+            this.updateStatus({ autoSync: false });
+            this.clearTransientTimers();
+            if (!this.pendingManual) {
+              this.pendingResync = false;
+              this.pendingForce = false;
+            }
+          }
         }
         if (typeof request.wowRetailPath === 'string') {
           this.cfg.set('wowRetailPath', request.wowRetailPath.trim());

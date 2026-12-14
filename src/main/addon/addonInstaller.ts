@@ -373,11 +373,26 @@ const groupManifestFilesByAddon = (
 export const inspectManagedAddons = async (
   bundledRoot: string,
   addonsDir: string | null,
+  preloaded?: {
+    bundled?: AddonManifest | null;
+    installed?: AddonManifest | null;
+    dataHash?: string | null;
+  },
 ): Promise<ManagedAddonInfo[]> => {
   const [bundled, installed, dataHash] = await Promise.all([
-    readBundledManifest(bundledRoot).catch(() => null),
-    addonsDir ? readInstalledManifest(addonsDir) : Promise.resolve(null),
-    addonsDir ? readInstalledDataHash(addonsDir) : Promise.resolve(null),
+    preloaded && 'bundled' in preloaded
+      ? Promise.resolve(preloaded.bundled ?? null)
+      : readBundledManifest(bundledRoot).catch(() => null),
+    preloaded && 'installed' in preloaded
+      ? Promise.resolve(preloaded.installed ?? null)
+      : addonsDir
+        ? readInstalledManifest(addonsDir)
+        : Promise.resolve(null),
+    preloaded && 'dataHash' in preloaded
+      ? Promise.resolve(preloaded.dataHash ?? null)
+      : addonsDir
+        ? readInstalledDataHash(addonsDir)
+        : Promise.resolve(null),
   ]);
 
   const out: ManagedAddonInfo[] = [];
@@ -395,9 +410,12 @@ export const inspectManagedAddons = async (
       const meta = await readTocMeta(path.join(bundledRoot, id), id);
       let presentCount = 0;
       let matchingCount = 0;
+      let bundleUpdatedCount = 0;
+      let localModifiedCount = 0;
 
       if (addonsDir) {
         for (const [rel, expectedHash] of entries) {
+          const prevHash = installed?.files[rel];
           try {
             const dstPath = assertInsideDir(
               addonsDir,
@@ -405,27 +423,52 @@ export const inspectManagedAddons = async (
             );
             const existing = await fs.promises.readFile(dstPath);
             presentCount += 1;
-            if (sha256Hex(existing) === expectedHash) {
+            const diskHash = sha256Hex(existing);
+            if (diskHash === expectedHash) {
               matchingCount += 1;
+            } else if (prevHash !== undefined && diskHash === prevHash) {
+              // Untouched file from the installed manifest while the bundle changed.
+              bundleUpdatedCount += 1;
+            } else {
+              localModifiedCount += 1;
             }
           } catch {
-            // Missing or unreadable file counts as drifted.
+            // Missing file: new bundled file if absent from installed manifest,
+            // otherwise a missing/deleted local file.
+            if (installed !== null && prevHash === undefined) {
+              bundleUpdatedCount += 1;
+            } else {
+              localModifiedCount += 1;
+            }
           }
         }
       }
 
       const fileCount = entries.length;
       const driftedFiles = fileCount - matchingCount;
+      const isNewAddonInBundle =
+        installed !== null &&
+        entries.length > 0 &&
+        entries.every(([rel]) => !(rel in installed.files));
       let state: ManagedAddonState;
       let installedVersion: string | null = null;
 
-      if (!addonsDir || presentCount === 0) {
+      if (!addonsDir) {
         state = 'notInstalled';
+      } else if (presentCount === 0) {
+        if (isNewAddonInBundle) {
+          state = 'updateAvailable';
+        } else {
+          state = 'notInstalled';
+        }
       } else if (installed && installed.version !== bundled.version) {
         state = 'updateAvailable';
         installedVersion = installed.version;
-      } else if (driftedFiles > 0) {
+      } else if (localModifiedCount > 0) {
         state = 'modified';
+        installedVersion = installed?.version ?? null;
+      } else if (bundleUpdatedCount > 0) {
+        state = 'updateAvailable';
         installedVersion = installed?.version ?? null;
       } else {
         state = 'installed';

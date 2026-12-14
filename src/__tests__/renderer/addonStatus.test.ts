@@ -260,5 +260,82 @@ describe('addonStatus display formatter', () => {
     );
     expect(upToDateSummary.actionRequired).toBe(false);
     expect(upToDateSummary.primaryLabel).toBe('Reinstall addons');
+
+    // C3: Same-version content update displays "Update addons v0.1.0" instead of "Update to v0.1.0".
+    const sameVerUpdate = getAddonInstallSummary(
+      baseStatus({
+        installedVersion: '0.1.0',
+        bundledVersion: '0.1.0',
+        addonUpToDate: false,
+        addons: [
+          {
+            id: 'RoomForty',
+            title: 'Room Forty',
+            description: '',
+            kind: 'bundled',
+            state: 'updateAvailable',
+            bundledVersion: '0.1.0',
+            installedVersion: '0.1.0',
+            fileCount: 10,
+            driftedFiles: 1,
+          },
+        ],
+      }),
+    );
+    expect(sameVerUpdate.needsUpdate).toBe(true);
+    expect(sameVerUpdate.primaryLabel).toBe('Update addons v0.1.0');
+
+    // C3: Modified files surface "Repair addon" with warning tone, never "Update addon".
+    const modifiedAddons = [
+      {
+        id: 'RoomForty',
+        title: 'Room Forty',
+        description: '',
+        kind: 'bundled' as const,
+        state: 'modified' as const,
+        bundledVersion: '0.1.0',
+        installedVersion: '0.1.0',
+        fileCount: 10,
+        driftedFiles: 2,
+      },
+    ];
+    const disabledModified = describeAddonSync(
+      baseStatus({
+        state: 'disabled',
+        autoSync: false,
+        installedVersion: '0.1.0',
+        bundledVersion: '0.1.0',
+        addonUpToDate: false,
+        addons: modifiedAddons,
+      }),
+    );
+    expect(disabledModified.tone).toBe('warning');
+    expect(disabledModified.shortLabel).toBe('Repair addon');
+    expect(disabledModified.showInSidebar).toBe(true);
+
+    const signedOutModified = describeAddonSync(
+      baseStatus({
+        state: 'signedOut',
+        installedVersion: '0.1.0',
+        bundledVersion: '0.1.0',
+        addonUpToDate: false,
+        addons: modifiedAddons,
+      }),
+    );
+    expect(signedOutModified.tone).toBe('warning');
+    expect(signedOutModified.shortLabel).toBe('Repair addon');
+    expect(signedOutModified.showInSidebar).toBe(true);
+
+    const syncedModified = describeAddonSync(
+      baseStatus({
+        state: 'synced',
+        installedVersion: '0.1.0',
+        bundledVersion: '0.1.0',
+        addonUpToDate: false,
+        addons: modifiedAddons,
+      }),
+    );
+    expect(syncedModified.tone).toBe('warning');
+    expect(syncedModified.shortLabel).toBe('Repair addon');
   });
 });

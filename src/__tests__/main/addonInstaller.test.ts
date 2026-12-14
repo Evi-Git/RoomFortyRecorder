@@ -483,6 +483,78 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(fs.existsSync(otherAddon)).toBe(true);
     expect(fs.existsSync(svFile)).toBe(true);
   });
+
+  test('inspectManagedAddons classifies same-version content updates (C3) and newly added bundle addons (C6) as updateAvailable', async () => {
+    const bundled = path.join(tmpRoot, 'bundled-c3c6');
+    const addons = path.join(tmpRoot, 'AddOns-c3c6');
+
+    const writeSrc = async (rel: string, content: string) => {
+      const full = path.join(bundled, rel);
+      await fs.promises.mkdir(path.dirname(full), { recursive: true });
+      await fs.promises.writeFile(full, content, 'utf8');
+      return sha256Hex(content);
+    };
+
+    const hCoreToc = await writeSrc(
+      'RoomForty/RoomForty.toc',
+      '## Interface: 120107\n## Title: Room Forty\nAudio.lua\n',
+    );
+    const hAudioV1 = await writeSrc('RoomForty/Audio.lua', '-- audio v1\n');
+    const manifestV1: AddonManifest = {
+      version: '0.1.0',
+      interfaceVersion: '120107',
+      files: {
+        'RoomForty/RoomForty.toc': hCoreToc,
+        'RoomForty/Audio.lua': hAudioV1,
+      },
+    };
+    await fs.promises.writeFile(
+      path.join(bundled, 'manifest.json'),
+      JSON.stringify(manifestV1),
+      'utf8',
+    );
+
+    await installBundledAddons(bundled, addons);
+
+    // Same-version bundle content change (Audio.lua updated while version stays 0.1.0):
+    // installed file still matches .rf-manifest.json -> updateAvailable, NOT modified (C3).
+    const hAudioV2 = await writeSrc('RoomForty/Audio.lua', '-- audio v2 fix\n');
+    // New addon added to bundle (RoomForty_Loot) while RoomForty is already installed -> updateAvailable (C6).
+    const hLootToc = await writeSrc(
+      'RoomForty_Loot/RoomForty_Loot.toc',
+      '## Interface: 120107\n## Title: Room Forty Loot\n',
+    );
+    const manifestV1b: AddonManifest = {
+      version: '0.1.0',
+      interfaceVersion: '120107',
+      files: {
+        'RoomForty/RoomForty.toc': hCoreToc,
+        'RoomForty/Audio.lua': hAudioV2,
+        'RoomForty_Loot/RoomForty_Loot.toc': hLootToc,
+      },
+    };
+    await fs.promises.writeFile(
+      path.join(bundled, 'manifest.json'),
+      JSON.stringify(manifestV1b),
+      'utf8',
+    );
+
+    const inspected = await inspectManagedAddons(bundled, addons);
+    const core = inspected.find((a) => a.id === 'RoomForty');
+    const loot = inspected.find((a) => a.id === 'RoomForty_Loot');
+    expect(core?.state).toBe('updateAvailable');
+    expect(core?.driftedFiles).toBe(1);
+    expect(loot?.state).toBe('updateAvailable');
+
+    // If user also tampers with Audio.lua locally (matches neither installed nor bundled) -> modified.
+    await fs.promises.writeFile(
+      path.join(addons, 'RoomForty', 'Audio.lua'),
+      '-- manual tamper\n',
+      'utf8',
+    );
+    const tampered = await inspectManagedAddons(bundled, addons);
+    expect(tampered.find((a) => a.id === 'RoomForty')?.state).toBe('modified');
+  });
 });
 
 describe('shouldResyncForLiveEvent', () => {

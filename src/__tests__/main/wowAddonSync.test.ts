@@ -498,4 +498,95 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       'notInstalled',
     );
   });
+
+  test('C1: live SSE event and coalesced syncNow during uninstallAddons cannot reinstall folders or flip state back to synced', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    let releaseSync!: () => void;
+    const syncGate = new Promise<void>((resolve) => {
+      releaseSync = resolve;
+    });
+
+    mockAddonBundleRequest.mockImplementationOnce(async () => {
+      await syncGate;
+      return {
+        status: 200,
+        data: makeBundle({ bundleHash: 'inflight1' }),
+        etag: '"inflight1"',
+      };
+    });
+
+    const sync = WowAddonSync.getInstance();
+    sync.start();
+    // Initial start() kicks off syncNow(false, true) which blocks on syncGate.
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Arm an SSE debounce timer right before uninstall AND queue a coalesced resync.
+    liveEventListeners.forEach((fn) => fn({ event: 'addonBundle', data: {} }));
+    sync.syncNow(false, true).catch(() => {});
+
+    // User clicks Uninstall while sync is in flight and SSE timer is armed.
+    const uninstallPromise = sync.uninstallAddons();
+
+    // While uninstall is waiting on inFlight, another SSE event and syncNow arrive.
+    liveEventListeners.forEach((fn) => fn({ event: 'addonBundle', data: {} }));
+    sync.syncNow(false, true).catch(() => {});
+
+    // Release the in-flight sync so uninstall can finish.
+    releaseSync();
+    const uninst = await uninstallPromise;
+
+    expect(uninst.state).toBe('disabled');
+    expect(uninst.autoSync).toBe(false);
+    expect(mockConfig.addonAutoSync).toBe(false);
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(false);
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Data'))).toBe(false);
+
+    // Fire another SSE event and wait past the 2.5 s debounce window; nothing should recreate the folders.
+    liveEventListeners.forEach((fn) => fn({ event: 'addonBundle', data: {} }));
+    await new Promise((r) => setTimeout(r, 2_700));
+    expect(mockAddonBundleRequest).toHaveBeenCalledTimes(1);
+    expect(sync.getStatus().state).toBe('disabled');
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(false);
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Data'))).toBe(false);
+  });
+
+  test('C4 & C5: syncNow after uninstall does not reinstall addons, while Install re-enables autoSync and syncs RoomForty_Data', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockAddonBundleRequest.mockResolvedValue({
+      status: 200,
+      data: makeBundle({ bundleHash: 'reinst01' }),
+      etag: '"reinst01"',
+    });
+
+    const sync = WowAddonSync.getInstance();
+    await sync.syncNow(false);
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(true);
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Data'))).toBe(true);
+
+    // Uninstall removes addons and pauses autoSync.
+    await sync.uninstallAddons();
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(false);
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Data'))).toBe(false);
+    const callsBeforeManualSync = mockAddonBundleRequest.mock.calls.length;
+
+    // C5: Manual syncNow(true) while uninstalled & autoSync off must NOT reinstall addons.
+    const afterSync = await sync.syncNow(true);
+    expect(afterSync.state).toBe('disabled');
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(false);
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Data'))).toBe(false);
+    expect(mockAddonBundleRequest.mock.calls.length).toBe(
+      callsBeforeManualSync,
+    );
+
+    // C4: Clicking Install from uninstalled state re-enables autoSync and immediately syncs Data.lua.
+    const reinstalled = await sync.installAddons(false);
+    expect(reinstalled.state).toBe('synced');
+    expect(reinstalled.autoSync).toBe(true);
+    expect(mockConfig.addonAutoSync).toBe(true);
+    expect(reinstalled.bundleHash).toBe('reinst01');
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(true);
+    expect(
+      fs.existsSync(path.join(addonsDir, 'RoomForty_Data', 'Data.lua')),
+    ).toBe(true);
+  });
 });
