@@ -113,6 +113,8 @@ export const getSettings = (): ConfigurationSchema => {
     characterUploadFilters: getConfigValue<CharacterFilter[]>(
       'characterUploadFilters',
     ),
+    addonAutoSync: getConfigValue<boolean>('addonAutoSync'),
+    wowRetailPath: getConfigValue<string>('wowRetailPath'),
   };
 
   return configValues;

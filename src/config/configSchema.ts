@@ -85,6 +85,9 @@ export type ConfigurationSchema = {
   validateLogPaths: boolean;
   validateNtfs: boolean;
   characterUploadFilters: CharacterFilter[];
+  // Wave 6: WoW addon companion sync (auto-sync toggle + manual _retail_ override).
+  addonAutoSync: boolean;
+  wowRetailPath: string;
   // Main process only: which config migrations have run (configLogic.ts).
   configVersion?: number;
 };
@@ -535,6 +538,16 @@ export const configSchema = {
     description: Phrase.Unknown, // Not actually exposed.
     type: 'array',
     default: [],
+  },
+  addonAutoSync: {
+    description: Phrase.Unknown, // Wave 6: auto-sync WoW addon & Data.lua.
+    type: 'boolean',
+    default: true,
+  },
+  wowRetailPath: {
+    description: Phrase.Unknown, // Wave 6: optional manual WoW _retail_ folder override.
+    type: 'string',
+    default: '',
   },
   configVersion: {
     description: Phrase.Unknown, // Not exposed; set by ConfigService at start.

@@ -113,6 +113,8 @@ const SHIPPED_KEYS = [
   'validateLogPaths',
   'validateNtfs',
   'characterUploadFilters',
+  'addonAutoSync',
+  'wowRetailPath',
   'configVersion',
 ];
 

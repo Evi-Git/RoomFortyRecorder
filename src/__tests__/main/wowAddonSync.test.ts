@@ -1,0 +1,461 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import axios from 'axios';
+import { sha256Hex } from '../../main/addon/addonInstaller';
+import type {
+  AddonBundle,
+  AddonManifest,
+  AddonSyncStatus,
+} from '../../main/addon/types';
+
+// ---- Mocks for Electron / main-process singletons --------------------------
+
+const mockConfig: Record<string, unknown> = {
+  addonAutoSync: true,
+  wowRetailPath: '',
+  retailLogPath: '',
+};
+
+let mockSignInState: 'connected' | 'signedOut' = 'connected';
+const signInListeners: Array<(s: { state: string }) => void> = [];
+const liveEventListeners: Array<
+  (ev: { event: string; data: unknown }) => void
+> = [];
+const liveStatusListeners: Array<
+  (status: { state: string; connectionId: string | null }) => void
+> = [];
+const sentStatuses: AddonSyncStatus[] = [];
+let mockBundledRoot = '';
+
+const mockAddonBundleRequest = jest.fn();
+const mockPullDeskRequest = jest.fn();
+
+jest.mock('electron', () => ({
+  shell: { openPath: jest.fn(async () => '') },
+}));
+
+jest.mock('../../config/ConfigService', () => ({
+  __esModule: true,
+  default: {
+    getInstance: () => ({
+      get: (k: string) => mockConfig[k],
+      set: (k: string, v: unknown) => {
+        mockConfig[k] = v;
+      },
+    }),
+  },
+}));
+
+jest.mock('../../storage/CloudClient', () => ({
+  __esModule: true,
+  default: {
+    getInstance: () => ({
+      signInSnapshot: () => ({ state: mockSignInState }),
+      onSignInChange: (fn: (s: { state: string }) => void) => {
+        signInListeners.push(fn);
+      },
+      addonBundleRequest: (...args: unknown[]) =>
+        mockAddonBundleRequest(...args),
+      pullDeskRequest: (...args: unknown[]) => mockPullDeskRequest(...args),
+    }),
+  },
+}));
+
+jest.mock('../../main/LiveEvents', () => ({
+  __esModule: true,
+  default: {
+    getInstance: () => ({
+      onEvent: (fn: (ev: { event: string; data: unknown }) => void) => {
+        liveEventListeners.push(fn);
+        return () => {
+          const i = liveEventListeners.indexOf(fn);
+          if (i >= 0) liveEventListeners.splice(i, 1);
+        };
+      },
+      onStatus: (
+        fn: (status: { state: string; connectionId: string | null }) => void,
+      ) => {
+        liveStatusListeners.push(fn);
+        return () => {
+          const i = liveStatusListeners.indexOf(fn);
+          if (i >= 0) liveStatusListeners.splice(i, 1);
+        };
+      },
+    }),
+  },
+}));
+
+jest.mock('../../main/main', () => ({
+  send: (channel: string, payload: AddonSyncStatus) => {
+    if (channel === 'addonSyncState') sentStatuses.push({ ...payload });
+  },
+}));
+
+jest.mock('../../main/util', () => ({
+  getAssetPath: () => mockBundledRoot,
+}));
+
+import WowAddonSync from '../../main/WowAddonSync';
+
+const makeBundle = (overrides: Partial<AddonBundle> = {}): AddonBundle => ({
+  schemaVersion: 1,
+  bundleHash: 'hash0001',
+  generatedAt: 1765670000000,
+  week: '2026-12-15',
+  plans: [
+    { planId: '3001-16-2026-12-15', encounterId: 3001, difficultyId: 16 },
+  ],
+  bossTimelines: {},
+  roster: { players: {}, chars: {}, byCharacterKey: {} },
+  loot: { scope: 'self', season: null, items: {}, chars: {} },
+  timerOverrides: {},
+  ...overrides,
+});
+
+const writeBundledAddon = async (
+  root: string,
+  version = '1.0.0',
+  interfaceVersion = '120107',
+) => {
+  await fs.promises.mkdir(path.join(root, 'RoomForty'), { recursive: true });
+  const lua = `-- RoomForty Core ${version}\n`;
+  await fs.promises.writeFile(path.join(root, 'RoomForty', 'Core.lua'), lua);
+  const manifest: AddonManifest = {
+    version,
+    interfaceVersion,
+    files: { 'RoomForty/Core.lua': sha256Hex(lua) },
+  };
+  await fs.promises.writeFile(
+    path.join(root, 'manifest.json'),
+    JSON.stringify(manifest),
+  );
+};
+
+describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
+  let tmpRoot: string;
+  let retailDir: string;
+  let addonsDir: string;
+
+  beforeEach(async () => {
+    tmpRoot = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'rf-sync-orch-'),
+    );
+    mockBundledRoot = path.join(tmpRoot, 'bundled');
+    retailDir = path.join(tmpRoot, 'WoW', '_retail_');
+    addonsDir = path.join(retailDir, 'Interface', 'AddOns');
+    await fs.promises.mkdir(path.join(retailDir, 'Logs'), { recursive: true });
+    await fs.promises.mkdir(
+      path.join(retailDir, 'WTF', 'Account', '12345#1', 'SavedVariables'),
+      { recursive: true },
+    );
+
+    mockConfig.addonAutoSync = true;
+    mockConfig.wowRetailPath = '';
+    mockConfig.retailLogPath = path.join(retailDir, 'Logs');
+    mockSignInState = 'connected';
+    signInListeners.length = 0;
+    liveEventListeners.length = 0;
+    liveStatusListeners.length = 0;
+    sentStatuses.length = 0;
+    mockAddonBundleRequest.mockReset();
+    mockPullDeskRequest.mockReset();
+    WowAddonSync.resetForTests();
+  });
+
+  afterEach(async () => {
+    WowAddonSync.resetForTests();
+    await fs.promises.rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  test('stays in standby without writing RoomForty_Data when no bundled manifest exists (C4)', async () => {
+    const sync = WowAddonSync.getInstance();
+    const res = await sync.syncNow(false);
+
+    expect(res.state).toBe('standby');
+    expect(res.installedVersion).toBeNull();
+    expect(res.bundledVersion).toBeNull();
+    expect(mockAddonBundleRequest).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Data'))).toBe(false);
+  });
+
+  test('recovers from 304 when Data.lua is deleted on disk and updates TOC on interfaceVersion bump (C1, C3)', async () => {
+    await writeBundledAddon(mockBundledRoot, '1.0.0', '120107');
+    const bundle = makeBundle({ bundleHash: 'aaaa1111' });
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: bundle,
+      etag: '"aaaa1111"',
+    });
+
+    const sync = WowAddonSync.getInstance();
+    const first = await sync.syncNow(false);
+    expect(first.state).toBe('synced');
+    expect(first.syncedPlanIds).toEqual(['3001-16-2026-12-15']);
+    const dataFile = path.join(addonsDir, 'RoomForty_Data', 'Data.lua');
+    const tocFile = path.join(
+      addonsDir,
+      'RoomForty_Data',
+      'RoomForty_Data.toc',
+    );
+    expect(fs.existsSync(dataFile)).toBe(true);
+    expect(await fs.promises.readFile(tocFile, 'utf8')).toContain(
+      '## Interface: 120107',
+    );
+
+    // Bump bundled interfaceVersion; next sync gets 304 and still updates RoomForty_Data.toc (C3).
+    await writeBundledAddon(mockBundledRoot, '1.0.1', '120200');
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 304,
+      data: null,
+      etag: '"aaaa1111"',
+    });
+    const on304 = await sync.syncNow(false);
+    expect(on304.state).toBe('synced');
+    expect(mockAddonBundleRequest).toHaveBeenLastCalledWith('"aaaa1111"');
+    expect(await fs.promises.readFile(tocFile, 'utf8')).toContain(
+      '## Interface: 120200',
+    );
+
+    // User deletes Data.lua; next sync clears ETag (or refetches on 304) and restores Data.lua (C1).
+    await fs.promises.unlink(dataFile);
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: bundle,
+      etag: '"aaaa1111"',
+    });
+    const restored = await sync.syncNow(false);
+    expect(restored.state).toBe('synced');
+    expect(mockAddonBundleRequest).toHaveBeenLastCalledWith(null);
+    expect(fs.existsSync(dataFile)).toBe(true);
+  });
+
+  test('resets lastEtag when retailLogPath changes to another WoW install (C1)', async () => {
+    await writeBundledAddon(mockBundledRoot, '1.0.0', '120107');
+    const bundle = makeBundle({ bundleHash: 'bbbb2222' });
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: bundle,
+      etag: '"bbbb2222"',
+    });
+
+    const sync = WowAddonSync.getInstance();
+    await sync.syncNow(false);
+
+    // Switch retailLogPath to a second WoW installation.
+    const retailDir2 = path.join(tmpRoot, 'WoW2', '_retail_');
+    await fs.promises.mkdir(path.join(retailDir2, 'Logs'), { recursive: true });
+    mockConfig.retailLogPath = path.join(retailDir2, 'Logs');
+
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: bundle,
+      etag: '"bbbb2222"',
+    });
+    const second = await sync.syncNow(false);
+    expect(second.state).toBe('synced');
+    expect(mockAddonBundleRequest).toHaveBeenLastCalledWith(null);
+    expect(
+      fs.existsSync(
+        path.join(
+          retailDir2,
+          'Interface',
+          'AddOns',
+          'RoomForty_Data',
+          'Data.lua',
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  test('handles 404 -> serverUnsupported and recovers on force sync (C10)', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 404,
+      data: null,
+      etag: null,
+    });
+
+    const sync = WowAddonSync.getInstance();
+    const unsupported = await sync.syncNow(false);
+    expect(unsupported.state).toBe('serverUnsupported');
+
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: makeBundle({ bundleHash: 'cccc3333' }),
+      etag: '"cccc3333"',
+    });
+    const recovered = await sync.syncNow(true);
+    expect(recovered.state).toBe('synced');
+    expect(recovered.bundleHash).toBe('cccc3333');
+  });
+
+  test('coalesces concurrent syncNow(false) + syncNow(true) and runs queued forced sync (C10)', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    mockAddonBundleRequest
+      .mockImplementationOnce(async () => {
+        await firstGate;
+        return {
+          status: 200,
+          data: makeBundle({ bundleHash: 'first111' }),
+          etag: '"first111"',
+        };
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: makeBundle({ bundleHash: 'second22' }),
+        etag: '"second22"',
+      });
+
+    const sync = WowAddonSync.getInstance();
+    const p1 = sync.syncNow(false);
+    const p2 = sync.syncNow(true);
+    expect(p2).toBe(p1);
+    releaseFirst();
+    await p1;
+
+    // Wait a tick for the queued forced sync in finally() to complete.
+    await new Promise((r) => setTimeout(r, 30));
+    expect(mockAddonBundleRequest).toHaveBeenCalledTimes(2);
+    expect(mockAddonBundleRequest).toHaveBeenNthCalledWith(2, null);
+    expect(sync.getStatus().bundleHash).toBe('second22');
+  });
+
+  test('gates SavedVariables award import on loot.scope === guild and backs off on 403 (C8, C10)', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    const svFile = path.join(
+      retailDir,
+      'WTF',
+      'Account',
+      '12345#1',
+      'SavedVariables',
+      'RoomForty.lua',
+    );
+    await fs.promises.writeFile(
+      svFile,
+      `RoomFortyDB = { lootAwards = { [1] = { rfAwardId = "rfaward-0001", itemId = 900001, player = "Aldra-Zuljin", response = "BiS", at = 1765670400 } } }\n`,
+    );
+
+    // 1) Raider bundle (loot.scope === 'self'): never POSTs to /ledger/import.
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: makeBundle({
+        bundleHash: 'raider01',
+        loot: { scope: 'self', season: null, items: {}, chars: {} },
+      }),
+      etag: '"raider01"',
+    });
+    const sync = WowAddonSync.getInstance();
+    await sync.syncNow(false);
+    await sync.scanSavedVariablesAwards();
+    expect(mockPullDeskRequest).not.toHaveBeenCalled();
+
+    // 2) Officer bundle (loot.scope === 'guild'): POSTs awards, and backs off on 403.
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: makeBundle({
+        bundleHash: 'officer1',
+        loot: { scope: 'guild', season: null, items: {}, chars: {} },
+      }),
+      etag: '"officer1"',
+    });
+    const err403 = Object.assign(new Error('Forbidden'), {
+      isAxiosError: true,
+      response: { status: 403, data: { error: 'Forbidden' } },
+    });
+    jest
+      .spyOn(axios, 'isAxiosError')
+      .mockImplementation((e) =>
+        Boolean((e as { isAxiosError?: boolean })?.isAxiosError),
+      );
+    mockPullDeskRequest.mockRejectedValueOnce(err403);
+
+    await sync.syncNow(true);
+    await sync.scanSavedVariablesAwards();
+    expect(mockPullDeskRequest).toHaveBeenCalledTimes(1);
+
+    // After 403, subsequent scan does not retry until next guild bundle confirms lootEdit.
+    await sync.scanSavedVariablesAwards();
+    expect(mockPullDeskRequest).toHaveBeenCalledTimes(1);
+
+    // Next guild bundle succeeds -> awards import cleanly.
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: makeBundle({
+        bundleHash: 'officer2',
+        loot: { scope: 'guild', season: null, items: {}, chars: {} },
+      }),
+      etag: '"officer2"',
+    });
+    mockPullDeskRequest.mockResolvedValueOnce({ imported: 1 });
+    await sync.syncNow(true);
+    await sync.scanSavedVariablesAwards();
+    expect(mockPullDeskRequest).toHaveBeenCalledTimes(2);
+    expect(sync.getStatus().importedAwardsCount).toBe(1);
+
+    jest.restoreAllMocks();
+  });
+
+  test('triggers catch-up sync on LiveEvents reconnect and 30-min safety poll (C2)', async () => {
+    jest.useFakeTimers();
+    try {
+      const sync = WowAddonSync.getInstance();
+      const syncSpy = jest
+        .spyOn(sync, 'syncNow')
+        .mockResolvedValue(sync.getStatus());
+      const envSpy = jest
+        .spyOn(sync, 'refreshEnvironment')
+        .mockResolvedValue(sync.getStatus());
+
+      sync.start();
+      const initialCalls = syncSpy.mock.calls.length;
+
+      // Initial open does not trigger an extra reconnect sync.
+      liveStatusListeners.forEach((fn) =>
+        fn({ state: 'open', connectionId: 'conn-1' }),
+      );
+      jest.advanceTimersByTime(3_000);
+      expect(syncSpy.mock.calls.length).toBe(initialCalls);
+
+      // Drop and reconnect with a new connectionId -> triggers catch-up sync.
+      liveStatusListeners.forEach((fn) =>
+        fn({ state: 'closed', connectionId: null }),
+      );
+      liveStatusListeners.forEach((fn) =>
+        fn({ state: 'open', connectionId: 'conn-2' }),
+      );
+      jest.advanceTimersByTime(3_000);
+      expect(syncSpy.mock.calls.length).toBe(initialCalls + 1);
+
+      // Slow safety-net poll triggers after 30 minutes.
+      jest.advanceTimersByTime(30 * 60 * 1000);
+      expect(syncSpy.mock.calls.length).toBe(initialCalls + 2);
+
+      syncSpy.mockRestore();
+      envSpy.mockRestore();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('does not re-arm fs.watch handles when retailDir is unchanged (Nit 3)', async () => {
+    const watchSpy = jest.spyOn(fs, 'watch');
+    try {
+      const sync = WowAddonSync.getInstance();
+      await sync.refreshEnvironment();
+      const firstCount = watchSpy.mock.calls.length;
+      expect(firstCount).toBe(1);
+
+      await sync.refreshEnvironment();
+      await sync.handle({ action: 'status' });
+      expect(watchSpy.mock.calls.length).toBe(firstCount);
+    } finally {
+      watchSpy.mockRestore();
+    }
+  });
+});

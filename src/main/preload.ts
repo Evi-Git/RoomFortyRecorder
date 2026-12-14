@@ -81,7 +81,9 @@ export type Channels =
   | 'pullDeskUploadState'
   | 'liveEvent'
   | 'coachClipStage'
-  | 'uploadFailureAction';
+  | 'uploadFailureAction'
+  | 'addonSync'
+  | 'addonSyncState';
 
 contextBridge.exposeInMainWorld('electron', {
   ipcRenderer: {

@@ -6,7 +6,9 @@ import { Clipboard } from 'lucide-react';
 import type { WoWCharacterClassType } from 'main/constants';
 import { EmptyState } from '../components/States/States';
 import { Button } from '../components/Button/Button';
+import { StatusPill } from '../components/StatusPill/StatusPill';
 import { cn } from '../components/utils';
+import { useAddonSync } from '../addon/useAddonSync';
 import SpellIcon from '../logs/SpellIcon';
 import { getWoWClassColor } from '../rendererutils';
 import { specLabel } from '../logs/format';
@@ -213,6 +215,7 @@ const Sheet = ({
 
 const MyAssignments = () => {
   const editor = usePlanEditor();
+  const { status: addonStatus } = useAddonSync();
   const { plan } = editor;
   const [previewId, setPreviewId] = React.useState('');
   const preview =
@@ -269,6 +272,15 @@ const MyAssignments = () => {
           {preview ? 'Copy their note' : 'Copy my note'}
         </Button>
       )}
+      {!preview &&
+        mine.length > 0 &&
+        addonStatus?.installedVersion !== null &&
+        addonStatus?.state === 'synced' &&
+        addonStatus.syncedPlanIds.includes(editor.docId) && (
+          <StatusPill tone="success" size="sm" dot>
+            Synced to RoomForty addon
+          </StatusPill>
+        )}
     </div>
   );
 

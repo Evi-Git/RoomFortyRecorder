@@ -89,8 +89,36 @@ export default class LiveEvents {
 
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
 
+  private eventListeners = new Set<
+    (event: { event: string; data: unknown; id?: string | null }) => void
+  >();
+
+  private statusListeners = new Set<(status: LiveStatus) => void>();
+
   private constructor() {
     this.connection = this.build();
+  }
+
+  /** Subscribe in the main process to incoming SSE events (returns unsubscribe). */
+  public onEvent(
+    listener: (event: {
+      event: string;
+      data: unknown;
+      id?: string | null;
+    }) => void,
+  ): () => void {
+    this.eventListeners.add(listener);
+    return () => {
+      this.eventListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe in the main process to SSE connection status changes (returns unsubscribe). */
+  public onStatus(listener: (status: LiveStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
   }
 
   private build(): LiveConnection {
@@ -112,9 +140,28 @@ export default class LiveEvents {
         }
         return httpTransport(target)(request, handlers);
       },
-      onEvent: (event) => send('liveEvent', event),
+      onEvent: (event) => {
+        send('liveEvent', event);
+        this.eventListeners.forEach((fn) => {
+          try {
+            fn(event);
+          } catch (err) {
+            console.warn('[LiveEvents] Main listener failed:', String(err));
+          }
+        });
+      },
       onStatus: (status) => {
         send('liveEvent', { event: 'liveStatus', data: status, id: null });
+        this.statusListeners.forEach((fn) => {
+          try {
+            fn(status);
+          } catch (err) {
+            console.warn(
+              '[LiveEvents] Main status listener failed:',
+              String(err),
+            );
+          }
+        });
       },
       onUnauthorized: () => CloudClient.getInstance().noteUnauthorized(),
       log: (message) => console.info(message),

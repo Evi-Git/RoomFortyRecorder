@@ -55,6 +55,7 @@ import LiveViewer from './LiveViewer';
 import sendBugReport from './BugReport';
 import PullDesk from './PullDesk';
 import LiveEvents from './LiveEvents';
+import WowAddonSync from './WowAddonSync';
 import SpellIcons from './SpellIcons';
 import AsyncQueue from 'utils/AsyncQueue';
 import { getApplicationLogDir, setupApplicationLogging } from './logging';
@@ -526,7 +527,7 @@ ipcMain.on('logPath', (_event, args) => {
 ipcMain.handle('getLogDiagnostics', async () => {
   const dir = getApplicationLogDir();
   const pattern =
-    /\[(SpellIcons|PullDesk|Logging|AutoUpdater|LiveStreamer|LiveViewer|LiveEvents)\]|journal|\b(error|warn)/i;
+    /\[(SpellIcons|PullDesk|Logging|AutoUpdater|LiveStreamer|LiveViewer|LiveEvents|WowAddonSync)\]|journal|\b(error|warn)/i;
   try {
     const names = (await fs.promises.readdir(dir)).filter(
       (name) => name.startsWith('RoomFortyRecorder') && name.endsWith('.log'),
@@ -590,6 +591,14 @@ const reconfigureBaseQueue = new AsyncQueue(1);
 ipcMain.on('reconfigureBase', () => {
   console.info('[Main] Queue a reconfigure');
   reconfigureBaseQueue.add(() => manager.reconfigureBase());
+  WowAddonSync.getInstance()
+    .refreshEnvironment()
+    .catch((err) =>
+      console.warn(
+        '[WowAddonSync] Refresh on reconfigure failed:',
+        String(err),
+      ),
+    );
 });
 
 /**
@@ -696,6 +705,11 @@ ipcMain.handle('pullDesk', (_event, args) =>
   PullDesk.getInstance().handle(args[0]),
 );
 
+// [RoomFortyRecorder] Wave 6: WoW addon install, Data.lua sync & SavedVariables bridge.
+ipcMain.handle('addonSync', (_event, args) =>
+  WowAddonSync.getInstance().handle(args?.[0]),
+);
+
 LiveStreamer.getInstance().on('state', (state) =>
   send('liveStreamState', state),
 );
@@ -763,6 +777,7 @@ app.on('before-quit', () => {
     tray = null;
   }
 
+  WowAddonSync.getInstance().stop();
   LiveEvents.getInstance().stop();
   Poller.getInstance().stop();
   uIOhook.stop();
@@ -805,6 +820,7 @@ app
     // [RoomFortyRecorder] Live event stream from the guild server: follows
     // the guild sign-in, pushes `liveEvent` to the renderer.
     LiveEvents.getInstance().watch(CloudClient.getInstance());
+    WowAddonSync.getInstance().start();
 
     createWindow();
   })
