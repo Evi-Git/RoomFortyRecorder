@@ -1,0 +1,208 @@
+-- [RoomForty_Reminders] NSRT / Viserio / Toolkit note parser & formatter
+-- (Wave 6.1a — Pure Lua 5.1).
+--
+-- Parses pasted notes in the exact format emitted by `src/renderer/plans/export.ts`:
+--   EncounterID:3513;Difficulty:Mythic;Name:Kith'ix;
+--   time:13;ph:1;tag:Jawnathanx;spellid:51271;countdown:3;dur:8;text:Stack on me;
+--   time:30;ph:1;tag:healer;text:Stack in the middle;
+
+local RF = _G.RoomForty
+local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
+local NoteParser = {}
+Reminders.NoteParser = NoteParser
+
+local DIFFICULTY_ID = {
+  normal = 14,
+  heroic = 15,
+  mythic = 16,
+  lfr = 17,
+}
+
+local RAID_ICON_TEX = {
+  [1] = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t", -- Star
+  [2] = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_2:0|t", -- Circle
+  [3] = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_3:0|t", -- Diamond
+  [4] = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_4:0|t", -- Triangle
+  [5] = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_5:0|t", -- Moon
+  [6] = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_6:0|t", -- Square
+  [7] = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_7:0|t", -- Cross
+  [8] = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_8:0|t", -- Skull
+}
+
+--- Replace `{rt1}`..`{rt8}` and `{spell:12345}` tokens for on-screen rendering.
+function NoteParser.FormatText(raw)
+  if type(raw) ~= "string" then
+    return ""
+  end
+  local out = string.gsub(raw, "{[Rr][Tt]([1-8])}", function(idx)
+    return RAID_ICON_TEX[tonumber(idx)] or ""
+  end)
+  out = string.gsub(out, "{[Ss][Pp][Ee][Ll][Ll]:(%d+)}", function(idStr)
+    local id = tonumber(idStr)
+    if id and type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" then
+      local ok, name = pcall(C_Spell.GetSpellName, id)
+      if ok and name and not RF.IsSecret(name) then
+        return name
+      end
+    end
+    return "Spell #" .. idStr
+  end)
+  return out
+end
+
+--- Strip formatting markup for clean TTS speech.
+function NoteParser.ToSpeechText(raw)
+  if type(raw) ~= "string" then
+    return ""
+  end
+  local names = {
+    [1] = "Star", [2] = "Circle", [3] = "Diamond", [4] = "Triangle",
+    [5] = "Moon", [6] = "Square", [7] = "Cross", [8] = "Skull",
+  }
+  local out = string.gsub(raw, "{[Rr][Tt]([1-8])}", function(idx)
+    return names[tonumber(idx)] or ""
+  end)
+  out = string.gsub(out, "{[Ss][Pp][Ee][Ll][Ll]:(%d+)}", function(idStr)
+    local id = tonumber(idStr)
+    if id and type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" then
+      local ok, name = pcall(C_Spell.GetSpellName, id)
+      if ok and name and not RF.IsSecret(name) then
+        return name
+      end
+    end
+    return ""
+  end)
+  out = string.gsub(out, "|c%x%x%x%x%x%x%x%x", "")
+  out = string.gsub(out, "|r", "")
+  out = string.gsub(out, "|T[^|]+|t", "")
+  out = string.gsub(out, "%s+", " ")
+  return RF.Trim(out)
+end
+
+local function stripColorEscapes(raw)
+  if type(raw) ~= "string" then
+    return nil
+  end
+  local s = string.gsub(raw, "|c%x%x%x%x%x%x%x%x", "")
+  s = string.gsub(s, "|r", "")
+  s = RF.Trim(s)
+  return s ~= "" and s or nil
+end
+
+local function parseSeconds(raw)
+  if type(raw) ~= "string" then
+    return tonumber(raw)
+  end
+  local sign, m, s = string.match(raw, "^(%-?)(%d+):(%d+%.?%d*)$")
+  if m and s then
+    local val = tonumber(m) * 60 + tonumber(s)
+    return (sign == "-") and -val or val
+  end
+  return tonumber(raw)
+end
+
+local function parseFields(line)
+  local fields = {}
+  -- UTF-8 safe `[^;]+` splitting preserves accented and CJK names (GQ-7).
+  for part in string.gmatch(line, "[^;]+") do
+    local k, v = string.match(part, "^%s*([%w_]+)%s*:%s*(.-)%s*$")
+    if k and v then
+      fields[string.lower(k)] = v
+    end
+  end
+  return fields
+end
+
+--- Parse a pasted NSRT/Toolkit note string into boss blocks:
+--- `{ { encounterId, difficultyId, bossName, reminders = {...}, staticLines = {...} }, ... }`
+function NoteParser.Parse(text)
+  if type(text) ~= "string" or RF.Trim(text) == "" then
+    return {}
+  end
+  local blocks = {}
+  local current = nil
+  local seq = 0
+
+  local function ensureBlock()
+    if not current then
+      current = {
+        encounterId = 0,
+        difficultyId = 16,
+        bossName = "Pasted Note",
+        reminders = {},
+        staticLines = {},
+      }
+      blocks[#blocks + 1] = current
+    end
+    return current
+  end
+
+  for rawLine in string.gmatch(text .. "\n", "([^\r\n]*)\r?\n") do
+    local line = RF.Trim(rawLine)
+    if line ~= "" then
+      local fields = parseFields(line)
+      if fields.encounterid then
+        local encId = tonumber(fields.encounterid) or 0
+        local diffWord = string.lower(fields.difficulty or "mythic")
+        local diffId = DIFFICULTY_ID[diffWord] or tonumber(fields.difficulty) or 16
+        current = {
+          encounterId = encId,
+          difficultyId = diffId,
+          bossName = fields.name or ("Encounter " .. tostring(encId)),
+          reminders = {},
+          staticLines = {},
+        }
+        blocks[#blocks + 1] = current
+      elseif fields.time and (fields.text or fields.spellid) then
+        local blk = ensureBlock()
+        local t = parseSeconds(fields.time)
+        if t ~= nil then
+          seq = seq + 1
+          local ph = tonumber(fields.ph) or 1
+          local spellId = tonumber(fields.spellid)
+          local countdown = tonumber(fields.countdown)
+          local dur = tonumber(fields.dur)
+          -- GQ-7 quirk: clamp dur to time when time > 0 and time < dur.
+          if dur and t > 0 and t < dur then
+            dur = t
+          end
+          local ttsDisabled = false
+          local ttsText = fields.tts
+          if type(ttsText) == "string" and string.lower(RF.Trim(ttsText)) == "false" then
+            ttsDisabled = true
+            ttsText = nil
+          end
+          local displayType = fields.displaytype and string.lower(RF.Trim(fields.displaytype)) or nil
+          blk.reminders[#blk.reminders + 1] = {
+            id = "paste-" .. tostring(seq),
+            source = "paste",
+            timer = (ph > 1) and "phase" or "pull",
+            prePull = (t < 0),
+            t = t,
+            ph = ph,
+            pt = t,
+            tag = fields.tag or "everyone",
+            spellId = spellId,
+            bossSpell = tonumber(fields.bossspell),
+            text = fields.text or "",
+            countdown = countdown,
+            duration = dur,
+            ttsDisabled = ttsDisabled,
+            ttsText = ttsText,
+            ttsTimer = tonumber(fields.ttstimer),
+            soundName = stripColorEscapes(fields.sound),
+            displayType = displayType,
+            colors = fields.colors,
+          }
+        end
+      else
+        local blk = ensureBlock()
+        blk.staticLines[#blk.staticLines + 1] = line
+      end
+    end
+  end
+
+  return blocks
+end
+
+return NoteParser

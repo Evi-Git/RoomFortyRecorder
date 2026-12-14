@@ -1,0 +1,451 @@
+-- [RoomForty] Unified Audio Engine (Wave 6.1a — Midnight 12.1.7).
+--
+-- Probe-verified constraints (samples/probe-12.1.7-town.lua §6.1):
+--   * Back-to-back C_VoiceChat.SpeakText calls overlap concurrently on 12.1.7
+--     (neither queued nor interrupted by Blizzard). We therefore maintain our
+--     own FIFO TTS queue keyed on VOICE_CHAT_TTS_PLAYBACK_FINISHED / FAILED
+--     with a safety timeout fallback.
+--   * Audio resolution order: LSM static .ogg pack > Native TTS > Sound fallback
+--     (flippable via `audio.ttsOverSound` setting).
+--   * Combat Dialogue / SFX muter cleanly restores original CVar state on
+--     encounter end or logout.
+
+local RF = _G.RoomForty
+local Audio = {}
+RF.Audio = Audio
+
+Audio.AURA_SOUND_MAX_SECONDS = 5.0 -- Midnight 12.1.5 C_UnitAuras.AddAuraSound cutoff
+
+local ttsQueue = {}
+local ttsSpeaking = false
+local ttsActiveUtterance = nil
+local ttsActiveUtteranceId = nil
+local ttsAwaitingStart = false
+local ttsWatchdogToken = 0
+local savedCvars = nil
+local mutedSoundFiles = nil
+
+local function getSetting(key, fallback)
+  if RF.Profile and RF.Profile.Get then
+    local v = RF.Profile.Get(key)
+    if v ~= nil then
+      return v
+    end
+  end
+  return fallback
+end
+
+function Audio.IsAudioAllowed(moduleName)
+  if not getSetting("audio.enabled", true) then
+    return false
+  end
+  if moduleName and getSetting("modules." .. moduleName .. ".muted", false) then
+    return false
+  end
+  return true
+end
+
+function Audio.GetChannel()
+  return getSetting("audio.channel", "Master")
+end
+
+-- ---- Sequential TTS Queue (zero overlap on 12.1.7) -------------------------
+
+local function pumpTTS()
+  if ttsSpeaking then
+    return false
+  end
+  if #ttsQueue == 0 then
+    return false
+  end
+  local item = table.remove(ttsQueue, 1)
+  if not item or type(item.text) ~= "string" or item.text == "" then
+    return pumpTTS()
+  end
+  ttsSpeaking = true
+  ttsActiveUtterance = item
+  ttsActiveUtteranceId = nil
+  ttsAwaitingStart = true
+  ttsWatchdogToken = ttsWatchdogToken + 1
+  local token = ttsWatchdogToken
+
+  local voiceId = tonumber(getSetting("audio.ttsVoiceId", 0)) or 0
+  local rate = tonumber(getSetting("audio.ttsRate", 0)) or 0
+  local volume = tonumber(getSetting("audio.ttsVolume", 100)) or 100
+
+  local spoke = false
+  if type(C_VoiceChat) == "table" and type(C_VoiceChat.SpeakText) == "function" then
+    -- Retail 12.0+ / 12.1.7 signature: (voiceID, text, rate, volume[, overlap]).
+    -- `destination` was removed in 12.0.0; pass `false` for allowOverlap.
+    local ok = pcall(C_VoiceChat.SpeakText, voiceId, item.text, rate, volume, false)
+    spoke = ok == true
+  end
+
+  if not spoke then
+    -- Fallback in headless/no-TTS environments: mark finished cleanly.
+    ttsSpeaking = false
+    ttsActiveUtterance = nil
+    ttsActiveUtteranceId = nil
+    ttsAwaitingStart = false
+    return false
+  end
+
+  -- Safety watchdog so a missed playback-finished event can never wedge the queue.
+  if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+    C_Timer.After(6.0, function()
+      if ttsSpeaking and ttsWatchdogToken == token then
+        Audio.OnTTSFinished(nil)
+      end
+    end)
+  end
+  return true
+end
+
+function Audio.Speak(text, opts)
+  opts = opts or {}
+  if not Audio.IsAudioAllowed(opts.module) then
+    return false
+  end
+  if not getSetting("audio.ttsEnabled", true) then
+    return false
+  end
+  local clean = RF.Trim(tostring(text or ""))
+  if clean == "" then
+    return false
+  end
+  -- Cap queue depth so stale raid callouts never pile up.
+  if #ttsQueue >= 8 then
+    table.remove(ttsQueue, 1)
+  end
+  local entry = { text = clean, module = opts.module, priority = opts.priority == true }
+  if entry.priority then
+    -- Maintain FIFO order within the priority lane (ahead of normal callouts).
+    local insertAt = 1
+    while insertAt <= #ttsQueue and ttsQueue[insertAt].priority do
+      insertAt = insertAt + 1
+    end
+    table.insert(ttsQueue, insertAt, entry)
+  else
+    ttsQueue[#ttsQueue + 1] = entry
+  end
+  if not ttsSpeaking then
+    return pumpTTS()
+  end
+  return true
+end
+
+function Audio.OnTTSStarted(utteranceId)
+  if not ttsSpeaking or not ttsAwaitingStart then
+    return
+  end
+  if utteranceId ~= nil and not RF.IsSecret(utteranceId) then
+    ttsActiveUtteranceId = utteranceId
+    ttsAwaitingStart = false
+  end
+end
+
+function Audio.OnTTSFinished(utteranceId)
+  if not ttsSpeaking then
+    return
+  end
+  -- Ignore playback events from other addons (NSRT/BigWigs) when we captured our own utteranceId.
+  if utteranceId ~= nil and not RF.IsSecret(utteranceId) and ttsActiveUtteranceId ~= nil then
+    if utteranceId ~= ttsActiveUtteranceId then
+      return
+    end
+  end
+  ttsSpeaking = false
+  ttsActiveUtterance = nil
+  ttsActiveUtteranceId = nil
+  ttsAwaitingStart = false
+  if #ttsQueue > 0 then
+    pumpTTS()
+  end
+end
+
+function Audio.ClearTTSQueue()
+  ttsQueue = {}
+  ttsSpeaking = false
+  ttsActiveUtterance = nil
+  ttsActiveUtteranceId = nil
+  ttsAwaitingStart = false
+  if type(C_VoiceChat) == "table" and type(C_VoiceChat.StopSpeakingText) == "function" then
+    pcall(C_VoiceChat.StopSpeakingText)
+  end
+end
+
+function Audio.GetTTSState()
+  return {
+    speaking = ttsSpeaking,
+    active = ttsActiveUtterance and ttsActiveUtterance.text or nil,
+    utteranceId = ttsActiveUtteranceId,
+    queued = #ttsQueue,
+  }
+end
+
+-- ---- Sound & OGG Pack Player (OGG > TTS > Sound pipeline) ------------------
+
+function Audio.PlayFile(pathOrId, moduleName)
+  if not Audio.IsAudioAllowed(moduleName) then
+    return false
+  end
+  local ch = Audio.GetChannel()
+  if type(pathOrId) == "number" then
+    if type(PlaySound) == "function" then
+      local ok, willPlay = pcall(PlaySound, pathOrId, ch)
+      return ok == true and willPlay ~= false
+    end
+    return false
+  end
+  if type(pathOrId) == "string" and pathOrId ~= "" then
+    if type(PlaySoundFile) == "function" then
+      local ok, willPlay = pcall(PlaySoundFile, pathOrId, ch)
+      return ok == true and willPlay ~= false
+    end
+  end
+  return false
+end
+
+--- Resolve and play a reminder cue using `OGG > TTS > Sound` (or `TTS > OGG`
+--- when `audio.ttsOverSound` is enabled). Returns the chosen mode:
+--- `"ogg"`, `"tts"`, `"sound"`, or `nil`.
+function Audio.PlayCue(opts)
+  opts = opts or {}
+  if not Audio.IsAudioAllowed(opts.module) then
+    return nil
+  end
+  local ttsFirst = getSetting("audio.ttsOverSound", false)
+  local oggPath = nil
+  if type(opts.soundPath) == "string" and opts.soundPath ~= "" then
+    oggPath = opts.soundPath
+  elseif type(opts.soundName) == "string" and opts.soundName ~= "" and RF.Theme then
+    oggPath = RF.Theme.FetchSound(opts.soundName)
+  end
+
+  local function tryOgg()
+    if oggPath and Audio.PlayFile(oggPath, opts.module) then
+      return "ogg"
+    end
+    return nil
+  end
+
+  local function tryTTS()
+    if opts.ttsDisabled == true then
+      return nil
+    end
+    if type(opts.ttsText) == "string" and RF.Trim(opts.ttsText) ~= "" then
+      if Audio.Speak(opts.ttsText, { module = opts.module, priority = opts.priority }) then
+        return "tts"
+      end
+    end
+    return nil
+  end
+
+  local function tryFallbackSound()
+    local fallbackId = opts.fallbackSoundId or (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
+    if Audio.PlayFile(fallbackId, opts.module) then
+      return "sound"
+    end
+    return nil
+  end
+
+  if ttsFirst then
+    return tryTTS() or tryOgg() or tryFallbackSound()
+  end
+  return tryOgg() or tryTTS() or tryFallbackSound()
+end
+
+function Audio.PlayCountdownTick(sec, moduleName)
+  if not getSetting("audio.countdownEnabled", true) then
+    return nil
+  end
+  local n = tonumber(sec)
+  if not n or n < 1 or n > 10 then
+    return nil
+  end
+  local packSound = RF.Theme and RF.Theme.FetchSound("RF Countdown " .. tostring(n))
+  return Audio.PlayCue({
+    module = moduleName,
+    soundPath = packSound,
+    ttsText = tostring(n),
+    priority = true,
+  })
+end
+
+--- Helper for UI pickers: returns true when a sound exceeds Midnight 12.1.5's
+--- 5.0-second C_UnitAuras.AddAuraSound cutoff.
+function Audio.ExceedsAuraSoundLimit(durationSeconds)
+  local d = tonumber(durationSeconds)
+  return d ~= nil and d > Audio.AURA_SOUND_MAX_SECONDS
+end
+
+-- ---- Combat Dialogue & SFX Muter (per-file MuteSoundFile + CVar fallback) --
+
+--- Mute explicit sound fileDataIDs without touching Dialog CVars (GQ-7: keeps
+--- 12.1.7 C_VoiceChat.SpeakText audible on the Dialog channel).
+function Audio.ApplySoundFileMutes(ids)
+  if type(ids) ~= "table" or #ids == 0 or type(MuteSoundFile) ~= "function" then
+    return false
+  end
+  mutedSoundFiles = mutedSoundFiles or {}
+  for i = 1, #ids do
+    local fid = tonumber(ids[i])
+    if fid and fid > 0 then
+      pcall(MuteSoundFile, fid)
+      mutedSoundFiles[#mutedSoundFiles + 1] = fid
+    end
+  end
+  return #mutedSoundFiles > 0
+end
+
+function Audio.RestoreSoundFileMutes()
+  if not mutedSoundFiles then
+    return false
+  end
+  if type(UnmuteSoundFile) == "function" then
+    for i = 1, #mutedSoundFiles do
+      pcall(UnmuteSoundFile, mutedSoundFiles[i])
+    end
+  end
+  mutedSoundFiles = nil
+  return true
+end
+
+function Audio.ApplyCombatMute()
+  local muteDialog = getSetting("audio.muteDialogueInCombat", false)
+  local muteSfx = getSetting("audio.muteSfxInCombat", false)
+  if not muteDialog and not muteSfx then
+    return false
+  end
+  local applied = false
+  -- Prefer per-file MuteSoundFile list when provided in Data.lua (preserves 12.1.7 Dialog TTS).
+  if muteDialog then
+    local data = RF.GetData()
+    if type(data) == "table" and type(data.muteSoundFileIds) == "table" and #data.muteSoundFileIds > 0 then
+      applied = Audio.ApplySoundFileMutes(data.muteSoundFileIds) or applied
+      muteDialog = false
+    end
+  end
+  if not muteDialog and not muteSfx then
+    return applied
+  end
+  if type(GetCVar) ~= "function" or type(SetCVar) ~= "function" then
+    return applied
+  end
+  if not savedCvars then
+    savedCvars = {}
+  end
+  if muteDialog and savedCvars.dialog == nil then
+    savedCvars.dialog = GetCVar("Sound_EnableDialog")
+  end
+  if muteSfx and savedCvars.sfx == nil then
+    savedCvars.sfx = GetCVar("Sound_EnableSFX")
+  end
+  -- Persist to RoomFortyDB so a crash/DC mid-pull recovers cleanly on next login (C12).
+  local db = RF.Profile and RF.Profile.GetDB()
+  if type(db) == "table" then
+    db.savedAudioCvars = {
+      dialog = savedCvars.dialog,
+      sfx = savedCvars.sfx,
+    }
+  end
+  if muteDialog then
+    pcall(SetCVar, "Sound_EnableDialog", "0")
+    applied = true
+  end
+  if muteSfx then
+    pcall(SetCVar, "Sound_EnableSFX", "0")
+    applied = true
+  end
+  return applied
+end
+
+function Audio.RestoreCombatMute()
+  local restored = Audio.RestoreSoundFileMutes()
+  local db = RF.Profile and RF.Profile.GetDB()
+  local snap = savedCvars or (type(db) == "table" and type(db.savedAudioCvars) == "table" and db.savedAudioCvars or nil)
+  if snap and type(SetCVar) == "function" then
+    if snap.dialog ~= nil then
+      pcall(SetCVar, "Sound_EnableDialog", snap.dialog)
+      restored = true
+    end
+    if snap.sfx ~= nil then
+      pcall(SetCVar, "Sound_EnableSFX", snap.sfx)
+      restored = true
+    end
+  end
+  savedCvars = nil
+  if type(db) == "table" then
+    db.savedAudioCvars = nil
+  end
+  return restored
+end
+
+--- Called on PLAYER_LOGIN: if a prior session crashed mid-pull while CVars were
+--- muted, restore them whenever not currently in an encounter and still "0".
+function Audio.RestoreStaleCombatMute()
+  if type(IsEncounterInProgress) == "function" and IsEncounterInProgress() then
+    return false
+  end
+  local db = RF.Profile and RF.Profile.GetDB()
+  local snap = type(db) == "table" and db.savedAudioCvars or nil
+  if type(snap) ~= "table" then
+    return false
+  end
+  local restored = false
+  if type(GetCVar) == "function" and type(SetCVar) == "function" then
+    if snap.dialog ~= nil and GetCVar("Sound_EnableDialog") == "0" then
+      pcall(SetCVar, "Sound_EnableDialog", snap.dialog)
+      restored = true
+    end
+    if snap.sfx ~= nil and GetCVar("Sound_EnableSFX") == "0" then
+      pcall(SetCVar, "Sound_EnableSFX", snap.sfx)
+      restored = true
+    end
+  end
+  savedCvars = nil
+  db.savedAudioCvars = nil
+  return restored
+end
+
+function Audio.ResetForTests()
+  ttsQueue = {}
+  ttsSpeaking = false
+  ttsActiveUtterance = nil
+  ttsActiveUtteranceId = nil
+  ttsAwaitingStart = false
+  ttsWatchdogToken = 0
+  savedCvars = nil
+  mutedSoundFiles = nil
+end
+
+-- ---- Live WoW Event Registration -------------------------------------------
+
+if RF.IsWoW then
+  local frame = CreateFrame("Frame")
+  frame:RegisterEvent("PLAYER_LOGIN")
+  frame:RegisterEvent("VOICE_CHAT_TTS_PLAYBACK_STARTED")
+  frame:RegisterEvent("VOICE_CHAT_TTS_PLAYBACK_FINISHED")
+  frame:RegisterEvent("VOICE_CHAT_TTS_PLAYBACK_FAILED")
+  frame:RegisterEvent("ENCOUNTER_START")
+  frame:RegisterEvent("ENCOUNTER_END")
+  frame:RegisterEvent("PLAYER_LOGOUT")
+  frame:SetScript("OnEvent", function(_, event, arg1)
+    if event == "PLAYER_LOGIN" then
+      Audio.RestoreStaleCombatMute()
+    elseif event == "VOICE_CHAT_TTS_PLAYBACK_STARTED" then
+      Audio.OnTTSStarted(arg1)
+    elseif event == "VOICE_CHAT_TTS_PLAYBACK_FINISHED" or event == "VOICE_CHAT_TTS_PLAYBACK_FAILED" then
+      Audio.OnTTSFinished(arg1)
+    elseif event == "ENCOUNTER_START" then
+      Audio.ApplyCombatMute()
+    elseif event == "ENCOUNTER_END" or event == "PLAYER_LOGOUT" then
+      Audio.RestoreCombatMute()
+      if event == "ENCOUNTER_END" then
+        Audio.ClearTTSQueue()
+      end
+    end
+  end)
+end
+
+return Audio

@@ -58,9 +58,10 @@ plan. At most 2000 casts (`truncated: true` past that).
 `byCharacterKey: { <key>: <pid> }` so a reminder or a loot row matches
 whichever alt someone is on.
 
-**`key`** (rows, chars, loot chars): `lower(name) .. '-' .. realm`, the realm
-lower-cased with spaces, apostrophes and hyphens removed, which is what the
-addon builds from `UnitName` + `GetNormalizedRealmName()`:
+**`key`** (rows, chars, loot chars): `asciiLower(name) .. '-' .. realm`, the realm
+ASCII-lower-cased (`[A-Z]` → `[a-z]`, matching Lua 5.1 `strlower`, leaving
+accented capitals like `Å` untouched) with spaces, apostrophes and hyphens
+removed, which is what the addon builds from `UnitName` + `GetNormalizedRealmName()`:
 `strlower(name) .. "-" .. (strlower(GetNormalizedRealmName()):gsub("[%s'%-]", ""))`.
 (Stricter than the server's `characterKey`, which keeps hyphens.)
 

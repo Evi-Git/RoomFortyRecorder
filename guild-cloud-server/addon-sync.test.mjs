@@ -180,6 +180,9 @@ test('addonKey matches Blizzard normalized realms (spaces, apostrophes, hyphens 
   assert.equal(addonKey('Aegisalt', 'Azjol-Nerub'), 'aegisalt-azjolnerub');
   assert.equal(addonKey('Solo', 'Area 52'), 'solo-area52');
   assert.equal(addonKey('Solo', ''), 'solo');
+  // Lua 5.1 strlower is ASCII-only: accented capitals must stay untouched.
+  assert.equal(addonKey('Ålexa', 'Area 52'), 'Ålexa-area52');
+  assert.equal(addonKey('Évoker', 'Ärea-52'), 'Évoker-Ärea52');
 });
 
 test('planRev grows with updatedAt and breaks ties on version', () => {
