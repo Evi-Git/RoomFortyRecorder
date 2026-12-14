@@ -827,3 +827,31 @@ test('the daily clean-up first builds the timelines still missing, then deletes 
   assert.equal(fs.readdirSync(path.join(storage, 'pulldesk', 'full')).length, 0);
   assert.equal(fs.readdirSync(path.join(storage, 'pulldesk', 'timelines')).length, 1);
 });
+
+test('savedFor (addon bundle) reads saved timelines only: the chosen pull, else the newest saved kill', async () => {
+  const { get, timelines, desk } = await fixture(
+    [pull('old-kill', 10), pull('new-kill', 3), pull('a-wipe', 2, { result: 'wipe' }), pull('heroic', 1, { difficultyId: 15 })],
+    { logs: { 'old-kill': SMALL, 'new-kill': SMALL, 'a-wipe': SMALL, heroic: SMALL } },
+  );
+  // Nothing saved yet: no answer, and nothing is built for it.
+  assert.equal(await timelines.savedFor(3429, 16, null), null);
+  assert.equal(desk.builds.length, 0);
+
+  assert.equal((await get('encounterId=3429&difficultyId=16&pullId=old-kill')).status, 200);
+  assert.equal((await get('encounterId=3429&difficultyId=16&pullId=a-wipe')).status, 200);
+  const builds = desk.builds.length;
+
+  // The newest *saved* kill (new-kill has no timeline yet).
+  const newest = await timelines.savedFor(3429, 16, null);
+  assert.equal(newest.pullId, 'old-kill');
+  assert.equal(newest.timeline.pullId, 'old-kill');
+  assert.equal(newest.timeline._enemy, undefined, 'public shape');
+  assert.equal(newest.timeline.phaseSource, undefined);
+  // A plan's chosen pull wins, a wipe too.
+  assert.equal((await timelines.savedFor(3429, 16, 'a-wipe')).pullId, 'a-wipe');
+  // A chosen pull of another difficulty, or an unknown one, falls back.
+  assert.equal((await timelines.savedFor(3429, 16, 'heroic')).pullId, 'old-kill');
+  assert.equal((await timelines.savedFor(3429, 16, '../x')).pullId, 'old-kill');
+  assert.equal(await timelines.savedFor(3429, 15, null), null);
+  assert.equal(desk.builds.length, builds, 'savedFor never builds');
+});

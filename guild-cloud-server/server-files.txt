@@ -54,3 +54,4 @@ loot.mjs
 loot-sims.mjs
 loot-ledger.mjs
 loot-overview.mjs
+addon-sync.mjs

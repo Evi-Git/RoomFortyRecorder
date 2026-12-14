@@ -476,6 +476,8 @@ export const createLoot = ({
   now = Date.now,
   log = console.warn,
   fetchImpl = fetch,
+  // Told after each notify who it went to (addon-sync.mjs sends its hint to the same people).
+  onNotify = null,
 } = {}) => {
   const dir = path.join(storage, 'loot');
   const lootJournal = () => pullDesk()?.lootJournal ?? null;
@@ -499,6 +501,11 @@ export const createLoot = ({
     });
     let sent = 0;
     for (const id of to) sent += hub.sendTo(id, event, data) || 0;
+    try {
+      onNotify?.(event, [...to]);
+    } catch (error) {
+      log(`[loot] onNotify: ${error?.message || error}`);
+    }
     return sent;
   };
 

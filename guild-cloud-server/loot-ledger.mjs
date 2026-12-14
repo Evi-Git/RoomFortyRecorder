@@ -5,7 +5,8 @@
 //
 //   GET    /loot/ledger               ?season=<sid>; own rows (lootView), everyone's (lootEdit)
 //   POST   /loot/ledger/preview       { text } RCLC JSON export -> rows, matches, warnings (lootEdit)
-//   POST   /loot/ledger/import        { text } -> saved, deduped on RCLC id (lootEdit)
+//   POST   /loot/ledger/import        { text } -> saved, deduped on RCLC id (lootEdit);
+//                                     { source: 'toolkit', awards } -> deduped on rfAwardId (wave 6)
 //   POST   /loot/ledger/entry         a hand entry or a fix (lootEdit)
 //   DELETE /loot/ledger/entry/:id     (lootEdit)
 
@@ -92,13 +93,19 @@ export const parseRclcTime = (row) => {
   return null;
 };
 
+// Blizzard's normalized realm (GetNormalizedRealmName, RCLC and RoomForty_Loot
+// `Name-Realm`) drops hyphens too: `Azjol-Nerub` arrives as `AzjolNerub`.
+const compactKey = (name, realm) => characterKey(name, String(realm ?? '').replace(/-/g, ''));
+
 const buildRosterMatcher = (team) => {
-  const byKey = new Map(); // characterKey(name, realm) -> cid
+  const byKey = new Map(); // characterKey(name, realm) and its hyphen-free form -> cid
   const byName = new Map(); // lower(name) -> cid[] (fallback only when unique & realm empty)
   for (const [cid, c] of Object.entries(isPlain(team?.chars) ? team.chars : {})) {
     if (!isPlain(c) || !c.name) continue;
     const key = characterKey(c.name, c.realm);
     if (!byKey.has(key)) byKey.set(key, cid);
+    const compact = compactKey(c.name, c.realm);
+    if (!byKey.has(compact)) byKey.set(compact, cid);
     const lname = String(c.name).toLowerCase();
     const list = byName.get(lname) ?? [];
     list.push(cid);
@@ -107,7 +114,7 @@ const buildRosterMatcher = (team) => {
   return (name, realm) => {
     if (!name) return null;
     if (realm) {
-      const hit = byKey.get(characterKey(name, realm));
+      const hit = byKey.get(characterKey(name, realm)) ?? byKey.get(compactKey(name, realm));
       if (hit) return hit;
     }
     const candidates = byName.get(name.toLowerCase());
@@ -286,6 +293,130 @@ export const parseRclcExport = async (text, { existingIds, settings, team, seaso
     rows,
     total: rows.length,
     newCount,
+    duplicateCount,
+    matchedCount,
+    unmatchedPlayers: [...unmatchedPlayers].sort(),
+    unknownResponses: [...unknownResponses].sort(),
+    warnings,
+  };
+};
+
+// ---- Toolkit award parser (wave 6) ---------------------------------------------------------
+
+const MAX_TOOLKIT_AWARDS = 2000;
+const RF_AWARD_ID = /^[A-Za-z0-9_-]{8,61}$/;
+const DIFFICULTY_IDS = [14, 15, 16, 17];
+
+/** The ledger row id of a RoomForty_Loot award (never collides with RCLC's numeric ids). */
+export const toolkitRowId = (rfAwardId) => `rf-${rfAwardId}`;
+
+/**
+ * Parse awards the Toolkit read from the addon's SavedVariables
+ * (`RoomFortyDB.lootAwards`) into LedgerRows + the same summary as
+ * parseRclcExport. Deduped on `rfAwardId`. Contract: docs/AddonSync.md.
+ */
+export const parseToolkitAwards = async (awards, { existingIds, settings, team, seasonAt, resolveBoss, by }) => {
+  if (!Array.isArray(awards)) throw new LedgerError('Expected a list of RoomForty loot awards');
+  if (awards.length === 0) throw new LedgerError('There are no loot awards to import');
+  if (awards.length > MAX_TOOLKIT_AWARDS) throw new LedgerError(`An import can have at most ${MAX_TOOLKIT_AWARDS} awards`);
+
+  const matchCid = buildRosterMatcher(team);
+  const responsesMap = isPlain(settings?.responses) ? settings.responses : {};
+  const seenInBatch = new Set();
+  const rows = [];
+  const unmatchedPlayers = new Set();
+  const unknownResponses = new Set();
+  let duplicateCount = 0;
+  let skippedInvalid = 0;
+  let matchedCount = 0;
+
+  for (const award of awards) {
+    const rfAwardId = isPlain(award) && typeof award.rfAwardId === 'string' ? award.rfAwardId : '';
+    const itemId = Number(award?.itemId);
+    const at = Number(award?.at);
+    const { name, realm } = splitPlayerName(award?.player);
+    if (
+      !RF_AWARD_ID.test(rfAwardId) ||
+      !Number.isInteger(itemId) ||
+      itemId <= 0 ||
+      !Number.isInteger(at) ||
+      at <= 0 ||
+      at > 4102444800000 ||
+      !name
+    ) {
+      skippedInvalid += 1;
+      continue;
+    }
+    const id = toolkitRowId(rfAwardId);
+    if (seenInBatch.has(id)) {
+      duplicateCount += 1;
+      continue;
+    }
+    seenInBatch.add(id);
+    if (existingIds.has(id)) duplicateCount += 1;
+
+    const cid = matchCid(name, realm);
+    if (cid) matchedCount += 1;
+    else unmatchedPlayers.add(realm ? `${name}-${realm}` : name);
+
+    const response = cleanText(award.response, 80);
+    const responseId = cleanText(award.responseId, 40);
+    const kind = kindOf({ response, responseID: responseId }, responsesMap);
+    if (!SYSTEM_KINDS[responseId.toUpperCase()] && response && !own(responsesMap, responseKey(response))) {
+      unknownResponses.add(response);
+    }
+    const bossName = cleanText(award.bossName, 80);
+    const givenEncounter = Number(award.encounterId);
+    const encounterId = Number.isInteger(givenEncounter) && givenEncounter > 0 ? givenEncounter : resolveBoss(bossName, itemId);
+    const givenDifficulty = Number(award.difficultyId);
+    const difficultyId = DIFFICULTY_IDS.includes(givenDifficulty) ? givenDifficulty : null;
+    const ilvl = Number(award.ilvl);
+    // eslint-disable-next-line no-await-in-loop -- fast in-memory lookup
+    const seasonObj = await seasonAt(at);
+    const note = cleanText(award.note, 200);
+
+    rows.push({
+      id,
+      at,
+      season: seasonObj?.id ?? null,
+      cid,
+      name,
+      realm,
+      itemId,
+      itemName: cleanText(award.itemName, 120) || `Item #${itemId}`,
+      ilvl: Number.isInteger(ilvl) && ilvl > 0 && ilvl <= 2000 ? ilvl : null,
+      encounterId: encounterId ?? null,
+      bossName,
+      instance: cleanText(award.instance, 120),
+      difficultyId,
+      response,
+      responseId,
+      kind,
+      ...(note ? { note } : {}),
+      source: 'toolkit',
+      by,
+    });
+  }
+
+  sortRows(rows);
+  const warnings = [];
+  if (skippedInvalid > 0) warnings.push(`Skipped ${skippedInvalid} malformed award${skippedInvalid === 1 ? '' : 's'}`);
+  if (unmatchedPlayers.size > 0) {
+    const sample = [...unmatchedPlayers].sort().slice(0, 6).join(', ');
+    const more = unmatchedPlayers.size > 6 ? ` (+${unmatchedPlayers.size - 6} more)` : '';
+    warnings.push(
+      `${unmatchedPlayers.size} player${unmatchedPlayers.size === 1 ? '' : 's'} not matched to the roster (kept with no character link): ${sample}${more}`,
+    );
+  }
+  if (unknownResponses.size > 0) {
+    warnings.push(
+      `Unknown response${unknownResponses.size === 1 ? '' : 's'} mapped to Other (edit in Loot settings): ${[...unknownResponses].sort().join(', ')}`,
+    );
+  }
+  return {
+    rows,
+    total: rows.length,
+    newCount: rows.filter((r) => !existingIds.has(r.id)).length,
     duplicateCount,
     matchedCount,
     unmatchedPlayers: [...unmatchedPlayers].sort(),
@@ -473,6 +604,10 @@ export const createLootLedger = (context) => {
     return ids;
   };
 
+  /** `{ text }` is an RCLC export; `{ source: 'toolkit', awards }` is RoomForty_Loot's. */
+  const parseImport = (body, options) =>
+    body.source === 'toolkit' ? parseToolkitAwards(body.awards, options) : parseRclcExport(body.text, options);
+
   const handle = async (req, res, rest, io) => {
     if ((await io.can?.('lootView')) !== true) {
       return io.fail(res, 403, 'Your Discord role cannot view Loot');
@@ -527,7 +662,7 @@ export const createLootLedger = (context) => {
           buildBossMatcher(context),
         ]);
         const existingIds = knownRclcIds(stored);
-        const result = await parseRclcExport(body.text, {
+        const result = await parseImport(body, {
           existingIds,
           settings,
           team,
@@ -553,7 +688,7 @@ export const createLootLedger = (context) => {
         const existingIds = knownRclcIds(stored);
         const by = String(io.person.discordId ?? '');
         const byName = String(io.person.userName ?? '');
-        const parsed = await parseRclcExport(body.text, {
+        const parsed = await parseImport(body, {
           existingIds,
           settings,
           team,
@@ -591,7 +726,7 @@ export const createLootLedger = (context) => {
             byName,
             action: 'loot.ledger.import',
             target: 'ledger',
-            detail: { imported: addedRows.length, duplicates, total: parsed.total },
+            detail: { source: body.source === 'toolkit' ? 'toolkit' : 'rclc', imported: addedRows.length, duplicates, total: parsed.total },
           });
           const affectedCids = [...new Set(addedRows.map((r) => r.cid).filter(Boolean))];
           const owners = ownersOfCids(team, affectedCids);
@@ -664,7 +799,8 @@ export const createLootLedger = (context) => {
           const next = { ...map };
           delete next[id];
           const deleted = isPlain(cur?.deleted) ? { ...cur.deleted } : {};
-          if (removed.source === 'rclc') deleted[id] = now();
+          // Imported rows stay gone: a re-import (or the Toolkit's next sync) skips them.
+          if (removed.source === 'rclc' || (removed.source === 'toolkit' && id.startsWith('rf-'))) deleted[id] = now();
           return { v: 1, rows: next, deleted };
         });
 

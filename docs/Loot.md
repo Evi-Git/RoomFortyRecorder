@@ -179,6 +179,7 @@ Server-owned, `<storage>/loot/ledger.json`.
 | `GET /loot/ledger?season=<sid>` | lootView | `{ season, rows: LedgerRow[] }`: own rows, everyone's with lootEdit. No season: the current one. |
 | `POST /loot/ledger/preview` | lootEdit | `{ text }` (RCLC JSON export) → rows, roster matches, warnings. Nothing saved. |
 | `POST /loot/ledger/import` | lootEdit | Same, saved. Deduped on the RCLC `id`. |
+| `POST /loot/ledger/preview` · `/import` with `{ source: 'toolkit', awards }` | lootEdit | RoomForty_Loot awards (wave 6), row id `rf-<rfAwardId>`, deduped on it. See [AddonSync.md](AddonSync.md). |
 | `POST /loot/ledger/entry` | lootEdit | Add a row by hand, or fix one (same `id`). |
 | `DELETE /loot/ledger/entry/:id` | lootEdit | |
 
@@ -194,7 +195,8 @@ preview warning. `responseID` alone never decides (RM40 reuses ids across
 buttons). `instance` is `<raid>-<difficulty>` (maybe " - Flexible Raiding");
 difficulty may be empty (outdoor bonus roll → `difficultyId: null`). No item
 level in RCLC (`ilvl: null`). Match `Name-Realm` to roster characters; keep
-unmatched rows with `cid: null`. "Loot this season" counts `COUNCIL_KINDS`
+unmatched rows with `cid: null`. Deleting an imported row (`rclc`, or `toolkit` with an `rf-` id)
+leaves a tombstone, so the same export or the Toolkit's next sync never brings it back. "Loot this season" counts `COUNCIL_KINDS`
 only; bonus and personal rows are listed but counted apart.
 
 ## Overview (`loot-overview.mjs`)

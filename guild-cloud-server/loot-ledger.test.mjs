@@ -63,6 +63,7 @@ const makeHarness = async ({ withSeasons = true } = {}) => {
     set(['players', 'pbob0001'], { name: 'Bob', role: 'healer', discordId: ids.bob, note: '', order: 2 }),
     set(['chars', 'halice01'], { player: 'palice01', name: 'Aegispal', realm: 'Area 52', class: 'PALADIN', spec: 66, status: 'main' }),
     set(['chars', 'hbob0001'], { player: 'pbob0001', name: 'Lumenpriest', realm: 'Area 52', class: 'PRIEST', spec: 257, status: 'main' }),
+    set(['chars', 'hbob0002'], { player: 'pbob0001', name: 'Hyphenalt', realm: 'Azjol-Nerub', class: 'MAGE', spec: 63, status: 'alt' }),
   ]);
   if (withSeasons) {
     await postDoc('loot', 'settings', [
@@ -403,4 +404,106 @@ test('C7: preview caps sample rows while reporting exact total and newCount', as
   assert.equal(prev.body.total, 35);
   assert.equal(prev.body.newCount, 35);
   assert.equal(prev.body.rows.length, 25);
+});
+
+// ---- Wave 6: RoomForty_Loot awards from the Toolkit -----------------------------------
+
+const award = (n, extra = {}) => ({
+  rfAwardId: `rfaward-${String(n).padStart(4, '0')}`,
+  at: 1792000000000 + n * 1000,
+  player: 'Aegispal-Area 52',
+  itemId: 900001,
+  itemName: 'Synthetic Idol',
+  ilvl: 678,
+  encounterId: 6001,
+  difficultyId: 16,
+  response: 'BiS',
+  responseId: '1',
+  ...extra,
+});
+
+test('W6: toolkit awards import deduped on rfAwardId, linked, audited and notified', async () => {
+  const { loot, call, auditEvents, sent } = await makeHarness();
+  const awards = [award(1), award(2, { player: 'Lumenpriest-Area 52', response: 'Minor Upgrade', note: 'council note' }), award(3, { player: 'Strangerpug-Area 52' })];
+
+  const prev = await call('officer', 'POST', ['ledger', 'preview'], { body: { source: 'toolkit', awards } });
+  assert.equal(prev.status, 200);
+  assert.equal(prev.body.newCount, 3);
+  assert.equal(prev.body.matchedCount, 2);
+  assert.deepEqual(prev.body.unmatchedPlayers, ['Strangerpug-Area 52']);
+  assert.equal((await loot.ledger.rowsOf('all')).length, 0, 'preview saves nothing');
+
+  sent.length = 0;
+  const imp = await call('officer', 'POST', ['ledger', 'import'], { body: { source: 'toolkit', awards: [...awards, award(1)] } });
+  assert.equal(imp.status, 200);
+  assert.equal(imp.body.imported, 3);
+  assert.equal(imp.body.duplicates, 1, 'the repeated award in one batch');
+  const rows = await loot.ledger.rowsOf('all');
+  const first = rows.find((r) => r.id === 'rf-rfaward-0001');
+  assert.equal(first.source, 'toolkit');
+  assert.equal(first.cid, 'halice01');
+  assert.equal(first.ilvl, 678);
+  assert.equal(first.encounterId, 6001);
+  assert.equal(first.difficultyId, 16);
+  assert.equal(first.season, 'smid2');
+  assert.equal(rows.find((r) => r.id === 'rf-rfaward-0002').note, 'council note');
+  assert.equal(auditEvents.at(-1).action, 'loot.ledger.import');
+  assert.equal(auditEvents.at(-1).detail.source, 'toolkit');
+  assert.ok(sent.some((s) => s.event === 'lootLedger'));
+
+  // The Toolkit's next sync sends the same awards again: nothing new.
+  const again = await call('officer', 'POST', ['ledger', 'import'], { body: { source: 'toolkit', awards } });
+  assert.equal(again.body.imported, 0);
+  assert.equal(again.body.duplicates, 3);
+});
+
+test('W6: Blizzard-normalized realms (hyphen dropped) match hyphenated roster realms; ilvl capped at 2000', async () => {
+  const { loot, call } = await makeHarness();
+  const imp = await call('officer', 'POST', ['ledger', 'import'], {
+    body: { source: 'toolkit', awards: [award(1, { player: 'Hyphenalt-AzjolNerub', ilvl: 2001 }), award(2, { player: 'Hyphenalt-Azjol-Nerub' })] },
+  });
+  assert.equal(imp.status, 200);
+  assert.equal(imp.body.imported, 2);
+  const rows = await loot.ledger.rowsOf('all');
+  const normalized = rows.find((r) => r.id === 'rf-rfaward-0001');
+  assert.equal(normalized.cid, 'hbob0002');
+  assert.equal(normalized.ilvl, null, 'same 1-2000 range as hand entry');
+  assert.equal(rows.find((r) => r.id === 'rf-rfaward-0002').cid, 'hbob0002');
+});
+
+test('W6: a deleted toolkit award stays deleted on the next sync', async () => {
+  const { loot, call } = await makeHarness();
+  await call('officer', 'POST', ['ledger', 'import'], { body: { source: 'toolkit', awards: [award(1), award(2)] } });
+  const del = await call('officer', 'DELETE', ['ledger', 'entry', 'rf-rfaward-0001']);
+  assert.equal(del.body.deleted, true);
+  const again = await call('officer', 'POST', ['ledger', 'import'], { body: { source: 'toolkit', awards: [award(1), award(2)] } });
+  assert.equal(again.body.imported, 0);
+  assert.deepEqual((await loot.ledger.rowsOf('all')).map((r) => r.id), ['rf-rfaward-0002']);
+});
+
+test('W6: toolkit import validates awards and stays officer-only', async () => {
+  const { call } = await makeHarness();
+  const denied = await call('alice', 'POST', ['ledger', 'import'], { body: { source: 'toolkit', awards: [award(1)] } });
+  assert.equal(denied.status, 403);
+  assert.equal((await call('officer', 'POST', ['ledger', 'import'], { body: { source: 'toolkit', awards: 'x' } })).status, 400);
+  assert.equal((await call('officer', 'POST', ['ledger', 'import'], { body: { source: 'toolkit', awards: [] } })).status, 400);
+  const bad = await call('officer', 'POST', ['ledger', 'preview'], {
+    body: {
+      source: 'toolkit',
+      awards: [
+        award(1, { rfAwardId: 'short' }),
+        award(2, { rfAwardId: '../../etc' }),
+        award(3, { itemId: -1 }),
+        award(4, { at: 'yesterday' }),
+        award(5, { player: '' }),
+        award(6, { difficultyId: 99, ilvl: 'high', encounterId: 'x' }),
+        'not an award',
+      ],
+    },
+  });
+  assert.equal(bad.status, 200);
+  assert.equal(bad.body.total, 1);
+  assert.equal(bad.body.rows[0].difficultyId, null);
+  assert.equal(bad.body.rows[0].ilvl, null);
+  assert.ok(bad.body.warnings.some((w) => w.startsWith('Skipped 6 malformed awards')));
 });
