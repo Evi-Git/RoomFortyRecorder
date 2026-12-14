@@ -11,6 +11,7 @@ import { getLocalePhrase } from 'localisation/translations';
 import GeneralSettings from './GeneralSettings';
 import AppearanceSettings from './AppearanceSettings';
 import FlavourSettings from './FlavourSettings';
+import AddonSyncSettings from './AddonSyncSettings';
 import PVESettings from './PVESettings';
 import CloudSettings from './CloudSettings';
 import { PageHeader } from './components/PageHeader/PageHeader';
@@ -106,6 +107,7 @@ const SettingsPage: React.FC<IProps> = (props: IProps) => {
                 appState={appState}
                 combatLoggingStatus={combatLoggingStatus}
               />
+              <AddonSyncSettings config={config} setConfig={setConfig} />
               <PVESettings appState={appState} />
               <ManualSettings
                 appState={appState}

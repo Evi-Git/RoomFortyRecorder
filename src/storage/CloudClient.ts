@@ -1138,6 +1138,49 @@ export default class CloudClient implements StorageClient {
   }
 
   /**
+   * [RoomFortyRecorder] Wave 6: fetch GET /api/guild/<guild>/addon/bundle with
+   * ETag / 304 support. Never sends X-View-As-Role so on-disk Data.lua always
+   * reflects the real signed-in user's permissions.
+   */
+  public async addonBundleRequest(
+    etag?: string | null,
+  ): Promise<
+    | { status: 200; data: unknown; etag: string | null }
+    | { status: 304 }
+    | { status: 404 }
+  > {
+    const guild = encodeURIComponent(this.guild);
+    const url = `${CloudClient.api}/guild/${guild}/addon/bundle`;
+    const headers: Record<string, string> = {};
+    if (this.authHeader) headers.Authorization = this.authHeader;
+    if (etag) headers['If-None-Match'] = etag;
+
+    const res = await cloudHttp
+      .request({
+        method: 'get',
+        url,
+        headers,
+        timeout: 30000,
+        maxBodyLength: 32 * 1024 * 1024,
+        maxContentLength: 32 * 1024 * 1024,
+        responseType: 'json',
+        validateStatus: (s) => (s >= 200 && s < 300) || s === 304 || s === 404,
+      })
+      .catch((error) => {
+        if (axios.isAxiosError(error) && error.response?.status === 401) {
+          this.recheckAfter401();
+        }
+        throw error;
+      });
+
+    if (res.status === 304) return { status: 304 };
+    if (res.status === 404) return { status: 404 };
+    const nextEtag =
+      typeof res.headers?.etag === 'string' ? res.headers.etag : null;
+    return { status: 200, data: res.data, etag: nextEtag };
+  }
+
+  /**
    * Get an object and write it to a file.
    */
   public async getAsFile(

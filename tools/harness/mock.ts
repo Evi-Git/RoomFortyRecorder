@@ -344,6 +344,37 @@ const table: Record<string, Answer> = {
   ],
   bugReport: () => ({ ok: true }),
   uploadFailureAction: () => [],
+  addonSync: (args) => {
+    const req = (args?.[0] ?? {}) as {
+      action?: string;
+      autoSync?: boolean;
+      wowRetailPath?: string;
+    };
+    if (req.action === 'openAddonsDir') return { ok: true, data: { opened: true } };
+    return {
+      ok: true,
+      data: {
+        state: 'synced',
+        autoSync: req.autoSync ?? true,
+        wowRetailPath:
+          req.wowRetailPath || 'C:\\Games\\World of Warcraft\\_retail_',
+        wowRetailPathOverride: req.wowRetailPath ?? '',
+        wowPathSource: req.wowRetailPath ? 'override' : 'retailLogPath',
+        addonsDir:
+          'C:\\Games\\World of Warcraft\\_retail_\\Interface\\AddOns',
+        installedVersion: '1.0.0',
+        bundledVersion: '1.0.0',
+        addonUpToDate: true,
+        bundleHash: 'a1b2c3d4e5f60718',
+        lastSyncedAt: Date.now() - 45_000,
+        planCount: 4,
+        accountsCount: 1,
+        lastAwardImportAt: null,
+        importedAwardsCount: 0,
+        error: null,
+      },
+    };
+  },
   signInWithDiscord: () => ({ ok: true, userName: 'Harness Raider', guildName: 'Room Forty' }),
   cancelDiscordSignIn: () => undefined,
   signOutDiscord: () => undefined,

@@ -29,6 +29,10 @@ import {
 import { sidebarLabels } from 'renderer/sidebarLabels';
 import { describeUpload } from 'renderer/uploadLines';
 import { cn } from 'renderer/components/utils';
+import { Pages } from 'main/types';
+import { useGoTo } from 'renderer/nav/goTo';
+import { useAddonSync } from 'renderer/addon/useAddonSync';
+import { describeAddonSync } from 'renderer/addon/addonStatus';
 
 type ApplicationStatusCardProps = {
   recorderStatus: RecStatus;
@@ -60,6 +64,19 @@ const ApplicationStatusCard = ({
   setPreviewEnabled,
   compact = false,
 }: ApplicationStatusCardProps) => {
+  const goTo = useGoTo();
+  const { status: addonStatus } = useAddonSync();
+  const addonInfo = describeAddonSync(addonStatus);
+  const addonDotTone: 'good' | 'warn' | 'bad' | 'brass' | 'quiet' =
+    addonStatus?.state === 'synced'
+      ? 'good'
+      : addonStatus?.state === 'error'
+        ? 'bad'
+        : addonStatus?.state === 'noWowPath'
+          ? 'warn'
+          : addonStatus?.state === 'syncing'
+            ? 'brass'
+            : 'quiet';
   const signInState = appState.cloudStatus.signIn.state;
   const server = useServerCheck(signInState);
   const lastPull = useLastPull();
@@ -100,6 +117,13 @@ const ApplicationStatusCard = ({
       attention = 'bad';
     if (!attention && pull?.tone === 'warn') attention = 'warn';
     if (watcher && !mainDot && !attention) attention = 'warn';
+    if (!attention && addonStatus?.state === 'error') attention = 'bad';
+    if (
+      !attention &&
+      addonStatus?.state === 'noWowPath' &&
+      addonStatus.autoSync
+    )
+      attention = 'warn';
     const summary = (
       <>
         <span className={cn('text-sm font-semibold', TONE_TEXT[rec.tone])}>
@@ -108,6 +132,14 @@ const ApplicationStatusCard = ({
         <span className={cn('text-xs', TONE_TEXT[srv.tone])}>
           {srv.trail ? `${srv.lead} · ${srv.trail}` : srv.lead}
         </span>
+        {addonInfo.showInSidebar && (
+          <span
+            title={addonInfo.detail}
+            className={cn('text-xs', TONE_TEXT[addonDotTone])}
+          >
+            {addonInfo.shortLabel}
+          </span>
+        )}
         {watcher && (
           <span
             title={watcher.title}
@@ -189,6 +221,28 @@ const ApplicationStatusCard = ({
         setConfig={setConfig}
         server={server}
       />
+      {addonInfo.showInSidebar && (
+        <button
+          type="button"
+          data-status="addon-sync"
+          data-state={addonStatus?.state ?? 'unknown'}
+          title={addonInfo.detail}
+          onClick={() =>
+            goTo({ page: Pages.Settings, target: { tab: 'game' } })
+          }
+          className={cn(
+            'pl-4 text-left text-xs leading-4 font-sans m-0 flex items-center gap-x-1.5 min-w-0 rounded hover:text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand',
+            TONE_TEXT[addonDotTone],
+          )}
+        >
+          <Dot
+            tone={addonDotTone}
+            pulse={addonStatus?.state === 'syncing'}
+            className="h-1.5 w-1.5 shrink-0 shadow-none"
+          />
+          <span className="truncate">{addonInfo.shortLabel}</span>
+        </button>
+      )}
       <SidebarUploadWidget transfers={transfers} />
       {watcher && (
         <p

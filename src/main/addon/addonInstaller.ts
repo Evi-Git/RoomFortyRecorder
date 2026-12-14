@@ -1,0 +1,279 @@
+/**
+ * [RoomFortyRecorder] Wave 6: atomic addon installer (`assets/addon/` ->
+ * `<WoW>/_retail_/Interface/AddOns/`) and `RoomForty_Data` generator.
+ * Pure Node fs + crypto (no Electron imports) for full Linux unit testing.
+ */
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { formatDataLua, formatDataToc } from './luaFormat';
+import type { AddonBundle, AddonManifest } from './types';
+
+const INSTALLED_MANIFEST_REL = path.join('RoomForty', '.rf-manifest.json');
+const DATA_ADDON_DIR = 'RoomForty_Data';
+const DATA_HASH_FILE = '.rf-bundle-hash';
+
+let tmpSeq = 0;
+
+export const sha256Hex = (data: Buffer | string): string =>
+  crypto.createHash('sha256').update(data).digest('hex');
+
+/**
+ * Reject absolute paths, drive letters, null bytes, and `..` traversal in
+ * manifest relative file paths.
+ */
+export const isSafeManifestPath = (relPath: string): boolean => {
+  if (!relPath || typeof relPath !== 'string') return false;
+  if (relPath.includes('\0')) return false;
+  if (relPath.startsWith('/') || relPath.startsWith('\\')) return false;
+  if (/^[A-Za-z]:/.test(relPath)) return false;
+  const segments = relPath.split(/[/\\]/);
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return false;
+  return true;
+};
+
+const assertInsideDir = (baseDir: string, targetPath: string): string => {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(targetPath);
+  const rel = path.relative(resolvedBase, resolvedTarget);
+  if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`Refusing path outside target root: ${targetPath}`);
+  }
+  return resolvedTarget;
+};
+
+/**
+ * Write a file atomically via a sibling `.rf-tmp-*` file + rename, so WoW
+ * never reads a half-written `.lua` or `.toc` file on `/reload`.
+ */
+export const atomicWriteFile = async (
+  targetPath: string,
+  content: Buffer | string,
+): Promise<void> => {
+  const dir = path.dirname(targetPath);
+  await fs.promises.mkdir(dir, { recursive: true });
+  tmpSeq += 1;
+  const tmpPath = path.join(
+    dir,
+    `.${path.basename(targetPath)}.rf-tmp-${process.pid}-${tmpSeq}`,
+  );
+  try {
+    await fs.promises.writeFile(tmpPath, content);
+    await fs.promises.rename(tmpPath, targetPath);
+  } catch (error) {
+    await fs.promises.unlink(tmpPath).catch(() => {});
+    throw error;
+  }
+};
+
+const readManifestJson = async (
+  filePath: string,
+): Promise<AddonManifest | null> => {
+  try {
+    const raw = await fs.promises.readFile(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<AddonManifest>;
+    if (
+      !parsed ||
+      typeof parsed.version !== 'string' ||
+      !parsed.files ||
+      typeof parsed.files !== 'object' ||
+      Array.isArray(parsed.files)
+    ) {
+      return null;
+    }
+    const files: Record<string, string> = {};
+    for (const [rel, hash] of Object.entries(parsed.files)) {
+      if (!isSafeManifestPath(rel) || typeof hash !== 'string') {
+        throw new Error(`Invalid manifest entry: ${rel}`);
+      }
+      files[rel] = hash.toLowerCase();
+    }
+    return {
+      version: parsed.version,
+      interfaceVersion:
+        typeof parsed.interfaceVersion === 'string'
+          ? parsed.interfaceVersion
+          : undefined,
+      files,
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+    throw error;
+  }
+};
+
+export const readBundledManifest = async (
+  bundledRoot: string,
+): Promise<AddonManifest | null> =>
+  readManifestJson(path.join(bundledRoot, 'manifest.json'));
+
+export const readInstalledManifest = async (
+  addonsDir: string,
+): Promise<AddonManifest | null> => {
+  try {
+    return await readManifestJson(path.join(addonsDir, INSTALLED_MANIFEST_REL));
+  } catch {
+    return null;
+  }
+};
+
+export type InstallResult = {
+  bundledVersion: string | null;
+  installedVersion: string | null;
+  updatedFiles: number;
+  removedFiles: number;
+  upToDate: boolean;
+};
+
+/**
+ * Install or update bundled `assets/addon/` files into `Interface/AddOns/`.
+ * Only rewrites files whose on-disk SHA-256 differs from the manifest; removes
+ * obsolete files tracked by the prior `.rf-manifest.json`.
+ *
+ * When `assets/addon/manifest.json` does not exist yet (e.g. before PR 3 ships
+ * the Lua addon sources), returns cleanly with `bundledVersion: null`.
+ */
+export const installBundledAddons = async (
+  bundledRoot: string,
+  addonsDir: string,
+): Promise<InstallResult> => {
+  const bundled = await readBundledManifest(bundledRoot);
+  const prevInstalled = await readInstalledManifest(addonsDir);
+
+  if (!bundled) {
+    return {
+      bundledVersion: null,
+      installedVersion: prevInstalled?.version ?? null,
+      updatedFiles: 0,
+      removedFiles: 0,
+      upToDate: true,
+    };
+  }
+
+  await fs.promises.mkdir(addonsDir, { recursive: true });
+
+  let updatedFiles = 0;
+  for (const [rel, expectedHash] of Object.entries(bundled.files)) {
+    const srcPath = assertInsideDir(bundledRoot, path.join(bundledRoot, rel));
+    const dstPath = assertInsideDir(addonsDir, path.join(addonsDir, rel));
+
+    let needsWrite = true;
+    try {
+      const existing = await fs.promises.readFile(dstPath);
+      if (sha256Hex(existing) === expectedHash) {
+        needsWrite = false;
+      }
+    } catch {
+      needsWrite = true;
+    }
+
+    if (needsWrite) {
+      const srcBytes = await fs.promises.readFile(srcPath);
+      const actualHash = sha256Hex(srcBytes);
+      if (actualHash !== expectedHash) {
+        throw new Error(
+          `Bundled addon checksum mismatch for ${rel} (expected ${expectedHash}, got ${actualHash})`,
+        );
+      }
+      await atomicWriteFile(dstPath, srcBytes);
+      updatedFiles += 1;
+    }
+  }
+
+  // Clean up files that belonged to a previous RoomForty bundle version and are
+  // no longer present in the new manifest.
+  let removedFiles = 0;
+  if (prevInstalled) {
+    for (const oldRel of Object.keys(prevInstalled.files)) {
+      if (Object.hasOwn(bundled.files, oldRel)) continue;
+      if (!isSafeManifestPath(oldRel)) continue;
+      const oldPath = assertInsideDir(addonsDir, path.join(addonsDir, oldRel));
+      try {
+        await fs.promises.unlink(oldPath);
+        removedFiles += 1;
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+
+  const manifestDst = assertInsideDir(
+    addonsDir,
+    path.join(addonsDir, INSTALLED_MANIFEST_REL),
+  );
+  if (
+    updatedFiles > 0 ||
+    removedFiles > 0 ||
+    prevInstalled?.version !== bundled.version
+  ) {
+    await atomicWriteFile(manifestDst, `${JSON.stringify(bundled, null, 2)}\n`);
+  }
+
+  return {
+    bundledVersion: bundled.version,
+    installedVersion: bundled.version,
+    updatedFiles,
+    removedFiles,
+    upToDate: true,
+  };
+};
+
+export type WriteDataResult = {
+  written: boolean;
+  bundleHash: string;
+  dataFile: string;
+};
+
+/**
+ * Atomically write `Interface/AddOns/RoomForty_Data/RoomForty_Data.toc` and
+ * `Data.lua`. Skips disk writes when `.rf-bundle-hash` already matches and
+ * both files exist.
+ */
+export const writeDataAddon = async (
+  addonsDir: string,
+  bundle: AddonBundle,
+  opts: { version?: string; interfaceVersion?: string } = {},
+): Promise<WriteDataResult> => {
+  const dataDir = assertInsideDir(
+    addonsDir,
+    path.join(addonsDir, DATA_ADDON_DIR),
+  );
+  const tocPath = path.join(dataDir, 'RoomForty_Data.toc');
+  const dataPath = path.join(dataDir, 'Data.lua');
+  const hashPath = path.join(dataDir, DATA_HASH_FILE);
+  const hash = String(bundle.bundleHash || sha256Hex(JSON.stringify(bundle)));
+
+  try {
+    const existingHash = (await fs.promises.readFile(hashPath, 'utf8')).trim();
+    if (
+      existingHash === hash &&
+      fs.existsSync(tocPath) &&
+      fs.existsSync(dataPath)
+    ) {
+      return { written: false, bundleHash: hash, dataFile: dataPath };
+    }
+  } catch {
+    // Missing or unreadable hash file — write fresh.
+  }
+
+  await atomicWriteFile(
+    tocPath,
+    formatDataToc(opts.version, opts.interfaceVersion),
+  );
+  await atomicWriteFile(dataPath, formatDataLua(bundle));
+  await atomicWriteFile(hashPath, `${hash}\n`);
+
+  return { written: true, bundleHash: hash, dataFile: dataPath };
+};
+
+export const readInstalledDataHash = async (
+  addonsDir: string,
+): Promise<string | null> => {
+  try {
+    const hashPath = path.join(addonsDir, DATA_ADDON_DIR, DATA_HASH_FILE);
+    const val = (await fs.promises.readFile(hashPath, 'utf8')).trim();
+    return val || null;
+  } catch {
+    return null;
+  }
+};
