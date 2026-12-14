@@ -36,16 +36,20 @@ const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (v, k) => (isPlain(v) && Object.hasOwn(v, k) ? v[k] : undefined);
 const entries = (v) => (isPlain(v) ? Object.entries(v) : []);
 
+const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
 /**
- * The key the addon matches characters on: lower-case name, `-`, realm
- * lower-cased with spaces, apostrophes and hyphens removed. In Lua:
+ * The key the addon matches characters on: ASCII-lower-case name, `-`, realm
+ * ASCII-lower-cased with spaces, apostrophes and hyphens removed. In Lua:
  * `strlower(name) .. '-' .. strlower(GetNormalizedRealmName()):gsub("[%s'%-]", '')`.
+ * Lua 5.1 `strlower` is ASCII-only (leaves accented capitals like `Å` intact),
+ * so the server must lowercase `[A-Z]` only to stay byte-identical.
  * (Stricter than members.characterKey, which keeps hyphens: Blizzard's
  * normalized realm drops them.)
  */
 export const addonKey = (name, realm) => {
-  const n = String(name ?? '').trim().toLowerCase();
-  const r = String(realm ?? '').toLowerCase().replace(/[\s'’`-]/g, '');
+  const n = asciiLower(String(name ?? '').trim());
+  const r = asciiLower(String(realm ?? '')).replace(/[\s'’`-]/g, '');
   return r ? `${n}-${r}` : n;
 };
 

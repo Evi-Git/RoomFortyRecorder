@@ -49,6 +49,7 @@ local outboundQueue = {}
 local activeRestrictions = {}
 local inEncounter = false
 local msgSeq = 0
+local sessionSalt = string.format("%x", (RF.ServerTime() % 65535) + 1)
 local flushScheduled = false
 
 -- ---- Pure-Lua deterministic fallback serializer (used in Lua 5.1 tests) ----
@@ -82,7 +83,7 @@ local function encodePlain(v)
   elseif t == "boolean" then
     return v and "B1" or "B0"
   elseif t == "number" then
-    return "D" .. tostring(v)
+    return "D" .. string.format("%.17g", v)
   elseif t == "string" then
     local esc = escapeStr(v)
     return "S" .. tostring(#esc) .. ":" .. esc
@@ -104,32 +105,58 @@ local function encodePlain(v)
   return "N"
 end
 
-local function decodePlainAt(s, pos)
+local MAX_DECODE_DEPTH = 24
+
+local function decodePlainAt(s, pos, depth)
+  depth = depth or 0
+  if depth > MAX_DECODE_DEPTH or type(s) ~= "string" or type(pos) ~= "number" or pos < 1 or pos > #s then
+    return nil, nil
+  end
   local tag = string.sub(s, pos, pos)
   if tag == "N" then
     return nil, pos + 1
   elseif tag == "B" then
-    return string.sub(s, pos + 1, pos + 1) == "1", pos + 2
+    local bit = string.sub(s, pos + 1, pos + 1)
+    if bit ~= "0" and bit ~= "1" then
+      return nil, nil
+    end
+    return bit == "1", pos + 2
   elseif tag == "D" then
     local numStr, nextPos = string.match(s, "^([%-%d%.eE%+]+)()", pos + 1)
-    return tonumber(numStr), nextPos
+    if not numStr or not nextPos then
+      return nil, nil
+    end
+    local num = tonumber(numStr)
+    if num == nil then
+      return nil, nil
+    end
+    return num, nextPos
   elseif tag == "S" then
     local lenStr, colonPos = string.match(s, "^(%d+):()", pos + 1)
-    local len = tonumber(lenStr) or 0
+    if not lenStr or not colonPos then
+      return nil, nil
+    end
+    local len = tonumber(lenStr)
+    if not len or len < 0 or (colonPos + len - 1) > #s then
+      return nil, nil
+    end
     local raw = string.sub(s, colonPos, colonPos + len - 1)
     return unescapeStr(raw), colonPos + len
   elseif tag == "T" and string.sub(s, pos + 1, pos + 1) == "{" then
     local tbl = {}
     local cur = pos + 2
+    if cur > #s then
+      return nil, nil
+    end
     if string.sub(s, cur, cur) == "}" then
       return tbl, cur + 1
     end
     while cur <= #s do
-      local k, afterK = decodePlainAt(s, cur)
+      local k, afterK = decodePlainAt(s, cur, depth + 1)
       if not afterK or string.sub(s, afterK, afterK) ~= "=" then
         return nil, nil
       end
-      local val, afterV = decodePlainAt(s, afterK + 1)
+      local val, afterV = decodePlainAt(s, afterK + 1, depth + 1)
       if not afterV then
         return nil, nil
       end
@@ -168,10 +195,10 @@ function Comms.EncodePayload(data)
   return "P:" .. encodePlain(data)
 end
 
---- Decode a wire-safe string back into a Lua value.
+--- Decode a wire-safe string back into a Lua value. Returns `val, ok`.
 function Comms.DecodePayload(str)
   if type(str) ~= "string" or #str < 2 then
-    return nil
+    return nil, false
   end
   local mode = string.sub(str, 1, 2)
   local body = string.sub(str, 3)
@@ -186,32 +213,121 @@ function Comms.DecodePayload(str)
         local raw = enc.DecompressString(comp)
         return enc.DeserializeCBOR(raw)
       end)
-      if ok then
-        return decoded
+      if ok and decoded ~= nil then
+        return decoded, true
       end
     end
-    return nil
+    return nil, false
   elseif mode == "P:" then
-    local val = decodePlainAt(body, 1)
-    return val
+    local val, nextPos = decodePlainAt(body, 1, 0)
+    if not nextPos or nextPos ~= (#body + 1) then
+      return nil, false
+    end
+    return val, true
   end
-  return nil
+  return nil, false
+end
+
+-- ---- Sender Authorization (C5: secret-safe raid leader/assist check) -------
+
+local function unitMatchesSenderKey(unit, targetKey)
+  if type(UnitName) ~= "function" then
+    return false
+  end
+  local name, realm = UnitName(unit)
+  if not name or RF.IsSecret(name) then
+    return false
+  end
+  if realm == nil or realm == "" or RF.IsSecret(realm) then
+    if type(GetNormalizedRealmName) == "function" then
+      local norm = GetNormalizedRealmName()
+      if norm and not RF.IsSecret(norm) then
+        realm = norm
+      else
+        realm = ""
+      end
+    else
+      realm = ""
+    end
+  end
+  if RF.AddonKey(name, realm) == targetKey then
+    return true
+  end
+  -- Also allow bare-name sender strings (same-realm WoW sends without "-Realm").
+  if not string.find(targetKey, "-", 1, true) and RF.AddonKey(name, "") == targetKey then
+    return true
+  end
+  return false
+end
+
+--- Verify that an inbound sender is allowed to broadcast raid-wide control
+--- messages (`PLAN_PUSH`, `PULL`, `BREAK`). In a raid, only Leader or Assistant;
+--- in a party, only Leader; solo, only self.
+function Comms.IsAuthorizedOfficerSender(sender)
+  if type(sender) ~= "string" or sender == "" or RF.IsSecret(sender) then
+    return false
+  end
+  local senderKey = RF.AddonKey(sender)
+  if senderKey == "" then
+    return false
+  end
+  local inGroup = type(IsInGroup) == "function" and IsInGroup()
+  if not inGroup then
+    local myKey = RF.GetPlayerKey()
+    if senderKey == myKey then
+      return true
+    end
+    local myShort = RF.AddonKey((string.match(RF.GetPlayerNameRealm(), "^([^%-]+)") or ""), "")
+    return not string.find(senderKey, "-", 1, true) and senderKey == myShort
+  end
+  local inRaid = type(IsInRaid) == "function" and IsInRaid()
+  local function isUnitOfficer(unit)
+    if type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader(unit) then
+      return true
+    end
+    if inRaid and type(UnitIsGroupAssistant) == "function" and UnitIsGroupAssistant(unit) then
+      return true
+    end
+    return false
+  end
+  if unitMatchesSenderKey("player", senderKey) then
+    return isUnitOfficer("player")
+  end
+  local count = type(GetNumGroupMembers) == "function" and (tonumber(GetNumGroupMembers()) or 0) or 0
+  local prefix = inRaid and "raid" or "party"
+  for i = 1, count do
+    local unit = prefix .. tostring(i)
+    if unitMatchesSenderKey(unit, senderKey) then
+      return isUnitOfficer(unit)
+    end
+  end
+  return false
 end
 
 -- ---- Chunking & Reassembly -------------------------------------------------
 
 function Comms.SplitChunks(kind, payload, msgId)
   msgSeq = msgSeq + 1
-  local id = msgId or tostring(msgSeq)
+  local id = msgId or (sessionSalt .. "-" .. tostring(msgSeq))
   local safeKind = string.gsub(tostring(kind or "MSG"), "|", "")
-  -- Reserve header room for worst-case "RF1|<id>|64/64|<kind>|".
-  local headerSample = Comms.WIRE_VERSION .. "|" .. id .. "|99/99|" .. safeKind .. "|"
-  local maxChunk = Comms.MAX_WIRE_BYTES - #headerSample
-  if maxChunk < 32 then
-    maxChunk = 32
-  end
   local body = tostring(payload or "")
-  local total = math.max(1, math.ceil(#body / maxChunk))
+  -- Iteratively size header from actual digit count so wire frames stay <= MAX_WIRE_BYTES.
+  local digits = 2
+  local maxChunk, total
+  for _ = 1, 4 do
+    local pad = string.rep("9", digits)
+    local headerSample = Comms.WIRE_VERSION .. "|" .. id .. "|" .. pad .. "/" .. pad .. "|" .. safeKind .. "|"
+    maxChunk = Comms.MAX_WIRE_BYTES - #headerSample
+    if maxChunk < 32 then
+      maxChunk = 32
+    end
+    total = math.max(1, math.ceil(#body / maxChunk))
+    local needed = #tostring(total)
+    if needed <= digits then
+      break
+    end
+    digits = needed
+  end
   local out = {}
   for idx = 1, total do
     local s = (idx - 1) * maxChunk + 1
@@ -275,7 +391,10 @@ function Comms.ReceiveRaw(prefix, message, channel, sender)
   if payloadStr == nil then
     return true
   end
-  local decoded = Comms.DecodePayload(payloadStr)
+  local okDecode, decoded, valid = pcall(Comms.DecodePayload, payloadStr)
+  if not okDecode or not valid then
+    return false
+  end
   local list = handlers[kind]
   if list then
     for owner, fn in pairs(list) do
@@ -395,12 +514,16 @@ end
 --- Flush queued outbound wire frames when not locked down.
 function Comms.FlushQueue()
   if Comms.IsLockedDown() then
+    if #outboundQueue > 0 then
+      scheduleFlush(1.0)
+    end
     return 0
   end
   local sent = 0
   local i = 1
   while i <= #outboundQueue do
     if Comms.IsLockedDown() then
+      scheduleFlush(1.0)
       break
     end
     local item = outboundQueue[i]
@@ -426,6 +549,7 @@ end
 
 --- Send a structured message over `RF40`. Automatically chunks to <=255 bytes
 --- and queues during combat/encounter lockdown for post-pull flush.
+--- Refuses payloads exceeding `MAX_INBOUND_CHUNKS` so receivers never drop them.
 function Comms.Send(kind, data, channel, target)
   local ch = channel
   local tgt = target
@@ -434,6 +558,9 @@ function Comms.Send(kind, data, channel, target)
   end
   local encoded = Comms.EncodePayload(data)
   local chunks = Comms.SplitChunks(kind, encoded)
+  if #chunks > Comms.MAX_INBOUND_CHUNKS then
+    return 0, 0, #encoded, "payload_too_large"
+  end
   for i = 1, #chunks do
     if #outboundQueue >= Comms.MAX_OUTBOUND_QUEUE then
       table.remove(outboundQueue, 1)
@@ -446,7 +573,7 @@ function Comms.Send(kind, data, channel, target)
     }
   end
   local sent = Comms.FlushQueue()
-  return #chunks, sent, #encoded
+  return #chunks, sent, #encoded, nil
 end
 
 --- Estimate wire packet count & bytes for officer UI packet-budget badges.

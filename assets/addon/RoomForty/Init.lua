@@ -224,7 +224,7 @@ end
 -- ---- Data.lua accessor (read-only RoomForty_Data global) -------------------
 
 function RF.GetData()
-  local d = _G.RoomFortyData
+  local d = _G.RoomForty_Data
   if type(d) == "table" then
     return d
   end

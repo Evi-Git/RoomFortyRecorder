@@ -2,7 +2,7 @@
 -- (Wave 6.1a — Pure Lua 5.1).
 --
 -- Enforces Wave 6 Contract Invariant 2:
---   Every boss plan in `RoomFortyData.plans` and every live officer broadcast
+--   Every boss plan in `RoomForty_Data.plans` and every live officer broadcast
 --   in `RoomFortyDB.livePush[bossKey]` carries a monotonic `planRev`.
 --   `max(Data.lua.planRev, livePush.planRev)` ALWAYS wins so neither a stale
 --   Data.lua nor an older raid push overwrites newer assignments.
@@ -12,8 +12,32 @@ local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {}
 local PlanMerge = {}
 Reminders.PlanMerge = PlanMerge
 
+local ONE_DAY_SECONDS = 86400
+
 function PlanMerge.BossKey(encounterId, difficultyId)
   return tostring(tonumber(encounterId) or 0) .. "-" .. tostring(tonumber(difficultyId) or 16)
+end
+
+--- Compute the current US raid week (`yyyy-mm-dd`, Tuesday 15:00 UTC reset),
+--- matching `guild-cloud-server/plans.mjs`'s `weekOf`.
+function PlanMerge.CurrentRaidWeek(epochSeconds)
+  local sec = tonumber(epochSeconds) or RF.ServerTime()
+  if not sec or sec < 1700000000 then
+    return nil
+  end
+  local shifted = sec - (15 * 3600)
+  local dateFn = _G.date or os.date
+  if type(dateFn) ~= "function" then
+    return nil
+  end
+  local t = dateFn("!*t", shifted)
+  if type(t) ~= "table" or not t.wday then
+    return nil
+  end
+  -- Lua `!*t` wday: Sun=1, Mon=2, Tue=3 ... Sat=7.
+  local back = (t.wday - 3 + 7) % 7
+  local tueEpoch = shifted - (back * ONE_DAY_SECONDS)
+  return dateFn("!%Y-%m-%d", tueEpoch)
 end
 
 --- Lookup an ability/item in a table that may use canonical numeric keys `[12345]`
@@ -33,10 +57,105 @@ function PlanMerge.LookupById(tbl, id)
   return nil
 end
 
+--- Validate an incoming live-push plan payload before persisting it (C5).
+function PlanMerge.ValidatePlanPayload(plan)
+  if type(plan) ~= "table" then
+    return false, "invalid_plan"
+  end
+  local encId = tonumber(plan.encounterId)
+  if not encId or encId < 0 or encId ~= math.floor(encId) then
+    return false, "invalid_encounter"
+  end
+  if plan.difficultyId ~= nil and type(plan.difficultyId) ~= "number" then
+    return false, "invalid_difficulty"
+  end
+  local rev = tonumber(plan.planRev)
+  if not rev or rev < 0 or rev ~= rev or rev == math.huge then
+    return false, "invalid_rev"
+  end
+  -- Reject spoofed far-future revisions (>1 day ahead of server time * 1e6; C5).
+  local maxRev = (RF.ServerTime() + ONE_DAY_SECONDS) * 1000000
+  if rev > maxRev then
+    return false, "rev_too_far_ahead"
+  end
+  if plan.reminders ~= nil then
+    if type(plan.reminders) ~= "table" then
+      return false, "invalid_reminders"
+    end
+    for i = 1, #plan.reminders do
+      if type(plan.reminders[i]) ~= "table" then
+        return false, "invalid_reminder_entry"
+      end
+    end
+  end
+  if plan.staticLines ~= nil then
+    if type(plan.staticLines) ~= "table" then
+      return false, "invalid_static_lines"
+    end
+    for i = 1, #plan.staticLines do
+      if type(plan.staticLines[i]) ~= "string" then
+        return false, "invalid_static_line"
+      end
+    end
+  end
+  if plan.rows ~= nil then
+    if type(plan.rows) ~= "table" then
+      return false, "invalid_rows"
+    end
+    for _, row in pairs(plan.rows) do
+      if type(row) ~= "table" then
+        return false, "invalid_row_entry"
+      end
+    end
+  end
+  if plan.cds ~= nil then
+    if type(plan.cds) ~= "table" then
+      return false, "invalid_cds"
+    end
+    for _, cd in pairs(plan.cds) do
+      if type(cd) ~= "table" then
+        return false, "invalid_cd_entry"
+      end
+    end
+  end
+  if plan.notes ~= nil then
+    if type(plan.notes) ~= "table" then
+      return false, "invalid_notes"
+    end
+    for _, note in pairs(plan.notes) do
+      if type(note) ~= "table" then
+        return false, "invalid_note_entry"
+      end
+    end
+  end
+  return true, nil
+end
+
+--- Clear stored live-push overrides for one bossKey or all bosses (C5).
+function PlanMerge.ClearLivePush(bossKey, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  if type(db) ~= "table" or type(db.livePush) ~= "table" then
+    return 0
+  end
+  if type(bossKey) == "string" and bossKey ~= "" then
+    if db.livePush[bossKey] ~= nil then
+      db.livePush[bossKey] = nil
+      return 1
+    end
+    return 0
+  end
+  local cleared = 0
+  for k in pairs(db.livePush) do
+    db.livePush[k] = nil
+    cleared = cleared + 1
+  end
+  return cleared
+end
+
 --- Find the best plan for `(encounterId, difficultyId)` across `Data.lua`
 --- (current week first, highest planRev on ties) and `RoomFortyDB.livePush`.
 --- Returns `plan, source ("data" | "livePush" | "paste"), timeline`.
-function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbOverride)
+function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbOverride, nowEpochOverride)
   local data = dataOverride or RF.GetData()
   local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
   local bossKey = PlanMerge.BossKey(encounterId, difficultyId)
@@ -46,10 +165,14 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
   local bestRev = -1
 
   -- 1. Scan Data.lua plans matching encounterId + difficultyId.
-  -- Prefer the current raid week (`data.week`) so a newly drafted next-week
-  -- plan does not hijack tonight's raid; fall back to other weeks if none exist.
+  -- Prefer the current raid week so a next-week draft doesn't hijack tonight's
+  -- raid, while advancing past a stale `data.week` if the real week rolled over.
   if type(data) == "table" and type(data.plans) == "table" then
     local currentWeek = type(data.week) == "string" and data.week or nil
+    local liveWeek = PlanMerge.CurrentRaidWeek(nowEpochOverride)
+    if currentWeek and liveWeek and liveWeek > currentWeek then
+      currentWeek = liveWeek
+    end
     local fallbackPlan, fallbackRev = nil, -1
     for i = 1, #data.plans do
       local p = data.plans[i]
@@ -89,16 +212,21 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
     end
   end
 
-  -- 3. Fallback to /rf paste note if no higher-rev plan exists.
+  -- 3. Exact-boss pasted note competes by planRev; untagged `"0-16"` paste is
+  -- ONLY used as a fallback when no Data.lua or livePush plan exists (C15).
   if type(db) == "table" and type(db.pastedNotes) == "table" then
-    local pasted = db.pastedNotes[bossKey] or db.pastedNotes["0-16"]
-    if type(pasted) == "table" then
-      local pastedRev = tonumber(pasted.planRev) or 0
+    local exactPaste = db.pastedNotes[bossKey]
+    if type(exactPaste) == "table" then
+      local pastedRev = tonumber(exactPaste.planRev) or 0
       if not bestPlan or pastedRev > bestRev then
-        bestPlan = pasted
+        bestPlan = exactPaste
         bestSource = "paste"
         bestRev = pastedRev
       end
+    elseif not bestPlan and type(db.pastedNotes["0-16"]) == "table" then
+      bestPlan = db.pastedNotes["0-16"]
+      bestSource = "paste"
+      bestRev = tonumber(bestPlan.planRev) or 0
     end
   end
 
@@ -110,11 +238,12 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
   return bestPlan, bestSource, timeline
 end
 
---- Accept an incoming officer live push ONLY when its `planRev` is strictly
---- higher than the currently stored live push for that boss.
+--- Accept an incoming officer live push ONLY when valid, within clock skew,
+--- and its `planRev` is strictly higher than the currently stored live push.
 function PlanMerge.AcceptLivePush(plan, dbOverride)
-  if type(plan) ~= "table" or not plan.encounterId then
-    return false, "invalid_plan"
+  local valid, err = PlanMerge.ValidatePlanPayload(plan)
+  if not valid then
+    return false, err
   end
   local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
   if type(db) ~= "table" then
@@ -132,13 +261,17 @@ function PlanMerge.AcceptLivePush(plan, dbOverride)
   return true, bossKey
 end
 
---- Compute `(timer, ph, pt, absT)` matching `src/renderer/plans/export.ts`.
+--- Compute `(timer, ph, pt, absT)` matching `src/renderer/plans/layout.ts:90` (C16).
 local function resolveTiming(item, timeline)
   local phases = (type(timeline) == "table" and type(timeline.phases) == "table") and timeline.phases or nil
   local hasPhases = phases and #phases > 1
   local mode = item.timer
   if mode ~= "phase" and mode ~= "pull" then
-    mode = (type(item.ph) == "number" and item.ph > 1) and "phase" or "pull"
+    mode = (hasPhases or (type(item.ph) == "number" and item.ph > 1)) and "phase" or "pull"
+  end
+  if item.prePull == true or (tonumber(item.t) and tonumber(item.t) < 0) then
+    local neg = tonumber(item.t) or tonumber(item.pt) or 0
+    return "pull", 1, neg, neg
   end
   if mode == "pull" or (not hasPhases and (not item.ph or item.ph <= 1)) then
     local t = math.max(0, tonumber(item.t) or tonumber(item.pt) or 0)
@@ -238,37 +371,45 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
     if type(plan.reminders) == "table" then
       for i = 1, #plan.reminders do
         local r = plan.reminders[i]
-        local isMine = TagMatcher.MatchesTagString(r.tag, identity, roster)
-        local timer, ph, pt, absT = resolveTiming(r, timeline)
-        local label = (r.text and r.text ~= "") and r.text or resolveSpellName(r.spellId) or "Reminder"
-        local entry = applyPersonalOverride({
-          id = r.id or ("paste-" .. tostring(i)),
-          kind = r.spellId and "cd" or "note",
-          isMine = isMine,
-          ownerName = r.tag or "Everyone",
-          ownerClass = nil,
-          timer = timer,
-          ph = ph,
-          pt = pt,
-          t = (timer == "phase") and pt or absT,
-          absT = absT,
-          spellId = r.spellId,
-          text = label,
-          countdown = r.countdown,
-          duration = r.duration,
-          soundName = r.soundName,
-          ttsText = r.ttsText,
-        }, overridesMap[r.id])
-        if not entry.hidden then
-          allLines[#allLines + 1] = entry
-          if isMine or includeShared then
-            reminders[#reminders + 1] = entry
+        if type(r) == "table" then
+          local isMine = TagMatcher.MatchesTagString(r.tag, identity, roster)
+          local timer, ph, pt, absT = resolveTiming(r, timeline)
+          local label = (type(r.text) == "string" and r.text ~= "") and r.text or resolveSpellName(r.spellId) or "Reminder"
+          local entry = applyPersonalOverride({
+            id = r.id or ("paste-" .. tostring(i)),
+            kind = r.spellId and "cd" or "note",
+            isMine = isMine,
+            ownerName = r.tag or "Everyone",
+            ownerClass = nil,
+            timer = timer,
+            prePull = r.prePull == true or (absT < 0),
+            ph = ph,
+            pt = pt,
+            t = (timer == "phase") and pt or absT,
+            absT = absT,
+            spellId = r.spellId,
+            text = label,
+            countdown = r.countdown,
+            duration = r.duration,
+            soundName = r.soundName,
+            ttsDisabled = r.ttsDisabled == true,
+            ttsText = r.ttsText,
+            ttsTimer = r.ttsTimer,
+            displayType = r.displayType,
+          }, overridesMap[r.id])
+          if not entry.hidden then
+            allLines[#allLines + 1] = entry
+            if isMine or includeShared then
+              reminders[#reminders + 1] = entry
+            end
           end
         end
       end
       if type(plan.staticLines) == "table" then
         for i = 1, #plan.staticLines do
-          staticLines[#staticLines + 1] = plan.staticLines[i]
+          if type(plan.staticLines[i]) == "string" then
+            staticLines[#staticLines + 1] = plan.staticLines[i]
+          end
         end
       end
     else

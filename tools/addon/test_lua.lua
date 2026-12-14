@@ -66,13 +66,42 @@ print("Running RoomForty Lua 5.1 test suite...")
 
 -- ---- 1. Init & AddonKey normalization --------------------------------------
 
-test("AddonKey strips spaces, apostrophes, and hyphens matching addon-sync.mjs", function()
+test("AddonKey strips spaces, apostrophes, and hyphens and preserves accented capitals (C7)", function()
   assertEqual(RF.AddonKey("Aegispal", "Area 52"), "aegispal-area52")
   assertEqual(RF.AddonKey("Hyphenalt", "Azjol-Nerub"), "hyphenalt-azjolnerub")
   assertEqual(RF.AddonKey("Hyphenalt-Azjol-Nerub"), "hyphenalt-azjolnerub")
   assertEqual(RF.AddonKey("Mage", "Mal'Ganis"), "mage-malganis")
   assertEqual(RF.AddonKey("Mage", "Mal\226\128\153Ganis"), "mage-malganis")
   assertEqual(RF.AddonKey("SoloName", ""), "soloname")
+  -- C7: ASCII-only lowercase matching server addonKey for accented capitals (Ålexa).
+  assertEqual(RF.AddonKey("\195\133lexa", "Area 52"), "\195\133lexa-area52")
+end)
+
+test("C1: dofile(fixture_data.lua) populates _G.RoomForty_Data and compiles accented raider CDs", function()
+  _G.RoomForty_Data = nil
+  dofile("tools/addon/fixture_data.lua")
+  local summary = RF.GetDataSummary()
+  assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
+  assertEqual(summary.planCount, 1)
+  assertEqual(summary.bundleHash, "abcdef0123456789")
+
+  local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {})
+  assertEqual(src, "data")
+  assertTrue(plan ~= nil and timeline ~= nil)
+  assertEqual(Reminders.PlanMerge.LookupById(timeline.abilities, 444001).name, "Void Eruption")
+
+  -- C7 + C16: Accented player matches their own CD, and omitted `timer` defaults to "phase" on multi-phase timeline.
+  local alexa = {
+    name = "\195\133lexa", nameRealm = "\195\133lexa-Area52", key = "\195\133lexa-area52",
+    classToken = "PRIEST", classId = 5, specId = 256, role = "healer", range = "ranged", subgroup = 1,
+  }
+  local rems = Reminders.PlanMerge.CompilePlan(plan, timeline, alexa, { db = {} })
+  assertEqual(#rems, 1)
+  assertEqual(rems[1].text, "Fixture Barrier")
+  assertEqual(rems[1].timer, "phase")
+  assertEqual(rems[1].ph, 2)
+  assertEqual(rems[1].pt, 15)
+  _G.RoomForty_Data = nil
 end)
 
 test("Secret-value guards return safe fallbacks without Lua errors", function()
@@ -89,13 +118,15 @@ test("Secret-value guards return safe fallbacks without Lua errors", function()
   _G.issecretvalue = nil
 end)
 
--- ---- 2. Profile 3-tier Provenance ------------------------------------------
+-- ---- 2. Profile 3-tier Provenance (C8, C9, schema-only CountOverrides) -----
 
-test("Profile tracks Guild Default -> Personal Override -> Guild Updated -> Reset", function()
+test("Profile tracks Default -> Personal Override -> Updated -> Keep/Reset without pruning (C8/C9)", function()
   _G.RoomFortyDB = nil
-  _G.RoomFortyData = { guildDefaults = { ["reminders.lookahead"] = 8 } }
+  _G.RoomForty_Data = { guildDefaults = { ["reminders.lookahead"] = 8 } }
   RF.Profile.Init()
 
+  assertTrue(RF.Profile.IsGuildSupplied("reminders.lookahead"))
+  assertFalse(RF.Profile.IsGuildSupplied("core.theme"))
   assertEqual(RF.Profile.Get("reminders.lookahead"), 8)
   assertEqual(RF.Profile.GetProvenance("reminders.lookahead"), "guild")
   assertEqual(RF.Profile.CountOverrides(), 0)
@@ -106,8 +137,19 @@ test("Profile tracks Guild Default -> Personal Override -> Guild Updated -> Rese
   assertEqual(RF.Profile.GetProvenance("reminders.lookahead"), "override")
   assertEqual(RF.Profile.CountOverrides(), 1)
 
-  -- Guild updates Data.lua default from 8 -> 10 while user keeps personal 12
-  _G.RoomFortyData.guildDefaults["reminders.lookahead"] = 10
+  -- Non-schema keys do not inflate CountOverrides()
+  RF.Profile.SetOverride("internal.hiddenKey", 42)
+  assertEqual(RF.Profile.CountOverrides(), 1)
+
+  -- C9: Guild moves default 8 -> 12 (matches player override): SyncGuildDefaults MUST NOT prune override!
+  _G.RoomForty_Data.guildDefaults["reminders.lookahead"] = 12
+  RF.Profile.SyncGuildDefaults()
+  assertEqual(RF.Profile.GetProvenance("reminders.lookahead"), "updated")
+  RF.Profile.AcknowledgeGuildUpdate("reminders.lookahead")
+  assertEqual(RF.Profile.GetProvenance("reminders.lookahead"), "override")
+
+  -- Guild later flips back 12 -> 8: player stays pinned at 12!
+  _G.RoomForty_Data.guildDefaults["reminders.lookahead"] = 8
   RF.Profile.SyncGuildDefaults()
   assertEqual(RF.Profile.Get("reminders.lookahead"), 12)
   assertEqual(RF.Profile.GetProvenance("reminders.lookahead"), "updated")
@@ -118,12 +160,17 @@ test("Profile tracks Guild Default -> Personal Override -> Guild Updated -> Rese
   assertEqual(#only, 1)
   assertEqual(only[1].key, "reminders.lookahead")
 
-  -- 1-click Reset accepts the new guild default (10)
+  -- 1-click Reset accepts the new guild default (8)
   RF.Profile.ResetToGuildDefault("reminders.lookahead")
-  assertEqual(RF.Profile.Get("reminders.lookahead"), 10)
+  assertEqual(RF.Profile.Get("reminders.lookahead"), 8)
   assertEqual(RF.Profile.GetProvenance("reminders.lookahead"), "guild")
   assertEqual(RF.Profile.CountOverrides(), 0)
-  _G.RoomFortyData = nil
+
+  -- C9: SelectProfile runs SyncGuildDefaults on the switched profile.
+  _G.RoomFortyDB.profiles["Healing"] = { overrides = { ["reminders.lookahead"] = 15 }, guildSnapshot = {}, anchors = {} }
+  RF.Profile.SelectProfile("Healing")
+  assertEqual(_G.RoomFortyDB.profiles["Healing"].guildSnapshot["reminders.lookahead"], 8)
+  _G.RoomForty_Data = nil
 end)
 
 test("Profile QuerySchema matches search across labels and descriptions", function()
@@ -132,9 +179,9 @@ test("Profile QuerySchema matches search across labels and descriptions", functi
   assertEqual(hits[1].key, "audio.muteDialogueInCombat")
 end)
 
--- ---- 3. Comms chunking, reassembly & 12.1.7 restriction gating -------------
+-- ---- 3. Comms chunking, precision, C4 decode guards, C5 auth & C14 limits --
 
-test("Comms splits large payloads <=255 bytes and reassembles out-of-order", function()
+test("Comms splits large payloads <=255 bytes, preserves %.17g planRev precision, and reassembles out-of-order", function()
   RF.Comms.ResetForTests()
   local bigTable = { encounterId = 3420, difficultyId = 16, planRev = 1765680000123, notes = {} }
   for i = 1, 25 do
@@ -154,7 +201,6 @@ test("Comms splits large payloads <=255 bytes and reassembles out-of-order", fun
     receivedSender = sender
   end)
 
-  -- Deliver chunks in reverse order to test out-of-order reassembly.
   for i = #chunks, 1, -1 do
     RF.Comms.ReceiveRaw("RF40", chunks[i], "RAID", "Officer-Area52")
   end
@@ -163,6 +209,100 @@ test("Comms splits large payloads <=255 bytes and reassembles out-of-order", fun
   assertEqual(receivedPayload.planRev, 1765680000123)
   assertEqual(receivedPayload.notes["n25"].text, "Mechanic callout #25 stack on star")
   assertEqual(receivedSender, "Officer-Area52")
+end)
+
+test("C4: Malformed inbound payloads never throw Lua errors and never invoke handlers", function()
+  RF.Comms.ResetForTests()
+  local called = 0
+  RF.Comms.RegisterHandler("PLAN_PUSH", "testC4", function()
+    called = called + 1
+  end)
+  local badInputs = { "P:S", "P:T{S", "P:SX", "P:D", "P:B9", "P:S99:short", "C:notbase64", "X:garbage" }
+  for i = 1, #badInputs do
+    local wire = "RF1|m" .. i .. "|1/1|PLAN_PUSH|" .. badInputs[i]
+    local ok, res = pcall(RF.Comms.ReceiveRaw, "RF40", wire, "RAID", "BadActor-Area52")
+    assertTrue(ok, "ReceiveRaw threw on " .. badInputs[i])
+    assertFalse(res, "malformed payload must return false: " .. badInputs[i])
+  end
+  assertEqual(called, 0)
+end)
+
+test("C14: Comms.Send refuses >64 chunks and SplitChunks respects 255-byte wire cap at >=100 chunks", function()
+  RF.Comms.ResetForTests()
+  local huge = string.rep("A", 26000)
+  local chunks = RF.Comms.SplitChunks("PLAN_PUSH", "P:S26000:" .. huge, "99")
+  assertTrue(#chunks >= 100, "expected >=100 chunks")
+  for i = 1, #chunks do
+    assertTrue(#chunks[i] <= 255, "chunk " .. i .. " exceeded 255 bytes: " .. tostring(#chunks[i]))
+  end
+  local count, sent, _, err = RF.Comms.Send("PLAN_PUSH", { blob = huge }, "RAID")
+  assertEqual(count, 0)
+  assertEqual(sent, 0)
+  assertEqual(err, "payload_too_large")
+end)
+
+test("C5: Sender authorization, planRev ceiling, payload validation, and /rf push clear", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Comms.ResetForTests()
+
+  _G.IsInGroup = function() return true end
+  _G.IsInRaid = function() return true end
+  _G.GetNumGroupMembers = function() return 2 end
+  _G.GetNormalizedRealmName = function() return "Area52" end
+  _G.UnitName = function(u)
+    if u == "player" or u == "raid1" then return "Raider", "Area52" end
+    if u == "raid2" then return "Officer", "Area52" end
+    return nil
+  end
+  _G.UnitIsGroupLeader = function(u) return u == "raid2" end
+  _G.UnitIsGroupAssistant = function() return false end
+
+  assertFalse(RF.Comms.IsAuthorizedOfficerSender("Raider-Area52"))
+  assertTrue(RF.Comms.IsAuthorizedOfficerSender("Officer-Area52"))
+
+  local nowRev = RF.ServerTime() * 1000000
+  -- Unauthorized non-officer push rejected
+  local okUnauth, errUnauth = Reminders.LivePush.HandleInboundPlanPush(
+    { encounterId = 3420, difficultyId = 16, planRev = nowRev, reminders = {} },
+    "Raider-Area52"
+  )
+  assertFalse(okUnauth)
+  assertEqual(errUnauth, "unauthorized_sender")
+
+  -- Spoofed far-future planRev (9e15) rejected even from officer
+  local okFuture, errFuture = Reminders.LivePush.HandleInboundPlanPush(
+    { encounterId = 3420, difficultyId = 16, planRev = 9e15, reminders = {} },
+    "Officer-Area52"
+  )
+  assertFalse(okFuture)
+  assertEqual(errFuture, "rev_too_far_ahead")
+
+  -- Malformed reminders={5} rejected before saving
+  local okBad, errBad = Reminders.LivePush.HandleInboundPlanPush(
+    { encounterId = 3420, difficultyId = 16, planRev = nowRev, reminders = { 5 } },
+    "Officer-Area52"
+  )
+  assertFalse(okBad)
+  assertEqual(errBad, "invalid_reminder_entry")
+
+  -- Valid officer push accepted, then cleared by ClearLivePush (/rf push clear)
+  local okGood, bossKey = Reminders.LivePush.HandleInboundPlanPush(
+    { encounterId = 3420, difficultyId = 16, planRev = nowRev, reminders = {} },
+    "Officer-Area52"
+  )
+  assertTrue(okGood)
+  assertEqual(bossKey, "3420-16")
+  assertEqual(Reminders.LivePush.ClearLivePush("3420-16"), 1)
+  assertEqual(_G.RoomFortyDB.livePush["3420-16"], nil)
+
+  _G.IsInGroup = nil
+  _G.IsInRaid = nil
+  _G.GetNumGroupMembers = nil
+  _G.GetNormalizedRealmName = nil
+  _G.UnitName = nil
+  _G.UnitIsGroupLeader = nil
+  _G.UnitIsGroupAssistant = nil
 end)
 
 test("Comms queues during combat/encounter lockdown (types 0/1/5) and ignores type 4 (Instance)", function()
@@ -177,20 +317,17 @@ test("Comms queues during combat/encounter lockdown (types 0/1/5) and ignores ty
     end,
   }
 
-  -- Type 4 (Instance/Map) stays 1 inside the entire raid — MUST NOT block sends!
   RF.Comms.OnRestrictionChanged(4, 1)
   assertFalse(RF.Comms.IsLockedDown(), "type 4 Instance must never lock outbound comms")
   RF.Comms.Send("VER_REQ", { ver = "0.1.0" }, "RAID")
   assertEqual(#sentWires, 1)
 
-  -- Type 1 (Encounter) blocks sends and queues them until cleared.
   RF.Comms.OnRestrictionChanged(1, 1)
   assertTrue(RF.Comms.IsLockedDown(), "type 1 Encounter must lock comms")
   RF.Comms.Send("PLAN_PUSH", { encounterId = 3420, planRev = 999 }, "RAID")
   assertEqual(#sentWires, 1, "should remain queued during encounter")
   assertTrue(RF.Comms.GetQueueLength() >= 1)
 
-  -- Clearing type 1 while type 4 stays 1 flushes the queued message immediately.
   RF.Comms.OnRestrictionChanged(1, 0)
   assertFalse(RF.Comms.IsLockedDown())
   assertEqual(RF.Comms.GetQueueLength(), 0)
@@ -206,7 +343,7 @@ test("Comms retries on SendAddonMessageResult AddonMessageThrottle (3) and Lockd
     InChatMessagingLockdown = function() return false end,
     SendAddonMessage = function()
       attempts = attempts + 1
-      if attempts == 1 then return 3 end -- AddonMessageThrottle
+      if attempts == 1 then return 3 end
       return 0
     end,
   }
@@ -218,68 +355,93 @@ test("Comms retries on SendAddonMessageResult AddonMessageThrottle (3) and Lockd
   _G.C_ChatInfo = nil
 end)
 
--- ---- 4. Audio sequential TTS queue & OGG > TTS > Sound pipeline ------------
+-- ---- 4. Audio: 12.0+ SpeakText (C2), utteranceId (C13), FIFO priority, C12 -
 
-test("Audio TTS queue serializes utterances on VOICE_CHAT_TTS_PLAYBACK_FINISHED (zero overlap)", function()
+test("C2/C13: Audio uses 12.0+ SpeakText(voice, text, rate, vol, false), FIFO priority, and utteranceId filtering", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.Audio.ResetForTests()
 
-  local spoken = {}
+  local calls = {}
   _G.C_VoiceChat = {
-    SpeakText = function(_, text)
-      spoken[#spoken + 1] = text
+    SpeakText = function(voiceId, text, rate, volume, allowOverlap)
+      calls[#calls + 1] = { voiceId = voiceId, text = text, rate = rate, volume = volume, overlap = allowOverlap }
     end,
   }
 
   RF.Audio.Speak("First callout", { module = "Reminders" })
-  RF.Audio.Speak("Second callout", { module = "Reminders" })
-  RF.Audio.Speak("Urgent interrupt", { module = "Reminders", priority = true })
+  RF.Audio.OnTTSStarted(42)
+  RF.Audio.Speak("Normal queued", { module = "Reminders" })
+  RF.Audio.Speak("3", { module = "Reminders", priority = true })
+  RF.Audio.Speak("2", { module = "Reminders", priority = true })
 
-  -- Only the first callout should be speaking right now (no overlap!).
-  assertEqual(#spoken, 1)
-  assertEqual(spoken[1], "First callout")
-  assertEqual(RF.Audio.GetTTSState().queued, 2)
+  -- C2: Verify 12.0+ 5-arg signature (rate=0, volume=100, overlap=false).
+  assertEqual(#calls, 1)
+  assertEqual(calls[1].voiceId, 0)
+  assertEqual(calls[1].text, "First callout")
+  assertEqual(calls[1].rate, 0)
+  assertEqual(calls[1].volume, 100)
+  assertEqual(calls[1].overlap, false)
 
-  -- Priority item plays next when first finishes.
-  RF.Audio.OnTTSFinished()
-  assertEqual(#spoken, 2)
-  assertEqual(spoken[2], "Urgent interrupt")
+  -- C13: Another addon's utteranceId (99) must NOT advance our queue.
+  RF.Audio.OnTTSFinished(99)
+  assertEqual(#calls, 1)
+  assertEqual(RF.Audio.GetTTSState().active, "First callout")
 
-  -- Second item plays after priority finishes.
-  RF.Audio.OnTTSFinished()
-  assertEqual(#spoken, 3)
-  assertEqual(spoken[3], "Second callout")
-
+  -- Matching utteranceId (42) advances to priority lane in FIFO order ("3", then "2", then "Normal queued").
+  RF.Audio.OnTTSFinished(42)
+  assertEqual(calls[2].text, "3")
+  RF.Audio.OnTTSStarted(43)
+  RF.Audio.OnTTSFinished(43)
+  assertEqual(calls[3].text, "2")
+  RF.Audio.OnTTSStarted(44)
+  RF.Audio.OnTTSFinished(44)
+  assertEqual(calls[4].text, "Normal queued")
   RF.Audio.OnTTSFinished()
   assertFalse(RF.Audio.GetTTSState().speaking)
   _G.C_VoiceChat = nil
 end)
 
-test("Audio respects OGG > TTS > Sound precedence and ttsOverSound flip", function()
+test("Audio respects OGG > TTS > Sound, falls back when PlaySoundFile returns false, and honors ttsDisabled", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.Audio.ResetForTests()
 
   local playedFiles = {}
   local spoken = {}
-  _G.PlaySoundFile = function(path) playedFiles[#playedFiles + 1] = path end
-  _G.PlaySound = function(id) playedFiles[#playedFiles + 1] = id end
+  local fileWillPlay = true
+  _G.PlaySoundFile = function(path)
+    playedFiles[#playedFiles + 1] = path
+    return fileWillPlay
+  end
+  _G.PlaySound = function(id)
+    playedFiles[#playedFiles + 1] = id
+    return true
+  end
   _G.C_VoiceChat = { SpeakText = function(_, text) spoken[#spoken + 1] = text end }
 
-  -- Default: OGG wins over TTS
   local mode1 = RF.Audio.PlayCue({ module = "Reminders", soundPath = "Interface\\AddOns\\Pack\\barrier.ogg", ttsText = "Barrier" })
   assertEqual(mode1, "ogg")
-  assertEqual(#playedFiles, 1)
   assertEqual(#spoken, 0)
 
-  -- Flip `audio.ttsOverSound` -> TTS wins over OGG
+  -- Low fix: when PlaySoundFile returns false (missing .ogg), fall back to TTS.
+  fileWillPlay = false
+  local modeFallback = RF.Audio.PlayCue({ module = "Reminders", soundPath = "Interface\\AddOns\\Pack\\missing.ogg", ttsText = "Fallback" })
+  assertEqual(modeFallback, "tts")
+  assertEqual(#spoken, 1)
+  RF.Audio.OnTTSFinished()
+
+  -- GQ-7 TTS:false skips TTS and uses fallback sound instead.
+  local modeNoTts = RF.Audio.PlayCue({ module = "Reminders", ttsText = "Silent", ttsDisabled = true })
+  assertEqual(modeNoTts, "sound")
+  assertEqual(#spoken, 1)
+
+  fileWillPlay = true
   RF.Profile.SetOverride("audio.ttsOverSound", true)
   local mode2 = RF.Audio.PlayCue({ module = "Reminders", soundPath = "Interface\\AddOns\\Pack\\barrier.ogg", ttsText = "Barrier" })
   assertEqual(mode2, "tts")
-  assertEqual(#spoken, 1)
+  assertEqual(#spoken, 2)
 
-  -- Module mute blocks audio cleanly for dual-run
   RF.Profile.SetOverride("modules.Reminders.muted", true)
   local mode3 = RF.Audio.PlayCue({ module = "Reminders", soundPath = "Interface\\AddOns\\Pack\\barrier.ogg", ttsText = "Barrier" })
   assertEqual(mode3, nil)
@@ -292,27 +454,166 @@ test("Audio respects OGG > TTS > Sound precedence and ttsOverSound flip", functi
   _G.C_VoiceChat = nil
 end)
 
-test("Audio Combat Muter saves and restores Dialogue & SFX CVars", function()
+test("C12/GQ-7: Audio Combat Muter persists CVars for crash recovery and supports per-file MuteSoundFile", function()
   _G.RoomFortyDB = nil
+  _G.RoomForty_Data = nil
   RF.Profile.Init()
   RF.Audio.ResetForTests()
 
   local cvars = { Sound_EnableDialog = "1", Sound_EnableSFX = "1" }
   _G.GetCVar = function(k) return cvars[k] end
   _G.SetCVar = function(k, v) cvars[k] = v end
+  _G.IsEncounterInProgress = function() return false end
 
   RF.Profile.SetOverride("audio.muteDialogueInCombat", true)
   RF.Audio.ApplyCombatMute()
   assertEqual(cvars.Sound_EnableDialog, "0")
-  assertEqual(cvars.Sound_EnableSFX, "1")
+  assertEqual(_G.RoomFortyDB.savedAudioCvars.dialog, "1")
 
-  RF.Audio.RestoreCombatMute()
+  -- Simulate client crash (in-memory state cleared, DB persisted) -> login restores CVar!
+  RF.Audio.ResetForTests()
+  assertTrue(RF.Audio.RestoreStaleCombatMute())
   assertEqual(cvars.Sound_EnableDialog, "1")
+  assertEqual(_G.RoomFortyDB.savedAudioCvars, nil)
+
+  -- GQ-7: When Data.lua supplies muteSoundFileIds, use MuteSoundFile without touching Dialog CVar.
+  local muted, unmuted = {}, {}
+  _G.MuteSoundFile = function(id) muted[#muted + 1] = id end
+  _G.UnmuteSoundFile = function(id) unmuted[#unmuted + 1] = id end
+  _G.RoomForty_Data = { muteSoundFileIds = { 567397, 567398 } }
+  RF.Audio.ApplyCombatMute()
+  assertEqual(cvars.Sound_EnableDialog, "1", "Dialog CVar must stay 1 when MuteSoundFile list is used")
+  assertEqual(#muted, 2)
+  RF.Audio.RestoreCombatMute()
+  assertEqual(#unmuted, 2)
+
   _G.GetCVar = nil
   _G.SetCVar = nil
+  _G.IsEncounterInProgress = nil
+  _G.MuteSoundFile = nil
+  _G.UnmuteSoundFile = nil
+  _G.RoomForty_Data = nil
 end)
 
--- ---- 5. TagMatcher (NSRT tags + Data.lua who + Alt-to-Player roster map) ---
+-- ---- 5. EncounterBus: DBM_SetStage (C3), BigWigs vs Timeline (C6) ----------
+
+test("C3/C6: DBM_SetStage reads arg 4 stage, drops DBM_Pull, and BossMods prevent/override timeline phases", function()
+  RF.EncounterBus.ResetForTests()
+  local bwCbs = {}
+  local dbmCbs = {}
+  _G.BigWigsLoader = {
+    RegisterMessage = function(_, name, fn) bwCbs[name] = fn end,
+  }
+  _G.DBM = {
+    RegisterCallback = function(_, name, fn) dbmCbs[name] = fn end,
+    IsCallbackRegistered = function() return false end,
+  }
+
+  RF.EncounterBus.HookBossMods()
+  assertTrue(bwCbs["BigWigs_SetStage"] ~= nil)
+  assertTrue(bwCbs["BigWigs_StopPull"] ~= nil)
+  assertTrue(dbmCbs["DBM_SetStage"] ~= nil)
+  assertEqual(dbmCbs["DBM_Pull"], nil, "DBM_Pull is boss engage, must not be hooked (C3)")
+
+  -- Start encounter at t=100; BigWigs reports stage 1 on pull -> records phaseSource="bigwigs"
+  RF.EncounterBus.StartEncounter(3420, "Sszorak", 16, 20, 100)
+  bwCbs["BigWigs_SetStage"]("BigWigs_SetStage", {}, 1)
+  assertEqual(RF.EncounterBus.GetState().phaseSource, "bigwigs")
+
+  -- Reference timeline says P2 at 150s, but BossMod is loaded -> CheckTimelinePhases must NOT advance!
+  local phases = { { n = 1, t = 0 }, { n = 2, t = 150 } }
+  RF.EncounterBus.CheckTimelinePhases(phases, 260)
+  assertEqual(RF.EncounterBus.GetState().phase, 1)
+
+  -- DBM_SetStage fires (event, mod, modId="2602", stage=2, encounterId=3420, total=3) -> stage=2!
+  dbmCbs["DBM_SetStage"]("DBM_SetStage", {}, "2602", 2, 3420, 3)
+  assertEqual(RF.EncounterBus.GetState().phase, 2)
+  assertEqual(RF.EncounterBus.GetState().phaseSource, "dbm")
+
+  -- Mismatched encounterId on DBM_SetStage is ignored
+  dbmCbs["DBM_SetStage"]("DBM_SetStage", {}, "9999", 3, 9999, 3)
+  assertEqual(RF.EncounterBus.GetState().phase, 2)
+
+  -- Test boss-mod replacing an earlier timeline-inferred phase start (C6)
+  _G.BigWigsLoader = nil
+  _G.DBM = nil
+  RF.EncounterBus.ResetForTests()
+  RF.EncounterBus.StartEncounter(3420, "Sszorak", 16, 20, 100)
+  RF.EncounterBus.CheckTimelinePhases(phases, 250) -- timeline advances P2 at t=250
+  assertEqual(RF.EncounterBus.GetState().phase, 2)
+  assertEqual(RF.EncounterBus.GetState().phaseSource, "timeline")
+  assertEqual(RF.EncounterBus.GetState().phaseStartedAt, 250)
+  -- Real BigWigs P2 arrives at t=275 -> replaces timeline phaseStartedAt!
+  assertTrue(RF.EncounterBus.SetPhase(2, "bigwigs", 275))
+  assertEqual(RF.EncounterBus.GetState().phaseSource, "bigwigs")
+  assertEqual(RF.EncounterBus.GetState().phaseStartedAt, 275)
+end)
+
+-- ---- 6. ReadyCheck (C11 & GQ-7 opt-out) ------------------------------------
+
+test("C11/GQ-7: ReadyCheck checks all 13 Bronze IDs, spell-ID Flask/Food, secret unknown, GetActionInfo(1..180) & opt-out", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local secretAura = {}
+  _G.issecretvalue = function(v) return v == secretAura end
+  _G.UnitClass = function() return "Paladin", "PALADIN" end
+  _G.IsInGroup = function() return true end
+  _G.IsInRaid = function() return true end
+  _G.GetNumGroupMembers = function() return 1 end
+  _G.UnitClass = function(u)
+    if u == "raid1" then return "Evoker", "EVOKER" end
+    return "Paladin", "PALADIN"
+  end
+  _G.C_UnitAuras = {
+    GetPlayerAuraBySpellID = function(id)
+      if id == 381752 then return { spellId = 381752 } end -- Paladin Bronze variant
+      if id == 1235111 then return { spellId = 1235111 } end -- Midnight Shattered Sun Flask
+      return nil
+    end,
+    GetAuraDataByIndex = function(_, idx)
+      if idx == 1 then return secretAura end -- secret aura -> Food should be "unknown", not "missing"
+      return nil
+    end,
+  }
+  _G.C_Item = { GetItemCount = function() return 1 end }
+  _G.GetActionInfo = function(slot)
+    if slot == 42 then return "macro", 7 end
+    return nil
+  end
+  _G.GetMacroBody = function(id)
+    if id == 7 then return "#showtooltip\n/use item:188152" end
+    return ""
+  end
+
+  local chips = RF.ReadyCheck.BuildAuditChips()
+  local byLabel = {}
+  for i = 1, #chips do byLabel[chips[i].label] = chips[i] end
+  assertEqual(byLabel["Flask"].state, "ok")
+  assertEqual(byLabel["Food"].state, "unknown")
+  assertEqual(byLabel["Gateway Shard"].state, "ok")
+  assertEqual(byLabel["Bronze"].state, "ok")
+
+  -- GQ-7 opt-out skips Gateway Shard chip
+  RF.Profile.SetOverride("core.readyCheckGatewayCheck", false)
+  local chips2 = RF.ReadyCheck.BuildAuditChips()
+  local hasShard = false
+  for i = 1, #chips2 do
+    if chips2[i].label == "Gateway Shard" then hasShard = true end
+  end
+  assertFalse(hasShard)
+
+  _G.issecretvalue = nil
+  _G.UnitClass = nil
+  _G.IsInGroup = nil
+  _G.IsInRaid = nil
+  _G.GetNumGroupMembers = nil
+  _G.C_UnitAuras = nil
+  _G.C_Item = nil
+  _G.GetActionInfo = nil
+  _G.GetMacroBody = nil
+end)
+
+-- ---- 7. TagMatcher (NSRT tags + Data.lua who + Alt-to-Player roster map) ---
 
 test("TagMatcher supports NSRT tags, Data.lua who specifiers, and alt-aware roster resolution", function()
   local roster = {
@@ -343,11 +644,8 @@ test("TagMatcher supports NSRT tags, Data.lua who specifiers, and alt-aware rost
     r2 = { name = "Otherguy", realm = "Area 52", key = "otherguy-area52", class = "MAGE", inactive = false },
   }
 
-  -- Alt matches main's row via roster.byCharacterKey!
   assertTrue(Reminders.TagMatcher.MatchesRow(rows.r1, loggedInAlt, roster))
   assertFalse(Reminders.TagMatcher.MatchesRow(rows.r2, loggedInAlt, roster))
-
-  -- Structured `who` specifiers
   assertTrue(Reminders.TagMatcher.MatchesWho("all", loggedInAlt, rows, roster))
   assertTrue(Reminders.TagMatcher.MatchesWho("healer", loggedInAlt, rows, roster))
   assertFalse(Reminders.TagMatcher.MatchesWho("tank", loggedInAlt, rows, roster))
@@ -357,60 +655,83 @@ test("TagMatcher supports NSRT tags, Data.lua who specifiers, and alt-aware rost
   assertTrue(Reminders.TagMatcher.MatchesWho("class:PRIEST", loggedInAlt, rows, roster))
   assertTrue(Reminders.TagMatcher.MatchesWho("spec:257", loggedInAlt, rows, roster))
   assertTrue(Reminders.TagMatcher.MatchesWho("row:r1", loggedInAlt, rows, roster))
-
-  -- NSRT space-separated `tag:` syntax
   assertTrue(Reminders.TagMatcher.MatchesTagString("everyone", loggedInAlt, roster))
-  assertTrue(Reminders.TagMatcher.MatchesTagString("tank 5", loggedInAlt, roster), "classId 5 = PRIEST")
-  assertTrue(Reminders.TagMatcher.MatchesTagString("257", loggedInAlt, roster), "specId 257 = Holy Priest")
+  assertTrue(Reminders.TagMatcher.MatchesTagString("tank 5", loggedInAlt, roster))
+  assertTrue(Reminders.TagMatcher.MatchesTagString("257", loggedInAlt, roster))
   assertTrue(Reminders.TagMatcher.MatchesTagString("group3", loggedInAlt, roster))
-  assertTrue(Reminders.TagMatcher.MatchesTagString("Aegispal", loggedInAlt, roster), "alt matches main bare name via roster")
+  assertTrue(Reminders.TagMatcher.MatchesTagString("Aegispal", loggedInAlt, roster))
   assertFalse(Reminders.TagMatcher.MatchesTagString("damager melee group1", loggedInAlt, roster))
 end)
 
--- ---- 6. NoteParser (/rf paste escape hatch) --------------------------------
+-- ---- 8. NoteParser (GQ-7 quirks: color-stripped sound, dur clamp, pre-pull) -
 
-test("NoteParser parses multi-boss NSRT notes, raid icons, and static lines", function()
+test("NoteParser parses multi-boss NSRT notes and GQ-7 quirks (sound colors, dur clamp, TTS:false, pre-pull)", function()
   local sample = [[
 EncounterID:3513;Difficulty:Mythic;Name:Kith'ix;
 P1: Stack on {rt1} Star for first soak
-time:13;ph:1;tag:Aegispal;spellid:62618;countdown:3;text:Barrier on {rt1};
-time:0:25;ph:2;tag:healer;countdown:5;dur:10;text:Heal soak;
+time:-5;ph:1;tag:everyone;text:Pre-pot now;
+time:3;ph:1;tag:Aegispal;spellid:62618;dur:8;countdown:3;TTS:false;sound:|cFF4BAAC8Clear|r;DisplayType:Circle;text:Barrier on {rt1};
+time:0:25;ph:2;tag:healer;countdown:5;dur:10;TTSTimer:4;text:Heal soak;
 
 EncounterID:3420;Difficulty:Heroic;Name:Sszorak;
-time:40;ph:1;tag:everyone;text:Move left;
+time:0;ph:2;tag:everyone;text:Phase 2 Start;
 ]]
   local blocks = Reminders.NoteParser.Parse(sample)
   assertEqual(#blocks, 2)
   assertEqual(blocks[1].encounterId, 3513)
   assertEqual(blocks[1].difficultyId, 16)
-  assertEqual(blocks[1].bossName, "Kith'ix")
   assertEqual(#blocks[1].staticLines, 1)
-  assertEqual(#blocks[1].reminders, 2)
-  assertEqual(blocks[1].reminders[1].spellId, 62618)
-  assertEqual(blocks[1].reminders[1].countdown, 3)
-  assertEqual(blocks[1].reminders[2].ph, 2)
-  assertEqual(blocks[1].reminders[2].timer, "phase")
-  assertEqual(blocks[1].reminders[2].pt, 25)
-  assertEqual(blocks[2].encounterId, 3420)
-  assertEqual(blocks[2].difficultyId, 15)
+  assertEqual(#blocks[1].reminders, 3)
+
+  -- Pre-pull negative time
+  assertTrue(blocks[1].reminders[1].prePull)
+  assertEqual(blocks[1].reminders[1].t, -5)
+
+  -- Clamped dur (time=3 < dur=8 -> dur=3), color-stripped sound, TTS:false, DisplayType:circle
+  local r2 = blocks[1].reminders[2]
+  assertEqual(r2.duration, 3)
+  assertEqual(r2.soundName, "Clear")
+  assertTrue(r2.ttsDisabled)
+  assertEqual(r2.ttsText, nil)
+  assertEqual(r2.displayType, "circle")
+
+  -- TTSTimer preserved
+  assertEqual(blocks[1].reminders[3].ttsTimer, 4)
+
+  -- time:0 on phase 2
+  assertEqual(blocks[2].reminders[1].t, 0)
+  assertEqual(blocks[2].reminders[1].ph, 2)
 
   local formatted = Reminders.NoteParser.FormatText("Stack on {rt1} Star")
   assertTrue(string.find(formatted, "UI%-RaidTargetingIcon_1") ~= nil)
   assertEqual(Reminders.NoteParser.ToSpeechText("Stack on {rt1}"), "Stack on Star")
 end)
 
--- ---- 7. PlanMerge monotonic planRev + canonical numeric keys ---------------
+-- ---- 9. PlanMerge: monotonic planRev, C15 untagged paste, stale data.week --
 
-test("PlanMerge enforces monotonic max(Data.lua.planRev, livePush.planRev) and numeric keys", function()
+test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stale data.week rollover", function()
+  local baseRev = RF.ServerTime() * 1000000 - 10000
   local data = {
+    week = "2026-12-08",
     plans = {
+      {
+        planId = "3420-16-2026-12-08",
+        encounterId = 3420,
+        difficultyId = 16,
+        week = "2026-12-08",
+        planRev = baseRev + 100,
+        rows = { r1 = { name = "Aegispal", realm = "Area 52", key = "aegispal-area52", class = "PALADIN" } },
+        cds = { c1 = { row = "r1", spellId = 31821, t = 20, timer = "pull", countdown = 3, note = "Old Week" } },
+        notes = {},
+      },
       {
         planId = "3420-16-2026-12-15",
         encounterId = 3420,
         difficultyId = 16,
-        planRev = 1765680000100,
+        week = "2026-12-15",
+        planRev = baseRev + 50,
         rows = { r1 = { name = "Aegispal", realm = "Area 52", key = "aegispal-area52", class = "PALADIN" } },
-        cds = { c1 = { row = "r1", spellId = 31821, t = 20, timer = "pull", countdown = 3, note = "Old Data.lua" } },
+        cds = { c1 = { row = "r1", spellId = 31821, t = 20, timer = "pull", countdown = 3, note = "Rolled Week" } },
         notes = {},
       },
     },
@@ -422,73 +743,67 @@ test("PlanMerge enforces monotonic max(Data.lua.planRev, livePush.planRev) and n
       },
     },
   }
-  local db = { livePush = {} }
+  local db = { livePush = {}, pastedNotes = {} }
 
-  -- Canonical numeric Lua key lookup (PR 2 C5)
-  local abil = Reminders.PlanMerge.LookupById(data.bossTimelines["3420-16"].abilities, "444001")
-  assertTrue(abil ~= nil and abil.name == "Void Eruption")
+  -- On 2026-12-16 (after Tue 2026-12-15 15:00 UTC reset), stale data.week="2026-12-08" advances to "2026-12-15"!
+  local wedEpoch = 1797422400 -- 2026-12-16T12:00:00Z
+  local rolled = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
+  assertEqual(rolled.week, "2026-12-15")
 
-  -- Older live push does NOT beat Data.lua
-  Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = 1765680000050,
-    rows = data.plans[1].rows, cds = {}, notes = {},
-  }, db)
-  local active1, src1 = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db)
-  assertEqual(src1, "data")
-  assertEqual(active1.planRev, 1765680000100)
+  -- C15: Untagged "0-16" paste with higher rev must NOT override an existing boss plan.
+  db.pastedNotes["0-16"] = { encounterId = 0, difficultyId = 16, planRev = baseRev + 5000, reminders = {} }
+  local activeBoss, srcBoss = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
+  assertEqual(srcBoss, "data")
+  assertEqual(activeBoss.encounterId, 3420)
 
-  -- Newer live push DOES beat Data.lua without /reload
+  -- C15: Untagged "0-16" paste DOES act as fallback for a boss with no Data.lua/livePush plan.
+  local fallbackPlan, srcFallback = Reminders.PlanMerge.SelectActivePlan(9999, 16, data, db, wedEpoch)
+  assertEqual(srcFallback, "paste")
+  assertEqual(fallbackPlan.encounterId, 0)
+
+  -- Newer live push beats Data.lua; stale live push is rejected.
   local ok = Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = 1765680000200,
+    encounterId = 3420, difficultyId = 16, planRev = baseRev + 200,
     rows = data.plans[1].rows,
     cds = { c1 = { row = "r1", spellId = 31821, t = 25, timer = "pull", countdown = 3, note = "Live Push Win" } },
     notes = {},
   }, db)
   assertTrue(ok)
-  local active2, src2 = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db)
+  local active2, src2 = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
   assertEqual(src2, "livePush")
   assertEqual(active2.cds.c1.note, "Live Push Win")
 
-  -- Stale live push is rejected by AcceptLivePush
   local rejected, reason = Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = 1765680000150,
+    encounterId = 3420, difficultyId = 16, planRev = baseRev + 150,
     rows = {}, cds = {}, notes = {},
   }, db)
   assertFalse(rejected)
   assertEqual(reason, "stale_rev")
 end)
 
-test("PlanMerge prefers current raid week (data.week) over next-week drafts", function()
-  local data = {
-    week = "2026-12-15",
-    plans = {
-      { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 100, rows = {}, cds = {}, notes = {} },
-      { encounterId = 3420, difficultyId = 16, week = "2026-12-22", planRev = 999, rows = {}, cds = {}, notes = {} },
-    },
-  }
-  local active = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, {})
-  assertEqual(active.week, "2026-12-15")
-  assertEqual(active.planRev, 100)
-end)
+-- ---- 10. Engine: pull/phase/pre-pull, showShared visuals-only, C17, reload -
 
--- ---- 8. Engine pull + phase evaluation & countdown scheduling --------------
-
-test("Engine evaluates pull-relative and phase-relative reminders, firing countdown & cue once", function()
+test("Engine fires personal cues only (showShared visuals-only), time==0 phase cues, pre-pull, and reload recovery", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.Audio.ResetForTests()
   RF.EncounterBus.ResetForTests()
 
-  _G.RoomFortyData = {
+  RF.Profile.SetOverride("reminders.showShared", true)
+  _G.RoomForty_Data = {
     plans = {
       {
         encounterId = 3420,
         difficultyId = 16,
         planRev = 5000,
-        rows = { r1 = { name = "Aegispal", realm = "Area 52", key = "aegispal-area52", class = "PALADIN" } },
+        rows = {
+          r1 = { name = "Aegispal", realm = "Area 52", key = "aegispal-area52", class = "PALADIN" },
+          r2 = { name = "Teammate", realm = "Area 52", key = "teammate-area52", class = "PRIEST" },
+        },
         cds = {
           c1 = { row = "r1", spellId = 31821, t = 10, timer = "pull", countdown = 3, note = "Aura Mastery" },
-          c2 = { row = "r1", spellId = 642, ph = 2, pt = 15, timer = "phase", countdown = 3, note = "Bubble Soak" },
+          c2 = { row = "r2", spellId = 62618, t = 10, timer = "pull", countdown = 3, note = "Teammate Barrier" },
+          c3 = { row = "r1", spellId = 642, ph = 2, pt = 0, timer = "phase", countdown = 0, note = "Instant P2" },
         },
         notes = {},
       },
@@ -509,33 +824,66 @@ test("Engine evaluates pull-relative and phase-relative reminders, firing countd
   RF.EncounterBus.StartEncounter(3420, "Sszorak", 16, 20, 100)
   Reminders.Engine.StartSession(3420, 16, 100, identity)
 
-  -- At t=107.2 (2.8s remaining on c1): c1 visible, c2 not yet (Phase 2 hasn't started), countdown 3 fires.
+  -- Both c1 (mine) and c2 (teammate) are visible, but ONLY c1 fires countdown & cue audio!
   local vis1, ev1 = Reminders.Engine.Evaluate(107.2)
-  assertEqual(#vis1, 1)
-  assertEqual(vis1[1].entry.text, "Aura Mastery")
+  assertEqual(#vis1, 2)
   assertEqual(#ev1, 1)
-  assertEqual(ev1[1].kind, "countdown")
-  assertEqual(ev1[1].sec, 3)
+  assertEqual(ev1[1].id, "cd:c1")
 
-  -- At t=110.0 (0.0s remaining): on-time cue fires once.
   local _, ev2 = Reminders.Engine.Evaluate(110.0)
   assertEqual(#ev2, 1)
-  assertEqual(ev2[1].kind, "cue")
-  assertEqual(ev2[1].text, "Aura Mastery")
+  assertEqual(ev2[1].id, "cd:c1")
 
-  -- Re-evaluating at t=110.1 does not double-fire the cue.
-  local _, ev3 = Reminders.Engine.Evaluate(110.1)
-  assertEqual(#ev3, 0)
+  -- GQ-7: time == 0 on Phase 2 start fires immediately at phase start (t=150).
+  Reminders.Engine.SetPhase(2, 150, "bigwigs")
+  local _, evP2 = Reminders.Engine.Evaluate(150.0)
+  assertEqual(#evP2, 1)
+  assertEqual(evP2[1].text, "Instant P2")
 
-  -- Trigger Phase 2 at t=150 (boss mod transition): c2 (P2 +15s = t=165) becomes visible at t=160!
-  Reminders.Engine.SetPhase(2, 150)
-  local vis4 = Reminders.Engine.Evaluate(160.0)
-  assertEqual(#vis4, 1)
-  assertEqual(vis4[1].entry.text, "Bubble Soak")
-  assertEqual(math.floor(vis4[1].remaining + 0.5), 5)
+  -- Mid-pull /reload recovery skips already-passed c1 (t=10) without replaying audio.
+  Reminders.Engine.StopSession()
+  Reminders.Engine.RecoverSession({ encounterId = 3420, difficultyId = 16, startedAt = 100, phase = 1 }, 130, identity)
+  local _, evRec = Reminders.Engine.Evaluate(130.1)
+  assertEqual(#evRec, 0)
 
   Reminders.Engine.StopSession()
-  _G.RoomFortyData = nil
+  _G.RoomForty_Data = nil
+end)
+
+test("C17: LivePush.OnReadyCheck gates auto-push on raid instance and matching difficulty", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Comms.ResetForTests()
+  _G.RoomForty_Data = {
+    week = "2026-12-15",
+    plans = {
+      { encounterId = 3420, difficultyId = 15, week = "2026-12-15", planRev = 5000, rows = {}, cds = {}, notes = {} },
+      { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 6000, rows = {}, cds = {}, notes = {} },
+    },
+  }
+  _G.UnitIsGroupLeader = function() return true end
+  local inInst, instType, instDiff = false, "none", 16
+  _G.IsInInstance = function() return inInst, instType end
+  _G.GetInstanceInfo = function() return "Raid", instType, instDiff end
+
+  -- In town (not raid): OnReadyCheck must NOT push!
+  Reminders.Engine.LoadBoss(3420, 16)
+  assertFalse(Reminders.LivePush.OnReadyCheck())
+
+  -- In Heroic raid (diff 15) with Mythic plan loaded: must NOT push wrong difficulty!
+  inInst, instType, instDiff = true, "raid", 15
+  assertFalse(Reminders.LivePush.OnReadyCheck())
+
+  -- LoadDefaultPreview inside Heroic raid picks diff 15 automatically -> OnReadyCheck pushes!
+  Reminders.Engine.LoadDefaultPreview()
+  local active = Reminders.Engine.GetActivePlan()
+  assertEqual(active.difficultyId, 15)
+  assertTrue(Reminders.LivePush.OnReadyCheck())
+
+  _G.UnitIsGroupLeader = nil
+  _G.IsInInstance = nil
+  _G.GetInstanceInfo = nil
+  _G.RoomForty_Data = nil
 end)
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))

@@ -230,6 +230,29 @@ local function ensureGridAndInspector()
       Mover.Lock()
     end)
     btnLock:SetPoint("LEFT", btnReset, "RIGHT", 6, 0)
+
+    inspectorFrame.buttons = { btnLeft, btnRight, btnUp, btnDown, btnSnap, btnReset, btnLock }
+  end
+end
+
+local function restyleInspector()
+  if not inspectorFrame then
+    return
+  end
+  RF.Theme.ApplyBackdrop(inspectorFrame, "panelSolid", "borderStrong")
+  RF.Theme.StyleFontString(inspectorFrame.title, 12, "headerText")
+  RF.Theme.StyleFontString(inspectorFrame.coords, 11, "textMuted")
+  if type(inspectorFrame.buttons) == "table" then
+    for i = 1, #inspectorFrame.buttons do
+      local b = inspectorFrame.buttons[i]
+      RF.Theme.ApplyBackdrop(b, "panelElevated", "border")
+      if b.label then
+        RF.Theme.StyleFontString(b.label, 11, "headerText")
+      end
+    end
+  end
+  if unlocked then
+    highlightSelected()
   end
 end
 
@@ -279,12 +302,14 @@ function Mover.Unlock()
   unlocked = true
   if RF.IsWoW then
     ensureGridAndInspector()
+    restyleInspector()
     if gridFrame then gridFrame:Show() end
     if inspectorFrame then inspectorFrame:Show() end
     for i = 1, #anchorOrder do
       local entry = anchors[anchorOrder[i]]
       if entry and entry.frame then
         ensureOverlay(entry)
+        entry.wasShownBeforeUnlock = (type(entry.frame.IsShown) == "function" and entry.frame:IsShown() == true)
         entry.frame:Show()
         if entry.overlay then
           entry.overlay:Show()
@@ -311,8 +336,17 @@ function Mover.Lock()
     if inspectorFrame then inspectorFrame:Hide() end
     for i = 1, #anchorOrder do
       local entry = anchors[anchorOrder[i]]
-      if entry and entry.overlay then
-        entry.overlay:Hide()
+      if entry then
+        if entry.frame and type(entry.frame.StopMovingOrSizing) == "function" then
+          pcall(entry.frame.StopMovingOrSizing, entry.frame)
+        end
+        if entry.overlay then
+          entry.overlay:Hide()
+        end
+        if entry.frame and entry.wasShownBeforeUnlock == false then
+          entry.frame:Hide()
+        end
+        entry.wasShownBeforeUnlock = nil
       end
     end
   end
@@ -330,6 +364,12 @@ end
 if RF.IsWoW then
   RF.RegisterCallback("PROFILE_CHANGED", Mover, function()
     Mover.ApplyAllAnchors()
+    restyleInspector()
+  end)
+  RF.RegisterCallback("SETTING_CHANGED", Mover, function(_, key)
+    if key == "core.theme" or key == "core.font" or key == "core.fontOutline" or key == "core.fontShadow" then
+      restyleInspector()
+    end
   end)
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_REGEN_DISABLED")

@@ -77,7 +77,11 @@ local function acquireRow(parent, idx)
   row.prov:SetPoint("BOTTOMLEFT", 12, 6)
 
   row.actionBtn = RF.Theme.CreateButton(row, "", 116, 24)
-  row.actionBtn:SetPoint("RIGHT", row, "RIGHT", -64, 0)
+  row.actionBtn:SetPoint("RIGHT", row, "RIGHT", -114, 0)
+
+  row.keepBtn = RF.Theme.CreateButton(row, "Keep", 44, 24)
+  row.keepBtn:SetPoint("RIGHT", row, "RIGHT", -62, 0)
+  row.keepBtn:Hide()
 
   row.resetBtn = RF.Theme.CreateButton(row, "Reset", 48, 24)
   row.resetBtn:SetPoint("RIGHT", row, "RIGHT", -10, 0)
@@ -124,10 +128,13 @@ local function renderRows()
 
     RF.Theme.StyleFontString(row.prov, 10, "textMuted")
     if prov == "guild" then
-      row.prov:SetText("|cff94a3b8Guild Default|r")
+      local defaultTag = (RF.Profile.IsGuildSupplied and RF.Profile.IsGuildSupplied(item.key)) and "Guild Default" or "Addon Default"
+      row.prov:SetText("|cff94a3b8" .. defaultTag .. "|r")
+      row.keepBtn:Hide()
       row.resetBtn:Hide()
     elseif prov == "override" then
       row.prov:SetText("|cff38bdf8Personal Override|r")
+      row.keepBtn:Hide()
       row.resetBtn.label:SetText("Reset")
       row.resetBtn:SetScript("OnClick", function()
         RF.Profile.ResetToGuildDefault(item.key)
@@ -135,7 +142,13 @@ local function renderRows()
       end)
       row.resetBtn:Show()
     else
-      row.prov:SetText(string.format("|cfff59e0bGuild Updated:|r default is now %s", formatValue(guildVal)))
+      row.prov:SetText(string.format("|cfff59e0bDefault Updated:|r now %s", formatValue(guildVal)))
+      row.keepBtn.label:SetText("Keep")
+      row.keepBtn:SetScript("OnClick", function()
+        RF.Profile.AcknowledgeGuildUpdate(item.key)
+        Settings.Refresh()
+      end)
+      row.keepBtn:Show()
       row.resetBtn.label:SetText("Accept")
       row.resetBtn:SetScript("OnClick", function()
         RF.Profile.ResetToGuildDefault(item.key)
@@ -300,6 +313,9 @@ local function ensureWindow()
   f:SetScript("OnDragStart", f.StartMoving)
   f:SetScript("OnDragStop", f.StopMovingOrSizing)
   f:Hide()
+  if type(_G.UISpecialFrames) == "table" then
+    table.insert(_G.UISpecialFrames, "RoomFortySettingsFrame")
+  end
   ui.frame = f
 
   -- Persistent global header
@@ -436,7 +452,30 @@ local function handleSlash(msg)
   elseif cmd == "ver" or cmd == "version" then
     if RF.ReadyCheck then RF.ReadyCheck.RunVersionCheck() end
   elseif cmd == "push" then
-    RF.FireCallback("PUSH_LIVE_PLAN")
+    local sub, arg = string.match(rest or "", "^(%S+)%s*(.*)$")
+    if string.lower(sub or "") == "clear" then
+      RF.FireCallback("CLEAR_LIVE_PUSH", RF.Trim(arg or ""))
+    else
+      RF.FireCallback("PUSH_LIVE_PLAN")
+    end
+  elseif cmd == "boss" then
+    RF.FireCallback("SELECT_BOSS", RF.Trim(rest or ""))
+  elseif cmd == "profile" then
+    local sub, arg = string.match(rest or "", "^(%S+)%s*(.*)$")
+    local lowSub = string.lower(sub or "")
+    if lowSub == "" then
+      RF.Print("Active profile: " .. RF.Profile.GetActiveProfileName() .. " (available: " .. table.concat(RF.Profile.ListProfiles(), ", ") .. ")")
+    elseif lowSub == "spec" then
+      local specId, name = RF.Profile.BindCurrentSpec(RF.Trim(arg or ""))
+      if specId then
+        RF.Print(string.format("Bound spec %d to profile '%s'.", specId, name))
+      else
+        RF.PrintError("Could not detect current specialization.")
+      end
+    else
+      RF.Profile.SelectProfile(RF.Trim(rest or ""))
+      RF.Print("Switched profile to: " .. RF.Profile.GetActiveProfileName())
+    end
   elseif cmd == "paste" then
     RF.FireCallback("OPEN_PASTE_DIALOG")
   elseif cmd == "pull" then
@@ -459,7 +498,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf unlock · /rf test · /rf ver · /rf status · /rf push · /rf paste · /rf pull [s] · /rf break [m] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste · /rf pull [s] · /rf break [m] · /rf mute")
   end
 end
 

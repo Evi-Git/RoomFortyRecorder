@@ -79,19 +79,31 @@ function NoteParser.ToSpeechText(raw)
   return RF.Trim(out)
 end
 
+local function stripColorEscapes(raw)
+  if type(raw) ~= "string" then
+    return nil
+  end
+  local s = string.gsub(raw, "|c%x%x%x%x%x%x%x%x", "")
+  s = string.gsub(s, "|r", "")
+  s = RF.Trim(s)
+  return s ~= "" and s or nil
+end
+
 local function parseSeconds(raw)
   if type(raw) ~= "string" then
     return tonumber(raw)
   end
-  local m, s = string.match(raw, "^(%d+):(%d+%.?%d*)$")
+  local sign, m, s = string.match(raw, "^(%-?)(%d+):(%d+%.?%d*)$")
   if m and s then
-    return tonumber(m) * 60 + tonumber(s)
+    local val = tonumber(m) * 60 + tonumber(s)
+    return (sign == "-") and -val or val
   end
   return tonumber(raw)
 end
 
 local function parseFields(line)
   local fields = {}
+  -- UTF-8 safe `[^;]+` splitting preserves accented and CJK names (GQ-7).
   for part in string.gmatch(line, "[^;]+") do
     local k, v = string.match(part, "^%s*([%w_]+)%s*:%s*(.-)%s*$")
     if k and v then
@@ -144,26 +156,43 @@ function NoteParser.Parse(text)
       elseif fields.time and (fields.text or fields.spellid) then
         local blk = ensureBlock()
         local t = parseSeconds(fields.time)
-        if t and t >= 0 then
+        if t ~= nil then
           seq = seq + 1
           local ph = tonumber(fields.ph) or 1
           local spellId = tonumber(fields.spellid)
           local countdown = tonumber(fields.countdown)
           local dur = tonumber(fields.dur)
+          -- GQ-7 quirk: clamp dur to time when time > 0 and time < dur.
+          if dur and t > 0 and t < dur then
+            dur = t
+          end
+          local ttsDisabled = false
+          local ttsText = fields.tts
+          if type(ttsText) == "string" and string.lower(RF.Trim(ttsText)) == "false" then
+            ttsDisabled = true
+            ttsText = nil
+          end
+          local displayType = fields.displaytype and string.lower(RF.Trim(fields.displaytype)) or nil
           blk.reminders[#blk.reminders + 1] = {
             id = "paste-" .. tostring(seq),
             source = "paste",
             timer = (ph > 1) and "phase" or "pull",
+            prePull = (t < 0),
             t = t,
             ph = ph,
             pt = t,
             tag = fields.tag or "everyone",
             spellId = spellId,
+            bossSpell = tonumber(fields.bossspell),
             text = fields.text or "",
             countdown = countdown,
             duration = dur,
-            ttsText = fields.tts,
-            soundName = fields.sound,
+            ttsDisabled = ttsDisabled,
+            ttsText = ttsText,
+            ttsTimer = tonumber(fields.ttstimer),
+            soundName = stripColorEscapes(fields.sound),
+            displayType = displayType,
+            colors = fields.colors,
           }
         end
       else

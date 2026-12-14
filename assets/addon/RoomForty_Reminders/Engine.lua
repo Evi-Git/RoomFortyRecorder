@@ -12,8 +12,10 @@ Reminders.Engine = Engine
 local runtime = {
   active = false,
   testMode = false,
+  pullCountdownEndAt = 0,
   encounterId = nil,
   difficultyId = nil,
+  bossExplicit = false,
   plan = nil,
   planSource = nil,
   timeline = nil,
@@ -38,12 +40,26 @@ local function getSetting(key, fallback)
   return fallback
 end
 
+local function currentInstanceDifficulty()
+  if type(GetInstanceInfo) == "function" then
+    local ok, _, instType, diffId = pcall(GetInstanceInfo)
+    if ok and instType == "raid" and type(diffId) == "number" and diffId >= 14 and diffId <= 17 then
+      return diffId
+    end
+  end
+  return nil
+end
+
 function Engine.GetRuntime()
   return runtime
 end
 
 function Engine.GetActivePlan()
   return runtime.plan, runtime.planSource, runtime.timeline
+end
+
+function Engine.IsExplicitBoss()
+  return runtime.bossExplicit == true
 end
 
 function Reminders:GetHighestPlanRev()
@@ -65,11 +81,14 @@ function Reminders:GetHighestPlanRev()
   return highest
 end
 
---- Load a boss plan (e.g. on zone-in, boss preview, or encounter start).
-function Engine.LoadBoss(encounterId, difficultyId, identityOverride)
+--- Load a boss plan (e.g. on zone-in, boss preview, `/rf boss`, or encounter start).
+function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit)
   local plan, source, timeline = Reminders.PlanMerge.SelectActivePlan(encounterId, difficultyId)
   runtime.encounterId = encounterId
   runtime.difficultyId = difficultyId
+  if isExplicit ~= nil then
+    runtime.bossExplicit = (isExplicit == true)
+  end
   runtime.plan = plan
   runtime.planSource = source
   runtime.timeline = timeline
@@ -89,25 +108,140 @@ function Engine.LoadBoss(encounterId, difficultyId, identityOverride)
   return compiled, allLines, staticLines
 end
 
---- Pick a default preview plan when out of combat (first plan in Data.lua or livePush).
-function Engine.LoadDefaultPreview()
+--- Collect unique `(encounterId, difficultyId)` boss plans available in Data.lua / livePush.
+function Engine.ListAvailableBosses()
+  local seen = {}
+  local list = {}
   local data = RF.GetData()
-  if type(data) == "table" and type(data.plans) == "table" and #data.plans > 0 then
-    local p = data.plans[1]
-    return Engine.LoadBoss(p.encounterId, p.difficultyId)
+  local currentWeek = (type(data) == "table" and type(data.week) == "string") and data.week or nil
+  local liveWeek = Reminders.PlanMerge.CurrentRaidWeek()
+  if currentWeek and liveWeek and liveWeek > currentWeek then
+    currentWeek = liveWeek
   end
-  local db = RF.Profile and RF.Profile.GetDB()
-  if type(db) == "table" and type(db.livePush) == "table" then
-    for _, p in pairs(db.livePush) do
-      if type(p) == "table" and p.encounterId then
-        return Engine.LoadBoss(p.encounterId, p.difficultyId or 16)
+  if type(data) == "table" and type(data.plans) == "table" then
+    for i = 1, #data.plans do
+      local p = data.plans[i]
+      if type(p) == "table" and tonumber(p.encounterId) then
+        local enc = tonumber(p.encounterId)
+        local diff = tonumber(p.difficultyId) or 16
+        local key = Reminders.PlanMerge.BossKey(enc, diff)
+        if not seen[key] then
+          seen[key] = true
+          list[#list + 1] = {
+            key = key,
+            encounterId = enc,
+            difficultyId = diff,
+            isCurrentWeek = (currentWeek == nil or p.week == currentWeek),
+          }
+        end
       end
     end
   end
+  local db = RF.Profile and RF.Profile.GetDB()
+  if type(db) == "table" and type(db.livePush) == "table" then
+    for key, p in pairs(db.livePush) do
+      if type(p) == "table" and tonumber(p.encounterId) and not seen[key] then
+        seen[key] = true
+        list[#list + 1] = {
+          key = key,
+          encounterId = tonumber(p.encounterId),
+          difficultyId = tonumber(p.difficultyId) or 16,
+          isCurrentWeek = true,
+        }
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.isCurrentWeek ~= b.isCurrentWeek then
+      return a.isCurrentWeek
+    end
+    if a.encounterId ~= b.encounterId then
+      return a.encounterId < b.encounterId
+    end
+    return a.difficultyId < b.difficultyId
+  end)
+  return list
+end
+
+--- Switch active boss plan manually via `/rf boss [id|next]` (C17).
+function Engine.SelectBoss(arg)
+  local bosses = Engine.ListAvailableBosses()
+  if #bosses == 0 then
+    RF.Print("No boss plans loaded in Data.lua or livePush.")
+    return false
+  end
+  local trimmed = RF.Trim(tostring(arg or ""))
+  if trimmed == "" then
+    local parts = {}
+    for i = 1, #bosses do
+      local b = bosses[i]
+      local mark = (b.encounterId == runtime.encounterId and b.difficultyId == runtime.difficultyId) and "*" or ""
+      parts[#parts + 1] = mark .. b.key
+    end
+    RF.Print("Loaded bosses: " .. table.concat(parts, ", ") .. " (use /rf boss <id> or /rf boss next)")
+    return true
+  end
+  if string.lower(trimmed) == "next" then
+    local idx = 1
+    for i = 1, #bosses do
+      if bosses[i].encounterId == runtime.encounterId and bosses[i].difficultyId == runtime.difficultyId then
+        idx = (i % #bosses) + 1
+        break
+      end
+    end
+    local target = bosses[idx]
+    Engine.LoadBoss(target.encounterId, target.difficultyId, nil, true)
+    RF.Print("Active boss plan set to " .. target.key)
+    return true
+  end
+  local encNum = tonumber(trimmed)
+  local instDiff = currentInstanceDifficulty()
+  for i = 1, #bosses do
+    local b = bosses[i]
+    if b.key == trimmed or (encNum and b.encounterId == encNum and (not instDiff or b.difficultyId == instDiff)) then
+      Engine.LoadBoss(b.encounterId, b.difficultyId, nil, true)
+      RF.Print("Active boss plan set to " .. b.key)
+      return true
+    end
+  end
+  if encNum then
+    for i = 1, #bosses do
+      if bosses[i].encounterId == encNum then
+        Engine.LoadBoss(bosses[i].encounterId, bosses[i].difficultyId, nil, true)
+        RF.Print("Active boss plan set to " .. bosses[i].key)
+        return true
+      end
+    end
+  end
+  RF.PrintError("No plan found for boss '" .. trimmed .. "'.")
+  return false
+end
+
+--- Pick a default preview plan when out of combat, preferring current raid
+--- instance difficulty & current raid week over an arbitrary `plans[1]` (C17).
+function Engine.LoadDefaultPreview()
+  local bosses = Engine.ListAvailableBosses()
+  if #bosses > 0 then
+    local instDiff = currentInstanceDifficulty()
+    if instDiff then
+      for i = 1, #bosses do
+        if bosses[i].difficultyId == instDiff and bosses[i].isCurrentWeek then
+          return Engine.LoadBoss(bosses[i].encounterId, bosses[i].difficultyId, nil, false)
+        end
+      end
+      for i = 1, #bosses do
+        if bosses[i].difficultyId == instDiff then
+          return Engine.LoadBoss(bosses[i].encounterId, bosses[i].difficultyId, nil, false)
+        end
+      end
+    end
+    return Engine.LoadBoss(bosses[1].encounterId, bosses[1].difficultyId, nil, false)
+  end
+  local db = RF.Profile and RF.Profile.GetDB()
   if type(db) == "table" and type(db.pastedNotes) == "table" then
     for _, p in pairs(db.pastedNotes) do
       if type(p) == "table" and p.encounterId ~= nil then
-        return Engine.LoadBoss(p.encounterId, p.difficultyId or 16)
+        return Engine.LoadBoss(p.encounterId, p.difficultyId or 16, nil, false)
       end
     end
   end
@@ -122,9 +256,10 @@ end
 
 function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
   local t = now or RF.Now()
-  Engine.LoadBoss(encounterId, difficultyId, identityOverride)
+  Engine.LoadBoss(encounterId, difficultyId, identityOverride, true)
   runtime.active = true
   runtime.testMode = false
+  runtime.pullCountdownEndAt = 0
   runtime.startedAt = t
   runtime.phase = 1
   runtime.phaseStartedAt = { [1] = t }
@@ -133,21 +268,68 @@ function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
   runtime.activeVisible = {}
 end
 
-function Engine.SetPhase(phaseNum, now)
+--- Recover an in-progress encounter after a mid-pull `/reload`, pre-marking
+--- already-passed cues so stale audio never replays.
+function Engine.RecoverSession(encState, now, identityOverride)
+  if type(encState) ~= "table" or not encState.encounterId then
+    return false
+  end
+  local t = now or RF.Now()
+  Engine.LoadBoss(encState.encounterId, encState.difficultyId or 16, identityOverride, true)
+  runtime.active = true
+  runtime.testMode = false
+  runtime.pullCountdownEndAt = 0
+  runtime.startedAt = encState.startedAt or t
+  runtime.phase = tonumber(encState.phase) or 1
+  runtime.phaseStartedAt = { [1] = runtime.startedAt }
+  if runtime.phase > 1 then
+    runtime.phaseStartedAt[runtime.phase] = encState.phaseStartedAt or t
+  end
+  runtime.firedCues = {}
+  runtime.firedCountdowns = {}
+  runtime.activeVisible = {}
+  for i = 1, #runtime.reminders do
+    local rem = runtime.reminders[i]
+    local remaining = Engine.RemainingFor(rem, t)
+    if remaining ~= nil and remaining < -0.5 then
+      runtime.firedCues[rem.id] = true
+    end
+  end
+  return true
+end
+
+function Engine.SetPhase(phaseNum, now, source)
   local n = tonumber(phaseNum)
   if not n or not runtime.active then
     return
   end
   local t = now or RF.Now()
   runtime.phase = n
-  if not runtime.phaseStartedAt[n] then
+  -- Allow live boss mod (BigWigs/DBM) to replace an earlier static timeline phase start (C6).
+  if not runtime.phaseStartedAt[n] or source == "bigwigs" or source == "dbm" then
     runtime.phaseStartedAt[n] = t
   end
+end
+
+function Engine.StartPullCountdown(seconds, now)
+  local sec = tonumber(seconds) or 0
+  if sec <= 0 then
+    runtime.pullCountdownEndAt = 0
+    if not runtime.active and Reminders.Display and Reminders.Display.ClearReminders then
+      Reminders.Display.ClearReminders()
+    end
+    return
+  end
+  local t = now or RF.Now()
+  runtime.pullCountdownEndAt = t + sec
+  runtime.firedCues = {}
+  runtime.firedCountdowns = {}
 end
 
 function Engine.StopSession()
   runtime.active = false
   runtime.testMode = false
+  runtime.pullCountdownEndAt = 0
   runtime.activeVisible = {}
   if Reminders.Display then
     if Reminders.Display.ClearReminders then
@@ -163,6 +345,17 @@ end
 --- Returns `remaining` (number) or `nil` if the reminder's phase hasn't started yet.
 function Engine.RemainingFor(rem, now)
   local t = now or RF.Now()
+  -- Pre-pull reminder (`time < 0`, GQ-7 NSRT v12.1.31): active only during pull countdown.
+  if rem.prePull == true or (tonumber(rem.t) and tonumber(rem.t) < 0) then
+    if runtime.active or runtime.pullCountdownEndAt <= 0 then
+      return nil
+    end
+    -- e.g. `time:-5` fires 5s before pullEndAt.
+    return (runtime.pullCountdownEndAt + (tonumber(rem.t) or 0)) - t
+  end
+  if not runtime.active then
+    return nil
+  end
   if rem.timer == "phase" and (rem.ph or 1) > 1 then
     local pStart = runtime.phaseStartedAt[rem.ph]
     if not pStart then
@@ -177,19 +370,28 @@ end
 ---   * Updates `runtime.activeVisible` with upcoming reminders inside `lookahead`
 ---     (up to `maxVisible`), keeping expired reminders visible for a brief 1.2s
 ---     "NOW!" flash before pruning.
----   * Fires `5..1` countdown ticks and on-time audio cues via `RoomForty.Audio`.
+---   * Fires `5..1` countdown ticks and on-time audio cues via `RoomForty.Audio`
+---     ONLY for personal (`rem.isMine`) reminders (never teammates' shared CDs).
 --- Returns `activeVisible`, `eventsFired` (for unit test assertions).
 function Engine.Evaluate(now)
-  if not runtime.active then
+  local t = now or RF.Now()
+  local inPullCountdown = (not runtime.active) and (runtime.pullCountdownEndAt > 0)
+  if inPullCountdown and t > (runtime.pullCountdownEndAt + 1.5) then
+    runtime.pullCountdownEndAt = 0
+    inPullCountdown = false
+    if Reminders.Display and Reminders.Display.ClearReminders then
+      Reminders.Display.ClearReminders()
+    end
+  end
+  if not runtime.active and not inPullCountdown then
     return {}, {}
   end
   if not RF.IsModuleEnabled("Reminders") then
     return {}, {}
   end
-  local t = now or RF.Now()
 
   -- Advance static timeline phase fallback when no boss mod has taken over.
-  if not runtime.testMode and RF.EncounterBus and runtime.timeline and runtime.timeline.phases then
+  if runtime.active and not runtime.testMode and RF.EncounterBus and runtime.timeline and runtime.timeline.phases then
     RF.EncounterBus.CheckTimelinePhases(runtime.timeline.phases, t)
   end
 
@@ -214,8 +416,9 @@ function Engine.Evaluate(now)
         }
       end
 
-      -- Auditory countdown (5..1)
-      if not rem.muted then
+      -- Audio cues & countdowns fire ONLY for personal reminders (`rem.isMine`),
+      -- never for teammates when `reminders.showShared` is enabled.
+      if rem.isMine and not rem.muted then
         local cdFrom = tonumber(rem.countdown) or defaultCountdown
         if cdFrom and cdFrom >= 1 and remaining > 0 and remaining <= cdFrom then
           local sec = math.ceil(remaining)
@@ -231,8 +434,9 @@ function Engine.Evaluate(now)
           end
         end
 
-        -- On-time main audio cue (when crossing 0.15s)
-        if remaining <= 0.15 and remaining >= -1.0 and not runtime.firedCues[rem.id] then
+        -- On-time main audio cue (supports `TTSTimer` lead-time override and `time == 0` phase-start).
+        local cueThreshold = tonumber(rem.ttsTimer) or 0.15
+        if remaining <= cueThreshold and remaining >= -1.0 and not runtime.firedCues[rem.id] then
           runtime.firedCues[rem.id] = true
           local speech = rem.ttsText or (Reminders.NoteParser and Reminders.NoteParser.ToSpeechText(rem.text)) or rem.text
           if RF.Audio then
@@ -240,6 +444,7 @@ function Engine.Evaluate(now)
               module = "Reminders",
               soundName = rem.soundName,
               ttsText = speech,
+              ttsDisabled = rem.ttsDisabled == true,
             })
           end
           events[#events + 1] = { kind = "cue", id = rem.id, text = speech }
@@ -269,7 +474,7 @@ function Engine.Evaluate(now)
     if Reminders.Display.RenderReminders then
       Reminders.Display.RenderReminders(visible)
     end
-    if Reminders.Display.RenderNote then
+    if runtime.active and Reminders.Display.RenderNote then
       Reminders.Display.RenderNote(runtime, t - runtime.startedAt)
     end
   end
@@ -293,8 +498,10 @@ function Engine.RunLiveTest(now)
   }
   runtime.active = true
   runtime.testMode = true
+  runtime.pullCountdownEndAt = 0
   runtime.encounterId = 0
   runtime.difficultyId = 16
+  runtime.bossExplicit = false
   runtime.plan = { encounterId = 0, difficultyId = 16, planRev = 0 }
   runtime.planSource = "test"
   runtime.timeline = nil
@@ -326,7 +533,7 @@ end
 
 if RF.IsWoW then
   RF.RegisterCallback("CORE_READY", Engine, function()
-    if RF.IsModuleEnabled("Reminders") then
+    if RF.IsModuleEnabled("Reminders") and not runtime.active then
       Engine.LoadDefaultPreview()
     end
   end)
@@ -337,23 +544,43 @@ if RF.IsWoW then
     end
   end)
 
-  RF.RegisterCallback("PHASE_CHANGED", Engine, function(_, phaseNum, startedAt)
-    Engine.SetPhase(phaseNum, startedAt)
+  RF.RegisterCallback("ENCOUNTER_RECOVERED", Engine, function(_, encState)
+    if RF.IsModuleEnabled("Reminders") and encState then
+      Engine.RecoverSession(encState)
+    end
+  end)
+
+  RF.RegisterCallback("PHASE_CHANGED", Engine, function(_, phaseNum, startedAt, source)
+    Engine.SetPhase(phaseNum, startedAt, source)
   end)
 
   RF.RegisterCallback("ENCOUNTER_ENDED", Engine, function()
     Engine.StopSession()
   end)
 
+  RF.RegisterCallback("PULL_STARTED", Engine, function(_, sec)
+    if RF.IsModuleEnabled("Reminders") and not runtime.active then
+      Engine.StartPullCountdown(sec)
+    end
+  end)
+
+  RF.RegisterCallback("PULL_CANCELED", Engine, function()
+    Engine.StartPullCountdown(0)
+  end)
+
   RF.RegisterCallback("RUN_LIVE_TEST", Engine, function()
     Engine.RunLiveTest()
+  end)
+
+  RF.RegisterCallback("SELECT_BOSS", Engine, function(_, arg)
+    Engine.SelectBoss(arg)
   end)
 
   RF.RegisterCallback("PLAN_UPDATED", Engine, function(_, encId, diffId)
     if runtime.active and not runtime.testMode and runtime.encounterId == encId then
       Engine.LoadBoss(encId, diffId)
     elseif not runtime.active then
-      Engine.LoadBoss(encId, diffId)
+      Engine.LoadBoss(encId, diffId, nil, encId ~= nil and encId > 0)
     end
   end)
 
@@ -368,9 +595,15 @@ if RF.IsWoW then
   end)
 
   local ticker = CreateFrame("Frame")
+  ticker:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+  ticker:SetScript("OnEvent", function(_, event)
+    if event == "ZONE_CHANGED_NEW_AREA" and not runtime.active and not runtime.testMode and RF.IsModuleEnabled("Reminders") then
+      Engine.LoadDefaultPreview()
+    end
+  end)
   local accum = 0
   ticker:SetScript("OnUpdate", function(_, elapsed)
-    if not runtime.active then
+    if not runtime.active and runtime.pullCountdownEndAt <= 0 then
       return
     end
     accum = accum + elapsed

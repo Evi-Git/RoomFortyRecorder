@@ -24,7 +24,7 @@ end
 
 --- Broadcast the active boss plan over `RF40` (`PLAN_PUSH`).
 function LivePush.PushPlan(plan, silent)
-  if type(plan) ~= "table" or not plan.encounterId then
+  if type(plan) ~= "table" or not plan.encounterId or tonumber(plan.encounterId) <= 0 then
     if not silent then
       RF.PrintError("No active boss plan loaded to push.")
     end
@@ -40,7 +40,18 @@ function LivePush.PushPlan(plan, silent)
     return false
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
-  local chunks, sent, bytes = RF.Comms.Send("PLAN_PUSH", plan)
+  local chunks, sent, bytes, err = RF.Comms.Send("PLAN_PUSH", plan)
+  if err == "payload_too_large" then
+    if not silent then
+      RF.PrintError(string.format(
+        "Plan %s is too large to broadcast (%d bytes; exceeds %d-packet limit). Sync via Toolkit instead.",
+        bossKey,
+        bytes or 0,
+        RF.Comms.MAX_INBOUND_CHUNKS
+      ))
+    end
+    return false, 0, bytes, err
+  end
   lastPushedRev[bossKey] = tonumber(plan.planRev) or 0
   if not silent then
     RF.Print(string.format(
@@ -66,6 +77,27 @@ function LivePush.PushActive(silent)
   return LivePush.PushPlan(plan, silent)
 end
 
+--- Clear live-push cache for one bossKey or all bosses (`/rf push clear [bossKey]`; C5).
+function LivePush.ClearLivePush(bossKey)
+  local cleared = Reminders.PlanMerge.ClearLivePush(bossKey)
+  if type(bossKey) == "string" and bossKey ~= "" then
+    lastPushedRev[bossKey] = nil
+    RF.Print(string.format("Cleared %d live-push override(s) for %s.", cleared, bossKey))
+  else
+    lastPushedRev = {}
+    RF.Print(string.format("Cleared %d live-push override(s). Restored Data.lua plans.", cleared))
+  end
+  if Reminders.Engine then
+    local rt = Reminders.Engine.GetRuntime()
+    if rt and rt.encounterId then
+      Reminders.Engine.LoadBoss(rt.encounterId, rt.difficultyId)
+    else
+      Reminders.Engine.LoadDefaultPreview()
+    end
+  end
+  return cleared
+end
+
 --- Apply a pasted NSRT note string locally (and optionally push to raid).
 function LivePush.ApplyPastedNote(text, pushToRaid)
   local blocks = Reminders.NoteParser.Parse(text)
@@ -77,23 +109,36 @@ function LivePush.ApplyPastedNote(text, pushToRaid)
   db.pastedNotes = db.pastedNotes or {}
   local rev = stampInGameRev()
   local totalReminders = 0
+  local canPush = (pushToRaid == true) and RF.IsOfficer()
+  local pushedCount = 0
   for i = 1, #blocks do
     local blk = blocks[i]
     blk.planRev = rev + i
     local bossKey = Reminders.PlanMerge.BossKey(blk.encounterId, blk.difficultyId)
     db.pastedNotes[bossKey] = blk
     totalReminders = totalReminders + #blk.reminders
-    if pushToRaid and RF.IsOfficer() then
-      Reminders.PlanMerge.AcceptLivePush(blk, db)
-      LivePush.PushPlan(blk, true)
+    if canPush and (tonumber(blk.encounterId) or 0) > 0 then
+      if Reminders.PlanMerge.AcceptLivePush(blk, db) then
+        if LivePush.PushPlan(blk, true) then
+          pushedCount = pushedCount + 1
+        end
+      end
     end
     RF.FireCallback("PLAN_UPDATED", blk.encounterId, blk.difficultyId)
+  end
+  local suffix
+  if pushedCount > 0 then
+    suffix = string.format(" and pushed %d block(s) to raid", pushedCount)
+  elseif pushToRaid and not RF.IsOfficer() then
+    suffix = " locally (Raid Leader/Assist required to push to raid)"
+  else
+    suffix = " locally"
   end
   RF.Print(string.format(
     "Applied %d boss block(s) (%d reminder(s))%s.",
     #blocks,
     totalReminders,
-    pushToRaid and " and pushed to raid" or " locally"
+    suffix
   ))
   return #blocks
 end
@@ -114,6 +159,9 @@ local function openPasteModal()
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     RF.Theme.ApplyBackdrop(f, "panelSolid", "borderStrong")
     f:Hide()
+    if type(_G.UISpecialFrames) == "table" then
+      table.insert(_G.UISpecialFrames, "RoomFortyPasteModal")
+    end
     pasteFrame = f
 
     local title = f:CreateFontString(nil, "OVERLAY")
@@ -148,7 +196,8 @@ local function openPasteModal()
       local txt = self:GetText() or ""
       if RF.Comms and #txt > 0 then
         local chunks, bytes = RF.Comms.EstimateBudget("PLAN_PUSH", { raw = txt })
-        budgetText:SetText(string.format("Est. push: %d packet(s) · %d bytes", chunks, bytes))
+        local limitNote = (chunks > RF.Comms.MAX_INBOUND_CHUNKS) and " (OVER 64-PACKET LIMIT!)" or ""
+        budgetText:SetText(string.format("Est. push: %d packet(s) · %d bytes%s", chunks, bytes, limitNote))
       else
         budgetText:SetText("Paste EncounterID / time: lines here")
       end
@@ -171,47 +220,81 @@ local function openPasteModal()
   pasteFrame.edit:SetFocus()
 end
 
+--- Handle an inbound `PLAN_PUSH` message (exposed for unit tests).
+function LivePush.HandleInboundPlanPush(payload, sender)
+  if type(payload) ~= "table" or not payload.encounterId then
+    return false, "invalid_plan"
+  end
+  if RF.Comms and not RF.Comms.IsAuthorizedOfficerSender(sender) then
+    return false, "unauthorized_sender"
+  end
+  local accepted, bossKeyOrErr = Reminders.PlanMerge.AcceptLivePush(payload)
+  if accepted then
+    RF.Print(string.format(
+      "Live plan update for %s from %s (rev %s — zero /reload).",
+      tostring(bossKeyOrErr),
+      tostring(sender or "officer"),
+      tostring(payload.planRev or 0)
+    ))
+    RF.FireCallback("PLAN_UPDATED", payload.encounterId, payload.difficultyId or 16)
+    return true, bossKeyOrErr
+  end
+  return false, bossKeyOrErr
+end
+
+--- Check whether Ready Check auto-push should fire for the active boss plan (C17).
+function LivePush.OnReadyCheck()
+  if not RF.IsModuleEnabled("Reminders") or not RF.IsOfficer() then
+    return false
+  end
+  if RF.Profile and not RF.Profile.Get("reminders.autoPushOnReadyCheck") then
+    return false
+  end
+  if type(IsInInstance) == "function" then
+    local inInst, instType = IsInInstance()
+    if not inInst or instType ~= "raid" then
+      return false
+    end
+  end
+  local plan = Reminders.Engine and Reminders.Engine.GetActivePlan()
+  if type(plan) ~= "table" or not plan.encounterId or tonumber(plan.encounterId) <= 0 then
+    return false
+  end
+  if type(GetInstanceInfo) == "function" then
+    local ok, _, _, instDiff = pcall(GetInstanceInfo)
+    if ok and type(instDiff) == "number" and instDiff >= 14 and instDiff <= 17 then
+      if (tonumber(plan.difficultyId) or 16) ~= instDiff then
+        return false
+      end
+    end
+  end
+  local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
+  local rev = tonumber(plan.planRev) or 0
+  if rev > (lastPushedRev[bossKey] or 0) then
+    return LivePush.PushPlan(plan, false)
+  end
+  return false
+end
+
 if RF.IsWoW then
   RF.RegisterCallback("CORE_READY", LivePush, function()
     if RF.Comms then
       RF.Comms.RegisterHandler("PLAN_PUSH", LivePush, function(_, payload, sender)
-        if type(payload) ~= "table" or not payload.encounterId then
-          return
-        end
-        local accepted, bossKey = Reminders.PlanMerge.AcceptLivePush(payload)
-        if accepted then
-          RF.Print(string.format(
-            "Live plan update for %s from %s (rev %s — zero /reload).",
-            tostring(bossKey),
-            tostring(sender or "officer"),
-            tostring(payload.planRev or 0)
-          ))
-          RF.FireCallback("PLAN_UPDATED", payload.encounterId, payload.difficultyId or 16)
-        end
+        LivePush.HandleInboundPlanPush(payload, sender)
       end)
     end
   end)
 
   RF.RegisterCallback("READY_CHECK_STARTED", LivePush, function()
-    if not RF.IsModuleEnabled("Reminders") or not RF.IsOfficer() then
-      return
-    end
-    if RF.Profile and not RF.Profile.Get("reminders.autoPushOnReadyCheck") then
-      return
-    end
-    local plan = Reminders.Engine and Reminders.Engine.GetActivePlan()
-    if type(plan) ~= "table" or not plan.encounterId then
-      return
-    end
-    local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
-    local rev = tonumber(plan.planRev) or 0
-    if rev > (lastPushedRev[bossKey] or 0) then
-      LivePush.PushPlan(plan, false)
-    end
+    LivePush.OnReadyCheck()
   end)
 
   RF.RegisterCallback("PUSH_LIVE_PLAN", LivePush, function()
     LivePush.PushActive(false)
+  end)
+
+  RF.RegisterCallback("CLEAR_LIVE_PUSH", LivePush, function(_, bossKey)
+    LivePush.ClearLivePush(bossKey)
   end)
 
   RF.RegisterCallback("OPEN_PASTE_DIALOG", LivePush, function()

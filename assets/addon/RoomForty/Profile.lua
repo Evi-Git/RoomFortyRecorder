@@ -26,6 +26,7 @@ Profile.DEFAULTS = {
   ["core.snapSize"] = 10,
   ["core.specProfileSync"] = false,
   ["core.readyCheckBar"] = true,
+  ["core.readyCheckGatewayCheck"] = true,
 
   ["audio.enabled"] = true,
   ["audio.channel"] = "Master", -- "Master" | "SFX" | "Dialog"
@@ -83,13 +84,14 @@ Profile.SCHEMA = {
   { key = "audio.ttsOverSound", pillar = "Core", page = "Audio & Muter", label = "Prefer TTS Over OGG Pack", kind = "toggle", desc = "Default plays LSM .ogg voice packs first; enable to force OS TTS." },
   { key = "audio.ttsRate", pillar = "Core", page = "Audio & Muter", label = "TTS Speech Rate", kind = "slider", min = -10, max = 10, step = 1, desc = "Native TTS speed adjustment (-10 slower to +10 faster)." },
   { key = "audio.ttsVolume", pillar = "Core", page = "Audio & Muter", label = "TTS Volume", kind = "slider", min = 0, max = 100, step = 5, desc = "Native TTS output volume (0-100)." },
-  { key = "audio.muteDialogueInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Boss Dialogue in Combat", kind = "toggle", desc = "Silences boss voiceover channel during encounters so TTS stays crisp." },
-  { key = "audio.muteSfxInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Spell SFX in Combat", kind = "toggle", desc = "Temporarily ducks spell SFX during encounters while preserving TTS." },
+  { key = "audio.muteDialogueInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Boss Dialogue in Combat", kind = "toggle", desc = "Uses per-file MuteSoundFile when provided; CVar fallback also silences OS TTS on 12.1.7." },
+  { key = "audio.muteSfxInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Spell SFX in Combat", kind = "toggle", desc = "Temporarily ducks spell SFX during encounters and recovers after crash." },
   { key = "audio.countdownEnabled", pillar = "Core", page = "Audio & Muter", label = "Auditory 5-1 Countdown", kind = "toggle", desc = "Speaks or plays countdown cues before assigned cooldowns." },
   { key = "audio.countdownFrom", pillar = "Core", page = "Audio & Muter", label = "Countdown Start (sec)", kind = "slider", min = 1, max = 10, step = 1, desc = "Seconds before a reminder to begin numeric countdown." },
 
-  { key = "core.readyCheckBar", pillar = "Core", page = "Profiles & Ready Check", label = "Personal Ready Check Audit", kind = "toggle", desc = "Shows compact Flask/Food/Raid Buff/Gateway Shard/CD audit on Ready Check." },
-  { key = "core.specProfileSync", pillar = "Core", page = "Profiles & Ready Check", label = "Auto-Switch Profile on Spec Change", kind = "toggle", desc = "Switches active Room Forty profile when changing specialization." },
+  { key = "core.readyCheckBar", pillar = "Core", page = "Profiles & Ready Check", label = "Personal Ready Check Audit", kind = "toggle", desc = "Shows compact Flask/Food/Raid Buff/Gateway Shard audit on Ready Check." },
+  { key = "core.readyCheckGatewayCheck", pillar = "Core", page = "Profiles & Ready Check", label = "Check Gateway Control Shard", kind = "toggle", desc = "Disable if you bind Gateway Control Shard via BindPad or an external keybinder." },
+  { key = "core.specProfileSync", pillar = "Core", page = "Profiles & Ready Check", label = "Auto-Switch Profile on Spec Change", kind = "toggle", desc = "Switches profile on spec change (bind with /rf profile spec <name>)." },
 
   { key = "modules.Reminders.enabled", pillar = "Reminders", page = "Combat Displays", label = "Enable Reminders Module", kind = "toggle", desc = "Independent toggle for safe dual-running alongside NSRT." },
   { key = "modules.Reminders.muted", pillar = "Reminders", page = "Combat Displays", label = "Mute Reminders Audio", kind = "toggle", desc = "Keep reminder visuals visible while muting audio during dual-run." },
@@ -101,7 +103,7 @@ Profile.SCHEMA = {
   { key = "reminders.iconSize", pillar = "Reminders", page = "Combat Displays", label = "Icon / Circle Size (px)", kind = "slider", min = 28, max = 72, step = 2, desc = "Size of Icon and Circle reminder displays." },
   { key = "reminders.fontSize", pillar = "Reminders", page = "Combat Displays", label = "Reminder Font Size", kind = "slider", min = 10, max = 24, step = 1, desc = "Text size for reminder labels and timers." },
   { key = "reminders.maxVisible", pillar = "Reminders", page = "Combat Displays", label = "Max Simultaneous Reminders", kind = "slider", min = 2, max = 12, step = 1, desc = "Maximum reminders rendered at once." },
-  { key = "reminders.showShared", pillar = "Reminders", page = "Combat Displays", label = "Show Other Raiders' Cooldowns", kind = "toggle", desc = "Off by default; enable to show teammates' CDs in your reminder feed." },
+  { key = "reminders.showShared", pillar = "Reminders", page = "Combat Displays", label = "Show Other Raiders' Cooldowns", kind = "toggle", desc = "Visuals only; off by default. Never plays audio for teammates' CDs." },
   { key = "reminders.iconGlow", pillar = "Reminders", page = "Combat Displays", label = "Urgent Icon Highlight", kind = "toggle", desc = "Highlights reminders when under 3 seconds remaining." },
 
   { key = "note.enabled", pillar = "Reminders", page = "Static Raid Note", label = "Enable Static Raid Note", kind = "toggle", desc = "Displays your boss assignment overview on screen." },
@@ -111,7 +113,7 @@ Profile.SCHEMA = {
   { key = "note.hidePassed", pillar = "Reminders", page = "Static Raid Note", label = "Auto-Hide Passed Rows", kind = "toggle", desc = "Prunes completed assignments during a pull so upcoming lines stay on top." },
   { key = "note.fontSize", pillar = "Reminders", page = "Static Raid Note", label = "Note Font Size", kind = "slider", min = 9, max = 18, step = 1, desc = "Font size inside the static raid note panel." },
 
-  { key = "reminders.autoPushOnReadyCheck", pillar = "Reminders", page = "Live Push & Paste", label = "Officer: Push Newer Plan on Ready Check", kind = "toggle", desc = "Automatically pushes active boss plan over RAID comms when your planRev is newer." },
+  { key = "reminders.autoPushOnReadyCheck", pillar = "Reminders", page = "Live Push & Paste", label = "Officer: Push Newer Plan on Ready Check", kind = "toggle", desc = "Automatically pushes active raid boss plan over RAID comms when your planRev is newer." },
 
   { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", label = "Enable Timers Module (Wave 6.3)", kind = "toggle", desc = "Independent toggle for RoomForty_Timers when installed." },
   { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", label = "Mute Timers Audio", kind = "toggle", desc = "Keep boss timer visuals active while muting RoomForty_Timers audio." },
@@ -119,6 +121,11 @@ Profile.SCHEMA = {
   { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", label = "Enable Loot Module (Wave 6.2)", kind = "toggle", desc = "Independent toggle for RoomForty_Loot when installed." },
   { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade prompt audio cues." },
 }
+
+local SCHEMA_KEYS = {}
+for i = 1, #Profile.SCHEMA do
+  SCHEMA_KEYS[Profile.SCHEMA[i].key] = true
+end
 
 local function valuesEqual(a, b)
   if type(a) ~= type(b) then
@@ -223,7 +230,31 @@ function Profile.SelectProfile(name)
     db.profiles[name] = { overrides = {}, guildSnapshot = {}, anchors = {} }
   end
   db.activeProfile = name
+  Profile.SyncGuildDefaults()
   RF.FireCallback("PROFILE_CHANGED", name)
+end
+
+function Profile.BindCurrentSpec(profileName)
+  local db = ensureDB()
+  local name = (type(profileName) == "string" and profileName ~= "") and profileName or db.activeProfile
+  if not db.profiles[name] then
+    db.profiles[name] = { overrides = {}, guildSnapshot = {}, anchors = {} }
+  end
+  if type(GetSpecialization) == "function" and type(GetSpecializationInfo) == "function" then
+    local idx = GetSpecialization()
+    local specId = idx and GetSpecializationInfo(idx)
+    if specId and not RF.IsSecret(specId) then
+      db.specProfiles[specId] = name
+      return specId, name
+    end
+  end
+  return nil, name
+end
+
+--- True when the active Data.lua bundle explicitly supplies a guild default for `key`.
+function Profile.IsGuildSupplied(key)
+  local data = RF.GetData()
+  return type(data) == "table" and type(data.guildDefaults) == "table" and data.guildDefaults[key] ~= nil
 end
 
 --- Effective Guild Default for a key: Data.lua `guildDefaults[key]` if present,
@@ -293,16 +324,14 @@ function Profile.AcknowledgeGuildUpdate(key)
   end
 end
 
---- Called on login / Data.lua reload: backfills snapshots for existing overrides
---- that don't yet have one, without clobbering detected diffs.
+--- Called on login / profile switch / Data.lua reload: backfills missing
+--- snapshots for existing overrides without pruning overrides that happen to
+--- match the current guild default (C9: keeps player pinned if guild flips back).
 function Profile.SyncGuildDefaults()
   local p = Profile.GetActiveProfile()
-  for key, val in pairs(p.overrides) do
+  for key in pairs(p.overrides) do
     local guildVal = Profile.GetGuildDefault(key)
-    if valuesEqual(val, guildVal) then
-      p.overrides[key] = nil
-      p.guildSnapshot[key] = nil
-    elseif p.guildSnapshot[key] == nil then
+    if p.guildSnapshot[key] == nil then
       p.guildSnapshot[key] = copyValue(guildVal)
     end
   end
@@ -311,8 +340,10 @@ end
 function Profile.CountOverrides()
   local p = Profile.GetActiveProfile()
   local count = 0
-  for _ in pairs(p.overrides) do
-    count = count + 1
+  for key in pairs(p.overrides) do
+    if SCHEMA_KEYS[key] then
+      count = count + 1
+    end
   end
   return count
 end
@@ -321,7 +352,7 @@ function Profile.CountGuildUpdated()
   local p = Profile.GetActiveProfile()
   local count = 0
   for key in pairs(p.overrides) do
-    if Profile.GetProvenance(key) == "updated" then
+    if SCHEMA_KEYS[key] and Profile.GetProvenance(key) == "updated" then
       count = count + 1
     end
   end

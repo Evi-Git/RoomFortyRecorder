@@ -135,13 +135,20 @@ function Display.ClearReminders()
   end
 end
 
+local function getFormattedText(rem)
+  if rem._formattedText == nil then
+    rem._formattedText = Reminders.NoteParser and Reminders.NoteParser.FormatText(rem.text) or (rem.text or "")
+  end
+  return rem._formattedText
+end
+
 function Display.RenderReminders(visibleList)
   if not RF.IsWoW then
     return
   end
   ensureAnchors()
-  Display.ClearReminders()
   if not RF.IsModuleEnabled("Reminders") or type(visibleList) ~= "table" or #visibleList == 0 then
+    Display.ClearReminders()
     return
   end
 
@@ -152,83 +159,114 @@ function Display.RenderReminders(visibleList)
   local iconSz = tonumber(getSetting("reminders.iconSize", 42)) or 42
   local fontSize = tonumber(getSetting("reminders.fontSize", 13)) or 13
   local urgentGlow = getSetting("reminders.iconGlow", true)
+  local themeKey = tostring(getSetting("core.theme", "glass"))
+  local fontKey = tostring(getSetting("core.font", "")) .. ":" .. tostring(getSetting("core.fontOutline", ""))
   local pal = RF.Theme.GetPalette()
   local barTex = RF.Theme.GetBarTexture()
+
+  for i = #visibleList + 1, #itemPool do
+    itemPool[i]:Hide()
+  end
 
   for i = 1, #visibleList do
     local item = visibleList[i]
     local rem = item.entry
     local w = acquireItem(i)
-    local textFormatted = Reminders.NoteParser and Reminders.NoteParser.FormatText(rem.text) or rem.text
+    local textFormatted = getFormattedText(rem)
     local remStr = (item.remaining <= 0) and "NOW!" or string.format("%.1f", item.remaining)
-    local borderKey = (item.urgent and urgentGlow) and "borderStrong" or "border"
+    local isUrgent = item.urgent == true
+    local borderKey = (isUrgent and urgentGlow) and "borderStrong" or "border"
+    local effMode = rem.displayType or mode
+    if effMode ~= "bar" and effMode ~= "icon" and effMode ~= "text" and effMode ~= "circle" then
+      effMode = mode
+    end
 
-    if mode == "icon" or mode == "circle" then
-      w:SetSize(iconSz, iconSz)
-      positionItem(w, i, iconSz, iconSz, growth)
-      RF.Theme.ApplyBackdrop(w, "panelSolid", borderKey)
-      w.bar:Hide()
-      w.iconFrame:ClearAllPoints()
-      w.iconFrame:SetAllPoints(w)
-      RF.Theme.ApplyBackdrop(w.iconFrame, "panelSolid", borderKey)
-      w.iconTex:SetTexture(getSpellIcon(rem.spellId))
-      RF.Theme.ApplyIconCrop(w.iconTex)
-      w.iconFrame:Show()
+    local styleKey = table.concat({
+      effMode, growth, tostring(i), tostring(barW), tostring(barH), tostring(iconSz),
+      tostring(fontSize), themeKey, fontKey, tostring(barTex), borderKey, isUrgent and "U" or "N",
+    }, "|")
 
-      w.timer:ClearAllPoints()
-      w.timer:SetPoint("CENTER", w, "CENTER", 0, 0)
-      RF.Theme.StyleFontString(w.timer, fontSize + 2, item.urgent and "warning" or "headerText")
+    if w._styleKey ~= styleKey then
+      w._styleKey = styleKey
+      if effMode == "icon" or effMode == "circle" then
+        w:SetSize(iconSz, iconSz)
+        positionItem(w, i, iconSz, iconSz, growth)
+        RF.Theme.ApplyBackdrop(w, "panelSolid", borderKey)
+        w.bar:Hide()
+        w.iconFrame:ClearAllPoints()
+        w.iconFrame:SetAllPoints(w)
+        RF.Theme.ApplyBackdrop(w.iconFrame, "panelSolid", borderKey)
+        RF.Theme.ApplyIconCrop(w.iconTex)
+        w.iconFrame:Show()
+
+        w.timer:ClearAllPoints()
+        w.timer:SetPoint("CENTER", w, "CENTER", 0, 0)
+        RF.Theme.StyleFontString(w.timer, fontSize + 2, isUrgent and "warning" or "headerText")
+
+        w.label:ClearAllPoints()
+        w.label:SetPoint("TOP", w, "BOTTOM", 0, -2)
+        RF.Theme.StyleFontString(w.label, math.max(10, fontSize - 2), "textPrimary")
+      elseif effMode == "text" then
+        w:SetSize(barW, barH)
+        positionItem(w, i, barW, barH, growth)
+        w:SetBackdrop(nil)
+        w.bar:Hide()
+        w.iconFrame:Hide()
+
+        w.label:ClearAllPoints()
+        w.label:SetPoint("LEFT", w, "LEFT", 0, 0)
+        RF.Theme.StyleFontString(w.label, fontSize + 2, isUrgent and "warning" or "headerText")
+      else
+        -- Default: "bar"
+        w:SetSize(barW, barH)
+        positionItem(w, i, barW, barH, growth)
+        RF.Theme.ApplyBackdrop(w, "barBg", borderKey)
+
+        w.iconFrame:ClearAllPoints()
+        w.iconFrame:SetPoint("LEFT", w, "LEFT", 0, 0)
+        w.iconFrame:SetSize(barH, barH)
+        RF.Theme.ApplyBackdrop(w.iconFrame, "panelSolid", borderKey)
+        RF.Theme.ApplyIconCrop(w.iconTex)
+        w.iconFrame:Show()
+
+        w.bar:ClearAllPoints()
+        w.bar:SetPoint("TOPLEFT", w.iconFrame, "TOPRIGHT", 1, -1)
+        w.bar:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -1, 1)
+        w.bar:SetStatusBarTexture(barTex)
+        local barCol = isUrgent and pal.warning or pal.accent
+        w.bar:SetStatusBarColor(barCol[1], barCol[2], barCol[3], 0.55)
+        w.bar:Show()
+
+        w.label:ClearAllPoints()
+        w.label:SetPoint("LEFT", w.bar, "LEFT", 6, 0)
+        w.label:SetPoint("RIGHT", w.timer, "LEFT", -6, 0)
+        w.label:SetJustifyH("LEFT")
+        RF.Theme.StyleFontString(w.label, fontSize, "headerText")
+
+        w.timer:ClearAllPoints()
+        w.timer:SetPoint("RIGHT", w.bar, "RIGHT", -6, 0)
+        RF.Theme.StyleFontString(w.timer, fontSize, isUrgent and "warning" or "accentText")
+      end
+    end
+
+    -- Per-tick lightweight updates only (icon texture on change, value, text).
+    if effMode == "icon" or effMode == "circle" then
+      if w._spellId ~= rem.spellId then
+        w._spellId = rem.spellId
+        w.iconTex:SetTexture(getSpellIcon(rem.spellId))
+      end
       w.timer:SetText(remStr)
-
-      w.label:ClearAllPoints()
-      w.label:SetPoint("TOP", w, "BOTTOM", 0, -2)
-      RF.Theme.StyleFontString(w.label, math.max(10, fontSize - 2), "textPrimary")
       w.label:SetText(textFormatted)
-    elseif mode == "text" then
-      w:SetSize(barW, barH)
-      positionItem(w, i, barW, barH, growth)
-      w:SetBackdrop(nil)
-      w.bar:Hide()
-      w.iconFrame:Hide()
-
-      w.label:ClearAllPoints()
-      w.label:SetPoint("LEFT", w, "LEFT", 0, 0)
-      RF.Theme.StyleFontString(w.label, fontSize + 2, item.urgent and "warning" or "headerText")
+    elseif effMode == "text" then
       w.label:SetText(textFormatted .. "  |cff7dd3fc" .. remStr .. "|r")
       w.timer:SetText("")
     else
-      -- Default: "bar"
-      w:SetSize(barW, barH)
-      positionItem(w, i, barW, barH, growth)
-      RF.Theme.ApplyBackdrop(w, "barBg", borderKey)
-
-      w.iconFrame:ClearAllPoints()
-      w.iconFrame:SetPoint("LEFT", w, "LEFT", 0, 0)
-      w.iconFrame:SetSize(barH, barH)
-      RF.Theme.ApplyBackdrop(w.iconFrame, "panelSolid", borderKey)
-      w.iconTex:SetTexture(getSpellIcon(rem.spellId))
-      RF.Theme.ApplyIconCrop(w.iconTex)
-      w.iconFrame:Show()
-
-      w.bar:ClearAllPoints()
-      w.bar:SetPoint("TOPLEFT", w.iconFrame, "TOPRIGHT", 1, -1)
-      w.bar:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -1, 1)
-      w.bar:SetStatusBarTexture(barTex)
-      local barCol = item.urgent and pal.warning or pal.accent
-      w.bar:SetStatusBarColor(barCol[1], barCol[2], barCol[3], 0.55)
+      if w._spellId ~= rem.spellId then
+        w._spellId = rem.spellId
+        w.iconTex:SetTexture(getSpellIcon(rem.spellId))
+      end
       w.bar:SetValue(item.progress)
-      w.bar:Show()
-
-      w.label:ClearAllPoints()
-      w.label:SetPoint("LEFT", w.bar, "LEFT", 6, 0)
-      w.label:SetPoint("RIGHT", w.timer, "LEFT", -6, 0)
-      w.label:SetJustifyH("LEFT")
-      RF.Theme.StyleFontString(w.label, fontSize, "headerText")
       w.label:SetText(textFormatted)
-
-      w.timer:ClearAllPoints()
-      w.timer:SetPoint("RIGHT", w.bar, "RIGHT", -6, 0)
-      RF.Theme.StyleFontString(w.timer, fontSize, item.urgent and "warning" or "accentText")
       w.timer:SetText(remStr)
     end
 
@@ -252,9 +290,19 @@ function Display.RenderNote(runtime, elapsed)
     return
   end
 
-  RF.Theme.ApplyBackdrop(noteAnchor, "panelBg", "border")
-  RF.Theme.StyleFontString(noteAnchor.header, 11, "accentText")
-  RF.Theme.StyleFontString(noteAnchor.body, tonumber(getSetting("note.fontSize", 12)) or 12, "textPrimary")
+  local noteFontSize = tonumber(getSetting("note.fontSize", 12)) or 12
+  local noteStyleKey = table.concat({
+    tostring(getSetting("core.theme", "glass")),
+    tostring(getSetting("core.font", "")),
+    tostring(getSetting("core.fontOutline", "")),
+    tostring(noteFontSize),
+  }, "|")
+  if noteAnchor._styleKey ~= noteStyleKey then
+    noteAnchor._styleKey = noteStyleKey
+    RF.Theme.ApplyBackdrop(noteAnchor, "panelBg", "border")
+    RF.Theme.StyleFontString(noteAnchor.header, 11, "accentText")
+    RF.Theme.StyleFontString(noteAnchor.body, noteFontSize, "textPrimary")
+  end
 
   local personalOnly = getSetting("note.personalOnly", true)
   local dynamicCd = getSetting("note.dynamicCountdown", true)
@@ -290,7 +338,7 @@ function Display.RenderNote(runtime, elapsed)
           local hex = rem.ownerClass and RF.Theme.GetClassHex(rem.ownerClass) or "e2e8f0"
           namePart = string.format("|cff%s%s|r: ", hex, tostring(rem.ownerName))
         end
-        local txt = Reminders.NoteParser and Reminders.NoteParser.FormatText(rem.text) or rem.text
+        local txt = getFormattedText(rem)
         lines[#lines + 1] = string.format("%s  %s%s", timeTag, namePart, txt)
       end
       if #lines >= 14 then
@@ -314,6 +362,14 @@ function Display.HideAll()
   if noteAnchor then
     noteAnchor:Hide()
   end
+end
+
+if RF.IsWoW then
+  RF.RegisterCallback("MOVER_LOCKED", Display, function()
+    if Reminders.Engine and Reminders.Engine.GetRuntime then
+      Display.RenderNote(Reminders.Engine.GetRuntime(), 0)
+    end
+  end)
 end
 
 return Display
