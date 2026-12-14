@@ -87,7 +87,8 @@ Ledger counts are the current season's rows (all kinds).
 ## Live hint: `addonBundle`
 
 On the event stream (`/api/guild/:guild/events`), `event: addonBundle`,
-`data: { reason, reasons }` with reasons from `plan`, `roster`, `loot`. No
+`data: { reason, reasons }` with reasons from `plan`, `roster`, `loot`,
+`permissions`. No
 ids or data: the Toolkit refetches the bundle (an unchanged hash costs a 304).
 Coalesced on the server for 1 s; the Toolkit should still debounce.
 
@@ -96,6 +97,7 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 | Any cooldown plan, the roster team, Loot settings | everyone connected |
 | A wishlist | its owner and connected lootEdit |
 | Sims or ledger rows | the same people `lootSims` / `lootLedger` go to (owners and lootEdit) |
+| A person's permissions (role, bucket or override) | that person; everyone for a guild-wide change |
 
 ## Loot awards back to the ledger
 

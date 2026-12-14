@@ -112,9 +112,14 @@ const timelineOf = (found, plan) => {
       .map(([spellId]) => Number(spellId)),
   );
   const casts = [];
+  let truncated = false;
   for (const c of Array.isArray(t.casts) ? t.casts : []) {
-    if (casts.length >= MAX_BUNDLE_CASTS) break;
     if (!isPlain(c) || !Number.isFinite(c.t) || !Number.isInteger(c.spellId) || hidden.has(c.spellId)) continue;
+    // Only a visible cast past the cap counts as cut off.
+    if (casts.length >= MAX_BUNDLE_CASTS) {
+      truncated = true;
+      break;
+    }
     // [time s, spell id, 1 when only the cast start was seen]
     casts.push(c.kind === 'begin' ? [c.t, c.spellId, 1] : [c.t, c.spellId]);
   }
@@ -139,7 +144,7 @@ const timelineOf = (found, plan) => {
       .map((p) => ({ n: p.n, t: p.t, label: String(p.label ?? `Phase ${p.n}`) })),
     abilities,
     casts,
-    truncated: Array.isArray(t.casts) && casts.length >= MAX_BUNDLE_CASTS && t.casts.length > casts.length,
+    truncated,
   };
 };
 
@@ -345,9 +350,11 @@ export const createAddonSync = ({
       timerOverrides: {},
     };
     if (lootView && loot) {
+      // Privacy boundary: no caller id, no card (never match an empty discordId).
+      const callerId = person?.discordId == null ? '' : String(person.discordId).trim();
       let callerPid = null;
       for (const [pid, p] of entries(data.players)) {
-        if (isPlain(p) && p.discordId === String(person?.discordId ?? '')) callerPid = pid;
+        if (callerId && isPlain(p) && p.discordId === callerId) callerPid = pid;
       }
       body.loot = await lootPart(data, { guild: lootEdit, callerPid });
     }

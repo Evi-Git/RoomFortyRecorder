@@ -303,6 +303,18 @@ test('casts are capped per timeline', async () => {
   assert.equal(tl.truncated, true);
 });
 
+test('hidden casts past the cap do not mark a timeline truncated', async () => {
+  const visible = Array.from({ length: MAX_BUNDLE_CASTS }, (_, i) => ({ t: i, spellId: 444001, kind: 'cast', npcId: 1 }));
+  const hiddenTail = Array.from({ length: 30 }, (_, i) => ({ t: MAX_BUNDLE_CASTS + i, spellId: 444002, kind: 'cast', npcId: 1 }));
+  // 444002 is hidden by the fixture plan.
+  const { get } = await setup({
+    timelines: { savedFor: async () => ({ pullId: 'p1', timeline: { duration: 9999, phases: [], casts: [...visible, ...hiddenTail], abilities: {} } }) },
+  });
+  const tl = (await get('officer')).body.bossTimelines['3001-16'];
+  assert.equal(tl.casts.length, MAX_BUNDLE_CASTS);
+  assert.equal(tl.truncated, false);
+});
+
 test('a missing timeline or a failing one leaves the part empty, not the bundle', async () => {
   const { get } = await setup({ timelines: { savedFor: async () => { throw new Error('disk'); } } });
   const res = await get('officer');

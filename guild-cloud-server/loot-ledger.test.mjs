@@ -63,6 +63,7 @@ const makeHarness = async ({ withSeasons = true } = {}) => {
     set(['players', 'pbob0001'], { name: 'Bob', role: 'healer', discordId: ids.bob, note: '', order: 2 }),
     set(['chars', 'halice01'], { player: 'palice01', name: 'Aegispal', realm: 'Area 52', class: 'PALADIN', spec: 66, status: 'main' }),
     set(['chars', 'hbob0001'], { player: 'pbob0001', name: 'Lumenpriest', realm: 'Area 52', class: 'PRIEST', spec: 257, status: 'main' }),
+    set(['chars', 'hbob0002'], { player: 'pbob0001', name: 'Hyphenalt', realm: 'Azjol-Nerub', class: 'MAGE', spec: 63, status: 'alt' }),
   ]);
   if (withSeasons) {
     await postDoc('loot', 'settings', [
@@ -454,6 +455,20 @@ test('W6: toolkit awards import deduped on rfAwardId, linked, audited and notifi
   const again = await call('officer', 'POST', ['ledger', 'import'], { body: { source: 'toolkit', awards } });
   assert.equal(again.body.imported, 0);
   assert.equal(again.body.duplicates, 3);
+});
+
+test('W6: Blizzard-normalized realms (hyphen dropped) match hyphenated roster realms; ilvl capped at 2000', async () => {
+  const { loot, call } = await makeHarness();
+  const imp = await call('officer', 'POST', ['ledger', 'import'], {
+    body: { source: 'toolkit', awards: [award(1, { player: 'Hyphenalt-AzjolNerub', ilvl: 2001 }), award(2, { player: 'Hyphenalt-Azjol-Nerub' })] },
+  });
+  assert.equal(imp.status, 200);
+  assert.equal(imp.body.imported, 2);
+  const rows = await loot.ledger.rowsOf('all');
+  const normalized = rows.find((r) => r.id === 'rf-rfaward-0001');
+  assert.equal(normalized.cid, 'hbob0002');
+  assert.equal(normalized.ilvl, null, 'same 1-2000 range as hand entry');
+  assert.equal(rows.find((r) => r.id === 'rf-rfaward-0002').cid, 'hbob0002');
 });
 
 test('W6: a deleted toolkit award stays deleted on the next sync', async () => {

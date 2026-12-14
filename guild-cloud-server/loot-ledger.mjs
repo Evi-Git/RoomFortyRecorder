@@ -93,13 +93,19 @@ export const parseRclcTime = (row) => {
   return null;
 };
 
+// Blizzard's normalized realm (GetNormalizedRealmName, RCLC and RoomForty_Loot
+// `Name-Realm`) drops hyphens too: `Azjol-Nerub` arrives as `AzjolNerub`.
+const compactKey = (name, realm) => characterKey(name, String(realm ?? '').replace(/-/g, ''));
+
 const buildRosterMatcher = (team) => {
-  const byKey = new Map(); // characterKey(name, realm) -> cid
+  const byKey = new Map(); // characterKey(name, realm) and its hyphen-free form -> cid
   const byName = new Map(); // lower(name) -> cid[] (fallback only when unique & realm empty)
   for (const [cid, c] of Object.entries(isPlain(team?.chars) ? team.chars : {})) {
     if (!isPlain(c) || !c.name) continue;
     const key = characterKey(c.name, c.realm);
     if (!byKey.has(key)) byKey.set(key, cid);
+    const compact = compactKey(c.name, c.realm);
+    if (!byKey.has(compact)) byKey.set(compact, cid);
     const lname = String(c.name).toLowerCase();
     const list = byName.get(lname) ?? [];
     list.push(cid);
@@ -108,7 +114,7 @@ const buildRosterMatcher = (team) => {
   return (name, realm) => {
     if (!name) return null;
     if (realm) {
-      const hit = byKey.get(characterKey(name, realm));
+      const hit = byKey.get(characterKey(name, realm)) ?? byKey.get(compactKey(name, realm));
       if (hit) return hit;
     }
     const candidates = byName.get(name.toLowerCase());
@@ -378,7 +384,7 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
       realm,
       itemId,
       itemName: cleanText(award.itemName, 120) || `Item #${itemId}`,
-      ilvl: Number.isInteger(ilvl) && ilvl > 0 && ilvl < 10000 ? ilvl : null,
+      ilvl: Number.isInteger(ilvl) && ilvl > 0 && ilvl <= 2000 ? ilvl : null,
       encounterId: encounterId ?? null,
       bossName,
       instance: cleanText(award.instance, 120),

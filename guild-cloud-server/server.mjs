@@ -444,6 +444,8 @@ function liveChanged(change) {
     if (change?.kind === 'permissions') {
       if (id) hub.sendTo(id, 'permissions', {});
       else hub.broadcast('permissions', {});
+      // Their Data.lua bundle is built from these permissions (addon-sync.mjs).
+      addonSync.invalidate('permissions', id ? [id] : null);
       const recheck = (who) => {
         collab.revalidate(who).catch(() => {});
         rolesStillAllowed(who)
