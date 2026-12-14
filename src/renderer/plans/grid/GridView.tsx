@@ -330,7 +330,7 @@ const GridView = () => {
   const cols = `${NAME_W}px repeat(${columns.length}, minmax(${COL_W}px, 1fr))`;
   const minWidth = NAME_W + columns.length * COL_W;
   const spans = phaseSpans(timeline, columns);
-  const sticky = 'sticky left-0 z-10 bg-walnut';
+  const sticky = 'sticky left-0 z-10 bg-panel';
   const headBg = 'bg-panel-deep';
   const canEditAny = editable.length > 0;
   const addRow = open?.kind === 'add' ? plan.rows[open.rowId] : undefined;
@@ -482,10 +482,7 @@ const GridView = () => {
 
             {groups.map((g) => (
               <React.Fragment key={g.group}>
-                <div
-                  role="row"
-                  className="border-t border-panel-line bg-walnut"
-                >
+                <div role="row" className="border-t border-panel-line bg-panel">
                   <span className="sticky left-0 inline-block px-3 pb-1 pt-2 font-display text-[15px] font-bold">
                     {ROLE_LABEL[g.group]}
                   </span>
@@ -655,7 +652,7 @@ const GridView = () => {
                                   openAdd(e, rowId, col);
                                 }}
                                 className={cn(
-                                  'grid h-6 w-6 place-items-center rounded-[5px] border border-dashed border-brand bg-walnut p-0 text-brand opacity-0 focus-visible:opacity-100 group-hover:opacity-100',
+                                  'grid h-6 w-6 place-items-center rounded-[5px] border border-dashed border-brand bg-panel p-0 text-brand opacity-0 focus-visible:opacity-100 group-hover:opacity-100',
                                   ids.length > 0 &&
                                     'absolute bottom-0 right-0 z-[1] h-4 w-4',
                                 )}

@@ -547,7 +547,7 @@ const SetupGrid = ({
                         className={cn(
                           'sticky left-0 z-10 border-b border-panel-line px-3 py-1 text-left font-normal',
                           mine
-                            ? 'border-l-2 border-l-brand bg-panel-raised'
+                            ? 'border-l-2 border-l-brand bg-row-selected'
                             : 'bg-panel',
                         )}
                       >
