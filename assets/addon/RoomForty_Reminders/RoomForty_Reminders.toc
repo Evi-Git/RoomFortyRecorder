@@ -1,0 +1,14 @@
+## Interface: 120107, 120105, 120100
+## Title: Room Forty - Reminders
+## Notes: Timed raid cooldown reminders, static raid note, OGG/TTS audio pipeline & Ready Check live push.
+## Author: Room Forty
+## Version: 0.1.0
+## Dependencies: RoomForty
+## OptionalDeps: RoomForty_Data
+
+TagMatcher.lua
+NoteParser.lua
+PlanMerge.lua
+Engine.lua
+Display.lua
+LivePush.lua

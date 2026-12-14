@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+/**
+ * [RoomFortyRecorder] Wave 6: deterministic `assets/addon/manifest.json`
+ * generator and integrity checker.
+ *
+ * Usage:
+ *   node tools/addon/build-manifest.mjs          # regenerate assets/addon/manifest.json
+ *   node tools/addon/build-manifest.mjs --check  # exit 1 if manifest.json is stale
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ADDON_ROOT = path.join(ROOT, 'assets', 'addon');
+const MANIFEST_PATH = path.join(ADDON_ROOT, 'manifest.json');
+const CORE_TOC = path.join(ADDON_ROOT, 'RoomForty', 'RoomForty.toc');
+
+const sha256Hex = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+const parseCoreTocMeta = () => {
+  const raw = fs.readFileSync(CORE_TOC, 'utf8');
+  const verMatch = raw.match(/^##\s*Version:\s*(.+)$/m);
+  const ifaceMatch = raw.match(/^##\s*Interface:\s*(\d+)/m);
+  if (!verMatch) throw new Error('RoomForty.toc is missing ## Version');
+  if (!ifaceMatch) throw new Error('RoomForty.toc is missing ## Interface');
+  return {
+    version: verMatch[1].trim(),
+    interfaceVersion: ifaceMatch[1].trim(),
+  };
+};
+
+const walkFiles = (dir, base = dir, out = []) => {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const ent of entries) {
+    if (ent.name.startsWith('.')) continue;
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      walkFiles(full, base, out);
+    } else if (ent.isFile()) {
+      const rel = path.relative(base, full).split(path.sep).join('/');
+      if (rel === 'manifest.json') continue;
+      out.push(rel);
+    }
+  }
+  return out;
+};
+
+const buildManifest = () => {
+  const { version, interfaceVersion } = parseCoreTocMeta();
+  const relFiles = walkFiles(ADDON_ROOT);
+  const files = {};
+  for (const rel of relFiles) {
+    files[rel] = sha256Hex(fs.readFileSync(path.join(ADDON_ROOT, rel)));
+  }
+  return { version, interfaceVersion, files };
+};
+
+const checkOnly = process.argv.includes('--check');
+const expected = `${JSON.stringify(buildManifest(), null, 2)}\n`;
+
+if (checkOnly) {
+  let actual = '';
+  try {
+    actual = fs.readFileSync(MANIFEST_PATH, 'utf8');
+  } catch {
+    console.error('assets/addon/manifest.json is missing. Run: node tools/addon/build-manifest.mjs');
+    process.exit(1);
+  }
+  if (actual !== expected) {
+    console.error('assets/addon/manifest.json is out of date. Run: node tools/addon/build-manifest.mjs');
+    process.exit(1);
+  }
+  console.log(`manifest.json OK (${Object.keys(JSON.parse(expected).files).length} files)`);
+} else {
+  fs.writeFileSync(MANIFEST_PATH, expected, 'utf8');
+  const parsed = JSON.parse(expected);
+  console.log(`Wrote assets/addon/manifest.json v${parsed.version} (Interface ${parsed.interfaceVersion}, ${Object.keys(parsed.files).length} files)`);
+}

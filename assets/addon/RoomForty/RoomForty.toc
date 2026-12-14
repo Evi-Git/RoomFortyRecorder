@@ -1,0 +1,17 @@
+## Interface: 120107, 120105, 120100
+## Title: Room Forty
+## Notes: Room Forty raid suite core: comms, encounter bus, themes, HUD mover, settings & ready check audit.
+## Author: Room Forty
+## Version: 0.1.0
+## SavedVariables: RoomFortyDB
+## OptionalDeps: RoomForty_Data, BigWigs, DBM-Core, LibSharedMedia-3.0
+
+Init.lua
+Profile.lua
+Theme.lua
+Comms.lua
+Audio.lua
+EncounterBus.lua
+Mover.lua
+ReadyCheck.lua
+Settings.lua

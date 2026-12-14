@@ -1,0 +1,298 @@
+-- [RoomForty] Unified Encounter, Phase, Pull/Break & Native Timeline Bus
+-- (Wave 6.1a — Midnight 12.1.7).
+--
+-- Probe-verified 12.1.7 facts (samples/probe-12.1.7-lfr-kill.lua §7):
+--   * ENCOUNTER_START(encounterID, encounterName, difficultyID, groupSize)
+--   * ENCOUNTER_END(encounterID, encounterName, difficultyID, groupSize, success, bossHealthInfo)
+--   * ENCOUNTER_STATE_CHANGED(isActive)
+--   * ENCOUNTER_TIMELINE_EVENT_ADDED(eventInfo) fires even when Blizzard's
+--     visual timeline is disabled (IsFeatureEnabled == false). eventInfo.id
+--     and duration are plain; spellID/spellName/iconFileID are SECRET.
+--   * Phase detection: hooks BigWigs (`BigWigs_SetStage`), DBM (`DBM_SetStage`),
+--     and falls back to Data.lua `bossTimelines[enc-diff].phases` timestamps so
+--     phase-relative reminders keep working with zero CLEU.
+
+local RF = _G.RoomForty
+local Bus = {}
+RF.EncounterBus = Bus
+
+local state = {
+  inEncounter = false,
+  encounterId = nil,
+  encounterName = nil,
+  difficultyId = nil,
+  groupSize = nil,
+  startedAt = 0,
+  phase = 1,
+  phaseStartedAt = 0,
+  phaseSource = "pull",
+  pullEndAt = 0,
+  breakEndAt = 0,
+  lastBossHealth = nil,
+}
+
+local hookedBigWigs = false
+local hookedDBM = false
+
+function Bus.GetState()
+  return state
+end
+
+function Bus.GetElapsed(now)
+  if not state.inEncounter then
+    return 0
+  end
+  return math.max(0, (now or RF.Now()) - state.startedAt)
+end
+
+function Bus.GetPhaseElapsed(now)
+  if not state.inEncounter then
+    return 0
+  end
+  return math.max(0, (now or RF.Now()) - state.phaseStartedAt)
+end
+
+function Bus.StartEncounter(encounterId, encounterName, difficultyId, groupSize, now)
+  local t = now or RF.Now()
+  state.inEncounter = true
+  state.encounterId = RF.SafeNumber(encounterId, 0)
+  state.encounterName = RF.SafeString(encounterName, "Boss")
+  state.difficultyId = RF.SafeNumber(difficultyId, 16)
+  state.groupSize = RF.SafeNumber(groupSize, 20)
+  state.startedAt = t
+  state.phase = 1
+  state.phaseStartedAt = t
+  state.phaseSource = "pull"
+  state.pullEndAt = 0
+  state.lastBossHealth = nil
+  RF.FireCallback("ENCOUNTER_STARTED", state)
+end
+
+function Bus.EndEncounter(encounterId, encounterName, difficultyId, groupSize, success, bossHealthInfo)
+  local wasActive = state.inEncounter
+  state.inEncounter = false
+  state.lastBossHealth = (type(bossHealthInfo) == "table" and not RF.IsSecret(bossHealthInfo)) and bossHealthInfo or nil
+  local info = {
+    encounterId = RF.SafeNumber(encounterId, state.encounterId),
+    encounterName = RF.SafeString(encounterName, state.encounterName),
+    difficultyId = RF.SafeNumber(difficultyId, state.difficultyId),
+    groupSize = RF.SafeNumber(groupSize, state.groupSize),
+    success = RF.SafeNumber(success, 0) == 1,
+    bossHealthInfo = state.lastBossHealth,
+    wasActive = wasActive,
+  }
+  RF.FireCallback("ENCOUNTER_ENDED", info)
+end
+
+function Bus.SetPhase(phaseNum, source, now)
+  local n = RF.SafeNumber(phaseNum, nil)
+  if not n or n < 1 then
+    return false
+  end
+  n = math.floor(n)
+  if not state.inEncounter then
+    return false
+  end
+  if n == state.phase and source == "timeline" then
+    return false
+  end
+  -- Once a live boss mod has reported stages, do not let static timeline fallback
+  -- regress the stage backward.
+  if source == "timeline" and (state.phaseSource == "bigwigs" or state.phaseSource == "dbm") then
+    return false
+  end
+  if n == state.phase then
+    return false
+  end
+  state.phase = n
+  state.phaseStartedAt = now or RF.Now()
+  state.phaseSource = source or "manual"
+  RF.FireCallback("PHASE_CHANGED", n, state.phaseStartedAt, state.phaseSource)
+  return true
+end
+
+--- Static timeline fallback when neither BigWigs nor DBM reports a phase change.
+function Bus.CheckTimelinePhases(phases, now)
+  if not state.inEncounter or type(phases) ~= "table" then
+    return
+  end
+  if state.phaseSource == "bigwigs" or state.phaseSource == "dbm" then
+    return
+  end
+  local elapsed = Bus.GetElapsed(now)
+  local targetPhase = state.phase
+  for i = 1, #phases do
+    local p = phases[i]
+    if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
+      if p.n > targetPhase and elapsed >= p.t then
+        targetPhase = p.n
+      end
+    end
+  end
+  if targetPhase > state.phase then
+    Bus.SetPhase(targetPhase, "timeline", now)
+  end
+end
+
+-- ---- Pull & Break Timers (Blizzard + RF40 + BigWigs/DBM interop) -----------
+
+function Bus.StartPull(seconds, sender)
+  local sec = RF.SafeNumber(seconds, 0)
+  if sec <= 0 then
+    state.pullEndAt = 0
+    RF.FireCallback("PULL_CANCELED", sender)
+    return
+  end
+  state.pullEndAt = RF.Now() + sec
+  RF.FireCallback("PULL_STARTED", sec, state.pullEndAt, sender)
+end
+
+function Bus.RequestPull(seconds)
+  local sec = math.max(0, math.floor(tonumber(seconds) or 10))
+  if type(C_PartyInfo) == "table" and type(C_PartyInfo.DoCountdown) == "function" then
+    pcall(C_PartyInfo.DoCountdown, sec)
+  end
+  if RF.Comms then
+    RF.Comms.Send("PULL", { sec = sec })
+  end
+  Bus.StartPull(sec, RF.GetPlayerNameRealm())
+end
+
+function Bus.StartBreak(seconds, sender)
+  local sec = RF.SafeNumber(seconds, 0)
+  local db = RF.Profile and RF.Profile.GetDB()
+  if sec <= 0 then
+    state.breakEndAt = 0
+    if db then db.breakEndEpoch = nil end
+    RF.FireCallback("BREAK_CANCELED", sender)
+    return
+  end
+  state.breakEndAt = RF.Now() + sec
+  if db then
+    db.breakEndEpoch = RF.ServerTime() + sec
+  end
+  RF.FireCallback("BREAK_STARTED", sec, state.breakEndAt, sender)
+end
+
+function Bus.RequestBreak(minutes)
+  local sec = math.max(0, math.floor((tonumber(minutes) or 5) * 60))
+  if RF.Comms then
+    RF.Comms.Send("BREAK", { sec = sec })
+  end
+  Bus.StartBreak(sec, RF.GetPlayerNameRealm())
+end
+
+function Bus.RestorePersistedBreak()
+  local db = RF.Profile and RF.Profile.GetDB()
+  if db and type(db.breakEndEpoch) == "number" then
+    local rem = db.breakEndEpoch - RF.ServerTime()
+    if rem > 1 then
+      state.breakEndAt = RF.Now() + rem
+      RF.FireCallback("BREAK_STARTED", rem, state.breakEndAt, "persisted")
+    else
+      db.breakEndEpoch = nil
+    end
+  end
+end
+
+-- ---- Boss Mod Stage Hooks (BigWigs & DBM — zero CLEU) ----------------------
+
+function Bus.HookBossMods()
+  if not hookedBigWigs and type(_G.BigWigsLoader) == "table" and type(_G.BigWigsLoader.RegisterMessage) == "function" then
+    hookedBigWigs = true
+    pcall(_G.BigWigsLoader.RegisterMessage, Bus, "BigWigs_SetStage", function(_, _, stage)
+      Bus.SetPhase(stage, "bigwigs")
+    end)
+    pcall(_G.BigWigsLoader.RegisterMessage, Bus, "BigWigs_StartPull", function(_, _, sec, nick)
+      Bus.StartPull(sec, nick)
+    end)
+    pcall(_G.BigWigsLoader.RegisterMessage, Bus, "BigWigs_StartBreak", function(_, _, sec, nick)
+      Bus.StartBreak(sec, nick)
+    end)
+  end
+  if not hookedDBM and type(_G.DBM) == "table" and type(_G.DBM.RegisterCallback) == "function" then
+    hookedDBM = true
+    pcall(_G.DBM.RegisterCallback, _G.DBM, "DBM_SetStage", function(_, _, stage)
+      Bus.SetPhase(stage, "dbm")
+    end)
+    pcall(_G.DBM.RegisterCallback, _G.DBM, "DBM_Pull", function(_, _, sec)
+      Bus.StartPull(sec, "DBM")
+    end)
+  end
+end
+
+function Bus.ResetForTests()
+  state.inEncounter = false
+  state.encounterId = nil
+  state.encounterName = nil
+  state.difficultyId = nil
+  state.groupSize = nil
+  state.startedAt = 0
+  state.phase = 1
+  state.phaseStartedAt = 0
+  state.phaseSource = "pull"
+  state.pullEndAt = 0
+  state.breakEndAt = 0
+  state.lastBossHealth = nil
+  hookedBigWigs = false
+  hookedDBM = false
+end
+
+-- ---- Live WoW Event Registration -------------------------------------------
+
+if RF.IsWoW then
+  local frame = CreateFrame("Frame")
+  frame:RegisterEvent("PLAYER_LOGIN")
+  frame:RegisterEvent("ADDON_LOADED")
+  frame:RegisterEvent("ENCOUNTER_START")
+  frame:RegisterEvent("ENCOUNTER_END")
+  frame:RegisterEvent("ENCOUNTER_STATE_CHANGED")
+  frame:RegisterEvent("START_PLAYER_COUNTDOWN")
+  frame:RegisterEvent("CANCEL_PLAYER_COUNTDOWN")
+  -- Native 12.1.7 encounter timeline & warning relay for RoomForty_Timers (PR 6)
+  pcall(frame.RegisterEvent, frame, "ENCOUNTER_TIMELINE_EVENT_ADDED")
+  pcall(frame.RegisterEvent, frame, "ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED")
+  pcall(frame.RegisterEvent, frame, "ENCOUNTER_WARNING")
+
+  frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5, arg6)
+    if event == "PLAYER_LOGIN" then
+      Bus.HookBossMods()
+      Bus.RestorePersistedBreak()
+      if RF.Comms then
+        RF.Comms.RegisterHandler("PULL", Bus, function(_, payload, sender)
+          if type(payload) == "table" then
+            Bus.StartPull(payload.sec, sender)
+          end
+        end)
+        RF.Comms.RegisterHandler("BREAK", Bus, function(_, payload, sender)
+          if type(payload) == "table" then
+            Bus.StartBreak(payload.sec, sender)
+          end
+        end)
+      end
+    elseif event == "ADDON_LOADED" then
+      if arg1 == "BigWigs" or arg1 == "BigWigs_Core" or arg1 == "DBM-Core" then
+        Bus.HookBossMods()
+      end
+    elseif event == "ENCOUNTER_START" then
+      Bus.StartEncounter(arg1, arg2, arg3, arg4)
+    elseif event == "ENCOUNTER_END" then
+      Bus.EndEncounter(arg1, arg2, arg3, arg4, arg5, arg6)
+    elseif event == "ENCOUNTER_STATE_CHANGED" then
+      RF.FireCallback("ENCOUNTER_STATE_CHANGED", arg1)
+    elseif event == "START_PLAYER_COUNTDOWN" then
+      -- arg1 = initiatedBy, arg2 = timeRemaining, arg3 = totalTime
+      Bus.StartPull(arg2, "Blizzard")
+    elseif event == "CANCEL_PLAYER_COUNTDOWN" then
+      Bus.StartPull(0, "Blizzard")
+    elseif event == "ENCOUNTER_TIMELINE_EVENT_ADDED" then
+      RF.FireCallback("TIMELINE_EVENT_ADDED", arg1)
+    elseif event == "ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED" then
+      RF.FireCallback("TIMELINE_EVENT_STATE_CHANGED", arg1)
+    elseif event == "ENCOUNTER_WARNING" then
+      RF.FireCallback("ENCOUNTER_WARNING", arg1)
+    end
+  end)
+end
+
+return Bus

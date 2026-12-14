@@ -1,0 +1,495 @@
+-- [RoomForty] Addon communications layer (Wave 6.1a — Midnight 12.1.7).
+--
+-- Probe-verified constraints (samples/probe-12.1.7-{town,lfr-kill}.lua):
+--   * Prefix: "RF40" (registered via C_ChatInfo.RegisterAddonMessagePrefix).
+--   * Lockdown gate: check C_ChatInfo.InChatMessagingLockdown() AND handle
+--     SendAddonMessageResult codes (3=AddonMessageThrottle, 8=ChannelThrottle,
+--     11=AddOnMessageLockdown) with automatic queueing/retry.
+--     NOTE: Probe §6.2 showed AreOutgoingAddonChatMessagesRestricted() can
+--     return true even in town when sends succeed, so we treat it as telemetry
+--     and rely on InChatMessagingLockdown() + active restriction types 0/1/5
+--     + explicit SendAddonMessage return codes.
+--   * ADDON_RESTRICTION_STATE_CHANGED(type, state):
+--     0 = Combat, 1 = Encounter, 5 = Encounter Secret/Comms Lock,
+--     4 = Instance/Map (stays 1 for the entire raid — NEVER wait for type 4!).
+--   * Wire format: "RF1|<msgId>|<idx>/<total>|<kind>|<chunk>" <= 255 bytes.
+--   * Payload encoding: C_EncodingUtil (SerializeCBOR -> CompressString ->
+--     EncodeBase64) in live WoW, with a deterministic pure-Lua codec fallback
+--     for Lua 5.1 unit tests.
+
+local RF = _G.RoomForty
+local Comms = {}
+RF.Comms = Comms
+
+Comms.PREFIX = "RF40"
+Comms.WIRE_VERSION = "RF1"
+Comms.MAX_WIRE_BYTES = 255
+Comms.MAX_INBOUND_CHUNKS = 64
+Comms.ASSEMBLY_TTL = 30
+Comms.MAX_OUTBOUND_QUEUE = 128
+
+-- Restriction types from live 12.1.7 LFR probe (§7.4).
+-- Type 4 (Instance) stays 1 inside the entire raid and MUST NOT block sends.
+local BLOCKING_RESTRICTIONS = {
+  [0] = true, -- Combat
+  [1] = true, -- Encounter
+  [5] = true, -- Encounter comms/secret lock
+}
+
+-- SendAddonMessageResult retryable codes (12.1.7 probe §6.2).
+local RETRY_RESULTS = {
+  [3] = true,  -- AddonMessageThrottle
+  [8] = true,  -- ChannelThrottle
+  [11] = true, -- AddOnMessageLockdown
+}
+
+local handlers = {}
+local assemblies = {}
+local outboundQueue = {}
+local activeRestrictions = {}
+local inEncounter = false
+local msgSeq = 0
+local flushScheduled = false
+
+-- ---- Pure-Lua deterministic fallback serializer (used in Lua 5.1 tests) ----
+
+local function escapeStr(s)
+  return (string.gsub(s, "([\\|;\n\r])", function(c)
+    if c == "\\" then return "\\\\" end
+    if c == "|" then return "\\p" end
+    if c == ";" then return "\\s" end
+    if c == "\n" then return "\\n" end
+    if c == "\r" then return "\\r" end
+    return c
+  end))
+end
+
+local function unescapeStr(s)
+  return (string.gsub(s, "\\([\\psnr])", function(c)
+    if c == "\\" then return "\\" end
+    if c == "p" then return "|" end
+    if c == "s" then return ";" end
+    if c == "n" then return "\n" end
+    if c == "r" then return "\r" end
+    return c
+  end))
+end
+
+local function encodePlain(v)
+  local t = type(v)
+  if v == nil then
+    return "N"
+  elseif t == "boolean" then
+    return v and "B1" or "B0"
+  elseif t == "number" then
+    return "D" .. tostring(v)
+  elseif t == "string" then
+    local esc = escapeStr(v)
+    return "S" .. tostring(#esc) .. ":" .. esc
+  elseif t == "table" then
+    local parts = {}
+    local keys = {}
+    for k in pairs(v) do
+      keys[#keys + 1] = k
+    end
+    table.sort(keys, function(a, b)
+      return tostring(a) < tostring(b)
+    end)
+    for i = 1, #keys do
+      local k = keys[i]
+      parts[#parts + 1] = encodePlain(k) .. "=" .. encodePlain(v[k])
+    end
+    return "T{" .. table.concat(parts, ";") .. "}"
+  end
+  return "N"
+end
+
+local function decodePlainAt(s, pos)
+  local tag = string.sub(s, pos, pos)
+  if tag == "N" then
+    return nil, pos + 1
+  elseif tag == "B" then
+    return string.sub(s, pos + 1, pos + 1) == "1", pos + 2
+  elseif tag == "D" then
+    local numStr, nextPos = string.match(s, "^([%-%d%.eE%+]+)()", pos + 1)
+    return tonumber(numStr), nextPos
+  elseif tag == "S" then
+    local lenStr, colonPos = string.match(s, "^(%d+):()", pos + 1)
+    local len = tonumber(lenStr) or 0
+    local raw = string.sub(s, colonPos, colonPos + len - 1)
+    return unescapeStr(raw), colonPos + len
+  elseif tag == "T" and string.sub(s, pos + 1, pos + 1) == "{" then
+    local tbl = {}
+    local cur = pos + 2
+    if string.sub(s, cur, cur) == "}" then
+      return tbl, cur + 1
+    end
+    while cur <= #s do
+      local k, afterK = decodePlainAt(s, cur)
+      if not afterK or string.sub(s, afterK, afterK) ~= "=" then
+        return nil, nil
+      end
+      local val, afterV = decodePlainAt(s, afterK + 1)
+      if not afterV then
+        return nil, nil
+      end
+      if k ~= nil then
+        tbl[k] = val
+      end
+      local sep = string.sub(s, afterV, afterV)
+      if sep == ";" then
+        cur = afterV + 1
+      elseif sep == "}" then
+        return tbl, afterV + 1
+      else
+        return nil, nil
+      end
+    end
+  end
+  return nil, nil
+end
+
+--- Encode a Lua value into a wire-safe string (no pipe/control chars).
+function Comms.EncodePayload(data)
+  local enc = _G.C_EncodingUtil
+  if type(enc) == "table"
+    and type(enc.SerializeCBOR) == "function"
+    and type(enc.CompressString) == "function"
+    and type(enc.EncodeBase64) == "function" then
+    local ok, encoded = pcall(function()
+      local raw = enc.SerializeCBOR(data)
+      local comp = enc.CompressString(raw)
+      return "C:" .. enc.EncodeBase64(comp)
+    end)
+    if ok and type(encoded) == "string" then
+      return encoded
+    end
+  end
+  return "P:" .. encodePlain(data)
+end
+
+--- Decode a wire-safe string back into a Lua value.
+function Comms.DecodePayload(str)
+  if type(str) ~= "string" or #str < 2 then
+    return nil
+  end
+  local mode = string.sub(str, 1, 2)
+  local body = string.sub(str, 3)
+  if mode == "C:" then
+    local enc = _G.C_EncodingUtil
+    if type(enc) == "table"
+      and type(enc.DecodeBase64) == "function"
+      and type(enc.DecompressString) == "function"
+      and type(enc.DeserializeCBOR) == "function" then
+      local ok, decoded = pcall(function()
+        local comp = enc.DecodeBase64(body)
+        local raw = enc.DecompressString(comp)
+        return enc.DeserializeCBOR(raw)
+      end)
+      if ok then
+        return decoded
+      end
+    end
+    return nil
+  elseif mode == "P:" then
+    local val = decodePlainAt(body, 1)
+    return val
+  end
+  return nil
+end
+
+-- ---- Chunking & Reassembly -------------------------------------------------
+
+function Comms.SplitChunks(kind, payload, msgId)
+  msgSeq = msgSeq + 1
+  local id = msgId or tostring(msgSeq)
+  local safeKind = string.gsub(tostring(kind or "MSG"), "|", "")
+  -- Reserve header room for worst-case "RF1|<id>|64/64|<kind>|".
+  local headerSample = Comms.WIRE_VERSION .. "|" .. id .. "|99/99|" .. safeKind .. "|"
+  local maxChunk = Comms.MAX_WIRE_BYTES - #headerSample
+  if maxChunk < 32 then
+    maxChunk = 32
+  end
+  local body = tostring(payload or "")
+  local total = math.max(1, math.ceil(#body / maxChunk))
+  local out = {}
+  for idx = 1, total do
+    local s = (idx - 1) * maxChunk + 1
+    local e = math.min(#body, idx * maxChunk)
+    local part = string.sub(body, s, e)
+    local wire = string.format("%s|%s|%d/%d|%s|%s", Comms.WIRE_VERSION, id, idx, total, safeKind, part)
+    out[#out + 1] = wire
+  end
+  return out
+end
+
+function Comms.PruneAssemblies(now)
+  local t = now or RF.Now()
+  for key, asm in pairs(assemblies) do
+    if (t - (asm.updatedAt or 0)) > Comms.ASSEMBLY_TTL then
+      assemblies[key] = nil
+    end
+  end
+end
+
+function Comms.ReceiveRaw(prefix, message, channel, sender)
+  if prefix ~= Comms.PREFIX then
+    return false
+  end
+  if RF.IsSecret(message) or RF.IsSecret(sender) or type(message) ~= "string" then
+    return false
+  end
+  local ver, id, idxStr, totalStr, kind, chunk =
+    string.match(message, "^([^|]+)|([^|]+)|(%d+)/(%d+)|([^|]+)|(.*)$")
+  if ver ~= Comms.WIRE_VERSION then
+    return false
+  end
+  local idx = tonumber(idxStr)
+  local total = tonumber(totalStr)
+  if not idx or not total or idx < 1 or total < 1 or idx > total or total > Comms.MAX_INBOUND_CHUNKS then
+    return false
+  end
+  local senderKey = RF.AddonKey(sender or "")
+  local now = RF.Now()
+  local payloadStr = nil
+  if total == 1 then
+    payloadStr = chunk
+  else
+    local asmKey = senderKey .. ":" .. id
+    local asm = assemblies[asmKey]
+    if not asm or asm.total ~= total or asm.kind ~= kind then
+      asm = { total = total, kind = kind, parts = {}, received = 0, updatedAt = now }
+      assemblies[asmKey] = asm
+    end
+    if not asm.parts[idx] then
+      asm.parts[idx] = chunk
+      asm.received = asm.received + 1
+    end
+    asm.updatedAt = now
+    if asm.received >= asm.total then
+      payloadStr = table.concat(asm.parts)
+      assemblies[asmKey] = nil
+    end
+  end
+  Comms.PruneAssemblies(now)
+  if payloadStr == nil then
+    return true
+  end
+  local decoded = Comms.DecodePayload(payloadStr)
+  local list = handlers[kind]
+  if list then
+    for owner, fn in pairs(list) do
+      local ok, err = pcall(fn, owner, decoded, sender, channel)
+      if not ok then
+        RF.PrintError("Comms handler " .. tostring(kind) .. " failed: " .. tostring(err))
+      end
+    end
+  end
+  RF.FireCallback("COMMS_MESSAGE", kind, decoded, sender, channel)
+  return true
+end
+
+-- ---- Lockdown & Outbound Queue ---------------------------------------------
+
+function Comms.IsLockedDown()
+  if inEncounter then
+    return true
+  end
+  if type(C_ChatInfo) == "table" and type(C_ChatInfo.InChatMessagingLockdown) == "function" then
+    local ok, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
+    if ok and locked == true then
+      return true
+    end
+  end
+  for rType, state in pairs(activeRestrictions) do
+    if BLOCKING_RESTRICTIONS[rType] and state == 1 then
+      return true
+    end
+  end
+  return false
+end
+
+function Comms.OnRestrictionChanged(rType, state)
+  if RF.IsSecret(rType) or RF.IsSecret(state) then
+    return
+  end
+  local t = tonumber(rType)
+  local s = tonumber(state)
+  if not t then
+    return
+  end
+  activeRestrictions[t] = s or 0
+  if not Comms.IsLockedDown() and #outboundQueue > 0 then
+    Comms.FlushQueue()
+  end
+end
+
+function Comms.SetInEncounter(flag)
+  inEncounter = (flag == true)
+  if not inEncounter and not Comms.IsLockedDown() and #outboundQueue > 0 then
+    Comms.FlushQueue()
+  end
+end
+
+function Comms.GetQueueLength()
+  return #outboundQueue
+end
+
+function Comms.RegisterHandler(kind, owner, fn)
+  if type(kind) ~= "string" or type(fn) ~= "function" then
+    return
+  end
+  handlers[kind] = handlers[kind] or {}
+  handlers[kind][owner] = fn
+end
+
+function Comms.UnregisterHandler(kind, owner)
+  if handlers[kind] then
+    handlers[kind][owner] = nil
+  end
+end
+
+local function resolveDefaultChannel()
+  if type(IsInRaid) == "function" and IsInRaid() then
+    if type(IsInGroup) == "function" and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+      return "INSTANCE_CHAT"
+    end
+    return "RAID"
+  end
+  if type(IsInGroup) == "function" and IsInGroup() then
+    if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+      return "INSTANCE_CHAT"
+    end
+    return "PARTY"
+  end
+  return "WHISPER", RF.GetPlayerNameRealm()
+end
+
+local function transmitWire(wire, channel, target)
+  if type(C_ChatInfo) ~= "table" or type(C_ChatInfo.SendAddonMessage) ~= "function" then
+    return 0
+  end
+  local ok, result = pcall(C_ChatInfo.SendAddonMessage, Comms.PREFIX, wire, channel, target)
+  if not ok then
+    return 11
+  end
+  if result == true or result == nil then
+    return 0
+  end
+  return tonumber(result) or 0
+end
+
+local function scheduleFlush(delay)
+  if flushScheduled then
+    return
+  end
+  if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+    flushScheduled = true
+    C_Timer.After(delay or 0.5, function()
+      flushScheduled = false
+      Comms.FlushQueue()
+    end)
+  end
+end
+
+--- Flush queued outbound wire frames when not locked down.
+function Comms.FlushQueue()
+  if Comms.IsLockedDown() then
+    return 0
+  end
+  local sent = 0
+  local i = 1
+  while i <= #outboundQueue do
+    if Comms.IsLockedDown() then
+      break
+    end
+    local item = outboundQueue[i]
+    local res = transmitWire(item.wire, item.channel, item.target)
+    if res == 0 then
+      table.remove(outboundQueue, i)
+      sent = sent + 1
+    elseif RETRY_RESULTS[res] then
+      item.attempts = (item.attempts or 0) + 1
+      if item.attempts >= 5 then
+        table.remove(outboundQueue, i)
+      else
+        scheduleFlush(1.0)
+        break
+      end
+    else
+      -- Non-retryable error (e.g. NotInGroup / InvalidChannel): drop cleanly.
+      table.remove(outboundQueue, i)
+    end
+  end
+  return sent
+end
+
+--- Send a structured message over `RF40`. Automatically chunks to <=255 bytes
+--- and queues during combat/encounter lockdown for post-pull flush.
+function Comms.Send(kind, data, channel, target)
+  local ch = channel
+  local tgt = target
+  if not ch then
+    ch, tgt = resolveDefaultChannel()
+  end
+  local encoded = Comms.EncodePayload(data)
+  local chunks = Comms.SplitChunks(kind, encoded)
+  for i = 1, #chunks do
+    if #outboundQueue >= Comms.MAX_OUTBOUND_QUEUE then
+      table.remove(outboundQueue, 1)
+    end
+    outboundQueue[#outboundQueue + 1] = {
+      wire = chunks[i],
+      channel = ch,
+      target = tgt,
+      attempts = 0,
+    }
+  end
+  local sent = Comms.FlushQueue()
+  return #chunks, sent, #encoded
+end
+
+--- Estimate wire packet count & bytes for officer UI packet-budget badges.
+function Comms.EstimateBudget(kind, data)
+  local encoded = Comms.EncodePayload(data)
+  local chunks = Comms.SplitChunks(kind, encoded, "0")
+  return #chunks, #encoded
+end
+
+function Comms.ResetForTests()
+  handlers = {}
+  assemblies = {}
+  outboundQueue = {}
+  activeRestrictions = {}
+  inEncounter = false
+  msgSeq = 0
+  flushScheduled = false
+end
+
+-- ---- Live WoW Event Registration -------------------------------------------
+
+if RF.IsWoW then
+  local frame = CreateFrame("Frame")
+  frame:RegisterEvent("PLAYER_LOGIN")
+  frame:RegisterEvent("CHAT_MSG_ADDON")
+  frame:RegisterEvent("ENCOUNTER_START")
+  frame:RegisterEvent("ENCOUNTER_END")
+  frame:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+  frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
+    if event == "PLAYER_LOGIN" then
+      if type(C_ChatInfo) == "table" and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
+        C_ChatInfo.RegisterAddonMessagePrefix(Comms.PREFIX)
+      end
+    elseif event == "CHAT_MSG_ADDON" then
+      Comms.ReceiveRaw(arg1, arg2, arg3, arg4)
+    elseif event == "ENCOUNTER_START" then
+      Comms.SetInEncounter(true)
+    elseif event == "ENCOUNTER_END" then
+      Comms.SetInEncounter(false)
+    elseif event == "ADDON_RESTRICTION_STATE_CHANGED" then
+      Comms.OnRestrictionChanged(arg1, arg2)
+    end
+  end)
+end
+
+return Comms
