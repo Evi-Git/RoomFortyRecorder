@@ -155,9 +155,18 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
         label="WoW _retail_ folder"
         labelId={sid('addon-wow-path')}
         help={
-          status
-            ? wowPathSourceLabel(status.wowPathSource)
-            : 'Uses your Retail combat logs folder automatically.'
+          status?.wowRetailPathOverrideInvalid ? (
+            <span className="text-error-text">
+              That folder isn&apos;t a WoW _retail_ folder
+              {status.wowRetailPath
+                ? ` — using ${wowPathSourceLabel(status.wowPathSource).toLowerCase()} instead.`
+                : '.'}
+            </span>
+          ) : status ? (
+            wowPathSourceLabel(status.wowPathSource)
+          ) : (
+            'Uses your Retail combat logs folder automatically.'
+          )
         }
         stacked
       >

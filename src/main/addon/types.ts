@@ -10,6 +10,7 @@ export type AddonSyncState =
   | 'disabled'
   | 'noWowPath'
   | 'signedOut'
+  | 'standby'
   | 'syncing'
   | 'synced'
   | 'serverUnsupported'
@@ -26,6 +27,8 @@ export type AddonSyncStatus = {
   wowRetailPath: string | null;
   /** Manual override stored in config (empty string when auto-detecting). */
   wowRetailPathOverride: string;
+  /** True when the user saved a non-empty override that isn't a valid `_retail_` folder. */
+  wowRetailPathOverrideInvalid: boolean;
   wowPathSource: WowPathSource;
   /** `<wowRetailPath>/Interface/AddOns`, or null when no WoW path. */
   addonsDir: string | null;
@@ -40,6 +43,8 @@ export type AddonSyncStatus = {
   lastSyncedAt: number | null;
   /** Number of active boss plans included in the last synced bundle. */
   planCount: number;
+  /** Plan doc IDs (`<encounterId>-<difficultyId>-<week>`) in the last synced bundle. */
+  syncedPlanIds: string[];
   /** Number of WoW account folders found under `WTF/Account/`. */
   accountsCount: number;
   /** Epoch ms of the last successful auto-ingested loot award batch. */

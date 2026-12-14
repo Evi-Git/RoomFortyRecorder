@@ -9,7 +9,6 @@ import {
   sha256Hex,
   writeDataAddon,
 } from '../../main/addon/addonInstaller';
-import { parseSavedVariables } from '../../main/addon/luaFormat';
 import { shouldResyncForLiveEvent } from '../../main/addon/resyncFilter';
 import type { AddonBundle, AddonManifest } from '../../main/addon/types';
 import {
@@ -96,7 +95,11 @@ describe('wowPath discovery', () => {
         existsSync,
         readFileSync,
       }),
-    ).toEqual({ dir: '/override/_retail_', source: 'override' });
+    ).toEqual({
+      dir: '/override/_retail_',
+      source: 'override',
+      overrideInvalid: false,
+    });
 
     expect(
       resolveWowRetailDir({
@@ -106,7 +109,26 @@ describe('wowPath discovery', () => {
         existsSync,
         readFileSync,
       }),
-    ).toEqual({ dir: '/logs/_retail_', source: 'retailLogPath' });
+    ).toEqual({
+      dir: '/logs/_retail_',
+      source: 'retailLogPath',
+      overrideInvalid: false,
+    });
+
+    // Invalid non-empty override flags overrideInvalid while falling back cleanly (Nit 2).
+    expect(
+      resolveWowRetailDir({
+        override: '/not/a/wow/folder',
+        retailLogPath: '/logs/_retail_/Logs',
+        productDbPath: '/fake/product.db',
+        existsSync,
+        readFileSync,
+      }),
+    ).toEqual({
+      dir: '/logs/_retail_',
+      source: 'retailLogPath',
+      overrideInvalid: true,
+    });
 
     expect(
       resolveWowRetailDir({
@@ -119,6 +141,7 @@ describe('wowPath discovery', () => {
     ).toEqual({
       dir: 'C:\\BNet\\World of Warcraft\\_retail_',
       source: 'productDb',
+      overrideInvalid: false,
     });
 
     expect(
@@ -128,7 +151,7 @@ describe('wowPath discovery', () => {
         productDbPath: null,
         existsSync: () => false,
       }),
-    ).toEqual({ dir: null, source: 'none' });
+    ).toEqual({ dir: null, source: 'none', overrideInvalid: false });
 
     expect(addonsDirOf('C:\\Games\\World of Warcraft\\_retail_')).toBe(
       'C:\\Games\\World of Warcraft\\_retail_\\Interface\\AddOns',
@@ -163,13 +186,14 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(res).toEqual({
       bundledVersion: null,
       installedVersion: null,
+      interfaceVersion: null,
       updatedFiles: 0,
       removedFiles: 0,
       upToDate: true,
     });
   });
 
-  test('installs atomically, skips unchanged files, removes obsolete files, and rejects bad checksums', async () => {
+  test('installs atomically, carries interfaceVersion, skips unchanged files, removes obsolete files, and rejects bad checksums', async () => {
     const bundled = path.join(tmpRoot, 'bundled');
     const addons = path.join(tmpRoot, 'AddOns');
     await fs.promises.mkdir(path.join(bundled, 'RoomForty'), {
@@ -189,6 +213,7 @@ describe('addonInstaller & SavedVariables locator', () => {
 
     const manifestV1: AddonManifest = {
       version: '1.0.0',
+      interfaceVersion: '120107',
       files: {
         'RoomForty/Core.lua': sha256Hex(coreContent),
         'RoomForty/Old.lua': sha256Hex(oldExtra),
@@ -204,6 +229,7 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(r1).toEqual({
       bundledVersion: '1.0.0',
       installedVersion: '1.0.0',
+      interfaceVersion: '120107',
       updatedFiles: 2,
       removedFiles: 0,
       upToDate: true,
@@ -215,7 +241,7 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(r2.updatedFiles).toBe(0);
     expect(r2.removedFiles).toBe(0);
 
-    // Upgrade v1 -> v2: Core.lua unchanged, Old.lua removed, New.lua added.
+    // Upgrade v1 -> v2: Core.lua unchanged, Old.lua removed, New.lua added, interfaceVersion bumped.
     const newContent = '-- New module v2\n';
     await fs.promises.writeFile(
       path.join(bundled, 'RoomForty', 'New.lua'),
@@ -223,6 +249,7 @@ describe('addonInstaller & SavedVariables locator', () => {
     );
     const manifestV2: AddonManifest = {
       version: '1.1.0',
+      interfaceVersion: '120200, 120107',
       files: {
         'RoomForty/Core.lua': sha256Hex(coreContent),
         'RoomForty/New.lua': sha256Hex(newContent),
@@ -237,6 +264,7 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(r3).toEqual({
       bundledVersion: '1.1.0',
       installedVersion: '1.1.0',
+      interfaceVersion: '120200, 120107',
       updatedFiles: 1,
       removedFiles: 1,
       upToDate: true,
@@ -257,7 +285,7 @@ describe('addonInstaller & SavedVariables locator', () => {
     );
   });
 
-  test('writeDataAddon writes RoomForty_Data atomically and skips unchanged hashes', async () => {
+  test('writeDataAddon writes RoomForty_Data atomically, rewrites TOC on interfaceVersion change (C3), and readInstalledDataHash verifies Data.lua exists (C1)', async () => {
     const addons = path.join(tmpRoot, 'AddOns');
     const bundle: AddonBundle = {
       schemaVersion: 1,
@@ -266,18 +294,45 @@ describe('addonInstaller & SavedVariables locator', () => {
       plans: [{ planId: '3513-16-2026-12-08', planRev: 5 }],
     };
 
-    const w1 = await writeDataAddon(addons, bundle, { version: '1.0.0' });
+    const w1 = await writeDataAddon(addons, bundle, {
+      version: '1.0.0',
+      interfaceVersion: '120107',
+    });
     expect(w1.written).toBe(true);
     expect(await readInstalledDataHash(addons)).toBe('hash-aaa');
 
     const rawLua = await fs.promises.readFile(w1.dataFile, 'utf8');
-    expect(parseSavedVariables(rawLua, 'RoomForty_Data')).toEqual(bundle);
+    expect(rawLua).toContain('RoomForty_Data.plans = (function()');
+    const toc1 = await fs.promises.readFile(
+      path.join(addons, 'RoomForty_Data', 'RoomForty_Data.toc'),
+      'utf8',
+    );
+    expect(toc1).toContain('## Interface: 120107');
 
-    // Identical hash skips disk rewrite.
-    const w2 = await writeDataAddon(addons, bundle, { version: '1.0.0' });
+    // Identical hash + identical TOC skips disk rewrite.
+    const w2 = await writeDataAddon(addons, bundle, {
+      version: '1.0.0',
+      interfaceVersion: '120107',
+    });
     expect(w2.written).toBe(false);
 
-    // Updated hash rewrites Data.lua.
+    // Same bundleHash but new interfaceVersion rewrites RoomForty_Data.toc (C3).
+    const wToc = await writeDataAddon(addons, bundle, {
+      version: '1.0.0',
+      interfaceVersion: '120200',
+    });
+    expect(wToc.written).toBe(true);
+    const toc2 = await fs.promises.readFile(
+      path.join(addons, 'RoomForty_Data', 'RoomForty_Data.toc'),
+      'utf8',
+    );
+    expect(toc2).toContain('## Interface: 120200');
+
+    // Deleting Data.lua makes readInstalledDataHash return null even if .rf-bundle-hash remains (C1).
+    await fs.promises.unlink(w1.dataFile);
+    expect(await readInstalledDataHash(addons)).toBeNull();
+
+    // Updated hash rewrites Data.lua cleanly.
     const w3 = await writeDataAddon(addons, {
       ...bundle,
       bundleHash: 'hash-bbb',
@@ -310,35 +365,29 @@ describe('addonInstaller & SavedVariables locator', () => {
 });
 
 describe('shouldResyncForLiveEvent', () => {
-  test('triggers on addonBundle, plans, loot, roster, and plan/wishlist docs only', () => {
+  test('triggers on addonBundle and permissions only (Nit 1)', () => {
     expect(shouldResyncForLiveEvent({ event: 'addonBundle', data: {} })).toBe(
       true,
     );
-    expect(shouldResyncForLiveEvent({ event: 'plan', data: {} })).toBe(true);
-    expect(shouldResyncForLiveEvent({ event: 'roster', data: {} })).toBe(true);
-    expect(shouldResyncForLiveEvent({ event: 'lootSims', data: {} })).toBe(
+    expect(shouldResyncForLiveEvent({ event: 'permissions', data: {} })).toBe(
       true,
+    );
+    expect(shouldResyncForLiveEvent({ event: 'plan', data: {} })).toBe(false);
+    expect(shouldResyncForLiveEvent({ event: 'roster', data: {} })).toBe(false);
+    expect(shouldResyncForLiveEvent({ event: 'lootSims', data: {} })).toBe(
+      false,
     );
     expect(
       shouldResyncForLiveEvent({
         event: 'doc',
         data: { type: 'plan', id: '3513-16-2026-12-08' },
       }),
-    ).toBe(true);
-    expect(
-      shouldResyncForLiveEvent({
-        event: 'doc',
-        data: { id: 'wishlist/p1' },
-      }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       shouldResyncForLiveEvent({
         event: 'liveStatus',
         data: { state: 'open' },
       }),
-    ).toBe(false);
-    expect(
-      shouldResyncForLiveEvent({ event: 'doc', data: { type: 'calendar' } }),
     ).toBe(false);
   });
 });

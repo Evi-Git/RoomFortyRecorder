@@ -93,6 +93,8 @@ export default class LiveEvents {
     (event: { event: string; data: unknown; id?: string | null }) => void
   >();
 
+  private statusListeners = new Set<(status: LiveStatus) => void>();
+
   private constructor() {
     this.connection = this.build();
   }
@@ -108,6 +110,14 @@ export default class LiveEvents {
     this.eventListeners.add(listener);
     return () => {
       this.eventListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe in the main process to SSE connection status changes (returns unsubscribe). */
+  public onStatus(listener: (status: LiveStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
     };
   }
 
@@ -142,6 +152,16 @@ export default class LiveEvents {
       },
       onStatus: (status) => {
         send('liveEvent', { event: 'liveStatus', data: status, id: null });
+        this.statusListeners.forEach((fn) => {
+          try {
+            fn(status);
+          } catch (err) {
+            console.warn(
+              '[LiveEvents] Main status listener failed:',
+              String(err),
+            );
+          }
+        });
       },
       onUnauthorized: () => CloudClient.getInstance().noteUnauthorized(),
       log: (message) => console.info(message),

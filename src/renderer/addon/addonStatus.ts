@@ -34,8 +34,25 @@ export const wowPathSourceLabel = (
   }
 };
 
+export type DescribeAddonSyncOptions = {
+  /** Plan doc ID currently open in the Plan Editor, to check if it is in the synced bundle. */
+  planId?: string;
+  /** Whether the caller can push live plan deltas in-game (officers / planEditAll). */
+  canPush?: boolean;
+};
+
+/**
+ * True only when the RoomForty addon is actually installed and actively
+ * syncing/synced (prevents hiding "Copy boss note" before PR 3 ships the addon).
+ */
+export const isAddonActive = (status: AddonSyncStatus | null): boolean =>
+  status !== null &&
+  status.installedVersion !== null &&
+  (status.state === 'synced' || status.state === 'syncing');
+
 export const describeAddonSync = (
   status: AddonSyncStatus | null,
+  opts: DescribeAddonSyncOptions = {},
 ): AddonSyncDisplay => {
   if (!status) {
     return {
@@ -62,14 +79,34 @@ export const describeAddonSync = (
       const parts = [ver, plans, when ? `synced ${when}` : null].filter(
         Boolean,
       );
+      const inBundle =
+        !opts.planId || status.syncedPlanIds.includes(opts.planId);
+      const actionHint = opts.canPush
+        ? 'In WoW, /reload or Ready Check pushes updates.'
+        : 'In WoW, /reload picks up updates.';
+
+      if (!inBundle) {
+        return {
+          tone: 'success',
+          label: 'Synced',
+          shortLabel: ver ? `Addon ${ver}` : 'Addon synced',
+          detail: `${parts.join(' · ')}. This week is outside the synced addon bundle (only this week and next week sync to Data.lua).`,
+          planPillLabel: 'Not in addon bundle',
+          planPillTone: 'neutral',
+          showInSidebar: status.installedVersion !== null,
+        };
+      }
+
       return {
         tone: 'success',
         label: 'Synced',
         shortLabel: ver ? `Addon ${ver}` : 'Addon synced',
-        detail: `${parts.join(' · ')}. In WoW, /reload or Ready Check picks up updates.`,
-        planPillLabel: 'Synced · Ready Check to push',
+        detail: `${parts.join(' · ')}. ${actionHint}`,
+        planPillLabel: opts.canPush
+          ? 'Synced · Ready Check to push'
+          : 'Synced · /reload in WoW',
         planPillTone: 'success',
-        showInSidebar: true,
+        showInSidebar: status.installedVersion !== null,
       };
     }
 
@@ -81,7 +118,20 @@ export const describeAddonSync = (
         detail: 'Updating RoomForty_Data/Data.lua from the guild server.',
         planPillLabel: 'Syncing addon…',
         planPillTone: 'info',
-        showInSidebar: true,
+        showInSidebar:
+          status.installedVersion !== null || status.bundledVersion !== null,
+      };
+
+    case 'standby':
+      return {
+        tone: 'neutral',
+        label: 'Waiting for addon',
+        shortLabel: 'Addon bridge ready',
+        detail:
+          'Addon sync bridge is ready and will activate automatically once the RoomForty WoW addon is bundled.',
+        planPillLabel: 'Addon not installed',
+        planPillTone: 'neutral',
+        showInSidebar: false,
       };
 
     case 'noWowPath':
@@ -93,7 +143,9 @@ export const describeAddonSync = (
           'Set your Retail combat logs path or pick your World of Warcraft _retail_ folder in Settings → Game.',
         planPillLabel: 'Set WoW folder',
         planPillTone: 'warning',
-        showInSidebar: status.autoSync,
+        showInSidebar:
+          status.autoSync &&
+          (status.installedVersion !== null || status.bundledVersion !== null),
       };
 
     case 'serverUnsupported':
@@ -140,7 +192,8 @@ export const describeAddonSync = (
         detail: msg,
         planPillLabel: 'Addon sync failed',
         planPillTone: 'error',
-        showInSidebar: true,
+        showInSidebar:
+          status.installedVersion !== null || status.bundledVersion !== null,
       };
     }
 

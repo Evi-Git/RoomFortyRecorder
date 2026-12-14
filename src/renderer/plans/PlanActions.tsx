@@ -12,7 +12,7 @@ import {
 import { StatusPill } from '../components/StatusPill/StatusPill';
 import { Tooltip } from '../components/Tooltip/Tooltip';
 import { toast } from '../components/Toast/useToast';
-import { describeAddonSync } from '../addon/addonStatus';
+import { describeAddonSync, isAddonActive } from '../addon/addonStatus';
 import { useAddonSync } from '../addon/useAddonSync';
 import { friendlyError } from '../friendlyError';
 import { useGoTo } from '../nav/goTo';
@@ -66,9 +66,15 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
   const { plan, timeline } = editor;
   const goTo = useGoTo();
   const { status: addonStatus, syncNow } = useAddonSync();
-  const addonInfo = describeAddonSync(addonStatus);
-  const addonActive =
-    addonStatus?.state === 'synced' || addonStatus?.state === 'syncing';
+  const addonInfo = describeAddonSync(addonStatus, {
+    planId: editor.docId,
+    canPush: editor.mayEditAll,
+  });
+  const addonPresent =
+    addonStatus !== null &&
+    (addonStatus.installedVersion !== null ||
+      addonStatus.bundledVersion !== null);
+  const addonActive = isAddonActive(addonStatus);
   const [busy, setBusy] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const [done, setDone] = React.useState(false);
@@ -104,7 +110,9 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
     } else if (res.data.state === 'synced') {
       toast({
         title: 'Addon data synced',
-        description: 'Use /reload or Ready Check in WoW to push updates.',
+        description: editor.mayEditAll
+          ? 'Use /reload or Ready Check in WoW to push updates.'
+          : 'Use /reload in WoW to pick up updates.',
       });
     }
   };
@@ -182,22 +190,25 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
 
   return (
     <div className="flex items-center gap-1.5">
-      {addonStatus && addonStatus.state !== 'serverUnsupported' && (
-        <Tooltip content={addonInfo.detail}>
-          <button
-            type="button"
-            data-testid="plan-addon-sync-pill"
-            onClick={() =>
-              goTo({ page: Pages.Settings, target: { tab: 'game' } })
-            }
-            className="rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
-          >
-            <StatusPill tone={addonInfo.planPillTone} size="sm" dot>
-              {addonInfo.planPillLabel}
-            </StatusPill>
-          </button>
-        </Tooltip>
-      )}
+      {addonPresent &&
+        addonStatus &&
+        addonStatus.state !== 'serverUnsupported' &&
+        addonStatus.state !== 'standby' && (
+          <Tooltip content={addonInfo.detail}>
+            <button
+              type="button"
+              data-testid="plan-addon-sync-pill"
+              onClick={() =>
+                goTo({ page: Pages.Settings, target: { tab: 'game' } })
+              }
+              className="rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+            >
+              <StatusPill tone={addonInfo.planPillTone} size="sm" dot>
+                {addonInfo.planPillLabel}
+              </StatusPill>
+            </button>
+          </Tooltip>
+        )}
       {!addonActive && (
         <Button
           size="xs"
@@ -265,7 +276,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
           >
             {`Copy all ${difficulty} bosses`}
           </Button>
-          {addonStatus?.wowRetailPath && (
+          {addonPresent && addonStatus?.wowRetailPath && (
             <Button
               variant="ghost"
               size="xs"

@@ -272,11 +272,15 @@ const MyAssignments = () => {
           {preview ? 'Copy their note' : 'Copy my note'}
         </Button>
       )}
-      {!preview && mine.length > 0 && addonStatus?.state === 'synced' && (
-        <StatusPill tone="success" size="sm" dot>
-          Synced to RoomForty addon
-        </StatusPill>
-      )}
+      {!preview &&
+        mine.length > 0 &&
+        addonStatus?.installedVersion !== null &&
+        addonStatus?.state === 'synced' &&
+        addonStatus.syncedPlanIds.includes(editor.docId) && (
+          <StatusPill tone="success" size="sm" dot>
+            Synced to RoomForty addon
+          </StatusPill>
+        )}
     </div>
   );
 

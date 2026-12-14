@@ -62,19 +62,7 @@ const invokeAddonSync = async <T = AddonSyncStatus>(
 ): Promise<AddonSyncResponse<T>> => {
   if (!ipc) return { ok: false, error: 'Addon sync unavailable' };
   try {
-    const res = (await ipc.invoke('addonSync', [
-      request,
-    ])) as AddonSyncResponse<T>;
-    if (
-      res?.ok &&
-      res.data &&
-      typeof res.data === 'object' &&
-      'state' in res.data
-    ) {
-      pushed = true;
-      emit(res.data as unknown as AddonSyncStatus);
-    }
-    return res;
+    return (await ipc.invoke('addonSync', [request])) as AddonSyncResponse<T>;
   } catch (error) {
     return {
       ok: false,

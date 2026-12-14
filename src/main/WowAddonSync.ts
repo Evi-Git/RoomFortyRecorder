@@ -10,6 +10,7 @@ import fs from 'fs';
 import ConfigService from 'config/ConfigService';
 import CloudClient from 'storage/CloudClient';
 import {
+  ensureDataToc,
   installBundledAddons,
   readBundledManifest,
   readInstalledDataHash,
@@ -28,6 +29,7 @@ import {
   addonsDirOf,
   findSavedVariablesLocations,
   resolveWowRetailDir,
+  type ResolvedWowDir,
   type SavedVariablesLocation,
 } from './addon/wowPath';
 import { shouldResyncForLiveEvent } from './addon/resyncFilter';
@@ -37,6 +39,7 @@ import { getAssetPath } from './util';
 
 const SSE_DEBOUNCE_MS = 2_500;
 const SV_DEBOUNCE_MS = 1_500;
+const SAFETY_POLL_MS = 30 * 60 * 1000;
 const MAX_INGESTED_IDS = 5_000;
 
 export { shouldResyncForLiveEvent };
@@ -49,6 +52,44 @@ const isBundlePayload = (value: unknown): value is AddonBundle => {
     typeof obj.bundleHash === 'string' &&
     obj.bundleHash.length > 0
   );
+};
+
+const unquoteEtag = (etag: string | null): string | null => {
+  if (!etag) return null;
+  const trimmed = etag.trim().replace(/^W\//, '');
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed || null;
+};
+
+const extractPlanIds = (bundle: AddonBundle): string[] => {
+  if (!Array.isArray(bundle.plans)) return [];
+  const ids: string[] = [];
+  for (const entry of bundle.plans) {
+    if (
+      entry &&
+      typeof entry === 'object' &&
+      'planId' in entry &&
+      typeof (entry as { planId?: unknown }).planId === 'string'
+    ) {
+      ids.push((entry as { planId: string }).planId);
+    }
+  }
+  return ids;
+};
+
+const extractLootScope = (bundle: AddonBundle): 'guild' | 'self' | null => {
+  if (
+    !bundle.loot ||
+    typeof bundle.loot !== 'object' ||
+    Array.isArray(bundle.loot)
+  ) {
+    return null;
+  }
+  const scope = (bundle.loot as { scope?: unknown }).scope;
+  if (scope === 'guild' || scope === 'self') return scope;
+  return null;
 };
 
 const describeError = (error: unknown): string => {
@@ -68,11 +109,19 @@ const describeError = (error: unknown): string => {
 };
 
 export default class WowAddonSync {
-  private static instance: WowAddonSync;
+  private static instance: WowAddonSync | null = null;
 
   public static getInstance(): WowAddonSync {
     WowAddonSync.instance ??= new WowAddonSync();
     return WowAddonSync.instance;
+  }
+
+  /** Tests only: stop active timers/watchers and clear singleton instance. */
+  public static resetForTests(): void {
+    if (WowAddonSync.instance) {
+      WowAddonSync.instance.stop();
+      WowAddonSync.instance = null;
+    }
   }
 
   private readonly cfg = ConfigService.getInstance();
@@ -81,15 +130,36 @@ export default class WowAddonSync {
 
   private unsubscribeLive: (() => void) | null = null;
 
+  private unsubscribeLiveStatus: (() => void) | null = null;
+
   private sseTimer: ReturnType<typeof setTimeout> | null = null;
 
   private svTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private safetyTimer: ReturnType<typeof setInterval> | null = null;
 
   private svWatchers: fs.FSWatcher[] = [];
 
   private svLocations: SavedVariablesLocation[] = [];
 
+  private watchersArmed = false;
+
+  private watchedRetailDir: string | null = null;
+
+  private lastAddonsDir: string | null = null;
+
+  private lastResolvedInputs: {
+    override: string;
+    retailLogPath: string;
+  } | null = null;
+
+  private lastResolvedResult: ResolvedWowDir | null = null;
+
   private lastEtag: string | null = null;
+
+  private hadLiveOpen = false;
+
+  private lastLiveConnectionId: string | null = null;
 
   private inFlight: Promise<AddonSyncStatus> | null = null;
 
@@ -97,7 +167,8 @@ export default class WowAddonSync {
 
   private pendingForce = false;
 
-  private canImportAwards = true;
+  /** Only enabled once the server bundle confirms `loot.scope === 'guild'` (lootEdit). */
+  private canImportAwards = false;
 
   private serverSupportsBundle = true;
 
@@ -109,12 +180,33 @@ export default class WowAddonSync {
     this.status = this.buildInitialStatus();
   }
 
+  private resolveRetailDirCached(
+    override: string,
+    retailLogPath: string,
+  ): ResolvedWowDir {
+    if (
+      this.lastResolvedInputs &&
+      this.lastResolvedResult &&
+      this.lastResolvedResult.dir !== null &&
+      this.lastResolvedInputs.override === override &&
+      this.lastResolvedInputs.retailLogPath === retailLogPath &&
+      fs.existsSync(this.lastResolvedResult.dir)
+    ) {
+      return this.lastResolvedResult;
+    }
+    const resolved = resolveWowRetailDir({ override, retailLogPath });
+    this.lastResolvedInputs = { override, retailLogPath };
+    this.lastResolvedResult = resolved;
+    return resolved;
+  }
+
   private buildInitialStatus(): AddonSyncStatus {
     const autoSync = Boolean(this.cfg.get<boolean>('addonAutoSync'));
     const override = String(this.cfg.get<string>('wowRetailPath') ?? '');
     const retailLogPath = String(this.cfg.get<string>('retailLogPath') ?? '');
-    const resolved = resolveWowRetailDir({ override, retailLogPath });
+    const resolved = this.resolveRetailDirCached(override, retailLogPath);
     const addonsDir = resolved.dir ? addonsDirOf(resolved.dir) : null;
+    this.lastAddonsDir = addonsDir;
     const locations = resolved.dir
       ? findSavedVariablesLocations(resolved.dir)
       : [];
@@ -128,6 +220,7 @@ export default class WowAddonSync {
       autoSync,
       wowRetailPath: resolved.dir,
       wowRetailPathOverride: override,
+      wowRetailPathOverrideInvalid: resolved.overrideInvalid,
       wowPathSource: resolved.source,
       addonsDir,
       installedVersion: null,
@@ -136,6 +229,7 @@ export default class WowAddonSync {
       bundleHash: null,
       lastSyncedAt: null,
       planCount: 0,
+      syncedPlanIds: [],
       accountsCount: locations.length,
       lastAwardImportAt: null,
       importedAwardsCount: 0,
@@ -157,7 +251,7 @@ export default class WowAddonSync {
     return { ...this.status };
   }
 
-  /** Start sign-in, SSE, and SavedVariables watchers. Call once on app ready. */
+  /** Start sign-in, SSE, safety-poll, and SavedVariables watchers. Call once on app ready. */
   public start(): void {
     if (this.started) return;
     this.started = true;
@@ -169,11 +263,10 @@ export default class WowAddonSync {
 
     client.onSignInChange((next) => {
       if (next.state === 'connected') {
-        this.canImportAwards = true;
+        this.canImportAwards = false;
         this.serverSupportsBundle = true;
         if (this.status.autoSync) {
           this.syncNow(false).catch(() => {});
-          this.scheduleSavedVariablesScan();
         }
       } else if (
         next.state === 'off' ||
@@ -182,41 +275,80 @@ export default class WowAddonSync {
         next.state === 'refused'
       ) {
         this.lastEtag = null;
-        this.clearTimers();
+        this.canImportAwards = false;
+        this.hadLiveOpen = false;
+        this.lastLiveConnectionId = null;
+        this.clearTransientTimers();
         this.updateStatus({
           state: !this.status.wowRetailPath
             ? 'noWowPath'
             : this.status.autoSync
               ? 'signedOut'
               : 'disabled',
+          syncedPlanIds: [],
+          planCount: 0,
           error: null,
         });
       }
     });
 
-    this.unsubscribeLive = LiveEvents.getInstance().onEvent((ev) => {
+    const live = LiveEvents.getInstance();
+    this.unsubscribeLive = live.onEvent((ev) => {
       if (!this.status.autoSync || !this.serverSupportsBundle) return;
       if (shouldResyncForLiveEvent(ev)) {
         this.scheduleSseSync();
       }
     });
 
+    this.unsubscribeLiveStatus = live.onStatus((liveStatus) => {
+      if (liveStatus.state === 'open') {
+        const reconnected =
+          this.hadLiveOpen &&
+          liveStatus.connectionId !== this.lastLiveConnectionId;
+        this.hadLiveOpen = true;
+        this.lastLiveConnectionId = liveStatus.connectionId;
+        if (reconnected && this.status.autoSync && this.serverSupportsBundle) {
+          this.scheduleSseSync();
+        }
+      }
+    });
+
+    this.safetyTimer = setInterval(() => {
+      if (
+        this.status.autoSync &&
+        this.serverSupportsBundle &&
+        CloudClient.getInstance().signInSnapshot().state === 'connected'
+      ) {
+        this.syncNow(false).catch(() => {});
+      }
+    }, SAFETY_POLL_MS);
+    this.safetyTimer.unref?.();
+
     if (client.signInSnapshot().state === 'connected' && this.status.autoSync) {
       this.syncNow(false).catch(() => {});
-      this.scheduleSavedVariablesScan();
     }
   }
 
   /** Stop all timers and filesystem watchers cleanly on app shutdown. */
   public stop(): void {
     this.started = false;
-    this.clearTimers();
+    this.clearTransientTimers();
+    if (this.safetyTimer) {
+      clearInterval(this.safetyTimer);
+      this.safetyTimer = null;
+    }
     this.closeWatchers();
+    this.watchersArmed = false;
+    this.watchedRetailDir = null;
+    this.hadLiveOpen = false;
+    this.lastLiveConnectionId = null;
     this.unsubscribeLive?.();
     this.unsubscribeLive = null;
+    this.unsubscribeLiveStatus?.();
+    this.unsubscribeLiveStatus = null;
   }
 
-  private clearTimers(): void {
+  private clearTransientTimers(): void {
     if (this.sseTimer) {
       clearTimeout(this.sseTimer);
       this.sseTimer = null;
@@ -243,10 +375,17 @@ export default class WowAddonSync {
     const autoSync = Boolean(this.cfg.get<boolean>('addonAutoSync'));
     const override = String(this.cfg.get<string>('wowRetailPath') ?? '');
     const retailLogPath = String(this.cfg.get<string>('retailLogPath') ?? '');
-    const resolved = resolveWowRetailDir({ override, retailLogPath });
+    const resolved = this.resolveRetailDirCached(override, retailLogPath);
     const addonsDir = resolved.dir ? addonsDirOf(resolved.dir) : null;
 
-    this.armSavedVariablesWatchers(resolved.dir);
+    if (addonsDir !== this.lastAddonsDir) {
+      this.lastAddonsDir = addonsDir;
+      this.lastEtag = null;
+    }
+
+    if (!this.watchersArmed || resolved.dir !== this.watchedRetailDir) {
+      this.armSavedVariablesWatchers(resolved.dir);
+    }
 
     const [bundled, installed, dataHash] = await Promise.all([
       readBundledManifest(this.bundledRoot()).catch(() => null),
@@ -256,6 +395,7 @@ export default class WowAddonSync {
 
     const connected =
       CloudClient.getInstance().signInSnapshot().state === 'connected';
+    const hasAddon = bundled !== null || installed !== null;
     let nextState = this.status.state;
     if (!resolved.dir) {
       nextState = 'noWowPath';
@@ -263,7 +403,13 @@ export default class WowAddonSync {
       nextState = 'disabled';
     } else if (!connected) {
       nextState = 'signedOut';
-    } else if (nextState === 'noWowPath' || nextState === 'disabled') {
+    } else if (!hasAddon) {
+      nextState = 'standby';
+    } else if (
+      nextState === 'noWowPath' ||
+      nextState === 'disabled' ||
+      nextState === 'standby'
+    ) {
       nextState = dataHash ? 'synced' : 'signedOut';
     }
 
@@ -272,6 +418,7 @@ export default class WowAddonSync {
       autoSync,
       wowRetailPath: resolved.dir,
       wowRetailPathOverride: override,
+      wowRetailPathOverrideInvalid: resolved.overrideInvalid,
       wowPathSource: resolved.source,
       addonsDir,
       bundledVersion: bundled?.version ?? null,
@@ -280,6 +427,14 @@ export default class WowAddonSync {
         !bundled ||
         (installed !== null && installed.version === bundled.version),
       bundleHash: dataHash,
+      syncedPlanIds:
+        nextState === 'synced' || nextState === 'syncing'
+          ? this.status.syncedPlanIds
+          : [],
+      planCount:
+        nextState === 'synced' || nextState === 'syncing'
+          ? this.status.planCount
+          : 0,
       accountsCount: this.svLocations.length,
       error: resolved.dir ? this.status.error : null,
     });
@@ -287,6 +442,8 @@ export default class WowAddonSync {
 
   private armSavedVariablesWatchers(retailDir: string | null): void {
     this.closeWatchers();
+    this.watchersArmed = true;
+    this.watchedRetailDir = retailDir;
     this.svLocations = retailDir ? findSavedVariablesLocations(retailDir) : [];
 
     for (const loc of this.svLocations) {
@@ -321,6 +478,7 @@ export default class WowAddonSync {
   }
 
   private scheduleSavedVariablesScan(): void {
+    if (!this.canImportAwards || !this.status.autoSync) return;
     if (this.svTimer) clearTimeout(this.svTimer);
     this.svTimer = setTimeout(() => {
       this.svTimer = null;
@@ -375,12 +533,44 @@ export default class WowAddonSync {
         addonsDir,
       );
 
+      // Do not create an orphan RoomForty_Data addon before the bundled RoomForty
+      // addon exists (or is already installed).
+      if (!installRes.bundledVersion && !installRes.installedVersion) {
+        this.lastEtag = null;
+        this.canImportAwards = false;
+        return this.updateStatus({
+          state: 'standby',
+          installedVersion: null,
+          bundledVersion: null,
+          addonUpToDate: true,
+          bundleHash: null,
+          planCount: 0,
+          syncedPlanIds: [],
+          error: null,
+        });
+      }
+
+      const tocOpts = {
+        version:
+          installRes.bundledVersion ?? installRes.installedVersion ?? '1.0.0',
+        interfaceVersion: installRes.interfaceVersion ?? undefined,
+      };
+
       if (force) {
         this.lastEtag = null;
         this.serverSupportsBundle = true;
       }
 
-      const bundleRes = await client.addonBundleRequest(this.lastEtag);
+      // Only send If-None-Match when Data.lua + TOC are actually on disk and match.
+      if (this.lastEtag) {
+        const diskHash = await readInstalledDataHash(addonsDir);
+        const expected = unquoteEtag(this.lastEtag);
+        if (!diskHash || !expected || diskHash !== expected) {
+          this.lastEtag = null;
+        }
+      }
+
+      let bundleRes = await client.addonBundleRequest(this.lastEtag);
 
       if (bundleRes.status === 404) {
         this.serverSupportsBundle = false;
@@ -396,27 +586,45 @@ export default class WowAddonSync {
       this.serverSupportsBundle = true;
 
       if (bundleRes.status === 304) {
-        return this.updateStatus({
-          state: 'synced',
-          installedVersion: installRes.installedVersion,
-          bundledVersion: installRes.bundledVersion,
-          addonUpToDate: installRes.upToDate,
-          lastSyncedAt: Date.now(),
-          error: null,
-        });
+        const diskHash = await readInstalledDataHash(addonsDir);
+        const expected = unquoteEtag(this.lastEtag);
+        if (diskHash && expected && diskHash === expected) {
+          await ensureDataToc(addonsDir, tocOpts);
+          if (this.canImportAwards && this.svLocations.length > 0) {
+            this.scheduleSavedVariablesScan();
+          }
+          return this.updateStatus({
+            state: 'synced',
+            installedVersion: installRes.installedVersion,
+            bundledVersion: installRes.bundledVersion,
+            addonUpToDate: installRes.upToDate,
+            bundleHash: diskHash,
+            lastSyncedAt: Date.now(),
+            error: null,
+          });
+        }
+        // Disk file disappeared or hash drifted while 304 was in flight: refetch full bundle.
+        this.lastEtag = null;
+        bundleRes = await client.addonBundleRequest(null);
       }
 
-      if (!isBundlePayload(bundleRes.data)) {
+      if (bundleRes.status !== 200 || !isBundlePayload(bundleRes.data)) {
         throw new Error('Unexpected addon bundle response from guild server');
       }
 
       const bundle = bundleRes.data;
-      const writeRes = await writeDataAddon(addonsDir, bundle, {
-        version: installRes.bundledVersion ?? '1.0.0',
-      });
+      const writeRes = await writeDataAddon(addonsDir, bundle, tocOpts);
 
       this.lastEtag = bundleRes.etag ?? `"${writeRes.bundleHash}"`;
+      const syncedPlanIds = extractPlanIds(bundle);
       const planCount = Array.isArray(bundle.plans) ? bundle.plans.length : 0;
+
+      // Only officers/MLs (`loot.scope === 'guild'`) should scan and upload SavedVariables awards.
+      const lootScope = extractLootScope(bundle);
+      this.canImportAwards = lootScope === 'guild';
+      if (this.canImportAwards && this.svLocations.length > 0) {
+        this.scheduleSavedVariablesScan();
+      }
 
       if (writeRes.written || installRes.updatedFiles > 0) {
         console.info(
@@ -432,6 +640,7 @@ export default class WowAddonSync {
         bundleHash: writeRes.bundleHash,
         lastSyncedAt: Date.now(),
         planCount,
+        syncedPlanIds,
         error: null,
       });
     } catch (error) {
@@ -448,7 +657,7 @@ export default class WowAddonSync {
    * Read-only scan of all discovered `SavedVariables/RoomForty.lua` files for
    * newly recorded loot awards, forwarding them to `POST /loot/ledger/import`.
    */
-  private async scanSavedVariablesAwards(): Promise<void> {
+  public async scanSavedVariablesAwards(): Promise<void> {
     if (!this.canImportAwards || !this.status.autoSync) return;
     const client = CloudClient.getInstance();
     if (client.signInSnapshot().state !== 'connected') return;
@@ -514,7 +723,7 @@ export default class WowAddonSync {
         const code = error.response?.status;
         if (code === 403 || code === 404) {
           // Raider without lootEdit (403) or older server (404): stop retrying
-          // for this sign-in session.
+          // until the next bundle confirms lootEdit.
           this.canImportAwards = false;
           return;
         }
@@ -551,6 +760,8 @@ export default class WowAddonSync {
         }
         if (typeof request.wowRetailPath === 'string') {
           this.cfg.set('wowRetailPath', request.wowRetailPath.trim());
+          this.lastResolvedInputs = null;
+          this.lastResolvedResult = null;
           this.lastEtag = null;
         }
         const refreshed = await this.refreshEnvironment();

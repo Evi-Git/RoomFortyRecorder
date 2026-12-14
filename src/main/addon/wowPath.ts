@@ -133,6 +133,7 @@ export type ResolveWowDirInput = {
 export type ResolvedWowDir = {
   dir: string | null;
   source: WowPathSource;
+  overrideInvalid: boolean;
 };
 
 /**
@@ -147,20 +148,23 @@ export const resolveWowRetailDir = (
   const existsSync = input.existsSync ?? fs.existsSync;
   const readFileSync = input.readFileSync ?? fs.readFileSync;
 
+  const hasOverride =
+    typeof input.override === 'string' && input.override.trim().length > 0;
   const fromOverride = deriveRetailDirFromPath(input.override, {
     existsSync,
     allowParentOfRetail: true,
   });
   if (fromOverride && existsSync(fromOverride)) {
-    return { dir: fromOverride, source: 'override' };
+    return { dir: fromOverride, source: 'override', overrideInvalid: false };
   }
+  const overrideInvalid = hasOverride;
 
   const fromLog = deriveRetailDirFromPath(input.retailLogPath, {
     existsSync,
     allowParentOfRetail: false,
   });
   if (fromLog && existsSync(fromLog)) {
-    return { dir: fromLog, source: 'retailLogPath' };
+    return { dir: fromLog, source: 'retailLogPath', overrideInvalid };
   }
 
   const dbPath =
@@ -176,7 +180,7 @@ export const resolveWowRetailDir = (
       const candidates = parseProductDbRetailPaths(buf);
       for (const candidate of candidates) {
         if (existsSync(candidate)) {
-          return { dir: candidate, source: 'productDb' };
+          return { dir: candidate, source: 'productDb', overrideInvalid };
         }
       }
     } catch {
@@ -184,7 +188,7 @@ export const resolveWowRetailDir = (
     }
   }
 
-  return { dir: null, source: 'none' };
+  return { dir: null, source: 'none', overrideInvalid };
 };
 
 export const addonsDirOf = (retailDir: string): string => {

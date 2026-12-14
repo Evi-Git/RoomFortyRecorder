@@ -1,6 +1,7 @@
 import type { AddonSyncStatus } from '../../main/addon/types';
 import {
   describeAddonSync,
+  isAddonActive,
   wowPathSourceLabel,
 } from '../../renderer/addon/addonStatus';
 
@@ -11,6 +12,7 @@ const baseStatus = (
   autoSync: true,
   wowRetailPath: 'C:\\Games\\World of Warcraft\\_retail_',
   wowRetailPathOverride: '',
+  wowRetailPathOverrideInvalid: false,
   wowPathSource: 'retailLogPath',
   addonsDir: 'C:\\Games\\World of Warcraft\\_retail_\\Interface\\AddOns',
   installedVersion: '1.0.0',
@@ -19,6 +21,7 @@ const baseStatus = (
   bundleHash: 'deadbeef',
   lastSyncedAt: 1765670400000,
   planCount: 3,
+  syncedPlanIds: ['3001-16-2026-12-15', '3001-16-2026-12-22'],
   accountsCount: 1,
   lastAwardImportAt: null,
   importedAwardsCount: 0,
@@ -30,13 +33,42 @@ describe('addonStatus display formatter', () => {
   test('formats null and every AddonSyncState cleanly', () => {
     expect(describeAddonSync(null).showInSidebar).toBe(false);
 
-    const synced = describeAddonSync(baseStatus());
-    expect(synced.tone).toBe('success');
-    expect(synced.label).toBe('Synced');
-    expect(synced.shortLabel).toBe('Addon v1.0.0');
-    expect(synced.planPillLabel).toBe('Synced · Ready Check to push');
-    expect(synced.showInSidebar).toBe(true);
-    expect(synced.detail).toContain('3 active plans');
+    const syncedOfficer = describeAddonSync(baseStatus(), {
+      planId: '3001-16-2026-12-15',
+      canPush: true,
+    });
+    expect(syncedOfficer.tone).toBe('success');
+    expect(syncedOfficer.label).toBe('Synced');
+    expect(syncedOfficer.shortLabel).toBe('Addon v1.0.0');
+    expect(syncedOfficer.planPillLabel).toBe('Synced · Ready Check to push');
+    expect(syncedOfficer.showInSidebar).toBe(true);
+    expect(syncedOfficer.detail).toContain('3 active plans');
+
+    // Raiders see /reload wording rather than officer Ready Check push wording (C4).
+    const syncedRaider = describeAddonSync(baseStatus(), {
+      planId: '3001-16-2026-12-15',
+      canPush: false,
+    });
+    expect(syncedRaider.planPillLabel).toBe('Synced · /reload in WoW');
+    expect(syncedRaider.planPillTone).toBe('success');
+
+    // Plans outside this/next week show "Not in addon bundle" (C4).
+    const oldWeek = describeAddonSync(baseStatus(), {
+      planId: '3001-16-2026-11-03',
+      canPush: true,
+    });
+    expect(oldWeek.planPillLabel).toBe('Not in addon bundle');
+    expect(oldWeek.planPillTone).toBe('neutral');
+
+    const standby = describeAddonSync(
+      baseStatus({
+        state: 'standby',
+        installedVersion: null,
+        bundledVersion: null,
+      }),
+    );
+    expect(standby.tone).toBe('neutral');
+    expect(standby.showInSidebar).toBe(false);
 
     const syncing = describeAddonSync(baseStatus({ state: 'syncing' }));
     expect(syncing.tone).toBe('info');
@@ -52,6 +84,17 @@ describe('addonStatus display formatter', () => {
     expect(noPath.tone).toBe('warning');
     expect(noPath.planPillLabel).toBe('Set WoW folder');
     expect(noPath.showInSidebar).toBe(true);
+
+    const noPathUnbundled = describeAddonSync(
+      baseStatus({
+        state: 'noWowPath',
+        wowRetailPath: null,
+        wowPathSource: 'none',
+        installedVersion: null,
+        bundledVersion: null,
+      }),
+    );
+    expect(noPathUnbundled.showInSidebar).toBe(false);
 
     const noPathDisabled = describeAddonSync(
       baseStatus({ state: 'noWowPath', autoSync: false }),
@@ -79,6 +122,14 @@ describe('addonStatus display formatter', () => {
     expect(errored.tone).toBe('error');
     expect(errored.showInSidebar).toBe(true);
     expect(errored.detail).toBeTruthy();
+  });
+
+  test('isAddonActive requires installedVersion !== null (C4)', () => {
+    expect(isAddonActive(null)).toBe(false);
+    expect(isAddonActive(baseStatus())).toBe(true);
+    expect(isAddonActive(baseStatus({ state: 'syncing' }))).toBe(true);
+    expect(isAddonActive(baseStatus({ installedVersion: null }))).toBe(false);
+    expect(isAddonActive(baseStatus({ state: 'standby' }))).toBe(false);
   });
 
   test('maps wowPathSource labels', () => {

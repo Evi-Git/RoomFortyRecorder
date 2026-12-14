@@ -117,9 +117,11 @@ const ApplicationStatusCard = ({
       attention = 'bad';
     if (!attention && pull?.tone === 'warn') attention = 'warn';
     if (watcher && !mainDot && !attention) attention = 'warn';
-    if (!attention && addonStatus?.state === 'error') attention = 'bad';
+    if (!attention && addonInfo.showInSidebar && addonStatus?.state === 'error')
+      attention = 'bad';
     if (
       !attention &&
+      addonInfo.showInSidebar &&
       addonStatus?.state === 'noWowPath' &&
       addonStatus.autoSync
     )

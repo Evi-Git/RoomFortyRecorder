@@ -120,6 +120,7 @@ export const readInstalledManifest = async (
 export type InstallResult = {
   bundledVersion: string | null;
   installedVersion: string | null;
+  interfaceVersion: string | null;
   updatedFiles: number;
   removedFiles: number;
   upToDate: boolean;
@@ -144,6 +145,7 @@ export const installBundledAddons = async (
     return {
       bundledVersion: null,
       installedVersion: prevInstalled?.version ?? null,
+      interfaceVersion: prevInstalled?.interfaceVersion ?? null,
       updatedFiles: 0,
       removedFiles: 0,
       upToDate: true,
@@ -204,7 +206,8 @@ export const installBundledAddons = async (
   if (
     updatedFiles > 0 ||
     removedFiles > 0 ||
-    prevInstalled?.version !== bundled.version
+    prevInstalled?.version !== bundled.version ||
+    prevInstalled?.interfaceVersion !== bundled.interfaceVersion
   ) {
     await atomicWriteFile(manifestDst, `${JSON.stringify(bundled, null, 2)}\n`);
   }
@@ -212,6 +215,7 @@ export const installBundledAddons = async (
   return {
     bundledVersion: bundled.version,
     installedVersion: bundled.version,
+    interfaceVersion: bundled.interfaceVersion ?? null,
     updatedFiles,
     removedFiles,
     upToDate: true,
@@ -225,9 +229,33 @@ export type WriteDataResult = {
 };
 
 /**
+ * Ensure `RoomForty_Data/RoomForty_Data.toc` matches the current addon and WoW
+ * `## Interface` version. Returns true if the TOC was written/updated.
+ */
+export const ensureDataToc = async (
+  addonsDir: string,
+  opts: { version?: string; interfaceVersion?: string } = {},
+): Promise<boolean> => {
+  const dataDir = assertInsideDir(
+    addonsDir,
+    path.join(addonsDir, DATA_ADDON_DIR),
+  );
+  const tocPath = path.join(dataDir, 'RoomForty_Data.toc');
+  const expectedToc = formatDataToc(opts.version, opts.interfaceVersion);
+  try {
+    const existingToc = await fs.promises.readFile(tocPath, 'utf8');
+    if (existingToc === expectedToc) return false;
+  } catch {
+    // Missing or unreadable — write fresh.
+  }
+  await atomicWriteFile(tocPath, expectedToc);
+  return true;
+};
+
+/**
  * Atomically write `Interface/AddOns/RoomForty_Data/RoomForty_Data.toc` and
- * `Data.lua`. Skips disk writes when `.rf-bundle-hash` already matches and
- * both files exist.
+ * `Data.lua`. Skips disk writes when `.rf-bundle-hash` matches, `Data.lua`
+ * exists, and `RoomForty_Data.toc` matches the requested version/interface.
  */
 export const writeDataAddon = async (
   addonsDir: string,
@@ -242,24 +270,28 @@ export const writeDataAddon = async (
   const dataPath = path.join(dataDir, 'Data.lua');
   const hashPath = path.join(dataDir, DATA_HASH_FILE);
   const hash = String(bundle.bundleHash || sha256Hex(JSON.stringify(bundle)));
+  const expectedToc = formatDataToc(opts.version, opts.interfaceVersion);
 
   try {
     const existingHash = (await fs.promises.readFile(hashPath, 'utf8')).trim();
-    if (
-      existingHash === hash &&
-      fs.existsSync(tocPath) &&
-      fs.existsSync(dataPath)
-    ) {
-      return { written: false, bundleHash: hash, dataFile: dataPath };
+    if (existingHash === hash && fs.existsSync(dataPath)) {
+      let existingToc = '';
+      try {
+        existingToc = await fs.promises.readFile(tocPath, 'utf8');
+      } catch {
+        existingToc = '';
+      }
+      if (existingToc === expectedToc) {
+        return { written: false, bundleHash: hash, dataFile: dataPath };
+      }
+      await atomicWriteFile(tocPath, expectedToc);
+      return { written: true, bundleHash: hash, dataFile: dataPath };
     }
   } catch {
     // Missing or unreadable hash file — write fresh.
   }
 
-  await atomicWriteFile(
-    tocPath,
-    formatDataToc(opts.version, opts.interfaceVersion),
-  );
+  await atomicWriteFile(tocPath, expectedToc);
   await atomicWriteFile(dataPath, formatDataLua(bundle));
   await atomicWriteFile(hashPath, `${hash}\n`);
 
@@ -270,7 +302,11 @@ export const readInstalledDataHash = async (
   addonsDir: string,
 ): Promise<string | null> => {
   try {
-    const hashPath = path.join(addonsDir, DATA_ADDON_DIR, DATA_HASH_FILE);
+    const dataDir = path.join(addonsDir, DATA_ADDON_DIR);
+    const hashPath = path.join(dataDir, DATA_HASH_FILE);
+    const dataPath = path.join(dataDir, 'Data.lua');
+    const tocPath = path.join(dataDir, 'RoomForty_Data.toc');
+    if (!fs.existsSync(dataPath) || !fs.existsSync(tocPath)) return null;
     const val = (await fs.promises.readFile(hashPath, 'utf8')).trim();
     return val || null;
   } catch {
