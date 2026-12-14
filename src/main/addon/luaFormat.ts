@@ -497,10 +497,24 @@ const asStr = (v: unknown): string | undefined =>
 const asNum = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 
+const VALID_AWARD_ID = /^[A-Za-z0-9_-]{8,61}$/;
+
+const sanitizeAwardId = (
+  raw: string | null,
+  fallback: string,
+): string | null => {
+  const candidate = (raw ?? fallback)
+    .replace(/[^A-Za-z0-9_-]/g, '_')
+    .slice(0, 61);
+  if (VALID_AWARD_ID.test(candidate)) return candidate;
+  const fb = fallback.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 61);
+  return VALID_AWARD_ID.test(fb) ? fb : null;
+};
+
 /**
- * Extract validated loot awards from a parsed `RoomFortyDB` table.
- * Accepts either an array (`RoomFortyDB.lootAwards = { { ... }, ... }`) or a
- * map keyed by `rfAwardId`.
+ * Extract validated loot awards from a parsed `RoomFortyDB` table in the exact
+ * wire format accepted by `POST /api/guild/:guild/loot/ledger/import`
+ * (`source: 'toolkit'`, see `docs/AddonSync.md`).
  */
 export const extractLootAwards = (
   db: Record<string, LuaValue> | null,
@@ -520,45 +534,54 @@ export const extractLootAwards = (
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const row = entry as Record<string, LuaValue>;
     const itemId = asNum(row.itemId ?? row.itemID);
-    const winner = asStr(row.winner);
+    const player = asStr(row.player ?? row.winner);
     const response = asStr(row.response) ?? 'Awarded';
-    const awardedAtRaw = asNum(row.awardedAt ?? row.timestamp);
-    if (!itemId || itemId <= 0 || !winner || !awardedAtRaw) continue;
+    const atRaw = asNum(row.at ?? row.awardedAt ?? row.timestamp);
+    if (!itemId || itemId <= 0 || !player || !atRaw) continue;
 
     // WoW `time()` is seconds; normalize to epoch ms if < 1e12.
-    const awardedAt =
-      awardedAtRaw < 1e12
-        ? Math.round(awardedAtRaw * 1000)
-        : Math.round(awardedAtRaw);
+    const at = atRaw < 1e12 ? Math.round(atRaw * 1000) : Math.round(atRaw);
     const encounterId = asNum(row.encounterId ?? row.encounterID);
-    const difficultyId = asNum(row.difficultyId ?? row.difficultyID);
-    const rfAwardId =
-      asStr(row.rfAwardId ?? row.id) ??
-      (key && key.trim() !== '' ? key.trim() : null) ??
-      `rf-${encounterId ?? 0}-${Math.floor(awardedAt / 1000)}-${itemId}-${winner.toLowerCase()}`;
+    const difficultyRaw = asNum(row.difficultyId ?? row.difficultyID);
+    const difficultyId =
+      difficultyRaw &&
+      Number.isInteger(difficultyRaw) &&
+      difficultyRaw >= 14 &&
+      difficultyRaw <= 17
+        ? difficultyRaw
+        : undefined;
 
-    if (seen.has(rfAwardId)) continue;
+    const fallbackId = `${encounterId ? Math.floor(encounterId) : 0}_${Math.floor(at / 1000)}_${Math.floor(itemId)}_${player.toLowerCase()}`;
+    const explicitId =
+      asStr(row.rfAwardId ?? row.id) ??
+      (key && key.trim() !== '' ? key.trim() : null);
+    const rfAwardId = sanitizeAwardId(explicitId, fallbackId);
+    if (!rfAwardId || seen.has(rfAwardId)) continue;
     seen.add(rfAwardId);
 
     const award: SavedVariablesAward = {
       rfAwardId,
+      at,
+      player,
       itemId: Math.floor(itemId),
-      winner,
       response,
-      awardedAt,
     };
-    const itemLink = asStr(row.itemLink);
-    if (itemLink) award.itemLink = itemLink;
     const itemName = asStr(row.itemName);
     if (itemName) award.itemName = itemName;
+    const ilvl = asNum(row.ilvl);
+    if (ilvl && ilvl > 0) award.ilvl = Math.floor(ilvl);
+    if (encounterId && encounterId > 0) {
+      award.encounterId = Math.floor(encounterId);
+    }
+    if (difficultyId !== undefined) award.difficultyId = difficultyId;
     const bossName = asStr(row.bossName);
     if (bossName) award.bossName = bossName;
+    const instance = asStr(row.instance);
+    if (instance) award.instance = instance;
+    const responseId = asStr(row.responseId);
+    if (responseId) award.responseId = responseId;
     const note = asStr(row.note);
     if (note) award.note = note;
-    if (encounterId && encounterId > 0)
-      award.encounterId = Math.floor(encounterId);
-    if (difficultyId && difficultyId > 0)
-      award.difficultyId = Math.floor(difficultyId);
 
     awards.push(award);
   }

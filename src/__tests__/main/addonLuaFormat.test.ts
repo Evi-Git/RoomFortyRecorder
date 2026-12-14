@@ -88,7 +88,7 @@ describe('luaFormat serializer', () => {
 
 describe('parseSavedVariables & extractLootAwards', () => {
   test('parses WoW SavedVariables with BOM, comments, long strings, escapes, and dense arrays', () => {
-    const raw = `\uFEFF-- WoW SavedVariables\nRoomFortyDB = {\n  --[[ block comment ]]\n  ["version"] = "1.0.0",\n  ["enabled"] = true,\n  ["offset"] = -12.5,\n  ["hex"] = 0x10,\n  ["note"] = [[line1\nline2]],\n  ["escaped"] = "a\\nb\\065c",\n  ["lootAwards"] = {\n    [1] = {\n      ["rfAwardId"] = "award-1",\n      ["itemId"] = 249367,\n      ["winner"] = "Aldra-Zuljin",\n      ["response"] = "BiS",\n      ["encounterId"] = 3513,\n      ["difficultyId"] = 16,\n      ["awardedAt"] = 1765670400,\n      ["bossName"] = "Synthetic Boss",\n      ["note"] = "4pc",\n    },\n    [2] = {\n      ["itemID"] = 249351,\n      ["winner"] = "Bram-Zuljin",\n      ["timestamp"] = 1765670500000,\n    },\n  },\n}\n`;
+    const raw = `\uFEFF-- WoW SavedVariables\nRoomFortyDB = {\n  --[[ block comment ]]\n  ["version"] = "1.0.0",\n  ["enabled"] = true,\n  ["offset"] = -12.5,\n  ["hex"] = 0x10,\n  ["note"] = [[line1\nline2]],\n  ["escaped"] = "a\\nb\\065c",\n  ["lootAwards"] = {\n    [1] = {\n      ["rfAwardId"] = "award-0001",\n      ["itemId"] = 249367,\n      ["itemName"] = "Chiming Void Curio",\n      ["ilvl"] = 341,\n      ["player"] = "Aldra-Zuljin",\n      ["response"] = "BiS",\n      ["responseId"] = "bis",\n      ["encounterId"] = 3513,\n      ["difficultyId"] = 16,\n      ["at"] = 1765670400,\n      ["bossName"] = "Synthetic Boss",\n      ["instance"] = "Synthetic Raid",\n      ["note"] = "4pc",\n    },\n    [2] = {\n      ["itemID"] = 249351,\n      ["winner"] = "Bram-Zuljin",\n      ["difficultyId"] = 99,\n      ["timestamp"] = 1765670500000,\n    },\n  },\n}\n`;
 
     const parsed = parseSavedVariables(raw, 'RoomFortyDB');
     expect(parsed).not.toBeNull();
@@ -102,40 +102,44 @@ describe('parseSavedVariables & extractLootAwards', () => {
     const awards = extractLootAwards(parsed);
     expect(awards).toHaveLength(2);
     expect(awards[0]).toEqual({
-      rfAwardId: 'award-1',
+      rfAwardId: 'award-0001',
+      at: 1765670400000,
+      player: 'Aldra-Zuljin',
       itemId: 249367,
-      winner: 'Aldra-Zuljin',
+      itemName: 'Chiming Void Curio',
+      ilvl: 341,
       response: 'BiS',
+      responseId: 'bis',
       encounterId: 3513,
       difficultyId: 16,
-      awardedAt: 1765670400000,
       bossName: 'Synthetic Boss',
+      instance: 'Synthetic Raid',
       note: '4pc',
     });
     expect(awards[1]).toEqual({
-      rfAwardId: 'rf-0-1765670500-249351-bram-zuljin',
+      rfAwardId: '0_1765670500_249351_bram-zuljin',
+      at: 1765670500000,
+      player: 'Bram-Zuljin',
       itemId: 249351,
-      winner: 'Bram-Zuljin',
       response: 'Awarded',
-      awardedAt: 1765670500000,
     });
   });
 
-  test('extractLootAwards supports keyed maps, dedupes ids, and skips malformed entries', () => {
+  test('extractLootAwards supports keyed maps, dedupes ids, enforces 8-61 char rfAwardId, and skips malformed entries', () => {
     const parsed = parseSavedVariables(
       `RoomFortyDB = {
         lootAwards = {
-          ["k1"] = { itemId = 1001, winner = "Cora-Zuljin", response = "Upgrade", awardedAt = 1765670400 },
-          ["k2"] = { rfAwardId = "k1", itemId = 1001, winner = "Cora-Zuljin", awardedAt = 1765670400 },
-          ["bad1"] = { itemId = 0, winner = "Cora-Zuljin", awardedAt = 1765670400 },
-          ["bad2"] = { itemId = 1002, winner = "", awardedAt = 1765670400 },
+          ["award_key_1"] = { itemId = 1001, player = "Cora-Zuljin", response = "Upgrade", at = 1765670400 },
+          ["award_key_2"] = { rfAwardId = "award_key_1", itemId = 1001, player = "Cora-Zuljin", at = 1765670400 },
+          ["bad1"] = { itemId = 0, player = "Cora-Zuljin", at = 1765670400 },
+          ["bad2"] = { itemId = 1002, player = "", at = 1765670400 },
         }
       }`,
       'RoomFortyDB',
     );
     const awards = extractLootAwards(parsed);
     expect(awards).toHaveLength(1);
-    expect(awards[0].rfAwardId).toBe('k1');
+    expect(awards[0].rfAwardId).toBe('award_key_1');
   });
 
   test('returns null on missing var, invalid syntax, or excessive nesting', () => {

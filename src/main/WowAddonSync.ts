@@ -479,28 +479,35 @@ export default class WowAddonSync {
 
     if (fresh.length === 0) return;
 
-    try {
-      await client.pullDeskRequest(
-        'post',
-        '/ledger/import',
-        { source: 'toolkit', awards: fresh },
-        { area: 'loot', viewAsRole: null, timeout: 30000 },
-      );
+    const MAX_AWARDS_PER_POST = 2_000;
+    let totalImported = 0;
 
-      for (const award of fresh) {
-        if (this.ingestedAwardIds.size >= MAX_INGESTED_IDS) {
-          const oldest = this.ingestedAwardIds.values().next().value;
-          if (oldest !== undefined) this.ingestedAwardIds.delete(oldest);
+    try {
+      for (let i = 0; i < fresh.length; i += MAX_AWARDS_PER_POST) {
+        const batch = fresh.slice(i, i + MAX_AWARDS_PER_POST);
+        await client.pullDeskRequest(
+          'post',
+          '/ledger/import',
+          { source: 'toolkit', awards: batch },
+          { area: 'loot', viewAsRole: null, timeout: 30000 },
+        );
+
+        for (const award of batch) {
+          if (this.ingestedAwardIds.size >= MAX_INGESTED_IDS) {
+            const oldest = this.ingestedAwardIds.values().next().value;
+            if (oldest !== undefined) this.ingestedAwardIds.delete(oldest);
+          }
+          this.ingestedAwardIds.add(award.rfAwardId);
         }
-        this.ingestedAwardIds.add(award.rfAwardId);
+        totalImported += batch.length;
       }
 
       console.info(
-        `[WowAddonSync] Auto-imported ${fresh.length} loot award(s) from SavedVariables`,
+        `[WowAddonSync] Auto-imported ${totalImported} loot award(s) from SavedVariables`,
       );
       this.updateStatus({
         lastAwardImportAt: Date.now(),
-        importedAwardsCount: this.status.importedAwardsCount + fresh.length,
+        importedAwardsCount: this.status.importedAwardsCount + totalImported,
       });
     } catch (error) {
       if (axios.isAxiosError(error)) {

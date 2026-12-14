@@ -82,19 +82,26 @@ export type AddonManifest = {
 
 /**
  * Normalized loot award parsed from `WTF/Account/<acct>/SavedVariables/RoomForty.lua`
- * (`RoomFortyDB.lootAwards`) for auto-ingest into `POST /loot/ledger/import`.
+ * (`RoomFortyDB.lootAwards`) for auto-ingest into `POST /loot/ledger/import`
+ * (`source: 'toolkit'`, see `docs/AddonSync.md`).
  */
 export type SavedVariablesAward = {
+  /** Matches `^[A-Za-z0-9_-]{8,61}$`; server stores row id `rf-<rfAwardId>`. */
   rfAwardId: string;
+  /** Epoch milliseconds when the item was awarded. */
+  at: number;
+  /** Winner character as `Name-Realm`. */
+  player: string;
   itemId: number;
-  itemLink?: string;
   itemName?: string;
-  winner: string;
-  response: string;
+  ilvl?: number;
   encounterId?: number;
+  /** 14 (Normal) | 15 (Heroic) | 16 (Mythic) | 17 (LFR). */
   difficultyId?: number;
   bossName?: string;
-  awardedAt: number;
+  instance?: string;
+  response: string;
+  responseId?: string;
   note?: string;
 };
 
