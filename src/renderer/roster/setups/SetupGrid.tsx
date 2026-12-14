@@ -344,7 +344,7 @@ const SetupGrid = ({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="overflow-x-auto rounded-lg border border-panel-line">
+      <div className="surface-card overflow-x-auto">
         <table
           role="grid"
           aria-label="Setup grid"
@@ -540,7 +540,7 @@ const SetupGrid = ({
                     <tr
                       key={pid}
                       data-player={player.name}
-                      className={mine ? 'bg-panel-raised/40' : undefined}
+                      className={mine ? 'bg-row-selected' : undefined}
                     >
                       <th
                         scope="row"

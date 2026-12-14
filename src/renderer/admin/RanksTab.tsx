@@ -277,7 +277,7 @@ const Editor = ({
           rank, and everyone gets the permissions of every rank they have. You
           can still change one person at a time on the Members tab.
         </p>
-        <div className="overflow-x-auto rounded-lg border border-panel-line bg-panel-deep">
+        <div className="overflow-x-auto rounded-xl border border-panel-line bg-panel-deep">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr>

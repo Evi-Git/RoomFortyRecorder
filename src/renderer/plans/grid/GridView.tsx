@@ -406,7 +406,7 @@ const GridView = () => {
           </div>
         )}
 
-        <div className="shrink-0 overflow-x-auto rounded-lg border border-panel-line">
+        <div className="surface-card shrink-0 overflow-x-auto">
           <div
             role="table"
             aria-label="Cooldown grid"
@@ -545,7 +545,7 @@ const GridView = () => {
                               'group relative flex min-h-[44px] flex-wrap content-center justify-center gap-[3px] border-l border-panel-line p-[3px]',
                               (canDrop || canStamp) && 'bg-brand/10',
                               canStamp && 'cursor-copy',
-                              dimmed && 'bg-walnut/50',
+                              dimmed && 'bg-panel-deep',
                             )}
                             onMouseEnter={() => {
                               hover.current = { rowId, col };

@@ -218,7 +218,7 @@ const TeamTab = () => {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-panel-line bg-panel px-4 py-3">
+      <div className="surface-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <Segmented
             size="sm"
@@ -298,7 +298,7 @@ const TeamTab = () => {
               {filteredBosses.map((boss) => (
                 <section
                   key={boss.journalId}
-                  className="overflow-hidden rounded-lg border border-panel-line bg-panel"
+                  className="surface-card overflow-hidden"
                 >
                   <div className="flex items-center justify-between border-b border-panel-line bg-panel-deep px-4 py-2.5">
                     <h2 className="font-display text-sm font-bold text-foreground-lighter">
@@ -381,7 +381,7 @@ const TeamTab = () => {
       )}
 
       {state.data && view === 'player' && (
-        <div className="overflow-x-auto rounded-lg border border-panel-line bg-panel">
+        <div className="surface-card overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-panel-line bg-panel-deep text-foreground">
@@ -400,7 +400,7 @@ const TeamTab = () => {
               {filteredPlayers.map(({ playerName, char }) => {
                 const color = colorForClass(char.class);
                 return (
-                  <tr key={char.cid} className="hover:bg-panel-raised/60">
+                  <tr key={char.cid} className="hover:bg-panel-raised">
                     <td className="whitespace-nowrap px-3 py-2 font-medium">
                       <span style={color ? { color } : undefined}>
                         {char.name}
@@ -475,7 +475,7 @@ const TeamTab = () => {
           {state.data.bosses.length === 0 ? (
             <EmptyState>No bosses in the current season loot table.</EmptyState>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-panel-line bg-panel">
+            <div className="surface-card overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-panel-line bg-panel-deep text-foreground">
@@ -499,10 +499,7 @@ const TeamTab = () => {
                   {filteredMatrix.map((row) => {
                     const color = colorForClass(row.char.class);
                     return (
-                      <tr
-                        key={row.char.cid}
-                        className="hover:bg-panel-raised/60"
-                      >
+                      <tr key={row.char.cid} className="hover:bg-panel-raised">
                         <th
                           scope="row"
                           className="sticky left-0 z-10 whitespace-nowrap bg-panel px-3 py-2 font-medium"

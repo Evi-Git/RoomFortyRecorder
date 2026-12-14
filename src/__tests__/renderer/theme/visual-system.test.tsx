@@ -328,4 +328,78 @@ describe('Wave 7.4 visual system, primitives, glass pickers & Brass/Walnut purge
     );
     expect(shadowCollisionOffenders).toEqual([]);
   });
+
+  it('Wave 7.5B ops pages enforce opaque Layer 3 surfaces, glass popovers, and semantic colors, and Wave 7.6 ships v2 PNG icons', () => {
+    const opsFiles = [
+      ...walk(path.join(rendererDir, 'plans'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'roster'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'calendar'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'loot'), ['.tsx']),
+      ...walk(path.join(rendererDir, 'admin'), ['.tsx']),
+      path.join(rendererDir, 'LivePage.tsx'),
+      path.join(rendererDir, 'SceneEditor.tsx'),
+      path.join(rendererDir, 'CloudSettings.tsx'),
+    ];
+
+    // No translucent data-surface washes in ops tables/grids/cards.
+    const translucentOpsOffenders = opsFiles
+      .filter((f) =>
+        /bg-(?:panel-deep|panel-raised|walnut|background)\/(?:40|50|60)/.test(
+          fs.readFileSync(f, 'utf8'),
+        ),
+      )
+      .map((f) => path.relative(rendererDir, f));
+    expect(translucentOpsOffenders).toEqual([]);
+
+    // No raw red/white/black literals on UI chrome/icons (video bg-black excluded).
+    expect(read('CloudSettings.tsx')).not.toMatch(/text-red-500|border-black/);
+    expect(read('LivePage.tsx')).not.toMatch(/bg-black\/60|text-white/);
+    expect(read('roster/team/OverviewCard.tsx')).not.toMatch(/border-black/);
+
+    // PopoverContent callers must not clobber .glass-overlay with opaque bg-panel*.
+    expect(read('plans/PlanActions.tsx')).not.toMatch(
+      /PopoverContent[\s\S]{0,120}bg-panel/,
+    );
+    expect(read('calendar/attendance/AttendanceTable.tsx')).not.toMatch(
+      /PopoverContent[\s\S]{0,120}bg-panel/,
+    );
+
+    // Every ops module uses Layer 3 .surface-card / .surface-panel.
+    [
+      'plans/MyAssignments.tsx',
+      'plans/grid/GridView.tsx',
+      'roster/team/OverviewCard.tsx',
+      'roster/setups/SetupGrid.tsx',
+      'roster/report/ReportTable.tsx',
+      'calendar/month/MonthGrid.tsx',
+      'calendar/month/NightDetail.tsx',
+      'calendar/attendance/AttendanceTable.tsx',
+      'loot/mine/MyWishlistTab.tsx',
+      'loot/team/TeamTab.tsx',
+      'loot/ledger/LedgerTab.tsx',
+      'LivePage.tsx',
+      'SceneEditor.tsx',
+      'admin/parts.tsx',
+    ].forEach((file) => {
+      expect(read(file)).toMatch(/\bsurface-(?:card|panel)\b/);
+    });
+
+    // Wave 7.6: verify v2 PNG icons exist with expected IHDR dimensions.
+    const assetsDir = path.join(__dirname, '../../../../assets');
+    const expectedIcons: [string, number, number][] = [
+      ['icon.png', 1024, 1024],
+      ['icon/large-icon.png', 750, 750],
+      ['icon/small-icon.png', 48, 48],
+    ];
+    expectedIcons.forEach(([rel, w, h]) => {
+      const buf = fs.readFileSync(path.join(assetsDir, rel));
+      expect(
+        buf
+          .subarray(0, 8)
+          .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+      ).toBe(true);
+      expect(buf.readUInt32BE(16)).toBe(w);
+      expect(buf.readUInt32BE(20)).toBe(h);
+    });
+  });
 });

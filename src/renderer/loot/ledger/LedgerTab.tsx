@@ -198,7 +198,7 @@ const LedgerTab = () => {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-panel-line bg-panel px-4 py-3">
+      <div className="surface-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <Segmented
             size="sm"
@@ -359,7 +359,7 @@ const LedgerTab = () => {
       )}
 
       {state.status === 'ready' && filtered.length > 0 && view === 'table' && (
-        <div className="overflow-x-auto rounded-lg border border-panel-line bg-panel">
+        <div className="surface-card overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-panel-line bg-panel-deep text-foreground">
@@ -380,7 +380,7 @@ const LedgerTab = () => {
                 const char = row.cid ? team.data.chars[row.cid] : undefined;
                 const color = colorForClass(char?.class);
                 return (
-                  <tr key={row.id} className="hover:bg-panel-raised/60">
+                  <tr key={row.id} className="hover:bg-panel-raised">
                     <td className="whitespace-nowrap px-3 py-2 text-foreground">
                       {formatAwardDate(row.at)}
                     </td>
@@ -482,7 +482,7 @@ const LedgerTab = () => {
             return (
               <section
                 key={p.key}
-                className="flex flex-col gap-2 rounded-lg border border-panel-line bg-panel p-3.5"
+                className="surface-panel flex flex-col gap-2 p-3.5"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-panel-line pb-2">
                   <div className="flex items-baseline gap-2">
@@ -558,10 +558,7 @@ const LedgerTab = () => {
       {state.status === 'ready' && filtered.length > 0 && view === 'boss' && (
         <div className="flex flex-col gap-3">
           {byBoss.map((b) => (
-            <section
-              key={b.key}
-              className="rounded-lg border border-panel-line bg-panel"
-            >
+            <section key={b.key} className="surface-card overflow-hidden">
               <div className="flex items-center justify-between border-b border-panel-line bg-panel-deep px-4 py-2.5">
                 <h3 className="font-display text-sm font-bold text-foreground-lighter">
                   {b.bossName}

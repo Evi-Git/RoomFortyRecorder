@@ -78,7 +78,7 @@ const StartSetup = ({
   const chosen = list.filter((b) => ticked.has(b.encounterId));
   return (
     <section
-      className="flex max-w-xl flex-col gap-3 rounded-lg border border-panel-line bg-panel p-4"
+      className="surface-card flex max-w-xl flex-col gap-3 p-5"
       aria-label="Start this week"
     >
       <h2 className="m-0 font-display text-lg font-bold">

@@ -334,7 +334,7 @@ const PlayerCard = ({
     <article
       aria-label={player.name}
       data-player={player.name}
-      className="flex flex-col gap-1.5 rounded-lg border border-panel-line bg-panel p-3"
+      className="surface-panel flex flex-col gap-1.5 p-3.5"
     >
       <header className="flex items-center gap-2">
         {renaming ? (
@@ -362,7 +362,7 @@ const PlayerCard = ({
           </h3>
         )}
         {isMe && (
-          <span className="rounded-full border border-brand px-1.5 py-px text-[11px] leading-4 text-brand">
+          <span className="rounded-full border border-brand/40 bg-brand/15 px-2 py-px text-[11px] font-medium leading-4 text-brand">
             You
           </span>
         )}

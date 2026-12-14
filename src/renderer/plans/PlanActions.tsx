@@ -177,10 +177,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
             <ChevronDown size={16} />
           </Button>
         </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          className="flex w-52 flex-col gap-0.5 border-panel-line bg-panel p-1"
-        >
+        <PopoverContent align="end" className="flex w-52 flex-col gap-0.5 p-1">
           {hasMine && (
             <Button
               variant="ghost"

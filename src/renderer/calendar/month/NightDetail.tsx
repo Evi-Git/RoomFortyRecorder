@@ -66,7 +66,7 @@ const MyAnswer = ({
   return (
     <section
       aria-label="My answer"
-      className="flex flex-col gap-y-2 rounded-md border border-panel-line bg-panel-deep p-3"
+      className="flex flex-col gap-y-2 rounded-xl border border-panel-line bg-panel-deep p-3"
     >
       <div className="flex items-center justify-between gap-x-2">
         <h3 className="m-0 font-display text-base text-foreground-lighter">
@@ -245,7 +245,7 @@ const NightDetail = ({
   return (
     <section
       aria-label="Night detail"
-      className="flex min-w-0 flex-col gap-y-3"
+      className="surface-card flex min-w-0 flex-col gap-y-3 p-4"
     >
       <div className="flex flex-col gap-y-0.5">
         <h2 className="m-0 font-display text-xl text-foreground-lighter">

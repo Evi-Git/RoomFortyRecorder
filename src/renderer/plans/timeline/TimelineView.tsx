@@ -527,7 +527,7 @@ const TimelineBody = () => {
               />
               <section
                 aria-label="Boss timeline"
-                className="mb-3 overflow-clip rounded-lg border border-panel-line bg-panel-deep px-0 pb-1 pt-2"
+                className="mb-3 overflow-clip rounded-xl border border-panel-line bg-panel-deep px-0 pb-1 pt-2"
               >
                 <div
                   className="grid"
@@ -577,7 +577,7 @@ const TimelineBody = () => {
       <div
         ref={labelRef}
         aria-hidden="true"
-        className="pointer-events-none fixed z-50 hidden rounded bg-panel-raised px-1.5 py-0.5 text-xs tabular-nums text-foreground-lighter shadow"
+        className="glass-overlay pointer-events-none fixed z-50 hidden rounded-md border border-panel-line px-2 py-0.5 text-xs num text-foreground-lighter"
       />
       <div
         ref={marqueeRef}

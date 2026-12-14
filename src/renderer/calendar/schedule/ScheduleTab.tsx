@@ -332,7 +332,7 @@ const ScheduleTab = () => {
         ) : (
           <ul
             aria-label="Upcoming nights"
-            className="m-0 list-none divide-y divide-panel-line rounded-lg border border-panel-line bg-panel p-0"
+            className="surface-card m-0 list-none divide-y divide-panel-line overflow-hidden p-0"
           >
             {nights.map((night) => {
               const oneOff = night.scheduleId === null;

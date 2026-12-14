@@ -47,7 +47,7 @@ const BulkPanel = ({
 }: Props) => (
   <section
     aria-label="Sign up for several nights"
-    className="flex min-w-0 flex-col gap-y-3 rounded-md border border-panel-line bg-panel-deep p-3"
+    className="surface-card flex min-w-0 flex-col gap-y-3 p-4"
   >
     <h2 className="m-0 font-display text-xl text-foreground-lighter">
       Sign up for several nights
