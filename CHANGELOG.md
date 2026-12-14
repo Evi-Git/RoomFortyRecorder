@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.191] - 2026-12-13
+No guild server update needed.
+### Changed
+- **A new look for the whole app (Atmospheric Glass).** Every page moves off the old brass-on-walnut style onto one shared visual language, and the app has a new icon.
+  - **8 colorways** in **Settings → Application → Appearance**: Champagne Titanium (the new default), Pure Obsidian, Void Spire, Abyssal Astral, Forge Ember, Forest Dusk, and two light ones, Alabaster Glass and Warm Linen. Each PC saves its own choice.
+  - **Glass** (Rich, Subtle or Solid) sets how much the sidebar, top bar, menus and popovers blur what's behind them. Solid turns blur off, which can help on slower PCs. Tables, cards and data never blur.
+  - **Motion** (System, On or Reduced): System follows Windows' animation setting. Reduced stops every animation and shows still versions of spinners and progress bars.
+  - **New layout:** the sidebar now runs the full height of the window and folds to a slim icon rail, with an always-visible button to unfold it. Upload progress shows in the sidebar as a bar, or as a ring when the sidebar is folded. Scrollbars and sticky headers no longer hide behind the window buttons.
+  - **Calmer loading:** new spinners, progress bars and loading placeholders shaped like the content they're waiting for, with no more pulsing text. Recording shows a red REC dot.
+  - **Every page restyled:** Home, Dashboard, Recordings and the video player (glass controls over the video), Logs, Top Logs, Plans, Roster, Calendar, Loot, Watch Live, Settings, Scene Editor and Admin all use the same cards, tables, buttons, tabs and status pills. Dropdowns, pickers, tooltips and chart hovers float on glass.
+  - **Easier to read:** text, class colours, chart colours and status colours are checked to stay readable in every colorway, including the light ones. Numbers line up in columns.
+  - **New app icon:** a champagne-gold 40 keyhole on an obsidian tile, in the taskbar, tray and installer.
+
 ## [1.9.190] - 2026-12-06
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Added
