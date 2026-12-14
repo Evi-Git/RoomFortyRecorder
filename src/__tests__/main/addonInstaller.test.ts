@@ -2,11 +2,13 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
+  inspectManagedAddons,
   installBundledAddons,
   isSafeManifestPath,
   readInstalledDataHash,
   readInstalledManifest,
   sha256Hex,
+  uninstallManagedAddons,
   writeDataAddon,
 } from '../../main/addon/addonInstaller';
 import { shouldResyncForLiveEvent } from '../../main/addon/resyncFilter';
@@ -361,6 +363,125 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(
       locs[0].file.endsWith(path.join('SavedVariables', 'RoomForty.lua')),
     ).toBe(true);
+  });
+
+  test('inspectManagedAddons reports install/modified/update states, repair restores files, and uninstall preserves third-party addons & SavedVariables', async () => {
+    const bundled = path.join(tmpRoot, 'bundled-mgr');
+    const retailDir = path.join(tmpRoot, '_retail_mgr');
+    const addons = path.join(retailDir, 'Interface', 'AddOns');
+    const svFile = path.join(
+      retailDir,
+      'WTF',
+      'Account',
+      '123456#1',
+      'SavedVariables',
+      'RoomForty.lua',
+    );
+    const otherAddon = path.join(addons, 'BigWigs', 'BigWigs.toc');
+
+    const writeSrc = async (rel: string, content: string) => {
+      const full = path.join(bundled, rel);
+      await fs.promises.mkdir(path.dirname(full), { recursive: true });
+      await fs.promises.writeFile(full, content, 'utf8');
+      return sha256Hex(content);
+    };
+
+    const hCoreToc = await writeSrc(
+      'RoomForty/RoomForty.toc',
+      '## Interface: 120107\n## Title: Room Forty\n## Notes: Core raid suite.\nInit.lua\n',
+    );
+    const hCoreLua = await writeSrc('RoomForty/Init.lua', 'RoomForty = {}\n');
+    const hRemToc = await writeSrc(
+      'RoomForty_Reminders/RoomForty_Reminders.toc',
+      '## Interface: 120107\n## Title: Room Forty Reminders\n## Notes: Live raid reminders.\n',
+    );
+
+    const manifestV1: AddonManifest = {
+      version: '0.1.0',
+      interfaceVersion: '120107',
+      files: {
+        'RoomForty/RoomForty.toc': hCoreToc,
+        'RoomForty/Init.lua': hCoreLua,
+        'RoomForty_Reminders/RoomForty_Reminders.toc': hRemToc,
+      },
+    };
+    await fs.promises.writeFile(
+      path.join(bundled, 'manifest.json'),
+      JSON.stringify(manifestV1),
+      'utf8',
+    );
+
+    // Before install: all rows report notInstalled, RoomForty core listed first.
+    const before = await inspectManagedAddons(bundled, addons);
+    expect(before.map((a) => a.id)).toEqual([
+      'RoomForty',
+      'RoomForty_Reminders',
+      'RoomForty_Data',
+    ]);
+    expect(before[0].title).toBe('Room Forty');
+    expect(before[0].description).toBe('Core raid suite.');
+    expect(before.every((a) => a.state === 'notInstalled')).toBe(true);
+
+    // Install bundled addons -> both bundled rows are up to date, Data still notInstalled.
+    await installBundledAddons(bundled, addons);
+    const installed = await inspectManagedAddons(bundled, addons);
+    expect(installed[0].state).toBe('installed');
+    expect(installed[1].state).toBe('installed');
+    expect(installed[2].state).toBe('notInstalled');
+
+    // Corrupt a file on disk -> inspect flags modified with driftedFiles === 1.
+    await fs.promises.writeFile(
+      path.join(addons, 'RoomForty', 'Init.lua'),
+      '-- user edited\n',
+      'utf8',
+    );
+    const drifted = await inspectManagedAddons(bundled, addons);
+    expect(drifted[0].state).toBe('modified');
+    expect(drifted[0].driftedFiles).toBe(1);
+
+    // Repair (`force: true`) rewrites all bundled files and clears drift.
+    const repairRes = await installBundledAddons(bundled, addons, {
+      force: true,
+    });
+    expect(repairRes.updatedFiles).toBe(3);
+    const repaired = await inspectManagedAddons(bundled, addons);
+    expect(repaired[0].state).toBe('installed');
+    expect(repaired[0].driftedFiles).toBe(0);
+
+    // Bump bundled manifest version -> inspect flags updateAvailable.
+    const manifestV2: AddonManifest = { ...manifestV1, version: '0.2.0' };
+    await fs.promises.writeFile(
+      path.join(bundled, 'manifest.json'),
+      JSON.stringify(manifestV2),
+      'utf8',
+    );
+    const outdated = await inspectManagedAddons(bundled, addons);
+    expect(outdated[0].state).toBe('updateAvailable');
+    expect(outdated[0].installedVersion).toBe('0.1.0');
+    expect(outdated[0].bundledVersion).toBe('0.2.0');
+
+    // Write RoomForty_Data, a third-party addon, and SavedVariables; uninstall removes ONLY RoomForty*.
+    await writeDataAddon(addons, {
+      schemaVersion: 1,
+      bundleHash: 'data-hash',
+      generatedAt: 1700000000000,
+    });
+    await fs.promises.mkdir(path.dirname(otherAddon), { recursive: true });
+    await fs.promises.writeFile(otherAddon, '## Title: BigWigs\n', 'utf8');
+    await fs.promises.mkdir(path.dirname(svFile), { recursive: true });
+    await fs.promises.writeFile(svFile, 'RoomFortyDB = {}\n', 'utf8');
+
+    const uninst = await uninstallManagedAddons(bundled, addons);
+    expect(uninst.removedDirs.sort()).toEqual([
+      'RoomForty',
+      'RoomForty_Data',
+      'RoomForty_Reminders',
+    ]);
+    expect(fs.existsSync(path.join(addons, 'RoomForty'))).toBe(false);
+    expect(fs.existsSync(path.join(addons, 'RoomForty_Reminders'))).toBe(false);
+    expect(fs.existsSync(path.join(addons, 'RoomForty_Data'))).toBe(false);
+    expect(fs.existsSync(otherAddon)).toBe(true);
+    expect(fs.existsSync(svFile)).toBe(true);
   });
 });
 

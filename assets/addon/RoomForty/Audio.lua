@@ -148,6 +148,11 @@ function Audio.OnTTSFinished(utteranceId)
   if not ttsSpeaking then
     return
   end
+  -- Ignore another addon's FINISHED event that fires before our own STARTED arrives (F5).
+  -- Watchdog timeouts pass nil so they still recover cleanly.
+  if ttsAwaitingStart and utteranceId ~= nil and not RF.IsSecret(utteranceId) then
+    return
+  end
   -- Ignore playback events from other addons (NSRT/BigWigs) when we captured our own utteranceId.
   if utteranceId ~= nil and not RF.IsSecret(utteranceId) and ttsActiveUtteranceId ~= nil then
     if utteranceId ~= ttsActiveUtteranceId then

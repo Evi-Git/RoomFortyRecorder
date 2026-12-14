@@ -458,4 +458,44 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       watchSpy.mockRestore();
     }
   });
+
+  test('installAddons works while signed out and uninstallAddons removes folders and pauses autoSync', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockSignInState = 'signedOut';
+    const sync = WowAddonSync.getInstance();
+
+    // Standalone install works without Discord sign-in or server bundle.
+    const installRes = await sync.handle({ action: 'installAddons' });
+    expect(installRes.ok).toBe(true);
+    if (!installRes.ok || !('addons' in installRes.data)) {
+      throw new Error('Expected AddonSyncStatus');
+    }
+    expect(installRes.data.installedVersion).toBe('1.0.0');
+    expect(installRes.data.addonUpToDate).toBe(true);
+    expect(
+      installRes.data.addons.find((a) => a.id === 'RoomForty')?.state,
+    ).toBe('installed');
+    expect(mockAddonBundleRequest).not.toHaveBeenCalled();
+
+    // Repair rewrites files cleanly even when already up to date.
+    const repairRes = await sync.handle({
+      action: 'installAddons',
+      repair: true,
+    });
+    expect(repairRes.ok).toBe(true);
+
+    // Uninstall removes managed folders and pauses autoSync so SSE does not reinstall.
+    const uninstRes = await sync.handle({ action: 'uninstallAddons' });
+    expect(uninstRes.ok).toBe(true);
+    if (!uninstRes.ok || !('addons' in uninstRes.data)) {
+      throw new Error('Expected AddonSyncStatus');
+    }
+    expect(uninstRes.data.state).toBe('disabled');
+    expect(uninstRes.data.autoSync).toBe(false);
+    expect(mockConfig.addonAutoSync).toBe(false);
+    expect(uninstRes.data.installedVersion).toBeNull();
+    expect(uninstRes.data.addons.find((a) => a.id === 'RoomForty')?.state).toBe(
+      'notInstalled',
+    );
+  });
 });

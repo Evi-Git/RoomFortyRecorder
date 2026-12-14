@@ -7,11 +7,17 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { formatDataLua, formatDataToc } from './luaFormat';
-import type { AddonBundle, AddonManifest } from './types';
+import type {
+  AddonBundle,
+  AddonManifest,
+  ManagedAddonInfo,
+  ManagedAddonState,
+} from './types';
 
 const INSTALLED_MANIFEST_REL = path.join('RoomForty', '.rf-manifest.json');
 const DATA_ADDON_DIR = 'RoomForty_Data';
 const DATA_HASH_FILE = '.rf-bundle-hash';
+const MANAGED_ADDON_FOLDER_RE = /^RoomForty(?:_[A-Za-z0-9]+)?$/;
 
 let tmpSeq = 0;
 
@@ -128,7 +134,8 @@ export type InstallResult = {
 
 /**
  * Install or update bundled `assets/addon/` files into `Interface/AddOns/`.
- * Only rewrites files whose on-disk SHA-256 differs from the manifest; removes
+ * Only rewrites files whose on-disk SHA-256 differs from the manifest (unless
+ * `opts.force` is true, which repairs/rewrites every bundled file); removes
  * obsolete files tracked by the prior `.rf-manifest.json`.
  *
  * When `assets/addon/manifest.json` does not exist yet (e.g. before PR 3 ships
@@ -137,6 +144,7 @@ export type InstallResult = {
 export const installBundledAddons = async (
   bundledRoot: string,
   addonsDir: string,
+  opts: { force?: boolean } = {},
 ): Promise<InstallResult> => {
   const bundled = await readBundledManifest(bundledRoot);
   const prevInstalled = await readInstalledManifest(addonsDir);
@@ -160,13 +168,15 @@ export const installBundledAddons = async (
     const dstPath = assertInsideDir(addonsDir, path.join(addonsDir, rel));
 
     let needsWrite = true;
-    try {
-      const existing = await fs.promises.readFile(dstPath);
-      if (sha256Hex(existing) === expectedHash) {
-        needsWrite = false;
+    if (!opts.force) {
+      try {
+        const existing = await fs.promises.readFile(dstPath);
+        if (sha256Hex(existing) === expectedHash) {
+          needsWrite = false;
+        }
+      } catch {
+        needsWrite = true;
       }
-    } catch {
-      needsWrite = true;
     }
 
     if (needsWrite) {
@@ -312,4 +322,187 @@ export const readInstalledDataHash = async (
   } catch {
     return null;
   }
+};
+
+const stripWowColorCodes = (text: string): string =>
+  text
+    .replace(/\|c[0-9a-fA-F]{8}/g, '')
+    .replace(/\|r/g, '')
+    .trim();
+
+const readTocMeta = async (
+  dir: string,
+  addonId: string,
+): Promise<{ title: string; notes: string }> => {
+  const fallbackTitle = addonId.replace(/_/g, ' ');
+  try {
+    const raw = await fs.promises.readFile(
+      path.join(dir, `${addonId}.toc`),
+      'utf8',
+    );
+    const titleMatch = raw.match(/^##\s*Title:\s*(.+)$/m);
+    const notesMatch = raw.match(/^##\s*Notes:\s*(.+)$/m);
+    return {
+      title: titleMatch ? stripWowColorCodes(titleMatch[1]) : fallbackTitle,
+      notes: notesMatch ? stripWowColorCodes(notesMatch[1]) : '',
+    };
+  } catch {
+    return { title: fallbackTitle, notes: '' };
+  }
+};
+
+const groupManifestFilesByAddon = (
+  files: Record<string, string>,
+): Map<string, Array<[string, string]>> => {
+  const grouped = new Map<string, Array<[string, string]>>();
+  for (const [rel, hash] of Object.entries(files)) {
+    const folder = rel.split('/')[0];
+    if (!folder || !MANAGED_ADDON_FOLDER_RE.test(folder)) continue;
+    const list = grouped.get(folder) ?? [];
+    list.push([rel, hash]);
+    grouped.set(folder, list);
+  }
+  return grouped;
+};
+
+/**
+ * Inspect bundled Room Forty addons plus `RoomForty_Data` against the target
+ * `Interface/AddOns/` directory so Settings can show per-addon install,
+ * update, and SHA-256 file integrity status.
+ */
+export const inspectManagedAddons = async (
+  bundledRoot: string,
+  addonsDir: string | null,
+): Promise<ManagedAddonInfo[]> => {
+  const [bundled, installed, dataHash] = await Promise.all([
+    readBundledManifest(bundledRoot).catch(() => null),
+    addonsDir ? readInstalledManifest(addonsDir) : Promise.resolve(null),
+    addonsDir ? readInstalledDataHash(addonsDir) : Promise.resolve(null),
+  ]);
+
+  const out: ManagedAddonInfo[] = [];
+
+  if (bundled) {
+    const grouped = groupManifestFilesByAddon(bundled.files);
+    const folderIds = Array.from(grouped.keys()).sort((a, b) => {
+      if (a === 'RoomForty') return -1;
+      if (b === 'RoomForty') return 1;
+      return a.localeCompare(b);
+    });
+
+    for (const id of folderIds) {
+      const entries = grouped.get(id) ?? [];
+      const meta = await readTocMeta(path.join(bundledRoot, id), id);
+      let presentCount = 0;
+      let matchingCount = 0;
+
+      if (addonsDir) {
+        for (const [rel, expectedHash] of entries) {
+          try {
+            const dstPath = assertInsideDir(
+              addonsDir,
+              path.join(addonsDir, rel),
+            );
+            const existing = await fs.promises.readFile(dstPath);
+            presentCount += 1;
+            if (sha256Hex(existing) === expectedHash) {
+              matchingCount += 1;
+            }
+          } catch {
+            // Missing or unreadable file counts as drifted.
+          }
+        }
+      }
+
+      const fileCount = entries.length;
+      const driftedFiles = fileCount - matchingCount;
+      let state: ManagedAddonState;
+      let installedVersion: string | null = null;
+
+      if (!addonsDir || presentCount === 0) {
+        state = 'notInstalled';
+      } else if (installed && installed.version !== bundled.version) {
+        state = 'updateAvailable';
+        installedVersion = installed.version;
+      } else if (driftedFiles > 0) {
+        state = 'modified';
+        installedVersion = installed?.version ?? null;
+      } else {
+        state = 'installed';
+        installedVersion = installed?.version ?? bundled.version;
+      }
+
+      out.push({
+        id,
+        title: meta.title,
+        description: meta.notes,
+        kind: 'bundled',
+        state,
+        bundledVersion: bundled.version,
+        installedVersion,
+        fileCount,
+        driftedFiles,
+      });
+    }
+  }
+
+  if (bundled || installed || dataHash) {
+    out.push({
+      id: DATA_ADDON_DIR,
+      title: 'Room Forty Data',
+      description: 'Auto-synced guild raid plans, timelines, roster & loot.',
+      kind: 'data',
+      state: dataHash ? 'installed' : 'notInstalled',
+      bundledVersion: bundled?.version ?? null,
+      installedVersion: dataHash
+        ? (installed?.version ?? bundled?.version ?? null)
+        : null,
+      fileCount: 2,
+      driftedFiles: dataHash ? 0 : 2,
+    });
+  }
+
+  return out;
+};
+
+export type UninstallResult = {
+  removedDirs: string[];
+};
+
+/**
+ * Remove only Room Forty managed addon folders (`RoomForty`, `RoomForty_*`,
+ * `RoomForty_Data`) from `Interface/AddOns/`. Never touches SavedVariables
+ * under `WTF/Account/` or any third-party WoW addons.
+ */
+export const uninstallManagedAddons = async (
+  bundledRoot: string,
+  addonsDir: string,
+): Promise<UninstallResult> => {
+  const [bundled, installed] = await Promise.all([
+    readBundledManifest(bundledRoot).catch(() => null),
+    readInstalledManifest(addonsDir),
+  ]);
+
+  const candidates = new Set<string>(['RoomForty', DATA_ADDON_DIR]);
+  for (const manifest of [bundled, installed]) {
+    if (!manifest) continue;
+    for (const rel of Object.keys(manifest.files)) {
+      const folder = rel.split('/')[0];
+      if (folder && MANAGED_ADDON_FOLDER_RE.test(folder)) {
+        candidates.add(folder);
+      }
+    }
+  }
+
+  const removedDirs: string[] = [];
+  for (const folder of candidates) {
+    if (!MANAGED_ADDON_FOLDER_RE.test(folder)) continue;
+    const targetDir = assertInsideDir(addonsDir, path.join(addonsDir, folder));
+    if (fs.existsSync(targetDir)) {
+      await fs.promises.rm(targetDir, { recursive: true, force: true });
+      removedDirs.push(folder);
+    }
+  }
+
+  return { removedDirs };
 };

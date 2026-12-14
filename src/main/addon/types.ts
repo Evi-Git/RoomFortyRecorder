@@ -16,9 +16,34 @@ export type AddonSyncState =
   | 'serverUnsupported'
   | 'error';
 
+export type ManagedAddonState =
+  | 'installed'
+  | 'updateAvailable'
+  | 'modified'
+  | 'notInstalled';
+
+/** Per-addon inspection row surfaced by the Settings Addon Manager. */
+export type ManagedAddonInfo = {
+  /** Folder name inside `Interface/AddOns/` (e.g. `RoomForty`, `RoomForty_Reminders`, `RoomForty_Data`). */
+  id: string;
+  /** Human-readable title parsed from the `.toc` (or fallback). */
+  title: string;
+  /** Short description parsed from `## Notes` (or fallback). */
+  description: string;
+  /** `bundled` = shipped in `assets/addon/`; `data` = generated `RoomForty_Data` bridge. */
+  kind: 'bundled' | 'data';
+  state: ManagedAddonState;
+  bundledVersion: string | null;
+  installedVersion: string | null;
+  /** Number of files tracked for this addon folder. */
+  fileCount: number;
+  /** Number of files missing or failing SHA-256 verification on disk. */
+  driftedFiles: number;
+};
+
 /**
  * Snapshot pushed from the main process (`addonSyncState`) and returned by
- * `addonSync` IPC `{ action: 'status' | 'syncNow' | 'setConfig' }`.
+ * `addonSync` IPC `{ action: 'status' | 'syncNow' | 'installAddons' | 'uninstallAddons' | 'setConfig' }`.
  */
 export type AddonSyncStatus = {
   state: AddonSyncState;
@@ -37,6 +62,8 @@ export type AddonSyncStatus = {
   /** Version bundled inside `assets/addon/manifest.json` (null until PR 3). */
   bundledVersion: string | null;
   addonUpToDate: boolean;
+  /** Per-addon install/version/integrity snapshot for the Addon Manager UI. */
+  addons: ManagedAddonInfo[];
   /** Last written `RoomForty_Data` bundle hash (SHA-256). */
   bundleHash: string | null;
   /** Epoch ms of the last successful sync (or 304 check). */
@@ -113,6 +140,8 @@ export type SavedVariablesAward = {
 export type AddonSyncRequest =
   | { action: 'status' }
   | { action: 'syncNow'; force?: boolean }
+  | { action: 'installAddons'; repair?: boolean }
+  | { action: 'uninstallAddons' }
   | {
       action: 'setConfig';
       autoSync?: boolean;

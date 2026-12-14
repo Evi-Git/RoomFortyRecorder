@@ -11,10 +11,12 @@ import ConfigService from 'config/ConfigService';
 import CloudClient from 'storage/CloudClient';
 import {
   ensureDataToc,
+  inspectManagedAddons,
   installBundledAddons,
   readBundledManifest,
   readInstalledDataHash,
   readInstalledManifest,
+  uninstallManagedAddons,
   writeDataAddon,
 } from './addon/addonInstaller';
 import { extractLootAwards, parseSavedVariables } from './addon/luaFormat';
@@ -226,6 +228,7 @@ export default class WowAddonSync {
       installedVersion: null,
       bundledVersion: null,
       addonUpToDate: true,
+      addons: [],
       bundleHash: null,
       lastSyncedAt: null,
       planCount: 0,
@@ -387,11 +390,19 @@ export default class WowAddonSync {
       this.armSavedVariablesWatchers(resolved.dir);
     }
 
-    const [bundled, installed, dataHash] = await Promise.all([
+    const [bundled, installed, dataHash, addons] = await Promise.all([
       readBundledManifest(this.bundledRoot()).catch(() => null),
       addonsDir ? readInstalledManifest(addonsDir) : Promise.resolve(null),
       addonsDir ? readInstalledDataHash(addonsDir) : Promise.resolve(null),
+      inspectManagedAddons(this.bundledRoot(), addonsDir).catch(() => []),
     ]);
+
+    const bundledRows = addons.filter((a) => a.kind === 'bundled');
+    const addonUpToDate =
+      !bundled ||
+      (bundledRows.length > 0
+        ? bundledRows.every((a) => a.state === 'installed')
+        : installed !== null && installed.version === bundled.version);
 
     const connected =
       CloudClient.getInstance().signInSnapshot().state === 'connected';
@@ -423,9 +434,8 @@ export default class WowAddonSync {
       addonsDir,
       bundledVersion: bundled?.version ?? null,
       installedVersion: installed?.version ?? null,
-      addonUpToDate:
-        !bundled ||
-        (installed !== null && installed.version === bundled.version),
+      addonUpToDate,
+      addons,
       bundleHash: dataHash,
       syncedPlanIds:
         nextState === 'synced' || nextState === 'syncing'
@@ -574,11 +584,16 @@ export default class WowAddonSync {
 
       if (bundleRes.status === 404) {
         this.serverSupportsBundle = false;
+        const addons = await inspectManagedAddons(
+          this.bundledRoot(),
+          addonsDir,
+        ).catch(() => this.status.addons);
         return this.updateStatus({
           state: 'serverUnsupported',
           installedVersion: installRes.installedVersion,
           bundledVersion: installRes.bundledVersion,
           addonUpToDate: installRes.upToDate,
+          addons,
           error: null,
         });
       }
@@ -593,11 +608,16 @@ export default class WowAddonSync {
           if (this.canImportAwards && this.svLocations.length > 0) {
             this.scheduleSavedVariablesScan();
           }
+          const addons = await inspectManagedAddons(
+            this.bundledRoot(),
+            addonsDir,
+          ).catch(() => this.status.addons);
           return this.updateStatus({
             state: 'synced',
             installedVersion: installRes.installedVersion,
             bundledVersion: installRes.bundledVersion,
             addonUpToDate: installRes.upToDate,
+            addons,
             bundleHash: diskHash,
             lastSyncedAt: Date.now(),
             error: null,
@@ -632,11 +652,17 @@ export default class WowAddonSync {
         );
       }
 
+      const addons = await inspectManagedAddons(
+        this.bundledRoot(),
+        addonsDir,
+      ).catch(() => this.status.addons);
+
       return this.updateStatus({
         state: 'synced',
         installedVersion: installRes.installedVersion,
         bundledVersion: installRes.bundledVersion,
         addonUpToDate: installRes.upToDate,
+        addons,
         bundleHash: writeRes.bundleHash,
         lastSyncedAt: Date.now(),
         planCount,
@@ -651,6 +677,110 @@ export default class WowAddonSync {
         error: msg,
       });
     }
+  }
+
+  private addonOpInFlight: Promise<AddonSyncStatus> | null = null;
+
+  /**
+   * Standalone install / update / repair of bundled Room Forty WoW addons
+   * (`assets/addon/` -> `<WoW>/_retail_/Interface/AddOns/`). Works even when
+   * signed out or before the guild server enables `/addon/bundle`.
+   */
+  public installAddons(repair = false): Promise<AddonSyncStatus> {
+    const run = async (): Promise<AddonSyncStatus> => {
+      if (this.inFlight) {
+        await this.inFlight.catch(() => {});
+      }
+      const env = await this.refreshEnvironment();
+      if (!env.wowRetailPath || !env.addonsDir) {
+        throw new Error('WoW _retail_ folder is not configured');
+      }
+
+      const res = await installBundledAddons(
+        this.bundledRoot(),
+        env.addonsDir,
+        { force: repair },
+      );
+      if (!res.bundledVersion) {
+        throw new Error(
+          'No bundled Room Forty addons are available in this build',
+        );
+      }
+
+      console.info(
+        `[WowAddonSync] ${repair ? 'Repaired' : 'Installed'} RoomForty addons v${res.installedVersion} (${res.updatedFiles} updated, ${res.removedFiles} removed)`,
+      );
+
+      const refreshed = await this.refreshEnvironment();
+      if (
+        refreshed.autoSync &&
+        CloudClient.getInstance().signInSnapshot().state === 'connected'
+      ) {
+        return this.syncNow(false);
+      }
+      return refreshed;
+    };
+
+    const prev = this.addonOpInFlight;
+    const next = (prev ? prev.catch(() => {}) : Promise.resolve())
+      .then(run)
+      .finally(() => {
+        if (this.addonOpInFlight === next) this.addonOpInFlight = null;
+      });
+    this.addonOpInFlight = next;
+    return next;
+  }
+
+  /**
+   * Remove only managed Room Forty addon folders from `Interface/AddOns/`.
+   * Preserves `WTF/Account/.../SavedVariables/RoomForty.lua` and pauses
+   * auto-sync so live SSE events don't silently reinstall them.
+   */
+  public uninstallAddons(): Promise<AddonSyncStatus> {
+    const run = async (): Promise<AddonSyncStatus> => {
+      this.pendingResync = false;
+      this.pendingForce = false;
+      this.clearTransientTimers();
+      if (this.inFlight) {
+        await this.inFlight.catch(() => {});
+      }
+      const env = await this.refreshEnvironment();
+      if (!env.wowRetailPath || !env.addonsDir) {
+        throw new Error('WoW _retail_ folder is not configured');
+      }
+
+      const res = await uninstallManagedAddons(
+        this.bundledRoot(),
+        env.addonsDir,
+      );
+      this.lastEtag = null;
+      this.canImportAwards = false;
+      this.cfg.set('addonAutoSync', false);
+
+      console.info(
+        `[WowAddonSync] Uninstalled RoomForty addons (${res.removedDirs.join(', ') || 'none present'})`,
+      );
+
+      const refreshed = await this.refreshEnvironment();
+      return this.updateStatus({
+        ...refreshed,
+        state: 'disabled',
+        autoSync: false,
+        bundleHash: null,
+        planCount: 0,
+        syncedPlanIds: [],
+        error: null,
+      });
+    };
+
+    const prev = this.addonOpInFlight;
+    const next = (prev ? prev.catch(() => {}) : Promise.resolve())
+      .then(run)
+      .finally(() => {
+        if (this.addonOpInFlight === next) this.addonOpInFlight = null;
+      });
+    this.addonOpInFlight = next;
+    return next;
   }
 
   /**
@@ -752,6 +882,24 @@ export default class WowAddonSync {
       case 'syncNow': {
         const next = await this.syncNow(Boolean(request.force));
         return { ok: true, data: next };
+      }
+
+      case 'installAddons': {
+        try {
+          const next = await this.installAddons(Boolean(request.repair));
+          return { ok: true, data: next };
+        } catch (error) {
+          return { ok: false, error: describeError(error) };
+        }
+      }
+
+      case 'uninstallAddons': {
+        try {
+          const next = await this.uninstallAddons();
+          return { ok: true, data: next };
+        } catch (error) {
+          return { ok: false, error: describeError(error) };
+        }
       }
 
       case 'setConfig': {

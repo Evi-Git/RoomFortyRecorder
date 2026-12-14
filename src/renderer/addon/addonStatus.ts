@@ -148,40 +148,64 @@ export const describeAddonSync = (
           (status.installedVersion !== null || status.bundledVersion !== null),
       };
 
-    case 'serverUnsupported':
+    case 'serverUnsupported': {
+      const needsAddonAction =
+        status.bundledVersion !== null && !status.addonUpToDate;
       return {
-        tone: 'neutral',
+        tone: needsAddonAction ? 'info' : 'neutral',
         label: 'Server update needed',
-        shortLabel: 'Addon sync waiting',
+        shortLabel: needsAddonAction
+          ? status.installedVersion
+            ? `Update addon v${status.bundledVersion}`
+            : `Install addon v${status.bundledVersion}`
+          : 'Addon sync waiting',
         detail:
-          'The guild server does not have addon sync enabled yet. Ask the owner to update the server.',
+          'The guild server does not have addon sync enabled yet. You can still install or update the bundled Room Forty addons locally.',
         planPillLabel: 'Copy NSRT (server update needed)',
         planPillTone: 'neutral',
-        showInSidebar: false,
+        showInSidebar: needsAddonAction && Boolean(status.wowRetailPath),
       };
+    }
 
-    case 'disabled':
+    case 'disabled': {
+      const updateWaiting =
+        status.bundledVersion !== null &&
+        status.installedVersion !== null &&
+        !status.addonUpToDate;
       return {
-        tone: 'neutral',
+        tone: updateWaiting ? 'info' : 'neutral',
         label: 'Auto-sync off',
-        shortLabel: 'Addon sync off',
-        detail:
-          'Turn on Auto-sync in Settings → Game to keep RoomForty_Data up to date automatically.',
+        shortLabel: updateWaiting
+          ? `Update addon v${status.bundledVersion}`
+          : 'Addon sync off',
+        detail: updateWaiting
+          ? `Room Forty v${status.bundledVersion} is bundled and ready to install in Settings → Game.`
+          : 'Turn on Auto-sync in Settings → Game to keep RoomForty_Data up to date automatically.',
         planPillLabel: 'Addon sync off',
         planPillTone: 'neutral',
-        showInSidebar: false,
+        showInSidebar: updateWaiting && Boolean(status.wowRetailPath),
       };
+    }
 
-    case 'signedOut':
+    case 'signedOut': {
+      const updateWaiting =
+        status.bundledVersion !== null &&
+        status.installedVersion !== null &&
+        !status.addonUpToDate;
       return {
-        tone: 'neutral',
+        tone: updateWaiting ? 'info' : 'neutral',
         label: 'Signed out',
-        shortLabel: 'Addon signed out',
-        detail: 'Sign in with Discord to sync raid plans and data to WoW.',
+        shortLabel: updateWaiting
+          ? `Update addon v${status.bundledVersion}`
+          : 'Addon signed out',
+        detail: updateWaiting
+          ? `Room Forty v${status.bundledVersion} is ready to install in Settings → Game. Sign in with Discord to sync raid plans.`
+          : 'Sign in with Discord to sync raid plans and data to WoW.',
         planPillLabel: 'Sign in to sync',
         planPillTone: 'neutral',
-        showInSidebar: false,
+        showInSidebar: updateWaiting && Boolean(status.wowRetailPath),
       };
+    }
 
     case 'error': {
       const msg = friendlyError(status.error || 'Sync failed');
@@ -208,4 +232,89 @@ export const describeAddonSync = (
         showInSidebar: false,
       };
   }
+};
+
+export type ManagedAddonBadge = {
+  tone: StatusPillTone;
+  label: string;
+};
+
+/** Map one `ManagedAddonInfo` row to a calm Atmospheric Glass StatusPill. */
+export const describeManagedAddon = (
+  addon: AddonSyncStatus['addons'][number],
+): ManagedAddonBadge => {
+  if (addon.kind === 'data') {
+    return addon.state === 'installed'
+      ? { tone: 'success', label: 'Synced' }
+      : { tone: 'neutral', label: 'Not synced' };
+  }
+  switch (addon.state) {
+    case 'installed':
+      return { tone: 'success', label: 'Up to date' };
+    case 'updateAvailable':
+      return {
+        tone: 'info',
+        label: addon.bundledVersion
+          ? `Update v${addon.bundledVersion}`
+          : 'Update available',
+      };
+    case 'modified':
+      return {
+        tone: 'warning',
+        label:
+          addon.driftedFiles > 0
+            ? `Modified (${addon.driftedFiles})`
+            : 'Needs repair',
+      };
+    default:
+      return { tone: 'neutral', label: 'Not installed' };
+  }
+};
+
+export type AddonInstallSummary = {
+  hasBundled: boolean;
+  anyInstalled: boolean;
+  needsInstall: boolean;
+  needsUpdate: boolean;
+  needsRepair: boolean;
+  actionRequired: boolean;
+  primaryLabel: string;
+};
+
+/** Compute primary Addon Manager button state from `AddonSyncStatus`. */
+export const getAddonInstallSummary = (
+  status: AddonSyncStatus | null,
+): AddonInstallSummary => {
+  const addons = status?.addons ?? [];
+  const bundledRows = addons.filter((a) => a.kind === 'bundled');
+  const hasBundled = bundledRows.length > 0 || Boolean(status?.bundledVersion);
+  const anyInstalled =
+    addons.some((a) => a.state !== 'notInstalled') ||
+    Boolean(status?.installedVersion) ||
+    Boolean(status?.bundleHash);
+  const needsUpdate = bundledRows.some((a) => a.state === 'updateAvailable');
+  const needsRepair = bundledRows.some((a) => a.state === 'modified');
+  const needsInstall =
+    hasBundled &&
+    !needsUpdate &&
+    !needsRepair &&
+    (bundledRows.length > 0
+      ? bundledRows.some((a) => a.state === 'notInstalled')
+      : !status?.installedVersion);
+
+  const ver = status?.bundledVersion ? ` v${status.bundledVersion}` : '';
+  let primaryLabel = 'Reinstall addons';
+  if (needsUpdate) primaryLabel = `Update to${ver}`;
+  else if (needsRepair) primaryLabel = 'Repair addons';
+  else if (needsInstall) primaryLabel = `Install addons${ver}`;
+
+  return {
+    hasBundled,
+    anyInstalled,
+    needsInstall,
+    needsUpdate,
+    needsRepair,
+    actionRequired: needsInstall || needsUpdate || needsRepair,
+    primaryLabel,
+  };
 };

@@ -1,10 +1,18 @@
 /**
- * [RoomFortyRecorder] Wave 6: Settings > Game > WoW Addon Sync section.
- * Controls auto-syncing the RoomForty addon bundle and RoomForty_Data/Data.lua,
- * optional manual `_retail_` path override, and manual sync / folder actions.
+ * [RoomFortyRecorder] Wave 6: Settings > Game > WoW Addon Manager & Sync section.
+ * Provides one-click Install / Update / Repair / Uninstall for bundled Room Forty
+ * WoW addons, per-addon integrity status, automatic `RoomForty_Data/Data.lua`
+ * sync controls, and optional manual `_retail_` folder override.
  */
 import React from 'react';
-import { FolderOpen, RefreshCw, X } from 'lucide-react';
+import {
+  Download,
+  FolderOpen,
+  RefreshCw,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { ConfigurationSchema } from 'config/configSchema';
 import { Button } from './components/Button/Button';
 import { Input } from './components/Input/Input';
@@ -22,7 +30,12 @@ import { toast } from './components/Toast/useToast';
 import { timeOfDay } from './clock';
 import { friendlyError } from './friendlyError';
 import { pathSelect } from './rendererutils';
-import { describeAddonSync, wowPathSourceLabel } from './addon/addonStatus';
+import {
+  describeAddonSync,
+  describeManagedAddon,
+  getAddonInstallSummary,
+  wowPathSourceLabel,
+} from './addon/addonStatus';
 import { useAddonSync } from './addon/useAddonSync';
 
 type Props = {
@@ -32,17 +45,29 @@ type Props = {
 
 const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
   const sid = useScopedIds();
-  const { status, syncNow, setAutoSync, setWowRetailPath, openAddonsDir } =
-    useAddonSync();
-  const [busy, setBusy] = React.useState(false);
+  const {
+    status,
+    syncNow,
+    installAddons,
+    uninstallAddons,
+    setAutoSync,
+    setWowRetailPath,
+    openAddonsDir,
+  } = useAddonSync();
+  const [busyOp, setBusyOp] = React.useState<
+    null | 'sync' | 'install' | 'uninstall'
+  >(null);
+  const [confirmUninstall, setConfirmUninstall] = React.useState(false);
 
   const info = describeAddonSync(status);
+  const installSummary = getAddonInstallSummary(status);
   const autoSync = status ? status.autoSync : Boolean(config.addonAutoSync);
   const override = status
     ? status.wowRetailPathOverride
     : String(config.wowRetailPath ?? '');
   const resolvedPath = status?.wowRetailPath ?? '';
-  const syncing = busy || status?.state === 'syncing';
+  const busy = busyOp !== null || status?.state === 'syncing';
+  const managedAddons = status?.addons ?? [];
 
   const handleToggleAutoSync = async (checked: boolean) => {
     setConfig((prev) => ({ ...prev, addonAutoSync: checked }));
@@ -75,8 +100,59 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
     await setWowRetailPath('');
   };
 
+  const handleInstallOrRepair = async (repair: boolean) => {
+    setConfirmUninstall(false);
+    setBusyOp('install');
+    try {
+      const res = await installAddons(repair);
+      if (!res.ok) {
+        toast({
+          title: repair ? 'Addon repair failed' : 'Addon install failed',
+          description: friendlyError(res.error),
+          variant: 'destructive',
+        });
+      } else {
+        const ver = res.data.installedVersion
+          ? ` v${res.data.installedVersion}`
+          : '';
+        toast({
+          title: repair
+            ? `Repaired Room Forty addons${ver}`
+            : `Installed Room Forty addons${ver}`,
+          description: 'Run /reload in WoW if the game is already open.',
+        });
+      }
+    } finally {
+      setBusyOp(null);
+    }
+  };
+
+  const handleUninstall = async () => {
+    setBusyOp('uninstall');
+    try {
+      const res = await uninstallAddons();
+      if (!res.ok) {
+        toast({
+          title: "Couldn't remove addons",
+          description: friendlyError(res.error),
+          variant: 'destructive',
+        });
+      } else {
+        setConfig((prev) => ({ ...prev, addonAutoSync: false }));
+        setConfirmUninstall(false);
+        toast({
+          title: 'Room Forty addons removed',
+          description:
+            'Auto-sync was paused. Your SavedVariables settings were kept.',
+        });
+      }
+    } finally {
+      setBusyOp(null);
+    }
+  };
+
   const handleSyncNow = async () => {
-    setBusy(true);
+    setBusyOp('sync');
     try {
       const res = await syncNow(true);
       if (!res.ok) {
@@ -87,7 +163,7 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
         });
       }
     } finally {
-      setBusy(false);
+      setBusyOp(null);
     }
   };
 
@@ -103,7 +179,7 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
   };
 
   return (
-    <SettingsSection title="WoW Addon Sync">
+    <SettingsSection title="WoW Addon Manager & Sync">
       <SettingRow
         label="Status"
         labelId={sid('addon-status')}
@@ -111,18 +187,54 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
       >
         <div className="flex flex-wrap items-center gap-2">
           <StatusPill tone={info.tone} dot data-testid="addon-sync-pill">
-            {syncing ? <Spinner size={14} label="Syncing addon" /> : null}
+            {busy ? (
+              <Spinner
+                size={14}
+                label={
+                  busyOp === 'install'
+                    ? 'Installing addons'
+                    : busyOp === 'uninstall'
+                      ? 'Removing addons'
+                      : 'Syncing addon'
+                }
+              />
+            ) : null}
             {info.label}
           </StatusPill>
+          {installSummary.hasBundled && (
+            <Button
+              variant={installSummary.actionRequired ? 'default' : 'outline'}
+              size="xs"
+              className={
+                installSummary.actionRequired
+                  ? 'gap-1.5'
+                  : `${settingsButtonClass} gap-1.5`
+              }
+              disabled={busy || !resolvedPath}
+              data-testid="addon-install-btn"
+              onClick={() =>
+                handleInstallOrRepair(
+                  !installSummary.needsInstall && !installSummary.needsUpdate,
+                )
+              }
+            >
+              {installSummary.needsRepair || !installSummary.actionRequired ? (
+                <Wrench size={13} aria-hidden="true" />
+              ) : (
+                <Download size={13} aria-hidden="true" />
+              )}
+              {installSummary.primaryLabel}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="xs"
             className={settingsButtonClass}
-            disabled={syncing || !resolvedPath}
+            disabled={busy || !resolvedPath}
             onClick={handleSyncNow}
           >
             <RefreshCw size={13} className="mr-1.5" aria-hidden="true" />
-            Sync now
+            Sync raid data
           </Button>
           {resolvedPath && (
             <Button
@@ -138,10 +250,109 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
         </div>
       </SettingRow>
 
+      {managedAddons.length > 0 && (
+        <SettingRow
+          label="Toolkit addons"
+          labelId={sid('addon-manager-list')}
+          help="Bundled addons update automatically with the Toolkit or on demand above. Run /reload in WoW after installing or updating."
+          stacked
+        >
+          <div className="w-full rounded-lg border border-panel-line bg-panel-deep divide-y divide-panel-line">
+            {managedAddons.map((addon) => {
+              const badge = describeManagedAddon(addon);
+              const verLabel =
+                addon.state === 'updateAvailable' &&
+                addon.installedVersion &&
+                addon.bundledVersion
+                  ? `v${addon.installedVersion} → v${addon.bundledVersion}`
+                  : addon.installedVersion
+                    ? `v${addon.installedVersion}`
+                    : addon.bundledVersion
+                      ? `v${addon.bundledVersion}`
+                      : '—';
+
+              return (
+                <div
+                  key={addon.id}
+                  data-testid={`managed-addon-${addon.id}`}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="text-sm font-medium text-foreground-lighter">
+                        {addon.title}
+                      </span>
+                      <span className="font-mono text-[11px] text-foreground">
+                        {addon.id}
+                      </span>
+                    </div>
+                    {addon.description && (
+                      <p className="mt-0.5 text-xs text-foreground">
+                        {addon.description}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <span className="text-xs text-foreground num">
+                      {verLabel}
+                    </span>
+                    <StatusPill tone={badge.tone} dot>
+                      {badge.label}
+                    </StatusPill>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {installSummary.anyInstalled && resolvedPath && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-foreground">
+                Removing addons deletes only RoomForty folders and keeps your
+                SavedVariables settings.
+              </span>
+              {confirmUninstall ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="destructive"
+                    size="xs"
+                    disabled={busy}
+                    data-testid="addon-confirm-uninstall-btn"
+                    onClick={handleUninstall}
+                  >
+                    Confirm remove
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={busy}
+                    onClick={() => setConfirmUninstall(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={busy}
+                  data-testid="addon-uninstall-btn"
+                  className="gap-1.5 text-foreground hover:text-error-text"
+                  onClick={() => setConfirmUninstall(true)}
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                  Uninstall addons
+                </Button>
+              )}
+            </div>
+          )}
+        </SettingRow>
+      )}
+
       <SettingRow
         label="Auto-sync addon & raid data"
         labelId={sid('addon-auto')}
-        help="Automatically refresh RoomForty_Data/Data.lua when plans, roster, or loot change."
+        help="Automatically install bundled updates and refresh RoomForty_Data/Data.lua when plans, roster, or loot change."
       >
         <Switch
           checked={autoSync}
@@ -217,12 +428,12 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
         >
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-foreground num">
             <span>
-              Addon:{' '}
+              Bundle:{' '}
               <strong className="font-medium text-foreground-lighter">
                 {status.installedVersion
                   ? `v${status.installedVersion}`
                   : status.bundledVersion
-                    ? `Pending v${status.bundledVersion}`
+                    ? `Available v${status.bundledVersion}`
                     : 'Data bridge ready'}
               </strong>
             </span>

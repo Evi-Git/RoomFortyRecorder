@@ -77,18 +77,29 @@ test("AddonKey strips spaces, apostrophes, and hyphens and preserves accented ca
   assertEqual(RF.AddonKey("\195\133lexa", "Area 52"), "\195\133lexa-area52")
 end)
 
-test("C1: dofile(fixture_data.lua) populates _G.RoomForty_Data and compiles accented raider CDs", function()
+test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, validates, and compiles accented raider CDs", function()
   _G.RoomForty_Data = nil
   dofile("tools/addon/fixture_data.lua")
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "abcdef0123456789")
+  assertEqual(summary.bundleHash, "73dffe18d04d003675f23cf3e6d2acf4")
 
-  local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {})
+  local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
   assertTrue(plan ~= nil and timeline ~= nil)
+  assertEqual(plan.planRev, 1797422400000001)
   assertEqual(Reminders.PlanMerge.LookupById(timeline.abilities, 444001).name, "Void Eruption")
+
+  -- F2: Real server plan passes LivePush payload validation and %.17g planRev round-trips through Comms codec.
+  _G.GetServerTime = function() return 1797422400 end
+  local okValid, validErr = Reminders.PlanMerge.ValidatePlanPayload(plan)
+  _G.GetServerTime = nil
+  assertTrue(okValid, "generated plan must validate: " .. tostring(validErr))
+  local encoded = RF.Comms.EncodePayload({ encounterId = plan.encounterId, planRev = plan.planRev })
+  local decoded = RF.Comms.DecodePayload(encoded)
+  assertTrue(decoded ~= nil)
+  assertEqual(decoded.planRev, plan.planRev)
 
   -- C7 + C16: Accented player matches their own CD, and omitted `timer` defaults to "phase" on multi-phase timeline.
   local alexa = {
@@ -884,6 +895,100 @@ test("C17: LivePush.OnReadyCheck gates auto-push on raid instance and matching d
   _G.IsInInstance = nil
   _G.GetInstanceInfo = nil
   _G.RoomForty_Data = nil
+end)
+
+-- ---- 11. Follow-up regressions (F1, F5, F6, Comms secret sender) -----------
+
+test("F1: Loaded but silent boss mod still allows static timeline phase fallback until boss mod reports", function()
+  RF.EncounterBus.ResetForTests()
+  local bwCbs = {}
+  _G.BigWigsLoader = {
+    RegisterMessage = function(_, name, fn) bwCbs[name] = fn end,
+  }
+  RF.EncounterBus.HookBossMods()
+  assertTrue(RF.EncounterBus.HasBossMod())
+
+  -- Boss mod is loaded, but silent (e.g. outdated module for new boss).
+  RF.EncounterBus.StartEncounter(3420, "NewBoss", 16, 20, 100)
+  local phases = { { n = 1, t = 0 }, { n = 2, t = 120 } }
+  RF.EncounterBus.CheckTimelinePhases(phases, 230)
+  assertEqual(RF.EncounterBus.GetState().phase, 2)
+  assertEqual(RF.EncounterBus.GetState().phaseSource, "timeline")
+  assertEqual(RF.EncounterBus.GetState().phaseStartedAt, 230)
+
+  -- If BigWigs later reports stage 2 at t=245, it overrides timeline phaseStartedAt and owns future stages.
+  bwCbs["BigWigs_SetStage"]("BigWigs_SetStage", {}, 2)
+  assertEqual(RF.EncounterBus.GetState().phase, 2)
+  assertEqual(RF.EncounterBus.GetState().phaseSource, "bigwigs")
+
+  -- Once BigWigs has reported, timeline fallback stays off for stage 3.
+  local phases3 = { { n = 1, t = 0 }, { n = 2, t = 120 }, { n = 3, t = 200 } }
+  RF.EncounterBus.CheckTimelinePhases(phases3, 400)
+  assertEqual(RF.EncounterBus.GetState().phase, 2)
+
+  _G.BigWigsLoader = nil
+end)
+
+test("F5: Audio ignores foreign TTS FINISHED before our STARTED while watchdog nil still recovers", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ResetForTests()
+
+  local calls = {}
+  _G.C_VoiceChat = {
+    SpeakText = function(_, text) calls[#calls + 1] = text end,
+  }
+
+  RF.Audio.Speak("Ours", { module = "Reminders" })
+  RF.Audio.Speak("Next", { module = "Reminders" })
+  assertEqual(#calls, 1)
+
+  -- Foreign addon's FINISHED (id 999) arrives before our STARTED: must NOT prematurely advance queue!
+  RF.Audio.OnTTSFinished(999)
+  assertEqual(#calls, 1)
+  assertEqual(RF.Audio.GetTTSState().active, "Ours")
+
+  -- Watchdog timeout (nil utteranceId) still recovers and advances queue cleanly.
+  RF.Audio.OnTTSFinished(nil)
+  assertEqual(#calls, 2)
+  assertEqual(calls[2], "Next")
+
+  RF.Audio.OnTTSFinished(nil)
+  _G.C_VoiceChat = nil
+end)
+
+test("F6: RecoverEncounterOnLogin without saved encounter clears stale encounter fields", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.EncounterBus.ResetForTests()
+  RF.EncounterBus.StartEncounter(3420, "StaleBoss", 16, 20, 50)
+  RF.EncounterBus.SetPhase(2, "manual", 90)
+  -- Wipe persisted record to simulate unpersisted mid-pull /reload
+  _G.RoomFortyDB.activeEncounter = nil
+  _G.IsEncounterInProgress = function() return true end
+
+  local recovered = RF.EncounterBus.RecoverEncounterOnLogin(200)
+  assertFalse(recovered)
+  local st = RF.EncounterBus.GetState()
+  assertTrue(st.inEncounter)
+  assertEqual(st.encounterId, nil)
+  assertEqual(st.encounterName, nil)
+  assertEqual(st.phase, 1)
+  assertEqual(st.startedAt, 200)
+  assertEqual(st.phaseSource, "pull")
+
+  _G.IsEncounterInProgress = nil
+end)
+
+test("Comms.IsAuthorizedOfficerSender checks secret before string comparison (Nit)", function()
+  local secretSender = setmetatable({}, {
+    __eq = function() error("secret value comparison forbidden") end,
+  })
+  _G.issecretvalue = function(v) return v == secretSender end
+  local ok, allowed = pcall(RF.Comms.IsAuthorizedOfficerSender, secretSender)
+  assertTrue(ok, "must not error when sender is secret")
+  assertFalse(allowed)
+  _G.issecretvalue = nil
 end)
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
