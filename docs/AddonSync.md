@@ -1,0 +1,116 @@
+# Addon sync (wave 6)
+
+How the guild server feeds the in-game `RoomForty` addon suite. The Toolkit
+(PR 2, `src/main/wowAddonSync.ts`) reads one bundle, writes it to
+`<WoW>/_retail_/Interface/AddOns/RoomForty_Data/Data.lua`, and reads the
+addon's loot awards back from SavedVariables. Server: `guild-cloud-server/addon-sync.mjs`.
+
+## `GET /api/guild/:guild/addon/bundle` (member)
+
+Built per caller. Each part needs the capability that guards the same data
+elsewhere; a part the caller can't see is empty (`[]`, `{}`) or `null`.
+
+```text
+{ schemaVersion: 1, bundleHash, generatedAt, week,
+  plans: Plan[],                           // planView
+  bossTimelines: { "<encounterId>-<difficultyId>": Timeline },   // planView
+  roster: { players, chars, byCharacterKey } | null,             // rosterView
+  loot: { scope, season, items, chars } | null,                  // lootView
+  timerOverrides: {} }                     // reserved for RoomForty_Timers (PR 6)
+```
+
+- **Caching:** `ETag: "<bundleHash>"`, `Cache-Control: private, no-cache`.
+  `If-None-Match` with the current hash answers `304` and no body. The hash
+  covers everything except `bundleHash` and `generatedAt`, so it changes only
+  when the caller's data changes. Different callers can get different hashes.
+- **`week`:** the raid week (`yyyy-mm-dd`, the US reset Tuesday) the bundle
+  was built in.
+
+### `plans`
+
+The plans of this raid week and the next, sorted by plan id:
+`{ planId, encounterId, difficultyId, week, planRev, version, updatedAt,
+timelinePullId|null, rows, cds, notes, abilities }`. `rows`, `cds`, `notes`
+and `abilities` are the plan document's sections ([CooldownPlans.md](CooldownPlans.md));
+each row also carries `key` (below). A cooldown whose row is missing is left out.
+
+**`planRev`** = `updatedAt (ms) * 1000 + version % 1000`: a later edit always
+compares higher, and it stays an exact Lua number. The addon keeps the higher
+of `Data.lua`'s `planRev` and an officer's live push (`RoomFortyDB.livePush`),
+so neither a stale `Data.lua` nor an older broadcast wins. An officer's
+in-game push stamps its own `planRev` the same way from `GetServerTime()`.
+
+### `bossTimelines`
+
+One per boss and difficulty that has a plan: the pull the current week's plan
+picked (`timeline.pullId`), else the newest kill with a saved timeline. The
+bundle never builds a timeline (that is the Cooldown plans page's job).
+`{ encounterId, difficultyId, pullId, duration, phases: [{ n, t, label }],
+abilities: { <spellId>: { name, npcId, count, kind? } }, casts: [[t, spellId, 1?]],
+truncated }`. A cast's third value `1` means only its cast start was seen.
+Abilities the plan hides are left out with their casts; `kind` comes from the
+plan. At most 2000 casts (`truncated: true` past that).
+
+### `roster`
+
+`players: { <pid>: { name, role } }` (no Discord ids or notes),
+`chars: { <cid>: { player, name, realm, key, class, spec, status } }`,
+`byCharacterKey: { <key>: <pid> }` so a reminder or a loot row matches
+whichever alt someone is on.
+
+**`key`** (rows, chars, loot chars): `lower(name) .. '-' .. realm`, the realm
+lower-cased with spaces, apostrophes and hyphens removed, which is what the
+addon builds from `UnitName` + `GetNormalizedRealmName()`:
+`strlower(name) .. "-" .. (strlower(GetNormalizedRealmName()):gsub("[%s'%-]", ""))`.
+(Stricter than the server's `characterKey`, which keeps hyphens.)
+
+### `loot` (server-side privacy)
+
+The Wave 5 boundary, enforced here and not by the Toolkit or the addon:
+
+- **lootEdit:** `scope: 'guild'`, every roster character.
+- **lootView:** `scope: 'self'`, only the characters on the caller's own
+  roster card. A teammate's sims, wishlist or ledger rows never reach a
+  raider's `Data.lua`. No card: `chars: {}`.
+
+`season: { id, label } | null`;
+`items: { <itemId>: { name, slot, encounterId|null, token? } }` (the season's
+loot table, the same for everyone with lootView). `token: true` marks tier and
+context tokens, which the game reports as Miscellaneous/Junk (15/0) or
+Reagent/Context Token (5/2) (probe `12.1.7`): match tokens by item id, never
+by item type.
+`chars: { <cid>: { player, name, realm, key, spec, wishlist: { <itemId>: { rank,
+note?, spec? } }, got: [itemId], sims: { <specId>: { <raid-myth|raid-heroic>:
+{ <st|2t|aoe>: { <itemId>: [gain, pct] } } }, ledger: { count, byKind } } }`.
+Ledger counts are the current season's rows (all kinds).
+
+## Live hint: `addonBundle`
+
+On the event stream (`/api/guild/:guild/events`), `event: addonBundle`,
+`data: { reason, reasons }` with reasons from `plan`, `roster`, `loot`. No
+ids or data: the Toolkit refetches the bundle (an unchanged hash costs a 304).
+Coalesced on the server for 1 s; the Toolkit should still debounce.
+
+| Change | Who is told |
+| --- | --- |
+| Any cooldown plan, the roster team, Loot settings | everyone connected |
+| A wishlist | its owner and connected lootEdit |
+| Sims or ledger rows | the same people `lootSims` / `lootLedger` go to (owners and lootEdit) |
+
+## Loot awards back to the ledger
+
+`POST /api/guild/:guild/loot/ledger/import` (and `/preview`), **lootEdit only**
+(the master looter's or an officer's Toolkit; a raider's Toolkit doesn't send):
+
+```text
+{ source: 'toolkit', awards: [{ rfAwardId, at, player, itemId, itemName?, ilvl?,
+  encounterId?, difficultyId?, bossName?, instance?, response, responseId?, note? }] }
+```
+
+- `rfAwardId`: `^[A-Za-z0-9_-]{8,61}$`, unique per award and stable across
+  syncs (the addon makes it once, at award time). Row id `rf-<rfAwardId>`.
+- `at`: epoch ms. `player`: `Name-Realm`. `difficultyId`: 14–17 or dropped.
+- `kind` from `response` / `responseId` through Loot settings, as for RCLC.
+- Same answer as an RCLC import: `{ imported, duplicates, total, warnings }`.
+  Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
+- At most 2000 awards per call.

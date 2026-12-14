@@ -263,6 +263,7 @@ const APP_CALLS = [
   ['POST', `${G}/loot/ledger/entry`],
   ['DELETE', `${G}/loot/ledger/entry/1790729264-22`],
   ['GET', `${G}/loot/overview`],
+  ['GET', `${G}/addon/bundle`],
   // src/main/PullBackfill.ts, PullDesk.ts (uploads)
   ['POST', `${PD}/backfill/check`],
   ['PUT', `${PD}/pulls/p1/log`],

@@ -428,6 +428,34 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
     });
   };
 
+  /**
+   * A saved timeline for the addon bundle (addon-sync.mjs), never building
+   * one: `pullId` when it is a saved pull of this boss and difficulty, else
+   * the newest kill with a saved timeline. `{ pullId, timeline }` (public
+   * shape) or null.
+   */
+  const savedFor = async (encounterId, difficultyId, pullId = null) => {
+    const desk = pullDesk?.();
+    if (!desk?.pullsFor) return null;
+    const have = await saved();
+    const pulls = desk
+      .pullsFor(encounterId, difficultyId)
+      .filter((p) => !p.reset && PULL_ID.test(p.id || '') && have.has(p.id))
+      .sort((a, b) => b.startedAt - a.startedAt);
+    const picked = [];
+    if (typeof pullId === 'string') {
+      const chosen = pulls.find((p) => p.id === pullId);
+      if (chosen) picked.push(chosen);
+    }
+    picked.push(...pulls.filter((p) => isKill(p) && p.id !== pullId));
+    for (const pull of picked.slice(0, 3)) {
+      // eslint-disable-next-line no-await-in-loop -- usually the first one answers
+      const timeline = await readSaved(pull.id);
+      if (timeline) return { pullId: pull.id, timeline: publicOf(timeline) };
+    }
+    return null;
+  };
+
   const close = () => {
     clearTimeout(backfillTimer);
     queue.length = 0;
@@ -435,6 +463,7 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
 
   return {
     handle,
+    savedFor,
     onFullLog,
     backfill,
     close,

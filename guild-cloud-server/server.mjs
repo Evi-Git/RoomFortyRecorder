@@ -33,6 +33,7 @@ import { registerCalendarTypes } from './calendar.mjs';
 import { createAttendance } from './attendance.mjs';
 import { registerLootTypes, createLoot } from './loot.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
+import { createAddonSync } from './addon-sync.mjs';
 import {
   logUnhandledRejections,
   secretProblem,
@@ -1599,6 +1600,16 @@ const loot = createLoot({
   canUser: (discordId, key) => permissions.canUser(discordId, key),
   pullDesk: () => pullDesk,
   members,
+  onNotify: (event, recipients) => addonSync.onLootNotify(event, recipients),
+});
+// The in-game addon's data (addon-sync.mjs): one bundle per caller and the
+// `addonBundle` hint that tells Toolkits to rewrite RoomForty_Data/Data.lua.
+const addonSync = createAddonSync({
+  collab,
+  loot,
+  bossTimelines,
+  hub,
+  canUser: (discordId, key) => permissions.canUser(discordId, key),
 });
 
 // A public /link/<id> page for a video (Discord embeds it as a player).
@@ -1980,6 +1991,15 @@ const handleApi = async (req, res, url, parts) => {
       json,
       fail,
       url,
+      person: personOf(req),
+      can: (key) => permissions.can(req, key),
+    });
+  }
+
+  if (parts[3] === 'addon') {
+    return addonSync.handle(req, res, parts.slice(4), {
+      json,
+      fail,
       person: personOf(req),
       can: (key) => permissions.can(req, key),
     });
