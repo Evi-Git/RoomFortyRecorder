@@ -1433,6 +1433,77 @@ test("Q2: A pasted note adds to the guild plan instead of replacing it, and neve
   _G.RoomForty_Data = nil
 end)
 
+test("N1: A paste on a multi-phase boss drops phase 1 repeats, and still tells phases apart", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local timeline = { phases = { { n = 1, t = 0 }, { n = 2, t = 120 } } }
+  local plan = guildPlan(5000)
+  plan.cds.c1.timer = nil -- what the server sends: phase 1, timer "phase"
+  plan.cds.c2 = { row = "r1", spellId = 31821, t = 150, ph = 2, pt = 30, note = "Aura Mastery" }
+  Reminders.LivePush.ApplyPastedNote(table.concat({
+    "EncounterID:3420;Difficulty:Mythic;Name:Boss;",
+    "time:20;ph:1;tag:Aegispal;spellid:31821;", -- c1
+    "time:30;ph:2;tag:Aegispal;spellid:31821;", -- c2
+    "time:30;ph:1;tag:Aegispal;spellid:31821;text:New;", -- c2's time, but in phase 1
+  }, "\n"), false)
+  local mine = Reminders.PlanMerge.CompilePlan(plan, timeline, TESTER, {})
+  assertEqual(#mine, 3)
+  assertEqual(mine[1].id, "cd:c1")
+  assertEqual(mine[1].timer, "phase")
+  assertEqual(mine[2].text, "New")
+  assertEqual(mine[3].id, "cd:c2")
+end)
+
+test("N3: A pasted line is only a repeat for the same teammate, however the note names them", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local plan = guildPlan(5000)
+  plan.rows.r2 = { name = "Bubbles", realm = "Area 52", key = "bubbles-area52", class = "PALADIN" }
+  plan.cds = { b = { row = "r2", spellId = 31821, t = 30, timer = "pull", note = "Aura Mastery" } }
+  plan.notes = {
+    n1 = { who = "g2", t = 60, timer = "pull", text = "Soak" },
+    n2 = { who = "class:PRIEST", t = 70, timer = "pull", text = "Fade" },
+    n3 = { who = "row:r2", t = 80, timer = "pull", text = "Bait" },
+    n4 = { who = "dps", t = 90, timer = "pull", text = "Burn" },
+  }
+  local function allWith(...)
+    Reminders.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\n" .. table.concat({ ... }, "\n"), false)
+    local _, all = Reminders.PlanMerge.CompilePlan(plan, nil, TESTER, {})
+    return #all
+  end
+  assertEqual(allWith("time:30;tag:bubbles;spellid:31821;"), 5, "same raider, no realm")
+  assertEqual(allWith("time:30;tag:Bubbles-Area52;spellid:31821;"), 5, "same raider, with realm")
+  assertEqual(allWith("time:31;tag:Otherpal;spellid:31821;"), 6, "another raider's Aura Mastery")
+  assertEqual(allWith("time:30;tag:Bubbles-Illidan;spellid:31821;"), 6, "same name, another realm")
+  assertEqual(allWith("time:30;tag:Bubbles Otherpal;spellid:31821;"), 6, "a second raider was added")
+  -- The Toolkit's own export of those notes (`whoTag` in plans/export.ts).
+  assertEqual(allWith("time:60;tag:group2;text:Soak;", "time:70;tag:5;text:Fade;",
+    "time:80;tag:Bubbles;text:Bait;", "time:90;tag:damager;text:Burn;"), 5, "exported notes are repeats")
+end)
+
+test("N2: /rf break cancels on cancel/stop/off and never starts a break from a typo", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Comms.ResetForTests()
+  RF.EncounterBus.ResetForTests()
+  local realSend, sent = RF.Comms.Send, {}
+  RF.Comms.Send = function(kind, payload) sent[#sent + 1] = kind .. payload.sec end
+  for _, typo in ipairs({ "10m", "cancle", "-5", "nan", "inf", "0x5", "5 5", "0.5", "0.01", "61" }) do
+    assertFalse(RF.EncounterBus.RequestBreak(typo), typo)
+  end
+  assertEqual(#sent, 0, "nothing may be broadcast")
+  for _, word in ipairs({ "cancel", " STOP ", "off", "0" }) do
+    assertTrue(RF.EncounterBus.RequestBreak(word))
+    assertEqual(sent[#sent], "BREAK0", word)
+  end
+  assertTrue(RF.EncounterBus.RequestBreak(""))
+  assertEqual(sent[#sent], "BREAK300")
+  assertTrue(RF.EncounterBus.RequestBreak("7.5"))
+  assertEqual(sent[#sent], "BREAK450")
+  RF.Comms.Send = realSend
+  RF.EncounterBus.ResetForTests()
+end)
+
 test("Q2: Re-pasting replaces the last paste; clearing keeps the raider's own reminders", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
@@ -1628,6 +1699,8 @@ test("C27: A version reply without a reqId never replaces the one that matched o
   -- A 1.9.192 client that only ever answers without an id still counts.
   assertTrue(RF.ReadyCheck.HandleVersionResponse({ ver = "0.1.0" }, "Legacy-Area52"))
   assertTrue(RF.ReadyCheck.HandleVersionResponse({ ver = "0.1.1" }, "Legacy-Area52"))
+  assertFalse(RF.ReadyCheck.HandleVersionResponse({ ver = "0.1.1" }, " "), "N10: unreadable sender")
+  assertEqual(RF.ReadyCheck.GetVersionResponses()[""], nil)
 end)
 
 test("NSRT grammar: glowunit, colors and assign parse, compile, and reject junk from a push", function()
@@ -2318,6 +2391,127 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     _G.GetNumGroupMembers = function() return 1 end
   end)
 
+  test("N4: Finds VuhDo's own-player button in a raid and ElvUI's flat raid layout", function()
+    _G.UnitIsUnit = function(a, b) return a == b or (a == "raid1" and b == "player") end
+    local function button(name, unit, attr)
+      local f = CreateFrame("Button", name, UIParent)
+      f.unit = unit
+      function f:IsVisible() return self:IsShown() end
+      function f:GetAttribute(key) return key == "unit" and attr or nil end
+      return f
+    end
+    local vuhdo = button("Vd7H3", "", "player")
+    assertEqual(MRF.Glow.FindFrame("raid1"), vuhdo)
+    assertEqual(MRF.Glow.FindFrame("raid2"), nil)
+    local elv = button("ElvUF_Raid2Group1UnitButton27", "raid2")
+    assertEqual(MRF.Glow.FindFrame("raid2"), elv)
+    _G.Vd7H3, _G.ElvUF_Raid2Group1UnitButton27, _G.UnitIsUnit = nil, nil, nil
+  end)
+
+  test("N5/N6: Glow sits above its raid frame, waits a frame on roster changes, and survives secret names", function()
+    local realUnitName, realAfter, realCreate = _G.UnitName, _G.C_Timer.After, _G.CreateFrame
+    local size, names = 2, { raid1 = "Tester", raid2 = "Healera" }
+    _G.GetNumGroupMembers = function() return size end
+    _G.UnitName = function(u) return names[u], nil end
+    local made = {}
+    _G.CreateFrame = function(...)
+      local f = realCreate(...)
+      made[#made + 1] = f
+      return f
+    end
+    loadAddonFile("assets/addon/RoomForty/Glow.lua") -- fresh overlay pool and event frame
+    local Glow = MRF.Glow
+    local events = made[1]
+    local target = realCreate("Button", "CompactRaidFrame9", UIParent)
+    target.unit = "raid2"
+    function target:IsVisible() return self:IsShown() end
+
+    target:SetFrameStrata("HIGH")
+    target:SetFrameLevel(40)
+    assertEqual(Glow.Start("g", { "Healera" }), 1)
+    local overlay = made[2]
+    assertEqual(overlay:GetFrameStrata(), "HIGH")
+    assertTrue(overlay:GetFrameLevel() > 40)
+    target:SetFrameStrata("DIALOG")
+    Glow.Refresh()
+    assertEqual(overlay:GetFrameStrata(), "DIALOG")
+    target:SetFrameStrata("LOW")
+    Glow.Refresh()
+    assertEqual(overlay:GetFrameStrata(), "HIGH")
+
+    local queued = {}
+    _G.C_Timer.After = function(_, fn) queued[#queued + 1] = fn end
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    assertEqual(#queued, 1, "one lookup per burst")
+    target:Hide() -- the raid-frame addon reacts after us
+    assertTrue(overlay:IsShown())
+    queued[1]()
+    assertFalse(overlay:IsShown(), "looked up after the frames settled")
+    target:Show()
+
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    names = { raid1 = "SECRET", raid2 = "SECRET" }
+    assertEqual(Glow.FindUnit("Healera"), "raid2")
+    assertEqual(Glow.FindUnit("Healera-Area52"), "raid2")
+    assertEqual(Glow.FindUnit("Nobody"), nil)
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    assertEqual(Glow.FindUnit("Healera"), "raid2", "same size: the list still holds")
+    size = 1
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    size = 2
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    assertEqual(Glow.FindUnit("Healera"), nil, "someone left mid-fight: raidN may have shifted")
+
+    Glow.Stop("g")
+    _G.issecretvalue, _G.CompactRaidFrame9 = nil, nil
+    _G.UnitName, _G.C_Timer.After, _G.CreateFrame = realUnitName, realAfter, realCreate
+    _G.GetNumGroupMembers = function() return 1 end
+  end)
+
+  test("N5: Switching to a profile with Reminders off mid-pull clears glows, rows and the note", function()
+    MRem.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\ntime:20;tag:everyone;glowunit:Tester;text:PI;", false)
+    local id = _G.RoomFortyDB.personalReminders["3420-16"].custom[1].id
+    MRem.Engine.StartSession(3420, 16, 100)
+    MRem.Engine.Evaluate(115)
+    local row, noteFrame = MRem.Display.GetItemPool()[1], MRem.Display.GetNoteAnchor()
+    assertTrue(MRF.Glow.IsActive(id) and row:IsShown() and noteFrame:IsShown())
+    local before = MRF.Profile.GetActiveProfileName()
+    _G.RoomFortyDB.profiles.Off = { overrides = { ["modules.Reminders.enabled"] = false }, guildSnapshot = {}, anchors = {} }
+    MRF.Profile.SelectProfile("Off")
+    MRem.Engine.Evaluate(115.5)
+    assertFalse(MRF.Glow.IsActive(id))
+    assertFalse(row:IsShown())
+    assertFalse(noteFrame:IsShown())
+    MRF.Profile.SelectProfile(before)
+    MRem.Engine.Evaluate(116)
+    assertTrue(MRF.Glow.IsActive(id), "back with the module")
+    MRem.Engine.StopSession()
+    MRem.LivePush.ClearPastedNotes()
+    MRF.Profile.DeleteProfile("Off")
+  end)
+
+  test("N7: The assignments panel fits wrapped lines on first show and counts the lines left out", function()
+    MRF.ReadyCheck.ShowAssignments({ "x" })
+    local panel = _G.RoomFortyReadyCheckAssignments
+    MRF.ReadyCheck.HideAssignments()
+    local real = panel.body.GetStringHeight
+    panel.body.GetStringHeight = function() return panel:IsShown() and 200 or 0 end
+    MRF.ReadyCheck.ShowAssignments({ "a", "b", "c", "d", "e", "f", "g", "h" })
+    assertEqual(panel:GetHeight(), 236)
+    assertTrue(string.find(panel.body:GetText(), "+2 more not shown", 1, true) ~= nil)
+    panel.body.GetStringHeight = real
+    MRF.ReadyCheck.HideAssignments()
+  end)
+
+  test("N2: the /rf break command passes what was typed", function()
+    local real, got = MRF.EncounterBus.RequestBreak, nil
+    MRF.EncounterBus.RequestBreak = function(v) got = v end
+    _G.SlashCmdList.ROOMFORTY("break cancel")
+    assertEqual(got, "cancel")
+    MRF.EncounterBus.RequestBreak = real
+  end)
+
   test("assign lines show on the ready check, and the break bar shows, counts down and hides", function()
     MRem.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\nassign:Soak {rt1} first;tag:Tester;\nassign:Not you;tag:Somebodyelse;", false)
     MRF.FireCallback("READY_CHECK_STARTED")
@@ -2349,6 +2543,36 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.Break.Tick(clock)
     assertFalse(bar:IsShown())
     _G.GetTime = nil
+  end)
+
+  test("N8/N10: No spoken break end with the bar off, and the bar is styled before any break", function()
+    local realCreate, made = _G.CreateFrame, {}
+    _G.CreateFrame = function(...)
+      local f = realCreate(...)
+      made[#made + 1] = f
+      return f
+    end
+    loadAddonFile("assets/addon/RoomForty/Break.lua")
+    made[1]:Fire("OnEvent", "PLAYER_LOGIN")
+    _G.CreateFrame = realCreate
+    local bar = _G.RoomFortyBreakBar
+    assertFalse(bar:IsShown())
+    assertEqual(bar.label:GetText(), "Break")
+    assertTrue(bar.icon._texCoord ~= nil and bar.fill._barTex ~= nil)
+
+    local realCue, cues, clock = MRF.Audio.PlayCue, 0, 500
+    MRF.Audio.PlayCue = function() cues = cues + 1 end
+    _G.GetTime = function() return clock end
+    for _, on in ipairs({ true, false }) do
+      MRF.Profile.SetOverride("core.breakBar", on)
+      MRF.EncounterBus.StartBreak(60, "Officer-Area52")
+      clock = clock + 61
+      MRF.Break.Tick(clock)
+      assertEqual(cues, 1, "only the break with the bar on speaks")
+    end
+    MRF.Audio.PlayCue = realCue
+    _G.GetTime = nil
+    MRF.Profile.ResetActiveProfileOverrides()
   end)
 
   test("Q1: a server-outdated stub explains itself in the note and the sync pill", function()

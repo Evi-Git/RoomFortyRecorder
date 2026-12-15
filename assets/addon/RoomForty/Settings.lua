@@ -188,8 +188,8 @@ local function ensureContextCards(parent)
   liveCard.pushBtn:SetPoint("LEFT", liveCard.pasteBtn, "RIGHT", 8, 0)
 
   liveCard.clearBtn = RF.Widgets.CreateButton(liveCard, {
-    label = "Clear Live Push",
-    width = 122,
+    label = "Clear Push & Paste",
+    width = 136,
     height = 26,
     variant = "secondary",
     tooltipTitle = "Clear Live Push & Pasted Notes",
@@ -1176,7 +1176,7 @@ local function handleSlash(msg)
   elseif cmd == "pull" then
     if RF.EncounterBus then RF.EncounterBus.RequestPull(tonumber(rest) or 10) end
   elseif cmd == "break" then
-    if RF.EncounterBus then RF.EncounterBus.RequestBreak(tonumber(rest) or 5) end
+    if RF.EncounterBus then RF.EncounterBus.RequestBreak(rest) end
   elseif cmd == "mute" then
     local cur = RF.Profile.Get("audio.enabled")
     RF.Profile.SetOverride("audio.enabled", not cur)
@@ -1196,7 +1196,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf pull [s] · /rf break [m] (0 = cancel) · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf pull [s] · /rf break [m|cancel] · /rf mute")
   end
 end
 

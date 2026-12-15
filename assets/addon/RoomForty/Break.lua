@@ -138,7 +138,8 @@ end
 function Break.OnFinished()
   endAt = 0
   RF.Print("Break is over.")
-  if RF.Audio then
+  -- With our bar off, BigWigs or DBM already announces the end.
+  if RF.Audio and RF.Profile.Get("core.breakBar") ~= false then
     RF.Audio.PlayCue({ ttsText = "Break is over" })
   end
   Break.Refresh()
@@ -167,8 +168,8 @@ if RF.IsWoW then
   local driver = CreateFrame("Frame")
   driver:RegisterEvent("PLAYER_LOGIN")
   driver:SetScript("OnEvent", function()
-    -- Register the anchor at login so `/rf unlock` can place it before any break.
-    ensureBar()
+    -- Register and style the bar at login so `/rf unlock` can place it before any break.
+    Break.Refresh()
   end)
   local accum = 0
   driver:SetScript("OnUpdate", function(_, elapsed)

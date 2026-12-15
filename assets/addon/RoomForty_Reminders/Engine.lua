@@ -509,6 +509,12 @@ function Engine.Evaluate(now)
     return NOTHING, NOTHING
   end
   if not RF.IsModuleEnabled("Reminders") then
+    -- A profile switch turns the module off without `OnDisable`: leave nothing on screen.
+    stopGlows()
+    if Reminders.Display and Reminders.Display.ClearReminders then
+      Reminders.Display.ClearReminders()
+      Reminders.Display.RenderNote(runtime, t - runtime.startedAt, true)
+    end
     return NOTHING, NOTHING
   end
 

@@ -20,11 +20,14 @@ local FRAME_PATTERNS = {
   { "CellRaidFrameHeader%dUnitButton%d", 8, 5 }, -- Cell
   { "CellRaidFrameHeader0UnitButton%d", 40 }, -- Cell with combined groups
   { "CellPartyFrameHeaderUnitButton%d", 5 },
-  { "Vd%dH%d", 5, 40 }, -- VuhDo
+  { "Vd%dH%d", 10, 40 }, -- VuhDo
   { "Grid2LayoutHeader%dUnitButton%d", 8, 40 }, -- Grid2
   { "ElvUF_Raid1Group%dUnitButton%d", 8, 5 }, -- ElvUI
   { "ElvUF_Raid2Group%dUnitButton%d", 8, 5 },
   { "ElvUF_Raid3Group%dUnitButton%d", 8, 5 },
+  { "ElvUF_Raid1Group1UnitButton%d", 40 }, -- ElvUI sorted raid-wide: one group of 40
+  { "ElvUF_Raid2Group1UnitButton%d", 40 },
+  { "ElvUF_Raid3Group1UnitButton%d", 40 },
   { "ElvUF_PartyGroup%dUnitButton%d", 1, 5 },
   { "CompactRaidGroup%dMember%d", 8, 5 }, -- Blizzard
   { "CompactRaidFrame%d", 40 },
@@ -55,50 +58,101 @@ local function allFrameNames()
   return frameNames
 end
 
+-- ---- Raider name -> unit token -----------------------------------------------
+
+-- Last roster whose names were all readable. Only used where `UnitName` is secret.
+local roster = { members = {}, size = -1, raid = false }
+
+local function groupState()
+  local raid = type(IsInRaid) == "function" and IsInRaid() == true
+  local size = type(GetNumGroupMembers) == "function" and GetNumGroupMembers() or 0
+  return raid, size
+end
+
+local function groupUnits(raid, size)
+  local units = {}
+  if raid then
+    for i = 1, size do
+      units[i] = "raid" .. tostring(i)
+    end
+  else
+    units[1] = "player"
+    for i = 1, 4 do
+      units[#units + 1] = "party" .. tostring(i)
+    end
+  end
+  return units
+end
+
+-- `{ unit, short, full }`, or nil; the second result is true when the name is secret.
+local function readMember(unit)
+  local n, realm = UnitName(unit)
+  if RF.IsSecret(n) or RF.IsSecret(realm) then
+    return nil, true
+  end
+  if not n then
+    return nil, false
+  end
+  if (realm == nil or realm == "") and type(GetNormalizedRealmName) == "function" then
+    realm = GetNormalizedRealmName()
+  end
+  return { unit = unit, short = RF.AddonKey(n, ""), full = RF.AddonKey(n, realm) }, false
+end
+
+--- Remember who is which unit while names are readable. When they are not, the old
+--- list is kept only while the group size is the same: someone leaving or joining
+--- mid-fight shifts the `raidN` tokens, and no glow beats a glow on the wrong raider.
+function Glow.CacheRoster()
+  if type(UnitName) ~= "function" then
+    return
+  end
+  local raid, size = groupState()
+  local units = groupUnits(raid, size)
+  local members = {}
+  for i = 1, #units do
+    local member, secret = readMember(units[i])
+    if secret then
+      if raid ~= roster.raid or size ~= roster.size then
+        roster.members, roster.size = {}, -1
+      end
+      return
+    end
+    members[#members + 1] = member
+  end
+  roster.members, roster.size, roster.raid = members, size, raid
+end
+
 --- Group unit token for a raider name (`Name` or `Name-Realm`), or nil.
 function Glow.FindUnit(name)
   if type(name) ~= "string" or type(UnitName) ~= "function" then
     return nil
   end
   local wanted = RF.AddonKey(name)
-  local wantsRealm = string.find(name, "-", 1, true) ~= nil
   if wanted == "" then
     return nil
   end
-  local function matches(unit)
-    local n, realm = UnitName(unit)
-    if not n or RF.IsSecret(n) or RF.IsSecret(realm) then
-      return false
+  local field = string.find(name, "-", 1, true) and "full" or "short"
+  local raid, size = groupState()
+  local units = groupUnits(raid, size)
+  local anySecret = false
+  for i = 1, #units do
+    local member, secret = readMember(units[i])
+    anySecret = anySecret or secret
+    if member and member[field] == wanted then
+      return member.unit
     end
-    if not wantsRealm then
-      return RF.AddonKey(n, "") == wanted
-    end
-    if (realm == nil or realm == "") and type(GetNormalizedRealmName) == "function" then
-      realm = GetNormalizedRealmName()
-    end
-    return RF.AddonKey(n, realm) == wanted
   end
-  local inRaid = type(IsInRaid) == "function" and IsInRaid()
-  if inRaid then
-    for i = 1, GetNumGroupMembers() do
-      local unit = "raid" .. tostring(i)
-      if matches(unit) then
-        return unit
+  if anySecret and roster.raid == raid and roster.size == size then
+    for i = 1, #roster.members do
+      if roster.members[i][field] == wanted then
+        return roster.members[i].unit
       end
-    end
-    return nil
-  end
-  if matches("player") then
-    return "player"
-  end
-  for i = 1, 4 do
-    local unit = "party" .. tostring(i)
-    if matches(unit) then
-      return unit
     end
   end
   return nil
 end
+
+-- ---- Unit token -> raid frame ------------------------------------------------
 
 local function usable(frame)
   if type(frame) ~= "table" then
@@ -107,15 +161,16 @@ local function usable(frame)
   if type(frame.IsForbidden) == "function" and frame:IsForbidden() then
     return false
   end
-  local ok, shown = pcall(function()
-    return frame:IsVisible()
-  end)
+  local ok, shown = pcall(frame.IsVisible, frame)
   return ok and not RF.IsSecret(shown) and shown == true
 end
 
 local function frameUnit(frame)
   local unit = frame.unit
-  if unit == nil and type(frame.GetAttribute) == "function" then
+  if RF.IsSecret(unit) then
+    return nil
+  end
+  if (unit == nil or unit == "") and type(frame.GetAttribute) == "function" then
     local ok, attr = pcall(frame.GetAttribute, frame, "unit")
     unit = ok and attr or nil
   end
@@ -123,6 +178,14 @@ local function frameUnit(frame)
     return nil
   end
   return unit
+end
+
+local function isPlayerUnit(unit)
+  if type(UnitIsUnit) ~= "function" then
+    return unit == "player"
+  end
+  local ok, same = pcall(UnitIsUnit, unit, "player")
+  return ok and not RF.IsSecret(same) and same == true
 end
 
 --- The visible raid frame that shows `unit`, or nil.
@@ -137,10 +200,15 @@ function Glow.FindFrame(unit)
     end
   end
   local names = allFrameNames()
+  -- VuhDo shows you as "player", not "raidN", even in a raid.
+  local isPlayer = isPlayerUnit(unit)
   for i = 1, #names do
     local frame = _G[names[i]]
-    if frame and usable(frame) and frameUnit(frame) == unit then
-      return frame
+    if frame and usable(frame) then
+      local shown = frameUnit(frame)
+      if shown == unit or (isPlayer and shown == "player") then
+        return frame
+      end
     end
   end
   return nil
@@ -148,7 +216,6 @@ end
 
 local function newOverlay()
   local f = CreateFrame("Frame", nil, UIParent)
-  f:SetFrameStrata("HIGH")
   f.edges = {}
   for i = 1, 4 do
     f.edges[i] = f:CreateTexture(nil, "OVERLAY")
@@ -174,6 +241,26 @@ local function newOverlay()
     fade:SetDuration(0.45)
   end
   return f
+end
+
+local ABOVE_HIGH = { DIALOG = true, FULLSCREEN = true, FULLSCREEN_DIALOG = true, TOOLTIP = true }
+-- Clears the raid frame's own children (health bar, text, icons) on the same strata.
+local LEVELS_ABOVE = 100
+local MAX_LEVEL = 10000
+
+-- HIGH already covers raid frames on a lower strata; on HIGH or above, go by level.
+local function raiseAbove(f, target)
+  local strata, level = "HIGH", LEVELS_ABOVE
+  local okStrata, s = pcall(target.GetFrameStrata, target)
+  if okStrata and not RF.IsSecret(s) and (s == "HIGH" or ABOVE_HIGH[s]) then
+    strata = s
+    local okLevel, l = pcall(target.GetFrameLevel, target)
+    if okLevel and not RF.IsSecret(l) and type(l) == "number" then
+      level = math.min(MAX_LEVEL, l + LEVELS_ABOVE)
+    end
+  end
+  f:SetFrameStrata(strata)
+  f:SetFrameLevel(level)
 end
 
 local function releaseOverlays(entry)
@@ -202,6 +289,7 @@ local function attachOverlays(entry)
       local f = table.remove(free) or newOverlay()
       local ok = pcall(f.SetAllPoints, f, target)
       if ok then
+        raiseAbove(f, target)
         for e = 1, 4 do
           f.edges[e]:SetColorTexture(col[1], col[2], col[3], 1)
         end
@@ -252,10 +340,19 @@ end
 if RF.IsWoW then
   local events = CreateFrame("Frame")
   events:RegisterEvent("GROUP_ROSTER_UPDATE")
+  events:RegisterEvent("PLAYER_ENTERING_WORLD")
+  local pending = false
   events:SetScript("OnEvent", function()
-    if next(active) ~= nil then
-      Glow.Refresh()
+    Glow.CacheRoster()
+    if next(active) == nil or pending then
+      return
     end
+    -- Next frame: raid-frame addons rebind their buttons on this same event.
+    pending = true
+    C_Timer.After(0, function()
+      pending = false
+      Glow.Refresh()
+    end)
   end)
 end
 

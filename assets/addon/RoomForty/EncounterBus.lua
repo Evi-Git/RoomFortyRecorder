@@ -328,11 +328,28 @@ function Bus.HandleBossModMessage(message, channel, sender)
   return Bus.StartBreak(sec, sender)
 end
 
---- `/rf break [minutes]` (0 cancels). Returns true when the break was sent.
-function Bus.RequestBreak(minutes)
-  local sec = math.floor((tonumber(minutes) or 5) * 60)
-  if sec < 0 or sec > BREAK_MAX_SECONDS or (sec > 0 and sec < BREAK_MIN_SECONDS) then
-    RF.PrintError("Use /rf break <1-60 minutes>, or /rf break 0 to cancel.")
+local BREAK_CANCEL_WORDS = { cancel = true, stop = true, off = true }
+
+-- Minutes typed after `/rf break`: nothing = 5, a cancel word = 0, and nil for
+-- anything else, so a typo never starts a break for the whole raid.
+local function parseBreakMinutes(input)
+  local text = string.lower(RF.Trim(tostring(input or "")))
+  if text == "" then
+    return 5
+  end
+  if BREAK_CANCEL_WORDS[text] then
+    return 0
+  end
+  return string.match(text, "^%d+%.?%d*$") and tonumber(text) or nil
+end
+
+--- `/rf break [minutes]` (0, cancel, stop or off cancels). Returns true when the
+--- break was sent.
+function Bus.RequestBreak(input)
+  local minutes = parseBreakMinutes(input)
+  local sec = minutes and math.floor(minutes * 60)
+  if not sec or sec > BREAK_MAX_SECONDS or (minutes > 0 and sec < BREAK_MIN_SECONDS) then
+    RF.PrintError("Use /rf break <1-60 minutes>, or /rf break cancel.")
     return false
   end
   local inGroup = type(IsInGroup) == "function" and IsInGroup()

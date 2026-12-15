@@ -117,7 +117,7 @@ Profile.SCHEMA = {
 
   { key = "core.readyCheckBar", pillar = "Core", page = "Profiles & Ready Check", label = "Personal Ready Check Bar", kind = "toggle", desc = "Shows your Flask, Food, Raid Buffs, and Gateway Shard status during Ready Check." },
   { key = "core.readyCheckGatewayCheck", pillar = "Core", page = "Profiles & Ready Check", label = "Check Gateway Control Shard", kind = "toggle", desc = "Turn off if you bind Gateway Control Shard with BindPad or an external macro addon." },
-  { key = "core.breakBar", pillar = "Core", page = "Profiles & Ready Check", label = "Break Timer Bar", kind = "toggle", desc = "Shows a countdown bar for raid breaks, including breaks started from BigWigs or DBM. Turn off if your boss mod already shows one." },
+  { key = "core.breakBar", pillar = "Core", page = "Profiles & Ready Check", label = "Break Timer Bar", kind = "toggle", desc = "Shows a countdown bar for raid breaks, including breaks started from BigWigs or DBM, and says when the break is over. Turn off if your boss mod already does." },
   { key = "core.specProfileSync", pillar = "Core", page = "Profiles & Ready Check", label = "Auto-Switch Profile on Spec Change", kind = "toggle", desc = "Automatically switches to your bound profile whenever you change specialization." },
 
   { key = "modules.Reminders.enabled", pillar = "Reminders", page = "Combat Displays", label = "Enable Reminders Module", kind = "toggle", desc = "Turn on or off independently so you can safely dual-run alongside other raid addons." },

@@ -347,6 +347,7 @@ function RC.ShowAssignments(lines)
   if not assignFrame then
     assignFrame = CreateFrame("Frame", "RoomFortyReadyCheckAssignments", UIParent, "BackdropTemplate")
     assignFrame:SetFrameStrata("MEDIUM")
+    assignFrame:SetClampedToScreen(true)
     -- Follows the audit bar's anchor, which keeps its place even while hidden.
     assignFrame:SetPoint("TOP", auditFrame, "BOTTOM", 0, -6)
     assignFrame.title = assignFrame:CreateFontString(nil, "OVERLAY")
@@ -366,11 +367,12 @@ function RC.ShowAssignments(lines)
     shown[i] = lines[i]
   end
   if #lines > ASSIGN_MAX_LINES then
-    shown[#shown + 1] = string.format("+%d more in the raid note", #lines - ASSIGN_MAX_LINES)
+    shown[#shown + 1] = string.format("+%d more not shown", #lines - ASSIGN_MAX_LINES)
   end
   assignFrame.body:SetText(table.concat(shown, "\n"))
-  assignFrame:SetSize(ASSIGN_WIDTH, math.max(#shown * 17, assignFrame.body:GetStringHeight() or 0) + 36)
+  -- Show first: the wrapped text height only resolves on a visible frame.
   assignFrame:Show()
+  assignFrame:SetSize(ASSIGN_WIDTH, math.max(#shown * 17, assignFrame.body:GetStringHeight() or 0) + 36)
 end
 
 function RC.HideAssignmentsSoon()
@@ -1082,6 +1084,9 @@ function RC.HandleVersionResponse(payload, sender)
     return false
   end
   local senderKey = RF.AddonKey(sender)
+  if senderKey == "" then
+    return false
+  end
   local known = versionResponses[senderKey]
   if payload.reqId == nil and known and known.reqId ~= nil and known.reqId == activeVerReqId then
     return false

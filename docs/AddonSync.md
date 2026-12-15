@@ -133,12 +133,13 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   `RoomFortyDB.personalReminders["<encounterId>-<difficultyId>"].custom[]`:
   `{ id, source: "paste", kind: "reminder" | "line" | "assign", at, baseRev, … }`.
   They add to the guild plan and never replace it; a pasted reminder that repeats
-  a plan line (same spell or text within 1.5 s) is dropped. A new paste replaces
+  a plan line (same phase, same spell or text within 1.5 s, and for teammates' lines
+  the same target) is dropped. A new paste replaces
   the last one for that boss. `/rf paste clear` removes them; `/rf push clear`
   removes them and live pushes. 0.1.0's `pastedNotes` are moved over at login.
 - **Note fields** on top of the timed ones: `glowunit:<names>` glows those raid
   frames while the reminder is up, `colors:r g b a` (0–1 or 0–255) colors it, and
   an untimed `assign:<text>;tag:<who>` line shows on the ready check.
-- **Breaks:** `/rf break <minutes>` goes out over `RF40` and as the break message
+- **Breaks:** `/rf break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.

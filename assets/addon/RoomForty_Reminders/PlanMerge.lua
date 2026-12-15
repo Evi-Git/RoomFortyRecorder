@@ -505,14 +505,80 @@ end
 -- raid note pasted on top of the synced plan) must not cue twice.
 local SAME_REMINDER_SECONDS = 1.5
 
+local TAG_ALIASES = { all = "everyone", dps = "damager" }
+for g = 1, 8 do
+  TAG_ALIASES["g" .. g] = "group" .. g
+end
+
+-- A plan row or note `who` as the NSRT tag the Toolkit exports for it (`whoTag` in
+-- `src/renderer/plans/export.ts`), so it can be compared with a pasted line's tag.
+local function rowTag(row)
+  return RF.AddonKey(row.name, row.realm)
+end
+
+local function whoTag(who, rows)
+  if type(who) ~= "string" or who == "" then
+    return "everyone"
+  end
+  local class = string.match(who, "^class:(.+)$")
+  if class then
+    return tostring(RF.CLASS_ID_BY_TOKEN[string.upper(class)] or who)
+  end
+  local row = rows[string.match(who, "^row:(.+)$") or ""]
+  if type(row) == "table" then
+    return rowTag(row)
+  end
+  return string.match(who, "^spec:(%d+)$") or who
+end
+
+local function tagTokens(tag)
+  local out = {}
+  for token in string.gmatch(tostring(tag or "everyone"), "%S+") do
+    local low = string.lower(token)
+    out[#out + 1] = TAG_ALIASES[low] or RF.AddonKey(low)
+  end
+  return out
+end
+
+-- Notes usually name raiders without a realm: compare realms only when both have one.
+local function sameToken(a, b)
+  if a == b then
+    return true
+  end
+  local shortA, realmA = string.match(a, "^([^%-]+)%-?(.*)$")
+  local shortB, realmB = string.match(b, "^([^%-]+)%-?(.*)$")
+  return shortA ~= nil and shortA == shortB and (realmA == "" or realmB == "")
+end
+
+local function eachTokenIn(list, other)
+  for i = 1, #list do
+    local found = false
+    for j = 1, #other do
+      found = found or sameToken(list[i], other[j])
+    end
+    if not found then
+      return false
+    end
+  end
+  return true
+end
+
+local function sameAudience(tagA, tagB)
+  local a, b = tagTokens(tagA), tagTokens(tagB)
+  return eachTokenIn(a, b) and eachTokenIn(b, a)
+end
+
 local function planAlreadyHas(planLines, entry)
   for i = 1, #planLines do
     local p = planLines[i]
+    -- `timer` is not compared: phase 1 counts from the pull, so "phase" and "pull"
+    -- are the same clock there, and `resolveTiming` gives "pull" lines phase 1.
     if p.isMine == entry.isMine
-      and p.timer == entry.timer
       and p.ph == entry.ph
       and math.abs((p.t or 0) - (entry.t or 0)) <= SAME_REMINDER_SECONDS
-      and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or p.text == entry.text) then
+      and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or p.text == entry.text)
+      -- Two teammates can press the same spell together: those are two lines.
+      and (entry.isMine or sameAudience(p.audience, entry.audience)) then
       return true
     end
   end
@@ -569,6 +635,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
             kind = r.spellId and "cd" or "note",
             isMine = isMine,
             ownerName = r.tag or "Everyone",
+            audience = r.tag,
             ownerClass = nil,
             timer = timer,
             prePull = r.prePull == true or (absT < 0),
@@ -622,6 +689,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               kind = "cd",
               isMine = isMine,
               ownerName = row.name or "Raider",
+              audience = rowTag(row),
               ownerClass = row.class,
               timer = timer,
               ph = ph,
@@ -653,6 +721,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               kind = "note",
               isMine = isMine,
               ownerName = tostring(note.who or "all"),
+              audience = whoTag(note.who, rows),
               ownerClass = nil,
               timer = timer,
               ph = ph,
@@ -701,6 +770,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           kind = "personal",
           isMine = TagMatcher.MatchesTagString(c.tag, identity, roster),
           ownerName = (pasted and c.tag) or (identity and identity.name) or "Me",
+          audience = c.tag,
           ownerClass = (not pasted and identity) and identity.classToken or nil,
           timer = timer,
           prePull = c.prePull == true or (absT < 0),
