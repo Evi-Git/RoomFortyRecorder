@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.192] - 2026-12-14
+**Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
+### Added
+- **Room Forty WoW addon suite (`RoomForty` + `RoomForty_Reminders` + `RoomForty_Data`), bundled right in the Toolkit (Wave 6.1a).** Replaces NSRT / TimelineReminders for cooldown plans and reminders, synced automatically from the guild server.
+  - **Guild server addon sync (`GET /addon/bundle`):** builds a per-caller bundle with this week's and next week's cooldown plans, boss timelines, roster alt aliases, and permission-scoped loot data (raiders only ever receive their own wishlist/sims/ledger; officers receive the full roster). Live `addonBundle` updates, reconnect catch-up, and ETag/304 caching keep `RoomForty_Data/Data.lua` fresh without re-downloading unchanged data. Officers' Toolkit also watches `SavedVariables/RoomForty.lua` (read-only) for future addon loot awards.
+  - **Bundled Addon Manager (Settings → Game):** finds your WoW `_retail_` folder automatically (from Retail combat logs, Battle.net `product.db`, or a manual folder override) and lets you install, update, repair, or safely uninstall only `RoomForty*` folders with per-file SHA-256 verification. Uninstalling pauses auto-sync and keeps your `SavedVariables` settings and other addons untouched; installing again from an uninstalled state re-enables auto-sync and syncs raid data right away. Pending updates and file repairs also surface in the sidebar.
+  - **Plan Editor & My Assignments sync status:** shows when a boss plan is synced to WoW (`/reload` for raiders, `/reload` or Ready Check to push for officers) and flags weeks outside the synced bundle.
+  - **In-game `RoomForty` Core & `RoomForty_Reminders` (`v0.1.0`, Interface `120107`):**
+    - Four reminder display modes (Text, Bars, Timeline Strip, and Icon Row) plus a scrollable Note panel, `/rf unlock` draggable anchors, Atmospheric Glass and Native Blizzard skins, and 3-tier settings provenance (Guild Default → Personal Override → Guild Updated with one-click reset).
+    - Sequential TTS queue (no overlapping speech on Midnight 12.1.7, `OGG > TTS > Sound` pipeline, and optional combat Dialogue/SFX muter using per-file `MuteSoundFile` with crash-safe CVar recovery).
+    - BigWigs and DBM phase hooks with automatic static timeline phase fallback when a boss mod is absent or silent, plus Ready Check checks (consumables, runes, Warlock gateway) and `/rf ver` version checks.
+    - Officer live plan pushes over chunked `RF40` addon comms (queued across combat/encounter lockdown, officer-authorized, monotonic `planRev`, raid-gated Ready Check auto-push, `/rf push clear`) and `/rf paste` NSRT note fallback.
+
 ## [1.9.191] - 2026-12-13
 No guild server update needed.
 ### Changed
