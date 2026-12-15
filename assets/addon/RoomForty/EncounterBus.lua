@@ -144,6 +144,15 @@ function Bus.RecoverEncounterOnLogin(now)
     return true
   end
   state.inEncounter = true
+  state.encounterId = nil
+  state.encounterName = nil
+  state.difficultyId = 0
+  state.groupSize = 0
+  state.startedAt = t
+  state.phase = 1
+  state.phaseStartedAt = t
+  state.phaseSource = "pull"
+  state.lastBossHealth = nil
   if RF.Comms then
     RF.Comms.SetInEncounter(true)
   end
@@ -161,7 +170,8 @@ function Bus.SetPhase(phaseNum, source, now)
   end
   local isBossMod = (source == "bigwigs" or source == "dbm")
   if source == "timeline" then
-    if Bus.HasBossMod() or state.phaseSource == "bigwigs" or state.phaseSource == "dbm" then
+    -- Only yield to a boss mod that has actually reported for this encounter (F1).
+    if state.phaseSource == "bigwigs" or state.phaseSource == "dbm" then
       return false
     end
     if n == state.phase then
@@ -192,12 +202,12 @@ function Bus.SetPhase(phaseNum, source, now)
   return true
 end
 
---- Static timeline fallback when neither BigWigs nor DBM is loaded/reporting.
+--- Static timeline fallback when neither BigWigs nor DBM has reported for this fight.
 function Bus.CheckTimelinePhases(phases, now)
   if not state.inEncounter or type(phases) ~= "table" then
     return
   end
-  if Bus.HasBossMod() or state.phaseSource == "bigwigs" or state.phaseSource == "dbm" then
+  if state.phaseSource == "bigwigs" or state.phaseSource == "dbm" then
     return
   end
   local elapsed = Bus.GetElapsed(now)

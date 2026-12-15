@@ -351,23 +351,63 @@ const table: Record<string, Answer> = {
       wowRetailPath?: string;
     };
     if (req.action === 'openAddonsDir') return { ok: true, data: { opened: true } };
+    const uninstalled = req.action === 'uninstallAddons';
     return {
       ok: true,
       data: {
-        state: 'synced',
-        autoSync: req.autoSync ?? true,
+        state: uninstalled ? 'disabled' : 'synced',
+        autoSync: uninstalled ? false : (req.autoSync ?? true),
         wowRetailPath:
           req.wowRetailPath || 'C:\\Games\\World of Warcraft\\_retail_',
         wowRetailPathOverride: req.wowRetailPath ?? '',
+        wowRetailPathOverrideInvalid: false,
         wowPathSource: req.wowRetailPath ? 'override' : 'retailLogPath',
         addonsDir:
           'C:\\Games\\World of Warcraft\\_retail_\\Interface\\AddOns',
-        installedVersion: '1.0.0',
-        bundledVersion: '1.0.0',
-        addonUpToDate: true,
-        bundleHash: 'a1b2c3d4e5f60718',
-        lastSyncedAt: Date.now() - 45_000,
-        planCount: 4,
+        installedVersion: uninstalled ? null : '0.1.0',
+        bundledVersion: '0.1.0',
+        addonUpToDate: !uninstalled,
+        addons: [
+          {
+            id: 'RoomForty',
+            title: 'Room Forty',
+            description:
+              'Room Forty raid suite core: comms, encounter bus, themes, HUD mover, settings & ready check audit.',
+            kind: 'bundled',
+            state: uninstalled ? 'notInstalled' : 'installed',
+            bundledVersion: '0.1.0',
+            installedVersion: uninstalled ? null : '0.1.0',
+            fileCount: 10,
+            driftedFiles: uninstalled ? 10 : 0,
+          },
+          {
+            id: 'RoomForty_Reminders',
+            title: 'Room Forty Reminders',
+            description: 'Live raid cooldown & mechanic reminders.',
+            kind: 'bundled',
+            state: uninstalled ? 'notInstalled' : 'installed',
+            bundledVersion: '0.1.0',
+            installedVersion: uninstalled ? null : '0.1.0',
+            fileCount: 7,
+            driftedFiles: uninstalled ? 7 : 0,
+          },
+          {
+            id: 'RoomForty_Data',
+            title: 'Room Forty Data',
+            description:
+              'Auto-synced guild raid plans, timelines, roster & loot.',
+            kind: 'data',
+            state: uninstalled ? 'notInstalled' : 'installed',
+            bundledVersion: '0.1.0',
+            installedVersion: uninstalled ? null : '0.1.0',
+            fileCount: 2,
+            driftedFiles: uninstalled ? 2 : 0,
+          },
+        ],
+        bundleHash: uninstalled ? null : 'a1b2c3d4e5f60718',
+        lastSyncedAt: uninstalled ? null : Date.now() - 45_000,
+        planCount: uninstalled ? 0 : 4,
+        syncedPlanIds: uninstalled ? [] : ['3420-16-2026-12-15'],
         accountsCount: 1,
         lastAwardImportAt: null,
         importedAwardsCount: 0,

@@ -62,6 +62,7 @@ jobs:
     - name: WoW addon manifest, Lua 5.1 syntax & unit tests
       run: |
         node tools/addon/build-manifest.mjs --check
+        node --experimental-strip-types tools/addon/build-fixture.mjs --check
         sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
         for f in assets/addon/*/*.lua; do luac5.1 -p "$f"; done
         lua5.1 tools/addon/test_lua.lua

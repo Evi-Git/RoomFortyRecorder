@@ -144,8 +144,23 @@ function Audio.OnTTSStarted(utteranceId)
   end
 end
 
+local function advanceTTSQueue()
+  ttsSpeaking = false
+  ttsActiveUtterance = nil
+  ttsActiveUtteranceId = nil
+  ttsAwaitingStart = false
+  if #ttsQueue > 0 then
+    pumpTTS()
+  end
+end
+
 function Audio.OnTTSFinished(utteranceId)
   if not ttsSpeaking then
+    return
+  end
+  -- Ignore another addon's FINISHED event that fires before our own STARTED arrives (F5).
+  -- Watchdog timeouts pass nil so they still recover cleanly.
+  if ttsAwaitingStart and utteranceId ~= nil and not RF.IsSecret(utteranceId) then
     return
   end
   -- Ignore playback events from other addons (NSRT/BigWigs) when we captured our own utteranceId.
@@ -154,13 +169,16 @@ function Audio.OnTTSFinished(utteranceId)
       return
     end
   end
-  ttsSpeaking = false
-  ttsActiveUtterance = nil
-  ttsActiveUtteranceId = nil
-  ttsAwaitingStart = false
-  if #ttsQueue > 0 then
-    pumpTTS()
+  advanceTTSQueue()
+end
+
+function Audio.OnTTSFailed()
+  if not ttsSpeaking then
+    return
   end
+  -- VOICE_CHAT_TTS_PLAYBACK_FAILED fires without a prior STARTED event (and its
+  -- arg1 is a status code, not an utteranceId), so always advance the queue (C2).
+  advanceTTSQueue()
 end
 
 function Audio.ClearTTSQueue()
@@ -435,8 +453,10 @@ if RF.IsWoW then
       Audio.RestoreStaleCombatMute()
     elseif event == "VOICE_CHAT_TTS_PLAYBACK_STARTED" then
       Audio.OnTTSStarted(arg1)
-    elseif event == "VOICE_CHAT_TTS_PLAYBACK_FINISHED" or event == "VOICE_CHAT_TTS_PLAYBACK_FAILED" then
+    elseif event == "VOICE_CHAT_TTS_PLAYBACK_FINISHED" then
       Audio.OnTTSFinished(arg1)
+    elseif event == "VOICE_CHAT_TTS_PLAYBACK_FAILED" then
+      Audio.OnTTSFailed()
     elseif event == "ENCOUNTER_START" then
       Audio.ApplyCombatMute()
     elseif event == "ENCOUNTER_END" or event == "PLAYER_LOGOUT" then

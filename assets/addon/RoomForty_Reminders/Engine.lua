@@ -597,7 +597,7 @@ if RF.IsWoW then
   local ticker = CreateFrame("Frame")
   ticker:RegisterEvent("ZONE_CHANGED_NEW_AREA")
   ticker:SetScript("OnEvent", function(_, event)
-    if event == "ZONE_CHANGED_NEW_AREA" and not runtime.active and not runtime.testMode and RF.IsModuleEnabled("Reminders") then
+    if event == "ZONE_CHANGED_NEW_AREA" and not runtime.active and not runtime.testMode and not runtime.bossExplicit and RF.IsModuleEnabled("Reminders") then
       Engine.LoadDefaultPreview()
     end
   end)

@@ -79,6 +79,16 @@ export const useAddonSync = () => {
     [],
   );
 
+  const installAddons = useCallback(
+    (repair = false) => invokeAddonSync({ action: 'installAddons', repair }),
+    [],
+  );
+
+  const uninstallAddons = useCallback(
+    () => invokeAddonSync({ action: 'uninstallAddons' }),
+    [],
+  );
+
   const setAutoSync = useCallback(
     (autoSync: boolean) => invokeAddonSync({ action: 'setConfig', autoSync }),
     [],
@@ -98,6 +108,8 @@ export const useAddonSync = () => {
   return {
     status,
     syncNow,
+    installAddons,
+    uninstallAddons,
     setAutoSync,
     setWowRetailPath,
     openAddonsDir,

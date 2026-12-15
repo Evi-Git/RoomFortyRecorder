@@ -264,7 +264,7 @@ end
 --- messages (`PLAN_PUSH`, `PULL`, `BREAK`). In a raid, only Leader or Assistant;
 --- in a party, only Leader; solo, only self.
 function Comms.IsAuthorizedOfficerSender(sender)
-  if type(sender) ~= "string" or sender == "" or RF.IsSecret(sender) then
+  if RF.IsSecret(sender) or type(sender) ~= "string" or sender == "" then
     return false
   end
   local senderKey = RF.AddonKey(sender)

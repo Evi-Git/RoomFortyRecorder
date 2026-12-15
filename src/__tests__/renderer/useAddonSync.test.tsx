@@ -16,6 +16,7 @@ const makeStatus = (
   installedVersion: '1.0.0',
   bundledVersion: '1.0.0',
   addonUpToDate: true,
+  addons: [],
   bundleHash: 'hash1',
   lastSyncedAt: 1765670400000,
   planCount: 1,
@@ -38,6 +39,9 @@ describe('useAddonSync store (C7)', () => {
           ok: true,
           data: makeStatus({ state: 'synced', bundleHash: 'initial' }),
         });
+      }
+      if (req.action === 'installAddons' || req.action === 'uninstallAddons') {
+        return Promise.resolve({ ok: true, data: makeStatus() });
       }
       return new Promise((resolve) => {
         resolveSyncInvoke = resolve;
@@ -95,6 +99,18 @@ describe('useAddonSync store (C7)', () => {
     });
     expect(result.current.status?.state).toBe('synced');
     expect(result.current.status?.bundleHash).toBe('fresh-new');
+
+    // Standalone Addon Manager IPC helpers dispatch exact action payloads.
+    await act(async () => {
+      await result.current.installAddons(true);
+      await result.current.uninstallAddons();
+    });
+    expect(mockInvoke).toHaveBeenCalledWith('addonSync', [
+      { action: 'installAddons', repair: true },
+    ]);
+    expect(mockInvoke).toHaveBeenCalledWith('addonSync', [
+      { action: 'uninstallAddons' },
+    ]);
 
     resetAddonSyncForTests();
   });
