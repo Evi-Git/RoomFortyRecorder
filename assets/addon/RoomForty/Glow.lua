@@ -18,6 +18,7 @@ local FRAME_PATTERNS = {
   { "ERFFlatHeaderUnitButton%d", 40 },
   { "ERFPartyHeaderUnitButton%d", 5 },
   { "CellRaidFrameHeader%dUnitButton%d", 8, 5 }, -- Cell
+  { "CellRaidFrameHeader0UnitButton%d", 40 }, -- Cell with combined groups
   { "CellPartyFrameHeaderUnitButton%d", 5 },
   { "Vd%dH%d", 5, 40 }, -- VuhDo
   { "Grid2LayoutHeader%dUnitButton%d", 8, 40 }, -- Grid2

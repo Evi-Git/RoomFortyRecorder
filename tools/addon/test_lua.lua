@@ -2289,6 +2289,15 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertEqual(MRF.Glow.FindUnit("Healera-Illidan"), nil)
     assertEqual(MRF.Glow.FindFrame("raid2"), raidFrame)
 
+    -- Cell's combined layout keeps all 40 buttons under header 0.
+    raidFrame:Hide()
+    local cell = CreateFrame("Button", "CellRaidFrameHeader0UnitButton33", UIParent)
+    cell.unit = "raid2"
+    function cell:IsVisible() return self:IsShown() end
+    assertEqual(MRF.Glow.FindFrame("raid2"), cell)
+    _G.CellRaidFrameHeader0UnitButton33 = nil
+    raidFrame:Show()
+
     MRem.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\ntime:20;tag:everyone;glowunit:Healera;text:PI;", false)
     local id = _G.RoomFortyDB.personalReminders["3420-16"].custom[1].id
     MRem.Engine.StartSession(3420, 16, 100)
