@@ -188,18 +188,32 @@ local function ensureContextCards(parent)
   liveCard.pushBtn:SetPoint("LEFT", liveCard.pasteBtn, "RIGHT", 8, 0)
 
   liveCard.clearBtn = RF.Widgets.CreateButton(liveCard, {
-    label = "Clear Live Push",
-    width = 122,
+    label = "Clear Push & Paste",
+    width = 136,
     height = 26,
     variant = "secondary",
-    tooltipTitle = "Clear Live-Pushed Overrides",
-    tooltip = "Clears temporary live-pushed raid overrides and returns to your synced guild plans.",
+    tooltipTitle = "Clear Live Push & Pasted Notes",
+    tooltip = "Removes live-pushed raid overrides and pasted notes, so only your synced guild plans are left (/rf push clear).",
     onClick = function()
       RF.FireCallback("CLEAR_LIVE_PUSH", "")
       Settings.Refresh()
     end,
   })
   liveCard.clearBtn:SetPoint("LEFT", liveCard.pushBtn, "RIGHT", 8, 0)
+
+  liveCard.clearPasteBtn = RF.Widgets.CreateButton(liveCard, {
+    label = "Clear Pasted Notes",
+    width = 136,
+    height = 26,
+    variant = "secondary",
+    tooltipTitle = "Clear Pasted Notes",
+    tooltip = "Removes only the notes you pasted (/rf paste clear). Live pushes and synced guild plans stay.",
+    onClick = function()
+      RF.FireCallback("CLEAR_PASTED_NOTES")
+      Settings.Refresh()
+    end,
+  })
+  liveCard.clearPasteBtn:SetPoint("LEFT", liveCard.clearBtn, "RIGHT", 8, 0)
   liveCard:Hide()
   cards.liveCard = liveCard
 
@@ -1154,28 +1168,35 @@ local function handleSlash(msg)
       RF.Print("Switched profile to: " .. RF.Profile.GetActiveProfileName())
     end
   elseif cmd == "paste" then
-    RF.FireCallback("OPEN_PASTE_DIALOG")
+    if string.lower(RF.Trim(rest or "")) == "clear" then
+      RF.FireCallback("CLEAR_PASTED_NOTES")
+    else
+      RF.FireCallback("OPEN_PASTE_DIALOG")
+    end
   elseif cmd == "pull" then
     if RF.EncounterBus then RF.EncounterBus.RequestPull(tonumber(rest) or 10) end
   elseif cmd == "break" then
-    if RF.EncounterBus then RF.EncounterBus.RequestBreak(tonumber(rest) or 5) end
+    if RF.EncounterBus then RF.EncounterBus.RequestBreak(rest) end
   elseif cmd == "mute" then
     local cur = RF.Profile.Get("audio.enabled")
     RF.Profile.SetOverride("audio.enabled", not cur)
     RF.Print("Addon audio: " .. (not cur and "ON" or "MUTED"))
   elseif cmd == "status" then
     local s = RF.GetDataSummary()
+    if s.status == "serverUnsupported" then
+      RF.Print("Guild server needs an update before plans can sync. Tell an officer.")
+    end
     RF.Print(string.format(
       "v%s · Sync=%s (%d plans, hash=%s) · Overrides=%d · CommsQueue=%d",
       RF.VERSION,
-      s.loaded and "OK" or "not synced",
+      (s.status == "serverUnsupported" and "server outdated") or (s.loaded and "OK") or "not synced",
       s.planCount,
       s.bundleHash and string.sub(tostring(s.bundleHash), 1, 8) or "none",
       RF.Profile.CountOverrides(),
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste · /rf pull [s] · /rf break [m] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf pull [s] · /rf break [m|cancel] · /rf mute")
   end
 end
 

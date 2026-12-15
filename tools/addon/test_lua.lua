@@ -50,6 +50,8 @@ loadAddonFile("assets/addon/RoomForty/Comms.lua")
 loadAddonFile("assets/addon/RoomForty/Audio.lua")
 loadAddonFile("assets/addon/RoomForty/EncounterBus.lua")
 loadAddonFile("assets/addon/RoomForty/Mover.lua")
+loadAddonFile("assets/addon/RoomForty/Glow.lua")
+loadAddonFile("assets/addon/RoomForty/Break.lua")
 loadAddonFile("assets/addon/RoomForty/Preview.lua")
 loadAddonFile("assets/addon/RoomForty/ReadyCheck.lua")
 loadAddonFile("assets/addon/RoomForty/Settings.lua")
@@ -756,7 +758,7 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
       },
     },
   }
-  local db = { livePush = {}, pastedNotes = {} }
+  local db = { livePush = {} }
 
   -- On 2026-12-16 (after Tue 2026-12-15 15:00 UTC reset), stale data.week="2026-12-08" advances to "2026-12-15"!
   local wedEpoch = 1797422400 -- 2026-12-16T12:00:00Z
@@ -764,15 +766,17 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   assertEqual(rolled.week, "2026-12-15")
 
   -- C15: Untagged "0-16" paste with higher rev must NOT override an existing boss plan.
-  db.pastedNotes["0-16"] = { encounterId = 0, difficultyId = 16, planRev = baseRev + 5000, reminders = {} }
+  Reminders.PlanMerge.StorePaste({ encounterId = 0, difficultyId = 16, reminders = { { t = 5, text = "Untagged" } } }, 1, 0, db)
   local activeBoss, srcBoss = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
   assertEqual(srcBoss, "data")
   assertEqual(activeBoss.encounterId, 3420)
+  assertEqual(Reminders.PlanMerge.PersonalKeyFor("3420-16", activeBoss, db), "3420-16")
 
   -- C15: Untagged "0-16" paste DOES act as fallback for a boss with no Data.lua/livePush plan.
   local fallbackPlan, srcFallback = Reminders.PlanMerge.SelectActivePlan(9999, 16, data, db, wedEpoch)
   assertEqual(srcFallback, "paste")
-  assertEqual(fallbackPlan.encounterId, 0)
+  assertEqual(fallbackPlan, nil)
+  assertEqual(Reminders.PlanMerge.PersonalKeyFor("9999-16", nil, db), "0-16")
 
   -- Newer live push beats Data.lua; stale live push is rejected.
   local ok = Reminders.PlanMerge.AcceptLivePush({
@@ -1380,6 +1384,406 @@ end)
 
 -- ---- 16. Mocked-Frame IsWoW == true UI Smoke & Parity Suite ----------------
 
+-- ---- 16. Wave 6.1c runtime fixes (Q1/Q2/Q6/Q7, C27, NSRT grammar parity) ----
+
+local TESTER = {
+  name = "Aegispal", nameRealm = "Aegispal-Area52", key = "aegispal-area52",
+  classToken = "PALADIN", classId = 2, specId = 65, role = "healer", range = "melee", subgroup = 1,
+}
+
+local function guildPlan(rev, cdTime)
+  return {
+    encounterId = 3420, difficultyId = 16, planRev = rev,
+    rows = { r1 = { name = "Aegispal", realm = "Area 52", key = "aegispal-area52", class = "PALADIN" } },
+    cds = { c1 = { row = "r1", spellId = 31821, t = cdTime or 20, timer = "pull", note = "Aura Mastery" } },
+    notes = {},
+  }
+end
+
+test("Q2: A pasted note adds to the guild plan instead of replacing it, and never cues a repeat", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  -- The plan was last edited long BEFORE the paste: that used to make the paste win outright.
+  _G.RoomForty_Data = { plans = { guildPlan(5000) } }
+  Reminders.LivePush.ApplyPastedNote(table.concat({
+    "EncounterID:3420;Difficulty:Mythic;Name:Boss;",
+    "Bring two healthstones",
+    "time:21;ph:1;tag:Aegispal;spellid:31821;text:Aura Mastery;", -- repeats c1 (1s off)
+    "time:40;ph:1;tag:healer;text:Healer stack;",
+    "time:50;ph:1;tag:tank;text:Tank swap;",
+    "assign:Soak left;tag:Aegispal;",
+    "assign:Soak right;tag:tank;",
+  }, "\n"), false)
+
+  local plan, src = Reminders.PlanMerge.SelectActivePlan(3420, 16)
+  assertEqual(src, "data", "the synced plan must stay active")
+  local mine, all, static, assigns = Reminders.PlanMerge.CompilePlan(plan, nil, TESTER, {})
+  assertEqual(#mine, 2, "plan CD + healer line; the repeated Aura Mastery is dropped")
+  assertEqual(mine[1].id, "cd:c1")
+  assertEqual(mine[2].text, "Healer stack")
+  assertEqual(#all, 3, "the tank line is listed for the All view")
+  assertEqual(static[1], "Bring two healthstones")
+  assertEqual(#assigns, 1)
+  assertEqual(assigns[1], "Soak left")
+
+  -- Each op records the plan revision it was pasted on, for the later personal-layer sync.
+  local bucket = _G.RoomFortyDB.personalReminders["3420-16"]
+  assertEqual(bucket.custom[1].baseRev, 5000)
+  assertEqual(bucket.custom[1].source, "paste")
+  _G.RoomForty_Data = nil
+end)
+
+test("N1: A paste on a multi-phase boss drops phase 1 repeats, and still tells phases apart", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local timeline = { phases = { { n = 1, t = 0 }, { n = 2, t = 120 } } }
+  local plan = guildPlan(5000)
+  plan.cds.c1.timer = nil -- what the server sends: phase 1, timer "phase"
+  plan.cds.c2 = { row = "r1", spellId = 31821, t = 150, ph = 2, pt = 30, note = "Aura Mastery" }
+  Reminders.LivePush.ApplyPastedNote(table.concat({
+    "EncounterID:3420;Difficulty:Mythic;Name:Boss;",
+    "time:20;ph:1;tag:Aegispal;spellid:31821;", -- c1
+    "time:30;ph:2;tag:Aegispal;spellid:31821;", -- c2
+    "time:30;ph:1;tag:Aegispal;spellid:31821;text:New;", -- c2's time, but in phase 1
+  }, "\n"), false)
+  local mine = Reminders.PlanMerge.CompilePlan(plan, timeline, TESTER, {})
+  assertEqual(#mine, 3)
+  assertEqual(mine[1].id, "cd:c1")
+  assertEqual(mine[1].timer, "phase")
+  assertEqual(mine[2].text, "New")
+  assertEqual(mine[3].id, "cd:c2")
+end)
+
+test("N3: A pasted line is only a repeat for the same teammate, however the note names them", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local plan = guildPlan(5000)
+  plan.rows.r2 = { name = "Bubbles", realm = "Area 52", key = "bubbles-area52", class = "PALADIN" }
+  plan.cds = { b = { row = "r2", spellId = 31821, t = 30, timer = "pull", note = "Aura Mastery" } }
+  plan.notes = {
+    n1 = { who = "g2", t = 60, timer = "pull", text = "Soak" },
+    n2 = { who = "class:PRIEST", t = 70, timer = "pull", text = "Fade" },
+    n3 = { who = "row:r2", t = 80, timer = "pull", text = "Bait" },
+    n4 = { who = "dps", t = 90, timer = "pull", text = "Burn" },
+  }
+  local function allWith(...)
+    Reminders.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\n" .. table.concat({ ... }, "\n"), false)
+    local _, all = Reminders.PlanMerge.CompilePlan(plan, nil, TESTER, {})
+    return #all
+  end
+  assertEqual(allWith("time:30;tag:bubbles;spellid:31821;"), 5, "same raider, no realm")
+  assertEqual(allWith("time:30;tag:Bubbles-Area52;spellid:31821;"), 5, "same raider, with realm")
+  assertEqual(allWith("time:31;tag:Otherpal;spellid:31821;"), 6, "another raider's Aura Mastery")
+  assertEqual(allWith("time:30;tag:Bubbles-Illidan;spellid:31821;"), 6, "same name, another realm")
+  assertEqual(allWith("time:30;tag:Bubbles Otherpal;spellid:31821;"), 6, "a second raider was added")
+  -- The Toolkit's own export of those notes (`whoTag` in plans/export.ts).
+  assertEqual(allWith("time:60;tag:group2;text:Soak;", "time:70;tag:5;text:Fade;",
+    "time:80;tag:Bubbles;text:Bait;", "time:90;tag:damager;text:Burn;"), 5, "exported notes are repeats")
+end)
+
+test("N2: /rf break cancels on cancel/stop/off and never starts a break from a typo", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Comms.ResetForTests()
+  RF.EncounterBus.ResetForTests()
+  local realSend, sent = RF.Comms.Send, {}
+  RF.Comms.Send = function(kind, payload) sent[#sent + 1] = kind .. payload.sec end
+  for _, typo in ipairs({ "10m", "cancle", "-5", "nan", "inf", "0x5", "5 5", "0.5", "0.01", "61" }) do
+    assertFalse(RF.EncounterBus.RequestBreak(typo), typo)
+  end
+  assertEqual(#sent, 0, "nothing may be broadcast")
+  for _, word in ipairs({ "cancel", " STOP ", "off", "0" }) do
+    assertTrue(RF.EncounterBus.RequestBreak(word))
+    assertEqual(sent[#sent], "BREAK0", word)
+  end
+  assertTrue(RF.EncounterBus.RequestBreak(""))
+  assertEqual(sent[#sent], "BREAK300")
+  assertTrue(RF.EncounterBus.RequestBreak("7.5"))
+  assertEqual(sent[#sent], "BREAK450")
+  RF.Comms.Send = realSend
+  RF.EncounterBus.ResetForTests()
+end)
+
+test("Q2: Re-pasting replaces the last paste; clearing keeps the raider's own reminders", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local own = { id = "mine-1", t = 5, text = "My own" }
+  _G.RoomFortyDB.personalReminders["3420-16"] = { custom = { own } }
+  local header = "EncounterID:3420;Difficulty:Mythic;\n"
+  Reminders.LivePush.ApplyPastedNote(header .. "time:10;text:First;", false)
+  Reminders.LivePush.ApplyPastedNote(header .. "time:11;text:Second;", false)
+  local custom = _G.RoomFortyDB.personalReminders["3420-16"].custom
+  assertEqual(#custom, 2)
+  assertEqual(custom[2].text, "Second")
+
+  assertEqual(Reminders.LivePush.ClearPastedNotes(), 1)
+  custom = _G.RoomFortyDB.personalReminders["3420-16"].custom
+  assertEqual(#custom, 1)
+  assertEqual(custom[1], own)
+
+  -- /rf push clear clears both kinds.
+  Reminders.LivePush.ApplyPastedNote(header .. "time:10;text:Third;", false)
+  _G.RoomFortyDB.livePush["3420-16"] = guildPlan(6000)
+  local pushes, pastes = Reminders.LivePush.ClearLivePush("")
+  assertEqual(pushes, 1)
+  assertEqual(pastes, 1)
+end)
+
+test("Q2: 0.1.0 pastedNotes move into the personal layer once", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local at = RF.ServerTime() - 2 * 86400
+  _G.RoomFortyDB.pastedNotes = {
+    ["3420-16"] = {
+      encounterId = 3420, difficultyId = 16, planRev = at * 1000000 + 2,
+      reminders = { { id = "paste-1", t = 10, ph = 1, pt = 10, tag = "everyone", text = "Old paste", colors = "1 0 0 1" } },
+      staticLines = { "Old line" },
+    },
+    broken = "not a plan",
+  }
+  assertEqual(Reminders.PlanMerge.MigratePastedNotes(), 1)
+  assertEqual(_G.RoomFortyDB.pastedNotes, nil)
+  local info = Reminders.PlanMerge.GetPasteInfo("3420-16")
+  assertEqual(info.count, 2)
+  assertEqual(info.at, at)
+  assertEqual(Reminders.Display.DescribeSource("data", info), "Synced + pasted note · 2d old")
+  assertEqual(Reminders.Display.DescribeSource("paste", info), "Pasted Note · 2d old")
+  local mine = Reminders.PlanMerge.CompilePlan(nil, nil, TESTER, { bossKey = "3420-16" })
+  assertEqual(mine[1].colors[1], 1)
+  assertEqual(Reminders.PlanMerge.MigratePastedNotes(), 0)
+end)
+
+test("Q2: Apply & Push keeps one copy for the officer, and falls back to a local paste when sending fails", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Comms.ResetForTests()
+  _G.UnitIsGroupLeader = function() return true end
+  local header = "EncounterID:3420;Difficulty:Mythic;\n"
+  Reminders.LivePush.ApplyPastedNote(header .. "time:10;text:Older local;", false)
+  Reminders.LivePush.ApplyPastedNote(header .. "time:10;text:Shared;\nassign:Soak;tag:everyone;", true)
+  assertEqual(Reminders.PlanMerge.GetPasteInfo("3420-16"), nil)
+  assertEqual(_G.RoomFortyDB.livePush["3420-16"].reminders[1].text, "Shared")
+  local _, _, _, assigns = Reminders.PlanMerge.CompilePlan(_G.RoomFortyDB.livePush["3420-16"], nil, TESTER, {})
+  assertEqual(assigns[1], "Soak")
+
+  local kept = _G.RoomFortyDB.livePush["3420-16"]
+  local realSend = RF.Comms.Send
+  RF.Comms.Send = function() return 0, 0, 99999, "payload_too_large" end
+  _G.RoomFortyDB.livePush["3420-16"].planRev = 1
+  Reminders.LivePush.ApplyPastedNote(header .. "time:10;text:Too big;", true)
+  RF.Comms.Send = realSend
+  assertEqual(_G.RoomFortyDB.livePush["3420-16"], kept, "the previous push must be restored")
+  assertEqual(Reminders.PlanMerge.GetPasteInfo("3420-16").count, 1)
+  _G.UnitIsGroupLeader = nil
+end)
+
+test("Q6: /rf test puts back what was loaded, refuses mid-pull, and survives a setting change", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  _G.RoomForty_Data = nil
+  local E = Reminders.Engine
+  E.LoadDefaultPreview()
+  E.RunLiveTest(100)
+  assertEqual(E.GetRuntime().planSource, "test")
+  E.Reload() -- what SETTING_CHANGED runs
+  assertEqual(#E.GetRuntime().reminders, 3, "changing a setting must not wipe the running test")
+  E.Evaluate(117)
+  assertFalse(E.GetRuntime().active)
+  assertEqual(E.GetRuntime().planSource, nil)
+  assertEqual(#E.GetRuntime().reminders, 0)
+  assertEqual(#E.GetRuntime().staticLines, 0)
+
+  -- A boss picked with /rf boss comes back, still explicit; running the test twice keeps it.
+  _G.RoomForty_Data = { plans = { guildPlan(5000) } }
+  E.LoadBoss(3420, 16, TESTER, true)
+  E.RunLiveTest(200)
+  E.RunLiveTest(205)
+  E.Evaluate(222)
+  assertEqual(E.GetRuntime().encounterId, 3420)
+  assertEqual(E.GetRuntime().planSource, "data")
+  assertTrue(E.IsExplicitBoss())
+
+  E.StartSession(3420, 16, 300, TESTER)
+  assertFalse(E.RunLiveTest(301))
+  assertEqual(E.GetRuntime().planSource, "data")
+  assertTrue(E.GetRuntime().active)
+  E.StopSession()
+  E.LoadDefaultPreview()
+  _G.RoomForty_Data = nil
+end)
+
+test("Q7: Breaks interoperate with BigWigs/DBM, start once per break, and are officer-only", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Comms.ResetForTests()
+  RF.EncounterBus.ResetForTests()
+  local started, canceled = 0, 0
+  local owner = {}
+  RF.RegisterCallback("BREAK_STARTED", owner, function() started = started + 1 end)
+  RF.RegisterCallback("BREAK_CANCELED", owner, function() canceled = canceled + 1 end)
+  local clock = 1000
+  _G.GetTime = function() return clock end
+  local leader = true
+  _G.IsInGroup = function(category) return category == nil end
+  _G.IsInRaid = function() return true end
+  _G.GetNumGroupMembers = function() return 2 end
+  _G.GetNormalizedRealmName = function() return "Area52" end
+  _G.UnitName = function(u)
+    if u == "player" or u == "raid1" then return "Officer", nil end
+    if u == "raid2" then return "Raider", nil end
+  end
+  _G.UnitIsGroupLeader = function(u) return leader and (u == "player" or u == "raid1") end
+  _G.UnitIsGroupAssistant = function() return false end
+  local sent = {}
+  _G.C_ChatInfo = { SendAddonMessage = function(prefix, msg, ch) sent[#sent + 1] = { prefix, msg, ch } return 0 end }
+
+  assertTrue(RF.EncounterBus.RequestBreak(5))
+  local d5
+  for i = 1, #sent do if sent[i][1] == "D5" then d5 = sent[i] end end
+  assertTrue(d5 ~= nil, "BigWigs/DBM users must be told")
+  assertEqual(d5[2], "\t1\tBT\t300")
+  assertEqual(d5[3], "RAID")
+  -- Our own D5 echo and BigWigs' callback are the same break.
+  clock = 1001
+  assertFalse(RF.EncounterBus.HandleBossModMessage("\t1\tBT\t300", "RAID", "Officer-Area52"))
+  assertEqual(started, 1)
+  assertTrue(RF.Break.IsRunning())
+
+  -- Cancel, also echoed.
+  assertTrue(RF.EncounterBus.RequestBreak(0))
+  RF.EncounterBus.HandleBossModMessage("\t1\tBT\t0", "RAID", "Officer-Area52")
+  assertEqual(canceled, 1)
+  assertFalse(RF.Break.IsRunning())
+
+  -- DBM-style message with a filled first field; raiders, whispers, junk and other D5 traffic are ignored.
+  assertTrue(RF.EncounterBus.HandleBossModMessage("Officer-Area52\t1\tBT\t600", "RAID", "Officer-Area52"))
+  RF.EncounterBus.StartBreak(0)
+  assertFalse(RF.EncounterBus.HandleBossModMessage("\t1\tBT\t600", "RAID", "Raider-Area52"))
+  assertFalse(RF.EncounterBus.HandleBossModMessage("\t1\tBT\t600", "WHISPER", "Officer-Area52"))
+  assertFalse(RF.EncounterBus.HandleBossModMessage("\t1\tBT\t30", "RAID", "Officer-Area52"))
+  assertFalse(RF.EncounterBus.HandleBossModMessage("\t1\tBT\t999999", "RAID", "Officer-Area52"))
+  assertFalse(RF.EncounterBus.HandleBossModMessage("\t1\tV\t300", "RAID", "Officer-Area52"))
+  assertEqual(started, 2)
+
+  -- Not for non-officers, out-of-range lengths, or combat (it would be queued and start late).
+  leader = false
+  assertFalse(RF.EncounterBus.RequestBreak(5))
+  leader = true
+  assertFalse(RF.EncounterBus.RequestBreak(61))
+  RF.Comms.SetInEncounter(true)
+  assertFalse(RF.EncounterBus.RequestBreak(5))
+  RF.Comms.SetInEncounter(false)
+
+  -- A pull ends the break.
+  RF.EncounterBus.RequestBreak(5)
+  RF.EncounterBus.StartEncounter(3420, "Boss", 16, 20, clock)
+  assertFalse(RF.Break.IsRunning())
+
+  RF.UnregisterCallback("BREAK_STARTED", owner)
+  RF.UnregisterCallback("BREAK_CANCELED", owner)
+  RF.EncounterBus.ResetForTests()
+  for _, g in ipairs({ "GetTime", "IsInGroup", "IsInRaid", "GetNumGroupMembers", "GetNormalizedRealmName",
+    "UnitName", "UnitIsGroupLeader", "UnitIsGroupAssistant", "C_ChatInfo" }) do
+    _G[g] = nil
+  end
+end)
+
+test("C27: A version reply without a reqId never replaces the one that matched our check", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.ReadyCheck.RunVersionCheck()
+  local reqId = RF.ReadyCheck.GetActiveVersionReqId()
+  assertTrue(RF.ReadyCheck.HandleVersionResponse({ ver = "0.1.0", reqId = reqId, addons = { Details = "v1" } }, "Raider-Area52"))
+  assertFalse(RF.ReadyCheck.HandleVersionResponse({ ver = "0.1.0", addons = {} }, "Raider-Area52"))
+  assertEqual(RF.ReadyCheck.GetVersionResponses()["raider-area52"].addons.Details, "v1")
+  -- A 1.9.192 client that only ever answers without an id still counts.
+  assertTrue(RF.ReadyCheck.HandleVersionResponse({ ver = "0.1.0" }, "Legacy-Area52"))
+  assertTrue(RF.ReadyCheck.HandleVersionResponse({ ver = "0.1.1" }, "Legacy-Area52"))
+  assertFalse(RF.ReadyCheck.HandleVersionResponse({ ver = "0.1.1" }, " "), "N10: unreadable sender")
+  assertEqual(RF.ReadyCheck.GetVersionResponses()[""], nil)
+end)
+
+test("NSRT grammar: glowunit, colors and assign parse, compile, and reject junk from a push", function()
+  local P = Reminders.NoteParser
+  local blocks = P.Parse(table.concat({
+    "EncounterID:3420;Difficulty:Mythic;",
+    "time:30;tag:Aegispal;spellid:10060;glowunit:Healera Magebee-Area52;colors:0.2 0.4 0.6 1;DisplayType:Text;text:PI;",
+    "assign:Soak {rt1};tag:group1 tank;",
+    "assign:Everyone stacks;",
+  }, "\n"))
+  local r = blocks[1].reminders[1]
+  assertEqual(#r.glowUnits, 2)
+  assertEqual(r.glowUnits[2], "Magebee-Area52")
+  assertEqual(r.colors[3], 0.6)
+  assertEqual(#blocks[1].staticLines, 0, "assign lines are not free text")
+  assertEqual(blocks[1].assignments[1].tag, "group1 tank")
+  assertEqual(blocks[1].assignments[2].tag, "everyone")
+
+  local mine, _, _, assigns = Reminders.PlanMerge.CompilePlan(blocks[1], nil, TESTER, { db = {} })
+  assertEqual(mine[1].displayType, "text")
+  assertEqual(mine[1].colors[1], 0.2)
+  assertEqual(mine[1].glowUnits[1], "Healera")
+  assertEqual(#assigns, 2)
+
+  assertEqual(P.ParseColors("255 128 0")[1], 1)
+  assertEqual(P.ParseColors("red"), nil)
+  assertEqual(P.ParseColors("1 x 0"), nil)
+  assertEqual(P.ParseColors({ {}, 1, 1 }), nil)
+  assertEqual(P.ParseGlowUnits({ {}, 5 }), nil)
+  blocks[1].planRev = 5
+  assertTrue(Reminders.PlanMerge.ValidatePlanPayload(blocks[1]))
+  blocks[1].assignments = { { text = {} } }
+  assertFalse(Reminders.PlanMerge.ValidatePlanPayload(blocks[1]))
+end)
+
+-- A heavy Mythic plan: 30 personal cooldowns, 30 more for teammates.
+local function bigPlanData()
+  local plan = {
+    encounterId = 3420, difficultyId = 16, planRev = 5000, cds = {}, notes = {},
+    rows = {
+      r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" },
+      r2 = { name = "Teammate", realm = "Area 52", key = "teammate-area52", class = "PRIEST" },
+    },
+  }
+  for i = 1, 30 do
+    plan.cds["a" .. i] = { row = "r1", spellId = 31821, t = 10 + i * 2, timer = "pull", countdown = 0, note = "Cooldown " .. i }
+    plan.cds["b" .. i] = { row = "r2", spellId = 62618, t = 10 + i * 2, timer = "pull", countdown = 0, note = "Teammate " .. i }
+  end
+  return { plans = { plan } }
+end
+
+-- KB allocated by 100 ticks (5 s of a pull), with the collector paused so garbage counts.
+local function tickGarbage(engine, from)
+  for i = 1, 40 do engine.Evaluate(from - 2 + i * 0.05) end -- warm the pools
+  collectgarbage("collect")
+  collectgarbage("stop")
+  local before = collectgarbage("count")
+  for i = 1, 100 do
+    engine.Evaluate(from + i * 0.05)
+  end
+  local grown = collectgarbage("count") - before
+  collectgarbage("restart")
+  return grown
+end
+
+test("Q3: The reminder tick creates no garbage (engine)", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.EncounterBus.ResetForTests()
+  RF.Profile.SetOverride("audio.enabled", false)
+  RF.Profile.SetOverride("reminders.showShared", true)
+  _G.RoomForty_Data = bigPlanData()
+  local me = { name = "Tester", nameRealm = "Tester-Area52", key = "tester-area52", classToken = "PALADIN", role = "healer" }
+  Reminders.Engine.StartSession(3420, 16, 100, me)
+  -- 12s..17s into the pull: rows in view, changing order, two cues a second.
+  local kb = tickGarbage(Reminders.Engine, 112)
+  assertTrue(#Reminders.Engine.GetRuntime().activeVisible >= 6, "the test must run with rows on screen")
+  if os.getenv("RF_SHOW_GARBAGE") then print(string.format("        engine: %.1f KB / 5 s", kb)) end
+  assertTrue(kb < 4, string.format("100 engine ticks allocated %.1f KB (budget 4 KB)", kb))
+  Reminders.Engine.StopSession()
+  _G.RoomForty_Data = nil
+end)
+
 local function runMockedWoWTests()
   local savedRF = _G.RoomForty
   local savedDB = _G.RoomFortyDB
@@ -1626,6 +2030,8 @@ local function runMockedWoWTests()
   loadAddonFile("assets/addon/RoomForty/Audio.lua")
   loadAddonFile("assets/addon/RoomForty/EncounterBus.lua")
   loadAddonFile("assets/addon/RoomForty/Mover.lua")
+loadAddonFile("assets/addon/RoomForty/Glow.lua")
+loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty/Preview.lua")
   loadAddonFile("assets/addon/RoomForty/ReadyCheck.lua")
   loadAddonFile("assets/addon/RoomForty/Settings.lua")
@@ -1810,8 +2216,10 @@ local function runMockedWoWTests()
     MRem.Display.RenderNote({ plan = { encounterId = 1 }, staticLines = {}, reminders = {}, allLines = {} }, 0)
     assertTrue(string.find(noteFrame.header:GetText(), "No text note", 1, true) ~= nil)
     MRF.Profile.SetOverride("note.viewMode", "personal")
+    local realRemainingFor = MRem.Engine.RemainingFor
     MRem.Engine.RemainingFor = function() return -5.0 end
     MRem.Display.RenderNote({ plan = { encounterId = 1 }, active = true, staticLines = {}, reminders = { { t = 10, text = "Done" } }, allLines = {} }, 0)
+    MRem.Engine.RemainingFor = realRemainingFor
     assertTrue(string.find(noteFrame.header:GetText(), "All done", 1, true) ~= nil)
   end)
 
@@ -1868,6 +2276,312 @@ local function runMockedWoWTests()
     assertEqual(lockedRow._bgColor[1], pal.bgDisabled[1], "locked row hover must keep bgDisabled")
     lockedRow:Fire("OnLeave")
     assertEqual(lockedRow._bgColor[1], pal.bgDisabled[1], "locked row leave must keep bgDisabled")
+  end)
+
+  test("Q3: The reminder tick stays inside its garbage budget with the full HUD and note drawn", function()
+    MRF.Profile.SetOverride("audio.enabled", false)
+    MRF.Profile.SetOverride("note.viewMode", "all")
+    MRF.Profile.SetOverride("reminders.showShared", true)
+    _G.RoomForty_Data = bigPlanData()
+    MRem.Engine.StartSession(3420, 16, 100)
+    local kb = tickGarbage(MRem.Engine, 112)
+    local pool = MRem.Display.GetItemPool()
+    assertTrue(pool[6] ~= nil and pool[6]:IsShown(), "six rows must be on screen")
+    if os.getenv("RF_SHOW_GARBAGE") then print(string.format("        HUD + note: %.1f KB / 5 s", kb)) end
+    -- ~59 KB today, most of it the mock frames' own tables on a restyle (was 1036 KB).
+    assertTrue(kb < 72, string.format("5 s of HUD + note allocated %.1f KB (budget 72 KB)", kb))
+    MRem.Engine.StopSession()
+    _G.RoomForty_Data = nil
+    MRF.Profile.ResetActiveProfileOverrides()
+  end)
+
+  test("Q3: The raid note redraws at most 4x a second on ticks but still counts down, and at once otherwise", function()
+    _G.RoomForty_Data = bigPlanData()
+    MRem.Engine.StartSession(3420, 16, 100)
+    local body = MRem.Display.GetNoteAnchor().body
+    local draws, realSetText = 0, body.SetText
+    body.SetText = function(self, t) draws = draws + 1; realSetText(self, t) end
+    MRem.Engine.Evaluate(102.00)
+    assertTrue(string.find(body:GetText(), "0:10", 1, true) ~= nil)
+    draws = 0
+    for i = 1, 20 do MRem.Engine.Evaluate(102 + i * 0.05) end
+    assertTrue(draws >= 1 and draws <= 5, "expected 1-5 redraws a second, got " .. draws)
+    assertTrue(string.find(body:GetText(), "0:09", 1, true) ~= nil)
+    draws = 0
+    MRem.Display.RenderNote(MRem.Engine.GetRuntime(), 0)
+    assertEqual(draws, 1)
+    body.SetText = nil
+    body.SetText = realSetText
+    MRem.Engine.StopSession()
+    _G.RoomForty_Data = nil
+  end)
+
+  test("Q3: A note hidden while the boss loaded still shows the right source once the pull starts", function()
+    _G.RoomForty_Data = bigPlanData()
+    MRem.Engine.RunLiveTest(50)
+    assertTrue(string.find(MRem.Display.GetNoteAnchor().header:GetText(), "Live Test", 1, true) ~= nil)
+    _G.IsInRaid = function() return false end
+    MRem.Engine.StartSession(3420, 16, 100)
+    MRem.Engine.Evaluate(101)
+    assertEqual(MRem.Display.GetNoteAnchor().header:GetText(), "RAID NOTE · Synced")
+    _G.IsInRaid = function() return true end
+    MRem.Engine.StopSession()
+    _G.RoomForty_Data = nil
+  end)
+
+  test("NSRT colors reach every display group", function()
+    local red = { 1, 0, 0, 1 }
+    local function row(id, mode) return { entry = { id = id, text = id, displayType = mode, colors = red }, remaining = 6, progress = 0.2, urgent = false } end
+    MRem.Display.ClearReminders()
+    MRem.Display.RenderReminders({ row("b", "bar"), row("t", "text"), row("c", "circle"), row("i", "icon") })
+    local pool = MRem.Display.GetItemPool()
+    assertEqual(pool[1].bar._barColor[1], 1)
+    assertEqual(pool[1].bar._barColor[2], 0)
+    assertEqual(pool[2].label._color[2], 0)
+    assertEqual(pool[3].ringDisc._colorTex[2], 0)
+    assertEqual(pool[4].iconFrame._bdColor[2], 0)
+    -- The same row reused by a reminder without colors goes back to the theme.
+    MRem.Display.RenderReminders({ { entry = { id = "b2", text = "b2", displayType = "bar" }, remaining = 6, progress = 0.2, urgent = false } })
+    assertTrue(pool[1].bar._barColor[2] > 0)
+    assertEqual(pool[1].label:GetText(), "b2")
+    MRem.Display.ClearReminders()
+  end)
+
+  test("glowunit glows the named raider's frame while the reminder is up, and stops with it", function()
+    local realUnitName = _G.UnitName
+    _G.GetNumGroupMembers = function() return 2 end
+    _G.UnitName = function(u)
+      if u == "raid2" then return "Healera", nil end
+      return "Tester", "Area52"
+    end
+    local raidFrame = CreateFrame("Button", "CompactRaidFrame7", UIParent)
+    raidFrame.unit = "raid2"
+    function raidFrame:IsVisible() return self:IsShown() end
+    assertEqual(MRF.Glow.FindUnit("healera"), "raid2")
+    assertEqual(MRF.Glow.FindUnit("Healera-Area52"), "raid2")
+    assertEqual(MRF.Glow.FindUnit("Healera-Illidan"), nil)
+    assertEqual(MRF.Glow.FindFrame("raid2"), raidFrame)
+
+    -- Cell's combined layout keeps all 40 buttons under header 0.
+    raidFrame:Hide()
+    local cell = CreateFrame("Button", "CellRaidFrameHeader0UnitButton33", UIParent)
+    cell.unit = "raid2"
+    function cell:IsVisible() return self:IsShown() end
+    assertEqual(MRF.Glow.FindFrame("raid2"), cell)
+    _G.CellRaidFrameHeader0UnitButton33 = nil
+    raidFrame:Show()
+
+    MRem.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\ntime:20;tag:everyone;glowunit:Healera;text:PI;", false)
+    local id = _G.RoomFortyDB.personalReminders["3420-16"].custom[1].id
+    MRem.Engine.StartSession(3420, 16, 100)
+    MRem.Engine.Evaluate(105)
+    assertFalse(MRF.Glow.IsActive(id))
+    MRem.Engine.Evaluate(115)
+    assertTrue(MRF.Glow.IsActive(id))
+    MRem.Engine.Evaluate(121.5)
+    assertFalse(MRF.Glow.IsActive(id), "gone with the reminder")
+    MRem.Engine.StartSession(3420, 16, 200)
+    MRem.Engine.Evaluate(215)
+    assertTrue(MRF.Glow.IsActive(id))
+    MRem.Engine.StopSession()
+    assertFalse(MRF.Glow.IsActive(id), "a wipe must not leave a frame glowing")
+    MRem.LivePush.ClearPastedNotes()
+    _G.CompactRaidFrame7 = nil
+    _G.UnitName = realUnitName
+    _G.GetNumGroupMembers = function() return 1 end
+  end)
+
+  test("N4: Finds VuhDo's own-player button in a raid and ElvUI's flat raid layout", function()
+    _G.UnitIsUnit = function(a, b) return a == b or (a == "raid1" and b == "player") end
+    local function button(name, unit, attr)
+      local f = CreateFrame("Button", name, UIParent)
+      f.unit = unit
+      function f:IsVisible() return self:IsShown() end
+      function f:GetAttribute(key) return key == "unit" and attr or nil end
+      return f
+    end
+    local vuhdo = button("Vd7H3", "", "player")
+    assertEqual(MRF.Glow.FindFrame("raid1"), vuhdo)
+    assertEqual(MRF.Glow.FindFrame("raid2"), nil)
+    local elv = button("ElvUF_Raid2Group1UnitButton27", "raid2")
+    assertEqual(MRF.Glow.FindFrame("raid2"), elv)
+    _G.Vd7H3, _G.ElvUF_Raid2Group1UnitButton27, _G.UnitIsUnit = nil, nil, nil
+  end)
+
+  test("N5/N6: Glow sits above its raid frame, waits a frame on roster changes, and survives secret names", function()
+    local realUnitName, realAfter, realCreate = _G.UnitName, _G.C_Timer.After, _G.CreateFrame
+    local size, names = 2, { raid1 = "Tester", raid2 = "Healera" }
+    _G.GetNumGroupMembers = function() return size end
+    _G.UnitName = function(u) return names[u], nil end
+    local made = {}
+    _G.CreateFrame = function(...)
+      local f = realCreate(...)
+      made[#made + 1] = f
+      return f
+    end
+    loadAddonFile("assets/addon/RoomForty/Glow.lua") -- fresh overlay pool and event frame
+    local Glow = MRF.Glow
+    local events = made[1]
+    local target = realCreate("Button", "CompactRaidFrame9", UIParent)
+    target.unit = "raid2"
+    function target:IsVisible() return self:IsShown() end
+
+    target:SetFrameStrata("HIGH")
+    target:SetFrameLevel(40)
+    assertEqual(Glow.Start("g", { "Healera" }), 1)
+    local overlay = made[2]
+    assertEqual(overlay:GetFrameStrata(), "HIGH")
+    assertTrue(overlay:GetFrameLevel() > 40)
+    target:SetFrameStrata("DIALOG")
+    Glow.Refresh()
+    assertEqual(overlay:GetFrameStrata(), "DIALOG")
+    target:SetFrameStrata("LOW")
+    Glow.Refresh()
+    assertEqual(overlay:GetFrameStrata(), "HIGH")
+
+    local queued = {}
+    _G.C_Timer.After = function(_, fn) queued[#queued + 1] = fn end
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    assertEqual(#queued, 1, "one lookup per burst")
+    target:Hide() -- the raid-frame addon reacts after us
+    assertTrue(overlay:IsShown())
+    queued[1]()
+    assertFalse(overlay:IsShown(), "looked up after the frames settled")
+    target:Show()
+
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    names = { raid1 = "SECRET", raid2 = "SECRET" }
+    assertEqual(Glow.FindUnit("Healera"), "raid2")
+    assertEqual(Glow.FindUnit("Healera-Area52"), "raid2")
+    assertEqual(Glow.FindUnit("Nobody"), nil)
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    assertEqual(Glow.FindUnit("Healera"), "raid2", "same size: the list still holds")
+    size = 1
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    size = 2
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    assertEqual(Glow.FindUnit("Healera"), nil, "someone left mid-fight: raidN may have shifted")
+
+    Glow.Stop("g")
+    _G.issecretvalue, _G.CompactRaidFrame9 = nil, nil
+    _G.UnitName, _G.C_Timer.After, _G.CreateFrame = realUnitName, realAfter, realCreate
+    _G.GetNumGroupMembers = function() return 1 end
+  end)
+
+  test("N5: Switching to a profile with Reminders off mid-pull clears glows, rows and the note", function()
+    MRem.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\ntime:20;tag:everyone;glowunit:Tester;text:PI;", false)
+    local id = _G.RoomFortyDB.personalReminders["3420-16"].custom[1].id
+    MRem.Engine.StartSession(3420, 16, 100)
+    MRem.Engine.Evaluate(115)
+    local row, noteFrame = MRem.Display.GetItemPool()[1], MRem.Display.GetNoteAnchor()
+    assertTrue(MRF.Glow.IsActive(id) and row:IsShown() and noteFrame:IsShown())
+    local before = MRF.Profile.GetActiveProfileName()
+    _G.RoomFortyDB.profiles.Off = { overrides = { ["modules.Reminders.enabled"] = false }, guildSnapshot = {}, anchors = {} }
+    MRF.Profile.SelectProfile("Off")
+    MRem.Engine.Evaluate(115.5)
+    assertFalse(MRF.Glow.IsActive(id))
+    assertFalse(row:IsShown())
+    assertFalse(noteFrame:IsShown())
+    MRF.Profile.SelectProfile(before)
+    MRem.Engine.Evaluate(116)
+    assertTrue(MRF.Glow.IsActive(id), "back with the module")
+    MRem.Engine.StopSession()
+    MRem.LivePush.ClearPastedNotes()
+    MRF.Profile.DeleteProfile("Off")
+  end)
+
+  test("N7: The assignments panel fits wrapped lines on first show and counts the lines left out", function()
+    MRF.ReadyCheck.ShowAssignments({ "x" })
+    local panel = _G.RoomFortyReadyCheckAssignments
+    MRF.ReadyCheck.HideAssignments()
+    local real = panel.body.GetStringHeight
+    panel.body.GetStringHeight = function() return panel:IsShown() and 200 or 0 end
+    MRF.ReadyCheck.ShowAssignments({ "a", "b", "c", "d", "e", "f", "g", "h" })
+    assertEqual(panel:GetHeight(), 236)
+    assertTrue(string.find(panel.body:GetText(), "+2 more not shown", 1, true) ~= nil)
+    panel.body.GetStringHeight = real
+    MRF.ReadyCheck.HideAssignments()
+  end)
+
+  test("N2: the /rf break command passes what was typed", function()
+    local real, got = MRF.EncounterBus.RequestBreak, nil
+    MRF.EncounterBus.RequestBreak = function(v) got = v end
+    _G.SlashCmdList.ROOMFORTY("break cancel")
+    assertEqual(got, "cancel")
+    MRF.EncounterBus.RequestBreak = real
+  end)
+
+  test("assign lines show on the ready check, and the break bar shows, counts down and hides", function()
+    MRem.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\nassign:Soak {rt1} first;tag:Tester;\nassign:Not you;tag:Somebodyelse;", false)
+    MRF.FireCallback("READY_CHECK_STARTED")
+    local panel = _G.RoomFortyReadyCheckAssignments
+    assertTrue(panel ~= nil and panel:IsShown())
+    assertTrue(string.find(panel.body:GetText(), "Soak", 1, true) ~= nil)
+    assertEqual(string.find(panel.body:GetText(), "Not you", 1, true), nil)
+    MRF.ReadyCheck.HideAssignments()
+    MRF.Profile.SetOverride("reminders.readyCheckAssignments", false)
+    MRF.FireCallback("READY_CHECK_STARTED")
+    assertFalse(panel:IsShown())
+    MRem.LivePush.ClearPastedNotes()
+    MRF.Profile.ResetActiveProfileOverrides()
+
+    local clock = 500
+    _G.GetTime = function() return clock end
+    MRF.EncounterBus.StartBreak(300, "Officer-Area52")
+    local bar = _G.RoomFortyBreakBar
+    assertTrue(bar:IsShown())
+    assertEqual(bar.timer:GetText(), "5:00")
+    clock = 560
+    MRF.Break.Tick(clock)
+    assertEqual(bar.timer:GetText(), "4:00")
+    MRF.Profile.SetOverride("core.breakBar", false)
+    assertFalse(bar:IsShown())
+    MRF.Profile.ResetToGuildDefault("core.breakBar")
+    assertTrue(bar:IsShown())
+    clock = 800.1
+    MRF.Break.Tick(clock)
+    assertFalse(bar:IsShown())
+    _G.GetTime = nil
+  end)
+
+  test("N8/N10: No spoken break end with the bar off, and the bar is styled before any break", function()
+    local realCreate, made = _G.CreateFrame, {}
+    _G.CreateFrame = function(...)
+      local f = realCreate(...)
+      made[#made + 1] = f
+      return f
+    end
+    loadAddonFile("assets/addon/RoomForty/Break.lua")
+    made[1]:Fire("OnEvent", "PLAYER_LOGIN")
+    _G.CreateFrame = realCreate
+    local bar = _G.RoomFortyBreakBar
+    assertFalse(bar:IsShown())
+    assertEqual(bar.label:GetText(), "Break")
+    assertTrue(bar.icon._texCoord ~= nil and bar.fill._barTex ~= nil)
+
+    local realCue, cues, clock = MRF.Audio.PlayCue, 0, 500
+    MRF.Audio.PlayCue = function() cues = cues + 1 end
+    _G.GetTime = function() return clock end
+    for _, on in ipairs({ true, false }) do
+      MRF.Profile.SetOverride("core.breakBar", on)
+      MRF.EncounterBus.StartBreak(60, "Officer-Area52")
+      clock = clock + 61
+      MRF.Break.Tick(clock)
+      assertEqual(cues, 1, "only the break with the bar on speaks")
+    end
+    MRF.Audio.PlayCue = realCue
+    _G.GetTime = nil
+    MRF.Profile.ResetActiveProfileOverrides()
+  end)
+
+  test("Q1: a server-outdated stub explains itself in the note and the sync pill", function()
+    _G.RoomForty_Data = { schemaVersion = 1, status = "serverUnsupported" }
+    assertEqual(MRF.GetDataSummary().status, "serverUnsupported")
+    assertEqual(MRF.GetDataSummary().planCount, 0)
+    MRem.Engine.LoadDefaultPreview()
+    assertTrue(string.find(MRem.Display.GetNoteAnchor().header:GetText(), "Server outdated, tell an officer", 1, true) ~= nil)
+    _G.RoomForty_Data = nil
   end)
 
   -- Restore pure-Lua globals cleanly

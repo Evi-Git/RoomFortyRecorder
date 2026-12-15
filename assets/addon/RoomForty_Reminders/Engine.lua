@@ -3,6 +3,10 @@
 -- Pure-logic scheduler (`Engine.Evaluate`) paired with WoW `OnUpdate` ticker
 -- (0.05s cadence during encounters or `/rf test`). Fires `OGG > TTS > Sound`
 -- cues and `5-4-3-2-1` countdowns via `RoomForty.Audio`.
+--
+-- `Evaluate` runs 20 times a second for a whole pull, so it must not create
+-- garbage (QA Q3): rows, lists and the comparator are reused between ticks.
+-- `tools/addon/test_lua.lua` fails if a tick starts allocating again.
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
@@ -22,13 +26,26 @@ local runtime = {
   reminders = {},
   allLines = {},
   staticLines = {},
+  assignments = {},
+  pasteInfo = nil,
+  preTest = nil,
   startedAt = 0,
   phase = 1,
   phaseStartedAt = {},
   firedCues = {},
   firedCountdowns = {},
   activeVisible = {},
+  activeGlows = {},
 }
+
+local function stopGlows()
+  for id in pairs(runtime.activeGlows) do
+    runtime.activeGlows[id] = nil
+    if RF.Glow then
+      RF.Glow.Stop(id)
+    end
+  end
+end
 
 local function getSetting(key, fallback)
   if RF.Profile and RF.Profile.Get then
@@ -95,12 +112,25 @@ function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit
 
   local identity = identityOverride or RF.GetPlayerIdentity()
   local includeShared = getSetting("reminders.showShared", false)
-  local compiled, allLines, staticLines = Reminders.PlanMerge.CompilePlan(plan, timeline, identity, {
+  local personalKey = Reminders.PlanMerge.PersonalKeyFor(
+    Reminders.PlanMerge.BossKey(encounterId, difficultyId),
+    plan
+  )
+  local compiled, allLines, staticLines, assignments = Reminders.PlanMerge.CompilePlan(plan, timeline, identity, {
     includeShared = includeShared,
+    bossKey = personalKey,
   })
   runtime.reminders = compiled
   runtime.allLines = allLines
   runtime.staticLines = staticLines
+  runtime.assignments = assignments
+  runtime.pasteInfo = Reminders.PlanMerge.GetPasteInfo(personalKey)
+  -- Reminder ids can disappear with the old plan; the next tick restarts live glows.
+  stopGlows()
+  -- An officer's ready-check push lands after the ready check opened.
+  if RF.ReadyCheck and RF.ReadyCheck.IsReadyCheckActive and RF.ReadyCheck.IsReadyCheckActive() then
+    Engine.ShowAssignments()
+  end
 
   if Reminders.Display and Reminders.Display.RenderNote then
     Reminders.Display.RenderNote(runtime, 0)
@@ -108,7 +138,38 @@ function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit
   return compiled, allLines, staticLines
 end
 
---- Collect unique `(encounterId, difficultyId)` boss plans available in Data.lua / livePush.
+--- Show this raider's `assign:` lines for the loaded boss on the ready-check panel.
+function Engine.ShowAssignments()
+  if not RF.ReadyCheck or not RF.ReadyCheck.ShowAssignments then
+    return
+  end
+  if not RF.IsModuleEnabled("Reminders") or getSetting("reminders.readyCheckAssignments", true) == false then
+    RF.ReadyCheck.ShowAssignments(nil)
+    return
+  end
+  local lines = {}
+  for i = 1, #runtime.assignments do
+    lines[i] = Reminders.NoteParser.FormatText(runtime.assignments[i])
+  end
+  RF.ReadyCheck.ShowAssignments(lines)
+end
+
+--- Recompile what is loaded after a setting, push or paste changed. `/rf test`
+--- owns the runtime while it plays, so it only gets redrawn.
+function Engine.Reload()
+  if runtime.testMode then
+    if Reminders.Display and Reminders.Display.RenderNote then
+      Reminders.Display.RenderNote(runtime, 0)
+    end
+  elseif runtime.encounterId then
+    Engine.LoadBoss(runtime.encounterId, runtime.difficultyId)
+  else
+    Engine.LoadDefaultPreview()
+  end
+end
+
+--- Collect unique `(encounterId, difficultyId)` boss plans available in Data.lua,
+--- livePush, and (last) bosses that only have a pasted note.
 function Engine.ListAvailableBosses()
   local seen = {}
   local list = {}
@@ -151,7 +212,26 @@ function Engine.ListAvailableBosses()
       end
     end
   end
+  local pastedKeys = Reminders.PlanMerge.ListPastedKeys(db)
+  for i = 1, #pastedKeys do
+    local key = pastedKeys[i]
+    local enc, diff = string.match(key, "^(%d+)%-(%d+)$")
+    enc = tonumber(enc)
+    if enc and enc > 0 and not seen[key] then
+      seen[key] = true
+      list[#list + 1] = {
+        key = key,
+        encounterId = enc,
+        difficultyId = tonumber(diff),
+        isCurrentWeek = false,
+        pastedOnly = true,
+      }
+    end
+  end
   table.sort(list, function(a, b)
+    if a.pastedOnly ~= b.pastedOnly then
+      return b.pastedOnly == true
+    end
     if a.isCurrentWeek ~= b.isCurrentWeek then
       return a.isCurrentWeek
     end
@@ -237,18 +317,22 @@ function Engine.LoadDefaultPreview()
     end
     return Engine.LoadBoss(bosses[1].encounterId, bosses[1].difficultyId, nil, false)
   end
-  local db = RF.Profile and RF.Profile.GetDB()
-  if type(db) == "table" and type(db.pastedNotes) == "table" then
-    for _, p in pairs(db.pastedNotes) do
-      if type(p) == "table" and p.encounterId ~= nil then
-        return Engine.LoadBoss(p.encounterId, p.difficultyId or 16, nil, false)
-      end
-    end
+  -- Only an untagged paste is left to show (bosses with a pasted note are listed above).
+  if #Reminders.PlanMerge.ListPastedKeys() > 0 then
+    return Engine.LoadBoss(0, 16, nil, false)
   end
+  stopGlows()
   runtime.plan = nil
+  runtime.planSource = nil
+  runtime.timeline = nil
+  runtime.encounterId = nil
+  runtime.difficultyId = nil
+  runtime.bossExplicit = false
   runtime.reminders = {}
   runtime.allLines = {}
   runtime.staticLines = {}
+  runtime.assignments = {}
+  runtime.pasteInfo = nil
   if Reminders.Display and Reminders.Display.RenderNote then
     Reminders.Display.RenderNote(runtime, 0)
   end
@@ -259,6 +343,7 @@ function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
   Engine.LoadBoss(encounterId, difficultyId, identityOverride, true)
   runtime.active = true
   runtime.testMode = false
+  runtime.preTest = nil
   runtime.pullCountdownEndAt = 0
   runtime.startedAt = t
   runtime.phase = 1
@@ -278,6 +363,7 @@ function Engine.RecoverSession(encState, now, identityOverride)
   Engine.LoadBoss(encState.encounterId, encState.difficultyId or 16, identityOverride, true)
   runtime.active = true
   runtime.testMode = false
+  runtime.preTest = nil
   runtime.pullCountdownEndAt = 0
   runtime.startedAt = encState.startedAt or t
   runtime.phase = tonumber(encState.phase) or 1
@@ -315,6 +401,9 @@ function Engine.StartPullCountdown(seconds, now)
   local sec = tonumber(seconds) or 0
   if sec <= 0 then
     runtime.pullCountdownEndAt = 0
+    if not runtime.active then
+      stopGlows()
+    end
     if not runtime.active and Reminders.Display and Reminders.Display.ClearReminders then
       Reminders.Display.ClearReminders()
     end
@@ -327,6 +416,10 @@ function Engine.StartPullCountdown(seconds, now)
 end
 
 function Engine.StopSession()
+  local wasTest = runtime.testMode
+  local preTest = runtime.preTest
+  runtime.preTest = nil
+  stopGlows()
   runtime.active = false
   runtime.testMode = false
   runtime.pullCountdownEndAt = 0
@@ -337,6 +430,14 @@ function Engine.StopSession()
     end
     if Reminders.Display.RenderNote then
       Reminders.Display.RenderNote(runtime, 0)
+    end
+  end
+  -- Q6: `/rf test` loads sample rows into the runtime; put back what was there.
+  if wasTest then
+    if preTest then
+      Engine.LoadBoss(preTest.encounterId, preTest.difficultyId, nil, true)
+    else
+      Engine.LoadDefaultPreview()
     end
   end
 end
@@ -366,28 +467,55 @@ function Engine.RemainingFor(rem, now)
   return (runtime.startedAt + (rem.t or rem.absT or 0)) - t
 end
 
+local NOTHING = {}
+local rowPool = {}
+local visible = {}
+local events = {}
+
+local function bySoonest(a, b)
+  if a.remaining ~= b.remaining then
+    return a.remaining < b.remaining
+  end
+  return tostring(a.entry.id) < tostring(b.entry.id)
+end
+
+local function truncate(list, size)
+  for i = #list, size + 1, -1 do
+    list[i] = nil
+  end
+end
+
 --- Evaluate active reminders at timestamp `now`:
 ---   * Updates `runtime.activeVisible` with upcoming reminders inside `lookahead`
 ---     (up to `maxVisible`), keeping expired reminders visible for a brief 1.2s
 ---     "NOW!" flash before pruning.
 ---   * Fires `5..1` countdown ticks and on-time audio cues via `RoomForty.Audio`
 ---     ONLY for personal (`rem.isMine`) reminders (never teammates' shared CDs).
---- Returns `activeVisible`, `eventsFired` (for unit test assertions).
+---   * Glows `rem.glowUnits` raid frames while a personal reminder is in its window.
+--- Returns `activeVisible`, `eventsFired` (for unit test assertions). Both tables and
+--- their rows are REUSED by the next call: read them, never keep them.
 function Engine.Evaluate(now)
   local t = now or RF.Now()
   local inPullCountdown = (not runtime.active) and (runtime.pullCountdownEndAt > 0)
   if inPullCountdown and t > (runtime.pullCountdownEndAt + 1.5) then
     runtime.pullCountdownEndAt = 0
     inPullCountdown = false
+    stopGlows()
     if Reminders.Display and Reminders.Display.ClearReminders then
       Reminders.Display.ClearReminders()
     end
   end
   if not runtime.active and not inPullCountdown then
-    return {}, {}
+    return NOTHING, NOTHING
   end
   if not RF.IsModuleEnabled("Reminders") then
-    return {}, {}
+    -- A profile switch turns the module off without `OnDisable`: leave nothing on screen.
+    stopGlows()
+    if Reminders.Display and Reminders.Display.ClearReminders then
+      Reminders.Display.ClearReminders()
+      Reminders.Display.RenderNote(runtime, t - runtime.startedAt, true)
+    end
+    return NOTHING, NOTHING
   end
 
   -- Advance static timeline phase fallback when no boss mod has taken over.
@@ -398,22 +526,42 @@ function Engine.Evaluate(now)
   local defaultLookahead = tonumber(getSetting("reminders.lookahead", 8)) or 8
   local maxVisible = tonumber(getSetting("reminders.maxVisible", 6)) or 6
   local defaultCountdown = tonumber(getSetting("audio.countdownFrom", 5)) or 5
-  local visible = {}
-  local events = {}
+  local glowEnabled = RF.Glow ~= nil and getSetting("reminders.glowUnits", true) ~= false
+  local visibleCount = 0
+  truncate(events, 0)
 
   for i = 1, #runtime.reminders do
     local rem = runtime.reminders[i]
     local remaining = Engine.RemainingFor(rem, t)
     if remaining ~= nil then
       local lookahead = tonumber(rem.duration) or defaultLookahead
-      if remaining <= lookahead and remaining >= -1.2 then
-        visible[#visible + 1] = {
-          entry = rem,
-          remaining = remaining,
-          lookahead = lookahead,
-          progress = math.max(0, math.min(1, 1 - (remaining / math.max(0.1, lookahead)))),
-          urgent = remaining <= 3.0,
-        }
+      local inWindow = remaining <= lookahead and remaining >= -1.2
+      if inWindow then
+        visibleCount = visibleCount + 1
+        local row = rowPool[visibleCount]
+        if not row then
+          row = {}
+          rowPool[visibleCount] = row
+        end
+        row.entry = rem
+        row.remaining = remaining
+        row.lookahead = lookahead
+        row.progress = math.max(0, math.min(1, 1 - (remaining / math.max(0.1, lookahead))))
+        row.urgent = remaining <= 3.0
+        visible[visibleCount] = row
+      end
+
+      if rem.glowUnits and rem.isMine then
+        local wantGlow = inWindow and glowEnabled
+        if wantGlow and not runtime.activeGlows[rem.id] then
+          runtime.activeGlows[rem.id] = true
+          RF.Glow.Start(rem.id, rem.glowUnits, rem.colors)
+        elseif not wantGlow and runtime.activeGlows[rem.id] then
+          runtime.activeGlows[rem.id] = nil
+          if RF.Glow then
+            RF.Glow.Stop(rem.id)
+          end
+        end
       end
 
       -- Audio cues & countdowns fire ONLY for personal reminders (`rem.isMine`),
@@ -423,9 +571,10 @@ function Engine.Evaluate(now)
         if cdFrom and cdFrom >= 1 and remaining > 0 and remaining <= cdFrom then
           local sec = math.ceil(remaining)
           if sec >= 1 and sec <= cdFrom then
-            local cdKey = rem.id .. ":" .. tostring(sec)
-            if not runtime.firedCountdowns[cdKey] then
-              runtime.firedCountdowns[cdKey] = true
+            -- Lowest second already counted for this reminder: each one fires once.
+            local lastSec = runtime.firedCountdowns[rem.id]
+            if not lastSec or sec < lastSec then
+              runtime.firedCountdowns[rem.id] = sec
               if RF.Audio then
                 RF.Audio.PlayCountdownTick(sec, "Reminders")
               end
@@ -453,20 +602,9 @@ function Engine.Evaluate(now)
     end
   end
 
-  table.sort(visible, function(a, b)
-    if a.remaining ~= b.remaining then
-      return a.remaining < b.remaining
-    end
-    return tostring(a.entry.id) < tostring(b.entry.id)
-  end)
-
-  if #visible > maxVisible then
-    local trimmed = {}
-    for i = 1, maxVisible do
-      trimmed[i] = visible[i]
-    end
-    visible = trimmed
-  end
+  truncate(visible, visibleCount)
+  table.sort(visible, bySoonest)
+  truncate(visible, maxVisible)
 
   runtime.activeVisible = visible
 
@@ -475,7 +613,7 @@ function Engine.Evaluate(now)
       Reminders.Display.RenderReminders(visible)
     end
     if runtime.active and Reminders.Display.RenderNote then
-      Reminders.Display.RenderNote(runtime, t - runtime.startedAt)
+      Reminders.Display.RenderNote(runtime, t - runtime.startedAt, true)
     end
   end
 
@@ -490,7 +628,17 @@ end
 
 --- Run `/rf test` 15-second synthetic reminder simulation out of raid.
 function Engine.RunLiveTest(now)
+  if runtime.active and not runtime.testMode then
+    RF.PrintError("Reminder test is not available during a boss pull.")
+    return false
+  end
   local t = now or RF.Now()
+  if not runtime.testMode then
+    runtime.preTest = (runtime.bossExplicit and runtime.encounterId)
+        and { encounterId = runtime.encounterId, difficultyId = runtime.difficultyId }
+      or nil
+  end
+  stopGlows()
   local sample = {
     { id = "test-1", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 4, t = 4, absT = 4, spellId = 62618, text = "Power Word: Barrier", countdown = 3, duration = 8 },
     { id = "test-2", kind = "note", isMine = true, ownerName = "Everyone", timer = "pull", ph = 1, pt = 8, t = 8, absT = 8, text = "Stack on {rt1} Star for Soak", countdown = 3, duration = 8 },
@@ -508,6 +656,8 @@ function Engine.RunLiveTest(now)
   runtime.reminders = sample
   runtime.allLines = sample
   runtime.staticLines = { "Live Test Mode — drag frames with /rf unlock" }
+  runtime.assignments = {}
+  runtime.pasteInfo = nil
   runtime.startedAt = t
   runtime.phase = 1
   runtime.phaseStartedAt = { [1] = t }
@@ -516,6 +666,7 @@ function Engine.RunLiveTest(now)
   runtime.activeVisible = {}
   RF.Print("Running 15s live reminder test...")
   Engine.Evaluate(t)
+  return true
 end
 
 -- ---- Live WoW Runtime Hooks ------------------------------------------------
@@ -577,8 +728,11 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("PLAN_UPDATED", Engine, function(_, encId, diffId)
-    if runtime.active and not runtime.testMode and runtime.encounterId == encId then
-      Engine.LoadBoss(encId, diffId)
+    if runtime.active and not runtime.testMode then
+      -- Mid-pull, only the plan of the boss and difficulty being fought may reload.
+      if runtime.encounterId == encId and (runtime.difficultyId or 16) == (diffId or 16) then
+        Engine.LoadBoss(encId, diffId)
+      end
     elseif not runtime.active then
       Engine.LoadBoss(encId, diffId, nil, encId ~= nil and encId > 0)
     end
@@ -586,12 +740,12 @@ if RF.IsWoW then
 
   RF.RegisterCallback("SETTING_CHANGED", Engine, function(_, key)
     if string.sub(tostring(key or ""), 1, 10) == "reminders." or string.sub(tostring(key or ""), 1, 5) == "note." or string.sub(tostring(key or ""), 1, 5) == "core." then
-      if runtime.encounterId then
-        Engine.LoadBoss(runtime.encounterId, runtime.difficultyId)
-      else
-        Engine.LoadDefaultPreview()
-      end
+      Engine.Reload()
     end
+  end)
+
+  RF.RegisterCallback("READY_CHECK_STARTED", Engine, function()
+    Engine.ShowAssignments()
   end)
 
   local ticker = CreateFrame("Frame")

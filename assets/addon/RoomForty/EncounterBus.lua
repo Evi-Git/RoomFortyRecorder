@@ -90,6 +90,9 @@ function Bus.StartEncounter(encounterId, encounterName, difficultyId, groupSize,
   state.phaseSource = "pull"
   state.pullEndAt = 0
   state.lastBossHealth = nil
+  if state.breakEndAt > 0 then
+    Bus.StartBreak(0, nil)
+  end
   persistActiveEncounter()
   RF.FireCallback("ENCOUNTER_STARTED", state)
 end
@@ -249,35 +252,131 @@ function Bus.RequestPull(seconds)
   Bus.StartPull(sec, RF.GetPlayerNameRealm())
 end
 
+-- BigWigs and DBM share one break message: prefix `D5`, text
+-- `<empty>\t<protocol 1>\tBT\t<seconds>` (0 = cancel), 1 to 60 minutes, honoured only
+-- from a leader or assistant (checked against both addons' public source, 2026-12-15).
+local DBM_PREFIX = "D5"
+local BREAK_MIN_SECONDS = 60
+local BREAK_MAX_SECONDS = 3600
+-- One break reaches us up to three times (RF40, D5, and BigWigs' own callback).
+local BREAK_REPEAT_SECONDS = 2
+
 function Bus.StartBreak(seconds, sender)
-  local sec = RF.SafeNumber(seconds, 0)
+  local sec = RF.SafeNumber(seconds, nil)
+  if not sec or sec ~= sec or sec > BREAK_MAX_SECONDS then
+    return false
+  end
   local db = RF.Profile and RF.Profile.GetDB()
+  local now = RF.Now()
   if sec <= 0 then
+    local wasRunning = state.breakEndAt > now
     state.breakEndAt = 0
     if db then db.breakEndEpoch = nil end
-    RF.FireCallback("BREAK_CANCELED", sender)
-    return
+    if wasRunning then
+      RF.FireCallback("BREAK_CANCELED", sender)
+    end
+    return wasRunning
   end
-  state.breakEndAt = RF.Now() + sec
+  if state.inEncounter then
+    return false
+  end
+  local newEnd = now + sec
+  if state.breakEndAt > now and math.abs(newEnd - state.breakEndAt) <= BREAK_REPEAT_SECONDS then
+    return false
+  end
+  state.breakEndAt = newEnd
   if db then
     db.breakEndEpoch = RF.ServerTime() + sec
   end
   RF.FireCallback("BREAK_STARTED", sec, state.breakEndAt, sender)
+  return true
 end
 
-function Bus.RequestBreak(minutes)
-  local sec = math.max(0, math.floor((tonumber(minutes) or 5) * 60))
+--- Tell BigWigs and DBM users about a break started with `/rf break`.
+local function sendBossModBreak(sec)
+  if type(IsInGroup) ~= "function" or not IsInGroup() then
+    return false
+  end
+  if type(C_ChatInfo) ~= "table" or type(C_ChatInfo.SendAddonMessage) ~= "function" then
+    return false
+  end
+  local channel = "PARTY"
+  if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+    channel = "INSTANCE_CHAT"
+  elseif type(IsInRaid) == "function" and IsInRaid() then
+    channel = "RAID"
+  end
+  return pcall(C_ChatInfo.SendAddonMessage, DBM_PREFIX, string.format("\t1\tBT\t%d", sec), channel)
+end
+
+--- Handle a `D5` addon message; only its break timer matters here.
+function Bus.HandleBossModMessage(message, channel, sender)
+  if RF.IsSecret(message) or RF.IsSecret(sender) or type(message) ~= "string" then
+    return false
+  end
+  if channel ~= "RAID" and channel ~= "PARTY" and channel ~= "INSTANCE_CHAT" then
+    return false
+  end
+  local secText = string.match(message, "^[^\t]*\t%d+\tBT\t(%d+)")
+  local sec = tonumber(secText)
+  if not sec or (sec > 0 and sec < BREAK_MIN_SECONDS) then
+    return false
+  end
+  if not RF.Comms or not RF.Comms.IsAuthorizedOfficerSender(sender) then
+    return false
+  end
+  return Bus.StartBreak(sec, sender)
+end
+
+local BREAK_CANCEL_WORDS = { cancel = true, stop = true, off = true }
+
+-- Minutes typed after `/rf break`: nothing = 5, a cancel word = 0, and nil for
+-- anything else, so a typo never starts a break for the whole raid.
+local function parseBreakMinutes(input)
+  local text = string.lower(RF.Trim(tostring(input or "")))
+  if text == "" then
+    return 5
+  end
+  if BREAK_CANCEL_WORDS[text] then
+    return 0
+  end
+  return string.match(text, "^%d+%.?%d*$") and tonumber(text) or nil
+end
+
+--- `/rf break [minutes]` (0, cancel, stop or off cancels). Returns true when the
+--- break was sent.
+function Bus.RequestBreak(input)
+  local minutes = parseBreakMinutes(input)
+  local sec = minutes and math.floor(minutes * 60)
+  if not sec or sec > BREAK_MAX_SECONDS or (minutes > 0 and sec < BREAK_MIN_SECONDS) then
+    RF.PrintError("Use /rf break <1-60 minutes>, or /rf break cancel.")
+    return false
+  end
+  local inGroup = type(IsInGroup) == "function" and IsInGroup()
+  if inGroup and not RF.IsOfficer() then
+    RF.PrintError("Only the Raid Leader or an Assistant can start a break.")
+    return false
+  end
+  -- Queued comms would start everyone else's break late, so don't queue one.
+  if state.inEncounter or (RF.Comms and RF.Comms.IsLockedDown()) then
+    RF.PrintError("Can't start or cancel a break during combat.")
+    return false
+  end
   if RF.Comms then
     RF.Comms.Send("BREAK", { sec = sec })
   end
-  Bus.StartBreak(sec, RF.GetPlayerNameRealm())
+  sendBossModBreak(sec)
+  if not Bus.StartBreak(sec, RF.GetPlayerNameRealm()) and sec == 0 then
+    RF.Print("No break is running.")
+  end
+  return true
 end
 
 function Bus.RestorePersistedBreak()
   local db = RF.Profile and RF.Profile.GetDB()
   if db and type(db.breakEndEpoch) == "number" then
     local rem = db.breakEndEpoch - RF.ServerTime()
-    if rem > 1 then
+    if rem > 1 and rem <= BREAK_MAX_SECONDS then
       state.breakEndAt = RF.Now() + rem
       RF.FireCallback("BREAK_STARTED", rem, state.breakEndAt, "persisted")
     else
@@ -310,6 +409,9 @@ function Bus.HookBossMods()
     end)
     pcall(_G.BigWigsLoader.RegisterMessage, Bus, "BigWigs_StartBreak", function(_, _, sec, nick)
       Bus.StartBreak(sec, nick)
+    end)
+    pcall(_G.BigWigsLoader.RegisterMessage, Bus, "BigWigs_StopBreak", function(_, _, _, nick)
+      Bus.StartBreak(0, nick)
     end)
   end
   if not hookedDBM and type(_G.DBM) == "table" and type(_G.DBM.RegisterCallback) == "function" then
@@ -350,6 +452,7 @@ if RF.IsWoW then
   frame:RegisterEvent("ENCOUNTER_START")
   frame:RegisterEvent("ENCOUNTER_END")
   frame:RegisterEvent("ENCOUNTER_STATE_CHANGED")
+  frame:RegisterEvent("CHAT_MSG_ADDON")
   frame:RegisterEvent("START_PLAYER_COUNTDOWN")
   frame:RegisterEvent("CANCEL_PLAYER_COUNTDOWN")
   -- Native 12.1.7 encounter timeline & warning relay for RoomForty_Timers (PR 6)
@@ -358,7 +461,14 @@ if RF.IsWoW then
   pcall(frame.RegisterEvent, frame, "ENCOUNTER_WARNING")
 
   frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5, arg6)
-    if event == "PLAYER_LOGIN" then
+    if event == "CHAT_MSG_ADDON" then
+      if arg1 == DBM_PREFIX then
+        Bus.HandleBossModMessage(arg2, arg3, arg4)
+      end
+    elseif event == "PLAYER_LOGIN" then
+      if type(C_ChatInfo) == "table" and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
+        C_ChatInfo.RegisterAddonMessagePrefix(DBM_PREFIX)
+      end
       Bus.HookBossMods()
       Bus.RestorePersistedBreak()
       Bus.RecoverEncounterOnLogin()

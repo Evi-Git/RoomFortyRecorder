@@ -27,6 +27,7 @@ Profile.DEFAULTS = {
   ["core.specProfileSync"] = false,
   ["core.readyCheckBar"] = true,
   ["core.readyCheckGatewayCheck"] = true,
+  ["core.breakBar"] = true,
 
   ["audio.enabled"] = true,
   ["audio.channel"] = "Master", -- "Master" | "SFX" | "Dialog"
@@ -77,6 +78,8 @@ Profile.DEFAULTS = {
   ["reminders.groupTextEnabled"] = true,
   ["reminders.groupBarsEnabled"] = true,
   ["reminders.groupCirclesEnabled"] = true,
+  ["reminders.glowUnits"] = true,
+  ["reminders.readyCheckAssignments"] = true,
 
   -- On-Screen Raid Note (Q15: hidden outside raid by default; 3 note views)
   ["note.enabled"] = true,
@@ -114,6 +117,7 @@ Profile.SCHEMA = {
 
   { key = "core.readyCheckBar", pillar = "Core", page = "Profiles & Ready Check", label = "Personal Ready Check Bar", kind = "toggle", desc = "Shows your Flask, Food, Raid Buffs, and Gateway Shard status during Ready Check." },
   { key = "core.readyCheckGatewayCheck", pillar = "Core", page = "Profiles & Ready Check", label = "Check Gateway Control Shard", kind = "toggle", desc = "Turn off if you bind Gateway Control Shard with BindPad or an external macro addon." },
+  { key = "core.breakBar", pillar = "Core", page = "Profiles & Ready Check", label = "Break Timer Bar", kind = "toggle", desc = "Shows a countdown bar for raid breaks, including breaks started from BigWigs or DBM, and says when the break is over. Turn off if your boss mod already does." },
   { key = "core.specProfileSync", pillar = "Core", page = "Profiles & Ready Check", label = "Auto-Switch Profile on Spec Change", kind = "toggle", desc = "Automatically switches to your bound profile whenever you change specialization." },
 
   { key = "modules.Reminders.enabled", pillar = "Reminders", page = "Combat Displays", label = "Enable Reminders Module", kind = "toggle", desc = "Turn on or off independently so you can safely dual-run alongside other raid addons." },
@@ -131,6 +135,9 @@ Profile.SCHEMA = {
   { key = "reminders.maxVisible", pillar = "Reminders", page = "Combat Displays", label = "Max Simultaneous Reminders", kind = "slider", min = 2, max = 12, step = 1, desc = "Maximum number of active reminders shown at once." },
   { key = "reminders.showShared", pillar = "Reminders", page = "Combat Displays", label = "Show Teammates' Cooldowns", kind = "toggle", desc = "Visuals only; off by default. Never plays audio for other raiders' cooldowns." },
   { key = "reminders.iconGlow", pillar = "Reminders", page = "Combat Displays", label = "Urgent Highlight (<3s)", kind = "toggle", desc = "Highlights reminders in red/amber when fewer than 3 seconds remain." },
+
+  { key = "reminders.glowUnits", pillar = "Reminders", page = "Combat Displays", label = "Glow Target Raid Frames", kind = "toggle", desc = "Highlights the raid frames named in a reminder (for example who gets your external) while it is on screen." },
+  { key = "reminders.readyCheckAssignments", pillar = "Reminders", page = "Combat Displays", label = "Assignments on Ready Check", kind = "toggle", desc = "Lists your assignments for the loaded boss when a Ready Check starts." },
 
   { key = "note.enabled", pillar = "Reminders", page = "Static Raid Note", label = "Enable On-Screen Raid Note", kind = "toggle", desc = "Shows your active boss assignment list on screen." },
   { key = "note.viewMode", pillar = "Reminders", page = "Static Raid Note", label = "Note View Mode", kind = "select", options = { { "personal", "Personal Reminders" }, { "all", "All Reminders" }, { "text", "Text Note Only" } }, desc = "Choose between only your own lines, the full raid assignment list, or free-text raid notes." },
@@ -269,6 +276,14 @@ local function migrateProfileLegacyFields(p)
   end
 end
 
+-- Bumped whenever an effective setting can have changed, so per-frame code can
+-- cache resolved settings instead of looking up dozens of them every tick.
+local revision = 0
+
+function Profile.GetRevision()
+  return revision
+end
+
 local function ensureDB()
   if type(_G.RoomFortyDB) ~= "table" then
     _G.RoomFortyDB = {}
@@ -290,7 +305,6 @@ local function ensureDB()
   db.specProfiles = db.specProfiles or {}
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
-  db.pastedNotes = db.pastedNotes or {}
   db.lootAwards = db.lootAwards or {}
   if type(db.trackedVersionAddons) ~= "table" then
     db.trackedVersionAddons = { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
@@ -420,6 +434,7 @@ function Profile.DeleteProfile(name)
 end
 
 function Profile.ResetActiveProfileOverrides()
+  revision = revision + 1
   local p = Profile.GetActiveProfile()
   p.overrides = {}
   p.guildSnapshot = {}
@@ -490,6 +505,7 @@ function Profile.GetProvenance(key)
 end
 
 function Profile.SetOverride(key, value)
+  revision = revision + 1
   local p = Profile.GetActiveProfile()
   local guildVal = Profile.GetGuildDefault(key)
   if valuesEqual(value, guildVal) then
@@ -503,6 +519,7 @@ function Profile.SetOverride(key, value)
 end
 
 function Profile.ResetToGuildDefault(key)
+  revision = revision + 1
   local p = Profile.GetActiveProfile()
   p.overrides[key] = nil
   p.guildSnapshot[key] = nil
@@ -524,6 +541,7 @@ end
 --- snapshots for existing overrides without pruning overrides that happen to
 --- match the current guild default (C9: keeps player pinned if guild flips back).
 function Profile.SyncGuildDefaults()
+  revision = revision + 1
   local p = Profile.GetActiveProfile()
   for key in pairs(p.overrides) do
     local guildVal = Profile.GetGuildDefault(key)

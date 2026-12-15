@@ -50,12 +50,13 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
     syncNow,
     installAddons,
     uninstallAddons,
+    removeProbe,
     setAutoSync,
     setWowRetailPath,
     openAddonsDir,
   } = useAddonSync();
   const [busyOp, setBusyOp] = React.useState<
-    null | 'sync' | 'install' | 'uninstall'
+    null | 'sync' | 'install' | 'uninstall' | 'probe'
   >(null);
   const [confirmUninstall, setConfirmUninstall] = React.useState(false);
 
@@ -160,6 +161,27 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
     }
   };
 
+  const handleRemoveProbe = async () => {
+    setBusyOp('probe');
+    try {
+      const res = await removeProbe();
+      toast(
+        res.ok
+          ? {
+              title: 'Removed the Room Forty Probe addon',
+              description: 'Run /reload in WoW if the game is already open.',
+            }
+          : {
+              title: "Couldn't remove the probe addon",
+              description: friendlyError(res.error),
+              variant: 'destructive',
+            },
+      );
+    } finally {
+      setBusyOp(null);
+    }
+  };
+
   const handleSyncNow = async () => {
     setBusyOp('sync');
     try {
@@ -202,7 +224,7 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
                 label={
                   busyOp === 'install'
                     ? 'Installing addons'
-                    : busyOp === 'uninstall'
+                    : busyOp === 'uninstall' || busyOp === 'probe'
                       ? 'Removing addons'
                       : 'Syncing addon'
                 }
@@ -312,12 +334,28 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="text-xs text-foreground num">
-                      {verLabel}
-                    </span>
+                    {addon.kind !== 'probe' && (
+                      <span className="text-xs text-foreground num">
+                        {verLabel}
+                      </span>
+                    )}
                     <StatusPill tone={badge.tone} dot>
                       {badge.label}
                     </StatusPill>
+                    {addon.kind === 'probe' && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        className={`${settingsButtonClass} gap-1.5`}
+                        disabled={busy}
+                        data-testid="addon-remove-probe-btn"
+                        aria-label="Remove the Room Forty Probe addon"
+                        onClick={handleRemoveProbe}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                        Remove
+                      </Button>
+                    )}
                   </div>
                 </div>
               );

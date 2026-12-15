@@ -279,6 +279,13 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     const sync = WowAddonSync.getInstance();
     const unsupported = await sync.syncNow(false);
     expect(unsupported.state).toBe('serverUnsupported');
+    // Q1: the addon is told why there are no plans, without looking synced.
+    const dataLua = path.join(addonsDir, 'RoomForty_Data', 'Data.lua');
+    expect(fs.readFileSync(dataLua, 'utf8')).toContain('serverUnsupported');
+    expect(unsupported.bundleHash).toBeNull();
+    expect(
+      unsupported.addons.find((a) => a.id === 'RoomForty_Data')?.state,
+    ).toBe('notInstalled');
 
     mockAddonBundleRequest.mockResolvedValueOnce({
       status: 200,
@@ -288,6 +295,79 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     const recovered = await sync.syncNow(true);
     expect(recovered.state).toBe('synced');
     expect(recovered.bundleHash).toBe('cccc3333');
+    expect(fs.readFileSync(dataLua, 'utf8')).not.toContain('serverUnsupported');
+  });
+
+  test('removeProbe deletes only the leftover RoomForty_Probe folder (Q18)', async () => {
+    for (const name of ['RoomForty_Probe', 'RoomForty']) {
+      await fs.promises.mkdir(path.join(addonsDir, name), { recursive: true });
+    }
+    const sync = WowAddonSync.getInstance();
+    const before = await sync.handle({ action: 'status' });
+    expect(JSON.stringify(before)).toContain('RoomForty_Probe');
+    const res = await sync.handle({ action: 'removeProbe' });
+    expect(res.ok).toBe(true);
+    expect(JSON.stringify(res)).not.toContain('RoomForty_Probe');
+    expect(fs.readdirSync(addonsDir)).toEqual(['RoomForty']);
+  });
+
+  test('N9: removeProbe waits for a running sync and leaves the sync state alone', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    await fs.promises.mkdir(path.join(addonsDir, 'RoomForty_Probe'), {
+      recursive: true,
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockAddonBundleRequest.mockImplementationOnce(async () => {
+      await gate;
+      return { status: 404, data: null, etag: null };
+    });
+    const sync = WowAddonSync.getInstance();
+    mockSignInState = 'signedOut';
+    await sync.installAddons();
+    mockSignInState = 'connected';
+    mockConfig.addonAutoSync = false;
+    // Manual sync with auto-sync off, answered while the probe is being removed.
+    const syncing = sync.syncNow(true);
+    const removing = sync.removeProbe();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Probe'))).toBe(true);
+    release();
+    await syncing;
+    const after = await removing;
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Probe'))).toBe(false);
+    expect(after.state).toBe('serverUnsupported');
+    expect(JSON.stringify(sync.getStatus())).not.toContain('RoomForty_Probe');
+  });
+
+  test('a reconnect after a 404 asks the (restarted) server again and replaces the stub', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 404,
+      data: null,
+      etag: null,
+    });
+    const sync = WowAddonSync.getInstance();
+    sync.start();
+    liveStatusListeners.forEach((fn) =>
+      fn({ state: 'open', connectionId: 'conn-1' }),
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    expect(sync.getStatus().state).toBe('serverUnsupported');
+
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: makeBundle({ bundleHash: 'dddd4444' }),
+      etag: '"dddd4444"',
+    });
+    liveStatusListeners.forEach((fn) =>
+      fn({ state: 'open', connectionId: 'conn-2' }),
+    );
+    await new Promise((r) => setTimeout(r, 2_900));
+    expect(sync.getStatus().state).toBe('synced');
+    expect(sync.getStatus().bundleHash).toBe('dddd4444');
   });
 
   test('coalesces concurrent syncNow(false) + syncNow(true) and runs queued forced sync (C10)', async () => {

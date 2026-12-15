@@ -98,6 +98,17 @@ function PlanMerge.ValidatePlanPayload(plan)
       end
     end
   end
+  if plan.assignments ~= nil then
+    if type(plan.assignments) ~= "table" then
+      return false, "invalid_assignments"
+    end
+    for i = 1, #plan.assignments do
+      local a = plan.assignments[i]
+      if type(a) ~= "table" or type(a.text) ~= "string" or (a.tag ~= nil and type(a.tag) ~= "string") then
+        return false, "invalid_assignment_entry"
+      end
+    end
+  end
   if plan.rows ~= nil then
     if type(plan.rows) ~= "table" then
       return false, "invalid_rows"
@@ -152,9 +163,165 @@ function PlanMerge.ClearLivePush(bossKey, dbOverride)
   return cleared
 end
 
---- Find the best plan for `(encounterId, difficultyId)` across `Data.lua`
+-- ---- Pasted notes = personal-layer `custom` ops (QA Q2) ---------------------
+--
+-- A paste used to be stored as a whole plan stamped `planRev = now`, so it
+-- replaced every guild plan last edited before it, forever. It is now part of the
+-- raider's personal layer: `personalReminders[bossKey].custom[]` entries with
+-- `source = "paste"` that are ADDED to the guild plan and never replace it.
+--   kind = "reminder" (timed) | "line" (free text) | "assign" (ready-check line)
+
+local UNTAGGED_KEY = "0-16"
+
+local function getBucket(db, bossKey, create)
+  if type(db) ~= "table" then
+    return nil
+  end
+  if type(db.personalReminders) ~= "table" then
+    if not create then
+      return nil
+    end
+    db.personalReminders = {}
+  end
+  local bucket = db.personalReminders[bossKey]
+  if type(bucket) ~= "table" then
+    if not create then
+      return nil
+    end
+    bucket = {}
+    db.personalReminders[bossKey] = bucket
+  end
+  return bucket
+end
+
+--- Pasted entries stored for `bossKey`: `{ count, at }`, or nil when there are none.
+function PlanMerge.GetPasteInfo(bossKey, dbOverride)
+  local bucket = getBucket(dbOverride or (RF.Profile and RF.Profile.GetDB()), bossKey)
+  if not bucket or type(bucket.custom) ~= "table" then
+    return nil
+  end
+  local count, at = 0, nil
+  for i = 1, #bucket.custom do
+    local op = bucket.custom[i]
+    if type(op) == "table" and op.source == "paste" then
+      count = count + 1
+      at = at or tonumber(op.at)
+    end
+  end
+  if count == 0 then
+    return nil
+  end
+  return { count = count, at = at }
+end
+
+--- Boss keys that currently hold pasted entries.
+function PlanMerge.ListPastedKeys(dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  local out = {}
+  if type(db) == "table" and type(db.personalReminders) == "table" then
+    for key in pairs(db.personalReminders) do
+      if PlanMerge.GetPasteInfo(key, db) then
+        out[#out + 1] = key
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+--- Remove pasted entries for one boss or (nil / "") all of them, leaving the
+--- raider's own custom reminders and overrides alone. Returns bosses cleared.
+function PlanMerge.ClearPaste(bossKey, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  local keys = (type(bossKey) == "string" and bossKey ~= "") and { bossKey } or PlanMerge.ListPastedKeys(db)
+  local cleared = 0
+  for k = 1, #keys do
+    if PlanMerge.GetPasteInfo(keys[k], db) then
+      local bucket = db.personalReminders[keys[k]]
+      local kept = {}
+      for i = 1, #bucket.custom do
+        local op = bucket.custom[i]
+        if type(op) ~= "table" or op.source ~= "paste" then
+          kept[#kept + 1] = op
+        end
+      end
+      bucket.custom = kept
+      if #kept == 0 and (type(bucket.overrides) ~= "table" or next(bucket.overrides) == nil) then
+        db.personalReminders[keys[k]] = nil
+      end
+      cleared = cleared + 1
+    end
+  end
+  return cleared
+end
+
+--- Store a parsed note block as the raider's pasted entries for its boss,
+--- replacing an earlier paste for that boss. `baseRev` is the guild plan revision
+--- it was pasted on top of (personal-layer sync rebases on it later).
+function PlanMerge.StorePaste(block, at, baseRev, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  local bossKey = PlanMerge.BossKey(block.encounterId, block.difficultyId)
+  PlanMerge.ClearPaste(bossKey, db)
+  local bucket = getBucket(db, bossKey, true)
+  if type(bucket.custom) ~= "table" then
+    bucket.custom = {}
+  end
+  local seq = 0
+  local function add(kind, src)
+    seq = seq + 1
+    local op = {}
+    for k, v in pairs(src) do
+      op[k] = v
+    end
+    op.id = string.format("paste:%d:%d", at, seq)
+    op.kind = kind
+    op.source = "paste"
+    op.at = at
+    op.baseRev = baseRev or 0
+    bucket.custom[#bucket.custom + 1] = op
+  end
+  for i = 1, #(block.reminders or {}) do
+    add("reminder", block.reminders[i])
+  end
+  for i = 1, #(block.staticLines or {}) do
+    add("line", { text = block.staticLines[i] })
+  end
+  for i = 1, #(block.assignments or {}) do
+    add("assign", block.assignments[i])
+  end
+  return bossKey, seq
+end
+
+--- One-time move of 0.1.0's `pastedNotes` plans into the personal layer.
+function PlanMerge.MigratePastedNotes(dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  if type(db) ~= "table" or type(db.pastedNotes) ~= "table" then
+    return 0
+  end
+  local moved = 0
+  for _, block in pairs(db.pastedNotes) do
+    if type(block) == "table" and PlanMerge.ValidatePlanPayload(block) then
+      PlanMerge.StorePaste(block, math.floor((tonumber(block.planRev) or 0) / 1000000), 0, db)
+      moved = moved + 1
+    end
+  end
+  db.pastedNotes = nil
+  return moved
+end
+
+--- Which personal bucket applies to a boss: its own, else (only when there is no
+--- guild plan at all) the untagged paste without an `EncounterID` header (C15).
+function PlanMerge.PersonalKeyFor(bossKey, plan, dbOverride)
+  if not plan and not PlanMerge.GetPasteInfo(bossKey, dbOverride) and PlanMerge.GetPasteInfo(UNTAGGED_KEY, dbOverride) then
+    return UNTAGGED_KEY
+  end
+  return bossKey
+end
+
+--- Find the best guild plan for `(encounterId, difficultyId)` across `Data.lua`
 --- (current week first, highest planRev on ties) and `RoomFortyDB.livePush`.
---- Returns `plan, source ("data" | "livePush" | "paste"), timeline`.
+--- Returns `plan, source, timeline`. A pasted note never wins over a plan: with no
+--- plan at all the result is `nil, "paste"` when pasted entries apply.
 function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbOverride, nowEpochOverride)
   local data = dataOverride or RF.GetData()
   local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
@@ -207,27 +374,12 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
       if not bestPlan or pushedRev > bestRev then
         bestPlan = pushed
         bestSource = "livePush"
-        bestRev = pushedRev
       end
     end
   end
 
-  -- 3. Exact-boss pasted note competes by planRev; untagged `"0-16"` paste is
-  -- ONLY used as a fallback when no Data.lua or livePush plan exists (C15).
-  if type(db) == "table" and type(db.pastedNotes) == "table" then
-    local exactPaste = db.pastedNotes[bossKey]
-    if type(exactPaste) == "table" then
-      local pastedRev = tonumber(exactPaste.planRev) or 0
-      if not bestPlan or pastedRev > bestRev then
-        bestPlan = exactPaste
-        bestSource = "paste"
-        bestRev = pastedRev
-      end
-    elseif not bestPlan and type(db.pastedNotes["0-16"]) == "table" then
-      bestPlan = db.pastedNotes["0-16"]
-      bestSource = "paste"
-      bestRev = tonumber(bestPlan.planRev) or 0
-    end
+  if not bestPlan and PlanMerge.GetPasteInfo(PlanMerge.PersonalKeyFor(bossKey, nil, db), db) then
+    bestSource = "paste"
   end
 
   local timeline = nil
@@ -349,24 +501,127 @@ local function applyPersonalOverride(rem, override)
   return rem
 end
 
---- Compile an active plan into sorted runtime reminder entries for `identity`.
---- Returns `reminders` (personal or shared per `opts.includeShared`), `allLines`
---- (for the Static Raid Note), and `staticLines`.
+-- A pasted reminder that repeats one already in the plan (the usual case: the
+-- raid note pasted on top of the synced plan) must not cue twice.
+local SAME_REMINDER_SECONDS = 1.5
+
+local TAG_ALIASES = { all = "everyone", dps = "damager" }
+for g = 1, 8 do
+  TAG_ALIASES["g" .. g] = "group" .. g
+end
+
+-- A plan row or note `who` as the NSRT tag the Toolkit exports for it (`whoTag` in
+-- `src/renderer/plans/export.ts`), so it can be compared with a pasted line's tag.
+local function rowTag(row)
+  return RF.AddonKey(row.name, row.realm)
+end
+
+local function whoTag(who, rows)
+  if type(who) ~= "string" or who == "" then
+    return "everyone"
+  end
+  local class = string.match(who, "^class:(.+)$")
+  if class then
+    return tostring(RF.CLASS_ID_BY_TOKEN[string.upper(class)] or who)
+  end
+  local row = rows[string.match(who, "^row:(.+)$") or ""]
+  if type(row) == "table" then
+    return rowTag(row)
+  end
+  return string.match(who, "^spec:(%d+)$") or who
+end
+
+local function tagTokens(tag)
+  local out = {}
+  for token in string.gmatch(tostring(tag or "everyone"), "%S+") do
+    local low = string.lower(token)
+    out[#out + 1] = TAG_ALIASES[low] or RF.AddonKey(low)
+  end
+  return out
+end
+
+-- Notes usually name raiders without a realm: compare realms only when both have one.
+local function sameToken(a, b)
+  if a == b then
+    return true
+  end
+  local shortA, realmA = string.match(a, "^([^%-]+)%-?(.*)$")
+  local shortB, realmB = string.match(b, "^([^%-]+)%-?(.*)$")
+  return shortA ~= nil and shortA == shortB and (realmA == "" or realmB == "")
+end
+
+local function eachTokenIn(list, other)
+  for i = 1, #list do
+    local found = false
+    for j = 1, #other do
+      found = found or sameToken(list[i], other[j])
+    end
+    if not found then
+      return false
+    end
+  end
+  return true
+end
+
+local function sameAudience(tagA, tagB)
+  local a, b = tagTokens(tagA), tagTokens(tagB)
+  return eachTokenIn(a, b) and eachTokenIn(b, a)
+end
+
+local function planAlreadyHas(planLines, entry)
+  for i = 1, #planLines do
+    local p = planLines[i]
+    -- `timer` is not compared: phase 1 counts from the pull, so "phase" and "pull"
+    -- are the same clock there, and `resolveTiming` gives "pull" lines phase 1.
+    if p.isMine == entry.isMine
+      and p.ph == entry.ph
+      and math.abs((p.t or 0) - (entry.t or 0)) <= SAME_REMINDER_SECONDS
+      and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or p.text == entry.text)
+      -- Two teammates can press the same spell together: those are two lines.
+      and (entry.isMine or sameAudience(p.audience, entry.audience)) then
+      return true
+    end
+  end
+  return false
+end
+
+--- Compile an active plan plus the raider's personal layer into sorted runtime
+--- reminder entries for `identity`. `opts.bossKey` names the personal bucket (needed
+--- when `plan` is nil). Returns `reminders` (personal or shared per
+--- `opts.includeShared`), `allLines` (for the Static Raid Note), `staticLines`, and
+--- `assignments` (this raider's ready-check lines).
 function PlanMerge.CompilePlan(plan, timeline, identity, opts)
   opts = opts or {}
   local TagMatcher = Reminders.TagMatcher
   local roster = opts.roster or (RF.GetData() and RF.GetData().roster) or nil
   local includeShared = opts.includeShared == true
   local db = opts.db or (RF.Profile and RF.Profile.GetDB())
-  local bossKey = plan and PlanMerge.BossKey(plan.encounterId, plan.difficultyId) or "0-16"
+  local bossKey = opts.bossKey or (plan and PlanMerge.BossKey(plan.encounterId, plan.difficultyId)) or UNTAGGED_KEY
   local personalBucket = (type(db) == "table" and type(db.personalReminders) == "table") and db.personalReminders[bossKey] or nil
   local overridesMap = (type(personalBucket) == "table" and type(personalBucket.overrides) == "table") and personalBucket.overrides or {}
 
   local reminders = {}
   local allLines = {}
   local staticLines = {}
+  local assignments = {}
+
+  local function addAssignment(a)
+    if type(a) == "table" and type(a.text) == "string" and TagMatcher.MatchesTagString(a.tag, identity, roster) then
+      for i = 1, #assignments do
+        if assignments[i] == a.text then
+          return
+        end
+      end
+      assignments[#assignments + 1] = a.text
+    end
+  end
 
   if type(plan) == "table" then
+    if type(plan.assignments) == "table" then
+      for i = 1, #plan.assignments do
+        addAssignment(plan.assignments[i])
+      end
+    end
     -- Case A: Pasted NSRT plan block (`plan.reminders` array).
     if type(plan.reminders) == "table" then
       for i = 1, #plan.reminders do
@@ -380,6 +635,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
             kind = r.spellId and "cd" or "note",
             isMine = isMine,
             ownerName = r.tag or "Everyone",
+            audience = r.tag,
             ownerClass = nil,
             timer = timer,
             prePull = r.prePull == true or (absT < 0),
@@ -396,6 +652,8 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
             ttsText = r.ttsText,
             ttsTimer = r.ttsTimer,
             displayType = r.displayType,
+            colors = Reminders.NoteParser.ParseColors(r.colors),
+            glowUnits = Reminders.NoteParser.ParseGlowUnits(r.glowUnits),
           }, overridesMap[r.id])
           if not entry.hidden then
             allLines[#allLines + 1] = entry
@@ -431,6 +689,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               kind = "cd",
               isMine = isMine,
               ownerName = row.name or "Raider",
+              audience = rowTag(row),
               ownerClass = row.class,
               timer = timer,
               ph = ph,
@@ -462,6 +721,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               kind = "note",
               isMine = isMine,
               ownerName = tostring(note.who or "all"),
+              audience = whoTag(note.who, rows),
               ownerClass = nil,
               timer = timer,
               ph = ph,
@@ -485,32 +745,57 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
     end
   end
 
-  -- Append personal extra reminders (from RoomFortyDB.personalReminders[bossKey].custom).
+  -- Append the raider's personal layer (RoomFortyDB.personalReminders[bossKey].custom):
+  -- their own extra reminders plus pasted notes, which may carry NSRT tags.
   if type(personalBucket) == "table" and type(personalBucket.custom) == "table" then
+    local planLines = {}
+    for i = 1, #allLines do
+      planLines[i] = allLines[i]
+    end
     for i = 1, #personalBucket.custom do
       local c = personalBucket.custom[i]
-      if type(c) == "table" then
+      if type(c) == "table" and c.kind == "line" then
+        if type(c.text) == "string" then
+          staticLines[#staticLines + 1] = c.text
+        end
+      elseif type(c) == "table" and c.kind == "assign" then
+        addAssignment(c)
+      elseif type(c) == "table" then
+        local pasted = c.source == "paste"
         local timer, ph, pt, absT = resolveTiming(c, timeline)
-        local entry = {
-          id = c.id or ("personal-" .. tostring(i)),
+        local label = (type(c.text) == "string" and c.text ~= "") and c.text or resolveSpellName(c.spellId) or "Personal"
+        local id = c.id or ("personal-" .. tostring(i))
+        local entry = applyPersonalOverride({
+          id = id,
           kind = "personal",
-          isMine = true,
-          ownerName = identity and identity.name or "Me",
-          ownerClass = identity and identity.classToken or nil,
+          isMine = TagMatcher.MatchesTagString(c.tag, identity, roster),
+          ownerName = (pasted and c.tag) or (identity and identity.name) or "Me",
+          audience = c.tag,
+          ownerClass = (not pasted and identity) and identity.classToken or nil,
           timer = timer,
+          prePull = c.prePull == true or (absT < 0),
           ph = ph,
           pt = pt,
           t = (timer == "phase") and pt or absT,
           absT = absT,
           spellId = tonumber(c.spellId),
-          text = c.text or resolveSpellName(c.spellId) or "Personal",
+          text = label,
           countdown = tonumber(c.countdown),
           duration = tonumber(c.duration),
           soundName = c.soundName,
+          ttsDisabled = c.ttsDisabled == true,
           ttsText = c.ttsText,
-        }
-        allLines[#allLines + 1] = entry
-        reminders[#reminders + 1] = entry
+          ttsTimer = c.ttsTimer,
+          displayType = c.displayType,
+          colors = Reminders.NoteParser.ParseColors(c.colors),
+          glowUnits = Reminders.NoteParser.ParseGlowUnits(c.glowUnits),
+        }, overridesMap[id])
+        if not entry.hidden and not (pasted and planAlreadyHas(planLines, entry)) then
+          allLines[#allLines + 1] = entry
+          if entry.isMine or includeShared then
+            reminders[#reminders + 1] = entry
+          end
+        end
       end
     end
   end
@@ -525,7 +810,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
   table.sort(reminders, sortEntries)
   table.sort(allLines, sortEntries)
 
-  return reminders, allLines, staticLines
+  return reminders, allLines, staticLines, assignments
 end
 
 return PlanMerge

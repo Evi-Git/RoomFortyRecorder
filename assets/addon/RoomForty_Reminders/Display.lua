@@ -83,8 +83,10 @@ end
 
 local TEXT_ANCHOR_WIDTH = 320
 
+local anchorsReady = false
+
 local function ensureAnchors()
-  if not RF.IsWoW then
+  if anchorsReady or not RF.IsWoW then
     return
   end
 
@@ -156,6 +158,7 @@ local function ensureAnchors()
       })
     end
   end
+  anchorsReady = true
 end
 
 function Display.GetGroupAnchor(key)
@@ -266,7 +269,73 @@ local function positionItem(widget, anchorFrame, groupIdx, width, height, growth
   end
 end
 
+-- Resolved reminder settings, rebuilt only when a setting changed or a new set of
+-- reminders appears (so a SharedMedia texture that loads late is still picked up).
+-- `rev` goes up when rows must be restyled.
+local style = { rev = 0 }
+local styleProfileRev = nil
+local styleStale = true
+
+local function refreshStyle()
+  local profileRev = RF.Profile.GetRevision()
+  if not styleStale and styleProfileRev == profileRev then
+    return style
+  end
+  local barTex = RF.Theme.GetBarTexture()
+  if styleProfileRev ~= profileRev or style.barTex ~= barTex then
+    style.rev = style.rev + 1
+  end
+  styleStale = false
+  styleProfileRev = profileRev
+
+  style.defaultMode = getSetting("reminders.displayMode", "bar")
+  style.barGrowth = getSetting("reminders.growth", "DOWN")
+  style.barW = tonumber(getSetting("reminders.barWidth", 268)) or 268
+  style.barH = tonumber(getSetting("reminders.barHeight", 26)) or 26
+  style.barSpacing = tonumber(getSetting("reminders.barSpacing", 6)) or 6
+  style.barTwoLine = getSetting("reminders.barTwoLine", false) == true
+  style.barFontSize = tonumber(getSetting("reminders.fontSize", 12)) or 12
+  style.barTex = barTex
+
+  style.iconSz = tonumber(getSetting("reminders.iconSize", 48)) or 48
+  style.iconGrowth = getSetting("reminders.iconGrowth", "RIGHT")
+  style.iconSpacing = tonumber(getSetting("reminders.iconSpacing", 8)) or 8
+  style.iconFontSize = tonumber(getSetting("reminders.iconFontSize", 12)) or 12
+  style.iconTimerSize = tonumber(getSetting("reminders.iconTimerSize", 18)) or 18
+
+  style.textFontSize = tonumber(getSetting("reminders.textFontSize", 22)) or 22
+  style.textGrowth = getSetting("reminders.textGrowth", "DOWN")
+  style.textSpacing = tonumber(getSetting("reminders.textSpacing", 6)) or 6
+
+  style.circleSz = tonumber(getSetting("reminders.circleSize", 56)) or 56
+  style.circleGrowth = getSetting("reminders.circleGrowth", "RIGHT")
+  style.circleSpacing = tonumber(getSetting("reminders.circleSpacing", 10)) or 10
+  style.circleFontSize = tonumber(getSetting("reminders.circleFontSize", 12)) or 12
+
+  style.decThresh = tonumber(getSetting("reminders.decimalsThreshold", 3)) or 3
+  style.urgentGlow = getSetting("reminders.iconGlow", true) == true
+
+  style.allowBars = getSetting("reminders.groupBarsEnabled", true) ~= false
+  style.allowIcons = getSetting("reminders.groupIconsEnabled", true) ~= false
+  style.allowText = getSetting("reminders.groupTextEnabled", true) ~= false
+  style.allowCircles = getSetting("reminders.groupCirclesEnabled", true) ~= false
+  return style
+end
+
+--- Number that changes exactly when `formatRemaining` would print something else,
+--- so the countdown string is only built when it is needed.
+local function remainingKey(rem, decThreshold)
+  if rem <= 0 then
+    return -1
+  end
+  if rem < decThreshold then
+    return 100000 + math.floor(rem * 10 + 0.5)
+  end
+  return math.ceil(rem)
+end
+
 function Display.ClearReminders()
+  styleStale = true
   for i = 1, #itemPool do
     itemPool[i]:Hide()
   end
@@ -293,40 +362,16 @@ function Display.RenderReminders(visibleList)
     return
   end
 
-  local defaultMode = getSetting("reminders.displayMode", "bar")
-  local barGrowth = getSetting("reminders.growth", "DOWN")
-  local barW = tonumber(getSetting("reminders.barWidth", 268)) or 268
-  local barH = tonumber(getSetting("reminders.barHeight", 26)) or 26
-  local barSpacing = tonumber(getSetting("reminders.barSpacing", 6)) or 6
-  local barTwoLine = getSetting("reminders.barTwoLine", false) == true
-  local barFontSize = tonumber(getSetting("reminders.fontSize", 12)) or 12
-
-  local iconSz = tonumber(getSetting("reminders.iconSize", 48)) or 48
-  local iconGrowth = getSetting("reminders.iconGrowth", "RIGHT")
-  local iconSpacing = tonumber(getSetting("reminders.iconSpacing", 8)) or 8
-  local iconFontSize = tonumber(getSetting("reminders.iconFontSize", 12)) or 12
-  local iconTimerSize = tonumber(getSetting("reminders.iconTimerSize", 18)) or 18
-
-  local textFontSize = tonumber(getSetting("reminders.textFontSize", 22)) or 22
-  local textGrowth = getSetting("reminders.textGrowth", "DOWN")
-  local textSpacing = tonumber(getSetting("reminders.textSpacing", 6)) or 6
-
-  local circleSz = tonumber(getSetting("reminders.circleSize", 56)) or 56
-  local circleGrowth = getSetting("reminders.circleGrowth", "RIGHT")
-  local circleSpacing = tonumber(getSetting("reminders.circleSpacing", 10)) or 10
-  local circleFontSize = tonumber(getSetting("reminders.circleFontSize", 12)) or 12
-
-  local decThresh = tonumber(getSetting("reminders.decimalsThreshold", 3)) or 3
-  local urgentGlow = getSetting("reminders.iconGlow", true) == true
-  local iconBorder = getSetting("core.iconBorder", true) == true
-  local fontKey = tostring(getSetting("core.font", "")) .. ":" .. tostring(getSetting("core.fontOutline", ""))
+  local st = refreshStyle()
+  local defaultMode = st.defaultMode
+  local barGrowth, barW, barH, barSpacing = st.barGrowth, st.barW, st.barH, st.barSpacing
+  local barTwoLine, barFontSize, barTex = st.barTwoLine, st.barFontSize, st.barTex
+  local iconSz, iconGrowth, iconSpacing = st.iconSz, st.iconGrowth, st.iconSpacing
+  local iconFontSize, iconTimerSize = st.iconFontSize, st.iconTimerSize
+  local textFontSize, textGrowth, textSpacing = st.textFontSize, st.textGrowth, st.textSpacing
+  local circleSz, circleGrowth, circleSpacing = st.circleSz, st.circleGrowth, st.circleSpacing
+  local circleFontSize = st.circleFontSize
   local pal = RF.Theme.GetPalette()
-  local barTex = RF.Theme.GetBarTexture()
-
-  local allowBars = getSetting("reminders.groupBarsEnabled", true) ~= false
-  local allowIcons = getSetting("reminders.groupIconsEnabled", true) ~= false
-  local allowText = getSetting("reminders.groupTextEnabled", true) ~= false
-  local allowCircles = getSetting("reminders.groupCirclesEnabled", true) ~= false
 
   local idxBar, idxIcon, idxText, idxCircle = 0, 0, 0, 0
   local renderedCount = 0
@@ -339,18 +384,18 @@ function Display.RenderReminders(visibleList)
       effMode = defaultMode
     end
 
-    local enabledGroup = (effMode == "bar" and allowBars)
-      or (effMode == "icon" and allowIcons)
-      or (effMode == "text" and allowText)
-      or (effMode == "circle" and allowCircles)
+    local enabledGroup = (effMode == "bar" and st.allowBars)
+      or (effMode == "icon" and st.allowIcons)
+      or (effMode == "text" and st.allowText)
+      or (effMode == "circle" and st.allowCircles)
 
     if enabledGroup then
       renderedCount = renderedCount + 1
       local w = acquireItem(renderedCount)
-      local textFormatted = getFormattedText(rem)
-      local remStr = formatRemaining(item.remaining, decThresh)
       local isUrgent = item.urgent == true
-      local borderKey = (isUrgent and urgentGlow) and "statusRed" or "borderHairline"
+      local borderKey = (isUrgent and st.urgentGlow) and "statusRed" or "borderHairline"
+      -- The note's own `colors:`; nil for most reminders.
+      local custom = rem.colors
       local groupKey = Display.ResolveGroupKey(effMode)
       local anchorFrame = groupAnchors[groupKey]
 
@@ -369,18 +414,11 @@ function Display.RenderReminders(visibleList)
         gIdx = idxBar
       end
 
-      -- C5: Include all spacing, icon/circle font sizes, and core.iconBorder in styleKey.
-      local styleKey = effMode .. "|" .. tostring(gIdx) .. "|" .. tostring(barW) .. "|" .. tostring(barH)
-        .. "|" .. tostring(barSpacing) .. "|" .. tostring(iconSz) .. "|" .. tostring(iconSpacing)
-        .. "|" .. tostring(iconFontSize) .. "|" .. tostring(iconTimerSize) .. "|" .. tostring(circleSz)
-        .. "|" .. tostring(circleSpacing) .. "|" .. tostring(circleFontSize) .. "|" .. tostring(barFontSize)
-        .. "|" .. tostring(textFontSize) .. "|" .. tostring(textSpacing) .. "|" .. tostring(barTwoLine)
-        .. "|" .. tostring(iconBorder) .. "|" .. fontKey
-        .. "|" .. tostring(barTex) .. "|" .. borderKey .. "|" .. (isUrgent and "U" or "N")
-        .. "|" .. barGrowth .. "|" .. iconGrowth .. "|" .. textGrowth .. "|" .. circleGrowth
-
-      if w._styleKey ~= styleKey then
-        w._styleKey = styleKey
+      -- C5: `st.rev` covers every setting; the rest is what can differ per row.
+      local restyled = w._styleRev ~= st.rev or w._mode ~= effMode or w._gIdx ~= gIdx
+        or w._urgent ~= isUrgent or w._custom ~= custom
+      if restyled then
+        w._styleRev, w._mode, w._gIdx, w._urgent, w._custom = st.rev, effMode, gIdx, isUrgent, custom
         w.ringDisc:Hide()
         setCircleMaskEnabled(w, effMode == "circle")
         if effMode == "icon" then
@@ -391,6 +429,9 @@ function Display.RenderReminders(visibleList)
           w.iconFrame:ClearAllPoints()
           w.iconFrame:SetAllPoints(w)
           RF.Theme.ApplyBackdrop(w.iconFrame, "bgShell", borderKey)
+          if custom and not isUrgent then
+            w.iconFrame:SetBackdropBorderColor(custom[1], custom[2], custom[3], 1)
+          end
           RF.Theme.ApplyIconCrop(w.iconTex)
           w.iconFrame:Show()
 
@@ -407,13 +448,16 @@ function Display.RenderReminders(visibleList)
         elseif effMode == "circle" then
           w:SetSize(circleSz, circleSz)
           positionItem(w, anchorFrame, gIdx, circleSz, circleSz, circleGrowth, circleSpacing, 18, false)
-          local ringCol = isUrgent and pal.statusAmber or pal.accentCyan
+          local ringCol = custom or (isUrgent and pal.statusAmber) or pal.accentCyan
           if w.ringMask then
             w:SetBackdrop(nil)
             w.ringDisc:SetColorTexture(ringCol[1], ringCol[2], ringCol[3], 0.92)
             w.ringDisc:Show()
           else
             RF.Theme.ApplyBackdrop(w, "bgShell", isUrgent and "statusAmber" or "accentCyan")
+            if custom then
+              w:SetBackdropBorderColor(custom[1], custom[2], custom[3], 1)
+            end
             w.ringDisc:Hide()
           end
           w.bar:Hide()
@@ -450,6 +494,9 @@ function Display.RenderReminders(visibleList)
           w.label:SetJustifyH("CENTER")
           w.label:SetWordWrap(false)
           RF.Theme.StyleFontString(w.label, textFontSize, isUrgent and "statusRed" or "textPrimary", "hud")
+          if custom then
+            w.label:SetTextColor(custom[1], custom[2], custom[3], 1)
+          end
         else
           -- Default: "bar" (Q9 single-line truncation or optional 2-line growth)
           local effH = barTwoLine and math.max(barH, barFontSize * 2 + 10) or barH
@@ -468,7 +515,7 @@ function Display.RenderReminders(visibleList)
           w.bar:SetPoint("TOPLEFT", w.iconFrame, "TOPRIGHT", 1, -1)
           w.bar:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -1, 1)
           w.bar:SetStatusBarTexture(barTex)
-          local barCol = isUrgent and pal.statusRed or pal.accentCyan
+          local barCol = custom or (isUrgent and pal.statusRed) or pal.accentCyan
           w.bar:SetStatusBarColor(barCol[1], barCol[2], barCol[3], isUrgent and 0.62 or 0.48)
           w.bar:Show()
 
@@ -493,27 +540,30 @@ function Display.RenderReminders(visibleList)
         end
       end
 
-      -- Per-tick lightweight updates only (icon texture on change, value, text).
-      local iconKey = tostring(rem.spellId or "") .. "|" .. tostring(rem.rawText or rem.text or "")
-      if effMode == "icon" or effMode == "circle" then
-        if w._iconKey ~= iconKey then
-          w._iconKey = iconKey
+      -- Per-tick updates: touch a widget only when what it shows changed.
+      local entryChanged = restyled or w._entry ~= rem
+      local remKey = remainingKey(item.remaining, st.decThresh)
+      if entryChanged then
+        w._entry = rem
+        if effMode ~= "text" then
           w.iconTex:SetTexture(resolveReminderIcon(rem))
+          w.label:SetText(getFormattedText(rem))
+        else
+          w.timer:SetText("")
         end
-        w.timer:SetText(remStr)
-        w.label:SetText(textFormatted)
-      elseif effMode == "text" then
-        local tHex = isUrgent and "f87171" or "38bdf8"
-        w.label:SetText(textFormatted .. "  |cff" .. tHex .. "(" .. remStr .. ")|r")
-        w.timer:SetText("")
-      else
-        if w._iconKey ~= iconKey then
-          w._iconKey = iconKey
-          w.iconTex:SetTexture(resolveReminderIcon(rem))
+      end
+      if entryChanged or w._remKey ~= remKey then
+        w._remKey = remKey
+        local remStr = formatRemaining(item.remaining, st.decThresh)
+        if effMode == "text" then
+          local tHex = isUrgent and "f87171" or "38bdf8"
+          w.label:SetText(getFormattedText(rem) .. "  |cff" .. tHex .. "(" .. remStr .. ")|r")
+        else
+          w.timer:SetText(remStr)
         end
+      end
+      if effMode == "bar" then
         w.bar:SetValue(item.progress)
-        w.label:SetText(textFormatted)
-        w.timer:SetText(remStr)
       end
 
       w:Show()
@@ -525,10 +575,94 @@ function Display.RenderReminders(visibleList)
   end
 end
 
-function Display.RenderNote(runtime, elapsed)
+local NOTE_TICK_SECONDS = 0.25
+local NOTE_MAX_LINES = 14
+
+-- What the note panel currently shows, so a tick rebuilds only lines whose second
+-- changed and touches the font strings only when the result differs (QA Q3).
+local note = { lines = {}, count = 0, static = {}, staticSrc = nil, headerKey = nil, lastElapsed = nil }
+
+local function pasteAgeText(at)
+  local age = at and (RF.ServerTime() - at) or 0
+  if age >= 86400 then
+    return string.format(" · %dd old", math.floor(age / 86400))
+  elseif age >= 3600 then
+    return string.format(" · %dh old", math.floor(age / 3600))
+  end
+  return ""
+end
+
+--- Where the shown assignments come from, e.g. `Synced + pasted note · 2d old`.
+function Display.DescribeSource(source, pasteInfo)
+  if not pasteInfo then
+    return Display.GetSourceLabel(source)
+  end
+  local age = pasteAgeText(pasteInfo.at)
+  if source == nil or source == "paste" then
+    return Display.GetSourceLabel("paste") .. age
+  end
+  return Display.GetSourceLabel(source) .. " + pasted note" .. age
+end
+
+-- `|cff..m:ss|r` per whole second: every line shares them, so counting down a long
+-- plan doesn't build the same clock text over and over.
+local clockTags = {}
+
+local function clockTag(seconds)
+  local tag = clockTags[seconds]
+  if not tag then
+    tag = "|cff38bdf8" .. formatClock(seconds) .. "|r"
+    clockTags[seconds] = tag
+  end
+  return tag
+end
+
+-- One scheduled line. `key` is what its time tag shows; the string is cached on the
+-- entry and rebuilt only when that (or a setting) changes.
+local function noteLine(rem, key, showOwner, profileRev)
+  if rem._noteKey == key and rem._noteRev == profileRev then
+    return rem._noteText
+  end
+  if rem._noteRev ~= profileRev then
+    local namePart = ""
+    if showOwner and rem.ownerName then
+      local hex = rem.ownerClass and RF.Theme.GetClassHex(rem.ownerClass) or "e2e8f0"
+      namePart = string.format("|cff%s%s|r: ", hex, tostring(rem.ownerName))
+    end
+    rem._noteTail = "  " .. namePart .. getFormattedText(rem)
+  end
+  local timeTag
+  if key == "static" then
+    local phPrefix = (rem.timer == "phase" and (rem.ph or 1) > 1) and ("P" .. tostring(rem.ph) .. "+") or ""
+    timeTag = "|cff94a3b8" .. phPrefix .. formatClock(rem.t or rem.absT or 0) .. "|r"
+  elseif key == "now" then
+    timeTag = "|cfffbbf24NOW|r"
+  else
+    timeTag = clockTag(key)
+  end
+  rem._noteKey = key
+  rem._noteRev = profileRev
+  rem._noteText = timeTag .. rem._noteTail
+  return rem._noteText
+end
+
+local function setNoteHeader(key, sourceTag, status)
+  if note.headerKey ~= key then
+    note.headerKey = key
+    noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. (status and (" · " .. status) or ""))
+  end
+end
+
+--- Draw the raid note. `isTick` marks the engine's 20 Hz calls: those redraw at most
+--- four times a second, every other caller redraws at once.
+function Display.RenderNote(runtime, elapsed, isTick)
   if not RF.IsWoW then
     return
   end
+  if isTick and note.lastElapsed and elapsed >= note.lastElapsed and (elapsed - note.lastElapsed) < NOTE_TICK_SECONDS then
+    return
+  end
+  note.lastElapsed = isTick and elapsed or nil
   if RF.Preview and RF.Preview.IsActive and RF.Preview.IsActive() then
     if noteAnchor then noteAnchor:Hide() end
     return
@@ -547,13 +681,12 @@ function Display.RenderNote(runtime, elapsed)
 
   local noteW = tonumber(getSetting("note.width", 276)) or 276
   local noteH = tonumber(getSetting("note.height", 210)) or 210
-  local noteFontSize = tonumber(getSetting("note.fontSize", 12)) or 12
-  local noteStyleKey = tostring(getSetting("core.font", "")) .. "|" .. tostring(getSetting("core.fontOutline", "")) .. "|" .. tostring(noteFontSize)
-  if noteAnchor._styleKey ~= noteStyleKey then
-    noteAnchor._styleKey = noteStyleKey
+  local profileRev = RF.Profile.GetRevision()
+  if noteAnchor._styleRev ~= profileRev then
+    noteAnchor._styleRev = profileRev
     RF.Theme.ApplyGlassFrame(noteAnchor, "bgShell", { specular = true })
     RF.Theme.StyleFontString(noteAnchor.header, 11.5, "accentText", "hud")
-    RF.Theme.StyleFontString(noteAnchor.body, noteFontSize, "textPrimary", "hud")
+    RF.Theme.StyleFontString(noteAnchor.body, tonumber(getSetting("note.fontSize", 12)) or 12, "textPrimary", "hud")
   end
 
   local viewMode = getSetting("note.viewMode", "personal")
@@ -561,11 +694,25 @@ function Display.RenderNote(runtime, elapsed)
   local textOnly = (viewMode == "text")
   local dynamicCd = getSetting("note.dynamicCountdown", true)
   local hidePassed = getSetting("note.hidePassed", true)
+  local now = isTick and (runtime.startedAt + elapsed) or RF.Now()
 
-  local lines = {}
-  if type(runtime.staticLines) == "table" then
-    for i = 1, #runtime.staticLines do
-      lines[#lines + 1] = Reminders.NoteParser.FormatText(runtime.staticLines[i])
+  local changed = not isTick
+  if note.staticSrc ~= runtime.staticLines or not isTick then
+    note.staticSrc = runtime.staticLines
+    note.static = {}
+    if type(runtime.staticLines) == "table" then
+      for i = 1, #runtime.staticLines do
+        note.static[i] = Reminders.NoteParser.FormatText(runtime.staticLines[i])
+      end
+    end
+  end
+
+  local lines = note.lines
+  local count = #note.static
+  for i = 1, count do
+    if lines[i] ~= note.static[i] then
+      lines[i] = note.static[i]
+      changed = true
     end
   end
 
@@ -576,61 +723,70 @@ function Display.RenderNote(runtime, elapsed)
       hadScheduledSource = (#src > 0)
       for i = 1, #src do
         local rem = src[i]
-        local remaining = runtime.active and Reminders.Engine.RemainingFor(rem) or nil
+        local remaining = runtime.active and Reminders.Engine.RemainingFor(rem, now) or nil
         local passed = remaining ~= nil and remaining < -2.0
         if not (runtime.active and hidePassed and passed) then
-          local timeTag
+          local key = "static"
           if runtime.active and dynamicCd and remaining ~= nil then
-            if remaining <= 0 then
-              timeTag = "|cfffbbf24NOW|r"
-            else
-              timeTag = "|cff38bdf8" .. formatClock(remaining) .. "|r"
-            end
-          else
-            local phPrefix = (rem.timer == "phase" and (rem.ph or 1) > 1) and ("P" .. tostring(rem.ph) .. "+") or ""
-            timeTag = "|cff94a3b8" .. phPrefix .. formatClock(rem.t or rem.absT or 0) .. "|r"
+            key = (remaining <= 0) and "now" or math.floor(remaining + 0.5)
           end
-          local namePart = ""
-          if not personalOnly and rem.ownerName then
-            local hex = rem.ownerClass and RF.Theme.GetClassHex(rem.ownerClass) or "e2e8f0"
-            namePart = string.format("|cff%s%s|r: ", hex, tostring(rem.ownerName))
+          local text = noteLine(rem, key, not personalOnly, profileRev)
+          count = count + 1
+          if lines[count] ~= text then
+            lines[count] = text
+            changed = true
           end
-          local txt = getFormattedText(rem)
-          lines[#lines + 1] = string.format("%s  %s%s", timeTag, namePart, txt)
         end
-        if #lines >= 14 then
+        if count >= NOTE_MAX_LINES then
           break
         end
       end
     end
   end
+  if count ~= note.count then
+    changed = true
+  end
+  for i = #lines, count + 1, -1 do
+    lines[i] = nil
+  end
+  note.count = count
 
-  local srcLbl = Display.GetSourceLabel(runtime.planSource)
-  local sourceTag = srcLbl and (" · " .. srcLbl) or ""
-  local data = RF.GetData()
+  -- The load that changed the source may have drawn nothing (note hidden outside a
+  -- raid), so ticks check too.
+  if not isTick or note.source ~= runtime.planSource or note.pasteInfo ~= runtime.pasteInfo then
+    note.source = runtime.planSource
+    note.pasteInfo = runtime.pasteInfo
+    local srcLbl = Display.DescribeSource(runtime.planSource, runtime.pasteInfo)
+    note.sourceTag = srcLbl and (" · " .. srcLbl) or ""
+    note.headerKey = nil
+  end
+  local sourceTag = note.sourceTag or ""
 
   -- GQ-10 §2 / Q15 / C7: Collapse to a sleek 26px single-line pill when empty,
   -- distinguishing missing plan vs empty view/completed rows.
-  if #lines == 0 then
+  if count == 0 then
     noteAnchor:SetSize(noteW, 26)
     noteAnchor.body:Hide()
+    local data = RF.GetData()
     if data and data.status == "serverUnsupported" then
-      noteAnchor.header:SetText("RAID NOTE · |cfffbbf24Guild server needs an update|r")
-    elseif not runtime.plan then
-      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff64748bNo plan loaded|r")
+      setNoteHeader("server", "", "|cfffbbf24Server outdated, tell an officer|r")
+    elseif not runtime.plan and not runtime.pasteInfo then
+      setNoteHeader("noplan", sourceTag, "|cff64748bNo plan loaded|r")
     elseif textOnly then
-      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff64748bNo text note|r")
+      setNoteHeader("notext", sourceTag, "|cff64748bNo text note|r")
     elseif runtime.active and hidePassed and hadScheduledSource then
-      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff4ade80All done|r")
+      setNoteHeader("done", sourceTag, "|cff4ade80All done|r")
     elseif personalOnly then
-      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff64748bNo assignments for you|r")
+      setNoteHeader("nomine", sourceTag, "|cff64748bNo assignments for you|r")
     else
-      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff64748bNo reminders in plan|r")
+      setNoteHeader("empty", sourceTag, "|cff64748bNo reminders in plan|r")
     end
   else
     noteAnchor:SetSize(noteW, noteH)
-    noteAnchor.header:SetText("RAID NOTE" .. sourceTag)
-    noteAnchor.body:SetText(table.concat(lines, "\n"))
+    setNoteHeader("lines", sourceTag)
+    if changed then
+      noteAnchor.body:SetText(table.concat(lines, "\n", 1, count))
+    end
     noteAnchor.body:Show()
   end
   noteAnchor:Show()

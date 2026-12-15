@@ -5,6 +5,8 @@
 --   EncounterID:3513;Difficulty:Mythic;Name:Kith'ix;
 --   time:13;ph:1;tag:Jawnathanx;spellid:51271;countdown:3;dur:8;text:Stack on me;
 --   time:30;ph:1;tag:healer;text:Stack in the middle;
+-- plus the NSRT fields `glowunit:<names>` (raid frames to glow), `colors:r g b a`
+-- and untimed `assign:<text>;tag:<who>` ready-check lines.
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
@@ -101,6 +103,56 @@ local function parseSeconds(raw)
   return tonumber(raw)
 end
 
+local MAX_GLOW_UNITS = 10
+
+--- Normalize a color (`"r g b a"` or an `{r, g, b, a}` list, 0..1 or 0..255) to
+--- `{r, g, b, a}` in 0..1. Returns nil unless r, g and b are all numbers, so a
+--- malformed note or an inbound push can never hand junk to a texture call.
+function NoteParser.ParseColors(raw)
+  local n = {}
+  if type(raw) == "string" then
+    for tok in string.gmatch(raw, "[^%s,]+") do
+      n[#n + 1] = tonumber(tok) or false
+    end
+  elseif type(raw) == "table" then
+    for i = 1, 4 do
+      n[i] = tonumber(raw[i]) or false
+    end
+  end
+  if not (n[1] and n[2] and n[3]) then
+    return nil
+  end
+  local scale = (n[1] > 1 or n[2] > 1 or n[3] > 1) and 255 or 1
+  local function unit(v, div)
+    return math.max(0, math.min(1, v / div))
+  end
+  local alpha = n[4] or scale
+  return { unit(n[1], scale), unit(n[2], scale), unit(n[3], scale), unit(alpha, alpha > 1 and 255 or 1) }
+end
+
+--- Normalize `glowunit` (space-separated names, or a list) to a list of names.
+function NoteParser.ParseGlowUnits(raw)
+  local out = {}
+  local function add(name)
+    if type(name) == "string" and #out < MAX_GLOW_UNITS then
+      local trimmed = RF.Trim(name)
+      if trimmed ~= "" and #trimmed <= 64 then
+        out[#out + 1] = trimmed
+      end
+    end
+  end
+  if type(raw) == "string" then
+    for tok in string.gmatch(raw, "[^%s,]+") do
+      add(tok)
+    end
+  elseif type(raw) == "table" then
+    for i = 1, #raw do
+      add(raw[i])
+    end
+  end
+  return #out > 0 and out or nil
+end
+
 local function parseFields(line)
   local fields = {}
   -- UTF-8 safe `[^;]+` splitting preserves accented and CJK names (GQ-7).
@@ -114,7 +166,8 @@ local function parseFields(line)
 end
 
 --- Parse a pasted NSRT/Toolkit note string into boss blocks:
---- `{ { encounterId, difficultyId, bossName, reminders = {...}, staticLines = {...} }, ... }`
+--- `{ { encounterId, difficultyId, bossName, reminders = {...}, staticLines = {...},
+---      assignments = { { text, tag }, ... } }, ... }`
 function NoteParser.Parse(text)
   if type(text) ~= "string" or RF.Trim(text) == "" then
     return {}
@@ -131,6 +184,7 @@ function NoteParser.Parse(text)
         bossName = "Pasted Note",
         reminders = {},
         staticLines = {},
+        assignments = {},
       }
       blocks[#blocks + 1] = current
     end
@@ -151,6 +205,7 @@ function NoteParser.Parse(text)
           bossName = fields.name or ("Encounter " .. tostring(encId)),
           reminders = {},
           staticLines = {},
+          assignments = {},
         }
         blocks[#blocks + 1] = current
       elseif fields.time and (fields.text or fields.spellid) then
@@ -192,8 +247,14 @@ function NoteParser.Parse(text)
             ttsTimer = tonumber(fields.ttstimer),
             soundName = stripColorEscapes(fields.sound),
             displayType = displayType,
-            colors = fields.colors,
+            colors = NoteParser.ParseColors(fields.colors),
+            glowUnits = NoteParser.ParseGlowUnits(fields.glowunit),
           }
+        end
+      elseif fields.assign and not fields.time then
+        if fields.assign ~= "" then
+          local blk = ensureBlock()
+          blk.assignments[#blk.assignments + 1] = { text = fields.assign, tag = fields.tag or "everyone" }
         end
       else
         local blk = ensureBlock()
