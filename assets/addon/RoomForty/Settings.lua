@@ -1,15 +1,16 @@
 -- [RoomForty] `/rf` 4-Pillar Settings Window & Slash Command Router
--- (Wave 6.1a — Midnight 12.1.7).
+-- (Wave 6.1c — Atmospheric Glass GQ-10 / GQ-11 widget kit).
 --
--- Architecture (GQ-6 §4 + approved mockup Mode B):
---   * Persistent global header: Search input, `Overrides Only (N)` toggle,
---     Profile selector, `Unlock HUD`, `Live Test`, and Toolkit Sync Pill.
---   * 4-pillar left sidebar: `Core`, `Reminders`, `Timers`, `Loot` with flat
---     sub-pages (max 3 per pillar).
---   * 3-tier provenance badges on every control:
---       - Guild Default (muted)
---       - Personal Override (sky blue + 1-click Reset)
---       - Guild Updated (amber dot + inline diff banner + Accept Guild Default)
+-- Addresses QA findings:
+--   * Q4  — Dynamic row heights + fixed 232px right control column (zero overlap).
+--   * Q5  — Real RF.SliderWithInput (clamped, min/max, scroll wheel, Shift x10).
+--   * Q11 — Honest uninstalled status cards on Timers/Loot with disabled controls.
+--   * Q12 — Live Push & Paste action card (Paste Note, Push to Raid, Clear Overrides).
+--   * Q13 — Header Profile Dropdown + Profiles & Ready Check management bar.
+--   * Q14 — Plain-English raider copy throughout.
+--   * Q16 — Search breadcrumbs ("Pillar > Page"), sidebar clipping, clean hover resets.
+--   * Q19 — Full GQ-10 Atmospheric Glass shell (940x620, 44px gradient header,
+--           204px sidebar with 2px cyan active stripe, 6px custom scrollbar).
 
 local RF = _G.RoomForty
 local Settings = {}
@@ -18,8 +19,8 @@ RF.Settings = Settings
 local PILLARS = {
   { id = "Core", pages = { "Appearance & Media", "Audio & Muter", "Profiles & Ready Check" } },
   { id = "Reminders", pages = { "Combat Displays", "Static Raid Note", "Live Push & Paste" } },
-  { id = "Timers", pages = { "Module Status" } },
-  { id = "Loot", pages = { "Module Status" } },
+  { id = "Timers", requiresModule = "Timers", pages = { "Module Status" } },
+  { id = "Loot", requiresModule = "Loot", pages = { "Module Status" } },
 }
 
 local ui = {
@@ -39,15 +40,31 @@ local function formatValue(v)
   return tostring(v)
 end
 
+local function isModuleInstalled(modName)
+  if not modName then
+    return true
+  end
+  return RF.GetModule(modName) ~= nil
+end
+
 local function refreshSyncPill()
-  if not ui.frame or not ui.frame.syncBtn then
+  if not ui.frame or not ui.frame.syncPill then
     return
   end
   local s = RF.GetDataSummary()
-  if s.loaded then
-    ui.frame.syncBtn.label:SetText(string.format("Synced · %d plans", s.planCount))
+  local data = RF.GetData()
+  if data and data.status == "serverUnsupported" then
+    ui.frame.syncPill:SetStatus("Server update needed", "amber")
+  elseif s.loaded then
+    local upd = RF.Profile.CountGuildUpdated()
+    if upd > 0 then
+      ui.frame.syncPill:SetStatus(string.format("Synced · %d updated", upd), "amber")
+    else
+      local plural = (s.planCount == 1) and "plan" or "plans"
+      ui.frame.syncPill:SetStatus(string.format("Synced · %d %s", s.planCount, plural), "green")
+    end
   else
-    ui.frame.syncBtn.label:SetText("No Data.lua")
+    ui.frame.syncPill:SetStatus("Not synced", "muted")
   end
 end
 
@@ -56,112 +73,576 @@ local function refreshOverridesBtn()
     return
   end
   local n = RF.Profile.CountOverrides()
-  local prefix = ui.overridesOnly and "[x] " or ""
-  ui.frame.overridesBtn.label:SetText(string.format("%sOverrides (%d)", prefix, n))
+  ui.frame.overridesBtn:SetLabel(string.format("Overrides (%d)", n))
+  ui.frame.overridesBtn:SetActiveState(ui.overridesOnly)
 end
+
+local function refreshProfileDropdown()
+  if not ui.frame or not ui.frame.profileDropdown then
+    return
+  end
+  local names = RF.Profile.ListProfiles()
+  local opts = {}
+  for i = 1, #names do
+    opts[#opts + 1] = { names[i], names[i] }
+  end
+  ui.frame.profileDropdown:SetOptions(opts)
+  ui.frame.profileDropdown:SetValue(RF.Profile.GetActiveProfileName(), true)
+end
+
+-- ---- Reusable Context Cards (Q11 / Q12 / Q13 / Search Banner) --------------
+
+local function ensureContextCards(parent)
+  if ui.frame.contextCards then
+    return ui.frame.contextCards
+  end
+  local cards = {}
+
+  -- 1. Filter banner (when Search or Overrides Only is active)
+  local filterBanner = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  filterBanner:SetHeight(34)
+  RF.Theme.ApplyBackdrop(filterBanner, "bgAccentBtn", "accentCyan")
+  filterBanner.text = filterBanner:CreateFontString(nil, "OVERLAY")
+  filterBanner.text:SetPoint("LEFT", 12, 0)
+  RF.Theme.StyleFontString(filterBanner.text, 11.5, "textPrimary", "window")
+  filterBanner.clearBtn = RF.Widgets.CreateButton(filterBanner, {
+    label = "Clear Filter",
+    width = 90,
+    height = 22,
+    fontSize = 11,
+    variant = "secondary",
+    onClick = function()
+      ui.search = ""
+      ui.overridesOnly = false
+      if ui.frame and ui.frame.searchBox then
+        ui.frame.searchBox:SetText("")
+      end
+      Settings.Refresh()
+    end,
+  })
+  filterBanner.clearBtn:SetPoint("RIGHT", -8, 0)
+  filterBanner:Hide()
+  cards.filterBanner = filterBanner
+
+  -- 2. Q11: Uninstalled module card (Timers / Loot)
+  local modBanner = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  modBanner:SetHeight(64)
+  RF.Theme.ApplyBackdrop(modBanner, "bgDisabled", "borderHairline")
+  local modStripe = modBanner:CreateTexture(nil, "OVERLAY")
+  modStripe:SetWidth(3)
+  modStripe:SetPoint("TOPLEFT", 1, -1)
+  modStripe:SetPoint("BOTTOMLEFT", 1, 1)
+  local amb = RF.Theme.GetColor("statusAmber")
+  modStripe:SetColorTexture(amb[1], amb[2], amb[3], 0.9)
+  modBanner.title = modBanner:CreateFontString(nil, "OVERLAY")
+  modBanner.title:SetPoint("TOPLEFT", 14, -12)
+  RF.Theme.StyleFontString(modBanner.title, 12.5, "textPrimary", "window")
+  modBanner.desc = modBanner:CreateFontString(nil, "OVERLAY")
+  modBanner.desc:SetPoint("TOPLEFT", 14, -32)
+  modBanner.desc:SetPoint("RIGHT", -14, 0)
+  modBanner.desc:SetJustifyH("LEFT")
+  RF.Theme.StyleFontString(modBanner.desc, 11.5, "textSecondary", "window")
+  modBanner:Hide()
+  cards.modBanner = modBanner
+
+  -- 3. Q12: Live Push & Paste Actions Card
+  local liveCard = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  liveCard:SetHeight(98)
+  RF.Theme.ApplyBackdrop(liveCard, "bgCard", "borderHairline")
+  liveCard.title = liveCard:CreateFontString(nil, "OVERLAY")
+  liveCard.title:SetPoint("TOPLEFT", 14, -10)
+  RF.Theme.StyleFontString(liveCard.title, 12.5, "textPrimary", "window")
+  liveCard.title:SetText("Live Note Actions")
+
+  liveCard.status = liveCard:CreateFontString(nil, "OVERLAY")
+  liveCard.status:SetPoint("TOPLEFT", 14, -30)
+  liveCard.status:SetPoint("RIGHT", -14, 0)
+  liveCard.status:SetJustifyH("LEFT")
+  RF.Theme.StyleFontString(liveCard.status, 11, "textSecondary", "window")
+
+  liveCard.pasteBtn = RF.Widgets.CreateButton(liveCard, {
+    label = "Paste Raid Note",
+    width = 128,
+    height = 26,
+    variant = "secondary",
+    tooltipTitle = "Paste Raid Note",
+    tooltip = "Open the note paste window (/rf paste) to apply a raid note locally or share it with the raid.",
+    onClick = function()
+      RF.FireCallback("OPEN_PASTE_DIALOG")
+    end,
+  })
+  liveCard.pasteBtn:SetPoint("BOTTOMLEFT", 14, 12)
+
+  liveCard.pushBtn = RF.Widgets.CreateButton(liveCard, {
+    label = "Push Plan to Raid",
+    width = 136,
+    height = 26,
+    variant = "accent",
+    tooltipTitle = "Push Plan to Raid",
+    tooltip = "Sends your active boss plan to the raid immediately (/rf push). Raid Leader or Assistant required.",
+    onClick = function()
+      RF.FireCallback("PUSH_LIVE_PLAN")
+      Settings.Refresh()
+    end,
+  })
+  liveCard.pushBtn:SetPoint("LEFT", liveCard.pasteBtn, "RIGHT", 8, 0)
+
+  liveCard.clearBtn = RF.Widgets.CreateButton(liveCard, {
+    label = "Clear Live Push",
+    width = 122,
+    height = 26,
+    variant = "secondary",
+    tooltipTitle = "Clear Live-Pushed Overrides",
+    tooltip = "Clears temporary live-pushed raid overrides and returns to your synced guild plans.",
+    onClick = function()
+      RF.FireCallback("CLEAR_LIVE_PUSH", "")
+      Settings.Refresh()
+    end,
+  })
+  liveCard.clearBtn:SetPoint("LEFT", liveCard.pushBtn, "RIGHT", 8, 0)
+  liveCard:Hide()
+  cards.liveCard = liveCard
+
+  -- 4. Q13: Profile Management Card (on Profiles & Ready Check page)
+  local profCard = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  profCard:SetHeight(98)
+  RF.Theme.ApplyBackdrop(profCard, "bgCard", "borderHairline")
+  profCard.title = profCard:CreateFontString(nil, "OVERLAY")
+  profCard.title:SetPoint("TOPLEFT", 14, -10)
+  RF.Theme.StyleFontString(profCard.title, 12.5, "textPrimary", "window")
+  profCard.title:SetText("Profile Management")
+
+  profCard.info = profCard:CreateFontString(nil, "OVERLAY")
+  profCard.info:SetPoint("TOPLEFT", 14, -29)
+  RF.Theme.StyleFontString(profCard.info, 11, "textSecondary", "window")
+
+  local function disarmProfileConfirms()
+    profCard._confirmReset = false
+    profCard._confirmDelete = false
+    if profCard.resetAllBtn then
+      profCard.resetAllBtn:SetLabel("Reset Overrides")
+    end
+    if profCard.deleteBtn then
+      profCard.deleteBtn:SetLabel("Delete Profile")
+    end
+  end
+  profCard.DisarmConfirms = disarmProfileConfirms
+
+  profCard.nameBox = RF.Widgets.CreateEditBox(profCard, {
+    width = 152,
+    height = 26,
+    placeholder = "New profile name...",
+  })
+  profCard.nameBox:SetPoint("BOTTOMLEFT", 14, 12)
+
+  profCard.createBtn = RF.Widgets.CreateButton(profCard, {
+    label = "Create Copy",
+    width = 92,
+    height = 26,
+    variant = "accent",
+    tooltipTitle = "Create Profile Copy",
+    tooltip = "Creates a new profile copied from your active profile and switches to it.",
+    onClick = function()
+      disarmProfileConfirms()
+      local raw = profCard.nameBox:GetText() or ""
+      local ok, res = RF.Profile.CreateProfile(raw, RF.Profile.GetActiveProfileName())
+      if ok then
+        profCard.nameBox:SetText("")
+        profCard.nameBox:ClearFocus()
+        RF.Print("Switched to profile: " .. tostring(res))
+        Settings.Refresh()
+      else
+        RF.PrintError(res or "Could not create profile.")
+      end
+    end,
+  })
+  profCard.createBtn:SetPoint("LEFT", profCard.nameBox, "RIGHT", 6, 0)
+
+  profCard.bindBtn = RF.Widgets.CreateButton(profCard, {
+    label = "Bind to Spec",
+    width = 94,
+    height = 26,
+    variant = "secondary",
+    tooltipTitle = "Bind Current Spec",
+    tooltip = "Links your current specialization to the active profile when Auto-Switch is enabled.",
+    onClick = function()
+      disarmProfileConfirms()
+      local specId, pname = RF.Profile.BindCurrentSpec(RF.Profile.GetActiveProfileName())
+      if specId then
+        RF.Print(string.format("Bound current specialization to profile '%s'.", pname))
+      else
+        RF.PrintError("Could not detect current specialization.")
+      end
+      Settings.Refresh()
+    end,
+  })
+  profCard.bindBtn:SetPoint("LEFT", profCard.createBtn, "RIGHT", 6, 0)
+
+  -- C10: Two-step confirmation for destructive Reset Overrides.
+  profCard.resetAllBtn = RF.Widgets.CreateButton(profCard, {
+    label = "Reset Overrides",
+    width = 118,
+    height = 26,
+    variant = "danger",
+    tooltipTitle = "Reset All Overrides",
+    tooltip = "Click twice to clear every personal override (including Preview gear settings) in the active profile.",
+    onClick = function()
+      if not profCard._confirmReset then
+        disarmProfileConfirms()
+        profCard._confirmReset = true
+        profCard.resetAllBtn:SetLabel("Confirm Reset?")
+        if type(_G.C_Timer) == "table" and type(_G.C_Timer.After) == "function" then
+          _G.C_Timer.After(5, function()
+            if profCard._confirmReset then
+              profCard._confirmReset = false
+              profCard.resetAllBtn:SetLabel("Reset Overrides")
+            end
+          end)
+        end
+        return
+      end
+      disarmProfileConfirms()
+      RF.Profile.ResetActiveProfileOverrides()
+      RF.Print("Reset all personal overrides in profile '" .. RF.Profile.GetActiveProfileName() .. "'.")
+      Settings.Refresh()
+    end,
+  })
+  profCard.resetAllBtn:SetPoint("LEFT", profCard.bindBtn, "RIGHT", 6, 0)
+
+  -- C15: Two-step Delete Profile button (disabled when only 1 profile exists).
+  profCard.deleteBtn = RF.Widgets.CreateButton(profCard, {
+    label = "Delete Profile",
+    width = 110,
+    height = 26,
+    variant = "danger",
+    tooltipTitle = "Delete Active Profile",
+    tooltip = "Click twice to delete the active profile and switch back to Default. Disabled when only one profile exists.",
+    onClick = function()
+      local curName = RF.Profile.GetActiveProfileName()
+      if not profCard._confirmDelete then
+        disarmProfileConfirms()
+        profCard._confirmDelete = true
+        profCard.deleteBtn:SetLabel("Confirm Delete?")
+        if type(_G.C_Timer) == "table" and type(_G.C_Timer.After) == "function" then
+          _G.C_Timer.After(5, function()
+            if profCard._confirmDelete then
+              profCard._confirmDelete = false
+              profCard.deleteBtn:SetLabel("Delete Profile")
+            end
+          end)
+        end
+        return
+      end
+      disarmProfileConfirms()
+      local ok, err = RF.Profile.DeleteProfile(curName)
+      if ok then
+        RF.Print("Deleted profile '" .. tostring(curName) .. "'.")
+        Settings.Refresh()
+      else
+        RF.PrintError(err or "Could not delete profile.")
+      end
+    end,
+  })
+  profCard.deleteBtn:SetPoint("LEFT", profCard.resetAllBtn, "RIGHT", 6, 0)
+  profCard:Hide()
+  cards.profCard = profCard
+
+  ui.frame.contextCards = cards
+  ui.frame.rowPool = ui.rowPool
+  return cards
+end
+
+-- ---- Setting Row Card Pool (Q4 zero-overlap + Q5 real widgets) -------------
 
 local function acquireRow(parent, idx)
   local row = ui.rowPool[idx]
   if row then
     return row
   end
+
   row = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-  row:SetHeight(56)
+  row:SetHeight(62)
+  RF.Theme.ApplyBackdrop(row, "bgCard", "borderHairline")
+
+  local stripe = row:CreateTexture(nil, "OVERLAY")
+  stripe:SetWidth(2)
+  stripe:SetPoint("TOPLEFT", row, "TOPLEFT", 1, -1)
+  stripe:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 1, 1)
+  stripe:Hide()
+  row.stripe = stripe
+
+  -- Fixed 232px right control column (GQ-10 §2 -> guarantees zero text overlap)
+  local ctrlCol = CreateFrame("Frame", nil, row)
+  ctrlCol:SetWidth(232)
+  ctrlCol:SetPoint("TOPRIGHT", row, "TOPRIGHT", -14, -6)
+  ctrlCol:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -14, 6)
+  row.ctrlCol = ctrlCol
+
   row.label = row:CreateFontString(nil, "OVERLAY")
-  row.label:SetPoint("TOPLEFT", 12, -8)
+  row.label:SetPoint("TOPLEFT", row, "TOPLEFT", 14, -10)
+  row.label:SetPoint("RIGHT", ctrlCol, "LEFT", -16, 0)
+  row.label:SetJustifyH("LEFT")
+  row.label:SetWordWrap(false)
+
   row.desc = row:CreateFontString(nil, "OVERLAY")
-  row.desc:SetPoint("TOPLEFT", 12, -25)
-  row.desc:SetWidth(330)
+  row.desc:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
+  row.desc:SetPoint("RIGHT", ctrlCol, "LEFT", -16, 0)
   row.desc:SetJustifyH("LEFT")
+  row.desc:SetWordWrap(true)
+  if type(row.desc.SetMaxLines) == "function" then
+    row.desc:SetMaxLines(2)
+  end
+
   row.prov = row:CreateFontString(nil, "OVERLAY")
-  row.prov:SetPoint("BOTTOMLEFT", 12, 6)
+  row.prov:SetPoint("TOPLEFT", row.desc, "BOTTOMLEFT", 0, -5)
+  row.prov:SetPoint("RIGHT", ctrlCol, "LEFT", -16, 0)
+  row.prov:SetJustifyH("LEFT")
+  row.prov:SetWordWrap(false)
 
-  row.actionBtn = RF.Theme.CreateButton(row, "", 116, 24)
-  row.actionBtn:SetPoint("RIGHT", row, "RIGHT", -114, 0)
+  -- Embedded control widgets (only the active kind is shown per row)
+  row.toggle = RF.Widgets.CreateToggleSwitch(ctrlCol, { showLabel = true })
+  row.toggle:SetPoint("RIGHT", ctrlCol, "RIGHT", 0, 0)
 
-  row.keepBtn = RF.Theme.CreateButton(row, "Keep", 44, 24)
-  row.keepBtn:SetPoint("RIGHT", row, "RIGHT", -62, 0)
-  row.keepBtn:Hide()
+  row.slider = RF.Widgets.CreateSliderWithInput(ctrlCol, { width = 228, showMinMax = true })
+  row.slider:SetPoint("RIGHT", ctrlCol, "RIGHT", 0, 0)
 
-  row.resetBtn = RF.Theme.CreateButton(row, "Reset", 48, 24)
-  row.resetBtn:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+  row.dropdown = RF.Widgets.CreateDropdown(ctrlCol, { width = 186, height = 26 })
+  row.dropdown:SetPoint("RIGHT", ctrlCol, "RIGHT", 0, 0)
+
+  -- Provenance action buttons (top-right / bottom-right inside control column or inline left of toggle)
+  row.resetBtn = RF.Widgets.CreateButton(ctrlCol, {
+    label = "Reset",
+    width = 52,
+    height = 20,
+    fontSize = 10.5,
+    variant = "ghost",
+  })
+  row.resetBtn:SetPoint("BOTTOMRIGHT", ctrlCol, "BOTTOMRIGHT", 0, 0)
+
+  row.keepBtn = RF.Widgets.CreateButton(ctrlCol, {
+    label = "Keep",
+    width = 48,
+    height = 20,
+    fontSize = 10.5,
+    variant = "ghost",
+  })
+  row.keepBtn:SetPoint("RIGHT", row.resetBtn, "LEFT", -6, 0)
+
+  row:EnableMouse(true)
+  row:SetScript("OnEnter", function(self)
+    if self._isLocked then
+      RF.Theme.ApplyBackdrop(self, "bgDisabled", "borderHairline")
+    elseif self._isUpdated then
+      RF.Theme.ApplyBackdrop(self, "bgCardAmber", "statusAmber")
+    else
+      RF.Theme.ApplyBackdrop(self, "bgCardHover", "borderHairline")
+    end
+    if self._descTooltip and type(_G.GameTooltip) == "table" then
+      _G.GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      _G.GameTooltip:AddLine(self._labelText or "", 0.945, 0.961, 0.976)
+      _G.GameTooltip:AddLine(self._descTooltip, 0.580, 0.639, 0.722, true)
+      _G.GameTooltip:Show()
+    end
+  end)
+  row:SetScript("OnLeave", function(self)
+    if self._isLocked then
+      RF.Theme.ApplyBackdrop(self, "bgDisabled", "borderHairline")
+    elseif self._isUpdated then
+      RF.Theme.ApplyBackdrop(self, "bgCardAmber", "statusAmber")
+    else
+      RF.Theme.ApplyBackdrop(self, "bgCard", "borderHairline")
+    end
+    if type(_G.GameTooltip) == "table" then
+      _G.GameTooltip:Hide()
+    end
+  end)
 
   ui.rowPool[idx] = row
   return row
 end
 
 local function renderRows()
-  if not ui.frame or not ui.frame.contentChild then
+  if not ui.frame or not ui.frame.scrollWrap then
     return
   end
+  local child = ui.frame.scrollWrap.child
+  local cards = ensureContextCards(child)
+
   for i = 1, #ui.rowPool do
     ui.rowPool[i]:Hide()
   end
+  cards.filterBanner:Hide()
+  cards.modBanner:Hide()
+  cards.liveCard:Hide()
+  cards.profCard:Hide()
 
+  local isFiltered = (RF.Trim(ui.search) ~= "") or ui.overridesOnly
   local items = RF.Profile.QuerySchema({
     pillar = ui.pillar,
     page = ui.page,
     search = ui.search,
     overridesOnly = ui.overridesOnly,
   })
+
   local pal = RF.Theme.GetPalette()
-  local y = -8
+  local y = -10
+
+  -- Contextual top cards
+  if isFiltered then
+    local fb = cards.filterBanner
+    fb:ClearAllPoints()
+    fb:SetPoint("TOPLEFT", child, "TOPLEFT", 10, y)
+    fb:SetPoint("TOPRIGHT", child, "TOPRIGHT", -10, y)
+    local modeDesc = ui.overridesOnly and "Overrides Only" or ("Search: \"" .. RF.Trim(ui.search) .. "\"")
+    fb.text:SetText(string.format("%s — %d matching setting%s across all pages", modeDesc, #items, #items == 1 and "" or "s"))
+    fb:Show()
+    y = y - 44
+  else
+    -- Q11: Uninstalled module notice on Timers / Loot
+    local activePillarDef = nil
+    for p = 1, #PILLARS do
+      if PILLARS[p].id == ui.pillar then
+        activePillarDef = PILLARS[p]
+        break
+      end
+    end
+    if activePillarDef and activePillarDef.requiresModule and not isModuleInstalled(activePillarDef.requiresModule) then
+      local mb = cards.modBanner
+      mb:ClearAllPoints()
+      mb:SetPoint("TOPLEFT", child, "TOPLEFT", 10, y)
+      mb:SetPoint("TOPRIGHT", child, "TOPRIGHT", -10, y)
+      mb.title:SetText("RoomForty " .. activePillarDef.id .. " — Not Installed Yet")
+      mb.desc:SetText("Not installed yet — arrives with a later Room Forty Toolkit update. These controls will unlock automatically once the module is installed.")
+      mb:Show()
+      y = y - 74
+    elseif ui.pillar == "Reminders" and ui.page == "Live Push & Paste" then
+      local lc = cards.liveCard
+      lc:ClearAllPoints()
+      lc:SetPoint("TOPLEFT", child, "TOPLEFT", 10, y)
+      lc:SetPoint("TOPRIGHT", child, "TOPRIGHT", -10, y)
+      local remMod = RF.GetModule("Reminders")
+      local statusLine = "No active boss plan loaded yet."
+      if remMod and remMod.LivePush and type(remMod.LivePush.GetStatusSummary) == "function" then
+        statusLine = remMod.LivePush.GetStatusSummary()
+      end
+      lc.status:SetText(statusLine)
+      lc.pushBtn:SetEnabledState(RF.IsOfficer())
+      lc:Show()
+      y = y - 108
+    elseif ui.pillar == "Core" and ui.page == "Profiles & Ready Check" then
+      local pc = cards.profCard
+      pc:ClearAllPoints()
+      pc:SetPoint("TOPLEFT", child, "TOPLEFT", 10, y)
+      pc:SetPoint("TOPRIGHT", child, "TOPRIGHT", -10, y)
+      pc.info:SetText(string.format(
+        "Active Profile: |cff38bdf8%s|r  ·  %d personal override%s",
+        RF.Profile.GetActiveProfileName(),
+        RF.Profile.CountOverrides(),
+        RF.Profile.CountOverrides() == 1 and "" or "s"
+      ))
+      if pc.DisarmConfirms then
+        pc.DisarmConfirms()
+      end
+      if pc.deleteBtn then
+        pc.deleteBtn:SetEnabledState(#RF.Profile.ListProfiles() > 1)
+      end
+      pc:Show()
+      y = y - 108
+    end
+  end
+
   for i = 1, #items do
     local item = items[i]
-    local row = acquireRow(ui.frame.contentChild, i)
+    local row = acquireRow(child, i)
     local prov = RF.Profile.GetProvenance(item.key)
     local curVal = RF.Profile.Get(item.key)
     local guildVal = RF.Profile.GetGuildDefault(item.key)
+    local locked = (item.requiresModule ~= nil) and not isModuleInstalled(item.requiresModule)
+
+    row._isLocked = locked
+    row._isUpdated = (prov == "updated")
+    row._labelText = item.label
+    row._descTooltip = item.desc
 
     row:ClearAllPoints()
-    row:SetPoint("TOPLEFT", ui.frame.contentChild, "TOPLEFT", 8, y)
-    row:SetPoint("TOPRIGHT", ui.frame.contentChild, "TOPRIGHT", -8, y)
-    RF.Theme.ApplyBackdrop(row, "panelElevated", prov == "updated" and "borderStrong" or "border")
-    if prov == "updated" then
-      row:SetBackdropBorderColor(pal.warning[1], pal.warning[2], pal.warning[3], 0.9)
+    row:SetPoint("TOPLEFT", child, "TOPLEFT", 10, y)
+    row:SetPoint("TOPRIGHT", child, "TOPRIGHT", -10, y)
+
+    if locked then
+      RF.Theme.ApplyBackdrop(row, "bgDisabled", "borderHairline")
+      row.stripe:Hide()
+    elseif prov == "updated" then
+      RF.Theme.ApplyBackdrop(row, "bgCardAmber", "statusAmber")
+      row.stripe:SetColorTexture(pal.statusAmber[1], pal.statusAmber[2], pal.statusAmber[3], 1)
+      row.stripe:Show()
+    elseif prov == "override" then
+      RF.Theme.ApplyBackdrop(row, "bgCard", "borderHairline")
+      row.stripe:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
+      row.stripe:Show()
+    else
+      RF.Theme.ApplyBackdrop(row, "bgCard", "borderHairline")
+      row.stripe:Hide()
     end
 
-    RF.Theme.StyleFontString(row.label, 12, "headerText")
+    RF.Theme.StyleFontString(row.label, 12.5, locked and "textMuted" or "textPrimary", "window")
     row.label:SetText(item.label)
-    RF.Theme.StyleFontString(row.desc, 10, "textMuted")
+
+    RF.Theme.StyleFontString(row.desc, 11.5, locked and "textMuted" or "textSecondary", "window")
     row.desc:SetText(item.desc)
 
-    RF.Theme.StyleFontString(row.prov, 10, "textMuted")
-    if prov == "guild" then
+    -- Provenance tag + Q16 breadcrumb when searching / filtering
+    RF.Theme.StyleFontString(row.prov, 10.5, "textMuted", "window")
+    local crumb = isFiltered and string.format("  |cff64748b·  %s > %s|r", item.pillar, item.page) or ""
+    local hasProvActions = false
+
+    if locked then
+      row.prov:SetText("|cff64748bModule not installed|r" .. crumb)
+      row.keepBtn:Hide()
+      row.resetBtn:Hide()
+    elseif prov == "guild" then
       local defaultTag = (RF.Profile.IsGuildSupplied and RF.Profile.IsGuildSupplied(item.key)) and "Guild Default" or "Addon Default"
-      row.prov:SetText("|cff94a3b8" .. defaultTag .. "|r")
+      row.prov:SetText("|cff64748b" .. defaultTag .. "|r" .. crumb)
       row.keepBtn:Hide()
       row.resetBtn:Hide()
     elseif prov == "override" then
-      row.prov:SetText("|cff38bdf8Personal Override|r")
+      row.prov:SetText("|cff38bdf8Personal Override|r" .. crumb)
       row.keepBtn:Hide()
-      row.resetBtn.label:SetText("Reset")
+      row.resetBtn:SetLabel("Reset")
       row.resetBtn:SetScript("OnClick", function()
         RF.Profile.ResetToGuildDefault(item.key)
         Settings.Refresh()
       end)
       row.resetBtn:Show()
+      hasProvActions = true
     else
-      row.prov:SetText(string.format("|cfff59e0bDefault Updated:|r now %s", formatValue(guildVal)))
-      row.keepBtn.label:SetText("Keep")
+      row.prov:SetText(string.format("|cfffbbf24Guild Updated:|r now %s%s", formatValue(guildVal), crumb))
+      row.keepBtn:SetLabel("Keep")
       row.keepBtn:SetScript("OnClick", function()
         RF.Profile.AcknowledgeGuildUpdate(item.key)
         Settings.Refresh()
       end)
       row.keepBtn:Show()
-      row.resetBtn.label:SetText("Accept")
+      row.resetBtn:SetLabel("Accept")
       row.resetBtn:SetScript("OnClick", function()
         RF.Profile.ResetToGuildDefault(item.key)
         Settings.Refresh()
       end)
       row.resetBtn:Show()
+      hasProvActions = true
     end
 
-    -- Control interaction by schema kind.
+    -- Control positioning: lift slightly when provenance buttons sit underneath
+    local ctrlY = hasProvActions and 10 or 0
+    row.toggle:Hide()
+    row.slider:Hide()
+    row.dropdown:Hide()
+
     if item.kind == "toggle" then
-      row.actionBtn.label:SetText(curVal and "|cff34d399Enabled|r" or "|cff94a3b8Disabled|r")
-      row.actionBtn:SetScript("OnClick", function()
-        local nextVal = not RF.Profile.Get(item.key)
+      row.toggle:ClearAllPoints()
+      row.toggle:SetPoint("RIGHT", row.ctrlCol, "RIGHT", 0, ctrlY)
+      row.toggle:SetEnabledState(not locked)
+      row.toggle:SetValue(curVal == true, true)
+      row.toggle:SetOnChange(function(nextVal)
         if string.sub(item.key, 1, 8) == "modules." and string.sub(item.key, -8) == ".enabled" then
           local modName = string.match(item.key, "^modules%.([^%.]+)%.enabled$")
           if modName then
@@ -174,239 +655,432 @@ local function renderRows()
         end
         Settings.Refresh()
       end)
-    elseif item.kind == "select" then
-      local currentLabel = tostring(curVal)
-      local nextOpt = item.options[1][1]
-      for o = 1, #item.options do
-        if item.options[o][1] == curVal then
-          currentLabel = item.options[o][2]
-          local nextIdx = (o % #item.options) + 1
-          nextOpt = item.options[nextIdx][1]
-          break
+      row.toggle:Show()
+    elseif item.kind == "slider" then
+      row.slider:ClearAllPoints()
+      row.slider:SetPoint("RIGHT", row.ctrlCol, "RIGHT", 0, ctrlY)
+      row.slider:Configure({
+        min = item.min or 0,
+        max = item.max or 100,
+        step = item.step or 1,
+        value = curVal,
+        disabled = locked,
+        onChange = function(val)
+          ui.suppressFullRefresh = true
+          RF.Profile.SetOverride(item.key, val)
+          ui.suppressFullRefresh = false
+          refreshSyncPill()
+          refreshOverridesBtn()
+          local nextProv = RF.Profile.GetProvenance(item.key)
+          if nextProv == "override" then
+            row.prov:SetText("|cff38bdf8Personal Override|r" .. crumb)
+            row.stripe:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
+            row.stripe:Show()
+            row.resetBtn:SetLabel("Reset")
+            row.resetBtn:SetScript("OnClick", function()
+              RF.Profile.ResetToGuildDefault(item.key)
+              Settings.Refresh()
+            end)
+            row.resetBtn:Show()
+            row.keepBtn:Hide()
+          elseif nextProv == "guild" then
+            local dTag = (RF.Profile.IsGuildSupplied and RF.Profile.IsGuildSupplied(item.key)) and "Guild Default" or "Addon Default"
+            row.prov:SetText("|cff64748b" .. dTag .. "|r" .. crumb)
+            row.stripe:Hide()
+            row.resetBtn:Hide()
+            row.keepBtn:Hide()
+          end
+        end,
+      })
+      row.slider:Show()
+    elseif item.kind == "select" or item.kind == "lsm_font" or item.kind == "lsm_statusbar" then
+      local optsList
+      if item.kind == "select" then
+        optsList = item.options or {}
+      else
+        local mediaType = (item.kind == "lsm_font") and "font" or "statusbar"
+        local rawList = RF.Theme.ListMedia(mediaType)
+        optsList = {}
+        for m = 1, #rawList do
+          optsList[#optsList + 1] = { rawList[m], rawList[m] }
         end
       end
-      row.actionBtn.label:SetText(currentLabel)
-      row.actionBtn:SetScript("OnClick", function()
-        RF.Profile.SetOverride(item.key, nextOpt)
+      row.dropdown:ClearAllPoints()
+      row.dropdown:SetPoint("RIGHT", row.ctrlCol, "RIGHT", 0, ctrlY)
+      row.dropdown:SetOptions(optsList)
+      row.dropdown:SetValue(curVal, true)
+      row.dropdown:SetEnabledState(not locked)
+      row.dropdown:SetOnChange(function(nextVal)
+        RF.Profile.SetOverride(item.key, nextVal)
         Settings.Refresh()
       end)
-    elseif item.kind == "slider" then
-      row.actionBtn.label:SetText(string.format("%s  (+/-)", tostring(curVal)))
-      row.actionBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-      row.actionBtn:SetScript("OnClick", function(_, button)
-        local step = item.step or 1
-        local v = tonumber(RF.Profile.Get(item.key)) or item.min or 0
-        if button == "RightButton" then
-          v = v - step
-        else
-          v = v + step
-        end
-        if item.max and v > item.max then v = item.min or 0 end
-        if item.min and v < item.min then v = item.max or v end
-        RF.Profile.SetOverride(item.key, v)
-        Settings.Refresh()
-      end)
-    elseif item.kind == "lsm_font" or item.kind == "lsm_statusbar" then
-      local mediaType = (item.kind == "lsm_font") and "font" or "statusbar"
-      local list = RF.Theme.ListMedia(mediaType)
-      row.actionBtn.label:SetText(tostring(curVal))
-      row.actionBtn:SetScript("OnClick", function()
-        if #list == 0 then return end
-        local idx = 1
-        for m = 1, #list do
-          if list[m] == curVal then
-            idx = (m % #list) + 1
-            break
-          end
-        end
-        RF.Profile.SetOverride(item.key, list[idx])
-        Settings.Refresh()
-      end)
+      row.dropdown:Show()
     end
 
+    -- Q4: Show row first so FontString wrapped height resolves, then size dynamically
     row:Show()
-    y = y - 64
+    local labelH = (type(row.label.GetStringHeight) == "function" and row.label:GetStringHeight()) or 15
+    local descH = (type(row.desc.GetStringHeight) == "function" and row.desc:GetStringHeight()) or 16
+    local provH = (type(row.prov.GetStringHeight) == "function" and row.prov:GetStringHeight()) or 12
+    local minH = (item.kind == "slider" or hasProvActions) and 74 or 62
+    local rowH = math.max(minH, math.ceil(10 + labelH + 4 + math.min(descH, 32) + 5 + provH + 10))
+    row:SetHeight(rowH)
+
+    y = y - (rowH + 8)
   end
 
   if #items == 0 then
     if not ui.frame.emptyLabel then
-      ui.frame.emptyLabel = ui.frame.contentChild:CreateFontString(nil, "OVERLAY")
-      ui.frame.emptyLabel:SetPoint("TOPLEFT", 16, -16)
+      ui.frame.emptyLabel = child:CreateFontString(nil, "OVERLAY")
+      ui.frame.emptyLabel:SetPoint("TOPLEFT", 16, -64)
     end
-    RF.Theme.StyleFontString(ui.frame.emptyLabel, 12, "textMuted")
+    RF.Theme.StyleFontString(ui.frame.emptyLabel, 12, "textMuted", "window")
     ui.frame.emptyLabel:SetText("No settings match the active filter.")
     ui.frame.emptyLabel:Show()
   elseif ui.frame.emptyLabel then
     ui.frame.emptyLabel:Hide()
   end
 
-  ui.frame.contentChild:SetHeight(math.max(360, math.abs(y) + 20))
+  child:SetHeight(math.max(420, math.abs(y) + 16))
+  ui.frame.scrollWrap.UpdateScrollRange()
+end
+
+-- ---- Left 4-Pillar Sidebar (204px, 2px cyan active stripe, zero overflow) --
+
+local function acquireNavButton(parent, idx, isSub)
+  local btn = ui.navButtons[idx]
+  if btn then
+    return btn
+  end
+  btn = CreateFrame("Button", nil, parent)
+  btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+  btn.bg:SetAllPoints(btn)
+  btn.stripe = btn:CreateTexture(nil, "OVERLAY")
+  btn.stripe:SetWidth(2)
+  btn.stripe:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, -2)
+  btn.stripe:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 2)
+  local cy = RF.Theme.GetColor("accentCyan")
+  btn.stripe:SetColorTexture(cy[1], cy[2], cy[3], 1)
+  btn.stripe:Hide()
+
+  btn.label = btn:CreateFontString(nil, "OVERLAY")
+  btn.label:SetJustifyH("LEFT")
+  btn.label:SetWordWrap(false)
+
+  btn:SetScript("OnEnter", function(self)
+    if not self._isActive then
+      local pal = RF.Theme.GetPalette()
+      self.bg:SetColorTexture(pal.bgCardHover[1], pal.bgCardHover[2], pal.bgCardHover[3], 0.9)
+      RF.Theme.StyleFontString(self.label, self._fontSize, "textPrimary", "window")
+    end
+  end)
+  btn:SetScript("OnLeave", function(self)
+    local pal = RF.Theme.GetPalette()
+    if self._isActive then
+      self.bg:SetColorTexture(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], 0.55)
+    else
+      self.bg:SetColorTexture(0, 0, 0, 0)
+      RF.Theme.StyleFontString(self.label, self._fontSize, self._idleColor or "textSecondary", "window")
+    end
+  end)
+
+  ui.navButtons[idx] = btn
+  return btn
 end
 
 local function renderSidebar()
-  if not ui.frame then
+  if not ui.frame or not ui.frame.sidebar then
     return
   end
   for i = 1, #ui.navButtons do
     ui.navButtons[i]:Hide()
   end
+
+  local pal = RF.Theme.GetPalette()
+  local sidebar = ui.frame.sidebar
   local idx = 0
   local y = -10
+
   for p = 1, #PILLARS do
     local pil = PILLARS[p]
     idx = idx + 1
-    local hdr = ui.navButtons[idx]
-    if not hdr then
-      hdr = RF.Theme.CreateButton(ui.frame.sidebar, pil.id, 152, 24)
-      ui.navButtons[idx] = hdr
-    end
-    hdr:ClearAllPoints()
-    hdr:SetPoint("TOPLEFT", ui.frame.sidebar, "TOPLEFT", 8, y)
-    hdr.label:SetText(pil.id)
+    local hdr = acquireNavButton(sidebar, idx, false)
     local isActivePillar = (ui.pillar == pil.id)
-    RF.Theme.ApplyBackdrop(hdr, isActivePillar and "accentSoft" or "panelElevated", isActivePillar and "borderStrong" or "border")
+    local uninstalled = pil.requiresModule and not isModuleInstalled(pil.requiresModule)
+
+    hdr:ClearAllPoints()
+    hdr:SetSize(188, 32)
+    hdr:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
+    hdr.label:ClearAllPoints()
+    hdr.label:SetPoint("LEFT", hdr, "LEFT", 12, 0)
+    hdr.label:SetPoint("RIGHT", hdr, "RIGHT", -8, 0)
+    hdr._fontSize = 12.5
+    hdr._isActive = isActivePillar and (#pil.pages <= 1)
+    hdr._idleColor = uninstalled and "textMuted" or "textSecondary"
+
+    local suffix = uninstalled and "  |cff64748b(Soon)|r" or ""
+    hdr.label:SetText(pil.id .. suffix)
+    if isActivePillar then
+      RF.Theme.StyleFontString(hdr.label, 12.5, "textPrimary", "window")
+      hdr.bg:SetColorTexture(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], hdr._isActive and 0.55 or 0.25)
+      if hdr._isActive then hdr.stripe:Show() else hdr.stripe:Hide() end
+    else
+      RF.Theme.StyleFontString(hdr.label, 12.5, hdr._idleColor, "window")
+      hdr.bg:SetColorTexture(0, 0, 0, 0)
+      hdr.stripe:Hide()
+    end
+
     hdr:SetScript("OnClick", function()
       ui.pillar = pil.id
       ui.page = pil.pages[1]
+      ui.search = ""
+      ui.overridesOnly = false
+      if ui.frame and ui.frame.searchBox then
+        ui.frame.searchBox:SetText("")
+      end
       Settings.Refresh()
+      if ui.frame.scrollWrap then
+        ui.frame.scrollWrap.ScrollToTop()
+      end
     end)
     hdr:Show()
-    y = y - 28
+    y = y - 34
 
     if isActivePillar then
       for pg = 1, #pil.pages do
         local pageName = pil.pages[pg]
         idx = idx + 1
-        local sub = ui.navButtons[idx]
-        if not sub then
-          sub = RF.Theme.CreateButton(ui.frame.sidebar, pageName, 140, 22)
-          ui.navButtons[idx] = sub
-        end
-        sub:ClearAllPoints()
-        sub:SetPoint("TOPLEFT", ui.frame.sidebar, "TOPLEFT", 20, y)
-        sub.label:SetText(pageName)
+        local sub = acquireNavButton(sidebar, idx, true)
         local activePage = (ui.page == pageName)
-        RF.Theme.ApplyBackdrop(sub, activePage and "panelSolid" or "panelBg", activePage and "borderStrong" or "border")
+        sub:ClearAllPoints()
+        sub:SetSize(188, 28)
+        sub:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
+        sub.label:ClearAllPoints()
+        sub.label:SetPoint("LEFT", sub, "LEFT", 22, 0)
+        sub.label:SetPoint("RIGHT", sub, "RIGHT", -8, 0)
+        sub._fontSize = 11.5
+        sub._isActive = activePage
+        sub._idleColor = "textSecondary"
+        sub.label:SetText(pageName)
+
+        if activePage then
+          RF.Theme.StyleFontString(sub.label, 11.5, "textPrimary", "window")
+          sub.bg:SetColorTexture(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], 0.55)
+          sub.stripe:Show()
+        else
+          RF.Theme.StyleFontString(sub.label, 11.5, "textSecondary", "window")
+          sub.bg:SetColorTexture(0, 0, 0, 0)
+          sub.stripe:Hide()
+        end
+
         sub:SetScript("OnClick", function()
           ui.page = pageName
+          ui.search = ""
+          ui.overridesOnly = false
+          if ui.frame and ui.frame.searchBox then
+            ui.frame.searchBox:SetText("")
+          end
           Settings.Refresh()
+          if ui.frame.scrollWrap then
+            ui.frame.scrollWrap.ScrollToTop()
+          end
         end)
         sub:Show()
-        y = y - 26
+        y = y - 30
       end
     end
     y = y - 6
   end
 end
 
+-- ---- Window Construction (940x620 GQ-10 Shell) -----------------------------
+
 local function ensureWindow()
   if ui.frame or not RF.IsWoW then
     return
   end
-  local f = CreateFrame("Frame", "RoomFortySettingsFrame", UIParent, "BackdropTemplate")
-  f:SetSize(760, 520)
-  f:SetPoint("CENTER")
-  f:SetFrameStrata("DIALOG")
-  f:SetMovable(true)
-  f:EnableMouse(true)
-  f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", f.StartMoving)
-  f:SetScript("OnDragStop", f.StopMovingOrSizing)
-  f:Hide()
-  if type(_G.UISpecialFrames) == "table" then
-    table.insert(_G.UISpecialFrames, "RoomFortySettingsFrame")
-  end
+  local f = RF.Widgets.CreateWindowShell({
+    name = "RoomFortySettingsFrame",
+    width = 940,
+    height = 620,
+    headerHeight = 44,
+    title = "Room Forty",
+    subtitle = "v" .. RF.VERSION,
+  })
   ui.frame = f
 
-  -- Persistent global header
-  local title = f:CreateFontString(nil, "OVERLAY")
-  title:SetPoint("TOPLEFT", 16, -12)
-  RF.Theme.StyleFontString(title, 14, "headerText")
-  title:SetText("Room Forty")
-  f.title = title
+  -- Header controls (anchored right-to-left from Close button)
+  local syncPill = RF.Widgets.CreateSyncStatusPill(f.header, {
+    minWidth = 110,
+    maxWidth = 175,
+    tooltipTitle = "Toolkit Sync Status",
+    tooltip = "Click to print detailed sync status in chat.",
+    onClick = function()
+      local s = RF.GetDataSummary()
+      local data = RF.GetData()
+      if data and data.status == "serverUnsupported" then
+        RF.Print("Guild server needs an update — tell an officer to update the guild server.")
+      elseif s.loaded then
+        RF.Print(string.format(
+          "Synced · week %s · %d plan(s) · hash %s",
+          tostring(s.week or "?"), s.planCount, string.sub(tostring(s.bundleHash or ""), 1, 8)
+        ))
+      else
+        RF.Print("Not synced yet. Run Room Forty Toolkit and type /reload in game.")
+      end
+    end,
+  })
+  syncPill:SetPoint("RIGHT", f.closeBtn, "LEFT", -8, 0)
+  f.syncPill = syncPill
 
-  local verTag = f:CreateFontString(nil, "OVERLAY")
-  verTag:SetPoint("LEFT", title, "RIGHT", 8, 0)
-  RF.Theme.StyleFontString(verTag, 10, "textMuted")
-  verTag:SetText("v" .. RF.VERSION)
+  local previewBtn = RF.Widgets.CreateButton(f.header, {
+    label = "Preview Mode",
+    width = 104,
+    height = 26,
+    variant = "accent",
+    tooltipTitle = "Preview & Position HUD",
+    tooltip = "Hides Settings and shows all 5 HUD anchors looping with live sample alerts and inline gear panels.",
+    onClick = function()
+      f:Hide()
+      if RF.Preview and type(RF.Preview.Enter) == "function" then
+        RF.Preview.Enter()
+      elseif RF.Mover then
+        RF.Mover.Unlock()
+      end
+    end,
+  })
+  previewBtn:SetPoint("RIGHT", syncPill, "LEFT", -8, 0)
+  f.previewBtn = previewBtn
 
-  local closeBtn = RF.Theme.CreateButton(f, "X", 26, 24, function() f:Hide() end)
-  closeBtn:SetPoint("TOPRIGHT", -10, -10)
-
-  local syncBtn = RF.Theme.CreateButton(f, "Synced", 118, 24, function()
-    local s = RF.GetDataSummary()
-    if s.loaded then
-      RF.Print(string.format(
-        "Data.lua loaded · week %s · %d plans · hash %s · loot=%s",
-        tostring(s.week or "?"), s.planCount, string.sub(tostring(s.bundleHash or ""), 1, 8), tostring(s.lootScope or "none")
-      ))
-    else
-      RF.Print("RoomForty_Data not loaded yet. Run Room Forty Toolkit sync and /reload.")
-    end
-  end)
-  syncBtn:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
-  f.syncBtn = syncBtn
-
-  local testBtn = RF.Theme.CreateButton(f, "Live Test", 76, 24, function()
-    RF.FireCallback("RUN_LIVE_TEST")
-  end)
-  testBtn:SetPoint("RIGHT", syncBtn, "LEFT", -6, 0)
-
-  local unlockBtn = RF.Theme.CreateButton(f, "Unlock HUD", 86, 24, function()
-    if RF.Mover then RF.Mover.Toggle() end
-  end)
-  unlockBtn:SetPoint("RIGHT", testBtn, "LEFT", -6, 0)
-
-  local overridesBtn = RF.Theme.CreateButton(f, "Overrides (0)", 106, 24, function()
-    ui.overridesOnly = not ui.overridesOnly
-    Settings.Refresh()
-  end)
-  overridesBtn:SetPoint("RIGHT", unlockBtn, "LEFT", -6, 0)
+  local overridesBtn = RF.Widgets.CreateButton(f.header, {
+    label = "Overrides (0)",
+    width = 104,
+    height = 26,
+    variant = "secondary",
+    tooltipTitle = "Filter Personal Overrides",
+    tooltip = "Show only settings you have customized away from the guild default.",
+    onClick = function()
+      ui.overridesOnly = not ui.overridesOnly
+      Settings.Refresh()
+    end,
+  })
+  overridesBtn:SetPoint("RIGHT", previewBtn, "LEFT", -8, 0)
   f.overridesBtn = overridesBtn
 
-  local searchBox = CreateFrame("EditBox", nil, f, "BackdropTemplate")
-  searchBox:SetSize(148, 24)
+  local searchBox = RF.Widgets.CreateEditBox(f.header, {
+    width = 172,
+    height = 26,
+    placeholder = "Search settings...",
+    showClear = true,
+    onTextChanged = function(txt)
+      ui.search = txt or ""
+      renderRows()
+    end,
+  })
   searchBox:SetPoint("RIGHT", overridesBtn, "LEFT", -8, 0)
-  searchBox:SetAutoFocus(false)
-  searchBox:SetTextInsets(6, 6, 0, 0)
-  searchBox:SetFont(RF.Theme.GetFont(), 11, "")
-  searchBox:SetTextColor(1, 1, 1, 1)
-  searchBox:SetScript("OnTextChanged", function(self)
-    ui.search = self:GetText() or ""
-    renderRows()
-  end)
-  searchBox:SetScript("OnEscapePressed", function(self)
-    self:ClearFocus()
-  end)
   f.searchBox = searchBox
 
-  -- Left 4-pillar sidebar
-  local sidebar = CreateFrame("Frame", nil, f, "BackdropTemplate")
-  sidebar:SetPoint("TOPLEFT", 12, -46)
-  sidebar:SetPoint("BOTTOMLEFT", 12, 12)
-  sidebar:SetWidth(168)
+  -- Q13: Profile Selector Dropdown in header
+  local profileDropdown = RF.Widgets.CreateDropdown(f.header, {
+    width = 132,
+    height = 26,
+    placeholder = "Default",
+    onChange = function(name)
+      RF.Profile.SelectProfile(name)
+      Settings.Refresh()
+    end,
+  })
+  profileDropdown:SetPoint("RIGHT", searchBox, "LEFT", -8, 0)
+  f.profileDropdown = profileDropdown
+
+  local profLbl = f.header:CreateFontString(nil, "OVERLAY")
+  profLbl:SetPoint("RIGHT", profileDropdown, "LEFT", -6, 0)
+  RF.Theme.StyleFontString(profLbl, 10.5, "textMuted", "window")
+  profLbl:SetText("Profile:")
+
+  -- Left 204px Sidebar
+  local sidebar = CreateFrame("Frame", nil, f.body, "BackdropTemplate")
+  sidebar:SetWidth(204)
+  sidebar:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, 0)
+  sidebar:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 0, 0)
+  RF.Theme.ApplyBackdrop(sidebar, "bgSidebar", "borderHairline")
   f.sidebar = sidebar
 
-  -- Right scrollable content area
-  local scroll = CreateFrame("ScrollFrame", "RoomFortySettingsScroll", f, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 10, 0)
-  scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -30, 12)
-  local child = CreateFrame("Frame", nil, scroll)
-  child:SetWidth(530)
-  child:SetHeight(400)
-  scroll:SetScrollChild(child)
-  f.contentChild = child
+  -- Sidebar bottom quick-tools strip
+  local toolDiv = sidebar:CreateTexture(nil, "BORDER")
+  toolDiv:SetHeight(1)
+  toolDiv:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 96)
+  toolDiv:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", -8, 96)
+  local divCol = RF.Theme.GetColor("borderHairline")
+  toolDiv:SetColorTexture(divCol[1], divCol[2], divCol[3], 0.45)
+
+  local verBtn = RF.Widgets.CreateButton(sidebar, {
+    label = "Version Check",
+    width = 188,
+    height = 26,
+    variant = "secondary",
+    tooltipTitle = "Raid Version Matrix (/rf ver)",
+    tooltip = "Check RoomForty and raid addon versions across everyone in your group.",
+    onClick = function()
+      if RF.ReadyCheck then
+        RF.ReadyCheck.RunVersionCheck()
+      end
+    end,
+  })
+  verBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 64)
+
+  local unlockBtn = RF.Widgets.CreateButton(sidebar, {
+    label = "Unlock Mover",
+    width = 188,
+    height = 26,
+    variant = "secondary",
+    tooltipTitle = "HUD Mover (/rf unlock)",
+    tooltip = "Open the pixel-nudge Mover Inspector for all registered HUD anchors.",
+    onClick = function()
+      if RF.Mover then
+        RF.Mover.Toggle()
+      end
+    end,
+  })
+  unlockBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 34)
+
+  local testBtn = RF.Widgets.CreateButton(sidebar, {
+    label = "Run 15s Audio Test",
+    width = 188,
+    height = 24,
+    fontSize = 11,
+    variant = "ghost",
+    tooltipTitle = "Live Test (/rf test)",
+    tooltip = "Runs a 15-second live reminder & voice test.",
+    onClick = function()
+      RF.FireCallback("RUN_LIVE_TEST")
+    end,
+  })
+  testBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 6)
+
+  -- Right Content Well + Slim Custom Scrollbar
+  local well = CreateFrame("Frame", nil, f.body, "BackdropTemplate")
+  well:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 0, 0)
+  well:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT", 0, 0)
+  RF.Theme.ApplyBackdrop(well, "bgWell", "borderHairline")
+  f.well = well
+
+  f.scrollWrap = RF.Widgets.CreateScrollContainer(well, {
+    top = 2,
+    bottom = 2,
+    left = 2,
+    right = 2,
+    childWidth = 700,
+  })
 end
 
 function Settings.Refresh()
-  if not ui.frame or not ui.frame:IsShown() then
+  if ui.suppressFullRefresh or not ui.frame or not ui.frame:IsShown() then
     return
   end
-  RF.Theme.ApplyBackdrop(ui.frame, "panelSolid", "borderStrong")
-  RF.Theme.ApplyBackdrop(ui.frame.sidebar, "panelBg", "border")
-  RF.Theme.ApplyBackdrop(ui.frame.searchBox, "panelElevated", "border")
   refreshSyncPill()
   refreshOverridesBtn()
+  refreshProfileDropdown()
   renderSidebar()
   renderRows()
 end
@@ -443,9 +1117,12 @@ local function handleSlash(msg)
 
   if cmd == "" or cmd == "config" or cmd == "settings" then
     Settings.Toggle()
+  elseif cmd == "preview" then
+    if RF.Preview then RF.Preview.Toggle() end
   elseif cmd == "unlock" then
     if RF.Mover then RF.Mover.Unlock() end
   elseif cmd == "lock" then
+    if RF.Preview and RF.Preview.IsActive() then RF.Preview.Exit() end
     if RF.Mover then RF.Mover.Lock() end
   elseif cmd == "test" then
     RF.FireCallback("RUN_LIVE_TEST", rest)
@@ -489,16 +1166,16 @@ local function handleSlash(msg)
   elseif cmd == "status" then
     local s = RF.GetDataSummary()
     RF.Print(string.format(
-      "v%s · Data=%s (%d plans, hash=%s) · Overrides=%d · CommsQueue=%d",
+      "v%s · Sync=%s (%d plans, hash=%s) · Overrides=%d · CommsQueue=%d",
       RF.VERSION,
-      s.loaded and "OK" or "missing",
+      s.loaded and "OK" or "not synced",
       s.planCount,
       s.bundleHash and string.sub(tostring(s.bundleHash), 1, 8) or "none",
       RF.Profile.CountOverrides(),
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste · /rf pull [s] · /rf break [m] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste · /rf pull [s] · /rf break [m] · /rf mute")
   end
 end
 
@@ -507,6 +1184,9 @@ if RF.IsWoW then
   _G.SLASH_ROOMFORTY2 = "/roomforty"
   _G.SlashCmdList.ROOMFORTY = handleSlash
   RF.RegisterCallback("SETTING_CHANGED", Settings, function()
+    Settings.Refresh()
+  end)
+  RF.RegisterCallback("PROFILE_CHANGED", Settings, function()
     Settings.Refresh()
   end)
 end

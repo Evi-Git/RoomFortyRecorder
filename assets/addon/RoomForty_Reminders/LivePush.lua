@@ -85,7 +85,7 @@ function LivePush.ClearLivePush(bossKey)
     RF.Print(string.format("Cleared %d live-push override(s) for %s.", cleared, bossKey))
   else
     lastPushedRev = {}
-    RF.Print(string.format("Cleared %d live-push override(s). Restored Data.lua plans.", cleared))
+    RF.Print(string.format("Cleared %d live-push override(s). Restored synced guild plans.", cleared))
   end
   if Reminders.Engine then
     local rt = Reminders.Engine.GetRuntime()
@@ -143,79 +143,131 @@ function LivePush.ApplyPastedNote(text, pushToRaid)
   return #blocks
 end
 
+--- Plain-English summary for the Settings "Live Push & Paste" Actions Card (Q12).
+function LivePush.GetStatusSummary()
+  local db = RF.Profile and RF.Profile.GetDB() or {}
+  local lpCount = 0
+  if type(db.livePush) == "table" then
+    for _ in pairs(db.livePush) do lpCount = lpCount + 1 end
+  end
+  local pasteCount = 0
+  if type(db.pastedNotes) == "table" then
+    for _ in pairs(db.pastedNotes) do pasteCount = pasteCount + 1 end
+  end
+  local rt = Reminders.Engine and Reminders.Engine.GetRuntime and Reminders.Engine.GetRuntime()
+  local src = rt and rt.planSource or nil
+  local srcText = (Reminders.Display and Reminders.Display.GetSourceLabel and Reminders.Display.GetSourceLabel(src)) or "Not synced"
+  local bossText = (rt and rt.bossName and rt.bossName ~= "") and rt.bossName or "No boss selected"
+  return string.format(
+    "Active: %s (%s)  ·  Live overrides: %d  ·  Pasted notes: %d",
+    bossText,
+    srcText,
+    lpCount,
+    pasteCount
+  )
+end
+
 local function openPasteModal()
   if not RF.IsWoW then
     return
   end
   if not pasteFrame then
-    local f = CreateFrame("Frame", "RoomFortyPasteModal", UIParent, "BackdropTemplate")
-    f:SetSize(520, 360)
-    f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    RF.Theme.ApplyBackdrop(f, "panelSolid", "borderStrong")
-    f:Hide()
-    if type(_G.UISpecialFrames) == "table" then
-      table.insert(_G.UISpecialFrames, "RoomFortyPasteModal")
-    end
+    -- GQ-10 §2: 560x356 Atmospheric Glass modal on independent Escape stack
+    local f = RF.Widgets.CreateWindowShell({
+      name = "RoomFortyPasteModal",
+      width = 560,
+      height = 356,
+      headerHeight = 40,
+      title = "Paste Raid Note",
+      subtitle = "NSRT / Raid Note format",
+      titleSize = 14,
+    })
     pasteFrame = f
 
-    local title = f:CreateFontString(nil, "OVERLAY")
-    title:SetPoint("TOPLEFT", 14, -12)
-    RF.Theme.StyleFontString(title, 13, "headerText")
-    title:SetText("Room Forty — Paste NSRT / Raid Note")
+    local well = CreateFrame("Frame", nil, f.body, "BackdropTemplate")
+    well:SetPoint("TOPLEFT", f.body, "TOPLEFT", 12, -10)
+    well:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT", -12, 48)
+    RF.Theme.ApplyBackdrop(well, "bgControl", "borderHairline")
 
-    local closeBtn = RF.Theme.CreateButton(f, "X", 24, 22, function() f:Hide() end)
-    closeBtn:SetPoint("TOPRIGHT", -10, -8)
+    local scrollWrap = RF.Widgets.CreateScrollContainer(well, {
+      top = 6,
+      bottom = 6,
+      left = 6,
+      right = 6,
+      childWidth = 508,
+    })
 
-    local scroll = CreateFrame("ScrollFrame", "RoomFortyPasteScroll", f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 14, -42)
-    scroll:SetPoint("BOTTOMRIGHT", -34, 48)
-
-    local edit = CreateFrame("EditBox", nil, scroll, "BackdropTemplate")
+    local edit = CreateFrame("EditBox", nil, scrollWrap.child)
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
-    edit:SetWidth(460)
-    edit:SetFont(RF.Theme.GetFont(), 11, "")
-    edit:SetTextColor(1, 1, 1, 1)
+    edit:SetWidth(504)
+    edit:SetHeight(230)
+    edit:SetPoint("TOPLEFT", scrollWrap.child, "TOPLEFT", 2, -2)
+    RF.Theme.StyleFontString(edit, 11.5, "textPrimary", "window")
     edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    scroll:SetScrollChild(edit)
     f.edit = edit
+    f.scrollWrap = scrollWrap
 
-    local budgetText = f:CreateFontString(nil, "OVERLAY")
-    budgetText:SetPoint("BOTTOMLEFT", 14, 16)
-    RF.Theme.StyleFontString(budgetText, 10, "textMuted")
-    budgetText:SetText("Paste EncounterID / time: lines here")
+    -- Clicking anywhere in the empty well focuses the multiline EditBox
+    well:EnableMouse(true)
+    well:SetScript("OnMouseDown", function()
+      edit:SetFocus()
+    end)
+
+    local budgetText = f.body:CreateFontString(nil, "OVERLAY")
+    budgetText:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 14, 17)
+    RF.Theme.StyleFontString(budgetText, 10.5, "textSecondary", "window")
+    budgetText:SetText("Paste a raid note with boss header and timed lines...")
     f.budgetText = budgetText
 
     edit:SetScript("OnTextChanged", function(self)
       local txt = self:GetText() or ""
+      local h = math.max(230, (self:GetHeight() or 230))
+      scrollWrap.child:SetHeight(h + 16)
+      scrollWrap.UpdateScrollRange()
       if RF.Comms and #txt > 0 then
         local chunks, bytes = RF.Comms.EstimateBudget("PLAN_PUSH", { raw = txt })
-        local limitNote = (chunks > RF.Comms.MAX_INBOUND_CHUNKS) and " (OVER 64-PACKET LIMIT!)" or ""
-        budgetText:SetText(string.format("Est. push: %d packet(s) · %d bytes%s", chunks, bytes, limitNote))
+        local over = chunks > RF.Comms.MAX_INBOUND_CHUNKS
+        local limitNote = over and "  |cfff87171(Too large for in-game broadcast)|r" or ""
+        budgetText:SetText(string.format("Est. broadcast: %d packet%s · %d bytes%s", chunks, chunks == 1 and "" or "s", bytes, limitNote))
       else
-        budgetText:SetText("Paste EncounterID / time: lines here")
+        budgetText:SetText("Paste a raid note with boss header and timed lines...")
       end
     end)
 
-    local btnLocal = RF.Theme.CreateButton(f, "Apply Local", 104, 24, function()
-      LivePush.ApplyPastedNote(f.edit:GetText() or "", false)
-      f:Hide()
-    end)
-    btnLocal:SetPoint("BOTTOMRIGHT", -138, 12)
+    local btnPush = RF.Widgets.CreateButton(f.body, {
+      label = "Apply & Push",
+      width = 116,
+      height = 26,
+      variant = "accent",
+      tooltipTitle = "Apply & Push to Raid",
+      tooltip = "Applies locally and broadcasts this note to your raid (Raid Leader or Assistant required).",
+      onClick = function()
+        LivePush.ApplyPastedNote(f.edit:GetText() or "", true)
+        f:Hide()
+      end,
+    })
+    btnPush:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT", -12, 11)
+    f.btnPush = btnPush
 
-    local btnPush = RF.Theme.CreateButton(f, "Apply & Push", 116, 24, function()
-      LivePush.ApplyPastedNote(f.edit:GetText() or "", true)
-      f:Hide()
-    end)
-    btnPush:SetPoint("BOTTOMRIGHT", -14, 12)
+    local btnLocal = RF.Widgets.CreateButton(f.body, {
+      label = "Apply Local",
+      width = 104,
+      height = 26,
+      variant = "secondary",
+      tooltipTitle = "Apply Locally Only",
+      tooltip = "Applies this note only on your client without broadcasting to the raid.",
+      onClick = function()
+        LivePush.ApplyPastedNote(f.edit:GetText() or "", false)
+        f:Hide()
+      end,
+    })
+    btnLocal:SetPoint("RIGHT", btnPush, "LEFT", -8, 0)
   end
-  RF.Theme.ApplyBackdrop(pasteFrame, "panelSolid", "borderStrong")
+
+  if pasteFrame.btnPush then
+    pasteFrame.btnPush:SetEnabledState(RF.IsOfficer())
+  end
   pasteFrame:Show()
   pasteFrame.edit:SetFocus()
 end

@@ -1,4 +1,4 @@
--- [RoomForty] Profile & 3-tier customization provenance engine (Wave 6.1a).
+-- [RoomForty] Profile & 3-tier customization provenance engine (Wave 6.1c).
 --
 -- Provenance tiers (GQ-6):
 --   1. "guild"     — Value inherited from built-in / Data.lua Guild Default.
@@ -15,7 +15,7 @@ RF.Profile = Profile
 
 -- Built-in baseline defaults (overridden by Data.lua guildDefaults when present).
 Profile.DEFAULTS = {
-  ["core.theme"] = "glass", -- "glass" (Atmospheric Glass) | "native" (WoW-Native)
+  ["core.theme"] = "glass", -- Single skin: Atmospheric Glass (kept in DEFAULTS for legacy compatibility)
   ["core.font"] = "Friz Quadrata TT",
   ["core.fontOutline"] = "OUTLINE",
   ["core.fontShadow"] = true,
@@ -47,79 +47,105 @@ Profile.DEFAULTS = {
   ["modules.Timers.enabled"] = true,
   ["modules.Timers.muted"] = false,
 
-  ["reminders.displayMode"] = "bar", -- "bar" | "icon" | "text" | "circle"
-  ["reminders.growth"] = "DOWN", -- "DOWN" | "UP" | "LEFT" | "RIGHT"
+  -- Reminder display defaults + independent display groups (GQ-11 Preview Mode)
+  ["reminders.displayMode"] = "bar", -- Default group when a reminder omits displayType: "bar" | "icon" | "text" | "circle"
+  ["reminders.growth"] = "DOWN", -- Bars growth: "DOWN" | "UP"
   ["reminders.lookahead"] = 8,
-  ["reminders.barWidth"] = 240,
+  ["reminders.barWidth"] = 268,
   ["reminders.barHeight"] = 26,
-  ["reminders.iconSize"] = 42,
-  ["reminders.fontSize"] = 13,
+  ["reminders.barSpacing"] = 6,
+  ["reminders.barTwoLine"] = false,
+  ["reminders.iconSize"] = 48,
+  ["reminders.iconGrowth"] = "RIGHT",
+  ["reminders.iconSpacing"] = 8,
+  ["reminders.iconFontSize"] = 12,
+  ["reminders.iconTimerSize"] = 18,
+  ["reminders.textFontSize"] = 22,
+  ["reminders.textGrowth"] = "DOWN",
+  ["reminders.textSpacing"] = 6,
+  ["reminders.circleSize"] = 56,
+  ["reminders.circleGrowth"] = "RIGHT",
+  ["reminders.circleSpacing"] = 10,
+  ["reminders.circleFontSize"] = 12,
+  ["reminders.fontSize"] = 12,
+  ["reminders.decimalsThreshold"] = 3,
   ["reminders.maxVisible"] = 6,
   ["reminders.showShared"] = false,
   ["reminders.iconGlow"] = true,
   ["reminders.autoPushOnReadyCheck"] = true,
+  ["reminders.groupIconsEnabled"] = true,
+  ["reminders.groupTextEnabled"] = true,
+  ["reminders.groupBarsEnabled"] = true,
+  ["reminders.groupCirclesEnabled"] = true,
 
+  -- On-Screen Raid Note (Q15: hidden outside raid by default; 3 note views)
   ["note.enabled"] = true,
-  ["note.personalOnly"] = true,
-  ["note.showOutsideRaid"] = true,
+  ["note.viewMode"] = "personal", -- "personal" | "all" | "text"
+  ["note.personalOnly"] = true, -- Kept for backward compat with legacy callers
+  ["note.showOutsideRaid"] = false,
   ["note.dynamicCountdown"] = true,
   ["note.hidePassed"] = true,
   ["note.fontSize"] = 12,
-  ["note.width"] = 280,
+  ["note.width"] = 276,
   ["note.height"] = 210,
 }
 
 -- Setting catalog metadata for `/rf` Search and `Overrides Only (N)` filter.
+-- Q11: plain-English labels (no internal wave numbers), `requiresModule` disables
+-- uninstalled modules cleanly. Q14: plain-English descriptions throughout.
 Profile.SCHEMA = {
-  { key = "core.theme", pillar = "Core", page = "Appearance & Media", label = "Addon Skin", kind = "select", options = { { "glass", "Atmospheric Glass" }, { "native", "WoW-Native" } }, desc = "Switch between Room Forty dark glass and classic WoW gold-trim framing." },
-  { key = "core.font", pillar = "Core", page = "Appearance & Media", label = "Global Font", kind = "lsm_font", desc = "LibSharedMedia font inherited by Reminders, Notes, Timers, and Loot." },
-  { key = "core.fontOutline", pillar = "Core", page = "Appearance & Media", label = "Font Outline", kind = "select", options = { { "NONE", "None" }, { "OUTLINE", "Outline" }, { "THICKOUTLINE", "Thick Outline" } }, desc = "Font stroke style for combat legibility." },
-  { key = "core.barTexture", pillar = "Core", page = "Appearance & Media", label = "Bar Texture", kind = "lsm_statusbar", desc = "LibSharedMedia statusbar texture for reminder and timer bars." },
-  { key = "core.iconBorder", pillar = "Core", page = "Appearance & Media", label = "Crisp 1px Icon Border", kind = "toggle", desc = "Applies ~30% icon zoom and a crisp 1px border." },
-  { key = "core.snapGrid", pillar = "Core", page = "Appearance & Media", label = "Mover Snap Grid", kind = "toggle", desc = "Snap frames to the 10px grid while /rf unlock is active." },
+  { key = "core.font", pillar = "Core", page = "Appearance & Media", label = "Global Font", kind = "lsm_font", desc = "Font used across Reminders, Raid Notes, and future modules (supports SharedMedia fonts)." },
+  { key = "core.fontOutline", pillar = "Core", page = "Appearance & Media", label = "Combat HUD Outline", kind = "select", options = { { "NONE", "None" }, { "OUTLINE", "Outline" }, { "THICKOUTLINE", "Thick Outline" } }, desc = "Edge outline applied to in-combat HUD bars and raid notes for legibility." },
+  { key = "core.barTexture", pillar = "Core", page = "Appearance & Media", label = "Bar Texture", kind = "lsm_statusbar", desc = "Status bar fill texture used by reminder and timer bars." },
+  { key = "core.iconBorder", pillar = "Core", page = "Appearance & Media", label = "Crisp 1px Icon Crop", kind = "toggle", desc = "Trims Blizzard icon bevels and adds a sharp 1px dark border." },
+  { key = "core.snapGrid", pillar = "Core", page = "Appearance & Media", label = "Snap HUD Anchors to Grid", kind = "toggle", desc = "Aligns dragged HUD frames to the snap grid while positioning anchors." },
+  { key = "core.snapSize", pillar = "Core", page = "Appearance & Media", label = "Grid Snap Step (px)", kind = "slider", min = 2, max = 20, step = 2, desc = "Pixel increment used when dragging HUD anchors with snap enabled." },
 
-  { key = "audio.enabled", pillar = "Core", page = "Audio & Muter", label = "Master Addon Audio", kind = "toggle", desc = "Global audio enable across all Room Forty modules." },
-  { key = "audio.channel", pillar = "Core", page = "Audio & Muter", label = "Audio Channel", kind = "select", options = { { "Master", "Master" }, { "SFX", "Sound Effects" }, { "Dialog", "Dialog" } }, desc = "WoW mixer channel for OGG and sound alerts." },
-  { key = "audio.ttsEnabled", pillar = "Core", page = "Audio & Muter", label = "Enable Native TTS", kind = "toggle", desc = "Sequentially queued C_VoiceChat.SpeakText callouts (zero overlap)." },
-  { key = "audio.ttsOverSound", pillar = "Core", page = "Audio & Muter", label = "Prefer TTS Over OGG Pack", kind = "toggle", desc = "Default plays LSM .ogg voice packs first; enable to force OS TTS." },
-  { key = "audio.ttsRate", pillar = "Core", page = "Audio & Muter", label = "TTS Speech Rate", kind = "slider", min = -10, max = 10, step = 1, desc = "Native TTS speed adjustment (-10 slower to +10 faster)." },
-  { key = "audio.ttsVolume", pillar = "Core", page = "Audio & Muter", label = "TTS Volume", kind = "slider", min = 0, max = 100, step = 5, desc = "Native TTS output volume (0-100)." },
-  { key = "audio.muteDialogueInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Boss Dialogue in Combat", kind = "toggle", desc = "Uses per-file MuteSoundFile when provided; CVar fallback also silences OS TTS on 12.1.7." },
-  { key = "audio.muteSfxInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Spell SFX in Combat", kind = "toggle", desc = "Temporarily ducks spell SFX during encounters and recovers after crash." },
-  { key = "audio.countdownEnabled", pillar = "Core", page = "Audio & Muter", label = "Auditory 5-1 Countdown", kind = "toggle", desc = "Speaks or plays countdown cues before assigned cooldowns." },
-  { key = "audio.countdownFrom", pillar = "Core", page = "Audio & Muter", label = "Countdown Start (sec)", kind = "slider", min = 1, max = 10, step = 1, desc = "Seconds before a reminder to begin numeric countdown." },
+  { key = "audio.enabled", pillar = "Core", page = "Audio & Muter", label = "Master Addon Audio", kind = "toggle", desc = "Turns all Room Forty sound alerts, countdowns, and spoken cues on or off." },
+  { key = "audio.channel", pillar = "Core", page = "Audio & Muter", label = "Audio Channel", kind = "select", options = { { "Master", "Master" }, { "SFX", "Sound Effects" }, { "Dialog", "Dialog" } }, desc = "WoW sound channel used for alert sounds and voice pack files." },
+  { key = "audio.ttsEnabled", pillar = "Core", page = "Audio & Muter", label = "Enable Spoken Voice Callouts", kind = "toggle", desc = "Speaks reminder cues one at a time in order so callouts never talk over each other." },
+  { key = "audio.ttsOverSound", pillar = "Core", page = "Audio & Muter", label = "Prefer Spoken Voice Over Sound Pack", kind = "toggle", desc = "By default, recorded voice packs play first. Turn on to always use OS text-to-speech." },
+  { key = "audio.ttsRate", pillar = "Core", page = "Audio & Muter", label = "Voice Callout Speed", kind = "slider", min = -10, max = 10, step = 1, desc = "Adjusts spoken voice speed from -10 (slower) to +10 (faster)." },
+  { key = "audio.ttsVolume", pillar = "Core", page = "Audio & Muter", label = "Voice Callout Volume", kind = "slider", min = 0, max = 100, step = 5, desc = "Output volume for spoken voice callouts (0 to 100)." },
+  { key = "audio.muteDialogueInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Boss Dialogue in Combat", kind = "toggle", desc = "Silences boss dialogue during encounters (note: WoW's dialogue channel mute also quiets OS voice callouts)." },
+  { key = "audio.muteSfxInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Spell SFX in Combat", kind = "toggle", desc = "Temporarily lowers spell sound effects during boss pulls and restores them afterwards." },
+  { key = "audio.countdownEnabled", pillar = "Core", page = "Audio & Muter", label = "Spoken Countdown", kind = "toggle", desc = "Counts down the final seconds before your assigned cooldowns." },
+  { key = "audio.countdownFrom", pillar = "Core", page = "Audio & Muter", label = "Countdown Start (sec)", kind = "slider", min = 1, max = 10, step = 1, desc = "How many seconds before a reminder the countdown begins." },
 
-  { key = "core.readyCheckBar", pillar = "Core", page = "Profiles & Ready Check", label = "Personal Ready Check Audit", kind = "toggle", desc = "Shows compact Flask/Food/Raid Buff/Gateway Shard audit on Ready Check." },
-  { key = "core.readyCheckGatewayCheck", pillar = "Core", page = "Profiles & Ready Check", label = "Check Gateway Control Shard", kind = "toggle", desc = "Disable if you bind Gateway Control Shard via BindPad or an external keybinder." },
-  { key = "core.specProfileSync", pillar = "Core", page = "Profiles & Ready Check", label = "Auto-Switch Profile on Spec Change", kind = "toggle", desc = "Switches profile on spec change (bind with /rf profile spec <name>)." },
+  { key = "core.readyCheckBar", pillar = "Core", page = "Profiles & Ready Check", label = "Personal Ready Check Bar", kind = "toggle", desc = "Shows your Flask, Food, Raid Buffs, and Gateway Shard status during Ready Check." },
+  { key = "core.readyCheckGatewayCheck", pillar = "Core", page = "Profiles & Ready Check", label = "Check Gateway Control Shard", kind = "toggle", desc = "Turn off if you bind Gateway Control Shard with BindPad or an external macro addon." },
+  { key = "core.specProfileSync", pillar = "Core", page = "Profiles & Ready Check", label = "Auto-Switch Profile on Spec Change", kind = "toggle", desc = "Automatically switches to your bound profile whenever you change specialization." },
 
-  { key = "modules.Reminders.enabled", pillar = "Reminders", page = "Combat Displays", label = "Enable Reminders Module", kind = "toggle", desc = "Independent toggle for safe dual-running alongside NSRT." },
-  { key = "modules.Reminders.muted", pillar = "Reminders", page = "Combat Displays", label = "Mute Reminders Audio", kind = "toggle", desc = "Keep reminder visuals visible while muting audio during dual-run." },
-  { key = "reminders.displayMode", pillar = "Reminders", page = "Combat Displays", label = "Display Mode", kind = "select", options = { { "bar", "Bars" }, { "icon", "Icons" }, { "text", "Text" }, { "circle", "Circles" } }, desc = "Visual style for active personal cooldown and text reminders." },
-  { key = "reminders.growth", pillar = "Reminders", page = "Combat Displays", label = "Growth Direction", kind = "select", options = { { "DOWN", "Down" }, { "UP", "Up" }, { "LEFT", "Left" }, { "RIGHT", "Right" } }, desc = "Direction new reminder rows or icons stack from the anchor." },
+  { key = "modules.Reminders.enabled", pillar = "Reminders", page = "Combat Displays", label = "Enable Reminders Module", kind = "toggle", desc = "Turn on or off independently so you can safely dual-run alongside other raid addons." },
+  { key = "modules.Reminders.muted", pillar = "Reminders", page = "Combat Displays", label = "Mute Reminders Audio", kind = "toggle", desc = "Keep on-screen visuals active while silencing reminder audio during dual-run." },
+  { key = "reminders.displayMode", pillar = "Reminders", page = "Combat Displays", label = "Default Display Style", kind = "select", options = { { "bar", "Bars" }, { "icon", "Icons" }, { "text", "Big Text" }, { "circle", "Circles" } }, desc = "Default display group used when a reminder does not pick its own style." },
+  { key = "reminders.growth", pillar = "Reminders", page = "Combat Displays", label = "Bar Stack Direction", kind = "select", options = { { "DOWN", "Down" }, { "UP", "Up" } }, desc = "Direction reminder bars stack away from the Bars anchor." },
   { key = "reminders.lookahead", pillar = "Reminders", page = "Combat Displays", label = "Lookahead Window (sec)", kind = "slider", min = 3, max = 30, step = 1, desc = "How many seconds ahead upcoming reminders appear on screen." },
-  { key = "reminders.barWidth", pillar = "Reminders", page = "Combat Displays", label = "Bar Width (px)", kind = "slider", min = 140, max = 400, step = 10, desc = "Width of reminder bars." },
-  { key = "reminders.barHeight", pillar = "Reminders", page = "Combat Displays", label = "Bar Height (px)", kind = "slider", min = 18, max = 44, step = 2, desc = "Height of reminder bars." },
-  { key = "reminders.iconSize", pillar = "Reminders", page = "Combat Displays", label = "Icon / Circle Size (px)", kind = "slider", min = 28, max = 72, step = 2, desc = "Size of Icon and Circle reminder displays." },
-  { key = "reminders.fontSize", pillar = "Reminders", page = "Combat Displays", label = "Reminder Font Size", kind = "slider", min = 10, max = 24, step = 1, desc = "Text size for reminder labels and timers." },
-  { key = "reminders.maxVisible", pillar = "Reminders", page = "Combat Displays", label = "Max Simultaneous Reminders", kind = "slider", min = 2, max = 12, step = 1, desc = "Maximum reminders rendered at once." },
-  { key = "reminders.showShared", pillar = "Reminders", page = "Combat Displays", label = "Show Other Raiders' Cooldowns", kind = "toggle", desc = "Visuals only; off by default. Never plays audio for teammates' CDs." },
-  { key = "reminders.iconGlow", pillar = "Reminders", page = "Combat Displays", label = "Urgent Icon Highlight", kind = "toggle", desc = "Highlights reminders when under 3 seconds remaining." },
+  { key = "reminders.barWidth", pillar = "Reminders", page = "Combat Displays", label = "Bar Width (px)", kind = "slider", min = 160, max = 420, step = 4, desc = "Width of reminder timer bars." },
+  { key = "reminders.barHeight", pillar = "Reminders", page = "Combat Displays", label = "Bar Height (px)", kind = "slider", min = 18, max = 44, step = 2, desc = "Height of reminder timer bars." },
+  { key = "reminders.barTwoLine", pillar = "Reminders", page = "Combat Displays", label = "Allow 2-Line Bar Labels", kind = "toggle", desc = "Off truncates long labels cleanly on one line; on expands bar height for wrapped text." },
+  { key = "reminders.iconSize", pillar = "Reminders", page = "Combat Displays", label = "Icon Size (px)", kind = "slider", min = 28, max = 76, step = 2, desc = "Square size for the Icons display group." },
+  { key = "reminders.circleSize", pillar = "Reminders", page = "Combat Displays", label = "Circle Size (px)", kind = "slider", min = 32, max = 80, step = 2, desc = "Size for the Circles countdown display group." },
+  { key = "reminders.fontSize", pillar = "Reminders", page = "Combat Displays", label = "Bar Font Size", kind = "slider", min = 10, max = 22, step = 1, desc = "Text size for reminder bar labels and countdown numbers." },
+  { key = "reminders.decimalsThreshold", pillar = "Reminders", page = "Combat Displays", label = "Decimal Threshold (sec)", kind = "slider", min = 0, max = 10, step = 1, desc = "Shows tenths of a second when remaining time drops below this value." },
+  { key = "reminders.maxVisible", pillar = "Reminders", page = "Combat Displays", label = "Max Simultaneous Reminders", kind = "slider", min = 2, max = 12, step = 1, desc = "Maximum number of active reminders shown at once." },
+  { key = "reminders.showShared", pillar = "Reminders", page = "Combat Displays", label = "Show Teammates' Cooldowns", kind = "toggle", desc = "Visuals only; off by default. Never plays audio for other raiders' cooldowns." },
+  { key = "reminders.iconGlow", pillar = "Reminders", page = "Combat Displays", label = "Urgent Highlight (<3s)", kind = "toggle", desc = "Highlights reminders in red/amber when fewer than 3 seconds remain." },
 
-  { key = "note.enabled", pillar = "Reminders", page = "Static Raid Note", label = "Enable Static Raid Note", kind = "toggle", desc = "Displays your boss assignment overview on screen." },
-  { key = "note.personalOnly", pillar = "Reminders", page = "Static Raid Note", label = "Personal Assignments Only", kind = "toggle", desc = "Filters the raid note down to lines matching your character, role, or group." },
-  { key = "note.showOutsideRaid", pillar = "Reminders", page = "Static Raid Note", label = "Show Outside of Raid", kind = "toggle", desc = "Keep the note visible in town so you can review and position it." },
-  { key = "note.dynamicCountdown", pillar = "Reminders", page = "Static Raid Note", label = "Live In-Combat Countdowns", kind = "toggle", desc = "Shows live remaining seconds next to upcoming note rows during combat." },
-  { key = "note.hidePassed", pillar = "Reminders", page = "Static Raid Note", label = "Auto-Hide Passed Rows", kind = "toggle", desc = "Prunes completed assignments during a pull so upcoming lines stay on top." },
-  { key = "note.fontSize", pillar = "Reminders", page = "Static Raid Note", label = "Note Font Size", kind = "slider", min = 9, max = 18, step = 1, desc = "Font size inside the static raid note panel." },
+  { key = "note.enabled", pillar = "Reminders", page = "Static Raid Note", label = "Enable On-Screen Raid Note", kind = "toggle", desc = "Shows your active boss assignment list on screen." },
+  { key = "note.viewMode", pillar = "Reminders", page = "Static Raid Note", label = "Note View Mode", kind = "select", options = { { "personal", "Personal Reminders" }, { "all", "All Reminders" }, { "text", "Text Note Only" } }, desc = "Choose between only your own lines, the full raid assignment list, or free-text raid notes." },
+  { key = "note.showOutsideRaid", pillar = "Reminders", page = "Static Raid Note", label = "Show Outside of Raid", kind = "toggle", desc = "Keep the raid note visible in town. Off by default to keep your screen clean." },
+  { key = "note.dynamicCountdown", pillar = "Reminders", page = "Static Raid Note", label = "Live Combat Countdowns", kind = "toggle", desc = "Replaces static timestamps with live remaining seconds during a boss pull." },
+  { key = "note.hidePassed", pillar = "Reminders", page = "Static Raid Note", label = "Auto-Hide Passed Rows", kind = "toggle", desc = "Hides completed lines during a pull so upcoming assignments stay at the top." },
+  { key = "note.fontSize", pillar = "Reminders", page = "Static Raid Note", label = "Note Font Size", kind = "slider", min = 9, max = 18, step = 1, desc = "Text size inside the On-Screen Raid Note panel." },
 
-  { key = "reminders.autoPushOnReadyCheck", pillar = "Reminders", page = "Live Push & Paste", label = "Officer: Push Newer Plan on Ready Check", kind = "toggle", desc = "Automatically pushes active raid boss plan over RAID comms when your planRev is newer." },
+  { key = "reminders.autoPushOnReadyCheck", pillar = "Reminders", page = "Live Push & Paste", label = "Officer: Auto-Share Plan on Ready Check", kind = "toggle", desc = "Automatically sends your active boss plan to the raid on Ready Check when yours is newer." },
 
-  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", label = "Enable Timers Module (Wave 6.3)", kind = "toggle", desc = "Independent toggle for RoomForty_Timers when installed." },
-  { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", label = "Mute Timers Audio", kind = "toggle", desc = "Keep boss timer visuals active while muting RoomForty_Timers audio." },
+  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Independent toggle for RoomForty Boss Timers once installed." },
+  { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timer bars visible while muting timer alert sounds." },
 
-  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", label = "Enable Loot Module (Wave 6.2)", kind = "toggle", desc = "Independent toggle for RoomForty_Loot when installed." },
-  { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade prompt audio cues." },
+  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Independent toggle for RoomForty Loot Council once installed." },
+  { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade reminder chimes." },
 }
 
 local SCHEMA_KEYS = {}
@@ -158,6 +184,91 @@ local function copyValue(v)
   return out
 end
 
+local function convertAnchorToTopLeft(anchor, oldW, oldH)
+  if type(anchor) ~= "table" or not anchor.point then
+    return anchor
+  end
+  local pt = anchor.point
+  if pt == "TOPLEFT" then
+    return copyValue(anchor)
+  end
+  local x = tonumber(anchor.x) or 0
+  local y = tonumber(anchor.y) or 0
+  local relPoint = anchor.relPoint or pt
+  if pt == "CENTER" then
+    x = math.floor((x - oldW / 2) + 0.5)
+    y = math.floor((y + oldH / 2) + 0.5)
+  elseif pt == "LEFT" then
+    y = math.floor((y + oldH / 2) + 0.5)
+  elseif pt == "RIGHT" then
+    x = math.floor((x - oldW) + 0.5)
+    y = math.floor((y + oldH / 2) + 0.5)
+  elseif pt == "TOP" then
+    x = math.floor((x - oldW / 2) + 0.5)
+  elseif pt == "TOPRIGHT" then
+    x = math.floor((x - oldW) + 0.5)
+  elseif pt == "BOTTOMLEFT" then
+    y = math.floor((y + oldH) + 0.5)
+  elseif pt == "BOTTOM" then
+    x = math.floor((x - oldW / 2) + 0.5)
+    y = math.floor((y + oldH) + 0.5)
+  elseif pt == "BOTTOMRIGHT" then
+    x = math.floor((x - oldW) + 0.5)
+    y = math.floor((y + oldH) + 0.5)
+  end
+  return {
+    point = "TOPLEFT",
+    relPoint = relPoint,
+    x = x,
+    y = y,
+  }
+end
+
+--- C14 / C23 / C26: One-time migration for legacy v1.9.192 saved settings per profile:
+---   * `note.personalOnly = false` -> `note.viewMode = "all"`
+---   * `anchors.reminders` (240x34) -> `anchors.remindersBars` as TOPLEFT, then deleted
+---   * `anchors.raidNote` (saved w x h, or 280x210 default) -> TOPLEFT so collapse never jumps
+local function migrateProfileLegacyFields(p)
+  if type(p) ~= "table" then
+    return
+  end
+  p.overrides = p.overrides or {}
+  p.guildSnapshot = p.guildSnapshot or {}
+  p.anchors = p.anchors or {}
+
+  if not p._migratedNoteViewMode then
+    if p.overrides["note.personalOnly"] ~= nil and p.overrides["note.viewMode"] == nil then
+      if p.overrides["note.personalOnly"] == false then
+        p.overrides["note.viewMode"] = "all"
+        p.guildSnapshot["note.viewMode"] = p.guildSnapshot["note.viewMode"] or Profile.DEFAULTS["note.viewMode"]
+      end
+      p.overrides["note.personalOnly"] = nil
+      p.guildSnapshot["note.personalOnly"] = nil
+    end
+    p._migratedNoteViewMode = true
+  end
+
+  if not p._migratedRemindersAnchor then
+    if type(p.anchors.reminders) == "table" then
+      if p.anchors.remindersBars == nil then
+        p.anchors.remindersBars = convertAnchorToTopLeft(p.anchors.reminders, 240, 34)
+      end
+      -- C26: Remove legacy key after migrating so Reset + Create Copy never resurrects it.
+      p.anchors.reminders = nil
+    end
+    p._migratedRemindersAnchor = true
+  end
+
+  if not p._migratedNoteAnchor then
+    if type(p.anchors.raidNote) == "table" and p.anchors.raidNote.point ~= "TOPLEFT" then
+      local oldW = tonumber(p.overrides["note.width"]) or 280
+      local oldH = tonumber(p.overrides["note.height"]) or 210
+      p.anchors.raidNote = convertAnchorToTopLeft(p.anchors.raidNote, oldW, oldH)
+    end
+    p._migratedNoteAnchor = true
+  end
+end
+
 local function ensureDB()
   if type(_G.RoomFortyDB) ~= "table" then
     _G.RoomFortyDB = {}
@@ -173,15 +284,17 @@ local function ensureDB()
       anchors = {},
     }
   end
-  local p = db.profiles[db.activeProfile]
-  p.overrides = p.overrides or {}
-  p.guildSnapshot = p.guildSnapshot or {}
-  p.anchors = p.anchors or {}
+  for _, prof in pairs(db.profiles) do
+    migrateProfileLegacyFields(prof)
+  end
   db.specProfiles = db.specProfiles or {}
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
   db.pastedNotes = db.pastedNotes or {}
   db.lootAwards = db.lootAwards or {}
+  if type(db.trackedVersionAddons) ~= "table" then
+    db.trackedVersionAddons = { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
+  end
   return db
 end
 
@@ -234,6 +347,85 @@ function Profile.SelectProfile(name)
   RF.FireCallback("PROFILE_CHANGED", name)
 end
 
+function Profile.CreateProfile(name, copyFromName)
+  local trimmed = RF.Trim(name or "")
+  if trimmed == "" then
+    return false, "Profile name cannot be empty."
+  end
+  local db = ensureDB()
+  if db.profiles[trimmed] then
+    Profile.SelectProfile(trimmed)
+    return true, trimmed
+  end
+  local src = copyFromName and db.profiles[copyFromName] or nil
+  if src then
+    db.profiles[trimmed] = {
+      overrides = copyValue(src.overrides or {}),
+      guildSnapshot = copyValue(src.guildSnapshot or {}),
+      anchors = copyValue(src.anchors or {}),
+      _migratedNoteViewMode = true,
+      _migratedRemindersAnchor = true,
+      _migratedNoteAnchor = true,
+    }
+  else
+    db.profiles[trimmed] = {
+      overrides = {},
+      guildSnapshot = {},
+      anchors = {},
+      _migratedNoteViewMode = true,
+      _migratedRemindersAnchor = true,
+      _migratedNoteAnchor = true,
+    }
+  end
+  db.activeProfile = trimmed
+  Profile.SyncGuildDefaults()
+  RF.FireCallback("PROFILE_CHANGED", trimmed)
+  return true, trimmed
+end
+
+function Profile.DeleteProfile(name)
+  local db = ensureDB()
+  if not name or not db.profiles[name] then
+    return false, "Profile not found."
+  end
+  local names = Profile.ListProfiles()
+  if #names <= 1 then
+    return false, "Cannot delete the last remaining profile."
+  end
+  db.profiles[name] = nil
+  -- C15: Prune any spec bindings pointing at the deleted profile so spec changes
+  -- do not silently recreate an empty profile with the deleted name.
+  if type(db.specProfiles) == "table" then
+    for specId, mapped in pairs(db.specProfiles) do
+      if mapped == name then
+        db.specProfiles[specId] = nil
+      end
+    end
+  end
+  if db.activeProfile == name then
+    local fallback = db.profiles["Default"] and "Default" or nil
+    if not fallback then
+      local remaining = {}
+      for k in pairs(db.profiles) do
+        remaining[#remaining + 1] = k
+      end
+      table.sort(remaining)
+      fallback = remaining[1] or "Default"
+    end
+    db.activeProfile = fallback
+    Profile.SyncGuildDefaults()
+    RF.FireCallback("PROFILE_CHANGED", db.activeProfile)
+  end
+  return true
+end
+
+function Profile.ResetActiveProfileOverrides()
+  local p = Profile.GetActiveProfile()
+  p.overrides = {}
+  p.guildSnapshot = {}
+  RF.FireCallback("PROFILE_CHANGED", Profile.GetActiveProfileName())
+end
+
 function Profile.BindCurrentSpec(profileName)
   local db = ensureDB()
   local name = (type(profileName) == "string" and profileName ~= "") and profileName or db.activeProfile
@@ -272,6 +464,10 @@ function Profile.Get(key)
   local p = Profile.GetActiveProfile()
   if p.overrides[key] ~= nil then
     return p.overrides[key]
+  end
+  -- Keep note.personalOnly derived cleanly if user set note.viewMode.
+  if key == "note.personalOnly" and p.overrides["note.viewMode"] ~= nil then
+    return p.overrides["note.viewMode"] == "personal"
   end
   return Profile.GetGuildDefault(key)
 end
@@ -392,7 +588,7 @@ function Profile.QuerySchema(opts)
   return out
 end
 
--- Anchor storage helpers for `/rf unlock` Mover.
+-- Anchor storage helpers for `/rf unlock` Mover & Preview Mode.
 function Profile.GetAnchor(anchorKey, defaultAnchor)
   local p = Profile.GetActiveProfile()
   local saved = p.anchors[anchorKey]

@@ -1,5 +1,6 @@
--- [RoomForty] Visual theme engine: Atmospheric Glass + WoW-Native tokens
--- matching `decisions/assets/2026-12-13-wave6-addon-suite-mockup.html`, plus
+-- [RoomForty] Visual theme engine: Atmospheric Glass (GQ-10 single skin)
+-- with crisp 1px double borders, top specular sheen, header gradient,
+-- 0.64 UI-scale typography split (opaque windows vs 3D combat HUD), and
 -- optional LibSharedMedia-3.0 lookup with clean built-in fallbacks.
 
 local RF = _G.RoomForty
@@ -9,47 +10,79 @@ RF.Theme = Theme
 local WHITE_TEX = "Interface\\Buttons\\WHITE8x8"
 local DEFAULT_FONT = "Fonts\\FRIZQT__.TTF"
 local DEFAULT_BAR = "Interface\\TargetingFrame\\UI-StatusBar"
+local FALLBACK_NOTE_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
--- Exact RGBA palettes converted from the approved Wave 6 HTML mockup.
+Theme.WHITE_TEX = WHITE_TEX
+Theme.FALLBACK_NOTE_ICON = FALLBACK_NOTE_ICON
+
+local RAID_TARGET_ALIASES = {
+  star = 1,
+  circle = 2,
+  diamond = 3,
+  triangle = 4,
+  moon = 5,
+  square = 6,
+  cross = 7,
+  skull = 8,
+}
+
+-- Exact RGBA palette from GQ-10 (`decisions/2026-12-15-wave6-addon-visual-direction.md`).
+-- WoW-Native skin was dropped per maintainer (2026-12-15); legacy aliases map onto
+-- these Atmospheric Glass tokens so every existing module stays styled seamlessly.
+local GLASS_PALETTE = {
+  name = "Atmospheric Glass",
+
+  -- GQ-10 primary tokens
+  bgShell = { 0.043, 0.063, 0.090, 0.96 },       -- #0B1017
+  bgHeaderTop = { 0.078, 0.114, 0.161, 0.98 },   -- #141D29
+  bgHeaderBot = { 0.051, 0.075, 0.110, 0.98 },   -- #0D131C
+  bgSidebar = { 0.055, 0.078, 0.114, 0.95 },     -- #0E141D
+  bgWell = { 0.035, 0.051, 0.075, 0.92 },        -- #090D13
+  bgCard = { 0.071, 0.098, 0.141, 0.92 },        -- #121924
+  bgCardHover = { 0.090, 0.125, 0.180, 0.96 },   -- #17202E
+  bgCardAmber = { 0.133, 0.106, 0.067, 0.94 },   -- #221B11
+  bgControl = { 0.047, 0.067, 0.098, 0.98 },     -- #0C1119
+  bgButton = { 0.094, 0.133, 0.192, 0.96 },      -- #182231
+  bgButtonHover = { 0.129, 0.184, 0.263, 0.98 }, -- #212F43
+  bgAccentBtn = { 0.071, 0.204, 0.290, 0.96 },   -- #12344A
+  bgAccentBtnHover = { 0.102, 0.275, 0.388, 0.98 },
+  bgDisabled = { 0.055, 0.075, 0.106, 0.72 },    -- #0E131B
+  bgToggleOff = { 0.031, 0.047, 0.071, 0.98 },   -- #080C12
+  bgDangerBtn = { 0.240, 0.082, 0.098, 0.96 },
+  bgDangerBtnHover = { 0.330, 0.110, 0.125, 0.98 },
+
+  borderOuter = { 0.020, 0.031, 0.047, 1.00 },    -- #05080C
+  borderHairline = { 0.220, 0.298, 0.400, 0.55 }, -- #384C66
+  specularTop = { 0.580, 0.808, 0.961, 0.16 },    -- #94CEF5
+  accentCyan = { 0.220, 0.741, 0.973, 1.00 },     -- #38BDF8
+  statusGreen = { 0.204, 0.827, 0.600, 1.00 },    -- #34D399
+  statusAmber = { 0.984, 0.749, 0.141, 1.00 },    -- #FBBF24
+  statusRed = { 0.973, 0.443, 0.443, 1.00 },      -- #F87171
+  textPrimary = { 0.945, 0.961, 0.976, 1.00 },    -- #F1F5F9
+  textSecondary = { 0.580, 0.639, 0.722, 1.00 },  -- #94A3B8
+  textMuted = { 0.392, 0.455, 0.545, 1.00 },      -- #64748B
+  scrollTrack = { 0.031, 0.047, 0.071, 0.92 },    -- #080C12
+  scrollThumb = { 0.173, 0.243, 0.333, 0.95 },    -- #2C3E55
+
+  -- Backward-compatible aliases used across core/module files
+  panelBg = { 0.043, 0.063, 0.090, 0.92 },
+  panelSolid = { 0.043, 0.063, 0.090, 0.96 },
+  panelElevated = { 0.071, 0.098, 0.141, 0.92 },
+  border = { 0.220, 0.298, 0.400, 0.55 },
+  borderStrong = { 0.220, 0.741, 0.973, 0.70 },
+  accent = { 0.220, 0.741, 0.973, 1.00 },
+  accentSoft = { 0.220, 0.741, 0.973, 0.18 },
+  accentText = { 0.490, 0.827, 0.988, 1.00 },
+  headerText = { 0.945, 0.961, 0.976, 1.00 },
+  barBg = { 0.047, 0.067, 0.098, 0.92 },
+  divider = { 0.220, 0.298, 0.400, 0.32 },
+  success = { 0.204, 0.827, 0.600, 1.00 },
+  warning = { 0.984, 0.749, 0.141, 1.00 },
+  danger = { 0.973, 0.443, 0.443, 1.00 },
+}
+
 Theme.PALETTES = {
-  glass = {
-    name = "Atmospheric Glass",
-    panelBg = { 11 / 255, 15 / 255, 25 / 255, 0.84 },
-    panelSolid = { 14 / 255, 19 / 255, 32 / 255, 0.95 },
-    panelElevated = { 22 / 255, 30 / 255, 48 / 255, 0.90 },
-    border = { 148 / 255, 163 / 255, 184 / 255, 0.24 },
-    borderStrong = { 56 / 255, 189 / 255, 248 / 255, 0.55 },
-    accent = { 56 / 255, 189 / 255, 248 / 255, 1.0 },
-    accentSoft = { 56 / 255, 189 / 255, 248 / 255, 0.18 },
-    accentText = { 125 / 255, 211 / 255, 252 / 255, 1.0 },
-    headerText = { 241 / 255, 245 / 255, 249 / 255, 1.0 },
-    textPrimary = { 226 / 255, 232 / 255, 240 / 255, 1.0 },
-    textMuted = { 148 / 255, 163 / 255, 184 / 255, 1.0 },
-    barBg = { 15 / 255, 23 / 255, 42 / 255, 0.88 },
-    divider = { 148 / 255, 163 / 255, 184 / 255, 0.16 },
-    success = { 52 / 255, 211 / 255, 153 / 255, 1.0 },
-    warning = { 245 / 255, 158 / 255, 11 / 255, 1.0 },
-    danger = { 248 / 255, 113 / 255, 113 / 255, 1.0 },
-  },
-  native = {
-    name = "WoW-Native",
-    panelBg = { 22 / 255, 18 / 255, 14 / 255, 0.92 },
-    panelSolid = { 26 / 255, 21 / 255, 16 / 255, 0.97 },
-    panelElevated = { 38 / 255, 31 / 255, 23 / 255, 0.94 },
-    border = { 196 / 255, 154 / 255, 78 / 255, 0.55 },
-    borderStrong = { 245 / 255, 198 / 255, 92 / 255, 0.85 },
-    accent = { 234 / 255, 179 / 255, 8 / 255, 1.0 },
-    accentSoft = { 234 / 255, 179 / 255, 8 / 255, 0.20 },
-    accentText = { 253 / 255, 224 / 255, 71 / 255, 1.0 },
-    headerText = { 248 / 255, 223 / 255, 164 / 255, 1.0 },
-    textPrimary = { 243 / 255, 234 / 255, 216 / 255, 1.0 },
-    textMuted = { 181 / 255, 164 / 255, 137 / 255, 1.0 },
-    barBg = { 15 / 255, 12 / 255, 9 / 255, 0.92 },
-    divider = { 196 / 255, 154 / 255, 78 / 255, 0.26 },
-    success = { 52 / 255, 211 / 255, 153 / 255, 1.0 },
-    warning = { 245 / 255, 158 / 255, 11 / 255, 1.0 },
-    danger = { 248 / 255, 113 / 255, 113 / 255, 1.0 },
-  },
+  glass = GLASS_PALETTE,
 }
 
 Theme.CLASS_COLORS = {
@@ -78,9 +111,17 @@ local function getLSM()
   return nil
 end
 
+--- Single-skin Atmospheric Glass palette (ignores legacy "native" overrides).
 function Theme.GetPalette()
-  local key = RF.Profile and RF.Profile.Get("core.theme") or "glass"
-  return Theme.PALETTES[key] or Theme.PALETTES.glass
+  return GLASS_PALETTE
+end
+
+function Theme.GetColor(key, fallbackKey)
+  local c = GLASS_PALETTE[key]
+  if c then
+    return c
+  end
+  return GLASS_PALETTE[fallbackKey or "textPrimary"]
 end
 
 function Theme.GetFont(overrideName)
@@ -163,6 +204,33 @@ function Theme.GetClassHex(classToken)
   return string.format("%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
 end
 
+--- Q10: Resolve an icon texture for a reminder.
+--- Uses spell texture when `spellId` resolves; otherwise extracts `{rtN}` or named
+--- raid-target marker from `rawText`; falls back to a neutral note icon (never `?`).
+function Theme.ResolveReminderIcon(spellId, rawText)
+  if spellId and tonumber(spellId) and tonumber(spellId) > 0 then
+    if type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function" then
+      local ok, tex = pcall(C_Spell.GetSpellTexture, tonumber(spellId))
+      if ok and tex and not RF.IsSecret(tex) then
+        return tex
+      end
+    end
+  end
+  if type(rawText) == "string" and rawText ~= "" then
+    local rtNum = string.match(rawText, "{[rR][tT]([1-8])}")
+    if rtNum then
+      return "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. rtNum
+    end
+    for token in string.gmatch(rawText, "{(%a+)}") do
+      local mapped = RAID_TARGET_ALIASES[string.lower(token)]
+      if mapped then
+        return "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. tostring(mapped)
+      end
+    end
+  end
+  return FALLBACK_NOTE_ICON
+end
+
 -- ---- WoW Frame Styling Helpers (BackdropTemplate safe on 12.1.7) -----------
 
 local FLAT_BACKDROP = {
@@ -172,60 +240,177 @@ local FLAT_BACKDROP = {
   insets = { left = 1, right = 1, top = 1, bottom = 1 },
 }
 
+Theme.FLAT_BACKDROP = FLAT_BACKDROP
+
 function Theme.ApplyBackdrop(frame, bgKey, borderKey)
   if not frame or type(frame.SetBackdrop) ~= "function" then
     return
   end
-  local pal = Theme.GetPalette()
+  local pal = GLASS_PALETTE
   frame:SetBackdrop(FLAT_BACKDROP)
-  local bg = pal[bgKey or "panelBg"] or pal.panelBg
-  local bd = pal[borderKey or "border"] or pal.border
+  local bg = pal[bgKey or "bgShell"] or pal.bgShell
+  local bd = pal[borderKey or "borderHairline"] or pal.borderHairline
   frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
   frame:SetBackdropBorderColor(bd[1], bd[2], bd[3], bd[4])
 end
 
-function Theme.StyleFontString(fs, size, colorKey)
+--- GQ-10 crisp 1px double border (`borderOuter` + inner `borderHairline`) plus
+--- optional 1px top specular sheen (`#94CEF5` a=0.16).
+function Theme.ApplyGlassFrame(frame, bgKey, opts)
+  if not frame then
+    return
+  end
+  opts = opts or {}
+  local pal = GLASS_PALETTE
+  local outerKey = opts.outerKey or "borderOuter"
+  local hairlineKey = opts.hairlineKey or "borderHairline"
+  Theme.ApplyBackdrop(frame, bgKey or "bgShell", outerKey)
+
+  if type(frame.CreateTexture) ~= "function" then
+    return
+  end
+  local meta = RF.FrameMeta[frame]
+  if not meta then
+    meta = {}
+    RF.FrameMeta[frame] = meta
+  end
+  if not meta.hairlines then
+    local top = frame:CreateTexture(nil, "BORDER", nil, 1)
+    top:SetHeight(1)
+    top:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
+    top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
+
+    local bot = frame:CreateTexture(nil, "BORDER", nil, 1)
+    bot:SetHeight(1)
+    bot:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+    bot:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+
+    local left = frame:CreateTexture(nil, "BORDER", nil, 1)
+    left:SetWidth(1)
+    left:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -2)
+    left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 2)
+
+    local right = frame:CreateTexture(nil, "BORDER", nil, 1)
+    right:SetWidth(1)
+    right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -2)
+    right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 2)
+
+    local spec = frame:CreateTexture(nil, "BORDER", nil, 2)
+    spec:SetHeight(1)
+    spec:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
+    spec:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, -2)
+
+    meta.hairlines = { top = top, bot = bot, left = left, right = right, spec = spec }
+  end
+
+  local hCol = pal[hairlineKey] or pal.borderHairline
+  local h = meta.hairlines
+  h.top:SetColorTexture(hCol[1], hCol[2], hCol[3], hCol[4])
+  h.bot:SetColorTexture(hCol[1], hCol[2], hCol[3], hCol[4])
+  h.left:SetColorTexture(hCol[1], hCol[2], hCol[3], hCol[4])
+  h.right:SetColorTexture(hCol[1], hCol[2], hCol[3], hCol[4])
+
+  if opts.specular == false then
+    h.spec:Hide()
+  else
+    local sCol = pal.specularTop
+    h.spec:SetColorTexture(sCol[1], sCol[2], sCol[3], sCol[4])
+    h.spec:Show()
+  end
+end
+
+--- Update only the inner hairline tint (used for hover/focus/active states).
+function Theme.SetGlassHairline(frame, colorKeyOrTable)
+  local meta = frame and RF.FrameMeta[frame]
+  if not meta or not meta.hairlines then
+    return
+  end
+  local col = type(colorKeyOrTable) == "table" and colorKeyOrTable or Theme.GetColor(colorKeyOrTable, "borderHairline")
+  local h = meta.hairlines
+  h.top:SetColorTexture(col[1], col[2], col[3], col[4] or 1)
+  h.bot:SetColorTexture(col[1], col[2], col[3], col[4] or 1)
+  h.left:SetColorTexture(col[1], col[2], col[3], col[4] or 1)
+  h.right:SetColorTexture(col[1], col[2], col[3], col[4] or 1)
+end
+
+--- Vertical header gradient (`bgHeaderTop` -> `bgHeaderBot`) with safe fallback.
+function Theme.ApplyHeaderGradient(tex, topKey, botKey)
+  if not tex then
+    return
+  end
+  local top = Theme.GetColor(topKey or "bgHeaderTop", "bgHeaderTop")
+  local bot = Theme.GetColor(botKey or "bgHeaderBot", "bgHeaderBot")
+  tex:SetColorTexture(1, 1, 1, 1)
+  if type(tex.SetGradient) == "function" and type(_G.CreateColor) == "function" then
+    local ok = pcall(
+      tex.SetGradient,
+      tex,
+      "VERTICAL",
+      _G.CreateColor(bot[1], bot[2], bot[3], bot[4]),
+      _G.CreateColor(top[1], top[2], top[3], top[4])
+    )
+    if ok then
+      return
+    end
+  end
+  tex:SetColorTexture(top[1], top[2], top[3], top[4])
+end
+
+--- GQ-10 §3 Typography split:
+---   * `context == "hud"` (or `true`): 3D combat HUD -> OUTLINE + (1,-1) shadow @ 1.00 alpha.
+---   * `context == "window"` (default): opaque windows -> no outline + (1,-1) shadow @ 0.85-0.90 alpha.
+function Theme.StyleFontString(fs, size, colorKey, context)
   if not fs then
     return
   end
-  local pal = Theme.GetPalette()
-  fs:SetFont(Theme.GetFont(), size or 12, Theme.GetFontFlags())
-  local c = pal[colorKey or "textPrimary"] or pal.textPrimary
+  local isHud = (context == "hud" or context == true)
+  local flags = isHud and Theme.GetFontFlags() or ""
+  fs:SetFont(Theme.GetFont(), size or 12, flags)
+  local c = Theme.GetColor(colorKey or "textPrimary", "textPrimary")
   fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
-  if RF.Profile and RF.Profile.Get("core.fontShadow") then
+
+  local useShadow = true
+  if isHud and RF.Profile and RF.Profile.Get("core.fontShadow") == false then
+    useShadow = false
+  end
+  if useShadow then
+    local shadowAlpha = isHud and 1.00 or ((colorKey == "textMuted" or colorKey == "textSecondary") and 0.85 or 0.90)
     fs:SetShadowOffset(1, -1)
-    fs:SetShadowColor(0, 0, 0, 0.85)
+    fs:SetShadowColor(0, 0, 0, shadowAlpha)
   else
     fs:SetShadowOffset(0, 0)
   end
 end
 
-function Theme.ApplyIconCrop(tex)
+function Theme.ApplyIconCrop(tex, customZoom)
   if not tex or type(tex.SetTexCoord) ~= "function" then
     return
   end
-  local zoom = (RF.Profile and RF.Profile.Get("core.iconBorder")) and (RF.Profile.Get("core.iconZoom") or 0.08) or 0
+  local zoom = customZoom
+  if zoom == nil then
+    zoom = (RF.Profile and RF.Profile.Get("core.iconBorder") ~= false) and (RF.Profile.Get("core.iconZoom") or 0.08) or 0
+  end
   tex:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
 end
 
+--- Backward-compatible convenience button (delegates to RF.Widgets.CreateButton when loaded).
 function Theme.CreateButton(parent, label, width, height, onClick)
+  if RF.Widgets and type(RF.Widgets.CreateButton) == "function" then
+    return RF.Widgets.CreateButton(parent, {
+      label = label,
+      width = width or 96,
+      height = height or 24,
+      onClick = onClick,
+    })
+  end
   local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
   btn:SetSize(width or 96, height or 24)
-  Theme.ApplyBackdrop(btn, "panelElevated", "border")
+  Theme.ApplyBackdrop(btn, "bgButton", "borderHairline")
   local text = btn:CreateFontString(nil, "OVERLAY")
   text:SetPoint("CENTER")
-  Theme.StyleFontString(text, 11, "headerText")
+  Theme.StyleFontString(text, 12, "textPrimary", "window")
   text:SetText(label or "")
   btn.label = text
-
-  btn:SetScript("OnEnter", function(self)
-    local pal = Theme.GetPalette()
-    self:SetBackdropColor(pal.accentSoft[1], pal.accentSoft[2], pal.accentSoft[3], 0.35)
-    self:SetBackdropBorderColor(pal.borderStrong[1], pal.borderStrong[2], pal.borderStrong[3], pal.borderStrong[4])
-  end)
-  btn:SetScript("OnLeave", function(self)
-    Theme.ApplyBackdrop(self, "panelElevated", "border")
-  end)
   if type(onClick) == "function" then
     btn:SetScript("OnClick", onClick)
   end
