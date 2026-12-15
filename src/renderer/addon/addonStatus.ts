@@ -284,6 +284,9 @@ export const describeManagedAddon = (
       ? { tone: 'success', label: 'Synced' }
       : { tone: 'neutral', label: 'Not synced' };
   }
+  if (addon.kind === 'probe') {
+    return { tone: 'warning', label: 'Dev probe' };
+  }
   switch (addon.state) {
     case 'installed':
       return { tone: 'success', label: 'Up to date' };
@@ -325,7 +328,7 @@ export const getAddonInstallSummary = (
   const bundledRows = addons.filter((a) => a.kind === 'bundled');
   const hasBundled = bundledRows.length > 0 || Boolean(status?.bundledVersion);
   const anyInstalled =
-    addons.some((a) => a.state !== 'notInstalled') ||
+    addons.some((a) => a.kind !== 'probe' && a.state !== 'notInstalled') ||
     Boolean(status?.installedVersion) ||
     Boolean(status?.bundleHash);
   const needsUpdate =

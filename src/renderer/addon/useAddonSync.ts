@@ -89,6 +89,11 @@ export const useAddonSync = () => {
     [],
   );
 
+  const removeProbe = useCallback(
+    () => invokeAddonSync({ action: 'removeProbe' }),
+    [],
+  );
+
   const setAutoSync = useCallback(
     (autoSync: boolean) => invokeAddonSync({ action: 'setConfig', autoSync }),
     [],
@@ -110,6 +115,7 @@ export const useAddonSync = () => {
     syncNow,
     installAddons,
     uninstallAddons,
+    removeProbe,
     setAutoSync,
     setWowRetailPath,
     openAddonsDir,

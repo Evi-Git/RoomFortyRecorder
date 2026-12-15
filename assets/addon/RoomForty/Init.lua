@@ -250,6 +250,7 @@ function RF.GetDataSummary()
   end
   return {
     loaded = true,
+    status = d.status,
     bundleHash = d.bundleHash,
     generatedAt = d.generatedAt,
     week = d.week,
@@ -318,9 +319,17 @@ function RF.GetModule(name)
   return RF.Modules[name]
 end
 
+local moduleEnabledKeys = {}
+
 function RF.IsModuleEnabled(name)
   if RF.Profile and RF.Profile.Get then
-    local val = RF.Profile.Get("modules." .. name .. ".enabled")
+    -- Asked on every reminder tick: build each key string once.
+    local key = moduleEnabledKeys[name]
+    if not key then
+      key = "modules." .. name .. ".enabled"
+      moduleEnabledKeys[name] = key
+    end
+    local val = RF.Profile.Get(key)
     if val ~= nil then
       return val == true
     end

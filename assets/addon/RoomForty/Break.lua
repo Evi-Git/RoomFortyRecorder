@@ -1,0 +1,201 @@
+-- [RoomForty] Raid break bar + chat lines (QA Q7; Wave 6.1c).
+--
+-- Only shows what `RoomForty.EncounterBus` says: breaks can come from `/rf break`
+-- (here or on another client), or from a BigWigs/DBM break in the same raid.
+
+local RF = _G.RoomForty
+local Break = {}
+RF.Break = Break
+
+local BAR_WIDTH, BAR_HEIGHT = 268, 28
+local BREAK_ICON = "Interface\\Icons\\INV_Misc_Fork&Knife"
+
+local bar = nil
+local total = 0
+local endAt = 0
+
+function Break.FormatTime(seconds)
+  local s = math.max(0, math.ceil(tonumber(seconds) or 0))
+  return string.format("%d:%02d", math.floor(s / 60), s % 60)
+end
+
+local function describeLength(seconds)
+  local s = math.floor((tonumber(seconds) or 0) + 0.5)
+  if s % 60 == 0 then
+    return string.format("%d minute%s", s / 60, s == 60 and "" or "s")
+  end
+  return Break.FormatTime(s)
+end
+
+local function shortSender(sender)
+  if type(sender) ~= "string" or RF.IsSecret(sender) or sender == "" then
+    return nil
+  end
+  return string.match(sender, "^([^%-]+)") or sender
+end
+
+function Break.IsRunning(now)
+  return endAt > (now or RF.Now())
+end
+
+local function ensureBar()
+  if bar or not RF.IsWoW then
+    return bar
+  end
+  bar = CreateFrame("Frame", "RoomFortyBreakBar", UIParent, "BackdropTemplate")
+  bar:SetSize(BAR_WIDTH, BAR_HEIGHT)
+  bar:SetFrameStrata("MEDIUM")
+  bar:Hide()
+
+  bar.icon = bar:CreateTexture(nil, "ARTWORK")
+  bar.icon:SetPoint("TOPLEFT", bar, "TOPLEFT", 1, -1)
+  bar.icon:SetSize(BAR_HEIGHT - 2, BAR_HEIGHT - 2)
+  bar.icon:SetTexture(BREAK_ICON)
+
+  bar.fill = CreateFrame("StatusBar", nil, bar)
+  bar.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", BAR_HEIGHT, -1)
+  bar.fill:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -1, 1)
+  bar.fill:SetMinMaxValues(0, 1)
+
+  bar.label = bar.fill:CreateFontString(nil, "OVERLAY")
+  bar.label:SetPoint("LEFT", bar.fill, "LEFT", 8, 0)
+  bar.timer = bar.fill:CreateFontString(nil, "OVERLAY")
+  bar.timer:SetPoint("RIGHT", bar.fill, "RIGHT", -6, 0)
+
+  if RF.Mover then
+    RF.Mover.RegisterAnchor("breakBar", bar, {
+      label = "Break Timer",
+      point = "TOP",
+      relPoint = "TOP",
+      savePoint = "TOP",
+      x = 0,
+      y = -190,
+    })
+  end
+  return bar
+end
+
+local function styleBar()
+  RF.Theme.ApplyBackdrop(bar, "barBg", "borderHairline")
+  RF.Theme.ApplyIconCrop(bar.icon)
+  bar.fill:SetStatusBarTexture(RF.Theme.GetBarTexture())
+  local col = RF.Theme.GetColor("accentCyan", "accentCyan")
+  bar.fill:SetStatusBarColor(col[1], col[2], col[3], 0.48)
+  RF.Theme.StyleFontString(bar.label, 12, "textPrimary", "hud")
+  RF.Theme.StyleFontString(bar.timer, 12, "accentText", "hud")
+  bar.label:SetText("Break")
+end
+
+local function draw(now)
+  local left = math.max(0, endAt - now)
+  bar.fill:SetValue(total > 0 and (left / total) or 1)
+  local whole = math.ceil(left)
+  if bar._whole ~= whole then
+    bar._whole = whole
+    bar.timer:SetText(Break.FormatTime(left))
+  end
+end
+
+--- Show or hide the bar to match the running break and the setting.
+function Break.Refresh()
+  if not RF.IsWoW then
+    return
+  end
+  ensureBar()
+  bar._whole = nil
+  styleBar()
+  local now = RF.Now()
+  draw(now)
+  if Break.IsRunning(now) and RF.Profile.Get("core.breakBar") ~= false then
+    bar:Show()
+  elseif not (RF.Mover and RF.Mover.IsUnlocked()) then
+    bar:Hide()
+  end
+end
+
+function Break.OnStarted(seconds, breakEndAt, sender)
+  total = tonumber(seconds) or 0
+  endAt = tonumber(breakEndAt) or (RF.Now() + total)
+  if sender == "persisted" then
+    RF.Print("Break still running: " .. Break.FormatTime(total) .. " left.")
+  else
+    local who = shortSender(sender)
+    RF.Print("Break: " .. describeLength(total) .. (who and (" (started by " .. who .. ")") or "") .. ".")
+  end
+  Break.Refresh()
+end
+
+function Break.OnCanceled(sender)
+  local wasRunning = Break.IsRunning()
+  endAt = 0
+  if wasRunning then
+    local who = shortSender(sender)
+    RF.Print("Break ended early" .. (who and (" by " .. who) or "") .. ".")
+  end
+  Break.Refresh()
+end
+
+function Break.OnFinished()
+  endAt = 0
+  RF.Print("Break is over.")
+  if RF.Audio then
+    RF.Audio.PlayCue({ ttsText = "Break is over" })
+  end
+  Break.Refresh()
+end
+
+--- One frame of the running break (exposed for tests).
+function Break.Tick(now)
+  if endAt <= 0 then
+    return
+  end
+  if now >= endAt then
+    Break.OnFinished()
+  elseif bar and bar:IsShown() then
+    draw(now)
+  end
+end
+
+RF.RegisterCallback("BREAK_STARTED", Break, function(_, seconds, breakEndAt, sender)
+  Break.OnStarted(seconds, breakEndAt, sender)
+end)
+RF.RegisterCallback("BREAK_CANCELED", Break, function(_, sender)
+  Break.OnCanceled(sender)
+end)
+
+if RF.IsWoW then
+  local driver = CreateFrame("Frame")
+  driver:RegisterEvent("PLAYER_LOGIN")
+  driver:SetScript("OnEvent", function()
+    -- Register the anchor at login so `/rf unlock` can place it before any break.
+    ensureBar()
+  end)
+  local accum = 0
+  driver:SetScript("OnUpdate", function(_, elapsed)
+    if endAt <= 0 then
+      return
+    end
+    accum = accum + elapsed
+    if accum >= 0.1 then
+      accum = 0
+      Break.Tick(RF.Now())
+    end
+  end)
+  RF.RegisterCallback("SETTING_CHANGED", Break, function(_, key)
+    if bar and string.sub(tostring(key or ""), 1, 5) == "core." then
+      Break.Refresh()
+    end
+  end)
+  RF.RegisterCallback("PROFILE_CHANGED", Break, function()
+    if bar then
+      Break.Refresh()
+    end
+  end)
+  RF.RegisterCallback("MOVER_LOCKED", Break, function()
+    if bar then
+      Break.Refresh()
+    end
+  end)
+end
+
+return Break

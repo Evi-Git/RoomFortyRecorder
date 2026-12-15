@@ -314,6 +314,79 @@ function RC.HideAuditBar()
   end
 end
 
+-- ---- `assign:` lines under the audit bar -----------------------------------
+
+local ASSIGN_MAX_LINES = 6
+local ASSIGN_WIDTH = 440
+-- READY_CHECK_FINISHED can come two seconds after the start: leave time to read.
+local ASSIGN_LINGER_SECONDS = 10
+local assignFrame = nil
+local assignToken = 0
+
+function RC.IsReadyCheckActive()
+  return readyCheckActive
+end
+
+function RC.HideAssignments()
+  assignToken = assignToken + 1
+  if assignFrame then
+    assignFrame:Hide()
+  end
+end
+
+--- Show this raider's ready-check assignment lines; nil or empty hides them.
+function RC.ShowAssignments(lines)
+  if not RF.IsWoW then
+    return
+  end
+  if type(lines) ~= "table" or #lines == 0 then
+    RC.HideAssignments()
+    return
+  end
+  ensureAuditFrame()
+  if not assignFrame then
+    assignFrame = CreateFrame("Frame", "RoomFortyReadyCheckAssignments", UIParent, "BackdropTemplate")
+    assignFrame:SetFrameStrata("MEDIUM")
+    -- Follows the audit bar's anchor, which keeps its place even while hidden.
+    assignFrame:SetPoint("TOP", auditFrame, "BOTTOM", 0, -6)
+    assignFrame.title = assignFrame:CreateFontString(nil, "OVERLAY")
+    assignFrame.title:SetPoint("TOPLEFT", assignFrame, "TOPLEFT", 12, -8)
+    assignFrame.body = assignFrame:CreateFontString(nil, "OVERLAY")
+    assignFrame.body:SetPoint("TOPLEFT", assignFrame, "TOPLEFT", 12, -26)
+    assignFrame.body:SetWidth(ASSIGN_WIDTH - 24)
+    assignFrame.body:SetJustifyH("LEFT")
+  end
+  assignToken = assignToken + 1
+  RF.Theme.ApplyGlassFrame(assignFrame, "bgShell", { hairlineKey = "accentCyan", specular = true })
+  RF.Theme.StyleFontString(assignFrame.title, 11.5, "accentCyan", "hud")
+  RF.Theme.StyleFontString(assignFrame.body, 13, "textPrimary", "hud")
+  assignFrame.title:SetText("YOUR ASSIGNMENTS")
+  local shown = {}
+  for i = 1, math.min(#lines, ASSIGN_MAX_LINES) do
+    shown[i] = lines[i]
+  end
+  if #lines > ASSIGN_MAX_LINES then
+    shown[#shown + 1] = string.format("+%d more in the raid note", #lines - ASSIGN_MAX_LINES)
+  end
+  assignFrame.body:SetText(table.concat(shown, "\n"))
+  assignFrame:SetSize(ASSIGN_WIDTH, math.max(#shown * 17, assignFrame.body:GetStringHeight() or 0) + 36)
+  assignFrame:Show()
+end
+
+function RC.HideAssignmentsSoon()
+  assignToken = assignToken + 1
+  local token = assignToken
+  if type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then
+    RC.HideAssignments()
+    return
+  end
+  C_Timer.After(ASSIGN_LINGER_SECONDS, function()
+    if token == assignToken then
+      RC.HideAssignments()
+    end
+  end)
+end
+
 -- ---- `/rf ver` Raid Version & Sync Matrix (Q17 + GQ-12 RF.VersionCheckerMatrix) ----
 
 local ADDON_SHORT_LABELS = {
@@ -999,7 +1072,8 @@ end
 
 --- C22: Ignore VER_RES replies stamped with a different officer's reqId so
 --- overlapping version checks never clobber columns, while still accepting
---- replies without reqId from 1.9.192 clients.
+--- replies without reqId from 1.9.192 clients. C27: a reply without a reqId may be
+--- answering someone else's check, so it never replaces one that matched ours.
 function RC.HandleVersionResponse(payload, sender)
   if type(payload) ~= "table" or not sender then
     return false
@@ -1007,8 +1081,13 @@ function RC.HandleVersionResponse(payload, sender)
   if payload.reqId ~= nil and payload.reqId ~= activeVerReqId then
     return false
   end
+  local senderKey = RF.AddonKey(sender)
+  local known = versionResponses[senderKey]
+  if payload.reqId == nil and known and known.reqId ~= nil and known.reqId == activeVerReqId then
+    return false
+  end
   payload.sender = sender
-  versionResponses[RF.AddonKey(sender)] = payload
+  versionResponses[senderKey] = payload
   refreshVerWindow()
   return true
 end
@@ -1070,6 +1149,11 @@ if RF.IsWoW then
     elseif event == "READY_CHECK_FINISHED" or event == "PLAYER_REGEN_DISABLED" then
       readyCheckActive = false
       RC.HideAuditBar()
+      if event == "PLAYER_REGEN_DISABLED" then
+        RC.HideAssignments()
+      else
+        RC.HideAssignmentsSoon()
+      end
     end
   end)
 end

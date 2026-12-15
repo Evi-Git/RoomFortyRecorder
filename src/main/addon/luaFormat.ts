@@ -193,6 +193,20 @@ export const formatDataLua = (bundle: AddonBundle): string => {
   return `${lines.join('\n')}\n`;
 };
 
+/** First line of a placeholder `Data.lua`; tells it apart from real synced data. */
+export const DATA_STUB_MARKER = '-- Room Forty Toolkit placeholder';
+
+/**
+ * `Data.lua` written when the guild server is too old to send a bundle, so the
+ * addon can say that instead of telling raiders to sync (QA Q1). Holds no plans.
+ */
+export const formatDataStubLua = (status: 'serverUnsupported'): string =>
+  [
+    `${DATA_STUB_MARKER}: replaced by the first successful sync.`,
+    `RoomForty_Data = ${serializeLuaValue({ schemaVersion: 1, status }, 0)}`,
+    '',
+  ].join('\n');
+
 /** Generate the companion `RoomForty_Data/RoomForty_Data.toc` manifest. */
 export const formatDataToc = (
   version = '1.0.0',

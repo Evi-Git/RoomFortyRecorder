@@ -279,6 +279,13 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     const sync = WowAddonSync.getInstance();
     const unsupported = await sync.syncNow(false);
     expect(unsupported.state).toBe('serverUnsupported');
+    // Q1: the addon is told why there are no plans, without looking synced.
+    const dataLua = path.join(addonsDir, 'RoomForty_Data', 'Data.lua');
+    expect(fs.readFileSync(dataLua, 'utf8')).toContain('serverUnsupported');
+    expect(unsupported.bundleHash).toBeNull();
+    expect(
+      unsupported.addons.find((a) => a.id === 'RoomForty_Data')?.state,
+    ).toBe('notInstalled');
 
     mockAddonBundleRequest.mockResolvedValueOnce({
       status: 200,
@@ -288,6 +295,20 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     const recovered = await sync.syncNow(true);
     expect(recovered.state).toBe('synced');
     expect(recovered.bundleHash).toBe('cccc3333');
+    expect(fs.readFileSync(dataLua, 'utf8')).not.toContain('serverUnsupported');
+  });
+
+  test('removeProbe deletes only the leftover RoomForty_Probe folder (Q18)', async () => {
+    for (const name of ['RoomForty_Probe', 'RoomForty']) {
+      await fs.promises.mkdir(path.join(addonsDir, name), { recursive: true });
+    }
+    const sync = WowAddonSync.getInstance();
+    const before = await sync.handle({ action: 'status' });
+    expect(JSON.stringify(before)).toContain('RoomForty_Probe');
+    const res = await sync.handle({ action: 'removeProbe' });
+    expect(res.ok).toBe(true);
+    expect(JSON.stringify(res)).not.toContain('RoomForty_Probe');
+    expect(fs.readdirSync(addonsDir)).toEqual(['RoomForty']);
   });
 
   test('coalesces concurrent syncNow(false) + syncNow(true) and runs queued forced sync (C10)', async () => {

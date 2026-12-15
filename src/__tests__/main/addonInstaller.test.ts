@@ -7,9 +7,11 @@ import {
   isSafeManifestPath,
   readInstalledDataHash,
   readInstalledManifest,
+  removeProbeAddon,
   sha256Hex,
   uninstallManagedAddons,
   writeDataAddon,
+  writeDataStub,
 } from '../../main/addon/addonInstaller';
 import { shouldResyncForLiveEvent } from '../../main/addon/resyncFilter';
 import type { AddonBundle, AddonManifest } from '../../main/addon/types';
@@ -554,6 +556,76 @@ describe('addonInstaller & SavedVariables locator', () => {
     );
     const tampered = await inspectManagedAddons(bundled, addons);
     expect(tampered.find((a) => a.id === 'RoomForty')?.state).toBe('modified');
+  });
+});
+
+describe('Data.lua placeholder & leftover dev probe (QA Q1, Q18)', () => {
+  let addons: string;
+
+  beforeEach(async () => {
+    addons = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'rf-stub-'));
+  });
+
+  afterEach(async () => {
+    await fs.promises.rm(addons, { recursive: true, force: true });
+  });
+
+  const dataFile = () => path.join(addons, 'RoomForty_Data', 'Data.lua');
+  const bundle = {
+    schemaVersion: 1,
+    bundleHash: 'real-hash',
+    generatedAt: 1700000000000,
+  };
+
+  test('writes a placeholder that never counts as synced, and a real bundle replaces it', async () => {
+    expect(await writeDataStub(addons, 'serverUnsupported')).toBe(true);
+    const lua = await fs.promises.readFile(dataFile(), 'utf8');
+    expect(lua).toContain('status = "serverUnsupported"');
+    expect(
+      fs.existsSync(path.join(addons, 'RoomForty_Data', 'RoomForty_Data.toc')),
+    ).toBe(true);
+    expect(await readInstalledDataHash(addons)).toBeNull();
+    // Nothing to do the second time.
+    expect(await writeDataStub(addons, 'serverUnsupported')).toBe(false);
+
+    expect((await writeDataAddon(addons, bundle)).written).toBe(true);
+    expect(await fs.promises.readFile(dataFile(), 'utf8')).not.toContain(
+      'serverUnsupported',
+    );
+    expect(await readInstalledDataHash(addons)).toBe('real-hash');
+  });
+
+  test('never replaces real synced data, and drops a hash whose Data.lua is gone', async () => {
+    await writeDataAddon(addons, bundle);
+    const real = await fs.promises.readFile(dataFile(), 'utf8');
+    expect(await writeDataStub(addons, 'serverUnsupported')).toBe(false);
+    expect(await fs.promises.readFile(dataFile(), 'utf8')).toBe(real);
+
+    await fs.promises.unlink(dataFile());
+    expect(await writeDataStub(addons, 'serverUnsupported')).toBe(true);
+    expect(await readInstalledDataHash(addons)).toBeNull();
+  });
+
+  test('lists RoomForty_Probe only when present and removes only that folder', async () => {
+    const bundled = path.join(addons, 'no-bundle');
+    const ids = async () =>
+      (await inspectManagedAddons(bundled, addons)).map((a) => a.id);
+    expect(await ids()).not.toContain('RoomForty_Probe');
+    expect(await removeProbeAddon(addons)).toBe(false);
+
+    for (const name of ['RoomForty_Probe', 'RoomForty', 'BigWigs']) {
+      await fs.promises.mkdir(path.join(addons, name), { recursive: true });
+    }
+    const probe = (await inspectManagedAddons(bundled, addons)).find(
+      (a) => a.id === 'RoomForty_Probe',
+    );
+    expect(probe?.kind).toBe('probe');
+
+    expect(await removeProbeAddon(addons)).toBe(true);
+    expect((await fs.promises.readdir(addons)).sort()).toEqual([
+      'BigWigs',
+      'RoomForty',
+    ]);
   });
 });
 

@@ -338,4 +338,32 @@ describe('addonStatus display formatter', () => {
     expect(syncedModified.tone).toBe('warning');
     expect(syncedModified.shortLabel).toBe('Repair addon');
   });
+
+  it('flags a leftover dev probe without counting it as an installed addon (Q18)', () => {
+    const probe: AddonSyncStatus['addons'][number] = {
+      id: 'RoomForty_Probe',
+      title: 'Room Forty Probe',
+      description: '',
+      kind: 'probe',
+      state: 'installed',
+      bundledVersion: null,
+      installedVersion: null,
+      fileCount: 0,
+      driftedFiles: 0,
+    };
+    expect(describeManagedAddon(probe)).toEqual({
+      tone: 'warning',
+      label: 'Dev probe',
+    });
+    const summary = getAddonInstallSummary(
+      baseStatus({
+        installedVersion: null,
+        bundledVersion: null,
+        bundleHash: null,
+        addons: [probe],
+      }),
+    );
+    expect(summary.anyInstalled).toBe(false);
+    expect(summary.needsRepair).toBe(false);
+  });
 });

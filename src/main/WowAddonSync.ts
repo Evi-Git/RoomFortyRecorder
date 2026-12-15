@@ -16,8 +16,10 @@ import {
   readBundledManifest,
   readInstalledDataHash,
   readInstalledManifest,
+  removeProbeAddon,
   uninstallManagedAddons,
   writeDataAddon,
+  writeDataStub,
   type InstallResult,
 } from './addon/addonInstaller';
 import { extractLootAwards, parseSavedVariables } from './addon/luaFormat';
@@ -635,6 +637,16 @@ export default class WowAddonSync {
 
       if (bundleRes.status === 404) {
         this.serverSupportsBundle = false;
+        // Q1: let the addon say why it has no plans. Best effort: failing to
+        // write the note must not hide the real state.
+        await writeDataStub(addonsDir, 'serverUnsupported', tocOpts).catch(
+          (err) => {
+            console.warn(
+              '[WowAddonSync] Could not write Data.lua placeholder:',
+              String(err),
+            );
+          },
+        );
         const addons = await inspectManagedAddons(
           this.bundledRoot(),
           addonsDir,
@@ -869,6 +881,18 @@ export default class WowAddonSync {
     return next;
   }
 
+  /** Delete the leftover `RoomForty_Probe` developer addon, nothing else. */
+  public async removeProbe(): Promise<AddonSyncStatus> {
+    const env = await this.refreshEnvironment();
+    if (!env.wowRetailPath || !env.addonsDir) {
+      throw new Error('WoW _retail_ folder is not configured');
+    }
+    if (await removeProbeAddon(env.addonsDir)) {
+      console.info('[WowAddonSync] Removed RoomForty_Probe');
+    }
+    return this.refreshEnvironment();
+  }
+
   /**
    * Read-only scan of all discovered `SavedVariables/RoomForty.lua` files for
    * newly recorded loot awards, forwarding them to `POST /loot/ledger/import`.
@@ -983,6 +1007,14 @@ export default class WowAddonSync {
         try {
           const next = await this.uninstallAddons();
           return { ok: true, data: next };
+        } catch (error) {
+          return { ok: false, error: describeError(error) };
+        }
+      }
+
+      case 'removeProbe': {
+        try {
+          return { ok: true, data: await this.removeProbe() };
         } catch (error) {
           return { ok: false, error: describeError(error) };
         }

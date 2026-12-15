@@ -30,8 +30,11 @@ export type ManagedAddonInfo = {
   title: string;
   /** Short description parsed from `## Notes` (or fallback). */
   description: string;
-  /** `bundled` = shipped in `assets/addon/`; `data` = generated `RoomForty_Data` bridge. */
-  kind: 'bundled' | 'data';
+  /**
+   * `bundled` = shipped in `assets/addon/`; `data` = generated `RoomForty_Data`
+   * bridge; `probe` = leftover developer probe, listed only so it can be removed.
+   */
+  kind: 'bundled' | 'data' | 'probe';
   state: ManagedAddonState;
   bundledVersion: string | null;
   installedVersion: string | null;
@@ -43,7 +46,7 @@ export type ManagedAddonInfo = {
 
 /**
  * Snapshot pushed from the main process (`addonSyncState`) and returned by
- * `addonSync` IPC `{ action: 'status' | 'syncNow' | 'installAddons' | 'uninstallAddons' | 'setConfig' }`.
+ * `addonSync` IPC `{ action: 'status' | 'syncNow' | 'installAddons' | 'uninstallAddons' | 'removeProbe' | 'setConfig' }`.
  */
 export type AddonSyncStatus = {
   state: AddonSyncState;
@@ -142,6 +145,7 @@ export type AddonSyncRequest =
   | { action: 'syncNow'; force?: boolean }
   | { action: 'installAddons'; repair?: boolean }
   | { action: 'uninstallAddons' }
+  | { action: 'removeProbe' }
   | {
       action: 'setConfig';
       autoSync?: boolean;

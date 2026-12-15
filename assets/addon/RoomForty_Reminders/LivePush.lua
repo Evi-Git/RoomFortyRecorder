@@ -77,25 +77,56 @@ function LivePush.PushActive(silent)
   return LivePush.PushPlan(plan, silent)
 end
 
---- Clear live-push cache for one bossKey or all bosses (`/rf push clear [bossKey]`; C5).
+--- Clear live-push overrides AND pasted notes for one bossKey or all bosses
+--- (`/rf push clear [bossKey]`; C5, Q2): afterwards only synced guild plans and the
+--- raider's own custom reminders are left.
 function LivePush.ClearLivePush(bossKey)
   local cleared = Reminders.PlanMerge.ClearLivePush(bossKey)
+  local pastes = Reminders.PlanMerge.ClearPaste(bossKey)
   if type(bossKey) == "string" and bossKey ~= "" then
     lastPushedRev[bossKey] = nil
-    RF.Print(string.format("Cleared %d live-push override(s) for %s.", cleared, bossKey))
+    RF.Print(string.format("Cleared %d live-push override(s) and %d pasted note(s) for %s.", cleared, pastes, bossKey))
   else
     lastPushedRev = {}
-    RF.Print(string.format("Cleared %d live-push override(s). Restored synced guild plans.", cleared))
+    RF.Print(string.format(
+      "Cleared %d live-push override(s) and %d pasted note(s). Back to synced guild plans.",
+      cleared,
+      pastes
+    ))
   end
   if Reminders.Engine then
-    local rt = Reminders.Engine.GetRuntime()
-    if rt and rt.encounterId then
-      Reminders.Engine.LoadBoss(rt.encounterId, rt.difficultyId)
-    else
-      Reminders.Engine.LoadDefaultPreview()
-    end
+    Reminders.Engine.Reload()
+  end
+  return cleared, pastes
+end
+
+--- Clear only pasted notes (`/rf paste clear`, Settings button).
+function LivePush.ClearPastedNotes()
+  local cleared = Reminders.PlanMerge.ClearPaste(nil)
+  RF.Print(string.format("Cleared %d pasted note%s.", cleared, cleared == 1 and "" or "s"))
+  if Reminders.Engine then
+    Reminders.Engine.Reload()
   end
   return cleared
+end
+
+--- Send a parsed note to the raid as a live push. On any failure the previous
+--- live push is put back, so the officer never keeps a plan the raid didn't get.
+local function pushBlock(blk, rev, db)
+  if (tonumber(blk.encounterId) or 0) <= 0 then
+    return false
+  end
+  blk.planRev = rev
+  local bossKey = Reminders.PlanMerge.BossKey(blk.encounterId, blk.difficultyId)
+  local previous = db.livePush and db.livePush[bossKey]
+  if not Reminders.PlanMerge.AcceptLivePush(blk, db) then
+    return false
+  end
+  if LivePush.PushPlan(blk, true) then
+    return true
+  end
+  db.livePush[bossKey] = previous
+  return false
 end
 
 --- Apply a pasted NSRT note string locally (and optionally push to raid).
@@ -106,23 +137,22 @@ function LivePush.ApplyPastedNote(text, pushToRaid)
     return 0
   end
   local db = RF.Profile.GetDB()
-  db.pastedNotes = db.pastedNotes or {}
+  local at = RF.ServerTime()
   local rev = stampInGameRev()
   local totalReminders = 0
   local canPush = (pushToRaid == true) and RF.IsOfficer()
   local pushedCount = 0
   for i = 1, #blocks do
     local blk = blocks[i]
-    blk.planRev = rev + i
-    local bossKey = Reminders.PlanMerge.BossKey(blk.encounterId, blk.difficultyId)
-    db.pastedNotes[bossKey] = blk
     totalReminders = totalReminders + #blk.reminders
-    if canPush and (tonumber(blk.encounterId) or 0) > 0 then
-      if Reminders.PlanMerge.AcceptLivePush(blk, db) then
-        if LivePush.PushPlan(blk, true) then
-          pushedCount = pushedCount + 1
-        end
-      end
+    if canPush and pushBlock(blk, rev + i, db) then
+      -- The raid (this client included) now has it as a live push: an older local
+      -- paste for the same boss would only add stale lines on top.
+      Reminders.PlanMerge.ClearPaste(Reminders.PlanMerge.BossKey(blk.encounterId, blk.difficultyId), db)
+      pushedCount = pushedCount + 1
+    else
+      local base = Reminders.PlanMerge.SelectActivePlan(blk.encounterId, blk.difficultyId, nil, db)
+      Reminders.PlanMerge.StorePaste(blk, at, base and tonumber(base.planRev) or 0, db)
     end
     RF.FireCallback("PLAN_UPDATED", blk.encounterId, blk.difficultyId)
   end
@@ -131,6 +161,8 @@ function LivePush.ApplyPastedNote(text, pushToRaid)
     suffix = string.format(" and pushed %d block(s) to raid", pushedCount)
   elseif pushToRaid and not RF.IsOfficer() then
     suffix = " locally (Raid Leader/Assist required to push to raid)"
+  elseif pushToRaid then
+    suffix = " locally only: it could not be sent to the raid (no EncounterID header, or too large)"
   else
     suffix = " locally"
   end
@@ -150,10 +182,7 @@ function LivePush.GetStatusSummary()
   if type(db.livePush) == "table" then
     for _ in pairs(db.livePush) do lpCount = lpCount + 1 end
   end
-  local pasteCount = 0
-  if type(db.pastedNotes) == "table" then
-    for _ in pairs(db.pastedNotes) do pasteCount = pasteCount + 1 end
-  end
+  local pasteCount = #Reminders.PlanMerge.ListPastedKeys(db)
   local rt = Reminders.Engine and Reminders.Engine.GetRuntime and Reminders.Engine.GetRuntime()
   local src = rt and rt.planSource or nil
   local srcText = (Reminders.Display and Reminders.Display.GetSourceLabel and Reminders.Display.GetSourceLabel(src)) or "Not synced"
@@ -256,7 +285,7 @@ local function openPasteModal()
       height = 26,
       variant = "secondary",
       tooltipTitle = "Apply Locally Only",
-      tooltip = "Applies this note only on your client without broadcasting to the raid.",
+      tooltip = "Adds this note to your own reminders, on top of the guild plan. Remove it with /rf paste clear.",
       onClick = function()
         LivePush.ApplyPastedNote(f.edit:GetText() or "", false)
         f:Hide()
@@ -330,6 +359,7 @@ end
 
 if RF.IsWoW then
   RF.RegisterCallback("CORE_READY", LivePush, function()
+    Reminders.PlanMerge.MigratePastedNotes()
     if RF.Comms then
       RF.Comms.RegisterHandler("PLAN_PUSH", LivePush, function(_, payload, sender)
         LivePush.HandleInboundPlanPush(payload, sender)
@@ -347,6 +377,10 @@ if RF.IsWoW then
 
   RF.RegisterCallback("CLEAR_LIVE_PUSH", LivePush, function(_, bossKey)
     LivePush.ClearLivePush(bossKey)
+  end)
+
+  RF.RegisterCallback("CLEAR_PASTED_NOTES", LivePush, function()
+    LivePush.ClearPastedNotes()
   end)
 
   RF.RegisterCallback("OPEN_PASTE_DIALOG", LivePush, function()

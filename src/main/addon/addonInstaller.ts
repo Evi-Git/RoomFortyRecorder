@@ -6,7 +6,12 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { formatDataLua, formatDataToc } from './luaFormat';
+import {
+  DATA_STUB_MARKER,
+  formatDataLua,
+  formatDataStubLua,
+  formatDataToc,
+} from './luaFormat';
 import type {
   AddonBundle,
   AddonManifest,
@@ -17,6 +22,8 @@ import type {
 const INSTALLED_MANIFEST_REL = path.join('RoomForty', '.rf-manifest.json');
 const DATA_ADDON_DIR = 'RoomForty_Data';
 const DATA_HASH_FILE = '.rf-bundle-hash';
+/** Developer-only API probe (never bundled); shouldn't stay on a raider's PC. */
+const PROBE_ADDON_DIR = 'RoomForty_Probe';
 const MANAGED_ADDON_FOLDER_RE = /^RoomForty(?:_[A-Za-z0-9]+)?$/;
 
 let tmpSeq = 0;
@@ -308,6 +315,40 @@ export const writeDataAddon = async (
   return { written: true, bundleHash: hash, dataFile: dataPath };
 };
 
+/**
+ * Write the "guild server needs an update" placeholder `Data.lua`. Never replaces
+ * real synced data (older plans beat none) and writes no bundle hash, so the next
+ * real bundle always overwrites it. Returns true when a file was written.
+ */
+export const writeDataStub = async (
+  addonsDir: string,
+  status: 'serverUnsupported',
+  opts: { version?: string; interfaceVersion?: string } = {},
+): Promise<boolean> => {
+  const dataDir = assertInsideDir(
+    addonsDir,
+    path.join(addonsDir, DATA_ADDON_DIR),
+  );
+  const dataPath = path.join(dataDir, 'Data.lua');
+  const stub = formatDataStubLua(status);
+
+  let existing: string | null = null;
+  try {
+    existing = await fs.promises.readFile(dataPath, 'utf8');
+  } catch (error) {
+    // Unreadable is not missing: leave whatever is there alone.
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') return false;
+  }
+  if (existing !== null && !existing.startsWith(DATA_STUB_MARKER)) return false;
+
+  // A hash left behind by deleted data would pass the placeholder off as synced.
+  await fs.promises.rm(path.join(dataDir, DATA_HASH_FILE), { force: true });
+  const tocWritten = await ensureDataToc(addonsDir, opts);
+  if (existing === stub) return tocWritten;
+  await atomicWriteFile(dataPath, stub);
+  return true;
+};
+
 export const readInstalledDataHash = async (
   addonsDir: string,
 ): Promise<string | null> => {
@@ -505,7 +546,39 @@ export const inspectManagedAddons = async (
     });
   }
 
+  if (addonsDir && (await isProbeInstalled(addonsDir))) {
+    out.push({
+      id: PROBE_ADDON_DIR,
+      title: 'Room Forty Probe',
+      description:
+        'Developer test addon. Raiders don\u2019t need it: remove it to free up memory in WoW.',
+      kind: 'probe',
+      state: 'installed',
+      bundledVersion: null,
+      installedVersion: null,
+      fileCount: 0,
+      driftedFiles: 0,
+    });
+  }
+
   return out;
+};
+
+const isProbeInstalled = async (addonsDir: string): Promise<boolean> => {
+  try {
+    const dir = path.join(addonsDir, PROBE_ADDON_DIR);
+    return (await fs.promises.stat(dir)).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** Delete the leftover developer probe addon folder. Returns true if it existed. */
+export const removeProbeAddon = async (addonsDir: string): Promise<boolean> => {
+  if (!(await isProbeInstalled(addonsDir))) return false;
+  const dir = assertInsideDir(addonsDir, path.join(addonsDir, PROBE_ADDON_DIR));
+  await fs.promises.rm(dir, { recursive: true, force: true });
+  return true;
 };
 
 export type UninstallResult = {
@@ -526,7 +599,11 @@ export const uninstallManagedAddons = async (
     readInstalledManifest(addonsDir),
   ]);
 
-  const candidates = new Set<string>(['RoomForty', DATA_ADDON_DIR]);
+  const candidates = new Set<string>([
+    'RoomForty',
+    DATA_ADDON_DIR,
+    PROBE_ADDON_DIR,
+  ]);
   for (const manifest of [bundled, installed]) {
     if (!manifest) continue;
     for (const rel of Object.keys(manifest.files)) {
