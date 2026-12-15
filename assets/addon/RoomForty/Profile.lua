@@ -184,9 +184,50 @@ local function copyValue(v)
   return out
 end
 
---- C14: One-time migration for legacy v1.9.192 saved settings per profile:
+local function convertAnchorToTopLeft(anchor, oldW, oldH)
+  if type(anchor) ~= "table" or not anchor.point then
+    return anchor
+  end
+  local pt = anchor.point
+  if pt == "TOPLEFT" then
+    return copyValue(anchor)
+  end
+  local x = tonumber(anchor.x) or 0
+  local y = tonumber(anchor.y) or 0
+  local relPoint = anchor.relPoint or pt
+  if pt == "CENTER" then
+    x = math.floor((x - oldW / 2) + 0.5)
+    y = math.floor((y + oldH / 2) + 0.5)
+  elseif pt == "LEFT" then
+    y = math.floor((y + oldH / 2) + 0.5)
+  elseif pt == "RIGHT" then
+    x = math.floor((x - oldW) + 0.5)
+    y = math.floor((y + oldH / 2) + 0.5)
+  elseif pt == "TOP" then
+    x = math.floor((x - oldW / 2) + 0.5)
+  elseif pt == "TOPRIGHT" then
+    x = math.floor((x - oldW) + 0.5)
+  elseif pt == "BOTTOMLEFT" then
+    y = math.floor((y + oldH) + 0.5)
+  elseif pt == "BOTTOM" then
+    x = math.floor((x - oldW / 2) + 0.5)
+    y = math.floor((y + oldH) + 0.5)
+  elseif pt == "BOTTOMRIGHT" then
+    x = math.floor((x - oldW) + 0.5)
+    y = math.floor((y + oldH) + 0.5)
+  end
+  return {
+    point = "TOPLEFT",
+    relPoint = relPoint,
+    x = x,
+    y = y,
+  }
+end
+
+--- C14 / C23 / C26: One-time migration for legacy v1.9.192 saved settings per profile:
 ---   * `note.personalOnly = false` -> `note.viewMode = "all"`
----   * `anchors.reminders`         -> `anchors.remindersBars`
+---   * `anchors.reminders` (240x34) -> `anchors.remindersBars` as TOPLEFT, then deleted
+---   * `anchors.raidNote` (saved w x h, or 280x210 default) -> TOPLEFT so collapse never jumps
 local function migrateProfileLegacyFields(p)
   if type(p) ~= "table" then
     return
@@ -208,10 +249,23 @@ local function migrateProfileLegacyFields(p)
   end
 
   if not p._migratedRemindersAnchor then
-    if type(p.anchors.reminders) == "table" and p.anchors.remindersBars == nil then
-      p.anchors.remindersBars = copyValue(p.anchors.reminders)
+    if type(p.anchors.reminders) == "table" then
+      if p.anchors.remindersBars == nil then
+        p.anchors.remindersBars = convertAnchorToTopLeft(p.anchors.reminders, 240, 34)
+      end
+      -- C26: Remove legacy key after migrating so Reset + Create Copy never resurrects it.
+      p.anchors.reminders = nil
     end
     p._migratedRemindersAnchor = true
+  end
+
+  if not p._migratedNoteAnchor then
+    if type(p.anchors.raidNote) == "table" and p.anchors.raidNote.point ~= "TOPLEFT" then
+      local oldW = tonumber(p.overrides["note.width"]) or 280
+      local oldH = tonumber(p.overrides["note.height"]) or 210
+      p.anchors.raidNote = convertAnchorToTopLeft(p.anchors.raidNote, oldW, oldH)
+    end
+    p._migratedNoteAnchor = true
   end
 end
 
@@ -309,9 +363,19 @@ function Profile.CreateProfile(name, copyFromName)
       overrides = copyValue(src.overrides or {}),
       guildSnapshot = copyValue(src.guildSnapshot or {}),
       anchors = copyValue(src.anchors or {}),
+      _migratedNoteViewMode = true,
+      _migratedRemindersAnchor = true,
+      _migratedNoteAnchor = true,
     }
   else
-    db.profiles[trimmed] = { overrides = {}, guildSnapshot = {}, anchors = {} }
+    db.profiles[trimmed] = {
+      overrides = {},
+      guildSnapshot = {},
+      anchors = {},
+      _migratedNoteViewMode = true,
+      _migratedRemindersAnchor = true,
+      _migratedNoteAnchor = true,
+    }
   end
   db.activeProfile = trimmed
   Profile.SyncGuildDefaults()

@@ -172,6 +172,8 @@ function Display.GetItemPool()
   return itemPool
 end
 
+local CIRCLE_MASK = "Interface\\Masks\\CircleMaskScalable"
+
 local function acquireItem(idx)
   local w = itemPool[idx]
   if w then
@@ -183,13 +185,31 @@ local function acquireItem(idx)
   w.bar:SetAllPoints(w)
   w.bar:SetMinMaxValues(0, 1)
 
+  -- C25: Centered circular outer ring disc (masked with CircleMaskScalable) so
+  -- circle mode never relies on the off-center MiniMap-TrackingBorder texture.
+  w.ringDisc = w:CreateTexture(nil, "BACKGROUND")
+  w.ringDisc:SetAllPoints(w)
+  w.ringDisc:SetColorTexture(0.220, 0.741, 0.973, 0.90)
+  if type(w.CreateMaskTexture) == "function" and type(w.ringDisc.AddMaskTexture) == "function" then
+    w.ringMask = w:CreateMaskTexture()
+    w.ringMask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    w.ringMask:SetAllPoints(w.ringDisc)
+    w.ringDisc:AddMaskTexture(w.ringMask)
+  end
+  w.ringDisc:Hide()
+
   w.iconFrame = CreateFrame("Frame", nil, w, "BackdropTemplate")
   w.iconTex = w.iconFrame:CreateTexture(nil, "ARTWORK")
   w.iconTex:SetPoint("TOPLEFT", 1, -1)
   w.iconTex:SetPoint("BOTTOMRIGHT", -1, 1)
+  if type(w.iconFrame.CreateMaskTexture) == "function" and type(w.iconTex.AddMaskTexture) == "function" then
+    w.iconCircleMask = w.iconFrame:CreateMaskTexture()
+    w.iconCircleMask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    w.iconCircleMask:SetAllPoints(w.iconTex)
+  end
 
   -- C4: Dedicated overlay child frame above both iconFrame and bar so countdown
-  -- timers, labels, and circle rings always render on top of opaque icons & bar fills.
+  -- timers and labels always render on top of opaque icons & bar fills.
   w.overlay = CreateFrame("Frame", nil, w)
   w.overlay:SetAllPoints(w)
   if type(w.overlay.SetFrameLevel) == "function" then
@@ -200,16 +220,28 @@ local function acquireItem(idx)
     w.overlay:SetFrameLevel(baseLvl + 2)
   end
 
-  w.ringTex = w.overlay:CreateTexture(nil, "ARTWORK")
-  w.ringTex:SetAllPoints(w.overlay)
-  w.ringTex:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-  w.ringTex:Hide()
-
   w.label = w.overlay:CreateFontString(nil, "OVERLAY")
   w.timer = w.overlay:CreateFontString(nil, "OVERLAY")
 
   itemPool[idx] = w
   return w
+end
+
+local function setCircleMaskEnabled(w, enabled)
+  if not w.iconCircleMask then
+    return
+  end
+  if enabled and not w._circleMaskActive then
+    if type(w.iconTex.AddMaskTexture) == "function" then
+      w.iconTex:AddMaskTexture(w.iconCircleMask)
+      w._circleMaskActive = true
+    end
+  elseif not enabled and w._circleMaskActive then
+    if type(w.iconTex.RemoveMaskTexture) == "function" then
+      w.iconTex:RemoveMaskTexture(w.iconCircleMask)
+      w._circleMaskActive = false
+    end
+  end
 end
 
 local function positionItem(widget, anchorFrame, groupIdx, width, height, growth, gap, extraVertical, centerH)
@@ -349,7 +381,8 @@ function Display.RenderReminders(visibleList)
 
       if w._styleKey ~= styleKey then
         w._styleKey = styleKey
-        w.ringTex:Hide()
+        w.ringDisc:Hide()
+        setCircleMaskEnabled(w, effMode == "circle")
         if effMode == "icon" then
           w:SetSize(iconSz, iconSz)
           positionItem(w, anchorFrame, gIdx, iconSz, iconSz, iconGrowth, iconSpacing, 16, false)
@@ -374,7 +407,15 @@ function Display.RenderReminders(visibleList)
         elseif effMode == "circle" then
           w:SetSize(circleSz, circleSz)
           positionItem(w, anchorFrame, gIdx, circleSz, circleSz, circleGrowth, circleSpacing, 18, false)
-          RF.Theme.ApplyBackdrop(w, "bgShell", isUrgent and "statusAmber" or "accentCyan")
+          local ringCol = isUrgent and pal.statusAmber or pal.accentCyan
+          if w.ringMask then
+            w:SetBackdrop(nil)
+            w.ringDisc:SetColorTexture(ringCol[1], ringCol[2], ringCol[3], 0.92)
+            w.ringDisc:Show()
+          else
+            RF.Theme.ApplyBackdrop(w, "bgShell", isUrgent and "statusAmber" or "accentCyan")
+            w.ringDisc:Hide()
+          end
           w.bar:Hide()
           w.iconFrame:ClearAllPoints()
           w.iconFrame:SetPoint("TOPLEFT", w, "TOPLEFT", 3, -3)
@@ -382,9 +423,6 @@ function Display.RenderReminders(visibleList)
           w.iconFrame:SetBackdrop(nil)
           RF.Theme.ApplyIconCrop(w.iconTex, 0.10)
           w.iconFrame:Show()
-          local ringCol = isUrgent and pal.statusAmber or pal.accentCyan
-          w.ringTex:SetVertexColor(ringCol[1], ringCol[2], ringCol[3], 0.90)
-          w.ringTex:Show()
 
           w.timer:ClearAllPoints()
           w.timer:SetPoint("CENTER", w.overlay, "CENTER", 0, 0)
@@ -397,7 +435,8 @@ function Display.RenderReminders(visibleList)
           w.label:SetWordWrap(false)
           RF.Theme.StyleFontString(w.label, circleFontSize, "textPrimary", "hud")
         elseif effMode == "text" then
-          -- C16: Keep Big Text centered with fixed width independent of barW.
+          -- C16 / C21: Keep Big Text centered with fixed 320px anchor frame,
+          -- and unbounded label width (0) matching Preview so long callouts never clip countdowns.
           local lineH = textFontSize + 6
           w:SetSize(TEXT_ANCHOR_WIDTH, lineH)
           positionItem(w, anchorFrame, gIdx, TEXT_ANCHOR_WIDTH, lineH, textGrowth, textSpacing, 0, true)
@@ -407,7 +446,7 @@ function Display.RenderReminders(visibleList)
 
           w.label:ClearAllPoints()
           w.label:SetPoint("CENTER", w.overlay, "CENTER", 0, 0)
-          w.label:SetWidth(TEXT_ANCHOR_WIDTH)
+          w.label:SetWidth(0)
           w.label:SetJustifyH("CENTER")
           w.label:SetWordWrap(false)
           RF.Theme.StyleFontString(w.label, textFontSize, isUrgent and "statusRed" or "textPrimary", "hud")

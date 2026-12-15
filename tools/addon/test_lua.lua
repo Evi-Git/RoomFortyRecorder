@@ -1299,14 +1299,18 @@ test("PR #284 C6/C12/C14/C15: Profile defaults on grid, legacy migrations, specP
     end
   end
 
-  -- C14: legacy note.personalOnly=false & anchors.reminders migrate once in ensureDB
+  -- C14 / C23 / C26: legacy note.personalOnly=false, anchors.reminders (240x34) & anchors.raidNote (280x210)
+  -- migrate once to TOPLEFT in ensureDB, delete anchors.reminders, and Reset + Create Copy stays reset.
   _G.RoomFortyDB = {
     activeProfile = "Default",
     profiles = {
       Default = {
         overrides = { ["note.personalOnly"] = false },
         guildSnapshot = {},
-        anchors = { reminders = { point = "CENTER", relPoint = "CENTER", x = -120, y = 44 } },
+        anchors = {
+          reminders = { point = "CENTER", relPoint = "CENTER", x = -120, y = 44 },
+          raidNote = { point = "CENTER", relPoint = "CENTER", x = -500, y = 100 },
+        },
       },
     },
   }
@@ -1314,8 +1318,24 @@ test("PR #284 C6/C12/C14/C15: Profile defaults on grid, legacy migrations, specP
   assertEqual(RF.Profile.Get("note.viewMode"), "all")
   local migratedAnchor = RF.Profile.GetAnchor("remindersBars", nil)
   assertTrue(migratedAnchor ~= nil)
-  assertEqual(migratedAnchor.x, -120)
-  assertEqual(migratedAnchor.y, 44)
+  assertEqual(migratedAnchor.point, "TOPLEFT")
+  assertEqual(migratedAnchor.x, -240, "old 240x34 CENTER (-120,44) -> TOPLEFT x=-240")
+  assertEqual(migratedAnchor.y, 61, "old 240x34 CENTER (-120,44) -> TOPLEFT y=61")
+  assertEqual(_G.RoomFortyDB.profiles.Default.anchors.reminders, nil, "C26: legacy anchors.reminders must be cleared")
+
+  local migratedNote = RF.Profile.GetAnchor("raidNote", nil)
+  assertTrue(migratedNote ~= nil)
+  assertEqual(migratedNote.point, "TOPLEFT")
+  assertEqual(migratedNote.x, -640, "old default 280x210 CENTER (-500,100) -> TOPLEFT x=-640")
+  assertEqual(migratedNote.y, 205, "old default 280x210 CENTER (-500,100) -> TOPLEFT y=205")
+
+  -- C26: Reset Bars, then Create Copy must NOT resurrect the 1.9.192 Bars position
+  RF.Profile.ResetAnchor("remindersBars")
+  assertEqual(RF.Profile.GetAnchor("remindersBars", nil), nil)
+  assertTrue(RF.Profile.CreateProfile("CopyAfterReset", "Default"))
+  assertEqual(RF.Profile.GetAnchor("remindersBars", nil), nil)
+  assertTrue(RF.Profile.DeleteProfile("CopyAfterReset"))
+
   -- Resetting note.viewMode back to default must not re-migrate on subsequent GetDB()
   RF.Profile.ResetToGuildDefault("note.viewMode")
   RF.Profile.GetDB()
@@ -1326,6 +1346,36 @@ test("PR #284 C6/C12/C14/C15: Profile defaults on grid, legacy migrations, specP
   _G.RoomFortyDB.specProfiles[256] = "MythicHeal"
   assertTrue(RF.Profile.DeleteProfile("MythicHeal"))
   assertEqual(_G.RoomFortyDB.specProfiles[256], nil)
+end)
+
+test("PR #284 C22: Overlapping /rf ver checks filter by reqId while accepting legacy 1.9.192 replies", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.ReadyCheck.RunVersionCheck()
+  local myReqId = RF.ReadyCheck.GetActiveVersionReqId()
+  assertTrue(type(myReqId) == "string" and #myReqId > 0)
+
+  -- Echoes reqId in VER_RES
+  local echoed = RF.ReadyCheck.HandleVersionRequest({ ver = "0.1.0", reqId = myReqId, addons = { "BigWigs" } })
+  assertEqual(echoed.reqId, myReqId)
+
+  -- Matching reqId stored
+  assertTrue(RF.ReadyCheck.HandleVersionResponse({
+    ver = "0.1.0", reqId = myReqId, plans = 2, rev = 500, addons = { Details = "v2026" },
+  }, "RaiderA-Area52"))
+  assertEqual(RF.ReadyCheck.GetVersionResponses()["raidera-area52"].addons.Details, "v2026")
+
+  -- Foreign officer's overlapping VER_RES with different reqId is ignored (must not overwrite Details with nil)
+  assertFalse(RF.ReadyCheck.HandleVersionResponse({
+    ver = "0.1.0", reqId = "otherofficer-area52:999:1", plans = 2, rev = 500, addons = {},
+  }, "RaiderA-Area52"))
+  assertEqual(RF.ReadyCheck.GetVersionResponses()["raidera-area52"].addons.Details, "v2026")
+
+  -- Legacy 1.9.192 client reply with reqId == nil is still accepted
+  assertTrue(RF.ReadyCheck.HandleVersionResponse({
+    ver = "0.1.0", plans = 1, rev = 100,
+  }, "LegacyRaider-Area52"))
+  assertTrue(RF.ReadyCheck.GetVersionResponses()["legacyraider-area52"] ~= nil)
 end)
 
 -- ---- 16. Mocked-Frame IsWoW == true UI Smoke & Parity Suite ----------------
@@ -1439,6 +1489,8 @@ local function runMockedWoWTests()
     function r:SetVertexColor(cr, cg, cb, ca) self._vertexColor = { cr, cg, cb, ca } end
     function r:SetGradient() end
     function r:SetRotation() end
+    function r:AddMaskTexture(m) self._masks = self._masks or {}; self._masks[m] = true end
+    function r:RemoveMaskTexture(m) if self._masks then self._masks[m] = nil end end
     return r
   end
 
@@ -1525,6 +1577,7 @@ local function runMockedWoWTests()
       if was and self._scripts.OnHide then self._scripts.OnHide(self) end
     end
     function f:CreateTexture() return newMockRegion(self, "Texture") end
+    function f:CreateMaskTexture() return newMockRegion(self, "MaskTexture") end
     function f:CreateFontString() return newMockRegion(self, "FontString") end
     function f:GetLeft() return resolveRect(self).l end
     function f:GetTop() return resolveRect(self).t end
@@ -1689,13 +1742,13 @@ local function runMockedWoWTests()
     MRem.Display.RenderReminders(vis)
     local pool = MRem.Display.GetItemPool()
 
-    -- C4: timer, label, ringTex live on w.overlay above iconFrame & bar
+    -- C4 / C25: timer & label live on w.overlay above iconFrame & bar; circle uses CircleMaskScalable (not MiniMap-TrackingBorder)
     local iconW = pool[3]
     assertEqual(iconW.timer:GetParent(), iconW.overlay)
     assertEqual(iconW.label:GetParent(), iconW.overlay)
-    assertEqual(iconW.ringTex:GetParent(), iconW.overlay)
     assertTrue(iconW.overlay:GetFrameLevel() > iconW.iconFrame:GetFrameLevel())
     assertTrue(iconW.overlay:GetFrameLevel() > iconW.bar:GetFrameLevel())
+    assertTrue(iconW.ringMask ~= nil and iconW.ringMask._tex == "Interface\\Masks\\CircleMaskScalable")
 
     -- C5: spacing 6 -> 16 moves bar #2; iconTimerSize 18 -> 28 updates timer font
     local bar2TopBefore = pool[2]:GetTop()
@@ -1706,13 +1759,45 @@ local function runMockedWoWTests()
     local _, timerSz = iconW.timer:GetFont()
     assertEqual(timerSz, 28, "iconTimerSize 18->28 must restyle pooled icon timer")
 
-    -- C16: widening barWidth to 420 must not shift or widen Big Text
+    -- C16 / C21: widening barWidth to 420 must not shift or widen Big Text, and live Big Text label
+    -- width must stay unbounded (0, matching Preview) even when recycling a pooled icon widget.
     local textW = pool[4]
     local textLeftBefore, textWidthBefore = textW:GetLeft(), textW:GetWidth()
     MRF.Profile.SetOverride("reminders.barWidth", 420)
     MRem.Display.RenderReminders(vis)
     assertEqual(textW:GetWidth(), textWidthBefore)
     assertEqual(textW:GetLeft(), textLeftBefore)
+    local previewTextFrame = MRF.Preview.GetAnchorFrame("text")
+    assertEqual(textW.label:GetWidth(), 0, "C21: live Big Text label width must be unbounded (0)")
+    assertEqual(textW.label:GetWidth(), previewTextFrame.samples[1].label:GetWidth(), "C21: live & Preview Big Text label widths must match")
+
+    -- Recycle slot 3 from icon (width 96+) -> text -> assert label width resets to 0
+    MRem.Display.RenderReminders({
+      { entry = { id = "t_recycle", text = "Very Long Callout With Timer At End", displayType = "text" }, remaining = 2.4, progress = 0.2, urgent = true },
+      { entry = { id = "t_recycle2", text = "Second", displayType = "text" }, remaining = 4.0, progress = 0.4, urgent = false },
+      { entry = { id = "t_recycle3", text = "Recycled From Icon Slot", displayType = "text" }, remaining = 1.8, progress = 0.1, urgent = true },
+    })
+    assertEqual(pool[3].label:GetWidth(), 0, "C21: recycled icon->text widget must clear stale label width to 0")
+
+    -- C24: Preview Mode growth == UP places drag handle below content so sample 2 never lands on handle
+    MRF.Profile.SetOverride("reminders.growth", "UP")
+    MRF.Profile.SetOverride("reminders.iconGrowth", "UP")
+    MRF.Profile.SetOverride("reminders.textGrowth", "UP")
+    MRF.Profile.SetOverride("reminders.circleGrowth", "UP")
+    MRF.Preview.Enter()
+    for _, gid in ipairs({ "bars", "icons", "text", "circles" }) do
+      local af = MRF.Preview.GetAnchorFrame(gid)
+      local handleTop = af.handle:GetTop()
+      local sample1Bottom = af.samples[1]:GetTop() - af.samples[1]:GetHeight()
+      local sample2Bottom = af.samples[2]:GetTop() - af.samples[2]:GetHeight()
+      assertTrue(handleTop < sample1Bottom, "C24: " .. gid .. " UP handle must sit below sample 1")
+      assertTrue(sample2Bottom > handleTop, "C24: " .. gid .. " UP sample 2 must not overlap handle")
+    end
+    MRF.Preview.Exit(false)
+    MRF.Profile.ResetToGuildDefault("reminders.growth")
+    MRF.Profile.ResetToGuildDefault("reminders.iconGrowth")
+    MRF.Profile.ResetToGuildDefault("reminders.textGrowth")
+    MRF.Profile.ResetToGuildDefault("reminders.circleGrowth")
 
     -- C7: empty Raid Note header distinguishes missing plan / personal / text / all done
     local noteFrame = MRem.Display.GetNoteAnchor()

@@ -968,24 +968,64 @@ local function refreshVerWindow()
   verFrame.scrollWrap.UpdateScrollRange()
 end
 
+local verReqSeq = 0
+local activeVerReqId = nil
+
+function RC.GetActiveVersionReqId()
+  return activeVerReqId
+end
+
+function RC.GetVersionResponses()
+  return versionResponses
+end
+
 function RC.HandleVersionRequest(payload)
   local reqAddons = nil
-  if type(payload) == "table" and type(payload.addons) == "table" then
-    reqAddons = sanitizeTrackedAddonList(payload.addons)
+  local reqId = nil
+  if type(payload) == "table" then
+    if type(payload.addons) == "table" then
+      reqAddons = sanitizeTrackedAddonList(payload.addons)
+    end
+    if type(payload.reqId) == "string" and not RF.IsSecret(payload.reqId) and #payload.reqId > 0 and #payload.reqId <= 80 then
+      reqId = payload.reqId
+    end
   end
-  return buildLocalVersionInfo(reqAddons)
+  local info = buildLocalVersionInfo(reqAddons)
+  if reqId then
+    info.reqId = reqId
+  end
+  return info
+end
+
+--- C22: Ignore VER_RES replies stamped with a different officer's reqId so
+--- overlapping version checks never clobber columns, while still accepting
+--- replies without reqId from 1.9.192 clients.
+function RC.HandleVersionResponse(payload, sender)
+  if type(payload) ~= "table" or not sender then
+    return false
+  end
+  if payload.reqId ~= nil and payload.reqId ~= activeVerReqId then
+    return false
+  end
+  payload.sender = sender
+  versionResponses[RF.AddonKey(sender)] = payload
+  refreshVerWindow()
+  return true
 end
 
 function RC.RunVersionCheck()
   versionResponses = {}
   local me = RF.GetPlayerNameRealm()
+  verReqSeq = verReqSeq + 1
+  activeVerReqId = RF.AddonKey(me) .. ":" .. tostring(RF.ServerTime()) .. ":" .. tostring(verReqSeq)
   local tracked = sanitizeTrackedAddonList(getTrackedAddons()) or {}
   local localInfo = buildLocalVersionInfo(tracked)
   localInfo.sender = me
+  localInfo.reqId = activeVerReqId
   versionResponses[RF.AddonKey(me)] = localInfo
 
   if RF.Comms then
-    RF.Comms.Send("VER_REQ", { ver = RF.VERSION, addons = tracked })
+    RF.Comms.Send("VER_REQ", { ver = RF.VERSION, reqId = activeVerReqId, addons = tracked })
   end
 
   if RF.IsWoW then
@@ -1020,11 +1060,7 @@ if RF.IsWoW then
           RF.Comms.Send("VER_RES", RC.HandleVersionRequest(payload))
         end)
         RF.Comms.RegisterHandler("VER_RES", RC, function(_, payload, sender)
-          if type(payload) == "table" and sender then
-            payload.sender = sender
-            versionResponses[RF.AddonKey(sender)] = payload
-            refreshVerWindow()
-          end
+          RC.HandleVersionResponse(payload, sender)
         end)
       end
     elseif event == "READY_CHECK" then

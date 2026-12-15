@@ -420,11 +420,24 @@ local function createPreviewAnchor(anchorDef)
 
   local handle = CreateFrame("Frame", nil, f, "BackdropTemplate")
   handle:SetSize(math.max(220, rect.width), 26)
-  if rect.savePoint == "TOP" then
-    handle:SetPoint("BOTTOM", f, "TOP", 0, 6)
-  else
-    handle:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, 6)
+  local function positionHandle(growUp, extraBelow)
+    handle:ClearAllPoints()
+    if growUp then
+      local gap = -(extraBelow or 6)
+      if rect.savePoint == "TOP" then
+        handle:SetPoint("TOP", f, "BOTTOM", 0, gap)
+      else
+        handle:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, gap)
+      end
+    else
+      if rect.savePoint == "TOP" then
+        handle:SetPoint("BOTTOM", f, "TOP", 0, 6)
+      else
+        handle:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, 6)
+      end
+    end
   end
+  positionHandle(false)
   handle:EnableMouse(true)
   handle:RegisterForDrag("LeftButton")
   RF.Theme.ApplyGlassFrame(handle, "bgAccentBtn", { hairlineKey = "accentCyan", specular = true })
@@ -514,15 +527,29 @@ local function createPreviewAnchor(anchorDef)
       f.samples[i] = row
     end
   elseif anchorDef.id == "circles" then
+    local circleMaskPath = "Interface\\Masks\\CircleMaskScalable"
     for i = 1, #SAMPLE_CIRCLES do
       local item = CreateFrame("Frame", nil, stage, "BackdropTemplate")
-      item.ring = item:CreateTexture(nil, "OVERLAY")
+      -- C25: Centered CircleMaskScalable outer ring disc + circular icon (no off-center MiniMap-TrackingBorder).
+      item.ring = item:CreateTexture(nil, "BACKGROUND")
       item.ring:SetAllPoints(item)
-      item.ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+      item.ring:SetColorTexture(0.220, 0.741, 0.973, 0.90)
+      if type(item.CreateMaskTexture) == "function" and type(item.ring.AddMaskTexture) == "function" then
+        item.ringMask = item:CreateMaskTexture()
+        item.ringMask:SetTexture(circleMaskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        item.ringMask:SetAllPoints(item.ring)
+        item.ring:AddMaskTexture(item.ringMask)
+      end
       item.icon = item:CreateTexture(nil, "ARTWORK")
-      item.icon:SetPoint("TOPLEFT", 4, -4)
-      item.icon:SetPoint("BOTTOMRIGHT", -4, 4)
+      item.icon:SetPoint("TOPLEFT", 3, -3)
+      item.icon:SetPoint("BOTTOMRIGHT", -3, 3)
       item.icon:SetTexture(SAMPLE_CIRCLES[i].icon)
+      if type(item.CreateMaskTexture) == "function" and type(item.icon.AddMaskTexture) == "function" then
+        item.iconMask = item:CreateMaskTexture()
+        item.iconMask:SetTexture(circleMaskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        item.iconMask:SetAllPoints(item.icon)
+        item.icon:AddMaskTexture(item.iconMask)
+      end
       item.timer = item:CreateFontString(nil, "OVERLAY")
       item.timer:SetPoint("CENTER", 0, 0)
       item.label = item:CreateFontString(nil, "OVERLAY")
@@ -587,6 +614,8 @@ local function createPreviewAnchor(anchorDef)
       local grow = getProfileVal("reminders.iconGrowth", "RIGHT")
       local tSz = getProfileNum("reminders.iconTimerSize", 18)
       local lSz = getProfileNum("reminders.iconFontSize", 12)
+      -- C24: Move handle below sample 1 + its label when stacking UP.
+      positionHandle(grow == "UP", lSz + 10)
       for i = 1, #f.samples do
         local item = f.samples[i]
         item:SetSize(sz, sz)
@@ -611,6 +640,7 @@ local function createPreviewAnchor(anchorDef)
       local sp = getProfileNum("reminders.textSpacing", 6)
       local grow = getProfileVal("reminders.textGrowth", "DOWN")
       local lineH = fSz + 6
+      positionHandle(grow == "UP", 6)
       for i = 1, #f.samples do
         local row = f.samples[i]
         row:SetSize(rect.width, lineH)
@@ -633,6 +663,7 @@ local function createPreviewAnchor(anchorDef)
       local twoLine = getProfileVal("reminders.barTwoLine", false) == true
       local barTex = RF.Theme.GetBarTexture()
       handle:SetWidth(math.max(220, bw))
+      positionHandle(grow == "UP", 6)
       for i = 1, #f.samples do
         local row = f.samples[i]
         local effH = twoLine and math.max(bh, fSz * 2 + 10) or bh
@@ -676,6 +707,7 @@ local function createPreviewAnchor(anchorDef)
       local sp = getProfileNum("reminders.circleSpacing", 10)
       local grow = getProfileVal("reminders.circleGrowth", "RIGHT")
       local lSz = getProfileNum("reminders.circleFontSize", 12)
+      positionHandle(grow == "UP", lSz + 10)
       for i = 1, #f.samples do
         local item = f.samples[i]
         item:SetSize(sz, sz)
@@ -690,9 +722,15 @@ local function createPreviewAnchor(anchorDef)
         else
           item:SetPoint("TOPLEFT", stage, "TOPLEFT", step * (sz + sp), 0)
         end
-        RF.Theme.ApplyBackdrop(item, "bgShell", "accentCyan")
+        if item.ringMask then
+          item:SetBackdrop(nil)
+          item.ring:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 0.90)
+          item.ring:Show()
+        else
+          RF.Theme.ApplyBackdrop(item, "bgShell", "accentCyan")
+          item.ring:Hide()
+        end
         RF.Theme.ApplyIconCrop(item.icon, 0.10)
-        item.ring:SetVertexColor(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 0.85)
         RF.Theme.StyleFontString(item.timer, math.max(13, math.floor(sz * 0.30)), "textPrimary", "hud")
         RF.Theme.StyleFontString(item.label, lSz, "textPrimary", "hud")
       end
@@ -771,8 +809,11 @@ local function createPreviewAnchor(anchorDef)
         item.timer:SetText(Preview.FormatRemaining(rem, dec))
         local urgent = glowOn and rem < 3.0
         local col = urgent and pal.statusAmber or pal.accentCyan
-        item.ring:SetVertexColor(col[1], col[2], col[3], 0.95)
-        item:SetBackdropBorderColor(col[1], col[2], col[3], 0.95)
+        if item.ringMask then
+          item.ring:SetColorTexture(col[1], col[2], col[3], 0.95)
+        else
+          item:SetBackdropBorderColor(col[1], col[2], col[3], 0.95)
+        end
       end
     end
   end
