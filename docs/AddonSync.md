@@ -1,9 +1,13 @@
 # Addon sync (wave 6)
 
 How the guild server feeds the in-game `RoomForty` addon suite. The Toolkit
-(PR 2, `src/main/wowAddonSync.ts`) reads one bundle, writes it to
-`<WoW>/_retail_/Interface/AddOns/RoomForty_Data/Data.lua`, and reads the
-addon's loot awards back from SavedVariables. Server: `guild-cloud-server/addon-sync.mjs`.
+(PR 2, `src/main/WowAddonSync.ts`) reads one bundle, writes it to
+`<WoW>/_retail_/Interface/AddOns/RoomForty_Data/Data.lua` (converting numeric
+JSON object keys such as spell/item IDs to canonical numeric Lua keys `[12345]`),
+and reads the addon's loot awards back from SavedVariables. Uninstalling addons
+from Settings → Game pauses `addonAutoSync`; running standalone Install from an
+uninstalled/disabled state turns `addonAutoSync` back on and immediately syncs
+`RoomForty_Data` when connected. Server: `guild-cloud-server/addon-sync.mjs`.
 
 ## `GET /api/guild/:guild/addon/bundle` (member)
 
