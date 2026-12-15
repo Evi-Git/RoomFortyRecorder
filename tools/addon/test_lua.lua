@@ -1196,6 +1196,617 @@ test("Wave 6.1c ReadyCheck Q17: VersionCheckerMatrix merges full roster, flags o
   assertTrue(string.find(sum, "Live overrides:", 1, true) ~= nil)
 end)
 
+-- ---- 15. PR #284 Review Fixes (C1–C20): Pure Lua + Mocked-Frame IsWoW UI ---
+
+test("PR #284 C1/C2/C11/C20: ReadyCheck roster realm normalization, numeric versions, VER_REQ addons & remove", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+
+  -- C11: numeric multi-segment comparison handles single-number BigWigs & 2-part semver
+  assertEqual(RF.ReadyCheck.CompareVersions("v99", "v431"), -1)
+  assertEqual(RF.ReadyCheck.CompareVersions("v431", "v99"), 1)
+  assertEqual(RF.ReadyCheck.CompareVersions("1.9", "1.10"), -1)
+  assertEqual(RF.ReadyCheck.CompareVersions("1.10", "1.9"), 1)
+  assertEqual(RF.ReadyCheck.CompareVersions("1.0", "1.0.0"), 0)
+
+  -- C1: CollectCurrentRoster appends GetNormalizedRealmName() to realm-less same-realm raiders
+  _G.IsInRaid = function() return true end
+  _G.IsInGroup = function() return true end
+  _G.GetNumGroupMembers = function() return 3 end
+  _G.GetNormalizedRealmName = function() return "Area52" end
+  _G.UnitName = function(u)
+    if u == "player" then return "Alpha", "Area52" end
+    return nil
+  end
+  _G.UnitClass = function() return "Paladin", "PALADIN" end
+  _G.GetRaidRosterInfo = function(idx)
+    if idx == 1 then return "Alpha", 2, 1, 80, "Paladin", "PALADIN", nil, true end
+    if idx == 2 then return "Bravo", 0, 1, 80, "Priest", "PRIEST", nil, true end
+    if idx == 3 then return "Charlie-Illidan", 0, 1, 80, "Mage", "MAGE", nil, true end
+  end
+
+  local roster = RF.ReadyCheck.CollectCurrentRoster()
+  local responses = {
+    [RF.AddonKey("Alpha-Area52")] = { sender = "Alpha-Area52", ver = "0.1.0", plans = 1, rev = 100, hash = "abcd1234", addons = {} },
+  }
+  local rows, stats = RF.ReadyCheck.BuildVersionMatrixRows(responses, roster, {})
+  assertEqual(stats.total, 3, "same-realm player must merge with VER_RES without duplicating")
+  assertEqual(stats.responded, 1)
+  assertTrue(roster["bravo-area52"] ~= nil, "same-realm raid member gets normalized realm key")
+  assertTrue(roster["charlie-illidan"] ~= nil, "cross-realm raid member keeps own realm key")
+
+  -- Party branch also appends realm for realm-less party members
+  _G.IsInRaid = function() return false end
+  _G.GetNumGroupMembers = function() return 2 end
+  _G.UnitName = function(u)
+    if u == "player" then return "Alpha", "" end
+    if u == "party1" then return "Delta", "" end
+    return nil
+  end
+  _G.UnitIsConnected = function() return true end
+  local partyRoster = RF.ReadyCheck.CollectCurrentRoster()
+  assertTrue(partyRoster["alpha-area52"] ~= nil)
+  assertTrue(partyRoster["delta-area52"] ~= nil)
+
+  _G.IsInRaid = nil
+  _G.IsInGroup = nil
+  _G.GetNumGroupMembers = nil
+  _G.GetNormalizedRealmName = nil
+  _G.UnitName = nil
+  _G.UnitClass = nil
+  _G.GetRaidRosterInfo = nil
+  _G.UnitIsConnected = nil
+
+  -- C2: HandleVersionRequest answers for caller's requested addon list (capped at 6)
+  _G.C_AddOns = {
+    GetAddOnMetadata = function(name, field)
+      if field ~= "Version" then return nil end
+      local map = { Details = "v2026.1", WeakAuras = "5.19.0", BigWigs = "v431" }
+      return map[name]
+    end,
+  }
+  local res = RF.ReadyCheck.HandleVersionRequest({
+    ver = "0.1.0",
+    addons = { "Details", "WeakAuras", "A3", "A4", "A5", "A6", "BigWigs" },
+  })
+  assertEqual(res.addons.Details, "v2026.1")
+  assertEqual(res.addons.WeakAuras, "5.19.0")
+  assertEqual(res.addons.BigWigs, nil, "7th requested addon must be capped at 6")
+  _G.C_AddOns = nil
+
+  -- C20: RemoveTrackedAddon + explicit error reason on cap of 6
+  assertTrue(RF.ReadyCheck.AddTrackedAddon("Details"))
+  assertTrue(RF.ReadyCheck.AddTrackedAddon("Plater"))
+  assertTrue(RF.ReadyCheck.AddTrackedAddon("OmniCD"))
+  local ok7, err7 = RF.ReadyCheck.AddTrackedAddon("Cell")
+  assertFalse(ok7)
+  assertTrue(type(err7) == "string" and string.find(err7, "Maximum of 6", 1, true) ~= nil)
+  assertTrue(RF.ReadyCheck.RemoveTrackedAddon("Plater"))
+  assertTrue(RF.ReadyCheck.AddTrackedAddon("Cell"))
+end)
+
+test("PR #284 C6/C12/C14/C15: Profile defaults on grid, legacy migrations, specProfiles prune & no barRoleGlyphs", function()
+  -- C6: barRoleGlyphs removed from defaults
+  assertEqual(RF.Profile.DEFAULTS["reminders.barRoleGlyphs"], nil)
+
+  -- C12: every schema slider default sits squarely on its step grid
+  for i = 1, #RF.Profile.SCHEMA do
+    local item = RF.Profile.SCHEMA[i]
+    if item.kind == "slider" then
+      local def = RF.Profile.DEFAULTS[item.key]
+      assertEqual(RF.Widgets.ClampStep(def, item.min, item.max, item.step), def,
+        "default off slider grid for " .. item.key)
+    end
+  end
+
+  -- C14: legacy note.personalOnly=false & anchors.reminders migrate once in ensureDB
+  _G.RoomFortyDB = {
+    activeProfile = "Default",
+    profiles = {
+      Default = {
+        overrides = { ["note.personalOnly"] = false },
+        guildSnapshot = {},
+        anchors = { reminders = { point = "CENTER", relPoint = "CENTER", x = -120, y = 44 } },
+      },
+    },
+  }
+  RF.Profile.Init()
+  assertEqual(RF.Profile.Get("note.viewMode"), "all")
+  local migratedAnchor = RF.Profile.GetAnchor("remindersBars", nil)
+  assertTrue(migratedAnchor ~= nil)
+  assertEqual(migratedAnchor.x, -120)
+  assertEqual(migratedAnchor.y, 44)
+  -- Resetting note.viewMode back to default must not re-migrate on subsequent GetDB()
+  RF.Profile.ResetToGuildDefault("note.viewMode")
+  RF.Profile.GetDB()
+  assertEqual(RF.Profile.Get("note.viewMode"), "personal")
+
+  -- C15: DeleteProfile removes dangling specProfiles bindings
+  assertTrue(RF.Profile.CreateProfile("MythicHeal", "Default"))
+  _G.RoomFortyDB.specProfiles[256] = "MythicHeal"
+  assertTrue(RF.Profile.DeleteProfile("MythicHeal"))
+  assertEqual(_G.RoomFortyDB.specProfiles[256], nil)
+end)
+
+-- ---- 16. Mocked-Frame IsWoW == true UI Smoke & Parity Suite ----------------
+
+local function runMockedWoWTests()
+  local savedRF = _G.RoomForty
+  local savedDB = _G.RoomFortyDB
+  local savedData = _G.RoomForty_Data
+
+  -- Minimal deterministic WoW frame/geometry mock supporting SetPoint -> GetLeft/GetTop/GetCenter.
+  local SCREEN_W, SCREEN_H = 1920, 1080
+  local function pointOffset(rect, pt)
+    local l, t, w, h = rect.l, rect.t, rect.w, rect.h
+    if pt == "TOPLEFT" then return l, t end
+    if pt == "TOP" then return l + w / 2, t end
+    if pt == "TOPRIGHT" then return l + w, t end
+    if pt == "LEFT" then return l, t - h / 2 end
+    if pt == "CENTER" then return l + w / 2, t - h / 2 end
+    if pt == "RIGHT" then return l + w, t - h / 2 end
+    if pt == "BOTTOMLEFT" then return l, t - h end
+    if pt == "BOTTOM" then return l + w / 2, t - h end
+    if pt == "BOTTOMRIGHT" then return l + w, t - h end
+    return l + w / 2, t - h / 2
+  end
+
+  local mockUIParent
+  local function resolveRect(f)
+    if f == mockUIParent then
+      return { l = 0, t = SCREEN_H, w = SCREEN_W, h = SCREEN_H }
+    end
+    local w = f._w or 0
+    local h = f._h or 0
+    if f._allPointsTarget then
+      local r = resolveRect(f._allPointsTarget)
+      return { l = r.l, t = r.t, w = r.w, h = r.h }
+    end
+    local p = f._points and f._points[1]
+    if not p then
+      return { l = f._dragL or 0, t = f._dragT or SCREEN_H, w = w, h = h }
+    end
+    local target = p.relTo or mockUIParent
+    local tr = resolveRect(target)
+    local rx, ry = pointOffset(tr, p.relPoint or p.point or "CENTER")
+    local ax = rx + (p.x or 0)
+    local ay = ry + (p.y or 0)
+    local pt = p.point or "CENTER"
+    local l, t
+    if pt == "TOPLEFT" then l, t = ax, ay
+    elseif pt == "TOP" then l, t = ax - w / 2, ay
+    elseif pt == "TOPRIGHT" then l, t = ax - w, ay
+    elseif pt == "LEFT" then l, t = ax, ay + h / 2
+    elseif pt == "CENTER" then l, t = ax - w / 2, ay + h / 2
+    elseif pt == "RIGHT" then l, t = ax - w, ay + h / 2
+    elseif pt == "BOTTOMLEFT" then l, t = ax, ay + h
+    elseif pt == "BOTTOM" then l, t = ax - w / 2, ay + h
+    elseif pt == "BOTTOMRIGHT" then l, t = ax - w, ay + h
+    else l, t = ax - w / 2, ay + h / 2 end
+    return { l = l, t = t, w = w, h = h }
+  end
+
+  local function newMockRegion(parent, kind)
+    local r = {
+      _parent = parent,
+      _kind = kind,
+      _shown = true,
+      _text = "",
+      _w = 0,
+      _h = 0,
+      _points = {},
+      _fontSize = 12,
+    }
+    function r:GetParent() return self._parent end
+    function r:SetAllPoints(target) self._allPointsTarget = target or self._parent; self._points = {} end
+    function r:ClearAllPoints() self._points = {}; self._allPointsTarget = nil end
+    function r:SetPoint(pt, a, b, c, d)
+      local relTo, relPt, x, y
+      if type(a) == "table" then
+        relTo, relPt, x, y = a, b or pt, c or 0, d or 0
+      else
+        relTo, relPt, x, y = self._parent, pt, a or 0, b or 0
+      end
+      self._points[#self._points + 1] = { point = pt, relTo = relTo, relPoint = relPt, x = x, y = y }
+    end
+    function r:SetSize(w, h) self._w = w; self._h = h end
+    function r:SetWidth(w) self._w = w end
+    function r:SetHeight(h) self._h = h end
+    function r:GetWidth() return self._w end
+    function r:GetHeight() return self._h end
+    function r:Show() self._shown = true end
+    function r:Hide() self._shown = false end
+    function r:IsShown() return self._shown == true end
+    function r:SetText(t) self._text = tostring(t or "") end
+    function r:GetText() return self._text end
+    function r:SetFont(path, sz, flags) self._fontPath = path; self._fontSize = sz; self._fontFlags = flags end
+    function r:GetFont() return self._fontPath or "Fonts\\FRIZQT__.TTF", self._fontSize, self._fontFlags end
+    function r:SetTextColor(cr, cg, cb, ca) self._color = { cr, cg, cb, ca } end
+    function r:SetShadowOffset() end
+    function r:SetShadowColor() end
+    function r:SetJustifyH() end
+    function r:SetJustifyV() end
+    function r:SetWordWrap() end
+    function r:SetNonSpaceWrap() end
+    function r:SetMaxLines() end
+    function r:GetStringWidth() return #self._text * 6 end
+    function r:GetStringHeight() return self._fontSize + 4 end
+    function r:SetTexture(tex) self._tex = tex end
+    function r:SetAtlas(a) self._atlas = a; return true end
+    function r:GetAtlas() return self._atlas end
+    function r:SetTexCoord(a, b, c, d) self._texCoord = { a, b, c, d } end
+    function r:SetColorTexture(cr, cg, cb, ca) self._colorTex = { cr, cg, cb, ca } end
+    function r:SetVertexColor(cr, cg, cb, ca) self._vertexColor = { cr, cg, cb, ca } end
+    function r:SetGradient() end
+    function r:SetRotation() end
+    return r
+  end
+
+  local function newMockFrame(frameType, name, parent)
+    local pLevel = (parent and parent._level) or 0
+    local f = newMockRegion(parent or mockUIParent, frameType or "Frame")
+    f._name = name
+    f._level = pLevel + 1
+    f._scripts = {}
+    f._focused = false
+    f._minVal = 0
+    f._maxVal = 1
+    f._val = 0
+    if name then _G[name] = f end
+    function f:GetName() return self._name end
+    function f:GetFrameLevel() return self._level end
+    function f:SetFrameLevel(l) self._level = l end
+    function f:SetFrameStrata(s) self._strata = s end
+    function f:GetFrameStrata() return self._strata or "MEDIUM" end
+    function f:SetMovable() end
+    function f:SetClampedToScreen() end
+    function f:EnableMouse() end
+    function f:EnableMouseWheel() end
+    function f:RegisterForDrag() end
+    function f:RegisterEvent(ev) self._events = self._events or {}; self._events[ev] = true end
+    function f:SetBackdrop(bd) self._backdrop = bd end
+    function f:SetBackdropColor(r, g, b, a) self._bgColor = { r, g, b, a } end
+    function f:SetBackdropBorderColor(r, g, b, a) self._bdColor = { r, g, b, a } end
+    function f:SetStatusBarTexture(t) self._barTex = t end
+    function f:SetStatusBarColor(r, g, b, a) self._barColor = { r, g, b, a } end
+    function f:SetMinMaxValues(lo, hi) self._minVal, self._maxVal = lo, hi end
+    function f:SetValue(v)
+      self._val = v
+      if self._scripts.OnValueChanged then self._scripts.OnValueChanged(self, v, true) end
+    end
+    function f:GetValue() return self._val end
+    function f:SetValueStep() end
+    function f:SetObeyStepOnDrag() end
+    function f:SetOrientation() end
+    function f:SetThumbTexture() end
+    function f:SetClipsChildren() end
+    function f:SetScrollChild(c) self._scrollChild = c end
+    function f:SetVerticalScroll(v) self._vScroll = v end
+    function f:GetVerticalScroll() return self._vScroll or 0 end
+    function f:GetVerticalScrollRange() return 200 end
+    function f:SetAutoFocus() end
+    function f:SetTextInsets() end
+    function f:SetMultiLine() end
+    function f:SetMaxLetters() end
+    function f:HighlightText() end
+    function f:SetFocus()
+      self._focused = true
+      if self._scripts.OnEditFocusGained then self._scripts.OnEditFocusGained(self) end
+    end
+    function f:ClearFocus()
+      if self._focused then
+        self._focused = false
+        if self._scripts.OnEditFocusLost then self._scripts.OnEditFocusLost(self) end
+      end
+    end
+    function f:HasFocus() return self._focused == true end
+    function f:StartMoving() self._moving = true end
+    function f:StopMovingOrSizing() self._moving = false end
+    function f:SetScript(ev, fn) self._scripts[ev] = fn end
+    function f:HookScript(ev, fn)
+      local prev = self._scripts[ev]
+      self._scripts[ev] = function(...)
+        if prev then prev(...) end
+        fn(...)
+      end
+    end
+    function f:GetScript(ev) return self._scripts[ev] end
+    function f:Fire(ev, ...)
+      if self._scripts[ev] then return self._scripts[ev](self, ...) end
+    end
+    function f:Show()
+      local was = self._shown
+      self._shown = true
+      if not was and self._scripts.OnShow then self._scripts.OnShow(self) end
+    end
+    function f:Hide()
+      local was = self._shown
+      self._shown = false
+      if was and self._scripts.OnHide then self._scripts.OnHide(self) end
+    end
+    function f:CreateTexture() return newMockRegion(self, "Texture") end
+    function f:CreateFontString() return newMockRegion(self, "FontString") end
+    function f:GetLeft() return resolveRect(self).l end
+    function f:GetTop() return resolveRect(self).t end
+    function f:GetCenter()
+      local r = resolveRect(self)
+      return r.l + r.w / 2, r.t - r.h / 2
+    end
+    function f:GetPoint(i)
+      local p = self._points[i or 1]
+      if not p then return nil end
+      return p.point, p.relTo, p.relPoint, p.x, p.y
+    end
+    return f
+  end
+
+  mockUIParent = newMockFrame("Frame", "UIParent", nil)
+  mockUIParent._w = SCREEN_W
+  mockUIParent._h = SCREEN_H
+  mockUIParent._level = 0
+  _G.UIParent = mockUIParent
+  _G.CreateFrame = function(ft, name, parent)
+    return newMockFrame(ft, name, parent)
+  end
+  _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+  _G.UISpecialFrames = {}
+  _G.SlashCmdList = {}
+  _G.GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() end, Hide = function() end }
+  _G.C_Timer = { After = function(_, fn) fn() end }
+  _G.InCombatLockdown = function() return false end
+  _G.IsInRaid = function() return true end
+  _G.IsInGroup = function() return true end
+  _G.GetNumGroupMembers = function() return 1 end
+  _G.GetNormalizedRealmName = function() return "Area52" end
+  _G.UnitName = function() return "Tester", "Area52" end
+  _G.UnitClass = function() return "Paladin", "PALADIN" end
+  _G.GetRaidRosterInfo = function() return "Tester", 2, 1, 80, "Paladin", "PALADIN", nil, true end
+  _G.RoomForty = nil
+  _G.RoomFortyDB = nil
+  _G.RoomForty_Data = nil
+
+  loadAddonFile("assets/addon/RoomForty/Init.lua")
+  loadAddonFile("assets/addon/RoomForty/Profile.lua")
+  loadAddonFile("assets/addon/RoomForty/Theme.lua")
+  loadAddonFile("assets/addon/RoomForty/Widgets.lua")
+  loadAddonFile("assets/addon/RoomForty/Comms.lua")
+  loadAddonFile("assets/addon/RoomForty/Audio.lua")
+  loadAddonFile("assets/addon/RoomForty/EncounterBus.lua")
+  loadAddonFile("assets/addon/RoomForty/Mover.lua")
+  loadAddonFile("assets/addon/RoomForty/Preview.lua")
+  loadAddonFile("assets/addon/RoomForty/ReadyCheck.lua")
+  loadAddonFile("assets/addon/RoomForty/Settings.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TagMatcher.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/NoteParser.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/PlanMerge.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
+
+  local MRF = _G.RoomForty
+  local MRem = MRF.GetModule("Reminders")
+  MRF.Profile.Init()
+
+  test("Mocked IsWoW C2/C13: Track addon Enter works & CreateWindowShell hides before hooking OnHide", function()
+    -- C13: onClose must NOT fire during CreateWindowShell construction
+    local closedCount = 0
+    local win = MRF.Widgets.CreateWindowShell({
+      name = "TestC13Shell",
+      onClose = function() closedCount = closedCount + 1 end,
+    })
+    assertEqual(closedCount, 0, "CreateWindowShell must not fire onClose on creation")
+    win:Show()
+    win:Hide()
+    assertEqual(closedCount, 1)
+
+    -- C2: pressing Enter in Version Matrix trackBox adds addon, clears text, clears focus without nil-global error
+    MRF.ReadyCheck.RunVersionCheck()
+    local vf = _G.RoomFortyVerFrame
+    assertTrue(vf ~= nil and vf.trackBox ~= nil)
+    vf.trackBox:SetFocus()
+    vf.trackBox:SetText("Details")
+    vf.trackBox:Fire("OnEnterPressed")
+    assertEqual(vf.trackBox:GetText(), "")
+    assertFalse(vf.trackBox:HasFocus())
+    local found = false
+    local tracked = MRF.ReadyCheck.GetTrackedAddons()
+    for i = 1, #tracked do
+      if tracked[i] == "Details" then found = true end
+    end
+    assertTrue(found, "Details should be added on Enter")
+  end)
+
+  test("Mocked IsWoW C3/C13/C18: Preview vs live HUD positions match pixel-for-pixel & respect core.snapSize", function()
+    MRF.Profile.SetOverride("core.snapGrid", true)
+    MRF.Profile.SetOverride("core.snapSize", 12)
+
+    MRF.Preview.Enter()
+    -- C13: first gear click opens and retains openGearId; second click toggles closed
+    local barsPreview = MRF.Preview.GetAnchorFrame("bars")
+    barsPreview.gearBtn:Fire("OnClick")
+    assertEqual(MRF.Preview.GetOpenGearId(), "bars")
+    barsPreview.gearBtn:Fire("OnClick")
+    assertEqual(MRF.Preview.GetOpenGearId(), nil)
+
+    -- C18: drag Bars anchor in Preview to (left=413, top=805) -> relative to (960, 540) = (-547, +265)
+    -- Snapped to core.snapSize=12 -> (-552, +264)
+    barsPreview:ClearAllPoints()
+    barsPreview._dragL = 413
+    barsPreview._dragT = 805
+    barsPreview.handle:Fire("OnDragStop")
+    local savedBars = MRF.Profile.GetAnchor("remindersBars")
+    assertEqual(savedBars.point, "TOPLEFT")
+    assertEqual(savedBars.x, -552)
+    assertEqual(savedBars.y, 264)
+
+    -- Record Preview sample #1 rect for all 5 groups
+    local previewRects = {}
+    local groupIds = { "bars", "icons", "text", "circles", "note" }
+    for _, gid in ipairs(groupIds) do
+      local af = MRF.Preview.GetAnchorFrame(gid)
+      local target = (gid == "note") and af.notePanel or af.samples[1]
+      previewRects[gid] = { l = target:GetLeft(), t = target:GetTop() }
+    end
+
+    MRF.Preview.Exit(false)
+
+    -- Render live HUD reminders & note and assert exact 0px parity
+    local sampleVis = {
+      { entry = { id = "b1", text = "Bar 1", displayType = "bar" }, remaining = 5, progress = 0.5, urgent = false },
+      { entry = { id = "i1", text = "Icon 1", displayType = "icon" }, remaining = 5, progress = 0.5, urgent = false },
+      { entry = { id = "t1", text = "Text 1", displayType = "text" }, remaining = 5, progress = 0.5, urgent = false },
+      { entry = { id = "c1", text = "Circle 1", displayType = "circle" }, remaining = 5, progress = 0.5, urgent = false },
+    }
+    MRem.Display.RenderReminders(sampleVis)
+    local pool = MRem.Display.GetItemPool()
+    assertEqual(pool[1]:GetLeft(), previewRects.bars.l, "Bars live left must match Preview")
+    assertEqual(pool[1]:GetTop(), previewRects.bars.t, "Bars live top must match Preview")
+    assertEqual(pool[2]:GetLeft(), previewRects.icons.l, "Icons live left must match Preview")
+    assertEqual(pool[2]:GetTop(), previewRects.icons.t, "Icons live top must match Preview")
+    assertEqual(pool[3]:GetLeft(), previewRects.text.l, "Big Text live left must match Preview")
+    assertEqual(pool[3]:GetTop(), previewRects.text.t, "Big Text live top must match Preview")
+    assertEqual(pool[4]:GetLeft(), previewRects.circles.l, "Circles live left must match Preview")
+    assertEqual(pool[4]:GetTop(), previewRects.circles.t, "Circles live top must match Preview")
+
+    -- Note parity + collapse keeps top edge fixed (0px jump)
+    MRem.Display.RenderNote({ plan = { encounterId = 1 }, staticLines = { "Line 1" }, reminders = {}, allLines = {} }, 0)
+    local noteFrame = MRem.Display.GetNoteAnchor()
+    assertEqual(noteFrame:GetLeft(), previewRects.note.l, "Raid Note live left must match Preview")
+    assertEqual(noteFrame:GetTop(), previewRects.note.t, "Raid Note live top must match Preview")
+    local topBeforeCollapse = noteFrame:GetTop()
+    MRem.Display.RenderNote({ plan = nil, staticLines = {}, reminders = {}, allLines = {} }, 0)
+    assertEqual(noteFrame:GetHeight(), 26)
+    assertEqual(noteFrame:GetTop(), topBeforeCollapse, "Collapsing Raid Note must not shift its top edge")
+  end)
+
+  test("Mocked IsWoW C4/C5/C7/C16: Display overlay frame level, styleKey updates, empty note states & Big Text width", function()
+    local vis = {
+      { entry = { id = "b1", text = "Bar 1", displayType = "bar" }, remaining = 5, progress = 0.5, urgent = false },
+      { entry = { id = "b2", text = "Bar 2", displayType = "bar" }, remaining = 4, progress = 0.4, urgent = false },
+      { entry = { id = "i1", text = "Icon 1", displayType = "icon" }, remaining = 5, progress = 0.5, urgent = false },
+      { entry = { id = "t1", text = "Callout", displayType = "text" }, remaining = 5, progress = 0.5, urgent = false },
+    }
+    MRem.Display.RenderReminders(vis)
+    local pool = MRem.Display.GetItemPool()
+
+    -- C4: timer, label, ringTex live on w.overlay above iconFrame & bar
+    local iconW = pool[3]
+    assertEqual(iconW.timer:GetParent(), iconW.overlay)
+    assertEqual(iconW.label:GetParent(), iconW.overlay)
+    assertEqual(iconW.ringTex:GetParent(), iconW.overlay)
+    assertTrue(iconW.overlay:GetFrameLevel() > iconW.iconFrame:GetFrameLevel())
+    assertTrue(iconW.overlay:GetFrameLevel() > iconW.bar:GetFrameLevel())
+
+    -- C5: spacing 6 -> 16 moves bar #2; iconTimerSize 18 -> 28 updates timer font
+    local bar2TopBefore = pool[2]:GetTop()
+    MRF.Profile.SetOverride("reminders.barSpacing", 16)
+    MRF.Profile.SetOverride("reminders.iconTimerSize", 28)
+    MRem.Display.RenderReminders(vis)
+    assertEqual(pool[2]:GetTop(), bar2TopBefore - 10, "barSpacing 6->16 must shift bar 2 down 10px")
+    local _, timerSz = iconW.timer:GetFont()
+    assertEqual(timerSz, 28, "iconTimerSize 18->28 must restyle pooled icon timer")
+
+    -- C16: widening barWidth to 420 must not shift or widen Big Text
+    local textW = pool[4]
+    local textLeftBefore, textWidthBefore = textW:GetLeft(), textW:GetWidth()
+    MRF.Profile.SetOverride("reminders.barWidth", 420)
+    MRem.Display.RenderReminders(vis)
+    assertEqual(textW:GetWidth(), textWidthBefore)
+    assertEqual(textW:GetLeft(), textLeftBefore)
+
+    -- C7: empty Raid Note header distinguishes missing plan / personal / text / all done
+    local noteFrame = MRem.Display.GetNoteAnchor()
+    MRF.Profile.SetOverride("note.viewMode", "personal")
+    MRem.Display.RenderNote({ plan = nil, staticLines = {}, reminders = {}, allLines = {} }, 0)
+    assertTrue(string.find(noteFrame.header:GetText(), "No plan loaded", 1, true) ~= nil)
+    MRem.Display.RenderNote({ plan = { encounterId = 1 }, staticLines = {}, reminders = {}, allLines = {} }, 0)
+    assertTrue(string.find(noteFrame.header:GetText(), "No assignments for you", 1, true) ~= nil)
+    MRF.Profile.SetOverride("note.viewMode", "text")
+    MRem.Display.RenderNote({ plan = { encounterId = 1 }, staticLines = {}, reminders = {}, allLines = {} }, 0)
+    assertTrue(string.find(noteFrame.header:GetText(), "No text note", 1, true) ~= nil)
+    MRF.Profile.SetOverride("note.viewMode", "personal")
+    MRem.Engine.RemainingFor = function() return -5.0 end
+    MRem.Display.RenderNote({ plan = { encounterId = 1 }, active = true, staticLines = {}, reminders = { { t = 10, text = "Done" } }, allLines = {} }, 0)
+    assertTrue(string.find(noteFrame.header:GetText(), "All done", 1, true) ~= nil)
+  end)
+
+  test("Mocked IsWoW C8/C10/C15/C17/C19: Slider revert, Reset confirm, Delete btn, Mover Esc/Enter & locked hover", function()
+    -- C8: clearing slider input reverts instead of clamping to minVal
+    local savedVal = 320
+    local sl = MRF.Widgets.CreateSliderWithInput(mockUIParent, {
+      min = 160, max = 420, step = 4, value = 320,
+      onChange = function(v) savedVal = v end,
+    })
+    sl.editBox:SetFocus()
+    sl.editBox:SetText("")
+    sl.editBox:ClearFocus()
+    assertEqual(savedVal, 320, "clearing slider input must not clamp to minVal")
+    assertEqual(sl.editBox:GetText(), "320")
+
+    -- C17: Mover X box clears focus on Enter and cancels on Esc without committing
+    MRF.Mover.Unlock()
+    local insp = _G.RoomFortyMoverInspector
+    local beforeAnchor = MRF.Profile.GetAnchor("remindersBars")
+    insp.xBox:SetFocus()
+    insp.xBox:SetText("999")
+    insp.xBox:Fire("OnEscapePressed")
+    assertFalse(insp.xBox:HasFocus())
+    assertEqual(MRF.Profile.GetAnchor("remindersBars").x, beforeAnchor.x, "Esc must not commit typed X")
+
+    insp.xBox:SetFocus()
+    insp.xBox:SetText("-100")
+    insp.xBox:Fire("OnEnterPressed")
+    assertFalse(insp.xBox:HasFocus(), "Enter must clear focus from Mover X input")
+    assertEqual(MRF.Profile.GetAnchor("remindersBars").x, -100)
+    MRF.Mover.Lock()
+
+    -- C10 & C15: Settings Reset Overrides needs two clicks; Delete Profile button exists & works
+    MRF.Profile.SetOverride("reminders.lookahead", 15)
+    MRF.Settings.Open()
+    local sf = _G.RoomFortySettingsFrame
+    local pc = sf.contextCards.profCard
+    local timerAfter = _G.C_Timer.After
+    _G.C_Timer.After = function() end -- keep confirmation armed for test
+    pc.resetAllBtn:Fire("OnClick")
+    assertEqual(MRF.Profile.Get("reminders.lookahead"), 15, "first click must only arm Reset Overrides")
+    pc.resetAllBtn:Fire("OnClick")
+    assertEqual(MRF.Profile.Get("reminders.lookahead"), 8, "second click must reset overrides")
+    assertTrue(pc.deleteBtn ~= nil)
+    _G.C_Timer.After = timerAfter
+
+    -- C19: locked row keeps bgDisabled backdrop after hover OnEnter/OnLeave
+    MRF.Settings.Open("Timers", "Module Status")
+    local pal = MRF.Theme.GetPalette()
+    local lockedRow = sf.rowPool and sf.rowPool[1]
+    assertTrue(lockedRow ~= nil and lockedRow._isLocked == true, "Timers row 1 should be locked")
+    lockedRow:Fire("OnEnter")
+    assertEqual(lockedRow._bgColor[1], pal.bgDisabled[1], "locked row hover must keep bgDisabled")
+    lockedRow:Fire("OnLeave")
+    assertEqual(lockedRow._bgColor[1], pal.bgDisabled[1], "locked row leave must keep bgDisabled")
+  end)
+
+  -- Restore pure-Lua globals cleanly
+  _G.CreateFrame = nil
+  _G.UIParent = nil
+  _G.UISpecialFrames = nil
+  _G.SlashCmdList = nil
+  _G.GameTooltip = nil
+  _G.C_Timer = nil
+  _G.InCombatLockdown = nil
+  _G.IsInRaid = nil
+  _G.IsInGroup = nil
+  _G.GetNumGroupMembers = nil
+  _G.GetNormalizedRealmName = nil
+  _G.UnitName = nil
+  _G.UnitClass = nil
+  _G.GetRaidRosterInfo = nil
+  _G.RoomForty = savedRF
+  _G.RoomFortyDB = savedDB
+  _G.RoomForty_Data = savedData
+end
+
+runMockedWoWTests()
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

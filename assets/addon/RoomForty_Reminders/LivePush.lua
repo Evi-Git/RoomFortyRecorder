@@ -85,7 +85,7 @@ function LivePush.ClearLivePush(bossKey)
     RF.Print(string.format("Cleared %d live-push override(s) for %s.", cleared, bossKey))
   else
     lastPushedRev = {}
-    RF.Print(string.format("Cleared %d live-push override(s). Restored Data.lua plans.", cleared))
+    RF.Print(string.format("Cleared %d live-push override(s). Restored synced guild plans.", cleared))
   end
   if Reminders.Engine then
     local rt = Reminders.Engine.GetRuntime()

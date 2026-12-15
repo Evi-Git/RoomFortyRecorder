@@ -512,6 +512,9 @@ function Widgets.CreateWindowShell(opts)
   body:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
   f.body = body
 
+  -- C13: Hide before hooking OnHide so initial construction never triggers PopDialog/onClose.
+  f:Hide()
+
   if opts.escapeClose ~= false then
     f:HookScript("OnShow", function(self)
       Widgets.PushDialog(self, frameName)
@@ -528,7 +531,6 @@ function Widgets.CreateWindowShell(opts)
     end)
   end
 
-  f:Hide()
   return f
 end
 
@@ -823,15 +825,26 @@ function Widgets.CreateSliderWithInput(parent, opts)
     self:SetBackdropBorderColor(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1.0)
     self:HighlightText()
   end)
+  local function commitEditText(self)
+    local parsed = tonumber(RF.Trim(self:GetText() or ""))
+    if parsed == nil then
+      self:SetText(Widgets.FormatNumber(state.value, state.step))
+      return
+    end
+    applyValue(parsed, false)
+  end
+
   edit:SetScript("OnEditFocusLost", function(self)
     local pal = RF.Theme.GetPalette()
     self:SetBackdropBorderColor(pal.borderHairline[1], pal.borderHairline[2], pal.borderHairline[3], pal.borderHairline[4])
     if state.enabled then
-      applyValue(self:GetText(), false)
+      commitEditText(self)
     end
   end)
   edit:SetScript("OnEnterPressed", function(self)
-    applyValue(self:GetText(), false)
+    if state.enabled then
+      commitEditText(self)
+    end
     self:ClearFocus()
   end)
   edit:SetScript("OnEscapePressed", function(self)
@@ -1289,11 +1302,14 @@ function Widgets.CreateEditBox(parent, opts)
     self:SetBackdropBorderColor(pal.borderHairline[1], pal.borderHairline[2], pal.borderHairline[3], pal.borderHairline[4])
   end)
   box:SetScript("OnEscapePressed", function(self)
+    if type(opts.onEscape) == "function" then
+      opts.onEscape(self)
+    end
     self:ClearFocus()
   end)
   box:SetScript("OnEnterPressed", function(self)
     if type(opts.onEnter) == "function" then
-      opts.onEnter(self:GetText() or "")
+      opts.onEnter(self:GetText() or "", self)
     else
       self:ClearFocus()
     end

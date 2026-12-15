@@ -81,37 +81,48 @@ local function resolveReminderIcon(rem)
   return "Interface\\Icons\\INV_Misc_Note_01"
 end
 
+local TEXT_ANCHOR_WIDTH = 320
+
 local function ensureAnchors()
   if not RF.IsWoW then
     return
   end
 
   local defs = {
-    { key = "remindersBars", name = "RoomFortyRemindersBarsAnchor", label = "Reminders — Bars", w = 268, h = 28, x = -280, y = 40 },
-    { key = "remindersIcons", name = "RoomFortyRemindersIconsAnchor", label = "Reminders — Icons", w = 120, h = 48, x = -280, y = 170 },
-    { key = "remindersText", name = "RoomFortyRemindersTextAnchor", label = "Reminders — Big Text", w = 260, h = 30, x = 0, y = 210 },
-    { key = "remindersCircles", name = "RoomFortyRemindersCirclesAnchor", label = "Reminders — Circles", w = 130, h = 56, x = 280, y = 150 },
+    { key = "remindersBars", name = "RoomFortyRemindersBarsAnchor", label = "Reminders — Bars", w = 268, h = 28, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = -414, y = 54 },
+    { key = "remindersIcons", name = "RoomFortyRemindersIconsAnchor", label = "Reminders — Icons", w = 180, h = 48, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = -370, y = 194 },
+    { key = "remindersText", name = "RoomFortyRemindersTextAnchor", label = "Reminders — Big Text", w = TEXT_ANCHOR_WIDTH, h = 30, savePoint = "TOP", point = "TOP", relPoint = "CENTER", x = 0, y = 225 },
+    { key = "remindersCircles", name = "RoomFortyRemindersCirclesAnchor", label = "Reminders — Circles", w = 180, h = 56, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = 190, y = 178 },
   }
 
   for i = 1, #defs do
     local d = defs[i]
+    local rect = RF.Mover and RF.Mover.GetHudAnchorRect and RF.Mover.GetHudAnchorRect(d.key)
+    local w = (rect and rect.width) or d.w
+    local h = (rect and rect.height) or d.h
+    local sp = (rect and rect.savePoint) or d.savePoint
+    local defPt = (rect and rect.default) or d
     if not groupAnchors[d.key] then
       local anchor = CreateFrame("Frame", d.name, UIParent)
-      anchor:SetSize(d.w, d.h)
+      anchor:SetSize(w, h)
       anchor:SetFrameStrata("MEDIUM")
       groupAnchors[d.key] = anchor
       if RF.Mover then
         RF.Mover.RegisterAnchor(d.key, anchor, {
           label = d.label,
-          point = "CENTER",
-          x = d.x,
-          y = d.y,
+          savePoint = sp,
+          point = defPt.point,
+          relPoint = defPt.relPoint,
+          x = defPt.x,
+          y = defPt.y,
         })
       end
     end
   end
 
   if not noteAnchor then
+    local noteRect = RF.Mover and RF.Mover.GetHudAnchorRect and RF.Mover.GetHudAnchorRect("raidNote")
+    local noteDef = (noteRect and noteRect.default) or { point = "TOPLEFT", relPoint = "LEFT", x = 24, y = 245 }
     noteAnchor = CreateFrame("Frame", "RoomFortyRaidNoteFrame", UIParent, "BackdropTemplate")
     noteAnchor:SetSize(getSetting("note.width", 276), getSetting("note.height", 210))
     noteAnchor:SetFrameStrata("LOW")
@@ -137,13 +148,28 @@ local function ensureAnchors()
     if RF.Mover then
       RF.Mover.RegisterAnchor("raidNote", noteAnchor, {
         label = "On-Screen Raid Note",
-        point = "LEFT",
-        relPoint = "LEFT",
-        x = 24,
-        y = 140,
+        savePoint = (noteRect and noteRect.savePoint) or "TOPLEFT",
+        point = noteDef.point,
+        relPoint = noteDef.relPoint,
+        x = noteDef.x,
+        y = noteDef.y,
       })
     end
   end
+end
+
+function Display.GetGroupAnchor(key)
+  ensureAnchors()
+  return groupAnchors[key]
+end
+
+function Display.GetNoteAnchor()
+  ensureAnchors()
+  return noteAnchor
+end
+
+function Display.GetItemPool()
+  return itemPool
 end
 
 local function acquireItem(idx)
@@ -162,24 +188,42 @@ local function acquireItem(idx)
   w.iconTex:SetPoint("TOPLEFT", 1, -1)
   w.iconTex:SetPoint("BOTTOMRIGHT", -1, 1)
 
-  w.ringTex = w:CreateTexture(nil, "OVERLAY")
-  w.ringTex:SetAllPoints(w)
+  -- C4: Dedicated overlay child frame above both iconFrame and bar so countdown
+  -- timers, labels, and circle rings always render on top of opaque icons & bar fills.
+  w.overlay = CreateFrame("Frame", nil, w)
+  w.overlay:SetAllPoints(w)
+  if type(w.overlay.SetFrameLevel) == "function" then
+    local baseLvl = math.max(
+      (type(w.bar.GetFrameLevel) == "function" and w.bar:GetFrameLevel()) or 1,
+      (type(w.iconFrame.GetFrameLevel) == "function" and w.iconFrame:GetFrameLevel()) or 1
+    )
+    w.overlay:SetFrameLevel(baseLvl + 2)
+  end
+
+  w.ringTex = w.overlay:CreateTexture(nil, "ARTWORK")
+  w.ringTex:SetAllPoints(w.overlay)
   w.ringTex:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
   w.ringTex:Hide()
 
-  w.label = w:CreateFontString(nil, "OVERLAY")
-  w.timer = w:CreateFontString(nil, "OVERLAY")
+  w.label = w.overlay:CreateFontString(nil, "OVERLAY")
+  w.timer = w.overlay:CreateFontString(nil, "OVERLAY")
 
   itemPool[idx] = w
   return w
 end
 
-local function positionItem(widget, anchorFrame, groupIdx, width, height, growth, gap, extraVertical)
+local function positionItem(widget, anchorFrame, groupIdx, width, height, growth, gap, extraVertical, centerH)
   local step = groupIdx - 1
   local g = gap or 6
   local vStep = height + g + (extraVertical or 0)
   widget:ClearAllPoints()
-  if growth == "UP" then
+  if centerH then
+    if growth == "UP" then
+      widget:SetPoint("BOTTOM", anchorFrame, "BOTTOM", 0, step * vStep)
+    else
+      widget:SetPoint("TOP", anchorFrame, "TOP", 0, -step * vStep)
+    end
+  elseif growth == "UP" then
     widget:SetPoint("BOTTOMLEFT", anchorFrame, "BOTTOMLEFT", 0, step * vStep)
   elseif growth == "LEFT" then
     widget:SetPoint("TOPRIGHT", anchorFrame, "TOPRIGHT", -step * (width + g), 0)
@@ -242,6 +286,7 @@ function Display.RenderReminders(visibleList)
 
   local decThresh = tonumber(getSetting("reminders.decimalsThreshold", 3)) or 3
   local urgentGlow = getSetting("reminders.iconGlow", true) == true
+  local iconBorder = getSetting("core.iconBorder", true) == true
   local fontKey = tostring(getSetting("core.font", "")) .. ":" .. tostring(getSetting("core.fontOutline", ""))
   local pal = RF.Theme.GetPalette()
   local barTex = RF.Theme.GetBarTexture()
@@ -292,9 +337,13 @@ function Display.RenderReminders(visibleList)
         gIdx = idxBar
       end
 
+      -- C5: Include all spacing, icon/circle font sizes, and core.iconBorder in styleKey.
       local styleKey = effMode .. "|" .. tostring(gIdx) .. "|" .. tostring(barW) .. "|" .. tostring(barH)
-        .. "|" .. tostring(iconSz) .. "|" .. tostring(circleSz) .. "|" .. tostring(barFontSize)
-        .. "|" .. tostring(textFontSize) .. "|" .. tostring(barTwoLine) .. "|" .. fontKey
+        .. "|" .. tostring(barSpacing) .. "|" .. tostring(iconSz) .. "|" .. tostring(iconSpacing)
+        .. "|" .. tostring(iconFontSize) .. "|" .. tostring(iconTimerSize) .. "|" .. tostring(circleSz)
+        .. "|" .. tostring(circleSpacing) .. "|" .. tostring(circleFontSize) .. "|" .. tostring(barFontSize)
+        .. "|" .. tostring(textFontSize) .. "|" .. tostring(textSpacing) .. "|" .. tostring(barTwoLine)
+        .. "|" .. tostring(iconBorder) .. "|" .. fontKey
         .. "|" .. tostring(barTex) .. "|" .. borderKey .. "|" .. (isUrgent and "U" or "N")
         .. "|" .. barGrowth .. "|" .. iconGrowth .. "|" .. textGrowth .. "|" .. circleGrowth
 
@@ -303,7 +352,7 @@ function Display.RenderReminders(visibleList)
         w.ringTex:Hide()
         if effMode == "icon" then
           w:SetSize(iconSz, iconSz)
-          positionItem(w, anchorFrame, gIdx, iconSz, iconSz, iconGrowth, iconSpacing, 16)
+          positionItem(w, anchorFrame, gIdx, iconSz, iconSz, iconGrowth, iconSpacing, 16, false)
           RF.Theme.ApplyBackdrop(w, "bgShell", borderKey)
           w.bar:Hide()
           w.iconFrame:ClearAllPoints()
@@ -313,18 +362,18 @@ function Display.RenderReminders(visibleList)
           w.iconFrame:Show()
 
           w.timer:ClearAllPoints()
-          w.timer:SetPoint("CENTER", w, "CENTER", 0, 0)
+          w.timer:SetPoint("CENTER", w.overlay, "CENTER", 0, 0)
           RF.Theme.StyleFontString(w.timer, iconTimerSize, isUrgent and "statusAmber" or "textPrimary", "hud")
 
           w.label:ClearAllPoints()
-          w.label:SetPoint("TOP", w, "BOTTOM", 0, -2)
+          w.label:SetPoint("TOP", w.overlay, "BOTTOM", 0, -2)
           w.label:SetWidth(math.max(iconSz + 40, 96))
           w.label:SetJustifyH("CENTER")
           w.label:SetWordWrap(false)
           RF.Theme.StyleFontString(w.label, iconFontSize, "textPrimary", "hud")
         elseif effMode == "circle" then
           w:SetSize(circleSz, circleSz)
-          positionItem(w, anchorFrame, gIdx, circleSz, circleSz, circleGrowth, circleSpacing, 18)
+          positionItem(w, anchorFrame, gIdx, circleSz, circleSz, circleGrowth, circleSpacing, 18, false)
           RF.Theme.ApplyBackdrop(w, "bgShell", isUrgent and "statusAmber" or "accentCyan")
           w.bar:Hide()
           w.iconFrame:ClearAllPoints()
@@ -338,25 +387,27 @@ function Display.RenderReminders(visibleList)
           w.ringTex:Show()
 
           w.timer:ClearAllPoints()
-          w.timer:SetPoint("CENTER", w, "CENTER", 0, 0)
+          w.timer:SetPoint("CENTER", w.overlay, "CENTER", 0, 0)
           RF.Theme.StyleFontString(w.timer, math.max(13, math.floor(circleSz * 0.30)), isUrgent and "statusAmber" or "textPrimary", "hud")
 
           w.label:ClearAllPoints()
-          w.label:SetPoint("TOP", w, "BOTTOM", 0, -3)
+          w.label:SetPoint("TOP", w.overlay, "BOTTOM", 0, -3)
           w.label:SetWidth(math.max(circleSz + 44, 104))
           w.label:SetJustifyH("CENTER")
           w.label:SetWordWrap(false)
           RF.Theme.StyleFontString(w.label, circleFontSize, "textPrimary", "hud")
         elseif effMode == "text" then
+          -- C16: Keep Big Text centered with fixed width independent of barW.
           local lineH = textFontSize + 6
-          w:SetSize(math.max(260, barW), lineH)
-          positionItem(w, anchorFrame, gIdx, math.max(260, barW), lineH, textGrowth, textSpacing, 0)
+          w:SetSize(TEXT_ANCHOR_WIDTH, lineH)
+          positionItem(w, anchorFrame, gIdx, TEXT_ANCHOR_WIDTH, lineH, textGrowth, textSpacing, 0, true)
           w:SetBackdrop(nil)
           w.bar:Hide()
           w.iconFrame:Hide()
 
           w.label:ClearAllPoints()
-          w.label:SetPoint("CENTER", w, "CENTER", 0, 0)
+          w.label:SetPoint("CENTER", w.overlay, "CENTER", 0, 0)
+          w.label:SetWidth(TEXT_ANCHOR_WIDTH)
           w.label:SetJustifyH("CENTER")
           w.label:SetWordWrap(false)
           RF.Theme.StyleFontString(w.label, textFontSize, isUrgent and "statusRed" or "textPrimary", "hud")
@@ -364,7 +415,7 @@ function Display.RenderReminders(visibleList)
           -- Default: "bar" (Q9 single-line truncation or optional 2-line growth)
           local effH = barTwoLine and math.max(barH, barFontSize * 2 + 10) or barH
           w:SetSize(barW, effH)
-          positionItem(w, anchorFrame, gIdx, barW, effH, barGrowth, barSpacing, 0)
+          positionItem(w, anchorFrame, gIdx, barW, effH, barGrowth, barSpacing, 0, false)
           RF.Theme.ApplyBackdrop(w, "barBg", borderKey)
 
           w.iconFrame:ClearAllPoints()
@@ -388,6 +439,7 @@ function Display.RenderReminders(visibleList)
           RF.Theme.StyleFontString(w.timer, barFontSize, isUrgent and "statusAmber" or "accentText", "hud")
 
           w.label:ClearAllPoints()
+          w.label:SetWidth(0)
           w.label:SetPoint("LEFT", w.bar, "LEFT", 8, 0)
           w.label:SetPoint("RIGHT", w.timer, "LEFT", -8, 0)
           w.label:SetJustifyH("LEFT")
@@ -478,9 +530,11 @@ function Display.RenderNote(runtime, elapsed)
     end
   end
 
+  local hadScheduledSource = false
   if not textOnly then
     local src = personalOnly and runtime.reminders or runtime.allLines
     if type(src) == "table" then
+      hadScheduledSource = (#src > 0)
       for i = 1, #src do
         local rem = src[i]
         local remaining = runtime.active and Reminders.Engine.RemainingFor(rem) or nil
@@ -516,14 +570,23 @@ function Display.RenderNote(runtime, elapsed)
   local sourceTag = srcLbl and (" · " .. srcLbl) or ""
   local data = RF.GetData()
 
-  -- GQ-10 §2 / Q15: Collapse to a sleek 26px single-line pill when empty
+  -- GQ-10 §2 / Q15 / C7: Collapse to a sleek 26px single-line pill when empty,
+  -- distinguishing missing plan vs empty view/completed rows.
   if #lines == 0 then
     noteAnchor:SetSize(noteW, 26)
     noteAnchor.body:Hide()
     if data and data.status == "serverUnsupported" then
       noteAnchor.header:SetText("RAID NOTE · |cfffbbf24Guild server needs an update|r")
-    else
+    elseif not runtime.plan then
       noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff64748bNo plan loaded|r")
+    elseif textOnly then
+      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff64748bNo text note|r")
+    elseif runtime.active and hidePassed and hadScheduledSource then
+      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff4ade80All done|r")
+    elseif personalOnly then
+      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff64748bNo assignments for you|r")
+    else
+      noteAnchor.header:SetText("RAID NOTE" .. sourceTag .. " · |cff64748bNo reminders in plan|r")
     end
   else
     noteAnchor:SetSize(noteW, noteH)

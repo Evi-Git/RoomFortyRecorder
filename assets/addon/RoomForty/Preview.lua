@@ -6,7 +6,7 @@
 --     the settings shell and shows 5 draggable Atmospheric Glass anchors:
 --       1. Icons         (`remindersIcons`)
 --       2. Big Text      (`remindersText`)
---       3. Bars          (`remindersBars`) — w/ BigWigs-style right role glyphs
+--       3. Bars          (`remindersBars`)
 --       4. Circles       (`remindersCircles`)
 --       5. Raid Note     (`raidNote`) — w/ live All / Personal / Text view tabs
 --   * Top Preview control bar with per-anchor show/hide toggles (TR tr-26) and
@@ -30,16 +30,20 @@ Preview.ANCHORS = {
     anchorKey = "remindersIcons",
     label = "Icons",
     toggleKey = "reminders.groupIconsEnabled",
-    width = 250,
-    default = { point = "CENTER", relPoint = "CENTER", x = -280, y = 170 },
+    width = 180,
+    height = 48,
+    savePoint = "TOPLEFT",
+    default = { point = "TOPLEFT", relPoint = "CENTER", x = -370, y = 194 },
   },
   {
     id = "text",
     anchorKey = "remindersText",
     label = "Big Text",
     toggleKey = "reminders.groupTextEnabled",
-    width = 260,
-    default = { point = "CENTER", relPoint = "CENTER", x = 0, y = 210 },
+    width = 320,
+    height = 30,
+    savePoint = "TOP",
+    default = { point = "TOP", relPoint = "CENTER", x = 0, y = 225 },
   },
   {
     id = "bars",
@@ -47,23 +51,29 @@ Preview.ANCHORS = {
     label = "Bars",
     toggleKey = "reminders.groupBarsEnabled",
     width = 268,
-    default = { point = "CENTER", relPoint = "CENTER", x = -280, y = 40 },
+    height = 28,
+    savePoint = "TOPLEFT",
+    default = { point = "TOPLEFT", relPoint = "CENTER", x = -414, y = 54 },
   },
   {
     id = "circles",
     anchorKey = "remindersCircles",
     label = "Circles",
     toggleKey = "reminders.groupCirclesEnabled",
-    width = 250,
-    default = { point = "CENTER", relPoint = "CENTER", x = 280, y = 150 },
+    width = 180,
+    height = 56,
+    savePoint = "TOPLEFT",
+    default = { point = "TOPLEFT", relPoint = "CENTER", x = 190, y = 178 },
   },
   {
     id = "note",
     anchorKey = "raidNote",
     label = "On-Screen Raid Note",
     toggleKey = "note.enabled",
-    width = 290,
-    default = { point = "LEFT", relPoint = "LEFT", x = 24, y = 140 },
+    width = 276,
+    height = 210,
+    savePoint = "TOPLEFT",
+    default = { point = "TOPLEFT", relPoint = "LEFT", x = 24, y = 245 },
   },
 }
 
@@ -78,9 +88,9 @@ local SAMPLE_TEXTS = {
 }
 
 local SAMPLE_BARS = {
-  { name = "Power Word: Barrier", icon = "Interface\\Icons\\Spell_Holy_PowerWordBarrier", glyph = "HEAL", glyphColor = "statusGreen", offset = 0.0, dur = 9.0 },
-  { name = "Soak Guillotine (Left)", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", glyph = "DEADLY", glyphColor = "statusRed", offset = 2.8, dur = 9.0 },
-  { name = "Taunt Swap", icon = "Interface\\Icons\\Spell_Nature_Reincarnation", glyph = "TANK", glyphColor = "accentCyan", offset = 5.4, dur = 9.0 },
+  { name = "Power Word: Barrier", icon = "Interface\\Icons\\Spell_Holy_PowerWordBarrier", offset = 0.0, dur = 9.0 },
+  { name = "Soak Guillotine (Left)", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", offset = 2.8, dur = 9.0 },
+  { name = "Taunt Swap", icon = "Interface\\Icons\\Spell_Nature_Reincarnation", offset = 5.4, dur = 9.0 },
 }
 
 local SAMPLE_CIRCLES = {
@@ -105,6 +115,14 @@ end
 
 function Preview.GetAnchorConfigs()
   return Preview.ANCHORS
+end
+
+function Preview.GetAnchorFrame(id)
+  return anchorFrames[id]
+end
+
+function Preview.GetOpenGearId()
+  return openGearId
 end
 
 --- Compute deterministic remaining seconds & progress [0..1] on a looping cycle.
@@ -171,13 +189,12 @@ local function buildGearRowsForAnchor(anchorDef)
     }
   elseif id == "bars" then
     return {
-      { kind = "slider", key = "reminders.barWidth", label = "Bar Width", min = 160, max = 420, step = 8 },
+      { kind = "slider", key = "reminders.barWidth", label = "Bar Width", min = 160, max = 420, step = 4 },
       { kind = "slider", key = "reminders.barHeight", label = "Bar Height", min = 18, max = 44, step = 2 },
       { kind = "slider", key = "reminders.barSpacing", label = "Bar Spacing", min = 2, max = 16, step = 2 },
       { kind = "slider", key = "reminders.fontSize", label = "Bar Font Size", min = 10, max = 22, step = 1 },
       { kind = "slider", key = "reminders.decimalsThreshold", label = "Decimals Under (s)", min = 0, max = 10, step = 1 },
       { kind = "dropdown", key = "reminders.growth", label = "Stack Direction", options = { { "DOWN", "Down" }, { "UP", "Up" } } },
-      { kind = "toggle", key = "reminders.barRoleGlyphs", label = "Role / Mechanic Badges" },
       { kind = "toggle", key = "reminders.barTwoLine", label = "Allow 2-Line Labels" },
     }
   elseif id == "circles" then
@@ -191,7 +208,7 @@ local function buildGearRowsForAnchor(anchorDef)
   else
     return {
       { kind = "dropdown", key = "note.viewMode", label = "Note View", options = { { "personal", "Personal Reminders" }, { "all", "All Reminders" }, { "text", "Text Note Only" } } },
-      { kind = "slider", key = "note.width", label = "Note Width", min = 200, max = 420, step = 8 },
+      { kind = "slider", key = "note.width", label = "Note Width", min = 200, max = 420, step = 4 },
       { kind = "slider", key = "note.fontSize", label = "Note Font Size", min = 9, max = 18, step = 1 },
       { kind = "toggle", key = "note.showOutsideRaid", label = "Show Outside of Raid" },
       { kind = "toggle", key = "note.dynamicCountdown", label = "Live Countdowns" },
@@ -347,23 +364,38 @@ local function openGearPopover(anchorDef, anchorFrame)
   local totalH = 36 + math.abs(y) + 48
   pop:SetHeight(math.max(180, totalH))
   pop:ClearAllPoints()
-  local ax = anchorFrame:GetCenter() or 0
+  local refFrame = anchorFrame.handle or anchorFrame
+  local ax = refFrame:GetCenter() or 0
   local ux = UIParent:GetCenter() or 0
   if ax > ux then
-    pop:SetPoint("TOPRIGHT", anchorFrame, "TOPLEFT", -10, 0)
+    pop:SetPoint("TOPRIGHT", refFrame, "TOPLEFT", -10, 0)
   else
-    pop:SetPoint("TOPLEFT", anchorFrame, "TOPRIGHT", 10, 0)
+    pop:SetPoint("TOPLEFT", refFrame, "TOPRIGHT", 10, 0)
   end
   pop:Show()
 end
 
 -- ---- Preview Anchor Construction & Live Sample Rendering -------------------
 
+local function getCanonicalRect(anchorDef)
+  local rect = RF.Mover and RF.Mover.GetHudAnchorRect and RF.Mover.GetHudAnchorRect(anchorDef.anchorKey)
+  if rect then
+    return rect
+  end
+  return {
+    width = anchorDef.width,
+    height = anchorDef.height,
+    savePoint = anchorDef.savePoint or "TOPLEFT",
+    default = anchorDef.default,
+  }
+end
+
 local function applyAnchorPoint(frame, anchorDef)
-  local saved = RF.Profile and RF.Profile.GetAnchor(anchorDef.anchorKey, anchorDef.default) or anchorDef.default
+  local rect = getCanonicalRect(anchorDef)
+  local saved = RF.Profile and RF.Profile.GetAnchor(anchorDef.anchorKey, rect.default) or rect.default
   frame:ClearAllPoints()
   frame:SetPoint(
-    saved.point or "CENTER",
+    saved.point or rect.savePoint or "TOPLEFT",
     UIParent,
     saved.relPoint or saved.point or "CENTER",
     saved.x or 0,
@@ -375,21 +407,36 @@ local function applyAnchorPoint(frame, anchorDef)
 end
 
 local function createPreviewAnchor(anchorDef)
-  local f = CreateFrame("Frame", "RoomFortyPreviewAnchor_" .. anchorDef.id, UIParent, "BackdropTemplate")
-  f:SetSize(anchorDef.width, 26)
+  local rect = getCanonicalRect(anchorDef)
+  -- C3: The draggable root frame IS the canonical HUD content rect (matching
+  -- Display.lua anchor frame size & corner 1:1). The 26px drag handle rides 6px
+  -- above it so saving `f` always stores the exact live HUD content corner.
+  local f = CreateFrame("Frame", "RoomFortyPreviewAnchor_" .. anchorDef.id, UIParent)
+  f:SetSize(rect.width, rect.height)
   f:SetFrameStrata("DIALOG")
   f:SetMovable(true)
-  f:EnableMouse(true)
-  f:RegisterForDrag("LeftButton")
-  RF.Theme.ApplyGlassFrame(f, "bgAccentBtn", { hairlineKey = "accentCyan", specular = true })
+  f.stage = f
+  f.samples = {}
 
-  local title = f:CreateFontString(nil, "OVERLAY")
-  title:SetPoint("LEFT", f, "LEFT", 10, 0)
+  local handle = CreateFrame("Frame", nil, f, "BackdropTemplate")
+  handle:SetSize(math.max(220, rect.width), 26)
+  if rect.savePoint == "TOP" then
+    handle:SetPoint("BOTTOM", f, "TOP", 0, 6)
+  else
+    handle:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, 6)
+  end
+  handle:EnableMouse(true)
+  handle:RegisterForDrag("LeftButton")
+  RF.Theme.ApplyGlassFrame(handle, "bgAccentBtn", { hairlineKey = "accentCyan", specular = true })
+  f.handle = handle
+
+  local title = handle:CreateFontString(nil, "OVERLAY")
+  title:SetPoint("LEFT", handle, "LEFT", 10, 0)
   RF.Theme.StyleFontString(title, 11.5, "textPrimary", "window")
   title:SetText(anchorDef.label)
   f.title = title
 
-  local gearBtn = RF.Widgets.CreateButton(f, {
+  local gearBtn = RF.Widgets.CreateButton(handle, {
     icon = GEAR_ICON,
     iconSize = 14,
     width = 24,
@@ -401,42 +448,31 @@ local function createPreviewAnchor(anchorDef)
       openGearPopover(anchorDef, f)
     end,
   })
-  gearBtn:SetPoint("RIGHT", f, "RIGHT", -4, 0)
+  gearBtn:SetPoint("RIGHT", handle, "RIGHT", -4, 0)
   f.gearBtn = gearBtn
 
-  local coordText = f:CreateFontString(nil, "OVERLAY")
+  local coordText = handle:CreateFontString(nil, "OVERLAY")
   coordText:SetPoint("RIGHT", gearBtn, "LEFT", -8, 0)
   RF.Theme.StyleFontString(coordText, 10, "accentText", "window")
   f.coordText = coordText
 
-  f:SetScript("OnDragStart", function(self)
+  handle:SetScript("OnDragStart", function()
     if type(InCombatLockdown) == "function" and InCombatLockdown() then
       return
     end
-    self:StartMoving()
+    f:StartMoving()
   end)
-  f:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local cx, cy = self:GetCenter()
-    local ux, uy = UIParent:GetCenter()
-    if cx and ux then
-      local step = (RF.Profile and RF.Profile.Get("core.snapGrid")) and 2 or 1
-      local nx = math.floor(((cx - ux) / step) + 0.5) * step
-      local ny = math.floor(((cy - uy) / step) + 0.5) * step
-      RF.Profile.SetAnchor(anchorDef.anchorKey, "CENTER", "CENTER", nx, ny)
-      if RF.Mover then
-        RF.Mover.ApplyAnchor(anchorDef.anchorKey)
-      end
-      applyAnchorPoint(self, anchorDef)
+  handle:SetScript("OnDragStop", function()
+    f:StopMovingOrSizing()
+    -- C3 & C18: Save the content rect's canonical corner using Mover.SaveFramePosition
+    -- (respects core.snapGrid and core.snapSize).
+    if RF.Mover and type(RF.Mover.SaveFramePosition) == "function" then
+      RF.Mover.SaveFramePosition(anchorDef.anchorKey, f, rect.savePoint)
     end
+    applyAnchorPoint(f, anchorDef)
   end)
 
-  -- Sample container below header
-  local stage = CreateFrame("Frame", nil, f)
-  stage:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -6)
-  stage:SetSize(anchorDef.width, 160)
-  f.stage = stage
-  f.samples = {}
+  local stage = f
 
   -- Build group-specific sample widgets once (reused every tick -> zero GC)
   if anchorDef.id == "icons" then
@@ -449,15 +485,17 @@ local function createPreviewAnchor(anchorDef)
       item.timer = item:CreateFontString(nil, "OVERLAY")
       item.timer:SetPoint("CENTER", 0, 0)
       item.label = item:CreateFontString(nil, "OVERLAY")
-      item.label:SetPoint("TOP", item, "BOTTOM", 0, -3)
+      item.label:SetPoint("TOP", item, "BOTTOM", 0, -2)
       item.label:SetText(SAMPLE_ICONS[i].name)
       f.samples[i] = item
     end
   elseif anchorDef.id == "text" then
     for i = 1, #SAMPLE_TEXTS do
-      local fs = stage:CreateFontString(nil, "OVERLAY")
-      fs:SetJustifyH("CENTER")
-      f.samples[i] = fs
+      local row = CreateFrame("Frame", nil, stage)
+      row.label = row:CreateFontString(nil, "OVERLAY")
+      row.label:SetPoint("CENTER", row, "CENTER", 0, 0)
+      row.label:SetJustifyH("CENTER")
+      f.samples[i] = row
     end
   elseif anchorDef.id == "bars" then
     for i = 1, #SAMPLE_BARS do
@@ -473,11 +511,6 @@ local function createPreviewAnchor(anchorDef)
       row.label:SetJustifyH("LEFT")
       row.timer = row.bar:CreateFontString(nil, "OVERLAY")
       row.timer:SetJustifyH("RIGHT")
-      row.glyph = CreateFrame("Frame", nil, row.bar, "BackdropTemplate")
-      row.glyph:SetHeight(16)
-      row.glyphText = row.glyph:CreateFontString(nil, "OVERLAY")
-      row.glyphText:SetPoint("CENTER", 0, 0)
-      row.glyphText:SetText(SAMPLE_BARS[i].glyph)
       f.samples[i] = row
     end
   elseif anchorDef.id == "circles" then
@@ -493,7 +526,7 @@ local function createPreviewAnchor(anchorDef)
       item.timer = item:CreateFontString(nil, "OVERLAY")
       item.timer:SetPoint("CENTER", 0, 0)
       item.label = item:CreateFontString(nil, "OVERLAY")
-      item.label:SetPoint("TOP", item, "BOTTOM", 0, -4)
+      item.label:SetPoint("TOP", item, "BOTTOM", 0, -3)
       item.label:SetText(SAMPLE_CIRCLES[i].name)
       f.samples[i] = item
     end
@@ -562,9 +595,9 @@ local function createPreviewAnchor(anchorDef)
         if grow == "LEFT" then
           item:SetPoint("TOPRIGHT", stage, "TOPRIGHT", -step * (sz + sp), 0)
         elseif grow == "DOWN" then
-          item:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -step * (sz + sp + 18))
+          item:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -step * (sz + sp + 16))
         elseif grow == "UP" then
-          item:SetPoint("BOTTOMLEFT", stage, "TOPLEFT", 0, step * (sz + sp + 18))
+          item:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", 0, step * (sz + sp + 16))
         else
           item:SetPoint("TOPLEFT", stage, "TOPLEFT", step * (sz + sp), 0)
         end
@@ -577,17 +610,19 @@ local function createPreviewAnchor(anchorDef)
       local fSz = getProfileNum("reminders.textFontSize", 22)
       local sp = getProfileNum("reminders.textSpacing", 6)
       local grow = getProfileVal("reminders.textGrowth", "DOWN")
+      local lineH = fSz + 6
       for i = 1, #f.samples do
-        local fs = f.samples[i]
-        fs:ClearAllPoints()
+        local row = f.samples[i]
+        row:SetSize(rect.width, lineH)
+        row:ClearAllPoints()
         local step = i - 1
-        local yOff = step * (fSz + sp + 4)
+        local yOff = step * (lineH + sp)
         if grow == "UP" then
-          fs:SetPoint("BOTTOM", stage, "TOP", 0, yOff)
+          row:SetPoint("BOTTOM", stage, "BOTTOM", 0, yOff)
         else
-          fs:SetPoint("TOP", stage, "TOP", 0, -yOff)
+          row:SetPoint("TOP", stage, "TOP", 0, -yOff)
         end
-        RF.Theme.StyleFontString(fs, fSz, "textPrimary", "hud")
+        RF.Theme.StyleFontString(row.label, fSz, "textPrimary", "hud")
       end
     elseif anchorDef.id == "bars" then
       local bw = getProfileNum("reminders.barWidth", 268)
@@ -595,10 +630,9 @@ local function createPreviewAnchor(anchorDef)
       local sp = getProfileNum("reminders.barSpacing", 6)
       local fSz = getProfileNum("reminders.fontSize", 12)
       local grow = getProfileVal("reminders.growth", "DOWN")
-      local showGlyphs = getProfileVal("reminders.barRoleGlyphs", true) == true
       local twoLine = getProfileVal("reminders.barTwoLine", false) == true
       local barTex = RF.Theme.GetBarTexture()
-      f:SetWidth(math.max(220, bw))
+      handle:SetWidth(math.max(220, bw))
       for i = 1, #f.samples do
         local row = f.samples[i]
         local effH = twoLine and math.max(bh, fSz * 2 + 10) or bh
@@ -606,7 +640,7 @@ local function createPreviewAnchor(anchorDef)
         row:ClearAllPoints()
         local step = i - 1
         if grow == "UP" then
-          row:SetPoint("BOTTOMLEFT", stage, "TOPLEFT", 0, step * (effH + sp))
+          row:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", 0, step * (effH + sp))
         else
           row:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -step * (effH + sp))
         end
@@ -627,24 +661,9 @@ local function createPreviewAnchor(anchorDef)
         row.timer:SetPoint("RIGHT", row.bar, "RIGHT", -6, 0)
         RF.Theme.StyleFontString(row.timer, fSz, "accentText", "hud")
 
-        if showGlyphs then
-          local gCol = pal[SAMPLE_BARS[i].glyphColor] or pal.accentCyan
-          RF.Theme.ApplyBackdrop(row.glyph, "bgControl", "borderHairline")
-          row.glyph:SetBackdropBorderColor(gCol[1], gCol[2], gCol[3], 0.85)
-          RF.Theme.StyleFontString(row.glyphText, 9, SAMPLE_BARS[i].glyphColor, "window")
-          row.glyph:SetWidth(math.max(36, (row.glyphText:GetStringWidth() or 28) + 10))
-          row.glyph:ClearAllPoints()
-          row.glyph:SetPoint("RIGHT", row.timer, "LEFT", -6, 0)
-          row.glyph:Show()
-          row.label:ClearAllPoints()
-          row.label:SetPoint("LEFT", row.bar, "LEFT", 8, 0)
-          row.label:SetPoint("RIGHT", row.glyph, "LEFT", -6, 0)
-        else
-          row.glyph:Hide()
-          row.label:ClearAllPoints()
-          row.label:SetPoint("LEFT", row.bar, "LEFT", 8, 0)
-          row.label:SetPoint("RIGHT", row.timer, "LEFT", -8, 0)
-        end
+        row.label:ClearAllPoints()
+        row.label:SetPoint("LEFT", row.bar, "LEFT", 8, 0)
+        row.label:SetPoint("RIGHT", row.timer, "LEFT", -8, 0)
         row.label:SetWordWrap(twoLine)
         if type(row.label.SetMaxLines) == "function" then
           row.label:SetMaxLines(twoLine and 2 or 1)
@@ -667,7 +686,7 @@ local function createPreviewAnchor(anchorDef)
         elseif grow == "DOWN" then
           item:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -step * (sz + sp + 18))
         elseif grow == "UP" then
-          item:SetPoint("BOTTOMLEFT", stage, "TOPLEFT", 0, step * (sz + sp + 18))
+          item:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", 0, step * (sz + sp + 18))
         else
           item:SetPoint("TOPLEFT", stage, "TOPLEFT", step * (sz + sp), 0)
         end
@@ -679,10 +698,12 @@ local function createPreviewAnchor(anchorDef)
       end
     elseif anchorDef.id == "note" and f.notePanel then
       local nw = getProfileNum("note.width", 276)
+      local nh = getProfileNum("note.height", 210)
       local fSz = getProfileNum("note.fontSize", 11.5)
       local viewMode = getProfileVal("note.viewMode", "personal")
-      f:SetWidth(math.max(256, nw))
-      f.notePanel:SetSize(math.max(256, nw), 146)
+      f:SetSize(nw, nh)
+      handle:SetWidth(math.max(256, nw))
+      f.notePanel:SetSize(nw, nh)
       RF.Theme.StyleFontString(f.notePanel.body, fSz, "textPrimary", "hud")
       for t = 1, #f.notePanel.tabs do
         local tb = f.notePanel.tabs[t]
@@ -730,7 +751,7 @@ local function createPreviewAnchor(anchorDef)
         local rem = Preview.GetSampleCountdown(t, SAMPLE_TEXTS[i].offset, SAMPLE_TEXTS[i].dur)
         local urgent = glowOn and rem < 3.0
         local colHex = urgent and "f87171" or "38bdf8"
-        f.samples[i]:SetText(string.format("%s  |cff%s(%s)|r", SAMPLE_TEXTS[i].text, colHex, Preview.FormatRemaining(rem, dec)))
+        f.samples[i].label:SetText(string.format("%s  |cff%s(%s)|r", SAMPLE_TEXTS[i].text, colHex, Preview.FormatRemaining(rem, dec)))
       end
     elseif anchorDef.id == "bars" then
       for i = 1, #SAMPLE_BARS do

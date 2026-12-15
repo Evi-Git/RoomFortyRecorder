@@ -322,32 +322,97 @@ local ADDON_SHORT_LABELS = {
   RCLootCouncil = "RCLC",
 }
 
+local MAX_TRACKED_ADDONS = 6
+local MAX_ADDON_NAME_LEN = 48
+
+local function defaultTrackedAddons()
+  return { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
+end
+
+local function sanitizeTrackedAddonList(raw)
+  if type(raw) ~= "table" then
+    return nil
+  end
+  local out = {}
+  local seen = {}
+  for i = 1, #raw do
+    local item = raw[i]
+    if type(item) == "string" and not RF.IsSecret(item) then
+      local trimmed = RF.Trim(item)
+      if trimmed ~= "" and #trimmed <= MAX_ADDON_NAME_LEN and not string.find(trimmed, "[%c|]") then
+        local lower = string.lower(trimmed)
+        if not seen[lower] then
+          seen[lower] = true
+          out[#out + 1] = trimmed
+          if #out >= MAX_TRACKED_ADDONS then
+            break
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
 local function getTrackedAddons()
   local db = RF.Profile and RF.Profile.GetDB()
-  if db and type(db.trackedVersionAddons) == "table" and #db.trackedVersionAddons > 0 then
+  if db and type(db.trackedVersionAddons) == "table" then
     return db.trackedVersionAddons
   end
-  return { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
+  return defaultTrackedAddons()
+end
+
+function RC.GetTrackedAddons()
+  local src = getTrackedAddons()
+  local out = {}
+  for i = 1, #src do
+    out[i] = src[i]
+  end
+  return out
 end
 
 function RC.AddTrackedAddon(addonName)
   local trimmed = RF.Trim(addonName or "")
   if trimmed == "" then
-    return false
+    return false, "Enter an addon folder name."
+  end
+  if #trimmed > MAX_ADDON_NAME_LEN or string.find(trimmed, "[%c|]") then
+    return false, "Addon name must be 1–48 printable characters."
   end
   local db = RF.Profile.GetDB()
-  db.trackedVersionAddons = db.trackedVersionAddons or { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
+  if type(db.trackedVersionAddons) ~= "table" then
+    db.trackedVersionAddons = defaultTrackedAddons()
+  end
   for i = 1, #db.trackedVersionAddons do
     if string.lower(db.trackedVersionAddons[i]) == string.lower(trimmed) then
-      return false
+      return false, "Already tracking '" .. db.trackedVersionAddons[i] .. "'."
     end
   end
-  if #db.trackedVersionAddons >= 6 then
+  if #db.trackedVersionAddons >= MAX_TRACKED_ADDONS then
     -- Keep column count readable inside 720px width.
-    return false
+    return false, "Maximum of 6 tracked addons reached. Click a tracked column header to remove one first."
   end
   db.trackedVersionAddons[#db.trackedVersionAddons + 1] = trimmed
   return true
+end
+
+function RC.RemoveTrackedAddon(addonName)
+  local trimmed = RF.Trim(addonName or "")
+  if trimmed == "" then
+    return false, "Addon name is required."
+  end
+  local db = RF.Profile.GetDB()
+  if type(db.trackedVersionAddons) ~= "table" then
+    db.trackedVersionAddons = defaultTrackedAddons()
+  end
+  local target = string.lower(trimmed)
+  for i = 1, #db.trackedVersionAddons do
+    if string.lower(db.trackedVersionAddons[i]) == target then
+      table.remove(db.trackedVersionAddons, i)
+      return true
+    end
+  end
+  return false, "Addon '" .. trimmed .. "' is not currently tracked."
 end
 
 function RC.GetLocalAddonVersions(trackedList)
@@ -368,20 +433,52 @@ function RC.GetLocalAddonVersions(trackedList)
   return out
 end
 
-local function compareSemver(a, b)
-  local a1, a2, a3 = string.match(tostring(a or ""), "(%d+)%.(%d+)%.(%d+)")
-  local b1, b2, b3 = string.match(tostring(b or ""), "(%d+)%.(%d+)%.(%d+)")
-  if a1 and b1 then
-    local na1, na2, na3 = tonumber(a1), tonumber(a2), tonumber(a3)
-    local nb1, nb2, nb3 = tonumber(b1), tonumber(b2), tonumber(b3)
-    if na1 ~= nb1 then return na1 < nb1 and -1 or 1 end
-    if na2 ~= nb2 then return na2 < nb2 and -1 or 1 end
-    if na3 ~= nb3 then return na3 < nb3 and -1 or 1 end
+--- Compare version strings numerically across all numeric segments (C11: handles
+--- x.y.z, x.y like 1.9 vs 1.10, and single-number tags like BigWigs v99 vs v431).
+local function compareVersions(a, b)
+  local sa, sb = tostring(a or ""), tostring(b or "")
+  local pa, pb = {}, {}
+  for num in string.gmatch(sa, "%d+") do
+    pa[#pa + 1] = tonumber(num) or 0
+  end
+  for num in string.gmatch(sb, "%d+") do
+    pb[#pb + 1] = tonumber(num) or 0
+  end
+  if #pa > 0 and #pb > 0 then
+    local n = math.max(#pa, #pb)
+    for i = 1, n do
+      local na = pa[i] or 0
+      local nb = pb[i] or 0
+      if na ~= nb then
+        return na < nb and -1 or 1
+      end
+    end
     return 0
   end
-  local sa, sb = tostring(a or ""), tostring(b or "")
   if sa == sb then return 0 end
   return sa < sb and -1 or 1
+end
+
+RC.CompareVersions = compareVersions
+
+local function normalizeRosterName(name, realm)
+  if type(name) ~= "string" or name == "" or RF.IsSecret(name) then
+    return nil
+  end
+  if string.find(name, "-", 1, true) then
+    return name
+  end
+  local r = (type(realm) == "string" and realm ~= "" and not RF.IsSecret(realm)) and realm or nil
+  if not r and type(GetNormalizedRealmName) == "function" then
+    local norm = GetNormalizedRealmName()
+    if type(norm) == "string" and norm ~= "" and not RF.IsSecret(norm) then
+      r = norm
+    end
+  end
+  if r then
+    return name .. "-" .. r
+  end
+  return name
 end
 
 local function collectCurrentRoster()
@@ -398,11 +495,12 @@ local function collectCurrentRoster()
   if type(IsInRaid) == "function" and IsInRaid() and type(GetNumGroupMembers) == "function" and type(GetRaidRosterInfo) == "function" then
     for i = 1, GetNumGroupMembers() do
       local name, _, _, _, _, fileName, _, online = GetRaidRosterInfo(i)
-      if name and not RF.IsSecret(name) then
-        local key = RF.AddonKey(name)
+      local full = normalizeRosterName(name)
+      if full then
+        local key = RF.AddonKey(full)
         roster[key] = {
           key = key,
-          name = name,
+          name = full,
           classToken = (not RF.IsSecret(fileName)) and fileName or nil,
           online = online ~= false,
         }
@@ -417,8 +515,8 @@ local function collectCurrentRoster()
       if type(UnitName) == "function" then
         n, r = UnitName(unit)
       end
-      if n and not RF.IsSecret(n) then
-        local full = (r and r ~= "" and not RF.IsSecret(r)) and (n .. "-" .. r) or n
+      local full = normalizeRosterName(n, r)
+      if full then
         local cls = nil
         if type(UnitClass) == "function" then
           local _, tok = UnitClass(unit)
@@ -436,6 +534,8 @@ local function collectCurrentRoster()
   return roster
 end
 
+RC.CollectCurrentRoster = collectCurrentRoster
+
 --- Pure Lua matrix builder (tested in test_lua.lua): merges responses with the
 --- full group roster so non-responders and offline raiders are surfaced clearly.
 function RC.BuildVersionMatrixRows(responses, roster, trackedAddons)
@@ -448,7 +548,7 @@ function RC.BuildVersionMatrixRows(responses, roster, trackedAddons)
   local highestByAddon = {}
 
   for _, info in pairs(responses) do
-    if info.ver and compareSemver(info.ver, highestVer) > 0 then
+    if info.ver and compareVersions(info.ver, highestVer) > 0 then
       highestVer = info.ver
     end
     local r = tonumber(info.rev) or 0
@@ -460,7 +560,7 @@ function RC.BuildVersionMatrixRows(responses, roster, trackedAddons)
         local aname = trackedAddons[i]
         local av = info.addons[aname]
         if type(av) == "string" and av ~= "" then
-          if not highestByAddon[aname] or compareSemver(av, highestByAddon[aname]) > 0 then
+          if not highestByAddon[aname] or compareVersions(av, highestByAddon[aname]) > 0 then
             highestByAddon[aname] = av
           end
         end
@@ -501,7 +601,7 @@ function RC.BuildVersionMatrixRows(responses, roster, trackedAddons)
     if info then
       respondedCount = respondedCount + 1
       rfText = "v" .. tostring(info.ver or "?")
-      if compareSemver(info.ver, highestVer) < 0 then
+      if compareVersions(info.ver, highestVer) < 0 then
         rfStatus = "outdated"
         outdatedCount = outdatedCount + 1
       else
@@ -529,7 +629,7 @@ function RC.BuildVersionMatrixRows(responses, roster, trackedAddons)
       local aname = trackedAddons[a]
       local av = info and type(info.addons) == "table" and info.addons[aname] or nil
       if av and av ~= "" then
-        local st = (highestByAddon[aname] and compareSemver(av, highestByAddon[aname]) < 0) and "outdated" or "current"
+        local st = (highestByAddon[aname] and compareVersions(av, highestByAddon[aname]) < 0) and "outdated" or "current"
         addonCells[a] = { text = av, status = st }
       else
         addonCells[a] = { text = "—", status = "missing" }
@@ -569,7 +669,7 @@ function RC.BuildVersionMatrixRows(responses, roster, trackedAddons)
   }
 end
 
-local function buildLocalVersionInfo()
+local function buildLocalVersionInfo(trackedList)
   local summary = RF.GetDataSummary()
   local remindersMod = RF.GetModule("Reminders")
   local activeRev = 0
@@ -590,7 +690,7 @@ local function buildLocalVersionInfo()
     plans = summary.planCount,
     rev = activeRev,
     classToken = myClass,
-    addons = RC.GetLocalAddonVersions(),
+    addons = RC.GetLocalAddonVersions(trackedList),
   }
 end
 
@@ -655,19 +755,30 @@ local function ensureVerMatrix()
   RF.Theme.StyleFontString(trackLbl, 11, "textSecondary", "window")
   trackLbl:SetText("Track addon:")
 
-  local trackBox = RF.Widgets.CreateEditBox(footer, {
+  -- C2: Forward-declare trackBox so onEnter captures the local upvalue, not a nil global.
+  local trackBox
+  local function submitTrackedAddon(rawVal)
+    local ok, err = RC.AddTrackedAddon(rawVal)
+    if ok then
+      trackBox:SetText("")
+      trackBox:ClearFocus()
+      RC.RunVersionCheck()
+    elseif err then
+      RF.PrintError(err)
+    end
+  end
+
+  trackBox = RF.Widgets.CreateEditBox(footer, {
     width = 160,
     height = 24,
     fontSize = 11,
     placeholder = "Addon folder name...",
     onEnter = function(val)
-      if RC.AddTrackedAddon(val) then
-        trackBox:SetText("")
-        RC.RunVersionCheck()
-      end
+      submitTrackedAddon(val)
     end,
   })
   trackBox:SetPoint("LEFT", trackLbl, "RIGHT", 8, 0)
+  f.trackBox = trackBox
 
   local addBtn = RF.Widgets.CreateButton(footer, {
     label = "Add",
@@ -676,14 +787,11 @@ local function ensureVerMatrix()
     fontSize = 11,
     variant = "secondary",
     onClick = function()
-      if RC.AddTrackedAddon(trackBox:GetText()) then
-        trackBox:SetText("")
-        trackBox:ClearFocus()
-        RC.RunVersionCheck()
-      end
+      submitTrackedAddon(trackBox:GetText())
     end,
   })
   addBtn:SetPoint("LEFT", trackBox, "RIGHT", 6, 0)
+  f.addBtn = addBtn
 
   local summaryText = footer:CreateFontString(nil, "OVERLAY")
   summaryText:SetPoint("RIGHT", footer, "RIGHT", -12, 0)
@@ -721,7 +829,7 @@ local function refreshVerWindow()
   local remW = math.max(120, 684 - nameW - rfW - planW)
   local addonW = (#tracked > 0) and math.floor(remW / #tracked) or 0
 
-  -- Render column headers
+  -- Render column headers (C20: tracked addon columns are clickable to untrack)
   local colDefs = {
     { label = "Raider", x = 12, w = nameW },
     { label = "RoomForty", x = 12 + nameW, w = rfW },
@@ -730,7 +838,8 @@ local function refreshVerWindow()
   for a = 1, #tracked do
     local name = tracked[a]
     colDefs[#colDefs + 1] = {
-      label = ADDON_SHORT_LABELS[name] or name,
+      label = (ADDON_SHORT_LABELS[name] or name) .. " ×",
+      addonName = name,
       x = 12 + nameW + rfW + planW + (a - 1) * addonW,
       w = addonW,
     }
@@ -739,19 +848,49 @@ local function refreshVerWindow()
     verFrame.colHeaders[i]:Hide()
   end
   for i = 1, #colDefs do
-    local fs = verFrame.colHeaders[i]
-    if not fs then
-      fs = verFrame.colHdr:CreateFontString(nil, "OVERLAY")
-      fs:SetJustifyH("LEFT")
-      fs:SetWordWrap(false)
-      verFrame.colHeaders[i] = fs
+    local col = colDefs[i]
+    local hdr = verFrame.colHeaders[i]
+    if not hdr then
+      hdr = CreateFrame("Button", nil, verFrame.colHdr)
+      hdr:SetHeight(24)
+      hdr.fs = hdr:CreateFontString(nil, "OVERLAY")
+      hdr.fs:SetAllPoints(hdr)
+      hdr.fs:SetJustifyH("LEFT")
+      hdr.fs:SetWordWrap(false)
+      hdr:SetScript("OnClick", function(self)
+        if self._addonName then
+          if RC.RemoveTrackedAddon(self._addonName) then
+            refreshVerWindow()
+          end
+        end
+      end)
+      hdr:SetScript("OnEnter", function(self)
+        if self._addonName then
+          RF.Theme.StyleFontString(self.fs, 10.5, "statusRed", "window")
+          if type(_G.GameTooltip) == "table" then
+            _G.GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            _G.GameTooltip:AddLine("Stop Tracking " .. self._addonName, 0.945, 0.961, 0.976)
+            _G.GameTooltip:AddLine("Click to remove this addon column from the version matrix.", 0.580, 0.639, 0.722, true)
+            _G.GameTooltip:Show()
+          end
+        end
+      end)
+      hdr:SetScript("OnLeave", function(self)
+        RF.Theme.StyleFontString(self.fs, 10.5, "textMuted", "window")
+        if type(_G.GameTooltip) == "table" then
+          _G.GameTooltip:Hide()
+        end
+      end)
+      verFrame.colHeaders[i] = hdr
     end
-    fs:ClearAllPoints()
-    fs:SetPoint("LEFT", verFrame.colHdr, "LEFT", colDefs[i].x, 0)
-    fs:SetWidth(colDefs[i].w - 6)
-    RF.Theme.StyleFontString(fs, 10.5, "textMuted", "window")
-    fs:SetText(colDefs[i].label)
-    fs:Show()
+    hdr._addonName = col.addonName
+    hdr:EnableMouse(col.addonName ~= nil)
+    hdr:ClearAllPoints()
+    hdr:SetPoint("LEFT", verFrame.colHdr, "LEFT", col.x, 0)
+    hdr:SetWidth(math.max(24, col.w - 6))
+    RF.Theme.StyleFontString(hdr.fs, 10.5, "textMuted", "window")
+    hdr.fs:SetText(col.label)
+    hdr:Show()
   end
 
   -- Render roster rows (28px height)
@@ -829,15 +968,24 @@ local function refreshVerWindow()
   verFrame.scrollWrap.UpdateScrollRange()
 end
 
+function RC.HandleVersionRequest(payload)
+  local reqAddons = nil
+  if type(payload) == "table" and type(payload.addons) == "table" then
+    reqAddons = sanitizeTrackedAddonList(payload.addons)
+  end
+  return buildLocalVersionInfo(reqAddons)
+end
+
 function RC.RunVersionCheck()
   versionResponses = {}
   local me = RF.GetPlayerNameRealm()
-  local localInfo = buildLocalVersionInfo()
+  local tracked = sanitizeTrackedAddonList(getTrackedAddons()) or {}
+  local localInfo = buildLocalVersionInfo(tracked)
   localInfo.sender = me
   versionResponses[RF.AddonKey(me)] = localInfo
 
   if RF.Comms then
-    RF.Comms.Send("VER_REQ", { ver = RF.VERSION })
+    RF.Comms.Send("VER_REQ", { ver = RF.VERSION, addons = tracked })
   end
 
   if RF.IsWoW then
@@ -868,8 +1016,8 @@ if RF.IsWoW then
       -- Register Ready Check anchor at login so `/rf unlock` can position it right away.
       ensureAuditFrame()
       if RF.Comms then
-        RF.Comms.RegisterHandler("VER_REQ", RC, function()
-          RF.Comms.Send("VER_RES", buildLocalVersionInfo())
+        RF.Comms.RegisterHandler("VER_REQ", RC, function(_, payload)
+          RF.Comms.Send("VER_RES", RC.HandleVersionRequest(payload))
         end)
         RF.Comms.RegisterHandler("VER_RES", RC, function(_, payload, sender)
           if type(payload) == "table" and sender then

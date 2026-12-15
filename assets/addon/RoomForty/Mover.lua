@@ -33,6 +33,47 @@ local function snapValue(val)
   return math.floor(val + 0.5)
 end
 
+Mover.SnapValue = snapValue
+
+-- C3: Single canonical anchor rect + savePoint contract shared by Preview.lua,
+-- Display.lua, and Mover.lua so Preview and live combat HUD align pixel-for-pixel.
+Mover.HUD_ANCHOR_RECTS = {
+  remindersBars = {
+    width = 268,
+    height = 28,
+    savePoint = "TOPLEFT",
+    default = { point = "TOPLEFT", relPoint = "CENTER", x = -414, y = 54 },
+  },
+  remindersIcons = {
+    width = 180,
+    height = 48,
+    savePoint = "TOPLEFT",
+    default = { point = "TOPLEFT", relPoint = "CENTER", x = -370, y = 194 },
+  },
+  remindersText = {
+    width = 320,
+    height = 30,
+    savePoint = "TOP",
+    default = { point = "TOP", relPoint = "CENTER", x = 0, y = 225 },
+  },
+  remindersCircles = {
+    width = 180,
+    height = 56,
+    savePoint = "TOPLEFT",
+    default = { point = "TOPLEFT", relPoint = "CENTER", x = 190, y = 178 },
+  },
+  raidNote = {
+    width = 276,
+    height = 210,
+    savePoint = "TOPLEFT",
+    default = { point = "TOPLEFT", relPoint = "LEFT", x = 24, y = 245 },
+  },
+}
+
+function Mover.GetHudAnchorRect(key)
+  return Mover.HUD_ANCHOR_RECTS[key]
+end
+
 function Mover.IsUnlocked()
   return unlocked
 end
@@ -76,17 +117,20 @@ function Mover.RegisterAnchor(key, frame, opts)
   if not anchors[key] then
     anchorOrder[#anchorOrder + 1] = key
   end
+  local rect = Mover.HUD_ANCHOR_RECTS[key]
+  local def = rect and rect.default or nil
   local defaultAnchor = {
-    point = opts.point or "CENTER",
-    relPoint = opts.relPoint or opts.point or "CENTER",
-    x = opts.x or 0,
-    y = opts.y or 0,
+    point = opts.point or (def and def.point) or "CENTER",
+    relPoint = opts.relPoint or (def and def.relPoint) or opts.point or "CENTER",
+    x = (opts.x ~= nil) and opts.x or (def and def.x) or 0,
+    y = (opts.y ~= nil) and opts.y or (def and def.y) or 0,
   }
   anchors[key] = {
     key = key,
     frame = frame,
     label = opts.label or key,
     default = defaultAnchor,
+    savePoint = opts.savePoint or (rect and rect.savePoint) or "CENTER",
     combatProtected = opts.combatProtected == true,
     overlay = nil,
   }
@@ -148,19 +192,55 @@ local function highlightSelected()
   end
 end
 
+function Mover.ComputeAnchorCoords(frame, savePoint)
+  if not frame or not UIParent then
+    return nil
+  end
+  local ux, uy = UIParent:GetCenter()
+  if not ux or not uy then
+    return nil
+  end
+  local pt = savePoint or "CENTER"
+  if pt == "TOPLEFT" then
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if left and top then
+      return "TOPLEFT", "CENTER", snapValue(left - ux), snapValue(top - uy)
+    end
+  elseif pt == "TOP" then
+    local cx = frame:GetCenter()
+    local top = frame:GetTop()
+    if cx and top then
+      return "TOP", "CENTER", snapValue(cx - ux), snapValue(top - uy)
+    end
+  end
+  local cx, cy = frame:GetCenter()
+  if not cx or not cy then
+    return nil
+  end
+  return "CENTER", "CENTER", snapValue(cx - ux), snapValue(cy - uy)
+end
+
+function Mover.SaveFramePosition(key, frame, savePoint)
+  if not key or not frame then
+    return nil
+  end
+  local entry = anchors[key]
+  local rect = Mover.HUD_ANCHOR_RECTS[key]
+  local pt = savePoint or (entry and entry.savePoint) or (rect and rect.savePoint) or "CENTER"
+  local point, relPoint, x, y = Mover.ComputeAnchorCoords(frame, pt)
+  if not point then
+    return nil
+  end
+  RF.Profile.SetAnchor(key, point, relPoint, x, y)
+  Mover.ApplyAnchor(key)
+  return point, relPoint, x, y
+end
+
 local function saveFramePosition(entry)
   if not entry or not entry.frame then
     return
   end
-  local cx, cy = entry.frame:GetCenter()
-  local ux, uy = UIParent:GetCenter()
-  if not cx or not ux then
-    return
-  end
-  local x = snapValue(cx - ux)
-  local y = snapValue(cy - uy)
-  RF.Profile.SetAnchor(entry.key, "CENTER", "CENTER", x, y)
-  Mover.ApplyAnchor(entry.key)
+  Mover.SaveFramePosition(entry.key, entry.frame, entry.savePoint)
   updateInspector()
 end
 
@@ -244,15 +324,26 @@ local function ensureGridAndInspector()
       width = 58,
       height = 26,
       fontSize = 11.5,
-      onEnter = function(val)
+      onEnter = function(val, self)
         if not inspectorFrame._updatingInputs then
           Mover.SetSelectedPosition(val, nil)
         end
+        if self and type(self.ClearFocus) == "function" then
+          self:ClearFocus()
+        end
+      end,
+      onEscape = function()
+        inspectorFrame._cancelEdit = true
+        updateInspector()
       end,
     })
     xBox:SetJustifyH("CENTER")
     xBox:SetPoint("LEFT", xLbl, "RIGHT", 4, 0)
     xBox:HookScript("OnEditFocusLost", function(self)
+      if inspectorFrame._cancelEdit then
+        inspectorFrame._cancelEdit = false
+        return
+      end
       if not inspectorFrame._updatingInputs then
         Mover.SetSelectedPosition(self:GetText(), nil)
       end
@@ -268,15 +359,26 @@ local function ensureGridAndInspector()
       width = 58,
       height = 26,
       fontSize = 11.5,
-      onEnter = function(val)
+      onEnter = function(val, self)
         if not inspectorFrame._updatingInputs then
           Mover.SetSelectedPosition(nil, val)
         end
+        if self and type(self.ClearFocus) == "function" then
+          self:ClearFocus()
+        end
+      end,
+      onEscape = function()
+        inspectorFrame._cancelEdit = true
+        updateInspector()
       end,
     })
     yBox:SetJustifyH("CENTER")
     yBox:SetPoint("LEFT", yLbl, "RIGHT", 4, 0)
     yBox:HookScript("OnEditFocusLost", function(self)
+      if inspectorFrame._cancelEdit then
+        inspectorFrame._cancelEdit = false
+        return
+      end
       if not inspectorFrame._updatingInputs then
         Mover.SetSelectedPosition(nil, self:GetText())
       end

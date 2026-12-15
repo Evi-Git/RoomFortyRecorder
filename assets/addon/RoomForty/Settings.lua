@@ -188,12 +188,12 @@ local function ensureContextCards(parent)
   liveCard.pushBtn:SetPoint("LEFT", liveCard.pasteBtn, "RIGHT", 8, 0)
 
   liveCard.clearBtn = RF.Widgets.CreateButton(liveCard, {
-    label = "Clear Overrides",
+    label = "Clear Live Push",
     width = 122,
     height = 26,
     variant = "secondary",
-    tooltipTitle = "Clear Live & Pasted Overrides",
-    tooltip = "Clears temporary live-pushed or pasted overrides and returns to your synced guild plans.",
+    tooltipTitle = "Clear Live-Pushed Overrides",
+    tooltip = "Clears temporary live-pushed raid overrides and returns to your synced guild plans.",
     onClick = function()
       RF.FireCallback("CLEAR_LIVE_PUSH", "")
       Settings.Refresh()
@@ -216,8 +216,20 @@ local function ensureContextCards(parent)
   profCard.info:SetPoint("TOPLEFT", 14, -29)
   RF.Theme.StyleFontString(profCard.info, 11, "textSecondary", "window")
 
+  local function disarmProfileConfirms()
+    profCard._confirmReset = false
+    profCard._confirmDelete = false
+    if profCard.resetAllBtn then
+      profCard.resetAllBtn:SetLabel("Reset Overrides")
+    end
+    if profCard.deleteBtn then
+      profCard.deleteBtn:SetLabel("Delete Profile")
+    end
+  end
+  profCard.DisarmConfirms = disarmProfileConfirms
+
   profCard.nameBox = RF.Widgets.CreateEditBox(profCard, {
-    width = 160,
+    width = 152,
     height = 26,
     placeholder = "New profile name...",
   })
@@ -225,12 +237,13 @@ local function ensureContextCards(parent)
 
   profCard.createBtn = RF.Widgets.CreateButton(profCard, {
     label = "Create Copy",
-    width = 96,
+    width = 92,
     height = 26,
     variant = "accent",
     tooltipTitle = "Create Profile Copy",
     tooltip = "Creates a new profile copied from your active profile and switches to it.",
     onClick = function()
+      disarmProfileConfirms()
       local raw = profCard.nameBox:GetText() or ""
       local ok, res = RF.Profile.CreateProfile(raw, RF.Profile.GetActiveProfileName())
       if ok then
@@ -243,16 +256,17 @@ local function ensureContextCards(parent)
       end
     end,
   })
-  profCard.createBtn:SetPoint("LEFT", profCard.nameBox, "RIGHT", 8, 0)
+  profCard.createBtn:SetPoint("LEFT", profCard.nameBox, "RIGHT", 6, 0)
 
   profCard.bindBtn = RF.Widgets.CreateButton(profCard, {
     label = "Bind to Spec",
-    width = 100,
+    width = 94,
     height = 26,
     variant = "secondary",
     tooltipTitle = "Bind Current Spec",
     tooltip = "Links your current specialization to the active profile when Auto-Switch is enabled.",
     onClick = function()
+      disarmProfileConfirms()
       local specId, pname = RF.Profile.BindCurrentSpec(RF.Profile.GetActiveProfileName())
       if specId then
         RF.Print(string.format("Bound current specialization to profile '%s'.", pname))
@@ -262,26 +276,79 @@ local function ensureContextCards(parent)
       Settings.Refresh()
     end,
   })
-  profCard.bindBtn:SetPoint("LEFT", profCard.createBtn, "RIGHT", 8, 0)
+  profCard.bindBtn:SetPoint("LEFT", profCard.createBtn, "RIGHT", 6, 0)
 
+  -- C10: Two-step confirmation for destructive Reset Overrides.
   profCard.resetAllBtn = RF.Widgets.CreateButton(profCard, {
     label = "Reset Overrides",
-    width = 114,
+    width = 118,
     height = 26,
     variant = "danger",
     tooltipTitle = "Reset All Overrides",
-    tooltip = "Clears every personal override in the active profile back to guild defaults.",
+    tooltip = "Click twice to clear every personal override (including Preview gear settings) in the active profile.",
     onClick = function()
+      if not profCard._confirmReset then
+        disarmProfileConfirms()
+        profCard._confirmReset = true
+        profCard.resetAllBtn:SetLabel("Confirm Reset?")
+        if type(_G.C_Timer) == "table" and type(_G.C_Timer.After) == "function" then
+          _G.C_Timer.After(5, function()
+            if profCard._confirmReset then
+              profCard._confirmReset = false
+              profCard.resetAllBtn:SetLabel("Reset Overrides")
+            end
+          end)
+        end
+        return
+      end
+      disarmProfileConfirms()
       RF.Profile.ResetActiveProfileOverrides()
       RF.Print("Reset all personal overrides in profile '" .. RF.Profile.GetActiveProfileName() .. "'.")
       Settings.Refresh()
     end,
   })
-  profCard.resetAllBtn:SetPoint("LEFT", profCard.bindBtn, "RIGHT", 8, 0)
+  profCard.resetAllBtn:SetPoint("LEFT", profCard.bindBtn, "RIGHT", 6, 0)
+
+  -- C15: Two-step Delete Profile button (disabled when only 1 profile exists).
+  profCard.deleteBtn = RF.Widgets.CreateButton(profCard, {
+    label = "Delete Profile",
+    width = 110,
+    height = 26,
+    variant = "danger",
+    tooltipTitle = "Delete Active Profile",
+    tooltip = "Click twice to delete the active profile and switch back to Default. Disabled when only one profile exists.",
+    onClick = function()
+      local curName = RF.Profile.GetActiveProfileName()
+      if not profCard._confirmDelete then
+        disarmProfileConfirms()
+        profCard._confirmDelete = true
+        profCard.deleteBtn:SetLabel("Confirm Delete?")
+        if type(_G.C_Timer) == "table" and type(_G.C_Timer.After) == "function" then
+          _G.C_Timer.After(5, function()
+            if profCard._confirmDelete then
+              profCard._confirmDelete = false
+              profCard.deleteBtn:SetLabel("Delete Profile")
+            end
+          end)
+        end
+        return
+      end
+      disarmProfileConfirms()
+      local ok, err = RF.Profile.DeleteProfile(curName)
+      if ok then
+        RF.Print("Deleted profile '" .. tostring(curName) .. "'.")
+        Settings.Refresh()
+      else
+        RF.PrintError(err or "Could not delete profile.")
+      end
+    end,
+  })
+  profCard.deleteBtn:SetPoint("LEFT", profCard.resetAllBtn, "RIGHT", 6, 0)
   profCard:Hide()
   cards.profCard = profCard
 
   ui.frame.contextCards = cards
+  ui.frame.rowPool = ui.rowPool
   return cards
 end
 
@@ -363,7 +430,9 @@ local function acquireRow(parent, idx)
 
   row:EnableMouse(true)
   row:SetScript("OnEnter", function(self)
-    if self._isUpdated then
+    if self._isLocked then
+      RF.Theme.ApplyBackdrop(self, "bgDisabled", "borderHairline")
+    elseif self._isUpdated then
       RF.Theme.ApplyBackdrop(self, "bgCardAmber", "statusAmber")
     else
       RF.Theme.ApplyBackdrop(self, "bgCardHover", "borderHairline")
@@ -376,7 +445,9 @@ local function acquireRow(parent, idx)
     end
   end)
   row:SetScript("OnLeave", function(self)
-    if self._isUpdated then
+    if self._isLocked then
+      RF.Theme.ApplyBackdrop(self, "bgDisabled", "borderHairline")
+    elseif self._isUpdated then
       RF.Theme.ApplyBackdrop(self, "bgCardAmber", "statusAmber")
     else
       RF.Theme.ApplyBackdrop(self, "bgCard", "borderHairline")
@@ -469,6 +540,12 @@ local function renderRows()
         RF.Profile.CountOverrides(),
         RF.Profile.CountOverrides() == 1 and "" or "s"
       ))
+      if pc.DisarmConfirms then
+        pc.DisarmConfirms()
+      end
+      if pc.deleteBtn then
+        pc.deleteBtn:SetEnabledState(#RF.Profile.ListProfiles() > 1)
+      end
       pc:Show()
       y = y - 108
     end
@@ -482,6 +559,7 @@ local function renderRows()
     local guildVal = RF.Profile.GetGuildDefault(item.key)
     local locked = (item.requiresModule ~= nil) and not isModuleInstalled(item.requiresModule)
 
+    row._isLocked = locked
     row._isUpdated = (prov == "updated")
     row._labelText = item.label
     row._descTooltip = item.desc

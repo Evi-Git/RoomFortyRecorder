@@ -55,7 +55,6 @@ Profile.DEFAULTS = {
   ["reminders.barHeight"] = 26,
   ["reminders.barSpacing"] = 6,
   ["reminders.barTwoLine"] = false,
-  ["reminders.barRoleGlyphs"] = true,
   ["reminders.iconSize"] = 48,
   ["reminders.iconGrowth"] = "RIGHT",
   ["reminders.iconSpacing"] = 8,
@@ -122,7 +121,7 @@ Profile.SCHEMA = {
   { key = "reminders.displayMode", pillar = "Reminders", page = "Combat Displays", label = "Default Display Style", kind = "select", options = { { "bar", "Bars" }, { "icon", "Icons" }, { "text", "Big Text" }, { "circle", "Circles" } }, desc = "Default display group used when a reminder does not pick its own style." },
   { key = "reminders.growth", pillar = "Reminders", page = "Combat Displays", label = "Bar Stack Direction", kind = "select", options = { { "DOWN", "Down" }, { "UP", "Up" } }, desc = "Direction reminder bars stack away from the Bars anchor." },
   { key = "reminders.lookahead", pillar = "Reminders", page = "Combat Displays", label = "Lookahead Window (sec)", kind = "slider", min = 3, max = 30, step = 1, desc = "How many seconds ahead upcoming reminders appear on screen." },
-  { key = "reminders.barWidth", pillar = "Reminders", page = "Combat Displays", label = "Bar Width (px)", kind = "slider", min = 160, max = 420, step = 8, desc = "Width of reminder timer bars." },
+  { key = "reminders.barWidth", pillar = "Reminders", page = "Combat Displays", label = "Bar Width (px)", kind = "slider", min = 160, max = 420, step = 4, desc = "Width of reminder timer bars." },
   { key = "reminders.barHeight", pillar = "Reminders", page = "Combat Displays", label = "Bar Height (px)", kind = "slider", min = 18, max = 44, step = 2, desc = "Height of reminder timer bars." },
   { key = "reminders.barTwoLine", pillar = "Reminders", page = "Combat Displays", label = "Allow 2-Line Bar Labels", kind = "toggle", desc = "Off truncates long labels cleanly on one line; on expands bar height for wrapped text." },
   { key = "reminders.iconSize", pillar = "Reminders", page = "Combat Displays", label = "Icon Size (px)", kind = "slider", min = 28, max = 76, step = 2, desc = "Square size for the Icons display group." },
@@ -185,6 +184,37 @@ local function copyValue(v)
   return out
 end
 
+--- C14: One-time migration for legacy v1.9.192 saved settings per profile:
+---   * `note.personalOnly = false` -> `note.viewMode = "all"`
+---   * `anchors.reminders`         -> `anchors.remindersBars`
+local function migrateProfileLegacyFields(p)
+  if type(p) ~= "table" then
+    return
+  end
+  p.overrides = p.overrides or {}
+  p.guildSnapshot = p.guildSnapshot or {}
+  p.anchors = p.anchors or {}
+
+  if not p._migratedNoteViewMode then
+    if p.overrides["note.personalOnly"] ~= nil and p.overrides["note.viewMode"] == nil then
+      if p.overrides["note.personalOnly"] == false then
+        p.overrides["note.viewMode"] = "all"
+        p.guildSnapshot["note.viewMode"] = p.guildSnapshot["note.viewMode"] or Profile.DEFAULTS["note.viewMode"]
+      end
+      p.overrides["note.personalOnly"] = nil
+      p.guildSnapshot["note.personalOnly"] = nil
+    end
+    p._migratedNoteViewMode = true
+  end
+
+  if not p._migratedRemindersAnchor then
+    if type(p.anchors.reminders) == "table" and p.anchors.remindersBars == nil then
+      p.anchors.remindersBars = copyValue(p.anchors.reminders)
+    end
+    p._migratedRemindersAnchor = true
+  end
+end
+
 local function ensureDB()
   if type(_G.RoomFortyDB) ~= "table" then
     _G.RoomFortyDB = {}
@@ -200,16 +230,17 @@ local function ensureDB()
       anchors = {},
     }
   end
-  local p = db.profiles[db.activeProfile]
-  p.overrides = p.overrides or {}
-  p.guildSnapshot = p.guildSnapshot or {}
-  p.anchors = p.anchors or {}
+  for _, prof in pairs(db.profiles) do
+    migrateProfileLegacyFields(prof)
+  end
   db.specProfiles = db.specProfiles or {}
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
   db.pastedNotes = db.pastedNotes or {}
   db.lootAwards = db.lootAwards or {}
-  db.trackedVersionAddons = db.trackedVersionAddons or { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
+  if type(db.trackedVersionAddons) ~= "table" then
+    db.trackedVersionAddons = { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
+  end
   return db
 end
 
@@ -298,6 +329,15 @@ function Profile.DeleteProfile(name)
     return false, "Cannot delete the last remaining profile."
   end
   db.profiles[name] = nil
+  -- C15: Prune any spec bindings pointing at the deleted profile so spec changes
+  -- do not silently recreate an empty profile with the deleted name.
+  if type(db.specProfiles) == "table" then
+    for specId, mapped in pairs(db.specProfiles) do
+      if mapped == name then
+        db.specProfiles[specId] = nil
+      end
+    end
+  end
   if db.activeProfile == name then
     local fallback = db.profiles["Default"] and "Default" or nil
     if not fallback then
