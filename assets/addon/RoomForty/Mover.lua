@@ -1,12 +1,13 @@
 -- [RoomForty] Taint-free custom `/rf unlock` HUD Mover & Mover Inspector
--- (Wave 6.1a — Midnight 12.1.7).
+-- (Wave 6.1c — Atmospheric Glass GQ-10, Q8 arrow textures + editable X/Y).
 --
--- Features (GQ-6 §3 + mockup polish #2):
+-- Features:
 --   * Registers named HUD anchors with default position & label.
---   * Optional 10px magnetic snap grid + center crosshair when unlocked.
---   * Floating Mover Inspector (Point, X, Y, 1px arrow nudge, Snap toggle,
---     Reset, Lock HUD) that auto-docks away from the active anchor (bottom vs
---     top) so top-center anchors like Moving Timeline are never covered.
+--   * Optional magnetic snap grid + center crosshair when unlocked.
+--   * Floating 564x44 Atmospheric Glass Mover Inspector with crisp texture arrow
+--     nudge buttons (no blank ASCII glyphs; Shift+Click = 10px), editable X/Y
+--     numeric boxes, Snap toggle, Reset, and Lock HUD.
+--   * Auto-docks away from the active anchor (bottom vs top).
 --   * Immediately locks and hides overlays on PLAYER_REGEN_DISABLED (combat).
 --   * Read-only spec-change listener (`core.specProfileSync`) for automatic
 --     profile switching without registering frames into Blizzard Edit Mode.
@@ -34,6 +35,18 @@ end
 
 function Mover.IsUnlocked()
   return unlocked
+end
+
+function Mover.GetAnchorEntry(key)
+  return anchors[key]
+end
+
+function Mover.GetRegisteredKeys()
+  local out = {}
+  for i = 1, #anchorOrder do
+    out[i] = anchorOrder[i]
+  end
+  return out
 end
 
 function Mover.ApplyAnchor(key)
@@ -95,16 +108,22 @@ local function updateInspector()
   end
   local entry = selectedKey and anchors[selectedKey]
   if not entry then
-    inspectorFrame.title:SetText("Select a HUD anchor to nudge")
-    inspectorFrame.coords:SetText("Drag any highlighted box or click to select")
+    inspectorFrame.title:SetText("Select a HUD anchor")
+    inspectorFrame.xBox:SetText("0")
+    inspectorFrame.yBox:SetText("0")
     return
   end
   local saved = RF.Profile and RF.Profile.GetAnchor(entry.key, entry.default) or entry.default
-  inspectorFrame.title:SetText(entry.label .. "  (" .. (saved.point or "CENTER") .. ")")
-  inspectorFrame.coords:SetText(string.format("X: %d   Y: %d", saved.x or 0, saved.y or 0))
+  inspectorFrame.title:SetText(entry.label)
+  inspectorFrame._updatingInputs = true
+  inspectorFrame.xBox:SetText(tostring(math.floor((saved.x or 0) + 0.5)))
+  inspectorFrame.yBox:SetText(tostring(math.floor((saved.y or 0) + 0.5)))
+  inspectorFrame._updatingInputs = false
+  if inspectorFrame.btnSnap then
+    inspectorFrame.btnSnap:SetActiveState(RF.Profile and RF.Profile.Get("core.snapGrid") == true)
+  end
 
-  -- Mockup polish #2: auto-dock away from top-center anchors so Moving Timeline
-  -- or upper reminders are never obscured by the inspector bar.
+  -- Auto-dock away from top-center anchors so upper HUD elements are never obscured.
   inspectorFrame:ClearAllPoints()
   if (saved.y or 0) > 80 then
     inspectorFrame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 28)
@@ -119,11 +138,11 @@ local function highlightSelected()
     local entry = anchors[anchorOrder[i]]
     if entry and entry.overlay then
       if entry.key == selectedKey then
-        entry.overlay:SetBackdropBorderColor(pal.accent[1], pal.accent[2], pal.accent[3], 1)
-        entry.overlay:SetBackdropColor(pal.accentSoft[1], pal.accentSoft[2], pal.accentSoft[3], 0.35)
+        entry.overlay:SetBackdropBorderColor(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
+        entry.overlay:SetBackdropColor(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], 0.45)
       else
-        entry.overlay:SetBackdropBorderColor(pal.borderStrong[1], pal.borderStrong[2], pal.borderStrong[3], 0.85)
-        entry.overlay:SetBackdropColor(pal.panelBg[1], pal.panelBg[2], pal.panelBg[3], 0.45)
+        entry.overlay:SetBackdropBorderColor(pal.borderHairline[1], pal.borderHairline[2], pal.borderHairline[3], 0.90)
+        entry.overlay:SetBackdropColor(pal.bgShell[1], pal.bgShell[2], pal.bgShell[3], 0.55)
       end
     end
   end
@@ -145,14 +164,30 @@ local function saveFramePosition(entry)
   updateInspector()
 end
 
-function Mover.Nudge(dx, dy)
+function Mover.SetSelectedPosition(x, y)
   local entry = selectedKey and anchors[selectedKey]
   if not entry then
     return
   end
   local saved = RF.Profile.GetAnchor(entry.key, entry.default) or entry.default
-  local x = (saved.x or 0) + (dx or 0)
-  local y = (saved.y or 0) + (dy or 0)
+  local nx = tonumber(x)
+  local ny = tonumber(y)
+  if nx == nil then nx = saved.x or 0 end
+  if ny == nil then ny = saved.y or 0 end
+  RF.Profile.SetAnchor(entry.key, saved.point or "CENTER", saved.relPoint or "CENTER", nx, ny)
+  Mover.ApplyAnchor(entry.key)
+  updateInspector()
+end
+
+function Mover.Nudge(dx, dy)
+  local entry = selectedKey and anchors[selectedKey]
+  if not entry then
+    return
+  end
+  local mult = (type(_G.IsShiftKeyDown) == "function" and _G.IsShiftKeyDown()) and 10 or 1
+  local saved = RF.Profile.GetAnchor(entry.key, entry.default) or entry.default
+  local x = (saved.x or 0) + (dx or 0) * mult
+  local y = (saved.y or 0) + (dy or 0) * mult
   RF.Profile.SetAnchor(entry.key, saved.point or "CENTER", saved.relPoint or "CENTER", x, y)
   Mover.ApplyAnchor(entry.key)
   updateInspector()
@@ -169,14 +204,14 @@ local function ensureGridAndInspector()
     gridFrame:Hide()
 
     local hLine = gridFrame:CreateTexture(nil, "OVERLAY")
-    hLine:SetColorTexture(56 / 255, 189 / 255, 248 / 255, 0.25)
+    hLine:SetColorTexture(0.220, 0.741, 0.973, 0.22)
     hLine:SetHeight(1)
     hLine:SetPoint("LEFT", gridFrame, "LEFT")
     hLine:SetPoint("RIGHT", gridFrame, "RIGHT")
     hLine:SetPoint("CENTER", gridFrame, "CENTER", 0, 0)
 
     local vLine = gridFrame:CreateTexture(nil, "OVERLAY")
-    vLine:SetColorTexture(56 / 255, 189 / 255, 248 / 255, 0.25)
+    vLine:SetColorTexture(0.220, 0.741, 0.973, 0.22)
     vLine:SetWidth(1)
     vLine:SetPoint("TOP", gridFrame, "TOP")
     vLine:SetPoint("BOTTOM", gridFrame, "BOTTOM")
@@ -184,75 +219,157 @@ local function ensureGridAndInspector()
   end
 
   if not inspectorFrame then
+    -- GQ-10 §2: 564x44 Atmospheric Glass floating dock bar
     inspectorFrame = CreateFrame("Frame", "RoomFortyMoverInspector", UIParent, "BackdropTemplate")
-    inspectorFrame:SetSize(460, 62)
+    inspectorFrame:SetSize(616, 44)
     inspectorFrame:SetFrameStrata("DIALOG")
     inspectorFrame:SetPoint("TOP", UIParent, "TOP", 0, -28)
-    RF.Theme.ApplyBackdrop(inspectorFrame, "panelSolid", "borderStrong")
+    RF.Theme.ApplyGlassFrame(inspectorFrame, "bgShell", { hairlineKey = "accentCyan", specular = true })
     inspectorFrame:Hide()
 
     local title = inspectorFrame:CreateFontString(nil, "OVERLAY")
-    title:SetPoint("TOPLEFT", 12, -8)
-    RF.Theme.StyleFontString(title, 12, "headerText")
+    title:SetPoint("LEFT", inspectorFrame, "LEFT", 12, 0)
+    title:SetWidth(134)
+    title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
+    RF.Theme.StyleFontString(title, 12, "textPrimary", "window")
     inspectorFrame.title = title
 
-    local coords = inspectorFrame:CreateFontString(nil, "OVERLAY")
-    coords:SetPoint("BOTTOMLEFT", 12, 9)
-    RF.Theme.StyleFontString(coords, 11, "textMuted")
-    inspectorFrame.coords = coords
+    local xLbl = inspectorFrame:CreateFontString(nil, "OVERLAY")
+    xLbl:SetPoint("LEFT", title, "RIGHT", 6, 0)
+    RF.Theme.StyleFontString(xLbl, 11, "textMuted", "window")
+    xLbl:SetText("X")
 
-    local btnLeft = RF.Theme.CreateButton(inspectorFrame, "<", 24, 22, function() Mover.Nudge(-1, 0) end)
-    btnLeft:SetPoint("RIGHT", inspectorFrame, "RIGHT", -240, 0)
-    local btnRight = RF.Theme.CreateButton(inspectorFrame, ">", 24, 22, function() Mover.Nudge(1, 0) end)
-    btnRight:SetPoint("LEFT", btnLeft, "RIGHT", 4, 0)
-    local btnUp = RF.Theme.CreateButton(inspectorFrame, "^", 24, 22, function() Mover.Nudge(0, 1) end)
-    btnUp:SetPoint("LEFT", btnRight, "RIGHT", 4, 0)
-    local btnDown = RF.Theme.CreateButton(inspectorFrame, "v", 24, 22, function() Mover.Nudge(0, -1) end)
-    btnDown:SetPoint("LEFT", btnUp, "RIGHT", 4, 0)
-
-    local btnSnap = RF.Theme.CreateButton(inspectorFrame, "Snap", 50, 22, function()
-      local cur = RF.Profile.Get("core.snapGrid")
-      RF.Profile.SetOverride("core.snapGrid", not cur)
-      RF.Print("Mover snap grid: " .. (not cur and "ON" or "OFF"))
-    end)
-    btnSnap:SetPoint("LEFT", btnDown, "RIGHT", 8, 0)
-
-    local btnReset = RF.Theme.CreateButton(inspectorFrame, "Reset", 54, 22, function()
-      if selectedKey then
-        RF.Profile.ResetAnchor(selectedKey)
-        Mover.ApplyAnchor(selectedKey)
-        updateInspector()
+    local xBox = RF.Widgets.CreateEditBox(inspectorFrame, {
+      width = 58,
+      height = 26,
+      fontSize = 11.5,
+      onEnter = function(val)
+        if not inspectorFrame._updatingInputs then
+          Mover.SetSelectedPosition(val, nil)
+        end
+      end,
+    })
+    xBox:SetJustifyH("CENTER")
+    xBox:SetPoint("LEFT", xLbl, "RIGHT", 4, 0)
+    xBox:HookScript("OnEditFocusLost", function(self)
+      if not inspectorFrame._updatingInputs then
+        Mover.SetSelectedPosition(self:GetText(), nil)
       end
     end)
+    inspectorFrame.xBox = xBox
+
+    local yLbl = inspectorFrame:CreateFontString(nil, "OVERLAY")
+    yLbl:SetPoint("LEFT", xBox, "RIGHT", 8, 0)
+    RF.Theme.StyleFontString(yLbl, 11, "textMuted", "window")
+    yLbl:SetText("Y")
+
+    local yBox = RF.Widgets.CreateEditBox(inspectorFrame, {
+      width = 58,
+      height = 26,
+      fontSize = 11.5,
+      onEnter = function(val)
+        if not inspectorFrame._updatingInputs then
+          Mover.SetSelectedPosition(nil, val)
+        end
+      end,
+    })
+    yBox:SetJustifyH("CENTER")
+    yBox:SetPoint("LEFT", yLbl, "RIGHT", 4, 0)
+    yBox:HookScript("OnEditFocusLost", function(self)
+      if not inspectorFrame._updatingInputs then
+        Mover.SetSelectedPosition(nil, self:GetText())
+      end
+    end)
+    inspectorFrame.yBox = yBox
+
+    -- Q8: Crisp 26x26 texture arrow buttons (zero ASCII glyph fallback issues)
+    local btnLeft = RF.Widgets.CreateButton(inspectorFrame, {
+      arrow = "left",
+      width = 26,
+      height = 26,
+      tooltipTitle = "Nudge Left",
+      tooltip = "Click: 1px · Shift+Click: 10px",
+      onClick = function() Mover.Nudge(-1, 0) end,
+    })
+    btnLeft:SetPoint("LEFT", yBox, "RIGHT", 10, 0)
+
+    local btnRight = RF.Widgets.CreateButton(inspectorFrame, {
+      arrow = "right",
+      width = 26,
+      height = 26,
+      tooltipTitle = "Nudge Right",
+      tooltip = "Click: 1px · Shift+Click: 10px",
+      onClick = function() Mover.Nudge(1, 0) end,
+    })
+    btnRight:SetPoint("LEFT", btnLeft, "RIGHT", 2, 0)
+
+    local btnUp = RF.Widgets.CreateButton(inspectorFrame, {
+      arrow = "up",
+      width = 26,
+      height = 26,
+      tooltipTitle = "Nudge Up",
+      tooltip = "Click: 1px · Shift+Click: 10px",
+      onClick = function() Mover.Nudge(0, 1) end,
+    })
+    btnUp:SetPoint("LEFT", btnRight, "RIGHT", 2, 0)
+
+    local btnDown = RF.Widgets.CreateButton(inspectorFrame, {
+      arrow = "down",
+      width = 26,
+      height = 26,
+      tooltipTitle = "Nudge Down",
+      tooltip = "Click: 1px · Shift+Click: 10px",
+      onClick = function() Mover.Nudge(0, -1) end,
+    })
+    btnDown:SetPoint("LEFT", btnUp, "RIGHT", 2, 0)
+
+    local btnSnap = RF.Widgets.CreateButton(inspectorFrame, {
+      label = "Snap",
+      width = 50,
+      height = 26,
+      fontSize = 11.5,
+      tooltipTitle = "Grid Snap",
+      tooltip = "Toggle magnetic snapping when dragging HUD anchors.",
+      onClick = function()
+        local cur = RF.Profile.Get("core.snapGrid")
+        RF.Profile.SetOverride("core.snapGrid", not cur)
+        updateInspector()
+      end,
+    })
+    btnSnap:SetPoint("LEFT", btnDown, "RIGHT", 8, 0)
+    inspectorFrame.btnSnap = btnSnap
+
+    local btnReset = RF.Widgets.CreateButton(inspectorFrame, {
+      label = "Reset",
+      width = 54,
+      height = 26,
+      fontSize = 11.5,
+      tooltipTitle = "Reset Anchor",
+      tooltip = "Restore the selected HUD anchor to its default position.",
+      onClick = function()
+        if selectedKey then
+          RF.Profile.ResetAnchor(selectedKey)
+          Mover.ApplyAnchor(selectedKey)
+          updateInspector()
+        end
+      end,
+    })
     btnReset:SetPoint("LEFT", btnSnap, "RIGHT", 6, 0)
 
-    local btnLock = RF.Theme.CreateButton(inspectorFrame, "Lock", 54, 22, function()
-      Mover.Lock()
-    end)
+    local btnLock = RF.Widgets.CreateButton(inspectorFrame, {
+      label = "Lock HUD",
+      width = 76,
+      height = 26,
+      fontSize = 11.5,
+      variant = "accent",
+      tooltipTitle = "Lock HUD",
+      tooltip = "Save anchor positions and return to normal play.",
+      onClick = function()
+        Mover.Lock()
+      end,
+    })
     btnLock:SetPoint("LEFT", btnReset, "RIGHT", 6, 0)
-
-    inspectorFrame.buttons = { btnLeft, btnRight, btnUp, btnDown, btnSnap, btnReset, btnLock }
-  end
-end
-
-local function restyleInspector()
-  if not inspectorFrame then
-    return
-  end
-  RF.Theme.ApplyBackdrop(inspectorFrame, "panelSolid", "borderStrong")
-  RF.Theme.StyleFontString(inspectorFrame.title, 12, "headerText")
-  RF.Theme.StyleFontString(inspectorFrame.coords, 11, "textMuted")
-  if type(inspectorFrame.buttons) == "table" then
-    for i = 1, #inspectorFrame.buttons do
-      local b = inspectorFrame.buttons[i]
-      RF.Theme.ApplyBackdrop(b, "panelElevated", "border")
-      if b.label then
-        RF.Theme.StyleFontString(b.label, 11, "headerText")
-      end
-    end
-  end
-  if unlocked then
-    highlightSelected()
   end
 end
 
@@ -265,11 +382,11 @@ local function ensureOverlay(entry)
   ov:SetFrameStrata("DIALOG")
   ov:EnableMouse(true)
   ov:RegisterForDrag("LeftButton")
-  RF.Theme.ApplyBackdrop(ov, "panelBg", "borderStrong")
+  RF.Theme.ApplyBackdrop(ov, "bgShell", "borderHairline")
 
   local label = ov:CreateFontString(nil, "OVERLAY")
   label:SetPoint("CENTER")
-  RF.Theme.StyleFontString(label, 11, "headerText")
+  RF.Theme.StyleFontString(label, 11.5, "textPrimary", "hud")
   label:SetText(entry.label)
 
   ov:SetScript("OnMouseDown", function()
@@ -299,10 +416,12 @@ function Mover.Unlock()
     RF.PrintError("Cannot unlock HUD anchors during combat.")
     return false
   end
+  if RF.Preview and RF.Preview.IsActive and RF.Preview.IsActive() then
+    RF.Preview.Exit(true)
+  end
   unlocked = true
   if RF.IsWoW then
     ensureGridAndInspector()
-    restyleInspector()
     if gridFrame then gridFrame:Show() end
     if inspectorFrame then inspectorFrame:Show() end
     for i = 1, #anchorOrder do
@@ -364,11 +483,13 @@ end
 if RF.IsWoW then
   RF.RegisterCallback("PROFILE_CHANGED", Mover, function()
     Mover.ApplyAllAnchors()
-    restyleInspector()
+    if unlocked then
+      updateInspector()
+    end
   end)
   RF.RegisterCallback("SETTING_CHANGED", Mover, function(_, key)
-    if key == "core.theme" or key == "core.font" or key == "core.fontOutline" or key == "core.fontShadow" then
-      restyleInspector()
+    if key == "core.snapGrid" and unlocked then
+      updateInspector()
     end
   end)
   local frame = CreateFrame("Frame")

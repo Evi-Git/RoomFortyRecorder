@@ -45,10 +45,12 @@ end
 loadAddonFile("assets/addon/RoomForty/Init.lua")
 loadAddonFile("assets/addon/RoomForty/Profile.lua")
 loadAddonFile("assets/addon/RoomForty/Theme.lua")
+loadAddonFile("assets/addon/RoomForty/Widgets.lua")
 loadAddonFile("assets/addon/RoomForty/Comms.lua")
 loadAddonFile("assets/addon/RoomForty/Audio.lua")
 loadAddonFile("assets/addon/RoomForty/EncounterBus.lua")
 loadAddonFile("assets/addon/RoomForty/Mover.lua")
+loadAddonFile("assets/addon/RoomForty/Preview.lua")
 loadAddonFile("assets/addon/RoomForty/ReadyCheck.lua")
 loadAddonFile("assets/addon/RoomForty/Settings.lua")
 
@@ -1017,6 +1019,181 @@ test("Comms.IsAuthorizedOfficerSender checks secret before string comparison (Ni
   assertTrue(ok, "must not error when sender is secret")
   assertFalse(allowed)
   _G.issecretvalue = nil
+end)
+
+-- ---- 14. Wave 6.1c Settings UX, Widget Kit, Preview Mode & Version Matrix --
+
+test("Wave 6.1c Theme: single Atmospheric Glass skin ignores legacy native override & Q10 resolves icons", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Profile.SetOverride("core.theme", "native")
+  local pal = RF.Theme.GetPalette()
+  assertEqual(pal.name, "Atmospheric Glass")
+  assertTrue(pal.bgShell ~= nil and pal.accentCyan ~= nil and pal.specularTop ~= nil)
+
+  -- Q10: spell texture > {rtN} > named raid marker > neutral note icon (never '?')
+  _G.C_Spell = {
+    GetSpellTexture = function(id)
+      if id == 31821 then return "Interface\\Icons\\Spell_Holy_AuraMastery" end
+      return nil
+    end,
+  }
+  assertEqual(RF.Theme.ResolveReminderIcon(31821, "Aura Mastery"), "Interface\\Icons\\Spell_Holy_AuraMastery")
+  assertEqual(RF.Theme.ResolveReminderIcon(nil, "Stack on {rt1} Star"), "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
+  assertEqual(RF.Theme.ResolveReminderIcon(nil, "Bait {skull} left"), "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
+  assertEqual(RF.Theme.ResolveReminderIcon(nil, "Use personal defensive"), RF.Theme.FALLBACK_NOTE_ICON)
+  _G.C_Spell = nil
+end)
+
+test("Wave 6.1c Widgets: Q5 ClampStep clamps without wrapping & Escape stack isolates topmost dialog", function()
+  assertEqual(RF.Widgets.ClampStep(500, 160, 420, 8), 420)
+  assertEqual(RF.Widgets.ClampStep(10, 160, 420, 8), 160)
+  assertEqual(RF.Widgets.ClampStep(165, 160, 420, 8), 168)
+  assertEqual(RF.Widgets.ClampStep("notanumber", 10, 50, 5), 10)
+  assertEqual(RF.Widgets.FormatNumber(268, 8), "268")
+  assertEqual(RF.Widgets.FormatNumber(2.5, 0.5), "2.5")
+
+  -- Independent Escape sub-dialog stack keeps ONLY topmost frame in UISpecialFrames
+  _G.UISpecialFrames = { "SomeBlizzardFrame" }
+  RF.Widgets.ResetDialogStack()
+  local parentWin = { GetName = function() return "RF_Parent" end }
+  local childDlg = { GetName = function() return "RF_Child" end }
+
+  RF.Widgets.PushDialog(parentWin)
+  assertEqual(RF.Widgets.GetDialogStackDepth(), 1)
+  assertEqual(RF.Widgets.GetTopDialogName(), "RF_Parent")
+  assertEqual(#_G.UISpecialFrames, 2)
+  assertEqual(_G.UISpecialFrames[2], "RF_Parent")
+
+  RF.Widgets.PushDialog(childDlg)
+  assertEqual(RF.Widgets.GetDialogStackDepth(), 2)
+  assertEqual(RF.Widgets.GetTopDialogName(), "RF_Child")
+  assertEqual(#_G.UISpecialFrames, 2)
+  assertEqual(_G.UISpecialFrames[2], "RF_Child")
+
+  RF.Widgets.PopDialog(childDlg, false)
+  assertEqual(RF.Widgets.GetDialogStackDepth(), 1)
+  assertEqual(RF.Widgets.GetTopDialogName(), "RF_Parent")
+  assertEqual(#_G.UISpecialFrames, 2)
+  assertEqual(_G.UISpecialFrames[2], "RF_Parent")
+
+  RF.Widgets.PopDialog(parentWin, false)
+  assertEqual(RF.Widgets.GetDialogStackDepth(), 0)
+  assertEqual(#_G.UISpecialFrames, 1)
+  assertEqual(_G.UISpecialFrames[1], "SomeBlizzardFrame")
+  _G.UISpecialFrames = nil
+end)
+
+test("Wave 6.1c Profile: Q15 hidden outside raid by default, Q11 honest module metadata & Q13 profile CRUD", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  assertEqual(RF.Profile.Get("note.showOutsideRaid"), false)
+  assertEqual(RF.Profile.Get("note.viewMode"), "personal")
+  assertEqual(RF.Profile.Get("note.personalOnly"), true)
+
+  RF.Profile.SetOverride("note.viewMode", "all")
+  assertEqual(RF.Profile.Get("note.personalOnly"), false)
+
+  -- Q11: no internal wave numbers in schema labels; Timers/Loot carry requiresModule
+  local sawTimers, sawLoot = false, false
+  for i = 1, #RF.Profile.SCHEMA do
+    local item = RF.Profile.SCHEMA[i]
+    assertFalse(string.find(item.label, "Wave 6", 1, true) ~= nil, "schema label should not expose internal wave numbers: " .. item.label)
+    if item.pillar == "Timers" then
+      assertEqual(item.requiresModule, "Timers")
+      sawTimers = true
+    elseif item.pillar == "Loot" then
+      assertEqual(item.requiresModule, "Loot")
+      sawLoot = true
+    end
+  end
+  assertTrue(sawTimers and sawLoot)
+
+  -- Q13: CreateProfile copies overrides, DeleteProfile switches back cleanly
+  RF.Profile.SetOverride("reminders.barWidth", 320)
+  local okCreate = RF.Profile.CreateProfile("Healing", "Default")
+  assertTrue(okCreate)
+  assertEqual(RF.Profile.GetActiveProfileName(), "Healing")
+  assertEqual(RF.Profile.Get("reminders.barWidth"), 320)
+
+  RF.Profile.ResetActiveProfileOverrides()
+  assertEqual(RF.Profile.CountOverrides(), 0)
+  assertTrue(RF.Profile.DeleteProfile("Healing"))
+  assertEqual(RF.Profile.GetActiveProfileName(), "Default")
+  assertFalse(RF.Profile.DeleteProfile("Default")) -- cannot delete last remaining profile
+end)
+
+test("Wave 6.1c Preview & Display: 5 anchors, looping countdown math, and group routing", function()
+  local cfgs = RF.Preview.GetAnchorConfigs()
+  assertEqual(#cfgs, 5)
+  assertEqual(Reminders.Display.ResolveGroupKey("bar"), "remindersBars")
+  assertEqual(Reminders.Display.ResolveGroupKey("icon"), "remindersIcons")
+  assertEqual(Reminders.Display.ResolveGroupKey("text"), "remindersText")
+  assertEqual(Reminders.Display.ResolveGroupKey("circle"), "remindersCircles")
+  assertEqual(Reminders.Display.ResolveGroupKey("unknown"), "remindersBars")
+
+  local rem, prog = RF.Preview.GetSampleCountdown(2.0, 0.0, 8.0)
+  assertEqual(rem, 6.0)
+  assertEqual(prog, 0.75)
+  assertEqual(RF.Preview.FormatRemaining(5.4, 3), "6")
+  assertEqual(RF.Preview.FormatRemaining(2.4, 3), "2.4")
+  assertEqual(RF.Preview.FormatRemaining(0.0, 3), "NOW!")
+  assertEqual(Reminders.Display.GetSourceLabel("paste"), "Pasted Note")
+  assertEqual(Reminders.Display.GetSourceLabel("serverUnsupported"), "Server Update Needed")
+end)
+
+test("Wave 6.1c ReadyCheck Q17: VersionCheckerMatrix merges full roster, flags outdated & non-responders", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  assertTrue(RF.ReadyCheck.AddTrackedAddon("Details"))
+  assertFalse(RF.ReadyCheck.AddTrackedAddon("details")) -- case-insensitive dedupe
+
+  local tracked = { "BigWigs", "NorthernSkyRaidTools" }
+  local roster = {
+    ["aegis-area52"] = { key = "aegis-area52", name = "Aegis-Area 52", classToken = "PALADIN", online = true },
+    ["healer-area52"] = { key = "healer-area52", name = "Healer-Area 52", classToken = "PRIEST", online = true },
+    ["silent-area52"] = { key = "silent-area52", name = "Silent-Area 52", classToken = "MAGE", online = true },
+    ["offline-area52"] = { key = "offline-area52", name = "Offline-Area 52", classToken = "WARRIOR", online = false },
+  }
+  local responses = {
+    ["aegis-area52"] = {
+      sender = "Aegis-Area 52", ver = "0.2.0", plans = 4, rev = 2000, hash = "abc12345",
+      addons = { BigWigs = "431.0.0", NorthernSkyRaidTools = "12.1.33" },
+    },
+    ["healer-area52"] = {
+      sender = "Healer-Area 52", ver = "0.1.0", plans = 4, rev = 1500, hash = "def67890",
+      addons = { BigWigs = "430.0.0", NorthernSkyRaidTools = "12.1.33" },
+    },
+  }
+
+  local rows, stats = RF.ReadyCheck.BuildVersionMatrixRows(responses, roster, tracked)
+  assertEqual(stats.total, 4)
+  assertEqual(stats.responded, 2)
+  assertEqual(stats.outdated, 1)
+  assertEqual(stats.highestVer, "0.2.0")
+
+  -- Order: outdated first, then missing (online no response), then current, then offline
+  assertEqual(rows[1].name, "Healer")
+  assertEqual(rows[1].rfStatus, "outdated")
+  assertEqual(rows[1].planStatus, "outdated")
+  assertEqual(rows[1].addonCells[1].status, "outdated")
+
+  assertEqual(rows[2].name, "Silent")
+  assertEqual(rows[2].rfStatus, "missing")
+  assertEqual(rows[2].rfText, "No response")
+
+  assertEqual(rows[3].name, "Aegis")
+  assertEqual(rows[3].rfStatus, "current")
+  assertEqual(rows[3].planStatus, "current")
+  assertEqual(rows[3].addonCells[1].status, "current")
+
+  assertEqual(rows[4].name, "Offline")
+  assertEqual(rows[4].rfStatus, "offline")
+  assertEqual(rows[4].rfText, "Offline")
+
+  -- Q12 LivePush.GetStatusSummary returns plain-English count
+  local sum = Reminders.LivePush.GetStatusSummary()
+  assertTrue(string.find(sum, "Live overrides:", 1, true) ~= nil)
 end)
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
