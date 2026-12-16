@@ -527,6 +527,9 @@ function Engine.Evaluate(now)
   local maxVisible = tonumber(getSetting("reminders.maxVisible", 6)) or 6
   local defaultCountdown = tonumber(getSetting("audio.countdownFrom", 5)) or 5
   local glowEnabled = RF.Glow ~= nil and getSetting("reminders.glowUnits", true) ~= false
+  local countdownLead = RF.Audio and RF.Audio.GetCountdownLead() or 0
+  -- Only the soonest reminder counts down aloud; two at once would mix their numbers.
+  local soonest, soonestLeft, soonestSec = nil, nil, nil
   local visibleCount = 0
   truncate(events, 0)
 
@@ -568,17 +571,18 @@ function Engine.Evaluate(now)
       -- never for teammates when `reminders.showShared` is enabled.
       if rem.isMine and not rem.muted then
         local cdFrom = tonumber(rem.countdown) or defaultCountdown
-        if cdFrom and cdFrom >= 1 and remaining > 0 and remaining <= cdFrom then
-          local sec = math.ceil(remaining)
+        local untilTick = remaining - countdownLead
+        if cdFrom and cdFrom >= 1 and untilTick > 0 and untilTick <= cdFrom then
+          local sec = math.ceil(untilTick)
           if sec >= 1 and sec <= cdFrom then
             -- Lowest second already counted for this reminder: each one fires once.
             local lastSec = runtime.firedCountdowns[rem.id]
-            if not lastSec or sec < lastSec then
+            local isNew = not lastSec or sec < lastSec
+            if isNew then
               runtime.firedCountdowns[rem.id] = sec
-              if RF.Audio then
-                RF.Audio.PlayCountdownTick(sec, "Reminders")
-              end
-              events[#events + 1] = { kind = "countdown", id = rem.id, sec = sec }
+            end
+            if not soonestLeft or remaining < soonestLeft then
+              soonest, soonestLeft, soonestSec = rem, remaining, isNew and sec or nil
             end
           end
         end
@@ -602,6 +606,13 @@ function Engine.Evaluate(now)
     end
   end
 
+  if soonestSec then
+    if RF.Audio then
+      RF.Audio.PlayCountdownTick(soonestSec, "Reminders")
+    end
+    events[#events + 1] = { kind = "countdown", id = soonest.id, sec = soonestSec }
+  end
+
   truncate(visible, visibleCount)
   table.sort(visible, bySoonest)
   truncate(visible, maxVisible)
@@ -618,7 +629,7 @@ function Engine.Evaluate(now)
   end
 
   -- Auto-stop test mode after all synthetic reminders finish.
-  if runtime.testMode and (t - runtime.startedAt) > 16 then
+  if runtime.testMode and (t - runtime.startedAt) > 25 then
     Engine.StopSession()
     RF.Print("Live reminder test complete.")
   end
@@ -626,7 +637,7 @@ function Engine.Evaluate(now)
   return visible, events
 end
 
---- Run `/rf test` 15-second synthetic reminder simulation out of raid.
+--- Run `/rf test` 25-second synthetic reminder simulation out of raid.
 function Engine.RunLiveTest(now)
   if runtime.active and not runtime.testMode then
     RF.PrintError("Reminder test is not available during a boss pull.")
@@ -639,10 +650,11 @@ function Engine.RunLiveTest(now)
       or nil
   end
   stopGlows()
+  -- Spaced so each countdown starts after the previous callout has been spoken.
   local sample = {
     { id = "test-1", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 4, t = 4, absT = 4, spellId = 62618, text = "Power Word: Barrier", countdown = 3, duration = 8 },
-    { id = "test-2", kind = "note", isMine = true, ownerName = "Everyone", timer = "pull", ph = 1, pt = 8, t = 8, absT = 8, text = "Stack on {rt1} Star for Soak", countdown = 3, duration = 8 },
-    { id = "test-3", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 12, t = 12, absT = 12, spellId = 31821, text = "Aura Mastery + Healthstone", countdown = 5, duration = 10 },
+    { id = "test-2", kind = "note", isMine = true, ownerName = "Everyone", timer = "pull", ph = 1, pt = 12, t = 12, absT = 12, text = "Stack on {rt1} for Soak", countdown = 3, duration = 8 },
+    { id = "test-3", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 21, t = 21, absT = 21, spellId = 31821, text = "Aura Mastery + Healthstone", countdown = 5, duration = 10 },
   }
   runtime.active = true
   runtime.testMode = true
@@ -664,7 +676,7 @@ function Engine.RunLiveTest(now)
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
   runtime.activeVisible = {}
-  RF.Print("Running 15s live reminder test...")
+  RF.Print("Running 25s live reminder test...")
   Engine.Evaluate(t)
   return true
 end

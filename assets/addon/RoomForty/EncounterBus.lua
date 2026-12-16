@@ -241,8 +241,41 @@ function Bus.StartPull(seconds, sender)
   RF.FireCallback("PULL_STARTED", sec, state.pullEndAt, sender)
 end
 
-function Bus.RequestPull(seconds)
-  local sec = math.max(0, math.floor(tonumber(seconds) or 10))
+local CANCEL_WORDS = { cancel = true, stop = true, off = true }
+local PULL_MAX_SECONDS = 60
+
+-- Number typed after `/rf pull` or `/rf break`: nothing = the default, a cancel word = 0,
+-- and nil for anything else, so a typo never starts a timer for the whole raid.
+local function parseTimerArg(input, default)
+  local text = string.lower(RF.Trim(tostring(input or "")))
+  if text == "" then
+    return default
+  end
+  if CANCEL_WORDS[text] then
+    return 0
+  end
+  return string.match(text, "^%d+%.?%d*$") and tonumber(text) or nil
+end
+
+--- `/rf pull [seconds]` (0, cancel, stop or off cancels). Returns true when the pull
+--- timer was sent.
+function Bus.RequestPull(input)
+  local typed = parseTimerArg(input, 10)
+  local sec = typed and math.floor(typed)
+  if not sec or sec > PULL_MAX_SECONDS or (typed > 0 and sec < 1) then
+    RF.PrintError("Use /rf pull <1-60 seconds>, or /rf pull cancel.")
+    return false
+  end
+  if type(IsInRaid) == "function" and IsInRaid() and not RF.IsOfficer() then
+    RF.PrintError("Only the Raid Leader or an Assistant can start a pull timer.")
+    return false
+  end
+  -- Queued comms would reach everyone else late, so don't queue one.
+  if state.inEncounter or (RF.Comms and RF.Comms.IsLockedDown()) then
+    RF.PrintError("Can't start or cancel a pull timer during combat.")
+    return false
+  end
+  -- Blizzard's countdown; BigWigs and DBM follow it. 0 cancels.
   if type(C_PartyInfo) == "table" and type(C_PartyInfo.DoCountdown) == "function" then
     pcall(C_PartyInfo.DoCountdown, sec)
   end
@@ -250,6 +283,7 @@ function Bus.RequestPull(seconds)
     RF.Comms.Send("PULL", { sec = sec })
   end
   Bus.StartPull(sec, RF.GetPlayerNameRealm())
+  return true
 end
 
 -- BigWigs and DBM share one break message: prefix `D5`, text
@@ -328,25 +362,10 @@ function Bus.HandleBossModMessage(message, channel, sender)
   return Bus.StartBreak(sec, sender)
 end
 
-local BREAK_CANCEL_WORDS = { cancel = true, stop = true, off = true }
-
--- Minutes typed after `/rf break`: nothing = 5, a cancel word = 0, and nil for
--- anything else, so a typo never starts a break for the whole raid.
-local function parseBreakMinutes(input)
-  local text = string.lower(RF.Trim(tostring(input or "")))
-  if text == "" then
-    return 5
-  end
-  if BREAK_CANCEL_WORDS[text] then
-    return 0
-  end
-  return string.match(text, "^%d+%.?%d*$") and tonumber(text) or nil
-end
-
 --- `/rf break [minutes]` (0, cancel, stop or off cancels). Returns true when the
 --- break was sent.
 function Bus.RequestBreak(input)
-  local minutes = parseBreakMinutes(input)
+  local minutes = parseTimerArg(input, 5)
   local sec = minutes and math.floor(minutes * 60)
   if not sec or sec > BREAK_MAX_SECONDS or (minutes > 0 and sec < BREAK_MIN_SECONDS) then
     RF.PrintError("Use /rf break <1-60 minutes>, or /rf break cancel.")

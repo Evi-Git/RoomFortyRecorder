@@ -5,6 +5,8 @@
 --     (neither queued nor interrupted by Blizzard). We therefore maintain our
 --     own FIFO TTS queue keyed on VOICE_CHAT_TTS_PLAYBACK_FINISHED / FAILED
 --     with a safety timeout fallback.
+--   * Speech starts ~0.25s after SpeakText and a four-word callout lasts ~2s, so
+--     countdown numbers can't share that queue: they are spoken on time or not at all.
 --   * Audio resolution order: LSM static .ogg pack > Native TTS > Sound fallback
 --     (flippable via `audio.ttsOverSound` setting).
 --   * Combat Dialogue / SFX muter cleanly restores original CVar state on
@@ -22,6 +24,9 @@ local ttsActiveUtterance = nil
 local ttsActiveUtteranceId = nil
 local ttsAwaitingStart = false
 local ttsWatchdogToken = 0
+-- SpeakText calls whose STARTED event hasn't arrived yet, oldest first (STARTED events
+-- arrive in call order). Tells a countdown number's events from a callout's.
+local pendingStarts = {}
 local savedCvars = nil
 local mutedSoundFiles = nil
 
@@ -51,6 +56,44 @@ end
 
 -- ---- Sequential TTS Queue (zero overlap on 12.1.7) -------------------------
 
+-- A callout still waiting after this long would describe a moment that has passed.
+local TTS_STALE_SECONDS = 4
+local PENDING_START_SECONDS = 1
+local COUNTDOWN_SPEECH_LEAD = 0.25
+
+local function speakNow(text, kind)
+  if type(C_VoiceChat) ~= "table" or type(C_VoiceChat.SpeakText) ~= "function" then
+    return false
+  end
+  local voiceId = tonumber(getSetting("audio.ttsVoiceId", 0)) or 0
+  local rate = tonumber(getSetting("audio.ttsRate", 0)) or 0
+  local volume = tonumber(getSetting("audio.ttsVolume", 100)) or 100
+  local pending = { kind = kind, at = RF.Now() }
+  pendingStarts[#pendingStarts + 1] = pending
+  -- Retail 12.0+ / 12.1.7 signature: (voiceID, text, rate, volume[, overlap]).
+  -- `destination` was removed in 12.0.0. Overlap is on because our own queue already
+  -- keeps callouts apart, and a callout must not wait for a number's trailing silence.
+  if pcall(C_VoiceChat.SpeakText, voiceId, text, rate, volume, true) then
+    return true
+  end
+  for i = #pendingStarts, 1, -1 do
+    if pendingStarts[i] == pending then
+      table.remove(pendingStarts, i)
+    end
+  end
+  return false
+end
+
+--- Kind of the oldest SpeakText call still waiting for its STARTED (or FAILED) event.
+local function takePendingStart()
+  local now = RF.Now()
+  while pendingStarts[1] and pendingStarts[1].kind == "countdown" and now - pendingStarts[1].at > PENDING_START_SECONDS do
+    table.remove(pendingStarts, 1)
+  end
+  local pending = table.remove(pendingStarts, 1)
+  return pending and pending.kind
+end
+
 local function pumpTTS()
   if ttsSpeaking then
     return false
@@ -59,7 +102,7 @@ local function pumpTTS()
     return false
   end
   local item = table.remove(ttsQueue, 1)
-  if not item or type(item.text) ~= "string" or item.text == "" then
+  if not item or type(item.text) ~= "string" or item.text == "" or RF.Now() - item.at > TTS_STALE_SECONDS then
     return pumpTTS()
   end
   ttsSpeaking = true
@@ -69,19 +112,7 @@ local function pumpTTS()
   ttsWatchdogToken = ttsWatchdogToken + 1
   local token = ttsWatchdogToken
 
-  local voiceId = tonumber(getSetting("audio.ttsVoiceId", 0)) or 0
-  local rate = tonumber(getSetting("audio.ttsRate", 0)) or 0
-  local volume = tonumber(getSetting("audio.ttsVolume", 100)) or 100
-
-  local spoke = false
-  if type(C_VoiceChat) == "table" and type(C_VoiceChat.SpeakText) == "function" then
-    -- Retail 12.0+ / 12.1.7 signature: (voiceID, text, rate, volume[, overlap]).
-    -- `destination` was removed in 12.0.0; pass `false` for allowOverlap.
-    local ok = pcall(C_VoiceChat.SpeakText, voiceId, item.text, rate, volume, false)
-    spoke = ok == true
-  end
-
-  if not spoke then
+  if not speakNow(item.text, "callout") then
     -- Fallback in headless/no-TTS environments: mark finished cleanly.
     ttsSpeaking = false
     ttsActiveUtterance = nil
@@ -117,7 +148,7 @@ function Audio.Speak(text, opts)
   if #ttsQueue >= 8 then
     table.remove(ttsQueue, 1)
   end
-  local entry = { text = clean, module = opts.module, priority = opts.priority == true }
+  local entry = { text = clean, module = opts.module, priority = opts.priority == true, at = RF.Now() }
   if entry.priority then
     -- Maintain FIFO order within the priority lane (ahead of normal callouts).
     local insertAt = 1
@@ -135,6 +166,9 @@ function Audio.Speak(text, opts)
 end
 
 function Audio.OnTTSStarted(utteranceId)
+  if takePendingStart() == "countdown" then
+    return
+  end
   if not ttsSpeaking or not ttsAwaitingStart then
     return
   end
@@ -149,6 +183,12 @@ local function advanceTTSQueue()
   ttsActiveUtterance = nil
   ttsActiveUtteranceId = nil
   ttsAwaitingStart = false
+  -- A callout whose STARTED event never came must not claim a later one.
+  for i = #pendingStarts, 1, -1 do
+    if pendingStarts[i].kind == "callout" then
+      table.remove(pendingStarts, i)
+    end
+  end
   if #ttsQueue > 0 then
     pumpTTS()
   end
@@ -173,6 +213,10 @@ function Audio.OnTTSFinished(utteranceId)
 end
 
 function Audio.OnTTSFailed()
+  -- A failed countdown number never held the queue.
+  if takePendingStart() == "countdown" then
+    return
+  end
   if not ttsSpeaking then
     return
   end
@@ -183,6 +227,7 @@ end
 
 function Audio.ClearTTSQueue()
   ttsQueue = {}
+  pendingStarts = {}
   ttsSpeaking = false
   ttsActiveUtterance = nil
   ttsActiveUtteranceId = nil
@@ -273,6 +318,18 @@ function Audio.PlayCue(opts)
   return tryOgg() or tryTTS() or tryFallbackSound()
 end
 
+local function countdownSound(n)
+  return RF.Theme and RF.Theme.FetchSound("RF Countdown " .. tostring(n))
+end
+
+--- Seconds to ask for a number early, so its speech starts on the second.
+--- Sound files start at once and need none.
+function Audio.GetCountdownLead()
+  return countdownSound(1) and 0 or COUNTDOWN_SPEECH_LEAD
+end
+
+--- Play one countdown number now. It never waits: a late number is wrong, so it is
+--- skipped while a callout is being spoken.
 function Audio.PlayCountdownTick(sec, moduleName)
   if not getSetting("audio.countdownEnabled", true) then
     return nil
@@ -281,13 +338,17 @@ function Audio.PlayCountdownTick(sec, moduleName)
   if not n or n < 1 or n > 10 then
     return nil
   end
-  local packSound = RF.Theme and RF.Theme.FetchSound("RF Countdown " .. tostring(n))
-  return Audio.PlayCue({
-    module = moduleName,
-    soundPath = packSound,
-    ttsText = tostring(n),
-    priority = true,
-  })
+  if not Audio.IsAudioAllowed(moduleName) then
+    return nil
+  end
+  local packSound = countdownSound(n)
+  if packSound and Audio.PlayFile(packSound, moduleName) then
+    return "ogg"
+  end
+  if ttsSpeaking or not getSetting("audio.ttsEnabled", true) then
+    return nil
+  end
+  return speakNow(tostring(n), "countdown") and "tts" or nil
 end
 
 --- Helper for UI pickers: returns true when a sound exceeds Midnight 12.1.5's
@@ -428,6 +489,7 @@ end
 
 function Audio.ResetForTests()
   ttsQueue = {}
+  pendingStarts = {}
   ttsSpeaking = false
   ttsActiveUtterance = nil
   ttsActiveUtteranceId = nil

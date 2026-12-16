@@ -1059,13 +1059,13 @@ local function ensureWindow()
   unlockBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 34)
 
   local testBtn = RF.Widgets.CreateButton(sidebar, {
-    label = "Run 15s Audio Test",
+    label = "Run 25s Audio Test",
     width = 188,
     height = 24,
     fontSize = 11,
     variant = "ghost",
     tooltipTitle = "Live Test (/rf test)",
-    tooltip = "Runs a 15-second live reminder & voice test.",
+    tooltip = "Runs a 25-second live reminder & voice test.",
     onClick = function()
       RF.FireCallback("RUN_LIVE_TEST")
     end,
@@ -1174,7 +1174,7 @@ local function handleSlash(msg)
       RF.FireCallback("OPEN_PASTE_DIALOG")
     end
   elseif cmd == "pull" then
-    if RF.EncounterBus then RF.EncounterBus.RequestPull(tonumber(rest) or 10) end
+    if RF.EncounterBus then RF.EncounterBus.RequestPull(rest) end
   elseif cmd == "break" then
     if RF.EncounterBus then RF.EncounterBus.RequestBreak(rest) end
   elseif cmd == "mute" then
@@ -1196,7 +1196,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf pull [s] · /rf break [m|cancel] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf mute")
   end
 end
 

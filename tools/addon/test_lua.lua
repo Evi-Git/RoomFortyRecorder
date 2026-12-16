@@ -372,7 +372,7 @@ end)
 
 -- ---- 4. Audio: 12.0+ SpeakText (C2), utteranceId (C13), FIFO priority, C12 -
 
-test("C2/C13: Audio uses 12.0+ SpeakText(voice, text, rate, vol, false), FIFO priority, and utteranceId filtering", function()
+test("C2/C13: Audio uses 12.0+ SpeakText(voice, text, rate, vol, true), FIFO priority, and utteranceId filtering", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.Audio.ResetForTests()
@@ -390,13 +390,13 @@ test("C2/C13: Audio uses 12.0+ SpeakText(voice, text, rate, vol, false), FIFO pr
   RF.Audio.Speak("3", { module = "Reminders", priority = true })
   RF.Audio.Speak("2", { module = "Reminders", priority = true })
 
-  -- C2: Verify 12.0+ 5-arg signature (rate=0, volume=100, overlap=false).
+  -- C2: Verify 12.0+ 5-arg signature (rate=0, volume=100, overlap=true: our queue keeps callouts apart).
   assertEqual(#calls, 1)
   assertEqual(calls[1].voiceId, 0)
   assertEqual(calls[1].text, "First callout")
   assertEqual(calls[1].rate, 0)
   assertEqual(calls[1].volume, 100)
-  assertEqual(calls[1].overlap, false)
+  assertEqual(calls[1].overlap, true)
 
   -- C13: Another addon's utteranceId (99) must NOT advance our queue.
   RF.Audio.OnTTSFinished(99)
@@ -1504,6 +1504,165 @@ test("N2: /rf break cancels on cancel/stop/off and never starts a break from a t
   RF.EncounterBus.ResetForTests()
 end)
 
+-- Speech as measured in game (probe 12.1.7): it starts 0.25s after SpeakText, a callout
+-- lasts ~2s and a number ~1.1s with its trailing silence.
+local function withFakeVoice(fn)
+  local voice = { clock = 1000, spoken = {}, pending = {}, nextId = 0 }
+  local realTime, realVoice = _G.GetTime, _G.C_VoiceChat
+  _G.GetTime = function() return voice.clock end
+  _G.C_VoiceChat = {
+    SpeakText = function(_, text)
+      local id = voice.nextId
+      voice.nextId = id + 1
+      local length = tonumber(text) and 1.1 or 2.0
+      voice.spoken[#voice.spoken + 1] = { text = text, at = voice.clock + 0.25, ends = voice.clock + 0.25 + length }
+      table.insert(voice.pending, { at = voice.clock + 0.25, run = function() RF.Audio.OnTTSStarted(id) end })
+      table.insert(voice.pending, { at = voice.clock + 0.25 + length, run = function() RF.Audio.OnTTSFinished(id) end })
+    end,
+  }
+  function voice.step(dt)
+    voice.clock = voice.clock + dt
+    table.sort(voice.pending, function(a, b) return a.at < b.at end)
+    while voice.pending[1] and voice.pending[1].at <= voice.clock do
+      table.remove(voice.pending, 1).run()
+    end
+  end
+  local ok, err = pcall(fn, voice)
+  _G.GetTime, _G.C_VoiceChat = realTime, realVoice
+  RF.Audio.ResetForTests()
+  if not ok then error(err, 0) end
+end
+
+test("Speech sync: /rf test says every number on its second and every callout at zero", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ResetForTests()
+  withFakeVoice(function(voice)
+    local E = Reminders.Engine
+    E.LoadDefaultPreview()
+    E.RunLiveTest(1000)
+    local due = {}
+    for _, rem in ipairs(E.GetRuntime().reminders) do
+      for n = rem.countdown, 1, -1 do
+        due[#due + 1] = { text = tostring(n), at = 1000 + rem.t - n }
+      end
+      due[#due + 1] = { text = Reminders.NoteParser.ToSpeechText(rem.text), at = 1000 + rem.t }
+    end
+    while voice.clock < 1027 do
+      voice.step(0.05)
+      E.Evaluate(voice.clock)
+    end
+    if os.getenv("RF_SHOW_SPEECH") then
+      for _, s in ipairs(voice.spoken) do print(string.format("        %5.2fs  %s", s.at - 1000, s.text)) end
+    end
+    assertEqual(#voice.spoken, #due)
+    for i, want in ipairs(due) do
+      local got = voice.spoken[i]
+      assertEqual(got.text, want.text, "line " .. i)
+      assertTrue(math.abs(got.at - want.at) <= 0.2, string.format("'%s' started at %.2f, due %.2f", want.text, got.at, want.at))
+    end
+    assertFalse(E.GetRuntime().active)
+  end)
+end)
+
+test("Speech sync: crossing countdowns never mix numbers, talk over a callout, or delay one", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ResetForTests()
+  withFakeVoice(function(voice)
+    local E = Reminders.Engine
+    E.LoadDefaultPreview()
+    E.RunLiveTest(1000)
+    -- The old /rf test: the third countdown starts before the second callout.
+    local rows = E.GetRuntime().reminders
+    for i, t in ipairs({ 4, 8, 12 }) do rows[i].t, rows[i].absT, rows[i].pt = t, t, t end
+    while voice.clock < 1016 do
+      voice.step(0.05)
+      E.Evaluate(voice.clock)
+    end
+    local callouts, calloutEnds = {}, 0
+    for _, s in ipairs(voice.spoken) do
+      if tonumber(s.text) then
+        assertTrue(s.at >= calloutEnds, "a number talked over a callout: " .. s.text)
+        local left = (s.at < 1004 and 1004 or s.at < 1008 and 1008 or 1012) - s.at
+        assertTrue(math.abs(left - tonumber(s.text)) <= 0.2, string.format("'%s' with %.2fs left", s.text, left))
+      else
+        callouts[#callouts + 1] = s.at - 1000
+        calloutEnds = s.ends
+      end
+    end
+    assertEqual(#callouts, 3)
+    for i, t in ipairs({ 4, 8, 12 }) do
+      assertTrue(math.abs(callouts[i] - t) <= 0.2, string.format("callout %d at %.2f", i, callouts[i]))
+    end
+    E.StopSession()
+  end)
+end)
+
+test("Speech sync: countdown events never advance the callout queue, and stale callouts are dropped", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ResetForTests()
+  withFakeVoice(function(voice)
+    voice.pending = {}
+    local said = voice.spoken
+    RF.Audio.PlayCountdownTick(1, "Reminders")
+    RF.Audio.Speak("First", { module = "Reminders" })
+    RF.Audio.Speak("Second", { module = "Reminders" })
+    RF.Audio.OnTTSStarted(0)
+    RF.Audio.OnTTSStarted(1)
+    RF.Audio.OnTTSFinished(0) -- the number
+    assertEqual(#said, 2)
+    assertEqual(RF.Audio.GetTTSState().active, "First")
+    voice.clock = voice.clock + 5
+    RF.Audio.OnTTSFinished(1)
+    assertEqual(#said, 2, "a callout 5s late must not be spoken")
+    assertFalse(RF.Audio.GetTTSState().speaking)
+    -- A failed number leaves the queue alone.
+    RF.Audio.PlayCountdownTick(1, "Reminders")
+    RF.Audio.Speak("Third", { module = "Reminders" })
+    RF.Audio.OnTTSFailed(0)
+    assertEqual(RF.Audio.GetTTSState().active, "Third")
+    assertEqual(RF.Audio.PlayCountdownTick(2, "Reminders"), nil)
+  end)
+end)
+
+test("/rf pull cancels on cancel/stop/off and never starts a timer from a typo", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Comms.ResetForTests()
+  RF.EncounterBus.ResetForTests()
+  local realSend, sent, blizzard = RF.Comms.Send, {}, {}
+  RF.Comms.Send = function(kind, payload) sent[#sent + 1] = kind .. payload.sec end
+  _G.C_PartyInfo = { DoCountdown = function(sec) blizzard[#blizzard + 1] = sec end }
+  for _, typo in ipairs({ "10s", "cancle", "-5", "nan", "inf", "0x5", "5 5", "0.5", "61" }) do
+    assertFalse(RF.EncounterBus.RequestPull(typo), typo)
+  end
+  assertEqual(#sent + #blizzard, 0, "nothing may be broadcast")
+  assertTrue(RF.EncounterBus.RequestPull(""))
+  assertEqual(sent[#sent], "PULL10")
+  assertTrue(RF.EncounterBus.GetState().pullEndAt > 0)
+  for _, word in ipairs({ "cancel", " STOP ", "off", "0" }) do
+    assertTrue(RF.EncounterBus.RequestPull(word))
+    assertEqual(sent[#sent], "PULL0", word)
+    assertEqual(blizzard[#blizzard], 0, word)
+    assertEqual(RF.EncounterBus.GetState().pullEndAt, 0)
+  end
+  assertTrue(RF.EncounterBus.RequestPull("7"))
+  assertEqual(blizzard[#blizzard], 7)
+
+  local before = #sent
+  _G.IsInRaid = function() return true end
+  assertFalse(RF.EncounterBus.RequestPull("10"), "raiders without assist can't start one")
+  _G.IsInRaid = nil
+  RF.EncounterBus.StartEncounter(3420, "Boss", 16, 20, 100)
+  assertFalse(RF.EncounterBus.RequestPull("10"), "not during a boss pull")
+  assertEqual(#sent, before)
+  _G.C_PartyInfo = nil
+  RF.Comms.Send = realSend
+  RF.EncounterBus.ResetForTests()
+end)
+
 test("Q2: Re-pasting replaces the last paste; clearing keeps the raider's own reminders", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
@@ -1587,7 +1746,7 @@ test("Q6: /rf test puts back what was loaded, refuses mid-pull, and survives a s
   assertEqual(E.GetRuntime().planSource, "test")
   E.Reload() -- what SETTING_CHANGED runs
   assertEqual(#E.GetRuntime().reminders, 3, "changing a setting must not wipe the running test")
-  E.Evaluate(117)
+  E.Evaluate(126)
   assertFalse(E.GetRuntime().active)
   assertEqual(E.GetRuntime().planSource, nil)
   assertEqual(#E.GetRuntime().reminders, 0)
@@ -1598,7 +1757,7 @@ test("Q6: /rf test puts back what was loaded, refuses mid-pull, and survives a s
   E.LoadBoss(3420, 16, TESTER, true)
   E.RunLiveTest(200)
   E.RunLiveTest(205)
-  E.Evaluate(222)
+  E.Evaluate(231)
   assertEqual(E.GetRuntime().encounterId, 3420)
   assertEqual(E.GetRuntime().planSource, "data")
   assertTrue(E.IsExplicitBoss())
@@ -2502,6 +2661,14 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertTrue(string.find(panel.body:GetText(), "+2 more not shown", 1, true) ~= nil)
     panel.body.GetStringHeight = real
     MRF.ReadyCheck.HideAssignments()
+  end)
+
+  test("the /rf pull command passes what was typed", function()
+    local real, got = MRF.EncounterBus.RequestPull, nil
+    MRF.EncounterBus.RequestPull = function(v) got = v end
+    _G.SlashCmdList.ROOMFORTY("pull cancel")
+    assertEqual(got, "cancel")
+    MRF.EncounterBus.RequestPull = real
   end)
 
   test("N2: the /rf break command passes what was typed", function()
