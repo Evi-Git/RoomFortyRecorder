@@ -61,6 +61,14 @@ local TTS_STALE_SECONDS = 4
 local PENDING_START_SECONDS = 1
 local COUNTDOWN_SPEECH_LEAD = 0.25
 
+-- Numbers whose STARTED event never came would otherwise pile up.
+local function dropExpiredStarts()
+  local now = RF.Now()
+  while pendingStarts[1] and pendingStarts[1].kind == "countdown" and now - pendingStarts[1].at > PENDING_START_SECONDS do
+    table.remove(pendingStarts, 1)
+  end
+end
+
 local function speakNow(text, kind)
   if type(C_VoiceChat) ~= "table" or type(C_VoiceChat.SpeakText) ~= "function" then
     return false
@@ -68,6 +76,7 @@ local function speakNow(text, kind)
   local voiceId = tonumber(getSetting("audio.ttsVoiceId", 0)) or 0
   local rate = tonumber(getSetting("audio.ttsRate", 0)) or 0
   local volume = tonumber(getSetting("audio.ttsVolume", 100)) or 100
+  dropExpiredStarts()
   local pending = { kind = kind, at = RF.Now() }
   pendingStarts[#pendingStarts + 1] = pending
   -- Retail 12.0+ / 12.1.7 signature: (voiceID, text, rate, volume[, overlap]).
@@ -86,10 +95,7 @@ end
 
 --- Kind of the oldest SpeakText call still waiting for its STARTED (or FAILED) event.
 local function takePendingStart()
-  local now = RF.Now()
-  while pendingStarts[1] and pendingStarts[1].kind == "countdown" and now - pendingStarts[1].at > PENDING_START_SECONDS do
-    table.remove(pendingStarts, 1)
-  end
+  dropExpiredStarts()
   local pending = table.remove(pendingStarts, 1)
   return pending and pending.kind
 end
@@ -243,6 +249,7 @@ function Audio.GetTTSState()
     active = ttsActiveUtterance and ttsActiveUtterance.text or nil,
     utteranceId = ttsActiveUtteranceId,
     queued = #ttsQueue,
+    pendingStarts = #pendingStarts,
   }
 end
 
@@ -318,7 +325,11 @@ function Audio.PlayCue(opts)
   return tryOgg() or tryTTS() or tryFallbackSound()
 end
 
+--- Sound pack file for a number, or nil when it should be spoken.
 local function countdownSound(n)
+  if getSetting("audio.ttsOverSound", false) and getSetting("audio.ttsEnabled", true) then
+    return nil
+  end
   return RF.Theme and RF.Theme.FetchSound("RF Countdown " .. tostring(n))
 end
 
@@ -341,11 +352,14 @@ function Audio.PlayCountdownTick(sec, moduleName)
   if not Audio.IsAudioAllowed(moduleName) then
     return nil
   end
+  if ttsSpeaking then
+    return nil
+  end
   local packSound = countdownSound(n)
   if packSound and Audio.PlayFile(packSound, moduleName) then
     return "ogg"
   end
-  if ttsSpeaking or not getSetting("audio.ttsEnabled", true) then
+  if not getSetting("audio.ttsEnabled", true) then
     return nil
   end
   return speakNow(tostring(n), "countdown") and "tts" or nil

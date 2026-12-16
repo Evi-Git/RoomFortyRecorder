@@ -467,6 +467,10 @@ function Engine.RemainingFor(rem, now)
   return (runtime.startedAt + (rem.t or rem.absT or 0)) - t
 end
 
+-- A countdown number is skipped when a callout is due sooner than this after it. A
+-- reminder's own "1" comes 0.85s before its callout; the rest is room for slow frames.
+local NUMBER_CLEARANCE = 0.6
+
 local NOTHING = {}
 local rowPool = {}
 local visible = {}
@@ -530,6 +534,7 @@ function Engine.Evaluate(now)
   local countdownLead = RF.Audio and RF.Audio.GetCountdownLead() or 0
   -- Only the soonest reminder counts down aloud; two at once would mix their numbers.
   local soonest, soonestLeft, soonestSec = nil, nil, nil
+  local nextCueIn = math.huge
   local visibleCount = 0
   truncate(events, 0)
 
@@ -601,12 +606,15 @@ function Engine.Evaluate(now)
             })
           end
           events[#events + 1] = { kind = "cue", id = rem.id, text = speech }
+        elseif remaining > cueThreshold and not runtime.firedCues[rem.id] then
+          nextCueIn = math.min(nextCueIn, remaining - cueThreshold)
         end
       end
     end
   end
 
-  if soonestSec then
+  -- Numbers are requested `countdownLead` early, so look that much further ahead.
+  if soonestSec and nextCueIn >= NUMBER_CLEARANCE + countdownLead then
     if RF.Audio then
       RF.Audio.PlayCountdownTick(soonestSec, "Reminders")
     end

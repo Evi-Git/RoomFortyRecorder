@@ -1533,6 +1533,18 @@ local function withFakeVoice(fn)
   if not ok then error(err, 0) end
 end
 
+-- A number is heard for under 0.85s (the rest is silence), and never starts during a callout.
+local function assertNumbersClearOfCallouts(spoken)
+  for _, number in ipairs(spoken) do
+    for _, callout in ipairs(spoken) do
+      if tonumber(number.text) and not tonumber(callout.text) then
+        assertTrue(number.at >= callout.ends or callout.at - number.at >= 0.849,
+          string.format("'%s' at %.2f talks over '%s' at %.2f", number.text, number.at - 1000, callout.text, callout.at - 1000))
+      end
+    end
+  end
+end
+
 test("Speech sync: /rf test says every number on its second and every callout at zero", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
@@ -1580,15 +1592,14 @@ test("Speech sync: crossing countdowns never mix numbers, talk over a callout, o
       voice.step(0.05)
       E.Evaluate(voice.clock)
     end
-    local callouts, calloutEnds = {}, 0
+    local callouts = {}
+    assertNumbersClearOfCallouts(voice.spoken)
     for _, s in ipairs(voice.spoken) do
       if tonumber(s.text) then
-        assertTrue(s.at >= calloutEnds, "a number talked over a callout: " .. s.text)
         local left = (s.at < 1004 and 1004 or s.at < 1008 and 1008 or 1012) - s.at
         assertTrue(math.abs(left - tonumber(s.text)) <= 0.2, string.format("'%s' with %.2fs left", s.text, left))
       else
         callouts[#callouts + 1] = s.at - 1000
-        calloutEnds = s.ends
       end
     end
     assertEqual(#callouts, 3)
@@ -1596,6 +1607,97 @@ test("Speech sync: crossing countdowns never mix numbers, talk over a callout, o
       assertTrue(math.abs(callouts[i] - t) <= 0.2, string.format("callout %d at %.2f", i, callouts[i]))
     end
     E.StopSession()
+  end)
+end)
+
+test("Speech sync: no number starts right before a callout, whatever the spacing, countdown or ttsTimer", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  withFakeVoice(function(voice)
+    local E = Reminders.Engine
+    -- Runs two reminders, the first due at 8s, and returns what was spoken.
+    local function run(gap, firstCountdown, ttsTimer, tick)
+      RF.Audio.ResetForTests()
+      voice.clock, voice.spoken, voice.pending = 1000, {}, {}
+      E.LoadDefaultPreview()
+      E.RunLiveTest(1000)
+      local rows = E.GetRuntime().reminders
+      rows[3] = nil
+      rows[1].t, rows[1].countdown, rows[1].ttsTimer = 8, firstCountdown, ttsTimer
+      rows[2].t, rows[2].countdown = 8 + gap, 5
+      while voice.clock < 1016 do
+        voice.step(tick or 0.05)
+        E.Evaluate(voice.clock)
+      end
+      E.StopSession()
+      assertNumbersClearOfCallouts(voice.spoken)
+      return voice.spoken
+    end
+    for gap = 2.5, 5, 0.25 do
+      run(gap, 3)
+      run(gap, 0)
+      run(gap, 3, 2)
+      run(gap, 3, 0)
+    end
+    -- The guard leaves a reminder's own countdown whole, also at about 7 fps.
+    for _, tick in ipairs({ 0.05, 0.15 }) do
+      local spoken = run(5, 3, nil, tick)
+      for i, text in ipairs({ "3", "2", "1" }) do assertEqual(spoken[i].text, text) end
+    end
+  end)
+end)
+
+test("Countdown sounds: ttsOverSound speaks numbers, and a sound pack keeps its own full countdown", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local realFetch, realPlay, played = RF.Theme.FetchSound, _G.PlaySoundFile, {}
+  RF.Theme.FetchSound = function(name)
+    return name:match("^RF Countdown") and name or nil
+  end
+  local ok, err = pcall(withFakeVoice, function(voice)
+    _G.PlaySoundFile = function(path) played[#played + 1] = path; return true end
+    local A, E = RF.Audio, Reminders.Engine
+    A.ResetForTests()
+    E.LoadDefaultPreview()
+    E.RunLiveTest(1000)
+    while voice.clock < 1006 do
+      voice.step(0.05)
+      E.Evaluate(voice.clock)
+    end
+    E.StopSession()
+    assertEqual(table.concat(played, ","), "RF Countdown 3,RF Countdown 2,RF Countdown 1")
+    -- A pack number is skipped during a callout too.
+    A.ResetForTests()
+    A.Speak("Callout", { module = "Reminders" })
+    assertEqual(A.PlayCountdownTick(2, "Reminders"), nil)
+
+    A.ResetForTests()
+    assertEqual(A.GetCountdownLead(), 0)
+    assertEqual(A.PlayCountdownTick(2, "Reminders"), "ogg")
+    RF.Profile.SetOverride("audio.ttsOverSound", true)
+    assertEqual(A.GetCountdownLead(), 0.25)
+    assertEqual(A.PlayCountdownTick(2, "Reminders"), "tts")
+    -- Without speech the pack is still better than silence.
+    RF.Profile.SetOverride("audio.ttsEnabled", false)
+    assertEqual(A.GetCountdownLead(), 0)
+    assertEqual(A.PlayCountdownTick(2, "Reminders"), "ogg")
+  end)
+  RF.Theme.FetchSound, _G.PlaySoundFile = realFetch, realPlay
+  if not ok then error(err, 0) end
+end)
+
+test("N3: numbers whose speech events never come are forgotten", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ResetForTests()
+  withFakeVoice(function(voice)
+    for _ = 1, 50 do
+      voice.pending = {}
+      voice.clock = voice.clock + 1.1
+      RF.Audio.PlayCountdownTick(1, "Reminders")
+    end
+    assertEqual(#voice.spoken, 50)
+    assertEqual(RF.Audio.GetTTSState().pendingStarts, 1)
   end)
 end)
 
