@@ -365,6 +365,23 @@ function Audio.PlayCountdownTick(sec, moduleName)
   return speakNow(tostring(n), "countdown") and "tts" or nil
 end
 
+--- Play the "Sound file" warning before a reminder (Warning Style = sound). Sound files
+--- play over speech, so unlike a countdown number it never waits for a callout.
+function Audio.PlayWarningSound(moduleName)
+  if not getSetting("audio.countdownEnabled", true) then
+    return nil
+  end
+  if not Audio.IsAudioAllowed(moduleName) then
+    return nil
+  end
+  local snd = RF.Theme and RF.Theme.FetchSound(getSetting("audio.warnSound", "Raid Warning"))
+  if snd and Audio.PlayFile(snd, moduleName) then
+    return "ogg"
+  end
+  local fallback = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
+  return Audio.PlayFile(fallback, moduleName) and "sound" or nil
+end
+
 --- Helper for UI pickers: returns true when a sound exceeds Midnight 12.1.5's
 --- 5.0-second C_UnitAuras.AddAuraSound cutoff.
 function Audio.ExceedsAuraSoundLimit(durationSeconds)

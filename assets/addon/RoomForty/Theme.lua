@@ -166,9 +166,33 @@ function Theme.GetBarTexture(overrideName)
   return DEFAULT_BAR
 end
 
+-- Game sounds that work without SharedMedia: name -> SOUNDKIT key and its known ID.
+local BUILTIN_SOUNDS = {
+  { name = "Raid Warning", kit = "RAID_WARNING", id = 8959 },
+  { name = "Ready Check", kit = "READY_CHECK", id = 8960 },
+  { name = "Alarm Clock", kit = "ALARM_CLOCK_WARNING_3" },
+  { name = "PvP Flag Taken", kit = "PVP_THROUGH_QUEUE" },
+}
+
+local function builtinSound(soundName)
+  for i = 1, #BUILTIN_SOUNDS do
+    local b = BUILTIN_SOUNDS[i]
+    if b.name == soundName then
+      local kit = type(_G.SOUNDKIT) == "table" and _G.SOUNDKIT[b.kit] or nil
+      return tonumber(kit) or b.id
+    end
+  end
+  return nil
+end
+
+--- File path (SharedMedia) or SOUNDKIT ID (built-in name) for a sound name, or nil.
 function Theme.FetchSound(soundName)
   if type(soundName) ~= "string" or soundName == "" then
     return nil
+  end
+  local builtin = builtinSound(soundName)
+  if builtin then
+    return builtin
   end
   local lsm = getLSM()
   if lsm and type(lsm.Fetch) == "function" then
@@ -190,10 +214,33 @@ function Theme.ListMedia(mediaType)
   end
   if mediaType == "font" then
     return { "Friz Quadrata TT", "Arial Narrow", "Skurri", "Morpheus" }
+  elseif mediaType == "sound" then
+    return {}
   elseif mediaType == "statusbar" then
     return { "Flat", "Blizzard" }
   end
   return {}
+end
+
+--- Built-in sounds that resolve on this client, then SharedMedia sounds (no duplicates).
+function Theme.ListSounds()
+  local out, seen = {}, {}
+  for i = 1, #BUILTIN_SOUNDS do
+    local name = BUILTIN_SOUNDS[i].name
+    if builtinSound(name) then
+      out[#out + 1] = name
+      seen[name] = true
+    end
+  end
+  local lsmList = Theme.ListMedia("sound")
+  for i = 1, #lsmList do
+    local name = lsmList[i]
+    if not seen[name] and name ~= "None" then
+      out[#out + 1] = name
+      seen[name] = true
+    end
+  end
+  return out
 end
 
 function Theme.GetClassHex(classToken)
@@ -406,7 +453,7 @@ function Theme.CreateButton(parent, label, width, height, onClick)
   local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
   btn:SetSize(width or 96, height or 24)
   Theme.ApplyBackdrop(btn, "bgButton", "borderHairline")
-  local text = btn:CreateFontString(nil, "OVERLAY")
+  local text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   text:SetPoint("CENTER")
   Theme.StyleFontString(text, 12, "textPrimary", "window")
   text:SetText(label or "")
