@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.193] - 2026-12-15
+## [1.9.193] - 2026-12-16
 No guild server update needed if the server already runs 1.9.192.
 
 **Addon users:** after the Toolkit updates the addons (now `v0.2.0`), **restart WoW fully**. `/reload` alone may not load the new files.
@@ -19,8 +19,10 @@ No guild server update needed if the server already runs 1.9.192.
 - **Version check (`/rf ver`)** is now a table of the whole group, including who didn't answer, and can track other addons.
 - **Pasted notes add to the guild plan** instead of replacing it. Repeated lines are dropped, the note shows how old the paste is, and `/rf paste clear` removes it.
 ### Fixed
+- **Spoken countdowns stay on time.** Numbers no longer fall behind or push spell names to the end. A number that would talk over a callout is skipped, and "Prefer Spoken Voice Over Sound Pack" now applies to countdowns too.
+- **`/rf pull cancel` cancels the pull timer** (so do `stop`, `off` and `0`) instead of starting a 10-second one, and a typo no longer starts a timer. In a raid, `/rf pull` needs leader or assistant.
 - Reminders create far less memory garbage during a pull.
-- `/rf test` puts back what was loaded before, and can't start during a pull.
+- `/rf test` puts back what was loaded before, can't start during a pull, and now runs 25 seconds.
 - If the guild server is too old to sync plans, the addon now says so, and the Toolkit syncs by itself after the server is updated.
 - The addon manager lists a leftover `RoomForty_Probe` developer addon with a Remove button.
 
