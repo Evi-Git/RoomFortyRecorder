@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.193] - 2026-12-16
+No guild server update needed if the server already runs 1.9.192.
+
+**Addon users:** after the Toolkit updates the addons (now `v0.2.0`), **restart WoW fully**. `/reload` alone may not load the new files.
+### Added
+- **Preview Mode (`/rf preview`):** shows every reminder group and the raid note with sample data, so you can drag them into place and adjust each one from its own gear panel.
+- **Break timer:** `/rf break <minutes>` (leader or assistant; `cancel` ends it) shows a movable break bar. It works both ways with BigWigs and DBM. Turn ours off in **Profiles & Ready Check** if your boss mod already shows one.
+- **Raid-frame glow and ready-check assignments from raid notes:** `glowunit:` glows the named raiders' frames while your reminder is up, `assign:` lines show your assignments on the ready check, and `colors:` now colors your reminders.
+- **Profiles:** create, switch and delete profiles in the addon settings.
+### Changed
+- **New look for the addon:** settings, the mover, the paste window, reminders and the raid note all use Atmospheric Glass. The WoW-native skin is gone.
+- **Separate positions** for bars, icons, big text and circles. The raid note is hidden outside raid unless you turn it on, and can show everyone's lines, only yours, or just the text.
+- **Version check (`/rf ver`)** is now a table of the whole group, including who didn't answer, and can track other addons.
+- **Pasted notes add to the guild plan** instead of replacing it. Repeated lines are dropped, the note shows how old the paste is, and `/rf paste clear` removes it.
+### Fixed
+- **Spoken countdowns stay on time.** Numbers no longer fall behind or push spell names to the end. A number that would talk over a callout is skipped, and "Prefer Spoken Voice Over Sound Pack" now applies to countdowns too.
+- **`/rf pull cancel` cancels the pull timer** (so do `stop`, `off` and `0`) instead of starting a 10-second one, and a typo no longer starts a timer. In a raid, `/rf pull` needs leader or assistant.
+- Reminders create far less memory garbage during a pull.
+- `/rf test` puts back what was loaded before, can't start during a pull, and now runs 25 seconds.
+- If the guild server is too old to sync plans, the addon now says so, and the Toolkit syncs by itself after the server is updated.
+- The addon manager lists a leftover `RoomForty_Probe` developer addon with a Remove button.
+
 ## [1.9.192] - 2026-12-14
 **Needs the guild server update (`update-server.cmd`).** Update the server first, then the apps.
 ### Added

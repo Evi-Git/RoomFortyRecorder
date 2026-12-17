@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "interfaceVersion": "120107",
   "files": {
     "RoomForty/Audio.lua": "2b945403f02f6ca0e37f59cfe4722ec8309909c14ae0d888b495ae04872b3796",
@@ -7,12 +7,12 @@
     "RoomForty/Comms.lua": "6a5c350c8ecfaa1c35df9848d92c1fec041a9f4be8ff0dc72b48acb2b4c43ed4",
     "RoomForty/EncounterBus.lua": "e13bce7c5954582ac320f2db0de1a39b430205b71720a3ac3969d2a5639e3d54",
     "RoomForty/Glow.lua": "80b8602c86f80f2d4067e30fd1fa63e369f12046b497efb495b64715f84d0f24",
-    "RoomForty/Init.lua": "d330edd735b724c7985f15b9c8e1a39eacfeba2403beed7d4042bce14a34d074",
+    "RoomForty/Init.lua": "946548cdda9b14186e5d6029d966834e6d63c04143b422add5cec726c9cb21d3",
     "RoomForty/Mover.lua": "865d985daec98a1a0791f65eff094b1e773d35ffe21a7585c3e8c932cf92c303",
     "RoomForty/Preview.lua": "cdb0189552a8dbd2e7b29f05bbfe0cb855f48ef3a6457ad57bb477b3cb23079f",
     "RoomForty/Profile.lua": "bedf4f55aea329fe17b0ca34f54765dd5038a7418a7e31b56e03e83fadc2ba18",
     "RoomForty/ReadyCheck.lua": "2d7982368546e56e24a5b38ef2899c43bd20f07bf48a16b1fc8489c7081ad56d",
-    "RoomForty/RoomForty.toc": "9e18ecb95e2bc5d8e7a172f744fbdc5b11889f82f7577642339643c5a9bb983c",
+    "RoomForty/RoomForty.toc": "90eff3b73b22dbf9c89d783d0f2e98dec42de69eac6993a24222f6ec0f9cc1ae",
     "RoomForty/Settings.lua": "872844806f7bcd0344d50af8afcd255176ec10191a79d9ca909f1f0adbbd67d6",
     "RoomForty/Theme.lua": "10b0d36c350662317b5b966b4a97ba73707d45ea64df20c89fa07676dcd07e65",
     "RoomForty/Widgets.lua": "bb936844b328ed52066aac1323d3344bc8a58b4b22f3c4df752d5fec85e64f94",
@@ -21,7 +21,7 @@
     "RoomForty_Reminders/LivePush.lua": "f8281d67e7f22a7e090a2a1f95674ff46524c3ab04d0afb3a6014cae20f7d6e3",
     "RoomForty_Reminders/NoteParser.lua": "c61bd1034ef3b4a471f8678cdd49a9166f28d50c27027c52074cf9e0e2dc1092",
     "RoomForty_Reminders/PlanMerge.lua": "3f2ed6dfec6547340e79de40ddbb15040d114e243d3af7154f55748e65b9050c",
-    "RoomForty_Reminders/RoomForty_Reminders.toc": "d96bb904f51a1704d01ba66162be63084a1ba54c460c9a179335f0caa0892801",
+    "RoomForty_Reminders/RoomForty_Reminders.toc": "7f9e9ea4021985053105685a14b026941b3252f73c9294406dcf8db740a520f0",
     "RoomForty_Reminders/TagMatcher.lua": "2cd1c85ad3dc11eb3b213689b7d304fdf0a61dc9477d11ad110462ba71147c43"
   }
 }
