@@ -107,6 +107,9 @@ const readManifestJson = async (
         typeof parsed.interfaceVersion === 'string'
           ? parsed.interfaceVersion
           : undefined,
+      ...(typeof parsed.minToolkit === 'string'
+        ? { minToolkit: parsed.minToolkit }
+        : {}),
       files,
     };
   } catch (error) {
@@ -133,6 +136,13 @@ export const readInstalledManifest = async (
 export type InstallResult = {
   bundledVersion: string | null;
   installedVersion: string | null;
+  /** Version that was installed before this call (null on a first install). */
+  previousVersion: string | null;
+  /**
+   * WoW only picks up added or removed files and `.toc` changes after a full
+   * restart; other changes load with `/reload`.
+   */
+  needsGameRestart: boolean;
   interfaceVersion: string | null;
   updatedFiles: number;
   removedFiles: number;
@@ -160,6 +170,8 @@ export const installBundledAddons = async (
     return {
       bundledVersion: null,
       installedVersion: prevInstalled?.version ?? null,
+      previousVersion: prevInstalled?.version ?? null,
+      needsGameRestart: false,
       interfaceVersion: prevInstalled?.interfaceVersion ?? null,
       updatedFiles: 0,
       removedFiles: 0,
@@ -229,9 +241,24 @@ export const installBundledAddons = async (
     await atomicWriteFile(manifestDst, `${JSON.stringify(bundled, null, 2)}\n`);
   }
 
+  const prevFiles = prevInstalled?.files ?? {};
+  const newKeys = Object.keys(bundled.files);
+  const needsGameRestart =
+    (updatedFiles > 0 || removedFiles > 0) &&
+    (!prevInstalled ||
+      newKeys.length !== Object.keys(prevFiles).length ||
+      newKeys.some(
+        (rel) =>
+          !Object.hasOwn(prevFiles, rel) ||
+          (rel.toLowerCase().endsWith('.toc') &&
+            prevFiles[rel] !== bundled.files[rel]),
+      ));
+
   return {
     bundledVersion: bundled.version,
     installedVersion: bundled.version,
+    previousVersion: prevInstalled?.version ?? null,
+    needsGameRestart,
     interfaceVersion: bundled.interfaceVersion ?? null,
     updatedFiles,
     removedFiles,

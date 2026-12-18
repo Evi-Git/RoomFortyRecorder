@@ -2,7 +2,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import axios from 'axios';
-import { sha256Hex } from '../../main/addon/addonInstaller';
+import {
+  readInstalledManifest,
+  sha256Hex,
+} from '../../main/addon/addonInstaller';
 import type {
   AddonBundle,
   AddonManifest,
@@ -97,6 +100,63 @@ jest.mock('../../main/util', () => ({
 }));
 
 import WowAddonSync from '../../main/WowAddonSync';
+import {
+  ADDON_RELEASES_URL,
+  type HttpGet,
+} from '../../main/addon/addonUpdater';
+
+/** An `addon-v<version>` GitHub release as the Addon Release workflow makes it. */
+const fakeAddonGitHub = (version: string, files: Record<string, string>) => {
+  const manifest: AddonManifest = {
+    version,
+    interfaceVersion: '120107',
+    files: Object.fromEntries(
+      Object.entries(files).map(([rel, text]) => [rel, sha256Hex(text)]),
+    ),
+  };
+  const bundle = Buffer.from(
+    JSON.stringify({
+      format: 1,
+      manifest,
+      files: Object.fromEntries(
+        Object.entries(files).map(([rel, text]) => [
+          rel,
+          Buffer.from(text).toString('base64'),
+        ]),
+      ),
+    }),
+  );
+  const name = `roomforty-addon-${version}.json`;
+  const get: HttpGet = async (url) => {
+    if (url === ADDON_RELEASES_URL) {
+      return {
+        status: 200,
+        data: [
+          {
+            tag_name: `addon-v${version}`,
+            draft: false,
+            assets: [
+              { name, browser_download_url: `https://dl.test/${name}` },
+              {
+                name: `${name}.sha256`,
+                browser_download_url: `https://dl.test/${name}.sha256`,
+              },
+            ],
+          },
+        ],
+      };
+    }
+    if (url === `https://dl.test/${name}`) return { status: 200, data: bundle };
+    if (url === `https://dl.test/${name}.sha256`) {
+      return {
+        status: 200,
+        data: Buffer.from(`${sha256Hex(bundle)}  ${name}`),
+      };
+    }
+    return { status: 404, data: null };
+  };
+  return { get };
+};
 
 const makeBundle = (overrides: Partial<AddonBundle> = {}): AddonBundle => ({
   schemaVersion: 1,
@@ -537,6 +597,113 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     } finally {
       watchSpy.mockRestore();
     }
+  });
+
+  test('addon-only update: downloads a newer addon release, installs it and says /reload, survives a restart, and yields to a newer app', async () => {
+    await writeBundledAddon(mockBundledRoot, '1.0.0', '120107');
+    mockSignInState = 'signedOut';
+    const cacheDir = path.join(tmpRoot, 'userData', 'addon-updates');
+    let sync = WowAddonSync.getInstance();
+    sync.setAddonUpdateDepsForTests({
+      cacheDir: () => cacheDir,
+      appVersion: () => '1.9.194',
+      get: fakeAddonGitHub('1.0.1', {
+        'RoomForty/Core.lua': '-- RoomForty Core 1.0.1\n',
+      }).get,
+    });
+    await sync.installAddons(false);
+    expect((await readInstalledManifest(addonsDir))?.version).toBe('1.0.0');
+
+    const after = await sync.checkAddonUpdate();
+    expect(after.addonUpdate).toMatchObject({
+      source: 'download',
+      downloadedVersion: '1.0.1',
+      checking: false,
+      error: null,
+    });
+    expect((await readInstalledManifest(addonsDir))?.version).toBe('1.0.1');
+    expect(
+      await fs.promises.readFile(
+        path.join(addonsDir, 'RoomForty', 'Core.lua'),
+        'utf8',
+      ),
+    ).toBe('-- RoomForty Core 1.0.1\n');
+    // Same files, new contents: /reload is enough.
+    expect(after.addonNotice).toMatchObject({
+      from: '1.0.0',
+      to: '1.0.1',
+      needsGameRestart: false,
+    });
+
+    // After a Toolkit restart the download is used before the first install,
+    // so the built-in 1.0.0 is never put back.
+    WowAddonSync.resetForTests();
+    sync = WowAddonSync.getInstance();
+    sync.setAddonUpdateDepsForTests({
+      cacheDir: () => cacheDir,
+      appVersion: () => '1.9.194',
+    });
+    sync.start();
+    const restarted = await sync.installAddons(false);
+    expect(restarted.addonUpdate.source).toBe('download');
+    expect((await readInstalledManifest(addonsDir))?.version).toBe('1.0.1');
+    sync.stop();
+
+    // A Toolkit update that carries a newer addon wins over the download.
+    await writeBundledAddon(mockBundledRoot, '1.1.0', '120107');
+    WowAddonSync.resetForTests();
+    sync = WowAddonSync.getInstance();
+    sync.setAddonUpdateDepsForTests({
+      cacheDir: () => cacheDir,
+      appVersion: () => '1.9.195',
+    });
+    sync.start();
+    const newerApp = await sync.installAddons(false);
+    expect(newerApp.addonUpdate.source).toBe('app');
+    expect((await readInstalledManifest(addonsDir))?.version).toBe('1.1.0');
+    sync.stop();
+  });
+
+  test('addon-only update: a raider without the addons installed is left alone until they install', async () => {
+    await writeBundledAddon(mockBundledRoot, '1.0.0', '120107');
+    mockSignInState = 'signedOut';
+    const sync = WowAddonSync.getInstance();
+    sync.setAddonUpdateDepsForTests({
+      cacheDir: () => path.join(tmpRoot, 'userData', 'addon-updates'),
+      appVersion: () => '1.9.194',
+      get: fakeAddonGitHub('1.0.1', {
+        'RoomForty/Core.lua': '-- RoomForty Core 1.0.1\n',
+      }).get,
+    });
+    const res = await sync.checkAddonUpdate();
+    expect(res.addonUpdate.downloadedVersion).toBe('1.0.1');
+    expect(res.addonNotice).toBeNull();
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(false);
+
+    // The download is ready for when they install again.
+    const installed = await sync.installAddons(false);
+    expect(installed.installedVersion).toBe('1.0.1');
+    expect(installed.addonNotice).toMatchObject({
+      from: null,
+      to: '1.0.1',
+      needsGameRestart: true,
+    });
+  });
+
+  test('addon-only update: a failed check is reported and changes nothing', async () => {
+    await writeBundledAddon(mockBundledRoot, '1.0.0', '120107');
+    const sync = WowAddonSync.getInstance();
+    sync.setAddonUpdateDepsForTests({
+      cacheDir: () => path.join(tmpRoot, 'userData', 'addon-updates'),
+      appVersion: () => '1.9.194',
+      get: async () => ({ status: 500, data: null }),
+    });
+    const res = await sync.handle({ action: 'checkAddonUpdate' });
+    expect(res.ok).toBe(true);
+    const status = (res as { data: AddonSyncStatus }).data;
+    expect(status.addonUpdate.error).toMatch(/500/);
+    expect(status.addonUpdate.source).toBe('app');
+    expect(status.addonUpdate.lastCheckedAt).not.toBeNull();
   });
 
   test('installAddons works while signed out and uninstallAddons removes folders and pauses autoSync', async () => {

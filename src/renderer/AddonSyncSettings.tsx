@@ -54,10 +54,12 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
     setAutoSync,
     setWowRetailPath,
     openAddonsDir,
+    checkAddonUpdate,
   } = useAddonSync();
   const [busyOp, setBusyOp] = React.useState<
     null | 'sync' | 'install' | 'uninstall' | 'probe'
   >(null);
+  const addonUpdate = status?.addonUpdate ?? null;
   const [confirmUninstall, setConfirmUninstall] = React.useState(false);
 
   const info = describeAddonSync(status);
@@ -195,6 +197,28 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
       }
     } finally {
       setBusyOp(null);
+    }
+  };
+
+  const handleCheckAddonUpdate = async () => {
+    const before = status?.bundledVersion ?? null;
+    const res = await checkAddonUpdate();
+    if (!res.ok) {
+      toast({
+        title: "Couldn't check for addon updates",
+        description: friendlyError(res.error),
+        variant: 'destructive',
+      });
+      return;
+    }
+    const next = res.data.addonUpdate;
+    if (next.error || next.needsToolkit) return; // shown in the row
+    if (res.data.bundledVersion === before) {
+      toast({
+        title: before
+          ? `Room Forty addon v${before} is the newest`
+          : 'No addon update found',
+      });
     }
   };
 
@@ -472,6 +496,63 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
           )}
         </div>
       </SettingRow>
+
+      {addonUpdate && (
+        <SettingRow
+          label="Addon updates"
+          labelId={sid('addon-updates')}
+          help="New addon versions come straight from GitHub, without a Toolkit update. The Toolkit checks at startup and every 30 minutes, installs them, and tells you to /reload."
+        >
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-foreground num">
+            <span>
+              Addon:{' '}
+              <strong className="font-medium text-foreground-lighter">
+                {status?.bundledVersion ? `v${status.bundledVersion}` : '—'}
+              </strong>{' '}
+              {addonUpdate.source === 'download'
+                ? '(downloaded update)'
+                : '(built into the app)'}
+            </span>
+            {addonUpdate.checking ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Spinner size={14} />
+                Checking…
+              </span>
+            ) : (
+              addonUpdate.lastCheckedAt && (
+                <span>
+                  Checked:{' '}
+                  <strong className="font-medium text-foreground-lighter">
+                    {timeOfDay(addonUpdate.lastCheckedAt)}
+                  </strong>
+                </span>
+              )
+            )}
+            <Button
+              variant="outline"
+              size="xs"
+              className={settingsButtonClass}
+              disabled={addonUpdate.checking}
+              onClick={handleCheckAddonUpdate}
+            >
+              <RefreshCw size={13} className="mr-1.5" aria-hidden="true" />
+              Check now
+            </Button>
+          </div>
+          {addonUpdate.needsToolkit && (
+            <p className="mt-1 text-xs text-foreground">
+              Addon v{addonUpdate.needsToolkit.version} needs Toolkit{' '}
+              {addonUpdate.needsToolkit.minToolkit} or newer. Update the Toolkit
+              to get it.
+            </p>
+          )}
+          {addonUpdate.error && (
+            <p role="alert" className="mt-1 text-xs text-error-text">
+              {friendlyError(addonUpdate.error)}
+            </p>
+          )}
+        </SettingRow>
+      )}
 
       {status && (
         <SettingRow

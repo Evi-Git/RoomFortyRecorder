@@ -190,6 +190,8 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(res).toEqual({
       bundledVersion: null,
       installedVersion: null,
+      previousVersion: null,
+      needsGameRestart: false,
       interfaceVersion: null,
       updatedFiles: 0,
       removedFiles: 0,
@@ -233,6 +235,9 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(r1).toEqual({
       bundledVersion: '1.0.0',
       installedVersion: '1.0.0',
+      // A first install is new to WoW: it needs a restart, not a /reload.
+      previousVersion: null,
+      needsGameRestart: true,
       interfaceVersion: '120107',
       updatedFiles: 2,
       removedFiles: 0,
@@ -244,6 +249,41 @@ describe('addonInstaller & SavedVariables locator', () => {
     const r2 = await installBundledAddons(bundled, addons);
     expect(r2.updatedFiles).toBe(0);
     expect(r2.removedFiles).toBe(0);
+    expect(r2.needsGameRestart).toBe(false);
+
+    // Same file list, one file edited: /reload is enough.
+    const coreV11 = '-- RoomForty Core v1.0.1\n';
+    await fs.promises.writeFile(
+      path.join(bundled, 'RoomForty', 'Core.lua'),
+      coreV11,
+    );
+    await fs.promises.writeFile(
+      path.join(bundled, 'manifest.json'),
+      JSON.stringify({
+        ...manifestV1,
+        version: '1.0.1',
+        files: {
+          ...manifestV1.files,
+          'RoomForty/Core.lua': sha256Hex(coreV11),
+        },
+      }),
+    );
+    const rEdit = await installBundledAddons(bundled, addons);
+    expect(rEdit).toMatchObject({
+      previousVersion: '1.0.0',
+      installedVersion: '1.0.1',
+      updatedFiles: 1,
+      needsGameRestart: false,
+    });
+    await fs.promises.writeFile(
+      path.join(bundled, 'RoomForty', 'Core.lua'),
+      coreContent,
+    );
+    await fs.promises.writeFile(
+      path.join(bundled, 'manifest.json'),
+      JSON.stringify(manifestV1),
+    );
+    await installBundledAddons(bundled, addons);
 
     // Upgrade v1 -> v2: Core.lua unchanged, Old.lua removed, New.lua added, interfaceVersion bumped.
     const newContent = '-- New module v2\n';
@@ -268,6 +308,9 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(r3).toEqual({
       bundledVersion: '1.1.0',
       installedVersion: '1.1.0',
+      // A file was added and one removed: WoW needs a restart.
+      previousVersion: '1.0.0',
+      needsGameRestart: true,
       interfaceVersion: '120200, 120107',
       updatedFiles: 1,
       removedFiles: 1,
