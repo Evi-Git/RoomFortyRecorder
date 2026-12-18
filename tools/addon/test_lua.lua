@@ -1186,7 +1186,7 @@ test("Wave 6.1c ReadyCheck Q17: VersionCheckerMatrix merges full roster, flags o
   }
   local responses = {
     ["aegis-area52"] = {
-      sender = "Aegis-Area 52", ver = "0.2.0", plans = 4, rev = 2000, hash = "abc12345",
+      sender = "Aegis-Area 52", ver = RF.VERSION, plans = 4, rev = 2000, hash = "abc12345",
       addons = { BigWigs = "431.0.0", NorthernSkyRaidTools = "12.1.33" },
     },
     ["healer-area52"] = {
@@ -1199,7 +1199,7 @@ test("Wave 6.1c ReadyCheck Q17: VersionCheckerMatrix merges full roster, flags o
   assertEqual(stats.total, 4)
   assertEqual(stats.responded, 2)
   assertEqual(stats.outdated, 1)
-  assertEqual(stats.highestVer, "0.2.0")
+  assertEqual(stats.highestVer, RF.VERSION) -- the current addon, whatever its version
 
   -- Order: outdated first, then missing (online no response), then current, then offline
   assertEqual(rows[1].name, "Healer")
