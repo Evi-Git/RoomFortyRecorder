@@ -1780,6 +1780,79 @@ test("Warning Sound picker: built-in sounds first, then SharedMedia without repe
   if not ok then error(err, 0) end
 end)
 
+test("#288 N1: SharedMedia FileDataIDs play through PlaySoundFile; built-in names through PlaySound", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ResetForTests()
+  local realStub, realPlay, realFile = _G.LibStub, _G.PlaySound, _G.PlaySoundFile
+  local kit, file = {}, {}
+  local lsm = {
+    List = function(_, t) return t == "sound" and { "LSM FileID", "LSM Path" } or {} end,
+    Fetch = function(_, t, name)
+      if t ~= "sound" then return nil end
+      if name == "LSM FileID" then return 567458 end
+      if name == "LSM Path" then return "Interface\\Alarm.ogg" end
+      return nil
+    end,
+  }
+  _G.LibStub = function() return lsm end
+  _G.PlaySound = function(id) kit[#kit + 1] = id; return true end
+  _G.PlaySoundFile = function(f) file[#file + 1] = f; return true end
+  local ok, err = pcall(function()
+    local snd, isKit = RF.Theme.FetchSound("LSM FileID")
+    assertEqual(snd, 567458)
+    assertEqual(isKit, false)
+    snd, isKit = RF.Theme.FetchSound("Raid Warning")
+    assertEqual(snd, 8959)
+    assertEqual(isKit, true)
+
+    RF.Profile.SetOverride("audio.warnSound", "LSM FileID")
+    assertEqual(RF.Audio.PlayWarningSound("Reminders"), "ogg")
+    RF.Profile.SetOverride("audio.warnSound", "LSM Path")
+    assertEqual(RF.Audio.PlayWarningSound("Reminders"), "ogg")
+    RF.Profile.SetOverride("audio.warnSound", "Raid Warning")
+    assertEqual(RF.Audio.PlayWarningSound("Reminders"), "ogg")
+    assertEqual(table.concat(file, ","), "567458,Interface\\Alarm.ogg", "SharedMedia sounds use PlaySoundFile")
+    assertEqual(table.concat(kit, ","), "8959", "only the built-in name uses PlaySound, no Raid Warning fallback")
+
+    -- A cue named after a SharedMedia FileDataID plays as a file too.
+    file = {}
+    assertEqual(RF.Audio.PlayCue({ module = "Reminders", soundName = "LSM FileID", ttsDisabled = true }), "ogg")
+    assertEqual(file[1], 567458)
+  end)
+  _G.LibStub, _G.PlaySound, _G.PlaySoundFile = realStub, realPlay, realFile
+  RF.Profile.ResetActiveProfileOverrides()
+  if not ok then error(err, 0) end
+end)
+
+test("#288 N2: reminders warning on the same tick share one warning sound", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local realPlay, played = _G.PlaySound, {}
+  local ok, err = pcall(withFakeVoice, function(voice)
+    _G.PlaySound = function(id) played[#played + 1] = { id = id, at = voice.clock - 1000 }; return true end
+    local E = Reminders.Engine
+    RF.Profile.SetOverride("audio.warnStyle", "sound")
+    E.LoadDefaultPreview()
+    E.RunLiveTest(1000)
+    local rt = E.GetRuntime()
+    local twin = {}
+    for k, v in pairs(rt.reminders[1]) do twin[k] = v end
+    twin.id = "test-1-twin"
+    table.insert(rt.reminders, 2, twin)
+    while voice.clock < 1023 do
+      voice.step(0.05)
+      E.Evaluate(voice.clock)
+    end
+    assertTrue(rt.firedWarnings["test-1"] and rt.firedWarnings["test-1-twin"], "both reminders count as warned")
+    E.StopSession()
+    assertEqual(#played, 3, "two reminders at 4s give one sound, not two")
+  end)
+  _G.PlaySound = realPlay
+  RF.Profile.ResetActiveProfileOverrides()
+  if not ok then error(err, 0) end
+end)
+
 test("N3: numbers whose speech events never come are forgotten", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()

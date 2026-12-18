@@ -171,7 +171,7 @@ local BUILTIN_SOUNDS = {
   { name = "Raid Warning", kit = "RAID_WARNING", id = 8959 },
   { name = "Ready Check", kit = "READY_CHECK", id = 8960 },
   { name = "Alarm Clock", kit = "ALARM_CLOCK_WARNING_3" },
-  { name = "PvP Flag Taken", kit = "PVP_THROUGH_QUEUE" },
+  { name = "PvP Queue Ready", kit = "PVP_THROUGH_QUEUE" },
 }
 
 local function builtinSound(soundName)
@@ -185,20 +185,22 @@ local function builtinSound(soundName)
   return nil
 end
 
---- File path (SharedMedia) or SOUNDKIT ID (built-in name) for a sound name, or nil.
+--- The sound for a name, and whether it is a SOUNDKIT ID: `id, true` for a built-in
+--- name, `pathOrFileId, false` for SharedMedia, or nil. SharedMedia gives file paths
+--- or numeric FileDataIDs, which only `PlaySoundFile` plays (`#288 N1`).
 function Theme.FetchSound(soundName)
   if type(soundName) ~= "string" or soundName == "" then
     return nil
   end
   local builtin = builtinSound(soundName)
   if builtin then
-    return builtin
+    return builtin, true
   end
   local lsm = getLSM()
   if lsm and type(lsm.Fetch) == "function" then
     local path = lsm:Fetch("sound", soundName, true)
     if path then
-      return path
+      return path, false
     end
   end
   return nil

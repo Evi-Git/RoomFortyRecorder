@@ -733,7 +733,10 @@ local function renderRows()
       row.dropdown:SetOnChange(function(nextVal)
         RF.Profile.SetOverride(item.key, nextVal)
         if item.kind == "lsm_sound" and RF.Audio then
-          RF.Audio.PlayFile(RF.Theme.FetchSound(nextVal))
+          local snd, isKit = RF.Theme.FetchSound(nextVal)
+          if snd then
+            RF.Audio.PlayFile(snd, nil, isKit)
+          end
         end
         Settings.Refresh()
       end)

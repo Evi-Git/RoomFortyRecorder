@@ -538,6 +538,7 @@ function Engine.Evaluate(now)
   local glowEnabled = RF.Glow ~= nil and getSetting("reminders.glowUnits", true) ~= false
   local countdownLead = RF.Audio and RF.Audio.GetCountdownLead() or 0
   local warnWithSound = getSetting("audio.warnStyle", "countdown") == "sound"
+  local warnedThisTick = false
   local warnEnabled = getSetting("audio.countdownEnabled", true) ~= false
   -- Only the soonest reminder counts down aloud; two at once would mix their numbers.
   local soonest, soonestLeft, soonestSec = nil, nil, nil
@@ -591,7 +592,9 @@ function Engine.Evaluate(now)
           if warnEnabled and cdFrom and cdFrom >= 1 and remaining <= cdFrom and remaining > cueAt
             and not runtime.firedWarnings[rem.id] then
             runtime.firedWarnings[rem.id] = true
-            if RF.Audio then
+            -- Reminders warning on the same tick share one sound (`#288 N2`).
+            if RF.Audio and not warnedThisTick then
+              warnedThisTick = true
               RF.Audio.PlayWarningSound("Reminders")
             end
             events[#events + 1] = { kind = "warn", id = rem.id }
