@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.194] - 2026-12-18
+No guild server update needed if the server already runs 1.9.192.
+
+**Addon users:** the Toolkit updates the addons to `v0.2.1`. A `/reload` is enough.
+### Added
+- **Addon updates without a Toolkit update:** from now on, addon fixes can ship on their own. The Toolkit checks for a new addon at startup and every 30 minutes, installs it when auto-sync is on, and tells you to `/reload` (or to restart WoW, only when that's really needed). **Settings › Game › Addon updates › Check now** checks right away.
+- **Warning Style:** before each of your reminders, hear either the spoken countdown (default, unchanged) or **one sound** at the warning time. Pick the sound under **Settings › Core › Audio & Muter › Warning Sound**: built-in WoW sounds, or any sound from BigWigs, DBM or a media pack. "Spoken Countdown" is now "Warn Before Reminders" and "Countdown Start" is now "Warning Time"; your settings carry over.
+### Fixed
+- **"Font not set" Lua errors are gone:** `/rf preview` no longer throws, and neither do Big Text reminders or the settings sidebar.
+- **Uninstalling the addons always sticks**, even if an update was downloading at the same moment.
+- Installing or repairing the addons shows one clear message about `/reload` or restarting WoW, not two.
+
 ## [1.9.193] - 2026-12-16
 No guild server update needed if the server already runs 1.9.192.
 

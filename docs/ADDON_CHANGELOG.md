@@ -8,5 +8,13 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.1] - 2026-12-18
+Shipped inside Toolkit 1.9.194. A `/reload` is enough.
+### Added
+- **Warning Style:** before each of your reminders, hear the spoken countdown (default) or one sound at the warning time. Choose it in **Settings › Core › Audio & Muter** (Warning Style, Warning Sound). Sounds come from WoW or from BigWigs, DBM and media packs.
+### Fixed
+- No more "Font not set" Lua errors from `/rf preview`, Big Text reminders or the settings sidebar.
+- Reminders that reach their warning at the same moment play the warning sound once, not stacked.
+
 ## [0.2.0] - 2026-12-16
 Shipped inside Toolkit 1.9.193.
