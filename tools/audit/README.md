@@ -7,15 +7,16 @@ names from real logs).
 
 ## Roles
 
-- **Orchestrator** (a strong model — **Fable/Opus** or **Neon**): plans,
+- **Orchestrator** (a lead model — **Claude/Opus** or **Antigravity/Neon**): plans,
   writes each worker's brief, checks every high-impact finding against the
   code itself, ranks, and writes the report. It also looks at the real app
   for what a mock can't show (recording, Go live, sign-in, real server data).
-- **Workers** (read-only, one per area, in parallel): each gets
+- **Workers** (read-only, one per area, in parallel; **Claude/Sonnet** or
+  **Antigravity/Helium**, pinned explicitly, never `inherit`): each gets
   `BLUEPRINT.md` plus an area brief and writes one findings file (or returns
   findings directly when running in a read-only sandbox).
-- **Cross-model reviewer / builder** (the *other* strong model family — Neon
-  reviewing Fable's waves, or Fable reviewing Neon's): an independent pass
+- **Other-side reviewer / builder** (the *other* agent — Antigravity
+  reviewing Claude's waves, or Claude reviewing Antigravity's): an independent pass
   over a finished diff, the final ranking, or the waves the other family just
   shipped.
 

@@ -2,12 +2,19 @@
 
 - <!-- Concise bullet list of what changed and why -->
 
-## Cross-Model Handoff
+## Contract
 
-- **Built by:** <!-- Claude (Fable/Opus) | Antigravity (Neon) | Maintainer -->
+- **Contract:** <!-- decisions/specs/<slice>.md (Tier 2 features) | bugfix / Q# | review fixes #<n> A#/C# | chore -->
+- **Deviations:** <!-- none | D1: moved X because Y (one line each; only a silent deviation blocks) -->
+- **Tier:** <!-- 0 (release, docs, notes, agent config: CI only) | 1 (small follow-up: fresh same-side reviewer) | 2 (other side reviews) -->
+- **Size:** <!-- net code lines, excluding lockfiles, generated files and fixtures (soft cap ≈1,000) -->
+
+## Handoff
+
+- **Built by:** <!-- Claude/Opus | Claude/Sonnet | Antigravity/Neon | Antigravity/Helium | Evi -->
 - **Touches `guild-cloud-server/server-files.txt` files?** <!-- No | Yes (needs `SERVER_CHANGED_IN` bump in the wave release PR) -->
 - **Trade-offs & risks:** <!-- Key design choices, edge cases, or assumptions -->
-- **Reviewer focus areas:** <!-- Specific files, state transitions, or races for adversarial cross-review -->
+- **Reviewer focus areas:** <!-- Specific files, state transitions, or races for the adversarial review -->
 
 ## Invariants Checked (`CLAUDE.md` + `.claude/rules/`)
 
@@ -21,4 +28,6 @@
 - [ ] `npx eslint src --ext .ts,.tsx --max-warnings 0`
 - [ ] `npx jest src/__tests__/parsing src/__tests__/renderer src/__tests__/main src/__tests__/cloud`
 - [ ] `cd guild-cloud-server && node --test`
-- [ ] Local UI / harness check (`tools/harness/`) — *if applicable*
+- [ ] Addon: `lua5.1 tools/addon/test_lua.lua` and `node tools/addon/build-manifest.mjs --check` — *if `assets/addon/` changed*
+- [ ] UI-heavy app change: `tools/harness/shots.mjs` screenshots attached — *if applicable*
+- [ ] Addon UI change: added to Evi's batched in-game check in `WAVE.md` — *if applicable*
