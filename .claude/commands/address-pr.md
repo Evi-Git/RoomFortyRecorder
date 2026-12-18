@@ -1,4 +1,4 @@
-Read and address the cross-model review comments on Pull Request `$ARGUMENTS` in `Evi-Git/RoomFortyRecorder`.
+Read and address the review comments on Pull Request `$ARGUMENTS` in `Evi-Git/RoomFortyRecorder`.
 
 ## Rules
 
@@ -15,7 +15,8 @@ Read and address the cross-model review comments on Pull Request `$ARGUMENTS` in
    - `gh api --paginate $R/pulls/$ARGUMENTS/reviews` and `gh api --paginate $R/pulls/$ARGUMENTS/comments`
 2. Check out the PR branch on a clean tree (works in single-branch clones):
    `git fetch origin +refs/heads/<head ref>:refs/remotes/origin/<head ref> && git switch -c <head ref> --track origin/<head ref>` (or `git switch <head ref>` / `git worktree add ../pr-$ARGUMENTS -b <head ref> origin/<head ref>`).
-3. Triage every numbered item (`N1`… / `C1`…) against live code: fix confirmed issues with tests; prepare concise `file:line` rationale for any disputed item.
+3. Triage every numbered item (`A1`… / `N1`… / `C1`…) against live code: fix confirmed issues with tests; prepare concise `file:line` rationale for any disputed item.
 4. Run targeted tests while iterating, then the full verification suite in `CLAUDE.md` before pushing.
-5. Push fixes and post one reply review starting with `**Reply (<model>) to review <id>** · head <short sha>`, answering every number as **Fixed** (`sha`) or **Not changed** (`file:line`):
+5. Push fixes and post one reply review starting with `**Reply (<Agent>) to review <id>** · head <short sha>`, answering every number as **Fixed** (`sha`) or **Not changed** (`file:line`):
    `gh api $R/pulls/$ARGUMENTS/reviews -f event=COMMENT -F body=@reply.md`
+6. Move the turn label to who checks next (replace, don't stack): after *Changes requested* → the reviewer's side for a blocker-only delta re-check; after *Approve with small fixes* → a fresh same-side reviewer (`tier:1`; Claude: the `reviewer` agent). `gh api -X DELETE $R/issues/$ARGUMENTS/labels/<old>` then `gh api $R/issues/$ARGUMENTS/labels -f 'labels[]=<new>'`. Add one `## Recent` row to `WAVE.md` only if no PR shows it.
