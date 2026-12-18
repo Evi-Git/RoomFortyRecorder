@@ -243,7 +243,7 @@ local function openPasteModal()
       edit:SetFocus()
     end)
 
-    local budgetText = f.body:CreateFontString(nil, "OVERLAY")
+    local budgetText = f.body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     budgetText:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 14, 17)
     RF.Theme.StyleFontString(budgetText, 10.5, "textSecondary", "window")
     budgetText:SetText("Paste a raid note with boss header and timed lines...")

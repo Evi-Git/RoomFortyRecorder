@@ -292,7 +292,7 @@ local function openGearPopover(anchorDef, anchorFrame)
     if not row then
       row = CreateFrame("Frame", nil, pop.body)
       row:SetSize(288, 42)
-      row.lbl = row:CreateFontString(nil, "OVERLAY")
+      row.lbl = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       row.lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
       RF.Theme.StyleFontString(row.lbl, 11.5, "textSecondary", "window")
 
@@ -443,7 +443,7 @@ local function createPreviewAnchor(anchorDef)
   RF.Theme.ApplyGlassFrame(handle, "bgAccentBtn", { hairlineKey = "accentCyan", specular = true })
   f.handle = handle
 
-  local title = handle:CreateFontString(nil, "OVERLAY")
+  local title = handle:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("LEFT", handle, "LEFT", 10, 0)
   RF.Theme.StyleFontString(title, 11.5, "textPrimary", "window")
   title:SetText(anchorDef.label)
@@ -464,7 +464,7 @@ local function createPreviewAnchor(anchorDef)
   gearBtn:SetPoint("RIGHT", handle, "RIGHT", -4, 0)
   f.gearBtn = gearBtn
 
-  local coordText = handle:CreateFontString(nil, "OVERLAY")
+  local coordText = handle:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   coordText:SetPoint("RIGHT", gearBtn, "LEFT", -8, 0)
   RF.Theme.StyleFontString(coordText, 10, "accentText", "window")
   f.coordText = coordText
@@ -495,17 +495,20 @@ local function createPreviewAnchor(anchorDef)
       item.icon:SetPoint("TOPLEFT", 1, -1)
       item.icon:SetPoint("BOTTOMRIGHT", -1, 1)
       item.icon:SetTexture(SAMPLE_ICONS[i].icon)
-      item.timer = item:CreateFontString(nil, "OVERLAY")
+      item.timer = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       item.timer:SetPoint("CENTER", 0, 0)
-      item.label = item:CreateFontString(nil, "OVERLAY")
+      item.label = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       item.label:SetPoint("TOP", item, "BOTTOM", 0, -2)
+      -- WoW errors on SetText before a font is set; ApplyLayout restyles it later.
+      RF.Theme.StyleFontString(item.timer, 18, "textPrimary", "hud")
+      RF.Theme.StyleFontString(item.label, 12, "textPrimary", "hud")
       item.label:SetText(SAMPLE_ICONS[i].name)
       f.samples[i] = item
     end
   elseif anchorDef.id == "text" then
     for i = 1, #SAMPLE_TEXTS do
       local row = CreateFrame("Frame", nil, stage)
-      row.label = row:CreateFontString(nil, "OVERLAY")
+      row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       row.label:SetPoint("CENTER", row, "CENTER", 0, 0)
       row.label:SetJustifyH("CENTER")
       f.samples[i] = row
@@ -520,9 +523,9 @@ local function createPreviewAnchor(anchorDef)
       row.iconTex:SetTexture(SAMPLE_BARS[i].icon)
       row.bar = CreateFrame("StatusBar", nil, row)
       row.bar:SetMinMaxValues(0, 1)
-      row.label = row.bar:CreateFontString(nil, "OVERLAY")
+      row.label = row.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       row.label:SetJustifyH("LEFT")
-      row.timer = row.bar:CreateFontString(nil, "OVERLAY")
+      row.timer = row.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       row.timer:SetJustifyH("RIGHT")
       f.samples[i] = row
     end
@@ -550,10 +553,13 @@ local function createPreviewAnchor(anchorDef)
         item.iconMask:SetAllPoints(item.icon)
         item.icon:AddMaskTexture(item.iconMask)
       end
-      item.timer = item:CreateFontString(nil, "OVERLAY")
+      item.timer = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       item.timer:SetPoint("CENTER", 0, 0)
-      item.label = item:CreateFontString(nil, "OVERLAY")
+      item.label = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       item.label:SetPoint("TOP", item, "BOTTOM", 0, -3)
+      -- WoW errors on SetText before a font is set; ApplyLayout restyles it later.
+      RF.Theme.StyleFontString(item.timer, 18, "textPrimary", "hud")
+      RF.Theme.StyleFontString(item.label, 12, "textPrimary", "hud")
       item.label:SetText(SAMPLE_CIRCLES[i].name)
       f.samples[i] = item
     end
@@ -594,7 +600,7 @@ local function createPreviewAnchor(anchorDef)
       tx = tx + 78
     end
 
-    local body = panel:CreateFontString(nil, "OVERLAY")
+    local body = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     body:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 4, -8)
     body:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -10, 10)
     body:SetJustifyH("LEFT")
@@ -833,7 +839,7 @@ local function ensureControlBar()
   RF.Theme.ApplyGlassFrame(bar, "bgShell", { hairlineKey = "accentCyan", specular = true })
   bar:Hide()
 
-  local badge = bar:CreateFontString(nil, "OVERLAY")
+  local badge = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   badge:SetPoint("LEFT", bar, "LEFT", 14, 0)
   RF.Theme.StyleFontString(badge, 12, "accentCyan", "window")
   badge:SetText("PREVIEW MODE")

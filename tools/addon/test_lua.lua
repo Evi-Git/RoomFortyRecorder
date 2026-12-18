@@ -1025,6 +1025,31 @@ test("Comms.IsAuthorizedOfficerSender checks secret before string comparison (Ni
   _G.issecretvalue = nil
 end)
 
+test("Every FontString is created with a font template, so SetText can never hit 'Font not set'", function()
+  local files = {
+    "Audio", "Break", "Comms", "EncounterBus", "Glow", "Init", "Mover", "Preview", "Profile", "ReadyCheck", "Settings", "Theme", "Widgets",
+  }
+  local paths = {}
+  for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
+  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher" }) do
+    paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
+  end
+  local bad = {}
+  for _, path in ipairs(paths) do
+    local fh = assert(io.open(path, "r"))
+    local n = 0
+    for line in fh:lines() do
+      n = n + 1
+      for args in line:gmatch("CreateFontString(%b())") do
+        local _, commas = args:gsub(",", "")
+        if commas < 2 then bad[#bad + 1] = path .. ":" .. n end
+      end
+    end
+    fh:close()
+  end
+  assertEqual(#bad, 0, "CreateFontString without a template at " .. table.concat(bad, ", "))
+end)
+
 -- ---- 14. Wave 6.1c Settings UX, Widget Kit, Preview Mode & Version Matrix --
 
 test("Wave 6.1c Theme: single Atmospheric Glass skin ignores legacy native override & Q10 resolves icons", function()
@@ -1686,6 +1711,148 @@ test("Countdown sounds: ttsOverSound speaks numbers, and a sound pack keeps its 
   if not ok then error(err, 0) end
 end)
 
+test("Warning Style 'Sound file': one sound at each reminder's warning time, no numbers, callouts on time", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local realPlay, played = _G.PlaySound, {}
+  local ok, err = pcall(withFakeVoice, function(voice)
+    _G.PlaySound = function(id) played[#played + 1] = { id = id, at = voice.clock - 1000 }; return true end
+    local E = Reminders.Engine
+    RF.Profile.SetOverride("audio.warnStyle", "sound")
+    E.LoadDefaultPreview()
+    E.RunLiveTest(1000)
+    while voice.clock < 1023 do
+      voice.step(0.05)
+      E.Evaluate(voice.clock)
+    end
+    E.StopSession()
+    -- /rf test: callouts at 4s (countdown 3), 12s (3) and 21s (5).
+    assertEqual(#played, 3, "one warning per reminder")
+    local want = { 1, 9, 16 }
+    for i = 1, 3 do
+      assertEqual(played[i].id, 8959, "default warning sound is Raid Warning")
+      assertTrue(math.abs(played[i].at - want[i]) <= 0.06, string.format("warning %d at %.2fs, want %ds", i, played[i].at, want[i]))
+    end
+    local callouts = 0
+    for _, sp in ipairs(voice.spoken) do
+      assertTrue(tonumber(sp.text) == nil, "no spoken numbers with Sound file, heard " .. sp.text)
+      callouts = callouts + 1
+    end
+    assertEqual(callouts, 3, "callouts are still spoken at zero")
+
+    -- Warnings off: no sound, no numbers, callouts only.
+    played = {}
+    voice.spoken = {}
+    RF.Profile.SetOverride("audio.countdownEnabled", false)
+    E.LoadDefaultPreview()
+    E.RunLiveTest(voice.clock)
+    local stopAt = voice.clock + 23
+    while voice.clock < stopAt do
+      voice.step(0.05)
+      E.Evaluate(voice.clock)
+    end
+    E.StopSession()
+    assertEqual(#played, 0, "no warning sound when warnings are off")
+    assertEqual(#voice.spoken, 3)
+  end)
+  _G.PlaySound = realPlay
+  RF.Profile.ResetActiveProfileOverrides()
+  if not ok then error(err, 0) end
+end)
+
+test("Warning Sound picker: built-in sounds first, then SharedMedia without repeats; names resolve to play", function()
+  local realStub = _G.LibStub
+  local lsm = {
+    List = function(_, t) return t == "sound" and { "None", "Raid Warning", "BigWigs: Alarm" } or {} end,
+    Fetch = function(_, t, name) return t == "sound" and name == "BigWigs: Alarm" and "Interface\\Alarm.ogg" or nil end,
+  }
+  _G.LibStub = function() return lsm end
+  local ok, err = pcall(function()
+    -- No SOUNDKIT outside the game: only the sounds with a known ID are offered.
+    assertEqual(table.concat(RF.Theme.ListSounds(), ","), "Raid Warning,Ready Check,BigWigs: Alarm")
+    assertEqual(RF.Theme.FetchSound("Raid Warning"), 8959)
+    assertEqual(RF.Theme.FetchSound("BigWigs: Alarm"), "Interface\\Alarm.ogg")
+    _G.SOUNDKIT = { RAID_WARNING = 8959, READY_CHECK = 8960, ALARM_CLOCK_WARNING_3 = 12889, PVP_THROUGH_QUEUE = 8459 }
+    assertEqual(#RF.Theme.ListSounds(), 5)
+    assertEqual(RF.Theme.FetchSound("Alarm Clock"), 12889)
+  end)
+  _G.LibStub, _G.SOUNDKIT = realStub, nil
+  if not ok then error(err, 0) end
+end)
+
+test("#288 N1: SharedMedia FileDataIDs play through PlaySoundFile; built-in names through PlaySound", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ResetForTests()
+  local realStub, realPlay, realFile = _G.LibStub, _G.PlaySound, _G.PlaySoundFile
+  local kit, file = {}, {}
+  local lsm = {
+    List = function(_, t) return t == "sound" and { "LSM FileID", "LSM Path" } or {} end,
+    Fetch = function(_, t, name)
+      if t ~= "sound" then return nil end
+      if name == "LSM FileID" then return 567458 end
+      if name == "LSM Path" then return "Interface\\Alarm.ogg" end
+      return nil
+    end,
+  }
+  _G.LibStub = function() return lsm end
+  _G.PlaySound = function(id) kit[#kit + 1] = id; return true end
+  _G.PlaySoundFile = function(f) file[#file + 1] = f; return true end
+  local ok, err = pcall(function()
+    local snd, isKit = RF.Theme.FetchSound("LSM FileID")
+    assertEqual(snd, 567458)
+    assertEqual(isKit, false)
+    snd, isKit = RF.Theme.FetchSound("Raid Warning")
+    assertEqual(snd, 8959)
+    assertEqual(isKit, true)
+
+    RF.Profile.SetOverride("audio.warnSound", "LSM FileID")
+    assertEqual(RF.Audio.PlayWarningSound("Reminders"), "ogg")
+    RF.Profile.SetOverride("audio.warnSound", "LSM Path")
+    assertEqual(RF.Audio.PlayWarningSound("Reminders"), "ogg")
+    RF.Profile.SetOverride("audio.warnSound", "Raid Warning")
+    assertEqual(RF.Audio.PlayWarningSound("Reminders"), "ogg")
+    assertEqual(table.concat(file, ","), "567458,Interface\\Alarm.ogg", "SharedMedia sounds use PlaySoundFile")
+    assertEqual(table.concat(kit, ","), "8959", "only the built-in name uses PlaySound, no Raid Warning fallback")
+
+    -- A cue named after a SharedMedia FileDataID plays as a file too.
+    file = {}
+    assertEqual(RF.Audio.PlayCue({ module = "Reminders", soundName = "LSM FileID", ttsDisabled = true }), "ogg")
+    assertEqual(file[1], 567458)
+  end)
+  _G.LibStub, _G.PlaySound, _G.PlaySoundFile = realStub, realPlay, realFile
+  RF.Profile.ResetActiveProfileOverrides()
+  if not ok then error(err, 0) end
+end)
+
+test("#288 N2: reminders warning on the same tick share one warning sound", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local realPlay, played = _G.PlaySound, {}
+  local ok, err = pcall(withFakeVoice, function(voice)
+    _G.PlaySound = function(id) played[#played + 1] = { id = id, at = voice.clock - 1000 }; return true end
+    local E = Reminders.Engine
+    RF.Profile.SetOverride("audio.warnStyle", "sound")
+    E.LoadDefaultPreview()
+    E.RunLiveTest(1000)
+    local rt = E.GetRuntime()
+    local twin = {}
+    for k, v in pairs(rt.reminders[1]) do twin[k] = v end
+    twin.id = "test-1-twin"
+    table.insert(rt.reminders, 2, twin)
+    while voice.clock < 1023 do
+      voice.step(0.05)
+      E.Evaluate(voice.clock)
+    end
+    assertTrue(rt.firedWarnings["test-1"] and rt.firedWarnings["test-1-twin"], "both reminders count as warned")
+    E.StopSession()
+    assertEqual(#played, 3, "two reminders at 4s give one sound, not two")
+  end)
+  _G.PlaySound = realPlay
+  RF.Profile.ResetActiveProfileOverrides()
+  if not ok then error(err, 0) end
+end)
+
 test("N3: numbers whose speech events never come are forgotten", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
@@ -2132,9 +2299,16 @@ local function runMockedWoWTests()
     function r:Show() self._shown = true end
     function r:Hide() self._shown = false end
     function r:IsShown() return self._shown == true end
-    function r:SetText(t) self._text = tostring(t or "") end
+    function r:SetText(t)
+      -- Like WoW: a FontString with no font errors on SetText ("Font not set").
+      if self._kind == "FontString" and not self._fontSet then
+        error("FontString:SetText(): Font not set", 2)
+      end
+      self._text = tostring(t or "")
+    end
     function r:GetText() return self._text end
-    function r:SetFont(path, sz, flags) self._fontPath = path; self._fontSize = sz; self._fontFlags = flags end
+    function r:SetFont(path, sz, flags) self._fontPath = path; self._fontSize = sz; self._fontFlags = flags; self._fontSet = true end
+    function r:SetFontObject(obj) self._fontObject = obj; self._fontSet = true end
     function r:GetFont() return self._fontPath or "Fonts\\FRIZQT__.TTF", self._fontSize, self._fontFlags end
     function r:SetTextColor(cr, cg, cb, ca) self._color = { cr, cg, cb, ca } end
     function r:SetShadowOffset() end
@@ -2243,7 +2417,11 @@ local function runMockedWoWTests()
     end
     function f:CreateTexture() return newMockRegion(self, "Texture") end
     function f:CreateMaskTexture() return newMockRegion(self, "MaskTexture") end
-    function f:CreateFontString() return newMockRegion(self, "FontString") end
+    function f:CreateFontString(_, _, inherits)
+      local fs = newMockRegion(self, "FontString")
+      if inherits then fs._fontObject = inherits; fs._fontSet = true end
+      return fs
+    end
     function f:GetLeft() return resolveRect(self).l end
     function f:GetTop() return resolveRect(self).t end
     function f:GetCenter()
@@ -2537,6 +2715,25 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertEqual(lockedRow._bgColor[1], pal.bgDisabled[1], "locked row hover must keep bgDisabled")
     lockedRow:Fire("OnLeave")
     assertEqual(lockedRow._bgColor[1], pal.bgDisabled[1], "locked row leave must keep bgDisabled")
+  end)
+
+  test("Audio page: Warning Style and the Warning Sound picker render, and picking a sound plays it", function()
+    local realPlay, played = _G.PlaySound, {}
+    _G.PlaySound = function(id) played[#played + 1] = id; return true end
+    MRF.Settings.Open("Core", "Audio & Muter")
+    local sf = _G.RoomFortySettingsFrame
+    local soundRow
+    for i = 1, #(sf.rowPool or {}) do
+      local row = sf.rowPool[i]
+      if row:IsShown() and row.label:GetText() == "Warning Sound" then soundRow = row end
+    end
+    assertTrue(soundRow ~= nil, "Warning Sound row is shown")
+    assertEqual(soundRow.dropdown._options[1][1], "Raid Warning")
+    soundRow.dropdown._onChange("Ready Check")
+    assertEqual(MRF.Profile.Get("audio.warnSound"), "Ready Check")
+    assertEqual(played[#played], 8960, "picking a sound previews it")
+    _G.PlaySound = realPlay
+    MRF.Profile.ResetActiveProfileOverrides()
   end)
 
   test("Q3: The reminder tick stays inside its garbage budget with the full HUD and note drawn", function()

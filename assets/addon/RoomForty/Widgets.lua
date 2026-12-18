@@ -302,7 +302,7 @@ function Widgets.CreateButton(parent, opts)
   btn._hovered = false
   btn._fontSize = opts.fontSize or 12
 
-  local text = btn:CreateFontString(nil, "OVERLAY")
+  local text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   text:SetPoint("CENTER", 0, 0)
   RF.Theme.StyleFontString(text, btn._fontSize, v.text, "window")
   text:SetText(opts.label or "")
@@ -478,13 +478,13 @@ function Widgets.CreateWindowShell(opts)
   accentDot:SetColorTexture(cy[1], cy[2], cy[3], 1.0)
   f.accentDot = accentDot
 
-  local titleText = header:CreateFontString(nil, "OVERLAY")
+  local titleText = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   titleText:SetPoint("LEFT", accentDot, "RIGHT", 8, 0)
   RF.Theme.StyleFontString(titleText, opts.titleSize or 15, "textPrimary", "window")
   titleText:SetText(opts.title or "Room Forty")
   f.titleText = titleText
 
-  local subtitleText = header:CreateFontString(nil, "OVERLAY")
+  local subtitleText = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   subtitleText:SetPoint("LEFT", titleText, "RIGHT", 8, -1)
   RF.Theme.StyleFontString(subtitleText, 10.5, "textMuted", "window")
   subtitleText:SetText(opts.subtitle or "")
@@ -562,7 +562,7 @@ function Widgets.CreateToggleSwitch(parent, opts)
   holder.knob = knob
 
   if showText then
-    local st = holder:CreateFontString(nil, "OVERLAY")
+    local st = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     st:SetPoint("LEFT", track, "RIGHT", 8, 0)
     RF.Theme.StyleFontString(st, 11.5, "textSecondary", "window")
     holder.stateLabel = st
@@ -718,13 +718,13 @@ function Widgets.CreateSliderWithInput(parent, opts)
   container.thumb = thumb
 
   if opts.showMinMax then
-    local minFs = container:CreateFontString(nil, "OVERLAY")
+    local minFs = container:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     minFs:SetPoint("TOPLEFT", trackBg, "BOTTOMLEFT", 0, -4)
     RF.Theme.StyleFontString(minFs, 9.5, "textMuted", "window")
     minFs:SetText(Widgets.FormatNumber(state.min, state.step))
     container.minLabel = minFs
 
-    local maxFs = container:CreateFontString(nil, "OVERLAY")
+    local maxFs = container:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     maxFs:SetPoint("TOPRIGHT", trackBg, "BOTTOMRIGHT", 0, -4)
     RF.Theme.StyleFontString(maxFs, 9.5, "textMuted", "window")
     maxFs:SetText(Widgets.FormatNumber(state.max, state.step))
@@ -916,7 +916,7 @@ function Widgets.CreateDropdown(parent, opts)
   btn._onChange = opts.onChange
   btn._placeholder = opts.placeholder or "Select..."
 
-  local text = btn:CreateFontString(nil, "OVERLAY")
+  local text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   text:SetPoint("LEFT", btn, "LEFT", 10, 0)
   text:SetPoint("RIGHT", btn, "RIGHT", -24, 0)
   text:SetJustifyH("LEFT")
@@ -1010,7 +1010,7 @@ function Widgets.CreateDropdown(parent, opts)
         stripe:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 2)
         stripe:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
         row.stripe = stripe
-        local fs = row:CreateFontString(nil, "OVERLAY")
+        local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         fs:SetPoint("LEFT", row, "LEFT", 8, 0)
         fs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
         fs:SetJustifyH("LEFT")
@@ -1245,7 +1245,7 @@ function Widgets.CreateEditBox(parent, opts)
   RF.Theme.ApplyBackdrop(box, "bgControl", "borderHairline")
   RF.Theme.StyleFontString(box, opts.fontSize or 11.5, "textPrimary", "window")
 
-  local placeholder = box:CreateFontString(nil, "OVERLAY")
+  local placeholder = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   placeholder:SetPoint("LEFT", box, "LEFT", leftInset, 0)
   placeholder:SetPoint("RIGHT", box, "RIGHT", -rightInset, 0)
   placeholder:SetJustifyH("LEFT")
@@ -1258,7 +1258,7 @@ function Widgets.CreateEditBox(parent, opts)
     clearBtn = CreateFrame("Button", nil, box)
     clearBtn:SetSize(18, 18)
     clearBtn:SetPoint("RIGHT", box, "RIGHT", -4, 0)
-    local cf = clearBtn:CreateFontString(nil, "OVERLAY")
+    local cf = clearBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     cf:SetPoint("CENTER", 0, 0)
     RF.Theme.StyleFontString(cf, 11, "textMuted", "window")
     cf:SetText("x")
@@ -1348,7 +1348,7 @@ function Widgets.CreateCollapsibleEditorSection(parent, opts)
   local cy = RF.Theme.GetColor("accentCyan")
   checkFill:SetColorTexture(cy[1], cy[2], cy[3], 1)
 
-  local title = hdr:CreateFontString(nil, "OVERLAY")
+  local title = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("LEFT", check, "RIGHT", 8, 0)
   RF.Theme.StyleFontString(title, 12, "textPrimary", "window")
   title:SetText(opts.title or "Section")
@@ -1437,7 +1437,7 @@ function Widgets.CreateSyncStatusPill(parent, opts)
   dot:SetTexture(RF.Theme.WHITE_TEX)
   pill.dot = dot
 
-  local label = pill:CreateFontString(nil, "OVERLAY")
+  local label = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   label:SetPoint("LEFT", dot, "RIGHT", 6, 0)
   label:SetPoint("RIGHT", pill, "RIGHT", -8, 0)
   label:SetJustifyH("LEFT")
