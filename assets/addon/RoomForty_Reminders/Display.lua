@@ -130,7 +130,7 @@ local function ensureAnchors()
     noteAnchor:SetFrameStrata("LOW")
     RF.Theme.ApplyGlassFrame(noteAnchor, "bgShell", { specular = true })
 
-    local hdr = noteAnchor:CreateFontString(nil, "OVERLAY")
+    local hdr = noteAnchor:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     hdr:SetPoint("TOPLEFT", 10, -7)
     hdr:SetPoint("RIGHT", noteAnchor, "RIGHT", -10, 0)
     hdr:SetJustifyH("LEFT")
@@ -139,7 +139,7 @@ local function ensureAnchors()
     hdr:SetText("RAID NOTE")
     noteAnchor.header = hdr
 
-    local body = noteAnchor:CreateFontString(nil, "OVERLAY")
+    local body = noteAnchor:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     body:SetPoint("TOPLEFT", 10, -25)
     body:SetPoint("BOTTOMRIGHT", -10, 10)
     body:SetJustifyH("LEFT")
@@ -223,8 +223,8 @@ local function acquireItem(idx)
     w.overlay:SetFrameLevel(baseLvl + 2)
   end
 
-  w.label = w.overlay:CreateFontString(nil, "OVERLAY")
-  w.timer = w.overlay:CreateFontString(nil, "OVERLAY")
+  w.label = w.overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  w.timer = w.overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 
   itemPool[idx] = w
   return w
@@ -494,6 +494,8 @@ function Display.RenderReminders(visibleList)
           w.label:SetJustifyH("CENTER")
           w.label:SetWordWrap(false)
           RF.Theme.StyleFontString(w.label, textFontSize, isUrgent and "statusRed" or "textPrimary", "hud")
+          -- Big Text shows its countdown in the label; the timer is cleared below and needs a font first.
+          RF.Theme.StyleFontString(w.timer, textFontSize, "textPrimary", "hud")
           if custom then
             w.label:SetTextColor(custom[1], custom[2], custom[3], 1)
           end

@@ -245,7 +245,7 @@ local function ensureAuditFrame()
   auditFrame.chips = {}
   auditFrame:Hide()
 
-  local header = auditFrame:CreateFontString(nil, "OVERLAY")
+  local header = auditFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   header:SetPoint("LEFT", 12, 0)
   RF.Theme.StyleFontString(header, 11.5, "accentCyan", "hud")
   header:SetText("READY")
@@ -285,7 +285,7 @@ function RC.ShowAuditBar()
     if not badge then
       badge = CreateFrame("Frame", nil, auditFrame, "BackdropTemplate")
       badge:SetHeight(24)
-      local fs = badge:CreateFontString(nil, "OVERLAY")
+      local fs = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       fs:SetPoint("CENTER")
       badge.text = fs
       auditFrame.chips[i] = badge
@@ -350,9 +350,9 @@ function RC.ShowAssignments(lines)
     assignFrame:SetClampedToScreen(true)
     -- Follows the audit bar's anchor, which keeps its place even while hidden.
     assignFrame:SetPoint("TOP", auditFrame, "BOTTOM", 0, -6)
-    assignFrame.title = assignFrame:CreateFontString(nil, "OVERLAY")
+    assignFrame.title = assignFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     assignFrame.title:SetPoint("TOPLEFT", assignFrame, "TOPLEFT", 12, -8)
-    assignFrame.body = assignFrame:CreateFontString(nil, "OVERLAY")
+    assignFrame.body = assignFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     assignFrame.body:SetPoint("TOPLEFT", assignFrame, "TOPLEFT", 12, -26)
     assignFrame.body:SetWidth(ASSIGN_WIDTH - 24)
     assignFrame.body:SetJustifyH("LEFT")
@@ -825,7 +825,7 @@ local function ensureVerMatrix()
   RF.Theme.ApplyBackdrop(footer, "bgHeaderBot", "borderHairline")
   f.footer = footer
 
-  local trackLbl = footer:CreateFontString(nil, "OVERLAY")
+  local trackLbl = footer:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   trackLbl:SetPoint("LEFT", footer, "LEFT", 12, 0)
   RF.Theme.StyleFontString(trackLbl, 11, "textSecondary", "window")
   trackLbl:SetText("Track addon:")
@@ -868,7 +868,7 @@ local function ensureVerMatrix()
   addBtn:SetPoint("LEFT", trackBox, "RIGHT", 6, 0)
   f.addBtn = addBtn
 
-  local summaryText = footer:CreateFontString(nil, "OVERLAY")
+  local summaryText = footer:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   summaryText:SetPoint("RIGHT", footer, "RIGHT", -12, 0)
   RF.Theme.StyleFontString(summaryText, 11, "textSecondary", "window")
   f.summaryText = summaryText
@@ -928,7 +928,7 @@ local function refreshVerWindow()
     if not hdr then
       hdr = CreateFrame("Button", nil, verFrame.colHdr)
       hdr:SetHeight(24)
-      hdr.fs = hdr:CreateFontString(nil, "OVERLAY")
+      hdr.fs = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       hdr.fs:SetAllPoints(hdr)
       hdr.fs:SetJustifyH("LEFT")
       hdr.fs:SetWordWrap(false)
@@ -1017,7 +1017,7 @@ local function refreshVerWindow()
     for c = 1, #cellValues do
       local fs = row.cells[c]
       if not fs then
-        fs = row:CreateFontString(nil, "OVERLAY")
+        fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         fs:SetJustifyH("LEFT")
         fs:SetWordWrap(false)
         row.cells[c] = fs

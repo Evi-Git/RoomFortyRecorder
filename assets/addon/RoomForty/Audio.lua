@@ -255,19 +255,24 @@ end
 
 -- ---- Sound & OGG Pack Player (OGG > TTS > Sound pipeline) ------------------
 
-function Audio.PlayFile(pathOrId, moduleName)
+--- Play a sound file (path or FileDataID) or, when `isSoundKit` is true, a SOUNDKIT ID.
+--- Without `isSoundKit`, a number is taken as a SOUNDKIT ID (the fallback IDs).
+function Audio.PlayFile(pathOrId, moduleName, isSoundKit)
   if not Audio.IsAudioAllowed(moduleName) then
     return false
   end
   local ch = Audio.GetChannel()
-  if type(pathOrId) == "number" then
+  if isSoundKit == nil then
+    isSoundKit = type(pathOrId) == "number"
+  end
+  if isSoundKit and type(pathOrId) == "number" then
     if type(PlaySound) == "function" then
       local ok, willPlay = pcall(PlaySound, pathOrId, ch)
       return ok == true and willPlay ~= false
     end
     return false
   end
-  if type(pathOrId) == "string" and pathOrId ~= "" then
+  if (type(pathOrId) == "string" and pathOrId ~= "") or type(pathOrId) == "number" then
     if type(PlaySoundFile) == "function" then
       local ok, willPlay = pcall(PlaySoundFile, pathOrId, ch)
       return ok == true and willPlay ~= false
@@ -285,15 +290,15 @@ function Audio.PlayCue(opts)
     return nil
   end
   local ttsFirst = getSetting("audio.ttsOverSound", false)
-  local oggPath = nil
+  local oggPath, oggIsKit = nil, nil
   if type(opts.soundPath) == "string" and opts.soundPath ~= "" then
     oggPath = opts.soundPath
   elseif type(opts.soundName) == "string" and opts.soundName ~= "" and RF.Theme then
-    oggPath = RF.Theme.FetchSound(opts.soundName)
+    oggPath, oggIsKit = RF.Theme.FetchSound(opts.soundName)
   end
 
   local function tryOgg()
-    if oggPath and Audio.PlayFile(oggPath, opts.module) then
+    if oggPath and Audio.PlayFile(oggPath, opts.module, oggIsKit) then
       return "ogg"
     end
     return nil
@@ -330,7 +335,10 @@ local function countdownSound(n)
   if getSetting("audio.ttsOverSound", false) and getSetting("audio.ttsEnabled", true) then
     return nil
   end
-  return RF.Theme and RF.Theme.FetchSound("RF Countdown " .. tostring(n))
+  if not RF.Theme then
+    return nil
+  end
+  return RF.Theme.FetchSound("RF Countdown " .. tostring(n))
 end
 
 --- Seconds to ask for a number early, so its speech starts on the second.
@@ -355,14 +363,34 @@ function Audio.PlayCountdownTick(sec, moduleName)
   if ttsSpeaking then
     return nil
   end
-  local packSound = countdownSound(n)
-  if packSound and Audio.PlayFile(packSound, moduleName) then
+  local packSound, packIsKit = countdownSound(n)
+  if packSound and Audio.PlayFile(packSound, moduleName, packIsKit) then
     return "ogg"
   end
   if not getSetting("audio.ttsEnabled", true) then
     return nil
   end
   return speakNow(tostring(n), "countdown") and "tts" or nil
+end
+
+--- Play the "Sound file" warning before a reminder (Warning Style = sound). Sound files
+--- play over speech, so unlike a countdown number it never waits for a callout.
+function Audio.PlayWarningSound(moduleName)
+  if not getSetting("audio.countdownEnabled", true) then
+    return nil
+  end
+  if not Audio.IsAudioAllowed(moduleName) then
+    return nil
+  end
+  local snd, isKit = nil, nil
+  if RF.Theme then
+    snd, isKit = RF.Theme.FetchSound(getSetting("audio.warnSound", "Raid Warning"))
+  end
+  if snd and Audio.PlayFile(snd, moduleName, isKit) then
+    return "ogg"
+  end
+  local fallback = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
+  return Audio.PlayFile(fallback, moduleName) and "sound" or nil
 end
 
 --- Helper for UI pickers: returns true when a sound exceeds Midnight 12.1.5's
