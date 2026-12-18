@@ -101,6 +101,7 @@ jest.mock('../../main/util', () => ({
 
 import WowAddonSync from '../../main/WowAddonSync';
 import {
+  ADDON_DOWNLOAD_PREFIX,
   ADDON_RELEASES_URL,
   type HttpGet,
 } from '../../main/addon/addonUpdater';
@@ -136,18 +137,19 @@ const fakeAddonGitHub = (version: string, files: Record<string, string>) => {
             tag_name: `addon-v${version}`,
             draft: false,
             assets: [
-              { name, browser_download_url: `https://dl.test/${name}` },
+              { name, browser_download_url: `${ADDON_DOWNLOAD_PREFIX}${name}` },
               {
                 name: `${name}.sha256`,
-                browser_download_url: `https://dl.test/${name}.sha256`,
+                browser_download_url: `${ADDON_DOWNLOAD_PREFIX}${name}.sha256`,
               },
             ],
           },
         ],
       };
     }
-    if (url === `https://dl.test/${name}`) return { status: 200, data: bundle };
-    if (url === `https://dl.test/${name}.sha256`) {
+    if (url === `${ADDON_DOWNLOAD_PREFIX}${name}`)
+      return { status: 200, data: bundle };
+    if (url === `${ADDON_DOWNLOAD_PREFIX}${name}.sha256`) {
       return {
         status: 200,
         data: Buffer.from(`${sha256Hex(bundle)}  ${name}`),
@@ -644,6 +646,10 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       appVersion: () => '1.9.194',
     });
     sync.start();
+    // A status read right at startup already sees the download (#289 N5).
+    const early = await sync.refreshEnvironment();
+    expect(early.bundledVersion).toBe('1.0.1');
+    expect(early.addonUpdate.source).toBe('download');
     const restarted = await sync.installAddons(false);
     expect(restarted.addonUpdate.source).toBe('download');
     expect((await readInstalledManifest(addonsDir))?.version).toBe('1.0.1');
@@ -688,6 +694,50 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       to: '1.0.1',
       needsGameRestart: true,
     });
+  });
+
+  test('addon-only update: Uninstall clicked while a download runs wins; the download does not reinstall or re-enable auto-sync (#289 N2)', async () => {
+    await writeBundledAddon(mockBundledRoot, '1.0.0', '120107');
+    mockSignInState = 'signedOut';
+    const sync = WowAddonSync.getInstance();
+    await sync.installAddons(false);
+    expect(mockConfig.addonAutoSync).toBe(true);
+
+    // Click Uninstall while the check re-reads the AddOns folder after the
+    // download: the narrow window where the old guard saw stale settings.
+    let armed = false;
+    let uninstall: Promise<AddonSyncStatus> | null = null;
+    const github = fakeAddonGitHub('1.0.1', {
+      'RoomForty/Core.lua': '-- RoomForty Core 1.0.1\n',
+    });
+    sync.setAddonUpdateDepsForTests({
+      cacheDir: () => path.join(tmpRoot, 'userData', 'addon-updates'),
+      appVersion: () => '1.9.194',
+      get: async (url, o) => {
+        if (url !== ADDON_RELEASES_URL) armed = true;
+        return github.get(url, o);
+      },
+    });
+    const original = sync.refreshEnvironment.bind(sync);
+    const spy = jest
+      .spyOn(sync, 'refreshEnvironment')
+      .mockImplementation(() => {
+        const p = original();
+        if (armed && !uninstall) uninstall = sync.uninstallAddons();
+        return p;
+      });
+
+    const checked = await sync.checkAddonUpdate();
+    expect(uninstall).not.toBeNull();
+    const removed = await uninstall!;
+    spy.mockRestore();
+
+    expect(removed.autoSync).toBe(false);
+    expect(checked.addonUpdate.downloadedVersion).toBe('1.0.1');
+    expect(mockConfig.addonAutoSync).toBe(false);
+    expect(await readInstalledManifest(addonsDir)).toBeNull();
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(false);
+    expect(sync.getStatus().autoSync).toBe(false);
   });
 
   test('addon-only update: a failed check is reported and changes nothing', async () => {

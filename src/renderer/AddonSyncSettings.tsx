@@ -106,6 +106,7 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
   const handleInstallOrRepair = async (repair: boolean) => {
     setConfirmUninstall(false);
     setBusyOp('install');
+    const startedAt = Date.now();
     try {
       const res = await installAddons(repair);
       if (!res.ok) {
@@ -119,6 +120,22 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
         const ver = res.data.installedVersion
           ? ` v${res.data.installedVersion}`
           : '';
+        // A version change already got the app-wide toast with the right
+        // /reload-or-restart advice (`AddonUpdateNotice`); only add what it
+        // doesn't say (`#289 N4`).
+        const notice = res.data.addonNotice;
+        if (notice && notice.at >= startedAt) {
+          const extra =
+            res.data.state === 'signedOut'
+              ? 'Sign in with Discord to sync raid plans.'
+              : !res.data.autoSync && !res.data.bundleHash
+                ? 'Turn Auto-sync on to load raid plans.'
+                : null;
+          if (extra) {
+            toast({ title: 'Raid plans not loaded yet', description: extra });
+          }
+          return;
+        }
         const description =
           res.data.state === 'synced'
             ? 'Raid data synced. Run /reload in WoW if the game is already open.'
@@ -213,6 +230,15 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
     }
     const next = res.data.addonUpdate;
     if (next.error || next.needsToolkit) return; // shown in the row
+    if (res.data.bundledVersion !== before && !res.data.addonUpToDate) {
+      // Downloaded but not installed (auto-sync off or addons removed); an
+      // installed update gets the app-wide toast instead (`#289 N8`).
+      toast({
+        title: `Downloaded Room Forty addon v${res.data.bundledVersion}`,
+        description: `Click ${getAddonInstallSummary(res.data).primaryLabel} to install it.`,
+      });
+      return;
+    }
     if (res.data.bundledVersion === before) {
       toast({
         title: before

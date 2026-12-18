@@ -26,11 +26,17 @@ if (!/^\d+\.\d+\.\d+$/.test(version || '')) {
   fail(`assets/addon/manifest.json has an invalid version: "${version}". Use e.g. 0.2.1.`);
 }
 
-const tocVersions = [
-  'assets/addon/RoomForty/RoomForty.toc',
-  'assets/addon/RoomForty_Reminders/RoomForty_Reminders.toc',
-].map((f) => [f, (fs.readFileSync(f, 'utf8').match(/^##\s*Version:\s*(\S+)/m) || [])[1]]);
-for (const [file, v] of tocVersions) {
+if (manifest.minToolkit !== undefined && !/^\d+\.\d+\.\d+$/.test(String(manifest.minToolkit))) {
+  // Toolkits treat an unreadable minimum as "any Toolkit can run it".
+  fail(`## X-RoomForty-MinToolkit is "${manifest.minToolkit}". Use a Toolkit version like 1.9.194.`);
+}
+
+// Every .toc in the bundle, so new plugins (_Loot, _Timers, ...) are checked too.
+const tocFiles = Object.keys(manifest.files || {}).filter((f) => f.toLowerCase().endsWith('.toc'));
+if (tocFiles.length === 0) fail('assets/addon/manifest.json lists no .toc files.');
+for (const rel of tocFiles) {
+  const file = `assets/addon/${rel}`;
+  const v = (fs.readFileSync(file, 'utf8').match(/^##\s*Version:\s*(\S+)/m) || [])[1];
   if (v !== version) fail(`${file} says ## Version ${v}, but the manifest says ${version}. Bump both.`);
 }
 const initVersion = (fs.readFileSync('assets/addon/RoomForty/Init.lua', 'utf8').match(/RF\.VERSION\s*=\s*"([^"]+)"/) || [])[1];
@@ -44,7 +50,7 @@ const tags = execSync('git ls-remote --tags origin "refs/tags/addon-v*"', { enco
 const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 const mine = version.split('.').map(Number);
 if (tags.some((t) => cmp(t, mine) === 0)) {
-  fail(`${tag} is already released. Bump the addon version (RoomForty.toc, RoomForty_Reminders.toc, Init.lua) first.`);
+  fail(`${tag} is already released. Bump the addon version (every .toc and Init.lua) first.`);
 }
 const newest = tags.sort(cmp).at(-1);
 if (newest && cmp(mine, newest) < 0) {

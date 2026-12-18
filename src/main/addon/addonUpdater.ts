@@ -22,8 +22,13 @@ import {
 } from './addonInstaller';
 import type { AddonManifest } from './types';
 
+// 100 per page costs the same one request and keeps the newest `addon-v*`
+// in view behind many Toolkit releases (`#289 N6`).
 export const ADDON_RELEASES_URL =
-  'https://api.github.com/repos/Evi-Git/RoomFortyRecorder/releases?per_page=30';
+  'https://api.github.com/repos/Evi-Git/RoomFortyRecorder/releases?per_page=100';
+/** Assets are only downloaded from this repo's own releases (`#289 N8`). */
+export const ADDON_DOWNLOAD_PREFIX =
+  'https://github.com/Evi-Git/RoomFortyRecorder/releases/download/';
 
 const TAG_RE = /^addon-v(\d+\.\d+\.\d+)$/;
 const CURRENT_FILE = 'current.json';
@@ -73,7 +78,9 @@ export const pickNewestAddonRelease = (
     const urlOf = (n: string) => {
       const a = assets.find((x) => x && x.name === n);
       const url = a && a.browser_download_url;
-      return typeof url === 'string' && url.startsWith('https://') ? url : null;
+      return typeof url === 'string' && url.startsWith(ADDON_DOWNLOAD_PREFIX)
+        ? url
+        : null;
     };
     const bundleUrl = urlOf(name);
     const sha256Url = urlOf(`${name}.sha256`);
@@ -224,11 +231,17 @@ export const parseAddonBundle = (
 /**
  * Write a verified bundle to `<cacheDir>/<version>/` (through a staging
  * folder), point `current.json` at it, and remove older downloads.
+ *
+ * `keep` names a version folder that may still be installing from (the one
+ * the Toolkit used until now); it is left for the next update to remove.
+ * Removing old folders is best effort: a locked folder (Windows `EBUSY`)
+ * never fails the update (`#289 N3`).
  */
 export const stageAddonBundle = async (
   cacheDir: string,
   manifest: AddonManifest,
   files: Map<string, Buffer>,
+  opts: { keep?: string | null } = {},
 ): Promise<AddonSource> => {
   await fs.promises.mkdir(cacheDir, { recursive: true });
   const finalRoot = path.join(cacheDir, manifest.version);
@@ -255,12 +268,16 @@ export const stageAddonBundle = async (
   const entries = await fs.promises.readdir(cacheDir).catch(() => []);
   await Promise.all(
     entries
-      .filter((e) => e !== manifest.version && e !== CURRENT_FILE)
+      .filter(
+        (e) =>
+          e !== manifest.version &&
+          e !== CURRENT_FILE &&
+          (!opts.keep || e !== opts.keep),
+      )
       .map((e) =>
-        fs.promises.rm(path.join(cacheDir, e), {
-          recursive: true,
-          force: true,
-        }),
+        fs.promises
+          .rm(path.join(cacheDir, e), { recursive: true, force: true })
+          .catch(() => {}),
       ),
   );
   return { root: finalRoot, manifest };
@@ -330,6 +347,8 @@ export const checkAddonRelease = async (opts: {
       etag,
     };
   }
-  const source = await stageAddonBundle(opts.cacheDir, manifest, files);
+  const source = await stageAddonBundle(opts.cacheDir, manifest, files, {
+    keep: opts.haveVersion,
+  });
   return { kind: 'downloaded', source, etag };
 };

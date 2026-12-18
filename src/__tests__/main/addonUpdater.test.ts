@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { sha256Hex } from '../../main/addon/addonInstaller';
 import {
+  ADDON_DOWNLOAD_PREFIX,
   ADDON_RELEASES_URL,
   checkAddonRelease,
   chooseAddonSource,
@@ -48,10 +49,10 @@ const makeAddonRelease = (
     draft: false,
     prerelease: true,
     assets: [
-      { name, browser_download_url: `https://dl.test/${name}` },
+      { name, browser_download_url: `${ADDON_DOWNLOAD_PREFIX}${name}` },
       {
         name: `${name}.sha256`,
-        browser_download_url: `https://dl.test/${name}.sha256`,
+        browser_download_url: `${ADDON_DOWNLOAD_PREFIX}${name}.sha256`,
       },
     ],
   };
@@ -80,10 +81,10 @@ const fakeGitHub = (
       };
     }
     for (const r of releases) {
-      if (url === `https://dl.test/${r.name}`) {
+      if (url === `${ADDON_DOWNLOAD_PREFIX}${r.name}`) {
         return { status: 200, data: r.bundle };
       }
-      if (url === `https://dl.test/${r.name}.sha256`) {
+      if (url === `${ADDON_DOWNLOAD_PREFIX}${r.name}.sha256`) {
         return { status: 200, data: r.sha };
       }
     }
@@ -115,12 +116,22 @@ describe('addon-only updates (addonUpdater)', () => {
       assets: [],
     };
     const app = { tag_name: 'v1.9.194', draft: false, assets: [] };
+    // Assets hosted anywhere but this repo's releases are ignored (#289 N8).
+    const offSite = makeAddonRelease('0.13.0', { 'RoomForty/A.lua': 'e' });
+    const offSiteRelease = {
+      ...offSite.release,
+      assets: offSite.release.assets.map((a) => ({
+        ...a,
+        browser_download_url: `https://example.com/${a.name}`,
+      })),
+    };
     const picked = pickNewestAddonRelease([
       app,
       r9.release,
       draft,
       r10.release,
       noSha,
+      offSiteRelease,
       null,
     ]);
     expect(picked?.version).toBe('0.10.0'); // semver, not string order
@@ -178,6 +189,22 @@ describe('addon-only updates (addonUpdater)', () => {
       '0.2.2',
       'current.json',
     ]);
+    // The folder still in use is kept until the next update (#289 N3).
+    const r3 = makeAddonRelease('0.2.3', { 'RoomForty/A.lua': '-- 3' });
+    const p3 = parseAddonBundle(r3.bundle, r3.sha.toString(), '0.2.3');
+    await stageAddonBundle(cache, p3.manifest, p3.files, { keep: '0.2.2' });
+    expect((await fs.promises.readdir(cache)).sort()).toEqual([
+      '0.2.2',
+      '0.2.3',
+      'current.json',
+    ]);
+    expect((await readDownloadedAddon(cache))?.manifest.version).toBe('0.2.3');
+    await fs.promises.rm(path.join(cache, '0.2.3'), { recursive: true });
+    await fs.promises.writeFile(
+      path.join(cache, 'current.json'),
+      JSON.stringify({ version: '0.2.2' }),
+    );
+
     const read = await readDownloadedAddon(cache);
     expect(read?.manifest.version).toBe('0.2.2');
     expect(

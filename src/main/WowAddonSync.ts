@@ -441,16 +441,10 @@ export default class WowAddonSync {
           console.info(
             `[WowAddonSync] Downloaded addon v${res.source.manifest.version}`,
           );
-          const env = await this.refreshEnvironment();
-          const hasInstalled =
-            env.installedVersion !== null ||
-            env.addons.some(
-              (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
-            );
           // Same rule as sync (C5): never reinstall what the raider removed.
-          if (env.autoSync && env.addonsDir && hasInstalled) {
-            await this.installAddons(false);
-          }
+          // That guard runs inside the addon queue, so an Uninstall clicked
+          // while this was downloading still wins (`#289 N2`).
+          await this.installAddons(false, { automatic: true });
         }
       } catch (err) {
         error = describeError(err);
@@ -635,6 +629,9 @@ export default class WowAddonSync {
 
   /** Re-resolve WoW paths (e.g. after `retailLogPath` or override changes). */
   public async refreshEnvironment(): Promise<AddonSyncStatus> {
+    // Until the downloaded addon is checked, `bundledRoot()` would report the
+    // built-in one (`#289 N5`). `loadDownloadedAddon` never calls back here.
+    await this.downloadedReady;
     const autoSync = Boolean(this.cfg.get<boolean>('addonAutoSync'));
     const override = String(this.cfg.get<string>('wowRetailPath') ?? '');
     const retailLogPath = String(this.cfg.get<string>('retailLogPath') ?? '');
@@ -1024,7 +1021,10 @@ export default class WowAddonSync {
    * (`assets/addon/` -> `<WoW>/_retail_/Interface/AddOns/`). Works even when
    * signed out or before the guild server enables `/addon/bundle`.
    */
-  public installAddons(repair = false): Promise<AddonSyncStatus> {
+  public installAddons(
+    repair = false,
+    opts: { automatic?: boolean } = {},
+  ): Promise<AddonSyncStatus> {
     const run = async (): Promise<AddonSyncStatus> => {
       while (this.inFlight) {
         await this.inFlight.catch(() => {});
@@ -1032,6 +1032,7 @@ export default class WowAddonSync {
       await this.downloadedReady;
       const env = await this.refreshEnvironment();
       if (!env.wowRetailPath || !env.addonsDir) {
+        if (opts.automatic) return env;
         throw new Error('WoW _retail_ folder is not configured');
       }
 
@@ -1040,6 +1041,11 @@ export default class WowAddonSync {
         env.addons.some(
           (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
         );
+      // An automatic install (a downloaded update) only updates addons that
+      // are installed with auto-sync on, and never turns auto-sync back on.
+      if (opts.automatic && (!env.autoSync || !hadBundledInstalled)) {
+        return env;
+      }
 
       const res = await installBundledAddons(
         this.bundledRoot(),

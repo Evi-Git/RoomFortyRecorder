@@ -150,6 +150,32 @@ export type InstallResult = {
 };
 
 /**
+ * `.toc` lines WoW only shows in the AddOns list. Changing them never needs a
+ * game restart, and every addon release bumps `## Version:` (`#289 N1`).
+ */
+const TOC_DISPLAY_ONLY_RE =
+  /^##\s*(?:version|author|title|notes|category|group|icontexture|iconatlas|x-[^:]*)(?:-[a-z]{4})?\s*:/i;
+
+/**
+ * The parts of a `.toc` that decide what WoW loads: `## Interface`,
+ * dependencies, `SavedVariables`, `LoadOnDemand` and the file list. Display
+ * metadata, `#` comments, blank lines, line endings and a BOM are ignored.
+ * Two `.toc` texts with the same signature only need a `/reload`.
+ */
+export const tocLoadSignature = (text: string): string =>
+  text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line !== '' &&
+        !(line.startsWith('#') && !line.startsWith('##')) &&
+        !TOC_DISPLAY_ONLY_RE.test(line),
+    )
+    .join('\n');
+
+/**
  * Install or update bundled `assets/addon/` files into `Interface/AddOns/`.
  * Only rewrites files whose on-disk SHA-256 differs from the manifest (unless
  * `opts.force` is true, which repairs/rewrites every bundled file); removes
@@ -182,21 +208,24 @@ export const installBundledAddons = async (
   await fs.promises.mkdir(addonsDir, { recursive: true });
 
   let updatedFiles = 0;
+  // A `.toc` whose load list, dependencies or Interface changed needs a game
+  // restart; a `## Version:` bump alone does not (`#289 N1`).
+  let tocLoadChanged = false;
   for (const [rel, expectedHash] of Object.entries(bundled.files)) {
     const srcPath = assertInsideDir(bundledRoot, path.join(bundledRoot, rel));
     const dstPath = assertInsideDir(addonsDir, path.join(addonsDir, rel));
+    const isToc = rel.toLowerCase().endsWith('.toc');
 
-    let needsWrite = true;
-    if (!opts.force) {
+    let existing: Buffer | null = null;
+    if (!opts.force || isToc) {
       try {
-        const existing = await fs.promises.readFile(dstPath);
-        if (sha256Hex(existing) === expectedHash) {
-          needsWrite = false;
-        }
+        existing = await fs.promises.readFile(dstPath);
       } catch {
-        needsWrite = true;
+        existing = null;
       }
     }
+    const needsWrite =
+      opts.force || !existing || sha256Hex(existing) !== expectedHash;
 
     if (needsWrite) {
       const srcBytes = await fs.promises.readFile(srcPath);
@@ -205,6 +234,14 @@ export const installBundledAddons = async (
         throw new Error(
           `Bundled addon checksum mismatch for ${rel} (expected ${expectedHash}, got ${actualHash})`,
         );
+      }
+      if (
+        isToc &&
+        (!existing ||
+          tocLoadSignature(existing.toString('utf8')) !==
+            tocLoadSignature(srcBytes.toString('utf8')))
+      ) {
+        tocLoadChanged = true;
       }
       await atomicWriteFile(dstPath, srcBytes);
       updatedFiles += 1;
@@ -246,13 +283,9 @@ export const installBundledAddons = async (
   const needsGameRestart =
     (updatedFiles > 0 || removedFiles > 0) &&
     (!prevInstalled ||
+      tocLoadChanged ||
       newKeys.length !== Object.keys(prevFiles).length ||
-      newKeys.some(
-        (rel) =>
-          !Object.hasOwn(prevFiles, rel) ||
-          (rel.toLowerCase().endsWith('.toc') &&
-            prevFiles[rel] !== bundled.files[rel]),
-      ));
+      newKeys.some((rel) => !Object.hasOwn(prevFiles, rel)));
 
   return {
     bundledVersion: bundled.version,
