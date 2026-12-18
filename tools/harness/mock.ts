@@ -412,6 +412,15 @@ const table: Record<string, Answer> = {
         lastAwardImportAt: null,
         importedAwardsCount: 0,
         error: null,
+        addonUpdate: {
+          source: 'download',
+          downloadedVersion: '0.1.0',
+          checking: false,
+          lastCheckedAt: Date.now() - 4 * 60_000,
+          error: null,
+          needsToolkit: null,
+        },
+        addonNotice: null,
       },
     };
   },

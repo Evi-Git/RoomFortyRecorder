@@ -39,6 +39,7 @@ import {
 } from './rendererutils';
 import { TooltipProvider } from './components/Tooltip/Tooltip';
 import Toaster from './components/Toast/Toaster';
+import AddonUpdateNotice from './addon/AddonUpdateNotice';
 import SideMenu from './SideMenu';
 import { useToast } from './components/Toast/useToast';
 import { ToastAction } from './components/Toast/Toast';
@@ -687,6 +688,7 @@ const RoomFortyToolkit = () => {
       >
         <AmbientLayer />
         <Toaster />
+        <AddonUpdateNotice />
         <UpdatingOverlay />
         <KillVideoProgress language={appState.language} />
         <QueryClientProvider client={queryClient}>

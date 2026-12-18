@@ -1,6 +1,7 @@
 {
   "version": "0.2.0",
   "interfaceVersion": "120107",
+  "minToolkit": "1.9.192",
   "files": {
     "RoomForty/Audio.lua": "c14ab85b40c315bd478e7fe319cfc03902e407784cb48b20fd32cce9290dcdf0",
     "RoomForty/Break.lua": "1ca7c6f813fd241fbe691f7e785293076d0b47f949e83c7528777ea7875235db",
@@ -12,7 +13,7 @@
     "RoomForty/Preview.lua": "e0b59f45487e266ceb3ecf214c468156947ca57ce3aee7b717234754df7b2c76",
     "RoomForty/Profile.lua": "2608390719634b0c5367d5cd1b9998a0c0221409c3084bb53adf6ce2e981587c",
     "RoomForty/ReadyCheck.lua": "a0954ef2c2a51705b6c54002b1b1a7770fb11066419dcc705bc3354b87a2bc27",
-    "RoomForty/RoomForty.toc": "90eff3b73b22dbf9c89d783d0f2e98dec42de69eac6993a24222f6ec0f9cc1ae",
+    "RoomForty/RoomForty.toc": "78910fba4003312b0926858618918dc8003e577c1db6972daf3feaa53cb92223",
     "RoomForty/Settings.lua": "c30b88033f71042c0084c157f2fdbbe3acbc10a61409865cd3b26da60a661d6a",
     "RoomForty/Theme.lua": "76362c7ed8c1f344182887a4c7ce0d66d982926c10d7c8ce126cb4e0404e9c0d",
     "RoomForty/Widgets.lua": "0c7b92e742b18baf519fc233829199ae077c7d14f1551f1bb4f687c1a5e257e5",

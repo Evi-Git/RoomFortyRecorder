@@ -107,6 +107,9 @@ const readManifestJson = async (
         typeof parsed.interfaceVersion === 'string'
           ? parsed.interfaceVersion
           : undefined,
+      ...(typeof parsed.minToolkit === 'string'
+        ? { minToolkit: parsed.minToolkit }
+        : {}),
       files,
     };
   } catch (error) {
@@ -133,11 +136,44 @@ export const readInstalledManifest = async (
 export type InstallResult = {
   bundledVersion: string | null;
   installedVersion: string | null;
+  /** Version that was installed before this call (null on a first install). */
+  previousVersion: string | null;
+  /**
+   * WoW only picks up added or removed files and `.toc` changes after a full
+   * restart; other changes load with `/reload`.
+   */
+  needsGameRestart: boolean;
   interfaceVersion: string | null;
   updatedFiles: number;
   removedFiles: number;
   upToDate: boolean;
 };
+
+/**
+ * `.toc` lines WoW only shows in the AddOns list. Changing them never needs a
+ * game restart, and every addon release bumps `## Version:` (`#289 N1`).
+ */
+const TOC_DISPLAY_ONLY_RE =
+  /^##\s*(?:version|author|title|notes|category|group|icontexture|iconatlas|x-[^:]*)(?:-[a-z]{4})?\s*:/i;
+
+/**
+ * The parts of a `.toc` that decide what WoW loads: `## Interface`,
+ * dependencies, `SavedVariables`, `LoadOnDemand` and the file list. Display
+ * metadata, `#` comments, blank lines, line endings and a BOM are ignored.
+ * Two `.toc` texts with the same signature only need a `/reload`.
+ */
+export const tocLoadSignature = (text: string): string =>
+  text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line !== '' &&
+        !(line.startsWith('#') && !line.startsWith('##')) &&
+        !TOC_DISPLAY_ONLY_RE.test(line),
+    )
+    .join('\n');
 
 /**
  * Install or update bundled `assets/addon/` files into `Interface/AddOns/`.
@@ -160,6 +196,8 @@ export const installBundledAddons = async (
     return {
       bundledVersion: null,
       installedVersion: prevInstalled?.version ?? null,
+      previousVersion: prevInstalled?.version ?? null,
+      needsGameRestart: false,
       interfaceVersion: prevInstalled?.interfaceVersion ?? null,
       updatedFiles: 0,
       removedFiles: 0,
@@ -170,21 +208,24 @@ export const installBundledAddons = async (
   await fs.promises.mkdir(addonsDir, { recursive: true });
 
   let updatedFiles = 0;
+  // A `.toc` whose load list, dependencies or Interface changed needs a game
+  // restart; a `## Version:` bump alone does not (`#289 N1`).
+  let tocLoadChanged = false;
   for (const [rel, expectedHash] of Object.entries(bundled.files)) {
     const srcPath = assertInsideDir(bundledRoot, path.join(bundledRoot, rel));
     const dstPath = assertInsideDir(addonsDir, path.join(addonsDir, rel));
+    const isToc = rel.toLowerCase().endsWith('.toc');
 
-    let needsWrite = true;
-    if (!opts.force) {
+    let existing: Buffer | null = null;
+    if (!opts.force || isToc) {
       try {
-        const existing = await fs.promises.readFile(dstPath);
-        if (sha256Hex(existing) === expectedHash) {
-          needsWrite = false;
-        }
+        existing = await fs.promises.readFile(dstPath);
       } catch {
-        needsWrite = true;
+        existing = null;
       }
     }
+    const needsWrite =
+      opts.force || !existing || sha256Hex(existing) !== expectedHash;
 
     if (needsWrite) {
       const srcBytes = await fs.promises.readFile(srcPath);
@@ -193,6 +234,14 @@ export const installBundledAddons = async (
         throw new Error(
           `Bundled addon checksum mismatch for ${rel} (expected ${expectedHash}, got ${actualHash})`,
         );
+      }
+      if (
+        isToc &&
+        (!existing ||
+          tocLoadSignature(existing.toString('utf8')) !==
+            tocLoadSignature(srcBytes.toString('utf8')))
+      ) {
+        tocLoadChanged = true;
       }
       await atomicWriteFile(dstPath, srcBytes);
       updatedFiles += 1;
@@ -229,9 +278,20 @@ export const installBundledAddons = async (
     await atomicWriteFile(manifestDst, `${JSON.stringify(bundled, null, 2)}\n`);
   }
 
+  const prevFiles = prevInstalled?.files ?? {};
+  const newKeys = Object.keys(bundled.files);
+  const needsGameRestart =
+    (updatedFiles > 0 || removedFiles > 0) &&
+    (!prevInstalled ||
+      tocLoadChanged ||
+      newKeys.length !== Object.keys(prevFiles).length ||
+      newKeys.some((rel) => !Object.hasOwn(prevFiles, rel)));
+
   return {
     bundledVersion: bundled.version,
     installedVersion: bundled.version,
+    previousVersion: prevInstalled?.version ?? null,
+    needsGameRestart,
     interfaceVersion: bundled.interfaceVersion ?? null,
     updatedFiles,
     removedFiles,

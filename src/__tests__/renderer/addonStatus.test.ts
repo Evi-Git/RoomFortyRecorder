@@ -29,6 +29,15 @@ const baseStatus = (
   lastAwardImportAt: null,
   importedAwardsCount: 0,
   error: null,
+  addonUpdate: {
+    source: 'app',
+    downloadedVersion: null,
+    checking: false,
+    lastCheckedAt: null,
+    error: null,
+    needsToolkit: null,
+  },
+  addonNotice: null,
   ...overrides,
 });
 

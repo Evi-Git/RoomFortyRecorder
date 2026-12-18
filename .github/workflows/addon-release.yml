@@ -1,0 +1,70 @@
+# Releases the WoW addon on its own, without a Toolkit build (~2 minutes).
+#
+# How to use: GitHub -> Actions -> "Addon Release" -> "Run workflow" on main.
+# It goes live at once: every Toolkit (1.9.194+) checks GitHub at startup and
+# every 30 minutes, installs the new addon and tells the raider to /reload.
+# There is no publish step, so the checks below must all pass first.
+#
+# The release is a PRE-RELEASE tagged addon-v<version>, never "latest": the
+# app updater (electron-updater) and update-server.ps1 both read the latest
+# release, which must stay the newest Toolkit release.
+
+name: Addon Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write # needed to create the release
+
+concurrency:
+  group: addon-release
+  cancel-in-progress: false
+
+jobs:
+  addon-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node JS
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Pre-flight checks
+        run: node .github/scripts/check-addon-release.mjs "$RUNNER_TEMP/addon-notes.md"
+
+      - name: Manifest, Lua 5.1 syntax & unit tests
+        run: |
+          node tools/addon/build-manifest.mjs --check
+          node --experimental-strip-types tools/addon/build-fixture.mjs --check
+          sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
+          for f in assets/addon/*/*.lua; do luac5.1 -p "$f"; done
+          lua5.1 tools/addon/test_lua.lua
+
+      - name: Build the addon bundle
+        run: node tools/addon/build-release.mjs --out "$RUNNER_TEMP/addon"
+
+      - name: Publish the addon pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./assets/addon/manifest.json').version")
+          tag="addon-v$version"
+          bundle="$RUNNER_TEMP/addon/roomforty-addon-$version.json"
+          for f in "$bundle" "$bundle.sha256"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Missing $f after building the bundle."
+              exit 1
+            fi
+          done
+          gh release create "$tag" "$bundle" "$bundle.sha256" \
+            --prerelease --latest=false \
+            --title "Room Forty addon $version" \
+            --notes-file "$RUNNER_TEMP/addon-notes.md" \
+            --target "${{ github.sha }}" -R "${{ github.repository }}"
+          echo "$tag is live. Toolkits pick it up within 30 minutes."

@@ -14,6 +14,10 @@ When the server has no `/addon/bundle` (404), the Toolkit writes a placeholder
 addon can say "Server outdated, tell an officer". It never replaces real synced
 data, and the next real bundle overwrites it.
 
+## Where the addon files come from
+
+The addon is built into each Toolkit release (`assets/addon/`), and can also ship on its own as an `addon-v<version>` GitHub pre-release (`docs/RELEASING.md`, "Releasing the WoW addon on its own"). `src/main/addon/addonUpdater.ts` downloads a newer one to `<userData>/addon-updates/<version>/`, checking the bundle against its `.sha256` and every file against the manifest (again on every start). `WowAddonSync` installs from whichever is newer, and waits for that check before its first install so the built-in addon is never put back over a newer download. It never reinstalls addons the raider removed or when auto-sync is off. The renderer shows a toast after any addon version change (`addonNotice`: `/reload`, or a WoW restart when files were added or removed, or a `.toc` changed).
+
 ## `GET /api/guild/:guild/addon/bundle` (member)
 
 Built per caller. Each part needs the capability that guards the same data
