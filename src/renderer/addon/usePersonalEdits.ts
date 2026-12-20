@@ -44,6 +44,7 @@ export const usePersonalEdits = () => {
   const alive = useRef(true);
   const inFlight = useRef(0);
   const reloadQueued = useRef(false);
+  const queuedFresh = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -69,14 +70,15 @@ export const usePersonalEdits = () => {
   // `fresh`: a status change asked for this read. A failed save's message
   // goes only when that read finds no edits to save (signed out, server
   // change): a sync forced by an earlier change can land right after a later
-  // one fails, and must not wipe its reason. The held-back read and Try again
-  // never clear it.
+  // one fails, and must not wipe its reason. Try again never clears it; a read
+  // held back behind a change keeps the `fresh` of what asked for it.
   const read = useCallback(
     async (fresh: boolean) => {
       // A change in the air answers with the fresh view; reading now would
       // supersede it and drop its answer (or its error). Read after it lands.
       if (inFlight.current > 0) {
         reloadQueued.current = true;
+        queuedFresh.current ||= fresh;
         return;
       }
       latest.current += 1;
@@ -103,8 +105,10 @@ export const usePersonalEdits = () => {
       setBusy(inFlight.current > 0);
       if (apply(mine, res) && !res.ok) setSaveError(res.error);
       if (inFlight.current === 0 && reloadQueued.current) {
+        const fresh = queuedFresh.current;
         reloadQueued.current = false;
-        await read(false);
+        queuedFresh.current = false;
+        await read(fresh);
       }
     },
     [apply, read],

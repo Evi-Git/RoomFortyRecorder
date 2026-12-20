@@ -286,6 +286,12 @@ export type PersonalEditsView = {
   pasteCount: number;
   /** Epoch ms the server copy was last read or written, else null. */
   updatedAt: number | null;
+  /**
+   * With `available: false`: the last bundle this session synced had no
+   * personal section (a server from before the personal layer). Unset while
+   * signed out or before the first bundle.
+   */
+  unsupported?: boolean;
 };
 
 export type AddonSyncResponse<T = AddonSyncStatus> =

@@ -1336,6 +1336,15 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         );
       });
 
+      // The forced sync after a change runs on its own; let it finish before
+      // the temp folder goes (it writes Data.lua).
+      const settleSync = async (sync: WowAddonSync) => {
+        const s = sync as unknown as { inFlight: Promise<unknown> | null };
+        for (let i = 0; i < 10 && s.inFlight; i += 1) {
+          await s.inFlight.catch(() => {});
+        }
+      };
+
       test('a PUT answer merges by rev instead of replacing the server copy (#296 A4)', async () => {
         const sync = await setup();
         await sync.syncNow(false);
@@ -1368,6 +1377,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         expect(view.bosses[0].overrides.map((x) => x.reminderId)).toEqual([
           'cd:a',
         ]);
+        await settleSync(sync);
       });
 
       test('a PUT answer without buckets keeps the copy plus what was sent (#296 A4)', async () => {
@@ -1387,6 +1397,22 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         expect(view.bosses[0].overrides.map((x) => x.reminderId)).toEqual([
           'cd:a',
         ]);
+        await settleSync(sync);
+      });
+
+      test('flags a bundle without a personal section (#296 C8)', async () => {
+        const sync = await setup();
+        mockAddonBundleRequest.mockResolvedValue({
+          status: 200,
+          data: makeBundle({ bundleHash: 'nopers01' }),
+          etag: '"np1"',
+        });
+        await sync.syncNow(false);
+        const res = await sync.handle({ action: 'personalEdits' });
+        expect(res.ok && res.data).toMatchObject({
+          available: false,
+          unsupported: true,
+        });
       });
 
       test('clear pastes tombstones the paste-only bucket', async () => {

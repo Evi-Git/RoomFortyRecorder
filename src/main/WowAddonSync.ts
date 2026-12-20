@@ -276,6 +276,9 @@ export default class WowAddonSync {
 
   private personalUpdatedAt: number | null = null;
 
+  /** The last bundle 200 this session carried no personal section (an older server). */
+  private personalMissing = false;
+
   /** Bumped whenever the personal layer is invalidated (not on a normal bundle 200). */
   private personalSession = 0;
 
@@ -1027,6 +1030,7 @@ export default class WowAddonSync {
       const lootScope = extractLootScope(bundle);
       this.canImportAwards = lootScope === 'guild';
       this.serverPersonal = extractServerPersonal(bundle);
+      this.personalMissing = this.serverPersonal === null;
       this.personalPlanIndex = this.serverPersonal
         ? buildPlanIndex(bundle)
         : null;
@@ -1348,6 +1352,7 @@ export default class WowAddonSync {
     this.serverPersonal = null;
     this.personalPlanIndex = null;
     this.personalUpdatedAt = null;
+    this.personalMissing = false;
   }
 
   private async runPersonalScan(): Promise<void> {
@@ -1442,7 +1447,13 @@ export default class WowAddonSync {
 
   private personalView(): PersonalEditsView {
     if (!this.serverPersonal) {
-      return { available: false, bosses: [], pasteCount: 0, updatedAt: null };
+      return {
+        available: false,
+        bosses: [],
+        pasteCount: 0,
+        updatedAt: null,
+        ...(this.personalMissing ? { unsupported: true } : {}),
+      };
     }
     return describePersonal(
       this.serverPersonal.buckets,

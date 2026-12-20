@@ -226,7 +226,6 @@ describe('PersonalEdits', () => {
     ['disabled', /Addon sync is off/],
     ['serverUnsupported', /doesn't keep personal edits yet/],
     ['standby', /Room Forty addon isn't installed/],
-    ['synced', /doesn't keep personal edits yet/],
     ['error', /Couldn't sync with the guild server/],
   ] as const)(
     'unavailable while %s says why (#296 A5)',
@@ -255,9 +254,46 @@ describe('PersonalEdits', () => {
     expect(screen.queryByText(/Sign in to the guild server/)).toBeNull();
   });
 
-  test('a later sync keeps the settled message, no skeleton flash (#296 C1)', async () => {
+  test('synced from a server without the personal layer says so (#296 C1, C8)', async () => {
+    setup(
+      {
+        available: false,
+        bosses: [],
+        pasteCount: 0,
+        updatedAt: null,
+        unsupported: true,
+      },
+      undefined,
+      status({ state: 'synced' }),
+    );
+    await renderView();
+    expect(
+      await screen.findByText(/doesn't keep personal edits yet/),
+    ).toBeTruthy();
+  });
+
+  test('synced with nothing synced yet (Auto-sync just on) shows the skeleton (#296 C8)', async () => {
     setup(
       { available: false, bosses: [], pasteCount: 0, updatedAt: null },
+      undefined,
+      status({ state: 'synced', lastSyncedAt: null }),
+    );
+    await renderView();
+    expect(
+      await screen.findByText('Syncing with the guild server…'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/doesn't keep personal edits yet/)).toBeNull();
+  });
+
+  test('a later sync keeps the settled message, no skeleton flash (#296 C1)', async () => {
+    setup(
+      {
+        available: false,
+        bosses: [],
+        pasteCount: 0,
+        updatedAt: null,
+        unsupported: true,
+      },
       undefined,
       status({ state: 'synced' }),
     );
@@ -317,6 +353,41 @@ describe('PersonalEdits', () => {
     await act(async () => {});
     expect(screen.queryByText(/Sign in to the guild server/)).toBeNull();
     expect(screen.getByText('Syncing with the guild server…')).toBeTruthy();
+  });
+
+  test('a sign-out landing while a change is in flight clears its error (#296 C9)', async () => {
+    let answer: (r: unknown) => void = () => {};
+    let signedIn = true;
+    setup(
+      fixture(),
+      (req) => {
+        if (req.action === 'personalDismiss')
+          return new Promise((r) => {
+            answer = r;
+          });
+        if (req.action === 'personalEdits' && !signedIn)
+          return {
+            ok: true,
+            data: {
+              available: false,
+              bosses: [],
+              pasteCount: 0,
+              updatedAt: null,
+            },
+          };
+        return null;
+      },
+      status(),
+    );
+    await renderView();
+    fireEvent.click(await screen.findByLabelText('Dismiss edit to Old line'));
+    signedIn = false;
+    act(() => pushStatus(status({ state: 'signedOut' })));
+    await act(async () => {
+      answer({ ok: false, error: 'Not signed in' });
+    });
+    expect(await screen.findByText(/Sign in to the guild server/)).toBeTruthy();
+    expect(screen.queryByText('Not signed in')).toBeNull();
   });
 
   test('a player named like a group stays a name (#296 C3)', async () => {

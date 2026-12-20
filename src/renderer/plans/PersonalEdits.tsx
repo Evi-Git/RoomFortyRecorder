@@ -44,7 +44,6 @@ const whoText = (o: PersonalOverrideView): string | null => {
  * after signing in), so those give way to the skeleton instead.
  */
 const SYNC_KEEPS: ReadonlySet<AddonSyncState> = new Set<AddonSyncState>([
-  'synced',
   'serverUnsupported',
   'standby',
   'error',
@@ -63,10 +62,6 @@ const unavailableText = (state: AddonSyncState | null): string => {
       return 'Sign in to the guild server to see your personal edits.';
     case 'standby':
       return "The Room Forty addon isn't installed. Install it in Settings → Game to see your personal edits.";
-    case 'synced':
-      // Synced, yet the bundle had no personal section: a server from before
-      // the personal layer.
-      return "This guild server doesn't keep personal edits yet.";
     case 'error':
       return "Couldn't sync with the guild server. Your personal edits show after the next sync that works.";
     default:
@@ -341,7 +336,16 @@ const PersonalEdits = ({
   const { status } = useAddonSync();
   const p = usePersonalEdits();
   const { view } = p;
-  const state = status?.state ?? null;
+  // A server without the personal layer reads like `serverUnsupported`. Any
+  // other `synced` without edits is one no sync has filled yet (e.g. Auto-sync
+  // just turned on, or signed back in): a sync is coming.
+  const raw = status?.state ?? null;
+  const state =
+    raw === 'synced' && view && !view.available
+      ? view.unsupported
+        ? 'serverUnsupported'
+        : 'syncing'
+      : raw;
   // The last state a sync doesn't change (SYNC_KEEPS): its message stays up
   // through later syncs; with none, a sync in progress shows the skeleton.
   const [settled, setSettled] = React.useState<AddonSyncState | null>(null);
