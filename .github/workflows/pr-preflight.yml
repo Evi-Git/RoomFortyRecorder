@@ -1,0 +1,44 @@
+# PR preflight (agent system v2): the checks the Tests job doesn't do.
+# Wave hygiene (no version/CHANGELOG bumps outside "Release …" PRs),
+# server-files.txt -> SERVER_CHANGED_IN, Prettier churn in
+# guild-cloud-server/*.mjs, the PR template's Contract/Tier/Deviations fields,
+# one family Co-Authored-By trailer per commit, no chat/session links, and the
+# ~1,000-line soft size cap (warning only). Script: .github/scripts/check-pr.mjs.
+#
+# Runs on body edits too, so fixing a template field re-runs it. Needs no
+# install: plain Node, GitHub REST API with the job's read-only token.
+
+name: PR preflight
+
+on:
+  pull_request:
+    branches: [ "main" ]
+    types: [ opened, edited, synchronize, reopened ]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Setup Node JS
+      uses: actions/setup-node@v6
+      with:
+        node-version: 24
+
+    - name: Preflight unit tests
+      run: node --test .github/scripts/check-pr.test.mjs
+
+    - name: Check this PR
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: node .github/scripts/check-pr.mjs
