@@ -1181,6 +1181,43 @@ export default class CloudClient implements StorageClient {
   }
 
   /**
+   * [RoomFortyRecorder] Wave 6 personal layer: GET or PUT
+   * /api/guild/<guild>/addon/personal. Never sends X-View-As-Role, so it is
+   * always the signed-in caller's own doc. Returns the status instead of
+   * throwing on 403 / 404 / 413 so the caller can map them to a message.
+   */
+  public async addonPersonalRequest(
+    method: 'get' | 'put',
+    body?: { buckets: Record<string, unknown> },
+  ): Promise<{ status: number; data: unknown }> {
+    const guild = encodeURIComponent(this.guild);
+    const url = `${CloudClient.api}/guild/${guild}/addon/personal`;
+    const headers: Record<string, string> = {};
+    if (this.authHeader) headers.Authorization = this.authHeader;
+
+    const res = await cloudHttp
+      .request({
+        method,
+        url,
+        headers,
+        data: method === 'put' ? body : undefined,
+        timeout: 30000,
+        maxBodyLength: 2 * 1024 * 1024,
+        maxContentLength: 2 * 1024 * 1024,
+        responseType: 'json',
+        validateStatus: (s) =>
+          (s >= 200 && s < 300) || s === 403 || s === 404 || s === 413,
+      })
+      .catch((error) => {
+        if (axios.isAxiosError(error) && error.response?.status === 401) {
+          this.recheckAfter401();
+        }
+        throw error;
+      });
+    return { status: res.status, data: res.data };
+  }
+
+  /**
    * Get an object and write it to a file.
    */
   public async getAsFile(

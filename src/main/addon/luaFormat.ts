@@ -170,6 +170,21 @@ export const formatDataLua = (bundle: AddonBundle): string => {
       for (const bk of bossKeys) {
         lines.push(`${target}${formatLuaAccess(bk)} = ${wrapIife(val[bk])}`);
       }
+    } else if (key === 'personal' && isPlainRecord(val)) {
+      const { buckets, ...personalBase } = val;
+      lines.push(`${target} = ${wrapIife({ ...personalBase, buckets: {} })}`);
+      if (isPlainRecord(buckets)) {
+        const bucketKeys = Object.keys(buckets)
+          .filter(
+            (k) => buckets[k] !== undefined && typeof buckets[k] !== 'function',
+          )
+          .sort();
+        for (const bk of bucketKeys) {
+          lines.push(
+            `${target}.buckets${formatLuaAccess(bk)} = ${wrapIife(buckets[bk])}`,
+          );
+        }
+      }
     } else if (
       key === 'loot' &&
       isPlainRecord(val) &&
