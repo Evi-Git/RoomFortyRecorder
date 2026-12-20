@@ -93,7 +93,58 @@ test('Prettier churn in guild-cloud-server/*.mjs is refused; real edits are not'
 
   // Same reformat in the app is not this check's business (eslint/Prettier own it).
   assert.deepEqual(checkPr(pr({ files: [{ filename: 'src/main/routes.ts', additions: 30, deletions: 30, patch: reformat }] })).errors, []);
-  assert.deepEqual(formatChurn('@@ -1 +1 @@\n-  x = 1\n+x = 1;'), { formatOnly: 1, changed: 1 });
+  assert.deepEqual(formatChurn('@@ -1 +1 @@\n-  x = 1\n+x = 1;'), { formatOnly: 1, reindent: 0, changed: 1 });
+});
+
+test('#292 A2: re-indenting a block (wrap in if/try, un-nest) is not Prettier churn', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => i);
+  const wrap = [
+    '@@ -1,30 +1,32 @@',
+    ...rows.map((i) => `-  const a${i} = foo("x", { b: ${i} })`),
+    '+  try {',
+    ...rows.map((i) => `+    const a${i} = foo("x", { b: ${i} })`),
+    '+  } catch (e) { log(e) }',
+  ].join('\n');
+  assert.deepEqual(formatChurn(wrap), { formatOnly: 0, reindent: 30, changed: 32 });
+  assert.deepEqual(checkPr(pr({ files: [{ filename: 'guild-cloud-server/routes.mjs', additions: 32, deletions: 30, patch: wrap }] })).errors, []);
+
+  // Re-indent plus a real Prettier pass on the same lines is still churn.
+  const both = [
+    '@@ -1,30 +1,30 @@',
+    ...rows.map((i) => `-  const a${i} = foo("x", { b: ${i} })`),
+    ...rows.map((i) => `+    const a${i} = foo('x', { b: ${i} });`),
+  ].join('\n');
+  assert.match(checkPr(pr({ files: [{ filename: 'guild-cloud-server/routes.mjs', additions: 30, deletions: 30, patch: both }] })).errors[0], /30 of 30/);
+});
+
+test('#292 A1: a new sub-addon .toc may carry the current suite version; a different one is a bump', () => {
+  const toc = (v) => ({ filename: 'assets/addon/RoomForty_Loot/RoomForty_Loot.toc', status: 'added', additions: 6, deletions: 0, patch: `@@ -0,0 +1,6 @@\n+## Interface: 120107\n+## Title: Room Forty Loot\n+## Version: ${v}\n+## Dependencies: RoomForty` });
+  assert.deepEqual(checkPr(pr({ addonVersion: '0.2.1', files: [toc('0.2.1')] })).errors, []);
+  assert.match(checkPr(pr({ addonVersion: '0.2.1', files: [toc('0.3.0')] })).errors[0], /is new but sets version 0\.3\.0/);
+  // Editing an existing .toc's version is still refused.
+  const edited = { ...toc('0.2.2'), status: 'modified', patch: '-## Version: 0.2.1\n+## Version: 0.2.2' };
+  assert.match(checkPr(pr({ addonVersion: '0.2.1', files: [edited] })).errors[0], /changes the addon version/);
+});
+
+test('#292 A4: merge commits skipped by parent count; trailers read from the last paragraph only', () => {
+  const commits = [
+    { sha: 'aaaaaaa11', message: 'Merge origin/main into w6/foo\n\nCo-Authored-By: Claude Opus 5.5', parentCount: 2 },
+    { sha: 'bbbbbbb22', message: 'Explain trailers\n\nCo-Authored-By: lines name the family.\n\nCo-Authored-By: Claude' },
+    { sha: 'ccccccc33', message: 'Still caught\n\nCo-Authored-By: Claude\nCo-Authored-By: Antigravity', parentCount: 1 },
+  ];
+  const r = checkPr(pr({ commits }));
+  assert.equal(r.errors.length, 1, r.errors.join('\n'));
+  assert.ok(r.errors[0].startsWith('Commit ccccccc'));
+});
+
+test('#292 A5: SERVER_CHANGED_IN comment edits are not bumps; Gemini chat links are refused', () => {
+  const doc = { filename: 'src/renderer/serverVersion.ts', additions: 1, deletions: 1, patch: '- * SERVER_CHANGED_IN is the last app release\n+ * SERVER_CHANGED_IN is the last Toolkit release' };
+  assert.deepEqual(checkPr(pr({ files: [doc] })).warnings, []);
+  const bump = { ...doc, patch: "-export const SERVER_CHANGED_IN = '1.9.192';\n+export const SERVER_CHANGED_IN = '1.9.195';" };
+  assert.match(checkPr(pr({ files: [bump] })).warnings[0], /SERVER_CHANGED_IN changed outside a release PR/);
+  assert.match(checkPr(pr({ body: `${BODY}\nhttps://gemini.google.com/share/abc123` })).errors[0], /session link/);
+  assert.match(checkPr(pr({ body: `${BODY}\nhttps://gemini.google.com/app/abc123` })).errors[0], /session link/);
+  assert.deepEqual(checkPr(pr({ body: `${BODY}\nhttps://gemini.google.com/` })).errors, []);
 });
 
 test('template fields: Contract, Tier and Deviations must be filled in', () => {

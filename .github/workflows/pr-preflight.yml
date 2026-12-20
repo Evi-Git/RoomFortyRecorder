@@ -2,7 +2,7 @@
 # Wave hygiene (no version/CHANGELOG bumps outside "Release …" PRs),
 # server-files.txt -> SERVER_CHANGED_IN, Prettier churn in
 # guild-cloud-server/*.mjs, the PR template's Contract/Tier/Deviations fields,
-# one family Co-Authored-By trailer per commit, no Claude session links, and the
+# one family Co-Authored-By trailer per commit, no chat/session links, and the
 # ~1,000-line soft size cap (warning only). Script: .github/scripts/check-pr.mjs.
 #
 # Runs on body edits too, so fixing a template field re-runs it. Needs no
