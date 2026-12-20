@@ -19,6 +19,7 @@ export type PlanLine = {
   label: string | null;
   spellId: number | null;
   who: string | null;
+  audience: string | null;
   t: number | null;
   timer: 'pull' | 'phase' | null;
   ph: number | null;
@@ -48,18 +49,24 @@ const timing = (e: Rec): Pick<PlanLine, 't' | 'timer' | 'ph'> => {
 };
 
 /**
- * A plan note's audience (`NoteWho`): `row:<id>` resolves to that row's name
- * here (only the bundle has the rows); every other token (`all`, `healer`,
- * `class:PALADIN`, `spec:105`, `g1`…) passes through for the renderer's
- * `whoLabel`. A note with no `who` is for everyone.
+ * Who a plan note (`NoteWho`) is for. `row:<id>` is one player: its row's name
+ * (only the bundle has the rows). Every other token (`all`, `healer`,
+ * `class:PALADIN`, `spec:105`, `g1`…) is a group, kept apart so a row named
+ * like a token can't read as one. A note with no `who` is for everyone.
  */
-const noteWho = (who: unknown, rows: Rec): string => {
+const noteWho = (
+  who: unknown,
+  rows: Rec,
+): Pick<PlanLine, 'who' | 'audience'> => {
   const token = trimmed(who);
-  if (!token) return 'all';
-  if (!token.startsWith('row:')) return token;
+  if (!token) return { who: null, audience: 'all' };
+  if (!token.startsWith('row:')) return { who: null, audience: token };
   const id = token.slice(4);
   const row = Object.prototype.hasOwnProperty.call(rows, id) ? rows[id] : null;
-  return (isRec(row) && trimmed(row.name)) || 'A raider';
+  return {
+    who: (isRec(row) && trimmed(row.name)) || 'A raider',
+    audience: null,
+  };
 };
 
 /** Mirrors PlanMerge.lua `SelectActivePlan`: current week first, highest planRev. */
@@ -100,6 +107,7 @@ export const buildPlanIndex = (bundle: AddonBundle): PlanIndex => {
           label: trimmed(cd.note),
           spellId: num(cd.spellId),
           who: isRec(row) ? trimmed(row.name) : null,
+          audience: null,
           ...timing(cd),
         };
       }
@@ -112,7 +120,7 @@ export const buildPlanIndex = (bundle: AddonBundle): PlanIndex => {
           kind: 'note',
           label: text,
           spellId: num(note.spellId),
-          who: noteWho(note.who, rows),
+          ...noteWho(note.who, rows),
           ...timing(note),
         };
       }
@@ -162,6 +170,7 @@ const describeBoss = (
       label: line?.label ?? null,
       spellId: line?.spellId ?? null,
       who: line?.who ?? null,
+      audience: line?.audience ?? null,
       t: line?.t ?? null,
       timer: line?.timer ?? null,
       ph: line?.ph ?? null,

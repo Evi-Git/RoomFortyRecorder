@@ -82,13 +82,17 @@ describe('buildPlanIndex', () => {
       t: 10,
     });
     expect(lines['cd:p']).toMatchObject({ t: 30, timer: 'phase', ph: 2 });
-    expect(lines['note:n1']).toMatchObject({ label: 'Stack', who: 'healers' });
+    expect(lines['note:n1']).toMatchObject({
+      label: 'Stack',
+      who: null,
+      audience: 'healers',
+    });
     expect(lines['note:n2']).toBeUndefined();
     expect(lines['cd:bad']).toBeUndefined();
   });
 });
 
-test('note audience: row tokens resolve to the row name, others pass through (#296 A2)', () => {
+test('note audience: a row is a name, any other token a group (#296 A2, C3)', () => {
   const lines = buildPlanIndex(
     bundle([
       plan({
@@ -103,12 +107,13 @@ test('note audience: row tokens resolve to the row name, others pass through (#2
       }),
     ]),
   )['1-16'];
-  expect(lines['cd:a'].who).toBe('Fixture-Aldra');
-  expect(lines['note:n1'].who).toBe('Fixture-Aldra');
-  expect(lines['note:n2'].who).toBe('A raider');
-  expect(lines['note:n3'].who).toBe('all');
-  expect(lines['note:n4'].who).toBe('class:PALADIN');
-  expect(lines['note:n5'].who).toBe('spec:105');
+  const pick = (id: string) => [lines[id].who, lines[id].audience];
+  expect(pick('cd:a')).toEqual(['Fixture-Aldra', null]);
+  expect(pick('note:n1')).toEqual(['Fixture-Aldra', null]);
+  expect(pick('note:n2')).toEqual(['A raider', null]);
+  expect(pick('note:n3')).toEqual([null, 'all']);
+  expect(pick('note:n4')).toEqual([null, 'class:PALADIN']);
+  expect(pick('note:n5')).toEqual([null, 'spec:105']);
 });
 
 test('an added line with empty or blank text reads as no text (#296 A3)', () => {

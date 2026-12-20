@@ -66,6 +66,7 @@ type PersonalOverride = {
   label: string | null;
   spellId: number | null;
   who: string | null;
+  audience: string | null;
   t: number | null;
   timer: 'pull' | 'phase' | null;
   ph: number | null;
@@ -129,6 +130,7 @@ const personalFixture = (): PersonalBoss[] => {
           label: null,
           spellId: 31821,
           who: 'Fixture-Aldra',
+          audience: null,
           t: 95,
           timer: 'pull',
           ph: null,
@@ -140,7 +142,8 @@ const personalFixture = (): PersonalBoss[] => {
           orphan: false,
           label: 'Stack in the middle',
           spellId: null,
-          who: 'Everyone',
+          who: null,
+          audience: 'all',
           t: 30,
           timer: 'pull',
           ph: null,
@@ -153,6 +156,7 @@ const personalFixture = (): PersonalBoss[] => {
           label: null,
           spellId: 64843,
           who: null,
+          audience: null,
           t: null,
           timer: null,
           ph: null,

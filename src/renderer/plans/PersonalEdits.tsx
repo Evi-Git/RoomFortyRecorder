@@ -32,15 +32,10 @@ import { planSpell } from './spells';
 
 const NO_BOSS_KEY = '0-16';
 
-/** `NoteWho` tokens (lower case, or `class:` / `spec:`); a resolved row name never matches. */
-const NOTE_TOKEN =
-  /^(all|tank|healer|dps|melee|ranged|g[1-8]|class:.*|spec:\d+)$/;
-
-/** Who a line is for: a cooldown's owner as is, a note's audience as a label. */
+/** Who a line is for: a player's name as is, a note's group as a label ("Healers"). */
 const whoText = (o: PersonalOverrideView): string | null => {
-  if (!o.who) return null;
-  if (o.kind !== 'note' || !NOTE_TOKEN.test(o.who)) return o.who;
-  return whoLabel(o.who as NoteWho, {});
+  if (o.who) return o.who;
+  return o.audience ? whoLabel(o.audience as NoteWho, {}) : null;
 };
 
 /** Why the view can't show edits right now, by addon sync state. */
@@ -54,6 +49,14 @@ const unavailableText = (state: AddonSyncState | null): string => {
       return "This guild server doesn't keep personal edits yet.";
     case 'signedOut':
       return 'Sign in to the guild server to see your personal edits.';
+    case 'standby':
+      return "The Room Forty addon isn't installed. Install it in Settings → Game to see your personal edits.";
+    case 'synced':
+      // Synced, yet the bundle had no personal section: a server from before
+      // the personal layer.
+      return "This guild server doesn't keep personal edits yet.";
+    case 'error':
+      return "Couldn't sync with the guild server. Your personal edits show after the next sync that works.";
     default:
       return 'Your personal edits show once the addon finishes its first sync with the guild server.';
   }
@@ -326,6 +329,11 @@ const PersonalEdits = ({
   const { status } = useAddonSync();
   const p = usePersonalEdits();
   const { view } = p;
+  const state = status?.state ?? null;
+  // The last state that wasn't a sync in progress: every sync passes through
+  // `syncing`, and only the first one (nothing known yet) earns a skeleton.
+  const [settled, setSettled] = React.useState<AddonSyncState | null>(null);
+  if (state && state !== 'syncing' && state !== settled) setSettled(state);
 
   const nameOf = (b: PersonalBossView) => {
     if (b.key === NO_BOSS_KEY) return 'Pasted note without a boss';
@@ -379,12 +387,20 @@ const PersonalEdits = ({
         onRetry={p.reload}
       />
     );
-  } else if (!view.available && status?.state === 'syncing') {
+  } else if (
+    !view.available &&
+    !settled &&
+    (state === 'syncing' || state === null)
+  ) {
     body = (
       <LoadingState label="Syncing with the guild server…" shape="cards" />
     );
   } else if (!view.available) {
-    body = <EmptyState>{unavailableText(status?.state ?? null)}</EmptyState>;
+    body = (
+      <EmptyState>
+        {unavailableText(state === 'syncing' ? settled : state)}
+      </EmptyState>
+    );
   } else if (view.bosses.length === 0) {
     body = (
       <EmptyState>
@@ -415,9 +431,14 @@ const PersonalEdits = ({
   return (
     <div className="flex flex-col gap-y-4">
       {header}
-      {view && (p.saveError ?? p.error) && (
+      {view && p.saveError && (
         <div role="alert" className="text-sm text-error-text">
-          {p.saveError ?? p.error}
+          {p.saveError}
+        </div>
+      )}
+      {view && p.error && (
+        <div role="alert" className="text-sm text-error-text">
+          {p.error}
         </div>
       )}
       {body}

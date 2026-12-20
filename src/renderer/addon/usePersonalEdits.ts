@@ -66,18 +66,27 @@ export const usePersonalEdits = () => {
     [],
   );
 
-  const reload = useCallback(async () => {
-    // A change in the air answers with the fresh view; reading now would
-    // supersede it and drop its answer (or its error). Read after it lands.
-    if (inFlight.current > 0) {
-      reloadQueued.current = true;
-      return;
-    }
-    latest.current += 1;
-    const mine = latest.current;
-    const res = await invoke({ action: 'personalEdits' });
-    if (apply(mine, res) && !res.ok) setError(res.error);
-  }, [apply]);
+  // `fresh`: a status change (sync, upload, sign-out) asked for this read, so
+  // a failed save's message is stale once it lands. The read held back behind
+  // a change, and Try again, keep it.
+  const read = useCallback(
+    async (fresh: boolean) => {
+      // A change in the air answers with the fresh view; reading now would
+      // supersede it and drop its answer (or its error). Read after it lands.
+      if (inFlight.current > 0) {
+        reloadQueued.current = true;
+        return;
+      }
+      latest.current += 1;
+      const mine = latest.current;
+      const res = await invoke({ action: 'personalEdits' });
+      if (!apply(mine, res)) return;
+      if (!res.ok) setError(res.error);
+      else if (fresh) setSaveError(null);
+    },
+    [apply],
+  );
+  const reload = useCallback(() => read(false), [read]);
 
   const mutate = useCallback(
     async (request: AddonSyncRequest) => {
@@ -93,10 +102,10 @@ export const usePersonalEdits = () => {
       if (apply(mine, res) && !res.ok) setSaveError(res.error);
       if (inFlight.current === 0 && reloadQueued.current) {
         reloadQueued.current = false;
-        await reload();
+        await read(false);
       }
     },
-    [apply, reload],
+    [apply, read],
   );
 
   const state = status?.state ?? null;
@@ -106,8 +115,8 @@ export const usePersonalEdits = () => {
   useEffect(() => {
     // The keys are the point: a new sync or upload, or a sign-out / server
     // change (which moves `state` but maybe nothing else), reads the view again.
-    reload();
-  }, [reload, state, bundleHash, lastSyncedAt, lastUploadAt]);
+    read(true);
+  }, [read, state, bundleHash, lastSyncedAt, lastUploadAt]);
 
   const dismiss = useCallback(
     (key: string, target: DismissTarget) =>

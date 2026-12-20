@@ -49,6 +49,7 @@ const fixture = (): PersonalEditsView => ({
           label: null,
           spellId: 31821,
           who: 'Fixture-Aldra',
+          audience: null,
           t: 80,
           timer: 'pull',
           ph: null,
@@ -61,6 +62,7 @@ const fixture = (): PersonalEditsView => ({
           label: 'Old line',
           spellId: null,
           who: null,
+          audience: null,
           t: null,
           timer: null,
           ph: null,
@@ -140,7 +142,10 @@ const setup = (
 
 const renderView = async () => {
   resetAddonSyncForTests();
-  return render(<PersonalEdits bosses={bosses} selectedKey="3001-16" />);
+  const r = render(<PersonalEdits bosses={bosses} selectedKey="3001-16" />);
+  // Let the status store's first answer and the first read land inside act.
+  await act(async () => {});
+  return r;
 };
 
 describe('PersonalEdits', () => {
@@ -220,7 +225,9 @@ describe('PersonalEdits', () => {
     ['noWowPath', /World of Warcraft wasn't found/],
     ['disabled', /Addon sync is off/],
     ['serverUnsupported', /doesn't keep personal edits yet/],
-    ['standby', /first sync with the guild server/],
+    ['standby', /Room Forty addon isn't installed/],
+    ['synced', /doesn't keep personal edits yet/],
+    ['error', /Couldn't sync with the guild server/],
   ] as const)(
     'unavailable while %s says why (#296 A5)',
     async (state, text) => {
@@ -248,9 +255,53 @@ describe('PersonalEdits', () => {
     expect(screen.queryByText(/Sign in to the guild server/)).toBeNull();
   });
 
+  test('a later sync keeps the settled message, no skeleton flash (#296 C1)', async () => {
+    setup(
+      { available: false, bosses: [], pasteCount: 0, updatedAt: null },
+      undefined,
+      status({ state: 'synced' }),
+    );
+    await renderView();
+    expect(
+      await screen.findByText(/doesn't keep personal edits yet/),
+    ).toBeTruthy();
+    act(() => pushStatus(status({ state: 'syncing' })));
+    await act(async () => {});
+    expect(screen.getByText(/doesn't keep personal edits yet/)).toBeTruthy();
+    expect(screen.queryByText('Syncing with the guild server…')).toBeNull();
+  });
+
+  test("a failed save's message clears once a later sync lands (#296 C2)", async () => {
+    setup(
+      fixture(),
+      (req) =>
+        req.action === 'personalDismiss'
+          ? { ok: false, error: 'Server said no' }
+          : null,
+      status(),
+    );
+    await renderView();
+    fireEvent.click(await screen.findByLabelText('Dismiss edit to Old line'));
+    expect(await screen.findByText('Server said no')).toBeTruthy();
+    act(() => pushStatus(status({ lastSyncedAt: 2 })));
+    await waitFor(() =>
+      expect(screen.queryByText('Server said no')).toBeNull(),
+    );
+    expect(screen.getByText('Muted')).toBeTruthy();
+  });
+
+  test('a player named like a group stays a name (#296 C3)', async () => {
+    const v = fixture();
+    v.bosses[0].overrides[1].who = 'tank';
+    setup(v);
+    await renderView();
+    expect(await screen.findByText('tank')).toBeTruthy();
+    expect(screen.queryByText('Tanks')).toBeNull();
+  });
+
   test('note audience reads as a label; blank texts fall back (#296 A2, A3, A6)', async () => {
     const v = fixture();
-    v.bosses[0].overrides[1].who = 'healer';
+    v.bosses[0].overrides[1].audience = 'healer';
     v.bosses[0].overrides[1].fields = { hidden: true, text: '' };
     v.bosses[0].custom[0].text = '';
     v.bosses[0].custom[0].spellId = 31821;
@@ -259,6 +310,7 @@ describe('PersonalEdits', () => {
     await renderView();
     expect(await screen.findByText('Healers')).toBeTruthy();
     expect(screen.getByText('Fixture-Aldra')).toBeTruthy();
+    expect(screen.queryByText('healer')).toBeNull();
     expect(screen.queryByText(/^Text:/)).toBeNull();
     expect(screen.getByLabelText('Dismiss added line Added line')).toBeTruthy();
     expect(screen.queryByLabelText(/^Dismiss pasted line $/)).toBeNull();
