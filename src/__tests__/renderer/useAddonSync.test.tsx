@@ -34,6 +34,7 @@ const makeStatus = (
     needsToolkit: null,
   },
   addonNotice: null,
+  personal: { lastUploadAt: null, uploadedBuckets: 0, error: null },
   ...overrides,
 });
 

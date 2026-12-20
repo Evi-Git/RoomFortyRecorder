@@ -171,3 +171,21 @@ at `<storage>/personal/<discordId>.json`.
   saves nothing (nothing is truncated).
 - A change sends the `addonBundle` hint (`reason: "personal"`) to that user's
   connected Toolkits only; a PUT that changes nothing sends none.
+
+### My personal edits (Toolkit, main process)
+
+`src/main/addon/personalEdits.ts` (pure) and `WowAddonSync` serve the data behind
+the "My personal edits" view from the server copy the Toolkit already holds.
+
+- `personalEdits` answers `PersonalEditsView`: each boss's overrides labelled from
+  its current plan (this raid week's highest `planRev`, else the highest of the
+  rest, as the addon picks it). An override whose `cd:` / `note:` id is not in
+  that plan is an **orphan**, computed on read and never stored; bosses with no
+  plan (including `0-16`, an untagged paste) have none. Tombstones are left out.
+- `personalDismiss`, `personalClearBoss` and `personalClearPastes` PUT only the
+  changed buckets with `rev = max(Date.now(), prevRev + 1)`; clearing a boss
+  writes an empty bucket (a tombstone), which is how it reaches the game. Game
+  edits not yet uploaded are flushed first, then a forced sync writes the next
+  `Data.lua`. The Toolkit never writes SavedVariables.
+- Signed out, or a server without a personal layer: `available: false`, and the
+  three change actions answer a readable error.

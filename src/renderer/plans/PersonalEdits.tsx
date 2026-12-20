@@ -1,0 +1,398 @@
+// [RoomFortyRecorder] Cooldown plans, My personal edits (personal layer b):
+// what a raider changed in game, per boss (reminders they hid, muted, retimed
+// or retexted, lines they added, notes they pasted), with Dismiss for one
+// edit, Clear boss and Clear pastes. An edit to a line an officer later
+// removed stays here, flagged, until the raider dismisses it.
+import React from 'react';
+import type {
+  PersonalBossView,
+  PersonalCustomView,
+  PersonalOverrideView,
+} from 'main/addon/types';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../components/States/States';
+import { Button } from '../components/Button/Button';
+import { StatusPill } from '../components/StatusPill/StatusPill';
+import { timeOfDay } from '../clock';
+import { useAddonSync } from '../addon/useAddonSync';
+import {
+  usePersonalEdits,
+  type DismissTarget,
+} from '../addon/usePersonalEdits';
+import SpellIcon from '../logs/SpellIcon';
+import { difficultyLabel } from './export';
+import { clock } from './layout';
+import type { PlanBoss } from './api';
+import { planSpell } from './spells';
+
+const NO_BOSS_KEY = '0-16';
+
+const truncate = (s: string, n: number) =>
+  s.length > n ? `${s.slice(0, n - 1)}…` : s;
+
+/** "P2 1:20" for a phase timer, "1:20" for a pull timer, '' when unknown. */
+const timeText = (x: {
+  t: number | null;
+  timer: 'pull' | 'phase' | null;
+  ph: number | null;
+}) => {
+  if (x.t == null) return '';
+  return x.timer === 'phase' && x.ph != null
+    ? `P${x.ph} ${clock(x.t)}`
+    : clock(x.t);
+};
+
+const chipsOf = (
+  o: PersonalOverrideView,
+): { text: string; title?: string }[] => {
+  const f = o.fields;
+  const chips: { text: string; title?: string }[] = [];
+  if (f.hidden) chips.push({ text: 'Hidden' });
+  if (f.muted) chips.push({ text: 'Muted' });
+  if (f.offset) {
+    const n = Math.abs(f.offset);
+    chips.push({ text: `${n} s ${f.offset < 0 ? 'earlier' : 'later'}` });
+  }
+  if (f.text != null)
+    chips.push({ text: `Text: “${truncate(f.text, 40)}”`, title: f.text });
+  if (f.soundName) chips.push({ text: 'Sound', title: f.soundName });
+  if (f.ttsText) chips.push({ text: 'Spoken text', title: f.ttsText });
+  if (f.countdown != null) chips.push({ text: `Countdown ${f.countdown} s` });
+  return chips;
+};
+
+/** A button that asks once more before it does something big. */
+const ConfirmButton = ({
+  label,
+  confirmLabel,
+  ariaLabel,
+  disabled,
+  onConfirm,
+}: {
+  label: string;
+  confirmLabel: string;
+  ariaLabel?: string;
+  disabled: boolean;
+  onConfirm: () => void;
+}) => {
+  const [asking, setAsking] = React.useState(false);
+  if (!asking)
+    return (
+      <Button
+        variant="outline"
+        size="xs"
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => setAsking(true)}
+      >
+        {label}
+      </Button>
+    );
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Button
+        variant="destructive"
+        size="xs"
+        disabled={disabled}
+        onClick={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+      >
+        {confirmLabel}
+      </Button>
+      <Button variant="ghost" size="xs" onClick={() => setAsking(false)}>
+        Cancel
+      </Button>
+    </span>
+  );
+};
+
+const Chip = ({ text, title }: { text: string; title?: string }) => (
+  <span
+    title={title}
+    className="rounded border border-panel-line px-1.5 py-px text-xs text-foreground"
+  >
+    {text}
+  </span>
+);
+
+const OverrideRow = ({
+  o,
+  busy,
+  onDismiss,
+}: {
+  o: PersonalOverrideView;
+  busy: boolean;
+  onDismiss: () => void;
+}) => {
+  const spell = o.spellId != null ? planSpell(o.spellId) : null;
+  const name = o.label ?? spell?.name ?? o.reminderId;
+  const time = timeText(o);
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+      {o.spellId != null && (
+        <SpellIcon spellId={o.spellId} name={spell?.name} />
+      )}
+      <span className="min-w-0 text-sm text-foreground-lighter">{name}</span>
+      {time && <span className="num text-xs text-foreground">{time}</span>}
+      {o.who && <span className="text-xs text-foreground">{o.who}</span>}
+      {o.orphan && (
+        <StatusPill tone="warning" size="xs">
+          Your edit to a removed line
+        </StatusPill>
+      )}
+      <span className="flex flex-wrap items-center gap-1">
+        {chipsOf(o).map((c) => (
+          <Chip key={c.text} {...c} />
+        ))}
+      </span>
+      <Button
+        variant="ghost"
+        size="xs"
+        className="ml-auto"
+        aria-label={`Dismiss edit to ${name}`}
+        disabled={busy}
+        onClick={onDismiss}
+      >
+        Dismiss
+      </Button>
+    </li>
+  );
+};
+
+const CustomRow = ({
+  c,
+  busy,
+  onDismiss,
+}: {
+  c: PersonalCustomView;
+  busy: boolean;
+  onDismiss: () => void;
+}) => {
+  const spell = c.spellId != null ? planSpell(c.spellId) : null;
+  const name = c.text ?? spell?.name ?? 'Added line';
+  const time = timeText(c);
+  const pasted = c.source === 'paste';
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+      <Chip text={pasted ? 'Pasted' : 'Added'} />
+      {c.spellId != null && (
+        <SpellIcon spellId={c.spellId} name={spell?.name} />
+      )}
+      {time && <span className="num text-xs text-foreground">{time}</span>}
+      <span className="min-w-0 text-sm text-foreground-lighter" title={name}>
+        {truncate(name, 120)}
+      </span>
+      <Button
+        variant="ghost"
+        size="xs"
+        className="ml-auto"
+        aria-label={`Dismiss ${pasted ? 'pasted' : 'added'} line ${truncate(name, 40)}`}
+        disabled={busy}
+        onClick={onDismiss}
+      >
+        Dismiss
+      </Button>
+    </li>
+  );
+};
+
+const BossCard = ({
+  b,
+  title,
+  busy,
+  onDismiss,
+  onClear,
+}: {
+  b: PersonalBossView;
+  title: string;
+  busy: boolean;
+  onDismiss: (target: DismissTarget) => void;
+  onClear: () => void;
+}) => {
+  const headingId = `personal-boss-${b.key}`;
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="rounded-lg border border-panel-line bg-panel p-4"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3
+          id={headingId}
+          className="font-display text-base text-foreground-lighter"
+        >
+          {title}
+        </h3>
+        {b.key !== NO_BOSS_KEY && (
+          <span className="text-xs text-foreground">
+            {difficultyLabel(b.difficultyId)}
+          </span>
+        )}
+        <span className="ml-auto">
+          <ConfirmButton
+            label="Clear boss"
+            confirmLabel="Confirm clear"
+            ariaLabel={`Clear all edits for ${title}`}
+            disabled={busy}
+            onConfirm={onClear}
+          />
+        </span>
+      </div>
+      {!b.hasPlan && b.key !== NO_BOSS_KEY && (
+        <p className="mt-1 text-xs text-foreground">
+          No plan for this boss in the last sync, so removed lines can&apos;t be
+          flagged.
+        </p>
+      )}
+      {b.overrides.length > 0 && (
+        <>
+          <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-foreground">
+            Reminder edits
+          </h4>
+          <ul className="divide-y divide-panel-line">
+            {b.overrides.map((o) => (
+              <OverrideRow
+                key={o.reminderId}
+                o={o}
+                busy={busy}
+                onDismiss={() => onDismiss({ reminderId: o.reminderId })}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+      {b.custom.length > 0 && (
+        <>
+          <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-foreground">
+            Added lines &amp; pasted notes
+          </h4>
+          <ul className="divide-y divide-panel-line">
+            {b.custom.map((c) => (
+              <CustomRow
+                key={c.id}
+                c={c}
+                busy={busy}
+                onDismiss={() => onDismiss({ customId: c.id })}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+};
+
+const PersonalEdits = ({
+  bosses,
+  selectedKey,
+}: {
+  bosses: PlanBoss[];
+  selectedKey?: string;
+}) => {
+  const { status } = useAddonSync();
+  const p = usePersonalEdits();
+  const { view } = p;
+
+  const nameOf = (b: PersonalBossView) => {
+    if (b.key === NO_BOSS_KEY) return 'Pasted note without a boss';
+    const hit =
+      bosses.find(
+        (x) =>
+          x.encounterId === b.encounterId && x.difficultyId === b.difficultyId,
+      ) ?? bosses.find((x) => x.encounterId === b.encounterId);
+    return hit?.encounterName || `Encounter ${b.encounterId}`;
+  };
+
+  const upload = status?.personal;
+  const header = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <p className="max-w-3xl text-sm text-foreground">
+        Edits you make in game (<code>/rf personal test</code> for now) show
+        here after a <code>/reload</code>. Changes you make here reach the game
+        after your next <code>/reload</code>.
+      </p>
+      {upload?.error ? (
+        <span role="alert" className="text-sm text-error-text">
+          {upload.error}
+        </span>
+      ) : (
+        upload?.lastUploadAt != null && (
+          <span className="text-xs text-foreground">
+            Last upload{' '}
+            <span className="num">{timeOfDay(upload.lastUploadAt)}</span>
+          </span>
+        )
+      )}
+      {view && view.pasteCount > 0 && (
+        <ConfirmButton
+          label={`Clear pastes (${view.pasteCount})`}
+          confirmLabel="Confirm clear"
+          disabled={p.busy}
+          onConfirm={p.clearPastes}
+        />
+      )}
+    </div>
+  );
+
+  let body: React.ReactNode;
+  if (!view && p.loading) {
+    body = <LoadingState label="Loading your edits…" shape="cards" />;
+  } else if (!view) {
+    body = (
+      <ErrorState
+        error={p.error ?? ''}
+        what="Couldn't load your personal edits"
+        onRetry={p.reload}
+      />
+    );
+  } else if (!view.available) {
+    body = (
+      <EmptyState>
+        Sign in to the guild server to see your personal edits.
+      </EmptyState>
+    );
+  } else if (view.bosses.length === 0) {
+    body = (
+      <EmptyState>
+        No personal edits yet. Hide, mute or retime a reminder in game, or add a
+        line, and it will show up here.
+      </EmptyState>
+    );
+  } else {
+    const ordered = [...view.bosses].sort(
+      (a, b) => Number(b.key === selectedKey) - Number(a.key === selectedKey),
+    );
+    body = (
+      <div className="flex flex-col gap-y-3">
+        {ordered.map((b) => (
+          <BossCard
+            key={b.key}
+            b={b}
+            title={nameOf(b)}
+            busy={p.busy}
+            onDismiss={(target) => p.dismiss(b.key, target)}
+            onClear={() => p.clearBoss(b.key)}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-y-4">
+      {header}
+      {view && p.error && (
+        <div role="alert" className="text-sm text-error-text">
+          Couldn&apos;t save that change: {p.error}
+        </div>
+      )}
+      {body}
+    </div>
+  );
+};
+
+export default PersonalEdits;

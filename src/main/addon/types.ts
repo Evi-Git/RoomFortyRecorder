@@ -81,11 +81,8 @@ export type AddonSyncStatus = {
   lastAwardImportAt: number | null;
   /** Count of loot awards ingested this session. */
   importedAwardsCount: number;
-  /**
-   * Personal reminder layer sync (SavedVariables -> server). Optional so older
-   * snapshots still type-check; always set by the main process.
-   */
-  personal?: PersonalSyncStatus;
+  /** Personal reminder layer sync (SavedVariables -> server). */
+  personal: PersonalSyncStatus;
   /** Plain error message when `state === 'error'`, else null. */
   error: string | null;
   /** Addon-only updates from `addon-v*` GitHub releases (see `addonUpdater.ts`). */

@@ -10,6 +10,7 @@ import type {
   AddonBundle,
   AddonManifest,
   AddonSyncStatus,
+  PersonalEditsView,
 } from '../../main/addon/types';
 
 // ---- Mocks for Electron / main-process singletons --------------------------
@@ -1091,6 +1092,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         .mockResolvedValueOnce({ status: 200, data: {} });
       const sync = WowAddonSync.getInstance();
       await sync.syncNow(false);
+      sync.start(); // the re-run only happens while the sync is started
       const first = sync.scanSavedVariablesPersonal();
       await new Promise((r) => setTimeout(r, 20));
       // A second /reload writes a newer 2-16 while the first PUT is out.
@@ -1107,6 +1109,303 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       expect(
         Object.keys(mockAddonPersonalRequest.mock.calls[1][1].buckets),
       ).toEqual(['2-16']);
+      sync.stop();
+    });
+
+    describe('personal session guard', () => {
+      const putOk = {
+        status: 200,
+        data: {
+          personal: {
+            owner: 'aaaaaaaaaaaa',
+            buckets: { '1-16': { rev: 200, overrides: {}, custom: [] } },
+          },
+        },
+      };
+      const prep = async () => {
+        await writeBundledAddon(mockBundledRoot);
+        await fs.promises.writeFile(svPath(), SV('aaaaaaaaaaaa'));
+        mockAddonBundleRequest.mockResolvedValueOnce({
+          status: 200,
+          data: bundleWith(serverDoc),
+          etag: '"s1"',
+        });
+        const sync = WowAddonSync.getInstance();
+        await sync.syncNow(false);
+        return sync;
+      };
+      const gated = () => {
+        let release: () => void = () => {};
+        const gate = new Promise<void>((r) => {
+          release = r;
+        });
+        return { gate, release };
+      };
+
+      test('a same-user bundle sync landing mid-PUT keeps the PUT result', async () => {
+        const sync = await prep();
+        const { gate, release } = gated();
+        mockAddonPersonalRequest.mockImplementationOnce(async () => {
+          await gate;
+          return putOk;
+        });
+        const scanning = sync.scanSavedVariablesPersonal();
+        await new Promise((r) => setTimeout(r, 20));
+        mockAddonBundleRequest.mockResolvedValueOnce({
+          status: 200,
+          data: bundleWith(serverDoc),
+          etag: '"s2"',
+        });
+        await sync.syncNow(true);
+        release();
+        await scanning;
+        expect(sync.getStatus().personal.lastUploadAt).not.toBeNull();
+        expect(sync.getStatus().personal.uploadedBuckets).toBe(1);
+      });
+
+      test('a network error after sign-out does not write personal.error', async () => {
+        const sync = await prep();
+        sync.start();
+        const { gate, release } = gated();
+        mockAddonPersonalRequest.mockImplementationOnce(async () => {
+          await gate;
+          throw new Error('socket hang up');
+        });
+        const scanning = sync.scanSavedVariablesPersonal();
+        await new Promise((r) => setTimeout(r, 20));
+        mockSignInState = 'signedOut';
+        signInListeners.forEach((fn) => fn({ state: 'signedOut' }));
+        release();
+        await scanning;
+        expect(sync.getStatus().personal.error).toBeNull();
+        mockSignInState = 'connected';
+        sync.stop();
+      });
+
+      test('sign-out resets earlier counts and errors', async () => {
+        const sync = await prep();
+        sync.start();
+        mockAddonPersonalRequest.mockResolvedValueOnce(putOk);
+        await sync.scanSavedVariablesPersonal();
+        await fs.promises.writeFile(
+          svPath(),
+          SV('aaaaaaaaaaaa').replace('rev = 50,', 'rev = 300,'),
+        );
+        mockAddonPersonalRequest.mockResolvedValueOnce({
+          status: 413,
+          data: { error: 'too big' },
+        });
+        await sync.scanSavedVariablesPersonal();
+        expect(sync.getStatus().personal).toMatchObject({
+          uploadedBuckets: 1,
+          error: 'too big',
+        });
+        mockSignInState = 'signedOut';
+        signInListeners.forEach((fn) => fn({ state: 'signedOut' }));
+        expect(sync.getStatus().personal).toEqual({
+          lastUploadAt: null,
+          uploadedBuckets: 0,
+          error: null,
+        });
+        mockSignInState = 'connected';
+        sync.stop();
+      });
+
+      test('after stop() a pending re-scan does not PUT', async () => {
+        const sync = await prep();
+        sync.start();
+        const { gate, release } = gated();
+        mockAddonPersonalRequest.mockImplementationOnce(async () => {
+          await gate;
+          return putOk;
+        });
+        const first = sync.scanSavedVariablesPersonal();
+        await new Promise((r) => setTimeout(r, 20));
+        await sync.scanSavedVariablesPersonal(); // sets pendingPersonalScan
+        sync.stop();
+        release();
+        await first;
+        await new Promise((r) => setTimeout(r, 50));
+        expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('my personal edits', () => {
+      const now = Date.now();
+      const doc = {
+        rev: now,
+        owner: 'aaaaaaaaaaaa',
+        buckets: {
+          '1-16': {
+            rev: 100,
+            overrides: { 'cd:a': { muted: true }, 'cd:gone': { hidden: true } },
+            custom: [],
+          },
+          '2-16': {
+            rev: 50,
+            overrides: {},
+            custom: [{ id: 'p1', kind: 'line', source: 'paste', text: 'Hi' }],
+          },
+        },
+      };
+      const planned = () =>
+        makeBundle({
+          bundleHash: `q${Math.random().toString(36).slice(2, 10)}`,
+          personal: doc as unknown as AddonBundle['personal'],
+          plans: [
+            {
+              planId: '1-16-2026-12-15',
+              encounterId: 1,
+              difficultyId: 16,
+              week: '2026-12-15',
+              planRev: 1,
+              rows: { r: { name: 'Fixture-Aldra' } },
+              cds: { a: { row: 'r', spellId: 5, t: 10, note: 'Soak' } },
+              notes: {},
+            },
+          ],
+        });
+      // SV older than the server copy, so the pre-mutation scan uploads nothing.
+      const oldSv = `RoomFortyDB = { personalRemindersOwner = "aaaaaaaaaaaa", personalReminders = {
+        ["1-16"] = { rev = 10, overrides = {}, custom = {} } } }\n`;
+      const setup = async (sv = oldSv) => {
+        await writeBundledAddon(mockBundledRoot);
+        await fs.promises.writeFile(svPath(), sv);
+        mockAddonBundleRequest.mockResolvedValue({
+          status: 200,
+          data: planned(),
+          etag: '"pe1"',
+        });
+        const sync = WowAddonSync.getInstance();
+        return sync;
+      };
+
+      test('is unavailable before a sync and available after', async () => {
+        const sync = await setup();
+        const before = await sync.handle({ action: 'personalEdits' });
+        expect(before).toEqual({
+          ok: true,
+          data: {
+            available: false,
+            bosses: [],
+            pasteCount: 0,
+            updatedAt: null,
+          },
+        });
+        await sync.syncNow(false);
+        const after = await sync.handle({ action: 'personalEdits' });
+        expect(after.ok && after.data).toMatchObject({
+          available: true,
+          pasteCount: 1,
+        });
+        const view = (after as { data: PersonalEditsView }).data;
+        expect(view.bosses.map((b) => b.key)).toEqual(['1-16', '2-16']);
+        const o = view.bosses[0].overrides;
+        expect(o.map((x) => [x.reminderId, x.orphan, x.label])).toEqual([
+          ['cd:a', false, 'Soak'],
+          ['cd:gone', true, null],
+        ]);
+      });
+
+      test('dismiss PUTs one higher-rev bucket, updates the view and forces a sync', async () => {
+        const sync = await setup();
+        await sync.syncNow(false);
+        mockAddonPersonalRequest.mockResolvedValueOnce({
+          status: 200,
+          data: {},
+        });
+        const bundleCalls = mockAddonBundleRequest.mock.calls.length;
+        const res = await sync.handle({
+          action: 'personalDismiss',
+          key: '1-16',
+          reminderId: 'cd:gone',
+        });
+        expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
+        const body = mockAddonPersonalRequest.mock.calls[0][1];
+        expect(Object.keys(body.buckets)).toEqual(['1-16']);
+        expect(body.buckets['1-16'].rev).toBeGreaterThan(100);
+        expect(Object.keys(body.buckets['1-16'].overrides)).toEqual(['cd:a']);
+        const view = (res as { data: PersonalEditsView }).data;
+        expect(res.ok).toBe(true);
+        expect(view.bosses[0].overrides.map((x) => x.reminderId)).toEqual([
+          'cd:a',
+        ]);
+        await new Promise((r) => setTimeout(r, 50));
+        expect(mockAddonBundleRequest.mock.calls.length).toBeGreaterThan(
+          bundleCalls,
+        );
+      });
+
+      test('clear pastes tombstones the paste-only bucket', async () => {
+        const sync = await setup();
+        await sync.syncNow(false);
+        mockAddonPersonalRequest.mockResolvedValueOnce({
+          status: 200,
+          data: {},
+        });
+        const res = await sync.handle({ action: 'personalClearPastes' });
+        const body = mockAddonPersonalRequest.mock.calls[0][1];
+        expect(body.buckets['2-16']).toMatchObject({
+          overrides: {},
+          custom: [],
+        });
+        expect(body.buckets['2-16'].rev).toBeGreaterThan(50);
+        const view = (res as { data: PersonalEditsView }).data;
+        expect(view.pasteCount).toBe(0);
+        expect(view.bosses.map((b) => b.key)).toEqual(['1-16']);
+      });
+
+      test('surfaces the 413 message and keeps the old view', async () => {
+        const sync = await setup();
+        await sync.syncNow(false);
+        mockAddonPersonalRequest.mockResolvedValueOnce({
+          status: 413,
+          data: { error: 'Personal edits exceed 512 KB' },
+        });
+        const res = await sync.handle({
+          action: 'personalClearBoss',
+          key: '1-16',
+        });
+        expect(res).toEqual({
+          ok: false,
+          error: 'Personal edits exceed 512 KB',
+        });
+        const view = await sync.handle({ action: 'personalEdits' });
+        expect((view as { data: PersonalEditsView }).data.bosses).toHaveLength(
+          2,
+        );
+      });
+
+      test('refuses a change while signed out', async () => {
+        const sync = await setup();
+        await sync.syncNow(false);
+        mockSignInState = 'signedOut';
+        const res = await sync.handle({
+          action: 'personalClearBoss',
+          key: '1-16',
+        });
+        expect(res).toEqual({
+          ok: false,
+          error: 'Sign in to the guild server to change your personal edits.',
+        });
+        expect(mockAddonPersonalRequest).not.toHaveBeenCalled();
+        mockSignInState = 'connected';
+      });
+
+      test('uploads newer game edits before the dismiss PUT', async () => {
+        const sync = await setup(
+          `RoomFortyDB = { personalRemindersOwner = "aaaaaaaaaaaa", personalReminders = {
+            ["1-16"] = { rev = 150, overrides = { ["cd:a"] = { muted = true } }, custom = {} } } }\n`,
+        );
+        await sync.syncNow(false);
+        mockAddonPersonalRequest.mockResolvedValue({ status: 200, data: {} });
+        await sync.handle({ action: 'personalClearBoss', key: '2-16' });
+        const calls = mockAddonPersonalRequest.mock.calls;
+        expect(calls).toHaveLength(2);
+        expect(Object.keys(calls[0][1].buckets)).toEqual(['1-16']);
+        expect(calls[0][1].buckets['1-16'].rev).toBe(150);
+        expect(Object.keys(calls[1][1].buckets)).toEqual(['2-16']);
+      });
     });
   });
 });

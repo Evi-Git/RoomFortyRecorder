@@ -8,7 +8,7 @@ import type { PlanDoc } from './usePlanDoc';
 import type { TimelinePull } from './api';
 import type { SpellCategory } from './spells';
 
-export type PlanView = 'timeline' | 'grid' | 'mine' | 'versions';
+export type PlanView = 'timeline' | 'grid' | 'mine' | 'personal' | 'versions';
 
 export type TimelineState = {
   status: 'loading' | 'ready' | 'none' | 'failed';
