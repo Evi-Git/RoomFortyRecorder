@@ -20,6 +20,6 @@ Read and address the review comments on Pull Request `$ARGUMENTS` in `Evi-Git/Ro
 5. Push fixes and post one reply review starting with `**Reply (<Agent>) to review <id>** · head <short sha>`, answering every number as **Fixed** (`sha`) or **Not changed** (`file:line`):
    `gh api $R/pulls/$ARGUMENTS/reviews -f event=COMMENT -F body=@reply.md`
 6. Move the labels (replace, don't stack: `gh api -X DELETE $R/issues/$ARGUMENTS/labels/<old>` then `gh api $R/issues/$ARGUMENTS/labels -f 'labels[]=<new>'`; at most one `turn:` and one `tier:`):
-   - After *Changes requested*: `turn:<author>` → `turn:<reviewer's side>` for a blocker-only delta re-check; `tier:` unchanged.
-   - After *Approve with small fixes*: `tier:2` → `tier:1`; keep `turn:<author>` while a **fresh** same-side reviewer re-checks (Claude: the `reviewer` agent returns its review to the lead, who posts it as `**Review (Claude/Opus, Tier 1)**`). Tier 1 *Approve* → `turn:<author>` → `turn:evi`; anything else → fix and re-run the Tier 1 check.
+   - After a Tier 2 *Changes requested*: `turn:<author>` → `turn:<reviewer's side>` for a blocker-only delta re-check; `tier:` unchanged. (After a Tier 1 one, see below.)
+   - After *Approve with small fixes*: `tier:2` → `tier:1`; keep `turn:<author>` while a **fresh** same-side reviewer re-checks (Claude: the `reviewer` agent returns its review to the lead, who posts it as `**Review (Claude/Opus, Tier 1)**`). Tier 1 *Approve* → `turn:<author>` → `turn:evi`; anything else → fix, then a **new** fresh reviewer checks only the claimed fixes and what they touch.
    - Add one `## Recent` row to `WAVE.md` only if no PR shows it.
