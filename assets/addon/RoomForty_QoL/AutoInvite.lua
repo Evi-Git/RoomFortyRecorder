@@ -6,6 +6,26 @@ local AutoInvite = {}
 QoL.AutoInvite = AutoInvite
 
 local guildCache = {}
+local promoteMemo, promoteMemoCount = {}, 0
+
+local function getPlayerRealm()
+  if type(GetNormalizedRealmName) == "function" then
+    local r = GetNormalizedRealmName()
+    if not RF.IsSecret(r) and type(r) == "string" and r ~= "" then
+      return r
+    end
+  end
+  if type(RF.GetPlayerNameRealm) == "function" then
+    local nr = RF.GetPlayerNameRealm()
+    if not RF.IsSecret(nr) and type(nr) == "string" then
+      local r = string.match(nr, "^[^%-]+%-(.+)$")
+      if r and r ~= "" then
+        return r
+      end
+    end
+  end
+  return ""
+end
 
 function AutoInvite.ParseKeywords(raw)
   local out, seen = {}, {}
@@ -45,7 +65,8 @@ function AutoInvite.ParseNameSet(raw)
   return set
 end
 
-function AutoInvite.CanInvite(inGroup, inRaid, numMembers, isLeader, isAssist, autoConvert)
+function AutoInvite.CanInvite(inGroup, inRaid, numMembers, isLeader, isAssist, autoConvert, inLfg)
+  if inLfg == true then return false, false end
   local count = tonumber(numMembers) or 0
   if not inGroup then return true, false end
   if inRaid then return (isLeader == true or isAssist == true) and (count < 40), false end
@@ -57,9 +78,9 @@ function AutoInvite.CanInvite(inGroup, inRaid, numMembers, isLeader, isAssist, a
   return true, false
 end
 
-function AutoInvite.ShouldAcceptInvite(sender, isGuild, isBNet, inCombat, inGroup, inLfg)
+function AutoInvite.ShouldAcceptInvite(sender, isGuild, inCombat, inGroup, inLfg)
   if RF.IsSecret(sender) or inCombat or inGroup or inLfg then return false end
-  return (isGuild == true or isBNet == true)
+  return isGuild == true
 end
 
 function AutoInvite.ShouldPromote(nameRealm, guildRankIndex0, officerEnabled, rankThreshold1, alwaysPromoteRaw, raidRank)
@@ -69,8 +90,26 @@ function AutoInvite.ShouldPromote(nameRealm, guildRankIndex0, officerEnabled, ra
   local alwaysSet = AutoInvite.ParseNameSet(alwaysPromoteRaw)
   local key = RF.AddonKey(nameRealm)
   local short = string.lower(QoL.ShortName(nameRealm))
-  if (key ~= "" and alwaysSet[key]) or (short ~= "" and alwaysSet[short]) then
+  local hasRealm = string.find(nameRealm, "-", 1, true) ~= nil
+  if key ~= "" and alwaysSet[key] then
     return true
+  end
+  local myRealm = getPlayerRealm()
+  if not hasRealm and myRealm ~= "" then
+    local fullKey = RF.AddonKey(nameRealm, myRealm)
+    if fullKey ~= "" and alwaysSet[fullKey] then
+      return true
+    end
+  end
+  if short ~= "" and alwaysSet[short] then
+    if not hasRealm then
+      return true
+    end
+    local unitRealm = string.match(nameRealm, "^[^%-]+%-(.+)$")
+    if unitRealm and unitRealm ~= "" and myRealm ~= ""
+      and RF.AddonKey("a", unitRealm) == RF.AddonKey("a", myRealm) then
+      return true
+    end
   end
   if officerEnabled == true and type(guildRankIndex0) == "number" then
     return (guildRankIndex0 + 1) <= (tonumber(rankThreshold1) or 2)
@@ -78,8 +117,39 @@ function AutoInvite.ShouldPromote(nameRealm, guildRankIndex0, officerEnabled, ra
   return false
 end
 
+function AutoInvite.ShouldThrottlePromote(nameRealm, now, ttl)
+  local window, t = tonumber(ttl) or 2, tonumber(now) or RF.Now()
+  local key = RF.AddonKey(nameRealm)
+  if key == "" then return true end
+  if promoteMemo[key] and (t - promoteMemo[key]) < window then
+    return true
+  end
+  if promoteMemoCount > 64 then
+    local kept, count = {}, 0
+    for k, ts in pairs(promoteMemo) do
+      if (t - ts) < window then
+        kept[k] = ts
+        count = count + 1
+      end
+    end
+    promoteMemo = kept
+    promoteMemoCount = count
+  end
+  if promoteMemo[key] == nil then
+    promoteMemoCount = promoteMemoCount + 1
+  end
+  promoteMemo[key] = t
+  return false
+end
+
 function AutoInvite.SetGuildCacheForTest(cache)
   guildCache = type(cache) == "table" and cache or {}
+end
+
+function AutoInvite.ResetForTests()
+  guildCache = {}
+  promoteMemo = {}
+  promoteMemoCount = 0
 end
 
 function AutoInvite.RefreshGuildCache()
@@ -91,8 +161,6 @@ function AutoInvite.RefreshGuildCache()
         and not RF.IsSecret(rankIndex) and type(rankIndex) == "number" then
         local key = RF.AddonKey(fullName)
         if key ~= "" then nextCache[key] = rankIndex end
-        local short = string.lower(QoL.ShortName(fullName))
-        if short ~= "" and nextCache[short] == nil then nextCache[short] = rankIndex end
       end
     end
   end
@@ -104,10 +172,12 @@ function AutoInvite.LookupGuildMember(nameRealm)
   if RF.IsSecret(nameRealm) or type(nameRealm) ~= "string" or nameRealm == "" then return nil end
   local key = RF.AddonKey(nameRealm)
   if key ~= "" and guildCache[key] ~= nil then return guildCache[key] end
-  -- Only fall back to short name when no realm suffix was supplied (same-realm WoW events).
   if not string.find(nameRealm, "-", 1, true) then
-    local short = string.lower(QoL.ShortName(nameRealm))
-    if short ~= "" and guildCache[short] ~= nil then return guildCache[short] end
+    local myRealm = getPlayerRealm()
+    if myRealm ~= "" then
+      local fullKey = RF.AddonKey(nameRealm, myRealm)
+      if fullKey ~= "" and guildCache[fullKey] ~= nil then return guildCache[fullKey] end
+    end
   end
   return nil
 end
@@ -116,40 +186,38 @@ if RF.IsWoW then
   local function inCombat() return type(InCombatLockdown) == "function" and InCombatLockdown() == true end
   local function ensureGuildCache() if next(guildCache) == nil then AutoInvite.RefreshGuildCache() end end
 
-  local function isBNetFriend(sender)
-    if RF.IsSecret(sender) or type(sender) ~= "string" or sender == "" then return false end
-    if type(C_BattleNet) ~= "table" or type(C_BattleNet.GetFriendAccountInfo) ~= "function" or type(BNGetNumFriends) ~= "function" then
-      return false
-    end
-    local senderHasRealm = string.find(sender, "-", 1, true) ~= nil
-    local senderKey, senderShort = RF.AddonKey(sender), string.lower(QoL.ShortName(sender))
-    local wowProgram = BNET_CLIENT_WOW or "WoW"
-    for i = 1, (tonumber(BNGetNumFriends()) or 0) do
-      local info = C_BattleNet.GetFriendAccountInfo(i)
-      local ga = info and info.gameAccountInfo
-      if ga and not RF.IsSecret(ga.clientProgram) and ga.clientProgram == wowProgram
-        and not RF.IsSecret(ga.characterName) and type(ga.characterName) == "string" and ga.characterName ~= "" then
-        local realm = (not RF.IsSecret(ga.realmName) and type(ga.realmName) == "string") and ga.realmName or ""
-        local full = realm ~= "" and (ga.characterName .. "-" .. realm) or ga.characterName
-        if RF.AddonKey(full) == senderKey then
-          return true
+  local function lookupRaidGuildRank(unit, name)
+    if type(GetGuildInfo) == "function" then
+      local myGuild, _, _, myGuildRealm = GetGuildInfo("player")
+      local uGuild, _, uRank0, uGuildRealm = GetGuildInfo(unit)
+      if not RF.IsSecret(myGuild) and type(myGuild) == "string" and myGuild ~= ""
+        and not RF.IsSecret(uGuild) and type(uGuild) == "string" and uGuild ~= "" then
+        if uGuild == myGuild
+          and not RF.IsSecret(uGuildRealm) and not RF.IsSecret(myGuildRealm) then
+          local home = getPlayerRealm()
+          local myR = (type(myGuildRealm) == "string" and myGuildRealm ~= "") and myGuildRealm or home
+          local uR = (type(uGuildRealm) == "string" and uGuildRealm ~= "") and uGuildRealm or home
+          if RF.AddonKey("a", uR) == RF.AddonKey("a", myR)
+            and not RF.IsSecret(uRank0) and type(uRank0) == "number" then
+            return uRank0
+          end
         end
-        if (not senderHasRealm or realm == "") and string.lower(ga.characterName) == senderShort then
-          return true
-        end
+        return nil
       end
     end
-    return false
+    ensureGuildCache()
+    return AutoInvite.LookupGuildMember(name)
   end
 
   local function tryConvertAndInvite(inviteFn, arg)
     local inGroup = type(IsInGroup) == "function" and IsInGroup() == true
     local inRaid = type(IsInRaid) == "function" and IsInRaid() == true
+    local inLfg = type(IsInGroup) == "function" and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) == true
     local count = type(GetNumGroupMembers) == "function" and (tonumber(GetNumGroupMembers()) or 0) or 0
     local isLeader = type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader("player") == true
     local isAssist = type(UnitIsGroupAssistant) == "function" and UnitIsGroupAssistant("player") == true
     local canInv, needsConvert = AutoInvite.CanInvite(
-      inGroup, inRaid, count, isLeader, isAssist, QoL.Get("qol.autoConvertRaid", true)
+      inGroup, inRaid, count, isLeader, isAssist, QoL.Get("qol.autoConvertRaid", true), inLfg
     )
     if not canInv then return end
     if needsConvert and type(C_PartyInfo) == "table" and type(C_PartyInfo.ConvertToRaid) == "function" then
@@ -180,6 +248,8 @@ if RF.IsWoW then
     local ga = info and info.gameAccountInfo
     if not ga or RF.IsSecret(ga.clientProgram) or ga.clientProgram ~= (BNET_CLIENT_WOW or "WoW")
       or RF.IsSecret(ga.gameAccountID) or not ga.gameAccountID then return end
+    if RF.IsSecret(ga.wowProjectID) then return end
+    if WOW_PROJECT_ID ~= nil and ga.wowProjectID ~= nil and ga.wowProjectID ~= WOW_PROJECT_ID then return end
     if QoL.Get("qol.inviteGuildOnly", true) then
       if RF.IsSecret(ga.characterName) or type(ga.characterName) ~= "string" or ga.characterName == "" then return end
       local realm = (not RF.IsSecret(ga.realmName) and type(ga.realmName) == "string") and ga.realmName or ""
@@ -190,14 +260,19 @@ if RF.IsWoW then
     tryConvertAndInvite(BNInviteFriend, ga.gameAccountID)
   end
 
-  local function handlePartyInviteRequest(sender)
+  local function handlePartyInviteRequest(sender, _, _, _, _, _, inviterGUID)
     if not QoL.IsEnabled() or not QoL.Get("qol.autoAcceptGuildInvites", false) or RF.IsSecret(sender) then return end
-    ensureGuildCache()
-    local isGuild = AutoInvite.LookupGuildMember(sender) ~= nil
-    local isBNet = not isGuild and isBNetFriend(sender)
+    local isGuild
+    if not RF.IsSecret(inviterGUID) and type(inviterGUID) == "string" and inviterGUID ~= ""
+      and type(IsGuildMember) == "function" then
+      isGuild = (IsGuildMember(inviterGUID) == true)
+    else
+      ensureGuildCache()
+      isGuild = (AutoInvite.LookupGuildMember(sender) ~= nil)
+    end
     local inGroup = type(IsInGroup) == "function" and IsInGroup() == true
     local inLfg = type(IsInGroup) == "function" and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) == true
-    if not AutoInvite.ShouldAcceptInvite(sender, isGuild, isBNet, inCombat(), inGroup, inLfg) then return end
+    if not AutoInvite.ShouldAcceptInvite(sender, isGuild, inCombat(), inGroup, inLfg) then return end
     if type(AcceptGroup) == "function" then AcceptGroup() end
     if type(StaticPopup_Hide) == "function" then
       StaticPopup_Hide("PARTY_INVITE")
@@ -212,12 +287,13 @@ if RF.IsWoW then
     local threshold = tonumber(QoL.Get("qol.officerRankIndex", 2)) or 2
     local alwaysRaw = QoL.Get("qol.alwaysPromote", "")
     if not officerEnabled and RF.Trim(tostring(alwaysRaw or "")) == "" then return end
-    ensureGuildCache()
     for i = 1, (type(GetNumGroupMembers) == "function" and (tonumber(GetNumGroupMembers()) or 0) or 0) do
       local name, rank = GetRaidRosterInfo(i)
       if not RF.IsSecret(name) and type(name) == "string" and name ~= "" and not RF.IsSecret(rank) and rank == 0 then
-        local guildRank0 = AutoInvite.LookupGuildMember(name)
-        if AutoInvite.ShouldPromote(name, guildRank0, officerEnabled, threshold, alwaysRaw, rank) and type(PromoteToAssistant) == "function" then
+        local guildRank0 = lookupRaidGuildRank("raid" .. i, name)
+        if AutoInvite.ShouldPromote(name, guildRank0, officerEnabled, threshold, alwaysRaw, rank)
+          and not AutoInvite.ShouldThrottlePromote(name)
+          and type(PromoteToAssistant) == "function" then
           PromoteToAssistant(name)
         end
       end

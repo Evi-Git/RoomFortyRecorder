@@ -13,37 +13,54 @@ local KIND_KEYS = {
   repair = "qol.consumableRepair",
 }
 local FALLBACK_ICON = "Interface\\Icons\\INV_Misc_Food_15"
-local TEST_SPELL_ID = 455960
+local TEST_SPELL_ID = 1259659
+local TEST_SPELL_LABEL = "Silvermoon Parade"
 
 Consumables.SPELLS = {
   -- Soulwell
   [29893] = { kind = "soulwell", label = "Soulwell" },
   -- Repair
-  [67826] = { kind = "repair", label = "Jeeves" },
+  [453942] = { kind = "repair", label = "Algari Repair Bot 11O" },
   [199109] = { kind = "repair", label = "Auto-Hammer" },
+  [67826] = { kind = "repair", label = "Jeeves" },
   [157066] = { kind = "repair", label = "Walter" },
   [54711] = { kind = "repair", label = "Scrapbot" },
   [44389] = { kind = "repair", label = "Field Repair Bot 110G" },
   [22700] = { kind = "repair", label = "Field Repair Bot 74A" },
-  -- Feasts (TWW & Midnight + Dragonflight / Shadowlands)
-  [455960] = { kind = "feast", label = "Feast of the Divine Day" },
-  [455959] = { kind = "feast", label = "Feast of the Midnight Masquerade" },
-  [455961] = { kind = "feast", label = "Beledar's Bounty" },
-  [457285] = { kind = "feast", label = "Hearty Feast of the Divine Day" },
-  [457284] = { kind = "feast", label = "Hearty Feast of the Midnight Masquerade" },
-  [457286] = { kind = "feast", label = "Hearty Beledar's Bounty" },
-  [462211] = { kind = "feast", label = "Outsider's Provisions" },
-  [382427] = { kind = "feast", label = "Grand Banquet of the Kalu'ak" },
-  [382423] = { kind = "feast", label = "Yusa's Hearty Stew" },
-  [308458] = { kind = "feast", label = "Surprisingly Palatable Feast" },
-  [308462] = { kind = "feast", label = "Feast of Gluttonous Hedonism" },
-  -- Cauldrons
-  [432877] = { kind = "cauldron", label = "Algari Flask Cauldron" },
-  [432878] = { kind = "cauldron", label = "Fleeting Flask Cauldron" },
-  [433292] = { kind = "cauldron", label = "Algari Potion Cauldron" },
-  [370672] = { kind = "cauldron", label = "Draconic Phial Cauldron" },
-  [370673] = { kind = "cauldron", label = "Potion Cauldron of Power" },
-  [307157] = { kind = "cauldron", label = "Eternal Cauldron" },
+  -- Feasts (Midnight 12.0 + 12.1, standard + Hearty)
+  [1259656] = { kind = "feast", label = "Blooming Feast" },
+  [1259657] = { kind = "feast", label = "Quel'dorei Medley" },
+  [1259658] = { kind = "feast", label = "Harandar Celebration" },
+  [1259659] = { kind = "feast", label = "Silvermoon Parade" },
+  [1278895] = { kind = "feast", label = "Hearty Silvermoon Parade" },
+  [1278909] = { kind = "feast", label = "Hearty Blooming Feast" },
+  [1278915] = { kind = "feast", label = "Hearty Quel'dorei Medley" },
+  [1278929] = { kind = "feast", label = "Hearty Harandar Celebration" },
+  [1296432] = { kind = "feast", label = "Amani Cornucopia" },
+  [1296433] = { kind = "feast", label = "Loa's Gathering" },
+  [1296434] = { kind = "feast", label = "Feast of Knowledge" },
+  [1303407] = { kind = "feast", label = "Hearty Amani Cornucopia" },
+  [1303408] = { kind = "feast", label = "Hearty Loa's Gathering" },
+  [1303409] = { kind = "feast", label = "Hearty Feast of Knowledge" },
+  -- Feasts (TWW, standard + Hearty)
+  [457283] = { kind = "feast", label = "Feast of the Divine Day" },
+  [457285] = { kind = "feast", label = "Feast of the Midnight Masquerade" },
+  [457302] = { kind = "feast", label = "The Sushi Special" },
+  [462211] = { kind = "feast", label = "Hearty Sushi Special" },
+  [462212] = { kind = "feast", label = "Hearty Feast of the Divine Day" },
+  [462213] = { kind = "feast", label = "Hearty Feast of the Midnight Masquerade" },
+  -- Cauldrons (Midnight 12.0/12.1, quality ranks 1-2)
+  [1240019] = { kind = "cauldron", label = "Cauldron of Sin'dorei Flasks", preferLabel = true },
+  [1240195] = { kind = "cauldron", label = "Cauldron of Sin'dorei Flasks", preferLabel = true },
+  [1240225] = { kind = "cauldron", label = "Voidlight Potion Cauldron", preferLabel = true },
+  [1240267] = { kind = "cauldron", label = "Voidlight Potion Cauldron", preferLabel = true },
+  -- Cauldrons (TWW, quality ranks 1-3)
+  [432877] = { kind = "cauldron", label = "Algari Flask Cauldron", preferLabel = true },
+  [432878] = { kind = "cauldron", label = "Algari Flask Cauldron", preferLabel = true },
+  [432879] = { kind = "cauldron", label = "Algari Flask Cauldron", preferLabel = true },
+  [433292] = { kind = "cauldron", label = "Algari Potion Cauldron", preferLabel = true },
+  [433293] = { kind = "cauldron", label = "Algari Potion Cauldron", preferLabel = true },
+  [433294] = { kind = "cauldron", label = "Algari Potion Cauldron", preferLabel = true },
 }
 
 local seenNotices, seenCount, banner, noticeGen, previewActive = {}, 0, nil, 0, false
@@ -93,12 +110,63 @@ function Consumables.ShouldDedupe(casterKey, kind, now, ttl)
   return false
 end
 
+function Consumables.SanitizeText(raw, maxLen)
+  if RF.IsSecret(raw) or type(raw) ~= "string" then return "" end
+  local s = string.gsub(raw, "|T.-|t", "")
+  s = string.gsub(s, "|A.-|a", "")
+  s = string.gsub(s, "|K.-|k", "")
+  s = string.gsub(s, "|H.-|h", "")
+  s = string.gsub(s, "|h", "")
+  s = string.gsub(s, "|c%x%x%x%x%x%x%x%x", "")
+  s = string.gsub(s, "|r", "")
+  s = string.gsub(s, "|n", " ")
+  s = string.gsub(s, "|", "")
+  s = string.gsub(s, "%c", "")
+  s = RF.Trim(s)
+  if type(maxLen) == "number" and maxLen > 0 then
+    local cap = math.floor(maxLen)
+    if cap <= 0 then return "" end
+    if #s > cap then
+      local nextByte = string.byte(s, cap + 1)
+      if nextByte and nextByte >= 128 and nextByte < 192 then
+        while cap > 0 do
+          local b = string.byte(s, cap)
+          if not b or b < 128 then break end
+          cap = cap - 1
+          if b >= 192 then break end
+        end
+      end
+      s = RF.Trim(string.sub(s, 1, cap))
+    end
+  end
+  return s
+end
+
+function Consumables.ResolveSpellLabel(spellId)
+  local entry = Consumables.LookupSpell(spellId)
+  if not entry then return nil end
+  if entry.preferLabel == true then return entry.label end
+  local sid = RF.SafeNumber(spellId)
+  if sid and type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" then
+    local ok, name = pcall(C_Spell.GetSpellName, sid)
+    if ok and not RF.IsSecret(name) and type(name) == "string" and name ~= "" then
+      local clean = Consumables.SanitizeText(name, 64)
+      if clean ~= "" then return clean end
+    end
+  end
+  return entry.label
+end
+
 function Consumables.ValidatePayload(payload)
   if type(payload) ~= "table" or RF.IsSecret(payload.k) or not VALID_KINDS[payload.k] then return false end
   local sid = RF.SafeNumber(payload.s)
   if not sid or sid <= 0 or sid ~= math.floor(sid) then return false end
+  local entry = Consumables.LookupSpell(sid)
+  if not entry or entry.kind ~= payload.k then return false end
   if RF.IsSecret(payload.n) or type(payload.n) ~= "string" or RF.Trim(payload.n) == "" then return false end
-  if RF.IsSecret(payload.c) or type(payload.c) ~= "string" or RF.Trim(payload.c) == "" then return false end
+  if RF.IsSecret(payload.c) or type(payload.c) ~= "string" or Consumables.SanitizeText(QoL.ShortName(payload.c), 24) == "" then
+    return false
+  end
   return true
 end
 
@@ -189,13 +257,11 @@ function Consumables.HandleSpellCast(unit, spellId, now)
   if unit ~= "player" and not string.match(unit, "^party%d+$") and not string.match(unit, "^raid%d+$") then return false end
   local entry = Consumables.LookupSpell(spellId)
   if not entry then return false end
-  local sid, resolvedName = RF.SafeNumber(spellId), entry.label
-  if type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" then
-    local ok, name = pcall(C_Spell.GetSpellName, sid)
-    if ok and not RF.IsSecret(name) and type(name) == "string" and name ~= "" then resolvedName = name end
-  end
+  local sid = RF.SafeNumber(spellId)
+  local resolvedName = Consumables.ResolveSpellLabel(sid) or entry.label
   local casterShort = (unit == "player") and QoL.ShortName(RF.GetPlayerNameRealm())
     or (type(UnitName) == "function" and QoL.ShortName(UnitName(unit)) or "")
+  casterShort = Consumables.SanitizeText(casterShort, 24)
   if unit == "player" and casterShort == "" then casterShort = "Player" end
   if casterShort == "" then return false end
   local payload = { k = entry.kind, s = sid, n = resolvedName, c = casterShort }
@@ -214,13 +280,16 @@ end
 
 function Consumables.HandleCommsDrop(payload, _, now)
   if not Consumables.ValidatePayload(payload) or not Consumables.IsTypeEnabled(payload.k) then return false end
-  if Consumables.ShouldDedupe(RF.AddonKey(QoL.ShortName(payload.c)), payload.k, now) then return false end
-  presentNotice(payload, true)
+  local label = Consumables.ResolveSpellLabel(payload.s)
+  local caster = Consumables.SanitizeText(QoL.ShortName(payload.c), 24)
+  if not label or caster == "" then return false end
+  if Consumables.ShouldDedupe(RF.AddonKey(caster), payload.k, now) then return false end
+  presentNotice({ k = payload.k, s = RF.SafeNumber(payload.s), n = label, c = caster }, true)
   return true
 end
 
 function Consumables.ShowTestNotice()
-  return presentNotice({ k = "feast", s = TEST_SPELL_ID, n = "Feast of the Divine Day", c = "Room Forty" }, true)
+  return presentNotice({ k = "feast", s = TEST_SPELL_ID, n = TEST_SPELL_LABEL, c = "Room Forty" }, true)
 end
 
 function Consumables.ResetForTests()
@@ -244,7 +313,7 @@ if RF.IsWoW then
   end)
   RF.RegisterCallback("PREVIEW_ENTERED", Consumables, function()
     previewActive = true
-    showBannerNotice(TEST_SPELL_ID, Consumables.FormatNoticeText("Room Forty", "Feast of the Divine Day"), false)
+    showBannerNotice(TEST_SPELL_ID, Consumables.FormatNoticeText("Room Forty", TEST_SPELL_LABEL), false)
   end)
   RF.RegisterCallback("PREVIEW_EXITED", Consumables, function()
     if previewActive then Consumables.HideBanner() end

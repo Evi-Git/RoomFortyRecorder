@@ -5,6 +5,9 @@ local QoL = RF.QoL
 local Tooltips = {}
 QoL.Tooltips = Tooltips
 
+local DEFAULT_LABEL_COLOR = { 0.220, 0.741, 0.973 }
+local DEFAULT_VALUE_COLOR = { 0.945, 0.961, 0.976 }
+
 function Tooltips.ExtractId(data)
   if type(data) ~= "table" or RF.IsSecret(data.id) then return nil end
   local id = RF.SafeNumber(data.id)
@@ -60,7 +63,10 @@ function Tooltips.OnTooltipPostCall(tooltip, data, kind)
   local dedupeKey = tostring(kind) .. ":" .. idStr
   if canDedupe and meta.qolLastId == dedupeKey then return false end
   if canDedupe then meta.qolLastId = dedupeKey end
-  tooltip:AddDoubleLine(label, idStr, 0.220, 0.741, 0.973, 0.945, 0.961, 0.976)
+  local getColor = RF.Theme and type(RF.Theme.GetColor) == "function" and RF.Theme.GetColor
+  local labelCol = (getColor and getColor("accentCyan", "accentCyan")) or DEFAULT_LABEL_COLOR
+  local valCol = (getColor and getColor("textPrimary", "textPrimary")) or DEFAULT_VALUE_COLOR
+  tooltip:AddDoubleLine(label, idStr, labelCol[1], labelCol[2], labelCol[3], valCol[1], valCol[2], valCol[3])
   return true
 end
 

@@ -783,6 +783,12 @@ local function renderRows()
         commitText(self)
         self:ClearFocus()
       end)
+      row.textInput:SetScript("OnEscapePressed", function(self)
+        self._suppressCommit = true
+        self:SetText(curStr)
+        self:ClearFocus()
+        self._suppressCommit = false
+      end)
       row.textInput:SetScript("OnEditFocusLost", function(self)
         local p = RF.Theme.GetPalette()
         self:SetBackdropBorderColor(p.borderHairline[1], p.borderHairline[2], p.borderHairline[3], p.borderHairline[4])
