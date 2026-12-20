@@ -1018,5 +1018,95 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
       expect(sync.getStatus().personal?.error).toBeNull();
     });
+
+    test('a PUT answered after sign-out (or an account switch) is dropped', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      await fs.promises.writeFile(svPath(), SV('aaaaaaaaaaaa'));
+      mockAddonBundleRequest.mockResolvedValueOnce({
+        status: 200,
+        data: bundleWith(serverDoc),
+        etag: '"x6"',
+      });
+      let release: () => void = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      mockAddonPersonalRequest.mockImplementationOnce(async () => {
+        await gate;
+        return {
+          status: 200,
+          data: { personal: { owner: 'aaaaaaaaaaaa', buckets: {} } },
+        };
+      });
+      const sync = WowAddonSync.getInstance();
+      await sync.syncNow(false);
+      sync.start(); // registers the sign-in listener
+      const scanning = sync.scanSavedVariablesPersonal();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
+      mockSignInState = 'signedOut';
+      signInListeners.forEach((fn) => fn({ state: 'signedOut' }));
+      release();
+      await scanning;
+      expect(sync.getStatus().personal).toEqual({
+        lastUploadAt: null,
+        uploadedBuckets: 0,
+        error: null,
+      });
+      // serverPersonal stayed cleared: a later scan sends nothing.
+      mockSignInState = 'connected';
+      await sync.scanSavedVariablesPersonal();
+      expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
+      sync.stop();
+    });
+
+    test('a SavedVariables change during an upload re-runs the scan afterwards', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      await fs.promises.writeFile(svPath(), SV('aaaaaaaaaaaa'));
+      mockAddonBundleRequest.mockResolvedValueOnce({
+        status: 200,
+        data: bundleWith(serverDoc),
+        etag: '"x7"',
+      });
+      let release: () => void = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      mockAddonPersonalRequest
+        .mockImplementationOnce(async () => {
+          await gate;
+          return {
+            status: 200,
+            data: {
+              personal: {
+                owner: 'aaaaaaaaaaaa',
+                buckets: {
+                  '1-16': { rev: 200, overrides: {}, custom: [] },
+                  '2-16': { rev: 50, overrides: {}, custom: [] },
+                },
+              },
+            },
+          };
+        })
+        .mockResolvedValueOnce({ status: 200, data: {} });
+      const sync = WowAddonSync.getInstance();
+      await sync.syncNow(false);
+      const first = sync.scanSavedVariablesPersonal();
+      await new Promise((r) => setTimeout(r, 20));
+      // A second /reload writes a newer 2-16 while the first PUT is out.
+      await fs.promises.writeFile(
+        svPath(),
+        SV('aaaaaaaaaaaa').replace('rev = 50,', 'rev = 300,'),
+      );
+      await sync.scanSavedVariablesPersonal();
+      expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
+      release();
+      await first;
+      await new Promise((r) => setTimeout(r, 50));
+      expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(2);
+      expect(
+        Object.keys(mockAddonPersonalRequest.mock.calls[1][1].buckets),
+      ).toEqual(['2-16']);
+    });
   });
 });

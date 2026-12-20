@@ -64,9 +64,10 @@ export const normalizeBuckets = (raw: unknown): PersonalBuckets => {
     if (!isRecord(b)) continue;
     const overrides = asOverrides(b.overrides);
     const custom = asCustom(b.custom);
+    // Floored like PlanMerge.lua and the server's safe-integer check.
     const rev =
-      typeof b.rev === 'number' && Number.isFinite(b.rev) && b.rev > 0
-        ? b.rev
+      typeof b.rev === 'number' && Number.isFinite(b.rev) && b.rev >= 1
+        ? Math.floor(b.rev)
         : legacyRev(custom);
     out[key] = { rev, overrides, custom };
   }

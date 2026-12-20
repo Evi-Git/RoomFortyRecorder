@@ -110,6 +110,16 @@ test('a pasted reminder with colors, glowUnits and booleans passes', async () =>
   assert.deepEqual((await p.read(ID)).buckets['1-1'].custom, [entry]);
 });
 
+test('a long pasted note line (color codes, tokens) passes up to 4,000 chars; longer is 400', async () => {
+  const { p } = make();
+  const line = (text) => ({ id: 'paste:1:1', kind: 'line', source: 'paste', at: 1, baseRev: 1, text });
+  const long = `|cffff0000{spell:12345}|r {rt1} `.repeat(150).slice(0, 4000);
+  await p.merge(ID, { '1-1': { rev: 5, overrides: {}, custom: [line(long)] } });
+  assert.equal((await p.read(ID)).buckets['1-1'].custom[0].text.length, 4000);
+  await assert.rejects(p.merge(ID, { '1-1': { rev: 6, overrides: {}, custom: [line('x'.repeat(4001))] } }), (e) => e.status === 400);
+  assert.equal((await p.read(ID)).buckets['1-1'].rev, 5);
+});
+
 test('Lua empty-table quirks: overrides [] -> {}, custom {} -> []', async () => {
   const { p } = make();
   await p.merge(ID, { '1-1': { rev: 5, overrides: [], custom: {} } });

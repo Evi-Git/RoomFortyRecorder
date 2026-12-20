@@ -43,6 +43,13 @@ describe('personalSync', () => {
     ).toBe(1);
   });
 
+  test('a fractional rev is floored like PlanMerge.lua and the server', () => {
+    const b = normalizeBuckets({
+      '5-15': { rev: 1766260000003.7, overrides: {}, custom: [] },
+    });
+    expect(b['5-15'].rev).toBe(1766260000003);
+  });
+
   test('drops keys that are not <enc>-<diff> and tolerates odd table shapes', () => {
     const out = normalizeBuckets({
       nope: { rev: 5 },

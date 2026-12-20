@@ -362,9 +362,10 @@ if RF.IsWoW then
     Reminders.PlanMerge.MigratePastedNotes()
     -- Server copy of the personal layer (Data.lua) vs SavedVariables, newest bucket
     -- wins. Engine's own CORE_READY already loaded a boss (registered earlier), so
-    -- reload it when a newer server bucket landed.
+    -- reload it when a newer server bucket landed (not while the module is off).
     local ok, summary = pcall(Reminders.PlanMerge.ReconcilePersonal, RF.GetData())
-    if ok and type(summary) == "table" and (summary.applied or 0) > 0 and Reminders.Engine and Reminders.Engine.Reload then
+    if ok and type(summary) == "table" and (summary.applied or 0) > 0
+      and RF.IsModuleEnabled("Reminders") and Reminders.Engine and Reminders.Engine.Reload then
       Reminders.Engine.Reload()
     end
     if RF.Comms then

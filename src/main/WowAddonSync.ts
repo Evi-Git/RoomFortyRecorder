@@ -263,6 +263,9 @@ export default class WowAddonSync {
 
   private personalScanInFlight = false;
 
+  /** A SavedVariables change arrived while a personal PUT was in flight. */
+  private pendingPersonalScan = false;
+
   private serverSupportsBundle = true;
 
   private ingestedAwardIds = new Set<string>();
@@ -549,6 +552,7 @@ export default class WowAddonSync {
         this.lastEtag = null;
         this.canImportAwards = false;
         this.serverPersonal = null;
+        this.pendingPersonalScan = false;
         this.hadLiveOpen = false;
         this.lastLiveConnectionId = null;
         this.clearTransientTimers();
@@ -561,6 +565,7 @@ export default class WowAddonSync {
           syncedPlanIds: [],
           planCount: 0,
           error: null,
+          personal: { lastUploadAt: null, uploadedBuckets: 0, error: null },
         });
       }
     });
@@ -1295,11 +1300,15 @@ export default class WowAddonSync {
    */
   public async scanSavedVariablesPersonal(): Promise<void> {
     if (!this.serverPersonal || !this.status.autoSync) return;
-    if (this.personalScanInFlight) return;
+    if (this.personalScanInFlight) {
+      this.pendingPersonalScan = true;
+      return;
+    }
     const client = CloudClient.getInstance();
     if (client.signInSnapshot().state !== 'connected') return;
 
     this.personalScanInFlight = true;
+    let known: { owner: string; buckets: PersonalBuckets } | null = null;
     try {
       const dbs: Array<Record<string, unknown> | null> = [];
       for (const loc of this.svLocations) {
@@ -1310,7 +1319,7 @@ export default class WowAddonSync {
           // unreadable file: skip
         }
       }
-      const known = this.serverPersonal;
+      known = this.serverPersonal;
       if (!known) return;
       const local = mergeFiles(dbs, known.owner || null);
       const toSend = bucketsToUpload(local, known.buckets);
@@ -1320,6 +1329,9 @@ export default class WowAddonSync {
       const res = await client.addonPersonalRequest('put', {
         buckets: toSend,
       });
+      // Signed out, uninstalled, switched account or lost `personal` while the
+      // PUT was out: this answer belongs to a session that is gone.
+      if (this.serverPersonal !== known) return;
       const data = (res.data ?? {}) as {
         error?: unknown;
         personal?: { owner?: unknown; buckets?: unknown };
@@ -1363,11 +1375,16 @@ export default class WowAddonSync {
         );
       }
     } catch (error) {
+      if (this.serverPersonal !== known) return;
       this.setPersonalStatus({
         error: `Couldn't sync your personal edits: ${describeError(error)}`,
       });
     } finally {
       this.personalScanInFlight = false;
+      if (this.pendingPersonalScan) {
+        this.pendingPersonalScan = false;
+        this.scanSavedVariablesPersonal().catch(() => {});
+      }
     }
   }
 

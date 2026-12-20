@@ -29,6 +29,8 @@ const MAX_OVERRIDES = 2000;
 const MAX_CUSTOM = 1000;
 const MAX_ID = 128;
 const MAX_TEXT = 500;
+/** Pasted note lines (MRT/NSRT color codes, {spell:…} tokens) run long; MAX_PERSONAL_BYTES bounds the whole doc. */
+const MAX_CUSTOM_TEXT = 4000;
 // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
@@ -57,7 +59,8 @@ const OVERRIDE_FIELDS = {
   ttsText: isText,
 };
 
-const isPrimitive = (v) => isText(v) || isFiniteNum(v) || typeof v === 'boolean';
+const isPrimitive = (v) =>
+  (typeof v === 'string' && v.length <= MAX_CUSTOM_TEXT) || isFiniteNum(v) || typeof v === 'boolean';
 
 /** The lua-empty-table quirk: `{}` arrives as `[]`. */
 const asObject = (v) => (Array.isArray(v) && v.length === 0 ? {} : v);
