@@ -63,8 +63,14 @@ loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
 
+loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
+loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
+loadAddonFile("assets/addon/RoomForty_QoL/Consumables.lua")
+loadAddonFile("assets/addon/RoomForty_QoL/Tooltips.lua")
+
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders")
+local QoL = RF.QoL
 
 print("Running RoomForty Lua 5.1 test suite...")
 
@@ -1033,6 +1039,9 @@ test("Every FontString is created with a font template, so SetText can never hit
   for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
   for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
+  end
+  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips" }) do
+    paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
   local bad = {}
   for _, path in ipairs(paths) do
@@ -2212,6 +2221,163 @@ test("Q3: The reminder tick creates no garbage (engine)", function()
   _G.RoomForty_Data = nil
 end)
 
+-- ---- Wave 6.4a RoomForty_QoL Pure Lua Tests --------------------------------
+
+test("QoL AutoInvite: keywords, name sets, cross-realm safety, invite gating & promotion", function()
+  local AI = QoL.AutoInvite
+  local kws = AI.ParseKeywords("inv, INV; 123  invite")
+  assertEqual(#kws, 3)
+  assertEqual(kws[1], "inv")
+  assertEqual(kws[2], "123")
+  assertEqual(kws[3], "invite")
+
+  local sec = {}
+  _G.issecretvalue = function(v) return v == sec end
+  assertTrue(AI.MatchesKeyword("  INV ", "inv, 123"))
+  assertFalse(AI.MatchesKeyword("please inv", "inv"))
+  assertFalse(AI.MatchesKeyword(sec, "inv"))
+
+  local ok, conv = AI.CanInvite(false, false, 0, false, false, true)
+  assertTrue(ok and not conv)
+  ok, conv = AI.CanInvite(true, false, 4, true, false, true)
+  assertTrue(ok and not conv)
+  ok, conv = AI.CanInvite(true, false, 5, true, false, true)
+  assertTrue(ok and conv)
+  ok, conv = AI.CanInvite(true, false, 5, true, false, false)
+  assertFalse(ok)
+  assertFalse(conv)
+  ok, conv = AI.CanInvite(true, false, 3, false, false, true)
+  assertFalse(ok)
+  ok, conv = AI.CanInvite(true, true, 20, false, true, true)
+  assertTrue(ok and not conv)
+  ok, conv = AI.CanInvite(true, true, 40, true, true, true)
+  assertFalse(ok)
+
+  assertTrue(AI.ShouldAcceptInvite("Buddy-Area52", true, false, false, false, false))
+  assertTrue(AI.ShouldAcceptInvite("Buddy-Area52", false, true, false, false, false))
+  assertFalse(AI.ShouldAcceptInvite("Buddy-Area52", true, false, true, false, false))
+  assertFalse(AI.ShouldAcceptInvite("Buddy-Area52", true, false, false, true, false))
+  assertFalse(AI.ShouldAcceptInvite("Buddy-Area52", true, false, false, false, true))
+  assertFalse(AI.ShouldAcceptInvite(sec, true, false, false, false, false))
+
+  assertTrue(AI.ShouldPromote("Off-Area52", 1, true, 2, "", 0))
+  assertFalse(AI.ShouldPromote("Mem-Area52", 2, true, 2, "", 0))
+  assertTrue(AI.ShouldPromote("Healbro-Area52", 5, false, 2, "Healbro, Tank-Illidan", 0))
+  assertTrue(AI.ShouldPromote("Tank-Illidan", 5, false, 2, "Healbro, Tank-Illidan", 0))
+  assertFalse(AI.ShouldPromote("Tank-Area52", 5, false, 2, "Healbro, Tank-Illidan", 0))
+  assertFalse(AI.ShouldPromote("Off-Area52", 0, true, 2, "", 1))
+
+  AI.SetGuildCacheForTest({ ["raider-area52"] = 1, raider = 1 })
+  assertEqual(AI.LookupGuildMember("Raider-Area52"), 1)
+  assertEqual(AI.LookupGuildMember("Raider"), 1)
+  assertEqual(AI.LookupGuildMember("Raider-Illidan"), nil)
+  AI.SetGuildCacheForTest(nil)
+  _G.issecretvalue = nil
+end)
+
+test("QoL Consumables: spell lookup, validation, dedupe, 1-chunk wire & cast/comms handling", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local Con = QoL.Consumables
+  Con.ResetForTests()
+
+  local sec = {}
+  _G.issecretvalue = function(v) return v == sec end
+  assertEqual(Con.LookupSpell(29893).kind, "soulwell")
+  assertEqual(Con.LookupSpell(455960).kind, "feast")
+  assertEqual(Con.LookupSpell(432877).kind, "cauldron")
+  assertEqual(Con.LookupSpell(67826).kind, "repair")
+  assertEqual(Con.LookupSpell(sec), nil)
+
+  assertTrue(Con.RegisterSpell(999001, "feast", "Custom Feast"))
+  assertEqual(Con.LookupSpell(999001).label, "Custom Feast")
+  assertFalse(Con.RegisterSpell(-1, "feast", "Bad"))
+  assertFalse(Con.RegisterSpell(999002, "bogus", "Bad"))
+
+  local valid = { k = "feast", s = 455960, n = "Feast of the Divine Day", c = "Chef" }
+  assertTrue(Con.ValidatePayload(valid))
+  assertFalse(Con.ValidatePayload({ k = "other", s = 455960, n = "Feast", c = "Chef" }))
+  assertFalse(Con.ValidatePayload({ k = "feast", s = 0, n = "Feast", c = "Chef" }))
+  assertFalse(Con.ValidatePayload({ k = "feast", s = 455960, n = "", c = "Chef" }))
+  assertFalse(Con.ValidatePayload({ k = "feast", s = 455960, n = sec, c = "Chef" }))
+
+  assertFalse(Con.ShouldDedupe("chef-area52", "feast", 100, 3))
+  assertTrue(Con.ShouldDedupe("chef-area52", "feast", 101.5, 3))
+  assertFalse(Con.ShouldDedupe("chef-area52", "feast", 103.1, 3))
+
+  local chunks, bytes = RF.Comms.EstimateBudget("QOL_DROP", valid)
+  assertEqual(chunks, 1)
+  assertTrue(bytes <= 200 and #RF.Comms.SplitChunks("QOL_DROP", RF.Comms.EncodePayload(valid), "0")[1] <= 255)
+
+  RF.Profile.SetOverride("modules.QoL.enabled", false)
+  assertFalse(Con.HandleSpellCast("player", 455960, 200))
+  RF.Profile.SetOverride("modules.QoL.enabled", true)
+
+  _G.InCombatLockdown = function() return true end
+  assertFalse(Con.HandleSpellCast("player", 455960, 200))
+  _G.InCombatLockdown = function() return false end
+
+  _G.UnitName = function() return "Chef", "Area52" end
+  assertTrue(Con.HandleSpellCast("player", 455960, 200))
+  assertFalse(Con.HandleCommsDrop({ k = "feast", s = 455960, n = "Feast", c = "Chef" }, "Chef-Area52", 201))
+  RF.Profile.SetOverride("qol.consumableFeast", false)
+  assertFalse(Con.HandleCommsDrop({ k = "feast", s = 455960, n = "Feast", c = "Other" }, "Other-Area52", 210))
+
+  _G.UnitName = nil
+  _G.InCombatLockdown = nil
+  _G.issecretvalue = nil
+end)
+
+test("QoL Tooltips: ID extraction, formatting, FrameMeta dedupe & secret safety", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local TT = QoL.Tooltips
+  local sec = {}
+  _G.issecretvalue = function(v) return v == sec end
+
+  assertEqual(TT.ExtractId({ id = 29893 }), 29893)
+  assertEqual(TT.ExtractId({ id = 0 }), nil)
+  assertEqual(TT.ExtractId({ id = -5 }), nil)
+  assertEqual(TT.ExtractId({ id = 1.5 }), nil)
+  assertEqual(TT.ExtractId({ id = sec }), nil)
+
+  local lbl, val = TT.FormatIdLine("spell", 29893)
+  assertEqual(lbl, "Spell ID")
+  assertEqual(val, "29893")
+  lbl, val = TT.FormatIdLine("item", 12345)
+  assertEqual(lbl, "Item ID")
+  assertEqual(val, "12345")
+  assertEqual(TT.FormatIdLine("spell", sec), nil)
+
+  local hooks, lines = {}, {}
+  local tip = {
+    AddDoubleLine = function(_, l, r) lines[#lines + 1] = { l, r } end,
+    HasScript = function(_, s) return s == "OnTooltipCleared" end,
+    HookScript = function(_, s, fn) hooks[s] = fn end,
+  }
+  assertTrue(TT.OnTooltipPostCall(tip, { id = 29893 }, "spell"))
+  assertEqual(#lines, 1)
+  local keyCount = 0
+  for _ in pairs(tip) do keyCount = keyCount + 1 end
+  assertEqual(keyCount, 3, "must not write custom fields onto tooltip")
+  assertFalse(TT.OnTooltipPostCall(tip, { id = 29893 }, "spell"))
+  hooks.OnTooltipCleared(tip)
+  assertTrue(TT.OnTooltipPostCall(tip, { id = 29893 }, "spell"))
+  assertEqual(#lines, 2)
+
+  local noHookTip = {
+    AddDoubleLine = function(_, l, r) lines[#lines + 1] = { l, r } end,
+    HasScript = function() return false end,
+    HookScript = function() return false end,
+  }
+  assertTrue(TT.OnTooltipPostCall(noHookTip, { id = 555 }, "item"))
+  assertEqual(lines[3][1], "Item ID")
+
+  RF.Profile.SetOverride("qol.tooltipIds", false)
+  assertFalse(TT.OnTooltipPostCall(noHookTip, { id = 556 }, "item"))
+  _G.issecretvalue = nil
+end)
+
 local function runMockedWoWTests()
   local savedRF = _G.RoomForty
   local savedDB = _G.RoomFortyDB
@@ -2480,6 +2646,10 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/Consumables.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/Tooltips.lua")
 
   local MRF = _G.RoomForty
   local MRem = MRF.GetModule("Reminders")
@@ -3048,6 +3218,41 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRem.Engine.LoadDefaultPreview()
     assertTrue(string.find(MRem.Display.GetNoteAnchor().header:GetText(), "Server outdated, tell an officer", 1, true) ~= nil)
     _G.RoomForty_Data = nil
+  end)
+
+  test("QoL Mocked IsWoW: Settings text EditBox, /rf qol test banner, and Preview toggle", function()
+    MRF.Profile.ResetActiveProfileOverrides()
+    MRF.Settings.Open("QoL", "Raid Group Tools")
+    local sf = _G.RoomFortySettingsFrame
+    local kwRow
+    for i = 1, #(sf.rowPool or {}) do
+      local row = sf.rowPool[i]
+      if row:IsShown() and row.label:GetText() == "Invite Keywords" then kwRow = row end
+    end
+    assertTrue(kwRow ~= nil and kwRow.textInput:IsShown(), "Invite Keywords text input should be shown")
+    assertEqual(kwRow.textInput:GetText(), "inv")
+    kwRow.textInput:SetFocus()
+    kwRow.textInput:SetText("  inv, summon  ")
+    kwRow.textInput:Fire("OnEnterPressed")
+    assertEqual(MRF.Profile.Get("qol.inviteKeywords"), "inv, summon")
+    assertFalse(kwRow.textInput:HasFocus())
+
+    local timerAfter, pendingHide = _G.C_Timer.After, nil
+    _G.C_Timer.After = function(_, fn) pendingHide = fn end
+    _G.SlashCmdList.ROOMFORTY("qol test")
+    local banner = _G.RoomFortyQoLNoticeBanner
+    assertTrue(banner ~= nil and banner:IsShown(), "/rf qol test should display RoomFortyQoLNoticeBanner")
+    assertTrue(MRF.Mover.GetAnchorEntry("qolNotice") ~= nil, "qolNotice anchor must be registered")
+    assertTrue(string.find(banner.text:GetText(), "Feast of the Divine Day", 1, true) ~= nil)
+    if pendingHide then pendingHide() end
+    assertFalse(banner:IsShown())
+    _G.C_Timer.After = timerAfter
+
+    MRF.FireCallback("PREVIEW_ENTERED")
+    assertTrue(banner:IsShown(), "PREVIEW_ENTERED should show QoL notice preview banner")
+    MRF.FireCallback("PREVIEW_EXITED")
+    assertFalse(banner:IsShown(), "PREVIEW_EXITED should hide QoL notice preview banner")
+    MRF.Profile.ResetActiveProfileOverrides()
   end)
 
   -- Restore pure-Lua globals cleanly
