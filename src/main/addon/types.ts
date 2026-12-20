@@ -197,7 +197,93 @@ export type AddonSyncRequest =
       wowRetailPath?: string;
     }
   | { action: 'openAddonsDir' }
-  | { action: 'checkAddonUpdate' };
+  | { action: 'checkAddonUpdate' }
+  // Personal layer b: the "My personal edits" view. Each answers PersonalEditsView.
+  | { action: 'personalEdits' }
+  /** Drop one override (`reminderId`) or one custom entry (`customId`) from bucket `key`. */
+  | {
+      action: 'personalDismiss';
+      key: string;
+      reminderId?: string;
+      customId?: string;
+    }
+  /** Tombstone bucket `key` (all overrides and custom entries for that boss). */
+  | { action: 'personalClearBoss'; key: string }
+  /** Remove every `source === 'paste'` custom entry from every bucket. */
+  | { action: 'personalClearPastes' };
+
+/** Fields a raider can set on one guild reminder (wire: `overrides[reminderId]`). */
+export type PersonalOverrideFields = {
+  hidden?: boolean;
+  muted?: boolean;
+  /** Seconds added to the reminder's time (negative = earlier). */
+  offset?: number;
+  countdown?: number;
+  text?: string;
+  soundName?: string;
+  ttsText?: string;
+};
+
+/** One override, labelled from the boss's current plan in the last synced bundle. */
+export type PersonalOverrideView = {
+  /** `cd:<cdId>` or `note:<noteId>` (anything else: kind `other`). */
+  reminderId: string;
+  kind: 'cd' | 'note' | 'other';
+  /**
+   * Not in the boss's current plan ("your edit to a removed line"). Computed on
+   * read, never stored. Always false when the boss has no plan in the bundle.
+   */
+  orphan: boolean;
+  /** The plan line's own text (`cd.note` or `note.text`), else null (renderer falls back to the spell name). */
+  label: string | null;
+  spellId: number | null;
+  /** Cooldown owner (plan row name) or note audience (`note.who`), else null. */
+  who: string | null;
+  /** Plan time in seconds: from the pull, or from phase start when `timer === 'phase'`. Null when orphaned. */
+  t: number | null;
+  timer: 'pull' | 'phase' | null;
+  ph: number | null;
+  fields: PersonalOverrideFields;
+};
+
+/** One added line, pasted note line or added reminder (wire: `custom[i]`). */
+export type PersonalCustomView = {
+  id: string;
+  /** e.g. `line`, `reminder`. */
+  kind: string;
+  /** e.g. `paste` (Clear pastes removes these), `added`. */
+  source: string;
+  text: string | null;
+  spellId: number | null;
+  t: number | null;
+  timer: 'pull' | 'phase' | null;
+  ph: number | null;
+  /** Epoch seconds the entry was made in game. */
+  at: number;
+};
+
+export type PersonalBossView = {
+  /** `<encounterId>-<difficultyId>`; `0-16` = a pasted note with no EncounterID header. */
+  key: string;
+  encounterId: number;
+  difficultyId: number;
+  rev: number;
+  /** The last synced bundle has a plan for this boss (this or next raid week). */
+  hasPlan: boolean;
+  overrides: PersonalOverrideView[];
+  custom: PersonalCustomView[];
+};
+
+export type PersonalEditsView = {
+  /** False when signed out, the server has no personal layer, or no bundle synced yet. */
+  available: boolean;
+  /** Bosses with at least one edit (tombstones left out), sorted by key. */
+  bosses: PersonalBossView[];
+  /** Custom entries with `source === 'paste'` across all bosses. */
+  pasteCount: number;
+  /** Epoch ms the server copy was last read or written, else null. */
+  updatedAt: number | null;
+};
 
 export type AddonSyncResponse<T = AddonSyncStatus> =
   | { ok: true; data: T }
