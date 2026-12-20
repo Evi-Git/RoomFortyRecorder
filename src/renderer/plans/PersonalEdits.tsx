@@ -38,6 +38,18 @@ const whoText = (o: PersonalOverrideView): string | null => {
   return o.audience ? whoLabel(o.audience as NoteWho, {}) : null;
 };
 
+/**
+ * States a sync leaves as they are, so their message can stay up while one
+ * runs. A sync is what resolves signedOut / noWowPath / disabled (e.g. right
+ * after signing in), so those give way to the skeleton instead.
+ */
+const SYNC_KEEPS: ReadonlySet<AddonSyncState> = new Set<AddonSyncState>([
+  'synced',
+  'serverUnsupported',
+  'standby',
+  'error',
+]);
+
 /** Why the view can't show edits right now, by addon sync state. */
 const unavailableText = (state: AddonSyncState | null): string => {
   switch (state) {
@@ -330,10 +342,13 @@ const PersonalEdits = ({
   const p = usePersonalEdits();
   const { view } = p;
   const state = status?.state ?? null;
-  // The last state that wasn't a sync in progress: every sync passes through
-  // `syncing`, and only the first one (nothing known yet) earns a skeleton.
+  // The last state a sync doesn't change (SYNC_KEEPS): its message stays up
+  // through later syncs; with none, a sync in progress shows the skeleton.
   const [settled, setSettled] = React.useState<AddonSyncState | null>(null);
-  if (state && state !== 'syncing' && state !== settled) setSettled(state);
+  let carry = settled;
+  if (state && state !== 'syncing')
+    carry = SYNC_KEEPS.has(state) ? state : null;
+  if (carry !== settled) setSettled(carry);
 
   const nameOf = (b: PersonalBossView) => {
     if (b.key === NO_BOSS_KEY) return 'Pasted note without a boss';

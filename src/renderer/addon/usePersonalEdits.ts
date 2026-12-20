@@ -66,9 +66,11 @@ export const usePersonalEdits = () => {
     [],
   );
 
-  // `fresh`: a status change (sync, upload, sign-out) asked for this read, so
-  // a failed save's message is stale once it lands. The read held back behind
-  // a change, and Try again, keep it.
+  // `fresh`: a status change asked for this read. A failed save's message
+  // goes only when that read finds no edits to save (signed out, server
+  // change): a sync forced by an earlier change can land right after a later
+  // one fails, and must not wipe its reason. The held-back read and Try again
+  // never clear it.
   const read = useCallback(
     async (fresh: boolean) => {
       // A change in the air answers with the fresh view; reading now would
@@ -82,7 +84,7 @@ export const usePersonalEdits = () => {
       const res = await invoke({ action: 'personalEdits' });
       if (!apply(mine, res)) return;
       if (!res.ok) setError(res.error);
-      else if (fresh) setSaveError(null);
+      else if (fresh && !res.data.available) setSaveError(null);
     },
     [apply],
   );

@@ -271,23 +271,52 @@ describe('PersonalEdits', () => {
     expect(screen.queryByText('Syncing with the guild server…')).toBeNull();
   });
 
-  test("a failed save's message clears once a later sync lands (#296 C2)", async () => {
+  test("a failed save's message outlives a sync but not a sign-out (#296 C2, C6)", async () => {
+    let signedIn = true;
     setup(
       fixture(),
-      (req) =>
-        req.action === 'personalDismiss'
-          ? { ok: false, error: 'Server said no' }
-          : null,
+      (req) => {
+        if (req.action === 'personalDismiss')
+          return { ok: false, error: 'Server said no' };
+        if (req.action === 'personalEdits' && !signedIn)
+          return {
+            ok: true,
+            data: {
+              available: false,
+              bosses: [],
+              pasteCount: 0,
+              updatedAt: null,
+            },
+          };
+        return null;
+      },
       status(),
     );
     await renderView();
     fireEvent.click(await screen.findByLabelText('Dismiss edit to Old line'));
     expect(await screen.findByText('Server said no')).toBeTruthy();
+    // A sync forced by an earlier change lands: the reason stays.
     act(() => pushStatus(status({ lastSyncedAt: 2 })));
-    await waitFor(() =>
-      expect(screen.queryByText('Server said no')).toBeNull(),
+    await act(async () => {});
+    expect(screen.getByText('Server said no')).toBeTruthy();
+    signedIn = false;
+    act(() => pushStatus(status({ state: 'signedOut', lastSyncedAt: 2 })));
+    expect(await screen.findByText(/Sign in to the guild server/)).toBeTruthy();
+    expect(screen.queryByText('Server said no')).toBeNull();
+  });
+
+  test('signing in swaps "Sign in" for the skeleton while the sync runs (#296 C5)', async () => {
+    setup(
+      { available: false, bosses: [], pasteCount: 0, updatedAt: null },
+      undefined,
+      status({ state: 'signedOut' }),
     );
-    expect(screen.getByText('Muted')).toBeTruthy();
+    await renderView();
+    expect(await screen.findByText(/Sign in to the guild server/)).toBeTruthy();
+    act(() => pushStatus(status({ state: 'syncing' })));
+    await act(async () => {});
+    expect(screen.queryByText(/Sign in to the guild server/)).toBeNull();
+    expect(screen.getByText('Syncing with the guild server…')).toBeTruthy();
   });
 
   test('a player named like a group stays a name (#296 C3)', async () => {
