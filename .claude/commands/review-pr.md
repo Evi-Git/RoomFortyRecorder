@@ -1,4 +1,4 @@
-Run a read-only cross-model adversarial review of Pull Request `$ARGUMENTS` on `Evi-Git/RoomFortyRecorder`.
+Run a read-only adversarial review (Tier 2: the other side; Tier 1: a fresh same-side reviewer, Claude's `reviewer` agent) of Pull Request `$ARGUMENTS` on `Evi-Git/RoomFortyRecorder`.
 
 ## Rules
 
@@ -21,7 +21,11 @@ Run a read-only cross-model adversarial review of Pull Request `$ARGUMENTS` on `
    - Wave hygiene (no version/`CHANGELOG.md` bump unless release PR; flag any `server-files.txt` change for `SERVER_CHANGED_IN`).
    - All domain invariants in the matching `.claude/rules/*.md`.
    - Correctness & edge cases: races, unmount/cancel cleanup, error handling, backward compatibility, missing tests.
-3. Present a concise ranked summary (High / Medium / Low / Nits) with exact `file:line` citations, numbered with reviewer prefix (`N1`… Neon, `C1`… Claude).
+3. Present a concise ranked summary (High / Medium / Low / Nits) with exact `file:line` citations, numbered with your family's prefix (`C1`… Claude, `A1`… Antigravity; older reviews used `N1`). For a **delta re-check** (after *Changes requested*), read only the fix commits and check only the blockers. For a **Tier 2 feature**, grade it against the `Contract:` Slice Spec: an undeclared deviation from it is a finding; a declared `D#` line is Evi's call, not a blocker.
 4. Ask before posting (or proceed if requested). Post as one PR review (`event=COMMENT` always — same GitHub account cannot `APPROVE`/`REQUEST_CHANGES` on its own PR):
    `gh api $R/pulls/$ARGUMENTS/reviews -f event=COMMENT -F body=@review.md`
-   Start body with `**Cross-model review (<model>)** · head <short sha>` and a verdict line (`**Verdict: Changes requested (n Blockers)**`, `**Verdict: Approve with small fixes**`, or `**Verdict: Approve**`).
+   Start body with `**Review (<Agent/Model>)** · head <short sha>` and a verdict line (`**Verdict: Changes requested (n Blockers)**`, `**Verdict: Approve with small fixes**`, or `**Verdict: Approve**`).
+5. Move the turn label: *Changes requested* or *Approve with small fixes* → the PR's author (`turn:claude` / `turn:antigravity`); *Approve* → `turn:evi` (merge/publish). A **same-side** review standing in for Tier 2 (other side out >24 h) also adds `needs-cross-review` with whatever verdict it gives; the label stays through Tier 1 and the merge. Replace, don't stack: `gh api -X DELETE $R/issues/$ARGUMENTS/labels/<old>` then `gh api $R/issues/$ARGUMENTS/labels -f 'labels[]=<new>'`.
+6. **`needs-cross-review` PR.** Still open → steps 1–5 as a normal Tier 2, and remove the label on *Approve*. **Merged** (skip step 5; remove any leftover `turn:` first):
+   - *Approve* → remove `needs-cross-review` (`gh api -X DELETE $R/issues/$ARGUMENTS/labels/needs-cross-review`).
+   - Any findings → keep `needs-cross-review`, set `turn:<author>` (replace). The author either opens a follow-up PR (`Contract: review fixes #<n> A#/C#`, `tier:2`, first `turn:` = the reviewer's side for a delta re-check) and then removes both labels from the merged PR, or answers every finding **Not changed** on the merged PR and moves it to `turn:evi`; Evi then removes the labels, or asks for the follow-up and moves it back to `turn:<author>`.

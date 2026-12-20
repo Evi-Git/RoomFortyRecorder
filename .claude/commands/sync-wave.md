@@ -1,18 +1,29 @@
+---
+description: Sync WAVE.md (the dispatch board) in the private notes repo with live GitHub state
+model: haiku
+---
+
 Synchronize `WAVE.md` in the private companion notes repo (`../RoomForty-Notes`, or `../roomforty-notes` on Claude cloud — ask if cloned elsewhere) with the current state of `Evi-Git/RoomFortyRecorder`.
+
+## Layout (v2; keep it)
+
+Line 2 `main <sha> · Toolkit <version> (<date>) · addon <version> · SERVER_CHANGED_IN <version> · drafts: <…>` · line 3 `Fuel <date>: Claude OK (<reset>) · Antigravity <OK|low|out→day> · Gemini OK` · then `## In Flight (whose turn)`, `## Lanes` (Claude / Antigravity / Gemini / Evi, each `Now: … · Next: …`), `## Decision needed (Evi)`, `## Evi's checks (batched)`, `## Backlog`, `## Recent (≤5 rows)`.
+
+Limits: ≤60 lines, ≤3 KB, ≤160 chars per line; `## Recent` ≤5 rows of ≤100 chars, newest first, for events that don't live on a PR.
 
 ## Steps
 
 1. Locate the notes repo (`NOTES=../RoomForty-Notes` or `../roomforty-notes`) and run `git -C "$NOTES" pull --rebase`.
 2. Gather current `RoomFortyRecorder` state (REST only — `gh pr list` uses GraphQL):
-   - Version in `release/app/package.json` and `SERVER_CHANGED_IN` in `src/renderer/serverVersion.ts`
-   - Latest release: `gh api 'repos/Evi-Git/RoomFortyRecorder/releases?per_page=5' --jq '.[] | "\(.tag_name) draft=\(.draft) published=\(.published_at)"'`
-   - Open PRs: `gh api 'repos/Evi-Git/RoomFortyRecorder/pulls?state=open&per_page=50' --jq '.[] | "#\(.number) \(.title) (\(.head.ref))"'`
-   - Merged PRs since last release (`git log` or `gh api 'repos/Evi-Git/RoomFortyRecorder/pulls?state=closed&sort=updated&direction=desc&per_page=20' --jq '.[] | select(.merged_at) | "#\(.number) \(.title)"'`) and whether any touched `guild-cloud-server/server-files.txt`.
-3. Update `"$NOTES/WAVE.md"` **keeping it compact (≤60 lines, ~2 KB, live state only)**:
-   - Update the header (`main` SHA, latest published/draft release, `SERVER_CHANGED_IN`).
-   - List only open/in-flight PRs, merged-but-unreleased PRs, and open backlog/requests.
-   - Append **1 terse line** to `## Recent Handoff Log` (date, model, PR/SHA, status, next owner — leave fix details on GitHub).
-   - **Rotate history:** Move shipped wave sections, checked `[x]` items, and Handoff Log rows beyond the latest 8 into `"$NOTES/archive/WAVE-YYYY-MM.md"`.
-   - Keep `handoff.txt` removed unless an active mid-session scratchpad is needed (clear it once committed/handed off via PR + `WAVE.md`).
-   - Keep `**[Gemini Web: <Mode> | <When>]**` backlog items in sync with `"$NOTES/gemini-queue.md"` (add ready-to-paste prompts for newly surfaced external research / UI prototype / release-comms tasks; remove completed entries once their output is landed in `decisions/` or posted).
-4. Show the diff to the maintainer, then commit and push `"$NOTES"` `main` (never copy private audit notes or raider data into `RoomFortyRecorder`).
+   - After `git fetch origin main`, read everything from `origin/main`, never the working tree (it may be a PR branch): `main` short SHA (`git rev-parse --short origin/main`), Toolkit version (`git show origin/main:release/app/package.json`), addon version (`"version"` in `git show origin/main:assets/addon/manifest.json`; matches `## Version` in `assets/addon/RoomForty/RoomForty.toc`) and `SERVER_CHANGED_IN` (`git show origin/main:src/renderer/serverVersion.ts`)
+   - Releases: `gh api 'repos/Evi-Git/RoomFortyRecorder/releases?per_page=10' --jq '.[] | "\(.tag_name) draft=\(.draft) published=\(.published_at)"'` (Toolkit `v*` and addon `addon-v*`)
+   - Open PRs with labels: `gh api 'repos/Evi-Git/RoomFortyRecorder/pulls?state=open&per_page=50' --jq '.[] | "#\(.number) \(.title) (\(.head.ref)) [\([.labels[].name] | join(","))]"'`
+   - Merged PRs since the last release: `gh api 'repos/Evi-Git/RoomFortyRecorder/pulls?state=closed&sort=updated&direction=desc&per_page=20' --jq '.[] | select(.merged_at) | "#\(.number) \(.title)"'`, and whether any touched `guild-cloud-server/server-files.txt`.
+   - Still owed a cross-review (open or merged, any age): `gh api 'repos/Evi-Git/RoomFortyRecorder/issues?labels=needs-cross-review&state=all&per_page=50' --jq '.[] | select(.pull_request) | "#\(.number) \(.title) \(.state)"'`
+3. Update `"$NOTES/WAVE.md"` in the layout above:
+   - Header line 2 from step 2. Leave the Fuel line to the agents and Evi unless one told you its state.
+   - `## In Flight`: one line per open PR or rollout: `#<n> <short title> · <turn owner>: <next step> → <where it ships>`. The owner must match the PR's `turn:` label; if they disagree, say so instead of guessing.
+   - Move merged-and-released items out; keep merged-but-unreleased ones until the release ships. **Exception:** every PR labelled `needs-cross-review` stays listed, released or not, until that label is removed: `#<n> needs cross-review · <reviewer>`, where `<reviewer>` is the family **not** named in its `Built by:` field (`Built by: Evi` → ask Evi) (merged with `turn:<author>`: `#<n> follow-up PR · <author>`; merged with `turn:evi`: `#<n> needs cross-review · Evi: clear the label or ask for follow-up`). An **open** labelled PR keeps its normal In Flight line from its `turn:` label, plus `· needs cross-review`.
+   - Add one `## Recent` row (`MM-DD · <agent> · <what happened>`), drop the oldest beyond 5. Rotate anything else stale into `"$NOTES/archive/WAVE-YYYY-MM.md"`.
+   - Keep Gemini items in sync with `"$NOTES/gemini-queue.md"` (ready-to-paste prompts; remove entries whose output has landed in `decisions/`).
+4. Show the diff, then commit and push `"$NOTES"` `main`. Never copy private notes or raider data into `RoomFortyRecorder`.

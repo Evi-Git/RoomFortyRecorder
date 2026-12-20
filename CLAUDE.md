@@ -2,19 +2,25 @@
 
 Fork of Warcraft Recorder for the Room Forty guild: an Electron app ("Room Forty Toolkit") plus a home-hosted Node guild server (`guild-cloud-server/`). **Public repo:** never commit secrets (live only in `guild-cloud-server/.env`; see `.env.example`), raider names, or real `.log.gz` snippets. Shared wave state (`WAVE.md`) and private audit reports live only in the private notes repo (`../RoomForty-Notes`, or `../roomforty-notes` on Claude cloud), never here.
 
-## How models work here (advise, orchestrate, cross-audit)
+## How agents work here (v2: `RoomForty-Notes/decisions/2026-12-18-agent-system-v2-merged.md`)
 
-The main model (**Fable/Opus** in Claude, **Neon** in Antigravity) advises and orchestrates; the **peer family** runs read-only adversarial reviews and audits to cover blind spots.
+Agents: **Evi** (maintainer: decides, publishes, checks in game), **Claude**, **Antigravity**, **Gemini** (gemini.google.com: research, mockups, Slice Spec first drafts; never code). Models are suffixes: `Claude/Opus` lead · `Claude/Sonnet` builds · `Claude/Haiku` chores · `Antigravity/Neon` lead · `Antigravity/Helium` builds and chores · `Antigravity/Carbon` hardest calls only. Words and Evi's phrases ("run your lane", "where are we?"): notes repo `GLOSSARY.md`.
 
-- **Advise first.** Read the code, name trade-offs and risks, recommend an order; the maintainer decides.
-- **Orchestrate & verify.** Map the code and write a complete blueprint (`goal`, `context`, `files`, `steps`, `constraints`, `output`, `done`) for each worker (Claude: Sonnet on disjoint files, Opus for deep judgment/reviews; Antigravity: read-only `research` + bounded workers). Tell workers to save output as they go. Review every diff yourself, run checks, send fixes back to the same worker, and never pass on claims unchecked. Do small or judgment-heavy tasks directly.
-- **Branch & PR handoff.** Each change group gets its own branch from `origin/main` and PR (fill out `.github/pull_request_template.md`). Never share uncommitted edits; a branch belongs to its opener until merged. Never force-push — merge `origin/main` when behind. **Before squash-merging a PR built by one family, the other family must run a read-only adversarial review over `gh pr diff` against `CLAUDE.md` + matching `.claude/rules/*.md` and post findings on the PR.**
-- **Cross-model messaging.**
-  - Reviews are one PR review per pass (`event=COMMENT` always — both models share one account, so the verdict goes in the body), findings numbered `N1`… (Neon) / `C1`… (Claude); replies answer each number **Fixed** (`sha`) or **Not changed** (`file:line`).
-  - Neither model is notified when the other posts: whoever just posted adds a terse 1-line entry to `WAVE.md`'s Handoff Log (keep `WAVE.md` ≤60 lines, archive history to `archive/`; see `/sync-wave`) and the maintainer tells the other model which PR to look at.
-  - Use **REST only** (`gh api`, `gh pr diff`): Claude cloud sessions cannot reach GitHub GraphQL (`gh pr view/list/checks/review/comment/checkout/create`). No chat/session links in GitHub; end commits with one `Co-Authored-By:` naming the model family.
-- **Worktrees / VMs.** Locally, editing workers get a worktree (`git worktree add ../<name> -b <branch> origin/main`, symlink `node_modules`). On Linux cloud VMs (`.agents/environment.json` runs `npm ci --ignore-scripts`), keep one branch per PR. Keep agent counts modest; see `tools/audit/` for audit blueprints.
-- **Gemini Web offload.** The maintainer has a separate `gemini.google.com` quota. When advising or syncing `WAVE.md`, flag fitting non-code tasks (external research, UI mockups, live-app video/screenshot triage, guild comms) as `**[Gemini Web: <Mode> | <When>]**` with a ready-to-paste prompt in the notes repo's `gemini-queue.md` (modes and timing tags are defined there). Never send code, diffs, tests, secrets, or raw `.log.gz` files.
+- **Advise first, then orchestrate.** Read the code, name trade-offs, recommend an order; Evi decides. Leads split work into blueprints (`goal`, `context`, `files`, `steps`, `constraints`, `output`, `done`) for workers on disjoint files: Claude uses `.claude/agents/` (`builder` Sonnet, `clerk` Haiku, `reviewer` Opus); **Antigravity pins worker models to Helium** (subagents default to `inherit` = full Neon). Review every diff yourself, run checks, never pass on claims unchecked.
+- **Slice Spec before Tier 2 features:** `decisions/specs/<slice>.md` in the notes repo (≤60 lines, `_template.md`). Draft (often Gemini) → Antigravity sanity check → Evi approves → build. The PR's `Contract:` field links it; any change from it is one `D#` line in `Deviations:` (only a silent deviation blocks). Bugfixes say `Contract: bugfix / Q#`.
+- **Size:** soft cap ≈1,000 net code lines per PR (lockfiles, generated files, fixtures excluded). Split bigger slices vertically (data + tests → UI + wiring) or rough → polish; a split's first PR lands shared payload/comms shapes with contract tests on both sides.
+- **Branches:** each change group gets its own branch from `origin/main` and PR (fill out `.github/pull_request_template.md`). A branch belongs to its opener until merged. Never force-push; merge `origin/main` when behind.
+- **Review tiers (label `tier:0|1|2`):**
+  - **0** release, docs, notes → CI only. Shared agent rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`, PR template) are not docs: Tier 2.
+  - **1** re-check after *Approve with small fixes*, small follow-ups (not follow-ups to a cross-review: those are Tier 2) → a **fresh** same-side reviewer (Claude: the `reviewer` agent).
+  - **2** features, server, sync, data, storage, permissions, addon comms, **addon runtime/combat paths at any size**, first review over ~150 lines → **the other side** reviews `gh pr diff` against `CLAUDE.md` + matching `.claude/rules/*.md` before squash-merge. UI-heavy app PRs attach `tools/harness/shots.mjs` screenshots; addon UI goes to Evi's batched in-game check.
+  - After *Changes requested*, the original reviewer does a **blocker-only delta re-check** of the fix commits (Tier 1 excepted: its reviewer is fresh each time, so a new fresh reviewer re-checks).
+  - **No stall:** other side out >24 h → a same-side review stands in and adds `needs-cross-review` with its first verdict (the label stays through Tier 1 and the merge); whoever merges removes `turn:`. It stays listed in `WAVE.md` until the other side approves, or its findings have a follow-up PR (`.claude/commands/review-pr.md` step 6).
+- **Turns are labels:** `turn:claude` · `turn:antigravity` · `turn:evi`. Whoever opens a PR sets its `tier:` and first `turn:` (Tier 2 → the other side; Tier 1 → own side for the fresh check; Tier 0 → `turn:evi`; PRs Evi builds → the reviewer Evi picks). Whoever finishes a step moves the label to the next owner. On "run your lane", find your PRs by label, do your `WAVE.md` lane's **Now** item, update your lane and add one `## Recent` row (≤5 rows, ≤100 chars; `/sync-wave`).
+- **Messages:** one PR review per pass, `event=COMMENT` always (one shared account; the verdict goes in the body). Findings `C1`… (Claude) / `A1`… (Antigravity; older reviews used `N1`); replies answer each number **Fixed** (`sha`) or **Not changed** (`file:line`). **REST only** (`gh api`, `gh pr diff`): Claude cloud sessions cannot reach GraphQL (`gh pr view/list/checks/review/comment/checkout/create`). No chat/session links in GitHub.
+- **Commit trailer:** exactly one, naming the family: `Co-Authored-By: Claude` or `Co-Authored-By: Antigravity`.
+- **Worktrees / VMs.** Locally, editing workers get a worktree (`git worktree add ../<name> -b <branch> origin/main`, symlink `node_modules`). On Linux cloud VMs (`.agents/environment.json` runs `npm ci --ignore-scripts`), keep one branch per PR. Audit blueprints: `tools/audit/`.
+- **Gemini offload.** Gemini's standing context is the `room-forty-researcher` skill (notes repo `gemini-skill/`). Queue fitting non-code tasks (external research, UI mockups, live-app video/screenshot triage, guild comms, the next Slice Spec draft, staying one slice ahead) in the notes repo's `gemini-queue.md` with a ready-to-paste prompt. Never send code, diffs, tests, secrets, raider names, or raw `.log.gz` files.
 
 ## Scoped rules
 
@@ -24,7 +30,7 @@ Auto-loads in Claude Code **only** for files read or edited inside the session's
 - `.claude/rules/guild-server.md` — `guild-cloud-server/**`, `src/renderer/serverVersion.ts`
 - `.claude/rules/spell-icons.md` — `src/main/{main,preload,PullDesk,SpellIcons}.ts`, `src/renderer/AbilityCard.tsx`, `src/renderer/logs/**`, `guild-cloud-server/{journal,icon-pack}.mjs`
 - `docs/RELEASING.md` — wave release PRs, version files, `SERVER_CHANGED_IN`, `update-server.cmd`
-- `.claude/commands/{review-pr,address-pr,sync-wave}.md` — REST `gh api` steps, review/reply format, `WAVE.md` compaction
+- `.claude/commands/{review-pr,address-pr,sync-wave}.md` — REST `gh api` steps, review/reply format, labels, `WAVE.md` layout
 
 ## Layout
 
@@ -42,6 +48,7 @@ Run targeted tests while iterating and the full suite once before pushing:
 - App tests (Linux-safe; other suites require Windows native modules): `npx jest src/__tests__/parsing src/__tests__/renderer src/__tests__/main src/__tests__/cloud`
 - Types (0 errors; never `-p .` — `tsconfig.ci.json` resolves package `exports` and Windows native typings `noobs`/`uiohook-napi`): `node node_modules/typescript/bin/tsc --noEmit -p tsconfig.ci.json`
 - Lint (0 errors, 0 warnings; `npx eslint --fix <files>`; disable comments need `-- why` on the same line): `npx eslint src --ext .ts,.tsx --max-warnings 0`
+- Addon (if `assets/addon/` or `tools/addon/` changed; needs `lua5.1`): `node tools/addon/build-manifest.mjs --check`, `node --experimental-strip-types tools/addon/build-fixture.mjs --check`, `for f in assets/addon/*/*.lua; do luac5.1 -p "$f"; done`, `lua5.1 tools/addon/test_lua.lua`
 - Never run Prettier on `guild-cloud-server/*.mjs`.
 - CI: `.github/workflows/tests.yml` (Linux) and `node.js.yml` (Windows) must both pass before merge.
 
