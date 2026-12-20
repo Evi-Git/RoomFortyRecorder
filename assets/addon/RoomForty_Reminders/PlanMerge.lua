@@ -194,6 +194,45 @@ local function getBucket(db, bossKey, create)
   return bucket
 end
 
+--- Revision of a personal bucket in epoch ms. A bucket written before 0.2.3 has no
+--- `rev`: it counts as `max(op.at) * 1000` over its custom ops, or 1 with none.
+function PlanMerge.BucketRev(bucket)
+  if type(bucket) ~= "table" then
+    return 0
+  end
+  if type(bucket.rev) == "number" then
+    return math.floor(bucket.rev)
+  end
+  local best = 0
+  if type(bucket.custom) == "table" then
+    for i = 1, #bucket.custom do
+      local op = bucket.custom[i]
+      local at = type(op) == "table" and tonumber(op.at) or nil
+      if at and at > best then
+        best = at
+      end
+    end
+  end
+  if best > 0 then
+    return math.floor(best * 1000)
+  end
+  return 1
+end
+
+--- Stamp a bucket after an addon write: epoch ms, strictly above its previous rev.
+local function stampRev(bucket)
+  local prev = PlanMerge.BucketRev(bucket)
+  local now = math.floor((RF.ServerTime and RF.ServerTime() or 0) * 1000)
+  bucket.rev = math.max(now, prev + 1)
+  if type(bucket.overrides) ~= "table" then
+    bucket.overrides = {}
+  end
+  if type(bucket.custom) ~= "table" then
+    bucket.custom = {}
+  end
+  return bucket.rev
+end
+
 --- Pasted entries stored for `bossKey`: `{ count, at }`, or nil when there are none.
 function PlanMerge.GetPasteInfo(bossKey, dbOverride)
   local bucket = getBucket(dbOverride or (RF.Profile and RF.Profile.GetDB()), bossKey)
@@ -246,9 +285,9 @@ function PlanMerge.ClearPaste(bossKey, dbOverride)
         end
       end
       bucket.custom = kept
-      if #kept == 0 and (type(bucket.overrides) ~= "table" or next(bucket.overrides) == nil) then
-        db.personalReminders[keys[k]] = nil
-      end
+      -- Never nil: an empty bucket stays as a tombstone (`rev`, no overrides, no
+      -- custom) so the clear wins over an older server copy on the next reconcile.
+      stampRev(bucket)
       cleared = cleared + 1
     end
   end
@@ -289,7 +328,126 @@ function PlanMerge.StorePaste(block, at, baseRev, dbOverride)
   for i = 1, #(block.assignments or {}) do
     add("assign", block.assignments[i])
   end
+  stampRev(bucket)
   return bossKey, seq
+end
+
+-- ---- Personal layer edits and server reconcile (Wave 6) ---------------------
+
+--- Merge `fields` into the override for `reminderId` (a `nil` field removes it).
+function PlanMerge.SetOverride(bossKey, reminderId, fields, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  if type(bossKey) ~= "string" or bossKey == "" or reminderId == nil or type(fields) ~= "table" then
+    return false
+  end
+  local bucket = getBucket(db, bossKey, true)
+  if not bucket then
+    return false
+  end
+  if type(bucket.overrides) ~= "table" then
+    bucket.overrides = {}
+  end
+  local id = tostring(reminderId)
+  local ov = type(bucket.overrides[id]) == "table" and bucket.overrides[id] or {}
+  for k, v in pairs(fields) do
+    ov[k] = v
+  end
+  bucket.overrides[id] = (next(ov) ~= nil) and ov or nil
+  stampRev(bucket)
+  return true
+end
+
+--- Drop the override for `reminderId`; an emptied bucket becomes a tombstone.
+function PlanMerge.ClearOverride(bossKey, reminderId, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  local bucket = getBucket(db, bossKey)
+  if not bucket or type(bucket.overrides) ~= "table" or bucket.overrides[tostring(reminderId)] == nil then
+    return false
+  end
+  bucket.overrides[tostring(reminderId)] = nil
+  stampRev(bucket)
+  return true
+end
+
+--- Clear everything personal for one boss (overrides and custom): a tombstone.
+function PlanMerge.ClearBoss(bossKey, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  if type(db) ~= "table" or type(bossKey) ~= "string" or bossKey == "" then
+    return false
+  end
+  local bucket = getBucket(db, bossKey, true)
+  bucket.overrides = {}
+  bucket.custom = {}
+  stampRev(bucket)
+  return true
+end
+
+local function deepCopy(v)
+  if type(v) ~= "table" then
+    return v
+  end
+  local out = {}
+  for k, x in pairs(v) do
+    out[k] = deepCopy(x)
+  end
+  return out
+end
+
+local function copyIncomingBucket(src)
+  local out = { rev = math.floor(src.rev), overrides = {}, custom = {} }
+  if type(src.overrides) == "table" then
+    for id, ov in pairs(src.overrides) do
+      if type(ov) == "table" then
+        out.overrides[id] = deepCopy(ov)
+      end
+    end
+  end
+  if type(src.custom) == "table" then
+    for i = 1, #src.custom do
+      if type(src.custom[i]) == "table" then
+        out.custom[#out.custom + 1] = deepCopy(src.custom[i])
+      end
+    end
+  end
+  return out
+end
+
+--- Fold the server copy (`RoomForty_Data.personal`, read at login or /reload) into
+--- SavedVariables, bucket by bucket, newest `rev` wins. The raider's own buckets
+--- that are newer or server-less stay untouched. Returns `{ applied, skipped }`.
+function PlanMerge.ReconcilePersonal(data, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  local personal = type(data) == "table" and data.personal or nil
+  if type(personal) ~= "table" or type(db) ~= "table" then
+    return { applied = 0 }
+  end
+  local owner = personal.owner
+  if type(owner) ~= "string" or owner == "" then
+    return { applied = 0, skipped = "no owner" }
+  end
+  if type(db.personalRemindersOwner) == "string" and db.personalRemindersOwner ~= "" then
+    if db.personalRemindersOwner ~= owner then
+      return { applied = 0, skipped = "owner mismatch" }
+    end
+  else
+    db.personalRemindersOwner = owner
+  end
+  local applied = 0
+  if type(personal.buckets) == "table" then
+    for key, incoming in pairs(personal.buckets) do
+      if type(key) == "string" and string.match(key, "^%d+%-%d+$") and type(incoming) == "table" and type(incoming.rev) == "number" then
+        local localBucket = type(db.personalReminders) == "table" and db.personalReminders[key] or nil
+        if type(localBucket) ~= "table" or math.floor(incoming.rev) > PlanMerge.BucketRev(localBucket) then
+          if type(db.personalReminders) ~= "table" then
+            db.personalReminders = {}
+          end
+          db.personalReminders[key] = copyIncomingBucket(incoming)
+          applied = applied + 1
+        end
+      end
+    end
+  end
+  return { applied = applied }
 end
 
 --- One-time move of 0.1.0's `pastedNotes` plans into the personal layer.
