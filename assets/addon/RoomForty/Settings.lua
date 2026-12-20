@@ -19,6 +19,7 @@ RF.Settings = Settings
 local PILLARS = {
   { id = "Core", pages = { "Appearance & Media", "Audio & Muter", "Profiles & Ready Check" } },
   { id = "Reminders", pages = { "Combat Displays", "Static Raid Note", "Live Push & Paste" } },
+  { id = "QoL", requiresModule = "QoL", pages = { "Raid Group Tools", "Consumables & Tooltips" } },
   { id = "Timers", requiresModule = "Timers", pages = { "Module Status" } },
   { id = "Loot", requiresModule = "Loot", pages = { "Module Status" } },
 }
@@ -423,6 +424,9 @@ local function acquireRow(parent, idx)
   row.dropdown = RF.Widgets.CreateDropdown(ctrlCol, { width = 186, height = 26 })
   row.dropdown:SetPoint("RIGHT", ctrlCol, "RIGHT", 0, 0)
 
+  row.textInput = RF.Widgets.CreateEditBox(ctrlCol, { width = 186, height = 26 })
+  row.textInput:SetPoint("RIGHT", ctrlCol, "RIGHT", 0, 0)
+
   -- Provenance action buttons (top-right / bottom-right inside control column or inline left of toggle)
   row.resetBtn = RF.Widgets.CreateButton(ctrlCol, {
     label = "Reset",
@@ -650,6 +654,7 @@ local function renderRows()
     row.toggle:Hide()
     row.slider:Hide()
     row.dropdown:Hide()
+    row.textInput:Hide()
 
     if item.kind == "toggle" then
       row.toggle:ClearAllPoints()
@@ -741,6 +746,55 @@ local function renderRows()
         Settings.Refresh()
       end)
       row.dropdown:Show()
+    elseif item.kind == "text" then
+      row.textInput:ClearAllPoints()
+      row.textInput:SetPoint("RIGHT", row.ctrlCol, "RIGHT", 0, ctrlY)
+      if row.textInput.placeholder then
+        row.textInput.placeholder:SetText(item.placeholder or "")
+      end
+      local curStr = tostring(curVal or "")
+      row.textInput._suppressCommit = true
+      row.textInput:SetText(curStr)
+      if locked and type(row.textInput.ClearFocus) == "function" then
+        row.textInput:ClearFocus()
+      end
+      row.textInput._suppressCommit = false
+      if type(row.textInput.EnableMouse) == "function" then
+        row.textInput:EnableMouse(not locked)
+      end
+      if type(row.textInput.SetEnabled) == "function" then
+        row.textInput:SetEnabled(not locked)
+      end
+      if type(row.textInput.SetAlpha) == "function" then
+        row.textInput:SetAlpha(locked and 0.45 or 1.0)
+      end
+      local function commitText(self)
+        if self._suppressCommit or locked then
+          return
+        end
+        local nextText = RF.Trim(self:GetText() or "")
+        if nextText ~= curStr then
+          curStr = nextText
+          RF.Profile.SetOverride(item.key, nextText)
+          Settings.Refresh()
+        end
+      end
+      row.textInput:SetScript("OnEnterPressed", function(self)
+        commitText(self)
+        self:ClearFocus()
+      end)
+      row.textInput:SetScript("OnEscapePressed", function(self)
+        self._suppressCommit = true
+        self:SetText(curStr)
+        self:ClearFocus()
+        self._suppressCommit = false
+      end)
+      row.textInput:SetScript("OnEditFocusLost", function(self)
+        local p = RF.Theme.GetPalette()
+        self:SetBackdropBorderColor(p.borderHairline[1], p.borderHairline[2], p.borderHairline[3], p.borderHairline[4])
+        commitText(self)
+      end)
+      row.textInput:Show()
     end
 
     -- Q4: Show row first so FontString wrapped height resolves, then size dynamically
@@ -1190,6 +1244,12 @@ local function handleSlash(msg)
     if RF.EncounterBus then RF.EncounterBus.RequestPull(rest) end
   elseif cmd == "break" then
     if RF.EncounterBus then RF.EncounterBus.RequestBreak(rest) end
+  elseif cmd == "qol" then
+    if string.lower(RF.Trim(rest or "")) == "test" then
+      RF.FireCallback("QOL_TEST_NOTICE")
+    else
+      Settings.Open("QoL", "Raid Group Tools")
+    end
   elseif cmd == "mute" then
     local cur = RF.Profile.Get("audio.enabled")
     RF.Profile.SetOverride("audio.enabled", not cur)
@@ -1209,7 +1269,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf qol [test] · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf mute")
   end
 end
 

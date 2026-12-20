@@ -45,6 +45,8 @@ Profile.DEFAULTS = {
 
   ["modules.Reminders.enabled"] = true,
   ["modules.Reminders.muted"] = false,
+  ["modules.QoL.enabled"] = true,
+  ["modules.QoL.muted"] = false,
   ["modules.Loot.enabled"] = true,
   ["modules.Loot.muted"] = false,
   ["modules.Timers.enabled"] = true,
@@ -93,6 +95,25 @@ Profile.DEFAULTS = {
   ["note.fontSize"] = 12,
   ["note.width"] = 276,
   ["note.height"] = 210,
+
+  -- Quality of Life (Raid Group Tools, Consumables, Tooltip IDs)
+  ["qol.autoInviteEnabled"] = false,
+  ["qol.inviteKeywords"] = "inv",
+  ["qol.inviteGuildOnly"] = true,
+  ["qol.autoConvertRaid"] = true,
+  ["qol.autoAcceptGuildInvites"] = false,
+  ["qol.autoPromoteOfficers"] = false,
+  ["qol.officerRankIndex"] = 2,
+  ["qol.alwaysPromote"] = "",
+  ["qol.consumablesEnabled"] = true,
+  ["qol.consumableSoulwell"] = true,
+  ["qol.consumableFeast"] = true,
+  ["qol.consumableCauldron"] = true,
+  ["qol.consumableRepair"] = true,
+  ["qol.consumableTts"] = false,
+  ["qol.consumableDuration"] = 5,
+  ["qol.consumableFontSize"] = 22,
+  ["qol.tooltipIds"] = true,
 }
 
 -- Setting catalog metadata for `/rf` Search and `Overrides Only (N)` filter.
@@ -151,6 +172,26 @@ Profile.SCHEMA = {
   { key = "note.fontSize", pillar = "Reminders", page = "Static Raid Note", label = "Note Font Size", kind = "slider", min = 9, max = 18, step = 1, desc = "Text size inside the On-Screen Raid Note panel." },
 
   { key = "reminders.autoPushOnReadyCheck", pillar = "Reminders", page = "Live Push & Paste", label = "Officer: Auto-Share Plan on Ready Check", kind = "toggle", desc = "Automatically sends your active boss plan to the raid on Ready Check when yours is newer." },
+
+  { key = "modules.QoL.enabled", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Enable Quality of Life Module", kind = "toggle", desc = "Turn on or off independently so you can disable group, consumable, or tooltip tools anytime." },
+  { key = "qol.autoInviteEnabled", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Invite on Whisper", kind = "toggle", desc = "Automatically invites players who whisper a matching keyword (supports standard and Battle.net whispers)." },
+  { key = "qol.inviteKeywords", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Invite Keywords", kind = "text", placeholder = "inv, invite, 123", desc = "Comma- or space-separated keywords (case-insensitive) that trigger an automatic group invite." },
+  { key = "qol.inviteGuildOnly", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Guild Members Only", kind = "toggle", desc = "Restricts keyword auto-invites to guild members and Battle.net friends in your guild." },
+  { key = "qol.autoConvertRaid", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Convert Party to Raid", kind = "toggle", desc = "Automatically converts a 5-player party to a raid when auto-inviting a new member." },
+  { key = "qol.autoAcceptGuildInvites", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Accept Guild Invites", kind = "toggle", desc = "Automatically accepts party or raid invites from guildmates while out of combat." },
+  { key = "qol.autoPromoteOfficers", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Promote Guild Officers", kind = "toggle", desc = "Automatically promotes qualifying guild officers to raid assistant when you lead a raid." },
+  { key = "qol.officerRankIndex", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Officer Rank Threshold", kind = "slider", min = 1, max = 10, step = 1, desc = "Promotes guild members at or above this rank number (1 = Guild Master, 2 = rank 2, etc.)." },
+  { key = "qol.alwaysPromote", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Always Promote Names", kind = "text", placeholder = "Name1, Name2", desc = "Comma-separated character names always promoted to raid assistant when you lead a raid (add -Realm for cross-realm players)." },
+
+  { key = "qol.consumablesEnabled", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Consumable Drop Notices", kind = "toggle", desc = "Shows an on-screen notice when a group member drops a Soulwell, Feast, Cauldron, or Repair Bot." },
+  { key = "qol.consumableSoulwell", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Soulwell Notices", kind = "toggle", desc = "Announces Warlock Soulwells dropped by group members." },
+  { key = "qol.consumableFeast", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Feast Notices", kind = "toggle", desc = "Announces raid feasts dropped by group members." },
+  { key = "qol.consumableCauldron", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Cauldron Notices", kind = "toggle", desc = "Announces flask and potion cauldrons dropped by group members." },
+  { key = "qol.consumableRepair", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Repair Bot Notices", kind = "toggle", desc = "Announces repair bots dropped by group members." },
+  { key = "qol.consumableTts", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Speak Consumable Notices", kind = "toggle", desc = "Reads consumable drops aloud using Room Forty voice callouts." },
+  { key = "qol.consumableDuration", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Duration (sec)", kind = "slider", min = 2, max = 15, step = 1, desc = "How many seconds each consumable drop notice stays visible on screen." },
+  { key = "qol.consumableFontSize", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Font Size", kind = "slider", min = 14, max = 40, step = 2, desc = "Text size for on-screen consumable drop notices." },
+  { key = "qol.tooltipIds", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Show IDs in Tooltips", kind = "toggle", desc = "Appends Spell ID on spells/auras and Item ID on items in tooltips (combat-safe)." },
 
   { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Independent toggle for RoomForty Boss Timers once installed." },
   { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timer bars visible while muting timer alert sounds." },
