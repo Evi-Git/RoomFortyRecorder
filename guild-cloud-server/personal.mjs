@@ -7,7 +7,8 @@
 //   GET /api/guild/:guild/addon/personal   -> { personal: { rev, owner, buckets } }
 //   PUT /api/guild/:guild/addon/personal   { buckets } -> { personal }
 //
-// Stored in <storage>/personal/<discordId>.json as { rev, buckets }. The
+// Stored in <storage>/personal/<discordId>.json as { rev, buckets } (hourly
+// backups on write, like the other files that can't be rebuilt). The
 // newest bucket wins on every merge (a bucket's `rev` is epoch milliseconds).
 // A bucket with no overrides and no custom entries is a tombstone: it is kept,
 // because it is how a "clear" reaches the user's other machines.
@@ -191,7 +192,7 @@ export const createPersonal = ({ storage, now = Date.now, log = (line) => consol
       const doc = { rev: revOf(buckets), buckets };
       if (!changed) return { doc: stored, changed: false };
       if (Buffer.byteLength(JSON.stringify(doc)) > maxBytes) throw new PersonalError(413, OVER_CAP_MESSAGE);
-      await writeJsonSafe(file, doc, { log: (...a) => log(a.join(' ')) });
+      await writeJsonSafe(file, doc, { log: (...a) => log(a.join(' ')), backup: true });
       return { doc, changed: true };
     };
     const prev = chains.get(id) ?? Promise.resolve();

@@ -334,7 +334,7 @@ end
 
 -- ---- Personal layer edits and server reconcile (Wave 6) ---------------------
 
---- Merge `fields` into the override for `reminderId` (a `nil` field removes it).
+--- Merge `fields` into the override for `reminderId`; use `ClearOverride` to drop one.
 function PlanMerge.SetOverride(bossKey, reminderId, fields, dbOverride)
   local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
   if type(bossKey) ~= "string" or bossKey == "" or reminderId == nil or type(fields) ~= "table" then

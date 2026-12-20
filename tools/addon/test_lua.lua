@@ -94,7 +94,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "73dffe18d04d003675f23cf3e6d2acf4")
+  assertEqual(summary.bundleHash, "c86ae4116a38b08cf6846d6206f9990d")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -3531,6 +3531,31 @@ test("personal: /rf personal summary shows cleared tombstones and counts", funct
   assertTrue(string.find(lines[1], "untagged", 1, true) ~= nil)
   assertTrue(string.find(lines[2], "3 overrides, 0 added lines, 2 pasted lines", 1, true) ~= nil, lines[2])
   assertTrue(string.find(lines[3], "cleared", 1, true) ~= nil, lines[3])
+end)
+
+test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) reconciles into an empty DB", function()
+  local PM = Reminders.PlanMerge
+  _G.RoomForty_Data = nil
+  dofile("tools/addon/fixture_data.lua")
+  local data = _G.RoomForty_Data
+  assertTrue(type(data.personal) == "table", "fixture must carry the caller's personal section")
+  assertTrue(type(data.personal.owner) == "string" and #data.personal.owner == 12, "owner is a 12-hex tag")
+  local db = {}
+  local res = PM.ReconcilePersonal(data, db)
+  assertEqual(res.applied, 2)
+  assertEqual(db.personalRemindersOwner, data.personal.owner)
+  local b = db.personalReminders["3009-16"]
+  assertEqual(b.rev, 1766260000001)
+  assertEqual(b.overrides["cd:c7k2m9"].muted, true)
+  assertEqual(b.overrides["cd:c7k2m9"].offset, -2)
+  assertEqual(b.overrides["cd:cgone00"].countdown, 3)
+  assertEqual(#b.custom, 2)
+  assertEqual(b.custom[1].t, 45)
+  local tomb = db.personalReminders["3010-15"]
+  assertEqual(tomb.rev, 1766260000003)
+  assertTrue(next(tomb.overrides) == nil and #tomb.custom == 0, "tombstone arrives empty")
+  assertEqual(PM.ReconcilePersonal(data, db).applied, 0, "same revs: nothing to apply twice")
+  _G.RoomForty_Data = nil
 end)
 
 runMockedWoWTests()

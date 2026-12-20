@@ -20,6 +20,7 @@ import { registerRosterTypes } from '../../guild-cloud-server/roster.mjs';
 import { registerLootTypes } from '../../guild-cloud-server/loot.mjs';
 import { registerPlanType } from '../../guild-cloud-server/plans.mjs';
 import { createAddonSync } from '../../guild-cloud-server/addon-sync.mjs';
+import { createPersonal } from '../../guild-cloud-server/personal.mjs';
 import { formatDataLua } from '../../src/main/addon/luaFormat.ts';
 
 const ROOT = path.resolve(
@@ -215,16 +216,36 @@ const buildGeneratedFixture = async () => {
       }),
     };
 
+    const personal = createPersonal({ storage, now: () => NOW, log: () => {} });
     const sync = createAddonSync({
       collab,
       loot,
       bossTimelines,
       hub: null,
+      personal,
       canUser,
       now: () => NOW,
       debounceMs: 5,
       log: () => {},
     });
+
+    // Personal layer: Alexa's own edits (tools/addon/personal-contract.json) go in
+    // through the real PUT, so the bundle carries her `personal` section.
+    const contract = JSON.parse(
+      fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'personal-contract.json'), 'utf8'),
+    );
+    const putRes = {};
+    await sync.handle({ method: 'PUT', headers: {}, body: { buckets: contract.buckets } }, putRes, ['personal'], {
+      json,
+      fail,
+      readBody,
+      guild: 'fixture-guild',
+      person: who('alexa'),
+      can: async (key) => (CAPS.alexa ?? []).includes(key),
+    });
+    if (putRes.status !== 200) {
+      throw new Error(`Fixture personal PUT failed: ${putRes.status} ${JSON.stringify(putRes.body)}`);
+    }
 
     const res = {
       writeHead(status, h) {
@@ -238,6 +259,7 @@ const buildGeneratedFixture = async () => {
     await sync.handle({ method: 'GET', headers: {} }, res, ['bundle'], {
       json,
       fail,
+      guild: 'fixture-guild',
       person: who('alexa'),
       can: async (key) => (CAPS.alexa ?? []).includes(key),
     });
