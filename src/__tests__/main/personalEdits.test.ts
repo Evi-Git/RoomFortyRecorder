@@ -88,6 +88,48 @@ describe('buildPlanIndex', () => {
   });
 });
 
+test('note audience: row tokens resolve to the row name, others pass through (#296 A2)', () => {
+  const lines = buildPlanIndex(
+    bundle([
+      plan({
+        cds: { a: { row: 'r1', t: 1 } },
+        notes: {
+          n1: { text: 'One', who: 'row:r1' },
+          n2: { text: 'Two', who: 'row:missing' },
+          n3: { text: 'Three' },
+          n4: { text: 'Four', who: 'class:PALADIN' },
+          n5: { text: 'Five', who: ' spec:105 ' },
+        },
+      }),
+    ]),
+  )['1-16'];
+  expect(lines['cd:a'].who).toBe('Fixture-Aldra');
+  expect(lines['note:n1'].who).toBe('Fixture-Aldra');
+  expect(lines['note:n2'].who).toBe('A raider');
+  expect(lines['note:n3'].who).toBe('all');
+  expect(lines['note:n4'].who).toBe('class:PALADIN');
+  expect(lines['note:n5'].who).toBe('spec:105');
+});
+
+test('an added line with empty or blank text reads as no text (#296 A3)', () => {
+  const v = describePersonal(
+    normalizeBuckets({
+      '1-16': {
+        rev: 1,
+        overrides: {},
+        custom: [
+          { id: 'e', source: 'paste', text: '', spellId: 31821 },
+          { id: 'b', source: 'paste', text: '   ' },
+          { id: 't', source: 'paste', text: ' Soak ' },
+        ],
+      },
+    }),
+    null,
+    null,
+  );
+  expect(v.bosses[0].custom.map((c) => c.text)).toEqual([null, null, 'Soak']);
+});
+
 describe('describePersonal', () => {
   const index = buildPlanIndex(
     bundle([

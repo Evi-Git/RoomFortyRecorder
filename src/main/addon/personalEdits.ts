@@ -47,6 +47,21 @@ const timing = (e: Rec): Pick<PlanLine, 't' | 'timer' | 'ph'> => {
   return { t: num(e.t), timer: e.timer === 'pull' ? 'pull' : null, ph: null };
 };
 
+/**
+ * A plan note's audience (`NoteWho`): `row:<id>` resolves to that row's name
+ * here (only the bundle has the rows); every other token (`all`, `healer`,
+ * `class:PALADIN`, `spec:105`, `g1`…) passes through for the renderer's
+ * `whoLabel`. A note with no `who` is for everyone.
+ */
+const noteWho = (who: unknown, rows: Rec): string => {
+  const token = trimmed(who);
+  if (!token) return 'all';
+  if (!token.startsWith('row:')) return token;
+  const id = token.slice(4);
+  const row = Object.prototype.hasOwnProperty.call(rows, id) ? rows[id] : null;
+  return (isRec(row) && trimmed(row.name)) || 'A raider';
+};
+
 /** Mirrors PlanMerge.lua `SelectActivePlan`: current week first, highest planRev. */
 export const buildPlanIndex = (bundle: AddonBundle): PlanIndex => {
   const best = new Map<string, { plan: Rec; current: boolean; rev: number }>();
@@ -97,7 +112,7 @@ export const buildPlanIndex = (bundle: AddonBundle): PlanIndex => {
           kind: 'note',
           label: text,
           spellId: num(note.spellId),
-          who: trimmed(note.who),
+          who: noteWho(note.who, rows),
           ...timing(note),
         };
       }
@@ -164,7 +179,7 @@ const describeBoss = (
       id: raw.id,
       kind: str(raw.kind) ?? '',
       source: str(raw.source) ?? '',
-      text: str(raw.text),
+      text: trimmed(raw.text),
       spellId: num(raw.spellId),
       ...timing(raw),
       at: num(raw.at) ?? 0,

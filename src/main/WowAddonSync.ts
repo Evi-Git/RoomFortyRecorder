@@ -1429,11 +1429,13 @@ export default class WowAddonSync {
   ): void {
     const cur = this.serverPersonal;
     if (!cur) return;
+    // Merge, never replace: a newer bundle (another PC's edit) may have landed
+    // while the PUT was in the air. Tombstones carry a higher rev, so clears win.
+    const theirs =
+      answer?.buckets !== undefined ? normalizeBuckets(answer.buckets) : sent;
     this.serverPersonal = {
       owner: typeof answer?.owner === 'string' ? answer.owner : cur.owner,
-      buckets: answer
-        ? normalizeBuckets(answer.buckets)
-        : mergeNewest(cur.buckets, sent),
+      buckets: mergeNewest(cur.buckets, theirs),
     };
     this.personalUpdatedAt = Date.now();
   }

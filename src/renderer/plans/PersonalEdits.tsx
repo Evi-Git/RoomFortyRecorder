@@ -5,6 +5,7 @@
 // removed stays here, flagged, until the raider dismisses it.
 import React from 'react';
 import type {
+  AddonSyncState,
   PersonalBossView,
   PersonalCustomView,
   PersonalOverrideView,
@@ -23,12 +24,40 @@ import {
   type DismissTarget,
 } from '../addon/usePersonalEdits';
 import SpellIcon from '../logs/SpellIcon';
-import { difficultyLabel } from './export';
+import { difficultyLabel, whoLabel } from './export';
 import { clock } from './layout';
+import type { NoteWho } from './model';
 import type { PlanBoss } from './api';
 import { planSpell } from './spells';
 
 const NO_BOSS_KEY = '0-16';
+
+/** `NoteWho` tokens (lower case, or `class:` / `spec:`); a resolved row name never matches. */
+const NOTE_TOKEN =
+  /^(all|tank|healer|dps|melee|ranged|g[1-8]|class:.*|spec:\d+)$/;
+
+/** Who a line is for: a cooldown's owner as is, a note's audience as a label. */
+const whoText = (o: PersonalOverrideView): string | null => {
+  if (!o.who) return null;
+  if (o.kind !== 'note' || !NOTE_TOKEN.test(o.who)) return o.who;
+  return whoLabel(o.who as NoteWho, {});
+};
+
+/** Why the view can't show edits right now, by addon sync state. */
+const unavailableText = (state: AddonSyncState | null): string => {
+  switch (state) {
+    case 'noWowPath':
+      return "World of Warcraft wasn't found on this PC. Pick its _retail_ folder in Settings → Game to see your personal edits.";
+    case 'disabled':
+      return 'Addon sync is off. Turn on Auto-sync in Settings → Game to see your personal edits.';
+    case 'serverUnsupported':
+      return "This guild server doesn't keep personal edits yet.";
+    case 'signedOut':
+      return 'Sign in to the guild server to see your personal edits.';
+    default:
+      return 'Your personal edits show once the addon finishes its first sync with the guild server.';
+  }
+};
 
 const truncate = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n - 1)}…` : s;
@@ -56,7 +85,7 @@ const chipsOf = (
     const n = Math.abs(f.offset);
     chips.push({ text: `${n} s ${f.offset < 0 ? 'earlier' : 'later'}` });
   }
-  if (f.text != null)
+  if (f.text)
     chips.push({ text: `Text: “${truncate(f.text, 40)}”`, title: f.text });
   if (f.soundName) chips.push({ text: 'Sound', title: f.soundName });
   if (f.ttsText) chips.push({ text: 'Spoken text', title: f.ttsText });
@@ -132,6 +161,7 @@ const OverrideRow = ({
   const spell = o.spellId != null ? planSpell(o.spellId) : null;
   const name = o.label ?? spell?.name ?? o.reminderId;
   const time = timeText(o);
+  const who = whoText(o);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
       {o.spellId != null && (
@@ -139,7 +169,7 @@ const OverrideRow = ({
       )}
       <span className="min-w-0 text-sm text-foreground-lighter">{name}</span>
       {time && <span className="num text-xs text-foreground">{time}</span>}
-      {o.who && <span className="text-xs text-foreground">{o.who}</span>}
+      {who && <span className="text-xs text-foreground">{who}</span>}
       {o.orphan && (
         <StatusPill tone="warning" size="xs">
           Your edit to a removed line
@@ -174,7 +204,7 @@ const CustomRow = ({
   onDismiss: () => void;
 }) => {
   const spell = c.spellId != null ? planSpell(c.spellId) : null;
-  const name = c.text ?? spell?.name ?? 'Added line';
+  const name = c.text?.trim() || spell?.name || 'Added line';
   const time = timeText(c);
   const pasted = c.source === 'paste';
   return (
@@ -349,12 +379,12 @@ const PersonalEdits = ({
         onRetry={p.reload}
       />
     );
-  } else if (!view.available) {
+  } else if (!view.available && status?.state === 'syncing') {
     body = (
-      <EmptyState>
-        Sign in to the guild server to see your personal edits.
-      </EmptyState>
+      <LoadingState label="Syncing with the guild server…" shape="cards" />
     );
+  } else if (!view.available) {
+    body = <EmptyState>{unavailableText(status?.state ?? null)}</EmptyState>;
   } else if (view.bosses.length === 0) {
     body = (
       <EmptyState>
@@ -385,9 +415,9 @@ const PersonalEdits = ({
   return (
     <div className="flex flex-col gap-y-4">
       {header}
-      {view && p.error && (
+      {view && (p.saveError ?? p.error) && (
         <div role="alert" className="text-sm text-error-text">
-          Couldn&apos;t save that change: {p.error}
+          {p.saveError ?? p.error}
         </div>
       )}
       {body}

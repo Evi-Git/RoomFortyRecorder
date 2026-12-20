@@ -35,11 +35,15 @@ export const usePersonalEdits = () => {
   const { status } = useAddonSync();
   const [view, setView] = useState<PersonalEditsView | null>(null);
   const [loading, setLoading] = useState(true);
+  // `error`: the view couldn't be read. `saveError`: the last change failed.
+  // Kept apart so a background reload can't wipe a failed save's message.
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
   const alive = useRef(true);
   const inFlight = useRef(0);
+  const reloadQueued = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -51,22 +55,28 @@ export const usePersonalEdits = () => {
   // An answer older than a newer request's is dropped.
   const apply = useCallback(
     (mine: number, res: AddonSyncResponse<PersonalEditsView>) => {
-      if (!alive.current || mine !== latest.current) return;
+      if (!alive.current || mine !== latest.current) return false;
       setLoading(false);
       if (res.ok) {
         setView(res.data);
         setError(null);
-      } else {
-        setError(res.error);
       }
+      return true;
     },
     [],
   );
 
   const reload = useCallback(async () => {
+    // A change in the air answers with the fresh view; reading now would
+    // supersede it and drop its answer (or its error). Read after it lands.
+    if (inFlight.current > 0) {
+      reloadQueued.current = true;
+      return;
+    }
     latest.current += 1;
     const mine = latest.current;
-    apply(mine, await invoke({ action: 'personalEdits' }));
+    const res = await invoke({ action: 'personalEdits' });
+    if (apply(mine, res) && !res.ok) setError(res.error);
   }, [apply]);
 
   const mutate = useCallback(
@@ -75,21 +85,29 @@ export const usePersonalEdits = () => {
       const mine = latest.current;
       inFlight.current += 1;
       setBusy(true);
+      setSaveError(null);
       const res = await invoke(request);
       inFlight.current -= 1;
-      if (alive.current) setBusy(inFlight.current > 0);
-      apply(mine, res);
+      if (!alive.current) return;
+      setBusy(inFlight.current > 0);
+      if (apply(mine, res) && !res.ok) setSaveError(res.error);
+      if (inFlight.current === 0 && reloadQueued.current) {
+        reloadQueued.current = false;
+        await reload();
+      }
     },
-    [apply],
+    [apply, reload],
   );
 
+  const state = status?.state ?? null;
   const bundleHash = status?.bundleHash ?? null;
   const lastSyncedAt = status?.lastSyncedAt ?? null;
   const lastUploadAt = status?.personal?.lastUploadAt ?? null;
   useEffect(() => {
-    // The keys are the point: a new sync or upload reads the view again.
+    // The keys are the point: a new sync or upload, or a sign-out / server
+    // change (which moves `state` but maybe nothing else), reads the view again.
     reload();
-  }, [reload, bundleHash, lastSyncedAt, lastUploadAt]);
+  }, [reload, state, bundleHash, lastSyncedAt, lastUploadAt]);
 
   const dismiss = useCallback(
     (key: string, target: DismissTarget) =>
@@ -109,6 +127,7 @@ export const usePersonalEdits = () => {
     view,
     loading,
     error,
+    saveError,
     busy,
     reload,
     dismiss,

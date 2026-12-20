@@ -1,7 +1,16 @@
 /** @jest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { PersonalEditsView } from '../../main/addon/types';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import type {
+  AddonSyncStatus,
+  PersonalEditsView,
+} from '../../main/addon/types';
 import type { PlanBoss } from '../../renderer/plans/api';
 
 jest.mock('../../renderer/logs/SpellIcon', () => ({
@@ -88,7 +97,23 @@ const fixture = (): PersonalEditsView => ({
 
 // One stable ipc stub (the addon store binds to it at import); each test swaps
 // what it answers.
-const ipcStub = { invoke: jest.fn(), on: jest.fn(() => () => {}) };
+let pushStatus: (s: unknown) => void = () => {};
+const ipcStub = {
+  invoke: jest.fn(),
+  on: jest.fn((_channel: string, fn: (s: unknown) => void) => {
+    pushStatus = fn;
+    return () => {};
+  }),
+};
+
+const status = (over: Partial<AddonSyncStatus> = {}) =>
+  ({
+    state: 'synced',
+    bundleHash: 'h1',
+    lastSyncedAt: 1,
+    personal: { lastUploadAt: null, uploadedBuckets: 0, error: null },
+    ...over,
+  }) as unknown as AddonSyncStatus;
 (window as unknown as { electron: unknown }).electron = {
   ipcRenderer: ipcStub,
 };
@@ -100,12 +125,14 @@ const { resetAddonSyncForTests } = require('../../renderer/addon/useAddonSync');
 const setup = (
   initial: PersonalEditsView,
   handler?: (req: { action: string }) => unknown,
+  st?: AddonSyncStatus,
 ) => {
   const invoke = ipcStub.invoke;
   invoke.mockReset();
   invoke.mockImplementation(async (_c: string, args: unknown[]) => {
     const req = args[0] as { action: string };
-    if (req.action === 'status') return { ok: false, error: 'no status' };
+    if (req.action === 'status')
+      return st ? { ok: true, data: st } : { ok: false, error: 'no status' };
     return (handler && handler(req)) || { ok: true, data: initial };
   });
   return invoke;
@@ -161,7 +188,11 @@ describe('PersonalEdits', () => {
   });
 
   test('unavailable and empty states', async () => {
-    setup({ available: false, bosses: [], pasteCount: 0, updatedAt: null });
+    setup(
+      { available: false, bosses: [], pasteCount: 0, updatedAt: null },
+      undefined,
+      status({ state: 'signedOut' }),
+    );
     const r = await renderView();
     expect(await screen.findByText(/Sign in to the guild server/)).toBeTruthy();
     r.unmount();
@@ -178,7 +209,128 @@ describe('PersonalEdits', () => {
     );
     await renderView();
     fireEvent.click(await screen.findByLabelText('Dismiss edit to Old line'));
-    expect(await screen.findByText(/Server said no/)).toBeTruthy();
+    // Shown as main words it (no second "Couldn't save" prefix, #296 A6).
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Server said no',
+    );
     expect(screen.getByText('Muted')).toBeTruthy();
+  });
+
+  test.each([
+    ['noWowPath', /World of Warcraft wasn't found/],
+    ['disabled', /Addon sync is off/],
+    ['serverUnsupported', /doesn't keep personal edits yet/],
+    ['standby', /first sync with the guild server/],
+  ] as const)(
+    'unavailable while %s says why (#296 A5)',
+    async (state, text) => {
+      setup(
+        { available: false, bosses: [], pasteCount: 0, updatedAt: null },
+        undefined,
+        status({ state }),
+      );
+      await renderView();
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(screen.queryByText(/Sign in to the guild server/)).toBeNull();
+    },
+  );
+
+  test('unavailable while syncing shows loading, not sign in (#296 A5)', async () => {
+    setup(
+      { available: false, bosses: [], pasteCount: 0, updatedAt: null },
+      undefined,
+      status({ state: 'syncing' }),
+    );
+    await renderView();
+    expect(
+      await screen.findByText('Syncing with the guild server…'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Sign in to the guild server/)).toBeNull();
+  });
+
+  test('note audience reads as a label; blank texts fall back (#296 A2, A3, A6)', async () => {
+    const v = fixture();
+    v.bosses[0].overrides[1].who = 'healer';
+    v.bosses[0].overrides[1].fields = { hidden: true, text: '' };
+    v.bosses[0].custom[0].text = '';
+    v.bosses[0].custom[0].spellId = 31821;
+    v.bosses[0].custom[1].text = '';
+    setup(v);
+    await renderView();
+    expect(await screen.findByText('Healers')).toBeTruthy();
+    expect(screen.getByText('Fixture-Aldra')).toBeTruthy();
+    expect(screen.queryByText(/^Text:/)).toBeNull();
+    expect(screen.getByLabelText('Dismiss added line Added line')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Dismiss pasted line $/)).toBeNull();
+  });
+
+  test("a status change mid-change does not drop the change's error (#296 A1)", async () => {
+    let answer: (r: unknown) => void = () => {};
+    const invoke = setup(
+      fixture(),
+      (req) =>
+        req.action === 'personalDismiss'
+          ? new Promise((r) => {
+              answer = r;
+            })
+          : null,
+      status(),
+    );
+    await renderView();
+    fireEvent.click(await screen.findByLabelText('Dismiss edit to Old line'));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('addonSync', [
+        expect.objectContaining({ action: 'personalDismiss' }),
+      ]),
+    );
+    const reads = () =>
+      invoke.mock.calls.filter(
+        (c) => (c[1][0] as { action: string }).action === 'personalEdits',
+      ).length;
+    const before = reads();
+    // The pre-PUT scan uploaded a game edit: lastUploadAt moves first.
+    act(() =>
+      pushStatus(
+        status({
+          personal: { lastUploadAt: 99, uploadedBuckets: 1, error: null },
+        }),
+      ),
+    );
+    expect(reads()).toBe(before);
+    await act(async () => {
+      answer({ ok: false, error: 'Too large to sync' });
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Too large to sync',
+    );
+    // The held-back read runs once the change has landed.
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(screen.getByRole('alert').textContent).toBe('Too large to sync');
+  });
+
+  test('sign-out alone (no other status key moves) reads the view again (#296 A1)', async () => {
+    let signedIn = true;
+    setup(
+      fixture(),
+      (req) =>
+        req.action === 'personalEdits' && !signedIn
+          ? {
+              ok: true,
+              data: {
+                available: false,
+                bosses: [],
+                pasteCount: 0,
+                updatedAt: null,
+              },
+            }
+          : null,
+      status(),
+    );
+    await renderView();
+    expect(await screen.findByText('Fixture Boss')).toBeTruthy();
+    signedIn = false;
+    act(() => pushStatus(status({ state: 'signedOut' })));
+    expect(await screen.findByText(/Sign in to the guild server/)).toBeTruthy();
+    expect(screen.queryByText('Fixture Boss')).toBeNull();
   });
 });

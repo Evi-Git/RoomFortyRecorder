@@ -234,7 +234,11 @@ export type PersonalOverrideView = {
   /** The plan line's own text (`cd.note` or `note.text`), else null (renderer falls back to the spell name). */
   label: string | null;
   spellId: number | null;
-  /** Cooldown owner (plan row name) or note audience (`note.who`), else null. */
+  /**
+   * Cooldown owner (plan row name), or a note's audience: a `row:` token resolved
+   * to that row's name, else the `NoteWho` token (`all` when unset) for the
+   * renderer's `whoLabel`. Null when orphaned.
+   */
   who: string | null;
   /** Plan time in seconds: from the pull, or from phase start when `timer === 'phase'`. Null when orphaned. */
   t: number | null;

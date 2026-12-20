@@ -1336,6 +1336,59 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         );
       });
 
+      test('a PUT answer merges by rev instead of replacing the server copy (#296 A4)', async () => {
+        const sync = await setup();
+        await sync.syncNow(false);
+        // An answer that lags our copy for 2-16 (another PC's newer edit
+        // landed meanwhile) must not roll that bucket back.
+        mockAddonPersonalRequest.mockResolvedValueOnce({
+          status: 200,
+          data: {
+            personal: {
+              owner: 'aaaaaaaaaaaa',
+              buckets: {
+                '1-16': {
+                  rev: now + 5,
+                  overrides: { 'cd:a': { muted: true } },
+                  custom: [],
+                },
+                '2-16': { rev: 10, overrides: {}, custom: [] },
+              },
+            },
+          },
+        });
+        const res = await sync.handle({
+          action: 'personalDismiss',
+          key: '1-16',
+          reminderId: 'cd:gone',
+        });
+        const view = (res as { data: PersonalEditsView }).data;
+        expect(view.bosses.map((b) => b.key)).toEqual(['1-16', '2-16']);
+        expect(view.pasteCount).toBe(1);
+        expect(view.bosses[0].overrides.map((x) => x.reminderId)).toEqual([
+          'cd:a',
+        ]);
+      });
+
+      test('a PUT answer without buckets keeps the copy plus what was sent (#296 A4)', async () => {
+        const sync = await setup();
+        await sync.syncNow(false);
+        mockAddonPersonalRequest.mockResolvedValueOnce({
+          status: 200,
+          data: { personal: { owner: 'aaaaaaaaaaaa' } },
+        });
+        const res = await sync.handle({
+          action: 'personalDismiss',
+          key: '1-16',
+          reminderId: 'cd:gone',
+        });
+        const view = (res as { data: PersonalEditsView }).data;
+        expect(view.bosses.map((b) => b.key)).toEqual(['1-16', '2-16']);
+        expect(view.bosses[0].overrides.map((x) => x.reminderId)).toEqual([
+          'cd:a',
+        ]);
+      });
+
       test('clear pastes tombstones the paste-only bucket', async () => {
         const sync = await setup();
         await sync.syncNow(false);
