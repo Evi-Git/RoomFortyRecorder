@@ -26,3 +26,4 @@ Run a read-only adversarial review (Tier 2: the other side; Tier 1: a fresh same
    `gh api $R/pulls/$ARGUMENTS/reviews -f event=COMMENT -F body=@review.md`
    Start body with `**Review (<Agent/Model>)** · head <short sha>` and a verdict line (`**Verdict: Changes requested (n Blockers)**`, `**Verdict: Approve with small fixes**`, or `**Verdict: Approve**`).
 5. Move the turn label: *Changes requested* or *Approve with small fixes* → the PR's author (`turn:claude` / `turn:antigravity`); *Approve* → `turn:evi` (merge/publish). Replace, don't stack: `gh api -X DELETE $R/issues/$ARGUMENTS/labels/<old>` then `gh api $R/issues/$ARGUMENTS/labels -f 'labels[]=<new>'`.
+6. **Merged `needs-cross-review` PR:** no turn label (it's merged). After posting, remove `needs-cross-review` (`gh api -X DELETE $R/issues/$ARGUMENTS/labels/needs-cross-review`); any findings go to a follow-up PR by the author, listed in `WAVE.md` › In Flight.

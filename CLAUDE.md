@@ -11,11 +11,11 @@ Agents: **Evi** (maintainer: decides, publishes, checks in game), **Claude**, **
 - **Size:** soft cap ≈1,000 net code lines per PR (lockfiles, generated files, fixtures excluded). Split bigger slices vertically (data + tests → UI + wiring) or rough → polish; a split's first PR lands shared payload/comms shapes with contract tests on both sides.
 - **Branches:** each change group gets its own branch from `origin/main` and PR (fill out `.github/pull_request_template.md`). A branch belongs to its opener until merged. Never force-push; merge `origin/main` when behind.
 - **Review tiers (label `tier:0|1|2`):**
-  - **0** release, docs, notes, agent config → CI only.
+  - **0** release, docs, notes → CI only. Shared agent rules (`CLAUDE.md`, `AGENTS.md`, `.claude/`, PR template) are not docs: Tier 2.
   - **1** re-check after *Approve with small fixes*, small follow-ups → a **fresh** same-side reviewer (Claude: the `reviewer` agent).
   - **2** features, server, sync, data, storage, permissions, addon comms, **addon runtime/combat paths at any size**, first review over ~150 lines → **the other side** reviews `gh pr diff` against `CLAUDE.md` + matching `.claude/rules/*.md` before squash-merge. UI-heavy app PRs attach `tools/harness/shots.mjs` screenshots; addon UI goes to Evi's batched in-game check.
   - After *Changes requested*, the original reviewer does a **blocker-only delta re-check** of the fix commits.
-  - **No stall:** other side out >24 h → merge after a same-side review, label `needs-cross-review`, list it in `WAVE.md` until cleared.
+  - **No stall:** other side out >24 h → merge after a same-side review, label `needs-cross-review`, list it in `WAVE.md` until the other side's review is posted and the label removed (findings → a follow-up PR).
 - **Turns are labels:** `turn:claude` · `turn:antigravity` · `turn:evi`. Whoever finishes a step moves the label to the next owner. On "run your lane", find your PRs by label, do your `WAVE.md` lane's **Now** item, update your lane and add one `## Recent` row (≤5 rows, ≤100 chars; `/sync-wave`).
 - **Messages:** one PR review per pass, `event=COMMENT` always (one shared account; the verdict goes in the body). Findings `C1`… (Claude) / `A1`… (Antigravity; older reviews used `N1`); replies answer each number **Fixed** (`sha`) or **Not changed** (`file:line`). **REST only** (`gh api`, `gh pr diff`): Claude cloud sessions cannot reach GraphQL (`gh pr view/list/checks/review/comment/checkout/create`). No chat/session links in GitHub.
 - **Commit trailer:** exactly one, naming the family: `Co-Authored-By: Claude` or `Co-Authored-By: Antigravity`.
@@ -48,6 +48,7 @@ Run targeted tests while iterating and the full suite once before pushing:
 - App tests (Linux-safe; other suites require Windows native modules): `npx jest src/__tests__/parsing src/__tests__/renderer src/__tests__/main src/__tests__/cloud`
 - Types (0 errors; never `-p .` — `tsconfig.ci.json` resolves package `exports` and Windows native typings `noobs`/`uiohook-napi`): `node node_modules/typescript/bin/tsc --noEmit -p tsconfig.ci.json`
 - Lint (0 errors, 0 warnings; `npx eslint --fix <files>`; disable comments need `-- why` on the same line): `npx eslint src --ext .ts,.tsx --max-warnings 0`
+- Addon (if `assets/addon/` or `tools/addon/` changed; needs `lua5.1`): `node tools/addon/build-manifest.mjs --check`, `node --experimental-strip-types tools/addon/build-fixture.mjs --check`, `for f in assets/addon/*/*.lua; do luac5.1 -p "$f"; done`, `lua5.1 tools/addon/test_lua.lua`
 - Never run Prettier on `guild-cloud-server/*.mjs`.
 - CI: `.github/workflows/tests.yml` (Linux) and `node.js.yml` (Windows) must both pass before merge.
 

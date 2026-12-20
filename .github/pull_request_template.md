@@ -6,7 +6,7 @@
 
 - **Contract:** <!-- decisions/specs/<slice>.md (Tier 2 features) | bugfix / Q# | review fixes #<n> A#/C# | chore -->
 - **Deviations:** <!-- none | D1: moved X because Y (one line each; only a silent deviation blocks) -->
-- **Tier:** <!-- 0 (release, docs, notes, agent config: CI only) | 1 (small follow-up: fresh same-side reviewer) | 2 (other side reviews) -->
+- **Tier:** <!-- 0 (release, docs, notes: CI only; shared agent rules are Tier 2) | 1 (small follow-up: fresh same-side reviewer) | 2 (other side reviews) -->
 - **Size:** <!-- net code lines, excluding lockfiles, generated files and fixtures (soft cap ≈1,000) -->
 
 ## Handoff
@@ -28,6 +28,6 @@
 - [ ] `npx eslint src --ext .ts,.tsx --max-warnings 0`
 - [ ] `npx jest src/__tests__/parsing src/__tests__/renderer src/__tests__/main src/__tests__/cloud`
 - [ ] `cd guild-cloud-server && node --test`
-- [ ] Addon: `lua5.1 tools/addon/test_lua.lua` and `node tools/addon/build-manifest.mjs --check` — *if `assets/addon/` changed*
+- [ ] Addon: the four addon checks in `CLAUDE.md` › Checks (manifest, fixture, `luac5.1 -p`, `test_lua.lua`) — *if `assets/addon/` or `tools/addon/` changed*
 - [ ] UI-heavy app change: `tools/harness/shots.mjs` screenshots attached — *if applicable*
 - [ ] Addon UI change: added to Evi's batched in-game check in `WAVE.md` — *if applicable*

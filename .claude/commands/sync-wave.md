@@ -15,14 +15,15 @@ Limits: ≤60 lines, ≤3 KB, ≤160 chars per line; `## Recent` ≤5 rows of �
 
 1. Locate the notes repo (`NOTES=../RoomForty-Notes` or `../roomforty-notes`) and run `git -C "$NOTES" pull --rebase`.
 2. Gather current `RoomFortyRecorder` state (REST only — `gh pr list` uses GraphQL):
-   - Version in `release/app/package.json` and `SERVER_CHANGED_IN` in `src/renderer/serverVersion.ts`
+   - `main` short SHA (`git fetch origin main && git rev-parse --short origin/main`), Toolkit version in `release/app/package.json`, addon version (`"version"` in `assets/addon/manifest.json`; matches `## Version` in `assets/addon/RoomForty/RoomForty.toc`) and `SERVER_CHANGED_IN` in `src/renderer/serverVersion.ts`, all read from `origin/main`
    - Releases: `gh api 'repos/Evi-Git/RoomFortyRecorder/releases?per_page=10' --jq '.[] | "\(.tag_name) draft=\(.draft) published=\(.published_at)"'` (Toolkit `v*` and addon `addon-v*`)
    - Open PRs with labels: `gh api 'repos/Evi-Git/RoomFortyRecorder/pulls?state=open&per_page=50' --jq '.[] | "#\(.number) \(.title) (\(.head.ref)) [\([.labels[].name] | join(","))]"'`
    - Merged PRs since the last release: `gh api 'repos/Evi-Git/RoomFortyRecorder/pulls?state=closed&sort=updated&direction=desc&per_page=20' --jq '.[] | select(.merged_at) | "#\(.number) \(.title)"'`, and whether any touched `guild-cloud-server/server-files.txt`.
+   - Still owed a cross-review (open or merged, any age): `gh api 'repos/Evi-Git/RoomFortyRecorder/issues?labels=needs-cross-review&state=all&per_page=50' --jq '.[] | select(.pull_request) | "#\(.number) \(.title) \(.state)"'`
 3. Update `"$NOTES/WAVE.md"` in the layout above:
    - Header line 2 from step 2. Leave the Fuel line to the agents and Evi unless one told you its state.
    - `## In Flight`: one line per open PR or rollout: `#<n> <short title> · <turn owner>: <next step> → <where it ships>`. The owner must match the PR's `turn:` label; if they disagree, say so instead of guessing.
-   - Move merged-and-released items out; keep merged-but-unreleased ones until the release ships.
+   - Move merged-and-released items out; keep merged-but-unreleased ones until the release ships. **Exception:** every PR labelled `needs-cross-review` stays listed (`#<n> needs cross-review · <other side>`), released or not, until that label is removed.
    - Add one `## Recent` row (`MM-DD · <agent> · <what happened>`), drop the oldest beyond 5. Rotate anything else stale into `"$NOTES/archive/WAVE-YYYY-MM.md"`.
    - Keep Gemini items in sync with `"$NOTES/gemini-queue.md"` (ready-to-paste prompts; remove entries whose output has landed in `decisions/`).
 4. Show the diff, then commit and push `"$NOTES"` `main`. Never copy private notes or raider data into `RoomFortyRecorder`.
