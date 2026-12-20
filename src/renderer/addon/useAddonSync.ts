@@ -105,6 +105,11 @@ export const useAddonSync = () => {
     [],
   );
 
+  const checkAddonUpdate = useCallback(
+    () => invokeAddonSync({ action: 'checkAddonUpdate' }),
+    [],
+  );
+
   const openAddonsDir = useCallback(
     () => invokeAddonSync<{ opened: boolean }>({ action: 'openAddonsDir' }),
     [],
@@ -119,6 +124,7 @@ export const useAddonSync = () => {
     setAutoSync,
     setWowRetailPath,
     openAddonsDir,
+    checkAddonUpdate,
   };
 };
 

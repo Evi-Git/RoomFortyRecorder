@@ -5,8 +5,9 @@
  * and read-only `<WoW>/_retail_/WTF/Account/<acct>/SavedVariables/RoomForty.lua`.
  */
 import axios from 'axios';
-import { shell } from 'electron';
+import { app, shell } from 'electron';
 import fs from 'fs';
+import path from 'path';
 import ConfigService from 'config/ConfigService';
 import CloudClient from 'storage/CloudClient';
 import {
@@ -38,6 +39,15 @@ import {
   type SavedVariablesLocation,
 } from './addon/wowPath';
 import { shouldResyncForLiveEvent } from './addon/resyncFilter';
+import {
+  MAX_BUNDLE_BYTES,
+  checkAddonRelease,
+  chooseAddonSource,
+  readDownloadedAddon,
+  toolkitCanRun,
+  type AddonSource,
+  type HttpGet,
+} from './addon/addonUpdater';
 import LiveEvents from './LiveEvents';
 import { send } from './main';
 import { getAssetPath } from './util';
@@ -46,6 +56,59 @@ const SSE_DEBOUNCE_MS = 2_500;
 const SV_DEBOUNCE_MS = 1_500;
 const SAFETY_POLL_MS = 30 * 60 * 1000;
 const MAX_INGESTED_IDS = 5_000;
+/** Addon-only releases: first check shortly after start, then every 30 minutes. */
+const ADDON_CHECK_FIRST_MS = 20_000;
+const ADDON_CHECK_EVERY_MS = 30 * 60 * 1000;
+
+const appVersionOrNull = (): string | null => {
+  try {
+    return app?.getVersion?.() ?? null;
+  } catch {
+    return null;
+  }
+};
+
+const githubGet: HttpGet = async (url, opts) => {
+  const res = await axios.get(url, {
+    responseType: opts.binary ? 'arraybuffer' : 'json',
+    timeout: 20_000,
+    maxContentLength: MAX_BUNDLE_BYTES,
+    maxRedirects: 5,
+    validateStatus: () => true,
+    headers: {
+      'User-Agent': `RoomFortyToolkit/${appVersionOrNull() ?? 'dev'}`,
+      Accept: opts.binary
+        ? 'application/octet-stream'
+        : 'application/vnd.github+json',
+      ...(opts.etag ? { 'If-None-Match': opts.etag } : {}),
+    },
+  });
+  const etag = res.headers?.etag;
+  return {
+    status: res.status,
+    data: opts.binary ? Buffer.from(res.data as ArrayBuffer) : res.data,
+    etag: typeof etag === 'string' ? etag : null,
+  };
+};
+
+export type AddonUpdateDeps = {
+  cacheDir: () => string | null;
+  appVersion: () => string | null;
+  get: HttpGet;
+};
+
+const defaultAddonUpdateDeps: AddonUpdateDeps = {
+  cacheDir: () => {
+    try {
+      const dir = app?.getPath?.('userData');
+      return dir ? path.join(dir, 'addon-updates') : null;
+    } catch {
+      return null;
+    }
+  },
+  appVersion: appVersionOrNull,
+  get: githubGet,
+};
 
 export { shouldResyncForLiveEvent };
 
@@ -183,6 +246,29 @@ export default class WowAddonSync {
 
   private status: AddonSyncStatus;
 
+  /** Downloaded addon, used only while it is newer than the built-in one. */
+  private downloadedAddon: AddonSource | null = null;
+
+  /** Resolves once a downloaded addon (if any) has been checked on disk. */
+  private downloadedReady: Promise<void> = Promise.resolve();
+
+  private addonUpdateDeps: AddonUpdateDeps = defaultAddonUpdateDeps;
+
+  private addonCheckTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private addonCheckInterval: ReturnType<typeof setInterval> | null = null;
+
+  private addonCheckInFlight: Promise<AddonSyncStatus> | null = null;
+
+  private addonReleasesEtag: string | null = null;
+
+  private addonNeedsToolkit = new Map<string, string>();
+
+  /** Tests: swap the cache folder, app version and HTTP. */
+  public setAddonUpdateDepsForTests(deps: Partial<AddonUpdateDeps>): void {
+    this.addonUpdateDeps = { ...this.addonUpdateDeps, ...deps };
+  }
+
   private constructor() {
     this.status = this.buildInitialStatus();
   }
@@ -242,11 +328,143 @@ export default class WowAddonSync {
       lastAwardImportAt: null,
       importedAwardsCount: 0,
       error: null,
+      addonUpdate: {
+        source: 'app',
+        downloadedVersion: null,
+        checking: false,
+        lastCheckedAt: null,
+        error: null,
+        needsToolkit: null,
+      },
+      addonNotice: null,
     };
   }
 
+  /** Folder the addon installs from: a newer download, else the one in the app. */
   private bundledRoot(): string {
-    return getAssetPath('addon');
+    return this.downloadedAddon?.root ?? getAssetPath('addon');
+  }
+
+  /**
+   * Use `candidate` (a verified download) only while it is newer than the
+   * addon built into this app and this app can run it.
+   */
+  private async adoptDownloadedAddon(
+    candidate: AddonSource | null,
+  ): Promise<void> {
+    const builtInRoot = getAssetPath('addon');
+    const builtInManifest = await readBundledManifest(builtInRoot).catch(
+      () => null,
+    );
+    const builtIn = builtInManifest
+      ? { root: builtInRoot, manifest: builtInManifest }
+      : null;
+    const appVersion = this.addonUpdateDeps.appVersion();
+    const usable =
+      candidate &&
+      (!appVersion || toolkitCanRun(candidate.manifest, appVersion))
+        ? candidate
+        : null;
+    const chosen = chooseAddonSource(builtIn, usable);
+    this.downloadedAddon = chosen && chosen === usable ? usable : null;
+    this.updateStatus({
+      addonUpdate: {
+        ...this.status.addonUpdate,
+        source: this.downloadedAddon ? 'download' : 'app',
+        downloadedVersion: this.downloadedAddon?.manifest.version ?? null,
+      },
+    });
+  }
+
+  private async loadDownloadedAddon(): Promise<void> {
+    const cacheDir = this.addonUpdateDeps.cacheDir();
+    if (!cacheDir) return;
+    const cached = await readDownloadedAddon(cacheDir);
+    await this.adoptDownloadedAddon(cached);
+  }
+
+  /** Remember an install that changed the addon version, for the /reload notice. */
+  private noteAddonInstall(res: InstallResult): void {
+    if (
+      !res.installedVersion ||
+      res.updatedFiles + res.removedFiles === 0 ||
+      res.previousVersion === res.installedVersion
+    ) {
+      return;
+    }
+    this.updateStatus({
+      addonNotice: {
+        from: res.previousVersion,
+        to: res.installedVersion,
+        needsGameRestart: res.needsGameRestart,
+        at: Date.now(),
+      },
+    });
+  }
+
+  /**
+   * Look for a newer addon-only release on GitHub, download and verify it, and
+   * install it when the addons are installed and auto-sync is on.
+   */
+  public checkAddonUpdate(): Promise<AddonSyncStatus> {
+    if (this.addonCheckInFlight) return this.addonCheckInFlight;
+    const run = async (): Promise<AddonSyncStatus> => {
+      await this.downloadedReady;
+      const cacheDir = this.addonUpdateDeps.cacheDir();
+      const appVersion = this.addonUpdateDeps.appVersion();
+      if (!cacheDir || !appVersion) return this.getStatus();
+      this.updateStatus({
+        addonUpdate: { ...this.status.addonUpdate, checking: true },
+      });
+      let error: string | null = null;
+      let needsToolkit = this.status.addonUpdate.needsToolkit;
+      try {
+        const have = await readBundledManifest(this.bundledRoot()).catch(
+          () => null,
+        );
+        const res = await checkAddonRelease({
+          get: this.addonUpdateDeps.get,
+          cacheDir,
+          appVersion,
+          haveVersion: have?.version ?? null,
+          etag: this.addonReleasesEtag,
+          needsToolkit: this.addonNeedsToolkit,
+        });
+        if (res.etag !== undefined) this.addonReleasesEtag = res.etag ?? null;
+        if (res.kind === 'needsToolkit') {
+          needsToolkit = { version: res.version, minToolkit: res.minToolkit };
+        } else if (res.kind !== 'notModified') {
+          needsToolkit = null;
+        }
+        if (res.kind === 'downloaded') {
+          await this.adoptDownloadedAddon(res.source);
+          console.info(
+            `[WowAddonSync] Downloaded addon v${res.source.manifest.version}`,
+          );
+          // Same rule as sync (C5): never reinstall what the raider removed.
+          // That guard runs inside the addon queue, so an Uninstall clicked
+          // while this was downloading still wins (`#289 N2`).
+          await this.installAddons(false, { automatic: true });
+        }
+      } catch (err) {
+        error = describeError(err);
+        console.warn('[WowAddonSync] Addon update check failed:', error);
+      }
+      return this.updateStatus({
+        addonUpdate: {
+          ...this.status.addonUpdate,
+          checking: false,
+          lastCheckedAt: Date.now(),
+          error,
+          needsToolkit,
+        },
+      });
+    };
+    const p = run().finally(() => {
+      this.addonCheckInFlight = null;
+    });
+    this.addonCheckInFlight = p;
+    return p;
   }
 
   private updateStatus(patch: Partial<AddonSyncStatus>): AddonSyncStatus {
@@ -265,9 +483,30 @@ export default class WowAddonSync {
     this.started = true;
 
     const client = CloudClient.getInstance();
-    this.refreshEnvironment().catch((err) => {
-      console.warn('[WowAddonSync] Initial inspect failed:', String(err));
+    // A downloaded addon must be known before the first install, or the
+    // built-in one would be installed over it and then swapped back.
+    this.downloadedReady = this.loadDownloadedAddon().catch((err) => {
+      console.warn(
+        '[WowAddonSync] Downloaded addon check failed:',
+        String(err),
+      );
     });
+    this.downloadedReady
+      .then(() => this.refreshEnvironment())
+      .catch((err) => {
+        console.warn('[WowAddonSync] Initial inspect failed:', String(err));
+      });
+
+    if (this.addonUpdateDeps.cacheDir()) {
+      this.addonCheckTimer = setTimeout(() => {
+        this.checkAddonUpdate().catch(() => {});
+      }, ADDON_CHECK_FIRST_MS);
+      this.addonCheckTimer.unref?.();
+      this.addonCheckInterval = setInterval(() => {
+        this.checkAddonUpdate().catch(() => {});
+      }, ADDON_CHECK_EVERY_MS);
+      this.addonCheckInterval.unref?.();
+    }
 
     client.onSignInChange((next) => {
       if (next.state === 'connected') {
@@ -347,6 +586,14 @@ export default class WowAddonSync {
       clearInterval(this.safetyTimer);
       this.safetyTimer = null;
     }
+    if (this.addonCheckTimer) {
+      clearTimeout(this.addonCheckTimer);
+      this.addonCheckTimer = null;
+    }
+    if (this.addonCheckInterval) {
+      clearInterval(this.addonCheckInterval);
+      this.addonCheckInterval = null;
+    }
     this.closeWatchers();
     this.watchersArmed = false;
     this.watchedRetailDir = null;
@@ -382,6 +629,9 @@ export default class WowAddonSync {
 
   /** Re-resolve WoW paths (e.g. after `retailLogPath` or override changes). */
   public async refreshEnvironment(): Promise<AddonSyncStatus> {
+    // Until the downloaded addon is checked, `bundledRoot()` would report the
+    // built-in one (`#289 N5`). `loadDownloadedAddon` never calls back here.
+    await this.downloadedReady;
     const autoSync = Boolean(this.cfg.get<boolean>('addonAutoSync'));
     const override = String(this.cfg.get<string>('wowRetailPath') ?? '');
     const retailLogPath = String(this.cfg.get<string>('retailLogPath') ?? '');
@@ -562,6 +812,7 @@ export default class WowAddonSync {
     force: boolean,
     opts: { automatic?: boolean; installResult?: InstallResult } = {},
   ): Promise<AddonSyncStatus> {
+    await this.downloadedReady;
     await this.refreshEnvironment();
 
     if (opts.automatic && !this.status.autoSync) {
@@ -594,9 +845,11 @@ export default class WowAddonSync {
     this.updateStatus({ state: 'syncing', error: null });
 
     try {
-      const installRes =
-        opts.installResult ??
-        (await installBundledAddons(this.bundledRoot(), addonsDir));
+      let installRes = opts.installResult;
+      if (!installRes) {
+        installRes = await installBundledAddons(this.bundledRoot(), addonsDir);
+        this.noteAddonInstall(installRes);
+      }
 
       // Do not create an orphan RoomForty_Data addon before the bundled RoomForty
       // addon exists (or is already installed).
@@ -768,13 +1021,18 @@ export default class WowAddonSync {
    * (`assets/addon/` -> `<WoW>/_retail_/Interface/AddOns/`). Works even when
    * signed out or before the guild server enables `/addon/bundle`.
    */
-  public installAddons(repair = false): Promise<AddonSyncStatus> {
+  public installAddons(
+    repair = false,
+    opts: { automatic?: boolean } = {},
+  ): Promise<AddonSyncStatus> {
     const run = async (): Promise<AddonSyncStatus> => {
       while (this.inFlight) {
         await this.inFlight.catch(() => {});
       }
+      await this.downloadedReady;
       const env = await this.refreshEnvironment();
       if (!env.wowRetailPath || !env.addonsDir) {
+        if (opts.automatic) return env;
         throw new Error('WoW _retail_ folder is not configured');
       }
 
@@ -783,6 +1041,11 @@ export default class WowAddonSync {
         env.addons.some(
           (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
         );
+      // An automatic install (a downloaded update) only updates addons that
+      // are installed with auto-sync on, and never turns auto-sync back on.
+      if (opts.automatic && (!env.autoSync || !hadBundledInstalled)) {
+        return env;
+      }
 
       const res = await installBundledAddons(
         this.bundledRoot(),
@@ -794,6 +1057,7 @@ export default class WowAddonSync {
           'No bundled Room Forty addons are available in this build',
         );
       }
+      this.noteAddonInstall(res);
 
       // C4: Re-installing from a cleanly uninstalled/disabled state opts the
       // raider back into auto-sync so RoomForty_Data doesn't stay missing.
@@ -1072,6 +1336,10 @@ export default class WowAddonSync {
         } catch (error) {
           return { ok: false, error: describeError(error) };
         }
+      }
+
+      case 'checkAddonUpdate': {
+        return { ok: true, data: await this.checkAddonUpdate() };
       }
 
       default:

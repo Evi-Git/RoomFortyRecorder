@@ -2,7 +2,8 @@
 ## Title: Room Forty
 ## Notes: Room Forty raid suite core: comms, encounter bus, themes, HUD mover, settings & ready check audit.
 ## Author: Room Forty
-## Version: 0.2.0
+## Version: 0.2.1
+## X-RoomForty-MinToolkit: 1.9.192
 ## SavedVariables: RoomFortyDB
 ## OptionalDeps: RoomForty_Data, BigWigs, DBM-Core, LibSharedMedia-3.0
 

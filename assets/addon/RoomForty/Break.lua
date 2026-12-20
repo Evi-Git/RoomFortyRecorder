@@ -57,9 +57,9 @@ local function ensureBar()
   bar.fill:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -1, 1)
   bar.fill:SetMinMaxValues(0, 1)
 
-  bar.label = bar.fill:CreateFontString(nil, "OVERLAY")
+  bar.label = bar.fill:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   bar.label:SetPoint("LEFT", bar.fill, "LEFT", 8, 0)
-  bar.timer = bar.fill:CreateFontString(nil, "OVERLAY")
+  bar.timer = bar.fill:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   bar.timer:SetPoint("RIGHT", bar.fill, "RIGHT", -6, 0)
 
   if RF.Mover then

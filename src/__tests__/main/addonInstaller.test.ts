@@ -9,6 +9,7 @@ import {
   readInstalledManifest,
   removeProbeAddon,
   sha256Hex,
+  tocLoadSignature,
   uninstallManagedAddons,
   writeDataAddon,
   writeDataStub,
@@ -190,6 +191,8 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(res).toEqual({
       bundledVersion: null,
       installedVersion: null,
+      previousVersion: null,
+      needsGameRestart: false,
       interfaceVersion: null,
       updatedFiles: 0,
       removedFiles: 0,
@@ -233,6 +236,9 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(r1).toEqual({
       bundledVersion: '1.0.0',
       installedVersion: '1.0.0',
+      // A first install is new to WoW: it needs a restart, not a /reload.
+      previousVersion: null,
+      needsGameRestart: true,
       interfaceVersion: '120107',
       updatedFiles: 2,
       removedFiles: 0,
@@ -244,6 +250,41 @@ describe('addonInstaller & SavedVariables locator', () => {
     const r2 = await installBundledAddons(bundled, addons);
     expect(r2.updatedFiles).toBe(0);
     expect(r2.removedFiles).toBe(0);
+    expect(r2.needsGameRestart).toBe(false);
+
+    // Same file list, one file edited: /reload is enough.
+    const coreV11 = '-- RoomForty Core v1.0.1\n';
+    await fs.promises.writeFile(
+      path.join(bundled, 'RoomForty', 'Core.lua'),
+      coreV11,
+    );
+    await fs.promises.writeFile(
+      path.join(bundled, 'manifest.json'),
+      JSON.stringify({
+        ...manifestV1,
+        version: '1.0.1',
+        files: {
+          ...manifestV1.files,
+          'RoomForty/Core.lua': sha256Hex(coreV11),
+        },
+      }),
+    );
+    const rEdit = await installBundledAddons(bundled, addons);
+    expect(rEdit).toMatchObject({
+      previousVersion: '1.0.0',
+      installedVersion: '1.0.1',
+      updatedFiles: 1,
+      needsGameRestart: false,
+    });
+    await fs.promises.writeFile(
+      path.join(bundled, 'RoomForty', 'Core.lua'),
+      coreContent,
+    );
+    await fs.promises.writeFile(
+      path.join(bundled, 'manifest.json'),
+      JSON.stringify(manifestV1),
+    );
+    await installBundledAddons(bundled, addons);
 
     // Upgrade v1 -> v2: Core.lua unchanged, Old.lua removed, New.lua added, interfaceVersion bumped.
     const newContent = '-- New module v2\n';
@@ -268,6 +309,9 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(r3).toEqual({
       bundledVersion: '1.1.0',
       installedVersion: '1.1.0',
+      // A file was added and one removed: WoW needs a restart.
+      previousVersion: '1.0.0',
+      needsGameRestart: true,
       interfaceVersion: '120200, 120107',
       updatedFiles: 1,
       removedFiles: 1,
@@ -286,6 +330,109 @@ describe('addonInstaller & SavedVariables locator', () => {
     await fs.promises.unlink(path.join(addons, 'RoomForty', 'New.lua'));
     await expect(installBundledAddons(bundled, addons)).rejects.toThrow(
       /checksum mismatch/i,
+    );
+  });
+
+  test('a .toc version bump needs only /reload; a load-list, Interface or SavedVariables change needs a restart (#289 N1)', async () => {
+    const bundled = path.join(tmpRoot, 'bundled');
+    const addons = path.join(tmpRoot, 'AddOns');
+    await fs.promises.mkdir(path.join(bundled, 'RoomForty'), {
+      recursive: true,
+    });
+    const toc = (version: string, extra = '', iface = '120107') =>
+      [
+        `## Interface: ${iface}`,
+        '## Title: Room Forty',
+        `## Notes: Core v${version}`,
+        `## Version: ${version}`,
+        `## X-RoomForty-MinToolkit: 1.9.${version === '1.0.0' ? 192 : 194}`,
+        '## SavedVariables: RoomFortyDB',
+        '# a comment',
+        '',
+        'Init.lua',
+        extra,
+      ]
+        .filter((l) => l !== '')
+        .join('\r\n');
+    let release = 0;
+    const ship = async (version: string, tocText: string, lua: string) => {
+      await fs.promises.writeFile(
+        path.join(bundled, 'RoomForty', 'RoomForty.toc'),
+        tocText,
+      );
+      await fs.promises.writeFile(
+        path.join(bundled, 'RoomForty', 'Init.lua'),
+        lua,
+      );
+      const manifest: AddonManifest = {
+        version,
+        interfaceVersion: '120107',
+        files: {
+          'RoomForty/RoomForty.toc': sha256Hex(tocText),
+          'RoomForty/Init.lua': sha256Hex(lua),
+        },
+      };
+      await fs.promises.writeFile(
+        path.join(bundled, 'manifest.json'),
+        JSON.stringify(manifest),
+      );
+      release += 1;
+      return installBundledAddons(bundled, addons);
+    };
+
+    expect(
+      (await ship('1.0.0', toc('1.0.0'), '-- v1\n')).needsGameRestart,
+    ).toBe(true);
+
+    // A typical addon release: Lua fix + Version/Notes/MinToolkit bump.
+    const bump = await ship('1.0.1', toc('1.0.1'), '-- v1.0.1\n');
+    expect(bump).toMatchObject({
+      previousVersion: '1.0.0',
+      updatedFiles: 2,
+      needsGameRestart: false,
+    });
+
+    // Repair (force) rewrites every file but changes nothing WoW loads.
+    const repair = await installBundledAddons(bundled, addons, { force: true });
+    expect(repair).toMatchObject({ updatedFiles: 2, needsGameRestart: false });
+
+    // The .toc loads a different file list: restart.
+    expect(
+      (await ship('1.0.2', toc('1.0.2', 'Extra.lua'), '-- v1.0.2\n'))
+        .needsGameRestart,
+    ).toBe(true);
+    // Interface change: restart.
+    expect(
+      (await ship('1.0.3', toc('1.0.3', 'Extra.lua', '120200'), '-- v1.0.3\n'))
+        .needsGameRestart,
+    ).toBe(true);
+    // SavedVariables change: restart.
+    expect(
+      (
+        await ship(
+          '1.0.4',
+          toc('1.0.4', 'Extra.lua', '120200').replace(
+            'RoomFortyDB',
+            'RoomFortyDB, RoomFortyCharDB',
+          ),
+          '-- v1.0.4\n',
+        )
+      ).needsGameRestart,
+    ).toBe(true);
+    expect(release).toBe(5);
+  });
+
+  test('tocLoadSignature ignores display metadata, comments, blank lines, CRLF and BOM', () => {
+    const a =
+      '\uFEFF## Interface: 120107\r\n## Version: 0.2.0\r\n## Title-deDE: Raum\r\n## IconTexture: x\r\n# note\r\n\r\n## OptionalDeps: BigWigs\r\nInit.lua\r\n';
+    const b =
+      '## Interface: 120107\n## Version: 0.3.0\n## Notes: new\n## X-RoomForty-MinToolkit: 1.9.194\n## OptionalDeps: BigWigs\nInit.lua\n';
+    expect(tocLoadSignature(a)).toBe(tocLoadSignature(b));
+    expect(tocLoadSignature(a)).toBe(
+      '## Interface: 120107\n## OptionalDeps: BigWigs\nInit.lua',
+    );
+    expect(tocLoadSignature(b)).not.toBe(
+      tocLoadSignature(b.replace('BigWigs', 'BigWigs, DBM-Core')),
     );
   });
 

@@ -23,11 +23,15 @@ const parseCoreTocMeta = () => {
   const raw = fs.readFileSync(CORE_TOC, 'utf8');
   const verMatch = raw.match(/^##\s*Version:\s*(.+)$/m);
   const ifaceMatch = raw.match(/^##\s*Interface:\s*(\d+)/m);
+  // Oldest Toolkit that can run this addon (it reads Data.lua the Toolkit writes).
+  // Toolkits older than this skip a downloaded addon release.
+  const minToolkitMatch = raw.match(/^##\s*X-RoomForty-MinToolkit:\s*(\S+)/m);
   if (!verMatch) throw new Error('RoomForty.toc is missing ## Version');
   if (!ifaceMatch) throw new Error('RoomForty.toc is missing ## Interface');
   return {
     version: verMatch[1].trim(),
     interfaceVersion: ifaceMatch[1].trim(),
+    minToolkit: minToolkitMatch ? minToolkitMatch[1].trim() : undefined,
   };
 };
 
@@ -49,13 +53,13 @@ const walkFiles = (dir, base = dir, out = []) => {
 };
 
 const buildManifest = () => {
-  const { version, interfaceVersion } = parseCoreTocMeta();
+  const { version, interfaceVersion, minToolkit } = parseCoreTocMeta();
   const relFiles = walkFiles(ADDON_ROOT);
   const files = {};
   for (const rel of relFiles) {
     files[rel] = sha256Hex(fs.readFileSync(path.join(ADDON_ROOT, rel)));
   }
-  return { version, interfaceVersion, files };
+  return minToolkit ? { version, interfaceVersion, minToolkit, files } : { version, interfaceVersion, files };
 };
 
 const checkOnly = process.argv.includes('--check');

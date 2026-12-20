@@ -1171,6 +1171,17 @@ export const scenes = [
     },
   },
   {
+    name: 'settings-addon-updates',
+    shows: 'Settings > Game: WoW Addon Manager "Addon updates" row (downloaded addon, Check now)',
+    steps: async (t) => {
+      await t.nav('General');
+      await t.page.getByRole('tab', { name: 'Game', exact: true }).click();
+      await t.settle();
+      await t.page.getByText('Addon updates', { exact: true }).first().scrollIntoViewIfNeeded();
+      await t.settle(400);
+    },
+  },
+  {
     name: 'scene-editor',
     shows: 'Scene editor page (recorder preview is native: blank here)',
     steps: async (t) => {

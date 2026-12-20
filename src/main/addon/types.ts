@@ -83,6 +83,33 @@ export type AddonSyncStatus = {
   importedAwardsCount: number;
   /** Plain error message when `state === 'error'`, else null. */
   error: string | null;
+  /** Addon-only updates from `addon-v*` GitHub releases (see `addonUpdater.ts`). */
+  addonUpdate: AddonUpdateStatus;
+  /** Set when an install changed the addon version, so the app can say to /reload. */
+  addonNotice: AddonUpdateNotice | null;
+};
+
+export type AddonUpdateStatus = {
+  /** Where the addon being installed comes from: built into the app, or downloaded. */
+  source: 'app' | 'download';
+  /** Version of the downloaded addon in use, when `source === 'download'`. */
+  downloadedVersion: string | null;
+  checking: boolean;
+  /** Epoch ms of the last finished check. */
+  lastCheckedAt: number | null;
+  /** Plain reason the last check failed, else null. */
+  error: string | null;
+  /** Newest addon release needs a newer Toolkit than this one. */
+  needsToolkit: { version: string; minToolkit: string } | null;
+};
+
+export type AddonUpdateNotice = {
+  from: string | null;
+  to: string;
+  /** Files were added or removed, or a `.toc` changed: `/reload` isn't enough. */
+  needsGameRestart: boolean;
+  /** Epoch ms; a new value means a new notice. */
+  at: number;
 };
 
 /**
@@ -112,6 +139,8 @@ export type AddonBundle = {
 export type AddonManifest = {
   version: string;
   interfaceVersion?: string;
+  /** Oldest Toolkit version that can run this addon (`## X-RoomForty-MinToolkit`). */
+  minToolkit?: string;
   files: Record<string, string>;
 };
 
@@ -151,7 +180,8 @@ export type AddonSyncRequest =
       autoSync?: boolean;
       wowRetailPath?: string;
     }
-  | { action: 'openAddonsDir' };
+  | { action: 'openAddonsDir' }
+  | { action: 'checkAddonUpdate' };
 
 export type AddonSyncResponse<T = AddonSyncStatus> =
   | { ok: true; data: T }

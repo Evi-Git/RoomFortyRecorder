@@ -102,7 +102,7 @@ local function ensureContextCards(parent)
   local filterBanner = CreateFrame("Frame", nil, parent, "BackdropTemplate")
   filterBanner:SetHeight(34)
   RF.Theme.ApplyBackdrop(filterBanner, "bgAccentBtn", "accentCyan")
-  filterBanner.text = filterBanner:CreateFontString(nil, "OVERLAY")
+  filterBanner.text = filterBanner:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   filterBanner.text:SetPoint("LEFT", 12, 0)
   RF.Theme.StyleFontString(filterBanner.text, 11.5, "textPrimary", "window")
   filterBanner.clearBtn = RF.Widgets.CreateButton(filterBanner, {
@@ -134,10 +134,10 @@ local function ensureContextCards(parent)
   modStripe:SetPoint("BOTTOMLEFT", 1, 1)
   local amb = RF.Theme.GetColor("statusAmber")
   modStripe:SetColorTexture(amb[1], amb[2], amb[3], 0.9)
-  modBanner.title = modBanner:CreateFontString(nil, "OVERLAY")
+  modBanner.title = modBanner:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   modBanner.title:SetPoint("TOPLEFT", 14, -12)
   RF.Theme.StyleFontString(modBanner.title, 12.5, "textPrimary", "window")
-  modBanner.desc = modBanner:CreateFontString(nil, "OVERLAY")
+  modBanner.desc = modBanner:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   modBanner.desc:SetPoint("TOPLEFT", 14, -32)
   modBanner.desc:SetPoint("RIGHT", -14, 0)
   modBanner.desc:SetJustifyH("LEFT")
@@ -149,12 +149,12 @@ local function ensureContextCards(parent)
   local liveCard = CreateFrame("Frame", nil, parent, "BackdropTemplate")
   liveCard:SetHeight(98)
   RF.Theme.ApplyBackdrop(liveCard, "bgCard", "borderHairline")
-  liveCard.title = liveCard:CreateFontString(nil, "OVERLAY")
+  liveCard.title = liveCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   liveCard.title:SetPoint("TOPLEFT", 14, -10)
   RF.Theme.StyleFontString(liveCard.title, 12.5, "textPrimary", "window")
   liveCard.title:SetText("Live Note Actions")
 
-  liveCard.status = liveCard:CreateFontString(nil, "OVERLAY")
+  liveCard.status = liveCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   liveCard.status:SetPoint("TOPLEFT", 14, -30)
   liveCard.status:SetPoint("RIGHT", -14, 0)
   liveCard.status:SetJustifyH("LEFT")
@@ -221,12 +221,12 @@ local function ensureContextCards(parent)
   local profCard = CreateFrame("Frame", nil, parent, "BackdropTemplate")
   profCard:SetHeight(98)
   RF.Theme.ApplyBackdrop(profCard, "bgCard", "borderHairline")
-  profCard.title = profCard:CreateFontString(nil, "OVERLAY")
+  profCard.title = profCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   profCard.title:SetPoint("TOPLEFT", 14, -10)
   RF.Theme.StyleFontString(profCard.title, 12.5, "textPrimary", "window")
   profCard.title:SetText("Profile Management")
 
-  profCard.info = profCard:CreateFontString(nil, "OVERLAY")
+  profCard.info = profCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   profCard.info:SetPoint("TOPLEFT", 14, -29)
   RF.Theme.StyleFontString(profCard.info, 11, "textSecondary", "window")
 
@@ -392,13 +392,13 @@ local function acquireRow(parent, idx)
   ctrlCol:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -14, 6)
   row.ctrlCol = ctrlCol
 
-  row.label = row:CreateFontString(nil, "OVERLAY")
+  row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   row.label:SetPoint("TOPLEFT", row, "TOPLEFT", 14, -10)
   row.label:SetPoint("RIGHT", ctrlCol, "LEFT", -16, 0)
   row.label:SetJustifyH("LEFT")
   row.label:SetWordWrap(false)
 
-  row.desc = row:CreateFontString(nil, "OVERLAY")
+  row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   row.desc:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
   row.desc:SetPoint("RIGHT", ctrlCol, "LEFT", -16, 0)
   row.desc:SetJustifyH("LEFT")
@@ -407,7 +407,7 @@ local function acquireRow(parent, idx)
     row.desc:SetMaxLines(2)
   end
 
-  row.prov = row:CreateFontString(nil, "OVERLAY")
+  row.prov = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   row.prov:SetPoint("TOPLEFT", row.desc, "BOTTOMLEFT", 0, -5)
   row.prov:SetPoint("RIGHT", ctrlCol, "LEFT", -16, 0)
   row.prov:SetJustifyH("LEFT")
@@ -707,10 +707,16 @@ local function renderRows()
         end,
       })
       row.slider:Show()
-    elseif item.kind == "select" or item.kind == "lsm_font" or item.kind == "lsm_statusbar" then
+    elseif item.kind == "select" or item.kind == "lsm_font" or item.kind == "lsm_statusbar" or item.kind == "lsm_sound" then
       local optsList
       if item.kind == "select" then
         optsList = item.options or {}
+      elseif item.kind == "lsm_sound" then
+        local names = RF.Theme.ListSounds()
+        optsList = {}
+        for m = 1, #names do
+          optsList[#optsList + 1] = { names[m], names[m] }
+        end
       else
         local mediaType = (item.kind == "lsm_font") and "font" or "statusbar"
         local rawList = RF.Theme.ListMedia(mediaType)
@@ -726,6 +732,12 @@ local function renderRows()
       row.dropdown:SetEnabledState(not locked)
       row.dropdown:SetOnChange(function(nextVal)
         RF.Profile.SetOverride(item.key, nextVal)
+        if item.kind == "lsm_sound" and RF.Audio then
+          local snd, isKit = RF.Theme.FetchSound(nextVal)
+          if snd then
+            RF.Audio.PlayFile(snd, nil, isKit)
+          end
+        end
         Settings.Refresh()
       end)
       row.dropdown:Show()
@@ -745,7 +757,7 @@ local function renderRows()
 
   if #items == 0 then
     if not ui.frame.emptyLabel then
-      ui.frame.emptyLabel = child:CreateFontString(nil, "OVERLAY")
+      ui.frame.emptyLabel = child:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       ui.frame.emptyLabel:SetPoint("TOPLEFT", 16, -64)
     end
     RF.Theme.StyleFontString(ui.frame.emptyLabel, 12, "textMuted", "window")
@@ -777,9 +789,10 @@ local function acquireNavButton(parent, idx, isSub)
   btn.stripe:SetColorTexture(cy[1], cy[2], cy[3], 1)
   btn.stripe:Hide()
 
-  btn.label = btn:CreateFontString(nil, "OVERLAY")
+  btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   btn.label:SetJustifyH("LEFT")
   btn.label:SetWordWrap(false)
+  RF.Theme.StyleFontString(btn.label, isSub and 11.5 or 12.5, "textSecondary", "window")
 
   btn:SetScript("OnEnter", function(self)
     if not self._isActive then
@@ -1007,7 +1020,7 @@ local function ensureWindow()
   profileDropdown:SetPoint("RIGHT", searchBox, "LEFT", -8, 0)
   f.profileDropdown = profileDropdown
 
-  local profLbl = f.header:CreateFontString(nil, "OVERLAY")
+  local profLbl = f.header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   profLbl:SetPoint("RIGHT", profileDropdown, "LEFT", -6, 0)
   RF.Theme.StyleFontString(profLbl, 10.5, "textMuted", "window")
   profLbl:SetText("Profile:")

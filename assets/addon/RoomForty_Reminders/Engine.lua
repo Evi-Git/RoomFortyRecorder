@@ -34,6 +34,8 @@ local runtime = {
   phaseStartedAt = {},
   firedCues = {},
   firedCountdowns = {},
+  -- Reminders whose "Sound file" warning has played (Warning Style = sound).
+  firedWarnings = {},
   activeVisible = {},
   activeGlows = {},
 }
@@ -350,6 +352,7 @@ function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
   runtime.phaseStartedAt = { [1] = t }
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
+  runtime.firedWarnings = {}
   runtime.activeVisible = {}
 end
 
@@ -373,6 +376,7 @@ function Engine.RecoverSession(encState, now, identityOverride)
   end
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
+  runtime.firedWarnings = {}
   runtime.activeVisible = {}
   for i = 1, #runtime.reminders do
     local rem = runtime.reminders[i]
@@ -413,6 +417,7 @@ function Engine.StartPullCountdown(seconds, now)
   runtime.pullCountdownEndAt = t + sec
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
+  runtime.firedWarnings = {}
 end
 
 function Engine.StopSession()
@@ -532,6 +537,9 @@ function Engine.Evaluate(now)
   local defaultCountdown = tonumber(getSetting("audio.countdownFrom", 5)) or 5
   local glowEnabled = RF.Glow ~= nil and getSetting("reminders.glowUnits", true) ~= false
   local countdownLead = RF.Audio and RF.Audio.GetCountdownLead() or 0
+  local warnWithSound = getSetting("audio.warnStyle", "countdown") == "sound"
+  local warnedThisTick = false
+  local warnEnabled = getSetting("audio.countdownEnabled", true) ~= false
   -- Only the soonest reminder counts down aloud; two at once would mix their numbers.
   local soonest, soonestLeft, soonestSec = nil, nil, nil
   local nextCueIn = math.huge
@@ -576,8 +584,22 @@ function Engine.Evaluate(now)
       -- never for teammates when `reminders.showShared` is enabled.
       if rem.isMine and not rem.muted then
         local cdFrom = tonumber(rem.countdown) or defaultCountdown
+        local cueAt = tonumber(rem.ttsTimer) or 0.15
         local untilTick = remaining - countdownLead
-        if cdFrom and cdFrom >= 1 and untilTick > 0 and untilTick <= cdFrom then
+        if warnWithSound then
+          -- One sound at the warning time instead of spoken numbers; skipped when the
+          -- callout itself is already due.
+          if warnEnabled and cdFrom and cdFrom >= 1 and remaining <= cdFrom and remaining > cueAt
+            and not runtime.firedWarnings[rem.id] then
+            runtime.firedWarnings[rem.id] = true
+            -- Reminders warning on the same tick share one sound (`#288 N2`).
+            if RF.Audio and not warnedThisTick then
+              warnedThisTick = true
+              RF.Audio.PlayWarningSound("Reminders")
+            end
+            events[#events + 1] = { kind = "warn", id = rem.id }
+          end
+        elseif cdFrom and cdFrom >= 1 and untilTick > 0 and untilTick <= cdFrom then
           local sec = math.ceil(untilTick)
           if sec >= 1 and sec <= cdFrom then
             -- Lowest second already counted for this reminder: each one fires once.
@@ -683,6 +705,7 @@ function Engine.RunLiveTest(now)
   runtime.phaseStartedAt = { [1] = t }
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
+  runtime.firedWarnings = {}
   runtime.activeVisible = {}
   RF.Print("Running 25s live reminder test...")
   Engine.Evaluate(t)
