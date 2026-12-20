@@ -136,6 +136,8 @@ export const ROUTES = [
   { method: 'POST', path: '/api/guild/:guild/loot/ledger/entry', access: 'lootEdit', note: 'Add or fix one ledger row by hand (loot-ledger.mjs).' },
   { method: 'DELETE', path: '/api/guild/:guild/loot/ledger/entry/:id', access: 'lootEdit', note: 'Delete one ledger row (loot-ledger.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/addon/bundle', access: 'member', note: 'The in-game addon\'s data for Data.lua (addon-sync.mjs): plans need planView, roster rosterView, loot lootView (own characters) or lootEdit (everyone); ETag / 304.' },
+  { method: 'GET', path: '/api/guild/:guild/addon/personal', access: 'member', note: 'Your own personal layer (muted / hidden / retimed reminders, pasted notes) for the in-game addon (personal.mjs); always the caller\'s, never a teammate\'s.' },
+  { method: 'PUT', path: '/api/guild/:guild/addon/personal', access: 'member', note: 'Merge your personal layer, newest bucket wins; over 512 KB answers 413 and saves nothing (personal.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/loot/overview', access: 'lootEdit', note: 'Officers\' Team view: everyone\'s ranks, sims and loot (loot-overview.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/plans/timeline', access: 'planView', note: 'A boss timeline from one pull (boss-timeline.mjs); ?encounterId=&difficultyId=[&pullId=], newest kill by default.' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },

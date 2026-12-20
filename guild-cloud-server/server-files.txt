@@ -29,6 +29,7 @@ season.mjs
 toplogs.mjs
 startup.mjs
 safe-json.mjs
+personal.mjs
 video-access.mjs
 upload-reservations.mjs
 pull-upload-access.mjs
