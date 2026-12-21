@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cooldown plans › My personal edits:** lists your edits boss by boss. **Dismiss** one, **Clear boss**, or clear all your pasted notes; the change reaches the game after your next `/reload`.
 - **Edits to removed lines are kept.** If an officer removes a line you had changed, your edit stays, marked "Your edit to a removed line", until you dismiss it.
 - **`/rf personal`** lists your edits in chat. `/rf personal test` mutes one of your cooldowns and moves another 2 seconds earlier. `/rf personal clear <encounter ID>` clears one boss.
-- **Room Forty QoL** (already out as addon `0.2.2`): auto-invite, consumable drop notices, and spell and item IDs in tooltips. Find it in `/rf` › **QoL**.
+- **Room Forty QoL** (new addon module): auto-invite on a whispered keyword, consumable drop notices, and spell and item IDs in tooltips. Find it in `/rf` › **QoL**. Auto-invite is off by default. This was released as addon `0.2.2`, which 1.9.194 couldn't install.
+### Fixed
+- **Addon updates install by themselves now.** In 1.9.194 every check for a new addon failed with "coerce is not a function", so addon `0.2.2` never arrived. Toolkit 1.9.195 fixes the check and brings the newest addon with it.
 
 ## [1.9.194] - 2026-12-18
 No guild server update needed if the server already runs 1.9.192.
