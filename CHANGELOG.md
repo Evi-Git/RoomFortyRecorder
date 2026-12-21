@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.195] - 2026-12-21
+**Guild server update needed:** run `update-server.cmd` on the server PC after publishing. Until then the app works as before, but personal edits don't sync.
+
+**Addon users:** the Toolkit updates the addons to `v0.2.3`. It adds a new file, so **restart WoW** once instead of a `/reload`.
+### Added
+- **Your personal edits follow you.** Your pasted notes and your changes to your own reminders (mute, hide, retime) are now saved to the guild server when you `/reload` or log out. They come back after a reinstall or on another PC. Only you see them, and the guild plan never changes. If you changed the same boss on two PCs, the newest change wins. The in-game editor for those changes comes in a later update; for now `/rf personal test` makes sample ones.
+- **Cooldown plans › My personal edits:** lists your edits boss by boss. **Dismiss** one, **Clear boss**, or clear all your pasted notes; the change reaches the game after your next `/reload`.
+- **Edits to removed lines are kept.** If an officer removes a line you had changed, your edit stays, marked "Your edit to a removed line", until you dismiss it.
+- **`/rf personal`** lists your edits in chat. `/rf personal test` mutes one of your cooldowns and moves another 2 seconds earlier. `/rf personal clear <encounter ID>` clears one boss.
+- **Room Forty QoL** (already out as addon `0.2.2`): auto-invite, consumable drop notices, and spell and item IDs in tooltips. Find it in `/rf` › **QoL**.
+
 ## [1.9.194] - 2026-12-18
 No guild server update needed if the server already runs 1.9.192.
 

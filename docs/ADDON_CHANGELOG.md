@@ -8,6 +8,12 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.3] - 2026-12-21
+Shipped inside Toolkit 1.9.195. It adds a new file, so **restart WoW** once instead of a `/reload`.
+### Added
+- **Your personal edits follow you:** pasted notes and muted, hidden or retimed reminders sync through the Toolkit and come back after a reinstall or on another PC. Needs Toolkit 1.9.195 and an updated guild server; without them, edits stay on this PC as before.
+- **`/rf personal`** lists your edits, `/rf personal test` makes two sample edits, and `/rf personal clear <encounter ID>` clears one boss.
+
 ## [0.2.2] - 2026-12-20
 First addon-only release. It adds a new addon folder, so **restart WoW** once instead of a `/reload`.
 ### Added
