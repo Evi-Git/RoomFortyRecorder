@@ -1,9 +1,11 @@
 import { VideoCategory } from '../types/VideoCategory';
 import Poller from './Poller';
 import { testDataRaid, testDataDungeon } from './testButtonData';
-import CombatLogWatcher from '../parsing/CombatLogWatcher';
+import LogLine from '../parsing/LogLine';
+import type CombatLogWatcher from '../parsing/CombatLogWatcher';
 
 let testRunning = false;
+let endTimer: ReturnType<typeof setTimeout> | undefined;
 
 const sendTestCombatLogLine = (
   watcher: CombatLogWatcher,
@@ -29,13 +31,30 @@ const getAdjustedDate = (seconds = 0): string => {
 };
 
 /**
+ * Forget a running test: its end line is never sent, so it can't end a real
+ * pull that starts in the meantime, and the next test can run straight away.
+ * LogHandler calls this whenever an activity ends, whatever ended it.
+ */
+export const cancelRetailRecordingTest = () => {
+  clearTimeout(endTimer);
+  endTimer = undefined;
+  testRunning = false;
+};
+
+/**
  * Function to invoke if the user clicks the "run a test" button
  * in the GUI. Uses sample retail raid and Mythic+ log lines.
+ *
+ * `recordingStart` returns when the current recording's activity started. The
+ * end line is only sent while that is the test itself: the test may never have
+ * been recorded (e.g. its key is below the minimum level), and a real pull may
+ * be running by then.
  */
 export const runRetailRecordingTest = (
   category: VideoCategory,
   watcher: CombatLogWatcher,
-  endTest = true,
+  endTest: boolean,
+  recordingStart: () => Date | undefined,
 ) => {
   console.info('[test] User pressed the test button!');
 
@@ -58,6 +77,8 @@ export const runRetailRecordingTest = (
   console.info('[test] WoW is running, starting test.');
   testRunning = true;
   const startDate = getAdjustedDate();
+  // The start an activity made from these lines gets.
+  const testStart = new LogLine(`${startDate}  TEST`).date().getTime();
   let testLines: string[];
   let testDuration = 5;
 
@@ -83,11 +104,16 @@ export const runRetailRecordingTest = (
   });
 
   if (!endTest) {
+    // Nothing left to send, so nothing that should block the next test.
+    testRunning = false;
     return;
   }
 
-  setTimeout(() => {
-    sendTestCombatLogLine(watcher, testEndLine);
+  endTimer = setTimeout(() => {
     testRunning = false;
+
+    if (recordingStart()?.getTime() === testStart) {
+      sendTestCombatLogLine(watcher, testEndLine);
+    }
   }, testDuration * 1000);
 };

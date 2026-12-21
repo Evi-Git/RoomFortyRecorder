@@ -563,7 +563,11 @@ const SideMenu = (props: IProps) => {
                 <FileText size={16} />
               </Button>
             </DiagnosticsDialog>
-            <TestButton recorderStatus={recorderStatus} appState={appState} />
+            <TestButton
+              recorderStatus={recorderStatus}
+              appState={appState}
+              activityStatus={activityStatus}
+            />
             <BugButton
               appState={appState}
               setPreviewEnabled={setPreviewEnabled}

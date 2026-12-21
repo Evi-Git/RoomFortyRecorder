@@ -231,8 +231,18 @@ export default class Manager {
 
     if (!retail) return;
 
+    if (LogHandler.activity) {
+      console.info('[Manager] Already recording, not running a test');
+      return;
+    }
+
     console.info('[Manager] Running retail test');
-    runRetailRecordingTest(category, retail.combatLogWatcher, endTest);
+    runRetailRecordingTest(
+      category,
+      retail.combatLogWatcher,
+      endTest,
+      () => LogHandler.activity?.startDate,
+    );
   }
 
   /**
@@ -481,8 +491,7 @@ export default class Manager {
   private async applyBaseConfig(config: BaseConfig, startup: boolean) {
     await this.recorder.configureBase(config, startup);
 
-    LogHandler.activity = undefined;
-    LogHandler.overrunning = false;
+    LogHandler.dropActivity();
     LogHandler.setStateChangeCallback(() => this.refreshStatus());
 
     if (!startup) {
