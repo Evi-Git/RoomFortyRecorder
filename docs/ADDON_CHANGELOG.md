@@ -8,6 +8,18 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.2] - 2026-12-20
+First addon-only release. It adds a new addon folder, so **restart WoW** once instead of a `/reload`.
+### Added
+- **Room Forty QoL** (new module, **Settings › QoL**):
+  - **Auto-invite:** whisper a keyword (default `inv`) to the raid leader or an assist to get an invite. Off by default. It can be limited to guild members, and it turns a full party into a raid.
+  - **Auto-accept guild invites:** joins a group when a guildmate invites you, out of combat and outside LFG. Off by default.
+  - **Auto-promote:** when you lead a raid, officers at or above a guild rank you pick, and any names you list, get raid assist. Off by default.
+  - **Consumable drop notices:** a banner (and optional voice) when someone drops a Soulwell, a feast, a cauldron or a repair bot. Covers Midnight and The War Within. `/rf qol test` shows a sample.
+  - **Spell IDs in tooltips:** spell, aura and item IDs at the bottom of tooltips.
+### Fixed
+- Pressing Escape in a settings text box now cancels the edit instead of saving it.
+
 ## [0.2.1] - 2026-12-18
 Shipped inside Toolkit 1.9.194. A `/reload` is enough.
 ### Added
