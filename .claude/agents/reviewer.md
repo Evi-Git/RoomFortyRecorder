@@ -2,6 +2,7 @@
 name: reviewer
 description: Fresh, read-only adversarial reviewer for Tier 1 re-checks and same-side reviews (e.g. during an Antigravity outage). Has not seen the work being reviewed. Give it the PR number or commit range and the findings the fixes claim to address.
 model: opus
+effort: high
 tools: Read, Grep, Glob, Bash
 ---
 
