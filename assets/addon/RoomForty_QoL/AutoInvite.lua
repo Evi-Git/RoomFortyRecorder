@@ -155,7 +155,10 @@ end
 function AutoInvite.RefreshGuildCache()
   local nextCache = {}
   if type(GetNumGuildMembers) == "function" and type(GetGuildRosterInfo) == "function" then
-    for i = 1, (tonumber(GetNumGuildMembers()) or 0) do
+    -- Returns total, online, online + mobile: keep only the first, or tonumber()
+    -- takes the second as its number base and errors.
+    local total = GetNumGuildMembers()
+    for i = 1, (tonumber(total) or 0) do
       local fullName, _, rankIndex = GetGuildRosterInfo(i)
       if not RF.IsSecret(fullName) and type(fullName) == "string" and fullName ~= ""
         and not RF.IsSecret(rankIndex) and type(rankIndex) == "number" then

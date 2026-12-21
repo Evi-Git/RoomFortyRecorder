@@ -530,37 +530,12 @@ local function createPreviewAnchor(anchorDef)
       f.samples[i] = row
     end
   elseif anchorDef.id == "circles" then
-    local circleMaskPath = "Interface\\Masks\\CircleMaskScalable"
     for i = 1, #SAMPLE_CIRCLES do
-      local item = CreateFrame("Frame", nil, stage, "BackdropTemplate")
-      -- C25: Centered CircleMaskScalable outer ring disc + circular icon (no off-center MiniMap-TrackingBorder).
-      item.ring = item:CreateTexture(nil, "BACKGROUND")
-      item.ring:SetAllPoints(item)
-      item.ring:SetColorTexture(0.220, 0.741, 0.973, 0.90)
-      if type(item.CreateMaskTexture) == "function" and type(item.ring.AddMaskTexture) == "function" then
-        item.ringMask = item:CreateMaskTexture()
-        item.ringMask:SetTexture(circleMaskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        item.ringMask:SetAllPoints(item.ring)
-        item.ring:AddMaskTexture(item.ringMask)
-      end
-      item.icon = item:CreateTexture(nil, "ARTWORK")
-      item.icon:SetPoint("TOPLEFT", 3, -3)
-      item.icon:SetPoint("BOTTOMRIGHT", -3, 3)
-      item.icon:SetTexture(SAMPLE_CIRCLES[i].icon)
-      if type(item.CreateMaskTexture) == "function" and type(item.icon.AddMaskTexture) == "function" then
-        item.iconMask = item:CreateMaskTexture()
-        item.iconMask:SetTexture(circleMaskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        item.iconMask:SetAllPoints(item.icon)
-        item.icon:AddMaskTexture(item.iconMask)
-      end
-      item.timer = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      item.timer:SetPoint("CENTER", 0, 0)
+      local item = CreateFrame("Frame", nil, stage)
+      item.ring = RF.Widgets.CreateCountdownRing(item)
       item.label = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      item.label:SetPoint("TOP", item, "BOTTOM", 0, -3)
       -- WoW errors on SetText before a font is set; ApplyLayout restyles it later.
-      RF.Theme.StyleFontString(item.timer, 18, "textPrimary", "hud")
-      RF.Theme.StyleFontString(item.label, 12, "textPrimary", "hud")
-      item.label:SetText(SAMPLE_CIRCLES[i].name)
+      RF.Theme.StyleFontString(item.label, 14, "textPrimary", "hud")
       f.samples[i] = item
     end
   elseif anchorDef.id == "note" then
@@ -711,33 +686,25 @@ local function createPreviewAnchor(anchorDef)
     elseif anchorDef.id == "circles" then
       local sz = getProfileNum("reminders.circleSize", 56)
       local sp = getProfileNum("reminders.circleSpacing", 10)
-      local grow = getProfileVal("reminders.circleGrowth", "RIGHT")
-      local lSz = getProfileNum("reminders.circleFontSize", 12)
-      positionHandle(grow == "UP", lSz + 10)
+      local grow = getProfileVal("reminders.circleGrowth", "DOWN")
+      local lSz = getProfileNum("reminders.circleFontSize", 14)
+      local cellW, cellH = RF.Widgets.GetRingCell(sz, lSz)
+      positionHandle(grow == "UP")
       for i = 1, #f.samples do
         local item = f.samples[i]
-        item:SetSize(sz, sz)
+        item:SetSize(cellW, cellH)
         item:ClearAllPoints()
         local step = i - 1
         if grow == "LEFT" then
-          item:SetPoint("TOPRIGHT", stage, "TOPRIGHT", -step * (sz + sp), 0)
-        elseif grow == "DOWN" then
-          item:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -step * (sz + sp + 18))
+          item:SetPoint("TOPRIGHT", stage, "TOPRIGHT", -step * (cellW + sp), 0)
+        elseif grow == "RIGHT" then
+          item:SetPoint("TOPLEFT", stage, "TOPLEFT", step * (cellW + sp), 0)
         elseif grow == "UP" then
-          item:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", 0, step * (sz + sp + 18))
+          item:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", 0, step * (cellH + sp))
         else
-          item:SetPoint("TOPLEFT", stage, "TOPLEFT", step * (sz + sp), 0)
+          item:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -step * (cellH + sp))
         end
-        if item.ringMask then
-          item:SetBackdrop(nil)
-          item.ring:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 0.90)
-          item.ring:Show()
-        else
-          RF.Theme.ApplyBackdrop(item, "bgShell", "accentCyan")
-          item.ring:Hide()
-        end
-        RF.Theme.ApplyIconCrop(item.icon, 0.10)
-        RF.Theme.StyleFontString(item.timer, math.max(13, math.floor(sz * 0.30)), "textPrimary", "hud")
+        item.ring:Layout(item, sz, item.label)
         RF.Theme.StyleFontString(item.label, lSz, "textPrimary", "hud")
       end
     elseif anchorDef.id == "note" and f.notePanel then
@@ -810,16 +777,13 @@ local function createPreviewAnchor(anchorDef)
       end
     elseif anchorDef.id == "circles" then
       for i = 1, #SAMPLE_CIRCLES do
-        local rem = Preview.GetSampleCountdown(t, SAMPLE_CIRCLES[i].offset, SAMPLE_CIRCLES[i].dur)
+        local sample = SAMPLE_CIRCLES[i]
+        local rem = Preview.GetSampleCountdown(t, sample.offset, sample.dur)
         local item = f.samples[i]
-        item.timer:SetText(Preview.FormatRemaining(rem, dec))
-        local urgent = glowOn and rem < 3.0
-        local col = urgent and pal.statusAmber or pal.accentCyan
-        if item.ringMask then
-          item.ring:SetColorTexture(col[1], col[2], col[3], 0.95)
-        else
-          item:SetBackdropBorderColor(col[1], col[2], col[3], 0.95)
-        end
+        local col = glowOn and rem < 3.0 and pal.statusAmber or pal.textPrimary
+        item.ring:SetSwipeColor(col[1], col[2], col[3], 1)
+        item.ring:SetRemaining(rem, sample.dur)
+        item.label:SetText(RF.Widgets.FormatRingLabel(sample.icon, sample.name, Preview.FormatRemaining(rem, dec)))
       end
     end
   end
@@ -882,6 +846,8 @@ local function ensureControlBar()
 
   local exitBtn = RF.Widgets.CreateButton(bar, {
     label = "Exit Preview",
+    tooltipTitle = "Exit Preview",
+    tooltip = "Press Esc to exit",
     width = 96,
     height = 26,
     fontSize = 11.5,
@@ -891,6 +857,9 @@ local function ensureControlBar()
     end,
   })
   exitBtn:SetPoint("RIGHT", bar, "RIGHT", -10, 0)
+  RF.Widgets.CloseOnEscape(bar, function()
+    Preview.Exit(false)
+  end)
   controlBar = bar
 end
 

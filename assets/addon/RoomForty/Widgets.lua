@@ -161,6 +161,140 @@ function Widgets.CloseTopDialog()
   return true
 end
 
+--- Let Escape close `frame` one layer at a time, then call `onClose`. For frames that
+--- aren't a window shell. Hiding the whole UI (Alt-Z) doesn't count as closing.
+function Widgets.CloseOnEscape(frame, onClose)
+  frame:HookScript("OnShow", function(self)
+    Widgets.PushDialog(self)
+  end)
+  frame:HookScript("OnHide", function(self)
+    if self:IsShown() then
+      return
+    end
+    Widgets.PopDialog(self, true)
+    onClose()
+  end)
+end
+
+-- ---- Running Test Bar ------------------------------------------------------
+-- One small "test is running" bar with a Stop button, shared by every test.
+
+local testBar = nil
+local testBarOwner = nil
+local testBarStop = nil
+
+function Widgets.HideTestBar(owner)
+  if testBarOwner ~= owner then
+    return
+  end
+  testBarOwner, testBarStop = nil, nil
+  if testBar then
+    testBar:Hide()
+  end
+end
+
+--- Show the bar for `owner`; its Stop button and Escape call `onStop`. Starting a
+--- second test stops the first.
+function Widgets.ShowTestBar(owner, label, onStop)
+  if not RF.IsWoW then
+    return
+  end
+  if testBarOwner and testBarOwner ~= owner and testBarStop then
+    testBarStop()
+  end
+  if not testBar then
+    testBar = CreateFrame("Frame", "RoomFortyTestBar", UIParent, "BackdropTemplate")
+    testBar:SetSize(300, 36)
+    testBar:SetPoint("TOP", UIParent, "TOP", 0, -76) -- below the mover and preview bars
+    testBar:SetFrameStrata("DIALOG")
+    RF.Theme.ApplyGlassFrame(testBar, "bgShell", { hairlineKey = "accentCyan", specular = true })
+    testBar.label = testBar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    testBar.label:SetPoint("LEFT", testBar, "LEFT", 14, 0)
+    RF.Theme.StyleFontString(testBar.label, 12, "accentCyan", "window")
+    testBar.stopBtn = Widgets.CreateButton(testBar, {
+      label = "Stop (Esc)",
+      width = 92,
+      height = 24,
+      fontSize = 11.5,
+      variant = "accent",
+      onClick = function()
+        testBar:Hide()
+      end,
+    })
+    testBar.stopBtn:SetPoint("RIGHT", testBar, "RIGHT", -8, 0)
+    testBar:Hide()
+    Widgets.CloseOnEscape(testBar, function()
+      local stop = testBarStop
+      testBarOwner, testBarStop = nil, nil
+      if stop then
+        stop()
+      end
+    end)
+  end
+  testBarOwner, testBarStop = owner, onStop
+  testBar.label:SetText(label)
+  testBar:Show()
+end
+
+-- ---- Countdown Ring --------------------------------------------------------
+-- Circle reminders: a hollow ring that empties clockwise from the top, with
+-- "icon Name (7)" above it. Preview Mode and the live HUD both use this.
+
+local RING_TEXTURE = "Interface\\AddOns\\RoomForty\\Media\\Ring.tga"
+
+--- Width and height of one circle including its label line. The width keeps short
+--- names apart when circles stack sideways.
+function Widgets.GetRingCell(size, fontSize)
+  return math.max(size, fontSize * 9), size + fontSize + 6
+end
+
+function Widgets.CreateCountdownRing(parent)
+  local ring = CreateFrame("Cooldown", nil, parent, "CooldownFrameTemplate")
+  ring.noCooldownCount = true -- OmniCC: the label already shows the time
+  ring:SetHideCountdownNumbers(true)
+  ring:SetDrawBling(false)
+  ring:SetDrawEdge(false)
+  ring:SetSwipeTexture(RING_TEXTURE)
+
+  --- Place the ring at the bottom of `cell`, under the label line.
+  function ring:Layout(cell, size, label)
+    self:ClearAllPoints()
+    self:SetSize(size, size)
+    self:SetPoint("BOTTOM", cell, "BOTTOM", 0, 0)
+    label:ClearAllPoints()
+    label:SetPoint("BOTTOM", self, "TOP", 0, 4)
+    label:SetWidth(0)
+    label:SetJustifyH("CENTER")
+    label:SetWordWrap(false)
+  end
+
+  --- Safe to call every tick: the client animates the sweep, so it only restarts
+  --- when the end moved (new reminder, phase change).
+  function ring:SetRemaining(remaining, duration)
+    if remaining <= 0 then
+      if self._endAt then
+        self._endAt = nil
+        self:Clear()
+      end
+      return
+    end
+    local endAt = RF.Now() + remaining
+    if self._endAt and self._duration == duration and math.abs(endAt - self._endAt) < 0.15 then
+      return
+    end
+    self._endAt, self._duration = endAt, duration
+    self:SetCooldown(endAt - duration, duration)
+  end
+
+  return ring
+end
+
+--- "icon Name (7)". `icon` is optional.
+function Widgets.FormatRingLabel(icon, text, remaining)
+  local prefix = icon and string.format("|T%s:0:0:0:0:64:64:5:59:5:59|t ", tostring(icon)) or ""
+  return prefix .. text .. " (" .. remaining .. ")"
+end
+
 -- ---- Shared Tooltip Helper -------------------------------------------------
 
 function Widgets.AttachTooltip(frame, titleOrFn, bodyOrFn, anchor)

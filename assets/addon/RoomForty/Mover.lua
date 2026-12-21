@@ -306,6 +306,9 @@ local function ensureGridAndInspector()
     inspectorFrame:SetPoint("TOP", UIParent, "TOP", 0, -28)
     RF.Theme.ApplyGlassFrame(inspectorFrame, "bgShell", { hairlineKey = "accentCyan", specular = true })
     inspectorFrame:Hide()
+    RF.Widgets.CloseOnEscape(inspectorFrame, function()
+      Mover.Lock()
+    end)
 
     local title = inspectorFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title:SetPoint("LEFT", inspectorFrame, "LEFT", 12, 0)
@@ -461,6 +464,8 @@ local function ensureGridAndInspector()
 
     local btnLock = RF.Widgets.CreateButton(inspectorFrame, {
       label = "Lock HUD",
+      tooltipTitle = "Lock HUD",
+      tooltip = "Press Esc to lock",
       width = 76,
       height = 26,
       fontSize = 11.5,

@@ -6,7 +6,7 @@
 --                           or optional 2-line growth, Q10 raid-target/note icons)
 --   2. `remindersIcons`   — Square cropped icons with countdown overlay
 --   3. `remindersText`    — Bold centered combat callout lines
---   4. `remindersCircles` — Radial-ring countdown icon badges
+--   4. `remindersCircles` — Hollow countdown rings with the name above
 --   5. `raidNote`         — On-Screen Raid Note with 3 views (All / Personal / Text),
 --                           hidden outside raid by default (Q15), collapsing to a
 --                           26px pill when no boss plan is loaded (GQ-10).
@@ -175,8 +175,6 @@ function Display.GetItemPool()
   return itemPool
 end
 
-local CIRCLE_MASK = "Interface\\Masks\\CircleMaskScalable"
-
 local function acquireItem(idx)
   local w = itemPool[idx]
   if w then
@@ -188,29 +186,10 @@ local function acquireItem(idx)
   w.bar:SetAllPoints(w)
   w.bar:SetMinMaxValues(0, 1)
 
-  -- C25: Centered circular outer ring disc (masked with CircleMaskScalable) so
-  -- circle mode never relies on the off-center MiniMap-TrackingBorder texture.
-  w.ringDisc = w:CreateTexture(nil, "BACKGROUND")
-  w.ringDisc:SetAllPoints(w)
-  w.ringDisc:SetColorTexture(0.220, 0.741, 0.973, 0.90)
-  if type(w.CreateMaskTexture) == "function" and type(w.ringDisc.AddMaskTexture) == "function" then
-    w.ringMask = w:CreateMaskTexture()
-    w.ringMask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    w.ringMask:SetAllPoints(w.ringDisc)
-    w.ringDisc:AddMaskTexture(w.ringMask)
-  end
-  w.ringDisc:Hide()
-
   w.iconFrame = CreateFrame("Frame", nil, w, "BackdropTemplate")
   w.iconTex = w.iconFrame:CreateTexture(nil, "ARTWORK")
   w.iconTex:SetPoint("TOPLEFT", 1, -1)
   w.iconTex:SetPoint("BOTTOMRIGHT", -1, 1)
-  if type(w.iconFrame.CreateMaskTexture) == "function" and type(w.iconTex.AddMaskTexture) == "function" then
-    w.iconCircleMask = w.iconFrame:CreateMaskTexture()
-    w.iconCircleMask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    w.iconCircleMask:SetAllPoints(w.iconTex)
-  end
-
   -- C4: Dedicated overlay child frame above both iconFrame and bar so countdown
   -- timers and labels always render on top of opaque icons & bar fills.
   w.overlay = CreateFrame("Frame", nil, w)
@@ -228,23 +207,6 @@ local function acquireItem(idx)
 
   itemPool[idx] = w
   return w
-end
-
-local function setCircleMaskEnabled(w, enabled)
-  if not w.iconCircleMask then
-    return
-  end
-  if enabled and not w._circleMaskActive then
-    if type(w.iconTex.AddMaskTexture) == "function" then
-      w.iconTex:AddMaskTexture(w.iconCircleMask)
-      w._circleMaskActive = true
-    end
-  elseif not enabled and w._circleMaskActive then
-    if type(w.iconTex.RemoveMaskTexture) == "function" then
-      w.iconTex:RemoveMaskTexture(w.iconCircleMask)
-      w._circleMaskActive = false
-    end
-  end
 end
 
 local function positionItem(widget, anchorFrame, groupIdx, width, height, growth, gap, extraVertical, centerH)
@@ -308,9 +270,9 @@ local function refreshStyle()
   style.textSpacing = tonumber(getSetting("reminders.textSpacing", 6)) or 6
 
   style.circleSz = tonumber(getSetting("reminders.circleSize", 56)) or 56
-  style.circleGrowth = getSetting("reminders.circleGrowth", "RIGHT")
+  style.circleGrowth = getSetting("reminders.circleGrowth", "DOWN")
   style.circleSpacing = tonumber(getSetting("reminders.circleSpacing", 10)) or 10
-  style.circleFontSize = tonumber(getSetting("reminders.circleFontSize", 12)) or 12
+  style.circleFontSize = tonumber(getSetting("reminders.circleFontSize", 14)) or 14
 
   style.decThresh = tonumber(getSetting("reminders.decimalsThreshold", 3)) or 3
   style.urgentGlow = getSetting("reminders.iconGlow", true) == true
@@ -419,8 +381,9 @@ function Display.RenderReminders(visibleList)
         or w._urgent ~= isUrgent or w._custom ~= custom
       if restyled then
         w._styleRev, w._mode, w._gIdx, w._urgent, w._custom = st.rev, effMode, gIdx, isUrgent, custom
-        w.ringDisc:Hide()
-        setCircleMaskEnabled(w, effMode == "circle")
+        if w.ring then
+          w.ring:Hide()
+        end
         if effMode == "icon" then
           w:SetSize(iconSz, iconSz)
           positionItem(w, anchorFrame, gIdx, iconSz, iconSz, iconGrowth, iconSpacing, 16, false)
@@ -446,38 +409,22 @@ function Display.RenderReminders(visibleList)
           w.label:SetWordWrap(false)
           RF.Theme.StyleFontString(w.label, iconFontSize, "textPrimary", "hud")
         elseif effMode == "circle" then
-          w:SetSize(circleSz, circleSz)
-          positionItem(w, anchorFrame, gIdx, circleSz, circleSz, circleGrowth, circleSpacing, 18, false)
-          local ringCol = custom or (isUrgent and pal.statusAmber) or pal.accentCyan
-          if w.ringMask then
-            w:SetBackdrop(nil)
-            w.ringDisc:SetColorTexture(ringCol[1], ringCol[2], ringCol[3], 0.92)
-            w.ringDisc:Show()
-          else
-            RF.Theme.ApplyBackdrop(w, "bgShell", isUrgent and "statusAmber" or "accentCyan")
-            if custom then
-              w:SetBackdropBorderColor(custom[1], custom[2], custom[3], 1)
-            end
-            w.ringDisc:Hide()
-          end
+          local cellW, cellH = RF.Widgets.GetRingCell(circleSz, circleFontSize)
+          w:SetSize(cellW, cellH)
+          positionItem(w, anchorFrame, gIdx, cellW, cellH, circleGrowth, circleSpacing, 0, false)
+          w:SetBackdrop(nil)
           w.bar:Hide()
-          w.iconFrame:ClearAllPoints()
-          w.iconFrame:SetPoint("TOPLEFT", w, "TOPLEFT", 3, -3)
-          w.iconFrame:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -3, 3)
-          w.iconFrame:SetBackdrop(nil)
-          RF.Theme.ApplyIconCrop(w.iconTex, 0.10)
-          w.iconFrame:Show()
-
-          w.timer:ClearAllPoints()
-          w.timer:SetPoint("CENTER", w.overlay, "CENTER", 0, 0)
-          RF.Theme.StyleFontString(w.timer, math.max(13, math.floor(circleSz * 0.30)), isUrgent and "statusAmber" or "textPrimary", "hud")
-
-          w.label:ClearAllPoints()
-          w.label:SetPoint("TOP", w.overlay, "BOTTOM", 0, -3)
-          w.label:SetWidth(math.max(circleSz + 44, 104))
-          w.label:SetJustifyH("CENTER")
-          w.label:SetWordWrap(false)
+          w.iconFrame:Hide()
+          if not w.ring then
+            w.ring = RF.Widgets.CreateCountdownRing(w)
+          end
+          w.ring:Layout(w, circleSz, w.label)
+          local ringCol = custom or (isUrgent and st.urgentGlow and pal.statusAmber) or pal.textPrimary
+          w.ring:SetSwipeColor(ringCol[1], ringCol[2], ringCol[3], 1)
+          w.ring:Show()
           RF.Theme.StyleFontString(w.label, circleFontSize, "textPrimary", "hud")
+          -- The label carries the countdown; the timer is cleared below and needs a font first.
+          RF.Theme.StyleFontString(w.timer, circleFontSize, "textPrimary", "hud")
         elseif effMode == "text" then
           -- C16 / C21: Keep Big Text centered with fixed 320px anchor frame,
           -- and unbounded label width (0) matching Preview so long callouts never clip countdowns.
@@ -547,7 +494,7 @@ function Display.RenderReminders(visibleList)
       local remKey = remainingKey(item.remaining, st.decThresh)
       if entryChanged then
         w._entry = rem
-        if effMode ~= "text" then
+        if effMode == "bar" or effMode == "icon" then
           w.iconTex:SetTexture(resolveReminderIcon(rem))
           w.label:SetText(getFormattedText(rem))
         else
@@ -560,12 +507,18 @@ function Display.RenderReminders(visibleList)
         if effMode == "text" then
           local tHex = isUrgent and "f87171" or "38bdf8"
           w.label:SetText(getFormattedText(rem) .. "  |cff" .. tHex .. "(" .. remStr .. ")|r")
+        elseif effMode == "circle" then
+          -- Text-only reminders have no icon of their own.
+          local icon = rem.spellId and resolveReminderIcon(rem) or nil
+          w.label:SetText(RF.Widgets.FormatRingLabel(icon, getFormattedText(rem), remStr))
         else
           w.timer:SetText(remStr)
         end
       end
       if effMode == "bar" then
         w.bar:SetValue(item.progress)
+      elseif effMode == "circle" then
+        w.ring:SetRemaining(item.remaining, item.lookahead or 8)
       end
 
       w:Show()
