@@ -1,5 +1,5 @@
 {
-  "version": "0.2.1",
+  "version": "0.2.2",
   "interfaceVersion": "120107",
   "minToolkit": "1.9.192",
   "files": {
@@ -8,19 +8,19 @@
     "RoomForty/Comms.lua": "6a5c350c8ecfaa1c35df9848d92c1fec041a9f4be8ff0dc72b48acb2b4c43ed4",
     "RoomForty/EncounterBus.lua": "e13bce7c5954582ac320f2db0de1a39b430205b71720a3ac3969d2a5639e3d54",
     "RoomForty/Glow.lua": "80b8602c86f80f2d4067e30fd1fa63e369f12046b497efb495b64715f84d0f24",
-    "RoomForty/Init.lua": "5fa0e97b6f3e30cbaa6b008e4994437b4198c48563bac4f622fbf499096dbf8b",
+    "RoomForty/Init.lua": "2f8da4e71e919dbc2afbfa4e99c629176be3878a5e28b1cd31bd41fde355edd9",
     "RoomForty/Mover.lua": "cd404f3100863c3a79e79e3c55ef51b4aaafad70613c0bd2cc821597c8bf885d",
     "RoomForty/Preview.lua": "e0b59f45487e266ceb3ecf214c468156947ca57ce3aee7b717234754df7b2c76",
     "RoomForty/Profile.lua": "969d54596c7ee9774182b67832b467453252cc51b18d67359e80e8401f4ec021",
     "RoomForty/ReadyCheck.lua": "a0954ef2c2a51705b6c54002b1b1a7770fb11066419dcc705bc3354b87a2bc27",
-    "RoomForty/RoomForty.toc": "aa63cdd2b3f7d788662599f12696c7118d00a2344759d781517abe21bda7cb5a",
+    "RoomForty/RoomForty.toc": "f028d2912b31f39c9c73d6403d063d0ac8cb1d0f57267ef12c9d0c513f52772d",
     "RoomForty/Settings.lua": "5c4a1ef2cefbf9d4bdb8029c7fa9c5e0a21dd6ac4fec6d0b0fa4262bdf3ea0f5",
     "RoomForty/Theme.lua": "76362c7ed8c1f344182887a4c7ce0d66d982926c10d7c8ce126cb4e0404e9c0d",
     "RoomForty/Widgets.lua": "0c7b92e742b18baf519fc233829199ae077c7d14f1551f1bb4f687c1a5e257e5",
     "RoomForty_QoL/AutoInvite.lua": "0f6d490f0b412d6d43b2161144a3fd97fa9cce76ac1b6d932ddb0660b48416de",
     "RoomForty_QoL/Consumables.lua": "0556ffe9caf08f141143e1f2ea50da8b6163984df951d1646d0982120a40d645",
     "RoomForty_QoL/Core.lua": "7c7b3abc9201c44620edaf5ac6e166be26c1b612d041cd4844bb434e1be52e43",
-    "RoomForty_QoL/RoomForty_QoL.toc": "203c3dd9c4ff9ed82908c677624b53b5e0dc81029f234990fe7fe3c02e5454e0",
+    "RoomForty_QoL/RoomForty_QoL.toc": "05dff77746977b1b9b9b2fa2dcfe8cbdf916abeae574d7747744f26208903d3c",
     "RoomForty_QoL/Tooltips.lua": "fe79f21d548b686283cec85f08e6aa84c3503760b942528ad24673ce5e7871e4",
     "RoomForty_Reminders/Display.lua": "9125b77a8af0391968db689b1c8b116029268c6ce108c33cf12d2a0f95ebd439",
     "RoomForty_Reminders/Engine.lua": "06977a09637cefec0b99a5e3f9a30f7c8ab98d218380fbd7fb62d066d59cb84f",
@@ -28,7 +28,7 @@
     "RoomForty_Reminders/NoteParser.lua": "c61bd1034ef3b4a471f8678cdd49a9166f28d50c27027c52074cf9e0e2dc1092",
     "RoomForty_Reminders/Personal.lua": "b621a71a8045fa7def584f97445ef461d2440dee5dc2838243f3474bf86de108",
     "RoomForty_Reminders/PlanMerge.lua": "b7769f670bb90b3d2a432a8d629cd28259f7f531fe5f16cb9442b7b190ad362c",
-    "RoomForty_Reminders/RoomForty_Reminders.toc": "f7a49f60aa1e36ef1f51c9fea8965706359cabe4ded99e2a575aea830ef4b71d",
+    "RoomForty_Reminders/RoomForty_Reminders.toc": "50fbdb7b437c112f6acb249115ab5870e9ed51a4d8c9289cdafac51cb4ce224a",
     "RoomForty_Reminders/TagMatcher.lua": "2cd1c85ad3dc11eb3b213689b7d304fdf0a61dc9477d11ad110462ba71147c43"
   }
 }
