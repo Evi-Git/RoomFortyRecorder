@@ -92,14 +92,26 @@ export const pickNewestAddonRelease = (
   return best;
 };
 
+/**
+ * "1.9.192", "v1.9.192" or "1.10" -> "x.y.z"; null when there is no number.
+ *
+ * Not `semver.coerce`: release builds link release/app/node_modules into src/,
+ * so webpack bundles the semver 5.1.1 found there, not the root 7.x that tests
+ * and types see. 5.1.1 has no `coerce`, and every addon check threw (1.9.194).
+ */
+const plainVersion = (text: string): string | null => {
+  const m = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(text);
+  return m ? `${m[1]}.${m[2] ?? 0}.${m[3] ?? 0}` : null;
+};
+
 /** Whether this Toolkit is new enough for an addon manifest. */
 export const toolkitCanRun = (
   manifest: Pick<AddonManifest, 'minToolkit'>,
   appVersion: string,
 ): boolean => {
   if (!manifest.minToolkit) return true;
-  const min = semver.coerce(manifest.minToolkit);
-  const app = semver.coerce(appVersion);
+  const min = plainVersion(manifest.minToolkit);
+  const app = plainVersion(appVersion);
   if (!min || !app) return true;
   return semver.gte(app, min);
 };
