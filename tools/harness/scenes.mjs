@@ -3393,6 +3393,17 @@ scenes.push(
       },
     },
     {
+      name: 'plans-personal',
+      shows: 'My personal edits: per-boss cards with a muted and retimed cooldown, a retexted note, an orphaned edit, pasted and added lines',
+      steps: async (t) => {
+        const boss = await planBoss(t);
+        await openPlans(t, boss, 'personal');
+        await t.text('Your edit to a removed line');
+        await t.text('Clear pastes (3)');
+        await t.settle(400);
+      },
+    },
+    {
       name: 'plans-mine-click',
       shows: 'Clicking a line in My assignments opens the Timeline with that cast selected',
       continue: true,

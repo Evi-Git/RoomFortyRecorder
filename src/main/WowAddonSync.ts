@@ -25,8 +25,17 @@ import {
 } from './addon/addonInstaller';
 import { extractLootAwards, parseSavedVariables } from './addon/luaFormat';
 import {
+  buildPlanIndex,
+  clearBoss,
+  clearPastes,
+  describePersonal,
+  dismissEdit,
+  type PlanIndex,
+} from './addon/personalEdits';
+import {
   bucketsToUpload,
   mergeFiles,
+  mergeNewest,
   normalizeBuckets,
   type PersonalBuckets,
 } from './addon/personalSync';
@@ -35,6 +44,7 @@ import type {
   AddonSyncRequest,
   AddonSyncResponse,
   AddonSyncStatus,
+  PersonalEditsView,
   SavedVariablesAward,
 } from './addon/types';
 import {
@@ -261,7 +271,21 @@ export default class WowAddonSync {
   private serverPersonal: { owner: string; buckets: PersonalBuckets } | null =
     null;
 
+  /** Plan labels for `serverPersonal`, from the same bundle; null with it. */
+  private personalPlanIndex: PlanIndex | null = null;
+
+  private personalUpdatedAt: number | null = null;
+
+  /** The last bundle 200 this session carried no personal section (an older server). */
+  private personalMissing = false;
+
+  /** Bumped whenever the personal layer is invalidated (not on a normal bundle 200). */
+  private personalSession = 0;
+
   private personalScanInFlight = false;
+
+  /** The running personal scan, so a mutation can wait for it. */
+  private personalScanRun: Promise<void> | null = null;
 
   /** A SavedVariables change arrived while a personal PUT was in flight. */
   private pendingPersonalScan = false;
@@ -538,7 +562,14 @@ export default class WowAddonSync {
     client.onSignInChange((next) => {
       if (next.state === 'connected') {
         this.canImportAwards = false;
-        this.serverPersonal = null;
+        this.clearServerPersonal();
+        // Both just cleared come only from a bundle 200: a 304 here would
+        // leave the personal copy (and award scope) empty until the guild's
+        // bundle next changed. Ask for the full bundle.
+        this.lastEtag = null;
+        this.updateStatus({
+          personal: { lastUploadAt: null, uploadedBuckets: 0, error: null },
+        });
         this.serverSupportsBundle = true;
         if (this.status.autoSync) {
           this.syncNow(false, true).catch(() => {});
@@ -551,7 +582,7 @@ export default class WowAddonSync {
       ) {
         this.lastEtag = null;
         this.canImportAwards = false;
-        this.serverPersonal = null;
+        this.clearServerPersonal();
         this.pendingPersonalScan = false;
         this.hadLiveOpen = false;
         this.lastLiveConnectionId = null;
@@ -612,6 +643,8 @@ export default class WowAddonSync {
   /** Stop all timers and filesystem watchers cleanly on app shutdown. */
   public stop(): void {
     this.started = false;
+    this.personalSession += 1;
+    this.pendingPersonalScan = false;
     this.clearTransientTimers();
     if (this.safetyTimer) {
       clearInterval(this.safetyTimer);
@@ -891,7 +924,7 @@ export default class WowAddonSync {
       if (!installRes.bundledVersion && !installRes.installedVersion) {
         this.lastEtag = null;
         this.canImportAwards = false;
-        this.serverPersonal = null;
+        this.clearServerPersonal();
         return this.updateStatus({
           state: 'standby',
           installedVersion: null,
@@ -928,7 +961,7 @@ export default class WowAddonSync {
 
       if (bundleRes.status === 404) {
         this.serverSupportsBundle = false;
-        this.serverPersonal = null;
+        this.clearServerPersonal();
         // Q1: let the addon say why it has no plans. Best effort: failing to
         // write the note must not hide the real state.
         await writeDataStub(addonsDir, 'serverUnsupported', tocOpts).catch(
@@ -1001,6 +1034,11 @@ export default class WowAddonSync {
       const lootScope = extractLootScope(bundle);
       this.canImportAwards = lootScope === 'guild';
       this.serverPersonal = extractServerPersonal(bundle);
+      this.personalMissing = this.serverPersonal === null;
+      this.personalPlanIndex = this.serverPersonal
+        ? buildPlanIndex(bundle)
+        : null;
+      this.personalUpdatedAt = this.serverPersonal ? Date.now() : null;
       if (
         (this.canImportAwards || this.serverPersonal) &&
         this.svLocations.length > 0
@@ -1167,7 +1205,7 @@ export default class WowAddonSync {
       );
       this.lastEtag = null;
       this.canImportAwards = false;
-      this.serverPersonal = null;
+      this.clearServerPersonal();
       this.cfg.set('addonAutoSync', false);
 
       console.info(
@@ -1304,11 +1342,29 @@ export default class WowAddonSync {
       this.pendingPersonalScan = true;
       return;
     }
+    const run = this.runPersonalScan();
+    this.personalScanRun = run;
+    try {
+      await run;
+    } finally {
+      if (this.personalScanRun === run) this.personalScanRun = null;
+    }
+  }
+
+  private clearServerPersonal(): void {
+    this.personalSession += 1;
+    this.serverPersonal = null;
+    this.personalPlanIndex = null;
+    this.personalUpdatedAt = null;
+    this.personalMissing = false;
+  }
+
+  private async runPersonalScan(): Promise<void> {
     const client = CloudClient.getInstance();
     if (client.signInSnapshot().state !== 'connected') return;
 
     this.personalScanInFlight = true;
-    let known: { owner: string; buckets: PersonalBuckets } | null = null;
+    const session = this.personalSession;
     try {
       const dbs: Array<Record<string, unknown> | null> = [];
       for (const loc of this.svLocations) {
@@ -1319,7 +1375,7 @@ export default class WowAddonSync {
           // unreadable file: skip
         }
       }
-      known = this.serverPersonal;
+      const known = this.serverPersonal;
       if (!known) return;
       const local = mergeFiles(dbs, known.owner || null);
       const toSend = bucketsToUpload(local, known.buckets);
@@ -1331,7 +1387,7 @@ export default class WowAddonSync {
       });
       // Signed out, uninstalled, switched account or lost `personal` while the
       // PUT was out: this answer belongs to a session that is gone.
-      if (this.serverPersonal !== known) return;
+      if (this.personalSession !== session) return;
       const data = (res.data ?? {}) as {
         error?: unknown;
         personal?: { owner?: unknown; buckets?: unknown };
@@ -1339,7 +1395,7 @@ export default class WowAddonSync {
       if (res.status === 403 || res.status === 404) {
         // No Discord identity (403) or older server (404): stop until the next
         // bundle shows `personal` again.
-        this.serverPersonal = null;
+        this.clearServerPersonal();
         return;
       }
       if (res.status === 413) {
@@ -1351,20 +1407,7 @@ export default class WowAddonSync {
         return;
       }
       if (res.status >= 200 && res.status < 300) {
-        if (data.personal && typeof data.personal === 'object') {
-          this.serverPersonal = {
-            owner:
-              typeof data.personal.owner === 'string'
-                ? data.personal.owner
-                : known.owner,
-            buckets: normalizeBuckets(data.personal.buckets),
-          };
-        } else {
-          this.serverPersonal = {
-            owner: known.owner,
-            buckets: { ...known.buckets, ...toSend },
-          };
-        }
+        this.applyPersonalAnswer(data.personal, toSend);
         this.setPersonalStatus({
           lastUploadAt: Date.now(),
           uploadedBuckets: (this.status.personal?.uploadedBuckets ?? 0) + count,
@@ -1375,7 +1418,7 @@ export default class WowAddonSync {
         );
       }
     } catch (error) {
-      if (this.serverPersonal !== known) return;
+      if (this.personalSession !== session) return;
       this.setPersonalStatus({
         error: `Couldn't sync your personal edits: ${describeError(error)}`,
       });
@@ -1383,7 +1426,134 @@ export default class WowAddonSync {
       this.personalScanInFlight = false;
       if (this.pendingPersonalScan) {
         this.pendingPersonalScan = false;
-        this.scanSavedVariablesPersonal().catch(() => {});
+        if (this.started) this.scanSavedVariablesPersonal().catch(() => {});
+      }
+    }
+  }
+
+  /** Fold a PUT answer into the CURRENT server copy (a bundle may have replaced it meanwhile). */
+  private applyPersonalAnswer(
+    answer: { owner?: unknown; buckets?: unknown } | undefined,
+    sent: PersonalBuckets,
+  ): void {
+    const cur = this.serverPersonal;
+    if (!cur) return;
+    // Merge, never replace: a newer bundle (another PC's edit) may have landed
+    // while the PUT was in the air. Tombstones carry a higher rev, so clears win.
+    const theirs =
+      answer?.buckets !== undefined ? normalizeBuckets(answer.buckets) : sent;
+    this.serverPersonal = {
+      owner: typeof answer?.owner === 'string' ? answer.owner : cur.owner,
+      buckets: mergeNewest(cur.buckets, theirs),
+    };
+    this.personalUpdatedAt = Date.now();
+  }
+
+  private personalView(): PersonalEditsView {
+    if (!this.serverPersonal) {
+      return {
+        available: false,
+        bosses: [],
+        pasteCount: 0,
+        updatedAt: null,
+        ...(this.personalMissing ? { unsupported: true } : {}),
+      };
+    }
+    return describePersonal(
+      this.serverPersonal.buckets,
+      this.personalPlanIndex,
+      this.personalUpdatedAt,
+    );
+  }
+
+  private async settlePersonalScans(): Promise<void> {
+    while (this.personalScanInFlight && this.personalScanRun) {
+      await this.personalScanRun.catch(() => {});
+    }
+  }
+
+  /**
+   * Apply one change to the server copy: flush game edits first (so a dismiss
+   * cannot overwrite them), PUT only the changed buckets, then force a sync so
+   * the next `Data.lua` carries the change to the game.
+   */
+  private async mutatePersonal(
+    build: (buckets: PersonalBuckets, nowMs: number) => PersonalBuckets | null,
+  ): Promise<AddonSyncResponse<PersonalEditsView>> {
+    const client = CloudClient.getInstance();
+    if (!this.serverPersonal || client.signInSnapshot().state !== 'connected') {
+      return {
+        ok: false,
+        error: 'Sign in to the guild server to change your personal edits.',
+      };
+    }
+    await this.settlePersonalScans();
+    await this.scanSavedVariablesPersonal();
+    await this.settlePersonalScans();
+    const known = this.serverPersonal;
+    if (!known) {
+      return {
+        ok: false,
+        error: 'Sign in to the guild server to change your personal edits.',
+      };
+    }
+    if (this.personalScanInFlight) {
+      return {
+        ok: false,
+        error: 'Still saving your last change. Try again in a moment.',
+      };
+    }
+    this.personalScanInFlight = true;
+    const session = this.personalSession;
+    try {
+      const change = build(known.buckets, Date.now());
+      if (!change) return { ok: true, data: this.personalView() };
+      const res = await client.addonPersonalRequest('put', { buckets: change });
+      if (this.personalSession !== session) {
+        return {
+          ok: false,
+          error: 'You signed out while saving. Nothing changed on this PC.',
+        };
+      }
+      const data = (res.data ?? {}) as {
+        error?: unknown;
+        personal?: { owner?: unknown; buckets?: unknown };
+      };
+      if (res.status === 413) {
+        return {
+          ok: false,
+          error:
+            typeof data.error === 'string' && data.error
+              ? data.error
+              : 'Your personal edits are too large to sync.',
+        };
+      }
+      if (res.status === 403 || res.status === 404) {
+        this.clearServerPersonal();
+        return {
+          ok: false,
+          error: "This guild server doesn't keep personal edits yet.",
+        };
+      }
+      if (res.status < 200 || res.status >= 300) {
+        return {
+          ok: false,
+          error: `Couldn't save your change (HTTP ${res.status}).`,
+        };
+      }
+      this.applyPersonalAnswer(data.personal, change);
+      this.syncNow(true).catch(() => {});
+      return { ok: true, data: this.personalView() };
+    } catch (error) {
+      return {
+        ok: false,
+        error: `Couldn't save your change: ${describeError(error)}`,
+      };
+    } finally {
+      this.personalScanInFlight = false;
+      if (this.pendingPersonalScan) {
+        this.pendingPersonalScan = false;
+        if (this.started) this.scanSavedVariablesPersonal().catch(() => {});
       }
     }
   }
@@ -1392,20 +1562,16 @@ export default class WowAddonSync {
     patch: Partial<NonNullable<AddonSyncStatus['personal']>>,
   ): void {
     this.updateStatus({
-      personal: {
-        lastUploadAt: null,
-        uploadedBuckets: 0,
-        error: null,
-        ...this.status.personal,
-        ...patch,
-      },
+      personal: { ...this.status.personal, ...patch },
     });
   }
 
   /** IPC entry point for the `addonSync` channel. */
   public async handle(
     request: AddonSyncRequest | undefined,
-  ): Promise<AddonSyncResponse<AddonSyncStatus | { opened: boolean }>> {
+  ): Promise<
+    AddonSyncResponse<AddonSyncStatus | { opened: boolean } | PersonalEditsView>
+  > {
     if (!request || typeof request !== 'object') {
       return { ok: false, error: 'Invalid addonSync request' };
     }
@@ -1415,6 +1581,25 @@ export default class WowAddonSync {
         const current = await this.refreshEnvironment();
         return { ok: true, data: current };
       }
+
+      case 'personalEdits':
+        return { ok: true, data: this.personalView() };
+
+      case 'personalDismiss':
+        return this.mutatePersonal((b, now) =>
+          dismissEdit(
+            b,
+            request.key,
+            { reminderId: request.reminderId, customId: request.customId },
+            now,
+          ),
+        );
+
+      case 'personalClearBoss':
+        return this.mutatePersonal((b, now) => clearBoss(b, request.key, now));
+
+      case 'personalClearPastes':
+        return this.mutatePersonal((b, now) => clearPastes(b, now));
 
       case 'syncNow': {
         const next = await this.syncNow(Boolean(request.force));

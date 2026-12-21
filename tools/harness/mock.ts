@@ -55,6 +55,172 @@ type Init = {
 };
 const init: Init = (window as any).__harnessInit ?? {};
 
+// --- Personal layer b: "My personal edits" fixture ------------------------------
+// Mutable, so Dismiss / Clear boss / Clear pastes change what the next read
+// answers. The first boss is whichever one the planner has open (its saved
+// pick), so the card shows a real name.
+type PersonalOverride = {
+  reminderId: string;
+  kind: 'cd' | 'note' | 'other';
+  orphan: boolean;
+  label: string | null;
+  spellId: number | null;
+  who: string | null;
+  audience: string | null;
+  t: number | null;
+  timer: 'pull' | 'phase' | null;
+  ph: number | null;
+  fields: Record<string, unknown>;
+};
+type PersonalCustom = {
+  id: string;
+  kind: string;
+  source: string;
+  text: string | null;
+  spellId: number | null;
+  t: number | null;
+  timer: 'pull' | 'phase' | null;
+  ph: number | null;
+  at: number;
+};
+type PersonalBoss = {
+  key: string;
+  encounterId: number;
+  difficultyId: number;
+  rev: number;
+  hasPlan: boolean;
+  overrides: PersonalOverride[];
+  custom: PersonalCustom[];
+};
+let personalBosses: PersonalBoss[] | null = null;
+const personalFixture = (): PersonalBoss[] => {
+  const [enc, diff] = local
+    .getString(PREF.plansBoss, '3420-16')
+    .split('-')
+    .map(Number);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const custom = (
+    id: string,
+    source: string,
+    text: string,
+    t: number | null,
+  ): PersonalCustom => ({
+    id,
+    kind: source === 'paste' ? 'line' : 'reminder',
+    source,
+    text,
+    spellId: null,
+    t,
+    timer: t == null ? null : 'pull',
+    ph: null,
+    at: nowSec - 3600,
+  });
+  return [
+    {
+      key: `${enc || 3420}-${diff || 16}`,
+      encounterId: enc || 3420,
+      difficultyId: diff || 16,
+      rev: 3,
+      hasPlan: true,
+      overrides: [
+        {
+          reminderId: 'cd:aaa1',
+          kind: 'cd',
+          orphan: false,
+          label: null,
+          spellId: 31821,
+          who: 'Fixture-Aldra',
+          audience: null,
+          t: 95,
+          timer: 'pull',
+          ph: null,
+          fields: { muted: true, offset: -3 },
+        },
+        {
+          reminderId: 'note:bbb2',
+          kind: 'note',
+          orphan: false,
+          label: 'Stack in the middle',
+          spellId: null,
+          who: null,
+          audience: 'all',
+          t: 30,
+          timer: 'pull',
+          ph: null,
+          fields: { text: 'Stack on the tank, then spread for the soak' },
+        },
+        {
+          reminderId: 'cd:ccc3',
+          kind: 'cd',
+          orphan: true,
+          label: null,
+          spellId: 64843,
+          who: null,
+          audience: null,
+          t: null,
+          timer: null,
+          ph: null,
+          fields: { hidden: true },
+        },
+      ],
+      custom: [
+        custom('p1', 'paste', 'Soak the orbs on the left', null),
+        custom('p2', 'paste', 'Kite the add to the wall', null),
+        custom('a1', 'added', 'Pot before the burn', 140),
+      ],
+    },
+    {
+      key: '2999-15',
+      encounterId: 2999,
+      difficultyId: 15,
+      rev: 1,
+      hasPlan: false,
+      overrides: [],
+      custom: [custom('p3', 'paste', 'Heroic: ignore the second beam', null)],
+    },
+  ];
+};
+const personalView = () => {
+  personalBosses ??= personalFixture();
+  const bosses = personalBosses.filter(
+    (b) => b.overrides.length + b.custom.length > 0,
+  );
+  return {
+    ok: true,
+    data: {
+      available: true,
+      bosses,
+      pasteCount: bosses.reduce(
+        (n, b) => n + b.custom.filter((c) => c.source === 'paste').length,
+        0,
+      ),
+      updatedAt: Date.now() - 60_000,
+    },
+  };
+};
+const personalAnswer = (req: {
+  action?: string;
+  key?: string;
+  reminderId?: string;
+  customId?: string;
+}) => {
+  personalBosses ??= personalFixture();
+  if (req.action === 'personalDismiss') {
+    const b = personalBosses.find((x) => x.key === req.key);
+    if (b) {
+      b.overrides = b.overrides.filter((o) => o.reminderId !== req.reminderId);
+      b.custom = b.custom.filter((c) => c.id !== req.customId);
+    }
+  } else if (req.action === 'personalClearBoss') {
+    personalBosses = personalBosses.filter((b) => b.key !== req.key);
+  } else if (req.action === 'personalClearPastes') {
+    personalBosses.forEach((b) => {
+      b.custom = b.custom.filter((c) => c.source !== 'paste');
+    });
+  }
+  return personalView();
+};
+
 const overrides = new Map<string, Answer | unknown>(
   Object.entries(init.answers ?? {}),
 );
@@ -139,8 +305,18 @@ const FIXTURE_STREAMS = {
   signedIn: true,
   roles: 'Raider+ or Officer',
   streams: [
-    { name: 'Fixture-Aldra', since: new Date(Date.now() - 42 * 60000).toISOString(), viewers: 2, whepUrl: 'https://fixture.invalid/whep' },
-    { name: 'Fixture-Bram', since: new Date(Date.now() - 7 * 60000).toISOString(), viewers: 0, whepUrl: 'https://fixture.invalid/whep' },
+    {
+      name: 'Fixture-Aldra',
+      since: new Date(Date.now() - 42 * 60000).toISOString(),
+      viewers: 2,
+      whepUrl: 'https://fixture.invalid/whep',
+    },
+    {
+      name: 'Fixture-Bram',
+      since: new Date(Date.now() - 7 * 60000).toISOString(),
+      viewers: 0,
+      whepUrl: 'https://fixture.invalid/whep',
+    },
   ],
 };
 
@@ -150,7 +326,11 @@ const FIXTURE_TIMELINE = {
     { name: 'Fixture-Aldra', kind: 'player' },
     { name: "Ula'tek", kind: 'boss', npcId: 1 },
   ],
-  spells: { 20473: 'Holy Shock', 1022: 'Blessing of Protection', 99999: 'Fixture Strike' },
+  spells: {
+    20473: 'Holy Shock',
+    1022: 'Blessing of Protection',
+    99999: 'Fixture Strike',
+  },
   casts: [
     [50, 20473, 0, 1],
     [220, 20473, 0, 1],
@@ -160,7 +340,12 @@ const FIXTURE_TIMELINE = {
   ],
 };
 
-const encoders = ['obs_x264', 'obs_nvenc_h264_tex', 'obs_nvenc_hevc_tex', 'obs_nvenc_av1_tex'];
+const encoders = [
+  'obs_x264',
+  'obs_nvenc_h264_tex',
+  'obs_nvenc_hevc_tex',
+  'obs_nvenc_av1_tex',
+];
 
 const displays = [
   {
@@ -243,7 +428,15 @@ const startupState: [string, unknown[]][] = [
   ],
   [
     'updateCombatLoggingStatus',
-    [{ retail: { advanced: true, latestLogAgeMs: Date.now() - 4000 /* an mtime, despite the name */ }, retailPtr: { advanced: true, latestLogAgeMs: -1 } }],
+    [
+      {
+        retail: {
+          advanced: true,
+          latestLogAgeMs: Date.now() - 4000 /* an mtime, despite the name */,
+        },
+        retailPtr: { advanced: true, latestLogAgeMs: -1 },
+      },
+    ],
   ],
   ['updateVersionDisplay', [`v${version}`]],
   ['updateStatus', [{ state: 'idle' }]],
@@ -261,7 +454,9 @@ const logBytes = async () => {
 };
 
 // Without a backend (serve.mjs without --logs): a few canned answers.
-const pullDeskOffline = async (req: { action?: string } & Record<string, any>) => {
+const pullDeskOffline = async (
+  req: { action?: string } & Record<string, any>,
+) => {
   switch (req?.action) {
     case 'fullLog':
       return { ok: true, data: { bytes: await logBytes() } };
@@ -269,7 +464,10 @@ const pullDeskOffline = async (req: { action?: string } & Record<string, any>) =
       // AnalyzeView reads `data.presets || {}`: an object, not an array.
       return { ok: true, data: { presets: {} } };
     case 'permissionsMe':
-      return { ok: true, data: { owner: true, viewAs: null, roles: [], can: {} } };
+      return {
+        ok: true,
+        data: { owner: true, viewAs: null, roles: [], can: {} },
+      };
     case 'journalSpells':
       return { ok: true, data: { spells: {}, pending: 0 } };
     case 'spellNames':
@@ -291,14 +489,24 @@ const pullDesk = async (req: { action?: string } & Record<string, any>) => {
     return { ok: false, error: `connect ECONNREFUSED (${String(e)})` };
   }
   if (res.status === 404) return pullDeskOffline(req);
-  if (req?.action === 'fullLog' && (res.headers.get('content-type') ?? '').includes('octet-stream')) {
-    return { ok: true, data: { bytes: new Uint8Array(await res.arrayBuffer()) } };
+  if (
+    req?.action === 'fullLog' &&
+    (res.headers.get('content-type') ?? '').includes('octet-stream')
+  ) {
+    return {
+      ok: true,
+      data: { bytes: new Uint8Array(await res.arrayBuffer()) },
+    };
   }
   const body = await res.json();
   // The harness's guild server wasn't installed by update-server.cmd, so its
   // /health has no version (the card would read "Guild server ·"). A real
   // server reports the release it was installed from: the app's own.
-  if (req?.action === 'serverHealth' && body?.ok && body.data?.server === null) {
+  if (
+    req?.action === 'serverHealth' &&
+    body?.ok &&
+    body.data?.server === null
+  ) {
     body.data.server = version;
   }
   return body;
@@ -321,8 +529,24 @@ const table: Record<string, Answer> = {
   getSensibleEncoderDefault: () => 'obs_nvenc_h264_tex',
   getHardwareAcceleration: () => true,
   getAllDisplays: () => displays,
-  getDisplayInfo: () => ({ canvasWidth: 1920, canvasHeight: 1080, previewWidth: 960, previewHeight: 540 }),
-  getSourcePosition: () => ({ x: 0, y: 0, width: 1920, height: 1080, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, sourceWidth: 1920, sourceHeight: 1080 }),
+  getDisplayInfo: () => ({
+    canvasWidth: 1920,
+    canvasHeight: 1080,
+    previewWidth: 960,
+    previewHeight: 540,
+  }),
+  getSourcePosition: () => ({
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    cropLeft: 0,
+    cropRight: 0,
+    cropTop: 0,
+    cropBottom: 0,
+    sourceWidth: 1920,
+    sourceHeight: 1080,
+  }),
   getAudioSourceProperties: () => [audioChoices],
   createAudioSource: (args) => args?.[0] ?? 'WCR Audio Source 3',
   audioSettingsOpen: () => undefined,
@@ -333,14 +557,28 @@ const table: Record<string, Answer> = {
   liveStreamGetState: () => ({ live: false, state: 'idle' }),
   liveStreamToggle: () => ({ live: false, state: 'idle' }),
   // The fixture streams have no WebRTC server: the Live page's own error.
-  liveWatch: () => ({ error: 'The live server (MediaMTX) is not running (harness).' }),
+  liveWatch: () => ({
+    error: 'The live server (MediaMTX) is not running (harness).',
+  }),
   liveUnwatch: () => undefined,
   getTimeline: () => FIXTURE_TIMELINE,
   getShareableLink: () => 'https://fixture.invalid/link/abc123',
   getOrCreateChatCorrelator: () => 'fixture-correlator',
   getChatMessages: () => [
-    { id: 1, timestamp: Date.now() - 600000, userName: 'Fixture-Aldra', message: 'Nice kill!', correlator: 'fixture-correlator' },
-    { id: 2, timestamp: Date.now() - 500000, userName: 'Fixture-Bram', message: 'Healers were great.', correlator: 'fixture-correlator' },
+    {
+      id: 1,
+      timestamp: Date.now() - 600000,
+      userName: 'Fixture-Aldra',
+      message: 'Nice kill!',
+      correlator: 'fixture-correlator',
+    },
+    {
+      id: 2,
+      timestamp: Date.now() - 500000,
+      userName: 'Fixture-Bram',
+      message: 'Healers were great.',
+      correlator: 'fixture-correlator',
+    },
   ],
   bugReport: () => ({ ok: true }),
   uploadFailureAction: () => [],
@@ -349,8 +587,13 @@ const table: Record<string, Answer> = {
       action?: string;
       autoSync?: boolean;
       wowRetailPath?: string;
+      key?: string;
+      reminderId?: string;
+      customId?: string;
     };
-    if (req.action === 'openAddonsDir') return { ok: true, data: { opened: true } };
+    if (req.action === 'openAddonsDir')
+      return { ok: true, data: { opened: true } };
+    if (req.action?.startsWith('personal')) return personalAnswer(req);
     const uninstalled = req.action === 'uninstallAddons';
     return {
       ok: true,
@@ -362,8 +605,7 @@ const table: Record<string, Answer> = {
         wowRetailPathOverride: req.wowRetailPath ?? '',
         wowRetailPathOverrideInvalid: false,
         wowPathSource: req.wowRetailPath ? 'override' : 'retailLogPath',
-        addonsDir:
-          'C:\\Games\\World of Warcraft\\_retail_\\Interface\\AddOns',
+        addonsDir: 'C:\\Games\\World of Warcraft\\_retail_\\Interface\\AddOns',
         installedVersion: uninstalled ? null : '0.1.0',
         bundledVersion: '0.1.0',
         addonUpToDate: !uninstalled,
@@ -411,6 +653,11 @@ const table: Record<string, Answer> = {
         accountsCount: 1,
         lastAwardImportAt: null,
         importedAwardsCount: 0,
+        personal: {
+          lastUploadAt: Date.now() - 2 * 60_000,
+          uploadedBuckets: 2,
+          error: null,
+        },
         error: null,
         addonUpdate: {
           source: 'download',
@@ -424,13 +671,25 @@ const table: Record<string, Answer> = {
       },
     };
   },
-  signInWithDiscord: () => ({ ok: true, userName: 'Harness Raider', guildName: 'Room Forty' }),
+  signInWithDiscord: () => ({
+    ok: true,
+    userName: 'Harness Raider',
+    guildName: 'Room Forty',
+  }),
   cancelDiscordSignIn: () => undefined,
   signOutDiscord: () => undefined,
   selectPath: () => 'D:\\Recordings',
   selectFile: () => 'C:\\fixture\\file.txt',
   selectImage: () => 'C:\\fixture\\image.png',
-  getNextKeyPress: () => ({ keyCode: 59, mouseButton: -1, altKey: false, ctrlKey: false, shiftKey: false, metaKey: false, type: 0 }),
+  getNextKeyPress: () => ({
+    keyCode: 59,
+    mouseButton: -1,
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false,
+    type: 0,
+  }),
   getLogDiagnostics: () => ({
     dir: 'C:\\Users\\fixture\\AppData\\Roaming\\RoomFortyRecorder\\logs',
     files: ['main.log'],
@@ -460,7 +719,10 @@ const invoke = async (channel: string, args: unknown[] = []) => {
     result = d ? await d(args) : { ok: false, error: 'not mocked' };
   }
   if (channel === 'pullDesk' && (result as any)?.ok === false) {
-    failures.push({ action: String(action), error: String((result as any).error) });
+    failures.push({
+      action: String(action),
+      error: String((result as any).error),
+    });
   }
   return result;
 };
@@ -479,11 +741,16 @@ const sendSync = (channel: string, args: unknown[] = []) => {
 const noop = () => {};
 
 // The preload also exposes helper methods; most just invoke or send.
-const helper = (name: string) => (...args: unknown[]) => {
-  messages.push({ channel: name, args });
-  return undefined;
-};
-const asInvoke = (name: string) => (...args: unknown[]) => invoke(name, args);
+const helper =
+  (name: string) =>
+  (...args: unknown[]) => {
+    messages.push({ channel: name, args });
+    return undefined;
+  };
+const asInvoke =
+  (name: string) =>
+  (...args: unknown[]) =>
+    invoke(name, args);
 
 (window as any).electron = {
   ipcRenderer: {

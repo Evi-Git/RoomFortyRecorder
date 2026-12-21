@@ -41,6 +41,7 @@ import {
 import { SPELL_CATEGORIES, SpellCategory } from './spells';
 import TimelineView from './timeline/TimelineView';
 import GridView from './grid/GridView';
+import PersonalEdits from './PersonalEdits';
 import MyAssignments from './MyAssignments';
 import Versions from './Versions';
 import WeekPicker from './WeekPicker';
@@ -59,11 +60,16 @@ const VIEWS: { key: PlanView; label: string }[] = [
   { key: 'timeline', label: 'Timeline' },
   { key: 'grid', label: 'Grid' },
   { key: 'mine', label: 'My assignments' },
+  { key: 'personal', label: 'My personal edits' },
   { key: 'versions', label: 'Versions' },
 ];
 
 const isView = (v: unknown): v is PlanView =>
-  v === 'timeline' || v === 'grid' || v === 'mine' || v === 'versions';
+  v === 'timeline' ||
+  v === 'grid' ||
+  v === 'mine' ||
+  v === 'personal' ||
+  v === 'versions';
 
 const ipc = window.electron.ipcRenderer;
 
@@ -534,6 +540,14 @@ const PlansPage = () => {
     );
   } else if (!bosses) {
     body = <LoadingState label="Loading bosses…" />;
+  } else if (view === 'personal') {
+    // Personal edits don't need a plan doc or the editor.
+    body = (
+      <PersonalEdits
+        bosses={bosses}
+        selectedKey={boss ? bossKey(boss) : undefined}
+      />
+    );
   } else if (!editor) {
     body = (
       <EmptyState>
