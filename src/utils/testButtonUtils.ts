@@ -1,7 +1,7 @@
 import { VideoCategory } from '../types/VideoCategory';
 import Poller from './Poller';
 import { testDataRaid, testDataDungeon } from './testButtonData';
-import CombatLogWatcher from '../parsing/CombatLogWatcher';
+import type CombatLogWatcher from '../parsing/CombatLogWatcher';
 
 let testRunning = false;
 let endTimer: ReturnType<typeof setTimeout> | undefined;
@@ -32,7 +32,7 @@ const getAdjustedDate = (seconds = 0): string => {
 /**
  * Forget a running test: its end line is never sent, so it can't end a real
  * pull that starts in the meantime, and the next test can run straight away.
- * The caller stops the recording.
+ * LogHandler calls this whenever an activity ends, whatever ended it.
  */
 export const cancelRetailRecordingTest = () => {
   clearTimeout(endTimer);
@@ -95,6 +95,8 @@ export const runRetailRecordingTest = (
   });
 
   if (!endTest) {
+    // Nothing left to send, so nothing that should block the next test.
+    testRunning = false;
     return;
   }
 

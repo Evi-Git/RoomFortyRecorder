@@ -2,8 +2,9 @@
 
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { AppState, RecStatus } from '../../main/types';
+import { ActivityStatus, AppState, RecStatus } from '../../main/types';
 import { Language } from '../../localisation/phrases';
+import { VideoCategory } from '../../types/VideoCategory';
 
 // Hover cards open on a delay; show the content straight away.
 jest.mock('../../renderer/components/HoverCard/HoverCard', () => {
@@ -12,7 +13,7 @@ jest.mock('../../renderer/components/HoverCard/HoverCard', () => {
 });
 
 describe('TestButton', () => {
-  test('offers to stop a test it started, but not a real pull', async () => {
+  test('offers to stop its own test, never a real pull', async () => {
     const sendMessage = jest.fn();
     const forceStopRecording = jest.fn();
     (window as unknown as { electron: unknown }).electron = {
@@ -20,25 +21,34 @@ describe('TestButton', () => {
     };
     const { default: TestButton } = await import('../../renderer/TestButton');
     const appState = { language: Language.ENGLISH } as unknown as AppState;
-    const at = (recorderStatus: RecStatus) => (
-      <TestButton recorderStatus={recorderStatus} appState={appState} />
+    const at = (
+      recorderStatus: RecStatus,
+      activityStatus: ActivityStatus | null = null,
+    ) => (
+      <TestButton
+        recorderStatus={recorderStatus}
+        appState={appState}
+        activityStatus={activityStatus}
+      />
     );
+    const recordingSince = (start: number) =>
+      at(RecStatus.Recording, { category: VideoCategory.Raids, start });
+    const stopButton = () => screen.queryByText('Force Stop');
 
-    // A real pull: nothing to stop here.
-    const { rerender } = render(at(RecStatus.Recording));
-    expect(screen.queryByText('Force Stop')).toBeNull();
+    const { rerender } = render(recordingSince(Date.now()));
+    expect(stopButton()).toBeNull();
 
     rerender(at(RecStatus.ReadyToRecord));
+    const clicked = Date.now();
     fireEvent.click(screen.getByText('Raids'));
     expect(sendMessage).toHaveBeenCalledWith('test', ['Raids', true]);
 
-    rerender(at(RecStatus.Recording));
+    rerender(recordingSince(clicked + 50));
     fireEvent.click(screen.getByText('Force Stop'));
     expect(forceStopRecording).toHaveBeenCalledTimes(1);
 
-    // The next recording is a real pull again.
-    rerender(at(RecStatus.ReadyToRecord));
-    rerender(at(RecStatus.Recording));
-    expect(screen.queryByText('Force Stop')).toBeNull();
+    // A boss pulled during the test takes over without leaving Recording.
+    rerender(recordingSince(clicked + 5000));
+    expect(stopButton()).toBeNull();
   });
 });

@@ -1,56 +1,133 @@
-import type CombatLogWatcher from '../../parsing/CombatLogWatcher';
+import LogHandler from '../../parsing/LogHandler';
+import RetailLogHandler from '../../parsing/RetailLogHandler';
 import { VideoCategory } from '../../types/VideoCategory';
-import {
-  cancelRetailRecordingTest,
-  runRetailRecordingTest,
-} from '../../utils/testButtonUtils';
+import { runRetailRecordingTest } from '../../utils/testButtonUtils';
 
+// Stopping the recorder takes a moment, like OBS.
+const STOP_MS = 300;
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+jest.mock('../../main/Recorder', () => ({
+  __esModule: true,
+  default: {
+    getInstance: () => ({
+      startRecording: () => Promise.resolve(),
+      stop: () => wait(STOP_MS),
+      startBuffer: () => Promise.resolve(),
+      getAndClearLastFile: () => 'test.mp4',
+    }),
+  },
+}));
+jest.mock('../../main/VideoProcessQueue', () => ({
+  __esModule: true,
+  default: { getInstance: () => ({ queueVideo: jest.fn() }) },
+}));
+jest.mock('../../main/PullDesk', () => ({
+  __esModule: true,
+  default: {
+    getInstance: () => ({ onLogLine: jest.fn(), reportBossPercent: jest.fn() }),
+  },
+}));
+jest.mock('../../main/main', () => ({ playSoundAlert: jest.fn() }));
+jest.mock('../../main/util', () => ({
+  emitErrorReport: jest.fn(),
+  getSortedFiles: () => Promise.resolve([]),
+  refreshInstantReplayState: jest.fn(),
+}));
+jest.mock('../../utils/configUtils', () => ({
+  allowRecordCategory: () => true,
+}));
+jest.mock('../../config/ConfigService', () => ({
+  __esModule: true,
+  default: { getInstance: () => ({ get: () => '' }) },
+}));
 jest.mock('../../utils/Poller', () => ({
   __esModule: true,
   default: { getInstance: () => ({ isWowRunning: () => true }) },
 }));
 
+const stamp = () => {
+  const now = new Date();
+  const ms = String(now.getMilliseconds()).padStart(3, '0');
+  return `${now.getMonth() + 1}/${now.getDate()} ${now.toLocaleTimeString('en-GB')}.${ms}`;
+};
+
 describe('recording test', () => {
-  const handleLogLine = jest.fn();
-  const watcher = { handleLogLine } as unknown as CombatLogWatcher;
-  const lines = () => handleLogLine.mock.calls.map(([line]) => String(line));
-  const ends = () => lines().filter((l) => l.includes('ENCOUNTER_END'));
+  let handler: RetailLogHandler;
+
+  const startTest = (endTest = true) =>
+    runRetailRecordingTest(
+      VideoCategory.Raids,
+      handler.combatLogWatcher,
+      endTest,
+    );
+  const pullRealBoss = () =>
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  ENCOUNTER_START,3009,"Real Boss",16,20,2769`,
+    );
+  const seconds = (n: number) => jest.advanceTimersByTimeAsync(n * 1000);
+  const recording = () =>
+    (LogHandler.activity as unknown as { encounterID?: number } | undefined)
+      ?.encounterID;
 
   beforeEach(() => {
     jest.useFakeTimers();
-    handleLogLine.mockClear();
+    ['info', 'debug', 'warn', 'error'].forEach((level) =>
+      jest.spyOn(console, level as 'info').mockImplementation(() => {}),
+    );
+    LogHandler.setStateChangeCallback(() => {});
+    handler = new RetailLogHandler('');
   });
 
   afterEach(() => {
-    cancelRetailRecordingTest();
+    LogHandler.dropActivity();
+    handler.destroy();
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
-  test('ends on its own after 20 seconds', () => {
-    runRetailRecordingTest(VideoCategory.Raids, watcher);
-    expect(ends()).toHaveLength(0);
-    jest.advanceTimersByTime(20000);
-    expect(ends()).toHaveLength(1);
+  test('ends on its own after 20 seconds', async () => {
+    startTest();
+    await seconds(1);
+    expect(recording()).toBe(9999);
+    await seconds(20);
+    expect(recording()).toBeUndefined();
   });
 
-  test('a stopped test never sends its end line, and another can start', () => {
-    runRetailRecordingTest(VideoCategory.Raids, watcher);
-    const started = lines().length;
-    cancelRetailRecordingTest();
-    jest.advanceTimersByTime(60000);
-    expect(lines()).toHaveLength(started);
-
-    runRetailRecordingTest(VideoCategory.Raids, watcher);
-    expect(lines()).toHaveLength(started * 2);
+  test('a boss pulled during the test is recorded to its own end', async () => {
+    startTest();
+    await seconds(5);
+    pullRealBoss();
+    await seconds(1);
+    expect(recording()).toBe(3009);
+    await seconds(60);
+    expect(recording()).toBe(3009);
   });
 
-  test('stopping a test that never ends by itself frees the next one', () => {
-    runRetailRecordingTest(VideoCategory.Raids, watcher, false);
-    const started = lines().length;
-    runRetailRecordingTest(VideoCategory.Raids, watcher);
-    expect(lines()).toHaveLength(started);
-    cancelRetailRecordingTest();
-    runRetailRecordingTest(VideoCategory.Raids, watcher);
-    expect(lines()).toHaveLength(started * 2);
+  test('Force Stop ends it at once, and a pull right after is kept', async () => {
+    startTest();
+    await seconds(3);
+    const stopped = LogHandler.forceEndActivity();
+    expect(recording()).toBeUndefined();
+    pullRealBoss();
+    await seconds(60);
+    await stopped;
+    expect(recording()).toBe(3009);
+  });
+
+  test('another test can start after one was stopped, or never ends', async () => {
+    startTest();
+    await seconds(3);
+    await Promise.all([LogHandler.forceEndActivity(), seconds(1)]);
+    startTest(false);
+    await seconds(60);
+    expect(recording()).toBe(9999);
+    await Promise.all([LogHandler.forceEndActivity(), seconds(1)]);
+    startTest();
+    await seconds(1);
+    expect(recording()).toBe(9999);
   });
 });

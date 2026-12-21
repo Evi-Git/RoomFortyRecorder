@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { VideoCategory } from 'types/VideoCategory';
-import { AppState, RecStatus } from 'main/types';
+import { ActivityStatus, AppState, RecStatus } from 'main/types';
 import { FlaskConical } from 'lucide-react';
 import {
   getLocaleCategoryLabel,
@@ -20,18 +20,27 @@ const ipc = window.electron.ipcRenderer;
 interface IProps {
   recorderStatus: RecStatus;
   appState: AppState;
+  activityStatus: ActivityStatus | null;
 }
 
+/** A recording that starts this close to the click is the test, not a pull. */
+const TEST_START_MS = 2000;
+
+/** Start a test recording. Returns when. */
+const sendTest = (category: VideoCategory, endTest: boolean) => {
+  ipc.sendMessage('test', [category, endTest]);
+  return Date.now();
+};
+
 const TestButton: React.FC<IProps> = (props: IProps) => {
-  const { recorderStatus, appState } = props;
+  const { recorderStatus, appState, activityStatus } = props;
+  const [testClickedAt, setTestClickedAt] = useState<number | null>(null);
 
-  // A test started here is being recorded, so the popover offers to stop it.
-  const [testing, setTesting] = useState(false);
-
-  useEffect(() => {
-    if (recorderStatus !== RecStatus.Recording) return undefined;
-    return () => setTesting(false);
-  }, [recorderStatus]);
+  const recordingTest =
+    recorderStatus === RecStatus.Recording &&
+    activityStatus !== null &&
+    testClickedAt !== null &&
+    Math.abs(activityStatus.start - testClickedAt) < TEST_START_MS;
 
   const testCategories = [VideoCategory.Raids, VideoCategory.MythicPlus];
 
@@ -43,8 +52,7 @@ const TestButton: React.FC<IProps> = (props: IProps) => {
     // 'Ctrl-Alt-Click' will initiate a test but won't finish it
     // and requires a force stop of the recording.
     const endTest = !(event.ctrlKey && event.altKey);
-    ipc.sendMessage('test', [category, endTest]);
-    setTesting(true);
+    setTestClickedAt(sendTest(category, endTest));
   };
 
   const getPopover = () => {
@@ -74,7 +82,7 @@ const TestButton: React.FC<IProps> = (props: IProps) => {
       );
     }
 
-    if (testing && recorderStatus === RecStatus.Recording) {
+    if (recordingTest) {
       return (
         <Button size="sm" onClick={() => ipc.forceStopRecording()}>
           {getLocalePhrase(appState.language, Phrase.StatusButtonForceEndLabel)}

@@ -41,10 +41,7 @@ import {
   validateBaseConfig,
 } from '../utils/configUtils';
 import { ERecordingState } from './obsEnums';
-import {
-  cancelRetailRecordingTest,
-  runRetailRecordingTest,
-} from '../utils/testButtonUtils';
+import { runRetailRecordingTest } from '../utils/testButtonUtils';
 import VideoProcessQueue from './VideoProcessQueue';
 import LogHandler from 'parsing/LogHandler';
 import { withWatcherState } from './watcherStatus';
@@ -484,8 +481,7 @@ export default class Manager {
   private async applyBaseConfig(config: BaseConfig, startup: boolean) {
     await this.recorder.configureBase(config, startup);
 
-    LogHandler.activity = undefined;
-    LogHandler.overrunning = false;
+    LogHandler.dropActivity();
     LogHandler.setStateChangeCallback(() => this.refreshStatus());
 
     if (!startup) {
@@ -682,7 +678,6 @@ export default class Manager {
 
     // Handles a click of the force stop button.
     ipcMain.on('forceStopRecording', async () => {
-      cancelRetailRecordingTest();
       LogHandler.forceEndActivity();
     });
 

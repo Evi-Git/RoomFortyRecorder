@@ -26,6 +26,7 @@ import { allowRecordCategory } from '../utils/configUtils';
 import { assert } from 'console';
 import Manual from 'activitys/Manual';
 import { playSoundAlert } from 'main/main';
+import { cancelRetailRecordingTest } from '../utils/testButtonUtils';
 import Poller from 'utils/Poller';
 import { emitErrorReport, refreshInstantReplayState } from 'main/util';
 import AsyncQueue from 'utils/AsyncQueue';
@@ -377,6 +378,7 @@ export default abstract class LogHandler {
     const lastActivity = LogHandler.activity;
     LogHandler.overrunning = true;
     LogHandler.activity = undefined;
+    cancelRetailRecordingTest();
 
     const { overrun } = lastActivity;
 
@@ -514,13 +516,15 @@ export default abstract class LogHandler {
     LogHandler.activity.overrun = 0;
 
     LogHandler.activity.end(endDate, false);
+    // Clears the activity before it waits for the recorder. Don't clear it again
+    // here: a new pull may have started by then.
     await LogHandler.endActivity();
-    LogHandler.activity = undefined;
   }
 
   public static dropActivity() {
     LogHandler.overrunning = false;
     LogHandler.activity = undefined;
+    cancelRetailRecordingTest();
   }
 
   protected isMythicPlus() {
