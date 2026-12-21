@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { VideoCategory } from 'types/VideoCategory';
 import { AppState, RecStatus } from 'main/types';
 import { FlaskConical } from 'lucide-react';
@@ -25,6 +25,14 @@ interface IProps {
 const TestButton: React.FC<IProps> = (props: IProps) => {
   const { recorderStatus, appState } = props;
 
+  // A test started here is being recorded, so the popover offers to stop it.
+  const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    if (recorderStatus !== RecStatus.Recording) return undefined;
+    return () => setTesting(false);
+  }, [recorderStatus]);
+
   const testCategories = [VideoCategory.Raids, VideoCategory.MythicPlus];
 
   const runTest = (
@@ -36,6 +44,7 @@ const TestButton: React.FC<IProps> = (props: IProps) => {
     // and requires a force stop of the recording.
     const endTest = !(event.ctrlKey && event.altKey);
     ipc.sendMessage('test', [category, endTest]);
+    setTesting(true);
   };
 
   const getPopover = () => {
@@ -64,6 +73,15 @@ const TestButton: React.FC<IProps> = (props: IProps) => {
         </div>
       );
     }
+
+    if (testing && recorderStatus === RecStatus.Recording) {
+      return (
+        <Button size="sm" onClick={() => ipc.forceStopRecording()}>
+          {getLocalePhrase(appState.language, Phrase.StatusButtonForceEndLabel)}
+        </Button>
+      );
+    }
+
     return (
       <div className="flex flex-col gap-y-2">
         <p className="text-xs text-foreground">

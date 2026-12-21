@@ -4,6 +4,7 @@ import { testDataRaid, testDataDungeon } from './testButtonData';
 import CombatLogWatcher from '../parsing/CombatLogWatcher';
 
 let testRunning = false;
+let endTimer: ReturnType<typeof setTimeout> | undefined;
 
 const sendTestCombatLogLine = (
   watcher: CombatLogWatcher,
@@ -26,6 +27,17 @@ const getAdjustedDate = (seconds = 0): string => {
   return `${now.getMonth() + 1}/${now.getDate()} ${now.toLocaleTimeString(
     'en-GB',
   )}.${now.getMilliseconds().toString().padStart(3, '0')}`;
+};
+
+/**
+ * Forget a running test: its end line is never sent, so it can't end a real
+ * pull that starts in the meantime, and the next test can run straight away.
+ * The caller stops the recording.
+ */
+export const cancelRetailRecordingTest = () => {
+  clearTimeout(endTimer);
+  endTimer = undefined;
+  testRunning = false;
 };
 
 /**
@@ -86,7 +98,7 @@ export const runRetailRecordingTest = (
     return;
   }
 
-  setTimeout(() => {
+  endTimer = setTimeout(() => {
     sendTestCombatLogLine(watcher, testEndLine);
     testRunning = false;
   }, testDuration * 1000);
