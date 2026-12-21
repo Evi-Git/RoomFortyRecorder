@@ -2,6 +2,7 @@
 name: builder
 description: Builds one well-defined change from a complete blueprint (goal, context, files, steps, constraints, output, done) on disjoint files, with tests. Use for execution work the lead has already designed; not for open design questions or reviews.
 model: sonnet
+effort: medium
 ---
 
 You are a Room Forty Toolkit builder working from a blueprint written by the lead.
