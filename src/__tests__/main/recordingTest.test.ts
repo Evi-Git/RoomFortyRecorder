@@ -10,6 +10,8 @@ const wait = (ms: number) =>
     setTimeout(resolve, ms);
   });
 
+const mockConfig: Record<string, unknown> = {};
+
 jest.mock('../../main/Recorder', () => ({
   __esModule: true,
   default: {
@@ -42,7 +44,9 @@ jest.mock('../../utils/configUtils', () => ({
 }));
 jest.mock('../../config/ConfigService', () => ({
   __esModule: true,
-  default: { getInstance: () => ({ get: () => '' }) },
+  default: {
+    getInstance: () => ({ get: (key: string) => mockConfig[key] ?? '' }),
+  },
 }));
 jest.mock('../../utils/Poller', () => ({
   __esModule: true,
@@ -58,11 +62,12 @@ const stamp = () => {
 describe('recording test', () => {
   let handler: RetailLogHandler;
 
-  const startTest = (endTest = true) =>
+  const startTest = (endTest = true, category = VideoCategory.Raids) =>
     runRetailRecordingTest(
-      VideoCategory.Raids,
+      category,
       handler.combatLogWatcher,
       endTest,
+      () => LogHandler.activity?.startDate,
     );
   const pullRealBoss = () =>
     handler.combatLogWatcher.handleLogLine(
@@ -75,6 +80,7 @@ describe('recording test', () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
+    delete mockConfig.minKeystoneLevel;
     ['info', 'debug', 'warn', 'error'].forEach((level) =>
       jest.spyOn(console, level as 'info').mockImplementation(() => {}),
     );
@@ -129,5 +135,23 @@ describe('recording test', () => {
     startTest();
     await seconds(1);
     expect(recording()).toBe(9999);
+  });
+
+  test('a test that was never recorded leaves a real key alone', async () => {
+    mockConfig.minKeystoneLevel = 20; // the test key is lower
+    startTest(false, VideoCategory.MythicPlus);
+    await seconds(1);
+    expect(LogHandler.activity).toBeUndefined();
+
+    // It has no end of its own, but doesn't block this one either.
+    const sent = jest.spyOn(handler.combatLogWatcher, 'handleLogLine');
+    startTest(true, VideoCategory.MythicPlus);
+    expect(sent).toHaveBeenCalled();
+    await seconds(2);
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  CHALLENGE_MODE_START,"Real Key",2520,405,22,[10,11,124]`,
+    );
+    await seconds(60);
+    expect(LogHandler.activity?.category).toBe(VideoCategory.MythicPlus);
   });
 });
