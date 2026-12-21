@@ -81,12 +81,26 @@ export type AddonSyncStatus = {
   lastAwardImportAt: number | null;
   /** Count of loot awards ingested this session. */
   importedAwardsCount: number;
+  /**
+   * Personal reminder layer sync (SavedVariables -> server). Optional so older
+   * snapshots still type-check; always set by the main process.
+   */
+  personal?: PersonalSyncStatus;
   /** Plain error message when `state === 'error'`, else null. */
   error: string | null;
   /** Addon-only updates from `addon-v*` GitHub releases (see `addonUpdater.ts`). */
   addonUpdate: AddonUpdateStatus;
   /** Set when an install changed the addon version, so the app can say to /reload. */
   addonNotice: AddonUpdateNotice | null;
+};
+
+export type PersonalSyncStatus = {
+  /** Epoch ms of the last successful upload, else null. */
+  lastUploadAt: number | null;
+  /** Buckets uploaded this session. */
+  uploadedBuckets: number;
+  /** Readable reason the last upload failed (e.g. the 512 KB limit), else null. */
+  error: string | null;
 };
 
 export type AddonUpdateStatus = {
@@ -128,6 +142,8 @@ export type AddonBundle = {
   roster?: Record<string, unknown>;
   loot?: Record<string, unknown>;
   timerOverrides?: Record<string, unknown>;
+  /** The caller's personal layer (absent on older servers). */
+  personal?: { rev: number; owner: string; buckets: Record<string, unknown> };
   [extra: string]: unknown;
 };
 

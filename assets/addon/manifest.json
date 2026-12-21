@@ -14,7 +14,7 @@
     "RoomForty/Profile.lua": "969d54596c7ee9774182b67832b467453252cc51b18d67359e80e8401f4ec021",
     "RoomForty/ReadyCheck.lua": "a0954ef2c2a51705b6c54002b1b1a7770fb11066419dcc705bc3354b87a2bc27",
     "RoomForty/RoomForty.toc": "f028d2912b31f39c9c73d6403d063d0ac8cb1d0f57267ef12c9d0c513f52772d",
-    "RoomForty/Settings.lua": "845c79a6e06ea317b510faf59fd4745839652ef71843bbeda07db5d5c0a723ab",
+    "RoomForty/Settings.lua": "5c4a1ef2cefbf9d4bdb8029c7fa9c5e0a21dd6ac4fec6d0b0fa4262bdf3ea0f5",
     "RoomForty/Theme.lua": "76362c7ed8c1f344182887a4c7ce0d66d982926c10d7c8ce126cb4e0404e9c0d",
     "RoomForty/Widgets.lua": "0c7b92e742b18baf519fc233829199ae077c7d14f1551f1bb4f687c1a5e257e5",
     "RoomForty_QoL/AutoInvite.lua": "0f6d490f0b412d6d43b2161144a3fd97fa9cce76ac1b6d932ddb0660b48416de",
@@ -24,10 +24,11 @@
     "RoomForty_QoL/Tooltips.lua": "fe79f21d548b686283cec85f08e6aa84c3503760b942528ad24673ce5e7871e4",
     "RoomForty_Reminders/Display.lua": "9125b77a8af0391968db689b1c8b116029268c6ce108c33cf12d2a0f95ebd439",
     "RoomForty_Reminders/Engine.lua": "06977a09637cefec0b99a5e3f9a30f7c8ab98d218380fbd7fb62d066d59cb84f",
-    "RoomForty_Reminders/LivePush.lua": "83cec5fb4107d01676a5c113a4c003680d3a1b2eb0bfd37418ba9d1bfccaf93d",
+    "RoomForty_Reminders/LivePush.lua": "fd7f386e16e7d43b284c003bde96d886bcefd2ea12fe9be990fe770e1bce8320",
     "RoomForty_Reminders/NoteParser.lua": "c61bd1034ef3b4a471f8678cdd49a9166f28d50c27027c52074cf9e0e2dc1092",
-    "RoomForty_Reminders/PlanMerge.lua": "3f2ed6dfec6547340e79de40ddbb15040d114e243d3af7154f55748e65b9050c",
-    "RoomForty_Reminders/RoomForty_Reminders.toc": "ed26eb5974b9f7b85b6637ac39b6ece3ac7c26a03c8bfeb8d337cd0738a92e6e",
+    "RoomForty_Reminders/Personal.lua": "b621a71a8045fa7def584f97445ef461d2440dee5dc2838243f3474bf86de108",
+    "RoomForty_Reminders/PlanMerge.lua": "b7769f670bb90b3d2a432a8d629cd28259f7f531fe5f16cb9442b7b190ad362c",
+    "RoomForty_Reminders/RoomForty_Reminders.toc": "50fbdb7b437c112f6acb249115ab5870e9ed51a4d8c9289cdafac51cb4ce224a",
     "RoomForty_Reminders/TagMatcher.lua": "2cd1c85ad3dc11eb3b213689b7d304fdf0a61dc9477d11ad110462ba71147c43"
   }
 }

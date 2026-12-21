@@ -383,3 +383,105 @@ test('loot sims/ledger notifications reuse their recipients', async () => {
   assert.deepEqual(hub.sent.map((s) => s.to).sort(), [ids.alice, ids.officer].sort());
   sync.close();
 });
+
+// ---- Personal layer ------------------------------------------------------------
+
+const personalSetup = async ({ hub = null } = {}) => {
+  const { createPersonal } = await import('./personal.mjs');
+  const personal = createPersonal({ storage: tmp(), now: () => NOW, log: () => {} });
+  const collab = createCollab({ storage: tmp(), can: collabCan, charactersOf: () => [], now: () => NOW, sweepMs: 3600000, log: () => {} });
+  registerRosterTypes(collab);
+  registerPlanType(collab);
+  const sync = createAddonSync({ collab, hub, personal, canUser: async () => false, now: () => NOW, debounceMs: 5, log: () => {} });
+  const call = async (user, method, body, headers = {}, rest = ['personal']) => {
+    const res = {
+      writeHead(status, h) {
+        this.status = status;
+        this.headers = h;
+      },
+      end() {},
+    };
+    await sync.handle({ method, headers, body }, res, rest, {
+      json,
+      fail,
+      readBody,
+      guild: 'g1',
+      person: who(user),
+      can: async (key) => (caps[user] ?? []).includes(key),
+    });
+    return res;
+  };
+  return { sync, call, personal };
+};
+const pb = (rev, id = 'cd:a') => ({ '3009-16': { rev, overrides: { [id]: { muted: true } }, custom: [] } });
+
+test('personal: GET empty carries an owner; PUT then GET return the doc', async () => {
+  const { call } = await personalSetup();
+  const empty = await call('alice', 'GET');
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.body.personal.buckets, {});
+  assert.equal(empty.body.personal.rev, 0);
+  assert.match(empty.body.personal.owner, /^[0-9a-f]{12}$/);
+  const put = await call('alice', 'PUT', { buckets: pb(NOW - 1000) });
+  assert.equal(put.status, 200);
+  assert.deepEqual(put.body.personal.buckets, pb(NOW - 1000));
+  assert.equal(put.body.personal.rev, NOW - 1000);
+  assert.deepEqual((await call('alice', 'GET')).body.personal, put.body.personal);
+});
+
+test('personal: bundle holds only the caller\'s doc, even under X-View-As-Role', async () => {
+  const { call } = await personalSetup();
+  await call('alice', 'PUT', { buckets: pb(NOW - 1000, 'cd:alice') });
+  const a = await call('alice', 'GET', undefined, {}, ['bundle']);
+  assert.deepEqual(Object.keys(a.body.personal.buckets), ['3009-16']);
+  assert.ok(a.body.personal.buckets['3009-16'].overrides['cd:alice']);
+  const b = await call('bob', 'GET', undefined, {}, ['bundle']);
+  assert.deepEqual(b.body.personal.buckets, {});
+  assert.notEqual(b.body.personal.owner, a.body.personal.owner);
+  assert.ok(!JSON.stringify(b.body).includes('cd:alice'));
+  const viewAs = await call('alice', 'GET', undefined, { 'x-view-as-role': 'Raider' }, ['bundle']);
+  assert.deepEqual(viewAs.body.personal, a.body.personal);
+  // A caller with no Discord id gets no personal section and cannot use the routes.
+  const res = {};
+  await sync_noId(res);
+  async function sync_noId(r) {
+    const { sync } = await personalSetup();
+    await sync.handle({ method: 'GET', headers: {} }, r, ['personal'], { json, fail, readBody, person: { userName: 'x' }, can: async () => true });
+  }
+  assert.equal(res.status, 403);
+});
+
+test('personal: the ETag changes after a PUT', async () => {
+  const { call } = await personalSetup();
+  const before = await call('alice', 'GET', undefined, {}, ['bundle']);
+  await call('alice', 'PUT', { buckets: pb(NOW - 1000) });
+  const after = await call('alice', 'GET', undefined, {}, ['bundle']);
+  assert.notEqual(before.headers.ETag, after.headers.ETag);
+  const cached = await call('alice', 'GET', undefined, { 'if-none-match': after.headers.ETag }, ['bundle']);
+  assert.equal(cached.status, 304);
+});
+
+test('personal: hint goes to the caller only, once, and not on a no-op PUT', async () => {
+  const hub = fakeHub();
+  const { call } = await personalSetup({ hub });
+  await call('alice', 'PUT', { buckets: pb(NOW - 1000) });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(hub.sent.map((s) => [s.to, s.event, s.data.reason]), [[ids.alice, 'addonBundle', 'personal']]);
+  hub.sent.length = 0;
+  await call('alice', 'PUT', { buckets: pb(NOW - 5000) });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(hub.sent, []);
+});
+
+test('personal: bad body is 400, over cap is 413 with the message, bad method 405', async () => {
+  const { call } = await personalSetup();
+  assert.equal((await call('alice', 'PUT', {})).status, 400);
+  assert.equal((await call('alice', 'PUT', { buckets: { bad: {} } })).status, 400);
+  const { OVER_CAP_MESSAGE: msg } = await import('./personal.mjs');
+  const custom = Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, kind: 'line', source: 'paste', at: 1, baseRev: 1, text: 'x'.repeat(500) }));
+  const big = await call('alice', 'PUT', { buckets: { '1-1': { rev: NOW - 1, overrides: {}, custom } } });
+  assert.equal(big.status, 413);
+  assert.equal(big.body.error, msg);
+  assert.deepEqual((await call('alice', 'GET')).body.personal.buckets, {});
+  assert.equal((await call('alice', 'POST', {})).status, 405);
+});

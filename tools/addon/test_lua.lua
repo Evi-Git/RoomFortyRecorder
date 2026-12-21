@@ -62,6 +62,7 @@ loadAddonFile("assets/addon/RoomForty_Reminders/PlanMerge.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/Personal.lua")
 
 loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
@@ -93,7 +94,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "73dffe18d04d003675f23cf3e6d2acf4")
+  assertEqual(summary.bundleHash, "c86ae4116a38b08cf6846d6206f9990d")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -3357,6 +3358,205 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   _G.RoomFortyDB = savedDB
   _G.RoomForty_Data = savedData
 end
+
+
+-- ---- Wave 6 personal layer: revs, tombstones, server reconcile --------------
+
+local function personalFixture()
+  local saved = _G.RoomFortyDB
+  dofile("tools/addon/personal-contract.sv.lua")
+  local db = _G.RoomFortyDB
+  _G.RoomFortyDB = saved
+  -- Data.lua copy: the same values as the contract JSON (wire shape).
+  local data = { personal = { rev = 1766260000003, owner = "f00dfacecafe", buckets = {
+    ["3009-16"] = { rev = 1766260000001, overrides = { ["cd:c7k2m9"] = { muted = true, offset = -2 } }, custom = {} },
+    ["3010-15"] = { rev = 1766260000003, overrides = {}, custom = {} },
+  } } }
+  return db, data
+end
+
+local function withServerTime(sec, fn)
+  _G.GetServerTime = function() return sec end
+  local ok, err = pcall(fn)
+  _G.GetServerTime = nil
+  if not ok then error(err, 0) end
+end
+
+test("personal: legacy bucket without rev counts as max(op.at) * 1000, empty as 1", function()
+  local db = personalFixture()
+  local PM = Reminders.PlanMerge
+  assertEqual(PM.BucketRev(db.personalReminders["0-16"]), 1766200000000)
+  assertEqual(PM.BucketRev(db.personalReminders["3009-16"]), 1766260000001)
+  assertEqual(PM.BucketRev({ custom = {} }), 1)
+  assertEqual(PM.BucketRev(nil), 0)
+end)
+
+test("personal: stamps are epoch ms and strictly monotonic within one server second", function()
+  local db = {}
+  local PM = Reminders.PlanMerge
+  withServerTime(1766300000, function()
+    PM.SetOverride("3009-16", "cd:a", { muted = true }, db)
+    local r1 = db.personalReminders["3009-16"].rev
+    assertEqual(r1, 1766300000000)
+    PM.SetOverride("3009-16", "cd:a", { offset = -2 }, db)
+    local r2 = db.personalReminders["3009-16"].rev
+    assertEqual(r2, r1 + 1)
+    assertEqual(db.personalReminders["3009-16"].overrides["cd:a"].muted, true)
+    assertEqual(db.personalReminders["3009-16"].overrides["cd:a"].offset, -2)
+    PM.ClearOverride("3009-16", "cd:a", db)
+    assertEqual(db.personalReminders["3009-16"].rev, r2 + 1)
+    assertTrue(next(db.personalReminders["3009-16"].overrides) == nil)
+  end)
+end)
+
+test("personal: a bucket stamped from a legacy rev stays above it", function()
+  local db = personalFixture()
+  withServerTime(1000, function()
+    Reminders.PlanMerge.SetOverride("0-16", "cd:x", { muted = true }, db)
+    assertEqual(db.personalReminders["0-16"].rev, 1766200000001)
+  end)
+end)
+
+test("personal: ClearPaste leaves a tombstone with a higher rev, never nil", function()
+  local db = personalFixture()
+  local PM = Reminders.PlanMerge
+  local before = PM.BucketRev(db.personalReminders["0-16"])
+  assertEqual(PM.ClearPaste("0-16", db), 1)
+  local b = db.personalReminders["0-16"]
+  assertTrue(b ~= nil, "bucket kept as tombstone")
+  assertTrue(PM.BucketRev(b) > before)
+  assertTrue(next(b.overrides) == nil and #b.custom == 0)
+  assertTrue(PM.GetPasteInfo("0-16", db) == nil)
+  assertEqual(#PM.ListPastedKeys(db), 1) -- only 3009-16 still holds pasted lines
+end)
+
+test("personal: ClearPaste keeps overrides (not a tombstone) and ClearBoss empties", function()
+  local db = personalFixture()
+  local PM = Reminders.PlanMerge
+  PM.ClearPaste("3009-16", db)
+  local b = db.personalReminders["3009-16"]
+  assertEqual(#b.custom, 0)
+  assertTrue(b.overrides["cd:c7k2m9"] ~= nil)
+  assertTrue(PM.ClearBoss("3009-16", db))
+  assertTrue(next(db.personalReminders["3009-16"].overrides) == nil)
+end)
+
+test("personal: reconcile - newer incoming replaces, local newer and local-only stay, tombstone clears", function()
+  local db, data = personalFixture()
+  local PM = Reminders.PlanMerge
+  db.personalReminders["3009-16"].rev = 1766250000000 -- older than server
+  data.personal.buckets["3009-16"].overrides["cd:c7k2m9"].offset = -5
+  db.personalReminders["3010-15"] = { rev = 1, overrides = { ["cd:old"] = { muted = true } }, custom = {} }
+  db.personalReminders["9999-16"] = { rev = 5, overrides = { ["cd:mine"] = { hidden = true } }, custom = {} }
+  data.personal.buckets["0-16"] = { rev = 1766200000000, overrides = { ["cd:srv"] = { muted = true } }, custom = {} } -- equal: local stays
+  local res = PM.ReconcilePersonal(data, db)
+  assertEqual(res.applied, 2)
+  assertEqual(res.skipped, nil)
+  assertEqual(db.personalReminders["3009-16"].overrides["cd:c7k2m9"].offset, -5)
+  assertEqual(db.personalReminders["3009-16"].rev, 1766260000001)
+  assertTrue(next(db.personalReminders["3010-15"].overrides) == nil, "server tombstone cleared the older local bucket")
+  assertTrue(db.personalReminders["9999-16"].overrides["cd:mine"] ~= nil, "local-only kept")
+  assertEqual(#db.personalReminders["0-16"].custom, 1, "equal rev keeps local")
+  -- local newer wins
+  db.personalReminders["3009-16"].rev = 1766260009999
+  db.personalReminders["3009-16"].overrides = { ["cd:keep"] = { muted = true } }
+  assertEqual(PM.ReconcilePersonal(data, db).applied, 0)
+  assertTrue(db.personalReminders["3009-16"].overrides["cd:keep"] ~= nil)
+end)
+
+test("personal: reconcile ignores junk keys/buckets and deep-copies what it takes", function()
+  local db, data = personalFixture()
+  local PM = Reminders.PlanMerge
+  db.personalReminders = {}
+  data.personal.buckets["bad"] = { rev = 9, overrides = {}, custom = {} }
+  data.personal.buckets["12-x"] = { rev = 9, overrides = {}, custom = {} }
+  data.personal.buckets["5-16"] = "junk"
+  data.personal.buckets["6-16"] = { overrides = {}, custom = {} } -- no rev
+  data.personal.buckets["7-16"] = { rev = "9", overrides = {}, custom = {} }
+  data.personal.buckets["8-16"] = { rev = 9, overrides = "junk", custom = { "junk", { text = "ok" } } }
+  assertEqual(PM.ReconcilePersonal(data, db).applied, 3)
+  for _, k in ipairs({ "bad", "12-x", "5-16", "6-16", "7-16" }) do
+    assertTrue(db.personalReminders[k] == nil, k)
+  end
+  assertEqual(type(db.personalReminders["8-16"].overrides), "table")
+  assertEqual(#db.personalReminders["8-16"].custom, 1)
+  data.personal.buckets["3009-16"].overrides["cd:c7k2m9"].offset = 99
+  assertEqual(db.personalReminders["3009-16"].overrides["cd:c7k2m9"].offset, -2, "deep copy")
+  assertTrue(db.personalReminders["3009-16"] ~= data.personal.buckets["3009-16"])
+end)
+
+test("personal: reconcile owner rule - adopt when empty, skip and leave DB alone on mismatch", function()
+  local db, data = personalFixture()
+  local PM = Reminders.PlanMerge
+  db.personalRemindersOwner = nil
+  db.personalReminders = {}
+  assertEqual(PM.ReconcilePersonal(data, db).applied, 2)
+  assertEqual(db.personalRemindersOwner, "f00dfacecafe")
+  db.personalRemindersOwner = "someoneelse"
+  db.personalReminders = {}
+  local res = PM.ReconcilePersonal(data, db)
+  assertEqual(res.applied, 0)
+  assertEqual(res.skipped, "owner mismatch")
+  assertTrue(next(db.personalReminders) == nil)
+  assertEqual(db.personalRemindersOwner, "someoneelse")
+end)
+
+test("personal: reconcile without data.personal is a no-op", function()
+  local db = personalFixture()
+  local PM = Reminders.PlanMerge
+  local rev = db.personalReminders["3009-16"].rev
+  assertEqual(PM.ReconcilePersonal({}, db).applied, 0)
+  assertEqual(PM.ReconcilePersonal(nil, db).applied, 0)
+  assertEqual(PM.ReconcilePersonal({ personal = "x" }, db).applied, 0)
+  assertEqual(db.personalReminders["3009-16"].rev, rev)
+end)
+
+test("personal: CompilePlan treats a tombstone bucket like no bucket", function()
+  local PM = Reminders.PlanMerge
+  local plan = { encounterId = 3010, difficultyId = 15, reminders = { { t = 5, text = "Soak", tag = "everyone" } } }
+  local me = { name = "Me", nameRealm = "Me-Realm", key = "me-realm", classToken = "MAGE", classId = 8, specId = 62, role = "dps", range = "ranged", subgroup = 1 }
+  local db = personalFixture()
+  local withTomb = PM.CompilePlan(plan, nil, me, { db = db, bossKey = "3010-15" })
+  local without = PM.CompilePlan(plan, nil, me, { db = {}, bossKey = "3010-15" })
+  assertEqual(#withTomb, #without)
+  assertEqual(withTomb[1].text, "Soak")
+  assertEqual(PM.PersonalKeyFor("3010-15", plan, db), "3010-15")
+  assertTrue(PM.GetPasteInfo("3010-15", db) == nil)
+end)
+
+test("personal: /rf personal summary shows cleared tombstones and counts", function()
+  local db = personalFixture()
+  local lines = Reminders.Personal.Summary(db)
+  assertEqual(#lines, 3)
+  assertTrue(string.find(lines[1], "untagged", 1, true) ~= nil)
+  assertTrue(string.find(lines[2], "3 overrides, 0 added lines, 2 pasted lines", 1, true) ~= nil, lines[2])
+  assertTrue(string.find(lines[3], "cleared", 1, true) ~= nil, lines[3])
+end)
+
+test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) reconciles into an empty DB", function()
+  local PM = Reminders.PlanMerge
+  _G.RoomForty_Data = nil
+  dofile("tools/addon/fixture_data.lua")
+  local data = _G.RoomForty_Data
+  assertTrue(type(data.personal) == "table", "fixture must carry the caller's personal section")
+  assertTrue(type(data.personal.owner) == "string" and #data.personal.owner == 12, "owner is a 12-hex tag")
+  local db = {}
+  local res = PM.ReconcilePersonal(data, db)
+  assertEqual(res.applied, 2)
+  assertEqual(db.personalRemindersOwner, data.personal.owner)
+  local b = db.personalReminders["3009-16"]
+  assertEqual(b.rev, 1766260000001)
+  assertEqual(b.overrides["cd:c7k2m9"].muted, true)
+  assertEqual(b.overrides["cd:c7k2m9"].offset, -2)
+  assertEqual(b.overrides["cd:cgone00"].countdown, 3)
+  assertEqual(#b.custom, 2)
+  assertEqual(b.custom[1].t, 45)
+  local tomb = db.personalReminders["3010-15"]
+  assertEqual(tomb.rev, 1766260000003)
+  assertTrue(next(tomb.overrides) == nil and #tomb.custom == 0, "tombstone arrives empty")
+  assertEqual(PM.ReconcilePersonal(data, db).applied, 0, "same revs: nothing to apply twice")
+  _G.RoomForty_Data = nil
+end)
 
 runMockedWoWTests()
 

@@ -147,3 +147,27 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 - **Breaks:** `/rf break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.
+
+## Personal layer (server)
+
+Each signed-in user has one personal doc: their own muted / hidden / retimed
+reminders and pasted notes, kept apart from the guild plan. Wire shape:
+[`tools/addon/personal-contract.json`](../tools/addon/personal-contract.json)
+(`{ rev, owner, buckets: { "<encId>-<diffId>": { rev, overrides, custom } } }`;
+`rev` is epoch milliseconds). Server: `guild-cloud-server/personal.mjs`, stored
+at `<storage>/personal/<discordId>.json`.
+
+- `GET /api/guild/:guild/addon/personal` (member): `{ personal: { rev, owner, buckets } }`.
+- `PUT /api/guild/:guild/addon/personal` (member): body `{ buckets }`, answers `{ personal }`
+  with the merged doc. A bad shape is `400` with a readable message.
+- `GET /addon/bundle` adds `personal` (same shape) for the caller only, empty
+  buckets included so the addon can stamp `owner`. Never a teammate's, and "view
+  as" a role does not change whose it is. The bundle ETag changes with the doc.
+- **Newest bucket wins**: per bucket, an incoming bucket replaces the stored one
+  only when its `rev` is higher. An empty bucket (no overrides, no custom) is a
+  tombstone and is kept, so a clear reaches the user's other machines. A `rev`
+  more than 24 h ahead of the server clock is refused.
+- **512 KB cap** per user. Over it the PUT answers `413` with a plain message and
+  saves nothing (nothing is truncated).
+- A change sends the `addonBundle` hint (`reason: "personal"`) to that user's
+  connected Toolkits only; a PUT that changes nothing sends none.

@@ -5,6 +5,8 @@
 // Contract: docs/AddonSync.md.
 //
 //   GET /api/guild/:guild/addon/bundle   (member; each part is gated below)
+//   GET /api/guild/:guild/addon/personal (member; the caller's own personal layer)
+//   PUT /api/guild/:guild/addon/personal (member; merge newest-bucket-wins)
 //
 // The bundle is built per caller: every part needs the capability that guards
 // the same data elsewhere (plans: planView, roster: rosterView, loot:
@@ -18,6 +20,7 @@
 
 import crypto from 'node:crypto';
 import { PLAN_TYPE, parsePlanId, weekOf } from './plans.mjs';
+import { OVER_CAP_MESSAGE } from './personal.mjs';
 import { WISHLIST_TYPE, LOOT_TYPE, SETTINGS_ID } from './loot.mjs';
 
 export const SCHEMA_VERSION = 1;
@@ -27,6 +30,8 @@ export const MAX_BUNDLE_CASTS = 2000;
 export const HINT_DEBOUNCE_MS = 1000;
 
 const WEEK = 7 * 86400000;
+/** A PUT /addon/personal body: the 512 KB cap plus room for the envelope and escaping. */
+const PERSONAL_BODY_LIMIT = 1024 * 1024;
 const RAID_CONTENTS = ['raid-myth', 'raid-heroic'];
 const ROSTER_TYPE = 'roster';
 const TEAM_ID = 'team';
@@ -161,6 +166,7 @@ const isTokenItem = (d) => (d?.itemClass === 15 && d?.subclass === 0) || (d?.ite
  * @param {object} [options.loot] createLoot(): table, sims.simsOf, ledger.rowsOf, context.playerOf
  * @param {object} [options.bossTimelines] createBossTimelines(): savedFor
  * @param {object} [options.hub] the live hub: connections, sendTo, broadcast
+ * @param {ReturnType<import('./personal.mjs').createPersonal>} [options.personal] per-user personal layer store
  * @param {(discordId: string, key: string) => Promise<boolean>} [options.canUser]
  * @param {() => number} [options.now]
  * @param {number} [options.debounceMs]
@@ -171,6 +177,7 @@ export const createAddonSync = ({
   loot = null,
   bossTimelines = null,
   hub = null,
+  personal = null,
   canUser = async () => false,
   now = Date.now,
   debounceMs = HINT_DEBOUNCE_MS,
@@ -336,7 +343,7 @@ export const createAddonSync = ({
    * The bundle for one caller. `can(key)` answers for that caller (honoring
    * the owner's "view as"). Returns `{ body, bundleHash }`.
    */
-  const build = async (person, can) => {
+  const build = async (person, can, { guild = '' } = {}) => {
     const [planView, rosterView, lootView, lootEdit] = await Promise.all(
       ['planView', 'rosterView', 'lootView', 'lootEdit'].map((key) => Promise.resolve(can(key)).then((v) => v === true, () => false)),
     );
@@ -362,6 +369,16 @@ export const createAddonSync = ({
       }
       body.loot = await lootPart(data, { guild: lootEdit, callerPid });
     }
+    // The caller's own personal layer, and never anyone else's. Even an empty
+    // doc carries `owner`, so the addon can stamp what it writes.
+    const personalId = person?.discordId == null ? '' : String(person.discordId).trim();
+    if (personal && /^\d{1,32}$/.test(personalId)) {
+      try {
+        body.personal = personal.view(guild, personalId, await personal.read(personalId));
+      } catch (error) {
+        log(`[addon-sync] Personal layer: ${error?.message || error}`);
+      }
+    }
     // The hash covers everything but the hash and the time it was made.
     const bundleHash = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 32);
     body.bundleHash = bundleHash;
@@ -377,14 +394,40 @@ export const createAddonSync = ({
     });
   };
 
-  /** io: { json, fail, person, can(key) }. */
+  /** GET / PUT /addon/personal: the caller's own doc, keyed off their Discord id (never the "view as" role). */
+  const handlePersonal = async (req, res, io) => {
+    if (req.method !== 'GET' && req.method !== 'PUT') return io.fail(res, 405, 'Method not allowed');
+    if (!personal) return io.fail(res, 503, 'Personal edits are not available');
+    const discordId = io.person?.discordId == null ? '' : String(io.person.discordId).trim();
+    if (!/^\d{1,32}$/.test(discordId)) return io.fail(res, 403, 'Sign in with Discord to use personal edits.');
+    const guild = io.guild ?? '';
+    try {
+      if (req.method === 'GET') {
+        return io.json(res, 200, { personal: personal.view(guild, discordId, await personal.read(discordId)) }, { 'Cache-Control': 'private, no-store' });
+      }
+      // The cap is 512 KB of stored doc; the request carries a little more.
+      const body = await io.readBody(req, PERSONAL_BODY_LIMIT);
+      if (!isPlain(body) || body.buckets === undefined) return io.fail(res, 400, 'Send { "buckets": { ... } }.');
+      const { doc, changed } = await personal.merge(discordId, body.buckets);
+      if (changed) invalidate('personal', [discordId]);
+      return io.json(res, 200, { personal: personal.view(guild, discordId, doc) }, { 'Cache-Control': 'private, no-store' });
+    } catch (error) {
+      if (error?.status === 413) return io.fail(res, 413, OVER_CAP_MESSAGE);
+      if (error?.expose && error.status) return io.fail(res, error.status, error.message);
+      log(`[addon-sync] Personal layer: ${error?.message || error}`);
+      return io.fail(res, 500, 'Could not read or save your personal edits');
+    }
+  };
+
+  /** io: { json, fail, person, can(key), guild, readBody }. */
   const handle = async (req, res, rest, io) => {
+    if (rest.length === 1 && rest[0] === 'personal') return handlePersonal(req, res, io);
     if (!(rest.length === 1 && rest[0] === 'bundle')) return io.fail(res, 404, 'Unknown API route');
     if (req.method !== 'GET') return io.fail(res, 405, 'Method not allowed');
     if (!collab) return io.fail(res, 503, 'Addon sync is not available');
     let built;
     try {
-      built = await build(io.person, io.can);
+      built = await build(io.person, io.can, { guild: io.guild });
     } catch (error) {
       log(`[addon-sync] ${error?.message || error}`);
       return io.fail(res, 500, 'Could not build the addon data');

@@ -34,6 +34,7 @@ import { createAttendance } from './attendance.mjs';
 import { registerLootTypes, createLoot } from './loot.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import { createAddonSync } from './addon-sync.mjs';
+import { createPersonal } from './personal.mjs';
 import {
   logUnhandledRejections,
   secretProblem,
@@ -1611,6 +1612,7 @@ const addonSync = createAddonSync({
   loot,
   bossTimelines,
   hub,
+  personal: createPersonal({ storage: STORAGE }),
   canUser: (discordId, key) => permissions.canUser(discordId, key),
 });
 
@@ -2000,6 +2002,8 @@ const handleApi = async (req, res, url, parts) => {
 
   if (parts[3] === 'addon') {
     return addonSync.handle(req, res, parts.slice(4), {
+      readBody,
+      guild: parts[2],
       json,
       fail,
       person: personOf(req),

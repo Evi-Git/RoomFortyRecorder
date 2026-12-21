@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { spawnSync } from 'child_process';
 import {
   escapeLuaString,
   extractLootAwards,
@@ -266,5 +269,53 @@ describe('parseSavedVariables & extractLootAwards', () => {
     ).toBeNull();
     const deep = `${'RoomFortyDB = '}${'{'.repeat(30)}${'}'.repeat(30)}`;
     expect(parseSavedVariables(deep, 'RoomFortyDB')).toBeNull();
+  });
+});
+
+describe('formatDataLua personal section', () => {
+  const contract = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, '../../../tools/addon/personal-contract.json'),
+      'utf8',
+    ),
+  );
+  const bundle: AddonBundle = {
+    schemaVersion: 1,
+    bundleHash: 'abc',
+    generatedAt: 1,
+    personal: contract,
+  };
+
+  test('emits one line per bucket with sorted keys and empty tables as {}', () => {
+    const lua = formatDataLua(bundle);
+    const lines = lua.split('\n');
+    const idx = lines
+      .map((l, i) =>
+        l.startsWith('RoomForty_Data.personal.buckets[') ? i : -1,
+      )
+      .filter((i) => i >= 0);
+    expect(idx).toHaveLength(2);
+    expect(lines[idx[0]]).toContain('["3009-16"] = (function()');
+    expect(lua).toContain('RoomForty_Data.personal = (function()');
+    expect(lua).toContain('buckets = {}');
+    expect(lua).toMatch(
+      /\["3010-15"\] = \(function\(\)\n {2}return \{\n {4}custom = \{\},\n {4}overrides = \{\},/,
+    );
+  });
+
+  const lua51 = spawnSync('lua5.1', ['-v']);
+  (lua51.error ? test.skip : test)('output executes under lua5.1', () => {
+    const file = path.join(
+      require('os').tmpdir(),
+      `rf-personal-${process.pid}.lua`,
+    );
+    fs.writeFileSync(
+      file,
+      `${formatDataLua(bundle)}\nassert(RoomForty_Data.personal.owner == "f00dfacecafe")\nassert(RoomForty_Data.personal.buckets["3009-16"].overrides["cd:c7k2m9"].offset == -2)\nassert(next(RoomForty_Data.personal.buckets["3010-15"].custom) == nil)\n`,
+    );
+    const r = spawnSync('lua5.1', [file]);
+    fs.rmSync(file, { force: true });
+    expect(r.stderr.toString()).toBe('');
+    expect(r.status).toBe(0);
   });
 });
