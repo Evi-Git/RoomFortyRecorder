@@ -1231,6 +1231,18 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     });
 
     describe('my personal edits', () => {
+      // The sync a change forces runs on its own and writes Data.lua; let it
+      // finish before the temp folder goes (ENOTEMPTY otherwise).
+      const settleSync = async (sync: WowAddonSync) => {
+        const s = sync as unknown as { inFlight: Promise<unknown> | null };
+        for (let i = 0; i < 10 && s.inFlight; i += 1) {
+          await s.inFlight.catch(() => {});
+        }
+      };
+      afterEach(async () => {
+        await settleSync(WowAddonSync.getInstance());
+      });
+
       const now = Date.now();
       const doc = {
         rev: now,
@@ -1336,15 +1348,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         );
       });
 
-      // The forced sync after a change runs on its own; let it finish before
-      // the temp folder goes (it writes Data.lua).
-      const settleSync = async (sync: WowAddonSync) => {
-        const s = sync as unknown as { inFlight: Promise<unknown> | null };
-        for (let i = 0; i < 10 && s.inFlight; i += 1) {
-          await s.inFlight.catch(() => {});
-        }
-      };
-
       test('a PUT answer merges by rev instead of replacing the server copy (#296 A4)', async () => {
         const sync = await setup();
         await sync.syncNow(false);
@@ -1377,7 +1380,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         expect(view.bosses[0].overrides.map((x) => x.reminderId)).toEqual([
           'cd:a',
         ]);
-        await settleSync(sync);
       });
 
       test('a PUT answer without buckets keeps the copy plus what was sent (#296 A4)', async () => {
@@ -1397,7 +1399,31 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         expect(view.bosses[0].overrides.map((x) => x.reminderId)).toEqual([
           'cd:a',
         ]);
+      });
+
+      test('a reconnect refetches the full bundle, so the personal copy comes back (#296 C10)', async () => {
+        const sync = await setup();
+        // The ETag matches Data.lua on disk, so main sends If-None-Match.
+        const b = planned();
+        mockAddonBundleRequest.mockImplementation(
+          async (etag: string | null) =>
+            etag
+              ? { status: 304, data: null, etag }
+              : { status: 200, data: b, etag: `"${b.bundleHash}"` },
+        );
+        await sync.syncNow(false);
+        sync.start();
+        await new Promise((r) => setTimeout(r, 20));
         await settleSync(sync);
+        const before = await sync.handle({ action: 'personalEdits' });
+        expect(before.ok && before.data).toMatchObject({ available: true });
+        signInListeners.forEach((fn) => fn({ state: 'connecting' }));
+        signInListeners.forEach((fn) => fn({ state: 'connected' }));
+        await new Promise((r) => setTimeout(r, 20));
+        await settleSync(sync);
+        const after = await sync.handle({ action: 'personalEdits' });
+        expect(after.ok && after.data).toMatchObject({ available: true });
+        sync.stop();
       });
 
       test('flags a bundle without a personal section (#296 C8)', async () => {

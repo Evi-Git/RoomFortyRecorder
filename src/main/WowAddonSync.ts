@@ -563,6 +563,10 @@ export default class WowAddonSync {
       if (next.state === 'connected') {
         this.canImportAwards = false;
         this.clearServerPersonal();
+        // Both just cleared come only from a bundle 200: a 304 here would
+        // leave the personal copy (and award scope) empty until the guild's
+        // bundle next changed. Ask for the full bundle.
+        this.lastEtag = null;
         this.updateStatus({
           personal: { lastUploadAt: null, uploadedBuckets: 0, error: null },
         });

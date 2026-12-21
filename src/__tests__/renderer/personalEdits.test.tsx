@@ -224,7 +224,7 @@ describe('PersonalEdits', () => {
   test.each([
     ['noWowPath', /World of Warcraft wasn't found/],
     ['disabled', /Addon sync is off/],
-    ['serverUnsupported', /doesn't keep personal edits yet/],
+    ['serverUnsupported', /isn't sending personal edits yet/],
     ['standby', /Room Forty addon isn't installed/],
     ['error', /Couldn't sync with the guild server/],
   ] as const)(
@@ -268,7 +268,7 @@ describe('PersonalEdits', () => {
     );
     await renderView();
     expect(
-      await screen.findByText(/doesn't keep personal edits yet/),
+      await screen.findByText(/isn't sending personal edits yet/),
     ).toBeTruthy();
   });
 
@@ -282,7 +282,7 @@ describe('PersonalEdits', () => {
     expect(
       await screen.findByText('Syncing with the guild server…'),
     ).toBeTruthy();
-    expect(screen.queryByText(/doesn't keep personal edits yet/)).toBeNull();
+    expect(screen.queryByText(/isn't sending personal edits yet/)).toBeNull();
   });
 
   test('a later sync keeps the settled message, no skeleton flash (#296 C1)', async () => {
@@ -299,11 +299,11 @@ describe('PersonalEdits', () => {
     );
     await renderView();
     expect(
-      await screen.findByText(/doesn't keep personal edits yet/),
+      await screen.findByText(/isn't sending personal edits yet/),
     ).toBeTruthy();
     act(() => pushStatus(status({ state: 'syncing' })));
     await act(async () => {});
-    expect(screen.getByText(/doesn't keep personal edits yet/)).toBeTruthy();
+    expect(screen.getByText(/isn't sending personal edits yet/)).toBeTruthy();
     expect(screen.queryByText('Syncing with the guild server…')).toBeNull();
   });
 

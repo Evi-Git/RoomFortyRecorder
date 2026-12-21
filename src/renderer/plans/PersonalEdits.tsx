@@ -57,7 +57,7 @@ const unavailableText = (state: AddonSyncState | null): string => {
     case 'disabled':
       return 'Addon sync is off. Turn on Auto-sync in Settings → Game to see your personal edits.';
     case 'serverUnsupported':
-      return "This guild server doesn't keep personal edits yet.";
+      return "This guild server isn't sending personal edits yet.";
     case 'signedOut':
       return 'Sign in to the guild server to see your personal edits.';
     case 'standby':
