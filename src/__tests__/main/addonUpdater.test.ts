@@ -16,6 +16,17 @@ import {
 } from '../../main/addon/addonUpdater';
 import type { AddonManifest } from '../../main/addon/types';
 
+/**
+ * Release builds bundle semver 5.1.1 (release/app/node_modules is linked into
+ * src/), so run these tests with only the functions that version has.
+ */
+jest.mock('semver', () => {
+  const actual = jest.requireActual('semver');
+  const in511 =
+    'parse valid clean SemVer inc diff compareIdentifiers rcompareIdentifiers major minor patch compare compareLoose rcompare sort rsort gt lt eq neq gte lte cmp Comparator Range toComparators satisfies maxSatisfying validRange ltr gtr outside';
+  return Object.fromEntries(in511.split(' ').map((k) => [k, actual[k]]));
+});
+
 /** Same shape as tools/addon/build-release.mjs writes. */
 const makeAddonRelease = (
   version: string,
@@ -240,6 +251,9 @@ describe('addon-only updates (addonUpdater)', () => {
     expect(toolkitCanRun({ minToolkit: '1.9.194' }, '1.9.194')).toBe(true);
     expect(toolkitCanRun({ minToolkit: '1.9.195' }, '1.9.194')).toBe(false);
     expect(toolkitCanRun({ minToolkit: '1.10.0' }, '1.9.200')).toBe(false);
+    expect(toolkitCanRun({ minToolkit: '1.10' }, 'v1.9.200')).toBe(false);
+    expect(toolkitCanRun({ minToolkit: '1.9' }, '1.9.0')).toBe(true);
+    expect(toolkitCanRun({ minToolkit: 'soon' }, '1.9.194')).toBe(true);
   });
 
   test('a check downloads only something newer, reuses the ETag, and remembers releases that need a newer Toolkit', async () => {
