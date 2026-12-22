@@ -4334,6 +4334,471 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     _G.GetTime, _G.RoomForty_Data = nil, nil
   end
 
+  -- ---- 6.1b part b2: editing in the window -----------------------------------
+  do
+    local Window, Edit, Canvas, E = MRem.TimelineWindow, MRem.TimelineEdit, MRem.TimelineCanvas, MRem.Engine
+    local TM, PM = MRem.TimelineModel, MRem.PlanMerge
+    local realWrites, realReload = {}, E.Reload
+    local writes, reloads = 0, 0
+    local at, held, ctrl, shift, focus = { 0, 0 }, false, false, false, nil
+
+    local function near(a, b)
+      assertTrue(a and math.abs(a - b) < 1e-6, string.format("expected %s, got %s", b, tostring(a)))
+    end
+
+    local function data()
+      return {
+        week = "2026-12-15",
+        plans = {
+          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+            rows = {
+              r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" },
+              r2 = { name = "Mate", realm = "Area 52", key = "mate-area52", class = "PRIEST" },
+            },
+            cds = {
+              a = { row = "r1", spellId = 31821, t = 40, timer = "pull", note = "Alpha" },
+              b = { row = "r1", spellId = 642, t = 200, timer = "pull", note = "Bravo" },
+              m = { row = "r2", spellId = 62618, t = 90, timer = "pull", note = "Theirs" },
+            },
+            notes = {} },
+          { encounterId = 3421, difficultyId = 16, week = "2026-12-15", planRev = 1,
+            rows = {}, cds = {}, notes = {} },
+        },
+        bossTimelines = {
+          ["3420-16"] = { duration = 330, casts = { { 100, 444001, 1 } },
+            abilities = { [444001] = { name = "Void Eruption", kind = "raid" } },
+            phases = { { n = 1, t = 0, label = "P1" } } },
+        },
+      }
+    end
+
+    local function open()
+      Window.Close()
+      E.CancelTest()
+      E.StopSession()
+      MRF.EncounterBus.ResetForTests()
+      _G.RoomFortyDB = nil
+      MRF.Profile.Init()
+      _G.RoomForty_Data = data()
+      local runtime = E.GetRuntime()
+      runtime.encounterId, runtime.difficultyId, runtime.testMode = nil, nil, false
+      at, held, ctrl, shift, focus = { 0, 0 }, false, false, false, nil
+      assertTrue(Window.Open(3420, 16))
+      local state, ui = Window.GetState()
+      state.showHidden, state.collapsed = false, { others = false }
+      TM.Fit(state.view)
+      local history = Edit.History()
+      history.undo, history.redo = {}, {}
+      Window.Rebuild()
+      writes, reloads = 0, 0
+      return state, ui
+    end
+
+    local function line(id)
+      local _, ui = Window.GetState()
+      for _, list in ipairs({ ui.model.mine, ui.model.own, ui.model.others }) do
+        for _, entry in ipairs(list) do
+          if entry.id == id then return entry end
+        end
+      end
+    end
+
+    local function pointAt(x, y)
+      local _, ui = Window.GetState()
+      at[1], at[2] = ui.mouse:GetLeft() + x, ui.mouse:GetTop() - y
+    end
+
+    -- The pointer on a line's chip.
+    local function chipAt(id)
+      local state, ui = Window.GetState()
+      for _, row in ipairs(ui.layout.rows) do
+        for k, items in ipairs(row.subs or {}) do
+          for _, item in ipairs(items) do
+            if item.line and item.line.id == id then
+              return Canvas.NAMES_W + item.x - state.view.from * state.view.pps + 4,
+                row.y - state.scrollY + (k - 1) * Canvas.ROW_H + 10
+            end
+          end
+        end
+      end
+      error("no chip for " .. id)
+    end
+
+    local function fire(event, button)
+      local _, ui = Window.GetState()
+      ui.mouse:Fire(event, button)
+    end
+
+    local function frame(elapsed)
+      local _, ui = Window.GetState()
+      ui.mouse:Fire("OnUpdate", elapsed or 0.02)
+    end
+
+    local function click(id)
+      pointAt(chipAt(id))
+      held = true
+      fire("OnMouseDown", "LeftButton")
+      held = false
+      fire("OnMouseUp", "LeftButton")
+    end
+
+    -- Press on a chip and move `seconds` along; the button stays down.
+    local function dragBy(id, seconds)
+      local state = Window.GetState()
+      local x, y = chipAt(id)
+      pointAt(x, y)
+      held = true
+      fire("OnMouseDown", "LeftButton")
+      pointAt(x + seconds * state.view.pps, y)
+      frame()
+      return x, y
+    end
+
+    local function release()
+      held = false
+      fire("OnMouseUp", "LeftButton")
+    end
+
+    local function key(name)
+      local _, ui = Window.GetState()
+      ui.frame:Fire("OnKeyDown", name)
+      local passed = ui.frame._propagate
+      ui.frame:Fire("OnKeyUp", name)
+      return passed
+    end
+
+    local function wrap()
+      for _, name in ipairs({ "ReplaceOverride", "AddCustom", "UpdateCustom", "RemoveCustom", "RestoreCustom" }) do
+        realWrites[name] = PM[name]
+        PM[name] = function(...)
+          writes = writes + 1
+          return realWrites[name](...)
+        end
+      end
+      E.Reload = function()
+        reloads = reloads + 1
+        return realReload()
+      end
+      _G.GetCursorPosition = function() return at[1], at[2] end
+      _G.IsMouseButtonDown = function() return held end
+      _G.IsControlKeyDown = function() return ctrl end
+      _G.IsShiftKeyDown = function() return shift end
+      _G.IsAltKeyDown = function() return false end
+      _G.GetCurrentKeyBoardFocus = function() return focus end
+    end
+
+    local function unwrap()
+      for name, fn in pairs(realWrites) do PM[name] = fn end
+      E.Reload = realReload
+      _G.GetCursorPosition, _G.IsMouseButtonDown, _G.IsControlKeyDown = nil, nil, nil
+      _G.IsShiftKeyDown, _G.IsAltKeyDown, _G.GetCurrentKeyBoardFocus = nil, nil, nil
+      Window.Close()
+    end
+
+    local function editTest(name, fn)
+      test(name, function()
+        wrap()
+        local ok, err = pcall(fn)
+        unwrap()
+        if not ok then error(err, 0) end
+      end)
+    end
+
+    editTest("6.1b edit: a click selects and offers the line's actions; Escape and empty space deselect", function()
+      local _, ui = open()
+      local w = Edit.Frames()
+      click("cd:a")
+      assertEqual(Edit.GetSelected().id, "cd:a")
+      assertTrue(w.strip:IsShown())
+      assertTrue(w.hideBtn:IsShown() and w.muteBtn:IsShown())
+      assertFalse(w.resetBtn:IsShown(), "nothing changed yet")
+      assertFalse(ui.help:IsShown())
+      assertTrue(string.find(w.title:GetText(), "Alpha", 1, true) ~= nil)
+      click("cd:m")
+      assertFalse(w.hideBtn:IsShown(), "a teammate's line is view only")
+      assertEqual(w.info:GetText(), "For Mate: view only.")
+      assertTrue(pressEscape())
+      assertTrue(Window.IsOpen(), "Escape deselects first")
+      assertEqual(Edit.GetSelected(), nil)
+      assertTrue(ui.help:IsShown())
+      click("cd:a")
+      pointAt(Canvas.NAMES_W + 600, ui.mouse:GetHeight() - 4)
+      fire("OnMouseDown", "LeftButton")
+      assertEqual(Edit.GetSelected(), nil)
+      assertEqual(writes, 0)
+    end)
+
+    editTest("6.1b edit: a drag writes nothing until the drop, then writes once and reloads once", function()
+      local state = open()
+      local x, y = chipAt("cd:a")
+      pointAt(x, y)
+      held = true
+      fire("OnMouseDown", "LeftButton")
+      pointAt(x + 3, y)
+      frame()
+      assertFalse(Edit.IsDragging(), "not before 4 px")
+      pointAt(x + 20 * state.view.pps, y)
+      frame()
+      assertTrue(Edit.IsDragging())
+      for _ = 1, 5 do frame() end
+      assertEqual(writes, 0)
+      assertEqual(reloads, 0)
+      release()
+      assertFalse(Edit.IsDragging())
+      assertEqual(writes, 1)
+      assertEqual(reloads, 1)
+      near(line("cd:a").absT, 60)
+      assertEqual(Edit.GetSelected().id, "cd:a", "still selected")
+      assertEqual(Edit.History():CanUndo(select(2, Window.GetState()).model.bossKey), "Move Alpha")
+    end)
+
+    editTest("6.1b edit: a drop snaps to a cast, Shift is fine, and it stops at the pull", function()
+      local state = open()
+      local cast = 60 -- Alpha is at 40, the cast at 100
+      dragBy("cd:a", cast + 3 / state.view.pps)
+      assertTrue(string.find(Edit.Frames().badgeText:GetText(), "Void Eruption", 1, true) ~= nil)
+      release()
+      near(line("cd:a").absT, 100)
+
+      state = open()
+      shift = true
+      dragBy("cd:a", 10.3)
+      release()
+      near(line("cd:a").absT, 50.3)
+
+      state = open()
+      dragBy("cd:a", -60)
+      release()
+      near(line("cd:a").absT, 0)
+    end)
+
+    editTest("6.1b edit: Escape, right-click, a lost button, combat and closing all cancel without a write", function()
+      local stops = {
+        { "Escape", function() key("ESCAPE") end },
+        { "right-click", function() fire("OnMouseDown", "RightButton") end },
+        { "button lost", function() held = false frame() frame() end },
+        { "released outside", function()
+          at[1] = at[1] + 5000
+          held = false
+          fire("OnMouseUp", "LeftButton")
+        end },
+        { "close", function() Window.Close() end },
+        { "combat", function()
+          local _, ui = Window.GetState()
+          ui.frame:Fire("OnEvent", "PLAYER_REGEN_DISABLED")
+        end },
+        { "boss switch", function() Window.SetBoss(3421, 16) end },
+      }
+      for _, stop in ipairs(stops) do
+        local _, ui = open()
+        dragBy("cd:a", 25)
+        assertTrue(Edit.IsDragging(), stop[1])
+        stop[2]()
+        assertFalse(Edit.IsDragging(), stop[1])
+        assertFalse(Edit.IsHolding(), stop[1])
+        release()
+        assertEqual(writes, 0, stop[1])
+        assertEqual(reloads, 0, stop[1])
+        assertFalse(Edit.Frames().badge:IsShown(), stop[1])
+        if not Window.IsOpen() then
+          assertFalse(ui.frame._keyboard, stop[1] .. ": the keyboard is released")
+        end
+      end
+    end)
+
+    editTest("6.1b edit: dragging to the edge pans", function()
+      local state = open()
+      TM.ZoomAt(state.view, 0, 4)
+      Window.Rebuild()
+      local x, y = chipAt("cd:a")
+      pointAt(x, y)
+      held = true
+      fire("OnMouseDown", "LeftButton")
+      pointAt(Canvas.NAMES_W + state.view.width - 2, y)
+      local from = state.view.from
+      for _ = 1, 10 do frame(0.05) end
+      assertTrue(state.view.from > from)
+      release()
+      assertEqual(writes, 1)
+    end)
+
+    editTest("6.1b edit: new data during a drag waits for the drop; a removed line cancels it", function()
+      local _, ui = open()
+      dragBy("cd:a", 25)
+      _G.RoomForty_Data.plans[1].cds.c = { row = "r1", spellId = 642, t = 300, timer = "pull", note = "New" }
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertTrue(Edit.IsDragging())
+      assertEqual(line("cd:c"), nil, "not redrawn under the drag")
+      release()
+      assertEqual(writes, 1)
+      assertTrue(line("cd:c") ~= nil)
+      near(line("cd:a").absT, 65)
+
+      open()
+      dragBy("cd:a", 25)
+      _G.RoomForty_Data.plans[1].cds.a = nil
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertFalse(Edit.IsDragging())
+      assertEqual(line("cd:a"), nil)
+      release()
+      assertEqual(writes, 0)
+    end)
+
+    editTest("6.1b edit: hide, mute, reset; undo takes them back newest first; keys pass through", function()
+      local state, ui = open()
+      local w = Edit.Frames()
+      assertTrue(ui.frame._keyboard)
+      assertTrue(key("W"), "movement is never swallowed")
+      dragBy("cd:a", 10)
+      release()
+      w.muteBtn:Fire("OnClick")
+      assertTrue(line("cd:a").muted)
+      assertTrue(w.resetBtn:IsShown())
+      state.showHidden = true
+      w.hideBtn:Fire("OnClick")
+      assertTrue(line("cd:a").hidden)
+      assertEqual(writes, 3)
+      assertEqual(reloads, 3)
+
+      assertTrue(key("Z"), "Z without Ctrl is the game's")
+      ctrl = true
+      focus = {}
+      assertTrue(key("Z"), "typing somewhere")
+      focus = nil
+      assertTrue(key("S"), "other combos are the game's")
+      assertFalse(key("Z"))
+      assertFalse(line("cd:a").hidden)
+      assertTrue(line("cd:a").muted)
+      assertFalse(key("Z"))
+      assertFalse(line("cd:a").muted)
+      near(line("cd:a").absT, 50)
+      assertFalse(key("Y"))
+      assertTrue(line("cd:a").muted)
+      shift = true
+      assertFalse(key("Z"), "Ctrl+Shift+Z redoes")
+      assertTrue(line("cd:a").hidden)
+      shift, ctrl = false, false
+
+      w.resetBtn:Fire("OnClick")
+      near(line("cd:a").absT, 40)
+      assertFalse(line("cd:a").hidden or line("cd:a").muted)
+      w.undoBtn:Fire("OnClick")
+      assertTrue(line("cd:a").hidden and line("cd:a").muted)
+
+      Window.Close()
+      assertFalse(ui.frame._keyboard)
+      assertTrue(Window.Open())
+      assertTrue(ui.frame._keyboard)
+      assertTrue(Edit.History():CanUndo(ui.model.bossKey) ~= nil, "history survives closing")
+
+      _G.InCombatLockdown = function() return true end
+      ctrl = true
+      local before = writes
+      key("Z")
+      assertEqual(writes, before, "nothing in combat")
+      _G.InCombatLockdown = function() return false end
+    end)
+
+    editTest("6.1b edit: a refused undo says why in a sentence", function()
+      local _, ui = open()
+      ctrl = true
+      key("Z")
+      assertEqual(ui.help:GetText(), "Nothing to undo.")
+      ctrl = false
+      dragBy("cd:a", 10)
+      release()
+      PM.ClearBoss(ui.model.bossKey, ui.model.db)
+      Window.Rebuild()
+      writes = 0
+      ctrl = true
+      key("Z")
+      assertEqual(writes, 0)
+      assertEqual(Edit.Frames().info:GetText(), "That line was removed or cleared since: nothing changed.")
+    end)
+
+    editTest("6.1b edit: edits to removed lines are listed, dismissed and can be undone", function()
+      local _, ui = open()
+      local w = Edit.Frames()
+      assertFalse(w.orphanBtn:IsShown())
+      dragBy("cd:a", -10)
+      release()
+      _G.RoomForty_Data.plans[1].cds.a = nil
+      _G.RoomForty_Data.plans[1].planRev = 6
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertTrue(w.orphanBtn:IsShown())
+      assertEqual(w.orphanBtn.label:GetText(), "Your edits to removed lines (1)")
+      w.orphanBtn:Fire("OnClick")
+      assertTrue(w.orphans:IsShown())
+      assertEqual(w.orphanRows[1].text:GetText(), "A cooldown: moved 10 s earlier")
+      writes = 0
+      w.orphanRows[1].button:Fire("OnClick")
+      assertEqual(writes, 1)
+      assertFalse(w.orphanBtn:IsShown())
+      assertFalse(w.orphans:IsShown())
+      w.undoBtn:Fire("OnClick")
+      assertTrue(w.orphanBtn:IsShown())
+      assertEqual(#ui.model.orphans, 1)
+    end)
+
+    editTest("6.1b edit: the ruler sets where Simulate starts, and every way out resets the window", function()
+      local state, ui = open()
+      local w = Edit.Frames()
+      near(Edit.StartTime(), 35)
+      pointAt(Canvas.NAMES_W + TM.TimeToX(state.view, 150), -10)
+      held = true
+      w.ruler:Fire("OnMouseDown", "LeftButton")
+      pointAt(Canvas.NAMES_W + TM.TimeToX(state.view, 180), -10)
+      w.ruler:Fire("OnUpdate")
+      held = false
+      w.ruler:Fire("OnMouseUp", "LeftButton")
+      assertEqual(w.ruler:GetScript("OnUpdate"), nil)
+      near(Edit.StartTime(), 180)
+      assertTrue(w.headTag:IsShown())
+
+      local clock = 5000
+      local realTime = _G.GetTime
+      _G.GetTime = function() return clock end
+      local ways = {
+        { "button", function() w.simBtn:Fire("OnClick") end },
+        { "Stop bar", function() assertTrue(pressEscape()) assertTrue(Window.IsOpen()) end },
+        { "close", function() Window.Close() end },
+        { "boss switch", function() Window.SetBoss(3421, 16) end },
+        { "pull", function() MRF.FireCallback("PULL_STARTED", 10) end },
+      }
+      for _, way in ipairs(ways) do
+        assertTrue(Window.Open(3420, 16))
+        w.simBtn:Fire("OnClick")
+        assertTrue(E.IsSimulating(), way[1])
+        assertEqual(w.simBtn.label:GetText(), "Stop")
+        click("cd:a")
+        assertEqual(Edit.GetSelected(), nil, "locked while it plays")
+        w.ruler:Fire("OnMouseDown", "LeftButton")
+        assertEqual(w.ruler:GetScript("OnUpdate"), nil)
+        way[2]()
+        assertFalse(E.IsSimulating(), way[1])
+        assertFalse(Edit.IsSimulating(), way[1])
+        assertEqual(w.simBtn.label:GetText(), "Simulate", way[1])
+        assertEqual(w.player:GetScript("OnUpdate"), nil, way[1])
+        MRF.FireCallback("PULL_STARTED", 0)
+        E.CancelTest()
+        MRF.EncounterBus.ResetForTests()
+      end
+
+      -- The view follows the playhead.
+      assertTrue(Window.Open(3420, 16))
+      TM.ZoomAt(state.view, 0, 8)
+      state.view.from = 0
+      Window.Rebuild()
+      w.simBtn:Fire("OnClick")
+      clock = clock + 100
+      w.player:Fire("OnUpdate")
+      assertTrue(TM.TimeToX(state.view, 280) >= 0 and TM.TimeToX(state.view, 280) <= state.view.width)
+      w.simBtn:Fire("OnClick")
+      _G.GetTime = realTime
+      assertEqual(writes, 0)
+    end)
+  end
+
   -- Restore pure-Lua globals cleanly
   _G.CreateFrame = nil
   _G.UIParent = nil
