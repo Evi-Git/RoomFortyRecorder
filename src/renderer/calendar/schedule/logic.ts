@@ -253,7 +253,7 @@ export const editStart = (s: Schedule, tomorrow: string): string =>
 export type ChangeKind =
   /** Nothing the form says differs from the schedule. */
   | 'none'
-  /** Only the title: changed in place, ids and answers stay. */
+  /** Only the title: changed in place, ids and post outs stay. */
   | 'title'
   /** Days, times or difficulty on a schedule that hasn't started by the apply date: replaced under the same id. */
   | 'replace'
@@ -263,7 +263,7 @@ export type ChangeKind =
 const sameDays = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((d) => b.includes(d));
 
-/** What kind of change this edit is (what the server and the answers see). */
+/** What kind of change this edit is (what the server and the post outs see). */
 export const changeKind = (
   old: Schedule,
   next: Omit<Schedule, 'from'>,
@@ -317,7 +317,7 @@ export const describeChange = (
   const kind = changeKind(old, next, from);
   if (kind === 'none') return 'Nothing changes.';
   if (kind === 'title')
-    return 'Only the title changes, on every night of this schedule. Answers and cancellations stay.';
+    return 'Only the title changes, on every night of this schedule. Post outs and cancellations stay.';
   if (kind === 'replace') {
     return `It hasn't started by ${fmt(from)}, so it is replaced as it stands (still from ${fmt(old.from)}).`;
   }
@@ -351,9 +351,9 @@ export const describeChange = (
         `${kept.map(day).join(', ')} nights from ${fmt(from)}: ${what}`,
       );
   }
-  // A new schedule means new night ids: answers, cancellations and marks
+  // A new schedule means new night ids: post outs, cancellations and marks
   // are kept per night id, so those from `from` on start over.
-  return `${parts.join('; ')}. Answers, cancellations and marks for nights from ${fmt(from)} on start over.`;
+  return `${parts.join('; ')}. Post outs, cancellations and marks for nights from ${fmt(from)} on start over.`;
 };
 
 // ---- One-off nights ----------------------------------------------------------------

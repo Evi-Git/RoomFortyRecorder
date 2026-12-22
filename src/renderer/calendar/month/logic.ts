@@ -1,6 +1,6 @@
 // [RoomFortyRecorder] Calendar tab (wave 4): the pure rules behind the month
-// grid, the night detail, posting out for several nights and time away. No React here, so it is
-// unit tested (src/__tests__/renderer/calendar/month.test.ts).
+// grid, the night detail, posting out for several nights and time away. No
+// React here, so it is unit tested (src/__tests__/renderer/calendar/month.test.ts).
 //
 // Weeks start on Sunday (monthGrid in logs/nightCalendar.ts).
 import {

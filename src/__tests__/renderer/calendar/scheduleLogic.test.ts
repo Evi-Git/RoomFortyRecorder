@@ -155,14 +155,14 @@ describe('describeChange', () => {
     expect(
       describeChange(base, next({ days: [2, 3, 4] }), '2026-12-10', fmt),
     ).toBe(
-      'Adds Thu nights from 12-10; Mon nights end after 12-09. Answers, cancellations and marks for nights from 12-10 on start over.',
+      'Adds Thu nights from 12-10; Mon nights end after 12-09. Post outs, cancellations and marks for nights from 12-10 on start over.',
     );
   });
   test('time change on kept days', () => {
     expect(
       describeChange(base, next({ start: '19:00' }), '2026-12-10', fmt),
     ).toBe(
-      'Mon, Tue, Wed nights from 12-10: now 7:00 PM – 11:30 PM. Answers, cancellations and marks for nights from 12-10 on start over.',
+      'Mon, Tue, Wed nights from 12-10: now 7:00 PM – 11:30 PM. Post outs, cancellations and marks for nights from 12-10 on start over.',
     );
   });
   test('nothing and title only', () => {
@@ -173,14 +173,14 @@ describe('describeChange', () => {
       describeChange(base, next({ title: 'Heroic night' }), '2026-12-10', fmt),
     ).toMatch(/title/);
   });
-  test('a split says the answers from that date on start over', () => {
+  test('a split says the post outs from that date on start over', () => {
     expect(
       describeChange(base, next({ start: '19:00' }), '2026-12-10', fmt),
     ).toBe(
-      'Mon, Tue, Wed nights from 12-10: now 7:00 PM – 11:30 PM. Answers, cancellations and marks for nights from 12-10 on start over.',
+      'Mon, Tue, Wed nights from 12-10: now 7:00 PM – 11:30 PM. Post outs, cancellations and marks for nights from 12-10 on start over.',
     );
   });
-  test('a title-only change keeps the answers', () => {
+  test('a title-only change keeps the post outs', () => {
     expect(
       describeChange(base, next({ title: 'Heroic night' }), '2026-12-10', fmt),
     ).toMatch(/stay/);
