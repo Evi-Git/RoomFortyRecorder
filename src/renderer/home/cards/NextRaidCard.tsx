@@ -1,24 +1,18 @@
 /**
- * [RoomFortyRecorder] Home: "Next raid" (wave 4). The next night that hasn't
- * ended, when it is, how the team answered and my own answer with one-click
- * buttons (Present / Late / Tentative / Standby / Absent). Answers go to the
- * signups document of the night's raid week (`sendAnswer`). The pure parts
- * (which night, the words, the counts) are in ../nextRaid.ts.
+ * [RoomFortyRecorder] Home: "Next raid". The next night that hasn't ended,
+ * when it is, who is out or late, and posting out in one click. Posts go to
+ * the signups document of the night's raid week (`sendPost`). The pure parts
+ * (which night, the words, who to name) are in ../nextRaid.ts.
  */
 import React from 'react';
 import { Pages } from 'main/types';
-import {
-  nightsBetween,
-  SIGNUP_STATUSES,
-  statusFor,
-  STATUS_LABEL,
-  type SignupStatus,
-  zoneOf,
-} from '../../calendar/model';
+import { nightsBetween, zoneOf, type Posted } from '../../calendar/model';
 import { nightLine } from '../../calendar/format';
-import StatusChip, { STATUS_DOT, STATUS_TONE } from '../../calendar/StatusChip';
+import { peopleFor, YOU_LINE } from '../../calendar/month/logic';
+import PostControls from '../../calendar/month/PostControls';
+import StatusChip from '../../calendar/StatusChip';
 import {
-  sendAnswer,
+  sendPost,
   useAwayDoc,
   useCalendarConfig,
   useCalendarMe,
@@ -29,13 +23,11 @@ import { useRosterDoc } from '../../roster/useRoster';
 import {
   answersReady,
   cancelledLine,
-  COUNT_ORDER,
-  countsFor,
-  keptNote,
   LOOK_AHEAD_DAYS,
   myAnswerState,
   pickNextNight,
   whenLabel,
+  whoIsOut,
 } from '../nextRaid';
 import { Card, CardError, CardLoading, FOCUS, GoLink } from './Card';
 import type { CardProps } from './types';
@@ -43,7 +35,7 @@ import type { CardProps } from './types';
 const MINUTE = 60000;
 const DAY = 86400000;
 
-/** The clock, once a minute while the tab shows (answers close at the start). */
+/** The clock, once a minute while the tab shows (posting closes at the start). */
 const useMinuteClock = (active: boolean) => {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
@@ -126,7 +118,7 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
           {me.calendarEdit ? (
             <>
               <p className="m-0 text-[13px] text-foreground">
-                Add the weekly schedule and everyone can answer for each night.
+                Add the weekly schedule and people can post out of any night.
               </p>
               <GoLink
                 goTo={goTo}
@@ -173,24 +165,24 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
   }
 
   // Every roster card, like the Calendar tab.
-  const pids = Object.keys(team.data.players ?? {});
-  const counts = countsFor(next, pids, signups?.data, away.data);
-  const mine = me.pid
-    ? statusFor(next, me.pid, signups?.data, away.data)
-    : null;
-  const state = myAnswerState(next, me, now, signups?.status ?? 'loading');
-  const tz = zoneOf(config.data);
-  const pending = mine?.status === 'pending';
-  const stored =
-    mine && mine.status !== 'pending' && !mine.away ? mine.status : null;
-  const answer = (status: SignupStatus | null) => {
-    if (!me.pid || !me.discordId) return;
-    // Already my answer: nothing to send (and nothing to wipe).
-    if (status !== null && status === stored) return;
-    sendAnswer(weeks, next, me.pid, status, me.discordId, keptNote(mine));
-  };
+  const players = team.data.players ?? {};
+  const people = peopleFor(next, players, signups?.data, away.data);
+  const out = whoIsOut(people);
+  const mine = people.find((p) => p.pid === me.pid) ?? null;
   const ready = answersReady(signups?.status ?? 'loading', away.status);
   const loadFailed = signups?.status === 'failed' || away.status === 'failed';
+  // Time away decides what "In" has to store, so posting waits for it too.
+  const state = myAnswerState(
+    next,
+    me,
+    now,
+    ready ? 'ready' : loadFailed ? 'failed' : 'loading',
+  );
+  const tz = zoneOf(config.data);
+  const post = (posted: Posted, reason: string) => {
+    if (!mine || !me.discordId) return;
+    sendPost(weeks, next, mine, posted, reason, me.discordId);
+  };
   const refusal = weeks.refusal || config.refusal || null;
 
   return (
@@ -212,7 +204,7 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
         </p>
       </div>
 
-      {pids.length === 0 ? (
+      {people.length === 0 ? (
         <p className="m-0 text-[13px] text-foreground">
           Nobody is on the raid team yet.
         </p>
@@ -223,7 +215,7 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
             className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]"
           >
             <span className="text-error-text">
-              Couldn&apos;t load the team&apos;s answers
+              Couldn&apos;t load who&apos;s out
             </span>
             <button
               type="button"
@@ -242,34 +234,62 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
           </div>
         ) : (
           <p className="m-0 text-[13px] text-foreground">
-            Loading the team&apos;s answers…
+            Loading who&apos;s out…
           </p>
         )
+      ) : out.shown.length === 0 ? (
+        <p className="m-0 text-[13px] text-foreground-lighter">
+          Everyone is in.
+        </p>
       ) : (
-        <ul
-          aria-label="Team answers"
-          className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[13px]"
-        >
-          {COUNT_ORDER.filter((s) => counts[s] > 0).map((s) => (
-            <li
-              key={s}
-              className="flex items-center gap-x-1.5 text-foreground-lighter"
+        <div className="flex flex-col items-start gap-y-1">
+          <h3 className="m-0 text-[13px] font-normal text-foreground">
+            Who&apos;s out
+          </h3>
+          <ul
+            aria-label="Who's out"
+            className="m-0 flex w-full list-none flex-col gap-y-1 p-0 text-[13px]"
+          >
+            {out.shown.map((p) => (
+              <li key={p.pid} className="flex min-w-0 items-center gap-x-2">
+                <StatusChip posted={p.posted} />
+                <span className="shrink-0 text-foreground-lighter">
+                  {p.name}
+                </span>
+                {p.away && (
+                  <span className="shrink-0 text-xs text-foreground">
+                    (time away)
+                  </span>
+                )}
+                {p.note && (
+                  <span
+                    className="min-w-0 truncate text-xs text-foreground"
+                    title={p.note}
+                  >
+                    {p.note}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {out.more > 0 && (
+            <GoLink
+              goTo={goTo}
+              to={{
+                page: Pages.Calendar,
+                target: { tab: 'calendar', nightId: next.id },
+              }}
             >
-              <span
-                aria-hidden="true"
-                className={cn('h-2 w-2 rounded-full', STATUS_DOT[s])}
-              />
-              <span className="tabular-nums">{counts[s]}</span>
-              <span className="text-foreground">{STATUS_LABEL[s]}</span>
-            </li>
-          ))}
-        </ul>
+              {`+${out.more} more`}
+            </GoLink>
+          )}
+        </div>
       )}
 
       {state.noCard ? (
         <div className="flex flex-col items-start gap-y-1 rounded-xl border border-panel-line/80 bg-panel-deep p-3">
           <p className="m-0 text-[13px] text-foreground">
-            Claim your spot on the roster to answer for yourself.
+            Claim your spot on the roster to post out.
           </p>
           <GoLink
             goTo={goTo}
@@ -281,63 +301,28 @@ const NextRaidCard = ({ active, goTo, signInState = '' }: CardProps) => {
       ) : (
         <div
           role="group"
-          aria-label="My answer"
+          aria-label="My raid"
           data-testid="next-raid-answer"
-          data-pending={pending ? 'true' : undefined}
-          className={cn(
-            'flex flex-col gap-y-2.5 rounded-xl border bg-panel-deep p-3.5',
-            pending && state.open ? 'border-brand/60' : 'border-panel-line/80',
-          )}
+          data-posted={ready ? mine?.posted : undefined}
+          className="flex flex-col gap-y-2.5 rounded-xl border border-panel-line/80 bg-panel-deep p-3.5"
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[13px] text-foreground">My answer</span>
+            <span className="text-[13px] text-foreground">My raid</span>
             {mine && ready && (
               <StatusChip
-                status={mine.status}
-                suffix={mine.away ? 'away' : undefined}
+                posted={mine.posted}
+                label={YOU_LINE[mine.posted]}
+                suffix={mine.away ? 'time away' : undefined}
                 title={mine.note || undefined}
               />
             )}
-            {pending && ready && state.open && (
-              <span className="text-[13px] font-semibold text-brand">
-                You haven&apos;t answered
-              </span>
-            )}
-            <span className="flex-1" />
-            {stored && state.open && (
-              <button
-                type="button"
-                onClick={() => answer(null)}
-                className={cn(
-                  'rounded-sm text-xs text-foreground hover:text-foreground-lighter hover:underline',
-                  FOCUS,
-                )}
-              >
-                Clear my answer
-              </button>
-            )}
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {SIGNUP_STATUSES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={stored === s}
-                disabled={!state.open}
-                title={state.open ? undefined : state.reason}
-                onClick={() => answer(s)}
-                className={cn(
-                  'h-8 rounded-lg border px-2.5 text-xs shadow-control transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                  FOCUS,
-                  stored === s
-                    ? cn(STATUS_TONE[s], 'font-semibold')
-                    : 'border-panel-line bg-panel text-foreground-lighter enabled:hover:border-brand/60 enabled:hover:bg-panel-raised',
-                )}
-              >
-                {STATUS_LABEL[s]}
-              </button>
-            ))}
-          </div>
+          <PostControls
+            nightId={next.id}
+            me={ready ? mine : null}
+            enabled={state.open && !!me.discordId}
+            onPost={post}
+          />
           {!state.open && state.reason && (
             <p className="m-0 text-xs text-foreground">{state.reason}</p>
           )}

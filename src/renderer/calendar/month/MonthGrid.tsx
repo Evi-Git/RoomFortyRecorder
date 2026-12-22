@@ -1,5 +1,5 @@
 // [RoomFortyRecorder] Calendar tab: the month grid (wave 4). Each raid night
-// is a block with its time, my answer and a tally of the team.
+// is a block with its time, whether I posted and who is out or late.
 import React from 'react';
 import { ChevronLeft, ChevronRight, Check } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
@@ -7,16 +7,16 @@ import { cn } from '../../components/utils';
 import { CalendarDay, monthName } from '../../logs/nightCalendar';
 import { timeOfDay } from '../../clock';
 import { difficultyName } from '../../logs/nightCalendar';
-import { Night, ShownStatus } from '../model';
+import { Night } from '../model';
 import { nightLine } from '../format';
-import StatusChip, { STATUS_DOT } from '../StatusChip';
-import { Counts, countsLine, GROUP_ORDER } from './logic';
+import StatusChip, { POSTED_DOT } from '../StatusChip';
+import { Counts, countsLine, Standing, YOU_LINE } from './logic';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export type NightInfo = {
-  /** My answer (null: no card). */
-  mine: { status: ShownStatus; away: boolean } | null;
+  /** Where I stand (null: no card). */
+  mine: Pick<Standing, 'posted' | 'away'> | null;
   counts: Counts;
 };
 
@@ -28,7 +28,7 @@ type Props = {
   today: string;
   now: number;
   selectedId: string | null;
-  /** Ids picked for a bulk signup; null when not in bulk mode. */
+  /** Ids picked for several nights; null when not in bulk mode. */
   picked: readonly string[] | null;
   /** Why a night can't be picked in bulk mode ('' when it can). */
   pickReason: (night: Night) => string;
@@ -43,17 +43,21 @@ const Tally = ({ counts }: { counts: Counts }) => (
   <span
     className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
     role="img"
-    aria-label={countsLine(counts) || 'No answers'}
+    aria-label={
+      counts.out + counts.late ? countsLine(counts) : 'Everyone is in'
+    }
   >
-    {GROUP_ORDER.filter((s) => counts[s] > 0).map((s) => (
-      <span
-        key={s}
-        className="flex items-center gap-x-0.5 text-[11px] leading-none text-foreground"
-      >
-        <span className={cn('h-1.5 w-1.5 rounded-full', STATUS_DOT[s])} />
-        {counts[s]}
-      </span>
-    ))}
+    {(['out', 'late'] as const)
+      .filter((k) => counts[k] > 0)
+      .map((k) => (
+        <span
+          key={k}
+          className="flex items-center gap-x-0.5 text-[11px] leading-none text-foreground"
+        >
+          <span className={cn('h-1.5 w-1.5 rounded-full', POSTED_DOT[k])} />
+          {counts[k]}
+        </span>
+      ))}
   </span>
 );
 
@@ -83,7 +87,9 @@ const NightBlock = ({
   // text, never by fading the text (opacity makes it hard to read).
   const dim = past || night.cancelled || (bulk && !!unpickable);
   const label = `${nightLine(night, tz)}${night.cancelled ? ', cancelled' : ''}${
-    info.mine ? `, my answer ${info.mine.status}` : ''
+    info.mine && info.mine.posted !== 'in'
+      ? `, ${YOU_LINE[info.mine.posted].toLowerCase()}`
+      : ''
   }${bulk && unpickable ? `, can't pick: ${unpickable}` : ''}`;
   return (
     <button
@@ -132,9 +138,10 @@ const NightBlock = ({
       {night.cancelled ? (
         <span className="text-[11px] text-error-text">Cancelled</span>
       ) : (
-        info.mine && (
+        info.mine &&
+        info.mine.posted !== 'in' && (
           <StatusChip
-            status={info.mine.status}
+            posted={info.mine.posted}
             suffix={info.mine.away ? 'away' : undefined}
             className="max-w-full self-start overflow-hidden px-1 py-0.5 text-[11px]"
           />

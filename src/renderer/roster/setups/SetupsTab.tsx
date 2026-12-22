@@ -346,7 +346,7 @@ const SetupsTab = () => {
     bosses.status === 'ready' ? startCandidates(bosses.list, difficulty) : []
   ).filter((b) => !Object.hasOwn(data.bosses ?? {}, String(b.encounterId)));
 
-  // Signups for this week's nights at this difficulty (hidden until loaded).
+  // Post outs for this week's nights at this difficulty (hidden until loaded).
   const signupsReady = signupsLoaded(calendarView, {
     calendar: calendar.status,
     signups: signups.status,
@@ -382,7 +382,7 @@ const SetupsTab = () => {
       >
         {nights.length > 0 ? (
           <span className="text-foreground-lighter">
-            <span className="text-foreground">{`Signups for ${weekWords}: `}</span>
+            <span className="text-foreground">{`Post outs for ${weekWords}: `}</span>
             {summaryLine(summary)}
           </span>
         ) : (
@@ -416,12 +416,12 @@ const SetupsTab = () => {
             disabled={benchPids.length === 0}
             title={
               benchPids.length === 0
-                ? 'Nobody is Absent on every raid night this week'
-                : `Seats everyone who is Absent on all ${nights.length} raid ${nights.length === 1 ? 'night' : 'nights'} ${weekWords} (answered or on time away) out on every boss that is on (switched-off bosses are left alone). Pinned-in seats stay. Nobody is put back in when they change their answer. Undo brings them back.`
+                ? 'Nobody is out on every raid night this week'
+                : `Seats everyone who is out on all ${nights.length} raid ${nights.length === 1 ? 'night' : 'nights'} ${weekWords} (posted or on time away) out on every boss that is on (switched-off bosses are left alone). Pinned-in seats stay. Nobody is put back in if they say they can make it. Undo brings them back.`
             }
             onClick={benchAbsent}
           >
-            {`Bench everyone Absent${benchPids.length ? ` (${benchPids.length})` : ''}`}
+            {`Bench everyone who's out${benchPids.length ? ` (${benchPids.length})` : ''}`}
           </Button>
         )}
       </div>

@@ -109,7 +109,7 @@ const Form = ({
         </DialogTitle>
         <DialogDescription>
           {editing
-            ? 'Nights before the date you pick keep their old time and signups. The new times apply from that date on.'
+            ? 'Nights before the date you pick keep their old time and post outs. The new times apply from that date on.'
             : `A weekly raid. Times are in the guild's time zone (${zoneLabel}); everyone sees their own clock.`}
         </DialogDescription>
       </div>

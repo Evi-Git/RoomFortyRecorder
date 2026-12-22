@@ -67,7 +67,7 @@ const EndForm = ({
         <DialogTitle>End this schedule</DialogTitle>
         <DialogDescription>
           Nights up to and including the date you pick stay on the calendar.
-          Nothing after it happens. Past nights and their signups are kept.
+          Nothing after it happens. Past nights and their post outs are kept.
         </DialogDescription>
       </div>
       <DateField
@@ -221,7 +221,7 @@ const CancelForm = ({
       <div>
         <DialogTitle>Cancel this night</DialogTitle>
         <DialogDescription>
-          {label} will show as cancelled. Answers already given stay, and you
+          {label} will show as cancelled. Post outs already sent stay, and you
           can restore the night any time.
         </DialogDescription>
       </div>

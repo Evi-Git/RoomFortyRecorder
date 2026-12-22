@@ -10,10 +10,13 @@ import {
   awayRows,
   bulkEligible,
   countsLine,
-  countStatuses,
+  countPosted,
   defaultNightId,
   eligibleIds,
-  groupByStatus,
+  groupByPosted,
+  keptNote,
+  postChange,
+  standingFor,
   monthKeyOf,
   monthView,
   myAnswerAccess,
@@ -159,7 +162,7 @@ describe('default night', () => {
   });
 });
 
-describe('who may answer', () => {
+describe('who may post', () => {
   const night = nightsBetween(
     config,
     Date.parse('2026-12-08T00:00:00Z'),
@@ -204,7 +207,7 @@ describe('who may answer', () => {
   });
 });
 
-describe('people by status', () => {
+describe('people by post', () => {
   const night = nightsBetween(
     config,
     Date.parse('2026-12-08T00:00:00Z'),
@@ -237,45 +240,76 @@ describe('people by status', () => {
       'p3',
     ]);
   });
-  it('reads answers, time away and pending', () => {
+  it('reads posts and time away; everything else is In', () => {
     const rows = peopleFor(night, players, signups, away);
     const by = Object.fromEntries(rows.map((r) => [r.pid, r]));
-    expect(by.p1.status).toBe('present');
-    expect(by.p3).toMatchObject({ status: 'late', note: 'Work' });
-    expect(by.p2).toMatchObject({ status: 'absent', away: true, note: 'Trip' });
-    expect(by.p4.status).toBe('pending');
-  });
-  it('groups and counts', () => {
-    const rows = peopleFor(night, players, signups, away);
-    const groups = groupByStatus(rows);
-    expect(groups.map((g) => g.status)).toEqual([
-      'present',
-      'late',
-      'tentative',
-      'standby',
-      'absent',
-      'pending',
-    ]);
-    expect(groups[4].people.map((p) => p.pid)).toEqual(['p2']);
-    const counts = countStatuses(rows);
-    expect(counts).toMatchObject({
-      present: 1,
-      late: 1,
-      absent: 1,
-      pending: 1,
-      tentative: 0,
+    expect(by.p1).toMatchObject({ posted: 'in', note: '' });
+    expect(by.p3).toMatchObject({ posted: 'late', note: 'Work' });
+    expect(by.p2).toMatchObject({
+      posted: 'out',
+      away: true,
+      onTimeAway: true,
+      note: 'Trip',
     });
-    expect(countsLine(counts)).toBe(
-      '1 present · 1 late · 1 absent · 1 pending',
-    );
+    expect(by.p4.posted).toBe('in');
   });
-  it('an own answer beats time away', () => {
+  it('groups and counts Out first', () => {
+    const rows = peopleFor(night, players, signups, away);
+    const groups = groupByPosted(rows);
+    expect(groups.map((g) => g.posted)).toEqual(['out', 'late', 'in']);
+    expect(groups[0].people.map((p) => p.pid)).toEqual(['p2']);
+    const counts = countPosted(rows);
+    expect(counts).toEqual({ out: 1, late: 1, in: 2 });
+    expect(countsLine(counts)).toBe('1 out · 1 late · 2 in');
+  });
+  it('an own answer beats time away, which still covers the night', () => {
     const own: SignupsData = {
       nights: { [night.id]: { p2: { status: 'present', by: 'x', at: 1 } } },
     };
+    expect(standingFor(night, 'p2', own, away)).toEqual({
+      posted: 'in',
+      note: '',
+      away: false,
+      onTimeAway: true,
+    });
+  });
+});
+
+describe('postChange', () => {
+  const here = { posted: 'in', note: '', away: false, onTimeAway: false };
+  const gone = {
+    posted: 'out' as const,
+    note: 'Trip',
+    away: true,
+    onTimeAway: true,
+  };
+  it('posts out with the typed reason', () => {
+    expect(postChange({ ...here, posted: 'in' }, 'out', ' Work ')).toEqual({
+      status: 'absent',
+      note: 'Work',
+    });
+  });
+  it('In clears the answer and drops the reason', () => {
     expect(
-      peopleFor(night, players, own, away).find((r) => r.pid === 'p2'),
-    ).toMatchObject({ status: 'present', away: false });
+      postChange({ ...here, posted: 'late', note: 'x' }, 'in', 'x'),
+    ).toEqual({ status: null, note: '' });
+  });
+  it('In during time away stores present', () => {
+    expect(postChange(gone, 'in', '')).toEqual({
+      status: 'present',
+      note: '',
+    });
+  });
+  it('sends nothing when nothing changes', () => {
+    expect(postChange({ ...here, posted: 'in' }, 'in', 'typed')).toBeNull();
+    expect(postChange(gone, 'out', '')).toBeNull();
+    expect(
+      postChange({ ...here, posted: 'out', note: 'x' }, 'out', 'x'),
+    ).toBeNull();
+  });
+  it('a time away note is not carried onto a post', () => {
+    expect(keptNote(gone)).toBe('');
+    expect(keptNote({ note: 'back at 9', away: false })).toBe('back at 9');
   });
 });
 
@@ -301,18 +335,21 @@ describe('bulk selection', () => {
   });
 });
 
-describe('bulk ops', () => {
+describe('posting several nights', () => {
+  const nights = nightsBetween(
+    config,
+    Date.parse('2026-12-07T00:00:00Z'),
+    Date.parse('2026-12-15T12:00:00Z'),
+  );
+  const none = () => undefined;
+  const paths = (ops: ReturnType<typeof bulkOps>) =>
+    Object.values(ops)
+      .flat()
+      .map((o) => (o as { path: string[] }).path[1]);
+
   it('writes one list per raid week', () => {
-    const nights = nightsBetween(
-      config,
-      Date.parse('2026-12-07T00:00:00Z'),
-      Date.parse('2026-12-15T12:00:00Z'),
-    );
-    const ops = bulkOps(nights, 'p1', 'late', 'd1', '  Work  ', 5);
+    const ops = bulkOps(nights, 'p1', 'late', 'd1', '  Work  ', 5, none, null);
     expect(Object.keys(ops)).toEqual(['2026-12-01', '2026-12-08']);
-    expect(
-      ops['2026-12-01'].map((o) => (o as { path: string[] }).path[1]),
-    ).toEqual([nights[0].id]);
     expect(ops['2026-12-08']).toHaveLength(3);
     expect(ops['2026-12-01'][0]).toEqual({
       op: 'set',
@@ -320,19 +357,43 @@ describe('bulk ops', () => {
       value: { status: 'late', by: 'd1', at: 5, note: 'Work' },
     });
   });
-  it('leaves the note out when empty', () => {
-    const nights = nightsBetween(
-      config,
-      Date.parse('2026-12-08T00:00:00Z'),
-      Date.parse('2026-12-09T00:00:00Z'),
-    );
-    const ops = bulkOps(nights, 'p1', 'present', 'd1', ' ', 5);
-    expect(Object.values(ops)[0][0]).toMatchObject({
+  it('I can make it clears only what is stored', () => {
+    const stored: SignupsData = {
+      nights: { [nights[0].id]: { p1: { status: 'absent', by: 'd', at: 1 } } },
+    };
+    const ops = bulkOps(nights, 'p1', 'in', 'd1', '', 5, () => stored, null);
+    expect(ops).toEqual({
+      '2026-12-01': [{ op: 'del', path: ['nights', nights[0].id, 'p1'] }],
+    });
+    expect(bulkOps(nights, 'p1', 'in', 'd1', '', 5, none, null)).toEqual({});
+  });
+  it('I can make it stores present inside time away, night by night', () => {
+    const away: AwayData = {
+      away: {
+        a1: {
+          pid: 'p1',
+          from: nights[0].date,
+          to: nights[0].date,
+          by: 'd1',
+        },
+      },
+    };
+    const ops = bulkOps(nights, 'p1', 'in', 'd1', '', 5, none, away);
+    expect(paths(ops)).toEqual([nights[0].id]);
+    expect(ops['2026-12-01'][0]).toMatchObject({
       value: { status: 'present' },
     });
-    expect(
-      'note' in (Object.values(ops)[0][0] as { value: object }).value,
-    ).toBe(false);
+  });
+  it('keeps the reason of a night already posted that way', () => {
+    const stored: SignupsData = {
+      nights: {
+        [nights[0].id]: {
+          p1: { status: 'absent', note: 'Work', by: 'd', at: 1 },
+        },
+      },
+    };
+    const ops = bulkOps(nights, 'p1', 'out', 'd1', ' ', 5, () => stored, null);
+    expect(paths(ops)).toEqual(nights.slice(1).map((n) => n.id));
   });
 });
 

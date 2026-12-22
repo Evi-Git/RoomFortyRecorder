@@ -8,6 +8,7 @@ import { assignSlots, sameSlots } from '../../../renderer/calendar/signupSlots';
 import { cleanNote, guildTime } from '../../../renderer/calendar/format';
 import {
   sendAnswer,
+  sendPost,
   SignupsWeeks,
 } from '../../../renderer/calendar/useCalendar';
 import type { Night } from '../../../renderer/calendar/model';
@@ -79,5 +80,29 @@ describe('sendAnswer', () => {
     const [ops, options] = send.mock.calls[0];
     expect(options).toEqual({ docId: '2026-12-08' });
     expect(JSON.stringify(ops)).toContain('"note":"hi"');
+  });
+});
+
+describe('sendPost', () => {
+  const night = { id: '2026-12-08-sabc', week: '2026-12-08' } as Night;
+  const send = jest.fn();
+  const weeks = {
+    byWeek: { [night.week]: { status: 'ready', send } },
+  } as unknown as SignupsWeeks;
+  const me = {
+    pid: 'p1',
+    posted: 'in' as const,
+    note: '',
+    away: false,
+    onTimeAway: false,
+  };
+  it('posts out with the reason, and nothing when nothing changes', () => {
+    sendPost(weeks, night, me, 'in', 'x', 'd1');
+    expect(send).not.toHaveBeenCalled();
+    sendPost(weeks, night, me, 'out', 'Work', 'd1');
+    expect(send.mock.calls[0][0][0].value).toMatchObject({
+      status: 'absent',
+      note: 'Work',
+    });
   });
 });

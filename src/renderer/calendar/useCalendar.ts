@@ -19,12 +19,14 @@ import {
   clearAnswer,
   myPid,
   Night,
+  Posted,
   setAnswer,
   SIGNUPS_TYPE,
   SignupsData,
   SignupStatus,
 } from './model';
 import { cleanNote } from './format';
+import { postChange, Standing } from './month/logic';
 import { assignSlots, sameSlots, WeekSlots } from './signupSlots';
 
 /** `calendar/config`, live. `enabled` false neither loads nor polls it. */
@@ -157,4 +159,18 @@ export const sendAnswer = (
     { docId: night.week },
   );
   return true;
+};
+
+/** Post a player as In, Late or Out. Sends nothing when that changes nothing. */
+export const sendPost = (
+  weeks: SignupsWeeks,
+  night: Night,
+  person: Standing & { pid: string },
+  posted: Posted,
+  reason: string,
+  by: string,
+): void => {
+  const change = postChange(person, posted, reason);
+  if (change)
+    sendAnswer(weeks, night, person.pid, change.status, by, change.note);
 };

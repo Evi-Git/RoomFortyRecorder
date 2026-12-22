@@ -1,5 +1,5 @@
 // [RoomFortyRecorder] Calendar page, Calendar tab (wave 4): the month grid
-// with every raid night, one night's detail and my answer, signing up for
+// with every raid night, one night's detail, posting out of
 // several nights at once, and time away. The rules live in logic.ts.
 import React from 'react';
 import { Pages } from 'main/types';
@@ -19,14 +19,15 @@ import {
   newCalendarId,
   nightById,
   nightsBetween,
+  Posted,
+  POSTED_LABEL,
   removeAway,
-  SignupStatus,
   zoneOf,
   zonedDate,
   Night,
 } from '../model';
 import { cleanNote, guildTime, zoneAbbr } from '../format';
-import { sendAnswer, useSignupsWeeks } from '../useCalendar';
+import { sendPost, useSignupsWeeks } from '../useCalendar';
 import AwaySection from './AwaySection';
 import BulkPanel from './BulkPanel';
 import MonthGrid, { NightInfo } from './MonthGrid';
@@ -34,7 +35,7 @@ import NightDetail from './NightDetail';
 import {
   awayRows,
   bulkOps,
-  countStatuses,
+  countPosted,
   defaultNightId,
   eligibleIds,
   endAwayOps,
@@ -47,12 +48,12 @@ import {
   nightsByDate,
   nightsInMonth,
   peopleFor,
+  PersonRow,
   pruneSelection,
   sortedPlayers,
   toggleSelected,
   weeksOf,
 } from './logic';
-import { BUTTON_LABEL } from './labels';
 
 const MonthTab = () => {
   const { config, away, team, me, now, nightTarget, takeNightTarget, showTab } =
@@ -75,7 +76,7 @@ const MonthTab = () => {
   const [selected, setSelected] = React.useState<string | null>(null);
   const [bulk, setBulk] = React.useState(false);
   const [picked, setPicked] = React.useState<string[]>([]);
-  const [bulkStatus, setBulkStatus] = React.useState<SignupStatus>('present');
+  const [bulkPosted, setBulkPosted] = React.useState<Posted>('out');
   const [bulkNote, setBulkNote] = React.useState('');
   const [bulkPid, setBulkPid] = React.useState<string | null>(null);
   const [bulkMessage, setBulkMessage] = React.useState('');
@@ -119,8 +120,8 @@ const MonthTab = () => {
     const people = peopleFor(night, players, doc?.data, away.data);
     const mine = me.pid ? people.find((p) => p.pid === me.pid) : null;
     return {
-      mine: mine ? { status: mine.status, away: mine.away } : null,
-      counts: countStatuses(people),
+      mine: mine ? { posted: mine.posted, away: mine.away } : null,
+      counts: countPosted(people),
     };
   };
 
@@ -174,19 +175,27 @@ const MonthTab = () => {
   }
 
   const canSend = !!me.discordId;
-  const answer = (
+  const post = (
     night: Night,
-    pid: string,
-    status: SignupStatus | null,
-    note: string,
+    person: PersonRow,
+    posted: Posted,
+    reason: string,
   ) => {
     if (!me.discordId) return;
-    sendAnswer(weeks, night, pid, status, me.discordId, note);
+    sendPost(weeks, night, person, posted, reason, me.discordId);
   };
 
+  // Time away decides what "In" has to store, so posting waits for it.
+  const awayProblem =
+    away.status === 'ready'
+      ? ''
+      : away.status === 'loading'
+        ? 'Loading time away…'
+        : "Couldn't load time away.";
+  const problemOf = (night: Night) => reasonOf(night) || awayProblem;
   const detailAccess = (night: Night) => {
     const access = myAnswerAccess(night, now, me);
-    const locked = reasonOf(night);
+    const locked = problemOf(night);
     return locked && access.ok ? { ok: false, reason: locked } : access;
   };
 
@@ -196,7 +205,7 @@ const MonthTab = () => {
   }));
   const mineList = cardList.filter((p) => p.pid === me.pid);
 
-  // ---- bulk signup
+  // ---- several nights
   const validPicked = pruneSelection(picked, nights.filter(pickable), now);
   const pickedNights = nights.filter((n) => validPicked.includes(n.id));
   let bulkTarget: string | null = me.pid;
@@ -212,7 +221,9 @@ const MonthTab = () => {
   } else if (!canSend) {
     bulkReason = 'Signing in…';
   } else if (!bulkTarget) {
-    bulkReason = 'There is no player to sign up yet.';
+    bulkReason = 'There is no player to post for yet.';
+  } else if (awayProblem) {
+    bulkReason = awayProblem;
   } else if (validPicked.length === 0) {
     bulkReason = 'Pick at least one upcoming night.';
   }
@@ -221,16 +232,21 @@ const MonthTab = () => {
     const ops = bulkOps(
       pickedNights,
       bulkTarget,
-      bulkStatus,
+      bulkPosted,
       me.discordId,
       bulkNote,
       now,
+      (week) => weeks.byWeek[week]?.data,
+      away.data,
     );
     Object.entries(ops).forEach(([week, list]) => {
       weeks.byWeek[week]?.send(list, { docId: week });
     });
+    const n = Object.values(ops).flat().length;
     setBulkMessage(
-      `Signed up for ${pickedNights.length} night${pickedNights.length === 1 ? '' : 's'} as ${BUTTON_LABEL[bulkStatus]}.`,
+      n === 0
+        ? 'Nothing to change.'
+        : `${POSTED_LABEL[bulkPosted]} for ${n} night${n === 1 ? '' : 's'}.`,
     );
     setPicked([]);
   };
@@ -282,7 +298,7 @@ const MonthTab = () => {
           className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-brand/60 bg-panel px-3 py-2 text-sm"
         >
           <span className="text-foreground-lighter">
-            Claim your spot on the roster to sign up.
+            Claim your spot on the roster to post out.
           </span>
           <Button size="sm" variant="outline" onClick={goToRoster}>
             Open Raid team
@@ -313,7 +329,7 @@ const MonthTab = () => {
             actions={
               bulk ? null : (
                 <Button size="xs" variant="outline" onClick={startBulk}>
-                  Sign up for several nights
+                  Post out for several nights
                 </Button>
               )
             }
@@ -323,7 +339,7 @@ const MonthTab = () => {
               className="m-0 mt-1 text-xs text-foreground"
               data-state="loading"
             >
-              Loading answers…
+              Loading who&apos;s out…
             </p>
           )}
         </div>
@@ -332,7 +348,7 @@ const MonthTab = () => {
             <BulkPanel
               count={validPicked.length}
               monthCount={eligibleIds(inMonth.filter(pickable), now).length}
-              status={bulkStatus}
+              posted={bulkPosted}
               note={bulkNote}
               players={cardList}
               pid={bulkTarget}
@@ -340,7 +356,7 @@ const MonthTab = () => {
               message={bulkMessage}
               canApply={!bulkReason}
               reason={bulkReason}
-              onStatus={setBulkStatus}
+              onPosted={setBulkPosted}
               onNote={setBulkNote}
               onPid={setBulkPid}
               onAllMonth={() =>
@@ -365,12 +381,16 @@ const MonthTab = () => {
               canEditAll={me.calendarEdit}
               cancelNote={config.data.cancelled[selectedNight.id]?.note ?? ''}
               canSend={canSend}
-              signupsProblem={reasonOf(selectedNight)}
+              signupsProblem={problemOf(selectedNight)}
               onRetry={
-                statusOf(selectedNight) === 'failed' ? weeks.reload : undefined
+                statusOf(selectedNight) === 'failed'
+                  ? weeks.reload
+                  : away.status === 'failed'
+                    ? away.reload
+                    : undefined
               }
-              onAnswer={(pid, status, note) =>
-                answer(selectedNight, pid, status, note)
+              onPost={(person, posted, reason) =>
+                post(selectedNight, person, posted, reason)
               }
             />
           ) : (

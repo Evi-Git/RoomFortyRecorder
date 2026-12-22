@@ -1,15 +1,16 @@
-// [RoomFortyRecorder] Roster page, Setups: who signed up (wave 4), the pure
-// parts. Which raid nights belong to the setup, who is not Present on them
-// (the badges on each row), and "Bench everyone Absent" as ops. Tested in
+// [RoomFortyRecorder] Roster page, Setups: who posted out, the pure
+// parts. Which raid nights belong to the setup, who is Out or Late on them
+// (the badges on each row), and "Bench everyone who's out" as ops. Tested in
 // setupsSignups.test.ts.
 import {
   nightsBetween,
+  postedOf,
+  POSTED_LABEL,
   statusFor,
-  STATUS_LABEL,
   type AwayData,
   type CalendarConfig,
   type Night,
-  type ShownStatus,
+  type Posted,
   type SignupsData,
 } from '../../calendar/model';
 import type { CollabOp, RosterData, SetupData } from '../model';
@@ -48,15 +49,15 @@ export type Badge = {
   nightId: string;
   /** "Mon". */
   day: string;
-  status: Exclude<ShownStatus, 'present'>;
+  status: Exclude<Posted, 'in'>;
   note: string;
-  /** Absent because of time away. */
+  /** Out because of time away. */
   away: boolean;
-  /** "Mon Absent". */
+  /** "Mon Out". */
   text: string;
 };
 
-/** Each player's nights where they are not Present, in night order. Players with none are left out. */
+/** Each player's nights where they are Out or Late, in night order. Players with none are left out. */
 export const badgesFor = (
   nights: readonly Night[],
   pids: readonly string[],
@@ -68,15 +69,16 @@ export const badgesFor = (
     const list: Badge[] = [];
     nights.forEach((night) => {
       const s = statusFor(night, pid, signups, away);
-      if (s.status === 'present') return;
+      const posted = postedOf(s.status);
+      if (posted === 'in') return;
       const day = nightWeekday(night);
       list.push({
         nightId: night.id,
         day,
-        status: s.status,
+        status: posted,
         note: s.note,
         away: s.away,
-        text: `${day} ${STATUS_LABEL[s.status]}`,
+        text: `${day} ${POSTED_LABEL[posted]}`,
       });
     });
     if (list.length) out.set(pid, list);
@@ -86,27 +88,20 @@ export const badgesFor = (
 
 export type SignupSummary = {
   nights: number;
-  counts: Record<ShownStatus, number>;
+  counts: Record<Posted, number>;
 };
 
-/** How many answers of each kind the week's nights hold (one per player and night). */
+/** How many players are Out, Late and In over the week's nights (one per player and night). */
 export const summarize = (
   nights: readonly Night[],
   pids: readonly string[],
   signups: SignupsData | null | undefined,
   away: AwayData | null | undefined,
 ): SignupSummary => {
-  const counts: Record<ShownStatus, number> = {
-    present: 0,
-    late: 0,
-    tentative: 0,
-    standby: 0,
-    absent: 0,
-    pending: 0,
-  };
+  const counts: Record<Posted, number> = { out: 0, late: 0, in: 0 };
   nights.forEach((night) =>
     pids.forEach((pid) => {
-      counts[statusFor(night, pid, signups, away).status] += 1;
+      counts[postedOf(statusFor(night, pid, signups, away).status)] += 1;
     }),
   );
   return { nights: nights.length, counts };
@@ -114,15 +109,18 @@ export const summarize = (
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** "Signups for this week: 3 nights · 4 Absent · 2 Late · 5 Pending" (only what is there). */
+/** "3 nights · 4 out · 1 late", or "3 nights · nobody out". */
 export const summaryLine = (s: SignupSummary): string => {
-  const parts = (['absent', 'late', 'tentative', 'standby', 'pending'] as const)
+  const parts = (['out', 'late'] as const)
     .filter((k) => s.counts[k] > 0)
-    .map((k) => `${s.counts[k]} ${STATUS_LABEL[k]}`);
-  return [plural(s.nights, 'night'), ...parts].join(' · ');
+    .map((k) => `${s.counts[k]} ${k}`);
+  return [
+    plural(s.nights, 'night'),
+    ...(parts.length ? parts : ['nobody out']),
+  ].join(' · ');
 };
 
-/** Players Absent (answered or on time away) on every one of the nights. None when there are no nights. */
+/** Players Out (posted or on time away) on every one of the nights. None when there are no nights. */
 export const absentAllWeek = (
   nights: readonly Night[],
   pids: readonly string[],
@@ -188,7 +186,7 @@ export const benchOps = (
   };
 };
 
-/** Who "Bench everyone Absent" would act on: Absent all week, among the grid's players. */
+/** Who "Bench everyone who's out" would act on: Out all week, among the grid's players. */
 export const benchCandidates = (
   team: RosterData,
   nights: readonly Night[],
@@ -216,9 +214,9 @@ export const benchMessage = (
 type DocStatus = 'loading' | 'ready' | 'failed';
 
 /**
- * Everything the signup badges and "Bench everyone Absent" read is loaded:
- * the calendar, this week's signups and time away (without time away, people
- * who are away would read Pending and be skipped).
+ * Everything the post out badges and "Bench everyone who's out" read is
+ * loaded: the calendar, this week's signups and time away (without time away,
+ * people who are away would read In and be skipped).
  */
 export const signupsLoaded = (
   calendarView: boolean,
