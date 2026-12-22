@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.196] - 2026-12-22
+**Guild server update needed:** run `update-server.cmd` on the server PC after publishing. Attendance changes, and start dates for new members, begin with that update.
+
+**Addon users:** nothing to do if you already restarted WoW for addon `v0.2.4`.
+### Added
+- **Post out in the app.** Home › **Next raid** and every night on the **Calendar** have **I'm out** and **I'll be late**, with an optional reason. **I can make it** takes it back. You can also post out for several nights at once, or add time away. You can post until the raid starts; after that, ask an officer.
+- **See who's out:** Home lists who is out or late for the next raid and why, the calendar names who is out on each night, and Roster › **Setups** shows the week night by night.
+- **Officers** can post for anyone, mark a **No-show**, and see who had no pulls and didn't post out after a raid.
+- **Force Stop for the recording test**, in the flask button's menu.
+### Changed
+- **No more signups.** Everyone is expected at every raid night, so there is nothing to answer when you're coming. Old answers of "Can't make it" and "Late" still count; the others read as In.
+- **Attendance:** everyone counts as there, playing or on the bench, unless they posted out or an officer marked a no-show. Posting out lowers the rate, and no-shows are listed separately.
+- **New members' attendance starts at their first sign-in to the app.** Everyone who had signed in before this update keeps their full history.
+### Fixed
+- The recording test no longer cuts off a real pull that starts while it runs.
+
 ## [1.9.195] - 2026-12-21
 **Guild server update needed:** run `update-server.cmd` on the server PC after publishing. Until then the app works as before, but personal edits don't sync.
 
