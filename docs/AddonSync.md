@@ -161,7 +161,13 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   `source: "added"`, `kind: "reminder"` and ids `own:<epoch s>:<n>`. Hiding or
   muting an added or pasted line sets `hidden` / `muted` on the entry itself;
   `overrides` are for plan lines. An edited pasted line gets `edited: true` and is
-  never dropped as a repeat.
+  never dropped as a repeat; hiding or muting one is not an edit. In the model,
+  pasted lines that aren't yours are read only, and a copy of a pasted line has no
+  `tag`.
+- **Moving in the model:** a line keeps its phase when the timeline doesn't list it
+  (a wipe lists only the phases it reached), and an untagged pasted line edited
+  from another boss keeps its `timer` / `ph`; both move by the distance dragged and
+  stop at the phase start.
 - **Breaks:** `/rf break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.

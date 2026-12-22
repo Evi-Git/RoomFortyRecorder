@@ -177,6 +177,16 @@ end
 
 -- ---- Build ------------------------------------------------------------------
 
+-- Whether the timeline lists phase `n`. A wipe's has only the phases it reached.
+local function hasPhase(phases, n)
+  for i = 1, #phases do
+    if phases[i].n == n then
+      return true
+    end
+  end
+  return false
+end
+
 local function buildPhases(timeline, duration)
   local phases = {}
   if type(timeline) == "table" and type(timeline.phases) == "table" then
@@ -263,7 +273,10 @@ local function findOrphans(plan, bucket)
 end
 
 --- Everything the window shows for one boss. `opts`: `db`, `bossKey` (needed with
---- no plan), `roster`. Lines are `CompilePlan` entries, hidden ones included.
+--- no plan), `roster`. Lines are `CompilePlan` entries, hidden ones included, plus:
+--- `readOnly`; `sharedPaste`, an untagged pasted line (an edit changes it for every
+--- boss without a plan); and `phaseMissing`, a line whose phase the timeline doesn't
+--- have (its `absT` is only where it is drawn, not when it will happen).
 function TimelineModel.Build(plan, timeline, identity, opts)
   opts = opts or {}
   local PlanMerge = Reminders.PlanMerge
@@ -278,6 +291,7 @@ function TimelineModel.Build(plan, timeline, identity, opts)
   })
   local duration = type(timeline) == "table" and tonumber(timeline.duration) or 0
   local abilities, castTimes = buildAbilities(timeline)
+  local phases = buildPhases(timeline, duration)
   local bucket = type(db.personalReminders) == "table" and db.personalReminders[bossKey] or nil
   -- A pushed note's ids are positions (`paste-1`): after the next push an edit
   -- would land on another line.
@@ -288,9 +302,12 @@ function TimelineModel.Build(plan, timeline, identity, opts)
     local line = all[i]
     first, last = math.min(first, line.absT), math.max(last, line.absT)
     line.bucketKey = line.bucketKey or bossKey
-    if line.kind == "personal" then
+    line.sharedPaste = line.bucketKey ~= bossKey or nil
+    line.phaseMissing = ((line.ph or 1) > 1 and not hasPhase(phases, line.ph)) or nil
+    -- A pasted note carries the whole raid's lines: only yours are yours to edit.
+    if line.kind == "personal" and (line.source ~= "paste" or line.isMine) then
       own[#own + 1] = line
-    elseif line.isMine then
+    elseif line.kind ~= "personal" and line.isMine then
       line.readOnly = pushed or nil
       mine[#mine + 1] = line
     else
@@ -307,7 +324,7 @@ function TimelineModel.Build(plan, timeline, identity, opts)
     duration = duration,
     minT = first < FIRST_TIME and math.floor(first) - PRE_PULL_MARGIN or FIRST_TIME,
     maxT = timeline and math.max(duration, last) + END_MARGIN or math.max(DEFAULT_LENGTH, last + END_MARGIN),
-    phases = buildPhases(timeline, duration),
+    phases = phases,
     abilities = abilities,
     castTimes = castTimes,
     mine = mine,
@@ -396,7 +413,10 @@ local function newRecord(model, key, id, label, before)
 end
 
 local function commit(model, key, id, label, before, after)
-  if same(Reminders.PlanMerge.CleanOverride(before.override), after.override) and same(before.custom, after.custom) then
+  -- Kept as it would be written: an old override can hold fields a write drops, and
+  -- redo would then find the line "changed".
+  before = { override = Reminders.PlanMerge.CleanOverride(before.override), custom = before.custom, index = before.index }
+  if same(before.override, after.override) and same(before.custom, after.custom) then
     return nil, "no_change"
   end
   apply(model.db, key, id, after)
@@ -423,11 +443,36 @@ local function isTime(t)
   return type(t) == "number" and t == t and t ~= math.huge and t ~= -math.huge
 end
 
+-- Move an entry `delta` seconds and keep its phase. `pt` and `t` go together, so
+-- whichever `resolveTiming` reads stays right. A phase line stops at its phase start.
+local function shift(entry, delta)
+  local pt, at = tonumber(entry.pt), tonumber(entry.t)
+  if (tonumber(entry.ph) or 1) > 1 then
+    pt = pt or at or 0
+    at = at or pt
+    local newPt = math.max(0, round3(pt + delta))
+    entry.pt, entry.t = newPt, math.max(0, round3(at + newPt - pt))
+    entry.prePull = false
+  else
+    local t = round3((at or pt or 0) + delta)
+    entry.t, entry.pt, entry.prePull = t, t, t < 0
+  end
+end
+
 -- Write `T` (seconds from the pull) into an own or pasted entry the way
--- `resolveTiming` in PlanMerge reads it back: in the phase under `T`.
-local function anchor(model, entry, T)
-  entry.prePull = T < 0
+-- `resolveTiming` in PlanMerge reads it back: in the phase under `T`. `drawn` is
+-- where the line is now.
+local function anchor(model, entry, T, drawn)
   local phases = model.phases
+  local ph = tonumber(entry.ph) or 1
+  -- A phase the timeline doesn't have (not reached, or boss mod phases only) can't
+  -- be placed by time: the line keeps it and moves as far as it was dragged.
+  if ph > 1 and (#phases < 2 or not hasPhase(phases, ph)) then
+    entry.timer = "phase"
+    shift(entry, T - (drawn or tonumber(entry.t) or tonumber(entry.pt) or 0))
+    return
+  end
+  entry.prePull = T < 0
   if T >= 0 and #phases > 1 then
     local n, start = 1, 0
     for i = 1, #phases do
@@ -436,14 +481,6 @@ local function anchor(model, entry, T)
       end
     end
     entry.timer, entry.ph, entry.pt = "phase", n, round3(T - start)
-  elseif T >= 0 and (tonumber(entry.ph) or 1) > 1 then
-    -- No phase times to place it by (boss mod phases): it keeps its phase, and
-    -- `pt` moves as far as the line did.
-    local pt = tonumber(entry.pt) or 0
-    local at = tonumber(entry.t) or pt
-    local newPt = math.max(0, round3(pt + T - at))
-    entry.timer, entry.pt, entry.t = "phase", newPt, round3(at + newPt - pt)
-    return
   else
     entry.timer, entry.ph, entry.pt = "pull", 1, T
   end
@@ -535,13 +572,26 @@ local function edit(model, line, label, fields)
     if not own then
       override.offset = planOffset(line, T)
     elseif T ~= round3(line.absT) then
-      anchor(model, custom, T)
+      -- From `baseAbsT`: an old offset is dropped, so it mustn't be counted.
+      if (line.bucketKey or model.bossKey) ~= model.bossKey then
+        -- Another boss's timeline must not decide its phase.
+        shift(custom, T - line.baseAbsT)
+      else
+        anchor(model, custom, T, line.baseAbsT)
+      end
       override.offset = nil
     end
   end
-  -- Marked so an edited paste is never dropped as a repeat of a plan line.
-  if own and custom.source == "paste" and not same(custom, before.custom) then
-    custom.edited = true
+  -- Marked so an edited paste is never dropped as a repeat of a plan line. Hiding or
+  -- muting it is not an edit: it stays a copy of that line.
+  if own and custom.source == "paste" then
+    local now, was = copy(custom), copy(before.custom)
+    for k in pairs(FLAGS) do
+      now[k], was[k] = nil, nil
+    end
+    if not same(now, was) then
+      custom.edited = true
+    end
   end
   return commit(model, line.bucketKey or model.bossKey, line.id, label, before, {
     override = PlanMerge.CleanOverride(override),
@@ -634,6 +684,10 @@ function TimelineModel.Duplicate(model, line, T)
       if before.override and before.override[k] ~= nil then
         entry[k] = before.override[k]
       end
+    end
+    -- A note's target says who it was written for; your copy is for you.
+    if before.custom.source == "paste" then
+      entry.tag = nil
     end
   else
     for i = 1, #COPIED do

@@ -499,6 +499,7 @@ local OVERRIDE_TYPES = {
 }
 local MAX_OVERRIDE_TEXT = 500
 local MAX_CUSTOM_TEXT = 4000
+local MAX_NESTED = 64 -- entries in a nested list or object
 
 -- Length as the server counts it (JavaScript string length, UTF-16 units).
 local function textLength(s)
@@ -524,7 +525,8 @@ local function isValue(v, maxText)
 end
 
 --- A copy of `v` as a custom entry may store it (a value, or a table one level
---- deep), or nil. The server refuses the whole upload over anything else.
+--- deep, MAX_NESTED entries), or nil. The server refuses the whole upload over
+--- anything else.
 function PlanMerge.Storable(v)
   if type(v) ~= "table" then
     if isValue(v, MAX_CUSTOM_TEXT) then
@@ -532,11 +534,27 @@ function PlanMerge.Storable(v)
     end
     return nil
   end
-  local out = {}
+  local keys = {}
   for k, x in pairs(v) do
     if isValue(x, MAX_CUSTOM_TEXT) then
-      out[k] = x
+      keys[#keys + 1] = k
     end
+  end
+  if #keys > MAX_NESTED then
+    -- Keep the start of a list.
+    table.sort(keys, function(a, b)
+      local x, y = type(a) == "number", type(b) == "number"
+      if x ~= y then
+        return x
+      elseif x then
+        return a < b
+      end
+      return tostring(a) < tostring(b)
+    end)
+  end
+  local out = {}
+  for i = 1, math.min(#keys, MAX_NESTED) do
+    out[keys[i]] = v[keys[i]]
   end
   return out
 end

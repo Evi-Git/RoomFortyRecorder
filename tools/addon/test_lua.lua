@@ -4235,10 +4235,10 @@ test("6.1b: Build sorts a boss into phases, ability lanes, your lines, theirs an
   assertEqual(table.concat(m.castTimes, ","), "15,40,80")
   assertEqual(#m.mine, 3)
   assertEqual(byId(m.mine, "cd:c1").hidden, true)
-  assertEqual(#m.own, 2)
-  assertEqual(byId(m.own, "paste:1:1").source, "paste")
+  assertEqual(#m.own, 1)
   assertEqual(byId(m.own, "own:1:1").source, "added")
-  assertEqual(#m.others, 1)
+  assertEqual(#m.others, 2)
+  assertEqual(byId(m.others, "paste:1:1").source, "paste")
   assertEqual(#m.orphans, 2)
   assertEqual(m.orphans[1].id, "cd:gone")
   assertEqual(m.orphans[1].fields.offset, 2)
@@ -4249,7 +4249,8 @@ test("6.1b: Build sorts a boss into phases, ability lanes, your lines, theirs an
   assertEqual(#bare.phases + #bare.abilities + #bare.castTimes + #bare.mine + #bare.own + #bare.others + #bare.orphans, 0)
   local noPlan = TM.Build(nil, timeline, TESTER, { db = db, bossKey = "3420-16" })
   assertEqual(#noPlan.orphans, 0)
-  assertEqual(#noPlan.own, 2)
+  assertEqual(#noPlan.own, 1)
+  assertEqual(#noPlan.others, 1)
   assertEqual(#noPlan.abilities, 3)
   assertEqual(#TM.Build(plan, nil, TESTER, { db = {} }).mine, 3)
 end)
@@ -4719,6 +4720,168 @@ test("6.1b: an edited paste is never dropped as a repeat of a plan line", functi
   s.edit("SetMuted", "paste:1:1", true)
   local dup = s.edit("Duplicate", "paste:1:1", 70)
   assertEqual(PM.GetCustom("3420-16", dup.id, db).edited, nil)
+end)
+
+local function ownEntry(id, fields)
+  local e = { id = id, kind = "reminder", source = "added", at = 1, baseRev = 0, text = id }
+  for k, v in pairs(fields) do e[k] = v end
+  return e
+end
+
+test("6.1b: a line in a phase the timeline doesn't have keeps it, however it is moved", function()
+  local PM = Reminders.PlanMerge
+  local plan = guildPlan(5000, 20)
+  plan.cds.c3 = { row = "r1", spellId = 633, t = 170, ph = 3, pt = 20, timer = "phase" }
+  local wipe = { duration = 100, phases = { { n = 1, t = 0 }, { n = 2, t = 60 } } }
+  local db = { personalReminders = { ["3420-16"] = { custom = {
+    ownEntry("own:1:1", { timer = "phase", ph = 3, pt = 10, t = 160 }),
+    ownEntry("paste:1:1", { source = "paste", timer = "phase", ph = 3, pt = 5, t = 5 }),
+    ownEntry("own:1:2", { timer = "phase", ph = 2, pt = 5, t = 65 }),
+  } } } }
+  local s = session(plan, wipe, db)
+  local function entry(id) return (PM.GetCustom("3420-16", id, db)) end
+  assertEqual(s.line("own:1:1").phaseMissing, true)
+  assertEqual(s.line("paste:1:1").phaseMissing, true)
+  assertEqual(s.line("cd:c3").phaseMissing, true)
+  assertEqual(s.line("own:1:2").phaseMissing, nil)
+  assertEqual(s.line("cd:c1").phaseMissing, nil)
+
+  s.edit("Retime", "own:1:1", 170)
+  assertEqual(entry("own:1:1").ph, 3)
+  assertEqual(entry("own:1:1").pt, 20)
+  assertEqual(entry("own:1:1").t, 170)
+  s.edit("Retime", "paste:1:1", 80) -- inside phase 2 of this wipe
+  assertEqual(entry("paste:1:1").ph, 3)
+  assertEqual(entry("paste:1:1").pt, 80)
+  near(s.line("paste:1:1").absT, 80)
+  s.edit("Retime", "own:1:1", -5) -- stops at its phase start, never becomes a pull line
+  assertEqual(entry("own:1:1").ph, 3)
+  assertEqual(entry("own:1:1").pt, 0)
+  assertEqual(entry("own:1:1").prePull, false)
+  local dup = s.edit("Duplicate", "paste:1:1", 90)
+  assertEqual(entry(dup.id).ph, 3)
+  near(s.line(dup.id).absT, 90)
+  assertEqual(s.line(dup.id).phaseMissing, true)
+end)
+
+test("6.1b: an untagged pasted line keeps its timer and phase, whichever boss it is edited from", function()
+  local PM = Reminders.PlanMerge
+  local timeline = { duration = 200, phases = { { n = 1, t = 0 }, { n = 2, t = 60 } } }
+  local db = { personalReminders = { ["0-16"] = {
+    overrides = { ["paste:1:3"] = { offset = 5 } },
+    custom = {
+      ownEntry("paste:1:1", { source = "paste", ph = 2, pt = 10, t = 10 }),
+      ownEntry("paste:1:2", { source = "paste", timer = "pull", ph = 1, pt = 20, t = 20 }),
+      ownEntry("paste:1:3", { source = "paste", timer = "pull", ph = 1, pt = 30, t = 30 }),
+    },
+  } } }
+  local s = session(nil, timeline, db, "9999-16")
+  local function entry(id) return (PM.GetCustom("0-16", id, db)) end
+  local _, m = s.line("paste:1:1")
+  assertEqual(m.own[1].sharedPaste, true)
+
+  near(s.line("paste:1:1").absT, 70)
+  s.edit("Retime", "paste:1:1", 80)
+  assertEqual(entry("paste:1:1").ph, 2)
+  assertEqual(entry("paste:1:1").pt, 20)
+  assertEqual(entry("paste:1:1").timer, nil)
+  near(s.line("paste:1:1").absT, 80)
+
+  s.edit("Retime", "paste:1:2", 90) -- into this boss's phase 2
+  assertEqual(entry("paste:1:2").timer, "pull")
+  assertEqual(entry("paste:1:2").ph, 1)
+  assertEqual(entry("paste:1:2").t, 90)
+  s.edit("Retime", "paste:1:2", -5)
+  assertEqual(entry("paste:1:2").t, -5)
+  assertEqual(entry("paste:1:2").prePull, true)
+
+  near(s.line("paste:1:3").absT, 35)
+  s.edit("Retime", "paste:1:3", 40) -- the old offset is dropped, not counted twice
+  near(s.line("paste:1:3").absT, 40)
+
+  local own = s.history:Push(Reminders.TimelineModel.Add(s.build(), { text = "Mine" }, 5))
+  assertEqual(s.line(own.id).sharedPaste, nil)
+end)
+
+test("6.1b: hiding or muting a paste is not an edit", function()
+  local PM = Reminders.PlanMerge
+  local db = { personalReminders = { ["3420-16"] = { custom = {
+    ownEntry("paste:1:1", { source = "paste", timer = "pull", ph = 1, pt = 50, t = 50 }),
+  } } } }
+  local s = session(nil, nil, db)
+  local function entry() return (PM.GetCustom("3420-16", "paste:1:1", db)) end
+  s.edit("SetHidden", "paste:1:1", true)
+  s.edit("SetMuted", "paste:1:1", true)
+  s.edit("SetFields", "paste:1:1", { hidden = false, muted = false })
+  assertEqual(entry().edited, nil)
+  s.edit("SetFields", "paste:1:1", { muted = true, soundName = "Bell" })
+  assertEqual(entry().edited, true)
+end)
+
+test("6.1b: other people's pasted lines are read only; your copy of a paste drops the tag", function()
+  local PM = Reminders.PlanMerge
+  local db = { personalReminders = { ["3420-16"] = { custom = {
+    ownEntry("paste:1:1", { source = "paste", t = 10, tag = "tank" }),
+    ownEntry("paste:1:2", { source = "paste", t = 20, tag = "healer" }),
+    ownEntry("own:1:1", { t = 30, tag = "tank" }),
+  } } } }
+  local s = session(nil, nil, db)
+  local m = s.build()
+  assertEqual(#m.own, 2)
+  assertTrue(byId(m.own, "own:1:1") ~= nil, "your own line stays yours, whatever its tag")
+  assertEqual(#m.others, 1)
+  assertEqual(m.others[1].id, "paste:1:1")
+  assertEqual(m.others[1].readOnly, true)
+  for _, call in ipairs({ { "Retime", 25 }, { "SetHidden", true }, { "Duplicate", 25 }, { "Remove" } }) do
+    assertEqual(select(2, s.edit(call[1], "paste:1:1", call[2])), "read_only", call[1])
+  end
+  local dup = s.edit("Duplicate", "paste:1:2", 40)
+  assertEqual(PM.GetCustom("3420-16", dup.id, db).tag, nil)
+  assertEqual(s.line(dup.id).isMine, true)
+  local own = s.edit("Duplicate", "own:1:1", 45)
+  assertEqual(PM.GetCustom("3420-16", own.id, db).tag, "tank")
+end)
+
+test("6.1b: undo and redo survive an old override with fields that are no longer kept", function()
+  local plan, timeline = timelineData()
+  for _, c in ipairs({ { "Retime", 40 }, { "SetMuted", true }, { "ResetToPlan" } }) do
+    local db = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c1"] = { offset = 2, legacy = "x" } }, custom = {} } } }
+    local s = session(plan, timeline, db)
+    s.edit(c[1], "cd:c1", c[2])
+    assertEqual(select(1, s.history:Undo("3420-16")), true, c[1] .. " undo")
+    assertEqual(select(1, s.history:Redo("3420-16")), true, c[1] .. " redo")
+    assertEqual(select(1, s.history:Undo("3420-16")), true, c[1] .. " undo again")
+    assertEqual(db.personalReminders["3420-16"].overrides["cd:c1"].offset, 2)
+  end
+end)
+
+test("6.1b: a copy is never born hidden or muted, and nested lists stop at the server's limit", function()
+  local PM = Reminders.PlanMerge
+  local plan, timeline = timelineData()
+  local db = { personalReminders = { ["3420-16"] = {
+    overrides = { ["cd:c1"] = { hidden = true, muted = true }, ["own:1:1"] = { muted = true } },
+    custom = { ownEntry("own:1:1", { t = 30, hidden = true, muted = true }) },
+  } } }
+  local s = session(plan, timeline, db)
+  for _, id in ipairs({ "cd:c1", "own:1:1" }) do
+    local dup = s.edit("Duplicate", id, 50)
+    local entry = PM.GetCustom("3420-16", dup.id, db)
+    assertEqual(entry.hidden, nil, id)
+    assertEqual(entry.muted, nil, id)
+  end
+
+  local list, map = {}, {}
+  for i = 1, 100 do list[i], map["k" .. (1000 + i)] = i, i end
+  local function size(t)
+    local n = 0
+    for _ in pairs(t) do n = n + 1 end
+    return n
+  end
+  local kept = PM.Storable(list)
+  assertEqual(size(kept), 64)
+  assertEqual(#kept, 64)
+  assertEqual(kept[64], 64)
+  assertEqual(size(PM.Storable(map)), 64)
 end)
 
 runMockedWoWTests()
