@@ -10,8 +10,10 @@ spec(s) they used, how many pulls on each, and each spec's own parse. Their
 parse, deaths and mechanics are summed up over all of it.
 
 Pick one or more **classes** to rank only those; the class's **specs** then
-appear, all on, and switching one off hides players who only play that. With a
-spec switched off, parses count only the specs left on; deaths and mechanics
+appear, all on, and switching one off hides players who only play that. A class
+with a spec switched off counts parses only from the specs still switched on: a
+spec too rare to have a chip doesn't count either, and its line is dimmed. A
+class with nothing switched off counts everything, and deaths and mechanics
 always count every pull. (Parse is a percentile within each spec, so ranking
 specs together is fair.) A spec needs 5 counted pulls, or to be what they
 mostly played on a boss, before a player is listed under it.

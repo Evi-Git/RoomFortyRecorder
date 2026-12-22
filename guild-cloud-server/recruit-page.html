@@ -443,7 +443,9 @@ const bosses = () => settings().bosses || [];
 // The picked classes that this tab has. A class picked on another tab stays
 // remembered, but never empties a tab that has nobody of that class.
 let active = new Set();
-// The switched-off specs of those classes; another tab's don't apply here.
+// The spec chips drawn for those classes, and which of them are switched off.
+// A spec with no chip here can't be switched back on, so its "off" doesn't apply.
+let chips = new Set();
 let off = new Set();
 
 /** Someone is shown when any spec they play is switched on; they stay one row. */
@@ -490,6 +492,7 @@ const renderClassFilter = (pool) => {
   setHtml($('classes'), `<button class="chip" data-f="all" data-cls="" aria-pressed="${!active.size}">All <small>${pool.length}</small></button>`
     + rows.map((r) => `<button class="chip" data-f="${esc(r.cls)}" data-cls="${esc(r.cls)}" style="${classVar(r.className)}" aria-pressed="${active.has(r.cls)}">${esc(r.name)} <small>${r.n}</small></button>`).join(''));
   const picked = rows.filter((r) => active.has(r.cls));
+  chips = new Set(picked.flatMap((r) => [...r.specs.keys()]));
   $('specRow').hidden = !picked.length;
   setHtml($('specs'), picked.map((r) => `<span class="specset" style="${classVar(r.className)}" role="group" aria-label="${esc(r.name)} specs">${
     [...r.specs.values()].sort((a, b) => a.name.localeCompare(b.name)).map((s) => `<button class="chip spec" data-f="${esc(s.key)}" data-key="${esc(s.key)}" aria-pressed="${!specsOff.has(s.key)}">${esc(s.name)} <small>${s.n}</small></button>`).join('')
@@ -657,10 +660,10 @@ const render = () => {
     ...(compare ? homeMatches : []),
   ].filter((c) => pullsOf(c) >= minPulls);
   renderClassFilter(base);
-  off = specsOffIn(specsOff, active);
+  off = specsOffIn(specsOff, chips);
   const pool = base.filter(specOk);
   const benchPool = homeMatches.filter(specOk);
-  specs = specsCounted([...pool, ...benchPool], off);
+  specs = specsCounted([...pool, ...benchPool], off, chips);
 
   // Ranking happens within what's shown: a class or a few specs against
   // each other, or everyone (parse is already a percentile within a spec).

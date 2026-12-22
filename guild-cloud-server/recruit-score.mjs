@@ -76,25 +76,31 @@ export const playedSpecs = (candidate) => {
 };
 
 /**
- * The switched-off specs that apply: those of the classes picked on this tab.
- * Another class's stay remembered but change nothing here.
+ * The switched-off specs that apply: those with a chip on the current tab (a
+ * Set of specKey). The rest stay remembered but change nothing here.
  */
-export const specsOffIn = (specsOff, classes) =>
-  new Set([...specsOff].filter((key) => classes.has(key.split('|')[0])));
+export const specsOffIn = (specsOff, chips) =>
+  new Set([...specsOff].filter((key) => chips.has(key)));
 
 /**
- * The specs whose parses count: all these candidates have on any boss (also an
- * odd pull that has no chip), less the ones switched off. Null (no filter) when
- * nothing is off.
+ * The specs whose parses count. A class with a spec switched off is being
+ * narrowed down: only its specs that have a chip and are on count, so an odd
+ * pull or a farm kill on another one can't move the number. Every other class
+ * counts all it has. Null (no filter) when nothing is off.
+ *
+ * @param {object[]} candidates
+ * @param {Set<string>} off    from specsOffIn
+ * @param {Set<string>} chips  specKeys with a chip on the current tab
  */
-export const specsCounted = (candidates, off) => {
+export const specsCounted = (candidates, off, chips) => {
   if (!off.size) return null;
+  const narrowed = new Set([...off].map((key) => key.split('|')[0]));
   const keys = new Set();
   candidates.forEach((c) => {
     Object.values(c.bosses || {}).forEach((boss) => {
       bossSpecs(c, boss).forEach((s) => {
         const key = specKey(c.className, s.spec);
-        if (!off.has(key)) keys.add(key);
+        if (!narrowed.has(key.split('|')[0]) || (chips.has(key) && !off.has(key))) keys.add(key);
       });
     });
   });

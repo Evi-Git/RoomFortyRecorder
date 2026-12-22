@@ -290,37 +290,84 @@ test('results from before specs were kept still show and rank', () => {
   assert.equal(metricsFor(c, { specs: new Set([specKey('Warlock', 'Demonology')]) }).parse, 75);
 });
 
-test('only specs switched off in the classes picked on this tab filter anything', () => {
-  const c = warlock();
-  const off = new Set([specKey('Warlock', 'Affliction')]);
-  // Warlock isn't picked on this tab: nothing is off, so no filter and no note.
+const keysOf = (className, ...names) => new Set(names.map((n) => specKey(className, n)));
+
+test('only specs with a chip on this tab can be switched off', () => {
+  const off = keysOf('Warlock', 'Affliction');
+  // Warlock isn't picked here: no chips, so nothing is off, no filter, no note.
   assert.equal(specsOffIn(off, new Set()).size, 0);
-  assert.equal(specsOffIn(off, new Set(['mage'])).size, 0);
-  assert.equal(specsCounted([c], specsOffIn(off, new Set(['mage']))), null);
-  assert.deepEqual([...specsOffIn(off, new Set(['mage', 'warlock']))], [...off]);
+  assert.equal(specsOffIn(off, keysOf('Mage', 'Frost')).size, 0);
+  assert.equal(specsCounted([warlock()], specsOffIn(off, new Set()), new Set()), null);
+  assert.deepEqual([...specsOffIn(off, keysOf('Warlock', 'Affliction', 'Demonology'))], [...off]);
+
+  // Same class, other tab: Balance was switched off on DPS, Tanks only has a
+  // Guardian chip, so the bear's two Balance pulls stay as they are.
+  const bear = {
+    className: 'Druid', spec: 'Guardian',
+    bosses: {
+      "Ula'tek": {
+        pulls: 42, earlyDeaths: 0, parse: { best: 80, median: 60, kills: 2 },
+        specs: [{ spec: 'Guardian', pulls: 40, percents: [80] }, { spec: 'Balance', pulls: 2, percents: [40] }],
+      },
+    },
+  };
+  const chips = keysOf('Druid', 'Guardian');
+  const applied = specsOffIn(keysOf('Druid', 'Balance'), chips);
+  assert.equal(applied.size, 0);
+  assert.equal(specsCounted([bear], applied, chips), null);
 });
 
-test('a spec nobody switched off keeps its parse, also one too rare to have a chip', () => {
+test('a class with a spec switched off counts only the specs with a chip that are on', () => {
   const c = warlock();
-  // Two Destruction pulls on the Altar, behind Affliction.
+  // Two Destruction pulls on the Altar, behind Affliction, and a farm kill on
+  // Destruction on Ula'tek with no counted pulls.
   c.bosses['The Coiled Altar'] = {
     pulls: 40, earlyDeaths: 0, parse: { best: 70, median: 55, kills: 2 },
     specs: [
-      { spec: 'Affliction', pulls: 38, percents: [70], parse: { best: 70, median: 70, kills: 1 } },
-      { spec: 'Destruction', pulls: 2, percents: [40], parse: { best: 40, median: 40, kills: 1 } },
+      { spec: 'Affliction', pulls: 38, percents: [70] },
+      { spec: 'Destruction', pulls: 2, percents: [40] },
     ],
   };
-  assert.ok(!playedSpecs(c).some((s) => s.spec === 'Destruction'));
-  const specs = specsCounted([c], new Set([specKey('Warlock', 'Affliction')]));
-  assert.ok(specs.has(specKey('Warlock', 'Destruction')));
-  assert.ok(specs.has(specKey('Warlock', 'Demonology')));
-  assert.ok(!specs.has(specKey('Warlock', 'Affliction')));
-  assert.equal(bossParse(c, c.bosses['The Coiled Altar'], { specs }), 40);
-  assert.equal(metricsFor(c, { specs }).parse, 65); // 40, and Demonology's 90.
+  c.bosses["Ula'tek"].specs = [
+    { spec: 'Demonology', pulls: 60, percents: [65] },
+    { spec: 'Destruction', pulls: 0, percents: [5] },
+  ];
+  c.bosses["Ula'tek"].parse = { best: 65, median: 35, kills: 2 };
+  const chips = new Set(playedSpecs(c).map((s) => s.key));
+  assert.deepEqual([...chips].sort(), [...keysOf('Warlock', 'Affliction', 'Demonology')].sort());
 
-  // Someone else's spec being off doesn't touch them at all.
-  const other = specsCounted([c], new Set([specKey('Mage', 'Frost')]));
-  assert.equal(metricsFor(c, { specs: other }).parse, metricsFor(c).parse);
+  const off = keysOf('Warlock', 'Affliction');
+  const specs = specsCounted([c], off, chips);
+  assert.deepEqual([...specs], [...keysOf('Warlock', 'Demonology')]);
+  assert.equal(bossParse(c, c.bosses['The Coiled Altar'], { specs }), null);
+  assert.equal(bossParse(c, c.bosses["Ula'tek"], { specs }), 65);
+  assert.equal(metricsFor(c, { specs }).parse, 65);
+
+  // A class with nothing off counts everything, the odd pull too.
+  const mage = {
+    className: 'Mage', spec: 'Frost',
+    bosses: {
+      "Ula'tek": {
+        pulls: 32, earlyDeaths: 0, parse: { best: 80, median: 60, kills: 2 },
+        specs: [{ spec: 'Frost', pulls: 30, percents: [80] }, { spec: 'Fire', pulls: 2, percents: [40] }],
+      },
+    },
+  };
+  const both = specsCounted([c, mage], off, new Set([...chips, ...keysOf('Mage', 'Frost')]));
+  assert.ok(both.has(specKey('Mage', 'Fire')));
+  assert.equal(metricsFor(mage, { specs: both }).parse, 60);
+});
+
+// The page's own script has no test harness, so check that it still calls these.
+test('the page filters parses through the tested helpers', async () => {
+  const fs = await import('node:fs/promises');
+  const page = await fs.readFile(new URL('./recruit-page.html', import.meta.url), 'utf8');
+  const render = page.slice(page.indexOf('const render = () => {'));
+  assert.match(
+    render,
+    /renderClassFilter\(base\);\s+off = specsOffIn\(specsOff, chips\);[\s\S]+specs = specsCounted\(\[\.\.\.pool, \.\.\.benchPool\], off, chips\);[\s\S]+if \(off\.size && rows\.length\)/,
+  );
+  assert.match(page, /chips = new Set\(picked\.flatMap\(/);
 });
 
 test('a boss whose ranks name no spec keeps its parse while another spec is off', () => {
@@ -329,7 +376,8 @@ test('a boss whose ranks name no spec keeps its parse while another spec is off'
     pulls: 30, earlyDeaths: 0, parse: { best: 77, median: null, kills: 3 },
     specs: [{ spec: 'Demonology', pulls: 30, percents: [], parse: { best: null, median: null, kills: 0 } }],
   };
-  const specs = specsCounted([c], new Set([specKey('Warlock', 'Affliction')]));
+  const chips = keysOf('Warlock', 'Affliction', 'Demonology');
+  const specs = specsCounted([c], keysOf('Warlock', 'Affliction'), chips);
   assert.equal(bossParse(c, c.bosses["Ula'tek"], { specs }), 77);
 });
 
