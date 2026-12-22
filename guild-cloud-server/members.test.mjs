@@ -76,6 +76,29 @@ test('touch: last seen, app version (a bad header is ignored), name; events only
   assert.equal(members.get('nope'), null);
 });
 
+test('joinedAt: the first sign-in, kept for good; 0 for whoever was here before it was recorded', async () => {
+  const D = '100000000000000004';
+  const E = '100000000000000005';
+  // A file from before: Ben was seen; E only has an override, set before they
+  // ever signed in. Anna is known to the server but has no presence on file.
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'members-'));
+  const person = (lastSeenAt) => ({ userName: '', appVersion: null, lastSeenAt, overrides: {}, characters: [] });
+  await fsp.writeFile(path.join(storage, 'members.json'), JSON.stringify({ version: 1, people: { [B]: person(5), [E]: person(null) } }));
+  const { members, clock } = await make({ storage, knownUsers: () => [{ discordId: A, userName: 'Anna' }] });
+  assert.deepEqual([A, B, D, E].map(members.joinedAt), [0, 0, null, null]);
+  assert.equal(members.get(A), null, 'being here before makes no entry of its own');
+  for (const t of [2_000_000, 3_000_000]) {
+    clock.t = t;
+    for (const id of [A, B, D, E]) members.touch(id, 'x', '1.0');
+  }
+  assert.deepEqual([A, B, D, E].map(members.joinedAt), [0, 0, 2_000_000, 2_000_000]);
+  await members.close();
+  // After a restart, someone the server knows by now is still new, not "here before".
+  const again = await make({ storage, knownUsers: () => [A, B, C, D].map((discordId) => ({ discordId, userName: 'x' })) });
+  assert.deepEqual([A, B, C, D, E].map(again.members.joinedAt), [0, 0, null, 2_000_000, 2_000_000]);
+  await again.members.close();
+});
+
 test('online comes from the hook', async () => {
   const { members } = await make({ isOnline: (id) => id === A });
   members.touch(A, 'Anna', null);
@@ -161,6 +184,7 @@ test('a members.json nobody can read is left alone and changes are refused', asy
   members.touch(A, 'Anna', '1.0');
   assert.equal(await members.flush(), false);
   assert.equal(await fsp.readFile(file, 'utf8'), '{ not json');
+  assert.equal(members.joinedAt(C), 0, 'nobody loses nights over a damaged file');
   assert.equal(members.stats.writes, 0);
 });
 

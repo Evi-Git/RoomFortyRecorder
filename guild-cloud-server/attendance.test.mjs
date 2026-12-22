@@ -93,7 +93,7 @@ const writeReport = async (storage, id, report) => {
   await fsp.writeFile(path.join(dir, `${id}.json`), JSON.stringify(report));
 };
 
-const makeEnv = async ({ nowMs = Date.now(), withMembers = true } = {}) => {
+const makeEnv = async ({ nowMs = Date.now(), withMembers = true, knownIds = null } = {}) => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'rf-att-'));
   let clock = nowMs;
   const now = () => clock;
@@ -117,7 +117,7 @@ const makeEnv = async ({ nowMs = Date.now(), withMembers = true } = {}) => {
     { discordId: EVE_ID, userName: 'Eve' },
     { discordId: FRANK_ID, userName: 'Frank' },
     { discordId: GINA_ID, userName: 'Gina' },
-  ];
+  ].filter((u) => !knownIds || knownIds.includes(u.discordId));
   const members = withMembers
     ? createMembers({ storage, knownUsers: () => known, now })
     : null;
@@ -252,9 +252,9 @@ test('GET /attendance validates query params and 120-day range cap', async () =>
   }
 });
 
-// ---- Full attendance rules: all 7 results, Monday week, marks, bench, away -------
+// ---- The rules: there unless posted out, marks, no logs, Monday week, away --------
 
-test('attendance results cover upcoming, marks, attended, unknown, excused, benched, noshow, pending, cancelled & Monday week', async () => {
+test('everyone is there unless they posted out or were marked; upcoming, no logs, cancelled & Monday week', async () => {
   const baseNow = Date.now();
   const mon = recentMonday(baseNow); // past Monday
   const tue = addDays(mon, 1); // past Tuesday (new raid week)
@@ -289,8 +289,9 @@ test('attendance results cover upcoming, marks, attended, unknown, excused, benc
       set(['tz'], TZ),
       set(['schedules', sid], { days: [1, 2, 3, 4], start: '20:00', end: '23:30', difficultyId: 16, from: mon, until: null }),
       set(['cancelled', wedNightId], { by: OFFICER, at: nowMs, note: 'Holiday' }),
-      // Officer mark wins over noshow (Frank on Mon) and over unknown (Eve on Thu).
+      // Officer marks: Frank Out and Dave a no-show on Mon, Eve There on Thu (no logs).
       set(['marks', monNightId, P_FRANK], 'excused'),
+      set(['marks', monNightId, P_DAVE], 'noshow'),
       set(['marks', thuNightId, P_EVE], 'benched'),
     ]);
 
@@ -308,11 +309,7 @@ test('attendance results cover upcoming, marks, attended, unknown, excused, benc
     const tueWeek = weekOf(tueStart);
     assert.equal(tueWeek, tue);
 
-    // Signups for Monday's week:
-    // Alice = present (attends), Bob = present (seated out on both bosses -> benched),
-    // Cara = no explicit answer (away -> absent -> excused),
-    // Dave = standby (benched even without setup), Eve = late (seated IN -> noshow),
-    // Frank = present (officer marked excused -> marked: true).
+    // Answers for Monday's week. Only Absent is a post out; Cara is on time away.
     await postDoc(env.collab, SIGNUPS_TYPE, monWeek, [
       set(['nights', monNightId, P_ALICE], { status: 'present', by: OFFICER, at: nowMs }),
       set(['nights', monNightId, P_BOB], { status: 'present', by: OFFICER, at: nowMs }),
@@ -321,27 +318,21 @@ test('attendance results cover upcoming, marks, attended, unknown, excused, benc
       set(['nights', monNightId, P_FRANK], { status: 'present', by: OFFICER, at: nowMs }),
     ]);
 
-    // Setup for Monday's week (Mythic 16): Boss 3182 & 3176 have seats;
-    // Alice & Eve are in, Bob is explicitly out on 3182 and absent on 3176.
+    // Setups don't matter: Bob is seated out, Eve in, and both were there.
     await postDoc(env.collab, SETUP_TYPE, `16-${monWeek}`, [
       set(['bosses', '3182'], { name: "Belo'ren", order: 1, off: false }),
-      set(['bosses', '3176'], { name: 'Averzian', order: 2, off: false }),
-      set(['seats', '3182', P_ALICE], { in: true }),
       set(['seats', '3182', P_BOB], { in: false }),
       set(['seats', '3182', P_EVE], { in: true }),
-      set(['seats', '3176', P_ALICE], { in: true }),
-      set(['seats', '3176', P_EVE], { in: true }),
     ]);
 
-    // Signups for Tuesday's week (no setup doc -> Present + 0 pulls = noshow, Standby = benched, Tentative = excused, Pending = pending).
+    // Tuesday: Bob posts out, Frank posts out but plays anyway, the rest are there.
     await postDoc(env.collab, SIGNUPS_TYPE, tueWeek, [
       set(['nights', tueNightId, P_ALICE], { status: 'present', by: OFFICER, at: nowMs }),
-      set(['nights', tueNightId, P_BOB], { status: 'present', by: OFFICER, at: nowMs }),
+      set(['nights', tueNightId, P_BOB], { status: 'absent', note: 'Work', by: OFFICER, at: nowMs }),
       set(['nights', tueNightId, P_CARA], { status: 'tentative', by: OFFICER, at: nowMs }),
       set(['nights', tueNightId, P_DAVE], { status: 'standby', by: OFFICER, at: nowMs }),
-      // Eve leaves unanswered -> pending
-      // Frank answers present and attends
-      set(['nights', tueNightId, P_FRANK], { status: 'present', by: OFFICER, at: nowMs }),
+      // Eve never answers.
+      set(['nights', tueNightId, P_FRANK], { status: 'absent', by: OFFICER, at: nowMs }),
     ]);
 
     // Pulls on Monday:
@@ -442,8 +433,7 @@ test('attendance results cover upcoming, marks, attended, unknown, excused, benc
     const { nights } = res.body;
     const byId = new Map(nights.map((n) => [n.nightId, n]));
 
-    // Monday: 2 non-reset pulls (1 WCL, 1 kill), Bob benched by setup, Cara excused by away,
-    // Dave benched by standby, Eve noshow (late + seated in), Frank marked excused.
+    // Monday: 2 non-reset pulls (1 WCL, 1 kill). Bob and Eve had none and still were there.
     const monNight = byId.get(monNightId);
     assert.ok(monNight);
     assert.equal(monNight.pulls, 2);
@@ -453,22 +443,24 @@ test('attendance results cover upcoming, marks, attended, unknown, excused, benc
       { encounterId: 3176, name: 'Averzian', pulls: 1, kills: 1 },
     ]);
     assert.deepEqual(monNight.players[P_ALICE], { result: 'attended', pulls: 2, status: 'present', marked: false });
-    assert.deepEqual(monNight.players[P_BOB], { result: 'benched', pulls: 0, status: 'present', marked: false });
+    assert.deepEqual(monNight.players[P_BOB], { result: 'attended', pulls: 0, status: 'present', marked: false });
     assert.deepEqual(monNight.players[P_CARA], { result: 'excused', pulls: 0, status: 'absent', marked: false });
-    assert.deepEqual(monNight.players[P_DAVE], { result: 'benched', pulls: 0, status: 'standby', marked: false });
-    assert.deepEqual(monNight.players[P_EVE], { result: 'noshow', pulls: 0, status: 'late', marked: false });
+    assert.deepEqual(monNight.players[P_DAVE], { result: 'noshow', pulls: 0, status: 'standby', marked: true });
+    assert.deepEqual(monNight.players[P_EVE], { result: 'attended', pulls: 0, status: 'late', marked: false });
     assert.deepEqual(monNight.players[P_FRANK], { result: 'excused', pulls: 0, status: 'present', marked: true });
 
-    // Tuesday (no setup doc): Bob is noshow (NOT benched!), Cara excused (tentative),
-    // Dave benched (standby), Eve pending, Frank attended (GUID match).
+    // Tuesday: only Bob is out. Frank's pull (GUID match) beats his post out.
     const tueNight = byId.get(tueNightId);
     assert.equal(tueNight.pulls, 1);
     assert.deepEqual(tueNight.players[P_ALICE], { result: 'attended', pulls: 1, status: 'present', marked: false });
-    assert.deepEqual(tueNight.players[P_BOB], { result: 'noshow', pulls: 0, status: 'present', marked: false });
-    assert.deepEqual(tueNight.players[P_CARA], { result: 'excused', pulls: 0, status: 'tentative', marked: false });
-    assert.deepEqual(tueNight.players[P_DAVE], { result: 'benched', pulls: 0, status: 'standby', marked: false });
-    assert.deepEqual(tueNight.players[P_EVE], { result: 'pending', pulls: 0, status: 'pending', marked: false });
-    assert.deepEqual(tueNight.players[P_FRANK], { result: 'attended', pulls: 1, status: 'present', marked: false });
+    assert.deepEqual(tueNight.players[P_BOB], { result: 'excused', pulls: 0, status: 'absent', marked: false });
+    assert.deepEqual(tueNight.players[P_CARA], { result: 'attended', pulls: 0, status: 'tentative', marked: false });
+    assert.deepEqual(tueNight.players[P_DAVE], { result: 'attended', pulls: 0, status: 'standby', marked: false });
+    assert.deepEqual(tueNight.players[P_EVE], { result: 'attended', pulls: 0, status: 'pending', marked: false });
+    assert.deepEqual(tueNight.players[P_FRANK], { result: 'attended', pulls: 1, status: 'absent', marked: false });
+    // Everyone here had signed in before sign-ins were recorded: no start dates.
+    assert.deepEqual(res.body.starts, {});
+    assert.deepEqual(tueNight.early, {});
 
     // Wednesday: cancelled -> no players, 0 pulls.
     const wedNight = byId.get(wedNightId);
@@ -476,16 +468,74 @@ test('attendance results cover upcoming, marks, attended, unknown, excused, benc
     assert.deepEqual(wedNight.players, {});
     assert.equal(wedNight.pulls, 0);
 
-    // Thursday: only a reset -> pulls: 0 -> unknown for unmarked, benched (marked) for Eve.
+    // Thursday: only a reset -> pulls: 0 -> unknown for unmarked, There (marked) for Eve.
     const thuNight = byId.get(thuNightId);
     assert.equal(thuNight.pulls, 0);
     assert.equal(thuNight.players[P_ALICE].result, 'unknown');
-    assert.deepEqual(thuNight.players[P_EVE], { result: 'benched', pulls: 0, status: 'pending', marked: true });
+    assert.deepEqual(thuNight.players[P_EVE], { result: 'attended', pulls: 0, status: 'pending', marked: true });
 
     // Future Tuesday: upcoming.
     const futureNight = byId.get(nextTueNightId);
     assert.equal(futureNight.players[P_ALICE].result, 'upcoming');
     assert.equal(futureNight.players[P_ALICE].marked, false);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+// ---- Start dates: a member's first sign-in ---------------------------------------
+
+test('nights count from the first sign-in: earlier ones are listed apart, whatever happened or was marked', async () => {
+  const mon = recentMonday(Date.now());
+  const [tue, wed] = [addDays(mon, 1), addDays(mon, 2)];
+  const at = (date, time = '20:00') => zonedToUtc(date, time, TZ);
+  // Alice was here before sign-ins were recorded; Bob, Cara and Dave were not.
+  const env = await makeEnv({ nowMs: at(mon, '10:00'), knownIds: [OFFICER, ALICE_ID] });
+  try {
+    const sid = 'sstart001';
+    const id = (date) => `${date}-${sid}`;
+    const card = (name, discordId, order) => ({ name, role: 'melee', discordId, note: '', order });
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, [
+      set(['players', P_ALICE], card('Alice', ALICE_ID, 1)),
+      set(['players', P_BOB], card('Bob', BOB_ID, 2)),
+      set(['players', P_CARA], card('Cara', CARA_ID, 3)),
+      set(['players', P_DAVE], card('Dave', DAVE_ID, 4)),
+      set(['players', P_UNLINKED], card('Una', null, 5)),
+      set(['chars', 'hbob00001'], { player: P_BOB, name: 'Bobtank', realm: "Zul'jin", class: 'WARRIOR', spec: 73, status: 'main' }),
+    ]);
+    await postDoc(env.collab, CALENDAR_TYPE, CONFIG_ID, [
+      set(['tz'], TZ),
+      set(['schedules', sid], { days: [1, 2, 3], start: '20:00', end: '23:30', difficultyId: 16, from: mon, until: wed }),
+      set(['marks', id(mon), P_CARA], 'noshow'),
+    ]);
+    for (const date of [mon, tue]) {
+      await env.addPull(
+        { id: `p-start-${date}`, encounterId: 3182, encounterName: "Belo'ren", difficultyId: 16, startedAt: at(date, '20:15'), duration: 150, result: 'wipe', reset: false, source: 'app' },
+        [{ guid: 'Player-1-B0B', name: 'Bobtank', specId: 73 }],
+      );
+    }
+    // Bob signs in for the first time on Tuesday afternoon, Cara exactly at the
+    // start of Tuesday's raid. Later visits change nothing. Dave never does.
+    env.setNow(at(tue, '15:00'));
+    env.members.touch(BOB_ID, 'Bob', '1.9.196');
+    env.setNow(at(tue));
+    env.members.touch(CARA_ID, 'Cara', '1.9.196');
+    env.setNow(at(wed, '12:00'));
+    env.members.touch(ALICE_ID, 'Alice', '1.9.196');
+    env.members.touch(BOB_ID, 'Bob', '1.9.196');
+
+    const body = await env.attendance.report(at(mon, '00:00'), at(addDays(wed, 1), '00:00'));
+    assert.deepEqual(body.starts, { [P_BOB]: at(tue, '15:00'), [P_CARA]: at(tue), [P_DAVE]: null });
+    const night = (date) => body.nights.find((n) => n.nightId === id(date));
+    assert.deepEqual(night(mon).early, { [P_BOB]: 1, [P_CARA]: 0, [P_DAVE]: 0 });
+    assert.deepEqual(Object.keys(night(mon).players).sort(), [P_ALICE, P_UNLINKED].sort());
+    assert.equal(night(mon).players[P_UNLINKED].result, 'attended', 'a card linked to nobody has no start date');
+    assert.deepEqual(night(tue).early, { [P_DAVE]: 0 });
+    assert.equal(night(tue).players[P_BOB].result, 'attended');
+    assert.equal(night(tue).players[P_CARA].result, 'attended');
+    // Nothing to leave out yet on a night to come, even for someone not in the app.
+    assert.deepEqual(night(wed).early, {});
+    assert.equal(night(wed).players[P_DAVE].result, 'upcoming');
   } finally {
     await env.cleanup();
   }
@@ -913,7 +963,7 @@ test('real pulldesk onReport hook indexes analyzed combat logs immediately', asy
 
 // ---- Edge cases: cancelled night pulls, partial setup, mark over attended --------
 
-test('cancelled night pulls fall through to unscheduled; partial setup does not bench; mark wins over attended', async () => {
+test('cancelled night pulls fall through to unscheduled; a mark wins over the logs; former players only count what is known', async () => {
   const mon = recentMonday(Date.now());
   const tue = addDays(mon, 1);
   const monStart = zonedToUtc(mon, '20:00', TZ);
@@ -928,6 +978,7 @@ test('cancelled night pulls fall through to unscheduled; partial setup does not 
     await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, [
       set(['players', P_ALICE], { name: 'Alice', role: 'healer', discordId: ALICE_ID, note: '', order: 1 }),
       set(['players', P_BOB], { name: 'Bob', role: 'tank', discordId: BOB_ID, note: '', order: 2 }),
+      set(['players', 'pgone0002'], { name: 'Gone', role: 'melee', discordId: null, note: '', order: 3 }),
       set(['chars', 'halice001'], { player: P_ALICE, name: 'Alice', realm: "Zul'jin", class: 'PRIEST', spec: 256, status: 'main' }),
       set(['chars', 'hbob00001'], { player: P_BOB, name: 'Bob', realm: "Zul'jin", class: 'WARRIOR', spec: 73, status: 'main' }),
     ]);
@@ -935,28 +986,24 @@ test('cancelled night pulls fall through to unscheduled; partial setup does not 
       set(['tz'], TZ),
       set(['schedules', sid], { days: [1, 2], start: '20:00', end: '23:30', difficultyId: 16, from: mon, until: null }),
       set(['cancelled', monId], { by: OFFICER, at: nowMs }),
-      // Officer marks Alice as benched even though she was in 1 pull; mark wins while keeping pulls: 1.
-      set(['marks', tueId, P_ALICE], 'benched'),
+      // Alice was in the pulls, but the officer's word wins (and keeps her pulls).
+      set(['marks', tueId, P_ALICE], 'noshow'),
       // Former player (not in roster/team) has an officer mark on Tuesday.
       set(['marks', tueId, 'pgone0001'], 'excused'),
     ]);
     await postDoc(env.collab, SIGNUPS_TYPE, tueWeek, [
       set(['nights', tueId, P_ALICE], { status: 'present', by: OFFICER, at: nowMs }),
       set(['nights', tueId, P_BOB], { status: 'present', by: OFFICER, at: nowMs }),
+      // Another former player answered Present and had no pulls: nothing to count.
+      set(['nights', tueId, 'pgone0002'], { status: 'present', by: OFFICER, at: nowMs }),
     ]);
-    // Setup only seats boss 3182 (Bob is out), NOT boss 3176 (pulled Tuesday) -> Bob is NOT benched!
-    await postDoc(env.collab, SETUP_TYPE, `16-${tueWeek}`, [
-      set(['bosses', '3182'], { name: "Belo'ren", order: 1, off: false }),
-      set(['seats', '3182', P_ALICE], { in: true }),
-      set(['seats', '3182', P_BOB], { in: false }),
-    ]);
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, [{ op: 'del', path: ['players', 'pgone0002'] }]);
 
     // Pull during cancelled Monday -> falls through to an unscheduled night!
     await env.addPull(
       { id: 'p-can-1', encounterId: 3182, encounterName: "Belo'ren", difficultyId: 16, startedAt: monStart + 20 * MINUTE, duration: 150, result: 'wipe', reset: false, source: 'app' },
       [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }],
     );
-    // Two bosses pulled on Tuesday: 3182 (in setup) and 3176 (not in setup).
     await env.addPull(
       { id: 'p-part-1', encounterId: 3182, encounterName: "Belo'ren", difficultyId: 16, startedAt: tueStart + 15 * MINUTE, duration: 150, result: 'kill', reset: false, source: 'app' },
       [{ guid: 'Player-3674-0000A001', name: 'Alice', specId: 256 }],
@@ -981,8 +1028,9 @@ test('cancelled night pulls fall through to unscheduled; partial setup does not 
     assert.equal(unschedMon.pulls, 1);
     assert.deepEqual(Object.keys(unschedMon.players), [P_ALICE]);
 
-    assert.deepEqual(tueNight.players[P_ALICE], { result: 'benched', pulls: 2, status: 'present', marked: true });
-    assert.deepEqual(tueNight.players[P_BOB], { result: 'noshow', pulls: 0, status: 'present', marked: false });
+    assert.deepEqual(tueNight.players[P_ALICE], { result: 'noshow', pulls: 2, status: 'present', marked: true });
+    assert.deepEqual(tueNight.players[P_BOB], { result: 'attended', pulls: 0, status: 'present', marked: false });
+    assert.equal(tueNight.players.pgone0002, undefined);
     assert.deepEqual(tueNight.players.pgone0001, { result: 'excused', pulls: 0, status: 'pending', marked: true });
   } finally {
     await env.cleanup();
@@ -1181,15 +1229,15 @@ test('C7 & C9: in-progress night keeps 0-pull players upcoming until endAt + 90m
     const live = await env.attendance.report(monStart - HOUR, monEnd + 2 * HOUR);
     const nLive = live.nights[0];
     assert.equal(nLive.players[P_ALICE].result, 'attended');
-    assert.equal(nLive.players[P_BOB].result, 'upcoming', 'C7: not noshow while raid is still running');
+    assert.equal(nLive.players[P_BOB].result, 'upcoming', 'C7: not decided while the raid is still running');
     assert.equal(nLive.players[P_CARA].result, 'excused', 'officer mark still applies during running night');
     assert.equal(nLive.players[P_CARA].marked, true);
     assert.deepEqual(nLive.unmatched, [{ name: 'Unknown', pulls: 1, ambiguous: false }]);
 
-    // Once past endAt + 90m, Bob becomes noshow.
+    // Once past endAt + 90m, Bob was there (on the bench).
     env.setNow(monEnd + 91 * MINUTE);
     const after = await env.attendance.report(monStart - HOUR, monEnd + 2 * HOUR);
-    assert.equal(after.nights[0].players[P_BOB].result, 'noshow');
+    assert.equal(after.nights[0].players[P_BOB].result, 'attended');
   } finally {
     await env.cleanup();
   }

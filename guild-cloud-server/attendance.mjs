@@ -1,4 +1,5 @@
-// [RoomFortyRecorder] Raid attendance from our logs (WoWUtils wave 4):
+// [RoomFortyRecorder] Raid attendance: everyone is there, playing or on the
+// bench, unless they posted out or an officer marked a no-show:
 //
 //   GET /api/guild/:guild/attendance?from=<epoch ms>&to=<epoch ms>
 //
@@ -19,6 +20,7 @@ import {
   AWAY_ID,
   CALENDAR_TYPE,
   CONFIG_ID,
+  MARKS,
   SIGNUPS_TYPE,
   addDays,
   nightsBetween,
@@ -26,7 +28,7 @@ import {
   zoneOf,
   zonedParts,
 } from './calendar.mjs';
-import { ROSTER_ID, ROSTER_TYPE, SETUP_TYPE } from './roster.mjs';
+import { ROSTER_ID, ROSTER_TYPE } from './roster.mjs';
 import { isReset } from './pulldesk-resets.mjs';
 import { writeJsonSafe } from './safe-json.mjs';
 
@@ -53,6 +55,9 @@ const shortName = (name) => {
   return dash > 0 ? s.slice(0, dash).trim() : s;
 };
 const lower = (s) => shortName(s).toLowerCase();
+
+// What an officer's mark (calendar.mjs MARKS) makes of a night.
+const MARK_RESULT = { benched: 'attended', excused: 'excused', noshow: 'noshow' };
 
 const DIFF_RANK = { 16: 4, 15: 3, 14: 2, 17: 1 };
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -177,23 +182,6 @@ const matchNightForPull = (pull, activeNights) => {
     }
   }
   return best;
-};
-
-/**
- * True when `setup` has a real roster seated (`in: true` for at least one
- * player) for every boss pulled that night, and `pid` is NOT seated in on any
- * of them (`in: false` or absent).
- */
-const isBenchedBySetup = (setup, encounterIds, pid) => {
-  if (!setup || !isPlain(setup.seats) || encounterIds.length === 0) return false;
-  for (const id of encounterIds) {
-    const bossSeats = own(setup.seats, String(id));
-    if (!isPlain(bossSeats)) return false;
-    const anyIn = Object.values(bossSeats).some((s) => isPlain(s) && s.in === true);
-    if (!anyIn) return false;
-    if (own(bossSeats, pid)?.in === true) return false;
-  }
-  return true;
 };
 
 /**
@@ -515,6 +503,7 @@ export const createAttendance = ({
   /** Compute the AttendanceReport for [from, to) (epoch ms). */
   const report = async (from, to) => {
     await syncPulls();
+    await members?.ready?.();
     const nowMs = now();
     const [configDoc, awayDoc, rosterDoc] = await Promise.all([
       collab.peek(CALENDAR_TYPE, CONFIG_ID),
@@ -528,6 +517,17 @@ export const createAttendance = ({
     const marks = isPlain(config.marks) ? config.marks : {};
     const rosterPlayers = isPlain(roster.players) ? roster.players : {};
     const resolve = makeResolver(roster, members);
+
+    // Attendance counts from a member's first sign-in to the app. Only those
+    // with a limit are listed: null = their linked member never signed in. A
+    // card linked to nobody has no start to know, so it counts every night.
+    const starts = {};
+    for (const [pid, card] of Object.entries(rosterPlayers)) {
+      const discordId = isPlain(card) ? card.discordId : null;
+      const at = discordId && members?.joinedAt ? members.joinedAt(discordId) : 0;
+      if (at !== 0) starts[pid] = at;
+    }
+    const startedBy = (pid, ms) => !Object.hasOwn(starts, pid) || (starts[pid] !== null && ms >= starts[pid]);
 
     // Scheduled nights in [from, to), plus 1 day either side so a pull inside
     // [from, to) belonging to a nearby scheduled night isn't misfiled as unscheduled.
@@ -565,22 +565,10 @@ export const createAttendance = ({
       }
     }
 
-    // Peek signups/<week> and setup/<diff>-<week> once per unique key.
-    const activeScheduled = scheduled.filter((n) => !n.cancelled);
-    const weeks = [...new Set(activeScheduled.map((n) => n.week))];
-    const setupKeys = [
-      ...new Set(
-        activeScheduled
-          .filter((n) => (pullsByNight.get(n.id)?.length || 0) > 0)
-          .map((n) => `${n.difficultyId}-${n.week}`),
-      ),
-    ];
-    const [signupDocs, setupDocs] = await Promise.all([
-      Promise.all(weeks.map((w) => collab.peek(SIGNUPS_TYPE, w))),
-      Promise.all(setupKeys.map((k) => collab.peek(SETUP_TYPE, k))),
-    ]);
+    // Peek signups/<week> once per week.
+    const weeks = [...new Set(scheduled.filter((n) => !n.cancelled).map((n) => n.week))];
+    const signupDocs = await Promise.all(weeks.map((w) => collab.peek(SIGNUPS_TYPE, w)));
     const signupsByWeek = new Map(weeks.map((w, i) => [w, signupDocs[i]?.data ?? null]));
-    const setupByKey = new Map(setupKeys.map((k, i) => [k, setupDocs[i]?.data ?? null]));
 
     const nights = [];
 
@@ -605,10 +593,8 @@ export const createAttendance = ({
       const nightPulls = pullsByNight.get(n.id) || [];
       const summary = summarizePulls(nightPulls, resolve);
       const signups = signupsByWeek.get(n.week);
-      const setup = setupByKey.get(`${n.difficultyId}-${n.week}`) ?? null;
       const nightMarks = own(marks, n.id);
       const nightAnswers = own(signups?.nights, n.id);
-      const encounterIds = summary.encounters.map((e) => e.encounterId);
       const notStarted = nowMs < n.startAt;
       const inProgress = !notStarted && nowMs < n.endAt + WINDOW_AFTER_MS;
 
@@ -627,39 +613,27 @@ export const createAttendance = ({
       }
 
       const players = {};
+      const early = {};
       for (const pid of pids) {
-        const shown = statusFor(n, pid, signups, away);
-        const status = shown.status;
+        const { status } = statusFor(n, pid, signups, away);
         const pulls = summary.pidPulls.get(pid) || 0;
         const mark = own(nightMarks, pid);
-        const hasMark = mark === 'benched' || mark === 'excused';
+        const marked = !notStarted && MARKS.includes(mark);
 
-        let result;
-        let marked = false;
-        if (notStarted) {
-          result = 'upcoming';
-        } else if (hasMark) {
-          result = mark;
-          marked = true;
-        } else if (pulls > 0) {
-          result = 'attended';
-        } else if (inProgress) {
-          // Still inside the night's pull window: don't flag noshow/unknown mid-raid (C7).
-          result = 'upcoming';
-        } else if (summary.pulls === 0) {
-          result = 'unknown';
-        } else if (status === 'absent' || status === 'tentative') {
-          result = 'excused';
-        } else if (
-          status === 'standby' ||
-          ((status === 'present' || status === 'late') && isBenchedBySetup(setup, encounterIds, pid))
-        ) {
-          result = 'benched';
-        } else if (status === 'present' || status === 'late') {
-          result = 'noshow';
-        } else {
-          result = 'pending';
+        if (!notStarted && !startedBy(pid, n.startAt)) {
+          early[pid] = pulls;
+          continue;
         }
+        let result;
+        if (notStarted) result = 'upcoming';
+        else if (marked) result = MARK_RESULT[mark];
+        else if (pulls > 0) result = 'attended';
+        else if (inProgress) result = 'upcoming';
+        else if (summary.pulls === 0) result = 'unknown';
+        else if (status === 'absent') result = 'excused';
+        else if (Object.hasOwn(rosterPlayers, pid)) result = 'attended';
+        // Off the roster by now: only what we know about them counts.
+        else continue;
 
         players[pid] = { result, pulls, status, marked };
       }
@@ -675,6 +649,7 @@ export const createAttendance = ({
         encounters: summary.encounters,
         wclPulls: summary.wclPulls,
         players,
+        early,
         unmatched: summary.unmatched,
       });
     }
@@ -721,6 +696,7 @@ export const createAttendance = ({
       from,
       to,
       computedAt: nowMs,
+      starts,
       nights,
     };
   };

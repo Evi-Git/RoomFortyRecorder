@@ -1,6 +1,7 @@
 // [RoomFortyRecorder] Who is who: the people who use the server, their WoW
-// characters, the owner's per-person permission overrides, and which app
-// version and when each was last seen. One file: <storage>/members.json.
+// characters, the owner's per-person permission overrides, which app version
+// and when each was last seen, and when each first signed in (`joinedAt`:
+// attendance counts from there). One file: <storage>/members.json.
 //
 // Presence and app version live in memory and are written at most once a
 // minute (and when the updater asks the server to flush; see handleFlush in
@@ -125,8 +126,13 @@ export const createMembers = ({
   flushMs = 60 * 1000,
 }) => {
   const file = path.join(storage, 'members.json');
-  /** @type {Map<string, {userName: string, appVersion: string|null, lastSeenAt: number|null, overrides: Record<string, boolean>, characters: object[]}>} */
+  /** @type {Map<string, {userName: string, appVersion: string|null, lastSeenAt: number|null, joinedAt: number|null, overrides: Record<string, boolean>, characters: object[]}>} */
   const people = new Map();
+  // Since when first sign-ins are recorded, and who had signed in by then:
+  // they were already here (`joinedAt` 0), also those who haven't opened the
+  // app for months and so have no presence on file.
+  let joinsSince = null;
+  let hereBefore = new Set();
   let dirty = false;
   let lastSaveOk = true;
   let timer = null;
@@ -145,10 +151,15 @@ export const createMembers = ({
             userName: typeof p.userName === 'string' ? p.userName.slice(0, 80) : '',
             appVersion: typeof p.appVersion === 'string' && p.appVersion.length <= 32 && VERSION.test(p.appVersion) ? p.appVersion : null,
             lastSeenAt: Number.isFinite(p.lastSeenAt) ? p.lastSeenAt : null,
+            joinedAt: Number.isFinite(p.joinedAt) && p.joinedAt >= 0 ? p.joinedAt : null,
             overrides: cleanOverrides(p.overrides),
             characters: (Array.isArray(p.characters) ? p.characters : []).map(cleanCharacter).filter(Boolean).slice(0, MAX_CHARACTERS),
           });
         }
+        if (Number.isFinite(value?.joinsSince)) {
+          joinsSince = value.joinsSince;
+          hereBefore = new Set((Array.isArray(value.hereBefore) ? value.hereBefore : []).filter((id) => DISCORD_ID.test(String(id))));
+        } else startJoins();
       })
       .catch((error) => {
         // Don't start from empty over a file someone could still repair, and
@@ -162,11 +173,20 @@ export const createMembers = ({
   const personOf = (id, create = false) => {
     let p = people.get(id);
     if (!p && create && people.size < MAX_PEOPLE) {
-      p = { userName: '', appVersion: null, lastSeenAt: null, overrides: {}, characters: [] };
+      p = { userName: '', appVersion: null, lastSeenAt: null, joinedAt: hereBefore.has(id) ? 0 : null, overrides: {}, characters: [] };
       people.set(id, p);
     }
     return p;
   };
+
+  // Once per members.json: whoever has signed in by now was here already.
+  function startJoins() {
+    joinsSince = now();
+    hereBefore = new Set(knownUsers().map((u) => String(u.discordId)).filter((id) => DISCORD_ID.test(id)));
+    for (const [id, p] of people) if (p.lastSeenAt !== null || hereBefore.has(id)) p.joinedAt = 0;
+    dirty = true;
+    schedule();
+  }
 
   // True when what was pending is on disk (or nothing was pending).
   const write = async () => {
@@ -176,7 +196,7 @@ export const createMembers = ({
       return lastSaveOk;
     }
     dirty = false;
-    const snapshot = JSON.stringify({ version: 1, people: Object.fromEntries(people) }, null, 1);
+    const snapshot = JSON.stringify({ version: 1, joinsSince, hereBefore: [...hereBefore], people: Object.fromEntries(people) }, null, 1);
     let ok = true;
     saveQueue = saveQueue
       .then(() => writeJsonSafe(file, snapshot, { backup: true }))
@@ -242,6 +262,7 @@ export const createMembers = ({
     if (!p) return;
     let changed = p.lastSeenAt === null;
     p.lastSeenAt = now();
+    p.joinedAt ??= p.lastSeenAt;
     const name = typeof userName === 'string' ? userName.trim().slice(0, 80) : '';
     if (name && name !== p.userName) {
       p.userName = name;
@@ -278,6 +299,14 @@ export const createMembers = ({
     }
     return null;
   };
+
+  /**
+   * From when this member's attendance counts: their first sign-in (epoch ms),
+   * 0 when they were here before sign-ins were recorded, or null when they
+   * have never signed in. 0 for everyone when members.json couldn't be read:
+   * nobody loses nights over a damaged file.
+   */
+  const joinedAt = (id) => (unreadable || hereBefore.has(id) ? 0 : (people.get(id)?.joinedAt ?? null));
 
   const known = (id) => people.has(id) || knownUsers().some((u) => u.discordId === id);
   const nameOf = (id) => people.get(id)?.userName || knownUsers().find((u) => u.discordId === id)?.userName || '';
@@ -679,6 +708,7 @@ export const createMembers = ({
     allCharacters,
     overridesOf,
     ownerOf,
+    joinedAt,
     reportCharacter,
     setCharacters,
     setOverrides,

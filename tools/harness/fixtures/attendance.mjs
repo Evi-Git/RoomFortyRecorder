@@ -27,8 +27,9 @@ const ENCOUNTERS = [
 /**
  * @param {{ id: string|null, date: string, startAt: number, endAt: number, difficultyId: number, cancelled?: boolean }[]} nights
  *   the scheduled nights to report (any order); nights already cancelled in the config come out `cancelled`
- * @param {{ now?: number, noLogsIndex?: number, markedIndex?: number, wclIndex?: number }} [opts]
- *   indexes are into the past, non-cancelled nights, oldest first
+ * @param {{ now?: number, noLogsIndex?: number, markedIndex?: number, wclIndex?: number, joinedIndex?: number }} [opts]
+ *   indexes are into the past, non-cancelled nights, oldest first; raider 18
+ *   signed in for the first time before night `joinedIndex`, raider 19 never
  */
 export function attendanceFixture(nights, opts = {}) {
   const now = opts.now ?? Date.now();
@@ -37,6 +38,19 @@ export function attendanceFixture(nights, opts = {}) {
   const noLogs = past[opts.noLogsIndex ?? 1]?.id;
   const marked = past[opts.markedIndex ?? past.length - 2]?.id;
   const wcl = past[opts.wclIndex ?? past.length - 3]?.id;
+  const joinedAt = (past[opts.joinedIndex ?? Math.floor(past.length / 2)]?.startAt ?? now) - HOUR;
+  const starts = { [pid(18)]: joinedAt, [pid(19)]: null };
+
+  // Moves whoever wasn't in the app yet from `players` to `early`.
+  const applyStarts = (night) => {
+    if (night.cancelled) return night;
+    for (const [id, start] of Object.entries(starts)) {
+      if (start !== null && night.startAt >= start) continue;
+      night.early = { ...night.early, [id]: night.players[id]?.pulls ?? 0 };
+      delete night.players[id];
+    }
+    return night;
+  };
 
   const report = sorted.map((n, k) => {
     const base = {
@@ -56,14 +70,14 @@ export function attendanceFixture(nights, opts = {}) {
     if (n.startAt > now) {
       const players = {};
       for (let i = 0; i < 20; i += 1) {
-        const status = rand(k, i) < 0.5 ? 'present' : 'pending';
+        const status = rand(k, i) < 0.15 ? 'absent' : 'pending';
         players[pid(i)] = { result: 'upcoming', pulls: 0, status, marked: false };
       }
       return { ...base, players };
     }
     if (n.id === noLogs) {
       const players = {};
-      for (let i = 0; i < 20; i += 1) players[pid(i)] = { result: 'unknown', pulls: 0, status: 'present', marked: false };
+      for (let i = 0; i < 20; i += 1) players[pid(i)] = { result: 'unknown', pulls: 0, status: 'pending', marked: false };
       return { ...base, players };
     }
     const pulls = 18 + Math.floor(rand(k, 99) * 14);
@@ -78,20 +92,19 @@ export function attendanceFixture(nights, opts = {}) {
           status: rand(k, i + 70) < 0.12 ? 'late' : 'present',
           marked: false,
         };
-      } else if (r < show + 0.07) {
-        players[pid(i)] = { result: 'benched', pulls: 0, status: rand(k, i + 5) < 0.5 ? 'standby' : 'present', marked: false };
+      } else if (r < show + 0.1) {
+        players[pid(i)] = { result: 'excused', pulls: 0, status: 'absent', marked: false };
       } else if (r < show + 0.14) {
-        players[pid(i)] = { result: 'excused', pulls: 0, status: rand(k, i + 9) < 0.5 ? 'absent' : 'tentative', marked: false };
-      } else if (r < show + 0.22) {
-        players[pid(i)] = { result: 'noshow', pulls: 0, status: 'present', marked: false };
+        players[pid(i)] = { result: 'noshow', pulls: 0, status: 'pending', marked: true };
       } else {
-        players[pid(i)] = { result: 'pending', pulls: 0, status: 'pending', marked: false };
+        // On the bench, no post out.
+        players[pid(i)] = { result: 'attended', pulls: 0, status: 'pending', marked: false };
       }
     }
     // Somebody who has left the roster (their card was removed).
     if (k % 3 !== 1) players.pgone0001 = { result: 'attended', pulls: pulls - 4, status: 'present', marked: false };
     if (n.id === marked) {
-      players[pid(13)] = { result: 'benched', pulls: 0, status: 'present', marked: true };
+      players[pid(13)] = { result: 'attended', pulls: 0, status: 'pending', marked: true };
     }
     const out = { ...base, pulls, encounters: ENCOUNTERS, players };
     if (n.id === wcl) out.wclPulls = Math.round(pulls * 0.6);
@@ -130,5 +143,11 @@ export function attendanceFixture(nights, opts = {}) {
       });
     }
   }
-  return { from: sorted[0]?.startAt ?? now, to: now + DAY, computedAt: now - 2 * 60_000, nights: report };
+  return {
+    from: sorted[0]?.startAt ?? now,
+    to: now + DAY,
+    computedAt: now - 2 * 60_000,
+    nights: report.map(applyStarts),
+    starts,
+  };
 }

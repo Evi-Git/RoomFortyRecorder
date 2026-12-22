@@ -1,7 +1,7 @@
 // [RoomFortyRecorder] Calendar page, Attendance tab (wave 4): who came to
 // which raid night, from our logs (GET /attendance), against the roster.
 // Everyone with calendarView sees the whole team; officers can also mark a
-// player's night Benched or Excused. The pure parts (ranges, rate, rows, cell
+// player's night There, Out or No-show. The pure parts (ranges, rate, rows, cell
 // words) are in logic.ts; the report loads through useAttendance.ts.
 import Spinner from 'renderer/components/Spinner/Spinner';
 import React from 'react';
@@ -21,7 +21,7 @@ import { fieldClass } from '../../roster/team/look';
 import { useCalendarContext } from '../context';
 import { AttendanceMark, AttendanceNight, setMark, zoneOf } from '../model';
 import AttendanceTable from './AttendanceTable';
-import Notes, { Legend } from './AttendanceNotes';
+import Notes, { Legend, Unseen } from './AttendanceNotes';
 import {
   buildRows,
   CustomRange,
@@ -34,6 +34,7 @@ import {
   rangeFor,
   SORTS,
   SortKey,
+  unseen,
 } from './logic';
 import { useAttendance } from './useAttendance';
 
@@ -270,13 +271,21 @@ const AttendanceTab = () => {
           marks={config.data.marks}
           canMark={me.calendarEdit}
           now={now}
+          from={state.report.from}
+          starts={state.report.starts}
           onMark={onMark}
         />
         {me.calendarEdit && (
           <p className="m-0 text-[12px] text-foreground">
-            Officers: click a cell of a night that has started to mark it
-            Benched or Excused.
+            Officers: click a cell of a night that has started to mark it There,
+            Out or No-show.
           </p>
+        )}
+        {me.calendarEdit && (
+          <Unseen
+            list={unseen(nights, team.data, config.data.marks)}
+            onNoShow={(night, pid) => onMark(night, pid, 'noshow')}
+          />
         )}
         <Notes nights={nights} />
       </>

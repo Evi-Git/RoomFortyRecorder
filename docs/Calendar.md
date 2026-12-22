@@ -40,9 +40,13 @@ audit trail ("Evi made 3 signup edits (week of Dec 1)").
     title?: string (≤ 40) } },
   extra: { '<yyyy-mm-dd>-x<6–20>': { date, start, end, difficultyId, title? } },
   cancelled: { <nightId>: { by: <discordId (must be the sender)>, at, note? } },
-  marks: { <nightId>: { <pid>: 'benched' | 'excused' } }
+  marks: { <nightId>: { <pid>: 'benched' | 'excused' | 'noshow' } }
 }
 ```
+
+An officer's mark: `benched` = There, `excused` = Out, `noshow` = missing
+without posting out. The first two words are older than their meaning; they
+stay so saved marks and older apps keep working.
 
 A schedule's `days`, times and difficulty never change in place (only
 `until` and `title` do): the app changes a schedule by setting `until` to the
@@ -74,8 +78,11 @@ scheduleId, cancelled }`.
 { v: 1, nights: { <nightId>: { <pid>: { status, note?, by, at } } } }
 ```
 
-- `status`: `present | absent | tentative | late | standby`. No entry =
-  **Pending** (never stored; delete the entry to go back to it).
+- `status`: `present | absent | tentative | late | standby`. Everyone is
+  expected at every night, so only two of them say something: `absent` = **Out**
+  (posted out) and `late` = **Late**. No entry, or any other status, reads as
+  **In**. `present` is written only to be in on a night inside one's own time
+  away. (`statusFor` still answers `pending` for "no entry".)
 - `pid` is the roster card (`roster/team` players). `by` must be the sender.
 - Raiders: only their own card (the one whose `discordId` is theirs), only
   before the night starts and only if it isn't cancelled. Without a card:
@@ -102,11 +109,16 @@ most 20 upcoming entries each.
 
 ## Attendance: `GET /api/guild/:guild/attendance?from=<ms>&to=<ms>`
 
+**Everyone is there, playing or on the bench, unless they posted out or an
+officer marked a no-show.** The bench never shows in a combat log, so having no
+pulls says nothing by itself.
+
 Access `calendarView` (everyone with it sees the whole team). App action
 `calendarAttendance { from, to }`. At most 120 days per request.
 
 ```
 { from, to, computedAt,
+  starts: { <pid>: ms | null },  // whose attendance starts at a known date
   nights: [{
     nightId | null,          // null: pulls outside any night ("unscheduled")
     date, startAt, endAt, difficultyId, cancelled,
@@ -114,6 +126,7 @@ Access `calendarView` (everyone with it sees the whole team). App action
     encounters: [{ encounterId, name, pulls, kills }],
     wclPulls,                // how many came from Warcraft Logs imports
     players: { <pid>: { result, pulls, status, marked } },
+    early: { <pid>: pulls },  // before their start: not in players, never counted
     unmatched: [{ name, pulls, ambiguous }]
   }] }
 ```
@@ -128,17 +141,24 @@ Access `calendarView` (everyone with it sees the whole team). App action
 - `result` per roster player:
   - `upcoming`: the night hasn't started, or it is still running (until
     `endAt + 90 min`) and they have no pulls yet.
-  - an officer's mark (`benched` / `excused`) wins (`marked: true`).
-  - `attended`: in at least one non-reset pull.
-  - `unknown`: the night is over but has no pulls (no logs reached us).
-  - `excused`: answered Absent or Tentative, or on time away.
-  - `benched`: answered Present, Late or Standby but seated out (`in: false`,
-    or no seat) for every boss pulled that night in
-    `setup/<difficulty>-<week>`, or answered Standby.
-  - `noshow`: answered Present or Late, not benched, no pulls.
-    When logs reached us for only part of a night, someone who was only in
-    the missing part reads `noshow` too.
-  - `pending`: never answered and no pulls.
+  - an officer's mark wins (`marked: true`): `attended`, `excused` or `noshow`.
+  - `attended` (There): in at least one non-reset pull, also after posting out.
+  - `unknown`: the night is over but has no pulls (no logs reached us, or no
+    raid).
+  - `excused` (Out): posted out, or on time away.
+  - `attended` with 0 pulls otherwise: on the bench. Officers see these names
+    for the latest night, to mark anyone who was really missing.
+  - Someone no longer on the roster is listed only with a mark, a pull or a
+    post out.
+- The rate (worked out in the app) = there ÷ (there + out + no-shows).
+- **Start:** a member's attendance counts from their first sign-in to the app
+  (`joinedAt` in `members.json`, kept for good, not editable). Nights that began
+  before it are in `early`. `starts` lists only who has a limit: `null` = the
+  card's member has never signed in, so nothing counts yet. Whoever had signed
+  in before sign-ins were recorded, and cards linked to nobody, count every
+  night.
+- `benched` and `pending` results came from servers up to 1.9.195; the app reads
+  both as There.
 - Cancelled nights list no players.
 - Unscheduled nights list only the cards that were in a pull there
   (`attended`).

@@ -138,7 +138,7 @@ test('validate: calendar/config, calendar/away and signups ops', () => {
     set(['schedules', 'sroom4001', 'until'], null), set(['schedules', 'sroom4001', 'title'], 'Mythic'), del(['schedules', 'sroom4001', 'title']),
     del(['schedules', 'sroom4001']), set(['extra', '2026-12-12-xfarm0001'], { date: '2026-12-12', start: '14:00', end: '16:00', difficultyId: 15, title: 'Farm' }),
     del(['extra', '2026-12-12-xfarm0001']), set(['cancelled', '2026-12-14-sroom4001'], { by: OFFICER, at: 5, note: 'Holiday' }), del(['cancelled', '2026-12-14-sroom4001']),
-    set(['marks', '2026-12-14-sroom4001', 'pevi0001'], 'benched'), del(['marks', '2026-12-14-sroom4001', 'pevi0001']), del(['marks', '2026-12-14-sroom4001']),
+    set(['marks', '2026-12-14-sroom4001', 'pevi0001'], 'benched'), set(['marks', '2026-12-14-sroom4001', 'pevi0001'], 'noshow'), del(['marks', '2026-12-14-sroom4001', 'pevi0001']), del(['marks', '2026-12-14-sroom4001']),
   ];
   for (const op of okConfig) assert.equal(validateCalendarOp(op, 'config'), true, JSON.stringify(op));
   const badConfig = [

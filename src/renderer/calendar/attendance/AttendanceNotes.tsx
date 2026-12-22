@@ -1,11 +1,13 @@
-// [RoomFortyRecorder] Calendar, Attendance tab: the notes under the table
-// (wave 4): the legend, how the rate is worked out, nights with Warcraft Logs
-// imports, and people in the logs no roster card matched.
+// [RoomFortyRecorder] Calendar, Attendance tab: what goes around the table
+// (wave 4): the legend, the officers' check of who had no pulls, how the rate
+// is worked out, nights with Warcraft Logs imports, and people in the logs no
+// roster card matched.
 import React from 'react';
+import { Button } from '../../components/Button/Button';
 import { dayLabel } from '../../clock';
 import { AttendanceNight, RESULT_LABEL } from '../model';
 import { ResultMark } from './AttendanceTable';
-import { RESULT_ORDER, unmatchedNights, wclNights } from './logic';
+import { RESULT_ORDER, unmatchedNights, unseen, wclNights } from './logic';
 
 export const Legend = () => (
   <ul
@@ -19,11 +21,53 @@ export const Legend = () => (
       </li>
     ))}
     <li className="flex items-center gap-1.5">
-      <ResultMark result="benched" marked />
+      <ResultMark result="attended" marked />
       <span>Marked by an officer</span>
     </li>
   </ul>
 );
+
+export const Unseen = ({
+  list,
+  onNoShow,
+}: {
+  list: ReturnType<typeof unseen>;
+  onNoShow: (night: AttendanceNight, pid: string) => void;
+}) => {
+  if (!list) return null;
+  const { night, players } = list;
+  return (
+    <section
+      aria-label="No pulls and no post out"
+      className="text-[13px] text-foreground"
+    >
+      <h3 className="m-0 mb-1 font-display text-sm font-bold text-foreground-lighter">
+        No pulls and no post out
+      </h3>
+      <p className="m-0 mb-1.5">
+        {dayLabel(night.startAt)}:{' '}
+        {players.length === 1 ? 'this one' : `these ${players.length}`} had no
+        pulls and didn&apos;t post out. On the bench is fine; mark anyone who
+        wasn&apos;t there.
+      </p>
+      <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1.5 p-0">
+        {players.map((p) => (
+          <li key={p.pid} className="flex items-center gap-2">
+            <span className="text-foreground-lighter">{p.name}</span>
+            <Button
+              variant="outline"
+              size="xs"
+              aria-label={`Mark ${p.name} as a no-show`}
+              onClick={() => onNoShow(night, p.pid)}
+            >
+              No-show
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
 
 const Notes = ({ nights }: { nights: AttendanceNight[] }) => {
   const wcl = wclNights(nights);
@@ -32,10 +76,11 @@ const Notes = ({ nights }: { nights: AttendanceNight[] }) => {
     <div className="flex flex-col gap-y-4 text-[13px] text-foreground">
       <p className="m-0" data-testid="rate-note">
         <b className="font-semibold text-foreground-lighter">Attendance rate</b>{' '}
-        = attended ÷ (attended + no-shows + no answer), over scheduled nights
-        that were not cancelled. Benched, excused, no logs and upcoming nights
-        are left out, and so are unscheduled nights. Columns show the date,
-        difficulty and pulls; newest first.
+        = there ÷ (there + out + no-shows). Everyone counts as there, playing or
+        on the bench, unless they posted out or an officer marked a no-show.
+        Attendance starts at a player&apos;s first sign-in to the app.
+        Cancelled, no logs, upcoming and unscheduled nights are left out.
+        Columns show the date, difficulty and pulls; newest first.
       </p>
 
       {wcl.length > 0 && (

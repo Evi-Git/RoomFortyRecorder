@@ -1,7 +1,7 @@
 // [RoomFortyRecorder] Calendar, Attendance tab: the table (wave 4). Players
 // are rows, nights are columns (newest first), each cell a coloured mark with
 // a letter (so colour is never the only signal). Officers can click a cell of
-// a past night to set or clear a Benched / Excused mark.
+// a past night to set or clear a There / Out / No-show mark.
 import React from 'react';
 import { Button } from '../../components/Button/Button';
 import {
@@ -17,6 +17,7 @@ import {
   AttendanceMark,
   AttendanceNight,
   AttendancePlayer,
+  AttendanceReport,
   AttendanceResult,
   CalendarConfig,
 } from '../model';
@@ -29,7 +30,7 @@ import {
   nightWords,
   RESULT_GLYPH,
   RowGroup,
-  rateText,
+  rateCell,
   Row,
 } from './logic';
 
@@ -112,6 +113,8 @@ type CellProps = {
   night: AttendanceNight;
   row: Row;
   player: AttendancePlayer | undefined;
+  /** Their pulls on a night before they joined the app. */
+  early: number | undefined;
   mayMark: boolean;
   onMark: (
     night: AttendanceNight,
@@ -120,9 +123,10 @@ type CellProps = {
   ) => void;
 };
 
-const Cell = ({ night, row, player, mayMark, onMark }: CellProps) => {
+const Cell = ({ night, row, player, early, mayMark, onMark }: CellProps) => {
   const [open, setOpen] = React.useState(false);
-  const title = cellTitle(night, row.name, player, dayLabel(night.startAt));
+  const day = dayLabel(night.startAt);
+  const title = cellTitle(night, row.name, player, day, early);
   const look = night.cancelled ? (
     <span
       aria-hidden="true"
@@ -136,13 +140,15 @@ const Cell = ({ night, row, player, mayMark, onMark }: CellProps) => {
       marked={player.marked}
       muted={night.nightId === null && player.result !== 'attended'}
     />
+  ) : early ? (
+    <ResultMark result="attended" muted />
   ) : (
     // An unscheduled night lists only who was in a pull: the rest stay blank.
     <span
       aria-hidden="true"
       className="inline-flex h-7 w-7 items-center justify-center text-foreground"
     >
-      {night.nightId === null ? '' : '–'}
+      {night.nightId === null && early === undefined ? '' : '–'}
     </span>
   );
   if (!mayMark) {
@@ -198,6 +204,44 @@ const Cell = ({ night, row, player, mayMark, onMark }: CellProps) => {
   );
 };
 
+const RateCell = ({
+  row,
+  start,
+  from,
+}: {
+  row: Row;
+  start: number | null | undefined;
+  from: number;
+}) => {
+  const cell = rateCell(row.summary, start, from);
+  return (
+    <td
+      className={cn(
+        stickyRate,
+        'whitespace-nowrap border-r border-t border-panel-line/50 px-2 py-0.5 align-middle',
+      )}
+      title={cell.title}
+    >
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            'tabular-nums',
+            start === null
+              ? 'text-[11px] text-foreground'
+              : 'font-semibold text-foreground-lighter',
+          )}
+        >
+          {cell.main}
+        </span>
+        <span className="text-[11px] leading-[14px] tabular-nums text-foreground">
+          {cell.line && <span className="block">{cell.line}</span>}
+          {cell.since && <span className="block">{cell.since}</span>}
+        </span>
+      </div>
+    </td>
+  );
+};
+
 type Props = {
   groups: RowGroup[];
   nights: AttendanceNight[];
@@ -206,6 +250,9 @@ type Props = {
   /** Officers may mark. */
   canMark: boolean;
   now: number;
+  /** The start of the shown range, and who started when. */
+  from: number;
+  starts: AttendanceReport['starts'];
   onMark: CellProps['onMark'];
 };
 
@@ -216,6 +263,8 @@ const AttendanceTable = ({
   marks,
   canMark,
   now,
+  from,
+  starts,
   onMark,
 }: Props) => {
   const columns = nights.length + 2;
@@ -240,7 +289,7 @@ const AttendanceTable = ({
               scope="col"
               className={cn(
                 stickyRate,
-                'w-[190px] min-w-[190px] border-b border-r border-panel-line px-2 py-1.5 align-bottom text-xs text-foreground',
+                'w-[216px] min-w-[216px] border-b border-r border-panel-line px-2 py-1.5 align-bottom text-xs text-foreground',
               )}
             >
               Attendance
@@ -278,27 +327,20 @@ const AttendanceTable = ({
                 >
                   {row.name}
                 </th>
-                <td
-                  className={cn(
-                    stickyRate,
-                    'border-r border-t border-panel-line/50 px-2 py-0.5 align-middle',
-                  )}
-                  title={`${row.summary.attended} attended, ${row.summary.noshow} no-shows, ${row.summary.pending} no answer, ${row.summary.benched} benched, ${row.summary.excused} excused, ${row.summary.late} late answers`}
-                >
-                  <span className="font-semibold tabular-nums text-foreground-lighter">
-                    {rateText(row.summary.rate)}
-                  </span>
-                  <span className="ml-2 text-[11px] text-foreground">
-                    {row.summary.noshow} no-show · {row.summary.late} late
-                  </span>
-                </td>
+                <RateCell row={row} start={starts?.[row.pid]} from={from} />
                 {nights.map((n) => (
                   <Cell
                     key={`${n.nightId ?? 'u'}-${n.startAt}`}
                     night={n}
                     row={row}
                     player={effective(n, row.pid, marks)}
-                    mayMark={canMark && !row.removed && markable(n, now)}
+                    early={n.early?.[row.pid]}
+                    mayMark={
+                      canMark &&
+                      !row.removed &&
+                      n.early?.[row.pid] === undefined &&
+                      markable(n, now)
+                    }
                     onMark={onMark}
                   />
                 ))}

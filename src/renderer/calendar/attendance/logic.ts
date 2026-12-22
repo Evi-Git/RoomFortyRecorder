@@ -2,14 +2,14 @@
 // Range math, the attendance rate, which rows come in which order, and the
 // words for a cell. No React here.
 //
-// What counts toward the attendance rate (documented on purpose):
-//   rate = attended / (attended + noshow + pending)
-// over scheduled nights that are not cancelled. Benched and excused nights
-// are left out (the player did what was asked or was excused), and so are
-// nights with no logs (`unknown`, nothing to judge) and nights still to
-// come (`upcoming`). An unscheduled night has nobody expected, so it is
-// shown but never counted. "Late" counts how many of the nights that
-// counted (or were excused or benched) the player answered Late for.
+// Everyone is there, playing or on the bench, unless they posted out or an
+// officer marked a no-show. What counts toward the attendance rate:
+//   rate = there / (there + out + noshow)
+// over scheduled nights that are not cancelled. Nights with no logs
+// (`unknown`) and nights still to come (`upcoming`) are left out, and so are
+// unscheduled nights (shown, never counted) and nights that began before the
+// player's first sign-in to the app (`night.early`). "Late" counts how many of
+// the counted nights the player answered Late for.
 import {
   addDays,
   AttendanceNight,
@@ -21,8 +21,9 @@ import {
   AttendanceMark,
   CalendarConfig,
   dateOk,
+  MARK_RESULT,
   RESULT_LABEL,
-  STATUS_LABEL,
+  ShownStatus,
 } from '../model';
 import {
   DIFFICULTY_NAME,
@@ -32,6 +33,7 @@ import {
   RosterData,
   playersInOrder,
 } from '../../roster/model';
+import { monthDay } from '../../clock';
 
 const DAY = 86400000;
 const HOUR = 3600000;
@@ -98,14 +100,12 @@ export const rangeFor = (
 // ---- Per player summary ------------------------------------------------------------
 
 export type Summary = {
-  attended: number;
+  there: number;
+  out: number;
   noshow: number;
-  pending: number;
-  benched: number;
-  excused: number;
-  /** Nights the player answered Late for. */
+  /** Counted nights the player answered Late for. */
   late: number;
-  /** attended / (attended + noshow + pending), or null when nothing counts. */
+  /** there / (there + out + noshow), or null when nothing counts. */
   rate: number | null;
 };
 
@@ -113,28 +113,36 @@ export type Summary = {
 export const nightCounts = (n: AttendanceNight): boolean =>
   n.nightId !== null && !n.cancelled;
 
+/** An older guild server's `pending` and `benched` read as There. */
+const normalise = (
+  player: AttendancePlayer | undefined,
+): AttendancePlayer | undefined =>
+  player?.result === 'pending' || player?.result === 'benched'
+    ? { ...player, result: 'attended' }
+    : player;
+
 /**
  * The player's result for a night, with an officer's mark (live config) on
  * top. As docs/Calendar.md says: a cancelled night lists no players and a
- * night that hasn't started is `upcoming`, so a mark applies to neither.
+ * night that hasn't started is `upcoming`, so a mark applies to neither. Nor
+ * does it apply to a night before the player joined the app.
  */
 export const effective = (
   night: AttendanceNight,
   pid: string,
   marks: CalendarConfig['marks'] | undefined,
 ): AttendancePlayer | undefined => {
-  const player = night.players[pid];
+  if (night.early?.[pid] !== undefined) return undefined;
+  const player = normalise(night.players[pid]);
   if (night.cancelled || player?.result === 'upcoming') return player;
   const mark = night.nightId && marks ? marks[night.nightId]?.[pid] : undefined;
-  if (mark === 'benched' || mark === 'excused') {
-    return {
-      result: mark,
-      pulls: player?.pulls ?? 0,
-      status: player?.status ?? 'pending',
-      marked: true,
-    };
-  }
-  return player;
+  if (!mark) return player;
+  return {
+    result: MARK_RESULT[mark],
+    pulls: player?.pulls ?? 0,
+    status: player?.status ?? 'pending',
+    marked: true,
+  };
 };
 
 export const summarize = (
@@ -142,34 +150,61 @@ export const summarize = (
   nights: AttendanceNight[],
   marks?: CalendarConfig['marks'],
 ): Summary => {
-  const s: Summary = {
-    attended: 0,
-    noshow: 0,
-    pending: 0,
-    benched: 0,
-    excused: 0,
-    late: 0,
-    rate: null,
-  };
+  const s: Summary = { there: 0, out: 0, noshow: 0, late: 0, rate: null };
   nights.filter(nightCounts).forEach((n) => {
     const p = effective(n, pid, marks);
     if (!p) return;
-    if (p.result === 'attended') s.attended += 1;
+    if (p.result === 'attended') s.there += 1;
+    else if (p.result === 'excused') s.out += 1;
     else if (p.result === 'noshow') s.noshow += 1;
-    else if (p.result === 'pending') s.pending += 1;
-    else if (p.result === 'benched') s.benched += 1;
-    else if (p.result === 'excused') s.excused += 1;
     else return;
     if (p.status === 'late') s.late += 1;
   });
-  const total = s.attended + s.noshow + s.pending;
-  s.rate = total > 0 ? s.attended / total : null;
+  const total = s.there + s.out + s.noshow;
+  s.rate = total > 0 ? s.there / total : null;
   return s;
 };
 
 /** "83%" or "–". */
 export const rateText = (rate: number | null): string =>
   rate === null ? '–' : `${Math.round(rate * 100)}%`;
+
+/**
+ * The words of a player's Attendance cell. `start` is their first sign-in
+ * (null: never signed in; undefined: every night counts) and `from` the start
+ * of the shown range.
+ */
+export const rateCell = (
+  s: Summary,
+  start: number | null | undefined,
+  from: number,
+): {
+  main: string;
+  line: string | null;
+  since: string | null;
+  title: string;
+} => {
+  if (start === null)
+    return {
+      main: 'Not in the app yet',
+      line: null,
+      since: null,
+      title: 'Attendance starts at their first sign-in to the app.',
+    };
+  const total = s.there + s.out + s.noshow;
+  const noShows = `${s.noshow} ${s.noshow === 1 ? 'no-show' : 'no-shows'}`;
+  const since =
+    start !== undefined && start > from ? `since ${monthDay(start)}` : null;
+  const counted = total
+    ? `${total} counted ${total === 1 ? 'night' : 'nights'}: ${s.there} there, ${s.out} out, ${noShows}. ${s.late} late.`
+    : 'No counted nights in this range.';
+  return {
+    main: rateText(s.rate),
+    line: total ? `out ${s.out} of ${total} · ${noShows}` : null,
+    since,
+    title: since ? `${counted} Counted ${since}.` : counted,
+  };
+};
 
 // ---- Rows ----------------------------------------------------------------------------
 
@@ -258,20 +293,19 @@ export const newestFirst = (nights: AttendanceNight[]): AttendanceNight[] =>
 /** The result's short word in a cell, for people who can't tell the colours apart. */
 export const RESULT_GLYPH: Record<AttendanceResult, string> = {
   attended: '✓',
-  benched: 'B',
-  excused: 'E',
+  benched: '✓',
+  excused: 'O',
   noshow: '✕',
-  pending: '?',
+  pending: '✓',
   unknown: '–',
   upcoming: '·',
 };
 
+/** The results a cell can show, in legend order. */
 export const RESULT_ORDER: AttendanceResult[] = [
   'attended',
-  'benched',
   'excused',
   'noshow',
-  'pending',
   'unknown',
   'upcoming',
 ];
@@ -295,25 +329,36 @@ export const nightWords = (n: AttendanceNight, day: string): string =>
     .filter(Boolean)
     .join(' · ');
 
+/** What the tooltip says about their post; other answers go unmentioned. */
+const POSTED: Partial<Record<ShownStatus, string>> = {
+  absent: 'posted out',
+  late: "said they'd be late",
+};
+
 /**
- * What a cell says on hover: the night, the result, the answer, the pulls
- * (their pulls out of the night's) and whether an officer decided it.
+ * What a cell says on hover: the night, the result, whether they posted out or
+ * said late, the pulls (theirs out of the night's) and whether an officer
+ * decided it. `early` is their pulls on a night before they joined the app.
  */
 export const cellTitle = (
   night: AttendanceNight,
   name: string,
   player: AttendancePlayer | undefined,
   day: string,
+  early?: number,
 ): string => {
   const head = `${name} · ${nightWords(night, day)}`;
   if (night.cancelled) return `${head}\nThe night was cancelled.`;
+  if (early !== undefined) {
+    const pulls = early ? ` · ${early}/${night.pulls} pulls` : '';
+    return `${head}\nBefore they joined the app${pulls}`;
+  }
   if (!player)
     return `${head}\n${night.nightId === null ? 'Not in a pull.' : 'Not on the roster that night.'}`;
-  const parts = [
-    RESULT_LABEL[player.result],
-    `answered ${STATUS_LABEL[player.status]}`,
-  ];
-  if (player.result !== 'upcoming')
+  const parts = [RESULT_LABEL[player.result]];
+  const posted = POSTED[player.status];
+  if (posted) parts.push(posted);
+  if (player.result !== 'upcoming' && night.pulls > 0)
     parts.push(`${player.pulls}/${night.pulls} pulls`);
   if (player.marked) parts.push('marked by an officer');
   return `${head}\n${parts.join(' · ')}`;
@@ -324,10 +369,40 @@ export const markable = (n: AttendanceNight, now: number): boolean =>
   n.nightId !== null && !n.cancelled && n.startAt <= now;
 
 export const MARK_CHOICES: { mark: AttendanceMark | null; label: string }[] = [
-  { mark: 'benched', label: 'Benched' },
-  { mark: 'excused', label: 'Excused' },
+  { mark: 'benched', label: 'There' },
+  { mark: 'excused', label: 'Out' },
+  { mark: 'noshow', label: 'No-show' },
   { mark: null, label: 'Clear the mark' },
 ];
+
+/**
+ * Who to check after a raid: on the latest scheduled night with pulls whose
+ * results are in, the roster players who read There without a single pull or
+ * an officer's mark. Null when there is nobody.
+ */
+export const unseen = (
+  nights: AttendanceNight[],
+  team: Pick<RosterData, 'players'>,
+  marks?: CalendarConfig['marks'],
+): {
+  night: AttendanceNight;
+  players: { pid: string; name: string }[];
+} | null => {
+  const night = newestFirst(nights).find(
+    (n) =>
+      nightCounts(n) &&
+      n.pulls > 0 &&
+      !Object.values(n.players).some((p) => p.result === 'upcoming'),
+  );
+  if (!night) return null;
+  const players = playersInOrder(team as RosterData)
+    .filter(([pid]) => {
+      const p = effective(night, pid, marks);
+      return p?.result === 'attended' && p.pulls === 0 && !p.marked;
+    })
+    .map(([pid, p]) => ({ pid, name: p.name }));
+  return players.length ? { night, players } : null;
+};
 
 /** Nights that have Warcraft Logs imports mixed in. */
 export const wclNights = (nights: AttendanceNight[]): AttendanceNight[] =>
