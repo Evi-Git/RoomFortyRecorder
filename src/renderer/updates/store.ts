@@ -31,7 +31,22 @@ let pushed = false;
 let detach: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
+/**
+ * A status from after the announcement that means the downloaded update is no
+ * longer waiting: a failed install reports `error`, and a new check or
+ * download starts over. (`idle` says nothing either way.)
+ */
+const NOT_READY: UpdateStatus['state'][] = [
+  'error',
+  'checking',
+  'downloading',
+  'upToDate',
+];
+
 const set = (patch: Partial<Pick<AppUpdate, 'version' | 'status'>>) => {
+  if (patch.status && NOT_READY.includes(patch.status.state)) {
+    announced = false;
+  }
   const next = { ...snapshot, ...patch };
   next.ready = announced || next.status.state === 'ready';
   snapshot = next;

@@ -89,6 +89,34 @@ describe('app update store', () => {
     expect(result.current.ready).toBe(true);
   });
 
+  test.each(['error', 'checking', 'downloading', 'upToDate'])(
+    'a %s status after the announcement means it is not ready any more',
+    async (state) => {
+      const { result } = renderHook(() => useAppUpdate());
+      await act(async () => {});
+      act(() => {
+        push('updateStatus', { state: 'ready', version: '1.9.197' });
+        push('updateAvailable');
+      });
+      expect(result.current.ready).toBe(true);
+      act(() => push('updateStatus', { state, message: 'x', percent: 0 }));
+      expect(result.current.ready).toBe(false);
+    },
+  );
+
+  test('after a failed install, Check for updates works again', async () => {
+    const { result } = renderHook(() => useAppUpdate());
+    await act(async () => {});
+    act(() => push('updateAvailable'));
+    // `idle` alone doesn't undo it.
+    act(() => push('updateStatus', { state: 'idle' }));
+    expect(result.current.ready).toBe(true);
+
+    act(() => push('updateStatus', { state: 'error', message: 'Failed.' }));
+    await act(() => checkForAppUpdate());
+    expect(invoke).toHaveBeenLastCalledWith('checkForUpdates', []);
+  });
+
   test('check for updates shows checking, then the answer', async () => {
     const { result } = renderHook(() => useAppUpdate());
     await act(async () => {});

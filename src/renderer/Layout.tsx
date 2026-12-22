@@ -46,7 +46,6 @@ interface IProps {
   revision?: number;
   /** [RoomFortyRecorder] For Home's "needs your attention" chips. */
   recorderError?: string;
-  updateAvailable?: boolean;
 }
 
 /**
@@ -71,7 +70,6 @@ const Layout = (props: IProps) => {
     active = true,
     revision = 0,
     recorderError = '',
-    updateAvailable = false,
   } = props;
   const { page, category } = appState;
   // Settings, Scene, Instant replay and Watch live hold one-of-a-kind things
@@ -176,7 +174,6 @@ const Layout = (props: IProps) => {
           appState={appState}
           combatLoggingStatus={combatLoggingStatus}
           videoState={videoState}
-          updateAvailable={updateAvailable}
         />
       )}
       {page === Pages.None && renderCategoryPage()}

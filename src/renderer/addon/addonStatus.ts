@@ -1,7 +1,8 @@
 /**
  * [RoomFortyRecorder] Wave 6: pure display formatter for `AddonSyncStatus`.
  * Maps main-process sync states to Atmospheric Glass StatusPill tones, calm
- * labels, and tooltips for Settings, Sidebar, and Plan Editor.
+ * labels, and tooltips for Settings and Plan Editor, and which addon states the
+ * sidebar strip and Home call a problem.
  */
 import type { AddonSyncStatus } from 'main/addon/types';
 import { timeOfDay } from '../clock';
@@ -15,8 +16,6 @@ export type AddonSyncDisplay = {
   detail: string;
   planPillLabel: string;
   planPillTone: StatusPillTone;
-  /** Whether the sidebar status card should surface a clickable line. */
-  showInSidebar: boolean;
 };
 
 export const wowPathSourceLabel = (
@@ -62,7 +61,6 @@ export const describeAddonSync = (
       detail: 'Checking WoW addon sync status.',
       planPillLabel: 'Checking addon…',
       planPillTone: 'neutral',
-      showInSidebar: false,
     };
   }
 
@@ -86,14 +84,14 @@ export const describeAddonSync = (
       const actionHint = opts.canPush
         ? 'In WoW, /reload or Ready Check pushes updates.'
         : 'In WoW, /reload picks up updates.';
-      const sidebarShortLabel = summary.needsRepair
+      const installLabel = summary.needsRepair
         ? 'Repair addon'
         : summary.needsUpdate && status.bundledVersion
           ? `Update addon v${status.bundledVersion}`
           : ver
             ? `Addon ${ver}`
             : 'Addon synced';
-      const sidebarTone: StatusPillTone = summary.needsRepair
+      const installTone: StatusPillTone = summary.needsRepair
         ? 'warning'
         : summary.needsUpdate
           ? 'info'
@@ -101,26 +99,24 @@ export const describeAddonSync = (
 
       if (!inBundle) {
         return {
-          tone: sidebarTone,
+          tone: installTone,
           label: 'Synced',
-          shortLabel: sidebarShortLabel,
+          shortLabel: installLabel,
           detail: `${parts.join(' · ')}. This week is outside the synced addon bundle (only this week and next week sync to Data.lua).`,
           planPillLabel: 'Not in addon bundle',
           planPillTone: 'neutral',
-          showInSidebar: status.installedVersion !== null,
         };
       }
 
       return {
-        tone: sidebarTone,
+        tone: installTone,
         label: 'Synced',
-        shortLabel: sidebarShortLabel,
+        shortLabel: installLabel,
         detail: `${parts.join(' · ')}. ${actionHint}`,
         planPillLabel: opts.canPush
           ? 'Synced · Ready Check to push'
           : 'Synced · /reload in WoW',
         planPillTone: 'success',
-        showInSidebar: status.installedVersion !== null,
       };
     }
 
@@ -132,8 +128,6 @@ export const describeAddonSync = (
         detail: 'Updating RoomForty_Data/Data.lua from the guild server.',
         planPillLabel: 'Syncing addon…',
         planPillTone: 'info',
-        showInSidebar:
-          status.installedVersion !== null || status.bundledVersion !== null,
       };
 
     case 'standby':
@@ -145,7 +139,6 @@ export const describeAddonSync = (
           'Addon sync bridge is ready and will activate automatically once the RoomForty WoW addon is bundled.',
         planPillLabel: 'Addon not installed',
         planPillTone: 'neutral',
-        showInSidebar: false,
       };
 
     case 'noWowPath':
@@ -157,9 +150,6 @@ export const describeAddonSync = (
           'Set your Retail combat logs path or pick your World of Warcraft _retail_ folder in Settings → Game.',
         planPillLabel: 'Set WoW folder',
         planPillTone: 'warning',
-        showInSidebar:
-          status.autoSync &&
-          (status.installedVersion !== null || status.bundledVersion !== null),
       };
 
     case 'serverUnsupported': {
@@ -187,7 +177,6 @@ export const describeAddonSync = (
           : 'The guild server does not have addon sync enabled yet. You can still install or update the bundled Room Forty addons locally.',
         planPillLabel: 'Copy NSRT (server update needed)',
         planPillTone: 'neutral',
-        showInSidebar: needsAddonAction && Boolean(status.wowRetailPath),
       };
     }
 
@@ -212,8 +201,6 @@ export const describeAddonSync = (
             : 'Turn on Auto-sync in Settings → Game to keep RoomForty_Data up to date automatically.',
         planPillLabel: 'Addon sync off',
         planPillTone: 'neutral',
-        showInSidebar:
-          (updateWaiting || repairWaiting) && Boolean(status.wowRetailPath),
       };
     }
 
@@ -238,8 +225,6 @@ export const describeAddonSync = (
             : 'Sign in with Discord to sync raid plans and data to WoW.',
         planPillLabel: 'Sign in to sync',
         planPillTone: 'neutral',
-        showInSidebar:
-          (updateWaiting || repairWaiting) && Boolean(status.wowRetailPath),
       };
     }
 
@@ -252,8 +237,6 @@ export const describeAddonSync = (
         detail: msg,
         planPillLabel: 'Addon sync failed',
         planPillTone: 'error',
-        showInSidebar:
-          status.installedVersion !== null || status.bundledVersion !== null,
       };
     }
 
@@ -265,7 +248,6 @@ export const describeAddonSync = (
         detail: '',
         planPillLabel: 'Addon idle',
         planPillTone: 'neutral',
-        showInSidebar: false,
       };
   }
 };
@@ -373,4 +355,51 @@ export const getAddonInstallSummary = (
     actionRequired: needsInstall || needsUpdate || needsRepair,
     primaryLabel,
   };
+};
+
+export type AddonProblem = {
+  tone: 'bad' | 'warn';
+  text: string;
+  /** The longer line. */
+  title: string;
+  /** Where it is fixed: the Updates page, or Settings (the WoW folder). */
+  fix: 'updates' | 'wowFolder';
+};
+
+/**
+ * What the sidebar strip and Home say is wrong with the addon: the sync
+ * failed, installed files were changed on disk, or auto-sync can't find WoW.
+ * An update that is only waiting is no problem (the update arrow says so).
+ */
+export const addonProblem = (
+  status: AddonSyncStatus | null,
+): AddonProblem | null => {
+  if (!status) return null;
+  const hasAddon =
+    status.installedVersion !== null || status.bundledVersion !== null;
+  if (status.state === 'error' && hasAddon) {
+    return {
+      tone: 'bad',
+      text: 'Addon sync error',
+      title: friendlyError(status.error || 'Sync failed'),
+      fix: 'updates',
+    };
+  }
+  if (getAddonInstallSummary(status).needsRepair && status.wowRetailPath) {
+    return {
+      tone: 'warn',
+      text: 'Repair addon',
+      title: 'Some Room Forty addon files were changed on disk.',
+      fix: 'updates',
+    };
+  }
+  if (status.state === 'noWowPath' && status.autoSync && hasAddon) {
+    return {
+      tone: 'warn',
+      text: 'Set WoW folder',
+      title: describeAddonSync(status).detail,
+      fix: 'wowFolder',
+    };
+  }
+  return null;
 };

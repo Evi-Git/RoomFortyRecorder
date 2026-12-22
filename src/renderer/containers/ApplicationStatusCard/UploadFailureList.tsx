@@ -1,10 +1,9 @@
 import { Button } from 'renderer/components/Button/Button';
-import Separator from 'renderer/components/Separator/Separator';
 import { timeOfDay } from 'renderer/clock';
 import type { UploadFailure } from 'main/uploadFailures';
 
 /**
- * [RoomFortyRecorder] Video uploads that gave up, in the Cloud status card:
+ * [RoomFortyRecorder] Video uploads that gave up, in the status strip's details:
  * what failed, why in plain English, and Try again / Dismiss.
  */
 type Props = {
@@ -24,13 +23,12 @@ const UploadFailureList = ({
 
   return (
     <div className="flex flex-col gap-y-2" data-state="failed">
-      <Separator className="my-1" />
       <div className="flex items-center justify-between gap-x-2">
-        <h3 className="text-xs font-semibold text-error-text">
+        <h2 className="text-sm font-semibold text-error-text">
           {failures.length === 1
             ? '1 upload failed'
             : `${failures.length} uploads failed`}
-        </h3>
+        </h2>
         {failures.length > 1 && (
           <button
             type="button"

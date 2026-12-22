@@ -915,7 +915,7 @@ export default class CloudClient implements StorageClient {
 
     console.info('[CloudClient] Signed in with Discord as', session.userName);
     // The session is saved and the browser already says "Signed in": a
-    // hiccup loading the guild now shows on the status card, not as a
+    // hiccup loading the guild now shows on the status strip, not as a
     // failed sign-in.
     try {
       await this.configure();

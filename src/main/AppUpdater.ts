@@ -14,8 +14,8 @@ const customConsoleLogger = {
 };
 
 /**
- * [RoomFortyRecorder] What the updater is doing, shown under the version
- * text in the sidebar so a manual "Check for updates" gets an answer.
+ * [RoomFortyRecorder] What the updater is doing, shown on the Updates
+ * page so a manual "Check for updates" gets an answer.
  */
 export type UpdateStatus =
   | { state: 'idle' }

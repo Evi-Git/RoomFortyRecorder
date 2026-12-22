@@ -1,47 +1,48 @@
 import { dateTime } from 'renderer/clock';
 import { Phrase } from 'localisation/phrases';
 import { getLocalePhrase } from 'localisation/translations';
-import { ShieldAlert } from 'lucide-react';
-import { AppState, ErrorReport } from 'main/types';
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from 'renderer/components/HoverCard/HoverCard';
+import type { AppState, ErrorReport } from 'main/types';
+import { Button } from 'renderer/components/Button/Button';
 
+/**
+ * [RoomFortyRecorder] The crash reports in the status strip's details, with
+ * Dismiss (until the app restarts; a new one shows again).
+ */
 const ErrorReporter = ({
   errorReports,
-  appState,
+  language,
+  onDismiss,
 }: {
   errorReports: ErrorReport[];
-  appState: AppState;
-}) => {
-  if (!errorReports?.length) return null;
-  return (
-    <HoverCard>
-      <HoverCardTrigger>
-        <ShieldAlert size={20} className="text-destructive" />
-      </HoverCardTrigger>
-      <HoverCardContent side="right" align="end" sideOffset={24}>
-        <div className="flex flex-col gap-y-2">
-          <p className="text-xs text-foreground">
-            {getLocalePhrase(appState.language, Phrase.CrashHappenedText)}
-          </p>
-          <ul className="text-xs text-foreground list-disc pl-4">
-            {errorReports.map((report: ErrorReport) => {
-              const dateString = dateTime(report.date);
-              return (
-                <li key={report.date.toISOString()}>
-                  <span className="font-bold">{dateString}:</span>{' '}
-                  <code>{report.reason}</code>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      </HoverCardContent>
-    </HoverCard>
-  );
-};
+  language: AppState['language'];
+  onDismiss: () => void;
+}) => (
+  <div className="flex flex-col gap-y-2">
+    <h2 className="text-sm font-semibold">
+      {errorReports.length === 1
+        ? 'Crash report'
+        : `${errorReports.length} crash reports`}
+    </h2>
+    <p className="text-xs text-foreground">
+      {getLocalePhrase(language, Phrase.CrashHappenedText)}
+    </p>
+    <ul className="text-xs text-foreground list-disc pl-4 max-h-[160px] overflow-y-auto">
+      {errorReports.map((report) => (
+        <li key={report.date.toISOString()} className="break-words">
+          <span className="font-bold">{dateTime(report.date)}:</span>{' '}
+          <code>{report.reason}</code>
+        </li>
+      ))}
+    </ul>
+    <Button
+      size="sm"
+      variant="outline"
+      className="w-fit h-7 px-3"
+      onClick={onDismiss}
+    >
+      Dismiss
+    </Button>
+  </div>
+);
 
 export default ErrorReporter;

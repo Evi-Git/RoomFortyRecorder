@@ -6,6 +6,7 @@
  */
 import React from 'react';
 import {
+  ArrowBigUpDash,
   Download,
   FolderOpen,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { ConfigurationSchema } from 'config/configSchema';
+import { Pages } from 'main/types';
 import { Button } from './components/Button/Button';
 import { Input } from './components/Input/Input';
 import {
@@ -28,6 +30,8 @@ import { StatusPill } from './components/StatusPill/StatusPill';
 import Switch from './components/Switch/Switch';
 import { toast } from './components/Toast/useToast';
 import { timeOfDay } from './clock';
+import { useGoTo } from './nav/goTo';
+import { installAddonsAndReport } from './updates/addonActions';
 import { friendlyError } from './friendlyError';
 import { pathSelect } from './rendererutils';
 import {
@@ -54,12 +58,11 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
     setAutoSync,
     setWowRetailPath,
     openAddonsDir,
-    checkAddonUpdate,
   } = useAddonSync();
+  const goTo = useGoTo();
   const [busyOp, setBusyOp] = React.useState<
     null | 'sync' | 'install' | 'uninstall' | 'probe'
   >(null);
-  const addonUpdate = status?.addonUpdate ?? null;
   const [confirmUninstall, setConfirmUninstall] = React.useState(false);
 
   const info = describeAddonSync(status);
@@ -106,51 +109,8 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
   const handleInstallOrRepair = async (repair: boolean) => {
     setConfirmUninstall(false);
     setBusyOp('install');
-    const startedAt = Date.now();
     try {
-      const res = await installAddons(repair);
-      if (!res.ok) {
-        toast({
-          title: repair ? 'Addon repair failed' : 'Addon install failed',
-          description: friendlyError(res.error),
-          variant: 'destructive',
-        });
-      } else {
-        setConfig((prev) => ({ ...prev, addonAutoSync: res.data.autoSync }));
-        const ver = res.data.installedVersion
-          ? ` v${res.data.installedVersion}`
-          : '';
-        // A version change already got the app-wide toast with the right
-        // /reload-or-restart advice (`AddonUpdateNotice`); only add what it
-        // doesn't say (`#289 N4`).
-        const notice = res.data.addonNotice;
-        if (notice && notice.at >= startedAt) {
-          const extra =
-            res.data.state === 'signedOut'
-              ? 'Sign in with Discord to sync raid plans.'
-              : !res.data.autoSync && !res.data.bundleHash
-                ? 'Turn Auto-sync on to load raid plans.'
-                : null;
-          if (extra) {
-            toast({ title: 'Raid plans not loaded yet', description: extra });
-          }
-          return;
-        }
-        const description =
-          res.data.state === 'synced'
-            ? 'Raid data synced. Run /reload in WoW if the game is already open.'
-            : res.data.state === 'signedOut'
-              ? 'Sign in with Discord to sync raid plans, then run /reload in WoW.'
-              : !res.data.autoSync && !res.data.bundleHash
-                ? 'Turn Auto-sync on to load raid plans, then run /reload in WoW.'
-                : 'Run /reload in WoW if the game is already open.';
-        toast({
-          title: repair
-            ? `Repaired Room Forty addons${ver}`
-            : `Installed Room Forty addons${ver}`,
-          description,
-        });
-      }
+      await installAddonsAndReport(repair, installAddons, setConfig);
     } finally {
       setBusyOp(null);
     }
@@ -214,37 +174,6 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
       }
     } finally {
       setBusyOp(null);
-    }
-  };
-
-  const handleCheckAddonUpdate = async () => {
-    const before = status?.bundledVersion ?? null;
-    const res = await checkAddonUpdate();
-    if (!res.ok) {
-      toast({
-        title: "Couldn't check for addon updates",
-        description: friendlyError(res.error),
-        variant: 'destructive',
-      });
-      return;
-    }
-    const next = res.data.addonUpdate;
-    if (next.error || next.needsToolkit) return; // shown in the row
-    if (res.data.bundledVersion !== before && !res.data.addonUpToDate) {
-      // Downloaded but not installed (auto-sync off or addons removed); an
-      // installed update gets the app-wide toast instead (`#289 N8`).
-      toast({
-        title: `Downloaded Room Forty addon v${res.data.bundledVersion}`,
-        description: `Click ${getAddonInstallSummary(res.data).primaryLabel} to install it.`,
-      });
-      return;
-    }
-    if (res.data.bundledVersion === before) {
-      toast({
-        title: before
-          ? `Room Forty addon v${before} is the newest`
-          : 'No addon update found',
-      });
     }
   };
 
@@ -523,62 +452,21 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
         </div>
       </SettingRow>
 
-      {addonUpdate && (
-        <SettingRow
-          label="Addon updates"
-          labelId={sid('addon-updates')}
-          help="New addon versions come straight from GitHub, without a Toolkit update. The Toolkit checks at startup and every 30 minutes, installs them, and tells you to /reload."
+      <SettingRow
+        label="Addon updates"
+        labelId={sid('addon-updates')}
+        help="The addon's version and Check now are on the Updates page."
+      >
+        <Button
+          variant="outline"
+          size="xs"
+          className={settingsButtonClass}
+          onClick={() => goTo({ page: Pages.Updates })}
         >
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-foreground num">
-            <span>
-              Addon:{' '}
-              <strong className="font-medium text-foreground-lighter">
-                {status?.bundledVersion ? `v${status.bundledVersion}` : '—'}
-              </strong>{' '}
-              {addonUpdate.source === 'download'
-                ? '(downloaded update)'
-                : '(built into the app)'}
-            </span>
-            {addonUpdate.checking ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Spinner size={14} />
-                Checking…
-              </span>
-            ) : (
-              addonUpdate.lastCheckedAt && (
-                <span>
-                  Checked:{' '}
-                  <strong className="font-medium text-foreground-lighter">
-                    {timeOfDay(addonUpdate.lastCheckedAt)}
-                  </strong>
-                </span>
-              )
-            )}
-            <Button
-              variant="outline"
-              size="xs"
-              className={settingsButtonClass}
-              disabled={addonUpdate.checking}
-              onClick={handleCheckAddonUpdate}
-            >
-              <RefreshCw size={13} className="mr-1.5" aria-hidden="true" />
-              Check now
-            </Button>
-          </div>
-          {addonUpdate.needsToolkit && (
-            <p className="mt-1 text-xs text-foreground">
-              Addon v{addonUpdate.needsToolkit.version} needs Toolkit{' '}
-              {addonUpdate.needsToolkit.minToolkit} or newer. Update the Toolkit
-              to get it.
-            </p>
-          )}
-          {addonUpdate.error && (
-            <p role="alert" className="mt-1 text-xs text-error-text">
-              {friendlyError(addonUpdate.error)}
-            </p>
-          )}
-        </SettingRow>
-      )}
+          <ArrowBigUpDash size={13} className="mr-1.5" aria-hidden="true" />
+          Open Updates
+        </Button>
+      </SettingRow>
 
       {status && (
         <SettingRow

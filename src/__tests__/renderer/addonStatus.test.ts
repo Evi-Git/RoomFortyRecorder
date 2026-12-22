@@ -1,5 +1,6 @@
 import type { AddonSyncStatus } from '../../main/addon/types';
 import {
+  addonProblem,
   describeAddonSync,
   describeManagedAddon,
   getAddonInstallSummary,
@@ -44,8 +45,6 @@ const baseStatus = (
 
 describe('addonStatus display formatter', () => {
   test('formats null and every AddonSyncState cleanly', () => {
-    expect(describeAddonSync(null).showInSidebar).toBe(false);
-
     const syncedOfficer = describeAddonSync(baseStatus(), {
       planId: '3001-16-2026-12-15',
       canPush: true,
@@ -54,7 +53,6 @@ describe('addonStatus display formatter', () => {
     expect(syncedOfficer.label).toBe('Synced');
     expect(syncedOfficer.shortLabel).toBe('Addon v1.0.0');
     expect(syncedOfficer.planPillLabel).toBe('Synced · Ready Check to push');
-    expect(syncedOfficer.showInSidebar).toBe(true);
     expect(syncedOfficer.detail).toContain('3 active plans');
 
     // Raiders see /reload wording rather than officer Ready Check push wording (C4).
@@ -81,11 +79,9 @@ describe('addonStatus display formatter', () => {
       }),
     );
     expect(standby.tone).toBe('neutral');
-    expect(standby.showInSidebar).toBe(false);
 
     const syncing = describeAddonSync(baseStatus({ state: 'syncing' }));
     expect(syncing.tone).toBe('info');
-    expect(syncing.showInSidebar).toBe(true);
 
     const noPath = describeAddonSync(
       baseStatus({
@@ -96,29 +92,11 @@ describe('addonStatus display formatter', () => {
     );
     expect(noPath.tone).toBe('warning');
     expect(noPath.planPillLabel).toBe('Set WoW folder');
-    expect(noPath.showInSidebar).toBe(true);
-
-    const noPathUnbundled = describeAddonSync(
-      baseStatus({
-        state: 'noWowPath',
-        wowRetailPath: null,
-        wowPathSource: 'none',
-        installedVersion: null,
-        bundledVersion: null,
-      }),
-    );
-    expect(noPathUnbundled.showInSidebar).toBe(false);
-
-    const noPathDisabled = describeAddonSync(
-      baseStatus({ state: 'noWowPath', autoSync: false }),
-    );
-    expect(noPathDisabled.showInSidebar).toBe(false);
 
     const unsupported = describeAddonSync(
       baseStatus({ state: 'serverUnsupported' }),
     );
     expect(unsupported.tone).toBe('neutral');
-    expect(unsupported.showInSidebar).toBe(false);
 
     const unsupportedNeedsUpdate = describeAddonSync(
       baseStatus({
@@ -128,17 +106,12 @@ describe('addonStatus display formatter', () => {
         addonUpToDate: false,
       }),
     );
-    expect(unsupportedNeedsUpdate.showInSidebar).toBe(true);
     expect(unsupportedNeedsUpdate.shortLabel).toBe('Update addon v0.2.0');
 
     const disabled = describeAddonSync(
       baseStatus({ state: 'disabled', autoSync: false }),
     );
     expect(disabled.tone).toBe('neutral');
-    expect(disabled.showInSidebar).toBe(false);
-
-    const signedOut = describeAddonSync(baseStatus({ state: 'signedOut' }));
-    expect(signedOut.showInSidebar).toBe(false);
 
     const signedOutUpdate = describeAddonSync(
       baseStatus({
@@ -148,14 +121,12 @@ describe('addonStatus display formatter', () => {
         addonUpToDate: false,
       }),
     );
-    expect(signedOutUpdate.showInSidebar).toBe(true);
     expect(signedOutUpdate.shortLabel).toBe('Update addon v0.2.0');
 
     const errored = describeAddonSync(
       baseStatus({ state: 'error', error: 'EACCES: permission denied' }),
     );
     expect(errored.tone).toBe('error');
-    expect(errored.showInSidebar).toBe(true);
     expect(errored.detail).toBeTruthy();
   });
 
@@ -321,7 +292,6 @@ describe('addonStatus display formatter', () => {
     );
     expect(disabledModified.tone).toBe('warning');
     expect(disabledModified.shortLabel).toBe('Repair addon');
-    expect(disabledModified.showInSidebar).toBe(true);
 
     const signedOutModified = describeAddonSync(
       baseStatus({
@@ -334,7 +304,6 @@ describe('addonStatus display formatter', () => {
     );
     expect(signedOutModified.tone).toBe('warning');
     expect(signedOutModified.shortLabel).toBe('Repair addon');
-    expect(signedOutModified.showInSidebar).toBe(true);
 
     const syncedModified = describeAddonSync(
       baseStatus({
@@ -375,5 +344,81 @@ describe('addonStatus display formatter', () => {
     );
     expect(summary.anyInstalled).toBe(false);
     expect(summary.needsRepair).toBe(false);
+  });
+});
+
+describe('addonProblem (sidebar strip and Home)', () => {
+  const drifted: AddonSyncStatus['addons'] = [
+    {
+      id: 'RoomForty',
+      title: 'Room Forty',
+      description: '',
+      kind: 'bundled',
+      state: 'modified',
+      bundledVersion: '1.0.0',
+      installedVersion: '1.0.0',
+      fileCount: 10,
+      driftedFiles: 1,
+    },
+  ];
+  const noPath = { state: 'noWowPath' as const, wowRetailPath: null };
+
+  it('is quiet when all is well, or an update is only waiting', () => {
+    expect(addonProblem(null)).toBeNull();
+    expect(addonProblem(baseStatus())).toBeNull();
+    expect(
+      addonProblem(
+        baseStatus({
+          state: 'disabled',
+          autoSync: false,
+          installedVersion: '1.0.0',
+          bundledVersion: '1.1.0',
+          addonUpToDate: false,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('reports a failed sync, sent to Updates', () => {
+    const errored = baseStatus({ state: 'error', error: 'EACCES: denied' });
+    expect(addonProblem(errored)).toMatchObject({
+      tone: 'bad',
+      text: 'Addon sync error',
+      fix: 'updates',
+    });
+    expect(
+      addonProblem({
+        ...errored,
+        installedVersion: null,
+        bundledVersion: null,
+      }),
+    ).toBeNull();
+  });
+
+  it('reports files changed on disk, whatever the sync state', () => {
+    (['synced', 'disabled', 'signedOut', 'serverUnsupported'] as const).forEach(
+      (state) =>
+        expect(
+          addonProblem(baseStatus({ state, addons: drifted })),
+        ).toMatchObject({ text: 'Repair addon', fix: 'updates' }),
+    );
+  });
+
+  it('reports a missing WoW folder only while auto-sync is on', () => {
+    expect(addonProblem(baseStatus(noPath))).toMatchObject({
+      tone: 'warn',
+      text: 'Set WoW folder',
+      fix: 'wowFolder',
+    });
+    expect(addonProblem(baseStatus({ ...noPath, autoSync: false }))).toBeNull();
+    expect(
+      addonProblem(
+        baseStatus({
+          ...noPath,
+          installedVersion: null,
+          bundledVersion: null,
+        }),
+      ),
+    ).toBeNull();
   });
 });

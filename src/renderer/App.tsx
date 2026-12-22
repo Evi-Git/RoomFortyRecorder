@@ -116,8 +116,6 @@ const RoomFortyToolkit = () => {
     SaveStatus.NotSaving,
   );
 
-  const [updateAvailable, setUpdateAvailable] = useState(false);
-
   // [RoomFortyRecorder] Navigation lives per tab (tabs/tabs.ts); appState and
   // setAppState here are the active tab's.
   const tabSet = useTabs(
@@ -284,7 +282,7 @@ const RoomFortyToolkit = () => {
   };
 
   // [RoomFortyRecorder] A video upload gave up (after its retries): say so
-  // once. The sidebar's Cloud card keeps the list with Try again / Dismiss.
+  // once. The sidebar strip keeps the list with Try again / Dismiss.
   const uploadFailed = (failure: unknown) => {
     const f = failure as {
       id?: string;
@@ -346,8 +344,6 @@ const RoomFortyToolkit = () => {
   };
 
   const onUpdateAvailable = () => {
-    setUpdateAvailable(true);
-
     if (updateNotified.current) {
       // We already told the user. Don't bother them again.
       return;
@@ -723,16 +719,9 @@ const RoomFortyToolkit = () => {
                       appState={appState}
                       setAppState={setAppState}
                       persistentProgressRef={persistentProgressRef}
-                      error={error}
-                      micStatus={micStatus}
-                      errorReports={errorReports}
-                      savingStatus={savingStatus}
                       config={config}
-                      setConfig={setConfig}
-                      updateAvailable={updateAvailable}
                       recorderCategory={activityStatus?.category}
                       activityStatus={activityStatus}
-                      combatLoggingStatus={combatLoggingStatus}
                       setPreviewEnabled={setPreviewEnabled}
                       instantReplayState={instantReplayState}
                       setInstantReplayState={setInstantReplayState}
@@ -777,7 +766,6 @@ const RoomFortyToolkit = () => {
                                   active={active}
                                   revision={tab.rev}
                                   recorderError={error}
-                                  updateAvailable={updateAvailable}
                                 />
                               </TabContext.Provider>
                             </div>
