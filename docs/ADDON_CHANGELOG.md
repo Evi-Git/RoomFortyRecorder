@@ -8,6 +8,18 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.4] - 2026-12-21
+It adds a new texture, so **restart WoW** once instead of a `/reload`.
+### Added
+- **Every test can be stopped:** `/rf test` and `/rf qol test` stop with Escape, the new Stop bar, `cancel`, or by running the command again. The voice stops too.
+- **Escape closes `/rf preview` and `/rf unlock`** instead of opening the game menu.
+- **`/rf personal test cancel`** takes back exactly what the test changed.
+### Changed
+- **Circle reminders** are now a thin ring that empties clockwise, with the icon, name and time above it. New circles stack downwards; a direction you picked yourself is kept.
+### Fixed
+- Auto-invite's "Guild Members Only" and auto-accept now recognize your guildmates.
+- Consumable drop notices are no longer cut off.
+
 ## [0.2.3] - 2026-12-21
 Shipped inside Toolkit 1.9.195. It adds a new file, so **restart WoW** once instead of a `/reload`.
 ### Added
