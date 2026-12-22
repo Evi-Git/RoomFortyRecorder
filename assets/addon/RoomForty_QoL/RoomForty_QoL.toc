@@ -2,7 +2,7 @@
 ## Title: Room Forty - Quality of Life
 ## Notes: Whisper and Battle.net auto-invite, officer auto-promote, consumable drop notices & secret-safe tooltip IDs.
 ## Author: Room Forty
-## Version: 0.2.4
+## Version: 0.2.5
 ## Dependencies: RoomForty
 
 Core.lua
