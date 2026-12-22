@@ -705,7 +705,6 @@ function Window.Open(encounterId, difficultyId)
   ui.diffDrop.menu:SetScale(scale)
   ui.frame:Show()
   ui.frame:Raise() -- over `/rf` when opened from there
-  Edit.Open()
   Window.Rebuild()
   return true
 end
