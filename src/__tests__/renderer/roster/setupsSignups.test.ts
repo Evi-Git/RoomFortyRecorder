@@ -1,6 +1,7 @@
 import {
   absentAllWeek,
   badgesFor,
+  nightOuts,
   benchMessage,
   benchOps,
   setupNights,
@@ -118,68 +119,63 @@ const pids = ['a', 'b', 'c', 'd', 'e', 'f'];
 
 describe('badgesFor', () => {
   const badges = badgesFor(nights, pids, signups, away);
-  it('lists non-Present nights with weekday and status', () => {
+  it('lists Out and Late nights with the weekday', () => {
     expect(badges.get('a')?.map((b) => b.text)).toEqual([
-      'Tue Absent',
-      'Wed Absent',
-      'Mon Absent',
+      'Tue Out',
+      'Wed Out',
+      'Mon Out',
     ]);
-    expect(badges.get('c')?.map((b) => b.text)).toEqual([
-      'Tue Late',
-      'Mon Tentative',
-    ]);
+    // Tentative reads as In.
+    expect(badges.get('c')?.map((b) => b.text)).toEqual(['Tue Late']);
     expect(badges.get('c')?.[0].note).toBe('Work');
   });
-  it('time away reads as Absent and says so', () => {
-    expect(badges.get('e')?.every((b) => b.status === 'absent' && b.away)).toBe(
+  it('time away reads as Out and says so', () => {
+    expect(badges.get('e')?.every((b) => b.status === 'out' && b.away)).toBe(
       true,
     );
   });
-  it('pending shows too; all-Present players have none', () => {
-    expect(badges.get('f')?.map((b) => b.text)).toEqual([
-      'Tue Pending',
-      'Wed Pending',
-      'Mon Pending',
-    ]);
+  it('players who are in every night have none', () => {
     expect(badges.has('b')).toBe(false);
+    expect(badges.has('f')).toBe(false);
+  });
+});
+
+describe('nightOuts', () => {
+  const byNight = nightOuts(
+    nights,
+    badgesFor(nights, pids, signups, away),
+    (p) => p.toUpperCase(),
+  );
+  it('names who is Out, then who is Late, for every night of the week', () => {
+    expect(byNight.map((n) => n.nightId)).toEqual([n1.id, n2.id, n3.id]);
+    expect(byNight[0].label).toBe('Tue, Dec 1');
+    expect(byNight[0].people.map((p) => `${p.name} ${p.title}`)).toEqual([
+      'A Out',
+      'D Out',
+      'E Out (time away)',
+      'C Late: Work',
+    ]);
+    expect(byNight[1].people.map((p) => p.name)).toEqual(['A', 'E']);
+  });
+  it('keeps a night with everyone in', () => {
+    expect(nightOuts([n1], new Map(), String)[0].people).toEqual([]);
   });
 });
 
 describe('summary', () => {
-  it('counts answers per player and night', () => {
+  it('counts per player and night', () => {
     const s = summarize(nights, pids, signups, away);
     expect(s.nights).toBe(3);
-    expect(s.counts.absent).toBe(3 + 1 + 3); // a x3, d x1, e x3
-    expect(s.counts.late).toBe(1);
-    expect(s.counts.tentative).toBe(1);
-    expect(s.counts.pending).toBe(1 + 3); // d on Mon, f x3
+    // a x3, d x1, e x3 out; c late once; everyone else in.
+    expect(s.counts).toEqual({ out: 7, late: 1, in: 10 });
   });
   it('reads as one line, leaving out zeros', () => {
-    const line = summaryLine({
-      nights: 3,
-      counts: {
-        present: 9,
-        absent: 4,
-        late: 2,
-        tentative: 0,
-        standby: 0,
-        pending: 5,
-      },
-    });
-    expect(line).toBe('3 nights · 4 Absent · 2 Late · 5 Pending');
-    expect(
-      summaryLine({
-        nights: 1,
-        counts: {
-          present: 3,
-          absent: 0,
-          late: 0,
-          tentative: 0,
-          standby: 0,
-          pending: 0,
-        },
-      }),
-    ).toBe('1 night');
+    expect(summaryLine({ nights: 3, counts: { out: 4, late: 2, in: 9 } })).toBe(
+      '3 nights · 4 out · 2 late',
+    );
+    expect(summaryLine({ nights: 1, counts: { out: 0, late: 0, in: 3 } })).toBe(
+      '1 night · nobody out',
+    );
   });
 });
 

@@ -475,6 +475,51 @@ export const statusFor = (
   return { status: 'pending', note: '', away: false };
 };
 
+// ---- Posting out ----------------------------------------------------------------
+// Everyone is expected at every raid night; people only say when they can't
+// make it or will be late. The stored answers are older than this rule and
+// stay as they are: `absent` = Out, `late` = Late, everything else (no
+// answer, `present`, `tentative`, `standby`) reads as In.
+
+/** What a player's answer means for the night. */
+export type Posted = 'in' | 'late' | 'out';
+/** Out first: that is the news. */
+export const POSTED: readonly Posted[] = ['out', 'late', 'in'];
+export const POSTED_LABEL: Record<Posted, string> = {
+  in: 'In',
+  late: 'Late',
+  out: 'Out',
+};
+
+export const postedOf = (status: ShownStatus): Posted => {
+  if (status === 'absent') return 'out';
+  return status === 'late' ? 'late' : 'in';
+};
+
+/**
+ * The answer to store so a player reads as `posted` on a night. In is "no
+ * answer" (null), except inside their time away, where only a stored
+ * `present` brings them back for that night.
+ */
+export const answerForPosted = (
+  posted: Posted,
+  onTimeAway: boolean,
+): SignupStatus | null => {
+  if (posted === 'out') return 'absent';
+  if (posted === 'late') return 'late';
+  return onTimeAway ? 'present' : null;
+};
+
+/** Does time away cover this night for the player, whatever they answered? */
+export const awayCovers = (
+  night: Pick<Night, 'date'>,
+  pid: string,
+  away: AwayData | null | undefined,
+): boolean =>
+  Object.values(away?.away ?? {}).some(
+    (a) => a && a.pid === pid && a.from <= night.date && night.date <= a.to,
+  );
+
 /** May a raider (not an officer) still change their own answer for this night? */
 export const answerOpen = (night: Night, now: number): boolean =>
   !night.cancelled && now < night.startAt;

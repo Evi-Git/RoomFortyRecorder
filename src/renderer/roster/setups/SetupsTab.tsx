@@ -38,6 +38,7 @@ import {
   useCalendarConfig,
   useSignupsDoc,
 } from '../../calendar/useCalendar';
+import { POSTED_DOT } from '../../calendar/StatusChip';
 import { allows, usePermissions } from '../../usePermissions';
 import { subscribeLive } from '../../liveEvents';
 import { getLootTable, getSims } from '../../loot/api';
@@ -59,6 +60,7 @@ import SetupGrid from './SetupGrid';
 import StartSetup, { startCandidates } from './StartSetup';
 import {
   badgesFor,
+  nightOuts,
   benchCandidates,
   benchMessage,
   benchOps,
@@ -346,7 +348,7 @@ const SetupsTab = () => {
     bosses.status === 'ready' ? startCandidates(bosses.list, difficulty) : []
   ).filter((b) => !Object.hasOwn(data.bosses ?? {}, String(b.encounterId)));
 
-  // Signups for this week's nights at this difficulty (hidden until loaded).
+  // Post outs for this week's nights at this difficulty (hidden until loaded).
   const signupsReady = signupsLoaded(calendarView, {
     calendar: calendar.status,
     signups: signups.status,
@@ -374,6 +376,17 @@ const SetupsTab = () => {
   const weekWords =
     week === current ? 'this week' : `the week of ${monthDay(nightDate(week))}`;
 
+  const openNight = (nightId: string | undefined, e: React.MouseEvent) =>
+    goTo(
+      {
+        page: Pages.Calendar,
+        target: { tab: 'calendar', ...(nightId ? { nightId } : {}) },
+      },
+      { newTab: e.ctrlKey || e.metaKey },
+    );
+  const linkClass =
+    'rounded-sm text-brand hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand';
+
   const signupsBar =
     signupsReady && summary ? (
       <div
@@ -382,7 +395,7 @@ const SetupsTab = () => {
       >
         {nights.length > 0 ? (
           <span className="text-foreground-lighter">
-            <span className="text-foreground">{`Signups for ${weekWords}: `}</span>
+            <span className="text-foreground">{`Post outs for ${weekWords}: `}</span>
             {summaryLine(summary)}
           </span>
         ) : (
@@ -392,19 +405,8 @@ const SetupsTab = () => {
         )}
         <button
           type="button"
-          className="rounded-sm text-brand hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
-          onClick={(e) =>
-            goTo(
-              {
-                page: Pages.Calendar,
-                target: {
-                  tab: 'calendar',
-                  ...(nights[0] ? { nightId: nights[0].id } : {}),
-                },
-              },
-              { newTab: e.ctrlKey || e.metaKey },
-            )
-          }
+          className={linkClass}
+          onClick={(e) => openNight(nights[0]?.id, e)}
         >
           Open calendar
         </button>
@@ -416,13 +418,65 @@ const SetupsTab = () => {
             disabled={benchPids.length === 0}
             title={
               benchPids.length === 0
-                ? 'Nobody is Absent on every raid night this week'
-                : `Seats everyone who is Absent on all ${nights.length} raid ${nights.length === 1 ? 'night' : 'nights'} ${weekWords} (answered or on time away) out on every boss that is on (switched-off bosses are left alone). Pinned-in seats stay. Nobody is put back in when they change their answer. Undo brings them back.`
+                ? 'Nobody is out on every raid night this week'
+                : `Seats everyone who is out on all ${nights.length} raid ${nights.length === 1 ? 'night' : 'nights'} ${weekWords} (posted or on time away) out on every boss that is on (switched-off bosses are left alone). Pinned-in seats stay. Nobody is put back in if they say they can make it. Undo brings them back.`
             }
             onClick={benchAbsent}
           >
-            {`Bench everyone Absent${benchPids.length ? ` (${benchPids.length})` : ''}`}
+            {`Bench everyone who's out${benchPids.length ? ` (${benchPids.length})` : ''}`}
           </Button>
+        )}
+        {badges && badges.size > 0 && (
+          <ul
+            aria-label={`Who's out ${weekWords}`}
+            data-testid="setup-nights-out"
+            className="m-0 flex w-full list-none flex-col gap-y-1 p-0"
+          >
+            {nightOuts(
+              nights,
+              badges,
+              (pid) => teamData.players[pid]?.name ?? 'Unknown player',
+            ).map((n) => (
+              <li
+                key={n.nightId}
+                className="flex flex-wrap items-center gap-x-3 gap-y-0.5"
+              >
+                <button
+                  type="button"
+                  className={cn(linkClass, 'w-24 shrink-0 text-left')}
+                  title="Open this night on the calendar"
+                  onClick={(e) => openNight(n.nightId, e)}
+                >
+                  {n.label}
+                </button>
+                {n.people.length === 0 && (
+                  <span className="text-foreground">Everyone is in</span>
+                )}
+                {n.people.map((p) => (
+                  <span
+                    key={p.pid}
+                    title={p.title}
+                    className="flex items-center gap-x-1.5 whitespace-nowrap text-foreground-lighter"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        POSTED_DOT[p.status],
+                      )}
+                    />
+                    {p.name}
+                    <span className="sr-only">{`, ${p.title}`}</span>
+                    {p.status === 'late' && (
+                      <span aria-hidden="true" className="text-foreground">
+                        late
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     ) : null;

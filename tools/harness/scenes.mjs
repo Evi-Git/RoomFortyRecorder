@@ -4397,7 +4397,7 @@ async function seedCalendarTab(t, rosterOps = SAMPLE_ROSTER_OPS) {
   await seedAway(t, [{ op: 'del', path: ['away', AWAY_SEED_ID] }]);
   const now = Date.now();
   const nights = sampleNights(now - 21 * 86400000, now + 28 * 86400000);
-  // Odonkey (the harness user) starts Pending on every night, whatever an earlier scene answered.
+  // Odonkey (the harness user) starts In on every night, whatever an earlier scene posted.
   await seedSignups(t, nights, (list) => [
     ...sampleSignupOps(list),
     ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(5)] })),
@@ -4440,7 +4440,7 @@ scenes.push(
   {
     name: 'cal-month-grid',
     init: { answers: calOwner() },
-    shows: 'Month grid with the raid nights, my answer chips and team tallies; the next night open in the detail panel with everyone grouped by status',
+    shows: 'Month grid with the raid nights and out/late tallies; the next night open in the detail panel: "You\'re in", then everyone as Out / Late / In',
     viewport: CAL_TALL,
     steps: async (t) => {
       await seedCalendarTab(t);
@@ -4452,39 +4452,39 @@ scenes.push(
   {
     name: 'cal-month-answer',
     init: { answers: calOwner() },
-    shows: 'Odonkey answered Present on the next open night: the chip in the grid and the pressed button in the detail',
+    shows: 'Odonkey posted out of the next open night with a reason: the Out chip in the grid and the pressed button in the detail',
     viewport: CAL_TALL,
     steps: async (t) => {
       const { now, nights } = await seedCalendarTab(t);
       const night = nextNight(nights, now);
       await openCalendar(t, 'calendar');
       await pickNight(t, night);
-      await t.page.getByRole('group', { name: 'Set my answer' }).getByRole('button', { name: 'Present', exact: true }).click();
-      await t.page.locator(`[data-night="${night.id}"] [data-status="present"]`).waitFor({ timeout: 10000 });
-      await t.page.getByLabel('Note for my answer').fill('On my way');
-      await t.page.getByRole('button', { name: 'Save note' }).click();
+      const mine = t.page.getByRole('region', { name: 'My raid' });
+      await mine.getByLabel('Reason').fill('Visiting family');
+      await mine.getByRole('button', { name: "I'm out" }).click();
+      await t.page.locator(`[data-night="${night.id}"] [data-status="out"]`).waitFor({ timeout: 10000 });
       await t.settle(800);
     },
   },
   {
     name: 'cal-month-bulk',
     init: { answers: calOwner() },
-    shows: 'Bulk mode: all upcoming nights this month picked, Late chosen with a note, the picked nights ticked in the grid',
+    shows: 'Several nights: all upcoming nights this month picked, "I\'ll be late" chosen with a reason, the picked nights ticked in the grid',
     viewport: CAL_TALL,
     steps: async (t) => {
       await seedCalendarTab(t);
       await openCalendar(t, 'calendar');
-      await t.page.getByRole('button', { name: 'Sign up for several nights' }).click();
+      await t.page.getByRole('button', { name: 'Post out for several nights' }).click();
       await t.page.getByRole('button', { name: /All nights this month/ }).click();
-      await t.page.getByRole('group', { name: 'Answer for the picked nights' }).getByRole('button', { name: 'Late', exact: true }).click();
-      await t.page.getByLabel('Note for the picked nights').fill('Work runs late');
+      await t.page.getByRole('group', { name: 'Choice for the picked nights' }).getByRole('button', { name: "I'll be late" }).click();
+      await t.page.getByLabel('Reason for the picked nights').fill('Work runs late');
       await t.settle(500);
     },
   },
   {
     name: 'cal-month-away',
     init: { answers: calOwner() },
-    shows: 'Time away: one entry for Odonkey in the list, and the detail shows him Absent (time away) on a night inside it',
+    shows: 'Time away: one entry for Odonkey in the list, and the detail shows him out because of his time away on a night inside it',
     viewport: CAL_TALL,
     steps: async (t) => {
       const { now } = await seedCalendarTab(t);
@@ -4502,26 +4502,26 @@ scenes.push(
   },
   {
     name: 'cal-month-raider',
-    shows: 'A raider (no calendarEdit): no per-person menus, only their own answer and time away',
+    shows: 'A raider (no calendarEdit): no per-person menus, only their own post out and time away',
     viewport: CAL_TALL,
     init: { answers: calRaider() },
     steps: async (t) => {
       await seedCalendarTab(t);
       await openCalendar(t, 'calendar');
       await t.page.getByRole('region', { name: 'Night detail' }).waitFor();
-      if (await t.page.getByLabel(/^Set answer for /).count()) throw new Error('raider: sees the officer answer menus');
+      if (await t.page.getByLabel(/^Set .+ to in, late or out$/).count()) throw new Error('raider: sees the officer menus');
       await t.settle(600);
     },
   },
   {
     name: 'cal-month-nocard',
-    shows: 'Odonkey has no linked card: the "Claim your spot" callout on top, the rest stays readable, answer buttons disabled with a reason',
+    shows: 'Odonkey has no linked card: the "Claim your spot" callout on top, the rest stays readable, post out buttons disabled with a reason',
     viewport: CAL_TALL,
     init: { answers: calRaider() },
     steps: async (t) => {
       await seedCalendarTab(t, [...SAMPLE_ROSTER_OPS, { op: 'set', path: ['players', rosterPid(5), 'discordId'], value: null }]);
       await openCalendar(t, 'calendar');
-      await t.text('Claim your spot on the roster to sign up.');
+      await t.text('Claim your spot on the roster to post out.');
       await t.settle(600);
     },
   },
@@ -4747,11 +4747,11 @@ scenes.push(
 );
 
 // --- wave 4: home next raid and setup signups ---
-// Home's "Next raid" card (next night, team counts, my answer) and the
-// signup badges + "Bench everyone Absent" on Roster -> Setups. Both read the
+// Home's "Next raid" card (next night, who is out, posting out) and the
+// post out badges + "Bench everyone who's out" on Roster -> Setups. Both read the
 // sample schedule and answers from the calendar foundation helpers above.
 
-// The harness user's own answer (owner, Odonkey's card): membersMe gives the Discord id the card claims.
+// The harness user's own post out (owner, Odonkey's card): membersMe gives the Discord id the card claims.
 const OWNER_AS_ODONKEY = {
   answers: {
     'pullDesk:membersMe': { ok: true, data: { discordId: HARNESS_DISCORD_ID, userName: 'Odonkey', buckets: ['owner'], characters: [] } },
@@ -4767,13 +4767,13 @@ const openHomeCard = async (t) => {
   await t.settle(800);
 };
 
-/** Answers for the next two weeks, Odonkey Pending; clears any seeded time away. */
+/** Post outs for the next two weeks, Odonkey In; clears any seeded time away. */
 async function seedNextRaid(t) {
   await seedRoster(t);
   await seedCalendar(t);
   await seedAway(t, [{ op: 'del', path: ['away', 'aseedaway1'] }]);
   const now = Date.now();
-  // Odonkey (the harness user) stays Pending: drop an answer an earlier run left in the keep.
+  // Odonkey (the harness user) stays In: drop an answer an earlier run left in the keep.
   await seedSignups(t, sampleNights(now - 86400000, now + 15 * 86400000), (list) => [
     ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(5)] })),
     ...sampleSignupOps(list),
@@ -4783,7 +4783,7 @@ async function seedNextRaid(t) {
 scenes.push(
   {
     name: 'home-next-raid',
-    shows: 'Home with the Next raid card: when, team counts, and Odonkey Pending (brass outline, "You haven\'t answered")',
+    shows: 'Home with the Next raid card: when, who is out or late with reasons, and Odonkey "You\'re in"',
     init: OWNER_AS_ODONKEY,
     steps: async (t) => {
       await seedNextRaid(t);
@@ -4792,12 +4792,12 @@ scenes.push(
   },
   {
     name: 'home-next-raid-answered',
-    shows: 'The Next raid card after clicking Late: my chip says Late, Late is pressed, Pending count dropped, outline gone',
+    shows: 'The Next raid card after one click on I\'m out: "You\'re out", listed under Who\'s out, I can make it offered',
     continue: true,
     steps: async (t) => {
       const card = t.page.locator('[data-card="next-raid"]');
-      await card.getByRole('button', { name: 'Late', exact: true }).click();
-      await card.locator('[data-testid="next-raid-answer"]:not([data-pending])').waitFor({ timeout: 10000 });
+      await card.getByRole('button', { name: "I'm out" }).click();
+      await card.locator('[data-testid="next-raid-answer"][data-posted="out"]').waitFor({ timeout: 10000 });
       await t.settle(600);
     },
   },
@@ -4827,7 +4827,7 @@ async function seedSetupSignups(t, difficultyId) {
     (n) => n.week === week,
   );
   const absentAll = [3, 8, 14];
-  // Player 9 never answers: their time away (below) reads as Absent.
+  // Player 9 never posts: their time away (below) reads as Out.
   await seedSignups(t, nights, (list) => [
     ...sampleSignupOps(list),
     ...list.map((n) => ({ op: 'del', path: ['nights', n.id, rosterPid(9)] })),
@@ -4853,7 +4853,7 @@ async function seedSetupSignups(t, difficultyId) {
 scenes.push(
   {
     name: 'roster-setups-signups',
-    shows: 'Roster Setups with the signup summary line, Bench everyone Absent, and a badge per not-Present night on each player row',
+    shows: 'Roster Setups with the post out summary line, Bench everyone who\'s out, and a badge per Out or Late night on each player row',
     init: OWNER_AS_ODONKEY,
     steps: async (t) => {
       const { bosses, difficultyId } = await setupBossList(t);
@@ -4868,10 +4868,10 @@ scenes.push(
   },
   {
     name: 'roster-setups-signups-bench',
-    shows: 'After Bench everyone Absent: the toast ("Benched N players on M bosses", pinned seat left alone) and the benched rows',
+    shows: 'After Bench everyone who\'s out: the toast ("Benched N players on M bosses", pinned seat left alone) and the benched rows',
     continue: true,
     steps: async (t) => {
-      await t.page.getByRole('button', { name: /Bench everyone Absent/ }).click();
+      await t.page.getByRole('button', { name: /Bench everyone who's out/ }).click();
       await t.text('Benched');
       await t.settle(700);
     },

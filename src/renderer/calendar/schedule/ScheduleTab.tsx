@@ -324,7 +324,7 @@ const ScheduleTab = () => {
           </Button>
         </div>
         <p className="m-0 text-[13px] text-foreground">
-          The next {WEEKS_AHEAD} weeks. Cancelling keeps the answers already
+          The next {WEEKS_AHEAD} weeks. Cancelling keeps the post outs already
           given; Restore puts the night back.
         </p>
         {nights.length === 0 ? (
@@ -462,8 +462,8 @@ const ScheduleTab = () => {
       >
         {removing && (
           <>
-            {nightLine(removing, tz)}. Answers given for it stay in the
-            week&apos;s signups, but the night disappears from the calendar.
+            {nightLine(removing, tz)}. Post outs for it stay in the week&apos;s
+            records, but the night disappears from the calendar.
           </>
         )}
       </ConfirmDialog>

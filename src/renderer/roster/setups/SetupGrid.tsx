@@ -14,7 +14,7 @@ import {
 import { Button } from '../../components/Button/Button';
 import { Tooltip } from '../../components/Tooltip/Tooltip';
 import { cn } from '../../components/utils';
-import { STATUS_DOT, STATUS_TONE } from '../../calendar/StatusChip';
+import { POSTED_DOT, POSTED_TONE } from '../../calendar/StatusChip';
 import { classColorOf, tint } from '../../plans/grid/rowLook';
 import Floating from '../../plans/grid/Floating';
 import SpellIcon from '../../logs/SpellIcon';
@@ -71,7 +71,7 @@ export type GridProps = {
   plans: Map<string, boolean> | null;
   send: (ops: CollabOp[]) => void;
   openPlan: (enc: string) => void;
-  /** Player id -> the week's nights they are not Present on; null = no calendar access. */
+  /** Player id -> the week's nights they are Out or Late on; null = no calendar access. */
   badges?: Map<string, Badge[]> | null;
   /** Wave 5 (lootEdit only): sims and loot table for display-only sim gain chips. */
   lootSims?: Record<string, Record<string, SimRecord>> | null;
@@ -586,7 +586,7 @@ const SetupGrid = ({
                             </span>
                             {badges?.get(pid) && (
                               <ul
-                                aria-label={`${player.name}'s signups`}
+                                aria-label={`${player.name}'s post outs`}
                                 className="m-0 mt-0.5 flex list-none flex-wrap gap-1 p-0"
                               >
                                 {badges.get(pid)?.map((b) => (
@@ -596,14 +596,14 @@ const SetupGrid = ({
                                     title={`${b.text}${b.away ? ' (time away)' : ''}${b.note ? `: ${b.note}` : ''}`}
                                     className={cn(
                                       'flex items-center gap-1 whitespace-nowrap rounded border px-1 py-px text-[11px] leading-tight',
-                                      STATUS_TONE[b.status],
+                                      POSTED_TONE[b.status],
                                     )}
                                   >
                                     <span
                                       aria-hidden="true"
                                       className={cn(
                                         'h-1.5 w-1.5 rounded-full',
-                                        STATUS_DOT[b.status],
+                                        POSTED_DOT[b.status],
                                       )}
                                     />
                                     {b.text}

@@ -1,12 +1,12 @@
 import {
   answersReady,
   cancelledLine,
-  countsFor,
-  keptNote,
   myAnswerState,
   pickNextNight,
   whenLabel,
+  whoIsOut,
 } from '../../../renderer/home/nextRaid';
+import type { PersonRow } from '../../../renderer/calendar/month/logic';
 import type { Night } from '../../../renderer/calendar/model';
 
 const HOUR = 3600000;
@@ -94,28 +94,27 @@ describe('cancelledLine', () => {
   });
 });
 
-describe('countsFor', () => {
-  const n = { id: 'n1', date: '2026-12-07' };
-  const signups = {
-    nights: {
-      n1: {
-        p1: { status: 'present' as const, by: 'd', at: 1 },
-        p2: { status: 'late' as const, by: 'd', at: 1 },
-      },
-    },
-  };
-  const away = {
-    away: { a1: { pid: 'p3', from: '2026-12-06', to: '2026-12-08', by: 'd' } },
-  };
-  it('counts answers, time away as Absent, the rest as Pending', () => {
-    expect(countsFor(n, ['p1', 'p2', 'p3', 'p4'], signups, away)).toEqual({
-      present: 1,
-      late: 1,
-      tentative: 0,
-      standby: 0,
-      absent: 1,
-      pending: 1,
-    });
+describe('whoIsOut', () => {
+  const row = (pid: string, posted: PersonRow['posted']): PersonRow => ({
+    pid,
+    name: pid,
+    role: 'ranged',
+    posted,
+    note: '',
+    away: false,
+    onTimeAway: false,
+  });
+  it('lists Out, then Late, and nobody who is in', () => {
+    const r = whoIsOut([row('a', 'late'), row('b', 'in'), row('c', 'out')]);
+    expect(r.shown.map((p) => p.pid)).toEqual(['c', 'a']);
+    expect(r.more).toBe(0);
+  });
+  it('shows eight and counts the rest', () => {
+    const r = whoIsOut(
+      Array.from({ length: 11 }, (_, i) => row(`p${i}`, 'out')),
+    );
+    expect(r.shown).toHaveLength(8);
+    expect(r.more).toBe(3);
   });
 });
 
@@ -136,7 +135,7 @@ describe('myAnswerState', () => {
   it('raider after the start', () => {
     const r = myAnswerState(started, { pid: 'p', calendarEdit: false }, now);
     expect(r.open).toBe(false);
-    expect(r.reason).toMatch(/closed/);
+    expect(r.reason).toMatch(/ask an officer/);
   });
   it('officer after the start', () => {
     expect(
@@ -156,20 +155,10 @@ describe('myAnswerState', () => {
     const me = { pid: 'p', calendarEdit: true };
     expect(myAnswerState(open, me, now, 'loading')).toMatchObject({
       open: false,
-      reason: 'Loading signups…',
+      reason: "Loading who's out…",
     });
     expect(myAnswerState(open, me, now, 'failed').open).toBe(false);
     expect(myAnswerState(open, me, now, 'ready').open).toBe(true);
-  });
-});
-
-describe('keptNote', () => {
-  it('keeps the note of a stored answer when only the status changes', () => {
-    expect(keptNote({ note: 'back at 9', away: false })).toBe('back at 9');
-  });
-  it('drops the time-away note and handles no answer', () => {
-    expect(keptNote({ note: 'holiday', away: true })).toBe('');
-    expect(keptNote(null)).toBe('');
   });
 });
 

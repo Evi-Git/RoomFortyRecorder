@@ -1,5 +1,5 @@
-// [RoomFortyRecorder] Calendar tab: time away (wave 4). A player is Absent on
-// every night inside it unless they answered that night themselves.
+// [RoomFortyRecorder] Calendar tab: time away (wave 4). A player is Out on every
+// night inside it unless they posted for that night themselves.
 import React from 'react';
 import { Button } from '../../components/Button/Button';
 import { nightDate, shortDate } from '../../clock';
@@ -84,8 +84,8 @@ const AwaySection = ({
         Time away
       </h2>
       <p className="m-0 text-xs text-foreground">
-        You count as Absent on every raid night inside it, unless you answer
-        that night yourself.
+        You&apos;re out on every raid night inside it. If you can make one after
+        all, open that night and press I can make it.
         {guildZone &&
           ` These dates are the guild's (${guildZone}), not your own time zone.`}
       </p>

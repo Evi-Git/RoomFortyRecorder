@@ -1,6 +1,6 @@
 // [RoomFortyRecorder] Calendar tab (wave 4): the pure rules behind the month
-// grid, the night detail, bulk signup and time away. No React here, so it is
-// unit tested (src/__tests__/renderer/calendar/month.test.ts).
+// grid, the night detail, posting out for several nights and time away. No
+// React here, so it is unit tested (src/__tests__/renderer/calendar/month.test.ts).
 //
 // Weeks start on Sunday (monthGrid in logs/nightCalendar.ts).
 import {
@@ -18,26 +18,24 @@ import {
   CALENDAR_LIMITS,
   dateOk,
   Night,
-  ShownStatus,
+  Posted,
+  POSTED,
   SignupsData,
-  SIGNUP_STATUSES,
+  SignupStatus,
   statusFor,
+  answerForPosted,
   answerOpen,
+  awayCovers,
+  postedOf,
   addAway,
+  clearAnswer,
   CollabOp,
   setAnswer,
-  SignupStatus,
 } from '../model';
 import { cleanNote } from '../format';
 
 /** useSignupsWeeks opens at most this many raid weeks (useCalendar.ts MAX_WEEKS). */
 const WEEK_SLOTS = 7;
-
-/** The status groups of the night detail, in the order they are listed. */
-export const GROUP_ORDER: readonly ShownStatus[] = [
-  ...SIGNUP_STATUSES,
-  'pending',
-];
 
 /** "2026-12-05" → "2026-12-01" (the month key kept in session state). */
 export const monthKeyOf = (date: string): string => `${date.slice(0, 7)}-01`;
@@ -103,14 +101,14 @@ export const nightsInMonth = (
 ): Night[] =>
   nights.filter((n) => dateOf(n.startAt).startsWith(monthKey.slice(0, 7)));
 
-/** Why a week's answers can't be sent yet ('' when its document is ready). */
+/** Why a week's post outs can't be sent yet ('' when its document is ready). */
 export const signupsReason = (status: string | undefined): string => {
   if (status === 'ready') return '';
-  if (status === 'loading') return 'Loading signups…';
-  return "Couldn't load this week's signups.";
+  if (status === 'loading') return "Loading who's out…";
+  return "Couldn't load who's out this week.";
 };
 
-/** Why a night can't be picked for a bulk signup ('' when it can). */
+/** Why a night can't be picked for several nights ('' when it can). */
 export const pickReason = (
   night: Night,
   now: number,
@@ -132,7 +130,7 @@ export const defaultNightId = (nights: Night[], now: number): string | null => {
   return (next ?? nights[nights.length - 1]).id;
 };
 
-// ---- who may answer ----------------------------------------------------------------
+// ---- who may post ----------------------------------------------------------------
 
 export type AnswerAccess = { ok: boolean; reason: string };
 
@@ -147,19 +145,74 @@ export const myAnswerAccess = (
   if (me.calendarEdit) return { ok: true, reason: '' };
   if (night.cancelled) return { ok: false, reason: 'This night is cancelled.' };
   if (!answerOpen(night, now))
-    return { ok: false, reason: 'This night has already started.' };
+    return {
+      ok: false,
+      reason: 'The raid has started: ask an officer to change this.',
+    };
   return { ok: true, reason: '' };
 };
 
 // ---- people ------------------------------------------------------------------------
 
-export type PersonRow = {
+/** Where one player stands on a night. */
+export type Standing = {
+  posted: Posted;
+  /** The reason for Late or Out ('' for In). */
+  note: string;
+  /** Out because of their time away (no answer of their own). */
+  away: boolean;
+  /** Time away covers the night, whatever they posted. */
+  onTimeAway: boolean;
+};
+
+export type PersonRow = Standing & {
   pid: string;
   name: string;
   role: RosterPlayer['role'];
-  status: ShownStatus;
-  note: string;
-  away: boolean;
+};
+
+export const standingFor = (
+  night: Pick<Night, 'id' | 'date'>,
+  pid: string,
+  signups: SignupsData | null | undefined,
+  away: AwayData | null | undefined,
+): Standing => {
+  const s = statusFor(night, pid, signups, away);
+  const posted = postedOf(s.status);
+  return {
+    posted,
+    note: posted === 'in' ? '' : s.note,
+    away: s.away,
+    onTimeAway: awayCovers(night, pid, away),
+  };
+};
+
+// ---- posting out ------------------------------------------------------------------
+
+export const POST_WORDS: Record<Posted, string> = {
+  out: "I'm out",
+  late: "I'll be late",
+  in: 'I can make it',
+};
+export const YOU_LINE: Record<Posted, string> = {
+  out: "You're out",
+  late: "You'll be late",
+  in: "You're in",
+};
+
+/** The reason that stays when only Late / Out changes (not the time away's). */
+export const keptNote = (person: Pick<Standing, 'note' | 'away'>): string =>
+  person.away ? '' : person.note;
+
+/** What to store so `person` reads as `posted`; null when nothing changes. */
+export const postChange = (
+  person: Standing,
+  posted: Posted,
+  reason: string,
+): { status: SignupStatus | null; note: string } | null => {
+  const note = posted === 'in' ? '' : cleanNote(reason, CALENDAR_LIMITS.note);
+  if (posted === person.posted && note === keptNote(person)) return null;
+  return { status: answerForPosted(posted, person.onTimeAway), note };
 };
 
 const roleRank = (role: string) => {
@@ -180,60 +233,67 @@ export const sortedPlayers = (
         a[1].name.localeCompare(b[1].name),
     );
 
-/** Every card's answer for a night. */
+/** Where every card stands on a night. */
 export const peopleFor = (
   night: Night,
   players: Record<string, RosterPlayer>,
   signups: SignupsData | null | undefined,
   away: AwayData | null | undefined,
 ): PersonRow[] =>
-  sortedPlayers(players).map(([pid, p]) => {
-    const s = statusFor(night, pid, signups, away);
-    return {
-      pid,
-      name: p.name,
-      role: p.role,
-      status: s.status,
-      note: s.note,
-      away: s.away,
-    };
-  });
-
-/** People grouped by status, in GROUP_ORDER (every group present, maybe empty). */
-export const groupByStatus = (
-  people: PersonRow[],
-): { status: ShownStatus; people: PersonRow[] }[] =>
-  GROUP_ORDER.map((status) => ({
-    status,
-    people: people.filter((p) => p.status === status),
+  sortedPlayers(players).map(([pid, p]) => ({
+    pid,
+    name: p.name,
+    role: p.role,
+    ...standingFor(night, pid, signups, away),
   }));
 
-export type Counts = Record<ShownStatus, number>;
+/** People grouped as Out, Late, In (every group present, maybe empty). */
+export const groupByPosted = (
+  people: PersonRow[],
+): { posted: Posted; people: PersonRow[] }[] =>
+  POSTED.map((posted) => ({
+    posted,
+    people: people.filter((p) => p.posted === posted),
+  }));
 
-export const countStatuses = (people: PersonRow[]): Counts => {
-  const out: Counts = {
-    present: 0,
-    late: 0,
-    tentative: 0,
-    standby: 0,
-    absent: 0,
-    pending: 0,
-  };
+export type Counts = Record<Posted, number>;
+
+export const countPosted = (people: PersonRow[]): Counts => {
+  const out: Counts = { out: 0, late: 0, in: 0 };
   people.forEach((p) => {
-    out[p.status] += 1;
+    out[p.posted] += 1;
   });
   return out;
 };
 
-/** "14 present · 3 late · 5 pending" (zero counts left out). */
+/** How many names a night in the grid lists before "+N more". */
+export const GRID_NAMES = 3;
+
+/** Who else is out (the viewer has their own chip): the first names, and how many more. */
+export const othersOut = (
+  people: readonly PersonRow[],
+  myPid: string | null,
+): { names: string[]; more: number } => {
+  const names = people
+    .filter((p) => p.posted === 'out' && p.pid !== myPid)
+    .map((p) => p.name);
+  // "+1 more" takes the same line as the name it hides.
+  const shown = names.length === GRID_NAMES + 1 ? names.length : GRID_NAMES;
+  return {
+    names: names.slice(0, shown),
+    more: Math.max(0, names.length - shown),
+  };
+};
+
+/** "3 out · 1 late · 21 in" (zero counts left out). */
 export const countsLine = (counts: Counts): string =>
-  GROUP_ORDER.filter((s) => counts[s] > 0)
-    .map((s) => `${counts[s]} ${s}`)
+  POSTED.filter((k) => counts[k] > 0)
+    .map((k) => `${counts[k]} ${k}`)
     .join(' · ');
 
-// ---- bulk signup -------------------------------------------------------------------
+// ---- several nights -------------------------------------------------------------------
 
-/** Nights a bulk signup may pick: not cancelled, not started (officers too: past answers are one at a time). */
+/** Nights that can be picked together: not cancelled, not started (officers too: past answers are one at a time). */
 export const bulkEligible = (night: Night, now: number): boolean =>
   !night.cancelled && now < night.startAt;
 
@@ -300,27 +360,36 @@ export const awayRows = (
     .sort((a, b) => a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
 
 /**
- * The ops of a bulk signup, one list per raid week (one send, one undo, per
- * week's document). Nights not in `nights` are skipped.
+ * The ops that post `pid` as `posted` on several nights, one list per raid
+ * week (one send, one undo, per week's document). Nights that already read
+ * that way are left alone; an empty reason keeps the one they have.
  */
 export const bulkOps = (
   nights: readonly Night[],
   pid: string,
-  status: SignupStatus,
+  posted: Posted,
   by: string,
   note: string,
   at: number,
+  signupsOf: (week: string) => SignupsData | null | undefined,
+  away: AwayData | null | undefined,
 ): Record<string, CollabOp[]> => {
-  const trimmed = cleanNote(note, CALENDAR_LIMITS.note);
+  const reason = cleanNote(note, CALENDAR_LIMITS.note);
   const out: Record<string, CollabOp[]> = {};
   nights.forEach((n) => {
+    const person = standingFor(n, pid, signupsOf(n.week), away);
+    if (!reason && posted === person.posted) return;
+    const change = postChange(person, posted, reason);
+    if (!change) return;
     (out[n.week] ??= []).push(
-      ...setAnswer(n.id, pid, {
-        status,
-        by,
-        at,
-        ...(trimmed ? { note: trimmed } : {}),
-      }),
+      ...(change.status
+        ? setAnswer(n.id, pid, {
+            status: change.status,
+            by,
+            at,
+            ...(change.note ? { note: change.note } : {}),
+          })
+        : clearAnswer(n.id, pid)),
     );
   });
   return out;

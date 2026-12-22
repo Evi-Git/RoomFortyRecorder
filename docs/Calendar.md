@@ -24,7 +24,7 @@ attendance. There is no Discord integration yet.
 ## Documents
 
 All three are shared documents (collab.mjs): live, undoable, logged in the
-audit trail ("Evi made 3 signup edits (week of Dec 1)").
+audit trail ("Evi made 3 post out edits (week of Dec 1)").
 
 ### `calendar/config` (officers)
 

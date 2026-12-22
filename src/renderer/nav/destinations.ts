@@ -159,6 +159,7 @@ export const DESTINATIONS: Destination[] = [
     keywords: [
       'raid nights',
       'schedule',
+      'post out',
       'signups',
       'sign up',
       'rsvp',

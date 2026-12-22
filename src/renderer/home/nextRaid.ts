@@ -1,15 +1,12 @@
 // [RoomFortyRecorder] Home "Next raid" card, the pure parts (wave 4): which
-// night is next, how to say when it is, the team's counts and whether I may
-// answer. No React. Tested in nextRaid.test.ts.
+// night is next, how to say when it is, who is out and whether I may
+// post. No React. Tested in nextRaid.test.ts.
+import type { Night } from '../calendar/model';
 import {
-  answerOpen,
-  SIGNUP_STATUSES,
-  statusFor,
-  type AwayData,
-  type Night,
-  type ShownStatus,
-  type SignupsData,
-} from '../calendar/model';
+  myAnswerAccess,
+  signupsReason,
+  type PersonRow,
+} from '../calendar/month/logic';
 
 /** How far ahead the card looks. */
 export const LOOK_AHEAD_DAYS = 14;
@@ -77,81 +74,50 @@ export const weekdayName = (ms: number): string =>
 export const cancelledLine = (night: Pick<Night, 'startAt'>): string =>
   `${weekdayName(night.startAt)}'s raid is cancelled`;
 
-export type Counts = Record<ShownStatus, number>;
-export const COUNT_ORDER: readonly ShownStatus[] = [
-  ...SIGNUP_STATUSES,
-  'pending',
-];
+/** How many names the card lists before "+N more". */
+export const OUT_SHOWN = 8;
 
-/** The team's answers for one night, over `pids` (time away counts as Absent). */
-export const countsFor = (
-  night: Pick<Night, 'id' | 'date'>,
-  pids: readonly string[],
-  signups: SignupsData | null | undefined,
-  away: AwayData | null | undefined,
-): Counts => {
-  const out: Counts = {
-    present: 0,
-    late: 0,
-    tentative: 0,
-    standby: 0,
-    absent: 0,
-    pending: 0,
+/** Who to name on the card: everyone Out, then everyone Late. */
+export const whoIsOut = (
+  people: readonly PersonRow[],
+): { shown: PersonRow[]; more: number } => {
+  const all = [
+    ...people.filter((p) => p.posted === 'out'),
+    ...people.filter((p) => p.posted === 'late'),
+  ];
+  return {
+    shown: all.slice(0, OUT_SHOWN),
+    more: Math.max(0, all.length - OUT_SHOWN),
   };
-  pids.forEach((pid) => {
-    out[statusFor(night, pid, signups, away).status] += 1;
-  });
-  return out;
 };
 
 export type MyAnswer = {
-  /** May I change my answer (or anyone's) now? */
+  /** May I post (for myself) now? */
   open: boolean;
   /** Why not, in a few words ('' when open). */
   reason: string;
-  /** I have no roster card (an officer can still answer for others). */
+  /** I have no roster card. */
   noCard: boolean;
 };
 
 /**
- * Whether the viewer may answer for their own card on this night. Raiders:
- * only before it starts and not when cancelled; officers any time. Without a
- * card there is nothing to answer for.
+ * Whether the viewer may post for their own card on this night (the Calendar
+ * tab's rule), once the week's document has loaded.
  */
 export const myAnswerState = (
   night: Night,
   me: { pid: string | null; calendarEdit: boolean },
   now: number,
-  /** The night's signups document: answers wait until it has loaded. */
   signups: 'loading' | 'ready' | 'failed' = 'ready',
 ): MyAnswer => {
   if (!me.pid) return { open: false, reason: '', noCard: true };
-  if (signups === 'loading')
-    return { open: false, reason: 'Loading signups…', noCard: false };
-  if (signups === 'failed')
-    return {
-      open: false,
-      reason: "Couldn't load this week's signups",
-      noCard: false,
-    };
-  // Officers may answer any time, also on a cancelled night (as on the Calendar tab).
-  if (me.calendarEdit) return { open: true, reason: '', noCard: false };
-  if (night.cancelled)
-    return { open: false, reason: 'This night is cancelled', noCard: false };
-  if (answerOpen(night, now)) return { open: true, reason: '', noCard: false };
-  return {
-    open: false,
-    reason: 'Answers closed when the night started',
-    noCard: false,
-  };
+  const waiting = signupsReason(signups);
+  if (waiting) return { open: false, reason: waiting, noCard: false };
+  const { ok, reason } = myAnswerAccess(night, now, me);
+  return { open: ok, reason, noCard: false };
 };
 
-/** The note an answer keeps when only its status changes ('' for time away). */
-export const keptNote = (
-  mine: { note: string; away: boolean } | null | undefined,
-): string => (mine && !mine.away ? mine.note : '');
-
-/** Are the team's answers (signups and time away) loaded, so counts mean something? */
+/** Are post outs and time away loaded, so the list means something? */
 export const answersReady = (
   signups: 'loading' | 'ready' | 'failed',
   away: 'loading' | 'ready' | 'failed',
