@@ -3652,6 +3652,18 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(select(2, Window.GetState()), nil)
     end)
 
+    test("6.1b window: a journal that breaks halfway still gets its tier back", function()
+      setUp(raid())
+      stubJournal()
+      local walked = 0
+      _G.EJ_GetEncounterInfoByIndex = function() walked = walked + 1; error("journal broke") end
+      assertTrue(Window.Open(3420, 16))
+      assertEqual(walked, 1)
+      assertEqual(tierCalls, 2)
+      assertEqual(tier, 2)
+      Window.Close()
+    end)
+
     test("6.1b window: bosses are planned, then your own, then the journal's, named by plan or journal", function()
       setUp(raid())
       _G.RoomFortyDB.personalReminders = { ["3400-14"] = { custom = {
@@ -3932,6 +3944,216 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(shown, ui.marks)
       assertEqual(ui.renderer.Created(), created)
       Window.Close()
+    end)
+
+    local function regions(surfaceIndex, pool)
+      local _, ui = Window.GetState()
+      local p, out = ui.renderer.surfaces[surfaceIndex].pools[pool], {}
+      for _, region in ipairs(p and p.items or {}) do
+        if region:IsShown() then out[#out + 1] = region end
+      end
+      return out
+    end
+    local NAMES, LANES, RULER = 1, 2, 3
+    local function regionAt(surfaceIndex, pool, x, y)
+      for _, region in ipairs(regions(surfaceIndex, pool)) do
+        local point = region._points[1]
+        if math.abs(point.x - x) < 1e-6 and math.abs(point.y + y) < 1e-6 then return region end
+      end
+      error(string.format("no %s at %s, %s", pool, x, y))
+    end
+
+    test("6.1b window: zoomed, panned and scrolled, everything lands where the maths says", function()
+      local data = bigRaid()
+      data.bossTimelines["3420-16"].casts = { { 15, 444001, 1 }, { 18, 444001 }, { 130, 444001 } }
+      data.bossTimelines["3420-16"].abilities = { [444001] = { name = "Void Eruption", kind = "raid" } }
+      setUp(data)
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      state.collapsed.others = false
+      state.view.pps, state.view.from, state.scrollY = 10, 100, 30
+      Window.Rebuild()
+      assertEqual(state.view.pps, 10)
+      near(state.view.from, 100)
+      assertEqual(state.scrollY, 30)
+
+      local ability, lane
+      for _, row in ipairs(ui.layout.rows) do
+        if row.kind == "ability" then ability = row end
+        if row.kind == "lines" and row.key == "others" and not lane then lane = row end
+      end
+      local bar = regionAt(LANES, "bar", 300, ability.y + 6 - 30)
+      assertEqual(bar._h, 16)
+      regionAt(LANES, "chipEdge", 600, lane.y + 3 - 30)
+      regionAt(LANES, "tail", 600, lane.y + 6 - 30)
+      regionAt(LANES, "phaseLine", 199, 0)
+      regionAt(RULER, "badge", 200, 3)
+      local band = regionAt(LANES, "band", 200, 0)
+      assertEqual(band._w, 708)
+      assertEqual(band._h, Window.VIEW_H)
+
+      state.view.from = -10
+      Window.Rebuild()
+      local prePull = regionAt(LANES, "band", 0, 0)
+      assertEqual(prePull._w, 100)
+      regionAt(LANES, "phaseLine", 100, 0) -- the pull
+    end)
+
+    test("6.1b window: a reused region carries nothing over from the draw before", function()
+      setUp(raid())
+      local function own(id, t, more)
+        local e = { id = id, kind = "reminder", source = "added", at = 1, baseRev = 0, t = t, timer = "pull", spellId = 31821, text = id }
+        for k, v in pairs(more or {}) do e[k] = v end
+        return e
+      end
+      _G.RoomFortyDB.personalReminders = {
+        ["3499-16"] = { custom = {
+          own("own:1:1", 5, { muted = true }), own("own:1:2", 50), own("own:1:3", 250, { hidden = true }),
+        } },
+        ["0-16"] = { custom = { own("paste:1:1", 300, { source = "paste", edited = true }) } },
+      }
+      Window.Open(3499, 16)
+      local state, ui = Window.GetState()
+      state.showHidden = true
+      Window.Rebuild()
+      local function count(pool, test)
+        local n = 0
+        for _, region in ipairs(regions(LANES, pool)) do
+          if test(region) then n = n + 1 end
+        end
+        return n
+      end
+      local function redTail(r) return math.abs(r._colorTex[1] - 248 / 255) < 1e-6 end
+      assertEqual(count("icon", function(r) return r._desaturated end), 1)
+      assertTrue(count("icon", function(r) return r._alpha < 1 end) >= 2, "muted and hidden")
+      assertEqual(count("strip", function() return true end), 2, "edited and shared")
+      assertTrue(count("tail", redTail) > 0, "used again too soon")
+      local created = ui.renderer.Created()
+
+      _G.RoomFortyDB.personalReminders = { ["3499-16"] = { custom = {
+        own("own:2:1", 5), own("own:2:2", 200), own("own:2:3", 400), own("own:2:4", 600),
+      } } }
+      state.showHidden = false
+      MRF.FireCallback("PERSONAL_CMD", "")
+      assertEqual(#regions(LANES, "icon"), 4)
+      assertEqual(count("icon", function(r) return r._desaturated ~= false or r._alpha ~= 1 end), 0)
+      assertEqual(count("chipEdge", function(r) return r._alpha ~= 1 end), 0)
+      assertEqual(#regions(LANES, "strip"), 0)
+      assertEqual(count("tail", redTail), 0)
+      assertEqual(count("tail", function(r) return math.abs(r._colorTex[4] - 0.11) > 1e-6 or r._alpha ~= 1 end), 0)
+      assertEqual(ui.renderer.Created(), created)
+    end)
+
+    test("6.1b window: another boss or difficulty starts fitted and at the top", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state = Window.GetState()
+      for _, switch in ipairs({ { 3421, 15 }, { 3420, 16 }, { 3420, 14 } }) do
+        state.view.pps, state.view.from, state.scrollY = 12, 80, 30
+        state.collapsed.others = false
+        Window.SetBoss(switch[1], switch[2])
+        assertTrue(state.view.pps ~= 12, "view reset")
+        near(state.view.from, state.view.minT)
+        assertEqual(state.scrollY, 0)
+      end
+    end)
+
+    test("6.1b window: LFR can be picked, and is the last resort for a new boss", function()
+      local data = raid()
+      data.plans[3] = { encounterId = 3422, difficultyId = 17, week = "2026-12-15", planRev = 1, rows = {}, cds = {}, notes = {} }
+      data.plans[4] = { encounterId = 3423, difficultyId = 17, week = "2026-12-15", planRev = 1, rows = {}, cds = {}, notes = {} }
+      data.plans[5] = { encounterId = 3423, difficultyId = 14, week = "2026-12-15", planRev = 1, rows = {}, cds = {}, notes = {} }
+      setUp(data)
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      assertEqual(ui.diffDrop._options[1][2], "LFR")
+      Window.SetBoss(3422)
+      assertEqual(state.difficultyId, 17)
+      Window.SetBoss(3420, 16)
+      Window.SetBoss(3423)
+      assertEqual(state.difficultyId, 14, "a harder plan first")
+      assertTrue(Window.Command("3420 17"))
+      assertEqual(state.difficultyId, 17)
+    end)
+
+    test("6.1b window: right-drag keeps going outside and ends when released there; the pointer is scaled", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      local mouse, at, held = ui.mouse, { 0, 0 }, true
+      _G.GetCursorPosition = function() return at[1], at[2] end
+      _G.IsMouseButtonDown = function() return held end
+      local function pointAt(x, y, scale)
+        at[1], at[2] = (mouse:GetLeft() + x) * (scale or 1), (mouse:GetTop() - y) * (scale or 1)
+      end
+
+      mouse:SetScale(0.5)
+      pointAt(Canvas.NAMES_W + 454, 100, 0.5)
+      local under, fitted = TM.XToTime(state.view, 454), state.view.pps
+      mouse:Fire("OnMouseWheel", 1)
+      assertTrue(state.view.pps > fitted, "over the lanes, so it zooms")
+      near(TM.XToTime(state.view, 454), under)
+      mouse:SetScale(1)
+
+      pointAt(700, 100)
+      state.view.pps, state.view.from = 10, 60
+      mouse:Fire("OnEnter")
+      mouse:Fire("OnMouseDown", "RightButton")
+      mouse:Fire("OnLeave")
+      assertTrue(mouse:GetScript("OnUpdate") ~= nil, "still dragging")
+      pointAt(-200, -50)
+      mouse:Fire("OnUpdate")
+      local dragged = state.view.from
+      assertTrue(dragged > 60)
+      held = false
+      pointAt(400, 100)
+      mouse:Fire("OnUpdate")
+      near(state.view.from, dragged, "released: no more panning")
+      assertEqual(mouse:GetScript("OnUpdate"), nil)
+      _G.GetCursorPosition, _G.IsMouseButtonDown = nil, nil
+    end)
+
+    test("6.1b window: clearing pushed or pasted notes redraws, and it listens for what changes you", function()
+      setUp(raid())
+      Window.Open(3420, 16)
+      local _, ui = Window.GetState()
+      for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "ENCOUNTER_START", "GROUP_ROSTER_UPDATE",
+        "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" }) do
+        assertTrue(ui.frame._events[event], event)
+      end
+      for _, event in ipairs({ "CLEAR_LIVE_PUSH", "CLEAR_PASTED_NOTES" }) do
+        local model = ui.model
+        MRF.FireCallback(event, "")
+        assertTrue(ui.model ~= model, event)
+      end
+    end)
+
+    test("6.1b window: it comes to the front, stops a header drag on close, and leaves others' tooltips", function()
+      setUp(raid())
+      Window.Open(3420, 16)
+      local _, ui = Window.GetState()
+      assertTrue(ui.frame._toplevel)
+      local raised = ui.frame._raised or 0
+      assertTrue(raised > 0)
+      ui.frame.header:Fire("OnDragStart")
+      assertTrue(ui.frame._moving)
+      Window.Close()
+      assertFalse(ui.frame._moving)
+
+      Window.Open()
+      local realTooltip, hidden, owner = _G.GameTooltip, 0, nil
+      _G.GameTooltip = {
+        SetOwner = function(_, o) owner = o end, AddLine = function() end, Show = function() end,
+        Hide = function() hidden = hidden + 1 end, IsOwned = function(_, o) return owner == o end,
+      }
+      owner = ui.frame -- someone else's
+      ui.mouse:Fire("OnEnter")
+      ui.mouse:Fire("OnLeave")
+      assertEqual(hidden, 0)
+      owner = ui.mouse
+      ui.mouse:Fire("OnLeave")
+      assertEqual(hidden, 1)
+      _G.GameTooltip = realTooltip
     end)
 
     test("6.1b window: it shrinks to fit a small screen", function()
@@ -5534,6 +5756,93 @@ test("6.1b canvas: each thing that is missing is said in plain words, the worst 
   assertEqual(without({ plan = false, source = "paste" }), nil)
   assertEqual(without({ timeline = false }), "noTimeline")
   assertEqual(without({ lines = 0 }), "noLines")
+end)
+
+test("6.1b canvas: note codes read as names, and one raider's note joins that raider's lane", function()
+  local Canvas = Reminders.TimelineCanvas
+  local model = { abilities = {}, phases = {}, mine = {}, own = {},
+    plan = { rows = { rbob1234 = { name = "Bob", class = "MAGE" } } } }
+  local function who(owner) local name, classToken = Canvas.Who(model, { ownerName = owner }); return name, classToken end
+  local name, classToken = who("row:rbob1234")
+  assertEqual(name, "Bob")
+  assertEqual(classToken, "MAGE")
+  for owner, label in pairs({ ["row:gone"] = "A raider", ["class:WARRIOR"] = "Warrior", g3 = "Group 3", group8 = "Group 8",
+    dps = "DPS", tank = "Tanks", ["5"] = "Priest", ["105"] = "One spec", ["spec:105"] = "One spec",
+    ["group2 healer"] = "Group 2, Healers", Teammate = "Teammate" }) do
+    assertEqual(who(owner), label, owner)
+  end
+  _G.GetSpecializationInfoByID = function(id) return id, "Restoration", "", 1, "HEALER", "DRUID" end
+  assertEqual(who("spec:105"), "Restoration Druid")
+  _G.GetSpecializationInfoByID = nil
+
+  model.others = {
+    { id = "a", kind = "cd", absT = 10, ownerName = "Bob", ownerClass = "MAGE", text = "Cd" },
+    { id = "b", kind = "note", absT = 60, ownerName = "row:rbob1234", text = "Note" },
+  }
+  local layout = Canvas.Layout(model, { pps = 4 })
+  local lanes = {}
+  for _, row in ipairs(layout.rows) do
+    if row.key == "others" and row.kind == "lines" then lanes[#lanes + 1] = row end
+  end
+  assertEqual(#lanes, 1)
+  assertEqual(lanes[1].label, "Bob")
+  assertEqual(lanes[1].classToken, "MAGE")
+  assertEqual(lanes[1].count, 2)
+end)
+
+test("6.1b canvas: phase times come from the line, teammates are silent, empty lanes say why", function()
+  local Canvas = Reminders.TimelineCanvas
+  local model = { abilities = {}, phases = { { n = 1, t = 0, endT = 120 }, { n = 2, t = 120, endT = 300, label = "Intermission" } },
+    mine = { { id = "h", kind = "cd", absT = 5, hidden = true, isMine = true, text = "H" } },
+    own = { { id = "o", kind = "personal", absT = 8, hidden = true, isMine = true, text = "O" } }, others = {}, plan = { rows = {} } }
+  local function said(line)
+    local _, lines = Canvas.Describe(model, { kind = "lines" }, { line = line, label = "x" })
+    local text = {}
+    for i, l in ipairs(lines) do text[i] = l.text end
+    return table.concat(text, "\n")
+  end
+  -- Phase 2 line whose time falls before the second phase starts on this timeline.
+  local out = said({ kind = "cd", absT = 50, timer = "phase", ph = 2, pt = 10, isMine = true })
+  assertTrue(string.find(out, "Intermission +0:10", 1, true) ~= nil, out)
+  local theirs = said({ kind = "note", absT = 50, ownerName = "g2", soundName = "Bell", countdown = 5, ttsText = "Go" })
+  assertEqual(string.find(theirs, "Sound", 1, true), nil, theirs)
+  assertEqual(string.find(theirs, "Voice", 1, true), nil, theirs)
+  assertEqual(string.find(theirs, "Countdown", 1, true), nil, theirs)
+  assertTrue(string.find(said({ kind = "cd", absT = 1, isMine = true, countdown = 5 }), "Countdown from 5", 1, true) ~= nil)
+
+  local layout = Canvas.Layout(model, { pps = 4 })
+  local empties = {}
+  for _, row in ipairs(layout.rows) do
+    if row.kind == "lines" then empties[row.key] = row.empty end
+  end
+  assertEqual(empties.mine, "All hidden: use Show hidden")
+  assertEqual(empties.own, "All hidden: use Show hidden")
+  model.mine, model.own = {}, {}
+  for _, row in ipairs(Canvas.Layout(model, { pps = 4 }).rows) do
+    if row.kind == "lines" then empties[row.key] = row.empty end
+  end
+  assertEqual(empties.mine, "Nothing for you in this plan")
+  assertEqual(empties.own, "None yet")
+end)
+
+test("6.1b canvas: zooming in is only offered for casts that a closer zoom would part", function()
+  local Canvas = Reminders.TimelineCanvas
+  local function about(t2, pps)
+    local bars = Canvas.MergeSpans({ { t = 10, e = 10, n = 1 }, { t = t2, e = t2, n = 1 } }, pps)
+    assertEqual(#bars, 1)
+    local _, lines = Canvas.Describe({ phases = {} }, { kind = "ability", name = "A", abilityKind = "tank" }, bars[1])
+    local text = {}
+    for i, l in ipairs(lines) do text[i] = l.text end
+    return table.concat(text, "\n")
+  end
+  local far = about(10.5, 4)
+  assertTrue(string.find(far, "2 casts close together: zoom in to split them", 1, true) ~= nil, far)
+  assertTrue(string.find(far, "Tank hit", 1, true) ~= nil, far)
+  for _, case in ipairs({ { 10, 40 }, { 10.05, 4 }, { 10.05, 40 } }) do
+    local text = about(case[1], case[2])
+    assertTrue(string.find(text, "2 casts close together", 1, true) ~= nil, text)
+    assertEqual(string.find(text, "zoom in", 1, true), nil, text)
+  end
 end)
 
 test("6.1b: a plan line before the pull is marked so on the first compile", function()
