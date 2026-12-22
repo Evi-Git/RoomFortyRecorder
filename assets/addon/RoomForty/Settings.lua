@@ -32,7 +32,12 @@ local ui = {
   overridesOnly = false,
   rowPool = {},
   navButtons = {},
+  liveTestRunning = false,
 }
+
+local function liveTestLabel()
+  return ui.liveTestRunning and "Stop Test" or "Run 25s Audio Test"
+end
 
 local function formatValue(v)
   if type(v) == "boolean" then
@@ -1126,7 +1131,7 @@ local function ensureWindow()
   unlockBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 34)
 
   local testBtn = RF.Widgets.CreateButton(sidebar, {
-    label = "Run 25s Audio Test",
+    label = liveTestLabel(),
     width = 188,
     height = 24,
     fontSize = 11,
@@ -1138,9 +1143,7 @@ local function ensureWindow()
     end,
   })
   testBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 6)
-  RF.RegisterCallback("LIVE_TEST_CHANGED", Settings, function(_, running)
-    testBtn:SetLabel(running and "Stop Test" or "Run 25s Audio Test")
-  end)
+  f.testBtn = testBtn
 
   -- Right Content Well + Slim Custom Scrollbar
   local well = CreateFrame("Frame", nil, f.body, "BackdropTemplate")
@@ -1294,6 +1297,13 @@ if RF.IsWoW then
   end)
   RF.RegisterCallback("PROFILE_CHANGED", Settings, function()
     Settings.Refresh()
+  end)
+  -- A test can start before the window exists, so its state is kept here.
+  RF.RegisterCallback("LIVE_TEST_CHANGED", Settings, function(_, running)
+    ui.liveTestRunning = running == true
+    if ui.frame then
+      ui.frame.testBtn:SetLabel(liveTestLabel())
+    end
   end)
 end
 

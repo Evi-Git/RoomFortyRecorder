@@ -266,11 +266,11 @@ local function showBannerNotice(spellId, text, timed)
   end
 end
 
-local function presentNotice(payload, allowTts)
+local function presentNotice(payload, isTest)
   local text = Consumables.FormatNoticeText(payload.c, payload.n)
-  testEnded()
+  if not isTest then testEnded() end
   showBannerNotice(payload.s, text, true)
-  if allowTts and QoL.Get("qol.consumableTts", false) == true and RF.Audio and type(RF.Audio.Speak) == "function" then
+  if QoL.Get("qol.consumableTts", false) == true and RF.Audio and type(RF.Audio.Speak) == "function" then
     RF.Audio.Speak(text, { module = "QoL" })
   end
   return text
@@ -297,7 +297,7 @@ function Consumables.HandleSpellCast(unit, spellId, now)
     if not locked and type(RF.Comms.Send) == "function" then RF.Comms.Send("QOL_DROP", payload) end
   end
   if Consumables.IsTypeEnabled(entry.kind) and not Consumables.ShouldDedupe(RF.AddonKey(casterShort), entry.kind, now) then
-    presentNotice(payload, true)
+    presentNotice(payload)
     return true
   end
   return false
@@ -309,15 +309,15 @@ function Consumables.HandleCommsDrop(payload, _, now)
   local caster = Consumables.SanitizeText(QoL.ShortName(payload.c), 24)
   if not label or caster == "" then return false end
   if Consumables.ShouldDedupe(RF.AddonKey(caster), payload.k, now) then return false end
-  presentNotice({ k = payload.k, s = RF.SafeNumber(payload.s), n = label, c = caster }, true)
+  presentNotice({ k = payload.k, s = RF.SafeNumber(payload.s), n = label, c = caster })
   return true
 end
 
 function Consumables.ShowTestNotice()
-  local text = presentNotice({ k = "feast", s = TEST_SPELL_ID, n = TEST_SPELL_LABEL, c = "Room Forty" }, true)
   testActive = true
+  -- Before the notice speaks: taking the bar stops a running /rf test, which clears the voice.
   if RF.Widgets then RF.Widgets.ShowTestBar("qol", "NOTICE TEST RUNNING", Consumables.CancelTest) end
-  return text
+  return presentNotice({ k = "feast", s = TEST_SPELL_ID, n = TEST_SPELL_LABEL, c = "Room Forty" }, true)
 end
 
 --- Stop the sample notice at once, voice included. False when none is showing.

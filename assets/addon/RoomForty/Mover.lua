@@ -464,14 +464,12 @@ local function ensureGridAndInspector()
 
     local btnLock = RF.Widgets.CreateButton(inspectorFrame, {
       label = "Lock HUD",
-      tooltipTitle = "Lock HUD",
-      tooltip = "Press Esc to lock",
       width = 76,
       height = 26,
       fontSize = 11.5,
       variant = "accent",
       tooltipTitle = "Lock HUD",
-      tooltip = "Save anchor positions and return to normal play.",
+      tooltip = "Save anchor positions and return to normal play. Esc does the same.",
       onClick = function()
         Mover.Lock()
       end,

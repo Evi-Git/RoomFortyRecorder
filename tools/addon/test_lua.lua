@@ -3203,6 +3203,45 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.QoL.Consumables.ResetForTests()
   end)
 
+  test("/rf qol test during /rf test stops that test first, then speaks its own notice", function()
+    local slash = _G.SlashCmdList.ROOMFORTY
+    local realAfter, realSpeak, realClear = _G.C_Timer.After, MRF.Audio.Speak, MRF.Audio.ClearTTSQueue
+    local calls = {}
+    _G.C_Timer.After = function(delay, fn) if delay == 0 then fn() end end
+    MRF.Audio.Speak = function() calls[#calls + 1] = "speak" end
+    MRF.Audio.ClearTTSQueue = function() calls[#calls + 1] = "clear" end
+    MRF.Profile.SetOverride("qol.consumableTts", true)
+    slash("test")
+    slash("qol test")
+    assertFalse(MRem.Engine.IsTestRunning())
+    assertEqual(table.concat(calls, " "), "clear speak", "the old test's voice is cleared before the notice speaks")
+    assertTrue(_G.RoomFortyTestBar:IsShown(), "the bar now belongs to the notice test")
+    assertTrue(_G.RoomFortyQoLNoticeBanner:IsShown())
+    assertTrue(pressEscape())
+    assertFalse(_G.RoomFortyQoLNoticeBanner:IsShown())
+    assertEqual(table.concat(calls, " "), "clear speak clear")
+    MRF.Profile.SetOverride("qol.consumableTts", false)
+    _G.C_Timer.After, MRF.Audio.Speak, MRF.Audio.ClearTTSQueue = realAfter, realSpeak, realClear
+    MRF.QoL.Consumables.ResetForTests()
+  end)
+
+  test("Settings opened for the first time mid-test already says Stop Test", function()
+    local slash, oldSettings, oldFrame = _G.SlashCmdList.ROOMFORTY, MRF.Settings, _G.RoomFortySettingsFrame
+    loadAddonFile("assets/addon/RoomForty/Settings.lua") -- a window that was never opened
+    slash("test")
+    MRF.Settings.Open()
+    local btn = _G.RoomFortySettingsFrame.testBtn
+    assertEqual(btn.label:GetText(), "Stop Test")
+    btn:Fire("OnClick")
+    assertFalse(MRem.Engine.IsTestRunning())
+    assertEqual(btn.label:GetText(), "Run 25s Audio Test")
+    _G.RoomFortySettingsFrame:Hide()
+    for _, event in ipairs({ "SETTING_CHANGED", "PROFILE_CHANGED", "LIVE_TEST_CHANGED" }) do
+      MRF.UnregisterCallback(event, MRF.Settings)
+    end
+    MRF.Settings, _G.RoomFortySettingsFrame, _G.SlashCmdList.ROOMFORTY = oldSettings, oldFrame, slash
+  end)
+
   test("glowunit glows the named raider's frame while the reminder is up, and stops with it", function()
     local realUnitName = _G.UnitName
     _G.GetNumGroupMembers = function() return 2 end
