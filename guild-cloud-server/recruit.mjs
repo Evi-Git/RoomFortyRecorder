@@ -2,6 +2,8 @@
 //
 //   GET  /recruit                 the page (Discord sign-in, Officer role)
 //   GET  /recruit/score.mjs       scoring module, shared with the server tests
+//   GET  /recruit/theme.css       the app's colorways (generated, tools/recruit-theme.mjs)
+//   GET  /recruit/inter.woff2     the app's font
 //   GET  /recruit/logout          sign out of the page
 //   GET  /api/recruit/state       crawl status, settings, last run
 //   GET  /api/recruit/results     last crawl's candidates
@@ -86,12 +88,12 @@ export const createRecruit = ({ storage, readBody, json, fail, sessionFromToken,
     return Array.isArray(names) && names.some((n) => roles.includes(String(n).toLowerCase()));
   };
 
-  const sendFile = async (res, file, type) => {
+  const sendFile = async (res, file, type, cache = 'no-cache') => {
     const body = await fs.readFile(file);
     res.writeHead(200, {
       'Content-Type': type,
       'Content-Length': body.length,
-      'Cache-Control': 'no-cache',
+      'Cache-Control': cache,
     });
     res.end(body);
   };
@@ -108,16 +110,23 @@ export const createRecruit = ({ storage, readBody, json, fail, sessionFromToken,
   };
 
   const messagePage = (title, message, link) =>
-    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-    <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#171412;color:#e6ded1;font:15px/1.5 system-ui,sans-serif}
-    .card{max-width:420px;padding:28px;border:1px solid #39322d;border-radius:12px;background:#201c19}
-    h1{margin:0 0 8px;font:600 20px Georgia,serif;color:#cca85c}a{color:#cca85c}</style></head>
+    `<!doctype html><html lang="en" data-theme="champagne-titanium"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+    <link rel="stylesheet" href="/recruit/theme.css">
+    <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg-canvas);color:var(--text-primary);font:14px/1.5 var(--font-sans)}
+    .card{max-width:420px;padding:28px;border:1px solid var(--border-subtle);border-radius:16px;background:var(--bg-surface);box-shadow:var(--shadow-card)}
+    h1{margin:0 0 8px;font-size:22px;font-weight:700;letter-spacing:-.02em}p{color:var(--text-secondary)}a{color:var(--accent)}</style></head>
     <body><div class="card"><h1>${title}</h1><p>${message}</p>${link || ''}</div></body></html>`;
 
   /** Pages under /recruit. */
   const handlePage = async (req, res, parts, url) => {
     if (parts[1] === 'score.mjs') {
       return sendFile(res, path.join(HERE, 'recruit-score.mjs'), 'text/javascript; charset=utf-8');
+    }
+    if (parts[1] === 'theme.css') {
+      return sendFile(res, path.join(HERE, 'recruit-theme.css'), 'text/css; charset=utf-8');
+    }
+    if (parts[1] === 'inter.woff2') {
+      return sendFile(res, path.join(HERE, 'recruit-inter.woff2'), 'font/woff2', 'public, max-age=604800');
     }
     if (parts[1] === 'logout') {
       res.writeHead(302, {

@@ -11,9 +11,12 @@ import {
   roleForSpec,
   rolesFromPlayerDetails,
   serverSlug,
+  specBreakdown,
+  specCountsFromPlayerDetails,
+  specPullsOf,
   specsFromPlayerDetails,
 } from './recruit-analyze.mjs';
-import { rankCandidates } from './recruit-score.mjs';
+import { bossParse, metricsFor, playedSpecs, rankCandidates, specKey } from './recruit-score.mjs';
 
 const altar = DEFAULT_BOSSES.find((b) => b.name === 'The Coiled Altar');
 const ulatek = DEFAULT_BOSSES.find((b) => b.name === "Ula'tek");
@@ -196,4 +199,104 @@ test('parseCookies tolerates malformed percent-escapes without throwing', async 
   const parsed = parseCookies('bad=%E0%A4%A; rf_session=good%20token');
   assert.equal(parsed.bad, '%E0%A4%A');
   assert.equal(parsed.rf_session, 'good token');
+});
+
+test('pulls are counted per spec, and older cached reports still add up', () => {
+  const details = {
+    data: { playerDetails: { dps: [{ id: 11, specs: [{ spec: 'Demonology', count: 3 }, { spec: 'Affliction', count: 1 }] }] } },
+  };
+  const fights = [1, 2, 3, 4, 5].map((id) => ({ id, startTime: id * 1000, kill: false, friendlyPlayers: [11] }));
+  const part = analyzeBossReport({
+    boss: altar, fights, actors, abilities, specs: specsFromPlayerDetails(details), specCounts: specCountsFromPlayerDetails(details),
+  });
+  const lock = part.players['Locky-area-52'];
+  // Warcraft Logs only accounts for 4 of the 5 pulls: the main spec takes the rest.
+  assert.deepEqual(lock.specPulls, { Affliction: 1, Demonology: 4 });
+
+  // A report cached before specs were counted: all its pulls go to its main spec.
+  const old = JSON.parse(JSON.stringify(part));
+  delete old.players['Locky-area-52'].specPulls;
+  old.players['Locky-area-52'].spec = 'Affliction';
+  old.players['Locky-area-52'].pulls = 9;
+  assert.deepEqual({ ...specPullsOf(old.players['Locky-area-52']) }, { Affliction: 9 });
+  const total = mergeBossTotals(mergeBossTotals(null, part), old);
+  assert.deepEqual(total.players['Locky-area-52'].specPulls, { Affliction: 10, Demonology: 4 });
+  assert.equal(total.players['Locky-area-52'].spec, 'Affliction', 'the most played spec, not the first seen');
+  assert.deepEqual(lock.specPulls, { Affliction: 1, Demonology: 4 }, 'merging leaves the cached part alone');
+});
+
+test('a player changing role is not counted twice', () => {
+  const specs = [{ spec: 'Protection', count: 4 }, { spec: 'Arms', count: 6 }];
+  const counts = specCountsFromPlayerDetails({ playerDetails: { tanks: [{ id: 1, specs }], dps: [{ id: 1, specs }] } });
+  assert.deepEqual(counts.get(1), { Protection: 4, Arms: 6 });
+});
+
+test('each spec keeps its own parses, only for the role recruited for', () => {
+  const rows = specBreakdown(
+    { BeastMastery: 20, Marksmanship: 30 },
+    { ranks: [{ spec: 'Beast Mastery', rankPercent: 80 }, { spec: 'Marksmanship', rankPercent: 60 }, { spec: 'Survival', rankPercent: 95.55 }] },
+    'Hunter', 'dps',
+  );
+  assert.deepEqual(rows.map((r) => [r.spec, r.pulls, r.parse.median]), [['Marksmanship', 30, 60], ['BeastMastery', 20, 80], ['Survival', 0, 95.6]]);
+  const druid = specBreakdown({ Balance: 5 }, { ranks: [{ spec: 'Restoration', rankPercent: 99 }, { spec: 'Balance', rankPercent: 50 }] }, 'Druid', 'dps');
+  assert.deepEqual(druid.map((r) => r.spec), ['Balance']);
+});
+
+const warlock = () => {
+  const spec = (name, pulls, percents) => ({ spec: name, pulls, percents, parse: { best: Math.max(...percents), median: percents[0], kills: percents.length } });
+  return {
+    key: 'g|Locky', name: 'Locky', className: 'Warlock', spec: 'Demonology',
+    bosses: {
+      'The Coiled Altar': { pulls: 40, earlyDeaths: 4, parse: { best: 70, median: 70, kills: 1 }, specs: [spec('Affliction', 40, [70])] },
+      "Ula'tek": { pulls: 62, earlyDeaths: 2, parse: { best: 90, median: 80, kills: 2 }, specs: [spec('Demonology', 60, [90]), spec('Affliction', 2, [70])] },
+    },
+  };
+};
+
+test('one player on two specs is one row, and the parse follows the chosen specs', () => {
+  const c = warlock();
+  assert.deepEqual(playedSpecs(c).map((s) => [s.spec, s.pulls]), [['Demonology', 60], ['Affliction', 42]]);
+  assert.equal(metricsFor(c).parse, 75); // 70 and 80, both bosses.
+  const demo = { specs: new Set([specKey('Warlock', 'Demonology')]) };
+  assert.equal(metricsFor(c, demo).parse, 90);
+  assert.equal(bossParse(c, c.bosses['The Coiled Altar'], demo), null);
+  // Deaths stay the whole player's.
+  assert.equal(metricsFor(c, demo).pulls, 102);
+  assert.equal(metricsFor(c, demo).earlyDeaths, 6);
+  assert.equal(rankCandidates([c], { minPulls: 10 }).length, 1);
+  assert.notEqual(specKey('Mage', 'Frost'), specKey('DeathKnight', 'Frost'));
+  assert.equal(specKey('Death Knight', 'Frost'), specKey('DeathKnight', 'Frost'));
+});
+
+test('one odd pull does not list a player under that spec', () => {
+  const c = warlock();
+  c.bosses['The Coiled Altar'].specs = [{ spec: 'Demonology', pulls: 38, percents: [] }, { spec: 'Destruction', pulls: 2, percents: [] }];
+  assert.deepEqual(playedSpecs(c).map((s) => s.spec), ['Demonology']);
+});
+
+test('results from before specs were kept still show and rank', () => {
+  const c = warlock();
+  Object.values(c.bosses).forEach((b) => { delete b.specs; });
+  assert.deepEqual(playedSpecs(c).map((s) => [s.spec, s.pulls]), [['Demonology', 102]]);
+  assert.equal(metricsFor(c).parse, 75);
+  assert.equal(metricsFor(c, { specs: new Set([specKey('Warlock', 'Demonology')]) }).parse, 75);
+});
+
+test('the page can load its scoring, colours and font', async () => {
+  const { createRecruit } = await import('./recruit.mjs');
+  const recruit = createRecruit({ storage: '/nowhere', env: {}, sessionFromToken: () => null });
+  const get = async (name) => {
+    const out = {};
+    const res = { writeHead: (status, headers) => Object.assign(out, { status, headers }), end: (body) => { out.body = body; } };
+    await recruit.handlePage({ headers: {} }, res, ['recruit', name], new URL(`http://x/recruit/${name}`));
+    return out;
+  };
+  const files = { 'score.mjs': /^text\/javascript/, 'theme.css': /^text\/css/, 'inter.woff2': /^font\/woff2$/ };
+  for (const [name, type] of Object.entries(files)) {
+    const got = await get(name); // eslint-disable-line no-await-in-loop
+    assert.equal(got.status, 200, name);
+    assert.match(got.headers['Content-Type'], type);
+    assert.ok(got.body.length > 1000, name);
+  }
+  assert.equal((await get('settings.json')).status, 404);
 });

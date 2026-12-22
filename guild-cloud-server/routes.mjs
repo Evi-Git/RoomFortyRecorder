@@ -63,6 +63,8 @@ export const ROUTES = [
   { method: 'POST', path: '/link/:id/like', access: 'other', note: 'Public like button on the share page. Handled in requestHandler.' },
   { method: 'GET', path: '/recruit', access: 'other', note: 'Recruiting page: cookie session, recruit.mjs checks the recruit role itself.' },
   { method: 'GET', path: '/recruit/score.mjs', access: 'other', note: 'Script for the recruiting page (recruit.mjs).' },
+  { method: 'GET', path: '/recruit/theme.css', access: 'other', note: 'Colours for the recruiting page (recruit.mjs).' },
+  { method: 'GET', path: '/recruit/inter.woff2', access: 'other', note: 'Font for the recruiting page (recruit.mjs).' },
   { method: 'GET', path: '/recruit/logout', access: 'other', note: 'Clears the recruiting cookie (recruit.mjs).' },
   { method: 'GET', path: '/api/recruit/state', access: 'other', note: 'Cookie session; recruit.mjs checks the recruit role itself. Dispatched before handleApi, so the gate never sees it.' },
   { method: 'GET', path: '/api/recruit/results', access: 'other', note: 'Cookie session; recruit.mjs checks the recruit role itself. Dispatched before handleApi, so the gate never sees it.' },
