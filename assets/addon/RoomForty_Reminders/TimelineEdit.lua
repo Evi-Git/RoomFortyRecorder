@@ -183,7 +183,7 @@ local function refreshStrip()
     w.strip:Show()
     RF.Widgets.PushDialog(w.strip)
   end
-  w.title:SetText(Canvas.LineText(line) .. "  ·  " .. Canvas.FormatTime(line.absT, true))
+  w.title:SetText(Canvas.FormatTime(line.absT, true) .. "  ·  " .. Canvas.LineText(line)) -- a long name is cut, not the time
   local editable = not line.readOnly
   w.hideBtn[editable and "Show" or "Hide"](w.hideBtn)
   w.muteBtn[editable and "Show" or "Hide"](w.muteBtn)
@@ -842,6 +842,8 @@ local function buildStrip(footer, width)
   w.muteBtn = button(strip, 350, 66, "Mute", Edit.ToggleMuted, "A muted line shows without sound")
   w.resetBtn = button(strip, 420, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
   w.info = label(strip, 11, "statusAmber", 532, width - 540)
+  w.info:SetWordWrap(true) -- the longest explanations take the footer's second line
+  w.info:SetMaxLines(2)
   -- Escape hides the strip (the top dialog): that deselects. Hidden with the
   -- whole window, it still says it is shown.
   strip:SetScript("OnHide", function(self)
