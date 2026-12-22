@@ -247,7 +247,7 @@ export default class AppUpdater {
       await autoUpdater.checkForUpdates();
     } catch (err) {
       // The 'error' event usually fires too, but make sure we never leave
-      // the sidebar stuck on "Checking…".
+      // the Updates page stuck on "Checking…".
       this.onError(err);
     }
   }

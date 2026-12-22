@@ -34,6 +34,7 @@ const addonMock = {
   status: null as AddonSyncStatus | null,
   installAddons: jest.fn(),
   checkAddonUpdate: jest.fn(),
+  syncNow: jest.fn(),
 };
 jest.mock('../../renderer/addon/useAddonSync', () => ({
   useAddonSync: () => ({ ...addonMock }),
@@ -140,6 +141,7 @@ beforeEach(() => {
   addonMock.status = addon();
   addonMock.installAddons.mockReset();
   addonMock.checkAddonUpdate.mockReset();
+  addonMock.syncNow.mockReset().mockResolvedValue({ ok: true });
   serverMock.check = { state: 'current', server: '1.9.196' };
   permsMock.current = null;
   mockToast.mockClear();
@@ -300,6 +302,57 @@ describe('Addon card', () => {
     );
     expect(card('addon')).not.toContain('Up to date');
     expect(view.getAllByRole('alert')).toHaveLength(2);
+  });
+
+  test('a failed sync: the reason, no green pill, and Sync now', async () => {
+    addonMock.status = addon({ state: 'error', error: 'Sync broke' });
+    addonMock.syncNow.mockResolvedValue({ ok: false, error: 'still broke' });
+    const { view, card } = await open();
+    expect(card('addon')).toContain('Sync broke');
+    expect(card('addon')).not.toContain('Up to date');
+    await act(async () => {
+      fireEvent.click(view.getByText('Sync now'));
+    });
+    expect(addonMock.syncNow).toHaveBeenCalledWith(true);
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Addon sync failed' }),
+    );
+  });
+
+  test('no Sync now while nothing is wrong', async () => {
+    const { view } = await open();
+    expect(view.queryByText('Sync now')).toBeNull();
+  });
+
+  test('rows left over from before an install ask for nothing', async () => {
+    addonMock.status = addon({
+      bundledVersion: '1.1.0',
+      installedVersion: '1.1.0',
+      addons: [row('updateAvailable')],
+      addonNotice: {
+        from: '1.0.0',
+        to: '1.1.0',
+        needsGameRestart: false,
+        at: 5,
+      },
+    });
+    const { view, card } = await open();
+    expect(card('addon')).toContain('Room Forty addon updated to v1.1.0');
+    expect(card('addon')).not.toContain('ready to install');
+    expect(card('addon')).not.toContain('Update available');
+    expect(view.queryByText(/^Update (to|addons)/)).toBeNull();
+  });
+
+  test('before the first look at the folders it is only checking', async () => {
+    addonMock.status = addon({
+      inspected: false,
+      installedVersion: null,
+      bundledVersion: null,
+      addons: [],
+    });
+    const { card } = await open();
+    expect(card('addon')).toContain('Checking…');
+    expect(card('addon')).not.toContain('no addon to install');
   });
 
   test('no WoW folder: says so, with no install button', async () => {

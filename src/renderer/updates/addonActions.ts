@@ -1,12 +1,26 @@
 /**
- * [RoomFortyRecorder] Install, update or repair the Room Forty addons and say
- * how it went. Settings > Game and the Updates page share it.
+ * [RoomFortyRecorder] Sync, install, update or repair the Room Forty addons and
+ * say how it went. Settings > Game and the Updates page share these.
  */
 import type { Dispatch, SetStateAction } from 'react';
 import type { ConfigurationSchema } from 'config/configSchema';
 import type { AddonSyncResponse, AddonSyncStatus } from 'main/addon/types';
 import { toast } from '../components/Toast/useToast';
 import { friendlyError } from '../friendlyError';
+
+/** Settings' "Sync raid data" and the Updates page's "Sync now". */
+export const syncAddonAndReport = async (
+  sync: (force?: boolean) => Promise<AddonSyncResponse<unknown>>,
+) => {
+  const res = await sync(true);
+  if (!res.ok) {
+    toast({
+      title: 'Addon sync failed',
+      description: friendlyError(res.error),
+      variant: 'destructive',
+    });
+  }
+};
 
 export const installAddonsAndReport = async (
   repair: boolean,

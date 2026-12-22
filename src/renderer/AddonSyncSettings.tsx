@@ -31,7 +31,10 @@ import Switch from './components/Switch/Switch';
 import { toast } from './components/Toast/useToast';
 import { timeOfDay } from './clock';
 import { useGoTo } from './nav/goTo';
-import { installAddonsAndReport } from './updates/addonActions';
+import {
+  installAddonsAndReport,
+  syncAddonAndReport,
+} from './updates/addonActions';
 import { friendlyError } from './friendlyError';
 import { pathSelect } from './rendererutils';
 import {
@@ -164,14 +167,7 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
   const handleSyncNow = async () => {
     setBusyOp('sync');
     try {
-      const res = await syncNow(true);
-      if (!res.ok) {
-        toast({
-          title: 'Addon sync failed',
-          description: friendlyError(res.error),
-          variant: 'destructive',
-        });
-      }
+      await syncAddonAndReport(syncNow);
     } finally {
       setBusyOp(null);
     }

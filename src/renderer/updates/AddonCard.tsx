@@ -4,7 +4,10 @@ import type { ConfigurationSchema } from 'config/configSchema';
 import type { AddonSyncStatus } from 'main/addon/types';
 import { Pages } from 'main/types';
 import { addonNoticeText } from '../addon/AddonUpdateNotice';
-import { getAddonInstallSummary } from '../addon/addonStatus';
+import {
+  getAddonInstallSummary,
+  getPendingAddonSummary,
+} from '../addon/addonStatus';
 import { useAddonSync } from '../addon/useAddonSync';
 import { timeOfDay } from '../clock';
 import { Button } from '../components/Button/Button';
@@ -21,9 +24,9 @@ import {
 import { toast } from '../components/Toast/useToast';
 import { friendlyError } from '../friendlyError';
 import { useGoTo } from '../nav/goTo';
-import { installAddonsAndReport } from './addonActions';
+import { installAddonsAndReport, syncAddonAndReport } from './addonActions';
 
-type Summary = ReturnType<typeof getAddonInstallSummary>;
+type Summary = ReturnType<typeof getPendingAddonSummary>;
 
 /** The line under the addon's name, and the pill beside the button. */
 const describe = (
@@ -69,11 +72,12 @@ const AddonCard = ({
 }: {
   setConfig: Dispatch<SetStateAction<ConfigurationSchema>>;
 }) => {
-  const { status, installAddons, checkAddonUpdate } = useAddonSync();
+  const { status, syncNow, installAddons, checkAddonUpdate } = useAddonSync();
   const goTo = useGoTo();
-  const [installing, setInstalling] = useState(false);
+  const [working, setWorking] = useState(false);
 
-  if (!status) {
+  // Until main has looked at the addon folders there is nothing to say.
+  if (!status || status.inspected === false) {
     return (
       <SettingsSection title="Addon">
         <div data-testid="updates-addon">
@@ -85,15 +89,27 @@ const AddonCard = ({
     );
   }
 
-  const summary = getAddonInstallSummary(status);
+  const summary = getPendingAddonSummary(status);
   const { addonUpdate, addonNotice: notice, installedVersion } = status;
   const noFolder = !status.wowRetailPath;
-  const busy = installing || status.state === 'syncing';
+  const busy = working || status.state === 'syncing';
+  const failed = status.state === 'error';
   const line = describe(status, summary);
   const canInstall = !noFolder && summary.hasBundled && summary.actionRequired;
+  // Nothing to sync into yet: the same rule as Settings' button.
+  const canSync = summary.anyInstalled || status.autoSync;
+
+  const sync = async () => {
+    setWorking(true);
+    try {
+      await syncAddonAndReport(syncNow);
+    } finally {
+      setWorking(false);
+    }
+  };
 
   const install = async () => {
-    setInstalling(true);
+    setWorking(true);
     try {
       await installAddonsAndReport(
         !summary.needsInstall && !summary.needsUpdate,
@@ -101,7 +117,7 @@ const AddonCard = ({
         setConfig,
       );
     } finally {
-      setInstalling(false);
+      setWorking(false);
     }
   };
 
@@ -162,7 +178,7 @@ const AddonCard = ({
             help={
               <>
                 {busy ? 'Working…' : line.text}
-                {status.state === 'error' && status.error && (
+                {failed && status.error && (
                   <p role="alert" className="m-0 mt-1 text-error-text">
                     {friendlyError(status.error)}
                   </p>
@@ -173,11 +189,25 @@ const AddonCard = ({
             {busy ? (
               <Spinner size={14} label="Updating the addon" />
             ) : (
-              line.pill && (
+              line.pill &&
+              // No "all is well" green beside a sync that failed.
+              !(failed && line.tone === 'success') && (
                 <StatusPill tone={line.tone} dot>
                   {line.pill}
                 </StatusPill>
               )
+            )}
+            {failed && (
+              <Button
+                variant="outline"
+                size="xs"
+                className={`${settingsButtonClass} gap-1.5`}
+                disabled={busy || !canSync}
+                onClick={sync}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                Sync now
+              </Button>
             )}
             {canInstall && (
               <Button

@@ -10,7 +10,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { AddonSyncStatus } from 'main/addon/types';
-import { getAddonInstallSummary } from '../addon/addonStatus';
+import { getPendingAddonSummary } from '../addon/addonStatus';
 import { useAddonSync } from '../addon/useAddonSync';
 import { PREF, session } from '../prefs';
 import { useAppUpdate } from './store';
@@ -31,12 +31,7 @@ export const updatePulse = ({
   if (!addon) return null;
 
   const notice = addon.addonNotice;
-  // Once the bundled version has been installed (the notice says so), rows
-  // that still say "update available" are out of date.
-  const waiting =
-    getAddonInstallSummary(addon).needsUpdate &&
-    addon.state !== 'syncing' &&
-    notice?.to !== addon.bundledVersion;
+  const waiting = getPendingAddonSummary(addon).needsUpdate;
   const reload =
     Boolean(notice) && addon.installedVersion !== null && notice?.at !== seenAt;
 

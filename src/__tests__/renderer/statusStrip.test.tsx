@@ -29,6 +29,14 @@ const signInWithDiscord = jest.fn(
   () => new Promise((resolve) => (finishSignIn = resolve)),
 );
 const cancelDiscordSignIn = jest.fn();
+const forceStopRecording = jest.fn();
+const reconfigureCloud = jest.fn();
+const invoke = jest.fn((channel: string, args?: unknown[]) => {
+  void args;
+  if (channel === 'uploadFailureAction') return Promise.resolve(failures);
+  // Never answered: these tests push what they need.
+  return new Promise(() => {});
+});
 
 (window as unknown as { electron: unknown }).electron = {
   ipcRenderer: {
@@ -38,16 +46,12 @@ const cancelDiscordSignIn = jest.fn();
       listeners.set(channel, set);
       return () => set.delete(fn);
     },
-    invoke: (channel: string) => {
-      if (channel === 'uploadFailureAction') return Promise.resolve(failures);
-      // Never answered: these tests push what they need.
-      return new Promise(() => {});
-    },
+    invoke,
     sendMessage,
     signInWithDiscord,
     cancelDiscordSignIn,
-    reconfigureCloud: jest.fn(),
-    forceStopRecording: jest.fn(),
+    reconfigureCloud,
+    forceStopRecording,
   },
 };
 
@@ -70,6 +74,8 @@ const { resetAppUpdateStoreForTests } =
   require('../../renderer/updates/store') as typeof import('../../renderer/updates/store');
 const { resetAddonSyncForTests } =
   require('../../renderer/addon/useAddonSync') as typeof import('../../renderer/addon/useAddonSync');
+const { TabsContext } =
+  require('../../renderer/tabs/tabs') as typeof import('../../renderer/tabs/tabs');
 
 type Recorder = React.ContextType<typeof RecorderContext>;
 
@@ -121,6 +127,24 @@ const strip = () => document.querySelector('[data-status="strip"]');
 const dot = () => document.querySelector('[data-status="strip-dot"]');
 const details = () => document.querySelector('[data-status-details]');
 const flush = () => act(async () => {});
+
+const inDetails = (text: string) =>
+  [...details()!.querySelectorAll('button')].find(
+    (b) => b.textContent === text,
+  )!;
+/** A key on whatever has focus, with what a browser then does to a button. */
+const press = (key: ' ' | 'Enter') => {
+  const el = document.activeElement as HTMLElement;
+  fireEvent.keyDown(el, { key });
+  if (el.tagName === 'BUTTON') fireEvent.click(el);
+};
+const later = () => act(() => new Promise((r) => setTimeout(r, 5)));
+const upload = (id: string) => ({
+  id,
+  name: `Pull ${id}`,
+  message: 'No space',
+  at: 0,
+});
 
 const connected: SignIn = { state: 'connected' };
 const signedOut: SignIn = { state: 'signedOut' };
@@ -293,6 +317,204 @@ describe('status strip', () => {
       target: { tab: 'game', section: undefined },
     });
     expect(details()).toBeNull();
+  });
+});
+
+describe('status strip details: actions', () => {
+  const recording = { recorderStatus: RecStatus.Recording };
+
+  it('never opens with a button focused, so Space cannot stop a recording', async () => {
+    failures = [upload('1'), upload('2')];
+    render(tree(recorderState(connected, recording)));
+    await flush();
+    fireEvent.click(strip()!);
+    await later();
+    expect(document.activeElement).toBe(details());
+    press(' ');
+    press('Enter');
+    expect(forceStopRecording).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith('uploadFailureAction', [
+      expect.objectContaining({ action: 'dismiss' }),
+    ]);
+  });
+
+  it('ends the recording with Force Stop', async () => {
+    render(tree(recorderState(connected, recording)));
+    await flush();
+    fireEvent.click(strip()!);
+    fireEvent.click(inDetails('Force Stop'));
+    expect(forceStopRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts down to the next try and tries now when asked', async () => {
+    jest.useFakeTimers();
+    try {
+      const offline: SignIn = {
+        state: 'offline',
+        attempt: 1,
+        nextRetryAt: Date.now() + 30_000,
+      };
+      render(tree(recorderState(offline)));
+      await flush();
+      fireEvent.click(strip()!);
+      expect(details()!.textContent).toContain('30 s');
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(details()!.textContent).toContain('25 s');
+      fireEvent.click(inDetails('Try now'));
+      expect(reconfigureCloud).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('retries and dismisses the upload that was asked for', async () => {
+    failures = [upload('1'), upload('2')];
+    render(tree(recorderState(connected)));
+    await flush();
+    fireEvent.click(strip()!);
+    const rows = () => [...details()!.querySelectorAll('li')];
+    const inRow = (i: number, text: string) =>
+      [...rows()[i].querySelectorAll('button')].find(
+        (b) => b.textContent === text,
+      )!;
+    const sent = (action: object) =>
+      expect(invoke).toHaveBeenLastCalledWith('uploadFailureAction', [action]);
+
+    fireEvent.click(inRow(1, 'Try again'));
+    sent({ action: 'retry', id: '2' });
+    await flush();
+    fireEvent.click(inRow(0, 'Dismiss'));
+    sent({ action: 'dismiss', id: '1' });
+    await flush();
+    fireEvent.click(inDetails('Dismiss all'));
+    sent({ action: 'dismissAll', id: undefined });
+  });
+
+  it('shows an upload failure main pushes later', async () => {
+    render(tree(recorderState(connected)));
+    await flush();
+    expect(strip()).toBeNull();
+    emit('uploadFailures', [upload('1')]);
+    expect(strip()!.textContent).toBe('1 upload failed');
+    emit('uploadFailures', []);
+    expect(strip()).toBeNull();
+  });
+
+  it('closes when the tab changes', async () => {
+    const value = recorderState(signedOut);
+    const inTab = (activeId: string) => (
+      <TabsContext.Provider value={{ activeId } as never}>
+        {tree(value)}
+      </TabsContext.Provider>
+    );
+    const view = render(inTab('a'));
+    await flush();
+    fireEvent.click(strip()!);
+    expect(details()).not.toBeNull();
+    view.rerender(inTab('b'));
+    expect(details()).toBeNull();
+  });
+});
+
+describe('status strip focus', () => {
+  const below = React.createRef<HTMLDivElement>();
+  const withButtonBelow = () => (
+    <TooltipProvider>
+      <RecorderContext.Provider value={recorderState(connected)}>
+        <StatusStrip nextRef={below} />
+      </RecorderContext.Provider>
+      <div ref={below}>
+        <button type="button" disabled>
+          Off
+        </button>
+        <button type="button">Go live</button>
+      </div>
+    </TooltipProvider>
+  );
+  const open = async () => {
+    render(withButtonBelow());
+    await flush();
+    fireEvent.click(strip()!);
+    await later();
+  };
+  const dismiss = async (how: 'keyboard' | 'mouse') => {
+    const button = inDetails('Dismiss');
+    act(() => button.focus());
+    if (how === 'mouse') fireEvent.pointerDown(button);
+    else fireEvent.keyDown(button, { key: 'Enter' });
+    failures = failures.slice(1);
+    fireEvent.click(button);
+    await later();
+  };
+
+  it('moves below the strip when the last problem is dismissed by key', async () => {
+    failures = [upload('1')];
+    await open();
+    await dismiss('keyboard');
+    expect(strip()).toBeNull();
+    expect(document.activeElement!.textContent).toBe('Go live');
+  });
+
+  it('does not jump anywhere for the mouse', async () => {
+    failures = [upload('1')];
+    await open();
+    await dismiss('mouse');
+    expect(strip()).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('stays in the details while a problem is left', async () => {
+    failures = [upload('1'), upload('2')];
+    await open();
+    await dismiss('keyboard');
+    expect(document.activeElement).toBe(details());
+  });
+});
+
+describe('status strip wording', () => {
+  const saving = {
+    savingStatus: SaveStatus.Saving,
+    micStatus: MicStatus.MUTED,
+  };
+
+  it('says it all to a screen reader, unfolded too', async () => {
+    render(
+      tree(
+        recorderState(signedOut, {
+          recorderStatus: RecStatus.Recording,
+          ...saving,
+        }),
+      ),
+    );
+    await flush();
+    expect(strip()!.getAttribute('aria-label')).toBe(
+      'Status: Recording Muted Saving Not signed in',
+    );
+  });
+
+  it('gives up the saving icon before the problem', async () => {
+    const value = (signIn: SignIn) =>
+      recorderState(signIn, {
+        recorderStatus: RecStatus.Recording,
+        ...saving,
+      });
+    const view = render(tree(value(connected)));
+    await flush();
+    const icon = () => strip()!.querySelector('[aria-label="Saving"]');
+    expect(icon()).not.toBeNull();
+    view.rerender(tree(value(signedOut)));
+    expect(icon()).toBeNull();
+    expect(strip()!.querySelector('[aria-label="Muted"]')).not.toBeNull();
+  });
+
+  it('has a word while finishing with a problem', async () => {
+    render(
+      tree(recorderState(signedOut, { recorderStatus: RecStatus.Overrunning })),
+    );
+    await flush();
+    expect(strip()!.textContent).toBe('FinishingNot signed in');
   });
 });
 

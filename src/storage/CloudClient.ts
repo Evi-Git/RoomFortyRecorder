@@ -692,7 +692,7 @@ export default class CloudClient implements StorageClient {
 
   /**
    * Check again in delayMs. Replaces any retry already waiting. The state
-   * carries nextRetryAt so the card can show a countdown.
+   * carries nextRetryAt so the status details can show a countdown.
    */
   private scheduleRetry(delayMs: number) {
     this.clearRetryTimer();
@@ -1128,7 +1128,7 @@ export default class CloudClient implements StorageClient {
       })
       .catch((error) => {
         // A 401 here means the session or the role is gone; look again so the
-        // card shows why. Does nothing unless we thought we were connected.
+        // status strip shows why. Does nothing unless we thought we were connected.
         if (axios.isAxiosError(error) && error.response?.status === 401) {
           this.recheckAfter401();
         }

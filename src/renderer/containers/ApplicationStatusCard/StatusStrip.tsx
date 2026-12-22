@@ -7,7 +7,7 @@
  * It is always mounted, so upload progress, the server check and a Discord
  * sign-in in progress survive the strip and its details coming and going.
  */
-import { useEffect, useState } from 'react';
+import { RefObject, useContext, useEffect, useRef, useState } from 'react';
 import { HardDriveDownload, Mic, MicOff } from 'lucide-react';
 import { getLocalePhrase } from 'localisation/translations';
 import { Phrase } from 'localisation/phrases';
@@ -26,6 +26,7 @@ import {
 } from 'renderer/nav/statusDetails';
 import { useRecorder, RecorderState } from 'renderer/recorder/RecorderContext';
 import { secToMmSs } from 'renderer/rendererutils';
+import { TabsContext } from 'renderer/tabs/tabs';
 import { recorderLine } from 'renderer/sidebarStatus';
 import { sidebarLabels } from 'renderer/sidebarLabels';
 import { usePreviewOverlay } from 'renderer/usePreviewOverlay';
@@ -52,12 +53,58 @@ const useRecordingSeconds = (start: number | undefined) => {
   return Math.max(0, Math.floor((now - start) / 1000));
 };
 
+/**
+ * Focus must not drop to <body> when the button holding it goes with what it
+ * fixed. While the details are still there they take it; when the whole strip
+ * goes, a keyboard user lands on the first button below it.
+ */
+const useKeptFocus = (
+  shown: boolean,
+  contentRef: RefObject<HTMLDivElement | null>,
+  nextRef: RefObject<HTMLElement | null> | undefined,
+) => {
+  const inside = useRef(false);
+  const byKeyboard = useRef(false);
+  useEffect(() => {
+    if (!inside.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    if (shown) {
+      if (contentRef.current?.isConnected) contentRef.current.focus();
+      return;
+    }
+    inside.current = false;
+    if (byKeyboard.current) {
+      nextRef?.current
+        ?.querySelector<HTMLElement>('button:not(:disabled)')
+        ?.focus();
+    }
+  });
+  // React events reach these from the details too, portal or not.
+  return {
+    onFocus: () => {
+      inside.current = true;
+    },
+    onBlur: () => {
+      inside.current = false;
+    },
+    onKeyDownCapture: () => {
+      byKeyboard.current = true;
+    },
+    onPointerDownCapture: () => {
+      byKeyboard.current = false;
+    },
+  };
+};
+
 const Strip = ({
   recorder,
   compact,
+  nextRef,
 }: {
   recorder: RecorderState;
   compact: boolean;
+  nextRef?: RefObject<HTMLElement | null>;
 }) => {
   const {
     recorderStatus,
@@ -111,14 +158,38 @@ const Strip = ({
   useEffect(() => {
     setOverlayOpen(open && shown);
   }, [open, shown, setOverlayOpen]);
+  // Another tab is another screen: don't keep the details over it.
+  const activeTab = useContext(TabsContext)?.activeId;
+  useEffect(() => () => closeStatusDetails(), [activeTab]);
+
+  const contentRef = useRef<HTMLDivElement>(null);
+  const keptFocus = useKeptFocus(shown, contentRef, nextRef);
 
   const renderStrip = () => {
     const label = recorderLine(recorderStatus, error, sidebarLabels(language));
     const tone = busy ? 'rec' : top.tone;
     const time = seconds === null ? '' : secToMmSs(seconds);
     const problem = top ? (top.short ?? top.text) : '';
+    // With a problem beside it the timer speaks for the recording; a short
+    // word stands in when there is none.
+    const word = !top
+      ? label.text
+      : time
+        ? ''
+        : recorderStatus === RecStatus.Overrunning
+          ? 'Finishing'
+          : label.text;
+    const mic =
+      busy && micStatus === MicStatus.LISTENING
+        ? getLocalePhrase(language, Phrase.MicListeningTooltip)
+        : busy && micStatus === MicStatus.MUTED
+          ? getLocalePhrase(language, Phrase.MicMutedTooltip)
+          : '';
+    const saving = savingStatus === SaveStatus.Saving;
     const summary = [
       busy ? [label.text, time].filter(Boolean).join(' ') : '',
+      mic,
+      saving ? 'Saving' : '',
       problem,
       more > 0 ? `+${more}` : '',
     ]
@@ -154,6 +225,7 @@ const Strip = ({
         type="button"
         data-status="strip"
         data-state={tone}
+        aria-label={`Status: ${summary}`}
         title={title}
         className={cn(
           box,
@@ -163,28 +235,20 @@ const Strip = ({
         <Dot tone={tone} pulse={busy} />
         {busy && (
           <span className="flex min-w-0 shrink-0 items-center gap-x-1.5 text-foreground-lighter">
-            {!top && <span>{label.text}</span>}
+            {word && <span>{word}</span>}
             {time && (
               <span className="num font-normal text-foreground">{time}</span>
             )}
             {micStatus === MicStatus.LISTENING && (
-              <Mic
-                size={14}
-                aria-label={getLocalePhrase(
-                  language,
-                  Phrase.MicListeningTooltip,
-                )}
-              />
+              <Mic size={14} aria-label={mic} />
             )}
             {micStatus === MicStatus.MUTED && (
-              <MicOff
-                size={14}
-                aria-label={getLocalePhrase(language, Phrase.MicMutedTooltip)}
-              />
+              <MicOff size={14} aria-label={mic} />
             )}
           </span>
         )}
-        {savingStatus === SaveStatus.Saving && (
+        {/* The first to go when room is short: the problem must stay readable. */}
+        {saving && !(mic && top) && (
           <HardDriveDownload
             size={14}
             className="shrink-0 text-foreground"
@@ -208,41 +272,59 @@ const Strip = ({
   return (
     <>
       <SidebarUploadWidget transfers={transfers} compact={compact} />
-      {shown && (
-        <Popover
-          open={open}
-          onOpenChange={(next) =>
-            next ? openStatusDetails() : closeStatusDetails()
-          }
-        >
-          <PopoverTrigger asChild>{renderStrip()}</PopoverTrigger>
-          <PopoverContent
-            side="right"
-            align="end"
-            sideOffset={16}
-            collisionPadding={8}
-            aria-label="Status details"
-            data-status-details=""
-            className="w-[340px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto font-sans"
+      <div className="contents" {...keptFocus}>
+        {shown && (
+          <Popover
+            open={open}
+            onOpenChange={(next) =>
+              next ? openStatusDetails() : closeStatusDetails()
+            }
           >
-            <StatusDetails
-              recorder={recorder}
-              input={input}
-              problems={problems}
-              busy={busy}
-              discord={discord}
-              uploads={uploads}
-            />
-          </PopoverContent>
-        </Popover>
-      )}
+            <PopoverTrigger asChild>{renderStrip()}</PopoverTrigger>
+            <PopoverContent
+              ref={contentRef}
+              side="right"
+              align="end"
+              sideOffset={16}
+              collisionPadding={8}
+              aria-label="Status details"
+              data-status-details=""
+              // Never a button: the first one can end the recording or
+              // throw something away, and Space would press it.
+              onOpenAutoFocus={(e) => {
+                e.preventDefault();
+                contentRef.current?.focus();
+              }}
+              className="w-[340px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto font-sans"
+            >
+              <StatusDetails
+                recorder={recorder}
+                input={input}
+                problems={problems}
+                busy={busy}
+                discord={discord}
+                uploads={uploads}
+              />
+            </PopoverContent>
+          </Popover>
+        )}
+      </div>
     </>
   );
 };
 
-const StatusStrip = ({ compact = false }: { compact?: boolean }) => {
+const StatusStrip = ({
+  compact = false,
+  nextRef,
+}: {
+  compact?: boolean;
+  /** Holds the buttons below the strip, for focus when the strip goes. */
+  nextRef?: RefObject<HTMLElement | null>;
+}) => {
   const recorder = useRecorder();
-  return recorder ? <Strip recorder={recorder} compact={compact} /> : null;
+  return recorder ? (
+    <Strip recorder={recorder} compact={compact} nextRef={nextRef} />
+  ) : null;
 };
 
 export default StatusStrip;

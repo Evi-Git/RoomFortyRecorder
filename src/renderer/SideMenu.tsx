@@ -389,6 +389,9 @@ const SideMenu = (props: IProps) => {
     );
   };
 
+  // Where focus goes when the status strip disappears from under it.
+  const belowStripRef = useRef<HTMLDivElement>(null);
+
   return (
     <SidebarRailContext.Provider value={rail}>
       <div
@@ -498,43 +501,45 @@ const SideMenu = (props: IProps) => {
         </ScrollArea>
 
         <div className="mt-auto w-full shrink-0 border-t border-panel-line pt-2">
-          <StatusStrip compact={rail} />
-          <LiveButton compact={rail} />
-          <div
-            // Seven 28px buttons with 1px gaps fit one row at 232px.
-            className={`mt-2 flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-7 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
-              rail
-                ? 'grid grid-cols-2 justify-items-center gap-x-0.5 gap-y-0.5 [&_button]:w-6'
-                : 'gap-x-px gap-y-1 [&_button]:w-7'
-            }`}
-          >
-            {setupDestinations.map(renderSetupButton)}
-            <UpdateNotifier
-              open={currentId === 'updates'}
-              onOpen={(newTab) => openDestination('updates', newTab)}
-            />
-            <DiagnosticsDialog
-              appState={appState}
-              setPreviewEnabled={setPreviewEnabled}
+          <StatusStrip compact={rail} nextRef={belowStripRef} />
+          <div ref={belowStripRef} className="contents">
+            <LiveButton compact={rail} />
+            <div
+              // Seven 28px buttons with 1px gaps fit one row at 232px.
+              className={`mt-2 flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-7 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
+                rail
+                  ? 'grid grid-cols-2 justify-items-center gap-x-0.5 gap-y-0.5 [&_button]:w-6'
+                  : 'gap-x-px gap-y-1 [&_button]:w-7'
+              }`}
             >
-              <Button
-                variant="ghost"
-                size="icon"
-                title="Diagnostics"
-                aria-label="Diagnostics"
+              {setupDestinations.map(renderSetupButton)}
+              <UpdateNotifier
+                open={currentId === 'updates'}
+                onOpen={(newTab) => openDestination('updates', newTab)}
+              />
+              <DiagnosticsDialog
+                appState={appState}
+                setPreviewEnabled={setPreviewEnabled}
               >
-                <FileText size={16} />
-              </Button>
-            </DiagnosticsDialog>
-            <TestButton
-              recorderStatus={recorderStatus}
-              appState={appState}
-              activityStatus={activityStatus}
-            />
-            <BugButton
-              appState={appState}
-              setPreviewEnabled={setPreviewEnabled}
-            />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title="Diagnostics"
+                  aria-label="Diagnostics"
+                >
+                  <FileText size={16} />
+                </Button>
+              </DiagnosticsDialog>
+              <TestButton
+                recorderStatus={recorderStatus}
+                appState={appState}
+                activityStatus={activityStatus}
+              />
+              <BugButton
+                appState={appState}
+                setPreviewEnabled={setPreviewEnabled}
+              />
+            </div>
           </div>
           {!rail && appVersion && (
             <div className="mt-1 text-center font-sans text-xs text-foreground">

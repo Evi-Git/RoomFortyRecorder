@@ -357,6 +357,29 @@ export const getAddonInstallSummary = (
   };
 };
 
+/**
+ * The install summary without an update that isn't really waiting: once the
+ * bundled version has been installed (the notice says so), rows that still say
+ * "update available" are out of date, and while syncing it is being dealt
+ * with. The update arrow and the Updates page share this.
+ */
+export const getPendingAddonSummary = (
+  status: AddonSyncStatus,
+): AddonInstallSummary => {
+  const summary = getAddonInstallSummary(status);
+  const stale =
+    summary.needsUpdate &&
+    (status.state === 'syncing' ||
+      status.addonNotice?.to === status.bundledVersion);
+  if (!stale) return summary;
+  return {
+    ...summary,
+    needsUpdate: false,
+    actionRequired: summary.needsRepair || summary.needsInstall,
+    primaryLabel: summary.needsRepair ? 'Repair addons' : summary.primaryLabel,
+  };
+};
+
 export type AddonProblem = {
   tone: 'bad' | 'warn';
   text: string;

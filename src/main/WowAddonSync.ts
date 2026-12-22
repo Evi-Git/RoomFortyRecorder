@@ -370,6 +370,7 @@ export default class WowAddonSync {
       bundledVersion: null,
       addonUpToDate: true,
       addons: [],
+      inspected: false,
       bundleHash: null,
       lastSyncedAt: null,
       planCount: 0,
@@ -761,6 +762,7 @@ export default class WowAddonSync {
       installedVersion: installed?.version ?? null,
       addonUpToDate,
       addons,
+      inspected: true,
       bundleHash: dataHash,
       syncedPlanIds:
         nextState === 'synced' || nextState === 'syncing'

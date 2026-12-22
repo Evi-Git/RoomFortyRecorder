@@ -243,6 +243,26 @@ describe('RecorderChip', () => {
     expect(chip().dataset.state).toBe('rec');
   });
 
+  test('the details warn when advanced combat logging is off', async () => {
+    const ready = state({ recorderStatus: RecStatus.ReadyToRecord });
+    const warning = () =>
+      document.querySelector('code')!.parentElement!.querySelector('svg');
+    const { rerender } = render(show(ready));
+    await openDetails();
+    expect(warning()).toBeNull();
+
+    rerender(
+      show({
+        ...ready,
+        combatLoggingStatus: {
+          ...ready.combatLoggingStatus,
+          retail: { advanced: false, latestLogAgeMs: 1000 },
+        },
+      }),
+    );
+    expect(warning()!.getAttribute('class')).toContain('text-warning');
+  });
+
   test('focus opens the details with the last pull, over no preview', async () => {
     lastPull = {
       state: 'sent',

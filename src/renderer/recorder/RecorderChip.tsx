@@ -153,7 +153,9 @@ const Chip = ({
       </HoverCardTrigger>
       {hasCard && (
         <HoverCardContent
-          className="flex w-[420px] flex-col gap-y-2 [&_code]:break-all"
+          // Solid, not glass: on Scene it sits over the black preview, where
+          // a light colorway's text would be lost.
+          className="!bg-popover flex w-[420px] flex-col gap-y-2 [&_code]:break-all"
           align="end"
           sideOffset={8}
           collisionPadding={12}

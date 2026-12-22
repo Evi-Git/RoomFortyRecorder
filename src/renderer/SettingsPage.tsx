@@ -125,7 +125,12 @@ const SettingsPage: React.FC<IProps> = (props: IProps) => {
                 appState={appState}
                 combatLoggingStatus={combatLoggingStatus}
               />
-              <div ref={addonCardRef} data-settings-card="addon">
+              {/* The margin keeps the card's top clear of the edge a link scrolls to. */}
+              <div
+                ref={addonCardRef}
+                data-settings-card="addon"
+                className="scroll-mt-4"
+              >
                 <AddonSyncSettings config={config} setConfig={setConfig} />
               </div>
               <PVESettings appState={appState} />
