@@ -172,7 +172,7 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.
 
-## `/rf timeline` (view only)
+## `/rf timeline`
 
 `/rf timeline [boss id] [14|15|16]` shows one boss: a lane per boss ability,
 your cooldowns and notes, your own reminders, and everyone else (folded). The
@@ -190,6 +190,27 @@ right-dragging moves, and hovering explains a line.
   and `SpellCooldowns.lua` (generated from `tools/plan-spells/catalog.tsv` by
   `tools/addon/build-spell-cooldowns.mjs`). Only your own lines and plan rows of
   one player count; notes, hidden lines and lines in a missing phase don't.
+
+Editing (out of combat, `TimelineEdit.lua`):
+
+- Click a line for Hide, Mute and Reset to plan; drag your own to retime it
+  (0.5 s grid or a nearby cast, Shift for 0.1 s). Teammates' lines and pushed
+  notes are view only.
+- Each finished action writes the personal layer once and reloads the engine
+  once; a canceled drag writes nothing. Ctrl+Z / Ctrl+Y undo and redo, per boss,
+  until you log out or `/reload`. Edits to lines a plan no longer has are listed
+  in the toolbar to dismiss.
+- The keyboard is taken only while the window is shown, and every key but those
+  combos (and Escape during a drag) goes on to the game.
+
+Simulate:
+
+- Click the time ruler to set a start point (by default just before your first
+  line), then Simulate plays your compiled lines of the shown boss with the real
+  on-screen reminders, drawn above the window.
+- It never counts as the loaded plan, so nothing is pushed while it runs. Stop,
+  a pull timer, a ready check, combat, an encounter, closing the window,
+  switching boss and Preview / Unlock all end it and restore the loaded boss.
 
 ## Personal layer (server)
 
