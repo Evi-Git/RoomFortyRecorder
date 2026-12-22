@@ -9,6 +9,7 @@
 TagMatcher.lua
 NoteParser.lua
 PlanMerge.lua
+TimelineModel.lua
 Engine.lua
 Display.lua
 LivePush.lua

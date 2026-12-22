@@ -157,6 +157,11 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   its phase start).
 - **Missing phase:** a line whose phase the boss timeline doesn't have is placed at
   its stored `t`; it still fires on `ph` / `pt`.
+- **Added lines** (the `/rf timeline` model) sit in the same `custom[]` with
+  `source: "added"`, `kind: "reminder"` and ids `own:<epoch s>:<n>`. Hiding or
+  muting an added or pasted line sets `hidden` / `muted` on the entry itself;
+  `overrides` are for plan lines. An edited pasted line gets `edited: true` and is
+  never dropped as a repeat.
 - **Breaks:** `/rf break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.
