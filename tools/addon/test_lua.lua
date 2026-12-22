@@ -3941,6 +3941,395 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     _G.EJ_GetInstanceByIndex, _G.EJ_GetEncounterInfoByIndex = nil, nil
   end
 
+  -- ---- 6.1b part b2: Simulate ------------------------------------------------
+  do
+    local E, D, Bus = MRem.Engine, MRem.Display, MRF.EncounterBus
+    local P = 1000 -- when the pull is, on the client clock
+    local clock = P
+
+    -- Tester's cooldowns: before the pull, around the phase 2 start at 0:30, and in it.
+    local function fight()
+      return {
+        week = "2026-12-15",
+        plans = {
+          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+            rows = {
+              r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" },
+              r2 = { name = "Mate", realm = "Area 52", key = "mate-area52", class = "PRIEST" },
+            },
+            cds = {
+              pre = { row = "r1", spellId = 642, t = -5, timer = "pull", countdown = 3, note = "Pre" },
+              a = { row = "r1", spellId = 31821, t = 10, timer = "pull", countdown = 3, note = "Alpha" },
+              b = { row = "r1", spellId = 31821, ph = 1, pt = 25, timer = "phase", countdown = 3, note = "Bravo" },
+              c = { row = "r1", spellId = 31821, ph = 1, pt = 29, timer = "phase", countdown = 5, note = "Charlie" },
+              d = { row = "r1", spellId = 31821, ph = 2, pt = 5, timer = "phase", countdown = 3, note = "Delta" },
+              e = { row = "r1", spellId = 31821, ph = 2, pt = 18, timer = "phase", countdown = 5, note = "Echo" },
+              mate = { row = "r2", spellId = 62618, t = 40, timer = "pull", note = "Theirs" },
+            },
+            notes = {} },
+          { encounterId = 3421, difficultyId = 16, week = "2026-12-15", planRev = 9,
+            rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" } },
+            cds = { z = { row = "r1", spellId = 31821, t = 90, timer = "pull", note = "Other boss" } },
+            notes = {} },
+        },
+        bossTimelines = {
+          ["3420-16"] = { duration = 60, casts = {}, abilities = {},
+            phases = { { n = 1, t = 0, label = "P1" }, { n = 2, t = 30, label = "P2" } } },
+        },
+      }
+    end
+
+    -- Everything the engine asks to be played, stamped with the time from the pull.
+    local heard, cleared = {}, 0
+    local real = {
+      cue = MRF.Audio.PlayCue, tick = MRF.Audio.PlayCountdownTick,
+      warn = MRF.Audio.PlayWarningSound, clear = MRF.Audio.ClearTTSQueue,
+    }
+    local function stamp(what)
+      heard[#heard + 1] = string.format("%.2f %s", clock - P, what)
+    end
+
+    -- `loaded`: the boss the raider had loaded (a countdown plays its pre-pull lines).
+    local function setUp(loaded)
+      E.CancelTest()
+      E.StopSession()
+      Bus.ResetForTests()
+      _G.RoomFortyDB = nil
+      MRF.Profile.Init()
+      _G.RoomForty_Data = fight()
+      D.ClearReminders()
+      clock = P
+      _G.GetTime = function() return clock end
+      E.LoadBoss(loaded or 3421, 16, nil, true)
+      heard, cleared = {}, 0
+      MRF.Audio.PlayCue = function(opts) stamp("cue " .. opts.ttsText) end
+      MRF.Audio.PlayCountdownTick = function(sec) stamp("count " .. sec) end
+      MRF.Audio.PlayWarningSound = function() stamp("warn") end
+      MRF.Audio.ClearTTSQueue = function() cleared = cleared + 1 end
+    end
+
+    -- Ticks on the 20 Hz grid, after `from` up to `to` (seconds from the pull).
+    local function ticks(from, to)
+      for k = math.floor(from * 20 + 0.5) + 1, math.floor(to * 20 + 0.5) do
+        clock = P + k / 20
+        E.Tick(clock)
+      end
+    end
+
+    -- A pull the way the game runs one: countdown, ENCOUNTER_START, ticks.
+    local function pull(countdown, to)
+      if countdown then
+        clock = P - countdown
+        MRF.FireCallback("PULL_STARTED", countdown)
+        E.Tick(clock)
+        ticks(-countdown, -0.05)
+      end
+      clock = P
+      Bus.StartEncounter(3420, "Boss", 16, 20, clock)
+      E.Tick(clock)
+      ticks(0, to)
+    end
+
+    local function simulate(from, to)
+      clock = P + from
+      local ok, why = E.StartSimulation(3420, 16, from)
+      assertTrue(ok, tostring(why))
+      ticks(from, to)
+    end
+
+    local function since(list, from)
+      local out = {}
+      for _, entry in ipairs(list) do
+        if tonumber(string.match(entry, "^%S+")) >= from - 0.001 then
+          out[#out + 1] = entry
+        end
+      end
+      return out
+    end
+
+    local function strataOfRows()
+      local seen = {}
+      for _, w in ipairs(D.GetItemPool()) do
+        for _, f in ipairs({ w, w.bar, w.iconFrame, w.overlay, w.ring }) do
+          seen[f:GetFrameStrata()] = true
+        end
+      end
+      local out = {}
+      for strata in pairs(seen) do out[#out + 1] = strata end
+      table.sort(out)
+      return table.concat(out, ",")
+    end
+
+    test("6.1b simulate: from any point it gives the cues of a real pull, and none from before", function()
+      for _, style in ipairs({ "countdown", "sound" }) do
+        for _, from in ipairs({ -8, -5.5, 0, 7, 27, 33, 47 }) do
+          setUp(3420)
+          MRF.Profile.SetOverride("audio.warnStyle", style)
+          pull(10, 58)
+          local expected = since(heard, from)
+          assertTrue(#expected > 0, "the pull must cue something after " .. from)
+          E.StopSession()
+          Bus.ResetForTests()
+          clock, heard = P, {}
+          simulate(from, 58)
+          assertEqual(table.concat(heard, "\n"), table.concat(expected, "\n"), style .. " from " .. from)
+        end
+      end
+      -- Spot checks on the last word: phase 2 lines play, and nothing earlier does.
+      setUp()
+      simulate(33, 58)
+      local all = table.concat(heard, "\n")
+      assertTrue(string.find(all, "34.90 cue Delta", 1, true) ~= nil, all)
+      assertTrue(string.find(all, "47.90 cue Echo", 1, true) ~= nil, all)
+      assertEqual(string.find(all, "Bravo", 1, true), nil)
+      assertEqual(string.find(all, "Theirs", 1, true), nil)
+      -- A line right at the start point still plays.
+      setUp()
+      simulate(35, 36)
+      assertTrue(string.find(table.concat(heard, "\n"), "35.00 cue Delta", 1, true) ~= nil)
+    end)
+
+    test("6.1b simulate: your hidden and muted lines do what they would in a pull", function()
+      setUp()
+      _G.RoomFortyDB.personalReminders = { ["3420-16"] = {
+        overrides = { ["cd:a"] = { hidden = true }, ["cd:b"] = { muted = true } },
+        custom = { { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = 12, text = "Stone" } },
+      } }
+      simulate(0, 28)
+      local all = table.concat(heard, "\n")
+      assertEqual(string.find(all, "Alpha", 1, true), nil)
+      assertEqual(string.find(all, "Bravo", 1, true), nil)
+      assertTrue(string.find(all, "cue Stone", 1, true) ~= nil)
+      local ids = {}
+      for _, rem in ipairs(E.GetRuntime().reminders) do ids[rem.id] = true end
+      assertFalse(ids["cd:a"])
+      assertTrue(ids["cd:b"], "muted still shows")
+    end)
+
+    local function assertLoadedAgain(label)
+      local r = E.GetRuntime()
+      assertFalse(E.IsSimulating(), label)
+      assertFalse(r.testMode, label .. ": test mode")
+      assertEqual(r.sim, nil, label)
+      assertEqual(r.encounterId, 3421, label .. ": the loaded boss")
+      assertEqual(r.plan.encounterId, 3421, label .. ": its plan")
+      assertEqual(r.bossExplicit, true, label)
+      assertEqual(strataOfRows(), "MEDIUM", label .. ": strata")
+      assertFalse(_G.RoomFortyTestBar:IsShown(), label .. ": stop bar")
+    end
+
+    test("6.1b simulate: every way of stopping puts the engine and the strata back", function()
+      local reasons = {
+        { "CancelTest", function() E.CancelTest() end },
+        { "stop button", function() _G.RoomFortyTestBar.stopBtn:Fire("OnClick") end },
+        { "/rf test", function() MRF.FireCallback("RUN_LIVE_TEST") end },
+        { "preview", function() MRF.FireCallback("PREVIEW_ENTERED") end },
+        { "unlock", function() MRF.FireCallback("MOVER_UNLOCKED") end },
+        { "combat", function() E.OnGameEvent("PLAYER_REGEN_DISABLED") end },
+        { "encounter start", function() E.OnGameEvent("ENCOUNTER_START") end },
+        { "ready check", function() MRF.FireCallback("READY_CHECK_STARTED") end },
+        { "module off", function() MRem:OnDisable() end },
+        { "an error in a tick", function()
+          local render = D.RenderReminders
+          D.RenderReminders = function() error("boom") end
+          clock = clock + 0.05
+          E.Tick(clock)
+          D.RenderReminders = render
+        end },
+      }
+      for _, reason in ipairs(reasons) do
+        setUp()
+        local running = {}
+        MRF.RegisterCallback("LIVE_TEST_CHANGED", running, function(_, on) running[#running + 1] = on end)
+        simulate(8, 9)
+        assertTrue(E.IsSimulating(), reason[1])
+        assertEqual(strataOfRows(), "FULLSCREEN", reason[1] .. ": raised while playing")
+        assertTrue(_G.RoomFortyTestBar:IsShown(), reason[1])
+        reason[2]()
+        assertLoadedAgain(reason[1])
+        assertEqual(cleared, 1, reason[1] .. ": queued speech is cleared")
+        assertEqual(running[#running], false, reason[1])
+        MRF.UnregisterCallback("LIVE_TEST_CHANGED", running)
+      end
+    end)
+
+    test("6.1b simulate: a module switched off mid-way, /rf boss and a failed start leave nothing behind", function()
+      setUp()
+      simulate(8, 9)
+      MRF.Profile.SetOverride("modules.Reminders.enabled", false)
+      ticks(9, 9.1)
+      assertLoadedAgain("profile switch")
+      MRF.Profile.SetOverride("modules.Reminders.enabled", true)
+
+      setUp()
+      simulate(8, 9)
+      MRF.FireCallback("SELECT_BOSS", "3420")
+      assertFalse(E.IsSimulating())
+      assertEqual(E.GetRuntime().encounterId, 3420, "the boss asked for")
+      assertEqual(strataOfRows(), "MEDIUM")
+
+      setUp()
+      local render = D.RenderReminders
+      D.RenderReminders = function() error("boom") end
+      local ok, why = E.StartSimulation(3420, 16, 8)
+      D.RenderReminders = render
+      assertFalse(ok)
+      assertTrue(why ~= nil)
+      assertLoadedAgain("failed start")
+    end)
+
+    test("6.1b simulate: data arriving mid-way leaves it playing, and it ends after the fight", function()
+      setUp()
+      simulate(-8, -7)
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      E.Reload()
+      assertTrue(E.IsSimulating(), "during the countdown too")
+      assertEqual(E.GetRuntime().plan.encounterId, 0)
+      ticks(-7, 1)
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      E.OnGameEvent("ZONE_CHANGED_NEW_AREA")
+      E.StartPullCountdown(0) -- someone calls off a countdown
+      assertTrue(E.IsSimulating())
+      assertEqual(E.GetRuntime().phase, 1)
+      ticks(1, 31)
+      assertEqual(E.GetRuntime().phase, 2)
+      ticks(31, 61.9)
+      assertTrue(E.IsSimulating(), "past the 25 s test limit, until the fight is over")
+      ticks(61.9, 62.2)
+      assertLoadedAgain("end of the fight")
+      assertEqual(cleared, 0, "the last callout may finish")
+    end)
+
+    test("6.1b simulate: it is refused during a pull, a pull timer, a ready check or with nothing to play", function()
+      setUp()
+      local function refused(label)
+        local ok, why = E.StartSimulation(3420, 16, 0)
+        assertFalse(ok, label)
+        assertTrue(type(why) == "string" and why ~= "", label)
+        assertFalse(E.IsSimulating(), label)
+      end
+      _G.InCombatLockdown = function() return true end
+      refused("combat")
+      _G.InCombatLockdown = function() return false end
+      MRF.FireCallback("PULL_STARTED", 10)
+      refused("pull timer")
+      assertTrue(E.GetRuntime().pullCountdownEndAt > 0, "the countdown is untouched")
+      MRF.FireCallback("PULL_CANCELED")
+      MRF.ReadyCheck.IsReadyCheckActive = (function(was)
+        return function() MRF.ReadyCheck.IsReadyCheckActive = was return true end
+      end)(MRF.ReadyCheck.IsReadyCheckActive)
+      refused("ready check")
+      Bus.StartEncounter(3421, "Other", 16, 20, clock)
+      refused("pull")
+      assertTrue(E.GetRuntime().active)
+      Bus.GetState().inEncounter = false
+      E.StopSession()
+      local ok = E.StartSimulation(3499, 16, 0)
+      assertFalse(ok, "no plan, no lines")
+      assertEqual(E.GetRuntime().encounterId, 3421)
+    end)
+
+    test("6.1b simulate: nothing is pushed while it runs, and a ready check pushes the loaded boss", function()
+      for _, order in ipairs({ "as fired", "push first" }) do
+        setUp()
+        _G.UnitIsGroupLeader = function() return true end
+        _G.IsInInstance = function() return true, "raid" end
+        local realSend, sent = MRF.Comms.Send, {}
+        MRF.Comms.Send = function(kind, payload)
+          if kind == "PLAN_PUSH" then sent[#sent + 1] = payload.encounterId end
+          return 1, 1, 10
+        end
+        _G.RoomForty_Data.plans[2].planRev = order == "as fired" and 20 or 21
+        E.LoadBoss(3421, 16, nil, true)
+        simulate(8, 9)
+        assertFalse(MRem.LivePush.PushActive(true))
+        assertFalse(MRem.LivePush.OnReadyCheck())
+        assertEqual(#sent, 0, order)
+        if order == "as fired" then
+          MRF.FireCallback("READY_CHECK_STARTED")
+        else
+          -- The auto-push asks before the engine has stopped the simulation.
+          MRem.LivePush.OnReadyCheck()
+          MRF.FireCallback("READY_CHECK_STARTED")
+        end
+        assertFalse(E.IsSimulating())
+        assertEqual(table.concat(sent, ","), "3421", order)
+        MRF.Comms.Send = realSend
+        _G.UnitIsGroupLeader, _G.IsInInstance = nil, nil
+      end
+    end)
+
+    test("6.1b simulate: a pull timer and ENCOUNTER_START over it give exactly a clean pull's cues", function()
+      setUp(3420)
+      pull(10, 40)
+      local clean = table.concat(heard, "\n")
+      assertTrue(string.find(clean, "-5.15 cue Pre", 1, true) ~= nil, clean)
+
+      -- A pull timer comes while a simulation is mid-countdown, mid-fight or nearly done.
+      for _, from in ipairs({ -8, 7, 33 }) do
+        setUp(3420)
+        simulate(from, from + 2)
+        clock, heard = P - 10, {}
+        MRF.FireCallback("PULL_STARTED", 10)
+        assertFalse(E.IsSimulating(), "the pull timer ends it")
+        E.Tick(clock)
+        ticks(-10, -0.05)
+        clock = P
+        Bus.StartEncounter(3420, "Boss", 16, 20, clock)
+        E.Tick(clock)
+        ticks(0, 40)
+        assertEqual(table.concat(heard, "\n"), clean, "after simulating from " .. from)
+        assertEqual(strataOfRows(), "MEDIUM")
+      end
+
+      -- No pull timer: the encounter starts straight over a running simulation.
+      setUp(3420)
+      pull(nil, 40)
+      clean = table.concat(heard, "\n")
+      for _, from in ipairs({ -8, 7, 33 }) do
+        setUp(3420)
+        simulate(from, from + 2)
+        clock, heard = P, {}
+        pull(nil, 40)
+        assertFalse(E.IsSimulating())
+        assertEqual(table.concat(heard, "\n"), clean, "started over a simulation from " .. from)
+        local r = E.GetRuntime()
+        assertFalse(r.testMode)
+        assertEqual(r.encounterId, 3420)
+        assertEqual(r.preTest, nil)
+        assertEqual(strataOfRows(), "MEDIUM")
+        E.StopSession()
+      end
+    end)
+
+    test("6.1b simulate: its ticks allocate no more than a pull's", function()
+      setUp()
+      _G.RoomForty_Data = bigPlanData()
+      MRF.Profile.SetOverride("audio.enabled", false)
+      MRF.Profile.SetOverride("reminders.showShared", true)
+      MRF.Audio.PlayCue, MRF.Audio.PlayCountdownTick = real.cue, real.tick
+      -- The engine's budget: the mocked frames allocate on every call, so no drawing.
+      local render, renderNote = D.RenderReminders, D.RenderNote
+      D.RenderReminders, D.RenderNote = function() end, function() end
+      clock = 112
+      assertTrue(E.StartSimulation(3420, 16, 12))
+      local kb = tickGarbage(E, 112)
+      assertTrue(E.IsSimulating())
+      assertTrue(#E.GetRuntime().activeVisible >= 6, "the test must run with rows in view")
+      D.RenderReminders, D.RenderNote = render, renderNote
+      assertTrue(kb < 4, string.format("100 simulated ticks allocated %.1f KB", kb))
+      E.CancelTest()
+    end)
+
+    E.CancelTest()
+    E.StopSession()
+    Bus.ResetForTests()
+    MRF.Audio.PlayCue, MRF.Audio.PlayCountdownTick = real.cue, real.tick
+    MRF.Audio.PlayWarningSound, MRF.Audio.ClearTTSQueue = real.warn, real.clear
+    D.ClearReminders()
+    _G.GetTime, _G.RoomForty_Data = nil, nil
+  end
+
   -- Restore pure-Lua globals cleanly
   _G.CreateFrame = nil
   _G.UIParent = nil

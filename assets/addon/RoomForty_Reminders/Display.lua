@@ -175,13 +175,40 @@ function Display.GetItemPool()
   return itemPool
 end
 
+-- Reminders sit on `MEDIUM`; while the timeline simulates they go above its window.
+local ITEM_STRATA, RAISED_STRATA = "MEDIUM", "FULLSCREEN"
+local raised = false
+
+-- A row and everything in it: children take its strata and set none of their own.
+local function setStrata(w, strata)
+  w:SetFrameStrata(strata)
+  w.bar:SetFrameStrata(strata)
+  w.iconFrame:SetFrameStrata(strata)
+  w.overlay:SetFrameStrata(strata)
+  if w.ring then
+    w.ring:SetFrameStrata(strata)
+  end
+end
+
+--- Draw reminders above the timeline window, or back where they belong.
+function Display.SetRaised(on)
+  on = on == true
+  if on == raised then
+    return
+  end
+  raised = on
+  for i = 1, #itemPool do
+    setStrata(itemPool[i], on and RAISED_STRATA or ITEM_STRATA)
+  end
+end
+
 local function acquireItem(idx)
   local w = itemPool[idx]
   if w then
     return w
   end
   w = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-  w:SetFrameStrata("MEDIUM")
+  w:SetFrameStrata(ITEM_STRATA)
   w.bar = CreateFrame("StatusBar", nil, w)
   w.bar:SetAllPoints(w)
   w.bar:SetMinMaxValues(0, 1)
@@ -205,6 +232,9 @@ local function acquireItem(idx)
   w.label = w.overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   w.timer = w.overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 
+  if raised then
+    setStrata(w, RAISED_STRATA)
+  end
   itemPool[idx] = w
   return w
 end
@@ -417,6 +447,9 @@ function Display.RenderReminders(visibleList)
           w.iconFrame:Hide()
           if not w.ring then
             w.ring = RF.Widgets.CreateCountdownRing(w)
+            if raised then
+              w.ring:SetFrameStrata(RAISED_STRATA)
+            end
           end
           w.ring:Layout(w, circleSz, w.label)
           local ringCol = custom or (isUrgent and st.urgentGlow and pal.statusAmber) or pal.textPrimary
