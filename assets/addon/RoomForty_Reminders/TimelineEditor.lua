@@ -4,9 +4,10 @@
 -- and does a saved edit's bookkeeping (history, rebuild, engine reload).
 --
 -- Your own and pasted lines can change everything the engine plays; a plan line
--- only what an override stores. Nothing is built before the first open, and a
--- draft is dropped when the window closes, the boss changes or a pull timer
--- starts. Also the "Deleted. Undo" note that follows a delete.
+-- only what an override stores. Nothing is built before the first open. When the
+-- window closes under a changed draft (combat, a pull timer, another boss) it is
+-- kept for this session and comes back with its boss. Also the "Deleted. Undo"
+-- note that follows a delete.
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
@@ -14,21 +15,28 @@ local Editor = {}
 Reminders.TimelineEditor = Editor
 
 local Canvas = Reminders.TimelineCanvas
+local Spellbook = Reminders.TimelineSpellbook
 
 local WIDTH, PAD, GAP = 440, 8, 4
 local HEADER_H, PREVIEW_H, FOOT_H = 30, 112, 44
 local FORM_W, SECTION_W = 408, 392
 local FIELD_X = 96
-local TEXT_CAP = 200 -- characters, as TimelineModel caps a plan line's
 local TIME_MIN, TIME_MAX = -60, 3600
 local DURATION_MIN, DURATION_MAX = 1, 60
 local EARLY_MAX = 30
-local GLOW_MAX = 10
 local LOOP_MAX, AFTER_NOW = 10, 1.2 -- the preview's loop
-local SPELL_ROW_H = 22
 local TOAST_SECONDS = 6
+local SOUND_SECONDS = 5 -- Play reads "Stop" this long: the game doesn't say when a sound ends
+local SECTION_HEAD = 30 -- from a fold-out's top to its first row
 local SWATCHES = { "accentCyan", "statusGreen", "statusAmber", "statusRed", "textPrimary" }
 local DISPLAYS = { { "", "Default" }, { "icon", "Icon" }, { "bar", "Bar" }, { "text", "Big Text" }, { "circle", "Circle" } }
+-- What turns each style off in `/rf`, as Display reads it.
+local GROUPS = {
+  bar = { "reminders.groupBarsEnabled", "Bars are" },
+  icon = { "reminders.groupIconsEnabled", "Icons are" },
+  text = { "reminders.groupTextEnabled", "Big Text is" },
+  circle = { "reminders.groupCirclesEnabled", "Circles are" },
+}
 local REFUSED = {
   read_only = "that line is view only",
   gone = "that line was removed since",
@@ -41,8 +49,7 @@ local host -- the window's: `ui`, `state`, `above`, `below`
 local ui, state
 local w = {} -- our frames
 local draft -- nil while closed: `{ new, ref, bossKey, plan, pasted, shared, fixed, orig, cur }`
-local loading = false -- the widgets are being filled: that is not the user typing
-local closing = false
+local kept -- a changed draft put away by a close you didn't choose; never saved to disk
 
 local function TM()
   return Reminders.TimelineModel
@@ -54,6 +61,11 @@ end
 
 local function inCombat()
   return type(InCombatLockdown) == "function" and InCombatLockdown() == true
+end
+
+local function pullRunning()
+  local bus = RF.EncounterBus and RF.EncounterBus.GetState()
+  return bus ~= nil and bus.pullEndAt > RF.Now()
 end
 
 local function setting(key, fallback)
@@ -81,26 +93,17 @@ function Editor.ParseTime(s)
     rest, sign = string.sub(rest, 2), -1
   end
   local value
-  local minutes, seconds = string.match(rest, "^(%d+):(%d%d?%.?%d*)$")
+  local minutes, seconds, fraction = string.match(rest, "^(%d+):(%d%d?)(%.?%d*)$")
   if minutes then
-    seconds = tonumber(seconds)
-    value = seconds and seconds < 60 and tonumber(minutes) * 60 + seconds or nil
+    -- One or two digits of seconds: "1:055" is a slip, not 55 s.
+    if fraction == "" or string.sub(fraction, 1, 1) == "." then
+      seconds = tonumber(seconds .. fraction)
+      value = seconds < 60 and tonumber(minutes) * 60 + seconds or nil
+    end
   elseif string.match(rest, "^%d+%.?%d*$") then
     value = tonumber(rest)
   end
   return value and sign * math.floor(value * 10 + 0.5) / 10
-end
-
---- Characters in `s`, a UTF-8 sequence counting once.
-function Editor.CharCount(s)
-  local count = 0
-  for i = 1, #s do
-    local b = string.byte(s, i)
-    if b < 0x80 or b >= 0xC0 then
-      count = count + 1
-    end
-  end
-  return count
 end
 
 -- A character name with an optional realm. Names are letters of any script; a realm
@@ -121,8 +124,9 @@ function Editor.GlowList(s)
     end
     list[#list + 1] = token
   end
-  if #list > GLOW_MAX then
-    return nil, "At most " .. GLOW_MAX .. " names"
+  local max = Reminders.NoteParser.MAX_GLOW_UNITS
+  if #list > max then
+    return nil, "At most " .. max .. " names"
   end
   return list
 end
@@ -148,7 +152,7 @@ end
 
 local function number(v)
   v = tonumber(v)
-  return v and string.format("%g", v) or ""
+  return v and tostring(v) or "" -- every digit: "%g" would turn a spell id into 1.2e+06
 end
 
 -- What the widgets show for a new reminder at `T`.
@@ -186,7 +190,7 @@ end
 local function fixedOf(line)
   return {
     spellId = line.spellId, display = line.displayType, duration = line.duration,
-    colors = line.colors, countdown = line.base.countdown,
+    colors = line.colors, countdown = line.base.countdown, muted = line.muted, hidden = line.hidden,
   }
 end
 
@@ -196,12 +200,24 @@ local function mySpec()
   return id > 13 and tostring(id) or ""
 end
 
+-- Times compare as times: "0:40" is "0:40.0".
+local function sameValue(key, a, b)
+  if a == b then
+    return true
+  end
+  if key ~= "time" then
+    return false
+  end
+  local T = Editor.ParseTime(a)
+  return T ~= nil and T == Editor.ParseTime(b)
+end
+
 local function dirty()
   if not draft then
     return false
   end
   for k, v in pairs(draft.cur) do
-    if v ~= draft.orig[k] then
+    if not sameValue(k, v, draft.orig[k]) then
       return true
     end
   end
@@ -216,8 +232,9 @@ end
 -- value the editor wouldn't take doesn't block the rest.
 local function validate()
   local c, errors = draft.cur, {}
+  local cap, chars = TM().TEXT_CAP, Reminders.NoteParser.CharCount
   local function changed(key)
-    return draft.new or c[key] ~= draft.orig[key]
+    return draft.new or not sameValue(key, c[key], draft.orig[key])
   end
   local function seconds(key, low, high)
     local s = RF.Trim(c[key])
@@ -244,13 +261,13 @@ local function validate()
   if changed("spell") and spell ~= "" and not (string.match(spell, "^%d%d?%d?%d?%d?%d?%d?%d?%d?$") and tonumber(spell) > 0) then
     errors.spell = "A spell ID is a number"
   end
-  if changed("text") and Editor.CharCount(RF.Trim(c.text)) > TEXT_CAP then
-    errors.text = "Max " .. TEXT_CAP .. " characters"
+  if changed("text") and chars(RF.Trim(c.text)) > cap then
+    errors.text = "Max " .. cap .. " characters"
   elseif not draft.plan and (changed("text") or changed("spell")) and RF.Trim(c.text) == "" and spell == "" then
     errors.text = "Add a text or a spell"
   end
-  if changed("tts") and Editor.CharCount(RF.Trim(c.tts)) > TEXT_CAP then
-    errors.tts = "Max " .. TEXT_CAP .. " characters"
+  if changed("tts") and chars(RF.Trim(c.tts)) > cap then
+    errors.tts = "Max " .. cap .. " characters"
   end
   seconds("duration", DURATION_MIN, DURATION_MAX)
   seconds("early", 0, EARLY_MAX)
@@ -279,7 +296,7 @@ local function fieldsOf()
   put("tts", "ttsText", tts ~= "" and tts or nil)
   put("sound", "soundName", c.sound ~= "" and c.sound or nil)
   put("countdown", "countdown", tonumber(c.countdown))
-  if not draft.new and c.time ~= o.time then
+  if not draft.new and not sameValue("time", c.time, o.time) then
     out.time = Editor.ParseTime(c.time)
   end
   if draft.plan then
@@ -298,14 +315,6 @@ local function fieldsOf()
 end
 
 -- ---- The preview ---------------------------------------------------------------
-
-local function formatRemaining(rem)
-  local threshold = setting("reminders.decimalsThreshold", 3)
-  if RF.Preview and RF.Preview.FormatRemaining then
-    return RF.Preview.FormatRemaining(rem, threshold)
-  end
-  return string.format("%d", math.ceil(math.max(rem, 0)))
-end
 
 -- The spell and label the draft (or the plan line under it) shows.
 local function shown()
@@ -326,7 +335,7 @@ end
 local function paintPreview(rem)
   local p = w.preview
   local urgent = rem <= 3
-  local text = formatRemaining(rem)
+  local text = RF.Preview.FormatRemaining(rem, setting("reminders.decimalsThreshold", 3))
   if p.urgent ~= urgent then
     p.urgent = urgent
     local custom = p.colors
@@ -352,11 +361,16 @@ local function paintPreview(rem)
   end
 end
 
-local function playLabel()
-  if draft.playing and not (RF.Audio and RF.Audio.GetTTSState().speaking) then
-    draft.playing = false
+-- Is something Play started still going?
+local function playing()
+  if draft.speaking and not RF.Audio.GetTTSState().speaking then
+    draft.speaking = false
   end
-  w.playBtn:SetLabel(draft.playing and "Stop" or "Play")
+  return draft.speaking or (draft.sound ~= nil and RF.Now() < draft.soundEnds)
+end
+
+local function playLabel()
+  w.playBtn:SetLabel(playing() and "Stop" or "Play")
 end
 
 local function tickPreview()
@@ -399,26 +413,40 @@ local function stylePreview()
   p.big[mode == "text" and "Show" or "Hide"](p.big)
   p.cell[(mode ~= "bar" and mode ~= "icon" and mode ~= "text") and "Show" or "Hide"](p.cell)
   local countdown = tonumber(c.countdown) or (draft.plan and fixed.countdown) or setting("audio.countdownFrom", 5)
-  w.caption:SetText((tonumber(countdown) or 0) >= 1 and ("Countdown from " .. countdown) or "No countdown")
+  countdown = tonumber(countdown) or 0
+  local silent = not setting("audio.countdownEnabled", true) or not RF.Audio.IsAudioAllowed("Reminders")
+  w.caption:SetText(countdown < 1 and "No countdown"
+    or ("Countdown from " .. countdown .. (silent and ": off in /rf" or "")))
+  local group = GROUPS[mode]
+  local off = group ~= nil and setting(group[1], true) == false
+  w.offRow[off and "Show" or "Hide"](w.offRow)
+  w.off:SetText(off and (group[2] .. " turned off in /rf, so this won't show.") or "")
   tickPreview()
 end
 
-local function stopPlay()
-  if draft and draft.playing and not inCombat() then
-    RF.Audio.ClearTTSQueue() -- speech only: a sound file plays to its end
+-- The sound Play started is ours to stop at any time. Speech is cut only out of
+-- combat, and never on a forced close: the queue may hold a pull's callout.
+local function stopPlay(keepSpeech)
+  if not draft then
+    return
   end
-  if draft then
-    draft.playing = false
+  if draft.sound and type(StopSound) == "function" then
+    pcall(StopSound, draft.sound)
   end
+  if draft.speaking and not keepSpeech and not inCombat() then
+    RF.Audio.ClearTTSQueue()
+  end
+  draft.sound, draft.speaking = nil, false
 end
 
---- Say or play the draft's cue once, as the engine would; again to stop.
+--- Play or say the draft's cue once, as the engine would; again to stop.
 function Editor.Play()
   if not draft or not RF.Audio then
     return
   end
-  if draft.playing then
-    stopPlay()
+  local was = playing()
+  stopPlay() -- also a long sound the button no longer reads "Stop" for
+  if was then
     playLabel()
     return
   end
@@ -428,13 +456,14 @@ function Editor.Play()
   if speech == "" then
     speech = Reminders.NoteParser.ToSpeechText(text)
   end
-  local mode = RF.Audio.PlayCue({
+  local mode, sound = RF.Audio.PlayCue({
     module = "Reminders",
     soundName = c.sound ~= "" and c.sound or nil,
     ttsText = speech,
     ttsDisabled = not draft.plan and not c.voice,
   })
-  draft.playing = mode == "tts"
+  draft.speaking = mode == "tts"
+  draft.sound, draft.soundEnds = sound, RF.Now() + SOUND_SECONDS
   w.message:SetText(mode and "" or "Nothing played: sound is off in /rf settings.")
   playLabel()
 end
@@ -461,10 +490,10 @@ local function mark(key, reason, hint)
 end
 
 local function count(key, text)
-  local n = Editor.CharCount(RF.Trim(text))
+  local n, cap = Reminders.NoteParser.CharCount(RF.Trim(text)), TM().TEXT_CAP
   local fs = w.counters[key]
-  fs:SetText(n .. "/" .. TEXT_CAP)
-  local c = RF.Theme.GetColor(n > TEXT_CAP and "statusRed" or "textMuted")
+  fs:SetText(n .. "/" .. cap)
+  local c = RF.Theme.GetColor(n > cap and "statusRed" or "textMuted")
   fs:SetTextColor(c[1], c[2], c[3], 1)
 end
 
@@ -494,6 +523,7 @@ local function relayout()
     if row:IsShown() then
       row:ClearAllPoints()
       row:SetPoint("TOPLEFT", w.scroll.child, "TOPLEFT", 0, -y)
+      row.rfY = y
       y = y + row:GetHeight() + GAP
     end
   end
@@ -515,14 +545,14 @@ local function refresh()
   if spellId then
     w.spellIcon:SetTexture(RF.Theme.ResolveReminderIcon(spellId))
   end
-  mark("duration", errors.duration, "seconds (empty: your " .. setting("reminders.lookahead", 8) .. ")")
-  mark("early", errors.early, "seconds (a sound too)")
+  mark("duration", errors.duration, "seconds. Empty uses your setting (" .. setting("reminders.lookahead", 8) .. ")")
+  mark("early", errors.early, "seconds early, for voice or sound")
   mark("tts", errors.tts)
   count("tts", c.tts)
   local _, text = shown()
   w.boxes.tts.placeholder:SetText(Reminders.NoteParser.ToSpeechText(text))
   local names = Editor.GlowList(c.glow)
-  mark("glow", errors.glow, "Their raid frames glow. Up to " .. GLOW_MAX .. " names.")
+  mark("glow", errors.glow, "Their raid frames glow. Up to " .. Reminders.NoteParser.MAX_GLOW_UNITS .. " names.")
 
   local mine = mySpec()
   w.toggles.voice:SetValue(c.voice, true)
@@ -553,14 +583,20 @@ local function refresh()
   w.sections.countdown.title:SetText("Countdown: " .. (cd == "" and "default" or cd == "0" and "off" or "from " .. cd))
   w.sections.glow.title:SetText("Glow: " .. ((names and #names > 0) and (#names .. " named") or (RF.Trim(c.glow) ~= "" and "check the names") or "nobody"))
 
+  local quiet = draft.fixed.hidden and "Hidden: it won't show or play."
+    or draft.fixed.muted and "Muted: it shows, but makes no sound."
+  w.stateRow[quiet and "Show" or "Hide"](w.stateRow)
+  w.state:SetText(quiet or "")
+
   local first = errors.time or errors.text or errors.spell or errors.duration or errors.tts or errors.early or errors.glow
   w.message:SetText(first or "")
   w.saveBtn:SetEnabledState(first == nil)
   stylePreview()
+  relayout() -- the lines that come and go
 end
 
 local function typed(key, value)
-  if draft and not loading then
+  if draft then
     draft.cur[key] = value
     refresh()
   end
@@ -569,6 +605,7 @@ end
 local function setText(box, text)
   if box:GetText() ~= text then
     box:SetText(text)
+    box:SetCursorPosition(0) -- a long text shows from its start
   end
 end
 
@@ -609,7 +646,6 @@ end
 
 local function fill()
   local c = draft.cur
-  loading = true
   for key, box in pairs(w.boxes) do
     setText(box, c[key])
     box.placeholder[c[key] == "" and "Show" or "Hide"](box.placeholder)
@@ -618,18 +654,10 @@ local function fill()
   w.drops.display:SetValue(c.display, true)
   w.drops.sound:SetValue(c.sound, true)
   w.drops.countdown:SetValue(c.countdown, true)
-  loading = false
   refresh()
 end
 
 -- ---- Closing --------------------------------------------------------------------
-
-local function hidePicker()
-  if w.picker and w.picker:IsShown() then
-    w.picker:Hide()
-    RF.Widgets.PopDialog(w.picker)
-  end
-end
 
 local function hideAsk()
   if draft then
@@ -638,14 +666,13 @@ local function hideAsk()
   w.ask:Hide()
 end
 
---- Close without saving or asking.
-function Editor.Close()
+--- Close without saving or asking. `keepSpeech` when the close wasn't chosen.
+function Editor.Close(keepSpeech)
   if not draft then
     return
   end
-  stopPlay()
-  closing = true
-  hidePicker()
+  stopPlay(keepSpeech)
+  Spellbook.Hide()
   hideAsk()
   RF.Widgets.CloseAllDropdowns()
   for _, box in pairs(w.boxes) do
@@ -656,23 +683,27 @@ function Editor.Close()
   w.frame:Hide()
   w.esc:Hide()
   RF.Widgets.PopDialog(w.esc)
-  closing = false
 end
 
---- Close because something else needs the window: one chat line if that loses changes.
-function Editor.Discard()
-  local lost = dirty()
-  if draft then
-    draft.playing = false -- cutting speech now could drop a pull's callout
+--- Close because something else needs the window. Changes aren't lost: they are
+--- kept, in memory only, until their boss is on show again.
+function Editor.PutAway()
+  if not draft then
+    return
   end
-  Editor.Close()
-  if lost then
-    RF.Print("Your unsaved reminder changes were discarded.")
+  if dirty() then
+    kept = draft -- one is enough: the latest
+    RF.Print("Your unsaved reminder is kept. Open /rf timeline to finish it.")
   end
+  Editor.Close(true)
+end
+
+local function lineGone()
+  RF.Print("Your unsaved reminder changes were discarded.")
 end
 
 local function ask(after)
-  hidePicker()
+  Spellbook.Hide()
   RF.Widgets.CloseAllDropdowns()
   draft.asking, draft.after = true, after
   w.ask:Show()
@@ -691,8 +722,8 @@ function Editor.RequestClose()
   if not draft then
     return
   end
-  if w.picker and w.picker:IsShown() then
-    hidePicker()
+  if Spellbook.IsShown() then
+    Spellbook.Hide()
   elseif draft.asking then
     Editor.Close() -- closing again: discard, and whatever else was waiting
   elseif dirty() then
@@ -716,21 +747,13 @@ function Editor.Guard(action)
   return false
 end
 
--- Escape hides our invisible frame while it tops the dialog stack.
-local function armEscape()
+--- Escape hides our invisible frame while it tops the dialog stack, and the spell
+--- list while that is open. Call again after another dialog opens.
+function Editor.Retop()
   if draft then
     w.esc:Show()
     RF.Widgets.PushDialog(w.esc)
-    if w.picker and w.picker:IsShown() then
-      RF.Widgets.PushDialog(w.picker)
-    end
-  end
-end
-
---- Another dialog opened under the editor's back: Escape still closes us first.
-function Editor.Retop()
-  if draft then
-    armEscape()
+    Spellbook.Retop()
   end
 end
 
@@ -821,13 +844,16 @@ function Editor.DeleteLine(ref)
   if not line or line.kind ~= "personal" or line.readOnly then
     return false
   end
+  -- The line being edited: typed changes are asked about first.
+  if draft and draft.ref and Canvas.IsLine(draft.ref, line) and Editor.Guard(function()
+    Editor.DeleteLine(ref)
+  end) then
+    return false
+  end
   local name = Canvas.LineText(line)
   local record = TM().Remove(ui.model, line)
   if not record then
     return false
-  end
-  if draft and draft.ref and Canvas.IsLine(draft.ref, line) then
-    Editor.Close()
   end
   Edit().Commit(record, "Delete " .. name)
   showToast()
@@ -836,136 +862,16 @@ end
 
 -- ---- Your spellbook --------------------------------------------------------------
 
--- The active spells you know now, by name: no passives and no other spec's.
-local function readSpellbook()
-  local book = C_SpellBook
-  local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
-  local spellType = Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell or 1
-  local out, seen = {}, {}
-  for i = 1, book.GetNumSpellBookSkillLines() do
-    local tab = book.GetSpellBookSkillLineInfo(i)
-    if tab and not tab.shouldHide and not tab.offSpecID then
-      for slot = tab.itemIndexOffset + 1, tab.itemIndexOffset + tab.numSpellBookItems do
-        local item = book.GetSpellBookItemInfo(slot, bank)
-        if item and item.itemType == spellType and not item.isPassive and not item.isOffSpec then
-          local id, name = item.spellID or item.actionID, item.name
-          if type(id) == "number" and type(name) == "string" and not RF.IsSecret(id) and not RF.IsSecret(name)
-            and name ~= "" and not seen[id] then
-            seen[id] = true
-            out[#out + 1] = { id = id, name = name, icon = not RF.IsSecret(item.iconID) and item.iconID or nil }
-          end
-        end
-      end
-    end
-  end
-  table.sort(out, function(a, b)
-    if a.name ~= b.name then
-      return a.name < b.name
-    end
-    return a.id < b.id
-  end)
-  return out
-end
-
-local function spellRow(i)
-  local row = w.spellRows[i]
-  if not row then
-    row = CreateFrame("Button", nil, w.spellScroll.child)
-    row:SetSize(292, SPELL_ROW_H)
-    row:SetPoint("TOPLEFT", w.spellScroll.child, "TOPLEFT", 0, -(i - 1) * SPELL_ROW_H)
-    local hover = row:CreateTexture(nil, "BACKGROUND")
-    hover:SetAllPoints(row)
-    local c = RF.Theme.GetColor("bgCardHover")
-    hover:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
-    hover:Hide()
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(18, 18)
-    row.icon:SetPoint("LEFT", row, "LEFT", 2, 0)
-    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    RF.Theme.StyleFontString(row.text, 11.5, "textPrimary", "window")
-    row.text:SetPoint("LEFT", row, "LEFT", 26, 0)
-    row:SetScript("OnEnter", function()
-      hover:Show()
-    end)
-    row:SetScript("OnLeave", function()
-      hover:Hide()
-    end)
-    row:SetScript("OnClick", function(self)
-      hidePicker()
-      w.boxes.spell:SetText(tostring(self.id))
-      typed("spell", tostring(self.id))
-    end)
-    w.spellRows[i] = row
-  end
-  return row
-end
-
-local function fillPicker()
-  if not (draft and draft.spells and w.picker) then
-    return
-  end
-  local needle = string.lower(RF.Trim(w.filter:GetText() or ""))
-  local n = 0
-  for i = 1, #draft.spells do
-    local spell = draft.spells[i]
-    if needle == "" or string.find(string.lower(spell.name), needle, 1, true)
-      or string.find(tostring(spell.id), needle, 1, true) then
-      n = n + 1
-      local row = spellRow(n)
-      row.id = spell.id
-      row.icon:SetTexture(spell.icon)
-      row.text:SetText(spell.name)
-      row:Show()
-    end
-  end
-  for i = n + 1, #w.spellRows do
-    w.spellRows[i]:Hide()
-  end
-  w.noSpells:SetText(n == 0 and "No spell matches." or "")
-  w.spellScroll.child:SetHeight(math.max(10, n * SPELL_ROW_H))
-  w.spellScroll.UpdateScrollRange()
-  w.spellScroll.ScrollToTop()
-end
-
-local function buildPicker()
-  local picker = CreateFrame("Frame", "RoomFortyReminderSpellbook", w.frame, "BackdropTemplate")
-  picker:SetSize(318, 300)
-  picker:SetPoint("TOPRIGHT", w.frame, "TOPRIGHT", -PAD, -(HEADER_H + PREVIEW_H + 4))
-  picker:SetFrameLevel(w.frame:GetFrameLevel() + 30)
-  picker:EnableMouse(true)
-  RF.Theme.ApplyGlassFrame(picker, "bgShell", { hairlineKey = "accentCyan" })
-  picker:Hide()
-  w.picker = picker
-  w.filter = RF.Widgets.CreateEditBox(picker, { width = 302, height = 24, placeholder = "Filter your spells", onTextChanged = fillPicker })
-  w.filter:SetPoint("TOPLEFT", picker, "TOPLEFT", 8, -8)
-  w.spellScroll = RF.Widgets.CreateScrollContainer(picker, { top = 38, bottom = 6, left = 8, right = 6, childWidth = 292, fixedChildWidth = true })
-  w.spellRows = {}
-  w.noSpells = picker:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  RF.Theme.StyleFontString(w.noSpells, 11, "textMuted", "window")
-  w.noSpells:SetPoint("TOPLEFT", picker, "TOPLEFT", 12, -44)
-  picker:SetScript("OnHide", function(self)
-    if not self:IsShown() then
-      RF.Widgets.PopDialog(self)
-    end
-  end)
+local function pickSpell(id)
+  w.boxes.spell:SetText(tostring(id))
+  typed("spell", tostring(id))
 end
 
 local function togglePicker()
-  if not (draft and draft.spells) then
-    return
+  if draft and draft.spells then
+    RF.Widgets.CloseAllDropdowns()
+    Spellbook.Toggle(w.frame, HEADER_H + PREVIEW_H + 4, draft.spells, pickSpell)
   end
-  if w.picker and w.picker:IsShown() then
-    hidePicker()
-    return
-  end
-  if not w.picker then
-    buildPicker()
-  end
-  RF.Widgets.CloseAllDropdowns()
-  w.filter:SetText("")
-  w.picker:Show()
-  RF.Widgets.PushDialog(w.picker)
-  fillPicker()
 end
 
 -- ---- Frames -----------------------------------------------------------------------
@@ -1006,6 +912,18 @@ local function newRow(height, label, parent, width)
   return row
 end
 
+-- Bring the row a box is in into view.
+local function reveal(t)
+  local top = t.row.rfY + (t.section and (t.section.rfY + SECTION_HEAD) or 0)
+  local scroll = w.scroll.scroll
+  local at = scroll:GetVerticalScroll() or 0
+  local to = math.max(math.min(at, top), top + t.row:GetHeight() - w.viewH)
+  if to ~= at then
+    w.scroll.scrollbar:SetValue(to)
+    scroll:SetVerticalScroll(to)
+  end
+end
+
 -- Tab and Shift-Tab go round the boxes on show.
 local function onTab(self)
   local order = w.tabs
@@ -1027,6 +945,7 @@ local function onTab(self)
       self:ClearFocus()
       t.box:SetFocus()
       t.box:HighlightText()
+      reveal(t)
       return
     end
   end
@@ -1035,8 +954,10 @@ end
 local function input(row, key, x, width, section, placeholder)
   local box = RF.Widgets.CreateEditBox(row, {
     width = width, height = 24, placeholder = placeholder,
-    onTextChanged = function(value)
-      typed(key, value)
+    onTextChanged = function(value, userInput)
+      if userInput then
+        typed(key, value) -- filling the form is not typing
+      end
     end,
   })
   at(box, row, x, 0)
@@ -1069,6 +990,13 @@ local function toggle(row, key, x, onChange)
   w.toggles[key] = t
 end
 
+-- A row `y` down a fold-out's content.
+local function place(row, content, y)
+  row:ClearAllPoints()
+  at(row, content, 0, -y)
+  row.rfY = y
+end
+
 local function section(key, title, height)
   local sec = RF.Widgets.CreateCollapsibleEditorSection(w.scroll.child, {
     width = FORM_W, title = title, contentHeight = height, onToggle = relayout,
@@ -1083,6 +1011,7 @@ local function buildPreview(frame)
   p:SetSize(WIDTH - PAD * 2, PREVIEW_H)
   at(p, frame, PAD, -HEADER_H)
   RF.Theme.ApplyBackdrop(p, "bgControl", "borderHairline")
+  p:SetClipsChildren(true) -- a long text stays inside
   w.preview = p
 
   local bar = CreateFrame("Frame", nil, p)
@@ -1119,6 +1048,9 @@ local function buildPreview(frame)
   icon.label = icon:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   RF.Theme.StyleFontString(icon.label, 12, "textPrimary", "hud")
   icon.label:SetPoint("TOP", icon, "BOTTOM", 0, -4)
+  icon.label:SetWidth(96) -- as Display caps it: the icon's size and 40
+  icon.label:SetJustifyH("CENTER")
+  icon.label:SetWordWrap(false)
   p.icon = icon
 
   local big = CreateFrame("Frame", nil, p)
@@ -1150,9 +1082,10 @@ end
 local function buildForm()
   w.noteRow = newRow(18)
   w.note = fontString(w.noteRow, 11, "statusAmber", 0, -3, FORM_W)
+  w.stateRow = newRow(18)
+  w.state = fontString(w.stateRow, 11, "statusAmber", 0, -3, FORM_W)
 
   local row = newRow(26, "Time")
-  w.timeRow = row
   input(row, "time", FIELD_X, 80)
   hintAt(row, "time", FIELD_X + 88, -6, FORM_W - FIELD_X - 88)
 
@@ -1175,11 +1108,13 @@ local function buildForm()
   row = newRow(26, "Shows before")
   w.durationRow = row
   input(row, "duration", FIELD_X, 56)
-  hintAt(row, "duration", FIELD_X + 64, -6, 200)
+  hintAt(row, "duration", FIELD_X + 64, -6, FORM_W - FIELD_X - 64)
 
   row = newRow(26, "Display")
   w.displayRow = row
   drop(row, "display", FIELD_X, 140)
+  w.offRow = newRow(18)
+  w.off = fontString(w.offRow, 11, "statusAmber", FIELD_X, -3, FORM_W - FIELD_X)
 
   row = newRow(26, "Colour")
   w.colorRow = row
@@ -1188,9 +1123,8 @@ local function buildForm()
   end)
   at(w.defaultColor, row, FIELD_X, 0)
   local x = FIELD_X + 66
-  local keys = { "accentCyan", "statusGreen", "statusAmber", "statusRed", "textPrimary", "custom" }
-  for i = 1, #keys do
-    local key = keys[i]
+  for i = 1, #SWATCHES + 1 do
+    local key = SWATCHES[i] or "custom" -- the last shows a colour of another kind
     local b = CreateFrame("Button", nil, row, "BackdropTemplate")
     b:SetSize(22, 22)
     at(b, row, x + (i - 1) * 26, -1)
@@ -1218,7 +1152,7 @@ local function buildForm()
   local voice = section("voice", "Voice", 100)
   local content = voice.content
   row = newRow(24, "Speak it", content, SECTION_W)
-  at(row, content, 0, 0)
+  place(row, content, 0)
   w.voiceRow = row
   toggle(row, "voice", FIELD_X, function(on)
     typed("voice", on)
@@ -1230,13 +1164,13 @@ local function buildForm()
   w.counters.tts = fontString(row, 10.5, "textMuted", SECTION_W - 52, -28, 52)
   row = newRow(26, "Early by", content, SECTION_W)
   w.earlyRow = row
-  at(row, content, 0, -72)
+  place(row, content, 72)
   input(row, "early", FIELD_X, 56, voice, "0")
-  hintAt(row, "early", FIELD_X + 64, -6, 180)
+  hintAt(row, "early", FIELD_X + 64, -6, SECTION_W - FIELD_X - 64)
 
   local sound = section("sound", "Sound", 74)
   row = newRow(26, nil, sound.content, SECTION_W)
-  at(row, sound.content, 0, 0)
+  place(row, sound.content, 0)
   drop(row, "sound", 0, 240)
   local info = fontString(sound.content, 10.5, "textMuted", 0, -32, SECTION_W)
   info:SetWordWrap(true)
@@ -1245,12 +1179,12 @@ local function buildForm()
 
   local countdown = section("countdown", "Countdown", 28)
   row = newRow(26, nil, countdown.content, SECTION_W)
-  at(row, countdown.content, 0, 0)
+  place(row, countdown.content, 0)
   drop(row, "countdown", 0, 160)
 
   local glow = section("glow", "Glow", 44)
   row = newRow(44, nil, glow.content, SECTION_W)
-  at(row, glow.content, 0, 0)
+  place(row, glow.content, 0)
   input(row, "glow", 0, SECTION_W, glow, "Names, space separated")
   hintAt(row, "glow", 0, -28, SECTION_W)
 end
@@ -1324,10 +1258,10 @@ local function build()
       return -- hidden with the whole window
     end
     RF.Widgets.PopDialog(self, true)
-    if draft and not closing then
+    if draft then
       Editor.RequestClose()
       if draft then
-        C_Timer.After(0, armEscape)
+        C_Timer.After(0, Editor.Retop)
       end
     end
   end)
@@ -1339,7 +1273,9 @@ local function show(T, line)
   build()
   local view = state.view
   local top = -(host.above - Canvas.RULER_H)
-  w.frame:SetHeight(ui.frame:GetHeight() + top - host.below)
+  local height = ui.frame:GetHeight() + top - host.below
+  w.frame:SetHeight(height)
+  w.viewH = height - (HEADER_H + PREVIEW_H + 6) - (FOOT_H + 2) -- of the scrolled form
   w.frame:ClearAllPoints()
   -- Beside the line: on the left when it is in the right half.
   if Canvas.NAMES_W + (T - view.from) * view.pps > ui.frame:GetWidth() / 2 then
@@ -1370,8 +1306,7 @@ local function show(T, line)
   visible(w.voiceRow, own)
   visible(w.earlyRow, own)
   visible(w.sections.glow, own)
-  w.ttsRow:ClearAllPoints()
-  at(w.ttsRow, w.sections.voice.content, 0, own and -28 or 0)
+  place(w.ttsRow, w.sections.voice.content, own and 28 or 0)
   w.sections.voice:SetContentHeight(own and 98 or 40)
 
   local c = draft.cur
@@ -1381,12 +1316,8 @@ local function show(T, line)
   w.sections.glow:SetExpanded(c.glow ~= "", true)
   w.boxes.text.placeholder:SetText(draft.plan and ((line and line.base.text) or "") or "What it says")
 
-  draft.spells = nil
-  if own and C_SpellBook then
-    -- Read once, out of combat. Any surprise leaves the ID box.
-    local ok, spells = pcall(readSpellbook)
-    draft.spells = ok and #spells > 0 and spells or nil
-  end
+  -- Read once, out of combat. Any surprise leaves the ID box.
+  draft.spells = own and Spellbook.Read() or nil
   visible(w.pickBtn, draft.spells)
   visible(w.deleteBtn, not draft.new and own)
 
@@ -1394,46 +1325,93 @@ local function show(T, line)
   w.ask:Hide()
   w.preview.mode = nil
   fill()
-  relayout()
+  for _, box in pairs(w.boxes) do
+    box:SetCursorPosition(0)
+  end
   w.scroll.ScrollToTop()
   w.preview:SetScript("OnUpdate", tickPreview)
-  armEscape()
+  Editor.Retop()
+end
+
+-- What you haven't touched follows the line as it is now.
+local function follow(line)
+  local fresh = valuesOf(line, ui.model)
+  for key, value in pairs(fresh) do
+    if sameValue(key, draft.cur[key], draft.orig[key]) then
+      draft.cur[key] = value
+    end
+    draft.orig[key] = value
+  end
+  draft.fixed = fixedOf(line)
+end
+
+--- The window is showing a boss: what was put away on it comes back, unsaved.
+function Editor.Restore()
+  if draft or not kept or not ui.frame:IsShown() or kept.bossKey ~= ui.model.bossKey
+    or inCombat() or pullRunning() then
+    return
+  end
+  local line
+  if not kept.new then
+    line = Edit().Find(kept.ref)
+    if not line or line.readOnly then
+      kept = nil
+      lineGone()
+      return
+    end
+  end
+  draft, kept = kept, nil
+  if line then
+    follow(line)
+  end
+  show(line and line.absT or Editor.ParseTime(draft.cur.time) or 0, line)
+end
+
+-- No editor in combat or while a pull counts down (Simulate's words).
+local function refused()
+  if inCombat() then
+    return true
+  end
+  if pullRunning() then
+    Edit().Say("A pull timer is running.")
+    return true
+  end
+  return false
 end
 
 --- A new reminder at `T`. Nothing is stored until Save.
 function Editor.OpenNew(T)
-  if inCombat() then
+  if refused() or Editor.Guard(function()
+    Editor.OpenNew(T)
+  end) then
     return
   end
-  if draft and dirty() then
-    ask(function()
-      Editor.OpenNew(T)
-    end)
-    return
-  end
-  Editor.Close()
   local values = blank(T)
   draft = { new = true, bossKey = ui.model.bossKey, fixed = {}, orig = values, cur = copy(values) }
   show(T)
+  w.boxes.text:SetFocus()
 end
 
 --- Change `line`. Read-only lines don't open.
 function Editor.OpenLine(line)
-  if inCombat() or not line or line.readOnly then
+  if not line or line.readOnly or refused() then
     return
   end
   if draft and draft.ref and Canvas.IsLine(draft.ref, line) then
-    armEscape()
+    Editor.Retop()
     return
   end
   local ref = { id = line.id, bucketKey = line.bucketKey }
-  if draft and dirty() then
-    ask(function()
-      Editor.OpenLine(Edit().Find(ref))
-    end)
+  if Editor.Guard(function()
+    Editor.OpenLine(Edit().Find(ref))
+  end) then
     return
   end
-  Editor.Close()
+  -- The line a kept draft is about: opening it goes on where you were.
+  if kept and not kept.new and kept.bossKey == ui.model.bossKey and Canvas.IsLine(kept.ref, line) then
+    Editor.Restore()
+    return
+  end
   local values = valuesOf(line, ui.model)
   draft = {
     ref = ref, bossKey = ui.model.bossKey, orig = values, cur = copy(values),
@@ -1449,7 +1427,7 @@ function Editor.ModelChanged()
     return
   end
   if ui.model.bossKey ~= draft.bossKey then
-    Editor.Discard()
+    Editor.PutAway()
     return
   end
   if draft.new then
@@ -1458,17 +1436,14 @@ function Editor.ModelChanged()
   end
   local line = currentLine()
   if not line or line.readOnly then
-    Editor.Discard()
+    local lost = dirty()
+    Editor.Close(true)
+    if lost then
+      lineGone()
+    end
     return
   end
-  local fresh = valuesOf(line, ui.model)
-  for key, value in pairs(fresh) do
-    if draft.cur[key] == draft.orig[key] then
-      draft.cur[key] = value
-    end
-    draft.orig[key] = value
-  end
-  draft.fixed = fixedOf(line)
+  follow(line)
   fill()
 end
 
@@ -1484,13 +1459,18 @@ function Editor.Frames()
   return w
 end
 
+--- As after a `/reload`: no kept draft.
+function Editor.ResetForTests()
+  kept = nil
+end
+
 --- Once, when the window is built. No frames until something is opened.
 function Editor.Setup(windowHost)
   host = windowHost
   ui, state = host.ui, host.state
   RF.RegisterCallback("PULL_STARTED", Editor, function(_, sec)
     if (tonumber(sec) or 0) > 0 then
-      Editor.Discard()
+      Editor.PutAway()
     end
   end)
 end

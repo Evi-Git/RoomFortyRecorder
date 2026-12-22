@@ -139,7 +139,7 @@ local function orphanText(orphan)
     say("sound " .. f.soundName)
   end
   if f.countdown then
-    say("countdown " .. f.countdown)
+    say(f.countdown == 0 and "no countdown" or "countdown " .. f.countdown)
   end
   local kind = string.match(orphan.id, "^note:") and "A note" or "A cooldown"
   return kind .. ": " .. table.concat(parts, ", ")
@@ -337,6 +337,11 @@ end
 
 function Edit.Find(ref)
   return find(ui.model, ref)
+end
+
+--- A line in the footer until the next action.
+function Edit.Say(text)
+  say(text)
 end
 
 --- True while nothing may change (and why, when a simulation runs).
@@ -874,7 +879,7 @@ function Edit.Close()
   stopScrub()
   releaseKeys()
   blankPress, lastClick = nil, nil
-  Editor.Discard()
+  Editor.PutAway()
   Editor.HideToast()
   Reminders.Engine.StopSimulation()
   simulationEnded()
@@ -892,7 +897,7 @@ function Edit.BossChanging()
     endDrag()
   end
   stopScrub()
-  Editor.Discard()
+  Editor.PutAway()
   Editor.HideToast()
   Reminders.Engine.StopSimulation()
   simulationEnded()

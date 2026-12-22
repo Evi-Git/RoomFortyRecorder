@@ -24,6 +24,7 @@ local MAGNET_SECONDS = 1.5
 local MAGNET_PIXELS = 6
 local HISTORY_CAP = 100
 local TEXT_CAP = 200 -- characters of override text; the server refuses all over 500
+TimelineModel.TEXT_CAP = TEXT_CAP
 
 local function round1(t)
   return math.floor(t * 10 + 0.5) / 10
@@ -513,17 +514,8 @@ end
 
 -- The first TEXT_CAP characters, never cutting one in half.
 local function capText(s)
-  local count = 0
-  for i = 1, #s do
-    local b = string.byte(s, i)
-    if b < 0x80 or b >= 0xC0 then
-      count = count + 1
-      if count > TEXT_CAP then
-        return string.sub(s, 1, i - 1)
-      end
-    end
-  end
-  return s
+  local _, cut = Reminders.NoteParser.CharCount(s, TEXT_CAP)
+  return cut
 end
 
 local PLAN_FIELDS = { text = true, soundName = true, ttsText = true, countdown = true }
@@ -704,6 +696,10 @@ function TimelineModel.Duplicate(model, line, T)
       entry[COPIED[i]] = line[COPIED[i]]
     end
     entry.ttsDisabled = line.ttsDisabled or nil
+  end
+  -- A text that is only the spell's name is left out, so the copy follows its spell.
+  if entry.spellId and entry.text == Reminders.PlanMerge.SpellName(entry.spellId) then
+    entry.text = nil
   end
   -- Only used when there are no phase times to place the copy by.
   entry.ph, entry.pt, entry.t = line.ph, line.pt, line.absT

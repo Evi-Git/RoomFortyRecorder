@@ -257,6 +257,7 @@ end
 
 --- Play a sound file (path or FileDataID) or, when `isSoundKit` is true, a SOUNDKIT ID.
 --- Without `isSoundKit`, a number is taken as a SOUNDKIT ID (the fallback IDs).
+--- Returns whether it plays and then its sound handle, for `StopSound`.
 function Audio.PlayFile(pathOrId, moduleName, isSoundKit)
   if not Audio.IsAudioAllowed(moduleName) then
     return false
@@ -267,15 +268,17 @@ function Audio.PlayFile(pathOrId, moduleName, isSoundKit)
   end
   if isSoundKit and type(pathOrId) == "number" then
     if type(PlaySound) == "function" then
-      local ok, willPlay = pcall(PlaySound, pathOrId, ch)
-      return ok == true and willPlay ~= false
+      local ok, willPlay, handle = pcall(PlaySound, pathOrId, ch)
+      local played = ok == true and willPlay ~= false
+      return played, played and handle or nil
     end
     return false
   end
   if (type(pathOrId) == "string" and pathOrId ~= "") or type(pathOrId) == "number" then
     if type(PlaySoundFile) == "function" then
-      local ok, willPlay = pcall(PlaySoundFile, pathOrId, ch)
-      return ok == true and willPlay ~= false
+      local ok, willPlay, handle = pcall(PlaySoundFile, pathOrId, ch)
+      local played = ok == true and willPlay ~= false
+      return played, played and handle or nil
     end
   end
   return false
@@ -283,7 +286,7 @@ end
 
 --- Resolve and play a reminder cue using `OGG > TTS > Sound` (or `TTS > OGG`
 --- when `audio.ttsOverSound` is enabled). Returns the chosen mode:
---- `"ogg"`, `"tts"`, `"sound"`, or `nil`.
+--- `"ogg"`, `"tts"`, `"sound"`, or `nil`, and the sound handle when a sound plays.
 function Audio.PlayCue(opts)
   opts = opts or {}
   if not Audio.IsAudioAllowed(opts.module) then
@@ -297,11 +300,19 @@ function Audio.PlayCue(opts)
     oggPath, oggIsKit = RF.Theme.FetchSound(opts.soundName)
   end
 
-  local function tryOgg()
-    if oggPath and Audio.PlayFile(oggPath, opts.module, oggIsKit) then
-      return "ogg"
+  local handle -- of the sound, when that is what plays
+
+  local function tryFile(path, isKit, mode)
+    local played, id = Audio.PlayFile(path, opts.module, isKit)
+    if played then
+      handle = id
+      return mode
     end
     return nil
+  end
+
+  local function tryOgg()
+    return oggPath and tryFile(oggPath, oggIsKit, "ogg") or nil
   end
 
   local function tryTTS()
@@ -318,16 +329,16 @@ function Audio.PlayCue(opts)
 
   local function tryFallbackSound()
     local fallbackId = opts.fallbackSoundId or (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
-    if Audio.PlayFile(fallbackId, opts.module) then
-      return "sound"
-    end
-    return nil
+    return tryFile(fallbackId, nil, "sound")
   end
 
+  local mode
   if ttsFirst then
-    return tryTTS() or tryOgg() or tryFallbackSound()
+    mode = tryTTS() or tryOgg() or tryFallbackSound()
+  else
+    mode = tryOgg() or tryTTS() or tryFallbackSound()
   end
-  return tryOgg() or tryTTS() or tryFallbackSound()
+  return mode, handle
 end
 
 --- Sound pack file for a number, or nil when it should be spoken.

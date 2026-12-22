@@ -220,11 +220,16 @@ Reminder editor (`TimelineEditor.lua`):
 - A plan line changes only what an override stores (`offset` from the time,
   `text`, `ttsText`, `soundName`, `countdown`); an emptied field goes back to the
   plan's.
-- A draft is dropped when the window closes (combat and encounters close it), the
-  boss or difficulty changes or a pull timer starts, with one chat line if it had
-  changes. Closing it yourself asks first.
-- The spell list is read from your spellbook when the editor opens. If that fails,
-  type the spell ID.
+- Closing a changed draft yourself asks first, and so do the toolbar's boss and
+  difficulty, the window's X, Simulate, another line and deleting the line.
+- A close you didn't choose loses nothing: combat, an encounter, a pull timer or
+  `/rf timeline` on another boss keep one changed draft in memory (never in saved
+  variables, gone on `/reload`). It reopens with its boss and difficulty, and
+  fields you hadn't touched follow the line. It is dropped if the line is gone.
+- It doesn't open while a pull timer runs. It says when the chosen style is turned
+  off in `/rf`, when the countdown is silent and when the line is muted or hidden.
+- The spell list (`TimelineSpellbook.lua`) is read from your spellbook when the
+  editor opens. If that fails, type the spell ID.
 
 Simulate:
 

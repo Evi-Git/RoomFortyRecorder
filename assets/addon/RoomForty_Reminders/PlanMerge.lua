@@ -912,6 +912,7 @@ local function resolveSpellName(spellId)
   end
   return "Spell #" .. tostring(spellId)
 end
+PlanMerge.SpellName = resolveSpellName -- what a line without a text of its own says
 
 -- Plan times are 0.1 s steps: drop the float noise that adding an offset leaves.
 local function roundTime(t)

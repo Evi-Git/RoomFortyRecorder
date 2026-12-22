@@ -83,13 +83,7 @@ function Canvas.ChipWidth(text)
   local plain = string.gsub(text or "", "|c%x%x%x%x%x%x%x%x", "")
   plain = string.gsub(plain, "|r", "")
   plain = string.gsub(plain, "|T[^|]*|t", "  ")
-  local chars = 0
-  for i = 1, #plain do
-    local b = string.byte(plain, i)
-    if b < 0x80 or b >= 0xC0 then
-      chars = chars + 1
-    end
-  end
+  local chars = Reminders.NoteParser.CharCount(plain)
   return CHIP_ICON_W + math.min(math.floor(chars * CHIP_CHAR_W) + 8, CHIP_TEXT_MAX)
 end
 
@@ -255,9 +249,13 @@ end
 -- Keys carry the realm, so a main's row and an alt's row recharge apart.
 local function userOf(line, myKey)
   local tag = RF.Trim(line.audience or "")
+  -- A reminder you added yourself is yours; its only tag is the spec it plays on,
+  -- and one for another spec doesn't play now.
+  if line.kind == "personal" and line.source ~= "paste" then
+    return (tag == "" or line.isMine) and myKey or nil
+  end
   if tag == "" then
-    -- Only a reminder you added yourself is surely yours; an untagged note is everyone's.
-    return line.kind == "personal" and line.source ~= "paste" and myKey or nil
+    return nil -- an untagged note is everyone's
   end
   if string.find(tag, "%s") or groupName(tag) then
     return nil
@@ -625,7 +623,9 @@ function Canvas.Describe(model, row, hit)
     else
       say("Voice: reads the text")
     end
-    if (line.countdown or 0) >= 1 then
+    if line.countdown == 0 then
+      say("No countdown")
+    elseif (line.countdown or 0) >= 1 then
       say("Countdown from " .. line.countdown)
     end
   end

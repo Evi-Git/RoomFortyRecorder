@@ -66,6 +66,7 @@ loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Personal.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/TimelineSpellbook.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEditor.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEdit.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
@@ -1044,7 +1045,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   }
   local paths = {}
   for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
-  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineEditor", "TimelineEdit", "TimelineWindow" }) do
+  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineSpellbook", "TimelineEditor", "TimelineEdit", "TimelineWindow" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips" }) do
@@ -2625,7 +2626,7 @@ local function runMockedWoWTests()
     function f:SetObeyStepOnDrag() end
     function f:SetOrientation() end
     function f:SetThumbTexture() end
-    function f:SetClipsChildren() end
+    function f:SetClipsChildren(v) self._clips = v end
     function f:SetToplevel(v) self._toplevel = v end
     function f:Raise() self._raised = (self._raised or 0) + 1 end
     function f:SetScale(v) self._scale = v end
@@ -2639,6 +2640,7 @@ local function runMockedWoWTests()
     function f:SetTextInsets() end
     function f:SetMultiLine() end
     function f:SetMaxLetters() end
+    function f:SetCursorPosition(p) self._cursor = p end
     function f:HighlightText() end
     function f:SetFocus()
       self._focused = true
@@ -2759,6 +2761,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   end
   loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TimelineSpellbook.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEditor.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEdit.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
@@ -5151,6 +5154,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       editTest(name, function()
         local realTime, realPrint, realSpell, realSpec, realSpecInfo = _G.GetTime, MRF.Print, _G.C_Spell, _G.GetSpecialization, _G.GetSpecializationInfo
         said, alt = {}, false
+        Editor.ResetForTests()
         _G.GetTime = function() return clock end
         _G.IsAltKeyDown = function() return alt end
         MRF.Print = function(msg) said[#said + 1] = msg end
@@ -5160,6 +5164,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         }
         local ok, err = pcall(fn)
         Window.Close()
+        Editor.ResetForTests()
         _G.GetTime, MRF.Print, _G.C_Spell, _G.GetSpecialization, _G.GetSpecializationInfo = realTime, realPrint, realSpell, realSpec, realSpecInfo
         if not ok then error(err, 0) end
       end)
@@ -5545,7 +5550,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       typeIn("text", "x")
       typeIn("tts", "\230\188\162\229\173\151")
       assertEqual(ed().counters.tts:GetText(), "2/200")
-      assertEqual(MRem.TimelineEditor.CharCount("a\240\159\152\128b"), 3)
+      assertEqual((MRem.NoteParser.CharCount("a\240\159\152\128b")), 3)
     end)
 
     editorTest("6.1b editor: times read as m:ss.s or seconds", function()
@@ -5560,38 +5565,187 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       end
     end)
 
-    editorTest("6.1b editor: every forced close drops the draft, with a chat line only when it had changes", function()
+    local KEPT = "Your unsaved reminder is kept. Open /rf timeline to finish it."
+    local DISCARDED = "Your unsaved reminder changes were discarded."
+
+    local function windowEvent(event)
+      local _, ui = Window.GetState()
+      ui.frame:Fire("OnEvent", event)
+    end
+
+    local function endPull()
+      MRF.FireCallback("PULL_CANCELED")
+      E.CancelTest()
+      MRF.EncounterBus.ResetForTests()
+    end
+
+    local function reopen(boss, difficulty)
+      assertTrue(Window.Open(boss or 3420, difficulty or 16))
+    end
+
+    editorTest("6.1b editor: a forced close keeps a changed draft, and the reopened window gives it back", function()
       local ways = {
         { "close", function() Window.Close() end },
-        { "combat", function() local _, ui = Window.GetState() ui.frame:Fire("OnEvent", "PLAYER_REGEN_DISABLED") end },
-        { "encounter", function() local _, ui = Window.GetState() ui.frame:Fire("OnEvent", "ENCOUNTER_START") end },
-        { "boss", function() Window.SetBoss(3421, 16) end },
-        { "difficulty", function() Window.SetBoss(3420, 15) end },
-        { "pull timer", function() MRF.FireCallback("PULL_STARTED", 10) end },
+        { "combat", function() windowEvent("PLAYER_REGEN_DISABLED") end },
+        { "encounter", function() windowEvent("ENCOUNTER_START") end },
+        { "pull timer", function() MRF.EncounterBus.StartPull(10, "x") end },
       }
       for _, way in ipairs(ways) do
         for _, change in ipairs({ false, true }) do
           open()
+          Editor.ResetForTests()
           said = {}
           addAt(90)
-          if change then typeIn("text", "Lost") end
+          if change then typeIn("text", "Healthstone") end
           local preview = ed().preview
           assertTrue(preview:GetScript("OnUpdate") ~= nil)
           way[2]()
           assertFalse(Editor.IsOpen(), way[1])
           assertFalse(ed().frame:IsShown(), way[1])
           assertEqual(preview:GetScript("OnUpdate"), nil, way[1])
+          assertEqual(said[1], change and KEPT or nil, way[1])
           assertEqual(#said, change and 1 or 0, way[1])
           assertEqual(writes, 0, way[1])
-          MRF.FireCallback("PULL_STARTED", 0)
-          E.CancelTest()
-          MRF.EncounterBus.ResetForTests()
+          assertEqual(bucket(), nil, "never saved to disk: " .. way[1])
+          endPull()
+          reopen()
+          assertEqual(Editor.IsOpen(), change, way[1])
+          if change then
+            assertEqual(ed().title:GetText(), "New reminder")
+            assertEqual(ed().boxes.text:GetText(), "Healthstone")
+            assertTrue(Editor.IsDirty())
+            assertFalse(ed().boxes.text:HasFocus(), "coming back takes no keys")
+            press(ed().saveBtn)
+            assertEqual(customs()[1].text, "Healthstone")
+            Window.Close()
+            reopen()
+            assertFalse(Editor.IsOpen(), "given back once")
+          end
         end
       end
+    end)
+
+    editorTest("6.1b editor: a kept draft waits for its own boss and difficulty, past a pull timer", function()
+      open()
+      addAt(90)
+      typeIn("text", "Waits")
+      Window.SetBoss(3421, 16) -- as `/rf timeline <boss>` does
+      assertEqual(said[1], KEPT)
+      assertFalse(Editor.IsOpen(), "another boss")
+      Window.Close()
+      reopen(3421)
+      assertFalse(Editor.IsOpen())
+      Window.SetBoss(3420, 15)
+      assertFalse(Editor.IsOpen(), "another difficulty")
+      Window.Close()
+      MRF.EncounterBus.StartPull(10, "x")
+      reopen()
+      assertFalse(Editor.IsOpen(), "not while a pull counts down")
+      endPull()
+      assertFalse(Editor.IsOpen(), "nothing reopens it by itself")
+      Window.SetBoss(3421, 16)
+      assertFalse(Editor.IsOpen())
+      Window.SetBoss(3420, 16)
+      assertTrue(Editor.IsOpen(), "picking the boss again gives it back")
+      assertEqual(ed().boxes.text:GetText(), "Waits")
+      assertEqual(#said, 1)
+    end)
+
+    editorTest("6.1b editor: a kept draft follows a line that changed, and drops one that is gone", function()
+      open()
+      editLine("cd:a")
+      typeIn("text", "Mine")
+      Window.Close()
+      _G.RoomForty_Data.plans[1].cds.a.t = 55
+      reopen()
+      assertEqual(ed().title:GetText(), "Edit plan line")
+      assertEqual(ed().boxes.text:GetText(), "Mine", "what you typed stays")
+      assertEqual(ed().boxes.time:GetText(), "0:55.0", "the rest follows")
+      Window.Close()
+      _G.RoomForty_Data.plans[1].cds.a = nil
+      said = {}
+      reopen()
+      assertFalse(Editor.IsOpen())
+      assertEqual(said[1], DISCARDED)
+      Window.Close()
+      reopen()
+      assertEqual(#said, 1, "said once")
+    end)
+
+    editorTest("6.1b editor: opening the kept draft's line goes on where you were", function()
+      open()
+      editLine("cd:a")
+      typeIn("text", "Half done")
+      MRF.EncounterBus.StartPull(10, "x") -- the window stays open
+      endPull()
+      assertFalse(Editor.IsOpen())
+      editLine("cd:a")
+      assertEqual(ed().boxes.text:GetText(), "Half done")
+      press(ed().cancelBtn)
+      press(ed().discardBtn)
+      Window.Close()
+      reopen()
+      assertFalse(Editor.IsOpen(), "discarded by choice: gone")
+    end)
+
+    editorTest("6.1b editor: the toolbar's boss, difficulty and X ask before changes go", function()
+      local _, ui = open()
+      addAt(90)
+      ui.bossDrop:SetValue(3421)
+      assertEqual(Window.GetState().encounterId, 3421, "an unchanged one just closes")
+      assertFalse(Editor.IsOpen())
+      open()
+      addAt(90)
+      typeIn("text", "Typed")
+      ui.bossDrop:SetValue(3420)
+      ui.diffDrop:SetValue(16)
+      assertFalse(ed().ask:IsShown(), "the shown one: nothing to ask")
+      ui.bossDrop:SetValue(3421)
+      assertTrue(ed().ask:IsShown())
+      assertEqual(Window.GetState().encounterId, 3420)
+      assertEqual(ui.bossDrop:GetValue(), 3420, "still named while it asks")
+      press(ed().keepBtn)
+      ui.diffDrop:SetValue(15)
+      assertTrue(ed().ask:IsShown())
+      assertEqual(ui.diffDrop:GetValue(), 16)
+      press(ed().discardBtn)
+      assertEqual(Window.GetState().difficultyId, 15)
+      assertFalse(Editor.IsOpen())
+      open()
+      addAt(90)
+      typeIn("text", "Typed")
+      press(ui.frame.closeBtn)
+      assertTrue(Window.IsOpen() and ed().ask:IsShown(), "the X asks")
+      press(ed().discardBtn)
+      assertFalse(Window.IsOpen())
+      reopen()
+      assertFalse(Editor.IsOpen(), "discarded by choice: not kept")
+      assertEqual(#said, 0)
+      addAt(90)
+      press(ui.frame.closeBtn)
+      assertFalse(Window.IsOpen(), "unchanged: the X just closes")
+    end)
+
+    editorTest("6.1b editor: nothing opens in combat or while a pull counts down", function()
+      local _, ui = open()
       _G.InCombatLockdown = function() return true end
       Editor.OpenNew(90)
+      Editor.OpenLine(line("cd:a"))
       _G.InCombatLockdown = function() return false end
       assertFalse(Editor.IsOpen(), "it never opens in combat")
+      MRF.EncounterBus.StartPull(60, "x") -- outlasts the clicks below
+      doubleAt(emptySpot(90))
+      assertFalse(Editor.IsOpen())
+      assertEqual(ui.help:GetText(), "A pull timer is running.")
+      doubleAt(chipAt("cd:a"))
+      assertFalse(Editor.IsOpen())
+      assertEqual(Edit.Frames().info:GetText(), "A pull timer is running.")
+      click("cd:a")
+      press(Edit.Frames().editBtn)
+      assertFalse(Editor.IsOpen())
+      endPull()
+      press(Edit.Frames().editBtn)
+      assertTrue(Editor.IsOpen())
     end)
 
     editorTest("6.1b editor: another line or Simulate asks before a changed draft goes", function()
@@ -5820,31 +5974,67 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         assertEqual(reads, 5)
         assertTrue(ed().pickBtn:IsShown())
         press(ed().pickBtn)
-        local rows = ed().spellRows
+        local list = MRem.TimelineSpellbook.Frames()
+        local rows = list.spellRows
         assertEqual(rows[1].text:GetText(), "Aura Mastery")
         assertEqual(rows[2].text:GetText(), "Divine Shield")
         assertEqual(rows[3], nil)
-        ed().filter:SetText("shie")
-        ed().filter:Fire("OnTextChanged", true)
+        list.filter:SetText("shie")
+        list.filter:Fire("OnTextChanged", true)
         assertEqual(rows[1].text:GetText(), "Divine Shield")
         assertFalse(rows[2]:IsShown())
+        list.filter:SetFocus()
         assertTrue(pressEscape())
-        assertFalse(ed().picker:IsShown())
+        assertFalse(list.picker:IsShown())
+        assertFalse(list.filter:HasFocus(), "Escape gives the keys back")
         assertTrue(Editor.IsOpen(), "Escape closes the list first")
         press(ed().pickBtn)
+        press(ed().cancelBtn)
+        assertFalse(list.picker:IsShown(), "so do Cancel and the X")
+        assertTrue(Editor.IsOpen())
+        press(ed().pickBtn)
+        list.filter:SetFocus()
         rows[1]:Fire("OnClick")
-        assertFalse(ed().picker:IsShown())
+        assertFalse(list.picker:IsShown())
+        assertFalse(list.filter:HasFocus(), "a pick gives the keys back")
         assertEqual(ed().boxes.spell:GetText(), "31821")
         assertEqual(ed().hints.spell:GetText(), "Aura Mastery")
         assertEqual(reads, 5, "read once per open")
         press(ed().saveBtn)
         assertEqual(customs()[1].spellId, 31821)
+        for _, way in ipairs({
+          function() Window.Close() end,
+          function() windowEvent("PLAYER_REGEN_DISABLED") end,
+        }) do
+          reopen()
+          addAt(120)
+          press(ed().pickBtn)
+          list.filter:SetFocus()
+          way()
+          assertFalse(list.filter:HasFocus(), "a forced close too")
+        end
+        reopen()
+        -- With the whole UI hidden first (Alt-Z) the list gets no second OnHide.
+        addAt(120)
+        press(ed().pickBtn)
+        list.filter:SetFocus()
+        list.picker:SetScript("OnHide", nil)
+        Window.Close()
+        assertFalse(list.filter:HasFocus())
+        reopen()
+        -- Secret values are never listed.
+        _G.issecretvalue = function(v) return v == "Secret name" or v == 4242 end
+        items[1], items[2] = { itemType = 1, spellID = 642, name = "Secret name" }, { itemType = 1, spellID = 4242, name = "Secret id" }
+        addAt(150)
+        assertFalse(ed().pickBtn:IsShown(), "nothing left to offer")
+        press(ed().cancelBtn)
+        _G.issecretvalue = nil
         -- A surprise from the API leaves the ID box.
         _G.C_SpellBook.GetNumSpellBookSkillLines = function() error("changed") end
         addAt(120)
         assertFalse(ed().pickBtn:IsShown())
       end)
-      _G.C_SpellBook, _G.Enum = realBook, realEnum
+      _G.C_SpellBook, _G.Enum, _G.issecretvalue = realBook, realEnum, nil
       if not ok then error(err, 0) end
     end)
 
@@ -5866,6 +6056,335 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(b.text:HasFocus())
       assertTrue(Editor.IsOpen())
       assertEqual(writes, 0, "Enter never saves")
+    end)
+
+    editorTest("6.1b editor: a long spell id and a decimal duration reopen as stored", function()
+      open()
+      local id = own({ spellId = 1241275, text = "Big id", duration = 12.5 }, 70)
+      editLine(id)
+      assertEqual(ed().boxes.spell:GetText(), "1241275")
+      assertEqual(ed().boxes.duration:GetText(), "12.5")
+      assertFalse(Editor.IsDirty())
+      assertTrue(ed().saveBtn._enabled)
+      typeIn("spell", "1241276")
+      typeIn("duration", "9")
+      press(ed().saveBtn)
+      assertEqual(customs()[1].spellId, 1241276)
+      assertEqual(customs()[1].duration, 9)
+    end)
+
+    editorTest("6.1b editor: a style turned off in /rf is flagged under Display", function()
+      open()
+      addAt(90)
+      typeIn("text", "x")
+      assertFalse(ed().offRow:IsShown())
+      MRF.Profile.SetOverride("reminders.groupCirclesEnabled", false)
+      ed().drops.display:SetValue("circle")
+      assertTrue(ed().offRow:IsShown())
+      assertEqual(ed().off:GetText(), "Circles are turned off in /rf, so this won't show.")
+      ed().drops.display:SetValue("bar")
+      assertFalse(ed().offRow:IsShown())
+      for key, case in pairs({
+        bar = { "reminders.groupBarsEnabled", "Bars are" }, icon = { "reminders.groupIconsEnabled", "Icons are" },
+        text = { "reminders.groupTextEnabled", "Big Text is" },
+      }) do
+        MRF.Profile.SetOverride(case[1], false)
+        ed().drops.display:SetValue(key)
+        assertEqual(ed().off:GetText(), case[2] .. " turned off in /rf, so this won't show.")
+        MRF.Profile.SetOverride(case[1], true)
+      end
+      -- The default resolves to one that is off, on a plan line too.
+      MRF.Profile.SetOverride("reminders.displayMode", "circle")
+      ed().drops.display:SetValue("")
+      assertTrue(ed().offRow:IsShown())
+      press(ed().cancelBtn)
+      press(ed().discardBtn)
+      editLine("cd:a")
+      assertTrue(ed().offRow:IsShown(), "a plan line shows in the default style")
+      MRF.Profile.SetOverride("reminders.groupCirclesEnabled", true)
+      MRF.Profile.SetOverride("reminders.displayMode", "bar")
+    end)
+
+    editorTest("6.1b editor: a copy that only had its spell's name follows a new spell", function()
+      open()
+      _G.RoomForty_Data.plans[1].cds.a.note = nil
+      Window.Rebuild()
+      assertEqual(line("cd:a").text, "Aura Mastery")
+      writes, reloads = 0, 0
+      alt = true
+      dragBy("cd:a", 20)
+      release()
+      alt = false
+      local entry = customs()[1]
+      assertEqual(entry.text, nil)
+      editLine(entry.id)
+      assertEqual(ed().boxes.text:GetText(), "")
+      typeIn("spell", "642")
+      assertEqual(ed().preview.label, "Divine Shield")
+      press(ed().saveBtn)
+      assertEqual(line(entry.id).text, "Divine Shield")
+      -- Your own line's copy too, and a text of your own stays.
+      local _, ui = Window.GetState()
+      local named = own({ spellId = 642, text = "Divine Shield" }, 70)
+      local record = TM.Duplicate(ui.model, line(named), 80)
+      Window.Rebuild()
+      local copies = {}
+      for _, c in ipairs(customs()) do copies[c.id] = c end
+      assertEqual(copies[record.id].text, nil)
+    end)
+
+    editorTest("6.1b editor: your own line tagged for your spec still spends your cooldown", function()
+      _G.GetSpecialization = function() return 1 end
+      _G.GetSpecializationInfo = function() return 65, "Holy" end
+      open()
+      local mine = own({ spellId = 642, text = "Bubble", tag = "65" }, 70)
+      local again = own({ spellId = 642, text = "Bubble again", tag = "65" }, 90)
+      local other = own({ spellId = 642, text = "Other spec", tag = "70" }, 100)
+      local _, ui = Window.GetState()
+      local out = Canvas.Cooldowns(ui.model.own, ui.identity.key)
+      assertTrue(out[line(mine)] ~= nil, "it recharges")
+      assertTrue(out[line(again)].onCooldown or out[line(again)].spentTooSoon or out[line(mine)].spentTooSoon,
+        "two uses too close are flagged")
+      assertEqual(out[line(other)], nil, "another spec's doesn't play now")
+    end)
+
+    editorTest("6.1b editor: closing leaves no box holding the keys", function()
+      open()
+      addAt(90)
+      assertTrue(ed().boxes.text:HasFocus(), "a new reminder starts at its text")
+      ed().boxes.text:SetCursorPosition(5)
+      press(ed().cancelBtn)
+      assertFalse(ed().boxes.text:HasFocus())
+      addAt(90)
+      assertEqual(ed().boxes.text._cursor, 0, "from the start again, though the text is the same")
+      press(ed().cancelBtn)
+      editLine("cd:a")
+      assertFalse(ed().boxes.text:HasFocus(), "only a new one")
+      ed().boxes.time:SetFocus()
+      Window.Close()
+      assertFalse(ed().boxes.time:HasFocus())
+    end)
+
+    editorTest("6.1b editor: the first selection under an open editor leaves it first to Escape", function()
+      open()
+      addAt(90)
+      assertEqual(Edit.GetSelected(), nil)
+      click("cd:b")
+      assertTrue(pressEscape())
+      assertFalse(Editor.IsOpen(), "the editor, not the selection")
+      assertEqual(Edit.GetSelected().id, "cd:b")
+    end)
+
+    editorTest("6.1b editor: nothing is saved or deleted once the lockdown has started", function()
+      open()
+      local id = own({ text = "Potion" }, 70)
+      local spare = own({ text = "Spare" }, 90)
+      local ref = { id = spare, bucketKey = line(spare).bucketKey }
+      editLine(id)
+      typeIn("text", "Flask")
+      _G.InCombatLockdown = function() return true end
+      press(ed().saveBtn)
+      Editor.Save()
+      assertEqual(Editor.DeleteLine(ref), false)
+      _G.InCombatLockdown = function() return false end
+      assertEqual(writes, 0)
+      assertEqual(#customs(), 2)
+      assertEqual(customs()[1].text, "Potion")
+      assertTrue(Editor.IsOpen())
+    end)
+
+    editorTest("6.1b editor: an Alt-drag copy of a line in an unreached phase stops at its start", function()
+      open()
+      _G.RoomForty_Data.plans[1].cds.b = { row = "r1", spellId = 642, t = 160, ph = 2, pt = 10, timer = "phase", note = "Bravo" }
+      Window.Rebuild()
+      assertTrue(line("cd:b").phaseMissing)
+      writes, reloads = 0, 0
+      alt = true
+      dragBy("cd:b", -60)
+      local badge = Edit.Frames().badgeText:GetText()
+      assertTrue(string.find(badge, "2:30", 1, true) ~= nil, "the ghost stops too: " .. badge)
+      release()
+      alt = false
+      assertEqual(customs()[1].ph, 2)
+      assertEqual(customs()[1].pt, 0)
+    end)
+
+    editorTest("6.1b editor: an edit kept beside your own line is what the editor shows", function()
+      open()
+      local id = own({ text = "Stored" }, 70)
+      bucket().overrides[id] = { text = "Changed elsewhere" }
+      Window.Rebuild()
+      editLine(id)
+      assertEqual(ed().boxes.text:GetText(), "Changed elsewhere")
+    end)
+
+    editorTest("6.1b editor: seconds are one or two digits, and the same time is no change", function()
+      assertEqual(Editor.ParseTime("1:055"), nil)
+      assertEqual(Editor.ParseTime("1:005.5"), nil)
+      assertEqual(Editor.ParseTime("1:05.5"), 65.5)
+      assertEqual(Editor.ParseTime("1:5"), 65)
+      assertEqual(Editor.ParseTime("1:30."), 90)
+      open()
+      editLine("cd:a")
+      assertEqual(ed().boxes.time:GetText(), "0:40.0")
+      typeIn("time", "0:40")
+      assertFalse(Editor.IsDirty())
+      _G.RoomForty_Data.plans[1].cds.a.t = 45
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertEqual(ed().boxes.time:GetText(), "0:45.0", "untouched, so it follows")
+      press(ed().saveBtn)
+      assertEqual(writes, 0)
+      assertFalse(Editor.IsOpen())
+    end)
+
+    editorTest("6.1b editor: deleting the line being edited asks about typed changes first", function()
+      open()
+      local id = own({ text = "Potion" }, 70)
+      editLine(id)
+      typeIn("text", "Changed")
+      local x, y = chipAt(id)
+      mouse(x, y, "MiddleButton")
+      assertTrue(ed().ask:IsShown())
+      assertEqual(#customs(), 1)
+      press(ed().keepBtn)
+      assertEqual(ed().boxes.text:GetText(), "Changed")
+      press(ed().deleteBtn)
+      assertTrue(ed().ask:IsShown(), "the Delete button asks too")
+      assertEqual(writes, 0)
+      press(ed().discardBtn)
+      assertEqual(#customs(), 0)
+      assertTrue(ed().toast:IsShown())
+      Edit.Undo()
+      assertEqual(customs()[1].text, "Potion")
+    end)
+
+    editorTest("6.1b editor: it says when the countdown is silent and the line muted or hidden", function()
+      local state = open()
+      addAt(90)
+      assertEqual(ed().caption:GetText(), "Countdown from 5")
+      assertFalse(ed().stateRow:IsShown())
+      for _, key in ipairs({ "audio.countdownEnabled", "audio.enabled", "modules.Reminders.muted" }) do
+        local quiet = key == "modules.Reminders.muted"
+        MRF.Profile.SetOverride(key, quiet)
+        typeIn("text", key)
+        assertEqual(ed().caption:GetText(), "Countdown from 5: off in /rf", key)
+        MRF.Profile.SetOverride(key, not quiet)
+      end
+      press(ed().cancelBtn)
+      press(ed().discardBtn)
+      click("cd:a")
+      press(Edit.Frames().muteBtn)
+      editLine("cd:a")
+      assertEqual(ed().state:GetText(), "Muted: it shows, but makes no sound.")
+      state.showHidden = true
+      press(Edit.Frames().hideBtn) -- with the editor open: it follows
+      assertEqual(ed().state:GetText(), "Hidden: it won't show or play.")
+      assertTrue(ed().stateRow:IsShown())
+    end)
+
+    editorTest("6.1b editor: the preview clips what doesn't fit", function()
+      open()
+      addAt(90)
+      assertTrue(ed().preview._clips)
+      assertEqual(ed().preview.icon.label:GetWidth(), 96)
+    end)
+
+    editorTest("6.1b editor: countdown 0 reads \"No countdown\"", function()
+      open()
+      editLine("cd:a")
+      ed().drops.countdown:SetValue("0")
+      press(ed().saveBtn)
+      local _, ui = Window.GetState()
+      local _, lines = Canvas.Describe(ui.model, { kind = "mine" }, { line = line("cd:a"), label = "Alpha" })
+      local said0 = false
+      for _, l in ipairs(lines) do
+        said0 = said0 or l.text == "No countdown"
+        assertTrue(string.find(l.text, "Countdown from", 1, true) == nil)
+      end
+      assertTrue(said0)
+      _G.RoomForty_Data.plans[1].cds.a = nil
+      Window.Rebuild()
+      press(Edit.Frames().orphanBtn)
+      assertTrue(string.find(Edit.Frames().orphanRows[1].text:GetText(), "no countdown", 1, true) ~= nil)
+    end)
+
+    editorTest("6.1b editor: filling the form is not typing", function()
+      open()
+      addAt(90)
+      ed().boxes.text:SetText("set by the game")
+      ed().boxes.text:Fire("OnTextChanged", false)
+      assertFalse(Editor.IsDirty())
+      assertEqual(ed().hints.duration:GetText(), "seconds. Empty uses your setting (8)")
+      assertEqual(ed().hints.early:GetText(), "seconds early, for voice or sound")
+    end)
+
+    editorTest("6.1b editor: Tab scrolls the box it lands on into view", function()
+      open()
+      addAt(90)
+      ed().sections.glow:SetExpanded(true)
+      ed().viewH = 80
+      local scroll, b = ed().scroll.scroll, ed().boxes
+      b.time:SetFocus()
+      b.time:Fire("OnTabPressed")
+      assertEqual(scroll:GetVerticalScroll(), 0, "already in view")
+      b.text:SetFocus()
+      shift = true
+      b.time:Fire("OnTabPressed") -- round to the last box, Glow
+      shift = false
+      assertTrue(b.glow:HasFocus())
+      local down = scroll:GetVerticalScroll()
+      assertTrue(down > 200, "down to the glow box: " .. down)
+      b.glow:Fire("OnTabPressed")
+      assertTrue(b.time:HasFocus())
+      assertTrue(scroll:GetVerticalScroll() < 40, "and back up")
+    end)
+
+    editorTest("6.1b editor: Play can stop a sound, on Stop, Cancel and a forced close", function()
+      open()
+      local realFile, realKit, realStop, realFetch = _G.PlaySoundFile, _G.PlaySound, _G.StopSound, MRF.Theme.FetchSound
+      local played, stopped = 0, {}
+      _G.PlaySoundFile = function() played = played + 1 return true, 100 + played end
+      _G.PlaySound = function() played = played + 1 return true, 100 + played end
+      _G.StopSound = function(handle) stopped[#stopped + 1] = handle end
+      MRF.Theme.FetchSound = function() return "Interface\\x.ogg" end
+      local ok, err = pcall(function()
+        local played1, handle = MRF.Audio.PlayFile("Interface\\x.ogg")
+        assertEqual(played1, true)
+        assertEqual(handle, 101)
+        local mode, sound = MRF.Audio.PlayCue({ soundName = "Any" })
+        assertEqual(mode, "ogg")
+        assertEqual(sound, 102)
+        mode, sound = MRF.Audio.PlayCue({ ttsDisabled = true })
+        assertEqual(mode, "sound", "the raid warning")
+        assertEqual(sound, 103)
+        addAt(90)
+        ed().drops.sound:SetValue("Any")
+        press(ed().playBtn)
+        assertEqual(ed().playBtn.label:GetText(), "Stop")
+        press(ed().playBtn)
+        assertEqual(stopped[1], 104)
+        assertEqual(ed().playBtn.label:GetText(), "Play")
+        assertEqual(played, 4, "Stop plays nothing")
+        -- The game doesn't say when a sound ends: the label gives up, the handle stays.
+        press(ed().playBtn)
+        clock = clock + 6
+        ed().preview:Fire("OnUpdate", 0.02)
+        assertEqual(ed().playBtn.label:GetText(), "Play")
+        press(ed().playBtn)
+        assertEqual(stopped[2], 105, "a long one is stopped before it plays again")
+        assertEqual(played, 6)
+        press(ed().cancelBtn)
+        press(ed().discardBtn)
+        assertEqual(stopped[3], 106)
+        addAt(90)
+        ed().drops.sound:SetValue("Any")
+        press(ed().playBtn)
+        MRF.EncounterBus.StartPull(10, "x")
+        assertEqual(stopped[4], 107, "a forced close stops our sound")
+        endPull()
+      end)
+      _G.PlaySoundFile, _G.PlaySound, _G.StopSound, MRF.Theme.FetchSound = realFile, realKit, realStop, realFetch
+      if not ok then error(err, 0) end
     end)
   end
 
