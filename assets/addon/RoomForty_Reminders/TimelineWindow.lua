@@ -725,7 +725,6 @@ function Window.Open(encounterId, difficultyId)
   ui.diffDrop.menu:SetScale(scale)
   ui.frame:Show()
   ui.frame:Raise() -- over `/rf` when opened from there
-  Edit.Open()
   Window.Rebuild()
   Reminders.TimelineEditor.Restore() -- what a forced close put away on this boss
   return true

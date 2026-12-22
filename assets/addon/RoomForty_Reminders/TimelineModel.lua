@@ -14,6 +14,9 @@ Reminders.TimelineModel = TimelineModel
 
 local FIRST_TIME = -20
 local END_MARGIN = 15
+-- As early as a line can be dragged: the longest pull timer (`/rf pull`), before
+-- which it could never play.
+local EARLIEST_TIME = -60
 local DEFAULT_LENGTH = 600
 local PRE_PULL_MARGIN = 5
 local DEFAULT_WIDTH = 600
@@ -492,8 +495,10 @@ end
 --- `T` held to where `line` can go. A plan line keeps its phase, so it can't go
 --- before `pt` reaches 0 (its phase start, or the pull); only a line the plan has
 --- before the pull can be moved there. A line of your own that keeps its phase (see
---- `anchor`, or another boss's) stops at the phase start too.
+--- `anchor`, or another boss's) stops at the phase start too. Nothing goes before
+--- `EARLIEST_TIME`; a line already earlier stays where it is at the least.
 function TimelineModel.ClampTime(model, line, T)
+  T = math.max(T, math.min(EARLIEST_TIME, line.absT))
   if line.kind ~= "personal" then
     if line.baseAbsT >= 0 then
       return math.max(T, 0, line.baseAbsT - (line.base.pt or 0))

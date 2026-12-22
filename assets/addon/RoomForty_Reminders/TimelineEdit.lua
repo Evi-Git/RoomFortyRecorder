@@ -103,7 +103,8 @@ local function explain(line)
     return "Pasted, applies to every boss without a plan: a change here changes it on all."
   end
   if line.phaseMissing then
-    return "This log never reached phase " .. line.ph .. ": the time is a guess, a drag moves it as far."
+    return "No saved time for phase " .. line.ph
+      .. ", so this position is a guess. Dragging still shifts it by the same amount."
   end
   if line.hidden then
     return state.showHidden and "Hidden: it won't show or play." or "Hidden: turn on Show hidden to see it."
@@ -233,6 +234,7 @@ local function select(line)
 end
 
 function Edit.Deselect()
+  Edit.CancelDrag() -- Escape can reach the strip without our keys, as after Alt-Z
   if selected then
     select(nil)
   end
@@ -555,6 +557,10 @@ local function showDrag()
     return
   end
   drag.shownX, drag.shownY, drag.shownTime = x, y, drag.time
+  local cd = drag.item.cd
+  if cd then
+    drag.item.tail = (cd.readyAt - drag.item.line.absT) * view.pps -- the zoom may have changed
+  end
   w.ghost.Draw(drag.item, x, y)
   w.guide:ClearAllPoints()
   w.guide:SetPoint("TOPLEFT", ui.cursorHost, "TOPLEFT", x, 0)
@@ -1093,6 +1099,8 @@ function Edit.Build(windowHost)
   frame:SetScript("OnKeyDown", onKeyDown)
   frame:SetScript("OnKeyUp", onKeyUp)
   releaseKeys() -- setting a key script turns the keyboard on
+  -- Every show, Alt-Z's too (which hides without closing us for good).
+  frame:HookScript("OnShow", Edit.Open)
 
   RF.RegisterCallback("LIVE_TEST_CHANGED", Edit, function(_, running)
     if not running then
