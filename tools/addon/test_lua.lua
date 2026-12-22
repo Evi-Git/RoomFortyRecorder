@@ -64,6 +64,8 @@ loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Personal.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
 
 loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
@@ -1039,7 +1041,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   }
   local paths = {}
   for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
-  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel" }) do
+  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips" }) do
@@ -4885,6 +4887,234 @@ test("6.1b: a copy is never born hidden or muted, and nested lists stop at the s
   assertEqual(#kept, 64)
   assertEqual(kept[64], 64)
   assertEqual(size(PM.Storable(map)), 64)
+end)
+
+-- ---- 6.1b part b: the /rf timeline canvas ----------------------------------
+
+test("6.1b canvas: a cast's start and success are one bar, a stopped cast isn't, near ones merge", function()
+  local Canvas = Reminders.TimelineCanvas
+  local spans = Canvas.CastSpans({ casts = {
+    { 63, 7 }, { 10, 7, 1 }, { 13, 7 }, { 20, 7, 1 }, { 50, 7 }, { 60, 7, 1 }, { 61, 7, 1 }, { 70, 9 },
+  } })
+  local out = {}
+  for _, span in ipairs(spans[7]) do out[#out + 1] = span.t .. "-" .. span.e end
+  assertEqual(table.concat(out, " "), "10-13 20-20 50-50 60-60 61-63", "a success 30 s later isn't that start's")
+  assertEqual(#spans[9], 1)
+  assertEqual(#Canvas.MergeSpans(spans[7], 40), 5)
+  local close, longest = Canvas.MergeSpans(spans[7], 1)
+  assertEqual(#close, 4)
+  assertEqual(close[4].n, 2)
+  near(longest, 3)
+  local far = Canvas.MergeSpans(spans[7], 0.2)
+  assertEqual(#far, 2)
+  assertEqual(far[2].n, 3)
+  assertEqual(#spans[7], 5, "merging leaves the casts alone")
+end)
+
+local function canvasModel(db)
+  local plan, timeline = timelineData()
+  return Reminders.TimelineModel.Build(plan, timeline, TESTER, { db = db or {} })
+end
+
+local function kinds(layout)
+  local out = {}
+  for _, row in ipairs(layout.rows) do
+    out[#out + 1] = row.kind == "ability" and tostring(row.spellId) or (row.kind .. ":" .. row.key)
+  end
+  return table.concat(out, " ")
+end
+
+test("6.1b canvas: sections and lanes top to bottom, chips stacked, others folded, hidden only on request", function()
+  local Canvas = Reminders.TimelineCanvas
+  local model = canvasModel()
+  local layout = Canvas.Layout(model, { pps = 2, collapsed = { others = true }, playerName = "Aegispal" })
+  assertEqual(kinds(layout), "section:boss 8 9 7 section:mine lines:mine section:own lines:own section:others")
+  local mine, own = layout.rows[6], layout.rows[8]
+  assertEqual(mine.label, "Aegispal")
+  assertEqual(mine.y, 24 + 3 * 28 + 24)
+  assertEqual(mine.h, 56, "Bubble overlaps Aura Mastery and drops a row")
+  assertEqual(mine.subs[1][2].line.id, "cd:c1")
+  assertEqual(mine.subs[2][1].line.id, "cd:c2")
+  near(mine.subs[1][1].x, -20)
+  near(mine.subs[1][2].tail, 360)
+  assertEqual(own.count, 0)
+  assertEqual(own.empty, "None yet")
+  assertEqual(layout.height, mine.y + 56 + 24 + 28 + 24)
+
+  local open = Canvas.Layout(model, { pps = 2, collapsed = {} })
+  assertEqual(open.rows[#open.rows].label, "Teammate")
+  assertEqual(open.rows[#open.rows].classToken, "PRIEST")
+  assertEqual(kinds(Canvas.Layout(model, { pps = 2, collapsed = { boss = true, mine = true, own = true, others = true } })),
+    "section:boss section:mine section:own section:others")
+
+  local hidden = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c1"] = { hidden = true } } } } }
+  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2 }).rows[6].count, 2)
+  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2, showHidden = true }).rows[6].count, 3)
+
+  local TM = Reminders.TimelineModel
+  local bare = TM.Build(nil, nil, TESTER, { db = {}, bossKey = "3420-16" })
+  assertEqual(#Canvas.Layout(bare, { pps = 2 }).rows, 0)
+  local ownOnly = { personalReminders = { ["3420-16"] = { custom = { ownEntry("own:1:1", { t = 5 }) } } } }
+  local lines = TM.Build(nil, nil, TESTER, { db = ownOnly, bossKey = "3420-16" })
+  assertEqual(kinds(Canvas.Layout(lines, { pps = 2 })), "section:own lines:own")
+end)
+
+test("6.1b canvas: only what is in view is picked, and the pointer finds lane and item", function()
+  local Canvas = Reminders.TimelineCanvas
+  local layout = Canvas.Layout(canvasModel(), { pps = 2, collapsed = { others = true } })
+  local function range(...) return table.concat({ Canvas.VisibleRows(layout, ...) }, ",") end
+  assertEqual(range(0, 40), "1,2")
+  assertEqual(range(24, 28), "2,2")
+  assertEqual(range(layout.height - 1, 100), "9,9")
+
+  local items = { { x = 0, w = 20, tail = 360 }, { x = 100, w = 20, tail = 0 }, { x = 500, w = 20, tail = 0 } }
+  local seen = Canvas.VisibleItems(items, 360, 200, 400)
+  assertEqual(#seen, 1, "a long tail keeps an off-screen chip")
+  assertEqual(seen[1].x, 0)
+  assertEqual(#Canvas.VisibleItems(items, 360, 600, 900), 0)
+
+  local row, bar = Canvas.HitTest(layout, 81, 90) -- spell 7, cast at 40 s
+  assertEqual(row.spellId, 7)
+  assertEqual(bar.t, 40)
+  row, bar = Canvas.HitTest(layout, 120, 90)
+  assertEqual(row.spellId, 7)
+  assertEqual(bar, nil)
+  local _, first = Canvas.HitTest(layout, 50, 140)
+  assertEqual(first.line.id, "cd:c1")
+  local _, second = Canvas.HitTest(layout, 145, 170)
+  assertEqual(second.line.id, "cd:c2")
+  local _, gap = Canvas.HitTest(layout, 30, 140)
+  assertEqual(gap, nil)
+  assertEqual(Canvas.HitTest(layout, 0, -1), nil)
+  assertEqual(Canvas.HitTest(layout, 0, layout.height), nil)
+
+  local view = Reminders.TimelineModel.NewView({ width = 908, minT = -20, maxT = 215 })
+  local ticks = Canvas.Ticks(view)
+  near(ticks[1], -15)
+  near(ticks[2], 0)
+  near(ticks[#ticks], 210)
+  assertEqual(Canvas.FormatTime(75), "1:15")
+  assertEqual(Canvas.FormatTime(-10), "-0:10")
+  assertEqual(Canvas.FormatTime(59.96, true), "1:00.0")
+  assertEqual(Canvas.FormatTime(-0.04, true), "0:00.0")
+  assertEqual(Canvas.ChipWidth(""), 28)
+  assertEqual(Canvas.ChipWidth(string.rep("a", 80)), 150)
+  assertEqual(Canvas.ChipWidth("|cffff0000ab|r"), Canvas.ChipWidth("ab"))
+end)
+
+test("6.1b canvas: recharges follow the planner, per player and spell, with charges", function()
+  local Canvas = Reminders.TimelineCanvas
+  assertEqual(Reminders.SpellCooldowns[121536].charges, 3)
+  local function line(id, spellId, t, extra)
+    local out = { id = id, kind = "cd", spellId = spellId, absT = t, isMine = true }
+    for k, v in pairs(extra or {}) do out[k] = v end
+    return out
+  end
+  local lines = {
+    line("f4", 121536, 3), line("f1", 121536, 0), line("f2", 121536, 1), line("f3", 121536, 2),
+    line("a1", 31821, 10), line("a2", 31821, 100, { kind = "personal" }), line("a3", 31821, 280),
+    line("theirs", 31821, 50, { isMine = false, ownerName = "Teammate", ownerClass = "PALADIN" }),
+    line("role", 31821, 11, { isMine = false, ownerName = "healer" }),
+    line("hidden", 31821, 12, { hidden = true }),
+    line("note", 31821, 13, { kind = "note" }),
+    line("lost", 31821, 14, { phaseMissing = true }),
+    line("unknown", 424242, 15),
+  }
+  local out = Canvas.Cooldowns(lines)
+  local by = {}
+  for _, l in ipairs(lines) do by[l.id] = out[l] end
+  assertFalse(by.f3.onCooldown, "three charges")
+  assertTrue(by.f4.onCooldown)
+  near(by.f4.readyFrom, 20)
+  assertTrue(by.f1.spentTooSoon)
+  assertFalse(by.f2.spentTooSoon)
+  assertTrue(by.a2.onCooldown)
+  near(by.a2.readyFrom, 190)
+  assertTrue(by.a1.spentTooSoon)
+  assertFalse(by.a3.onCooldown, "every use counts as made: back at 100 + 180")
+  near(by.a3.readyAt, 460)
+  assertFalse(by.theirs.onCooldown)
+  for _, id in ipairs({ "role", "hidden", "note", "lost", "unknown" }) do
+    assertEqual(by[id], nil, id)
+  end
+end)
+
+test("6.1b canvas: the tooltip says what was moved, muted, shared, missing and still recharging", function()
+  local Canvas = Reminders.TimelineCanvas
+  local model = canvasModel({ personalReminders = { ["3420-16"] = {
+    overrides = { ["cd:c1"] = { offset = 5 }, ["cd:c2"] = { muted = true } },
+    custom = {
+      ownEntry("own:1:1", { spellId = 31821, t = 40, ph = 1 }),
+      ownEntry("paste:1:1", { source = "paste", timer = "phase", ph = 3, pt = 5, t = 5 }),
+    },
+  } } })
+  local layout = Canvas.Layout(model, { pps = 4, collapsed = {} })
+  local function about(id)
+    for _, row in ipairs(layout.rows) do
+      for _, sub in ipairs(row.subs or {}) do
+        for _, item in ipairs(sub) do
+          if item.line.id == id then
+            local title, lines = Canvas.Describe(model, row, item)
+            local text = {}
+            for i, l in ipairs(lines) do text[i] = l.text end
+            return title .. "\n" .. table.concat(text, "\n"), Canvas.ChipStyle(item.line, item.cd)
+          end
+        end
+      end
+    end
+    error("no chip " .. id)
+  end
+  local function has(text, part) assertTrue(string.find(text, part, 1, true) ~= nil, part .. " not in:\n" .. text) end
+  local moved = about("cd:c1")
+  has(moved, "0:25.0")
+  has(moved, "P1 +0:25")
+  has(moved, "For: you")
+  has(moved, "Moved by you (plan: 0:20.0)")
+  local early, bad = about("own:1:1")
+  local late, tooSoon = about("cd:c1")
+  has(late, "Used again before it is ready")
+  has(early, "Still recharging: ready at 3:25")
+  assertEqual(bad.border, 2)
+  assertEqual(tooSoon.border, 1)
+  has(about("cd:c2"), "Muted: no sound")
+  has(about("cd:c2"), "Countdown from 3")
+  local lost = about("paste:1:1")
+  has(lost, "Phase 3 +0:05")
+  has(lost, "This log never reached phase 3")
+  has(lost, "From a pasted note")
+  has(about("cd:t1"), "For: Teammate")
+  has(about("cd:t1"), "View only")
+
+  local boss = layout.rows[2]
+  local title, lines = Canvas.Describe(model, boss, boss.bars[1])
+  assertEqual(title, "Spell #8")
+  assertEqual(lines[1].text, "0:15.0")
+
+  -- An untagged paste shows on every boss that has no plan of its own.
+  local untagged = { personalReminders = { ["0-16"] = { custom = { ownEntry("paste:2:1", { source = "paste", t = 8 }) } } } }
+  model = Reminders.TimelineModel.Build(nil, nil, TESTER, { db = untagged, bossKey = "3420-16" })
+  layout = Canvas.Layout(model, { pps = 4 })
+  has(about("paste:2:1"), "Applies to every boss without a plan")
+end)
+
+test("6.1b canvas: each thing that is missing is said in plain words, the worst first", function()
+  local Canvas = Reminders.TimelineCanvas
+  local function code(s) local c, text = Canvas.State(s); assertEqual(c == nil, text == nil); return c end
+  local full = { data = {}, boss = true, plan = {}, source = "data", timeline = {}, lines = 1 }
+  local function without(change)
+    local s = {}
+    for k, v in pairs(full) do s[k] = v end
+    for k, v in pairs(change) do s[k] = v or nil end
+    return code(s)
+  end
+  assertEqual(code(full), nil)
+  assertEqual(without({ data = false }), "noData")
+  assertEqual(without({ data = { status = "serverUnsupported" } }), "serverOld")
+  assertEqual(without({ boss = false }), "noBoss")
+  assertEqual(without({ plan = false, source = false }), "noPlan")
+  assertEqual(without({ plan = false, source = "paste" }), nil)
+  assertEqual(without({ timeline = false }), "noTimeline")
+  assertEqual(without({ lines = 0 }), "noLines")
 end)
 
 test("6.1b: a plan line before the pull is marked so on the first compile", function()
