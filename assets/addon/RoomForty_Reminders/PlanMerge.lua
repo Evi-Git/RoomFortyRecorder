@@ -590,7 +590,7 @@ local function resolveTiming(item, timeline)
   local ph = tonumber(item.ph)
   local pt = tonumber(item.pt)
   if ph and pt then
-    local phaseStart = 0
+    local phaseStart = nil
     if phases then
       for i = 1, #phases do
         if phases[i].n == ph then
@@ -599,7 +599,10 @@ local function resolveTiming(item, timeline)
         end
       end
     end
-    return "phase", ph, math.max(0, pt), math.max(0, phaseStart + pt)
+    -- A phase this timeline doesn't have: draw it at its stored absolute time, as
+    -- `placedAt` in `src/renderer/plans/layout.ts` does. It still fires on ph/pt.
+    local absT = phaseStart and (phaseStart + pt) or tonumber(item.t) or pt
+    return "phase", ph, math.max(0, pt), math.max(0, absT)
   end
   -- Derive phase & offset from absolute `t` against timeline phases.
   local absT = math.max(0, tonumber(item.t) or 0)
@@ -629,6 +632,28 @@ local function resolveSpellName(spellId)
   return "Spell #" .. tostring(spellId)
 end
 
+-- Plan times are 0.1 s steps: drop the float noise that adding an offset leaves.
+local function roundTime(t)
+  return math.floor(t * 10000 + 0.5) / 10000
+end
+
+-- A line from before the pull isn't clamped at 0: it may move up to the pull or past
+-- it, and from 0 on it is an ordinary pull-timed line. Later lines still stop at 0.
+local function shiftTime(rem, offset)
+  local absT = rem.absT or 0
+  if absT < 0 then
+    absT = roundTime(absT + offset)
+    rem.t, rem.pt, rem.absT, rem.prePull = absT, absT, absT, absT < 0
+    return
+  end
+  local pt = rem.pt or 0
+  local newPt = roundTime(math.max(0, pt + offset))
+  rem.t = roundTime(math.max(0, (rem.t or 0) + offset))
+  rem.pt = newPt
+  -- `absT` moves as far as `pt` did: a phase line stops at its phase start.
+  rem.absT = roundTime(math.max(0, absT + newPt - pt))
+end
+
 local function applyPersonalOverride(rem, override)
   if type(override) ~= "table" then
     return rem
@@ -640,9 +665,7 @@ local function applyPersonalOverride(rem, override)
     rem.hidden = true
   end
   if type(override.offset) == "number" and override.offset ~= 0 then
-    rem.t = math.max(0, (rem.t or 0) + override.offset)
-    rem.pt = math.max(0, (rem.pt or 0) + override.offset)
-    rem.absT = math.max(0, (rem.absT or 0) + override.offset)
+    shiftTime(rem, override.offset)
   end
   if type(override.text) == "string" and override.text ~= "" then
     rem.text = override.text

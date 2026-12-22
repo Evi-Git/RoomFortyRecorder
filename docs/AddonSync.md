@@ -144,6 +144,12 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 - **Note fields** on top of the timed ones: `glowunit:<names>` glows those raid
   frames while the reminder is up, `colors:r g b a` (0–1 or 0–255) colors it, and
   an untimed `assign:<text>;tag:<who>` line shows on the ready check.
+- **Retimes before the pull:** an `offset` on a line the plan has before the pull
+  (`t < 0`) is not clamped. The line may move to 0:00 or later and then plays
+  like any pull-timed line. A line from 0:00 on still stops at 0 (a phase line at
+  its phase start).
+- **Missing phase:** a line whose phase the boss timeline doesn't have is placed at
+  its stored `t`; it still fires on `ph` / `pt`.
 - **Breaks:** `/rf break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.

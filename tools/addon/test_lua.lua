@@ -3778,6 +3778,95 @@ test("/rf personal test cancel undoes only what the test changed, also after a r
   RF.Profile.Init()
 end)
 
+-- ---- Reminder fixes: retimes before the pull and in phases ----------
+
+local function prePullData()
+  return {
+    plans = { {
+      encounterId = 3420, difficultyId = 16, planRev = 5000,
+      rows = { r1 = { name = "Aegispal", realm = "Area 52", key = "aegispal-area52", class = "PALADIN" } },
+      cds = { c1 = { row = "r1", spellId = 31821, t = -10, note = "Pre cd" } },
+      notes = { n1 = { who = "everyone", text = "Pre note", t = -10 } },
+    } },
+  }
+end
+
+local function byId(lines, id)
+  for i = 1, #lines do
+    if lines[i].id == id then return lines[i] end
+  end
+end
+
+test("Reminders: a retimed pre-pull line keeps its time on every branch, and crosses the pull", function()
+  local PM, Engine = Reminders.PlanMerge, Reminders.Engine
+  _G.RoomForty_Data = prePullData()
+  local plan = _G.RoomForty_Data.plans[1]
+  local pasted = { encounterId = 3420, difficultyId = 16, reminders = { { id = "paste-1", t = -10, pt = -10, prePull = true, text = "Pasted plan" } } }
+  local function db(offset)
+    return { personalReminders = { ["3420-16"] = {
+      overrides = { ["cd:c1"] = { offset = offset }, ["note:n1"] = { offset = offset }, ["paste-1"] = { offset = offset }, mine = { offset = offset } },
+      custom = { { id = "mine", kind = "reminder", source = "added", at = 1, baseRev = 0, t = -10, text = "Mine" } },
+    } } }
+  end
+  for _, c in ipairs({ { -2, -12 }, { 3, -7 }, { 10, 0 }, { 14, 4 } }) do
+    local offset, want = c[1], c[2]
+    local found = {
+      byId(PM.CompilePlan(plan, nil, TESTER, { db = db(offset) }), "cd:c1"),
+      byId(PM.CompilePlan(plan, nil, TESTER, { db = db(offset) }), "note:n1"),
+      byId(PM.CompilePlan(plan, nil, TESTER, { db = db(offset) }), "mine"),
+      byId(PM.CompilePlan(pasted, nil, TESTER, { db = db(offset) }), "paste-1"),
+    }
+    assertEqual(#found, 4)
+    for _, rem in ipairs(found) do
+      local where = rem.id .. " offset " .. offset
+      assertEqual(rem.absT, want, where)
+      assertEqual(rem.t, want, where)
+      assertEqual(rem.pt, want, where)
+      assertEqual(rem.prePull == true, want < 0, where .. " prePull")
+      local rt = Engine.GetRuntime()
+      rt.active, rt.pullCountdownEndAt = false, 110
+      assertEqual(Engine.RemainingFor(rem, 95), want < 0 and (15 + want) or nil, where .. " countdown")
+      rt.active, rt.startedAt = true, 200
+      assertEqual(Engine.RemainingFor(rem, 200), want >= 0 and want or nil, where .. " pull")
+      rt.active, rt.pullCountdownEndAt = false, 0
+    end
+  end
+  _G.RoomForty_Data = nil
+end)
+
+test("Reminders: a line from 0:00 on still stops at 0, and a phase line at its phase start", function()
+  local PM = Reminders.PlanMerge
+  local timeline = { phases = { { n = 1, t = 0 }, { n = 2, t = 60 } } }
+  local plan = guildPlan(5000, 5)
+  plan.cds.c2 = { row = "r1", spellId = 642, ph = 2, pt = 5, timer = "phase" }
+  local db = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c1"] = { offset = -9 }, ["cd:c2"] = { offset = -9 } } } } }
+  local mine = PM.CompilePlan(plan, timeline, TESTER, { db = db })
+  local pull, phase = byId(mine, "cd:c1"), byId(mine, "cd:c2")
+  assertEqual(pull.absT, 0)
+  assertEqual(pull.prePull == true, false)
+  assertEqual(phase.pt, 0)
+  assertEqual(phase.t, 0)
+  assertEqual(phase.absT, 60, "shown where the Engine plays it")
+end)
+
+test("Reminders: a phase this timeline doesn't have is placed at the plan's time, and fires on ph/pt", function()
+  local PM = Reminders.PlanMerge
+  local plan = guildPlan(5000, 20)
+  plan.cds.c2 = { row = "r1", spellId = 633, t = 260, ph = 3, pt = 20, timer = "phase" }
+  local timeline = { phases = { { n = 1, t = 0 }, { n = 2, t = 120 } } }
+  for _, tl in ipairs({ timeline, false }) do
+    local line = byId(PM.CompilePlan(plan, tl or nil, TESTER, { db = {} }), "cd:c2")
+    assertEqual(line.absT, 260)
+    assertEqual(line.ph, 3)
+    assertEqual(line.pt, 20)
+    assertEqual(line.t, 20)
+  end
+  local db = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c2"] = { offset = -30 } } } } }
+  local moved = byId(PM.CompilePlan(plan, timeline, TESTER, { db = db }), "cd:c2")
+  assertEqual(moved.pt, 0)
+  assertEqual(moved.absT, 240, "absT moves as far as pt")
+end)
+
 runMockedWoWTests()
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
