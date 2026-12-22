@@ -66,6 +66,7 @@ loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Personal.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEditor.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEdit.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
 
@@ -1043,7 +1044,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   }
   local paths = {}
   for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
-  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineEdit", "TimelineWindow" }) do
+  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineEditor", "TimelineEdit", "TimelineWindow" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips" }) do
@@ -2628,6 +2629,7 @@ local function runMockedWoWTests()
     function f:SetToplevel(v) self._toplevel = v end
     function f:Raise() self._raised = (self._raised or 0) + 1 end
     function f:SetScale(v) self._scale = v end
+    function f:GetScale() return self._scale or 1 end
     function f:GetEffectiveScale() return self._scale or 1 end
     function f:SetScrollChild(c) self._scrollChild = c end
     function f:SetVerticalScroll(v) self._vScroll = v end
@@ -2757,6 +2759,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   end
   loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEditor.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEdit.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
   _G.CreateFrame = plainCreateFrame

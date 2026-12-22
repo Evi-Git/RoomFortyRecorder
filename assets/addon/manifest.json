@@ -29,11 +29,12 @@
     "RoomForty_Reminders/NoteParser.lua": "c61bd1034ef3b4a471f8678cdd49a9166f28d50c27027c52074cf9e0e2dc1092",
     "RoomForty_Reminders/Personal.lua": "2106da5947c0b790107fb426afdf108a04bdd4f0fa04607b31b87a141d52b310",
     "RoomForty_Reminders/PlanMerge.lua": "6a9cb8b6bd87556e7c1a0845ebade16e746d67a5a837f8a3e4b558c568762115",
-    "RoomForty_Reminders/RoomForty_Reminders.toc": "e26986f2a6a975c779b9dc89667741f35972d8f6f336e1f9f96131c650c8a56a",
+    "RoomForty_Reminders/RoomForty_Reminders.toc": "1fb70ebc0da1c54340143055d1724f34094bc6be2a7b7d04ab441a87879ff294",
     "RoomForty_Reminders/SpellCooldowns.lua": "8caaf2a1393d06a9efb0fe13a6bcb8342659fd0b76f3fffe5fc72fb44f95d3fb",
     "RoomForty_Reminders/TagMatcher.lua": "2cd1c85ad3dc11eb3b213689b7d304fdf0a61dc9477d11ad110462ba71147c43",
     "RoomForty_Reminders/TimelineCanvas.lua": "817bb8a1fe163817f6121ec977b7b47c1d980e06489973fbdd0c5f9135fde000",
-    "RoomForty_Reminders/TimelineEdit.lua": "14040786b1feb9b513d2829542414eba45f6377441630ca73667b30ffcf6855d",
+    "RoomForty_Reminders/TimelineEdit.lua": "de01c43d361ad4f0d5e71b8b18b8bce82096824432dc434de6ede0a3211f2688",
+    "RoomForty_Reminders/TimelineEditor.lua": "fefa5b0a52194f3aa4259e2c6c677e0510eb35e93799cad8d30bcbe6017ea7f3",
     "RoomForty_Reminders/TimelineModel.lua": "22cda61e519afcfed97ace67bf4c843c4d2599aefa021f4f9333ff5dbc8c0e68",
     "RoomForty_Reminders/TimelineWindow.lua": "7fc9094405583b79c025cf06b0c8c9fbcec49dd22271aae1971974f0704a99ad"
   }

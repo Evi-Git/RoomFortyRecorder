@@ -16,5 +16,6 @@ LivePush.lua
 Personal.lua
 SpellCooldowns.lua
 TimelineCanvas.lua
+TimelineEditor.lua
 TimelineEdit.lua
 TimelineWindow.lua
