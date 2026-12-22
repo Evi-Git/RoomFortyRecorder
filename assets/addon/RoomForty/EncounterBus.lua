@@ -241,7 +241,6 @@ function Bus.StartPull(seconds, sender)
   RF.FireCallback("PULL_STARTED", sec, state.pullEndAt, sender)
 end
 
-local CANCEL_WORDS = { cancel = true, stop = true, off = true }
 local PULL_MAX_SECONDS = 60
 
 -- Number typed after `/rf pull` or `/rf break`: nothing = the default, a cancel word = 0,
@@ -251,7 +250,7 @@ local function parseTimerArg(input, default)
   if text == "" then
     return default
   end
-  if CANCEL_WORDS[text] then
+  if RF.IsCancelWord(text) then
     return 0
   end
   return string.match(text, "^%d+%.?%d*$") and tonumber(text) or nil

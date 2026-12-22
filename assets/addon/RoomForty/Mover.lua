@@ -306,6 +306,9 @@ local function ensureGridAndInspector()
     inspectorFrame:SetPoint("TOP", UIParent, "TOP", 0, -28)
     RF.Theme.ApplyGlassFrame(inspectorFrame, "bgShell", { hairlineKey = "accentCyan", specular = true })
     inspectorFrame:Hide()
+    RF.Widgets.CloseOnEscape(inspectorFrame, function()
+      Mover.Lock()
+    end)
 
     local title = inspectorFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title:SetPoint("LEFT", inspectorFrame, "LEFT", 12, 0)
@@ -466,7 +469,7 @@ local function ensureGridAndInspector()
       fontSize = 11.5,
       variant = "accent",
       tooltipTitle = "Lock HUD",
-      tooltip = "Save anchor positions and return to normal play.",
+      tooltip = "Save anchor positions and return to normal play. Esc does the same.",
       onClick = function()
         Mover.Lock()
       end,

@@ -2282,7 +2282,8 @@ test("QoL AutoInvite: keywords, name sets, cross-realm safety, invite gating & p
     { "Bob-Area52", 1 },
     { "OnlyOther-Illidan", 0 },
   }
-  _G.GetNumGuildMembers = function() return #roster end
+  -- Like WoW: total, online, online + mobile.
+  _G.GetNumGuildMembers = function() return #roster, 1, 1 end
   _G.GetGuildRosterInfo = function(i)
     local row = roster[i]
     if not row then return nil end
@@ -2659,6 +2660,15 @@ local function runMockedWoWTests()
       self._shown = false
       if was and self._scripts.OnHide then self._scripts.OnHide(self) end
     end
+    if frameType == "Cooldown" then
+      function f:SetHideCountdownNumbers() end
+      function f:SetDrawBling() end
+      function f:SetDrawEdge() end
+      function f:SetSwipeTexture(tex) self._swipeTex = tex end
+      function f:SetSwipeColor(r, g, b, a) self._swipeColor = { r, g, b, a } end
+      function f:SetCooldown(start, dur) self._start, self._dur = start, dur; self._sets = (self._sets or 0) + 1 end
+      function f:Clear() self._start, self._dur = nil, nil end
+    end
     function f:CreateTexture() return newMockRegion(self, "Texture") end
     function f:CreateMaskTexture() return newMockRegion(self, "MaskTexture") end
     function f:CreateFontString(_, _, inherits)
@@ -2835,13 +2845,12 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRem.Display.RenderReminders(vis)
     local pool = MRem.Display.GetItemPool()
 
-    -- C4 / C25: timer & label live on w.overlay above iconFrame & bar; circle uses CircleMaskScalable (not MiniMap-TrackingBorder)
+    -- C4: timer & label live on w.overlay above iconFrame & bar
     local iconW = pool[3]
     assertEqual(iconW.timer:GetParent(), iconW.overlay)
     assertEqual(iconW.label:GetParent(), iconW.overlay)
     assertTrue(iconW.overlay:GetFrameLevel() > iconW.iconFrame:GetFrameLevel())
     assertTrue(iconW.overlay:GetFrameLevel() > iconW.bar:GetFrameLevel())
-    assertTrue(iconW.ringMask ~= nil and iconW.ringMask._tex == "Interface\\Masks\\CircleMaskScalable")
 
     -- C5: spacing 6 -> 16 moves bar #2; iconTimerSize 18 -> 28 updates timer font
     local bar2TopBefore = pool[2]:GetTop()
@@ -3044,13 +3053,193 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertEqual(pool[1].bar._barColor[1], 1)
     assertEqual(pool[1].bar._barColor[2], 0)
     assertEqual(pool[2].label._color[2], 0)
-    assertEqual(pool[3].ringDisc._colorTex[2], 0)
+    assertEqual(pool[3].ring._swipeColor[2], 0)
     assertEqual(pool[4].iconFrame._bdColor[2], 0)
     -- The same row reused by a reminder without colors goes back to the theme.
     MRem.Display.RenderReminders({ { entry = { id = "b2", text = "b2", displayType = "bar" }, remaining = 6, progress = 0.2, urgent = false } })
     assertTrue(pool[1].bar._barColor[2] > 0)
     assertEqual(pool[1].label:GetText(), "b2")
     MRem.Display.ClearReminders()
+  end)
+
+  test("Circle reminders are a hollow ring that empties on its own, with icon, name and time above", function()
+    local clock = 100
+    _G.GetTime = function() return clock end
+    _G.C_Spell = { GetSpellTexture = function() return 135894 end }
+    local entry = { id = "ring", text = "Dispel", displayType = "circle", spellId = 527 }
+    local function show(remaining)
+      MRem.Display.RenderReminders({ { entry = entry, remaining = remaining, lookahead = 8, progress = 0, urgent = remaining <= 3 } })
+      return MRem.Display.GetItemPool()[1]
+    end
+    MRem.Display.ClearReminders()
+    local w = show(6)
+    assertTrue(w.ring:IsShown())
+    assertFalse(w.iconFrame:IsShown(), "no filled spell icon inside the ring")
+    assertTrue(string.find(w.ring._swipeTex, "Ring.tga", 1, true) ~= nil)
+    assertEqual(w.ring._start, 98)
+    assertEqual(w.ring._dur, 8)
+    assertTrue(string.find(w.label:GetText(), "Dispel (6)", 1, true) ~= nil, w.label:GetText())
+    assertEqual(string.find(w.label:GetText(), "|T135894", 1, true), 1, "spell icon sits before the name")
+    -- Ticks don't restart the sweep; a phase change that moves the end does.
+    local sets = w.ring._sets
+    clock = 101
+    show(5)
+    assertEqual(w.ring._sets, sets)
+    show(7)
+    assertEqual(w.ring._sets, sets + 1)
+    local calmBlue = w.ring._swipeColor[3]
+    clock = 106
+    show(2)
+    assertTrue(w.ring._swipeColor[3] < calmBlue, "the ring turns amber under 3 seconds")
+    show(0)
+    assertEqual(w.ring._start, nil)
+    assertTrue(string.find(w.label:GetText(), "(NOW!)", 1, true) ~= nil)
+    -- A recycled row drops the ring; a text-only circle has no made-up icon.
+    MRem.Display.RenderReminders({ { entry = { id = "bar", text = "Bar", displayType = "bar" }, remaining = 5, progress = 0.4, urgent = false } })
+    assertFalse(w.ring:IsShown())
+    MRem.Display.RenderReminders({ { entry = { id = "txt", text = "Spread", displayType = "circle" }, remaining = 5, lookahead = 8, progress = 0.4, urgent = false } })
+    assertEqual(w.label:GetText(), "Spread (5)")
+    MRem.Display.ClearReminders()
+    _G.GetTime, _G.C_Spell = nil, nil
+  end)
+
+  -- What WoW does on Escape: hide every shown frame named in UISpecialFrames.
+  local function pressEscape()
+    local names = {}
+    for i, name in ipairs(_G.UISpecialFrames) do names[i] = name end
+    local closed = false
+    for _, name in ipairs(names) do
+      local frame = _G[name]
+      if frame and frame:IsShown() then
+        frame:Hide()
+        closed = true
+      end
+    end
+    return closed
+  end
+
+  test("/rf test stops on cancel, on a second /rf test, on Escape and on the Stop button", function()
+    local slash = _G.SlashCmdList.ROOMFORTY
+    local E = MRem.Engine
+    while pressEscape() do end
+    local cleared, realClear = 0, MRF.Audio.ClearTTSQueue
+    MRF.Audio.ClearTTSQueue = function() cleared = cleared + 1; realClear() end
+    local function start()
+      slash("test")
+      assertTrue(E.IsTestRunning())
+      assertTrue(_G.RoomFortyTestBar:IsShown())
+    end
+    local function assertStopped(how)
+      assertFalse(E.IsTestRunning(), how)
+      assertFalse(E.GetRuntime().active, how)
+      assertFalse(_G.RoomFortyTestBar:IsShown(), how)
+    end
+    start(); slash("test cancel"); assertStopped("cancel")
+    start(); slash("test stop"); assertStopped("stop")
+    start(); slash("test"); assertStopped("second /rf test")
+    start(); assertTrue(pressEscape()); assertStopped("Escape")
+    start(); _G.RoomFortyTestBar.stopBtn:Fire("OnClick"); assertStopped("Stop button")
+    assertEqual(cleared, 5, "each stop silences the voice")
+    slash("test cancel"); assertStopped("cancel with nothing running")
+    assertFalse(pressEscape(), "Escape is WoW's again")
+    -- A pull that starts mid-test takes over, and Escape can't stop its reminders.
+    start()
+    E.StartSession(3420, 16, 100)
+    assertFalse(_G.RoomFortyTestBar:IsShown())
+    pressEscape()
+    assertTrue(E.GetRuntime().active)
+    E.StopSession()
+    -- Preview hides live reminders, so it ends the test.
+    start()
+    MRF.Preview.Enter()
+    assertStopped("preview")
+    MRF.Preview.Exit(false)
+    MRF.Audio.ClearTTSQueue = realClear
+  end)
+
+  test("/rf preview and /rf unlock close on Escape, one layer at a time", function()
+    local slash = _G.SlashCmdList.ROOMFORTY
+    slash("preview")
+    MRF.Preview.GetAnchorFrame("circles").gearBtn:Fire("OnClick")
+    assertEqual(MRF.Preview.GetOpenGearId(), "circles")
+    pressEscape()
+    assertEqual(MRF.Preview.GetOpenGearId(), nil)
+    assertTrue(MRF.Preview.IsActive(), "the first Escape only closes the gear panel")
+    pressEscape()
+    assertFalse(MRF.Preview.IsActive())
+    slash("preview")
+    slash("preview cancel")
+    assertFalse(MRF.Preview.IsActive())
+    slash("preview cancel")
+    assertFalse(MRF.Preview.IsActive(), "cancel never opens it")
+    slash("unlock")
+    assertTrue(MRF.Mover.IsUnlocked())
+    pressEscape()
+    assertFalse(MRF.Mover.IsUnlocked())
+    assertFalse(pressEscape())
+  end)
+
+  test("/rf qol test stops on cancel and Escape, leaves real notices alone, and long names fit", function()
+    local slash = _G.SlashCmdList.ROOMFORTY
+    local timerAfter = _G.C_Timer.After
+    _G.C_Timer.After = function(delay, fn) if delay == 0 then fn() end end
+    slash("qol test")
+    local banner = _G.RoomFortyQoLNoticeBanner
+    assertTrue(banner:IsShown())
+    assertTrue(banner:GetWidth() >= banner.text:GetStringWidth() + 60, "the whole text fits")
+    slash("qol test cancel")
+    assertFalse(banner:IsShown())
+    slash("qol test")
+    assertTrue(pressEscape())
+    assertFalse(banner:IsShown())
+    -- A real drop replaces the sample; stopping the test then leaves it up.
+    slash("qol test")
+    assertTrue(MRF.QoL.Consumables.HandleSpellCast("player", 1296433, 1000))
+    assertFalse(_G.RoomFortyTestBar:IsShown())
+    slash("qol test cancel")
+    assertTrue(banner:IsShown())
+    _G.C_Timer.After = timerAfter
+    MRF.QoL.Consumables.HideBanner()
+    MRF.QoL.Consumables.ResetForTests()
+  end)
+
+  test("/rf qol test during /rf test stops that test first, then speaks its own notice", function()
+    local slash = _G.SlashCmdList.ROOMFORTY
+    local realAfter, realSpeak, realClear = _G.C_Timer.After, MRF.Audio.Speak, MRF.Audio.ClearTTSQueue
+    local calls = {}
+    _G.C_Timer.After = function(delay, fn) if delay == 0 then fn() end end
+    MRF.Audio.Speak = function() calls[#calls + 1] = "speak" end
+    MRF.Audio.ClearTTSQueue = function() calls[#calls + 1] = "clear" end
+    MRF.Profile.SetOverride("qol.consumableTts", true)
+    slash("test")
+    slash("qol test")
+    assertFalse(MRem.Engine.IsTestRunning())
+    assertEqual(table.concat(calls, " "), "clear speak", "the old test's voice is cleared before the notice speaks")
+    assertTrue(_G.RoomFortyTestBar:IsShown(), "the bar now belongs to the notice test")
+    assertTrue(_G.RoomFortyQoLNoticeBanner:IsShown())
+    assertTrue(pressEscape())
+    assertFalse(_G.RoomFortyQoLNoticeBanner:IsShown())
+    assertEqual(table.concat(calls, " "), "clear speak clear")
+    MRF.Profile.SetOverride("qol.consumableTts", false)
+    _G.C_Timer.After, MRF.Audio.Speak, MRF.Audio.ClearTTSQueue = realAfter, realSpeak, realClear
+    MRF.QoL.Consumables.ResetForTests()
+  end)
+
+  test("Settings opened for the first time mid-test already says Stop Test", function()
+    local slash, oldSettings, oldFrame = _G.SlashCmdList.ROOMFORTY, MRF.Settings, _G.RoomFortySettingsFrame
+    loadAddonFile("assets/addon/RoomForty/Settings.lua") -- a window that was never opened
+    slash("test")
+    MRF.Settings.Open()
+    local btn = _G.RoomFortySettingsFrame.testBtn
+    assertEqual(btn.label:GetText(), "Stop Test")
+    btn:Fire("OnClick")
+    assertFalse(MRem.Engine.IsTestRunning())
+    assertEqual(btn.label:GetText(), "Run 25s Audio Test")
+    _G.RoomFortySettingsFrame:Hide()
+    for _, event in ipairs({ "SETTING_CHANGED", "PROFILE_CHANGED", "LIVE_TEST_CHANGED" }) do
+      MRF.UnregisterCallback(event, MRF.Settings)
+    end
+    MRF.Settings, _G.RoomFortySettingsFrame, _G.SlashCmdList.ROOMFORTY = oldSettings, oldFrame, slash
   end)
 
   test("glowunit glows the named raider's frame while the reminder is up, and stops with it", function()
@@ -3556,6 +3745,37 @@ test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) r
   assertTrue(next(tomb.overrides) == nil and #tomb.custom == 0, "tombstone arrives empty")
   assertEqual(PM.ReconcilePersonal(data, db).applied, 0, "same revs: nothing to apply twice")
   _G.RoomForty_Data = nil
+end)
+
+test("/rf personal test cancel undoes only what the test changed, also after a reload", function()
+  local realDB = _G.RoomFortyDB
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local PM, Personal = Reminders.PlanMerge, Reminders.Personal
+  local realMine = Personal.MyCooldowns
+  Personal.MyCooldowns = function() return { { id = "cd:a", text = "A" }, { id = "cd:b", text = "B" } }, "3009-16" end
+  local function overrides() return RF.Profile.GetDB().personalReminders["3009-16"].overrides end
+  PM.SetOverride("3009-16", "cd:b", { offset = 5, text = "mine" })
+
+  Personal.Run("test 3009 16")
+  assertEqual(overrides()["cd:a"].muted, true)
+  assertEqual(overrides()["cd:b"].offset, -2)
+  Personal.Run("test 3009 16") -- twice in a row still undoes to the start
+  Personal.Run("test cancel")
+  assertEqual(overrides()["cd:a"], nil)
+  assertEqual(overrides()["cd:b"].offset, 5, "your own edit comes back")
+  assertEqual(overrides()["cd:b"].text, "mine")
+  assertEqual(RF.Profile.GetDB().personalTest, nil)
+  assertFalse(Personal.UndoTest())
+
+  -- An edit made after the test wins over the undo.
+  Personal.Run("test 3009 16")
+  PM.SetOverride("3009-16", "cd:b", { offset = -7 })
+  Personal.Run("test cancel")
+  assertEqual(overrides()["cd:b"].offset, -7)
+  Personal.MyCooldowns = realMine
+  _G.RoomFortyDB = realDB
+  RF.Profile.Init()
 end)
 
 runMockedWoWTests()

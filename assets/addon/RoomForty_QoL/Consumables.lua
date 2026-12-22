@@ -64,6 +64,7 @@ Consumables.SPELLS = {
 }
 
 local seenNotices, seenCount, banner, noticeGen, previewActive = {}, 0, nil, 0, false
+local testActive = false
 
 function Consumables.RegisterSpell(spellId, kind, label)
   local sid = RF.SafeNumber(spellId)
@@ -170,6 +171,16 @@ function Consumables.ValidatePayload(payload)
   return true
 end
 
+local BANNER_MIN_WIDTH, BANNER_MAX_WIDTH = 240, 760
+local BANNER_PADDING = 1 + 2 + 8 + 28 + 10 + 14 -- edge, stripe, gap, icon, gap, right side
+
+--- Fit the banner to its text, so names are never cut off.
+local function fitBanner()
+  local measure = banner.text.GetUnboundedStringWidth or banner.text.GetStringWidth
+  local width = measure(banner.text) + BANNER_PADDING
+  banner:SetWidth(math.max(BANNER_MIN_WIDTH, math.min(BANNER_MAX_WIDTH, width)))
+end
+
 local function styleBanner()
   if not banner or not RF.Theme then return end
   local fontSize = tonumber(QoL.Get("qol.consumableFontSize", 22)) or 22
@@ -209,12 +220,22 @@ function Consumables.GetBanner()
 end
 
 function Consumables.RefreshBanner()
-  if banner then styleBanner() end
+  if banner then
+    styleBanner()
+    fitBanner()
+  end
+end
+
+--- The sample notice is gone (timed out, stopped, or replaced by a real one).
+local function testEnded()
+  testActive = false
+  if RF.Widgets then RF.Widgets.HideTestBar("qol") end
 end
 
 function Consumables.HideBanner()
   noticeGen = noticeGen + 1
   previewActive = false
+  testEnded()
   if banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then banner:Hide() end
 end
 
@@ -230,22 +251,26 @@ local function showBannerNotice(spellId, text, timed)
   end
   b.icon:SetTexture(iconTex)
   b.text:SetText(text)
+  fitBanner()
   b:Show()
   noticeGen = noticeGen + 1
   local gen = noticeGen
   if timed and type(C_Timer) == "table" and type(C_Timer.After) == "function" then
     C_Timer.After(tonumber(QoL.Get("qol.consumableDuration", 5)) or 5, function()
-      if noticeGen == gen and not previewActive and banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then
+      if noticeGen ~= gen then return end
+      testEnded()
+      if not previewActive and banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then
         banner:Hide()
       end
     end)
   end
 end
 
-local function presentNotice(payload, allowTts)
+local function presentNotice(payload, isTest)
   local text = Consumables.FormatNoticeText(payload.c, payload.n)
+  if not isTest then testEnded() end
   showBannerNotice(payload.s, text, true)
-  if allowTts and QoL.Get("qol.consumableTts", false) == true and RF.Audio and type(RF.Audio.Speak) == "function" then
+  if QoL.Get("qol.consumableTts", false) == true and RF.Audio and type(RF.Audio.Speak) == "function" then
     RF.Audio.Speak(text, { module = "QoL" })
   end
   return text
@@ -272,7 +297,7 @@ function Consumables.HandleSpellCast(unit, spellId, now)
     if not locked and type(RF.Comms.Send) == "function" then RF.Comms.Send("QOL_DROP", payload) end
   end
   if Consumables.IsTypeEnabled(entry.kind) and not Consumables.ShouldDedupe(RF.AddonKey(casterShort), entry.kind, now) then
-    presentNotice(payload, true)
+    presentNotice(payload)
     return true
   end
   return false
@@ -284,16 +309,36 @@ function Consumables.HandleCommsDrop(payload, _, now)
   local caster = Consumables.SanitizeText(QoL.ShortName(payload.c), 24)
   if not label or caster == "" then return false end
   if Consumables.ShouldDedupe(RF.AddonKey(caster), payload.k, now) then return false end
-  presentNotice({ k = payload.k, s = RF.SafeNumber(payload.s), n = label, c = caster }, true)
+  presentNotice({ k = payload.k, s = RF.SafeNumber(payload.s), n = label, c = caster })
   return true
 end
 
 function Consumables.ShowTestNotice()
+  testActive = true
+  -- Before the notice speaks: taking the bar stops a running /rf test, which clears the voice.
+  if RF.Widgets then RF.Widgets.ShowTestBar("qol", "NOTICE TEST RUNNING", Consumables.CancelTest) end
   return presentNotice({ k = "feast", s = TEST_SPELL_ID, n = TEST_SPELL_LABEL, c = "Room Forty" }, true)
 end
 
+--- Stop the sample notice at once, voice included. False when none is showing.
+function Consumables.CancelTest()
+  if not testActive then return false end
+  Consumables.HideBanner()
+  if QoL.Get("qol.consumableTts", false) == true and RF.Audio then RF.Audio.ClearTTSQueue() end
+  return true
+end
+
+--- `/rf qol test [cancel]`: show the sample, or stop it when it is already up.
+function Consumables.HandleTestCommand(arg)
+  if RF.IsCancelWord(arg) then
+    if not Consumables.CancelTest() then RF.Print("No notice test is running.") end
+  elseif not Consumables.CancelTest() then
+    Consumables.ShowTestNotice()
+  end
+end
+
 function Consumables.ResetForTests()
-  seenNotices, seenCount, noticeGen, previewActive = {}, 0, 0, false
+  seenNotices, seenCount, noticeGen, previewActive, testActive = {}, 0, 0, false, false
 end
 
 if RF.IsWoW then
@@ -312,13 +357,14 @@ if RF.IsWoW then
     elseif event == "PLAYER_REGEN_DISABLED" and previewActive then Consumables.HideBanner() end
   end)
   RF.RegisterCallback("PREVIEW_ENTERED", Consumables, function()
+    testEnded()
     previewActive = true
     showBannerNotice(TEST_SPELL_ID, Consumables.FormatNoticeText("Room Forty", TEST_SPELL_LABEL), false)
   end)
   RF.RegisterCallback("PREVIEW_EXITED", Consumables, function()
     if previewActive then Consumables.HideBanner() end
   end)
-  RF.RegisterCallback("QOL_TEST_NOTICE", Consumables, function() Consumables.ShowTestNotice() end)
+  RF.RegisterCallback("QOL_TEST_NOTICE", Consumables, function(_, arg) Consumables.HandleTestCommand(arg) end)
   RF.RegisterCallback("SETTING_CHANGED", Consumables, function(_, key)
     local k = tostring(key or "")
     if string.sub(k, 1, 4) == "qol." or string.sub(k, 1, 5) == "core." then Consumables.RefreshBanner() end

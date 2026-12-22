@@ -32,7 +32,12 @@ local ui = {
   overridesOnly = false,
   rowPool = {},
   navButtons = {},
+  liveTestRunning = false,
 }
+
+local function liveTestLabel()
+  return ui.liveTestRunning and "Stop Test" or "Run 25s Audio Test"
+end
 
 local function formatValue(v)
   if type(v) == "boolean" then
@@ -1126,18 +1131,19 @@ local function ensureWindow()
   unlockBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 34)
 
   local testBtn = RF.Widgets.CreateButton(sidebar, {
-    label = "Run 25s Audio Test",
+    label = liveTestLabel(),
     width = 188,
     height = 24,
     fontSize = 11,
     variant = "ghost",
     tooltipTitle = "Live Test (/rf test)",
-    tooltip = "Runs a 25-second live reminder & voice test.",
+    tooltip = "Runs a 25-second live reminder & voice test. Click again or press Esc to stop it.",
     onClick = function()
       RF.FireCallback("RUN_LIVE_TEST")
     end,
   })
   testBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 6)
+  f.testBtn = testBtn
 
   -- Right Content Well + Slim Custom Scrollbar
   local well = CreateFrame("Frame", nil, f.body, "BackdropTemplate")
@@ -1199,7 +1205,13 @@ local function handleSlash(msg)
   if cmd == "" or cmd == "config" or cmd == "settings" then
     Settings.Toggle()
   elseif cmd == "preview" then
-    if RF.Preview then RF.Preview.Toggle() end
+    if RF.Preview then
+      if RF.IsCancelWord(rest) then
+        RF.Preview.Exit(false)
+      else
+        RF.Preview.Toggle()
+      end
+    end
   elseif cmd == "unlock" then
     if RF.Mover then RF.Mover.Unlock() end
   elseif cmd == "lock" then
@@ -1247,8 +1259,9 @@ local function handleSlash(msg)
   elseif cmd == "break" then
     if RF.EncounterBus then RF.EncounterBus.RequestBreak(rest) end
   elseif cmd == "qol" then
-    if string.lower(RF.Trim(rest or "")) == "test" then
-      RF.FireCallback("QOL_TEST_NOTICE")
+    local sub, arg = string.match(rest or "", "^(%S+)%s*(.*)$")
+    if string.lower(sub or "") == "test" then
+      RF.FireCallback("QOL_TEST_NOTICE", arg)
     else
       Settings.Open("QoL", "Raid Group Tools")
     end
@@ -1271,7 +1284,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test · /rf qol [test] · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf mute")
   end
 end
 
@@ -1284,6 +1297,13 @@ if RF.IsWoW then
   end)
   RF.RegisterCallback("PROFILE_CHANGED", Settings, function()
     Settings.Refresh()
+  end)
+  -- A test can start before the window exists, so its state is kept here.
+  RF.RegisterCallback("LIVE_TEST_CHANGED", Settings, function(_, running)
+    ui.liveTestRunning = running == true
+    if ui.frame then
+      ui.frame.testBtn:SetLabel(liveTestLabel())
+    end
   end)
 end
 

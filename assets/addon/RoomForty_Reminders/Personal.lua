@@ -2,6 +2,7 @@
 --
 --   /rf personal                                  per boss: overrides, added lines, pasted lines
 --   /rf personal test [encounterId] [difficultyId] mute + retime two of your cooldowns (for a /reload check)
+--   /rf personal test cancel                      undo exactly what the test changed (also after a /reload)
 --   /rf personal clear <encounterId> [difficultyId] clear the personal layer of one boss
 --
 -- Storage and the server reconcile live in PlanMerge.lua; this file is only the
@@ -103,12 +104,66 @@ function Personal.MyCooldowns(encounterId, difficultyId)
   return out, bossKey
 end
 
+local function currentOverride(bossKey, id)
+  local db = RF.Profile.GetDB()
+  local bucket = type(db.personalReminders) == "table" and db.personalReminders[bossKey]
+  local ov = type(bucket) == "table" and type(bucket.overrides) == "table" and bucket.overrides[id]
+  return type(ov) == "table" and ov or {}
+end
+
+--- Make one test edit and note what it replaced, in the saved variables so it can
+--- still be undone after the /reload the test asks for.
+local function applyTestEdit(bossKey, reminderId, field, value)
+  local db = RF.Profile.GetDB()
+  local id = tostring(reminderId)
+  db.personalTest = db.personalTest or {}
+  table.insert(db.personalTest, { boss = bossKey, id = id, field = field, value = value, prev = currentOverride(bossKey, id)[field] })
+  Reminders.PlanMerge.SetOverride(bossKey, id, { [field] = value })
+end
+
+--- Undo the test's edits. An edit changed or dismissed since then is left alone.
+--- False when there is no test to undo.
+function Personal.UndoTest()
+  local db = RF.Profile.GetDB()
+  local edits = db.personalTest
+  if type(edits) ~= "table" then
+    return false
+  end
+  db.personalTest = nil
+  for i = 1, #edits do
+    local e = edits[i]
+    local fields = {}
+    for k, v in pairs(currentOverride(e.boss, e.id)) do
+      fields[k] = v
+    end
+    if fields[e.field] == e.value then
+      fields[e.field] = e.prev
+      Reminders.PlanMerge.ClearOverride(e.boss, e.id)
+      if next(fields) ~= nil then
+        Reminders.PlanMerge.SetOverride(e.boss, e.id, fields)
+      end
+    end
+  end
+  return true
+end
+
+local function cancelTest()
+  if not Personal.UndoTest() then
+    RF.Print("No personal test to undo.")
+    return
+  end
+  RF.Print("Undid the test edits. /reload so the Toolkit picks it up.")
+  if Reminders.Engine and Reminders.Engine.Reload then
+    Reminders.Engine.Reload()
+  end
+end
+
 function Personal.RunTest(encId, diffId)
   if not encId then
     encId, diffId = Personal.DefaultBoss()
   end
   if not encId then
-    RF.PrintError("No boss plan to test on. Sync plans first, or give ids: /rf personal test <encounterId> [difficultyId]")
+    RF.PrintError("No boss plan to test on yet. Officers make them in the Toolkit under Cooldown plans.")
     return false
   end
   diffId = diffId or 16
@@ -117,16 +172,16 @@ function Personal.RunTest(encId, diffId)
     RF.PrintError(string.format("No cooldowns of yours in %s.", bossLabel(bossKey)))
     return false
   end
-  local PlanMerge = Reminders.PlanMerge
-  PlanMerge.SetOverride(bossKey, mine[1].id, { muted = true })
+  Personal.UndoTest()
+  applyTestEdit(bossKey, mine[1].id, "muted", true)
   RF.Print(string.format("Muted: %s", tostring(mine[1].text)))
   if mine[2] then
-    PlanMerge.SetOverride(bossKey, mine[2].id, { offset = -2 })
+    applyTestEdit(bossKey, mine[2].id, "offset", -2)
     RF.Print(string.format("Retimed 2s earlier: %s", tostring(mine[2].text)))
   else
     RF.Print("Only one cooldown of yours here, so nothing to retime.")
   end
-  RF.Print("Now /reload so the Toolkit picks it up.")
+  RF.Print("Now /reload so the Toolkit picks it up. /rf personal test cancel undoes it.")
   if Reminders.Engine and Reminders.Engine.Reload then
     Reminders.Engine.Reload()
   end
@@ -145,6 +200,8 @@ function Personal.Run(rest)
     for i = 1, #lines do
       RF.Print(lines[i])
     end
+  elseif sub == "test" and arg ~= "" and RF.IsCancelWord(arg) then
+    cancelTest()
   elseif sub == "test" then
     Personal.RunTest(tonumber(a), tonumber(b))
   elseif sub == "clear" then
@@ -159,7 +216,7 @@ function Personal.Run(rest)
       Reminders.Engine.Reload()
     end
   else
-    RF.Print("Usage: /rf personal · /rf personal test [encounterId] [difficultyId] · /rf personal clear <encounterId> [difficultyId]")
+    RF.Print("Usage: /rf personal · /rf personal test [encounterId] [difficultyId] · /rf personal test cancel · /rf personal clear <encounterId> [difficultyId]")
   end
 end
 

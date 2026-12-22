@@ -340,7 +340,18 @@ function Engine.LoadDefaultPreview()
   end
 end
 
+--- The test ended, for whatever reason: drop its Stop bar and tell Settings.
+local function testEnded()
+  if RF.Widgets then
+    RF.Widgets.HideTestBar("live")
+  end
+  RF.FireCallback("LIVE_TEST_CHANGED", false)
+end
+
 function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
+  if runtime.testMode then
+    testEnded()
+  end
   local t = now or RF.Now()
   Engine.LoadBoss(encounterId, difficultyId, identityOverride, true)
   runtime.active = true
@@ -439,6 +450,7 @@ function Engine.StopSession()
   end
   -- Q6: `/rf test` loads sample rows into the runtime; put back what was there.
   if wasTest then
+    testEnded()
     if preTest then
       Engine.LoadBoss(preTest.encounterId, preTest.difficultyId, nil, true)
     else
@@ -667,6 +679,40 @@ function Engine.Evaluate(now)
   return visible, events
 end
 
+function Engine.IsTestRunning()
+  return runtime.testMode == true
+end
+
+--- Stop a running `/rf test` at once, voice included. False when none is running.
+function Engine.CancelTest()
+  if not runtime.testMode then
+    return false
+  end
+  Engine.StopSession()
+  if RF.Audio then
+    RF.Audio.ClearTTSQueue()
+  end
+  RF.Print("Live reminder test stopped.")
+  return true
+end
+
+--- `/rf test` and the Settings button: start, or stop when one is already running.
+function Engine.HandleTestCommand(arg)
+  if RF.IsCancelWord(arg) then
+    if not Engine.CancelTest() then
+      RF.Print("No reminder test is running.")
+    end
+    return
+  end
+  if Engine.CancelTest() then
+    return
+  end
+  if RF.Preview and RF.Preview.IsActive() then
+    RF.Preview.Exit(false)
+  end
+  Engine.RunLiveTest()
+end
+
 --- Run `/rf test` 25-second synthetic reminder simulation out of raid.
 function Engine.RunLiveTest(now)
   if runtime.active and not runtime.testMode then
@@ -707,7 +753,11 @@ function Engine.RunLiveTest(now)
   runtime.firedCountdowns = {}
   runtime.firedWarnings = {}
   runtime.activeVisible = {}
-  RF.Print("Running 25s live reminder test...")
+  RF.Print("Running 25s live reminder test. Esc or /rf test stops it.")
+  if RF.Widgets then
+    RF.Widgets.ShowTestBar("live", "REMINDER TEST RUNNING", Engine.CancelTest)
+  end
+  RF.FireCallback("LIVE_TEST_CHANGED", true)
   Engine.Evaluate(t)
   return true
 end
@@ -762,8 +812,13 @@ if RF.IsWoW then
     Engine.StartPullCountdown(0)
   end)
 
-  RF.RegisterCallback("RUN_LIVE_TEST", Engine, function()
-    Engine.RunLiveTest()
+  RF.RegisterCallback("RUN_LIVE_TEST", Engine, function(_, arg)
+    Engine.HandleTestCommand(arg)
+  end)
+
+  -- Preview Mode hides live reminders, so a test would go on as sound only.
+  RF.RegisterCallback("PREVIEW_ENTERED", Engine, function()
+    Engine.CancelTest()
   end)
 
   RF.RegisterCallback("SELECT_BOSS", Engine, function(_, arg)

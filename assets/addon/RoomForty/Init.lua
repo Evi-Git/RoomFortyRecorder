@@ -385,6 +385,13 @@ function RF.IsOfficer()
   return false
 end
 
+local CANCEL_WORDS = { cancel = true, stop = true, off = true, ["0"] = true }
+
+--- True for the words that stop something after a slash command (`/rf test cancel`).
+function RF.IsCancelWord(text)
+  return CANCEL_WORDS[string.lower(RF.Trim(tostring(text or "")))] == true
+end
+
 function RF.Now()
   if type(GetTime) == "function" then
     return GetTime()
