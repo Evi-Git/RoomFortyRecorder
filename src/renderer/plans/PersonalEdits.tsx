@@ -103,7 +103,10 @@ const chipsOf = (
     chips.push({ text: `Text: “${truncate(f.text, 40)}”`, title: f.text });
   if (f.soundName) chips.push({ text: 'Sound', title: f.soundName });
   if (f.ttsText) chips.push({ text: 'Spoken text', title: f.ttsText });
-  if (f.countdown != null) chips.push({ text: `Countdown ${f.countdown} s` });
+  if (f.countdown != null)
+    chips.push({
+      text: f.countdown === 0 ? 'No countdown' : `Countdown ${f.countdown} s`,
+    });
   return chips;
 };
 
