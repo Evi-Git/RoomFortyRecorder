@@ -97,7 +97,9 @@ const Chip = ({
   const hasCard = hasDetails || !!watcher || !!micText || !!pull;
 
   // The details would open under the native OBS preview on the Scene page.
-  // Held here: the card can gain or lose its content while the pointer stays.
+  // Mirrored here: the card can gain or lose its content while the pointer
+  // stays. Not passed back as `open`: controlled, Radix can miss the close of
+  // a card that opens just after the pointer left (a quick click).
   const [open, setOpen] = useState(false);
   const setOverlayOpen = usePreviewOverlay(setPreviewEnabled);
   useEffect(() => {
@@ -105,7 +107,7 @@ const Chip = ({
   }, [open, hasCard, setOverlayOpen]);
 
   return (
-    <HoverCard open={open} onOpenChange={setOpen} openDelay={300}>
+    <HoverCard onOpenChange={setOpen} openDelay={300}>
       <HoverCardTrigger asChild>
         <button
           type="button"

@@ -281,6 +281,38 @@ describe('RecorderChip', () => {
     },
   );
 
+  test('a quick click on the way past leaves no card open', async () => {
+    jest.useFakeTimers();
+    try {
+      const setPreviewEnabled = jest.fn();
+      const { container } = render(
+        show(
+          state({ recorderStatus: RecStatus.ReadyToRecord, setPreviewEnabled }),
+        ),
+      );
+      const chip = container.querySelector<HTMLElement>(
+        '[data-status="recorder-chip"]',
+      )!;
+      const wait = (ms: number) =>
+        act(async () => {
+          await jest.advanceTimersByTimeAsync(ms);
+        });
+      const mouse = { pointerType: 'mouse' };
+      fireEvent.pointerEnter(chip, mouse);
+      await wait(100);
+      act(() => chip.focus());
+      await wait(150);
+      fireEvent.pointerLeave(chip, mouse);
+      await wait(100); // the card opens late, with the pointer gone
+      expect(setPreviewEnabled).toHaveBeenCalledTimes(1);
+      await wait(5000);
+      // Hidden for the card, then given back.
+      expect(setPreviewEnabled).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('focus opens the details with the last pull, over no preview', async () => {
     lastPull = {
       state: 'sent',
