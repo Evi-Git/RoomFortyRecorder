@@ -1031,6 +1031,15 @@ test('cancelled night pulls fall through to unscheduled; a mark wins over the lo
     assert.deepEqual(tueNight.players[P_ALICE], { result: 'noshow', pulls: 2, status: 'present', marked: true });
     assert.deepEqual(tueNight.players[P_BOB], { result: 'attended', pulls: 0, status: 'present', marked: false });
     assert.equal(tueNight.players.pgone0002, undefined);
+    // Nor are they listed while the night is running or still to come.
+    for (const ms of [tueStart + HOUR, tueStart - HOUR]) {
+      env.setNow(ms);
+      // eslint-disable-next-line no-await-in-loop -- one clock at a time
+      const early = await env.attendance.report(tueStart - HOUR, tueStart + HOUR);
+      assert.equal(early.nights[0].nightId, tueId);
+      assert.equal(early.nights[0].players[P_BOB].result, 'upcoming');
+      assert.equal(early.nights[0].players.pgone0002, undefined);
+    }
     assert.deepEqual(tueNight.players.pgone0001, { result: 'excused', pulls: 0, status: 'pending', marked: true });
   } finally {
     await env.cleanup();

@@ -6,8 +6,8 @@
 // Presence and app version live in memory and are written at most once a
 // minute (and when the updater asks the server to flush; see handleFlush in
 // server.mjs): `touch` runs on every authorized request, so it
-// never writes. Overrides and characters change rarely and are written at
-// once.
+// writes only a member's first sign-in. Overrides and characters change rarely
+// and are written at once.
 //
 //   GET  /api/guild/:guild/members                      everyone still allowed in
 //   GET  /api/guild/:guild/members/me                   the caller's own entry
@@ -143,7 +143,7 @@ export const createMembers = ({
   let loaded = null;
   const ready = () => {
     loaded ??= readJsonSafe(file)
-      .then(({ value }) => {
+      .then(async ({ value }) => {
         const raw = value?.people && typeof value.people === 'object' ? value.people : {};
         for (const [id, p] of Object.entries(raw).slice(0, MAX_PEOPLE)) {
           if (!DISCORD_ID.test(id) || !p || typeof p !== 'object') continue;
@@ -159,7 +159,7 @@ export const createMembers = ({
         if (Number.isFinite(value?.joinsSince)) {
           joinsSince = value.joinsSince;
           hereBefore = new Set((Array.isArray(value.hereBefore) ? value.hereBefore : []).filter((id) => DISCORD_ID.test(String(id))));
-        } else startJoins();
+        } else await startJoins();
       })
       .catch((error) => {
         // Don't start from empty over a file someone could still repair, and
@@ -180,12 +180,14 @@ export const createMembers = ({
   };
 
   // Once per members.json: whoever has signed in by now was here already.
-  function startJoins() {
+  // Written at once: a restart before the timer would do this again and take
+  // someone who joined in between for one of them.
+  async function startJoins() {
     joinsSince = now();
     hereBefore = new Set(knownUsers().map((u) => String(u.discordId)).filter((id) => DISCORD_ID.test(id)));
     for (const [id, p] of people) if (p.lastSeenAt !== null || hereBefore.has(id)) p.joinedAt = 0;
     dirty = true;
-    schedule();
+    if (!(await write())) schedule();
   }
 
   // True when what was pending is on disk (or nothing was pending).
@@ -262,7 +264,8 @@ export const createMembers = ({
     if (!p) return;
     let changed = p.lastSeenAt === null;
     p.lastSeenAt = now();
-    p.joinedAt ??= p.lastSeenAt;
+    const firstSignIn = p.joinedAt === null;
+    if (firstSignIn) p.joinedAt = p.lastSeenAt;
     const name = typeof userName === 'string' ? userName.trim().slice(0, 80) : '';
     if (name && name !== p.userName) {
       p.userName = name;
@@ -274,6 +277,9 @@ export const createMembers = ({
     }
     dirty = true;
     schedule();
+    // A first sign-in happens once and can't be worked out again, so it doesn't
+    // wait for the timer (once the file is loaded: before that it would be lost).
+    if (firstSignIn && joinsSince !== null) write().catch(() => {});
     if (changed) onChange({ kind: 'members', discordId });
   };
 

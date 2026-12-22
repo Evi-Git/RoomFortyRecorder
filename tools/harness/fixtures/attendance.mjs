@@ -43,7 +43,7 @@ export function attendanceFixture(nights, opts = {}) {
 
   // Moves whoever wasn't in the app yet from `players` to `early`.
   const applyStarts = (night) => {
-    if (night.cancelled) return night;
+    if (night.cancelled || night.nightId === null || night.startAt > now) return night;
     for (const [id, start] of Object.entries(starts)) {
       if (start !== null && night.startAt >= start) continue;
       night.early = { ...night.early, [id]: night.players[id]?.pulls ?? 0 };

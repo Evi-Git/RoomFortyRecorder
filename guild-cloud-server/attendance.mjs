@@ -624,6 +624,8 @@ export const createAttendance = ({
           early[pid] = pulls;
           continue;
         }
+        // Off the roster by now: only what we know about them is listed.
+        if (!Object.hasOwn(rosterPlayers, pid) && !marked && pulls === 0 && status !== 'absent') continue;
         let result;
         if (notStarted) result = 'upcoming';
         else if (marked) result = MARK_RESULT[mark];
@@ -631,9 +633,7 @@ export const createAttendance = ({
         else if (inProgress) result = 'upcoming';
         else if (summary.pulls === 0) result = 'unknown';
         else if (status === 'absent') result = 'excused';
-        else if (Object.hasOwn(rosterPlayers, pid)) result = 'attended';
-        // Off the roster by now: only what we know about them counts.
-        else continue;
+        else result = 'attended';
 
         players[pid] = { result, pulls, status, marked };
       }

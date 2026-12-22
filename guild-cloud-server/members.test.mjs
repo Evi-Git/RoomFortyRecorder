@@ -29,6 +29,8 @@ const make = async (options = {}) => {
     ...options,
   });
   await members.ready();
+  // A new members.json is written once at the start (who was here before).
+  members.stats.writes = 0;
   return { members, storage, clock, changes, audits };
 };
 
@@ -99,6 +101,23 @@ test('joinedAt: the first sign-in, kept for good; 0 for whoever was here before 
   await again.members.close();
 });
 
+test('joinedAt survives a restart right away: neither the start nor a first sign-in waits for the timer', async () => {
+  const D = '100000000000000004';
+  const onDisk = async (storage) => JSON.parse(await fsp.readFile(path.join(storage, 'members.json'), 'utf8'));
+  const { members, storage } = await make({ flushMs: 3600000 });
+  assert.deepEqual((await onDisk(storage)).hereBefore, [A, B, C]);
+  members.touch(D, 'Dee', '1.0');
+  members.touch(D, 'Dee', '1.0');
+  members.touch(A, 'Anna', '1.0');
+  const end = Date.now() + 5000;
+  while (members.stats.writes < 1 && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(members.stats.writes, 1, 'one write for the first sign-in, none for the other visits');
+  // No flush: the server stopped here. Dee is known to it by now, and still new.
+  const again = await make({ storage, knownUsers: () => [A, B, C, D].map((discordId) => ({ discordId, userName: 'x' })) });
+  assert.deepEqual([A, D].map(again.members.joinedAt), [0, 1_000_000]);
+  await members.close();
+});
+
 test('online comes from the hook', async () => {
   const { members } = await make({ isOnline: (id) => id === A });
   members.touch(A, 'Anna', null);
@@ -111,7 +130,7 @@ test('presence is not written per request: many touches, no writes until the tim
   for (let i = 0; i < 500; i += 1) members.touch(A, 'Anna', '1.9.178');
   for (let i = 0; i < 500; i += 1) members.touch(B, 'Ben', '1.9.178');
   assert.equal(members.stats.writes, 0);
-  await assert.rejects(fsp.stat(path.join(storage, 'members.json')));
+  assert.deepEqual(JSON.parse(await fsp.readFile(path.join(storage, 'members.json'), 'utf8')).people, {});
   await members.flush();
   assert.equal(members.stats.writes, 1);
   await members.flush(); // nothing new
