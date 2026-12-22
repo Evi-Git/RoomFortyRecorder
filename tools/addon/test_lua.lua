@@ -3786,7 +3786,7 @@ local function prePullData()
       encounterId = 3420, difficultyId = 16, planRev = 5000,
       rows = { r1 = { name = "Aegispal", realm = "Area 52", key = "aegispal-area52", class = "PALADIN" } },
       cds = { c1 = { row = "r1", spellId = 31821, t = -10, note = "Pre cd" } },
-      notes = { n1 = { who = "everyone", text = "Pre note", t = -10 } },
+      notes = { n1 = { who = "all", text = "Pre note", t = -10 } },
     } },
   }
 end
@@ -3816,8 +3816,8 @@ test("Reminders: a retimed pre-pull line keeps its time on every branch, and cro
       byId(PM.CompilePlan(plan, nil, TESTER, { db = db(offset) }), "mine"),
       byId(PM.CompilePlan(pasted, nil, TESTER, { db = db(offset) }), "paste-1"),
     }
-    assertEqual(#found, 4)
-    for _, rem in ipairs(found) do
+    for i = 1, 4 do -- not ipairs: a missing line must fail, not end the loop
+      local rem = assert(found[i], "offset " .. offset .. ": line " .. i .. " missing")
       local where = rem.id .. " offset " .. offset
       assertEqual(rem.absT, want, where)
       assertEqual(rem.t, want, where)
@@ -3952,6 +3952,65 @@ test("Reminders: /rf boss lists a planless boss holding your own lines, not a cl
   assertEqual(table.concat(keys, ","), "7000-16,7001-15")
   Reminders.Engine.LoadDefaultPreview()
   assertEqual(#Reminders.Engine.GetRuntime().reminders, 2, "its line and the untagged paste")
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  Reminders.Engine.LoadDefaultPreview()
+end)
+
+test("Reminders: a renamed text-only plan note keeps its pasted copy quiet", function()
+  local PM = Reminders.PlanMerge
+  local plan = { encounterId = 3420, difficultyId = 16, planRev = 1, rows = {}, cds = {}, notes = { n1 = { who = "all", text = "Stack", t = 20 } } }
+  local db = { personalReminders = { ["3420-16"] = {
+    overrides = { ["note:n1"] = { text = "Soak left" } },
+    custom = { added("paste:1:1", 20, { source = "paste", tag = "everyone", text = "Stack" }) },
+  } } }
+  local mine = PM.CompilePlan(plan, nil, TESTER, { db = db })
+  assertEqual(#mine, 1)
+  assertEqual(mine[1].text, "Soak left")
+end)
+
+test("Reminders: a plan line moved onto its pasted copy cues once, unless it is hidden", function()
+  local PM = Reminders.PlanMerge
+  local function play(override)
+    local db = { personalReminders = { ["3420-16"] = {
+      overrides = { ["cd:c1"] = override },
+      custom = { added("paste:1:1", 25, { source = "paste", tag = "Aegispal", spellId = 31821, text = "Aura Mastery" }) },
+    } } }
+    local out = {}
+    for i, rem in ipairs(PM.CompilePlan(guildPlan(5000, 20), nil, TESTER, { db = db })) do out[i] = rem.id end
+    return table.concat(out, ",")
+  end
+  assertEqual(play(nil), "cd:c1,paste:1:1", "5 s apart: two presses")
+  assertEqual(play({ offset = 5 }), "cd:c1")
+  assertEqual(play({ offset = 5, hidden = true }), "paste:1:1", "a hidden line plays nothing")
+end)
+
+test("Reminders: only pasted lines of the untagged bucket reach another boss", function()
+  local PM = Reminders.PlanMerge
+  local db = { personalReminders = { ["0-16"] = { custom = {
+    added("paste:1:1", 5, { source = "paste" }), added("untaggedOwn", 6),
+  } } } }
+  local function ids(key)
+    local out = {}
+    for i, rem in ipairs(PM.CompilePlan(nil, nil, TESTER, { db = db, bossKey = key })) do out[i] = rem.id end
+    return table.concat(out, ",")
+  end
+  assertEqual(ids("9999-16"), "paste:1:1")
+  assertEqual(ids("0-16"), "paste:1:1,untaggedOwn")
+end)
+
+test("Reminders: /rf boss puts bosses with only your own lines after the planned ones", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  -- Last week's plan, so only the own-lines rule separates the two.
+  local plan = guildPlan(5000)
+  plan.week = "2000-01-04"
+  _G.RoomForty_Data = { week = "2099-01-06", plans = { plan } }
+  _G.RoomFortyDB.personalReminders = { ["1000-16"] = { custom = { added("a", 5) } } }
+  local list = Reminders.Engine.ListAvailableBosses()
+  assertEqual(list[1].key, "3420-16")
+  assertEqual(list[2].key, "1000-16")
+  _G.RoomForty_Data = nil
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   Reminders.Engine.LoadDefaultPreview()

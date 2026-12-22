@@ -774,8 +774,14 @@ local function sameAudience(tagA, tagB)
   return eachTokenIn(a, b) and eachTokenIn(b, a)
 end
 
--- Compares the values from before any override (`base`): moving, renaming or
--- hiding a plan line must not bring its pasted copy back.
+local function samePress(p, entry, planT, planText, t, text)
+  return math.abs((planT or 0) - (t or 0)) <= SAME_REMINDER_SECONDS
+    and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or planText == text)
+end
+
+-- A pasted line repeats a plan line when they match before any override (`base`:
+-- moving, renaming or hiding the plan line must not bring the copy back), or as a
+-- shown plan line plays now (moved onto the copy, it must not cue twice).
 local function planAlreadyHas(planLines, entry)
   for i = 1, #planLines do
     local p = planLines[i]
@@ -783,8 +789,8 @@ local function planAlreadyHas(planLines, entry)
     -- are the same clock there, and `resolveTiming` gives "pull" lines phase 1.
     if p.isMine == entry.isMine
       and p.ph == entry.ph
-      and math.abs((p.base.t or 0) - (entry.base.t or 0)) <= SAME_REMINDER_SECONDS
-      and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or p.base.text == entry.base.text)
+      and (samePress(p, entry, p.base.t, p.base.text, entry.base.t, entry.base.text)
+        or (not p.hidden and samePress(p, entry, p.t, p.text, entry.t, entry.text)))
       -- Two teammates can press the same spell together: those are two lines.
       and (entry.isMine or sameAudience(p.audience, entry.audience)) then
       return true

@@ -138,8 +138,9 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   `{ id, source: "paste", kind: "reminder" | "line" | "assign", at, baseRev, … }`.
   They add to the guild plan and never replace it; a pasted reminder that repeats
   a plan line (same phase, same spell or text within 1.5 s, and for teammates' lines
-  the same target) is dropped. The comparison uses the plan's own values, so moving,
-  renaming or hiding a plan line never brings the pasted copy back. A new paste replaces
+  the same target) is dropped. It is compared with the plan's own values, so moving,
+  renaming or hiding a plan line never brings the pasted copy back, and with what a
+  shown line plays now, so moving a line onto the copy gives one cue. A new paste replaces
   the last one for that boss. `/rf paste clear` removes them; `/rf push clear`
   removes them and live pushes. 0.1.0's `pastedNotes` are moved over at login.
 - **Note fields** on top of the timed ones: `glowunit:<names>` glows those raid
