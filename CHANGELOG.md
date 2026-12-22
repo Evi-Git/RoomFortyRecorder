@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.197] - 2026-12-22
+**Guild server update needed:** run `update-server.cmd` on the server PC after publishing. It brings the new recruiting page; the rest of this update works without it.
+
+**Addon users:** nothing to do if you already did a `/reload` for addon `v0.2.5`.
+### Added
+- **Updates page.** The arrow at the bottom of the sidebar is now always there and opens a page with the app's, the addon's and the guild server's version, and what to do next. The arrow **pulses** when an app update is ready, or when an addon update needs a `/reload` or a WoW restart. It no longer restarts the app by itself: use **Restart to update** on the page.
+- **"Waiting for WoW", "Ready to record" and the recording timer** are at the top of **Scene, Raids, Mythic+ and Manual**. Hover for details, the last pull, and Force Stop while recording.
+- **Recruiting: pick any mix of classes and specs** instead of one spec, and sort on a phone too.
+### Changed
+- **More room in the sidebar.** The status card is gone. A single line appears only while you record or when something needs you, worst first. Click it for the details and the fix: sign in, try an upload again, or go to the right setting.
+- **Settings › Game › Addon updates** moved to the Updates page. Installing for the first time, uninstalling, auto-sync and the WoW folder stay in Settings.
+- **Recruiting lists each player once**, with every spec they play and a parse per spec on each boss. Before, a player was filed under one spec and lost their other bosses. The page also has the app's look, in all 8 colorways. Players show their other specs after the next crawl.
+### Fixed
+- Home no longer says "All set" for a moment while the guild server can't be reached.
+- The Scene preview no longer covers open menus when you switch to the page with one open.
+
 ## [1.9.196] - 2026-12-22
 **Guild server update needed:** run `update-server.cmd` on the server PC after publishing. Attendance changes, and start dates for new members, begin with that update.
 
