@@ -13,6 +13,7 @@ import {
   type Posted,
   type SignupsData,
 } from '../../calendar/model';
+import { monthDay, nightDate } from '../../clock';
 import type { CollabOp, RosterData, SetupData } from '../model';
 import { activePlayerIds, liveBossIds, seatOf, seatOps } from './setupModel';
 
@@ -85,6 +86,47 @@ export const badgesFor = (
   });
   return out;
 };
+
+/** One raid night of the week and who isn't fully there. */
+export type NightOuts = {
+  nightId: string;
+  /** "Tue, Dec 22". */
+  label: string;
+  people: {
+    pid: string;
+    name: string;
+    status: Badge['status'];
+    /** "Out: work", "Late", "Out (time away)". */
+    title: string;
+  }[];
+};
+
+/** The week night by night: everyone Out, then everyone Late, in the grid's order. */
+export const nightOuts = (
+  nights: readonly Night[],
+  badges: ReadonlyMap<string, Badge[]>,
+  nameOf: (pid: string) => string,
+): NightOuts[] =>
+  nights.map((night) => {
+    const people = [...badges].flatMap(([pid, list]) =>
+      list
+        .filter((b) => b.nightId === night.id)
+        .map((b) => ({
+          pid,
+          name: nameOf(pid),
+          status: b.status,
+          title: `${POSTED_LABEL[b.status]}${b.away ? ' (time away)' : ''}${b.note ? `: ${b.note}` : ''}`,
+        })),
+    );
+    return {
+      nightId: night.id,
+      label: `${nightWeekday(night)}, ${monthDay(nightDate(night.date))}`,
+      people: [
+        ...people.filter((p) => p.status === 'out'),
+        ...people.filter((p) => p.status === 'late'),
+      ],
+    };
+  });
 
 export type SignupSummary = {
   nights: number;

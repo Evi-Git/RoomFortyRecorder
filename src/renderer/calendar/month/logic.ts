@@ -266,6 +266,25 @@ export const countPosted = (people: PersonRow[]): Counts => {
   return out;
 };
 
+/** How many names a night in the grid lists before "+N more". */
+export const GRID_NAMES = 3;
+
+/** Who else is out (the viewer has their own chip): the first names, and how many more. */
+export const othersOut = (
+  people: readonly PersonRow[],
+  myPid: string | null,
+): { names: string[]; more: number } => {
+  const names = people
+    .filter((p) => p.posted === 'out' && p.pid !== myPid)
+    .map((p) => p.name);
+  // "+1 more" takes the same line as the name it hides.
+  const shown = names.length === GRID_NAMES + 1 ? names.length : GRID_NAMES;
+  return {
+    names: names.slice(0, shown),
+    more: Math.max(0, names.length - shown),
+  };
+};
+
 /** "3 out · 1 late · 21 in" (zero counts left out). */
 export const countsLine = (counts: Counts): string =>
   POSTED.filter((k) => counts[k] > 0)

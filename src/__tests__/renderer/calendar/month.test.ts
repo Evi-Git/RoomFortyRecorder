@@ -10,6 +10,7 @@ import {
   awayRows,
   bulkEligible,
   countsLine,
+  othersOut,
   countPosted,
   defaultNightId,
   eligibleIds,
@@ -261,6 +262,34 @@ describe('people by post', () => {
     const counts = countPosted(rows);
     expect(counts).toEqual({ out: 1, late: 1, in: 2 });
     expect(countsLine(counts)).toBe('1 out · 1 late · 2 in');
+  });
+  it('names who else is out in the grid, and hides at least two behind "more"', () => {
+    const team = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        pid: `p${i}`,
+        name: `N${i}`,
+        role: 'melee' as const,
+        posted: 'out' as const,
+        note: '',
+        away: false,
+        onTimeAway: false,
+      }));
+    const late = {
+      ...team(1)[0],
+      pid: 'late',
+      name: 'L',
+      posted: 'late' as const,
+    };
+    expect(othersOut([...team(3), late], 'p1')).toEqual({
+      names: ['N0', 'N2'],
+      more: 0,
+    });
+    expect(othersOut(team(4), null).names).toHaveLength(4);
+    expect(othersOut(team(5), null)).toEqual({
+      names: ['N0', 'N1', 'N2'],
+      more: 2,
+    });
+    expect(othersOut([late], null)).toEqual({ names: [], more: 0 });
   });
   it('an own answer beats time away, which still covers the night', () => {
     const own: SignupsData = {

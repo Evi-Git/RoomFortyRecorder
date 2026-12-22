@@ -47,6 +47,7 @@ import {
   myAnswerAccess,
   nightsByDate,
   nightsInMonth,
+  othersOut,
   peopleFor,
   PersonRow,
   pruneSelection,
@@ -122,6 +123,7 @@ const MonthTab = () => {
     return {
       mine: mine ? { posted: mine.posted, away: mine.away } : null,
       counts: countPosted(people),
+      out: othersOut(people, me.pid),
     };
   };
 

@@ -10,7 +10,7 @@ import { difficultyName } from '../../logs/nightCalendar';
 import { Night } from '../model';
 import { nightLine } from '../format';
 import StatusChip, { POSTED_DOT } from '../StatusChip';
-import { Counts, countsLine, Standing, YOU_LINE } from './logic';
+import { Counts, countsLine, othersOut, Standing, YOU_LINE } from './logic';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -18,6 +18,8 @@ export type NightInfo = {
   /** Where I stand (null: no card). */
   mine: Pick<Standing, 'posted' | 'away'> | null;
   counts: Counts;
+  /** Everyone else who is out. */
+  out: ReturnType<typeof othersOut>;
 };
 
 type Props = {
@@ -39,25 +41,36 @@ type Props = {
   actions?: React.ReactNode;
 };
 
-const Tally = ({ counts }: { counts: Counts }) => (
+/** Who is out, by name, and how many are late. */
+const WhosOut = ({ info }: { info: NightInfo }) => (
   <span
-    className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+    className="flex w-full min-w-0 flex-col gap-y-0.5 text-[11px] leading-tight"
     role="img"
     aria-label={
-      counts.out + counts.late ? countsLine(counts) : 'Everyone is in'
+      info.counts.out + info.counts.late
+        ? [countsLine(info.counts), info.out.names.join(', ')]
+            .filter(Boolean)
+            .join(': ')
+        : 'Everyone is in'
     }
   >
-    {(['out', 'late'] as const)
-      .filter((k) => counts[k] > 0)
-      .map((k) => (
+    {info.out.names.map((name) => (
+      <span key={name} className="flex min-w-0 items-center gap-x-1">
         <span
-          key={k}
-          className="flex items-center gap-x-0.5 text-[11px] leading-none text-foreground"
-        >
-          <span className={cn('h-1.5 w-1.5 rounded-full', POSTED_DOT[k])} />
-          {counts[k]}
-        </span>
-      ))}
+          className={cn('h-1.5 w-1.5 shrink-0 rounded-full', POSTED_DOT.out)}
+        />
+        <span className="truncate text-foreground-lighter">{name}</span>
+      </span>
+    ))}
+    {info.out.more > 0 && (
+      <span className="pl-2.5 text-foreground">+{info.out.more} more</span>
+    )}
+    {info.counts.late > 0 && (
+      <span className="flex items-center gap-x-1 text-foreground">
+        <span className={cn('h-1.5 w-1.5 rounded-full', POSTED_DOT.late)} />
+        {info.counts.late} late
+      </span>
+    )}
   </span>
 );
 
@@ -142,12 +155,13 @@ const NightBlock = ({
         info.mine.posted !== 'in' && (
           <StatusChip
             posted={info.mine.posted}
+            label={YOU_LINE[info.mine.posted]}
             suffix={info.mine.away ? 'away' : undefined}
             className="max-w-full self-start overflow-hidden px-1 py-0.5 text-[11px]"
           />
         )
       )}
-      {!night.cancelled && <Tally counts={info.counts} />}
+      {!night.cancelled && <WhosOut info={info} />}
     </button>
   );
 };

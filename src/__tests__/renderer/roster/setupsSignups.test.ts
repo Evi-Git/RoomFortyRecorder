@@ -1,6 +1,7 @@
 import {
   absentAllWeek,
   badgesFor,
+  nightOuts,
   benchMessage,
   benchOps,
   setupNights,
@@ -136,6 +137,28 @@ describe('badgesFor', () => {
   it('players who are in every night have none', () => {
     expect(badges.has('b')).toBe(false);
     expect(badges.has('f')).toBe(false);
+  });
+});
+
+describe('nightOuts', () => {
+  const byNight = nightOuts(
+    nights,
+    badgesFor(nights, pids, signups, away),
+    (p) => p.toUpperCase(),
+  );
+  it('names who is Out, then who is Late, for every night of the week', () => {
+    expect(byNight.map((n) => n.nightId)).toEqual([n1.id, n2.id, n3.id]);
+    expect(byNight[0].label).toBe('Tue, Dec 1');
+    expect(byNight[0].people.map((p) => `${p.name} ${p.title}`)).toEqual([
+      'A Out',
+      'D Out',
+      'E Out (time away)',
+      'C Late: Work',
+    ]);
+    expect(byNight[1].people.map((p) => p.name)).toEqual(['A', 'E']);
+  });
+  it('keeps a night with everyone in', () => {
+    expect(nightOuts([n1], new Map(), String)[0].people).toEqual([]);
   });
 });
 
