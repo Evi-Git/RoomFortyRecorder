@@ -777,13 +777,13 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   local activeBoss, srcBoss = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
   assertEqual(srcBoss, "data")
   assertEqual(activeBoss.encounterId, 3420)
-  assertEqual(Reminders.PlanMerge.PersonalKeyFor("3420-16", activeBoss, db), "3420-16")
+  assertEqual(Reminders.PlanMerge.UntaggedKeyFor("3420-16", activeBoss, db), nil)
 
   -- C15: Untagged "0-16" paste DOES act as fallback for a boss with no Data.lua/livePush plan.
   local fallbackPlan, srcFallback = Reminders.PlanMerge.SelectActivePlan(9999, 16, data, db, wedEpoch)
   assertEqual(srcFallback, "paste")
   assertEqual(fallbackPlan, nil)
-  assertEqual(Reminders.PlanMerge.PersonalKeyFor("9999-16", nil, db), "0-16")
+  assertEqual(Reminders.PlanMerge.UntaggedKeyFor("9999-16", nil, db), "0-16")
 
   -- Newer live push beats Data.lua; stale live push is rejected.
   local ok = Reminders.PlanMerge.AcceptLivePush({
@@ -3709,7 +3709,7 @@ test("personal: CompilePlan treats a tombstone bucket like no bucket", function(
   local without = PM.CompilePlan(plan, nil, me, { db = {}, bossKey = "3010-15" })
   assertEqual(#withTomb, #without)
   assertEqual(withTomb[1].text, "Soak")
-  assertEqual(PM.PersonalKeyFor("3010-15", plan, db), "3010-15")
+  assertEqual(PM.UntaggedKeyFor("3010-15", plan, db), nil)
   assertTrue(PM.GetPasteInfo("3010-15", db) == nil)
 end)
 
@@ -3778,7 +3778,7 @@ test("/rf personal test cancel undoes only what the test changed, also after a r
   RF.Profile.Init()
 end)
 
--- ---- Reminder fixes: retimes before the pull and in phases ----------
+-- ---- Reminder fixes: retimes, pasted twins, own lines beside pastes ----------
 
 local function prePullData()
   return {
@@ -3865,6 +3865,96 @@ test("Reminders: a phase this timeline doesn't have is placed at the plan's time
   local moved = byId(PM.CompilePlan(plan, timeline, TESTER, { db = db }), "cd:c2")
   assertEqual(moved.pt, 0)
   assertEqual(moved.absT, 240, "absT moves as far as pt")
+end)
+
+test("Reminders: moving, renaming or hiding a plan line never brings its pasted copy back", function()
+  local PM = Reminders.PlanMerge
+  local plan = guildPlan(5000, 20)
+  local function play(override)
+    local db = { personalReminders = { ["3420-16"] = {
+      overrides = { ["cd:c1"] = override },
+      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 21, pt = 21, ph = 1, timer = "pull", spellId = 31821, text = "Aura Mastery", tag = "Aegispal" } },
+    } } }
+    return PM.CompilePlan(plan, nil, TESTER, { db = db })
+  end
+  for _, override in ipairs({ { offset = 2 }, { offset = -15 }, { text = "Other" }, { muted = true } }) do
+    local mine = play(override)
+    assertEqual(#mine, 1)
+    assertEqual(mine[1].id, "cd:c1")
+  end
+  assertEqual(#play({ hidden = true }), 0)
+end)
+
+local function added(id, t, fields)
+  local entry = { id = id, kind = "reminder", source = "added", at = 1, baseRev = 0, t = t, pt = t, ph = 1, timer = "pull", text = id }
+  for k, v in pairs(fields or {}) do entry[k] = v end
+  return entry
+end
+
+local function untaggedPaste()
+  Reminders.PlanMerge.StorePaste({ encounterId = 0, difficultyId = 16, reminders = { { t = 5, pt = 5, text = "Untagged" } } }, 1, 0)
+end
+
+test("Reminders: hidden and muted on your own entries are honoured", function()
+  local db = { personalReminders = { ["9999-16"] = { custom = { added("a", 5, { muted = true }), added("b", 6, { hidden = true }) } } } }
+  local mine = Reminders.PlanMerge.CompilePlan(nil, nil, TESTER, { db = db, bossKey = "9999-16" })
+  assertEqual(#mine, 1)
+  assertEqual(mine[1].id, "a")
+  assertEqual(mine[1].muted, true)
+end)
+
+test("Reminders: your own lines add to the untagged paste on a planless boss; a boss paste replaces it", function()
+  local PM = Reminders.PlanMerge
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  _G.RoomForty_Data = nil
+  untaggedPaste()
+  _G.RoomFortyDB.personalReminders["9999-16"] = { custom = { added("own", 20) } }
+  _G.RoomFortyDB.personalReminders["0-16"].overrides = { ["paste:1:1"] = { muted = true } }
+  local rt = Reminders.Engine.GetRuntime()
+  local function play(enc)
+    Reminders.Engine.LoadBoss(enc, 16, TESTER, true)
+    local out = {}
+    for i = 1, #rt.reminders do out[i] = rt.reminders[i].text .. "@" .. (rt.reminders[i].bucketKey or "plan") end
+    return table.concat(out, ",")
+  end
+  assertEqual(play(9999), "Untagged@0-16,own@9999-16")
+  assertEqual(rt.reminders[1].muted, true, "its own bucket's override applies")
+  assertEqual(rt.planSource, "paste")
+  assertEqual(rt.pasteInfo.count, 1)
+  assertEqual(play(8888), "Untagged@0-16")
+  PM.StorePaste({ encounterId = 9999, difficultyId = 16, reminders = { { t = 30, pt = 30, text = "Tagged" } } }, 2, 0)
+  assertEqual(play(9999), "own@9999-16,Tagged@9999-16")
+  _G.RoomForty_Data = { plans = { guildPlan(5000) } }
+  assertEqual(play(3420), "Aura Mastery@plan", "a boss with a plan ignores the untagged paste")
+  assertEqual(rt.pasteInfo, nil)
+  _G.RoomForty_Data = nil
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  Reminders.Engine.LoadDefaultPreview()
+end)
+
+test("Reminders: /rf boss lists a planless boss holding your own lines, not a cleared one", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  _G.RoomForty_Data = nil
+  untaggedPaste()
+  local all = _G.RoomFortyDB.personalReminders
+  all["7000-16"] = { custom = { added("a", 5) } }
+  all["7001-15"] = { custom = { added("b", 5, { hidden = true }) } }
+  all["7002-16"] = { rev = 9, overrides = {}, custom = {} }
+  all["7003-16"] = { overrides = { ["cd:x"] = { muted = true } } }
+  local keys = {}
+  for i, b in ipairs(Reminders.Engine.ListAvailableBosses()) do
+    keys[i] = b.key
+    assertEqual(b.ownLinesOnly, true)
+  end
+  assertEqual(table.concat(keys, ","), "7000-16,7001-15")
+  Reminders.Engine.LoadDefaultPreview()
+  assertEqual(#Reminders.Engine.GetRuntime().reminders, 2, "its line and the untagged paste")
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  Reminders.Engine.LoadDefaultPreview()
 end)
 
 runMockedWoWTests()

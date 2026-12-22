@@ -138,12 +138,18 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   `{ id, source: "paste", kind: "reminder" | "line" | "assign", at, baseRev, … }`.
   They add to the guild plan and never replace it; a pasted reminder that repeats
   a plan line (same phase, same spell or text within 1.5 s, and for teammates' lines
-  the same target) is dropped. A new paste replaces
+  the same target) is dropped. The comparison uses the plan's own values, so moving,
+  renaming or hiding a plan line never brings the pasted copy back. A new paste replaces
   the last one for that boss. `/rf paste clear` removes them; `/rf push clear`
   removes them and live pushes. 0.1.0's `pastedNotes` are moved over at login.
 - **Note fields** on top of the timed ones: `glowunit:<names>` glows those raid
   frames while the reminder is up, `colors:r g b a` (0–1 or 0–255) colors it, and
   an untimed `assign:<text>;tag:<who>` line shows on the ready check.
+- **Untagged paste** (`0-16`, a note with no `EncounterID` header): on a boss with
+  no guild plan and no paste of its own, its pasted lines play beside your own
+  lines for that boss.
+- **Your own entries** may carry `hidden` / `muted`. `/rf boss` lists every boss
+  that holds lines of your own, plan or not.
 - **Retimes before the pull:** an `offset` on a line the plan has before the pull
   (`t < 0`) is not clamped. The line may move to 0:00 or later and then plays
   like any pull-timed line. A line from 0:00 on still stops at 0 (a phase line at

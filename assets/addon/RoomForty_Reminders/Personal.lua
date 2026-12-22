@@ -92,7 +92,7 @@ end
 function Personal.MyCooldowns(encounterId, difficultyId)
   local PlanMerge = Reminders.PlanMerge
   local plan, _, timeline = PlanMerge.SelectActivePlan(encounterId, difficultyId)
-  local bossKey = PlanMerge.PersonalKeyFor(PlanMerge.BossKey(encounterId, difficultyId), plan)
+  local bossKey = PlanMerge.BossKey(encounterId, difficultyId)
   local compiled = PlanMerge.CompilePlan(plan, timeline, RF.GetPlayerIdentity(), { bossKey = bossKey })
   local out = {}
   for i = 1, #compiled do

@@ -268,6 +268,22 @@ function PlanMerge.ListPastedKeys(dbOverride)
   return out
 end
 
+--- Boss keys whose bucket holds lines of the raider's own, added or pasted. A
+--- hidden line counts, so its boss can still be picked to show it again.
+function PlanMerge.ListLineKeys(dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  local out = {}
+  if type(db) == "table" and type(db.personalReminders) == "table" then
+    for key, bucket in pairs(db.personalReminders) do
+      if type(bucket) == "table" and type(bucket.custom) == "table" and next(bucket.custom) ~= nil then
+        out[#out + 1] = key
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
 --- Remove pasted entries for one boss or (nil / "") all of them, leaving the
 --- raider's own custom reminders and overrides alone. Returns bosses cleared.
 function PlanMerge.ClearPaste(bossKey, dbOverride)
@@ -467,13 +483,20 @@ function PlanMerge.MigratePastedNotes(dbOverride)
   return moved
 end
 
---- Which personal bucket applies to a boss: its own, else (only when there is no
---- guild plan at all) the untagged paste without an `EncounterID` header (C15).
-function PlanMerge.PersonalKeyFor(bossKey, plan, dbOverride)
-  if not plan and not PlanMerge.GetPasteInfo(bossKey, dbOverride) and PlanMerge.GetPasteInfo(UNTAGGED_KEY, dbOverride) then
+--- The untagged paste (no `EncounterID` header, C15) that applies to a boss on top
+--- of its own bucket, or nil. It does when there is no guild plan and no paste for
+--- that boss; only its pasted lines count.
+function PlanMerge.UntaggedKeyFor(bossKey, plan, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  if not plan and bossKey ~= UNTAGGED_KEY and not PlanMerge.GetPasteInfo(bossKey, db) and PlanMerge.GetPasteInfo(UNTAGGED_KEY, db) then
     return UNTAGGED_KEY
   end
-  return bossKey
+  return nil
+end
+
+--- `GetPasteInfo` for the pasted lines a boss shows, its own or the untagged ones.
+function PlanMerge.GetActivePasteInfo(bossKey, plan, dbOverride)
+  return PlanMerge.GetPasteInfo(PlanMerge.UntaggedKeyFor(bossKey, plan, dbOverride) or bossKey, dbOverride)
 end
 
 --- Find the best guild plan for `(encounterId, difficultyId)` across `Data.lua`
@@ -536,7 +559,7 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
     end
   end
 
-  if not bestPlan and PlanMerge.GetPasteInfo(PlanMerge.PersonalKeyFor(bossKey, nil, db), db) then
+  if not bestPlan and PlanMerge.GetActivePasteInfo(bossKey, nil, db) then
     bestSource = "paste"
   end
 
@@ -654,7 +677,9 @@ local function shiftTime(rem, offset)
   rem.absT = roundTime(math.max(0, absT + newPt - pt))
 end
 
+--- Also keeps the line's own time and text (`base`) for the pasted-twin check.
 local function applyPersonalOverride(rem, override)
+  rem.base = { t = rem.t, text = rem.text }
   if type(override) ~= "table" then
     return rem
   end
@@ -749,6 +774,8 @@ local function sameAudience(tagA, tagB)
   return eachTokenIn(a, b) and eachTokenIn(b, a)
 end
 
+-- Compares the values from before any override (`base`): moving, renaming or
+-- hiding a plan line must not bring its pasted copy back.
 local function planAlreadyHas(planLines, entry)
   for i = 1, #planLines do
     local p = planLines[i]
@@ -756,8 +783,8 @@ local function planAlreadyHas(planLines, entry)
     -- are the same clock there, and `resolveTiming` gives "pull" lines phase 1.
     if p.isMine == entry.isMine
       and p.ph == entry.ph
-      and math.abs((p.t or 0) - (entry.t or 0)) <= SAME_REMINDER_SECONDS
-      and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or p.text == entry.text)
+      and math.abs((p.base.t or 0) - (entry.base.t or 0)) <= SAME_REMINDER_SECONDS
+      and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or p.base.text == entry.base.text)
       -- Two teammates can press the same spell together: those are two lines.
       and (entry.isMine or sameAudience(p.audience, entry.audience)) then
       return true
@@ -767,10 +794,12 @@ local function planAlreadyHas(planLines, entry)
 end
 
 --- Compile an active plan plus the raider's personal layer into sorted runtime
---- reminder entries for `identity`. `opts.bossKey` names the personal bucket (needed
---- when `plan` is nil). Returns `reminders` (personal or shared per
---- `opts.includeShared`), `allLines` (for the Static Raid Note), `staticLines`, and
---- `assignments` (this raider's ready-check lines).
+--- reminder entries for `identity`. `opts.bossKey` names the boss (needed when
+--- `plan` is nil); with no plan the untagged paste may apply too (`UntaggedKeyFor`),
+--- and each personal entry carries the `bucketKey` it is stored in.
+--- Returns `reminders` (personal or shared per `opts.includeShared`), `allLines`
+--- (for the Static Raid Note), `staticLines`, and `assignments` (this raider's
+--- ready-check lines).
 function PlanMerge.CompilePlan(plan, timeline, identity, opts)
   opts = opts or {}
   local TagMatcher = Reminders.TagMatcher
@@ -783,6 +812,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
 
   local reminders = {}
   local allLines = {}
+  local planLines = {} -- every plan line, hidden or not
   local staticLines = {}
   local assignments = {}
 
@@ -836,6 +866,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
             colors = Reminders.NoteParser.ParseColors(r.colors),
             glowUnits = Reminders.NoteParser.ParseGlowUnits(r.glowUnits),
           }, overridesMap[r.id])
+          planLines[#planLines + 1] = entry
           if not entry.hidden then
             allLines[#allLines + 1] = entry
             if isMine or includeShared then
@@ -882,6 +913,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               countdown = tonumber(cd.countdown),
               duration = tonumber(cd.dur),
             }, overridesMap["cd:" .. tostring(cdId)])
+            planLines[#planLines + 1] = entry
             if not entry.hidden then
               allLines[#allLines + 1] = entry
               if isMine or includeShared then
@@ -914,6 +946,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               countdown = tonumber(note.countdown),
               duration = tonumber(note.dur),
             }, overridesMap["note:" .. tostring(noteId)])
+            planLines[#planLines + 1] = entry
             if not entry.hidden then
               allLines[#allLines + 1] = entry
               if isMine or includeShared then
@@ -926,15 +959,19 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
     end
   end
 
-  -- Append the raider's personal layer (RoomFortyDB.personalReminders[bossKey].custom):
+  -- Append the raider's personal layer (RoomFortyDB.personalReminders[key].custom):
   -- their own extra reminders plus pasted notes, which may carry NSRT tags.
-  if type(personalBucket) == "table" and type(personalBucket.custom) == "table" then
-    local planLines = {}
-    for i = 1, #allLines do
-      planLines[i] = allLines[i]
+  local function addPersonal(key, pastedOnly)
+    local bucket = type(db) == "table" and type(db.personalReminders) == "table" and db.personalReminders[key] or nil
+    if type(bucket) ~= "table" or type(bucket.custom) ~= "table" then
+      return
     end
-    for i = 1, #personalBucket.custom do
-      local c = personalBucket.custom[i]
+    local overrides = type(bucket.overrides) == "table" and bucket.overrides or {}
+    for i = 1, #bucket.custom do
+      local c = bucket.custom[i]
+      if pastedOnly and (type(c) ~= "table" or c.source ~= "paste") then
+        c = nil
+      end
       if type(c) == "table" and c.kind == "line" then
         if type(c.text) == "string" then
           staticLines[#staticLines + 1] = c.text
@@ -949,6 +986,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
         local entry = applyPersonalOverride({
           id = id,
           kind = "personal",
+          bucketKey = key,
           isMine = TagMatcher.MatchesTagString(c.tag, identity, roster),
           ownerName = (pasted and c.tag) or (identity and identity.name) or "Me",
           audience = c.tag,
@@ -959,6 +997,9 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           pt = pt,
           t = (timer == "phase") and pt or absT,
           absT = absT,
+          -- Hide and mute of an own line live on the entry: override ids are plan lines.
+          muted = c.muted == true or nil,
+          hidden = c.hidden == true or nil,
           spellId = tonumber(c.spellId),
           text = label,
           countdown = tonumber(c.countdown),
@@ -970,7 +1011,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           displayType = c.displayType,
           colors = Reminders.NoteParser.ParseColors(c.colors),
           glowUnits = Reminders.NoteParser.ParseGlowUnits(c.glowUnits),
-        }, overridesMap[id])
+        }, overrides[id])
         if not entry.hidden and not (pasted and planAlreadyHas(planLines, entry)) then
           allLines[#allLines + 1] = entry
           if entry.isMine or includeShared then
@@ -979,6 +1020,11 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
         end
       end
     end
+  end
+  addPersonal(bossKey)
+  local untagged = PlanMerge.UntaggedKeyFor(bossKey, plan, db)
+  if untagged then
+    addPersonal(untagged, true)
   end
 
   local function sortEntries(a, b)
