@@ -14,8 +14,8 @@ const customConsoleLogger = {
 };
 
 /**
- * [RoomFortyRecorder] What the updater is doing, shown under the version
- * text in the sidebar so a manual "Check for updates" gets an answer.
+ * [RoomFortyRecorder] What the updater is doing, shown on the Updates
+ * page so a manual "Check for updates" gets an answer.
  */
 export type UpdateStatus =
   | { state: 'idle' }
@@ -247,7 +247,7 @@ export default class AppUpdater {
       await autoUpdater.checkForUpdates();
     } catch (err) {
       // The 'error' event usually fires too, but make sure we never leave
-      // the sidebar stuck on "Checking…".
+      // the Updates page stuck on "Checking…".
       this.onError(err);
     }
   }

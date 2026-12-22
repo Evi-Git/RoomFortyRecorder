@@ -52,6 +52,20 @@ describe('motion registry (Atmospheric Glass §6)', () => {
     );
   });
 
+  it('glows the update arrow with opacity only, still when reduced', () => {
+    const glow = css.slice(
+      css.indexOf('.ag-update-glow {'),
+      css.indexOf('/* ==== Overlays'),
+    );
+    expect(glow).toMatch(/\.ag-update-glow::after \{[^}]*hsl\(var\(--brand\)/);
+    expect(glow).toMatch(/pointer-events: none/);
+    const frames = glow.slice(glow.indexOf('@keyframes ag-update-glow'));
+    expect(frames).not.toMatch(/box-shadow|transform|scale/);
+    expect(glow).toMatch(
+      /\[data-motion='reduced'\] \.ag-update-glow::after \{\s*opacity: 0\.75/,
+    );
+  });
+
   it('never blurs (motion primitives sit on opaque data surfaces)', () => {
     expect(css).not.toMatch(/backdrop-filter|blur\(/);
   });

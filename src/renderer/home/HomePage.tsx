@@ -20,20 +20,10 @@ import { allows, usePermissions } from '../usePermissions';
 import { call } from '../pulldesk/api';
 import { daysToCover, type CalendarNight } from '../logs/nightCalendar';
 import { todayKey } from '../pulldesk/format';
-import {
-  pullLine,
-  recorderLine,
-  serverLine,
-  watcherLine,
-} from '../sidebarStatus';
-import { sidebarLabels } from '../sidebarLabels';
-import {
-  useLastPull,
-  useServerCheck,
-  useUploadFailureCount,
-} from '../useSidebarStatus';
-import { describeUpload } from '../uploadLines';
-import { signInRow } from '../containers/ApplicationStatusCard/CloudStatus';
+import { useProblemInput, useUploadFailures } from '../useSidebarStatus';
+import { useAppUpdate } from '../updates/store';
+import { useRecorder } from '../recorder/RecorderContext';
+import { openStatusDetails } from '../nav/statusDetails';
 import {
   attentionChips,
   dateLine,
@@ -41,8 +31,6 @@ import {
   isRaidNightToday,
   latestNight,
   RECENT_DAYS,
-  recorderFix,
-  type UpdateState,
   type AttentionChip,
 } from './model';
 import { HOME_CARDS } from './cards';
@@ -60,11 +48,7 @@ type Props = {
   appState: AppState;
   combatLoggingStatus: CombatLoggingStatus;
   videoState: RendererVideo[];
-  /** An app update has been downloaded and is waiting for a restart. */
-  updateAvailable: boolean;
 };
-
-const ipc = window.electron.ipcRenderer;
 
 /** Raid nights and the last weeks of pulls (what the Dashboard reads). */
 const loadWeek = async () => {
@@ -78,33 +62,6 @@ const loadWeek = async () => {
     ok: true as const,
     data: { nights: nights.data.nights, pulls: list.data.pulls } as WeekData,
   };
-};
-
-/** The app updater's state, as the sidebar's version line reads it. */
-const useUpdateState = (): UpdateState => {
-  const [state, setState] = React.useState<UpdateState>('idle');
-  React.useEffect(() => {
-    let live = true;
-    // A push that lands first beats the slower first answer.
-    let pushed = false;
-    ipc
-      .invoke('getUpdateStatus', [])
-      .then((s) => {
-        const next = (s as { state?: UpdateState } | null)?.state;
-        if (live && !pushed && next) setState(next);
-      })
-      .catch(() => {});
-    const unsubscribe = ipc.on('updateStatus', (s) => {
-      pushed = true;
-      const next = (s as { state?: UpdateState } | null)?.state;
-      if (next) setState(next);
-    });
-    return () => {
-      live = false;
-      unsubscribe?.();
-    };
-  }, []);
-  return state;
 };
 
 const DOT: Record<AttentionChip['tone'], string> = {
@@ -154,25 +111,13 @@ const HomePage = ({
   appState,
   combatLoggingStatus,
   videoState,
-  updateAvailable,
 }: Props) => {
   const { active } = React.useContext(TabContext);
   const goTo = useGoTo();
   const permissions = usePermissions();
-  const labels = sidebarLabels(appState.language);
-
-  const updateState = useUpdateState();
-  // The app's own version, as the guild server's /health reports it back
-  // (the one-time updateVersionDisplay message is missed by a later Home).
-  const health = useCardData<{ app?: string }>({
-    active,
-    load: async () => {
-      const r = await call<{ app?: string }>({ action: 'serverHealth' });
-      return r;
-    },
-    everyMs: 10 * 60 * 1000,
-  });
-  const appVersion = health.data?.app || undefined;
+  const app = useAppUpdate();
+  const errorReports = useRecorder()?.errorReports;
+  const uploads = useUploadFailures();
 
   const canAnalysis = allows(permissions, 'analysisView');
   const signInState = appState.cloudStatus.signIn.state;
@@ -187,39 +132,33 @@ const HomePage = ({
     refreshKey: signInState === 'connected' ? 'connected' : '',
   });
 
-  // The status card's own lines (sidebarStatus.ts), so the two agree.
-  const server = useServerCheck(signInState);
-  const lastPull = useLastPull();
-  const failedUploads = useUploadFailureCount();
-  const row = signInRow(appState.cloudStatus, appState.language);
-  const chips = attentionChips({
-    recorder: recorderLine(recorderStatus, recorderError, labels),
-    recorderAction: recorderFix(recorderStatus, recorderError),
-    server: serverLine({
-      variant: row.variant,
-      rowLabel: row.rowLabel,
-      userName: config.cloudDiscordName,
-      server,
-      labels,
-    }),
-    serverConnected: row.variant === 'connected',
-    signingIn: signInState === 'connecting',
-    serverCheck: server,
-    watcher: watcherLine(combatLoggingStatus, labels),
-    pull: pullLine(
-      lastPull,
-      lastPull ? describeUpload(lastPull).text : '',
-      labels,
-    ),
-    failedUploads,
-    updateState,
-    updateReady: updateAvailable,
-    appVersion,
+  // The same list of problems as the sidebar strip (home/model.ts).
+  const problemInput = useProblemInput({
+    recorderStatus,
+    error: recorderError,
+    appState,
+    savedName: config.cloudDiscordName,
+    combatLoggingStatus,
+    errorReports: errorReports ?? [],
+    failedUploads: uploads.failures.length,
   });
-  const onChip = (chip: AttentionChip) => {
-    if (chip.action?.kind === 'settings')
-      goTo({ page: Pages.Settings, target: { tab: chip.action.tab } });
-    else if (chip.action?.kind === 'update') ipc.sendMessage('doAppUpdate', []);
+  const chips = attentionChips({
+    ...problemInput,
+    updateState: app.status.state,
+    updateReady: app.ready,
+    appVersion: app.version,
+  });
+  const onChip = ({ action }: AttentionChip) => {
+    if (action?.kind === 'settings') {
+      goTo({
+        page: Pages.Settings,
+        target: { tab: action.tab, section: action.section },
+      });
+    } else if (action?.kind === 'updates') {
+      goTo({ page: Pages.Updates });
+    } else if (action?.kind === 'details') {
+      openStatusDetails();
+    }
   };
 
   const nights = canAnalysis ? (week.data?.nights ?? []) : [];

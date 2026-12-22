@@ -3,7 +3,7 @@ import Spinner from 'renderer/components/Spinner/Spinner';
 import type { Tone } from 'renderer/sidebarStatus';
 
 /**
- * [RoomFortyRecorder] The 8 px dot on the sidebar's status card: crimson
+ * [RoomFortyRecorder] The 8 px dot on the sidebar's status strip: crimson
  * recording (breathing halo, motion.css), green ready, brass busy, red
  * broken, yellow needs a look, grey nothing to say. A busy state (`pulse`)
  * other than recording shows the 14px spinner instead: nothing blinks.

@@ -26,7 +26,7 @@ lands right before raid.
 
 ## Releasing the WoW addon on its own
 
-The Room Forty addon (`assets/addon/`) can ship without a Toolkit build. Toolkits 1.9.194+ check GitHub at startup and every 30 minutes (Settings > Game > Addon updates > **Check now** does it at once), download the newest `addon-v<version>` release, check every file against its checksums, install it, and tell the raider to `/reload` (or to restart WoW when files were added or removed, or a `.toc` changed).
+The Room Forty addon (`assets/addon/`) can ship without a Toolkit build. Toolkits 1.9.194+ check GitHub at startup and every 30 minutes (**Check now** in the Addon card of the **Updates** page does it at once), download the newest `addon-v<version>` release, check every file against its checksums, install it, and tell the raider to `/reload` (or to restart WoW when files were added or removed, or a `.toc` changed).
 
 1. **Addon release PR:** bump `## Version` in `RoomForty/RoomForty.toc` and `RoomForty_Reminders/RoomForty_Reminders.toc` and `RF.VERSION` in `RoomForty/Init.lua`, run `node tools/addon/build-manifest.mjs`, and add a section to `docs/ADDON_CHANGELOG.md`. If the addon needs something only a newer Toolkit writes (for example a new `Data.lua` field), raise `## X-RoomForty-MinToolkit` in `RoomForty.toc`: older Toolkits then skip the release and say the Toolkit needs updating.
 2. **Merge it, then run Actions > Addon Release** on `main` (about 2 minutes). Its pre-flight refuses to run unless the version is new and higher than the last addon release, all three version spots agree, the changelog has notes for it, and every addon check passes.

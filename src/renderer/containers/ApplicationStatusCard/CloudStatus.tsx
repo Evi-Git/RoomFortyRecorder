@@ -1,138 +1,75 @@
+/**
+ * [RoomFortyRecorder] The sign-in part of the status strip's details: what is
+ * wrong with the guild server sign-in and the way out (sign in, cancel while
+ * waiting for Discord, try now with the retry countdown).
+ *
+ * The sign-in in progress and its error are held by `useDiscordSignIn`, which
+ * the strip calls, so closing the details doesn't lose them.
+ */
+import { Dispatch, SetStateAction, useEffect, useState } from 'react';
 import { Phrase } from 'localisation/phrases';
 import { getLocalePhrase } from 'localisation/translations';
-import { AlertTriangle } from 'lucide-react';
-import { ConfigurationSchema } from 'config/configSchema';
-import { AppState, CloudStatus as CloudInfo } from 'main/types';
-import { Dispatch, SetStateAction, useEffect, useState } from 'react';
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from 'renderer/components/HoverCard/HoverCard';
+import type { ConfigurationSchema } from 'config/configSchema';
+import type { AppState } from 'main/types';
 import { Button } from 'renderer/components/Button/Button';
-import Separator from 'renderer/components/Separator/Separator';
 import { cn } from 'renderer/components/utils';
-import type { UploadFailure } from 'main/uploadFailures';
-import UploadFailureList from './UploadFailureList';
-import { TONE_TEXT } from './Dot';
-import { sidebarLabels } from 'renderer/sidebarLabels';
-import { usePermissions } from 'renderer/usePermissions';
-import { serverLine } from 'renderer/sidebarStatus';
-import type { ServerCheck } from 'renderer/serverVersion';
-import { usePreviewOverlay } from 'renderer/usePreviewOverlay';
+import type { SignIn } from 'renderer/sidebarStatus';
 
-/**
- * [RoomFortyRecorder] How the sign-in reads on the sidebar's second line:
- * a variant (for the colour) and the short label for the states that aren't
- * "connected". Shared with the folded sidebar's tooltip.
- */
-export const signInRow = (
-  cloudStatus: CloudInfo,
+export type DiscordSignIn = {
+  signingIn: boolean;
+  error: string;
+  start: () => void;
+  cancel: () => void;
+};
+
+export const useDiscordSignIn = (
+  setConfig: Dispatch<SetStateAction<ConfigurationSchema>>,
   language: AppState['language'],
-): { variant: 'connected' | 'disconnected' | 'error'; rowLabel: string } => {
-  const phrase = (p: Phrase) => getLocalePhrase(language, p);
-  const { signIn } = cloudStatus;
-  switch (signIn.state) {
-    case 'off':
-      return {
-        variant: 'disconnected',
-        rowLabel: phrase(Phrase.StatusTitleDisconnected),
-      };
-    case 'signedOut':
-      return {
-        variant: 'disconnected',
-        rowLabel: phrase(Phrase.StatusTitleSignedOut),
-      };
-    case 'connecting':
-      return {
-        variant: 'disconnected',
-        rowLabel: phrase(Phrase.StatusRowConnecting),
-      };
-    case 'offline':
-      return { variant: 'error', rowLabel: phrase(Phrase.StatusRowOffline) };
-    case 'expired':
-      return { variant: 'error', rowLabel: phrase(Phrase.StatusRowExpired) };
-    case 'refused':
-      return { variant: 'error', rowLabel: phrase(Phrase.StatusRowRefused) };
-    default:
-      if (cloudStatus.migrated) {
-        return {
-          variant: 'error',
-          rowLabel: phrase(Phrase.StatusTitleMigrated),
-        };
+  connected: boolean,
+): DiscordSignIn => {
+  const [signingIn, setSigningIn] = useState(false);
+  const [error, setError] = useState('');
+  // Signed in by another route: an old failure no longer says anything.
+  if (connected && error) setError('');
+
+  const start = async () => {
+    const ipc = window.electron.ipcRenderer;
+    setError('');
+    setSigningIn(true);
+    try {
+      const result = await ipc.signInWithDiscord();
+      if (result.ok) {
+        // Same as the Cloud settings tab, so a later settings change doesn't
+        // write back a stale name.
+        setConfig((prev) => ({
+          ...prev,
+          cloudStorage: true,
+          cloudDiscordName: result.userName,
+        }));
+      } else if (result.reason !== 'cancelled') {
+        setError(result.message);
       }
-      return {
-        variant: 'connected',
-        rowLabel: phrase(Phrase.StatusTitleConnected),
-      };
-  }
+    } catch (failure) {
+      console.error('[CloudStatus] Discord sign-in failed', failure);
+      setError(getLocalePhrase(language, Phrase.StatusSignInFailed));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  return {
+    signingIn,
+    error,
+    start,
+    cancel: () => window.electron.ipcRenderer.cancelDiscordSignIn(),
+  };
 };
 
-type StatusProps = {
-  appState: AppState;
-  setPreviewEnabled: Dispatch<SetStateAction<boolean>>;
-  // [RoomFortyRecorder] Shown as "signed in as <name>" when connected.
-  userName?: string;
-  // Keeps the renderer's copy of the settings in step after a sign-in here.
-  setConfig?: Dispatch<SetStateAction<ConfigurationSchema>>;
-  // The guild server's version check (from its /health).
-  server?: ServerCheck;
-};
-
-const ipc = window.electron.ipcRenderer;
-
-const CloudStatus = ({
-  appState,
-  setPreviewEnabled,
-  userName,
-  setConfig,
-  server = { state: 'unknown' },
-}: StatusProps) => {
-  const { cloudStatus, language } = appState;
-  const perms = usePermissions();
-  const setOverlayOpen = usePreviewOverlay(setPreviewEnabled);
-
-  // [RoomFortyRecorder] Uploads that gave up. The main process owns the list
-  // and sends all of it on every change.
-  const [failures, setFailures] = useState<UploadFailure[]>([]);
-
-  useEffect(() => {
-    let live = true;
-    // A push that lands first beats the slower first answer.
-    let pushed = false;
-    const apply = (list: unknown) => {
-      if (live && Array.isArray(list)) setFailures(list as UploadFailure[]);
-    };
-    ipc
-      .invoke('uploadFailureAction', [{ action: 'list' }])
-      .then((list) => {
-        if (!pushed) apply(list);
-      })
-      .catch(() => {});
-    const unsubscribe = ipc.on('uploadFailures', (list) => {
-      pushed = true;
-      apply(list);
-    });
-    return () => {
-      live = false;
-      unsubscribe?.();
-    };
-  }, []);
-
-  const failureAction = (action: string, id?: string) =>
-    ipc
-      .invoke('uploadFailureAction', [{ action, id }])
-      .then((list) => Array.isArray(list) && setFailures(list))
-      .catch(() => {});
-
-  // [RoomFortyRecorder] Sign-in countdown: the main process sends when it will
-  // retry (nextRetryAt); we tick once a second to show the seconds left.
-  const { signIn } = cloudStatus;
-  const retryAt = signIn.state === 'offline' ? signIn.nextRetryAt : 0;
+/** Seconds left until `at`, ticking once a second (0 when there is none). */
+const useSecondsUntil = (at: number) => {
   const [now, setNow] = useState(() => Date.now());
-
   useEffect(() => {
-    if (!retryAt) return undefined;
+    if (!at) return undefined;
     const tick = () => setNow(Date.now());
     const first = setTimeout(tick, 0);
     const timer = setInterval(tick, 1000);
@@ -140,228 +77,99 @@ const CloudStatus = ({
       clearTimeout(first);
       clearInterval(timer);
     };
-  }, [retryAt]);
+  }, [at]);
+  return at ? Math.max(0, Math.ceil((at - now) / 1000)) : 0;
+};
 
-  const [signingIn, setSigningIn] = useState(false);
-  const [signInError, setSignInError] = useState('');
-
-  const startSignIn = async () => {
-    setSignInError('');
-    setSigningIn(true);
-    try {
-      const result = await ipc.signInWithDiscord();
-      if (result.ok) {
-        // Same as the Cloud settings tab, so a later settings change doesn't
-        // write back a stale name.
-        setConfig?.((prev) => ({
-          ...prev,
-          cloudStorage: true,
-          cloudDiscordName: result.userName,
-        }));
-      } else if (result.reason !== 'cancelled') {
-        setSignInError(result.message);
-      }
-    } catch (error) {
-      console.error('[CloudStatus] Discord sign-in failed', error);
-      setSignInError(getLocalePhrase(language, Phrase.StatusSignInFailed));
-    } finally {
-      setSigningIn(false);
-    }
-  };
-
+const CloudStatus = ({
+  signIn,
+  retrying,
+  language,
+  discord,
+}: {
+  /** The settled state shown (never `connecting`). */
+  signIn: SignIn;
+  /** A retry is being made right now. */
+  retrying: boolean;
+  language: AppState['language'];
+  discord: DiscordSignIn;
+}) => {
   const phrase = (p: Phrase) => getLocalePhrase(language, p);
+  const seconds = useSecondsUntil(
+    signIn.state === 'offline' && !retrying ? signIn.nextRetryAt : 0,
+  );
 
-  const row = signInRow(cloudStatus, language);
-  const { rowLabel } = row;
-  let status: string;
-  let strong = false;
-  let offlineIn = '';
-  let text = '';
-  let action: { label: string; run: () => void } | null = null;
-
-  if (signIn.state === 'off') {
-    status = phrase(Phrase.StatusTitleDisconnected);
-    text = phrase(Phrase.StatusDescrDisconnected);
-  } else if (signIn.state === 'signedOut') {
-    status = phrase(Phrase.StatusTitleSignedOut);
-    text = phrase(Phrase.StatusDescrSignedOut);
-    action = { label: phrase(Phrase.StatusButtonSignIn), run: startSignIn };
-  } else if (signIn.state === 'connecting') {
-    status = phrase(Phrase.StatusTitleConnecting);
-    text = phrase(Phrase.StatusDescrConnecting);
-  } else if (signIn.state === 'offline') {
-    const seconds = Math.max(0, Math.ceil((signIn.nextRetryAt - now) / 1000));
-    status = phrase(Phrase.StatusTitleOffline);
-    text = phrase(Phrase.StatusDescrOffline);
-    offlineIn = `${seconds} s`;
+  let title = phrase(Phrase.StatusTitleSignedOut);
+  let text = phrase(Phrase.StatusDescrSignedOut);
+  let action = {
+    label: phrase(Phrase.StatusButtonSignIn),
+    run: discord.start,
+  };
+  if (signIn.state === 'offline') {
+    title = phrase(Phrase.StatusTitleOffline);
+    text = retrying
+      ? phrase(Phrase.StatusTitleConnecting)
+      : phrase(Phrase.StatusDescrOffline).replace('{seconds}', `${seconds} s`);
     action = {
       label: phrase(Phrase.StatusButtonTryNow),
-      run: () => ipc.reconfigureCloud(),
+      run: () => window.electron.ipcRenderer.reconfigureCloud(),
     };
-  } else if (signIn.state === 'expired') {
-    status = phrase(Phrase.StatusTitleExpired);
+  } else if (signIn.state === 'expired' || signIn.state === 'refused') {
+    const expired = signIn.state === 'expired';
+    title = phrase(
+      expired ? Phrase.StatusTitleExpired : Phrase.StatusTitleRefused,
+    );
     // The heading already says it expired; add only the server's reason.
-    text = signIn.reason || phrase(Phrase.StatusDescrExpired);
-    strong = true;
+    text =
+      signIn.reason || (expired ? phrase(Phrase.StatusDescrExpired) : title);
     action = {
       label: phrase(Phrase.StatusButtonSignInAgain),
-      run: startSignIn,
+      run: discord.start,
     };
-  } else if (signIn.state === 'refused') {
-    status = phrase(Phrase.StatusTitleRefused);
-    text = signIn.reason;
-    strong = true;
-    action = {
-      label: phrase(Phrase.StatusButtonSignInAgain),
-      run: startSignIn,
-    };
-  } else if (cloudStatus.migrated) {
-    status = phrase(Phrase.StatusTitleMigrated);
-    text = phrase(Phrase.StatusDescrMigrated);
-  } else {
-    status = phrase(Phrase.StatusTitleConnected);
-    text = phrase(Phrase.StatusDescrConnected);
   }
 
-  const line = serverLine({
-    variant: row.variant,
-    rowLabel,
-    userName,
-    server,
-    labels: sidebarLabels(language),
-  });
+  // Only a Discord sign-in can be waited for and cancelled.
+  const waiting = discord.signingIn && signIn.state !== 'offline';
 
-  const actionLabel =
-    action && signingIn
-      ? phrase(Phrase.StatusButtonWaitingForDiscord)
-      : action?.label;
-
-  const description = (
+  return (
     <div className="flex flex-col gap-y-2">
-      <h2 className="text-sm font-semibold">{status}</h2>
-      <Separator className="my-1" />
+      <h2 className="text-sm font-semibold">{title}</h2>
       <p
         className={cn(
           'text-xs',
-          strong ? 'text-popover-foreground' : 'text-foreground',
+          signIn.state === 'expired' || signIn.state === 'refused'
+            ? 'text-popover-foreground'
+            : 'text-foreground',
         )}
       >
-        {offlineIn ? (
-          <>
-            {text.split('{seconds}')[0]}
-            <span className="whitespace-nowrap">{offlineIn}</span>
-            {text.split('{seconds}')[1]}
-          </>
-        ) : (
-          text
-        )}
+        {text}
       </p>
-      {signInError && <p className="text-xs text-error-text">{signInError}</p>}
-      {action && (
-        <div className="flex gap-x-2">
+      {discord.error && (
+        <p className="text-xs text-error-text">{discord.error}</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          className="w-fit h-7 px-3"
+          disabled={waiting || (signIn.state === 'offline' && retrying)}
+          onClick={action.run}
+        >
+          {waiting
+            ? phrase(Phrase.StatusButtonWaitingForDiscord)
+            : action.label}
+        </Button>
+        {waiting && (
           <Button
             size="sm"
+            variant="outline"
             className="w-fit h-7 px-3"
-            disabled={signingIn}
-            onClick={action.run}
+            onClick={discord.cancel}
           >
-            {actionLabel}
+            {phrase(Phrase.Cancel)}
           </Button>
-          {signingIn && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-fit h-7 px-3"
-              onClick={() => ipc.cancelDiscordSignIn()}
-            >
-              {phrase(Phrase.Cancel)}
-            </Button>
-          )}
-        </div>
-      )}
-      {server.state === 'behind' && (
-        <p className="text-xs text-yellow-400" data-state="behind">
-          {`The guild server is on ${server.server}; ${server.needed} changed it. ${
-            perms?.owner && !perms.viewAs
-              ? 'Run update-server.cmd on the server PC.'
-              : 'Some newer features may not work until the guild owner updates it.'
-          }`}
-        </p>
-      )}
-      <UploadFailureList
-        failures={failures}
-        onRetry={(id) => failureAction('retry', id)}
-        onDismiss={(id) => failureAction('dismiss', id)}
-        onDismissAll={() => failureAction('dismissAll')}
-      />
-    </div>
-  );
-
-  // In the states where it's the user's move the whole row is a real button.
-  const RowTag = action ? 'button' : 'div';
-
-  const renderFailedIcon = () => {
-    if (failures.length < 1) return <></>;
-    return (
-      <div
-        className="inline-flex items-center gap-x-[2px] text-xs text-error-text"
-        data-state="failed"
-        aria-label={`${failures.length} upload${failures.length === 1 ? '' : 's'} failed`}
-      >
-        <AlertTriangle size={14} />
-        {failures.length}
+        )}
       </div>
-    );
-  };
-
-  return (
-    <HoverCard openDelay={300} onOpenChange={setOverlayOpen}>
-      <HoverCardTrigger>
-        {/* [RoomFortyRecorder] Line 2 of the status card: guild server + sign-in. */}
-        <RowTag
-          {...(action
-            ? {
-                type: 'button' as const,
-                'aria-label': `${getLocalePhrase(language, Phrase.Cloud)}: ${status}. ${action.label}`,
-                onClick: action.run,
-                disabled: signingIn,
-              }
-            : {})}
-          data-status="server"
-          data-state={line.tone}
-          className={cn(
-            'w-full flex items-center gap-x-2 pl-4 text-xs leading-4 font-sans hover:cursor-pointer min-w-0 text-left',
-            action &&
-              'rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand',
-          )}
-        >
-          <span
-            className={cn(
-              'min-w-0 flex flex-wrap gap-x-1',
-              TONE_TEXT[line.tone],
-            )}
-          >
-            <span className="whitespace-nowrap">
-              {line.trail ? `${line.lead} ·` : line.lead}
-            </span>
-            {line.trail && (
-              <span className="min-w-0 max-w-full truncate">{line.trail}</span>
-            )}
-          </span>
-          <div className="ml-auto flex items-center gap-x-2 shrink-0">
-            {renderFailedIcon()}
-          </div>
-        </RowTag>
-        <HoverCardContent
-          className="w-[300px] mx-4"
-          side="right"
-          align="end"
-          sideOffset={20}
-        >
-          {description}
-        </HoverCardContent>
-      </HoverCardTrigger>
-    </HoverCard>
+    </div>
   );
 };
 

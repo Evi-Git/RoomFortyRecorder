@@ -2,6 +2,7 @@ import { RecStatus } from '../../main/types';
 import { VideoCategory } from '../../types/VideoCategory';
 import {
   attentionChips,
+  problemList,
   bossRows,
   dateLine,
   homeTitle,
@@ -160,7 +161,11 @@ describe('attention chips', () => {
   const ok: AttentionInput = {
     recorder: { tone: 'good', pulse: false, text: 'Ready to record' },
     server: { tone: 'quiet', lead: 'Guild server 1.9.178', trail: 'connected' },
-    serverConnected: true,
+    signIn: { state: 'connected' },
+    savedName: 'Puzzlebox',
+    signInLabel: 'Connected',
+    addon: null,
+    crashReports: [],
     serverCheck: { state: 'current', server: '1.9.178' },
     watcher: null,
     pull: null,
@@ -209,7 +214,9 @@ describe('attention chips', () => {
       kind: 'settings',
       tab: 'application',
     });
-    expect(recorderFix(RecStatus.FatalError, 'OBS crashed')).toBeUndefined();
+    expect(recorderFix(RecStatus.FatalError, 'OBS crashed')).toEqual({
+      kind: 'details',
+    });
   });
   it('does not flag waiting for WoW', () => {
     expect(
@@ -219,7 +226,7 @@ describe('attention chips', () => {
       }),
     ).toContain('allset');
   });
-  it('flags a server that needs an update, in the card wording, with no link', () => {
+  it('flags a server that needs an update and links to Updates', () => {
     const chips = attentionChips({
       ...ok,
       server: {
@@ -230,28 +237,33 @@ describe('attention chips', () => {
       serverCheck: { state: 'behind', server: '1.9.150', needed: '1.9.178' },
     });
     expect(chips[0]).toMatchObject({
-      id: 'server',
+      id: 'serverbehind',
       text: 'Guild server 1.9.150 needs an update',
+      action: { kind: 'updates' },
     });
-    expect(chips[0].action).toBeUndefined();
     expect(chips.map((c) => c.id)).not.toContain('serverok');
   });
   it('flags a signed-out or broken server sign-in', () => {
     const chips = attentionChips({
       ...ok,
-      serverConnected: false,
+      signIn: { state: 'offline', attempt: 1, nextRetryAt: 0 },
       server: { tone: 'bad', lead: 'Guild server: Offline', trail: '' },
     });
-    expect(chips[0]).toMatchObject({ id: 'server', tone: 'bad' });
+    expect(chips[0]).toMatchObject({
+      id: 'signin',
+      tone: 'bad',
+      text: 'Guild server: Offline',
+      action: { kind: 'settings', tab: 'pro' },
+    });
   });
-  it('offers the update restart and drops "up to date"', () => {
+  it('sends a ready app update to Updates and drops "up to date"', () => {
     const chips = attentionChips({ ...ok, updateReady: true });
     expect(chips.find((c) => c.id === 'update')?.action).toEqual({
-      kind: 'update',
+      kind: 'updates',
     });
     expect(chips.map((c) => c.id)).not.toContain('app');
   });
-  it('counts failed uploads and the watcher; problems sort red first', () => {
+  it('counts failed uploads beside the watcher, in the ranked order', () => {
     const chips = attentionChips({
       ...ok,
       watcher: {
@@ -262,23 +274,27 @@ describe('attention chips', () => {
       failedUploads: 2,
     });
     expect(chips.slice(0, 2).map((c) => [c.id, c.tone])).toEqual([
-      ['uploads', 'bad'],
       ['watcher', 'warn'],
+      ['uploads', 'bad'],
     ]);
-    expect(chips[0].text).toBe('2 uploads failed');
+    expect(chips[0].action).toEqual({ kind: 'settings', tab: 'game' });
+    expect(chips[1]).toMatchObject({
+      text: '2 uploads failed',
+      action: { kind: 'details' },
+    });
     expect(attentionChips({ ...ok, failedUploads: 1 })[0].text).toBe(
       '1 upload failed',
     );
   });
-  it('shows an unsent last pull, but not twice with failed uploads', () => {
+  it('counts an unsent last pull beside failed uploads', () => {
     const pullLine = {
       tone: 'warn' as const,
       text: 'Last pull: queued',
       title: '',
     };
     expect(ids({ ...ok, pull: pullLine })).toContain('pull');
-    expect(ids({ ...ok, pull: pullLine, failedUploads: 1 })).not.toContain(
-      'pull',
+    expect(ids({ ...ok, pull: pullLine, failedUploads: 1 })).toEqual(
+      expect.arrayContaining(['uploads', 'pull']),
     );
     expect(ids({ ...ok, pull: { ...pullLine, tone: 'quiet' } })).toContain(
       'allset',
@@ -294,19 +310,107 @@ describe('attention chips', () => {
       expect(t.some((x) => /up to date|Downloading/.test(x))).toBe(false);
     });
   });
-  it('shows no server chip while the sign-in is connecting', () => {
-    const chips = attentionChips({
-      ...ok,
-      serverConnected: false,
-      signingIn: true,
-      server: { tone: 'quiet', lead: 'Guild server: Connecting…', trail: '' },
-    });
-    expect(chips.map((c) => c.id)).not.toContain('server');
+  it('claims nothing before the first sign-in answer', () => {
+    const chips = attentionChips({ ...ok, signIn: null });
+    expect(chips.map((c) => c.id)).toEqual(['app']);
   });
   it('leaves the version out when it is not known', () => {
     expect(
       attentionChips({ ...ok, appVersion: undefined }).map((c) => c.text),
     ).toContain('App up to date');
+  });
+});
+
+describe('problem list', () => {
+  const none: AttentionInput = {
+    recorder: { tone: 'quiet', pulse: false, text: 'Waiting for WoW' },
+    watcher: null,
+    signIn: { state: 'connected' },
+    savedName: 'Puzzlebox',
+    server: { tone: 'quiet', lead: 'Guild server', trail: '' },
+    signInLabel: 'Connected',
+    failedUploads: 0,
+    pull: null,
+    addon: null,
+    crashReports: [],
+    serverCheck: { state: 'behind', server: '1.0.0', needed: '1.0.1' },
+    updateState: 'ready',
+    updateReady: true,
+  };
+  const ids = (patch: Partial<AttentionInput>) =>
+    problemList({ ...none, ...patch }).map((p) => p.id);
+
+  it('leaves out an older server and a waiting app update', () => {
+    expect(ids({})).toEqual([]);
+  });
+
+  it('ranks everything in the spec order, whatever its colour', () => {
+    expect(
+      ids({
+        crashReports: [{ date: new Date(0), reason: 'OBS stopped' }],
+        addon: {
+          tone: 'warn',
+          text: 'Repair addon',
+          title: '',
+          fix: 'updates',
+        },
+        pull: { tone: 'warn', text: 'Last pull: queued', title: '' },
+        failedUploads: 1,
+        signIn: { state: 'signedOut' },
+        watcher: { tone: 'warn', text: 'No folder', title: '' },
+        recorder: { tone: 'bad', pulse: false, text: 'Not ready' },
+      }),
+    ).toEqual([
+      'recorder',
+      'watcher',
+      'signin',
+      'uploads',
+      'pull',
+      'addon',
+      'crash',
+    ]);
+  });
+
+  it('reads off with no saved name as not signed in', () => {
+    const off = { signIn: { state: 'off' as const } };
+    expect(ids({ ...off, savedName: '' })).toEqual(['signin']);
+    expect(ids({ ...off, savedName: '  ' })).toEqual(['signin']);
+    // Switched off on purpose: the name is still saved.
+    expect(ids({ ...off, savedName: 'Puzzlebox' })).toEqual([]);
+  });
+
+  it('flags expired and refused sign-ins, and nothing before an answer', () => {
+    expect(ids({ signIn: { state: 'expired', reason: '' } })).toEqual([
+      'signin',
+    ]);
+    expect(ids({ signIn: { state: 'refused', reason: 'no' } })).toEqual([
+      'signin',
+    ]);
+    expect(ids({ signIn: null })).toEqual([]);
+  });
+
+  it('sends each problem to where it is fixed', () => {
+    const [addon] = problemList({
+      ...none,
+      addon: { tone: 'warn', text: 'x', title: '', fix: 'wowFolder' },
+    });
+    expect(addon.action).toEqual({
+      kind: 'settings',
+      tab: 'game',
+      section: 'addon',
+    });
+    const crash = problemList({
+      ...none,
+      crashReports: [
+        { date: new Date(0), reason: 'a' },
+        { date: new Date(1), reason: 'b' },
+      ],
+    })[0];
+    expect(crash).toMatchObject({
+      text: '2 crash reports',
+      title: 'b',
+      action: { kind: 'details' },
+    });
   });
 });
 
