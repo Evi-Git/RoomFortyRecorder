@@ -26,6 +26,8 @@ describe('personalSync', () => {
     expect(sv.owner).toBe(json.owner);
     expect(sv.buckets['3009-16']).toEqual(wire['3009-16']);
     expect(sv.buckets['3010-15']).toEqual(wire['3010-15']);
+    // A line with every field the addon's timeline editor saves.
+    expect(sv.buckets['3011-16']).toEqual(wire['3011-16']);
   });
 
   test('tombstone bucket is kept with empty overrides and custom', () => {
@@ -79,12 +81,14 @@ describe('personalSync', () => {
     const server = {
       '3009-16': wire['3009-16'],
       '3010-15': { ...wire['3010-15'], rev: wire['3010-15'].rev + 1 },
+      '3011-16': wire['3011-16'],
     };
     expect(Object.keys(bucketsToUpload(sv.buckets, server))).toEqual(['0-16']);
     expect(Object.keys(bucketsToUpload(sv.buckets, {})).sort()).toEqual([
       '0-16',
       '3009-16',
       '3010-15',
+      '3011-16',
     ]);
   });
 
@@ -101,6 +105,7 @@ describe('personalSync', () => {
       '0-16',
       '3009-16',
       '3010-15',
+      '3011-16',
       '8-8',
     ]);
   });

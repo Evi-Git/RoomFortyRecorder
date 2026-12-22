@@ -100,7 +100,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "c86ae4116a38b08cf6846d6206f9990d")
+  assertEqual(summary.bundleHash, "264c48022e703a80d32ad0594f255e98")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -5321,6 +5321,35 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       end
     end)
 
+    editorTest("6.1b editor: every field saved is the shared contract fixture's line", function()
+      _G.GetSpecialization = function() return 1 end
+      _G.GetSpecializationInfo = function() return 65, "Holy", nil, nil, "HEALER" end
+      local realDB = _G.RoomFortyDB
+      dofile("tools/addon/personal-contract.sv.lua")
+      local want = _G.RoomFortyDB.personalReminders["3011-16"].custom[1]
+      _G.RoomFortyDB = realDB
+      open()
+      addAt(90)
+      typeIn("text", want.text)
+      typeIn("spell", tostring(want.spellId))
+      typeIn("duration", tostring(want.duration))
+      ed().drops.display:SetValue(want.displayType)
+      press(ed().swatches.statusRed)
+      press(ed().toggles.spec)
+      press(ed().toggles.voice)
+      typeIn("tts", want.ttsText)
+      typeIn("early", tostring(want.ttsTimer))
+      ed().drops.sound:SetValue(want.soundName)
+      ed().drops.countdown:SetValue(tostring(want.countdown))
+      typeIn("glow", table.concat(want.glowUnits, " "))
+      press(ed().saveBtn)
+      local got = customs()[1]
+      for _, field in ipairs({ "id", "at", "baseRev" }) do -- the clock's and the plan's
+        got[field], want[field] = nil, nil
+      end
+      assertSame(got, want)
+    end)
+
     editorTest("6.1b editor: colour and glow names are stored the way the engine plays them", function()
       open()
       addAt(90)
@@ -5855,6 +5884,7 @@ local function personalFixture()
   local data = { personal = { rev = 1766260000003, owner = "f00dfacecafe", buckets = {
     ["3009-16"] = { rev = 1766260000001, overrides = { ["cd:c7k2m9"] = { muted = true, offset = -2 } }, custom = {} },
     ["3010-15"] = { rev = 1766260000003, overrides = {}, custom = {} },
+    ["3011-16"] = db.personalReminders["3011-16"],
   } } }
   return db, data
 end
@@ -5958,7 +5988,7 @@ test("personal: reconcile ignores junk keys/buckets and deep-copies what it take
   data.personal.buckets["6-16"] = { overrides = {}, custom = {} } -- no rev
   data.personal.buckets["7-16"] = { rev = "9", overrides = {}, custom = {} }
   data.personal.buckets["8-16"] = { rev = 9, overrides = "junk", custom = { "junk", { text = "ok" } } }
-  assertEqual(PM.ReconcilePersonal(data, db).applied, 3)
+  assertEqual(PM.ReconcilePersonal(data, db).applied, 4)
   for _, k in ipairs({ "bad", "12-x", "5-16", "6-16", "7-16" }) do
     assertTrue(db.personalReminders[k] == nil, k)
   end
@@ -5974,7 +6004,7 @@ test("personal: reconcile owner rule - adopt when empty, skip and leave DB alone
   local PM = Reminders.PlanMerge
   db.personalRemindersOwner = nil
   db.personalReminders = {}
-  assertEqual(PM.ReconcilePersonal(data, db).applied, 2)
+  assertEqual(PM.ReconcilePersonal(data, db).applied, 3)
   assertEqual(db.personalRemindersOwner, "f00dfacecafe")
   db.personalRemindersOwner = "someoneelse"
   db.personalReminders = {}
@@ -6011,10 +6041,11 @@ end)
 test("personal: /rf personal summary shows cleared tombstones and counts", function()
   local db = personalFixture()
   local lines = Reminders.Personal.Summary(db)
-  assertEqual(#lines, 3)
+  assertEqual(#lines, 4)
   assertTrue(string.find(lines[1], "untagged", 1, true) ~= nil)
   assertTrue(string.find(lines[2], "3 overrides, 0 added lines, 2 pasted lines", 1, true) ~= nil, lines[2])
   assertTrue(string.find(lines[3], "cleared", 1, true) ~= nil, lines[3])
+  assertTrue(string.find(lines[4], "0 overrides, 1 added line", 1, true) ~= nil, lines[4])
 end)
 
 test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) reconciles into an empty DB", function()
@@ -6026,7 +6057,7 @@ test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) r
   assertTrue(type(data.personal.owner) == "string" and #data.personal.owner == 12, "owner is a 12-hex tag")
   local db = {}
   local res = PM.ReconcilePersonal(data, db)
-  assertEqual(res.applied, 2)
+  assertEqual(res.applied, 3)
   assertEqual(db.personalRemindersOwner, data.personal.owner)
   local b = db.personalReminders["3009-16"]
   assertEqual(b.rev, 1766260000001)
