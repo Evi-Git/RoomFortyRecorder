@@ -777,13 +777,13 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   local activeBoss, srcBoss = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
   assertEqual(srcBoss, "data")
   assertEqual(activeBoss.encounterId, 3420)
-  assertEqual(Reminders.PlanMerge.PersonalKeyFor("3420-16", activeBoss, db), "3420-16")
+  assertEqual(Reminders.PlanMerge.UntaggedKeyFor("3420-16", activeBoss, db), nil)
 
   -- C15: Untagged "0-16" paste DOES act as fallback for a boss with no Data.lua/livePush plan.
   local fallbackPlan, srcFallback = Reminders.PlanMerge.SelectActivePlan(9999, 16, data, db, wedEpoch)
   assertEqual(srcFallback, "paste")
   assertEqual(fallbackPlan, nil)
-  assertEqual(Reminders.PlanMerge.PersonalKeyFor("9999-16", nil, db), "0-16")
+  assertEqual(Reminders.PlanMerge.UntaggedKeyFor("9999-16", nil, db), "0-16")
 
   -- Newer live push beats Data.lua; stale live push is rejected.
   local ok = Reminders.PlanMerge.AcceptLivePush({
@@ -3709,7 +3709,7 @@ test("personal: CompilePlan treats a tombstone bucket like no bucket", function(
   local without = PM.CompilePlan(plan, nil, me, { db = {}, bossKey = "3010-15" })
   assertEqual(#withTomb, #without)
   assertEqual(withTomb[1].text, "Soak")
-  assertEqual(PM.PersonalKeyFor("3010-15", plan, db), "3010-15")
+  assertEqual(PM.UntaggedKeyFor("3010-15", plan, db), nil)
   assertTrue(PM.GetPasteInfo("3010-15", db) == nil)
 end)
 
@@ -3776,6 +3776,244 @@ test("/rf personal test cancel undoes only what the test changed, also after a r
   Personal.MyCooldowns = realMine
   _G.RoomFortyDB = realDB
   RF.Profile.Init()
+end)
+
+-- ---- Reminder fixes: retimes, pasted twins, own lines beside pastes ----------
+
+local function prePullData()
+  return {
+    plans = { {
+      encounterId = 3420, difficultyId = 16, planRev = 5000,
+      rows = { r1 = { name = "Aegispal", realm = "Area 52", key = "aegispal-area52", class = "PALADIN" } },
+      cds = { c1 = { row = "r1", spellId = 31821, t = -10, note = "Pre cd" } },
+      notes = { n1 = { who = "all", text = "Pre note", t = -10 } },
+    } },
+  }
+end
+
+local function byId(lines, id)
+  for i = 1, #lines do
+    if lines[i].id == id then return lines[i] end
+  end
+end
+
+test("Reminders: a retimed pre-pull line keeps its time on every branch, and crosses the pull", function()
+  local PM, Engine = Reminders.PlanMerge, Reminders.Engine
+  _G.RoomForty_Data = prePullData()
+  local plan = _G.RoomForty_Data.plans[1]
+  local pasted = { encounterId = 3420, difficultyId = 16, reminders = { { id = "paste-1", t = -10, pt = -10, prePull = true, text = "Pasted plan" } } }
+  local function db(offset)
+    return { personalReminders = { ["3420-16"] = {
+      overrides = { ["cd:c1"] = { offset = offset }, ["note:n1"] = { offset = offset }, ["paste-1"] = { offset = offset }, mine = { offset = offset } },
+      custom = { { id = "mine", kind = "reminder", source = "added", at = 1, baseRev = 0, t = -10, text = "Mine" } },
+    } } }
+  end
+  for _, c in ipairs({ { -2, -12 }, { 3, -7 }, { 10, 0 }, { 14, 4 } }) do
+    local offset, want = c[1], c[2]
+    local found = {
+      byId(PM.CompilePlan(plan, nil, TESTER, { db = db(offset) }), "cd:c1"),
+      byId(PM.CompilePlan(plan, nil, TESTER, { db = db(offset) }), "note:n1"),
+      byId(PM.CompilePlan(plan, nil, TESTER, { db = db(offset) }), "mine"),
+      byId(PM.CompilePlan(pasted, nil, TESTER, { db = db(offset) }), "paste-1"),
+    }
+    for i = 1, 4 do -- not ipairs: a missing line must fail, not end the loop
+      local rem = assert(found[i], "offset " .. offset .. ": line " .. i .. " missing")
+      local where = rem.id .. " offset " .. offset
+      assertEqual(rem.absT, want, where)
+      assertEqual(rem.t, want, where)
+      assertEqual(rem.pt, want, where)
+      assertEqual(rem.prePull == true, want < 0, where .. " prePull")
+      local rt = Engine.GetRuntime()
+      rt.active, rt.pullCountdownEndAt = false, 110
+      assertEqual(Engine.RemainingFor(rem, 95), want < 0 and (15 + want) or nil, where .. " countdown")
+      rt.active, rt.startedAt = true, 200
+      assertEqual(Engine.RemainingFor(rem, 200), want >= 0 and want or nil, where .. " pull")
+      rt.active, rt.pullCountdownEndAt = false, 0
+    end
+  end
+  _G.RoomForty_Data = nil
+end)
+
+test("Reminders: a line from 0:00 on still stops at 0, and a phase line at its phase start", function()
+  local PM = Reminders.PlanMerge
+  local timeline = { phases = { { n = 1, t = 0 }, { n = 2, t = 60 } } }
+  local plan = guildPlan(5000, 5)
+  plan.cds.c2 = { row = "r1", spellId = 642, ph = 2, pt = 5, timer = "phase" }
+  local db = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c1"] = { offset = -9 }, ["cd:c2"] = { offset = -9 } } } } }
+  local mine = PM.CompilePlan(plan, timeline, TESTER, { db = db })
+  local pull, phase = byId(mine, "cd:c1"), byId(mine, "cd:c2")
+  assertEqual(pull.absT, 0)
+  assertEqual(pull.prePull == true, false)
+  assertEqual(phase.pt, 0)
+  assertEqual(phase.t, 0)
+  assertEqual(phase.absT, 60, "shown where the Engine plays it")
+end)
+
+test("Reminders: a phase this timeline doesn't have is placed at the plan's time, and fires on ph/pt", function()
+  local PM = Reminders.PlanMerge
+  local plan = guildPlan(5000, 20)
+  plan.cds.c2 = { row = "r1", spellId = 633, t = 260, ph = 3, pt = 20, timer = "phase" }
+  local timeline = { phases = { { n = 1, t = 0 }, { n = 2, t = 120 } } }
+  for _, tl in ipairs({ timeline, false }) do
+    local line = byId(PM.CompilePlan(plan, tl or nil, TESTER, { db = {} }), "cd:c2")
+    assertEqual(line.absT, 260)
+    assertEqual(line.ph, 3)
+    assertEqual(line.pt, 20)
+    assertEqual(line.t, 20)
+  end
+  local db = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c2"] = { offset = -30 } } } } }
+  local moved = byId(PM.CompilePlan(plan, timeline, TESTER, { db = db }), "cd:c2")
+  assertEqual(moved.pt, 0)
+  assertEqual(moved.absT, 240, "absT moves as far as pt")
+end)
+
+test("Reminders: moving, renaming or hiding a plan line never brings its pasted copy back", function()
+  local PM = Reminders.PlanMerge
+  local plan = guildPlan(5000, 20)
+  local function play(override)
+    local db = { personalReminders = { ["3420-16"] = {
+      overrides = { ["cd:c1"] = override },
+      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 21, pt = 21, ph = 1, timer = "pull", spellId = 31821, text = "Aura Mastery", tag = "Aegispal" } },
+    } } }
+    return PM.CompilePlan(plan, nil, TESTER, { db = db })
+  end
+  for _, override in ipairs({ { offset = 2 }, { offset = -15 }, { text = "Other" }, { muted = true } }) do
+    local mine = play(override)
+    assertEqual(#mine, 1)
+    assertEqual(mine[1].id, "cd:c1")
+  end
+  assertEqual(#play({ hidden = true }), 0)
+end)
+
+local function added(id, t, fields)
+  local entry = { id = id, kind = "reminder", source = "added", at = 1, baseRev = 0, t = t, pt = t, ph = 1, timer = "pull", text = id }
+  for k, v in pairs(fields or {}) do entry[k] = v end
+  return entry
+end
+
+local function untaggedPaste()
+  Reminders.PlanMerge.StorePaste({ encounterId = 0, difficultyId = 16, reminders = { { t = 5, pt = 5, text = "Untagged" } } }, 1, 0)
+end
+
+test("Reminders: hidden and muted on your own entries are honoured", function()
+  local db = { personalReminders = { ["9999-16"] = { custom = { added("a", 5, { muted = true }), added("b", 6, { hidden = true }) } } } }
+  local mine = Reminders.PlanMerge.CompilePlan(nil, nil, TESTER, { db = db, bossKey = "9999-16" })
+  assertEqual(#mine, 1)
+  assertEqual(mine[1].id, "a")
+  assertEqual(mine[1].muted, true)
+end)
+
+test("Reminders: your own lines add to the untagged paste on a planless boss; a boss paste replaces it", function()
+  local PM = Reminders.PlanMerge
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  _G.RoomForty_Data = nil
+  untaggedPaste()
+  _G.RoomFortyDB.personalReminders["9999-16"] = { custom = { added("own", 20) } }
+  _G.RoomFortyDB.personalReminders["0-16"].overrides = { ["paste:1:1"] = { muted = true } }
+  local rt = Reminders.Engine.GetRuntime()
+  local function play(enc)
+    Reminders.Engine.LoadBoss(enc, 16, TESTER, true)
+    local out = {}
+    for i = 1, #rt.reminders do out[i] = rt.reminders[i].text .. "@" .. (rt.reminders[i].bucketKey or "plan") end
+    return table.concat(out, ",")
+  end
+  assertEqual(play(9999), "Untagged@0-16,own@9999-16")
+  assertEqual(rt.reminders[1].muted, true, "its own bucket's override applies")
+  assertEqual(rt.planSource, "paste")
+  assertEqual(rt.pasteInfo.count, 1)
+  assertEqual(play(8888), "Untagged@0-16")
+  PM.StorePaste({ encounterId = 9999, difficultyId = 16, reminders = { { t = 30, pt = 30, text = "Tagged" } } }, 2, 0)
+  assertEqual(play(9999), "own@9999-16,Tagged@9999-16")
+  _G.RoomForty_Data = { plans = { guildPlan(5000) } }
+  assertEqual(play(3420), "Aura Mastery@plan", "a boss with a plan ignores the untagged paste")
+  assertEqual(rt.pasteInfo, nil)
+  _G.RoomForty_Data = nil
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  Reminders.Engine.LoadDefaultPreview()
+end)
+
+test("Reminders: /rf boss lists a planless boss holding your own lines, not a cleared one", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  _G.RoomForty_Data = nil
+  untaggedPaste()
+  local all = _G.RoomFortyDB.personalReminders
+  all["7000-16"] = { custom = { added("a", 5) } }
+  all["7001-15"] = { custom = { added("b", 5, { hidden = true }) } }
+  all["7002-16"] = { rev = 9, overrides = {}, custom = {} }
+  all["7003-16"] = { overrides = { ["cd:x"] = { muted = true } } }
+  local keys = {}
+  for i, b in ipairs(Reminders.Engine.ListAvailableBosses()) do
+    keys[i] = b.key
+    assertEqual(b.ownLinesOnly, true)
+  end
+  assertEqual(table.concat(keys, ","), "7000-16,7001-15")
+  Reminders.Engine.LoadDefaultPreview()
+  assertEqual(#Reminders.Engine.GetRuntime().reminders, 2, "its line and the untagged paste")
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  Reminders.Engine.LoadDefaultPreview()
+end)
+
+test("Reminders: a renamed text-only plan note keeps its pasted copy quiet", function()
+  local PM = Reminders.PlanMerge
+  local plan = { encounterId = 3420, difficultyId = 16, planRev = 1, rows = {}, cds = {}, notes = { n1 = { who = "all", text = "Stack", t = 20 } } }
+  local db = { personalReminders = { ["3420-16"] = {
+    overrides = { ["note:n1"] = { text = "Soak left" } },
+    custom = { added("paste:1:1", 20, { source = "paste", tag = "everyone", text = "Stack" }) },
+  } } }
+  local mine = PM.CompilePlan(plan, nil, TESTER, { db = db })
+  assertEqual(#mine, 1)
+  assertEqual(mine[1].text, "Soak left")
+end)
+
+test("Reminders: a plan line moved onto its pasted copy cues once, unless it is hidden", function()
+  local PM = Reminders.PlanMerge
+  local function play(override)
+    local db = { personalReminders = { ["3420-16"] = {
+      overrides = { ["cd:c1"] = override },
+      custom = { added("paste:1:1", 25, { source = "paste", tag = "Aegispal", spellId = 31821, text = "Aura Mastery" }) },
+    } } }
+    local out = {}
+    for i, rem in ipairs(PM.CompilePlan(guildPlan(5000, 20), nil, TESTER, { db = db })) do out[i] = rem.id end
+    return table.concat(out, ",")
+  end
+  assertEqual(play(nil), "cd:c1,paste:1:1", "5 s apart: two presses")
+  assertEqual(play({ offset = 5 }), "cd:c1")
+  assertEqual(play({ offset = 5, hidden = true }), "paste:1:1", "a hidden line plays nothing")
+end)
+
+test("Reminders: only pasted lines of the untagged bucket reach another boss", function()
+  local PM = Reminders.PlanMerge
+  local db = { personalReminders = { ["0-16"] = { custom = {
+    added("paste:1:1", 5, { source = "paste" }), added("untaggedOwn", 6),
+  } } } }
+  local function ids(key)
+    local out = {}
+    for i, rem in ipairs(PM.CompilePlan(nil, nil, TESTER, { db = db, bossKey = key })) do out[i] = rem.id end
+    return table.concat(out, ",")
+  end
+  assertEqual(ids("9999-16"), "paste:1:1")
+  assertEqual(ids("0-16"), "paste:1:1,untaggedOwn")
+end)
+
+test("Reminders: /rf boss puts bosses with only your own lines after the planned ones", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  -- Last week's plan, so only the own-lines rule separates the two.
+  local plan = guildPlan(5000)
+  plan.week = "2000-01-04"
+  _G.RoomForty_Data = { week = "2099-01-06", plans = { plan } }
+  _G.RoomFortyDB.personalReminders = { ["1000-16"] = { custom = { added("a", 5) } } }
+  local list = Reminders.Engine.ListAvailableBosses()
+  assertEqual(list[1].key, "3420-16")
+  assertEqual(list[2].key, "1000-16")
+  _G.RoomForty_Data = nil
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  Reminders.Engine.LoadDefaultPreview()
 end)
 
 runMockedWoWTests()
