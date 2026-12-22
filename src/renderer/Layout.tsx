@@ -23,6 +23,7 @@ import PlansPage from './plans/PlansPage';
 import RosterPage from './roster/RosterPage';
 import CalendarPage from './calendar/CalendarPage';
 import LootPage from './loot/LootPage';
+import UpdatesPage from './updates/UpdatesPage';
 
 interface IProps {
   recorderStatus: RecStatus;
@@ -75,7 +76,8 @@ const Layout = (props: IProps) => {
   const { page, category } = appState;
   // Settings, Scene, Instant replay and Watch live hold one-of-a-kind things
   // (the OBS preview, the live connection), so they unmount while their tab
-  // is hidden. Recordings, Logs, Dashboard, Plans and Admin stay mounted.
+  // is hidden, as does Updates (being mounted means it is on screen).
+  // Recordings, Logs, Dashboard, Plans and Admin stay mounted.
   const shown = (p: Pages) => page === p && active;
 
   const renderCategoryPage = () => {
@@ -139,6 +141,7 @@ const Layout = (props: IProps) => {
       {shown(Pages.SceneEditor) && renderSceneEditor()}
       {shown(Pages.InstantReplay) && renderInstantReplay()}
       {shown(Pages.Live) && <LivePage />}
+      {shown(Pages.Updates) && <UpdatesPage />}
       {page === Pages.Admin && <AdminPage />}
       {page === Pages.Logs && (
         <LogsPage

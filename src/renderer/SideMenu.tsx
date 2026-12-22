@@ -263,7 +263,10 @@ const SideMenu = (props: IProps) => {
 
   const visible = visibleDestinations(permissions);
   const homeDestination = visible.find((d) => d.group === 'home');
-  const setupDestinations = visible.filter((d) => d.group === 'setup');
+  // Updates has its own arrow in the bottom row, not a setup button.
+  const setupDestinations = visible.filter(
+    (d) => d.group === 'setup' && d.id !== 'updates',
+  );
 
   const numTotalVideos = Object.values(videoCounters).reduce(
     (t, v) => t + v,

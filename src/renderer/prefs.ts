@@ -249,6 +249,12 @@ export const PREF = {
     'local',
     'Sidebar folded to icons in a narrow window, "1"/"0".',
   ),
+  // W7b: Updates page (updates/pulse.ts)
+  updatesSeenAt: def(
+    'rf-updates-seen-at',
+    'session',
+    'The addon update notice (its time, ms) already seen on the Updates page.',
+  ),
   // Wave 7: appearance (theme/appearance.ts)
   theme: def(
     'rf-theme',

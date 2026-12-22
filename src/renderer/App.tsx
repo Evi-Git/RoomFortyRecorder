@@ -58,6 +58,8 @@ import TabStrip from './tabs/TabStrip';
 import { GoToContext, makeGoTo } from './nav/goTo';
 import CommandPalette from './palette/CommandPalette';
 import ServerVersionNotice from './ServerVersionNotice';
+import { RecorderContext } from './recorder/RecorderContext';
+import { restartToUpdate } from './updates/store';
 
 // One stable context value per tab and visibility.
 const tabContexts = new Map<string, { id: string; active: boolean }>();
@@ -373,8 +375,8 @@ const RoomFortyToolkit = () => {
 
     // [RoomFortyRecorder] Looks like the "guild server needs an update"
     // card (ServerVersionNotice): icon, title, muted body, Install / Later.
-    // Install only sends the same IPC as the sidebar button, so the "Quit
-    // when it's done" check in the main process still applies.
+    // Install is the same as "Restart to update" (updates/store.ts), so the
+    // "Quit when it's done" check in the main process still applies.
     const updateToast = toast({
       title: (
         <div className="flex gap-x-3">
@@ -397,7 +399,7 @@ const RoomFortyToolkit = () => {
             size="sm"
             onClick={() => {
               updateToast.dismiss();
-              ipc.sendMessage('doAppUpdate', []);
+              restartToUpdate();
             }}
           >
             {installButtonText}
@@ -675,6 +677,24 @@ const RoomFortyToolkit = () => {
     };
   }, []);
 
+  // [RoomFortyRecorder] What the recorder is doing, for the sidebar strip and
+  // the page headers (recorder/RecorderContext.tsx).
+  const recorderState = {
+    recorderStatus,
+    error,
+    activityStatus,
+    savingStatus,
+    micStatus,
+    errorReports,
+    combatLoggingStatus,
+    config,
+    setConfig,
+    appState,
+    setPreviewEnabled,
+    // Until the app restarts; a new crash report shows again.
+    dismissErrorReports: () => setErrorReports([]),
+  };
+
   return (
     <ErrorBoundary fallbackRender={renderErrorPage}>
       <Box
@@ -693,81 +713,83 @@ const RoomFortyToolkit = () => {
         <KillVideoProgress language={appState.language} />
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
-            <GoToContext.Provider value={goTo}>
-              <div className="flex flex-row items-center h-full w-full font-sans">
-                <TabsContext.Provider value={tabSet.api}>
-                  <SideMenu
-                    recorderStatus={recorderStatus}
-                    videoCounters={videoCounters}
-                    appState={appState}
-                    setAppState={setAppState}
-                    persistentProgressRef={persistentProgressRef}
-                    error={error}
-                    micStatus={micStatus}
-                    errorReports={errorReports}
-                    savingStatus={savingStatus}
-                    config={config}
-                    setConfig={setConfig}
-                    updateAvailable={updateAvailable}
-                    recorderCategory={activityStatus?.category}
-                    activityStatus={activityStatus}
-                    combatLoggingStatus={combatLoggingStatus}
-                    setPreviewEnabled={setPreviewEnabled}
-                    instantReplayState={instantReplayState}
-                    setInstantReplayState={setInstantReplayState}
-                  />
-                </TabsContext.Provider>
-                <TabsContext.Provider value={tabSet.api}>
-                  <div className="flex flex-1 flex-col min-w-0 h-full">
-                    {/* In-flow 48px glass top bar for the main column (z-20),
-                        above the isolated tab panes (z-0): scrollbars start
-                        below the bar, sticky headers never hide under it, and
-                        pages need no topbar padding. */}
-                    <RendererTitleBar>
-                      <TabStrip tabs={tabSet.api} />
-                    </RendererTitleBar>
-                    <div className="relative flex-1 min-h-0 isolate z-0">
-                      {tabSet.api.tabs.map((tab) => {
-                        const active = tab.id === tabSet.api.activeId;
-                        return (
-                          <div
-                            key={tab.id}
-                            className="absolute inset-0 flex flex-row"
-                            style={{ display: active ? 'flex' : 'none' }}
-                          >
-                            <TabContext.Provider
-                              value={tabContextFor(tab.id, active)}
+            <RecorderContext.Provider value={recorderState}>
+              <GoToContext.Provider value={goTo}>
+                <div className="flex flex-row items-center h-full w-full font-sans">
+                  <TabsContext.Provider value={tabSet.api}>
+                    <SideMenu
+                      recorderStatus={recorderStatus}
+                      videoCounters={videoCounters}
+                      appState={appState}
+                      setAppState={setAppState}
+                      persistentProgressRef={persistentProgressRef}
+                      error={error}
+                      micStatus={micStatus}
+                      errorReports={errorReports}
+                      savingStatus={savingStatus}
+                      config={config}
+                      setConfig={setConfig}
+                      updateAvailable={updateAvailable}
+                      recorderCategory={activityStatus?.category}
+                      activityStatus={activityStatus}
+                      combatLoggingStatus={combatLoggingStatus}
+                      setPreviewEnabled={setPreviewEnabled}
+                      instantReplayState={instantReplayState}
+                      setInstantReplayState={setInstantReplayState}
+                    />
+                  </TabsContext.Provider>
+                  <TabsContext.Provider value={tabSet.api}>
+                    <div className="flex flex-1 flex-col min-w-0 h-full">
+                      {/* In-flow 48px glass top bar for the main column (z-20),
+                          above the isolated tab panes (z-0): scrollbars start
+                          below the bar, sticky headers never hide under it, and
+                          pages need no topbar padding. */}
+                      <RendererTitleBar>
+                        <TabStrip tabs={tabSet.api} />
+                      </RendererTitleBar>
+                      <div className="relative flex-1 min-h-0 isolate z-0">
+                        {tabSet.api.tabs.map((tab) => {
+                          const active = tab.id === tabSet.api.activeId;
+                          return (
+                            <div
+                              key={tab.id}
+                              className="absolute inset-0 flex flex-row"
+                              style={{ display: active ? 'flex' : 'none' }}
                             >
-                              <Layout
-                                recorderStatus={recorderStatus}
-                                videoState={videoState}
-                                setVideoState={setVideoState}
-                                appState={tabSet.appStateFor(tab)}
-                                setAppState={tabSet.setterFor(tab.id)}
-                                persistentProgressRef={tab.progress}
-                                playerHeightRef={playerHeightRef}
-                                config={config}
-                                setConfig={setConfig}
-                                combatLoggingStatus={combatLoggingStatus}
-                                previewEnabled={previewEnabled}
-                                setPreviewEnabled={setPreviewEnabled}
-                                instantReplayState={instantReplayState}
-                                setInstantReplayState={setInstantReplayState}
-                                active={active}
-                                revision={tab.rev}
-                                recorderError={error}
-                                updateAvailable={updateAvailable}
-                              />
-                            </TabContext.Provider>
-                          </div>
-                        );
-                      })}
+                              <TabContext.Provider
+                                value={tabContextFor(tab.id, active)}
+                              >
+                                <Layout
+                                  recorderStatus={recorderStatus}
+                                  videoState={videoState}
+                                  setVideoState={setVideoState}
+                                  appState={tabSet.appStateFor(tab)}
+                                  setAppState={tabSet.setterFor(tab.id)}
+                                  persistentProgressRef={tab.progress}
+                                  playerHeightRef={playerHeightRef}
+                                  config={config}
+                                  setConfig={setConfig}
+                                  combatLoggingStatus={combatLoggingStatus}
+                                  previewEnabled={previewEnabled}
+                                  setPreviewEnabled={setPreviewEnabled}
+                                  instantReplayState={instantReplayState}
+                                  setInstantReplayState={setInstantReplayState}
+                                  active={active}
+                                  revision={tab.rev}
+                                  recorderError={error}
+                                  updateAvailable={updateAvailable}
+                                />
+                              </TabContext.Provider>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                </TabsContext.Provider>
-              </div>
-              <CommandPalette />
-            </GoToContext.Provider>
+                  </TabsContext.Provider>
+                </div>
+                <CommandPalette />
+              </GoToContext.Provider>
+            </RecorderContext.Provider>
             <ServerVersionNotice />
           </TooltipProvider>
         </QueryClientProvider>
