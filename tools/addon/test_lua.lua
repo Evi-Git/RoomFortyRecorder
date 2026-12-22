@@ -66,6 +66,7 @@ loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Personal.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
 
 loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
@@ -1041,7 +1042,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   }
   local paths = {}
   for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
-  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas" }) do
+  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineWindow" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips" }) do
@@ -2570,6 +2571,8 @@ local function runMockedWoWTests()
     function r:GetStringHeight() return self._fontSize + 4 end
     function r:SetTexture(tex) self._tex = tex end
     function r:SetAtlas(a) self._atlas = a; return true end
+    function r:SetAlpha(a) self._alpha = a end
+    function r:SetDesaturated(v) self._desaturated = v end
     function r:GetAtlas() return self._atlas end
     function r:SetTexCoord(a, b, c, d) self._texCoord = { a, b, c, d } end
     function r:SetColorTexture(cr, cg, cb, ca) self._colorTex = { cr, cg, cb, ca } end
@@ -2619,6 +2622,8 @@ local function runMockedWoWTests()
     function f:SetOrientation() end
     function f:SetThumbTexture() end
     function f:SetClipsChildren() end
+    function f:SetScale(v) self._scale = v end
+    function f:GetEffectiveScale() return self._scale or 1 end
     function f:SetScrollChild(c) self._scrollChild = c end
     function f:SetVerticalScroll(v) self._vScroll = v end
     function f:GetVerticalScroll() return self._vScroll or 0 end
@@ -2738,6 +2743,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
+  local timelineFramesAtLoad = 0
+  local plainCreateFrame = _G.CreateFrame
+  _G.CreateFrame = function(...)
+    timelineFramesAtLoad = timelineFramesAtLoad + 1
+    return plainCreateFrame(...)
+  end
+  loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
+  _G.CreateFrame = plainCreateFrame
   loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Consumables.lua")
@@ -3535,6 +3550,397 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.Profile.ResetActiveProfileOverrides()
   end)
 
+  -- ---- 6.1b part b: the /rf timeline window ----------------------------------
+  do
+    local Window, Canvas, E = MRem.TimelineWindow, MRem.TimelineCanvas, MRem.Engine
+    local TM = MRem.TimelineModel
+
+    local function near(a, b, msg)
+      assertTrue(a and math.abs(a - b) < 1e-6, string.format("%s: expected %s, got %s", msg or "value", b, tostring(a)))
+    end
+
+    local function setUp(data)
+      Window.Close()
+      _G.RoomFortyDB = nil
+      MRF.Profile.Init()
+      _G.RoomForty_Data = data
+      local state = Window.GetState()
+      state.encounterId, state.difficultyId, state.view, state.scrollY = nil, 16, nil, 0
+      state.collapsed, state.showHidden = { others = true }, false
+      local runtime = E.GetRuntime()
+      runtime.encounterId, runtime.difficultyId, runtime.testMode = nil, nil, false
+      MRF.EncounterBus.GetState().inEncounter = false
+    end
+
+    local function raid()
+      return {
+        week = "2026-12-15",
+        plans = {
+          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+            rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" } },
+            cds = { c1 = { row = "r1", spellId = 31821, t = 20, timer = "pull", note = "Aura Mastery" } },
+            notes = {} },
+          { encounterId = 3421, difficultyId = 15, week = "2026-12-15", planRev = 1, bossName = "Named By Plan",
+            rows = {}, cds = {}, notes = {} },
+        },
+        bossTimelines = {
+          ["3420-16"] = {
+            duration = 330,
+            phases = { { n = 1, t = 0, label = "P1" }, { n = 2, t = 120, label = "Intermission" } },
+            abilities = { [444001] = { name = "Void Eruption", kind = "raid" } },
+            casts = { { 15, 444001, 1 }, { 18, 444001 }, { 60, 444001 } },
+          },
+        },
+      }
+    end
+
+    -- 30 raiders' cooldowns and 2000 boss casts.
+    local function bigRaid()
+      local data = raid()
+      local rows, cds, casts, abilities = data.plans[1].rows, data.plans[1].cds, {}, {}
+      for i = 1, 30 do
+        local name = "Raider" .. i
+        rows["x" .. i] = { name = name, realm = "Area 52", key = string.lower(name) .. "-area52", class = "PRIEST" }
+        for j = 1, 8 do
+          cds["x" .. i .. "-" .. j] = { row = "x" .. i, spellId = 62618, t = j * 40, timer = "pull" }
+        end
+      end
+      for i = 1, 2000 do casts[i] = { i * 0.165, 444001 + (i % 8) } end
+      data.bossTimelines["3420-16"].casts, data.bossTimelines["3420-16"].abilities = casts, abilities
+      return data
+    end
+
+    local function mineOf(entry)
+      local _, ui = Window.GetState()
+      for _, line in ipairs(ui.model.mine) do
+        if line.id == entry then return line end
+      end
+    end
+
+    local tier, tierCalls
+    local function stubJournal()
+      tier, tierCalls = 2, 0
+      _G.EJ_GetNumTiers = function() return 3 end
+      _G.EJ_GetCurrentTier = function() return tier end
+      _G.EJ_SelectTier = function(t) tier, tierCalls = t, tierCalls + 1 end
+      _G.EJ_GetInstanceByIndex = function(i, isRaid) if i == 1 and isRaid then return 1000 end end
+      _G.EJ_GetEncounterInfoByIndex = function(j, instanceId)
+        local bosses = tier == 3 and instanceId == 1000 and { { "Journal Boss", 3499 }, { "Journal Second", 3420 } } or {}
+        if bosses[j] then return bosses[j][1], "", 1, 1, "", instanceId, bosses[j][2], 5 end
+      end
+    end
+
+    test("6.1b window: nothing is built before the first open, and it won't open in combat", function()
+      setUp(raid())
+      assertEqual(timelineFramesAtLoad, 0)
+      local _, ui = Window.GetState()
+      assertEqual(ui, nil)
+      _G.InCombatLockdown = function() return true end
+      _G.SlashCmdList.ROOMFORTY("timeline")
+      _G.InCombatLockdown = function() return false end
+      _G.IsEncounterInProgress = function() return true end
+      assertFalse(Window.Open())
+      _G.IsEncounterInProgress = nil
+      MRF.EncounterBus.GetState().inEncounter = true
+      assertFalse(Window.Open())
+      MRF.EncounterBus.GetState().inEncounter = false
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertEqual(_G.RoomFortyTimelineFrame, nil)
+      assertEqual(select(2, Window.GetState()), nil)
+    end)
+
+    test("6.1b window: bosses are planned, then your own, then the journal's, named by plan or journal", function()
+      setUp(raid())
+      _G.RoomFortyDB.personalReminders = { ["3400-14"] = { custom = {
+        { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = 5, text = "Mine" },
+      } } }
+      assertEqual(Window.BossName(3499), "Boss 3499", "no journal")
+      stubJournal()
+      _G.EncounterJournal = { IsShown = function() return true end }
+      _G.SlashCmdList.ROOMFORTY("timeline")
+      assertTrue(Window.IsOpen())
+      assertEqual(tierCalls, 0, "an open journal is left alone")
+      Window.Close()
+      _G.EncounterJournal = nil
+      Window.Open()
+      assertEqual(tierCalls, 2)
+      assertEqual(tier, 2, "the selected tier is put back")
+
+      local ids = {}
+      for _, boss in ipairs(Window.Bosses()) do ids[#ids + 1] = boss.encounterId end
+      assertEqual(table.concat(ids, ","), "3420,3421,3400,3499")
+      local state, ui = Window.GetState()
+      local labels = {}
+      for _, option in ipairs(ui.bossDrop._options) do labels[#labels + 1] = option[2] end
+      assertEqual(table.concat(labels, ", "), "Journal Second, Named By Plan, Boss 3400 (your lines), Journal Boss (no plan)")
+      assertEqual(state.encounterId, 3420, "the first planned boss")
+      assertEqual(state.difficultyId, 16)
+      assertEqual(ui.frame.subtitleText:GetText(), "Synced plan")
+
+      Window.SetBoss(3421)
+      assertEqual(state.difficultyId, 15, "the difficulty that has a plan")
+      Window.SetBoss(3400)
+      assertEqual(state.difficultyId, 14, "else the one with your lines")
+      ui.diffDrop:SetValue(16)
+      assertEqual(state.difficultyId, 16)
+      Window.Close()
+      Window.Open()
+      assertEqual(state.difficultyId, 16, "a picked difficulty is kept, plan or not")
+
+      setUp(raid())
+      local runtime = E.GetRuntime()
+      runtime.encounterId, runtime.difficultyId = 3421, 15
+      Window.Open()
+      assertEqual(state.encounterId, 3421, "the boss the engine has loaded")
+      assertEqual(state.difficultyId, 15)
+    end)
+
+    test("6.1b window: looking around never changes what the engine has loaded", function()
+      setUp(raid())
+      E.LoadBoss(3420, 16, nil, true)
+      local function snapshot()
+        local r = E.GetRuntime()
+        return { r.encounterId, r.difficultyId, r.plan, r.planSource, r.timeline, r.reminders, r.allLines, r.bossExplicit }
+      end
+      local before = snapshot()
+      local realLoad, loads = E.LoadBoss, 0
+      E.LoadBoss = function(...) loads = loads + 1; return realLoad(...) end
+      Window.Open()
+      for _, boss in ipairs(Window.Bosses()) do
+        for difficultyId = 14, 16 do Window.SetBoss(boss.encounterId, difficultyId) end
+      end
+      _G.SlashCmdList.ROOMFORTY("timeline 3421 15")
+      Window.Rebuild()
+      E.LoadBoss = realLoad
+      assertEqual(loads, 0)
+      local after = snapshot()
+      for i = 1, 8 do assertEqual(after[i], before[i], "runtime field " .. i) end
+      local state = Window.GetState()
+      assertEqual(state.encounterId, 3421)
+      assertFalse(Window.Command("nonsense"))
+      assertEqual(state.encounterId, 3421)
+    end)
+
+    test("6.1b window: combat and an encounter close it, and it comes back where it was", function()
+      setUp(raid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      ui.zoomInBtn:Fire("OnClick")
+      ui.zoomInBtn:Fire("OnClick")
+      local pps, from = state.view.pps, state.view.from
+      assertTrue(pps > TM.NewView({ width = Canvas.LANES_W, minT = -20, maxT = 345 }).pps)
+      Window.Rebuild()
+      assertEqual(state.view.pps, pps)
+      near(state.view.from, from)
+      for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "ENCOUNTER_START" }) do
+        assertTrue(ui.frame._events[event])
+        ui.frame:Fire("OnEvent", event)
+        assertFalse(Window.IsOpen(), event)
+        assertTrue(Window.Open())
+        assertEqual(state.view.pps, pps)
+        near(state.view.from, from)
+        assertEqual(state.encounterId, 3420)
+      end
+      assertTrue(pressEscape())
+      assertFalse(Window.IsOpen(), "Escape")
+    end)
+
+    test("6.1b window: it redraws for new plan data, your own lines and a spec change, keeping the view", function()
+      local data = raid()
+      setUp(data)
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      assertEqual(#ui.model.mine, 1)
+      data.plans[1].cds.c2 = { row = "r1", spellId = 642, t = -40, timer = "pull", note = "Early" }
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertEqual(#ui.model.mine, 2)
+      assertEqual(mineOf("cd:c2").prePull, true)
+      near(state.view.from, -45, "a fitted view stays fitted")
+
+      TM.ZoomAt(state.view, 400, 4)
+      local pps = state.view.pps
+      _G.RoomFortyDB.personalReminders = { ["3420-16"] = { custom = {
+        { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = 5, text = "Mine" },
+      } } }
+      MRF.FireCallback("PERSONAL_CMD", "")
+      assertEqual(#ui.model.own, 1)
+      assertEqual(state.view.pps, pps)
+      local model = ui.model
+      ui.frame:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+      assertEqual(ui.model, model, "nothing about you changed")
+      _G.UnitName = function() return "Otherpal", "Area52" end
+      ui.frame:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+      _G.UnitName = function() return "Tester", "Area52" end
+      assertEqual(#ui.model.mine, 0)
+      ui.frame:Fire("OnEvent", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+      assertEqual(#ui.model.mine, 2)
+    end)
+
+    test("6.1b window: what is missing is said in plain words", function()
+      local _, ui
+      local function open(data, encounterId, difficultyId)
+        setUp(data)
+        Window.Open(encounterId, difficultyId)
+        _, ui = Window.GetState()
+        return ui.stateCode
+      end
+      assertEqual(open(nil, 3420, 16), "noData")
+      assertTrue(string.find(ui.empty:GetText(), "Not synced", 1, true) == nil)
+      assertTrue(string.find(ui.empty:GetText(), "No synced data", 1, true) ~= nil)
+      assertEqual(open({ status = "serverUnsupported" }, 3420, 16), "serverOld")
+      assertEqual(open(raid(), 3499, 16), "noPlan")
+      assertEqual(#ui.layout.rows, 0)
+      assertTrue(string.find(ui.empty:GetText(), "No plan", 1, true) ~= nil)
+      assertEqual(open(raid(), 3421, 15), "noTimeline")
+      assertEqual(ui.empty:GetText(), "")
+      assertTrue(string.find(ui.status:GetText(), "timeline", 1, true) ~= nil)
+      assertEqual(open(raid(), 3420, 16), nil)
+      assertEqual(ui.status:GetText(), "")
+
+      -- Your own lines still show with no plan, on a plain ruler.
+      setUp(raid())
+      _G.RoomFortyDB.personalReminders = { ["3499-16"] = { custom = {
+        { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = 5, text = "Mine" },
+      } } }
+      Window.Open(3499, 16)
+      _, ui = Window.GetState()
+      assertEqual(ui.stateCode, "noPlan")
+      assertEqual(#ui.layout.rows, 2)
+      assertTrue(ui.marks > 10)
+    end)
+
+    test("6.1b window: wheel zooms at the pointer, right-drag pans, headers fold, hover explains", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      local mouse, at = ui.mouse, { 0, 0 }
+      local realTooltip, said = _G.GameTooltip, {}
+      _G.GameTooltip = {
+        SetOwner = function() said = {} end, AddLine = function(_, text) said[#said + 1] = text end,
+        Show = function() end, Hide = function() said = {} end,
+      }
+      _G.GetCursorPosition = function() return at[1], at[2] end
+      local function pointAt(x, y)
+        at[1], at[2] = mouse:GetLeft() + x, mouse:GetTop() - y
+      end
+
+      pointAt(Canvas.NAMES_W + 454, 100)
+      local under = TM.XToTime(state.view, 454)
+      local fitted = state.view.pps
+      mouse:Fire("OnMouseWheel", 1)
+      assertTrue(state.view.pps > fitted)
+      near(TM.XToTime(state.view, 454), under)
+      assertEqual(ui.layout.pps, state.view.pps)
+
+      state.collapsed.others = false
+      ui.stale = true
+      pointAt(20, 100) -- over the names the wheel scrolls
+      mouse:Fire("OnMouseWheel", -1)
+      assertEqual(state.scrollY, 56)
+      _G.IsShiftKeyDown = function() return true end
+      pointAt(Canvas.NAMES_W + 100, 100)
+      mouse:Fire("OnMouseWheel", -1)
+      assertEqual(state.scrollY, 112)
+      for _ = 1, 60 do mouse:Fire("OnMouseWheel", -1) end
+      assertEqual(state.scrollY, ui.layout.height - Window.VIEW_H, "no further than the last row")
+      for _ = 1, 60 do mouse:Fire("OnMouseWheel", 1) end
+      assertEqual(state.scrollY, 0)
+      _G.IsShiftKeyDown = nil
+
+      pointAt(20, 10) -- the "Boss mechanics" header
+      local height = ui.layout.height
+      mouse:Fire("OnMouseDown", "LeftButton")
+      assertTrue(state.collapsed.boss)
+      assertTrue(ui.layout.height < height)
+      mouse:Fire("OnMouseDown", "LeftButton")
+      assertEqual(ui.layout.height, height)
+
+      _G.IsMouseButtonDown = function() return true end
+      pointAt(700, 100)
+      local from = state.view.from + 100 / state.view.pps
+      state.view.from = from
+      mouse:Fire("OnEnter")
+      mouse:Fire("OnMouseDown", "RightButton")
+      pointAt(750, 100)
+      mouse:Fire("OnUpdate")
+      near(state.view.from, from - 50 / state.view.pps)
+      mouse:Fire("OnMouseUp", "RightButton")
+      assertTrue(ui.cursor:IsShown())
+      assertTrue(ui.cursorTime:GetText() ~= "")
+
+      TM.Fit(state.view)
+      ui.stale = true
+      mouse:Fire("OnMouseWheel", 1)
+      mouse:Fire("OnUpdate")
+      local mine
+      for _, row in ipairs(ui.layout.rows) do
+        if row.kind == "lines" and row.key == "mine" then mine = row end
+      end
+      pointAt(Canvas.NAMES_W + TM.TimeToX(state.view, 20) + 5, mine.y - state.scrollY + 10)
+      mouse:Fire("OnUpdate")
+      assertEqual(said[1], "Aura Mastery")
+      assertTrue(string.find(table.concat(said, "\n"), "For: you", 1, true) ~= nil)
+      pointAt(Canvas.NAMES_W + 700, 3)
+      mouse:Fire("OnUpdate")
+      assertEqual(#said, 0, "nothing under the pointer")
+      mouse:Fire("OnLeave")
+      assertEqual(mouse:GetScript("OnUpdate"), nil, "no work once the pointer is away")
+      assertFalse(ui.cursor:IsShown())
+
+      _G.GameTooltip = realTooltip
+      _G.GetCursorPosition, _G.IsMouseButtonDown = nil, nil
+    end)
+
+    test("6.1b window: 2000 casts and 30 raiders stay cheap to draw, and regions are reused", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      state.collapsed.others = false
+      Window.Rebuild()
+      assertTrue(ui.marks < 2500, "fitted: " .. ui.marks)
+      TM.ZoomAt(state.view, 0, 1000)
+      Window.Rebuild()
+      assertEqual(state.view.pps, 40)
+      assertTrue(ui.marks < 800, "closest zoom: " .. ui.marks)
+
+      TM.Fit(state.view)
+      Window.Rebuild()
+      local created = ui.renderer.Created()
+      for _ = 1, 10 do Window.Rebuild() end
+      assertEqual(ui.renderer.Created(), created)
+
+      state.collapsed = { boss = true, mine = true, own = true, others = true }
+      Window.Rebuild()
+      local shown = 0
+      for _, surface in ipairs(ui.renderer.surfaces) do
+        for name, pool in pairs(surface.pools) do
+          for _, region in ipairs(pool.items) do
+            if region:IsShown() then
+              shown = shown + 1
+            elseif name == "text" then
+              assertEqual(region:GetText(), "", "a spare label keeps no text")
+            else
+              assertEqual(region._tex, nil, "a spare texture keeps no file")
+            end
+          end
+        end
+      end
+      assertEqual(shown, ui.marks)
+      assertEqual(ui.renderer.Created(), created)
+      Window.Close()
+    end)
+
+    test("6.1b window: it shrinks to fit a small screen", function()
+      assertEqual(Window.FitScale(1920, 1080), 1)
+      near(Window.FitScale(1024, 768), 1024 * 0.96 / 1160)
+      near(Window.FitScale(2560, 600), 600 * 0.94 / 660)
+    end)
+
+    Window.Close()
+    _G.EJ_GetNumTiers, _G.EJ_GetCurrentTier, _G.EJ_SelectTier = nil, nil, nil
+    _G.EJ_GetInstanceByIndex, _G.EJ_GetEncounterInfoByIndex = nil, nil
+  end
+
   -- Restore pure-Lua globals cleanly
   _G.CreateFrame = nil
   _G.UIParent = nil
@@ -3542,6 +3948,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   _G.SlashCmdList = nil
   _G.GameTooltip = nil
   _G.C_Timer = nil
+
   _G.InCombatLockdown = nil
   _G.IsInRaid = nil
   _G.IsInGroup = nil

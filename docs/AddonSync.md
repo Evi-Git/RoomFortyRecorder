@@ -172,6 +172,25 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.
 
+## `/rf timeline` (view only)
+
+`/rf timeline [boss id] [14|15|16]` shows one boss: a lane per boss ability,
+your cooldowns and notes, your own reminders, and everyone else (folded). The
+mouse wheel zooms, the wheel over the names (or with Shift) scrolls,
+right-dragging moves, and hovering explains a line.
+
+- It reads the plan with `SelectActivePlan` and never loads a boss into the
+  engine, so looking around can't change what a ready check pushes.
+- The boss list is planned bosses, then bosses with only your own lines, then
+  the latest Encounter Journal tier. Reading the journal selects that tier for a
+  moment and puts yours back; an open journal is left alone.
+- It doesn't open in combat or during an encounter, and closes when either
+  starts. Boss, zoom and scroll are kept until you log out or `/reload`.
+- The recharge tail and the red "still recharging" mark use the planner's rule
+  and `SpellCooldowns.lua` (generated from `tools/plan-spells/catalog.tsv` by
+  `tools/addon/build-spell-cooldowns.mjs`). Only your own lines and plan rows of
+  one player count; notes, hidden lines and lines in a missing phase don't.
+
 ## Personal layer (server)
 
 Each signed-in user has one personal doc: their own muted / hidden / retimed
