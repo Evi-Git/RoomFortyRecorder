@@ -432,9 +432,9 @@ end
 
 function Engine.StartPullCountdown(seconds, now)
   local sec = tonumber(seconds) or 0
-  if runtime.sim then
+  if runtime.testMode then
     if sec <= 0 then
-      return -- the countdown that was called off is not the simulated one
+      return -- nothing to call off: a test has no countdown of its own
     end
     Engine.CancelTest()
   end
@@ -1023,7 +1023,7 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("PULL_STARTED", Engine, function(_, sec)
-    Engine.StopSimulation()
+    Engine.CancelTest() -- `/rf test` or a simulation
     if RF.IsModuleEnabled("Reminders") and not runtime.active then
       Engine.StartPullCountdown(sec)
     end

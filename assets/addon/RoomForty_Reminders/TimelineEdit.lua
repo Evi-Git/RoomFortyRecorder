@@ -88,8 +88,8 @@ local function explain(line)
     elseif line.kind == "personal" then
       return "A teammate's pasted line: view only."
     end
-    local owner = RF.SafeString(line.ownerName, "everyone")
-    return "For " .. (owner == "all" and "everyone" or owner) .. ": view only."
+    local owner = Canvas.Who(ui.model, line)
+    return "For " .. (owner == "Everyone" and "everyone" or owner) .. ": view only."
   end
   if line.sharedPaste then
     return "Pasted, applies to every boss without a plan: a change here changes it on all."
@@ -460,21 +460,6 @@ end
 
 -- ---- Dragging ------------------------------------------------------------------
 
--- Where a drop at `t` puts the line: the model's own limits. A plan line stops at
--- its phase start, and so does a line in a phase the timeline can't place it by.
-local function clampDrop(line, t)
-  t = math.floor(t * 10 + 0.5) / 10
-  local low
-  if line.kind ~= "personal" then
-    if line.baseAbsT >= 0 then
-      low = math.max(0, line.baseAbsT - (line.base.pt or 0))
-    end
-  elseif (line.ph or 1) > 1 and (line.phaseMissing or line.sharedPaste or #ui.model.phases < 2) then
-    low = line.baseAbsT - (line.base.pt or 0)
-  end
-  return low and math.max(t, low) or t
-end
-
 local function hideDragMarks()
   w.ghost.Hide()
   w.guide:Hide()
@@ -558,7 +543,7 @@ local function updateDrag(x, elapsed)
   local t = TM().XToTime(view, math.max(0, math.min(laneX, view.width))) - drag.grab
   snapOpts.view, snapOpts.free = view, shiftDown()
   local snapped, cast = TM().Snap(t, ui.model.castTimes, snapOpts)
-  local time = clampDrop(drag.line, snapped)
+  local time = TM().ClampTime(ui.model, drag.line, math.floor(snapped * 10 + 0.5) / 10)
   if cast ~= drag.castTime then
     drag.castTime, drag.castFound = cast, cast and castName(cast)
   end
@@ -578,7 +563,7 @@ local function startDrag()
     time = p.line.absT,
   }
   notice = nil
-  if type(GameTooltip) == "table" then
+  if type(GameTooltip) == "table" and GameTooltip:IsOwned(ui.mouse) then
     GameTooltip:Hide()
   end
   select(p.line)

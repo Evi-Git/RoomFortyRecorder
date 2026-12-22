@@ -3186,6 +3186,31 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.Audio.ClearTTSQueue = realClear
   end)
 
+  test("/rf test stops on a pull timer, which then counts down as if no test had run", function()
+    local E = MRem.Engine
+    local runtime = E.GetRuntime()
+    _G.SlashCmdList.ROOMFORTY("test")
+    assertTrue(E.IsTestRunning())
+    local cleared, realClear = 0, MRF.Audio.ClearTTSQueue
+    MRF.Audio.ClearTTSQueue = function() cleared = cleared + 1; realClear() end
+    MRF.FireCallback("PULL_STARTED", 10)
+    MRF.Audio.ClearTTSQueue = realClear
+    assertFalse(E.IsTestRunning())
+    assertFalse(_G.RoomFortyTestBar:IsShown())
+    assertEqual(cleared, 1, "the test's speech is dropped")
+    assertTrue(runtime.pullCountdownEndAt > 0)
+    MRF.FireCallback("PULL_CANCELED")
+    assertEqual(runtime.pullCountdownEndAt, 0)
+    -- A real pull is not a test: a pull timer leaves it alone.
+    E.StartSession(3420, 16, 100)
+    MRF.FireCallback("PULL_STARTED", 10)
+    assertTrue(runtime.active)
+    assertEqual(runtime.encounterId, 3420)
+    assertEqual(runtime.startedAt, 100)
+    assertEqual(runtime.pullCountdownEndAt, 0)
+    E.StopSession()
+  end)
+
   test("/rf preview and /rf unlock close on Escape, one layer at a time", function()
     local slash = _G.SlashCmdList.ROOMFORTY
     slash("preview")
