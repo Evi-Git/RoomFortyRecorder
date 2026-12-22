@@ -27,8 +27,9 @@ const ErrorReporter = ({
       {getLocalePhrase(language, Phrase.CrashHappenedText)}
     </p>
     <ul className="text-xs text-foreground list-disc pl-4 max-h-[160px] overflow-y-auto">
-      {errorReports.map((report) => (
-        <li key={report.date.toISOString()} className="break-words">
+      {errorReports.map((report, index) => (
+        // Only ever appended to or cleared, and two can share a millisecond.
+        <li key={index} className="break-words">
           <span className="font-bold">{dateTime(report.date)}:</span>{' '}
           <code>{report.reason}</code>
         </li>

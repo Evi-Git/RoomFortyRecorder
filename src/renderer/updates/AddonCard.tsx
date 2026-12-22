@@ -270,7 +270,11 @@ const AddonCard = ({
             disabled={addonUpdate.checking}
             onClick={check}
           >
-            <RefreshCw size={13} aria-hidden="true" />
+            {addonUpdate.checking ? (
+              <Spinner size={14} decorative className="text-current" />
+            ) : (
+              <RefreshCw size={13} aria-hidden="true" />
+            )}
             Check now
           </Button>
         </SettingRow>

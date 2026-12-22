@@ -60,6 +60,7 @@ const useRecordingSeconds = (start: number | undefined) => {
  */
 const useKeptFocus = (
   shown: boolean,
+  open: boolean,
   contentRef: RefObject<HTMLDivElement | null>,
   nextRef: RefObject<HTMLElement | null> | undefined,
 ) => {
@@ -68,9 +69,15 @@ const useKeptFocus = (
   useEffect(() => {
     if (!inside.current) return;
     const active = document.activeElement;
-    if (active && active !== document.body) return;
+    const details = open && contentRef.current?.isConnected;
+    // The details closed and the strip stayed: unless focus is on the strip,
+    // it is no longer ours to keep.
+    if (shown && !details && !active?.closest('[data-status^="strip"]')) {
+      inside.current = false;
+    }
+    if (!inside.current || (active && active !== document.body)) return;
     if (shown) {
-      if (contentRef.current?.isConnected) contentRef.current.focus();
+      if (details) contentRef.current?.focus();
       return;
     }
     inside.current = false;
@@ -163,7 +170,7 @@ const Strip = ({
   useEffect(() => () => closeStatusDetails(), [activeTab]);
 
   const contentRef = useRef<HTMLDivElement>(null);
-  const keptFocus = useKeptFocus(shown, contentRef, nextRef);
+  const keptFocus = useKeptFocus(shown, open, contentRef, nextRef);
 
   const renderStrip = () => {
     const label = recorderLine(recorderStatus, error, sidebarLabels(language));

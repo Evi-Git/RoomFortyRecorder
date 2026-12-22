@@ -263,6 +263,24 @@ describe('RecorderChip', () => {
     expect(warning()!.getAttribute('class')).toContain('text-warning');
   });
 
+  test.each([
+    ['gains', RecStatus.Reconfiguring, RecStatus.ReadyToRecord, [0, 1]],
+    ['loses', RecStatus.ReadyToRecord, RecStatus.Reconfiguring, [1, 2]],
+  ])(
+    'the preview follows a card that %s its content while open',
+    async (_name, from, to, [before, after]) => {
+      const setPreviewEnabled = jest.fn();
+      const value = (recorderStatus: RecStatus) =>
+        state({ recorderStatus, setPreviewEnabled });
+      const { rerender } = render(show(value(from)));
+      await openDetails();
+      expect(setPreviewEnabled).toHaveBeenCalledTimes(before);
+
+      rerender(show(value(to)));
+      expect(setPreviewEnabled).toHaveBeenCalledTimes(after);
+    },
+  );
+
   test('focus opens the details with the last pull, over no preview', async () => {
     lastPull = {
       state: 'sent',

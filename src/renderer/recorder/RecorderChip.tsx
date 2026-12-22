@@ -97,15 +97,15 @@ const Chip = ({
   const hasCard = hasDetails || !!watcher || !!micText || !!pull;
 
   // The details would open under the native OBS preview on the Scene page.
+  // Held here: the card can gain or lose its content while the pointer stays.
+  const [open, setOpen] = useState(false);
   const setOverlayOpen = usePreviewOverlay(setPreviewEnabled);
+  useEffect(() => {
+    setOverlayOpen(open && hasCard);
+  }, [open, hasCard, setOverlayOpen]);
 
   return (
-    <HoverCard
-      openDelay={300}
-      onOpenChange={(open) => {
-        if (!open || hasCard) setOverlayOpen(open);
-      }}
-    >
+    <HoverCard open={open} onOpenChange={setOpen} openDelay={300}>
       <HoverCardTrigger asChild>
         <button
           type="button"

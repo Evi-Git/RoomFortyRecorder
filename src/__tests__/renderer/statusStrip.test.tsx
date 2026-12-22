@@ -465,6 +465,37 @@ describe('status strip focus', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('forgets the focus once the details close and the strip stays', async () => {
+    const value = (patch = {}) => (
+      <TooltipProvider>
+        <GoToContext.Provider value={goTo}>
+          <RecorderContext.Provider value={recorderState(connected, patch)}>
+            <StatusStrip nextRef={below} />
+          </RecorderContext.Provider>
+        </GoToContext.Provider>
+        <div ref={below}>
+          <button type="button">Go live</button>
+        </div>
+      </TooltipProvider>
+    );
+    const bad = { recorderStatus: RecStatus.InvalidConfig, error: 'No log' };
+    const view = render(value(bad));
+    await flush();
+    // As a Home chip does: opened from outside the strip.
+    act(() => statusDetails.openStatusDetails());
+    await later();
+    const go = inDetails('Open settings');
+    act(() => go.focus());
+    fireEvent.keyDown(go, { key: 'Enter' });
+    fireEvent.click(go);
+    expect(details()).toBeNull();
+    // Fixed before anything put focus back on the strip.
+    expect(document.activeElement).toBe(document.body);
+    view.rerender(value());
+    expect(strip()).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('stays in the details while a problem is left', async () => {
     failures = [upload('1'), upload('2')];
     await open();
