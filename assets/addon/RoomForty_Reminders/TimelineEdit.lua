@@ -711,6 +711,7 @@ function Edit.MouseDown(button, x, y)
     middleClick(item.line)
   end
   if button ~= "LeftButton" then
+    lastClick = nil
     return false
   end
   if not (item and item.line) then
@@ -746,7 +747,8 @@ function Edit.MouseUp(button, x, y)
     local line = press.line
     press = nil
     select(line)
-    if x and not line.readOnly and doubleClick(line.id .. " " .. tostring(line.bucketKey), x, y) and not locked() then
+    -- Every click counts, so a view-only line in between breaks the pair.
+    if x and doubleClick(line.id .. " " .. tostring(line.bucketKey), x, y) and not line.readOnly and not locked() then
       Editor.OpenLine(line)
     end
   elseif blankPress then

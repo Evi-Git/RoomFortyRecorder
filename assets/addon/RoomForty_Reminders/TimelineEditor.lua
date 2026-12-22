@@ -103,12 +103,13 @@ function Editor.CharCount(s)
   return count
 end
 
--- A character name with an optional realm: letters of any script, no digits or signs.
+-- A character name with an optional realm. Names are letters of any script; a realm
+-- may hold digits ("Area52"), an apostrophe or a hyphen.
 local function badName(token)
   local name, realm = string.match(token, "^([^%-]+)%-(.+)$")
   name = name or token
   return #token > 64 or string.find(name, "[%c%d%p]") ~= nil
-    or (realm ~= nil and string.find((string.gsub(realm, "['%-]", "")), "[%c%d%p]") ~= nil)
+    or (realm ~= nil and string.find((string.gsub(realm, "['%-]", "")), "[%c%p]") ~= nil)
 end
 
 --- The names in `s` (spaces or commas between them), or nil and why not.
