@@ -15,8 +15,8 @@ Reminders.TimelineEditor = Editor
 
 local Canvas = Reminders.TimelineCanvas
 
-local WIDTH, PAD, GAP = 440, 8, 6
-local HEADER_H, PREVIEW_H, PLAY_H, FOOT_H = 30, 112, 30, 44
+local WIDTH, PAD, GAP = 440, 8, 4
+local HEADER_H, PREVIEW_H, FOOT_H = 30, 112, 44
 local FORM_W, SECTION_W = 408, 392
 local FIELD_X = 96
 local TEXT_CAP = 200 -- characters, as TimelineModel caps a plan line's
@@ -914,7 +914,7 @@ end
 local function buildPicker()
   local picker = CreateFrame("Frame", "RoomFortyReminderSpellbook", w.frame, "BackdropTemplate")
   picker:SetSize(318, 300)
-  picker:SetPoint("TOPRIGHT", w.frame, "TOPRIGHT", -PAD, -(HEADER_H + PREVIEW_H + PLAY_H))
+  picker:SetPoint("TOPRIGHT", w.frame, "TOPRIGHT", -PAD, -(HEADER_H + PREVIEW_H + 4))
   picker:SetFrameLevel(w.frame:GetFrameLevel() + 30)
   picker:EnableMouse(true)
   RF.Theme.ApplyGlassFrame(picker, "bgShell", { hairlineKey = "accentCyan" })
@@ -1122,9 +1122,13 @@ local function buildPreview(frame)
   cell.ring:Layout(cell, 56, cell.label)
   p.cell = cell
 
-  w.playBtn = button(frame, 64, "Play", Editor.Play)
-  at(w.playBtn, frame, PAD, -(HEADER_H + PREVIEW_H + 4))
-  w.caption = fontString(frame, 10.5, "textMuted", PAD + 74, -(HEADER_H + PREVIEW_H + 10), WIDTH - PAD * 2 - 74)
+  -- In the corners, clear of what is previewed; above it, as a child made later.
+  w.playBtn = button(p, 56, "Play", Editor.Play)
+  w.playBtn:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 6, 6)
+  w.playBtn:SetFrameLevel(p:GetFrameLevel() + 6)
+  w.caption = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  RF.Theme.StyleFontString(w.caption, 10.5, "textMuted", "window")
+  w.caption:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -8, 10)
 end
 
 local function buildForm()
@@ -1289,7 +1293,7 @@ local function build()
   w.closeBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -4)
   buildPreview(frame)
   w.scroll = RF.Widgets.CreateScrollContainer(frame, {
-    top = HEADER_H + PREVIEW_H + PLAY_H + 4, bottom = FOOT_H + 2, left = PAD, right = PAD,
+    top = HEADER_H + PREVIEW_H + 6, bottom = FOOT_H + 2, left = PAD, right = PAD,
     childWidth = FORM_W, fixedChildWidth = true,
   })
   buildForm()
