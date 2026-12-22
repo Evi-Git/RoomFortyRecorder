@@ -831,7 +831,9 @@ local function onKeyDown(frame, key)
   end
   local handled = false
   if drag then
-    if key == "ESCAPE" then
+    -- Under an open editor Escape is the editor's first: it goes on to the game,
+    -- which closes the top dialog.
+    if key == "ESCAPE" and not Editor.IsOpen() then
       Edit.CancelDrag()
       handled = true
     end
@@ -874,6 +876,7 @@ function Edit.Open()
     ui.frame:SetPropagateKeyboardInput(true)
     ui.frame:EnableKeyboard(true)
   end
+  Editor.Shown()
 end
 
 --- The window was hidden: nothing stays held, playing or listening.
@@ -885,7 +888,7 @@ function Edit.Close()
   stopScrub()
   releaseKeys()
   blankPress, lastClick = nil, nil
-  Editor.PutAway()
+  Editor.PutAway(ui.frame:IsShown()) -- still shown: only the whole UI went (Alt-Z)
   Editor.HideToast()
   Reminders.Engine.StopSimulation()
   simulationEnded()

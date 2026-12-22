@@ -6,8 +6,8 @@
 -- Your own and pasted lines can change everything the engine plays; a plan line
 -- only what an override stores. Nothing is built before the first open. When the
 -- window closes under a changed draft (combat, a pull timer, another boss) it is
--- kept for this session and comes back with its boss. Also the "Deleted. Undo"
--- note that follows a delete.
+-- kept for this session and comes back with its boss, or with the interface after
+-- Alt-Z. Also the "Deleted. Undo" note that follows a delete.
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
@@ -21,7 +21,8 @@ local WIDTH, PAD, GAP = 440, 8, 4
 local HEADER_H, PREVIEW_H, FOOT_H = 30, 112, 44
 local FORM_W, SECTION_W = 408, 392
 local FIELD_X = 96
-local TIME_MIN, TIME_MAX = -60, 3600
+local TIME_MAX = 3600
+local NEW_LINE = { kind = "personal", absT = 0 } -- for ClampTime: only its -1:00 floor
 local DURATION_MIN, DURATION_MAX = 1, 60
 local EARLY_MAX = 30
 local LOOP_MAX, AFTER_NOW = 10, 1.2 -- the preview's loop
@@ -245,14 +246,15 @@ local function validate()
   end
   if changed("time") then
     local T = Editor.ParseTime(c.time)
-    local line = currentLine()
     if not T then
       errors.time = "Use m:ss.s, like 1:30"
-    elseif T < TIME_MIN or T > TIME_MAX then
-      errors.time = "Between -1:00 and 60:00"
-    elseif line then
-      local floor = TM().ClampTime(ui.model, line, T)
-      if floor > T + 0.001 then
+    elseif T > TIME_MAX then
+      errors.time = "Not after " .. Canvas.FormatTime(TIME_MAX, true)
+    else
+      -- Where a drag stops: -1:00, the pull, or the start of the line's phase.
+      local floor = TM().ClampTime(ui.model, currentLine() or NEW_LINE, T)
+      floor = math.floor(floor * 10 + 0.5) / 10 -- as it is shown and stored
+      if floor > T then
         errors.time = "Not before " .. Canvas.FormatTime(floor, true)
       end
     end
@@ -686,16 +688,21 @@ function Editor.Close(keepSpeech)
 end
 
 --- Close because something else needs the window. Changes aren't lost: they are
---- kept, in memory only, until their boss is on show again.
-function Editor.PutAway()
-  if not draft then
-    return
+--- kept, in memory only, until their boss is on show again. `withUI`: the whole
+--- interface was hidden (Alt-Z) and they come back with it, so nothing is said.
+function Editor.PutAway(withUI)
+  if draft then
+    if dirty() then
+      kept = draft -- one is enough: the latest
+      kept.away = true -- not said yet
+    end
+    Editor.Close(not withUI)
   end
-  if dirty() then
-    kept = draft -- one is enough: the latest
+  -- Also a draft that left with the interface and won't come back by itself now.
+  if kept and kept.away and not withUI then
+    kept.away = nil
     RF.Print("Your unsaved reminder is kept. Open /rf timeline to finish it.")
   end
-  Editor.Close(true)
 end
 
 local function lineGone()
@@ -1365,6 +1372,15 @@ function Editor.Restore()
     follow(line)
   end
   show(line and line.absT or Editor.ParseTime(draft.cur.time) or 0, line)
+end
+
+--- The window is on show again. Only what hiding the interface put away comes
+--- back here: the model is then the one it was, so no rebuild has to come first.
+function Editor.Shown()
+  if kept and kept.away then
+    Editor.Restore()
+  end
+  Editor.Retop() -- the window has just gone on the Escape stack over us
 end
 
 -- No editor in combat or while a pull counts down (Simulate's words).

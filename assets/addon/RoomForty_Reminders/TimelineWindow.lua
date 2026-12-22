@@ -733,6 +733,7 @@ end
 function Window.Close()
   if Window.IsOpen() then
     ui.frame:Hide()
+    Reminders.TimelineEditor.PutAway() -- no OnHide comes if the UI was already hidden
   end
 end
 

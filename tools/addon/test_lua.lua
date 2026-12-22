@@ -5896,8 +5896,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       local cases = {
         { "time", "abc", "Use m:ss.s, like 1:30" },
         { "time", "1:75", "Use m:ss.s, like 1:30" },
-        { "time", "-2:00", "Between -1:00 and 60:00" },
-        { "time", "99999", "Between -1:00 and 60:00" },
+        { "time", "-2:00", "Not before -1:00.0" },
+        { "time", "99999", "Not after 60:00.0" },
         { "spell", "abc", "A spell ID is a number" },
         { "spell", "0", "A spell ID is a number" },
         { "duration", "0", "1 to 60 seconds" },
@@ -6783,6 +6783,278 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       end)
       _G.PlaySoundFile, _G.PlaySound, _G.StopSound, MRF.Theme.FetchSound = realFile, realKit, realStop, realFetch
       if not ok then error(err, 0) end
+    end)
+
+    -- ---- Alt-Z, the time floor and the Escape order -------------------------------
+
+    -- Hiding the whole interface: only the parent goes, so `IsShown` stays true.
+    local function hideUI()
+      local _, ui = Window.GetState()
+      ui.frame:Fire("OnHide")
+    end
+
+    local function showUI()
+      local _, ui = Window.GetState()
+      ui.frame:Fire("OnShow")
+    end
+
+    editorTest("6.1b editor: Alt-Z twice gives the editor back as it was, silently", function()
+      local realClear, realCue, realState, realStop = MRF.Audio.ClearTTSQueue, MRF.Audio.PlayCue, MRF.Audio.GetTTSState, _G.StopSound
+      local cleared, stopped = 0, {}
+      MRF.Audio.ClearTTSQueue = function() cleared = cleared + 1 end
+      MRF.Audio.GetTTSState = function() return { speaking = true } end
+      _G.StopSound = function(handle) stopped[#stopped + 1] = handle end
+      local ok, err = pcall(function()
+        for _, case in ipairs({ { "tts" }, { "played", 7 } }) do
+          MRF.Audio.PlayCue = function() return case[1], case[2] end
+          local _, ui = open()
+          Editor.ResetForTests()
+          said, cleared, stopped = {}, 0, {}
+          addAt(90)
+          typeIn("text", "Half typed")
+          ed().boxes.text:SetFocus()
+          press(ed().playBtn)
+          hideUI()
+          assertFalse(Editor.IsOpen(), "nothing runs while hidden")
+          assertFalse(ed().boxes.text:HasFocus())
+          assertEqual(ed().preview:GetScript("OnUpdate"), nil)
+          assertEqual(cleared, case[1] == "tts" and 1 or 0)
+          assertEqual(stopped[1], case[2])
+          assertFalse(ui.frame._keyboard)
+          showUI()
+          assertTrue(Editor.IsOpen())
+          assertEqual(ed().boxes.text:GetText(), "Half typed")
+          assertTrue(Editor.IsDirty())
+          assertFalse(ed().boxes.text:HasFocus(), "coming back takes no keys")
+          assertTrue(ui.frame._keyboard)
+          assertEqual(MRF.Widgets.GetTopDialogName(), "RoomFortyReminderEditorEsc")
+          assertEqual(#said, 0)
+          assertEqual(writes, 0)
+          press(ed().saveBtn)
+          assertEqual(writes, 1)
+          assertEqual(customs()[1].text, "Half typed")
+          hideUI()
+          showUI()
+          assertFalse(Editor.IsOpen(), "given back once")
+        end
+      end)
+      MRF.Audio.ClearTTSQueue, MRF.Audio.PlayCue, MRF.Audio.GetTTSState, _G.StopSound = realClear, realCue, realState, realStop
+      if not ok then error(err, 0) end
+    end)
+
+    editorTest("6.1b editor: after Alt-Z no question is left and the line is followed", function()
+      open()
+      addAt(90)
+      hideUI()
+      showUI()
+      assertFalse(Editor.IsOpen(), "an unchanged one comes back closed")
+      editLine("cd:a")
+      typeIn("text", "Mine")
+      press(ed().cancelBtn)
+      assertTrue(ed().ask:IsShown())
+      hideUI()
+      _G.RoomForty_Data.plans[1].cds.a.t = 55
+      Window.Rebuild() -- data that arrived while hidden
+      showUI()
+      assertTrue(Editor.IsOpen())
+      assertFalse(ed().ask:IsShown())
+      assertEqual(ed().boxes.text:GetText(), "Mine")
+      assertEqual(ed().boxes.time:GetText(), "0:55.0")
+      assertEqual(#said, 0)
+      -- `/rf timeline` from a macro brings it back while still hidden.
+      hideUI()
+      assertTrue(Window.Open(3420, 16))
+      assertTrue(Editor.IsOpen())
+      showUI()
+      assertEqual(MRF.Widgets.GetTopDialogName(), "RoomFortyReminderEditorEsc", "Escape stays the editor's")
+      assertEqual(#said, 0)
+    end)
+
+    editorTest("6.1b editor: what closes under a hidden interface is said once and waits", function()
+      local ways = {
+        { "combat", function() windowEvent("PLAYER_REGEN_DISABLED") end },
+        { "close", function() Window.Close() end },
+        { "pull timer", function() MRF.EncounterBus.StartPull(10, "x") end },
+        { "another boss", function() Window.SetBoss(3421, 16) end },
+      }
+      for _, way in ipairs(ways) do
+        local _, ui = open()
+        Editor.ResetForTests()
+        said = {}
+        addAt(90)
+        typeIn("text", "Unseen")
+        hideUI()
+        assertEqual(#said, 0)
+        -- WoW: a frame already out of sight gets no second OnHide.
+        local onHide = ui.frame:GetScript("OnHide")
+        ui.frame:SetScript("OnHide", nil)
+        way[2]()
+        ui.frame:SetScript("OnHide", onHide)
+        assertEqual(said[1], KEPT, way[1])
+        assertEqual(#said, 1, way[1])
+        if Window.IsOpen() then showUI() end
+        assertFalse(Editor.IsOpen(), way[1])
+        endPull()
+        -- Another boss first: showing the window must not try it on the old model.
+        Window.Close()
+        reopen(3421)
+        assertFalse(Editor.IsOpen(), way[1])
+        Window.Close()
+        reopen()
+        assertTrue(Editor.IsOpen(), way[1])
+        assertEqual(ed().boxes.text:GetText(), "Unseen")
+        assertEqual(#said, 1, way[1])
+      end
+    end)
+
+    editorTest("6.1b editor: the time field stops where a drag stops", function()
+      open()
+      addAt(90)
+      typeIn("text", "Early")
+      for _, case in ipairs({ { "-1:00", "" }, { "-1:00.1", "Not before -1:00.0" }, { "60:00", "" }, { "60:00.1", "Not after 60:00.0" } }) do
+        typeIn("time", case[1])
+        assertEqual(ed().message:GetText(), case[2], case[1])
+      end
+      press(ed().cancelBtn)
+      press(ed().discardBtn)
+      -- A line already earlier than -1:00 may move later, never earlier.
+      local id = paste({ t = -90, pt = -90, prePull = true })
+      editLine(id)
+      typeIn("time", "-1:31")
+      assertEqual(ed().message:GetText(), "Not before -1:30.0")
+      typeIn("time", "-1:15")
+      assertEqual(ed().message:GetText(), "")
+      press(ed().saveBtn)
+      assertEqual(line(id).absT, -75)
+    end)
+
+    editorTest("6.1b editor: a phase start between tenths is offered as it can be typed", function()
+      for _, case in ipairs({ { 33.33, "0:33.2", "0:33.3" }, { 33.37, "0:33.3", "0:33.4" } }) do
+        open()
+        _G.RoomForty_Data.bossTimelines["3420-16"].phases = { { n = 1, t = 0, label = "P1" }, { n = 2, t = case[1], label = "P2" } }
+        _G.RoomForty_Data.plans[1].cds.b = { row = "r1", spellId = 642, ph = 2, pt = 10, timer = "phase", note = "Bravo" }
+        Window.Rebuild()
+        editLine("cd:b")
+        typeIn("time", case[2])
+        assertEqual(ed().message:GetText(), "Not before " .. case[3])
+        typeIn("time", case[3])
+        assertEqual(ed().message:GetText(), "")
+        press(ed().saveBtn)
+        assertEqual(Canvas.FormatTime(line("cd:b").absT, true), case[3], "saved where it says")
+      end
+    end)
+
+    editorTest("6.1b editor: Escape goes dropdown, question, drag, selection, window", function()
+      open()
+      click("cd:a")
+      press(Edit.Frames().editBtn)
+      typeIn("text", "T")
+      dragBy("cd:b", 5) -- held throughout; it selects its line
+      ed().drops.sound:Fire("OnClick")
+      local function there()
+        local out = {}
+        if ed().drops.sound.menu:IsShown() then out[#out + 1] = "dropdown" end
+        if Editor.IsOpen() then out[#out + 1] = ed().ask:IsShown() and "question" or "editor" end
+        if Edit.IsDragging() then out[#out + 1] = "drag" end
+        if Edit.GetSelected() then out[#out + 1] = "selection" end
+        if Window.IsOpen() then out[#out + 1] = "window" end
+        return table.concat(out, " ")
+      end
+      -- As in game: our keys first, then the game closes the top special frame.
+      local function escape()
+        if key("ESCAPE") then pressEscape() end
+        return there()
+      end
+      assertEqual(there(), "dropdown editor drag selection window")
+      assertEqual(escape(), "editor drag selection window")
+      assertEqual(escape(), "question drag selection window")
+      assertEqual(escape(), "drag selection window")
+      assertEqual(escape(), "selection window")
+      assertEqual(escape(), "window")
+      assertEqual(escape(), "")
+      release()
+      assertEqual(writes, 0)
+    end)
+
+    editorTest("6.1b editor: a drag between two clicks breaks the pair", function()
+      open()
+      click("cd:a")
+      local x, y = dragBy("cd:a", 8)
+      pointAt(x, y) -- dropped back where it was
+      release()
+      assertEqual(writes, 0)
+      click("cd:a")
+      assertFalse(Editor.IsOpen())
+    end)
+
+    editorTest("6.1b editor: middle-click on a view-only line says and does nothing", function()
+      local _, ui = open()
+      local x, y = chipAt("cd:m")
+      mouse(x, y, "MiddleButton")
+      assertEqual(ui.help:GetText(), ui.helpText)
+      x, y = chipAt("cd:a") -- your own plan line does answer
+      mouse(x, y, "MiddleButton")
+      assertEqual(ui.help:GetText(), "A plan line can't be deleted: hide it instead.")
+      assertEqual(writes, 0)
+    end)
+
+    editorTest("6.1b editor: a close takes its Escape entry and dropdown with it", function()
+      open()
+      local depth = MRF.Widgets.GetDialogStackDepth()
+      addAt(90)
+      local esc = ed().esc
+      local onHide = esc:GetScript("OnHide")
+      esc:SetScript("OnHide", nil) -- as in WoW when the frame is already out of sight
+      press(ed().cancelBtn)
+      esc:SetScript("OnHide", onHide)
+      assertEqual(MRF.Widgets.GetDialogStackDepth(), depth)
+      addAt(90)
+      ed().drops.sound:Fire("OnClick")
+      MRF.EncounterBus.StartPull(10, "x") -- closes the editor, not the window
+      assertFalse(ed().drops.sound.menu:IsShown())
+      endPull()
+    end)
+
+    editorTest("6.1b editor: Save on a line that went away under it says so", function()
+      open()
+      editLine("cd:a")
+      typeIn("text", "Flask")
+      local _, ui = Window.GetState()
+      for i = #ui.model.mine, 1, -1 do
+        if ui.model.mine[i].id == "cd:a" then table.remove(ui.model.mine, i) end
+      end
+      press(ed().saveBtn)
+      assertEqual(ed().message:GetText(), "Not saved: that line was removed since.")
+      assertTrue(Editor.IsOpen())
+      assertEqual(writes, 0)
+    end)
+
+    editorTest("6.1b editor: the spec you ticked is the one saved", function()
+      _G.GetSpecialization = function() return 1 end
+      _G.GetSpecializationInfo = function() return 65, "Holy" end
+      open()
+      addAt(90)
+      typeIn("text", "Mine")
+      press(ed().toggles.spec)
+      _G.GetSpecializationInfo = function() return 66, "Protection" end -- swapped while it was open
+      windowEvent("PLAYER_SPECIALIZATION_CHANGED")
+      press(ed().saveBtn)
+      assertEqual(customs()[1].tag, "65")
+    end)
+
+    editorTest("6.1b editor: a plan line's Save hands over plan fields only", function()
+      open()
+      editLine("cd:a")
+      typeIn("text", "Mine")
+      typeIn("duration", "9") -- its row is hidden for a plan line
+      local given, real = nil, TM.SetFields
+      TM.SetFields = function(model, l, fields)
+        given = fields
+        return real(model, l, fields)
+      end
+      press(ed().saveBtn)
+      TM.SetFields = real
+      assertSame(given, { text = "Mine" })
     end)
   end
 
