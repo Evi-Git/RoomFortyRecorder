@@ -17,7 +17,7 @@ local BODY_W, BODY_H = WIDTH - 4, HEIGHT - HEADER_H - 4
 local VIEW_H = BODY_H - TOOLBAR_H - Canvas.RULER_H - FOOTER_H
 local ZOOM_STEP = 1.25
 local SCROLL_STEP = Canvas.ROW_H * 2
-local DIFFICULTIES = { { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" } }
+local DIFFICULTIES = { { 17, "LFR" }, { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" } }
 local SOURCES = { data = "Synced plan", livePush = "Pushed by an officer", paste = "Pasted note" }
 Window.VIEW_H = VIEW_H
 
@@ -151,7 +151,7 @@ local function defaultBoss()
 end
 
 local function known(difficultyId)
-  return difficultyId == 14 or difficultyId == 15 or difficultyId == 16
+  return difficultyId == 14 or difficultyId == 15 or difficultyId == 16 or difficultyId == 17
 end
 
 -- For a newly picked boss: the current one if it has something there, else the
@@ -163,7 +163,7 @@ local function pickDifficulty(encounterId)
     local b = bosses[i]
     if b.encounterId == encounterId and not (b.planned[current] or b.own[current]) then
       for _, set in ipairs({ b.planned, b.own }) do
-        for difficultyId = 16, 14, -1 do
+        for _, difficultyId in ipairs({ 16, 15, 14, 17 }) do
           if set[difficultyId] then
             return difficultyId
           end
@@ -193,6 +193,7 @@ local function relayout()
     showHidden = state.showHidden,
     playerName = ui.identity.name,
     playerClass = ui.identity.classToken,
+    playerKey = ui.identity.key,
   })
   ui.stale, ui.hit = false, false -- whatever the pointer was on is gone
 end
@@ -319,7 +320,9 @@ local function showTooltip(row, hit)
     return
   end
   if not hit then
-    GameTooltip:Hide()
+    if GameTooltip:IsOwned(ui.mouse) then
+      GameTooltip:Hide()
+    end
     return
   end
   local title, lines = Canvas.Describe(ui.model, row, hit)
@@ -489,6 +492,7 @@ local function button(parent, x, width, text, onClick, tooltip)
 end
 
 local function onClose()
+  ui.frame:StopMovingOrSizing()
   ui.hovering, ui.panX = false, nil
   stopTracking()
   RF.Widgets.CloseAllDropdowns()
@@ -528,6 +532,7 @@ local function build()
   ui = { frame = f }
   -- The header is the only drag handle: a right-drag on the lanes pans them.
   f:SetMovable(true)
+  f:SetToplevel(true)
   f.header:EnableMouse(true)
   f.header:RegisterForDrag("LeftButton")
   f.header:SetScript("OnDragStart", function()
@@ -669,6 +674,7 @@ function Window.Open(encounterId, difficultyId)
   ui.bossDrop.menu:SetScale(scale)
   ui.diffDrop.menu:SetScale(scale)
   ui.frame:Show()
+  ui.frame:Raise() -- over `/rf` when opened from there
   Window.Rebuild()
   return true
 end
@@ -692,7 +698,7 @@ function Window.Command(rest)
   rest = RF.Trim(rest or "")
   local encounterId, difficultyId = string.match(rest, "^(%d+)%s*(%d*)$")
   if rest ~= "" and not encounterId then
-    RF.Print("Use /rf timeline, or /rf timeline <boss id> <14, 15 or 16>.")
+    RF.Print("Use /rf timeline, or /rf timeline <boss id> <14, 15, 16 or 17>.")
     return false
   end
   return Window.Open(tonumber(encounterId), tonumber(difficultyId))

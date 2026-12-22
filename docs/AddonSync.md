@@ -60,7 +60,8 @@ picked (`timeline.pullId`), else the newest kill with a saved timeline. The
 bundle never builds a timeline (that is the Cooldown plans page's job).
 `{ encounterId, difficultyId, pullId, duration, phases: [{ n, t, label }],
 abilities: { <spellId>: { name, npcId, count, kind? } }, casts: [[t, spellId, 1?]],
-truncated }`. A cast's third value `1` means only its cast start was seen.
+truncated }`. A cast's third value `1` marks a cast start; the success that follows, if
+any, is its own entry without it.
 Abilities the plan hides are left out with their casts; `kind` comes from the
 plan. At most 2000 casts (`truncated: true` past that).
 
@@ -174,7 +175,7 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 
 ## `/rf timeline` (view only)
 
-`/rf timeline [boss id] [14|15|16]` shows one boss: a lane per boss ability,
+`/rf timeline [boss id] [14|15|16|17]` shows one boss: a lane per boss ability,
 your cooldowns and notes, your own reminders, and everyone else (folded). The
 mouse wheel zooms, the wheel over the names (or with Shift) scrolls,
 right-dragging moves, and hovering explains a line.
@@ -189,7 +190,8 @@ right-dragging moves, and hovering explains a line.
 - The recharge tail and the red "still recharging" mark use the planner's rule
   and `SpellCooldowns.lua` (generated from `tools/plan-spells/catalog.tsv` by
   `tools/addon/build-spell-cooldowns.mjs`). Only your own lines and plan rows of
-  one player count; notes, hidden lines and lines in a missing phase don't.
+  one character count; notes, group tags, hidden lines and lines in a missing
+  phase don't.
 
 ## Personal layer (server)
 

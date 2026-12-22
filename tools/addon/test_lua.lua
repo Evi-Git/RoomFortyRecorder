@@ -2622,6 +2622,8 @@ local function runMockedWoWTests()
     function f:SetOrientation() end
     function f:SetThumbTexture() end
     function f:SetClipsChildren() end
+    function f:SetToplevel(v) self._toplevel = v end
+    function f:Raise() self._raised = (self._raised or 0) + 1 end
     function f:SetScale(v) self._scale = v end
     function f:GetEffectiveScale() return self._scale or 1 end
     function f:SetScrollChild(c) self._scrollChild = c end
@@ -2709,7 +2711,8 @@ local function runMockedWoWTests()
   _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
   _G.UISpecialFrames = {}
   _G.SlashCmdList = {}
-  _G.GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() end, Hide = function() end }
+  _G.GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() end, Hide = function() end,
+    IsOwned = function() return false end }
   _G.C_Timer = { After = function(_, fn) fn() end }
   _G.InCombatLockdown = function() return false end
   _G.IsInRaid = function() return true end
@@ -3818,6 +3821,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       _G.GameTooltip = {
         SetOwner = function() said = {} end, AddLine = function(_, text) said[#said + 1] = text end,
         Show = function() end, Hide = function() said = {} end,
+        IsOwned = function() return true end,
       }
       _G.GetCursorPosition = function() return at[1], at[2] end
       local function pointAt(x, y)
@@ -5413,21 +5417,27 @@ test("6.1b canvas: recharges follow the planner, per player and spell, with char
   local Canvas = Reminders.TimelineCanvas
   assertEqual(Reminders.SpellCooldowns[121536].charges, 3)
   local function line(id, spellId, t, extra)
-    local out = { id = id, kind = "cd", spellId = spellId, absT = t, isMine = true }
+    local out = { id = id, kind = "cd", spellId = spellId, absT = t, isMine = true, audience = "aegispal-area52" }
     for k, v in pairs(extra or {}) do out[k] = v end
     return out
   end
   local lines = {
     line("f4", 121536, 3), line("f1", 121536, 0), line("f2", 121536, 1), line("f3", 121536, 2),
-    line("a1", 31821, 10), line("a2", 31821, 100, { kind = "personal" }), line("a3", 31821, 280),
-    line("theirs", 31821, 50, { isMine = false, ownerName = "Teammate", ownerClass = "PALADIN" }),
-    line("role", 31821, 11, { isMine = false, ownerName = "healer" }),
+    line("a1", 31821, 10), line("a2", 31821, 100, { kind = "personal", audience = false }), line("a3", 31821, 280),
+    line("theirs", 31821, 50, { isMine = false, audience = "teammate-area52" }),
+    -- Your alt's row recharges apart; a tag naming you without a realm doesn't.
+    line("alt", 31821, 20, { audience = "altpal-area52" }),
+    line("named", 31821, 281, { kind = "personal", source = "paste", audience = "Aegispal" }),
+    line("untagged", 31821, 16, { kind = "personal", source = "paste", audience = false }),
+    line("class", 31821, 17, { audience = "2" }), line("group", 31821, 18, { audience = "group3" }),
+    line("everyone", 31821, 19, { audience = "everyone" }), line("two", 31821, 21, { audience = "aegispal bob" }),
+    line("role", 31821, 11, { isMine = false, audience = "healer" }),
     line("hidden", 31821, 12, { hidden = true }),
     line("note", 31821, 13, { kind = "note" }),
     line("lost", 31821, 14, { phaseMissing = true }),
     line("unknown", 424242, 15),
   }
-  local out = Canvas.Cooldowns(lines)
+  local out = Canvas.Cooldowns(lines, "aegispal-area52")
   local by = {}
   for _, l in ipairs(lines) do by[l.id] = out[l] end
   assertFalse(by.f3.onCooldown, "three charges")
@@ -5441,7 +5451,9 @@ test("6.1b canvas: recharges follow the planner, per player and spell, with char
   assertFalse(by.a3.onCooldown, "every use counts as made: back at 100 + 180")
   near(by.a3.readyAt, 460)
   assertFalse(by.theirs.onCooldown)
-  for _, id in ipairs({ "role", "hidden", "note", "lost", "unknown" }) do
+  assertFalse(by.alt.onCooldown)
+  assertTrue(by.named.onCooldown, "that's you")
+  for _, id in ipairs({ "role", "hidden", "note", "lost", "unknown", "untagged", "class", "group", "everyone", "two" }) do
     assertEqual(by[id], nil, id)
   end
 end)
@@ -5455,7 +5467,7 @@ test("6.1b canvas: the tooltip says what was moved, muted, shared, missing and s
       ownEntry("paste:1:1", { source = "paste", timer = "phase", ph = 3, pt = 5, t = 5 }),
     },
   } } })
-  local layout = Canvas.Layout(model, { pps = 4, collapsed = {} })
+  local layout = Canvas.Layout(model, { pps = 4, collapsed = {}, playerKey = TESTER.key })
   local function about(id)
     for _, row in ipairs(layout.rows) do
       for _, sub in ipairs(row.subs or {}) do
@@ -5484,10 +5496,10 @@ test("6.1b canvas: the tooltip says what was moved, muted, shared, missing and s
   assertEqual(bad.border, 2)
   assertEqual(tooSoon.border, 1)
   has(about("cd:c2"), "Muted: no sound")
-  has(about("cd:c2"), "Countdown from 3")
+  assertFalse(string.find(about("cd:c2"), "Countdown", 1, true) ~= nil, "a muted line counts nothing down")
   local lost = about("paste:1:1")
   has(lost, "Phase 3 +0:05")
-  has(lost, "This log never reached phase 3")
+  has(lost, "The saved timeline has no phase 3: the time shown is a guess")
   has(lost, "From a pasted note")
   has(about("cd:t1"), "For: Teammate")
   has(about("cd:t1"), "View only")
