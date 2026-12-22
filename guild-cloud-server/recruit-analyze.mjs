@@ -379,15 +379,22 @@ export const progressionFights = (reports) => {
   return { selected, firstKill: Number.isFinite(firstKill) ? firstKill : null };
 };
 
-/** Spec name per actor from report.playerDetails JSON. */
+/**
+ * Main spec per actor from report.playerDetails JSON. Someone listed under more
+ * than one role gets the spec with the most pulls, whichever list it is in.
+ */
 export const specsFromPlayerDetails = (details) => {
   const specs = new Map();
+  const pulls = new Map();
   const data = details?.data?.playerDetails || details?.playerDetails || details || {};
   ['tanks', 'healers', 'dps'].forEach((role) => {
     (data[role] || []).forEach((player) => {
       const top = [...(player.specs || [])].sort((a, b) => (b.count || 0) - (a.count || 0))[0];
       const spec = top?.spec || player.spec || '';
-      if (player.id !== undefined && spec) specs.set(player.id, spec);
+      const count = Number(top?.count) || 0;
+      if (player.id === undefined || !spec || count <= (pulls.get(player.id) ?? -1)) return;
+      specs.set(player.id, spec);
+      pulls.set(player.id, count);
     });
   });
   return specs;

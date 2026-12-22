@@ -75,11 +75,41 @@ export const playedSpecs = (candidate) => {
     .map(({ percents, main, ...s }) => ({ ...s, parse: summarize(percents) }));
 };
 
+/**
+ * The switched-off specs that apply: those of the classes picked on this tab.
+ * Another class's stay remembered but change nothing here.
+ */
+export const specsOffIn = (specsOff, classes) =>
+  new Set([...specsOff].filter((key) => classes.has(key.split('|')[0])));
+
+/**
+ * The specs whose parses count: all these candidates have on any boss (also an
+ * odd pull that has no chip), less the ones switched off. Null (no filter) when
+ * nothing is off.
+ */
+export const specsCounted = (candidates, off) => {
+  if (!off.size) return null;
+  const keys = new Set();
+  candidates.forEach((c) => {
+    Object.values(c.bosses || {}).forEach((boss) => {
+      bossSpecs(c, boss).forEach((s) => {
+        const key = specKey(c.className, s.spec);
+        if (!off.has(key)) keys.add(key);
+      });
+    });
+  });
+  return keys;
+};
+
 /** One boss's parse from the chosen specs only (null `specs` = all of them). */
 export const bossParse = (candidate, boss, { parseKind = 'median', specs = null } = {}) => {
   const pick = (parse) => parse?.[parseKind] ?? parse?.best ?? null;
   if (!specs) return pick(boss.parse);
-  const chosen = bossSpecs(candidate, boss).filter((s) => specs.has(specKey(candidate.className, s.spec)));
+  const all = bossSpecs(candidate, boss);
+  const chosen = all.filter((s) => specs.has(specKey(candidate.className, s.spec)));
+  // Nothing of theirs is off here: the boss's own parse stands, which is all
+  // there is when Warcraft Logs' ranks didn't name a spec.
+  if (chosen.length === all.length) return pick(boss.parse);
   if (!chosen.length) return null;
   if (chosen.every((s) => s.percents)) return pick(summarize(chosen.flatMap((s) => s.percents)));
   return pick(chosen[0].parse);

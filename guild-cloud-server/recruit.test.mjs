@@ -16,7 +16,15 @@ import {
   specPullsOf,
   specsFromPlayerDetails,
 } from './recruit-analyze.mjs';
-import { bossParse, metricsFor, playedSpecs, rankCandidates, specKey } from './recruit-score.mjs';
+import {
+  bossParse,
+  metricsFor,
+  playedSpecs,
+  rankCandidates,
+  specKey,
+  specsCounted,
+  specsOffIn,
+} from './recruit-score.mjs';
 
 const altar = DEFAULT_BOSSES.find((b) => b.name === 'The Coiled Altar');
 const ulatek = DEFAULT_BOSSES.find((b) => b.name === "Ula'tek");
@@ -280,6 +288,80 @@ test('results from before specs were kept still show and rank', () => {
   assert.deepEqual(playedSpecs(c).map((s) => [s.spec, s.pulls]), [['Demonology', 102]]);
   assert.equal(metricsFor(c).parse, 75);
   assert.equal(metricsFor(c, { specs: new Set([specKey('Warlock', 'Demonology')]) }).parse, 75);
+});
+
+test('only specs switched off in the classes picked on this tab filter anything', () => {
+  const c = warlock();
+  const off = new Set([specKey('Warlock', 'Affliction')]);
+  // Warlock isn't picked on this tab: nothing is off, so no filter and no note.
+  assert.equal(specsOffIn(off, new Set()).size, 0);
+  assert.equal(specsOffIn(off, new Set(['mage'])).size, 0);
+  assert.equal(specsCounted([c], specsOffIn(off, new Set(['mage']))), null);
+  assert.deepEqual([...specsOffIn(off, new Set(['mage', 'warlock']))], [...off]);
+});
+
+test('a spec nobody switched off keeps its parse, also one too rare to have a chip', () => {
+  const c = warlock();
+  // Two Destruction pulls on the Altar, behind Affliction.
+  c.bosses['The Coiled Altar'] = {
+    pulls: 40, earlyDeaths: 0, parse: { best: 70, median: 55, kills: 2 },
+    specs: [
+      { spec: 'Affliction', pulls: 38, percents: [70], parse: { best: 70, median: 70, kills: 1 } },
+      { spec: 'Destruction', pulls: 2, percents: [40], parse: { best: 40, median: 40, kills: 1 } },
+    ],
+  };
+  assert.ok(!playedSpecs(c).some((s) => s.spec === 'Destruction'));
+  const specs = specsCounted([c], new Set([specKey('Warlock', 'Affliction')]));
+  assert.ok(specs.has(specKey('Warlock', 'Destruction')));
+  assert.ok(specs.has(specKey('Warlock', 'Demonology')));
+  assert.ok(!specs.has(specKey('Warlock', 'Affliction')));
+  assert.equal(bossParse(c, c.bosses['The Coiled Altar'], { specs }), 40);
+  assert.equal(metricsFor(c, { specs }).parse, 65); // 40, and Demonology's 90.
+
+  // Someone else's spec being off doesn't touch them at all.
+  const other = specsCounted([c], new Set([specKey('Mage', 'Frost')]));
+  assert.equal(metricsFor(c, { specs: other }).parse, metricsFor(c).parse);
+});
+
+test('a boss whose ranks name no spec keeps its parse while another spec is off', () => {
+  const c = warlock();
+  c.bosses["Ula'tek"] = {
+    pulls: 30, earlyDeaths: 0, parse: { best: 77, median: null, kills: 3 },
+    specs: [{ spec: 'Demonology', pulls: 30, percents: [], parse: { best: null, median: null, kills: 0 } }],
+  };
+  const specs = specsCounted([c], new Set([specKey('Warlock', 'Affliction')]));
+  assert.equal(bossParse(c, c.bosses["Ula'tek"], { specs }), 77);
+});
+
+test('someone listed under two roles gets the spec they played most, whichever list it is in', () => {
+  const entry = (spec, count) => [{ id: 10, specs: [{ spec, count }] }];
+  const main = (playerDetails) => specsFromPlayerDetails({ playerDetails }).get(10);
+  assert.equal(main({ tanks: entry('Protection', 15), dps: entry('Arms', 1) }), 'Protection');
+  assert.equal(main({ tanks: entry('Protection', 1), dps: entry('Arms', 15) }), 'Arms');
+  assert.equal(main({ healers: entry('Holy', 9), dps: entry('Retribution', 2) }), 'Holy');
+
+  // Pulls Warcraft Logs didn't account for go to that spec, also with one report.
+  const details = { playerDetails: { tanks: entry('Protection', 15), dps: entry('Arms', 1) } };
+  const fights = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, startTime: i * 1000, kill: false, friendlyPlayers: [10] }));
+  const part = analyzeBossReport({
+    boss: altar, fights, actors, abilities, specs: specsFromPlayerDetails(details), specCounts: specCountsFromPlayerDetails(details),
+  });
+  const total = mergeBossTotals(null, part).players['Armsguy-kelthuzad'];
+  assert.equal(total.spec, 'Protection');
+  assert.deepEqual(total.specPulls, { Arms: 1, Protection: 19 });
+});
+
+test('a display name with replacement patterns is shown as typed', async () => {
+  const { createRecruit } = await import('./recruit.mjs');
+  const userName = "A$&B$'C$`D$$E";
+  const recruit = createRecruit({
+    storage: '/nowhere', env: {}, sessionFromToken: () => ({ discordId: '1', userName }), canUser: async () => true,
+  });
+  const out = {};
+  const res = { writeHead: (status) => { out.status = status; }, end: (body) => { out.body = body; } };
+  await recruit.handlePage({ headers: { cookie: 'rf_session=x' } }, res, ['recruit'], new URL('http://x/recruit'));
+  assert.equal(out.status, 200);
+  assert.ok(out.body.includes('<span>A$&amp;B$&#39;C$`D$$E · </span>'));
 });
 
 test('the page can load its scoring, colours and font', async () => {

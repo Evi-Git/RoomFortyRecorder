@@ -286,7 +286,7 @@
 </dialog>
 
 <script type="module">
-import { bossParse, bossSpecs, metricsFor, playedSpecs, rankCandidates, specKey } from '/recruit/score.mjs';
+import { bossParse, bossSpecs, metricsFor, playedSpecs, rankCandidates, specKey, specsCounted, specsOffIn } from '/recruit/score.mjs';
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -443,21 +443,17 @@ const bosses = () => settings().bosses || [];
 // The picked classes that this tab has. A class picked on another tab stays
 // remembered, but never empties a tab that has nobody of that class.
 let active = new Set();
+// The switched-off specs of those classes; another tab's don't apply here.
+let off = new Set();
 
 /** Someone is shown when any spec they play is switched on; they stay one row. */
 const specOk = (c) => {
   const cls = norm(c.className);
   if (active.size && !active.has(cls)) return false;
-  if (![...specsOff].some((k) => k.startsWith(`${cls}|`))) return true;
-  return plays(c).some((s) => !specsOff.has(s.key));
+  if (![...off].some((k) => k.startsWith(`${cls}|`))) return true;
+  return plays(c).some((s) => !off.has(s.key));
 };
-/** The specs whose parses count (those with a chip), or null when none is off. */
-const chosenSpecs = (pool) => {
-  if (!specsOff.size) return null;
-  const keys = new Set();
-  pool.forEach((c) => plays(c).forEach((s) => { if (!specsOff.has(s.key)) keys.add(s.key); }));
-  return keys;
-};
+// The specs whose parses count (specsCounted), or null when none is off.
 let specs = null;
 
 const options = () => ({
@@ -661,9 +657,10 @@ const render = () => {
     ...(compare ? homeMatches : []),
   ].filter((c) => pullsOf(c) >= minPulls);
   renderClassFilter(base);
+  off = specsOffIn(specsOff, active);
   const pool = base.filter(specOk);
   const benchPool = homeMatches.filter(specOk);
-  specs = chosenSpecs([...pool, ...benchPool]);
+  specs = specsCounted([...pool, ...benchPool], off);
 
   // Ranking happens within what's shown: a class or a few specs against
   // each other, or everyone (parse is already a percentile within a spec).
@@ -687,7 +684,7 @@ const render = () => {
     const metrics = benchPool.map((c) => metricsFor(c, options()));
     summary.push(`<span><b>${esc(homeName())}</b> (${metrics.length}): median parse <b>${fmt(median(metrics.map((m) => m.parse)), 0)}</b> · early deaths <b>${fmt(median(metrics.map((m) => m.deathRate)))}</b> per pull · <b>${metrics.filter((m) => m.assigned.length).length}</b> on assigned mechanics</span>`);
   }
-  if (specsOff.size && rows.length) summary.push('<span>Parses count only the specs switched on; deaths and mechanics count every pull.</span>');
+  if (off.size && rows.length) summary.push('<span>Parses count only the specs switched on; deaths and mechanics count every pull.</span>');
   setHtml($('summary'), all.length ? summary.join('') : '');
 
   $('more').hidden = rows.length <= shown;

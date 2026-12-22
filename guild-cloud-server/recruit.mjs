@@ -154,7 +154,8 @@ export const createRecruit = ({ storage, readBody, json, fail, sessionFromToken,
       );
     }
     const page = await fs.readFile(path.join(HERE, 'recruit-page.html'), 'utf8');
-    return html(res, 200, page.replace('__USER__', escapeHtml(session.userName)));
+    // A function, so "$&" and the like in a display name stay as typed.
+    return html(res, 200, page.replace('__USER__', () => escapeHtml(session.userName)));
   };
 
   /** JSON API under /api/recruit. */
