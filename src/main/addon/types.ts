@@ -67,6 +67,8 @@ export type AddonSyncStatus = {
   addonUpToDate: boolean;
   /** Per-addon install/version/integrity snapshot for the Addon Manager UI. */
   addons: ManagedAddonInfo[];
+  /** False until the addon folders have been looked at for the first time. */
+  inspected?: boolean;
   /** Last written `RoomForty_Data` bundle hash (SHA-256). */
   bundleHash: string | null;
   /** Epoch ms of the last successful sync (or 304 check). */

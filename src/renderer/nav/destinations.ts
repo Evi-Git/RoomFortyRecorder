@@ -9,6 +9,7 @@
  * row, not in a group.
  */
 import {
+  ArrowBigUpDash,
   CalendarClock,
   CalendarDays,
   Castle,
@@ -354,6 +355,21 @@ export const DESTINATIONS: Destination[] = [
     keywords: ['members', 'permissions', 'ranks', 'roles', 'activity'],
     needs: 'owner',
     to: { page: Pages.Admin },
+  },
+  {
+    id: 'updates',
+    label: 'Updates',
+    group: 'setup',
+    icon: ArrowBigUpDash,
+    keywords: [
+      'update',
+      'check for updates',
+      'version',
+      'restart',
+      'addon',
+      'server',
+    ],
+    to: { page: Pages.Updates },
   },
 ];
 

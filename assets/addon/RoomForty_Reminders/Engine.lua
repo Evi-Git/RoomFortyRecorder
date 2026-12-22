@@ -114,19 +114,16 @@ function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit
 
   local identity = identityOverride or RF.GetPlayerIdentity()
   local includeShared = getSetting("reminders.showShared", false)
-  local personalKey = Reminders.PlanMerge.PersonalKeyFor(
-    Reminders.PlanMerge.BossKey(encounterId, difficultyId),
-    plan
-  )
+  local bossKey = Reminders.PlanMerge.BossKey(encounterId, difficultyId)
   local compiled, allLines, staticLines, assignments = Reminders.PlanMerge.CompilePlan(plan, timeline, identity, {
     includeShared = includeShared,
-    bossKey = personalKey,
+    bossKey = bossKey,
   })
   runtime.reminders = compiled
   runtime.allLines = allLines
   runtime.staticLines = staticLines
   runtime.assignments = assignments
-  runtime.pasteInfo = Reminders.PlanMerge.GetPasteInfo(personalKey)
+  runtime.pasteInfo = Reminders.PlanMerge.GetActivePasteInfo(bossKey, plan)
   -- Reminder ids can disappear with the old plan; the next tick restarts live glows.
   stopGlows()
   -- An officer's ready-check push lands after the ready check opened.
@@ -171,7 +168,7 @@ function Engine.Reload()
 end
 
 --- Collect unique `(encounterId, difficultyId)` boss plans available in Data.lua,
---- livePush, and (last) bosses that only have a pasted note.
+--- livePush, and (last) bosses that only have lines of the raider's own.
 function Engine.ListAvailableBosses()
   local seen = {}
   local list = {}
@@ -214,9 +211,9 @@ function Engine.ListAvailableBosses()
       end
     end
   end
-  local pastedKeys = Reminders.PlanMerge.ListPastedKeys(db)
-  for i = 1, #pastedKeys do
-    local key = pastedKeys[i]
+  local lineKeys = Reminders.PlanMerge.ListLineKeys(db)
+  for i = 1, #lineKeys do
+    local key = lineKeys[i]
     local enc, diff = string.match(key, "^(%d+)%-(%d+)$")
     enc = tonumber(enc)
     if enc and enc > 0 and not seen[key] then
@@ -226,13 +223,13 @@ function Engine.ListAvailableBosses()
         encounterId = enc,
         difficultyId = tonumber(diff),
         isCurrentWeek = false,
-        pastedOnly = true,
+        ownLinesOnly = true,
       }
     end
   end
   table.sort(list, function(a, b)
-    if a.pastedOnly ~= b.pastedOnly then
-      return b.pastedOnly == true
+    if a.ownLinesOnly ~= b.ownLinesOnly then
+      return b.ownLinesOnly == true
     end
     if a.isCurrentWeek ~= b.isCurrentWeek then
       return a.isCurrentWeek
@@ -319,7 +316,7 @@ function Engine.LoadDefaultPreview()
     end
     return Engine.LoadBoss(bosses[1].encounterId, bosses[1].difficultyId, nil, false)
   end
-  -- Only an untagged paste is left to show (bosses with a pasted note are listed above).
+  -- Only an untagged paste is left to show (bosses with lines of their own are listed above).
   if #Reminders.PlanMerge.ListPastedKeys() > 0 then
     return Engine.LoadBoss(0, 16, nil, false)
   end

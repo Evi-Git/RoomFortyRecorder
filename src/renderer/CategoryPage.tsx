@@ -67,9 +67,11 @@ import LockDialog from './LockDialog';
 import TagDialog from './TagDialog';
 import KillVideoDialog from './KillVideoDialog';
 import { PageHeader } from './components/PageHeader/PageHeader';
+import RecorderChip, { RECORDER_CHIP_HEADER } from './recorder/RecorderChip';
 import { EmptyState } from './components/States/States';
 import { DisabledReason } from './components/Tooltip/DisabledReason';
 import { nameAndReason } from './components/Tooltip/reason';
+import { cn } from './components/utils';
 
 interface IProps {
   category: VideoCategory;
@@ -844,8 +846,13 @@ const CategoryPage = (props: IProps) => {
             filteredState.length,
             correlatedState.length,
           )}
-          actions={actions}
-          className="px-7 pt-5"
+          actions={
+            <>
+              {!isClips && <RecorderChip />}
+              {actions}
+            </>
+          }
+          className={cn('px-7 pt-5', RECORDER_CHIP_HEADER)}
         />
         <div className="flex min-h-0 flex-1 flex-col gap-[18px] px-7 pb-5 pt-[18px]">
           {getVideoPlayer()}
@@ -864,7 +871,8 @@ const CategoryPage = (props: IProps) => {
       <PageHeader
         title={categoryLabel}
         subtitle={renderSubtitle(0, 0)}
-        className="px-7 pt-5"
+        actions={isClips ? undefined : <RecorderChip />}
+        className={cn('px-7 pt-5', RECORDER_CHIP_HEADER)}
       />
       <div className="px-7 pt-[18px]">
         <div className="surface-card flex justify-center px-6 py-12 text-center">

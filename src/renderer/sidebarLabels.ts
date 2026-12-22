@@ -1,9 +1,9 @@
 import { Phrase } from 'localisation/phrases';
 import { getLocalePhrase } from 'localisation/translations';
-import type { AppState } from 'main/types';
+import type { AppState, CloudStatus } from 'main/types';
 import type { SidebarLabels } from './sidebarStatus';
 
-/** The status card's wording in the app's language. */
+/** The sidebar's status wording in the app's language. */
 export const sidebarLabels = (
   language: AppState['language'],
 ): SidebarLabels => {
@@ -26,4 +26,50 @@ export const sidebarLabels = (
     connected: t(Phrase.SidebarConnected),
     watcherDown: t(Phrase.SidebarWatcherDown),
   };
+};
+
+/**
+ * How the sign-in reads: a variant (for the colour) and the short label for
+ * the states that aren't "connected".
+ */
+export const signInRow = (
+  cloudStatus: CloudStatus,
+  language: AppState['language'],
+): { variant: 'connected' | 'disconnected' | 'error'; rowLabel: string } => {
+  const phrase = (p: Phrase) => getLocalePhrase(language, p);
+  const { signIn } = cloudStatus;
+  switch (signIn.state) {
+    case 'off':
+      return {
+        variant: 'disconnected',
+        rowLabel: phrase(Phrase.StatusTitleDisconnected),
+      };
+    case 'signedOut':
+      return {
+        variant: 'disconnected',
+        rowLabel: phrase(Phrase.StatusTitleSignedOut),
+      };
+    case 'connecting':
+      return {
+        variant: 'disconnected',
+        rowLabel: phrase(Phrase.StatusRowConnecting),
+      };
+    case 'offline':
+      return { variant: 'error', rowLabel: phrase(Phrase.StatusRowOffline) };
+    case 'expired':
+      return { variant: 'error', rowLabel: phrase(Phrase.StatusRowExpired) };
+    case 'refused':
+      return { variant: 'error', rowLabel: phrase(Phrase.StatusRowRefused) };
+    default:
+      if (cloudStatus.migrated) {
+        return {
+          variant: 'error',
+          rowLabel: phrase(Phrase.StatusTitleMigrated),
+        };
+      }
+      return {
+        variant: 'connected',
+        rowLabel: phrase(Phrase.StatusTitleConnected),
+      };
+  }
 };

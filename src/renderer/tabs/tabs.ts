@@ -79,6 +79,7 @@ export const SINGLETON_PAGES = new Set<Pages>([
   Pages.InstantReplay,
   Pages.Live,
   Pages.Admin,
+  Pages.Updates,
 ]);
 
 export const defaultNav = (): NavState => ({
@@ -195,6 +196,8 @@ export const tabLabel = (tab: Tab): string => {
       return 'Scene';
     case Pages.Admin:
       return 'Admin';
+    case Pages.Updates:
+      return 'Updates';
     case Pages.Home:
       return 'Home';
     case Pages.Plans:

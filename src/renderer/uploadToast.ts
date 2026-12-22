@@ -31,5 +31,5 @@ export const failureToastText = (
       : {
           title: `${count} recordings did not upload`,
           description:
-            'The Cloud status in the sidebar lists them, with Try again.',
+            'Click the status line at the bottom of the sidebar to try again.',
         };

@@ -18,9 +18,12 @@ import { TabContext } from '../tabs/tabs';
 
 export type SettingsSection = 'application' | 'game' | 'pro';
 
+/** A card inside a Settings tab that a link can land on. */
+export type SettingsCardId = 'addon';
+
 /** What each page can be asked to show. */
 export type PageTargets = {
-  [Pages.Settings]: { tab: SettingsSection };
+  [Pages.Settings]: { tab: SettingsSection; section?: SettingsCardId };
   /** Top logs at a boss (and difficulty: 16 Mythic, 15 Heroic). */
   [Pages.TopLogs]: { encounterId: number; difficultyId?: 15 | 16 };
   /** The Dashboard at a raid night (`YYYY-MM-DD`), optionally one pull. */

@@ -235,6 +235,13 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await fs.promises.rm(tmpRoot, { recursive: true, force: true });
   });
 
+  test('says whether the addon folders have been looked at yet', async () => {
+    const sync = WowAddonSync.getInstance();
+    expect(sync.getStatus().inspected).toBe(false);
+    const res = await sync.refreshEnvironment();
+    expect(res.inspected).toBe(true);
+  });
+
   test('stays in standby without writing RoomForty_Data when no bundled manifest exists (C4)', async () => {
     const sync = WowAddonSync.getInstance();
     const res = await sync.syncNow(false);

@@ -35,6 +35,103 @@ const tab = async (t, name) => {
 const small = { width: 1100, height: 700 };
 const smallest = { width: 1024, height: 640 };
 
+// ---- Sidebar status strip, update arrow and recorder chip -------------------
+const STRIP = '[data-status="strip"], [data-status="strip-dot"]';
+
+/** Wait for the strip, showing this tone (and text, when unfolded). */
+const strip = async (t, tone, text) => {
+  const loc = t.page.locator(
+    `[data-status="strip"][data-state="${tone}"], [data-status="strip-dot"][data-state="${tone}"]`,
+  );
+  await (text ? loc.filter({ hasText: text }) : loc).first().waitFor({ timeout: 10000 });
+};
+/** All is well: no strip at all (checked once the app has had its answers). */
+const noStrip = async (t) => {
+  await t.settle(800);
+  if (await t.page.locator(STRIP).count()) throw new Error('the status strip is showing');
+};
+const openStrip = async (t) => {
+  await t.page.locator(STRIP).first().click({ timeout: 10000 });
+  await t.page.locator('[data-status-details]').waitFor({ timeout: 10000 });
+  await t.settle(500);
+};
+const fold = async (t) => {
+  await t.page.locator('svg.lucide-panel-left-close').locator('xpath=..').click();
+  await t.settle(500);
+};
+const unfold = async (t) => {
+  await t.page.locator('svg.lucide-panel-left-open').locator('xpath=..').click();
+  await t.settle(500);
+};
+const arrow = async (t, pulse) => {
+  await t.page.locator(`[data-nav="updates"][data-pulse="${pulse}"]`).waitFor({ timeout: 10000 });
+};
+const openUpdates = async (t) => {
+  await t.page.locator('[data-nav="updates"]').click({ timeout: 10000 });
+  await t.page.locator('[data-testid="updates-server"]').waitFor({ timeout: 10000 });
+  await t.settle(500);
+  // Away from the arrow, so its tooltip isn't in the shot (it closes on the
+  // second move outside).
+  await t.page.mouse.move(700, 850);
+  await t.settle(100);
+  await t.page.mouse.move(720, 852);
+  await t.settle(300);
+};
+const APP_READY = async (t) => {
+  await t.emit('updateStatus', { state: 'ready', version: '1.9.999' });
+  await t.emit('updateAvailable');
+};
+/** An addon update that was just installed (`/reload` to load it). */
+const ADDON_INSTALLED = {
+  installedVersion: '0.2.0',
+  bundledVersion: '0.2.0',
+  addonNotice: { from: '0.1.0', to: '0.2.0', needsGameRestart: false, at: 1 },
+};
+/** An addon update waiting to be installed. */
+const ADDON_WAITING = {
+  bundledVersion: '0.2.0',
+  addonUpToDate: false,
+  rowState: 'updateAvailable',
+};
+const OLD_SERVER = { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.120', app: '1.9.196' } } };
+const RAIDER_PERMS = {
+  'pullDesk:permissionsMe': {
+    ok: true,
+    data: { owner: false, viewAs: null, roles: ['raider'], can: { analysisView: false, liveWatch: true } },
+  },
+};
+const LOG_FOLDER_ERROR = 'Retail log path is not a folder: D:\\World of Warcraft\\_retail_\\Logs';
+const QUEUED_PULL = {
+  'pullDesk:uploadState': {
+    ok: true,
+    data: {
+      last: { state: 'queued', encounterName: "Kith'ix", difficultyId: 16, result: 'wipe', at: Date.parse('2026-10-21T22:41:00') },
+      backfill: null,
+    },
+  },
+};
+
+/** The page's recorder chip, in this tone. */
+const chip = async (t, tone) => {
+  await t.page
+    .locator(`[data-status="recorder-chip"][data-state="${tone}"]:visible`)
+    .waitFor({ timeout: 10000 });
+};
+/** The header holding the chip must not wrap its buttons onto a second line. */
+const oneLineHeader = async (t) => {
+  const wrapped = await t.page.locator('[data-status="recorder-chip"]:visible').evaluate((el) => {
+    const actions = el.parentElement;
+    return actions.getBoundingClientRect().top >= actions.previousElementSibling.getBoundingClientRect().bottom - 10;
+  });
+  if (wrapped) throw new Error('the page header wrapped onto a second line');
+};
+const record = async (t) => {
+  await t.emit('updateMicStatus', 2);
+  await t.emit('updateSaveStatus', 0); // SaveStatus.Saving
+  await t.emit('updateRecStatus', 1, '');
+  await t.emit('updateActivityStatus', { category: 'Raids', start: Date.now() - 134000 });
+};
+
 // A made-up night for the Dashboard: a kill, two wipes and a reset, with
 // deaths, a boss health curve, prep and meters (the test logs have none).
 const dashFixture = (rich = false) => {
@@ -1172,7 +1269,7 @@ export const scenes = [
   },
   {
     name: 'settings-addon-updates',
-    shows: 'Settings > Game: WoW Addon Manager "Addon updates" row (downloaded addon, Check now)',
+    shows: 'Settings > Game: WoW Addon Manager "Addon updates" row, now a link to the Updates page',
     steps: async (t) => {
       await t.nav('General');
       await t.page.getByRole('tab', { name: 'Game', exact: true }).click();
@@ -1726,18 +1823,18 @@ export const scenes = [
   },
   {
     name: 'update-notifier',
-    shows: 'An update downloaded: toast and sidebar button',
+    shows: 'An app update downloaded: toast, and the update arrow pulsing',
     steps: async (t) => {
-      await t.emit('updateStatus', { state: 'ready', version: '1.9.126' });
-      await t.emit('updateAvailable');
+      await APP_READY(t);
       await t.text('update', { timeout: 10000 });
+      await arrow(t, 'app');
     },
   },
 
   // ---- Failure variants ----------------------------------------------------
   {
     name: 'fail-signed-out',
-    shows: 'Signed out: Dashboard says to sign in',
+    shows: 'Signed out: Dashboard says to sign in; the sidebar strip says "Not signed in", details open with Sign in',
     init: {
       config: { cloudSessionToken: '', cloudDiscordName: '' },
       answers: {
@@ -1748,58 +1845,57 @@ export const scenes = [
     steps: async (t) => {
       await t.nav('Dashboard');
       await t.settle(1000);
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(800);
+      await strip(t, 'warn', 'Not signed in');
+      await openStrip(t);
+      await t.page.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
     },
   },
   {
     name: 'status-offline',
-    shows: 'Sidebar card: guild server unreachable, retrying with a countdown',
+    shows: 'Strip: guild server unreachable; details with the retry countdown and Try now',
     init: {
       signIn: { state: 'offline', attempt: 2, nextRetryIn: 25000 },
     },
     steps: async (t) => {
-      await t.settle(500);
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(800);
+      await strip(t, 'bad');
+      await openStrip(t);
+      await t.page.getByRole('button', { name: 'Try now', exact: false }).waitFor();
     },
   },
   {
     name: 'status-expired',
-    shows: 'Sidebar card: sign-in expired, with the server reason',
+    shows: 'Strip: sign-in expired; details with the server reason and Sign in again',
     init: {
       signIn: { state: 'expired', reason: 'Invalid or expired Discord session' },
     },
     steps: async (t) => {
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(800);
+      await strip(t, 'bad');
+      await openStrip(t);
+      await t.text('Invalid or expired Discord session');
     },
   },
   {
     name: 'status-signing-in',
-    shows: 'Sidebar card: Sign in again pressed, waiting for Discord, with Cancel',
+    shows: 'Strip details: Sign in again pressed, waiting for Discord with Cancel (kept after closing and reopening)',
     init: {
       signIn: { state: 'expired', reason: 'Invalid or expired Discord session' },
     },
     steps: async (t) => {
-      // Discord never answers: the card stays on "Waiting for Discord".
+      // Discord never answers: the details stay on "Waiting for Discord".
       await t.page.evaluate(() =>
         window.__harness.answer('signInWithDiscord', () => new Promise(() => {})),
       );
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(800);
+      await openStrip(t);
       await t.page.getByRole('button', { name: 'Sign in again', exact: true }).click();
       await t.page.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
-      // The card can close as the browser takes focus; look again.
-      await t.page.mouse.move(700, 450);
-      await t.settle(500);
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(800);
+      await t.key('Escape');
+      await openStrip(t);
+      await t.page.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
     },
   },
   {
     name: 'status-sign-in-failed',
-    shows: 'Sidebar card: sign-in came back with a reason (no Room Forty role)',
+    shows: 'Strip details: sign-in came back with a reason (no Room Forty role)',
     init: {
       signIn: { state: 'expired', reason: 'Invalid or expired Discord session' },
       answers: {
@@ -1812,8 +1908,7 @@ export const scenes = [
       },
     },
     steps: async (t) => {
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(800);
+      await openStrip(t);
       await t.page.getByRole('button', { name: 'Sign in again', exact: true }).click();
       await t.page.getByText('no Room Forty role yet').waitFor();
       await t.settle(300);
@@ -1857,18 +1952,19 @@ export const scenes = [
   },
   {
     name: 'status-refused',
-    shows: 'Sidebar card: signed in but not allowed (role check)',
+    shows: 'Strip: signed in but not allowed (role check), details open',
     init: {
       signIn: { state: 'refused', reason: 'You no longer have a Room Forty raider role.' },
     },
     steps: async (t) => {
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(800);
+      await strip(t, 'bad');
+      await openStrip(t);
+      await t.text('no longer have a Room Forty raider role');
     },
   },
   {
     name: 'status-upload-failed',
-    shows: 'Sidebar card: two video uploads that failed (storage full, stalled) with Try again and Dismiss, plus the toast',
+    shows: 'Strip: two video uploads that failed (storage full, stalled) details with Try again and Dismiss, plus the toast',
     steps: async (t) => {
       await t.settle(500);
       await t.emit('uploadFailures', [
@@ -1896,16 +1992,16 @@ export const scenes = [
         message: 'The upload stalled. Check your connection and try again.',
       });
       await t.settle(400);
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(800);
+      await strip(t, 'bad', '2 uploads failed');
+      await openStrip(t);
     },
   },
   {
     name: 'status-connecting',
-    shows: 'Sidebar card: checking the sign-in',
+    shows: 'Checking the sign-in, before the first answer: nothing shows in the sidebar',
     init: { signIn: { state: 'connecting' } },
     steps: async (t) => {
-      await t.settle(500);
+      await noStrip(t);
     },
   },
   {
@@ -2001,141 +2097,168 @@ export const scenes = [
       : []),
   ]),
 
-  // ---- Sidebar status card (design A): every state, wide and folded --------
+  // ---- Sidebar status strip: every state, wide and folded ------------------
   {
-    name: 'status-ready',
-    shows: 'Sidebar card: ready to record, guild server 1.9.146, signed in',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    name: 'sidebar-all-well',
+    shows: 'All well (WoW open): no strip, the arrow not pulsing, the version under the icon row',
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
-      await t.settle(600);
+      await noStrip(t);
+      await arrow(t, 'none');
+    },
+  },
+  {
+    name: 'sidebar-all-well-folded',
+    shows: 'All well, sidebar folded: no status dot, icon column in two columns',
+    continue: true,
+    steps: async (t) => {
+      await fold(t);
+      await noStrip(t);
     },
   },
   {
     name: 'status-recording',
-    shows: 'Sidebar card: recording with the timer, mic listening',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    shows: 'Strip while recording: REC dot, timer, saving and mic',
     steps: async (t) => {
-      await t.emit('updateMicStatus', 2);
-      await t.emit('updateRecStatus', 1, '');
-      await t.emit('updateActivityStatus', { category: 'Raids', start: Date.now() - 125000 });
-      await t.settle(1200);
+      await record(t);
+      await strip(t, 'rec', '02:1');
+    },
+  },
+  {
+    name: 'strip-recording-problem',
+    shows: 'Strip while recording with a problem beside the timer (log folder unwatched), details open with Force Stop first',
+    steps: async (t) => {
+      await record(t);
+      await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
+      await strip(t, 'rec');
+      await openStrip(t);
+      await t.page.getByRole('button', { name: 'Force Stop', exact: true }).waitFor();
+    },
+  },
+  {
+    name: 'strip-crash-report',
+    shows: 'Strip: a crash report; details with the reason and Dismiss',
+    steps: async (t) => {
+      await t.page.evaluate(() =>
+        window.__harness.emit('updateErrorReport', { date: new Date(), reason: 'OBS crashed: exit code 3221225477' }),
+      );
+      await strip(t, 'bad', 'Crash report');
+      await openStrip(t);
+      await t.page.getByRole('button', { name: 'Dismiss', exact: true }).waitFor();
     },
   },
   {
     name: 'status-not-ready',
-    shows: 'Sidebar card: not ready, with the recorder reason, and the hover card',
+    shows: 'Strip: not ready, details with the recorder reason and the way to Settings',
     steps: async (t) => {
-      await t.emit('updateRecStatus', 2, 'Retail log path is not a folder: D:\\World of Warcraft\\_retail_\\Logs');
-      await t.settle(400);
-      await t.page.locator('[data-status="recorder"]').hover();
-      await t.settle(900);
+      await t.emit('updateRecStatus', 2, LOG_FOLDER_ERROR);
+      await strip(t, 'bad', 'Not ready');
+      await openStrip(t);
     },
   },
   {
-    name: 'status-needs-update',
-    shows: 'Sidebar card: guild server older than SERVER_CHANGED_IN (warning line, hover card)',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.120', app: '1.9.146' } } } },
+    name: 'updates-server-behind-owner',
+    shows: 'Updates page, owner, guild server older than SERVER_CHANGED_IN: no strip, "Run update-server.cmd on the server PC"',
+    init: { answers: OLD_SERVER },
     steps: async (t) => {
-      await t.emit('updateRecStatus', 3, '');
-      await t.settle(800);
-      await t.page.locator('[data-status="server"]').hover();
-      await t.settle(900);
+      await noStrip(t);
+      await openUpdates(t);
+      await t.text('Run update-server.cmd on the server PC');
+    },
+  },
+  {
+    name: 'updates-server-behind-raider',
+    shows: 'Updates page, raider, guild server behind: "until the guild owner updates it"',
+    init: { answers: { ...OLD_SERVER, ...RAIDER_PERMS } },
+    steps: async (t) => {
+      await openUpdates(t);
+      await t.text('until the guild owner updates it');
+      if (await t.page.getByText('Run update-server.cmd', { exact: false }).count()) {
+        throw new Error('a raider sees the owner text');
+      }
     },
   },
   {
     name: 'status-last-pull',
-    shows: 'Sidebar card: third line, last pull queued (guild server was unreachable)',
-    init: {
-      answers: {
-        'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } },
-        'pullDesk:uploadState': { ok: true, data: { last: { state: 'queued', encounterName: "Kith'ix", difficultyId: 16, result: 'wipe', at: Date.parse('2026-10-21T22:41:00') }, backfill: null } },
-      },
-    },
+    shows: 'Strip: last pull queued (guild server was unreachable), details open',
+    init: { answers: QUEUED_PULL },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
-      await t.settle(800);
+      await strip(t, 'warn', 'queued');
+      await openStrip(t);
     },
   },
   {
     name: 'status-watcher-down',
-    shows: "Sidebar card: warning line \"Can't see the combat log folder, retrying\" (folder and reason on hover)",
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    shows: "Strip: \"Can't see the combat log folder\", details with the folder and reason",
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
-      await t.settle(800);
-      await t.page.locator('[data-status="log-watcher"]').hover();
-      await t.settle(500);
+      await strip(t, 'warn');
+      await openStrip(t);
+      await t.text('ENOENT');
     },
   },
   {
     name: 'status-watcher-recovered',
-    shows: 'Sidebar card: the warning line is gone once the watcher is back',
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
+    shows: 'Strip gone once the watcher is back',
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
-      await t.settle(500);
+      await strip(t, 'warn');
       await t.emit('updateCombatLoggingStatus', WATCHER_UP);
-      await t.settle(800);
+      await noStrip(t);
     },
   },
   {
     name: 'status-rail-watcher-down',
-    shows: 'Folded sidebar: the status dot turns yellow, hover card has the warning line',
+    shows: 'Folded sidebar: yellow strip dot, details with the warning',
     viewport: smallest,
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
       await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
-      await t.settle(600);
-      await t.page.locator('[data-status="recorder"]').hover();
-      await t.settle(900);
+      await strip(t, 'warn');
+      await openStrip(t);
     },
   },
   {
     name: 'status-rail-ready',
-    shows: 'Folded sidebar (1024x640): green dot, hover card with the lines',
+    shows: 'Folded sidebar (1024x640), all well: no dot',
     viewport: smallest,
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.146', app: '1.9.146' } } } },
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
-      await t.settle(600);
-      await t.page.locator('[data-status="recorder"]').hover();
-      await t.settle(900);
+      await noStrip(t);
     },
   },
   {
     name: 'status-rail-attention',
-    shows: 'Folded sidebar: recorder not ready + server needs an update (second dot)',
+    shows: 'Folded sidebar: red strip dot (recorder not ready); the old server alone adds none',
     viewport: smallest,
-    init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.120', app: '1.9.146' } } } },
+    init: { answers: OLD_SERVER },
     steps: async (t) => {
       await t.emit('updateRecStatus', 2, 'Retail log path is not a folder');
-      await t.settle(800);
+      await strip(t, 'bad');
     },
   },
   {
     name: 'status-rail-recording',
-    shows: 'Folded sidebar: recording (breathing crimson REC dot), hover card with Force end',
+    shows: 'Folded sidebar: recording (REC dot), details with Force Stop',
     viewport: smallest,
     steps: async (t) => {
       await t.emit('updateRecStatus', 1, '');
-      await t.settle(500);
-      await t.page.locator('[data-status="recorder"]').hover();
-      await t.settle(900);
+      await strip(t, 'rec');
+      await openStrip(t);
+      await t.page.getByRole('button', { name: 'Force Stop', exact: true }).waitFor();
     },
   },
   {
     name: 'status-1100-unfolded',
-    shows: 'Sidebar unfolded at 1100x700: nav list scrolls, status card and bottom bar stay',
+    shows: 'Sidebar unfolded at 1100x700 with a problem: nav list scrolls, strip and bottom bar stay',
     viewport: small,
     steps: async (t) => {
-      await t.page.locator('svg.lucide-panel-left-open').locator('xpath=..').click();
-      await t.settle(800);
-      await t.emit('updateRecStatus', 3, '');
-      await t.settle(400);
+      await unfold(t);
+      await t.emit('updateRecStatus', 2, LOG_FOLDER_ERROR);
+      await strip(t, 'bad');
     },
   },
 
@@ -2494,7 +2617,7 @@ export const scenes = [
   {
     name: 'sidebar-a-full',
     shows:
-      'Layout A sidebar at 1440x900: search box, Home, Review/Media groups, Raids current (a static page, so the shot is repeatable), Dashboard "2 new" (the badge hides while the Dashboard itself is open), status card, Go live and icon row pinned at the bottom',
+      'Layout A sidebar at 1440x900: search box, Home, Review/Media groups, Raids current (a static page, so the shot is repeatable), Dashboard "2 new" (the badge hides while the Dashboard itself is open), Go live and icon row pinned at the bottom (no strip: all well)',
     init: {
       answers: {
         'pullDesk:list': {
@@ -2562,13 +2685,13 @@ export const scenes = [
     },
   },
   {
-    name: 'sidebar-a-status-hover',
-    shows: 'Layout A: the status card hover opens to the right, bottom-aligned, not off-screen',
+    name: 'sidebar-a-status-details',
+    shows: 'Layout A: the strip details open to the right, bottom-aligned, not off-screen',
     steps: async (t) => {
       await t.emit('updateRecStatus', 3, '');
-      await t.settle(500);
-      await t.page.locator('[data-status="recorder"]').hover();
-      await t.settle(900);
+      await t.emit('updateCombatLoggingStatus', WATCHER_DOWN);
+      await strip(t, 'warn');
+      await openStrip(t);
     },
   },
   {
@@ -5098,3 +5221,139 @@ scenes.push(
     },
   },
 );
+
+// --- W7b: update arrow, Updates page, recorder chip ---
+scenes.push(
+  {
+    name: 'arrow-pulse-app',
+    shows: 'Update arrow pulsing: an app update is ready (tooltip)',
+    steps: async (t) => {
+      await APP_READY(t);
+      await arrow(t, 'app');
+      await t.page.locator('[data-nav="updates"]').hover();
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'arrow-pulse-addon',
+    shows: 'Update arrow pulsing: an addon update is waiting (tooltip)',
+    init: { addon: ADDON_WAITING },
+    steps: async (t) => {
+      await arrow(t, 'addon');
+      await t.page.locator('[data-nav="updates"]').hover();
+      await t.settle(900);
+    },
+  },
+  {
+    name: 'updates-idle',
+    shows: 'Updates page: app, addon and guild server with nothing to do',
+    steps: async (t) => {
+      await openUpdates(t);
+      await arrow(t, 'none');
+    },
+  },
+  {
+    name: 'updates-app-ready',
+    shows: 'Updates page: an app update is ready, "Restart to update"',
+    steps: async (t) => {
+      await APP_READY(t);
+      await openUpdates(t);
+      await t.page.getByRole('button', { name: /Restart to update/ }).first().waitFor();
+    },
+  },
+  {
+    name: 'updates-addon-reload',
+    shows: 'Updates page: the addon was just updated, "type /reload"; the pulse stops once opened',
+    init: { addon: ADDON_INSTALLED },
+    steps: async (t) => {
+      await arrow(t, 'addon');
+      await openUpdates(t);
+      await t.text('If WoW was open, type /reload');
+      await arrow(t, 'none');
+    },
+  },
+  {
+    name: 'updates-addon-waiting',
+    shows: 'Updates page: an addon update is waiting, with the Update button',
+    init: { addon: ADDON_WAITING },
+    steps: async (t) => {
+      await openUpdates(t);
+      await t.text('Update available');
+      await arrow(t, 'addon');
+    },
+  },
+);
+
+// The chip on each of its pages: waiting, ready and recording at 1440x900,
+// then recording at 1024x640 with the sidebar unfolded (just the dot).
+for (const [label, key] of [
+  ['Scene', 'scene'],
+  ['Raids', 'raids'],
+  ['Mythic+', 'mythicplus'],
+  ['Manual', 'manual'],
+]) {
+  scenes.push(
+    {
+      name: `chip-${key}-waiting`,
+      shows: `${label}: recorder chip, waiting for WoW`,
+      steps: async (t) => {
+        await t.nav(label);
+        await t.settle(800);
+        await chip(t, 'quiet');
+        await oneLineHeader(t);
+      },
+    },
+    {
+      name: `chip-${key}-ready`,
+      shows: `${label}: recorder chip, ready to record`,
+      continue: true,
+      steps: async (t) => {
+        await t.emit('updateRecStatus', 3, '');
+        await chip(t, 'good');
+        await oneLineHeader(t);
+      },
+    },
+    {
+      name: `chip-${key}-recording`,
+      shows: `${label}: recorder chip while recording, with the timer, saving and mic`,
+      continue: true,
+      steps: async (t) => {
+        await record(t);
+        await chip(t, 'rec');
+        await t.settle(500);
+        await oneLineHeader(t);
+      },
+    },
+    {
+      name: `chip-${key}-narrow`,
+      shows: `${label} at 1024x640, sidebar unfolded: the chip is just its dot, the header on one line`,
+      viewport: smallest,
+      steps: async (t) => {
+        await unfold(t);
+        await t.nav(label);
+        await t.settle(800);
+        await record(t);
+        await chip(t, 'rec');
+        await t.settle(500);
+        await oneLineHeader(t);
+        const box = await t.page.locator('[data-status="recorder-chip"]:visible').boundingBox();
+        if (box.width > 32) throw new Error(`the chip did not fold to its dot (${box.width}px)`);
+      },
+    },
+  );
+}
+
+scenes.push({
+  name: 'chip-details',
+  shows: 'Scene: the chip focused by keyboard, details open below it (recording: Force Stop, mic, last pull)',
+  init: { answers: QUEUED_PULL },
+  steps: async (t) => {
+    await t.nav('Scene');
+    await record(t);
+    await chip(t, 'rec');
+    await t.page.locator('[data-status="recorder-chip"]:visible').focus();
+    await t.page.getByRole('button', { name: 'Force Stop', exact: true }).waitFor({ timeout: 5000 });
+    await t.text('Last pull: queued');
+    await t.settle(500);
+  },
+});
