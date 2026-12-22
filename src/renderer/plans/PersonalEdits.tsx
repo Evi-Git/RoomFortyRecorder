@@ -72,6 +72,10 @@ const unavailableText = (state: AddonSyncState | null): string => {
 const truncate = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n - 1)}…` : s;
 
+/** m:ss, with the sign a line before the pull needs ("-0:10"). */
+const signedClock = (t: number) =>
+  Math.round(t) < 0 ? `-${clock(-t)}` : clock(t);
+
 /** "P2 1:20" for a phase timer, "1:20" for a pull timer, '' when unknown. */
 const timeText = (x: {
   t: number | null;
@@ -80,8 +84,8 @@ const timeText = (x: {
 }) => {
   if (x.t == null) return '';
   return x.timer === 'phase' && x.ph != null
-    ? `P${x.ph} ${clock(x.t)}`
-    : clock(x.t);
+    ? `P${x.ph} ${signedClock(x.t)}`
+    : signedClock(x.t);
 };
 
 const chipsOf = (
@@ -227,6 +231,8 @@ const CustomRow = ({
       <span className="min-w-0 text-sm text-foreground-lighter" title={name}>
         {truncate(name, 120)}
       </span>
+      {c.hidden && <Chip text="Hidden" />}
+      {c.muted && <Chip text="Muted" />}
       <Button
         variant="ghost"
         size="xs"
@@ -368,9 +374,9 @@ const PersonalEdits = ({
   const header = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <p className="max-w-3xl text-sm text-foreground">
-        Edits you make in game (<code>/rf personal test</code> for now) show
-        here after a <code>/reload</code>. Changes you make here reach the game
-        after your next <code>/reload</code>.
+        Edits you make in game (<code>/rf timeline</code>) show here after a{' '}
+        <code>/reload</code>. Changes you make here reach the game after your
+        next <code>/reload</code>.
       </p>
       {upload?.error ? (
         <span role="alert" className="text-sm text-error-text">

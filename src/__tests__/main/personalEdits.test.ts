@@ -202,6 +202,26 @@ describe('describePersonal', () => {
     }
   });
 
+  test('an added or pasted line says when it is hidden or muted', () => {
+    const v = describePersonal(
+      normalizeBuckets({
+        '1-16': {
+          rev: 1,
+          overrides: {},
+          custom: [
+            { id: 'own:1:1', source: 'added', hidden: true, muted: true },
+            { id: 'p9', source: 'paste' },
+          ],
+        },
+      }),
+      null,
+      null,
+    );
+    expect(v.bosses[0].custom[0]).toMatchObject({ hidden: true, muted: true });
+    expect(v.bosses[0].custom[1]).not.toHaveProperty('hidden');
+    expect(v.bosses[0].custom[1]).not.toHaveProperty('muted');
+  });
+
   test('works without any plan index', () => {
     const v = describePersonal(buckets, null, null);
     expect(v.bosses.every((b) => !b.hasPlan)).toBe(true);

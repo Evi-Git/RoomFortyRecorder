@@ -161,6 +161,23 @@ describe('PersonalEdits', () => {
     expect(screen.getByText('P2 2:00')).toBeTruthy();
   });
 
+  test('an added line shows when it is off or silent, and a time before the pull', async () => {
+    const v = fixture();
+    Object.assign(v.bosses[0].custom[1], {
+      t: -10,
+      timer: 'pull',
+      ph: null,
+      hidden: true,
+      muted: true,
+    });
+    setup(v);
+    await renderView();
+    expect(await screen.findByText('-0:10')).toBeTruthy();
+    expect(screen.getAllByText('Hidden')).toHaveLength(2);
+    expect(screen.getAllByText('Muted')).toHaveLength(2);
+    expect(screen.getByText('/rf timeline')).toBeTruthy();
+  });
+
   test('Dismiss sends personalDismiss and shows the returned view', async () => {
     const after = fixture();
     after.bosses[0].overrides = [];
