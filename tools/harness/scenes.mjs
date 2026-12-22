@@ -4597,8 +4597,8 @@ const attendanceScene = async (t) => {
   if (ATTENDANCE_NIGHTS.cancelledId) {
     ops.push({ op: 'set', path: ['cancelled', ATTENDANCE_NIGHTS.cancelledId], value: { by: HARNESS_DISCORD_ID, at: ATTENDANCE_NOW - DAY_MS, note: 'Bank holiday' } });
   }
-  // The officer's mark the report shows as marked (Yargi benched).
-  const marked = ATTENDANCE_REPORT.nights.find((n) => n.nightId && n.players.pseed0013?.marked);
+  // The officer's mark the report shows as marked (Yargi, There).
+  const marked = ATTENDANCE_REPORT.nights.find((n) => n.nightId && n.players.pseed0013?.marked && n.players.pseed0013.result === 'attended');
   if (marked) ops.push({ op: 'set', path: ['marks', marked.nightId, 'pseed0013'], value: 'benched' });
   await seedCalendar(t, ops);
   await openCalendar(t, 'attendance');
@@ -4691,17 +4691,19 @@ scenes.push(
   },
   {
     name: 'cal-attendance-table',
-    shows: 'Attendance tab (officer): 20 players by role × the last weeks of nights (newest first), a cancelled and an unscheduled night, a no-logs night, a marked cell, per-player rate, and the notes (Warcraft Logs, unmatched names)',
+    viewport: CAL_TALL,
+    shows: 'Attendance tab (officer): 20 players by role × the last weeks of nights (newest first), a cancelled and an unscheduled night, a no-logs night, a marked cell, per-player rate, a late starter and one not in the app, the no-pulls list, and the notes (Warcraft Logs, unmatched names)',
     init: { answers: ATTENDANCE_ANSWERS },
     steps: async (t) => {
       await attendanceScene(t);
-      await t.text('Unmatched in logs');
+      await t.text('No pulls and no post out');
+      await t.text('Not in the app yet');
       await t.settle(300);
     },
   },
   {
     name: 'cal-attendance-mark',
-    shows: 'Attendance tab (officer): the mark menu open on a past night (Benched / Excused), and the cell after choosing Excused',
+    shows: 'Attendance tab (officer): the mark menu open on a past night (There / Out / No-show) after choosing Out',
     init: { answers: ATTENDANCE_ANSWERS },
     steps: async (t) => {
       await attendanceScene(t);
@@ -4709,7 +4711,7 @@ scenes.push(
       await cell.waitFor({ timeout: 10000 });
       await cell.click();
       const menu = t.page.getByRole('dialog');
-      await menu.getByRole('button', { name: 'Excused' }).click();
+      await menu.getByRole('button', { name: 'Out' }).click();
       await t.settle(1200);
       const marks = await t.ipc({ action: 'docGet', type: 'calendar', id: 'config' });
       const doc = marks?.data?.data ?? marks?.data?.doc ?? marks?.data ?? {};
@@ -4728,6 +4730,7 @@ scenes.push(
       await t.text('Unmatched in logs');
       if (await t.page.getByRole('button', { name: /Mark this night/ }).count()) throw new Error('raider: sees mark buttons');
       if (await t.page.getByRole('tab', { name: 'Schedule' }).count()) throw new Error('raider: sees the Schedule tab');
+      if (await t.page.getByText('No pulls and no post out').count()) throw new Error('raider: sees the no-pulls list');
       await t.settle(300);
     },
   },

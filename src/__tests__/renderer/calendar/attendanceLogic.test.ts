@@ -6,12 +6,16 @@ import {
   difficultyWord,
   effective,
   markable,
+  MARK_CHOICES,
   newestFirst,
   nightWords,
   rangeFor,
+  rateCell,
   rateText,
+  RESULT_GLYPH,
   summarize,
   unmatchedNights,
+  unseen,
   wclNights,
   MAX_DAYS,
   RANGES,
@@ -94,28 +98,29 @@ describe('ranges', () => {
 });
 
 describe('summary and rate', () => {
-  test('rate is attended over attended, no-show and no answer', () => {
+  test('rate is there over there, out and no-show', () => {
     const nights = [
-      night({ a: P('attended') }),
+      night({ a: P('attended', { pulls: 9 }) }),
       night({ a: P('attended', { status: 'late' }) }),
-      night({ a: P('noshow', { status: 'present' }) }),
-      night({ a: P('pending') }),
-      night({ a: P('benched') }),
-      night({ a: P('excused') }),
-      night({ a: P('unknown') }),
+      night({ a: P('noshow') }),
+      night({ a: P('excused', { status: 'absent' }) }),
+      night({ a: P('unknown', { status: 'late' }) }),
       night({ a: P('upcoming') }),
     ];
     const s = summarize('a', nights);
-    expect(s).toMatchObject({
-      attended: 2,
-      noshow: 1,
-      pending: 1,
-      benched: 1,
-      excused: 1,
-      late: 1,
-    });
+    expect(s).toMatchObject({ there: 2, out: 1, noshow: 1, late: 1 });
     expect(s.rate).toBe(0.5);
     expect(rateText(s.rate)).toBe('50%');
+  });
+  test("an older server's pending and benched read as There", () => {
+    const nights = [night({ a: P('pending') }), night({ a: P('benched') })];
+    expect(effective(nights[0], 'a', {})!.result).toBe('attended');
+    expect(effective(nights[1], 'a', {})!.result).toBe('attended');
+    expect(summarize('a', nights)).toMatchObject({ there: 2, rate: 1 });
+    expect(RESULT_GLYPH.pending).toBe(RESULT_GLYPH.attended);
+    expect(cellTitle(nights[0], 'Abe', P('attended'), 'd')).toMatch(
+      /There · 0\/20 pulls/,
+    );
   });
   test('cancelled and unscheduled nights never count', () => {
     const nights = [
@@ -126,19 +131,121 @@ describe('summary and rate', () => {
     expect(summarize('a', nights).rate).toBe(1);
   });
   test('no counted nights: no rate', () => {
-    expect(summarize('a', [night({ a: P('excused') })]).rate).toBeNull();
+    expect(summarize('a', [night({ a: P('unknown') })]).rate).toBeNull();
     expect(rateText(null)).toBe('–');
     expect(rateText(0.666)).toBe('67%');
   });
   test('a mark in the live config wins over the report', () => {
     const nt = night({ a: P('noshow') });
-    const marks = { [nt.nightId!]: { a: 'excused' as const } };
-    expect(effective(nt, 'a', marks)).toMatchObject({
-      result: 'excused',
+    const marked = (mark: 'benched' | 'excused' | 'noshow') =>
+      effective(nt, 'a', { [nt.nightId!]: { a: mark } });
+    expect(marked('benched')).toMatchObject({
+      result: 'attended',
       marked: true,
     });
-    expect(effective(nt, 'a', {})!.result).toBe('noshow');
-    expect(summarize('a', [nt], marks).excused).toBe(1);
+    expect(marked('excused')!.result).toBe('excused');
+    expect(marked('noshow')!.result).toBe('noshow');
+    expect(effective(nt, 'a', {})).toMatchObject({ marked: false });
+    expect(MARK_CHOICES.map((c) => c.label)).toEqual([
+      'There',
+      'Out',
+      'No-show',
+      'Clear the mark',
+    ]);
+  });
+  test('nights before the first sign-in never count or take a mark', () => {
+    const nt = night({}, { early: { a: 3, b: 0 } });
+    const marks = { [nt.nightId!]: { a: 'noshow' as const } };
+    expect(effective(nt, 'a', marks)).toBeUndefined();
+    expect(summarize('a', [nt], marks).rate).toBeNull();
+    expect(cellTitle(nt, 'Abe', undefined, 'd', 3)).toMatch(
+      /Before they joined the app · 3\/20 pulls/,
+    );
+    expect(cellTitle(nt, 'Abe', undefined, 'd', 0)).toMatch(/joined the app$/);
+  });
+});
+
+describe('the rate cell', () => {
+  const from = Date.UTC(2026, 11, 1);
+  const joined = Date.UTC(2027, 0, 5, 17);
+  const sum = { there: 10, out: 2, noshow: 0, late: 1, rate: 10 / 12 };
+  test('rate, out and no-shows', () => {
+    expect(rateCell(sum, undefined, from)).toEqual({
+      main: '83%',
+      line: 'out 2 of 12 · 0 no-shows',
+      since: null,
+      title: '12 counted nights: 10 there, 2 out, 0 no-shows. 1 late.',
+    });
+    expect(rateCell({ ...sum, noshow: 1 }, undefined, from).line).toBe(
+      'out 2 of 13 · 1 no-show',
+    );
+  });
+  test('says since when they started inside the range', () => {
+    const cell = rateCell(sum, joined, from);
+    expect(cell.since).toBe('since Jan 5');
+    expect(cell.title).toMatch(/Counted since Jan 5\.$/);
+    expect(rateCell(sum, from, from).since).toBeNull();
+  });
+  test('never signed in, or nothing counted', () => {
+    expect(rateCell(sum, null, from)).toMatchObject({
+      main: 'Not in the app yet',
+      line: null,
+    });
+    const none = { there: 0, out: 0, noshow: 0, late: 0, rate: null };
+    expect(rateCell(none, undefined, from)).toMatchObject({
+      main: '–',
+      line: null,
+    });
+  });
+});
+
+describe('no pulls and no post out', () => {
+  const team = {
+    players: Object.fromEntries(
+      ['a', 'b', 'c', 'd', 'e'].map((id, order) => [
+        id,
+        {
+          name: id.toUpperCase(),
+          role: 'ranged',
+          discordId: null,
+          note: '',
+          order,
+        },
+      ]),
+    ),
+  } as never;
+  const players = {
+    a: P('attended'),
+    b: P('attended', { pulls: 5 }),
+    c: P('excused'),
+    d: P('pending'),
+    e: P('attended', { marked: true }),
+    gone: P('attended'),
+  };
+  const last = night(players);
+  const older = { ...night({ a: P('attended') }), startAt: last.startAt - 1 };
+  const running = {
+    ...night({ a: P('upcoming'), b: P('attended', { pulls: 2 }) }),
+    startAt: last.startAt + 1,
+  };
+  const later = [
+    { ...running, players: {}, pulls: 0 },
+    { ...running, cancelled: true },
+    { ...running, nightId: null },
+    running,
+  ];
+  test('the latest finished night with pulls, roster players only', () => {
+    const list = unseen([older, last, ...later], team)!;
+    expect(list.night).toBe(last);
+    expect(list.players.map((p) => p.name)).toEqual(['A', 'D']);
+  });
+  test('a mark or an early start takes a player off', () => {
+    const marks = { [last.nightId!]: { a: 'noshow' as const } };
+    expect(unseen([last], team, marks)!.players.map((p) => p.pid)).toEqual([
+      'd',
+    ]);
+    expect(unseen([{ ...last, early: { a: 0, d: 0 } }], team)).toBeNull();
+    expect(unseen([], team)).toBeNull();
   });
 });
 
@@ -188,12 +295,18 @@ describe('rows', () => {
 
 describe('words', () => {
   const nt = night({
-    a: P('attended', { pulls: 14, status: 'present', marked: true }),
+    a: P('attended', { pulls: 14, status: 'late', marked: true }),
   });
   test('cell title', () => {
     expect(cellTitle(nt, 'Abe', nt.players.a, 'Mon, Dec 7')).toBe(
-      'Abe · Mon, Dec 7 · Mythic\nAttended · answered Present · 14/20 pulls · marked by an officer',
+      "Abe · Mon, Dec 7 · Mythic\nThere · said they'd be late · 14/20 pulls · marked by an officer",
     );
+  });
+  test('a post out is mentioned, other answers are not', () => {
+    const absent = P('upcoming', { status: 'absent' });
+    expect(cellTitle(nt, 'Abe', absent, 'd')).toMatch(/Upcoming · posted out$/);
+    const present = P('excused', { status: 'present' });
+    expect(cellTitle(nt, 'Abe', present, 'd')).toMatch(/Out · 0\/20 pulls$/);
   });
   test('cell titles for upcoming, cancelled, missing', () => {
     expect(cellTitle(nt, 'Abe', P('upcoming'), 'd')).not.toMatch(/pulls/);
@@ -283,7 +396,7 @@ describe('wave 4 nf2: N12 effective() follows the contract', () => {
   test('an upcoming night with a stale mark is left out of the summary', () => {
     const up = night({ a: P('upcoming') });
     const s = summarize('a', [up], marks(up.nightId!));
-    expect(s.excused).toBe(0);
+    expect(s.out).toBe(0);
   });
 });
 

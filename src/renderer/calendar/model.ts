@@ -48,11 +48,22 @@ export const STATUS_LABEL: Record<ShownStatus, string> = {
   pending: 'Pending',
 };
 
-export type AttendanceMark = 'benched' | 'excused';
+/**
+ * An officer's mark, as stored. Two words are older than their meaning (they
+ * stay so saved marks and older apps keep working): `benched` = There (the
+ * bench is attending) and `excused` = Out. `noshow` = missing, no post out.
+ */
+export type AttendanceMark = 'benched' | 'excused' | 'noshow';
 export const ATTENDANCE_MARKS: readonly AttendanceMark[] = [
   'benched',
   'excused',
+  'noshow',
 ];
+/** What a night counts as with this mark on it. */
+export const MARK_RESULT: Record<
+  AttendanceMark,
+  'attended' | 'excused' | 'noshow'
+> = { benched: 'attended', excused: 'excused', noshow: 'noshow' };
 
 /** A weekly raid schedule. Change one by ending it and starting another. */
 export type Schedule = {
@@ -629,7 +640,12 @@ export const setMark = (
 
 // ---- Attendance (GET /attendance, guild-cloud-server/attendance.mjs) ------------
 
-/** What a player's night came to. */
+/**
+ * What a player's night came to. Everyone is there unless they posted out:
+ * `attended` = There (0 pulls = the bench), `excused` = Out (posted out or
+ * time away), `noshow` = an officer said so. `benched` and `pending` come
+ * only from a guild server older than this rule; both read as There.
+ */
 export type AttendanceResult =
   | 'attended'
   | 'benched'
@@ -669,6 +685,11 @@ export type AttendanceNight = {
   /** Some pulls came from Warcraft Logs imports (no character ids). */
   wclPulls: number;
   players: Record<string, AttendancePlayer>;
+  /**
+   * Players this night doesn't count for: it began before their first app
+   * sign-in. pid → the pulls they were in anyway (they are not in `players`).
+   */
+  early?: Record<string, number>;
   /** People in the logs no roster card could be matched to. */
   unmatched: { name: string; pulls: number; ambiguous: boolean }[];
 };
@@ -678,14 +699,20 @@ export type AttendanceReport = {
   to: number;
   nights: AttendanceNight[];
   computedAt: number;
+  /**
+   * Whose attendance starts at a known date: pid → their first app sign-in
+   * (epoch ms), or null when their linked member has never signed in (no
+   * night counts yet). Players not listed count every night.
+   */
+  starts?: Record<string, number | null>;
 };
 
 export const RESULT_LABEL: Record<AttendanceResult, string> = {
-  attended: 'Attended',
-  benched: 'Benched',
-  excused: 'Excused',
+  attended: 'There',
+  benched: 'There',
+  excused: 'Out',
   noshow: 'No-show',
-  pending: 'No answer',
+  pending: 'There',
   unknown: 'No logs',
   upcoming: 'Upcoming',
 };

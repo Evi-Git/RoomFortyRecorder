@@ -28,7 +28,10 @@ export const CONFIG_ID = 'config';
 export const AWAY_ID = 'away';
 export const DEFAULT_TZ = 'America/New_York';
 export const STATUSES = ['present', 'absent', 'tentative', 'late', 'standby'];
-export const MARKS = ['benched', 'excused'];
+// An officer's word on a night: `benched` = There (the bench is attending),
+// `excused` = Out, `noshow` = missing without posting out. The first two are
+// older than their meaning; they stay so saved marks and older apps still work.
+export const MARKS = ['benched', 'excused', 'noshow'];
 // Caps on what a document can hold. `schedules` counts running and upcoming
 // schedules only (ended ones are history); `extra`, `cancelled`, `markNights`
 // and `away` count entries from the last year and later; `storedSchedules`
@@ -293,7 +296,7 @@ const MSG = {
   title: `A title can be at most ${LIMITS.title} characters`,
   note: `A note can be at most ${LIMITS.note} characters`,
   status: 'An answer must be present, absent, tentative, late or standby',
-  mark: 'A mark must be benched or excused',
+  mark: 'A mark must be benched, excused or noshow',
   player: 'That is not a player id',
   awaySpan: `Time away must end on or after it starts, and last at most ${LIMITS.awayDays} days`,
   by: 'That is not a member id',
