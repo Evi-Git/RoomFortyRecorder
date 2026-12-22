@@ -2917,6 +2917,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     local realRemainingFor = MRem.Engine.RemainingFor
     MRem.Engine.RemainingFor = function() return -5.0 end
     MRem.Display.RenderNote({ plan = { encounterId = 1 }, active = true, staticLines = {}, reminders = { { t = 10, text = "Done" } }, allLines = {} }, 0)
+    assertTrue(string.find(noteFrame.header:GetText(), "All done", 1, true) ~= nil)
+    -- A boss with only your own lines has no plan, and still finishes.
+    MRem.Display.RenderNote({ plan = nil, active = true, staticLines = {}, reminders = { { t = 10, text = "Mine" } }, allLines = {} }, 0)
     MRem.Engine.RemainingFor = realRemainingFor
     assertTrue(string.find(noteFrame.header:GetText(), "All done", 1, true) ~= nil)
   end)
@@ -4882,6 +4885,15 @@ test("6.1b: a copy is never born hidden or muted, and nested lists stop at the s
   assertEqual(#kept, 64)
   assertEqual(kept[64], 64)
   assertEqual(size(PM.Storable(map)), 64)
+end)
+
+test("6.1b: a plan line before the pull is marked so on the first compile", function()
+  local plan = guildPlan(5000, -8)
+  plan.notes = { n1 = { who = "all", t = -3, text = "Pre" }, n2 = { who = "all", t = 3, text = "Go" } }
+  local _, all = Reminders.PlanMerge.CompilePlan(plan, nil, TESTER, { db = {}, includeShared = true })
+  assertEqual(byId(all, "cd:c1").prePull, true)
+  assertEqual(byId(all, "note:n1").prePull, true)
+  assertEqual(byId(all, "note:n2").prePull, false)
 end)
 
 runMockedWoWTests()
