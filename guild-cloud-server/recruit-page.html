@@ -1,127 +1,265 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="champagne-titanium">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Recruiting · Room Forty</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Crect x='1' y='1' width='62' height='62' rx='14' fill='%23221d19' stroke='%234a4038' stroke-width='0.8'/%3E %3Cg fill='%23cca85c' transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(1.1 -1.5)'%3E%3Cpath d='M21.28 47.65L5.85 47.65L5.85 41.72L19 20.99L28.56 20.99L28.56 41.66L32.41 41.66L32.41 47.65L28.56 47.65L28.56 53L21.28 53L21.28 47.65ZM13.39 41.66L21.45 41.66L21.45 29.07L21.19 29.07L13.39 41.40Z'/%3E%3Ccircle cx='46' cy='24' r='10'/%3E%3Cpolygon points='40,29 52,29 56,53 36,53'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E">
+<link rel="preload" href="/recruit/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/recruit/theme.css">
+<script>
+  // Before the first paint, so a saved colorway never flashes the default.
+  try { const t = JSON.parse(localStorage.getItem('rf-recruit-theme')); if (typeof t === 'string') document.documentElement.dataset.theme = t; } catch {}
+</script>
 <style>
-  :root {
-    --bg: #171412; --panel: #201c19; --card: #2a2420; --line: #39322d;
-    --text: #e6ded1; --muted: #a39887; --faint: #6f665b;
-    --brand: #cca85c; --brand-soft: #debf7c;
-    --good: #6fcf8a; --bad: #e57368; --warn: #e2c14d; --tank: #8fc7f2; --heal: #8fe0a6;
-  }
+  /* The Toolkit's Atmospheric Glass look (src/renderer/theme). Colours only
+     ever come from theme.css; blur only on the top bar and overlays. */
   * { box-sizing: border-box; }
-  html { background: var(--bg); min-height: 100%; color-scheme: dark; }
-  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, -apple-system, Segoe UI, sans-serif; }
-  a { color: var(--brand); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  button, input, select { font: inherit; color: inherit; }
-  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
-  header h1 { margin: 0; font: 600 20px Georgia, 'Source Serif 4', serif; }
-  header h1 span { color: var(--brand); }
-  .spacer { flex: 1; }
-  .who { color: var(--muted); font-size: 13px; }
-  .btn { border: 1px solid var(--line); background: var(--card); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
-  .btn:hover { border-color: var(--brand); }
-  .btn.primary { background: var(--brand); color: #171412; border-color: var(--brand); font-weight: 600; }
-  .btn:disabled { opacity: .45; cursor: default; }
-  .status { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); flex-wrap: wrap; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); display: inline-block; }
-  .dot.run { background: var(--brand); animation: pulse 1.2s infinite; }
-  .dot.ok { background: var(--good); } .dot.err { background: var(--bad); }
+  html { background: var(--bg-canvas); min-height: 100%; }
+  body { margin: 0; min-height: 100vh; color: var(--text-primary); font: 14px/1.45 var(--font-sans); font-optical-sizing: auto; -webkit-font-smoothing: antialiased; }
+  .ambient { position: fixed; inset: 0; z-index: -1; pointer-events: none; background:
+    radial-gradient(60% 55% at 12% -5%, var(--wash-primary), transparent 70%),
+    radial-gradient(55% 50% at 100% 105%, var(--wash-secondary), transparent 70%),
+    radial-gradient(45% 40% at 70% 35%, var(--wash-tertiary), transparent 70%); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--text-secondary); }
+  .good { color: var(--success); } .bad { color: var(--error-foreground); } .warn { color: var(--warning); }
+
+  /* Top bar */
+  .topbar { position: sticky; top: 0; z-index: 20; height: 48px; padding: 0 20px; display: flex; align-items: center; gap: 14px; background: var(--glass-fill); backdrop-filter: blur(20px) saturate(145%); box-shadow: inset 0 1px 0 0 var(--specular-edge); border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; white-space: nowrap; }
+  .brand svg { color: var(--accent); }
+  .status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status span:not(.dot) { overflow: hidden; text-overflow: ellipsis; }
+  .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+  .dot.ok { background: var(--success); } .dot.err { background: var(--error-foreground); }
+  .dot.run { background: var(--accent); animation: pulse 2.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
-  .progress { flex: 0 0 180px; height: 6px; background: var(--card); border-radius: 3px; overflow: hidden; }
-  .progress i { display: block; height: 100%; background: var(--brand); }
-  main { padding: 16px 20px 40px; }
-  .notice { padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--brand); background: var(--panel); border-radius: 8px; margin-bottom: 14px; }
-  .notice.err { border-left-color: var(--bad); }
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 12px; flex-wrap: wrap; }
-  .tab { padding: 8px 14px; border: 0; background: none; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; font: 600 15px Georgia, serif; }
-  .tab.on { color: var(--text); border-bottom-color: var(--brand); }
-  .tab small { font: 12px Inter, system-ui, sans-serif; color: var(--faint); margin-left: 4px; }
-  .controls { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
-  .controls label { display: flex; gap: 6px; align-items: center; }
-  .controls input[type=range] { accent-color: var(--brand); width: 110px; }
-  .controls input[type=number], .controls input[type=search], .controls select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
-  .controls input[type=number] { width: 64px; }
-  .controls input[type=search] { width: 180px; }
-  .wv { color: var(--text); width: 26px; text-align: right; display: inline-block; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--bg); }
-  th.num, td.num { text-align: right; }
-  th:hover { color: var(--text); }
-  th .sub { display: block; font-weight: 400; color: var(--faint); font-size: 11px; }
-  td { padding: 7px 8px; border-bottom: 1px solid #2a2420; vertical-align: top; }
+  .who { color: var(--text-secondary); white-space: nowrap; }
+  .progress { height: 3px; background: var(--line-color); }
+  .progress i { display: block; height: 100%; background: var(--accent); transition: width 160ms linear; }
+
+  main { padding: 18px 20px 48px; max-width: 1680px; margin: 0 auto; }
+
+  /* Page header */
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 16px; border-bottom: 1px solid var(--line-color); margin-bottom: 16px; }
+  .page-head > div { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 28px; }
+  h1 { margin: 0; padding-bottom: 10px; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 0 24px; }
+  .tab { height: 38px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--text-secondary); font-weight: 500; border-radius: 6px 6px 0 0; }
+  .tab:hover { color: var(--text-primary); }
+  .tab[aria-current] { color: var(--text-primary); font-weight: 600; box-shadow: inset 0 -2px 0 0 var(--accent); }
+  .tab small { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-left: 5px; }
+  .page-head .actions { gap: 8px; padding-bottom: 8px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-color); background: var(--bg-surface); box-shadow: var(--shadow-control); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 120ms, border-color 120ms; }
+  .btn:hover { background: var(--bg-surface-2); border-color: var(--border-strong); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 600; }
+  .btn.primary:hover { background: color-mix(in srgb, var(--accent) 90%, var(--bg-canvas)); }
+  .btn:disabled { opacity: .5; pointer-events: none; }
+  .btn.ghost { border-color: transparent; background: none; box-shadow: none; color: var(--text-secondary); height: 30px; padding: 0 8px; }
+  .btn.ghost:hover { background: var(--bg-surface-2); color: var(--text-primary); }
+
+  /* Surfaces: always opaque */
+  .card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 16px; box-shadow: var(--shadow-card); }
+  .notice { padding: 12px 16px; margin-bottom: 16px; border-radius: 12px; }
+  .notice.err { border-color: var(--error-foreground); }
+  code { font-size: 12px; background: var(--bg-surface-2); border-radius: 5px; padding: 1px 5px; }
+
+  /* Filters */
+  .filters { margin-bottom: 16px; }
+  .frow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 16px; }
+  .frow + .frow { border-top: 1px solid var(--border-subtle); }
+  .frow > .lab { flex: none; width: 52px; font-size: 13px; color: var(--text-secondary); }
+  .chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { height: 28px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line-color); background: transparent; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; color: var(--c, var(--text-primary)); transition: background-color 120ms, border-color 120ms; }
+  .chip small { font-size: 12px; font-weight: 400; color: var(--text-secondary); margin-left: 3px; }
+  .chip:hover { background: var(--bg-surface-2); }
+  .chip[aria-pressed=true] { background: var(--bg-surface-2); border-color: var(--c, var(--accent)); font-weight: 600; }
+  .specset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: 14px; }
+  .chip.spec[aria-pressed=false] { color: var(--text-secondary); text-decoration: line-through; text-decoration-color: var(--text-muted); }
+  .ctl { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+  .ctl b { font-weight: 600; color: var(--text-primary); min-width: 22px; text-align: right; }
+  input[type=number], input[type=search], input:not([type]), select, textarea { height: 32px; background: var(--bg-canvas); border: 1px solid var(--line-color); border-radius: 8px; padding: 0 9px; font-size: 13px; color: var(--text-primary); }
+  input::placeholder { color: var(--text-muted); }
+  .ctl input[type=number] { width: 68px; }
+  #search { width: 210px; }
+  input[type=range] { accent-color: var(--accent); width: 104px; }
+  input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+  .push { margin-left: auto; }
+  .sortctl { display: none; } /* phones: the table has no header to click */
+
+  .summary { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 0 4px 10px; font-size: 13px; color: var(--text-secondary); }
+  .summary b { color: var(--text-primary); font-weight: 600; }
+
+  /* Table */
+  /* Only a table wider than the window scrolls sideways (set by fitTable);
+     otherwise its header sticks under the top bar. */
+  .wrap.scrolls { overflow-x: auto; }
+  .wrap.scrolls th { position: static; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--text-secondary); background: var(--bg-surface); position: sticky; z-index: 2; white-space: nowrap; }
+  tr.groups th { top: 48px; height: 32px; padding: 8px 10px 0; color: var(--text-primary); font-weight: 600; }
+  tr.groups th:first-child { border-top-left-radius: 16px; } tr.groups th:last-child { border-top-right-radius: 16px; }
+  tr.keys th { top: 80px; padding: 0; border-bottom: 1px solid var(--line-color); vertical-align: bottom; }
+  th button { width: 100%; padding: 6px 10px 9px; line-height: 1.3; white-space: normal; border: 0; background: none; text-align: inherit; font-weight: 500; color: inherit; cursor: pointer; }
+  th button:hover, th[aria-sort] button { color: var(--text-primary); }
+  th button:focus-visible { outline-offset: -2px; }
+  th .sub { display: block; margin-top: 1px; font-size: 11.5px; font-weight: 400; color: var(--text-muted); }
+  .r { text-align: right; }
+  .edge { border-left: 1px solid var(--border-subtle); }
+  td { padding: 11px 10px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
   tr.row { cursor: pointer; }
-  tr.row:hover td { background: #1e1a17; }
-  tr.home td { background: rgba(204, 168, 92, .06); }
-  .r40 { display: inline-block; font-size: 10px; font-weight: 700; color: #171412; background: var(--brand); border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
-  .bench { margin: -4px 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 13px; color: var(--muted); display: none; }
-  .bench b { color: var(--text); font-weight: 600; }
-  tr.open td { background: #1e1a17; }
-  .score { display: flex; align-items: center; gap: 8px; min-width: 110px; }
-  .bar { flex: 1; height: 6px; background: var(--card); border-radius: 3px; overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--brand); }
-  .name { font-weight: 600; }
-  .muted { color: var(--muted); } .faint { color: var(--faint); }
-  .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
-  .chip { display: inline-block; padding: 1px 7px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 11px; margin: 2px 4px 0 0; color: var(--brand-soft); }
-  .reasons { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .detail { padding: 10px 8px 16px 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
-  .detail h4 { margin: 0 0 6px; font: 600 14px Georgia, serif; color: var(--brand-soft); }
-  .detail .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 12.5px; }
-  .detail .kv span:nth-child(odd) { color: var(--muted); }
-  .empty { padding: 40px; text-align: center; color: var(--muted); }
-  details.log { margin-top: 24px; }
-  details.log pre { max-height: 260px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; color: var(--muted); white-space: pre-wrap; }
-  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(720px, 94vw); }
-  dialog::backdrop { background: rgba(0,0,0,.55); }
-  .dlg-head { padding: 14px 18px; border-bottom: 1px solid var(--line); font: 600 17px Georgia, serif; }
-  .dlg-body { padding: 14px 18px; display: grid; gap: 12px; max-height: 70vh; overflow: auto; }
-  .dlg-body label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-  .dlg-body input, .dlg-body textarea, .dlg-body select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; color: var(--text); }
-  .dlg-body textarea { min-height: 220px; font: 12px ui-monospace, Consolas, monospace; }
-  .row2 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-  .dlg-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
-  .wrap { overflow-x: auto; }
-  @media (max-width: 700px) { .row2 { grid-template-columns: 1fr 1fr; } header h1 { font-size: 17px; } }
+  tr.row:hover td, tr.row.open td { background: var(--bg-surface-2); }
+  tr.row.open td { border-bottom-color: transparent; }
+  tr.home td:first-child { box-shadow: inset 3px 0 0 0 var(--accent); }
+  td small, .sub2 { display: block; font-size: 12px; color: var(--text-secondary); }
+  .score { display: flex; align-items: center; gap: 9px; }
+  .score button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-secondary); cursor: pointer; }
+  .score svg { transition: transform 120ms; }
+  tr.open .score svg { transform: rotate(90deg); }
+  .score b { font-size: 16px; font-weight: 650; min-width: 28px; text-align: right; }
+  .bar { width: 32px; height: 5px; border-radius: 99px; background: var(--line-color); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .player { min-width: 200px; max-width: 300px; }
+  .guild { white-space: nowrap; }
+  .mech { min-width: 92px; }
+  .name { font-weight: 600; font-size: 14px; color: var(--c); }
+  .pill { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; margin-left: 6px; border-radius: 999px; border: 1px solid var(--accent); font-size: 11px; font-weight: 600; color: var(--text-primary); vertical-align: 1px; }
+  .plays { margin-top: 1px; }
+  .reasons { margin-top: 3px; font-size: 12px; color: var(--text-secondary); }
+  .specs { display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; min-width: 136px; }
+  .specs .sp { font-weight: 500; }
+  .specs .pv { text-align: right; font-weight: 600; font-size: 14px; }
+  .specs small { grid-column: 1 / -1; margin-bottom: 5px; }
+  .specs small:last-child { margin-bottom: 0; }
+  .specs .off { color: var(--text-muted); font-weight: 400; }
+  .none { color: var(--text-muted); }
+  .detail td { background: var(--bg-surface-2); padding: 4px 16px 18px 44px; cursor: default; }
+  .dgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px 32px; }
+  .dgrid h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+  .dgrid table { width: 100%; margin-bottom: 10px; font-size: 13px; }
+  .dgrid th { position: static; background: none; padding: 3px 0; font-size: 12px; border-bottom: 1px solid var(--line-color); }
+  .dgrid .detail-specs td { background: none; padding: 5px 0; border-bottom: 1px solid var(--border-subtle); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; }
+  .kv > :nth-child(odd) { color: var(--text-secondary); }
+  .empty { padding: 56px 20px; text-align: center; color: var(--text-secondary); }
+  .more { display: flex; justify-content: center; padding: 14px; border-top: 1px solid var(--border-subtle); }
+
+  details.log { margin-top: 22px; font-size: 13px; color: var(--text-secondary); }
+  details.log summary { cursor: pointer; width: max-content; }
+  details.log pre { max-height: 260px; overflow: auto; padding: 12px 16px; border-radius: 12px; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+
+  /* Overlays */
+  dialog, [popover] { color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-strong); box-shadow: inset 0 1px 0 0 var(--specular-edge), 0 12px 32px -12px rgba(0, 0, 0, .45); }
+  dialog { border-radius: 16px; padding: 0; width: min(720px, 94vw); }
+  dialog::backdrop { background: var(--overlay-fill); backdrop-filter: blur(10px); }
+  .dlg-head { margin: 0; padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); font-size: 17px; font-weight: 600; }
+  .dlg-body { padding: 16px 20px; display: grid; gap: 14px; max-height: 70vh; overflow: auto; }
+  .dlg-body label { display: grid; gap: 5px; align-content: end; font-size: 13px; color: var(--text-secondary); }
+  .dlg-body input, .dlg-body select { width: 100%; }
+  .dlg-body textarea { height: auto; min-height: 220px; padding: 8px 10px; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  .help { margin: 0; font-size: 13px; color: var(--text-secondary); }
+  .row2 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .dlg-foot { padding: 12px 20px; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .dlg-error { flex: 1; font-size: 13px; color: var(--error-foreground); }
+  #themes { inset: 52px 16px auto auto; margin: 0; padding: 6px; border-radius: 12px; }
+  #themes button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 12px 7px 8px; border: 0; border-radius: 8px; background: none; font-size: 13px; cursor: pointer; }
+  #themes button:hover, #themes button[aria-pressed=true] { background: var(--bg-surface-2); }
+  #themes button[aria-pressed=true] { font-weight: 600; }
+  .swatch { width: 22px; height: 22px; border-radius: 7px; background: linear-gradient(135deg, var(--bg-canvas) 50%, var(--accent) 50%); border: 1px solid var(--border-strong); }
+  #toast { inset: auto 20px 20px auto; margin: 0; padding: 10px 16px; border-radius: 10px; font-size: 13px; }
+
+  @media (max-width: 760px) {
+    .topbar { padding: 0 14px; } .who span { display: none; }
+    main { padding: 14px 12px 40px; }
+    .row2 { grid-template-columns: 1fr 1fr; }
+    .frow > .lab { width: 100%; }
+    #search { width: 100%; } .ctl.wide { width: 100%; } .ctl.wide input[type=range] { flex: 1; } .ctl.wide span { width: 74px; }
+    .push { margin-left: 0; }
+    /* One card per raider instead of a table that scrolls sideways. */
+    .wrap.scrolls { overflow: visible; }
+    .sortctl { display: flex; }
+    #table thead { display: none; }
+    #table, #table > tbody { display: block; }
+    #table > tbody > tr.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; padding: 14px; border-bottom: 1px solid var(--border-subtle); }
+    #table > tbody > tr.row > td { padding: 0; border: 0; text-align: left; min-width: 0; max-width: none; }
+    #table > tbody > tr.row:hover > td, #table > tbody > tr.row.open > td { background: none; }
+    #table > tbody > tr.row > td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
+    #table > tbody > tr.row > td.bosscell { border-left: 0; border-top: 1px solid var(--border-subtle); padding-top: 10px; }
+    #table > tbody > tr.row > td.bosscell::before { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+    #table .mech { min-width: 0; }
+    #table .player { grid-column: 1 / -1; grid-row: 1; }
+    #table .bosscell { grid-column: 1 / -1; }
+    #table > tbody > tr.detail, #table > tbody > tr.detail > td { display: block; }
+    .detail td { padding: 14px; }
+    .dgrid { grid-template-columns: 1fr; }
+    tr.home td:first-child { box-shadow: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; } }
 </style>
 </head>
 <body>
-<header>
-  <h1><span>Room Forty</span> · Recruiting</h1>
-  <div class="spacer"></div>
-  <span class="who">Signed in as __USER__ · <a href="/recruit/logout">sign out</a></span>
-  <button class="btn" id="settingsBtn">Settings</button>
-  <button class="btn" id="testBtn" title="Crawl only the first guild in the range, to check everything works">Test with 1 guild</button>
-  <button class="btn primary" id="runBtn">Run crawl</button>
-  <button class="btn" id="stopBtn" hidden>Stop</button>
+<div class="ambient"></div>
+<header class="topbar">
+  <span class="brand">
+    <svg width="22" height="22" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><g transform="translate(1.1 -1.5)"><path d="M21.28 47.65L5.85 47.65L5.85 41.72L19 20.99L28.56 20.99L28.56 41.66L32.41 41.66L32.41 47.65L28.56 47.65L28.56 53L21.28 53L21.28 47.65ZM13.39 41.66L21.45 41.66L21.45 29.07L21.19 29.07L13.39 41.40Z"/><circle cx="46" cy="24" r="10"/><polygon points="40,29 52,29 56,53 36,53"/></g></svg>
+    Room Forty
+  </span>
+  <div class="status num" id="status"></div>
+  <button class="btn ghost" popovertarget="themes">Colorway</button>
+  <span class="who"><span>__USER__ · </span><a href="/recruit/logout">Sign out</a></span>
 </header>
-<div class="status" id="status"></div>
+<div class="progress" id="progress" hidden><i></i></div>
+<div id="themes" popover></div>
+<div id="toast" popover="manual" role="status"></div>
 <main>
-  <div id="notices"></div>
-  <div class="tabs" id="tabs"></div>
-  <div class="controls">
-    <label title="How much each part counts toward the score">Parse <input type="range" min="0" max="100" id="wParse"><span class="wv" id="wParseV"></span></label>
-    <label>Deaths <input type="range" min="0" max="100" id="wDeaths"><span class="wv" id="wDeathsV"></span></label>
-    <label>Mechanics <input type="range" min="0" max="100" id="wMech"><span class="wv" id="wMechV"></span></label>
-    <label title="Hide players with fewer counted pulls on these bosses">Min pulls <input type="number" min="0" id="minPulls"></label>
-    <label title="Rank one spec against itself, or all of them together">Spec <select id="specFilter"><option value="">All specs</option></select></label>
-    <label>Parse <select id="parseKind"><option value="median">median</option><option value="best">best</option></select></label>
-    <label>Guild rank <input type="number" id="rankMin" min="1"> – <input type="number" id="rankMax" min="1"></label>
-    <label id="compareWrap" title="Rank your own raiders alongside the candidates (tagged R40)"><input type="checkbox" id="compareHome"> <span id="compareLabel">Compare with your guild</span></label>
-    <input type="search" id="search" placeholder="Find a player or guild">
+  <div class="page-head">
+    <div>
+      <h1>Recruiting</h1>
+      <nav class="tabs" id="tabs" aria-label="Recruiting groups"></nav>
+    </div>
+    <div class="actions">
+      <button class="btn" id="settingsBtn">Settings</button>
+      <button class="btn" id="testBtn" title="Crawl only the first guild in the range, to check everything works">Test with 1 guild</button>
+      <button class="btn primary" id="runBtn">Run crawl</button>
+      <button class="btn" id="stopBtn" hidden>Stop crawl</button>
+    </div>
   </div>
-  <div class="bench" id="bench"></div>
-  <div class="wrap"><table id="table"></table></div>
-  <details class="log"><summary class="muted">Crawl log</summary><pre id="log"></pre></details>
+  <div id="notices"></div>
+
+  <section class="card filters" aria-label="Filters">
+    <div class="frow"><span class="lab">Class</span><div class="chips" id="classes"></div></div>
+    <div class="frow" id="specRow" hidden><span class="lab">Specs</span><div class="chips" id="specs"></div></div>
+    <div class="frow">
+      <input type="search" id="search" placeholder="Find a player or guild" aria-label="Find a player or guild">
+      <label class="ctl" title="Hide players with fewer counted pulls on these bosses">Min pulls <input type="number" min="0" id="minPulls"></label>
+      <span class="ctl">Guild rank <input type="number" id="rankMin" min="1" aria-label="Guild world rank from"> to <input type="number" id="rankMax" min="1" aria-label="Guild world rank to"></span>
+      <label class="ctl">Parse <select id="parseKind"><option value="median">Median</option><option value="best">Best</option></select></label>
+      <span class="ctl sortctl"><label for="sortBy">Sort</label> <select id="sortBy"></select><button class="btn" id="sortDir"></button></span>
+      <label class="ctl push" id="compareWrap" title="Rank your own raiders alongside the candidates (tagged R40)"><input type="checkbox" id="compareHome"> <span id="compareLabel">Compare with your guild</span></label>
+    </div>
+    <div class="frow" title="How much each part counts toward the score">
+      <span class="lab">Score</span>
+      <label class="ctl wide"><span>Parse</span> <input type="range" min="0" max="100" id="wParse"><b class="num" id="wParseV"></b></label>
+      <label class="ctl wide"><span>Deaths</span> <input type="range" min="0" max="100" id="wDeaths"><b class="num" id="wDeathsV"></b></label>
+      <label class="ctl wide"><span>Mechanics</span> <input type="range" min="0" max="100" id="wMech"><b class="num" id="wMechV"></b></label>
+    </div>
+  </section>
+
+  <div class="summary num" id="summary"></div>
+  <div class="card wrap"><table id="table"></table><div class="more" id="more" hidden><button class="btn">Show more</button></div></div>
+  <details class="log"><summary>Crawl log</summary><pre class="card" id="log"></pre></details>
 </main>
 
 <dialog id="settings">
   <form method="dialog">
-    <div class="dlg-head">Settings</div>
+    <h2 class="dlg-head">Settings</h2>
     <div class="dlg-body">
       <div class="row2">
         <label>Region <select name="region"><option>us</option><option>eu</option><option>kr</option><option>tw</option></select></label>
@@ -137,17 +275,18 @@
       </div>
       <label>Spec groups and bosses (JSON). Bosses: excused death abilities and mechanics (kind "debuff" counts the debuff landing on a player; "interrupt" counts interrupts of that cast; beforeSeconds limits to early in the pull; assignedShare marks the assigned team).
         <textarea name="advanced" spellcheck="false"></textarea></label>
-      <p class="faint" style="margin:0">Rank range, region, bosses and death rules apply on the next crawl. Weights and filters on the page apply instantly.</p>
+      <p class="help">Rank range, region, bosses and death rules apply on the next crawl. Weights and filters on the page apply instantly.</p>
     </div>
     <div class="dlg-foot">
-      <button class="btn" value="cancel">Cancel</button>
+      <span class="dlg-error" id="settingsError" role="alert"></span>
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
       <button class="btn primary" id="saveSettings" value="save">Save</button>
     </div>
   </form>
 </dialog>
 
 <script type="module">
-import { rankCandidates } from '/recruit/score.mjs';
+import { bossParse, bossSpecs, metricsFor, playedSpecs, rankCandidates, specKey, specsCounted, specsOffIn } from '/recruit/score.mjs';
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -155,12 +294,28 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
+// Replaces an element's content only when it changed, and puts keyboard focus
+// back on the same control (data-f) afterwards.
+const written = new WeakMap();
+const setHtml = (el, html) => {
+  if (written.get(el) === html) return;
+  const focus = el.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+  el.innerHTML = html;
+  written.set(el, html);
+  if (focus) [...el.querySelectorAll('[data-f]')].find((n) => n.dataset.f === focus)?.focus();
+};
 
+const PAGE = 100;
 let state = null;
 let results = null;
 let group = store.get('rf-recruit-group', null);
 let sort = store.get('rf-recruit-sort', { key: 'score', dir: -1 });
+let shown = PAGE;
 const open = new Set();
+const list = (v) => new Set(Array.isArray(v) ? v : []);
+// Which classes to show (empty = all), and the specs switched off in them.
+const classes = list(store.get('rf-recruit-classes', []));
+const specsOff = list(store.get('rf-recruit-specs-off', []));
 
 const api = async (path, options = {}) => {
   const response = await fetch(`/api/recruit/${path}`, {
@@ -173,6 +328,14 @@ const api = async (path, options = {}) => {
   return data;
 };
 
+let toastTimer;
+const toast = (message) => {
+  $('toast').textContent = message;
+  $('toast').showPopover();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').hidePopover(), 5000);
+};
+
 const ago = (ms) => {
   if (!ms) return 'never';
   const m = Math.round((Date.now() - ms) / 60000);
@@ -181,9 +344,39 @@ const ago = (ms) => {
   const h = Math.round(m / 60);
   return h < 36 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
 };
-const slug = (s) => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const slug = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Warcraft Logs writes "DeathKnight" and "BeastMastery".
+const spaced = (v) => String(v || '').replace(/([a-z])([A-Z])/g, '$1 $2');
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const classVar = (className) => `--c:var(--class-${norm(className) || 'unknown'}, var(--text-primary))`;
 
-// ---- Status ------------------------------------------------------------------
+// ---- Colorway --------------------------------------------------------------------
+const COLORWAYS = [
+  ['champagne-titanium', 'Champagne Titanium'],
+  ['pure-obsidian', 'Pure Obsidian'],
+  ['void-spire', 'Void Spire'],
+  ['abyssal-astral', 'Abyssal Astral'],
+  ['forge-ember', 'Forge Ember'],
+  ['forest-dusk', 'Forest Dusk'],
+  ['alabaster-glass', 'Alabaster Glass'],
+  ['warm-linen', 'Warm Linen'],
+];
+const renderThemes = () => {
+  const now = document.documentElement.dataset.theme;
+  setHtml($('themes'), COLORWAYS.map(([id, label]) => `<button data-f="${id}" data-id="${id}" aria-pressed="${id === now}"><span class="swatch" data-theme="${id}"></span>${label}</button>`).join(''));
+};
+$('themes').onclick = (event) => {
+  const id = event.target.closest('button')?.dataset.id;
+  if (!id) return;
+  document.documentElement.dataset.theme = id;
+  store.set('rf-recruit-theme', id);
+  renderThemes();
+};
+if (!COLORWAYS.some(([id]) => id === document.documentElement.dataset.theme)) document.documentElement.dataset.theme = COLORWAYS[0][0];
+renderThemes();
+
+// ---- Status ----------------------------------------------------------------------
 const renderStatus = () => {
   const s = state?.status || {};
   const last = state?.lastRun;
@@ -195,30 +388,32 @@ const renderStatus = () => {
   $('stopBtn').hidden = !running;
   let html;
   if (s.stopping) {
-    html = '<span class="dot run"></span> Stopping the crawl, finishing the current request...';
+    html = '<span class="dot run"></span><span>Stopping the crawl, finishing the current request…</span>';
   } else if (running) {
-    const pct = s.guildCount ? Math.round((100 * (s.guildIndex - 1)) / s.guildCount) : 0;
-    html = `<span class="dot run"></span> Crawling · ${esc(s.phase)}${s.guildCount ? ` · guild ${s.guildIndex}/${s.guildCount}` : ''}${s.currentGuild ? ` · ${esc(s.currentGuild)}` : ''}
-      <span class="progress"><i style="width:${pct}%"></i></span>`;
+    html = `<span class="dot run"></span><span>Crawling: ${esc(s.phase)}${s.guildCount ? ` · guild ${s.guildIndex} of ${s.guildCount}` : ''}${s.currentGuild ? ` · ${esc(s.currentGuild)}` : ''}</span>`;
   } else if (last?.phase === 'failed') {
-    html = `<span class="dot err"></span> Last crawl failed ${ago(last.finishedAt)}: ${esc(last.error)}`;
+    html = `<span class="dot err"></span><span>Last crawl failed ${ago(last.finishedAt)}: ${esc(last.error)}</span>`;
+  } else if (results?.generatedAt) {
+    html = `<span class="dot ok"></span><span>Updated ${ago(results.generatedAt)}${results.test ? ' (test crawl)' : ''} · ${plural(results.guilds.length, 'guild')} · ${plural(results.candidates.length, 'raider')}</span>`;
   } else {
-    html = `<span class="dot ${results?.generatedAt ? 'ok' : ''}"></span> ${results?.generatedAt ? `Data from ${ago(results.generatedAt)}${results.test ? ' (test crawl, 1 guild)' : ''} · ${results.guilds.length} guild${results.guilds.length === 1 ? '' : 's'} · ${results.candidates.length} raider${results.candidates.length === 1 ? '' : 's'}` : 'No crawl yet'}`;
+    html = '<span class="dot"></span><span>No crawl yet</span>';
   }
-  if (usage.limitPerHour) html += ` <span class="spacer"></span><span class="faint">Warcraft Logs points: ${Math.round(usage.spentThisHour)} / ${usage.limitPerHour} this hour</span>`;
-  $('status').innerHTML = html;
-  $('log').textContent = (s.log || []).join('\n') || 'Nothing yet.';
+  setHtml($('status'), html);
+  $('status').title = usage.limitPerHour ? `Warcraft Logs points: ${Math.round(usage.spentThisHour)} of ${usage.limitPerHour} this hour` : '';
+  $('progress').hidden = !running;
+  $('progress').firstElementChild.style.width = `${s.guildCount ? Math.round((100 * (s.guildIndex - 1)) / s.guildCount) : 0}%`;
+  $('log').textContent = [...(s.log || []), $('status').title].filter(Boolean).join('\n') || 'Nothing yet.';
 
-  const notes = [];
+  let note = '';
   if (state && !state.configured) {
-    notes.push(`<div class="notice err">Warcraft Logs API credentials aren't set. Create a client at warcraftlogs.com → Settings → API Clients, then add <code>GUILD_CLOUD_WCL_CLIENT_ID</code> and <code>GUILD_CLOUD_WCL_CLIENT_SECRET</code> to the server's <code>.env</code> and restart it.</div>`);
+    note = `<div class="card notice err">Warcraft Logs API credentials aren't set. Create a client at warcraftlogs.com → Settings → API Clients, then add <code>GUILD_CLOUD_WCL_CLIENT_ID</code> and <code>GUILD_CLOUD_WCL_CLIENT_SECRET</code> to the server's <code>.env</code> and restart it.</div>`;
   } else if (state && !results?.generatedAt && !running) {
-    notes.push('<div class="notice">No data yet. Start with <b>Test with 1 guild</b> to check everything works (a minute or two), then <b>Run crawl</b> for the full range. The first full crawl can take an hour or two; later ones only fetch new logs.</div>');
+    note = '<div class="card notice">No data yet. Start with <b>Test with 1 guild</b> to check everything works (a minute or two), then <b>Run crawl</b> for the full range. The first full crawl can take an hour or two; later ones only fetch new logs.</div>';
   }
-  $('notices').innerHTML = notes.join('');
+  setHtml($('notices'), note);
 };
 
-// ---- Table -----------------------------------------------------------------------
+// ---- Who is shown ----------------------------------------------------------------
 const settings = () => state?.settings || {};
 const homeName = () => results?.home?.name || null;
 const groups = () => [
@@ -226,13 +421,17 @@ const groups = () => [
   ...(homeName() && (results?.candidates || []).some((c) => c.home) ? [homeName()] : []),
 ];
 const groupDef = (label) => (settings().specGroups || []).find((g) => g.label === label);
-const roleOf = (c) => c.role || '';
 const matchesGroup = (c, def) => {
   if (!def) return false;
-  if (def.role) return roleOf(c) === def.role;
-  const n = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  return n(c.className) === n(def.className) && (!def.specs?.length || def.specs.some((sp) => n(sp) === n(c.spec)));
+  if (def.role) return c.role === def.role;
+  return norm(c.className) === norm(def.className) && (!def.specs?.length || plays(c).some((p) => def.specs.some((sp) => norm(sp) === norm(p.spec))));
 };
+const playsCache = new WeakMap();
+const plays = (c) => {
+  if (!playsCache.has(c)) playsCache.set(c, playedSpecs(c));
+  return playsCache.get(c);
+};
+const pullsOf = (c) => Object.values(c.bosses).reduce((n, b) => n + (b.pulls || 0), 0);
 const median = (values) => {
   const v = values.filter((x) => typeof x === 'number').sort((a, b) => a - b);
   if (!v.length) return null;
@@ -241,97 +440,203 @@ const median = (values) => {
 };
 const bosses = () => settings().bosses || [];
 
+// The picked classes that this tab has. A class picked on another tab stays
+// remembered, but never empties a tab that has nobody of that class.
+let active = new Set();
+// The spec chips drawn for those classes, and which of them are switched off.
+// A spec with no chip here can't be switched back on, so its "off" doesn't apply.
+let chips = new Set();
+let off = new Set();
+
+/** Someone is shown when any spec they play is switched on; they stay one row. */
+const specOk = (c) => {
+  const cls = norm(c.className);
+  if (active.size && !active.has(cls)) return false;
+  if (![...off].some((k) => k.startsWith(`${cls}|`))) return true;
+  return plays(c).some((s) => !off.has(s.key));
+};
+// The specs whose parses count (specsCounted), or null when none is off.
+let specs = null;
+
 const options = () => ({
   weights: { parse: +$('wParse').value, deaths: +$('wDeaths').value, mechanics: +$('wMech').value },
   minPulls: +$('minPulls').value || 0,
   parseKind: $('parseKind').value,
+  specs,
 });
 
-const fmt = (v, digits = 2) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : '–');
-const parseClass = (p) => (p == null ? 'faint' : p >= 95 ? 'good' : p >= 75 ? '' : p >= 50 ? 'warn' : 'bad');
+const saveSpecs = () => {
+  store.set('rf-recruit-classes', [...classes]);
+  store.set('rf-recruit-specs-off', [...specsOff]);
+  shown = PAGE;
+  render();
+};
+const clearOff = (cls) => [...specsOff].filter((k) => k.startsWith(`${cls}|`)).forEach((k) => specsOff.delete(k));
 
-const columns = () => {
-  const cols = [
-    { key: 'score', label: 'Score', num: false, value: (r) => r.score },
-    { key: 'name', label: 'Player', value: (r) => r.name.toLowerCase() },
-    { key: 'guild', label: 'Guild', sub: 'world rank', value: (r) => r.guild.worldRank },
-    { key: 'parse', label: 'Parse', sub: settings().parseKind || 'median', num: true, value: (r) => r.metrics.parse ?? -1 },
-    { key: 'deaths', label: 'Early deaths', sub: 'per pull', num: true, value: (r) => r.metrics.deathRate ?? 99 },
-  ];
-  bosses().forEach((b) => (b.mechanics || []).forEach((m) => {
-    cols.push({
+const renderClassFilter = (pool) => {
+  const byClass = new Map();
+  pool.forEach((c) => {
+    const cls = norm(c.className);
+    if (!cls) return;
+    const row = byClass.get(cls) || { cls, name: spaced(c.className), className: c.className, n: 0, specs: new Map() };
+    row.n += 1;
+    plays(c).forEach((s) => {
+      const spec = row.specs.get(s.key) || { key: s.key, name: spaced(s.spec), n: 0 };
+      spec.n += 1;
+      row.specs.set(s.key, spec);
+    });
+    byClass.set(cls, row);
+  });
+  const rows = [...byClass.values()].sort((a, b) => a.name.localeCompare(b.name));
+  active = new Set(rows.map((r) => r.cls).filter((cls) => classes.has(cls)));
+  setHtml($('classes'), `<button class="chip" data-f="all" data-cls="" aria-pressed="${!active.size}">All <small>${pool.length}</small></button>`
+    + rows.map((r) => `<button class="chip" data-f="${esc(r.cls)}" data-cls="${esc(r.cls)}" style="${classVar(r.className)}" aria-pressed="${active.has(r.cls)}">${esc(r.name)} <small>${r.n}</small></button>`).join(''));
+  const picked = rows.filter((r) => active.has(r.cls));
+  chips = new Set(picked.flatMap((r) => [...r.specs.keys()]));
+  $('specRow').hidden = !picked.length;
+  setHtml($('specs'), picked.map((r) => `<span class="specset" style="${classVar(r.className)}" role="group" aria-label="${esc(r.name)} specs">${
+    [...r.specs.values()].sort((a, b) => a.name.localeCompare(b.name)).map((s) => `<button class="chip spec" data-f="${esc(s.key)}" data-key="${esc(s.key)}" aria-pressed="${!specsOff.has(s.key)}">${esc(s.name)} <small>${s.n}</small></button>`).join('')
+  }</span>`).join(''));
+};
+$('classes').onclick = (event) => {
+  const chip = event.target.closest('.chip');
+  if (!chip) return;
+  const { cls } = chip.dataset;
+  if (!cls) { classes.clear(); specsOff.clear(); } else {
+    clearOff(cls);
+    classes.has(cls) ? classes.delete(cls) : classes.add(cls);
+  }
+  saveSpecs();
+};
+$('specs').onclick = (event) => {
+  const chip = event.target.closest('.chip');
+  if (!chip) return;
+  const { key } = chip.dataset;
+  specsOff.has(key) ? specsOff.delete(key) : specsOff.add(key);
+  // Switching off the last spec of a class takes the class out.
+  if (![...chip.parentElement.children].some((c) => !specsOff.has(c.dataset.key))) {
+    const cls = key.split('|')[0];
+    clearOff(cls);
+    classes.delete(cls);
+  }
+  saveSpecs();
+};
+
+// ---- Table -----------------------------------------------------------------------
+const fmt = (v, digits = 2) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : '–');
+const parseClass = (p) => (p == null ? 'none' : p >= 95 ? 'good' : p >= 75 ? '' : p >= 50 ? 'warn' : 'bad');
+
+const columns = () => [
+  { key: 'score', label: 'Score', sub: 'rank in list', value: (r) => r.score },
+  { key: 'name', label: 'Player', sub: 'specs played', asc: true, value: (r) => r.name.toLowerCase() },
+  { key: 'guild', label: 'Guild', sub: 'world rank', asc: true, value: (r) => r.guild.worldRank ?? 0 },
+  { key: 'parse', label: 'Parse', sub: options().parseKind, num: true, value: (r) => r.metrics.parse ?? -1 },
+  { key: 'deaths', label: 'Early deaths', sub: 'per pull', num: true, asc: true, value: (r) => r.metrics.deathRate ?? 99 },
+  { key: 'pulls', label: 'Pulls', sub: 'counted', num: true, value: (r) => r.metrics.pulls },
+  ...bosses().flatMap((b) => [
+    { key: `b:${b.name}`, label: 'Specs', sub: `${options().parseKind} parse`, boss: b.name, first: true, value: (r) => (r.bosses[b.name] ? bossParse(r, r.bosses[b.name], options()) ?? -1 : -2) },
+    ...(b.mechanics || []).map((m) => ({
       key: `m:${b.name}:${m.id}`,
       label: m.label,
-      sub: m.assignedShare ? 'pulls done' : 'per pull vs raid',
+      sub: m.assignedShare ? 'pulls done' : 'per pull',
       num: true,
+      boss: b.name,
+      mech: m,
       value: (r) => {
         const x = r.bosses[b.name]?.mechanics?.[m.id];
         if (!x || !x.pulls) return -1;
         return m.assignedShare ? x.pullsDone / x.pulls : x.count / x.pulls;
       },
-      boss: b.name, mech: m,
-    });
-  }));
-  cols.push({ key: 'pulls', label: 'Pulls', num: true, value: (r) => r.metrics.pulls });
-  return cols;
-};
+    })),
+  ]),
+];
 
 const renderTabs = (all) => {
-  const counts = Object.fromEntries(groups().map((g) => [g, all.filter((c) => c.group === g).length]));
-  if (!group || !groups().includes(group)) group = groups()[0];
-  $('tabs').innerHTML = groups().map((g) => `<button class="tab ${g === group ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}<small>${counts[g] || 0}</small></button>`).join('');
-  $('tabs').querySelectorAll('.tab').forEach((b) => b.onclick = () => { group = b.dataset.g; store.set('rf-recruit-group', group); render(); });
+  const names = groups();
+  const counts = Object.fromEntries(names.map((g) => [g, all.filter((c) => c.group === g).length]));
+  if (!group || !names.includes(group)) group = names[0];
+  setHtml($('tabs'), names.map((g) => `<button class="tab" ${g === group ? 'aria-current="true"' : ''} data-f="${esc(g)}" data-g="${esc(g)}">${esc(g)}<small class="num">${counts[g] || 0}</small></button>`).join(''));
+};
+$('tabs').onclick = (event) => {
+  const tab = event.target.closest('.tab');
+  if (!tab) return;
+  group = tab.dataset.g;
+  shown = PAGE;
+  store.set('rf-recruit-group', group);
+  render();
 };
 
 const mechCell = (r, col) => {
   const x = r.bosses[col.boss]?.mechanics?.[col.mech.id];
-  if (!x || !x.pulls) return '<span class="faint">–</span>';
+  if (!x || !x.pulls) return '<span class="none">–</span>';
   if (col.mech.assignedShare) {
     const share = x.pullsDone / x.pulls;
     const assigned = share >= col.mech.assignedShare;
-    return `<span class="${assigned ? 'good' : 'faint'}">${Math.round(share * 100)}%</span><div class="faint">${x.pullsDone}/${x.pulls}${assigned ? ' · assigned' : ''}</div>`;
+    return `<span class="${assigned ? 'good' : ''}">${Math.round(share * 100)}%</span><small>${x.pullsDone} of ${x.pulls}</small>${assigned ? '<small>assigned</small>' : ''}`;
   }
   const rate = x.count / x.pulls;
   const ratio = x.raidAvg > 0 ? rate / x.raidAvg : null;
-  return `${fmt(rate)}<div class="${ratio == null ? 'faint' : ratio >= 1.5 ? 'good' : ratio < 0.5 ? 'faint' : 'muted'}">${ratio == null ? '' : `${ratio.toFixed(1)}× raid`}</div>`;
+  return `<span class="${ratio >= 1.5 ? 'good' : ''}">${fmt(rate)}</span>${ratio == null ? '' : `<small>${ratio.toFixed(1)}× raid</small>`}`;
+};
+
+const isOn = (r, spec) => !specs || specs.has(specKey(r.className, spec));
+const specValue = (s) => s.parse?.[options().parseKind] ?? s.parse?.best ?? null;
+
+/** What they played on one boss: a line per spec with its own parse. */
+const specCell = (r, bossName) => {
+  const b = r.bosses[bossName];
+  if (!b) return '<span class="none">No pulls</span>';
+  const rows = bossSpecs(r, b).filter((s) => s.pulls > 0);
+  if (!rows.length) return `<span class="none">Spec unknown</span><small>${plural(b.pulls, 'pull')}</small>`;
+  return `<div class="specs">${rows.map((s) => {
+    const p = specValue(s);
+    const on = isOn(r, s.spec);
+    return `<span class="sp ${on ? '' : 'off'}">${esc(spaced(s.spec))}</span><span class="pv ${on ? parseClass(p) : 'off'}">${fmt(p, 0)}</span><small>${plural(s.pulls, 'pull')}${s.parse?.kills ? ` · ${plural(s.parse.kills, 'kill')}` : ''}</small>`;
+  }).join('')}</div>`;
 };
 
 const detail = (r) => {
   const parts = Object.entries(r.bosses).map(([name, b]) => {
     const causes = Object.entries(b.deathCauses || {}).sort((a, c) => c[1] - a[1]).slice(0, 4).map(([k, n]) => `${esc(k)} ×${n}`).join(', ') || 'none';
-    const mech = Object.values(b.mechanics || {}).map((m) => `<span>${esc(m.label)}</span><span>${m.count} in ${m.pulls} pulls (${m.pullsDone} pulls with one) · raid avg ${fmt(m.raidAvg)}/pull</span>`).join('');
+    const mech = Object.values(b.mechanics || {}).map((m) => `<span>${esc(m.label)}</span><span>${m.count} in ${plural(m.pulls, 'pull')} (${plural(m.pullsDone, 'pull')} with one) · raid average ${fmt(m.raidAvg)} per pull</span>`).join('');
     const reports = (b.reports || []).map((code) => `<a href="https://www.warcraftlogs.com/reports/${esc(code)}" target="_blank" rel="noopener">${esc(code.slice(0, 6))}</a>`).join(' ');
-    return `<div><h4>${esc(name)}</h4><div class="kv">
-      <span>Pulls</span><span>${b.pulls} (${b.kills} kill${b.kills === 1 ? '' : 's'})</span>
-      <span>Parse</span><span>best ${fmt(b.parse?.best, 0)} · median ${fmt(b.parse?.median, 0)} · ${b.parse?.kills ?? 0} ranked kills</span>
+    const rows = bossSpecs(r, b).map((s) => `<tr><td>${esc(spaced(s.spec))}</td><td class="r">${s.pulls || '–'}</td><td class="r ${parseClass(s.parse?.median)}">${fmt(s.parse?.median, 0)}</td><td class="r ${parseClass(s.parse?.best)}">${fmt(s.parse?.best, 0)}</td><td class="r">${s.parse?.kills || '–'}</td></tr>`).join('');
+    return `<section><h3>${esc(name)}</h3>
+      <table class="detail-specs num"><thead><tr><th>Spec</th><th class="r">Pulls</th><th class="r">Median</th><th class="r">Best</th><th class="r">Ranked kills</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="kv num">
+      <span>Pulls</span><span>${b.pulls} (${plural(b.kills, 'kill')})</span>
       <span>Early deaths</span><span>${b.earlyDeaths} (${fmt(b.pulls ? b.earlyDeaths / b.pulls : null)} per pull)</span>
       <span>Not counted</span><span>${b.excusedDeaths} excused · ${b.lateDeaths} later in the wipe</span>
       <span>Killed by</span><span>${causes}</span>
       ${mech}
       <span>Logs</span><span>${reports || '–'}</span>
-    </div></div>`;
+    </div></section>`;
   }).join('');
   const realm = slug(r.server);
-  return `<div class="detail">${parts}<div><h4>Links</h4><div class="kv">
-    <span>Warcraft Logs</span><span><a target="_blank" rel="noopener" href="https://www.warcraftlogs.com/character/${settings().region || 'us'}/${esc(realm)}/${esc(r.name.toLowerCase())}">${esc(r.name)}</a></span>
-    <span>Raider.IO</span><span><a target="_blank" rel="noopener" href="https://raider.io/characters/${settings().region || 'us'}/${esc(realm)}/${esc(r.name)}">${esc(r.name)}</a>${r.guild.profileUrl ? ` · <a target="_blank" rel="noopener" href="${esc(r.guild.profileUrl)}">guild</a>` : ''}</span>
-  </div></div></div>`;
+  const region = settings().region || 'us';
+  return `<div class="dgrid">${parts}<section><h3>Links</h3><div class="kv">
+    <span>Warcraft Logs</span><span><a target="_blank" rel="noopener" href="https://www.warcraftlogs.com/character/${esc(region)}/${esc(realm)}/${encodeURIComponent(r.name.toLowerCase())}">${esc(r.name)}</a></span>
+    <span>Raider.IO</span><span><a target="_blank" rel="noopener" href="https://raider.io/characters/${esc(region)}/${esc(realm)}/${encodeURIComponent(r.name)}">${esc(r.name)}</a>${r.guild.profileUrl ? ` · <a target="_blank" rel="noopener" href="${esc(r.guild.profileUrl)}">guild</a>` : ''}</span>
+  </div></section></div>`;
 };
 
-const specLabel = (c) => `${c.spec || '?'} ${c.className || ''}`.trim();
+const CHEVRON = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>';
 
-const renderSpecFilter = (pool) => {
-  const select = $('specFilter');
-  const current = select.value || store.get('rf-recruit-spec', '');
-  const counts = {};
-  pool.forEach((c) => { counts[specLabel(c)] = (counts[specLabel(c)] || 0) + 1; });
-  const specs = Object.keys(counts).sort();
-  const html = `<option value="">All specs (${pool.length})</option>` + specs.map((sp) => `<option value="${esc(sp)}">${esc(sp)} (${counts[sp]})</option>`).join('');
-  if (select.dataset.html !== html) {
-    select.innerHTML = html;
-    select.dataset.html = html;
+const cell = (r, c) => {
+  switch (c.key) {
+    case 'score': return `<td data-l="Score"><div class="score"><button data-f="${esc(r.key)}" aria-expanded="${open.has(r.key)}" aria-label="Details for ${esc(r.name)}">${CHEVRON}</button><b class="num">${r.percentile}</b><span class="bar"><i style="width:${r.percentile}%"></i></span></div></td>`;
+    case 'name': {
+      const names = plays(r).map((s) => `<span class="${isOn(r, s.spec) ? '' : 'none'}">${esc(spaced(s.spec))}</span>`).join(' / ') || esc(spaced(r.spec) || '?');
+      return `<td class="player" style="${classVar(r.className)}"><span class="name">${esc(r.name)}</span>${r.home ? '<span class="pill">R40</span>' : ''} <span class="muted">${esc(r.server)}</span><div class="plays">${names} ${esc(spaced(r.className))}</div>${r.reasons.length ? `<div class="reasons">${esc(r.reasons.join(' · '))}</div>` : ''}</td>`;
+    }
+    case 'guild': return `<td class="guild" data-l="Guild">${esc(r.guild.name)}<small class="num">${r.guild.worldRank ? `#${r.guild.worldRank} world</small><small class="num">#${r.guild.regionRank} ${esc((settings().region || '').toUpperCase())}` : 'your guild'}</small></td>`;
+    case 'parse': return `<td class="r num" data-l="Parse"><b class="${parseClass(r.metrics.parse)}">${fmt(r.metrics.parse, 0)}</b></td>`;
+    case 'deaths': return `<td class="r num" data-l="Early deaths">${fmt(r.metrics.deathRate)}<small>${r.metrics.earlyDeaths} in ${r.metrics.pulls}</small></td>`;
+    case 'pulls': return `<td class="r num" data-l="Pulls">${r.metrics.pulls}</td>`;
+    default: return c.mech
+      ? `<td class="r num mech" data-l="${esc(c.label)}">${mechCell(r, c)}</td>`
+      : `<td class="edge num bosscell" data-l="${esc(c.boss)}">${specCell(r, c.boss)}</td>`;
   }
-  select.value = specs.includes(current) ? current : '';
 };
 
 const render = () => {
@@ -346,79 +651,94 @@ const render = () => {
   // Your raiders who'd fit this tab (e.g. your DPS on the DPS tab).
   const homeMatches = isHome ? [] : all.filter((c) => c.home && matchesGroup(c, def));
   const compare = !isHome && homeMatches.length > 0 && $('compareHome').checked;
-  $('compareWrap').style.display = !isHome && homeMatches.length ? '' : 'none';
+  $('compareWrap').hidden = isHome || !homeMatches.length;
   $('compareLabel').textContent = `Compare with ${homeName() || 'your guild'}`;
 
-  const inGroup = all.filter((c) => c.group === group && !(c.home && !isHome));
-  renderSpecFilter(compare ? [...inGroup, ...homeMatches] : inGroup);
-  const spec = $('specFilter').value;
-  const specOk = (c) => !spec || specLabel(c) === spec;
-  // Ranking happens within what's shown: one spec against itself, or every
-  // spec together (parse is already a percentile within each spec).
-  const pool = [
-    ...inGroup.filter((c) => specOk(c) && (c.home || (c.guild.worldRank >= rMin && c.guild.worldRank <= rMax))),
-    ...(compare ? homeMatches.filter(specOk) : []),
-  ];
-
-  // Your guild's numbers for the same spec(s), as a yardstick.
+  const minPulls = +$('minPulls').value || 0;
+  const base = [
+    ...all.filter((c) => c.group === group && !(c.home && !isHome) && (c.home || (c.guild.worldRank >= rMin && c.guild.worldRank <= rMax))),
+    ...(compare ? homeMatches : []),
+  ].filter((c) => pullsOf(c) >= minPulls);
+  renderClassFilter(base);
+  off = specsOffIn(specsOff, chips);
+  const pool = base.filter(specOk);
   const benchPool = homeMatches.filter(specOk);
-  if (benchPool.length) {
-    const ranked = rankCandidates(benchPool, { ...options(), minPulls: 1 });
-    const parse = median(ranked.map((r) => r.metrics.parse));
-    const deaths = median(ranked.map((r) => r.metrics.deathRate));
-    const assigned = ranked.filter((r) => r.metrics.assigned.length).length;
-    $('bench').style.display = 'block';
-    $('bench').innerHTML = `<b>${esc(homeName())}</b> ${spec ? esc(spec) : esc(group)} (${ranked.length}): median parse <b>${fmt(parse, 0)}</b> · early deaths <b>${fmt(deaths)}</b> per pull · ${assigned} on assigned mechanics`;
-  } else {
-    $('bench').style.display = 'none';
-  }
+  specs = specsCounted([...pool, ...benchPool], off, chips);
 
+  // Ranking happens within what's shown: a class or a few specs against
+  // each other, or everyone (parse is already a percentile within a spec).
   let rows = rankCandidates(pool, options());
   if (q) rows = rows.filter((r) => r.name.toLowerCase().includes(q) || r.guild.name.toLowerCase().includes(q));
   const cols = columns();
   const col = cols.find((c) => c.key === sort.key) || cols[0];
+  setHtml($('sortBy'), cols.map((c) => `<option value="${esc(c.key)}">${esc(c.first ? `${c.boss} parse` : c.label)}</option>`).join(''));
+  $('sortBy').value = col.key;
+  $('sortDir').textContent = sort.dir < 0 ? '↓' : '↑';
+  $('sortDir').setAttribute('aria-label', sort.dir < 0 ? 'Highest first' : 'Lowest first');
   rows.sort((a, b) => {
     const x = col.value(a); const y = col.value(b);
     return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
   });
 
+  const multi = rows.filter((r) => plays(r).length > 1).length;
+  const summary = [`<span><b>${rows.length}</b> ${rows.length === 1 ? 'raider' : 'raiders'}${multi ? `, <b>${multi}</b> on more than one spec` : ''}</span>`];
+  // Your guild's numbers for the same specs, as a yardstick.
+  if (benchPool.length) {
+    const metrics = benchPool.map((c) => metricsFor(c, options()));
+    summary.push(`<span><b>${esc(homeName())}</b> (${metrics.length}): median parse <b>${fmt(median(metrics.map((m) => m.parse)), 0)}</b> · early deaths <b>${fmt(median(metrics.map((m) => m.deathRate)))}</b> per pull · <b>${metrics.filter((m) => m.assigned.length).length}</b> on assigned mechanics</span>`);
+  }
+  if (off.size && rows.length) summary.push('<span>Parses count only the specs switched on; deaths and mechanics count every pull.</span>');
+  setHtml($('summary'), all.length ? summary.join('') : '');
+
+  $('more').hidden = rows.length <= shown;
   if (!rows.length) {
-    $('table').innerHTML = `<tr><td class="empty">${all.length ? 'No raiders match these filters. Try lowering Min pulls.' : 'No data yet.'}</td></tr>`;
+    setHtml($('table'), `<tbody><tr><td class="empty">${all.length ? 'No raiders match these filters. Try lowering Min pulls or picking more specs.' : 'No data yet.'}</td></tr></tbody>`);
     return;
   }
 
-  const head = `<thead><tr>${cols.map((c) => `<th class="${c.num ? 'num' : ''}" data-k="${esc(c.key)}">${esc(c.label)}${sort.key === c.key ? (sort.dir < 0 ? ' ▾' : ' ▴') : ''}${c.sub ? `<span class="sub">${esc(c.sub)}</span>` : ''}</th>`).join('')}</tr></thead>`;
-  const body = rows.map((r) => {
+  const lead = cols.filter((c) => !c.boss).length;
+  const head = `<thead><tr class="groups"><th colspan="${lead}"></th>${bosses().map((b) => `<th class="edge" colspan="${1 + (b.mechanics || []).length}">${esc(b.name)}</th>`).join('')}</tr>
+    <tr class="keys">${cols.map((c) => `<th class="${c.num ? 'r' : ''} ${c.first ? 'edge' : ''}" ${sort.key === c.key ? `aria-sort="${sort.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button data-f="k:${esc(c.key)}" data-k="${esc(c.key)}">${esc(c.label)}${sort.key === c.key ? (sort.dir < 0 ? ' ↓' : ' ↑') : ''}<span class="sub">${esc(c.sub)}</span></button></th>`).join('')}</tr></thead>`;
+  const body = rows.slice(0, shown).map((r) => {
     const isOpen = open.has(r.key);
-    const cells = cols.map((c) => {
-      switch (c.key) {
-        case 'score': return `<td><div class="score"><b>${r.percentile}</b><span class="bar"><i style="width:${r.percentile}%"></i></span></div></td>`;
-        case 'name': return `<td><span class="name">${esc(r.name)}</span>${r.home ? '<span class="r40">R40</span>' : ''} <span class="faint">${esc(r.server)}</span><div class="muted">${esc(specLabel(r))}</div>${r.reasons.length ? `<div class="reasons">${esc(r.reasons.join(' · '))}</div>` : ''}</td>`;
-        case 'guild': return `<td>${esc(r.guild.name)}<div class="faint">${r.guild.worldRank ? `#${r.guild.worldRank} world · #${r.guild.regionRank} ${esc((settings().region || '').toUpperCase())}` : 'your guild'}</div></td>`;
-        case 'parse': return `<td class="num"><span class="${parseClass(r.metrics.parse)}">${fmt(r.metrics.parse, 0)}</span><div class="faint">${Object.entries(r.bosses).map(([n, b]) => `${esc(n.split(' ').pop())} ${fmt(b.parse?.[options().parseKind] ?? b.parse?.best, 0)}`).join(' · ')}</div></td>`;
-        case 'deaths': return `<td class="num">${fmt(r.metrics.deathRate)}<div class="faint">${r.metrics.earlyDeaths} in ${r.metrics.pulls}</div></td>`;
-        case 'pulls': return `<td class="num">${r.metrics.pulls}</td>`;
-        default: return `<td class="num">${mechCell(r, c)}</td>`;
-      }
-    }).join('');
-    return `<tr class="row ${isOpen ? 'open' : ''} ${r.home ? 'home' : ''}" data-key="${esc(r.key)}">${cells}</tr>${isOpen ? `<tr><td colspan="${cols.length}">${detail(r)}</td></tr>` : ''}`;
+    return `<tr class="row ${isOpen ? 'open' : ''} ${r.home ? 'home' : ''}" data-key="${esc(r.key)}">${cols.map((c) => cell(r, c)).join('')}</tr>${isOpen ? `<tr class="detail"><td colspan="${cols.length}">${detail(r)}</td></tr>` : ''}`;
   }).join('');
-  $('table').innerHTML = head + `<tbody>${body}</tbody>`;
-  $('table').querySelectorAll('th').forEach((th) => th.onclick = () => {
-    const key = th.dataset.k;
-    sort = { key, dir: sort.key === key ? -sort.dir : (key === 'name' || key === 'guild' || key === 'deaths' ? 1 : -1) };
-    store.set('rf-recruit-sort', sort);
-    render();
-  });
-  $('table').querySelectorAll('tr.row').forEach((tr) => tr.onclick = (event) => {
-    if (event.target.closest('a')) return;
-    const key = tr.dataset.key;
-    open.has(key) ? open.delete(key) : open.add(key);
-    render();
-  });
+  setHtml($('table'), `${head}<tbody>${body}</tbody>`);
+  fitTable();
 };
 
-// ---- Controls ----------------------------------------------------------------------
+$('table').onclick = (event) => {
+  if (event.target.closest('a')) return;
+  const key = event.target.closest('button[data-k]')?.dataset.k;
+  if (key) {
+    const col = columns().find((c) => c.key === key);
+    setSort(key, sort.key === key ? -sort.dir : (col?.asc ? 1 : -1));
+    return;
+  }
+  const row = event.target.closest('tr.row');
+  // Selecting text in a row isn't a click on it; the arrow always works.
+  if (!row || (!event.target.closest('button') && String(window.getSelection()))) return;
+  open.has(row.dataset.key) ? open.delete(row.dataset.key) : open.add(row.dataset.key);
+  render();
+};
+const setSort = (key, dir) => {
+  sort = { key, dir };
+  store.set('rf-recruit-sort', sort);
+  render();
+};
+$('sortBy').onchange = () => {
+  const key = $('sortBy').value;
+  setSort(key, columns().find((c) => c.key === key)?.asc ? 1 : -1);
+};
+$('sortDir').onclick = () => setSort(sort.key, -sort.dir);
+const fitTable = () => {
+  const wrap = $('table').parentElement;
+  wrap.classList.toggle('scrolls', $('table').offsetWidth > wrap.clientWidth + 1);
+};
+new ResizeObserver(fitTable).observe($('table').parentElement);
+$('more').onclick = () => { shown += PAGE; render(); };
+
+// ---- Controls --------------------------------------------------------------------
 const initControls = () => {
   const s = settings();
   const w = store.get('rf-recruit-weights', s.weights || { parse: 50, deaths: 30, mechanics: 20 });
@@ -436,12 +756,12 @@ const initControls = () => {
     store.set('rf-recruit-parse', $('parseKind').value);
     store.set('rf-recruit-rmin', $('rankMin').value);
     store.set('rf-recruit-rmax', $('rankMax').value);
-    store.set('rf-recruit-spec', $('specFilter').value);
     store.set('rf-recruit-compare', $('compareHome').checked);
+    shown = PAGE;
     render();
   };
   $('compareHome').checked = store.get('rf-recruit-compare', true);
-  ['wParse', 'wDeaths', 'wMech', 'minPulls', 'parseKind', 'specFilter', 'compareHome', 'rankMin', 'rankMax', 'search'].forEach((id) => $(id).addEventListener('input', sync));
+  ['wParse', 'wDeaths', 'wMech', 'minPulls', 'parseKind', 'compareHome', 'rankMin', 'rankMax', 'search'].forEach((id) => $(id).addEventListener('input', sync));
   sync();
 };
 
@@ -452,6 +772,7 @@ const openSettings = () => {
   f.elements.homeName.value = s.homeGuild?.name || '';
   f.elements.homeRealm.value = s.homeGuild?.realm || '';
   f.elements.advanced.value = JSON.stringify({ specGroups: s.specGroups, bosses: s.bosses }, null, 2);
+  $('settingsError').textContent = '';
   $('settings').showModal();
 };
 
@@ -459,7 +780,7 @@ $('saveSettings').onclick = async (event) => {
   event.preventDefault();
   const f = $('settings').querySelector('form');
   let advanced;
-  try { advanced = JSON.parse(f.elements.advanced.value); } catch { alert('The JSON box has a typo.'); return; }
+  try { advanced = JSON.parse(f.elements.advanced.value); } catch { $('settingsError').textContent = 'The JSON box has a typo.'; return; }
   const body = {
     region: f.elements.region.value,
     minRank: f.elements.minRank.value,
@@ -475,12 +796,12 @@ $('saveSettings').onclick = async (event) => {
     state.settings = await api('settings', { method: 'PUT', body: JSON.stringify(body) });
     $('settings').close();
     render();
-  } catch (error) { alert(error.message); }
+  } catch (error) { $('settingsError').textContent = error.message; }
 };
 
 $('settingsBtn').onclick = openSettings;
 const start = async (test) => {
-  try { await api('crawl', { method: 'POST', body: JSON.stringify({ test }) }); await refresh(); } catch (error) { alert(error.message); }
+  try { await api('crawl', { method: 'POST', body: JSON.stringify({ test }) }); await refresh(); } catch (error) { toast(error.message); }
 };
 $('runBtn').onclick = () => start(false);
 $('testBtn').onclick = () => start(true);
@@ -497,7 +818,7 @@ const refresh = async () => {
     }
     wasRunning = state.status.running;
   } catch (error) {
-    $('notices').innerHTML = `<div class="notice err">${esc(error.message)}</div>`;
+    setHtml($('notices'), `<div class="card notice err">${esc(error.message)}</div>`);
     return;
   }
   // Only redraw the table when the data changed; status every time.
