@@ -19,6 +19,7 @@ Canvas.RULER_H = 26
 
 local ROW_H, SECTION_H, NAMES_W = Canvas.ROW_H, Canvas.SECTION_H, Canvas.NAMES_W
 local MERGE_PX = 3
+local MAX_PPS = 40 -- the closest zoom (TimelineModel)
 local MIN_BAR_W = 2
 local PAIR_SECONDS = 20 -- a longer wait means the cast was stopped
 local HIT_SLOP = 2
@@ -29,7 +30,7 @@ local CHIP_CHAR_W = 6.2
 local CHIP_TEXT_MAX = 130
 
 local KIND_LABEL = {
-  raid = "Raid damage", tank = "Tank damage", soak = "Soak",
+  raid = "Raid damage", tank = "Tank hit", soak = "Soak / adds",
   debuff = "Debuff", move = "Movement", other = "Other",
 }
 
@@ -111,6 +112,75 @@ function Canvas.PhaseName(phase)
   return "Phase " .. phase.n
 end
 
+-- ---- Who a line is for -------------------------------------------------------
+
+local CLASS_NAMES = {
+  WARRIOR = "Warrior", PALADIN = "Paladin", HUNTER = "Hunter", ROGUE = "Rogue", PRIEST = "Priest",
+  DEATHKNIGHT = "Death Knight", SHAMAN = "Shaman", MAGE = "Mage", WARLOCK = "Warlock", MONK = "Monk",
+  DRUID = "Druid", DEMONHUNTER = "Demon Hunter", EVOKER = "Evoker",
+}
+-- Note `who` codes and `tag:` words that mean more than one raider.
+local GROUP_NAMES = {
+  all = "Everyone", everyone = "Everyone", tank = "Tanks", healer = "Healers", dps = "DPS",
+  damager = "DPS", melee = "Melee", ranged = "Ranged",
+}
+
+local function specName(specId)
+  if type(GetSpecializationInfoByID) == "function" then
+    local ok, _, name, _, _, _, classToken = pcall(GetSpecializationInfoByID, specId)
+    if ok and type(name) == "string" and not RF.IsSecret(name) then
+      return CLASS_NAMES[classToken] and (name .. " " .. CLASS_NAMES[classToken]) or name
+    end
+  end
+  return "One spec"
+end
+
+local function groupName(code)
+  local low = string.lower(code)
+  local group = string.match(low, "^g([1-8])$") or string.match(low, "^group([1-8])$")
+  if group then
+    return "Group " .. group
+  end
+  local class = string.match(code, "^class:(.*)$")
+  if class then
+    return CLASS_NAMES[string.upper(class)] or "A class"
+  end
+  -- A bare number is NSRT's: 1 to 13 a class, above that a spec.
+  local number = tonumber(string.match(code, "^spec:(%d+)$") or code)
+  if number then
+    for token, id in pairs(RF.CLASS_ID_BY_TOKEN) do
+      if id == number then
+        return CLASS_NAMES[token]
+      end
+    end
+    return specName(number)
+  end
+  return GROUP_NAMES[low]
+end
+
+--- The name to show for who a line is for (`whoLabel` in plans/export.ts), and the
+--- class token when it is one raider of the plan.
+function Canvas.Who(model, line)
+  local owner = RF.SafeString(line.ownerName, "Everyone")
+  if line.ownerClass then
+    return owner, line.ownerClass
+  end
+  local rows = model.plan and model.plan.rows
+  local id = string.match(owner, "^row:(.+)$")
+  if id then
+    local row = rows and rows[id]
+    if type(row) == "table" then
+      return RF.SafeString(row.name, "A raider"), row.class
+    end
+    return "A raider"
+  end
+  local names = {}
+  for word in string.gmatch(owner, "%S+") do
+    names[#names + 1] = groupName(word) or word
+  end
+  return #names > 0 and table.concat(names, ", ") or "Everyone"
+end
+
 -- ---- Boss casts -------------------------------------------------------------
 
 --- Each ability's casts as bars `{ t, e, n }` by spell id, sorted by `t`. A start
@@ -167,6 +237,8 @@ function Canvas.MergeSpans(spans, pps)
   for i = 1, #spans do
     local s = spans[i]
     if last and (s.t - last.e) * pps < MERGE_PX then
+      -- A gap this wide opens up again before the closest zoom.
+      last.splits = last.splits or (s.t - last.e) * MAX_PPS >= MERGE_PX
       last.e, last.n = math.max(last.e, s.e), last.n + s.n
     else
       last = { t = s.t, e = s.e, n = s.n }
@@ -179,22 +251,41 @@ end
 
 -- ---- Recharges --------------------------------------------------------------
 
---- The recharge of every use of a known cooldown, by line, per player and spell:
+-- The character whose cooldown a line spends, or nil when it names no single one.
+-- Keys carry the realm, so a main's row and an alt's row recharge apart.
+local function userOf(line, myKey)
+  local tag = RF.Trim(line.audience or "")
+  if tag == "" then
+    -- Only a reminder you added yourself is surely yours; an untagged note is everyone's.
+    return line.kind == "personal" and line.source ~= "paste" and myKey or nil
+  end
+  if string.find(tag, "%s") or groupName(tag) then
+    return nil
+  end
+  local key = RF.AddonKey(tag)
+  if not string.find(key, "-", 1, true) and key == string.match(myKey, "^([^%-]*)") then
+    return myKey
+  end
+  return key
+end
+
+--- The recharge of every use of a known cooldown, by line, per character and spell:
 --- `{ readyAt, onCooldown, readyFrom, spentTooSoon }`. The planner's rule
---- (`castWindows`): charges count, and every use counts as made.
-function Canvas.Cooldowns(lines)
+--- (`castWindows`): charges count, and every use counts as made. `myKey` is yours.
+function Canvas.Cooldowns(lines, myKey)
   local known, groups = Reminders.SpellCooldowns or {}, {}
   for i = 1, #lines do
     local line = lines[i]
     local spell = line.spellId and known[line.spellId]
-    -- Lines for a role or a group of players aren't one player's cooldown.
-    local who = line.isMine and "" or (line.ownerClass and line.ownerName)
-    if spell and spell.cd > 0 and who and (line.kind == "cd" or line.kind == "personal")
+    if spell and spell.cd > 0 and (line.kind == "cd" or line.kind == "personal")
       and not line.hidden and not line.phaseMissing then
-      local key = who .. ":" .. line.spellId
-      groups[key] = groups[key] or { spell = spell, uses = {} }
-      local uses = groups[key].uses
-      uses[#uses + 1] = line
+      local who = userOf(line, myKey or "")
+      if who then
+        local key = who .. ":" .. line.spellId
+        groups[key] = groups[key] or { spell = spell, uses = {} }
+        local uses = groups[key].uses
+        uses[#uses + 1] = line
+      end
     end
   end
   local out = {}
@@ -284,7 +375,7 @@ local function shownCount(lines, showHidden)
 end
 
 --- Rows from top to bottom for a `TimelineModel.Build` model. `opts`: `pps`,
---- `collapsed` (by section key), `showHidden`, `playerName`, `playerClass`.
+--- `collapsed` (by section key), `showHidden`, `playerName`, `playerClass`, `playerKey`.
 --- Sections are `boss`, `mine`, `own` and `others`. No rows: nothing to show.
 function Canvas.Layout(model, opts)
   local collapsed = opts.collapsed or {}
@@ -293,7 +384,7 @@ function Canvas.Layout(model, opts)
     return layout
   end
   model._spans = model._spans or Canvas.CastSpans(model.timeline)
-  model._cooldowns = model._cooldowns or Canvas.Cooldowns(collect(model))
+  model._cooldowns = model._cooldowns or Canvas.Cooldowns(collect(model), opts.playerKey)
   local function add(row)
     row.y, row.h = layout.height, row.h or ROW_H
     layout.rows[#layout.rows + 1] = row
@@ -314,13 +405,14 @@ function Canvas.Layout(model, opts)
 
   if (model.plan or #model.mine > 0) and section("mine", "My cooldowns and notes", shownCount(model.mine, opts.showHidden)) then
     local row = lineRow("mine", opts.playerName or "You", model.mine, opts, model._cooldowns)
-    row.classToken, row.empty = opts.playerClass, "Nothing for you in this plan"
+    row.classToken = opts.playerClass
+    row.empty = #model.mine > 0 and "All hidden: use Show hidden" or "Nothing for you in this plan"
     add(row)
   end
 
   if section("own", "My own reminders", shownCount(model.own, opts.showHidden)) then
     local row = lineRow("own", "Added or pasted", model.own, opts, model._cooldowns)
-    row.empty = "None yet"
+    row.empty = #model.own > 0 and "All hidden: use Show hidden" or "None yet"
     add(row)
   end
 
@@ -328,17 +420,14 @@ function Canvas.Layout(model, opts)
   for i = 1, #model.others do
     local line = model.others[i]
     if opts.showHidden or not line.hidden then
-      local name = RF.SafeString(line.ownerName, "Everyone")
-      if name == "all" then
-        name = "Everyone"
-      end
+      local name, classToken = Canvas.Who(model, line)
       local player = byName[name]
       if not player then
         player = { name = name, lines = {} }
         byName[name] = player
         players[#players + 1] = player
       end
-      player.classToken = player.classToken or line.ownerClass
+      player.classToken = player.classToken or classToken
       player.lines[#player.lines + 1] = line
     end
   end
@@ -495,38 +584,50 @@ function Canvas.Describe(model, row, hit)
     say(phaseText(model, hit.t))
     say(KIND_LABEL[row.abilityKind] or KIND_LABEL.other)
     if hit.n > 1 then
-      say(hit.n .. " casts close together: zoom in to split them")
+      say(hit.n .. " casts close together" .. (hit.splits and ": zoom in to split them" or ""))
     end
     return row.name, out
   end
 
   local line, info = hit.line, hit.cd
   local when = Canvas.FormatTime(line.absT, true)
-  local phase = phaseText(model, line.absT)
-  if line.phaseMissing then
-    phase = "Phase " .. line.ph .. " +" .. Canvas.FormatTime(line.pt or 0)
+  local phase
+  if line.timer == "phase" then
+    -- The phase it fires in, which the time alone needn't fall in.
+    local name = "Phase " .. line.ph
+    for i = 1, #model.phases do
+      if model.phases[i].n == line.ph then
+        name = Canvas.PhaseName(model.phases[i])
+      end
+    end
+    phase = name .. " +" .. Canvas.FormatTime(line.pt or 0)
+  else
+    phase = phaseText(model, line.absT)
   end
   say(phase and (when .. "  ·  " .. phase) or when, "textPrimary")
   local spell = Canvas.SpellName(line.spellId)
   if spell and spell ~= hit.label then
     say("Spell: " .. spell)
   end
-  say("For: " .. (line.isMine and "you" or RF.SafeString(line.ownerName, "everyone")))
+  say("For: " .. (line.isMine and "you" or (Canvas.Who(model, line))))
 
+  -- A teammate's line makes no sound for you.
   local ttsFirst = RF.Profile and RF.Profile.Get("audio.ttsOverSound")
   if line.muted then
     say("Muted: no sound", "statusAmber")
-  elseif line.soundName and not ttsFirst then
-    say("Sound: " .. RF.SafeString(line.soundName))
-  elseif line.ttsDisabled then
-    say("Voice off")
-  elseif line.ttsText then
-    say("Voice: " .. RF.SafeString(line.ttsText))
-  else
-    say("Voice: reads the text")
-  end
-  if (line.countdown or 0) >= 1 then
-    say("Countdown from " .. line.countdown)
+  elseif line.isMine then
+    if line.soundName and not ttsFirst then
+      say("Sound: " .. RF.SafeString(line.soundName))
+    elseif line.ttsDisabled then
+      say("Voice off")
+    elseif line.ttsText then
+      say("Voice: " .. RF.SafeString(line.ttsText))
+    else
+      say("Voice: reads the text")
+    end
+    if (line.countdown or 0) >= 1 then
+      say("Countdown from " .. line.countdown)
+    end
   end
   local moved, changed = Canvas.Changes(line)
   if moved then
@@ -542,7 +643,7 @@ function Canvas.Describe(model, row, hit)
     say("Applies to every boss without a plan", "statusAmber")
   end
   if line.phaseMissing then
-    say("This log never reached phase " .. line.ph .. ": the time shown is a guess", "statusAmber")
+    say("The saved timeline has no phase " .. line.ph .. ": the time shown is a guess", "statusAmber")
   end
   if line.hidden then
     say("Hidden: it won't show or play", "statusAmber")
