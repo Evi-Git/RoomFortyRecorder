@@ -204,6 +204,27 @@ Editing (out of combat, `TimelineEdit.lua`):
   in the toolbar to dismiss.
 - The keyboard is taken only while the window is shown, and every key but those
   combos (and Escape during a drag) goes on to the game.
+- Alt-drag copies a line into one of your own; middle-click deletes your own or
+  pasted line. A delete from there, the strip or the editor shows "Deleted. Undo"
+  for 6 s.
+
+Reminder editor (`TimelineEditor.lua`):
+
+- Double-click an empty lane spot to add a reminder, or a line (or Edit in the
+  strip) to change it. View-only lines don't open. Nothing is stored until Save,
+  which is one model edit: one write, one undo step, one engine reload.
+- Your own and pasted lines change everything the engine plays, and only the
+  fields you touched are written. "Only on this spec" stores `tag` = your spec ID
+  (not offered on pasted lines). Glow names are stored as a list, a colour as
+  `{ r, g, b, 1 }`.
+- A plan line changes only what an override stores (`offset` from the time,
+  `text`, `ttsText`, `soundName`, `countdown`); an emptied field goes back to the
+  plan's.
+- A draft is dropped when the window closes (combat and encounters close it), the
+  boss or difficulty changes or a pull timer starts, with one chat line if it had
+  changes. Closing it yourself asks first.
+- The spell list is read from your spellbook when the editor opens. If that fails,
+  type the spell ID.
 
 Simulate:
 

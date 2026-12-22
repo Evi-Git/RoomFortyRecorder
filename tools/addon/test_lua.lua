@@ -5618,6 +5618,12 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       doubleAt(emptySpot(90))
       assertFalse(Editor.IsOpen(), "locked while it plays")
       press(Edit.Frames().simBtn)
+      editLine("cd:a")
+      typeIn("text", "Unsaved")
+      doubleAt(chipAt("cd:b"))
+      assertTrue(ed().ask:IsShown())
+      assertTrue(pressEscape())
+      assertFalse(Editor.IsOpen(), "Escape at the question discards and opens nothing else")
       assertEqual(writes, 0)
     end)
 
@@ -5767,6 +5773,18 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         Audio.PlayCue = function() return nil end
         press(ed().playBtn)
         assertEqual(ed().message:GetText(), "Nothing played: sound is off in /rf settings.")
+        Audio.PlayCue = function() return "tts" end
+        speaking, stops = true, 0
+        press(ed().playBtn)
+        MRF.FireCallback("PULL_STARTED", 10)
+        assertFalse(Editor.IsOpen())
+        assertEqual(stops, 0, "a forced close cuts no speech: it could be the pull's")
+        MRF.FireCallback("PULL_STARTED", 0)
+        E.CancelTest()
+        addAt(90)
+        press(ed().playBtn)
+        press(ed().cancelBtn)
+        assertEqual(stops, 1, "closing it yourself stops what it was saying")
       end)
       Audio.PlayCue, Audio.ClearTTSQueue, Audio.GetTTSState = realPlay, realClear, realState
       if not ok then error(err, 0) end

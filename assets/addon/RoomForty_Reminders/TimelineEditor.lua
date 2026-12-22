@@ -182,6 +182,14 @@ local function valuesOf(line, model)
   return v
 end
 
+-- What the preview takes from the line itself.
+local function fixedOf(line)
+  return {
+    spellId = line.spellId, display = line.displayType, duration = line.duration,
+    colors = line.colors, countdown = line.base.countdown,
+  }
+end
+
 -- The spec tag TagMatcher matches for you; "" with no spec to name.
 local function mySpec()
   local id = ui.identity and tonumber(ui.identity.specId) or 0
@@ -528,6 +536,11 @@ local function refresh()
   end
   w.hints.spec:SetText(hint)
 
+  local custom, colors = w.swatches.custom, draft.fixed.colors
+  custom[draft.orig.color == "custom" and "Show" or "Hide"](custom)
+  if colors then
+    custom.fill:SetColorTexture(colors[1], colors[2], colors[3], 1)
+  end
   w.defaultColor:SetActiveState(c.color == "")
   for key, b in pairs(w.swatches) do
     local col = RF.Theme.GetColor(c.color == key and "textPrimary" or "borderHairline")
@@ -649,6 +662,9 @@ end
 --- Close because something else needs the window: one chat line if that loses changes.
 function Editor.Discard()
   local lost = dirty()
+  if draft then
+    draft.playing = false -- cutting speech now could drop a pull's callout
+  end
   Editor.Close()
   if lost then
     RF.Print("Your unsaved reminder changes were discarded.")
@@ -678,7 +694,7 @@ function Editor.RequestClose()
   if w.picker and w.picker:IsShown() then
     hidePicker()
   elseif draft.asking then
-    confirmDiscard()
+    Editor.Close() -- closing again: discard, and whatever else was waiting
   elseif dirty() then
     ask(nil)
   else
@@ -1337,7 +1353,6 @@ local function show(T, line)
   end
 
   local own = not draft.plan
-  local fixed = draft.fixed
   w.title:SetText(draft.new and "New reminder" or draft.plan and "Edit plan line"
     or draft.pasted and "Edit pasted line" or "Edit reminder")
   local note = draft.shared and "Pasted: applies to every boss without a plan."
@@ -1358,12 +1373,6 @@ local function show(T, line)
   w.ttsRow:ClearAllPoints()
   at(w.ttsRow, w.sections.voice.content, 0, own and -28 or 0)
   w.sections.voice:SetContentHeight(own and 98 or 40)
-
-  local custom = w.swatches.custom
-  visible(custom, draft.orig.color == "custom")
-  if fixed.colors then
-    custom.fill:SetColorTexture(fixed.colors[1], fixed.colors[2], fixed.colors[3], 1)
-  end
 
   local c = draft.cur
   w.sections.voice:SetExpanded(not c.voice or c.tts ~= "" or c.early ~= "", true)
@@ -1429,10 +1438,7 @@ function Editor.OpenLine(line)
   draft = {
     ref = ref, bossKey = ui.model.bossKey, orig = values, cur = copy(values),
     plan = line.kind ~= "personal", pasted = line.source == "paste", shared = line.sharedPaste,
-    fixed = {
-      spellId = line.spellId, display = line.displayType, duration = line.duration,
-      colors = line.colors, countdown = line.base.countdown,
-    },
+    fixed = fixedOf(line),
   }
   show(line.absT, line)
 end
@@ -1462,6 +1468,7 @@ function Editor.ModelChanged()
     end
     draft.orig[key] = value
   end
+  draft.fixed = fixedOf(line)
   fill()
 end
 
