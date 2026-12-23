@@ -4040,6 +4040,38 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       local prePull = regionAt(LANES, "band", 0, 0)
       assertEqual(prePull._w, 100)
       regionAt(LANES, "phaseLine", 100, 0) -- the pull
+
+      -- Zoomed in on an early line, the shade still starts at the left edge.
+      _G.RoomFortyDB.personalReminders = { ["3420-16"] = { custom = {
+        { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = -30, text = "Early" },
+      } } }
+      state.view.pps, state.view.from = 40, -30
+      Window.Rebuild()
+      near(state.view.from, -30)
+      prePull = regionAt(LANES, "band", 0, 0)
+      assertEqual(prePull._w, 908)
+    end)
+
+    test("6.1b window: with no boss it stays empty, also when an untagged paste is waiting (#312 A2)", function()
+      setUp(nil)
+      _G.RoomFortyDB.personalReminders = { ["0-16"] = { custom = {
+        { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 5, text = "Pasted" },
+      } } }
+      Window.Command("0")
+      assertFalse(Window.IsOpen(), "0 is no boss")
+      local bosses = Window.Bosses
+      Window.Bosses = function() return {} end -- nothing in the journal either
+      Window.Open()
+      Window.Bosses = bosses
+      local state, ui = Window.GetState()
+      assertEqual(state.encounterId, nil)
+      Window.SetBoss(0)
+      assertEqual(state.encounterId, nil)
+      assertEqual(#ui.model.own + #ui.model.mine + #ui.model.others, 0)
+      assertEqual(#ui.layout.rows, 0)
+      assertTrue(ui.model.bossKey ~= "0-16")
+      Window.SetBoss(nil, 15)
+      assertEqual(state.difficultyId, 15, "the list and the window agree")
     end)
 
     test("6.1b window: a reused region carries nothing over from the draw before", function()
@@ -6940,6 +6972,21 @@ test("6.1b canvas: only what is in view is picked, and the pointer finds lane an
   assertEqual(Canvas.ChipWidth("|cffff0000ab|r"), Canvas.ChipWidth("ab"))
 end)
 
+test("6.1b canvas: a line in a missing phase has room for its question mark", function()
+  local Canvas = Reminders.TimelineCanvas
+  local function chip(missing)
+    local line = { id = "x", kind = "personal", source = "added", absT = 5, text = "Wall", isMine = true, phaseMissing = missing }
+    local layout = Canvas.Layout({ phases = {}, abilities = {}, castTimes = {}, mine = {}, own = { line }, others = {}, orphans = {},
+      minT = -20, maxT = 100 }, { pps = 4, collapsed = {} })
+    for _, row in ipairs(layout.rows) do
+      local first = row.subs and row.subs[1] and row.subs[1][1]
+      if first and first.line == line then return first end
+    end
+  end
+  assertEqual(chip(true).label, "? " .. chip(false).label)
+  assertEqual(chip(true).w, Canvas.ChipWidth("? " .. chip(false).label))
+end)
+
 test("6.1b canvas: recharges follow the planner, per player and spell, with charges", function()
   local Canvas = Reminders.TimelineCanvas
   assertEqual(Reminders.SpellCooldowns[121536].charges, 3)
@@ -6963,6 +7010,9 @@ test("6.1b canvas: recharges follow the planner, per player and spell, with char
     line("note", 31821, 13, { kind = "note" }),
     line("lost", 31821, 14, { phaseMissing = true }),
     line("unknown", 424242, 15),
+    -- Your own "only on this spec" lines: yours on that spec, silent on another.
+    line("mySpec", 642, 70, { kind = "personal", source = "added", audience = "65" }),
+    line("otherSpec", 642, 80, { kind = "personal", source = "added", audience = "66", isMine = false }),
   }
   local out = Canvas.Cooldowns(lines, "aegispal-area52")
   local by = {}
@@ -6980,6 +7030,9 @@ test("6.1b canvas: recharges follow the planner, per player and spell, with char
   assertFalse(by.theirs.onCooldown)
   assertFalse(by.alt.onCooldown)
   assertTrue(by.named.onCooldown, "that's you")
+  near(by.mySpec.readyAt, 370)
+  assertFalse(by.mySpec.spentTooSoon)
+  assertEqual(by.otherSpec, nil)
   for _, id in ipairs({ "role", "hidden", "note", "lost", "unknown", "untagged", "class", "group", "everyone", "two" }) do
     assertEqual(by[id], nil, id)
   end
