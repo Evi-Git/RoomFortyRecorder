@@ -1,4 +1,10 @@
-import React, { Dispatch, SetStateAction, useState } from 'react';
+import React, {
+  Dispatch,
+  SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   CombatLoggingStatus,
   AppState,
@@ -20,7 +26,7 @@ import LocaleSettings from './LocaleSettings';
 import WindowsSettings from './WindowsSettings';
 import { Phrase } from 'localisation/phrases';
 import ManualSettings from './ManualSettings';
-import { usePageTarget } from './nav/targets';
+import { SettingsCardId, usePageTarget } from './nav/targets';
 
 interface IProps {
   recorderStatus: RecStatus;
@@ -47,7 +53,19 @@ const SettingsPage: React.FC<IProps> = (props: IProps) => {
   const { language } = appState;
   const [tab, setTab] = useState<SettingsTab>('application');
   // Ctrl+K and Home can open a section directly (nav/targets.ts).
-  usePageTarget(Pages.Settings, (target) => setTab(target.tab));
+  // A link may name a card to scroll to (a new object each time, so the same
+  // link works twice).
+  const [landing, setLanding] = useState<{ card: SettingsCardId } | null>(null);
+  const addonCardRef = useRef<HTMLDivElement>(null);
+  usePageTarget(Pages.Settings, (target) => {
+    setTab(target.tab);
+    setLanding(target.section ? { card: target.section } : null);
+  });
+  useEffect(() => {
+    if (landing?.card === 'addon') {
+      addonCardRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [landing]);
 
   return (
     <div className="w-full h-full">
@@ -107,7 +125,14 @@ const SettingsPage: React.FC<IProps> = (props: IProps) => {
                 appState={appState}
                 combatLoggingStatus={combatLoggingStatus}
               />
-              <AddonSyncSettings config={config} setConfig={setConfig} />
+              {/* The margin keeps the card's top clear of the edge a link scrolls to. */}
+              <div
+                ref={addonCardRef}
+                data-settings-card="addon"
+                className="scroll-mt-4"
+              >
+                <AddonSyncSettings config={config} setConfig={setConfig} />
+              </div>
               <PVESettings appState={appState} />
               <ManualSettings
                 appState={appState}

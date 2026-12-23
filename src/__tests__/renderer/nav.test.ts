@@ -76,6 +76,13 @@ describe('destinations', () => {
     expect(canSee(DESTINATIONS.find((d) => d.id === 'logs')!, null)).toBe(true);
   });
 
+  test('Updates is a setup destination for everyone, after Admin', () => {
+    const setup = DESTINATIONS.filter((d) => d.group === 'setup');
+    expect(setup.map((d) => d.id).slice(-2)).toEqual(['admin', 'updates']);
+    expect(canSee(setup[setup.length - 1], perms({}))).toBe(true);
+    expect(destinationIdOf(Pages.Updates, VideoCategory.Raids)).toBe('updates');
+  });
+
   test('destinationIdOf maps a tab to its destination', () => {
     expect(destinationIdOf(Pages.Home, VideoCategory.Raids)).toBe('home');
     expect(destinationIdOf(Pages.None, VideoCategory.Clips)).toBe('clips');

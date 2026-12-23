@@ -85,8 +85,20 @@ continue?, wait?, after? }`. `steps(t)` uses the helpers in `helpers.mjs`
 'Nov 10')`, `t.emit(channel, ...)`, `t.answer(key, value)`, `t.page`). A scene
 without `continue: true` opens a fresh page (fresh storage). `init` is read by
 `mock.ts` before the app mounts: `{ config: {...}, answers: { 'pullDesk:list':
-{...} } }` (plain JSON answers). To add one, append to `scenes.mjs` and run
+{...} } }` (plain JSON answers), plus `signIn` to force the sign-in state and
+`addon` to lay fields over the addon sync status (`addonNotice`,
+`bundledVersion`, ...; `rowState` sets every addon row, e.g.
+`'updateAvailable'`). To add one, append to `scenes.mjs` and run
 `shots.mjs --only <name>` (scenes that `continue` need their predecessors).
+
+Selectors for the recorder and status (helpers at the top of `scenes.mjs`):
+the sidebar strip `[data-status="strip"]` (folded: `"strip-dot"`), shown only
+while something is wrong or recording, its details `[data-status-details]`;
+the header chip `[data-status="recorder-chip"]` (Scene, Raids, Mythic+,
+Manual); both carry `data-state` = tone. The update arrow is
+`[data-nav="updates"]` with `data-pulse="app|addon|none"`. The harness's
+guild server reports the app's own version unless a scene answers
+`pullDesk:serverHealth`, so only older answers count as "needs an update".
 
 ## Mock API (browser)
 
