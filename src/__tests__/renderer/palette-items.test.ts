@@ -158,6 +158,7 @@ describe('items', () => {
         'page:home',
         'page:dashboard',
         'page:admin',
+        'page:updates',
         'boss:pulls:1',
         'boss:top:1',
         'boss:logs:1',

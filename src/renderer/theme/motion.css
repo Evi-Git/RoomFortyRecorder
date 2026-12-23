@@ -6,7 +6,8 @@
  *
  * Components: components/Spinner (thin-stroke spinner), components/Progress
  * (bar + sheen, glide, ring), components/States (shaped shimmer skeletons),
- * containers/ApplicationStatusCard/Dot (REC / Ready dots).
+ * containers/ApplicationStatusCard/Dot (REC / Ready dots), the update
+ * arrow's glow (containers/UpdateNotifier).
  *
  * Base rules sit in :where() (zero specificity) so a caller's Tailwind
  * size or radius (h-2, rounded-sm…) wins over these defaults.
@@ -26,6 +27,7 @@
   --dur-glide: 1500ms;
   --dur-sheen: 1800ms;
   --dur-rec: 2200ms;
+  --dur-update: 2000ms;
   --dur-toast: 4200ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-seg: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -200,6 +202,35 @@
     opacity: 0.48;
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--status-rec) 0%, transparent);
   }
+}
+
+/* ---- "Something to update": an accent glow that breathes around a button.
+   The glow is its own layer, so only opacity animates. ---- */
+.ag-update-glow {
+  position: relative;
+}
+.ag-update-glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    0 0 8px 1px hsl(var(--brand) / 0.7),
+    inset 0 0 6px hsl(var(--brand) / 0.45);
+  pointer-events: none;
+  animation: ag-update-glow var(--dur-update) ease-in-out infinite;
+}
+@keyframes ag-update-glow {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+[data-motion='reduced'] .ag-update-glow::after {
+  opacity: 0.75;
 }
 
 /* ==== Overlays (Wave 7.3). Radix sets data-state on each part, and waits

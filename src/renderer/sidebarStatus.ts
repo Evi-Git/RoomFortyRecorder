@@ -1,13 +1,13 @@
 import { RecStatus } from '../main/types';
-import type { CombatLoggingStatus } from '../main/types';
+import type { AppState, CombatLoggingStatus } from '../main/types';
 import type { PullUploadState } from '../main/types';
 import type { ServerCheck } from './serverVersion';
 import { timeOfDay } from './clock';
 
 /**
- * [RoomFortyRecorder] What the sidebar's status card says, as plain data so
- * it can be tested: line 1 (is the app ready to record), line 2 (guild
- * server version and who you're signed in as) and line 3 (the last pull).
+ * [RoomFortyRecorder] The status wording behind the sidebar strip and Home,
+ * as plain data so it can be tested: is the app ready to record, the guild
+ * server and sign-in, the last pull and the log folder.
  */
 
 export type SidebarLabels = {
@@ -58,8 +58,31 @@ export type RecorderLine = {
   text: string;
 };
 
+export type SignIn = AppState['cloudStatus']['signIn'];
+
 /**
- * Line 1. Only ReadyToRecord is green: while waiting for WoW the dot is grey,
+ * `connecting` comes before every retry: keep showing the last settled state
+ * through it, so nothing blinks during a server outage. Null = no answer yet.
+ */
+export const settleSignIn = (
+  held: SignIn | null,
+  next: SignIn,
+): SignIn | null => (next.state === 'connecting' ? held : next);
+
+/**
+ * `off` with no saved Discord name is what Sign out leaves behind: not signed
+ * in. With a name still saved it was switched off on purpose.
+ */
+export const asSignedOut = (
+  signIn: SignIn | null,
+  savedName: string | undefined,
+): SignIn | null =>
+  signIn?.state === 'off' && !savedName?.trim()
+    ? { state: 'signedOut' }
+    : signIn;
+
+/**
+ * The recorder line. Only ReadyToRecord is green: while waiting for WoW the dot is grey,
  * so a raider in game can tell the recorder hasn't seen the game.
  * `error` is the recorder's own message for the two broken states.
  */
@@ -104,8 +127,8 @@ export type ServerLine = {
 };
 
 /**
- * Line 2. `variant` is CloudStatus's own reading of the sign-in state;
- * `rowLabel` is its short label for the states that aren't "connected".
+ * The guild server line. `variant` and `rowLabel` are `signInRow`'s reading
+ * of the sign-in state (sidebarLabels.ts).
  */
 export const serverLine = (input: {
   variant: 'connected' | 'active' | 'disconnected' | 'error';
@@ -139,7 +162,7 @@ export const serverLine = (input: {
 export type PullLine = { tone: Tone; text: string; title: string };
 
 /**
- * Line 3: the last pull this PC sent, short. `title` carries the longer
+ * The last pull this PC sent, short. `title` carries the longer
  * sentence (the same one "Send my Logs" shows in Settings).
  */
 export const pullLine = (
@@ -159,9 +182,10 @@ export const pullLine = (
       return { tone: 'warn', text: `${lp}: ${labels.queued}`, title: detail };
     case 'sent':
       if (u.full === 'failed' || u.full === 'refused') {
+        // "sent 9:41" would not say what is wrong.
         return {
           tone: 'warn',
-          text: `${lp}: ${labels.sent} ${at}`,
+          text: `${lp}: full log not sent`,
           title: detail,
         };
       }

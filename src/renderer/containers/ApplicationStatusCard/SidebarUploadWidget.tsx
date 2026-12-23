@@ -19,7 +19,7 @@ const EMPTY_TRANSFERS: CloudTransferState = {
 
 /**
  * [RoomFortyRecorder] Subscribes to cloud video upload/download progress IPC
- * channels. Held in ApplicationStatusCard so progress survives folding and
+ * channels. Held in StatusStrip so progress survives folding and
  * unfolding the sidebar rail without resetting to 0%.
  */
 export const useCloudTransfers = (): CloudTransferState => {
@@ -149,7 +149,7 @@ const SidebarUploadWidget = ({
     <div
       data-status="sidebar-upload"
       data-mode="bar"
-      className="flex flex-col gap-y-2 border-t border-panel-line pt-2"
+      className="mb-2 flex flex-col gap-y-2 px-1"
     >
       {hasUpload && (
         <div className="flex flex-col gap-y-1">

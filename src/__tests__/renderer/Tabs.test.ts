@@ -95,6 +95,18 @@ describe('tabs', () => {
     expect(result.current.api.activeId).toBe(logs);
   });
 
+  test('Updates has one tab at most, labelled Updates', () => {
+    const { result } = renderHook(() => useTabs(initial()));
+    const logs = result.current.api.activeId;
+    act(() => result.current.api.openTab({ page: Pages.Updates }));
+    const updates = result.current.api.activeId;
+    expect(tabLabel(result.current.activeTab)).toBe('Updates');
+    act(() => result.current.api.activate(logs));
+    act(() => result.current.api.openTab({ page: Pages.Updates }));
+    expect(result.current.api.tabs).toHaveLength(2);
+    expect(result.current.api.activeId).toBe(updates);
+  });
+
   test('closing the last tab leaves a fresh recordings tab', () => {
     const { result } = renderHook(() => useTabs(initial()));
     act(() => result.current.api.close(result.current.api.activeId));

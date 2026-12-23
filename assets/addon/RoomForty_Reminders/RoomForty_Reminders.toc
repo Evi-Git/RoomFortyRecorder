@@ -2,7 +2,7 @@
 ## Title: Room Forty - Reminders
 ## Notes: Timed raid cooldown reminders, static raid note, OGG/TTS audio pipeline & Ready Check live push.
 ## Author: Room Forty
-## Version: 0.2.4
+## Version: 0.2.5
 ## Dependencies: RoomForty
 ## OptionalDeps: RoomForty_Data
 
