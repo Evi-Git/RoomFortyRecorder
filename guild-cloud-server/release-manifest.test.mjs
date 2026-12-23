@@ -174,7 +174,9 @@ test('update-server.test.ps1 runs in Windows CI and is not installed on the serv
   assert.ok(!files.some((name) => name.includes('.test')));
   const script = fs.readFileSync(path.join(dir, 'update-server.test.ps1'), 'utf8');
   assert.ok(!/[^\x00-\x7f]/.test(script), 'plain ASCII, like the updater');
-  assert.ok(!/Start-ScheduledTask|\/Run\b/i.test(script), 'it never starts the task');
+  // It starts a made-up server's task, never the update task.
+  assert.ok(script.includes("$TaskName = 'RF CI guild server'"));
+  assert.deepEqual(script.match(/Start-ScheduledTask.*|\/Run\b.*/gi), ['Start-ScheduledTask -TaskName $TaskName']);
 });
 
 test('update-result.json: no BOM, temp file then rename, never throws', () => {

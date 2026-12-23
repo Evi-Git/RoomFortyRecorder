@@ -13,7 +13,14 @@ import { MANIFEST_NAME, buildManifest, sha256 } from '../.github/scripts/server-
 import { createServerUpdate } from './server-update.mjs';
 
 const LATEST = 'v1.0.1';
-const serverOf = (version) => `console.log('server ${version}');\n`;
+// A server just real enough to be updated: /health with its folder's version.
+const serverOf = (version) => `// ${version}
+import fs from 'node:fs';
+import http from 'node:http';
+const read = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').trim();
+const version = read('./SERVER_VERSION');
+http.createServer((req, res) => res.end(JSON.stringify({ ok: true, version }))).listen(Number(read('./PORT')), '127.0.0.1');
+`;
 const commitOf = (version) => sha256(Buffer.from(version)).slice(0, 40);
 
 /** What is wrong with each release; {} is a good one. */
@@ -25,10 +32,15 @@ const RELEASES = {
   'v1.0.3': { server: 'const = 1;\n' },
   'v1.0.4': { uploader: 'someone' },
   'v1.0.5': { tagAt: 'f'.repeat(40) },
+  'v1.0.6': { server: 'process.exit(1);\n' },
+  'v1.0.7': { draft: true },
+  'v1.0.8': { slowMs: 8000 },
+  'v1.0.9': { missing: 'extra.txt' },
+  'v1.1.0': { files: '.env\n' },
 };
 
 const filesOf = (version) => ({
-  'server-files.txt': '# made up\nserver.mjs\nextra.txt\n',
+  'server-files.txt': `# made up\nserver.mjs\nextra.txt\n${RELEASES[version].files ?? ''}`,
   'server.mjs': RELEASES[version].server ?? serverOf(version),
   'extra.txt': `extra ${version}\n`,
 });
@@ -49,20 +61,23 @@ const answer = (url) => {
     if (!release) return null;
     if (api.startsWith('git/')) return { json: { ref: `refs/tags/${version}`, object: { type: 'commit', sha: release.tagAt ?? commitOf(version) } } };
     const assets = [{ id: versions.indexOf(version) + 1, name: MANIFEST_NAME, state: 'uploaded', uploader: { login: release.uploader ?? 'github-actions[bot]' } }];
-    return { json: { tag_name: version, draft: false, assets: release.noList ? [] : assets } };
+    return { json: { tag_name: version, draft: Boolean(release.draft), assets: release.noList ? [] : assets } };
   }
   const raw = /^\/raw\/[^/]+\/[^/]+\/([0-9a-f]{40})\/guild-cloud-server\/([^/]+)$/.exec(pathname);
   const version = raw && Object.keys(RELEASES).find((v) => commitOf(v) === raw[1]);
-  const body = version && (raw[2] === 'server.mjs' ? RELEASES[version].served : undefined);
-  const file = body ?? (version && filesOf(version)[raw[2]]);
-  return file ? { type: 'text/plain; charset=utf-8', body: file } : null;
+  if (!version || RELEASES[version].missing === raw[2]) return null;
+  const { served, slowMs } = raw[2] === 'server.mjs' ? RELEASES[version] : {};
+  const body = served ?? filesOf(version)[raw[2]];
+  return body ? { type: 'text/plain; charset=utf-8', body, slowMs } : null;
 };
 
 const github = (portFile) => {
   const server = http.createServer((req, res) => {
     const found = answer(req.url);
-    res.writeHead(found ? 200 : 404, { 'Content-Type': found?.type ?? 'application/json; charset=utf-8' });
-    res.end(found?.body ?? JSON.stringify(found?.json ?? { message: 'Not Found' }));
+    setTimeout(() => {
+      res.writeHead(found ? 200 : 404, { 'Content-Type': found?.type ?? 'application/json; charset=utf-8' });
+      res.end(found?.body ?? JSON.stringify(found?.json ?? { message: 'Not Found' }));
+    }, found?.slowMs ?? 0);
   });
   server.listen(0, '127.0.0.1', () => fs.writeFileSync(portFile, String(server.address().port)));
 };
