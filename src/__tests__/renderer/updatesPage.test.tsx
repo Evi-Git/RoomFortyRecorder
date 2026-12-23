@@ -986,6 +986,35 @@ describe('Update server button', () => {
     );
   });
 
+  test('a failed update is shown even when the server calls itself the new version', async () => {
+    // The rollback couldn't put SERVER_VERSION back.
+    serverMock.check = { state: 'current', server: '1.9.198' };
+    back('1.9.198');
+    const failed = resultOf({ ok: false, reason: 'Nope.' });
+    guild.status = status({
+      current: 'v1.9.198',
+      target: null,
+      result: failed,
+    });
+    const { view, card } = await open();
+    expect(card('server')).toContain('Update failed');
+    expect(card('server')).not.toContain('Up to date');
+    expect(view.getByRole('alert').textContent).toBe(
+      'The update failed. Nope.',
+    );
+
+    // An older failure says nothing about the version that runs now.
+    cleanup();
+    resetServerUpdateForTests();
+    guild.status = status({
+      current: 'v1.9.198',
+      target: null,
+      result: { ...failed, to: 'v1.9.197' },
+    });
+    const second = await open();
+    expect(second.card('server')).toContain('Up to date');
+  });
+
   test('the new version after 3 minutes without a result counts as updated', async () => {
     const { view, card } = await open();
     await press(view);

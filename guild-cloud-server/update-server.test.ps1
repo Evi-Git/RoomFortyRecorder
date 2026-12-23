@@ -226,6 +226,20 @@ function Restore-WithBrokenStop {
   return $calls
 }
 
+# The updater's last words when a file could not be put back.
+function Undo-WithFileLeft {
+  $said = New-Object Collections.ArrayList
+  $NoRestart = $true
+  $Tag = 'v1.0.1'
+  $current = 'v1.0.0'
+  $backupName = 'test'
+  function Restore-Backup { $script:NotRestored = @('server.mjs') }
+  function Write-UpdateResult($Ok, $From, $To, $Reason) { [void]$said.Add("$Ok $From $To"); [void]$said.Add($Reason) }
+  function Finish($Code) { [void]$said.Add("exit $Code") }
+  Undo-Update 'did not start properly'
+  return $said
+}
+
 function New-StubTask([string]$Execute, [string]$Arguments, [string]$WorkingDirectory) {
   $action = [pscustomobject]@{ Execute = $Execute; Arguments = $Arguments; WorkingDirectory = $WorkingDirectory }
   return [pscustomobject]@{ TaskName = 'Node'; Actions = @($action) }
@@ -378,6 +392,9 @@ try {
   Assert-Same (Read-Text $ServerDir 'other.mjs') 'saved other.mjs' 'the files after it are back'
   Assert-Same (Read-Text $ServerDir 'SERVER_VERSION') 'v1.0.0' 'SERVER_VERSION is back'
   Assert-That (-not (Test-Path -LiteralPath (Join-Path $ServerDir 'extra.txt'))) 'the new file is gone'
+
+  $said = Undo-WithFileLeft
+  Assert-Same ($said -join '|') 'False v1.0.0 v1.0.1|v1.0.1 did not start properly, and not every old file could be put back. The server runs, but check the server PC.|exit 1' 'the result says so'
 
   Write-Section 'An unexpected error'
   $dir = New-ServerCopy
