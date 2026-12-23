@@ -392,7 +392,8 @@ try {
   Write-Section 'After an updater was killed'
   $keep = New-Object Threading.Mutex($false, $UpdateLockName)  # so the lock outlives its owner
   $ready = Join-Path $Root 'ready.txt'
-  $hold = "`$lock = New-Object Threading.Mutex(`$true, '$UpdateLockName'); [IO.File]::WriteAllText('$ready', 'x'); Start-Sleep -Seconds 120"
+  # WaitOne: "initially owned" does nothing for a lock that is already there.
+  $hold = "`$lock = New-Object Threading.Mutex(`$false, '$UpdateLockName'); [void]`$lock.WaitOne(); [IO.File]::WriteAllText('$ready', 'x'); Start-Sleep -Seconds 120"
   $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hold))
   $holder = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $encoded) -PassThru -NoNewWindow
   Assert-That (Wait-Until { Test-Path -LiteralPath $ready } 60) 'another process has the lock'

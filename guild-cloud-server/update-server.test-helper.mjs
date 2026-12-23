@@ -19,7 +19,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 const read = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').trim();
 const version = read('./SERVER_VERSION');
-http.createServer((req, res) => res.end(JSON.stringify({ ok: true, version }))).listen(Number(read('./PORT')), '127.0.0.1');
+// The type matters: without it Windows PowerShell 5.1 hands the answer over as bytes.
+http.createServer((req, res) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify({ ok: true, version }));
+}).listen(Number(read('./PORT')), '127.0.0.1');
 `;
 const commitOf = (version) => sha256(Buffer.from(version)).slice(0, 40);
 
