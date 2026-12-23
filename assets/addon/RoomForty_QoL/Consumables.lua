@@ -63,7 +63,7 @@ Consumables.SPELLS = {
   [433294] = { kind = "cauldron", label = "Algari Potion Cauldron", preferLabel = true },
 }
 
-local seenNotices, seenCount, banner, noticeGen, previewActive = {}, 0, nil, 0, false
+local seenNotices, seenCount, banner, noticeGen = {}, 0, nil, 0
 local testActive = false
 
 function Consumables.RegisterSpell(spellId, kind, label)
@@ -171,49 +171,67 @@ function Consumables.ValidatePayload(payload)
   return true
 end
 
-local BANNER_MIN_WIDTH, BANNER_MAX_WIDTH = 240, 760
+local BANNER_MIN_WIDTH, BANNER_MAX_WIDTH, BANNER_HEIGHT = 240, 760, 44
 local BANNER_PADDING = 1 + 2 + 8 + 28 + 10 + 14 -- edge, stripe, gap, icon, gap, right side
+-- Under your character: above it the sample covered the Circles group.
+local BANNER_ANCHOR = { point = "TOP", relPoint = "CENTER", x = 0, y = -96 }
 
---- Fit the banner to its text, so names are never cut off.
-local function fitBanner()
-  local measure = banner.text.GetUnboundedStringWidth or banner.text.GetStringWidth
-  local width = measure(banner.text) + BANNER_PADDING
-  banner:SetWidth(math.max(BANNER_MIN_WIDTH, math.min(BANNER_MAX_WIDTH, width)))
+--- Fit a notice to its text, so names are never cut off.
+local function fitNotice(notice)
+  local measure = notice.text.GetUnboundedStringWidth or notice.text.GetStringWidth
+  local width = math.max(BANNER_MIN_WIDTH, math.min(BANNER_MAX_WIDTH, measure(notice.text) + BANNER_PADDING))
+  notice:SetWidth(width)
+  return width
 end
 
-local function styleBanner()
-  if not banner or not RF.Theme then return end
+local function styleNotice(notice)
+  if not RF.Theme then return end
   local fontSize = tonumber(QoL.Get("qol.consumableFontSize", 22)) or 22
-  RF.Theme.ApplyBackdrop(banner, "bgShell", "accentCyan")
+  RF.Theme.ApplyBackdrop(notice, "bgShell", "accentCyan")
   local cyan = RF.Theme.GetColor("accentCyan", "accentCyan")
-  banner.stripe:SetColorTexture(cyan[1], cyan[2], cyan[3], cyan[4] or 1)
-  RF.Theme.ApplyIconCrop(banner.icon)
-  RF.Theme.StyleFontString(banner.text, fontSize, "textPrimary", "hud")
+  notice.stripe:SetColorTexture(cyan[1], cyan[2], cyan[3], cyan[4] or 1)
+  RF.Theme.ApplyIconCrop(notice.icon)
+  RF.Theme.StyleFontString(notice.text, fontSize, "textPrimary", "hud")
+end
+
+--- The notice's widgets: the live banner and the Preview sample are the same.
+local function createNotice(name, parent)
+  local notice = CreateFrame("Frame", name, parent, "BackdropTemplate")
+  notice:SetSize(360, BANNER_HEIGHT)
+  notice.stripe = notice:CreateTexture(nil, "ARTWORK")
+  notice.stripe:SetPoint("TOPLEFT", notice, "TOPLEFT", 1, -1)
+  notice.stripe:SetPoint("BOTTOMLEFT", notice, "BOTTOMLEFT", 1, 1)
+  notice.stripe:SetWidth(2)
+  notice.icon = notice:CreateTexture(nil, "ARTWORK")
+  notice.icon:SetSize(28, 28)
+  notice.icon:SetPoint("LEFT", notice.stripe, "RIGHT", 8, 0)
+  notice.icon:SetTexture(FALLBACK_ICON)
+  notice.text = notice:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  notice.text:SetPoint("LEFT", notice.icon, "RIGHT", 10, 0)
+  notice.text:SetPoint("RIGHT", notice, "RIGHT", -10, 0)
+  notice.text:SetJustifyH("LEFT")
+  notice.text:SetWordWrap(false)
+  return notice
+end
+
+local function noticeIcon(spellId)
+  if type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function" and spellId then
+    local ok, tex = pcall(C_Spell.GetSpellTexture, spellId)
+    if ok and tex and not RF.IsSecret(tex) then return tex end
+  end
+  return FALLBACK_ICON
 end
 
 function Consumables.GetBanner()
   if banner or not RF.IsWoW then return banner end
-  banner = CreateFrame("Frame", "RoomFortyQoLNoticeBanner", UIParent, "BackdropTemplate")
-  banner:SetSize(360, 44)
+  banner = createNotice("RoomFortyQoLNoticeBanner", UIParent)
   banner:SetFrameStrata("HIGH")
   banner:Hide()
-  banner.stripe = banner:CreateTexture(nil, "ARTWORK")
-  banner.stripe:SetPoint("TOPLEFT", banner, "TOPLEFT", 1, -1)
-  banner.stripe:SetPoint("BOTTOMLEFT", banner, "BOTTOMLEFT", 1, 1)
-  banner.stripe:SetWidth(2)
-  banner.icon = banner:CreateTexture(nil, "ARTWORK")
-  banner.icon:SetSize(28, 28)
-  banner.icon:SetPoint("LEFT", banner.stripe, "RIGHT", 8, 0)
-  banner.icon:SetTexture(FALLBACK_ICON)
-  banner.text = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  banner.text:SetPoint("LEFT", banner.icon, "RIGHT", 10, 0)
-  banner.text:SetPoint("RIGHT", banner, "RIGHT", -10, 0)
-  banner.text:SetJustifyH("LEFT")
-  banner.text:SetWordWrap(false)
-  styleBanner()
+  styleNotice(banner)
   if RF.Mover and type(RF.Mover.RegisterAnchor) == "function" then
     RF.Mover.RegisterAnchor("qolNotice", banner, {
-      label = "Consumable Notice", point = "TOP", relPoint = "CENTER", savePoint = "TOP", x = 0, y = 140,
+      label = "Consumable Notice", savePoint = "TOP",
+      point = BANNER_ANCHOR.point, relPoint = BANNER_ANCHOR.relPoint, x = BANNER_ANCHOR.x, y = BANNER_ANCHOR.y,
     })
   end
   return banner
@@ -221,8 +239,8 @@ end
 
 function Consumables.RefreshBanner()
   if banner then
-    styleBanner()
-    fitBanner()
+    styleNotice(banner)
+    fitNotice(banner)
   end
 end
 
@@ -234,7 +252,6 @@ end
 
 function Consumables.HideBanner()
   noticeGen = noticeGen + 1
-  previewActive = false
   testEnded()
   if banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then banner:Hide() end
 end
@@ -243,15 +260,10 @@ local function showBannerNotice(spellId, text, timed)
   if not RF.IsWoW then return end
   local b = Consumables.GetBanner()
   if not b then return end
-  styleBanner()
-  local iconTex = FALLBACK_ICON
-  if type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function" and spellId then
-    local ok, tex = pcall(C_Spell.GetSpellTexture, spellId)
-    if ok and tex and not RF.IsSecret(tex) then iconTex = tex end
-  end
-  b.icon:SetTexture(iconTex)
+  styleNotice(b)
+  b.icon:SetTexture(noticeIcon(spellId))
   b.text:SetText(text)
-  fitBanner()
+  fitNotice(b)
   b:Show()
   noticeGen = noticeGen + 1
   local gen = noticeGen
@@ -259,7 +271,7 @@ local function showBannerNotice(spellId, text, timed)
     C_Timer.After(tonumber(QoL.Get("qol.consumableDuration", 5)) or 5, function()
       if noticeGen ~= gen then return end
       testEnded()
-      if not previewActive and banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then
+      if banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then
         banner:Hide()
       end
     end)
@@ -338,7 +350,7 @@ function Consumables.HandleTestCommand(arg)
 end
 
 function Consumables.ResetForTests()
-  seenNotices, seenCount, noticeGen, previewActive, testActive = {}, 0, 0, false, false
+  seenNotices, seenCount, noticeGen, testActive = {}, 0, 0, false
 end
 
 if RF.IsWoW then
@@ -350,20 +362,34 @@ if RF.IsWoW then
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_LOGIN")
   frame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
-  frame:RegisterEvent("PLAYER_REGEN_DISABLED")
   frame:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     if event == "PLAYER_LOGIN" then Consumables.GetBanner()
-    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then Consumables.HandleSpellCast(arg1, arg3)
-    elseif event == "PLAYER_REGEN_DISABLED" and previewActive then Consumables.HideBanner() end
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then Consumables.HandleSpellCast(arg1, arg3) end
   end)
-  RF.RegisterCallback("PREVIEW_ENTERED", Consumables, function()
-    testEnded()
-    previewActive = true
-    showBannerNotice(TEST_SPELL_ID, Consumables.FormatNoticeText("Room Forty", TEST_SPELL_LABEL), false)
-  end)
-  RF.RegisterCallback("PREVIEW_EXITED", Consumables, function()
-    if previewActive then Consumables.HideBanner() end
-  end)
+  -- Preview draws its own sample; a test notice or a lingering one would sit on it.
+  RF.RegisterCallback("PREVIEW_ENTERED", Consumables, function() Consumables.HideBanner() end)
+  RF.Preview.RegisterGroup({
+    id = "notice", anchorKey = "qolNotice", label = "Consumable Notice", shortLabel = "Notice",
+    width = 360, height = BANNER_HEIGHT, savePoint = "TOP", default = BANNER_ANCHOR,
+    rows = {
+      { kind = "slider", key = "qol.consumableFontSize", label = "Font Size", min = 14, max = 40, step = 2 },
+      { kind = "slider", key = "qol.consumableDuration", label = "Seconds on Screen", min = 2, max = 15, step = 1 },
+      { kind = "toggle", key = "qol.consumableTts", label = "Speak Notices" },
+    },
+    build = function(stage, samples)
+      samples[1] = createNotice(nil, stage)
+      samples[1]:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, 0)
+    end,
+    layout = function(stage, samples)
+      local notice = samples[1]
+      styleNotice(notice)
+      notice.icon:SetTexture(noticeIcon(TEST_SPELL_ID))
+      notice.text:SetText(Consumables.FormatNoticeText("Room Forty", TEST_SPELL_LABEL))
+      local width = fitNotice(notice)
+      stage:SetSize(width, BANNER_HEIGHT)
+      return false, nil, width
+    end,
+  })
   RF.RegisterCallback("QOL_TEST_NOTICE", Consumables, function(_, arg) Consumables.HandleTestCommand(arg) end)
   RF.RegisterCallback("SETTING_CHANGED", Consumables, function(_, key)
     local k = tostring(key or "")
