@@ -1,4 +1,5 @@
-import { Settings } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ServerCog, Settings } from 'lucide-react';
 import type { ConfigurationSchema } from 'config/configSchema';
 import { AppState, Pages } from 'main/types';
 import { Button } from '../components/Button/Button';
@@ -7,14 +8,26 @@ import {
   SettingsSection,
   settingsButtonClass,
 } from '../components/SettingsCard/SettingsCard';
+import Spinner from '../components/Spinner/Spinner';
 import {
   StatusPill,
   StatusPillTone,
 } from '../components/StatusPill/StatusPill';
+import { toast } from '../components/Toast/useToast';
 import { useGoTo } from '../nav/goTo';
+import type { ServerCheck } from '../serverVersion';
 import { asSignedOut } from '../sidebarStatus';
 import { usePermissions } from '../usePermissions';
 import { useServerCheck, useSettledSignIn } from '../useSidebarStatus';
+import {
+  loadServerUpdate,
+  resumeServerUpdate,
+  ServerUpdateStatus,
+  startServerUpdate,
+  UpdatePhase,
+  useServerUpdate,
+} from './serverUpdate';
+import ServerUpdateDialog from './ServerUpdateDialog';
 
 type Props = { appState: AppState; config: ConfigurationSchema };
 
@@ -25,6 +38,97 @@ type View = {
   version?: string;
   /** Offer the way to Settings > Cloud (to sign in). */
   toCloud?: boolean;
+  /** An update is running: a spinner instead of a pill. */
+  busy?: boolean;
+  /** Offer the update to this release. */
+  updateTo?: string;
+  /** Why the last update didn't happen, under the text. */
+  problem?: string;
+  note?: string;
+};
+
+const RUN_CMD = 'Run update-server.cmd on the server PC';
+
+/** While an update runs, and when nothing was heard: whatever else is up. */
+const progressView = (phase: UpdatePhase): View | null => {
+  switch (phase.name) {
+    case 'starting':
+      return { text: 'Starting…', busy: true };
+    case 'restarting':
+      return { text: 'The server is restarting…', busy: true };
+    case 'silent':
+      return {
+        text: 'No word about the update for 3 minutes. Check on the server with Parsec.',
+        tone: 'warning',
+        pill: 'No answer',
+      };
+    default:
+      return null;
+  }
+};
+
+/** What only the owner sees: the update button, or how to get one. */
+const ownerView = (
+  view: View,
+  check: ServerCheck,
+  phase: UpdatePhase,
+  status: ServerUpdateStatus | null | undefined,
+): View => {
+  const behind = check.state === 'behind';
+  if (
+    phase.name === 'done' &&
+    (!status?.target || status.target === phase.version)
+  ) {
+    return {
+      version: phase.version.replace(/^v/, ''),
+      text: `Updated to ${phase.version}.`,
+      tone: 'success',
+      pill: 'Up to date',
+    };
+  }
+  if (!status) {
+    // Null: an older server, which only the command updates. Undefined: its
+    // answer is on the way, so no instruction that is gone a moment later.
+    return status === undefined && behind
+      ? { ...view, text: `${check.needed} changed the server.` }
+      : view;
+  }
+  const { target, task, result } = status;
+  if (!target) {
+    return task === 'missing' && check.state === 'current'
+      ? {
+          ...view,
+          text: `${view.text} ${RUN_CMD} once more to get an update button here.`,
+        }
+      : view;
+  }
+  const why = behind
+    ? `${check.needed} changed the server.`
+    : `${target} is out.`;
+  // This app's own try, or what the server says about the last one.
+  const lastFailed =
+    phase.name === 'idle' &&
+    result?.ok === false &&
+    (!result.to || result.to === target);
+  const failed =
+    phase.name === 'failed' ? phase.reason : lastFailed && result.reason;
+  return {
+    version: view.version,
+    text:
+      task === 'ready'
+        ? why
+        : `${why} ${RUN_CMD}.${task === 'missing' ? ' That also adds an update button here.' : ''}`,
+    ...(behind
+      ? { tone: 'warning', pill: 'Needs an update' }
+      : { tone: 'info', pill: 'Update available' }),
+    ...(failed && {
+      tone: 'error',
+      pill: 'Update failed',
+      problem: `The update failed. ${failed}`,
+    }),
+    note: phase.name === 'nothing' ? phase.reason : undefined,
+    updateTo: task === 'ready' ? target : undefined,
+  };
 };
 
 /** [RoomFortyRecorder] Updates page: the guild server's version. */
@@ -39,11 +143,41 @@ const ServerCard = ({ appState, config }: Props) => {
   // a name kept means it was switched off on purpose.
   const signIn = asSignedOut(settled, name);
 
+  const { phase, status } = useServerUpdate();
+  const [asking, setAsking] = useState(false);
+  const [confirming, setConfirming] = useState<ServerUpdateStatus | null>(null);
+  const owner = Boolean(perms?.owner && !perms.viewAs);
+  // While the server restarts it can't say who we are (`perms` is null); an
+  // update this PC started is still the owner's.
+  const maybeOwner = owner || perms === null;
+  const connected = signIn?.state === 'connected';
+
+  useEffect(() => {
+    if (maybeOwner) resumeServerUpdate();
+  }, [maybeOwner]);
+  useEffect(() => {
+    if (owner && connected) loadServerUpdate();
+  }, [owner, connected]);
+
+  const askToUpdate = async () => {
+    setAsking(true);
+    const fresh = await loadServerUpdate();
+    setAsking(false);
+    if (!fresh) {
+      toast({
+        title: "Couldn't ask the guild server",
+        description: 'Nothing was changed. Try again in a minute.',
+        variant: 'destructive',
+      });
+    } else if (fresh.target && fresh.task === 'ready' && !fresh.running) {
+      setConfirming(fresh);
+    }
+  };
+
   const describe = (): View => {
     switch (signIn?.state) {
       case 'connected': {
         if (server.state === 'behind') {
-          const owner = perms?.owner && !perms.viewAs;
           return {
             version: server.server,
             text: `${server.needed} changed the server. ${
@@ -116,7 +250,14 @@ const ServerCard = ({ appState, config }: Props) => {
     );
   }
 
-  const view = describe();
+  // The one busy state that outlives a lost connection.
+  const progress =
+    maybeOwner && (connected || !signIn || signIn.state === 'offline')
+      ? progressView(phase)
+      : null;
+  let view = describe();
+  if (progress) view = { version: view.version, ...progress };
+  else if (owner && connected) view = ownerView(view, server, phase, status);
 
   return (
     <SettingsSection title="Guild server">
@@ -131,12 +272,38 @@ const ServerCard = ({ appState, config }: Props) => {
               <span className="text-[13px] text-foreground num">{`v${view.version}`}</span>
             )
           }
-          help={view.text}
+          help={
+            <>
+              <span role={progress ? 'status' : undefined}>{view.text}</span>
+              {view.note && <p className="m-0 mt-1">{view.note}</p>}
+              {view.problem && (
+                <p role="alert" className="m-0 mt-1 text-error-text">
+                  {view.problem}
+                </p>
+              )}
+            </>
+          }
         >
+          {view.busy && <Spinner size={14} label="Updating the server" />}
           {view.pill && (
             <StatusPill tone={view.tone} dot>
               {view.pill}
             </StatusPill>
+          )}
+          {view.updateTo && (
+            <Button
+              size="xs"
+              className="gap-1.5"
+              disabled={asking}
+              onClick={askToUpdate}
+            >
+              {asking ? (
+                <Spinner size={14} decorative className="text-current" />
+              ) : (
+                <ServerCog size={13} aria-hidden="true" />
+              )}
+              {`Update server to ${view.updateTo}`}
+            </Button>
           )}
           {view.toCloud && openCloud}
         </SettingRow>
@@ -144,6 +311,14 @@ const ServerCard = ({ appState, config }: Props) => {
           <SettingRow label={`Signed in as ${name}`} />
         )}
       </div>
+      {confirming?.target && owner && (
+        <ServerUpdateDialog
+          target={confirming.target}
+          work={confirming.work}
+          onConfirm={startServerUpdate}
+          onClose={() => setConfirming(null)}
+        />
+      )}
     </SettingsSection>
   );
 };

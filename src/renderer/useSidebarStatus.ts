@@ -80,6 +80,9 @@ const refreshServerCheck = (force = false, state: string | null = null) => {
     });
 };
 
+/** Ask for the server's version now (it was just updated). */
+export const recheckServer = () => refreshServerCheck();
+
 /**
  * The guild server's version check. Asks again when `signInState` changes
  * (back online, signed in) and every 10 minutes, shared by all callers.

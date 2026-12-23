@@ -59,6 +59,11 @@ import {
   RecorderState,
 } from '../../renderer/recorder/RecorderContext';
 import { resetUpdatesSeenForTests } from '../../renderer/updates/pulse';
+import {
+  resetServerUpdateForTests,
+  ServerUpdateStatus,
+  WAIT_MS,
+} from '../../renderer/updates/serverUpdate';
 import { resetAppUpdateStoreForTests } from '../../renderer/updates/store';
 import { resetSettledSignInForTests } from '../../renderer/useSidebarStatus';
 import UpdatesPage from '../../renderer/updates/UpdatesPage';
@@ -135,6 +140,8 @@ beforeEach(() => {
   resetAppUpdateStoreForTests();
   resetUpdatesSeenForTests();
   resetSettledSignInForTests();
+  resetServerUpdateForTests();
+  window.localStorage.clear();
   listeners.clear();
   invoke.mockReset().mockResolvedValue({ state: 'idle' });
   sendMessage.mockClear();
@@ -450,6 +457,433 @@ describe('Guild server card', () => {
     const { card } = await open({ signIn: { state: 'off' } });
     expect(card('server')).toContain('switched off');
     expect(card('server')).not.toContain('Not signed in');
+  });
+});
+
+describe('Update server button', () => {
+  const T0 = Date.parse('2026-12-22T20:00:00Z');
+  // The guild server, as the app sees it through the main process.
+  const guild = {
+    version: '1.9.197' as string | null,
+    status: null as ServerUpdateStatus | null,
+    start: null as unknown,
+  };
+  const status = (
+    patch: Partial<ServerUpdateStatus> = {},
+  ): ServerUpdateStatus => ({
+    now: T0,
+    current: 'v1.9.197',
+    target: 'v1.9.198',
+    task: 'ready',
+    running: null,
+    result: null,
+    work: { live: [], uploads: [], analyses: [] },
+    ...patch,
+  });
+  const resultOf = (
+    patch: Partial<NonNullable<ServerUpdateStatus['result']>> = {},
+  ) => ({
+    ok: true,
+    from: 'v1.9.197',
+    to: 'v1.9.198',
+    reason: '',
+    finishedAt: T0 + 40000,
+    ...patch,
+  });
+  const asked = (action: string) =>
+    invoke.mock.calls.filter(([, args]) => args?.[0]?.action === action);
+  const pass = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  const button = (view: { queryByRole: (r: string, o: object) => unknown }) =>
+    view.queryByRole('button', {
+      name: /^Update server to/,
+    }) as HTMLButtonElement | null;
+  const press = async (view: ReturnType<typeof render>) => {
+    await act(async () => {
+      fireEvent.click(button(view)!);
+    });
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Update server' }));
+    });
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: T0 });
+    permsMock.current = { owner: true, viewAs: null };
+    serverMock.check = {
+      state: 'behind',
+      server: '1.9.197',
+      needed: '1.9.198',
+    };
+    guild.version = '1.9.197';
+    guild.status = status();
+    guild.start = {
+      ok: true,
+      data: {
+        now: T0,
+        running: { startedAt: T0, from: 'v1.9.197', to: 'v1.9.198' },
+      },
+    };
+    invoke.mockImplementation(async (channel: string, args: unknown[]) => {
+      const { action } = (args?.[0] ?? {}) as { action?: string };
+      if (channel !== 'pullDesk') return { state: 'idle' };
+      if (action === 'serverHealth')
+        return { ok: true, data: { server: guild.version } };
+      if (action === 'serverUpdateStart') return guild.start;
+      if (action !== 'serverUpdateStatus') return { ok: false, error: '' };
+      return guild.version && guild.status
+        ? { ok: true, data: guild.status }
+        : { ok: false, status: 404, error: 'not there' };
+    });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  test.each([
+    ['a raider', { owner: false, viewAs: null }],
+    ['the owner in view-as', { owner: true, viewAs: 'raider' }],
+    ['someone not known yet', null],
+  ])('%s sees no button and asks for nothing', async (_name, perms) => {
+    permsMock.current = perms;
+    const { view, card } = await open();
+    expect(button(view)).toBeNull();
+    expect(card('server')).toContain('until the guild owner updates it.');
+    expect(asked('serverUpdateStatus')).toHaveLength(0);
+  });
+
+  test('the button names the release', async () => {
+    const { view, card } = await open();
+    expect(button(view)?.textContent).toBe('Update server to v1.9.198');
+    expect(card('server')).toContain('1.9.198 changed the server.');
+    expect(card('server')).toContain('Needs an update');
+    expect(card('server')).not.toContain('update-server.cmd');
+  });
+
+  test('a release that left the server alone is offered quietly', async () => {
+    serverMock.check = { state: 'current', server: '1.9.197' };
+    const { view, card } = await open();
+    expect(card('server')).toContain('v1.9.198 is out.');
+    expect(card('server')).toContain('Update available');
+    expect(button(view)).not.toBeNull();
+  });
+
+  test('nothing newer: no button', async () => {
+    serverMock.check = { state: 'current', server: '1.9.197' };
+    guild.status = status({ target: null });
+    const { view, card } = await open();
+    expect(card('server')).toContain('Ready for this version of the app.');
+    expect(card('server')).not.toContain('update-server.cmd');
+    expect(button(view)).toBeNull();
+  });
+
+  test('an older server keeps the instruction', async () => {
+    guild.status = null;
+    const { view, card } = await open();
+    expect(card('server')).toContain('Run update-server.cmd on the server PC.');
+    expect(button(view)).toBeNull();
+  });
+
+  test.each([
+    ['missing', 'That also adds an update button here.'],
+    ['denied', 'Run update-server.cmd on the server PC.'],
+    ['unknown', 'Run update-server.cmd on the server PC.'],
+    ['unsupported', 'Run update-server.cmd on the server PC.'],
+  ] as const)('task %s: the instruction instead', async (task, text) => {
+    guild.status = status({ task });
+    const { view, card } = await open();
+    expect(card('server')).toContain('Run update-server.cmd on the server PC.');
+    expect(card('server')).toContain(text);
+    expect(button(view)).toBeNull();
+  });
+
+  test('up to date without the task: how to get the button', async () => {
+    serverMock.check = { state: 'current', server: '1.9.198' };
+    guild.status = status({ target: null, task: 'missing' });
+    const { card } = await open();
+    expect(card('server')).toContain('Up to date');
+    expect(card('server')).toContain(
+      'Run update-server.cmd on the server PC once more to get an update button here.',
+    );
+  });
+
+  test('the dialog names who is busy at that moment; Cancel does nothing', async () => {
+    const { view, card } = await open();
+    guild.status = status({
+      work: {
+        live: ['Fixture-Aldra', 'Fixture-Bram'],
+        uploads: ['Fixture Raider (2)'],
+        analyses: ["Belo'ren pull 12"],
+      },
+    });
+    await act(async () => {
+      fireEvent.click(button(view)!);
+    });
+    const dialog = view.getByRole('dialog').textContent;
+    expect(dialog).toContain('Update the server to v1.9.198?');
+    expect(dialog).toContain('Everyone is disconnected for about a minute.');
+    expect(dialog).toContain('Streaming live: Fixture-Aldra, Fixture-Bram');
+    expect(dialog).toContain('Uploading: Fixture Raider (2)');
+    expect(dialog).toContain("Being analysed: Belo'ren pull 12");
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    });
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(asked('serverUpdateStart')).toHaveLength(0);
+    expect(button(view)).not.toBeNull();
+    expect(card('server')).not.toContain('Starting');
+  });
+
+  test('the dialog with nobody busy, a long list, and no word on streams', async () => {
+    const { view } = await open();
+    const look = async (work: ServerUpdateStatus['work']) => {
+      guild.status = status({ work });
+      await act(async () => {
+        fireEvent.click(button(view)!);
+      });
+      const text = view.getByRole('dialog').textContent;
+      const box = view.queryByTestId('server-work');
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+      });
+      return { text, box };
+    };
+    expect(
+      (await look({ live: [], uploads: [], analyses: [] })).box,
+    ).toBeNull();
+    const long = await look({
+      live: 'abcdefgh'.split(''),
+      uploads: [],
+      analyses: [],
+    });
+    expect(long.text).toContain('Streaming live: a, b, c, d, e, f and 2 more');
+    const blind = await look({ live: null, uploads: [], analyses: [] });
+    expect(blind.text).toContain("Couldn't check who is streaming live.");
+  });
+
+  test('the server stops answering before the dialog: says so', async () => {
+    const { view } = await open();
+    guild.version = null;
+    await act(async () => {
+      fireEvent.click(button(view)!);
+    });
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Couldn't ask the guild server" }),
+    );
+  });
+
+  test('starting, restarting (signed out of everything), updated', async () => {
+    const { view, card } = await open();
+    await press(view);
+    expect(asked('serverUpdateStart')).toEqual([
+      ['pullDesk', [{ action: 'serverUpdateStart' }]],
+    ]);
+    expect(card('server')).toContain('Starting…');
+    expect(button(view)).toBeNull();
+    await pass(3000);
+    expect(card('server')).toContain('Starting…');
+
+    // Down: the app is offline and doesn't know who is asking.
+    guild.version = null;
+    permsMock.current = null;
+    view.rerender(
+      page({ signIn: { state: 'offline', attempt: 1, nextRetryAt: 0 } }),
+    );
+    await pass(3000);
+    expect(card('server')).toContain('The server is restarting…');
+    expect(card('server')).not.toContain('Not reachable');
+
+    // Up again, but the updater hasn't said how it went yet.
+    guild.version = '1.9.198';
+    guild.status = status({ target: null, current: 'v1.9.198' });
+    await pass(3000);
+    expect(card('server')).toContain('The server is restarting…');
+
+    guild.status = status({ target: null, result: resultOf() });
+    await pass(3000);
+    permsMock.current = { owner: true, viewAs: null };
+    view.rerender(page());
+    expect(card('server')).toContain('Updated to v1.9.198.');
+    expect(card('server')).toContain('Up to date');
+    expect(button(view)).toBeNull();
+    expect(window.localStorage.getItem('rf-server-update-run')).toBeNull();
+
+    const polls = asked('serverHealth').length;
+    await pass(60000);
+    expect(asked('serverHealth')).toHaveLength(polls);
+  });
+
+  test('rolled back: the reason, and another try', async () => {
+    const { view, card } = await open();
+    await press(view);
+    guild.version = null;
+    await pass(3000);
+    guild.version = '1.9.197';
+    guild.status = status({
+      result: resultOf({
+        ok: false,
+        reason: 'v1.9.198 did not start properly, so the old version is back.',
+      }),
+    });
+    await pass(3000);
+    expect(view.getByRole('alert').textContent).toBe(
+      'The update failed. v1.9.198 did not start properly, so the old version is back.',
+    );
+    expect(card('server')).toContain('Update failed');
+    expect(button(view)).not.toBeNull();
+  });
+
+  test('a result from before the press is not its answer', async () => {
+    const { view, card } = await open();
+    await press(view);
+    guild.status = status({ result: resultOf({ finishedAt: T0 - 1 }) });
+    await pass(6000);
+    expect(card('server')).toContain('Starting…');
+  });
+
+  test('nothing published yet: says so without calling it a failure', async () => {
+    const { view, card } = await open();
+    await press(view);
+    const reason = 'v1.9.197 is the latest published release.';
+    guild.status = status({ result: resultOf({ to: 'v1.9.197', reason }) });
+    await pass(3000);
+    expect(card('server')).toContain(reason);
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(button(view)).not.toBeNull();
+  });
+
+  test('refused: the reason', async () => {
+    guild.start = {
+      ok: false,
+      status: 500,
+      error: "Windows couldn't start the update.",
+    };
+    const { view } = await open();
+    await press(view);
+    expect(view.getByRole('alert').textContent).toBe(
+      "The update failed. Windows couldn't start the update.",
+    );
+    await pass(10000);
+    expect(asked('serverHealth')).toHaveLength(0);
+  });
+
+  test('no word for 3 minutes: check on Parsec, and stop asking', async () => {
+    const { view, card } = await open();
+    await press(view);
+    guild.version = null;
+    await pass(WAIT_MS - 6000);
+    expect(card('server')).toContain('The server is restarting…');
+    await pass(12000);
+    expect(card('server')).toContain('Check on the server with Parsec.');
+    const polls = asked('serverHealth').length;
+    await pass(60000);
+    expect(asked('serverHealth').length - polls).toBeLessThanOrEqual(1);
+  });
+
+  test('the new version after 3 minutes without a result counts as updated', async () => {
+    const { view, card } = await open();
+    await press(view);
+    guild.version = '1.9.198';
+    guild.status = status({
+      target: null,
+      running: { startedAt: T0, to: 'v1.9.198' },
+    });
+    await pass(WAIT_MS + 6000);
+    expect(card('server')).toContain('Updated to v1.9.198.');
+  });
+
+  test('opened 5 minutes into one that never ended: no button to a refusal', async () => {
+    guild.status = status({
+      now: T0 + 5 * 60000,
+      running: { startedAt: T0, to: 'v1.9.198' },
+    });
+    const { view, card } = await open();
+    expect(card('server')).toContain('Check on the server with Parsec.');
+    expect(button(view)).toBeNull();
+
+    // 15 minutes in, the server lets it be tried again.
+    cleanup();
+    guild.status = status();
+    const later = await open();
+    expect(button(later.view)).not.toBeNull();
+  });
+
+  test('the app closed midway and opened while the server is down', async () => {
+    const first = await open();
+    await press(first.view);
+    cleanup();
+    resetServerUpdateForTests();
+
+    jest.setSystemTime(T0 + 20000);
+    guild.version = null;
+    permsMock.current = null;
+    const { view, card } = await open({ signIn: { state: 'connecting' } });
+    expect(card('server')).toContain('The server is restarting…');
+
+    guild.version = '1.9.198';
+    guild.status = status({ target: null, result: resultOf() });
+    await pass(3000);
+    permsMock.current = { owner: true, viewAs: null };
+    view.rerender(page());
+    expect(card('server')).toContain('Updated to v1.9.198.');
+    expect(asked('serverUpdateStart')).toHaveLength(1);
+  });
+
+  test('opened much later: the result, or nothing left to follow', async () => {
+    const run = {
+      at: T0 - 10 * 60000,
+      startedAt: T0 - 10 * 60000,
+      to: 'v1.9.198',
+    };
+    window.localStorage.setItem('rf-server-update-run', JSON.stringify(run));
+    guild.status = status({
+      result: resultOf({ ok: false, reason: 'Nope.', finishedAt: T0 - 60000 }),
+    });
+    const { view } = await open();
+    await pass(0);
+    expect(view.getByRole('alert').textContent).toBe(
+      'The update failed. Nope.',
+    );
+
+    cleanup();
+    resetServerUpdateForTests();
+    run.at = T0 - 2 * 60 * 60000;
+    window.localStorage.setItem('rf-server-update-run', JSON.stringify(run));
+    guild.status = status();
+    const second = await open();
+    expect(button(second.view)).not.toBeNull();
+    expect(window.localStorage.getItem('rf-server-update-run')).toBeNull();
+  });
+
+  test('started from another PC: followed here too', async () => {
+    guild.status = status({
+      now: T0 + 5000,
+      running: { startedAt: T0 - 5000, to: 'v1.9.198' },
+    });
+    const { view, card } = await open();
+    expect(card('server')).toContain('Starting…');
+    expect(button(view)).toBeNull();
+    guild.status = status({ target: null, result: resultOf() });
+    await pass(3000);
+    expect(card('server')).toContain('Updated to v1.9.198.');
+  });
+
+  test('a failure this app did not see, only for the same release', async () => {
+    guild.status = status({ result: resultOf({ ok: false, reason: 'Nope.' }) });
+    const { view } = await open();
+    expect(view.getByRole('alert').textContent).toBe(
+      'The update failed. Nope.',
+    );
+    cleanup();
+    resetServerUpdateForTests();
+    guild.status = status({
+      target: 'v1.9.199',
+      result: resultOf({ ok: false, reason: 'Nope.' }),
+    });
+    const second = await open();
+    expect(second.view.queryByRole('alert')).toBeNull();
+    expect(button(second.view)).not.toBeNull();
   });
 });
 
