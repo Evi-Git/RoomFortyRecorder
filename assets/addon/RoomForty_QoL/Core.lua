@@ -75,6 +75,14 @@ function QoL.CreateIconText(name, parent)
   return d
 end
 
+--- Put `fs` where the text of `d` goes: against the icon's side of the text area.
+function QoL.PlaceIconText(d, fs)
+  local side = d.textSide
+  fs:ClearAllPoints()
+  fs:SetPoint(OPPOSITE[side], d.text, OPPOSITE[side], 0, 0)
+  fs:SetJustifyH(side == "RIGHT" and "LEFT" or side == "LEFT" and "RIGHT" or "CENTER")
+end
+
 --- Lay `d` out from the settings `<prefix>Size`, `FontSize` and `TextSide`.
 --- `chars` is the longest text in font sizes. Returns the font size.
 function QoL.LayoutIconText(d, prefix, chars)
@@ -92,8 +100,8 @@ function QoL.LayoutIconText(d, prefix, chars)
   d.text:SetSize(textW, textH)
   d.text:ClearAllPoints()
   d.text:SetPoint(side, d, side, 0, 0)
-  d.label:ClearAllPoints()
-  d.label:SetPoint(OPPOSITE[side], d.text, OPPOSITE[side], 0, 0)
+  d.textSide = side
+  QoL.PlaceIconText(d, d.label)
   RF.Theme.ApplyIconCrop(d.icon)
   RF.Theme.StyleFontString(d.label, font, "textPrimary", "hud")
   return font

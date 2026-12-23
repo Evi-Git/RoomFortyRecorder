@@ -11,6 +11,7 @@ QoL.BattleRes = BattleRes
 
 local SPELL_ID = 20484 -- Rebirth: the shared raid and key charges are read through it
 local RECHECK_SECONDS = 1.5 -- charges and key state can arrive just after the start
+local READ_SECONDS, RETRY_SECONDS = 1, 3 -- reading while up, and while hidden in a fight
 local FALLBACK_ICON = "Interface\\Icons\\Spell_Nature_Reincarnation"
 
 local OFF = {}
@@ -23,7 +24,7 @@ local ACTIVE = {
 local listener, listening = nil, {}
 local wasOn, encounter, keyRunning = false, false, false
 local chargesAt, chargesQueued = 0, false
-local ticker = nil -- reads the charges once a second while the tracker is up
+local ticker, period = nil, nil -- reads the charges during a fight
 local display
 
 BattleRes.listening = listening
@@ -82,7 +83,9 @@ end
 local function style(d)
   local font = QoL.LayoutIconText(d, "qol.battleRes", 3.2)
   RF.Theme.StyleFontString(d.count, font + 2, "textPrimary", "hud")
-  RF.Theme.StyleFontString(d.timeLeft:GetCountdownFontString(), font, "textPrimary", "hud")
+  local countdown = d.timeLeft:GetCountdownFontString()
+  RF.Theme.StyleFontString(countdown, font, "textPrimary", "hud")
+  QoL.PlaceIconText(d, countdown)
 end
 
 local function setCount(d, charges, red)
@@ -127,26 +130,26 @@ end
 
 local draw
 
--- Someone else using a res may raise no event for you, so read while it is up.
-local function setTicking(want)
-  if want and not ticker then
-    ticker = C_Timer.NewTicker(1, function() draw() end)
-  elseif not want and ticker then
-    ticker:Cancel()
-    ticker = nil
-  end
+-- Someone else using a res may raise no event for you, so read during the fight:
+-- every second while up, more slowly while there is nothing to show yet.
+local function setTicking(seconds)
+  if period == seconds then return end
+  if ticker then ticker:Cancel() end
+  ticker, period = nil, seconds
+  if seconds then ticker = C_Timer.NewTicker(seconds, function() draw() end) end
 end
 
 function draw()
   local d = display.frame
   local live = d ~= nil and not (display.unlocked or display.previewing)
-  local show = live and BattleRes.IsOn() and BattleRes.InFight() and render(d)
+  local fighting = live and BattleRes.IsOn() and BattleRes.InFight()
+  local show = fighting and render(d)
   if show then
     d:Show()
   elseif live then
     d:Hide()
   end
-  setTicking(show)
+  setTicking(show and READ_SECONDS or fighting and RETRY_SECONDS or nil)
 end
 
 local function listen(want)
@@ -183,10 +186,10 @@ local function redrawCharges()
   draw()
 end
 
--- While it is hidden this event is how charges turning up are noticed. It fires
--- for every charge spell you use: read at most once a second.
+-- While it is hidden this event notices charges turning up before the retry does.
+-- It fires for every charge spell you use: read at most once a second.
 local function onCharges()
-  if ticker or chargesQueued then return end
+  if period == READ_SECONDS or chargesQueued then return end
   local wait = chargesAt + 1 - RF.Now()
   if wait <= 0 then
     redrawCharges()

@@ -2562,7 +2562,7 @@ local function runMockedWoWTests(extraTests)
     function r:SetTextColor(cr, cg, cb, ca) self._color = { cr, cg, cb, ca } end
     function r:SetShadowOffset() end
     function r:SetShadowColor() end
-    function r:SetJustifyH() end
+    function r:SetJustifyH(v) self._justify = v end
     function r:SetJustifyV() end
     function r:SetWordWrap() end
     function r:SetNonSpaceWrap() end
@@ -2666,7 +2666,7 @@ local function runMockedWoWTests(extraTests)
       if was and self._scripts.OnHide then self._scripts.OnHide(self) end
     end
     if frameType == "Cooldown" then
-      function f:SetHideCountdownNumbers() end
+      function f:SetHideCountdownNumbers(v) self._hideNumbers = v end
       function f:SetDrawBling() end
       function f:SetDrawEdge() end
       function f:SetSwipeTexture(tex) self._swipeTex = tex end
@@ -5650,6 +5650,12 @@ local function qolDisplayTests(env)
     assertTrue(d:IsShown())
     assertTrue(got == secret, "the secret itself reaches SetText")
     sameColor(d.count._color, "textPrimary")
+    -- `==` against a number raises for no mock in Lua 5.1, so hide a real zero:
+    -- red would mean the secret was compared.
+    w.charges, w.secrets[0] = 0, true
+    w.advance(1)
+    sameColor(d.count._color, "textPrimary", "a secret 0 is not compared")
+    w.secrets[0] = nil
     w.info = secret -- the whole answer secret: nothing can be read
     w.advance(1)
     assertTrue(pcall(Res.OnEvent, "SPELL_UPDATE_CHARGES"))
@@ -5698,24 +5704,9 @@ local function qolDisplayTests(env)
     w.encounter = false
     Res.OnEvent("ENCOUNTER_END")
     assertEqual(w.tickers, 0, "nothing runs after the fight")
-    -- A raid with no shared charges: hidden, no ticker, and bursts read once a second.
-    w.charges, w.encounter = nil, true
+    w.encounter = true
     Res.OnEvent("ENCOUNTER_START")
     w.advance(2)
-    assertFalse(d:IsShown())
-    assertEqual(w.tickers, 0)
-    reads = w.reads
-    for _ = 1, 40 do
-      w.advance(0.02)
-      Res.OnEvent("SPELL_UPDATE_CHARGES")
-    end
-    assertEqual(w.reads, reads + 1, "the first at once, the rest wait")
-    w.charges = 4
-    w.advance(0.3)
-    assertEqual(w.reads, reads + 2, "one more for everything that waited")
-    assertTrue(d:IsShown(), "charges that turn up are noticed")
-    assertEqual(d.count:GetText(), "4")
-    assertEqual(w.tickers, 1)
     -- Off, Preview and unlock each stop it at once.
     MRF.Profile.SetOverride("qol.battleRes", false)
     assertEqual(w.tickers, 0, "off")
@@ -5732,6 +5723,88 @@ local function qolDisplayTests(env)
     w.encounter = false
     Res.OnEvent("ENCOUNTER_END")
     assertEqual(w.tickers, 0)
+    w.close()
+  end)
+
+  test("6.4b Battle res: hidden in a fight, it keeps trying slowly until the fight ends", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    w.encounter, w.charges = true, nil
+    Res.OnEvent("ENCOUNTER_START")
+    w.advance(2)
+    local d = resDisplay()
+    assertFalse(d:IsShown())
+    assertEqual(w.tickers, 1)
+    w.charges = 4 -- they arrive late, with no event
+    w.advance(1.1)
+    assertTrue(d:IsShown(), "found by the retry")
+    assertEqual(d.count:GetText(), "4")
+    assertEqual(w.tickers, 1)
+    w.charges = nil -- one empty read
+    w.advance(1.1)
+    assertFalse(d:IsShown())
+    w.charges = 3
+    local reads = w.reads
+    w.advance(2.8)
+    assertEqual(w.reads, reads, "the retry is slow")
+    w.advance(0.3)
+    assertTrue(d:IsShown(), "back within the fight")
+    w.charges = nil
+    w.advance(1.1)
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    assertEqual(w.tickers, 0)
+    reads = w.reads
+    w.advance(10)
+    assertEqual(w.reads, reads, "the retry stops with the fight")
+    -- Events while hidden are read at most once a second.
+    w.encounter = true
+    Res.OnEvent("ENCOUNTER_START")
+    w.advance(1.6)
+    reads = w.reads
+    for _ = 1, 40 do
+      w.advance(0.02)
+      Res.OnEvent("SPELL_UPDATE_CHARGES")
+    end
+    assertEqual(w.reads, reads + 1, "the first at once, the rest wait")
+    w.advance(0.3)
+    assertEqual(w.reads, reads + 2, "one more for everything that waited")
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    w.close()
+  end)
+
+  test("6.4b Battle res: the game's numbers count down where the sample's text sits", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    w.encounter = true
+    Res.OnEvent("ENCOUNTER_START")
+    local d = resDisplay()
+    assertEqual(d.timeLeft._hideNumbers, false, "the time is the game's countdown")
+    assertEqual(d.swipe._hideNumbers, true, "none over the icon")
+    local countdown = d.timeLeft:GetCountdownFontString()
+    for side, want in pairs({ RIGHT = { "LEFT", "LEFT" }, LEFT = { "RIGHT", "RIGHT" },
+      TOP = { "BOTTOM", "CENTER" }, BOTTOM = { "TOP", "CENTER" } }) do
+      MRF.Profile.SetOverride("qol.battleResTextSide", side)
+      for _, fs in ipairs({ d.label, countdown }) do
+        assertEqual(#fs._points, 1, side)
+        assertEqual(fs._points[1].point, want[1], side)
+        assertEqual(fs._points[1].relPoint, want[1], side)
+        assertTrue(fs._points[1].relTo == d.text, side)
+        assertEqual(fs._justify, want[2], side)
+      end
+    end
+    -- A widget that refuses the duration must not take the count with it.
+    local real = d.swipe.SetCooldownFromDurationObject
+    d.swipe.SetCooldownFromDurationObject = function() error("refused") end
+    w.charges = 1
+    w.advance(1)
+    d.swipe.SetCooldownFromDurationObject = real
+    assertTrue(d:IsShown())
+    assertEqual(d.count:GetText(), "1")
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    MRF.Profile.SetOverride("qol.battleResTextSide", "RIGHT")
     w.close()
   end)
 
@@ -6099,6 +6172,52 @@ local function qolDisplayTests(env)
     assertEqual(timer.label:GetText(), "0:02.1")
     timerDone(w)
     assertEqual(timer:GetScript("OnUpdate"), nil)
+  end)
+
+  test("6.4b Timer: boss fights only switched off forgets what it could not hear", function()
+    local w = timerWorld({ ["qol.combatTimerBossOnly"] = true })
+    w.combat = true
+    w.event("PLAYER_ENTERING_WORLD", false, true) -- /reload on trash
+    w.combat = false -- it ends; boss-only mode hears nothing of that
+    w.run(4)
+    MRF.Profile.SetOverride("qol.combatTimerBossOnly", false)
+    w.event("PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), "0:00", "the next fight is timed")
+    timerDone(w)
+    w = timerWorld({ ["qol.combatTimerBossOnly"] = true })
+    w.combat = true
+    MRF.Profile.SetOverride("qol.combatTimerBossOnly", false) -- still fighting
+    w.run(4)
+    assertEqual(w.text(), nil, "this fight's start was not seen")
+    w.event("PLAYER_REGEN_ENABLED")
+    w.event("PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), "0:00")
+    timerDone(w)
+  end)
+
+  test("6.4b Timer: a boss ending unblocks, a zone change in combat keeps the time", function()
+    local w = timerWorld()
+    w.encounter = true -- /reload while dead on a boss: no combat of your own
+    w.event("PLAYER_ENTERING_WORLD", false, true)
+    w.run(4)
+    w.event("ENCOUNTER_END")
+    w.event("PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), "0:00")
+    w.run(2.1)
+    w.event("PLAYER_ENTERING_WORLD", false, false) -- zoned, still fighting
+    w.run(1)
+    assertEqual(w.text(), "0:03")
+    timerDone(w)
+  end)
+
+  test("6.4b: a setting changed while unlocked redraws the sample", function()
+    local w = timerWorld()
+    MRF.Mover.Unlock()
+    assertEqual(timerDisplay().label:GetText(), "1:23")
+    MRF.Profile.SetOverride("qol.combatTimerTenths", true)
+    assertEqual(timerDisplay().label:GetText(), "1:23.0")
+    MRF.Mover.Lock()
+    timerDone(w)
   end)
 
   test("6.4b: both displays have a Preview gear for icon size, text size and text side", function()

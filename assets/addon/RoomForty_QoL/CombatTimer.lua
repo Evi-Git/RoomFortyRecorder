@@ -22,7 +22,7 @@ local BUSY = {
 local BUSY_BOSS = { ENCOUNTER_START = true, ENCOUNTER_END = true, PLAYER_ENTERING_WORLD = true }
 
 local listener, listening = nil, {}
-local wasOn = false
+local wasOn, wasBossOnly = false, false
 local encounter = false -- a boss fight is running
 local blocked = false -- in a fight whose start was not seen
 local startAt, final = nil, nil -- running since / the time being held
@@ -196,7 +196,11 @@ function CombatTimer.Refresh(fromSetting)
       wasOn = true
       join(fromSetting)
     end
-    if bossOnly() and startAt and not encounter then clear() end
+    local boss = bossOnly()
+    if boss and startAt and not encounter then clear() end
+    -- Boss-only mode hears no combat events, so what it last knew is stale.
+    if wasBossOnly and not boss then blocked = encounter or inCombat() end
+    wasBossOnly = boss
     if QoL.Get("qol.combatTimerHold", true) ~= true then final = nil end
   end
   update()
