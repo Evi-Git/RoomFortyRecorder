@@ -2248,6 +2248,7 @@ export const scenes = [
     continue: true,
     steps: async (t) => {
       await t.answer('pullDesk:serverHealth', { ok: true, data: { server: null, app: '1.9.998' } });
+      await t.answer('pullDesk:serverUpdateStatus', { ok: false, error: 'connect ECONNREFUSED' });
       await serverCard(t, 'The server is restarting…');
     },
   },
