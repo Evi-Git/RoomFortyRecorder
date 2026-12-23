@@ -20,7 +20,7 @@ local function read()
   local out, seen = {}, {}
   for i = 1, book.GetNumSpellBookSkillLines() do
     local tab = book.GetSpellBookSkillLineInfo(i)
-    if tab and not tab.shouldHide and not tab.offSpecID then
+    if tab and not tab.shouldHide and (tab.offSpecID or 0) == 0 then
       for slot = tab.itemIndexOffset + 1, tab.itemIndexOffset + tab.numSpellBookItems do
         local item = book.GetSpellBookItemInfo(slot, bank)
         if item and item.itemType == spellType and not item.isPassive and not item.isOffSpec then

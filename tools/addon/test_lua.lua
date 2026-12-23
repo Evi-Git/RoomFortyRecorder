@@ -464,6 +464,42 @@ test("6.1b review C3: StopSpeech stops its owner's speech and says what waited b
   _G.C_VoiceChat = nil
 end)
 
+test("#318 A1: StopSpeech advances the queue once, also when the game ends the speech inside the stop call", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local ends = {
+    { "finished", function() RF.Audio.OnTTSFinished(7) end },
+    { "failed", function() RF.Audio.OnTTSFailed() end },
+    { "nothing", function() end },
+  }
+  for _, way in ipairs(ends) do
+    for _, started in ipairs({ true, false }) do
+      local label = way[1] .. (started and ", started" or ", not started")
+      RF.Audio.ClearTTSQueue()
+      local spoken = {}
+      _G.C_VoiceChat = {
+        SpeakText = function(_, text) spoken[#spoken + 1] = text end,
+        StopSpeakingText = way[2],
+      }
+      RF.Audio.Speak("Preview", { owner = "editor" })
+      if started then RF.Audio.OnTTSStarted(7) end
+      RF.Audio.Speak("One")
+      RF.Audio.Speak("Two")
+      RF.Audio.StopSpeech("editor")
+      assertEqual(table.concat(spoken, "|"), "Preview|One", label)
+      local tts = RF.Audio.GetTTSState()
+      assertEqual(tts.active, "One", label)
+      assertEqual(tts.queued, 1, label)
+      assertEqual(tts.pendingStarts, 1, label)
+      RF.Audio.OnTTSStarted(8)
+      RF.Audio.OnTTSFinished(8)
+      assertEqual(table.concat(spoken, "|"), "Preview|One|Two", label)
+    end
+  end
+  RF.Audio.ClearTTSQueue()
+  _G.C_VoiceChat = nil
+end)
+
 test("Audio respects OGG > TTS > Sound, falls back when PlaySoundFile returns false, and honors ttsDisabled", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
@@ -6592,7 +6628,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       _G.C_SpellBook = {
         GetNumSpellBookSkillLines = function() return 2 end,
         GetSpellBookSkillLineInfo = function(i)
-          if i == 1 then return { itemIndexOffset = 0, numSpellBookItems = 5 } end
+          if i == 1 then return { itemIndexOffset = 0, numSpellBookItems = 5, offSpecID = 0 } end -- 0 or nil: your spec (#318 A4)
           return { itemIndexOffset = 5, numSpellBookItems = 1, offSpecID = 70 }
         end,
         GetSpellBookItemInfo = function(slot, bank)
@@ -6651,8 +6687,10 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         addAt(120)
         press(ed().pickBtn)
         list.filter:SetFocus()
+        local onHide = list.picker:GetScript("OnHide")
         list.picker:SetScript("OnHide", nil)
         Window.Close()
+        list.picker:SetScript("OnHide", onHide)
         assertFalse(list.filter:HasFocus())
         reopen()
         -- Secret values are never listed.
@@ -7140,6 +7178,81 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         assertEqual(ed().boxes.text:GetText(), "Unseen")
         assertEqual(#said, 1, way[1])
       end
+    end)
+
+    editorTest("#318 A3: a pull timer called off under a hidden interface gives the draft back with it", function()
+      local _, ui = open()
+      local visible = true
+      ui.frame.IsVisible = function(self) return visible and self:IsShown() end
+      local ok, err = pcall(function()
+        addAt(90)
+        typeIn("text", "Unseen")
+        visible = false
+        hideUI()
+        MRF.EncounterBus.StartPull(10, "x")
+        assertEqual(said[1], KEPT)
+        endPull()
+        assertFalse(Editor.IsOpen(), "not while hidden")
+        visible = true
+        showUI()
+        assertTrue(Editor.IsOpen())
+        assertEqual(ed().boxes.text:GetText(), "Unseen")
+        assertEqual(#said, 1)
+        -- A closed window has nothing to come back with the interface: it waits.
+        Window.Close()
+        assertEqual(#said, 2)
+        MRF.EncounterBus.StartPull(10, "x")
+        endPull()
+        Window.Close()
+        assertEqual(#said, 2, "said once")
+        reopen()
+        assertEqual(ed().boxes.text:GetText(), "Unseen")
+      end)
+      ui.frame.IsVisible = nil
+      if not ok then error(err, 0) end
+    end)
+
+    editorTest("#318 A2: the list of edits to removed lines lies over the editor and closes first", function()
+      local realBook = _G.C_SpellBook
+      _G.C_SpellBook = {
+        GetNumSpellBookSkillLines = function() return 1 end,
+        GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = 1 } end,
+        GetSpellBookItemInfo = function() return { itemType = 1, spellID = 642, name = "Divine Shield" } end,
+      }
+      local ok, err = pcall(function()
+        open()
+        dragBy("cd:a", -10)
+        release()
+        _G.RoomForty_Data.plans[1].cds.a = nil
+        Window.Rebuild()
+        local w = Edit.Frames()
+        press(w.orphanBtn)
+        assertTrue(w.orphans:IsShown())
+        addAt(90)
+        assertFalse(w.orphans:IsShown(), "it would cover the editor that opens")
+        assertEqual(MRF.Widgets.GetTopDialogName(), "RoomFortyReminderEditorEsc")
+        press(ed().pickBtn)
+        local list = MRem.TimelineSpellbook.Frames()
+        press(w.orphanBtn)
+        local level = w.orphans:GetFrameLevel()
+        for name, frame in pairs({
+          editor = ed().frame, play = ed().playBtn, discard = ed().discardBtn, spells = list.picker, spell = list.spellRows[1],
+        }) do
+          assertTrue(level > frame:GetFrameLevel(), name)
+        end
+        Editor.Retop() -- as a click on a line does
+        assertEqual(MRF.Widgets.GetTopDialogName(), "RoomFortyTimelineOrphans")
+        assertTrue(pressEscape())
+        assertFalse(w.orphans:IsShown())
+        assertTrue(list.picker:IsShown(), "one at a time")
+        assertTrue(pressEscape())
+        assertFalse(list.picker:IsShown())
+        assertTrue(Editor.IsOpen())
+        assertTrue(pressEscape())
+        assertFalse(Editor.IsOpen())
+      end)
+      _G.C_SpellBook = realBook
+      if not ok then error(err, 0) end
     end)
 
     editorTest("6.1b editor: the time field stops where a drag stops", function()

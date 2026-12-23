@@ -765,13 +765,15 @@ function Editor.Guard(action)
 end
 
 --- Escape hides our invisible frame while it tops the dialog stack, and the spell
---- list while that is open. Call again after another dialog opens.
+--- list while that is open. The list of edits to removed lines lies over us and goes
+--- first. Call again after another dialog opens.
 function Editor.Retop()
   if draft then
     w.esc:Show()
     RF.Widgets.PushDialog(w.esc)
     Spellbook.Retop()
   end
+  Edit().RetopOrphans()
 end
 
 -- ---- Saving and deleting ---------------------------------------------------------
@@ -1288,6 +1290,7 @@ end
 
 local function show(T, line)
   build()
+  Edit().CloseOrphans() -- it would cover us
   local view = state.view
   local top = -(host.above - Canvas.RULER_H)
   local height = ui.frame:GetHeight() + top - host.below
@@ -1378,6 +1381,7 @@ function Editor.Restore()
     end
   end
   draft, kept = kept, nil
+  draft.away = nil
   if line then
     follow(line)
   end
@@ -1516,6 +1520,9 @@ function Editor.Setup(windowHost)
   RF.RegisterCallback("PULL_CANCELED", Editor, function()
     local frame = ui.frame
     local hidden = frame.IsVisible ~= nil and not frame:IsVisible() -- the whole interface is (Alt-Z)
+    if hidden and frame:IsShown() and kept and kept.bossKey == ui.model.bossKey then
+      kept.away = true -- comes back with the interface
+    end
     if not hidden and not Reminders.Engine.IsSimulating() then
       Editor.Restore()
     end

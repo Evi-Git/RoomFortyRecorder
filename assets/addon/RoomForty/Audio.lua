@@ -184,7 +184,8 @@ function Audio.OnTTSStarted(utteranceId)
   end
 end
 
-local function advanceTTSQueue()
+-- Nothing of ours is being said any more.
+local function forgetActive()
   ttsSpeaking = false
   ttsActiveUtterance = nil
   ttsActiveUtteranceId = nil
@@ -195,6 +196,10 @@ local function advanceTTSQueue()
       table.remove(pendingStarts, i)
     end
   end
+end
+
+local function advanceTTSQueue()
+  forgetActive()
   if #ttsQueue > 0 then
     pumpTTS()
   end
@@ -268,10 +273,13 @@ function Audio.StopSpeech(owner)
     end
   end
   if ttsSpeaking and ttsActiveUtterance and ttsActiveUtterance.owner == owner then
+    -- Forget it first: its FINISHED or FAILED may come from inside the stop call, and
+    -- must not advance the queue a second time.
+    forgetActive()
     if type(C_VoiceChat) == "table" and type(C_VoiceChat.StopSpeakingText) == "function" then
       pcall(C_VoiceChat.StopSpeakingText)
     end
-    advanceTTSQueue()
+    pumpTTS()
   end
 end
 

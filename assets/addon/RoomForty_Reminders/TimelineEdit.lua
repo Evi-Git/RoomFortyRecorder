@@ -153,6 +153,17 @@ local function closeOrphans()
   end
 end
 
+--- The editor opens where the list may be.
+Edit.CloseOrphans = closeOrphans
+
+--- The list lies over everything else here, so Escape closes it first. Call again
+--- after another dialog opens.
+function Edit.RetopOrphans()
+  if w.orphans and w.orphans:IsShown() then
+    RF.Widgets.PushDialog(w.orphans)
+  end
+end
+
 local function fillOrphans()
   if not (w.orphans and w.orphans:IsShown()) then
     return
@@ -1020,7 +1031,7 @@ local function buildOrphans(toolbar)
   local pop = CreateFrame("Frame", "RoomFortyTimelineOrphans", ui.frame.body, "BackdropTemplate")
   pop:SetSize(520, 200)
   pop:SetPoint("TOPLEFT", toolbar, "BOTTOMLEFT", 628, -2)
-  pop:SetFrameLevel(ui.mouse:GetFrameLevel() + 10)
+  pop:SetFrameLevel(ui.mouse:GetFrameLevel() + 80) -- over the editor (+30) and its spell list (+60)
   pop:EnableMouse(true)
   RF.Theme.ApplyGlassFrame(pop, "bgShell", { hairlineKey = "accentCyan" })
   pop:Hide()
@@ -1055,7 +1066,7 @@ local function toggleOrphans()
     closeOrphans()
   else
     w.orphans:Show()
-    RF.Widgets.PushDialog(w.orphans)
+    Edit.RetopOrphans()
     fillOrphans()
   end
 end
