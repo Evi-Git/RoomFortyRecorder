@@ -1696,9 +1696,10 @@ const serverUpdate = createServerUpdate({
   isOwner: permissions.isOwner,
   activeWork: async () => {
     const pulls = pullDesk.activeWork();
-    const live = LIVE_URL ? await listLiveStreams().catch(() => null) : [];
+    // MediaMTX not running: nobody can be live. Any other failure: null (unknown).
+    const live = LIVE_URL ? await listLiveStreams().catch((error) => (error?.cause?.code === 'ECONNREFUSED' ? [] : null)) : [];
     return {
-      live: live && live.map((stream) => stream.name), // null: MediaMTX didn't answer
+      live: live && live.map((stream) => stream.name),
       uploads: [...uploadingNow(state.uploadReservations, Date.now()), ...pulls.uploads],
       analyses: pulls.analyses,
     };

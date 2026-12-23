@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -360,6 +361,13 @@ test('the real server: only the owner gets through, and /health is what it was',
       s.close(() => resolve(p));
     });
   });
+  // MediaMTX with one stream; `broken` makes it answer 500.
+  let broken = false;
+  const media = http.createServer((req, res) => {
+    res.writeHead(broken ? 500 : 200, { 'Content-Type': 'application/json', Connection: 'close' });
+    res.end(JSON.stringify({ items: [{ name: 'rf/Fixture-Aldra', ready: true }, { name: 'rf/Gone', ready: false }] }));
+  });
+  await new Promise((resolve) => media.listen(0, '127.0.0.1', resolve));
   const storage = temp();
   const fixture = path.join(storage, 'discord.json');
   fs.writeFileSync(fixture, JSON.stringify({ roles: [{ id: '1', name: 'Raider' }, { id: '2', name: 'Officer' }], members: { [RAIDER]: ['1'], [OFFICER]: ['2'] } }));
@@ -386,6 +394,8 @@ test('the real server: only the owner gets through, and /health is what it was',
         GUILD_CLOUD_ADMIN_SECRET: ADMIN,
         GUILD_CLOUD_GUILD: GUILD,
         GUILD_CLOUD_OWNER_IDS: OWNER,
+        GUILD_CLOUD_LIVE_URL: 'https://live.example.invalid',
+        GUILD_CLOUD_MEDIAMTX_API: `http://127.0.0.1:${media.address().port}`,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -423,7 +433,15 @@ test('the real server: only the owner gets through, and /health is what it was',
     }
     const seen = await call('GET', route, { who: OWNER });
     assert.equal(seen.status, 200);
-    assert.deepEqual(seen.body.work, { live: [], uploads: ['Fixture'], analyses: [] });
+    assert.deepEqual(seen.body.work, { live: ['Fixture-Aldra'], uploads: ['Fixture'], analyses: [] });
+    const liveAfter = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100)); // the list is cached for 2 s
+      return (await call('GET', route, { who: OWNER })).body.work.live;
+    };
+    broken = true;
+    assert.equal(await liveAfter(), null, 'no usable answer: unknown');
+    await new Promise((resolve) => media.close(resolve));
+    assert.deepEqual(await liveAfter(), [], 'not running: nobody can be live');
     assert.equal(seen.body.target, null);
     const press = await call('POST', route, { who: OWNER });
     assert.equal(press.status, 409);
@@ -439,6 +457,7 @@ test('the real server: only the owner gets through, and /health is what it was',
   } finally {
     child.removeAllListeners('exit');
     child.kill();
+    media.close();
     fs.rmSync(storage, { recursive: true, force: true });
   }
 });
