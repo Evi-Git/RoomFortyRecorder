@@ -12,8 +12,10 @@ local Edit = {}
 Reminders.TimelineEdit = Edit
 
 local Canvas = Reminders.TimelineCanvas
+local Editor = Reminders.TimelineEditor
 
 local DRAG_PIXELS = 4
+local DOUBLE_SECONDS, DOUBLE_PIXELS = 0.4, 6
 local EDGE_PIXELS = 32 -- dragging this close to a side of the lanes pans
 local PAN_PIXELS = 500 -- a second, at the very edge
 local LEAD_IN = 5 -- the playhead starts this long before your first line
@@ -35,6 +37,8 @@ local w = {} -- our own frames
 local history
 local selected -- `{ id, bucketKey }`
 local press -- a button down on a chip, not yet a drag
+local blankPress -- a button down on an empty lane spot
+local lastClick -- what may become a double-click
 local drag
 local scrubbing = false
 local simulating = false
@@ -75,6 +79,10 @@ end
 
 local function shiftDown()
   return type(IsShiftKeyDown) == "function" and IsShiftKeyDown() == true
+end
+
+local function altDown()
+  return type(IsAltKeyDown) == "function" and IsAltKeyDown() == true
 end
 
 -- ---- What the footer and the toolbar show ------------------------------------
@@ -132,7 +140,7 @@ local function orphanText(orphan)
     say("sound " .. f.soundName)
   end
   if f.countdown then
-    say("countdown " .. f.countdown)
+    say(f.countdown == 0 and "no countdown" or "countdown " .. f.countdown)
   end
   local kind = string.match(orphan.id, "^note:") and "A note" or "A cooldown"
   return kind .. ": " .. table.concat(parts, ", ")
@@ -142,6 +150,17 @@ local function closeOrphans()
   if w.orphans and w.orphans:IsShown() then
     w.orphans:Hide()
     RF.Widgets.PopDialog(w.orphans)
+  end
+end
+
+--- The editor opens where the list may be.
+Edit.CloseOrphans = closeOrphans
+
+--- The list lies over everything else here, so Escape closes it first. Call again
+--- after another dialog opens.
+function Edit.RetopOrphans()
+  if w.orphans and w.orphans:IsShown() then
+    RF.Widgets.PushDialog(w.orphans)
   end
 end
 
@@ -186,8 +205,10 @@ local function refreshStrip()
   end
   w.title:SetText(Canvas.FormatTime(line.absT, true) .. "  ·  " .. Canvas.LineText(line)) -- a long name is cut, not the time
   local editable = not line.readOnly
+  w.editBtn[editable and "Show" or "Hide"](w.editBtn)
   w.hideBtn[editable and "Show" or "Hide"](w.hideBtn)
   w.muteBtn[editable and "Show" or "Hide"](w.muteBtn)
+  w.deleteBtn[editable and line.kind == "personal" and "Show" or "Hide"](w.deleteBtn)
   w.resetBtn[editable and canReset(line) and "Show" or "Hide"](w.resetBtn)
   w.hideBtn:SetLabel(line.hidden and "Show" or "Hide")
   w.muteBtn:SetLabel(line.muted and "Unmute" or "Mute")
@@ -219,6 +240,7 @@ end
 local function select(line)
   selected = line and refTo(line) or nil
   refreshStrip()
+  Editor.Retop() -- the strip may have just taken Escape from an open editor
   host.redraw()
 end
 
@@ -248,6 +270,7 @@ local function finish(record, label)
   if not record then
     return false
   end
+  Editor.HideToast() -- its Undo would now reverse this edit instead
   record.label = label
   history:Push(record)
   host.rebuild()
@@ -299,6 +322,14 @@ local function step(method, verb, done)
   if drag or locked() then
     return
   end
+  -- It would take the line being edited away: typed changes are asked about first.
+  local lost = history:LineLost(method, ui.model.bossKey)
+  if lost and Editor.IsEditing(lost) and Editor.Guard(function()
+    step(method, verb, done)
+  end) then
+    return
+  end
+  Editor.HideToast()
   local ok, what = history[method](history, ui.model.bossKey)
   if ok then
     notice = done .. ": " .. what
@@ -320,6 +351,50 @@ end
 
 function Edit.History()
   return history
+end
+
+-- ---- For the editor ------------------------------------------------------------
+
+function Edit.Find(ref)
+  return find(ui.model, ref)
+end
+
+--- A line in the footer until the next action.
+function Edit.Say(text)
+  say(text)
+end
+
+--- True while nothing may change (and why, when a simulation runs).
+function Edit.Locked()
+  notice = nil
+  return locked()
+end
+
+--- An edit made in the editor: remember it, draw it and select its line.
+function Edit.Commit(record, label)
+  notice = nil
+  if not finish(record, label) then
+    return false
+  end
+  local line = find(ui.model, { id = record.id, bucketKey = record.bucketKey })
+  if line then
+    select(line)
+  end
+  return true
+end
+
+function Edit.OpenSelected()
+  notice = nil
+  local line = find(ui.model, selected)
+  if line and not locked() then
+    Editor.OpenLine(line)
+  end
+end
+
+function Edit.DeleteSelected()
+  if selected then
+    Editor.DeleteLine(selected)
+  end
 end
 
 -- ---- The playhead -------------------------------------------------------------
@@ -442,6 +517,9 @@ function Edit.ToggleSimulate()
     Reminders.Engine.StopSimulation()
     return
   end
+  if Editor.Guard(Edit.ToggleSimulate) then
+    return
+  end
   closeOrphans()
   select(nil)
   local ok, why = Reminders.Engine.StartSimulation(state.encounterId, state.difficultyId, Edit.StartTime())
@@ -506,6 +584,9 @@ local function showDrag()
   w.guide:SetPoint("TOPLEFT", ui.cursorHost, "TOPLEFT", x, 0)
   w.guide:Show()
   local text = Canvas.FormatTime(drag.time, true)
+  if drag.copy then
+    text = "Copy  ·  " .. text
+  end
   if drag.cast then
     text = text .. "  ·  " .. drag.cast
   end
@@ -549,7 +630,16 @@ local function updateDrag(x, elapsed)
   local t = TM().XToTime(view, math.max(0, math.min(laneX, view.width))) - drag.grab
   snapOpts.view, snapOpts.free = view, shiftDown()
   local snapped, cast = TM().Snap(t, ui.model.castTimes, snapOpts)
-  local time = TM().ClampTime(ui.model, drag.line, math.floor(snapped * 10 + 0.5) / 10)
+  local time = math.floor(snapped * 10 + 0.5) / 10
+  local line = drag.line
+  if not drag.copy then
+    time = TM().ClampTime(ui.model, line, time)
+  else
+    time = math.max(time, TM().EARLIEST_TIME)
+    if (line.ph or 1) > 1 and (line.phaseMissing or #ui.model.phases < 2) then
+      time = math.max(time, line.absT - (line.pt or 0)) -- a copy keeps the phase too
+    end
+  end
   if cast ~= drag.castTime then
     drag.castTime, drag.castFound = cast, cast and castName(cast)
   end
@@ -567,8 +657,10 @@ local function startDrag()
     name = Canvas.LineText(p.line),
     grab = TM().XToTime(view, p.x - Canvas.NAMES_W) - p.line.absT,
     time = p.line.absT,
+    copy = p.copy,
   }
   notice = nil
+  Editor.ClearFocus() -- a box with the cursor in it would take the drag's Escape
   if type(GameTooltip) == "table" and GameTooltip:IsOwned(ui.mouse) then
     GameTooltip:Hide()
   end
@@ -585,7 +677,11 @@ local function drop()
   if not line or line.readOnly then
     say("That line is gone: nothing was moved.")
   elseif not locked() then
-    finish(TM().Retime(ui.model, line, d.time), "Move " .. d.name)
+    if d.copy then
+      Edit.Commit(TM().Duplicate(ui.model, line, d.time), "Copy " .. d.name)
+    else
+      finish(TM().Retime(ui.model, line, d.time), "Move " .. d.name)
+    end
   end
   host.redraw()
 end
@@ -597,6 +693,39 @@ end
 
 -- ---- Pointer, from the window ------------------------------------------------
 
+-- True when this click follows one on the same thing closely enough.
+local function doubleClick(what, x, y)
+  local now, last = RF.Now(), lastClick
+  if last and last.what == what and now - last.at <= DOUBLE_SECONDS
+    and math.abs(x - last.x) <= DOUBLE_PIXELS and math.abs(y - last.y) <= DOUBLE_PIXELS then
+    lastClick = nil
+    return true
+  end
+  lastClick = { what = what, at = now, x = x, y = y }
+  return false
+end
+
+local function openNew(x)
+  if not state.encounterId then
+    say("Pick a boss first.")
+  elseif not locked() then
+    snapOpts.view, snapOpts.free = state.view, shiftDown()
+    local t = TM().Snap(TM().XToTime(state.view, x - Canvas.NAMES_W), ui.model.castTimes, snapOpts)
+    Editor.OpenNew(math.floor(t * 10 + 0.5) / 10)
+  end
+end
+
+local function middleClick(line)
+  if line.readOnly then
+    return
+  end
+  if line.kind ~= "personal" then
+    say("A plan line can't be deleted: hide it instead.")
+    return
+  end
+  Editor.DeleteLine(refTo(line))
+end
+
 --- A button went down over the names and lanes. True when it was taken here.
 function Edit.MouseDown(button, x, y)
   notice = nil
@@ -604,17 +733,25 @@ function Edit.MouseDown(button, x, y)
     Edit.CancelDrag() -- any other button gives the drag up
     return true
   end
-  press = nil
-  if button ~= "LeftButton" then
-    return false
-  end
+  press, blankPress = nil, nil
   local view = state.view
   local laneX = x - Canvas.NAMES_W
   local row, item
   if laneX >= 0 and ui.layout then
     row, item = Canvas.HitTest(ui.layout, view.from * view.pps + laneX, y + state.scrollY)
   end
+  if button == "MiddleButton" and item and item.line then
+    middleClick(item.line)
+  end
+  if button ~= "LeftButton" then
+    lastClick = nil
+    return false
+  end
   if not (item and item.line) then
+    -- A section's header folds it instead.
+    if laneX >= 0 and not (row and row.kind == "section") then
+      blankPress = { x = x, y = y }
+    end
     select(nil)
     return false
   end
@@ -623,7 +760,7 @@ function Edit.MouseDown(button, x, y)
     return true
   end
   local sub = math.floor((y + state.scrollY - row.y) / Canvas.ROW_H)
-  press = { line = item.line, item = item, top = row.y + sub * Canvas.ROW_H, x = x, y = y }
+  press = { line = item.line, item = item, top = row.y + sub * Canvas.ROW_H, x = x, y = y, copy = altDown() }
   return true
 end
 
@@ -632,6 +769,7 @@ function Edit.MouseUp(button, x, y)
     return
   end
   if drag then
+    lastClick = nil
     if x and overWindow(x, y) then
       updateDrag(x, 0) -- where the button came up, not where the last frame was
       drop()
@@ -642,6 +780,17 @@ function Edit.MouseUp(button, x, y)
     local line = press.line
     press = nil
     select(line)
+    -- Every click counts, so a view-only line in between breaks the pair.
+    if x and doubleClick(line.id .. " " .. tostring(line.bucketKey), x, y) and not line.readOnly and not locked() then
+      Editor.OpenLine(line)
+    end
+  elseif blankPress then
+    local down = blankPress
+    blankPress = nil
+    if x and math.abs(x - down.x) <= DOUBLE_PIXELS and math.abs(y - down.y) <= DOUBLE_PIXELS
+      and doubleClick("blank", x, y) then
+      openNew(x)
+    end
   end
 end
 
@@ -704,6 +853,7 @@ local function onKeyDown(frame, key)
   end
   local handled = false
   if drag then
+    -- A held line comes before anything open: it is what you are doing now.
     if key == "ESCAPE" then
       Edit.CancelDrag()
       handled = true
@@ -747,6 +897,7 @@ function Edit.Open()
     ui.frame:SetPropagateKeyboardInput(true)
     ui.frame:EnableKeyboard(true)
   end
+  Editor.Shown()
 end
 
 --- The window was hidden: nothing stays held, playing or listening.
@@ -757,6 +908,9 @@ function Edit.Close()
   end
   stopScrub()
   releaseKeys()
+  blankPress, lastClick = nil, nil
+  Editor.PutAway(ui.frame:IsShown()) -- still shown: only the whole UI went (Alt-Z)
+  Editor.HideToast()
   Reminders.Engine.StopSimulation()
   simulationEnded()
   notice, selected = nil, nil
@@ -768,11 +922,13 @@ end
 
 --- Another boss or difficulty is about to be shown.
 function Edit.BossChanging()
-  press = nil
+  press, blankPress, lastClick = nil, nil, nil
   if drag then
     endDrag()
   end
   stopScrub()
+  Editor.PutAway()
+  Editor.HideToast()
   Reminders.Engine.StopSimulation()
   simulationEnded()
   notice, selected = nil, nil
@@ -783,11 +939,12 @@ end
 function Edit.ModelChanged()
   w.headSecond = nil
   refresh()
+  Editor.ModelChanged()
 end
 
 --- Before the canvas draws.
 function Edit.Decorate(scene)
-  scene.selected, scene.dragging = selected, drag
+  scene.selected, scene.dragging = selected, drag and not drag.copy and drag or nil -- a copy leaves the line
 end
 
 --- After it drew.
@@ -837,6 +994,13 @@ local function darkText(parent, anchor)
   return fs
 end
 
+local function tagLayer(above)
+  local f = CreateFrame("Frame", nil, ui.tagHost)
+  f:SetAllPoints(ui.tagHost)
+  f:SetFrameLevel(ui.tagHost:GetFrameLevel() + above)
+  return f
+end
+
 local function buildStrip(footer, width)
   local strip = CreateFrame("Frame", "RoomFortyTimelineSelection", footer)
   strip:SetSize(width, footer:GetHeight())
@@ -844,10 +1008,13 @@ local function buildStrip(footer, width)
   strip:Hide()
   w.strip = strip
   w.title = label(strip, 11.5, "textPrimary", 10, 270)
-  w.hideBtn = button(strip, 288, 58, "Hide", Edit.ToggleHidden, "A hidden line doesn't show or play")
-  w.muteBtn = button(strip, 350, 66, "Mute", Edit.ToggleMuted, "A muted line shows without sound")
-  w.resetBtn = button(strip, 420, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
-  w.info = label(strip, 11, "statusAmber", 532, width - 540)
+  w.editBtn = button(strip, 288, 48, "Edit", Edit.OpenSelected, "Change what it says and how it shows")
+  w.hideBtn = button(strip, 340, 58, "Hide", Edit.ToggleHidden, "A hidden line doesn't show or play")
+  w.muteBtn = button(strip, 402, 66, "Mute", Edit.ToggleMuted, "A muted line shows without sound")
+  w.resetBtn = button(strip, 472, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
+  -- Yours can be deleted, a plan line only reset: they share the place.
+  w.deleteBtn = button(strip, 472, 104, "Delete", Edit.DeleteSelected, "Delete your line (Undo brings it back)")
+  w.info = label(strip, 11, "statusAmber", 584, width - 592)
   w.info:SetWordWrap(true) -- the longest explanations take the footer's second line
   w.info:SetMaxLines(2)
   -- Escape hides the strip (the top dialog): that deselects. Hidden with the
@@ -864,7 +1031,7 @@ local function buildOrphans(toolbar)
   local pop = CreateFrame("Frame", "RoomFortyTimelineOrphans", ui.frame.body, "BackdropTemplate")
   pop:SetSize(520, 200)
   pop:SetPoint("TOPLEFT", toolbar, "BOTTOMLEFT", 628, -2)
-  pop:SetFrameLevel(ui.mouse:GetFrameLevel() + 10)
+  pop:SetFrameLevel(ui.mouse:GetFrameLevel() + 80) -- over the editor (+30) and its spell list (+60)
   pop:EnableMouse(true)
   RF.Theme.ApplyGlassFrame(pop, "bgShell", { hairlineKey = "accentCyan" })
   pop:Hide()
@@ -899,7 +1066,7 @@ local function toggleOrphans()
     closeOrphans()
   else
     w.orphans:Show()
-    RF.Widgets.PushDialog(w.orphans)
+    Edit.RetopOrphans()
     fillOrphans()
   end
 end
@@ -911,6 +1078,9 @@ function Edit.Build(windowHost)
   host = windowHost
   ui, state = host.ui, host.state
   history = history or TM().History()
+  Editor.Setup(host)
+  ui.helpText = "Double-click: add or edit  ·  Drag: retime (Shift: fine, Alt: copy)  ·  Wheel: zoom  ·  Right-drag: move  ·  Time ruler: start point"
+  ui.help:SetText(ui.helpText)
   local toolbar, footer = host.toolbar, host.footer
 
   w.undoBtn = button(toolbar, 612, 52, "Undo", Edit.Undo, function()
@@ -931,10 +1101,13 @@ function Edit.Build(windowHost)
   w.ghost = Canvas.NewGhost(ghostHost)
   w.guide = mark(ui.cursorHost, 1, ui.mouse:GetHeight(), 0.22, 0.74, 0.97, 1)
   w.headLine = mark(ui.cursorHost, 2, ui.mouse:GetHeight(), 0.98, 0.75, 0.14, 1)
-  w.headTag = mark(ui.tagHost, HEAD_W, 18, 0.98, 0.75, 0.14, 1)
-  w.headText = darkText(ui.tagHost, w.headTag)
-  w.badge = mark(ui.tagHost, 60, 18, 0.22, 0.74, 0.97, 1)
-  w.badgeText = darkText(ui.tagHost, w.badge)
+  -- One frame per tag, so a tag's text can't show through the box over it: the
+  -- cursor's time at the bottom, then the marker's, then the drag's.
+  w.headHost, w.badgeHost = tagLayer(1), tagLayer(2)
+  w.headTag = mark(w.headHost, HEAD_W, 18, 0.98, 0.75, 0.14, 1)
+  w.headText = darkText(w.headHost, w.headTag)
+  w.badge = mark(w.badgeHost, 60, 18, 0.22, 0.74, 0.97, 1)
+  w.badgeText = darkText(w.badgeHost, w.badge)
 
   local ruler = host.ruler
   w.ruler = ruler

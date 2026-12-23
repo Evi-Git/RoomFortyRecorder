@@ -104,6 +104,23 @@ local function parseSeconds(raw)
 end
 
 local MAX_GLOW_UNITS = 10
+NoteParser.MAX_GLOW_UNITS = MAX_GLOW_UNITS
+
+--- Characters in `s` (a UTF-8 sequence counts once) and, with `cap`, `s` cut
+--- after that many, never through a character.
+function NoteParser.CharCount(s, cap)
+  local count, cut = 0, s
+  for i = 1, #s do
+    local b = string.byte(s, i)
+    if b < 0x80 or b >= 0xC0 then
+      count = count + 1
+      if cap and count == cap + 1 then
+        cut = string.sub(s, 1, i - 1)
+      end
+    end
+  end
+  return count, cut
+end
 
 --- Normalize a color (`"r g b a"` or an `{r, g, b, a}` list, 0..1 or 0..255) to
 --- `{r, g, b, a}` in 0..1. Returns nil unless r, g and b are all numbers, so a

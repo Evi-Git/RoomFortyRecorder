@@ -209,6 +209,44 @@ Editing (out of combat, `TimelineEdit.lua`):
   in the toolbar to dismiss.
 - The keyboard is taken only while the window is shown, and every key but those
   combos (and Escape during a drag) goes on to the game.
+- Escape cancels a drag first, then closes one layer at a time: a dropdown or the
+  spell list, the editor (one with changes asks first; Escape again discards
+  them), the selection, the window.
+- Alt-drag copies a line into one of your own; middle-click deletes your own or
+  pasted line. A delete from there, the strip or the editor shows "Deleted. Undo"
+  for 6 s.
+
+Reminder editor (`TimelineEditor.lua`):
+
+- Double-click an empty lane spot to add a reminder, or a line (or Edit in the
+  strip) to change it. View-only lines don't open. Nothing is stored until Save,
+  which is one model edit: one write, one undo step, one engine reload.
+- Your own and pasted lines change everything the engine plays, and only the
+  fields you touched are written. "Only on this spec" stores `tag` = your spec ID
+  (not offered on pasted lines). Glow names are stored as a list, a colour as
+  `{ r, g, b, 1 }`.
+- A plan line changes only what an override stores (`offset` from the time,
+  `text`, `ttsText`, `soundName`, `countdown`); an emptied field goes back to the
+  plan's.
+- Closing a changed draft yourself asks first, and so do the toolbar's boss and
+  difficulty, the window's X, Simulate, another line, and deleting the line or
+  undoing it away.
+- A close you didn't choose loses nothing: combat, an encounter, a pull timer or
+  `/rf timeline` on another boss keep one changed draft in memory (never in saved
+  variables, gone on `/reload`). It reopens with its boss and difficulty, or when
+  the pull timer is called off, and fields you hadn't touched follow the line. It
+  is dropped if the line is gone, or for a newer draft put away the same way (said
+  in chat).
+- Play stops only its own speech and sound, so a real callout waiting behind it
+  is still said.
+- Alt-Z closes nothing for good: a changed draft comes back with the interface,
+  silently. An unchanged editor comes back closed.
+- The time field stops where a drag does (-1:00, the pull or the line's phase
+  start) and says so instead of moving what you typed.
+- It doesn't open while a pull timer runs. It says when the chosen style is turned
+  off in `/rf`, when the countdown is silent and when the line is muted or hidden.
+- The spell list (`TimelineSpellbook.lua`) is read from your spellbook when the
+  editor opens. If that fails, type the spell ID.
 
 Simulate:
 

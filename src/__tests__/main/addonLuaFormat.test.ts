@@ -294,7 +294,7 @@ describe('formatDataLua personal section', () => {
         l.startsWith('RoomForty_Data.personal.buckets[') ? i : -1,
       )
       .filter((i) => i >= 0);
-    expect(idx).toHaveLength(2);
+    expect(idx).toHaveLength(3);
     expect(lines[idx[0]]).toContain('["3009-16"] = (function()');
     expect(lua).toContain('RoomForty_Data.personal = (function()');
     expect(lua).toContain('buckets = {}');
@@ -311,7 +311,12 @@ describe('formatDataLua personal section', () => {
     );
     fs.writeFileSync(
       file,
-      `${formatDataLua(bundle)}\nassert(RoomForty_Data.personal.owner == "f00dfacecafe")\nassert(RoomForty_Data.personal.buckets["3009-16"].overrides["cd:c7k2m9"].offset == -2)\nassert(next(RoomForty_Data.personal.buckets["3010-15"].custom) == nil)\n`,
+      `${formatDataLua(bundle)}\nassert(RoomForty_Data.personal.owner == "f00dfacecafe")\nassert(RoomForty_Data.personal.buckets["3009-16"].overrides["cd:c7k2m9"].offset == -2)\nassert(next(RoomForty_Data.personal.buckets["3010-15"].custom) == nil)\n` +
+        `local e = RoomForty_Data.personal.buckets["3011-16"].custom[1]\n` +
+        `assert(e.spellId == 6262 and e.duration == 8 and e.displayType == "circle" and e.tag == "65")\n` +
+        `assert(e.colors[1] == 0.973 and e.colors[4] == 1 and e.glowUnits[2] == "Bob-Area52")\n` +
+        `assert(e.ttsDisabled == true and e.ttsText == "Use your stone" and e.ttsTimer == 1.5)\n` +
+        `assert(e.soundName == "Raid Warning" and e.countdown == 3 and e.prePull == false)\n`,
     );
     const r = spawnSync('lua5.1', [file]);
     fs.rmSync(file, { force: true });

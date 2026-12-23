@@ -357,6 +357,15 @@ function LivePush.OnReadyCheck()
   return false
 end
 
+--- A ready check ends a test or simulation. End it before asking, so the push sees
+--- the loaded boss and not the stand-in plan, and asks once whoever is called first.
+function LivePush.OnReadyCheckStarted()
+  if Reminders.Engine and Reminders.Engine.CancelTest then
+    Reminders.Engine.CancelTest()
+  end
+  return LivePush.OnReadyCheck()
+end
+
 if RF.IsWoW then
   RF.RegisterCallback("CORE_READY", LivePush, function()
     Reminders.PlanMerge.MigratePastedNotes()
@@ -376,7 +385,7 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("READY_CHECK_STARTED", LivePush, function()
-    LivePush.OnReadyCheck()
+    LivePush.OnReadyCheckStarted()
   end)
 
   RF.RegisterCallback("PUSH_LIVE_PLAN", LivePush, function()

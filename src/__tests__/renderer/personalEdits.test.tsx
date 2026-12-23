@@ -178,6 +178,17 @@ describe('PersonalEdits', () => {
     expect(screen.getByText('/rf timeline')).toBeTruthy();
   });
 
+  test('a countdown of 0 reads "No countdown"', async () => {
+    const v = fixture();
+    v.bosses[0].overrides[0].fields = { countdown: 0 };
+    v.bosses[0].overrides[1].fields = { countdown: 3 };
+    setup(v);
+    await renderView();
+    expect(await screen.findByText('No countdown')).toBeTruthy();
+    expect(screen.getByText('Countdown 3 s')).toBeTruthy();
+    expect(screen.queryByText('Countdown 0 s')).toBeNull();
+  });
+
   test('Dismiss sends personalDismiss and shows the returned view', async () => {
     const after = fixture();
     after.bosses[0].overrides = [];

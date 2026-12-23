@@ -311,7 +311,10 @@ describe('mutations', () => {
     );
     const buckets = normalizeBuckets(doc.buckets);
     const view = describePersonal(buckets, null, null);
-    expect(view.bosses.map((x) => x.key)).toEqual(['3009-16']);
+    expect(view.bosses.map((x) => x.key)).toEqual(['3009-16', '3011-16']);
+    expect(view.bosses[1].custom).toMatchObject([
+      { kind: 'reminder', source: 'added', text: 'Healthstone', t: 90 },
+    ]);
     expect(view.pasteCount).toBe(2);
     const cleared = clearPastes(buckets, 1);
     expect(cleared?.['3009-16'].custom).toEqual([]);

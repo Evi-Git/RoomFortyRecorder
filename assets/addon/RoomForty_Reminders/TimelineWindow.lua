@@ -518,6 +518,20 @@ local function button(parent, x, width, text, onClick, tooltip)
   return b
 end
 
+-- Another boss or difficulty picked from the toolbar: changes in the editor are
+-- asked about first, with the shown boss still named while it asks.
+local function pick(encounterId, difficultyId)
+  local other = encounterId ~= state.encounterId or (difficultyId ~= nil and difficultyId ~= state.difficultyId)
+  if other and Reminders.TimelineEditor.Guard(function()
+    Window.SetBoss(encounterId, difficultyId)
+  end) then
+    ui.bossDrop:SetValue(state.encounterId, true)
+    ui.diffDrop:SetValue(state.difficultyId, true)
+    return
+  end
+  Window.SetBoss(encounterId, difficultyId)
+end
+
 local function onClose()
   ui.frame:StopMovingOrSizing()
   Edit.Close()
@@ -558,6 +572,12 @@ local function build()
     title = "Room Forty Timeline", movable = false, onClose = onClose,
   })
   ui = { frame = f }
+  -- The X asks too before changes in the editor go. Combat closes without asking.
+  f.closeBtn:SetScript("OnClick", function()
+    if not Reminders.TimelineEditor.Guard(Window.Close) then
+      Window.Close()
+    end
+  end)
   -- The header is the only drag handle: a right-drag on the lanes pans them.
   f:SetMovable(true)
   f:SetToplevel(true)
@@ -575,14 +595,14 @@ local function build()
   ui.bossDrop = RF.Widgets.CreateDropdown(toolbar, {
     width = 260, menuWidth = 300, placeholder = "No boss",
     onChange = function(encounterId)
-      Window.SetBoss(encounterId)
+      pick(encounterId)
     end,
   })
   ui.bossDrop:SetPoint("LEFT", toolbar, "LEFT", 8, 0)
   ui.diffDrop = RF.Widgets.CreateDropdown(toolbar, {
     width = 100, options = DIFFICULTIES,
     onChange = function(difficultyId)
-      Window.SetBoss(state.encounterId, difficultyId)
+      pick(state.encounterId, difficultyId)
     end,
   })
   ui.diffDrop:SetPoint("LEFT", toolbar, "LEFT", 276, 0)
@@ -713,12 +733,14 @@ function Window.Open(encounterId, difficultyId)
   ui.frame:Show()
   ui.frame:Raise() -- over `/rf` when opened from there
   Window.Rebuild()
+  Reminders.TimelineEditor.Restore() -- what a forced close put away on this boss
   return true
 end
 
 function Window.Close()
   if Window.IsOpen() then
     ui.frame:Hide()
+    Reminders.TimelineEditor.PutAway() -- no OnHide comes if the UI was already hidden
   end
 end
 
@@ -730,6 +752,7 @@ function Window.SetBoss(encounterId, difficultyId)
     state.difficultyId = tonumber(difficultyId) -- for the boss picked next
   end
   Window.Rebuild()
+  Reminders.TimelineEditor.Restore()
 end
 
 --- `/rf timeline [boss id] [difficulty id]`.

@@ -83,13 +83,7 @@ function Canvas.ChipWidth(text)
   local plain = string.gsub(text or "", "|c%x%x%x%x%x%x%x%x", "")
   plain = string.gsub(plain, "|r", "")
   plain = string.gsub(plain, "|T[^|]*|t", "  ")
-  local chars = 0
-  for i = 1, #plain do
-    local b = string.byte(plain, i)
-    if b < 0x80 or b >= 0xC0 then
-      chars = chars + 1
-    end
-  end
+  local chars = Reminders.NoteParser.CharCount(plain)
   return CHIP_ICON_W + math.min(math.floor(chars * CHIP_CHAR_W) + 8, CHIP_TEXT_MAX)
 end
 
@@ -630,7 +624,9 @@ function Canvas.Describe(model, row, hit)
     else
       say("Voice: reads the text")
     end
-    if (line.countdown or 0) >= 1 then
+    if line.countdown == 0 then
+      say("No countdown")
+    elseif (line.countdown or 0) >= 1 then
       say("Countdown from " .. line.countdown)
     end
   end

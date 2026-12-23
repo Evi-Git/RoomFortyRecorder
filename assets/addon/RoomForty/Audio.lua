@@ -154,7 +154,7 @@ function Audio.Speak(text, opts)
   if #ttsQueue >= 8 then
     table.remove(ttsQueue, 1)
   end
-  local entry = { text = clean, module = opts.module, priority = opts.priority == true, at = RF.Now() }
+  local entry = { text = clean, module = opts.module, priority = opts.priority == true, owner = opts.owner, at = RF.Now() }
   if entry.priority then
     -- Maintain FIFO order within the priority lane (ahead of normal callouts).
     local insertAt = 1
@@ -184,7 +184,8 @@ function Audio.OnTTSStarted(utteranceId)
   end
 end
 
-local function advanceTTSQueue()
+-- Nothing of ours is being said any more.
+local function forgetActive()
   ttsSpeaking = false
   ttsActiveUtterance = nil
   ttsActiveUtteranceId = nil
@@ -195,6 +196,10 @@ local function advanceTTSQueue()
       table.remove(pendingStarts, i)
     end
   end
+end
+
+local function advanceTTSQueue()
+  forgetActive()
   if #ttsQueue > 0 then
     pumpTTS()
   end
@@ -243,6 +248,41 @@ function Audio.ClearTTSQueue()
   end
 end
 
+--- True while something spoken with `opts.owner` is being said or waits its turn.
+function Audio.HasSpeech(owner)
+  if ttsSpeaking and ttsActiveUtterance and ttsActiveUtterance.owner == owner then
+    return true
+  end
+  for i = 1, #ttsQueue do
+    if ttsQueue[i].owner == owner then
+      return true
+    end
+  end
+  return false
+end
+
+--- Stop only what was spoken with `opts.owner`. Everyone else's callouts stay, and
+--- one that waited behind it is said now.
+function Audio.StopSpeech(owner)
+  if owner == nil then
+    return
+  end
+  for i = #ttsQueue, 1, -1 do
+    if ttsQueue[i].owner == owner then
+      table.remove(ttsQueue, i)
+    end
+  end
+  if ttsSpeaking and ttsActiveUtterance and ttsActiveUtterance.owner == owner then
+    -- Forget it first: its FINISHED or FAILED may come from inside the stop call, and
+    -- must not advance the queue a second time.
+    forgetActive()
+    if type(C_VoiceChat) == "table" and type(C_VoiceChat.StopSpeakingText) == "function" then
+      pcall(C_VoiceChat.StopSpeakingText)
+    end
+    pumpTTS()
+  end
+end
+
 function Audio.GetTTSState()
   return {
     speaking = ttsSpeaking,
@@ -257,6 +297,7 @@ end
 
 --- Play a sound file (path or FileDataID) or, when `isSoundKit` is true, a SOUNDKIT ID.
 --- Without `isSoundKit`, a number is taken as a SOUNDKIT ID (the fallback IDs).
+--- Returns whether it plays and then its sound handle, for `StopSound`.
 function Audio.PlayFile(pathOrId, moduleName, isSoundKit)
   if not Audio.IsAudioAllowed(moduleName) then
     return false
@@ -267,15 +308,17 @@ function Audio.PlayFile(pathOrId, moduleName, isSoundKit)
   end
   if isSoundKit and type(pathOrId) == "number" then
     if type(PlaySound) == "function" then
-      local ok, willPlay = pcall(PlaySound, pathOrId, ch)
-      return ok == true and willPlay ~= false
+      local ok, willPlay, handle = pcall(PlaySound, pathOrId, ch)
+      local played = ok == true and willPlay ~= false
+      return played, played and handle or nil
     end
     return false
   end
   if (type(pathOrId) == "string" and pathOrId ~= "") or type(pathOrId) == "number" then
     if type(PlaySoundFile) == "function" then
-      local ok, willPlay = pcall(PlaySoundFile, pathOrId, ch)
-      return ok == true and willPlay ~= false
+      local ok, willPlay, handle = pcall(PlaySoundFile, pathOrId, ch)
+      local played = ok == true and willPlay ~= false
+      return played, played and handle or nil
     end
   end
   return false
@@ -283,7 +326,7 @@ end
 
 --- Resolve and play a reminder cue using `OGG > TTS > Sound` (or `TTS > OGG`
 --- when `audio.ttsOverSound` is enabled). Returns the chosen mode:
---- `"ogg"`, `"tts"`, `"sound"`, or `nil`.
+--- `"ogg"`, `"tts"`, `"sound"`, or `nil`, and the sound handle when a sound plays.
 function Audio.PlayCue(opts)
   opts = opts or {}
   if not Audio.IsAudioAllowed(opts.module) then
@@ -297,11 +340,19 @@ function Audio.PlayCue(opts)
     oggPath, oggIsKit = RF.Theme.FetchSound(opts.soundName)
   end
 
-  local function tryOgg()
-    if oggPath and Audio.PlayFile(oggPath, opts.module, oggIsKit) then
-      return "ogg"
+  local handle -- of the sound, when that is what plays
+
+  local function tryFile(path, isKit, mode)
+    local played, id = Audio.PlayFile(path, opts.module, isKit)
+    if played then
+      handle = id
+      return mode
     end
     return nil
+  end
+
+  local function tryOgg()
+    return oggPath and tryFile(oggPath, oggIsKit, "ogg") or nil
   end
 
   local function tryTTS()
@@ -309,7 +360,7 @@ function Audio.PlayCue(opts)
       return nil
     end
     if type(opts.ttsText) == "string" and RF.Trim(opts.ttsText) ~= "" then
-      if Audio.Speak(opts.ttsText, { module = opts.module, priority = opts.priority }) then
+      if Audio.Speak(opts.ttsText, { module = opts.module, priority = opts.priority, owner = opts.owner }) then
         return "tts"
       end
     end
@@ -318,16 +369,16 @@ function Audio.PlayCue(opts)
 
   local function tryFallbackSound()
     local fallbackId = opts.fallbackSoundId or (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
-    if Audio.PlayFile(fallbackId, opts.module) then
-      return "sound"
-    end
-    return nil
+    return tryFile(fallbackId, nil, "sound")
   end
 
+  local mode
   if ttsFirst then
-    return tryTTS() or tryOgg() or tryFallbackSound()
+    mode = tryTTS() or tryOgg() or tryFallbackSound()
+  else
+    mode = tryOgg() or tryTTS() or tryFallbackSound()
   end
-  return tryOgg() or tryTTS() or tryFallbackSound()
+  return mode, handle
 end
 
 --- Sound pack file for a number, or nil when it should be spoken.
