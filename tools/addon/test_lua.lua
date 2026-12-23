@@ -5251,7 +5251,7 @@ local function qolDisplayTests(env)
       w.advance(10)
       assertEqual(#w.calls, 2, "no third attempt")
       assertEqual(#w.lines, 1)
-      assertEqual(w.lines[1], "Repaired for 5g 0s 0c.")
+      assertEqual(w.lines[1], "Repaired for 5g 0s 0c, paid with your own money (the guild bank repair didn't go through).")
       w.close()
     end
   end)

@@ -118,9 +118,12 @@ local function paidLine()
   local spent = math.max(0, pending.moneyAtSend - money())
   if pending.guildFailed then
     -- The guild repair may only have been late, and other addons sell junk at
-    -- the same time: only untouched money says who paid.
+    -- the same time: only money that is untouched, or down by exactly the cost,
+    -- says who paid.
     if money() == pending.moneyAtSend then
       return done .. ", paid by the guild bank."
+    elseif pending.moneyAtSend - money() == pending.cost then
+      return done .. ", paid with your own money (the guild bank repair didn't go through)."
     end
     return done .. "."
   elseif pending.useGuild then
