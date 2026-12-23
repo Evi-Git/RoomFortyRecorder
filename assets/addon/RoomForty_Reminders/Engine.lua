@@ -860,7 +860,8 @@ local function simulationBlocked()
   if type(InCombatLockdown) == "function" and InCombatLockdown() then
     return "Not in combat."
   end
-  if runtime.pullCountdownEndAt > 0 or (bus and bus.pullEndAt > RF.Now()) then
+  -- A test's own countdown is not a pull timer: starting again replaces it.
+  if (runtime.pullCountdownEndAt > 0 and not runtime.testMode) or (bus and bus.pullEndAt > RF.Now()) then
     return "A pull timer is running."
   end
   if RF.ReadyCheck and RF.ReadyCheck.IsReadyCheckActive and RF.ReadyCheck.IsReadyCheckActive() then
@@ -927,6 +928,10 @@ function Engine.StartSimulation(encounterId, difficultyId, from, now)
   local why = simulationBlocked()
   if why then
     return false, why
+  end
+  -- No boss would read as the untagged paste ("0-16") and play that.
+  if (tonumber(encounterId) or 0) <= 0 then
+    return false, "No boss to play yet."
   end
   local plan, _, timeline = Reminders.PlanMerge.SelectActivePlan(encounterId, difficultyId)
   local bossKey = Reminders.PlanMerge.BossKey(encounterId, difficultyId)
@@ -1098,11 +1103,7 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("READY_CHECK_STARTED", Engine, function()
-    -- A ready check ends a test or simulation. The officer's auto-push may have run
-    -- first and found only the stand-in plan: ask again now the loaded boss is back.
-    if Engine.CancelTest() and Reminders.LivePush then
-      Reminders.LivePush.OnReadyCheck()
-    end
+    Engine.CancelTest() -- `LivePush` does too: either may be called first
     Engine.ShowAssignments()
   end)
 

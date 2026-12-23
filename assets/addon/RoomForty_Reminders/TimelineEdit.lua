@@ -972,6 +972,13 @@ local function darkText(parent, anchor)
   return fs
 end
 
+local function tagLayer(above)
+  local f = CreateFrame("Frame", nil, ui.tagHost)
+  f:SetAllPoints(ui.tagHost)
+  f:SetFrameLevel(ui.tagHost:GetFrameLevel() + above)
+  return f
+end
+
 local function buildStrip(footer, width)
   local strip = CreateFrame("Frame", "RoomFortyTimelineSelection", footer)
   strip:SetSize(width, footer:GetHeight())
@@ -1072,10 +1079,13 @@ function Edit.Build(windowHost)
   w.ghost = Canvas.NewGhost(ghostHost)
   w.guide = mark(ui.cursorHost, 1, ui.mouse:GetHeight(), 0.22, 0.74, 0.97, 1)
   w.headLine = mark(ui.cursorHost, 2, ui.mouse:GetHeight(), 0.98, 0.75, 0.14, 1)
-  w.headTag = mark(ui.tagHost, HEAD_W, 18, 0.98, 0.75, 0.14, 1)
-  w.headText = darkText(ui.tagHost, w.headTag)
-  w.badge = mark(ui.tagHost, 60, 18, 0.22, 0.74, 0.97, 1)
-  w.badgeText = darkText(ui.tagHost, w.badge)
+  -- One frame per tag, so a tag's text can't show through the box over it: the
+  -- cursor's time at the bottom, then the marker's, then the drag's.
+  w.headHost, w.badgeHost = tagLayer(1), tagLayer(2)
+  w.headTag = mark(w.headHost, HEAD_W, 18, 0.98, 0.75, 0.14, 1)
+  w.headText = darkText(w.headHost, w.headTag)
+  w.badge = mark(w.badgeHost, 60, 18, 0.22, 0.74, 0.97, 1)
+  w.badgeText = darkText(w.badgeHost, w.badge)
 
   local ruler = host.ruler
   w.ruler = ruler

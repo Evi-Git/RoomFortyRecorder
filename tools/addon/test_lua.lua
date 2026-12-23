@@ -4554,8 +4554,68 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(E.GetRuntime().encounterId, 3421)
     end)
 
+    -- `FireCallback` has no fixed order, so try both.
+    local function readyCheck(order)
+      if order == "as fired" then
+        MRF.FireCallback("READY_CHECK_STARTED")
+        return
+      end
+      if order == "push first" then
+        MRem.LivePush.OnReadyCheckStarted()
+      end
+      MRF.UnregisterCallback("READY_CHECK_STARTED", MRem.LivePush)
+      MRF.FireCallback("READY_CHECK_STARTED")
+      MRF.RegisterCallback("READY_CHECK_STARTED", MRem.LivePush, function() MRem.LivePush.OnReadyCheckStarted() end)
+      if order == "engine first" then
+        MRem.LivePush.OnReadyCheckStarted()
+      end
+    end
+
+    test("#317 A4: a plan too large to push is reported once per ready check, whoever is called first", function()
+      for i, order in ipairs({ "push first", "engine first" }) do
+        setUp()
+        _G.UnitIsGroupLeader = function() return true end
+        _G.IsInInstance = function() return true, "raid" end
+        local realSend, realError, errors = MRF.Comms.Send, MRF.PrintError, {}
+        MRF.Comms.Send = function() return 0, 0, 99999, "payload_too_large" end
+        MRF.PrintError = function(text) errors[#errors + 1] = text end
+        _G.RoomForty_Data.plans[2].planRev = 40 + i
+        E.LoadBoss(3421, 16, nil, true)
+        simulate(8, 9)
+        readyCheck(order)
+        MRF.Comms.Send, MRF.PrintError = realSend, realError
+        _G.UnitIsGroupLeader, _G.IsInInstance = nil, nil
+        assertFalse(E.IsSimulating())
+        assertEqual(#errors, 1, order .. ": " .. table.concat(errors, " | "))
+        assertTrue(string.find(errors[1], "3421-16", 1, true) ~= nil, errors[1])
+      end
+    end)
+
+    test("#317 A1: with no boss Simulate plays nothing, an untagged paste included", function()
+      setUp()
+      MRem.LivePush.ApplyPastedNote("time:10;text:Untagged;", false)
+      for _, id in ipairs({ "none", 0 }) do
+        local ok, why = E.StartSimulation(id ~= "none" and id or nil, 16, 0)
+        assertFalse(ok)
+        assertEqual(why, "No boss to play yet.")
+        assertFalse(E.IsSimulating())
+      end
+    end)
+
+    test("#317 A2: starting again during a simulated countdown replaces it", function()
+      setUp()
+      simulate(-8, -5)
+      assertTrue(E.GetRuntime().pullCountdownEndAt > 0)
+      local ok, why = E.StartSimulation(3420, 16, -3)
+      assertTrue(ok, tostring(why))
+      assertTrue(E.IsSimulating())
+      assertTrue(math.abs(E.GetRuntime().pullCountdownEndAt - (clock + 3)) < 0.001)
+      E.CancelTest()
+      assertLoadedAgain("after both")
+    end)
+
     test("6.1b simulate: nothing is pushed while it runs, and a ready check pushes the loaded boss", function()
-      for _, order in ipairs({ "as fired", "push first" }) do
+      for i, order in ipairs({ "as fired", "push first", "engine first" }) do
         setUp()
         _G.UnitIsGroupLeader = function() return true end
         _G.IsInInstance = function() return true, "raid" end
@@ -4564,21 +4624,13 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
           if kind == "PLAN_PUSH" then sent[#sent + 1] = payload.encounterId end
           return 1, 1, 10
         end
-        _G.RoomForty_Data.plans[2].planRev = order == "as fired" and 20 or 21
+        _G.RoomForty_Data.plans[2].planRev = 19 + i
         E.LoadBoss(3421, 16, nil, true)
         simulate(8, 9)
         assertFalse(MRem.LivePush.PushActive(true))
         assertFalse(MRem.LivePush.OnReadyCheck())
         assertEqual(#sent, 0, order)
-        if order == "as fired" then
-          MRF.FireCallback("READY_CHECK_STARTED")
-        else
-          -- The auto-push asks before the engine has stopped the simulation.
-          MRem.LivePush.OnReadyCheck()
-          MRF.UnregisterCallback("READY_CHECK_STARTED", MRem.LivePush)
-          MRF.FireCallback("READY_CHECK_STARTED")
-          MRF.RegisterCallback("READY_CHECK_STARTED", MRem.LivePush, function() MRem.LivePush.OnReadyCheck() end)
-        end
+        readyCheck(order)
         assertFalse(E.IsSimulating())
         assertEqual(table.concat(sent, ","), "3421", order)
         MRF.Comms.Send = realSend
@@ -4768,12 +4820,10 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       E.LoadBoss(3421, 16, nil, true)
       E.RunLiveTest(clock)
       cleared = 0
-      MRF.UnregisterCallback("READY_CHECK_STARTED", MRem.LivePush)
-      MRF.FireCallback("READY_CHECK_STARTED")
-      MRF.RegisterCallback("READY_CHECK_STARTED", MRem.LivePush, function() MRem.LivePush.OnReadyCheck() end)
+      readyCheck("push first")
       assertFalse(E.IsTestRunning())
       assertEqual(cleared, 1)
-      assertEqual(table.concat(sent, ","), "3421", "the auto-push is asked again")
+      assertEqual(table.concat(sent, ","), "3421", "pushed once, the loaded boss")
       MRF.Comms.Send = realSend
       _G.UnitIsGroupLeader, _G.IsInInstance = nil, nil
 
@@ -5045,6 +5095,17 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(Edit.GetSelected(), nil)
       assertEqual(writes, 0)
       assertEqual(MRem.TimelineEditor.Frames().frame, nil, "nothing of the editor is built before it opens")
+    end)
+
+    editTest("#317 A3: the ruler's three tags stack as whole tags, text with its own box", function()
+      local _, ui = open()
+      local w = Edit.Frames()
+      assertTrue(w.headHost:GetFrameLevel() > ui.tagHost:GetFrameLevel())
+      assertTrue(w.badgeHost:GetFrameLevel() > w.headHost:GetFrameLevel())
+      assertEqual(w.headTag:GetParent(), w.headHost)
+      assertEqual(w.headText:GetParent(), w.headHost)
+      assertEqual(w.badge:GetParent(), w.badgeHost)
+      assertEqual(w.badgeText:GetParent(), w.badgeHost)
     end)
 
     editTest("6.1b edit: a drag writes nothing until the drop, then writes once and reloads once", function()
