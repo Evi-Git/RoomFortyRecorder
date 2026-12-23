@@ -713,7 +713,7 @@ local C = {
   pullLine = rgb(148, 163, 184, 0.7), iconBg = rgb(11, 16, 23), chipText = rgb(248, 250, 252),
   tail = rgb(56, 189, 248, 0.11), tailEdge = rgb(56, 189, 248, 0.38),
   tailBad = rgb(248, 113, 113, 0.22), tailBadEdge = rgb(248, 113, 113, 0.75),
-  edited = rgb(52, 211, 153), shared = rgb(251, 191, 36),
+  edited = rgb(52, 211, 153), shared = rgb(251, 191, 36), selected = rgb(241, 245, 249),
 }
 
 function Canvas.ChipStyle(line, info)
@@ -846,7 +846,21 @@ local function drawChip(lanes, item, x, y)
   end
 end
 
-local function drawRow(names, lanes, row, y, height, left, width, pps)
+-- Around the selected chip.
+local function outlineChip(lanes, x, y, w)
+  local top = y + 2
+  lanes.rect("select", "ARTWORK", 5, x - 1, top, w + 2, 1, C.selected)
+  lanes.rect("select", "ARTWORK", 5, x - 1, top + CHIP_H + 1, w + 2, 1, C.selected)
+  lanes.rect("select", "ARTWORK", 5, x - 1, top, 1, CHIP_H + 2, C.selected)
+  lanes.rect("select", "ARTWORK", 5, x + w, top, 1, CHIP_H + 2, C.selected)
+end
+
+--- Whether `line` is the one `ref` (`{ id, bucketKey }`) names.
+function Canvas.IsLine(ref, line)
+  return ref ~= nil and line.id == ref.id and line.bucketKey == ref.bucketKey
+end
+
+local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
   local secondary = RF.Theme.GetColor("textSecondary")
   if row.kind == "section" then
     names.rect("section", "BACKGROUND", -5, 0, y, NAMES_W, SECTION_H - 1, C.section)
@@ -881,7 +895,14 @@ local function drawRow(names, lanes, row, y, height, left, width, pps)
     if top + ROW_H > 0 and top < height then
       local items = Canvas.VisibleItems(row.subs[k], row.extents[k], left, left + width)
       for i = 1, #items do
-        drawChip(lanes, items[i], items[i].x - left, top)
+        local item = items[i]
+        -- The one being dragged is drawn on its own, under the pointer.
+        if not Canvas.IsLine(scene.dragging, item.line) then
+          drawChip(lanes, item, item.x - left, top)
+          if Canvas.IsLine(scene.selected, item.line) then
+            outlineChip(lanes, item.x - left, top, item.w)
+          end
+        end
       end
     end
   end
@@ -939,8 +960,27 @@ local function drawBackground(lanes, ruler, scene, left, width)
   end
 end
 
+--- One chip on its own, drawn on `frame`: the one being dragged.
+function Canvas.NewGhost(frame)
+  local surface = newSurface(frame)
+  local ghost = {}
+  local function finish()
+    for _, pool in pairs(surface.pools) do
+      pool.Finish()
+    end
+  end
+  function ghost.Draw(item, x, y)
+    drawChip(surface, item, x, y)
+    outlineChip(surface, x, y, item.w)
+    finish()
+  end
+  ghost.Hide = finish
+  return ghost
+end
+
 --- A renderer over three frames. `Draw(scene)` (`layout`, `model`, `view`,
---- `scrollY`, `height`) returns how many regions are in use.
+--- `scrollY`, `height`, and optionally `selected` and `dragging` line refs)
+--- returns how many regions are in use.
 function Canvas.NewRenderer(namesFrame, lanesFrame, rulerFrame)
   local names, lanes, ruler = newSurface(namesFrame), newSurface(lanesFrame), newSurface(rulerFrame)
   local surfaces = { names, lanes, ruler }
@@ -953,7 +993,7 @@ function Canvas.NewRenderer(namesFrame, lanesFrame, rulerFrame)
     local first, last = Canvas.VisibleRows(layout, scene.scrollY, scene.height)
     for i = first, last do
       local row = layout.rows[i]
-      drawRow(names, lanes, row, row.y - scene.scrollY, scene.height, left, width, view.pps)
+      drawRow(names, lanes, row, row.y - scene.scrollY, scene.height, left, width, view.pps, scene)
     end
     local marks = 0
     for i = 1, #surfaces do

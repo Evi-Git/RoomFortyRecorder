@@ -195,7 +195,7 @@ function Personal.Run(rest)
   if sub == "" then
     local lines = Personal.Summary()
     if #lines == 0 then
-      RF.Print("Nothing personal yet. Try /rf personal test")
+      RF.Print("Nothing personal yet. Open /rf timeline to see and change your lines.")
     end
     for i = 1, #lines do
       RF.Print(lines[i])

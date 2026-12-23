@@ -1,4 +1,5 @@
--- [RoomForty_Reminders] `/rf timeline` (Wave 6.1b part b1): the window. View only.
+-- [RoomForty_Reminders] `/rf timeline` (Wave 6.1b): the window. What changes
+-- anything is in TimelineEdit.lua.
 --
 -- It picks a plan the way the engine does but never loads a boss into the engine:
 -- browsing must not change what the next ready check sends to the raid. Nothing is
@@ -10,6 +11,7 @@ local Window = {}
 Reminders.TimelineWindow = Window
 
 local Canvas = Reminders.TimelineCanvas
+local Edit = Reminders.TimelineEdit
 
 local WIDTH, HEIGHT = 1160, 660
 local HEADER_H, TOOLBAR_H, FOOTER_H = 38, 36, 36
@@ -185,6 +187,9 @@ local function choose(encounterId, difficultyId)
     difficultyId = encounterId == state.encounterId and state.difficultyId or pickDifficulty(encounterId)
   end
   if encounterId ~= state.encounterId or difficultyId ~= state.difficultyId then
+    if ui then
+      Edit.BossChanging()
+    end
     state.encounterId, state.difficultyId = encounterId, difficultyId
     state.view, state.scrollY = nil, 0
   end
@@ -211,14 +216,15 @@ local function draw()
     relayout()
   end
   state.scrollY = math.max(0, math.min(state.scrollY, ui.layout.height - VIEW_H))
-  ui.marks = ui.renderer.Draw({
-    layout = ui.layout, model = ui.model, view = view, scrollY = state.scrollY, height = VIEW_H,
-  })
+  local scene = { layout = ui.layout, model = ui.model, view = view, scrollY = state.scrollY, height = VIEW_H }
+  Edit.Decorate(scene)
+  ui.marks = ui.renderer.Draw(scene)
   ui.range:SetText(Canvas.FormatTime(view.from) .. " to " .. Canvas.FormatTime(view.from + view.width / view.pps))
   -- With nothing to show the message takes the middle, else the toolbar.
   local empty = #ui.layout.rows == 0
   ui.empty:SetText(empty and ui.message or "")
   ui.status:SetText(not empty and ui.message or "")
+  Edit.Drawn()
 end
 
 local function flush()
@@ -268,29 +274,37 @@ local function refreshToolbar(bosses, source)
   ui.frame.subtitleText:SetText(SOURCES[source] or "")
 end
 
---- Read the plan again and draw, keeping boss, zoom and scroll. Does nothing closed.
-function Window.Rebuild()
-  if not Window.IsOpen() then
-    return
-  end
+--- The shown boss as its plan and your edits have it now: the model, then the
+--- plan, its source, the timeline and who you are.
+function Window.BuildModel()
   local PlanMerge = Reminders.PlanMerge
   local encounterId, difficultyId = state.encounterId, state.difficultyId
   local plan, source, timeline
   if encounterId then
     plan, source, timeline = PlanMerge.SelectActivePlan(encounterId, difficultyId)
   end
-  ui.identity = RF.GetPlayerIdentity()
-  local model = Reminders.TimelineModel.Build(plan, timeline, ui.identity, {
+  local identity = RF.GetPlayerIdentity()
+  local model = Reminders.TimelineModel.Build(plan, timeline, identity, {
     bossKey = encounterId and PlanMerge.BossKey(encounterId, difficultyId) or "none",
     db = not encounterId and {} or nil, -- no boss: nothing of yours to show or change
   })
-  ui.model, ui.stale = model, true
+  return model, plan, source, timeline, identity
+end
+
+--- Read the plan again and draw, keeping boss, zoom and scroll. Does nothing closed.
+function Window.Rebuild()
+  if not Window.IsOpen() then
+    return
+  end
+  local model, plan, source, timeline, identity = Window.BuildModel()
+  ui.identity, ui.model, ui.stale = identity, model, true
   state.view = keepView(state.view, model)
   ui.stateCode, ui.message = Canvas.State({
-    data = RF.GetData(), boss = encounterId ~= nil, plan = plan, source = source,
+    data = RF.GetData(), boss = state.encounterId ~= nil, plan = plan, source = source,
     timeline = timeline, lines = #model.mine + #model.own,
   })
   refreshToolbar(Window.Bosses(), source)
+  Edit.ModelChanged()
   draw()
 end
 
@@ -302,7 +316,9 @@ local function refresh()
   ui.rebuildQueued = true
   C_Timer.After(0, function()
     ui.rebuildQueued = false
-    Window.Rebuild()
+    if Window.IsOpen() and not Edit.DataChanged() then
+      Window.Rebuild()
+    end
   end)
 end
 
@@ -346,7 +362,7 @@ end
 local function hover(x, y)
   local view = state.view
   local laneX = x and x - Canvas.NAMES_W
-  local inside = ui.hovering and laneX and laneX >= 0 and laneX <= view.width and y >= 0 and y <= VIEW_H
+  local inside = ui.hovering and not Edit.IsDragging() and laneX and laneX >= 0 and laneX <= view.width and y >= 0 and y <= VIEW_H
   if inside then
     ui.cursor:ClearAllPoints()
     ui.cursor:SetPoint("TOPLEFT", ui.cursorHost, "TOPLEFT", laneX, 0)
@@ -384,7 +400,7 @@ local function stopTracking()
 end
 
 -- Runs only while the pointer is over the canvas or dragging it.
-local function onUpdate()
+local function onUpdate(_, elapsed)
   local x, y = pointer()
   if ui.panX then
     if type(IsMouseButtonDown) == "function" and not IsMouseButtonDown("RightButton") then
@@ -394,10 +410,11 @@ local function onUpdate()
       ui.panX, ui.dirty = x, true
     end
   end
+  Edit.Update(x, y, elapsed)
   if ui.dirty then
     draw()
   end
-  if not ui.hovering and not ui.panX then
+  if not ui.hovering and not ui.panX and not Edit.IsHolding() then
     stopTracking()
   elseif x then
     hover(x, y)
@@ -429,7 +446,9 @@ local function onMouseDown(_, button)
   if not x then
     return
   end
-  if button == "RightButton" then
+  if Edit.MouseDown(button, x, y) then
+    startTracking()
+  elseif button == "RightButton" then
     ui.panX = x
     startTracking()
   elseif button == "LeftButton" then
@@ -443,6 +462,7 @@ local function onMouseDown(_, button)
 end
 
 local function onMouseUp(_, button)
+  Edit.MouseUp(button, pointer())
   if button == "RightButton" then
     ui.panX = nil
   end
@@ -500,6 +520,7 @@ end
 
 local function onClose()
   ui.frame:StopMovingOrSizing()
+  Edit.Close()
   ui.hovering, ui.panX = false, nil
   stopTracking()
   RF.Widgets.CloseAllDropdowns()
@@ -581,7 +602,7 @@ local function build()
     ui.stale = true
     redraw()
   end, "Also show reminders you have hidden")
-  ui.status = label(toolbar, 11, "statusAmber", "RIGHT", -10, BODY_W - 620)
+  ui.status = label(f.header, 11, "statusAmber", "RIGHT", -46, 600)
 
   local corner = box(f.body, 0, TOOLBAR_H, Canvas.NAMES_W, Canvas.RULER_H)
   panel(corner, "bgControl")
@@ -611,8 +632,9 @@ local function build()
 
   local footer = box(f.body, 0, BODY_H - FOOTER_H, BODY_W, FOOTER_H)
   panel(footer, "bgSidebar")
-  label(footer, 11, "textSecondary", "LEFT", 10, 700)
-    :SetText("Mouse wheel: zoom  ·  Over the names or with Shift: scroll  ·  Right-drag: move  ·  View only")
+  ui.help = label(footer, 11, "textSecondary", "LEFT", 10, BODY_W - 230)
+  ui.helpText = "Drag: retime (Shift: fine)  ·  Click: options  ·  Wheel: zoom  ·  Right-drag: move  ·  Time ruler: start point"
+  ui.help:SetText(ui.helpText)
   ui.range = label(footer, 11, "textSecondary", "RIGHT", -10, 200)
 
   local mouse = box(f.body, 0, top, BODY_W, VIEW_H)
@@ -628,11 +650,19 @@ local function build()
   end)
   mouse:SetScript("OnLeave", function()
     ui.hovering = false
-    if not ui.panX then
+    if not ui.panX and not Edit.IsHolding() then
       stopTracking()
     end
   end)
   ui.mouse = mouse
+
+  local ruler = box(f.body, Canvas.NAMES_W, TOOLBAR_H, Canvas.LANES_W, Canvas.RULER_H)
+  ruler:SetFrameLevel(mouse:GetFrameLevel())
+  Edit.Build({
+    ui = ui, state = state, toolbar = toolbar, footer = footer, ruler = ruler,
+    above = HEADER_H + TOOLBAR_H + Canvas.RULER_H + 4, below = FOOTER_H + 4,
+    pointer = pointer, redraw = redraw, rebuild = Window.Rebuild, buildModel = Window.BuildModel,
+  })
 
   f:RegisterEvent("PLAYER_REGEN_DISABLED")
   f:RegisterEvent("ENCOUNTER_START")

@@ -1,0 +1,977 @@
+-- [RoomForty_Reminders] Editing and Simulate in the `/rf timeline` window (6.1b
+-- part b2): selecting a line and its actions, dragging, undo and redo and their
+-- keys, edits to removed lines, and the playhead.
+--
+-- Edits go through TimelineModel to the raider's personal layer, one write per
+-- finished action, then the window is rebuilt and the engine reloaded once.
+-- Nothing is built before the window first is.
+
+local RF = _G.RoomForty
+local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
+local Edit = {}
+Reminders.TimelineEdit = Edit
+
+local Canvas = Reminders.TimelineCanvas
+
+local DRAG_PIXELS = 4
+local EDGE_PIXELS = 32 -- dragging this close to a side of the lanes pans
+local PAN_PIXELS = 500 -- a second, at the very edge
+local LEAD_IN = 5 -- the playhead starts this long before your first line
+local FOLLOW_AT, FOLLOW_TO = 0.8, 0.15 -- the view turns the page under the playhead
+local ORPHAN_ROWS, ORPHAN_ROW_H = 8, 30
+local HEAD_W = 46
+
+local REFUSED = {
+  empty = "Nothing to %s.",
+  gone = "That line was removed or cleared since: nothing changed.",
+  changed = "That line changed since: nothing changed.",
+}
+local LOCKED = "Stop the simulation to edit."
+
+-- The window's: `ui`, `state`, `pointer`, `redraw`, `track`, `rebuild`, `buildModel`.
+local host
+local ui, state
+local w = {} -- our own frames
+local history
+local selected -- `{ id, bucketKey }`
+local press -- a button down on a chip, not yet a drag
+local drag
+local scrubbing = false
+local simulating = false
+local playheads = {} -- boss key -> seconds, for this session
+local notice
+local snapOpts = {}
+
+local function TM()
+  return Reminders.TimelineModel
+end
+
+local function find(model, ref)
+  if not model or not ref then
+    return nil
+  end
+  local lists = { model.mine, model.own, model.others }
+  for i = 1, 3 do
+    for j = 1, #lists[i] do
+      if Canvas.IsLine(ref, lists[i][j]) then
+        return lists[i][j]
+      end
+    end
+  end
+  return nil
+end
+
+local function refTo(line)
+  return { id = line.id, bucketKey = line.bucketKey }
+end
+
+local function inCombat()
+  return type(InCombatLockdown) == "function" and InCombatLockdown() == true
+end
+
+local function buttonDown()
+  return type(IsMouseButtonDown) ~= "function" or IsMouseButtonDown("LeftButton") == true
+end
+
+local function shiftDown()
+  return type(IsShiftKeyDown) == "function" and IsShiftKeyDown() == true
+end
+
+-- ---- What the footer and the toolbar show ------------------------------------
+
+-- Why a line offers no edits, or what an edit of it would reach.
+local function explain(line)
+  if line.readOnly then
+    local plan = ui.model.plan
+    if line.kind ~= "personal" and plan and plan.reminders then
+      return "From a pushed note: view only, its lines move with the next push."
+    elseif line.kind == "personal" then
+      return "A teammate's pasted line: view only."
+    end
+    local owner = Canvas.Who(ui.model, line)
+    return "For " .. (owner == "Everyone" and "everyone" or owner) .. ": view only."
+  end
+  if line.sharedPaste then
+    return "Pasted, applies to every boss without a plan: a change here changes it on all."
+  end
+  if line.phaseMissing then
+    return "No saved time for phase " .. line.ph
+      .. ", so this position is a guess. Dragging still shifts it by the same amount."
+  end
+  if line.hidden then
+    return state.showHidden and "Hidden: it won't show or play." or "Hidden: turn on Show hidden to see it."
+  end
+  return "Drag it to change when it plays."
+end
+
+local function canReset(line)
+  return line.kind ~= "personal" and Reminders.PlanMerge.GetOverride(line.bucketKey, line.id, ui.model.db) ~= nil
+end
+
+local function orphanText(orphan)
+  local f, parts = orphan.fields, {}
+  local function say(text)
+    parts[#parts + 1] = text
+  end
+  if f.offset then
+    say(string.format("moved %s s %s", tostring(math.abs(f.offset)), f.offset < 0 and "earlier" or "later"))
+  end
+  if f.hidden then
+    say("hidden")
+  end
+  if f.muted then
+    say("muted")
+  end
+  if f.text then
+    say('renamed "' .. f.text .. '"')
+  end
+  if f.ttsText then
+    say('voice "' .. f.ttsText .. '"')
+  end
+  if f.soundName then
+    say("sound " .. f.soundName)
+  end
+  if f.countdown then
+    say("countdown " .. f.countdown)
+  end
+  local kind = string.match(orphan.id, "^note:") and "A note" or "A cooldown"
+  return kind .. ": " .. table.concat(parts, ", ")
+end
+
+local function closeOrphans()
+  if w.orphans and w.orphans:IsShown() then
+    w.orphans:Hide()
+    RF.Widgets.PopDialog(w.orphans)
+  end
+end
+
+local function fillOrphans()
+  if not (w.orphans and w.orphans:IsShown()) then
+    return
+  end
+  local list = ui.model.orphans
+  if #list == 0 then
+    closeOrphans()
+    return
+  end
+  local shown = math.min(#list, ORPHAN_ROWS)
+  for i = 1, ORPHAN_ROWS do
+    local row = w.orphanRows[i]
+    local orphan = i <= shown and list[i] or nil
+    row.id = orphan and orphan.id
+    row.text:SetText(orphan and orphanText(orphan) or "")
+    row.button[orphan and "Show" or "Hide"](row.button)
+    row.button:SetEnabledState(not simulating)
+  end
+  w.orphanMore:SetText(#list > shown and ("and " .. (#list - shown) .. " more") or "")
+  w.orphans:SetHeight(34 + shown * ORPHAN_ROW_H + (#list > shown and 20 or 4))
+end
+
+local function refreshStrip()
+  local line = find(ui.model, selected)
+  if not line then
+    selected = nil
+    if w.strip:IsShown() then
+      w.strip:Hide()
+      RF.Widgets.PopDialog(w.strip)
+    end
+    ui.help:Show()
+    ui.help:SetText(notice or ui.helpText)
+    return
+  end
+  ui.help:Hide()
+  if not w.strip:IsShown() then
+    w.strip:Show()
+    RF.Widgets.PushDialog(w.strip)
+  end
+  w.title:SetText(Canvas.FormatTime(line.absT, true) .. "  ·  " .. Canvas.LineText(line)) -- a long name is cut, not the time
+  local editable = not line.readOnly
+  w.hideBtn[editable and "Show" or "Hide"](w.hideBtn)
+  w.muteBtn[editable and "Show" or "Hide"](w.muteBtn)
+  w.resetBtn[editable and canReset(line) and "Show" or "Hide"](w.resetBtn)
+  w.hideBtn:SetLabel(line.hidden and "Show" or "Hide")
+  w.muteBtn:SetLabel(line.muted and "Unmute" or "Mute")
+  w.info:SetText(notice or explain(line))
+end
+
+local function refreshToolbar()
+  local key = ui.model.bossKey
+  w.undoBtn:SetEnabledState(not simulating and history:CanUndo(key) ~= nil)
+  w.redoBtn:SetEnabledState(not simulating and history:CanRedo(key) ~= nil)
+  local orphans = #ui.model.orphans
+  w.orphanBtn[orphans > 0 and "Show" or "Hide"](w.orphanBtn)
+  w.orphanBtn:SetLabel("Your edits to removed lines (" .. orphans .. ")")
+  w.simBtn:SetLabel(simulating and "Stop" or "Simulate")
+  w.simBtn:SetActiveState(simulating)
+end
+
+local function refresh()
+  refreshStrip()
+  refreshToolbar()
+  fillOrphans()
+end
+
+local function say(text)
+  notice = text
+  refreshStrip()
+end
+
+local function select(line)
+  selected = line and refTo(line) or nil
+  refreshStrip()
+  host.redraw()
+end
+
+function Edit.Deselect()
+  Edit.CancelDrag() -- Escape can reach the strip without our keys, as after Alt-Z
+  if selected then
+    select(nil)
+  end
+end
+
+function Edit.GetSelected()
+  return selected
+end
+
+-- ---- One finished edit --------------------------------------------------------
+
+local function locked()
+  if simulating then
+    say(LOCKED)
+    return true
+  end
+  return inCombat()
+end
+
+-- Remember it, draw it, and let the engine play it.
+local function finish(record, label)
+  if not record then
+    return false
+  end
+  record.label = label
+  history:Push(record)
+  host.rebuild()
+  Reminders.Engine.Reload()
+  return true
+end
+
+local function lineEdit(run)
+  notice = nil
+  if locked() then
+    return
+  end
+  local line = find(ui.model, selected)
+  if line then
+    local label, record = run(line, Canvas.LineText(line))
+    finish(record, label)
+  end
+end
+
+function Edit.ToggleHidden()
+  lineEdit(function(line, name)
+    local hide = not line.hidden
+    return (hide and "Hide " or "Show ") .. name, TM().SetHidden(ui.model, line, hide)
+  end)
+end
+
+function Edit.ToggleMuted()
+  lineEdit(function(line, name)
+    local mute = not line.muted
+    return (mute and "Mute " or "Unmute ") .. name, TM().SetMuted(ui.model, line, mute)
+  end)
+end
+
+function Edit.Reset()
+  lineEdit(function(line, name)
+    return "Reset " .. name, TM().ResetToPlan(ui.model, line)
+  end)
+end
+
+function Edit.Dismiss(id)
+  notice = nil
+  if id and not locked() then
+    finish(TM().DismissOrphan(ui.model, id), "Dismiss an edit to a removed line")
+  end
+end
+
+local function step(method, verb, done)
+  notice = nil
+  if drag or locked() then
+    return
+  end
+  local ok, what = history[method](history, ui.model.bossKey)
+  if ok then
+    notice = done .. ": " .. what
+    host.rebuild()
+    Reminders.Engine.Reload()
+  else
+    notice = string.format(REFUSED[what] or "Can't %s that.", verb)
+    refresh()
+  end
+end
+
+function Edit.Undo()
+  step("Undo", "undo", "Undone")
+end
+
+function Edit.Redo()
+  step("Redo", "redo", "Redone")
+end
+
+function Edit.History()
+  return history
+end
+
+-- ---- The playhead -------------------------------------------------------------
+
+local function defaultStart(model)
+  local first
+  for _, list in ipairs({ model.mine, model.own }) do
+    for i = 1, #list do
+      local line = list[i]
+      if not line.hidden and not line.phaseMissing then
+        first = math.min(first or line.absT, line.absT)
+      end
+    end
+  end
+  return first and math.max(model.minT, first - LEAD_IN) or 0
+end
+
+--- Where Simulate starts on the shown boss.
+function Edit.StartTime()
+  return playheads[ui.model.bossKey] or defaultStart(ui.model)
+end
+
+local function showHead(t)
+  local view = state.view
+  local x = (t - view.from) * view.pps
+  if x < 0 or x > view.width then
+    w.headLine:Hide()
+    w.headTag:Hide()
+    w.headText:SetText("")
+    w.headSecond = nil
+    return
+  end
+  w.headLine:ClearAllPoints()
+  w.headLine:SetPoint("TOPLEFT", ui.cursorHost, "TOPLEFT", x - 1, 0)
+  w.headLine:Show()
+  w.headTag:ClearAllPoints()
+  w.headTag:SetPoint("TOPLEFT", ui.tagHost, "TOPLEFT", math.max(0, math.min(x - HEAD_W / 2, view.width - HEAD_W)), -3)
+  w.headTag:Show()
+  -- The text only when its second changes: this runs every frame while playing.
+  local second = math.floor(t)
+  if second ~= w.headSecond then
+    w.headSecond = second
+    w.headText:SetText(Canvas.FormatTime(second))
+  end
+end
+
+local function placeHead()
+  if simulating then
+    local runtime = Reminders.Engine.GetRuntime()
+    showHead(RF.Now() - runtime.startedAt)
+  else
+    showHead(Edit.StartTime())
+  end
+end
+
+local function setHead(x)
+  local view = state.view
+  local laneX = math.max(0, math.min(x - Canvas.NAMES_W, view.width))
+  snapOpts.view, snapOpts.free = view, shiftDown()
+  local t = TM().Snap(TM().XToTime(view, laneX), ui.model.castTimes, snapOpts)
+  playheads[ui.model.bossKey] = math.max(ui.model.minT, math.min(t, ui.model.maxT))
+  w.headSecond = nil
+  showHead(Edit.StartTime())
+end
+
+local function stopScrub()
+  scrubbing = false
+  if w.ruler then
+    w.ruler:SetScript("OnUpdate", nil)
+  end
+end
+
+local function onScrub()
+  local x = host.pointer()
+  if not buttonDown() then
+    stopScrub()
+  elseif x then
+    setHead(x)
+  end
+end
+
+-- ---- Simulate -----------------------------------------------------------------
+
+local function simulationEnded()
+  if not simulating then
+    return
+  end
+  simulating = false
+  w.player:SetScript("OnUpdate", nil)
+  w.headSecond = nil
+  notice = nil
+  refresh()
+  placeHead()
+end
+
+local function onPlay()
+  local runtime = Reminders.Engine.GetRuntime()
+  if not runtime.sim then
+    simulationEnded()
+    return
+  end
+  local t = RF.Now() - runtime.startedAt
+  local view = state.view
+  local x = (t - view.from) * view.pps
+  if (x > view.width * FOLLOW_AT or x < 0) and not ui.panX then
+    local from = view.from
+    view.from = t - view.width * FOLLOW_TO / view.pps
+    TM().Pan(view, 0) -- back inside the fight
+    if view.from ~= from then
+      host.redraw()
+    end
+  end
+  showHead(t)
+end
+
+--- The Simulate button: play the shown boss from the playhead, or stop.
+function Edit.ToggleSimulate()
+  notice = nil
+  if simulating then
+    Reminders.Engine.StopSimulation()
+    return
+  end
+  closeOrphans()
+  select(nil)
+  local ok, why = Reminders.Engine.StartSimulation(state.encounterId, state.difficultyId, Edit.StartTime())
+  if not ok then
+    say(why)
+    return
+  end
+  simulating = true
+  w.headSecond = nil
+  refresh()
+  w.player:SetScript("OnUpdate", onPlay)
+  onPlay()
+end
+
+function Edit.IsSimulating()
+  return simulating
+end
+
+-- ---- Dragging ------------------------------------------------------------------
+
+local function hideDragMarks()
+  w.ghost.Hide()
+  w.guide:Hide()
+  w.badge:Hide()
+  w.badgeText:SetText("")
+end
+
+local function endDrag()
+  drag = nil
+  hideDragMarks()
+end
+
+--- Give up a drag or a press: nothing is written.
+function Edit.CancelDrag()
+  press = nil
+  if not drag then
+    return
+  end
+  local stale = drag.stale
+  endDrag()
+  if stale then
+    host.rebuild()
+  else
+    host.redraw()
+  end
+end
+
+local function showDrag()
+  local view = state.view
+  local x = (drag.time - view.from) * view.pps
+  local y = drag.top - state.scrollY
+  if x == drag.shownX and y == drag.shownY and drag.time == drag.shownTime then
+    return
+  end
+  drag.shownX, drag.shownY, drag.shownTime = x, y, drag.time
+  local cd = drag.item.cd
+  if cd then
+    drag.item.tail = (cd.readyAt - drag.item.line.absT) * view.pps -- the zoom may have changed
+  end
+  w.ghost.Draw(drag.item, x, y)
+  w.guide:ClearAllPoints()
+  w.guide:SetPoint("TOPLEFT", ui.cursorHost, "TOPLEFT", x, 0)
+  w.guide:Show()
+  local text = Canvas.FormatTime(drag.time, true)
+  if drag.cast then
+    text = text .. "  ·  " .. drag.cast
+  end
+  local width = math.min(240, 14 + math.floor(#text * 6.2))
+  w.badge:SetSize(width, 18)
+  w.badge:ClearAllPoints()
+  w.badge:SetPoint("TOPLEFT", ui.tagHost, "TOPLEFT", math.max(0, math.min(x - width / 2, view.width - width)), -3)
+  w.badge:Show()
+  w.badgeText:SetText(text)
+end
+
+-- The boss ability cast at `t`.
+local function castName(t)
+  for i = 1, #ui.model.abilities do
+    local ability = ui.model.abilities[i]
+    for j = 1, #ability.casts do
+      if ability.casts[j] == t then
+        return ability.name
+      end
+    end
+  end
+  return nil
+end
+
+local function updateDrag(x, elapsed)
+  local view = state.view
+  local laneX = x - Canvas.NAMES_W
+  local push = 0
+  if laneX < EDGE_PIXELS then
+    push = math.min(1, (EDGE_PIXELS - laneX) / EDGE_PIXELS)
+  elseif laneX > view.width - EDGE_PIXELS then
+    push = -math.min(1, (laneX - (view.width - EDGE_PIXELS)) / EDGE_PIXELS)
+  end
+  if push ~= 0 and elapsed > 0 then
+    local from = view.from
+    TM().Pan(view, push * PAN_PIXELS * elapsed)
+    if view.from ~= from then
+      host.redraw()
+    end
+  end
+  local t = TM().XToTime(view, math.max(0, math.min(laneX, view.width))) - drag.grab
+  snapOpts.view, snapOpts.free = view, shiftDown()
+  local snapped, cast = TM().Snap(t, ui.model.castTimes, snapOpts)
+  local time = TM().ClampTime(ui.model, drag.line, math.floor(snapped * 10 + 0.5) / 10)
+  if cast ~= drag.castTime then
+    drag.castTime, drag.castFound = cast, cast and castName(cast)
+  end
+  drag.cast = cast and math.abs(time - snapped) < 0.05 and drag.castFound or nil
+  drag.time = time
+  showDrag()
+end
+
+local function startDrag()
+  local p = press
+  press = nil
+  local view = state.view
+  drag = {
+    id = p.line.id, bucketKey = p.line.bucketKey, line = p.line, item = p.item, top = p.top,
+    name = Canvas.LineText(p.line),
+    grab = TM().XToTime(view, p.x - Canvas.NAMES_W) - p.line.absT,
+    time = p.line.absT,
+  }
+  notice = nil
+  if type(GameTooltip) == "table" and GameTooltip:IsOwned(ui.mouse) then
+    GameTooltip:Hide()
+  end
+  select(p.line)
+end
+
+local function drop()
+  local d = drag
+  endDrag()
+  if d.stale then
+    host.rebuild()
+  end
+  local line = find(ui.model, d)
+  if not line or line.readOnly then
+    say("That line is gone: nothing was moved.")
+  elseif not locked() then
+    finish(TM().Retime(ui.model, line, d.time), "Move " .. d.name)
+  end
+  host.redraw()
+end
+
+-- Inside the window, from a pointer relative to the lanes' mouse frame.
+local function overWindow(x, y)
+  return x >= -4 and x <= ui.mouse:GetWidth() + 4 and y >= -host.above and y <= ui.mouse:GetHeight() + host.below
+end
+
+-- ---- Pointer, from the window ------------------------------------------------
+
+--- A button went down over the names and lanes. True when it was taken here.
+function Edit.MouseDown(button, x, y)
+  notice = nil
+  if drag then
+    Edit.CancelDrag() -- any other button gives the drag up
+    return true
+  end
+  press = nil
+  if button ~= "LeftButton" then
+    return false
+  end
+  local view = state.view
+  local laneX = x - Canvas.NAMES_W
+  local row, item
+  if laneX >= 0 and ui.layout then
+    row, item = Canvas.HitTest(ui.layout, view.from * view.pps + laneX, y + state.scrollY)
+  end
+  if not (item and item.line) then
+    select(nil)
+    return false
+  end
+  if simulating then
+    say(LOCKED)
+    return true
+  end
+  local sub = math.floor((y + state.scrollY - row.y) / Canvas.ROW_H)
+  press = { line = item.line, item = item, top = row.y + sub * Canvas.ROW_H, x = x, y = y }
+  return true
+end
+
+function Edit.MouseUp(button, x, y)
+  if button ~= "LeftButton" then
+    return
+  end
+  if drag then
+    if x and overWindow(x, y) then
+      updateDrag(x, 0) -- where the button came up, not where the last frame was
+      drop()
+    else
+      Edit.CancelDrag()
+    end
+  elseif press then
+    local line = press.line
+    press = nil
+    select(line)
+  end
+end
+
+--- Each frame while the pointer is over the lanes or holds a line.
+function Edit.Update(x, y, elapsed)
+  local held = drag or press
+  if not held then
+    return
+  end
+  if not buttonDown() then
+    -- A release we didn't hear. `OnMouseUp` gets one frame to say so first.
+    if held.lost then
+      Edit.CancelDrag()
+    end
+    held.lost = true
+    return
+  end
+  held.lost = nil
+  if not x then
+    return
+  end
+  if press and not press.line.readOnly
+    and (math.abs(x - press.x) >= DRAG_PIXELS or math.abs(y - press.y) >= DRAG_PIXELS) then
+    startDrag()
+  end
+  if drag then
+    updateDrag(x, elapsed or 0.02)
+  end
+end
+
+function Edit.IsHolding()
+  return press ~= nil or drag ~= nil
+end
+
+function Edit.IsDragging()
+  return drag ~= nil
+end
+
+--- Plan data changed. True when the window's rebuild should wait for the drop.
+function Edit.DataChanged()
+  if not drag then
+    press = nil -- its line may be gone
+    return false
+  end
+  if find(host.buildModel(), drag) then
+    drag.stale = true
+    return true
+  end
+  endDrag()
+  notice = "That line is gone: the drag was canceled."
+  return false
+end
+
+-- ---- Keys ----------------------------------------------------------------------
+
+-- Every key goes on to the game unless it is one of ours.
+local function onKeyDown(frame, key)
+  if inCombat() then
+    return -- `SetPropagateKeyboardInput` is protected then, and the window closes
+  end
+  local handled = false
+  if drag then
+    if key == "ESCAPE" then
+      Edit.CancelDrag()
+      handled = true
+    end
+  elseif type(IsControlKeyDown) == "function" and IsControlKeyDown()
+    and not (type(IsAltKeyDown) == "function" and IsAltKeyDown())
+    and not (type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus()) then
+    if key == "Z" then
+      handled = true
+      if shiftDown() then
+        Edit.Redo()
+      else
+        Edit.Undo()
+      end
+    elseif key == "Y" then
+      handled = true
+      Edit.Redo()
+    end
+  end
+  frame:SetPropagateKeyboardInput(not handled)
+end
+
+local function onKeyUp(frame)
+  if not inCombat() then
+    frame:SetPropagateKeyboardInput(true)
+  end
+end
+
+local function releaseKeys()
+  ui.frame:EnableKeyboard(false)
+  if not inCombat() then
+    ui.frame:SetPropagateKeyboardInput(true)
+  end
+end
+
+-- ---- The window's hooks -----------------------------------------------------
+
+--- The window was shown.
+function Edit.Open()
+  if not inCombat() then
+    ui.frame:SetPropagateKeyboardInput(true)
+    ui.frame:EnableKeyboard(true)
+  end
+end
+
+--- The window was hidden: nothing stays held, playing or listening.
+function Edit.Close()
+  press = nil
+  if drag then
+    endDrag()
+  end
+  stopScrub()
+  releaseKeys()
+  Reminders.Engine.StopSimulation()
+  simulationEnded()
+  notice, selected = nil, nil
+  closeOrphans()
+  w.strip:Hide()
+  RF.Widgets.PopDialog(w.strip)
+  ui.help:Show()
+end
+
+--- Another boss or difficulty is about to be shown.
+function Edit.BossChanging()
+  press = nil
+  if drag then
+    endDrag()
+  end
+  stopScrub()
+  Reminders.Engine.StopSimulation()
+  simulationEnded()
+  notice, selected = nil, nil
+  closeOrphans()
+end
+
+--- The window built a new model.
+function Edit.ModelChanged()
+  w.headSecond = nil
+  refresh()
+end
+
+--- Before the canvas draws.
+function Edit.Decorate(scene)
+  scene.selected, scene.dragging = selected, drag
+end
+
+--- After it drew.
+function Edit.Drawn()
+  placeHead()
+  if drag then
+    drag.shownX = nil
+    showDrag()
+  end
+end
+
+-- ---- Frames -----------------------------------------------------------------
+
+local function label(parent, size, colorKey, x, width)
+  local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  RF.Theme.StyleFontString(fs, size, colorKey, "window")
+  fs:SetPoint("LEFT", parent, "LEFT", x, 0)
+  fs:SetWidth(width)
+  fs:SetJustifyH("LEFT")
+  fs:SetWordWrap(false)
+  return fs
+end
+
+local function button(parent, x, width, text, onClick, tooltip, tooltipTitle)
+  local b = RF.Widgets.CreateButton(parent, {
+    label = text, width = width, height = 26, fontSize = 11.5, onClick = onClick,
+    tooltip = tooltip, tooltipTitle = tooltipTitle,
+  })
+  b:SetPoint("LEFT", parent, "LEFT", x, 0)
+  return b
+end
+
+local function mark(parent, width, height, r, g, b, a)
+  local tex = parent:CreateTexture(nil, "OVERLAY")
+  tex:SetSize(width, height)
+  tex:SetColorTexture(r, g, b, a)
+  tex:Hide()
+  return tex
+end
+
+local function darkText(parent, anchor)
+  local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  RF.Theme.StyleFontString(fs, 10.5, "textPrimary", "window")
+  fs:SetTextColor(0.043, 0.063, 0.090, 1)
+  fs:SetShadowOffset(0, 0)
+  fs:SetPoint("CENTER", anchor, "CENTER", 0, 0)
+  return fs
+end
+
+local function buildStrip(footer, width)
+  local strip = CreateFrame("Frame", "RoomFortyTimelineSelection", footer)
+  strip:SetSize(width, footer:GetHeight())
+  strip:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
+  strip:Hide()
+  w.strip = strip
+  w.title = label(strip, 11.5, "textPrimary", 10, 270)
+  w.hideBtn = button(strip, 288, 58, "Hide", Edit.ToggleHidden, "A hidden line doesn't show or play")
+  w.muteBtn = button(strip, 350, 66, "Mute", Edit.ToggleMuted, "A muted line shows without sound")
+  w.resetBtn = button(strip, 420, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
+  w.info = label(strip, 11, "statusAmber", 532, width - 540)
+  w.info:SetWordWrap(true) -- the longest explanations take the footer's second line
+  w.info:SetMaxLines(2)
+  -- Escape hides the strip (the top dialog): that deselects. Hidden with the
+  -- whole window, it still says it is shown.
+  strip:SetScript("OnHide", function(self)
+    if not self:IsShown() then
+      RF.Widgets.PopDialog(self)
+      Edit.Deselect()
+    end
+  end)
+end
+
+local function buildOrphans(toolbar)
+  local pop = CreateFrame("Frame", "RoomFortyTimelineOrphans", ui.frame.body, "BackdropTemplate")
+  pop:SetSize(520, 200)
+  pop:SetPoint("TOPLEFT", toolbar, "BOTTOMLEFT", 628, -2)
+  pop:SetFrameLevel(ui.mouse:GetFrameLevel() + 10)
+  pop:EnableMouse(true)
+  RF.Theme.ApplyGlassFrame(pop, "bgShell", { hairlineKey = "accentCyan" })
+  pop:Hide()
+  w.orphans = pop
+  local title = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  RF.Theme.StyleFontString(title, 11.5, "textPrimary", "window")
+  title:SetPoint("TOPLEFT", pop, "TOPLEFT", 12, -10)
+  title:SetText("Your edits to lines the plan no longer has")
+  w.orphanRows = {}
+  for i = 1, ORPHAN_ROWS do
+    local row = CreateFrame("Frame", nil, pop)
+    row:SetSize(504, ORPHAN_ROW_H)
+    row:SetPoint("TOPLEFT", pop, "TOPLEFT", 8, -(30 + (i - 1) * ORPHAN_ROW_H))
+    row.text = label(row, 11, "textSecondary", 4, 410)
+    row.button = button(row, 424, 72, "Dismiss", function()
+      Edit.Dismiss(row.id)
+    end)
+    w.orphanRows[i] = row
+  end
+  w.orphanMore = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  RF.Theme.StyleFontString(w.orphanMore, 11, "textMuted", "window")
+  w.orphanMore:SetPoint("BOTTOMLEFT", pop, "BOTTOMLEFT", 12, 6)
+  pop:SetScript("OnHide", function(self)
+    if not self:IsShown() then
+      RF.Widgets.PopDialog(self)
+    end
+  end)
+end
+
+local function toggleOrphans()
+  if w.orphans:IsShown() then
+    closeOrphans()
+  else
+    w.orphans:Show()
+    RF.Widgets.PushDialog(w.orphans)
+    fillOrphans()
+  end
+end
+
+--- Add our parts to the window the first time it is built. `windowHost`: `ui`,
+--- `state`, `toolbar`, `footer`, `ruler` (a mouse frame), `above` and `below` (how
+--- far the window reaches past the lanes), `pointer`, `redraw`, `rebuild`, `buildModel`.
+function Edit.Build(windowHost)
+  host = windowHost
+  ui, state = host.ui, host.state
+  history = history or TM().History()
+  local toolbar, footer = host.toolbar, host.footer
+
+  w.undoBtn = button(toolbar, 612, 52, "Undo", Edit.Undo, function()
+    return history:CanUndo(ui.model.bossKey) or ""
+  end, "Undo (Ctrl+Z)")
+  w.redoBtn = button(toolbar, 668, 52, "Redo", Edit.Redo, function()
+    return history:CanRedo(ui.model.bossKey) or ""
+  end, "Redo (Ctrl+Y)")
+  w.orphanBtn = button(toolbar, 728, 224, "", toggleOrphans)
+  w.simBtn = button(toolbar, toolbar:GetWidth() - 108, 100, "Simulate", Edit.ToggleSimulate,
+    "Play your reminders from the marker on the time ruler")
+
+  buildStrip(footer, footer:GetWidth() - 216)
+  buildOrphans(toolbar)
+
+  local ghostHost = CreateFrame("Frame", nil, ui.cursorHost)
+  ghostHost:SetAllPoints(ui.cursorHost)
+  w.ghost = Canvas.NewGhost(ghostHost)
+  w.guide = mark(ui.cursorHost, 1, ui.mouse:GetHeight(), 0.22, 0.74, 0.97, 1)
+  w.headLine = mark(ui.cursorHost, 2, ui.mouse:GetHeight(), 0.98, 0.75, 0.14, 1)
+  w.headTag = mark(ui.tagHost, HEAD_W, 18, 0.98, 0.75, 0.14, 1)
+  w.headText = darkText(ui.tagHost, w.headTag)
+  w.badge = mark(ui.tagHost, 60, 18, 0.22, 0.74, 0.97, 1)
+  w.badgeText = darkText(ui.tagHost, w.badge)
+
+  local ruler = host.ruler
+  w.ruler = ruler
+  ruler:EnableMouse(true)
+  ruler:SetScript("OnMouseDown", function(_, mouseButton)
+    local x = host.pointer()
+    if mouseButton == "LeftButton" and x and not simulating and not drag then
+      scrubbing = true
+      setHead(x)
+      ruler:SetScript("OnUpdate", onScrub)
+    end
+  end)
+  ruler:SetScript("OnMouseUp", function()
+    if scrubbing then
+      stopScrub()
+    end
+  end)
+
+  -- Runs only while a simulation does.
+  w.player = CreateFrame("Frame", nil, ui.frame)
+
+  local frame = ui.frame
+  frame:SetScript("OnKeyDown", onKeyDown)
+  frame:SetScript("OnKeyUp", onKeyUp)
+  releaseKeys() -- setting a key script turns the keyboard on
+  -- Every show, Alt-Z's too (which hides without closing us for good).
+  frame:HookScript("OnShow", Edit.Open)
+
+  RF.RegisterCallback("LIVE_TEST_CHANGED", Edit, function(_, running)
+    if not running then
+      simulationEnded()
+    end
+  end)
+end
+
+function Edit.Frames()
+  return w
+end
+
+return Edit

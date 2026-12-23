@@ -14,6 +14,9 @@ Reminders.TimelineModel = TimelineModel
 
 local FIRST_TIME = -20
 local END_MARGIN = 15
+-- As early as a line can be dragged: the longest pull timer (`/rf pull`), before
+-- which it could never play.
+local EARLIEST_TIME = -60
 local DEFAULT_LENGTH = 600
 local PRE_PULL_MARGIN = 5
 local DEFAULT_WIDTH = 600
@@ -493,12 +496,24 @@ local function anchor(model, entry, T, drawn)
   entry.t = T
 end
 
--- A plan line keeps its phase, so it can't go before `pt` reaches 0 (its phase
--- start, or the pull); only a line the plan has before the pull can be moved there.
-local function planOffset(line, T)
-  if line.baseAbsT >= 0 then
-    T = math.max(T, 0, line.baseAbsT - (line.base.pt or 0))
+--- `T` held to where `line` can go. A plan line keeps its phase, so it can't go
+--- before `pt` reaches 0 (its phase start, or the pull); only a line the plan has
+--- before the pull can be moved there. A line of your own that keeps its phase (see
+--- `anchor`, or another boss's) stops at the phase start too. Nothing goes before
+--- `EARLIEST_TIME`; a line already earlier stays where it is at the least.
+function TimelineModel.ClampTime(model, line, T)
+  T = math.max(T, math.min(EARLIEST_TIME, line.absT))
+  if line.kind ~= "personal" then
+    if line.baseAbsT >= 0 then
+      return math.max(T, 0, line.baseAbsT - (line.base.pt or 0))
+    end
+  elseif (line.ph or 1) > 1 and (line.phaseMissing or line.sharedPaste or #model.phases < 2) then
+    return math.max(T, line.baseAbsT - (line.base.pt or 0))
   end
+  return T
+end
+
+local function planOffset(line, T)
   local offset = round1(T - line.baseAbsT)
   if offset == 0 then
     return nil
@@ -573,7 +588,7 @@ local function edit(model, line, label, fields)
     if not isTime(T) then
       return nil, "bad_time"
     end
-    T = round1(T)
+    T = TimelineModel.ClampTime(model, line, round1(T))
     if not own then
       override.offset = planOffset(line, T)
     elseif T ~= round3(line.absT) then

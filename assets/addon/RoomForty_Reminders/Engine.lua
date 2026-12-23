@@ -38,7 +38,16 @@ local runtime = {
   firedWarnings = {},
   activeVisible = {},
   activeGlows = {},
+  -- A `/rf timeline` simulation: `{ endAt }` in seconds from its pull, else nil.
+  -- It is also `testMode`, so everything that leaves a test alone leaves it alone.
+  sim = nil,
 }
+
+-- A callout comes this long before its line.
+local CUE_LEAD = 0.15
+local TEST_SECONDS = 25
+-- A simulation runs on this long after the fight and its last reminder.
+local SIM_TAIL = 2
 
 local function stopGlows()
   for id in pairs(runtime.activeGlows) do
@@ -100,8 +109,17 @@ function Reminders:GetHighestPlanRev()
   return highest
 end
 
+local function compilePlan(plan, timeline, bossKey, identity)
+  return Reminders.PlanMerge.CompilePlan(plan, timeline, identity, {
+    includeShared = getSetting("reminders.showShared", false),
+    bossKey = bossKey,
+  })
+end
+
 --- Load a boss plan (e.g. on zone-in, boss preview, `/rf boss`, or encounter start).
 function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit)
+  -- Loading a boss takes the runtime back, so a simulation ends first.
+  Engine.StopSimulation()
   local plan, source, timeline = Reminders.PlanMerge.SelectActivePlan(encounterId, difficultyId)
   runtime.encounterId = encounterId
   runtime.difficultyId = difficultyId
@@ -112,13 +130,9 @@ function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit
   runtime.planSource = source
   runtime.timeline = timeline
 
-  local identity = identityOverride or RF.GetPlayerIdentity()
-  local includeShared = getSetting("reminders.showShared", false)
   local bossKey = Reminders.PlanMerge.BossKey(encounterId, difficultyId)
-  local compiled, allLines, staticLines, assignments = Reminders.PlanMerge.CompilePlan(plan, timeline, identity, {
-    includeShared = includeShared,
-    bossKey = bossKey,
-  })
+  local compiled, allLines, staticLines, assignments =
+    compilePlan(plan, timeline, bossKey, identityOverride or RF.GetPlayerIdentity())
   runtime.reminders = compiled
   runtime.allLines = allLines
   runtime.staticLines = staticLines
@@ -250,6 +264,10 @@ function Engine.SelectBoss(arg)
     return false
   end
   local trimmed = RF.Trim(tostring(arg or ""))
+  if trimmed ~= "" then
+    -- Picking a boss ends `/rf test` or a simulation, so the pick is what stays.
+    Engine.CancelTest()
+  end
   if trimmed == "" then
     local parts = {}
     for i = 1, #bosses do
@@ -337,18 +355,9 @@ function Engine.LoadDefaultPreview()
   end
 end
 
---- The test ended, for whatever reason: drop its Stop bar and tell Settings.
-local function testEnded()
-  if RF.Widgets then
-    RF.Widgets.HideTestBar("live")
-  end
-  RF.FireCallback("LIVE_TEST_CHANGED", false)
-end
-
 function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
-  if runtime.testMode then
-    testEnded()
-  end
+  -- A real pull: a test or simulation goes first, its queued speech with it.
+  Engine.CancelTest()
   local t = now or RF.Now()
   Engine.LoadBoss(encounterId, difficultyId, identityOverride, true)
   runtime.active = true
@@ -411,6 +420,12 @@ end
 
 function Engine.StartPullCountdown(seconds, now)
   local sec = tonumber(seconds) or 0
+  if runtime.testMode then
+    if sec <= 0 then
+      return -- nothing to call off: a test has no countdown of its own
+    end
+    Engine.CancelTest()
+  end
   if sec <= 0 then
     runtime.pullCountdownEndAt = 0
     if not runtime.active then
@@ -428,32 +443,51 @@ function Engine.StartPullCountdown(seconds, now)
   runtime.firedWarnings = {}
 end
 
+-- One step of putting things back: an error is reported and the rest still runs.
+local function safely(fn, ...)
+  local ok, err = pcall(fn, ...)
+  if not ok then
+    RF.PrintError("Reminders: " .. tostring(err))
+  end
+end
+
 function Engine.StopSession()
   local wasTest = runtime.testMode
   local preTest = runtime.preTest
+  -- State first, so that nothing stays stuck when drawing throws.
   runtime.preTest = nil
-  stopGlows()
+  runtime.sim = nil
   runtime.active = false
   runtime.testMode = false
   runtime.pullCountdownEndAt = 0
   runtime.activeVisible = {}
+  safely(stopGlows)
   if Reminders.Display then
     if Reminders.Display.ClearReminders then
-      Reminders.Display.ClearReminders()
+      safely(Reminders.Display.ClearReminders)
     end
     if Reminders.Display.RenderNote then
-      Reminders.Display.RenderNote(runtime, 0)
+      safely(Reminders.Display.RenderNote, runtime, 0)
     end
+  end
+  if not wasTest then
+    return
+  end
+  -- A test or simulation also raised the rows and showed its Stop bar.
+  if Reminders.Display and Reminders.Display.SetRaised then
+    safely(Reminders.Display.SetRaised, false)
+  end
+  if RF.Widgets then
+    safely(RF.Widgets.HideTestBar, "live")
   end
   -- Q6: `/rf test` loads sample rows into the runtime; put back what was there.
-  if wasTest then
-    testEnded()
-    if preTest then
-      Engine.LoadBoss(preTest.encounterId, preTest.difficultyId, nil, true)
-    else
-      Engine.LoadDefaultPreview()
-    end
+  if preTest then
+    safely(Engine.LoadBoss, preTest.encounterId, preTest.difficultyId, nil, true)
+  else
+    safely(Engine.LoadDefaultPreview)
   end
+  -- Last, so whoever shows the test sees things as they now are.
+  RF.FireCallback("LIVE_TEST_CHANGED", false)
 end
 
 --- Compute remaining seconds for a reminder entry given current runtime clocks.
@@ -503,6 +537,24 @@ local function truncate(list, size)
   end
 end
 
+-- A simulation has no boss mod, and `CheckTimelinePhases` needs a real encounter:
+-- start the saved timeline's phases as playback reaches them.
+local function advanceSimPhases(t)
+  local phases = runtime.timeline and runtime.timeline.phases
+  if type(phases) ~= "table" then
+    return
+  end
+  local elapsed = t - runtime.startedAt
+  for i = 1, #phases do
+    local p = phases[i]
+    if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number"
+      and p.n > runtime.phase and elapsed >= p.t then
+      runtime.phase = p.n
+      runtime.phaseStartedAt[p.n] = runtime.startedAt + p.t
+    end
+  end
+end
+
 --- Evaluate active reminders at timestamp `now`:
 ---   * Updates `runtime.activeVisible` with upcoming reminders inside `lookahead`
 ---     (up to `maxVisible`), keeping expired reminders visible for a brief 1.2s
@@ -514,6 +566,13 @@ end
 --- their rows are REUSED by the next call: read them, never keep them.
 function Engine.Evaluate(now)
   local t = now or RF.Now()
+  local sim = runtime.sim
+  if sim and not runtime.active and t >= runtime.startedAt then
+    -- The simulated pull, after its countdown.
+    stopGlows()
+    runtime.active = true
+    runtime.pullCountdownEndAt = 0
+  end
   local inPullCountdown = (not runtime.active) and (runtime.pullCountdownEndAt > 0)
   if inPullCountdown and t > (runtime.pullCountdownEndAt + 1.5) then
     runtime.pullCountdownEndAt = 0
@@ -528,6 +587,9 @@ function Engine.Evaluate(now)
   end
   if not RF.IsModuleEnabled("Reminders") then
     -- A profile switch turns the module off without `OnDisable`: leave nothing on screen.
+    if Engine.StopSimulation() then
+      return NOTHING, NOTHING
+    end
     stopGlows()
     if Reminders.Display and Reminders.Display.ClearReminders then
       Reminders.Display.ClearReminders()
@@ -539,6 +601,8 @@ function Engine.Evaluate(now)
   -- Advance static timeline phase fallback when no boss mod has taken over.
   if runtime.active and not runtime.testMode and RF.EncounterBus and runtime.timeline and runtime.timeline.phases then
     RF.EncounterBus.CheckTimelinePhases(runtime.timeline.phases, t)
+  elseif sim and runtime.active then
+    advanceSimPhases(t)
   end
 
   local defaultLookahead = tonumber(getSetting("reminders.lookahead", 8)) or 8
@@ -593,7 +657,7 @@ function Engine.Evaluate(now)
       -- never for teammates when `reminders.showShared` is enabled.
       if rem.isMine and not rem.muted then
         local cdFrom = tonumber(rem.countdown) or defaultCountdown
-        local cueAt = tonumber(rem.ttsTimer) or 0.15
+        local cueAt = tonumber(rem.ttsTimer) or CUE_LEAD
         local untilTick = remaining - countdownLead
         if warnWithSound then
           -- One sound at the warning time instead of spoken numbers; skipped when the
@@ -624,7 +688,7 @@ function Engine.Evaluate(now)
         end
 
         -- On-time main audio cue (supports `TTSTimer` lead-time override and `time == 0` phase-start).
-        local cueThreshold = tonumber(rem.ttsTimer) or 0.15
+        local cueThreshold = tonumber(rem.ttsTimer) or CUE_LEAD
         if remaining <= cueThreshold and remaining >= -1.0 and not runtime.firedCues[rem.id] then
           runtime.firedCues[rem.id] = true
           local speech = rem.ttsText or (Reminders.NoteParser and Reminders.NoteParser.ToSpeechText(rem.text)) or rem.text
@@ -667,10 +731,10 @@ function Engine.Evaluate(now)
     end
   end
 
-  -- Auto-stop test mode after all synthetic reminders finish.
-  if runtime.testMode and (t - runtime.startedAt) > 25 then
+  -- Auto-stop a test after its synthetic reminders, a simulation after the fight.
+  if runtime.testMode and (t - runtime.startedAt) > (sim and sim.endAt or TEST_SECONDS) then
     Engine.StopSession()
-    RF.Print("Live reminder test complete.")
+    RF.Print(sim and "Simulation finished." or "Live reminder test complete.")
   end
 
   return visible, events
@@ -685,12 +749,22 @@ function Engine.CancelTest()
   if not runtime.testMode then
     return false
   end
+  local simulating = runtime.sim ~= nil
   Engine.StopSession()
   if RF.Audio then
     RF.Audio.ClearTTSQueue()
   end
-  RF.Print("Live reminder test stopped.")
+  RF.Print(simulating and "Simulation stopped." or "Live reminder test stopped.")
   return true
+end
+
+function Engine.IsSimulating()
+  return runtime.sim ~= nil
+end
+
+--- `CancelTest` for a simulation only: a running `/rf test` is left alone.
+function Engine.StopSimulation()
+  return runtime.sim ~= nil and Engine.CancelTest()
 end
 
 --- `/rf test` and the Settings button: start, or stop when one is already running.
@@ -710,53 +784,226 @@ function Engine.HandleTestCommand(arg)
   Engine.RunLiveTest()
 end
 
---- Run `/rf test` 25-second synthetic reminder simulation out of raid.
-function Engine.RunLiveTest(now)
-  if runtime.active and not runtime.testMode then
-    RF.PrintError("Reminder test is not available during a boss pull.")
-    return false
-  end
-  local t = now or RF.Now()
+-- What `/rf test` and a simulation share: they take the runtime over until
+-- `StopSession` loads the boss that was there again. The plan is a stand-in for
+-- encounter 0, so a ready check has nothing to push.
+local function takeOver(startedAt, difficultyId, reminders)
   if not runtime.testMode then
     runtime.preTest = (runtime.bossExplicit and runtime.encounterId)
         and { encounterId = runtime.encounterId, difficultyId = runtime.difficultyId }
       or nil
   end
+  runtime.active = true
+  runtime.testMode = true
+  runtime.pullCountdownEndAt = 0
+  runtime.encounterId = 0
+  runtime.difficultyId = difficultyId
+  runtime.bossExplicit = false
+  runtime.plan = { encounterId = 0, difficultyId = difficultyId, planRev = 0 }
+  runtime.planSource = "test"
+  runtime.timeline = nil
+  runtime.reminders = reminders
+  runtime.allLines = reminders
+  runtime.staticLines = {}
+  runtime.assignments = {}
+  runtime.pasteInfo = nil
+  runtime.startedAt = startedAt
+  runtime.phase = 1
+  runtime.phaseStartedAt = { [1] = startedAt }
+  runtime.firedCues = {}
+  runtime.firedCountdowns = {}
+  runtime.firedWarnings = {}
+  runtime.activeVisible = {}
   stopGlows()
+end
+
+local function announceTest(barLabel)
+  if RF.Widgets then
+    RF.Widgets.ShowTestBar("live", barLabel, Engine.CancelTest)
+  end
+  RF.FireCallback("LIVE_TEST_CHANGED", true)
+end
+
+--- Run `/rf test` 25-second synthetic reminder simulation out of raid.
+function Engine.RunLiveTest(now)
+  Engine.StopSimulation()
+  if runtime.active and not runtime.testMode then
+    RF.PrintError("Reminder test is not available during a boss pull.")
+    return false
+  end
+  local t = now or RF.Now()
   -- Spaced so each countdown starts after the previous callout has been spoken.
   local sample = {
     { id = "test-1", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 4, t = 4, absT = 4, spellId = 62618, text = "Power Word: Barrier", countdown = 3, duration = 8 },
     { id = "test-2", kind = "note", isMine = true, ownerName = "Everyone", timer = "pull", ph = 1, pt = 12, t = 12, absT = 12, text = "Stack on {rt1} for Soak", countdown = 3, duration = 8 },
     { id = "test-3", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 21, t = 21, absT = 21, spellId = 31821, text = "Aura Mastery + Healthstone", countdown = 5, duration = 10 },
   }
-  runtime.active = true
-  runtime.testMode = true
-  runtime.pullCountdownEndAt = 0
-  runtime.encounterId = 0
-  runtime.difficultyId = 16
-  runtime.bossExplicit = false
-  runtime.plan = { encounterId = 0, difficultyId = 16, planRev = 0 }
-  runtime.planSource = "test"
-  runtime.timeline = nil
-  runtime.reminders = sample
-  runtime.allLines = sample
+  takeOver(t, 16, sample)
   runtime.staticLines = { "Live Test Mode — drag frames with /rf unlock" }
-  runtime.assignments = {}
-  runtime.pasteInfo = nil
-  runtime.startedAt = t
-  runtime.phase = 1
-  runtime.phaseStartedAt = { [1] = t }
-  runtime.firedCues = {}
-  runtime.firedCountdowns = {}
-  runtime.firedWarnings = {}
-  runtime.activeVisible = {}
   RF.Print("Running 25s live reminder test. Esc or /rf test stops it.")
-  if RF.Widgets then
-    RF.Widgets.ShowTestBar("live", "REMINDER TEST RUNNING", Engine.CancelTest)
-  end
-  RF.FireCallback("LIVE_TEST_CHANGED", true)
+  announceTest("REMINDER TEST RUNNING")
   Engine.Evaluate(t)
   return true
+end
+
+-- ---- Simulate (`/rf timeline`) ---------------------------------------------
+
+local function simulationBlocked()
+  if not RF.IsModuleEnabled("Reminders") then
+    return "Reminders are turned off in /rf settings."
+  end
+  local bus = RF.EncounterBus and RF.EncounterBus.GetState()
+  if (runtime.active and not runtime.testMode) or (bus and bus.inEncounter)
+    or (type(IsEncounterInProgress) == "function" and IsEncounterInProgress()) then
+    return "Not during a boss pull."
+  end
+  if type(InCombatLockdown) == "function" and InCombatLockdown() then
+    return "Not in combat."
+  end
+  if runtime.pullCountdownEndAt > 0 or (bus and bus.pullEndAt > RF.Now()) then
+    return "A pull timer is running."
+  end
+  if RF.ReadyCheck and RF.ReadyCheck.IsReadyCheckActive and RF.ReadyCheck.IsReadyCheckActive() then
+    return "A ready check is open."
+  end
+  return nil
+end
+
+-- The phases the saved timeline gives a time for: a line in another never plays.
+local function timedPhases(timeline)
+  local phases = type(timeline) == "table" and timeline.phases or nil
+  local reached = { [1] = true }
+  for i = 1, #(phases or {}) do
+    if type(phases[i]) == "table" and type(phases[i].n) == "number" then
+      reached[phases[i].n] = true
+    end
+  end
+  return reached
+end
+
+local function canPlay(line, reached)
+  return line.timer ~= "phase" or reached[line.ph or 1] == true
+end
+
+-- When the last reminder that can play, or the saved fight, is over.
+local function simulationEnd(lines, timeline)
+  local reached = timedPhases(timeline)
+  local last = type(timeline) == "table" and tonumber(timeline.duration) or 0
+  for i = 1, #lines do
+    local line = lines[i]
+    if canPlay(line, reached) then
+      last = math.max(last, tonumber(line.absT) or 0)
+    end
+  end
+  return last + SIM_TAIL
+end
+
+-- What a pull from 0:00 would have played before `t` counts as played: callouts,
+-- countdown numbers and warning sounds. A line right at `t` still plays.
+local function markPlayed(t)
+  local countdownFrom = tonumber(getSetting("audio.countdownFrom", 5)) or 5
+  local lead = RF.Audio and RF.Audio.GetCountdownLead() or 0
+  for i = 1, #runtime.reminders do
+    local rem = runtime.reminders[i]
+    local remaining = Engine.RemainingFor(rem, t)
+    if remaining ~= nil then
+      if remaining < (tonumber(rem.ttsTimer) or CUE_LEAD) - CUE_LEAD - 0.001 then
+        runtime.firedCues[rem.id] = true
+      end
+      if remaining < (tonumber(rem.countdown) or countdownFrom) - 0.001 then
+        runtime.firedWarnings[rem.id] = true
+      end
+      -- `Evaluate` says numbers below this one only: the rest were due already.
+      runtime.firedCountdowns[rem.id] = math.floor(remaining - lead + 0.001) + 1
+    end
+  end
+end
+
+--- Play this raider's reminders for a boss from `from` seconds after the pull
+--- (negative: during the pull countdown) as a pull would: the same compiled lines,
+--- and the saved timeline's phases. Returns true, or false and why not. It ends
+--- through `CancelTest`, or by itself after the fight.
+function Engine.StartSimulation(encounterId, difficultyId, from, now)
+  local why = simulationBlocked()
+  if why then
+    return false, why
+  end
+  local plan, _, timeline = Reminders.PlanMerge.SelectActivePlan(encounterId, difficultyId)
+  local bossKey = Reminders.PlanMerge.BossKey(encounterId, difficultyId)
+  local lines, allLines, staticLines = compilePlan(plan, timeline, bossKey, RF.GetPlayerIdentity())
+  if #lines == 0 then
+    return false, "No reminders of yours to play on this boss."
+  end
+  local reached, playable = timedPhases(timeline), false
+  for i = 1, #lines do
+    playable = playable or canPlay(lines[i], reached)
+  end
+  if not playable then
+    return false, "Your reminders are in phases the saved timeline has no time for."
+  end
+  Engine.CancelTest()
+  if RF.Preview and RF.Preview.IsActive() then
+    RF.Preview.Exit(false)
+  end
+  if RF.Mover and RF.Mover.IsUnlocked() then
+    RF.Mover.Lock()
+  end
+  from = tonumber(from) or 0
+  local t = now or RF.Now()
+  local ok, err = pcall(function()
+    takeOver(t - from, difficultyId, lines)
+    runtime.sim = { endAt = from + SIM_TAIL }
+    runtime.allLines, runtime.staticLines, runtime.timeline = allLines, staticLines, timeline
+    runtime.sim.endAt = math.max(simulationEnd(lines, timeline), from + SIM_TAIL)
+    if from < 0 then
+      -- The pull countdown first: `Evaluate` starts the pull at 0:00.
+      runtime.active = false
+      runtime.pullCountdownEndAt = runtime.startedAt
+    else
+      advanceSimPhases(t)
+    end
+    markPlayed(t)
+    if Reminders.Display then
+      if Reminders.Display.SetRaised then
+        Reminders.Display.SetRaised(true)
+      end
+      if Reminders.Display.RenderNote then
+        Reminders.Display.RenderNote(runtime, t - runtime.startedAt)
+      end
+    end
+    announceTest("SIMULATING THE FIGHT")
+    Engine.Evaluate(t)
+  end)
+  if not ok then
+    Engine.CancelTest()
+    RF.PrintError("Simulation failed: " .. tostring(err))
+    return false, "The simulation failed to start."
+  end
+  return true
+end
+
+--- The ticker's step. An error must not leave a simulation behind (reminders
+--- raised, the loaded boss gone), so that one is caught and ends it.
+function Engine.Tick(now)
+  if not runtime.sim then
+    Engine.Evaluate(now)
+    return
+  end
+  local ok, err = pcall(Engine.Evaluate, now)
+  if not ok then
+    Engine.CancelTest()
+    RF.PrintError("Simulation failed: " .. tostring(err))
+  end
+end
+
+--- Zone changes pick a new default boss; combat or a pull ends a simulation.
+function Engine.OnGameEvent(event)
+  if event == "PLAYER_REGEN_DISABLED" or event == "ENCOUNTER_START" then
+    Engine.StopSimulation()
+  elseif event == "ZONE_CHANGED_NEW_AREA" and not runtime.active and not runtime.testMode
+    and not runtime.bossExplicit and RF.IsModuleEnabled("Reminders") then
+    Engine.LoadDefaultPreview()
+  end
 end
 
 -- ---- Live WoW Runtime Hooks ------------------------------------------------
@@ -766,6 +1013,7 @@ function Reminders:OnEnable()
 end
 
 function Reminders:OnDisable()
+  Engine.CancelTest() -- `/rf test` or a simulation, queued speech included
   Engine.StopSession()
   if Reminders.Display and Reminders.Display.HideAll then
     Reminders.Display.HideAll()
@@ -800,6 +1048,7 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("PULL_STARTED", Engine, function(_, sec)
+    Engine.CancelTest() -- `/rf test` or a simulation
     if RF.IsModuleEnabled("Reminders") and not runtime.active then
       Engine.StartPullCountdown(sec)
     end
@@ -818,17 +1067,26 @@ if RF.IsWoW then
     Engine.CancelTest()
   end)
 
+  RF.RegisterCallback("MOVER_UNLOCKED", Engine, function()
+    Engine.StopSimulation()
+  end)
+
   RF.RegisterCallback("SELECT_BOSS", Engine, function(_, arg)
     Engine.SelectBoss(arg)
   end)
 
   RF.RegisterCallback("PLAN_UPDATED", Engine, function(_, encId, diffId)
-    if runtime.active and not runtime.testMode then
+    if runtime.testMode then
+      -- The test owns the runtime: the pushed boss is the one to put back.
+      if encId and encId > 0 then
+        runtime.preTest = { encounterId = encId, difficultyId = diffId }
+      end
+    elseif runtime.active then
       -- Mid-pull, only the plan of the boss and difficulty being fought may reload.
       if runtime.encounterId == encId and (runtime.difficultyId or 16) == (diffId or 16) then
         Engine.LoadBoss(encId, diffId)
       end
-    elseif not runtime.active then
+    else
       Engine.LoadBoss(encId, diffId, nil, encId ~= nil and encId > 0)
     end
   end)
@@ -840,15 +1098,20 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("READY_CHECK_STARTED", Engine, function()
+    -- A ready check ends a test or simulation. The officer's auto-push may have run
+    -- first and found only the stand-in plan: ask again now the loaded boss is back.
+    if Engine.CancelTest() and Reminders.LivePush then
+      Reminders.LivePush.OnReadyCheck()
+    end
     Engine.ShowAssignments()
   end)
 
   local ticker = CreateFrame("Frame")
   ticker:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+  ticker:RegisterEvent("PLAYER_REGEN_DISABLED")
+  ticker:RegisterEvent("ENCOUNTER_START")
   ticker:SetScript("OnEvent", function(_, event)
-    if event == "ZONE_CHANGED_NEW_AREA" and not runtime.active and not runtime.testMode and not runtime.bossExplicit and RF.IsModuleEnabled("Reminders") then
-      Engine.LoadDefaultPreview()
-    end
+    Engine.OnGameEvent(event)
   end)
   local accum = 0
   ticker:SetScript("OnUpdate", function(_, elapsed)
@@ -858,7 +1121,7 @@ if RF.IsWoW then
     accum = accum + elapsed
     if accum >= 0.05 then
       accum = 0
-      Engine.Evaluate(RF.Now())
+      Engine.Tick(RF.Now())
     end
   end)
 end

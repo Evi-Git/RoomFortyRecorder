@@ -66,6 +66,7 @@ loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Personal.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEdit.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
 
 loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
@@ -1045,7 +1046,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   }
   local paths = {}
   for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
-  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineWindow" }) do
+  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineEdit", "TimelineWindow" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
@@ -2607,6 +2608,13 @@ local function runMockedWoWTests(extraTests)
     function f:SetClampedToScreen() end
     function f:EnableMouse() end
     function f:EnableMouseWheel() end
+    function f:EnableKeyboard(on) self._keyboard = on == true end
+    function f:SetPropagateKeyboardInput(on)
+      if _G.InCombatLockdown and _G.InCombatLockdown() then
+        error("SetPropagateKeyboardInput is blocked in combat")
+      end
+      self._propagate = on
+    end
     function f:RegisterForDrag() end
     function f:RegisterEvent(ev) self._events = self._events or {}; self._events[ev] = true end
     function f:UnregisterEvent(ev) if self._events then self._events[ev] = nil end end
@@ -2754,7 +2762,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/NoteParser.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/PlanMerge.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineModel.lua")
-  loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
+  local engineTicker
+  do
+    local create = _G.CreateFrame
+    _G.CreateFrame = function(...)
+      engineTicker = create(...)
+      return engineTicker
+    end
+    loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
+    _G.CreateFrame = create
+  end
   loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
   local timelineFramesAtLoad = 0
@@ -2765,6 +2782,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   end
   loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TimelineEdit.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
   _G.CreateFrame = plainCreateFrame
   loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
@@ -3194,6 +3212,31 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertStopped("preview")
     MRF.Preview.Exit(false)
     MRF.Audio.ClearTTSQueue = realClear
+  end)
+
+  test("/rf test stops on a pull timer, which then counts down as if no test had run", function()
+    local E = MRem.Engine
+    local runtime = E.GetRuntime()
+    _G.SlashCmdList.ROOMFORTY("test")
+    assertTrue(E.IsTestRunning())
+    local cleared, realClear = 0, MRF.Audio.ClearTTSQueue
+    MRF.Audio.ClearTTSQueue = function() cleared = cleared + 1; realClear() end
+    MRF.FireCallback("PULL_STARTED", 10)
+    MRF.Audio.ClearTTSQueue = realClear
+    assertFalse(E.IsTestRunning())
+    assertFalse(_G.RoomFortyTestBar:IsShown())
+    assertEqual(cleared, 1, "the test's speech is dropped")
+    assertTrue(runtime.pullCountdownEndAt > 0)
+    MRF.FireCallback("PULL_CANCELED")
+    assertEqual(runtime.pullCountdownEndAt, 0)
+    -- A real pull is not a test: a pull timer leaves it alone.
+    E.StartSession(3420, 16, 100)
+    MRF.FireCallback("PULL_STARTED", 10)
+    assertTrue(runtime.active)
+    assertEqual(runtime.encounterId, 3420)
+    assertEqual(runtime.startedAt, 100)
+    assertEqual(runtime.pullCountdownEndAt, 0)
+    E.StopSession()
   end)
 
   test("/rf preview and /rf unlock close on Escape, one layer at a time", function()
@@ -4215,6 +4258,1244 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     Window.Close()
     _G.EJ_GetNumTiers, _G.EJ_GetCurrentTier, _G.EJ_SelectTier = nil, nil, nil
     _G.EJ_GetInstanceByIndex, _G.EJ_GetEncounterInfoByIndex = nil, nil
+  end
+
+  -- ---- 6.1b part b2: Simulate ------------------------------------------------
+  do
+    local E, D, Bus = MRem.Engine, MRem.Display, MRF.EncounterBus
+    local P = 1000 -- when the pull is, on the client clock
+    local clock = P
+
+    -- Tester's cooldowns: before the pull, around the phase 2 start at 0:30, and in it.
+    local function fight()
+      return {
+        week = "2026-12-15",
+        plans = {
+          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+            rows = {
+              r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" },
+              r2 = { name = "Mate", realm = "Area 52", key = "mate-area52", class = "PRIEST" },
+            },
+            cds = {
+              pre = { row = "r1", spellId = 642, t = -5, timer = "pull", countdown = 3, note = "Pre" },
+              a = { row = "r1", spellId = 31821, t = 10, timer = "pull", countdown = 3, note = "Alpha" },
+              b = { row = "r1", spellId = 31821, ph = 1, pt = 25, timer = "phase", countdown = 3, note = "Bravo" },
+              c = { row = "r1", spellId = 31821, ph = 1, pt = 29, timer = "phase", countdown = 5, note = "Charlie" },
+              d = { row = "r1", spellId = 31821, ph = 2, pt = 5, timer = "phase", countdown = 3, note = "Delta" },
+              e = { row = "r1", spellId = 31821, ph = 2, pt = 18, timer = "phase", countdown = 5, note = "Echo" },
+              mate = { row = "r2", spellId = 62618, t = 40, timer = "pull", note = "Theirs" },
+            },
+            notes = {} },
+          { encounterId = 3421, difficultyId = 16, week = "2026-12-15", planRev = 9,
+            rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" } },
+            cds = { z = { row = "r1", spellId = 31821, t = 90, timer = "pull", note = "Other boss" } },
+            notes = {} },
+        },
+        bossTimelines = {
+          ["3420-16"] = { duration = 60, casts = {}, abilities = {},
+            phases = { { n = 1, t = 0, label = "P1" }, { n = 2, t = 30, label = "P2" } } },
+        },
+      }
+    end
+
+    -- Everything the engine asks to be played, stamped with the time from the pull.
+    local heard, cleared = {}, 0
+    local real = {
+      cue = MRF.Audio.PlayCue, tick = MRF.Audio.PlayCountdownTick,
+      warn = MRF.Audio.PlayWarningSound, clear = MRF.Audio.ClearTTSQueue,
+    }
+    local function stamp(what)
+      heard[#heard + 1] = string.format("%.2f %s", clock - P, what)
+    end
+
+    -- `loaded`: the boss the raider had loaded (a countdown plays its pre-pull lines).
+    local function setUp(loaded)
+      E.CancelTest()
+      E.StopSession()
+      Bus.ResetForTests()
+      _G.RoomFortyDB = nil
+      MRF.Profile.Init()
+      _G.RoomForty_Data = fight()
+      D.ClearReminders()
+      clock = P
+      _G.GetTime = function() return clock end
+      E.LoadBoss(loaded or 3421, 16, nil, true)
+      heard, cleared = {}, 0
+      MRF.Audio.PlayCue = function(opts) stamp("cue " .. opts.ttsText) end
+      MRF.Audio.PlayCountdownTick = function(sec) stamp("count " .. sec) end
+      MRF.Audio.PlayWarningSound = function() stamp("warn") end
+      MRF.Audio.ClearTTSQueue = function() cleared = cleared + 1 end
+    end
+
+    -- Ticks on the 20 Hz grid, after `from` up to `to` (seconds from the pull).
+    local function ticks(from, to)
+      for k = math.floor(from * 20 + 0.5) + 1, math.floor(to * 20 + 0.5) do
+        clock = P + k / 20
+        E.Tick(clock)
+      end
+    end
+
+    -- A pull the way the game runs one: countdown, ENCOUNTER_START, ticks.
+    local function pull(countdown, to)
+      if countdown then
+        clock = P - countdown
+        MRF.FireCallback("PULL_STARTED", countdown)
+        E.Tick(clock)
+        ticks(-countdown, -0.05)
+      end
+      clock = P
+      Bus.StartEncounter(3420, "Boss", 16, 20, clock)
+      E.Tick(clock)
+      ticks(0, to)
+    end
+
+    local function simulate(from, to)
+      clock = P + from
+      local ok, why = E.StartSimulation(3420, 16, from)
+      assertTrue(ok, tostring(why))
+      ticks(from, to)
+    end
+
+    local function since(list, from)
+      local out = {}
+      for _, entry in ipairs(list) do
+        if tonumber(string.match(entry, "^%S+")) >= from - 0.001 then
+          out[#out + 1] = entry
+        end
+      end
+      return out
+    end
+
+    local function strataOfRows()
+      local seen = {}
+      for _, w in ipairs(D.GetItemPool()) do
+        for _, f in ipairs({ w, w.bar, w.iconFrame, w.overlay, w.ring }) do
+          seen[f:GetFrameStrata()] = true
+        end
+      end
+      local out = {}
+      for strata in pairs(seen) do out[#out + 1] = strata end
+      table.sort(out)
+      return table.concat(out, ",")
+    end
+
+    test("6.1b simulate: from any point it gives the cues of a real pull, and none from before", function()
+      for _, style in ipairs({ "countdown", "sound" }) do
+        for _, from in ipairs({ -8, -5.5, 0, 7, 27, 33, 47 }) do
+          setUp(3420)
+          MRF.Profile.SetOverride("audio.warnStyle", style)
+          pull(10, 58)
+          local expected = since(heard, from)
+          assertTrue(#expected > 0, "the pull must cue something after " .. from)
+          E.StopSession()
+          Bus.ResetForTests()
+          clock, heard = P, {}
+          simulate(from, 58)
+          assertEqual(table.concat(heard, "\n"), table.concat(expected, "\n"), style .. " from " .. from)
+        end
+      end
+      -- Spot checks on the last word: phase 2 lines play, and nothing earlier does.
+      setUp()
+      simulate(33, 58)
+      local all = table.concat(heard, "\n")
+      assertTrue(string.find(all, "34.90 cue Delta", 1, true) ~= nil, all)
+      assertTrue(string.find(all, "47.90 cue Echo", 1, true) ~= nil, all)
+      assertEqual(string.find(all, "Bravo", 1, true), nil)
+      assertEqual(string.find(all, "Theirs", 1, true), nil)
+      -- A line right at the start point still plays.
+      setUp()
+      simulate(35, 36)
+      assertTrue(string.find(table.concat(heard, "\n"), "35.00 cue Delta", 1, true) ~= nil)
+    end)
+
+    test("6.1b simulate: your hidden and muted lines do what they would in a pull", function()
+      setUp()
+      _G.RoomFortyDB.personalReminders = { ["3420-16"] = {
+        overrides = { ["cd:a"] = { hidden = true }, ["cd:b"] = { muted = true } },
+        custom = { { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = 12, text = "Stone" } },
+      } }
+      simulate(0, 28)
+      local all = table.concat(heard, "\n")
+      assertEqual(string.find(all, "Alpha", 1, true), nil)
+      assertEqual(string.find(all, "Bravo", 1, true), nil)
+      assertTrue(string.find(all, "cue Stone", 1, true) ~= nil)
+      local ids = {}
+      for _, rem in ipairs(E.GetRuntime().reminders) do ids[rem.id] = true end
+      assertFalse(ids["cd:a"])
+      assertTrue(ids["cd:b"], "muted still shows")
+    end)
+
+    local function assertLoadedAgain(label)
+      local r = E.GetRuntime()
+      assertFalse(E.IsSimulating(), label)
+      assertFalse(r.testMode, label .. ": test mode")
+      assertEqual(r.sim, nil, label)
+      assertEqual(r.encounterId, 3421, label .. ": the loaded boss")
+      assertEqual(r.plan.encounterId, 3421, label .. ": its plan")
+      assertEqual(r.bossExplicit, true, label)
+      assertEqual(strataOfRows(), "MEDIUM", label .. ": strata")
+      assertFalse(_G.RoomFortyTestBar:IsShown(), label .. ": stop bar")
+    end
+
+    test("6.1b simulate: every way of stopping puts the engine and the strata back", function()
+      local reasons = {
+        { "CancelTest", function() E.CancelTest() end },
+        { "stop button", function() _G.RoomFortyTestBar.stopBtn:Fire("OnClick") end },
+        { "/rf test", function() MRF.FireCallback("RUN_LIVE_TEST") end },
+        { "preview", function() MRF.FireCallback("PREVIEW_ENTERED") end },
+        { "unlock", function() MRF.FireCallback("MOVER_UNLOCKED") end },
+        { "combat", function() E.OnGameEvent("PLAYER_REGEN_DISABLED") end },
+        { "encounter start", function() E.OnGameEvent("ENCOUNTER_START") end },
+        { "ready check", function() MRF.FireCallback("READY_CHECK_STARTED") end },
+        { "module off", function() MRem:OnDisable() end },
+        { "an error in a tick", function()
+          local render = D.RenderReminders
+          D.RenderReminders = function() error("boom") end
+          clock = clock + 0.05
+          E.Tick(clock)
+          D.RenderReminders = render
+        end },
+      }
+      for _, reason in ipairs(reasons) do
+        setUp()
+        local running = {}
+        MRF.RegisterCallback("LIVE_TEST_CHANGED", running, function(_, on) running[#running + 1] = on end)
+        simulate(8, 9)
+        assertTrue(E.IsSimulating(), reason[1])
+        assertEqual(strataOfRows(), "FULLSCREEN", reason[1] .. ": raised while playing")
+        assertTrue(_G.RoomFortyTestBar:IsShown(), reason[1])
+        reason[2]()
+        assertLoadedAgain(reason[1])
+        assertEqual(cleared, 1, reason[1] .. ": queued speech is cleared")
+        assertEqual(running[#running], false, reason[1])
+        MRF.UnregisterCallback("LIVE_TEST_CHANGED", running)
+      end
+    end)
+
+    test("6.1b simulate: a module switched off mid-way, /rf boss and a failed start leave nothing behind", function()
+      setUp()
+      simulate(8, 9)
+      MRF.Profile.SetOverride("modules.Reminders.enabled", false)
+      ticks(9, 9.1)
+      assertLoadedAgain("profile switch")
+      MRF.Profile.SetOverride("modules.Reminders.enabled", true)
+
+      setUp()
+      simulate(8, 9)
+      MRF.FireCallback("SELECT_BOSS", "3420")
+      assertFalse(E.IsSimulating())
+      assertEqual(E.GetRuntime().encounterId, 3420, "the boss asked for")
+      assertEqual(strataOfRows(), "MEDIUM")
+
+      setUp()
+      local render = D.RenderReminders
+      D.RenderReminders = function() error("boom") end
+      local ok, why = E.StartSimulation(3420, 16, 8)
+      D.RenderReminders = render
+      assertFalse(ok)
+      assertTrue(why ~= nil)
+      assertLoadedAgain("failed start")
+    end)
+
+    test("6.1b simulate: data arriving mid-way leaves it playing, and it ends after the fight", function()
+      setUp()
+      simulate(-8, -7)
+      MRF.FireCallback("PLAN_UPDATED", 3421, 16)
+      E.Reload()
+      assertTrue(E.IsSimulating(), "during the countdown too")
+      assertEqual(E.GetRuntime().plan.encounterId, 0)
+      ticks(-7, 1)
+      MRF.FireCallback("PLAN_UPDATED", 3421, 16)
+      E.OnGameEvent("ZONE_CHANGED_NEW_AREA")
+      E.StartPullCountdown(0) -- someone calls off a countdown
+      assertTrue(E.IsSimulating())
+      assertEqual(E.GetRuntime().phase, 1)
+      ticks(1, 31)
+      assertEqual(E.GetRuntime().phase, 2)
+      ticks(31, 61.9)
+      assertTrue(E.IsSimulating(), "past the 25 s test limit, until the fight is over")
+      ticks(61.9, 62.2)
+      assertLoadedAgain("end of the fight")
+      assertEqual(cleared, 0, "the last callout may finish")
+    end)
+
+    test("6.1b simulate: it is refused during a pull, a pull timer, a ready check or with nothing to play", function()
+      setUp()
+      local function refused(label)
+        local ok, why = E.StartSimulation(3420, 16, 0)
+        assertFalse(ok, label)
+        assertTrue(type(why) == "string" and why ~= "", label)
+        assertFalse(E.IsSimulating(), label)
+      end
+      _G.InCombatLockdown = function() return true end
+      refused("combat")
+      _G.InCombatLockdown = function() return false end
+      MRF.FireCallback("PULL_STARTED", 10)
+      refused("pull timer")
+      assertTrue(E.GetRuntime().pullCountdownEndAt > 0, "the countdown is untouched")
+      MRF.FireCallback("PULL_CANCELED")
+      MRF.ReadyCheck.IsReadyCheckActive = (function(was)
+        return function() MRF.ReadyCheck.IsReadyCheckActive = was return true end
+      end)(MRF.ReadyCheck.IsReadyCheckActive)
+      refused("ready check")
+      Bus.StartEncounter(3421, "Other", 16, 20, clock)
+      refused("pull")
+      assertTrue(E.GetRuntime().active)
+      Bus.GetState().inEncounter = false
+      E.StopSession()
+      local ok = E.StartSimulation(3499, 16, 0)
+      assertFalse(ok, "no plan, no lines")
+      assertEqual(E.GetRuntime().encounterId, 3421)
+    end)
+
+    test("6.1b simulate: nothing is pushed while it runs, and a ready check pushes the loaded boss", function()
+      for _, order in ipairs({ "as fired", "push first" }) do
+        setUp()
+        _G.UnitIsGroupLeader = function() return true end
+        _G.IsInInstance = function() return true, "raid" end
+        local realSend, sent = MRF.Comms.Send, {}
+        MRF.Comms.Send = function(kind, payload)
+          if kind == "PLAN_PUSH" then sent[#sent + 1] = payload.encounterId end
+          return 1, 1, 10
+        end
+        _G.RoomForty_Data.plans[2].planRev = order == "as fired" and 20 or 21
+        E.LoadBoss(3421, 16, nil, true)
+        simulate(8, 9)
+        assertFalse(MRem.LivePush.PushActive(true))
+        assertFalse(MRem.LivePush.OnReadyCheck())
+        assertEqual(#sent, 0, order)
+        if order == "as fired" then
+          MRF.FireCallback("READY_CHECK_STARTED")
+        else
+          -- The auto-push asks before the engine has stopped the simulation.
+          MRem.LivePush.OnReadyCheck()
+          MRF.UnregisterCallback("READY_CHECK_STARTED", MRem.LivePush)
+          MRF.FireCallback("READY_CHECK_STARTED")
+          MRF.RegisterCallback("READY_CHECK_STARTED", MRem.LivePush, function() MRem.LivePush.OnReadyCheck() end)
+        end
+        assertFalse(E.IsSimulating())
+        assertEqual(table.concat(sent, ","), "3421", order)
+        MRF.Comms.Send = realSend
+        _G.UnitIsGroupLeader, _G.IsInInstance = nil, nil
+      end
+    end)
+
+    test("6.1b simulate: a pull timer and ENCOUNTER_START over it give exactly a clean pull's cues", function()
+      setUp(3420)
+      pull(10, 40)
+      local clean = table.concat(heard, "\n")
+      assertTrue(string.find(clean, "-5.15 cue Pre", 1, true) ~= nil, clean)
+
+      -- A pull timer comes while a simulation is mid-countdown, mid-fight or nearly done.
+      for _, from in ipairs({ -8, 7, 33 }) do
+        setUp(3420)
+        simulate(from, from + 2)
+        clock, heard = P - 10, {}
+        MRF.FireCallback("PULL_STARTED", 10)
+        assertFalse(E.IsSimulating(), "the pull timer ends it")
+        E.Tick(clock)
+        ticks(-10, -0.05)
+        clock = P
+        Bus.StartEncounter(3420, "Boss", 16, 20, clock)
+        E.Tick(clock)
+        ticks(0, 40)
+        assertEqual(table.concat(heard, "\n"), clean, "after simulating from " .. from)
+        assertEqual(strataOfRows(), "MEDIUM")
+      end
+
+      -- No pull timer: the encounter starts straight over a running simulation.
+      setUp(3420)
+      pull(nil, 40)
+      clean = table.concat(heard, "\n")
+      for _, from in ipairs({ -8, 7, 33 }) do
+        setUp(3420)
+        simulate(from, from + 2)
+        clock, heard = P, {}
+        pull(nil, 40)
+        assertFalse(E.IsSimulating())
+        assertEqual(table.concat(heard, "\n"), clean, "started over a simulation from " .. from)
+        local r = E.GetRuntime()
+        assertFalse(r.testMode)
+        assertEqual(r.encounterId, 3420)
+        assertEqual(r.preTest, nil)
+        assertEqual(strataOfRows(), "MEDIUM")
+        E.StopSession()
+      end
+    end)
+
+    test("6.1b simulate: its ticks allocate no more than a pull's", function()
+      setUp()
+      _G.RoomForty_Data = bigPlanData()
+      MRF.Profile.SetOverride("audio.enabled", false)
+      MRF.Profile.SetOverride("reminders.showShared", true)
+      MRF.Audio.PlayCue, MRF.Audio.PlayCountdownTick = real.cue, real.tick
+      -- The engine's budget: the mocked frames allocate on every call, so no drawing.
+      local render, renderNote = D.RenderReminders, D.RenderNote
+      D.RenderReminders, D.RenderNote = function() end, function() end
+      clock = 112
+      assertTrue(E.StartSimulation(3420, 16, 12))
+      local kb = tickGarbage(E, 112)
+      assertTrue(E.IsSimulating())
+      assertTrue(#E.GetRuntime().activeVisible >= 6, "the test must run with rows in view")
+      D.RenderReminders, D.RenderNote = render, renderNote
+      assertTrue(kb < 4, string.format("100 simulated ticks allocated %.1f KB", kb))
+      E.CancelTest()
+    end)
+
+    -- `/rf test` or a simulation, whichever `kind` says.
+    local function begin(kind)
+      if kind == "sim" then
+        clock = P + 8
+        assertTrue(E.StartSimulation(3420, 16, 8))
+      else
+        E.RunLiveTest(clock)
+      end
+      assertTrue(E.IsTestRunning(), kind)
+    end
+
+    test("6.1b review C1: a boss pushed over /rf test or a simulation is the one put back", function()
+      for _, kind in ipairs({ "test", "sim" }) do
+        setUp()
+        begin(kind)
+        MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+        MRF.FireCallback("PLAN_UPDATED", 0, 16) -- no boss: nothing to remember
+        assertTrue(E.IsTestRunning(), kind .. ": still playing")
+        assertEqual(E.GetRuntime().plan.encounterId, 0, kind)
+        E.CancelTest()
+        local r = E.GetRuntime()
+        assertEqual(r.encounterId, 3420, kind)
+        assertEqual(r.plan.encounterId, 3420, kind)
+        assertTrue(r.bossExplicit, kind)
+
+        setUp()
+        begin(kind)
+        MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+        clock, heard = P - 10, {}
+        MRF.FireCallback("PULL_STARTED", 10)
+        E.Tick(clock)
+        ticks(-10, -0.05)
+        assertTrue(string.find(table.concat(heard, "\n"), "cue Pre", 1, true) ~= nil, kind .. ": B's pre-pull line")
+
+        setUp()
+        begin(kind)
+        MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+        local shownFor
+        local show = E.ShowAssignments
+        E.ShowAssignments = function() shownFor = E.GetRuntime().encounterId end
+        MRF.FireCallback("READY_CHECK_STARTED")
+        E.ShowAssignments = show
+        assertEqual(shownFor, 3420, kind .. ": assignments of B")
+      end
+    end)
+
+    test("6.1b review C1: /rf boss over /rf test or a simulation ends it, and the pick stays", function()
+      for _, kind in ipairs({ "test", "sim" }) do
+        setUp()
+        begin(kind)
+        MRF.FireCallback("SELECT_BOSS", "")
+        assertTrue(E.IsTestRunning(), kind .. ": listing changes nothing")
+        MRF.FireCallback("SELECT_BOSS", "3420")
+        assertFalse(E.IsTestRunning(), kind)
+        assertEqual(E.GetRuntime().encounterId, 3420, kind)
+        assertEqual(E.GetRuntime().plan.encounterId, 3420, kind)
+        assertEqual(strataOfRows(), "MEDIUM", kind)
+      end
+    end)
+
+    test("6.1b review C2: drawing that throws for the stand-in plan leaves nothing stuck", function()
+      setUp(3420)
+      pull(nil, 40)
+      local clean = table.concat(heard, "\n")
+      local targets = { { D, "RenderNote" }, { D, "ClearReminders" }, { MRem.NoteParser, "FormatText" } }
+      for _, target in ipairs(targets) do
+        for _, when in ipairs({ "start", "run", "stop" }) do
+          local label = target[2] .. " at " .. when
+          setUp()
+          local owner, name = target[1], target[2]
+          local original = owner[name]
+          local function bad(...)
+            local plan = E.GetRuntime().plan
+            if plan and plan.encounterId == 0 then
+              error("boom")
+            end
+            return original(...)
+          end
+          if when == "start" then owner[name] = bad end
+          clock = P + 8
+          local ran = pcall(E.StartSimulation, 3420, 16, 8)
+          assertTrue(ran, label .. ": StartSimulation itself never throws")
+          if when == "run" then
+            owner[name] = bad
+            assertTrue(pcall(ticks, 8, 12), label .. ": nor do its ticks")
+          end
+          if when == "stop" then owner[name] = bad end
+          assertTrue(pcall(E.CancelTest), label .. ": nor stopping")
+          owner[name] = original
+          assertLoadedAgain(label)
+          setUp(3420)
+          pull(nil, 40)
+          assertEqual(table.concat(heard, "\n"), clean, label .. ": then a clean pull")
+          assertEqual(strataOfRows(), "MEDIUM", label)
+          E.StopSession()
+        end
+      end
+      -- A real pull's stop with a throwing draw: nothing stays on either.
+      setUp(3420)
+      pull(nil, 2)
+      local clear = D.ClearReminders
+      D.ClearReminders = function() error("boom") end
+      E.StopSession()
+      D.ClearReminders = clear
+      assertFalse(E.GetRuntime().active)
+    end)
+
+    test("6.1b review C5: a ready check or a pull with no timer ends /rf test and drops its speech", function()
+      setUp()
+      _G.UnitIsGroupLeader = function() return true end
+      _G.IsInInstance = function() return true, "raid" end
+      local realSend, sent = MRF.Comms.Send, {}
+      MRF.Comms.Send = function(kind, payload)
+        if kind == "PLAN_PUSH" then sent[#sent + 1] = payload.encounterId end
+        return 1, 1, 10
+      end
+      _G.RoomForty_Data.plans[2].planRev = 30
+      E.LoadBoss(3421, 16, nil, true)
+      E.RunLiveTest(clock)
+      cleared = 0
+      MRF.UnregisterCallback("READY_CHECK_STARTED", MRem.LivePush)
+      MRF.FireCallback("READY_CHECK_STARTED")
+      MRF.RegisterCallback("READY_CHECK_STARTED", MRem.LivePush, function() MRem.LivePush.OnReadyCheck() end)
+      assertFalse(E.IsTestRunning())
+      assertEqual(cleared, 1)
+      assertEqual(table.concat(sent, ","), "3421", "the auto-push is asked again")
+      MRF.Comms.Send = realSend
+      _G.UnitIsGroupLeader, _G.IsInInstance = nil, nil
+
+      setUp()
+      E.RunLiveTest(clock)
+      cleared = 0
+      E.StartSession(3420, 16, P)
+      assertFalse(E.IsTestRunning())
+      assertEqual(cleared, 1)
+      assertEqual(E.GetRuntime().encounterId, 3420)
+
+      -- During a real pull a ready check touches nothing.
+      cleared = 0
+      local reminders = E.GetRuntime().reminders
+      MRF.FireCallback("READY_CHECK_STARTED")
+      assertTrue(E.GetRuntime().active)
+      assertEqual(E.GetRuntime().reminders, reminders)
+      assertEqual(E.GetRuntime().startedAt, P)
+      assertEqual(cleared, 0)
+      E.StopSession()
+    end)
+
+    test("6.1b review C6: rows and rings made while raised are raised too", function()
+      setUp()
+      D.SetRaised(true)
+      local list = {}
+      for i = 1, #D.GetItemPool() + 3 do
+        list[i] = { entry = { id = "r" .. i, text = "x", displayType = "circle" }, remaining = 3, lookahead = 8, progress = 0.5 }
+      end
+      local before = #D.GetItemPool()
+      D.RenderReminders(list)
+      assertTrue(#D.GetItemPool() > before)
+      assertTrue(D.GetItemPool()[#D.GetItemPool()].ring ~= nil)
+      assertEqual(strataOfRows(), "FULLSCREEN")
+      D.SetRaised(false)
+      assertEqual(strataOfRows(), "MEDIUM")
+      D.ClearReminders()
+    end)
+
+    test("6.1b review C6: Simulate leaves Preview and Unlock, and the ticker calls Tick", function()
+      setUp()
+      MRF.Preview.Enter()
+      clock = P + 8
+      assertTrue(E.StartSimulation(3420, 16, 8))
+      assertFalse(MRF.Preview.IsActive())
+      E.CancelTest()
+      MRF.Mover.Unlock()
+      assertTrue(E.StartSimulation(3420, 16, 8))
+      assertFalse(MRF.Mover.IsUnlocked())
+      local tick, ticked = E.Tick, nil
+      E.Tick = function(now) ticked = now end
+      engineTicker:Fire("OnUpdate", 0.06)
+      E.Tick = tick
+      assertEqual(ticked, clock)
+      E.CancelTest()
+    end)
+
+    test("6.1b review C8: with no timed phase for any of your lines, Simulate says why", function()
+      setUp()
+      _G.RoomForty_Data.bossTimelines["3420-16"].phases = { { n = 1, t = 0, label = "P1" } }
+      local cds = _G.RoomForty_Data.plans[1].cds
+      cds.pre, cds.a, cds.b, cds.c = nil, nil, nil, nil
+      local ok, why = E.StartSimulation(3420, 16, 0)
+      assertFalse(ok)
+      assertEqual(why, "Your reminders are in phases the saved timeline has no time for.")
+      assertFalse(E.IsTestRunning())
+      assertEqual(E.GetRuntime().encounterId, 3421)
+    end)
+
+    E.CancelTest()
+    E.StopSession()
+    Bus.ResetForTests()
+    MRF.Audio.PlayCue, MRF.Audio.PlayCountdownTick = real.cue, real.tick
+    MRF.Audio.PlayWarningSound, MRF.Audio.ClearTTSQueue = real.warn, real.clear
+    D.ClearReminders()
+    _G.GetTime, _G.RoomForty_Data = nil, nil
+  end
+
+  -- ---- 6.1b part b2: editing in the window -----------------------------------
+  do
+    local Window, Edit, Canvas, E = MRem.TimelineWindow, MRem.TimelineEdit, MRem.TimelineCanvas, MRem.Engine
+    local TM, PM = MRem.TimelineModel, MRem.PlanMerge
+    local realWrites, realReload = {}, E.Reload
+    local writes, reloads = 0, 0
+    local at, held, ctrl, shift, focus = { 0, 0 }, false, false, false, nil
+
+    local function near(a, b)
+      assertTrue(a and math.abs(a - b) < 1e-6, string.format("expected %s, got %s", b, tostring(a)))
+    end
+
+    local function data()
+      return {
+        week = "2026-12-15",
+        plans = {
+          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+            rows = {
+              r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" },
+              r2 = { name = "Mate", realm = "Area 52", key = "mate-area52", class = "PRIEST" },
+            },
+            cds = {
+              a = { row = "r1", spellId = 31821, t = 40, timer = "pull", note = "Alpha" },
+              b = { row = "r1", spellId = 642, t = 200, timer = "pull", note = "Bravo" },
+              m = { row = "r2", spellId = 62618, t = 90, timer = "pull", note = "Theirs" },
+            },
+            notes = {} },
+          { encounterId = 3421, difficultyId = 16, week = "2026-12-15", planRev = 1,
+            rows = {}, cds = {}, notes = {} },
+        },
+        bossTimelines = {
+          ["3420-16"] = { duration = 330, casts = { { 100, 444001, 1 } },
+            abilities = { [444001] = { name = "Void Eruption", kind = "raid" } },
+            phases = { { n = 1, t = 0, label = "P1" } } },
+        },
+      }
+    end
+
+    local function open()
+      Window.Close()
+      E.CancelTest()
+      E.StopSession()
+      MRF.EncounterBus.ResetForTests()
+      _G.RoomFortyDB = nil
+      MRF.Profile.Init()
+      _G.RoomForty_Data = data()
+      local runtime = E.GetRuntime()
+      runtime.encounterId, runtime.difficultyId, runtime.testMode = nil, nil, false
+      at, held, ctrl, shift, focus = { 0, 0 }, false, false, false, nil
+      assertTrue(Window.Open(3420, 16))
+      local state, ui = Window.GetState()
+      state.showHidden, state.collapsed = false, { others = false }
+      TM.Fit(state.view)
+      local history = Edit.History()
+      history.undo, history.redo = {}, {}
+      Window.Rebuild()
+      writes, reloads = 0, 0
+      return state, ui
+    end
+
+    local function line(id)
+      local _, ui = Window.GetState()
+      for _, list in ipairs({ ui.model.mine, ui.model.own, ui.model.others }) do
+        for _, entry in ipairs(list) do
+          if entry.id == id then return entry end
+        end
+      end
+    end
+
+    local function pointAt(x, y)
+      local _, ui = Window.GetState()
+      at[1], at[2] = ui.mouse:GetLeft() + x, ui.mouse:GetTop() - y
+    end
+
+    -- The pointer on a line's chip.
+    local function chipAt(id)
+      local state, ui = Window.GetState()
+      for _, row in ipairs(ui.layout.rows) do
+        for k, items in ipairs(row.subs or {}) do
+          for _, item in ipairs(items) do
+            if item.line and item.line.id == id then
+              return Canvas.NAMES_W + item.x - state.view.from * state.view.pps + 4,
+                row.y - state.scrollY + (k - 1) * Canvas.ROW_H + 10
+            end
+          end
+        end
+      end
+      error("no chip for " .. id)
+    end
+
+    local function fire(event, button)
+      local _, ui = Window.GetState()
+      ui.mouse:Fire(event, button)
+    end
+
+    local function frame(elapsed)
+      local _, ui = Window.GetState()
+      ui.mouse:Fire("OnUpdate", elapsed or 0.02)
+    end
+
+    local function click(id)
+      pointAt(chipAt(id))
+      held = true
+      fire("OnMouseDown", "LeftButton")
+      held = false
+      fire("OnMouseUp", "LeftButton")
+    end
+
+    -- Press on a chip and move `seconds` along; the button stays down.
+    local function dragBy(id, seconds)
+      local state = Window.GetState()
+      local x, y = chipAt(id)
+      pointAt(x, y)
+      held = true
+      fire("OnMouseDown", "LeftButton")
+      pointAt(x + seconds * state.view.pps, y)
+      frame()
+      return x, y
+    end
+
+    local function release()
+      held = false
+      fire("OnMouseUp", "LeftButton")
+    end
+
+    local function key(name)
+      local _, ui = Window.GetState()
+      ui.frame:Fire("OnKeyDown", name)
+      local passed = ui.frame._propagate
+      ui.frame:Fire("OnKeyUp", name)
+      return passed
+    end
+
+    local function wrap()
+      for _, name in ipairs({ "ReplaceOverride", "AddCustom", "UpdateCustom", "RemoveCustom", "RestoreCustom" }) do
+        realWrites[name] = PM[name]
+        PM[name] = function(...)
+          writes = writes + 1
+          return realWrites[name](...)
+        end
+      end
+      E.Reload = function()
+        reloads = reloads + 1
+        return realReload()
+      end
+      _G.GetCursorPosition = function() return at[1], at[2] end
+      _G.IsMouseButtonDown = function() return held end
+      _G.IsControlKeyDown = function() return ctrl end
+      _G.IsShiftKeyDown = function() return shift end
+      _G.IsAltKeyDown = function() return false end
+      _G.GetCurrentKeyBoardFocus = function() return focus end
+    end
+
+    local function unwrap()
+      for name, fn in pairs(realWrites) do PM[name] = fn end
+      E.Reload = realReload
+      _G.GetCursorPosition, _G.IsMouseButtonDown, _G.IsControlKeyDown = nil, nil, nil
+      _G.IsShiftKeyDown, _G.IsAltKeyDown, _G.GetCurrentKeyBoardFocus = nil, nil, nil
+      Window.Close()
+    end
+
+    local function editTest(name, fn)
+      test(name, function()
+        wrap()
+        local ok, err = pcall(fn)
+        unwrap()
+        if not ok then error(err, 0) end
+      end)
+    end
+
+    editTest("6.1b edit: a click selects and offers the line's actions; Escape and empty space deselect", function()
+      local _, ui = open()
+      local w = Edit.Frames()
+      click("cd:a")
+      assertEqual(Edit.GetSelected().id, "cd:a")
+      assertTrue(w.strip:IsShown())
+      assertTrue(w.hideBtn:IsShown() and w.muteBtn:IsShown())
+      assertFalse(w.resetBtn:IsShown(), "nothing changed yet")
+      assertFalse(ui.help:IsShown())
+      assertTrue(string.find(w.title:GetText(), "Alpha", 1, true) ~= nil)
+      click("cd:m")
+      assertFalse(w.hideBtn:IsShown(), "a teammate's line is view only")
+      assertEqual(w.info:GetText(), "For Mate: view only.")
+      assertTrue(pressEscape())
+      assertTrue(Window.IsOpen(), "Escape deselects first")
+      assertEqual(Edit.GetSelected(), nil)
+      assertTrue(ui.help:IsShown())
+      click("cd:a")
+      pointAt(Canvas.NAMES_W + 600, ui.mouse:GetHeight() - 4)
+      fire("OnMouseDown", "LeftButton")
+      assertEqual(Edit.GetSelected(), nil)
+      assertEqual(writes, 0)
+    end)
+
+    editTest("6.1b edit: a drag writes nothing until the drop, then writes once and reloads once", function()
+      local state = open()
+      local x, y = chipAt("cd:a")
+      pointAt(x, y)
+      held = true
+      fire("OnMouseDown", "LeftButton")
+      pointAt(x + 3, y)
+      frame()
+      assertFalse(Edit.IsDragging(), "not before 4 px")
+      pointAt(x + 20 * state.view.pps, y)
+      frame()
+      assertTrue(Edit.IsDragging())
+      for _ = 1, 5 do frame() end
+      assertEqual(writes, 0)
+      assertEqual(reloads, 0)
+      release()
+      assertFalse(Edit.IsDragging())
+      assertEqual(writes, 1)
+      assertEqual(reloads, 1)
+      near(line("cd:a").absT, 60)
+      assertEqual(Edit.GetSelected().id, "cd:a", "still selected")
+      assertEqual(Edit.History():CanUndo(select(2, Window.GetState()).model.bossKey), "Move Alpha")
+    end)
+
+    editTest("6.1b edit: a drop snaps to a cast, Shift is fine, and it stops at the pull", function()
+      local state = open()
+      local cast = 60 -- Alpha is at 40, the cast at 100
+      dragBy("cd:a", cast + 3 / state.view.pps)
+      assertTrue(string.find(Edit.Frames().badgeText:GetText(), "Void Eruption", 1, true) ~= nil)
+      release()
+      near(line("cd:a").absT, 100)
+
+      state = open()
+      shift = true
+      dragBy("cd:a", 10.3)
+      release()
+      near(line("cd:a").absT, 50.3)
+
+      state = open()
+      dragBy("cd:a", -60)
+      release()
+      near(line("cd:a").absT, 0)
+    end)
+
+    editTest("6.1b edit: Escape, right-click, a lost button, combat and closing all cancel without a write", function()
+      local stops = {
+        { "Escape", function() key("ESCAPE") end },
+        { "right-click", function() fire("OnMouseDown", "RightButton") end },
+        { "button lost", function() held = false frame() frame() end },
+        { "released outside", function()
+          at[1] = at[1] + 5000
+          held = false
+          fire("OnMouseUp", "LeftButton")
+        end },
+        { "close", function() Window.Close() end },
+        { "combat", function()
+          local _, ui = Window.GetState()
+          ui.frame:Fire("OnEvent", "PLAYER_REGEN_DISABLED")
+        end },
+        { "boss switch", function() Window.SetBoss(3421, 16) end },
+      }
+      for _, stop in ipairs(stops) do
+        local _, ui = open()
+        dragBy("cd:a", 25)
+        assertTrue(Edit.IsDragging(), stop[1])
+        stop[2]()
+        assertFalse(Edit.IsDragging(), stop[1])
+        assertFalse(Edit.IsHolding(), stop[1])
+        release()
+        assertEqual(writes, 0, stop[1])
+        assertEqual(reloads, 0, stop[1])
+        assertFalse(Edit.Frames().badge:IsShown(), stop[1])
+        if not Window.IsOpen() then
+          assertFalse(ui.frame._keyboard, stop[1] .. ": the keyboard is released")
+        end
+      end
+    end)
+
+    editTest("6.1b edit: dragging to the edge pans", function()
+      local state = open()
+      TM.ZoomAt(state.view, 0, 4)
+      Window.Rebuild()
+      local x, y = chipAt("cd:a")
+      pointAt(x, y)
+      held = true
+      fire("OnMouseDown", "LeftButton")
+      pointAt(Canvas.NAMES_W + state.view.width - 2, y)
+      local from = state.view.from
+      for _ = 1, 10 do frame(0.05) end
+      assertTrue(state.view.from > from)
+      release()
+      assertEqual(writes, 1)
+    end)
+
+    editTest("6.1b edit: new data during a drag waits for the drop; a removed line cancels it", function()
+      local _, ui = open()
+      dragBy("cd:a", 25)
+      _G.RoomForty_Data.plans[1].cds.c = { row = "r1", spellId = 642, t = 300, timer = "pull", note = "New" }
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertTrue(Edit.IsDragging())
+      assertEqual(line("cd:c"), nil, "not redrawn under the drag")
+      release()
+      assertEqual(writes, 1)
+      assertTrue(line("cd:c") ~= nil)
+      near(line("cd:a").absT, 65)
+
+      open()
+      dragBy("cd:a", 25)
+      _G.RoomForty_Data.plans[1].cds.a = nil
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertFalse(Edit.IsDragging())
+      assertEqual(line("cd:a"), nil)
+      release()
+      assertEqual(writes, 0)
+    end)
+
+    editTest("6.1b edit: hide, mute, reset; undo takes them back newest first; keys pass through", function()
+      local state, ui = open()
+      local w = Edit.Frames()
+      assertTrue(ui.frame._keyboard)
+      assertTrue(key("W"), "movement is never swallowed")
+      dragBy("cd:a", 10)
+      release()
+      w.muteBtn:Fire("OnClick")
+      assertTrue(line("cd:a").muted)
+      assertTrue(w.resetBtn:IsShown())
+      state.showHidden = true
+      w.hideBtn:Fire("OnClick")
+      assertTrue(line("cd:a").hidden)
+      assertEqual(writes, 3)
+      assertEqual(reloads, 3)
+
+      assertTrue(key("Z"), "Z without Ctrl is the game's")
+      ctrl = true
+      focus = {}
+      assertTrue(key("Z"), "typing somewhere")
+      focus = nil
+      assertTrue(key("S"), "other combos are the game's")
+      assertFalse(key("Z"))
+      assertFalse(line("cd:a").hidden)
+      assertTrue(line("cd:a").muted)
+      assertFalse(key("Z"))
+      assertFalse(line("cd:a").muted)
+      near(line("cd:a").absT, 50)
+      assertFalse(key("Y"))
+      assertTrue(line("cd:a").muted)
+      shift = true
+      assertFalse(key("Z"), "Ctrl+Shift+Z redoes")
+      assertTrue(line("cd:a").hidden)
+      shift, ctrl = false, false
+
+      w.resetBtn:Fire("OnClick")
+      near(line("cd:a").absT, 40)
+      assertFalse(line("cd:a").hidden or line("cd:a").muted)
+      w.undoBtn:Fire("OnClick")
+      assertTrue(line("cd:a").hidden and line("cd:a").muted)
+
+      Window.Close()
+      assertFalse(ui.frame._keyboard)
+      assertTrue(Window.Open())
+      assertTrue(ui.frame._keyboard)
+      assertTrue(Edit.History():CanUndo(ui.model.bossKey) ~= nil, "history survives closing")
+
+      _G.InCombatLockdown = function() return true end
+      ctrl = true
+      local before = writes
+      key("Z")
+      assertEqual(writes, before, "nothing in combat")
+      _G.InCombatLockdown = function() return false end
+    end)
+
+    editTest("6.1b edit: a refused undo says why in a sentence", function()
+      local _, ui = open()
+      ctrl = true
+      key("Z")
+      assertEqual(ui.help:GetText(), "Nothing to undo.")
+      ctrl = false
+      dragBy("cd:a", 10)
+      release()
+      PM.ClearBoss(ui.model.bossKey, ui.model.db)
+      Window.Rebuild()
+      writes = 0
+      ctrl = true
+      key("Z")
+      assertEqual(writes, 0)
+      assertEqual(Edit.Frames().info:GetText(), "That line was removed or cleared since: nothing changed.")
+    end)
+
+    editTest("6.1b edit: edits to removed lines are listed, dismissed and can be undone", function()
+      local _, ui = open()
+      local w = Edit.Frames()
+      assertFalse(w.orphanBtn:IsShown())
+      dragBy("cd:a", -10)
+      release()
+      _G.RoomForty_Data.plans[1].cds.a = nil
+      _G.RoomForty_Data.plans[1].planRev = 6
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertTrue(w.orphanBtn:IsShown())
+      assertEqual(w.orphanBtn.label:GetText(), "Your edits to removed lines (1)")
+      w.orphanBtn:Fire("OnClick")
+      assertTrue(w.orphans:IsShown())
+      assertEqual(w.orphanRows[1].text:GetText(), "A cooldown: moved 10 s earlier")
+      writes = 0
+      w.orphanRows[1].button:Fire("OnClick")
+      assertEqual(writes, 1)
+      assertFalse(w.orphanBtn:IsShown())
+      assertFalse(w.orphans:IsShown())
+      w.undoBtn:Fire("OnClick")
+      assertTrue(w.orphanBtn:IsShown())
+      assertEqual(#ui.model.orphans, 1)
+    end)
+
+    editTest("6.1b review C3: after Alt-Z the keys work again, and Escape still cancels a drag", function()
+      local _, ui = open()
+      local enabled, enable = 0, ui.frame.EnableKeyboard
+      ui.frame.EnableKeyboard = function(self, on)
+        if on then enabled = enabled + 1 end
+        return enable(self, on)
+      end
+      Window.Close()
+      assertTrue(Window.Open())
+      assertEqual(enabled, 1, "once on a normal open")
+      local function altZ()
+        ui.frame:Fire("OnHide") -- `IsShown` stays true: only the parent was hidden
+        ui.frame:Fire("OnShow")
+      end
+      dragBy("cd:a", 20)
+      altZ()
+      assertFalse(Edit.IsHolding())
+      assertTrue(ui.frame._keyboard)
+      release()
+      dragBy("cd:a", 20)
+      assertFalse(key("ESCAPE"))
+      assertFalse(Edit.IsDragging())
+      release()
+      _G.InCombatLockdown = function() return true end
+      altZ()
+      assertFalse(ui.frame._keyboard, "not in combat")
+      _G.InCombatLockdown = function() return false end
+
+      -- Escape that reaches the strip instead of our keys.
+      altZ()
+      dragBy("cd:a", 20)
+      assertTrue(pressEscape())
+      assertFalse(Edit.IsDragging())
+      release()
+      assertEqual(writes, 0)
+      ui.frame.EnableKeyboard = enable
+    end)
+
+    editTest("6.1b review C4: keys go on to the game after every handled one, and nothing is set in combat", function()
+      local _, ui = open()
+      assertTrue(ui.frame._propagate)
+      local function down(name)
+        ui.frame:Fire("OnKeyDown", name)
+        return ui.frame._propagate
+      end
+      local function up(name)
+        ui.frame:Fire("OnKeyUp", name)
+        return ui.frame._propagate
+      end
+      ctrl = true
+      assertFalse(down("Z"))
+      assertTrue(up("Z"), "after key-up")
+      _G.IsAltKeyDown = function() return true end
+      assertTrue(down("Z"), "with Alt it is the game's")
+      assertTrue(down("Y"))
+      _G.IsAltKeyDown = function() return false end
+      ctrl = false
+
+      dragBy("cd:a", 20)
+      assertFalse(down("ESCAPE"))
+      assertTrue(up("ESCAPE"), "after Escape in a drag")
+      release()
+      assertTrue(ui.frame._propagate, "after a release")
+
+      dragBy("cd:a", 20)
+      down("ESCAPE") -- no key-up: the window goes first
+      Window.Close()
+      assertTrue(ui.frame._propagate, "after close")
+      assertFalse(ui.frame._keyboard)
+
+      -- In combat every path leaves the protected call alone (the mock raises).
+      assertTrue(Window.Open())
+      _G.InCombatLockdown = function() return true end
+      ctrl = true
+      down("Z")
+      up("Z")
+      ui.frame:Fire("OnShow")
+      Window.Close()
+      _G.InCombatLockdown = function() return false end
+    end)
+
+    editTest("6.1b review C6: undo and Dismiss wait for a drag and for Simulate", function()
+      local _, ui = open()
+      local bossKey = ui.model.bossKey
+      dragBy("cd:a", 10)
+      release()
+      writes = 0
+      dragBy("cd:a", 10)
+      ctrl = true
+      key("Z")
+      assertEqual(writes, 0, "not under a drag")
+      assertTrue(Edit.IsDragging())
+      release()
+      assertEqual(writes, 1)
+
+      _G.RoomForty_Data.plans[1].cds.a = nil
+      _G.RoomForty_Data.plans[1].planRev = 6
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      local orphan = ui.model.orphans[1].id
+      writes = 0
+      Edit.ToggleSimulate()
+      assertTrue(Edit.IsSimulating())
+      assertFalse(Edit.Frames().undoBtn._enabled)
+      key("Z")
+      Edit.Undo()
+      Edit.Redo()
+      Edit.Dismiss(orphan)
+      assertEqual(writes, 0, "locked while it plays")
+      assertEqual(Edit.Frames().strip:IsShown(), false)
+      assertEqual(ui.help:GetText(), "Stop the simulation to edit.")
+      assertTrue(Edit.History():CanUndo(bossKey) ~= nil)
+      Edit.ToggleSimulate()
+    end)
+
+    editTest("6.1b review C6: read-only lines don't drag, a drop uses where the button came up", function()
+      local state = open()
+      dragBy("cd:m", 20)
+      assertFalse(Edit.IsDragging(), "a teammate's line")
+      release()
+      assertEqual(writes, 0)
+
+      local x, y = dragBy("cd:a", 10)
+      pointAt(x + 25 * state.view.pps, y) -- moved, no frame before the release
+      release()
+      near(line("cd:a").absT, 65)
+
+      -- Data that came in under a drag shows after a cancel, and after a drop that changes nothing.
+      for _, how in ipairs({ "cancel", "no change" }) do
+        state = open()
+        local cx, cy = dragBy("cd:a", 10)
+        _G.RoomForty_Data.plans[1].cds.c = { row = "r1", spellId = 642, t = 300, timer = "pull", note = "New" }
+        MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+        assertEqual(line("cd:c"), nil)
+        if how == "cancel" then
+          key("ESCAPE")
+        else
+          pointAt(cx, cy)
+        end
+        release()
+        assertTrue(line("cd:c") ~= nil, how)
+        assertEqual(writes, 0, how)
+      end
+    end)
+
+    editTest("6.1b review C6/C8: the badge stays on the ruler, and the recharge tail follows a zoom", function()
+      local state, ui = open()
+      local w = Edit.Frames()
+      TM.ZoomAt(state.view, 0, 3)
+      Window.Rebuild()
+      local tail
+      local draw = w.ghost.Draw
+      w.ghost.Draw = function(item, gx, gy)
+        tail = item.cd and item.tail
+        return draw(item, gx, gy)
+      end
+      local x, y = dragBy("cd:a", -200)
+      local function badgeInside()
+        local bx = w.badge._points[1].x
+        assertTrue(bx >= 0 and bx + w.badge:GetWidth() <= state.view.width, "badge at " .. tostring(bx))
+      end
+      pointAt(Canvas.NAMES_W + 2, y)
+      frame(0)
+      badgeInside()
+      pointAt(Canvas.NAMES_W + state.view.width - 2, y)
+      frame(0)
+      badgeInside()
+      pointAt(x, y)
+      frame(0)
+      assertTrue(tail ~= nil and tail > 0, "the line has a recharge")
+      local before, pps = tail, state.view.pps
+      ui.mouse:Fire("OnMouseWheel", 1)
+      frame()
+      assertTrue(state.view.pps > pps)
+      near(tail / state.view.pps, before / pps)
+      w.ghost.Draw = draw
+      key("ESCAPE")
+    end)
+
+    editTest("6.1b review C8: a phase with no saved time is said plainly", function()
+      local _, ui = open()
+      _G.RoomForty_Data.plans[1].cds.p = { row = "r1", spellId = 31821, ph = 3, pt = 10, timer = "phase", note = "Later" }
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      click("cd:p")
+      assertEqual(Edit.Frames().info:GetText(),
+        "No saved time for phase 3, so this position is a guess. Dragging still shifts it by the same amount.")
+    end)
+
+    editTest("6.1b edit: the ruler sets where Simulate starts, and every way out resets the window", function()
+      local state, ui = open()
+      local w = Edit.Frames()
+      near(Edit.StartTime(), 35)
+      pointAt(Canvas.NAMES_W + TM.TimeToX(state.view, 150), -10)
+      held = true
+      w.ruler:Fire("OnMouseDown", "LeftButton")
+      pointAt(Canvas.NAMES_W + TM.TimeToX(state.view, 180), -10)
+      w.ruler:Fire("OnUpdate")
+      held = false
+      w.ruler:Fire("OnMouseUp", "LeftButton")
+      assertEqual(w.ruler:GetScript("OnUpdate"), nil)
+      near(Edit.StartTime(), 180)
+      assertTrue(w.headTag:IsShown())
+
+      local clock = 5000
+      local realTime = _G.GetTime
+      _G.GetTime = function() return clock end
+      local ways = {
+        { "button", function() w.simBtn:Fire("OnClick") end },
+        { "Stop bar", function() assertTrue(pressEscape()) assertTrue(Window.IsOpen()) end },
+        { "close", function() Window.Close() end },
+        { "boss switch", function() Window.SetBoss(3421, 16) end },
+        { "pull", function() MRF.FireCallback("PULL_STARTED", 10) end },
+      }
+      for _, way in ipairs(ways) do
+        assertTrue(Window.Open(3420, 16))
+        w.simBtn:Fire("OnClick")
+        assertTrue(E.IsSimulating(), way[1])
+        assertEqual(w.simBtn.label:GetText(), "Stop")
+        click("cd:a")
+        assertEqual(Edit.GetSelected(), nil, "locked while it plays")
+        w.ruler:Fire("OnMouseDown", "LeftButton")
+        assertEqual(w.ruler:GetScript("OnUpdate"), nil)
+        way[2]()
+        assertFalse(E.IsSimulating(), way[1])
+        assertFalse(Edit.IsSimulating(), way[1])
+        assertEqual(w.simBtn.label:GetText(), "Simulate", way[1])
+        assertEqual(w.player:GetScript("OnUpdate"), nil, way[1])
+        MRF.FireCallback("PULL_STARTED", 0)
+        E.CancelTest()
+        MRF.EncounterBus.ResetForTests()
+      end
+
+      -- The view follows the playhead.
+      assertTrue(Window.Open(3420, 16))
+      TM.ZoomAt(state.view, 0, 8)
+      state.view.from = 0
+      Window.Rebuild()
+      w.simBtn:Fire("OnClick")
+      clock = clock + 100
+      w.player:Fire("OnUpdate")
+      assertTrue(TM.TimeToX(state.view, 280) >= 0 and TM.TimeToX(state.view, 280) <= state.view.width)
+      w.simBtn:Fire("OnClick")
+      _G.GetTime = realTime
+      assertEqual(writes, 0)
+    end)
   end
 
   if extraTests then extraTests({ RF = MRF, Rem = MRem, frame = newMockFrame, parent = mockUIParent }) end
@@ -5298,6 +6579,28 @@ test("6.1b: a pushed note's lines are read only, and have no orphans", function(
   local normal = session(timelineData()).build()
   assertEqual(normal.mine[1].readOnly, nil)
   assertEqual(normal.others[1].readOnly, true)
+end)
+
+test("6.1b review C7: no line can be dragged before the longest pull timer", function()
+  local TM = Reminders.TimelineModel
+  local model = { phases = { { n = 1, t = 0 } } }
+  local own = { kind = "personal", absT = 5, baseAbsT = 5, base = {} }
+  assertEqual(TM.ClampTime(model, own, -500), -60)
+  assertEqual(TM.ClampTime(model, own, -12), -12)
+  own.absT = -80 -- already earlier: it may move later, never further back
+  assertEqual(TM.ClampTime(model, own, -500), -80)
+  assertEqual(TM.ClampTime(model, own, -70), -70)
+  local early = { kind = "cd", absT = -5, baseAbsT = -5, base = {} }
+  assertEqual(TM.ClampTime(model, early, -500), -60)
+  -- A line of your own that keeps its phase stops at its start, whichever way it keeps it.
+  local phased = { kind = "personal", ph = 2, absT = 130, baseAbsT = 130, base = { pt = 10 } }
+  assertEqual(TM.ClampTime(model, phased, 0), 120, "one saved phase")
+  model.phases = { { n = 1, t = 0 }, { n = 2, t = 120 } }
+  assertEqual(TM.ClampTime(model, phased, 0), 0, "placed by the timeline")
+  phased.phaseMissing = true
+  assertEqual(TM.ClampTime(model, phased, 0), 120)
+  phased.phaseMissing, phased.sharedPaste = nil, true
+  assertEqual(TM.ClampTime(model, phased, 0), 120)
 end)
 
 test("6.1b: undo is skipped when the line changed or was cleared since", function()

@@ -192,6 +192,9 @@ const describeBoss = (
       spellId: num(raw.spellId),
       ...timing(raw),
       at: num(raw.at) ?? 0,
+      // Hiding or muting an added or pasted line is stored on the line itself.
+      ...(raw.hidden === true && { hidden: true }),
+      ...(raw.muted === true && { muted: true }),
     });
   }
   return {

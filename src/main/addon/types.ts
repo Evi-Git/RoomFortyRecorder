@@ -265,6 +265,9 @@ export type PersonalCustomView = {
   ph: number | null;
   /** Epoch seconds the entry was made in game. */
   at: number;
+  /** Turned off or silenced in game. */
+  hidden?: boolean;
+  muted?: boolean;
 };
 
 export type PersonalBossView = {
