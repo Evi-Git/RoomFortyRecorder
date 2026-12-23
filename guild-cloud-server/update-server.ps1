@@ -21,6 +21,12 @@
   Double-click update-server.cmd to run it, or run with -InstallDaily once to
   have Windows run it every morning.
 
+  A run by hand also adds the scheduled task that the app's "Update server"
+  button starts ("RoomFortyRecorder Server Update", as SYSTEM, no schedule),
+  or points the one that is there at this folder. What each run did is written
+  to update-result.json, which the guild server shows in the app. Only one
+  updater runs at a time.
+
 .PARAMETER InstallDaily
   Register a daily scheduled task ("RoomFortyRecorder Server Update") that
   runs this script at -DailyAt (default 06:00) and exits.
@@ -63,6 +69,47 @@ if (-not $ServerDir) { $ServerDir = (Get-Location).Path }
 $ScriptPath = $PSCommandPath
 if (-not $ScriptPath) { $ScriptPath = $MyInvocation.MyCommand.Path }
 
+# What this run did, for the guild server to show in the app (the "Update
+# server" button). A short plain reason, never a path: the details stay in
+# update-server.log. UTF-8 without a BOM (Set-Content -Encoding UTF8 adds one
+# in Windows PowerShell 5.1, and Node's JSON.parse refuses it), written to a
+# temp file and renamed. Only the first call of a run counts, and a failure
+# here never fails the update.
+$ResultFile = Join-Path $ServerDir 'update-result.json'
+$ResultStarted = [DateTime]::UtcNow.ToString('o')
+$script:ResultWritten = $false
+function Write-UpdateResult([bool]$Ok, [string]$From, [string]$To, [string]$Reason) {
+  if ($script:ResultWritten -or $InstallDaily) { return }
+  $script:ResultWritten = $true
+  try {
+    # "$x" makes plain strings: ConvertTo-Json writes a string that came from
+    # Get-Content as an object.
+    $result = [ordered]@{
+      from       = "$From"
+      to         = "$To"
+      ok         = $Ok
+      reason     = "$Reason"
+      startedAt  = $ResultStarted
+      finishedAt = [DateTime]::UtcNow.ToString('o')
+    }
+    $json = ConvertTo-Json -InputObject $result -Compress
+    $temp = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath("$ResultFile.tmp")
+    [IO.File]::WriteAllText($temp, $json, (New-Object Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $temp -Destination $ResultFile -Force
+  } catch { }
+}
+
+# The first sentence of an error message without the parts in brackets, or
+# $Fallback when it is long or names a path or web address.
+function Get-PlainReason([string]$Message, [string]$Fallback) {
+  $text = $Message -replace '(?s)(failed node --check).*$', '$1.'
+  $text = ($text -replace '\s+', ' ' -replace ' \([^)]*\)', '').Trim()
+  $text = @($text -split '(?<=[.!?]) ')[0]
+  if (-not $text -or $text.Length -gt 200 -or $text -match '[A-Za-z]:[\\/]|\\\\') { return $Fallback }
+  if ($text -notmatch '[.!?]$') { $text = "$text." }
+  return $text
+}
+
 # Any error nobody caught: log it and keep the window open so it can be read.
 trap {
   $message = "Unexpected error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
@@ -70,6 +117,10 @@ trap {
   try {
     Add-Content -Path (Join-Path $ServerDir 'update-server.log') -Value ('{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $message)
   } catch { }
+  try {
+    Write-UpdateResult $false "$current" "$Tag" 'The updater stopped on an unexpected error. Details are in update-server.log on the server PC.'
+  } catch { }
+  try { Exit-UpdateLock } catch { }
   if (-not $Quiet) { Read-Host 'Press Enter to close' | Out-Null }
   exit 1
 }
@@ -89,7 +140,60 @@ function Write-Log([string]$Message, [string]$Color = 'Gray') {
   try { Add-Content -Path $LogFile -Value $line } catch { }
 }
 
+# One updater at a time on this PC, whoever starts it: the app's button (as
+# SYSTEM), the daily task or an administrator, and also a -NoRestart test. Two
+# at once would stop the server and swap files under each other. Windows frees
+# the lock when its process ends, so a killed run can't block the next one.
+$UpdateLockName = 'Global\RoomFortyRecorder Server Update'
+$script:UpdateLock = $null
+
+function Get-InnermostError($Problem) {
+  while ($Problem.InnerException) { $Problem = $Problem.InnerException }
+  return $Problem
+}
+
+# $false: another updater has it.
+function Enter-UpdateLock {
+  $mutex = $null
+  try {
+    # Without these rights a lock made by SYSTEM is closed to administrators.
+    $rights = New-Object Security.AccessControl.MutexSecurity
+    foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+      $who = New-Object Security.Principal.SecurityIdentifier($sid)
+      $rights.AddAccessRule((New-Object Security.AccessControl.MutexAccessRule($who, 'FullControl', 'Allow')))
+    }
+    $created = $false
+    $mutex = New-Object Threading.Mutex($false, $UpdateLockName, [ref]$created, $rights)
+    if (-not $mutex.WaitOne(0)) {
+      $mutex.Close()
+      return $false
+    }
+  } catch {
+    $problem = Get-InnermostError $_.Exception
+    # Not allowed to open it: someone with other rights holds it.
+    if ($problem -is [UnauthorizedAccessException]) { return $false }
+    # Its last holder was killed: it is ours now.
+    if ($problem -isnot [Threading.AbandonedMutexException]) {
+      Write-Log "Could not check for another running update ($($problem.Message)); going on." 'Yellow'
+      if ($mutex) { $mutex.Close() }
+      return $true
+    }
+  }
+  $script:UpdateLock = $mutex
+  return $true
+}
+
+function Exit-UpdateLock {
+  if (-not $script:UpdateLock) { return }
+  $mutex = $script:UpdateLock
+  $script:UpdateLock = $null
+  $mutex.ReleaseMutex()
+  $mutex.Close()
+}
+
 function Finish([int]$Code) {
+  # Before waiting for Enter: a window left open must not block the next run.
+  try { Exit-UpdateLock } catch { }
   if (-not $Quiet) {
     Write-Host ''
     Read-Host 'Press Enter to close' | Out-Null
@@ -285,6 +389,32 @@ function Find-ServerTask {
   } catch { }
 }
 
+# True only when the server's task could not be started again: it is set to
+# "Run only when user is logged on" and that user is certainly signed out (none
+# of a desktop's own processes are theirs). Only reads. When something can't be
+# read the answer is $false, so the update goes on as it did before this check.
+function Test-ServerSignedOut {
+  if ($NoRestart -or -not $script:ServerTask) { return $false }
+  try {
+    $principal = @(Get-ScheduledTask -TaskName $script:ServerTask)[0].Principal
+    if (@('Interactive', 'InteractiveToken') -notcontains "$($principal.LogonType)") { return $false }
+    $sid = "$($principal.UserId)"
+    if ($sid -notmatch '^S-1-') {
+      $sid = (New-Object Security.Principal.NTAccount($sid)).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    $filter = "SessionId <> 0 AND (Name = 'explorer.exe' OR Name = 'sihost.exe' OR Name = 'taskhostw.exe')"
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter $filter)) {
+      $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+      if ($owner.ReturnValue -ne 0 -or -not $owner.Sid) { throw 'a process does not say whose it is' }
+      if ($owner.Sid -eq $sid) { return $false }
+    }
+    return $true
+  } catch {
+    Write-Log "  couldn't check whether the server task's user is signed in ($($_.Exception.Message)); going on"
+    return $false
+  }
+}
+
 function Get-ServerProcesses {
   try {
     return @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
@@ -369,22 +499,97 @@ if (-not $NoRestart -and -not (Test-Admin)) {
   exit 0
 }
 
-# ---- Daily task -------------------------------------------------------------
-if ($InstallDaily) {
-  $time = [datetime]::ParseExact($DailyAt, 'HH:mm', $null)
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+# ---- Update task ------------------------------------------------------------
+# One task runs this script as SYSTEM: on a schedule (-InstallDaily), or only
+# when the guild server starts it (the app's "Update server" button). $More:
+# Trigger and Force for the daily one.
+function New-UpdateTaskAction {
+  return New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Quiet' -f $ScriptPath) `
     -WorkingDirectory $ServerDir
-  $trigger = New-ScheduledTaskTrigger -Daily -At $time
+}
+
+function Register-UpdateTask([hashtable]$More = @{}) {
+  $action = New-UpdateTaskAction
   $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-  Register-ScheduledTask -TaskName $UpdateTaskName -Action $action -Trigger $trigger `
-    -Principal $principal -Settings $settings -Force | Out-Null
+  Register-ScheduledTask -TaskName $UpdateTaskName -Action $action `
+    -Principal $principal -Settings $settings @More | Out-Null
+}
+
+# Is this the folder the server runs from? Yes when its scheduled task starts
+# here, or when no task runs a server on this PC. No for a copy somewhere else.
+function Test-ServerFolder {
+  Find-ServerTask
+  if (-not $script:ServerTask) { return $true }
+  $here = $ServerDir.TrimEnd('\')
+  foreach ($action in @(@(Get-ScheduledTask -TaskName $script:ServerTask)[0].Actions)) {
+    $folder = [Environment]::ExpandEnvironmentVariables("$($action.WorkingDirectory)").Trim('"').TrimEnd('\')
+    if ($folder -eq $here) { return $true }
+    $command = [Environment]::ExpandEnvironmentVariables("$($action.Execute) $($action.Arguments)")
+    if ($command.IndexOf("$here\server.mjs", [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+  }
+  return $false
+}
+
+# The script a task runs: what follows -File in its only action, or ''.
+function Get-TaskScript($Task) {
+  $actions = @($Task.Actions)
+  if ($actions.Count -eq 1 -and "$($actions[0].Arguments)" -match '-File\s+(?:"([^"]+)"|(\S+))') {
+    return "$($Matches[1])$($Matches[2])"
+  }
+  return ''
+}
+
+# A run by hand (not -Quiet, which is how the task itself runs) in the server's
+# own folder makes sure the task exists and runs this script. A new one has no
+# schedule; one that points at another folder (the server was moved) gets only
+# its action changed. Never fails the update.
+function Confirm-UpdateTask {
+  if ($Quiet -or $NoRestart -or -not (Test-Admin)) { return }
+  try {
+    $task = @(Get-ScheduledTask -TaskName $UpdateTaskName -ErrorAction SilentlyContinue)[0]
+    $runs = ''
+    if ($task) {
+      $runs = Get-TaskScript $task
+      # This one already, or a task this script didn't make.
+      if (-not $runs -or $runs -eq $ScriptPath) { return }
+    }
+    if (-not (Test-ServerFolder)) {
+      Write-Log "The task '$($script:ServerTask)' runs the server from another folder, so the task '$UpdateTaskName' is left alone." 'Yellow'
+      return
+    }
+    if ($task) {
+      Set-ScheduledTask -TaskName $UpdateTaskName -Action (New-UpdateTaskAction) | Out-Null
+      Write-Log "The task '$UpdateTaskName' ran $runs. It runs $ScriptPath now; its schedule is as it was." 'Green'
+      Write-LooseAccessWarning
+      return
+    }
+    Register-UpdateTask
+    Write-Log "Added the task '$UpdateTaskName' (no schedule). The Update server button in the app can use it now." 'Green'
+    Write-LooseAccessWarning
+  } catch {
+    Write-Log "Could not set up the task '$UpdateTaskName', so the app can't update this server yet: $($_.Exception.Message)" 'Yellow'
+  }
+}
+
+if ($InstallDaily) {
+  $time = [datetime]::ParseExact($DailyAt, 'HH:mm', $null)
+  $trigger = New-ScheduledTaskTrigger -Daily -At $time
+  # -Force also replaces the task without a schedule.
+  Register-UpdateTask @{ Trigger = $trigger; Force = $true }
   Write-Log "Daily update task installed: '$UpdateTaskName' at $DailyAt. It only installs releases you have published." 'Green'
   Write-Log "To remove it: Unregister-ScheduledTask -TaskName '$UpdateTaskName'"
   Write-LooseAccessWarning
   Finish 0
 }
+
+# The other run writes its own result, so this one leaves no trace but the log.
+if (-not (Enter-UpdateLock)) {
+  Write-Log 'An update is already running.' 'Yellow'
+  Finish 0
+}
+Confirm-UpdateTask
 
 # ---- Find the release ---------------------------------------------------------
 # -Tag picks a release on purpose (also an older one); otherwise only newer.
@@ -402,6 +607,8 @@ try {
   if ($release.draft -eq $true) { throw "$Tag is still a draft. Publish it first." }
 } catch {
   Write-Log "Could not find the latest release: $($_.Exception.Message)" 'Red'
+  $why = Get-PlainReason $_.Exception.Message 'GitHub gave no usable answer.'
+  Write-UpdateResult $false '' "$Tag" "Could not find the latest release. $why"
   Finish 1
 }
 
@@ -410,6 +617,7 @@ if (Test-Path $VersionFile) { $current = (Get-Content $VersionFile -Raw).Trim() 
 
 if ($current -eq $Tag -and -not $Force) {
   Write-Log "Server is already on $Tag. Nothing to do." 'Green'
+  Write-UpdateResult $true $current $current "$Tag is the latest published release, and the server is already on it."
   Finish 0
 }
 
@@ -418,6 +626,7 @@ if ($current -eq $Tag -and -not $Force) {
 if (-not $PinnedTag -and -not $Force -and $current -match $TagPattern -and
     ([version]($Tag.TrimStart('vV')) -lt [version]($current.TrimStart('vV')))) {
   Write-Log "The latest release ($Tag) is older than this server ($current). Not going back; use -Tag $Tag to do that on purpose." 'Yellow'
+  Write-UpdateResult $true $current $current "The latest published release is $Tag, which is older than this server."
   Finish 0
 }
 
@@ -491,7 +700,9 @@ try {
   Write-Log '  files check out' 'Green'
 } catch {
   Write-Log "Download or check failed, nothing changed: $($_.Exception.Message)" 'Red'
+  $why = Get-PlainReason $_.Exception.Message 'The download or a check of its files failed.'
   Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+  Write-UpdateResult $false $current $Tag "$why Nothing was changed."
   Finish 1
 }
 
@@ -503,6 +714,14 @@ if ($NoRestart) {
   Write-Log "  server runs as scheduled task '$($script:ServerTask)'"
 } else {
   Write-Log '  no scheduled task found; Node will be restarted in its own window'
+}
+
+if (Test-ServerSignedOut) {
+  Write-Log "The task '$($script:ServerTask)' only runs while its Windows user is signed in, and that user is signed out: the server could not be started again. Nothing was changed." 'Red'
+  Write-Log '  Sign in as that user and try again, or choose "Run whether user is logged on or not" for the task in Task Scheduler.' 'Yellow'
+  Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+  Write-UpdateResult $false $current $Tag 'The server only runs while its Windows user is signed in on the server PC, and that user is signed out. Nothing was changed.'
+  Finish 1
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -542,6 +761,7 @@ try {
 } catch {
   Write-Log "Install failed: $($_.Exception.Message)" 'Red'
   Restore-Backup
+  Write-UpdateResult $false $current $Tag "$Tag could not be installed, so the old version was put back."
   Finish 1
 }
 
@@ -554,14 +774,17 @@ if (-not $NoRestart) {
     Restore-Backup
     if (Wait-Healthy 45) {
       Write-Log "Back on $fromLabel. Check the server window or Task Scheduler for the error." 'Yellow'
+      Write-UpdateResult $false $current $Tag "$Tag did not start properly, so the old version is back."
     } else {
       Write-Log 'The previous version is not answering either. Check Task Scheduler.' 'Red'
+      Write-UpdateResult $false $current $Tag "$Tag did not start properly, and the old version is not answering either. Check the server PC."
     }
     Finish 1
   }
 }
 
 Write-Log "Server updated to $Tag." 'Green'
+Write-UpdateResult $true $current $Tag ''
 Write-LooseAccessWarning
 
 # ---- Housekeeping ----------------------------------------------------------------

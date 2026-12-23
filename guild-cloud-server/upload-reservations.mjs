@@ -47,6 +47,21 @@ export const heldByOther = (reservations, key, userId, now) => {
   return isLive(entry, now) && !same(entry.userId, userId);
 };
 
+/**
+ * Names of members who asked for an upload URL in the last `withinMs` and
+ * have not registered the recording yet, with how many each: "Evi",
+ * "Bram (2)". Most likely still uploading; one that was given up shows too.
+ */
+export const uploadingNow = (reservations, now, withinMs = 60 * 60 * 1000) => {
+  const counts = new Map();
+  for (const entry of Object.values(reservations)) {
+    if (!isLive(entry, now) || !(now - entry.at < withinMs)) continue;
+    const name = String(entry.userName || 'someone');
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return [...counts].map(([name, n]) => (n > 1 ? `${name} (${n})` : name));
+};
+
 /** Drops the reservation for `key`. */
 export const release = (reservations, key) => {
   delete reservations[key];
