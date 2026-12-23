@@ -1,19 +1,24 @@
 /**
  * [RoomFortyRecorder] Home ("Your week"): the pure parts. Night stats, boss
- * rows and the "needs your attention" chips are worked out here from plain
- * inputs, so they are tested without React (homeModel.test.ts).
+ * rows, the ranked list of problems (Home's chips and the sidebar strip) and
+ * the "needs your attention" chips are worked out here from plain inputs, so
+ * they are tested without React (homeModel.test.ts).
  */
 import { RecStatus } from 'main/types';
+import type { ErrorReport } from 'main/types';
+import type { AddonProblem } from '../addon/addonStatus';
 import { VideoCategory } from 'types/VideoCategory';
 import { isReset } from '../resets';
-import type {
-  PullLine,
-  RecorderLine,
-  ServerLine,
-  WatcherLine,
+import {
+  asSignedOut,
+  type PullLine,
+  type RecorderLine,
+  type ServerLine,
+  type SignIn,
+  type WatcherLine,
 } from '../sidebarStatus';
 import type { ServerCheck } from '../serverVersion';
-import type { SettingsSection } from '../nav/targets';
+import type { SettingsCardId, SettingsSection } from '../nav/targets';
 
 /** The bits of a pull summary Home reads (a `PullSummary` fits). */
 export type HomePull = {
@@ -193,11 +198,13 @@ export const homeTitle = (name?: string | null): string => {
   return who ? `Your week, ${who}` : 'Your week';
 };
 
-// ---- Needs your attention ----------------------------------------------------
+// ---- Problems (sidebar strip and Home) ----------------------------------------
 
 export type ChipAction =
-  | { kind: 'settings'; tab: SettingsSection }
-  | { kind: 'update' };
+  | { kind: 'settings'; tab: SettingsSection; section?: SettingsCardId }
+  | { kind: 'updates' }
+  /** The sidebar strip's details, where the fix is. */
+  | { kind: 'details' };
 
 export type AttentionChip = {
   id: string;
@@ -205,9 +212,156 @@ export type AttentionChip = {
   text: string;
   /** The longer line (hover), when there is one. */
   title?: string;
-  /** Where the chip goes; none = the fix is in the status card. */
+  /** Where the chip goes; none = nothing to do. */
   action?: ChipAction;
 };
+
+export type ProblemId =
+  | 'recorder'
+  | 'watcher'
+  | 'signin'
+  | 'uploads'
+  | 'pull'
+  | 'addon'
+  | 'crash';
+
+export type Problem = AttentionChip & {
+  id: ProblemId;
+  tone: 'bad' | 'warn';
+  /** Shorter wording for the sidebar strip (else `text`). */
+  short?: string;
+  action: ChipAction;
+};
+
+/**
+ * Where to fix a recorder that isn't ready. Log folder problems are on the
+ * Game tab, storage and buffer folders on the Application tab; an OBS fatal
+ * error has no fix in Settings, so the strip's details say what happened.
+ */
+export const recorderFix = (status: RecStatus, error: string): ChipAction => {
+  if (status === RecStatus.FatalError) return { kind: 'details' };
+  if (/storage|buffer/i.test(error))
+    return { kind: 'settings', tab: 'application' };
+  if (/log/i.test(error)) return { kind: 'settings', tab: 'game' };
+  return { kind: 'settings', tab: 'application' };
+};
+
+export type ProblemInput = {
+  recorder: RecorderLine;
+  /** Where the recorder problem goes (see `recorderFix`). */
+  recorderAction?: ChipAction;
+  watcher: WatcherLine | null;
+  /**
+   * The last settled sign-in state (never `connecting`: see `settleSignIn`);
+   * null before the first answer.
+   */
+  signIn: SignIn | null;
+  /** The saved Discord name (`off` without one is "not signed in"). */
+  savedName: string;
+  /** The guild server line for that state (`serverLine`). */
+  server: ServerLine;
+  /** The short words for that state ("Not signed in"). */
+  signInLabel: string;
+  failedUploads: number;
+  pull: PullLine | null;
+  addon: AddonProblem | null;
+  crashReports: ErrorReport[];
+};
+
+const GAME: ChipAction = { kind: 'settings', tab: 'game' };
+
+/** Is the sign-in something the raider has to know about? */
+const signInProblem = (input: ProblemInput): Problem | null => {
+  const state = asSignedOut(input.signIn, input.savedName)?.state;
+  if (
+    state !== 'signedOut' &&
+    state !== 'offline' &&
+    state !== 'expired' &&
+    state !== 'refused'
+  ) {
+    return null;
+  }
+  return {
+    id: 'signin',
+    tone: state === 'signedOut' ? 'warn' : 'bad',
+    text: input.server.lead,
+    short: input.signInLabel,
+    action: { kind: 'settings', tab: 'pro' },
+  };
+};
+
+/**
+ * Everything wrong right now, worst first. The sidebar strip shows the first
+ * and counts the rest; Home shows one chip each, so the two never disagree.
+ */
+export const problemList = (input: ProblemInput): Problem[] => {
+  const { recorder, watcher, pull, failedUploads, addon, crashReports } = input;
+  const problems: Problem[] = [];
+
+  if (recorder.tone === 'bad') {
+    problems.push({
+      id: 'recorder',
+      tone: 'bad',
+      text: recorder.text,
+      action: input.recorderAction ?? { kind: 'details' },
+    });
+  }
+  if (watcher) {
+    problems.push({
+      id: 'watcher',
+      tone: 'warn',
+      text: watcher.text,
+      title: watcher.title,
+      action: GAME,
+    });
+  }
+  const signIn = signInProblem(input);
+  if (signIn) problems.push(signIn);
+  if (failedUploads > 0) {
+    problems.push({
+      id: 'uploads',
+      tone: 'bad',
+      text: `${failedUploads} upload${failedUploads === 1 ? '' : 's'} failed`,
+      action: { kind: 'details' },
+    });
+  }
+  if (pull && (pull.tone === 'bad' || pull.tone === 'warn')) {
+    problems.push({
+      id: 'pull',
+      tone: pull.tone,
+      text: pull.text,
+      title: pull.title,
+      action: GAME,
+    });
+  }
+  if (addon) {
+    problems.push({
+      id: 'addon',
+      tone: addon.tone,
+      text: addon.text,
+      title: addon.title,
+      action:
+        addon.fix === 'wowFolder'
+          ? { kind: 'settings', tab: 'game', section: 'addon' }
+          : { kind: 'updates' },
+    });
+  }
+  if (crashReports.length > 0) {
+    problems.push({
+      id: 'crash',
+      tone: 'bad',
+      text:
+        crashReports.length === 1
+          ? 'Crash report'
+          : `${crashReports.length} crash reports`,
+      title: crashReports[crashReports.length - 1].reason,
+      action: { kind: 'details' },
+    });
+  }
+  return problems;
+};
+
+// ---- Needs your attention ----------------------------------------------------
 
 /** The app updater's state (main/AppUpdater.ts `UpdateStatus['state']`). */
 export type UpdateState =
@@ -218,91 +372,32 @@ export type UpdateState =
   | 'ready'
   | 'error';
 
-/**
- * Where to fix a recorder that isn't ready. Log folder problems are on the
- * Game tab, storage and buffer folders on the Application tab; an OBS fatal
- * error has no fix in Settings, so no link.
- */
-export const recorderFix = (
-  status: RecStatus,
-  error: string,
-): ChipAction | undefined => {
-  if (status === RecStatus.FatalError) return undefined;
-  if (/storage|buffer/i.test(error))
-    return { kind: 'settings', tab: 'application' };
-  if (/log/i.test(error)) return { kind: 'settings', tab: 'game' };
-  return { kind: 'settings', tab: 'application' };
-};
-
-export type AttentionInput = {
-  recorder: RecorderLine;
-  /** Where the recorder chip goes (see `recorderFix`). */
-  recorderAction?: ChipAction;
-  server: ServerLine;
-  /** The sign-in is connected (the server line shows its version). */
-  serverConnected: boolean;
-  /** Sign-in is still connecting (start-up): not a problem yet. */
-  signingIn?: boolean;
+export type AttentionInput = ProblemInput & {
   serverCheck: ServerCheck;
-  watcher: WatcherLine | null;
-  pull: PullLine | null;
-  failedUploads: number;
-  /** The updater's state; `updateReady` also counts (App's own flag). */
+  /** The updater's state; `updateReady` also counts. */
   updateState: UpdateState;
   updateReady: boolean;
   /** "1.9.178", when known. */
   appVersion?: string;
 };
 
-const TONE_ORDER = { bad: 0, warn: 1, good: 2 } as const;
-
 /**
- * The chips under the header. Problems first (red, then yellow), each worded
- * by the sidebar's status-card lines so the two never disagree; then the
- * good ones. No problem at all -> one quiet "All set".
+ * The chips under the header: the problems (`problemList`), then an older
+ * guild server and a waiting app update, then the good ones. Nothing to act
+ * on -> one quiet "All set" (not before the sign-in has answered).
  */
 export const attentionChips = (input: AttentionInput): AttentionChip[] => {
-  const {
-    recorder,
-    server,
-    serverConnected,
-    serverCheck,
-    watcher,
-    pull,
-    failedUploads,
-    updateState,
-    appVersion,
-  } = input;
+  const { server, serverCheck, updateState, appVersion } = input;
   const updateReady = input.updateReady || updateState === 'ready';
-  const chips: AttentionChip[] = [];
+  const serverConnected = input.signIn?.state === 'connected';
+  const chips: AttentionChip[] = problemList(input);
 
-  if (recorder.tone === 'bad') {
+  if (serverConnected && serverCheck.state === 'behind') {
     chips.push({
-      id: 'recorder',
-      tone: 'bad',
-      text: recorder.text,
-      action: input.recorderAction,
-    });
-  }
-  if (watcher) {
-    chips.push({
-      id: 'watcher',
-      tone: 'warn',
-      text: watcher.text,
-      title: watcher.title,
-    });
-  }
-  if (!serverConnected && !input.signingIn) {
-    chips.push({
-      id: 'server',
-      tone: server.tone === 'bad' ? 'bad' : 'warn',
-      text: server.lead,
-    });
-  } else if (serverCheck.state === 'behind') {
-    chips.push({
-      id: 'server',
+      id: 'serverbehind',
       tone: 'warn',
       text: `${server.lead} ${server.trail}`.trim(),
+      action: { kind: 'updates' },
     });
   }
   if (updateReady) {
@@ -310,27 +405,11 @@ export const attentionChips = (input: AttentionInput): AttentionChip[] => {
       id: 'update',
       tone: 'warn',
       text: 'App update ready · restart to install',
-      action: { kind: 'update' },
-    });
-  }
-  if (failedUploads > 0) {
-    chips.push({
-      id: 'uploads',
-      tone: 'bad',
-      text: `${failedUploads} upload${failedUploads === 1 ? '' : 's'} failed`,
-    });
-  } else if (pull && (pull.tone === 'bad' || pull.tone === 'warn')) {
-    chips.push({
-      id: 'pull',
-      tone: pull.tone,
-      text: pull.text,
-      title: pull.title,
+      action: { kind: 'updates' },
     });
   }
 
-  chips.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
-
-  if (chips.length === 0) {
+  if (chips.length === 0 && input.signIn) {
     chips.push({ id: 'allset', tone: 'good', text: 'All set' });
   }
   if (!updateReady && updateState === 'downloading') {

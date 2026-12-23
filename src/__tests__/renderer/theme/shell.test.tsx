@@ -360,8 +360,10 @@ describe('Wave 7.3 shell glass (Atmospheric Glass §2, §5, §6)', () => {
     expect(offenders).toEqual([]);
 
     [
-      'containers/ApplicationStatusCard/Status.tsx',
+      'containers/ApplicationStatusCard/StatusStrip.tsx',
+      'containers/ApplicationStatusCard/StatusDetails.tsx',
       'containers/ApplicationStatusCard/CloudStatus.tsx',
+      'recorder/RecorderDetails.tsx',
       'containers/ApplicationStatusCard/ErrorReporter.tsx',
       'TestButton.tsx',
     ].forEach((file) => {

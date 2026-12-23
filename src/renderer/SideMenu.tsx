@@ -9,14 +9,10 @@ import {
 } from 'lucide-react';
 import {
   ActivityStatus,
-  CombatLoggingStatus,
   AppState,
-  ErrorReport,
   InstantReplayState,
-  MicStatus,
   Pages,
   RecStatus,
-  SaveStatus,
 } from 'main/types';
 import {
   Dispatch,
@@ -36,9 +32,9 @@ import { SidebarRailContext } from './components/Menu/Menu';
 import TestButton from './TestButton';
 import BugButton from './BugButton';
 import LiveButton from './LiveButton';
-import ApplicationStatusCard from './containers/ApplicationStatusCard/ApplicationStatusCard';
+import StatusStrip from './containers/ApplicationStatusCard/StatusStrip';
 import UpdateNotifier from './containers/UpdateNotifier/UpdateNotifier';
-import UpdateCheck from './containers/UpdateNotifier/UpdateCheck';
+import { startAppUpdateStore, useAppUpdate } from './updates/store';
 import { Phrase } from 'localisation/phrases';
 import { Button } from './components/Button/Button';
 import { Tooltip } from './components/Tooltip/Tooltip';
@@ -65,16 +61,9 @@ interface IProps {
   appState: AppState;
   setAppState: React.Dispatch<React.SetStateAction<AppState>>;
   persistentProgressRef: RefObject<number>;
-  error: string;
-  micStatus: MicStatus;
-  errorReports: ErrorReport[];
-  savingStatus: SaveStatus;
   config: ConfigurationSchema;
-  setConfig: Dispatch<SetStateAction<ConfigurationSchema>>;
-  updateAvailable: boolean;
   recorderCategory: VideoCategory | undefined;
   activityStatus: ActivityStatus | null;
-  combatLoggingStatus: CombatLoggingStatus;
   setPreviewEnabled: Dispatch<SetStateAction<boolean>>;
   instantReplayState: InstantReplayState;
   setInstantReplayState: Dispatch<SetStateAction<InstantReplayState>>;
@@ -100,20 +89,12 @@ const SideMenu = (props: IProps) => {
     recorderCategory,
     videoCounters,
     appState,
-    error,
-    micStatus,
-    errorReports,
-    savingStatus,
     config,
-    setConfig,
-    updateAvailable,
     activityStatus,
-    combatLoggingStatus,
     setPreviewEnabled,
     instantReplayState,
   } = props;
 
-  const [appVersion, setAppVersion] = useState<string>();
   // [RoomFortyRecorder] The sidebar folds down to an icon strip; the page
   // next to it takes the room.
   // Below NARROW_PX wide it starts folded; a choice made at that width is
@@ -139,19 +120,10 @@ const SideMenu = (props: IProps) => {
   const { language } = appState;
   const lastManualStartStopClickRef = useRef(0);
 
-  useEffect(() => {
-    const unsubscribe = window.electron.ipcRenderer.on(
-      'updateVersionDisplay',
-      (t: unknown) => {
-        if (typeof t === 'string') {
-          setAppVersion(t.split('v')[1] as string);
-        }
-      },
-    );
-    return () => {
-      unsubscribe?.();
-    };
-  }, []);
+  // [RoomFortyRecorder] The sidebar is there from the start, so the updater's
+  // one-time messages (the version) are caught for every page.
+  useEffect(() => startAppUpdateStore(), []);
+  const { version: appVersion } = useAppUpdate();
 
   useEffect(() => {
     // If the recording status changes, reset the last manual start/stop click time.
@@ -263,7 +235,10 @@ const SideMenu = (props: IProps) => {
 
   const visible = visibleDestinations(permissions);
   const homeDestination = visible.find((d) => d.group === 'home');
-  const setupDestinations = visible.filter((d) => d.group === 'setup');
+  // Updates has its own arrow in the bottom row, not a setup button.
+  const setupDestinations = visible.filter(
+    (d) => d.group === 'setup' && d.id !== 'updates',
+  );
 
   const numTotalVideos = Object.values(videoCounters).reduce(
     (t, v) => t + v,
@@ -414,6 +389,9 @@ const SideMenu = (props: IProps) => {
     );
   };
 
+  // Where focus goes when the status strip disappears from under it.
+  const belowStripRef = useRef<HTMLDivElement>(null);
+
   return (
     <SidebarRailContext.Provider value={rail}>
       <div
@@ -502,7 +480,7 @@ const SideMenu = (props: IProps) => {
           </button>
         )}
 
-        {/* Only this list scrolls; the status card and Go live stay put. */}
+        {/* Only this list scrolls; the status strip and Go live stay put. */}
         <ScrollArea
           ref={listRef}
           className="w-full flex-1 min-h-0 mt-3"
@@ -523,61 +501,50 @@ const SideMenu = (props: IProps) => {
         </ScrollArea>
 
         <div className="mt-auto w-full shrink-0 border-t border-panel-line pt-2">
-          <ApplicationStatusCard
-            compact={rail}
-            recorderStatus={recorderStatus}
-            activityStatus={activityStatus}
-            error={error}
-            micStatus={micStatus}
-            errorReports={errorReports}
-            savingStatus={savingStatus}
-            config={config}
-            setConfig={setConfig}
-            appState={appState}
-            combatLoggingStatus={combatLoggingStatus}
-            setPreviewEnabled={setPreviewEnabled}
-          />
-          <LiveButton compact={rail} />
-          <div
-            className={`mt-2 flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-8 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
-              rail
-                ? 'grid grid-cols-2 justify-items-center gap-x-0.5 gap-y-0.5 [&_button]:h-7 [&_button]:w-6'
-                : 'gap-x-0.5 gap-y-1 [&_button]:w-7'
-            }`}
-          >
-            {setupDestinations.map(renderSetupButton)}
-            <UpdateNotifier
-              updateAvailable={updateAvailable}
-              appState={appState}
-            />
-            <DiagnosticsDialog
-              appState={appState}
-              setPreviewEnabled={setPreviewEnabled}
+          <StatusStrip compact={rail} nextRef={belowStripRef} />
+          <div ref={belowStripRef} className="contents">
+            <LiveButton compact={rail} />
+            <div
+              // Seven 28px buttons with 1px gaps fit one row at 232px.
+              className={`mt-2 flex flex-wrap items-center justify-center text-foreground [&_svg]:h-4 [&_svg]:w-4 [&_button]:h-7 [&_button]:text-foreground [&_button:hover]:text-foreground-lighter ${
+                rail
+                  ? 'grid grid-cols-2 justify-items-center gap-x-0.5 gap-y-0.5 [&_button]:w-6'
+                  : 'gap-x-px gap-y-1 [&_button]:w-7'
+              }`}
             >
-              <Button
-                variant="ghost"
-                size="icon"
-                title="Diagnostics"
-                aria-label="Diagnostics"
+              {setupDestinations.map(renderSetupButton)}
+              <UpdateNotifier
+                open={currentId === 'updates'}
+                onOpen={(newTab) => openDestination('updates', newTab)}
+              />
+              <DiagnosticsDialog
+                appState={appState}
+                setPreviewEnabled={setPreviewEnabled}
               >
-                <FileText size={16} />
-              </Button>
-            </DiagnosticsDialog>
-            <TestButton
-              recorderStatus={recorderStatus}
-              appState={appState}
-              activityStatus={activityStatus}
-            />
-            <BugButton
-              appState={appState}
-              setPreviewEnabled={setPreviewEnabled}
-            />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title="Diagnostics"
+                  aria-label="Diagnostics"
+                >
+                  <FileText size={16} />
+                </Button>
+              </DiagnosticsDialog>
+              <TestButton
+                recorderStatus={recorderStatus}
+                appState={appState}
+                activityStatus={activityStatus}
+              />
+              <BugButton
+                appState={appState}
+                setPreviewEnabled={setPreviewEnabled}
+              />
+            </div>
           </div>
-          {!rail && (
-            <UpdateCheck
-              versionLabel={getLocalePhrase(language, Phrase.Version)}
-              version={appVersion}
-            />
+          {!rail && appVersion && (
+            <div className="mt-1 text-center font-sans text-xs text-foreground">
+              {`${getLocalePhrase(language, Phrase.Version)} ${appVersion}`}
+            </div>
           )}
         </div>
       </div>

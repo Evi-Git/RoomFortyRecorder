@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import {
   DEFAULT_BOSSES,
   analyzeBossReport,
+  mainRole,
   mergeBossTotals,
   parseSummary,
   progressionFights,
@@ -18,8 +19,12 @@ import {
   serverSlug,
   roleForSpec,
   rolesFromPlayerDetails,
+  specBreakdown,
+  specCountsFromPlayerDetails,
+  specPullsOf,
   specsFromPlayerDetails,
 } from './recruit-analyze.mjs';
+import { MIN_SPEC_PULLS } from './recruit-score.mjs';
 import { fetchRaiderIoGuilds } from './recruit-clients.mjs';
 import { writeJsonSafe } from './safe-json.mjs';
 
@@ -316,6 +321,7 @@ export const createRecruitCrawler = ({
       actors: report.masterData?.actors || [],
       abilities: report.masterData?.abilities || [],
       specs: specsFromPlayerDetails(report.playerDetails),
+      specCounts: specCountsFromPlayerDetails(report.playerDetails),
       roles: rolesFromPlayerDetails(report.playerDetails),
       deaths,
       debuffs,
@@ -372,14 +378,54 @@ export const createRecruitCrawler = ({
 
   // ---- The crawl ------------------------------------------------------------------
 
-  const inGroup = (player, group) => {
-    if (group.role) {
-      return (player.role || roleForSpec(player.className, player.spec)) === group.role;
+  // Pulls that put a player in a group: a role, or a class with optional
+  // specs. `main` looks at what they mostly played on this boss; otherwise
+  // any spec with enough pulls counts.
+  const groupPulls = (player, group, main) => {
+    if (group.role) return main && mainRole(player) === group.role ? player.pulls : 0;
+    if (norm(player.className) !== norm(group.className)) return 0;
+    const wanted = (spec) => !group.specs?.length || group.specs.some((s) => norm(s) === norm(spec));
+    if (main) return wanted(player.spec) ? player.pulls : 0;
+    return Object.entries(specPullsOf(player))
+      .filter(([spec, n]) => n >= MIN_SPEC_PULLS && wanted(spec))
+      .reduce((sum, [, n]) => sum + n, 0);
+  };
+
+  /** The group a player is listed in, judged over all their bosses, or null. */
+  const pickGroup = (tally, settings) => {
+    if (tally.candidate.home) return { label: tally.candidate.guild.name };
+    for (const main of [true, false]) {
+      const best = settings.specGroups
+        .map((group) => ({ group, pulls: tally.players.reduce((n, p) => n + groupPulls(p, group, main), 0) }))
+        .sort((x, y) => y.pulls - x.pulls)[0];
+      if (best?.pulls > 0) return best.group;
     }
-    return (
-      norm(player.className) === norm(group.className) &&
-      (!group.specs?.length || group.specs.some((s) => norm(s) === norm(player.spec)))
+    return null;
+  };
+
+  // One player, one card: their main spec in the role they're listed for over
+  // every boss, and each boss broken down by spec.
+  const finishCandidate = (tally, rankingsByBoss) => {
+    const most = (counts) => Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    const { candidate, group } = tally;
+    candidate.group = group.label;
+    candidate.role = group.role || most(tally.roles);
+    const inRole = Object.fromEntries(
+      Object.entries(tally.specs).filter(([spec]) => roleForSpec(candidate.className, spec) === candidate.role),
     );
+    candidate.spec = most(inRole) || most(tally.specs);
+    Object.entries(candidate.bosses).forEach(([bossName, b]) => {
+      const rankings = rankingsByBoss?.[bossName];
+      b.specs = specBreakdown(tally.bossSpecs[bossName], rankings, candidate.className, candidate.role);
+      // Every spec they play in this role counts: parses are percentiles
+      // within the spec, so they can be combined.
+      const percents = b.specs.flatMap((s) => s.percents);
+      const ranksNameSpecs = (rankings?.ranks || []).some((r) => r?.spec);
+      b.parse = percents.length || ranksNameSpecs
+        ? parseSummary({ ranks: percents.map((rankPercent) => ({ rankPercent })) })
+        : parseSummary(rankings);
+    });
+    return candidate;
   };
 
   const STILL_STOPPING = 'Still stopping the last crawl, try again in a moment';
@@ -480,7 +526,7 @@ export const createRecruitCrawler = ({
       let guildsWithPulls = 0;
 
       const guildResults = [];
-      const players = new Map(); // guild|playerKey -> candidate
+      const players = new Map(); // guild|playerKey -> { candidate, tallies } (finishCandidate)
       const wantedEncounters = new Set(Object.values(encounters));
 
       for (const guild of guilds) {
@@ -562,31 +608,41 @@ export const createRecruitCrawler = ({
             };
 
             Object.values(totals.players).forEach((p) => {
-              // Your own raiders are all kept (tanks and healers too).
-              const group = guild.home
-                ? { label: guild.name }
-                : settings.specGroups.find((g) => inGroup(p, g));
-              if (!group) return;
+              // Everyone, for now: who is listed, and where, depends on what
+              // they played over all the bosses (pickGroup).
               const id = `${guild.name}|${p.key}`;
-              const candidate = players.get(id) || {
-                key: id,
-                parseKey: p.key,
-                name: p.name,
-                server: p.server,
-                className: p.className,
-                spec: p.spec,
-                role: p.role || roleForSpec(p.className, p.spec),
-                group: group.label,
-                home: Boolean(guild.home),
-                guild: {
-                  name: guild.name,
-                  realm: guild.realm,
-                  worldRank: guild.worldRank,
-                  regionRank: guild.regionRank,
-                  profileUrl: guild.profileUrl,
+              const tally = players.get(id) || {
+                players: [],
+                roles: {},
+                specs: {},
+                bossSpecs: {},
+                candidate: {
+                  key: id,
+                  parseKey: p.key,
+                  name: p.name,
+                  server: p.server,
+                  className: p.className,
+                  spec: '',
+                  role: '',
+                  group: '',
+                  home: Boolean(guild.home),
+                  guild: {
+                    name: guild.name,
+                    realm: guild.realm,
+                    worldRank: guild.worldRank,
+                    regionRank: guild.regionRank,
+                    profileUrl: guild.profileUrl,
+                  },
+                  bosses: {},
                 },
-                bosses: {},
               };
+              const { candidate } = tally;
+              const add = (counts, name, n) => { if (name) counts[name] = (counts[name] || 0) + n; };
+              const specPulls = specPullsOf(p);
+              tally.players.push(p);
+              add(tally.roles, mainRole(p), p.pulls);
+              Object.entries(specPulls).forEach(([spec, n]) => add(tally.specs, spec, n));
+              tally.bossSpecs[boss.name] = specPulls;
               candidate.bosses[boss.name] = {
                 pulls: p.pulls,
                 kills: p.kills,
@@ -607,7 +663,7 @@ export const createRecruitCrawler = ({
                   ]),
                 ),
               };
-              players.set(id, candidate);
+              players.set(id, tally);
             });
           }
           guildResults.push(summary);
@@ -622,14 +678,14 @@ export const createRecruitCrawler = ({
 
       status.phase = 'parses';
       status.currentGuild = null;
-      const candidates = [...players.values()];
+      const listed = [...players.values()].filter((t) => {
+        t.group = pickGroup(t, settings);
+        return t.group;
+      });
+      const candidates = listed.map((t) => t.candidate);
       const parses = await fetchParses(candidates, encounters, settings, live);
       if (!live()) throw new Error('Stopped');
-      candidates.forEach((c) => {
-        Object.keys(c.bosses).forEach((bossName) => {
-          c.bosses[bossName].parse = parseSummary(parses[c.parseKey]?.byBoss?.[bossName], c.spec);
-        });
-      });
+      listed.forEach((t) => finishCandidate(t, parses[t.candidate.parseKey]?.byBoss));
 
       await writeJson(file('results.json'), {
         generatedAt: Date.now(),

@@ -7,7 +7,8 @@
 //               wipeCalledTime, friendlyPlayers }  (times in ms, report-relative)
 //   actors      masterData.actors(type: "Player") { id, name, server, subType }
 //   abilities   masterData.abilities { gameID, name }
-//   specs       Map actorId -> spec name, from playerDetails
+//   specs       Map actorId -> main spec name, from playerDetails
+//   specCounts  Map actorId -> { spec name: pulls }, from playerDetails
 //   deaths      events(dataType: Deaths)
 //   debuffs     events(dataType: Debuffs) for the boss's debuff mechanics
 //   interrupts  events(dataType: Interrupts)
@@ -68,6 +69,35 @@ export const roleForSpec = (className, spec) => {
   return 'dps';
 };
 
+/**
+ * Pulls per spec for a player: { Affliction: 40, Demonology: 12 }. Analyses
+ * cached before this was counted only know the main spec of that report, so
+ * all its pulls go to that one. Null-prototype: spec names come from outside.
+ */
+export const specPullsOf = (player) => {
+  const own = Object.entries(player.specPulls || {}).filter(([, n]) => n > 0);
+  if (own.length) return Object.assign(Object.create(null), Object.fromEntries(own));
+  return Object.assign(Object.create(null), player.spec ? { [player.spec]: player.pulls } : {});
+};
+
+/** The spec with the most pulls ('' when none is known). */
+export const topSpec = (specPulls) =>
+  Object.entries(specPulls || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+
+/**
+ * The role a player spent the most pulls in. From the specs, not Warcraft
+ * Logs' role lists: someone who tanked 76 pulls and dealt damage in 4 is
+ * listed under both there. Falls back to the stored role with no specs.
+ */
+export const mainRole = (player) => {
+  const pulls = {};
+  Object.entries(specPullsOf(player)).forEach(([spec, n]) => {
+    const role = roleForSpec(player.className, spec);
+    if (role) pulls[role] = (pulls[role] || 0) + n;
+  });
+  return Object.entries(pulls).sort((a, b) => b[1] - a[1])[0]?.[0] || player.role || '';
+};
+
 // "Kel'Thuzad" -> "kelthuzad", "Area 52" -> "area-52" (Warcraft Logs slugs).
 export const serverSlug = (server) =>
   String(server || '')
@@ -98,6 +128,7 @@ const eventSource = (event) => event.sourceID ?? event.source?.id ?? null;
  * @param {object[]} input.actors
  * @param {object[]} input.abilities
  * @param {Map<number,string>} input.specs
+ * @param {Map<number,Record<string,number>>} [input.specCounts]
  * @param {object[]} input.deaths
  * @param {object[]} input.debuffs
  * @param {object[]} input.interrupts
@@ -110,6 +141,7 @@ export const analyzeBossReport = ({
   actors,
   abilities,
   specs,
+  specCounts = new Map(),
   roles,
   deaths = [],
   debuffs = [],
@@ -136,6 +168,7 @@ export const analyzeBossReport = ({
         role: roles?.get(actorId) || '',
         pulls: 0,
         kills: 0,
+        specPulls: {},
         earlyDeaths: 0,
         excusedDeaths: 0,
         lateDeaths: 0,
@@ -149,13 +182,33 @@ export const analyzeBossReport = ({
   };
 
   // Who was in each pull.
+  const pullsByActor = new Map();
   fights.forEach((fight) => {
     (fight.friendlyPlayers || []).forEach((id) => {
       const player = playerFor(id);
       if (!player) return;
       player.pulls += 1;
       if (fight.kill) player.kills += 1;
+      pullsByActor.set(id, (pullsByActor.get(id) || 0) + 1);
     });
+  });
+
+  // Which spec they played in those pulls. Warcraft Logs' counts can fall
+  // short of the pulls (a pull too short to tell), so the main spec takes
+  // whatever the other specs don't account for.
+  pullsByActor.forEach((pulls, id) => {
+    const player = playerFor(id);
+    const main = specs?.get(id) || '';
+    if (!main) return;
+    let left = pulls;
+    Object.entries(specCounts.get(id) || {}).forEach(([spec, count]) => {
+      if (spec === main) return;
+      const n = Math.min(count, left);
+      if (n <= 0) return;
+      player.specPulls[spec] = (player.specPulls[spec] || 0) + n;
+      left -= n;
+    });
+    if (left > 0) player.specPulls[main] = (player.specPulls[main] || 0) + left;
   });
 
   // Deaths: per pull, in order. Excused abilities and deaths after the wipe
@@ -258,10 +311,14 @@ export const mergeBossTotals = (total, part) => {
   Object.values(part.players).forEach((p) => {
     const t = result.players[p.key];
     if (!t) {
-      result.players[p.key] = JSON.parse(JSON.stringify(p));
+      result.players[p.key] = { ...JSON.parse(JSON.stringify(p)), specPulls: { ...specPullsOf(p) } };
       return;
     }
-    if (!t.spec && p.spec) t.spec = p.spec;
+    Object.entries(specPullsOf(p)).forEach(([spec, n]) => {
+      t.specPulls[spec] = (t.specPulls[spec] || 0) + n;
+    });
+    // The spec they played most over all reports, not the first one seen.
+    t.spec = topSpec(t.specPulls) || t.spec;
     if (!t.role && p.role) t.role = p.role;
     ['pulls', 'kills', 'earlyDeaths', 'excusedDeaths', 'lateDeaths'].forEach((f) => {
       t[f] += p[f];
@@ -322,18 +379,44 @@ export const progressionFights = (reports) => {
   return { selected, firstKill: Number.isFinite(firstKill) ? firstKill : null };
 };
 
-/** Spec name per actor from report.playerDetails JSON. */
+/**
+ * Main spec per actor from report.playerDetails JSON. Someone listed under more
+ * than one role gets the spec with the most pulls, whichever list it is in.
+ */
 export const specsFromPlayerDetails = (details) => {
   const specs = new Map();
+  const pulls = new Map();
   const data = details?.data?.playerDetails || details?.playerDetails || details || {};
   ['tanks', 'healers', 'dps'].forEach((role) => {
     (data[role] || []).forEach((player) => {
       const top = [...(player.specs || [])].sort((a, b) => (b.count || 0) - (a.count || 0))[0];
       const spec = top?.spec || player.spec || '';
-      if (player.id !== undefined && spec) specs.set(player.id, spec);
+      const count = Number(top?.count) || 0;
+      if (player.id === undefined || !spec || count <= (pulls.get(player.id) ?? -1)) return;
+      specs.set(player.id, spec);
+      pulls.set(player.id, count);
     });
   });
   return specs;
+};
+
+/** Pulls per spec per actor from report.playerDetails JSON. */
+export const specCountsFromPlayerDetails = (details) => {
+  const out = new Map();
+  const data = details?.data?.playerDetails || details?.playerDetails || details || {};
+  ['tanks', 'healers', 'dps'].forEach((role) => {
+    (data[role] || []).forEach((player) => {
+      if (player.id === undefined) return;
+      // Someone who changed role is listed under both, with the same specs:
+      // keep the larger count instead of adding them up.
+      const counts = out.get(player.id) || {};
+      (player.specs || []).forEach((s) => {
+        if (s?.spec) counts[s.spec] = Math.max(counts[s.spec] || 0, Number(s.count) || 0);
+      });
+      out.set(player.id, counts);
+    });
+  });
+  return out;
 };
 
 /** Role per actor ('tank' | 'healer' | 'dps') from report.playerDetails JSON. */
@@ -348,6 +431,47 @@ export const rolesFromPlayerDetails = (details) => {
   return roles;
 };
 
+const summarize = (percents) => {
+  const sorted = [...percents].sort((a, b) => a - b);
+  if (!sorted.length) return { best: null, median: null, kills: 0 };
+  const mid = Math.floor(sorted.length / 2);
+  return {
+    best: sorted[sorted.length - 1],
+    median: sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2,
+    kills: sorted.length,
+  };
+};
+
+/**
+ * One boss for one player, spec by spec: pulls played and parses, most
+ * played first. Specs they only have ranked kills on (farm, not counted
+ * pulls) come last with 0 pulls. `percents` is kept so the page can combine
+ * any mix of specs exactly.
+ *
+ * @param {Record<string, number>} specPulls
+ * @param {object|null} rankings   character.encounterRankings JSON
+ * @param {string} className
+ * @param {string} role            only specs of this role ('' = all)
+ */
+export const specBreakdown = (specPulls, rankings, className, role) => {
+  const bySpec = new Map();
+  const entry = (spec) => {
+    if (!bySpec.has(norm(spec))) bySpec.set(norm(spec), { spec, pulls: 0, percents: [] });
+    return bySpec.get(norm(spec));
+  };
+  Object.entries(specPulls || {}).forEach(([spec, n]) => { entry(spec).pulls += n; });
+  // Parses only for the role they're recruited for: a healer night's damage
+  // parse says nothing about their DPS.
+  (rankings?.ranks || []).forEach((r) => {
+    if (!r?.spec || typeof r.rankPercent !== 'number') return;
+    if (role && roleForSpec(className, r.spec) !== role) return;
+    entry(r.spec).percents.push(Math.round(r.rankPercent * 10) / 10);
+  });
+  return [...bySpec.values()]
+    .map((e) => ({ ...e, parse: summarize(e.percents) }))
+    .sort((a, b) => b.pulls - a.pulls || b.percents.length - a.percents.length);
+};
+
 /** Best and median parse from character.encounterRankings JSON, for a spec. */
 export const parseSummary = (rankings, specName) => {
   const ranks = (rankings?.ranks || []).filter(
@@ -355,8 +479,7 @@ export const parseSummary = (rankings, specName) => {
   );
   const percents = ranks
     .map((r) => r.rankPercent)
-    .filter((v) => typeof v === 'number')
-    .sort((a, b) => a - b);
+    .filter((v) => typeof v === 'number');
   if (!percents.length) {
     return {
       best: typeof rankings?.bestRank?.rankPercent === 'number' ? rankings.bestRank.rankPercent : null,
@@ -364,12 +487,5 @@ export const parseSummary = (rankings, specName) => {
       kills: rankings?.totalKills ?? 0,
     };
   }
-  const mid = Math.floor(percents.length / 2);
-  const median =
-    percents.length % 2 ? percents[mid] : (percents[mid - 1] + percents[mid]) / 2;
-  return {
-    best: percents[percents.length - 1],
-    median,
-    kills: percents.length,
-  };
+  return summarize(percents);
 };

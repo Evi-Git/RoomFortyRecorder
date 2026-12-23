@@ -667,7 +667,7 @@ function PlanMerge.AddCustom(bossKey, fields, dbOverride)
 end
 
 --- Merge `fields` into the raider's own entry `id` (added or pasted). `REMOVE` drops
---- a field. `id`, `source` and `at` never change: an edited paste stays a paste, so
+--- a field. `id`, `kind`, `source` and `at` never change: an edited paste stays a paste, so
 --- the next paste or `/rf paste clear` still replaces it (decided here only).
 function PlanMerge.UpdateCustom(bossKey, id, fields, dbOverride)
   local bucket = getBucket(dbOverride or (RF.Profile and RF.Profile.GetDB()), bossKey)
@@ -676,15 +676,15 @@ function PlanMerge.UpdateCustom(bossKey, id, fields, dbOverride)
     return false
   end
   for k, v in pairs(fields) do
-    if type(k) == "string" and k ~= "id" and k ~= "source" and k ~= "at" then
+    if type(k) == "string" and k ~= "id" and k ~= "source" and k ~= "at" and k ~= "kind" then
       local value = PlanMerge.Storable(v)
-      -- The server needs a string `kind` and a numeric `baseRev` on every entry.
-      local required = (k == "kind" and "string") or (k == "baseRev" and "number")
+      -- The server needs a numeric `baseRev` on every entry.
+      local required = k == "baseRev"
       if v == PlanMerge.REMOVE then
         if not required then
           entry[k] = nil
         end
-      elseif value ~= nil and (not required or type(value) == required) then
+      elseif value ~= nil and (not required or type(value) == "number") then
         entry[k] = value
       end
     end

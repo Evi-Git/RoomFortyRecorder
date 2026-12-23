@@ -692,7 +692,7 @@ export default class CloudClient implements StorageClient {
 
   /**
    * Check again in delayMs. Replaces any retry already waiting. The state
-   * carries nextRetryAt so the card can show a countdown.
+   * carries nextRetryAt so the status details can show a countdown.
    */
   private scheduleRetry(delayMs: number) {
     this.clearRetryTimer();
@@ -915,7 +915,7 @@ export default class CloudClient implements StorageClient {
 
     console.info('[CloudClient] Signed in with Discord as', session.userName);
     // The session is saved and the browser already says "Signed in": a
-    // hiccup loading the guild now shows on the status card, not as a
+    // hiccup loading the guild now shows on the status strip, not as a
     // failed sign-in.
     try {
       await this.configure();
@@ -1128,7 +1128,7 @@ export default class CloudClient implements StorageClient {
       })
       .catch((error) => {
         // A 401 here means the session or the role is gone; look again so the
-        // card shows why. Does nothing unless we thought we were connected.
+        // status strip shows why. Does nothing unless we thought we were connected.
         if (axios.isAxiosError(error) && error.response?.status === 401) {
           this.recheckAfter401();
         }

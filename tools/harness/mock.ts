@@ -15,7 +15,7 @@
  *   delivered when the renderer subscribes; `__harness.emit(channel, ...args)`
  *   pushes more later.
  * - Start-up options come from `window.__harnessInit` (set by
- *   `page.addInitScript`): `{ config, answers, version }`.
+ *   `page.addInitScript`): `{ config, answers, version, addon }`.
  */
 import { configSchema } from 'config/configSchema';
 import { cloudVideos, diskVideos } from './fixtures/recordings';
@@ -48,6 +48,11 @@ type Init = {
   config?: Record<string, unknown>;
   answers?: Record<string, unknown>;
   version?: string;
+  /**
+   * Fields laid over the addon sync status (e.g. `addonNotice`,
+   * `bundledVersion`); `rowState` sets every addon row's state.
+   */
+  addon?: Record<string, unknown> & { rowState?: string };
   /** Force the sidebar's sign-in state (default: from config). */
   signIn?: { state: string; [key: string]: unknown };
   /** Talk to a real wave 1 server for the admin routes instead of adminMock.ts. */
@@ -595,7 +600,8 @@ const table: Record<string, Answer> = {
       return { ok: true, data: { opened: true } };
     if (req.action?.startsWith('personal')) return personalAnswer(req);
     const uninstalled = req.action === 'uninstallAddons';
-    return {
+    const { rowState, ...patch } = init.addon ?? {};
+    const res = {
       ok: true,
       data: {
         state: uninstalled ? 'disabled' : 'synced',
@@ -670,6 +676,9 @@ const table: Record<string, Answer> = {
         addonNotice: null,
       },
     };
+    Object.assign(res.data, patch);
+    if (rowState) res.data.addons.forEach((a) => (a.state = rowState));
+    return res;
   },
   signInWithDiscord: () => ({
     ok: true,

@@ -2,6 +2,9 @@ import { RecStatus } from '../../main/types';
 import type { PullUploadState } from '../../main/types';
 import { checkServer } from '../../renderer/serverVersion';
 import {
+  asSignedOut,
+  settleSignIn,
+  SignIn,
   EN_LABELS,
   pullLine,
   recorderLine,
@@ -145,7 +148,10 @@ describe('pullLine', () => {
     );
     expect(pullLine({ ...base, state: 'uploading' }, '')?.tone).toBe('brass');
     expect(pullLine({ ...base, state: 'failed' }, '')?.tone).toBe('bad');
-    expect(pullLine({ ...base, full: 'failed' }, '')?.tone).toBe('warn');
+    expect(pullLine({ ...base, full: 'failed' }, '')).toMatchObject({
+      tone: 'warn',
+      text: 'Last pull: full log not sent',
+    });
   });
 });
 
@@ -195,5 +201,33 @@ describe('watcherLine', () => {
     );
     expect(line?.text).toBe('Ordner nicht lesbar');
     expect(line?.title).toBe('C:\\L');
+  });
+});
+
+describe('sign-in as shown', () => {
+  const offline: SignIn = { state: 'offline', attempt: 1, nextRetryAt: 5 };
+  const connecting: SignIn = { state: 'connecting' };
+
+  it('holds the last settled state through connecting', () => {
+    let held = settleSignIn(null, connecting);
+    // Nothing to say before the first answer.
+    expect(held).toBeNull();
+    held = settleSignIn(held, offline);
+    held = settleSignIn(held, connecting);
+    expect(held).toBe(offline);
+    held = settleSignIn(held, { state: 'connected' });
+    expect(held).toEqual({ state: 'connected' });
+  });
+
+  it('reads off without a saved name as signed out', () => {
+    expect(asSignedOut({ state: 'off' }, '')).toEqual({ state: 'signedOut' });
+    expect(asSignedOut({ state: 'off' }, undefined)).toEqual({
+      state: 'signedOut',
+    });
+    expect(asSignedOut({ state: 'off' }, 'Puzzlebox')).toEqual({
+      state: 'off',
+    });
+    expect(asSignedOut(offline, '')).toBe(offline);
+    expect(asSignedOut(null, '')).toBeNull();
   });
 });
