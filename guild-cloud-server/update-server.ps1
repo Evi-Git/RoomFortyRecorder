@@ -735,19 +735,58 @@ foreach ($file in ($files + 'SERVER_VERSION')) {
 }
 Write-Log "  backed up current files to backup\$backupName"
 
+# Makes one file what it was before the update. $false: it couldn't, after a few
+# tries, because something else (antivirus, a backup tool) keeps it open.
+function Restore-File([string]$Name) {
+  $saved = Join-Path $backup $Name
+  $live = Join-Path $ServerDir $Name
+  $problem = ''
+  for ($try = 1; $try -le 5; $try++) {
+    if ($try -gt 1) { Start-Sleep -Seconds 1 }
+    try {
+      if (-not (Test-Path -LiteralPath $saved)) {
+        if (Test-Path -LiteralPath $live) { Remove-Item -LiteralPath $live -Force }
+      } elseif (-not (Test-Path -LiteralPath $live) -or
+        (Get-FileHash -LiteralPath $live -ErrorAction Stop).Hash -ne (Get-FileHash -LiteralPath $saved -ErrorAction Stop).Hash) {
+        Copy-Item -LiteralPath $saved -Destination $live -Force
+      }
+      return $true
+    } catch {
+      $problem = $_.Exception.Message
+    }
+  }
+  Write-Log "  couldn't put $Name back: $problem" 'Red'
+  return $false
+}
+
+# Never throws, and always gets to Start-Server: while the server is off, the app
+# can't say what went wrong either.
+$script:NotRestored = @()
 function Restore-Backup {
   Write-Log 'Restoring the previous version...' 'Yellow'
-  Stop-Server
-  foreach ($file in $files) {
-    $saved = Join-Path $backup $file
-    $live = Join-Path $ServerDir $file
-    if (Test-Path $saved) { Copy-Item $saved $live -Force }
-    elseif (Test-Path $live) { Remove-Item $live -Force }
+  $script:NotRestored = @()
+  try { Stop-Server } catch { Write-Log "  couldn't stop the server: $($_.Exception.Message)" 'Red' }
+  foreach ($file in (@($files) + 'SERVER_VERSION')) {
+    if (-not (Restore-File $file)) { $script:NotRestored += $file }
   }
-  $savedVersion = Join-Path $backup 'SERVER_VERSION'
-  if (Test-Path $savedVersion) { Copy-Item $savedVersion $VersionFile -Force }
-  elseif (Test-Path $VersionFile) { Remove-Item $VersionFile -Force }
-  Start-Server
+  try { Start-Server } catch { Write-Log "  couldn't start the server: $($_.Exception.Message)" 'Red' }
+}
+
+# $What went wrong with the new version. Ends the run.
+function Undo-Update([string]$What) {
+  Restore-Backup
+  if (-not $NoRestart -and -not (Wait-Healthy 45)) {
+    Write-Log 'The previous version is not answering either. Check Task Scheduler.' 'Red'
+    $outcome = 'and the old version is not answering either. Check the server PC.'
+  } elseif ($script:NotRestored.Count -gt 0) {
+    Write-Log "The server runs, but these files are not the old ones: $($script:NotRestored -join ', '). Copy them from backup\$backupName." 'Red'
+    $outcome = 'and not every old file could be put back. The server runs, but check the server PC.'
+  } else {
+    Write-Log "Back on $fromLabel. Check the server window or Task Scheduler for the error." 'Yellow'
+    $outcome = 'so the old version is back.'
+  }
+  Write-UpdateResult $false $current $Tag "$Tag $What, $outcome"
+  Finish 1
 }
 
 try {
@@ -760,9 +799,7 @@ try {
   Start-Server
 } catch {
   Write-Log "Install failed: $($_.Exception.Message)" 'Red'
-  Restore-Backup
-  Write-UpdateResult $false $current $Tag "$Tag could not be installed, so the old version was put back."
-  Finish 1
+  Undo-Update 'could not be installed'
 }
 
 Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
@@ -771,15 +808,7 @@ if (-not $NoRestart) {
   Write-Log '  waiting for the server to answer /health...'
   if (-not (Wait-Healthy 45 $Tag)) {
     Write-Log "The server didn't come back healthy on $Tag (it has to answer /health with ok and report $Tag)." 'Red'
-    Restore-Backup
-    if (Wait-Healthy 45) {
-      Write-Log "Back on $fromLabel. Check the server window or Task Scheduler for the error." 'Yellow'
-      Write-UpdateResult $false $current $Tag "$Tag did not start properly, so the old version is back."
-    } else {
-      Write-Log 'The previous version is not answering either. Check Task Scheduler.' 'Red'
-      Write-UpdateResult $false $current $Tag "$Tag did not start properly, and the old version is not answering either. Check the server PC."
-    }
-    Finish 1
+    Undo-Update 'did not start properly'
   }
 }
 

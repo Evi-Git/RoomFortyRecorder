@@ -614,6 +614,9 @@ the app can't pick a version, and the server never updates itself.
   a short reason, times), written after every run and shown in the card for a
   day; the details are in `update-server.log`. Each press is one `server.update`
   line in the audit log.
+- **If it goes wrong**, the old files come back and the server is started again,
+  also when another program (antivirus, a backup tool) keeps one of them open.
+  The card says if a file could not be put back; `update-server.log` names it.
 - **One at a time:** a second press is refused until the first has a result, or
   for 15 minutes (the task's time limit). After 3 minutes without word the card
   says to check on the server, and keeps looking until the 15 minutes are over.
