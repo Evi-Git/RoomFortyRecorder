@@ -4018,7 +4018,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(Window.IsOpen(), "0 is no boss")
       local bosses = Window.Bosses
       Window.Bosses = function() return {} end -- nothing in the journal either
-      Window.Open()
+      Window.Open(0)
       Window.Bosses = bosses
       local state, ui = Window.GetState()
       assertEqual(state.encounterId, nil)
@@ -5682,6 +5682,15 @@ test("6.1b canvas: a line in a missing phase has room for its question mark", fu
   end
   assertEqual(chip(true).label, "? " .. chip(false).label)
   assertEqual(chip(true).w, Canvas.ChipWidth("? " .. chip(false).label))
+
+  -- The tooltip has no question mark, and doesn't name the same spell twice.
+  local line = { id = "y", kind = "personal", source = "added", spellId = 642, absT = 5, timer = "phase", ph = 9, pt = 5,
+    isMine = true, phaseMissing = true }
+  local title, lines = Canvas.Describe({ phases = {} }, { kind = "lines" }, { line = line, label = "? " .. Canvas.LineText(line) })
+  assertEqual(title, Canvas.LineText(line))
+  for _, l in ipairs(lines) do
+    assertEqual(string.find(l.text or l[1] or "", "Spell: ", 1, true), nil)
+  end
 end)
 
 test("6.1b canvas: recharges follow the planner, per player and spell, with charges", function()
