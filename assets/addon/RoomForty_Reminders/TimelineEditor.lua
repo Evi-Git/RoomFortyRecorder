@@ -28,6 +28,7 @@ local EARLY_MAX = 30
 local LOOP_MAX, AFTER_NOW = 10, 1.2 -- the preview's loop
 local TOAST_SECONDS = 6
 local SOUND_SECONDS = 5 -- Play reads "Stop" this long: the game doesn't say when a sound ends
+local SPEECH = "editor" -- whose speech Play's is, so stopping it leaves the rest alone
 local SECTION_HEAD = 30 -- from a fold-out's top to its first row
 local SWATCHES = { "accentCyan", "statusGreen", "statusAmber", "statusRed", "textPrimary" }
 local DISPLAYS = { { "", "Default" }, { "icon", "Icon" }, { "bar", "Bar" }, { "text", "Big Text" }, { "circle", "Circle" } }
@@ -365,7 +366,7 @@ end
 
 -- Is something Play started still going?
 local function playing()
-  if draft.speaking and not RF.Audio.GetTTSState().speaking then
+  if draft.speaking and not RF.Audio.HasSpeech(SPEECH) then
     draft.speaking = false
   end
   return draft.speaking or (draft.sound ~= nil and RF.Now() < draft.soundEnds)
@@ -426,17 +427,16 @@ local function stylePreview()
   tickPreview()
 end
 
--- The sound Play started is ours to stop at any time. Speech is cut only out of
--- combat, and never on a forced close: the queue may hold a pull's callout.
-local function stopPlay(keepSpeech)
+-- Stop what Play started, and only that: a callout may be waiting behind it.
+local function stopPlay()
   if not draft then
     return
   end
   if draft.sound and type(StopSound) == "function" then
     pcall(StopSound, draft.sound)
   end
-  if draft.speaking and not keepSpeech and not inCombat() then
-    RF.Audio.ClearTTSQueue()
+  if draft.speaking then
+    RF.Audio.StopSpeech(SPEECH)
   end
   draft.sound, draft.speaking = nil, false
 end
@@ -463,6 +463,7 @@ function Editor.Play()
     soundName = c.sound ~= "" and c.sound or nil,
     ttsText = speech,
     ttsDisabled = not draft.plan and not c.voice,
+    owner = SPEECH,
   })
   draft.speaking = mode == "tts"
   draft.sound, draft.soundEnds = sound, RF.Now() + SOUND_SECONDS
@@ -668,18 +669,24 @@ local function hideAsk()
   w.ask:Hide()
 end
 
---- Close without saving or asking. `keepSpeech` when the close wasn't chosen.
-function Editor.Close(keepSpeech)
+--- Take the cursor out of every box.
+function Editor.ClearFocus()
+  for _, box in pairs(w.boxes or {}) do
+    box:ClearFocus()
+  end
+  Spellbook.ClearFocus()
+end
+
+--- Close without saving or asking.
+function Editor.Close()
   if not draft then
     return
   end
-  stopPlay(keepSpeech)
+  stopPlay()
   Spellbook.Hide()
   hideAsk()
   RF.Widgets.CloseAllDropdowns()
-  for _, box in pairs(w.boxes) do
-    box:ClearFocus()
-  end
+  Editor.ClearFocus()
   draft = nil
   w.preview:SetScript("OnUpdate", nil)
   w.frame:Hide()
@@ -693,15 +700,18 @@ end
 function Editor.PutAway(withUI)
   if draft then
     if dirty() then
+      if kept then
+        RF.Print("An older unsaved reminder was discarded for this one.")
+      end
       kept = draft -- one is enough: the latest
       kept.away = true -- not said yet
     end
-    Editor.Close(not withUI)
+    Editor.Close()
   end
   -- Also a draft that left with the interface and won't come back by itself now.
   if kept and kept.away and not withUI then
     kept.away = nil
-    RF.Print("Your unsaved reminder is kept. Open /rf timeline to finish it.")
+    RF.Print("Your unsaved reminder is kept: it comes back in /rf timeline.")
   end
 end
 
@@ -852,7 +862,7 @@ function Editor.DeleteLine(ref)
     return false
   end
   -- The line being edited: typed changes are asked about first.
-  if draft and draft.ref and Canvas.IsLine(draft.ref, line) and Editor.Guard(function()
+  if Editor.IsEditing(line) and Editor.Guard(function()
     Editor.DeleteLine(ref)
   end) then
     return false
@@ -1402,6 +1412,14 @@ function Editor.OpenNew(T)
   end) then
     return
   end
+  -- One you were typing here comes back instead of a blank one that would replace it.
+  if kept and kept.new and kept.bossKey == ui.model.bossKey then
+    Editor.Restore()
+    if draft then
+      Edit().Say("This is your unsaved reminder from before.")
+      return
+    end
+  end
   local values = blank(T)
   draft = { new = true, bossKey = ui.model.bossKey, fixed = {}, orig = values, cur = copy(values) }
   show(T)
@@ -1413,7 +1431,7 @@ function Editor.OpenLine(line)
   if not line or line.readOnly or refused() then
     return
   end
-  if draft and draft.ref and Canvas.IsLine(draft.ref, line) then
+  if Editor.IsEditing(line) then
     Editor.Retop()
     return
   end
@@ -1453,7 +1471,7 @@ function Editor.ModelChanged()
   local line = currentLine()
   if not line or line.readOnly then
     local lost = dirty()
-    Editor.Close(true)
+    Editor.Close()
     if lost then
       lineGone()
     end
@@ -1465,6 +1483,11 @@ end
 
 function Editor.IsOpen()
   return draft ~= nil
+end
+
+--- Is this line (`id`, `bucketKey`) the one in the editor?
+function Editor.IsEditing(line)
+  return draft ~= nil and draft.ref ~= nil and Canvas.IsLine(draft.ref, line)
 end
 
 function Editor.IsDirty()
@@ -1487,6 +1510,14 @@ function Editor.Setup(windowHost)
   RF.RegisterCallback("PULL_STARTED", Editor, function(_, sec)
     if (tonumber(sec) or 0) > 0 then
       Editor.PutAway()
+    end
+  end)
+  -- Called off with the window still open: what the timer put away comes back.
+  RF.RegisterCallback("PULL_CANCELED", Editor, function()
+    local frame = ui.frame
+    local hidden = frame.IsVisible ~= nil and not frame:IsVisible() -- the whole interface is (Alt-Z)
+    if not hidden and not Reminders.Engine.IsSimulating() then
+      Editor.Restore()
     end
   end)
 end

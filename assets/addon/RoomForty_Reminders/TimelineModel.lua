@@ -17,6 +17,7 @@ local END_MARGIN = 15
 -- As early as a line can be dragged: the longest pull timer (`/rf pull`), before
 -- which it could never play.
 local EARLIEST_TIME = -60
+TimelineModel.EARLIEST_TIME = EARLIEST_TIME
 local DEFAULT_LENGTH = 600
 local PRE_PULL_MARGIN = 5
 local DEFAULT_WIDTH = 600
@@ -795,6 +796,21 @@ end
 
 function History:Redo(bossKey)
   return step(self.redo, self.undo, bossKey, "before", "after")
+end
+
+--- The line (`id`, `bucketKey`) that the next "Undo" or "Redo" would take away, or nil.
+function History:LineLost(method, bossKey)
+  local undo = method == "Undo"
+  local stack = (undo and self.undo or self.redo)[bossKey]
+  local record = stack and stack[#stack]
+  if not record then
+    return nil
+  end
+  local now, target = record.after, record.before
+  if not undo then
+    now, target = target, now
+  end
+  return now.custom and not target.custom and { id = record.id, bucketKey = record.bucketKey } or nil
 end
 
 --- The label of what Undo would reverse, or nil.

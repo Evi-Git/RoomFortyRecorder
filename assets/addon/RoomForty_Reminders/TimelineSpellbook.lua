@@ -56,11 +56,15 @@ function Spellbook.IsShown()
   return w.picker ~= nil and w.picker:IsShown()
 end
 
---- Close the list and give the keyboard back.
-function Spellbook.Hide()
+function Spellbook.ClearFocus()
   if w.filter then
     w.filter:ClearFocus()
   end
+end
+
+--- Close the list and give the keyboard back.
+function Spellbook.Hide()
+  Spellbook.ClearFocus()
   if Spellbook.IsShown() then
     w.picker:Hide()
     RF.Widgets.PopDialog(w.picker)

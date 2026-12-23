@@ -434,6 +434,36 @@ test("C2/C13: Audio uses 12.0+ SpeakText(voice, text, rate, vol, true), FIFO pri
   _G.C_VoiceChat = nil
 end)
 
+test("6.1b review C3: StopSpeech stops its owner's speech and says what waited behind it", function()
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  RF.Audio.ClearTTSQueue()
+  local spoken, stops = {}, 0
+  _G.C_VoiceChat = {
+    SpeakText = function(_, text) spoken[#spoken + 1] = text end,
+    StopSpeakingText = function() stops = stops + 1 end,
+  }
+  assertEqual((RF.Audio.PlayCue({ ttsText = "Preview", owner = "editor" })), "tts")
+  RF.Audio.Speak("Break is over")
+  RF.Audio.Speak("Preview two", { owner = "editor" })
+  assertTrue(RF.Audio.HasSpeech("editor"))
+  RF.Audio.StopSpeech("editor")
+  assertEqual(stops, 1)
+  assertFalse(RF.Audio.HasSpeech("editor"))
+  assertEqual(table.concat(spoken, "|"), "Preview|Break is over")
+  assertEqual(RF.Audio.GetTTSState().active, "Break is over")
+  -- Someone else is speaking: only the queued one of ours goes.
+  RF.Audio.Speak("Preview three", { owner = "editor" })
+  assertTrue(RF.Audio.HasSpeech("editor"))
+  RF.Audio.StopSpeech("editor")
+  RF.Audio.StopSpeech(nil)
+  assertEqual(stops, 1)
+  assertEqual(RF.Audio.GetTTSState().queued, 0)
+  assertEqual(RF.Audio.GetTTSState().active, "Break is over")
+  RF.Audio.ClearTTSQueue()
+  _G.C_VoiceChat = nil
+end)
+
 test("Audio respects OGG > TTS > Sound, falls back when PlaySoundFile returns false, and honors ttsDisabled", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
@@ -6074,7 +6104,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       end
     end)
 
-    local KEPT = "Your unsaved reminder is kept. Open /rf timeline to finish it."
+    local KEPT = "Your unsaved reminder is kept: it comes back in /rf timeline."
     local DISCARDED = "Your unsaved reminder changes were discarded."
 
     local function windowEvent(event)
@@ -6083,7 +6113,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     end
 
     local function endPull()
-      MRF.FireCallback("PULL_CANCELED")
+      MRF.EncounterBus.StartPull(0) -- as the game calls one off
       E.CancelTest()
       MRF.EncounterBus.ResetForTests()
     end
@@ -6151,13 +6181,104 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       reopen()
       assertFalse(Editor.IsOpen(), "not while a pull counts down")
       endPull()
-      assertFalse(Editor.IsOpen(), "nothing reopens it by itself")
+      assertTrue(Editor.IsOpen(), "back once it is called off")
       Window.SetBoss(3421, 16)
       assertFalse(Editor.IsOpen())
       Window.SetBoss(3420, 16)
       assertTrue(Editor.IsOpen(), "picking the boss again gives it back")
       assertEqual(ed().boxes.text:GetText(), "Waits")
+      assertEqual(#said, 2)
+    end)
+
+    editorTest("6.1b review C2: a called-off pull timer gives the draft back, and a new one can't replace it", function()
+      open()
+      addAt(90)
+      typeIn("text", "First")
+      MRF.EncounterBus.StartPull(10, "x")
+      assertFalse(Editor.IsOpen())
+      assertTrue(Window.IsOpen())
+      endPull()
+      assertTrue(Editor.IsOpen(), "back in the open window")
+      assertEqual(ed().boxes.text:GetText(), "First")
+      assertFalse(ed().boxes.text:HasFocus(), "coming back takes no keys")
       assertEqual(#said, 1)
+
+      -- The timer ran out and nobody pulled: no event says so.
+      MRF.EncounterBus.StartPull(10, "x")
+      MRF.EncounterBus.ResetForTests()
+      E.CancelTest()
+      assertFalse(Editor.IsOpen())
+      addAt(30)
+      assertEqual(ed().boxes.text:GetText(), "First", "not a blank one over it")
+      assertEqual(ed().boxes.time:GetText(), "1:30.0")
+
+      -- One draft is kept. A newer one from elsewhere says that it took the place.
+      Window.SetBoss(3421, 16)
+      addAt(30)
+      assertEqual(ed().boxes.text:GetText(), "", "another boss starts blank")
+      typeIn("text", "Second")
+      said = {}
+      Window.Close()
+      assertEqual(said[1], "An older unsaved reminder was discarded for this one.")
+      assertEqual(said[2], KEPT)
+      assertEqual(#said, 2)
+      assertEqual(writes, 0)
+    end)
+
+    editorTest("6.1b review C1: undoing the edited line away asks about typed changes first", function()
+      open()
+      addAt(90)
+      typeIn("text", "Potion")
+      press(ed().saveBtn)
+      local id = customs()[1].id
+      editLine(id)
+      typeIn("text", "Changed")
+      Edit.Undo()
+      assertTrue(ed().ask:IsShown())
+      assertEqual(#customs(), 1, "still there")
+      press(ed().keepBtn)
+      assertEqual(ed().boxes.text:GetText(), "Changed")
+      Edit.Undo()
+      press(ed().discardBtn)
+      assertEqual(#customs(), 0, "undone once discarded")
+      assertFalse(Editor.IsOpen())
+      Edit.Redo()
+      assertEqual(customs()[1].text, "Potion")
+
+      -- An undo that leaves the line there keeps what is typed, without asking.
+      dragBy(id, 10)
+      release()
+      editLine(id)
+      typeIn("text", "Typed")
+      Edit.Undo()
+      assertTrue(Editor.IsOpen())
+      assertFalse(ed().ask:IsShown())
+      assertEqual(ed().boxes.text:GetText(), "Typed")
+      assertEqual(ed().boxes.time:GetText(), "1:30.0")
+    end)
+
+    editorTest("6.1b review C4: a drag takes the cursor out of the editor's boxes, so Escape reaches it", function()
+      open()
+      addAt(90)
+      assertTrue(ed().boxes.text:HasFocus())
+      dragBy("cd:a", 5)
+      assertTrue(Edit.IsDragging())
+      assertFalse(ed().boxes.text:HasFocus())
+      assertTrue(Editor.IsOpen())
+      key("ESCAPE")
+      release()
+      assertEqual(writes, 0)
+    end)
+
+    editorTest("6.1b review C6: a copy stops at -1:00 as a drag does", function()
+      open()
+      local id = own({ text = "Early" }, -59)
+      alt = true
+      dragBy(id, -5)
+      release()
+      alt = false
+      assertEqual(#customs(), 2)
+      near(customs()[2].t, -60)
     end)
 
     editorTest("6.1b editor: a kept draft follows a line that changed, and drops one that is gone", function()
@@ -6186,7 +6307,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       editLine("cd:a")
       typeIn("text", "Half done")
       MRF.EncounterBus.StartPull(10, "x") -- the window stays open
-      endPull()
+      MRF.EncounterBus.ResetForTests() -- it ran out and nobody pulled
+      E.CancelTest()
       assertFalse(Editor.IsOpen())
       editLine("cd:a")
       assertEqual(ed().boxes.text:GetText(), "Half done")
@@ -6410,16 +6532,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     editorTest("6.1b editor: Play gives the draft's cue once, and Stop cuts the speech", function()
       open()
       local Audio = MRF.Audio
-      local realPlay, realClear, realState = Audio.PlayCue, Audio.ClearTTSQueue, Audio.GetTTSState
+      local realPlay, realStop, realHas = Audio.PlayCue, Audio.StopSpeech, Audio.HasSpeech
       local cue, stops, speaking = nil, 0, true
       Audio.PlayCue = function(opts) cue = opts return "tts" end
-      Audio.ClearTTSQueue = function() stops = stops + 1 speaking = false end
-      Audio.GetTTSState = function() return { speaking = speaking } end
+      Audio.StopSpeech = function(owner) assertEqual(owner, cue.owner) stops = stops + 1 speaking = false end
+      Audio.HasSpeech = function(owner) return speaking and owner == cue.owner end
       local ok, err = pcall(function()
         addAt(90)
         typeIn("text", "Use {rt1} stone")
         press(ed().playBtn)
-        assertSame(cue, { module = "Reminders", ttsText = "Use Star stone", ttsDisabled = false })
+        assertSame(cue, { module = "Reminders", ttsText = "Use Star stone", ttsDisabled = false, owner = "editor" })
         assertEqual(ed().playBtn.label:GetText(), "Stop")
         press(ed().playBtn)
         assertEqual(stops, 1)
@@ -6441,15 +6563,17 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         press(ed().playBtn)
         MRF.FireCallback("PULL_STARTED", 10)
         assertFalse(Editor.IsOpen())
-        assertEqual(stops, 0, "a forced close cuts no speech: it could be the pull's")
+        assertEqual(stops, 1, "a forced close stops ours, so the pull's callouts needn't wait")
         MRF.FireCallback("PULL_STARTED", 0)
         E.CancelTest()
         addAt(90)
+        speaking = true
         press(ed().playBtn)
         press(ed().cancelBtn)
-        assertEqual(stops, 1, "closing it yourself stops what it was saying")
+        press(ed().discardBtn) -- the kept draft had come back
+        assertEqual(stops, 2, "closing it yourself stops what it was saying")
       end)
-      Audio.PlayCue, Audio.ClearTTSQueue, Audio.GetTTSState = realPlay, realClear, realState
+      Audio.PlayCue, Audio.StopSpeech, Audio.HasSpeech = realPlay, realStop, realHas
       if not ok then error(err, 0) end
     end)
 
@@ -6910,10 +7034,10 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     end
 
     editorTest("6.1b editor: Alt-Z twice gives the editor back as it was, silently", function()
-      local realClear, realCue, realState, realStop = MRF.Audio.ClearTTSQueue, MRF.Audio.PlayCue, MRF.Audio.GetTTSState, _G.StopSound
+      local realClear, realCue, realHas, realStop = MRF.Audio.StopSpeech, MRF.Audio.PlayCue, MRF.Audio.HasSpeech, _G.StopSound
       local cleared, stopped = 0, {}
-      MRF.Audio.ClearTTSQueue = function() cleared = cleared + 1 end
-      MRF.Audio.GetTTSState = function() return { speaking = true } end
+      MRF.Audio.StopSpeech = function() cleared = cleared + 1 end
+      MRF.Audio.HasSpeech = function() return true end
       _G.StopSound = function(handle) stopped[#stopped + 1] = handle end
       local ok, err = pcall(function()
         for _, case in ipairs({ { "tts" }, { "played", 7 } }) do
@@ -6949,7 +7073,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
           assertFalse(Editor.IsOpen(), "given back once")
         end
       end)
-      MRF.Audio.ClearTTSQueue, MRF.Audio.PlayCue, MRF.Audio.GetTTSState, _G.StopSound = realClear, realCue, realState, realStop
+      MRF.Audio.StopSpeech, MRF.Audio.PlayCue, MRF.Audio.HasSpeech, _G.StopSound = realClear, realCue, realHas, realStop
       if not ok then error(err, 0) end
     end)
 
@@ -7005,9 +7129,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         assertEqual(#said, 1, way[1])
         if Window.IsOpen() then showUI() end
         assertFalse(Editor.IsOpen(), way[1])
+        Window.Close()
         endPull()
         -- Another boss first: showing the window must not try it on the old model.
-        Window.Close()
         reopen(3421)
         assertFalse(Editor.IsOpen(), way[1])
         Window.Close()

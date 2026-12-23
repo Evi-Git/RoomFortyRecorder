@@ -311,6 +311,13 @@ local function step(method, verb, done)
   if drag or locked() then
     return
   end
+  -- It would take the line being edited away: typed changes are asked about first.
+  local lost = history:LineLost(method, ui.model.bossKey)
+  if lost and Editor.IsEditing(lost) and Editor.Guard(function()
+    step(method, verb, done)
+  end) then
+    return
+  end
   Editor.HideToast()
   local ok, what = history[method](history, ui.model.bossKey)
   if ok then
@@ -616,8 +623,11 @@ local function updateDrag(x, elapsed)
   local line = drag.line
   if not drag.copy then
     time = TM().ClampTime(ui.model, line, time)
-  elseif (line.ph or 1) > 1 and (line.phaseMissing or #ui.model.phases < 2) then
-    time = math.max(time, line.absT - (line.pt or 0)) -- a copy keeps the phase too
+  else
+    time = math.max(time, TM().EARLIEST_TIME)
+    if (line.ph or 1) > 1 and (line.phaseMissing or #ui.model.phases < 2) then
+      time = math.max(time, line.absT - (line.pt or 0)) -- a copy keeps the phase too
+    end
   end
   if cast ~= drag.castTime then
     drag.castTime, drag.castFound = cast, cast and castName(cast)
@@ -639,6 +649,7 @@ local function startDrag()
     copy = p.copy,
   }
   notice = nil
+  Editor.ClearFocus() -- a box with the cursor in it would take the drag's Escape
   if type(GameTooltip) == "table" and GameTooltip:IsOwned(ui.mouse) then
     GameTooltip:Hide()
   end

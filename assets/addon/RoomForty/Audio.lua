@@ -154,7 +154,7 @@ function Audio.Speak(text, opts)
   if #ttsQueue >= 8 then
     table.remove(ttsQueue, 1)
   end
-  local entry = { text = clean, module = opts.module, priority = opts.priority == true, at = RF.Now() }
+  local entry = { text = clean, module = opts.module, priority = opts.priority == true, owner = opts.owner, at = RF.Now() }
   if entry.priority then
     -- Maintain FIFO order within the priority lane (ahead of normal callouts).
     local insertAt = 1
@@ -243,6 +243,38 @@ function Audio.ClearTTSQueue()
   end
 end
 
+--- True while something spoken with `opts.owner` is being said or waits its turn.
+function Audio.HasSpeech(owner)
+  if ttsSpeaking and ttsActiveUtterance and ttsActiveUtterance.owner == owner then
+    return true
+  end
+  for i = 1, #ttsQueue do
+    if ttsQueue[i].owner == owner then
+      return true
+    end
+  end
+  return false
+end
+
+--- Stop only what was spoken with `opts.owner`. Everyone else's callouts stay, and
+--- one that waited behind it is said now.
+function Audio.StopSpeech(owner)
+  if owner == nil then
+    return
+  end
+  for i = #ttsQueue, 1, -1 do
+    if ttsQueue[i].owner == owner then
+      table.remove(ttsQueue, i)
+    end
+  end
+  if ttsSpeaking and ttsActiveUtterance and ttsActiveUtterance.owner == owner then
+    if type(C_VoiceChat) == "table" and type(C_VoiceChat.StopSpeakingText) == "function" then
+      pcall(C_VoiceChat.StopSpeakingText)
+    end
+    advanceTTSQueue()
+  end
+end
+
 function Audio.GetTTSState()
   return {
     speaking = ttsSpeaking,
@@ -320,7 +352,7 @@ function Audio.PlayCue(opts)
       return nil
     end
     if type(opts.ttsText) == "string" and RF.Trim(opts.ttsText) ~= "" then
-      if Audio.Speak(opts.ttsText, { module = opts.module, priority = opts.priority }) then
+      if Audio.Speak(opts.ttsText, { module = opts.module, priority = opts.priority, owner = opts.owner }) then
         return "tts"
       end
     end
