@@ -609,8 +609,9 @@ function Canvas.Describe(model, row, hit)
     phase = phaseText(model, line.absT)
   end
   say(phase and (when .. "  ·  " .. phase) or when, "textPrimary")
+  local title = Canvas.LineText(line) -- the chip's label may start with "? "
   local spell = Canvas.SpellName(line.spellId)
-  if spell and spell ~= hit.label then
+  if spell and spell ~= title then
     say("Spell: " .. spell)
   end
   say("For: " .. (line.isMine and "you" or (Canvas.Who(model, line))))
@@ -664,7 +665,7 @@ function Canvas.Describe(model, row, hit)
   if line.readOnly then
     say("View only")
   end
-  return hit.label, out
+  return title, out
 end
 
 --- A code and a plain sentence for what is missing, or nil. `s`: `data`, `boss`
