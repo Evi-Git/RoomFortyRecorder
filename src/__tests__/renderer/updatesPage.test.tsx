@@ -495,6 +495,7 @@ describe('Update server button', () => {
   const pass = (ms: number) =>
     act(async () => {
       await jest.advanceTimersByTimeAsync(ms);
+      await jest.advanceTimersByTimeAsync(0); // answers to the last poll
     });
   const button = (view: { queryByRole: (r: string, o: object) => unknown }) =>
     view.queryByRole('button', {
@@ -704,6 +705,7 @@ describe('Update server button', () => {
     await pass(3000);
     permsMock.current = { owner: true, viewAs: null };
     view.rerender(page());
+    await pass(0);
     expect(card('server')).toContain('Updated to v1.9.198.');
     expect(card('server')).toContain('Up to date');
     expect(button(view)).toBeNull();
@@ -826,6 +828,7 @@ describe('Update server button', () => {
     await pass(3000);
     permsMock.current = { owner: true, viewAs: null };
     view.rerender(page());
+    await pass(0);
     expect(card('server')).toContain('Updated to v1.9.198.');
     expect(asked('serverUpdateStart')).toHaveLength(1);
   });

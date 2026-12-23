@@ -7,6 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ROUTES } from './routes.mjs';
 import { LOCK_MS, RESULT_MAX_AGE_MS, RESULT_MAX_BYTES, TASK_NAME, createServerUpdate } from './server-update.mjs';
 
 // The owner's "Update server" button. Windows is a fake `execFile`; the real
@@ -80,6 +81,11 @@ test('the handler itself refuses everyone but the owner, and the owner in "view 
   assert.equal(s.audits.length, 0);
 });
 
+test("the routes are 'owner', not 'ownerAlways' (which view-as passes)", () => {
+  const found = ROUTES.filter((route) => route.path.includes('server-update'));
+  assert.deepEqual(found.map((route) => [route.method, route.access]), [['GET', 'owner'], ['POST', 'owner']]);
+});
+
 test('the owner sees the state', async () => {
   const s = boot();
   const r = await s.call();
@@ -149,6 +155,14 @@ test('one at a time: 15 minutes, also across a restart, until its result is ther
   assert.equal((await next.call()).body.running, null);
   assert.equal((await next.call('POST')).status, 200);
   assert.equal(next.started().length, 1);
+});
+
+test('a clock that was set back does not lock the button for longer', async () => {
+  const s = boot();
+  await s.call('POST');
+  s.disk.clock.at = T0 - 60 * 60 * 1000;
+  assert.equal((await s.call()).body.running, null);
+  assert.equal((await s.call('POST')).status, 200);
 });
 
 test('a result for the press ends the wait; one from before it does not', async () => {
