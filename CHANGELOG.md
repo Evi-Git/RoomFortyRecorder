@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.198] - 2026-12-23
+**Guild server update needed:** after publishing, run `update-server.cmd` on the server PC **twice**. The first run installs the new updater, the second adds the task behind the new button. After that, updates can be started from the app.
+
+**Addon users:** restart WoW once after this update. It carries groundwork for the coming `/rf timeline`; nothing in the addon looks or works differently yet.
+### Added
+- **Update the guild server from the app** (guild owner only). Updates › **Guild server** has an **Update server** button when the server is behind. It first shows who is live, uploading or having a pull analyzed, then shows progress and the result, also if the app was closed in between. If an update fails, the old version comes back and the card says why.
+- **Admin › Activity** lists server updates.
+### Changed
+- The server updater never runs twice at once, and refuses to start when it couldn't start the server again afterwards.
+
 ## [1.9.197] - 2026-12-22
 **Guild server update needed:** run `update-server.cmd` on the server PC after publishing. It brings the new recruiting page; the rest of this update works without it.
 

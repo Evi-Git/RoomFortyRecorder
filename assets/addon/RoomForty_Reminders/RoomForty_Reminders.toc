@@ -14,3 +14,6 @@ Engine.lua
 Display.lua
 LivePush.lua
 Personal.lua
+SpellCooldowns.lua
+TimelineCanvas.lua
+TimelineWindow.lua
