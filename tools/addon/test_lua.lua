@@ -5324,6 +5324,36 @@ local function qolDisplayTests(env)
   end)
 
   local DURABILITY = "UPDATE_INVENTORY_DURABILITY"
+
+  test("6.4b Repair: an earlier wait running out doesn't cut the wait for your money short", function()
+    -- Seen repaired just before the 2.5 s wait of your own try, or the 1 s after
+    -- an error, runs out; the money follows a moment later.
+    for _, c in ipairs({ { fallback = true, seenAt = 2.4 }, { fallback = false, seenAt = 0.9 } }) do
+      repairSettings(true)
+      local w = repairWorld()
+      w.send("MERCHANT_SHOW")
+      if c.fallback then
+        w.advance(2.6)
+        assertEqual(#w.calls, 2, "your own try")
+      else
+        w.send("UI_ERROR_MESSAGE")
+      end
+      w.advance(c.seenAt)
+      w.cost = 0
+      w.send(DURABILITY)
+      w.advance(0.2)
+      assertEqual(#w.lines, 0, "still waiting for the money")
+      w.money = w.money - 50000
+      w.advance(0.2)
+      assertEqual(#w.lines, 1)
+      assertEqual(w.lines[1], c.fallback
+        and "Repaired for 5g 0s 0c, paid with your own money (the guild bank repair didn't go through)."
+        or "Repaired for 5g 0s 0c, paid with your own money.")
+      w.close()
+    end
+    MRF.Profile.ResetActiveProfileOverrides()
+  end)
+
   local LATE_LINE = "Your gear is repaired now: the repair went through."
 
   test("6.4b Repair: after a failed guild try, only untouched money says the guild bank paid", function()
@@ -5625,6 +5655,24 @@ local function qolDisplayTests(env)
     Res.OnEvent("ENCOUNTER_END")
     assertFalse(d:IsShown())
     assertEqual(events(Res.listening), "CHALLENGE_MODE_START ENCOUNTER_START PLAYER_ENTERING_WORLD")
+    w.close()
+  end)
+
+  test("6.4b Battle res: a shared font setting restyles the display at once, mid-fight too", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    w.encounter, w.charges = true, 0
+    Res.OnEvent("ENCOUNTER_START")
+    local d = resDisplay()
+    d.count._fontSet = nil
+    MRF.Profile.SetOverride("core.fontOutline", "THICKOUTLINE")
+    assertTrue(d.count._fontSet, "styled again")
+    assertEqual(d.count._fontFlags, MRF.Theme.GetFontFlags())
+    assertTrue(d:IsShown())
+    sameColor(d.count._color, "statusRed", "0 stays red")
+    MRF.Profile.SetOverride("core.fontOutline", nil)
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
     w.close()
   end)
 

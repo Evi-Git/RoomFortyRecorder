@@ -239,6 +239,9 @@ function Repair.OnEvent(event)
   elseif event == "UPDATE_INVENTORY_DURABILITY" then
     if pending and not pending.settling and repairCost() == 0 then
       pending.settling = true
+      -- A new number, so the longer wait running out can't cut this one short.
+      attempts = attempts + 1
+      pending.attempt = attempts
       confirmAfter(SETTLE_SECONDS)
     elseif late and repairCost() == 0 then
       late = false

@@ -26,6 +26,12 @@ function QoL.ShortName(name)
   return RF.Trim(string.match(trimmed, "^([^%-]+)") or trimmed)
 end
 
+-- The look every display shares (the General page).
+local LOOK_KEYS = {
+  ["core.font"] = true, ["core.fontOutline"] = true, ["core.fontShadow"] = true,
+  ["core.iconBorder"] = true, ["core.iconZoom"] = true,
+}
+
 --- Call `refresh(false)` at login and `refresh(true)` whenever a setting or the
 --- profile may have changed what a QoL feature should do.
 function QoL.WatchSettings(owner, refresh)
@@ -33,7 +39,7 @@ function QoL.WatchSettings(owner, refresh)
   RF.RegisterCallback("PROFILE_CHANGED", owner, function() refresh(true) end)
   RF.RegisterCallback("SETTING_CHANGED", owner, function(_, key)
     key = tostring(key or "")
-    if string.sub(key, 1, 4) == "qol." or key == "modules.QoL.enabled" then refresh(true) end
+    if string.sub(key, 1, 4) == "qol." or key == "modules.QoL.enabled" or LOOK_KEYS[key] then refresh(true) end
   end)
 end
 
