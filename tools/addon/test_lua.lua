@@ -2458,7 +2458,7 @@ test("QoL Tooltips: ID extraction, formatting, FrameMeta dedupe & secret safety"
   _G.issecretvalue = nil
 end)
 
-local function runMockedWoWTests()
+local function runMockedWoWTests(extraTests)
   local savedRF = _G.RoomForty
   local savedDB = _G.RoomFortyDB
   local savedData = _G.RoomForty_Data
@@ -3529,6 +3529,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertFalse(banner:IsShown(), "PREVIEW_EXITED should hide QoL notice preview banner")
     MRF.Profile.ResetActiveProfileOverrides()
   end)
+
+  if extraTests then extraTests({ RF = MRF, Rem = MRem, frame = newMockFrame, parent = mockUIParent }) end
 
   -- Restore pure-Lua globals cleanly
   _G.CreateFrame = nil
@@ -4884,7 +4886,147 @@ test("6.1b: a copy is never born hidden or muted, and nested lists stop at the s
   assertEqual(size(PM.Storable(map)), 64)
 end)
 
-runMockedWoWTests()
+-- ---- Wave 6.4b: QoL displays, Preview groups, repair ------------------------
+
+local function qolDisplayTests(env)
+  local MRF, MRem = env.RF, env.Rem
+
+  local function iconRow(id)
+    return { entry = { id = id, text = id, displayType = "icon" }, remaining = 6, progress = 0.5, urgent = false }
+  end
+
+  test("6.4b Q9: a name under a reminder icon stays in its own slot, live and in Preview", function()
+    MRF.Profile.ResetActiveProfileOverrides()
+    local cases = {
+      { grow = "RIGHT", size = 48, gap = 8, width = 54 },
+      { grow = "LEFT", size = 48, gap = 8, width = 54 },
+      { grow = "RIGHT", size = 64, gap = 24, width = 86 },
+      { grow = "LEFT", size = 28, gap = 0, width = 26 },
+      { grow = "DOWN", size = 48, gap = 8, width = 96 },
+      { grow = "UP", size = 76, gap = 8, width = 116 },
+    }
+    for _, c in ipairs(cases) do
+      local name = c.grow .. " " .. c.size .. "+" .. c.gap
+      MRF.Profile.SetOverride("reminders.iconGrowth", c.grow)
+      MRF.Profile.SetOverride("reminders.iconSize", c.size)
+      MRF.Profile.SetOverride("reminders.iconSpacing", c.gap)
+      MRem.Display.ClearReminders()
+      MRem.Display.RenderReminders({ iconRow("Aura Mastery"), iconRow("Spirit Link Totem") })
+      local pool = MRem.Display.GetItemPool()
+      assertEqual(pool[1].label:GetWidth(), c.width, name .. " live")
+      assertEqual(pool[2].label:GetWidth(), c.width, name .. " live, second")
+      if c.grow == "RIGHT" or c.grow == "LEFT" then
+        local apart = math.abs(pool[2]:GetLeft() - pool[1]:GetLeft())
+        assertTrue(apart >= c.width + 2, name .. ": neighbouring names must not touch")
+      end
+      MRF.Preview.Enter()
+      local af = MRF.Preview.GetAnchorFrame("icons")
+      assertEqual(af.samples[1].label:GetWidth(), c.width, name .. " Preview")
+      assertEqual(af.samples[2].label:GetWidth(), c.width, name .. " Preview, second")
+      MRF.Preview.Exit(false)
+    end
+    -- One line only, on both sides.
+    local function watch(label)
+      label.SetWordWrap = function(self, v) self.wrap = v end
+      label.SetNonSpaceWrap = function(self, v) self.nonSpaceWrap = v end
+      label.SetMaxLines = function(self, v) self.maxLines = v end
+    end
+    local live = MRem.Display.GetItemPool()[1].label
+    watch(live)
+    MRF.Profile.SetOverride("reminders.iconSize", 50)
+    MRem.Display.RenderReminders({ iconRow("Aura Mastery") })
+    MRF.Preview.Enter()
+    local sample = MRF.Preview.GetAnchorFrame("icons").samples[1].label
+    watch(sample)
+    MRF.Profile.SetOverride("reminders.iconSize", 52)
+    MRF.FireCallback("PROFILE_CHANGED")
+    MRF.Preview.Exit(false)
+    for _, label in ipairs({ live, sample }) do
+      assertEqual(label.wrap, false)
+      assertEqual(label.nonSpaceWrap, false)
+      assertEqual(label.maxLines, 1)
+      label.SetWordWrap, label.SetNonSpaceWrap, label.SetMaxLines = function() end, function() end, function() end
+    end
+    MRem.Display.ClearReminders()
+    MRF.Profile.ResetActiveProfileOverrides()
+  end)
+
+  test("6.4b: Preview.RegisterGroup adds a group like a built-in one, and the five stay as they were", function()
+    local ids = {}
+    for i, def in ipairs(MRF.Preview.GetAnchorConfigs()) do ids[i] = def.id end
+    assertEqual(table.concat(ids, ",", 1, 5), "icons,text,bars,circles,note")
+
+    local calls = { build = 0, layout = 0, update = 0 }
+    local def = {
+      id = "probe", label = "Probe", anchorKey = "probeAnchor", width = 100, height = 20,
+      savePoint = "TOPLEFT", default = { point = "TOPLEFT", relPoint = "CENTER", x = 10, y = -300 },
+      rows = { { kind = "toggle", key = "qol.tooltipIds", label = "Probe Row" } },
+      build = function(stage, samples) calls.build = calls.build + 1; samples[1] = env.frame("Frame", nil, stage) end,
+      layout = function(stage) calls.layout = calls.layout + 1; stage:SetSize(300, 20); return true, 9, 300 end,
+      update = function(_, t) calls.update = calls.update + 1; calls.t = t end,
+    }
+    assertTrue(MRF.Preview.RegisterGroup(def))
+    assertFalse(MRF.Preview.RegisterGroup(def), "an id registers once")
+    assertFalse(MRF.Preview.RegisterGroup({ id = "nolayout", build = function() end }))
+    assertFalse(MRF.Preview.RegisterGroup(nil))
+    assertTrue(MRF.Preview.RegisterGroup({
+      id = "off", label = "Off", anchorKey = "probeOff", width = 10, height = 10, savePoint = "TOPLEFT",
+      default = def.default, rows = {}, shown = false, build = function() end, layout = function() end,
+    }))
+
+    MRF.Preview.Enter()
+    local af = MRF.Preview.GetAnchorFrame("probe")
+    assertTrue(af:IsShown())
+    assertFalse(MRF.Preview.GetAnchorFrame("off"):IsShown(), "shown = false starts switched off")
+    assertEqual(calls.build, 1)
+    assertTrue(calls.layout >= 1 and calls.update >= 1)
+    assertEqual(af.handle:GetWidth(), 300)
+    assertEqual(af.handle:GetTop(), af:GetTop() - af:GetHeight() - 9, "layout's growUp puts the handle below")
+    af.UpdateSamples(4.5)
+    assertEqual(calls.t, 4.5)
+    af.gearBtn:Fire("OnClick")
+    assertEqual(MRF.Preview.GetOpenGearId(), "probe")
+    local pop = _G.RoomFortyPreviewGearPopover
+    assertEqual(pop._rows[1].lbl:GetText(), "Probe Row")
+    local bar = _G.RoomFortyPreviewBar
+    for i, id in ipairs({ "icons", "text", "bars", "circles", "note" }) do
+      assertEqual(bar.toggles[id]:GetLeft() - bar:GetLeft(), 122 + (i - 1) * 72, id .. " toggle")
+    end
+    assertEqual(bar:GetWidth(), bar.nextX + 146)
+    bar.toggles.probe:Fire("OnClick")
+    assertFalse(af:IsShown(), "its toggle hides it")
+    assertEqual(MRF.Preview.GetOpenGearId(), nil)
+    bar.toggles.probe:Fire("OnClick")
+    assertTrue(af:IsShown())
+    MRF.Preview.Exit(false)
+    assertFalse(af:IsShown())
+  end)
+
+  test("6.4b: a group that errors reports once and leaves the rest of Preview working", function()
+    local errors, realError = {}, MRF.PrintError
+    MRF.PrintError = function(msg) errors[#errors + 1] = msg end
+    local function boom() error("boom") end
+    MRF.Preview.RegisterGroup({
+      id = "broken", label = "Broken", anchorKey = "probeBroken", width = 10, height = 10, savePoint = "TOPLEFT",
+      default = { point = "TOPLEFT", relPoint = "CENTER", x = 0, y = 0 }, rows = {},
+      build = boom, layout = boom, update = boom,
+    })
+    MRF.Preview.Enter()
+    for _, def in ipairs(MRF.Preview.GetAnchorConfigs()) do
+      assertTrue(MRF.Preview.GetAnchorFrame(def.id) ~= nil, def.id .. " must still be built")
+    end
+    assertTrue(MRF.Preview.GetAnchorFrame("bars"):IsShown())
+    MRF.Preview.Exit(false)
+    MRF.Preview.Enter()
+    MRF.Preview.Exit(false)
+    assertEqual(#errors, 1)
+    MRF.PrintError = realError
+    local list = MRF.Preview.GetAnchorConfigs()
+    list[#list] = nil -- keep the broken group out of the later tests
+  end)
+end
+
+runMockedWoWTests(qolDisplayTests)
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then

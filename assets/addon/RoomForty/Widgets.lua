@@ -242,6 +242,16 @@ end
 
 local RING_TEXTURE = "Interface\\AddOns\\RoomForty\\Media\\Ring.tga"
 
+--- Width of the name under a reminder icon. Side by side a name only has its own
+--- icon's slot (icon + spacing), or neighbours run into each other; stacked icons
+--- have no neighbour, so the name may overhang. The client cuts it with "...".
+function Widgets.IconLabelWidth(size, spacing, growth)
+  if growth == "UP" or growth == "DOWN" then
+    return math.max(size + 40, 96)
+  end
+  return size + spacing - 2
+end
+
 --- Width and height of one circle including its label line. The width keeps short
 --- names apart when circles stack sideways.
 function Widgets.GetRingCell(size, fontSize)

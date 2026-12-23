@@ -107,6 +107,41 @@ local tickFrame = nil
 local elapsedCycle = 0
 local visibleMask = { icons = true, text = true, bars = true, circles = true, note = true }
 
+-- ---- Groups from other modules ----------------------------------------------
+
+--- Add a group to Preview Mode. `def` needs id, label, anchorKey, width, height,
+--- savePoint and default (as Mover takes them), rows (gear rows, as above),
+--- build(stage, samples) to make the sample widgets once and layout(stage, samples)
+--- to fill, size and style them. Optional: shortLabel and buttonWidth (control bar
+--- toggle), shown (false starts it switched off) and update(samples, t).
+--- layout may return growUp, extraBelow and a drag handle width.
+function Preview.RegisterGroup(def)
+  if type(def) ~= "table" or type(def.id) ~= "string" or type(def.build) ~= "function"
+    or type(def.layout) ~= "function" then
+    return false
+  end
+  for i = 1, #Preview.ANCHORS do
+    if Preview.ANCHORS[i].id == def.id then
+      return false
+    end
+  end
+  Preview.ANCHORS[#Preview.ANCHORS + 1] = def
+  visibleMask[def.id] = def.shown ~= false
+  return true
+end
+
+--- A group's own code must not take the rest of Preview down with it.
+local function runGroup(def, fn, ...)
+  local ok, a, b, c = pcall(fn, ...)
+  if ok then
+    return a, b, c
+  end
+  if not def.reported then
+    def.reported = true
+    RF.PrintError(def.label .. " preview failed: " .. tostring(a))
+  end
+end
+
 -- ---- Pure Lua helpers (tested in tools/addon/test_lua.lua) -----------------
 
 function Preview.IsActive()
@@ -169,7 +204,9 @@ end
 
 local function buildGearRowsForAnchor(anchorDef)
   local id = anchorDef.id
-  if id == "icons" then
+  if anchorDef.rows then
+    return anchorDef.rows
+  elseif id == "icons" then
     return {
       { kind = "slider", key = "reminders.iconSize", label = "Icon Size", min = 28, max = 76, step = 2 },
       { kind = "slider", key = "reminders.iconSpacing", label = "Spacing", min = 0, max = 24, step = 2 },
@@ -488,7 +525,9 @@ local function createPreviewAnchor(anchorDef)
   local stage = f
 
   -- Build group-specific sample widgets once (reused every tick -> zero GC)
-  if anchorDef.id == "icons" then
+  if anchorDef.build then
+    runGroup(anchorDef, anchorDef.build, stage, f.samples)
+  elseif anchorDef.id == "icons" then
     for i = 1, #SAMPLE_ICONS do
       local item = CreateFrame("Frame", nil, stage, "BackdropTemplate")
       item.icon = item:CreateTexture(nil, "ARTWORK")
@@ -589,7 +628,11 @@ local function createPreviewAnchor(anchorDef)
 
   function f.ApplyLayout()
     local pal = RF.Theme.GetPalette()
-    if anchorDef.id == "icons" then
+    if anchorDef.layout then
+      local growUp, extraBelow, handleWidth = runGroup(anchorDef, anchorDef.layout, stage, f.samples)
+      handle:SetWidth(math.max(220, handleWidth or rect.width))
+      positionHandle(growUp, extraBelow)
+    elseif anchorDef.id == "icons" then
       local sz = getProfileNum("reminders.iconSize", 48)
       local sp = getProfileNum("reminders.iconSpacing", 8)
       local grow = getProfileVal("reminders.iconGrowth", "RIGHT")
@@ -615,6 +658,10 @@ local function createPreviewAnchor(anchorDef)
         RF.Theme.ApplyIconCrop(item.icon)
         RF.Theme.StyleFontString(item.timer, tSz, "textPrimary", "hud")
         RF.Theme.StyleFontString(item.label, lSz, "textPrimary", "hud")
+        item.label:SetWidth(RF.Widgets.IconLabelWidth(sz, sp, grow))
+        item.label:SetWordWrap(false)
+        item.label:SetNonSpaceWrap(false)
+        item.label:SetMaxLines(1)
       end
     elseif anchorDef.id == "text" then
       local fSz = getProfileNum("reminders.textFontSize", 22)
@@ -748,7 +795,11 @@ local function createPreviewAnchor(anchorDef)
     local glowOn = getProfileVal("reminders.iconGlow", true) == true
     local pal = RF.Theme.GetPalette()
 
-    if anchorDef.id == "icons" then
+    if anchorDef.build then
+      if anchorDef.update then
+        runGroup(anchorDef, anchorDef.update, f.samples, t)
+      end
+    elseif anchorDef.id == "icons" then
       for i = 1, #SAMPLE_ICONS do
         local rem = Preview.GetSampleCountdown(t, SAMPLE_ICONS[i].offset, SAMPLE_ICONS[i].dur)
         local item = f.samples[i]
@@ -810,39 +861,7 @@ local function ensureControlBar()
 
   -- Per-anchor visibility toggles (TR tr-26)
   bar.toggles = {}
-  local x = 122
-  for i = 1, #Preview.ANCHORS do
-    local def = Preview.ANCHORS[i]
-    local shortLbl = (def.id == "note") and "Raid Note" or def.label
-    local w = (def.id == "note") and 78 or 66
-    local tb = RF.Widgets.CreateButton(bar, {
-      label = shortLbl,
-      width = w,
-      height = 24,
-      fontSize = 11,
-      active = visibleMask[def.id],
-      tooltipTitle = "Toggle " .. def.label,
-      tooltip = "Show or hide the " .. def.label .. " anchor during Preview Mode.",
-      onClick = function(self)
-        visibleMask[def.id] = not visibleMask[def.id]
-        self:SetActiveState(visibleMask[def.id])
-        local af = anchorFrames[def.id]
-        if af then
-          if visibleMask[def.id] then
-            af:Show()
-          else
-            if openGearId == def.id then
-              closeGearPopover()
-            end
-            af:Hide()
-          end
-        end
-      end,
-    })
-    tb:SetPoint("LEFT", bar, "LEFT", x, 0)
-    bar.toggles[def.id] = tb
-    x = x + w + 6
-  end
+  bar.nextX = 122
 
   local exitBtn = RF.Widgets.CreateButton(bar, {
     label = "Exit Preview",
@@ -861,6 +880,45 @@ local function ensureControlBar()
     Preview.Exit(false)
   end)
   controlBar = bar
+end
+
+--- A toggle for every group that has none yet; the bar widens to fit them.
+local function addToggles()
+  local bar = controlBar
+  for i = 1, #Preview.ANCHORS do
+    local def = Preview.ANCHORS[i]
+    if not bar.toggles[def.id] then
+      local w = def.buttonWidth or ((def.id == "note") and 78 or 66)
+      local tb = RF.Widgets.CreateButton(bar, {
+        label = def.shortLabel or ((def.id == "note") and "Raid Note" or def.label),
+        width = w,
+        height = 24,
+        fontSize = 11,
+        active = visibleMask[def.id],
+        tooltipTitle = "Toggle " .. def.label,
+        tooltip = "Show or hide the " .. def.label .. " anchor during Preview Mode.",
+        onClick = function(self)
+          visibleMask[def.id] = not visibleMask[def.id]
+          self:SetActiveState(visibleMask[def.id])
+          local af = anchorFrames[def.id]
+          if af then
+            if visibleMask[def.id] then
+              af:Show()
+            else
+              if openGearId == def.id then
+                closeGearPopover()
+              end
+              af:Hide()
+            end
+          end
+        end,
+      })
+      tb:SetPoint("LEFT", bar, "LEFT", bar.nextX, 0)
+      bar.toggles[def.id] = tb
+      bar.nextX = bar.nextX + w + 6
+    end
+  end
+  bar:SetWidth(bar.nextX + 146) -- room for Exit Preview: 640 with the five built-in groups
 end
 
 local function ensureTickFrame()
@@ -904,6 +962,7 @@ function Preview.Enter()
   elapsedCycle = 0
   if RF.IsWoW then
     ensureControlBar()
+    addToggles()
     ensureTickFrame()
     controlBar:Show()
     for i = 1, #Preview.ANCHORS do
