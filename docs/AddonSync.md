@@ -204,9 +204,8 @@ Editing (out of combat, `TimelineEdit.lua`):
   in the toolbar to dismiss.
 - The keyboard is taken only while the window is shown, and every key but those
   combos (and Escape during a drag) goes on to the game.
-- Escape closes one layer at a time: a dropdown or the spell list, the editor's
-  "Discard changes?", the editor, a running drag, the selection, the window. So
-  under an open editor a drag's Escape goes to the editor first.
+- Escape cancels a drag first, then closes one layer at a time: a dropdown or the
+  spell list, the editor's question, the editor, the selection, the window.
 - Alt-drag copies a line into one of your own; middle-click deletes your own or
   pasted line. A delete from there, the strip or the editor shows "Deleted. Undo"
   for 6 s.

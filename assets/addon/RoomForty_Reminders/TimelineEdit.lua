@@ -831,9 +831,8 @@ local function onKeyDown(frame, key)
   end
   local handled = false
   if drag then
-    -- Under an open editor Escape is the editor's first: it goes on to the game,
-    -- which closes the top dialog.
-    if key == "ESCAPE" and not Editor.IsOpen() then
+    -- A held line comes before anything open: it is what you are doing now.
+    if key == "ESCAPE" then
       Edit.CancelDrag()
       handled = true
     end
