@@ -334,6 +334,32 @@ function Find-ServerTask {
   } catch { }
 }
 
+# True only when the server's task could not be started again: it is set to
+# "Run only when user is logged on" and that user is certainly signed out (none
+# of a desktop's own processes are theirs). Only reads. When something can't be
+# read the answer is $false, so the update goes on as it did before this check.
+function Test-ServerSignedOut {
+  if ($NoRestart -or -not $script:ServerTask) { return $false }
+  try {
+    $principal = @(Get-ScheduledTask -TaskName $script:ServerTask)[0].Principal
+    if (@('Interactive', 'InteractiveToken') -notcontains "$($principal.LogonType)") { return $false }
+    $sid = "$($principal.UserId)"
+    if ($sid -notmatch '^S-1-') {
+      $sid = (New-Object Security.Principal.NTAccount($sid)).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    $filter = "SessionId <> 0 AND (Name = 'explorer.exe' OR Name = 'sihost.exe' OR Name = 'taskhostw.exe')"
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter $filter)) {
+      $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+      if ($owner.ReturnValue -ne 0 -or -not $owner.Sid) { throw 'a process does not say whose it is' }
+      if ($owner.Sid -eq $sid) { return $false }
+    }
+    return $true
+  } catch {
+    Write-Log "  couldn't check whether the server task's user is signed in ($($_.Exception.Message)); going on"
+    return $false
+  }
+}
+
 function Get-ServerProcesses {
   try {
     return @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
@@ -582,6 +608,14 @@ if ($NoRestart) {
   Write-Log "  server runs as scheduled task '$($script:ServerTask)'"
 } else {
   Write-Log '  no scheduled task found; Node will be restarted in its own window'
+}
+
+if (Test-ServerSignedOut) {
+  Write-Log "The task '$($script:ServerTask)' only runs while its Windows user is signed in, and that user is signed out: the server could not be started again. Nothing was changed." 'Red'
+  Write-Log '  Sign in as that user and try again, or choose "Run whether user is logged on or not" for the task in Task Scheduler.' 'Yellow'
+  Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+  Write-UpdateResult $false $current $Tag 'The server only runs while its Windows user is signed in on the server PC, and that user is signed out. Nothing was changed.'
+  Finish 1
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'

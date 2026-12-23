@@ -132,6 +132,25 @@ test('-InstallDaily still sets a daily trigger and replaces whatever task is the
   assert.ok(functionBody('Register-UpdateTask').includes('-Settings $settings @More'));
 });
 
+test('a server that could not be started again is not stopped', () => {
+  const check = functionBody('Test-ServerSignedOut');
+  assert.ok(!/Stop-|Start-|Set-|Remove-|Register-/.test(check), 'it only reads');
+  assert.match(check, /\} catch \{\n[^\n]*Write-Log [^\n]*\n\s+return \$false\n/, 'a check that fails changes nothing');
+  // Asked after the server's task is known and before anything is touched.
+  const order = ['\nFind-ServerTask\n', '\nif (Test-ServerSignedOut) {', "Join-Path $ServerDir 'backup'", '\n  Save-ServerWork\n'].map((text) => code.indexOf(text));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), order.join(', '));
+});
+
+test('update-server.test.ps1 runs in Windows CI and is not installed on the server PC', () => {
+  const ci = fs.readFileSync(path.join(root, '.github', 'workflows', 'node.js.yml'), 'utf8');
+  assert.match(ci, /shell: powershell\n\s+run: powershell\.exe [^\n]*-File guild-cloud-server\\update-server\.test\.ps1\n/);
+  const files = parseServerFiles(fs.readFileSync(path.join(dir, 'server-files.txt'), 'utf8'));
+  assert.ok(!files.some((name) => name.includes('.test')));
+  const script = fs.readFileSync(path.join(dir, 'update-server.test.ps1'), 'utf8');
+  assert.ok(!/[^\x00-\x7f]/.test(script), 'plain ASCII, like the updater');
+  assert.ok(!/Start-ScheduledTask|\/Run\b/i.test(script), 'it never starts the task');
+});
+
 test('update-result.json: no BOM, temp file then rename, never throws', () => {
   const write = functionBody('Write-UpdateResult');
   assert.ok(write.includes('(New-Object Text.UTF8Encoding($false))'));
@@ -152,7 +171,7 @@ test('every way an update can end writes a result, also an unexpected error', ()
 
   const run = code.slice(code.indexOf('\nConfirm-UpdateTask\n')).split('\n');
   const ends = run.flatMap((line, i) => (/^\s+Finish \d$/.test(line) ? [i] : []));
-  assert.equal(ends.length, 6);
+  assert.equal(ends.length, 7);
   for (const i of ends) {
     const before = run.slice(Math.max(0, i - 4), i).join('\n');
     assert.match(before, /Write-UpdateResult/, `line before "${run[i].trim()}": ${before}`);

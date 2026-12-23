@@ -614,6 +614,10 @@ the app can't pick a version, and the server never updates itself.
 - **One at a time:** a second press is refused until the first has a result, or
   for 15 minutes (the task's time limit). After 3 minutes without word the card
   says to check on the server.
+- **"that user is signed out"**: the Node task is set to "Run only when user is
+  logged on" and nobody is signed in as that user, so the server could not be
+  started again. The updater then changes nothing (by hand and daily too). Sign
+  in there, or set the task to "Run whether user is logged on or not".
 - **"… is the latest published release, and the server is already on it"** after
   a press means the new one isn't published yet: the button goes by the version
   of your own app, which may be a draft you are testing.
