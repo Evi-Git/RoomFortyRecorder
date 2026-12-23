@@ -255,9 +255,13 @@ end
 -- Keys carry the realm, so a main's row and an alt's row recharge apart.
 local function userOf(line, myKey)
   local tag = RF.Trim(line.audience or "")
+  -- A reminder you added yourself is yours; its only tag is the spec it plays on,
+  -- and one for another spec doesn't play now.
+  if line.kind == "personal" and line.source ~= "paste" then
+    return (tag == "" or line.isMine) and myKey or nil
+  end
   if tag == "" then
-    -- Only a reminder you added yourself is surely yours; an untagged note is everyone's.
-    return line.kind == "personal" and line.source ~= "paste" and myKey or nil
+    return nil -- an untagged note is everyone's
   end
   if string.find(tag, "%s") or groupName(tag) then
     return nil
@@ -336,7 +340,7 @@ local function lineRow(key, label, lines, opts, cooldowns)
   for i = 1, #lines do
     local line = lines[i]
     if opts.showHidden or not line.hidden then
-      line._label = line._label or Canvas.LineText(line)
+      line._label = line._label or (line.phaseMissing and "? " or "") .. Canvas.LineText(line)
       line._chipW = line._chipW or Canvas.ChipWidth(line._label)
       local info = cooldowns[line]
       items[#items + 1] = {
@@ -831,7 +835,7 @@ local function drawChip(lanes, item, x, y)
   elseif line.muted then
     color = RF.Theme.GetColor("textMuted")
   end
-  lanes.text(x + 23, top + 5, w - 25, line.phaseMissing and ("? " .. item.label) or item.label, 10.5, color, alpha)
+  lanes.text(x + 23, top + 5, w - 25, item.label, 10.5, color, alpha)
   local moved, changed = Canvas.Changes(line)
   if moved or changed then
     lanes.rect("strip", "ARTWORK", 4, x + 1, top + CHIP_H - 2, w - 2, 2, C.edited, alpha)
@@ -891,7 +895,7 @@ local function drawBackground(lanes, ruler, scene, left, width)
       lanes.rect(name, "BACKGROUND", -8, x0, 0, x1 - x0, height, color)
     end
   end
-  band("band", -left - width, -left, C.prePull)
+  band("band", 0, -left, C.prePull)
   local badges = {}
   for i = 1, #model.phases do
     local p = model.phases[i]

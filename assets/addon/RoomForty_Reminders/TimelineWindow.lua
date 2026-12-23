@@ -174,6 +174,12 @@ local function pickDifficulty(encounterId)
   return current
 end
 
+-- A real boss id, or nil: `BossKey(0, 16)` is where an untagged paste is kept.
+local function bossId(value)
+  local id = tonumber(value)
+  return id and id > 0 and id or nil
+end
+
 local function choose(encounterId, difficultyId)
   if not known(difficultyId) then
     difficultyId = encounterId == state.encounterId and state.difficultyId or pickDifficulty(encounterId)
@@ -275,7 +281,8 @@ function Window.Rebuild()
   end
   ui.identity = RF.GetPlayerIdentity()
   local model = Reminders.TimelineModel.Build(plan, timeline, ui.identity, {
-    bossKey = PlanMerge.BossKey(encounterId or 0, difficultyId),
+    bossKey = encounterId and PlanMerge.BossKey(encounterId, difficultyId) or "none",
+    db = not encounterId and {} or nil, -- no boss: nothing of yours to show or change
   })
   ui.model, ui.stale = model, true
   state.view = keepView(state.view, model)
@@ -660,7 +667,7 @@ function Window.Open(encounterId, difficultyId)
   if journal and #journal.order == 0 then
     journal = nil -- it may have loaded since
   end
-  encounterId = tonumber(encounterId) or state.encounterId
+  encounterId = bossId(encounterId) or state.encounterId
   if not encounterId then
     local found, foundDifficulty = defaultBoss()
     encounterId, difficultyId = found, difficultyId or foundDifficulty
@@ -686,18 +693,20 @@ function Window.Close()
 end
 
 function Window.SetBoss(encounterId, difficultyId)
-  encounterId = tonumber(encounterId)
+  encounterId = bossId(encounterId)
   if encounterId then
     choose(encounterId, tonumber(difficultyId))
-    Window.Rebuild()
+  elseif known(tonumber(difficultyId)) then
+    state.difficultyId = tonumber(difficultyId) -- for the boss picked next
   end
+  Window.Rebuild()
 end
 
 --- `/rf timeline [boss id] [difficulty id]`.
 function Window.Command(rest)
   rest = RF.Trim(rest or "")
   local encounterId, difficultyId = string.match(rest, "^(%d+)%s*(%d*)$")
-  if rest ~= "" and not encounterId then
+  if rest ~= "" and not bossId(encounterId) then
     RF.Print("Use /rf timeline, or /rf timeline <boss id> <14, 15, 16 or 17>.")
     return false
   end
