@@ -89,7 +89,10 @@ const RecorderPreview = (props: {
 
     // eslint-disable-next-line react-hooks/immutability -- the handlers are declared below; effects run after render, when they exist
     configurePreview();
-    showPreview();
+    // Not over an open popover or dialog, or past SceneEditor's switch: the
+    // effect below shows it once `previewEnabled` is true again.
+    if (previewEnabled) showPreview();
+    else hidePreview();
     // eslint-disable-next-line react-hooks/immutability -- the handlers are declared below; effects run after render, when they exist
     setupResizeObserver();
 

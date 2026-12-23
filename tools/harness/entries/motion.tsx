@@ -1,6 +1,7 @@
 import '../mock';
 import { createRoot } from 'react-dom/client';
 import React from 'react';
+import { ArrowBigUpDash } from 'lucide-react';
 import Spinner from 'renderer/components/Spinner/Spinner';
 import Progress, {
   GlideBar,
@@ -61,6 +62,14 @@ const Gallery = () => (
           <span className="flex items-center gap-x-2">
             <Dot tone="warn" pulse /> Finishing
           </span>
+        </div>
+      </Card>
+      <Card title="Update arrow glow">
+        <div className="flex items-center gap-x-4 text-[13px]">
+          <span className="ag-update-glow inline-flex h-7 w-7 items-center justify-center rounded-lg text-brand">
+            <ArrowBigUpDash size={16} aria-hidden="true" />
+          </span>
+          Something to update
         </div>
       </Card>
       <Card title="Parser queue: active · queued · unavailable">

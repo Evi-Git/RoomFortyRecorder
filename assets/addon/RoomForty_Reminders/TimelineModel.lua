@@ -266,8 +266,13 @@ local function findOrphans(plan, bucket)
   end
   for id, ov in pairs(bucket.overrides) do
     local key = tostring(id)
-    if (string.match(key, "^cd:") or string.match(key, "^note:")) and not known[key] and type(ov) == "table" then
-      orphans[#orphans + 1] = { id = key, fields = copy(ov) }
+    if (string.match(key, "^cd:") or string.match(key, "^note:")) and not known[key] then
+      -- Cleaned as an edit is, so an entry with nothing in it isn't listed: it
+      -- plays nothing, and Dismiss would find nothing to undo.
+      local fields = Reminders.PlanMerge.CleanOverride(ov)
+      if fields then
+        orphans[#orphans + 1] = { id = key, fields = fields }
+      end
     end
   end
   table.sort(orphans, function(a, b)

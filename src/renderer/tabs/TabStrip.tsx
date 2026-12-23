@@ -8,6 +8,7 @@
 import React from 'react';
 import { isPaletteOpen } from '../nav/paletteOpen';
 import {
+  ArrowBigUpDash,
   CalendarClock,
   CalendarDays,
   Gem,
@@ -54,6 +55,8 @@ const tabIcon = (tab: Tab) => {
       return <Wrench size={ICON} />;
     case Pages.Admin:
       return <ShieldCheck size={ICON} />;
+    case Pages.Updates:
+      return <ArrowBigUpDash size={ICON} />;
     case Pages.Home:
       return <Home size={ICON} />;
     case Pages.Plans:

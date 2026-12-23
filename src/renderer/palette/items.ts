@@ -275,7 +275,8 @@ export const buildItems = ({
           if (s?.state === 'upToDate') notify?.('You have the latest version');
           else if (s?.state === 'error')
             notify?.('Update check failed', s.message);
-          else if (s?.state === 'ready') notify?.('Restart to update');
+          else if (s?.state === 'ready')
+            notify?.('An update is ready', 'Restart from the Updates page.');
           else if (s?.state === 'downloading')
             notify?.('Downloading the update');
         })

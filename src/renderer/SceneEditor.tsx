@@ -13,6 +13,7 @@ import {
   TabItem,
   UnderlineTabs,
 } from './components/PageHeader/PageHeader';
+import RecorderChip, { RECORDER_CHIP_HEADER } from './recorder/RecorderChip';
 import { settingsButtonClass } from './components/SettingsCard/SettingsCard';
 import { Button } from './components/Button/Button';
 import Switch from './components/Switch/Switch';
@@ -144,9 +145,16 @@ const SceneEditor: React.FC<IProps> = (props: IProps) => {
       <div className="flex h-full w-full min-h-0 flex-col gap-y-3 px-7 pt-6 pb-4">
         <PageHeader
           title={getLocalePhrase(appState.language, Phrase.SceneButtonText)}
-          subtitle={getLocalePhrase(appState.language, Phrase.SceneSubtitle)}
+          subtitle={
+            // Makes way for the buttons and the recorder chip when narrow.
+            <span className="[@container(max-width:940px)]:sr-only">
+              {getLocalePhrase(appState.language, Phrase.SceneSubtitle)}
+            </span>
+          }
+          className={RECORDER_CHIP_HEADER}
           actions={
             <>
+              <RecorderChip />
               {renderResetGameButton()}
               {config.chatOverlayEnabled && renderResetOverlayButton()}
               {renderToggleSnappingSwitch()}

@@ -8,6 +8,15 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.5] - 2026-12-22
+A `/reload` is enough.
+### Fixed
+- **Moved reminders:** one from before the pull no longer jumps to 0:00 when you move it, and a phase reminder can't slip in front of its phase.
+- **Pasted notes:** moving, renaming or hiding a plan reminder no longer brings its pasted copy back, and the two never play together.
+- **Bosses without a plan:** your own reminders and a pasted note now both play. Before, the note could switch your own off.
+- **Raid note:** reminders for a phase the saved log never reached are listed at their real time instead of near the start.
+- `/rf boss` also lists bosses that only have your own reminders.
+
 ## [0.2.4] - 2026-12-21
 It adds a new texture, so **restart WoW** once instead of a `/reload`.
 ### Added
