@@ -1,14 +1,20 @@
 import { local, PREF } from './prefs';
 import React from 'react';
 import { ServerCog, X } from 'lucide-react';
+import { Pages } from 'main/types';
+import { Button } from './components/Button/Button';
+import { useGoTo } from './nav/goTo';
+import { loadServerUpdate, useServerUpdate } from './updates/serverUpdate';
 import { usePermissions } from './usePermissions';
 import { useServerCheck } from './useSidebarStatus';
 
 /**
  * [RoomFortyRecorder] A small card at the bottom right when the guild
- * server is older than the last release that changed it. The owner is told
- * to run update-server.cmd; everyone else that some features may not work
- * yet. Dismissed per server version (it comes back for the next change).
+ * server is older than the last release that changed it. The owner is sent to
+ * the Updates page when the server can be updated from there, or else told to
+ * run update-server.cmd; everyone else that some features may not work yet.
+ * Dismissed per server version (it comes back for the next change). App.tsx
+ * leaves it out while the Updates page is open.
  */
 
 const dismissedFor = () => local.getString(PREF.serverNoticeDismissed, '');
@@ -17,10 +23,22 @@ const ServerVersionNotice = () => {
   const check = useServerCheck();
   const [dismissed, setDismissed] = React.useState(dismissedFor);
   const perms = usePermissions();
+  const goTo = useGoTo();
+  const { phase, status } = useServerUpdate();
+  const behind = check.state === 'behind';
+  const owner = Boolean(perms?.owner && !perms.viewAs);
+
+  React.useEffect(() => {
+    if (behind && owner) loadServerUpdate();
+  }, [behind, owner]);
 
   if (check.state !== 'behind') return null;
   const key = `${check.server}:${check.needed}`;
   if (dismissed === key) return null;
+  // Not while it is being updated, or before it said whether the app can.
+  const updating = phase.name === 'starting' || phase.name === 'restarting';
+  if (owner && (updating || status === undefined)) return null;
+  const button = owner && status?.task === 'ready' && Boolean(status.target);
 
   const dismiss = () => {
     setDismissed(key);
@@ -41,10 +59,21 @@ const ServerVersionNotice = () => {
         </span>
         <span className="text-xs text-foreground">
           {`It's on ${check.server}; ${check.needed} changed it.`}{' '}
-          {perms?.owner && !perms.viewAs
-            ? 'Run update-server.cmd on the server PC.'
-            : 'Some newer features may not work until the guild owner updates it.'}
+          {button
+            ? 'Update it on the Updates page.'
+            : owner
+              ? 'Run update-server.cmd on the server PC.'
+              : 'Some newer features may not work until the guild owner updates it.'}
         </span>
+        {button && (
+          <Button
+            size="xs"
+            className="mt-1.5 self-start"
+            onClick={() => goTo({ page: Pages.Updates })}
+          >
+            Open Updates
+          </Button>
+        )}
       </div>
       <button
         type="button"

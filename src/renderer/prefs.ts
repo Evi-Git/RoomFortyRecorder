@@ -255,6 +255,12 @@ export const PREF = {
     'session',
     'The addon update notice (its time, ms) already seen on the Updates page.',
   ),
+  // W7c: the owner's "Update server" button (updates/serverUpdate.ts)
+  serverUpdateRun: def(
+    'rf-server-update-run',
+    'local',
+    'A guild server update started from this PC and not finished yet, JSON {at, startedAt, to}.',
+  ),
   // Wave 7: appearance (theme/appearance.ts)
   theme: def(
     'rf-theme',

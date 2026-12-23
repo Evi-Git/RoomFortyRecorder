@@ -788,6 +788,13 @@ export const createPullDesk = (options) => {
   // plus a per-pull promise chain so background re-analyses never overlap with
   // a live upload or manual re-analysis of the same pull.
   const analysing = new Set();
+  // Logs being received right now: { pull, who }.
+  const receiving = new Set();
+  const receive = (req, pull, body) => {
+    const entry = { pull, who: req.cloudUserName };
+    receiving.add(entry);
+    return body.finally(() => receiving.delete(entry));
+  };
   const pullLocks = new Map();
   const acquirePullLock = (pullId) => {
     let release;
@@ -1627,7 +1634,7 @@ export const createPullDesk = (options) => {
       return json(res, 200, { status: pull.status });
     }
 
-    const gz = await readRawBody(req, MAX_LOG_BYTES);
+    const gz = await receive(req, pull, readRawBody(req, MAX_LOG_BYTES));
     // A retry whose body arrived after the first upload was analysed: that
     // upload's meters are current now, so don't analyse a second time.
     if (metersCurrent(pull, senderRules) || refreshGaveUp(pull, senderRules)) {
@@ -2219,7 +2226,7 @@ export const createPullDesk = (options) => {
       if (third === 'full' && req.method === 'PUT') {
         let gz;
         try {
-          gz = await readRawBody(req, MAX_FULL_BYTES);
+          gz = await receive(req, pull, readRawBody(req, MAX_FULL_BYTES));
         } catch (error) {
           if (error.status === 413) return fail(res, 413, 'Full log too large');
           throw error;
@@ -2541,6 +2548,14 @@ export const createPullDesk = (options) => {
     journalIdOf: (encounterId) => Number(index.bosses?.[String(encounterId)]?.journalId) || null,
     bossName: (encounterId) => bossName(encounterId),
   };
+  // What a restart would interrupt (server-update.mjs): "Boss pull 12".
+  const activeWork = () => {
+    const label = (pull) => `${pull.encounterName || `Encounter ${pull.encounterId}`}${pull.pullNumber ? ` pull ${pull.pullNumber}` : ''}`;
+    return {
+      uploads: [...new Set([...receiving].map(({ pull, who }) => `${label(pull)}${who ? ` (${who})` : ''}`))],
+      analyses: index.pulls.filter((pull) => analysing.has(pull.id)).map(label),
+    };
+  };
   const readFullLog = (id) => fsp.readFile(fullFile(id));
   const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
     (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
@@ -2561,6 +2576,7 @@ export const createPullDesk = (options) => {
     prepOf,
     itemInfo,
     lootJournal,
+    activeWork,
     readFullLog,
     buildTimeline,
     idle: () => backgroundQueue,

@@ -47,3 +47,22 @@ jobs:
     # https://github.com/aza547/wow-recorder/issues/737
     # - name: Run unit tests
     #   run: npm test
+
+  # The guild server's updater, in the Windows PowerShell 5.1 it runs in on the
+  # server PC. No secrets and no GitHub lookups: a local stand-in answers it.
+  # Adds, checks and removes its scheduled tasks on this runner only.
+  server-updater:
+    name: Server updater (PowerShell 5.1)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+
+    - name: Test update-server.ps1
+      shell: powershell
+      run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File guild-cloud-server\update-server.test.ps1

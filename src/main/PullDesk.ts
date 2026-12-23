@@ -298,6 +298,8 @@ export type PullDeskRequest =
   | { action: 'setSettings'; combatPotions: string[] }
   | { action: 'analyzePresets' }
   | { action: 'serverHealth' }
+  | { action: 'serverUpdateStatus' }
+  | { action: 'serverUpdateStart' }
   | { action: 'uploadState' }
   | { action: 'setAnalyzePreset'; specId: number; widgets: unknown[] }
   | { action: 'clearAnalyzePreset'; specId: number };
@@ -1919,6 +1921,16 @@ export default class PullDesk {
         return client.pullDeskRequest('post', '/reset', undefined, {
           area: 'permissions',
         });
+      // The owner's "Update server" button. Nothing is sent along: which
+      // release to install is the updater's own business.
+      case 'serverUpdateStatus':
+      case 'serverUpdateStart':
+        return client.pullDeskRequest(
+          request.action === 'serverUpdateStart' ? 'post' : 'get',
+          '',
+          undefined,
+          { area: 'server-update', timeout: 20000 },
+        );
       case 'setViewAs':
         return this.setViewAs(client, request.role);
       case 'analyzePresets':

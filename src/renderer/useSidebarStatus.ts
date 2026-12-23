@@ -81,6 +81,15 @@ const refreshServerCheck = (force = false, state: string | null = null) => {
 };
 
 /**
+ * Ask for the server's version now (it was just updated). An answer already on
+ * its way may be from before the update, so ask once more after it.
+ */
+export const recheckServer = () => {
+  if (serverInFlight) serverAskAgain = true;
+  else refreshServerCheck();
+};
+
+/**
  * The guild server's version check. Asks again when `signInState` changes
  * (back online, signed in) and every 10 minutes, shared by all callers.
  */
