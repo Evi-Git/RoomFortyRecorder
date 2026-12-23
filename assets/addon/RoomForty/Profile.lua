@@ -116,6 +116,17 @@ Profile.DEFAULTS = {
   ["qol.tooltipIds"] = true,
   ["qol.autoRepair"] = false,
   ["qol.repairGuildBank"] = false,
+  ["qol.battleRes"] = false,
+  ["qol.battleResSize"] = 40,
+  ["qol.battleResFontSize"] = 16,
+  ["qol.battleResTextSide"] = "RIGHT",
+  ["qol.combatTimer"] = false,
+  ["qol.combatTimerBossOnly"] = false,
+  ["qol.combatTimerTenths"] = false,
+  ["qol.combatTimerHold"] = true,
+  ["qol.combatTimerSize"] = 28,
+  ["qol.combatTimerFontSize"] = 20,
+  ["qol.combatTimerTextSide"] = "RIGHT",
 }
 
 -- Setting catalog metadata for `/rf` Search and `Overrides Only (N)` filter.
@@ -197,6 +208,17 @@ Profile.SCHEMA = {
 
   { key = "qol.autoRepair", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Repair Gear at Vendors", kind = "toggle", desc = "Repairs your gear when you open a vendor who can. Chat says what it cost and who paid. Hold Shift while opening the vendor to skip it." },
   { key = "qol.repairGuildBank", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Use Guild Bank for Repairs", kind = "toggle", desc = "Pays with guild bank money when your rank allows it and it covers the cost, otherwise with your own." },
+  { key = "qol.battleRes", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Tracker", kind = "toggle", desc = "Shows the battle resses left and the time to the next one, in raid boss fights and Mythic+. Move it with /rf unlock." },
+  { key = "qol.battleResSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Icon Size", kind = "slider", min = 20, max = 72, step = 2, desc = "Size of the battle res icon." },
+  { key = "qol.battleResFontSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Text Size", kind = "slider", min = 10, max = 32, step = 1, desc = "Size of the charge count and the time to the next res." },
+  { key = "qol.battleResTextSide", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Text Side", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }, desc = "Which side of the icon the time to the next res is on." },
+  { key = "qol.combatTimer", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Combat Timer", kind = "toggle", desc = "Shows how long this fight has lasted. Move it with /rf unlock." },
+  { key = "qol.combatTimerBossOnly", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Boss Fights Only", kind = "toggle", desc = "Shows the timer in boss fights only, not for trash or a target dummy." },
+  { key = "qol.combatTimerTenths", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Show Tenths", kind = "toggle", desc = "Shows tenths of a second." },
+  { key = "qol.combatTimerHold", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Keep the Last Time", kind = "toggle", desc = "Leaves the final time up for 5 seconds after the fight." },
+  { key = "qol.combatTimerSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Icon Size", kind = "slider", min = 20, max = 72, step = 2, desc = "Size of the combat timer icon." },
+  { key = "qol.combatTimerFontSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Size", kind = "slider", min = 10, max = 32, step = 1, desc = "Size of the combat timer numbers." },
+  { key = "qol.combatTimerTextSide", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Side", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }, desc = "Which side of the icon the time is on." },
 
   { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Independent toggle for RoomForty Boss Timers once installed." },
   { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timer bars visible while muting timer alert sounds." },

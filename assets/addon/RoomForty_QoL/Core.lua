@@ -53,6 +53,125 @@ function QoL.Listen(frame, have, want)
   end
 end
 
+function QoL.EncounterInProgress()
+  if C_InstanceEncounter and C_InstanceEncounter.IsEncounterInProgress then
+    return C_InstanceEncounter.IsEncounterInProgress() == true
+  end
+  return type(IsEncounterInProgress) == "function" and IsEncounterInProgress() == true
+end
+
+-- ---- Movable displays (battle res, combat timer) ---------------------------
+
+local GAP = 4
+local OPPOSITE = { RIGHT = "LEFT", LEFT = "RIGHT", TOP = "BOTTOM", BOTTOM = "TOP" }
+local TEXT_SIDES = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }
+
+--- The body both displays share: an icon and, on one side of it, a text area.
+function QoL.CreateIconText(name, parent)
+  local d = CreateFrame("Frame", name, parent)
+  d.icon = d:CreateTexture(nil, "ARTWORK")
+  d.text = CreateFrame("Frame", nil, d)
+  d.label = d.text:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  return d
+end
+
+--- Lay `d` out from the settings `<prefix>Size`, `FontSize` and `TextSide`.
+--- `chars` is the longest text in font sizes. Returns the font size.
+function QoL.LayoutIconText(d, prefix, chars)
+  local size = tonumber(QoL.Get(prefix .. "Size")) or 32
+  local font = tonumber(QoL.Get(prefix .. "FontSize")) or 16
+  local side = QoL.Get(prefix .. "TextSide")
+  if not OPPOSITE[side] then side = "RIGHT" end
+  local textW, textH = math.ceil(font * chars), font + 6
+  local stacked = side == "TOP" or side == "BOTTOM"
+  d:SetSize(stacked and math.max(size, textW) or size + GAP + textW,
+    stacked and size + GAP + textH or math.max(size, textH))
+  d.icon:SetSize(size, size)
+  d.icon:ClearAllPoints()
+  d.icon:SetPoint(OPPOSITE[side], d, OPPOSITE[side], 0, 0)
+  d.text:SetSize(textW, textH)
+  d.text:ClearAllPoints()
+  d.text:SetPoint(side, d, side, 0, 0)
+  d.label:ClearAllPoints()
+  d.label:SetPoint(OPPOSITE[side], d.text, OPPOSITE[side], 0, 0)
+  RF.Theme.ApplyIconCrop(d.icon)
+  RF.Theme.StyleFontString(d.label, font, "textPrimary", "hud")
+  return font
+end
+
+--- Wire a movable display: its anchor, the samples for /rf unlock and Preview,
+--- and the Preview gear. `display` gives id, label, buttonWidth, prefix (settings
+--- keys), anchorKey, frameName, anchor (default position), create(name, parent),
+--- style(frame), sample(frame, t), refresh(fromSetting) and animate. It must not
+--- draw over its frame while `unlocked` or `previewing` is set.
+function QoL.RegisterDisplay(display)
+  local function frame()
+    if not display.frame then
+      display.frame = display.create(display.frameName, UIParent)
+      display.frame:SetFrameStrata("MEDIUM")
+      display.frame:Hide()
+      display.style(display.frame)
+      RF.Mover.RegisterAnchor(display.anchorKey, display.frame, display.anchor)
+    end
+    return display.frame
+  end
+
+  local function sampleLive()
+    display.style(frame())
+    display.sample(display.frame, 0)
+    display.frame:Show()
+  end
+
+  QoL.WatchSettings(display, function(fromSetting)
+    display.style(frame())
+    display.refresh(fromSetting)
+    if display.unlocked then sampleLive() end
+  end)
+  RF.RegisterCallback("MOVER_UNLOCKED", display, function()
+    display.unlocked = true
+    frame()
+    display.refresh(false) -- stops anything running on the live frame
+    sampleLive()
+  end)
+  RF.RegisterCallback("MOVER_LOCKED", display, function()
+    display.unlocked = false
+    display.refresh(false)
+  end)
+  RF.RegisterCallback("PREVIEW_ENTERED", display, function()
+    display.previewing = true
+    if display.frame then
+      display.frame:Hide()
+      display.refresh(false) -- stops anything running on the live frame
+    end
+  end)
+  RF.RegisterCallback("PREVIEW_EXITED", display, function()
+    display.previewing = false
+    display.refresh(false)
+  end)
+
+  RF.Preview.RegisterGroup({
+    id = display.id, anchorKey = display.anchorKey, label = display.label, buttonWidth = display.buttonWidth,
+    width = 100, height = 40, savePoint = "TOPLEFT", default = display.anchor,
+    rows = {
+      { kind = "slider", key = display.prefix .. "Size", label = "Icon Size", min = 20, max = 72, step = 2 },
+      { kind = "slider", key = display.prefix .. "FontSize", label = "Text Size", min = 10, max = 32, step = 1 },
+      { kind = "dropdown", key = display.prefix .. "TextSide", label = "Text Side", options = TEXT_SIDES },
+    },
+    build = function(stage, samples)
+      samples[1] = display.create(nil, stage)
+      samples[1]:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, 0)
+    end,
+    layout = function(stage, samples)
+      local sample = samples[1]
+      display.style(sample)
+      display.sample(sample, 0)
+      stage:SetSize(sample:GetWidth(), sample:GetHeight())
+      return false, nil, sample:GetWidth()
+    end,
+    update = display.animate and function(samples, t) display.sample(samples[1], t) end or nil,
+  })
+end
+
 function QoL:OnEnable()
   if QoL.Consumables and type(QoL.Consumables.RefreshBanner) == "function" then
     QoL.Consumables.RefreshBanner()

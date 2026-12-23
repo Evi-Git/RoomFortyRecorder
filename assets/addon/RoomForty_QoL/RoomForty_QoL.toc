@@ -1,6 +1,6 @@
 ## Interface: 120107, 120105, 120100
 ## Title: Room Forty - Quality of Life
-## Notes: Whisper and Battle.net auto-invite, officer auto-promote, consumable drop notices & secret-safe tooltip IDs.
+## Notes: Auto-invite and auto-promote, consumable notices, tooltip IDs, auto-repair, battle res and combat timer.
 ## Author: Room Forty
 ## Version: 0.2.5
 ## Dependencies: RoomForty
@@ -10,3 +10,5 @@ AutoInvite.lua
 Consumables.lua
 Tooltips.lua
 Repair.lua
+BattleRes.lua
+CombatTimer.lua

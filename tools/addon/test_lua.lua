@@ -70,6 +70,8 @@ loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/Consumables.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/Tooltips.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
+loadAddonFile("assets/addon/RoomForty_QoL/BattleRes.lua")
+loadAddonFile("assets/addon/RoomForty_QoL/CombatTimer.lua")
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders")
@@ -1043,7 +1045,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
-  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair" }) do
+  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
   local bad = {}
@@ -2670,7 +2672,14 @@ local function runMockedWoWTests(extraTests)
       function f:SetSwipeTexture(tex) self._swipeTex = tex end
       function f:SetSwipeColor(r, g, b, a) self._swipeColor = { r, g, b, a } end
       function f:SetCooldown(start, dur) self._start, self._dur = start, dur; self._sets = (self._sets or 0) + 1 end
-      function f:Clear() self._start, self._dur = nil, nil end
+      function f:Clear() self._start, self._dur, self._duration = nil, nil, nil end
+      function f:SetDrawSwipe(v) self._drawSwipe = v end
+      function f:SetCountdownAbbrevThreshold(s) self._abbrev = s end
+      function f:SetCooldownFromDurationObject(d) self._duration = d end
+      function f:GetCountdownFontString()
+        self._countdown = self._countdown or newMockRegion(self, "FontString")
+        return self._countdown
+      end
     end
     function f:CreateTexture() return newMockRegion(self, "Texture") end
     function f:CreateMaskTexture() return newMockRegion(self, "MaskTexture") end
@@ -2743,6 +2752,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Consumables.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Tooltips.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/BattleRes.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/CombatTimer.lua")
 
   local MRF = _G.RoomForty
   local MRem = MRF.GetModule("Reminders")
@@ -5310,6 +5321,635 @@ local function qolDisplayTests(env)
     assertEqual(#w.lines, 0)
     w.close()
     MRF.Profile.ResetActiveProfileOverrides()
+  end)
+
+  -- The game as the battle res tracker and combat timer see it. Timers run when
+  -- the test says; `close` puts the globals back.
+  local function fightWorld()
+    local w = {
+      now = 1000, combat = false, encounter = false, key = false, kind = "raid",
+      charges = 2, duration = { name = "recharge" }, timers = {}, secrets = {},
+    }
+    local names = { "GetTime", "InCombatLockdown", "UnitAffectingCombat", "IsEncounterInProgress", "IsInInstance",
+      "C_ChallengeMode", "C_Spell", "issecretvalue" }
+    local saved = {}
+    for _, n in ipairs(names) do saved[n] = _G[n] end
+    local realAfter = _G.C_Timer.After
+    _G.C_Timer.After = function(s, fn) w.timers[#w.timers + 1] = { at = w.now + s, fn = fn } end
+    _G.GetTime = function() return w.now end
+    _G.InCombatLockdown = function() return w.combat end
+    _G.UnitAffectingCombat = function() return w.combat end
+    _G.IsEncounterInProgress = function() return w.encounter end
+    _G.IsInInstance = function() return w.kind ~= nil, w.kind or "none" end
+    _G.C_ChallengeMode = { IsChallengeModeActive = function() return w.key end }
+    _G.C_Spell = {
+      GetSpellCharges = function()
+        if w.info ~= nil then return w.info end
+        if w.charges == nil then return end
+        return { currentCharges = w.charges, maxCharges = 5 }
+      end,
+      GetSpellChargeDuration = function() return w.duration end,
+    }
+    _G.issecretvalue = function(v) return w.secrets[v] == true end
+    function w.advance(seconds)
+      w.now = w.now + seconds
+      local i = 1
+      while i <= #w.timers do
+        if w.timers[i].at <= w.now + 1e-9 then
+          table.remove(w.timers, i).fn()
+          i = 1
+        else
+          i = i + 1
+        end
+      end
+    end
+    function w.close()
+      for _, n in ipairs(names) do _G[n] = saved[n] end
+      _G.C_Timer.After = realAfter
+    end
+    return w
+  end
+
+  local function sameColor(got, key, msg)
+    local want = MRF.Theme.GetPalette()[key]
+    assertEqual(got[1], want[1], msg)
+    assertEqual(got[2], want[2], msg)
+    assertEqual(got[3], want[3], msg)
+  end
+
+  local function resDisplay()
+    return _G.RoomFortyQoLBattleRes
+  end
+
+  test("6.4b Battle res: off by default; on, it waits for a pull or a key and listens for no more", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    MRF.Profile.ResetActiveProfileOverrides()
+    MRF.FireCallback("CORE_READY") -- what PLAYER_LOGIN does
+    w.encounter = true
+    Res.OnEvent("ENCOUNTER_START")
+    assertFalse(resDisplay():IsShown(), "off by default")
+    assertEqual(events(Res.listening), "")
+    w.encounter = false
+    MRF.Profile.SetOverride("qol.battleRes", true)
+    assertFalse(resDisplay():IsShown())
+    assertEqual(events(Res.listening), "CHALLENGE_MODE_START ENCOUNTER_START PLAYER_ENTERING_WORLD")
+    w.close()
+  end)
+
+  test("6.4b Battle res: shows charges and the recharge in a raid boss fight, and only then", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    MRF.Profile.SetOverride("qol.battleRes", false)
+    MRF.Profile.SetOverride("qol.battleRes", true)
+    w.encounter = true
+    Res.OnEvent("ENCOUNTER_START")
+    local d = resDisplay()
+    assertTrue(d:IsShown())
+    assertEqual(d.count:GetText(), "2")
+    assertEqual(d.timeLeft._duration, w.duration, "the client counts the recharge down")
+    assertEqual(d.swipe._duration, w.duration)
+    assertEqual(d.timeLeft._drawSwipe, false)
+    assertEqual(d.label:GetText(), "", "no sample text on the live display")
+    sameColor(d.count._color, "textPrimary")
+    w.charges, w.duration = 0, nil
+    Res.OnEvent("SPELL_UPDATE_CHARGES")
+    sameColor(d.count._color, "statusRed", "red at 0")
+    assertEqual(d.timeLeft._duration, nil, "no recharge: nothing left counting")
+    w.charges = 1
+    Res.OnEvent("SPELL_UPDATE_CHARGES")
+    sameColor(d.count._color, "textPrimary")
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    assertFalse(d:IsShown())
+    assertEqual(events(Res.listening), "CHALLENGE_MODE_START ENCOUNTER_START PLAYER_ENTERING_WORLD")
+    w.close()
+  end)
+
+  test("6.4b Battle res: secret charges go to the text untouched, in a neutral colour", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    -- As in the client, reading into a secret is an error.
+    local secret = setmetatable({}, {
+      __tostring = function() return "secret" end,
+      __index = function() error("attempt to index a secret value") end,
+    })
+    w.secrets[secret] = true
+    w.encounter, w.charges = true, secret
+    Res.OnEvent("ENCOUNTER_START")
+    local d = resDisplay()
+    local got
+    d.count.SetText = function(_, v) got = v end
+    d.count._color = nil
+    Res.OnEvent("SPELL_UPDATE_CHARGES")
+    d.count.SetText = nil
+    d.count.SetText = function(self, t) self._text = tostring(t) end
+    assertTrue(d:IsShown())
+    assertTrue(got == secret, "the secret itself reaches SetText")
+    sameColor(d.count._color, "textPrimary")
+    w.info = secret -- the whole answer secret: nothing can be read
+    assertTrue(pcall(Res.OnEvent, "SPELL_UPDATE_CHARGES"))
+    assertFalse(d:IsShown())
+    w.info = nil
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    w.close()
+  end)
+
+  test("6.4b Battle res: no charges from the game means nothing on screen, never a guess", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    w.encounter, w.charges = true, nil
+    Res.OnEvent("ENCOUNTER_START")
+    local d = resDisplay()
+    assertFalse(d:IsShown())
+    w.info = { maxCharges = 0 }
+    Res.OnEvent("SPELL_UPDATE_CHARGES")
+    assertFalse(d:IsShown(), "no currentCharges")
+    w.info, w.charges = nil, 3
+    w.advance(2) -- the recheck after the pull finds them
+    assertTrue(d:IsShown())
+    assertEqual(d.count:GetText(), "3")
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    w.close()
+  end)
+
+  test("6.4b Battle res: Mythic+ keys, other places, and a /reload or zone change mid-fight", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    local d = resDisplay()
+    w.kind = "party"
+    w.encounter = true
+    Res.OnEvent("ENCOUNTER_START")
+    assertFalse(d:IsShown(), "a dungeon boss without a key")
+    w.encounter, w.key = false, true
+    Res.OnEvent("CHALLENGE_MODE_START")
+    assertTrue(d:IsShown())
+    Res.OnEvent("ENCOUNTER_END")
+    assertTrue(d:IsShown(), "a boss dying does not end the key")
+    Res.OnEvent("CHALLENGE_MODE_COMPLETED")
+    assertFalse(d:IsShown())
+    Res.OnEvent("CHALLENGE_MODE_START")
+    Res.OnEvent("CHALLENGE_MODE_RESET")
+    assertFalse(d:IsShown())
+    w.kind, w.key, w.encounter = nil, false, true
+    Res.OnEvent("ENCOUNTER_START")
+    assertFalse(d:IsShown(), "a world boss")
+    w.kind, w.encounter = "raid", false
+    Res.OnEvent("PLAYER_ENTERING_WORLD") -- reload: the fight is not known yet
+    assertFalse(d:IsShown())
+    w.encounter = true
+    w.advance(2)
+    assertTrue(d:IsShown(), "read again shortly after loading")
+    w.kind, w.encounter = nil, false
+    Res.OnEvent("PLAYER_ENTERING_WORLD")
+    assertFalse(d:IsShown(), "left the instance")
+    w.kind, w.key = "party", true
+    Res.OnEvent("PLAYER_ENTERING_WORLD")
+    assertTrue(d:IsShown(), "reload during a key")
+    w.key, w.kind = false, nil
+    Res.OnEvent("PLAYER_ENTERING_WORLD")
+    w.close()
+  end)
+
+  test("6.4b Battle res: switching it on or off mid-fight works at once", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    w.encounter = true
+    Res.OnEvent("ENCOUNTER_START")
+    local d = resDisplay()
+    for _, key in ipairs({ "qol.battleRes", "modules.QoL.enabled" }) do
+      MRF.Profile.SetOverride(key, false)
+      assertFalse(d:IsShown(), key)
+      assertEqual(events(Res.listening), "", key)
+      MRF.Profile.SetOverride(key, true)
+      assertTrue(d:IsShown(), key)
+    end
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    w.close()
+  end)
+
+  local function timerDisplay()
+    return _G.RoomFortyQoLCombatTimer
+  end
+
+  -- Switch the timer off and on again, clean, with `settings` on top.
+  local function timerWorld(settings)
+    local w = fightWorld()
+    MRF.Profile.ResetActiveProfileOverrides()
+    for key, value in pairs(settings or {}) do MRF.Profile.SetOverride(key, value) end
+    MRF.Profile.SetOverride("qol.combatTimer", true)
+    local Timer = MRF.QoL.CombatTimer
+    function w.event(event, ...)
+      if event == "PLAYER_REGEN_DISABLED" then w.combat = true
+      elseif event == "PLAYER_REGEN_ENABLED" then w.combat = false
+      elseif event == "ENCOUNTER_START" then w.encounter = true
+      elseif event == "ENCOUNTER_END" then w.encounter = false end
+      Timer.OnEvent(event, ...)
+    end
+    -- Frames pass at 50 a second, as the client would run them.
+    function w.run(seconds)
+      for _ = 1, math.floor(seconds * 50 + 0.5) do
+        w.advance(0.02)
+        local d = timerDisplay()
+        if d:IsShown() then d:Fire("OnUpdate", 0.02) end
+      end
+    end
+    function w.text()
+      return timerDisplay():IsShown() and timerDisplay().label:GetText() or nil
+    end
+    return w
+  end
+
+  local function timerDone(w)
+    MRF.Profile.SetOverride("qol.combatTimer", false)
+    w.close()
+    MRF.Profile.ResetActiveProfileOverrides()
+  end
+
+  test("6.4b Timer: format", function()
+    local F = MRF.QoL.CombatTimer.Format
+    assertEqual(F(0), "0:00")
+    assertEqual(F(-1), "0:00")
+    assertEqual(F(9.99), "0:09")
+    assertEqual(F(65.4), "1:05")
+    assertEqual(F(65.4, true), "1:05.4")
+    assertEqual(F(600), "10:00")
+    assertEqual(F(0.3, true), "0:00.3")
+  end)
+
+  test("6.4b Timer: off, it listens for nothing and runs nothing", function()
+    local Timer = MRF.QoL.CombatTimer
+    local w = fightWorld()
+    MRF.Profile.ResetActiveProfileOverrides()
+    assertFalse(Timer.IsOn(), "off by default")
+    w.combat = true
+    Timer.OnEvent("PLAYER_REGEN_DISABLED")
+    assertEqual(events(Timer.listening), "")
+    assertEqual(timerDisplay():GetScript("OnUpdate"), nil)
+    assertFalse(timerDisplay():IsShown())
+    w.close()
+  end)
+
+  test("6.4b Timer: a fight counts up, holds the last time for a few seconds, then hides", function()
+    local Timer = MRF.QoL.CombatTimer
+    local w = timerWorld()
+    assertEqual(events(Timer.listening), "ENCOUNTER_START PLAYER_ENTERING_WORLD PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), nil)
+    w.event("PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), "0:00")
+    w.run(7.3)
+    assertEqual(w.text(), "0:07")
+    w.event("PLAYER_REGEN_ENABLED")
+    assertEqual(w.text(), "0:07")
+    sameColor(timerDisplay().label._color, "accentText", "a stopped time looks stopped")
+    assertEqual(timerDisplay():GetScript("OnUpdate"), nil, "nothing runs while it holds")
+    assertEqual(events(Timer.listening), "ENCOUNTER_START PLAYER_ENTERING_WORLD PLAYER_REGEN_DISABLED")
+    w.advance(4.9)
+    assertEqual(w.text(), "0:07")
+    w.advance(0.2)
+    assertEqual(w.text(), nil)
+    -- A new fight during the hold starts over, and the old expiry leaves it alone.
+    w.event("PLAYER_REGEN_DISABLED")
+    w.run(2.1)
+    w.event("PLAYER_REGEN_ENABLED")
+    w.advance(1)
+    w.event("PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), "0:00")
+    sameColor(timerDisplay().label._color, "textPrimary")
+    w.run(6.1)
+    assertEqual(w.text(), "0:06")
+    -- A second short fight inside the first one's hold keeps its own 5 seconds.
+    w.event("PLAYER_REGEN_ENABLED")
+    w.advance(1)
+    w.event("PLAYER_REGEN_DISABLED")
+    w.run(2.1)
+    w.event("PLAYER_REGEN_ENABLED")
+    w.advance(4.5)
+    assertEqual(w.text(), "0:02", "the earlier expiry must not end this hold")
+    w.advance(0.6)
+    assertEqual(w.text(), nil)
+    timerDone(w)
+  end)
+
+  test("6.4b Timer: a boss fight is timed from the pull, in either event order, through death and res", function()
+    for _, order in ipairs({ "pull first", "combat first" }) do
+      local w = timerWorld()
+      if order == "pull first" then
+        w.event("ENCOUNTER_START")
+        w.run(0.4)
+        w.event("PLAYER_REGEN_DISABLED")
+        w.run(10.2)
+        assertEqual(w.text(), "0:10", order)
+      else
+        w.event("PLAYER_REGEN_DISABLED")
+        w.run(1.5) -- trash, or your combat starting first
+        w.event("ENCOUNTER_START")
+        assertEqual(w.text(), "0:00", order)
+        w.run(10.2)
+        assertEqual(w.text(), "0:10", order)
+      end
+      w.event("PLAYER_REGEN_ENABLED") -- you die
+      w.run(5)
+      assertEqual(w.text(), "0:15", order .. ": your death does not stop it")
+      w.event("PLAYER_REGEN_DISABLED") -- battle res
+      w.event("ENCOUNTER_START") -- and a repeated start does not restart it
+      w.run(5)
+      assertEqual(w.text(), "0:20", order .. ": no restart")
+      w.event("PLAYER_REGEN_ENABLED") -- wipe
+      w.event("ENCOUNTER_END")
+      assertEqual(w.text(), "0:20", order)
+      w.advance(6)
+      assertEqual(w.text(), nil, order)
+      timerDone(w)
+    end
+  end)
+
+  test("6.4b Timer: boss fights only", function()
+    local Timer = MRF.QoL.CombatTimer
+    local w = timerWorld({ ["qol.combatTimerBossOnly"] = true })
+    assertEqual(events(Timer.listening), "ENCOUNTER_START PLAYER_ENTERING_WORLD")
+    w.event("PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), nil)
+    w.event("ENCOUNTER_START")
+    assertEqual(events(Timer.listening), "ENCOUNTER_END ENCOUNTER_START PLAYER_ENTERING_WORLD")
+    w.run(3.1)
+    assertEqual(w.text(), "0:03")
+    w.event("ENCOUNTER_END")
+    assertEqual(w.text(), "0:03")
+    timerDone(w)
+    -- Switched mid-fight, it applies at once.
+    w = timerWorld()
+    w.event("PLAYER_REGEN_DISABLED")
+    w.run(3)
+    MRF.Profile.SetOverride("qol.combatTimerBossOnly", true)
+    assertEqual(w.text(), nil, "a trash timer goes")
+    MRF.Profile.SetOverride("qol.combatTimerBossOnly", false)
+    assertEqual(w.text(), nil, "its start is gone: nothing until the next fight")
+    w.event("PLAYER_REGEN_ENABLED")
+    w.event("PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), "0:00")
+    w.event("ENCOUNTER_START")
+    w.run(2.1)
+    MRF.Profile.SetOverride("qol.combatTimerBossOnly", true)
+    assertEqual(w.text(), "0:02", "a boss timer stays")
+    timerDone(w)
+  end)
+
+  test("6.4b Timer: after a /reload in a fight it stays hidden until a start it saw", function()
+    for _, boss in ipairs({ false, true }) do
+      local w = timerWorld()
+      w.combat, w.encounter = true, boss
+      w.event("PLAYER_ENTERING_WORLD", false, true)
+      w.event("PLAYER_REGEN_DISABLED")
+      w.run(3)
+      assertEqual(w.text(), nil)
+      assertEqual(timerDisplay():GetScript("OnUpdate"), nil)
+      if boss then
+        w.event("PLAYER_REGEN_ENABLED") -- died
+        w.event("PLAYER_REGEN_DISABLED")
+        assertEqual(w.text(), nil, "res after a reload: still unknown")
+        w.event("ENCOUNTER_END")
+        assertEqual(w.text(), nil)
+      end
+      w.event("PLAYER_REGEN_ENABLED")
+      w.event("PLAYER_REGEN_DISABLED")
+      assertEqual(w.text(), "0:00")
+      timerDone(w)
+    end
+    -- A fresh pull is a known start, whatever came before it.
+    local w = timerWorld()
+    w.combat = true
+    w.event("PLAYER_ENTERING_WORLD", false, true)
+    w.event("ENCOUNTER_START")
+    assertEqual(w.text(), "0:00")
+    timerDone(w)
+  end)
+
+  test("6.4b Timer: switched on mid-fight, only a pull the core saw is shown", function()
+    local Timer = MRF.QoL.CombatTimer
+    local state = MRF.EncounterBus.GetState()
+    local was = { state.inEncounter, state.encounterId, state.startedAt }
+    local w = timerWorld()
+    MRF.Profile.SetOverride("qol.combatTimer", false)
+    w.combat, w.encounter = true, true
+    state.inEncounter, state.encounterId, state.startedAt = true, 3420, w.now - 42
+    MRF.Profile.SetOverride("qol.combatTimer", true)
+    assertEqual(w.text(), "0:42")
+    MRF.Profile.SetOverride("qol.combatTimer", false)
+    assertEqual(w.text(), nil, "off at once")
+    assertEqual(events(Timer.listening), "")
+    assertEqual(timerDisplay():GetScript("OnUpdate"), nil)
+    state.encounterId = nil -- recovered after a reload with nothing saved: start unknown
+    MRF.Profile.SetOverride("qol.combatTimer", true)
+    assertEqual(w.text(), nil)
+    MRF.Profile.SetOverride("qol.combatTimer", false)
+    w.encounter = false
+    state.inEncounter = false
+    MRF.Profile.SetOverride("qol.combatTimer", true) -- trash: start unknown
+    assertEqual(w.text(), nil)
+    w.run(2)
+    assertEqual(w.text(), nil)
+    state.inEncounter, state.encounterId, state.startedAt = was[1], was[2], was[3]
+    timerDone(w)
+  end)
+
+  test("6.4b Timer: at most 10 redraws a second with tenths, else 1", function()
+    for _, c in ipairs({ { tenths = false, most = 4, last = "0:03" }, { tenths = true, most = 31, last = "0:03.0" } }) do
+      local w = timerWorld({ ["qol.combatTimerTenths"] = c.tenths })
+      local label = timerDisplay().label
+      local draws = 0
+      label.SetText = function(self, t) draws = draws + 1; self._text = tostring(t) end
+      w.event("PLAYER_REGEN_DISABLED")
+      draws = 0
+      w.run(3.01)
+      assertTrue(draws <= c.most and draws >= c.most - 2, "redraws: " .. draws)
+      assertEqual(w.text(), c.last)
+      label.SetText = function(self, t) self._text = tostring(t or "") end
+      timerDone(w)
+    end
+  end)
+
+  test("6.4b Timer: hold off, tenths switched mid-fight, and a fight that never ended", function()
+    local w = timerWorld({ ["qol.combatTimerHold"] = false })
+    w.event("PLAYER_REGEN_DISABLED")
+    w.run(2.5)
+    MRF.Profile.SetOverride("qol.combatTimerTenths", true)
+    assertEqual(w.text(), "0:02.5", "tenths apply at once")
+    w.event("PLAYER_REGEN_ENABLED")
+    assertEqual(w.text(), nil, "no hold")
+    MRF.Profile.SetOverride("qol.combatTimerHold", true)
+    w.event("PLAYER_REGEN_DISABLED")
+    w.event("PLAYER_REGEN_ENABLED")
+    MRF.Profile.SetOverride("qol.combatTimerHold", false)
+    assertEqual(w.text(), nil, "switched off while holding")
+    w.event("ENCOUNTER_START")
+    w.run(2)
+    w.encounter, w.combat = false, false
+    w.event("PLAYER_ENTERING_WORLD", false, false) -- hearthed out, no ENCOUNTER_END
+    assertEqual(w.text(), nil)
+    assertEqual(timerDisplay():GetScript("OnUpdate"), nil)
+    w.event("PLAYER_REGEN_DISABLED")
+    assertEqual(w.text(), "0:00.0")
+    timerDone(w)
+  end)
+
+  test("6.4b: /rf unlock shows samples even when off, and Preview leaves nothing running", function()
+    local w = timerWorld()
+    MRF.Profile.SetOverride("qol.combatTimer", false)
+    local res, timer = resDisplay(), timerDisplay()
+    MRF.Mover.Unlock()
+    assertTrue(res:IsShown() and timer:IsShown())
+    assertEqual(res.count:GetText(), "2")
+    assertEqual(res.label:GetText(), "1:23")
+    assertEqual(timer.label:GetText(), "1:23")
+    MRF.Mover.Lock()
+    assertFalse(res:IsShown())
+    assertFalse(timer:IsShown())
+
+    MRF.Profile.SetOverride("qol.combatTimer", true)
+    w.event("PLAYER_REGEN_DISABLED")
+    w.run(2.1)
+    w.combat = false -- Preview opens out of combat
+    MRF.Preview.Enter()
+    assertFalse(timer:IsShown(), "Preview draws its own sample")
+    assertEqual(timer:GetScript("OnUpdate"), nil)
+    local group = MRF.Preview.GetAnchorFrame("combatTimer")
+    assertTrue(group:IsShown())
+    group.UpdateSamples(4)
+    assertEqual(group.samples[1].label:GetText(), "1:27")
+    MRF.Profile.SetOverride("qol.combatTimerTenths", true) -- a settings change while previewing
+    assertFalse(timer:IsShown())
+    MRF.Preview.Exit(false)
+    assertFalse(group:IsShown())
+    assertTrue(timer:IsShown(), "the running fight is back")
+    assertEqual(timer.label:GetText(), "0:02.1")
+    timerDone(w)
+    assertEqual(timer:GetScript("OnUpdate"), nil)
+  end)
+
+  test("6.4b: both displays have a Preview gear for icon size, text size and text side", function()
+    MRF.Profile.ResetActiveProfileOverrides()
+    MRF.Preview.Enter()
+    for id, prefix in pairs({ battleRes = "qol.battleRes", combatTimer = "qol.combatTimer" }) do
+      local af = MRF.Preview.GetAnchorFrame(id)
+      af.gearBtn:Fire("OnClick")
+      local pop = _G.RoomFortyPreviewGearPopover
+      assertEqual(pop._rows[1].lbl:GetText(), "Icon Size")
+      assertEqual(pop._rows[2].lbl:GetText(), "Text Size")
+      assertEqual(pop._rows[3].lbl:GetText(), "Text Side")
+      local sample = af.samples[1]
+      local size = MRF.Profile.Get(prefix .. "Size")
+      assertEqual(sample.icon:GetWidth(), size)
+      for _, side in ipairs({ "LEFT", "TOP", "BOTTOM", "RIGHT" }) do
+        pop._rows[3].dropdown._onChange(side)
+        local l, t = sample:GetLeft(), sample:GetTop()
+        local textL, textT = sample.text:GetLeft(), sample.text:GetTop()
+        if side == "RIGHT" then assertTrue(textL >= l + size, id .. " right") end
+        if side == "LEFT" then assertEqual(textL, l, id .. " left") end
+        if side == "TOP" then assertEqual(textT, t, id .. " above") end
+        if side == "BOTTOM" then assertTrue(textT <= t - size, id .. " below") end
+        assertEqual(af:GetWidth(), sample:GetWidth(), id .. " handle follows the size")
+        assertEqual(af:GetHeight(), sample:GetHeight(), id)
+      end
+      MRF.Profile.SetOverride(prefix .. "Size", 60)
+      MRF.FireCallback("PROFILE_CHANGED")
+      assertEqual(sample.icon:GetWidth(), 60)
+    end
+    MRF.Preview.Exit(false)
+    MRF.Profile.ResetActiveProfileOverrides()
+  end)
+
+  test("6.4b: at their default spots the notice, battle res and timer cover nothing at common UI sizes", function()
+    MRF.Profile.ResetActiveProfileOverrides()
+    MRF.EncounterBus.StartBreak(60, "Officer-Area52") -- these two register their anchors when first used
+    MRF.ReadyCheck.ShowAuditBar()
+    MRF.EncounterBus.StartBreak(0, "Officer-Area52")
+    MRF.Preview.Enter()
+
+    -- The rectangles each Preview group covers, relative to its anchored corner.
+    local function box(l, t, w, h) return { l = l, r = l + w, t = t, b = t - h } end
+    local groups, previewKeys = {}, {}
+    for _, def in ipairs(MRF.Preview.GetAnchorConfigs()) do
+      local af = MRF.Preview.GetAnchorFrame(def.id)
+      if not def.id:match("^probe") and def.id ~= "off" then
+        previewKeys[def.anchorKey] = true
+        local rect = MRF.Mover.GetHudAnchorRect(def.anchorKey) or def
+        local width, height = af:GetWidth(), af:GetHeight()
+        local boxes = { box(0, 0, width, height) }
+        local parts = { af.handle, af.notePanel }
+        for i = 1, #(af.samples or {}) do parts[#parts + 1] = af.samples[i] end
+        for _, part in pairs(parts) do
+          local under = (def.id == "icons" and part ~= af.handle) and 18 or 0 -- the name below the icon
+          boxes[#boxes + 1] = box(part:GetLeft() - af:GetLeft(), part:GetTop() - af:GetTop(),
+            part:GetWidth(), part:GetHeight() + under)
+        end
+        if def.id == "notice" then -- the widest a notice can get, about its centre
+          boxes[#boxes + 1] = box(width / 2 - 380, 0, 760, height)
+        end
+        groups[#groups + 1] = { id = def.id, default = rect.default, boxes = boxes, w = width, h = height }
+      end
+    end
+    for _, key in ipairs(MRF.Mover.GetRegisteredKeys()) do
+      if not previewKeys[key] and not key:match("^probe") then
+        local entry = MRF.Mover.GetAnchorEntry(key)
+        local width, height = entry.frame:GetWidth(), entry.frame:GetHeight()
+        groups[#groups + 1] = { id = key, default = entry.default, w = width, h = height,
+          boxes = { box(0, 0, width, height) } }
+      end
+    end
+    local barWidth = _G.RoomFortyPreviewBar:GetWidth()
+    MRF.Preview.Exit(false)
+
+    local others = {}
+    for _, g in ipairs(groups) do others[g.id] = true end
+    assertTrue(others.breakBar and others.readyCheckBar and others.note, "the break, ready check and note anchors")
+
+    local function place(g, W, H, into)
+      local d = g.default
+      local x, y = d.x, d.y
+      if d.relPoint == "LEFT" then x = x - W / 2 end
+      if d.relPoint == "TOP" then y = y + H / 2 end
+      local left, top = x, y
+      if d.point == "TOP" then left = x - g.w / 2 end
+      if d.point == "CENTER" then left, top = x - g.w / 2, y + g.h / 2 end
+      for _, b in ipairs(g.boxes) do
+        into[#into + 1] = { id = g.id, l = left + b.l, r = left + b.r, t = top + b.t, b = top + b.b }
+      end
+    end
+
+    local ours = { notice = true, battleRes = true, combatTimer = true }
+    for _, size in ipairs({ { 1229, 768 }, { 1365, 768 }, { 1707, 960 }, { 1920, 1080 }, { 1920, 1200 },
+      { 2133, 1200 }, { 1792, 768 }, { 2560, 1440 } }) do
+      local W, H = size[1], size[2]
+      local rects = { { id = "preview bar", l = -barWidth / 2, r = barWidth / 2, t = H / 2 - 20, b = H / 2 - 64 } }
+      for _, g in ipairs(groups) do place(g, W, H, rects) end
+      for _, a in ipairs(rects) do
+        if ours[a.id] then
+          assertTrue(a.l >= -W / 2 and a.r <= W / 2, a.id .. " is on screen at " .. W .. "x" .. H)
+          for _, b in ipairs(rects) do
+            if a.id ~= b.id then
+              local apart = a.r <= b.l or b.r <= a.l or a.t <= b.b or b.t <= a.b
+              assertTrue(apart, string.format("%s covers %s at %dx%d", a.id, b.id, W, H))
+            end
+          end
+        end
+      end
+    end
+  end)
+
+  test("6.4b: the settings page lists the new options in plain words", function()
+    MRF.Settings.Open("QoL", "Repair & Fight Tools")
+    local shown = {}
+    for _, row in ipairs(_G.RoomFortySettingsFrame.rowPool) do
+      if row:IsShown() then shown[row.label:GetText()] = true end
+    end
+    for _, label in ipairs({ "Repair Gear at Vendors", "Use Guild Bank for Repairs", "Battle Res Tracker",
+      "Combat Timer", "Timer: Boss Fights Only", "Timer: Show Tenths", "Timer: Keep the Last Time" }) do
+      assertTrue(shown[label], label)
+    end
   end)
 
   test("6.4b: a group that errors reports once and leaves the rest of Preview working", function()
