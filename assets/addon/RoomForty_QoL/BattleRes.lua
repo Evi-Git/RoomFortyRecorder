@@ -22,6 +22,8 @@ local ACTIVE = {
 
 local listener, listening = nil, {}
 local wasOn, encounter, keyRunning = false, false, false
+local chargesAt, chargesQueued = 0, false
+local ticker = nil -- reads the charges once a second while the tracker is up
 local display
 
 BattleRes.listening = listening
@@ -123,14 +125,28 @@ local function render(d)
   return true
 end
 
-local function draw()
+local draw
+
+-- Someone else using a res may raise no event for you, so read while it is up.
+local function setTicking(want)
+  if want and not ticker then
+    ticker = C_Timer.NewTicker(1, function() draw() end)
+  elseif not want and ticker then
+    ticker:Cancel()
+    ticker = nil
+  end
+end
+
+function draw()
   local d = display.frame
-  if not d or display.unlocked or display.previewing then return end
-  if BattleRes.IsOn() and BattleRes.InFight() and render(d) then
+  local live = d ~= nil and not (display.unlocked or display.previewing)
+  local show = live and BattleRes.IsOn() and BattleRes.InFight() and render(d)
+  if show then
     d:Show()
-  else
+  elseif live then
     d:Hide()
   end
+  setTicking(show)
 end
 
 local function listen(want)
@@ -162,7 +178,29 @@ local function resync()
   end
 end
 
+local function redrawCharges()
+  chargesQueued, chargesAt = false, RF.Now()
+  draw()
+end
+
+-- While it is hidden this event is how charges turning up are noticed. It fires
+-- for every charge spell you use: read at most once a second.
+local function onCharges()
+  if ticker or chargesQueued then return end
+  local wait = chargesAt + 1 - RF.Now()
+  if wait <= 0 then
+    redrawCharges()
+  else
+    chargesQueued = true
+    C_Timer.After(wait, redrawCharges)
+  end
+end
+
 function BattleRes.OnEvent(event)
+  if event == "SPELL_UPDATE_CHARGES" then
+    onCharges()
+    return
+  end
   if event == "PLAYER_ENTERING_WORLD" then
     readState()
   elseif event == "ENCOUNTER_START" then

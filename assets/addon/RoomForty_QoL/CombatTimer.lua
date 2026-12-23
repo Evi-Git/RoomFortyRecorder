@@ -9,6 +9,7 @@ local CombatTimer = {}
 QoL.CombatTimer = CombatTimer
 
 local HOLD_SECONDS = 5 -- how long the final time stays up
+local LOAD_SECONDS = 3 -- combat reported this soon after a load was already running
 local ICON = "Interface\\Icons\\INV_Misc_PocketWatch_01"
 
 local OFF = {}
@@ -26,6 +27,7 @@ local encounter = false -- a boss fight is running
 local blocked = false -- in a fight whose start was not seen
 local startAt, final = nil, nil -- running since / the time being held
 local generation = 0
+local loadedAt = -LOAD_SECONDS
 local perSecond, nextAt = 1, 0
 local display
 
@@ -146,7 +148,11 @@ function CombatTimer.OnEvent(event, isLogin, isReload)
     encounter, blocked = false, false
     stop()
   elseif event == "PLAYER_REGEN_DISABLED" then
-    if not (bossOnly() or encounter or blocked or startAt) then start(RF.Now()) end
+    if RF.Now() - loadedAt < LOAD_SECONDS then
+      blocked = true
+    elseif not (bossOnly() or encounter or blocked or startAt) then
+      start(RF.Now())
+    end
   elseif event == "PLAYER_REGEN_ENABLED" then
     if not encounter then -- in a boss fight this is only you dying
       blocked = false
@@ -155,6 +161,7 @@ function CombatTimer.OnEvent(event, isLogin, isReload)
   elseif event == "PLAYER_ENTERING_WORLD" then
     encounter = QoL.EncounterInProgress()
     if isLogin or isReload then
+      loadedAt = RF.Now()
       clear()
       blocked = encounter or inCombat()
     elseif not encounter and not inCombat() then -- left a fight that never ended

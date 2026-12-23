@@ -5325,17 +5325,34 @@ local function qolDisplayTests(env)
 
   -- The game as the battle res tracker and combat timer see it. Timers run when
   -- the test says; `close` puts the globals back.
+  local clockBase = 0
   local function fightWorld()
+    clockBase = clockBase + 1000 -- the client's clock never goes back
     local w = {
-      now = 1000, combat = false, encounter = false, key = false, kind = "raid",
-      charges = 2, duration = { name = "recharge" }, timers = {}, secrets = {},
+      now = clockBase, combat = false, encounter = false, key = false, kind = "raid",
+      charges = 2, duration = { name = "recharge" }, timers = {}, secrets = {}, tickers = 0, reads = 0,
     }
     local names = { "GetTime", "InCombatLockdown", "UnitAffectingCombat", "IsEncounterInProgress", "IsInInstance",
       "C_ChallengeMode", "C_Spell", "issecretvalue" }
     local saved = {}
     for _, n in ipairs(names) do saved[n] = _G[n] end
-    local realAfter = _G.C_Timer.After
+    local realAfter, realTicker = _G.C_Timer.After, _G.C_Timer.NewTicker
     _G.C_Timer.After = function(s, fn) w.timers[#w.timers + 1] = { at = w.now + s, fn = fn } end
+    _G.C_Timer.NewTicker = function(s, fn)
+      local t = {}
+      local function tick()
+        if t.cancelled then return end
+        fn()
+        w.timers[#w.timers + 1] = { at = w.now + s, fn = tick }
+      end
+      w.timers[#w.timers + 1] = { at = w.now + s, fn = tick }
+      function t:Cancel()
+        if not self.cancelled then w.tickers = w.tickers - 1 end
+        self.cancelled = true
+      end
+      w.tickers = w.tickers + 1
+      return t
+    end
     _G.GetTime = function() return w.now end
     _G.InCombatLockdown = function() return w.combat end
     _G.UnitAffectingCombat = function() return w.combat end
@@ -5344,6 +5361,7 @@ local function qolDisplayTests(env)
     _G.C_ChallengeMode = { IsChallengeModeActive = function() return w.key end }
     _G.C_Spell = {
       GetSpellCharges = function()
+        w.reads = w.reads + 1
         if w.info ~= nil then return w.info end
         if w.charges == nil then return end
         return { currentCharges = w.charges, maxCharges = 5 }
@@ -5365,7 +5383,7 @@ local function qolDisplayTests(env)
     end
     function w.close()
       for _, n in ipairs(names) do _G[n] = saved[n] end
-      _G.C_Timer.After = realAfter
+      _G.C_Timer.After, _G.C_Timer.NewTicker = realAfter, realTicker
     end
     return w
   end
@@ -5413,10 +5431,12 @@ local function qolDisplayTests(env)
     assertEqual(d.label:GetText(), "", "no sample text on the live display")
     sameColor(d.count._color, "textPrimary")
     w.charges, w.duration = 0, nil
+    w.advance(1)
     Res.OnEvent("SPELL_UPDATE_CHARGES")
     sameColor(d.count._color, "statusRed", "red at 0")
     assertEqual(d.timeLeft._duration, nil, "no recharge: nothing left counting")
     w.charges = 1
+    w.advance(1)
     Res.OnEvent("SPELL_UPDATE_CHARGES")
     sameColor(d.count._color, "textPrimary")
     w.encounter = false
@@ -5441,6 +5461,7 @@ local function qolDisplayTests(env)
     local got
     d.count.SetText = function(_, v) got = v end
     d.count._color = nil
+    w.advance(1)
     Res.OnEvent("SPELL_UPDATE_CHARGES")
     d.count.SetText = nil
     d.count.SetText = function(self, t) self._text = tostring(t) end
@@ -5448,6 +5469,7 @@ local function qolDisplayTests(env)
     assertTrue(got == secret, "the secret itself reaches SetText")
     sameColor(d.count._color, "textPrimary")
     w.info = secret -- the whole answer secret: nothing can be read
+    w.advance(1)
     assertTrue(pcall(Res.OnEvent, "SPELL_UPDATE_CHARGES"))
     assertFalse(d:IsShown())
     w.info = nil
@@ -5464,6 +5486,7 @@ local function qolDisplayTests(env)
     local d = resDisplay()
     assertFalse(d:IsShown())
     w.info = { maxCharges = 0 }
+    w.advance(0.1)
     Res.OnEvent("SPELL_UPDATE_CHARGES")
     assertFalse(d:IsShown(), "no currentCharges")
     w.info, w.charges = nil, 3
@@ -5472,6 +5495,61 @@ local function qolDisplayTests(env)
     assertEqual(d.count:GetText(), "3")
     w.encounter = false
     Res.OnEvent("ENCOUNTER_END")
+    w.close()
+  end)
+
+  test("6.4b Battle res: the count is read once a second while up, with or without an event", function()
+    local Res = MRF.QoL.BattleRes
+    local w = fightWorld()
+    w.encounter = true
+    Res.OnEvent("ENCOUNTER_START")
+    w.advance(2)
+    local d = resDisplay()
+    assertTrue(d:IsShown())
+    assertEqual(w.tickers, 1)
+    w.charges = 1
+    w.advance(1)
+    assertEqual(d.count:GetText(), "1", "someone else's res shows with no event")
+    local reads = w.reads
+    for _ = 1, 50 do Res.OnEvent("SPELL_UPDATE_CHARGES") end
+    assertEqual(w.reads, reads, "events add no reads while the ticker runs")
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    assertEqual(w.tickers, 0, "nothing runs after the fight")
+    -- A raid with no shared charges: hidden, no ticker, and bursts read once a second.
+    w.charges, w.encounter = nil, true
+    Res.OnEvent("ENCOUNTER_START")
+    w.advance(2)
+    assertFalse(d:IsShown())
+    assertEqual(w.tickers, 0)
+    reads = w.reads
+    for _ = 1, 40 do
+      w.advance(0.02)
+      Res.OnEvent("SPELL_UPDATE_CHARGES")
+    end
+    assertEqual(w.reads, reads + 1, "the first at once, the rest wait")
+    w.charges = 4
+    w.advance(0.3)
+    assertEqual(w.reads, reads + 2, "one more for everything that waited")
+    assertTrue(d:IsShown(), "charges that turn up are noticed")
+    assertEqual(d.count:GetText(), "4")
+    assertEqual(w.tickers, 1)
+    -- Off, Preview and unlock each stop it at once.
+    MRF.Profile.SetOverride("qol.battleRes", false)
+    assertEqual(w.tickers, 0, "off")
+    MRF.Profile.SetOverride("qol.battleRes", true)
+    assertEqual(w.tickers, 1, "on again mid-fight")
+    MRF.Preview.Enter()
+    assertEqual(w.tickers, 0, "preview")
+    MRF.Preview.Exit()
+    assertEqual(w.tickers, 1)
+    MRF.FireCallback("MOVER_UNLOCKED")
+    assertEqual(w.tickers, 0, "unlocked")
+    MRF.FireCallback("MOVER_LOCKED")
+    assertEqual(w.tickers, 1)
+    w.encounter = false
+    Res.OnEvent("ENCOUNTER_END")
+    assertEqual(w.tickers, 0)
     w.close()
   end)
 
@@ -5704,7 +5782,7 @@ local function qolDisplayTests(env)
       w.combat, w.encounter = true, boss
       w.event("PLAYER_ENTERING_WORLD", false, true)
       w.event("PLAYER_REGEN_DISABLED")
-      w.run(3)
+      w.run(3.1)
       assertEqual(w.text(), nil)
       assertEqual(timerDisplay():GetScript("OnUpdate"), nil)
       if boss then
@@ -5719,6 +5797,17 @@ local function qolDisplayTests(env)
       assertEqual(w.text(), "0:00")
       timerDone(w)
     end
+    -- Combat not readable yet at load, then reported by the event.
+    local late = timerWorld()
+    late.event("PLAYER_ENTERING_WORLD", false, true)
+    late.run(1)
+    late.event("PLAYER_REGEN_DISABLED")
+    assertEqual(late.text(), nil, "that fight was already running")
+    late.event("PLAYER_REGEN_ENABLED")
+    late.run(3)
+    late.event("PLAYER_REGEN_DISABLED")
+    assertEqual(late.text(), "0:00")
+    timerDone(late)
     -- A fresh pull is a known start, whatever came before it.
     local w = timerWorld()
     w.combat = true
