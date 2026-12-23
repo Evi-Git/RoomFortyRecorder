@@ -5672,8 +5672,8 @@ end)
 test("6.1b canvas: a line in a missing phase has room for its question mark", function()
   local Canvas = Reminders.TimelineCanvas
   local function chip(missing)
-    local line = { id = "x", kind = "cd", absT = 5, text = "Wall", isMine = true, phaseMissing = missing }
-    local layout = Canvas.Layout({ phases = {}, abilities = {}, castTimes = {}, mine = { line }, own = {}, others = {}, orphans = {},
+    local line = { id = "x", kind = "personal", source = "added", absT = 5, text = "Wall", isMine = true, phaseMissing = missing }
+    local layout = Canvas.Layout({ phases = {}, abilities = {}, castTimes = {}, mine = {}, own = { line }, others = {}, orphans = {},
       minT = -20, maxT = 100 }, { pps = 4, collapsed = {} })
     for _, row in ipairs(layout.rows) do
       local first = row.subs and row.subs[1] and row.subs[1][1]
