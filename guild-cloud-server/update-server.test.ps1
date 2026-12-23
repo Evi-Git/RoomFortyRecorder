@@ -217,6 +217,29 @@ function Confirm-WithBrokenTasks {
   Confirm-UpdateTask
 }
 
+# The updater's rollback with a server that can't be stopped. Returns what it called.
+function Restore-WithBrokenStop {
+  $calls = New-Object Collections.ArrayList
+  function Stop-Server { [void]$calls.Add('stop'); throw 'Windows says no.' }
+  function Start-Server { [void]$calls.Add('start') }
+  Restore-Backup
+  return $calls
+}
+
+# The updater's last words when a file could not be put back.
+function Undo-WithFileLeft {
+  $said = New-Object Collections.ArrayList
+  $NoRestart = $true
+  $Tag = 'v1.0.1'
+  $current = 'v1.0.0'
+  $backupName = 'test'
+  function Restore-Backup { $script:NotRestored = @('server.mjs') }
+  function Write-UpdateResult($Ok, $From, $To, $Reason) { [void]$said.Add("$Ok $From $To"); [void]$said.Add($Reason) }
+  function Finish($Code) { [void]$said.Add("exit $Code") }
+  Undo-Update 'did not start properly'
+  return $said
+}
+
 function New-StubTask([string]$Execute, [string]$Arguments, [string]$WorkingDirectory) {
   $action = [pscustomobject]@{ Execute = $Execute; Arguments = $Arguments; WorkingDirectory = $WorkingDirectory }
   return [pscustomobject]@{ TaskName = 'Node'; Actions = @($action) }
@@ -342,10 +365,36 @@ try {
   Assert-Same (Invoke-Updater $dir $test) 1 'exit code'
   $result = Read-UpdateResult $dir
   Assert-Same "$($result.ok) $($result.from) $($result.to)" 'False v1.0.0 v1.0.1' 'ok, from and to'
-  Assert-Same $result.reason 'v1.0.1 could not be installed, so the old version was put back.' 'reason'
+  Assert-Same $result.reason 'v1.0.1 could not be installed, so the old version is back.' 'reason'
   Assert-Same (Read-Text $dir 'server.mjs') 'old server' 'server.mjs is back'
   Assert-Same (Read-Text $dir 'SERVER_VERSION') 'v1.0.0' 'SERVER_VERSION is back'
   Assert-That (-not (Test-Path -LiteralPath (Join-Path $dir 'extra.txt'))) 'the new file is gone'
+
+  Write-Section 'A file that something else keeps open'
+  $dir = New-ServerCopy
+  $open = [IO.File]::Open((Join-Path $dir 'server.mjs'), 'Open', 'Read', 'Read')  # others may read, not write
+  try { Assert-Same (Invoke-Updater $dir $test) 1 'exit code' } finally { $open.Close() }
+  Assert-Same (Read-UpdateResult $dir).reason 'v1.0.1 could not be installed, so the old version is back.' 'reason'
+  Assert-Same (Read-Text $dir 'server.mjs') 'old server' 'server.mjs is the old one'
+
+  Write-Section 'A rollback that can not put every file back'
+  $ServerDir = New-ServerCopy 'v1.0.1'
+  $backup = Join-Path $ServerDir 'backup'
+  New-Item -ItemType Directory -Path $backup | Out-Null
+  $files = @('server.mjs', 'other.mjs', 'extra.txt')
+  foreach ($name in 'server.mjs', 'other.mjs') { [IO.File]::WriteAllText((Join-Path $backup $name), "saved $name") }
+  [IO.File]::WriteAllText((Join-Path $backup 'SERVER_VERSION'), 'v1.0.0')
+  foreach ($name in 'other.mjs', 'extra.txt') { [IO.File]::WriteAllText((Join-Path $ServerDir $name), 'new') }
+  $open = [IO.File]::Open((Join-Path $ServerDir 'server.mjs'), 'Open', 'Read', 'None')
+  try { $calls = Restore-WithBrokenStop } finally { $open.Close() }
+  Assert-Same ($calls -join ',') 'stop,start' 'the server is started, whatever failed before'
+  Assert-Same ($script:NotRestored -join ',') 'server.mjs' 'it knows which file is not back'
+  Assert-Same (Read-Text $ServerDir 'other.mjs') 'saved other.mjs' 'the files after it are back'
+  Assert-Same (Read-Text $ServerDir 'SERVER_VERSION') 'v1.0.0' 'SERVER_VERSION is back'
+  Assert-That (-not (Test-Path -LiteralPath (Join-Path $ServerDir 'extra.txt'))) 'the new file is gone'
+
+  $said = Undo-WithFileLeft
+  Assert-Same ($said -join '|') 'False v1.0.0 v1.0.1|v1.0.1 did not start properly, and not every old file could be put back. The server runs, but check the server PC.|exit 1' 'the result says so'
 
   Write-Section 'An unexpected error'
   $dir = New-ServerCopy
@@ -553,6 +602,12 @@ try {
   Assert-Same "$($result.ok) $($result.from) $($result.to)" 'False v1.0.1 v1.0.6' 'ok, from and to'
   Assert-Same $result.reason 'v1.0.6 did not start properly, so the old version is back.' 'reason'
   Assert-Same (Read-Text $dir 'SERVER_VERSION') 'v1.0.1' 'SERVER_VERSION is back'
+  Assert-Same (& $running) 'v1.0.1' 'the old server runs again'
+
+  Write-Section 'A file in use: the server is not left off'
+  $open = [IO.File]::Open((Join-Path $dir 'server.mjs'), 'Open', 'Read', 'Read')
+  try { Assert-Same (Invoke-Updater $dir ($asTheTaskDoes + @('-Tag', 'v1.0.0'))) 1 'exit code' } finally { $open.Close() }
+  Assert-Same (Read-UpdateResult $dir).reason 'v1.0.0 could not be installed, so the old version is back.' 'reason'
   Assert-Same (& $running) 'v1.0.1' 'the old server runs again'
 } catch {
   $script:Failed++

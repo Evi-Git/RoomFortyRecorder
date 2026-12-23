@@ -100,6 +100,16 @@ const ownerView = (
       : view;
   }
   const { target, task, result } = status;
+  // The rollback couldn't put the version file back either, so the server
+  // calls itself the version that just failed.
+  if (!target && result?.ok === false && result.to === status.current) {
+    return {
+      ...view,
+      tone: 'error',
+      pill: 'Update failed',
+      problem: `The update failed. ${result.reason}`,
+    };
+  }
   if (!target) {
     return task === 'missing' && check.state === 'current'
       ? {

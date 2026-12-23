@@ -199,7 +199,7 @@ test('every way an update can end writes a result, also an unexpected error', ()
 
   const run = code.slice(code.indexOf('\nConfirm-UpdateTask\n')).split('\n');
   const ends = run.flatMap((line, i) => (/^\s+Finish \d$/.test(line) ? [i] : []));
-  assert.equal(ends.length, 7);
+  assert.equal(ends.length, 6);
   for (const i of ends) {
     const before = run.slice(Math.max(0, i - 4), i).join('\n');
     assert.match(before, /Write-UpdateResult/, `line before "${run[i].trim()}": ${before}`);
