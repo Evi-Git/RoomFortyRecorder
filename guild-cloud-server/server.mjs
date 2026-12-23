@@ -58,8 +58,10 @@ import {
   ownReservation,
   release as releaseReservation,
   reserve as reserveUpload,
+  uploadingNow,
 } from './upload-reservations.mjs';
 import { addressKey, clientAddress, createRateLimits, createSeenOnce } from './rate-limit.mjs';
+import { createServerUpdate } from './server-update.mjs';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 // [RoomFortyRecorder] Release tag written by update-server.ps1, shown on
@@ -1685,6 +1687,24 @@ const recruit = createRecruit({
   canUser: permissions.canUser,
 });
 
+// The owner's "Update server" button (server-update.mjs).
+const serverUpdate = createServerUpdate({
+  serverDir: SERVER_DIR,
+  storage: STORAGE,
+  version: SERVER_VERSION,
+  audit,
+  isOwner: permissions.isOwner,
+  activeWork: async () => {
+    const pulls = pullDesk.activeWork();
+    const live = LIVE_URL ? await listLiveStreams().catch(() => null) : [];
+    return {
+      live: live && live.map((stream) => stream.name), // null: MediaMTX didn't answer
+      uploads: [...uploadingNow(state.uploadReservations, Date.now()), ...pulls.uploads],
+      analyses: pulls.analyses,
+    };
+  },
+});
+
 // The access gate for /api (routes.mjs): a route that isn't listed can't be
 // reached, and the access rule runs before any handler. The handlers keep
 // their own checks too. Answers the request itself and returns false when
@@ -1976,6 +1996,8 @@ const handleApi = async (req, res, url, parts) => {
     const q = url.searchParams;
     return json(res, 200, await audit.list({ before: q.get('before') ?? undefined, limit: q.get('limit') ?? undefined, action: q.get('action') ?? undefined }));
   }
+
+  if (parts[3] === 'server-update' && parts.length === 4) return serverUpdate.handle(req, res, { json, fail });
 
   if (parts[3] === 'members') {
     return members.handle(req, res, parts.slice(4), { readBody, json, fail });

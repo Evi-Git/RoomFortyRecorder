@@ -115,6 +115,8 @@ export const ROUTES = [
   { method: 'POST', path: '/api/guild/:guild/docs/subscribe', access: 'member', note: 'Subscribe the caller\'s own event stream to documents they may view (collab.mjs).' },
   { method: 'POST', path: '/api/guild/:guild/docs/unsubscribe', access: 'member', note: 'Undo a subscribe on the caller\'s own event stream (collab.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/audit', access: 'ownerAlways', denied: 'Only the owner can read the audit log', note: 'audit.mjs; newest first, ?before=<epoch ms>&limit=&action=.' },
+  { method: 'GET', path: '/api/guild/:guild/server-update', access: 'owner', denied: 'Only the owner can update the server', note: "The Updates page's button (server-update.mjs): newer release, update task, last result and what a restart would interrupt. The handler checks owner and view-as itself too." },
+  { method: 'POST', path: '/api/guild/:guild/server-update', access: 'owner', denied: 'Only the owner can update the server', note: 'Asks Windows to run the update task (server-update.mjs). The body is not read; one update at a time.' },
   { method: 'PUT', path: '/api/guild/:guild/permissions/members/:discordId/overrides', access: 'ownerAlways', note: 'One person\'s allow/deny overrides (members.json). permissions.mjs ignores "view as", so the owner can always switch back.' },
   { method: 'GET', path: '/api/guild/:guild/members', access: 'member', note: 'Who is who: names, buckets and linked characters only. Overrides, app versions and presence are owner-only (/permissions/members).' },
   { method: 'GET', path: '/api/guild/:guild/members/me', access: 'member', note: 'The caller\'s own Discord id, name, buckets and linked characters (members.mjs).' },

@@ -8,6 +8,7 @@ import {
   ownReservation,
   release,
   reserve,
+  uploadingNow,
 } from './upload-reservations.mjs';
 
 const NOW = 1_700_000_000_000;
@@ -115,4 +116,20 @@ test('expired() returns and removes only what is past its grace', () => {
   assert.equal(gone.find((e) => e.key === 'old.mp4').userId, '1');
   assert.deepEqual(Object.keys(r), ['fresh.mp4']);
   assert.deepEqual(expired(r, now), []);
+});
+
+test('uploadingNow: names with counts, for URLs asked for in the last hour', () => {
+  const HOUR = 60 * 60 * 1000;
+  const r = {};
+  reserve(r, mine);
+  reserve(r, { ...mine, key: 'b.mp4' });
+  reserve(r, { ...mine, key: 'c.mp4', userId: '2', userName: 'Bram' });
+  reserve(r, { ...mine, key: 'd.mp4', userId: '3', userName: '', now: NOW - 1000 });
+  reserve(r, { ...mine, key: 'old.mp4', userName: 'Old', now: NOW - HOUR });
+  r['broken.mp4'] = null;
+  assert.deepEqual(uploadingNow(r, NOW), ['Evi (2)', 'Bram', 'someone']);
+  release(r, 'a.mp4');
+  assert.deepEqual(uploadingNow(r, NOW + 1), ['Evi', 'Bram', 'someone']);
+  assert.deepEqual(uploadingNow(r, NOW + HOUR), []);
+  assert.deepEqual(uploadingNow({}, NOW), []);
 });
