@@ -29,7 +29,8 @@ const CLOCK_SLACK_MS = 5 * 60 * 1000;
 const SCHTASKS_TIMEOUT_MS = 5000;
 
 const DENIED = 'Only the owner can update the server';
-const NO_REASON = 'The update failed. Details are in update-server.log on the server PC.';
+// The app puts "The update failed." in front of every reason.
+const NO_REASON = 'Details are in update-server.log on the server PC.';
 
 /** "v1.9.198" or "1.9.198" -> [1, 9, 198]; anything else -> null. */
 const parse = (text) => {

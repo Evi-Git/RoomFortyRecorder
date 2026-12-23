@@ -318,7 +318,7 @@ test('no path reaches the app through the reason', async () => {
     writeResult(s.disk, goodResult(T0 - 1000, { ok, reason }));
     return (await s.call()).body.result.reason;
   };
-  const generic = 'The update failed. Details are in update-server.log on the server PC.';
+  const generic = 'Details are in update-server.log on the server PC.';
   assert.equal(await reasonOf("Access to the path 'C:\\Users\\someone\\server.mjs' is denied."), generic);
   assert.equal(await reasonOf('Could not read \\\\nas\\share'), generic);
   assert.equal(await reasonOf(''), generic);

@@ -175,6 +175,7 @@ function Enter-UpdateLock {
     # Its last holder was killed: it is ours now.
     if ($problem -isnot [Threading.AbandonedMutexException]) {
       Write-Log "Could not check for another running update ($($problem.Message)); going on." 'Yellow'
+      if ($mutex) { $mutex.Close() }
       return $true
     }
   }
