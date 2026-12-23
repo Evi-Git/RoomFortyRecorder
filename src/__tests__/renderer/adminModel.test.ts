@@ -1,4 +1,5 @@
 import {
+  AUDIT_ACTIONS,
   accessLosses,
   reconnected,
   compareVersions,
@@ -413,6 +414,37 @@ describe('describeAudit', () => {
         names,
       ),
     ).toBe('Evi reset ranks and roles to the defaults');
+  });
+  test.each([
+    [
+      { from: 'v1.9.197', to: 'v1.9.198', started: true },
+      'Evi updated the server (v1.9.197 to v1.9.198)',
+    ],
+    [
+      { from: null, to: 'v1.9.198', started: true },
+      'Evi updated the server (v1.9.198)',
+    ],
+    [
+      {
+        from: 'v1.9.198',
+        to: null,
+        started: false,
+        why: 'The server is already on the latest release.',
+      },
+      'Evi tried to update the server: The server is already on the latest release.',
+    ],
+    [{ started: false }, 'Evi tried to update the server'],
+    [undefined, 'Evi updated the server'],
+  ])('server updates: %j', (detail, text) => {
+    const entry = {
+      at,
+      by: '1',
+      byName: 'Evi',
+      action: 'server.update',
+      detail,
+    };
+    expect(describeAudit(entry, names)).toBe(text);
+    expect(AUDIT_ACTIONS.map((a) => a.value)).toContain('server.update');
   });
   test('overrides: allow, deny, remove', () => {
     const e = (overrides: Record<string, boolean | null>) => ({

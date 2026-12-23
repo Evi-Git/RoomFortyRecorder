@@ -776,9 +776,10 @@ const RoomFortyToolkit = () => {
                   </TabsContext.Provider>
                 </div>
                 <CommandPalette />
+                {/* The Updates page says it all itself. */}
+                {appState.page !== Pages.Updates && <ServerVersionNotice />}
               </GoToContext.Provider>
             </RecorderContext.Provider>
-            <ServerVersionNotice />
           </TooltipProvider>
         </QueryClientProvider>
       </Box>

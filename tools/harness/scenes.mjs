@@ -2049,6 +2049,15 @@ export const scenes = [
     init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.100', app: '1.9.125' } } } },
     steps: async (t) => {
       await t.text('guild server needs an update');
+      await t.text('Run update-server.cmd on the server PC');
+    },
+  },
+  {
+    name: 'fail-server-older-button',
+    shows: 'The same card for the owner when the app can update the server: the way to the Updates page',
+    init: { answers: updateAnswers() },
+    steps: async (t) => {
+      await t.text('Update it on the Updates page');
     },
   },
   {
@@ -2204,6 +2213,9 @@ export const scenes = [
     steps: async (t) => {
       await openUpdates(t);
       await serverCard(t, 'Update server to v1.9.998');
+      if (await t.page.getByText('The guild server needs an update').count()) {
+        throw new Error('the server notice shows on the Updates page');
+      }
     },
   },
   {
