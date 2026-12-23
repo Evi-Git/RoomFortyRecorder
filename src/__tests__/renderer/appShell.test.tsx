@@ -30,6 +30,8 @@ jest.mock('../../renderer/loot/LootPage', () => () => null);
 jest.mock('../../renderer/AdminPage', () => () => null);
 jest.mock('../../renderer/LivePage', () => () => null);
 jest.mock('../../renderer/InstantReplay', () => () => null);
+// Its own test covers what it says; here only where it may show.
+jest.mock('../../renderer/ServerVersionNotice', () => () => 'server notice');
 jest.mock('../../renderer/images', () => ({}));
 jest.mock('../../renderer/sounds', () => ({ playAudio: jest.fn() }));
 
@@ -125,13 +127,15 @@ describe('the app shell', () => {
     fireEvent.click(button(details()!, 'Dismiss'));
   });
 
-  it('opens the Updates page from the arrow', async () => {
+  it('opens the Updates page from the arrow, without the server notice', async () => {
     expect(document.querySelector('[data-testid="updates-addon"]')).toBeNull();
+    expect(document.body.textContent).toContain('server notice');
     fireEvent.click(sidebar().querySelector('[data-nav="updates"]')!);
     await flush();
     expect(
       document.querySelector('[data-testid="updates-addon"]'),
     ).not.toBeNull();
+    expect(document.body.textContent).not.toContain('server notice');
   });
 
   it('has the recorder chip on Scene', async () => {

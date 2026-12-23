@@ -60,7 +60,8 @@ picked (`timeline.pullId`), else the newest kill with a saved timeline. The
 bundle never builds a timeline (that is the Cooldown plans page's job).
 `{ encounterId, difficultyId, pullId, duration, phases: [{ n, t, label }],
 abilities: { <spellId>: { name, npcId, count, kind? } }, casts: [[t, spellId, 1?]],
-truncated }`. A cast's third value `1` means only its cast start was seen.
+truncated }`. A cast's third value `1` marks a cast start; the success that follows, if
+any, is its own entry without it.
 Abilities the plan hides are left out with their casts; `kind` comes from the
 plan. At most 2000 casts (`truncated: true` past that).
 
@@ -176,6 +177,26 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   charges of spell 20484; secret values only ever reach widgets. A module adds a
   `/rf preview` group with `RF.Preview.RegisterGroup` (see its comment for the
   fields), not with a case in `Preview.lua`.
+
+## `/rf timeline` (view only)
+
+`/rf timeline [boss id] [14|15|16|17]` shows one boss: a lane per boss ability,
+your cooldowns and notes, your own reminders, and everyone else (folded). The
+mouse wheel zooms, the wheel over the names (or with Shift) scrolls,
+right-dragging moves, and hovering explains a line.
+
+- It reads the plan with `SelectActivePlan` and never loads a boss into the
+  engine, so looking around can't change what a ready check pushes.
+- The boss list is planned bosses, then bosses with only your own lines, then
+  the latest Encounter Journal tier. Reading the journal selects that tier for a
+  moment and puts yours back; an open journal is left alone.
+- It doesn't open in combat or during an encounter, and closes when either
+  starts. Boss, zoom and scroll are kept until you log out or `/reload`.
+- The recharge tail and the red "still recharging" mark use the planner's rule
+  and `SpellCooldowns.lua` (generated from `tools/plan-spells/catalog.tsv` by
+  `tools/addon/build-spell-cooldowns.mjs`). Only your own lines and plan rows of
+  one character count; notes, group tags, hidden lines and lines in a missing
+  phase don't.
 
 ## Personal layer (server)
 

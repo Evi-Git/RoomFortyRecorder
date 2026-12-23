@@ -96,7 +96,7 @@ test('a second PUT of the log while the pull is analysing is answered without a 
   const running = new Promise((resolve) => {
     started = resolve;
   });
-  const { call, storage } = await setup(
+  const { call, storage, desk } = await setup(
     {
       GUILD_CLOUD_PULLDESK_POST_PULLS: '1',
       GUILD_CLOUD_PULLDESK_DEFAULT_CHANNEL: '555',
@@ -119,6 +119,8 @@ test('a second PUT of the log while the pull is analysing is answered without a 
     const first = call('PUT', ['pulls', id, 'log'], LOG, '1');
     await Promise.race([running, new Promise((resolve) => setTimeout(resolve, 5000))]);
     assert.equal(entered, 1, 'the first analysis is running');
+    // The "Update server" dialog names it (server-update.mjs).
+    assert.deepEqual(desk.activeWork(), { uploads: [], analyses: ["Belo'ren, Child of Al'ar pull 1"] });
     // The retry (a client timeout) arrives while it runs.
     const second = await call('PUT', ['pulls', id, 'log'], LOG, '1');
     assert.equal(second.status, 200);
@@ -128,6 +130,7 @@ test('a second PUT of the log while the pull is analysing is answered without a 
     const a = await first;
     assert.equal(a.status, 200);
     assert.equal(a.body.status, 'ready');
+    assert.deepEqual(desk.activeWork(), { uploads: [], analyses: [] });
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(discord.posts.length, 1, 'one Discord post');
   } finally {
@@ -368,4 +371,19 @@ test('editing combatPotions persists after recent pulls re-analyse so summary ca
     mid.body.bosses,
     'summary cache refreshed after background recent reanalysis persisted',
   );
+});
+
+test('activeWork names a log while its bytes are arriving, and forgets one that broke off', async () => {
+  const { desk, call } = await setup();
+  const id = await newPull(call);
+  for (const file of ['log', 'full']) {
+    const req = Object.assign(new Readable({ read() {} }), { method: 'PUT', cloudUserId: '1', cloudUserName: 'Raider1' });
+    const done = desk.handle(req, {}, ['pulls', id, file], new URL('http://x/')).catch((error) => error);
+    req.push(LOG.subarray(0, 100));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(desk.activeWork(), { uploads: ["Belo'ren, Child of Al'ar pull 1 (Raider1)"], analyses: [] }, file);
+    req.destroy(new Error('connection lost'));
+    assert.match((await done).message, /connection lost/);
+    assert.deepEqual(desk.activeWork(), { uploads: [], analyses: [] }, file);
+  }
 });

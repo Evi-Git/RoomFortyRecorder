@@ -64,6 +64,9 @@ loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
 loadAddonFile("assets/addon/RoomForty_Reminders/Personal.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
 
 loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
@@ -1042,7 +1045,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   }
   local paths = {}
   for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
-  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel" }) do
+  for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineWindow" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
@@ -2571,6 +2574,8 @@ local function runMockedWoWTests(extraTests)
     function r:GetStringHeight() return self._fontSize + 4 end
     function r:SetTexture(tex) self._tex = tex end
     function r:SetAtlas(a) self._atlas = a; return true end
+    function r:SetAlpha(a) self._alpha = a end
+    function r:SetDesaturated(v) self._desaturated = v end
     function r:GetAtlas() return self._atlas end
     function r:SetTexCoord(a, b, c, d) self._texCoord = { a, b, c, d } end
     function r:SetColorTexture(cr, cg, cb, ca) self._colorTex = { cr, cg, cb, ca } end
@@ -2621,6 +2626,10 @@ local function runMockedWoWTests(extraTests)
     function f:SetOrientation() end
     function f:SetThumbTexture() end
     function f:SetClipsChildren() end
+    function f:SetToplevel(v) self._toplevel = v end
+    function f:Raise() self._raised = (self._raised or 0) + 1 end
+    function f:SetScale(v) self._scale = v end
+    function f:GetEffectiveScale() return self._scale or 1 end
     function f:SetScrollChild(c) self._scrollChild = c end
     function f:SetVerticalScroll(v) self._vScroll = v end
     function f:GetVerticalScroll() return self._vScroll or 0 end
@@ -2713,7 +2722,8 @@ local function runMockedWoWTests(extraTests)
   _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
   _G.UISpecialFrames = {}
   _G.SlashCmdList = {}
-  _G.GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() end, Hide = function() end }
+  _G.GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() end, Hide = function() end,
+    IsOwned = function() return false end }
   _G.C_Timer = { After = function(_, fn) fn() end }
   _G.InCombatLockdown = function() return false end
   _G.IsInRaid = function() return true end
@@ -2747,6 +2757,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/Engine.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/Display.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/LivePush.lua")
+  local timelineFramesAtLoad = 0
+  local plainCreateFrame = _G.CreateFrame
+  _G.CreateFrame = function(...)
+    timelineFramesAtLoad = timelineFramesAtLoad + 1
+    return plainCreateFrame(...)
+  end
+  loadAddonFile("assets/addon/RoomForty_Reminders/SpellCooldowns.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TimelineCanvas.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TimelineWindow.lua")
+  _G.CreateFrame = plainCreateFrame
   loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Consumables.lua")
@@ -2931,6 +2951,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     local realRemainingFor = MRem.Engine.RemainingFor
     MRem.Engine.RemainingFor = function() return -5.0 end
     MRem.Display.RenderNote({ plan = { encounterId = 1 }, active = true, staticLines = {}, reminders = { { t = 10, text = "Done" } }, allLines = {} }, 0)
+    assertTrue(string.find(noteFrame.header:GetText(), "All done", 1, true) ~= nil)
+    -- A boss with only your own lines has no plan, and still finishes.
+    MRem.Display.RenderNote({ plan = nil, active = true, staticLines = {}, reminders = { { t = 10, text = "Mine" } }, allLines = {} }, 0)
     MRem.Engine.RemainingFor = realRemainingFor
     assertTrue(string.find(noteFrame.header:GetText(), "All done", 1, true) ~= nil)
   end)
@@ -3548,6 +3571,652 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.Profile.ResetActiveProfileOverrides()
   end)
 
+  -- ---- 6.1b part b: the /rf timeline window ----------------------------------
+  do
+    local Window, Canvas, E = MRem.TimelineWindow, MRem.TimelineCanvas, MRem.Engine
+    local TM = MRem.TimelineModel
+
+    local function near(a, b, msg)
+      assertTrue(a and math.abs(a - b) < 1e-6, string.format("%s: expected %s, got %s", msg or "value", b, tostring(a)))
+    end
+
+    local function setUp(data)
+      Window.Close()
+      _G.RoomFortyDB = nil
+      MRF.Profile.Init()
+      _G.RoomForty_Data = data
+      local state = Window.GetState()
+      state.encounterId, state.difficultyId, state.view, state.scrollY = nil, 16, nil, 0
+      state.collapsed, state.showHidden = { others = true }, false
+      local runtime = E.GetRuntime()
+      runtime.encounterId, runtime.difficultyId, runtime.testMode = nil, nil, false
+      MRF.EncounterBus.GetState().inEncounter = false
+    end
+
+    local function raid()
+      return {
+        week = "2026-12-15",
+        plans = {
+          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+            rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" } },
+            cds = { c1 = { row = "r1", spellId = 31821, t = 20, timer = "pull", note = "Aura Mastery" } },
+            notes = {} },
+          { encounterId = 3421, difficultyId = 15, week = "2026-12-15", planRev = 1, bossName = "Named By Plan",
+            rows = {}, cds = {}, notes = {} },
+        },
+        bossTimelines = {
+          ["3420-16"] = {
+            duration = 330,
+            phases = { { n = 1, t = 0, label = "P1" }, { n = 2, t = 120, label = "Intermission" } },
+            abilities = { [444001] = { name = "Void Eruption", kind = "raid" } },
+            casts = { { 15, 444001, 1 }, { 18, 444001 }, { 60, 444001 } },
+          },
+        },
+      }
+    end
+
+    -- 30 raiders' cooldowns and 2000 boss casts.
+    local function bigRaid()
+      local data = raid()
+      local rows, cds, casts, abilities = data.plans[1].rows, data.plans[1].cds, {}, {}
+      for i = 1, 30 do
+        local name = "Raider" .. i
+        rows["x" .. i] = { name = name, realm = "Area 52", key = string.lower(name) .. "-area52", class = "PRIEST" }
+        for j = 1, 8 do
+          cds["x" .. i .. "-" .. j] = { row = "x" .. i, spellId = 62618, t = j * 40, timer = "pull" }
+        end
+      end
+      for i = 1, 2000 do casts[i] = { i * 0.165, 444001 + (i % 8) } end
+      data.bossTimelines["3420-16"].casts, data.bossTimelines["3420-16"].abilities = casts, abilities
+      return data
+    end
+
+    local function mineOf(entry)
+      local _, ui = Window.GetState()
+      for _, line in ipairs(ui.model.mine) do
+        if line.id == entry then return line end
+      end
+    end
+
+    local tier, tierCalls
+    local function stubJournal()
+      tier, tierCalls = 2, 0
+      _G.EJ_GetNumTiers = function() return 3 end
+      _G.EJ_GetCurrentTier = function() return tier end
+      _G.EJ_SelectTier = function(t) tier, tierCalls = t, tierCalls + 1 end
+      _G.EJ_GetInstanceByIndex = function(i, isRaid) if i == 1 and isRaid then return 1000 end end
+      _G.EJ_GetEncounterInfoByIndex = function(j, instanceId)
+        local bosses = tier == 3 and instanceId == 1000 and { { "Journal Boss", 3499 }, { "Journal Second", 3420 } } or {}
+        if bosses[j] then return bosses[j][1], "", 1, 1, "", instanceId, bosses[j][2], 5 end
+      end
+    end
+
+    test("6.1b window: nothing is built before the first open, and it won't open in combat", function()
+      setUp(raid())
+      assertEqual(timelineFramesAtLoad, 0)
+      local _, ui = Window.GetState()
+      assertEqual(ui, nil)
+      _G.InCombatLockdown = function() return true end
+      _G.SlashCmdList.ROOMFORTY("timeline")
+      _G.InCombatLockdown = function() return false end
+      _G.IsEncounterInProgress = function() return true end
+      assertFalse(Window.Open())
+      _G.IsEncounterInProgress = nil
+      MRF.EncounterBus.GetState().inEncounter = true
+      assertFalse(Window.Open())
+      MRF.EncounterBus.GetState().inEncounter = false
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertEqual(_G.RoomFortyTimelineFrame, nil)
+      assertEqual(select(2, Window.GetState()), nil)
+    end)
+
+    test("6.1b window: a journal that breaks halfway still gets its tier back", function()
+      setUp(raid())
+      stubJournal()
+      local walked = 0
+      _G.EJ_GetEncounterInfoByIndex = function() walked = walked + 1; error("journal broke") end
+      assertTrue(Window.Open(3420, 16))
+      assertEqual(walked, 1)
+      assertEqual(tierCalls, 2)
+      assertEqual(tier, 2)
+      Window.Close()
+    end)
+
+    test("6.1b window: bosses are planned, then your own, then the journal's, named by plan or journal", function()
+      setUp(raid())
+      _G.RoomFortyDB.personalReminders = { ["3400-14"] = { custom = {
+        { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = 5, text = "Mine" },
+      } } }
+      assertEqual(Window.BossName(3499), "Boss 3499", "no journal")
+      stubJournal()
+      _G.EncounterJournal = { IsShown = function() return true end }
+      _G.SlashCmdList.ROOMFORTY("timeline")
+      assertTrue(Window.IsOpen())
+      assertEqual(tierCalls, 0, "an open journal is left alone")
+      Window.Close()
+      _G.EncounterJournal = nil
+      Window.Open()
+      assertEqual(tierCalls, 2)
+      assertEqual(tier, 2, "the selected tier is put back")
+
+      local ids = {}
+      for _, boss in ipairs(Window.Bosses()) do ids[#ids + 1] = boss.encounterId end
+      assertEqual(table.concat(ids, ","), "3420,3421,3400,3499")
+      local state, ui = Window.GetState()
+      local labels = {}
+      for _, option in ipairs(ui.bossDrop._options) do labels[#labels + 1] = option[2] end
+      assertEqual(table.concat(labels, ", "), "Journal Second, Named By Plan, Boss 3400 (your lines), Journal Boss (no plan)")
+      assertEqual(state.encounterId, 3420, "the first planned boss")
+      assertEqual(state.difficultyId, 16)
+      assertEqual(ui.frame.subtitleText:GetText(), "Synced plan")
+
+      Window.SetBoss(3421)
+      assertEqual(state.difficultyId, 15, "the difficulty that has a plan")
+      Window.SetBoss(3400)
+      assertEqual(state.difficultyId, 14, "else the one with your lines")
+      ui.diffDrop:SetValue(16)
+      assertEqual(state.difficultyId, 16)
+      Window.Close()
+      Window.Open()
+      assertEqual(state.difficultyId, 16, "a picked difficulty is kept, plan or not")
+
+      setUp(raid())
+      local runtime = E.GetRuntime()
+      runtime.encounterId, runtime.difficultyId = 3421, 15
+      Window.Open()
+      assertEqual(state.encounterId, 3421, "the boss the engine has loaded")
+      assertEqual(state.difficultyId, 15)
+    end)
+
+    test("6.1b window: looking around never changes what the engine has loaded", function()
+      setUp(raid())
+      E.LoadBoss(3420, 16, nil, true)
+      local function snapshot()
+        local r = E.GetRuntime()
+        return { r.encounterId, r.difficultyId, r.plan, r.planSource, r.timeline, r.reminders, r.allLines, r.bossExplicit }
+      end
+      local before = snapshot()
+      local realLoad, loads = E.LoadBoss, 0
+      E.LoadBoss = function(...) loads = loads + 1; return realLoad(...) end
+      Window.Open()
+      for _, boss in ipairs(Window.Bosses()) do
+        for difficultyId = 14, 16 do Window.SetBoss(boss.encounterId, difficultyId) end
+      end
+      _G.SlashCmdList.ROOMFORTY("timeline 3421 15")
+      Window.Rebuild()
+      E.LoadBoss = realLoad
+      assertEqual(loads, 0)
+      local after = snapshot()
+      for i = 1, 8 do assertEqual(after[i], before[i], "runtime field " .. i) end
+      local state = Window.GetState()
+      assertEqual(state.encounterId, 3421)
+      assertFalse(Window.Command("nonsense"))
+      assertEqual(state.encounterId, 3421)
+    end)
+
+    test("6.1b window: combat and an encounter close it, and it comes back where it was", function()
+      setUp(raid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      ui.zoomInBtn:Fire("OnClick")
+      ui.zoomInBtn:Fire("OnClick")
+      local pps, from = state.view.pps, state.view.from
+      assertTrue(pps > TM.NewView({ width = Canvas.LANES_W, minT = -20, maxT = 345 }).pps)
+      Window.Rebuild()
+      assertEqual(state.view.pps, pps)
+      near(state.view.from, from)
+      for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "ENCOUNTER_START" }) do
+        assertTrue(ui.frame._events[event])
+        ui.frame:Fire("OnEvent", event)
+        assertFalse(Window.IsOpen(), event)
+        assertTrue(Window.Open())
+        assertEqual(state.view.pps, pps)
+        near(state.view.from, from)
+        assertEqual(state.encounterId, 3420)
+      end
+      assertTrue(pressEscape())
+      assertFalse(Window.IsOpen(), "Escape")
+    end)
+
+    test("6.1b window: it redraws for new plan data, your own lines and a spec change, keeping the view", function()
+      local data = raid()
+      setUp(data)
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      assertEqual(#ui.model.mine, 1)
+      data.plans[1].cds.c2 = { row = "r1", spellId = 642, t = -40, timer = "pull", note = "Early" }
+      MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+      assertEqual(#ui.model.mine, 2)
+      assertEqual(mineOf("cd:c2").prePull, true)
+      near(state.view.from, -45, "a fitted view stays fitted")
+
+      TM.ZoomAt(state.view, 400, 4)
+      local pps = state.view.pps
+      _G.RoomFortyDB.personalReminders = { ["3420-16"] = { custom = {
+        { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = 5, text = "Mine" },
+      } } }
+      MRF.FireCallback("PERSONAL_CMD", "")
+      assertEqual(#ui.model.own, 1)
+      assertEqual(state.view.pps, pps)
+      local model = ui.model
+      ui.frame:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+      assertEqual(ui.model, model, "nothing about you changed")
+      _G.UnitName = function() return "Otherpal", "Area52" end
+      ui.frame:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+      _G.UnitName = function() return "Tester", "Area52" end
+      assertEqual(#ui.model.mine, 0)
+      ui.frame:Fire("OnEvent", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+      assertEqual(#ui.model.mine, 2)
+    end)
+
+    test("6.1b window: what is missing is said in plain words", function()
+      local _, ui
+      local function open(data, encounterId, difficultyId)
+        setUp(data)
+        Window.Open(encounterId, difficultyId)
+        _, ui = Window.GetState()
+        return ui.stateCode
+      end
+      assertEqual(open(nil, 3420, 16), "noData")
+      assertTrue(string.find(ui.empty:GetText(), "Not synced", 1, true) == nil)
+      assertTrue(string.find(ui.empty:GetText(), "No synced data", 1, true) ~= nil)
+      assertEqual(open({ status = "serverUnsupported" }, 3420, 16), "serverOld")
+      assertEqual(open(raid(), 3499, 16), "noPlan")
+      assertEqual(#ui.layout.rows, 0)
+      assertTrue(string.find(ui.empty:GetText(), "No plan", 1, true) ~= nil)
+      assertEqual(open(raid(), 3421, 15), "noTimeline")
+      assertEqual(ui.empty:GetText(), "")
+      assertTrue(string.find(ui.status:GetText(), "timeline", 1, true) ~= nil)
+      assertEqual(open(raid(), 3420, 16), nil)
+      assertEqual(ui.status:GetText(), "")
+
+      -- Your own lines still show with no plan, on a plain ruler.
+      setUp(raid())
+      _G.RoomFortyDB.personalReminders = { ["3499-16"] = { custom = {
+        { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = 5, text = "Mine" },
+      } } }
+      Window.Open(3499, 16)
+      _, ui = Window.GetState()
+      assertEqual(ui.stateCode, "noPlan")
+      assertEqual(#ui.layout.rows, 2)
+      assertTrue(ui.marks > 10)
+    end)
+
+    test("6.1b window: wheel zooms at the pointer, right-drag pans, headers fold, hover explains", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      local mouse, at = ui.mouse, { 0, 0 }
+      local realTooltip, said = _G.GameTooltip, {}
+      _G.GameTooltip = {
+        SetOwner = function() said = {} end, AddLine = function(_, text) said[#said + 1] = text end,
+        Show = function() end, Hide = function() said = {} end,
+        IsOwned = function() return true end,
+      }
+      _G.GetCursorPosition = function() return at[1], at[2] end
+      local function pointAt(x, y)
+        at[1], at[2] = mouse:GetLeft() + x, mouse:GetTop() - y
+      end
+
+      pointAt(Canvas.NAMES_W + 454, 100)
+      local under = TM.XToTime(state.view, 454)
+      local fitted = state.view.pps
+      mouse:Fire("OnMouseWheel", 1)
+      assertTrue(state.view.pps > fitted)
+      near(TM.XToTime(state.view, 454), under)
+      assertEqual(ui.layout.pps, state.view.pps)
+
+      state.collapsed.others = false
+      ui.stale = true
+      pointAt(20, 100) -- over the names the wheel scrolls
+      mouse:Fire("OnMouseWheel", -1)
+      assertEqual(state.scrollY, 56)
+      _G.IsShiftKeyDown = function() return true end
+      pointAt(Canvas.NAMES_W + 100, 100)
+      mouse:Fire("OnMouseWheel", -1)
+      assertEqual(state.scrollY, 112)
+      for _ = 1, 60 do mouse:Fire("OnMouseWheel", -1) end
+      assertEqual(state.scrollY, ui.layout.height - Window.VIEW_H, "no further than the last row")
+      for _ = 1, 60 do mouse:Fire("OnMouseWheel", 1) end
+      assertEqual(state.scrollY, 0)
+      _G.IsShiftKeyDown = nil
+
+      pointAt(20, 10) -- the "Boss mechanics" header
+      local height = ui.layout.height
+      mouse:Fire("OnMouseDown", "LeftButton")
+      assertTrue(state.collapsed.boss)
+      assertTrue(ui.layout.height < height)
+      mouse:Fire("OnMouseDown", "LeftButton")
+      assertEqual(ui.layout.height, height)
+
+      _G.IsMouseButtonDown = function() return true end
+      pointAt(700, 100)
+      local from = state.view.from + 100 / state.view.pps
+      state.view.from = from
+      mouse:Fire("OnEnter")
+      mouse:Fire("OnMouseDown", "RightButton")
+      pointAt(750, 100)
+      mouse:Fire("OnUpdate")
+      near(state.view.from, from - 50 / state.view.pps)
+      mouse:Fire("OnMouseUp", "RightButton")
+      assertTrue(ui.cursor:IsShown())
+      assertTrue(ui.cursorTime:GetText() ~= "")
+
+      TM.Fit(state.view)
+      ui.stale = true
+      mouse:Fire("OnMouseWheel", 1)
+      mouse:Fire("OnUpdate")
+      local mine
+      for _, row in ipairs(ui.layout.rows) do
+        if row.kind == "lines" and row.key == "mine" then mine = row end
+      end
+      pointAt(Canvas.NAMES_W + TM.TimeToX(state.view, 20) + 5, mine.y - state.scrollY + 10)
+      mouse:Fire("OnUpdate")
+      assertEqual(said[1], "Aura Mastery")
+      assertTrue(string.find(table.concat(said, "\n"), "For: you", 1, true) ~= nil)
+      pointAt(Canvas.NAMES_W + 700, 3)
+      mouse:Fire("OnUpdate")
+      assertEqual(#said, 0, "nothing under the pointer")
+      mouse:Fire("OnLeave")
+      assertEqual(mouse:GetScript("OnUpdate"), nil, "no work once the pointer is away")
+      assertFalse(ui.cursor:IsShown())
+
+      _G.GameTooltip = realTooltip
+      _G.GetCursorPosition, _G.IsMouseButtonDown = nil, nil
+    end)
+
+    test("6.1b window: 2000 casts and 30 raiders stay cheap to draw, and regions are reused", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      state.collapsed.others = false
+      Window.Rebuild()
+      assertTrue(ui.marks < 2500, "fitted: " .. ui.marks)
+      TM.ZoomAt(state.view, 0, 1000)
+      Window.Rebuild()
+      assertEqual(state.view.pps, 40)
+      assertTrue(ui.marks < 800, "closest zoom: " .. ui.marks)
+
+      TM.Fit(state.view)
+      Window.Rebuild()
+      local created = ui.renderer.Created()
+      for _ = 1, 10 do Window.Rebuild() end
+      assertEqual(ui.renderer.Created(), created)
+
+      state.collapsed = { boss = true, mine = true, own = true, others = true }
+      Window.Rebuild()
+      local shown = 0
+      for _, surface in ipairs(ui.renderer.surfaces) do
+        for name, pool in pairs(surface.pools) do
+          for _, region in ipairs(pool.items) do
+            if region:IsShown() then
+              shown = shown + 1
+            elseif name == "text" then
+              assertEqual(region:GetText(), "", "a spare label keeps no text")
+            else
+              assertEqual(region._tex, nil, "a spare texture keeps no file")
+            end
+          end
+        end
+      end
+      assertEqual(shown, ui.marks)
+      assertEqual(ui.renderer.Created(), created)
+      Window.Close()
+    end)
+
+    local function regions(surfaceIndex, pool)
+      local _, ui = Window.GetState()
+      local p, out = ui.renderer.surfaces[surfaceIndex].pools[pool], {}
+      for _, region in ipairs(p and p.items or {}) do
+        if region:IsShown() then out[#out + 1] = region end
+      end
+      return out
+    end
+    local NAMES, LANES, RULER = 1, 2, 3
+    local function regionAt(surfaceIndex, pool, x, y)
+      for _, region in ipairs(regions(surfaceIndex, pool)) do
+        local point = region._points[1]
+        if math.abs(point.x - x) < 1e-6 and math.abs(point.y + y) < 1e-6 then return region end
+      end
+      error(string.format("no %s at %s, %s", pool, x, y))
+    end
+
+    test("6.1b window: zoomed, panned and scrolled, everything lands where the maths says", function()
+      local data = bigRaid()
+      data.bossTimelines["3420-16"].casts = { { 15, 444001, 1 }, { 18, 444001 }, { 130, 444001 } }
+      data.bossTimelines["3420-16"].abilities = { [444001] = { name = "Void Eruption", kind = "raid" } }
+      setUp(data)
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      state.collapsed.others = false
+      state.view.pps, state.view.from, state.scrollY = 10, 100, 30
+      Window.Rebuild()
+      assertEqual(state.view.pps, 10)
+      near(state.view.from, 100)
+      assertEqual(state.scrollY, 30)
+
+      local ability, lane
+      for _, row in ipairs(ui.layout.rows) do
+        if row.kind == "ability" then ability = row end
+        if row.kind == "lines" and row.key == "others" and not lane then lane = row end
+      end
+      local bar = regionAt(LANES, "bar", 300, ability.y + 6 - 30)
+      assertEqual(bar._h, 16)
+      regionAt(LANES, "chipEdge", 600, lane.y + 3 - 30)
+      regionAt(LANES, "tail", 600, lane.y + 6 - 30)
+      regionAt(LANES, "phaseLine", 199, 0)
+      regionAt(RULER, "badge", 200, 3)
+      local band = regionAt(LANES, "band", 200, 0)
+      assertEqual(band._w, 708)
+      assertEqual(band._h, Window.VIEW_H)
+
+      state.view.from = -10
+      Window.Rebuild()
+      local prePull = regionAt(LANES, "band", 0, 0)
+      assertEqual(prePull._w, 100)
+      regionAt(LANES, "phaseLine", 100, 0) -- the pull
+
+      -- Zoomed in on an early line, the shade still starts at the left edge.
+      _G.RoomFortyDB.personalReminders = { ["3420-16"] = { custom = {
+        { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = -30, text = "Early" },
+      } } }
+      state.view.pps, state.view.from = 40, -30
+      Window.Rebuild()
+      near(state.view.from, -30)
+      prePull = regionAt(LANES, "band", 0, 0)
+      assertEqual(prePull._w, 908)
+    end)
+
+    test("6.1b window: with no boss it stays empty, also when an untagged paste is waiting (#312 A2)", function()
+      setUp(nil)
+      _G.RoomFortyDB.personalReminders = { ["0-16"] = { custom = {
+        { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 5, text = "Pasted" },
+      } } }
+      Window.Command("0")
+      assertFalse(Window.IsOpen(), "0 is no boss")
+      local bosses = Window.Bosses
+      Window.Bosses = function() return {} end -- nothing in the journal either
+      Window.Open(0)
+      Window.Bosses = bosses
+      local state, ui = Window.GetState()
+      assertEqual(state.encounterId, nil)
+      Window.SetBoss(0)
+      assertEqual(state.encounterId, nil)
+      assertEqual(#ui.model.own + #ui.model.mine + #ui.model.others, 0)
+      assertEqual(#ui.layout.rows, 0)
+      assertTrue(ui.model.bossKey ~= "0-16")
+      Window.SetBoss(nil, 15)
+      assertEqual(state.difficultyId, 15, "the list and the window agree")
+    end)
+
+    test("6.1b window: a reused region carries nothing over from the draw before", function()
+      setUp(raid())
+      local function own(id, t, more)
+        local e = { id = id, kind = "reminder", source = "added", at = 1, baseRev = 0, t = t, timer = "pull", spellId = 31821, text = id }
+        for k, v in pairs(more or {}) do e[k] = v end
+        return e
+      end
+      _G.RoomFortyDB.personalReminders = {
+        ["3499-16"] = { custom = {
+          own("own:1:1", 5, { muted = true }), own("own:1:2", 50), own("own:1:3", 250, { hidden = true }),
+        } },
+        ["0-16"] = { custom = { own("paste:1:1", 300, { source = "paste", edited = true }) } },
+      }
+      Window.Open(3499, 16)
+      local state, ui = Window.GetState()
+      state.showHidden = true
+      Window.Rebuild()
+      local function count(pool, test)
+        local n = 0
+        for _, region in ipairs(regions(LANES, pool)) do
+          if test(region) then n = n + 1 end
+        end
+        return n
+      end
+      local function redTail(r) return math.abs(r._colorTex[1] - 248 / 255) < 1e-6 end
+      assertEqual(count("icon", function(r) return r._desaturated end), 1)
+      assertTrue(count("icon", function(r) return r._alpha < 1 end) >= 2, "muted and hidden")
+      assertEqual(count("strip", function() return true end), 2, "edited and shared")
+      assertTrue(count("tail", redTail) > 0, "used again too soon")
+      local created = ui.renderer.Created()
+
+      _G.RoomFortyDB.personalReminders = { ["3499-16"] = { custom = {
+        own("own:2:1", 5), own("own:2:2", 200), own("own:2:3", 400), own("own:2:4", 600),
+      } } }
+      state.showHidden = false
+      MRF.FireCallback("PERSONAL_CMD", "")
+      assertEqual(#regions(LANES, "icon"), 4)
+      assertEqual(count("icon", function(r) return r._desaturated ~= false or r._alpha ~= 1 end), 0)
+      assertEqual(count("chipEdge", function(r) return r._alpha ~= 1 end), 0)
+      assertEqual(#regions(LANES, "strip"), 0)
+      assertEqual(count("tail", redTail), 0)
+      assertEqual(count("tail", function(r) return math.abs(r._colorTex[4] - 0.11) > 1e-6 or r._alpha ~= 1 end), 0)
+      assertEqual(ui.renderer.Created(), created)
+    end)
+
+    test("6.1b window: another boss or difficulty starts fitted and at the top", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state = Window.GetState()
+      for _, switch in ipairs({ { 3421, 15 }, { 3420, 16 }, { 3420, 14 } }) do
+        state.view.pps, state.view.from, state.scrollY = 12, 80, 30
+        state.collapsed.others = false
+        Window.SetBoss(switch[1], switch[2])
+        assertTrue(state.view.pps ~= 12, "view reset")
+        near(state.view.from, state.view.minT)
+        assertEqual(state.scrollY, 0)
+      end
+    end)
+
+    test("6.1b window: LFR can be picked, and is the last resort for a new boss", function()
+      local data = raid()
+      data.plans[3] = { encounterId = 3422, difficultyId = 17, week = "2026-12-15", planRev = 1, rows = {}, cds = {}, notes = {} }
+      data.plans[4] = { encounterId = 3423, difficultyId = 17, week = "2026-12-15", planRev = 1, rows = {}, cds = {}, notes = {} }
+      data.plans[5] = { encounterId = 3423, difficultyId = 14, week = "2026-12-15", planRev = 1, rows = {}, cds = {}, notes = {} }
+      setUp(data)
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      assertEqual(ui.diffDrop._options[1][2], "LFR")
+      Window.SetBoss(3422)
+      assertEqual(state.difficultyId, 17)
+      Window.SetBoss(3420, 16)
+      Window.SetBoss(3423)
+      assertEqual(state.difficultyId, 14, "a harder plan first")
+      assertTrue(Window.Command("3420 17"))
+      assertEqual(state.difficultyId, 17)
+    end)
+
+    test("6.1b window: right-drag keeps going outside and ends when released there; the pointer is scaled", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      local mouse, at, held = ui.mouse, { 0, 0 }, true
+      _G.GetCursorPosition = function() return at[1], at[2] end
+      _G.IsMouseButtonDown = function() return held end
+      local function pointAt(x, y, scale)
+        at[1], at[2] = (mouse:GetLeft() + x) * (scale or 1), (mouse:GetTop() - y) * (scale or 1)
+      end
+
+      mouse:SetScale(0.5)
+      pointAt(Canvas.NAMES_W + 454, 100, 0.5)
+      local under, fitted = TM.XToTime(state.view, 454), state.view.pps
+      mouse:Fire("OnMouseWheel", 1)
+      assertTrue(state.view.pps > fitted, "over the lanes, so it zooms")
+      near(TM.XToTime(state.view, 454), under)
+      mouse:SetScale(1)
+
+      pointAt(700, 100)
+      state.view.pps, state.view.from = 10, 60
+      mouse:Fire("OnEnter")
+      mouse:Fire("OnMouseDown", "RightButton")
+      mouse:Fire("OnLeave")
+      assertTrue(mouse:GetScript("OnUpdate") ~= nil, "still dragging")
+      pointAt(-200, -50)
+      mouse:Fire("OnUpdate")
+      local dragged = state.view.from
+      assertTrue(dragged > 60)
+      held = false
+      pointAt(400, 100)
+      mouse:Fire("OnUpdate")
+      near(state.view.from, dragged, "released: no more panning")
+      assertEqual(mouse:GetScript("OnUpdate"), nil)
+      _G.GetCursorPosition, _G.IsMouseButtonDown = nil, nil
+    end)
+
+    test("6.1b window: clearing pushed or pasted notes redraws, and it listens for what changes you", function()
+      setUp(raid())
+      Window.Open(3420, 16)
+      local _, ui = Window.GetState()
+      for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "ENCOUNTER_START", "GROUP_ROSTER_UPDATE",
+        "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" }) do
+        assertTrue(ui.frame._events[event], event)
+      end
+      for _, event in ipairs({ "CLEAR_LIVE_PUSH", "CLEAR_PASTED_NOTES" }) do
+        local model = ui.model
+        MRF.FireCallback(event, "")
+        assertTrue(ui.model ~= model, event)
+      end
+    end)
+
+    test("6.1b window: it comes to the front, stops a header drag on close, and leaves others' tooltips", function()
+      setUp(raid())
+      Window.Open(3420, 16)
+      local _, ui = Window.GetState()
+      assertTrue(ui.frame._toplevel)
+      local raised = ui.frame._raised or 0
+      assertTrue(raised > 0)
+      ui.frame.header:Fire("OnDragStart")
+      assertTrue(ui.frame._moving)
+      Window.Close()
+      assertFalse(ui.frame._moving)
+
+      Window.Open()
+      local realTooltip, hidden, owner = _G.GameTooltip, 0, nil
+      _G.GameTooltip = {
+        SetOwner = function(_, o) owner = o end, AddLine = function() end, Show = function() end,
+        Hide = function() hidden = hidden + 1 end, IsOwned = function(_, o) return owner == o end,
+      }
+      owner = ui.frame -- someone else's
+      ui.mouse:Fire("OnEnter")
+      ui.mouse:Fire("OnLeave")
+      assertEqual(hidden, 0)
+      owner = ui.mouse
+      ui.mouse:Fire("OnLeave")
+      assertEqual(hidden, 1)
+      _G.GameTooltip = realTooltip
+    end)
+
+    test("6.1b window: it shrinks to fit a small screen", function()
+      assertEqual(Window.FitScale(1920, 1080), 1)
+      near(Window.FitScale(1024, 768), 1024 * 0.96 / 1160)
+      near(Window.FitScale(2560, 600), 600 * 0.94 / 660)
+    end)
+
+    Window.Close()
+    _G.EJ_GetNumTiers, _G.EJ_GetCurrentTier, _G.EJ_SelectTier = nil, nil, nil
+    _G.EJ_GetInstanceByIndex, _G.EJ_GetEncounterInfoByIndex = nil, nil
+  end
+
   if extraTests then extraTests({ RF = MRF, Rem = MRem, frame = newMockFrame, parent = mockUIParent }) end
 
   -- Restore pure-Lua globals cleanly
@@ -3557,6 +4226,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   _G.SlashCmdList = nil
   _G.GameTooltip = nil
   _G.C_Timer = nil
+
   _G.InCombatLockdown = nil
   _G.IsInRaid = nil
   _G.IsInGroup = nil
@@ -4109,6 +4779,8 @@ test("6.1b: PlanMerge edit ops add, change, remove and restore your own lines", 
     assertEqual(e.kind, "reminder")
     assertEqual(e.baseRev, 7777)
     assertTrue(bucket().rev > rev)
+    PM.UpdateCustom(key, id, { kind = "" }, db)
+    assertEqual(e.kind, "reminder", "the kind never changes")
     assertFalse(PM.UpdateCustom(key, "nope", { text = "x" }, db))
 
     rev = bucket().rev
@@ -4233,7 +4905,7 @@ test("6.1b: Build sorts a boss into phases, ability lanes, your lines, theirs an
   local TM = Reminders.TimelineModel
   local plan, timeline = timelineData()
   local db = { personalReminders = { ["3420-16"] = {
-    overrides = { ["cd:c1"] = { hidden = true }, ["cd:gone"] = { offset = 2 }, ["note:old"] = { muted = true }, ["own:1:1"] = { muted = true } },
+    overrides = { ["cd:c1"] = { hidden = true }, ["cd:gone"] = { offset = 2 }, ["note:old"] = { muted = true }, ["cd:empty"] = {}, ["note:junk"] = { legacy = 1 }, ["own:1:1"] = { muted = true } },
     custom = {
       { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = -30, text = "Early" },
       { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 90, text = "Tanks", tag = "tank" },
@@ -5664,10 +6336,14 @@ local function qolDisplayTests(env)
     w.encounter, w.charges = true, 0
     Res.OnEvent("ENCOUNTER_START")
     local d = resDisplay()
-    d.count._fontSet = nil
-    MRF.Profile.SetOverride("core.fontOutline", "THICKOUTLINE")
-    assertTrue(d.count._fontSet, "styled again")
-    assertEqual(d.count._fontFlags, MRF.Theme.GetFontFlags())
+    for key, value in pairs({ ["core.font"] = "Arial Narrow", ["core.fontShadow"] = false, ["core.iconBorder"] = false,
+      ["core.iconZoom"] = 0.1, ["core.fontOutline"] = "THICKOUTLINE" }) do
+      d.count._fontSet = nil
+      MRF.Profile.SetOverride(key, value)
+      assertTrue(d.count._fontSet, key .. " styles it again")
+      assertEqual(d.count._fontFlags, MRF.Theme.GetFontFlags())
+      if key ~= "core.fontOutline" then MRF.Profile.SetOverride(key, nil) end
+    end
     assertTrue(d:IsShown())
     sameColor(d.count._color, "statusRed", "0 stays red")
     MRF.Profile.SetOverride("core.fontOutline", nil)
@@ -6455,6 +7131,368 @@ local function qolDisplayTests(env)
     for _ = 1, 3 do list[#list] = nil end
   end)
 end
+
+-- ---- 6.1b part b: the /rf timeline canvas ----------------------------------
+
+test("6.1b canvas: a cast's start and success are one bar, a stopped cast isn't, near ones merge", function()
+  local Canvas = Reminders.TimelineCanvas
+  local spans = Canvas.CastSpans({ casts = {
+    { 63, 7 }, { 10, 7, 1 }, { 13, 7 }, { 20, 7, 1 }, { 50, 7 }, { 60, 7, 1 }, { 61, 7, 1 }, { 70, 9 },
+  } })
+  local out = {}
+  for _, span in ipairs(spans[7]) do out[#out + 1] = span.t .. "-" .. span.e end
+  assertEqual(table.concat(out, " "), "10-13 20-20 50-50 60-60 61-63", "a success 30 s later isn't that start's")
+  assertEqual(#spans[9], 1)
+  assertEqual(#Canvas.MergeSpans(spans[7], 40), 5)
+  local close, longest = Canvas.MergeSpans(spans[7], 1)
+  assertEqual(#close, 4)
+  assertEqual(close[4].n, 2)
+  near(longest, 3)
+  local far = Canvas.MergeSpans(spans[7], 0.2)
+  assertEqual(#far, 2)
+  assertEqual(far[2].n, 3)
+  assertEqual(#spans[7], 5, "merging leaves the casts alone")
+end)
+
+local function canvasModel(db)
+  local plan, timeline = timelineData()
+  return Reminders.TimelineModel.Build(plan, timeline, TESTER, { db = db or {} })
+end
+
+local function kinds(layout)
+  local out = {}
+  for _, row in ipairs(layout.rows) do
+    out[#out + 1] = row.kind == "ability" and tostring(row.spellId) or (row.kind .. ":" .. row.key)
+  end
+  return table.concat(out, " ")
+end
+
+test("6.1b canvas: sections and lanes top to bottom, chips stacked, others folded, hidden only on request", function()
+  local Canvas = Reminders.TimelineCanvas
+  local model = canvasModel()
+  local layout = Canvas.Layout(model, { pps = 2, collapsed = { others = true }, playerName = "Aegispal" })
+  assertEqual(kinds(layout), "section:boss 8 9 7 section:mine lines:mine section:own lines:own section:others")
+  local mine, own = layout.rows[6], layout.rows[8]
+  assertEqual(mine.label, "Aegispal")
+  assertEqual(mine.y, 24 + 3 * 28 + 24)
+  assertEqual(mine.h, 56, "Bubble overlaps Aura Mastery and drops a row")
+  assertEqual(mine.subs[1][2].line.id, "cd:c1")
+  assertEqual(mine.subs[2][1].line.id, "cd:c2")
+  near(mine.subs[1][1].x, -20)
+  near(mine.subs[1][2].tail, 360)
+  assertEqual(own.count, 0)
+  assertEqual(own.empty, "None yet")
+  assertEqual(layout.height, mine.y + 56 + 24 + 28 + 24)
+
+  local open = Canvas.Layout(model, { pps = 2, collapsed = {} })
+  assertEqual(open.rows[#open.rows].label, "Teammate")
+  assertEqual(open.rows[#open.rows].classToken, "PRIEST")
+  assertEqual(kinds(Canvas.Layout(model, { pps = 2, collapsed = { boss = true, mine = true, own = true, others = true } })),
+    "section:boss section:mine section:own section:others")
+
+  local hidden = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c1"] = { hidden = true } } } } }
+  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2 }).rows[6].count, 2)
+  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2, showHidden = true }).rows[6].count, 3)
+
+  local TM = Reminders.TimelineModel
+  local bare = TM.Build(nil, nil, TESTER, { db = {}, bossKey = "3420-16" })
+  assertEqual(#Canvas.Layout(bare, { pps = 2 }).rows, 0)
+  local ownOnly = { personalReminders = { ["3420-16"] = { custom = { ownEntry("own:1:1", { t = 5 }) } } } }
+  local lines = TM.Build(nil, nil, TESTER, { db = ownOnly, bossKey = "3420-16" })
+  assertEqual(kinds(Canvas.Layout(lines, { pps = 2 })), "section:own lines:own")
+end)
+
+test("6.1b canvas: only what is in view is picked, and the pointer finds lane and item", function()
+  local Canvas = Reminders.TimelineCanvas
+  local layout = Canvas.Layout(canvasModel(), { pps = 2, collapsed = { others = true } })
+  local function range(...) return table.concat({ Canvas.VisibleRows(layout, ...) }, ",") end
+  assertEqual(range(0, 40), "1,2")
+  assertEqual(range(24, 28), "2,2")
+  assertEqual(range(layout.height - 1, 100), "9,9")
+
+  local items = { { x = 0, w = 20, tail = 360 }, { x = 100, w = 20, tail = 0 }, { x = 500, w = 20, tail = 0 } }
+  local seen = Canvas.VisibleItems(items, 360, 200, 400)
+  assertEqual(#seen, 1, "a long tail keeps an off-screen chip")
+  assertEqual(seen[1].x, 0)
+  assertEqual(#Canvas.VisibleItems(items, 360, 600, 900), 0)
+
+  local row, bar = Canvas.HitTest(layout, 81, 90) -- spell 7, cast at 40 s
+  assertEqual(row.spellId, 7)
+  assertEqual(bar.t, 40)
+  row, bar = Canvas.HitTest(layout, 120, 90)
+  assertEqual(row.spellId, 7)
+  assertEqual(bar, nil)
+  local _, first = Canvas.HitTest(layout, 50, 140)
+  assertEqual(first.line.id, "cd:c1")
+  local _, second = Canvas.HitTest(layout, 145, 170)
+  assertEqual(second.line.id, "cd:c2")
+  local _, gap = Canvas.HitTest(layout, 30, 140)
+  assertEqual(gap, nil)
+  assertEqual(Canvas.HitTest(layout, 0, -1), nil)
+  assertEqual(Canvas.HitTest(layout, 0, layout.height), nil)
+
+  local view = Reminders.TimelineModel.NewView({ width = 908, minT = -20, maxT = 215 })
+  local ticks = Canvas.Ticks(view)
+  near(ticks[1], -15)
+  near(ticks[2], 0)
+  near(ticks[#ticks], 210)
+  assertEqual(Canvas.FormatTime(75), "1:15")
+  assertEqual(Canvas.FormatTime(-10), "-0:10")
+  assertEqual(Canvas.FormatTime(59.96, true), "1:00.0")
+  assertEqual(Canvas.FormatTime(-0.04, true), "0:00.0")
+  assertEqual(Canvas.ChipWidth(""), 28)
+  assertEqual(Canvas.ChipWidth(string.rep("a", 80)), 150)
+  assertEqual(Canvas.ChipWidth("|cffff0000ab|r"), Canvas.ChipWidth("ab"))
+end)
+
+test("6.1b canvas: a line in a missing phase has room for its question mark", function()
+  local Canvas = Reminders.TimelineCanvas
+  local function chip(missing)
+    local line = { id = "x", kind = "personal", source = "added", absT = 5, text = "Wall", isMine = true, phaseMissing = missing }
+    local layout = Canvas.Layout({ phases = {}, abilities = {}, castTimes = {}, mine = {}, own = { line }, others = {}, orphans = {},
+      minT = -20, maxT = 100 }, { pps = 4, collapsed = {} })
+    for _, row in ipairs(layout.rows) do
+      local first = row.subs and row.subs[1] and row.subs[1][1]
+      if first and first.line == line then return first end
+    end
+  end
+  assertEqual(chip(true).label, "? " .. chip(false).label)
+  assertEqual(chip(true).w, Canvas.ChipWidth("? " .. chip(false).label))
+
+  -- The tooltip has no question mark, and doesn't name the same spell twice.
+  local line = { id = "y", kind = "personal", source = "added", spellId = 642, absT = 5, timer = "phase", ph = 9, pt = 5,
+    isMine = true, phaseMissing = true }
+  local title, lines = Canvas.Describe({ phases = {} }, { kind = "lines" }, { line = line, label = "? " .. Canvas.LineText(line) })
+  assertEqual(title, Canvas.LineText(line))
+  for _, l in ipairs(lines) do
+    assertEqual(string.find(l.text or l[1] or "", "Spell: ", 1, true), nil)
+  end
+end)
+
+test("6.1b canvas: recharges follow the planner, per player and spell, with charges", function()
+  local Canvas = Reminders.TimelineCanvas
+  assertEqual(Reminders.SpellCooldowns[121536].charges, 3)
+  local function line(id, spellId, t, extra)
+    local out = { id = id, kind = "cd", spellId = spellId, absT = t, isMine = true, audience = "aegispal-area52" }
+    for k, v in pairs(extra or {}) do out[k] = v end
+    return out
+  end
+  local lines = {
+    line("f4", 121536, 3), line("f1", 121536, 0), line("f2", 121536, 1), line("f3", 121536, 2),
+    line("a1", 31821, 10), line("a2", 31821, 100, { kind = "personal", audience = false }), line("a3", 31821, 280),
+    line("theirs", 31821, 50, { isMine = false, audience = "teammate-area52" }),
+    -- Your alt's row recharges apart; a tag naming you without a realm doesn't.
+    line("alt", 31821, 20, { audience = "altpal-area52" }),
+    line("named", 31821, 281, { kind = "personal", source = "paste", audience = "Aegispal" }),
+    line("untagged", 31821, 16, { kind = "personal", source = "paste", audience = false }),
+    line("class", 31821, 17, { audience = "2" }), line("group", 31821, 18, { audience = "group3" }),
+    line("everyone", 31821, 19, { audience = "everyone" }), line("two", 31821, 21, { audience = "aegispal bob" }),
+    line("role", 31821, 11, { isMine = false, audience = "healer" }),
+    line("hidden", 31821, 12, { hidden = true }),
+    line("note", 31821, 13, { kind = "note" }),
+    line("lost", 31821, 14, { phaseMissing = true }),
+    line("unknown", 424242, 15),
+    -- Your own "only on this spec" lines: yours on that spec, silent on another.
+    line("mySpec", 642, 70, { kind = "personal", source = "added", audience = "65" }),
+    line("otherSpec", 642, 80, { kind = "personal", source = "added", audience = "66", isMine = false }),
+  }
+  local out = Canvas.Cooldowns(lines, "aegispal-area52")
+  local by = {}
+  for _, l in ipairs(lines) do by[l.id] = out[l] end
+  assertFalse(by.f3.onCooldown, "three charges")
+  assertTrue(by.f4.onCooldown)
+  near(by.f4.readyFrom, 20)
+  assertTrue(by.f1.spentTooSoon)
+  assertFalse(by.f2.spentTooSoon)
+  assertTrue(by.a2.onCooldown)
+  near(by.a2.readyFrom, 190)
+  assertTrue(by.a1.spentTooSoon)
+  assertFalse(by.a3.onCooldown, "every use counts as made: back at 100 + 180")
+  near(by.a3.readyAt, 460)
+  assertFalse(by.theirs.onCooldown)
+  assertFalse(by.alt.onCooldown)
+  assertTrue(by.named.onCooldown, "that's you")
+  near(by.mySpec.readyAt, 370)
+  assertFalse(by.mySpec.spentTooSoon)
+  assertEqual(by.otherSpec, nil)
+  for _, id in ipairs({ "role", "hidden", "note", "lost", "unknown", "untagged", "class", "group", "everyone", "two" }) do
+    assertEqual(by[id], nil, id)
+  end
+end)
+
+test("6.1b canvas: the tooltip says what was moved, muted, shared, missing and still recharging", function()
+  local Canvas = Reminders.TimelineCanvas
+  local model = canvasModel({ personalReminders = { ["3420-16"] = {
+    overrides = { ["cd:c1"] = { offset = 5 }, ["cd:c2"] = { muted = true } },
+    custom = {
+      ownEntry("own:1:1", { spellId = 31821, t = 40, ph = 1 }),
+      ownEntry("paste:1:1", { source = "paste", timer = "phase", ph = 3, pt = 5, t = 5 }),
+    },
+  } } })
+  local layout = Canvas.Layout(model, { pps = 4, collapsed = {}, playerKey = TESTER.key })
+  local function about(id)
+    for _, row in ipairs(layout.rows) do
+      for _, sub in ipairs(row.subs or {}) do
+        for _, item in ipairs(sub) do
+          if item.line.id == id then
+            local title, lines = Canvas.Describe(model, row, item)
+            local text = {}
+            for i, l in ipairs(lines) do text[i] = l.text end
+            return title .. "\n" .. table.concat(text, "\n"), Canvas.ChipStyle(item.line, item.cd)
+          end
+        end
+      end
+    end
+    error("no chip " .. id)
+  end
+  local function has(text, part) assertTrue(string.find(text, part, 1, true) ~= nil, part .. " not in:\n" .. text) end
+  local moved = about("cd:c1")
+  has(moved, "0:25.0")
+  has(moved, "P1 +0:25")
+  has(moved, "For: you")
+  has(moved, "Moved by you (plan: 0:20.0)")
+  local early, bad = about("own:1:1")
+  local late, tooSoon = about("cd:c1")
+  has(late, "Used again before it is ready")
+  has(early, "Still recharging: ready at 3:25")
+  assertEqual(bad.border, 2)
+  assertEqual(tooSoon.border, 1)
+  has(about("cd:c2"), "Muted: no sound")
+  assertFalse(string.find(about("cd:c2"), "Countdown", 1, true) ~= nil, "a muted line counts nothing down")
+  local lost = about("paste:1:1")
+  has(lost, "Phase 3 +0:05")
+  has(lost, "The saved timeline has no phase 3: the time shown is a guess")
+  has(lost, "From a pasted note")
+  has(about("cd:t1"), "For: Teammate")
+  has(about("cd:t1"), "View only")
+
+  local boss = layout.rows[2]
+  local title, lines = Canvas.Describe(model, boss, boss.bars[1])
+  assertEqual(title, "Spell #8")
+  assertEqual(lines[1].text, "0:15.0")
+
+  -- An untagged paste shows on every boss that has no plan of its own.
+  local untagged = { personalReminders = { ["0-16"] = { custom = { ownEntry("paste:2:1", { source = "paste", t = 8 }) } } } }
+  model = Reminders.TimelineModel.Build(nil, nil, TESTER, { db = untagged, bossKey = "3420-16" })
+  layout = Canvas.Layout(model, { pps = 4 })
+  has(about("paste:2:1"), "Applies to every boss without a plan")
+end)
+
+test("6.1b canvas: each thing that is missing is said in plain words, the worst first", function()
+  local Canvas = Reminders.TimelineCanvas
+  local function code(s) local c, text = Canvas.State(s); assertEqual(c == nil, text == nil); return c end
+  local full = { data = {}, boss = true, plan = {}, source = "data", timeline = {}, lines = 1 }
+  local function without(change)
+    local s = {}
+    for k, v in pairs(full) do s[k] = v end
+    for k, v in pairs(change) do s[k] = v or nil end
+    return code(s)
+  end
+  assertEqual(code(full), nil)
+  assertEqual(without({ data = false }), "noData")
+  assertEqual(without({ data = { status = "serverUnsupported" } }), "serverOld")
+  assertEqual(without({ boss = false }), "noBoss")
+  assertEqual(without({ plan = false, source = false }), "noPlan")
+  assertEqual(without({ plan = false, source = "paste" }), nil)
+  assertEqual(without({ timeline = false }), "noTimeline")
+  assertEqual(without({ lines = 0 }), "noLines")
+end)
+
+test("6.1b canvas: note codes read as names, and one raider's note joins that raider's lane", function()
+  local Canvas = Reminders.TimelineCanvas
+  local model = { abilities = {}, phases = {}, mine = {}, own = {},
+    plan = { rows = { rbob1234 = { name = "Bob", class = "MAGE" } } } }
+  local function who(owner) local name, classToken = Canvas.Who(model, { ownerName = owner }); return name, classToken end
+  local name, classToken = who("row:rbob1234")
+  assertEqual(name, "Bob")
+  assertEqual(classToken, "MAGE")
+  for owner, label in pairs({ ["row:gone"] = "A raider", ["class:WARRIOR"] = "Warrior", g3 = "Group 3", group8 = "Group 8",
+    dps = "DPS", tank = "Tanks", ["5"] = "Priest", ["105"] = "One spec", ["spec:105"] = "One spec",
+    ["group2 healer"] = "Group 2, Healers", Teammate = "Teammate" }) do
+    assertEqual(who(owner), label, owner)
+  end
+  _G.GetSpecializationInfoByID = function(id) return id, "Restoration", "", 1, "HEALER", "DRUID" end
+  assertEqual(who("spec:105"), "Restoration Druid")
+  _G.GetSpecializationInfoByID = nil
+
+  model.others = {
+    { id = "a", kind = "cd", absT = 10, ownerName = "Bob", ownerClass = "MAGE", text = "Cd" },
+    { id = "b", kind = "note", absT = 60, ownerName = "row:rbob1234", text = "Note" },
+  }
+  local layout = Canvas.Layout(model, { pps = 4 })
+  local lanes = {}
+  for _, row in ipairs(layout.rows) do
+    if row.key == "others" and row.kind == "lines" then lanes[#lanes + 1] = row end
+  end
+  assertEqual(#lanes, 1)
+  assertEqual(lanes[1].label, "Bob")
+  assertEqual(lanes[1].classToken, "MAGE")
+  assertEqual(lanes[1].count, 2)
+end)
+
+test("6.1b canvas: phase times come from the line, teammates are silent, empty lanes say why", function()
+  local Canvas = Reminders.TimelineCanvas
+  local model = { abilities = {}, phases = { { n = 1, t = 0, endT = 120 }, { n = 2, t = 120, endT = 300, label = "Intermission" } },
+    mine = { { id = "h", kind = "cd", absT = 5, hidden = true, isMine = true, text = "H" } },
+    own = { { id = "o", kind = "personal", absT = 8, hidden = true, isMine = true, text = "O" } }, others = {}, plan = { rows = {} } }
+  local function said(line)
+    local _, lines = Canvas.Describe(model, { kind = "lines" }, { line = line, label = "x" })
+    local text = {}
+    for i, l in ipairs(lines) do text[i] = l.text end
+    return table.concat(text, "\n")
+  end
+  -- Phase 2 line whose time falls before the second phase starts on this timeline.
+  local out = said({ kind = "cd", absT = 50, timer = "phase", ph = 2, pt = 10, isMine = true })
+  assertTrue(string.find(out, "Intermission +0:10", 1, true) ~= nil, out)
+  local theirs = said({ kind = "note", absT = 50, ownerName = "g2", soundName = "Bell", countdown = 5, ttsText = "Go" })
+  assertEqual(string.find(theirs, "Sound", 1, true), nil, theirs)
+  assertEqual(string.find(theirs, "Voice", 1, true), nil, theirs)
+  assertEqual(string.find(theirs, "Countdown", 1, true), nil, theirs)
+  assertTrue(string.find(said({ kind = "cd", absT = 1, isMine = true, countdown = 5 }), "Countdown from 5", 1, true) ~= nil)
+
+  local layout = Canvas.Layout(model, { pps = 4 })
+  local empties = {}
+  for _, row in ipairs(layout.rows) do
+    if row.kind == "lines" then empties[row.key] = row.empty end
+  end
+  assertEqual(empties.mine, "All hidden: use Show hidden")
+  assertEqual(empties.own, "All hidden: use Show hidden")
+  model.mine, model.own = {}, {}
+  for _, row in ipairs(Canvas.Layout(model, { pps = 4 }).rows) do
+    if row.kind == "lines" then empties[row.key] = row.empty end
+  end
+  assertEqual(empties.mine, "Nothing for you in this plan")
+  assertEqual(empties.own, "None yet")
+end)
+
+test("6.1b canvas: zooming in is only offered for casts that a closer zoom would part", function()
+  local Canvas = Reminders.TimelineCanvas
+  local function about(t2, pps)
+    local bars = Canvas.MergeSpans({ { t = 10, e = 10, n = 1 }, { t = t2, e = t2, n = 1 } }, pps)
+    assertEqual(#bars, 1)
+    local _, lines = Canvas.Describe({ phases = {} }, { kind = "ability", name = "A", abilityKind = "tank" }, bars[1])
+    local text = {}
+    for i, l in ipairs(lines) do text[i] = l.text end
+    return table.concat(text, "\n")
+  end
+  local far = about(10.5, 4)
+  assertTrue(string.find(far, "2 casts close together: zoom in to split them", 1, true) ~= nil, far)
+  assertTrue(string.find(far, "Tank hit", 1, true) ~= nil, far)
+  for _, case in ipairs({ { 10, 40 }, { 10.05, 4 }, { 10.05, 40 } }) do
+    local text = about(case[1], case[2])
+    assertTrue(string.find(text, "2 casts close together", 1, true) ~= nil, text)
+    assertEqual(string.find(text, "zoom in", 1, true), nil, text)
+  end
+end)
+
+test("6.1b: a plan line before the pull is marked so on the first compile", function()
+  local plan = guildPlan(5000, -8)
+  plan.notes = { n1 = { who = "all", t = -3, text = "Pre" }, n2 = { who = "all", t = 3, text = "Go" } }
+  local _, all = Reminders.PlanMerge.CompilePlan(plan, nil, TESTER, { db = {}, includeShared = true })
+  assertEqual(byId(all, "cd:c1").prePull, true)
+  assertEqual(byId(all, "note:n1").prePull, true)
+  assertEqual(byId(all, "note:n2").prePull, false)
+end)
 
 runMockedWoWTests(qolDisplayTests)
 

@@ -727,12 +727,13 @@ function Display.RenderNote(runtime, elapsed, isTick)
     local data = RF.GetData()
     if data and data.status == "serverUnsupported" then
       setNoteHeader("server", "", "|cfffbbf24Server outdated, tell an officer|r")
+    elseif runtime.active and hidePassed and hadScheduledSource then
+      -- Also for a boss with only your own lines, which has no plan.
+      setNoteHeader("done", sourceTag, "|cff4ade80All done|r")
     elseif not runtime.plan and not runtime.pasteInfo then
       setNoteHeader("noplan", sourceTag, "|cff64748bNo plan loaded|r")
     elseif textOnly then
       setNoteHeader("notext", sourceTag, "|cff64748bNo text note|r")
-    elseif runtime.active and hidePassed and hadScheduledSource then
-      setNoteHeader("done", sourceTag, "|cff4ade80All done|r")
     elseif personalOnly then
       setNoteHeader("nomine", sourceTag, "|cff64748bNo assignments for you|r")
     else

@@ -1254,6 +1254,8 @@ local function handleSlash(msg)
     end
   elseif cmd == "personal" then
     RF.FireCallback("PERSONAL_CMD", RF.Trim(rest or ""))
+  elseif cmd == "timeline" then
+    RF.FireCallback("OPEN_TIMELINE", RF.Trim(rest or ""))
   elseif cmd == "pull" then
     if RF.EncounterBus then RF.EncounterBus.RequestPull(rest) end
   elseif cmd == "break" then
@@ -1284,7 +1286,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [boss] [difficulty] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf mute")
   end
 end
 
