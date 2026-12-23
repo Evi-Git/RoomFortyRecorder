@@ -4727,6 +4727,8 @@ test("6.1b: PlanMerge edit ops add, change, remove and restore your own lines", 
     assertEqual(e.kind, "reminder")
     assertEqual(e.baseRev, 7777)
     assertTrue(bucket().rev > rev)
+    PM.UpdateCustom(key, id, { kind = "" }, db)
+    assertEqual(e.kind, "reminder", "the kind never changes")
     assertFalse(PM.UpdateCustom(key, "nope", { text = "x" }, db))
 
     rev = bucket().rev
@@ -4851,7 +4853,7 @@ test("6.1b: Build sorts a boss into phases, ability lanes, your lines, theirs an
   local TM = Reminders.TimelineModel
   local plan, timeline = timelineData()
   local db = { personalReminders = { ["3420-16"] = {
-    overrides = { ["cd:c1"] = { hidden = true }, ["cd:gone"] = { offset = 2 }, ["note:old"] = { muted = true }, ["own:1:1"] = { muted = true } },
+    overrides = { ["cd:c1"] = { hidden = true }, ["cd:gone"] = { offset = 2 }, ["note:old"] = { muted = true }, ["cd:empty"] = {}, ["note:junk"] = { legacy = 1 }, ["own:1:1"] = { muted = true } },
     custom = {
       { id = "own:1:1", kind = "reminder", source = "added", at = 1, baseRev = 0, t = -30, text = "Early" },
       { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 90, text = "Tanks", tag = "tank" },
