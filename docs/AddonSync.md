@@ -172,6 +172,11 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 - **Breaks:** `/rf break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.
+- **Quality of life** (`RoomForty_QoL`, settings `qol.*`): auto-repair, the battle
+  res tracker and the combat timer are off by default. Battle res reads the shared
+  charges of spell 20484; secret values only ever reach widgets. A module adds a
+  `/rf preview` group with `RF.Preview.RegisterGroup` (see its comment for the
+  fields), not with a case in `Preview.lua`.
 
 ## `/rf timeline` (view only)
 
