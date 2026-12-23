@@ -9,3 +9,4 @@ Core.lua
 AutoInvite.lua
 Consumables.lua
 Tooltips.lua
+Repair.lua

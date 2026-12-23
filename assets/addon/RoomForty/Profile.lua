@@ -114,6 +114,8 @@ Profile.DEFAULTS = {
   ["qol.consumableDuration"] = 5,
   ["qol.consumableFontSize"] = 22,
   ["qol.tooltipIds"] = true,
+  ["qol.autoRepair"] = false,
+  ["qol.repairGuildBank"] = false,
 }
 
 -- Setting catalog metadata for `/rf` Search and `Overrides Only (N)` filter.
@@ -192,6 +194,9 @@ Profile.SCHEMA = {
   { key = "qol.consumableDuration", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Duration (sec)", kind = "slider", min = 2, max = 15, step = 1, desc = "How many seconds each consumable drop notice stays visible on screen." },
   { key = "qol.consumableFontSize", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Font Size", kind = "slider", min = 14, max = 40, step = 2, desc = "Text size for on-screen consumable drop notices." },
   { key = "qol.tooltipIds", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Show IDs in Tooltips", kind = "toggle", desc = "Appends Spell ID on spells/auras and Item ID on items in tooltips (combat-safe)." },
+
+  { key = "qol.autoRepair", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Repair Gear at Vendors", kind = "toggle", desc = "Repairs your gear when you open a vendor who can. Chat says what it cost and who paid. Hold Shift while opening the vendor to skip it." },
+  { key = "qol.repairGuildBank", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Use Guild Bank for Repairs", kind = "toggle", desc = "Pays with guild bank money when your rank allows it and it covers the cost, otherwise with your own." },
 
   { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Independent toggle for RoomForty Boss Timers once installed." },
   { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timer bars visible while muting timer alert sounds." },

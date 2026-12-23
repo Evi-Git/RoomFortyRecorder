@@ -26,6 +26,33 @@ function QoL.ShortName(name)
   return RF.Trim(string.match(trimmed, "^([^%-]+)") or trimmed)
 end
 
+--- Call `refresh(false)` at login and `refresh(true)` whenever a setting or the
+--- profile may have changed what a QoL feature should do.
+function QoL.WatchSettings(owner, refresh)
+  RF.RegisterCallback("CORE_READY", owner, function() refresh(false) end)
+  RF.RegisterCallback("PROFILE_CHANGED", owner, function() refresh(true) end)
+  RF.RegisterCallback("SETTING_CHANGED", owner, function(_, key)
+    key = tostring(key or "")
+    if string.sub(key, 1, 4) == "qol." or key == "modules.QoL.enabled" then refresh(true) end
+  end)
+end
+
+--- Register exactly the events in `want`; `have` remembers what is registered.
+function QoL.Listen(frame, have, want)
+  for event in pairs(have) do
+    if not want[event] then
+      frame:UnregisterEvent(event)
+      have[event] = nil
+    end
+  end
+  for event in pairs(want) do
+    if not have[event] then
+      frame:RegisterEvent(event)
+      have[event] = true
+    end
+  end
+end
+
 function QoL:OnEnable()
   if QoL.Consumables and type(QoL.Consumables.RefreshBanner) == "function" then
     QoL.Consumables.RefreshBanner()

@@ -69,6 +69,7 @@ loadAddonFile("assets/addon/RoomForty_QoL/Core.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/Consumables.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/Tooltips.lua")
+loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders")
@@ -1042,7 +1043,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
-  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips" }) do
+  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
   local bad = {}
@@ -2601,6 +2602,7 @@ local function runMockedWoWTests(extraTests)
     function f:EnableMouseWheel() end
     function f:RegisterForDrag() end
     function f:RegisterEvent(ev) self._events = self._events or {}; self._events[ev] = true end
+    function f:UnregisterEvent(ev) if self._events then self._events[ev] = nil end end
     function f:SetBackdrop(bd) self._backdrop = bd end
     function f:SetBackdropColor(r, g, b, a) self._bgColor = { r, g, b, a } end
     function f:SetBackdropBorderColor(r, g, b, a) self._bdColor = { r, g, b, a } end
@@ -2740,6 +2742,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/AutoInvite.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Consumables.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Tooltips.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
 
   local MRF = _G.RoomForty
   local MRem = MRF.GetModule("Reminders")
@@ -5035,6 +5038,277 @@ local function qolDisplayTests(env)
     assertEqual(saved.x, math.floor(900 + af:GetWidth() / 2 - 960 + 0.5))
     MRF.Preview.Exit(false)
     MRF.Profile.ResetAnchor("qolNotice")
+    MRF.Profile.ResetActiveProfileOverrides()
+  end)
+
+  -- A vendor, your money and the guild bank; timers run only when the test says.
+  local function repairWorld(o)
+    o = o or {}
+    local w = { money = o.money or 1000000, cost = o.cost or 50000, calls = {}, lines = {}, timers = {}, now = 0 }
+    local realTimer, realPrint = _G.C_Timer.After, MRF.Print
+    _G.C_Timer.After = function(s, fn) w.timers[#w.timers + 1] = { at = w.now + s, fn = fn } end
+    MRF.Print = function(msg) w.lines[#w.lines + 1] = msg end
+    _G.IsShiftKeyDown = function() return w.shift == true end
+    _G.CanMerchantRepair = function() return o.canRepair ~= false end
+    _G.GetRepairAllCost = function() return w.cost, w.cost > 0 end
+    _G.RepairAllItems = function(useGuild) w.calls[#w.calls + 1] = useGuild end
+    _G.GetMoney = function() return w.money end
+    _G.CanGuildBankRepair = function() return o.allowed ~= false end
+    _G.GetGuildBankMoney = function() return o.bank or 10000000 end
+    _G.GetGuildBankWithdrawMoney = function() return o.limit or -1 end
+    function w.send(event) MRF.QoL.Repair.OnEvent(event) end
+    function w.advance(seconds)
+      w.now = w.now + seconds
+      local due = true
+      while due do
+        due = false
+        for i, timer in ipairs(w.timers) do
+          if timer.at <= w.now + 1e-9 then
+            table.remove(w.timers, i)
+            timer.fn()
+            due = true
+            break
+          end
+        end
+      end
+    end
+    -- The server accepted the repair; `own` is what came out of your pocket.
+    function w.repaired(own)
+      w.money, w.cost = w.money - (own or 0), 0
+      w.send("UPDATE_INVENTORY_DURABILITY")
+      w.advance(0.5)
+    end
+    function w.close()
+      w.send("MERCHANT_CLOSED")
+      _G.C_Timer.After, MRF.Print = realTimer, realPrint
+    end
+    return w
+  end
+
+  local function repairSettings(guild)
+    MRF.Profile.ResetActiveProfileOverrides()
+    MRF.Profile.SetOverride("qol.autoRepair", true)
+    MRF.Profile.SetOverride("qol.repairGuildBank", guild == true)
+  end
+
+  local function events(set)
+    local out = {}
+    for name in pairs(set) do out[#out + 1] = name end
+    table.sort(out)
+    return table.concat(out, " ")
+  end
+
+  test("6.4b Repair: off by default, and listens for nothing until it is on", function()
+    local Repair = MRF.QoL.Repair
+    MRF.Profile.ResetActiveProfileOverrides()
+    assertFalse(Repair.IsOn())
+    local w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    assertEqual(#w.calls, 0)
+    assertEqual(events(Repair.listening), "")
+    MRF.Profile.SetOverride("qol.autoRepair", true)
+    assertEqual(events(Repair.listening), "MERCHANT_SHOW")
+    MRF.Profile.SetOverride("modules.QoL.enabled", false)
+    assertEqual(events(Repair.listening), "")
+    w.send("MERCHANT_SHOW")
+    assertEqual(#w.calls, 0)
+    MRF.Profile.SetOverride("modules.QoL.enabled", true)
+    assertEqual(events(Repair.listening), "MERCHANT_SHOW")
+    w.close()
+  end)
+
+  test("6.4b Repair: nothing to do at a vendor who can't repair, or with nothing damaged", function()
+    for _, o in ipairs({ { canRepair = false }, { cost = 0 } }) do
+      repairSettings(true)
+      local w = repairWorld(o)
+      w.send("MERCHANT_SHOW")
+      w.advance(5)
+      assertEqual(#w.calls, 0)
+      assertEqual(#w.lines, 0)
+      assertEqual(events(MRF.QoL.Repair.listening), "MERCHANT_CLOSED MERCHANT_SHOW")
+      w.close()
+      assertEqual(events(MRF.QoL.Repair.listening), "MERCHANT_SHOW")
+    end
+  end)
+
+  test("6.4b Repair: Shift skips the whole visit, and each visit gets one attempt", function()
+    repairSettings(false)
+    local w = repairWorld()
+    w.shift = true
+    w.send("MERCHANT_SHOW")
+    w.shift = false
+    w.send("MERCHANT_SHOW")
+    assertEqual(#w.calls, 0, "a second MERCHANT_SHOW in a skipped visit stays skipped")
+    w.send("MERCHANT_CLOSED")
+    w.send("MERCHANT_SHOW")
+    w.send("MERCHANT_SHOW")
+    assertEqual(#w.calls, 1, "one attempt per visit")
+    w.repaired(50000)
+    w.cost = 900
+    w.send("MERCHANT_SHOW")
+    assertEqual(#w.calls, 1, "still the same visit")
+    w.close()
+  end)
+
+  test("6.4b Repair: your own money, with one line only once it is known", function()
+    repairSettings(false)
+    local w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    assertEqual(#w.calls, 1)
+    assertEqual(w.calls[1], false, "guild money only with the setting on")
+    assertEqual(#w.lines, 0, "no claim before the outcome is known")
+    w.send("UPDATE_INVENTORY_DURABILITY") -- not repaired yet: not an answer
+    w.advance(1)
+    assertEqual(#w.lines, 0)
+    w.repaired(50000)
+    assertEqual(#w.lines, 1)
+    assertEqual(w.lines[1], "Repaired for 5g 0s 0c, paid with your own money.")
+    w.advance(10)
+    assertEqual(#w.lines, 1)
+    assertEqual(events(MRF.QoL.Repair.listening), "MERCHANT_CLOSED MERCHANT_SHOW")
+    w.close()
+    -- The game's own money text is used when there is one.
+    _G.GetMoneyString = function(c) return "<" .. c .. ">" end
+    w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    w.repaired(50000)
+    assertEqual(w.lines[1], "Repaired for <50000>, paid with your own money.")
+    w.close()
+    _G.GetMoneyString = nil
+  end)
+
+  test("6.4b Repair: the guild bank pays only when allowed and able to cover it", function()
+    local cost = 50000
+    local cases = {
+      { name = "unlimited", o = {}, guild = true },
+      { name = "unlimited, bank short", o = { bank = cost - 1 }, guild = false },
+      { name = "limit covers", o = { limit = cost }, guild = true },
+      { name = "limit short", o = { limit = cost - 1 }, guild = false },
+      { name = "limit covers, bank short", o = { limit = cost * 2, bank = cost - 1 }, guild = false },
+      { name = "no allowance left", o = { limit = 0 }, guild = false },
+      { name = "rank not allowed", o = { allowed = false }, guild = false },
+    }
+    for _, c in ipairs(cases) do
+      repairSettings(true)
+      local w = repairWorld(c.o)
+      w.send("MERCHANT_SHOW")
+      assertEqual(w.calls[1], c.guild, c.name)
+      w.repaired(c.guild and 0 or cost)
+      assertEqual(w.lines[1], c.guild and "Repaired for 5g 0s 0c, paid by the guild bank."
+        or "Repaired for 5g 0s 0c, paid with your own money (the guild bank couldn't be used).", c.name)
+      assertEqual(#w.lines, 1, c.name)
+      w.close()
+    end
+    repairSettings(false)
+    local w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    assertEqual(w.calls[1], false, "setting off")
+    w.close()
+  end)
+
+  test("6.4b Repair: a short guild balance topped up by the game is reported as both", function()
+    repairSettings(true)
+    local w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    w.repaired(20000)
+    assertEqual(w.lines[1], "Repaired for 5g 0s 0c: the guild bank paid 3g 0s 0c, you paid 2g 0s 0c.")
+    w.close()
+  end)
+
+  test("6.4b Repair: a guild repair that visibly fails falls back to your own money once", function()
+    for _, withError in ipairs({ true, false }) do
+      repairSettings(true)
+      local w = repairWorld()
+      w.send("MERCHANT_SHOW")
+      if withError then
+        w.send("UI_ERROR_MESSAGE")
+        w.send("UI_ERROR_MESSAGE")
+        w.advance(0.9)
+        assertEqual(#w.calls, 1, "an error alone decides nothing")
+        w.advance(0.2)
+      else
+        w.advance(2.4)
+        assertEqual(#w.calls, 1)
+        w.advance(0.2)
+      end
+      assertEqual(#w.calls, 2)
+      assertEqual(w.calls[2], false)
+      assertEqual(#w.lines, 0)
+      w.repaired(50000)
+      w.advance(10)
+      assertEqual(#w.calls, 2, "no third attempt")
+      assertEqual(#w.lines, 1)
+      assertEqual(w.lines[1], "Repaired for 5g 0s 0c, paid with your own money (the guild bank repair didn't go through).")
+      w.close()
+    end
+  end)
+
+  test("6.4b Repair: a guild repair that fails and no money of your own is one line", function()
+    repairSettings(true)
+    local w = repairWorld({ money = 10 })
+    w.send("MERCHANT_SHOW")
+    w.advance(3)
+    assertEqual(#w.calls, 1)
+    assertEqual(w.lines[1], "Couldn't repair: the guild bank repair didn't go through and you don't have 5g 0s 0c.")
+    assertEqual(#w.lines, 1)
+    w.close()
+  end)
+
+  test("6.4b Repair: an unrelated error while the guild repair is slow still reports the guild", function()
+    repairSettings(true)
+    local w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    w.send("UI_ERROR_MESSAGE")
+    w.advance(1.1) -- looks failed, so your own repair is sent
+    w.repaired(0) -- but the guild one had gone through
+    assertEqual(w.lines[1], "Repaired for 5g 0s 0c, paid by the guild bank.")
+    assertEqual(#w.lines, 1)
+    w.close()
+  end)
+
+  test("6.4b Repair: failures say so, and are not retried", function()
+    repairSettings(false)
+    local w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    w.advance(3)
+    assertEqual(#w.calls, 1)
+    assertEqual(w.lines[1], "Couldn't repair your gear: the repair didn't go through.")
+    w.close()
+    w = repairWorld({ money = 10 })
+    w.send("MERCHANT_SHOW")
+    assertEqual(#w.calls, 0)
+    assertEqual(#w.lines, 1)
+    assertEqual(w.lines[1], "Not enough money to repair: it costs 5g 0s 0c.")
+    w.close()
+  end)
+
+  test("6.4b Repair: closing the vendor or switching it off never claims a repair", function()
+    repairSettings(true)
+    local w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    w.send("MERCHANT_CLOSED")
+    assertEqual(w.lines[1], "The vendor closed before the repair could be confirmed.")
+    w.cost = 0 -- what the game reports with no vendor open
+    w.advance(10)
+    w.send("MERCHANT_CLOSED")
+    assertEqual(#w.lines, 1)
+    assertEqual(#w.calls, 1)
+    w.close()
+    w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    w.cost = 0
+    w.send("UPDATE_INVENTORY_DURABILITY")
+    w.send("MERCHANT_CLOSED")
+    assertEqual(w.lines[1], "Repaired for 5g 0s 0c, paid by the guild bank.", "seen repaired before the close")
+    w.close()
+    w = repairWorld()
+    w.send("MERCHANT_SHOW")
+    MRF.Profile.SetOverride("qol.autoRepair", false)
+    assertEqual(events(MRF.QoL.Repair.listening), "")
+    w.advance(10)
+    assertEqual(#w.calls, 1, "no fallback after it is switched off")
+    assertEqual(#w.lines, 0)
+    w.close()
     MRF.Profile.ResetActiveProfileOverrides()
   end)
 
