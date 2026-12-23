@@ -592,6 +592,32 @@ updater every day at 06:00, away from raid hours (`-DailyAt 05:30` picks
 another time). Remove it with
 `Unregister-ScheduledTask -TaskName 'RoomFortyRecorder Server Update'`.
 
+**Update from the app:** the owner gets an **Update server to v…** button in
+the Guild server card of the **Updates** page when their app is newer than the
+server. Nobody else sees it, and not while viewing as a role. It says who is
+streaming, uploading or being analysed, then starts the same task as above and
+follows it. The release checks, the backup and the rollback are the updater's;
+the app can't pick a version, and the server never updates itself.
+
+- **Set it up once:** run `update-server.cmd` on the server PC twice. The
+  first run installs the updater that knows about this, the second adds the
+  `RoomFortyRecorder Server Update` task without a schedule (also when there is
+  nothing to update). A daily task that is already there is left alone and works
+  too; `-InstallDaily` later turns the unscheduled one into a daily one.
+- **Remove it** with the `Unregister-ScheduledTask` line above: the card then
+  shows the `update-server.cmd` instruction again. The next run by hand adds the
+  task back (without a schedule, also if it was a daily one before).
+- **How it went** is in `update-result.json` in the server folder (from, to, ok,
+  a short reason, times), written after every run and shown in the card for a
+  day; the details are in `update-server.log`. Each press is one `server.update`
+  line in the audit log.
+- **One at a time:** a second press is refused until the first has a result, or
+  for 15 minutes (the task's time limit). After 3 minutes without word the card
+  says to check on the server.
+- **"… is the latest published release, and the server is already on it"** after
+  a press means the new one isn't published yet: the button goes by the version
+  of your own app, which may be a draft you are testing.
+
 `http://127.0.0.1:8787/health` shows the running version, for example
 `{"ok":true,"version":"v1.8.7"}`.
 
