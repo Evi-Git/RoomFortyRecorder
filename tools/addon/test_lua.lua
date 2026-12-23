@@ -6364,6 +6364,48 @@ local function qolDisplayTests(env)
     local list = MRF.Preview.GetAnchorConfigs()
     list[#list] = nil -- keep the broken group out of the later tests
   end)
+
+  test("6.4b: RegisterGroup refuses an incomplete group, and a bad one can't leave Preview half open", function()
+    local function def(id, without, extra)
+      local d = {
+        id = id, label = id, anchorKey = id, width = 10, height = 10, savePoint = "TOPLEFT",
+        default = { point = "TOPLEFT", relPoint = "CENTER", x = 0, y = 0 }, rows = {},
+        build = function() end, layout = function() end,
+      }
+      if without then d[without] = nil end
+      for k, v in pairs(extra or {}) do d[k] = v end
+      return d
+    end
+    local count = #MRF.Preview.GetAnchorConfigs()
+    for _, field in ipairs({ "id", "label", "anchorKey", "default", "rows", "build", "layout" }) do
+      assertFalse(MRF.Preview.RegisterGroup(def("probePartial", field)), "without " .. field)
+    end
+    assertEqual(#MRF.Preview.GetAnchorConfigs(), count)
+    local errors, realError = {}, MRF.PrintError
+    MRF.PrintError = function(msg) errors[#errors + 1] = msg end
+    local entered = 0
+    local owner = {}
+    MRF.RegisterCallback("PREVIEW_ENTERED", owner, function() entered = entered + 1 end)
+    -- No size: its anchor cannot even be made. A bad toggle width fails the bar.
+    assertTrue(MRF.Preview.RegisterGroup(def("probeNoSize", "width")))
+    assertTrue(MRF.Preview.RegisterGroup(def("probeBadToggle", nil, { buttonWidth = {} })))
+    assertTrue(MRF.Preview.RegisterGroup(def("probeAfter")))
+    for round = 1, 2 do
+      assertTrue(MRF.Preview.Enter())
+      assertEqual(entered, round)
+      assertEqual(MRF.Preview.GetAnchorFrame("probeNoSize"), nil)
+      local stray = _G.RoomFortyPreviewAnchor_probeNoSize
+      assertFalse(stray:IsShown(), "no half-made anchor on screen")
+      assertTrue(MRF.Preview.GetAnchorFrame("probeAfter"):IsShown(), "later groups still open")
+      MRF.Preview.Exit(false)
+      assertFalse(MRF.Preview.GetAnchorFrame("probeAfter"):IsShown())
+    end
+    assertEqual(#errors, 2, "each bad group reports once")
+    MRF.PrintError = realError
+    MRF.UnregisterCallback("PREVIEW_ENTERED", owner)
+    local list = MRF.Preview.GetAnchorConfigs()
+    for _ = 1, 3 do list[#list] = nil end
+  end)
 end
 
 runMockedWoWTests(qolDisplayTests)

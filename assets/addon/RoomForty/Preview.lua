@@ -114,10 +114,13 @@ local visibleMask = { icons = true, text = true, bars = true, circles = true, no
 --- build(stage, samples) to make the sample widgets once and layout(stage, samples)
 --- to fill, size and style them. Optional: shortLabel and buttonWidth (control bar
 --- toggle), shown (false starts it switched off) and update(samples, t).
---- layout may return growUp, extraBelow and a drag handle width.
+--- layout may return growUp, extraBelow and a drag handle width. Returns false,
+--- adding nothing, for a taken id or a missing id, label, anchorKey, default,
+--- rows, build or layout.
 function Preview.RegisterGroup(def)
-  if type(def) ~= "table" or type(def.id) ~= "string" or type(def.build) ~= "function"
-    or type(def.layout) ~= "function" then
+  if type(def) ~= "table" or type(def.id) ~= "string" or type(def.label) ~= "string"
+    or type(def.anchorKey) ~= "string" or type(def.default) ~= "table" or type(def.rows) ~= "table"
+    or type(def.build) ~= "function" or type(def.layout) ~= "function" then
     return false
   end
   for i = 1, #Preview.ANCHORS do
@@ -885,37 +888,40 @@ end
 --- A toggle for every group that has none yet; the bar widens to fit them.
 local function addToggles()
   local bar = controlBar
+  local function addToggle(def)
+    local w = def.buttonWidth or ((def.id == "note") and 78 or 66)
+    local tb = RF.Widgets.CreateButton(bar, {
+      label = def.shortLabel or ((def.id == "note") and "Raid Note" or def.label),
+      width = w,
+      height = 24,
+      fontSize = 11,
+      active = visibleMask[def.id],
+      tooltipTitle = "Toggle " .. def.label,
+      tooltip = "Show or hide the " .. def.label .. " anchor during Preview Mode.",
+      onClick = function(self)
+        visibleMask[def.id] = not visibleMask[def.id]
+        self:SetActiveState(visibleMask[def.id])
+        local af = anchorFrames[def.id]
+        if af then
+          if visibleMask[def.id] then
+            af:Show()
+          else
+            if openGearId == def.id then
+              closeGearPopover()
+            end
+            af:Hide()
+          end
+        end
+      end,
+    })
+    tb:SetPoint("LEFT", bar, "LEFT", bar.nextX, 0)
+    bar.toggles[def.id] = tb
+    bar.nextX = bar.nextX + w + 6
+  end
   for i = 1, #Preview.ANCHORS do
     local def = Preview.ANCHORS[i]
     if not bar.toggles[def.id] then
-      local w = def.buttonWidth or ((def.id == "note") and 78 or 66)
-      local tb = RF.Widgets.CreateButton(bar, {
-        label = def.shortLabel or ((def.id == "note") and "Raid Note" or def.label),
-        width = w,
-        height = 24,
-        fontSize = 11,
-        active = visibleMask[def.id],
-        tooltipTitle = "Toggle " .. def.label,
-        tooltip = "Show or hide the " .. def.label .. " anchor during Preview Mode.",
-        onClick = function(self)
-          visibleMask[def.id] = not visibleMask[def.id]
-          self:SetActiveState(visibleMask[def.id])
-          local af = anchorFrames[def.id]
-          if af then
-            if visibleMask[def.id] then
-              af:Show()
-            else
-              if openGearId == def.id then
-                closeGearPopover()
-              end
-              af:Hide()
-            end
-          end
-        end,
-      })
-      tb:SetPoint("LEFT", bar, "LEFT", bar.nextX, 0)
-      bar.toggles[def.id] = tb
-      bar.nextX = bar.nextX + w + 6
+      runGroup(def, addToggle, def)
     end
   end
   bar:SetWidth(bar.nextX + 146) -- room for Exit Preview: 640 with the five built-in groups
@@ -948,6 +954,23 @@ local function ensureTickFrame()
   end)
 end
 
+--- Build a group's anchor the first time, then place, fill and show it.
+local function showAnchor(def)
+  if not anchorFrames[def.id] then
+    anchorFrames[def.id] = createPreviewAnchor(def)
+  end
+  local af = anchorFrames[def.id]
+  af.SyncPosition()
+  af.ApplyLayout()
+  af.UpdateSamples(elapsedCycle)
+  if visibleMask[def.id] then
+    af:Show()
+  else
+    af:Hide()
+  end
+  return true
+end
+
 -- ---- Public API ------------------------------------------------------------
 
 function Preview.Enter()
@@ -967,17 +990,12 @@ function Preview.Enter()
     controlBar:Show()
     for i = 1, #Preview.ANCHORS do
       local def = Preview.ANCHORS[i]
-      if not anchorFrames[def.id] then
-        anchorFrames[def.id] = createPreviewAnchor(def)
-      end
-      local af = anchorFrames[def.id]
-      af.SyncPosition()
-      af.ApplyLayout()
-      af.UpdateSamples(elapsedCycle)
-      if visibleMask[def.id] then
-        af:Show()
-      else
-        af:Hide()
+      -- A group that can't be shown is left out; Preview still opens fully.
+      if not def.broken and not runGroup(def, showAnchor, def) then
+        def.broken = true
+        anchorFrames[def.id] = nil
+        local stray = _G["RoomFortyPreviewAnchor_" .. def.id]
+        if stray then stray:Hide() end
       end
     end
     tickFrame:Show()
