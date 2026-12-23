@@ -94,6 +94,24 @@ const ADDON_WAITING = {
   rowState: 'updateAvailable',
 };
 const OLD_SERVER = { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.120', app: '1.9.196' } } };
+/** The guild server's answer to the "Update server" card (server-update.mjs). */
+const serverUpdate = (patch = {}) => ({
+  ok: true,
+  data: {
+    now: Date.now(),
+    current: 'v1.9.120',
+    target: 'v1.9.998',
+    task: 'ready',
+    running: null,
+    result: null,
+    work: { live: [], uploads: [], analyses: [] },
+    ...patch,
+  },
+});
+const updateResult = (patch = {}) => ({ ok: true, from: 'v1.9.120', to: 'v1.9.998', reason: '', finishedAt: Date.now() + 60000, ...patch });
+const updateAnswers = (patch) => ({ ...OLD_SERVER, 'pullDesk:serverUpdateStatus': serverUpdate(patch) });
+const serverCard = (t, text) =>
+  t.page.locator('[data-testid="updates-server"]').getByText(text, { exact: false }).first().waitFor({ timeout: 10000 });
 const RAIDER_PERMS = {
   'pullDesk:permissionsMe': {
     ok: true,
@@ -2031,6 +2049,15 @@ export const scenes = [
     init: { answers: { 'pullDesk:serverHealth': { ok: true, data: { server: '1.9.100', app: '1.9.125' } } } },
     steps: async (t) => {
       await t.text('guild server needs an update');
+      await t.text('Run update-server.cmd on the server PC');
+    },
+  },
+  {
+    name: 'fail-server-older-button',
+    shows: 'The same card for the owner when the app can update the server: the way to the Updates page',
+    init: { answers: updateAnswers() },
+    steps: async (t) => {
+      await t.text('Update it on the Updates page');
     },
   },
   {
@@ -2176,6 +2203,95 @@ export const scenes = [
       if (await t.page.getByText('Run update-server.cmd', { exact: false }).count()) {
         throw new Error('a raider sees the owner text');
       }
+    },
+  },
+  // ---- The owner's "Update server" button, start to end (one page) -----------
+  {
+    name: 'updates-server-button',
+    shows: 'Updates page, owner, a newer release and the update task: "Update server to v1.9.998"',
+    init: { answers: updateAnswers() },
+    steps: async (t) => {
+      await openUpdates(t);
+      await serverCard(t, 'Update server to v1.9.998');
+      if (await t.page.getByText('The guild server needs an update').count()) {
+        throw new Error('the server notice shows on the Updates page');
+      }
+    },
+  },
+  {
+    name: 'updates-server-dialog',
+    shows: 'Its confirm dialog with who is streaming, uploading and being analysed at that moment',
+    continue: true,
+    steps: async (t) => {
+      const work = { live: ['Fixture-Aldra', 'Fixture-Bram'], uploads: ['Fixture-Cato (2)'], analyses: ['Fixture Boss pull 12'] };
+      await t.answer('pullDesk:serverUpdateStatus', serverUpdate({ work }));
+      await t.page.getByRole('button', { name: 'Update server to v1.9.998' }).click();
+      await t.page.getByRole('dialog').waitFor({ timeout: 10000 });
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'updates-server-starting',
+    shows: 'Confirmed: "Starting…"',
+    continue: true,
+    steps: async (t) => {
+      const running = { startedAt: Date.now(), from: 'v1.9.120', to: 'v1.9.998' };
+      await t.answer('pullDesk:serverUpdateStart', { ok: true, data: { now: Date.now(), running } });
+      await t.page.getByRole('dialog').getByRole('button', { name: 'Update server', exact: true }).click();
+      await serverCard(t, 'Starting…');
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'updates-server-restarting',
+    shows: 'The server is down: "The server is restarting…", not "Not reachable"',
+    continue: true,
+    steps: async (t) => {
+      await t.answer('pullDesk:serverHealth', { ok: true, data: { server: null, app: '1.9.998' } });
+      await t.answer('pullDesk:serverUpdateStatus', { ok: false, error: 'connect ECONNREFUSED' });
+      await serverCard(t, 'The server is restarting…');
+    },
+  },
+  {
+    name: 'updates-server-updated',
+    shows: 'Back on the new version: "Updated to v1.9.998"',
+    continue: true,
+    steps: async (t) => {
+      await t.answer('pullDesk:serverUpdateStatus', serverUpdate({ current: 'v1.9.998', target: null, result: updateResult() }));
+      await t.answer('pullDesk:serverHealth', { ok: true, data: { server: '1.9.998', app: '1.9.998' } });
+      await serverCard(t, 'Updated to v1.9.998');
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'updates-server-failed',
+    shows: 'The last update was rolled back: why, and the button again',
+    init: {
+      answers: updateAnswers({
+        result: updateResult({ ok: false, reason: 'v1.9.998 did not start properly, so the old version is back.' }),
+      }),
+    },
+    steps: async (t) => {
+      await openUpdates(t);
+      await serverCard(t, 'so the old version is back');
+    },
+  },
+  {
+    name: 'updates-server-silent',
+    shows: 'An update that never answered: check on Parsec, no button',
+    init: { answers: updateAnswers({ running: { startedAt: Date.now() - 5 * 60000, from: 'v1.9.120', to: 'v1.9.998' } }) },
+    steps: async (t) => {
+      await openUpdates(t);
+      await serverCard(t, 'Check on the server with Parsec');
+    },
+  },
+  {
+    name: 'updates-server-no-task',
+    shows: 'No update task on the server PC: the instruction instead of the button',
+    init: { answers: updateAnswers({ task: 'missing' }) },
+    steps: async (t) => {
+      await openUpdates(t);
+      await serverCard(t, 'That also adds an update button here');
     },
   },
   {

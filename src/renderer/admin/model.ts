@@ -391,6 +391,7 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: 'characters.auto', label: 'Characters moved by recordings' },
   { value: 'characters.refused', label: 'Character claims refused' },
   { value: 'doc.ops', label: 'Plan, setup and roster edits' },
+  { value: 'server.update', label: 'Server updates' },
 ];
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : '');
@@ -583,6 +584,15 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       const count = Number(d.ops) || Number(d.count) || 0;
       const { kind, on } = docTitle(entry.target, names);
       return `${who} made ${count || 'some'} ${kind} ${count === 1 ? 'edit' : 'edits'}${on}`;
+    }
+    case 'server.update': {
+      // A press of "Update server" (server-update.mjs); `why` when refused.
+      if (d.started === false) {
+        const why = str(d.why);
+        return `${who} tried to update the server${why ? `: ${why}` : ''}`;
+      }
+      const versions = [str(d.from), str(d.to)].filter(Boolean).join(' to ');
+      return `${who} updated the server${versions ? ` (${versions})` : ''}`;
     }
     default: {
       // A person's id reads as their name; anything else stays as written.

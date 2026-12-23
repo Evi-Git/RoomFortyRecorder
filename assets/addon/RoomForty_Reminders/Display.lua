@@ -434,9 +434,11 @@ function Display.RenderReminders(visibleList)
 
           w.label:ClearAllPoints()
           w.label:SetPoint("TOP", w.overlay, "BOTTOM", 0, -2)
-          w.label:SetWidth(math.max(iconSz + 40, 96))
+          w.label:SetWidth(RF.Widgets.IconLabelWidth(iconSz, iconSpacing, iconGrowth))
           w.label:SetJustifyH("CENTER")
           w.label:SetWordWrap(false)
+          w.label:SetNonSpaceWrap(false)
+          w.label:SetMaxLines(1)
           RF.Theme.StyleFontString(w.label, iconFontSize, "textPrimary", "hud")
         elseif effMode == "circle" then
           local cellW, cellH = RF.Widgets.GetRingCell(circleSz, circleFontSize)

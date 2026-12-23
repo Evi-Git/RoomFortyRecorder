@@ -237,6 +237,8 @@ const APP_CALLS = [
   ['POST', `${G}/docs/subscribe`],
   ['POST', `${G}/docs/unsubscribe`],
   ['GET', `${G}/audit?limit=50`],
+  ['GET', `${G}/server-update`],
+  ['POST', `${G}/server-update`],
   ['PUT', `${G}/permissions/members/100000000000000003/overrides`],
   ['GET', `${G}/members`],
   ['GET', `${G}/members/me`],

@@ -36,6 +36,7 @@ video-access.mjs
 upload-reservations.mjs
 pull-upload-access.mjs
 server-log.mjs
+server-update.mjs
 health.mjs
 pulldesk-resets.mjs
 routes.mjs
