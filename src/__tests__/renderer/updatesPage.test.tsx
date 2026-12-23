@@ -61,6 +61,7 @@ import {
 import { resetUpdatesSeenForTests } from '../../renderer/updates/pulse';
 import {
   resetServerUpdateForTests,
+  END_MS,
   ServerUpdateStatus,
   WAIT_MS,
 } from '../../renderer/updates/serverUpdate';
@@ -143,7 +144,14 @@ beforeEach(() => {
   resetServerUpdateForTests();
   window.localStorage.clear();
   listeners.clear();
-  invoke.mockReset().mockResolvedValue({ state: 'idle' });
+  // The guild server is one from before the "Update server" button.
+  invoke
+    .mockReset()
+    .mockImplementation(async (channel: string) =>
+      channel === 'pullDesk'
+        ? { ok: false, status: 404, error: 'not set up yet' }
+        : { state: 'idle' },
+    );
   sendMessage.mockClear();
   addonMock.status = addon();
   addonMock.installAddons.mockReset();
@@ -464,10 +472,22 @@ describe('Update server button', () => {
   const T0 = Date.parse('2026-12-22T20:00:00Z');
   // The guild server, as the app sees it through the main process.
   const guild = {
+    up: true,
+    /** On /health; null when it wasn't installed by the updater. */
     version: '1.9.197' as string | null,
     status: null as ServerUpdateStatus | null,
+    /** Set: what it answers instead of `status`. */
+    trouble: null as { status?: number; error: string } | null,
     start: null as unknown,
   };
+  const down = () => {
+    guild.up = false;
+  };
+  const back = (version: string | null) => {
+    guild.up = true;
+    guild.version = version;
+  };
+  const RUNNING = { startedAt: T0, to: 'v1.9.198' };
   const status = (
     patch: Partial<ServerUpdateStatus> = {},
   ): ServerUpdateStatus => ({
@@ -518,7 +538,8 @@ describe('Update server button', () => {
       server: '1.9.197',
       needed: '1.9.198',
     };
-    guild.version = '1.9.197';
+    back('1.9.197');
+    guild.trouble = null;
     guild.status = status();
     guild.start = {
       ok: true,
@@ -531,12 +552,20 @@ describe('Update server button', () => {
       const { action } = (args?.[0] ?? {}) as { action?: string };
       if (channel !== 'pullDesk') return { state: 'idle' };
       if (action === 'serverHealth')
-        return { ok: true, data: { server: guild.version } };
-      if (action === 'serverUpdateStart') return guild.start;
+        return { ok: true, data: { server: guild.up ? guild.version : null } };
+      if (action === 'serverUpdateStart') {
+        // From here on the server says that it is running.
+        if ((guild.start as { ok: boolean }).ok && guild.status) {
+          guild.status = { ...guild.status, running: RUNNING };
+        }
+        return guild.start;
+      }
       if (action !== 'serverUpdateStatus') return { ok: false, error: '' };
-      return guild.version && guild.status
+      if (!guild.up) return { ok: false, error: 'connect ECONNREFUSED' };
+      if (guild.trouble) return { ok: false, ...guild.trouble };
+      return guild.status
         ? { ok: true, data: guild.status }
-        : { ok: false, status: 404, error: 'not there' };
+        : { ok: false, status: 404, error: 'not set up yet' };
     });
   });
   afterEach(() => jest.useRealTimers());
@@ -664,7 +693,7 @@ describe('Update server button', () => {
 
   test('the server stops answering before the dialog: says so', async () => {
     const { view } = await open();
-    guild.version = null;
+    down();
     await act(async () => {
       fireEvent.click(button(view)!);
     });
@@ -686,7 +715,7 @@ describe('Update server button', () => {
     expect(card('server')).toContain('Starting…');
 
     // Down: the app is offline and doesn't know who is asking.
-    guild.version = null;
+    down();
     permsMock.current = null;
     view.rerender(
       page({ signIn: { state: 'offline', attempt: 1, nextRetryAt: 0 } }),
@@ -696,7 +725,7 @@ describe('Update server button', () => {
     expect(card('server')).not.toContain('Not reachable');
 
     // Up again, but the updater hasn't said how it went yet.
-    guild.version = '1.9.198';
+    back('1.9.198');
     guild.status = status({ target: null, current: 'v1.9.198' });
     await pass(3000);
     expect(card('server')).toContain('The server is restarting…');
@@ -719,9 +748,9 @@ describe('Update server button', () => {
   test('rolled back: the reason, and another try', async () => {
     const { view, card } = await open();
     await press(view);
-    guild.version = null;
+    down();
     await pass(3000);
-    guild.version = '1.9.197';
+    back('1.9.197');
     guild.status = status({
       result: resultOf({
         ok: false,
@@ -770,23 +799,197 @@ describe('Update server button', () => {
     expect(asked('serverHealth')).toHaveLength(0);
   });
 
-  test('no word for 3 minutes: check on Parsec, and stop asking', async () => {
+  test('no word for 3 minutes: check on Parsec, but keep looking', async () => {
     const { view, card } = await open();
     await press(view);
-    guild.version = null;
+    down();
     await pass(WAIT_MS - 6000);
     expect(card('server')).toContain('The server is restarting…');
     await pass(12000);
-    expect(card('server')).toContain('Check on the server with Parsec.');
+    expect(card('server')).toContain('No word about the update for 3 minutes.');
+    // Slowly: twice a minute.
     const polls = asked('serverHealth').length;
-    await pass(60000);
-    expect(asked('serverHealth').length - polls).toBeLessThanOrEqual(1);
+    await pass(5 * 60000);
+    const more = asked('serverHealth').length - polls;
+    expect(more).toBeGreaterThanOrEqual(9);
+    expect(more).toBeLessThanOrEqual(11);
+
+    // Windows was slow, but it came back.
+    back('1.9.197');
+    guild.status = status({
+      result: resultOf({
+        ok: false,
+        reason: 'v1.9.198 did not start properly, so the old version is back.',
+        finishedAt: T0 + 8 * 60000,
+      }),
+    });
+    await pass(30000);
+    expect(card('server')).not.toContain('No word about the update');
+    expect(view.getByRole('alert').textContent).toContain(
+      'so the old version is back.',
+    );
+    expect(button(view)).not.toBeNull();
+  });
+
+  test.each([
+    ['still down', false],
+    ['back without a word', true],
+  ])('no word for 15 minutes, %s: says so for good', async (_name, isBack) => {
+    const { view, card } = await open();
+    await press(view);
+    if (!isBack) {
+      down();
+      view.rerender(
+        page({ signIn: { state: 'offline', attempt: 1, nextRetryAt: 0 } }),
+      );
+    }
+    await pass(END_MS - 60000);
+    expect(card('server')).toContain('No word about the update for 3 minutes.');
+    expect(button(view)).toBeNull();
+    // The server gives up on it at the same time.
+    guild.status = status();
+    await pass(2 * 60000);
+    expect(card('server')).toContain(
+      'The last update never said how it went. Check on the server with Parsec.',
+    );
+    expect(card('server')).not.toContain('No word about the update');
+    expect(button(view) !== null).toBe(isBack);
+    expect(window.localStorage.getItem('rf-server-update-run')).toBeNull();
+    const polls = asked('serverHealth').length;
+    await pass(10 * 60000);
+    expect(asked('serverHealth')).toHaveLength(polls);
+  });
+
+  test('one failed question changes nothing, and is asked again', async () => {
+    const { view, card } = await open();
+    guild.trouble = { status: 502, error: 'The guild server said no (502).' };
+    // The page is opened again, as after a tab switch.
+    view.rerender(
+      page({ signIn: { state: 'offline', attempt: 1, nextRetryAt: 0 } }),
+    );
+    view.rerender(page());
+    await pass(0);
+    expect(asked('serverUpdateStatus').length).toBeGreaterThan(1);
+    expect(button(view)).not.toBeNull();
+    expect(card('server')).not.toContain('update-server.cmd');
+
+    guild.trouble = null;
+    guild.status = status({ target: 'v1.9.199' });
+    await pass(5000);
+    expect(button(view)?.textContent).toBe('Update server to v1.9.199');
+  });
+
+  test('a first question that fails: no wrong instruction, then the button', async () => {
+    guild.trouble = { error: 'timeout of 20000ms exceeded' };
+    const { view, card } = await open();
+    expect(card('server')).not.toContain('update-server.cmd');
+    expect(button(view)).toBeNull();
+    await pass(5000);
+    guild.trouble = null;
+    await pass(10000);
+    expect(button(view)).not.toBeNull();
+    const calls = asked('serverUpdateStatus').length;
+    await pass(5 * 60000);
+    expect(asked('serverUpdateStatus')).toHaveLength(calls);
+  });
+
+  test.each([
+    ['no answer', { ok: false, error: 'socket hang up' }],
+    ['Caddy answers for it', { ok: false, status: 502, error: '502' }],
+  ])('the press gets %s while the server goes down', async (_name, start) => {
+    const { view, card } = await open();
+    guild.start = start;
+    down();
+    await act(async () => {
+      fireEvent.click(button(view)!);
+    });
+    expect(view.queryByRole('dialog')).toBeNull();
+
+    // Up for the dialog, gone right after the press.
+    back('1.9.197');
+    await act(async () => {
+      fireEvent.click(button(view)!);
+    });
+    down();
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Update server' }));
+    });
+    expect(card('server')).toContain('Starting…');
+    expect(view.queryByRole('alert')).toBeNull();
+    await pass(3000);
+    expect(card('server')).toContain('The server is restarting…');
+
+    back('1.9.198');
+    guild.status = status({ target: null, result: resultOf() });
+    await pass(3000);
+    expect(card('server')).toContain('Updated to v1.9.198.');
+  });
+
+  test('a press that never arrived ends as soon as the server says so', async () => {
+    const { view, card } = await open();
+    guild.start = { ok: false, error: 'connect ECONNREFUSED' };
+    await press(view);
+    expect(card('server')).toContain('Starting…');
+    await pass(3000);
+    expect(view.getByRole('alert').textContent).toContain(
+      "The update failed. Couldn't reach the guild server.",
+    );
+    expect(button(view)).not.toBeNull();
+  });
+
+  test("the updater's word on a press beats an error the app saw first", async () => {
+    guild.start = { ok: false, status: 500, error: 'Something odd.' };
+    const { view, card } = await open();
+    await press(view);
+    expect(view.getByRole('alert').textContent).toContain('Something odd.');
+
+    // An older result is not about this press.
+    const again = async (patch: Partial<ServerUpdateStatus>) => {
+      guild.status = status(patch);
+      view.rerender(
+        page({ signIn: { state: 'offline', attempt: 1, nextRetryAt: 0 } }),
+      );
+      view.rerender(page());
+      await pass(0);
+    };
+    await again({ result: resultOf({ finishedAt: T0 - 60000, ok: false }) });
+    expect(view.getByRole('alert').textContent).toContain('Something odd.');
+    await again({ target: null, result: resultOf() });
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(card('server')).toContain('Updated to v1.9.198.');
+  });
+
+  test('a server without a version: followed, and its failure is shown', async () => {
+    serverMock.check = { state: 'unknown' };
+    back(null);
+    guild.status = status({ current: null });
+    const { view, card } = await open();
+    expect(card('server')).toContain('v1.9.198 is out.');
+    await press(view);
+    await pass(3000);
+    expect(card('server')).toContain('Starting…');
+    guild.status = status({
+      current: null,
+      result: resultOf({ ok: false, from: null, reason: 'Nope.' }),
+    });
+    await pass(3000);
+    expect(view.getByRole('alert').textContent).toBe(
+      'The update failed. Nope.',
+    );
+
+    // Also in an app that didn't see it.
+    cleanup();
+    resetServerUpdateForTests();
+    const { view: second } = await open();
+    expect(second.getByRole('alert').textContent).toBe(
+      'The update failed. Nope.',
+    );
   });
 
   test('the new version after 3 minutes without a result counts as updated', async () => {
     const { view, card } = await open();
     await press(view);
-    guild.version = '1.9.198';
+    back('1.9.198');
     guild.status = status({
       target: null,
       running: { startedAt: T0, to: 'v1.9.198' },
@@ -803,12 +1006,12 @@ describe('Update server button', () => {
     const { view, card } = await open();
     expect(card('server')).toContain('Check on the server with Parsec.');
     expect(button(view)).toBeNull();
-
     // 15 minutes in, the server lets it be tried again.
-    cleanup();
+    await pass(9 * 60000);
+    expect(button(view)).toBeNull();
     guild.status = status();
-    const later = await open();
-    expect(button(later.view)).not.toBeNull();
+    await pass(2 * 60000);
+    expect(button(view)).not.toBeNull();
   });
 
   test('the app closed midway and opened while the server is down', async () => {
@@ -818,12 +1021,12 @@ describe('Update server button', () => {
     resetServerUpdateForTests();
 
     jest.setSystemTime(T0 + 20000);
-    guild.version = null;
+    down();
     permsMock.current = null;
     const { view, card } = await open({ signIn: { state: 'connecting' } });
     expect(card('server')).toContain('The server is restarting…');
 
-    guild.version = '1.9.198';
+    back('1.9.198');
     guild.status = status({ target: null, result: resultOf() });
     await pass(3000);
     permsMock.current = { owner: true, viewAs: null };

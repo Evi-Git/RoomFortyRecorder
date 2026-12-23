@@ -48,9 +48,11 @@ type View = {
 };
 
 const RUN_CMD = 'Run update-server.cmd on the server PC';
+const LOST =
+  'The last update never said how it went. Check on the server with Parsec.';
 
 /** While an update runs, and when nothing was heard: whatever else is up. */
-const progressView = (phase: UpdatePhase): View | null => {
+const progressView = (phase: UpdatePhase, connected: boolean): View | null => {
   switch (phase.name) {
     case 'starting':
       return { text: 'Starting…', busy: true };
@@ -62,6 +64,10 @@ const progressView = (phase: UpdatePhase): View | null => {
         tone: 'warning',
         pill: 'No answer',
       };
+    case 'lost':
+      return connected
+        ? null
+        : { text: LOST, tone: 'warning', pill: 'No answer' };
     default:
       return null;
   }
@@ -126,7 +132,12 @@ const ownerView = (
       pill: 'Update failed',
       problem: `The update failed. ${failed}`,
     }),
-    note: phase.name === 'nothing' ? phase.reason : undefined,
+    note:
+      phase.name === 'nothing'
+        ? phase.reason
+        : phase.name === 'lost'
+          ? LOST
+          : undefined,
     updateTo: task === 'ready' ? target : undefined,
   };
 };
@@ -253,7 +264,7 @@ const ServerCard = ({ appState, config }: Props) => {
   // The one busy state that outlives a lost connection.
   const progress =
     maybeOwner && (connected || !signIn || signIn.state === 'offline')
-      ? progressView(phase)
+      ? progressView(phase, connected)
       : null;
   let view = describe();
   if (progress) view = { version: view.version, ...progress };

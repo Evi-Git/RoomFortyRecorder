@@ -23,8 +23,9 @@
 
   A run by hand also adds the scheduled task that the app's "Update server"
   button starts ("RoomFortyRecorder Server Update", as SYSTEM, no schedule),
-  unless that task is already there. What each run did is written to
-  update-result.json, which the guild server shows in the app.
+  or points the one that is there at this folder. What each run did is written
+  to update-result.json, which the guild server shows in the app. Only one
+  updater runs at a time.
 
 .PARAMETER InstallDaily
   Register a daily scheduled task ("RoomFortyRecorder Server Update") that
@@ -119,6 +120,7 @@ trap {
   try {
     Write-UpdateResult $false "$current" "$Tag" 'The updater stopped on an unexpected error. Details are in update-server.log on the server PC.'
   } catch { }
+  try { Exit-UpdateLock } catch { }
   if (-not $Quiet) { Read-Host 'Press Enter to close' | Out-Null }
   exit 1
 }
@@ -138,7 +140,59 @@ function Write-Log([string]$Message, [string]$Color = 'Gray') {
   try { Add-Content -Path $LogFile -Value $line } catch { }
 }
 
+# One updater at a time on this PC, whoever starts it: the app's button (as
+# SYSTEM), the daily task or an administrator, and also a -NoRestart test. Two
+# at once would stop the server and swap files under each other. Windows frees
+# the lock when its process ends, so a killed run can't block the next one.
+$UpdateLockName = 'Global\RoomFortyRecorder Server Update'
+$script:UpdateLock = $null
+
+function Get-InnermostError($Problem) {
+  while ($Problem.InnerException) { $Problem = $Problem.InnerException }
+  return $Problem
+}
+
+# $false: another updater has it.
+function Enter-UpdateLock {
+  $mutex = $null
+  try {
+    # Without these rights a lock made by SYSTEM is closed to administrators.
+    $rights = New-Object Security.AccessControl.MutexSecurity
+    foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+      $who = New-Object Security.Principal.SecurityIdentifier($sid)
+      $rights.AddAccessRule((New-Object Security.AccessControl.MutexAccessRule($who, 'FullControl', 'Allow')))
+    }
+    $created = $false
+    $mutex = New-Object Threading.Mutex($false, $UpdateLockName, [ref]$created, $rights)
+    if (-not $mutex.WaitOne(0)) {
+      $mutex.Close()
+      return $false
+    }
+  } catch {
+    $problem = Get-InnermostError $_.Exception
+    # Not allowed to open it: someone with other rights holds it.
+    if ($problem -is [UnauthorizedAccessException]) { return $false }
+    # Its last holder was killed: it is ours now.
+    if ($problem -isnot [Threading.AbandonedMutexException]) {
+      Write-Log "Could not check for another running update ($($problem.Message)); going on." 'Yellow'
+      return $true
+    }
+  }
+  $script:UpdateLock = $mutex
+  return $true
+}
+
+function Exit-UpdateLock {
+  if (-not $script:UpdateLock) { return }
+  $mutex = $script:UpdateLock
+  $script:UpdateLock = $null
+  $mutex.ReleaseMutex()
+  $mutex.Close()
+}
+
 function Finish([int]$Code) {
+  # Before waiting for Enter: a window left open must not block the next run.
+  try { Exit-UpdateLock } catch { }
   if (-not $Quiet) {
     Write-Host ''
     Read-Host 'Press Enter to close' | Out-Null
@@ -448,28 +502,73 @@ if (-not $NoRestart -and -not (Test-Admin)) {
 # One task runs this script as SYSTEM: on a schedule (-InstallDaily), or only
 # when the guild server starts it (the app's "Update server" button). $More:
 # Trigger and Force for the daily one.
-function Register-UpdateTask([hashtable]$More = @{}) {
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+function New-UpdateTaskAction {
+  return New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Quiet' -f $ScriptPath) `
     -WorkingDirectory $ServerDir
+}
+
+function Register-UpdateTask([hashtable]$More = @{}) {
+  $action = New-UpdateTaskAction
   $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
   Register-ScheduledTask -TaskName $UpdateTaskName -Action $action `
     -Principal $principal -Settings $settings @More | Out-Null
 }
 
-# A run by hand (not -Quiet, which is how the task itself runs) makes sure the
-# task exists. One that is there, daily or not, is left as it is; a new one has
-# no schedule. Never fails the update.
+# Is this the folder the server runs from? Yes when its scheduled task starts
+# here, or when no task runs a server on this PC. No for a copy somewhere else.
+function Test-ServerFolder {
+  Find-ServerTask
+  if (-not $script:ServerTask) { return $true }
+  $here = $ServerDir.TrimEnd('\')
+  foreach ($action in @(@(Get-ScheduledTask -TaskName $script:ServerTask)[0].Actions)) {
+    $folder = [Environment]::ExpandEnvironmentVariables("$($action.WorkingDirectory)").Trim('"').TrimEnd('\')
+    if ($folder -eq $here) { return $true }
+    $command = [Environment]::ExpandEnvironmentVariables("$($action.Execute) $($action.Arguments)")
+    if ($command.IndexOf("$here\server.mjs", [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+  }
+  return $false
+}
+
+# The script a task runs: what follows -File in its only action, or ''.
+function Get-TaskScript($Task) {
+  $actions = @($Task.Actions)
+  if ($actions.Count -eq 1 -and "$($actions[0].Arguments)" -match '-File\s+(?:"([^"]+)"|(\S+))') {
+    return "$($Matches[1])$($Matches[2])"
+  }
+  return ''
+}
+
+# A run by hand (not -Quiet, which is how the task itself runs) in the server's
+# own folder makes sure the task exists and runs this script. A new one has no
+# schedule; one that points at another folder (the server was moved) gets only
+# its action changed. Never fails the update.
 function Confirm-UpdateTask {
   if ($Quiet -or $NoRestart -or -not (Test-Admin)) { return }
   try {
-    if (Get-ScheduledTask -TaskName $UpdateTaskName -ErrorAction SilentlyContinue) { return }
+    $task = @(Get-ScheduledTask -TaskName $UpdateTaskName -ErrorAction SilentlyContinue)[0]
+    $runs = ''
+    if ($task) {
+      $runs = Get-TaskScript $task
+      # This one already, or a task this script didn't make.
+      if (-not $runs -or $runs -eq $ScriptPath) { return }
+    }
+    if (-not (Test-ServerFolder)) {
+      Write-Log "The task '$($script:ServerTask)' runs the server from another folder, so the task '$UpdateTaskName' is left alone." 'Yellow'
+      return
+    }
+    if ($task) {
+      Set-ScheduledTask -TaskName $UpdateTaskName -Action (New-UpdateTaskAction) | Out-Null
+      Write-Log "The task '$UpdateTaskName' ran $runs. It runs $ScriptPath now; its schedule is as it was." 'Green'
+      Write-LooseAccessWarning
+      return
+    }
     Register-UpdateTask
     Write-Log "Added the task '$UpdateTaskName' (no schedule). The Update server button in the app can use it now." 'Green'
     Write-LooseAccessWarning
   } catch {
-    Write-Log "Could not add the task '$UpdateTaskName', so the app can't update this server yet: $($_.Exception.Message)" 'Yellow'
+    Write-Log "Could not set up the task '$UpdateTaskName', so the app can't update this server yet: $($_.Exception.Message)" 'Yellow'
   }
 }
 
@@ -481,6 +580,12 @@ if ($InstallDaily) {
   Write-Log "Daily update task installed: '$UpdateTaskName' at $DailyAt. It only installs releases you have published." 'Green'
   Write-Log "To remove it: Unregister-ScheduledTask -TaskName '$UpdateTaskName'"
   Write-LooseAccessWarning
+  Finish 0
+}
+
+# The other run writes its own result, so this one leaves no trace but the log.
+if (-not (Enter-UpdateLock)) {
+  Write-Log 'An update is already running.' 'Yellow'
   Finish 0
 }
 Confirm-UpdateTask

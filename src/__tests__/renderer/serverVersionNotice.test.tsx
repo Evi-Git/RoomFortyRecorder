@@ -61,7 +61,7 @@ beforeEach(() => {
           ok: true,
           data: { now: 1, target, task, running: null, result: null },
         }
-      : { ok: false, error: 'Unknown API route' };
+      : { ok: false, status: 404, error: 'not set up yet' };
   });
 });
 afterEach(() => {
@@ -110,7 +110,7 @@ test('not shown until the server said how, while it updates, or once dismissed',
   );
   const { view, text } = await open();
   expect(text()).toBe('');
-  await act(async () => answer({ ok: false, error: '' }));
+  await act(async () => answer({ ok: false, status: 404, error: '' }));
   expect(text()).toContain(RUN_CMD);
 
   await act(async () => startServerUpdate());

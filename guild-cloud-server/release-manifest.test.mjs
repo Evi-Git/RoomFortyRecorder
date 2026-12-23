@@ -102,26 +102,52 @@ const functionBody = (name) => {
   return match[1];
 };
 
-test('a run by hand adds the update task without a schedule and leaves an existing one alone', () => {
+test('a run by hand adds the update task without a schedule, or only corrects where it points', () => {
   assert.equal(code.match(/\bRegister-ScheduledTask\b/g).length, 1, 'one place registers it');
   const register = functionBody('Register-UpdateTask');
   assert.ok(!/Trigger|-Force/.test(register), 'the shared part names no schedule and overwrites nothing');
   assert.ok(register.includes("-UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest"));
   assert.ok(register.includes('-ExecutionTimeLimit (New-TimeSpan -Minutes 15)'));
-  assert.ok(register.includes(`'-NoProfile -ExecutionPolicy Bypass -File "{0}" -Quiet' -f $ScriptPath`));
+  assert.ok(functionBody('New-UpdateTaskAction').includes(`'-NoProfile -ExecutionPolicy Bypass -File "{0}" -Quiet' -f $ScriptPath`));
 
   const confirm = functionBody('Confirm-UpdateTask').split('\n').map((line) => line.trim());
   // By hand only: the task itself runs with -Quiet, tests with -NoRestart.
   assert.equal(confirm[0], 'if ($Quiet -or $NoRestart -or -not (Test-Admin)) { return }');
   assert.equal(confirm[1], 'try {');
-  assert.equal(confirm[2], 'if (Get-ScheduledTask -TaskName $UpdateTaskName -ErrorAction SilentlyContinue) { return }');
-  assert.equal(confirm[3], 'Register-UpdateTask', 'nothing passed: no trigger, no -Force');
+  assert.ok(confirm.includes('if (-not $runs -or $runs -eq $ScriptPath) { return }'), 'one that runs this script stays as it is');
+  assert.ok(confirm.includes('Register-UpdateTask'), 'nothing passed: no trigger, no -Force');
+  assert.ok(confirm.includes('Set-ScheduledTask -TaskName $UpdateTaskName -Action (New-UpdateTaskAction) | Out-Null'), 'only the action: triggers and settings stay');
+  // A copy in another folder may do neither.
+  const guard = confirm.indexOf('if (-not (Test-ServerFolder)) {');
+  assert.equal(confirm[guard + 2], 'return');
+  for (const change of ['Register-UpdateTask', 'Set-ScheduledTask']) {
+    assert.ok(guard > 0 && guard < confirm.findIndex((line) => line.startsWith(change)), `${change} comes after the folder check`);
+  }
   const caught = confirm.slice(confirm.indexOf('} catch {') + 1).join('\n');
   assert.ok(caught.startsWith('Write-Log ') && !/throw|Finish|exit/.test(caught), 'a failure is only logged');
 
   // Before the release is looked up, so also when there is nothing to update.
   const at = code.indexOf('\nConfirm-UpdateTask\n');
   assert.ok(at > code.indexOf('\nif ($InstallDaily) {') && at < code.indexOf('/releases/latest'));
+});
+
+test('one updater at a time: the lock comes first and is given back on every way out', () => {
+  assert.match(code, /\n\$UpdateLockName = 'Global\\[^'\\]+'\n/, 'Global: SYSTEM and an administrator are in different sessions');
+  // Before anything a second run could spoil, and after the branch that only installs the task.
+  const order = ['\nif ($InstallDaily) {', '\nif (-not (Enter-UpdateLock)) {', '\nConfirm-UpdateTask\n', '/releases/latest', "Join-Path $ServerDir '.update'"].map((text) => code.indexOf(text));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), order.join(', '));
+  const second = /\nif \(-not \(Enter-UpdateLock\)\) \{\n([\s\S]*?)\n\}\n/.exec(code)[1];
+  assert.deepEqual(second.split('\n').map((line) => line.trim()), ["Write-Log 'An update is already running.' 'Yellow'", 'Finish 0'], 'no result, no staging folder');
+
+  const enter = functionBody('Enter-UpdateLock');
+  for (const sid of ['S-1-5-18', 'S-1-5-32-544']) assert.ok(enter.includes(`'${sid}'`), sid);
+  assert.ok(enter.includes('if ($problem -is [UnauthorizedAccessException]) { return $false }'));
+  assert.ok(enter.includes('AbandonedMutexException'));
+  assert.ok(functionBody('Exit-UpdateLock').includes('$mutex.ReleaseMutex()'));
+  // Both ways out give it back before they wait for Enter.
+  for (const body of [functionBody('Finish'), /\ntrap \{\n([\s\S]*?)\n\}\n/.exec(code)[1]]) {
+    assert.ok(body.includes('Exit-UpdateLock') && body.indexOf('Exit-UpdateLock') < body.indexOf('Read-Host'), body);
+  }
 });
 
 test('-InstallDaily still sets a daily trigger and replaces whatever task is there', () => {
