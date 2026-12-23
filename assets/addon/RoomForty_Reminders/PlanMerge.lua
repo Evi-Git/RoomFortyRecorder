@@ -173,6 +173,22 @@ end
 
 local UNTAGGED_KEY = "0-16"
 
+-- Clears made this session, so an undo never brings back what one removed.
+local bossClears, pasteClears = {}, {}
+
+local function countClear(counts, key)
+  counts[key] = (counts[key] or 0) + 1
+end
+
+--- Changes when a boss (or, for a pasted entry, the pastes) has been cleared.
+function PlanMerge.ClearStamp(bossKey, source)
+  local n = bossClears[bossKey] or 0
+  if source == "paste" then
+    n = n + (pasteClears[bossKey] or 0) + (pasteClears[""] or 0)
+  end
+  return n
+end
+
 local function getBucket(db, bossKey, create)
   if type(db) ~= "table" then
     return nil
@@ -288,7 +304,9 @@ end
 --- raider's own custom reminders and overrides alone. Returns bosses cleared.
 function PlanMerge.ClearPaste(bossKey, dbOverride)
   local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
-  local keys = (type(bossKey) == "string" and bossKey ~= "") and { bossKey } or PlanMerge.ListPastedKeys(db)
+  local one = type(bossKey) == "string" and bossKey ~= ""
+  countClear(pasteClears, one and bossKey or "")
+  local keys = one and { bossKey } or PlanMerge.ListPastedKeys(db)
   local cleared = 0
   for k = 1, #keys do
     if PlanMerge.GetPasteInfo(keys[k], db) then
@@ -394,6 +412,7 @@ function PlanMerge.ClearBoss(bossKey, dbOverride)
   local bucket = getBucket(db, bossKey, true)
   bucket.overrides = {}
   bucket.custom = {}
+  countClear(bossClears, bossKey)
   stampRev(bucket)
   return true
 end
@@ -464,6 +483,245 @@ function PlanMerge.ReconcilePersonal(data, dbOverride)
     end
   end
   return { applied = applied }
+end
+
+-- ---- Edits for the in-game timeline (Wave 6.1b) -----------------------------
+--
+-- Values are copied in and out: no caller ever holds a table from SavedVariables.
+
+--- Set a field to this in `UpdateCustom` to remove it.
+PlanMerge.REMOVE = {}
+
+-- What the server keeps of an override (`guild-cloud-server/personal.mjs`).
+local OVERRIDE_TYPES = {
+  hidden = "boolean", muted = "boolean", offset = "number", countdown = "number",
+  text = "string", soundName = "string", ttsText = "string",
+}
+local MAX_OVERRIDE_TEXT = 500
+local MAX_CUSTOM_TEXT = 4000
+local MAX_NESTED = 64 -- entries in a nested list or object
+
+-- Length as the server counts it (JavaScript string length, UTF-16 units).
+local function textLength(s)
+  local n = 0
+  for i = 1, #s do
+    local b = string.byte(s, i)
+    if b < 0x80 or b >= 0xC0 then
+      n = n + (b >= 0xF0 and 2 or 1)
+    end
+  end
+  return n
+end
+
+local function isValue(v, maxText)
+  local kind = type(v)
+  if kind == "string" then
+    return textLength(v) <= maxText
+  end
+  if kind == "number" then
+    return v == v and v ~= math.huge and v ~= -math.huge
+  end
+  return kind == "boolean"
+end
+
+--- A copy of `v` as a custom entry may store it (a value, or a table one level
+--- deep, MAX_NESTED entries), or nil. The server refuses the whole upload over
+--- anything else.
+function PlanMerge.Storable(v)
+  if type(v) ~= "table" then
+    if isValue(v, MAX_CUSTOM_TEXT) then
+      return v
+    end
+    return nil
+  end
+  local keys = {}
+  for k, x in pairs(v) do
+    if isValue(x, MAX_CUSTOM_TEXT) then
+      keys[#keys + 1] = k
+    end
+  end
+  if #keys > MAX_NESTED then
+    -- Keep the start of a list.
+    table.sort(keys, function(a, b)
+      local x, y = type(a) == "number", type(b) == "number"
+      if x ~= y then
+        return x
+      elseif x then
+        return a < b
+      end
+      return tostring(a) < tostring(b)
+    end)
+  end
+  local out = {}
+  for i = 1, math.min(#keys, MAX_NESTED) do
+    out[keys[i]] = v[keys[i]]
+  end
+  return out
+end
+
+--- `fields` cut down to the override fields the server keeps, or nil when empty.
+function PlanMerge.CleanOverride(fields)
+  local out = {}
+  if type(fields) == "table" then
+    for k, kind in pairs(OVERRIDE_TYPES) do
+      local v = fields[k]
+      if type(v) == kind and isValue(v, MAX_OVERRIDE_TEXT) then
+        out[k] = v
+      end
+    end
+  end
+  if next(out) == nil then
+    return nil
+  end
+  return out
+end
+
+local function findCustom(bucket, id)
+  local list = bucket and bucket.custom
+  if type(list) == "table" then
+    for i = 1, #list do
+      if type(list[i]) == "table" and list[i].id == id then
+        return i, list[i]
+      end
+    end
+  end
+  return nil
+end
+
+--- A copy of the override for `reminderId`, or nil.
+function PlanMerge.GetOverride(bossKey, reminderId, dbOverride)
+  local bucket = getBucket(dbOverride or (RF.Profile and RF.Profile.GetDB()), bossKey)
+  local ov = bucket and type(bucket.overrides) == "table" and bucket.overrides[tostring(reminderId)]
+  if type(ov) ~= "table" then
+    return nil
+  end
+  return deepCopy(ov)
+end
+
+--- A copy of the raider's own entry `id` and its place in the list, or nil.
+function PlanMerge.GetCustom(bossKey, id, dbOverride)
+  local bucket = getBucket(dbOverride or (RF.Profile and RF.Profile.GetDB()), bossKey)
+  local index, entry = findCustom(bucket, id)
+  if not index then
+    return nil
+  end
+  return deepCopy(entry), index
+end
+
+--- Replace the whole override for `reminderId` (`SetOverride` can only add or change
+--- fields). Nil, or nothing the server keeps, removes it. False when nothing to do.
+function PlanMerge.ReplaceOverride(bossKey, reminderId, fields, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  if type(bossKey) ~= "string" or bossKey == "" or reminderId == nil then
+    return false
+  end
+  local ov = PlanMerge.CleanOverride(fields)
+  local id = tostring(reminderId)
+  local bucket = getBucket(db, bossKey, ov ~= nil)
+  if not bucket or (not ov and (type(bucket.overrides) ~= "table" or bucket.overrides[id] == nil)) then
+    return false
+  end
+  if type(bucket.overrides) ~= "table" then
+    bucket.overrides = {}
+  end
+  bucket.overrides[id] = ov
+  stampRev(bucket)
+  return true
+end
+
+--- Add a reminder of the raider's own. `fields` are the entry's timing and content;
+--- `id`, `kind`, `source`, `at` and `baseRev` are set here. Returns the id.
+function PlanMerge.AddCustom(bossKey, fields, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  if type(bossKey) ~= "string" or bossKey == "" or type(fields) ~= "table" then
+    return nil
+  end
+  local bucket = getBucket(db, bossKey, true)
+  if not bucket then
+    return nil
+  end
+  if type(bucket.custom) ~= "table" then
+    bucket.custom = {}
+  end
+  local entry = {}
+  for k, v in pairs(fields) do
+    if type(k) == "string" and v ~= PlanMerge.REMOVE then
+      entry[k] = PlanMerge.Storable(v)
+    end
+  end
+  local at = math.floor(RF.ServerTime())
+  -- The counter is saved, so a deleted line's id is never handed out again.
+  local seq, id = tonumber(db.personalSeq) or 0, nil
+  repeat
+    seq = seq + 1
+    id = string.format("own:%d:%d", at, seq)
+  until not findCustom(bucket, id)
+  db.personalSeq = seq
+  local enc, diff = string.match(bossKey, "^(%d+)%-(%d+)$")
+  local plan = enc and PlanMerge.SelectActivePlan(tonumber(enc), tonumber(diff), nil, db)
+  entry.id, entry.kind, entry.source, entry.at = id, "reminder", "added", at
+  entry.baseRev = plan and tonumber(plan.planRev) or 0
+  bucket.custom[#bucket.custom + 1] = entry
+  stampRev(bucket)
+  return id
+end
+
+--- Merge `fields` into the raider's own entry `id` (added or pasted). `REMOVE` drops
+--- a field. `id`, `source` and `at` never change: an edited paste stays a paste, so
+--- the next paste or `/rf paste clear` still replaces it (decided here only).
+function PlanMerge.UpdateCustom(bossKey, id, fields, dbOverride)
+  local bucket = getBucket(dbOverride or (RF.Profile and RF.Profile.GetDB()), bossKey)
+  local index, entry = findCustom(bucket, id)
+  if not index or type(fields) ~= "table" then
+    return false
+  end
+  for k, v in pairs(fields) do
+    if type(k) == "string" and k ~= "id" and k ~= "source" and k ~= "at" then
+      local value = PlanMerge.Storable(v)
+      -- The server needs a string `kind` and a numeric `baseRev` on every entry.
+      local required = (k == "kind" and "string") or (k == "baseRev" and "number")
+      if v == PlanMerge.REMOVE then
+        if not required then
+          entry[k] = nil
+        end
+      elseif value ~= nil and (not required or type(value) == required) then
+        entry[k] = value
+      end
+    end
+  end
+  stampRev(bucket)
+  return true
+end
+
+--- Delete the raider's own entry `id`. Returns it and the place it had.
+function PlanMerge.RemoveCustom(bossKey, id, dbOverride)
+  local bucket = getBucket(dbOverride or (RF.Profile and RF.Profile.GetDB()), bossKey)
+  local index, entry = findCustom(bucket, id)
+  if not index then
+    return nil
+  end
+  table.remove(bucket.custom, index)
+  stampRev(bucket)
+  return entry, index
+end
+
+--- Put a removed entry back at `index`. False when its id is in use again.
+function PlanMerge.RestoreCustom(bossKey, entry, index, dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  if type(bossKey) ~= "string" or bossKey == "" or type(entry) ~= "table" or type(entry.id) ~= "string" then
+    return false
+  end
+  local bucket = getBucket(db, bossKey, true)
+  if not bucket or findCustom(bucket, entry.id) then
+    return false
+  end
+  if type(bucket.custom) ~= "table" then
+    bucket.custom = {}
+  end
+  local last = #bucket.custom + 1
+  table.insert(bucket.custom, math.max(1, math.min(tonumber(index) or last, last)), deepCopy(entry))
+  stampRev(bucket)
+  return true
 end
 
 --- One-time move of 0.1.0's `pastedNotes` plans into the personal layer.
@@ -677,32 +935,44 @@ local function shiftTime(rem, offset)
   rem.absT = roundTime(math.max(0, absT + newPt - pt))
 end
 
---- Also keeps the line's own time and text (`base`) for the pasted-twin check.
+--- Also keeps the values from before the override (`baseAbsT`, `base`) for the
+--- timeline window. Compile time only, never per tick.
 local function applyPersonalOverride(rem, override)
-  rem.base = { t = rem.t, text = rem.text }
+  rem.baseAbsT = rem.absT
+  rem.base = {
+    t = rem.t, pt = rem.pt,
+    text = rem.text, soundName = rem.soundName, ttsText = rem.ttsText, countdown = rem.countdown,
+  }
   if type(override) ~= "table" then
     return rem
   end
   if override.muted == true then
     rem.muted = true
+    rem.edited = true
   end
   if override.hidden == true then
     rem.hidden = true
+    rem.edited = true
   end
   if type(override.offset) == "number" and override.offset ~= 0 then
     shiftTime(rem, override.offset)
+    rem.edited = true
   end
   if type(override.text) == "string" and override.text ~= "" then
     rem.text = override.text
+    rem.edited = true
   end
   if type(override.soundName) == "string" and override.soundName ~= "" then
     rem.soundName = override.soundName
+    rem.edited = true
   end
   if type(override.ttsText) == "string" and override.ttsText ~= "" then
     rem.ttsText = override.ttsText
+    rem.edited = true
   end
   if type(override.countdown) == "number" then
     rem.countdown = override.countdown
+    rem.edited = true
   end
   return rem
 end
@@ -805,12 +1075,14 @@ end
 --- and each personal entry carries the `bucketKey` it is stored in.
 --- Returns `reminders` (personal or shared per `opts.includeShared`), `allLines`
 --- (for the Static Raid Note), `staticLines`, and `assignments` (this raider's
---- ready-check lines).
+--- ready-check lines). `opts.includeHidden` keeps the lines the raider hid, flagged
+--- `hidden`, so the timeline can bring them back.
 function PlanMerge.CompilePlan(plan, timeline, identity, opts)
   opts = opts or {}
   local TagMatcher = Reminders.TagMatcher
   local roster = opts.roster or (RF.GetData() and RF.GetData().roster) or nil
   local includeShared = opts.includeShared == true
+  local includeHidden = opts.includeHidden == true
   local db = opts.db or (RF.Profile and RF.Profile.GetDB())
   local bossKey = opts.bossKey or (plan and PlanMerge.BossKey(plan.encounterId, plan.difficultyId)) or UNTAGGED_KEY
   local personalBucket = (type(db) == "table" and type(db.personalReminders) == "table") and db.personalReminders[bossKey] or nil
@@ -873,7 +1145,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
             glowUnits = Reminders.NoteParser.ParseGlowUnits(r.glowUnits),
           }, overridesMap[r.id])
           planLines[#planLines + 1] = entry
-          if not entry.hidden then
+          if includeHidden or not entry.hidden then
             allLines[#allLines + 1] = entry
             if isMine or includeShared then
               reminders[#reminders + 1] = entry
@@ -920,7 +1192,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               duration = tonumber(cd.dur),
             }, overridesMap["cd:" .. tostring(cdId)])
             planLines[#planLines + 1] = entry
-            if not entry.hidden then
+            if includeHidden or not entry.hidden then
               allLines[#allLines + 1] = entry
               if isMine or includeShared then
                 reminders[#reminders + 1] = entry
@@ -953,7 +1225,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               duration = tonumber(note.dur),
             }, overridesMap["note:" .. tostring(noteId)])
             planLines[#planLines + 1] = entry
-            if not entry.hidden then
+            if includeHidden or not entry.hidden then
               allLines[#allLines + 1] = entry
               if isMine or includeShared then
                 reminders[#reminders + 1] = entry
@@ -993,6 +1265,8 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           id = id,
           kind = "personal",
           bucketKey = key,
+          source = c.source,
+          edited = c.edited == true or nil,
           isMine = TagMatcher.MatchesTagString(c.tag, identity, roster),
           ownerName = (pasted and c.tag) or (identity and identity.name) or "Me",
           audience = c.tag,
@@ -1018,7 +1292,9 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           colors = Reminders.NoteParser.ParseColors(c.colors),
           glowUnits = Reminders.NoteParser.ParseGlowUnits(c.glowUnits),
         }, overrides[id])
-        if not entry.hidden and not (pasted and planAlreadyHas(planLines, entry)) then
+        -- A pasted line the raider has since edited is theirs, never a repeat.
+        local repeated = pasted and c.edited ~= true and planAlreadyHas(planLines, entry)
+        if (includeHidden or not entry.hidden) and not repeated then
           allLines[#allLines + 1] = entry
           if entry.isMine or includeShared then
             reminders[#reminders + 1] = entry
