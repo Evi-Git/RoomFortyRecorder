@@ -99,6 +99,9 @@ Object.defineProperty(window, 'electron', {
 
 // Imported here: the app modules read window.electron as they load.
 import MyLootCard from '../../../renderer/home/cards/MyLootCard';
+import LootPage from '../../../renderer/loot/LootPage';
+import { local, PREF } from '../../../renderer/prefs';
+import { TabContext } from '../../../renderer/tabs/tabs';
 
 const CID = 'haaaaaa1';
 const card = (name: string, discordId: string) => ({
@@ -155,6 +158,31 @@ beforeEach(() => {
   };
 });
 afterEach(cleanup);
+
+const open = async (tab: string) => {
+  local.setString(PREF.lootTab, tab);
+  const view = render(
+    <TabContext.Provider value={{ active: true } as never}>
+      <LootPage />
+    </TabContext.Provider>,
+  );
+  await settle();
+  return view;
+};
+
+describe('My wishlist', () => {
+  test('opened while the server is down, offers Try again, not a card claim', async () => {
+    server.up = false;
+    const view = await open('mine');
+    expect(view.container.textContent).toContain("Couldn't load the raid team");
+    expect(view.container.textContent).not.toContain('Claim a Roster card');
+
+    server.up = true;
+    fireEvent.click(view.getByText('Try again'));
+    await settle();
+    expect(view.container.textContent).toContain('Minechar');
+  });
+});
 
 describe('Home "My loot"', () => {
   const props = (signInState: string) =>

@@ -20,6 +20,7 @@ import { getWoWClassColor } from '../../rendererutils';
 import { isClassToken, specLabel, specsOfClass } from '../../roster/classData';
 import { characterKey } from '../../roster/model';
 import { useRosterReport } from '../../roster/useRoster';
+import { refreshPermissions } from '../../usePermissions';
 import { deleteSim, getLedger, getSims } from '../api';
 import { useLootContext } from '../context';
 import {
@@ -346,12 +347,30 @@ const MyWishlistTab = () => {
   }, [table.table, specFilterOnly, activeChar, activeSpec]);
 
   if (!me.pid || me.cids.length === 0) {
+    let notice = (
+      <EmptyState>
+        Claim a Roster card and add your character on the Roster page first to
+        build your wishlist and import sims.
+      </EmptyState>
+    );
+    // Only say that once the team and who I am are both known.
+    if (team.status === 'failed') {
+      notice = (
+        <ErrorState
+          error={team.error ?? ''}
+          what="Couldn't load the raid team"
+          onRetry={() => {
+            team.reload();
+            refreshPermissions(); // asks who I am again too
+          }}
+        />
+      );
+    } else if (team.status === 'loading' || !me.discordId) {
+      notice = <LoadingState label="Loading your characters…" />;
+    }
     return (
       <div className="flex flex-col gap-4">
-        <EmptyState>
-          Claim a Roster card and add your character on the Roster page first to
-          build your wishlist and import sims.
-        </EmptyState>
+        {notice}
         <SimImportBox
           selectedCid={null}
           onImported={() => {
