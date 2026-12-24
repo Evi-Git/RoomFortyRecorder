@@ -624,10 +624,12 @@ export const createLoot = ({
     const raids = [];
     for (const raidId of raidIds) {
       // eslint-disable-next-line no-await-in-loop -- a season has 1 to 3 raids
-      const inst = journal ? await journal.instance(raidId, { refresh }).catch(() => null) : null;
+      const inst = journal ? await journal.instance(raidId, { refresh }).catch(() => undefined) : undefined;
       if (!inst) {
-        raids.push({ id: raidId, name: String(raidId), bosses: [] });
-        pending += 1;
+        // null with Blizzard keys set is "no such raid"; anything else may still load.
+        const missing = inst === null && journal.configured !== false;
+        raids.push({ id: raidId, name: String(raidId), bosses: [], ...(missing ? { missing: true } : {}) });
+        if (!missing) pending += 1;
         continue;
       }
       // eslint-disable-next-line no-await-in-loop
@@ -637,7 +639,8 @@ export const createLoot = ({
         name: inst.name,
         bosses: inst.encounters.map((e, i) => {
           const loot = loots[i];
-          if (!loot) pending += 1;
+          // null is "Blizzard has no drops for this boss"; undefined failed or timed out.
+          if (loot === undefined || (!loot && journal.configured === false)) pending += 1;
           return {
             journalId: e.id,
             encounterId: combatByJournal.get(e.id) ?? combatByName.get(norm(e.name)) ?? null,

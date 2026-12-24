@@ -462,3 +462,26 @@ test('createJsonStore: a file that cannot be read is never replaced by an empty 
   await store.flush();
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rows, { a: 1 });
 });
+
+test('loot table: a raid or boss Blizzard does not know is not "still loading", a failed one is', async () => {
+  const collab = await seeded();
+  await post(collab, 'officer', LOOT_TYPE, SETTINGS_ID, [set(['seasons', 'smid2'], { label: 'S2', startAt: 1000, raids: [1317, 4242] })]);
+  const journal = fakeJournal();
+  journal.items = async () => ({ items: {}, pending: 0 });
+  journal.encounterLoot = async () => null;
+  const tableWith = async () => {
+    const loot = createLoot({ storage: tmp(), collab, pullDesk: () => ({ lootJournal: { journal, season: { zone: async () => null }, journalIdOf: () => null } }) });
+    const t = await loot.table();
+    await loot.close();
+    return t;
+  };
+  const known = await tableWith();
+  assert.equal(known.pending, 0);
+  assert.deepEqual(known.raids.map((r) => r.missing ?? false), [false, true]);
+  journal.instance = async () => {
+    throw new Error('Blizzard is down');
+  };
+  const down = await tableWith();
+  assert.equal(down.pending, 2);
+  assert.equal(down.raids.some((r) => r.missing), false);
+});

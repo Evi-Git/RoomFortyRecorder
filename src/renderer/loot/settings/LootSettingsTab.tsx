@@ -99,6 +99,14 @@ const LootSettingsTab = () => {
     return map;
   }, [table.table]);
 
+  const missingRaids = React.useMemo(
+    () =>
+      new Set(
+        (table.table?.raids ?? []).filter((r) => r.missing).map((r) => r.id),
+      ),
+    [table.table],
+  );
+
   const [openedAt] = React.useState(() => Date.now());
   const currentSeason = React.useMemo(
     () => seasonAt(settings.data, openedAt),
@@ -341,6 +349,12 @@ const LootSettingsTab = () => {
                             {raidNameById.get(rid)
                               ? `${raidNameById.get(rid)} (${rid})`
                               : `Instance #${rid}`}
+                            {missingRaids.has(rid) && (
+                              <span className="text-error-text">
+                                {' '}
+                                not found in the journal
+                              </span>
+                            )}
                           </span>
                         ))
                       )}

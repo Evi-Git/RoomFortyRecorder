@@ -359,6 +359,8 @@ export type LootTableRaid = {
   id: number;
   name: string;
   bosses: LootTableBoss[];
+  /** Blizzard's journal has no raid with this id. */
+  missing?: true;
 };
 
 export type LootTable = {
