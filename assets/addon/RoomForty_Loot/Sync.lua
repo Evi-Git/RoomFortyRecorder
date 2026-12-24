@@ -325,7 +325,8 @@ local function stale(entry)
   return RF.ServerTime() - entry.at > OUTBOX_AGE
     or (entry.data.s ~= nil and not db().lootSessions[entry.data.s])
     -- A hand-over that has since ended or been replaced must not come back.
-    or (entry.kind == "L_LEAD" and not (handOver() and handOver().q == entry.data.q))
+    or (entry.kind == "L_LEAD"
+      and not (handOver() and handOver().q == entry.data.q and handOver().c == entry.data.c))
 end
 
 --- Hand Comms one message at a time, and only when its queue is empty: past 128

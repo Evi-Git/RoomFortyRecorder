@@ -11743,6 +11743,21 @@ runMockedWoWTests(qolDisplayTests)
     end
   end)
 
+  test("6.2a loot: a hand-over that ended before it was sent stays unsent", function()
+    local w, old, new, _, officer = raid()
+    old.RF.Comms.IsLockedDown = function() return true end
+    assertTrue(old.Loot.HandOver(key("Officer")))
+    deliver(w)
+    w.assist.Officer = nil
+    old.Loot.OnRosterUpdate()
+    w.assist.Officer = true
+    old.RF.Comms.IsLockedDown = function() return false end
+    advance(w, 20)
+    for _, c in ipairs({ old, new, officer }) do
+      assertEqual(c.Loot.LootLeader(), key("Oldlead"), c.name)
+    end
+  end)
+
   test("6.2a loot: the test session is announced once it is fully seeded", function()
     local w = newWorld()
     w.group = { "Raider" }
