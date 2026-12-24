@@ -184,6 +184,33 @@ describe('My wishlist', () => {
   });
 });
 
+const addSeason = async (view: ReturnType<typeof render>) => {
+  const type = (label: string, value: string) =>
+    fireEvent.change(view.getByLabelText(label), { target: { value } });
+  type('Season ID', 'smid3');
+  type('Season label', 'Midnight S3');
+  type('Raid journal instance IDs', '1400');
+  fireEvent.click(view.getByText('Save'));
+  await settle();
+};
+
+describe('Loot settings', () => {
+  test('shows no form until the settings loaded, so a save is never lost', async () => {
+    server.up = false;
+    const view = await open('settings');
+    expect(view.container.textContent).toContain(
+      "Couldn't load Loot settings",
+    );
+    expect(view.queryByLabelText('Season ID')).toBeNull();
+
+    server.up = true;
+    fireEvent.click(view.getByText('Try again'));
+    await settle();
+    await addSeason(view);
+    expect(server.posts).toHaveLength(1);
+  });
+});
+
 describe('Home "My loot"', () => {
   const props = (signInState: string) =>
     ({

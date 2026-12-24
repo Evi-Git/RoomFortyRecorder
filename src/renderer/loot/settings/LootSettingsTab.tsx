@@ -12,6 +12,7 @@ import {
   settingsFieldClass,
   useScopedIds,
 } from '../../components/SettingsCard/SettingsCard';
+import { ErrorState, LoadingState } from '../../components/States/States';
 import Switch from '../../components/Switch/Switch';
 import { useLootContext } from '../context';
 import {
@@ -256,6 +257,21 @@ const LootSettingsTab = () => {
     });
     if (ops.length > 0) settings.send(ops);
   };
+
+  // Without the document these would be the built-in defaults, and a change
+  // would go nowhere.
+  if (settings.status === 'failed') {
+    return (
+      <ErrorState
+        error={settings.error ?? ''}
+        what="Couldn't load Loot settings"
+        onRetry={settings.reload}
+      />
+    );
+  }
+  if (settings.status === 'loading') {
+    return <LoadingState label="Loading Loot settings…" />;
+  }
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
