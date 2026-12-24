@@ -10858,6 +10858,18 @@ test("spec profiles: the switch is per account, works both ways and applies at l
   assertEqual(P.Get("core.specProfileSync"), false)
 end)
 
+test("Always Promote keeps a realm with a space together", function()
+  local AI = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty_QoL/Core", "RoomForty_QoL/AutoInvite" }).RoomForty.QoL.AutoInvite
+  local function promotes(name, list) return AI.ShouldPromote(name, nil, false, 2, list, 0) end
+  assertTrue(promotes("Bob-BurningLegion", "Bob-Burning Legion"))
+  assertFalse(promotes("Legion", "Bob-Burning Legion"))
+  assertTrue(promotes("Bob-BurningLegion", "Ann, Bob-Burning Legion; Cid"))
+  for _, list in ipairs({ "Ann Bob", "Ann Bob-Area52", "Ann-Area52 Bob-Area52", "Ann,Bob" }) do
+    assertTrue(promotes("Ann-Area52", list), list)
+    assertTrue(promotes("Bob-Area52", list), list)
+  end
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

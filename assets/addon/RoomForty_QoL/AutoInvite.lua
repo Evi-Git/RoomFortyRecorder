@@ -51,15 +51,35 @@ function AutoInvite.MatchesKeyword(msg, rawKeywords)
   return false
 end
 
+-- One part of the list, between commas. Spaces also separate names, except
+-- after a single "-", where they belong to the realm ("Bob-Burning Legion").
+local function splitNames(part)
+  local words, dashed, first = {}, 0, nil
+  for word in string.gmatch(part, "%S+") do
+    words[#words + 1] = word
+    if string.find(word, "-", 1, true) then
+      dashed = dashed + 1
+      first = first or #words
+    end
+  end
+  if dashed == 1 and first < #words then
+    words[first] = table.concat(words, " ", first)
+    for i = #words, first + 1, -1 do words[i] = nil end
+  end
+  return words
+end
+
 function AutoInvite.ParseNameSet(raw)
   local set = {}
   if RF.IsSecret(raw) or type(raw) ~= "string" then return set end
-  for token in string.gmatch(raw, "[^,%s;]+") do
-    local key = RF.AddonKey(token)
-    if key ~= "" then set[key] = true end
-    if not string.find(token, "-", 1, true) then
-      local short = string.lower(QoL.ShortName(token))
-      if short ~= "" then set[short] = true end
+  for part in string.gmatch(raw, "[^,;]+") do
+    for _, token in ipairs(splitNames(part)) do
+      local key = RF.AddonKey(token)
+      if key ~= "" then set[key] = true end
+      if not string.find(token, "-", 1, true) then
+        local short = string.lower(QoL.ShortName(token))
+        if short ~= "" then set[short] = true end
+      end
     end
   end
   return set
