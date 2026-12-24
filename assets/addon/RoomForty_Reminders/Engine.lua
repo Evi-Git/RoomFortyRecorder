@@ -133,6 +133,9 @@ function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit
   local bossKey = Reminders.PlanMerge.BossKey(encounterId, difficultyId)
   local compiled, allLines, staticLines, assignments =
     compilePlan(plan, timeline, bossKey, identityOverride or RF.GetPlayerIdentity())
+  if RF.EncounterBus then
+    RF.EncounterBus.SetSavedPhases(timeline and timeline.phases)
+  end
   runtime.reminders = compiled
   runtime.allLines = allLines
   runtime.staticLines = staticLines
@@ -411,10 +414,19 @@ function Engine.SetPhase(phaseNum, now, source)
     return
   end
   local t = now or RF.Now()
+  local isBossMod = source == "bigwigs" or source == "dbm"
   runtime.phase = n
   -- Allow live boss mod (BigWigs/DBM) to replace an earlier static timeline phase start (C6).
-  if not runtime.phaseStartedAt[n] or source == "bigwigs" or source == "dbm" then
+  if not runtime.phaseStartedAt[n] or isBossMod then
     runtime.phaseStartedAt[n] = t
+  end
+  if isBossMod then
+    -- The saved times were ahead of the fight: those phases haven't started yet.
+    for stage in pairs(runtime.phaseStartedAt) do
+      if stage > n then
+        runtime.phaseStartedAt[stage] = nil
+      end
+    end
   end
 end
 
@@ -506,7 +518,7 @@ function Engine.RemainingFor(rem, now)
     return nil
   end
   if rem.timer == "phase" and (rem.ph or 1) > 1 then
-    local pStart = runtime.phaseStartedAt[rem.ph]
+    local pStart = runtime.phaseStartedAt[rem.stage or rem.ph]
     if not pStart then
       return nil
     end
@@ -547,10 +559,12 @@ local function advanceSimPhases(t)
   local elapsed = t - runtime.startedAt
   for i = 1, #phases do
     local p = phases[i]
-    if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number"
-      and p.n > runtime.phase and elapsed >= p.t then
-      runtime.phase = p.n
-      runtime.phaseStartedAt[p.n] = runtime.startedAt + p.t
+    if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
+      local stage = p.stage or p.n
+      if stage > runtime.phase and elapsed >= p.t then
+        runtime.phase = stage
+        runtime.phaseStartedAt[stage] = runtime.startedAt + p.t
+      end
     end
   end
 end

@@ -11,6 +11,8 @@
 --   * Phase detection: hooks BigWigs (`BigWigs_SetStage`), DBM (`DBM_SetStage`),
 --     and falls back to Data.lua `bossTimelines[enc-diff].phases` timestamps so
 --     phase-relative reminders keep working with zero CLEU.
+--   * One clock: `state.phase` counts as Northern Sky notes do: 1, 2, 2.5 (an
+--     intermission), 3. It never repeats a number, also where a boss mod does.
 
 local RF = _G.RoomForty
 local Bus = {}
@@ -26,6 +28,11 @@ local state = {
   phase = 1,
   phaseStartedAt = 0,
   phaseSource = "pull",
+  -- The last phase that isn't a guess from the saved times, and who said so.
+  realPhase = 1,
+  bossMod = nil,
+  bossStage = nil, -- the boss mod's own number for it
+  savedPhases = nil,
   pullEndAt = 0,
   breakEndAt = 0,
   lastBossHealth = nil,
@@ -56,6 +63,101 @@ function Bus.HasBossMod()
   return hookedBigWigs or hookedDBM
 end
 
+-- ---- Phase numbers ---------------------------------------------------------
+
+local NUMBER_WORDS = { one = 1, two = 2, three = 3, four = 4, five = 5, six = 6, seven = 7, eight = 8, nine = 9, ten = 10 }
+
+-- 3 for "Stage Three: ...", "Phase 3" and "P3"; nil when the label has no whole number.
+local function labelNumber(label)
+  local text = string.lower(tostring(label or ""))
+  local word = string.match(text, "%f[%a]stage%s+([%w%.]+)") or string.match(text, "%f[%a]phase%s+([%w%.]+)")
+    or string.match(text, "%f[%w]p(%d[%d%.]*)")
+  local n = word and (NUMBER_WORDS[word] or tonumber(word))
+  return n and n % 1 == 0 and n or nil
+end
+
+local function isIntermission(phase)
+  if type(phase.intermission) == "boolean" then
+    return phase.intermission
+  end
+  return string.find(string.lower(tostring(phase.label or "")), "intermission", 1, true) ~= nil
+end
+
+-- A second intermission in a row goes halfway to the next whole number (1.5, 1.75).
+local function nextStage(last, half)
+  local whole = math.floor(last) + 1
+  return half and (last + whole) / 2 or whole
+end
+
+--- Number a saved timeline's phases as the clock does: writes `stage` next to `n`
+--- (`n` counts every phase and is what plans store). Returns them in time order.
+function Bus.NumberPhases(phases)
+  local order = {}
+  for i = 1, type(phases) == "table" and #phases or 0 do
+    local p = phases[i]
+    if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
+      order[#order + 1] = p
+    end
+  end
+  table.sort(order, function(a, b)
+    if a.t ~= b.t then
+      return a.t < b.t
+    end
+    return a.n < b.n
+  end)
+  local last = 0
+  for i = 1, #order do
+    last = nextStage(last, i > 1 and isIntermission(order[i]))
+    order[i].stage = last
+  end
+  return order
+end
+
+--- The saved phases of the boss being fought: their labels place a boss mod's stage.
+function Bus.SetSavedPhases(phases)
+  local order = Bus.NumberPhases(phases)
+  state.savedPhases = #order > 1 and order or nil
+end
+
+-- The phase a boss mod's `stage` starts. Its number is only a name: bosses repeat
+-- them (1, 2, 1, 2), so a change is the next phase, unless a later saved phase has
+-- that same number in its label (an intermission was skipped).
+local function phaseForStage(stage, isFirst)
+  local base, saved = state.realPhase, state.savedPhases
+  local here, later = nil, nil
+  for i = 1, #(saved or {}) do
+    local p = saved[i]
+    local number = p.stage % 1 == 0 and labelNumber(p.label) or nil
+    if p.stage == base then
+      here = number
+    elseif p.stage > base and number == stage and not later then
+      later = p.stage
+    end
+  end
+  if isFirst and stage == (here or base) then
+    return base
+  end
+  if later then
+    return later
+  end
+  -- With nothing saved to count along, the mod's own number is the best there is.
+  if stage > base and (not saved or (isFirst and stage == state.phase)) then
+    return stage
+  end
+  if isFirst and stage < base then
+    return base
+  end
+  return nextStage(base, stage % 1 > 0)
+end
+
+local function resetPhase(t)
+  state.phase = 1
+  state.phaseStartedAt = t
+  state.phaseSource = "pull"
+  state.realPhase = 1
+  state.bossMod, state.bossStage = nil, nil
+end
+
 local function persistActiveEncounter()
   local db = RF.Profile and RF.Profile.GetDB()
   if type(db) ~= "table" then
@@ -71,6 +173,7 @@ local function persistActiveEncounter()
       phase = state.phase,
       phaseStartedEpoch = RF.ServerTime() - math.max(0, RF.Now() - state.phaseStartedAt),
       phaseSource = state.phaseSource,
+      realPhase = state.realPhase,
     }
   else
     db.activeEncounter = nil
@@ -85,9 +188,8 @@ function Bus.StartEncounter(encounterId, encounterName, difficultyId, groupSize,
   state.difficultyId = RF.SafeNumber(difficultyId, 16)
   state.groupSize = RF.SafeNumber(groupSize, 20)
   state.startedAt = t
-  state.phase = 1
-  state.phaseStartedAt = t
-  state.phaseSource = "pull"
+  resetPhase(t)
+  state.savedPhases = nil -- `ENCOUNTER_STARTED` loads this boss's
   state.pullEndAt = 0
   state.lastBossHealth = nil
   if state.breakEndAt > 0 then
@@ -140,6 +242,8 @@ function Bus.RecoverEncounterOnLogin(now)
     state.phase = tonumber(saved.phase) or 1
     state.phaseStartedAt = t - phaseElapsed
     state.phaseSource = saved.phaseSource or "pull"
+    state.realPhase = tonumber(saved.realPhase) or state.phase
+    state.bossMod, state.bossStage = nil, nil
     if RF.Comms then
       RF.Comms.SetInEncounter(true)
     end
@@ -152,9 +256,7 @@ function Bus.RecoverEncounterOnLogin(now)
   state.difficultyId = 0
   state.groupSize = 0
   state.startedAt = t
-  state.phase = 1
-  state.phaseStartedAt = t
-  state.phaseSource = "pull"
+  resetPhase(t)
   state.lastBossHealth = nil
   if RF.Comms then
     RF.Comms.SetInEncounter(true)
@@ -162,16 +264,25 @@ function Bus.RecoverEncounterOnLogin(now)
   return false
 end
 
+--- `phaseNum`: a boss mod's own stage number, else a phase as the clock counts it.
 function Bus.SetPhase(phaseNum, source, now)
   local n = RF.SafeNumber(phaseNum, nil)
   if not n or n < 1 then
     return false
   end
-  n = math.floor(n)
   if not state.inEncounter then
     return false
   end
   local isBossMod = (source == "bigwigs" or source == "dbm")
+  if isBossMod then
+    -- The first boss mod to report owns the fight: two would count each phase twice.
+    if (state.bossMod and state.bossMod ~= source) or n == state.bossStage then
+      return false
+    end
+    local stage = n
+    n = phaseForStage(stage, state.bossMod == nil)
+    state.bossMod, state.bossStage = source, stage
+  end
   if source == "timeline" then
     -- Only yield to a boss mod that has actually reported for this encounter (F1).
     if state.phaseSource == "bigwigs" or state.phaseSource == "dbm" then
@@ -180,6 +291,9 @@ function Bus.SetPhase(phaseNum, source, now)
     if n == state.phase then
       return false
     end
+  end
+  if source ~= "timeline" then
+    state.realPhase = n
   end
   if n == state.phase then
     if isBossMod then
@@ -218,8 +332,9 @@ function Bus.CheckTimelinePhases(phases, now)
   for i = 1, #phases do
     local p = phases[i]
     if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
-      if p.n > targetPhase and elapsed >= p.t then
-        targetPhase = p.n
+      local stage = p.stage or p.n
+      if stage > targetPhase and elapsed >= p.t then
+        targetPhase = stage
       end
     end
   end
@@ -451,9 +566,8 @@ function Bus.ResetForTests()
   state.difficultyId = nil
   state.groupSize = nil
   state.startedAt = 0
-  state.phase = 1
-  state.phaseStartedAt = 0
-  state.phaseSource = "pull"
+  resetPhase(0)
+  state.savedPhases = nil
   state.pullEndAt = 0
   state.breakEndAt = 0
   state.lastBossHealth = nil

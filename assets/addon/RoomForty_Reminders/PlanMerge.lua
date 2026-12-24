@@ -858,6 +858,39 @@ function PlanMerge.AcceptLivePush(plan, dbOverride)
   return true, bossKey
 end
 
+-- Phase numbers. Plans and your own lines store `n`, the count of the saved
+-- timeline's phases; notes (pasted or pushed) store Northern Sky's number, which is
+-- also the encounter clock's: `stage` (see `EncounterBus.NumberPhases`). Everything
+-- compiled carries both: `ph` = `n` to draw and edit by, `stage` to play by.
+
+-- Past the last saved phase both go up by one a phase. Unchanged when there is
+-- nothing to tell them apart.
+local function convertPhase(order, value, from, to)
+  value = tonumber(value)
+  local last = order[#order]
+  if not value or not last then
+    return value
+  end
+  for i = 1, #order do
+    if order[i][from] == value then
+      return order[i][to]
+    end
+  end
+  if value > last[from] then
+    return math.floor(last[to]) + value - math.floor(last[from])
+  end
+  return value
+end
+
+--- The `n` for a note's phase number, and back.
+function PlanMerge.PhaseOfNote(order, stage)
+  return convertPhase(order, stage, "stage", "n")
+end
+
+function PlanMerge.StageOfPhase(order, n)
+  return convertPhase(order, n, "n", "stage")
+end
+
 --- Compute `(timer, ph, pt, absT)` matching `src/renderer/plans/layout.ts:90` (C16).
 local function resolveTiming(item, timeline)
   local phases = (type(timeline) == "table" and type(timeline.phases) == "table") and timeline.phases or nil
@@ -1160,6 +1193,14 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
   local personalBucket = (type(db) == "table" and type(db.personalReminders) == "table") and db.personalReminders[bossKey] or nil
   local overridesMap = (type(personalBucket) == "table" and type(personalBucket.overrides) == "table") and personalBucket.overrides or {}
 
+  local phaseOrder = RF.EncounterBus.NumberPhases(type(timeline) == "table" and timeline.phases or nil)
+  local function noteTiming(note)
+    return resolveTiming({
+      timer = note.timer, prePull = note.prePull, t = note.t, pt = note.pt,
+      ph = PlanMerge.PhaseOfNote(phaseOrder, note.ph),
+    }, timeline)
+  end
+
   local reminders = {}
   local allLines = {}
   local planLines = {} -- every plan line, hidden or not
@@ -1189,7 +1230,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
         local r = plan.reminders[i]
         if type(r) == "table" then
           local isMine = TagMatcher.MatchesTagString(r.tag, identity, roster)
-          local timer, ph, pt, absT = resolveTiming(r, timeline)
+          local timer, ph, pt, absT = noteTiming(r)
           local label = (type(r.text) == "string" and r.text ~= "") and r.text or resolveSpellName(r.spellId) or "Reminder"
           local entry = applyPersonalOverride({
             id = r.id or ("paste-" .. tostring(i)),
@@ -1333,7 +1374,12 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
         addAssignment(c)
       elseif type(c) == "table" then
         local pasted = c.source == "paste"
-        local timer, ph, pt, absT = resolveTiming(c, timeline)
+        local timer, ph, pt, absT
+        if pasted then
+          timer, ph, pt, absT = noteTiming(c)
+        else
+          timer, ph, pt, absT = resolveTiming(c, timeline)
+        end
         local label = (type(c.text) == "string" and c.text ~= "") and c.text
           or resolveSpellName(c.spellId) or PlanMerge.ItemName(c.itemId) or "Personal"
         local id = c.id or ("personal-" .. tostring(i))
@@ -1393,6 +1439,9 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
     return tostring(a.id) < tostring(b.id)
   end
 
+  for i = 1, #allLines do
+    allLines[i].stage = PlanMerge.StageOfPhase(phaseOrder, allLines[i].ph)
+  end
   table.sort(reminders, sortEntries)
   table.sort(allLines, sortEntries)
 
