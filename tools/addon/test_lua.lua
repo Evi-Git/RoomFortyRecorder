@@ -11758,6 +11758,90 @@ runMockedWoWTests(qolDisplayTests)
     end
   end)
 
+  test("6.2a loot: an older hand-over never silences a member who knows a newer one", function()
+    local w, old, new, raider, officer = raid()
+    assertTrue(old.Loot.HandOver(key("Officer")))
+    deliver(w)
+    -- Officer hands on to Newlead in combat; Newlead loses assist before it is sent.
+    officer.RF.Comms.SetInEncounter(true)
+    assertTrue(officer.Loot.HandOver(key("Newlead")))
+    w.assist.Newlead = nil
+    for _, c in ipairs({ old, new, raider, officer }) do c.Loot.OnRosterUpdate() end
+    officer.RF.Comms.SetInEncounter(false)
+    advance(w, 5)
+    w.group[#w.group + 1] = "Spare"
+    local spare = client(w, "Spare")
+    for _, c in ipairs({ old, new, raider, officer }) do c.Loot.OnRosterUpdate() end
+    advance(w, 30)
+    for _, c in ipairs({ old, new, officer, spare }) do
+      assertEqual(c.Loot.LootLeader(), key("Oldlead"), c.name)
+    end
+  end)
+
+  test("6.2a loot: a hand-over kept for names to load ends if its target lost assist meanwhile", function()
+    local w, _, new, raider = raid()
+    local unitName = raider.env.UnitName
+    raider.env.UnitName = function(unit)
+      local name = unitName(unit)
+      if name == "Officer" then return nil end
+      return name
+    end
+    sendRaw(w, new, "L_STATE", { to = key("Raider"), ld = { c = key("Officer"), q = w.time * 1000, by = key("Oldlead") } }, raider)
+    raider.env.UnitName = unitName
+    w.assist.Officer = nil
+    raider.Loot.OnRosterUpdate()
+    w.assist.Officer = true
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.Loot.LootLeader(), key("Oldlead"), "it ended while we couldn't see them")
+  end)
+
+  test("6.2a loot: someone who drops out and is back at once is still caught up", function()
+    local w, old = raid()
+    local sid = openBoss(w, old)
+    w.group[#w.group + 1] = "Spare"
+    for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+    local spare = client(w, "Spare")
+    deliver(w) -- asked
+    table.remove(w.group)
+    for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+    advance(w, 12) -- every reply finds them gone
+    w.group[#w.group + 1] = "Spare"
+    for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+    advance(w, 12)
+    assertTrue(spare.Loot.Get(sid) ~= nil)
+  end)
+
+  test("6.2a loot: an answer in flight when we leave arrives after we are back", function()
+    local w, old, _, raider = raid()
+    local sid = openBoss(w, old)
+    local send = raider.env.C_ChatInfo.SendAddonMessage
+    raider.env.C_ChatInfo.SendAddonMessage = function() return 3 end -- throttled
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+    advance(w, 1)
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    raider.Loot.OnRosterUpdate()
+    advance(w, 10)
+    raider.env.C_ChatInfo.SendAddonMessage = send
+    w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+    raider.Loot.OnRosterUpdate()
+    advance(w, 10)
+    local a = old.Loot.Session.Answer(old.Loot.Get(sid), 1, key("Raider"))
+    assertTrue(a ~= nil and a.a == "tmog")
+  end)
+
+  test("6.2a loot: an empty roster behind a loading screen ends no hand-over", function()
+    local w, old, _, raider = raid()
+    assertTrue(old.Loot.HandOver(key("Officer")))
+    deliver(w)
+    local count, inGroup = raider.env.GetNumGroupMembers, raider.env.IsInGroup
+    raider.env.GetNumGroupMembers = function() return 0 end
+    raider.env.IsInGroup = function() return true end
+    raider.Loot.OnRosterUpdate()
+    raider.env.GetNumGroupMembers, raider.env.IsInGroup = count, inGroup
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.Loot.LootLeader(), key("Officer"))
+  end)
+
   test("6.2a loot: the test session is announced once it is fully seeded", function()
     local w = newWorld()
     w.group = { "Raider" }

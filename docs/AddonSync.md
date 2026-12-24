@@ -176,6 +176,8 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 - It also ends when its target leaves or loses assist. The ended one keeps the
   stamp, as `ld` without `c`, and at that exact stamp ended beats active on every
   client, in any order.
+- When members pass a hand-over on to a newcomer, a newer one (or its end) is
+  still sent after someone else has sent an older one.
 - On leaving the group, unsent `L_SYNC` and `L_STATE` and pending replies are
   dropped. Unsent changes are kept.
 - `LOOT_CHANGED` with a nil session means the leader or roster may have changed:

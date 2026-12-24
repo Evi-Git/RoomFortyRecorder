@@ -261,8 +261,13 @@ local function applyLead(target, q, by, fromState)
   if not (ends or Session.Newer(q, by, cur)) or RF.ServerTime() - q / 1000 > HAND_OVER_AGE then return true end
   if not fromState and Loot.LootLeader() ~= by then return false end
   if target then
-    local m = roster()[target]
-    if not (Setup.IsCouncil(target) and m and m.assist) then return false end
+    local members, complete = roster()
+    local m = members[target]
+    if not (Setup.IsCouncil(target) and m and m.assist) then
+      -- One already taken up by others that can't hold any more has ended.
+      if not (fromState and complete and members[RF.GetPlayerKey()]) then return false end
+      target = nil
+    end
   end
   d.lootLead = { c = target, q = q, by = by }
   changed(nil, nil)
@@ -646,7 +651,11 @@ end
 local function sendReply(asker)
   local reply = replies[asker]
   replies[asker] = nil
-  if not reply or not Loot.IsEnabled() or not roster()[asker] then return end
+  if not reply or not Loot.IsEnabled() then return end
+  if not roster()[asker] then
+    lastReply[asker] = nil -- back in a moment, they may ask again
+    return
+  end
   local lead = reply.lead and handOver() or nil
   if lead then
     postState({ to = asker, ld = { c = lead.c, q = lead.q, by = lead.by } })
@@ -723,11 +732,12 @@ function handle.L_STATE(data, sender)
     if reply then
       if data.s and data.m then reply.want[data.s] = nil end
       if data.ld then
-        -- Unless we know the one they sent has ended: then ours still matters.
+        -- Ours still matters when it is newer, or says that theirs has ended.
         local mine = handOver()
-        if not (mine and mine.c == nil and data.ld.c ~= nil and data.ld.q == mine.q and data.ld.by == mine.by) then
-          reply.lead = false
-        end
+        local q, by = stamp(data.ld)
+        local better = mine and q and (Session.Newer(mine.q, mine.by, { q = q, by = by })
+          or (mine.c == nil and data.ld.c ~= nil and q == mine.q and by == mine.by))
+        if q and not better then reply.lead = false end
       end
     end
     if not Setup.AmCouncil() then return end
@@ -823,7 +833,8 @@ function Loot.OnRosterUpdate()
   elseif hand and hand.c then
     local members, complete = roster()
     -- Gone or demoted ends the hand-over for good; a name still loading doesn't.
-    if complete and not (members[hand.c] and members[hand.c].assist) then
+    -- A roster without ourselves (a loading screen) says nothing about them.
+    if complete and members[RF.GetPlayerKey()] and not (members[hand.c] and members[hand.c].assist) then
       hand.c = nil
     end
   end
