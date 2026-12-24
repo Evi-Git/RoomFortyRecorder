@@ -326,6 +326,12 @@ export default class WowAddonSync {
   /** Bumped whenever the personal layer is invalidated (not on a normal bundle 200). */
   private personalSession = 0;
 
+  /**
+   * Bumped only on sign-in changes, so a sync can tell that its answer is for
+   * someone else. (`personalSession` also moves within one account.)
+   */
+  private signInSession = 0;
+
   private personalScanInFlight = false;
 
   /** The running personal scan, so a mutation can wait for it. */
@@ -614,6 +620,10 @@ export default class WowAddonSync {
 
     client.onSignInChange((next) => {
       if (next.state === 'connected') {
+        this.signInSession += 1;
+        // A scan still waiting would upload under the new account.
+        if (this.svTimer) clearTimeout(this.svTimer);
+        this.svTimer = null;
         this.canImportAwards = false;
         this.clearServerPersonal();
         // Both just cleared come only from a bundle 200: a 304 here would
@@ -633,6 +643,7 @@ export default class WowAddonSync {
         next.state === 'expired' ||
         next.state === 'refused'
       ) {
+        this.signInSession += 1;
         this.lastEtag = null;
         this.canImportAwards = false;
         this.clearServerPersonal();
@@ -1056,6 +1067,19 @@ export default class WowAddonSync {
       }
     }
 
+    // Checked before every write below: after a sign-out or account switch,
+    // whatever this sync still holds belongs to someone else.
+    const session = this.signInSession;
+    const stale = () => this.signInSession !== session;
+    const drop = () => {
+      // Still (or again) signed in: run again for the account that is now.
+      if (client.signInSnapshot().state === 'connected') {
+        this.pendingResync = true;
+        if (!opts.automatic) this.pendingManual = true;
+      }
+      return this.getStatus();
+    };
+
     this.updateStatus({ state: 'syncing', error: null });
 
     try {
@@ -1064,6 +1088,7 @@ export default class WowAddonSync {
         installRes = await this.installOrRetry(addonsDir);
         this.noteAddonInstall(installRes);
       }
+      if (stale()) return drop();
 
       // Do not create an orphan RoomForty_Data addon before the bundled RoomForty
       // addon exists (or is already installed).
@@ -1104,6 +1129,7 @@ export default class WowAddonSync {
       }
 
       let bundleRes = await client.addonBundleRequest(this.lastEtag);
+      if (stale()) return drop();
 
       if (bundleRes.status === 404) {
         this.serverSupportsBundle = false;
@@ -1122,6 +1148,7 @@ export default class WowAddonSync {
           this.bundledRoot(),
           addonsDir,
         ).catch(() => this.status.addons);
+        if (stale()) return drop();
         return this.updateStatus({
           state: 'serverUnsupported',
           installedVersion: installRes.installedVersion,
@@ -1137,8 +1164,10 @@ export default class WowAddonSync {
       if (bundleRes.status === 304) {
         const diskHash = await readInstalledDataHash(addonsDir);
         const expected = unquoteEtag(this.lastEtag);
+        if (stale()) return drop();
         if (diskHash && expected && diskHash === expected) {
           await ensureDataToc(addonsDir, tocOpts);
+          if (stale()) return drop();
           if (
             (this.canImportAwards || this.serverPersonal) &&
             this.svLocations.length > 0
@@ -1149,6 +1178,7 @@ export default class WowAddonSync {
             this.bundledRoot(),
             addonsDir,
           ).catch(() => this.status.addons);
+          if (stale()) return drop();
           return this.updateStatus({
             state: 'synced',
             installedVersion: installRes.installedVersion,
@@ -1165,6 +1195,7 @@ export default class WowAddonSync {
         // Disk file disappeared or hash drifted while 304 was in flight: refetch full bundle.
         this.lastEtag = null;
         bundleRes = await client.addonBundleRequest(null);
+        if (stale()) return drop();
       }
 
       if (bundleRes.status !== 200 || !isBundlePayload(bundleRes.data)) {
@@ -1172,7 +1203,11 @@ export default class WowAddonSync {
       }
 
       const bundle = bundleRes.data;
-      const writeRes = await writeDataAddon(addonsDir, bundle, tocOpts);
+      const writeRes = await writeDataAddon(addonsDir, bundle, {
+        ...tocOpts,
+        stale,
+      });
+      if (stale()) return drop();
 
       this.lastEtag = bundleRes.etag ?? `"${writeRes.bundleHash}"`;
       const syncedPlanIds = extractPlanIds(bundle);
@@ -1205,6 +1240,7 @@ export default class WowAddonSync {
         this.bundledRoot(),
         addonsDir,
       ).catch(() => this.status.addons);
+      if (stale()) return drop();
 
       return this.updateStatus({
         state: 'synced',
@@ -1221,6 +1257,7 @@ export default class WowAddonSync {
     } catch (error) {
       const msg = describeError(error);
       console.warn('[WowAddonSync] Sync failed:', msg);
+      if (stale()) return drop();
       return this.updateStatus({
         state: 'error',
         error: msg,

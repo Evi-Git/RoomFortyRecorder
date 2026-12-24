@@ -1820,4 +1820,69 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await sync.scanSavedVariablesPersonal();
     expect(sync.getStatus().personal.error).toBeNull();
   });
+
+
+  const signIn = (state: 'connected' | 'signedOut') => {
+    mockSignInState = state;
+    signInListeners.forEach((fn) => fn({ state }));
+  };
+
+  const heldBundle = () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    mockAddonBundleRequest.mockImplementationOnce(async () => {
+      await gate;
+      return personalBundle();
+    });
+    return () => release();
+  };
+
+  test('signing out during a sync writes nothing and stays signed out', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    const release = heldBundle();
+    const sync = WowAddonSync.getInstance();
+    sync.start();
+    await until(() => mockAddonBundleRequest.mock.calls.length === 1);
+    signIn('signedOut');
+    release();
+    await sync.syncNow(false);
+    expect(sync.getStatus().state).toBe('signedOut');
+    const view = await sync.handle({ action: 'personalEdits' });
+    expect((view as { data: PersonalEditsView }).data.available).toBe(false);
+    expect(
+      fs.existsSync(path.join(addonsDir, 'RoomForty_Data', 'Data.lua')),
+    ).toBe(false);
+  });
+
+  test("an account switch during a sync never uploads A's game edits as B", async () => {
+    await writeBundledAddon(mockBundledRoot);
+    await fs.promises.writeFile(
+      path.join(savedVariablesDir('12345#1'), 'RoomForty.lua'),
+      gameEdits,
+    );
+    const release = heldBundle(); // A's answer, slow
+    let releaseB: () => void = () => {};
+    mockAddonBundleRequest.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => {
+        releaseB = r;
+      });
+      return personalBundle('bbbbbbbbbbbb');
+    });
+    mockAddonPersonalRequest.mockResolvedValue({ status: 200, data: {} });
+    const sync = WowAddonSync.getInstance();
+    sync.start();
+    await until(() => mockAddonBundleRequest.mock.calls.length === 1);
+    signIn('signedOut');
+    signIn('connected');
+    release();
+    // The dropped sync is followed by B's own.
+    await until(() => mockAddonBundleRequest.mock.calls.length === 2);
+    await new Promise((r) => setTimeout(r, 2500)); // past the scan delay
+    expect(mockAddonPersonalRequest).not.toHaveBeenCalled();
+    releaseB();
+    await until(() => sync.getStatus().state === 'synced');
+    expect(sync.getStatus().state).toBe('synced');
+  }, 20000);
 });

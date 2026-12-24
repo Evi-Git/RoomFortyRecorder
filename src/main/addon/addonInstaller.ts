@@ -361,7 +361,12 @@ export const ensureDataToc = async (
 export const writeDataAddon = async (
   addonsDir: string,
   bundle: AddonBundle,
-  opts: { version?: string; interfaceVersion?: string } = {},
+  opts: {
+    version?: string;
+    interfaceVersion?: string;
+    /** True once the bundle must no longer be written (signed out). */
+    stale?: () => boolean;
+  } = {},
 ): Promise<WriteDataResult> => {
   const dataDir = assertInsideDir(
     addonsDir,
@@ -393,6 +398,9 @@ export const writeDataAddon = async (
   }
 
   await atomicWriteFile(tocPath, expectedToc);
+  if (opts.stale?.()) {
+    return { written: false, bundleHash: hash, dataFile: dataPath };
+  }
   await atomicWriteFile(dataPath, formatDataLua(bundle));
   await atomicWriteFile(hashPath, `${hash}\n`);
 
