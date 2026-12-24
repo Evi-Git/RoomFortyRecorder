@@ -342,6 +342,10 @@ export type LootTableItem = {
   subclass: number | null;
   /** 'str' | 'agi' | 'int' the item can have; [] none (rings, trinkets...); null not fetched. */
   mainStats: ('str' | 'agi' | 'int')[] | null;
+  /** Tier tokens only: classes that can use it ('MAGE'...), [] when Blizzard names none. */
+  classes?: string[];
+  /** Tier tokens only: the set piece it becomes, 'ANY' for the any-slot token. */
+  tokenSlot?: 'HEAD' | 'SHOULDER' | 'CHEST' | 'HAND' | 'LEGS' | 'ANY';
 };
 
 export type LootTableBoss = {

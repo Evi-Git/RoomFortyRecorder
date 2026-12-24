@@ -692,6 +692,9 @@ export const createLoot = ({
                 itemClass: d.itemClass ?? null,
                 subclass: d.subclass ?? null,
                 mainStats: Array.isArray(d.mainStats) ? d.mainStats : null,
+                // Tokens only (journal.mjs tokenFacts).
+                ...(Array.isArray(d.classes) ? { classes: d.classes } : {}),
+                ...(d.tokenSlot ? { tokenSlot: d.tokenSlot } : {}),
               }
             : { id: it.id, name: it.name, quality: '', slot: '', icon: null, itemClass: null, subclass: null, mainStats: null };
         });

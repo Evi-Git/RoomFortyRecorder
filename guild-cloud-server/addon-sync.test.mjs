@@ -90,8 +90,8 @@ const setup = async ({ hub = null, timelines = null, extra = {} } = {}) => {
               items: [
                 { id: 900001, name: 'Synthetic Idol', slot: 'TRINKET', itemClass: 4, subclass: 0 },
                 { id: 900002, name: 'Synthetic Plate', slot: 'CHEST', itemClass: 4, subclass: 4 },
-                { id: 900003, name: 'Synthetic Nullcore', slot: '', itemClass: 15, subclass: 0 },
-                { id: 900004, name: 'Synthetic Curio', slot: '', itemClass: 5, subclass: 2 },
+                { id: 900003, name: 'Synthetic Nullcore', slot: '', itemClass: 15, subclass: 0, classes: ['MAGE', 'PRIEST'], tokenSlot: 'LEGS' },
+                { id: 900004, name: 'Synthetic Curio', slot: '', itemClass: 5, subclass: 2, classes: [], tokenSlot: 'ANY' },
               ],
             },
           ],
@@ -570,8 +570,8 @@ test('loot.setup: a raider gains the setup and nothing else', async () => {
     items: {
       900001: { name: 'Synthetic Idol', slot: 'TRINKET', encounterId: 3001 },
       900002: { name: 'Synthetic Plate', slot: 'CHEST', encounterId: 3001 },
-      900003: { name: 'Synthetic Nullcore', slot: '', encounterId: 3001, token: true },
-      900004: { name: 'Synthetic Curio', slot: '', encounterId: 3001, token: true },
+      900003: { name: 'Synthetic Nullcore', slot: '', encounterId: 3001, token: true, classes: ['MAGE', 'PRIEST'], tokenSlot: 'LEGS' },
+      900004: { name: 'Synthetic Curio', slot: '', encounterId: 3001, token: true, tokenSlot: 'ANY' },
     },
     chars: {
       halice01: {
