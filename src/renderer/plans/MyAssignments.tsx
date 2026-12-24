@@ -25,7 +25,7 @@ import {
 } from './layout';
 import type { PlanCd, PlanNote, PlanRow, TimerMode } from './model';
 import { planSpell } from './spells';
-import { copyNote } from './PlanActions';
+import { copyNote, timelineUsable } from './PlanActions';
 
 type Entry =
   | { kind: 'cd'; id: string; t: number; cd: PlanCd }
@@ -229,6 +229,7 @@ const MyAssignments = () => {
   const raiders = groupedRows(plan).flatMap((g) => g.rows);
 
   const copy = () =>
+    timelineUsable(editor.timeline.status) &&
     copyNote(
       myNote({
         plan,
@@ -266,6 +267,7 @@ const MyAssignments = () => {
           size="xs"
           variant="outline"
           className={cn('gap-1.5')}
+          disabled={editor.timeline.status === 'loading'}
           onClick={copy}
         >
           <Clipboard size={14} aria-hidden="true" />
