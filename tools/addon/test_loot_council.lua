@@ -411,6 +411,10 @@ t.mocked(function(mock)
     assertTrue(isOpen(o))
     step(w)
     assertEqual(ui(o).frame.subtitleText:GetText(), "Made-up Boss, Heroic")
+    -- A /reload in the middle of a pull says it differently.
+    o.RF.FireCallback("ENCOUNTER_RECOVERED", {})
+    assertFalse(isOpen(o))
+    o.RF.FireCallback("ENCOUNTER_ENDED", {})
     -- Closed by hand, a fight does not bring it back.
     ui(o).frame:Hide()
     fight(true)
@@ -441,7 +445,7 @@ t.mocked(function(mock)
     w.group = { "Raider" }
     local c = W.client(w, "Raider", nil, true, setup, FILES)
     c.RF.FireCallback("CORE_READY")
-    c.Loot.Command("council")
+    c.RF.FireCallback("LOOT_CMD", "council") -- as `/rf loot council` arrives
     assertTrue(string.find(c.chat[#c.chat], "for the loot council", 1, true) ~= nil)
     c.env.RoomForty_Data.loot.setup = nil
     c.Loot.Command("council")
@@ -482,6 +486,21 @@ t.mocked(function(mock)
     o.Loot.Command("off")
     step(w)
     assertFalse(isOpen(o))
+  end)
+
+  test("6.2c council: many tiles wrap, and the window grows so nothing is squeezed", function()
+    local w, a, _, _, o = raid()
+    local items = {}
+    for n = 1, 12 do items[n] = { l = "item:" .. (900100 + n) .. "::::::::80" } end
+    a.Loot.Open({ b = 1, d = 15, items = items })
+    step(w)
+    assertEqual(#ui(o).tile, 12)
+    local tile = ui(o).tile
+    assertEqual(select(5, tile[6]:GetPoint()), -(54 + 8), "the sixth starts a second line")
+    assertEqual(select(4, tile[6]:GetPoint()), 0)
+    assertTrue(tile[12]:IsShown())
+    assertEqual(ui(o).frame:GetHeight(), 662)
+    assertEqual(ui(o).tileStrip:GetHeight(), 132, "two lines show, the third scrolls")
   end)
 
   test("6.2c council: Trades shows only when there is something to open", function()

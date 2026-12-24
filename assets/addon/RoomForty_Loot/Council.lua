@@ -808,8 +808,11 @@ local function drawTiles(s, list, ctx)
   for n, i in ipairs(list) do drawTile(s, n, i, ctx) end
   for n = #list + 1, #ui.tile do ui.tile[n]:Hide() end
   local lines = math.max(1, math.ceil(#list / 5))
-  -- Two lines show; more scroll.
-  ui.tileStrip:SetHeight(math.min(lines, 2) * (TILE_H + 8) + 8)
+  -- Two lines show; more scroll. The window grows for the second, so the list and
+  -- the side panel keep their room.
+  local visible = math.min(lines, 2)
+  ui.tileStrip:SetHeight(visible * (TILE_H + 8) + 8)
+  ui.frame:SetHeight(H + (visible - 1) * (TILE_H + 8))
   ui.tiles.child:SetHeight(lines * (TILE_H + 8) - 8)
   ui.tiles.UpdateScrollRange()
 end
@@ -866,7 +869,7 @@ local function drawDetail(s, i, row)
   local worn = row and row.worn
   if worn and row.gain then worn = worn .. ", so " .. string.format("%+d", row.gain) end
   local voters = row and (row.voters == nil and "Hidden for now"
-    or #row.voters > 0 and table.concat(row.voters, ", ") or "Nobody yet")
+    or #row.voters > 0 and joined(row.voters) or "Nobody yet")
   local facts = row and { worn or "Not sent", row.wishNote or "None", row.seasonText, voters } or {}
   for n, fact in ipairs(p.facts) do
     shown(fact.dt, row ~= nil)
@@ -955,6 +958,10 @@ local function drawItem(s, ctx)
   ui.empty:SetText(y == 0 and "Nobody has answered yet." or "")
   ui.list.child:SetHeight(math.max(ROW_H, y))
   ui.list.UpdateScrollRange()
+  if ui.drawnSid ~= s.id or ui.drawnItem ~= i then
+    ui.drawnSid, ui.drawnItem = s.id, i
+    ui.list.ScrollToTop()
+  end
   -- Someone picked whose line is folded away still shows at the side.
   if not picked and state.who then picked = View.Row(s, i, state.who, ctx, hide) end
   drawDetail(s, i, picked)
@@ -1138,7 +1145,7 @@ RF.RegisterCallback("LOOT_CHANGED", Council, function(_, sid, i)
   if not autoOpen() then redraw(sid, i) end
 end)
 RF.RegisterCallback("MODULE_TOGGLED", Council, function() redraw() end)
-RF.RegisterCallback("ENCOUNTER_STARTED", Council, function(_, pull)
+local function pullStarted(_, pull)
   encounter = true
   if Loot.IsEnabled() and type(pull) == "table" and pull.encounterId and pull.encounterId > 0 then
     local db = RF.Profile.GetDB()
@@ -1146,7 +1153,10 @@ RF.RegisterCallback("ENCOUNTER_STARTED", Council, function(_, pull)
     db.lootBossNames[pull.encounterId] = pull.encounterName
   end
   Council.Apply()
-end)
+end
+RF.RegisterCallback("ENCOUNTER_STARTED", Council, pullStarted)
+-- After a /reload in the middle of a pull the bus says it this way instead.
+RF.RegisterCallback("ENCOUNTER_RECOVERED", Council, pullStarted)
 RF.RegisterCallback("ENCOUNTER_ENDED", Council, function()
   encounter = false
   Council.Apply()
