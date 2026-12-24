@@ -1,0 +1,890 @@
+-- [RoomForty_Loot] Loot sessions over RF.Comms: who may send what, who leads
+-- loot, catching up after a /reload, and the actions the windows will call.
+
+local RF = _G.RoomForty
+local Loot = RF.Loot
+local Setup = Loot.Setup
+local Session = Loot.Session
+
+local NOTE_CHARS = 60
+local MAX_EARLY = 200 -- messages kept for a session we haven't heard of yet
+local EARLY_TTL = 60
+local SYNC_MAX_AGE = 24 * 3600
+local SYNC_MAX_SESSIONS = 8
+local STATES = { open = true, again = true, skip = true, done = true }
+local KINDS = { "L_OPEN", "L_ITEM", "L_ANS", "L_VOTE", "L_AWARD", "L_ITEMSTATE", "L_CLOSE", "L_LEAD", "L_SYNC", "L_STATE" }
+
+local early = {} -- { at, sid, fn }
+local earlyLead = {} -- hand-overs we can't accept yet
+local outbox, outOrder, outScheduled, outSeq = {}, {}, false, 0
+local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
+local asked = false
+local registered = false
+
+local function db()
+  return RF.Profile.GetDB()
+end
+
+function Loot.Sessions()
+  return db().lootSessions
+end
+
+function Loot.Get(sid)
+  return db().lootSessions[sid]
+end
+
+function Loot.IsEnabled()
+  return RF.IsModuleEnabled("Loot") == true
+end
+
+local function after(seconds, fn)
+  if C_Timer and C_Timer.After then
+    C_Timer.After(seconds, fn)
+    return true
+  end
+  return false
+end
+
+local function changed(sid, i)
+  RF.FireCallback("LOOT_CHANGED", sid, i)
+end
+
+-- ---- Value checks (nothing from the wire is trusted) -----------------------
+
+local function int(v, lo, hi)
+  if RF.IsSecret(v) or type(v) ~= "number" or v ~= math.floor(v) or v < lo or v > hi then
+    return nil
+  end
+  return v
+end
+
+local function str(v, maxLen)
+  if RF.IsSecret(v) or type(v) ~= "string" or v == "" or #v > maxLen then return nil end
+  return v
+end
+
+local function sessionId(v)
+  v = str(v, 40)
+  return v and string.match(v, "^[%w_%-]+$") or nil
+end
+
+local function awardId(v)
+  v = str(v, 61)
+  return v and #v >= 8 and string.match(v, "^[%w_%-]+$") or nil
+end
+
+local function itemString(v)
+  v = str(v, 200)
+  return v and string.match(v, "^item:%d[%d:%-]*$") or nil
+end
+
+local function answerId(v)
+  v = str(v, 40)
+  return v and Setup.Answer(v) and v or nil
+end
+
+--- A note without WoW's `|` codes or control characters, cut to 60 characters.
+function Loot.CleanNote(note)
+  note = str(note, 1000)
+  if not note then return nil end
+  note = string.gsub(note, "|c%x%x%x%x%x%x%x%x", "")
+  note = string.gsub(note, "|H.-|h(.-)|h", "%1")
+  note = string.gsub(note, "|[TA].-|[ta]", "")
+  note = string.gsub(note, "|r", "")
+  note = string.gsub(note, "[|%c]", "")
+  local out, n = {}, 0
+  for ch in string.gmatch(note, "[%z\1-\127\194-\244][\128-\191]*") do
+    n = n + 1
+    if n > NOTE_CHARS then break end
+    out[n] = ch
+  end
+  note = RF.Trim(table.concat(out))
+  return note ~= "" and note or nil
+end
+
+local function wornLevels(v)
+  if RF.IsSecret(v) or type(v) ~= "table" then return nil end
+  local out = {}
+  for i = 1, 4 do
+    if v[i] == nil then break end
+    local level = int(v[i], 1, 2000)
+    if not level then return nil end
+    out[i] = level
+  end
+  return out[1] and out or nil
+end
+
+-- ---- Our own numbers -------------------------------------------------------
+
+--- Our next `q`: always rising, across /reload too, and past anything seen.
+local function nextQ()
+  local d = db()
+  d.lootSeq = math.max((d.lootSeq or 0) + 1, RF.ServerTime() * 1000)
+  return d.lootSeq
+end
+
+--- A writer's `q`, or nil when it's from an impossible future (it would win
+--- every later tie for good). Raises ours so what we write next is newer.
+local function seenQ(q)
+  q = int(q, 1, (RF.ServerTime() + 86400) * 1000)
+  if not q then return nil end
+  local d = db()
+  if q > (d.lootSeq or 0) then d.lootSeq = q end
+  return q
+end
+
+-- ---- The group -------------------------------------------------------------
+
+local function inGroup()
+  return type(IsInGroup) == "function" and IsInGroup() and true or false
+end
+
+--- Members by character key, and whether every name has loaded.
+local function roster()
+  local members, complete = {}, true
+  local raid = type(IsInRaid) == "function" and IsInRaid()
+  local function add(unit)
+    local name, realm = UnitName(unit)
+    if not name or RF.IsSecret(name) or name == UNKNOWNOBJECT then
+      complete = false
+      return
+    end
+    if not realm or RF.IsSecret(realm) or realm == "" then
+      realm = GetNormalizedRealmName and GetNormalizedRealmName() or ""
+    end
+    local leader = UnitIsGroupLeader and UnitIsGroupLeader(unit) and true or false
+    members[RF.AddonKey(name, realm)] = {
+      leader = leader,
+      assist = leader or (raid and UnitIsGroupAssistant and UnitIsGroupAssistant(unit) and true) or false,
+      online = not UnitIsConnected or UnitIsConnected(unit) and true or false,
+    }
+  end
+  if not inGroup() then
+    add("player")
+  else
+    local n = GetNumGroupMembers()
+    if raid then
+      for i = 1, n do add("raid" .. i) end
+    else
+      add("player")
+      for i = 1, n - 1 do add("party" .. i) end
+    end
+  end
+  return members, complete
+end
+
+--- The sender's character key, or nil. Same-realm senders may come bare.
+local function senderKey(sender)
+  sender = str(sender, 80)
+  if not sender then return nil end
+  if not string.find(sender, "-", 1, true) and GetNormalizedRealmName then
+    local realm = GetNormalizedRealmName()
+    if realm and not RF.IsSecret(realm) then sender = sender .. "-" .. realm end
+  end
+  return RF.AddonKey(sender)
+end
+
+local function inOurGroup(sender)
+  local key = senderKey(sender)
+  if key and roster()[key] then return key end
+  return nil
+end
+
+local function councilSender(sender)
+  local key = inOurGroup(sender)
+  return key and Setup.IsCouncil(key) and key or nil
+end
+
+local function leadSender(sender)
+  local key = councilSender(sender)
+  return key and RF.Comms.IsAuthorizedOfficerSender(sender) and key or nil
+end
+
+--- True when we may open, award and ask again: on the council, with assist.
+function Loot.AmLead()
+  return leadSender(RF.GetPlayerNameRealm()) ~= nil
+end
+
+-- ---- Loot leader -----------------------------------------------------------
+
+--- Who leads loot and why: `key, reason`, or `nil, reason`. Worked out from the
+--- roster and the council list alone, so every client gets the same answer.
+function Loot.LootLeader()
+  if #Setup.Council() == 0 then
+    return nil, Setup.Reason() or "Nobody is on the loot council"
+  end
+  local members = roster()
+  local hand = db().lootLead
+  if hand and hand.c and Setup.IsCouncil(hand.c) and members[hand.c] and members[hand.c].assist then
+    return hand.c, "handed over"
+  end
+  local first
+  for key, m in pairs(members) do
+    if Setup.IsCouncil(key) then
+      if m.leader then return key, "group leader" end
+      if m.assist and m.online and (not first or key < first) then first = key end
+    end
+  end
+  if first then return first, "first council member with assist" end
+  return nil, "Nobody on the loot council has lead or assist"
+end
+
+--- Take a hand-over if its sender leads loot now and the target can. Returns
+--- false to have it kept and tried again (messages or promotions out of order).
+local function applyLead(target, q, by, fromState)
+  local d = db()
+  if not Session.Newer(q, by, d.lootLead) then return true end
+  if not fromState and Loot.LootLeader() ~= by then return false end
+  if target then
+    local m = roster()[target]
+    if not (Setup.IsCouncil(target) and m and m.assist) then return false end
+  end
+  d.lootLead = { c = target, q = q, by = by }
+  changed(nil, nil)
+  return true
+end
+
+local function retryLead()
+  local now = RF.Now()
+  local i = 1
+  while i <= #earlyLead do
+    local e = earlyLead[i]
+    if now - e.at > EARLY_TTL then
+      table.remove(earlyLead, i)
+    elseif applyLead(e.c, e.q, e.by) then
+      table.remove(earlyLead, i)
+      i = 1
+    else
+      i = i + 1
+    end
+  end
+end
+
+-- ---- Outgoing --------------------------------------------------------------
+
+local pump
+
+local function schedulePump()
+  if outScheduled then return end
+  outScheduled = after(1, function()
+    outScheduled = false
+    pump()
+  end)
+end
+
+--- Hand Comms one message at a time, and only when its queue is empty: past 128
+--- queued it drops the oldest, and each further send while the game throttles us
+--- counts against the packet at the front. What waits here is coalesced, so a
+--- newer value replaces the older one.
+pump = function()
+  while outOrder[1] do
+    if RF.Comms.IsLockedDown() or RF.Comms.GetQueueLength() > 0 then
+      schedulePump()
+      return
+    end
+    local key = table.remove(outOrder, 1)
+    local msg = outbox[key]
+    outbox[key] = nil
+    RF.Comms.Send(msg.kind, msg.data)
+  end
+end
+
+local function post(key, kind, data)
+  if not inGroup() then return end
+  if not outbox[key] then outOrder[#outOrder + 1] = key end
+  outbox[key] = { kind = kind, data = data }
+  pump()
+end
+
+--- Messages about a session never leave the machine if it is a test.
+local function postFor(s, key, kind, data)
+  if not s.x then post(key, kind, data) end
+end
+
+-- ---- Incoming --------------------------------------------------------------
+
+--- Run `fn(session)` now, or keep it until the session is opened.
+local function withSession(sid, fn)
+  local s = db().lootSessions[sid]
+  if s then
+    if not s.x then fn(s) end
+    return
+  end
+  local now = RF.Now()
+  while early[1] and (#early >= MAX_EARLY or now - early[1].at > EARLY_TTL) do
+    table.remove(early, 1)
+  end
+  early[#early + 1] = { at = now, sid = sid, fn = fn }
+end
+
+local function drainEarly(s)
+  local now = RF.Now()
+  local i = 1
+  while i <= #early do
+    local e = early[i]
+    if e.sid == s.id then
+      table.remove(early, i)
+      if now - e.at <= EARLY_TTL then e.fn(s) end
+    else
+      i = i + 1
+    end
+  end
+end
+
+local function openSession(sid, m, q, by)
+  local store = db().lootSessions
+  local s = store[sid]
+  local isNew = s == nil
+  if isNew then
+    s = Session.New(sid, m.t)
+    store[sid] = s
+  elseif s.x then
+    return
+  end
+  if Session.ApplyOpen(s, m, q, by) then
+    if isNew then
+      Session.Prune(store, RF.ServerTime(), sid)
+      drainEarly(s)
+    end
+    changed(sid, nil)
+  end
+end
+
+local function openFields(data)
+  local now = RF.ServerTime()
+  local t = int(data.t, now - 30 * 86400, now + 86400)
+  local b, d = int(data.b, 0, 1000000), int(data.d, 0, 1000)
+  local n = int(data.n, 0, Session.MAX_ITEMS)
+  if t and b and d and n then return { b = b, d = d, t = t, n = n } end
+  return nil
+end
+
+local function index(data)
+  return int(data.i, 1, Session.MAX_ITEMS)
+end
+
+local function applyAnswerData(sid, i, key, data, q)
+  local a = answerId(data.a)
+  if not a then return end
+  local note, worn = Loot.CleanNote(data.n), wornLevels(data.w)
+  withSession(sid, function(s)
+    if Session.ApplyAnswer(s, i, key, a, note, worn, q) then changed(sid, i) end
+  end)
+end
+
+local function applyVoteData(sid, i, voter, data, q)
+  local c, v = str(data.c, 64), int(data.v, 0, 1)
+  if not c or not v then return end
+  withSession(sid, function(s)
+    if Session.ApplyVote(s, i, voter, c, v, q) then changed(sid, i) end
+  end)
+end
+
+local function applyAwardData(sid, i, data, q, by)
+  local k, r = int(data.k, 1, Session.MAX_COPIES), awardId(data.r)
+  local winner, a = nil, nil
+  if data.c ~= nil then
+    winner = str(data.c, 64)
+    if not winner then return end
+  end
+  if data.a ~= nil then
+    a = answerId(data.a)
+    if not a then return end
+  end
+  if not k or not r then return end
+  withSession(sid, function(s)
+    if Session.ApplyAward(s, i, k, winner, a, r, q, by) then changed(sid, i) end
+  end)
+end
+
+local function applyItemData(sid, i, data, q, by)
+  local l, c = itemString(data.l), int(data.c, 1, Session.MAX_COPIES)
+  if not l or not c then return end
+  withSession(sid, function(s)
+    if Session.ApplyItem(s, i, l, c, q, by) then changed(sid, i) end
+  end)
+end
+
+local function applyStateData(sid, i, o, q, by)
+  if not STATES[o] then return end
+  withSession(sid, function(s)
+    if Session.ApplyState(s, i, o, q, by) then changed(sid, i) end
+  end)
+end
+
+local function applyCloseData(sid, q, by)
+  withSession(sid, function(s)
+    if Session.ApplyClose(s, q, by) then changed(sid, nil) end
+  end)
+end
+
+local handle = {}
+
+function handle.L_OPEN(data, sender)
+  local by = leadSender(sender)
+  local sid, q = sessionId(data.s), seenQ(data.q)
+  local m = openFields(data)
+  -- Test sessions are local; one on the wire is not ours to show.
+  if by and sid and q and m and not data.x then openSession(sid, m, q, by) end
+end
+
+function handle.L_ITEM(data, sender)
+  local by = leadSender(sender)
+  local sid, i, q = sessionId(data.s), index(data), seenQ(data.q)
+  if by and sid and i and q then applyItemData(sid, i, data, q, by) end
+end
+
+function handle.L_ANS(data, sender)
+  -- The answer is the sender's own, whatever else the message claims.
+  local by = inOurGroup(sender)
+  local sid, i, q = sessionId(data.s), index(data), seenQ(data.q)
+  if by and sid and i and q then applyAnswerData(sid, i, by, data, q) end
+end
+
+function handle.L_VOTE(data, sender)
+  local by = councilSender(sender)
+  local sid, i, q = sessionId(data.s), index(data), seenQ(data.q)
+  if by and sid and i and q then applyVoteData(sid, i, by, data, q) end
+end
+
+function handle.L_AWARD(data, sender)
+  local by = leadSender(sender)
+  local sid, i, q = sessionId(data.s), index(data), seenQ(data.q)
+  if by and sid and i and q then applyAwardData(sid, i, data, q, by) end
+end
+
+function handle.L_ITEMSTATE(data, sender)
+  local by = leadSender(sender)
+  local sid, i, q = sessionId(data.s), index(data), seenQ(data.q)
+  if by and sid and i and q then applyStateData(sid, i, data.o, q, by) end
+end
+
+function handle.L_CLOSE(data, sender)
+  local by = leadSender(sender)
+  local sid, q = sessionId(data.s), seenQ(data.q)
+  if by and sid and q then applyCloseData(sid, q, by) end
+end
+
+function handle.L_LEAD(data, sender)
+  local by = inOurGroup(sender)
+  local q = seenQ(data.q)
+  if not by or not q or not Setup.IsCouncil(by) then return end
+  local target = nil
+  if data.c ~= nil then
+    target = str(data.c, 64)
+    if not target then return end
+  end
+  if applyLead(target, q, by) then
+    retryLead()
+  else
+    if #earlyLead >= 8 then table.remove(earlyLead, 1) end
+    earlyLead[#earlyLead + 1] = { at = RF.Now(), c = target, q = q, by = by }
+  end
+end
+
+-- ---- Catching up: L_SYNC and L_STATE ---------------------------------------
+
+--- Sessions worth sending to someone who just arrived, newest first.
+local function syncable(only)
+  local list, now = {}, RF.ServerTime()
+  for sid, s in pairs(db().lootSessions) do
+    if not s.x and s.open and now - s.t <= SYNC_MAX_AGE and (not only or sid == only) then
+      list[#list + 1] = s
+    end
+  end
+  table.sort(list, function(a, b) return a.t > b.t end)
+  for i = #list, SYNC_MAX_SESSIONS + 1, -1 do list[i] = nil end
+  return list
+end
+
+local function postState(data)
+  outSeq = outSeq + 1
+  post("state" .. outSeq, "L_STATE", data)
+end
+
+--- One item as L_STATE messages, small enough for Comms to carry each one.
+local function postItem(s, i, to)
+  local item = s.items[i]
+  local first = { s = s.id, to = to, i = i }
+  if item.stamp then
+    first.it = { l = item.l, c = item.c, q = item.stamp.q, by = item.stamp.by }
+  end
+  if item.st then first.st = { o = item.o, q = item.st.q, by = item.st.by } end
+  if item.again then first.ag = { q = item.again.q, by = item.again.by } end
+  for k, a in pairs(item.awards) do
+    first.w = first.w or {}
+    first.w[#first.w + 1] = { k = k, c = a.c, a = a.a, r = a.r, q = a.q, by = a.by }
+  end
+  local msg = first
+  local function add(field, entry, per)
+    if msg[field] and #msg[field] >= per then
+      postState(msg)
+      msg = { s = s.id, to = to, i = i }
+    end
+    msg[field] = msg[field] or {}
+    msg[field][#msg[field] + 1] = entry
+  end
+  for key, a in pairs(item.answers) do
+    add("a", { k = key, a = a.a, n = a.n, w = a.w, q = a.q }, 10)
+  end
+  for voter, mine in pairs(item.votes) do
+    for candidate, v in pairs(mine) do
+      add("v", { o = voter, c = candidate, v = v.v, q = v.q }, 16)
+    end
+  end
+  postState(msg)
+end
+
+local function sendReply(asker)
+  local reply = replies[asker]
+  replies[asker] = nil
+  if not reply or not Loot.IsEnabled() then return end
+  local lead = reply.lead and db().lootLead or nil
+  if lead then
+    postState({ to = asker, ld = { c = lead.c, q = lead.q, by = lead.by } })
+  end
+  local list = {}
+  for _, s in ipairs(syncable(reply.only)) do
+    if reply.want[s.id] then list[#list + 1] = s end
+  end
+  -- Headers for every session first, so the others stay quiet early.
+  for _, s in ipairs(list) do
+    postState({
+      s = s.id, to = asker,
+      m = { b = s.b, d = s.d, t = s.t, n = s.n, q = s.open.q, by = s.open.by },
+      cl = s.closed and { q = s.closed.q, by = s.closed.by } or nil,
+    })
+  end
+  for _, s in ipairs(list) do
+    for i in pairs(s.items) do postItem(s, i, asker) end
+  end
+end
+
+function handle.L_SYNC(data, sender)
+  local asker = councilSender(sender)
+  local me = RF.GetPlayerKey()
+  if not asker or asker == me or not Setup.AmCouncil() then return end
+  local only = sessionId(data.s)
+  local reply = { want = {}, lead = db().lootLead ~= nil, only = only }
+  local any = reply.lead
+  for _, s in ipairs(syncable(only)) do
+    reply.want[s.id] = true
+    any = true
+  end
+  if not any then return end
+  local waiting = replies[asker] ~= nil
+  replies[asker] = reply
+  if waiting then return end
+  -- The lowest key answers first; each next one waits longer and drops what it
+  -- hears somebody else send.
+  local rank, members = 0, roster()
+  for key, m in pairs(members) do
+    if key ~= asker and key < me and m.online and Setup.IsCouncil(key) then rank = rank + 1 end
+  end
+  after(1 + 3 * rank, function() sendReply(asker) end)
+end
+
+local function stamp(v)
+  if RF.IsSecret(v) or type(v) ~= "table" then return nil end
+  local q, by = seenQ(v.q), str(v.by, 64)
+  if q and by then return q, by end
+  return nil
+end
+
+local function entries(list)
+  local out = {}
+  if type(list) ~= "table" then return out end
+  for i = 1, 64 do
+    if type(list[i]) ~= "table" then break end
+    out[i] = list[i]
+  end
+  return out
+end
+
+function handle.L_STATE(data, sender)
+  if not councilSender(sender) then return end
+  local me, to = RF.GetPlayerKey(), str(data.to, 64)
+  if to ~= me then
+    local reply = to and replies[to]
+    if reply then
+      if data.s and data.m then reply.want[data.s] = nil end
+      if data.ld then reply.lead = false end
+    end
+    if not Setup.AmCouncil() then return end
+  end
+  if data.ld then
+    local q, by = stamp(data.ld)
+    local target = data.ld.c ~= nil and str(data.ld.c, 64) or nil
+    if q and (target or data.ld.c == nil) then applyLead(target, q, by, true) end
+  end
+  local sid = sessionId(data.s)
+  if not sid then return end
+  if type(data.m) == "table" then
+    local q, by = stamp(data.m)
+    local m = openFields(data.m)
+    if q and m then openSession(sid, m, q, by) end
+  end
+  if data.cl then
+    local q, by = stamp(data.cl)
+    if q then applyCloseData(sid, q, by) end
+  end
+  local i = index(data)
+  if not i then return end
+  if data.it then
+    local q, by = stamp(data.it)
+    if q then applyItemData(sid, i, data.it, q, by) end
+  end
+  -- "Ask again" first: it has its own stamp beside the current state.
+  if data.ag then
+    local q, by = stamp(data.ag)
+    if q then applyStateData(sid, i, "again", q, by) end
+  end
+  if data.st then
+    local q, by = stamp(data.st)
+    if q then applyStateData(sid, i, data.st.o, q, by) end
+  end
+  for _, w in ipairs(entries(data.w)) do
+    local q, by = stamp(w)
+    if q then applyAwardData(sid, i, w, q, by) end
+  end
+  for _, a in ipairs(entries(data.a)) do
+    local q, key = seenQ(a.q), str(a.k, 64)
+    if q and key then applyAnswerData(sid, i, key, a, q) end
+  end
+  for _, v in ipairs(entries(data.v)) do
+    local q, voter = seenQ(v.q), str(v.o, 64)
+    if q and voter and Setup.IsCouncil(voter) then applyVoteData(sid, i, voter, v, q) end
+  end
+end
+
+--- Ask the council for what we missed, once per time in a group.
+function Loot.MaybeSync()
+  if not registered then return end
+  if not inGroup() then
+    asked = false
+    return
+  end
+  if asked or not Setup.AmCouncil() then return end
+  asked = true
+  post("sync", "L_SYNC", {})
+end
+
+function Loot.OnRosterUpdate()
+  if not registered then return end
+  local d = db()
+  local hand = d.lootLead
+  if hand and hand.c then
+    local members, complete = roster()
+    -- Gone or demoted ends the hand-over for good; a name still loading doesn't.
+    if complete and not (members[hand.c] and members[hand.c].assist) then
+      hand.c = nil
+    end
+  end
+  retryLead()
+  Loot.MaybeSync()
+  changed(nil, nil)
+end
+
+-- ---- Actions (the windows and /rf loot test call these) --------------------
+
+local function base36(n)
+  local digits, out = "0123456789abcdefghijklmnopqrstuvwxyz", ""
+  repeat
+    local d = n % 36
+    out = string.sub(digits, d + 1, d + 1) .. out
+    n = (n - d) / 36
+  until n == 0
+  return out
+end
+
+local function newSessionId(t)
+  local hash = 5381
+  for i = 1, #RF.GetPlayerKey() do
+    hash = (hash * 33 + string.byte(RF.GetPlayerKey(), i)) % 2147483647
+  end
+  local sid, n = base36(t) .. "-" .. base36(hash), 1
+  local store = db().lootSessions
+  while store[sid] do
+    n = n + 1
+    sid = base36(t) .. "-" .. base36(hash) .. "-" .. n
+  end
+  return sid
+end
+
+--- A session we may act on: a test one always, a real one only when switched on.
+local function actOn(sid, i)
+  local s = db().lootSessions[sid]
+  if not s or not (s.x or registered) then return nil end
+  if i and not (s.items[i] and s.items[i].l) then return nil end
+  return s
+end
+
+--- Open a session for one boss's drops. `spec = { b, d, items = { { l, c } }, x }`;
+--- identical item strings become one item with that many copies.
+function Loot.Open(spec)
+  if not spec.x and not (registered and Loot.AmLead()) then
+    return nil, "Only a council member with lead or assist can start loot"
+  end
+  local items, byLink = {}, {}
+  for _, drop in ipairs(spec.items or {}) do
+    local l, c = itemString(drop.l), int(drop.c or 1, 1, Session.MAX_COPIES)
+    if l and c then
+      if byLink[l] then
+        byLink[l].c = math.min(byLink[l].c + c, Session.MAX_COPIES)
+      elseif #items < Session.MAX_ITEMS then
+        byLink[l] = { l = l, c = c }
+        items[#items + 1] = byLink[l]
+      end
+    end
+  end
+  if #items == 0 then return nil, "Nothing to hand out" end
+  local t, me = RF.ServerTime(), RF.GetPlayerKey()
+  local sid = newSessionId(t)
+  local store = db().lootSessions
+  local s = Session.New(sid, t)
+  store[sid] = s
+  local open = { b = spec.b or 0, d = spec.d or 0, t = t, n = #items, x = spec.x and 1 or nil }
+  local q = nextQ()
+  Session.ApplyOpen(s, open, q, me)
+  Session.Prune(store, t, sid)
+  postFor(s, "open" .. sid, "L_OPEN", { s = sid, b = open.b, d = open.d, t = t, n = #items, q = q })
+  for i, item in ipairs(items) do
+    q = nextQ()
+    Session.ApplyItem(s, i, item.l, item.c, q, me)
+    postFor(s, "item" .. sid .. ":" .. i, "L_ITEM", { s = sid, i = i, l = item.l, c = item.c, q = q })
+  end
+  changed(sid, nil)
+  return sid
+end
+
+--- Our answer. Goes out only when something changed.
+function Loot.Answer(sid, i, a, note, worn)
+  local s = actOn(sid, i)
+  if not s or not answerId(a) then return false end
+  note, worn = Loot.CleanNote(note), wornLevels(worn)
+  local me = RF.GetPlayerKey()
+  local cur = Session.Answer(s, i, me)
+  if cur and cur.a == a and cur.n == note
+    and table.concat(cur.w or {}, ",") == table.concat(worn or {}, ",") then
+    return false
+  end
+  local q = nextQ()
+  Session.ApplyAnswer(s, i, me, a, note, worn, q)
+  postFor(s, "ans" .. sid .. ":" .. i, "L_ANS", { s = sid, i = i, a = a, n = note, w = worn, q = q })
+  changed(sid, i)
+  return true
+end
+
+function Loot.Vote(sid, i, candidate, on)
+  local s = actOn(sid, i)
+  if not s or not str(candidate, 64) or not (s.x or Setup.AmCouncil()) then return false end
+  local me, v = RF.GetPlayerKey(), on and 1 or 0
+  local mine = s.items[i].votes[me]
+  if (mine and mine[candidate] and mine[candidate].v or 0) == v then return false end
+  local q = nextQ()
+  if not Session.ApplyVote(s, i, me, candidate, v, q) then return false end
+  postFor(s, "vote" .. sid .. ":" .. i .. ":" .. candidate, "L_VOTE", { s = sid, i = i, c = candidate, v = v, q = q })
+  changed(sid, i)
+  return true
+end
+
+local function award(sid, i, copy, winner, a)
+  local s = actOn(sid, i)
+  if not s or not (s.x or Loot.AmLead()) then return false end
+  if not int(copy, 1, s.items[i].c) then return false end
+  if a ~= nil and not answerId(a) then return false end
+  local cur = s.items[i].awards[copy]
+  if (cur and cur.c) == winner and (winner == nil or cur.a == a) then return false end
+  local q = nextQ()
+  -- Derived, not random: the same copy has the same ledger id on every client,
+  -- also when two leads award it at once or it is undone and given again.
+  local r = "rf-" .. sid .. "-" .. i .. "-" .. copy
+  Session.ApplyAward(s, i, copy, winner, a, r, q, RF.GetPlayerKey())
+  postFor(s, "award" .. sid .. ":" .. i .. ":" .. copy, "L_AWARD",
+    { s = sid, i = i, k = copy, c = winner, a = a, r = r, q = q })
+  changed(sid, i)
+  return true
+end
+
+function Loot.Award(sid, i, copy, winner, a)
+  return str(winner, 64) ~= nil and award(sid, i, copy, winner, a)
+end
+
+function Loot.Undo(sid, i, copy)
+  return award(sid, i, copy, nil, nil)
+end
+
+function Loot.SetItemState(sid, i, state)
+  local s = actOn(sid, i)
+  if not s or not STATES[state] or not (s.x or Loot.AmLead()) then return false end
+  local q = nextQ()
+  Session.ApplyState(s, i, state, q, RF.GetPlayerKey())
+  -- Keyed by state too: a waiting "ask again" must not be replaced by "done".
+  postFor(s, "state" .. sid .. ":" .. i .. ":" .. state, "L_ITEMSTATE", { s = sid, i = i, o = state, q = q })
+  changed(sid, i)
+  return true
+end
+
+function Loot.Close(sid)
+  local s = actOn(sid)
+  if not s or s.closed or not (s.x or Loot.AmLead()) then return false end
+  local q = nextQ()
+  Session.ApplyClose(s, q, RF.GetPlayerKey())
+  postFor(s, "close" .. sid, "L_CLOSE", { s = sid, q = q })
+  changed(sid, nil)
+  return true
+end
+
+--- Give loot leading to `key`, or back to automatic with nil.
+function Loot.HandOver(key)
+  local me = RF.GetPlayerKey()
+  if not registered or Loot.LootLeader() ~= me then return false end
+  if key then
+    local m = roster()[key]
+    if not (Setup.IsCouncil(key) and m and m.assist) then return false end
+  end
+  local q = nextQ()
+  db().lootLead = { c = key, q = q, by = me }
+  post("lead" .. q, "L_LEAD", { c = key, q = q })
+  changed(nil, nil)
+  return true
+end
+
+-- ---- Switching on and off --------------------------------------------------
+
+local eventFrame = nil
+
+function Loot:OnEnable()
+  if registered then return end
+  registered = true
+  for _, kind in ipairs(KINDS) do
+    RF.Comms.RegisterHandler(kind, Loot, function(_, data, sender)
+      if type(data) == "table" and not RF.IsSecret(data) then handle[kind](data, sender) end
+    end)
+  end
+  if eventFrame then eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE") end
+  Session.Prune(db().lootSessions, RF.ServerTime())
+  Loot.MaybeSync()
+end
+
+function Loot:OnDisable()
+  if not registered then return end
+  registered = false
+  for _, kind in ipairs(KINDS) do
+    RF.Comms.UnregisterHandler(kind, Loot)
+  end
+  if eventFrame then eventFrame:UnregisterEvent("GROUP_ROSTER_UPDATE") end
+  early, earlyLead, outbox, outOrder, replies, asked = {}, {}, {}, {}, {}, false
+end
+
+-- A profile switch can flip the switch without anyone calling OnEnable.
+RF.RegisterCallback("PROFILE_CHANGED", Loot, function()
+  if Loot.IsEnabled() then Loot:OnEnable() else Loot:OnDisable() end
+end)
+
+if RF.IsWoW then
+  eventFrame = CreateFrame("Frame")
+  eventFrame:SetScript("OnEvent", function() Loot.OnRosterUpdate() end)
+end
+
+return Loot
