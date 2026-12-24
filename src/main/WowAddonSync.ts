@@ -80,6 +80,21 @@ const ADDON_CHECK_EVERY_MS = 30 * 60 * 1000;
 /** A failed addon install can leave a mix of two versions, so try again soon. */
 const INSTALL_RETRY_MS = 30_000;
 const MAX_INSTALL_RETRIES = 3;
+/** How often to look for new or re-created WoW account folders. */
+const ACCOUNT_CHECK_MS = 15_000;
+
+/** Changes when an account folder appears, goes, or is deleted and made again. */
+const accountsSignature = (locations: SavedVariablesLocation[]): string =>
+  locations
+    .map((loc) => {
+      try {
+        const stat = fs.statSync(loc.dir);
+        return `${loc.dir}:${stat.ino}:${stat.birthtimeMs}`;
+      } catch {
+        return `${loc.dir}:gone`;
+      }
+    })
+    .join('|');
 
 const appVersionOrNull = (): string | null => {
   try {
@@ -256,6 +271,12 @@ export default class WowAddonSync {
   private watchersArmed = false;
 
   private watchedRetailDir: string | null = null;
+
+  private watchedSignature = '';
+
+  private watcherFailed = false;
+
+  private accountCheckTimer: ReturnType<typeof setInterval> | null = null;
 
   private lastAddonsDir: string | null = null;
 
@@ -660,6 +681,15 @@ export default class WowAddonSync {
     }, SAFETY_POLL_MS);
     this.safetyTimer.unref?.();
 
+    // Polled, not watched: a watch on a parent folder can stop Windows from
+    // renaming or deleting `WTF`.
+    this.accountCheckTimer = setInterval(() => {
+      if (this.watchersArmed && this.refreshWatchers(this.watchedRetailDir)) {
+        this.updateStatus({ accountsCount: this.svLocations.length });
+      }
+    }, ACCOUNT_CHECK_MS);
+    this.accountCheckTimer.unref?.();
+
     if (client.signInSnapshot().state === 'connected' && this.status.autoSync) {
       this.syncNow(false, true).catch(() => {});
     }
@@ -685,6 +715,10 @@ export default class WowAddonSync {
     if (this.addonCheckInterval) {
       clearInterval(this.addonCheckInterval);
       this.addonCheckInterval = null;
+    }
+    if (this.accountCheckTimer) {
+      clearInterval(this.accountCheckTimer);
+      this.accountCheckTimer = null;
     }
     this.closeWatchers();
     this.watchersArmed = false;
@@ -780,9 +814,7 @@ export default class WowAddonSync {
       this.lastEtag = null;
     }
 
-    if (!this.watchersArmed || resolved.dir !== this.watchedRetailDir) {
-      this.armSavedVariablesWatchers(resolved.dir);
-    }
+    this.refreshWatchers(resolved.dir);
 
     const [bundled, installed, dataHash] = await Promise.all([
       readBundledManifest(this.bundledRoot()).catch(() => null),
@@ -849,11 +881,34 @@ export default class WowAddonSync {
     });
   }
 
+  /**
+   * (Re-)arm the SavedVariables watchers when the WoW folder or its account
+   * folders changed, or a watcher failed. True when folders changed under us,
+   * in which case they are also scanned: a file may already be waiting.
+   */
+  private refreshWatchers(retailDir: string | null): boolean {
+    const sameDir = this.watchersArmed && retailDir === this.watchedRetailDir;
+    if (
+      sameDir &&
+      !this.watcherFailed &&
+      accountsSignature(
+        retailDir ? findSavedVariablesLocations(retailDir) : [],
+      ) === this.watchedSignature
+    ) {
+      return false;
+    }
+    this.armSavedVariablesWatchers(retailDir);
+    if (sameDir) this.scheduleSavedVariablesScan();
+    return sameDir;
+  }
+
   private armSavedVariablesWatchers(retailDir: string | null): void {
     this.closeWatchers();
+    this.watcherFailed = false;
     this.watchersArmed = true;
     this.watchedRetailDir = retailDir;
     this.svLocations = retailDir ? findSavedVariablesLocations(retailDir) : [];
+    this.watchedSignature = accountsSignature(this.svLocations);
 
     for (const loc of this.svLocations) {
       try {
@@ -863,6 +918,7 @@ export default class WowAddonSync {
           }
         });
         watcher.on('error', (err) => {
+          this.watcherFailed = true;
           console.warn(
             `[WowAddonSync] SavedVariables watcher error (${loc.account}):`,
             String(err),

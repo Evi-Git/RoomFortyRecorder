@@ -1718,4 +1718,61 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       });
     },
   );
+
+
+  const gameEdits = `RoomFortyDB = { personalRemindersOwner = "aaaaaaaaaaaa", personalReminders = { ["1-16"] = { rev = 200, overrides = { ["cd:a"] = { muted = true } }, custom = {} } } }\n`;
+
+  const personalBundle = (owner = 'aaaaaaaaaaaa') => ({
+    status: 200,
+    data: makeBundle({ personal: { rev: 1, owner, buckets: {} } }),
+    etag: '"hash0001"',
+  });
+
+  const savedVariablesDir = (account: string) =>
+    path.join(retailDir, 'WTF', 'Account', account, 'SavedVariables');
+
+  test('a WoW account folder made while the Toolkit runs is read', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockAddonBundleRequest.mockResolvedValue(personalBundle());
+    mockAddonPersonalRequest.mockResolvedValue({ status: 200, data: {} });
+    const sync = WowAddonSync.getInstance();
+    await sync.syncNow(false);
+    expect(sync.getStatus().accountsCount).toBe(1);
+
+    const dir = savedVariablesDir('777#1');
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(path.join(dir, 'RoomForty.lua'), gameEdits);
+    expect((await sync.refreshEnvironment()).accountsCount).toBe(2);
+    await until(() => mockAddonPersonalRequest.mock.calls.length > 0);
+    expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
+  }, 20000);
+
+  test('an account folder deleted and made again is noticed and watched', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockAddonBundleRequest.mockResolvedValue(personalBundle());
+    mockAddonPersonalRequest.mockResolvedValue({ status: 200, data: {} });
+    const real = global.setInterval;
+    const timers = jest.spyOn(global, 'setInterval').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+    ) => real(fn, ms === 15_000 ? 50 : ms)) as typeof setInterval);
+    try {
+      const sync = WowAddonSync.getInstance();
+      sync.start();
+      await until(() => sync.getStatus().state === 'synced');
+      await fs.promises.rm(path.join(retailDir, 'WTF'), { recursive: true });
+      await until(() => sync.getStatus().accountsCount === 0);
+      const dir = savedVariablesDir('12345#1');
+      await fs.promises.mkdir(dir, { recursive: true });
+      await until(() => sync.getStatus().accountsCount === 1);
+      // Written after the folder was picked up: only a new watch sees this.
+      await new Promise((r) => setTimeout(r, 2000));
+      expect(mockAddonPersonalRequest).not.toHaveBeenCalled();
+      await fs.promises.writeFile(path.join(dir, 'RoomForty.lua'), gameEdits);
+      await until(() => mockAddonPersonalRequest.mock.calls.length > 0);
+      expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      timers.mockRestore();
+    }
+  }, 30000);
 });
