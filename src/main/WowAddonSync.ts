@@ -10,6 +10,8 @@ import fs from 'fs';
 import path from 'path';
 import ConfigService from 'config/ConfigService';
 import CloudClient from 'storage/CloudClient';
+import Poller from 'utils/Poller';
+import { WowProcessEvent } from './types';
 import {
   ensureDataToc,
   inspectManagedAddons,
@@ -240,6 +242,13 @@ export default class WowAddonSync {
 
   private safetyTimer: ReturnType<typeof setInterval> | null = null;
 
+  /** A "restart WoW" notice was raised and that WoW has not closed since. */
+  private restartOwed = false;
+
+  private readonly onWowStopped = () => {
+    this.restartOwed = false;
+  };
+
   private svWatchers: fs.FSWatcher[] = [];
 
   private svLocations: SavedVariablesLocation[] = [];
@@ -451,11 +460,17 @@ export default class WowAddonSync {
     ) {
       return;
     }
+    // WoW still has the file list from before the first of these updates, so
+    // a later small one must not turn "restart WoW" into "/reload".
+    const pending = this.restartOwed ? this.status.addonNotice : null;
+    const needsGameRestart = pending !== null || res.needsGameRestart;
+    this.restartOwed =
+      needsGameRestart && Poller.getInstance().isWowRunning() === true;
     this.updateStatus({
       addonNotice: {
-        from: res.previousVersion,
+        from: pending ? pending.from : res.previousVersion,
         to: res.installedVersion,
-        needsGameRestart: res.needsGameRestart,
+        needsGameRestart,
         at: Date.now(),
       },
     });
@@ -540,6 +555,8 @@ export default class WowAddonSync {
   public start(): void {
     if (this.started) return;
     this.started = true;
+
+    Poller.getInstance().on(WowProcessEvent.STOPPED, this.onWowStopped);
 
     const client = CloudClient.getInstance();
     // A downloaded addon must be known before the first install, or the
@@ -650,6 +667,9 @@ export default class WowAddonSync {
 
   /** Stop all timers and filesystem watchers cleanly on app shutdown. */
   public stop(): void {
+    if (this.started) {
+      Poller.getInstance().off(WowProcessEvent.STOPPED, this.onWowStopped);
+    }
     this.started = false;
     this.personalSession += 1;
     this.pendingPersonalScan = false;

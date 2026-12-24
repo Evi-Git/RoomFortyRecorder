@@ -93,6 +93,24 @@ jest.mock('../../main/LiveEvents', () => ({
   },
 }));
 
+let mockWowRunning = false;
+const mockWowStopped: Array<() => void> = [];
+jest.mock('../../utils/Poller', () => ({
+  __esModule: true,
+  default: {
+    getInstance: () => ({
+      isWowRunning: () => mockWowRunning,
+      on: (_event: string, fn: () => void) => {
+        mockWowStopped.push(fn);
+      },
+      off: (_event: string, fn: () => void) => {
+        const i = mockWowStopped.indexOf(fn);
+        if (i >= 0) mockWowStopped.splice(i, 1);
+      },
+    }),
+  },
+}));
+
 jest.mock('../../main/main', () => ({
   send: (channel: string, payload: AddonSyncStatus) => {
     if (channel === 'addonSyncState') sentStatuses.push({ ...payload });
@@ -204,6 +222,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
   let addonsDir: string;
 
   beforeEach(async () => {
+    mockWowRunning = false;
     tmpRoot = await fs.promises.mkdtemp(
       path.join(os.tmpdir(), 'rf-sync-orch-'),
     );
@@ -1664,4 +1683,39 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       restore();
     }
   }, 20000);
+
+
+  test.each([
+    ['WoW stayed open', false, true],
+    ['WoW was closed in between', true, false],
+  ])(
+    'a small update after one that needs a restart: %s',
+    async (_name, closed, restart) => {
+      mockSignInState = 'signedOut';
+      mockWowRunning = true;
+      const sync = WowAddonSync.getInstance();
+      sync.start();
+      const addon = (version: string, n: string, files: string[]) =>
+        writeAddonFiles(version, {
+          ...Object.fromEntries(
+            files.map((f) => [`RoomForty/${f}`, f === 'A.lua' ? n : f]),
+          ),
+          'RoomForty/RoomForty.toc': toc(version, files),
+        });
+      await addon('0.1.0', '1', ['A.lua']);
+      await sync.installAddons(false);
+      mockWowStopped.forEach((fn) => fn()); // the first install is loaded
+      await addon('0.2.0', '2', ['A.lua', 'B.lua']);
+      await sync.installAddons(false);
+      expect(sync.getStatus().addonNotice?.needsGameRestart).toBe(true);
+      if (closed) mockWowStopped.forEach((fn) => fn());
+      await addon('0.2.1', '3', ['A.lua', 'B.lua']);
+      await sync.installAddons(false);
+      expect(sync.getStatus().addonNotice).toMatchObject({
+        from: closed ? '0.2.0' : '0.1.0',
+        to: '0.2.1',
+        needsGameRestart: restart,
+      });
+    },
+  );
 });
