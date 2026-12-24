@@ -132,6 +132,38 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
 - At most 2000 awards per call.
 
+## Loot sessions
+
+`RoomForty_Loot` holds our own loot council's sessions (no windows, rolling or
+trades yet). It is **off** by default (`modules.Loot.enabled`); while off it
+registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
+on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
+
+Answer buttons and the council list come from `Data.lua` `loot.setup`. Messages
+go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
+
+| Kind | Payload | Accepted from |
+| --- | --- | --- |
+| `L_OPEN` | `s, b, d, t, x, n, q` | council with lead or assist |
+| `L_ITEM` | `s, i, l, c, q` | council with lead or assist |
+| `L_ANS` | `s, i, a, n, w, q` | anyone in the group, for themselves |
+| `L_VOTE` | `s, i, c, v, q` | council |
+| `L_AWARD` | `s, i, k, c, a, r, q` | council with lead or assist |
+| `L_ITEMSTATE` | `s, i, o, q` | council with lead or assist |
+| `L_CLOSE` | `s, q` | council with lead or assist |
+| `L_LEAD` | `c, q` | the current loot leader |
+| `L_SYNC` | `s?` | council (after login or joining) |
+| `L_STATE` | see below | council |
+
+- The higher `q` wins, then the higher character key, so order and repeats don't
+  matter. Answers older than the latest "again" don't count.
+- `L_STATE` goes to the raid channel addressed with `to`, so other council
+  members hear it and stay quiet. One message is a session header `{ s, to,
+  m = { b, d, t, n, q, by }, cl? }`, the hand-over `{ to, ld = { c, q, by } }`,
+  or part of one item `{ s, to, i, it, st, ag, w, a, v }`.
+- Award id: `rf-<session>-<item>-<copy>`, the same on every client.
+- Sessions are saved in `RoomFortyDB.lootSessions` for 7 days, at most 40.
+
 ## In-game personal layer and interop
 
 - **Pasted notes** (`/rf paste`) are the raider's own entries in
