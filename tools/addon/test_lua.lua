@@ -11508,6 +11508,24 @@ test("A7-F6: logging back in continues the pull only within a minute, else plays
   end
 end)
 
+test("A7-F8: leaving a boss fight that never ended ends it at the loading screen", function()
+  fightGame({ plans = { fightPlan({ early = { 10 }, late = { 60 } }) } }, function(g)
+    g.start()
+    g.run(20)
+    -- A loading screen inside the fight changes nothing.
+    g.fire("PLAYER_ENTERING_WORLD", false, false)
+    assertTrue(g.rt.active)
+    g.inEncounter = false
+    g.fire("PLAYER_ENTERING_WORLD", false, false)
+    assertFalse(g.bus.inEncounter)
+    assertFalse(g.RF.Comms.IsLockedDown())
+    assertEqual(_G.RoomFortyDB.activeEncounter, nil)
+    g.run(60)
+    assertEqual(g.said(), "early@10")
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+  end)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

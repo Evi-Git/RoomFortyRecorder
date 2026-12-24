@@ -277,6 +277,17 @@ function Bus.RecoverEncounterOnLogin(now, isRelog)
   return false
 end
 
+--- After a loading screen: end a fight we left that never sent `ENCOUNTER_END`.
+function Bus.EndLeftEncounter()
+  if not state.inEncounter or (type(IsEncounterInProgress) == "function" and IsEncounterInProgress()) then
+    return
+  end
+  Bus.EndEncounter()
+  if RF.Comms then
+    RF.Comms.SetInEncounter(false)
+  end
+end
+
 --- `phaseNum`: a boss mod's own stage number, else a phase as the clock counts it.
 function Bus.SetPhase(phaseNum, source, now)
   local n = RF.SafeNumber(phaseNum, nil)
@@ -634,6 +645,8 @@ if RF.IsWoW then
       -- Comes right after PLAYER_LOGIN, and is what tells a login from a /reload.
       if arg1 == true or arg2 == true then
         Bus.RecoverEncounterOnLogin(nil, arg1 == true)
+      else
+        Bus.EndLeftEncounter()
       end
     elseif event == "PLAYER_LOGOUT" then
       local db = RF.Profile and RF.Profile.GetDB()
