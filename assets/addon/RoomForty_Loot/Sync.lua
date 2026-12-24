@@ -19,10 +19,11 @@ local SYNC_AGAIN = 20 -- seconds before the same asker is answered again
 -- asked for afresh instead.
 local SAVED = {
   L_OPEN = true, L_ITEM = true, L_ANS = true, L_VOTE = true, L_AWARD = true,
-  L_ITEMSTATE = true, L_CLOSE = true, L_LEAD = true,
+  L_ITEMSTATE = true, L_CLOSE = true, L_LEAD = true, L_GIVEN = true,
 }
 local STATES = { open = true, again = true, skip = true, done = true }
-local KINDS = { "L_OPEN", "L_ITEM", "L_ANS", "L_VOTE", "L_AWARD", "L_ITEMSTATE", "L_CLOSE", "L_LEAD", "L_SYNC", "L_STATE" }
+local KINDS = { "L_OPEN", "L_ITEM", "L_ANS", "L_VOTE", "L_AWARD", "L_ITEMSTATE", "L_CLOSE", "L_LEAD", "L_GIVEN", "L_ROLL",
+  "L_SYNC", "L_STATE" }
 
 local early = {} -- { at, sid, fn }
 local earlyLead = {} -- hand-overs we can't accept yet
@@ -166,7 +167,10 @@ local function roster()
       realm = GetNormalizedRealmName and GetNormalizedRealmName() or ""
     end
     local leader = UnitIsGroupLeader and UnitIsGroupLeader(unit) and true or false
+    local _, class = nil, nil
+    if type(UnitClass) == "function" then _, class = UnitClass(unit) end
     members[RF.AddonKey(name, realm)] = {
+      unit = unit, name = name, class = not RF.IsSecret(class) and class or nil,
       leader = leader,
       assist = leader or (raid and UnitIsGroupAssistant and UnitIsGroupAssistant(unit) and true) or false,
       online = not UnitIsConnected or UnitIsConnected(unit) and true or false,
@@ -515,6 +519,14 @@ local function applyAwardData(sid, i, data, q, by)
   end)
 end
 
+local function applyGivenData(sid, i, data, q, by)
+  local k, c = int(data.k, 1, Session.MAX_COPIES), str(data.c, 64)
+  if not k or not c then return end
+  withSession(sid, function(s)
+    if Session.ApplyGiven(s, i, k, c, q, by) then changed(sid, i) end
+  end)
+end
+
 local function applyItemData(sid, i, data, q, by)
   local l, c = itemString(data.l), int(data.c, 1, Session.MAX_COPIES)
   if not l or not c then return end
@@ -583,6 +595,24 @@ function handle.L_CLOSE(data, sender)
   if by and sid and q then applyCloseData(sid, q, by) end
 end
 
+--- Only who holds the drops, or someone leading loot, can say one was handed over.
+function handle.L_GIVEN(data, sender)
+  local by = inOurGroup(sender)
+  local sid, i, q = sessionId(data.s), index(data), seenQ(data.q)
+  if not (by and sid and i and q) then return end
+  local s = db().lootSessions[sid]
+  if (s and Session.Holder(s) == by) or leadSender(sender) then applyGivenData(sid, i, data, q, by) end
+end
+
+--- The loot leader's own roll on a drop is in: `Rolls` lets the rest of us pass.
+function handle.L_ROLL(data, sender)
+  local by = inOurGroup(sender)
+  local l = itemString(data.l)
+  if by and l and by == Loot.LootLeader() then
+    RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = l, count = int(data.c or 1, 1, Session.MAX_COPIES) or 1, by = by })
+  end
+end
+
 function handle.L_LEAD(data, sender)
   local by = inOurGroup(sender)
   local q = seenQ(data.q)
@@ -626,7 +656,7 @@ local function postItem(s, i, to)
   if item.again then first.ag = { q = item.again.q, by = item.again.by } end
   for k, a in pairs(item.awards) do
     first.w = first.w or {}
-    first.w[#first.w + 1] = { k = k, c = a.c, a = a.a, r = a.r, q = a.q, by = a.by }
+    first.w[#first.w + 1] = { k = k, c = a.c, a = a.a, r = a.r, q = a.q, by = a.by, g = a.given and { q = a.given.q, by = a.given.by } or nil }
   end
   local msg = first
   local function add(field, entry, per)
@@ -776,6 +806,8 @@ function handle.L_STATE(data, sender)
   for _, w in ipairs(entries(data.w)) do
     local q, by = stamp(w)
     if q then applyAwardData(sid, i, w, q, by) end
+    local gq, gby = stamp(w.g)
+    if gq then applyGivenData(sid, i, w, gq, gby) end
   end
   for _, a in ipairs(entries(data.a)) do
     local q, key = seenQ(a.q), str(a.k, 64)
@@ -973,6 +1005,37 @@ end
 
 function Loot.Undo(sid, i, copy)
   return award(sid, i, copy, nil, nil)
+end
+
+--- The copy was handed to its winner. For whoever holds it, or leads loot.
+function Loot.Given(sid, i, copy)
+  local s = actOn(sid, i)
+  if not s or not Session.OwesTrade(s, i, copy) then return false end
+  local me = RF.GetPlayerKey()
+  if not (s.x or Session.Holder(s) == me or Loot.AmLead()) then return false end
+  local winner, q = Session.Winner(s, i, copy), nextQ()
+  Session.ApplyGiven(s, i, copy, winner, q, me)
+  postFor(s, "given" .. sid .. ":" .. i .. ":" .. copy, "L_GIVEN", { s = sid, i = i, k = copy, c = winner, q = q })
+  changed(sid, i)
+  return true
+end
+
+--- Tell the raid our roll on `count` drops of `itemString` is in. Not kept for later:
+--- a roll window is long gone by then.
+function Loot.PostRoll(itemStringValue, count)
+  if not registered or Loot.LootLeader() ~= RF.GetPlayerKey() or not itemString(itemStringValue) then return false end
+  post("roll" .. nextQ(), "L_ROLL", { l = itemStringValue, c = count })
+  return true
+end
+
+--- Is the loot council to run now, led by us? The one switch is the leader's own.
+function Loot.Running()
+  return registered and RF.Profile.Get("loot.run") == true and Loot.LootLeader() == RF.GetPlayerKey()
+end
+
+--- Everyone in the raid by character key: `{ [key] = { unit, name, class, online, leader, assist } }`.
+function Loot.Roster()
+  return (roster())
 end
 
 function Loot.SetItemState(sid, i, state)

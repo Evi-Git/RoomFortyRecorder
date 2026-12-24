@@ -218,6 +218,12 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
   still sent after someone else has sent an older one.
 - On leaving the group, unsent `L_SYNC` and `L_STATE` and pending replies are
   dropped. Unsent changes are kept.
+- `L_GIVEN { s, i, k, c, q }` (from whoever opened the session, or a loot lead):
+  copy `k` is in winner `c`'s hands. It rides along in `L_STATE` as `w[].g`, and a
+  new winner starts over. Whoever opened a session holds its drops.
+- `L_ROLL { l, c }` (loot leader only, never kept for later): the leader's own roll
+  on `c` drops of `l` is in, so the others may pass. `loot.run` is the leader's one
+  switch for rolling and asking; it counts only while they lead loot.
 - `LOOT_CHANGED` with a nil session means the leader or roster may have changed:
   windows should redraw what depends on it.
 - Sessions are saved in `RoomFortyDB.lootSessions` for 7 days, at most 40.
