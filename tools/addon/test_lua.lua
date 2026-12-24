@@ -10870,6 +10870,27 @@ test("Always Promote keeps a realm with a space together", function()
   end
 end)
 
+test("RF40 whispers from others are dropped, and a drop notice names its sender", function()
+  local env, fire = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty/Comms" }, {
+    UnitName = function() return "Tester", "Area52" end,
+  })
+  local RF2, got = env.RoomForty, {}
+  RF2.Comms.RegisterHandler("QOL_DROP", {}, function(_, _, sender) got[#got + 1] = sender end)
+  local wire = RF2.Comms.SplitChunks("QOL_DROP", RF2.Comms.EncodePayload({ k = "feast" }), "a")[1]
+  assertFalse(RF2.Comms.ReceiveRaw("RF40", wire, "WHISPER", "Stranger-Area52"))
+  assertTrue(RF2.Comms.ReceiveRaw("RF40", wire, "WHISPER", "Tester-Area52"))
+  assertTrue(RF2.Comms.ReceiveRaw("RF40", wire, "RAID", "Mate-Area52"))
+  assertEqual(table.concat(got, ","), "Tester-Area52,Mate-Area52")
+
+  local Con = QoL.Consumables
+  _G.RoomFortyDB = nil
+  RF.Profile.Init()
+  local shown = Con.HandleCommsDrop({ k = "feast", s = 1259659, n = "x", c = "Rude words" }, "Sender-Area52", 900)
+  assertTrue(shown)
+  assertFalse(Con.HandleCommsDrop({ k = "feast", s = 1259659, n = "x", c = "Sender" }, "Sender-Area52", 901),
+    "deduped under the sender's name")
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

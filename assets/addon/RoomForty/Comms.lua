@@ -355,6 +355,10 @@ function Comms.ReceiveRaw(prefix, message, channel, sender)
   if RF.IsSecret(message) or RF.IsSecret(sender) or type(message) ~= "string" then
     return false
   end
+  -- We only ever whisper ourselves (solo use), and anyone can whisper an addon message.
+  if channel == "WHISPER" and RF.AddonKey(sender or "") ~= RF.AddonKey(RF.GetPlayerNameRealm()) then
+    return false
+  end
   local ver, id, idxStr, totalStr, kind, chunk =
     string.match(message, "^([^|]+)|([^|]+)|(%d+)/(%d+)|([^|]+)|(.*)$")
   if ver ~= Comms.WIRE_VERSION then
