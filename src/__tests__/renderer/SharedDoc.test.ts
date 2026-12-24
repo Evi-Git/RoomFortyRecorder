@@ -1,14 +1,25 @@
 /** @jest-environment jsdom */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { useSharedDoc } from '../../renderer/plans/usePlanDoc';
+import { BG_GIVE_UP_MS, useSharedDoc } from '../../renderer/plans/usePlanDoc';
 import * as api from '../../renderer/plans/api';
+import { toast } from '../../renderer/components/Toast/useToast';
 
+const listeners = new Set<(e: { event: string; data: unknown }) => void>();
+const emit = (event: string, data: unknown = {}) =>
+  [...listeners].forEach((fn) => fn({ event, data }));
 jest.mock('../../renderer/liveEvents', () => ({
-  subscribeLive: () => () => {},
+  subscribeLive: (fn: (e: { event: string; data: unknown }) => void) => {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  },
+}));
+jest.mock('../../renderer/components/Toast/useToast', () => ({
+  toast: jest.fn(),
 }));
 jest.mock('../../renderer/plans/api', () => ({
-  isRefusal: () => false,
+  PLAN_TYPE: 'plan',
+  isRefusal: (a: { ok: boolean; status?: number }) => !a.ok && !!a.status,
   getDoc: jest.fn(),
   postDocOps: jest.fn(),
   docOpsSince: jest.fn(),
@@ -23,8 +34,14 @@ const mocked = api as jest.Mocked<typeof api>;
 const EMPTY = {};
 const SET = [{ op: 'set' as const, path: ['a'], value: 1 }];
 
+let account = 'Evi';
+
 beforeEach(() => {
   jest.clearAllMocks();
+  account = 'Evi';
+  Object.assign(window, {
+    electron: { ipcRenderer: { sendSync: () => account } },
+  });
   mocked.getDoc.mockResolvedValue({
     ok: true,
     data: { data: {}, version: 1 },
@@ -73,5 +90,151 @@ describe('useSharedDoc', () => {
     renderHook(() => useSharedDoc('roster', null, EMPTY));
     expect(mocked.getDoc).not.toHaveBeenCalled();
     expect(mocked.subscribeDocs).not.toHaveBeenCalled();
+  });
+});
+
+describe('changes left behind on another document', () => {
+  const PLAN = '3182-16-2026-12-22';
+  const OFFLINE = { ok: false, error: 'offline' } as never;
+  const sentTo = (id: string) =>
+    mocked.postDocOps.mock.calls.filter((c) => c[1] === id).length;
+  const wait = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+
+  /** Two changes on PLAN while the server is away, then on to another plan. */
+  const leaveTwoChanges = async (ops = SET) => {
+    mocked.postDocOps.mockResolvedValue(OFFLINE);
+    const hook = renderHook(({ id }) => useSharedDoc('plan', id, EMPTY), {
+      initialProps: { id: PLAN },
+    });
+    await wait(0);
+    act(() => hook.result.current.send(ops));
+    act(() => hook.result.current.send(ops));
+    await wait(0);
+    expect(hook.result.current.offline).toBe(true);
+    hook.rerender({ id: '3183-16-2026-12-22' });
+    await wait(0);
+    return hook;
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mocked.docOpsSince.mockResolvedValue({
+      ok: true,
+      data: { version: 1, batches: [] },
+    } as never);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('keeps trying until the server is back, then sends them in order', async () => {
+    const hook = await leaveTwoChanges();
+    await wait(5 * 60000);
+    const before = mocked.postDocOps.mock.calls.length;
+    mocked.postDocOps.mockResolvedValue({
+      ok: true,
+      data: { version: 2 },
+    } as never);
+    // The live stream is back: no need to wait for the next try.
+    act(() => emit('liveStatus', { state: 'open' }));
+    await wait(0);
+    const sent = mocked.postDocOps.mock.calls.slice(before);
+    expect(sent.map((c) => c[1])).toEqual([PLAN, PLAN]);
+    expect(sent[0][2]).not.toBe(sent[1][2]);
+    await wait(BG_GIVE_UP_MS);
+    expect(mocked.postDocOps.mock.calls.length).toBe(before + 2);
+    expect(toast).not.toHaveBeenCalled();
+    hook.unmount();
+  });
+
+  it('gives up after 10 minutes and says so once', async () => {
+    const hook = await leaveTwoChanges();
+    await wait(BG_GIVE_UP_MS - 1000);
+    expect(toast).not.toHaveBeenCalled();
+    await wait(2000);
+    const tries = sentTo(PLAN);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "2 changes weren't saved",
+        description:
+          "In the cooldown plan for the week of Dec 22: the guild server couldn't be reached for 10 minutes.",
+      }),
+    );
+    await wait(BG_GIVE_UP_MS);
+    expect(sentTo(PLAN)).toBe(tries);
+    hook.unmount();
+  });
+
+  it("passes on the server's refusal and sends nothing after it", async () => {
+    const hook = await leaveTwoChanges();
+    mocked.postDocOps.mockResolvedValue({
+      ok: false,
+      status: 403,
+      error: 'Only officers can change that',
+    } as never);
+    const before = sentTo(PLAN);
+    await wait(2 * 60000);
+    expect(sentTo(PLAN)).toBe(before + 1);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringContaining('Only officers can change that'),
+      }),
+    );
+    hook.unmount();
+  });
+
+  it.each([
+    ['signing out', () => emit('liveStatus', { state: 'off' })],
+    [
+      'another account',
+      () => {
+        account = 'Zed';
+        emit('liveStatus', { state: 'open' });
+      },
+    ],
+  ])('stops on %s', async (_name, leave) => {
+    const hook = await leaveTwoChanges();
+    mocked.postDocOps.mockResolvedValue({
+      ok: true,
+      data: { version: 2 },
+    } as never);
+    const before = sentTo(PLAN);
+    act(leave);
+    await wait(BG_GIVE_UP_MS);
+    expect(sentTo(PLAN)).toBe(before);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringContaining('you were signed out'),
+      }),
+    );
+    hook.unmount();
+  });
+
+  it('sends what was left behind first before what was left behind later', async () => {
+    const first = await leaveTwoChanges();
+    first.unmount();
+    // Back on the same plan (the server answers reads), changed and left again.
+    const again = await leaveTwoChanges([{ ...SET[0], value: 2 }]);
+    again.unmount();
+    const before = mocked.postDocOps.mock.calls.length;
+    mocked.postDocOps.mockResolvedValue({
+      ok: true,
+      data: { version: 2 },
+    } as never);
+    await wait(60000);
+    const sent = mocked.postDocOps.mock.calls.slice(before);
+    expect(sent.map((c) => c[4])).toEqual([
+      SET,
+      SET,
+      [{ ...SET[0], value: 2 }],
+      [{ ...SET[0], value: 2 }],
+    ]);
+    expect(toast).not.toHaveBeenCalled();
   });
 });
