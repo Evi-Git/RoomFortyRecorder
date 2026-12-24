@@ -31,7 +31,7 @@ t.mocked(function(mock)
       a = { key = key("Raider"), name = "Raider", spec = "Frost",
         wishlist = { [900001] = { rank = 1, note = "best one" } },
         ledger = { count = 9, byKind = { bis = 2, upgrade = 1, personal = 5, bonus = 1 } } },
-      b = { key = key("Newlead"), name = "Newlead", spec = "Balance", ledger = { count = 0, byKind = {} } },
+      b = { key = key("Newlead"), name = "Newlead", spec = "Balance", ledger = { count = 4, byKind = { bis = 4 } } },
     }
   end
 
@@ -87,17 +87,17 @@ t.mocked(function(mock)
     a.Loot.Answer(sid, 1, "pass")
     W.deliver(w)
     local ctx = View.Context()
-    -- Newlead has had nothing, Raider three items (bonus and personal don't count).
-    assertEqual(names(View.Rows(s, 1, ctx, false)), "Officer Newlead Raider")
-    o.Loot.Vote(sid, 1, key("Raider"), true)
+    -- Newlead has had four items, Raider three (bonus and personal don't count).
+    assertEqual(names(View.Rows(s, 1, ctx, false)), "Officer Raider Newlead")
+    o.Loot.Vote(sid, 1, key("Newlead"), true)
     W.deliver(w)
-    assertEqual(names(View.Rows(s, 1, ctx, false)), "Officer Raider Newlead", "a vote comes before the season")
+    assertEqual(names(View.Rows(s, 1, ctx, false)), "Officer Newlead Raider", "a vote comes before the season")
     local hidden = View.Rows(s, 1, ctx, true)
-    assertEqual(names(hidden), "Officer Newlead Raider", "hidden votes must not order anyone")
+    assertEqual(names(hidden), "Officer Raider Newlead", "hidden votes must not order anyone")
     assertEqual(hidden[3].votes, nil)
     assertEqual(hidden[3].voters, nil)
 
-    local row = View.Rows(s, 1, ctx, false)[2]
+    local row = View.Rows(s, 1, ctx, false)[3]
     assertEqual(row.season, 3)
     assertEqual(row.seasonText, "3 items: 2 BiS, 1 upgrade")
     assertEqual(row.worn, "328 and 334")
@@ -106,7 +106,7 @@ t.mocked(function(mock)
     assertEqual(row.wishNote, "best one")
     assertEqual(row.spec, "Frost")
     assertEqual(row.note, "for adds")
-    assertEqual(table.concat(row.voters), "Officer")
+    assertEqual(table.concat(View.Rows(s, 1, ctx, false)[2].voters), "Officer")
     assertEqual(View.Row(s, 2, key("Raider"), ctx, false).wish, nil, "no wishlist rank on a token yet")
   end)
 
