@@ -356,6 +356,8 @@ function Profile.GetRevision()
   return revision
 end
 
+local ACCOUNT_KEY = "core.specProfileSync"
+
 local function ensureDB()
   if type(_G.RoomFortyDB) ~= "table" then
     _G.RoomFortyDB = {}
@@ -375,6 +377,16 @@ local function ensureDB()
     migrateProfileLegacyFields(prof)
   end
   db.specProfiles = db.specProfiles or {}
+  -- The spec switch is one per account: kept in a profile, switching profiles
+  -- turned it off. Older saves carry it in the profiles; on anywhere means on.
+  for _, prof in pairs(db.profiles) do
+    local saved = prof.overrides and prof.overrides[ACCOUNT_KEY]
+    if saved ~= nil then
+      if saved == true or db.specProfileSync == nil then db.specProfileSync = saved == true end
+      prof.overrides[ACCOUNT_KEY] = nil
+      if prof.guildSnapshot then prof.guildSnapshot[ACCOUNT_KEY] = nil end
+    end
+  end
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
   db.lootAwards = db.lootAwards or {}
@@ -548,6 +560,11 @@ end
 
 --- Effective value: Personal Override when set, else Guild Default.
 function Profile.Get(key)
+  if key == ACCOUNT_KEY then
+    local saved = ensureDB().specProfileSync
+    if saved ~= nil then return saved end
+    return Profile.GetGuildDefault(key)
+  end
   local p = Profile.GetActiveProfile()
   if p.overrides[key] ~= nil then
     return p.overrides[key]
@@ -564,6 +581,9 @@ end
 ---   "override" -> personal override active, guild default unchanged since override
 ---   "updated"  -> personal override active AND guild default changed since override
 function Profile.GetProvenance(key)
+  if key == ACCOUNT_KEY then
+    return Profile.Get(key) == Profile.GetGuildDefault(key) and "guild" or "override"
+  end
   local p = Profile.GetActiveProfile()
   if p.overrides[key] == nil then
     return "guild"
@@ -578,6 +598,11 @@ end
 
 function Profile.SetOverride(key, value)
   revision = revision + 1
+  if key == ACCOUNT_KEY then
+    ensureDB().specProfileSync = value == true
+    RF.FireCallback("SETTING_CHANGED", key, value)
+    return
+  end
   local p = Profile.GetActiveProfile()
   local guildVal = Profile.GetGuildDefault(key)
   if valuesEqual(value, guildVal) then
@@ -595,6 +620,7 @@ function Profile.ResetToGuildDefault(key)
   local p = Profile.GetActiveProfile()
   p.overrides[key] = nil
   p.guildSnapshot[key] = nil
+  if key == ACCOUNT_KEY then ensureDB().specProfileSync = nil end
   local guildVal = Profile.GetGuildDefault(key)
   RF.FireCallback("SETTING_CHANGED", key, guildVal)
   return guildVal

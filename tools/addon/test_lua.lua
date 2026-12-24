@@ -10802,6 +10802,46 @@ test("auto-invite: the sixth player is invited once the party has become a raid"
   assertEqual(#invited, 0)
 end)
 
+test("spec profiles: the switch is per account, works both ways and applies at login", function()
+  local spec = 1
+  local env, fire = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty/Mover" }, {
+    GetSpecialization = function() return spec end,
+    GetSpecializationInfo = function(i) return 255 + i end,
+  })
+  -- Saved by an older addon: on in the profile it was turned on in, off in the copy.
+  env.RoomFortyDB = {
+    activeProfile = "Default",
+    profiles = {
+      Default = { overrides = { ["core.specProfileSync"] = true }, guildSnapshot = {}, anchors = {} },
+      Shadow = { overrides = {}, guildSnapshot = {}, anchors = {} },
+    },
+    specProfiles = { [256] = "Default", [257] = "Shadow" },
+  }
+  local P = env.RoomForty.Profile
+  P.Init()
+  spec = 2
+  fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+  assertEqual(P.GetActiveProfileName(), "Shadow")
+  assertEqual(P.Get("core.specProfileSync"), true)
+  spec = 1
+  fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+  assertEqual(P.GetActiveProfileName(), "Default")
+  spec = 2
+  fire("PLAYER_LOGIN")
+  assertEqual(P.GetActiveProfileName(), "Shadow")
+  P.ResetActiveProfileOverrides()
+  assertEqual(P.Get("core.specProfileSync"), true, "Reset Overrides leaves the account switch")
+  assertEqual(P.GetProvenance("core.specProfileSync"), "override")
+  P.SetOverride("core.specProfileSync", false)
+  P.SelectProfile("Default")
+  P.Init()
+  assertEqual(P.Get("core.specProfileSync"), false, "off stays off in every profile")
+  assertEqual(P.GetProvenance("core.specProfileSync"), "guild")
+  P.SetOverride("core.specProfileSync", true)
+  P.ResetToGuildDefault("core.specProfileSync")
+  assertEqual(P.Get("core.specProfileSync"), false)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)
