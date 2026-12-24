@@ -211,6 +211,74 @@ describe('Loot settings', () => {
   });
 });
 
+const award = (id: string, cid: string, name: string) => ({
+  id,
+  at: 1765000000000,
+  season: null,
+  cid,
+  name,
+  realm: 'Zuljin',
+  itemId: 5,
+  itemName: `Item of ${name}`,
+  ilvl: null,
+  encounterId: null,
+  bossName: 'Boss',
+  instance: '',
+  difficultyId: 16,
+  response: 'BiS',
+  responseId: '1',
+  kind: 'bis',
+  source: 'rclc',
+  by: '9',
+});
+
+describe("another viewer's rows", () => {
+  // The server's rule: everyone's rows with lootEdit, else my own.
+  beforeEach(() => {
+    server.loot = async (path) => {
+      if (path.startsWith('/table')) return { ok: true, data: emptyTable };
+      if (path === '/sims') return { ok: true, data: { sims: {} } };
+      const mine = award('a-1', CID, 'Minechar');
+      const other = award('b-1', 'hbbbbbb2', 'Otherchar');
+      return {
+        ok: true,
+        data: {
+          season: null,
+          rows: server.can.lootEdit ? [mine, other] : [mine],
+        },
+      };
+    };
+  });
+
+  test('the ledger drops them when lootEdit goes (demoted, View As)', async () => {
+    const view = await open('ledger');
+    expect(view.container.textContent).toContain('Item of Otherchar');
+
+    server.can = { ...ALL, rosterEdit: false, lootEdit: false };
+    act(() => live('permissions'));
+    await settle();
+    expect(view.container.textContent).toContain('Item of Minechar');
+    expect(view.container.textContent).not.toContain('Item of Otherchar');
+  });
+
+  test('My wishlist asks again when another account signs in', async () => {
+    const view = await open('mine');
+    expect(view.container.textContent).toContain('Item of Minechar');
+
+    server.discordId = '2';
+    server.can = { rosterView: true, lootView: true };
+    server.loot = async (path) =>
+      path.startsWith('/table')
+        ? { ok: true, data: emptyTable }
+        : { ok: true, data: { sims: {}, season: null, rows: [] } };
+    act(() => live('permissions'));
+    await settle();
+    expect(view.container.textContent).toContain('Otherchar');
+    expect(view.container.textContent).not.toContain('Item of Minechar');
+    expect(view.container.textContent).toContain('No loot awarded to Otherchar');
+  });
+});
+
 describe('Home "My loot"', () => {
   const props = (signInState: string) =>
     ({

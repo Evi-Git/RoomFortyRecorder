@@ -17,6 +17,7 @@ import { isClassToken } from '../../roster/classData';
 import { subscribeLive } from '../../liveEvents';
 import { deleteLedgerEntry, getLedger } from '../api';
 import { useLootContext } from '../context';
+import { useViewerKey } from '../useLoot';
 import {
   COUNCIL_KINDS,
   KIND_LABEL,
@@ -94,6 +95,14 @@ const LedgerTab = () => {
     null,
   );
 
+  // Someone else is looking: drop the rows before they're drawn again.
+  const viewer = useViewerKey(me);
+  const [rowsFor, setRowsFor] = React.useState(viewer);
+  if (rowsFor !== viewer) {
+    setRowsFor(viewer);
+    setState({ status: 'loading', season: null, rows: [], error: null });
+  }
+
   const generation = React.useRef(0);
   const load = React.useCallback((season: string) => {
     generation.current += 1;
@@ -130,7 +139,7 @@ const LedgerTab = () => {
 
   React.useEffect(() => {
     load(seasonPick);
-  }, [seasonPick, load]);
+  }, [seasonPick, load, viewer]);
 
   React.useEffect(
     () =>
