@@ -183,7 +183,10 @@ export const createAddonSync = ({
   debounceMs = HINT_DEBOUNCE_MS,
   log = (line) => console.log(line),
 } = {}) => {
-  const team = async () => (await collab?.peek?.(ROSTER_TYPE, TEAM_ID))?.data ?? {};
+  // Strict reads: a file that can't be read must fail the bundle (the Toolkit
+  // then keeps its Data.lua), not empty it.
+  const STRICT = { strict: true };
+  const team = async () => (await collab?.peek?.(ROSTER_TYPE, TEAM_ID, STRICT))?.data ?? {};
 
   // ---- Parts --------------------------------------------------------------------
 
@@ -196,7 +199,7 @@ export const createAddonSync = ({
       if (parsed && weeks.has(parsed.week)) ids.push(id);
     }
     ids.sort();
-    const docs = await Promise.all(ids.map((id) => collab.peek(PLAN_TYPE, id).catch(() => null)));
+    const docs = await Promise.all(ids.map((id) => collab.peek(PLAN_TYPE, id, STRICT)));
     const plans = [];
     docs.forEach((doc, i) => {
       if (doc) plans.push(planOf(ids[i], doc));
@@ -283,7 +286,7 @@ export const createAddonSync = ({
     const [simsByCid, rows, wishDocs] = await Promise.all([
       cids.length && loot.sims?.simsOf ? loot.sims.simsOf(cids) : {},
       cids.length && loot.ledger?.rowsOf ? loot.ledger.rowsOf(seasonId) : [],
-      Promise.all(pids.map((pid) => collab.peek(WISHLIST_TYPE, pid).then((d) => [pid, d?.data ?? null]).catch(() => [pid, null]))),
+      Promise.all(pids.map((pid) => collab.peek(WISHLIST_TYPE, pid, STRICT).then((d) => [pid, d?.data ?? null]))),
     ]);
     const wishByPid = new Map(wishDocs);
     const wanted = new Set(cids);

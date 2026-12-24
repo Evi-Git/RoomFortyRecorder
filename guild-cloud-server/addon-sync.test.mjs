@@ -485,3 +485,25 @@ test('personal: bad body is 400, over cap is 413 with the message, bad method 40
   assert.deepEqual((await call('alice', 'GET')).body.personal.buckets, {});
   assert.equal((await call('alice', 'POST', {})).status, 405);
 });
+
+test('a document that cannot be read fails the bundle instead of emptying it', async () => {
+  const { weekOf } = await import('./plans.mjs');
+  const plan = `3001-16-${weekOf(NOW)}`;
+  // A folder where the file should be: a read error like a locked file.
+  for (const [type, id] of [['roster', 'team'], ['plan', plan]]) {
+    const storage = tmp();
+    fs.mkdirSync(path.join(storage, 'docs', type, `${id}.json`), { recursive: true });
+    const lines = [];
+    const collab = createCollab({ storage, can: collabCan, charactersOf: () => [], now: () => NOW, sweepMs: 3600000, log: (l) => lines.push(l) });
+    registerRosterTypes(collab);
+    registerPlanType(collab);
+    const sync = createAddonSync({ collab, now: () => NOW, log: (l) => lines.push(l) });
+    const res = { writeHead() {}, end() {} };
+    await sync.handle({ method: 'GET', headers: {} }, res, ['bundle'], { json, fail, person: who('officer'), can: () => true, guild: 'G' });
+    assert.equal(res.status, 500, `${type}: ${JSON.stringify(res.body)}`);
+    assert.ok(lines.some((l) => l.includes(`Could not read ${type}/${id}`)), lines.join('\n'));
+    // Other readers of peek still get "no document".
+    assert.equal(await collab.peek(type, id), null);
+    await collab.close();
+  }
+});
