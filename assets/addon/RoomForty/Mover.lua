@@ -521,6 +521,10 @@ function Mover.Unlock()
     RF.PrintError("Cannot unlock HUD anchors during combat.")
     return false
   end
+  -- Unlocking again would note every sample shown here as shown before the unlock.
+  if unlocked then
+    return true
+  end
   if RF.Preview and RF.Preview.IsActive and RF.Preview.IsActive() then
     RF.Preview.Exit(true)
   end

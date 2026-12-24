@@ -10359,6 +10359,16 @@ local function qolDisplayTests(env)
     MRF.Profile.SelectProfile(before)
     MRF.Profile.DeleteProfile("Quiet")
   end)
+
+  test("/rf unlock twice, then lock, hides what was hidden before", function()
+    local frame = CreateFrame("Frame", nil, UIParent)
+    frame:Hide()
+    MRF.Mover.RegisterAnchor("qolNotice2", frame, { x = 0, y = 0 })
+    MRF.Mover.Unlock()
+    MRF.Mover.Unlock()
+    MRF.Mover.Lock()
+    assertFalse(frame:IsShown())
+  end)
 end
 
 -- ---- 6.1b part b: the /rf timeline canvas ----------------------------------
