@@ -36,6 +36,7 @@ import {
 } from './addon/personalEdits';
 import {
   bucketsToUpload,
+  extractPersonal,
   mergeFiles,
   mergeNewest,
   normalizeBuckets,
@@ -95,6 +96,9 @@ const accountsSignature = (locations: SavedVariablesLocation[]): string =>
       }
     })
     .join('|');
+
+const OTHER_ACCOUNT_NOTE =
+  "This PC's WoW edits belong to another Discord account";
 
 const appVersionOrNull = (): string | null => {
   try {
@@ -1529,6 +1533,16 @@ export default class WowAddonSync {
       const local = mergeFiles(dbs, known.owner || null);
       const toSend = bucketsToUpload(local, known.buckets);
       const count = Object.keys(toSend).length;
+      // A file stamped for another account is skipped on purpose; say so.
+      const otherAccount = dbs.some((db) => {
+        const { owner } = extractPersonal(db);
+        return Boolean(owner && known.owner && owner !== known.owner);
+      });
+      const note = otherAccount ? OTHER_ACCOUNT_NOTE : null;
+      const shown = this.status.personal?.error ?? null;
+      if (note ? shown !== note : shown === OTHER_ACCOUNT_NOTE) {
+        this.setPersonalStatus({ error: note });
+      }
       if (count === 0) return;
 
       const res = await client.addonPersonalRequest('put', {
@@ -1560,7 +1574,7 @@ export default class WowAddonSync {
         this.setPersonalStatus({
           lastUploadAt: Date.now(),
           uploadedBuckets: (this.status.personal?.uploadedBuckets ?? 0) + count,
-          error: null,
+          error: note,
         });
         console.info(
           `[WowAddonSync] Uploaded ${count} personal reminder bucket(s)`,

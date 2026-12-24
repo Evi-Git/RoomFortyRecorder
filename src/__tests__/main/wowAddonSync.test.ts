@@ -1796,4 +1796,28 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       syncedPlanIds: ['3001-16-2026-12-15'],
     });
   });
+
+
+  test('game edits stamped for another account are said, not silently skipped', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    const file = path.join(savedVariablesDir('12345#1'), 'RoomForty.lua');
+    await fs.promises.writeFile(file, gameEdits);
+    mockAddonBundleRequest.mockResolvedValue(personalBundle('mainmainmain'));
+    mockAddonPersonalRequest.mockResolvedValue({ status: 200, data: {} });
+    const sync = WowAddonSync.getInstance();
+    await sync.syncNow(false);
+    await sync.scanSavedVariablesPersonal();
+    expect(mockAddonPersonalRequest).not.toHaveBeenCalled();
+    expect(sync.getStatus().personal.error).toBe(
+      "This PC's WoW edits belong to another Discord account",
+    );
+
+    // The file is this account's again: the line goes.
+    await fs.promises.writeFile(
+      file,
+      gameEdits.replace('aaaaaaaaaaaa', 'mainmainmain'),
+    );
+    await sync.scanSavedVariablesPersonal();
+    expect(sync.getStatus().personal.error).toBeNull();
+  });
 });
