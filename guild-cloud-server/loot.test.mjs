@@ -485,3 +485,33 @@ test('loot table: a raid or boss Blizzard does not know is not "still loading", 
   assert.equal(down.pending, 2);
   assert.equal(down.raids.some((r) => r.missing), false);
 });
+
+test('loot table: a season edit answers the new season, also while a build is running', async () => {
+  const collab = await seeded();
+  const save = (id, raids) => post(collab, 'officer', LOOT_TYPE, SETTINGS_ID, [set(['seasons', id], { label: id, startAt: id === 'smid2' ? 1000 : 2000, raids })]);
+  await save('smid2', [1317]);
+  const journal = fakeJournal();
+  journal.items = async () => ({ items: {}, pending: 0 });
+  const loot = createLoot({ storage: tmp(), collab, pullDesk: () => ({ lootJournal: { journal, season: { zone: async () => null }, journalIdOf: () => null } }) });
+  assert.equal((await loot.table()).season.id, 'smid2');
+  await save('smid3', [1317]);
+  assert.equal((await loot.table()).season.id, 'smid3', 'same raids, new season');
+
+  const instance = journal.instance;
+  let release;
+  const held = new Promise((r) => (release = r));
+  journal.instance = async (id) => {
+    if (id === 1317) await held;
+    return instance(id);
+  };
+  const running = loot.table({ refresh: true });
+  await new Promise((r) => setTimeout(r, 20));
+  await save('smid3', [1320]);
+  const edited = loot.table({ refresh: true });
+  await new Promise((r) => setTimeout(r, 20));
+  release();
+  assert.deepEqual((await edited).raids.map((r) => r.id), [1320]);
+  await running;
+  assert.deepEqual((await loot.table()).raids.map((r) => r.id), [1320]);
+  await loot.close();
+});

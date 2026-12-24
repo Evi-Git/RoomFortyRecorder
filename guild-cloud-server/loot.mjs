@@ -578,7 +578,7 @@ export const createLoot = ({
 
   // ---- The loot table -------------------------------------------------------------------
   let tableMemo = null; // { key, at, value }
-  let tableFlight = null;
+  let tableFlight = null; // { key, refresh, promise }
   let defaultRaids = null; // { at, raids }
 
   /**
@@ -606,10 +606,9 @@ export const createLoot = ({
    * { season, raids: [{ id, name, bosses: [{ journalId, encounterId, name,
    * items: [...] | null }] }], pending, builtAt }. See docs/Loot.md.
    */
-  const build = async ({ refresh = false } = {}) => {
+  const build = async ({ refresh, season }) => {
     const lj = lootJournal();
     const journal = lj?.journal;
-    const season = await currentSeason();
     const raidIds = season?.raids?.length ? season.raids : await raidsFromZone();
     // Combat-log id for each journal boss: an officer's match first, then the name.
     const zone = await lj?.season?.zone?.().catch(() => null);
@@ -684,18 +683,24 @@ export const createLoot = ({
 
   const table = async ({ refresh = false } = {}) => {
     const s = await currentSeason();
-    const key = JSON.stringify(s?.raids ?? null);
+    // Everything of the season the table carries: an edit makes a new one.
+    const key = JSON.stringify(s ? [s.id, s.label, s.startAt, s.raids] : null);
     const fresh = tableMemo && tableMemo.key === key && now() - tableMemo.at < TABLE_TTL && tableMemo.value.pending === 0;
     if (fresh && !refresh) return tableMemo.value;
-    tableFlight ??= build({ refresh })
-      .then((value) => {
-        tableMemo = { key, at: now(), value };
-        return value;
-      })
-      .finally(() => {
-        tableFlight = null;
-      });
-    return tableFlight;
+    if (tableFlight?.key !== key || (refresh && !tableFlight.refresh)) {
+      const flight = { key, refresh };
+      tableFlight = flight;
+      flight.promise = build({ refresh, season: s })
+        .then((value) => {
+          // A newer build may have started meanwhile: its answer is the one to keep.
+          if (tableFlight === flight) tableMemo = { key, at: now(), value };
+          return value;
+        })
+        .finally(() => {
+          if (tableFlight === flight) tableFlight = null;
+        });
+    }
+    return tableFlight.promise;
   };
 
   const sims = createLootSims(context);
