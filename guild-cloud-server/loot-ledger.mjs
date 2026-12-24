@@ -425,6 +425,13 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
   };
 };
 
+// An imported row saved as Other follows its answer's mapping once an officer
+// adds one, unless an officer set the kind by hand (`kindBy`).
+const shownKind = (r, responses) =>
+  r.kind === 'other' && r.kindBy !== 'hand' && (r.source === 'rclc' || r.source === 'toolkit')
+    ? kindOf({ response: r.response, responseID: r.responseId }, isPlain(responses) ? responses : {})
+    : r.kind;
+
 // ---- Hand entry validation -------------------------------------------------------------
 
 const validateManualEntry = (body, { existing, team, settings, now, by }) => {
@@ -502,6 +509,10 @@ const validateManualEntry = (body, { existing, team, settings, now, by }) => {
   const response = cleanText(body.response ?? existing?.response ?? '', 80);
   const responseId = cleanText(body.responseId ?? existing?.responseId ?? '', 40);
 
+  // Changed from what the officer was shown: that choice stays.
+  const shown = existing ? shownKind(existing, settings.responses) : kindOf({ response, responseID: responseId }, settings.responses);
+  const byHand = existing?.kindBy === 'hand' || Boolean(body.kind && body.kind !== shown);
+
   let kind = body.kind ?? existing?.kind;
   if (!kind) {
     kind = kindOf({ response, responseID: responseId }, settings.responses);
@@ -536,6 +547,7 @@ const validateManualEntry = (body, { existing, team, settings, now, by }) => {
     response,
     responseId,
     kind,
+    ...(byHand ? { kindBy: 'hand' } : {}),
     ...(note ? { note } : {}),
     source,
     by,
@@ -578,8 +590,9 @@ export const createLootLedger = (context) => {
       const liveSeason = seasonAt(settings, r.at)?.id ?? null;
       // A row whose character left the roster is matched by name again.
       const liveCid = r.cid && own(team?.chars, r.cid) ? r.cid : matchCid(r.name, r.realm);
-      if (liveSeason !== r.season || liveCid !== r.cid) {
-        resolved.push({ ...r, season: liveSeason, cid: liveCid });
+      const liveKind = shownKind(r, settings?.responses);
+      if (liveSeason !== r.season || liveCid !== r.cid || liveKind !== r.kind) {
+        resolved.push({ ...r, season: liveSeason, cid: liveCid, kind: liveKind });
       } else {
         resolved.push(r);
       }

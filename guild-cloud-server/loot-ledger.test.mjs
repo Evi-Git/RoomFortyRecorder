@@ -524,3 +524,23 @@ test('a character removed and added again keeps its loot, and its old rows stay 
   assert.ok(after.every((r) => r.cid === 'halice02'));
   await loot.close();
 });
+
+test('mapping an unknown answer after the import changes its rows, but not a kind set by hand', async () => {
+  const { loot, call, postDoc } = await makeHarness();
+  await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  const id = '1786392000-5'; // "Custom Guild Button", saved as Other
+  const kindNow = async () => (await loot.ledger.rowsOf('all')).find((r) => r.id === id).kind;
+  const save = (body) => call('officer', 'POST', ['ledger', 'entry'], { body: { id, ...body } });
+
+  // Saving the row without touching its kind doesn't pin it.
+  assert.equal((await save({ kind: 'other', note: 'checked' })).status, 200);
+  await postDoc('loot', 'settings', [set(['responses', 'custom-guild-button'], 'tier')]);
+  assert.equal(await kindNow(), 'tier');
+
+  // An officer setting Other by hand wins for good.
+  assert.equal((await save({ kind: 'other' })).status, 200);
+  assert.equal(await kindNow(), 'other');
+  assert.equal((await save({ note: 'again' })).status, 200);
+  assert.equal(await kindNow(), 'other');
+  await loot.close();
+});
