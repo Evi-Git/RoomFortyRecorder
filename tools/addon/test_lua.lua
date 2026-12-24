@@ -10891,6 +10891,24 @@ test("RF40 whispers from others are dropped, and a drop notice names its sender"
     "deduped under the sender's name")
 end)
 
+test("auto-promote: a roster change in combat is looked at again after combat", function()
+  local combat, promoted = true, {}
+  local env, fire = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty_QoL/Core", "RoomForty_QoL/AutoInvite" }, {
+    InCombatLockdown = function() return combat end,
+    IsInRaid = function() return true end,
+    UnitIsGroupLeader = function() return true end,
+    GetNumGroupMembers = function() return 1 end,
+    GetRaidRosterInfo = function() return "Friend", 0 end,
+    PromoteToAssistant = function(name) promoted[#promoted + 1] = name end,
+  })
+  env.RoomForty.Profile.SetOverride("qol.alwaysPromote", "Friend")
+  fire("GROUP_ROSTER_UPDATE")
+  assertEqual(#promoted, 0)
+  combat = false
+  fire("PLAYER_REGEN_ENABLED")
+  assertEqual(table.concat(promoted, ","), "Friend")
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

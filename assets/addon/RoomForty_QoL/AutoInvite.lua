@@ -370,6 +370,7 @@ if RF.IsWoW then
   frame:RegisterEvent("CHAT_MSG_BN_WHISPER")
   frame:RegisterEvent("PARTY_INVITE_REQUEST")
   frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+  frame:RegisterEvent("PLAYER_REGEN_ENABLED")
   frame:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" or event == "GUILD_ROSTER_UPDATE" then
       AutoInvite.RefreshGuildCache()
@@ -383,6 +384,8 @@ if RF.IsWoW then
     elseif event == "GROUP_ROSTER_UPDATE" then
       sendWaitingInvites()
       handleGroupRosterUpdate()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+      handleGroupRosterUpdate() -- roster changes during combat were skipped
     end
   end)
 end
