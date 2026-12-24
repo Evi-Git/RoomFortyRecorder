@@ -9,6 +9,8 @@ import { AwayRow, awayAction, awayAddError } from './logic';
 type Props = {
   rows: AwayRow[];
   today: string;
+  /** The first date a raider can still change (logic.ts `awayOpenDate`). */
+  open: string;
   /** Who it can be added for: me, or (officers) any card. */
   players: { pid: string; name: string }[];
   defaultPid: string | null;
@@ -35,6 +37,7 @@ const inputClass =
 const AwaySection = ({
   rows,
   today,
+  open,
   players,
   defaultPid,
   canPickPlayer,
@@ -59,14 +62,14 @@ const AwaySection = ({
     : (defaultPid ?? '');
   const problem =
     from || to
-      ? awayAddError(from, to, canPickPlayer, today, upcomingMine)
+      ? awayAddError(from, to, canPickPlayer, today, upcomingMine, open)
       : null;
   const ready =
     canAdd &&
     !!who &&
     !!from &&
     !!to &&
-    !awayAddError(from, to, canPickPlayer, today, upcomingMine);
+    !awayAddError(from, to, canPickPlayer, today, upcomingMine, open);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
@@ -118,7 +121,7 @@ const AwaySection = ({
                 </span>
               )}
               {canRemove(r) &&
-                (awayAction(r, canPickPlayer, today) === 'end' ? (
+                (awayAction(r, canPickPlayer, open) === 'end' ? (
                   <Button
                     size="xs"
                     variant="ghost"
@@ -174,7 +177,7 @@ const AwaySection = ({
             type="date"
             aria-label="Away from"
             value={from}
-            min={canPickPlayer ? undefined : today}
+            min={canPickPlayer ? undefined : open}
             disabled={!canAdd}
             onChange={(e) => {
               setFrom(e.target.value);
@@ -189,7 +192,7 @@ const AwaySection = ({
             type="date"
             aria-label="Away to"
             value={to}
-            min={from || (canPickPlayer ? undefined : today)}
+            min={from || (canPickPlayer ? undefined : open)}
             disabled={!canAdd}
             onChange={(e) => setTo(e.target.value)}
             className={inputClass}

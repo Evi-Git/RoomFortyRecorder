@@ -33,6 +33,7 @@ import BulkPanel from './BulkPanel';
 import MonthGrid, { NightInfo } from './MonthGrid';
 import NightDetail from './NightDetail';
 import {
+  awayOpenDate,
   awayRows,
   bulkOps,
   countPosted,
@@ -412,6 +413,7 @@ const MonthTab = () => {
         <AwaySection
           rows={rows}
           today={today}
+          open={awayOpenDate(config.data, now)}
           players={awayPlayers}
           defaultPid={me.pid}
           canPickPlayer={me.calendarEdit}
@@ -436,7 +438,10 @@ const MonthTab = () => {
           onRemove={(id) => away.send(removeAway(id))}
           onEnd={(row) => {
             if (!me.discordId) return;
-            away.send(endAwayOps(row, today, me.discordId));
+            // Ends it the day before `open`: tonight stays away once its
+            // raid has started.
+            const open = awayOpenDate(config.data, Date.now());
+            away.send(endAwayOps(row, open, me.discordId));
           }}
           upcomingMine={rows.filter((r) => r.mine).length}
           guildZone={guildZone}

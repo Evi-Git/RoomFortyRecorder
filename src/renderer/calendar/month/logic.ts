@@ -31,6 +31,10 @@ import {
   clearAnswer,
   CollabOp,
   setAnswer,
+  CalendarConfig,
+  nightsBetween,
+  zonedDate,
+  zoneOf,
 } from '../model';
 import { cleanNote } from '../format';
 
@@ -398,7 +402,23 @@ export const bulkOps = (
 /** The most upcoming time away entries a raider may keep (the server's cap). */
 export const RAIDER_AWAY_CAP = 20;
 
-/** Has this time away started (by guild date `today`)? */
+/**
+ * The first guild date a raider's time away can still cover: today, or
+ * tomorrow once one of today's raids that isn't cancelled has started. The
+ * server's rule (calendar.mjs `open`): keep the two in step.
+ */
+export const awayOpenDate = (
+  config: Partial<CalendarConfig>,
+  now: number,
+): string => {
+  const today = zonedDate(now, zoneOf(config));
+  const started = nightsBetween(config, now - 86400000, now + 1).some(
+    (n) => n.date === today && !n.cancelled && n.startAt <= now,
+  );
+  return started ? addDays(today, 1) : today;
+};
+
+/** Has this time away started (before the guild date `today`, or `open`)? */
 export const awayStarted = (row: Pick<Away, 'from'>, today: string): boolean =>
   row.from < today;
 
@@ -439,11 +459,14 @@ export const awayAddError = (
   officer: boolean,
   today: string,
   upcomingMine: number,
+  open: string = today,
 ): string | null => {
   const dates = awayError(from, to);
   if (dates) return dates;
   if (officer) return null;
   if (from < today) return "Time away can't start before today.";
+  if (from < open)
+    return "Tonight's raid has started: time away can start tomorrow at the earliest.";
   if (upcomingMine >= RAIDER_AWAY_CAP)
     return `At most ${RAIDER_AWAY_CAP} upcoming time away entries. Remove one first.`;
   return null;
