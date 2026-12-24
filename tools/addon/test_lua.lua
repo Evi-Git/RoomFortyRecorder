@@ -10769,6 +10769,39 @@ test("auto-accept: no decline goes out, the invite popup is hidden once in the g
   assertEqual(table.concat(calls, ","), "accept,hide")
 end)
 
+test("auto-invite: the sixth player is invited once the party has become a raid", function()
+  local raid, size, invited, converts = false, 5, {}, 0
+  local env, fire, clock = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty_QoL/Core", "RoomForty_QoL/AutoInvite" }, {
+    IsInGroup = function(cat) return cat == nil end,
+    IsInRaid = function() return raid end,
+    GetNumGroupMembers = function() return size end,
+    UnitIsGroupLeader = function() return true end,
+    C_PartyInfo = {
+      ConvertToRaid = function() converts = converts + 1 end, -- the server answers later
+      InviteUnit = function(name) invited[#invited + 1] = name .. (raid and "" or " (too early)") end,
+    },
+  })
+  env.RoomForty.Profile.SetOverride("qol.autoInviteEnabled", true)
+  env.RoomForty.Profile.SetOverride("qol.inviteGuildOnly", false)
+  fire("CHAT_MSG_WHISPER", "inv", "Six-Area52")
+  fire("CHAT_MSG_WHISPER", "inv", "Seven-Area52")
+  fire("CHAT_MSG_WHISPER", "inv", "Six-Area52")
+  fire("GROUP_ROSTER_UPDATE")
+  assertEqual(converts, 1)
+  assertEqual(#invited, 0)
+  raid = true
+  fire("GROUP_ROSTER_UPDATE")
+  fire("GROUP_ROSTER_UPDATE")
+  assertEqual(table.concat(invited, ","), "Six-Area52,Seven-Area52")
+  -- A conversion that never happens is given up on.
+  raid, invited = false, {}
+  fire("CHAT_MSG_WHISPER", "inv", "Late-Area52")
+  clock.now = clock.now + 6
+  raid = true
+  fire("GROUP_ROSTER_UPDATE")
+  assertEqual(#invited, 0)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

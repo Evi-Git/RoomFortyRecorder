@@ -212,6 +212,34 @@ if RF.IsWoW then
     return AutoInvite.LookupGuildMember(name)
   end
 
+  -- Invites waiting for the party to become a raid; the conversion takes a round
+  -- trip, and an invite sent before it still sees a full party.
+  local CONVERT_WAIT = 5
+  local waiting = {}
+
+  local function sendWaitingInvites()
+    if #waiting == 0 then return end
+    local now, inRaid = RF.Now(), type(IsInRaid) == "function" and IsInRaid() == true
+    local list, kept = waiting, {}
+    waiting = kept
+    for i = 1, #list do
+      local w = list[i]
+      if now - w.at <= CONVERT_WAIT then
+        if inRaid then w.invite(w.arg) else kept[#kept + 1] = w end
+      end
+    end
+  end
+
+  local function inviteAfterConvert(inviteFn, arg)
+    local now = RF.Now()
+    while waiting[1] and now - waiting[1].at > CONVERT_WAIT do table.remove(waiting, 1) end
+    for i = 1, #waiting do
+      if waiting[i].arg == arg then return end
+    end
+    waiting[#waiting + 1] = { invite = inviteFn, arg = arg, at = now }
+    if #waiting == 1 then C_PartyInfo.ConvertToRaid() end
+  end
+
   local function tryConvertAndInvite(inviteFn, arg)
     local inGroup = type(IsInGroup) == "function" and IsInGroup() == true
     local inRaid = type(IsInRaid) == "function" and IsInRaid() == true
@@ -223,10 +251,12 @@ if RF.IsWoW then
       inGroup, inRaid, count, isLeader, isAssist, QoL.Get("qol.autoConvertRaid", true), inLfg
     )
     if not canInv then return end
+    if type(inviteFn) ~= "function" then return end
     if needsConvert and type(C_PartyInfo) == "table" and type(C_PartyInfo.ConvertToRaid) == "function" then
-      C_PartyInfo.ConvertToRaid()
+      inviteAfterConvert(inviteFn, arg)
+      return
     end
-    if type(inviteFn) == "function" then inviteFn(arg) end
+    inviteFn(arg)
   end
 
   local function handleWhisper(msg, sender)
@@ -331,6 +361,7 @@ if RF.IsWoW then
     elseif event == "PARTY_INVITE_REQUEST" then
       handlePartyInviteRequest(...)
     elseif event == "GROUP_ROSTER_UPDATE" then
+      sendWaitingInvites()
       handleGroupRosterUpdate()
     end
   end)
