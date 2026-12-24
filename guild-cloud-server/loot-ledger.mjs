@@ -449,6 +449,8 @@ const validateManualEntry = (body, { existing, team, settings, now, by }) => {
 
   let cid = body.cid === undefined ? (existing?.cid ?? null) : body.cid;
   if (cid === '') cid = null;
+  // The row's own character has left the roster: keep the row editable.
+  if (cid !== null && cid === existing?.cid && !own(team?.chars, cid)) cid = null;
   if (cid !== null && !charIdOk(cid)) {
     throw new LedgerError('Invalid character ID');
   }
@@ -574,7 +576,8 @@ export const createLootLedger = (context) => {
     for (const r of Object.values(map)) {
       if (!isPlain(r)) continue;
       const liveSeason = seasonAt(settings, r.at)?.id ?? null;
-      const liveCid = r.cid ?? matchCid(r.name, r.realm);
+      // A row whose character left the roster is matched by name again.
+      const liveCid = r.cid && own(team?.chars, r.cid) ? r.cid : matchCid(r.name, r.realm);
       if (liveSeason !== r.season || liveCid !== r.cid) {
         resolved.push({ ...r, season: liveSeason, cid: liveCid });
       } else {

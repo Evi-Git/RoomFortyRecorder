@@ -507,3 +507,20 @@ test('W6: toolkit import validates awards and stays officer-only', async () => {
   assert.equal(bad.body.rows[0].ilvl, null);
   assert.ok(bad.body.warnings.some((w) => w.startsWith('Skipped 6 malformed awards')));
 });
+
+test('a character removed and added again keeps its loot, and its old rows stay editable', async () => {
+  const { loot, call, postDoc } = await makeHarness();
+  await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  const before = (await call('alice', 'GET', ['ledger'])).body.rows.length;
+  await postDoc('roster', 'team', [{ op: 'del', path: ['chars', 'halice01'] }]);
+  // With the character gone, saving its row (with or without the old id) still works.
+  const edit = await call('officer', 'POST', ['ledger', 'entry'], { body: { id: '1793158514-1', cid: 'halice01', note: 'kept' } });
+  assert.equal(edit.status, 200, JSON.stringify(edit.body));
+  await postDoc('roster', 'team', [
+    set(['chars', 'halice02'], { player: 'palice01', name: 'Aegispal', realm: 'Area 52', class: 'PALADIN', spec: 66, status: 'main' }),
+  ]);
+  const after = (await call('alice', 'GET', ['ledger'])).body.rows;
+  assert.equal(after.length, before);
+  assert.ok(after.every((r) => r.cid === 'halice02'));
+  await loot.close();
+});
