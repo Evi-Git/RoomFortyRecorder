@@ -241,7 +241,9 @@ function Bus.RecoverEncounterOnLogin(now)
     state.startedAt = t - elapsed
     state.phase = tonumber(saved.phase) or 1
     state.phaseStartedAt = t - phaseElapsed
-    state.phaseSource = saved.phaseSource or "pull"
+    -- Never a boss mod: BigWigs doesn't engage again after a /reload, so the saved
+    -- times go on until one does report.
+    state.phaseSource = "recovered"
     state.realPhase = tonumber(saved.realPhase) or state.phase
     state.bossMod, state.bossStage = nil, nil
     if RF.Comms then

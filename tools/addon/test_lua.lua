@@ -11446,6 +11446,43 @@ test("A6-F1: dragging a pasted line stores the note's number, your own line our 
   for _, own in ipairs(build().own) do assertEqual(own.stage, 3) end
 end)
 
+test("A6-F2: after a /reload the later phases still play, on the saved times or a boss mod's", function()
+  local timeline = fightPhases(COILED, {})
+  local plan = fightPlan({ p1 = { 50, 1, 50 }, p2 = { 50, 2, 10 }, p3 = { 125, 4, 5 } })
+  local opts = { bigwigs = true, plans = { plan }, timeline = timeline }
+  for _, reported in ipairs({ true, false }) do
+    fightGame(opts, function(g)
+      g.start()
+      if reported then g.stage(1) end
+      g.run(30)
+      afterReload(g, opts, function(g2)
+        assertTrue(g2.rt.active)
+        g2.run(100)
+        assertEqual(g2.said(), "p1@50 p2@50 p3@125", tostring(reported))
+      end)
+    end)
+  end
+  -- One that does come back takes over, and saying where the fight is moves nothing.
+  fightGame(opts, function(g)
+    g.start()
+    g.stage(1)
+    g.run(20)
+    g.stage(2)
+    g.run(5)
+    afterReload(g, opts, function(g2)
+      g2.stage(2)
+      assertEqual(g2.bus.phase, 2)
+      assertTrue(g2.now - g2.bus.phaseStartedAt > 8, "phase 2 began before the /reload")
+      g2.run(20)
+      g2.stage(2.5)
+      g2.run(1)
+      g2.stage(3)
+      g2.run(10)
+      assertTrue(string.find(g2.said(), "p3@56", 1, true) ~= nil, g2.said())
+    end)
+  end)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)
