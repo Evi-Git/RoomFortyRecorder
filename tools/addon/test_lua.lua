@@ -11588,6 +11588,176 @@ runMockedWoWTests(qolDisplayTests)
     for _ in pairs(c.Loot.Sessions()) do n = n + 1 end
     assertEqual(n, 1, "one test session at a time")
   end)
+
+  --- How many messages of `kind` `from` has sent since the log was emptied.
+  local function sentBy(w, from, kind)
+    local n = 0
+    for _, m in ipairs(w.log) do
+      if m.from == from and string.find(m.wire, "|" .. kind .. "|", 1, true) then n = n + 1 end
+    end
+    return n
+  end
+
+  test("6.2a loot: a reset to the guild default switches it off and on, once", function()
+    local w, old, _, _, officer = raid()
+    local registered = 0
+    local register = officer.RF.Comms.RegisterHandler
+    officer.RF.Comms.RegisterHandler = function(...)
+      registered = registered + 1
+      register(...)
+    end
+    officer.RF.Comms.SetInEncounter(true)
+    local first = openBoss(w, old)
+    officer.Loot.Vote(first, 1, key("Officer"), true)
+    officer.RF.Profile.ResetToGuildDefault("modules.Loot.enabled")
+    assertFalse(officer.Loot.IsEnabled())
+    assertEqual(saved(officer), 0, "nothing left to fire later")
+    officer.RF.Comms.SetInEncounter(false)
+    w.log = {}
+    local sid = openBoss(w, old)
+    officer.Loot.OnRosterUpdate()
+    advance(w, 5)
+    assertEqual(officer.Loot.Get(sid), nil, "handlers are gone")
+    assertEqual(sentBy(w, "Officer", "L_SYNC") + sentBy(w, "Officer", "L_VOTE"), 0)
+
+    -- The setting alone switches it on, and later callbacks change nothing.
+    officer.RF.Profile.SetOverride("modules.Loot.enabled", true)
+    officer.RF.SetModuleEnabled("Loot", true)
+    officer.RF.FireCallback("PROFILE_CHANGED", "Default")
+    advance(w, 5)
+    assertEqual(registered, 10, "each kind registered once")
+    assertEqual(sentBy(w, "Officer", "L_SYNC"), 1)
+  end)
+
+  --- A raid with one boss open, and the raider's L_SYNC heard by `who` only.
+  local function asked(who)
+    local w, old, new, raider, officer = raid()
+    openBoss(w, old)
+    local c = who == "Oldlead" and old or new
+    local function ask() sendRaw(w, raider, "L_SYNC", {}, c) end
+    w.log = {}
+    return w, c, ask, raider, officer
+  end
+
+  local function move(w, c, group)
+    w.group = group
+    c.Loot.OnRosterUpdate()
+  end
+  local EVERYONE = { "Oldlead", "Newlead", "Raider", "Officer" }
+
+  test("6.2a loot: catch-up still waiting when we leave never reaches the next group", function()
+    local w, new, ask = asked("Newlead")
+    new.RF.Comms.SetInEncounter(true)
+    ask()
+    advance(w, 3) -- the reply is in our outbox, held by the lockdown
+    move(w, new, { "Oldlead", "Raider", "Officer" })
+    move(w, new, { "Newlead", "Spare" })
+    new.RF.Comms.SetInEncounter(false)
+    advance(w, 10)
+    assertEqual(sentBy(w, "Newlead", "L_STATE"), 0)
+  end)
+
+  test("6.2a loot: a catch-up packet in flight when we leave is not sent again", function()
+    local w, new, ask = asked("Newlead")
+    local send = new.env.C_ChatInfo.SendAddonMessage
+    new.env.C_ChatInfo.SendAddonMessage = function() return 3 end -- throttled
+    ask()
+    advance(w, 1)
+    assertEqual(new.RF.Comms.GetQueueLength(), 1, "one handed to Comms")
+    move(w, new, { "Oldlead", "Raider", "Officer" })
+    new.env.C_ChatInfo.SendAddonMessage = function() return 5 end -- not in a group
+    advance(w, 3)
+    assertEqual(new.RF.Comms.GetQueueLength(), 0, "Comms gave up on it")
+    new.env.C_ChatInfo.SendAddonMessage = send
+    move(w, new, EVERYONE)
+    advance(w, 10)
+    assertEqual(sentBy(w, "Newlead", "L_STATE"), 0)
+  end)
+
+  test("6.2a loot: nothing is sent to an asker who has left", function()
+    local w, _, ask = asked("Newlead")
+    ask()
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    advance(w, 10)
+    assertEqual(sentBy(w, "Newlead", "L_STATE"), 0)
+  end)
+
+  test("6.2a loot: a reply timer from the last group does not hurry a new request", function()
+    local w, old, ask = asked("Oldlead")
+    ask() -- third in line: waits 7 s
+    advance(w, 4)
+    move(w, old, { "Newlead", "Raider", "Officer" })
+    move(w, old, EVERYONE)
+    ask()
+    advance(w, 4)
+    assertEqual(sentBy(w, "Oldlead", "L_STATE"), 0, "the old timer is void")
+    advance(w, 5)
+    assertTrue(sentBy(w, "Oldlead", "L_STATE") > 0, "and the new request is answered")
+  end)
+
+  test("6.2a loot: a hand-over in L_STATE waits for names to load", function()
+    local w, _, new, raider = raid()
+    local unitName = raider.env.UnitName
+    raider.env.UnitName = function(unit)
+      local name = unitName(unit)
+      if name == "Officer" then return nil end
+      return name
+    end
+    -- Passed on by someone who is not the loot leader now.
+    local ld = { c = key("Officer"), q = w.time * 1000, by = key("Newlead") }
+    sendRaw(w, new, "L_STATE", { to = key("Raider"), ld = ld }, raider)
+    raider.env.UnitName = unitName
+    assertEqual(raider.Loot.LootLeader(), key("Oldlead"))
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.Loot.LootLeader(), key("Officer"))
+  end)
+
+  test("6.2a loot: at one stamp an ended hand-over beats an active one, in either order", function()
+    local w, _, new, raider, officer = raid()
+    local q, by = w.time * 1000, key("Oldlead")
+    local function hearLd(c, target)
+      sendRaw(w, new, "L_STATE", { to = key(c.name), ld = { c = target, q = q, by = by } }, c)
+    end
+    hearLd(raider, key("Officer"))
+    assertEqual(raider.Loot.LootLeader(), key("Officer"))
+    hearLd(raider, nil)
+    assertEqual(raider.Loot.LootLeader(), key("Oldlead"), "ended after active")
+    hearLd(officer, nil)
+    hearLd(officer, key("Officer"))
+    assertEqual(officer.Loot.LootLeader(), key("Oldlead"), "active after ended")
+  end)
+
+  test("6.2a loot: a member who missed the end of a hand-over does not spread it", function()
+    local w, old, new, raider, officer = raid()
+    assertTrue(old.Loot.HandOver(key("Officer")))
+    deliver(w)
+    w.assist.Officer = nil
+    for _, c in ipairs({ old, officer }) do c.Loot.OnRosterUpdate() end
+    w.assist.Officer = true
+    assertEqual(new.Loot.LootLeader(), key("Officer"), "Newlead never saw the demotion")
+    without(w, raider)
+    local back = client(w, "Raider")
+    advance(w, 20)
+    for _, c in ipairs({ old, new, officer, back }) do
+      assertEqual(c.Loot.LootLeader(), key("Oldlead"), c.name)
+    end
+  end)
+
+  test("6.2a loot: the test session is announced once it is fully seeded", function()
+    local w = newWorld()
+    w.group = { "Raider" }
+    local c = client(w, "Raider", nil, true)
+    local seeded = 0
+    c.RF.RegisterCallback("LOOT_CHANGED", {}, function(_, sid)
+      local s = c.Loot.Get(sid)
+      local S = c.Loot.Session
+      if s.items[2] and s.items[2].token and #S.Answered(s, 1) == 3 and #S.Answered(s, 2) == 3 then
+        seeded = seeded + 1
+      end
+    end)
+    c.Loot.Command("test")
+    assertEqual(seeded, 1)
+  end)
 end)()
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))

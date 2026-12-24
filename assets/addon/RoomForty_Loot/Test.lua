@@ -65,6 +65,8 @@ local function start()
   answerAs(s, 2, RAIDERS[1], "4p")
   answerAs(s, 2, RAIDERS[2], "2p")
   answerAs(s, 2, RAIDERS[3], "catalyze")
+  -- Loot.Open announced it before the token mark and answers were in.
+  RF.FireCallback("LOOT_CHANGED", sid, nil)
   return s
 end
 

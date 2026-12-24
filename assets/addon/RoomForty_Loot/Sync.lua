@@ -30,6 +30,7 @@ local outbox, outOrder, queued, inflight = {}, {}, {}, nil
 local outScheduled, outSeq, outN = false, 0, 0
 local lastReply = {} -- asker key -> when we last took up their L_SYNC
 local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
+local replyEra = 0 -- bumped when `replies` is forgotten: older timers are void
 local asked = false
 local registered = false
 
@@ -253,7 +254,11 @@ end
 --- false to have it kept and tried again (messages or promotions out of order).
 local function applyLead(target, q, by, fromState)
   local d = db()
-  if not Session.Newer(q, by, d.lootLead) or RF.ServerTime() - q / 1000 > HAND_OVER_AGE then return true end
+  local cur = d.lootLead
+  -- A hand-over ended by a leave or demotion keeps its stamp: at that stamp the
+  -- ended one wins, so a client that missed the drop still ends it.
+  local ends = cur and target == nil and cur.c ~= nil and q == cur.q and by == cur.by
+  if not (ends or Session.Newer(q, by, cur)) or RF.ServerTime() - q / 1000 > HAND_OVER_AGE then return true end
   if not fromState and Loot.LootLeader() ~= by then return false end
   if target then
     local m = roster()[target]
@@ -271,12 +276,22 @@ local function retryLead()
     local e = earlyLead[i]
     if now - e.at > EARLY_TTL then
       table.remove(earlyLead, i)
-    elseif applyLead(e.c, e.q, e.by) then
+    elseif applyLead(e.c, e.q, e.by, e.fromState) then
       table.remove(earlyLead, i)
       i = 1
     else
       i = i + 1
     end
+  end
+end
+
+--- Apply a hand-over now, or keep it for `retryLead`.
+local function takeLead(target, q, by, fromState)
+  if applyLead(target, q, by, fromState) then
+    retryLead()
+  else
+    if #earlyLead >= 8 then table.remove(earlyLead, 1) end
+    earlyLead[#earlyLead + 1] = { at = RF.Now(), c = target, q = q, by = by, fromState = fromState }
   end
 end
 
@@ -571,12 +586,7 @@ function handle.L_LEAD(data, sender)
     target = str(data.c, 64)
     if not target then return end
   end
-  if applyLead(target, q, by) then
-    retryLead()
-  else
-    if #earlyLead >= 8 then table.remove(earlyLead, 1) end
-    earlyLead[#earlyLead + 1] = { at = RF.Now(), c = target, q = q, by = by }
-  end
+  takeLead(target, q, by)
 end
 
 -- ---- Catching up: L_SYNC and L_STATE ---------------------------------------
@@ -635,7 +645,7 @@ end
 local function sendReply(asker)
   local reply = replies[asker]
   replies[asker] = nil
-  if not reply or not Loot.IsEnabled() then return end
+  if not reply or not Loot.IsEnabled() or not roster()[asker] then return end
   local lead = reply.lead and handOver() or nil
   if lead then
     postState({ to = asker, ld = { c = lead.c, q = lead.q, by = lead.by } })
@@ -681,7 +691,10 @@ function handle.L_SYNC(data, sender)
   for key, m in pairs(members) do
     if key ~= asker and key < me and m.online and Setup.IsCouncil(key) then rank = rank + 1 end
   end
-  after(1 + 3 * rank, function() sendReply(asker) end)
+  local era = replyEra
+  after(1 + 3 * rank, function()
+    if era == replyEra then sendReply(asker) end
+  end)
 end
 
 local function stamp(v)
@@ -708,14 +721,20 @@ function handle.L_STATE(data, sender)
     local reply = to and replies[to]
     if reply then
       if data.s and data.m then reply.want[data.s] = nil end
-      if data.ld then reply.lead = false end
+      if data.ld then
+        -- Unless we know the one they sent has ended: then ours still matters.
+        local mine = handOver()
+        if not (mine and mine.c == nil and data.ld.c ~= nil and data.ld.q == mine.q and data.ld.by == mine.by) then
+          reply.lead = false
+        end
+      end
     end
     if not Setup.AmCouncil() then return end
   end
   if data.ld then
     local q, by = stamp(data.ld)
     local target = data.ld.c ~= nil and str(data.ld.c, 64) or nil
-    if q and (target or data.ld.c == nil) then applyLead(target, q, by, true) end
+    if q and (target or data.ld.c == nil) then takeLead(target, q, by, true) end
   end
   local sid = sessionId(data.s)
   if not sid then return end
@@ -769,6 +788,28 @@ function Loot.MaybeSync()
   post("sync", "L_SYNC", {})
 end
 
+--- Drop what was meant for the group we left. Saved changes stay for later;
+--- L_SYNC and L_STATE would only reach strangers.
+local function forgetGroup()
+  replies, lastReply, early, earlyLead = {}, {}, {}, {}
+  replyEra = replyEra + 1
+  for key, entry in pairs(outbox) do
+    if not SAVED[entry.kind] then outbox[key] = nil end
+  end
+  -- Comms drops what it can't send outside a group: send it again later.
+  if inflight and SAVED[inflight.entry.kind] then enqueue(inflight.key) end
+  inflight = nil
+  local keep = {}
+  for _, key in ipairs(outOrder) do
+    if outbox[key] then
+      keep[#keep + 1] = key
+    else
+      queued[key] = nil
+    end
+  end
+  outOrder = keep
+end
+
 function Loot.OnRosterUpdate()
   if not registered then return end
   local d = db()
@@ -776,12 +817,8 @@ function Loot.OnRosterUpdate()
   if not inGroup() then
     -- Leaving ends it here. Forgotten whole, so that if we come back to a raid
     -- where it still stands, we can learn it again.
-    d.lootLead, earlyLead = nil, {}
-    -- Comms drops what it can't send outside a group: send it again later.
-    if inflight then
-      enqueue(inflight.key)
-      inflight = nil
-    end
+    d.lootLead = nil
+    forgetGroup()
   elseif hand and hand.c then
     local members, complete = roster()
     -- Gone or demoted ends the hand-over for good; a name still loading doesn't.
@@ -991,12 +1028,18 @@ function Loot:OnDisable()
   end
   if eventFrame then eventFrame:UnregisterEvent("GROUP_ROSTER_UPDATE") end
   early, earlyLead, replies, lastReply, asked = {}, {}, {}, {}, false
+  replyEra = replyEra + 1
   outbox, outOrder, queued, inflight = {}, {}, {}, nil
 end
 
--- A profile switch can flip the switch without anyone calling OnEnable.
-RF.RegisterCallback("PROFILE_CHANGED", Loot, function()
+-- A profile switch, or a reset to the guild default, can flip the switch without
+-- anyone calling OnEnable. Both calls below are safe to repeat.
+local function followSwitch()
   if Loot.IsEnabled() then Loot:OnEnable() else Loot:OnDisable() end
+end
+RF.RegisterCallback("PROFILE_CHANGED", Loot, followSwitch)
+RF.RegisterCallback("SETTING_CHANGED", Loot, function(_, key)
+  if key == "modules.Loot.enabled" then followSwitch() end
 end)
 
 if RF.IsWoW then
