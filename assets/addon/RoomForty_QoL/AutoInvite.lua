@@ -263,7 +263,11 @@ if RF.IsWoW then
     tryConvertAndInvite(BNInviteFriend, ga.gameAccountID)
   end
 
+  -- Hiding Blizzard's invite popup before the group is joined declines the invite.
+  local hideInvitePopup = false
+
   local function handlePartyInviteRequest(sender, _, _, _, _, _, inviterGUID)
+    hideInvitePopup = false
     if not QoL.IsEnabled() or not QoL.Get("qol.autoAcceptGuildInvites", false) or RF.IsSecret(sender) then return end
     local isGuild
     if not RF.IsSecret(inviterGUID) and type(inviterGUID) == "string" and inviterGUID ~= ""
@@ -276,14 +280,20 @@ if RF.IsWoW then
     local inGroup = type(IsInGroup) == "function" and IsInGroup() == true
     local inLfg = type(IsInGroup) == "function" and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) == true
     if not AutoInvite.ShouldAcceptInvite(sender, isGuild, inCombat(), inGroup, inLfg) then return end
-    if type(AcceptGroup) == "function" then AcceptGroup() end
-    if type(StaticPopup_Hide) == "function" then
-      StaticPopup_Hide("PARTY_INVITE")
-      StaticPopup_Hide("PARTY_INVITE_XREALM")
+    if type(AcceptGroup) == "function" then
+      AcceptGroup()
+      hideInvitePopup = true
     end
   end
 
   local function handleGroupRosterUpdate()
+    if hideInvitePopup and type(IsInGroup) == "function" and IsInGroup() == true then
+      hideInvitePopup = false
+      if type(StaticPopup_Hide) == "function" then
+        StaticPopup_Hide("PARTY_INVITE")
+        StaticPopup_Hide("PARTY_INVITE_XREALM")
+      end
+    end
     if not QoL.IsEnabled() or inCombat() then return end
     if type(IsInRaid) ~= "function" or not IsInRaid() or type(UnitIsGroupLeader) ~= "function" or not UnitIsGroupLeader("player") then return end
     local officerEnabled = QoL.Get("qol.autoPromoteOfficers", false) == true

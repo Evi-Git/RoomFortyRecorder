@@ -10709,6 +10709,66 @@ end)
 
 runMockedWoWTests(qolDisplayTests)
 
+-- ---- Event-driven checks on a fresh, minimal client -------------------------
+
+-- Loads `files` into their own globals, with frames that keep their scripts so a
+-- test can hand game events to them. `api` supplies the WoW functions.
+local function sandbox(files, api)
+  local env = {}
+  for _, n in ipairs({ "assert", "error", "ipairs", "next", "pairs", "pcall", "select", "tonumber", "tostring",
+    "type", "unpack", "math", "string", "table", "os", "setmetatable", "getmetatable", "rawget", "rawset" }) do
+    env[n] = _G[n]
+  end
+  env._G = env
+  local frames = {}
+  env.CreateFrame = function()
+    local f = { events = {} }
+    function f:RegisterEvent(e) self.events[e] = true end
+    function f:UnregisterEvent(e) self.events[e] = nil end
+    function f:SetScript(k, fn) if k == "OnEvent" then self.onEvent = fn end end
+    frames[#frames + 1] = f
+    return f
+  end
+  local clock = { now = 1000 }
+  env.GetTime = function() return clock.now end
+  env.GetNormalizedRealmName = function() return "Area52" end
+  env.UnitName = function() return "Tester" end
+  for k, v in pairs(api or {}) do env[k] = v end
+  for _, path in ipairs(files) do
+    local chunk = assert(loadfile("assets/addon/" .. path .. ".lua"))
+    setfenv(chunk, env)
+    chunk("RoomForty", {})
+  end
+  local function fire(event, ...)
+    for _, f in ipairs(frames) do
+      if f.events[event] and f.onEvent then f.onEvent(f, event, ...) end
+    end
+  end
+  return env, fire, clock
+end
+
+test("auto-accept: no decline goes out, the invite popup is hidden once in the group", function()
+  local grouped, calls = false, {}
+  local env, fire = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty_QoL/Core", "RoomForty_QoL/AutoInvite" }, {
+    IsInGroup = function(cat) return cat == nil and grouped end,
+    IsInRaid = function() return false end,
+    IsGuildMember = function() return true end,
+    AcceptGroup = function() calls[#calls + 1] = "accept" end,
+    -- Blizzard's popup declines when hidden without its own accepted mark.
+    StaticPopup_Hide = function(which)
+      if which == "PARTY_INVITE" then calls[#calls + 1] = grouped and "hide" or "decline" end
+    end,
+  })
+  env.RoomForty.Profile.SetOverride("qol.autoAcceptGuildInvites", true)
+  fire("PARTY_INVITE_REQUEST", "Buddy-Area52", false, false, false, false, false, "Player-1")
+  fire("GROUP_ROSTER_UPDATE")
+  assertEqual(table.concat(calls, ","), "accept")
+  grouped = true
+  fire("GROUP_ROSTER_UPDATE")
+  fire("GROUP_ROSTER_UPDATE")
+  assertEqual(table.concat(calls, ","), "accept,hide")
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)
