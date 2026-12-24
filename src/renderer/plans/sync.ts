@@ -4,7 +4,7 @@
 // `base` is the server's document at `version`, as far as we know it.
 // `pending` are our own batches not yet seen back from the server, in the
 // order we made them; the first one may be on its way. What the page shows
-// is `viewOf(state)`: base with pending applied on top, so our own edits
+// is `viewOf(state, type)`: base with pending applied on top, so our own edits
 // show at once and someone else's edits land underneath them (last writer
 // wins per path, as on the server).
 import type { CollabOp, PlanData } from './model';
@@ -114,8 +114,38 @@ export const initialSync = <T = PlanData>(
   accepted: {},
 });
 
-export const viewOf = <T = PlanData>(state: SyncState<T>): T =>
-  state.pending.reduce((doc, batch) => applyOps(doc, batch.ops), state.base);
+/**
+ * Per document type, the sections whose items the server creates only whole:
+ * it refuses `<section>/<id>/<field>` when the item isn't there. Everywhere
+ * else (seats, marks, signup nights) setting a value may create its parents.
+ */
+const WHOLE_ITEMS: Record<string, readonly string[]> = {
+  plan: ['rows', 'cds', 'notes', 'abilities'],
+  roster: ['players', 'chars'],
+  setup: ['bosses'],
+  calendar: ['schedules'],
+};
+
+/** Would `op` leave a half-made item (one field of something that's gone)? */
+const isHalfMade = (doc: unknown, op: CollabOp, type: string) =>
+  op.op !== 'del' &&
+  op.path.length === 3 &&
+  Object.hasOwn(WHOLE_ITEMS, type) &&
+  WHOLE_ITEMS[type].includes(op.path[0]) &&
+  valueAt(doc, op.path.slice(0, 2)) === undefined;
+
+/**
+ * What the page shows. A waiting change to an item someone else has removed
+ * is left out (the server is about to refuse it): drawing an item with one
+ * field would crash the page.
+ */
+export const viewOf = <T = PlanData>(state: SyncState<T>, type: string): T =>
+  state.pending
+    .flatMap((batch) => batch.ops)
+    .reduce(
+      (doc, op) => (isHalfMade(doc, op, type) ? doc : applyOp(doc, op)),
+      state.base,
+    );
 
 /** Drop pending batches the base already holds (accepted at a version <= base's). */
 const settle = <T>(state: SyncState<T>): SyncState<T> => {

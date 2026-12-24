@@ -399,13 +399,16 @@ export const useSharedDoc = <T>(
       const flat = batches.flat();
       if (!flat.length) return;
       if (options?.undoable !== false) {
-        const entry = { undo: inverseOps(viewOf(state), flat), redo: flat };
+        const entry = {
+          undo: inverseOps(viewOf(state, type), flat),
+          redo: flat,
+        };
         const h = historyRef.current;
         setHistory({ undo: [...h.undo, entry].slice(-HISTORY_MAX), redo: [] });
       }
       enqueue(batches);
     },
-    [enqueue, setHistory],
+    [enqueue, setHistory, type],
   );
 
   const undo = React.useCallback(() => {
@@ -577,8 +580,8 @@ export const useSharedDoc = <T>(
   const stale = stateDocId !== key;
   const activeSync = stale ? null : sync;
   const view = React.useMemo(
-    () => (activeSync ? viewOf(activeSync) : empty),
-    [activeSync, empty],
+    () => (activeSync ? viewOf(activeSync, type) : empty),
+    [activeSync, empty, type],
   );
 
   return {

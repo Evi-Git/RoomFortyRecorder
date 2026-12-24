@@ -78,7 +78,7 @@ describe('sync', () => {
 
   it('shows our pending change on top of the server copy', () => {
     const s = queue(initialSync(withRow, 3), { opId: 'a', ops: setT(1) });
-    expect(viewOf(s).timeline.pullId).toBe('p1');
+    expect(viewOf(s, 'plan').timeline.pullId).toBe('p1');
     expect(s.base.timeline.pullId).toBeNull();
   });
 
@@ -99,7 +99,7 @@ describe('sync', () => {
     s = r.state;
     s = receive(s, { version: 4, ops: setT(9), opId: 'other' }).state;
     // Someone else's change lands under ours.
-    expect(viewOf(s).timeline.pullId).toBe('p1');
+    expect(viewOf(s, 'plan').timeline.pullId).toBe('p1');
     s = receive(s, { version: 5, ops: setT(1), opId: 'a' }).state;
     expect(s.pending).toEqual([]);
     expect(s.version).toBe(5);
@@ -131,5 +131,61 @@ describe('sync', () => {
   it('ignores an older copy', () => {
     const s = initialSync(withRow, 5);
     expect(rebase(s, EMPTY_PLAN, 4)).toBe(s);
+  });
+
+  // One waiting change on a document of `type`, on top of `base`.
+  const shown = (type: string, base: unknown, path: string[], value: unknown) =>
+    viewOf(
+      queue(initialSync(base, 3), {
+        opId: 'a',
+        ops: [{ op: 'set', path, value }],
+      }),
+      type,
+    );
+
+  it.each([
+    ['plan', 'rows', 'inactive'],
+    ['plan', 'cds', 't'],
+    ['plan', 'notes', 't'],
+    ['plan', 'abilities', 'hidden'],
+    ['roster', 'players', 'note'],
+    ['roster', 'chars', 'status'],
+    ['setup', 'bosses', 'off'],
+    ['calendar', 'schedules', 'until'],
+  ])(
+    'a waiting change to a removed %s %s item shows nothing',
+    (type, section, field) => {
+      const gone = { [section]: {} };
+      expect(shown(type, gone, [section, 'x', field], 1)).toEqual(gone);
+      expect(
+        shown(type, { [section]: { x: { a: 1 } } }, [section, 'x', field], 1),
+      ).toEqual({ [section]: { x: { a: 1, [field]: 1 } } });
+    },
+  );
+
+  it('leaves out a waiting increment too, but not on an item just added', () => {
+    const inc = { op: 'inc' as const, path: ['notes', 'n1', 't'], by: 5 };
+    const base = initialSync(EMPTY_PLAN, 3);
+    expect(
+      viewOf(queue(base, { opId: 'a', ops: [inc] }), 'plan').notes,
+    ).toEqual({});
+    const added = queue(base, {
+      opId: 'a',
+      ops: [
+        { op: 'set', path: ['notes', 'n1'], value: { t: 1, text: 'x' } },
+        inc,
+      ],
+    });
+    expect(viewOf(added, 'plan').notes).toEqual({ n1: { t: 6, text: 'x' } });
+  });
+
+  it.each([
+    ['signups', 'nights'],
+    ['calendar', 'marks'],
+    ['setup', 'seats'],
+  ])('%s %s still make their parents', (type, section) => {
+    expect(shown(type, {}, [section, 'n1', 'p1'], 'x')).toEqual({
+      [section]: { n1: { p1: 'x' } },
+    });
   });
 });
