@@ -606,7 +606,7 @@ export const createLoot = ({
    * { season, raids: [{ id, name, bosses: [{ journalId, encounterId, name,
    * items: [...] | null }] }], pending, builtAt }. See docs/Loot.md.
    */
-  const build = async () => {
+  const build = async ({ refresh = false } = {}) => {
     const lj = lootJournal();
     const journal = lj?.journal;
     const season = await currentSeason();
@@ -624,14 +624,14 @@ export const createLoot = ({
     const raids = [];
     for (const raidId of raidIds) {
       // eslint-disable-next-line no-await-in-loop -- a season has 1 to 3 raids
-      const inst = journal ? await journal.instance(raidId).catch(() => null) : null;
+      const inst = journal ? await journal.instance(raidId, { refresh }).catch(() => null) : null;
       if (!inst) {
         raids.push({ id: raidId, name: String(raidId), bosses: [] });
         pending += 1;
         continue;
       }
       // eslint-disable-next-line no-await-in-loop
-      const loots = await mapLimit(inst.encounters, 4, (e) => journal.encounterLoot(e.id), 8000);
+      const loots = await mapLimit(inst.encounters, 4, (e) => journal.encounterLoot(e.id, { refresh }), 8000);
       raids.push({
         id: inst.id,
         name: inst.name,
@@ -684,7 +684,7 @@ export const createLoot = ({
     const key = JSON.stringify(s?.raids ?? null);
     const fresh = tableMemo && tableMemo.key === key && now() - tableMemo.at < TABLE_TTL && tableMemo.value.pending === 0;
     if (fresh && !refresh) return tableMemo.value;
-    tableFlight ??= build()
+    tableFlight ??= build({ refresh })
       .then((value) => {
         tableMemo = { key, at: now(), value };
         return value;

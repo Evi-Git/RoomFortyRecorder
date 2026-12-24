@@ -18,6 +18,7 @@ import { writeFileAtomic, writeJsonSafe } from './safe-json.mjs';
 const DAY = 24 * 60 * 60 * 1000;
 const JOURNAL_TTL = DAY;
 const NOT_FOUND_TTL = 6 * 60 * 60 * 1000;
+const SAVED_LOOT_WAIT_MS = 2000;
 // Blizzard's stat types that make an item a strength, agility or intellect item.
 const MAIN_STATS = { STRENGTH: 'str', AGILITY: 'agi', INTELLECT: 'int' };
 
@@ -896,16 +897,23 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
 
   /**
    * A boss's drops from the journal: { journalId, name, instance: { id, name }
-   * | null, items: [{ id, name }] } or null. Uses the raw answer kept by
-   * `encounter`, fetching it when there is none yet.
+   * | null, items: [{ id, name }] } or null. Asks `encounter` (Blizzard at
+   * most once a day) so a new raid's drops fill in; the saved raw answer is
+   * used when Blizzard is down or slow.
    */
-  const encounterLoot = async (journalId) => {
+  const encounterLoot = async (journalId, { refresh = false } = {}) => {
     const id = Number(journalId);
     if (!Number.isInteger(id) || id <= 0) return null;
     let got = await raw(id);
-    if (!got && configured) {
-      await encounter({ name: '', journalId: id });
-      got = await raw(id);
+    if (configured) {
+      const asked = encounter({ name: '', journalId: id, refresh }).catch((error) => {
+        if (!got) throw error;
+      });
+      // With a saved copy, don't hold the loot table up for a slow Blizzard.
+      let timer;
+      await (got && !refresh ? Promise.race([asked, new Promise((r) => (timer = setTimeout(r, SAVED_LOOT_WAIT_MS)))]) : asked);
+      clearTimeout(timer);
+      got = (await raw(id)) ?? got;
     }
     if (!got) return null;
     const seen = new Set();
