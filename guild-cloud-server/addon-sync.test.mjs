@@ -7,7 +7,7 @@ import { createCollab } from './collab.mjs';
 import { registerRosterTypes } from './roster.mjs';
 import { registerLootTypes } from './loot.mjs';
 import { registerPlanType } from './plans.mjs';
-import { addonKey, createAddonSync, MAX_BUNDLE_CASTS, planRevOf } from './addon-sync.mjs';
+import { addonKey, COUNCIL_TTL_MS, createAddonSync, MAX_BUNDLE_CASTS, planRevOf } from './addon-sync.mjs';
 
 // Synthetic fixtures only: no real raiders, logs or reports.
 const NOW = Date.UTC(2026, 11, 16, 12); // Wednesday: raid week 2026-12-15
@@ -35,7 +35,7 @@ const fail = (res, status, error) => json(res, status, { error });
 const readBody = async (req) => req.body ?? {};
 
 let opCounter = 0;
-const setup = async ({ hub = null, timelines = null } = {}) => {
+const setup = async ({ hub = null, timelines = null, extra = {} } = {}) => {
   const collab = createCollab({ storage: tmp(), can: collabCan, charactersOf: () => [], now: () => NOW, sweepMs: 3600000, log: () => {} });
   registerRosterTypes(collab);
   registerLootTypes(collab);
@@ -90,8 +90,8 @@ const setup = async ({ hub = null, timelines = null } = {}) => {
               items: [
                 { id: 900001, name: 'Synthetic Idol', slot: 'TRINKET', itemClass: 4, subclass: 0 },
                 { id: 900002, name: 'Synthetic Plate', slot: 'CHEST', itemClass: 4, subclass: 4 },
-                { id: 900003, name: 'Synthetic Nullcore', slot: '', itemClass: 15, subclass: 0 },
-                { id: 900004, name: 'Synthetic Curio', slot: '', itemClass: 5, subclass: 2 },
+                { id: 900003, name: 'Synthetic Nullcore', slot: '', itemClass: 15, subclass: 0, classes: ['MAGE', 'PRIEST'], tokenSlot: 'LEGS' },
+                { id: 900004, name: 'Synthetic Curio', slot: '', itemClass: 5, subclass: 2, classes: [], tokenSlot: 'ANY' },
               ],
             },
           ],
@@ -153,6 +153,7 @@ const setup = async ({ hub = null, timelines = null } = {}) => {
     now: () => NOW,
     debounceMs: 5,
     log: () => {},
+    ...extra,
   });
   const get = async (user, headers = {}) => {
     const res = {
@@ -245,7 +246,9 @@ test('lootView bundle holds only the caller\'s own characters (server-side priva
   const b = res.body;
   assert.equal(b.loot.scope, 'self');
   assert.deepEqual(Object.keys(b.loot.chars).sort(), ['halice01', 'halice02']);
-  const text = JSON.stringify(b.loot);
+  // The guild-wide setup has its own tests; the rest must hold nothing of others.
+  const { setup: _setup, ...rest } = b.loot;
+  const text = JSON.stringify(rest);
   assert.ok(!text.includes('bob-secret-note'), 'no teammate wishlist note');
   assert.ok(!text.includes('Lumenmend'), 'no teammate character');
   assert.ok(!text.includes('777'), 'no teammate sim');
@@ -484,4 +487,257 @@ test('personal: bad body is 400, over cap is 413 with the message, bad method 40
   assert.equal(big.body.error, msg);
   assert.deepEqual((await call('alice', 'GET')).body.personal.buckets, {});
   assert.equal((await call('alice', 'POST', {})).status, 405);
+});
+
+// ---- loot.setup (6.2a): answer buttons and the council --------------------------
+
+/** The officer gets a card with a main and an alt; `answers` stands in for Discord. */
+const councilSetup = async ({ extra = {}, hub = null } = {}) => {
+  const clock = { t: NOW };
+  const logs = [];
+  const calls = [];
+  const warmed = [];
+  const answers = new Map(Object.values(ids).map((id) => [id, id === ids.officer]));
+  const checkUser = async (id, key) => {
+    calls.push([id, key]);
+    const answer = answers.get(id);
+    if (answer instanceof Error) throw answer;
+    return typeof answer === 'function' ? answer() : answer;
+  };
+  const made = await setup({
+    hub,
+    extra: {
+      checkUser,
+      warmMemberRoles: async (list) => warmed.push([...list].sort()),
+      now: () => clock.t,
+      log: (line) => logs.push(line),
+      ...extra,
+    },
+  });
+  await made.post('officer', 'roster', 'team', [
+    set(['players', 'poffic01'], { name: 'Officerperson', role: 'ranged', discordId: ids.officer, note: '', order: 3 }),
+    set(['chars', 'hoffic01'], { player: 'poffic01', name: 'Zedlead', realm: 'Area 52', class: 'MAGE', spec: 62, status: 'main' }),
+    set(['chars', 'hoffic02'], { player: 'poffic01', name: 'Aalt', realm: "Zul'jin", class: 'DRUID', spec: 105, status: 'alt' }),
+  ]);
+  const council = async (user = 'alice') => (await made.get(user)).body.loot.setup.council;
+  // Past the shared cache.
+  const later = () => {
+    clock.t += COUNCIL_TTL_MS;
+  };
+  return { ...made, clock, logs, calls, warmed, answers, council, later };
+};
+const OFFICER_KEYS = ['aalt-zuljin', 'zedlead-area52'];
+const ALICE_KEYS = ['aegisalt-azjolnerub', 'aegisvow-zuljin'];
+
+test('loot.setup: the answer buttons, and the council, the same for raider and officer', async () => {
+  const { get, warmed } = await councilSetup();
+  const officer = (await get('officer')).body.loot.setup;
+  const raider = (await get('alice')).body.loot.setup;
+  assert.deepEqual(raider, officer);
+  assert.equal(officer.v, 1);
+  assert.deepEqual(
+    officer.answers.map((a) => [a.id, a.label, a.short, a.kind, a.on]),
+    [
+      ['absolute-bis', 'Absolute BIS', 'BIS', 'bis', 'gear'],
+      ['major-upgrade', 'Major Upgrade', 'Major', 'upgrade', 'gear'],
+      ['minor-upgrade', 'Minor Upgrade', 'Minor', 'upgrade', 'gear'],
+      ['1p', '1p', '1p', 'tier', 'token'],
+      ['2p', '2p', '2p', 'tier', 'token'],
+      ['4p', '4p', '4p', 'tier', 'token'],
+      ['catalyze', 'Catalyze', 'Catalyze', 'catalyst', 'token'],
+      ['os-m', 'OS/M+', 'OS/M+', 'offspec', 'both'],
+      ['tmog', 'Tmog', 'Tmog', 'tmog', 'both'],
+      ['pass', 'Pass', 'Pass', 'other', 'both'],
+    ],
+  );
+  // Mains and alts, sorted; only people with lootEdit.
+  assert.deepEqual(officer.council, OFFICER_KEYS);
+  // Discord is asked for everyone with a character in one go.
+  assert.deepEqual(warmed, [[ids.officer, ids.alice, ids.bob].sort()]);
+  // No Discord ids and no person names.
+  const text = JSON.stringify(officer);
+  for (const bad of [...Object.values(ids), 'Officerperson', 'Alice', 'Bob']) assert.ok(!text.includes(bad), bad);
+  assert.equal((await get('guest')).body.loot, null);
+});
+
+test('loot.setup: a raider gains the setup and nothing else', async () => {
+  const { get } = await councilSetup();
+  const { setup: added, ...rest } = (await get('alice')).body.loot;
+  assert.deepEqual(Object.keys(added).sort(), ['answers', 'council', 'v']);
+  assert.deepEqual(rest, {
+    scope: 'self',
+    season: { id: 'smid2', label: 'Season 2' },
+    items: {
+      900001: { name: 'Synthetic Idol', slot: 'TRINKET', encounterId: 3001 },
+      900002: { name: 'Synthetic Plate', slot: 'CHEST', encounterId: 3001 },
+      900003: { name: 'Synthetic Nullcore', slot: '', encounterId: 3001, token: true, classes: ['MAGE', 'PRIEST'], tokenSlot: 'LEGS' },
+      900004: { name: 'Synthetic Curio', slot: '', encounterId: 3001, token: true, tokenSlot: 'ANY' },
+    },
+    chars: {
+      halice01: {
+        player: 'palice01',
+        name: 'Aegisvow',
+        realm: "Zul'jin",
+        key: 'aegisvow-zuljin',
+        spec: 66,
+        wishlist: { 900001: { rank: 1, note: 'alice-bis-note' } },
+        got: [900002],
+        sims: { 66: { 'raid-myth': { st: { 900001: [1200, 1.5] } } } },
+        ledger: { count: 1, byKind: { bis: 1 } },
+      },
+      halice02: {
+        player: 'palice01',
+        name: 'Aegisalt',
+        realm: 'Azjol-Nerub',
+        key: 'aegisalt-azjolnerub',
+        spec: 73,
+        wishlist: {},
+        got: [],
+        sims: {},
+        ledger: { count: 0, byKind: {} },
+      },
+    },
+  });
+});
+
+test('loot.setup follows the Loot settings mapping; Pass stays "other"', async () => {
+  const hub = fakeHub();
+  const { get, post } = await councilSetup({ hub });
+  const before = (await get('alice')).body;
+  await settle();
+  hub.sent.length = 0;
+  await post('officer', 'loot', 'settings', [set(['responses', 'minor-upgrade'], 'offspec'), set(['responses', 'pass'], 'bis')]);
+  await settle();
+  const after = (await get('alice')).body;
+  const kinds = Object.fromEntries(after.loot.setup.answers.map((a) => [a.id, a.kind]));
+  assert.equal(kinds['minor-upgrade'], 'offspec');
+  assert.equal(kinds.pass, 'other');
+  assert.notEqual(after.bundleHash, before.bundleHash);
+  assert.ok(hub.sent.some((s) => s.to === '*' && s.data.reasons.includes('loot')));
+});
+
+test('loot.setup council uses real permissions, not the "view as" role', async () => {
+  const { sync } = await councilSetup();
+  // The owner or an officer viewing as a raider: the caller's can() says raider.
+  const { body } = await sync.build(who('officer'), async (key) => caps.alice.includes(key));
+  assert.equal(body.loot.scope, 'self');
+  assert.deepEqual(body.loot.setup.council, OFFICER_KEYS);
+});
+
+test('one council computation serves concurrent and near-simultaneous bundles', async () => {
+  const { get, post, calls, clock, later } = await councilSetup();
+  await Promise.all([get('alice'), get('officer'), get('bob'), get('alice')]);
+  clock.t += COUNCIL_TTL_MS - 1;
+  await get('alice');
+  assert.equal(calls.length, 3, 'one lookup per person with a character');
+  assert.ok(calls.every(([, key]) => key === 'lootEdit'));
+  later();
+  await get('alice');
+  assert.equal(calls.length, 6);
+  // A roster change drops the cache at once.
+  await post('officer', 'roster', 'team', [set(['chars', 'hoffic02', 'name'], 'Balt')]);
+  const b = (await get('alice')).body;
+  assert.deepEqual(b.loot.setup.council, ['balt-zuljin', 'zedlead-area52']);
+  assert.equal(calls.length, 9);
+});
+
+test('loot.setup council keeps the last known answer when Discord cannot say, and logs once', async () => {
+  const { answers, council, later, logs } = await councilSetup();
+  assert.deepEqual(await council(), OFFICER_KEYS);
+
+  answers.set(ids.officer, null);
+  answers.set(ids.alice, new Error('boom'));
+  later();
+  assert.deepEqual(await council(), OFFICER_KEYS, 'the officer stays; a never-known yes is not invented');
+  later();
+  assert.deepEqual(await council(), OFFICER_KEYS);
+  assert.equal(logs.filter((l) => l.includes('Loot council')).length, 1);
+  assert.ok(!logs.join(' ').includes(ids.officer));
+
+  // Back again: a real "no" removes them, and a new outage is logged anew.
+  answers.set(ids.officer, false);
+  answers.set(ids.alice, false);
+  later();
+  assert.deepEqual(await council(), []);
+  answers.set(ids.officer, null);
+  later();
+  assert.deepEqual(await council(), [], 'the last known answer is now "no"');
+  assert.equal(logs.filter((l) => l.includes('Loot council')).length, 2);
+});
+
+test('loot.setup council does not wait forever for Discord', async () => {
+  const { answers, council, later } = await councilSetup({ extra: { councilLookupMs: 20 } });
+  assert.deepEqual(await council(), OFFICER_KEYS);
+  answers.set(ids.officer, () => new Promise(() => {}));
+  later();
+  assert.deepEqual(await council(), OFFICER_KEYS);
+});
+
+test('a permission change that alters the council reaches everyone; one that does not, only that person', async () => {
+  const hub = fakeHub();
+  const { sync, council, answers } = await councilSetup({ hub });
+  await council();
+  await settle();
+  hub.sent.length = 0;
+
+  // Nothing about the council changed: the person alone, and no broadcast.
+  sync.invalidate('permissions', [ids.bob]);
+  await settle();
+  assert.deepEqual(hub.sent.map((s) => s.to), [ids.bob]);
+
+  hub.sent.length = 0;
+  answers.set(ids.alice, true);
+  sync.invalidate('permissions', [ids.alice]); // well inside the cache time
+  await settle();
+  assert.deepEqual(hub.sent.filter((s) => s.to === '*'), [
+    { to: '*', event: 'addonBundle', data: { reason: 'permissions', reasons: ['permissions'] } },
+  ]);
+  assert.deepEqual(await council('bob'), [...OFFICER_KEYS, ...ALICE_KEYS].sort());
+});
+
+test('a role change nothing announced is broadcast by the next recompute', async () => {
+  const hub = fakeHub();
+  const { council, answers, later } = await councilSetup({ hub });
+  await council();
+  await settle();
+  hub.sent.length = 0;
+
+  later();
+  await council();
+  await settle();
+  assert.deepEqual(hub.sent, [], 'same list: silence');
+
+  answers.set(ids.officer, false);
+  later();
+  assert.deepEqual(await council(), []);
+  await settle();
+  assert.deepEqual(hub.sent.map((s) => [s.to, s.data.reason]), [['*', 'permissions']]);
+});
+
+test('a permission change before any known council tells everyone', async () => {
+  const hub = fakeHub();
+  const { sync } = await councilSetup({ hub });
+  await settle();
+  hub.sent.length = 0;
+  sync.invalidate('permissions', [ids.alice]);
+  await settle();
+  assert.ok(hub.sent.some((s) => s.to === '*' && s.data.reason === 'permissions'));
+});
+
+test('a slow answer from before a permission change does not overwrite the newer one', async () => {
+  const { sync, answers, council, later } = await councilSetup();
+  await council();
+  later();
+  let release;
+  answers.set(ids.officer, () => new Promise((resolve) => { release = resolve; }));
+  const stale = council();
+  await settle();
+  answers.set(ids.officer, false);
+  sync.invalidate('permissions', [ids.officer]);
+  assert.deepEqual(await council(), []);
+  release(true);
+  await stale;
+  answers.set(ids.officer, null);
+  later();
+  assert.deepEqual(await council(), [], 'last known is the newer "no"');
 });

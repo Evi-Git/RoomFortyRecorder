@@ -104,7 +104,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "264c48022e703a80d32ad0594f255e98")
+  assertEqual(summary.bundleHash, "a4e365d5b6c905f9cdedf270998997e0")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")

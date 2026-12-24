@@ -570,6 +570,75 @@ test('items: an item cached before itemClass existed is answered and fetched aga
   assert.equal(itemCalls, 1, 'fetched once');
 });
 
+const tokenApi = (bodies, calls = []) => async (url) => {
+  const u = String(url);
+  const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+  if (u.includes('oauth')) return ok({ access_token: 't', expires_in: 3600 });
+  if (u.includes('/data/wow/media/item/')) return ok({ assets: [] });
+  const id = /\/data\/wow\/item\/(\d+)/.exec(u)?.[1];
+  if (id) calls.push(Number(id));
+  return id && bodies[id] ? ok(bodies[id]) : { ok: false, status: 404, json: async () => ({}) };
+};
+const tokenBody = (itemClass, subclass, description, classIds) => ({
+  name: 'Synthetic Token',
+  item_class: { id: itemClass },
+  item_subclass: { id: subclass },
+  preview_item: {
+    ...(description ? { spells: [{ spell: { id: 1 }, description }] } : {}),
+    ...(classIds ? { requirements: { playable_classes: { links: classIds.map((id) => ({ id, name: 'x' })), display_string: 'Classes: x' } } } : {}),
+  },
+});
+
+test('items: a tier token carries its classes and the slot it becomes', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-tokens-'));
+  const text = (slot) => `Use: Create a soulbound set ${slot} item appropriate for your class.`;
+  const journal = createJournal({
+    storage,
+    env,
+    fetchImpl: tokenApi({
+      1: tokenBody(15, 0, text('leg'), [9, 8, 5]),
+      2: tokenBody(15, 0, text('helm'), [1, 99]),
+      3: tokenBody(15, 0, text('Hand'), [13]),
+      4: tokenBody(5, 2, 'Use: Create a soulbound set item appropriate for your class.', null),
+      5: tokenBody(5, 2, text('chest'), null),
+      6: tokenBody(15, 0, 'A shiny rock.', null),
+      7: tokenBody(4, 4, text('leg'), [1]),
+      8: { name: 'Bare', item_class: { id: 15 }, item_subclass: { id: 0 } },
+      9: tokenBody(15, 0, text('shoulder'), [6]),
+    }),
+  });
+  const { items } = await journal.items([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const facts = (id) => [items[id].classes, items[id].tokenSlot];
+  assert.deepEqual(facts(1), [['MAGE', 'PRIEST', 'WARLOCK'], 'LEGS']);
+  assert.deepEqual(facts(2), [['WARRIOR'], 'HEAD'], 'an unknown class id is left out');
+  assert.deepEqual(facts(3), [['EVOKER'], 'HAND']);
+  assert.deepEqual(facts(4), [[], 'ANY'], 'the any-slot token');
+  assert.deepEqual(facts(5), [[], 'CHEST'], 'named slot wins over ANY');
+  assert.deepEqual(facts(6), [[], null], 'other junk has no slot');
+  assert.deepEqual(facts(7), [undefined, undefined], 'gear is unchanged');
+  assert.deepEqual(facts(8), [[], null]);
+  assert.deepEqual(facts(9), [['DEATHKNIGHT'], 'SHOULDER']);
+});
+
+test('items: a token cached before tokenSlot existed is fetched again once; gear is not', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-tokens-stale-'));
+  await fsp.mkdir(path.join(storage, 'journal'), { recursive: true });
+  const old = (itemClass, subclass) => ({ name: 'Old', quality: 'EPIC', slot: '', icon: null, itemClass, subclass, mainStats: [] });
+  await fsp.writeFile(path.join(storage, 'journal', 'items.json'), JSON.stringify({ 1: old(15, 0), 2: old(4, 4) }));
+  const calls = [];
+  const bodies = { 1: tokenBody(15, 0, 'A shiny rock.', null), 2: tokenBody(4, 4) };
+  const journal = createJournal({ storage, env, fetchImpl: tokenApi(bodies, calls) });
+  assert.equal((await journal.items([1, 2], 30, 0)).items[1].name, 'Old', 'answered right away');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(calls, [1]);
+  assert.equal((await journal.items([1, 2], 30, 0)).items[1].tokenSlot, null);
+  // A new server start reads the saved copy: an unknown slot isn't asked for again.
+  const again = createJournal({ storage, env, fetchImpl: tokenApi(bodies, calls) });
+  await again.items([1, 2], 30, 0);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(calls, [1]);
+});
+
 test('instance and encounterLoot: a raid\'s bosses in order and a boss\'s drops, kept', async () => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-loot-'));
   const calls = [];

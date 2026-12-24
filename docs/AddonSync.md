@@ -28,7 +28,7 @@ elsewhere; a part the caller can't see is empty (`[]`, `{}`) or `null`.
   plans: Plan[],                           // planView
   bossTimelines: { "<encounterId>-<difficultyId>": Timeline },   // planView
   roster: { players, chars, byCharacterKey } | null,             // rosterView
-  loot: { scope, season, items, chars } | null,                  // lootView
+  loot: { scope, season, items, chars, setup } | null,           // lootView
   timerOverrides: {} }                     // reserved for RoomForty_Timers (PR 6)
 ```
 
@@ -89,15 +89,52 @@ The Wave 5 boundary, enforced here and not by the Toolkit or the addon:
   raider's `Data.lua`. No card: `chars: {}`.
 
 `season: { id, label } | null`;
-`items: { <itemId>: { name, slot, encounterId|null, token? } }` (the season's
+`items: { <itemId>: { name, slot, encounterId|null, token?, classes?, tokenSlot? } }` (the season's
 loot table, the same for everyone with lootView). `token: true` marks tier and
 context tokens, which the game reports as Miscellaneous/Junk (15/0) or
 Reagent/Context Token (5/2) (probe `12.1.7`): match tokens by item id, never
-by item type.
+by item type. Tokens also carry `classes` (class tokens that can use it, such
+as `MAGE`; left out when Blizzard names none) and `tokenSlot` (`HEAD`,
+`SHOULDER`, `CHEST`, `HAND`, `LEGS`, or `ANY` for a context token whose text
+names no slot; left out when unknown). A token cached by an older server gets
+both after one background refetch.
 `chars: { <cid>: { player, name, realm, key, spec, wishlist: { <itemId>: { rank,
 note?, spec? } }, got: [itemId], sims: { <specId>: { <raid-myth|raid-heroic>:
 { <st|2t|aoe>: { <itemId>: [gain, pct] } } }, ledger: { count, byKind } } }`.
 Ledger counts are the current season's rows (all kinds).
+
+#### `loot.setup`: the guild-wide loot setup (RoomForty_Loot)
+
+```text
+{ v: 1,
+  answers: [{ id, label, short, kind, on: 'gear'|'token'|'both' }],   // button order
+  council: [<key>, ...] }                                            // sorted
+```
+
+The same for every caller with `loot`, raider or officer. It exists because in
+RCLootCouncil the answer buttons belong to whoever is master looter and officers
+must be added to the council by hand; ours needs no setup from anyone.
+
+- **answers:** the fixed list in `loot.mjs` (`LOOT_ANSWERS`). `id` is the
+  response key of the label (`os-m`), `kind` comes from the Loot settings
+  response map, so an officer's change is followed. `Pass` is always `other`.
+- **council:** the `key` of every named character (mains and alts) on the roster
+  card of each person who has `lootEdit`. Real permissions, never the "view as"
+  role. No Discord ids or person names. A person with no card or no characters
+  is not on it.
+- **When Discord can't be asked,** the last known answer per person is kept, and
+  the log says so once. It is held in memory only: after a server restart during
+  a Discord outage, officers whose access comes from a Discord role are missing
+  until Discord answers. The owner and `lootEdit: true` overrides still count.
+  A change that rules `lootEdit` out whatever their roles are still applies.
+- **Cost:** one computation serves every bundle for 30 s. A roster or
+  permission change drops it. A bundle waits at most about 13 s for Discord
+  (5 s for the member list, 8 s for single lookups).
+- **Freshness:** when a recompute gives a different list, everyone is sent
+  `addonBundle` (`permissions`), also when the change was to one person. A
+  Discord role change is announced by nothing: it is picked up by the next
+  bundle build after the role cache (5 min) and this one have expired, such as a
+  Toolkit's safety poll.
 
 ## Live hint: `addonBundle`
 
@@ -113,6 +150,7 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 | A wishlist | its owner and connected lootEdit |
 | Sims or ledger rows | the same people `lootSims` / `lootLedger` go to (owners and lootEdit) |
 | A person's permissions (role, bucket or override) | that person; everyone for a guild-wide change |
+| The loot council list (or a permission change before the server has built one) | everyone connected |
 
 ## Loot awards back to the ledger
 

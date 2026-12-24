@@ -155,6 +155,38 @@ export const kindOf = ({ response, responseID }, responses = DEFAULT_RESPONSES) 
   return KINDS.includes(kind) ? kind : 'other';
 };
 
+/**
+ * RoomForty_Loot's answer buttons, in button order (6.2). One list for the
+ * whole guild, shipped in Data.lua: in RCLootCouncil the buttons belong to
+ * whoever is master looter, and nobody should have to set ours up. `on`: gear
+ * drops, tier tokens or both. The labels are what the ledger records.
+ */
+export const LOOT_ANSWERS = Object.freeze(
+  [
+    ['Absolute BIS', 'BIS', 'gear'],
+    ['Major Upgrade', 'Major', 'gear'],
+    ['Minor Upgrade', 'Minor', 'gear'],
+    ['1p', '1p', 'token'],
+    ['2p', '2p', 'token'],
+    ['4p', '4p', 'token'],
+    ['Catalyze', 'Catalyze', 'token'],
+    ['OS/M+', 'OS/M+', 'both'],
+    ['Tmog', 'Tmog', 'both'],
+    ['Pass', 'Pass', 'both'],
+  ].map(([label, short, on]) => Object.freeze({ label, short, on })),
+);
+
+/** The answers as Data.lua carries them, with kinds from the guild's Loot settings map. */
+export const lootAnswers = (responses = DEFAULT_RESPONSES) =>
+  LOOT_ANSWERS.map(({ label, short, on }) => ({
+    id: responseKey(label),
+    label,
+    short,
+    // Pass is never loot someone got, whatever the map says.
+    kind: responseKey(label) === 'pass' ? 'other' : kindOf({ response: label }, responses),
+    on,
+  }));
+
 /** The settings with defaults filled in (the doc may not exist yet). */
 export const settingsWithDefaults = (data) => {
   const d = isPlain(data) ? data : {};
@@ -660,6 +692,9 @@ export const createLoot = ({
                 itemClass: d.itemClass ?? null,
                 subclass: d.subclass ?? null,
                 mainStats: Array.isArray(d.mainStats) ? d.mainStats : null,
+                // Tokens only (journal.mjs tokenFacts).
+                ...(Array.isArray(d.classes) ? { classes: d.classes } : {}),
+                ...(d.tokenSlot ? { tokenSlot: d.tokenSlot } : {}),
               }
             : { id: it.id, name: it.name, quality: '', slot: '', icon: null, itemClass: null, subclass: null, mainStats: null };
         });
