@@ -1,6 +1,448 @@
--- [RoomForty_Loot] Rolls: filled in by its own pull request (6.2).
+-- [RoomForty_Loot] Rolls. The loot leader's addon rolls on every raid drop and
+-- opens the session; everyone else's passes, but only on the drops the leader has
+-- said they rolled on. Every doubt leaves the game's own roll window alone: a
+-- drop that everyone passes and nobody won is gone for good.
 
-local Loot = _G.RoomForty.Loot
-Loot.Rolls = {}
+local RF = _G.RoomForty
+local Loot = RF.Loot
+local Setup = Loot.Setup
 
-return Loot.Rolls
+local Rolls = {}
+Loot.Rolls = Rolls
+
+local PASS, NEED, GREED, TRANSMOG = 0, 1, 2, 4
+local DIFFICULTIES = { [14] = true, [15] = true, [16] = true } -- Normal, Heroic, Mythic
+local EPIC = 4
+local GATHER_QUIET, GATHER_MAX = 3, 10 -- seconds
+local WORD_TTL = 60 -- the leader's word can beat our own roll window
+local KILL_AGE = 600
+local DEFAULT_ROLL_MS = 30000
+local RECOVER_AFTER = 2 -- the roster and instance are not there right at login
+local LINK_TRIES = 5
+local MAX_LINK = 200
+
+local open = {} -- rollID -> { l, expires, done, mine, b, d } for every roll still up
+local rolled = {} -- rollID -> the type anyone (hand, us, another addon) rolled
+local words = {} -- { l, n, at }: drops the leader has rolled on and we may pass
+local cantWin = {} -- item string -> we told the leader already
+local first, last = nil, nil -- the gathering window
+local flushEra, era = 0, 0
+local active = false
+local hooked = false
+local frame = nil
+
+local function after(seconds, fn)
+  if C_Timer and C_Timer.After then
+    local mine = era
+    C_Timer.After(seconds, function()
+      if mine == era then fn() end -- switched off since
+    end)
+  end
+end
+
+--- Saved, so a /reload between winning a drop and opening its session loses
+--- nothing: the last boss kill, confirmed drops not in a session yet, and the
+--- roll ids already dealt with.
+local function saved()
+  local db = RF.Profile.GetDB()
+  local t = db.lootRolls
+  if not t or t.by ~= RF.GetPlayerKey() then
+    t = { by = RF.GetPlayerKey(), pending = {}, rolled = {} }
+    db.lootRolls = t
+  end
+  return t
+end
+
+local function int(v)
+  if v == nil or RF.IsSecret(v) or type(v) ~= "number" then return nil end
+  return v
+end
+
+-- ---- The item --------------------------------------------------------------
+
+--- A link or item string as the plain `item:…` a session holds, or nil. The link
+--- level and spec fields are blanked: they are the viewer's own, so the same drop
+--- would otherwise read differently on every client and nobody could match it.
+function Rolls.ItemString(link)
+  if link == nil or RF.IsSecret(link) or type(link) ~= "string" then return nil end
+  local body = string.match(link, "|H(item:[%-%d:]+)|h") or string.match(link, "^item:%d[%d:%-]*$")
+  if not body then return nil end
+  local fields = {}
+  for field in string.gmatch(string.sub(body, 6) .. ":", "([^:]*):") do
+    fields[#fields + 1] = field
+  end
+  if not string.match(fields[1] or "", "^%d+$") then return nil end
+  if fields[9] then fields[9] = "" end
+  if fields[10] then fields[10] = "" end
+  local out = "item:" .. table.concat(fields, ":")
+  return #out <= MAX_LINK and out or nil
+end
+
+--- What the game lets us roll. [VERIFY] the return positions on live: they are
+--- the ones Blizzard's own roll frame reads (texture, name, count, quality,
+--- bindOnPickUp, canNeed, canGreed, canDisenchant, three reasons, a disenchant
+--- skill, canTransmog). Only here to change if they moved. Anything unclear is "no".
+local function rollInfo(rollID)
+  if type(GetLootRollItemInfo) ~= "function" then return nil end
+  local r = { pcall(GetLootRollItemInfo, rollID) }
+  if not r[1] then return nil end
+  local function yes(v) return not RF.IsSecret(v) and (v == true or v == 1) end
+  local name, quality = r[3], r[5]
+  if RF.IsSecret(name) then return nil end
+  return { quality = int(quality), need = yes(r[7]), greed = yes(r[8]), transmog = yes(r[14]) }
+end
+
+local function itemLink(rollID)
+  if type(GetLootRollItemLink) ~= "function" then return nil end
+  local ok, link = pcall(GetLootRollItemLink, rollID)
+  if ok then return link end
+  return nil
+end
+
+--- Is it for the council? Tokens are, and epic gear. Recipes, mounts, toys,
+--- pets, decor, quest items and reagents can't be worn, so they drop out here;
+--- nobody is told to pass them, which also keeps a toy the leader already owns.
+local function forCouncil(itemString, quality)
+  if Setup.IsToken(Setup.ItemId(itemString)) then return true end
+  local d = Loot.Items.Describe(itemString)
+  quality = quality or d.quality
+  return quality ~= nil and quality >= EPIC and #d.slots > 0
+end
+
+local function raidDifficulty()
+  if type(IsInInstance) ~= "function" or type(GetInstanceInfo) ~= "function" then return nil end
+  local _, kind = IsInInstance()
+  local _, _, difficulty = GetInstanceInfo()
+  if RF.IsSecret(kind) or kind ~= "raid" then return nil end
+  difficulty = int(difficulty)
+  return difficulty and DIFFICULTIES[difficulty] and difficulty or nil
+end
+
+local function recentKill()
+  local kill = saved().kill
+  if kill and RF.ServerTime() - kill.at <= KILL_AGE then return kill end
+  return nil
+end
+
+-- ---- The leader: gather what we won, then say so and open ------------------
+
+local function dropPending()
+  local n = #saved().pending
+  saved().pending = {}
+  first, last = nil, nil
+  if n > 0 then
+    RF.PrintError(string.format(
+      "%d drop(s) you rolled on are in no loot session. If you won them: /rf loot add [item link].", n))
+  end
+end
+
+local function unconfirmed()
+  local now = RF.Now()
+  for _, r in pairs(open) do
+    if r.mine and not r.done and now < r.expires then return true end
+  end
+  return false
+end
+
+local scheduleFlush, flushIn
+
+--- Say which drops we rolled on, then open the session: one per boss.
+local function flush()
+  local pending = saved().pending
+  if #pending > 0 and unconfirmed() and first and RF.Now() < first + GATHER_MAX then
+    return flushIn(1)
+  end
+  first, last = nil, nil
+  if #pending == 0 then return end
+  if not Loot.Running() then return dropPending() end
+  saved().pending = {}
+  local bosses, order = {}, {}
+  for _, drop in ipairs(pending) do
+    local key = drop.b .. ":" .. drop.d
+    local boss = bosses[key]
+    if not boss then
+      boss = { b = drop.b, d = drop.d, items = {}, byItem = {} }
+      bosses[key], order[#order + 1] = boss, boss
+    end
+    local item = boss.byItem[drop.l]
+    if item then
+      item.c = item.c + 1
+    else
+      item = { l = drop.l, c = 1 }
+      boss.byItem[drop.l] = item
+      boss.items[#boss.items + 1] = item
+    end
+  end
+  -- The word first: roll timers are running, the session can wait a second.
+  for _, boss in ipairs(order) do
+    for _, item in ipairs(boss.items) do Loot.PostRoll(item.l, item.c) end
+  end
+  for _, boss in ipairs(order) do
+    local sid, why = Loot.Open(boss)
+    if not sid then RF.PrintError("Loot session not opened: " .. why) end
+  end
+end
+
+--- One flush is waiting at a time: a later call replaces the earlier one.
+flushIn = function(seconds)
+  flushEra = flushEra + 1
+  local mine = flushEra
+  after(seconds, function()
+    if mine == flushEra then flush() end
+  end)
+end
+
+scheduleFlush = function()
+  flushIn(math.max(0, math.min(last + GATHER_QUIET, first + GATHER_MAX) - RF.Now()))
+end
+
+--- Our roll is registered: only now is the drop ours to talk about.
+local function confirmed(rollID, r)
+  r.done = true
+  local store = saved()
+  store.rolled[rollID] = RF.ServerTime()
+  store.pending[#store.pending + 1] = { l = r.l, b = r.b, d = r.d }
+  if not first then first, last = RF.Now(), RF.Now() end
+  scheduleFlush()
+end
+
+local function leadRoll(rollID, r, info, link, difficulty)
+  if not forCouncil(r.l, info.quality) then return end
+  local want = info.need and NEED or info.greed and GREED or info.transmog and TRANSMOG or nil
+  if not want then
+    if not cantWin[r.l] then
+      cantWin[r.l] = true
+      RF.Print("You can't win " .. link .. ", so nobody will pass it for you. Someone has to take it by hand, then /rf loot add.")
+    end
+    return
+  end
+  -- Another addon got there first: we can't change it, and a pass is not a win.
+  if rolled[rollID] == PASS then return end
+  if type(RollOnLoot) ~= "function" then return end
+  local kill = recentKill()
+  r.mine, r.b, r.d = rolled[rollID] or want, kill and kill.id or 0, difficulty
+  first, last = first or RF.Now(), RF.Now()
+  scheduleFlush()
+  if not rolled[rollID] then pcall(RollOnLoot, rollID, want) end
+end
+
+-- ---- Everyone else: pass only on the leader's word -------------------------
+
+local function passWhatWeMay()
+  local now = RF.Now()
+  local ids = {}
+  for id, r in pairs(open) do
+    if not r.done and not r.mine and not rolled[id] and now < r.expires then ids[#ids + 1] = id end
+  end
+  table.sort(ids)
+  local i = 1
+  while i <= #words do
+    local word = words[i]
+    if now - word.at > WORD_TTL then word.n = 0 end
+    for _, id in ipairs(ids) do
+      local r = open[id]
+      if word.n > 0 and not r.done and r.l == word.l then
+        r.done = true
+        word.n = word.n - 1
+        if type(RollOnLoot) == "function" then pcall(RollOnLoot, id, PASS) end
+      end
+    end
+    if word.n > 0 then i = i + 1 else table.remove(words, i) end
+  end
+end
+
+local function leaderRolled(roll)
+  if not active or roll.by == RF.GetPlayerKey() then return end
+  words[#words + 1] = { l = roll.itemString, n = roll.count, at = RF.Now() }
+  passWhatWeMay()
+end
+
+-- ---- Game events -----------------------------------------------------------
+
+local function startRoll(rollID, rollTime, tries)
+  rollID = int(rollID)
+  if not rollID or open[rollID] then return end
+  local difficulty = raidDifficulty()
+  if not difficulty then return end
+  local info = rollInfo(rollID)
+  local link = itemLink(rollID)
+  if not info or RF.IsSecret(link) then return end
+  local ms = int(rollTime) or DEFAULT_ROLL_MS
+  local l = Rolls.ItemString(link)
+  if not l then
+    -- The client can lag behind the event; look again shortly.
+    if link == nil and (tries or 1) < LINK_TRIES then
+      after(1, function() startRoll(rollID, ms - 1000, (tries or 1) + 1) end)
+    end
+    return
+  end
+  local now = RF.Now()
+  for id, r in pairs(open) do
+    if now >= r.expires then open[id] = nil end
+  end
+  local r = { l = l, expires = now + ms / 1000 }
+  open[rollID] = r
+  if Loot.Running() then
+    leadRoll(rollID, r, info, link, difficulty)
+  else
+    passWhatWeMay()
+  end
+end
+
+--- Bind-on-pickup rolls ask "are you sure?". Answer only for our own rolls.
+local function confirmRoll(rollID, rollType)
+  rollID = int(rollID)
+  local r = rollID and open[rollID]
+  if not r or not r.mine or int(rollType) ~= r.mine or not Loot.Running() then return end
+  if type(ConfirmLootRoll) ~= "function" then return end
+  pcall(ConfirmLootRoll, rollID, r.mine)
+  -- Blizzard's dialog may open before or after us.
+  local function hide()
+    if type(StaticPopup_Hide) == "function" then pcall(StaticPopup_Hide, "CONFIRM_LOOT_ROLL", rollID) end
+  end
+  hide()
+  after(0, hide)
+end
+
+--- The roll window closes. [VERIFY]: it does so as soon as the server has our
+--- roll. Closing because time ran out doesn't count.
+local function cancelRoll(rollID)
+  rollID = int(rollID)
+  local r = rollID and open[rollID]
+  if not r then return end
+  if r.mine and not r.done and RF.Now() < r.expires - 0.5 and Loot.Running() then confirmed(rollID, r) end
+  open[rollID] = nil
+end
+
+--- Rolls still up after a /reload or a disconnect. The leader rolls on those not
+--- dealt with; drops already won are in `saved().pending` or in a session.
+--- [VERIFY] that the game only lists rolls we have not answered.
+local function recover()
+  local store = saved()
+  for id, at in pairs(store.rolled) do
+    if RF.ServerTime() - at > KILL_AGE then store.rolled[id] = nil end
+  end
+  if #store.pending > 0 and not first then
+    first, last = RF.Now(), RF.Now()
+    scheduleFlush()
+  end
+  if type(GetActiveLootRollIDs) ~= "function" then return end
+  local ok, ids = pcall(GetActiveLootRollIDs)
+  if not ok or type(ids) ~= "table" then return end
+  for _, id in ipairs(ids) do
+    if int(id) and not store.rolled[id] then
+      local left = type(GetLootRollTimeLeft) == "function" and int(GetLootRollTimeLeft(id)) or nil
+      startRoll(id, left)
+    end
+  end
+end
+
+local EVENTS = {
+  START_LOOT_ROLL = startRoll,
+  CONFIRM_LOOT_ROLL = confirmRoll,
+  CANCEL_LOOT_ROLL = cancelRoll,
+  PLAYER_ENTERING_WORLD = function() after(RECOVER_AFTER, recover) end,
+}
+
+-- ---- /rf loot add ----------------------------------------------------------
+
+local ADD_USAGE = "Shift-click one item into the line: /rf loot add [item link] [count]"
+
+--- Open a session for items we hold, such as one a raider without the addon passed on.
+function Rolls.Add(text)
+  if not Loot.IsEnabled() then return RF.PrintError("The loot council is off. Turn it on with /rf loot on.") end
+  if not Loot.AmLead() then
+    return RF.PrintError("Only a council member with lead or assist can add loot. Trade the item to one of them.")
+  end
+  text = RF.Trim(text or "")
+  local l = Rolls.ItemString(string.match(text, "|H(item:[%-%d:]+)|h") or string.match(text, "^item:%d[%d:%-]*"))
+  local rest = string.match(text, "^.*|h|r(.*)$") or string.match(text, "^.*|h(.*)$")
+    or string.match(text, "^item:%d[%d:%-]*(.*)$")
+  rest = RF.Trim(rest or "")
+  local count = rest == "" and 1 or string.match(rest, "^%d+$") and tonumber(rest) or nil
+  local _, links = string.gsub(text, "|Hitem:", "")
+  local atStart = string.match(text, "^|") or string.match(text, "^item:")
+  if not l or not atStart or links > 1 or not count or count < 1 or count > Loot.Session.MAX_COPIES then
+    return RF.PrintError(ADD_USAGE)
+  end
+  local kill = recentKill()
+  local sid, why = Loot.Open({
+    b = kill and kill.id or 0, d = raidDifficulty() or kill and kill.d or 0,
+    items = { { l = l, c = count } },
+  })
+  if not sid then return RF.PrintError(why) end
+  RF.Print(string.format("Opened a loot session for %d item(s).", count))
+end
+
+--- `add` is ours; `/rf loot` and its other words belong to Test.lua, which may
+--- load after this file.
+local function takeCommand()
+  if Rolls.wrapped or not Loot.Command then return end
+  Rolls.wrapped = true
+  local base = Loot.Command
+  Loot.Command = function(rest)
+    local cmd, tail = string.match(RF.Trim(rest or ""), "^(%S*)%s*(.*)$")
+    if string.lower(cmd) == "add" then return Rolls.Add(tail) end
+    return base(rest)
+  end
+end
+
+-- ---- Switching on and off --------------------------------------------------
+
+local function start()
+  if active then return end
+  active = true
+  if not hooked and type(hooksecurefunc) == "function" and type(RollOnLoot) == "function" then
+    hooked = true
+    -- Sees hand rolls without touching them.
+    hooksecurefunc("RollOnLoot", function(rollID, rollType)
+      if active and int(rollID) and not rolled[rollID] then rolled[rollID] = int(rollType) or PASS end
+    end)
+  end
+  if frame then
+    for event in pairs(EVENTS) do frame:RegisterEvent(event) end
+  end
+  after(RECOVER_AFTER, recover)
+end
+
+local function stop()
+  if not active then return end
+  active = false
+  era = era + 1
+  if frame then
+    for event in pairs(EVENTS) do frame:UnregisterEvent(event) end
+  end
+  dropPending()
+  RF.Profile.GetDB().lootRolls = nil
+  open, rolled, words, cantWin = {}, {}, {}, {}
+end
+
+local function followSwitch()
+  takeCommand()
+  if not Loot.IsEnabled() then return stop() end
+  start()
+  -- The leader's own switch went off: nothing more gets posted.
+  if RF.Profile.Get("loot.run") ~= true and #saved().pending > 0 then dropPending() end
+end
+
+RF.RegisterCallback("CORE_READY", Rolls, followSwitch)
+RF.RegisterCallback("MODULE_TOGGLED", Rolls, followSwitch)
+RF.RegisterCallback("PROFILE_CHANGED", Rolls, followSwitch)
+RF.RegisterCallback("SETTING_CHANGED", Rolls, function(_, key)
+  if key == "modules.Loot.enabled" or key == "loot.run" then followSwitch() end
+end)
+RF.RegisterCallback("LOOT_LEADER_ROLLED", Rolls, function(_, roll) leaderRolled(roll) end)
+RF.RegisterCallback("ENCOUNTER_ENDED", Rolls, function(_, info)
+  if not active or not info or not info.success or not int(info.encounterId) then return end
+  saved().kill = { id = info.encounterId, d = int(info.difficultyId) or 0, at = RF.ServerTime() }
+end)
+
+if RF.IsWoW then
+  frame = CreateFrame("Frame")
+  frame:SetScript("OnEvent", function(_, event, a, b)
+    if active and EVENTS[event] then EVENTS[event](a, b) end
+  end)
+end
+takeCommand()
+
+return Rolls
