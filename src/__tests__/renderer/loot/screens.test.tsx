@@ -316,6 +316,34 @@ describe('RCLootCouncil import', () => {
   });
 });
 
+describe('editing an award', () => {
+  test('of a character who left the roster saves it as unlinked', async () => {
+    const saved: unknown[] = [];
+    server.loot = async (path, body) => {
+      if (path.startsWith('/table')) return { ok: true, data: emptyTable };
+      if (path === '/ledger/entry') {
+        saved.push(body);
+        return { ok: true, data: { row: body } };
+      }
+      return {
+        ok: true,
+        data: {
+          season: null,
+          rows: [award('a-1', 'hgone999', 'Leftraider')],
+        },
+      };
+    };
+    const view = await open('ledger');
+    fireEvent.click(view.getByLabelText('Edit Item of Leftraider'));
+    await settle();
+    fireEvent.click(view.getByText('Save changes'));
+    await settle();
+    expect(saved).toEqual([
+      expect.objectContaining({ cid: null, name: 'Leftraider' }),
+    ]);
+  });
+});
+
 describe('Home "My loot"', () => {
   const props = (signInState: string) =>
     ({
