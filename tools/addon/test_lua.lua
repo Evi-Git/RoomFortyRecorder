@@ -11594,6 +11594,52 @@ test("A6-F3: last week's push never beats this week's plan, and ends at the rese
   end)
 end)
 
+-- The game's addon message throttle: 10 at once, then one a second. Everything let
+-- through lands in `out` as `{ at, wire }`; `whole()` counts complete messages.
+local function throttled(g)
+  local left, last, out = 10, g.now, {}
+  g.send = function(_, wire)
+    left, last = math.min(10, left + g.now - last), g.now
+    if left < 1 then return 3 end
+    left = left - 1
+    out[#out + 1] = { at = g.now, wire = wire }
+    return 0
+  end
+  local function whole()
+    local parts, count = {}, 0
+    for _, o in ipairs(out) do
+      local id, idx, total = string.match(o.wire, "^RF1|([^|]+)|(%d+)/(%d+)|")
+      parts[id] = parts[id] or { left = tonumber(total) }
+      if not parts[id][idx] then
+        parts[id][idx], parts[id].left = true, parts[id].left - 1
+        if parts[id].left == 0 then count = count + 1 end
+      end
+    end
+    return count
+  end
+  return out, whole
+end
+
+-- A note for `bosses` bosses, `lines` each.
+local function bigNote(bosses, lines)
+  local note = {}
+  for b = 1, bosses do
+    note[#note + 1] = "EncounterID:" .. (3428 + b) .. ";Difficulty:Mythic;Name:Boss " .. b .. ";"
+    for i = 1, lines do note[#note + 1] = string.format("time:%d;ph:1;tag:healer;text:Line %d for boss %d;", i * 10, i, b) end
+  end
+  return table.concat(note, "\n")
+end
+
+test("A6-F4: a note for eight bosses reaches the raid whole through the game's throttle", function()
+  fightGame({}, function(g)
+    local _, whole = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(8, 12), true)
+    g.run(130)
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+    assertEqual(whole(), 8)
+  end)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

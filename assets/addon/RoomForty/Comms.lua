@@ -37,6 +37,10 @@ local BLOCKING_RESTRICTIONS = {
 }
 
 -- SendAddonMessageResult retryable codes (12.1.7 probe §6.2).
+local THROTTLE_RESULTS = {
+  [3] = true, -- AddonMessageThrottle
+  [8] = true, -- ChannelThrottle
+}
 local RETRY_RESULTS = {
   [3] = true,  -- AddonMessageThrottle
   [8] = true,  -- ChannelThrottle
@@ -532,7 +536,10 @@ function Comms.FlushQueue()
       table.remove(outboundQueue, i)
       sent = sent + 1
     elseif RETRY_RESULTS[res] then
-      item.attempts = (item.attempts or 0) + 1
+      -- A throttle always clears, so it never uses up a try.
+      if not THROTTLE_RESULTS[res] then
+        item.attempts = (item.attempts or 0) + 1
+      end
       if item.attempts >= 5 then
         table.remove(outboundQueue, i)
       else
@@ -561,6 +568,7 @@ function Comms.Send(kind, data, channel, target)
   if #chunks > Comms.MAX_INBOUND_CHUNKS then
     return 0, 0, #encoded, "payload_too_large"
   end
+  local waiting = flushScheduled and #outboundQueue > 0
   for i = 1, #chunks do
     if #outboundQueue >= Comms.MAX_OUTBOUND_QUEUE then
       table.remove(outboundQueue, 1)
@@ -572,7 +580,8 @@ function Comms.Send(kind, data, channel, target)
       attempts = 0,
     }
   end
-  local sent = Comms.FlushQueue()
+  -- Behind packets that wait for a retry this one waits too.
+  local sent = waiting and 0 or Comms.FlushQueue()
   return #chunks, sent, #encoded, nil
 end
 
