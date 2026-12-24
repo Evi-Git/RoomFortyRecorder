@@ -93,6 +93,81 @@ describe('useSharedDoc', () => {
   });
 });
 
+describe('a server that came back with an older copy', () => {
+  const copy = (data: unknown, version: number) =>
+    ({ ok: true, data: { data, version } }) as never;
+  const reset = { ok: true, data: { version: 104, reset: true } } as never;
+  const theirs = {
+    type: 't',
+    id: 'x',
+    version: 105,
+    opId: 'theirs',
+    ops: [{ op: 'set', path: ['b'], value: 'their edit' }],
+  };
+
+  const open = async () => {
+    mocked.getDoc.mockResolvedValueOnce(copy({ a: 'lost edit' }, 105));
+    const hook = renderHook(() => useSharedDoc<object>('t', 'x', EMPTY));
+    await waitFor(() => expect(hook.result.current.status).toBe('ready'));
+    return hook;
+  };
+
+  it("takes the server's copy and follows the next change", async () => {
+    const { result } = await open();
+    mocked.docOpsSince.mockResolvedValue(reset);
+    mocked.getDoc.mockResolvedValue(copy({ a: 'server' }, 104));
+    await act(async () => emit('resync'));
+    expect(result.current.version).toBe(104);
+    expect(result.current.data).toEqual({ a: 'server' });
+    await act(async () => emit('doc', theirs));
+    expect(result.current.data).toEqual({ a: 'server', b: 'their edit' });
+  });
+
+  it('misses nothing that arrives while the copy is loading, or if that fails', async () => {
+    const { result } = await open();
+    mocked.docOpsSince.mockResolvedValueOnce(reset);
+    mocked.getDoc.mockResolvedValueOnce({ ok: false, error: 'busy' } as never);
+    await act(async () => emit('resync'));
+    // The next look loads the copy, though the server is at 105 again.
+    let answer: (a: unknown) => void = () => {};
+    mocked.getDoc.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }) as never,
+    );
+    mocked.docOpsSince.mockResolvedValueOnce({
+      ok: true,
+      data: { version: 105, batches: [theirs] },
+    } as never);
+    await act(async () => emit('resync'));
+    await act(async () => emit('doc', theirs));
+    await act(async () => answer(copy({ a: 'server' }, 104)));
+    expect(result.current.version).toBe(105);
+    expect(result.current.data).toEqual({ a: 'server', b: 'their edit' });
+  });
+
+  it('notices when our own change gets a version we already had', async () => {
+    const { result } = await open();
+    mocked.postDocOps.mockResolvedValueOnce(copy(null, 105));
+    mocked.getDoc.mockResolvedValue(copy({ a: 1, server: true }, 105));
+    await act(async () => result.current.send(SET));
+    expect(mocked.postDocOps).toHaveBeenCalledTimes(1);
+    expect(result.current.data).toEqual({ a: 1, server: true });
+    expect(result.current.saving).toBe(false);
+  });
+
+  it('sends an unsent change on top of the older copy', async () => {
+    const { result } = await open();
+    await act(async () => result.current.send(SET)); // never answers
+    mocked.docOpsSince.mockResolvedValue(reset);
+    mocked.getDoc.mockResolvedValue(copy({ a: 'server', c: 1 }, 104));
+    await act(async () => emit('resync'));
+    expect(result.current.version).toBe(104);
+    expect(result.current.data).toEqual({ a: 1, c: 1 });
+    expect(result.current.saving).toBe(true);
+  });
+});
+
 describe('changes left behind on another document', () => {
   const PLAN = '3182-16-2026-12-22';
   const OFFLINE = { ok: false, error: 'offline' } as never;

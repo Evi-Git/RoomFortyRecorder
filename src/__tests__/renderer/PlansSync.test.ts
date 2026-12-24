@@ -7,6 +7,7 @@ import {
   rebase,
   receive,
   refuse,
+  restart,
   viewOf,
 } from '../../renderer/plans/sync';
 import { EMPTY_PLAN, PlanData } from '../../renderer/plans/model';
@@ -131,6 +132,17 @@ describe('sync', () => {
   it('ignores an older copy', () => {
     const s = initialSync(withRow, 5);
     expect(rebase(s, EMPTY_PLAN, 4)).toBe(s);
+  });
+
+  it('takes an older copy when the server went back, keeping what is unsent', () => {
+    let s = queue(initialSync(withRow, 5), { opId: 'a', ops: setT(1) });
+    s = queue(accept(s, 'a', 7).state, { opId: 'b', ops: setT(2) });
+    s = restart(s, EMPTY_PLAN, 4);
+    expect(s.version).toBe(4);
+    expect(s.base).toBe(EMPTY_PLAN);
+    // 'a' was accepted by the server that lost it: it goes out again.
+    expect(s.accepted).toEqual({});
+    expect(s.pending.map((p) => p.opId)).toEqual(['a', 'b']);
   });
 
   // One waiting change on a document of `type`, on top of `base`.

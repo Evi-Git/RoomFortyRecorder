@@ -33,6 +33,7 @@ import {
   rebase,
   receive,
   refuse,
+  restart,
   ServerBatch,
   SyncState,
   viewOf,
@@ -301,6 +302,8 @@ export const useSharedDoc = <T>(
     retryTimer: null as ReturnType<typeof setTimeout> | null,
     catchingUp: null as Promise<void> | null,
     missedDoc: false,
+    // The server went back to an older copy: take its copy, whatever ours says.
+    wentBack: false,
     alive: true,
     generation: 0,
   });
@@ -348,8 +351,11 @@ export const useSharedDoc = <T>(
     );
   }, []);
 
+  // pump calls itself (the next batch, a retry) through this ref.
+  const pumpRef = React.useRef<() => void>(() => {});
+
   const load = React.useCallback(async () => {
-    const { generation } = ref.current;
+    const { generation, wentBack } = ref.current;
     const id = ref.current.docId;
     if (!id) return;
     const answer = await getDoc<T>(type, id);
@@ -364,18 +370,23 @@ export const useSharedDoc = <T>(
     }
     const { data, version } = answer.data;
     const current = ref.current.sync;
-    const next = current
-      ? rebase(current, data ?? empty, version)
-      : initialSync(data ?? empty, version);
+    if (wentBack) ref.current.wentBack = false;
+    const next = !current
+      ? initialSync(data ?? empty, version)
+      : wentBack
+        ? restart(current, data ?? empty, version)
+        : rebase(current, data ?? empty, version);
     setStateDocId(`${type}:${id}`);
     put(next);
     clearOfflineIfDrained(next);
     setStatus('ready');
     setError(null);
-    if (ref.current.missedDoc) {
+    // Inside a catch-up, that one asks again itself when it is done.
+    if (ref.current.missedDoc && !ref.current.catchingUp) {
       ref.current.missedDoc = false;
       catchUpRef.current();
     }
+    if (wentBack) pumpRef.current();
   }, [clearOfflineIfDrained, put, type, empty]);
 
   // Catch up from our version. One at a time; a second ask joins the first.
@@ -386,10 +397,15 @@ export const useSharedDoc = <T>(
       const id = ref.current.docId;
       const state = ref.current.sync;
       if (!id || !state) return;
+      if (ref.current.wentBack) {
+        await load();
+        return;
+      }
       const answer = await docOpsSince(type, id, state.version);
       if (generation !== ref.current.generation) return;
       if (!answer.ok) return;
       if ('reset' in answer.data) {
+        if (answer.data.version < state.version) ref.current.wentBack = true;
         await load();
         return;
       }
@@ -409,13 +425,14 @@ export const useSharedDoc = <T>(
       clearOfflineIfDrained(next);
     })().finally(() => {
       ref.current.catchingUp = null;
+      if (ref.current.missedDoc && ref.current.sync && !ref.current.wentBack) {
+        ref.current.missedDoc = false;
+        catchUpRef.current();
+      }
     });
     ref.current.catchingUp = run;
     return run;
   }, [clearOfflineIfDrained, load, noteRemote, put, type]);
-
-  // pump calls itself (the next batch, a retry) through this ref.
-  const pumpRef = React.useRef<() => void>(() => {});
 
   React.useEffect(() => {
     catchUpRef.current = () => {
@@ -444,6 +461,18 @@ export const useSharedDoc = <T>(
     );
     // Another plan opened meanwhile: its own send state was reset then.
     if (generation !== r.generation) return;
+    if (
+      answer.ok &&
+      r.sync &&
+      answer.data.version <= r.sync.version &&
+      r.sync.pending.some((p) => p.opId === first.opId)
+    ) {
+      // A new change can't get a version we already have, unless the server
+      // went back and is counting again: its copy now holds this change.
+      r.wentBack = true;
+      await load();
+      if (generation !== r.generation) return;
+    }
     r.sending = false;
     if (!r.sync) return;
     if (answer.ok) {
@@ -472,7 +501,7 @@ export const useSharedDoc = <T>(
       r.retryTimer = null;
       pumpRef.current();
     }, r.retryMs);
-  }, [catchUp, clearOfflineIfDrained, put, setHistory, type]);
+  }, [catchUp, clearOfflineIfDrained, load, put, setHistory, type]);
   React.useEffect(() => {
     pumpRef.current = () => {
       pump();
@@ -548,6 +577,7 @@ export const useSharedDoc = <T>(
     r.sending = false;
     r.retryMs = 0;
     r.missedDoc = false;
+    r.wentBack = false;
     if (r.retryTimer) clearTimeout(r.retryTimer);
     r.retryTimer = null;
     r.catchingUp = null;
@@ -634,7 +664,7 @@ export const useSharedDoc = <T>(
         | null;
       if (!batch || batch.type !== type || batch.id !== docId) return;
       const state = ref.current.sync;
-      if (!state) {
+      if (!state || ref.current.wentBack) {
         ref.current.missedDoc = true;
         return;
       }

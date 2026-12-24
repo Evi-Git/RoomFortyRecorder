@@ -233,7 +233,7 @@ export const refuse = <T>(state: SyncState<T>, opId: string): SyncState<T> => {
   return { ...state, pending: state.pending.slice(0, i), accepted };
 };
 
-/** A fresh copy of the whole document (after a `reset` or a reload). */
+/** A fresh copy of the whole document (after a `reset` or a reload); an older one is ignored. */
 export const rebase = <T>(
   state: SyncState<T>,
   base: T,
@@ -242,3 +242,14 @@ export const rebase = <T>(
   if (version < state.version) return state;
   return settle({ ...state, base, version });
 };
+
+/**
+ * The server lost its newest changes (a crash, a restored backup) and is at
+ * an older version than ours: take its copy as it is. Batches we hadn't seen
+ * back go out again on top (their opIds make a repeat harmless).
+ */
+export const restart = <T>(
+  state: SyncState<T>,
+  base: T,
+  version: number,
+): SyncState<T> => ({ ...state, base, version, accepted: {} });
