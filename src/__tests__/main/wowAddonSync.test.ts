@@ -1775,4 +1775,25 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       timers.mockRestore();
     }
   }, 30000);
+
+
+  test('the plan list survives one failed sync followed by a 304', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    const sync = WowAddonSync.getInstance();
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: makeBundle(),
+      etag: '"hash0001"',
+    });
+    await sync.syncNow(false);
+    mockAddonBundleRequest.mockRejectedValueOnce(new Error('timeout'));
+    expect((await sync.syncNow(false)).state).toBe('error');
+    mockAddonBundleRequest.mockResolvedValueOnce({ status: 304 });
+    const again = await sync.syncNow(false);
+    expect(again).toMatchObject({
+      state: 'synced',
+      planCount: 1,
+      syncedPlanIds: ['3001-16-2026-12-15'],
+    });
+  });
 });

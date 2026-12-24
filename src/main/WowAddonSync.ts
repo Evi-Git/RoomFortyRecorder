@@ -289,6 +289,9 @@ export default class WowAddonSync {
 
   private lastEtag: string | null = null;
 
+  /** Plans in the bundle `lastEtag` names; a 304 shows them again. */
+  private lastPlans: { ids: string[]; count: number } = { ids: [], count: 0 };
+
   private hadLiveOpen = false;
 
   private lastLiveConnectionId: string | null = null;
@@ -1150,6 +1153,8 @@ export default class WowAddonSync {
             addons,
             bundleHash: diskHash,
             lastSyncedAt: Date.now(),
+            planCount: this.lastPlans.count,
+            syncedPlanIds: this.lastPlans.ids,
             error: null,
           });
         }
@@ -1168,6 +1173,7 @@ export default class WowAddonSync {
       this.lastEtag = bundleRes.etag ?? `"${writeRes.bundleHash}"`;
       const syncedPlanIds = extractPlanIds(bundle);
       const planCount = Array.isArray(bundle.plans) ? bundle.plans.length : 0;
+      this.lastPlans = { ids: syncedPlanIds, count: planCount };
 
       // Only officers/MLs (`loot.scope === 'guild'`) should scan and upload SavedVariables awards.
       const lootScope = extractLootScope(bundle);
