@@ -104,7 +104,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "264c48022e703a80d32ad0594f255e98")
+  assertEqual(summary.bundleHash, "60f191cd80edc151cb3b29515a7c8618")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -6027,11 +6027,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       open()
       local sound = MRF.Theme.ListSounds()[1]
       editLine("cd:a")
-      for _, name in ipairs({ "spellRow", "durationRow", "displayRow", "colorRow", "specRow", "voiceRow", "earlyRow" }) do
-        assertFalse(ed()[name]:IsShown(), name)
-      end
-      assertFalse(ed().sections.glow:IsShown())
       assertFalse(ed().deleteBtn:IsShown())
+      assertTrue(string.find(ed().note:GetText(), "only for you", 1, true) ~= nil)
       typeIn("time", "1:00")
       typeIn("text", "Mine")
       typeIn("tts", "say it")
@@ -6649,6 +6646,131 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       end)
     end)
 
+    -- Everything the editor can do, set on `id`; returns the values it should store.
+    local function setAll()
+      typeIn("text", "Mine")
+      typeIn("spell", "31884")
+      typeIn("duration", "12")
+      ed().drops.display:SetValue("circle")
+      press(classSwatch("MAGE"))
+      press(ed().toggles.spec)
+      press(ed().toggles.voice)
+      typeIn("tts", "say it")
+      typeIn("early", "1.5")
+      ed().drops.sound:SetValue(MRF.Theme.ListSounds()[1])
+      ed().drops.countdown:SetValue("3")
+      typeIn("glow", "Mate Bob-Area52")
+      return {
+        text = "Mine", spellId = 31884, duration = 12, displayType = "circle", colors = classList("MAGE"), tag = "65",
+        ttsDisabled = true, ttsText = "say it", ttsTimer = 1.5, soundName = MRF.Theme.ListSounds()[1], countdown = 3,
+        glowUnits = { "Mate", "Bob-Area52" },
+      }
+    end
+
+    editorTest("QA 12-24: a plan line has the whole form of a new reminder, and every field saves, plays and resets", function()
+      local spec = 65
+      _G.GetSpecialization = function() return 1 end
+      _G.GetSpecializationInfo = function() return spec, "Holy", nil, nil, "HEALER" end
+      open()
+      -- The same rows and sections as a new reminder's.
+      local function form()
+        local on = {}
+        for i, row in ipairs(ed().rows) do on[i] = tostring(row ~= ed().noteRow and row:IsShown()) end
+        return table.concat(on, " ")
+      end
+      addAt(150)
+      local new = form()
+      press(ed().cancelBtn)
+      editLine("cd:a")
+      assertEqual(form(), new)
+
+      local want = setAll()
+      press(ed().saveBtn)
+      assertEqual(writes, 1)
+      assertSame(bucket().overrides["cd:a"], want)
+      assertEqual(#customs(), 0, "still the plan's line")
+
+      -- What plays has all of it; the teammate's and the shared plan have none.
+      local function played()
+        local _, ui = Window.GetState()
+        local out = {}
+        for _, entry in ipairs((PM.CompilePlan(ui.model.plan, ui.model.timeline, MRF.GetPlayerIdentity(), { db = _G.RoomFortyDB, bossKey = KEY }))) do out[entry.id] = entry end
+        return out
+      end
+      local entry = played()["cd:a"]
+      for field, value in pairs(want) do
+        if field ~= "tag" then assertTrue(sameTable(entry[field], value), field) end
+      end
+      assertEqual(_G.RoomForty_Data.plans[1].cds.a.spellId, 31821)
+      spec = 66
+      assertEqual(played()["cd:a"], nil, "not on another spec")
+      assertTrue(played()["cd:b"] ~= nil)
+      Window.Rebuild()
+      local _, ui = Window.GetState()
+      local shownLine
+      for _, l in ipairs(ui.model.mine) do if l.id == "cd:a" then shownLine = l end end
+      assertTrue(shownLine.otherSpec, "but still there to change")
+      assertEqual(ui.model._cooldowns[shownLine], nil, "a cooldown not used now doesn't recharge")
+      spec = 65
+      Window.Rebuild()
+
+      -- It opens as it was saved, and emptied fields go back to the plan's.
+      writes = 0
+      editLine("cd:a")
+      assertFalse(Editor.IsDirty())
+      typeIn("spell", "")
+      assertEqual(ed().hints.spell:GetText(), "Aura Mastery", "the plan's spell")
+      typeIn("text", "")
+      typeIn("duration", "")
+      ed().drops.display:SetValue("")
+      press(ed().colorReset)
+      press(ed().toggles.spec)
+      press(ed().toggles.voice)
+      typeIn("tts", "")
+      typeIn("early", "")
+      ed().drops.sound:SetValue("")
+      ed().drops.countdown:SetValue("")
+      typeIn("glow", "")
+      press(ed().saveBtn)
+      assertEqual(writes, 1)
+      assertTrue(bucket().overrides["cd:a"] == nil, show(bucket().overrides))
+      Edit.Undo()
+      assertSame(bucket().overrides["cd:a"], want)
+    end)
+
+    editorTest("QA 12-24: a plan line named after its spell follows a new spell or item, a noted one keeps its note", function()
+      withItems(function()
+        open()
+        _G.RoomForty_Data.plans[1].cds.a.note = nil
+        MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+        editLine("cd:a")
+        assertEqual(ed().boxes.text:GetText(), "Aura Mastery")
+        typeIn("spell", "642")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:a"], { spellId = 642 })
+        local function line(id)
+          local _, ui = Window.GetState()
+          for _, l in ipairs(ui.model.mine) do if l.id == id then return l end end
+        end
+        assertEqual(line("cd:a").text, "Divine Shield")
+        editLine("cd:a")
+        assertFalse(Editor.IsDirty())
+        press(ed().kindItem)
+        typeIn("spell", "5512")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:a"], { itemId = 5512, text = "Healthstone" })
+        assertEqual(line("cd:a").itemId, 5512)
+        assertEqual(line("cd:a").spellId, nil)
+        editLine("cd:b") -- "Bravo"
+        press(ed().kindItem)
+        typeIn("spell", "5512")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:b"], { itemId = 5512 })
+        assertEqual(line("cd:b").text, "Bravo")
+        assertEqual(select(2, Canvas.Changes(line("cd:b"))), true, "marked as edited, as only its spell changed")
+      end)
+    end)
+
     editorTest("QA 12-24: an item the client doesn't know yet is named once it loads", function()
       withItems(function(names, asked)
         open()
@@ -6945,9 +7067,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       b.time:Fire("OnTabPressed")
       assertTrue(b.text:HasFocus())
       b.text:Fire("OnTabPressed")
-      assertTrue(b.time:HasFocus(), "the plan line's other boxes are closed away")
+      assertTrue(b.spell:HasFocus())
+      b.spell:Fire("OnTabPressed")
+      assertTrue(b.duration:HasFocus())
+      b.duration:Fire("OnTabPressed")
+      assertTrue(b.time:HasFocus(), "the boxes in folded sections are passed over")
       shift = true
       b.time:Fire("OnTabPressed")
+      assertTrue(b.duration:HasFocus())
+      b.duration:Fire("OnTabPressed")
+      b.spell:Fire("OnTabPressed")
       shift = false
       assertTrue(b.text:HasFocus())
       typeIn("text", "Entered")
@@ -7617,21 +7746,6 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       press(ed().saveBtn)
       assertEqual(customs()[1].tag, "65")
     end)
-
-    editorTest("6.1b editor: a plan line's Save hands over plan fields only", function()
-      open()
-      editLine("cd:a")
-      typeIn("text", "Mine")
-      typeIn("duration", "9") -- its row is hidden for a plan line
-      local given, real = nil, TM.SetFields
-      TM.SetFields = function(model, l, fields)
-        given = fields
-        return real(model, l, fields)
-      end
-      press(ed().saveBtn)
-      TM.SetFields = real
-      assertSame(given, { text = "Mine" })
-    end)
   end
 
   if extraTests then extraTests({ RF = MRF, Rem = MRem, frame = newMockFrame, parent = mockUIParent }) end
@@ -7830,7 +7944,7 @@ test("personal: /rf personal summary shows cleared tombstones and counts", funct
   assertTrue(string.find(lines[1], "untagged", 1, true) ~= nil)
   assertTrue(string.find(lines[2], "3 overrides, 0 added lines, 2 pasted lines", 1, true) ~= nil, lines[2])
   assertTrue(string.find(lines[3], "cleared", 1, true) ~= nil, lines[3])
-  assertTrue(string.find(lines[4], "0 overrides, 1 added line", 1, true) ~= nil, lines[4])
+  assertTrue(string.find(lines[4], "2 overrides, 1 added line", 1, true) ~= nil, lines[4])
 end)
 
 test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) reconciles into an empty DB", function()
@@ -7981,10 +8095,10 @@ end)
 test("Reminders: moving, renaming or hiding a plan line never brings its pasted copy back", function()
   local PM = Reminders.PlanMerge
   local plan = guildPlan(5000, 20)
-  local function play(override)
+  local function play(override, pasted)
     local db = { personalReminders = { ["3420-16"] = {
       overrides = { ["cd:c1"] = override },
-      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 21, pt = 21, ph = 1, timer = "pull", spellId = 31821, text = "Aura Mastery", tag = "Aegispal" } },
+      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 21, pt = 21, ph = 1, timer = "pull", spellId = 31821, text = pasted or "Aura Mastery", tag = "Aegispal" } },
     } } }
     return PM.CompilePlan(plan, nil, TESTER, { db = db })
   end
@@ -7994,6 +8108,9 @@ test("Reminders: moving, renaming or hiding a plan line never brings its pasted 
     assertEqual(mine[1].id, "cd:c1")
   end
   assertEqual(#play({ hidden = true }), 0)
+  local respelled = play({ spellId = 642 }, "Worded differently")
+  assertEqual(#respelled, 1, "the same spell before your change")
+  assertEqual(respelled[1].id, "cd:c1")
 end)
 
 local function added(id, t, fields)
@@ -8467,7 +8584,7 @@ test("6.1b: hide, mute, text and reset on a plan line, then undo and redo them a
   local TM = Reminders.TimelineModel
   local s = session(timelineData())
   local function ov() return (Reminders.PlanMerge.GetOverride("3420-16", "cd:c2", s.db)) end
-  s.edit("SetFields", "cd:c2", { text = "Mine", countdown = 5, soundName = "Raid Warning", ttsText = "go", glowUnits = "x" })
+  s.edit("SetFields", "cd:c2", { text = "Mine", countdown = 5, soundName = "Raid Warning", ttsText = "go" })
   s.edit("SetHidden", "cd:c2", true)
   s.edit("SetMuted", "cd:c2", true)
   assertEqual(s.line("cd:c2").hidden, true)
@@ -8493,7 +8610,8 @@ test("6.1b: hide, mute, text and reset on a plan line, then undo and redo them a
   assertEqual(ov().hidden, nil)
   s.edit("SetMuted", "cd:c2", true)
   s.edit("SetHidden", "cd:c2", true)
-  assertEqual(select(2, s.edit("SetFields", "cd:c2", { spellId = 1 })), "no_change")
+  assertEqual(select(2, s.edit("SetFields", "cd:c2", { spellId = 642 })), "no_change", "the plan's own spell")
+  assertEqual(select(2, s.edit("SetFields", "cd:c2", { time = s.line("cd:c2").absT, junk = 1 })), "no_change")
   s.edit("ResetToPlan", "cd:c2")
   assertEqual(ov(), nil)
   assertEqual(select(2, s.edit("ResetToPlan", "cd:c2")), "no_change")

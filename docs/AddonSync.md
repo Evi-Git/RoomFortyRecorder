@@ -236,9 +236,14 @@ Reminder editor (`TimelineEditor.lua`):
 - `displayType`: `icontext` (Big Text with the spell's or item's icon in front, the
   default), `text`, `icon`, `bar`, `circle`. An addon that doesn't know `icontext`
   uses its own default.
-- A plan line changes only what an override stores (`offset` from the time,
-  `text`, `ttsText`, `soundName`, `countdown`); an emptied field goes back to the
-  plan's.
+- A plan line has the same form as a line of your own. What you change is an
+  override: `offset` from the time, and any of `text`, `spellId` or `itemId`,
+  `displayType`, `colors`, `duration`, `countdown`, `soundName`, `ttsText`,
+  `ttsDisabled`, `ttsTimer`, `glowUnits` and `tag` (your spec ID, for "This spec
+  only"). It is yours alone; the plan and the raid don't change. An emptied field
+  goes back to the plan's. A line without a note follows its new spell's name.
+  A guild server from before these fields drops them when it saves, so they stay
+  on this PC until it is updated: release the server before the addon.
 - Closing a changed draft yourself asks first, and so do the toolbar's boss and
   difficulty, the window's X, Simulate, another line, and deleting the line or
   undoing it away.

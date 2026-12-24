@@ -282,7 +282,7 @@ function Canvas.Cooldowns(lines, myKey)
     local line = lines[i]
     local spell = line.spellId and known[line.spellId]
     if spell and spell.cd > 0 and (line.kind == "cd" or line.kind == "personal")
-      and not line.hidden and not line.phaseMissing then
+      and not line.hidden and not line.phaseMissing and not line.otherSpec then
       local who = userOf(line, myKey or "")
       if who then
         local key = who .. ":" .. line.spellId
@@ -607,7 +607,7 @@ function Canvas.Changes(line)
   local changed = own and line.source == "paste" and line.edited == true
   local base = line.base
   if base then
-    changed = changed or line.text ~= base.text or line.soundName ~= base.soundName
+    changed = changed or line.restyled == true or line.text ~= base.text or line.soundName ~= base.soundName
       or line.ttsText ~= base.ttsText or line.countdown ~= base.countdown
   end
   return moved, changed
@@ -707,6 +707,9 @@ function Canvas.Describe(model, row, hit)
   end
   if line.hidden then
     say("Hidden: it won't show or play", "statusAmber")
+  end
+  if line.otherSpec then
+    say("Set for another spec: it won't show or play now", "statusAmber")
   end
   if info then
     if info.onCooldown then

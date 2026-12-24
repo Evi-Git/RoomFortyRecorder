@@ -496,6 +496,9 @@ PlanMerge.REMOVE = {}
 local OVERRIDE_TYPES = {
   hidden = "boolean", muted = "boolean", offset = "number", countdown = "number",
   text = "string", soundName = "string", ttsText = "string",
+  -- The rest of what a reminder has: servers from before 1.9.199 drop these.
+  spellId = "number", itemId = "number", displayType = "string", colors = "table", duration = "number",
+  ttsDisabled = "boolean", ttsTimer = "number", glowUnits = "table", tag = "string",
 }
 local MAX_OVERRIDE_TEXT = 500
 local MAX_CUSTOM_TEXT = 4000
@@ -565,7 +568,10 @@ function PlanMerge.CleanOverride(fields)
   if type(fields) == "table" then
     for k, kind in pairs(OVERRIDE_TYPES) do
       local v = fields[k]
-      if type(v) == kind and isValue(v, MAX_OVERRIDE_TEXT) then
+      if type(v) == "table" and kind == "table" then
+        v = PlanMerge.Storable(v)
+        out[k] = next(v) ~= nil and v or nil
+      elseif type(v) == kind and isValue(v, MAX_OVERRIDE_TEXT) then
         out[k] = v
       end
     end
@@ -958,14 +964,25 @@ local function shiftTime(rem, offset)
   rem.absT = roundTime(math.max(0, absT + newPt - pt))
 end
 
+--- What a reminder looks and sounds like: an override may change any of these.
+PlanMerge.CONTENT_FIELDS = {
+  "text", "soundName", "ttsText", "countdown", "spellId", "itemId", "displayType", "colors", "duration",
+  "ttsDisabled", "ttsTimer", "glowUnits",
+}
+
+-- Content that is taken as it is stored, when it has the right type.
+local PLAIN_CONTENT = { displayType = "string", duration = "number", ttsTimer = "number", ttsDisabled = "boolean" }
+
 --- Also keeps the values from before the override (`baseAbsT`, `base`) for the
---- timeline window. Compile time only, never per tick.
-local function applyPersonalOverride(rem, override)
+--- timeline window. Compile time only, never per tick. `identity` and `roster` are
+--- for an edit that plays on one spec only.
+local function applyPersonalOverride(rem, override, identity, roster)
   rem.baseAbsT = rem.absT
-  rem.base = {
-    t = rem.t, pt = rem.pt,
-    text = rem.text, soundName = rem.soundName, ttsText = rem.ttsText, countdown = rem.countdown,
-  }
+  rem.base = { t = rem.t, pt = rem.pt }
+  for i = 1, #PlanMerge.CONTENT_FIELDS do
+    local field = PlanMerge.CONTENT_FIELDS[i]
+    rem.base[field] = rem[field]
+  end
   if type(override) ~= "table" then
     return rem
   end
@@ -996,6 +1013,38 @@ local function applyPersonalOverride(rem, override)
   if type(override.countdown) == "number" then
     rem.countdown = override.countdown
     rem.edited = true
+  end
+  local changed = false
+  -- A spell or an item, never both; a line named after its spell takes the new name.
+  local spellId, itemId = tonumber(override.spellId), tonumber(override.itemId)
+  if spellId or itemId then
+    rem.spellId, rem.itemId = spellId, not spellId and itemId or nil
+    if rem.autoText and not override.text then
+      rem.text = resolveSpellName(spellId) or PlanMerge.ItemName(itemId)
+    end
+    changed = true
+  end
+  for field, kind in pairs(PLAIN_CONTENT) do
+    if type(override[field]) == kind then
+      rem[field] = override[field]
+      changed = true
+    end
+  end
+  if type(override.colors) == "table" then
+    rem.colors = Reminders.NoteParser.ParseColors(override.colors) or rem.colors
+    changed = true
+  end
+  if type(override.glowUnits) == "table" then
+    rem.glowUnits = Reminders.NoteParser.ParseGlowUnits(override.glowUnits) or rem.glowUnits
+    changed = true
+  end
+  if type(override.tag) == "string" and override.tag ~= "" then
+    rem.onlyTag = override.tag
+    rem.otherSpec = not Reminders.TagMatcher.MatchesTagString(override.tag, identity, roster) or nil
+    changed = true
+  end
+  if changed then
+    rem.edited, rem.restyled = true, true
   end
   return rem
 end
@@ -1067,9 +1116,9 @@ local function sameAudience(tagA, tagB)
   return eachTokenIn(a, b) and eachTokenIn(b, a)
 end
 
-local function samePress(p, entry, planT, planText, t, text)
+local function samePress(planSpell, entry, planT, planText, t, text)
   return math.abs((planT or 0) - (t or 0)) <= SAME_REMINDER_SECONDS
-    and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or planText == text)
+    and ((entry.spellId ~= nil and tonumber(planSpell) == tonumber(entry.spellId)) or planText == text)
 end
 
 -- A pasted line repeats a plan line when they match before any override (`base`:
@@ -1082,8 +1131,8 @@ local function planAlreadyHas(planLines, entry)
     -- are the same clock there, and `resolveTiming` gives "pull" lines phase 1.
     if p.isMine == entry.isMine
       and p.ph == entry.ph
-      and (samePress(p, entry, p.base.t, p.base.text, entry.base.t, entry.base.text)
-        or (not p.hidden and samePress(p, entry, p.t, p.text, entry.t, entry.text)))
+      and (samePress(p.base.spellId, entry, p.base.t, p.base.text, entry.base.t, entry.base.text)
+        or (not p.hidden and samePress(p.spellId, entry, p.t, p.text, entry.t, entry.text)))
       -- Two teammates can press the same spell together: those are two lines.
       and (entry.isMine or sameAudience(p.audience, entry.audience)) then
       return true
@@ -1166,11 +1215,11 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
             displayType = r.displayType,
             colors = Reminders.NoteParser.ParseColors(r.colors),
             glowUnits = Reminders.NoteParser.ParseGlowUnits(r.glowUnits),
-          }, overridesMap[r.id])
+          }, overridesMap[r.id], identity, roster)
           planLines[#planLines + 1] = entry
           if includeHidden or not entry.hidden then
             allLines[#allLines + 1] = entry
-            if isMine or includeShared then
+            if (isMine or includeShared) and (includeHidden or not entry.otherSpec) then
               reminders[#reminders + 1] = entry
             end
           end
@@ -1193,8 +1242,8 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
             local isMine = TagMatcher.MatchesRow(row, identity, roster)
             local timer, ph, pt, absT = resolveTiming(cd, timeline)
             local spellId = tonumber(cd.spellId)
-            local label = (type(cd.note) == "string" and RF.Trim(cd.note) ~= "")
-              and RF.Trim(cd.note)
+            local noted = type(cd.note) == "string" and RF.Trim(cd.note) ~= ""
+            local label = noted and RF.Trim(cd.note)
               or resolveSpellName(spellId)
               or "Cooldown"
             local entry = applyPersonalOverride({
@@ -1212,13 +1261,14 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               absT = absT,
               spellId = spellId,
               text = label,
+              autoText = not noted or nil, -- only its spell's name
               countdown = tonumber(cd.countdown),
               duration = tonumber(cd.dur),
-            }, overridesMap["cd:" .. tostring(cdId)])
+            }, overridesMap["cd:" .. tostring(cdId)], identity, roster)
             planLines[#planLines + 1] = entry
             if includeHidden or not entry.hidden then
               allLines[#allLines + 1] = entry
-              if isMine or includeShared then
+              if (isMine or includeShared) and (includeHidden or not entry.otherSpec) then
                 reminders[#reminders + 1] = entry
               end
             end
@@ -1248,11 +1298,11 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               text = RF.Trim(note.text),
               countdown = tonumber(note.countdown),
               duration = tonumber(note.dur),
-            }, overridesMap["note:" .. tostring(noteId)])
+            }, overridesMap["note:" .. tostring(noteId)], identity, roster)
             planLines[#planLines + 1] = entry
             if includeHidden or not entry.hidden then
               allLines[#allLines + 1] = entry
-              if isMine or includeShared then
+              if (isMine or includeShared) and (includeHidden or not entry.otherSpec) then
                 reminders[#reminders + 1] = entry
               end
             end
@@ -1318,7 +1368,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           displayType = c.displayType,
           colors = Reminders.NoteParser.ParseColors(c.colors),
           glowUnits = Reminders.NoteParser.ParseGlowUnits(c.glowUnits),
-        }, overrides[id])
+        }, overrides[id], identity, roster)
         -- A pasted line the raider has since edited is theirs, never a repeat.
         local repeated = pasted and c.edited ~= true and planAlreadyHas(planLines, entry)
         if (includeHidden or not entry.hidden) and not repeated then

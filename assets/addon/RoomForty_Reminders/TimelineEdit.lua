@@ -142,6 +142,24 @@ local function orphanText(orphan)
   if f.countdown then
     say(f.countdown == 0 and "no countdown" or "countdown " .. f.countdown)
   end
+  if f.spellId or f.itemId then
+    say(f.spellId and "another spell" or "an item")
+  end
+  if f.displayType or f.colors or f.duration then
+    say("another look")
+  end
+  if f.ttsDisabled then
+    say("voice off")
+  end
+  if f.ttsTimer then
+    say("earlier cue")
+  end
+  if f.glowUnits then
+    say("glow")
+  end
+  if f.tag then
+    say("one spec only")
+  end
   local kind = string.match(orphan.id, "^note:") and "A note" or "A cooldown"
   return kind .. ": " .. table.concat(parts, ", ")
 end

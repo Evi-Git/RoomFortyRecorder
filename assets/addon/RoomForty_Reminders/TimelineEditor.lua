@@ -179,26 +179,29 @@ local function valuesOf(line, model)
   if line.kind ~= "personal" then
     v.text = line.text or ""
     v.countdown = number(override.countdown)
-    return v
+    v.spec = override.tag or ""
+  else
+    local entry = PlanMerge.GetCustom(line.bucketKey, line.id, model.db) or {}
+    v.text = override.text or entry.text or ""
+    v.countdown = number(line.countdown)
+    v.spec = entry.tag and tostring(entry.tag) or ""
   end
-  local entry = PlanMerge.GetCustom(line.bucketKey, line.id, model.db) or {}
-  v.text = override.text or entry.text or ""
   v.kind = line.itemId and "item" or "spell"
   v.spell = number(line.spellId or line.itemId)
-  v.duration, v.countdown, v.early = number(line.duration), number(line.countdown), number(line.ttsTimer)
+  v.duration, v.early = number(line.duration), number(line.ttsTimer)
   v.display = line.displayType or ""
   v.color = hexOf(line.colors)
-  v.spec = entry.tag and tostring(entry.tag) or ""
   v.voice = not line.ttsDisabled
   v.glow = line.glowUnits and table.concat(line.glowUnits, " ") or ""
   return v
 end
 
--- What the preview takes from the line itself.
+-- What an emptied field of a plan line goes back to, and what isn't edited here.
 local function fixedOf(line)
   return {
-    spellId = line.spellId, itemId = line.itemId, display = line.displayType, duration = line.duration,
-    colors = line.colors, countdown = line.base.countdown, muted = line.muted, hidden = line.hidden,
+    base = line.kind ~= "personal" and line.base or nil,
+    text = line.kind ~= "personal" and not line.autoText and line.base.text or nil,
+    countdown = line.base.countdown, muted = line.muted, hidden = line.hidden,
   }
 end
 
@@ -304,8 +307,12 @@ local function fieldsOf()
   end
   local text, tts = RF.Trim(c.text), RF.Trim(c.tts)
   local id = tonumber(RF.Trim(c.spell))
+  local fixed = draft.fixed
+  if draft.plan and not fixed.text and text == Canvas.SourceName(fixed.base.spellId, fixed.base.itemId) then
+    text = "" -- only its spell's name: not a text of yours
+  end
   put("text", "text", text ~= "" and text or nil)
-  if not draft.plan and c.kind == "item" and id and text == "" then
+  if c.kind == "item" and id and text == "" and not fixed.text then
     -- Kept with the line: a client that has never seen the item can't name it.
     local name, known = Reminders.PlanMerge.ItemName(id)
     out.text = known and name or out.text
@@ -315,9 +322,6 @@ local function fieldsOf()
   put("countdown", "countdown", tonumber(c.countdown))
   if not draft.new and not sameValue("time", c.time, o.time) then
     out.time = Editor.ParseTime(c.time)
-  end
-  if draft.plan then
-    return out
   end
   local glow = Editor.GlowList(c.glow)
   if c.spell ~= o.spell or (c.kind ~= o.kind and id) then
@@ -348,18 +352,19 @@ end
 
 -- The spell or item, and the label, the draft (or the plan line under it) shows.
 local function shown()
-  local c = draft.cur
+  local c, fixed = draft.cur, draft.fixed
   local spellId, itemId
-  if draft.plan then
-    spellId, itemId = draft.fixed.spellId, draft.fixed.itemId
+  local id = tonumber(RF.Trim(c.spell))
+  if not id and draft.plan then
+    spellId, itemId = fixed.base.spellId, fixed.base.itemId
   elseif c.kind == "item" then
-    itemId = tonumber(RF.Trim(c.spell))
+    itemId = id
   else
-    spellId = tonumber(RF.Trim(c.spell))
+    spellId = id
   end
   local text = RF.Trim(c.text)
   if text == "" then
-    text = Canvas.SourceName(spellId, itemId) or "Reminder"
+    text = fixed.text or Canvas.SourceName(spellId, itemId) or "Reminder"
   end
   return spellId, text, itemId
 end
@@ -413,12 +418,11 @@ end
 
 local function stylePreview()
   local c, fixed, p = draft.cur, draft.fixed, w.preview
-  local mode, duration, colors
-  if draft.plan then
-    mode, duration, colors = fixed.display, fixed.duration, fixed.colors
-  else
-    mode, duration = c.display, tonumber(RF.Trim(c.duration))
-    colors = rgbOf(c.color)
+  local base = fixed.base or {}
+  local mode, duration = c.display, tonumber(RF.Trim(c.duration)) or base.duration
+  local colors = rgbOf(c.color) or base.colors
+  if mode == "" then
+    mode = base.displayType
   end
   if not STYLE_NAMES[mode] then
     mode = setting("reminders.displayMode", "icontext")
@@ -489,7 +493,7 @@ function Editor.Play()
     module = "Reminders",
     soundName = c.sound ~= "" and c.sound or nil,
     ttsText = speech,
-    ttsDisabled = not draft.plan and not c.voice,
+    ttsDisabled = not c.voice,
     owner = SPEECH,
   })
   draft.speaking = mode == "tts"
@@ -585,6 +589,9 @@ local function refresh()
   mark("early", errors.early, "seconds early, for voice or sound")
   mark("tts", errors.tts)
   count("tts", c.tts)
+  if draft.plan then
+    w.boxes.text.placeholder:SetText(text) -- what it says while the box is empty
+  end
   w.boxes.tts.placeholder:SetText(Reminders.NoteParser.ToSpeechText(text))
   local names = Editor.GlowList(c.glow)
   mark("glow", errors.glow, "Their raid frames glow. Up to " .. Reminders.NoteParser.MAX_GLOW_UNITS .. " names.")
@@ -635,11 +642,12 @@ local function setText(box, text)
   end
 end
 
--- An item's name is saved as the line's text: it goes when the item does.
-local function dropItemName()
+-- A text that only names the spell or item goes when that does.
+local function dropSourceName()
   local c = draft.cur
-  local id = c.kind == "item" and tonumber(RF.Trim(c.spell))
-  if id and c.text ~= "" and c.text == (Reminders.PlanMerge.ItemName(id)) then
+  local id = tonumber(RF.Trim(c.spell))
+  local isItem = c.kind == "item"
+  if id and c.text ~= "" and c.text == Canvas.SourceName(not isItem and id or nil, isItem and id or nil) then
     c.text = ""
     setText(w.boxes.text, "")
     w.boxes.text.placeholder:Show()
@@ -649,7 +657,7 @@ end
 local function typed(key, value)
   if draft then
     if key == "spell" and value ~= draft.cur.spell then
-      dropItemName()
+      dropSourceName()
     end
     draft.cur[key] = value
     refresh()
@@ -997,7 +1005,7 @@ local function setKind(kind)
   draft.ids = ids
   ids[c.kind] = c.spell
   Spellbook.Hide()
-  dropItemName()
+  dropSourceName()
   c.kind, c.spell = kind, ids[kind] or ""
   setText(w.boxes.spell, c.spell)
   w.boxes.spell.placeholder[c.spell == "" and "Show" or "Hide"](w.boxes.spell.placeholder)
@@ -1296,7 +1304,7 @@ local function buildForm()
   end)
   hintAt(row, "spec", FIELD_X + 82, -5, 220)
 
-  local voice = section("voice", "Voice", 100)
+  local voice = section("voice", "Voice", 98)
   local content = voice.content
   row = newRow(24, "Speak it", content, SECTION_W)
   place(row, content, 0)
@@ -1306,6 +1314,7 @@ local function buildForm()
   end)
   row = newRow(40, "Words", content, SECTION_W)
   w.ttsRow = row
+  place(row, content, 28)
   input(row, "tts", FIELD_X, SECTION_W - FIELD_X, voice)
   hintAt(row, "tts", FIELD_X, -28, 220)
   w.counters.tts = fontString(row, 10.5, "textMuted", SECTION_W - 52, -28, 52)
@@ -1439,33 +1448,25 @@ local function show(T, line)
   local own = not draft.plan
   w.title:SetText(draft.new and "New reminder" or draft.plan and "Edit plan line"
     or draft.pasted and "Edit pasted line" or "Edit reminder")
-  local note = draft.shared and "Pasted: applies to every boss without a plan."
+  local note = draft.plan and "Changes here are only for you. The raid's plan stays as it is."
+    or draft.shared and "Pasted: applies to every boss without a plan."
     or draft.pasted and "A new paste for this boss replaces this."
   w.note:SetText(note or "")
   local function visible(frame, on)
     frame[on and "Show" or "Hide"](frame)
   end
   visible(w.noteRow, note)
-  visible(w.spellRow, own)
-  visible(w.durationRow, own)
-  visible(w.displayRow, own)
-  visible(w.colorRow, own)
-  visible(w.specRow, own and not draft.pasted)
-  visible(w.voiceRow, own)
-  visible(w.earlyRow, own)
-  visible(w.sections.glow, own)
-  place(w.ttsRow, w.sections.voice.content, own and 28 or 0)
-  w.sections.voice:SetContentHeight(own and 98 or 40)
+  visible(w.specRow, not draft.pasted)
 
   local c = draft.cur
   w.sections.voice:SetExpanded(not c.voice or c.tts ~= "" or c.early ~= "", true)
   w.sections.sound:SetExpanded(c.sound ~= "", true)
   w.sections.countdown:SetExpanded(c.countdown ~= "", true)
   w.sections.glow:SetExpanded(c.glow ~= "", true)
-  w.boxes.text.placeholder:SetText(draft.plan and ((line and line.base.text) or "") or "What it says")
+  w.boxes.text.placeholder:SetText("What it says")
 
   -- Read once, out of combat. Any surprise leaves the ID box.
-  draft.spells = own and Spellbook.Read() or nil
+  draft.spells = Spellbook.Read()
   visible(w.deleteBtn, not draft.new and own)
 
   w.frame:Show()
