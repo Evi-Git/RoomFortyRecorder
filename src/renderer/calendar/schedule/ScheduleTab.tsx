@@ -168,6 +168,17 @@ const ScheduleTab = () => {
     schedule: Schedule;
   } | null>(null);
   const [extraOpen, setExtraOpen] = React.useState(false);
+  // The dialogs hold the schedule as it was when they opened. When someone
+  // else changes it meanwhile, saving that copy would double the nights or
+  // bring an ended schedule back.
+  const staleSince = (open: { sid: string; schedule: Schedule } | null) =>
+    !!open &&
+    JSON.stringify(config.data.schedules?.[open.sid]) !==
+      JSON.stringify(open.schedule);
+  const reopen = (sid: string) => {
+    const schedule = config.data.schedules?.[sid];
+    return schedule ? { sid, schedule } : null;
+  };
   const [cancelling, setCancelling] = React.useState<Night | null>(null);
   const [removing, setRemoving] = React.useState<Night | null>(null);
   const [showPast, setShowPast] = React.useState(false);
@@ -426,12 +437,18 @@ const ScheduleTab = () => {
         }
         onChange={(sid, old, body, from) => send(editOps(sid, old, body, from))}
         onClose={() => setDialog(null)}
+        stale={dialog !== 'add' && staleSince(dialog)}
+        onReload={() =>
+          dialog && dialog !== 'add' && setDialog(reopen(dialog.sid))
+        }
       />
       <EndScheduleDialog
         schedule={ending?.schedule ?? null}
         today={today}
         onEnd={(until) => ending && send(endSchedule(ending.sid, until))}
         onClose={() => setEnding(null)}
+        stale={staleSince(ending)}
+        onReload={() => ending && setEnding(reopen(ending.sid))}
       />
       <ExtraNightDialog
         open={extraOpen}
