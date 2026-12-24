@@ -198,6 +198,9 @@ right-dragging moves, and hovering explains a line.
   one character count; notes, group tags, hidden lines and lines in a missing
   phase don't.
 
+- Under each raider every spell and item has its own lane, by name, with text-only
+  lines last. A click on the raider's name folds them into one lane.
+
 Editing (out of combat, `TimelineEdit.lua`):
 
 - Click a line for Hide, Mute and Reset to plan; drag your own to retime it
@@ -223,8 +226,16 @@ Reminder editor (`TimelineEditor.lua`):
   which is one model edit: one write, one undo step, one engine reload.
 - Your own and pasted lines change everything the engine plays, and only the
   fields you touched are written. "Only on this spec" stores `tag` = your spec ID
-  (not offered on pasted lines). Glow names are stored as a list, a colour as
-  `{ r, g, b, 1 }`.
+  (not offered on pasted lines). Glow names are stored as a list, a color as
+  `{ r, g, b, 1 }`: from the game's color wheel or a class color, none = white.
+- A line of your own is about a spell (`spellId`) or an item (`itemId`), never
+  both. An item is picked from what you carry (usable consumables, on-use gear,
+  and always a healthstone); its name is saved as `text`, so the Toolkit and other
+  clients can show it. The server stores it like any other field. An addon from
+  before `itemId` shows the text with the note icon.
+- `displayType`: `icontext` (Big Text with the spell's or item's icon in front, the
+  default), `text`, `icon`, `bar`, `circle`. An addon that doesn't know `icontext`
+  uses its own default.
 - A plan line changes only what an override stores (`offset` from the time,
   `text`, `ttsText`, `soundName`, `countdown`); an emptied field goes back to the
   plan's.

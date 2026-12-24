@@ -914,6 +914,28 @@ local function resolveSpellName(spellId)
 end
 PlanMerge.SpellName = resolveSpellName -- what a line without a text of its own says
 
+PlanMerge.awaitedItems = {} -- items asked for by `ItemName`, until they load
+
+--- An item's name; "Item #id" until the client has loaded it (this asks for it),
+--- nil with no id. The second value is false for that placeholder.
+function PlanMerge.ItemName(itemId)
+  itemId = tonumber(itemId)
+  if not itemId then
+    return nil
+  end
+  if type(C_Item) == "table" and type(C_Item.GetItemNameByID) == "function" then
+    local ok, name = pcall(C_Item.GetItemNameByID, itemId)
+    if ok and type(name) == "string" and not RF.IsSecret(name) and name ~= "" then
+      return name, true
+    end
+    if type(C_Item.RequestLoadItemDataByID) == "function" and not PlanMerge.awaitedItems[itemId] then
+      PlanMerge.awaitedItems[itemId] = true
+      pcall(C_Item.RequestLoadItemDataByID, itemId)
+    end
+  end
+  return "Item #" .. itemId, false
+end
+
 -- Plan times are 0.1 s steps: drop the float noise that adding an offset leaves.
 local function roundTime(t)
   return math.floor(t * 10000 + 0.5) / 10000
@@ -1262,7 +1284,8 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
       elseif type(c) == "table" then
         local pasted = c.source == "paste"
         local timer, ph, pt, absT = resolveTiming(c, timeline)
-        local label = (type(c.text) == "string" and c.text ~= "") and c.text or resolveSpellName(c.spellId) or "Personal"
+        local label = (type(c.text) == "string" and c.text ~= "") and c.text
+          or resolveSpellName(c.spellId) or PlanMerge.ItemName(c.itemId) or "Personal"
         local id = c.id or ("personal-" .. tostring(i))
         local entry = applyPersonalOverride({
           id = id,
@@ -1284,6 +1307,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           muted = c.muted == true or nil,
           hidden = c.hidden == true or nil,
           spellId = tonumber(c.spellId),
+          itemId = not c.spellId and tonumber(c.itemId) or nil,
           text = label,
           countdown = tonumber(c.countdown),
           duration = tonumber(c.duration),
