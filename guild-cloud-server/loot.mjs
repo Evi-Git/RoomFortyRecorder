@@ -403,17 +403,23 @@ export const createJsonStore = ({ file, initial = () => ({}), gapMs = 1000, log 
   let dirty = false;
   let lock = Promise.resolve();
   let writing = Promise.resolve();
+  let unreadable = false;
 
+  // A file that exists but can't be read is never replaced by an empty value:
+  // the read fails (and so does every update), and the next one tries again.
   const read = async () => {
     if (value) return value;
     loading ??= readJsonSafe(file, { log, backupOnRead: false })
       .then(({ value: stored }) => {
+        unreadable = false;
         value ??= isPlain(stored) ? stored : initial();
         return value;
       })
-      .catch(() => {
-        value ??= initial();
-        return value;
+      .catch((error) => {
+        loading = null;
+        if (!unreadable) log(`[loot] Could not read ${path.basename(file)} (${error?.message || error})`);
+        unreadable = true;
+        throw error;
       });
     return loading;
   };

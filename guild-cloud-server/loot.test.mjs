@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createCollab } from './collab.mjs';
@@ -439,4 +440,25 @@ test("the app's mirror (src/renderer/loot/model.ts) has the same limits, content
   };
   assert.deepEqual(list('CONTENTS'), CONTENTS);
   assert.deepEqual(list('KINDS'), KINDS);
+});
+
+test('createJsonStore: a file that cannot be read is never replaced by an empty value', async (t) => {
+  const file = path.join(tmp(), 'ledger.json');
+  fs.writeFileSync(file, JSON.stringify({ v: 1, rows: { a: 1 } }));
+  const real = fsp.readFile;
+  let busy = true;
+  t.mock.method(fsp, 'readFile', async (...args) => {
+    if (busy && args[0] === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return real(...args);
+  });
+  const logs = [];
+  const store = createJsonStore({ file, initial: () => ({ v: 1, rows: {} }), gapMs: 5, log: (m) => logs.push(m) });
+  await assert.rejects(store.read(), /EBUSY/);
+  await assert.rejects(store.update((v) => ({ ...v, rows: { b: 2 } })), /EBUSY/);
+  await store.flush();
+  assert.equal(logs.length, 1, 'logged once, not per request');
+  busy = false;
+  assert.deepEqual((await store.read()).rows, { a: 1 });
+  await store.flush();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rows, { a: 1 });
 });
