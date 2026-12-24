@@ -433,3 +433,13 @@ test('N15: peek gives frozen data from disk, and reads a doc once per batch', as
   assert.ok(seen[0] && seen[1] === seen[0] && seen[2] === seen[0], 'one read for the batch');
   assert.equal(frozen, true);
 });
+
+test('F8: ending time away after tonight\'s raid started keeps tonight away', async () => {
+  let now = T('2026-12-08T17:00:00Z'); // a raid day, noon ET
+  const collab = await seeded(() => now);
+  const A = (to) => post(collab, 'evi', CALENDAR_TYPE, 'away', [set(['away', 'aevi00001'], { pid: 'pevi0001', from: '2026-12-08', to, by: EVI })]);
+  assert.equal((await A('2026-12-20')).status, 200);
+  now = T('2026-12-10T04:50:00Z'); // Wednesday Dec 9, 23:50 ET, after the raid started
+  assert.equal((await A('2026-12-08')).status, 403);
+  assert.equal((await A('2026-12-09')).status, 200);
+});

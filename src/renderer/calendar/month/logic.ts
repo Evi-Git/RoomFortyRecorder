@@ -31,6 +31,10 @@ import {
   clearAnswer,
   CollabOp,
   setAnswer,
+  CalendarConfig,
+  nightsBetween,
+  zonedDate,
+  zoneOf,
 } from '../model';
 import { cleanNote } from '../format';
 
@@ -412,8 +416,20 @@ export const awayAction = (
   today: string,
 ): 'remove' | 'end' => (officer || !awayStarted(row, today) ? 'remove' : 'end');
 
+/** Has a raid of today's (guild date) started? Its answers are locked. */
+export const tonightStarted = (
+  config: Partial<CalendarConfig>,
+  now: number,
+): boolean => {
+  const today = zonedDate(now, zoneOf(config));
+  return nightsBetween(config, now - 86400000, now + 1).some(
+    (n) => n.date === today && !n.cancelled && n.startAt <= now,
+  );
+};
+
 /**
- * Ops that end a started entry yesterday (same `from`, `to` = yesterday).
+ * Ops that end a started entry yesterday (same `from`, `to` = yesterday), or
+ * today once a raid of tonight's has started: the server keeps tonight away.
  * `by` is whoever sends the change (their Discord id): the server only takes
  * an entry that names its sender, so a raider ending time away an officer
  * added must not keep the officer's `by`.
@@ -422,11 +438,12 @@ export const endAwayOps = (
   row: AwayRow,
   today: string,
   by: string,
+  raidStarted = false,
 ): CollabOp[] => {
   return addAway(row.id, {
     pid: row.pid,
     from: row.from,
-    to: addDays(today, -1),
+    to: raidStarted ? today : addDays(today, -1),
     ...(row.note ? { note: row.note } : {}),
     by,
   });

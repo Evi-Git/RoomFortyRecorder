@@ -550,8 +550,8 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
   // for this: earlier days, and today once one of tonight's raids has started
   // (signups lock at the start too). New time away starts on `open` or later;
   // time away that has started can only be ended early (its start stays, its
-  // end no earlier than yesterday), never removed or stretched back over past
-  // nights; time away that has ended is left as it is.
+  // end no earlier than the day before `open`), never removed or stretched back
+  // over past nights; time away that has ended is left as it is.
   const now = (ctx.now ?? Date.now)();
   const tonightStarted = nightsBetween(config, now - DAY, now + 1).some(
     (n) => n.date === today && !n.cancelled && n.startAt <= now,
@@ -562,7 +562,7 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
   if (op.op === 'del' && started) return 'That time away has started: end it early instead';
   if (op.op === 'set') {
     if (started) {
-      if (op.value.from !== existing.from || op.value.to < addDays(today, -1)) {
+      if (op.value.from !== existing.from || op.value.to < addDays(open, -1)) {
         return 'That time away has started: you can only change when it ends';
       }
     } else if (op.value.from < open) {
