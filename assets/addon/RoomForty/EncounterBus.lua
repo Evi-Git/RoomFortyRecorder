@@ -216,9 +216,14 @@ function Bus.EndEncounter(encounterId, encounterName, difficultyId, groupSize, s
   RF.FireCallback("ENCOUNTER_ENDED", info)
 end
 
---- Recover encounter clocks after a mid-pull `/reload` when WoW reports
---- `IsEncounterInProgress() == true`.
-function Bus.RecoverEncounterOnLogin(now)
+-- After a real login the saved pull may be over and another one running: only a quick
+-- way back in still counts as the same pull.
+local RELOG_SECONDS = 60
+
+--- Recover encounter clocks after a mid-pull `/reload` (or a quick relog, `isRelog`)
+--- when WoW reports `IsEncounterInProgress() == true`. Otherwise we are in a fight
+--- that began at an unknown time, and play nothing.
+function Bus.RecoverEncounterOnLogin(now, isRelog)
   if type(IsEncounterInProgress) ~= "function" or not IsEncounterInProgress() then
     local db = RF.Profile and RF.Profile.GetDB()
     if type(db) == "table" then
@@ -230,6 +235,9 @@ function Bus.RecoverEncounterOnLogin(now)
   local saved = type(db) == "table" and db.activeEncounter or nil
   local t = now or RF.Now()
   local epochNow = RF.ServerTime()
+  if isRelog and type(saved) == "table" and epochNow - (tonumber(saved.leftEpoch) or 0) >= RELOG_SECONDS then
+    saved = nil
+  end
   if type(saved) == "table" and tonumber(saved.encounterId) and (epochNow - (tonumber(saved.startedEpoch) or 0)) < 1800 then
     local elapsed = math.max(0, epochNow - (tonumber(saved.startedEpoch) or epochNow))
     local phaseElapsed = math.max(0, epochNow - (tonumber(saved.phaseStartedEpoch) or epochNow))
@@ -251,6 +259,9 @@ function Bus.RecoverEncounterOnLogin(now)
     end
     RF.FireCallback("ENCOUNTER_RECOVERED", state)
     return true
+  end
+  if type(db) == "table" then
+    db.activeEncounter = nil -- or the next /reload would bring the old pull back
   end
   state.inEncounter = true
   state.encounterId = nil
@@ -582,6 +593,8 @@ end
 if RF.IsWoW then
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_LOGIN")
+  frame:RegisterEvent("PLAYER_LOGOUT")
+  frame:RegisterEvent("PLAYER_ENTERING_WORLD")
   frame:RegisterEvent("ADDON_LOADED")
   frame:RegisterEvent("ENCOUNTER_START")
   frame:RegisterEvent("ENCOUNTER_END")
@@ -605,7 +618,6 @@ if RF.IsWoW then
       end
       Bus.HookBossMods()
       Bus.RestorePersistedBreak()
-      Bus.RecoverEncounterOnLogin()
       if RF.Comms then
         RF.Comms.RegisterHandler("PULL", Bus, function(_, payload, sender)
           if type(payload) == "table" and RF.Comms.IsAuthorizedOfficerSender(sender) then
@@ -617,6 +629,16 @@ if RF.IsWoW then
             Bus.StartBreak(payload.sec, sender)
           end
         end)
+      end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+      -- Comes right after PLAYER_LOGIN, and is what tells a login from a /reload.
+      if arg1 == true or arg2 == true then
+        Bus.RecoverEncounterOnLogin(nil, arg1 == true)
+      end
+    elseif event == "PLAYER_LOGOUT" then
+      local db = RF.Profile and RF.Profile.GetDB()
+      if state.inEncounter and type(db) == "table" and type(db.activeEncounter) == "table" then
+        db.activeEncounter.leftEpoch = RF.ServerTime()
       end
     elseif event == "ADDON_LOADED" then
       if arg1 == "BigWigs" or arg1 == "BigWigs_Core" or arg1 == "DBM-Core" then

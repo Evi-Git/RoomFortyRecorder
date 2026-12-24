@@ -11240,11 +11240,14 @@ local function fightGame(opts, fn)
 end
 
 --- A /reload in the middle of a pull: the same game, 5 s later, from what was saved.
-local function afterReload(g, opts, fn)
-  local again = {}
+--- `change`: other opts, and `away` seconds (`login = true`: logged out and in again).
+local function afterReload(g, opts, fn, change)
+  local again = { away = 5 }
   for k, v in pairs(opts) do again[k] = v end
-  again.db, again.now, again.inEncounter = _G.RoomFortyDB, g.now + 5, true
-  again.epoch = (opts.epoch or FIGHT_EPOCH) + g.now + 5 - (opts.now or 1000)
+  for k, v in pairs(change or {}) do again[k] = v end
+  g.fire("PLAYER_LOGOUT")
+  again.db, again.now, again.inEncounter = _G.RoomFortyDB, g.now + again.away, true
+  again.epoch = (opts.epoch or FIGHT_EPOCH) + g.now + again.away - (opts.now or 1000)
   fightGame(again, function(g2)
     g2.pull = g.pull
     fn(g2)
@@ -11481,6 +11484,28 @@ test("A6-F2: after a /reload the later phases still play, on the saved times or 
       assertTrue(string.find(g2.said(), "p3@56", 1, true) ~= nil, g2.said())
     end)
   end)
+end)
+
+test("A7-F6: logging back in continues the pull only within a minute, else plays nothing", function()
+  local opts = { plans = { fightPlan({ late = { 100 } }) } }
+  for _, case in ipairs({ { 40, "late@100" }, { 60, "" }, { 180, "" } }) do
+    fightGame(opts, function(g)
+      g.start()
+      g.run(20)
+      afterReload(g, opts, function(g2)
+        g2.run(90)
+        assertEqual(g2.said(), case[2], case[1] .. " s away")
+        assertTrue(g2.bus.inEncounter)
+        assertEqual(g2.bus.encounterId, case[2] ~= "" and 3429 or nil)
+        if case[2] == "" then
+          -- A /reload later in that fight doesn't bring the old pull back.
+          afterReload(g2, { plans = opts.plans, now = g2.now }, function(g3)
+            assertEqual(g3.bus.encounterId, nil)
+          end)
+        end
+      end, { login = true, away = case[1] })
+    end)
+  end
 end)
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
