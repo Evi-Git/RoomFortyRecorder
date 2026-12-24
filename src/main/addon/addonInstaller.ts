@@ -6,7 +6,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { retryOperation } from '../fullLogCache';
 import {
   DATA_STUB_MARKER,
   formatDataLua,
@@ -73,17 +72,7 @@ export const atomicWriteFile = async (
   );
   try {
     await fs.promises.writeFile(tmpPath, content);
-    // Windows can refuse a rename for a moment (antivirus, WoW reading it).
-    let lastError: unknown;
-    const renamed = await retryOperation(async () => {
-      try {
-        await fs.promises.rename(tmpPath, targetPath);
-      } catch (error) {
-        lastError = error;
-        throw error;
-      }
-    });
-    if (!renamed) throw lastError;
+    await fs.promises.rename(tmpPath, targetPath);
   } catch (error) {
     await fs.promises.unlink(tmpPath).catch(() => {});
     throw error;
@@ -222,9 +211,6 @@ export const installBundledAddons = async (
   // A `.toc` whose load list, dependencies or Interface changed needs a game
   // restart; a `## Version:` bump alone does not (`#289 N1`).
   let tocLoadChanged = false;
-  // An earlier pass wrote a new `.toc` and then failed: what it replaced is no
-  // longer on disk to compare, so assume WoW needs the restart.
-  let tocFromFailedPass = false;
   for (const [rel, expectedHash] of Object.entries(bundled.files)) {
     const srcPath = assertInsideDir(bundledRoot, path.join(bundledRoot, rel));
     const dstPath = assertInsideDir(addonsDir, path.join(addonsDir, rel));
@@ -240,15 +226,6 @@ export const installBundledAddons = async (
     }
     const needsWrite =
       opts.force || !existing || sha256Hex(existing) !== expectedHash;
-    if (
-      isToc &&
-      existing &&
-      prevInstalled &&
-      prevInstalled.files[rel] !== expectedHash &&
-      sha256Hex(existing) === expectedHash
-    ) {
-      tocFromFailedPass = true;
-    }
 
     if (needsWrite) {
       const srcBytes = await fs.promises.readFile(srcPath);
@@ -304,12 +281,11 @@ export const installBundledAddons = async (
   const prevFiles = prevInstalled?.files ?? {};
   const newKeys = Object.keys(bundled.files);
   const needsGameRestart =
-    tocFromFailedPass ||
-    ((updatedFiles > 0 || removedFiles > 0) &&
-      (!prevInstalled ||
-        tocLoadChanged ||
-        newKeys.length !== Object.keys(prevFiles).length ||
-        newKeys.some((rel) => !Object.hasOwn(prevFiles, rel))));
+    (updatedFiles > 0 || removedFiles > 0) &&
+    (!prevInstalled ||
+      tocLoadChanged ||
+      newKeys.length !== Object.keys(prevFiles).length ||
+      newKeys.some((rel) => !Object.hasOwn(prevFiles, rel)));
 
   return {
     bundledVersion: bundled.version,
