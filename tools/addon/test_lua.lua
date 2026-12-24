@@ -10343,6 +10343,22 @@ local function qolDisplayTests(env)
     local list = MRF.Preview.GetAnchorConfigs()
     for _ = 1, 3 do list[#list] = nil end
   end)
+
+  test("raid note follows a profile switch and Reset Overrides", function()
+    MRF.Profile.ResetActiveProfileOverrides()
+    local before = MRF.Profile.GetActiveProfileName()
+    MRF.Profile.CreateProfile("Quiet")
+    MRF.Profile.SetOverride("note.enabled", false)
+    MRF.Profile.SelectProfile(before)
+    local note = MRem.Display.GetNoteAnchor()
+    assertTrue(note:IsShown(), "on in this profile")
+    MRF.Profile.SelectProfile("Quiet")
+    assertFalse(note:IsShown(), "off in this profile")
+    MRF.Profile.ResetActiveProfileOverrides()
+    assertTrue(note:IsShown(), "Reset Overrides turns it back on")
+    MRF.Profile.SelectProfile(before)
+    MRF.Profile.DeleteProfile("Quiet")
+  end)
 end
 
 -- ---- 6.1b part b: the /rf timeline canvas ----------------------------------
