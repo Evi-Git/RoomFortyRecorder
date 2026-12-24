@@ -698,8 +698,13 @@ const SetupsTab = () => {
           difficultyId={difficulty}
           week={week}
           canEdit={canEdit}
+          // Not undoable (as starting a plan): an undo much later would
+          // delete the bosses and seats others have filled in since.
           onStart={(picked: StartBoss[]) =>
-            setup.send(startOps(teamData, picked, targetsFor(difficulty).size))
+            setup.send(
+              startOps(teamData, picked, targetsFor(difficulty).size),
+              { undoable: false },
+            )
           }
           onCopyLast={copyLast}
         />
