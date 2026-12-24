@@ -607,7 +607,7 @@ t.mocked(function(env)
   local Loot = MRF.Loot
   MRF.SetModuleEnabled("Loot", true)
 
-  test("6.2d window: a card a person with a Trade button, greyed when too far, hidden in a fight", function()
+  test("6.2d window: a card a person with a Trade button, grayed when too far, hidden in a fight", function()
     local now = MRF.ServerTime()
     local Session = Loot.Session
     local s = Session.New("win-1", now - 7200 + 840)
@@ -647,7 +647,7 @@ t.mocked(function(env)
     far = true
     ticks[1].fn()
     assertEqual(buttons[1].label:GetText(), "Too far")
-    assertFalse(buttons[1]._enabled, "greyed")
+    assertFalse(buttons[1]._enabled, "grayed")
     buttons[1]:Fire("OnClick")
     assertEqual(#started, 1)
     Loot.Roster = function() return {} end

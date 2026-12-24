@@ -170,6 +170,41 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
 - At most 2000 awards per call.
 
+### Awards to the ledger: what the addon writes
+
+`RoomFortyDB.lootAwards[rfAwardId]`, written by whoever made the award, never for
+a test session:
+
+- A row: `{ rfAwardId, at (epoch seconds), player "Name-Realm", itemId, itemName,
+  ilvl?, encounterId, difficultyId, bossName?, response (the answer's full
+  label; "Awarded" with no answer), responseId?, note? }`, plus `winner, sid, i,
+  k` for the addon's own bookkeeping.
+- A tombstone: `{ rfAwardId, undone = true, at }`. Written when an award is
+  undone or given to someone else, by whoever did it (their row for it may
+  already have been sent) and by whoever wrote the row, once they hear.
+- With two leads, each writes only what they awarded. An award id never has two
+  winners: a new winner gets a new id.
+- Both are kept 30 days, at most 500 in all.
+
+A row is written as soon as the award is made. Someone who logs out before
+hearing another lead's later change can export a row that is out of date; that
+lead's tombstone for the old id corrects it.
+
+**Still to build in the Toolkit and server.** Today `extractLootAwards` skips a
+tombstone (no `itemId` or `player`), so an award that was already imported stays
+in the ledger.
+
+- Toolkit: read `{ rfAwardId, undone = true }` entries apart from awards, and
+  send them in the same import call as `undone: [rfAwardId, …]`. The list of
+  already-sent ids must not hold a tombstone back (keep a separate one), and a
+  call with tombstones and no awards must be allowed.
+- Server (`/loot/ledger/import`, `lootEdit` only, ids matching the award id
+  pattern): for each id in `undone`, remove row `rf-<id>` if there is one and add
+  `rf-<id>` to `deleted`, **also when there is no row yet**, so that a copy of the
+  award arriving later from another officer's PC is skipped. Apply `undone`
+  before `awards`, and let it win when both are in one call. Sending it again
+  changes nothing.
+
 ## Loot sessions
 
 `RoomForty_Loot` holds our own loot council's sessions (no windows, rolling or
@@ -204,8 +239,7 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 - Award id: `rf-<session>-<item>-<copy>-<base36 q>`. A new winner gets a new
   id; the same winner with a changed answer keeps it; an undo carries the id it
   takes back. Two leads awarding one copy at once settle on one winner and id.
-  6.2d must export only settled awards; how to handle an undo after export is
-  still open for 6.2d.
+  Ledger rows follow this (see "Awards to the ledger" below).
 - Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
   them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
   their session is gone, or when the module is switched off; never for tests.
@@ -227,6 +261,26 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 - `LOOT_CHANGED` with a nil session means the leader or roster may have changed:
   windows should redraw what depends on it.
 - Sessions are saved in `RoomFortyDB.lootSessions` for 7 days, at most 40.
+
+### Trades
+
+Whoever opened a session holds its drops and hands them over (`/rf loot trades`).
+Nothing is sent for it beyond `L_GIVEN`.
+
+- The holder's addon finds each owed copy by item id and item level in bags 0–4,
+  one bag slot per copy, and reads the time left from the tooltip
+  (`BIND_TRADE_TIME_REMAINING`). Without a readable time it shows the session's
+  opening time + 2 h as "about".
+- The loot leader also sees, read-only, what others hold, always with that
+  estimate.
+- On `TRADE_SHOW` with a winner, up to 6 of their items go in; nobody's trade is
+  accepted for them. A copy counts as handed over on `ERR_TRADE_COMPLETE`, or,
+  without it, when it has left the bags after the trade closed.
+- Warnings at 30 and 10 minutes are chat lines on the holder's and the loot
+  leader's own screens, never in combat.
+- A test session is listed (marked "test") with the estimate, without warnings.
+- Kept in `RoomFortyDB`: `lootWarned`, `lootOffered`, `lootBosses`
+  (encounter id → boss name), `lootTimerSeen`.
 
 ## In-game personal layer and interop
 

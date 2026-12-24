@@ -595,7 +595,7 @@ local function makeCard(parent)
   card.holder = font(card, 11.5, "textSecondary")
   card.holder:SetPoint("RIGHT", card, "RIGHT", -10, 0)
   card.button = RF.Widgets.CreateButton(card, {
-    width = 92, height = 32, label = "Trade", variant = "primary",
+    width = 92, height = 32, label = "Trade", variant = "accent",
     onClick = function() Trades.Start(card.winner) end,
   })
   card.button:SetPoint("RIGHT", card, "RIGHT", -8, 0)
