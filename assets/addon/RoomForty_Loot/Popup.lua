@@ -25,7 +25,7 @@ local open = false -- we mean to be on screen
 local manual = false -- opened by /rf loot answer: the clock doesn't close it
 local onScreen = false -- our own Show, so /rf unlock's or a fight's Hide isn't read as the raider's
 local regen, encounter, resumeAt = false, false, 0
-local queued, ticking = false, false
+local queued, ticking, asked = false, false, false -- asked: the command came mid-fight
 local drafts, noteOpen, editing = {}, {}, {} -- by item key: typed text, box shown, card reopened
 local showOthers = false
 local ui = nil
@@ -498,6 +498,7 @@ local function build()
       if self:IsShown() or not onScreen then return end
       onScreen, open, manual = false, false, false
       for _, card in pairs(ui.cards) do dropFocus(card) end
+      ui.list.ScrollToTop() -- the next opening starts at the newest boss
       dismiss()
     end,
   })
@@ -648,6 +649,7 @@ function Popup.Refresh()
     hide()
     return
   end
+  if asked then asked, manual, open = false, true, true end
   local view = Popup.Collect(manual)
   if not open then
     if hasNews(view) or (manual and view.pending > 0) then
@@ -684,10 +686,12 @@ function Popup.Open()
     RF.Print("No loot to answer.")
     return false
   end
-  manual, open = true, true
   if fighting() then
+    asked = true
     RF.Print("Your loot opens after the fight.")
+    return true
   end
+  manual, open = true, true
   Popup.Refresh()
   return true
 end
@@ -736,7 +740,7 @@ RF.RegisterCallback("ENCOUNTER_ENDED", Popup, function()
   encounter = false
   fightEnds()
 end)
-for _, name in ipairs({ "LOOT_CHANGED", "MODULE_TOGGLED", "PROFILE_CHANGED" }) do
+for _, name in ipairs({ "LOOT_CHANGED", "MODULE_TOGGLED", "PROFILE_CHANGED", "SETTING_CHANGED" }) do
   RF.RegisterCallback(name, Popup, function() schedule() end)
 end
 RF.RegisterCallback("LOOT_CMD", Popup, function(_, rest)

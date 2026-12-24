@@ -356,6 +356,39 @@ test_("6.2b popup: it hides for combat and a pull, keeps the typed note and come
   assertFalse(shown(c), "nothing left to answer")
 end)
 
+test_("6.2b popup: the command during a fight opens it afterwards, even with nothing left to answer", function(w, lead, c)
+  local sid = drop(w, lead)
+  press(card(c, sid), "BIS")
+  W.advance(w, 1)
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  c.RF.FireCallback("LOOT_CMD", "answer")
+  assertFalse(shown(c))
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 1)
+  assertTrue(shown(c))
+end)
+
+test_("6.2b popup: hiding the whole interface is not closing it", function(w, lead, c)
+  drop(w, lead)
+  local f = frame(c)
+  f:GetScript("OnHide")(f) -- the parent hid: the window itself still says shown
+  c.RF.FireCallback("LOOT_CHANGED", nil, nil)
+  W.advance(w, 1)
+  assertTrue(shown(c))
+  assertEqual(next(c.RF.Profile.GetDB().lootPopupHidden or {}), nil)
+end)
+
+test_("6.2b popup: what is typed goes with the click, Enter or not, and Escape only leaves the box", function(w, lead, c)
+  local sid = drop(w, lead)
+  click(card(c, sid).note)
+  typeNote(card(c, sid), "no enter")
+  card(c, sid).noteBox:Fire("OnEscapePressed")
+  assertFalse(card(c, sid).noteBox:HasFocus())
+  assertTrue(shown(c))
+  press(card(c, sid), "Tmog")
+  assertEqual(mine(c, sid).n, "no enter")
+end)
+
 test_("6.2b popup: a boss killed while we are in combat waits for the fight to end", function(w, lead, c)
   c.env.InCombatLockdown = function() return true end
   drop(w, lead)
@@ -440,6 +473,7 @@ end)
 
 test_("6.2b popup: the test session works with the module off and sends nothing", function(w, _, c)
   c.env.known = {} -- the test session's items don't exist in the game
+  c.env.C_Item.DoesItemContainSpec = function() return false end -- as for an item it can't load
   c.RF.SetModuleEnabled("Loot", false)
   w.log = {}
   c.Loot.Command("test")
