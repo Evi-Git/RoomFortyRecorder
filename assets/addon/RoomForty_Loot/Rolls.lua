@@ -310,7 +310,8 @@ local function cancelRoll(rollID)
   rollID = int(rollID)
   local r = rollID and open[rollID]
   if not r then return end
-  if r.mine and not r.done and RF.Now() < r.expires - 0.5 and Loot.Running() then confirmed(rollID, r) end
+  -- Lead lost since? `flush` says so instead of posting.
+  if r.mine and not r.done and RF.Now() < r.expires - 0.5 then confirmed(rollID, r) end
   open[rollID] = nil
 end
 
@@ -374,8 +375,8 @@ function Rolls.Add(text)
   RF.Print(string.format("Opened a loot session for %d item(s).", count))
 end
 
---- `add` is ours; `/rf loot` and its other words belong to Test.lua, which may
---- load after this file.
+--- `add` is ours; `/rf loot` and its other words belong to Test.lua. It loads
+--- after this file, so this runs from a callback, never at load.
 local function takeCommand()
   if Rolls.wrapped or not Loot.Command then return end
   Rolls.wrapped = true
@@ -443,6 +444,5 @@ if RF.IsWoW then
     if active and EVENTS[event] then EVENTS[event](a, b) end
   end)
 end
-takeCommand()
 
 return Rolls
