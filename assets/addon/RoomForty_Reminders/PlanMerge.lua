@@ -496,7 +496,7 @@ PlanMerge.REMOVE = {}
 local OVERRIDE_TYPES = {
   hidden = "boolean", muted = "boolean", offset = "number", countdown = "number",
   text = "string", soundName = "string", ttsText = "string",
-  -- The rest of what a reminder has: servers from before 1.9.199 drop these.
+  -- The rest of what a reminder has: a server that doesn't know these yet drops them.
   spellId = "number", itemId = "number", displayType = "string", colors = "table", duration = "number",
   ttsDisabled = "boolean", ttsTimer = "number", glowUnits = "table", tag = "string",
 }
