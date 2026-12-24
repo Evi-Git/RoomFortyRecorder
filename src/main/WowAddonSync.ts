@@ -816,6 +816,22 @@ export default class WowAddonSync {
     this.svWatchers = [];
   }
 
+  /**
+   * A base setting changed. A WoW folder found just now, with the raider
+   * already signed in, gets its sync here rather than at the next plan change.
+   */
+  public async reconfigure(): Promise<void> {
+    const before = this.status.wowRetailPath;
+    const { wowRetailPath } = await this.refreshEnvironment();
+    if (
+      wowRetailPath &&
+      wowRetailPath !== before &&
+      CloudClient.getInstance().signInSnapshot().state === 'connected'
+    ) {
+      await this.syncNow(false, true);
+    }
+  }
+
   /** Re-resolve WoW paths (e.g. after `retailLogPath` or override changes). */
   public async refreshEnvironment(): Promise<AddonSyncStatus> {
     // Until the downloaded addon is checked, `bundledRoot()` would report the

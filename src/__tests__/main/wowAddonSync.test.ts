@@ -1885,4 +1885,19 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await until(() => sync.getStatus().state === 'synced');
     expect(sync.getStatus().state).toBe('synced');
   }, 20000);
+
+
+  test('setting the log folder after signing in syncs the addon', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockConfig.retailLogPath = '';
+    mockAddonBundleRequest.mockResolvedValue(personalBundle());
+    const sync = WowAddonSync.getInstance();
+    expect((await sync.syncNow(false)).state).toBe('noWowPath');
+    mockConfig.retailLogPath = path.join(retailDir, 'Logs');
+    await sync.reconfigure();
+    expect(sync.getStatus().state).toBe('synced');
+    // An unrelated settings change later asks for nothing.
+    await sync.reconfigure();
+    expect(mockAddonBundleRequest).toHaveBeenCalledTimes(1);
+  });
 });
