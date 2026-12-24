@@ -394,3 +394,24 @@ the "My personal edits" view from the server copy the Toolkit already holds.
   `Data.lua`. The Toolkit never writes SavedVariables.
 - Signed out, or a server without a personal layer: `available: false`, and the
   three change actions answer a readable error.
+
+### Popup
+
+`Popup.lua` is the raider's side of a session. It only reads the session and
+writes through `Loot.Answer`.
+
+- **Opens by itself** for an item you can use, in an open session, that you
+  haven't answered, for 5 minutes (`Popup.ANSWER_SECONDS`) from the session
+  opening, or from "ask again". `/rf loot answer` opens it any time until the
+  session is closed.
+- **Lists** every such drop from all open sessions, newest boss first. Skipped and
+  fully awarded ones leave; one awarded to you says so for 60 s. Drops for other
+  classes are counted on one line and listed on request.
+- **Closed by hand** (X or Escape) it stays closed until a new session, an "ask
+  again" or the command. Saved in `RoomFortyDB.lootPopupHidden`.
+- **Fights:** hidden in combat and during an encounter, back 1 s later if there is
+  something to answer. A typed note and the scroll position are kept.
+- **Notes** are only sent with an answer, or on Enter once you have answered. A
+  change keeps the worn item levels first sent.
+- A test session works with the module off; its made-up items are open to every
+  class.
