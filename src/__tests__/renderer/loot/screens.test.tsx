@@ -1,0 +1,198 @@
+/** @jest-environment jsdom */
+// [RoomFortyRecorder] The Loot screens and the Home "My loot" card against an
+// in-memory guild server behind window.electron.
+import React from 'react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import type { CardProps } from '../../../renderer/home/cards/types';
+
+type Listener = (...args: unknown[]) => void;
+const listeners = new Map<string, Listener[]>();
+const push = (channel: string, ...args: unknown[]) =>
+  (listeners.get(channel) ?? []).slice().forEach((fn) => fn(...args));
+const live = (event: string, data: unknown = {}) =>
+  push('liveEvent', { event, data, id: null });
+
+type Answer = { ok: boolean; [k: string]: unknown };
+const server = {
+  up: true,
+  signedOut: false,
+  can: {} as Record<string, boolean>,
+  viewAs: null as string | null,
+  discordId: '1',
+  docs: {} as Record<string, { data: unknown; version: number }>,
+  loot: (async () => ({ ok: false })) as (
+    path: string,
+    body: unknown,
+  ) => Promise<Answer>,
+  posts: [] as unknown[],
+};
+
+const invoke = async (channel: string, args: unknown[]): Promise<unknown> => {
+  if (channel !== 'pullDesk') return undefined;
+  const req = args[0] as Record<string, unknown>;
+  if (server.signedOut)
+    return { ok: false, signedOut: true, error: 'Sign in with Discord' };
+  if (!server.up) return { ok: false, error: 'connect ECONNREFUSED' };
+  switch (req.action) {
+    case 'permissionsMe':
+      return {
+        ok: true,
+        data: {
+          owner: false,
+          viewAs: server.viewAs,
+          roles: [],
+          can: { ...server.can },
+        },
+      };
+    case 'membersMe':
+      return {
+        ok: true,
+        data: {
+          discordId: server.discordId,
+          userName: 'Fixture',
+          characters: [],
+        },
+      };
+    case 'docGet': {
+      const doc = server.docs[`${req.type}/${req.id}`];
+      return { ok: true, data: doc ?? { data: null, version: 0 } };
+    }
+    case 'docOps':
+      server.posts.push(req);
+      return { ok: true, data: { version: 1 } };
+    case 'docSince':
+      return { ok: true, data: { batches: [] } };
+    case 'docSubscribe':
+      return { ok: true, data: { docs: [] } };
+    case 'loot':
+      return server.loot(String(req.path), req.body);
+    default:
+      return { ok: false, error: `unhandled ${req.action}` };
+  }
+};
+
+// jsdom has none.
+(globalThis as { structuredClone?: unknown }).structuredClone ??= (
+  v: unknown,
+) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+(window as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+  observe = () => {};
+  unobserve = () => {};
+  disconnect = () => {};
+};
+Object.defineProperty(window, 'electron', {
+  value: {
+    ipcRenderer: {
+      invoke,
+      sendMessage: () => {},
+      on: (channel: string, fn: Listener) => {
+        listeners.set(channel, [...(listeners.get(channel) ?? []), fn]);
+        return () =>
+          listeners.set(
+            channel,
+            (listeners.get(channel) ?? []).filter((l) => l !== fn),
+          );
+      },
+    },
+  },
+});
+
+// Imported here: the app modules read window.electron as they load.
+import MyLootCard from '../../../renderer/home/cards/MyLootCard';
+
+const CID = 'haaaaaa1';
+const card = (name: string, discordId: string) => ({
+  name,
+  discordId,
+  role: 'heal',
+  order: 1,
+});
+const char = (name: string, player: string) => ({
+  name,
+  realm: 'Zuljin',
+  class: 'PRIEST',
+  spec: 257,
+  player,
+  status: 'main',
+});
+const team = {
+  v: 1,
+  players: { p1: card('Mine', '1'), p2: card('Other', '2') },
+  chars: {
+    [CID]: char('Minechar', 'p1'),
+    hbbbbbb2: char('Otherchar', 'p2'),
+  },
+};
+const emptyTable = { season: null, raids: [], pending: 0, builtAt: 0 };
+const ALL = {
+  rosterView: true,
+  rosterEdit: true,
+  lootView: true,
+  lootEdit: true,
+};
+
+/** Let every request and the state updates behind it finish. */
+const settle = async () => {
+  for (let i = 0; i < 8; i += 1) {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+};
+
+beforeEach(() => {
+  server.up = true;
+  server.signedOut = false;
+  server.viewAs = null;
+  server.discordId = '1';
+  server.can = { ...ALL };
+  server.posts.length = 0;
+  server.docs = { 'roster/team': { data: team, version: 3 } };
+  server.loot = async (path) => {
+    if (path.startsWith('/table')) return { ok: true, data: emptyTable };
+    if (path === '/sims') return { ok: true, data: { sims: {} } };
+    return { ok: true, data: { season: null, rows: [] } };
+  };
+});
+afterEach(cleanup);
+
+describe('Home "My loot"', () => {
+  const props = (signInState: string) =>
+    ({
+      active: true,
+      goTo: () => {},
+      permissions: null,
+      userName: 'Fixture',
+      signInState,
+    }) as unknown as CardProps;
+
+  test('recovers once sign-in connects', async () => {
+    server.signedOut = true;
+    const view = render(<MyLootCard {...props('connecting')} />);
+    await settle();
+    expect(view.container.textContent).toContain("Couldn't load your loot");
+    expect(view.container.textContent).not.toContain('Add your character');
+
+    server.signedOut = false;
+    view.rerender(<MyLootCard {...props('connected')} />);
+    await settle();
+    expect(view.container.textContent).toContain('Minechar');
+  });
+
+  test('says so when the sims failed, and can try again', async () => {
+    const answer = server.loot;
+    server.loot = async (path, body) =>
+      path === '/sims'
+        ? { ok: false, error: 'connect ECONNREFUSED' }
+        : answer(path, body);
+    const view = render(<MyLootCard {...props('connected')} />);
+    await settle();
+    expect(view.container.textContent).toContain("Couldn't load your loot");
+    expect(view.container.textContent).not.toContain('None');
+
+    server.loot = answer;
+    fireEvent.click(view.getByText('Try again'));
+    await settle();
+    expect(view.container.textContent).toContain('Minechar');
+  });
+});
