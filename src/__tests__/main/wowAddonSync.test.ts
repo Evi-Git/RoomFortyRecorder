@@ -1520,4 +1520,148 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       });
     });
   });
+
+  const writeAddonFiles = async (
+    version: string,
+    files: Record<string, string>,
+  ) => {
+    await fs.promises.rm(mockBundledRoot, { recursive: true, force: true });
+    for (const [rel, text] of Object.entries(files)) {
+      const file = path.join(mockBundledRoot, rel);
+      await fs.promises.mkdir(path.dirname(file), { recursive: true });
+      await fs.promises.writeFile(file, text);
+    }
+    await fs.promises.writeFile(
+      path.join(mockBundledRoot, 'manifest.json'),
+      JSON.stringify({
+        version,
+        interfaceVersion: '120107',
+        files: Object.fromEntries(
+          Object.entries(files).map(([rel, text]) => [rel, sha256Hex(text)]),
+        ),
+      }),
+    );
+  };
+
+  const toc = (version: string, list: string[], extra = '') =>
+    `## Interface: 120107\n## Version: ${version}\n${extra}${list.join('\n')}\n`;
+
+  const twoFileAddon = (version: string, n: string, extra = '') => ({
+    'RoomForty/A.lua': `a${n}`,
+    'RoomForty/RoomForty.toc': toc(version, ['A.lua', 'Z.lua'], extra),
+    'RoomForty/Z.lua': `z${n}`,
+  });
+
+  const addonFile = (name: string) =>
+    fs.readFileSync(path.join(addonsDir, 'RoomForty', name), 'utf8');
+
+  /** Refuse renames onto `name`, as an antivirus or WoW holding it would. */
+  const lockFile = (name: string) => {
+    const real = fs.promises.rename;
+    const lock = { on: true };
+    const spy = jest
+      .spyOn(fs.promises, 'rename')
+      .mockImplementation(async (from, to) => {
+        if (lock.on && String(to).endsWith(name)) {
+          throw Object.assign(new Error('EPERM: rename'), { code: 'EPERM' });
+        }
+        return real(from, to);
+      });
+    return { lock, restore: () => spy.mockRestore() };
+  };
+
+  /** Make the 30 s install retry fire after 20 ms. */
+  const fastRetry = () => {
+    const real = global.setTimeout;
+    return jest.spyOn(global, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+    ) => real(fn, ms === 30_000 ? 20 : ms)) as typeof setTimeout);
+  };
+
+  const until = async (check: () => boolean) => {
+    for (let i = 0; i < 300 && !check(); i += 1) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  };
+
+  const retries = (spy: jest.SpyInstance) =>
+    spy.mock.calls.filter((c) => c[1] === 30_000).length;
+
+  test('a failed install is retried soon, and still asks for a restart', async () => {
+    mockAddonBundleRequest.mockResolvedValue({
+      status: 200,
+      data: makeBundle(),
+      etag: '"hash0001"',
+    });
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    await sync.syncNow(false);
+    // The .toc goes through, the file after it does not.
+    await writeAddonFiles(
+      '0.2.0',
+      twoFileAddon('0.2.0', '2', '## Dependencies: X\n'),
+    );
+    const { lock, restore } = lockFile('Z.lua');
+    const timers = fastRetry();
+    try {
+      expect((await sync.syncNow(false)).state).toBe('error');
+      expect([addonFile('A.lua'), addonFile('Z.lua')]).toEqual(['a2', 'z1']);
+      lock.on = false;
+      await until(() => sync.getStatus().state === 'synced');
+      expect(addonFile('Z.lua')).toBe('z2');
+      expect(sync.getStatus().addonNotice).toMatchObject({
+        from: '0.1.0',
+        to: '0.2.0',
+        needsGameRestart: true,
+      });
+      expect(retries(timers)).toBe(1);
+    } finally {
+      timers.mockRestore();
+      restore();
+    }
+  }, 20000);
+
+  test('a file that stays locked is retried three times, then left alone', async () => {
+    mockSignInState = 'signedOut';
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    await sync.installAddons(false);
+    await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '2'));
+    const { restore } = lockFile('Z.lua');
+    const timers = fastRetry();
+    try {
+      await expect(sync.installAddons(false)).rejects.toThrow('EPERM');
+      await until(() => retries(timers) === 3);
+      await new Promise((r) => setTimeout(r, 2500));
+      expect(retries(timers)).toBe(3);
+    } finally {
+      timers.mockRestore();
+      restore();
+    }
+  }, 20000);
+
+  test('a newer sync cancels the pending install retry', async () => {
+    mockSignInState = 'signedOut';
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    await sync.installAddons(false);
+    await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '2'));
+    const { lock, restore } = lockFile('Z.lua');
+    const cleared = jest.spyOn(global, 'clearTimeout');
+    const timers = jest.spyOn(global, 'setTimeout');
+    try {
+      await expect(sync.installAddons(false)).rejects.toThrow('EPERM');
+      const index = timers.mock.calls.findIndex((c) => c[1] === 30_000);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const handle = timers.mock.results[index].value;
+      lock.on = false;
+      await sync.syncNow(false);
+      expect(cleared).toHaveBeenCalledWith(handle);
+    } finally {
+      timers.mockRestore();
+      cleared.mockRestore();
+      restore();
+    }
+  }, 20000);
 });

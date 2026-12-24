@@ -75,6 +75,9 @@ const MAX_INGESTED_IDS = 5_000;
 /** Addon-only releases: first check shortly after start, then every 30 minutes. */
 const ADDON_CHECK_FIRST_MS = 20_000;
 const ADDON_CHECK_EVERY_MS = 30 * 60 * 1000;
+/** A failed addon install can leave a mix of two versions, so try again soon. */
+const INSTALL_RETRY_MS = 30_000;
+const MAX_INSTALL_RETRIES = 3;
 
 const appVersionOrNull = (): string | null => {
   try {
@@ -230,6 +233,10 @@ export default class WowAddonSync {
   private sseTimer: ReturnType<typeof setTimeout> | null = null;
 
   private svTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private installRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private installRetries = 0;
 
   private safetyTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -439,7 +446,7 @@ export default class WowAddonSync {
   private noteAddonInstall(res: InstallResult): void {
     if (
       !res.installedVersion ||
-      res.updatedFiles + res.removedFiles === 0 ||
+      (res.updatedFiles + res.removedFiles === 0 && !res.needsGameRestart) ||
       res.previousVersion === res.installedVersion
     ) {
       return;
@@ -679,6 +686,51 @@ export default class WowAddonSync {
       clearTimeout(this.svTimer);
       this.svTimer = null;
     }
+    this.cancelInstallRetry();
+  }
+
+  private cancelInstallRetry(): void {
+    if (this.installRetryTimer) {
+      clearTimeout(this.installRetryTimer);
+      this.installRetryTimer = null;
+    }
+    this.installRetries = 0;
+  }
+
+  private scheduleInstallRetry(): void {
+    if (this.installRetryTimer || this.installRetries >= MAX_INSTALL_RETRIES) {
+      return;
+    }
+    this.installRetries += 1;
+    this.installRetryTimer = setTimeout(() => {
+      this.installRetryTimer = null;
+      // Signed out, the sync never reaches the install; install on its own.
+      const run =
+        CloudClient.getInstance().signInSnapshot().state === 'connected'
+          ? this.startSync(false, true)
+          : this.startInstall(false, { automatic: true });
+      run.catch(() => {});
+    }, INSTALL_RETRY_MS);
+    this.installRetryTimer.unref?.();
+  }
+
+  /** `installBundledAddons`, with a retry on the way if it fails. */
+  private async installOrRetry(
+    addonsDir: string,
+    opts: { force?: boolean } = {},
+  ): Promise<InstallResult> {
+    try {
+      const res = await installBundledAddons(
+        this.bundledRoot(),
+        addonsDir,
+        opts,
+      );
+      this.cancelInstallRetry();
+      return res;
+    } catch (error) {
+      this.scheduleInstallRetry();
+      throw error;
+    }
   }
 
   private closeWatchers(): void {
@@ -848,6 +900,15 @@ export default class WowAddonSync {
    * disk writes and network fetches never race.
    */
   public syncNow(force = false, automatic = false): Promise<AddonSyncStatus> {
+    // Any newer sync takes over from a pending install retry.
+    this.cancelInstallRetry();
+    return this.startSync(force, automatic);
+  }
+
+  private startSync(
+    force: boolean,
+    automatic: boolean,
+  ): Promise<AddonSyncStatus> {
     if (automatic && (!this.status.autoSync || !this.serverSupportsBundle)) {
       return Promise.resolve(this.getStatus());
     }
@@ -917,7 +978,7 @@ export default class WowAddonSync {
     try {
       let installRes = opts.installResult;
       if (!installRes) {
-        installRes = await installBundledAddons(this.bundledRoot(), addonsDir);
+        installRes = await this.installOrRetry(addonsDir);
         this.noteAddonInstall(installRes);
       }
 
@@ -1109,6 +1170,14 @@ export default class WowAddonSync {
     repair = false,
     opts: { automatic?: boolean } = {},
   ): Promise<AddonSyncStatus> {
+    this.cancelInstallRetry();
+    return this.startInstall(repair, opts);
+  }
+
+  private startInstall(
+    repair: boolean,
+    opts: { automatic?: boolean },
+  ): Promise<AddonSyncStatus> {
     const run = async (): Promise<AddonSyncStatus> => {
       while (this.inFlight) {
         await this.inFlight.catch(() => {});
@@ -1131,11 +1200,7 @@ export default class WowAddonSync {
         return env;
       }
 
-      const res = await installBundledAddons(
-        this.bundledRoot(),
-        env.addonsDir,
-        { force: repair },
-      );
+      const res = await this.installOrRetry(env.addonsDir, { force: repair });
       if (!res.bundledVersion) {
         throw new Error(
           'No bundled Room Forty addons are available in this build',
