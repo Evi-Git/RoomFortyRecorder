@@ -279,6 +279,43 @@ describe("another viewer's rows", () => {
   });
 });
 
+describe('RCLootCouncil import', () => {
+  test('a preview of text that has since changed is ignored', async () => {
+    let release: (a: Answer) => void = () => {};
+    const imported: unknown[] = [];
+    const answer = server.loot;
+    server.loot = (path, body) => {
+      if (path === '/ledger/preview')
+        return new Promise((r) => {
+          release = r;
+        });
+      if (path === '/ledger/import') imported.push(body);
+      return answer(path, body);
+    };
+    const view = await open('ledger');
+    fireEvent.click(view.getByText('Import RCLC'));
+    await settle();
+    const box = view.getByLabelText('RCLootCouncil JSON');
+    fireEvent.change(box, { target: { value: '[A]' } });
+    fireEvent.click(view.getByText('Preview'));
+    await settle();
+    // Still checking A: paste B.
+    fireEvent.change(box, { target: { value: '[B]' } });
+    await act(async () =>
+      release({
+        ok: true,
+        data: { total: 1, newCount: 1, duplicateCount: 0, warnings: [] },
+      }),
+    );
+    await settle();
+    expect(view.queryByText(/Import 1 new row/)).toBeNull();
+    expect((view.getByText('Preview') as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(imported).toHaveLength(0);
+  });
+});
+
 describe('Home "My loot"', () => {
   const props = (signInState: string) =>
     ({
