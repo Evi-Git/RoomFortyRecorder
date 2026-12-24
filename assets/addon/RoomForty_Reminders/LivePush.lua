@@ -5,7 +5,8 @@
 --   * Officers push active boss plans over `RF40` (`PLAN_PUSH`) manually via
 --     `/rf push` or automatically on Ready Check when their `planRev` is newer.
 --   * Strictly lockdown-gated through `RoomForty.Comms`.
---   * Receivers accept ONLY when `incoming.planRev > current.planRev` and
+--   * Receivers accept ONLY when `incoming.planRev > current.planRev` (within a
+--     raid week; an earlier week's push never plays) and
 --     immediately recompile active reminders & Static Raid Note without `/reload`.
 --   * `/rf paste` escape hatch parses NSRT / Viserio / Toolkit notes locally
 --     or broadcasts them to the raid with a live packet-budget preview.
@@ -369,6 +370,7 @@ end
 if RF.IsWoW then
   RF.RegisterCallback("CORE_READY", LivePush, function()
     Reminders.PlanMerge.MigratePastedNotes()
+    Reminders.PlanMerge.DropOldPushes()
     -- Server copy of the personal layer (Data.lua) vs SavedVariables, newest bucket
     -- wins. Engine's own CORE_READY already loaded a boss (registered earlier), so
     -- reload it when a newer server bucket landed (not while the module is off).

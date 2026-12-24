@@ -217,7 +217,8 @@ function Engine.ListAvailableBosses()
   local db = RF.Profile and RF.Profile.GetDB()
   if type(db) == "table" and type(db.livePush) == "table" then
     for key, p in pairs(db.livePush) do
-      if type(p) == "table" and tonumber(p.encounterId) and not seen[key] then
+      if type(p) == "table" and tonumber(p.encounterId) and not seen[key]
+        and not Reminders.PlanMerge.IsOldPush(p, liveWeek) then
         seen[key] = true
         list[#list + 1] = {
           key = key,

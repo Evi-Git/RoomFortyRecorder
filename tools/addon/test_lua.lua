@@ -871,7 +871,7 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
 
   -- Newer live push beats Data.lua; stale live push is rejected.
   local ok = Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = baseRev + 200,
+    encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = baseRev + 200,
     rows = data.plans[1].rows,
     cds = { c1 = { row = "r1", spellId = 31821, t = 25, timer = "pull", countdown = 3, note = "Live Push Win" } },
     notes = {},
@@ -882,7 +882,7 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   assertEqual(active2.cds.c1.note, "Live Push Win")
 
   local rejected, reason = Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = baseRev + 150,
+    encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = baseRev + 150,
     rows = {}, cds = {}, notes = {},
   }, db)
   assertFalse(rejected)
@@ -11551,6 +11551,46 @@ test("A6-F10: the clocks are exact after a /reload, and fall back to the server'
     afterReload(g, opts, function(g2)
       assertTrue(math.abs(g2.bus.startedAt - g.pull) <= 1)
     end)
+  end)
+end)
+
+test("A6-F3: last week's push never beats this week's plan, and ends at the reset", function()
+  local SUNDAY, MONDAY, WEDNESDAY = 1798394400, 1798498800, 1798671600 -- 12-27, 12-28, 12-30 (reset 12-29)
+  local PM = Reminders.PlanMerge
+  local function plan(week, rev, line) return fightPlan({ [line] = { 10 } }, { week = week, planRev = rev * 1000000 }) end
+  local last, this = plan("2026-12-22", MONDAY, "last"), plan("2026-12-29", SUNDAY, "this")
+  local function saysOn(epoch, week, plans, push)
+    local line
+    fightGame({ epoch = epoch, week = week, plans = plans, db = { livePush = { ["3429-16"] = push } } }, function(g)
+      g.start()
+      g.run(12)
+      line = g.said()
+    end)
+    return line
+  end
+  assertEqual(saysOn(WEDNESDAY, "2026-12-29", { this }, last), "this@10")
+  assertEqual(saysOn(WEDNESDAY, "2026-12-29", {}, last), "", "an old push plays for nobody")
+  -- Within the week the newer one wins, as always.
+  assertEqual(saysOn(MONDAY, "2026-12-22", { plan("2026-12-22", SUNDAY, "older"), this }, last), "last@10")
+  -- Next week's plan doesn't take over tonight, whatever its revision.
+  assertEqual(saysOn(SUNDAY, "2026-12-22", { plan("2026-12-22", SUNDAY - 9000, "tonight") }, this), "tonight@10")
+
+  -- A note has no week: it belongs to the one it was sent in.
+  local note = { encounterId = 3429, difficultyId = 16, planRev = MONDAY * 1000000, reminders = { { t = 5, text = "Note" } } }
+  local db = { livePush = { ["3429-16"] = note } }
+  local _, src = PM.SelectActivePlan(3429, 16, {}, db, MONDAY + 60)
+  assertEqual(src, "livePush")
+  assertEqual((PM.SelectActivePlan(3429, 16, {}, db, WEDNESDAY)), nil)
+
+  -- Still logged in after the reset: this week's push gets in, last week's is gone at login.
+  fightGame({ epoch = WEDNESDAY, db = { livePush = { ["3429-16"] = last, ["3420-16"] = last } } }, function(g)
+    assertEqual(next(_G.RoomFortyDB.livePush), nil)
+    assertEqual(#g.Rem.Engine.ListAvailableBosses(), 0)
+    _G.RoomFortyDB.livePush["3429-16"] = last
+    assertEqual(#g.Rem.Engine.ListAvailableBosses(), 0)
+    assertTrue(g.Rem.PlanMerge.AcceptLivePush(this))
+    assertFalse(g.Rem.PlanMerge.AcceptLivePush(last))
+    assertEqual(_G.RoomFortyDB.livePush["3429-16"], this)
   end)
 end)
 

@@ -48,9 +48,13 @@ and `abilities` are the plan document's sections ([CooldownPlans.md](CooldownPla
 each row also carries `key` (below). A cooldown whose row is missing is left out.
 
 **`planRev`** = `updatedAt (ms) * 1000 + version % 1000`: a later edit always
-compares higher, and it stays an exact Lua number. The addon keeps the higher
-of `Data.lua`'s `planRev` and an officer's live push (`RoomFortyDB.livePush`),
-so neither a stale `Data.lua` nor an older broadcast wins. An officer's
+compares higher, and it stays an exact Lua number. **Within one raid week** the
+addon keeps the higher of `Data.lua`'s `planRev` and an officer's live push
+(`RoomFortyDB.livePush`), so neither a stale `Data.lua` nor an older broadcast wins.
+Between weeks `planRev` doesn't count: this week's plan wins, and a push from an
+earlier raid week never plays (it is dropped at the next login), also when the boss
+has no plan this week. A pushed note has no `week`: it belongs to the week it was
+sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
 
 ### `bossTimelines`
