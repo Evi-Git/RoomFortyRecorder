@@ -437,7 +437,7 @@ const MonthTab = () => {
           onRemove={(id) => away.send(removeAway(id))}
           onEnd={(row) => {
             if (!me.discordId) return;
-            const started = tonightStarted(config.data, Date.now());
+            const started = tonightStarted(config.data, now);
             away.send(endAwayOps(row, today, me.discordId, started));
           }}
           upcomingMine={rows.filter((r) => r.mine).length}
