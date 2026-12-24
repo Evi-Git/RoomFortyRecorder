@@ -151,18 +151,23 @@ const NoteField = ({
   onSave: (note: string) => void;
   name: string;
 }) => {
-  const [draft, setDraft] = React.useState<string | null>(null);
+  // `from` is the note the field opened with: only a real edit is saved, so
+  // an untouched field never writes over someone else's change.
+  const [draft, setDraft] = React.useState<{
+    from: string;
+    text: string;
+  } | null>(null);
   if (draft !== null)
     return (
       <input
         className={cn(fieldClass, 'h-7 w-full text-xs')}
         aria-label={`Note for ${name}`}
         autoFocus
-        value={draft}
+        value={draft.text}
         maxLength={NOTE_MAX}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setDraft({ ...draft, text: e.target.value })}
         onBlur={() => {
-          onSave(draft);
+          if (draft.text !== draft.from) onSave(draft.text);
           setDraft(null);
         }}
         onKeyDown={(e) => {
@@ -180,7 +185,7 @@ const NoteField = ({
     <button
       type="button"
       aria-label={note ? `Edit note for ${name}` : `Add a note for ${name}`}
-      onClick={() => setDraft(note)}
+      onClick={() => setDraft({ from: note, text: note })}
       className={cn(
         'w-full rounded-md px-1 py-0.5 text-left text-xs text-foreground hover:bg-panel-raised',
         rowFocus,
@@ -307,7 +312,8 @@ const PlayerCard = ({
   actions: CardActions;
 }) => {
   const player = data.players[pid];
-  const [renaming, setRenaming] = React.useState(false);
+  // The name the field opened with, or null when not renaming.
+  const [renaming, setRenaming] = React.useState<string | null>(null);
   const [showInactive, setShowInactive] = React.useState(false);
   const chars = charsOf(data, pid);
   const capped = !mayManage && chars.length >= RAIDER_CHAR_CAP;
@@ -337,22 +343,23 @@ const PlayerCard = ({
       className="surface-panel flex flex-col gap-1.5 p-3.5"
     >
       <header className="flex items-center gap-2">
-        {renaming ? (
+        {renaming !== null ? (
           <input
             className={cn(fieldClass, 'h-7 min-w-0 flex-1')}
             aria-label={`Name of ${player.name}`}
             autoFocus
-            defaultValue={player.name}
+            defaultValue={renaming}
             maxLength={NAME_MAX}
             onBlur={(e) => {
-              actions.send(renameOps(data, pid, e.currentTarget.value));
-              setRenaming(false);
+              if (e.currentTarget.value !== renaming)
+                actions.send(renameOps(data, pid, e.currentTarget.value));
+              setRenaming(null);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
               if (e.key === 'Escape') {
                 e.stopPropagation();
-                setRenaming(false);
+                setRenaming(null);
               }
             }}
           />
@@ -385,7 +392,7 @@ const PlayerCard = ({
             pid={pid}
             data={data}
             actions={actions}
-            onRename={() => setRenaming(true)}
+            onRename={() => setRenaming(player.name)}
           />
         )}
       </header>
