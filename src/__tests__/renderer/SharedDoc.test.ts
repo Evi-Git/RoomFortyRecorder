@@ -168,6 +168,71 @@ describe('a server that came back with an older copy', () => {
   });
 });
 
+describe('a document that failed to load', () => {
+  const LOADED = { ok: true, data: { data: { a: 1 }, version: 3 } } as never;
+  const wait = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  const failOnce = async (answer: object) => {
+    mocked.getDoc.mockResolvedValue({
+      ok: false,
+      error: 'no',
+      ...answer,
+    } as never);
+    const { result } = renderHook(() => useSharedDoc('t', 'x', EMPTY));
+    await wait(0);
+    expect(result.current.status).toBe('failed');
+    expect(mocked.getDoc).toHaveBeenCalledTimes(1);
+    return result;
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it.each([
+    ['the next poll', () => {}, 5000],
+    // Signed out when the page opened; the first connection has no resync.
+    ['sign-in', () => emit('liveStatus', { state: 'open' }), 0],
+    ['resync', () => emit('resync'), 0],
+    ['new permissions', () => emit('permissions'), 0],
+  ])('loads on %s, and can then be changed', async (_name, event, ms) => {
+    const result = await failOnce({ signedOut: true });
+    mocked.getDoc.mockResolvedValue(LOADED);
+    act(event);
+    await wait(ms);
+    expect(result.current.status).toBe('ready');
+    expect(result.current.data).toEqual({ a: 1 });
+    act(() => result.current.send(SET));
+    expect(mocked.postDocOps).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([403, 404])('does not ask again after a %i', async (status) => {
+    const result = await failOnce({ status });
+    act(() => emit('resync'));
+    await wait(10 * 60000);
+    expect(mocked.getDoc).toHaveBeenCalledTimes(1);
+    // Until the permissions change: one more look.
+    act(() => emit('permissions'));
+    await wait(10 * 60000);
+    expect(mocked.getDoc).toHaveBeenCalledTimes(2);
+    expect(result.current.status).toBe('failed');
+  });
+
+  it('asks only once while the first load is on its way', async () => {
+    mocked.getDoc.mockReturnValue(new Promise(() => {}) as never);
+    renderHook(() => useSharedDoc('t', 'x', EMPTY));
+    act(() => emit('liveStatus', { state: 'open' }));
+    act(() => emit('resync'));
+    await wait(20000);
+    expect(mocked.getDoc).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('changes left behind on another document', () => {
   const PLAN = '3182-16-2026-12-22';
   const OFFLINE = { ok: false, error: 'offline' } as never;

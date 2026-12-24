@@ -304,6 +304,9 @@ export const useSharedDoc = <T>(
     missedDoc: false,
     // The server went back to an older copy: take its copy, whatever ours says.
     wentBack: false,
+    // The first load failed: 'retry' = ask again on the next look; 'denied' =
+    // not before the sign-in or the permissions change (403, 404).
+    loadFailed: null as 'retry' | 'denied' | null,
     alive: true,
     generation: 0,
   });
@@ -361,7 +364,10 @@ export const useSharedDoc = <T>(
     const answer = await getDoc<T>(type, id);
     if (generation !== ref.current.generation) return;
     if (!answer.ok) {
+      const denied = answer.status === 403 || answer.status === 404;
+      if (denied) ref.current.wentBack = false;
       if (!ref.current.sync) {
+        ref.current.loadFailed = denied ? 'denied' : 'retry';
         setStateDocId(`${type}:${id}`);
         setStatus('failed');
         setError(answer.error);
@@ -371,6 +377,7 @@ export const useSharedDoc = <T>(
     const { data, version } = answer.data;
     const current = ref.current.sync;
     if (wentBack) ref.current.wentBack = false;
+    ref.current.loadFailed = null;
     const next = !current
       ? initialSync(data ?? empty, version)
       : wentBack
@@ -396,11 +403,12 @@ export const useSharedDoc = <T>(
       const { generation } = ref.current;
       const id = ref.current.docId;
       const state = ref.current.sync;
-      if (!id || !state) return;
-      if (ref.current.wentBack) {
+      if (!id) return;
+      if (state ? ref.current.wentBack : ref.current.loadFailed === 'retry') {
         await load();
         return;
       }
+      if (!state) return;
       const answer = await docOpsSince(type, id, state.version);
       if (generation !== ref.current.generation) return;
       if (!answer.ok) return;
@@ -578,6 +586,7 @@ export const useSharedDoc = <T>(
     r.retryMs = 0;
     r.missedDoc = false;
     r.wentBack = false;
+    r.loadFailed = null;
     if (r.retryTimer) clearTimeout(r.retryTimer);
     r.retryTimer = null;
     r.catchingUp = null;
@@ -611,7 +620,7 @@ export const useSharedDoc = <T>(
             catchUp();
           reschedule();
         },
-        live ? SAFETY_POLL_MS : POLL_MS,
+        live && ref.current.sync ? SAFETY_POLL_MS : POLL_MS,
       );
     };
 
@@ -641,15 +650,30 @@ export const useSharedDoc = <T>(
       pumpRef.current();
     };
 
+    // Signed in, or allowed something else: a document that failed to load
+    // may work now, also one we were refused.
+    const loadIfFailed = () => {
+      if (!ref.current.loadFailed) return;
+      ref.current.loadFailed = 'retry';
+      catchUp();
+    };
+
     const unsubscribeLive = subscribeLive(({ event, data }) => {
       if (event === 'liveStatus') {
         const state = (data as { state?: string } | null)?.state;
         if (state === 'open') {
           trySubscribe();
+          loadIfFailed();
           wakePump();
         } else {
           setLive(false);
         }
+        return;
+      }
+      if (event === 'permissions') {
+        // Refused before: the live stream wouldn't follow it either.
+        if (ref.current.loadFailed) trySubscribe();
+        loadIfFailed();
         return;
       }
       if (event === 'resync') {
