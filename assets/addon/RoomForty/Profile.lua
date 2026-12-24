@@ -379,6 +379,7 @@ local function ensureDB()
   db.personalReminders = db.personalReminders or {}
   db.lootAwards = db.lootAwards or {}
   db.lootSessions = db.lootSessions or {}
+  db.lootOutbox = db.lootOutbox or {}
   if type(db.trackedVersionAddons) ~= "table" then
     db.trackedVersionAddons = { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
   end

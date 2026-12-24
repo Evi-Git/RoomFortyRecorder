@@ -11,12 +11,24 @@ local MAX_EARLY = 200 -- messages kept for a session we haven't heard of yet
 local EARLY_TTL = 60
 local SYNC_MAX_AGE = 24 * 3600
 local SYNC_MAX_SESSIONS = 8
+local MAX_OUTBOX = 300
+local OUTBOX_AGE = 24 * 3600
+local HAND_OVER_AGE = 12 * 3600 -- never into the next raid night
+local SYNC_AGAIN = 20 -- seconds before the same asker is answered again
+-- Changes others must hear: saved until they leave. L_SYNC and L_STATE are
+-- asked for afresh instead.
+local SAVED = {
+  L_OPEN = true, L_ITEM = true, L_ANS = true, L_VOTE = true, L_AWARD = true,
+  L_ITEMSTATE = true, L_CLOSE = true, L_LEAD = true,
+}
 local STATES = { open = true, again = true, skip = true, done = true }
 local KINDS = { "L_OPEN", "L_ITEM", "L_ANS", "L_VOTE", "L_AWARD", "L_ITEMSTATE", "L_CLOSE", "L_LEAD", "L_SYNC", "L_STATE" }
 
 local early = {} -- { at, sid, fn }
 local earlyLead = {} -- hand-overs we can't accept yet
-local outbox, outOrder, outScheduled, outSeq = {}, {}, false, 0
+local outbox, outOrder, queued, inflight = {}, {}, {}, nil
+local outScheduled, outSeq, outN = false, 0, 0
+local lastReply = {} -- asker key -> when we last took up their L_SYNC
 local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
 local asked = false
 local registered = false
@@ -207,6 +219,14 @@ end
 
 -- ---- Loot leader -----------------------------------------------------------
 
+--- The saved hand-over, unless it is from an earlier raid. `q` is the server
+--- time it was made (in thousandths), so every client agrees on its age.
+local function handOver()
+  local hand = db().lootLead
+  if hand and RF.ServerTime() - hand.q / 1000 <= HAND_OVER_AGE then return hand end
+  return nil
+end
+
 --- Who leads loot and why: `key, reason`, or `nil, reason`. Worked out from the
 --- roster and the council list alone, so every client gets the same answer.
 function Loot.LootLeader()
@@ -214,7 +234,7 @@ function Loot.LootLeader()
     return nil, Setup.Reason() or "Nobody is on the loot council"
   end
   local members = roster()
-  local hand = db().lootLead
+  local hand = handOver()
   if hand and hand.c and Setup.IsCouncil(hand.c) and members[hand.c] and members[hand.c].assist then
     return hand.c, "handed over"
   end
@@ -233,7 +253,7 @@ end
 --- false to have it kept and tried again (messages or promotions out of order).
 local function applyLead(target, q, by, fromState)
   local d = db()
-  if not Session.Newer(q, by, d.lootLead) then return true end
+  if not Session.Newer(q, by, d.lootLead) or RF.ServerTime() - q / 1000 > HAND_OVER_AGE then return true end
   if not fromState and Loot.LootLeader() ~= by then return false end
   if target then
     local m = roster()[target]
@@ -272,28 +292,105 @@ local function schedulePump()
   end)
 end
 
+local function enqueue(key)
+  if not queued[key] then
+    queued[key] = true
+    outOrder[#outOrder + 1] = key
+  end
+end
+
+--- Drop `entry`, unless a newer value has taken its place under `key`.
+local function forget(key, entry)
+  if outbox[key] ~= entry then return end
+  outbox[key] = nil
+  db().lootOutbox[key] = nil
+end
+
+local function stale(entry)
+  return RF.ServerTime() - entry.at > OUTBOX_AGE
+    or (entry.data.s ~= nil and not db().lootSessions[entry.data.s])
+    -- A hand-over that has since ended or been replaced must not come back.
+    or (entry.kind == "L_LEAD" and not (handOver() and handOver().q == entry.data.q))
+end
+
 --- Hand Comms one message at a time, and only when its queue is empty: past 128
 --- queued it drops the oldest, and each further send while the game throttles us
---- counts against the packet at the front. What waits here is coalesced, so a
---- newer value replaces the older one.
+--- counts against the packet at the front. A message stays saved until that
+--- queue has emptied again, as Comms forgets its queue on /reload.
 pump = function()
-  while outOrder[1] do
+  while registered and inGroup() and (inflight or outOrder[1]) do
     if RF.Comms.IsLockedDown() or RF.Comms.GetQueueLength() > 0 then
       schedulePump()
       return
     end
-    local key = table.remove(outOrder, 1)
-    local msg = outbox[key]
-    outbox[key] = nil
-    RF.Comms.Send(msg.kind, msg.data)
+    if inflight then
+      forget(inflight.key, inflight.entry)
+      inflight = nil
+    else
+      local key = table.remove(outOrder, 1)
+      queued[key] = nil
+      local entry = outbox[key]
+      if entry and stale(entry) then
+        forget(key, entry)
+      elseif entry then
+        inflight = { key = key, entry = entry }
+        RF.Comms.Send(entry.kind, entry.data)
+      end
+    end
+  end
+end
+
+--- Keep the saved outbox bounded by dropping what has waited longest.
+local function trimSaved()
+  local saved = db().lootOutbox
+  local count, oldest = 0, nil
+  for key, entry in pairs(saved) do
+    count = count + 1
+    if not oldest or entry.n < saved[oldest].n then oldest = key end
+  end
+  if count > MAX_OUTBOX then
+    saved[oldest] = nil
+    outbox[oldest] = nil
   end
 end
 
 local function post(key, kind, data)
   if not inGroup() then return end
-  if not outbox[key] then outOrder[#outOrder + 1] = key end
-  outbox[key] = { kind = kind, data = data }
+  -- The account's characters share one saved table: an answer must never go out
+  -- from an alt, where it would count as the alt's.
+  local me = RF.GetPlayerKey()
+  key = me .. "|" .. key
+  outN = outN + 1
+  local entry = {
+    kind = kind, data = data, by = me, at = RF.ServerTime(),
+    n = outbox[key] and outbox[key].n or outN,
+  }
+  outbox[key] = entry
+  if SAVED[kind] then
+    db().lootOutbox[key] = entry
+    trimSaved()
+  end
+  enqueue(key)
   pump()
+end
+
+--- What a /reload or relog left unsent, oldest first.
+local function loadOutbox()
+  local me, keys = RF.GetPlayerKey(), {}
+  local saved = db().lootOutbox
+  for key, entry in pairs(saved) do
+    if RF.ServerTime() - entry.at > OUTBOX_AGE then
+      saved[key] = nil
+    else
+      outN = math.max(outN, entry.n)
+      if entry.by == me then keys[#keys + 1] = key end
+    end
+  end
+  table.sort(keys, function(x, y) return saved[x].n < saved[y].n end)
+  for _, key in ipairs(keys) do
+    outbox[key] = saved[key]
+    enqueue(key)
+  end
 end
 
 --- Messages about a session never leave the machine if it is a test.
@@ -539,7 +636,7 @@ local function sendReply(asker)
   local reply = replies[asker]
   replies[asker] = nil
   if not reply or not Loot.IsEnabled() then return end
-  local lead = reply.lead and db().lootLead or nil
+  local lead = reply.lead and handOver() or nil
   if lead then
     postState({ to = asker, ld = { c = lead.c, q = lead.q, by = lead.by } })
   end
@@ -561,17 +658,20 @@ local function sendReply(asker)
 end
 
 function handle.L_SYNC(data, sender)
-  local asker = councilSender(sender)
+  local asker = inOurGroup(sender)
   local me = RF.GetPlayerKey()
   if not asker or asker == me or not Setup.AmCouncil() then return end
   local only = sessionId(data.s)
-  local reply = { want = {}, lead = db().lootLead ~= nil, only = only }
+  local reply = { want = {}, lead = handOver() ~= nil, only = only }
   local any = reply.lead
   for _, s in ipairs(syncable(only)) do
     reply.want[s.id] = true
     any = true
   end
   if not any then return end
+  local last = lastReply[asker]
+  if last and RF.Now() - last < SYNC_AGAIN then return end
+  lastReply[asker] = RF.Now()
   local waiting = replies[asker] ~= nil
   replies[asker] = reply
   if waiting then return end
@@ -657,14 +757,14 @@ function handle.L_STATE(data, sender)
   end
 end
 
---- Ask the council for what we missed, once per time in a group.
+--- Ask the council for what we missed, once per login or group join.
 function Loot.MaybeSync()
   if not registered then return end
   if not inGroup() then
     asked = false
     return
   end
-  if asked or not Setup.AmCouncil() then return end
+  if asked then return end
   asked = true
   post("sync", "L_SYNC", {})
 end
@@ -673,7 +773,16 @@ function Loot.OnRosterUpdate()
   if not registered then return end
   local d = db()
   local hand = d.lootLead
-  if hand and hand.c then
+  if not inGroup() then
+    -- Leaving ends it here. Forgotten whole, so that if we come back to a raid
+    -- where it still stands, we can learn it again.
+    d.lootLead, earlyLead = nil, {}
+    -- Comms drops what it can't send outside a group: send it again later.
+    if inflight then
+      enqueue(inflight.key)
+      inflight = nil
+    end
+  elseif hand and hand.c then
     local members, complete = roster()
     -- Gone or demoted ends the hand-over for good; a name still loading doesn't.
     if complete and not (members[hand.c] and members[hand.c].assist) then
@@ -681,6 +790,7 @@ function Loot.OnRosterUpdate()
     end
   end
   retryLead()
+  pump()
   Loot.MaybeSync()
   changed(nil, nil)
 end
@@ -796,9 +906,11 @@ local function award(sid, i, copy, winner, a)
   local cur = s.items[i].awards[copy]
   if (cur and cur.c) == winner and (winner == nil or cur.a == a) then return false end
   local q = nextQ()
-  -- Derived, not random: the same copy has the same ledger id on every client,
-  -- also when two leads award it at once or it is undone and given again.
-  local r = "rf-" .. sid .. "-" .. i .. "-" .. copy
+  -- The ledger skips ids it knows, so a new winner needs a new one. A changed
+  -- answer keeps it, and an undo names the award it takes back. Two leads at
+  -- once make two ids; the winning stamp's is the one everyone keeps.
+  local r = cur and (winner == nil or cur.c == winner) and cur.r
+    or "rf-" .. sid .. "-" .. i .. "-" .. copy .. "-" .. base36(q)
   Session.ApplyAward(s, i, copy, winner, a, r, q, RF.GetPlayerKey())
   postFor(s, "award" .. sid .. ":" .. i .. ":" .. copy, "L_AWARD",
     { s = sid, i = i, k = copy, c = winner, a = a, r = r, q = q })
@@ -864,17 +976,22 @@ function Loot:OnEnable()
   end
   if eventFrame then eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE") end
   Session.Prune(db().lootSessions, RF.ServerTime())
+  if not inGroup() then db().lootLead = nil end
+  loadOutbox()
+  pump()
   Loot.MaybeSync()
 end
 
 function Loot:OnDisable()
+  db().lootOutbox = {} -- switched off means nothing fires later
   if not registered then return end
   registered = false
   for _, kind in ipairs(KINDS) do
     RF.Comms.UnregisterHandler(kind, Loot)
   end
   if eventFrame then eventFrame:UnregisterEvent("GROUP_ROSTER_UPDATE") end
-  early, earlyLead, outbox, outOrder, replies, asked = {}, {}, {}, {}, {}, false
+  early, earlyLead, replies, lastReply, asked = {}, {}, {}, {}, false
+  outbox, outOrder, queued, inflight = {}, {}, {}, nil
 end
 
 -- A profile switch can flip the switch without anyone calling OnEnable.

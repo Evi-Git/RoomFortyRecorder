@@ -11018,7 +11018,7 @@ runMockedWoWTests(qolDisplayTests)
     end
     assertTrue(new.Loot.Award(sid, 1, 2, key("Raider"), "tmog"))
     deliver(w)
-    assertEqual(old.Loot.Get(sid).items[1].awards[2].r, "rf-" .. sid .. "-1-2", "same ledger id after undo")
+    assertTrue(old.Loot.Get(sid).items[1].awards[2].r ~= raider.Loot.Get(sid).items[1].awards[1].r, "each copy its own ledger id")
     assertEqual(#(raider.RF.Profile.GetDB().lootAwards), 0)
   end)
 
@@ -11278,6 +11278,259 @@ runMockedWoWTests(qolDisplayTests)
     assertEqual(n, S.MAX_SESSIONS)
     assertEqual(store.c1, nil)
     assertTrue(store.c45 ~= nil)
+  end)
+
+  test("6.2a loot: a new winner gets a new ledger id, a changed answer keeps it", function()
+    local w, old, new, raider = raid()
+    local sid = openBoss(w, old)
+    local function id(c) return c.Loot.Get(sid).items[1].awards[1].r end
+    local function give(who, answer)
+      assertTrue(old.Loot.Award(sid, 1, 1, key(who), answer))
+      deliver(w)
+      return id(raider)
+    end
+    local first = give("Raider", "tmog")
+    assertEqual(give("Raider", "pass"), first, "same winner")
+    assertTrue(old.Loot.Undo(sid, 1, 1))
+    deliver(w)
+    assertEqual(id(raider), first, "the undo names what it takes back")
+    local second = give("Officer", "tmog")
+    assertTrue(second ~= first)
+    local third = give("Raider", "tmog")
+    assertTrue(third ~= first and third ~= second)
+    assertTrue(string.match(third, "^[%w_%-]+$") ~= nil and #third >= 8 and #third <= 61, third)
+
+    -- Two leads at once: one winner and one id, whichever is heard first.
+    assertTrue(old.Loot.Award(sid, 1, 2, key("Raider"), "tmog"))
+    assertTrue(new.Loot.Award(sid, 1, 2, key("Officer"), "tmog"))
+    local x, y = w.bus[1], w.bus[2]
+    w.bus = {}
+    hear(old, y); hear(new, x); hear(raider, y); hear(raider, x)
+    local want = dump(raider.Loot.Get(sid).items[1].awards[2])
+    assertEqual(dump(old.Loot.Get(sid).items[1].awards[2]), want)
+    assertEqual(dump(new.Loot.Get(sid).items[1].awards[2]), want)
+  end)
+
+  local function without(w, c)
+    for i, other in ipairs(w.clients) do
+      if other == c then return table.remove(w.clients, i) end
+    end
+  end
+
+  local function saved(c)
+    local n = 0
+    for _ in pairs(c.RF.Profile.GetDB().lootOutbox) do n = n + 1 end
+    return n
+  end
+
+  --- A raider answers in combat, then /reloads before it can be sent.
+  local function answeredInCombat()
+    local w, old, _, raider = raid()
+    local sid = openBoss(w, old)
+    raider.RF.Comms.SetInEncounter(true)
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+    assertEqual(saved(raider), 1)
+    without(w, raider)
+    return w, old, raider.env.RoomFortyDB, sid
+  end
+
+  local function heard(c, sid)
+    return c.Loot.Session.Answer(c.Loot.Get(sid), 1, key("Raider"))
+  end
+
+  test("6.2a loot: an answer not yet sent survives /reload", function()
+    local w, old, db, sid = answeredInCombat()
+    local again = client(w, "Raider", db)
+    advance(w, 3)
+    assertEqual(heard(old, sid).a, "tmog")
+    assertEqual(saved(again), 0, "gone once it has left")
+
+    -- Still saved while it only sits in Comms' queue, which a /reload forgets.
+    again.budget = 0
+    again.Loot.Answer(sid, 1, "pass")
+    assertEqual(again.RF.Comms.GetQueueLength(), 1)
+    assertEqual(saved(again), 1)
+    without(w, again)
+    local third = client(w, "Raider", db)
+    advance(w, 3)
+    assertEqual(heard(old, sid).a, "pass")
+    assertEqual(saved(third), 0)
+  end)
+
+  test("6.2a loot: the saved outbox waits for a group and drops what is stale", function()
+    local w, old, db, sid = answeredInCombat()
+    w.log = {}
+    local function relog(change)
+      local copy = {}
+      for k, v in pairs(db) do copy[k] = v end
+      copy.lootOutbox = {}
+      for k, v in pairs(db.lootOutbox) do copy.lootOutbox[k] = v end
+      copy.lootSessions = {}
+      for k, v in pairs(db.lootSessions) do copy.lootSessions[k] = v end
+      if change then change(copy) end
+      return client(w, "Raider", copy)
+    end
+    local function answers()
+      local n = 0
+      for _, m in ipairs(w.log) do
+        if string.find(m.wire, "|L_ANS|", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+
+    local c = relog(function(d) d.lootSessions = {} end)
+    advance(w, 3)
+    assertEqual(answers(), 0, "its session is gone")
+    assertEqual(saved(c), 0)
+    without(w, c)
+
+    local inRaid = w.group
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    w.time = w.time + 25 * 3600
+    c = relog()
+    assertEqual(saved(c), 0, "over a day old at login")
+    without(w, c)
+    w.time = w.time - 25 * 3600
+
+    c = relog() -- still fresh, but a day passes before the group does
+    w.time = w.time + 25 * 3600
+    w.group = inRaid
+    c.Loot.OnRosterUpdate()
+    advance(w, 3)
+    assertEqual(answers(), 0, "over a day old when it could go")
+    assertEqual(saved(c), 0)
+    without(w, c)
+    w.time = w.time - 25 * 3600
+
+    local function join(client_)
+      w.group = { "Oldlead", "Newlead", "Officer", "Raider" }
+      client_.Loot.OnRosterUpdate()
+      advance(w, 3)
+    end
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    c = relog()
+    advance(w, 3)
+    assertEqual(answers(), 0, "not in a group yet")
+    c.Loot.Command("off")
+    assertEqual(saved(c), 0, "switching off empties it")
+    c.Loot.Command("on")
+    join(c)
+    assertEqual(answers(), 0, "and it does not fire later")
+    without(w, c)
+
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    c = relog()
+    assertEqual(answers(), 0)
+    join(c)
+    assertEqual(answers(), 1)
+    assertEqual(heard(old, sid).a, "tmog")
+  end)
+
+  test("6.2a loot: an alt on the same account does not send another character's answer", function()
+    local w, old, db, sid = answeredInCombat()
+    w.group[#w.group + 1] = "Spare"
+    local alt = client(w, "Spare", db)
+    advance(w, 10)
+    assertEqual(old.Loot.Session.Answer(old.Loot.Get(sid), 1, key("Spare")), nil)
+    assertEqual(heard(old, sid), nil)
+    assertEqual(saved(alt), 1, "kept for its owner")
+  end)
+
+  test("6.2a loot: the saved outbox is bounded, and a test session never enters it", function()
+    local w, _, _, raider, officer = raid()
+    raider.Loot.Command("test")
+    assertEqual(saved(raider), 0)
+    local sid = openBoss(w, w.clients[1])
+    officer.RF.Comms.SetInEncounter(true)
+    for n = 1, 320 do officer.Loot.Session.ApplyVote(officer.Loot.Get(sid), 1, "v" .. n, "x", 0, 1) end
+    for n = 1, 320 do assertTrue(officer.Loot.Vote(sid, 1, "c" .. n, true) or n > officer.Loot.Session.MAX_VOTES) end
+    for n = 1, 8 do
+      local other = openBoss(w, w.clients[1])
+      for c = 1, 40 do officer.Loot.Vote(other, 1, "c" .. c, true) end
+    end
+    assertEqual(saved(officer), 300)
+  end)
+
+  test("6.2a loot: a raider who missed the open gets the session and can answer", function()
+    local w, old, new, raider, officer = raid()
+    w.group = { "Oldlead", "Newlead", "Officer" } -- disconnected
+    without(w, raider)
+    local sid = openBoss(w, old)
+    officer.Loot.Vote(sid, 1, key("Officer"), true)
+    deliver(w)
+    w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+    w.log = {}
+    local back = client(w, "Raider")
+    advance(w, 15)
+    assertTrue(back.Loot.Get(sid) ~= nil, "caught up")
+    local headers = 0
+    for _, m in ipairs(w.log) do
+      if m.from ~= "Newlead" and string.find(m.wire, "|L_STATE|", 1, true) then headers = headers + 1 end
+    end
+    assertEqual(headers, 0, "one council member answers")
+    assertTrue(back.Loot.Answer(sid, 1, "tmog"))
+    advance(w, 2)
+    for _, c in ipairs({ old, new, officer, back }) do
+      assertEqual(heard(c, sid).a, "tmog", c.name)
+    end
+    w.log = {}
+    back.Loot.OnRosterUpdate()
+    assertEqual(#w.bus, 0, "asks once per join")
+
+    -- Asking over and over gets one answer per 20 s.
+    local function replies(wait)
+      w.log = {}
+      sendRaw(w, back, "L_SYNC", {}, new)
+      advance(w, wait)
+      local n = 0
+      for _, m in ipairs(w.log) do
+        if m.from == "Newlead" and string.find(m.wire, "|L_STATE|", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+    w.clock = w.clock + 30
+    assertTrue(replies(5) > 0)
+    assertEqual(replies(5), 0)
+    w.clock = w.clock + 20
+    assertTrue(replies(5) > 0)
+  end)
+
+  test("6.2a loot: a hand-over ends on leaving, at a solo login or after 12 hours, not on /reload", function()
+    local w, old, new, raider, officer = raid()
+    local function handTo()
+      assertTrue(old.Loot.HandOver(key("Officer")))
+      deliver(w)
+    end
+    handTo()
+    without(w, raider)
+    raider = client(w, "Raider", raider.env.RoomFortyDB)
+    assertEqual(raider.Loot.LootLeader(), key("Officer"), "/reload keeps it")
+
+    w.time = w.time + 12 * 3600 + 5
+    for _, c in ipairs({ old, new, raider, officer }) do
+      assertEqual(c.Loot.LootLeader(), key("Oldlead"), "12 hours on: " .. c.name)
+    end
+    local ld = { c = key("Officer"), q = (w.time - 13 * 3600) * 1000, by = key("Oldlead") }
+    raider.RF.Profile.GetDB().lootLead = nil
+    sendRaw(w, new, "L_STATE", { to = key("Raider"), ld = ld }, raider)
+    assertEqual(raider.RF.Profile.GetDB().lootLead, nil, "an old one is not taken back in")
+
+    -- Leaving the group, and coming back to a raid where it still stands.
+    handTo()
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.RF.Profile.GetDB().lootLead, nil)
+    w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+    raider.Loot.OnRosterUpdate()
+    advance(w, 15)
+    assertEqual(raider.Loot.LootLeader(), key("Officer"), "learned again")
+
+    -- Logging in outside a group.
+    without(w, raider)
+    local db = raider.env.RoomFortyDB
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    client(w, "Raider", db)
+    assertEqual(db.lootLead, nil)
   end)
 
   test("6.2a loot: a test session is not sent even in a raid", function()
