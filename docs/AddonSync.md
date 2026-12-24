@@ -173,6 +173,11 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
   their session is gone, or when the module is switched off; never for tests.
 - A hand-over ends when you leave the group, are in none at login, or it is 12
   hours old. A `/reload` mid-raid keeps it.
+- It also ends when its target leaves or loses assist. The ended one keeps the
+  stamp, as `ld` without `c`, and at that exact stamp ended beats active on every
+  client, in any order.
+- On leaving the group, unsent `L_SYNC` and `L_STATE` and pending replies are
+  dropped. Unsent changes are kept.
 - `LOOT_CHANGED` with a nil session means the leader or roster may have changed:
   windows should redraw what depends on it.
 - Sessions are saved in `RoomFortyDB.lootSessions` for 7 days, at most 40.
