@@ -123,7 +123,17 @@ const PlansPage = () => {
     encounterId: number;
     difficultyId: number;
   } | null>(null);
-  const [week, setWeek] = React.useState(() => weekOf(Date.now()));
+  // Ticks once a minute so "This week" rolls over at reset with the tab open.
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const current = weekOf(now);
+  // null = follow the current week.
+  const [weekPick, setWeekPick] = React.useState<string | null>(null);
+  const week = weekPick ?? current;
+  const setWeek = (w: string) => setWeekPick(w === current ? null : w);
   const [view, setViewState] = React.useState<PlanView>(() => {
     const saved = local.getString(PREF.plansView, 'timeline');
     return isView(saved) ? saved : 'timeline';
@@ -485,7 +495,7 @@ const PlansPage = () => {
               </Button>
             </div>
           )}
-          {editor && <WeekPicker editor={editor} onWeek={setWeek} />}
+          {editor && <WeekPicker editor={editor} now={now} onWeek={setWeek} />}
           {syncLine && (
             <span
               className={cn(
