@@ -172,6 +172,9 @@ local function persistActiveEncounter()
       startedEpoch = RF.ServerTime() - math.max(0, RF.Now() - state.startedAt),
       phase = state.phase,
       phaseStartedEpoch = RF.ServerTime() - math.max(0, RF.Now() - state.phaseStartedAt),
+      -- `GetTime` runs on over a /reload and is exact; server time is whole seconds.
+      startedClock = state.startedAt,
+      phaseStartedClock = state.phaseStartedAt,
       phaseSource = state.phaseSource,
       realPhase = state.realPhase,
     }
@@ -216,6 +219,13 @@ function Bus.EndEncounter(encounterId, encounterName, difficultyId, groupSize, s
   RF.FireCallback("ENCOUNTER_ENDED", info)
 end
 
+-- Seconds since a saved moment, by `GetTime` when it agrees with the server's time.
+local function savedElapsed(epoch, clock, epochNow, now)
+  local byServer = math.max(0, epochNow - (tonumber(epoch) or epochNow))
+  local byClock = tonumber(clock) and now - clock
+  return byClock and math.abs(byClock - byServer) <= 2 and math.max(0, byClock) or byServer
+end
+
 -- After a real login the saved pull may be over and another one running: only a quick
 -- way back in still counts as the same pull.
 local RELOG_SECONDS = 60
@@ -239,8 +249,8 @@ function Bus.RecoverEncounterOnLogin(now, isRelog)
     saved = nil
   end
   if type(saved) == "table" and tonumber(saved.encounterId) and (epochNow - (tonumber(saved.startedEpoch) or 0)) < 1800 then
-    local elapsed = math.max(0, epochNow - (tonumber(saved.startedEpoch) or epochNow))
-    local phaseElapsed = math.max(0, epochNow - (tonumber(saved.phaseStartedEpoch) or epochNow))
+    local elapsed = savedElapsed(saved.startedEpoch, saved.startedClock, epochNow, t)
+    local phaseElapsed = savedElapsed(saved.phaseStartedEpoch, saved.phaseStartedClock, epochNow, t)
     state.inEncounter = true
     state.encounterId = saved.encounterId
     state.encounterName = saved.encounterName or "Boss"

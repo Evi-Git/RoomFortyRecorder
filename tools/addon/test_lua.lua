@@ -11526,6 +11526,34 @@ test("A7-F8: leaving a boss fight that never ended ends it at the loading screen
   end)
 end)
 
+test("A6-F10: the clocks are exact after a /reload, and fall back to the server's time", function()
+  for _, part in ipairs({ 0.05, 0.5, 0.95 }) do
+    local opts = { bigwigs = true, plans = { fightPlan({ late = { 60 } }) }, epoch = FIGHT_EPOCH + part }
+    fightGame(opts, function(g)
+      g.start()
+      g.stage(1)
+      g.run(20.3)
+      g.stage(2)
+      g.run(10.6)
+      local phaseAt = g.bus.phaseStartedAt
+      afterReload(g, opts, function(g2)
+        assertTrue(math.abs(g2.bus.startedAt - g.pull) < 0.01, "pull off by " .. g2.bus.startedAt - g.pull)
+        assertTrue(math.abs(g2.bus.phaseStartedAt - phaseAt) < 0.01)
+      end)
+    end)
+  end
+  -- The PC was restarted: its own clock says nothing about the pull.
+  local opts = { plans = { fightPlan({ late = { 60 } }) } }
+  fightGame(opts, function(g)
+    g.start()
+    g.run(30)
+    _G.RoomFortyDB.activeEncounter.startedClock = 5
+    afterReload(g, opts, function(g2)
+      assertTrue(math.abs(g2.bus.startedAt - g.pull) <= 1)
+    end)
+  end)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)
