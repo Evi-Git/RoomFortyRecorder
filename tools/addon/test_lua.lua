@@ -11682,6 +11682,63 @@ test("A7-F1: a pull timer goes ahead of a waiting plan, and never out after the 
   end)
 end)
 
+test("A7-F2/A6-F8: a push cut off by a pull arrives after the fight, and counts as sent only then", function()
+  local boss = fightPlan({ line = { 10 } }, { notes = {} })
+  for i = 1, 120 do boss.notes["n" .. i] = { t = i * 5, who = "all", text = "Line " .. i } end
+  local early, late = {}, {}
+  fightGame({ plans = { boss } }, function(g)
+    local out = throttled(g)
+    local LivePush = g.Rem.LivePush
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(LivePush.OnReadyCheck())
+    g.run(3)
+    local before, queued = #out, g.RF.Comms.GetQueueLength()
+    assertTrue(queued > 5)
+    assertFalse(LivePush.OnReadyCheck(), "it is still on its way")
+    g.start()
+    g.run(60)
+    assertEqual(#out, before)
+    g.finish()
+    g.run(60)
+    assertEqual(#out, before * 2 + queued, "the whole message again")
+    assertFalse(LivePush.OnReadyCheck(), "out by now")
+    for i, o in ipairs(out) do
+      local half = i <= before and early or late
+      half[#half + 1] = o.wire
+    end
+    -- Lost instead (not in a group any more): the next ready check sends it again.
+    local newer = fightPlan({}, { notes = boss.notes, planRev = boss.planRev + 1 })
+    g.rt.plan = newer
+    g.send = function() return 5 end
+    LivePush.OnReadyCheck()
+    g.send = nil
+    assertTrue(LivePush.OnReadyCheck())
+    assertFalse(LivePush.OnReadyCheck())
+  end)
+  local other = "RF1|zz-1|1/1|HELLO|P:B1"
+  local function arrives(rest, first)
+    local ok
+    fightGame({}, function(g)
+      local function get(wires) for _, w in ipairs(wires) do g.fire("CHAT_MSG_ADDON", "RF40", w, "RAID", "Officer-Area52") end end
+      get(early)
+      g.start()
+      g.run(60)
+      if first == "in the fight" then get({ other }) end
+      g.finish()
+      if first == "after it" then get({ other }) end
+      get(rest)
+      ok = _G.RoomFortyDB.livePush["3429-16"] ~= nil
+    end)
+    return ok
+  end
+  assertTrue(arrives(late, "after it"))
+  -- An older addon sends only the rest.
+  local rest = {}
+  for i = #early + 1, #late do rest[#rest + 1] = late[i] end
+  assertTrue(arrives(rest, "after it"))
+  assertTrue(arrives(rest, "in the fight"))
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

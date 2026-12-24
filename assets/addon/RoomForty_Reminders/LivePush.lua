@@ -16,7 +16,8 @@ local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {}
 local LivePush = {}
 Reminders.LivePush = LivePush
 
-local lastPushedRev = {}
+local lastPushedRev = {} -- by boss: what the raid was sent, down to the last packet
+local waitingRev = {} -- what is still in the send queue, or was lost there
 local pasteFrame = nil
 
 local function stampInGameRev()
@@ -41,7 +42,10 @@ function LivePush.PushPlan(plan, silent)
     return false
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
-  local chunks, sent, bytes, err = RF.Comms.Send("PLAN_PUSH", plan)
+  local rev = tonumber(plan.planRev) or 0
+  local chunks, sent, bytes, err = RF.Comms.Send("PLAN_PUSH", plan, nil, nil, function()
+    lastPushedRev[bossKey] = math.max(rev, lastPushedRev[bossKey] or 0)
+  end)
   if err == "payload_too_large" then
     if not silent then
       RF.PrintError(string.format(
@@ -53,7 +57,7 @@ function LivePush.PushPlan(plan, silent)
     end
     return false, 0, bytes, err
   end
-  lastPushedRev[bossKey] = tonumber(plan.planRev) or 0
+  waitingRev[bossKey] = rev
   if not silent then
     RF.Print(string.format(
       "Pushed plan %s (rev %s) — %d packet(s), %d bytes%s.",
@@ -86,10 +90,10 @@ function LivePush.ClearLivePush(bossKey)
   local cleared = Reminders.PlanMerge.ClearLivePush(bossKey)
   local pastes = Reminders.PlanMerge.ClearPaste(bossKey)
   if type(bossKey) == "string" and bossKey ~= "" then
-    lastPushedRev[bossKey] = nil
+    lastPushedRev[bossKey], waitingRev[bossKey] = nil, nil
     RF.Print(string.format("Cleared %d live-push override(s) and %d pasted note(s) for %s.", cleared, pastes, bossKey))
   else
-    lastPushedRev = {}
+    lastPushedRev, waitingRev = {}, {}
     RF.Print(string.format(
       "Cleared %d live-push override(s) and %d pasted note(s). Back to synced guild plans.",
       cleared,
@@ -353,6 +357,9 @@ function LivePush.OnReadyCheck()
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
   local rev = tonumber(plan.planRev) or 0
+  if rev <= (waitingRev[bossKey] or 0) and RF.Comms and RF.Comms.GetQueueLength() > 0 then
+    return false -- still on its way
+  end
   if rev > (lastPushedRev[bossKey] or 0) then
     return LivePush.PushPlan(plan, false)
   end
