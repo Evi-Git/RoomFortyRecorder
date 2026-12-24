@@ -61,7 +61,8 @@ function LivePush.PushPlan(plan, silent)
       tostring(plan.planRev or 0),
       chunks,
       bytes,
-      sent < chunks and " (queued until combat ends)" or ""
+      sent >= chunks and "" or RF.Comms.IsLockedDown() and " (queued until combat ends)"
+        or " (the rest follows at about one a second)"
     ))
   end
   return true, chunks, bytes

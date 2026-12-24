@@ -47,6 +47,13 @@ local RETRY_RESULTS = {
   [11] = true, -- AddOnMessageLockdown
 }
 
+-- Timers go out ahead of a plan that is still being sent.
+local URGENT = { PULL = true, BREAK = true }
+
+-- Seconds after which a message says something untrue ("10 seconds to the pull")
+-- and isn't sent any more, for example after the fight that held it up.
+local LIFETIME = { PULL = 2, BREAK = 2, QOL_DROP = 2 }
+
 local handlers = {}
 local assemblies = {}
 local outboundQueue = {}
@@ -531,8 +538,11 @@ function Comms.FlushQueue()
       break
     end
     local item = outboundQueue[i]
-    local res = transmitWire(item.wire, item.channel, item.target)
-    if res == 0 then
+    local expired = LIFETIME[item.kind] and RF.Now() - item.at > LIFETIME[item.kind]
+    local res = expired or transmitWire(item.wire, item.channel, item.target)
+    if expired then
+      table.remove(outboundQueue, i)
+    elseif res == 0 then
       table.remove(outboundQueue, i)
       sent = sent + 1
     elseif RETRY_RESULTS[res] then
@@ -569,16 +579,27 @@ function Comms.Send(kind, data, channel, target)
     return 0, 0, #encoded, "payload_too_large"
   end
   local waiting = flushScheduled and #outboundQueue > 0
+  local at = #outboundQueue + 1
+  if URGENT[kind] then
+    waiting, at = false, 1
+    while outboundQueue[at] and URGENT[outboundQueue[at].kind] do
+      at = at + 1
+    end
+  end
   for i = 1, #chunks do
     if #outboundQueue >= Comms.MAX_OUTBOUND_QUEUE then
       table.remove(outboundQueue, 1)
+      at = math.max(1, at - 1)
     end
-    outboundQueue[#outboundQueue + 1] = {
+    table.insert(outboundQueue, at, {
       wire = chunks[i],
+      kind = kind,
+      at = RF.Now(),
       channel = ch,
       target = tgt,
       attempts = 0,
-    }
+    })
+    at = at + 1
   end
   -- Behind packets that wait for a retry this one waits too.
   local sent = waiting and 0 or Comms.FlushQueue()

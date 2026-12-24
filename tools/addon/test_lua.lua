@@ -11640,6 +11640,48 @@ test("A6-F4: a note for eight bosses reaches the raid whole through the game's t
   end)
 end)
 
+test("A7-F1: a pull timer goes ahead of a waiting plan, and never out after the fight", function()
+  -- What reached the raid as a pull timer, in seconds since it was started.
+  local function pullsSent(out, from)
+    local times = {}
+    for _, o in ipairs(out) do
+      if string.find(o.wire, "|PULL|", 1, true) then times[#times + 1] = o.at - from end
+    end
+    return times
+  end
+  fightGame({}, function(g)
+    local out, whole = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(1, 60), true)
+    assertTrue(g.RF.Comms.GetQueueLength() > 12, "the note must not fit at once")
+    g.run(3)
+    local at = g.now
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+    g.run(10)
+    local times = pullsSent(out, at)
+    assertEqual(#times, 1)
+    assertTrue(times[1] <= 1.1, "sent after " .. times[1])
+    g.start()
+    g.run(60)
+    g.finish()
+    g.run(60)
+    assertEqual(#pullsSent(out, at), 1)
+    assertEqual(whole(), 2, "the note and the pull timer")
+  end)
+  -- Pulled before it was out: it must not start a countdown after the wipe.
+  fightGame({}, function(g)
+    local out = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(1, 60), true)
+    local at = g.now
+    g.RF.EncounterBus.RequestPull("10")
+    g.start()
+    g.run(60)
+    g.finish()
+    g.run(60)
+    assertEqual(#pullsSent(out, at), 0)
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+  end)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)
