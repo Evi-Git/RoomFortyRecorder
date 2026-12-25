@@ -1266,6 +1266,8 @@ local function handleSlash(msg)
     if RF.EncounterBus then RF.EncounterBus.RequestPull(rest) end
   elseif cmd == "break" then
     if RF.EncounterBus then RF.EncounterBus.RequestBreak(rest) end
+  elseif cmd == "loot" then
+    RF.FireCallback("LOOT_CMD", rest)
   elseif cmd == "qol" then
     local sub, arg = string.match(rest or "", "^(%S+)%s*(.*)$")
     if string.lower(sub or "") == "test" then
@@ -1292,7 +1294,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [boss] [difficulty] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf timers [on|off|test|check|stats] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [boss] [difficulty] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf timers [on|off|test|check|stats] · /rf loot [on|off|test] · /rf mute")
   end
 end
 
