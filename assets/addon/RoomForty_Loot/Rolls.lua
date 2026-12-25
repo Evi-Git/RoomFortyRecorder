@@ -20,12 +20,14 @@ local EXPIRY_MARGIN = 2 -- a window closing this near its end has timed out
 local DEFAULT_ROLL_MS = 30000
 local RECOVER_AFTER = 2 -- the roster and instance are not there right at login
 local LINK_TRIES = 5
+local ROSTER_TRIES, ROSTER_WAIT = 6, 5 -- after a /reload, before saved drops are given up
 local MAX_LINK = 200
 
 local open = {} -- rollID -> { l, expires, done, mine, b, d } for every roll still up
 local rolled = {} -- rollID -> the type anyone (hand, us, another addon) rolled
-local cantWin = {} -- item string -> we told the leader already
+local cantWin = {} -- item string -> we told the leader already, since the last kill
 local first, last = nil, nil -- the gathering window
+local rosterTries = 0 -- left, for drops saved before a /reload
 local flushEra, era = 0, 0
 local active = false
 local hooked = false
@@ -41,14 +43,16 @@ local function after(seconds, fn)
 end
 
 --- Saved, so a /reload between winning a drop and opening its session loses
---- nothing: the last boss kill, confirmed drops not in a session yet, and the
---- roll ids already dealt with.
+--- nothing: the last boss kill, confirmed drops not in a session yet, the roll
+--- ids already dealt with and what was seen per item. One table per character,
+--- as the saved data is the whole account's.
 local function saved()
-  local db = RF.Profile.GetDB()
-  local t = db.lootRolls
-  if not t or t.by ~= RF.GetPlayerKey() then
-    t = { by = RF.GetPlayerKey(), pending = {}, rolled = {}, seen = {} }
-    db.lootRolls = t
+  local db, me = RF.Profile.GetDB(), RF.GetPlayerKey()
+  db.lootRolls = db.lootRolls or {}
+  local t = db.lootRolls[me]
+  if not t then
+    t = { pending = {}, rolled = {}, seen = {} }
+    db.lootRolls[me] = t
   end
   return t
 end
@@ -89,6 +93,7 @@ local function rollInfo(rollID)
   local function yes(v) return not RF.IsSecret(v) and (v == true or v == 1) end
   local name, quality = r[3], r[5]
   if RF.IsSecret(name) then return nil end
+  if name == nil then return nil, true end -- not there yet
   return { quality = int(quality), need = yes(r[7]), greed = yes(r[8]), transmog = yes(r[14]) }
 end
 
@@ -154,7 +159,15 @@ local function flush()
   end
   first, last = nil, nil
   if #pending == 0 then return end
-  if not Loot.Running() then return dropPending() end
+  if not Loot.Running() then
+    -- Right after a /reload the roster may not say yet that we lead.
+    if rosterTries > 0 then
+      rosterTries = rosterTries - 1
+      return flushIn(ROSTER_WAIT)
+    end
+    return dropPending()
+  end
+  rosterTries = 0
   saved().pending = {}
   local bosses, order = {}, {}
   for _, drop in ipairs(pending) do
@@ -287,14 +300,14 @@ local function startRoll(rollID, rollTime, tries)
   end
   local difficulty = raidDifficulty()
   if not difficulty then return end
-  local info = rollInfo(rollID)
+  local info, late = rollInfo(rollID)
   local link = itemLink(rollID)
-  if not info or RF.IsSecret(link) then return end
+  if RF.IsSecret(link) then return end
   local ms = int(rollTime) or DEFAULT_ROLL_MS
-  local l = Rolls.ItemString(link)
+  local l = info and Rolls.ItemString(link)
   if not l then
     -- The client can lag behind the event; look again shortly.
-    if link == nil and (tries or 1) < LINK_TRIES then
+    if (late or info and link == nil) and (tries or 1) < LINK_TRIES then
       after(1, function() startRoll(rollID, ms - 1000, (tries or 1) + 1) end)
     end
     return
@@ -416,6 +429,7 @@ Loot.Words.add = Rolls.Add
 local function start()
   if active then return end
   active = true
+  rosterTries = #saved().pending > 0 and ROSTER_TRIES or 0
   if not hooked and type(hooksecurefunc) == "function" and type(RollOnLoot) == "function" then
     hooked = true
     -- Sees hand rolls without touching them.
@@ -438,7 +452,9 @@ local function stop()
     for event in pairs(EVENTS) do frame:UnregisterEvent(event) end
   end
   dropPending()
-  RF.Profile.GetDB().lootRolls = nil
+  local db = RF.Profile.GetDB()
+  db.lootRolls[RF.GetPlayerKey()] = nil
+  if not next(db.lootRolls) then db.lootRolls = nil end
   open, rolled, cantWin = {}, {}, {}
 end
 
@@ -458,6 +474,7 @@ end)
 RF.RegisterCallback("LOOT_LEADER_ROLLED", Rolls, function(_, roll) leaderRolled(roll) end)
 RF.RegisterCallback("ENCOUNTER_ENDED", Rolls, function(_, info)
   if not active or not info or not info.success or not int(info.encounterId) then return end
+  cantWin = {}
   saved().kill = { id = info.encounterId, d = int(info.difficultyId) or 0, at = RF.ServerTime() }
 end)
 

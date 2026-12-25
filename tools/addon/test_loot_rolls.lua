@@ -681,6 +681,57 @@ test("6.2 rolls: a window closing a second before its time is up has timed out",
   assertEqual(#sessions(old), 0)
 end)
 
+test("6.2 rolls: roll info that is late is looked for again, not taken as a no", function()
+  local w, old, _, raider, _, all = raid()
+  W.advance(w, 5)
+  local mine, theirs = old.env.GetLootRollItemInfo, raider.env.GetLootRollItemInfo
+  old.env.GetLootRollItemInfo, raider.env.GetLootRollItemInfo = function() end, function() end
+  drop(all, 1, RING)
+  old.env.GetLootRollItemInfo, raider.env.GetLootRollItemInfo = mine, theirs
+  W.advance(w, 10)
+  assertEqual(said(old, "You can't win"), 0)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
+end)
+
+test("6.2 rolls: drops saved before a /reload wait for a slow roster, not for ever", function()
+  for _, comesBack in ipairs({ true, false }) do
+    local w, old, _, _, _, all = raid()
+    drop(all, 1, RING)
+    W.advance(w, 2)
+    local back = reload(w, old, true)
+    w.leader, w.assist = "Nobody", {}
+    W.advance(w, 12)
+    assertEqual(said(back, "are in no loot session"), 0, "still trying")
+    if comesBack then w.leader = "Oldlead" end
+    W.advance(w, 40)
+    assertEqual(#sessions(back), comesBack and 1 or 0)
+    assertEqual(said(back, "are in no loot session"), comesBack and 0 or 1)
+  end
+end)
+
+test("6.2 rolls: what is saved is per character; switching off clears only ours", function()
+  local w, old = raid()
+  drop({ old }, 1, RING)
+  W.advance(w, 2)
+  local db = old.env.RoomFortyDB
+  db.lootRolls["alt-testrealm"] = { pending = { "kept" }, rolled = {}, seen = {} }
+  drop({ old }, 2, HELM)
+  old.RF.SetModuleEnabled("Loot", false)
+  assertEqual(db.lootRolls[key("Oldlead")], nil)
+  assertEqual(db.lootRolls["alt-testrealm"].pending[1], "kept")
+end)
+
+test("6.2 rolls: a drop we can't win is said once per boss", function()
+  local w, old = raid()
+  drop({ old }, 1, RING, { need = false })
+  drop({ old }, 2, RING, { need = false })
+  assertEqual(said(old, "You can't win"), 1)
+  kill({ old }, 3420)
+  drop({ old }, 3, RING, { need = false })
+  assertEqual(said(old, "You can't win"), 2)
+end)
+
 test("6.2 add: a council member with assist opens a session for what they hold", function()
   local w, _, new, raider = raid()
   kill({ new }, 3420)
