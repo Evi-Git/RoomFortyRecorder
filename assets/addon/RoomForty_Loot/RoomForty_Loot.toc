@@ -1,0 +1,12 @@
+## Interface: 120107, 120105, 120100
+## Title: Room Forty - Loot Council
+## Notes: Loot sessions, answers, votes and awards for the guild's loot council. Off until you turn it on (/rf loot on).
+## Author: Room Forty
+## Version: 0.2.5
+## Dependencies: RoomForty
+## OptionalDeps: RoomForty_Data
+
+Setup.lua
+Session.lua
+Sync.lua
+Test.lua

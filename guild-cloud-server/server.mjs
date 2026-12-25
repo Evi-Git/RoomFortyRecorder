@@ -1619,6 +1619,9 @@ const addonSync = createAddonSync({
   hub,
   personal: createPersonal({ storage: STORAGE }),
   canUser: (discordId, key) => permissions.canUser(discordId, key),
+  // For the loot council list: "no" and "Discord can't say" are told apart.
+  checkUser: (discordId, key) => permissions.checkUser(discordId, key),
+  warmMemberRoles,
 });
 
 // A public /link/<id> page for a video (Discord embeds it as a player).
