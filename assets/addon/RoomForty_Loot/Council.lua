@@ -393,7 +393,7 @@ end
 
 local function select_(i)
   if state.item ~= i then
-    state.item, state.who, state.unfolded = i, nil, {}
+    state.item, state.who, state.unfolded, state.noPick = i, nil, {}, nil
   end
   if ui and ui.ask then ui.ask:Hide() end
 end
@@ -447,7 +447,12 @@ local function award(s, i, key)
     -- Another lead may have given this copy while we were being asked.
     if Session.Winner(s, i, copy) or not Loot.Award(s.id, i, copy, key, answerId) then return end
     if not View.Free(s, i) then
-      select_(View.NextItem(s, i) or i)
+      local nextItem = View.NextItem(s, i)
+      if nextItem then
+        select_(nextItem)
+        -- A second click meant for this item must not award the next one.
+        state.noPick = true
+      end
     end
     schedule()
   end
@@ -926,7 +931,7 @@ local function drawItem(s, ctx)
 
   local hide = View.VotesHidden(s, i)
   local rows = View.Rows(s, i, ctx, hide)
-  if not state.who and rows[1] then state.who = rows[1].key end
+  if not state.who and not state.noPick and rows[1] then state.who = rows[1].key end
   local used, y, picked = 0, 0, nil
   local function draw(row)
     used = used + 1

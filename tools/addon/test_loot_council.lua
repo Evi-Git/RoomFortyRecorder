@@ -563,6 +563,29 @@ t.mocked(function(mock)
     end
   end)
 
+  test("6.2c council: a double click on Award does not award the next item too", function()
+    local w, a, _, r = raid()
+    local sid = boss(w, a)
+    r.Loot.Answer(sid, 1, "tmog")
+    r.Loot.Answer(sid, 2, "1p")
+    step(w)
+    a.Loot.Award(sid, 1, 1, key("Newlead"), "tmog")
+    step(w)
+    click(ui(a).side.award)
+    step(w) -- one frame: the window is on the token now
+    assertEqual(ui(a).itemName:GetText(), "Token")
+    click(ui(a).side.award)
+    step(w)
+    assertEqual(a.Loot.Session.Winner(a.Loot.Get(sid), 2, 1), nil)
+    assertFalse(ui(a).side.award:IsShown(), "nobody is preselected")
+    click(rowOf(a, "Raider"))
+    step(w)
+    assertTrue(ui(a).side.award:IsShown())
+    -- Another item picked by hand starts on its first row as before.
+    pickTile(w, a, 1)
+    assertEqual(ui(a).side.name:GetText(), "Raider")
+  end)
+
   _G.RoomFortyLootCouncil = nil
 end)
 
