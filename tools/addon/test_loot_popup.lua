@@ -619,6 +619,25 @@ test_("6.2b popup: an answer that can't be sent says so and is kept to try again
   assertEqual(lead.Loot.Session.Answer(lead.Loot.Get(sid), 1, key("Raider")).n, "weak ring")
 end)
 
+test_("6.2b popup: a stamp from the future never stretches the clock", function(w, lead, c)
+  local sid = drop(w, lead)
+  lead.RF.Profile.GetDB().lootSeq = (w.time + 3600) * 1000
+  lead.Loot.SetItemState(sid, 1, "again")
+  W.advance(w, 1)
+  assertEqual(frame(c).time:GetText(), "5:00")
+  W.advance(w, 60)
+  assertEqual(frame(c).time:GetText(), "4:00", "and it counts down")
+  W.advance(w, 241)
+  assertFalse(shown(c))
+  local other = drop(w, lead)
+  lead.RF.Profile.GetDB().lootSeq = (w.time + 3600) * 1000
+  lead.Loot.Award(other, 1, 1, key("Raider"), "tmog")
+  W.advance(w, 1)
+  assertTrue(popup(c).Open())
+  W.advance(w, 61)
+  assertEqual(card(c, other), nil, "You won this still ends")
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()

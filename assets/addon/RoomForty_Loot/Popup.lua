@@ -30,6 +30,7 @@ local queued, ticking, asked = false, false, false -- asked: the command came mi
 local retrying = false
 local comeBack = false -- a fight hid a note not yet sent
 local drafts, noteOpen, editing = {}, {}, {} -- by item key: typed text, box shown, card reopened
+local firstSeen = {} -- stamps ahead of our clock: when we first saw each
 local showOthers = false
 local ui = nil
 
@@ -57,6 +58,13 @@ local function wishlistRank(me, itemId)
   return nil -- no wishlist data for us: say nothing rather than "not on it"
 end
 
+--- A stamp's server time, or for one ahead of our clock the time we first saw it.
+local function notAhead(key, at, now)
+  key = key .. ":" .. at
+  if not firstSeen[key] and at > now then firstSeen[key] = now end
+  return math.min(at, firstSeen[key] or at)
+end
+
 --- What a card shows about one item. `test` items are made up, so the game never
 --- loads them: name them ourselves and let everyone answer.
 local function describe(s, i, class)
@@ -76,7 +84,9 @@ local function itemEntry(s, i, me, now)
   for copy = 1, item.c do
     local winner = Session.Winner(s, i, copy)
     if winner then awarded = awarded + 1 end
-    if winner == me then wonAt = math.max(wonAt or 0, item.awards[copy].q / 1000) end
+    if winner == me then
+      wonAt = math.max(wonAt or 0, notAhead(s.id .. ":" .. i .. ":won", item.awards[copy].q / 1000, now))
+    end
   end
   if wonAt then
     if now - wonAt > Popup.WON_SECONDS then return nil end
@@ -84,7 +94,7 @@ local function itemEntry(s, i, me, now)
     return nil
   end
   -- Asking again gives a fresh answer time, or nobody would see it after 5 minutes.
-  local start = math.max(s.t, item.again and item.again.q / 1000 or 0)
+  local start = notAhead(s.id .. ":" .. i, math.max(s.t, item.again and item.again.q / 1000 or 0), now)
   local answer, old = Session.Answer(s, i, me), item.answers[me]
   return {
     key = s.id .. ":" .. i, sid = s.id, i = i, s = s, copies = item.c, l = item.l,
