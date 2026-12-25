@@ -191,14 +191,20 @@ local function plainName(name)
 end
 
 local plainSounds = { names = {}, count = 0 } -- plain name -> SharedMedia name
+local NO_SOUNDS = {}
+local plainKeys = {} -- asked name -> plain name; a countdown asks on every frame
 
 local function sharedSoundLike(lsm, soundName)
-  local key = plainName(soundName)
+  local key = plainKeys[soundName]
+  if not key then
+    key = plainName(soundName)
+    plainKeys[soundName] = key
+  end
   local found = plainSounds.lsm == lsm and plainSounds.names[key]
   if found then
     return found
   end
-  local list = type(lsm.List) == "function" and lsm:List("sound") or {}
+  local list = type(lsm.List) == "function" and lsm:List("sound") or NO_SOUNDS
   if plainSounds.lsm ~= lsm or #list > plainSounds.count then
     plainSounds.lsm, plainSounds.count, plainSounds.names = lsm, #list, {}
     for i = 1, #list do
