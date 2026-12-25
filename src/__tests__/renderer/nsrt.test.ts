@@ -24,7 +24,7 @@ describe('Copy for NSRT', () => {
     );
   });
 
-  test("by phase: seconds into each phase, an intermission is a half as in NSRT", () => {
+  test('by phase: seconds into each phase, an intermission is a half as in NSRT', () => {
     const phases = [
       { name: 'Stage One', short: 'P1', from: 0, to: 95, id: 1 },
       { name: 'Intermission', short: 'Int', from: 95, to: 112, id: 2 },

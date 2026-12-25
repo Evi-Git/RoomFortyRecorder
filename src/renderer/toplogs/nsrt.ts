@@ -49,7 +49,11 @@ export const nsrtString = ({
   const head = `EncounterID:${encounterId};Difficulty:${
     DIFFICULTY[difficultyId] ?? 'Mythic'
   };Name:${clean(bossName)};`;
-  const numbered = phases.map((p, i) => ({ n: i + 1, t: p.from, label: p.name }));
+  const numbered = phases.map((p, i) => ({
+    n: i + 1,
+    t: p.from,
+    label: p.name,
+  }));
   const lines = [...casts]
     .sort((a, b) => a[0] - b[0])
     .map(([t, spellId]) => {
