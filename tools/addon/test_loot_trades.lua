@@ -711,6 +711,20 @@ test("6.2d ledger: a row keeps its item name while the item isn't loaded again",
   assertEqual(row.itemName, "Test Ring")
 end)
 
+test("6.2d trades: the reagent bag is looked in too", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  local inReagents = { link = RING, bound = true, left = 6000 }
+  old.env.C_Container.GetContainerNumSlots = function(bag) return bag == 5 and 1 or 0 end
+  old.env.C_Container.GetContainerItemInfo = function(bag)
+    if bag == 5 then return { itemID = 900001, hyperlink = RING, isBound = true } end
+  end
+  old.env.C_TooltipInfo.GetBagItem = function() return { lines = { { leftText = string.format(TRADE_TEXT, duration(inReagents.left)) } } } end
+  old.Loot.Trades.Scan()
+  assertFalse(old.Loot.Trades.Owed()[1].about, "found, with its timer")
+end)
+
 test("6.2d ledger: never a test session; old and surplus rows are dropped", function()
   local w, old = raid()
   old.Loot.Command("test")

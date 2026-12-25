@@ -207,8 +207,8 @@ in the ledger.
 
 ## Loot sessions
 
-`RoomForty_Loot` holds our own loot council's sessions (no windows or trades
-yet). It is **off** by default (`modules.Loot.enabled`); while off it
+`RoomForty_Loot` holds our own loot council's sessions, its windows and the trade
+list. It is **off** by default (`modules.Loot.enabled`); while off it
 registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
 on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
 
@@ -319,7 +319,7 @@ actions above, so their sender checks apply.
 Whoever opened a session holds its drops and hands them over (`/rf loot trades`).
 Nothing is sent for it beyond `L_GIVEN`.
 
-- The holder's addon finds each owed copy by item id and item level in bags 0–4,
+- The holder's addon finds each owed copy by item id and item level in bags 0–5 (the reagent bag too),
   one bag slot per copy, and reads the time left from the tooltip
   (`BIND_TRADE_TIME_REMAINING`). Without a readable time it shows the session's
   opening time + 2 h as "about".

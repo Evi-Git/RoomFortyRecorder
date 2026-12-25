@@ -15,7 +15,7 @@ local AMBER, LAST_CALL = 30 * 60, 10 * 60
 local STALE = 4 * 3600 -- this long past the deadline it leaves the list
 local ROW_KEEP, ROW_MAX = 30 * 24 * 3600, 500
 local TRADE_SLOTS = 6
-local LAST_BAG = 4 -- gear never goes into the reagent bag
+local LAST_BAG = 5 -- the five bags and the reagent bag
 
 local bags = {} -- entry key -> the bag item promised to it
 local candidates = {} -- entry key -> every bag item that could be it, best first
