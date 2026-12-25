@@ -596,6 +596,17 @@ test("6.2 rolls: a roll id that comes round again does not look rolled", functio
   assertEqual(#sessions(old), 2)
 end)
 
+test("6.2 rolls: a window closing a second before its time is up has timed out", function()
+  local w, old, _, raider, _, all = raid()
+  old.ack = false
+  drop(all, 1, RING)
+  W.advance(w, 59)
+  old.fire("CANCEL_LOOT_ROLL", 1)
+  W.advance(w, 15)
+  assertEqual(list(raider.rolls), "")
+  assertEqual(#sessions(old), 0)
+end)
+
 test("6.2 add: a council member with assist opens a session for what they hold", function()
   local w, _, new, raider = raid()
   kill({ new }, 3420)
