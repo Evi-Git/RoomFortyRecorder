@@ -11273,6 +11273,8 @@ test("6.7: a pasted copy of an item line does not cue twice", function()
   withSpellsAndItems("Healthstone", function()
     assertEqual(count(nil), 1)
     assertEqual(count({ offset = 20 }, 40), 1, "moved onto the copy")
+    assertEqual(count({ offset = 20 }), 1, "moved away from the copy")
+    assertEqual(count({ hidden = true }), 0, "hidden")
     assertEqual(count(nil, 20, 642), 2, "another spell is another line")
     -- Shown as another spell, what you press is still a repeat.
     plan.cds.c1 = { row = "r1", spellId = 6262, showSpellId = 642, t = 20 }
