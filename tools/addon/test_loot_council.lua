@@ -8,10 +8,6 @@ local key, RING, TOKEN = W.key, W.RING, W.TOKEN
 local FILES = { "RoomForty/Theme.lua", "RoomForty/Widgets.lua", "RoomForty_Loot/Council.lua" }
 local CLASS = { Oldlead = "PALADIN", Newlead = "DRUID", Raider = "MAGE", Officer = "PRIEST", Spare = "ROGUE" }
 
--- The mocked suite runs once per caller; a frame name left by an earlier run
--- would fail one of its own tests.
-_G.RoomFortyTimelineFrame = nil
-
 t.mocked(function(mock)
   local function setup(env, c)
     c.frames = {}

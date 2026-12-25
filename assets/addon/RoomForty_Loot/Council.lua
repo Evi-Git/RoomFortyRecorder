@@ -1162,12 +1162,14 @@ RF.RegisterCallback("ENCOUNTER_ENDED", Council, function()
   Council.Apply()
 end)
 
--- After every file has loaded: `/rf loot council`, and a session still open from
--- before a /reload.
+Loot.Words.council = function() Council.Command() end
+
+-- A session still open from before a /reload.
 RF.RegisterCallback("CORE_READY", Council, function()
-  local command = Loot.Command
-  Loot.Command = function(rest)
-    if string.lower(RF.Trim(rest or "")) == "council" then return Council.Command() end
+  if C_Timer and C_Timer.After then C_Timer.After(1, autoOpen) end
+end)
+
+return Council.Command() end
     if command then return command(rest) end
   end
   if C_Timer and C_Timer.After then C_Timer.After(1, autoOpen) end
