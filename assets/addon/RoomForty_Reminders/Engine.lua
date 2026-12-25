@@ -1050,6 +1050,11 @@ end
 -- ---- Live WoW Runtime Hooks ------------------------------------------------
 
 function Reminders:OnEnable()
+  -- Turned back on during a pull: go on where the fight is.
+  local bus = RF.EncounterBus and RF.EncounterBus.GetState()
+  if bus and bus.inEncounter and Engine.RecoverSession(bus) then
+    return
+  end
   Engine.LoadDefaultPreview()
 end
 

@@ -11814,6 +11814,23 @@ test("A6-F11: a line said on the saved time is said again when the phase really 
   end)
 end)
 
+test("A6-F12: Reminders turned off and on during a pull go on", function()
+  local timeline = fightPhases({ "Stage One", "Stage Two" }, {})
+  local plan = fightPlan({ gone = { 3 }, off = { 6 }, p1 = { 20 }, p2 = { 45, 2, 5 } })
+  fightGame({ plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(5)
+    g.RF.SetModuleEnabled("Reminders", false)
+    g.run(5)
+    g.RF.SetModuleEnabled("Reminders", true)
+    assertTrue(g.rt.active)
+    g.run(45)
+    assertEqual(g.said(), "gone@3 p1@20 p2@45")
+    g.finish()
+    assertFalse(g.rt.active)
+  end)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)
