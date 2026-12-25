@@ -39,12 +39,6 @@ local schedule
 -- ---- What to list (no frames) ----------------------------------------------
 
 --- What the raider closed the popup on: sid -> { [i] = "ask again" stamp seen, or 0 }.
-local function hiddenStore()
-  local d = RF.Profile.GetDB()
-  d.lootPopupHidden = d.lootPopupHidden or {}
-  return d.lootPopupHidden
-end
-
 local function wishlistRank(me, itemId)
   local data = RF.GetData()
   local chars = data and type(data.loot) == "table" and data.loot.chars
@@ -150,7 +144,7 @@ end
 
 --- Is there something new enough to open the popup by itself?
 local function hasNews(view)
-  local hidden, now = hiddenStore(), RF.ServerTime()
+  local hidden, now = RF.Profile.GetDB().lootPopupHidden or {}, RF.ServerTime()
   for _, e in ipairs(view.rows) do
     if not e.answer and not e.won and now < e.deadline then
       local seen = hidden[e.sid]
@@ -162,17 +156,19 @@ end
 
 --- Closed by hand: stay closed for every drop known now.
 local function dismiss()
-  local hidden, store = hiddenStore(), Loot.Sessions()
+  local d, store, enabled = RF.Profile.GetDB(), Loot.Sessions(), Loot.IsEnabled()
+  local hidden = d.lootPopupHidden or {}
   for sid in pairs(hidden) do
-    if not store[sid] then hidden[sid] = nil end
+    if enabled and not store[sid] then hidden[sid] = nil end
   end
   for sid, s in pairs(store) do
-    if not s.closed then
+    if not s.closed and (s.x or enabled) then
       local seen = {}
       for i, item in pairs(s.items) do
         if item.l then seen[i] = item.again and item.again.q or 0 end
       end
       hidden[sid] = seen
+      d.lootPopupHidden = hidden -- made only when there is something to keep
     end
   end
 end

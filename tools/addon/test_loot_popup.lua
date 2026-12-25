@@ -638,6 +638,26 @@ test_("6.2b popup: a stamp from the future never stretches the clock", function(
   assertEqual(card(c, other), nil, "You won this still ends")
 end)
 
+test_("6.2b popup: with the module off nothing is saved, except for a test session", function(w, lead, c)
+  local real = drop(w, lead)
+  c.RF.SetModuleEnabled("Loot", false)
+  local db = c.RF.Profile.GetDB()
+  db.lootPopupHidden = nil
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 3)
+  assertEqual(db.lootPopupHidden, nil)
+  c.Loot.Command("test")
+  W.advance(w, 1)
+  click(frame(c).closeBtn)
+  local n = 0
+  for sid in pairs(db.lootPopupHidden) do
+    n = n + 1
+    assertTrue(sid ~= real and c.Loot.Get(sid).x ~= nil)
+  end
+  assertEqual(n, 1)
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()
