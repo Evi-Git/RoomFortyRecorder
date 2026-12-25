@@ -542,6 +542,28 @@ test("6.2d ledger: two leads never leave one id with two winners, and either can
   assertEqual(count(rows(raider)), 0)
 end)
 
+test("6.2d ledger: two leads awarding in the same second make two ids; an id from before still works", function()
+  local w, old, new, raider = raid()
+  local sid = open(w, old)
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  assertTrue(new.Loot.Award(sid, 1, 1, key("Officer"), "tmog"))
+  local a, b = old.Loot.Get(sid).items[1].awards[1], new.Loot.Get(sid).items[1].awards[1]
+  assertEqual(a.q, b.q, "the same second and the same number")
+  assertTrue(a.r ~= b.r, "one id each")
+  for _, r in ipairs({ a.r, b.r }) do
+    assertTrue(#r <= 61 and string.match(r, "^[%w_%-]+$") ~= nil, "the server takes it: " .. r)
+  end
+  W.deliver(w)
+  -- An award made by an earlier build keeps its id through a change and an undo.
+  local before = "rf-" .. sid .. "-2-1-abc12345"
+  raider.Loot.Session.ApplyAward(raider.Loot.Get(sid), 2, 1, key("Raider"), "tmog", before, 1, key("Oldlead"))
+  old.Loot.Session.ApplyAward(old.Loot.Get(sid), 2, 1, key("Raider"), "tmog", before, 1, key("Oldlead"))
+  assertTrue(old.Loot.Undo(sid, 2, 1))
+  W.deliver(w)
+  assertEqual(raider.Loot.Session.Winner(raider.Loot.Get(sid), 2, 1), nil)
+  assertEqual(raider.Loot.Get(sid).items[2].awards[1].r, before)
+end)
+
 test("6.2d ledger: never a test session; old and surplus rows are dropped", function()
   local w, old = raid()
   old.Loot.Command("test")

@@ -906,11 +906,17 @@ local function base36(n)
   return out
 end
 
-local function newSessionId(t)
-  local hash = 5381
-  for i = 1, #RF.GetPlayerKey() do
-    hash = (hash * 33 + string.byte(RF.GetPlayerKey(), i)) % 2147483647
+--- A number from our character key, to tell our ids from another writer's.
+local function writerHash()
+  local me, hash = RF.GetPlayerKey(), 5381
+  for i = 1, #me do
+    hash = (hash * 33 + string.byte(me, i)) % 2147483647
   end
+  return hash
+end
+
+local function newSessionId(t)
+  local hash = writerHash()
   local sid, n = base36(t) .. "-" .. base36(hash), 1
   local store = db().lootSessions
   while store[sid] do
@@ -1007,9 +1013,10 @@ local function award(sid, i, copy, winner, a)
   local q = nextQ()
   -- The ledger skips ids it knows, so a new winner needs a new one. A changed
   -- answer keeps it, and an undo names the award it takes back. Two leads at
-  -- once make two ids; the winning stamp's is the one everyone keeps.
+  -- once make two ids (the writer is in it, as their `q` can be equal); the
+  -- winning stamp's is the one everyone keeps.
   local r = cur and (winner == nil or cur.c == winner) and cur.r
-    or "rf-" .. sid .. "-" .. i .. "-" .. copy .. "-" .. base36(q)
+    or "rf-" .. sid .. "-" .. i .. "-" .. copy .. "-" .. base36(q) .. "-" .. base36(writerHash() % 1679616)
   Session.ApplyAward(s, i, copy, winner, a, r, q, RF.GetPlayerKey())
   postFor(s, "award" .. sid .. ":" .. i .. ":" .. copy, "L_AWARD",
     { s = sid, i = i, k = copy, c = winner, a = a, r = r, q = q })

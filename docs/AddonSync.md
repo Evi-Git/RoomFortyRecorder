@@ -236,7 +236,8 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
   members hear it and stay quiet. One message is a session header `{ s, to,
   m = { b, d, t, n, q, by }, cl? }`, the hand-over `{ to, ld = { c, q, by } }`,
   or part of one item `{ s, to, i, it, st, ag, w, a, v }`.
-- Award id: `rf-<session>-<item>-<copy>-<base36 q>`. A new winner gets a new
+- Award id: `rf-<session>-<item>-<copy>-<base36 q>-<writer hash>` (ids without the
+  hash, from earlier builds, stay valid). A new winner gets a new
   id; the same winner with a changed answer keeps it; an undo carries the id it
   takes back. Two leads awarding one copy at once settle on one winner and id.
   Ledger rows follow this (see "Awards to the ledger" below).
