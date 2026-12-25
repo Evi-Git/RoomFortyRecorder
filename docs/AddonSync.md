@@ -170,6 +170,58 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
 - At most 2000 awards per call.
 
+## Loot sessions
+
+`RoomForty_Loot` holds our own loot council's sessions (no windows, rolling or
+trades yet). It is **off** by default (`modules.Loot.enabled`); while off it
+registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
+on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
+
+Answer buttons and the council list come from `Data.lua` `loot.setup`. Messages
+go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
+
+| Kind | Payload | Accepted from |
+| --- | --- | --- |
+| `L_OPEN` | `s, b, d, t, x, n, q` | council with lead or assist |
+| `L_ITEM` | `s, i, l, c, q` | council with lead or assist |
+| `L_ANS` | `s, i, a, n, w, q` | anyone in the group, for themselves |
+| `L_VOTE` | `s, i, c, v, q` | council |
+| `L_AWARD` | `s, i, k, c, a, r, q` | council with lead or assist |
+| `L_ITEMSTATE` | `s, i, o, q` | council with lead or assist |
+| `L_CLOSE` | `s, q` | council with lead or assist |
+| `L_LEAD` | `c, q` | the current loot leader |
+| `L_SYNC` | `s?` | anyone in the group (once per login or group join) |
+| `L_STATE` | see below | council |
+
+- The higher `q` wins, then the higher character key, so order and repeats don't
+  matter. Answers older than the latest "again" don't count.
+- Only council members answer `L_SYNC`, the lowest key first, and the same
+  asker at most once per 20 s.
+- `L_STATE` goes to the raid channel addressed with `to`, so other council
+  members hear it and stay quiet. One message is a session header `{ s, to,
+  m = { b, d, t, n, q, by }, cl? }`, the hand-over `{ to, ld = { c, q, by } }`,
+  or part of one item `{ s, to, i, it, st, ag, w, a, v }`.
+- Award id: `rf-<session>-<item>-<copy>-<base36 q>`. A new winner gets a new
+  id; the same winner with a changed answer keeps it; an undo carries the id it
+  takes back. Two leads awarding one copy at once settle on one winner and id.
+  6.2d must export only settled awards; how to handle an undo after export is
+  still open for 6.2d.
+- Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
+  them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
+  their session is gone, or when the module is switched off; never for tests.
+- A hand-over ends when you leave the group, are in none at login, or it is 12
+  hours old. A `/reload` mid-raid keeps it.
+- It also ends when its target leaves or loses assist. The ended one keeps the
+  stamp, as `ld` without `c`, and at that exact stamp ended beats active on every
+  client, in any order.
+- When members pass a hand-over on to a newcomer, a newer one (or its end) is
+  still sent after someone else has sent an older one.
+- On leaving the group, unsent `L_SYNC` and `L_STATE` and pending replies are
+  dropped. Unsent changes are kept.
+- `LOOT_CHANGED` with a nil session means the leader or roster may have changed:
+  windows should redraw what depends on it.
+- Sessions are saved in `RoomFortyDB.lootSessions` for 7 days, at most 40.
+
 ## In-game personal layer and interop
 
 - **Pasted notes** (`/rf paste`) are the raider's own entries in
