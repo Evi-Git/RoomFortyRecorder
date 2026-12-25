@@ -492,8 +492,8 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     releaseFirst();
     await p1;
 
-    // Wait a tick for the queued forced sync in finally() to complete.
-    await new Promise((r) => setTimeout(r, 30));
+    // The queued forced sync runs from finally().
+    await until(() => sync.getStatus().bundleHash === 'second22');
     expect(mockAddonBundleRequest).toHaveBeenCalledTimes(2);
     expect(mockAddonBundleRequest).toHaveBeenNthCalledWith(2, null);
     expect(sync.getStatus().bundleHash).toBe('second22');
@@ -1069,7 +1069,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       await sync.syncNow(false);
       sync.start(); // registers the sign-in listener
       const scanning = sync.scanSavedVariablesPersonal();
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => mockAddonPersonalRequest.mock.calls.length === 1);
       expect(mockAddonPersonalRequest).toHaveBeenCalledTimes(1);
       mockSignInState = 'signedOut';
       signInListeners.forEach((fn) => fn({ state: 'signedOut' }));
@@ -1368,7 +1368,9 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         expect(view.bosses[0].overrides.map((x) => x.reminderId)).toEqual([
           'cd:a',
         ]);
-        await new Promise((r) => setTimeout(r, 50));
+        await until(
+          () => mockAddonBundleRequest.mock.calls.length > bundleCalls,
+        );
         expect(mockAddonBundleRequest.mock.calls.length).toBeGreaterThan(
           bundleCalls,
         );
@@ -1940,6 +1942,20 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       expect(writes()).toBe(3);
     } finally {
       rename.mockRestore();
+    }
+  });
+
+
+  test('a sync still running at stop() leaves no folder watcher behind', async () => {
+    const sync = WowAddonSync.getInstance();
+    await sync.refreshEnvironment();
+    sync.stop();
+    const watch = jest.spyOn(fs, 'watch');
+    try {
+      await sync.refreshEnvironment();
+      expect(watch).not.toHaveBeenCalled();
+    } finally {
+      watch.mockRestore();
     }
   });
 });

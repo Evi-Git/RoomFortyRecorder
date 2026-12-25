@@ -248,6 +248,9 @@ export default class WowAddonSync {
 
   private started = false;
 
+  /** A sync still running at `stop()` must not arm the watchers again. */
+  private stopped = false;
+
   private unsubscribeLive: (() => void) | null = null;
 
   private unsubscribeLiveStatus: (() => void) | null = null;
@@ -590,6 +593,7 @@ export default class WowAddonSync {
   public start(): void {
     if (this.started) return;
     this.started = true;
+    this.stopped = false;
 
     Poller.getInstance().on(WowProcessEvent.STOPPED, this.onWowStopped);
 
@@ -720,6 +724,7 @@ export default class WowAddonSync {
       Poller.getInstance().off(WowProcessEvent.STOPPED, this.onWowStopped);
     }
     this.started = false;
+    this.stopped = true;
     this.personalSession += 1;
     this.pendingPersonalScan = false;
     this.clearTransientTimers();
@@ -922,6 +927,7 @@ export default class WowAddonSync {
    * in which case they are also scanned: a file may already be waiting.
    */
   private refreshWatchers(retailDir: string | null): boolean {
+    if (this.stopped) return false;
     const sameDir = this.watchersArmed && retailDir === this.watchedRetailDir;
     if (
       sameDir &&
