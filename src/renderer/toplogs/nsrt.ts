@@ -6,10 +6,11 @@
  * The format (NSRT's import, as wowutils exports it):
  *   EncounterID:3513;Difficulty:Mythic;Name:Kith'ix;
  *   time:13;ph:1;tag:Jawnathanx;spellid:51271;
- * `time` is seconds into phase `ph` (NSRT follows the boss mod's phases).
- * By phase uses Warcraft Logs' phase IDs; "From the pull" puts everything
+ * `time` is seconds into phase `ph`, numbered as NSRT does (1, 2, 2.5 for an
+ * intermission, 3; plans/export.ts). "From the pull" puts everything
  * in phase 1 with times from the pull, which works whatever the phases.
  */
+import { nsrtPhase } from '../plans/export';
 import type { Phase } from './timeline';
 
 export type NsrtOptions = {
@@ -48,6 +49,7 @@ export const nsrtString = ({
   const head = `EncounterID:${encounterId};Difficulty:${
     DIFFICULTY[difficultyId] ?? 'Mythic'
   };Name:${clean(bossName)};`;
+  const numbered = phases.map((p, i) => ({ n: i + 1, t: p.from, label: p.name }));
   const lines = [...casts]
     .sort((a, b) => a[0] - b[0])
     .map(([t, spellId]) => {
@@ -55,7 +57,7 @@ export const nsrtString = ({
       let at = t;
       if (phases.length > 1) {
         const i = phases.reduce((k, p, n) => (t >= p.from ? n : k), 0);
-        ph = phases[i].id ?? i + 1;
+        ph = nsrtPhase(i + 1, numbered);
         at = t - phases[i].from;
       }
       return `time:${Math.max(0, Math.round(at))};ph:${ph};tag:${clean(tag)};spellid:${spellId};${

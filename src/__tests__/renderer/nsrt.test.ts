@@ -24,7 +24,7 @@ describe('Copy for NSRT', () => {
     );
   });
 
-  test("by phase: seconds into each phase, Warcraft Logs' phase IDs", () => {
+  test("by phase: seconds into each phase, an intermission is a half as in NSRT", () => {
     const phases = [
       { name: 'Stage One', short: 'P1', from: 0, to: 95, id: 1 },
       { name: 'Intermission', short: 'Int', from: 95, to: 112, id: 2 },
@@ -34,8 +34,8 @@ describe('Copy for NSRT', () => {
     expect(out.split('\n')).toEqual([
       'EncounterID:3513;Difficulty:Mythic;Name:A B;',
       'time:1;ph:1;tag:Jawnathanx;spellid:51271;countdown:3;',
-      'time:1;ph:2;tag:Jawnathanx;spellid:279302;countdown:3;',
-      'time:8;ph:3;tag:Jawnathanx;spellid:51271;countdown:3;',
+      'time:1;ph:1.5;tag:Jawnathanx;spellid:279302;countdown:3;',
+      'time:8;ph:2;tag:Jawnathanx;spellid:51271;countdown:3;',
     ]);
   });
 });
