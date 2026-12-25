@@ -11739,6 +11739,24 @@ test("A7-F2/A6-F8: a push cut off by a pull arrives after the fight, and counts 
   assertTrue(arrives(rest, "in the fight"))
 end)
 
+test("A6-F5: a note with the same boss twice keeps both parts", function()
+  local blocks = Reminders.NoteParser.Parse(table.concat({
+    "EncounterID:3429;Difficulty:Mythic;Name:Coiled Altar;",
+    "time:10;ph:1;tag:everyone;text:Raid one;",
+    "time:20;ph:1;tag:healer;text:Raid two;",
+    "EncounterID:3429;Difficulty:Heroic;Name:Coiled Altar;",
+    "time:15;ph:1;tag:everyone;text:Heroic;",
+    "EncounterID:3429;Difficulty:Mythic;Name:Coiled Altar;",
+    "time:30;ph:1;tag:healer;text:Healer note;",
+    "Bring flasks",
+  }, "\n"))
+  assertEqual(#blocks, 2)
+  assertEqual(#blocks[1].reminders, 3)
+  assertEqual(blocks[1].reminders[3].text, "Healer note")
+  assertEqual(blocks[1].staticLines[1], "Bring flasks")
+  assertEqual(#blocks[2].reminders, 1)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)
