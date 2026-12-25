@@ -191,27 +191,6 @@ local function colorTest()
   return alpha < 0.01 and "came back transparent" or "did not come back transparent"
 end
 
-local function savedBosses()
-  local data = RF.GetData()
-  local all = data and data.bossTimelines
-  local keys = {}
-  for key in pairs(type(all) == "table" and all or {}) do keys[#keys + 1] = tostring(key) end
-  table.sort(keys)
-  local said = false
-  for _, key in ipairs(keys) do
-    local index = Timers.Saved.Index(all[key])
-    if index then
-      local known = 0
-      for _, id in ipairs(index.ids) do
-        if Timers.Native and Timers.Native.EventIds(id) then known = known + 1 end
-      end
-      said = true
-      RF.Print(string.format("Boss %s: %d of %d abilities known to Blizzard.", key, known, #index.ids))
-    end
-  end
-  if not said then RF.Print("No saved boss timelines yet.") end
-end
-
 local function lastPull()
   local pull = Timers.Engine.LastPull()
   if not pull then
@@ -228,9 +207,8 @@ function Test.Check()
   local api = _G.C_EncounterTimeline
   RF.Print("Blizzard's boss timeline: available " .. yes(api, "IsFeatureAvailable")
     .. ", enabled " .. yes(api, "IsFeatureEnabled") .. ".")
-  RF.Print(Timers.HasBossMod() and "BigWigs or DBM is loaded, so Blizzard's colors, sounds and displays are left to it."
+  RF.Print(Timers.HasBossMod() and "BigWigs or DBM is loaded."
     or "No BigWigs or DBM found.")
-  savedBosses()
   RF.Print("Transparent color test: " .. colorTest() .. ".")
   lastPull()
 end

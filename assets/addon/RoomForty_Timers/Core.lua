@@ -78,7 +78,6 @@ function Timers.Refresh()
     listen()
     Timers.Engine.ApplySettings()
     Timers.Engine.Resync()
-    if Timers.Native then Timers.Native.Update() end
   else
     -- Only what was on gets cleared: a test also runs while switched off.
     if running then
@@ -86,7 +85,6 @@ function Timers.Refresh()
       listen()
       Timers.Engine.Clear()
     end
-    if Timers.Native then Timers.Native.Release() end
   end
 end
 
@@ -97,9 +95,7 @@ RF.RegisterCallback("CORE_READY", Timers, Timers.Refresh)
 RF.RegisterCallback("PROFILE_CHANGED", Timers, Timers.Refresh)
 RF.RegisterCallback("SETTING_CHANGED", Timers, function(_, key)
   key = tostring(key or "")
-  -- `audio.*` too: Blizzard holds our sound files with the channel we gave it.
-  if string.sub(key, 1, 7) == "timers." or string.sub(key, 1, 15) == "modules.Timers."
-    or string.sub(key, 1, 6) == "audio." then
+  if string.sub(key, 1, 7) == "timers." or string.sub(key, 1, 15) == "modules.Timers." then
     Timers.Refresh()
   end
 end)

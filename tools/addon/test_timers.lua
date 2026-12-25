@@ -6,7 +6,7 @@ local h = ...
 local test, assertEqual, assertTrue, assertFalse = h.test, h.assertEqual, h.assertTrue, h.assertFalse
 
 local FOLDER = "assets/addon/RoomForty_Timers/"
-local FILES = { "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Results", "Test" }
+local FILES = { "Core", "Sealed", "Choices", "Saved", "Engine", "Results", "Test" }
 
 -- A value like the ones the game hides: every operation on it raises.
 local hiddenBase = newproxy(true)
@@ -157,7 +157,6 @@ return function(env)
   local function reset()
     if Timers.Test.IsRunning() then Timers.Test.Stop() end
     Engine.ResetForTests()
-    Timers.Native.ResetForTests()
     RF.EncounterBus.ResetForTests()
     world = {
       now = 1000, events = {}, colors = {}, sounds = {}, customWhenHidden = false, warningsShown = true,
@@ -915,149 +914,21 @@ return function(env)
     world.spellNames = { [1002] = "Spread", [5002] = "Spread" }
   end
 
-  local function sizeOf(t)
-    local n = 0
-    for _ in pairs(t) do n = n + 1 end
-    return n
-  end
-
-  test("Timers 20: colors and sounds go to Blizzard, and only ours come back", function()
+  test("Timers 20b: a used guess plays its sounds", function()
     fresh()
-    encounterEvents()
     lsm.Horn = "horn.ogg"
-    local theirs = { r = 0, g = 1, b = 0, a = 1 }
-    world.colors[13 * 4 + 0] = theirs
-    Choices.Set(3420, 1001, "color", { r = 1, g = 0, b = 0 })
-    Choices.Set(3420, 1001, "emphasize", false)
-    Choices.Set(3420, 1001, "soundWarn", "Horn")
+    set("timers.useGuesses", true)
+    timeline({ { 8, 1001 } }, NAMES)
     Choices.Set(3420, 1001, "soundSoon", "Horn")
-    Choices.Set(3420, 5002, "bar", false) -- matched by spell name
-    assertEqual(sizeOf(world.sounds), 0, "nothing while off")
-    assertEqual(calls.setColor, nil)
+    Choices.Set(3420, 1001, "soundCast", "Horn")
     on()
-    for _, id in ipairs({ 11, 12 }) do
-      for trigger = 0, 2 do
-        local color = world.colors[id * 4 + trigger]
-        assertEqual(color.r, 1, id .. "/" .. trigger)
-        assertEqual(color.a, trigger == 2 and 0 or 1, id .. "/" .. trigger)
-      end
-      assertEqual(world.sounds[id * 4 + 0].file, "horn.ogg")
-      assertEqual(world.sounds[id * 4 + 1], nil)
-      assertEqual(world.sounds[id * 4 + 2].channel, "Master")
-    end
-    assertEqual(world.colors[13 * 4 + 1].a, 0)
-    assertEqual(world.colors[13 * 4 + 1].r, 1, "no color set: white")
-    assertEqual(world.colors[13 * 4 + 2], nil)
-    assertTrue(Timers.Native.IsBound(1001, 2))
-    assertFalse(Timers.Native.IsBound(1001, 1))
-
-    set("audio.enabled", false)
-    assertEqual(sizeOf(world.sounds), 0, "muted")
-    set("audio.enabled", true)
-    assertEqual(sizeOf(world.sounds), 4)
-
-    _G.InCombatLockdown = function() return true end
-    Choices.Set(3420, 1001, "color", { r = 0, g = 0, b = 1 })
-    assertEqual(world.colors[11 * 4 + 0].r, 1, "waits in combat")
-    _G.InCombatLockdown = function() return false end
-    fire("PLAYER_REGEN_ENABLED")
-    assertEqual(world.colors[11 * 4 + 0].b, 1)
-
-    RF.SetModuleEnabled("Timers", false)
-    assertEqual(sizeOf(world.sounds), 0)
-    assertEqual(sizeOf(world.colors), 1)
-    assertTrue(world.colors[13 * 4 + 0] == theirs, "not ours to undo")
-
-    for _, bossMod in ipairs({ "BigWigsLoader", "DBM" }) do
-      fresh()
-      encounterEvents()
-      _G[bossMod] = bossMod == "DBM" and { RegisterCallback = function() end } or { RegisterMessage = function() end }
-      cvars.combatWarningsEnabled = "0"
-      set("timers.hideBlizzard", true)
-      Choices.Set(3420, 1001, "bar", false)
-      on()
-      assertEqual(calls.setColor, nil, bossMod)
-      assertEqual(calls.setCvar, nil, bossMod)
-      assertEqual(calls.warnings, nil, bossMod)
-      assertEqual(_G.EncounterTimeline.TrackView.alpha, 1, bossMod)
-    end
-  end)
-
-  test("Timers 20b: a used guess plays only what Blizzard wasn't given", function()
-    for _, bound in ipairs({ true, false }) do
-      fresh()
-      if bound then encounterEvents() end
-      lsm.Horn = "horn.ogg"
-      set("timers.useGuesses", true)
-      timeline({ { 8, 1001 } }, NAMES)
-      Choices.Set(3420, 1001, "soundSoon", "Horn")
-      Choices.Set(3420, 1001, "soundCast", "Horn")
-      on()
-      startBoss()
-      addTimer(1, 8)
-      advance(8.1)
-      state(1, 2)
-      advance(0.1)
-      assertEqual(#files, bound and 0 or 2, "bound " .. tostring(bound))
-      endBoss(1)
-    end
-  end)
-
-  test("Timers 21: hiding and the game settings are put back", function()
-    fresh()
-    cvars = { combatWarningsEnabled = "0", encounterTimelineEnabled = "0", encounterWarningsEnabled = "0" }
-    local views = _G.EncounterTimeline
-    views.TimerView.alpha = 0.8
-    on()
-    assertEqual(cvars.combatWarningsEnabled, "1")
-    assertEqual(cvars.encounterTimelineEnabled, "0", "not hiding")
-    assertEqual(views.TrackView.alpha, 1)
-    set("timers.hideBlizzard", true)
-    assertEqual(cvars.encounterTimelineEnabled, "1")
-    assertEqual(cvars.encounterWarningsEnabled, "1")
-    assertEqual(views.TrackView.alpha, 0)
-    assertEqual(views.TimerView.alpha, 0)
-    assertEqual(world.warningsShown, false)
-    assertEqual(world.customWhenHidden, true)
-
-    views.TrackView.alpha = 1
     startBoss()
-    assertEqual(views.TrackView.alpha, 0, "again at the pull")
-    views.TrackView.alpha = 1
-    fire("EDIT_MODE_LAYOUTS_UPDATED")
-    assertEqual(views.TrackView.alpha, 0)
-    fire("ENCOUNTER_WARNING", { duration = 3, severity = 2, shouldPlaySound = true })
-    fire("ENCOUNTER_WARNING", { duration = 3, severity = 2, shouldPlaySound = true })
-    assertEqual(calls.warningSound, 1, "at most one per half second")
-    assertEqual(world.lastSeverity, 2)
-    endBoss(0)
-
-    RF.FireCallback("CORE_LOGOUT")
-    assertEqual(world.warningsShown, true)
-    assertEqual(world.customWhenHidden, false)
-
-    Timers.Refresh()
-    cvars.encounterTimelineEnabled = "0" -- the player turns it off again
-    Timers.Refresh()
-    assertEqual(cvars.encounterTimelineEnabled, "0", "not raised twice")
-    cvars.encounterWarningsEnabled = "1"
-    cvars.combatWarningsEnabled = "2" -- a value of the player's own
-    RF.SetModuleEnabled("Timers", false)
-    assertEqual(views.TrackView.alpha, 1)
-    assertEqual(views.TimerView.alpha, 0.8)
-    assertEqual(world.warningsShown, true)
-    assertEqual(cvars.encounterTimelineEnabled, "0", "what the player set stays")
-    assertEqual(cvars.encounterWarningsEnabled, "0")
-    assertEqual(cvars.combatWarningsEnabled, "2", "what the player set stays")
-    assertEqual(_G.RoomFortyDB.timersCvars, nil)
-    assertEqual(listening(), 0)
-
-    -- Login with the module off restores what an earlier session raised.
-    cvars.combatWarningsEnabled = "1"
-    _G.RoomFortyDB.timersCvars = { combatWarningsEnabled = "0" }
-    Timers.Refresh()
-    assertEqual(cvars.combatWarningsEnabled, "0")
-    assertEqual(_G.RoomFortyDB.timersCvars, nil)
+    addTimer(1, 8)
+    advance(8.1)
+    state(1, 2)
+    advance(0.1)
+    assertEqual(#files, 2)
+    endBoss(1)
   end)
 
   -- ---- 22-25 ----
@@ -1234,7 +1105,6 @@ return function(env)
     endBoss(0)
     noFailures()
     assertEqual(said("available unknown"), 1)
-    assertEqual(said("0 of 4 abilities known"), 1)
     assertEqual(said("Transparent color test: not available."), 1)
     assertEqual(said("No boss pull since you logged in."), 1)
 
@@ -1244,7 +1114,6 @@ return function(env)
     local was = { r = 0.2, g = 0.3, b = 0.4, a = 1 }
     world.colors[11 * 4 + 1] = was
     SlashCmdList.ROOMFORTY("timers check")
-    assertEqual(said("2 of 4 abilities known to Blizzard."), 1)
     assertEqual(said("Transparent color test: came back transparent."), 1)
     assertTrue(world.colors[11 * 4 + 1] == was, "put back")
     assertEqual(calls.setColor, 2)
