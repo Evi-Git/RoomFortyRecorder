@@ -280,7 +280,7 @@ end
 local function startEstimates(now)
   fight.estimateAt = nil
   local state = encounter()
-  if not state or fight.sawBoss or not setting("timers.estimates") then return end
+  if not state or not setting("timers.estimates") then return end
   if (tonumber(query("GetEventCountBySource", 0)) or 0) > 0 then return end
   if not savedIndex(state) then return end
   fight.estimating = true
@@ -361,6 +361,7 @@ end
 function Engine.Resume(rec)
   if rec.state ~= "paused" then return end
   rec.state = rec.remaining > 0 and "active" or "queued"
+  if rec.state == "queued" then rec.queuedAt = rec.queuedAt or RF.Now() end
   rec.endsAt = RF.Now() + rec.remaining
   RF.FireCallback("TIMERS_UPDATED", rec)
 end
@@ -443,7 +444,8 @@ function Engine.EncounterStarted()
   if not state then return end
   local now = RF.Now()
   stopEstimates()
-  endKind("test", "cleared")
+  -- Stopped rather than cleared, so the test doesn't report each timer at the pull.
+  if Timers.Test then Timers.Test.Stop("Timer test stopped.") end
   endKind("pull", "cleared")
   resetFight()
   fight.stats = newStats(state)

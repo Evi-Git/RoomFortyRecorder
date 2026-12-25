@@ -39,7 +39,7 @@ end
 
 -- ---- Which of Blizzard's events belong to a spell ---------------------------
 
-local function spellName(spellId)
+local function nameOfSpell(spellId)
   local name = answer(_G.C_Spell, "GetSpellName", spellId)
   return type(name) == "string" and name ~= "" and name or nil
 end
@@ -63,12 +63,12 @@ end
 function Native.EventIds(spellId)
   if not buildMap() then return nil end
   if bySpell[spellId] then return bySpell[spellId] end
-  local name = spellName(spellId)
+  local name = nameOfSpell(spellId)
   if not name then return nil end
   if not byName then
     byName = {}
     for id, events in pairs(bySpell) do
-      local other = spellName(id)
+      local other = nameOfSpell(id)
       if other then
         byName[other] = byName[other] or {}
         for i = 1, #events do table.insert(byName[other], events[i]) end
@@ -280,6 +280,10 @@ function Native.Update()
     restore("encounterWarningsEnabled")
   end
   hideEvents(hide)
+end
+
+function Native.ResetForTests()
+  bySpell, byName, pending = nil, nil, false
 end
 
 --- Switched off. `Update` sees that and undoes everything of ours.

@@ -1120,6 +1120,9 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
+  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Results", "Test" }) do
+    paths[#paths + 1] = "assets/addon/RoomForty_Timers/" .. n .. ".lua"
+  end
   local bad = {}
   for _, path in ipairs(paths) do
     local fh = assert(io.open(path, "r"))
@@ -10707,7 +10710,13 @@ test("6.1b: a plan line before the pull is marked so on the first compile", func
   assertEqual(byId(all, "note:n2").prePull, false)
 end)
 
-runMockedWoWTests(qolDisplayTests)
+local timersTests = loadfile("tools/addon/test_timers.lua")({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+})
+runMockedWoWTests(function(env)
+  qolDisplayTests(env)
+  timersTests(env)
+end)
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
