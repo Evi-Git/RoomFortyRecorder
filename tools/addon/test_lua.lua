@@ -11089,7 +11089,8 @@ runMockedWoWTests(qolDisplayTests)
 --
 -- `fightGame(opts, fn)` loads both addons as the game does and calls `fn(g)`; every
 -- global is put back afterwards. opts: `plans`, `timeline`, `bigwigs`, `epoch`,
--- `db`, `now`, `inEncounter` (a login in the middle of a fight, see `afterReload`).
+-- `db`, `now`, `inEncounter` (a login in the middle of a fight, see `afterReload`),
+-- `newNames` (without the globals Blizzard will remove).
 
 local FIGHT_EPOCH = 1798135200 -- 2026-12-24, raid week 2026-12-22
 
@@ -11151,6 +11152,11 @@ local function fightGame(opts, fn)
   _G.InCombatLockdown = function() return g.inEncounter == true end
   _G.IsEncounterInProgress = function() return g.inEncounter == true end
   _G.C_InstanceEncounter, _G.C_SpecializationInfo = nil, nil
+  if opts.newNames then
+    _G.C_InstanceEncounter = { IsEncounterInProgress = _G.IsEncounterInProgress }
+    _G.C_SpecializationInfo = { GetSpecialization = _G.GetSpecialization, GetSpecializationInfo = _G.GetSpecializationInfo }
+    _G.IsEncounterInProgress, _G.GetSpecialization, _G.GetSpecializationInfo = nil, nil, nil
+  end
   _G.IsInInstance = function() return true, "raid" end
   _G.GetInstanceInfo = function() return "Raid", "raid", 16 end
   _G.C_Spell = { GetSpellName = function(id) return "Spell" .. id end, GetSpellTexture = function(id) return id end }
@@ -11828,6 +11834,20 @@ test("A6-F12: Reminders turned off and on during a pull go on", function()
     assertEqual(g.said(), "gone@3 p1@20 p2@45")
     g.finish()
     assertFalse(g.rt.active)
+  end)
+end)
+
+test("A6-F13: recovery and your role work without the global names Blizzard will remove", function()
+  local opts = { plans = { fightPlan({ late = { 60 } }) } }
+  fightGame(opts, function(g)
+    g.start()
+    g.run(20)
+    afterReload(g, opts, function(g2)
+      assertEqual(g2.bus.encounterId, 3429)
+      assertEqual(g2.RF.GetPlayerIdentity().role, "healer")
+      assertEqual(g2.RF.GetPlayerIdentity().specId, 256)
+      assertEqual((g2.RF.Profile.BindCurrentSpec()), 256)
+    end, { newNames = true })
   end)
 end)
 

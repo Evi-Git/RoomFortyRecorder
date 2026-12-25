@@ -890,7 +890,7 @@ local function simulationBlocked()
   end
   local bus = RF.EncounterBus and RF.EncounterBus.GetState()
   if (runtime.active and not runtime.testMode) or (bus and bus.inEncounter)
-    or (type(IsEncounterInProgress) == "function" and IsEncounterInProgress()) then
+    or RF.EncounterInProgress() then
     return "Not during a boss pull."
   end
   if type(InCombatLockdown) == "function" and InCombatLockdown() then

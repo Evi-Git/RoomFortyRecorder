@@ -519,13 +519,10 @@ function Profile.BindCurrentSpec(profileName)
   if not db.profiles[name] then
     db.profiles[name] = { overrides = {}, guildSnapshot = {}, anchors = {} }
   end
-  if type(GetSpecialization) == "function" and type(GetSpecializationInfo) == "function" then
-    local idx = GetSpecialization()
-    local specId = idx and GetSpecializationInfo(idx)
-    if specId and not RF.IsSecret(specId) then
-      db.specProfiles[specId] = name
-      return specId, name
-    end
+  local specId = RF.GetSpecInfo()
+  if specId and not RF.IsSecret(specId) then
+    db.specProfiles[specId] = name
+    return specId, name
   end
   return nil, name
 end

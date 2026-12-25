@@ -234,7 +234,7 @@ local RELOG_SECONDS = 60
 --- when WoW reports `IsEncounterInProgress() == true`. Otherwise we are in a fight
 --- that began at an unknown time, and play nothing.
 function Bus.RecoverEncounterOnLogin(now, isRelog)
-  if type(IsEncounterInProgress) ~= "function" or not IsEncounterInProgress() then
+  if not RF.EncounterInProgress() then
     local db = RF.Profile and RF.Profile.GetDB()
     if type(db) == "table" then
       db.activeEncounter = nil
@@ -289,7 +289,7 @@ end
 
 --- After a loading screen: end a fight we left that never sent `ENCOUNTER_END`.
 function Bus.EndLeftEncounter()
-  if not state.inEncounter or (type(IsEncounterInProgress) == "function" and IsEncounterInProgress()) then
+  if not state.inEncounter or RF.EncounterInProgress() then
     return
   end
   Bus.EndEncounter()
