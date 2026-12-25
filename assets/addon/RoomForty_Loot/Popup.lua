@@ -13,6 +13,7 @@ Loot.Popup = Popup
 
 Popup.ANSWER_SECONDS = 300
 Popup.WON_SECONDS = 60
+Popup.OPEN_SECONDS = 24 * 3600 -- how far back the command looks
 Popup.NOTE_CHARS = 60
 
 local WIDTH, HEADER_H, BAR_H, FOOTER_H = 480, 44, 3, 44
@@ -26,7 +27,10 @@ local manual = false -- opened by /rf loot answer: the clock doesn't close it
 local onScreen = false -- our own Show, so /rf unlock's or a fight's Hide isn't read as the raider's
 local regen, encounter, resumeAt = false, false, 0
 local queued, ticking, asked = false, false, false -- asked: the command came mid-fight
+local retrying = false
+local comeBack = false -- a fight hid a note not yet sent
 local drafts, noteOpen, editing = {}, {}, {} -- by item key: typed text, box shown, card reopened
+local firstSeen = {} -- stamps ahead of our clock: when we first saw each
 local showOthers = false
 local ui = nil
 
@@ -34,13 +38,7 @@ local schedule
 
 -- ---- What to list (no frames) ----------------------------------------------
 
---- Sessions the raider closed the popup on: sid -> { [i] = "ask again" stamp seen }.
-local function hiddenStore()
-  local d = RF.Profile.GetDB()
-  d.lootPopupHidden = d.lootPopupHidden or {}
-  return d.lootPopupHidden
-end
-
+--- What the raider closed the popup on: sid -> { [i] = "ask again" stamp seen, or 0 }.
 local function wishlistRank(me, itemId)
   local data = RF.GetData()
   local chars = data and type(data.loot) == "table" and data.loot.chars
@@ -52,6 +50,13 @@ local function wishlistRank(me, itemId)
     end
   end
   return nil -- no wishlist data for us: say nothing rather than "not on it"
+end
+
+--- A stamp's server time, or for one ahead of our clock the time we first saw it.
+local function notAhead(key, at, now)
+  key = key .. ":" .. at
+  if not firstSeen[key] and at > now then firstSeen[key] = now end
+  return math.min(at, firstSeen[key] or at)
 end
 
 --- What a card shows about one item. `test` items are made up, so the game never
@@ -73,7 +78,9 @@ local function itemEntry(s, i, me, now)
   for copy = 1, item.c do
     local winner = Session.Winner(s, i, copy)
     if winner then awarded = awarded + 1 end
-    if winner == me then wonAt = math.max(wonAt or 0, item.awards[copy].q / 1000) end
+    if winner == me then
+      wonAt = math.max(wonAt or 0, notAhead(s.id .. ":" .. i .. ":won", item.awards[copy].q / 1000, now))
+    end
   end
   if wonAt then
     if now - wonAt > Popup.WON_SECONDS then return nil end
@@ -81,17 +88,19 @@ local function itemEntry(s, i, me, now)
     return nil
   end
   -- Asking again gives a fresh answer time, or nobody would see it after 5 minutes.
-  local start = math.max(s.t, item.again and item.again.q / 1000 or 0)
+  local start = notAhead(s.id .. ":" .. i, math.max(s.t, item.again and item.again.q / 1000 or 0), now)
+  local answer, old = Session.Answer(s, i, me), item.answers[me]
   return {
     key = s.id .. ":" .. i, sid = s.id, i = i, s = s, copies = item.c, l = item.l,
-    answer = Session.Answer(s, i, me), won = wonAt ~= nil,
+    answer = answer, won = wonAt ~= nil,
+    oldNote = not answer and old and old.n or nil, -- asked again: still theirs to resend
     askedAgain = item.again ~= nil, againQ = item.again and item.again.q or 0,
     deadline = start + Popup.ANSWER_SECONDS,
   }
 end
 
 --- The list as data: `{ rows, others, pending, otherCopies, deadline }`. With
---- `everything`, items past their answer time are listed too.
+--- `everything`, items past their answer time are listed too, up to a day old.
 function Popup.Collect(everything)
   local me, class, now = RF.GetPlayerKey(), Items.MyClass(), RF.ServerTime()
   local enabled = Loot.IsEnabled()
@@ -109,7 +118,8 @@ function Popup.Collect(everything)
     for i = 1, Session.MAX_ITEMS do
       local item = s.items[i]
       local e = item and item.l and itemEntry(s, i, me, now)
-      if e and (everything or e.won or now < e.deadline) then
+      local recent = e and now - (e.deadline - Popup.ANSWER_SECONDS) <= Popup.OPEN_SECONDS
+      if e and (e.won or now < e.deadline or (everything and recent)) then
         local d, token, name, usable = describe(s, i, class)
         e.info, e.token, e.name = d, token, name
         if usable or e.won then
@@ -134,29 +144,31 @@ end
 
 --- Is there something new enough to open the popup by itself?
 local function hasNews(view)
-  local hidden, now = hiddenStore(), RF.ServerTime()
+  local hidden, now = RF.Profile.GetDB().lootPopupHidden or {}, RF.ServerTime()
   for _, e in ipairs(view.rows) do
     if not e.answer and not e.won and now < e.deadline then
       local seen = hidden[e.sid]
-      if not seen or e.againQ > (seen[e.i] or 0) then return true end
+      if not seen or not seen[e.i] or e.againQ > seen[e.i] then return true end
     end
   end
   return false
 end
 
---- Closed by hand: stay closed for everything known now.
+--- Closed by hand: stay closed for every drop known now.
 local function dismiss()
-  local hidden, store = hiddenStore(), Loot.Sessions()
+  local d, store, enabled = RF.Profile.GetDB(), Loot.Sessions(), Loot.IsEnabled()
+  local hidden = d.lootPopupHidden or {}
   for sid in pairs(hidden) do
-    if not store[sid] then hidden[sid] = nil end
+    if enabled and not store[sid] then hidden[sid] = nil end
   end
   for sid, s in pairs(store) do
-    if not s.closed then
+    if not s.closed and (s.x or enabled) then
       local seen = {}
       for i, item in pairs(s.items) do
-        if item.again then seen[i] = item.again.q end
+        if item.l then seen[i] = item.again and item.again.q or 0 end
       end
       hidden[sid] = seen
+      d.lootPopupHidden = hidden -- made only when there is something to keep
     end
   end
 end
@@ -251,15 +263,30 @@ end
 local function answerNote(e)
   local draft = drafts[e.key]
   if draft ~= nil then return draft end
-  return e.answer and e.answer.n or ""
+  if e.answer then return e.answer.n or "" end
+  return e.oldNote or ""
+end
+
+--- A note typed under Change that the sent answer doesn't carry.
+local function unsent(e)
+  local draft = drafts[e.key]
+  return editing[e.key] and e.answer ~= nil and draft ~= nil and draft ~= (e.answer.n or "")
 end
 
 --- Send our answer with the typed note and what we wore at the pull.
 local function send(e, answerId)
+  local note = answerNote(e)
+  local same = e.answer and e.answer.a == answerId and (e.answer.n or "") == (Loot.CleanNote(note) or "")
+  -- Outside a group nothing leaves, and an answer kept here would never be resent.
+  if not (same or e.s.x or (IsInGroup and IsInGroup())) then
+    RF.Print("You are not in the raid, so your answer was not sent.")
+    return false
+  end
   -- A later edit keeps the levels first sent: after a /reload we may wear the drop.
   local worn = e.answer and e.answer.w or Items.Worn(e.l)
-  Loot.Answer(e.sid, e.i, answerId, answerNote(e), worn)
+  Loot.Answer(e.sid, e.i, answerId, note, worn)
   if Session.Answer(e.s, e.i, RF.GetPlayerKey()) then drafts[e.key] = nil end
+  return true
 end
 
 local function showItemTooltip(owner, e)
@@ -370,7 +397,7 @@ local function answerButton(card, n)
   b:SetScript("OnLeave", function(self) paint(self, 0) end)
   b:SetScript("OnClick", function(self)
     local e = card.entry
-    send(e, self.answerId)
+    if not send(e, self.answerId) then return end
     editing[e.key], noteOpen[e.key] = nil, nil
     dropFocus(card)
     schedule()
@@ -429,6 +456,8 @@ local function fillCard(card, e, view)
   card.sub:SetWidth(textW)
   card.hover:SetWidth(48 + textW)
   showIf(card.change, folded and not e.won)
+
+  if e.oldNote and not folded and noteOpen[e.key] == nil then noteOpen[e.key] = true end
 
   local height = CARD_PAD + 38
   local answers = folded and {} or Setup.Answers(e.token)
@@ -621,7 +650,7 @@ local function render(view)
   ui.list.child:SetHeight(content)
   f:SetHeight(math.min(max, chrome + content))
   if not f:IsShown() then f:Show() end
-  onScreen = true
+  onScreen, comeBack = true, false
   ui.list.UpdateScrollRange()
 end
 
@@ -647,12 +676,24 @@ function Popup.Refresh()
   if fighting() then
     open = false
     hide()
+    -- When only the game still says so, no event will tell us it stopped.
+    if not (regen or encounter or retrying) and RF.Now() >= resumeAt and C_Timer and C_Timer.After then
+      retrying = true
+      C_Timer.After(1, function()
+        retrying = false
+        Popup.Refresh()
+      end)
+    end
     return
   end
   if asked then asked, manual, open = false, true, true end
   local view = Popup.Collect(manual)
   if not open then
-    if hasNews(view) or (manual and view.pending > 0) then
+    local back = false
+    if comeBack then
+      for _, e in ipairs(view.rows) do back = back or unsent(e) end
+    end
+    if back or hasNews(view) or (manual and view.pending > 0) then
       open = true
     else
       manual = false
@@ -697,6 +738,9 @@ function Popup.Open()
 end
 
 local function fightStarts()
+  if onScreen then
+    for _, card in pairs(ui.cards) do comeBack = comeBack or unsent(card.entry) end
+  end
   if onScreen or open then
     open = false
     hide()

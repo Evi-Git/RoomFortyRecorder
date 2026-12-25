@@ -12,6 +12,7 @@ local View = {}
 Council.View = View
 
 local AUTO_OPEN_AGE = 12 * 3600 -- a forgotten session must not pop up every login
+local CLOSED_AGE = 12 * 3600 -- how long closed loot stays in the switcher
 local DIFFICULTY = { [14] = "Normal", [15] = "Heroic", [16] = "Mythic" }
 local SEASON_KINDS = {
   { "bis", "BiS" }, { "upgrade", "upgrade" }, { "tier", "tier" }, { "catalyst", "catalyst" }, { "offspec", "offspec" },
@@ -159,18 +160,18 @@ function View.Winners(s, i)
   return out
 end
 
---- The tile's second line: `text, tone, winners`.
+--- The tile's second line: `text, tone, winners, tail`; `tail` follows the names.
 function View.Status(s, i, ctx)
-  if Session.State(s, i) == "skip" then return "Skipped", "textMuted" end
+  local skipped = Session.State(s, i) == "skip"
   local winners = View.Winners(s, i)
   if #winners > 0 then
     local names = {}
     for n, w in ipairs(winners) do names[n] = View.Name(ctx, w.key) end
     local left = (s.items[i].c or 1) - #winners
-    local text = table.concat(names, ", ")
-    if left > 0 then text = text .. ", " .. left .. " left" end
-    return text, "statusGreen", winners
+    local tail = left <= 0 and "" or skipped and ", rest skipped" or (", " .. left .. " left")
+    return table.concat(names, ", ") .. tail, "statusGreen", winners, tail
   end
+  if skipped then return "Skipped", "textMuted" end
   local counts = View.Counts(s, i, ctx)
   if counts.ready then return "Ready to award", "statusGreen" end
   return string.format("%d of %d answered", counts.answered, counts.of), "textSecondary"
@@ -186,14 +187,13 @@ function View.Finished(s)
   return true
 end
 
---- Copies given and copies in all; skipped items count for neither.
+--- Copies given and copies in all; skipped copies count for neither.
 function View.Progress(s)
   local given, total = 0, 0
   for _, i in ipairs(View.Items(s)) do
-    if Session.State(s, i) ~= "skip" then
-      total = total + (s.items[i].c or 1)
-      given = given + #View.Winners(s, i)
-    end
+    local n = #View.Winners(s, i)
+    given = given + n
+    total = total + (Session.State(s, i) == "skip" and n or s.items[i].c or 1)
   end
   return given, total
 end
@@ -215,24 +215,26 @@ function View.Visible(s)
   return s.x and true or (Loot.IsEnabled() and Setup.AmCouncil())
 end
 
---- The sessions the window offers, newest first: the open ones, else the newest
---- closed one so that its awards can still be changed.
+--- The sessions the window offers: the open ones, then those closed in the last
+--- 12 hours so their awards can still be changed, each newest first.
 function View.Sessions()
-  local open, closed = {}, nil
+  local open, closed = {}, {}
   for _, s in pairs(Loot.Sessions()) do
     if View.Visible(s) and #View.Items(s) > 0 then
       if not s.closed then
         open[#open + 1] = s
-      elseif RF.ServerTime() - (s.t or 0) < AUTO_OPEN_AGE and (not closed or s.t > closed.t) then
-        closed = s
+      elseif RF.ServerTime() - s.closed.q / 1000 < CLOSED_AGE then -- `q` is when, in thousandths
+        closed[#closed + 1] = s
       end
     end
   end
-  table.sort(open, function(a, b)
+  local function newer(a, b)
     if a.t ~= b.t then return a.t > b.t end
     return a.id > b.id
-  end)
-  if #open == 0 then open[1] = closed end
+  end
+  table.sort(open, newer)
+  table.sort(closed, newer)
+  for _, s in ipairs(closed) do open[#open + 1] = s end
   return open
 end
 
@@ -393,7 +395,7 @@ end
 
 local function select_(i)
   if state.item ~= i then
-    state.item, state.who, state.unfolded = i, nil, {}
+    state.item, state.who, state.unfolded, state.noPick = i, nil, {}, nil
   end
   if ui and ui.ask then ui.ask:Hide() end
 end
@@ -441,13 +443,21 @@ local function award(s, i, key)
   if not copy or not key or not mayAward(s) then return end
   local ctx = View.Context()
   local name = View.Name(ctx, key)
-  local a = Session.Answer(s, i, key)
-  local answerId = a and a.a ~= "pass" and a.a or nil
+  local function answerNow()
+    local a = Session.Answer(s, i, key)
+    return a and a.a ~= "pass" and a.a or nil, a
+  end
   local function go()
     -- Another lead may have given this copy while we were being asked.
-    if Session.Winner(s, i, copy) or not Loot.Award(s.id, i, copy, key, answerId) then return end
+    if Session.State(s, i) == "skip" then return end
+    if Session.Winner(s, i, copy) or not Loot.Award(s.id, i, copy, key, (answerNow())) then return end
     if not View.Free(s, i) then
-      select_(View.NextItem(s, i) or i)
+      local nextItem = View.NextItem(s, i)
+      if nextItem then
+        select_(nextItem)
+        -- A second click meant for this item must not award the next one.
+        state.noPick = true
+      end
     end
     schedule()
   end
@@ -455,6 +465,7 @@ local function award(s, i, key)
   for _, w in ipairs(View.Winners(s, i)) do
     if w.key == key then doubts[1] = name .. " already has copy " .. w.copy .. "." end
   end
+  local answerId, a = answerNow()
   if not answerId then
     doubts[#doubts + 1] = name .. (a and " passed." or " has not answered.")
   end
@@ -664,8 +675,18 @@ local function build()
   end, "accent")
   p.award:SetPoint("BOTTOM", side, "BOTTOM", 0, 14)
   p.undo = button(side, "Undo", SIDE - 32, 28, function()
-    local s = session()
-    if s and state.item and p.undo.copy and Loot.Undo(s.id, state.item, p.undo.copy) then schedule() end
+    local s, i, copy, key = session(), state.item, p.undo.copy, p.undo.key
+    if not (s and i and copy) then return end
+    local function go()
+      -- Not when another lead has moved this copy since the button was drawn.
+      if Session.Winner(s, i, copy) == key and Loot.Undo(s.id, i, copy) then schedule() end
+    end
+    local won = s.items[i].awards[copy]
+    if won and won.given then
+      ask(View.Name(View.Context(), key) .. " already has it. Undo anyway?", go)
+    else
+      go()
+    end
   end)
   p.frame = side
 
@@ -728,8 +749,9 @@ local function drawHeader(s, sessions)
   local elsewhere, options = 0, {}
   for n, other in ipairs(sessions) do
     local g, t = View.Progress(other)
-    if other.id ~= s.id then elsewhere = elsewhere + t - g end
-    options[n] = { other.id, string.format("%s %s · %d to award", sessionTitle(other), clock(other.t), t - g) }
+    if other.id ~= s.id and not other.closed then elsewhere = elsewhere + t - g end
+    local rest = other.closed and "(closed)" or string.format("· %d to award", t - g)
+    options[n] = { other.id, string.format("%s %s %s", sessionTitle(other), clock(other.t), rest) }
   end
   if elsewhere > 0 then progress = progress .. " · " .. elsewhere .. " to award in other loot" end
   ui.progress:SetText(progress)
@@ -791,12 +813,11 @@ local function drawTile(s, n, i, ctx)
   t.name:SetText(d.name)
   local copies = s.items[i].c or 1
   t.copies:SetText(copies > 1 and (copies .. "x") or "")
-  local status, tone, winners = View.Status(s, i, ctx)
+  local status, tone, winners, tail = View.Status(s, i, ctx)
   if winners then
     local names = {}
     for k, w in ipairs(winners) do names[k] = colored(View.Name(ctx, w.key), View.Class(ctx, w.key)) end
-    local left = copies - #winners
-    status = table.concat(names, ", ") .. (left > 0 and (", " .. left .. " left") or "")
+    status = table.concat(names, ", ") .. tail
   end
   themed(t.status, tone)
   t.status:SetText(status)
@@ -886,7 +907,7 @@ local function drawDetail(s, i, row)
   if #winners > 0 then
     local ctx, names = View.Context(), {}
     for n, w in ipairs(winners) do names[n] = View.Name(ctx, w.key) end
-    message = "Awarded to " .. joined(names)
+    message = "Awarded to " .. joined(names) .. (skipped and free and ", rest skipped" or "")
   elseif skipped then
     message = "Skipped"
   end
@@ -903,6 +924,11 @@ local function drawDetail(s, i, row)
   end
   shown(p.award, canAward and true or false)
   p.undo.copy = may and undo and undo.copy or nil
+  p.undo.key = p.undo.copy and undo.key or nil
+  if p.undo.key then
+    p.undo:SetLabel("Undo " .. View.Name(View.Context(), undo.key)
+      .. (copies > 1 and (" (copy " .. undo.copy .. ")") or ""))
+  end
   p.undo:ClearAllPoints()
   p.undo:SetPoint("BOTTOM", p.frame, "BOTTOM", 0, canAward and 92 or 14)
   shown(p.undo, p.undo.copy ~= nil)
@@ -926,7 +952,7 @@ local function drawItem(s, ctx)
 
   local hide = View.VotesHidden(s, i)
   local rows = View.Rows(s, i, ctx, hide)
-  if not state.who and rows[1] then state.who = rows[1].key end
+  if not state.who and not state.noPick and rows[1] then state.who = rows[1].key end
   local used, y, picked = 0, 0, nil
   local function draw(row)
     used = used + 1
@@ -972,14 +998,15 @@ local function drawFooter(s)
   ui.footnote:SetText(s.x and "Test session: nothing is sent and nothing reaches the ledger."
     or "Nothing is lost on a /reload. Awards go to the ledger after the raid.")
   ui.hide:SetLabel(RF.Profile.Get("loot.hideVotes") == true and "Show votes" or "Hide votes")
-  ui.skip:SetLabel(Session.State(s, i) == "skip" and "Unskip item" or "Skip item")
   local nobody = #View.Winners(s, i) == 0
+  -- With some copies given, skipping means the rest of them.
+  ui.skip:SetLabel(Session.State(s, i) == "skip" and "Unskip item" or nobody and "Skip item" or "Skip the rest")
   -- Right to left; only what can be used takes room.
   local x = -10
   for _, entry in ipairs({
     { ui.trades, Loot.Trades and Loot.Trades.Open and true or false },
     { ui.close, may and not s.closed and View.Finished(s) },
-    { ui.skip, may and nobody },
+    { ui.skip, may and View.Free(s, i) ~= nil },
     { ui.again, may and nobody and Session.State(s, i) ~= "skip" },
     { ui.hide, true },
   }) do
