@@ -223,3 +223,72 @@ describe('class and spec labels (N13)', () => {
     );
   });
 });
+
+describe('how a line looks and sounds (6.7)', () => {
+  const of = (cds: PlanData['cds'], notes: PlanData['notes'] = {}) =>
+    bossNote({ ...src, plan: { ...plan, cds, notes } })
+      .text.split('\n')
+      .slice(1);
+  const cd = { row: 'rheal00001', spellId: 98008, t: 40 };
+
+  it('writes style, seconds, voice, sound, color and glow', () => {
+    const look = {
+      displayType: 'bar' as const,
+      duration: 12,
+      ttsText: 'aura; now\nplease',
+      ttsTimer: 0,
+      soundName: '|cFF4BAAC8BigWigs: Clear|r;\n',
+      colors: [0.5, 0.25, 1, 1] as [number, number, number, number],
+      glowUnits: ['Mate', 'Bob-Area52', 'Ba d;Name'],
+    };
+    const keys =
+      'DisplayType:Bar;dur:12;TTS:aura now please;TTSTimer:0;' +
+      'sound:|cFF4BAAC8BigWigs: Clear|r;colors:0.5 0.25 1 1;' +
+      'glowunit:Mate Bob-Area52 BadName;';
+    expect(of({ c1: { ...cd, countdown: 3, note: 'Aura', ...look } })).toEqual([
+      `time:40;ph:1;tag:Puzzlebox;spellid:98008;countdown:3;text:Aura;${keys}`,
+    ]);
+    expect(
+      of({}, { n1: { t: 30, text: 'Stack', spellId: 642, ...look } }),
+    ).toEqual([`time:30;ph:1;tag:everyone;spellid:642;text:Stack;${keys}`]);
+    expect(
+      of(
+        {},
+        {
+          n1: {
+            t: 30,
+            text: 'Stack',
+            displayType: 'icontext',
+            ttsDisabled: true,
+            ttsText: 'unused',
+            countdown: 0,
+            itemId: 5512,
+          },
+        },
+      ),
+    ).toEqual([
+      'time:30;ph:1;tag:everyone;text:Stack;DisplayType:Text;TTS:false;',
+    ]);
+  });
+
+  it('an item exports its use spell', () => {
+    expect(of({ c1: { ...cd, spellId: 6262, itemId: 5512 } })).toEqual([
+      'time:40;ph:1;tag:Puzzlebox;spellid:6262;',
+    ]);
+    expect(of({ c1: { ...cd, showSpellId: 642 } })).toEqual([
+      'time:40;ph:1;tag:Puzzlebox;spellid:642;',
+    ]);
+  });
+
+  it('a plain line is unchanged', () => {
+    expect(
+      of(
+        { c1: { ...cd, countdown: 0, note: 'Soak' } },
+        { n1: { t: 30, text: 'Stack', countdown: 5 } },
+      ),
+    ).toEqual([
+      'time:30;ph:1;tag:everyone;countdown:5;text:Stack;',
+      'time:40;ph:1;tag:Puzzlebox;spellid:98008;text:Soak;',
+    ]);
+  });
+});
