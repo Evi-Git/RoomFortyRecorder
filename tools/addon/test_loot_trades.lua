@@ -100,6 +100,7 @@ end
 local function award(w, c, sid, i, copy, name, a)
   assertTrue(c.Loot.Award(sid, i, copy, key(name), a or "tmog"))
   W.deliver(w)
+  flush(w)
 end
 
 local function fire(c, ...) c.Loot.Trades.OnEvent(...) end
@@ -215,6 +216,7 @@ test("6.2d trades: once timers can be read, a bound copy without one stays in th
   local sid = open(w, old)
   award(w, old, sid, 1, 1, "Raider")
   give(old, 1, RING, 6000)
+  fire(old, "BAG_UPDATE_DELAYED")
   W.advance(w, 1)
   old.bag[1] = nil
   give(old, 2, RING, nil)
@@ -531,6 +533,7 @@ test("6.2d ledger: a row per award with the full labels, in step with changes an
   assertEqual(rows(old)[r].itemId, nil)
   assertEqual(rows(old)[r2].player, "Raider-Testrealm")
   assertTrue(old.Loot.Undo(sid, 1, 1))
+  flush(w)
   assertTrue(rows(old)[r2].undone)
   assertEqual(rows(old)[r2].at, w.time)
 end)
@@ -549,6 +552,7 @@ test("6.2d ledger: two leads never leave one id with two winners, and either can
   assertEqual(rows(old)[r2], nil)
   assertTrue(old.Loot.Undo(sid, 1, 1))
   W.deliver(w)
+  flush(w)
   assertTrue(rows(old)[r2].undone)
   assertTrue(rows(new)[r2].undone)
   assertEqual(count(rows(raider)), 0)
@@ -760,6 +764,24 @@ test("6.2d ledger: another lead changing the answer changes our row", function()
   local r = old.Loot.Get(sid).items[1].awards[1].r
   award(w, new, sid, 1, 1, "Raider", "os-m")
   assertEqual(rows(old)[r].response, "OS/M+")
+end)
+
+test("6.2d ledger: many changes in one frame bring the rows up to date once", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  flush(w)
+  local reconcile, runs = old.Loot.Trades.Reconcile, 0
+  old.Loot.Trades.Reconcile = function(...)
+    runs = runs + 1
+    return reconcile(...)
+  end
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  assertTrue(old.Loot.Award(sid, 1, 2, key("Officer"), "tmog"))
+  old.RF.FireCallback("LOOT_CHANGED")
+  assertEqual(runs, 0)
+  flush(w)
+  assertEqual(runs, 1)
+  assertEqual(count(rows(old)), 2)
 end)
 
 test("6.2d ledger: never a test session; old and surplus rows are dropped", function()

@@ -23,6 +23,7 @@ local trade = nil -- the open trade, until we know how it ended
 local inEncounter = false
 local wantOpen = false -- hidden by a fight, or asked for during one
 local queued = false
+local unreconciled = nil -- the one session changed since the last refresh, or true for several
 local warnGen = 0
 local done = nil -- the last "Trade done" line
 local ui, ticker = nil, nil
@@ -829,6 +830,9 @@ end
 --- Everything that follows from a change: bags, events, warnings, the window.
 function Trades.Refresh()
   queued = false
+  local sid = unreconciled
+  unreconciled = nil
+  if sid then Trades.Reconcile(sid ~= true and sid or nil) end
   Trades.Scan()
   local list = entries()
   local mine = false
@@ -915,7 +919,8 @@ end)
 
 RF.RegisterCallback("LOOT_CHANGED", Trades, function(_, sid)
   watchTrade()
-  Trades.Reconcile(sid)
+  -- The ledger rows once a frame, however many changes arrive.
+  unreconciled = sid and (unreconciled == nil or unreconciled == sid) and sid or true
   Trades.Queue()
 end)
 RF.RegisterCallback("ENCOUNTER_STARTED", Trades, function()
