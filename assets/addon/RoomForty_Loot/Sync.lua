@@ -13,6 +13,7 @@ local SYNC_MAX_AGE = 24 * 3600
 local SYNC_MAX_SESSIONS = 8
 local MAX_OUTBOX = 300
 local OUTBOX_AGE = 24 * 3600
+local ROLL_AGE = 60
 local HAND_OVER_AGE = 12 * 3600 -- never into the next raid night
 local SYNC_AGAIN = 20 -- seconds before the same asker is answered again
 -- Changes others must hear: saved until they leave. L_SYNC and L_STATE are
@@ -335,6 +336,8 @@ end
 local function stale(entry)
   return RF.ServerTime() - entry.at > OUTBOX_AGE
     or (entry.data.s ~= nil and not db().lootSessions[entry.data.s])
+    -- The roll it speaks of is over; heard late it could cover another drop.
+    or (entry.kind == "L_ROLL" and RF.ServerTime() - entry.at > ROLL_AGE)
     -- A hand-over that has since ended or been replaced must not come back.
     or (entry.kind == "L_LEAD"
       and not (handOver() and handOver().q == entry.data.q and handOver().c == entry.data.c))

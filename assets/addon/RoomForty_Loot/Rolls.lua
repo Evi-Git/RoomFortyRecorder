@@ -14,18 +14,20 @@ local PASS, NEED, GREED, TRANSMOG = 0, 1, 2, 4
 local DIFFICULTIES = { [14] = true, [15] = true, [16] = true } -- Normal, Heroic, Mythic
 local EPIC = 4
 local GATHER_QUIET, GATHER_MAX = 3, 10 -- seconds
-local WORD_TTL = 60 -- the leader's word can beat our own roll window
+local WORD_TTL = 60 -- how long windows and the leader's word about one item are remembered
 local KILL_AGE = 600
+local EXPIRY_MARGIN = 2 -- a window closing this near its end has timed out
 local DEFAULT_ROLL_MS = 30000
 local RECOVER_AFTER = 2 -- the roster and instance are not there right at login
 local LINK_TRIES = 5
+local ROSTER_TRIES, ROSTER_WAIT = 6, 5 -- after a /reload, before saved drops are given up
 local MAX_LINK = 200
 
 local open = {} -- rollID -> { l, expires, done, mine, b, d } for every roll still up
 local rolled = {} -- rollID -> the type anyone (hand, us, another addon) rolled
-local words = {} -- { l, n, at }: drops the leader has rolled on and we may pass
-local cantWin = {} -- item string -> we told the leader already
+local cantWin = {} -- item string -> we told the leader already, since the last kill
 local first, last = nil, nil -- the gathering window
+local rosterTries = 0 -- left, for drops saved before a /reload
 local flushEra, era = 0, 0
 local active = false
 local hooked = false
@@ -41,14 +43,16 @@ local function after(seconds, fn)
 end
 
 --- Saved, so a /reload between winning a drop and opening its session loses
---- nothing: the last boss kill, confirmed drops not in a session yet, and the
---- roll ids already dealt with.
+--- nothing: the last boss kill, confirmed drops not in a session yet, the roll
+--- ids already dealt with and what was seen per item. One table per character,
+--- as the saved data is the whole account's.
 local function saved()
-  local db = RF.Profile.GetDB()
-  local t = db.lootRolls
-  if not t or t.by ~= RF.GetPlayerKey() then
-    t = { by = RF.GetPlayerKey(), pending = {}, rolled = {} }
-    db.lootRolls = t
+  local db, me = RF.Profile.GetDB(), RF.GetPlayerKey()
+  db.lootRolls = db.lootRolls or {}
+  local t = db.lootRolls[me]
+  if not t then
+    t = { pending = {}, rolled = {}, seen = {} }
+    db.lootRolls[me] = t
   end
   return t
 end
@@ -89,6 +93,7 @@ local function rollInfo(rollID)
   local function yes(v) return not RF.IsSecret(v) and (v == true or v == 1) end
   local name, quality = r[3], r[5]
   if RF.IsSecret(name) then return nil end
+  if name == nil then return nil, true end -- not there yet
   return { quality = int(quality), need = yes(r[7]), greed = yes(r[8]), transmog = yes(r[14]) }
 end
 
@@ -154,7 +159,15 @@ local function flush()
   end
   first, last = nil, nil
   if #pending == 0 then return end
-  if not Loot.Running() then return dropPending() end
+  if not Loot.Running() then
+    -- Right after a /reload the roster may not say yet that we lead.
+    if rosterTries > 0 then
+      rosterTries = rosterTries - 1
+      return flushIn(ROSTER_WAIT)
+    end
+    return dropPending()
+  end
+  rosterTries = 0
   saved().pending = {}
   local bosses, order = {}, {}
   for _, drop in ipairs(pending) do
@@ -228,32 +241,51 @@ end
 
 -- ---- Everyone else: pass only on the leader's word -------------------------
 
-local function passWhatWeMay()
-  local now = RF.Now()
-  local ids = {}
-  for id, r in pairs(open) do
-    if not r.done and not r.mine and not rolled[id] and now < r.expires then ids[#ids + 1] = id end
+--- The leader's word names an item and a count, never a roll. So per item:
+--- `n` windows we have seen (rolled by hand or not) and `word` drops the leader
+--- has rolled on. Saved, so a /reload can't make an old word cover a new drop.
+local function tally(l)
+  local seen, now = saved().seen, RF.ServerTime()
+  for item, t in pairs(seen) do
+    if now - t.at > WORD_TTL then seen[item] = nil end
   end
-  table.sort(ids)
-  local i = 1
-  while i <= #words do
-    local word = words[i]
-    if now - word.at > WORD_TTL then word.n = 0 end
-    for _, id in ipairs(ids) do
-      local r = open[id]
-      if word.n > 0 and not r.done and r.l == word.l then
-        r.done = true
-        word.n = word.n - 1
-        if type(RollOnLoot) == "function" then pcall(RollOnLoot, id, PASS) end
-      end
+  local t = seen[l]
+  if not t then
+    t = { n = 0, word = 0, ids = {} }
+    -- Windows still up count, however long ago they showed.
+    for id, r in pairs(open) do
+      if r.l == l and RF.Now() < r.expires then t.n, t.ids[id] = t.n + 1, true end
     end
-    if word.n > 0 then i = i + 1 else table.remove(words, i) end
+    seen[l] = t
+  end
+  t.at = now
+  return t
+end
+
+--- Count a window once, also when it is picked up again after a /reload.
+local function see(rollID, l)
+  local t = tally(l)
+  if not t.ids[rollID] then t.n, t.ids[rollID] = t.n + 1, true end
+end
+
+--- Pass an item's windows only once the leader has rolled on as many as we saw:
+--- with fewer we can't tell which of the identical drops they are on.
+local function passWhatWeMay()
+  local now, seen = RF.Now(), saved().seen
+  for id, r in pairs(open) do
+    local t = seen[r.l]
+    if not r.done and not r.mine and not rolled[id] and now < r.expires
+      and t and t.word >= t.n and RF.ServerTime() - t.at <= WORD_TTL then
+      r.done = true
+      if type(RollOnLoot) == "function" then pcall(RollOnLoot, id, PASS) end
+    end
   end
 end
 
 local function leaderRolled(roll)
   if not active or roll.by == RF.GetPlayerKey() then return end
-  words[#words + 1] = { l = roll.itemString, n = roll.count, at = RF.Now() }
+  local t = tally(roll.itemString)
+  t.word = t.word + roll.count
   passWhatWeMay()
 end
 
@@ -261,27 +293,34 @@ end
 
 local function startRoll(rollID, rollTime, tries)
   rollID = int(rollID)
-  if not rollID or open[rollID] then return end
+  if not rollID then return end
+  if open[rollID] then
+    if RF.Now() < open[rollID].expires then return end
+    open[rollID], rolled[rollID] = nil, nil
+  end
   local difficulty = raidDifficulty()
   if not difficulty then return end
-  local info = rollInfo(rollID)
+  local info, late = rollInfo(rollID)
   local link = itemLink(rollID)
-  if not info or RF.IsSecret(link) then return end
+  if RF.IsSecret(link) then return end
   local ms = int(rollTime) or DEFAULT_ROLL_MS
-  local l = Rolls.ItemString(link)
+  local l = info and Rolls.ItemString(link)
   if not l then
     -- The client can lag behind the event; look again shortly.
-    if link == nil and (tries or 1) < LINK_TRIES then
+    if (late or info and link == nil) and (tries or 1) < LINK_TRIES then
       after(1, function() startRoll(rollID, ms - 1000, (tries or 1) + 1) end)
     end
     return
   end
   local now = RF.Now()
   for id, r in pairs(open) do
-    if now >= r.expires then open[id] = nil end
+    -- Its close was never heard.
+    if now >= r.expires then open[id], rolled[id] = nil, nil end
   end
+  saved().rolled[rollID] = nil -- a new window, whatever its id meant before
   local r = { l = l, expires = now + ms / 1000 }
   open[rollID] = r
+  see(rollID, l)
   if Loot.Running() then
     leadRoll(rollID, r, info, link, difficulty)
   else
@@ -305,14 +344,22 @@ local function confirmRoll(rollID, rollType)
 end
 
 --- The roll window closes. [VERIFY]: it does so as soon as the server has our
---- roll. Closing because time ran out doesn't count.
+--- roll. Closing because time ran out, or after a pass, doesn't count. Roll ids
+--- come round again, so nothing about this one is kept.
 local function cancelRoll(rollID)
   rollID = int(rollID)
-  local r = rollID and open[rollID]
-  if not r then return end
+  if not rollID then return end
+  local r = open[rollID]
   -- Lead lost since? `flush` says so instead of posting.
-  if r.mine and not r.done and RF.Now() < r.expires - 0.5 then confirmed(rollID, r) end
-  open[rollID] = nil
+  if r and r.mine and not r.done and rolled[rollID] and rolled[rollID] ~= PASS
+    and RF.Now() < r.expires - EXPIRY_MARGIN then
+    confirmed(rollID, r)
+  end
+  if r then
+    local t = saved().seen[r.l]
+    if t then t.ids[rollID] = nil end -- the id may come back for another drop
+  end
+  open[rollID], rolled[rollID] = nil, nil
 end
 
 --- Rolls still up after a /reload or a disconnect. The leader rolls on those not
@@ -382,11 +429,13 @@ Loot.Words.add = Rolls.Add
 local function start()
   if active then return end
   active = true
+  rosterTries = #saved().pending > 0 and ROSTER_TRIES or 0
   if not hooked and type(hooksecurefunc) == "function" and type(RollOnLoot) == "function" then
     hooked = true
     -- Sees hand rolls without touching them.
     hooksecurefunc("RollOnLoot", function(rollID, rollType)
-      if active and int(rollID) and not rolled[rollID] then rolled[rollID] = int(rollType) or PASS end
+      -- Always the latest: a pass by hand takes back the Need we tried first.
+      if active and int(rollID) then rolled[rollID] = int(rollType) or PASS end
     end)
   end
   if frame then
@@ -403,8 +452,10 @@ local function stop()
     for event in pairs(EVENTS) do frame:UnregisterEvent(event) end
   end
   dropPending()
-  RF.Profile.GetDB().lootRolls = nil
-  open, rolled, words, cantWin = {}, {}, {}, {}
+  local db = RF.Profile.GetDB()
+  db.lootRolls[RF.GetPlayerKey()] = nil
+  if not next(db.lootRolls) then db.lootRolls = nil end
+  open, rolled, cantWin = {}, {}, {}
 end
 
 local function followSwitch()
@@ -423,6 +474,7 @@ end)
 RF.RegisterCallback("LOOT_LEADER_ROLLED", Rolls, function(_, roll) leaderRolled(roll) end)
 RF.RegisterCallback("ENCOUNTER_ENDED", Rolls, function(_, info)
   if not active or not info or not info.success or not int(info.encounterId) then return end
+  cantWin = {}
   saved().kill = { id = info.encounterId, d = int(info.difficultyId) or 0, at = RF.ServerTime() }
 end)
 
