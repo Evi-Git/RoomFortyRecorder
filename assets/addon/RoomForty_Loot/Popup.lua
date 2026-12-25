@@ -269,10 +269,18 @@ end
 
 --- Send our answer with the typed note and what we wore at the pull.
 local function send(e, answerId)
+  local note = answerNote(e)
+  local same = e.answer and e.answer.a == answerId and (e.answer.n or "") == (Loot.CleanNote(note) or "")
+  -- Outside a group nothing leaves, and an answer kept here would never be resent.
+  if not (same or e.s.x or (IsInGroup and IsInGroup())) then
+    RF.Print("You are not in the raid, so your answer was not sent.")
+    return false
+  end
   -- A later edit keeps the levels first sent: after a /reload we may wear the drop.
   local worn = e.answer and e.answer.w or Items.Worn(e.l)
-  Loot.Answer(e.sid, e.i, answerId, answerNote(e), worn)
+  Loot.Answer(e.sid, e.i, answerId, note, worn)
   if Session.Answer(e.s, e.i, RF.GetPlayerKey()) then drafts[e.key] = nil end
+  return true
 end
 
 local function showItemTooltip(owner, e)
@@ -383,7 +391,7 @@ local function answerButton(card, n)
   b:SetScript("OnLeave", function(self) paint(self, 0) end)
   b:SetScript("OnClick", function(self)
     local e = card.entry
-    send(e, self.answerId)
+    if not send(e, self.answerId) then return end
     editing[e.key], noteOpen[e.key] = nil, nil
     dropFocus(card)
     schedule()

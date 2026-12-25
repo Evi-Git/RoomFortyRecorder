@@ -590,6 +590,35 @@ test_("6.2b popup: asked again, the old note is there as a draft", function(w, l
   assertEqual(mine(c, sid).n, "weak ring")
 end)
 
+test_("6.2b popup: an answer that can't be sent says so and is kept to try again", function(w, lead, c)
+  local sid = drop(w, lead, { RING, HELM })
+  press(card(c, sid, 2), "Pass")
+  W.advance(w, 1)
+  w.group = { "Oldlead", "Newlead", "Officer" }
+  c.Loot.OnRosterUpdate()
+  W.advance(w, 1)
+  click(card(c, sid).note)
+  typeNote(card(c, sid), "weak ring")
+  c.chat = {}
+  press(card(c, sid), "BIS")
+  W.advance(w, 1)
+  assertEqual(#c.chat, 1)
+  assertTrue(string.find(c.chat[1], "not in the raid", 1, true) ~= nil, c.chat[1])
+  assertEqual(mine(c, sid), nil)
+  assertTrue(string.find(labels(card(c, sid)), "BIS", 1, true) ~= nil, "the card stays open")
+  assertEqual(card(c, sid).noteBox:GetText(), "weak ring")
+  click(card(c, sid, 2).change)
+  W.advance(w, 1)
+  press(card(c, sid, 2), "Pass")
+  assertEqual(#c.chat, 1, "nothing changed, nothing to say")
+
+  w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+  c.Loot.OnRosterUpdate()
+  press(card(c, sid), "BIS")
+  W.advance(w, 3)
+  assertEqual(lead.Loot.Session.Answer(lead.Loot.Get(sid), 1, key("Raider")).n, "weak ring")
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()
