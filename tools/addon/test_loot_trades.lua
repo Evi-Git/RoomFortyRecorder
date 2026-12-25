@@ -85,6 +85,18 @@ local function open(w, lead, items)
   return sid
 end
 
+-- Run what waits for the next frame, without moving the clock.
+local function flush(w)
+  for _, c in ipairs(w.clients) do
+    local due, later = {}, {}
+    for _, timer in ipairs(c.timers) do
+      if timer.at <= w.clock then due[#due + 1] = timer else later[#later + 1] = timer end
+    end
+    c.timers = later
+    for _, timer in ipairs(due) do timer.fn() end
+  end
+end
+
 local function award(w, c, sid, i, copy, name, a)
   assertTrue(c.Loot.Award(sid, i, copy, key(name), a or "tmog"))
   W.deliver(w)
@@ -562,6 +574,94 @@ test("6.2d ledger: two leads awarding in the same second make two ids; an id fro
   W.deliver(w)
   assertEqual(raider.Loot.Session.Winner(raider.Loot.Get(sid), 2, 1), nil)
   assertEqual(raider.Loot.Get(sid).items[2].awards[1].r, before)
+end)
+
+-- Newlead's messages wait, as in a lockdown, until `held.on` is cleared.
+local function hold(c)
+  local held = { on = true }
+  c.env.C_ChatInfo.InChatMessagingLockdown = function() return held.on end
+  return held
+end
+
+local function demote(w)
+  w.assist.Newlead = nil
+  for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+end
+
+local function winner(c, sid, i, copy) return c.Loot.Session.Winner(c.Loot.Get(sid), i, copy) end
+
+test("6.2d award: one not sent when its sender loses assist is taken back, with its ledger row", function()
+  for _, inComms in ipairs({ true, false }) do
+    local w, old, new = raid()
+    local sid = open(w, old)
+    local held = {}
+    if inComms then new.budget = 0 else held = hold(new) end
+    assertTrue(new.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+    assertTrue(new.Loot.Award(sid, 1, 2, key("Officer"), "tmog"))
+    W.advance(w, 0)
+    flush(w)
+    local r = new.Loot.Get(sid).items[1].awards[1].r
+    assertTrue(rows(new)[r] ~= nil and not rows(new)[r].undone)
+    demote(w)
+    held.on = false
+    W.advance(w, 30)
+    for _, c in ipairs({ new, old }) do
+      assertEqual(winner(c, sid, 1, 1), nil)
+      assertEqual(winner(c, sid, 1, 2), nil)
+    end
+    assertTrue(rows(new)[r].undone)
+    assertEqual(said(new, "Your award of Test Ring to Raider wasn't sent: you no longer have assist."), 1)
+    assertEqual(said(new, "Your award of Test Ring to Officer wasn't sent"), 1)
+    assertEqual(count(new.env.RoomFortyDB.lootOutbox), 0)
+  end
+end)
+
+test("6.2d award: taking back a change or an undo leaves what stood before, one already sent stays", function()
+  local w, old, new = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  award(w, new, sid, 1, 2, "Raider")
+  local theirs = old.Loot.Get(sid).items[1].awards[1].r
+  local mine = new.Loot.Get(sid).items[1].awards[2].r
+  W.advance(w, 3)
+  local held = hold(new)
+  assertTrue(new.Loot.Undo(sid, 1, 1))
+  assertTrue(new.Loot.Award(sid, 1, 2, key("Officer"), "tmog"))
+  assertTrue(new.Loot.Award(sid, 1, 2, key("Oldlead"), "tmog")) -- replaces the waiting one
+  flush(w)
+  local third = new.Loot.Get(sid).items[1].awards[2].r
+  demote(w)
+  held.on = false
+  W.advance(w, 30)
+  assertEqual(winner(new, sid, 1, 1), key("Raider"))
+  assertEqual(winner(new, sid, 1, 2), key("Raider"))
+  assertEqual(new.Loot.Get(sid).items[1].awards[2].r, mine)
+  assertEqual(rows(new)[mine].winner, key("Raider"))
+  assertTrue(rows(new)[third].undone)
+  assertFalse(rows(new)[theirs] ~= nil and rows(new)[theirs].undone == true, "their award is not deleted")
+  assertEqual(said(new, "Your undo of Test Ring for Raider wasn't sent"), 1)
+
+  w.assist.Newlead = true
+  award(w, new, sid, 2, 1, "Raider", "4p")
+  demote(w) -- gone from Comms but not yet forgotten here
+  W.advance(w, 5)
+  assertEqual(winner(new, sid, 2, 1), key("Raider"))
+  assertEqual(said(new, "Your award of Test Token"), 0)
+end)
+
+test("6.2d award: after taking one back, an older award turned down meanwhile is asked for again", function()
+  local w, old, new = raid()
+  local sid = open(w, old)
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Officer"), "tmog"))
+  w.time = w.time + 1
+  local held = hold(new)
+  assertTrue(new.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  W.deliver(w)
+  assertEqual(winner(new, sid, 1, 1), key("Raider"))
+  demote(w)
+  held.on = false
+  W.advance(w, 30)
+  assertEqual(winner(new, sid, 1, 1), key("Officer"))
 end)
 
 test("6.2d ledger: never a test session; old and surplus rows are dropped", function()

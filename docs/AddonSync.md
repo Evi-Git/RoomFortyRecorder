@@ -244,6 +244,9 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 - Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
   them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
   their session is gone, or when the module is switched off; never for tests.
+- An `L_AWARD` still unsent when its sender loses assist or leaves the council is
+  taken back on their screen (the ledger row is tombstoned), said in chat, and the
+  council is asked for the session again (`L_SYNC`).
 - A hand-over ends when you leave the group, are in none at login, or it is 12
   hours old. A `/reload` mid-raid keeps it.
 - It also ends when its target leaves or loses assist. The ended one keeps the

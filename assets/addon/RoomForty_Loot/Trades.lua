@@ -839,6 +839,15 @@ function Trades.OnEvent(event, a, b)
   end
 end
 
+-- An award of ours was never sent and has been taken back.
+RF.RegisterCallback("LOOT_AWARD_TAKEN_BACK", Trades, function(_, back)
+  local prev = back.prev
+  -- Tombstoned, not dropped: a /reload may have carried the row to the Toolkit.
+  if back.c and not (prev and prev.r == back.r) then tombstone(back.r) end
+  -- Our own tombstone or row for what stood before must not overrule it.
+  if prev and prev.c and db().lootAwards[prev.r] then writeRow(back.s, back.i, back.k, prev) end
+end)
+
 RF.RegisterCallback("LOOT_CHANGED", Trades, function(_, sid)
   Trades.Reconcile(sid)
   Trades.Queue()
