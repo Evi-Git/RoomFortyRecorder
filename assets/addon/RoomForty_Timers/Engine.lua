@@ -299,6 +299,8 @@ function Engine.Added(info)
   local id, source = RF.SafeNumber(info.id), RF.SafeNumber(info.source)
   -- 0 is the boss. 1 is another addon's. 2 is Edit Mode's samples, for our test.
   if not id or records[id] or not (source == 0 or (source == 2 and Engine.editMode)) then return end
+  -- The Blizzard test listens while we are off; a boss's own timers stay none of our business.
+  if source == 0 and not Timers.IsOn() then return end
   local now = RF.Now()
   local duration = RF.SafeNumber(info.duration, 0)
   local remaining = tonumber(query("GetEventTimeRemaining", id)) or duration

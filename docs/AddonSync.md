@@ -257,6 +257,89 @@ Simulate:
   a pull timer, a ready check, combat, an encounter, closing the window,
   switching boss and Preview / Unlock all end it and restore the loaded boss.
 
+## Boss timers
+
+`RoomForty_Timers` (its own folder, so installing it needs a full WoW restart) is
+off by default (`modules.Timers.enabled`). On, it follows Blizzard's encounter
+timeline, plays sounds and countdowns and says how a pull went. It draws no bars,
+texts or windows yet. Off, it registers nothing and changes no game setting.
+
+Timers come from, in this order: Blizzard's timeline; our saved boss timeline
+(`bossTimelines`), only if Blizzard has sent nothing 3 s into a pull, marked as
+estimates and never spoken; and the pull timer.
+
+### Commands
+
+- `/rf timers` (status), `/rf timers on`, `/rf timers off`
+- `/rf timers test` (25 s of made-up timers; works while off), `test blizzard`
+  (Blizzard's Edit Mode samples), `test cancel` (or Escape, or the Stop bar)
+- `/rf timers check` (what works here, and the last boss pull), `check guesses`
+  (the guesses of that pull; the game never says whether one was right, so compare
+  them with the pull's log in the Toolkit)
+- `/rf timers stats [boss id]`
+
+### Settings
+
+| Key | Default | |
+| --- | --- | --- |
+| `modules.Timers.enabled` | off | |
+| `modules.Timers.muted` | off | |
+| `timers.estimates` | on | Saved times when Blizzard sends nothing |
+| `timers.useGuesses` | off | Name a timer by comparing its length with the saved timeline |
+| `timers.hideBlizzard` | off | Make Blizzard's timeline and warnings invisible |
+| `timers.soonAt` | 5 | Seconds left at which a timer is "soon" |
+| `timers.pullCount` | off | Count the pull aloud (never with BigWigs or DBM) |
+| `timers.resultLines` | on | Kill and wipe lines (never with BigWigs or DBM) |
+
+Choices per ability are per profile and the same on all difficulties:
+`profile.timerChoices["<encounterId>"][spellId] = { color={r,g,b}, bar,
+emphasize, message, countdown, name, soundWarn, soundCast, soundSoon }`. Only
+changed fields are stored. `bar`, `emphasize` and `message` default to on,
+`countdown` to off. Sounds must be SharedMedia files: the built-in names are
+sound kits, which Blizzard can't play for a timer. Statistics are per account:
+`RoomFortyDB.bossStats["<encounterId>-<difficultyId>"] = { name, kills, wipes,
+best, bestAt, firstKillAt, lastAt }`.
+
+### What Blizzard hides
+
+In a fight, addon code can't read which ability a timer is: its spell, name,
+icon, severity, "approximate" flag and colors, and a warning's text, names, icon
+and color. They can only be handed to a widget, and only `Sealed.lua` does that.
+Time left, state, duration and a warning's severity are readable. So a choice for
+one ability works in one of two ways:
+
+- **Exact:** colors and sound files are given to Blizzard before the pull, and
+  the game applies them. "Don't show" is a transparent color.
+- **Guessed:** countdown and rename need the ability, so they work only with
+  `timers.useGuesses`, and only when every timer that arrived together matches
+  exactly one saved ability.
+
+With BigWigs or DBM loaded we leave Blizzard's colors, sounds, displays and
+settings alone. Otherwise colors and sounds change out of combat only, the game
+settings we raise (`combatWarningsEnabled`, and with hiding
+`encounterTimelineEnabled` and `encounterWarningsEnabled`) are remembered in
+`RoomFortyDB.timersCvars` and put back, and Blizzard's displays are made
+transparent, never removed.
+
+### For the display code
+
+`RF.Timers`: `IsOn()`, `Refresh()`, `HasBossMod()`, `Engine.List()` (soonest
+first; read only), `Engine.Get(key)`, `Choices.Get/Set/Reset`,
+`Sealed.PutName/PutIcon/PutBar/PutColor/PutShown/PutWarning`, `Results.Get`.
+
+Record: `{ key, kind = "boss"|"estimate"|"pull"|"test", id, duration, queue,
+endsAt, remaining, state = "active"|"paused"|"queued"|"finished"|"canceled",
+blocked, soon, ability, guess, label, icon, sealed }`. `queued` means time is up
+and the cast hasn't been seen. `sealed` is opened only by `Sealed.lua` and never
+saved, printed or copied.
+
+Callbacks (`RF.RegisterCallback`): `TIMERS_STARTED(rec)`, `TIMERS_UPDATED(rec)`
+(paused, resumed, blocked, color, queued, moved, or named by a guess),
+`TIMERS_SOON(rec)` once, `TIMERS_ENDED(rec, "cast"|"canceled"|"cleared")` (the
+record is dead after it), `TIMERS_WARNING({ duration, severity, sealed })` and
+`TIMERS_RESULT(result)` with `{ encounterId, difficultyId, name, kill, seconds,
+best, previousBest, newBest }`.
+
 ## Personal layer (server)
 
 Each signed-in user has one personal doc: their own muted / hidden / retimed

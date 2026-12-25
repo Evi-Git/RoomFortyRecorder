@@ -65,6 +65,7 @@ describe('Bundled WoW Addon Manifest & 12.1.7 Hygiene', () => {
       'RoomForty/RoomForty.toc',
       'RoomForty_QoL/RoomForty_QoL.toc',
       'RoomForty_Reminders/RoomForty_Reminders.toc',
+      'RoomForty_Timers/RoomForty_Timers.toc',
     ]);
 
     for (const relToc of tocFiles) {
