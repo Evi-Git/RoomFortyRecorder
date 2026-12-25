@@ -9,7 +9,9 @@ import { Button } from '../components/Button/Button';
 import { StatusPill } from '../components/StatusPill/StatusPill';
 import { cn } from '../components/utils';
 import { useAddonSync } from '../addon/useAddonSync';
-import SpellIcon from '../logs/SpellIcon';
+import { CdIcon } from './grid/chips';
+import { useItem } from './itemInfo';
+import { cdName, shownItem } from './planItems';
 import { getWoWClassColor } from '../rendererutils';
 import { specLabel } from '../logs/format';
 import { usePlanEditor, type PlanEditor } from './editor';
@@ -24,7 +26,6 @@ import {
   groupedRows,
 } from './layout';
 import type { PlanCd, PlanNote, PlanRow, TimerMode } from './model';
-import { planSpell } from './spells';
 import { copyNote } from './PlanActions';
 
 type Entry =
@@ -62,7 +63,7 @@ const CdLine = ({
   late: boolean;
 }) => {
   const tl = editor.timeline.timeline;
-  const spell = planSpell(cd.spellId);
+  const item = useItem(shownItem(cd)).info;
   const cast = cd.anchor && tl ? anchoredCast(tl, cd.anchor) : null;
   const castName = cast
     ? (tl?.abilities[String(cast.spellId)]?.name ?? 'a boss cast')
@@ -87,11 +88,11 @@ const CdLine = ({
           {phase && <span className="text-xs text-foreground">{phase}</span>}
         </span>
         <span className="mt-0.5">
-          <SpellIcon spellId={cd.spellId} name={spell?.name} />
+          <CdIcon cd={cd} />
         </span>
         <span className="flex min-w-0 flex-col gap-y-1">
           <span className="font-medium text-foreground-lighter">
-            {spell?.name ?? `Spell ${cd.spellId}`}
+            {cdName(cd, item?.name)}
             {castName && cast && (
               <span className="font-normal text-foreground">
                 {` · covers ${castName} at ${clock(cast.t)}`}

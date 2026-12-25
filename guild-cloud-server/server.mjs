@@ -28,6 +28,7 @@ import { createCollab } from './collab.mjs';
 import { createAudit } from './audit.mjs';
 import { registerPlanType, createPlans, createPlanLookup } from './plans.mjs';
 import { createPlanInfo } from './plan-info.mjs';
+import { createPlanItems } from './plan-items.mjs';
 import { registerRosterTypes, createRoster } from './roster.mjs';
 import { registerCalendarTypes } from './calendar.mjs';
 import { createAttendance } from './attendance.mjs';
@@ -1592,6 +1593,8 @@ const pullDesk = createPullDesk({
 const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pullDesk });
 // What the planner knows of bosses and raiders (plan-info.mjs).
 const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members, savedIds: () => bossTimelines.savedIds() });
+// Item names, icons and use spells for plan lines (plan-items.mjs).
+const planItems = createPlanItems({ journal: () => pullDesk.lootJournal?.journal });
 // The roster's report, refresh and characters routes (roster.mjs).
 const roster = createRoster({ collab, pullDesk: () => pullDesk, members, hub, env: process.env, storage: STORAGE });
 // Raid attendance from our logs (attendance.mjs).
@@ -2038,6 +2041,7 @@ const handleApi = async (req, res, url, parts) => {
     const tools = { readBody, json, fail, person: personOf(req), url };
     if (parts[4] === 'timeline') return bossTimelines.handle(req, res, parts.slice(5), tools);
     if (parts[4] === 'bosses' || parts[4] === 'roster') return planInfo.handle(req, res, parts.slice(4), tools);
+    if (parts[4] === 'items') return planItems.handle(req, res, parts.slice(5), { ...tools, can: (key) => permissions.can(req, key) });
     return plans.handle(req, res, parts.slice(4), tools);
   }
 
