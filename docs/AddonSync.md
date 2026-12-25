@@ -132,6 +132,19 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
 - At most 2000 awards per call.
 
+### Undone awards
+
+The addon keeps `{ rfAwardId, undone = true, at }` in `lootAwards` for an award
+that was undone or given to someone else. The same call takes these as
+`undone: [rfAwardId, …]` (at most 500; `awards` may then be empty).
+
+- The server applies `undone` before `awards`, so it wins. It removes row
+  `rf-<rfAwardId>` and remembers the id even with no row yet, so another
+  officer's copy of the award is skipped. One audit entry counts removed rows.
+- The answer then also has `undone` (the ids recorded) and `removed`. An older
+  server answers without `undone`: the Toolkit keeps those ids and sends them
+  again at most once per bundle sync.
+
 ## In-game personal layer and interop
 
 - **Pasted notes** (`/rf paste`) are the raider's own entries in

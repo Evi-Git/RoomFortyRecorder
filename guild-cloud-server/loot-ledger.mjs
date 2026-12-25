@@ -6,7 +6,8 @@
 //   GET    /loot/ledger               ?season=<sid>; own rows (lootView), everyone's (lootEdit)
 //   POST   /loot/ledger/preview       { text } RCLC JSON export -> rows, matches, warnings (lootEdit)
 //   POST   /loot/ledger/import        { text } -> saved, deduped on RCLC id (lootEdit);
-//                                     { source: 'toolkit', awards } -> deduped on rfAwardId (wave 6)
+//                                     { source: 'toolkit', awards, undone? } -> deduped on rfAwardId
+//                                     (wave 6); `undone` ids remove their row and stay gone
 //   POST   /loot/ledger/entry         a hand entry or a fix (lootEdit)
 //   DELETE /loot/ledger/entry/:id     (lootEdit)
 
@@ -306,6 +307,15 @@ export const parseRclcExport = async (text, { existingIds, settings, team, seaso
 const MAX_TOOLKIT_AWARDS = 2000;
 const RF_AWARD_ID = /^[A-Za-z0-9_-]{8,61}$/;
 const DIFFICULTY_IDS = [14, 15, 16, 17];
+const MAX_UNDONE_IDS = 500;
+
+/** The award ids of a Toolkit import's `undone` list; anything that is not an id is skipped. */
+const parseUndone = (undone) => {
+  if (undone === undefined) return [];
+  if (!Array.isArray(undone)) throw new LedgerError('Expected a list of undone award ids');
+  if (undone.length > MAX_UNDONE_IDS) throw new LedgerError(`An import can have at most ${MAX_UNDONE_IDS} undone awards`);
+  return [...new Set(undone.filter((id) => typeof id === 'string' && RF_AWARD_ID.test(id)))];
+};
 
 /** The ledger row id of a RoomForty_Loot award (never collides with RCLC's numeric ids). */
 export const toolkitRowId = (rfAwardId) => `rf-${rfAwardId}`;
@@ -704,21 +714,38 @@ export const createLootLedger = (context) => {
         const existingIds = knownRclcIds(stored);
         const by = String(io.person.discordId ?? '');
         const byName = String(io.person.userName ?? '');
-        const parsed = await parseImport(body, {
-          existingIds,
-          settings,
-          team,
-          seasonAt: context.seasonAt,
-          resolveBoss,
-          by,
-        });
+        const toolkit = body.source === 'toolkit';
+        const undone = toolkit ? parseUndone(body.undone) : [];
+        // A call may carry only undone ids, with no awards to parse.
+        const parsed =
+          toolkit && body.undone?.length > 0 && !(body.awards?.length > 0)
+            ? { rows: [], total: 0, duplicateCount: 0, warnings: [] }
+            : await parseImport(body, {
+                existingIds,
+                settings,
+                team,
+                seasonAt: context.seasonAt,
+                resolveBoss,
+                by,
+              });
 
         const addedRows = [];
+        const removedRows = [];
         let duplicates = parsed.duplicateCount;
 
         await store.update((cur) => {
           const map = isPlain(cur?.rows) ? { ...cur.rows } : {};
           const deleted = isPlain(cur?.deleted) ? { ...cur.deleted } : {};
+          // Undone first, so it wins over a copy of the award in the same call. The id is
+          // remembered even with no row yet: another officer's copy may arrive later.
+          for (const rfAwardId of undone) {
+            const id = toolkitRowId(rfAwardId);
+            if (Object.hasOwn(map, id)) {
+              removedRows.push(map[id]);
+              delete map[id];
+            }
+            if (!Object.hasOwn(deleted, id)) deleted[id] = now();
+          }
           const existingCount = Object.keys(map).length;
           let added = 0;
           for (const row of parsed.rows) {
@@ -744,7 +771,18 @@ export const createLootLedger = (context) => {
             target: 'ledger',
             detail: { source: body.source === 'toolkit' ? 'toolkit' : 'rclc', imported: addedRows.length, duplicates, total: parsed.total },
           });
-          const affectedCids = [...new Set(addedRows.map((r) => r.cid).filter(Boolean))];
+        }
+        if (removedRows.length > 0) {
+          context.audit?.append?.({
+            by,
+            byName,
+            action: 'loot.ledger.undone',
+            target: 'ledger',
+            detail: { removed: removedRows.length },
+          });
+        }
+        if (addedRows.length > 0 || removedRows.length > 0) {
+          const affectedCids = [...new Set([...addedRows, ...removedRows].map((r) => r.cid).filter(Boolean))];
           const owners = ownersOfCids(team, affectedCids);
           await context.notify('lootLedger', { cid: affectedCids.length === 1 ? affectedCids[0] : null }, owners);
         }
@@ -754,6 +792,8 @@ export const createLootLedger = (context) => {
           duplicates,
           total: parsed.total,
           warnings: parsed.warnings,
+          // Tells the Toolkit these were recorded; an older server answers without it.
+          ...(toolkit && body.undone !== undefined ? { undone, removed: removedRows.length } : {}),
         });
       }
 
