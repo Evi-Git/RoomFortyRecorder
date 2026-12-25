@@ -717,6 +717,26 @@ t.mocked(function(mock)
     assertEqual(listed(), second)
   end)
 
+  test("6.2c council: the award carries the answer as it is at Yes, not as it was when asked", function()
+    local w, a, _, r = raid()
+    local sid = boss(w, a)
+    r.Loot.Answer(sid, 1, "pass")
+    step(w)
+    click(ui(a).fold.passed)
+    step(w)
+    click(rowOf(a, "Raider"))
+    step(w)
+    click(ui(a).side.award)
+    assertTrue(ui(a).ask:IsShown())
+    r.Loot.Answer(sid, 1, "major-upgrade") -- changed their mind
+    step(w)
+    click(ui(a).ask.yes)
+    step(w)
+    local award = a.Loot.Get(sid).items[1].awards[1]
+    assertEqual(award.c, key("Raider"))
+    assertEqual(award.a, "major-upgrade")
+  end)
+
   _G.RoomFortyLootCouncil = nil
 end)
 

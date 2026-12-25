@@ -443,12 +443,14 @@ local function award(s, i, key)
   if not copy or not key or not mayAward(s) then return end
   local ctx = View.Context()
   local name = View.Name(ctx, key)
-  local a = Session.Answer(s, i, key)
-  local answerId = a and a.a ~= "pass" and a.a or nil
+  local function answerNow()
+    local a = Session.Answer(s, i, key)
+    return a and a.a ~= "pass" and a.a or nil, a
+  end
   local function go()
     -- Another lead may have given this copy while we were being asked.
     if Session.State(s, i) == "skip" then return end
-    if Session.Winner(s, i, copy) or not Loot.Award(s.id, i, copy, key, answerId) then return end
+    if Session.Winner(s, i, copy) or not Loot.Award(s.id, i, copy, key, (answerNow())) then return end
     if not View.Free(s, i) then
       local nextItem = View.NextItem(s, i)
       if nextItem then
@@ -463,6 +465,7 @@ local function award(s, i, key)
   for _, w in ipairs(View.Winners(s, i)) do
     if w.key == key then doubts[1] = name .. " already has copy " .. w.copy .. "." end
   end
+  local answerId, a = answerNow()
   if not answerId then
     doubts[#doubts + 1] = name .. (a and " passed." or " has not answered.")
   end
