@@ -44,7 +44,11 @@ describe('SpellIcons', () => {
     // Seed cache with a known iconless spell (12345 -> '').
     await fs.promises.writeFile(
       path.join(userDataDir, 'spell-icons.json'),
-      JSON.stringify({ 12345: '', 999: 'inv_sword_04' }),
+      JSON.stringify({
+        12345: '',
+        'until:12345': String(Date.now() + 60_000),
+        999: 'inv_sword_04',
+      }),
     );
     global.fetch = jest.fn();
 
@@ -74,5 +78,26 @@ describe('SpellIcons', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('asks again for an old "no icon" answer, and picks the new icon up', async () => {
+    // As an older app saved it (no time), and one whose day has passed.
+    await fs.promises.writeFile(
+      path.join(userDataDir, 'spell-icons.json'),
+      JSON.stringify({ 111: '', 222: '', 'until:222': String(Date.now() - 1) }),
+    );
+    mockPullDeskRequest.mockResolvedValue({
+      spells: { 111: { icon: 'inv_new_season' } },
+    });
+    global.fetch = jest.fn().mockResolvedValue({ status: 404, ok: false });
+
+    const icons = new SpellIcons();
+    expect(await icons.get([111, 222])).toEqual({ 111: 'inv_new_season' });
+    expect(mockPullDeskRequest).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    // Still none: quiet again for a day.
+    await icons.get([111, 222]);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
