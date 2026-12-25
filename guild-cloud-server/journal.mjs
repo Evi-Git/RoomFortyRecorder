@@ -621,6 +621,8 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
         // eslint-disable-next-line no-await-in-loop -- a few at a time, like `items`
         const got = await Promise.all(batch.slice(i, i + 6).map((id) => fetchItemOnce(id).then((v) => [id, v])));
         got.forEach(([id, v]) => {
+          // A failed fetch isn't a try: the next call asks again.
+          if (v === null) staleTried.delete(id);
           if (v && !v.missing) {
             itemCache[id] = v;
             dirty = true;

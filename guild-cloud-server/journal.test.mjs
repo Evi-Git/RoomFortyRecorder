@@ -639,6 +639,24 @@ test('items: a token cached before tokenSlot existed is fetched again once; gear
   assert.deepEqual(calls, [1]);
 });
 
+test('items: a background refetch that fails is tried again on a later call', async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-tokens-retry-'));
+  await fsp.mkdir(path.join(storage, 'journal'), { recursive: true });
+  const old = { name: 'Old', quality: 'EPIC', slot: '', icon: null, itemClass: 15, subclass: 0, mainStats: [] };
+  await fsp.writeFile(path.join(storage, 'journal', 'items.json'), JSON.stringify({ 1: old }));
+  const api = tokenApi({ 1: tokenBody(15, 0, 'A shiny rock.', null) }, []);
+  let down = true;
+  const fetchImpl = async (url, options) =>
+    down && !String(url).includes('oauth') ? { ok: false, status: 403, json: async () => ({}) } : api(url, options);
+  const journal = createJournal({ storage, env, fetchImpl });
+  await journal.items([1], 30, 0);
+  await new Promise((r) => setTimeout(r, 30));
+  down = false;
+  await journal.items([1], 30, 0);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal((await journal.items([1], 30, 0)).items[1].tokenSlot, null);
+});
+
 test('instance and encounterLoot: a raid\'s bosses in order and a boss\'s drops, kept', async () => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-loot-'));
   const calls = [];
