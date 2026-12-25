@@ -267,6 +267,10 @@ actions above, so their sender checks apply.
   after a `/reload`. Never for anyone else; a test session opens for whoever
   started it. `/rf loot council` opens it again.
 - Hides in combat and during a pull, then comes back.
+- Open sessions come first in the switcher, then those closed in the last 12
+  hours, marked "(closed)"; their awards can still be changed.
+- "Skip" stays while a copy is free; with some given it skips the rest. Undoing
+  an award already handed over asks first.
 - Rows: everyone whose answer isn't Pass, by the answer's place in
   `loot.setup.answers`, then votes, then items won this season (fewer first:
   `bis`, `upgrade`, `tier`, `catalyst`, `offspec` from `ledger.byKind`), then
