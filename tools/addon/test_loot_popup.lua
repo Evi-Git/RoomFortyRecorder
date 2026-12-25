@@ -572,6 +572,24 @@ test_("6.2b popup: /rf loot answer lists sessions up to a day old", function(w, 
   assertEqual(#popup(c).Collect(true).rows, 1)
 end)
 
+test_("6.2b popup: asked again, the old note is there as a draft", function(w, lead, c)
+  local sid = drop(w, lead)
+  click(card(c, sid).note)
+  typeNote(card(c, sid), "weak ring")
+  press(card(c, sid), "BIS")
+  W.advance(w, 1)
+  lead.Loot.SetItemState(sid, 1, "again")
+  W.advance(w, 1)
+  local crd = card(c, sid)
+  assertTrue(crd.noteBox:IsShown(), "seen before it is sent again")
+  assertEqual(crd.noteBox:GetText(), "weak ring")
+  assertFalse(crd.noteBox:HasFocus())
+  click(crd.note)
+  assertFalse(crd.noteBox:IsShown(), "it can still be put away")
+  press(crd, "Major")
+  assertEqual(mine(c, sid).n, "weak ring")
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()

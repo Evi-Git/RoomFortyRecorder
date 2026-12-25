@@ -85,9 +85,11 @@ local function itemEntry(s, i, me, now)
   end
   -- Asking again gives a fresh answer time, or nobody would see it after 5 minutes.
   local start = math.max(s.t, item.again and item.again.q / 1000 or 0)
+  local answer, old = Session.Answer(s, i, me), item.answers[me]
   return {
     key = s.id .. ":" .. i, sid = s.id, i = i, s = s, copies = item.c, l = item.l,
-    answer = Session.Answer(s, i, me), won = wonAt ~= nil,
+    answer = answer, won = wonAt ~= nil,
+    oldNote = not answer and old and old.n or nil, -- asked again: still theirs to resend
     askedAgain = item.again ~= nil, againQ = item.again and item.again.q or 0,
     deadline = start + Popup.ANSWER_SECONDS,
   }
@@ -255,7 +257,8 @@ end
 local function answerNote(e)
   local draft = drafts[e.key]
   if draft ~= nil then return draft end
-  return e.answer and e.answer.n or ""
+  if e.answer then return e.answer.n or "" end
+  return e.oldNote or ""
 end
 
 --- A note typed under Change that the sent answer doesn't carry.
@@ -439,6 +442,8 @@ local function fillCard(card, e, view)
   card.sub:SetWidth(textW)
   card.hover:SetWidth(48 + textW)
   showIf(card.change, folded and not e.won)
+
+  if e.oldNote and not folded and noteOpen[e.key] == nil then noteOpen[e.key] = true end
 
   local height = CARD_PAD + 38
   local answers = folded and {} or Setup.Answers(e.token)
