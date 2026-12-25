@@ -743,9 +743,7 @@ end)
 for _, name in ipairs({ "LOOT_CHANGED", "MODULE_TOGGLED", "PROFILE_CHANGED", "SETTING_CHANGED" }) do
   RF.RegisterCallback(name, Popup, function() schedule() end)
 end
-RF.RegisterCallback("LOOT_CMD", Popup, function(_, rest)
-  if string.lower(RF.Trim(rest or "")) == "answer" then Popup.Open() end
-end)
+Loot.Words.answer = function() Popup.Open() end
 
 if RF.IsWoW then
   local events = CreateFrame("Frame")
