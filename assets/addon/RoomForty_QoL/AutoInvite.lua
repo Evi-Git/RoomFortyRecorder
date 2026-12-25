@@ -51,9 +51,11 @@ function AutoInvite.MatchesKeyword(msg, rawKeywords)
   return false
 end
 
--- One part of the list, between commas. Spaces also separate names, except
--- after a single "-", where they belong to the realm ("Bob-Burning Legion").
-local function splitNames(part)
+-- One part of the list, between commas. Spaces also separate names, except that
+-- after a single "-" they can belong to the realm ("Bob-Burning Legion"): in a
+-- list with commas, or when one word (or "of ...") follows. A realm ending in a
+-- digit (Area52) is already whole.
+local function splitNames(part, listed)
   local words, dashed, first = {}, 0, nil
   for word in string.gmatch(part, "%S+") do
     words[#words + 1] = word
@@ -62,7 +64,8 @@ local function splitNames(part)
       first = first or #words
     end
   end
-  if dashed == 1 and first < #words then
+  if dashed == 1 and first < #words and not string.find(words[first], "%d$")
+    and (listed or first == #words - 1 or words[first + 1] == "of") then
     words[first] = table.concat(words, " ", first)
     for i = #words, first + 1, -1 do words[i] = nil end
   end
@@ -72,8 +75,9 @@ end
 function AutoInvite.ParseNameSet(raw)
   local set = {}
   if RF.IsSecret(raw) or type(raw) ~= "string" then return set end
+  local listed = string.find(raw, "[,;]") ~= nil
   for part in string.gmatch(raw, "[^,;]+") do
-    for _, token in ipairs(splitNames(part)) do
+    for _, token in ipairs(splitNames(part, listed)) do
       local key = RF.AddonKey(token)
       if key ~= "" then set[key] = true end
       if not string.find(token, "-", 1, true) then

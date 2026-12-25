@@ -10912,6 +10912,17 @@ test("Always Promote keeps a realm with a space together", function()
   end
 end)
 
+test("Always Promote: a list typed with spaces only stays separate names", function()
+  local AI = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty_QoL/Core", "RoomForty_QoL/AutoInvite" }).RoomForty.QoL.AutoInvite
+  local function promotes(name, list) return AI.ShouldPromote(name, nil, false, 2, list, 0) end
+  for _, list in ipairs({ "Bob-Area52 Ann Carl", "Bob-Area52 Ann", "Bob-Illidan Ann Carl", "Bob-Area52 Ann, Carl" }) do
+    assertTrue(promotes("Ann-Area52", list), list)
+  end
+  assertTrue(promotes("Bob-Area52", "Bob-Area52 Ann Carl"))
+  assertTrue(promotes("Carl-Area52", "Bob-Area52 Ann Carl"))
+  assertTrue(promotes("Bob-AltarofStorms", "Bob-Altar of Storms"))
+end)
+
 test("RF40 whispers from others are dropped, and a drop notice names its sender", function()
   local env, fire = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty/Comms" }, {
     UnitName = function() return "Tester", "Area52" end,
