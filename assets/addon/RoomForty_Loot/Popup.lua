@@ -26,6 +26,7 @@ local manual = false -- opened by /rf loot answer: the clock doesn't close it
 local onScreen = false -- our own Show, so /rf unlock's or a fight's Hide isn't read as the raider's
 local regen, encounter, resumeAt = false, false, 0
 local queued, ticking, asked = false, false, false -- asked: the command came mid-fight
+local retrying = false
 local drafts, noteOpen, editing = {}, {}, {} -- by item key: typed text, box shown, card reopened
 local showOthers = false
 local ui = nil
@@ -647,6 +648,14 @@ function Popup.Refresh()
   if fighting() then
     open = false
     hide()
+    -- When only the game still says so, no event will tell us it stopped.
+    if not (regen or encounter or retrying) and RF.Now() >= resumeAt and C_Timer and C_Timer.After then
+      retrying = true
+      C_Timer.After(1, function()
+        retrying = false
+        Popup.Refresh()
+      end)
+    end
     return
   end
   if asked then asked, manual, open = false, true, true end

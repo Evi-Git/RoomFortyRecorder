@@ -523,6 +523,21 @@ test_("6.2b popup: closing early doesn't hide drops that arrive afterwards", fun
   assertTrue(shown(c))
 end)
 
+test_("6.2b popup: it keeps trying while the game still says we are fighting", function(w, lead, c)
+  drop(w, lead)
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  c.env.IsEncounterInProgress = function() return true end
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 3)
+  for _ = 1, 20 do c.RF.FireCallback("LOOT_CHANGED", nil, nil) end
+  W.advance(w, 3)
+  assertFalse(shown(c))
+  assertEqual(#c.timers, 1, "one retry at a time")
+  c.env.IsEncounterInProgress = function() return false end
+  W.advance(w, 1)
+  assertTrue(shown(c))
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()
