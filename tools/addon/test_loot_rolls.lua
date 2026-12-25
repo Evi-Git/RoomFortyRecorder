@@ -559,6 +559,43 @@ test("6.2 rolls: after zoning back in, rolls still up are taken care of", functi
   assertEqual(#sessions(old), 1)
 end)
 
+test("6.2 rolls: the leader passing by hand is not a roll of theirs, so nobody is told to pass", function()
+  for _, blocked in ipairs({ false, true }) do
+    local w, old, _, raider, _, all = raid()
+    if blocked then old.ack = false -- the game ignores our roll
+    else old.env.ConfirmLootRoll = function() end end -- our Need waits for a click
+    drop(all, 1, RING)
+    W.advance(w, 1)
+    old.ack, old.confirmNeeded = true, false
+    old.env.RollOnLoot(1, 0)
+    W.advance(w, 15)
+    assertEqual(list(raider.rolls), "", tostring(blocked))
+    assertEqual(rollWords(w), 0, tostring(blocked))
+    assertEqual(#sessions(old), 0, tostring(blocked))
+  end
+end)
+
+test("6.2 rolls: a roll id that comes round again does not look rolled", function()
+  local w, old = raid()
+  old.ack = false
+  drop({ old }, 1, RING)
+  old.env.RollOnLoot(1, 0)
+  old.fire("CANCEL_LOOT_ROLL", 1)
+  old.ack = true
+  drop({ old }, 1, HELM)
+  W.advance(w, 8)
+  assertEqual(contents(sessions(old)[1]), "900010x1")
+  -- And when the close was never heard.
+  old.ack = false
+  drop({ old }, 2, RING)
+  old.env.RollOnLoot(2, 0)
+  W.advance(w, 61)
+  old.ack = true
+  drop({ old }, 2, HELM)
+  W.advance(w, 8)
+  assertEqual(#sessions(old), 2)
+end)
+
 test("6.2 add: a council member with assist opens a session for what they hold", function()
   local w, _, new, raider = raid()
   kill({ new }, 3420)

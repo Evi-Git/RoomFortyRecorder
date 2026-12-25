@@ -16,6 +16,7 @@ local EPIC = 4
 local GATHER_QUIET, GATHER_MAX = 3, 10 -- seconds
 local WORD_TTL = 60 -- the leader's word can beat our own roll window
 local KILL_AGE = 600
+local EXPIRY_MARGIN = 0.5 -- a window closing this near its end has timed out
 local DEFAULT_ROLL_MS = 30000
 local RECOVER_AFTER = 2 -- the roster and instance are not there right at login
 local LINK_TRIES = 5
@@ -261,7 +262,11 @@ end
 
 local function startRoll(rollID, rollTime, tries)
   rollID = int(rollID)
-  if not rollID or open[rollID] then return end
+  if not rollID then return end
+  if open[rollID] then
+    if RF.Now() < open[rollID].expires then return end
+    open[rollID], rolled[rollID] = nil, nil
+  end
   local difficulty = raidDifficulty()
   if not difficulty then return end
   local info = rollInfo(rollID)
@@ -278,8 +283,10 @@ local function startRoll(rollID, rollTime, tries)
   end
   local now = RF.Now()
   for id, r in pairs(open) do
-    if now >= r.expires then open[id] = nil end
+    -- Its close was never heard.
+    if now >= r.expires then open[id], rolled[id] = nil, nil end
   end
+  saved().rolled[rollID] = nil -- a new window, whatever its id meant before
   local r = { l = l, expires = now + ms / 1000 }
   open[rollID] = r
   if Loot.Running() then
@@ -305,14 +312,18 @@ local function confirmRoll(rollID, rollType)
 end
 
 --- The roll window closes. [VERIFY]: it does so as soon as the server has our
---- roll. Closing because time ran out doesn't count.
+--- roll. Closing because time ran out, or after a pass, doesn't count. Roll ids
+--- come round again, so nothing about this one is kept.
 local function cancelRoll(rollID)
   rollID = int(rollID)
-  local r = rollID and open[rollID]
-  if not r then return end
+  if not rollID then return end
+  local r = open[rollID]
   -- Lead lost since? `flush` says so instead of posting.
-  if r.mine and not r.done and RF.Now() < r.expires - 0.5 then confirmed(rollID, r) end
-  open[rollID] = nil
+  if r and r.mine and not r.done and rolled[rollID] and rolled[rollID] ~= PASS
+    and RF.Now() < r.expires - EXPIRY_MARGIN then
+    confirmed(rollID, r)
+  end
+  open[rollID], rolled[rollID] = nil, nil
 end
 
 --- Rolls still up after a /reload or a disconnect. The leader rolls on those not
@@ -386,7 +397,8 @@ local function start()
     hooked = true
     -- Sees hand rolls without touching them.
     hooksecurefunc("RollOnLoot", function(rollID, rollType)
-      if active and int(rollID) and not rolled[rollID] then rolled[rollID] = int(rollType) or PASS end
+      -- Always the latest: a pass by hand takes back the Need we tried first.
+      if active and int(rollID) then rolled[rollID] = int(rollType) or PASS end
     end)
   end
   if frame then
