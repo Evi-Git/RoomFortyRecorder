@@ -375,18 +375,7 @@ function Rolls.Add(text)
   RF.Print(string.format("Opened a loot session for %d item(s).", count))
 end
 
---- `add` is ours; `/rf loot` and its other words belong to Test.lua. It loads
---- after this file, so this runs from a callback, never at load.
-local function takeCommand()
-  if Rolls.wrapped or not Loot.Command then return end
-  Rolls.wrapped = true
-  local base = Loot.Command
-  Loot.Command = function(rest)
-    local cmd, tail = string.match(RF.Trim(rest or ""), "^(%S*)%s*(.*)$")
-    if string.lower(cmd) == "add" then return Rolls.Add(tail) end
-    return base(rest)
-  end
-end
+Loot.Words.add = Rolls.Add
 
 -- ---- Switching on and off --------------------------------------------------
 
@@ -419,7 +408,6 @@ local function stop()
 end
 
 local function followSwitch()
-  takeCommand()
   if not Loot.IsEnabled() then return stop() end
   start()
   -- The leader's own switch went off: nothing more gets posted.
