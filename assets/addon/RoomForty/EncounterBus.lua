@@ -514,6 +514,8 @@ if RF.IsWoW then
       RF.FireCallback("ENCOUNTER_STATE_CHANGED", arg1)
     elseif event == "START_PLAYER_COUNTDOWN" then
       -- arg1 = initiatedBy, arg2 = timeRemaining, arg3 = totalTime (GQ-7 native pull sync)
+      -- Hidden in raids and dungeons; read as 0 it would cancel a running pull timer.
+      if RF.IsSecret(arg2) then return end
       Bus.StartPull(arg2, "Blizzard")
     elseif event == "CANCEL_PLAYER_COUNTDOWN" then
       Bus.StartPull(0, "Blizzard")
