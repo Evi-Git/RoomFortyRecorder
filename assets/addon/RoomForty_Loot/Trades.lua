@@ -196,6 +196,7 @@ local function entries()
                   key = k, sid = sid, i = i, copy = copy, copies = item.c, l = item.l, t = s.t,
                   winner = Session.Winner(s, i, copy), holder = holder, mine = mine, test = s.x and true or false,
                   deadline = deadline, about = not (bag and bag.deadline),
+                  missing = mine and not s.x and not bag, -- fewer copies in the bags than we owe
                 }
               end
             end
@@ -632,6 +633,7 @@ local function fillCard(card, g, roster)
   local pal = RF.Theme.GetPalette()
   local m = roster[g.winner]
   card.winner = g.winner
+  local here = false
   card.name:SetText(displayName(g.winner, roster) .. (g.test and " (test)" or ""))
   tint(card.name, m and RF.Theme.CLASS_COLORS[m.class] or pal.textPrimary)
   for n, e in ipairs(g.items) do
@@ -643,8 +645,10 @@ local function fillCard(card, g, roster)
     end
     local quality = Loot.Items.Describe(e.l).quality
     local q = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    here = here or not e.missing
     line:SetText(itemName(e.l)
-      .. (e.copies > 1 and (", " .. (e.copy == 1 and "first" or e.copy == 2 and "second" or ("number " .. e.copy)) .. " copy") or ""))
+      .. (e.copies > 1 and (", " .. (e.copy == 1 and "first" or e.copy == 2 and "second" or ("number " .. e.copy)) .. " copy") or "")
+      .. (e.missing and " (not in your bags)" or ""))
     tint(line, q and { q.r, q.g, q.b } or { 0.85, 0.71, 1 })
     line:Show()
   end
@@ -655,7 +659,7 @@ local function fillCard(card, g, roster)
   if amber then card:SetBackdropBorderColor(pal.statusAmber[1], pal.statusAmber[2], pal.statusAmber[3], 0.5) end
   card.time:SetText(timeText(g.deadline, g.about))
   tint(card.time, amber and pal.statusAmber or pal.textSecondary)
-  if g.mine then
+  if g.mine and here then
     local reach = Trades.Reach(g.winner, roster)
     card.button:SetLabel(reach == "ok" and "Trade" or reach == "far" and "Too far" or "Not here")
     card.button:SetEnabledState(reach == "ok")
@@ -663,7 +667,7 @@ local function fillCard(card, g, roster)
     card.holder:Hide()
   else
     card.button:Hide()
-    card.holder:SetText(displayName(g.holder, roster) .. " has it")
+    card.holder:SetText(g.mine and "Not in your bags" or (displayName(g.holder, roster) .. " has it"))
     card.holder:Show()
   end
   card:Show()

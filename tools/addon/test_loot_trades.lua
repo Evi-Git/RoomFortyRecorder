@@ -737,6 +737,11 @@ t.mocked(function(env)
   -- The frame mock runs timers at once; a warning due later must stay waiting.
   local after = _G.C_Timer.After
   _G.C_Timer.After = function(sec, fn) if sec == 0 then fn() end end
+  local containers, bag = _G.C_Container, { RING }
+  _G.C_Container = {
+    GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end,
+    GetContainerItemInfo = function(_, slot) return { itemID = 900001, hyperlink = bag[slot] } end,
+  }
   for _, file in ipairs({ "Setup", "Session", "Sync", "Items", "Trades" }) do
     assert(loadfile("assets/addon/RoomForty_Loot/" .. file .. ".lua"))()
   end
@@ -794,8 +799,22 @@ t.mocked(function(env)
     assertEqual(cancelled, 1, "no range checks while hidden")
     Loot.Trades.Open()
     assertFalse(made:IsShown(), "not in a fight")
+    Loot.Roster = function()
+      return { ["tester-nowhere"] = { unit = "raid2", name = "Winner", class = "MAGE", online = true } }
+    end
+    far = false
+    Session.ApplyAward(s, 1, 1, "tester-nowhere", "tmog", "rf-win-1-1-1", 4, "tester-area52")
     MRF.FireCallback("ENCOUNTER_ENDED", {})
     assertTrue(made:IsShown())
+    -- Two owed, one in the bags: that one can still be traded.
+    assertEqual(card.lines[1]:GetText(), "Ring, first copy")
+    assertEqual(card.lines[2]:GetText(), "Ring, second copy (not in your bags)")
+    assertTrue(buttons[1]:IsShown())
+    bag[1] = nil
+    Loot.Trades.Refresh()
+    assertFalse(buttons[1]:IsShown(), "nothing to put in")
+    assertEqual(card.holder:GetText(), "Not in your bags")
+    assertTrue(card.holder:IsShown())
     made:Hide()
     MRF.FireCallback("ENCOUNTER_STARTED", {})
     MRF.FireCallback("ENCOUNTER_ENDED", {})
@@ -806,5 +825,6 @@ t.mocked(function(env)
 
   MRF.SetModuleEnabled("Loot", false)
   _G.RoomForty_Data, _G.C_Timer.NewTicker, _G.CheckInteractDistance, _G.InitiateTrade = unpack(saved, 1, 4)
+  _G.C_Container = containers
   _G.UnitIsGroupLeader, _G.C_Timer.After = nil, after
 end)
