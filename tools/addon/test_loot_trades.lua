@@ -698,6 +698,19 @@ test("6.2d trades: an award undone while its item lies in the open trade is said
   assertEqual(said(old, "take it out"), 2)
 end)
 
+test("6.2d ledger: a row keeps its item name while the item isn't loaded again", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  local _, row = next(rows(old))
+  assertEqual(row.itemName, "Test Ring")
+  old.env.C_Item.GetItemInfo = function() end
+  old.env.RoomForty_Data.loot.items = {}
+  old.Loot.Items.Reset()
+  old.Loot.Trades.Reconcile()
+  assertEqual(row.itemName, "Test Ring")
+end)
+
 test("6.2d ledger: never a test session; old and surplus rows are dropped", function()
   local w, old = raid()
   old.Loot.Command("test")

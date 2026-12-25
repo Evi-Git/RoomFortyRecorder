@@ -98,7 +98,9 @@ local function writeRow(s, i, copy, award)
   local d = Loot.Items.Describe(item.l)
   local button = award.a and Setup.Answer(award.a)
   local answer = Session.Answer(s, i, award.c)
-  row.itemId, row.itemName, row.ilvl = d.id, d.name, d.ilvl or row.ilvl
+  row.itemId, row.ilvl = d.id, d.ilvl or row.ilvl
+  -- After a /reload the name may not be loaded yet: keep the one we had.
+  if d.loaded or not row.itemName then row.itemName = d.name end
   row.encounterId, row.difficultyId = s.b, s.d
   row.bossName = Loot.BossName(s.b) or row.bossName
   -- Always the full label: the ledger knows those names, not the button's short one.
