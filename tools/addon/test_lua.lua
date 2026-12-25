@@ -11757,6 +11757,43 @@ test("A6-F5: a note with the same boss twice keeps both parts", function()
   assertEqual(#blocks[2].reminders, 1)
 end)
 
+test("A6-F9: one pull timer that arrives four times says each line once", function()
+  local plan = fightPlan({ Prepot = { -10 }, Bubble = { -5 } })
+  plan.cds.Bubble.countdown = 5
+  fightGame({ bigwigs = true, plans = { plan } }, function(g)
+    local sent = 0
+    _G.C_PartyInfo = { DoCountdown = function(sec)
+      g.later(0.1, function()
+        g.fire("START_PLAYER_COUNTDOWN", "guid", sec, sec)
+        g.bigWigsPull(sec)
+      end)
+    end }
+    g.send = function(prefix, wire, channel)
+      sent = sent + 1
+      g.later(0.6, function() g.fire("CHAT_MSG_ADDON", prefix, wire, channel, "Tester-Area52") end)
+      return 0
+    end
+    g.pull = g.now + 10
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+    g.run(9)
+    assertEqual(sent, 1)
+    local said = {}
+    for _, s in ipairs(g.spoken) do said[s.text] = (said[s.text] or 0) + 1 end
+    assertEqual(said.Prepot, 1)
+    assertEqual(said.Bubble, 1)
+    for n = 1, 5 do assertTrue((said[tostring(n)] or 0) <= 1, n .. " said twice") end
+    -- A new timer starts over.
+    g.run(5)
+    g.RF.EncounterBus.StartPull(10)
+    g.run(3)
+    g.RF.EncounterBus.StartPull(10)
+    g.run(1)
+    said = 0
+    for _, s in ipairs(g.spoken) do said = said + (s.text == "Prepot" and 1 or 0) end
+    assertEqual(said, 3)
+  end)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)

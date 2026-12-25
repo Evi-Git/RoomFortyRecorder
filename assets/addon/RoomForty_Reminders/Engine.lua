@@ -46,6 +46,8 @@ local runtime = {
 -- A callout comes this long before its line.
 local CUE_LEAD = 0.15
 local TEST_SECONDS = 25
+-- Pull timers that end this close together are one and the same.
+local SAME_PULL_SECONDS = 1.5
 -- A simulation runs on this long after the fight and its last reminder.
 local SIM_TAIL = 2
 
@@ -450,7 +452,13 @@ function Engine.StartPullCountdown(seconds, now)
     return
   end
   local t = now or RF.Now()
+  local running = runtime.pullCountdownEndAt
   runtime.pullCountdownEndAt = t + sec
+  -- One pull timer reaches us up to four times (our own call, the game's, the boss
+  -- mod's and the raid's): what was said stays said.
+  if running > t and math.abs(t + sec - running) <= SAME_PULL_SECONDS then
+    return
+  end
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
   runtime.firedWarnings = {}
