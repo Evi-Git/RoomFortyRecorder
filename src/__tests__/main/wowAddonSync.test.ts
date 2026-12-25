@@ -1900,4 +1900,46 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await sync.reconfigure();
     expect(mockAddonBundleRequest).toHaveBeenCalledTimes(1);
   });
+
+
+  test('a damaged Data.lua is written again, also on Sync now and Repair', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockAddonBundleRequest.mockImplementation(async (etag: string | null) =>
+      etag ? { status: 304 } : personalBundle(),
+    );
+    const sync = WowAddonSync.getInstance();
+    await sync.syncNow(false);
+    const dir = path.join(addonsDir, 'RoomForty_Data');
+    const file = path.join(dir, 'Data.lua');
+    const good = await fs.promises.readFile(file, 'utf8');
+    const damage = () => fs.promises.writeFile(file, good.slice(0, 40));
+    const read = () => fs.promises.readFile(file, 'utf8');
+
+    await damage();
+    await sync.syncNow(false); // an ordinary sync notices
+    expect(await read()).toBe(good);
+
+    // Older Toolkits read the whole hash file as the hash.
+    expect(
+      (await fs.promises.readFile(path.join(dir, '.rf-bundle-hash'), 'utf8'))
+        .trim(),
+    ).toBe('hash0001');
+
+    // No record yet (an older Toolkit wrote it): one rewrite, then quiet.
+    await fs.promises.rm(path.join(dir, '.rf-data-record'));
+    const rename = jest.spyOn(fs.promises, 'rename');
+    const writes = () =>
+      rename.mock.calls.filter((c) => String(c[1]).endsWith('Data.lua')).length;
+    try {
+      await sync.syncNow(false);
+      await sync.syncNow(false);
+      expect(writes()).toBe(1);
+      await sync.syncNow(true);
+      expect(writes()).toBe(2);
+      await sync.installAddons(true);
+      expect(writes()).toBe(3);
+    } finally {
+      rename.mockRestore();
+    }
+  });
 });

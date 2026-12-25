@@ -16,6 +16,7 @@ import {
   ensureDataToc,
   inspectManagedAddons,
   installBundledAddons,
+  isDataIntact,
   readBundledManifest,
   readInstalledDataHash,
   readInstalledManifest,
@@ -1051,7 +1052,11 @@ export default class WowAddonSync {
 
   private async performSync(
     force: boolean,
-    opts: { automatic?: boolean; installResult?: InstallResult } = {},
+    opts: {
+      automatic?: boolean;
+      installResult?: InstallResult;
+      repair?: boolean;
+    } = {},
   ): Promise<AddonSyncStatus> {
     await this.downloadedReady;
     await this.refreshEnvironment();
@@ -1130,6 +1135,10 @@ export default class WowAddonSync {
         interfaceVersion: installRes.interfaceVersion ?? undefined,
       };
 
+      // Repair asks for the whole bundle too: a 304 writes nothing.
+      const rewrite = force || Boolean(opts.repair);
+      if (opts.repair) this.lastEtag = null;
+
       if (force) {
         this.lastEtag = null;
         this.serverSupportsBundle = true;
@@ -1139,7 +1148,12 @@ export default class WowAddonSync {
       if (this.lastEtag) {
         const diskHash = await readInstalledDataHash(addonsDir);
         const expected = unquoteEtag(this.lastEtag);
-        if (!diskHash || !expected || diskHash !== expected) {
+        if (
+          !diskHash ||
+          !expected ||
+          diskHash !== expected ||
+          !(await isDataIntact(addonsDir))
+        ) {
           this.lastEtag = null;
         }
       }
@@ -1222,6 +1236,7 @@ export default class WowAddonSync {
       const writeRes = await writeDataAddon(addonsDir, bundle, {
         ...tocOpts,
         stale,
+        rewrite,
       });
       if (stale()) return drop();
 
@@ -1360,9 +1375,9 @@ export default class WowAddonSync {
       const refreshed = await this.refreshEnvironment();
       if (
         CloudClient.getInstance().signInSnapshot().state === 'connected' &&
-        (refreshed.autoSync || !refreshed.bundleHash)
+        (repair || refreshed.autoSync || !refreshed.bundleHash)
       ) {
-        return this.performSync(false, { installResult: res });
+        return this.performSync(false, { installResult: res, repair });
       }
       return refreshed;
     };
