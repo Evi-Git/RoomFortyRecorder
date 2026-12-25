@@ -338,7 +338,7 @@ export const createAddonSync = ({
 
   /** RoomForty_Loot's guild-wide setup: the same for every caller with loot. */
   const lootSetup = async () => {
-    const doc = await collab.peek?.(LOOT_TYPE, SETTINGS_ID);
+    const doc = await collab.peek?.(LOOT_TYPE, SETTINGS_ID, STRICT);
     return { v: 1, answers: lootAnswers(settingsWithDefaults(doc?.data).responses), council: await council() };
   };
 

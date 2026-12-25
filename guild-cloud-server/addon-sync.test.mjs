@@ -742,19 +742,20 @@ test('a slow answer from before a permission change does not overwrite the newer
   assert.deepEqual(await council(), [], 'last known is the newer "no"');
 });
 
-
 test('a document that cannot be read fails the bundle instead of emptying it', async () => {
   const { weekOf } = await import('./plans.mjs');
   const plan = `3001-16-${weekOf(NOW)}`;
   // A folder where the file should be: a read error like a locked file.
-  for (const [type, id] of [['roster', 'team'], ['plan', plan]]) {
+  for (const [type, id] of [['roster', 'team'], ['plan', plan], ['loot', 'settings']]) {
     const storage = tmp();
     fs.mkdirSync(path.join(storage, 'docs', type, `${id}.json`), { recursive: true });
     const lines = [];
     const collab = createCollab({ storage, can: collabCan, charactersOf: () => [], now: () => NOW, sweepMs: 3600000, log: (l) => lines.push(l) });
     registerRosterTypes(collab);
     registerPlanType(collab);
-    const sync = createAddonSync({ collab, now: () => NOW, log: (l) => lines.push(l) });
+    registerLootTypes(collab);
+    const loot = { table: async () => null };
+    const sync = createAddonSync({ collab, loot, now: () => NOW, log: (l) => lines.push(l) });
     const res = { writeHead() {}, end() {} };
     await sync.handle({ method: 'GET', headers: {} }, res, ['bundle'], { json, fail, person: who('officer'), can: () => true, guild: 'G' });
     assert.equal(res.status, 500, `${type}: ${JSON.stringify(res.body)}`);
