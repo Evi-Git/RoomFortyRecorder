@@ -234,9 +234,8 @@ export const parseRclcExport = async (text, { existingIds, settings, team, seaso
     const sysKind = SYSTEM_KINDS[responseId.toUpperCase()];
     const rKey = responseKey(response);
     const kind = kindOf({ response, responseID: responseId }, responsesMap);
-    if (!sysKind && response && !own(responsesMap, rKey)) {
-      unknownResponses.add(response);
-    }
+    const unmapped = Boolean(!sysKind && response && !own(responsesMap, rKey));
+    if (unmapped) unknownResponses.add(response);
 
     const instance = cleanText(entry.instance, 120);
     const bossName = cleanText(entry.boss, 80);
@@ -263,6 +262,7 @@ export const parseRclcExport = async (text, { existingIds, settings, team, seaso
       response,
       responseId,
       kind,
+      ...(unmapped ? { unmapped } : {}),
       ...(note ? { note } : {}),
       source: 'rclc',
       by,
@@ -362,9 +362,8 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
     const response = cleanText(award.response, 80);
     const responseId = cleanText(award.responseId, 40);
     const kind = kindOf({ response, responseID: responseId }, responsesMap);
-    if (!SYSTEM_KINDS[responseId.toUpperCase()] && response && !own(responsesMap, responseKey(response))) {
-      unknownResponses.add(response);
-    }
+    const unmapped = Boolean(!SYSTEM_KINDS[responseId.toUpperCase()] && response && !own(responsesMap, responseKey(response)));
+    if (unmapped) unknownResponses.add(response);
     const bossName = cleanText(award.bossName, 80);
     const givenEncounter = Number(award.encounterId);
     const encounterId = Number.isInteger(givenEncounter) && givenEncounter > 0 ? givenEncounter : resolveBoss(bossName, itemId);
@@ -392,6 +391,7 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
       response,
       responseId,
       kind,
+      ...(unmapped ? { unmapped } : {}),
       ...(note ? { note } : {}),
       source: 'toolkit',
       by,
@@ -425,10 +425,10 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
   };
 };
 
-// An imported row saved as Other follows its answer's mapping once an officer
-// adds one, unless an officer set the kind by hand (`kindBy`).
+// A row imported with an answer that wasn't mapped yet (`unmapped`) follows that
+// answer's mapping once an officer adds one. Every other row stays as saved.
 const shownKind = (r, responses) =>
-  r.kind === 'other' && r.kindBy !== 'hand' && (r.source === 'rclc' || r.source === 'toolkit')
+  r.unmapped === true
     ? kindOf({ response: r.response, responseID: r.responseId }, isPlain(responses) ? responses : {})
     : r.kind;
 
@@ -509,9 +509,8 @@ const validateManualEntry = (body, { existing, team, settings, now, by }) => {
   const response = cleanText(body.response ?? existing?.response ?? '', 80);
   const responseId = cleanText(body.responseId ?? existing?.responseId ?? '', 40);
 
-  // Changed from what the officer was shown: that choice stays.
-  const shown = existing ? shownKind(existing, settings.responses) : kindOf({ response, responseID: responseId }, settings.responses);
-  const byHand = existing?.kindBy === 'hand' || Boolean(body.kind && body.kind !== shown);
+  // A kind changed from what the officer was shown stays as set.
+  const unmapped = existing?.unmapped === true && (!body.kind || body.kind === shownKind(existing, settings.responses));
 
   let kind = body.kind ?? existing?.kind;
   if (!kind) {
@@ -547,7 +546,7 @@ const validateManualEntry = (body, { existing, team, settings, now, by }) => {
     response,
     responseId,
     kind,
-    ...(byHand ? { kindBy: 'hand' } : {}),
+    ...(unmapped ? { unmapped } : {}),
     ...(note ? { note } : {}),
     source,
     by,

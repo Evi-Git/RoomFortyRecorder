@@ -192,8 +192,9 @@ RCLC rules: `isAwardReason` is the string `'false'`/`'true'`; `servertime` is a
 string of epoch seconds. `kind` = `kindOf(row, settings.responses)`: system
 ids first (`BONUSROLL` bonus, `PL` personal, `PASS`/`AUTOPASS`/`NOTHING`/`WAIT`
 other), then `responseKey(response)` through the map; unknown → `other` with a
-preview warning. A row imported as `other` takes the kind its answer is mapped
-to later, unless an officer set the kind by hand (`kindBy: 'hand'`). `responseID` alone never decides (RM40 reuses ids across
+preview warning. Such a row is saved with `unmapped: true` and takes the kind its
+answer is mapped to later, until an officer changes its kind by hand. Rows
+without the mark stay as saved. `responseID` alone never decides (RM40 reuses ids across
 buttons). `instance` is `<raid>-<difficulty>` (maybe " - Flexible Raiding");
 difficulty may be empty (outdoor bonus roll → `difficultyId: null`). No item
 level in RCLC (`ilvl: null`). Match `Name-Realm` to roster characters; keep
