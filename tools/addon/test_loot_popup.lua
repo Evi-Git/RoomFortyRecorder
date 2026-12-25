@@ -515,7 +515,6 @@ end)
 
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
-_G.RoomFortyTimelineFrame = nil
 t.mocked(function()
   for _, s in ipairs(scenes) do
     test(s.name, function() play(s) end)
