@@ -203,9 +203,7 @@ describe('Loot settings', () => {
   test('shows no form until the settings loaded, so a save is never lost', async () => {
     server.up = false;
     const view = await open('settings');
-    expect(view.container.textContent).toContain(
-      "Couldn't load Loot settings",
-    );
+    expect(view.container.textContent).toContain("Couldn't load Loot settings");
     expect(view.queryByLabelText('Season ID')).toBeNull();
 
     server.up = true;
@@ -280,7 +278,9 @@ describe("another viewer's rows", () => {
     await settle();
     expect(view.container.textContent).toContain('Otherchar');
     expect(view.container.textContent).not.toContain('Item of Minechar');
-    expect(view.container.textContent).toContain('No loot awarded to Otherchar');
+    expect(view.container.textContent).toContain(
+      'No loot awarded to Otherchar',
+    );
   });
 });
 
