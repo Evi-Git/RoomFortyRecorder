@@ -1169,10 +1169,4 @@ RF.RegisterCallback("CORE_READY", Council, function()
   if C_Timer and C_Timer.After then C_Timer.After(1, autoOpen) end
 end)
 
-return Council.Command() end
-    if command then return command(rest) end
-  end
-  if C_Timer and C_Timer.After then C_Timer.After(1, autoOpen) end
-end)
-
 return Council
