@@ -170,4 +170,54 @@ describe('describeChange', () => {
       describeChange([{ op: 'set', path: ['zzz', 'a'], value: 1 }], evi, plan),
     ).toBe('Evi changed one thing');
   });
+
+  it('look changes in words, one and many', () => {
+    const lines: PlanData = {
+      ...plan,
+      cds: {
+        ...plan.cds,
+        c3: { row: 'rpuzzle0001', spellId: 6262, itemId: 5512, t: 5 },
+      },
+    };
+    const set = (path: string[], value: unknown) =>
+      ({ op: 'set', path, value }) as const;
+    const say = (ops: Parameters<typeof describeChange>[0]) =>
+      describeChange(ops, evi, lines);
+    expect(say([set(['cds', 'c1', 'displayType'], 'bar')])).toBe(
+      'Evi changed how Healing Tide Totem shows in game',
+    );
+    // Several fields of one line are one change.
+    expect(
+      say([
+        set(['cds', 'c3', 'duration'], 5),
+        { op: 'del', path: ['cds', 'c3', 'colors'] },
+      ]),
+    ).toBe('Evi changed how Healthstone shows in game');
+    expect(
+      say(
+        ['c1', 'c2', 'c3'].map((id) => set(['cds', id, 'ttsDisabled'], true)),
+      ),
+    ).toBe('Evi changed how 3 cooldowns show in game');
+    expect(say([set(['notes', 'n1', 'soundName'], 'Alarm Clock')])).toBe(
+      'Evi changed how a general assignment shows in game',
+    );
+    expect(
+      say([
+        { op: 'del', path: ['notes', 'n1', 'itemId'] },
+        set(['notes', 'n1', 'spellId'], 642),
+        set(['notes', 'n2', 'glowUnits'], ['Mate']),
+      ]),
+    ).toBe('Evi changed how 2 general assignments show in game');
+    expect(say([set(['cds', 'c1', 'countdown'], 0)])).toBe(
+      "Evi turned off Healing Tide Totem's countdown",
+    );
+    expect(say([set(['cds', 'c3', 'note'], 'Now')])).toBe(
+      "Evi set Healthstone's reminder text",
+    );
+    expect(
+      say(
+        addCd('cx', { row: 'rpuzzle0001', spellId: 6262, itemId: 5512, t: 5 }),
+      ),
+    ).toBe('Evi placed Healthstone for Puzzlebox at 0:05');
+  });
 });
