@@ -684,6 +684,39 @@ t.mocked(function(mock)
     assertEqual(a.Loot.Session.Winner(s, 2, 1), nil)
   end)
 
+  test("6.2c council: closed loot stays in the switcher for 12 hours, and its awards can still be changed", function()
+    local w, a, _, _, o = raid()
+    w.assist = { Newlead = true }
+    local first = boss(w, a)
+    a.Loot.Award(first, 2, 1, key("Raider"), "1p")
+    w.time = w.time + 13 * 3600 -- opened long ago, closed only now
+    assertTrue(a.Loot.Close(first))
+    step(w)
+    w.time = w.time + 600
+    local second = boss(w, a)
+    local View = o.Loot.Council.View
+    local function listed()
+      local out = {}
+      for n, s in ipairs(View.Sessions()) do out[n] = s.id end
+      return table.concat(out, " ")
+    end
+    assertEqual(listed(), second .. " " .. first, "open ones first")
+    assertTrue(ui(o).switch:IsShown())
+    local label = ui(o).switch._options[2][2]
+    assertTrue(string.find(label, "(closed)", 1, true) ~= nil, label)
+    assertFalse(string.find(label, "to award", 1, true) ~= nil, label)
+    assertFalse(string.find(ui(o).progress:GetText(), "in other loot", 1, true) ~= nil, "closed loot is not waiting")
+    pickTile(w, a, 1) -- the leader's window shows the new loot; go back to the closed one
+    ui(a).switch:SetValue(first, false)
+    step(w)
+    pickTile(w, a, 2)
+    click(ui(a).side.undo)
+    step(w)
+    assertEqual(o.Loot.Session.Winner(o.Loot.Get(first), 2, 1), nil)
+    w.time = w.time + 12 * 3600
+    assertEqual(listed(), second)
+  end)
+
   _G.RoomFortyLootCouncil = nil
 end)
 

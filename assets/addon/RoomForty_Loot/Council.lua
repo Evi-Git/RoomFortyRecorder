@@ -12,6 +12,7 @@ local View = {}
 Council.View = View
 
 local AUTO_OPEN_AGE = 12 * 3600 -- a forgotten session must not pop up every login
+local CLOSED_AGE = 12 * 3600 -- how long closed loot stays in the switcher
 local DIFFICULTY = { [14] = "Normal", [15] = "Heroic", [16] = "Mythic" }
 local SEASON_KINDS = {
   { "bis", "BiS" }, { "upgrade", "upgrade" }, { "tier", "tier" }, { "catalyst", "catalyst" }, { "offspec", "offspec" },
@@ -214,24 +215,26 @@ function View.Visible(s)
   return s.x and true or (Loot.IsEnabled() and Setup.AmCouncil())
 end
 
---- The sessions the window offers, newest first: the open ones, else the newest
---- closed one so that its awards can still be changed.
+--- The sessions the window offers: the open ones, then those closed in the last
+--- 12 hours so their awards can still be changed, each newest first.
 function View.Sessions()
-  local open, closed = {}, nil
+  local open, closed = {}, {}
   for _, s in pairs(Loot.Sessions()) do
     if View.Visible(s) and #View.Items(s) > 0 then
       if not s.closed then
         open[#open + 1] = s
-      elseif RF.ServerTime() - (s.t or 0) < AUTO_OPEN_AGE and (not closed or s.t > closed.t) then
-        closed = s
+      elseif RF.ServerTime() - s.closed.q / 1000 < CLOSED_AGE then -- `q` is when, in thousandths
+        closed[#closed + 1] = s
       end
     end
   end
-  table.sort(open, function(a, b)
+  local function newer(a, b)
     if a.t ~= b.t then return a.t > b.t end
     return a.id > b.id
-  end)
-  if #open == 0 then open[1] = closed end
+  end
+  table.sort(open, newer)
+  table.sort(closed, newer)
+  for _, s in ipairs(closed) do open[#open + 1] = s end
   return open
 end
 
@@ -743,8 +746,9 @@ local function drawHeader(s, sessions)
   local elsewhere, options = 0, {}
   for n, other in ipairs(sessions) do
     local g, t = View.Progress(other)
-    if other.id ~= s.id then elsewhere = elsewhere + t - g end
-    options[n] = { other.id, string.format("%s %s · %d to award", sessionTitle(other), clock(other.t), t - g) }
+    if other.id ~= s.id and not other.closed then elsewhere = elsewhere + t - g end
+    local rest = other.closed and "(closed)" or string.format("· %d to award", t - g)
+    options[n] = { other.id, string.format("%s %s %s", sessionTitle(other), clock(other.t), rest) }
   end
   if elsewhere > 0 then progress = progress .. " · " .. elsewhere .. " to award in other loot" end
   ui.progress:SetText(progress)
