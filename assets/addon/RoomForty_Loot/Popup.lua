@@ -13,6 +13,7 @@ Loot.Popup = Popup
 
 Popup.ANSWER_SECONDS = 300
 Popup.WON_SECONDS = 60
+Popup.OPEN_SECONDS = 24 * 3600 -- how far back the command looks
 Popup.NOTE_CHARS = 60
 
 local WIDTH, HEADER_H, BAR_H, FOOTER_H = 480, 44, 3, 44
@@ -93,7 +94,7 @@ local function itemEntry(s, i, me, now)
 end
 
 --- The list as data: `{ rows, others, pending, otherCopies, deadline }`. With
---- `everything`, items past their answer time are listed too.
+--- `everything`, items past their answer time are listed too, up to a day old.
 function Popup.Collect(everything)
   local me, class, now = RF.GetPlayerKey(), Items.MyClass(), RF.ServerTime()
   local enabled = Loot.IsEnabled()
@@ -111,7 +112,8 @@ function Popup.Collect(everything)
     for i = 1, Session.MAX_ITEMS do
       local item = s.items[i]
       local e = item and item.l and itemEntry(s, i, me, now)
-      if e and (everything or e.won or now < e.deadline) then
+      local recent = e and now - (e.deadline - Popup.ANSWER_SECONDS) <= Popup.OPEN_SECONDS
+      if e and (e.won or now < e.deadline or (everything and recent)) then
         local d, token, name, usable = describe(s, i, class)
         e.info, e.token, e.name = d, token, name
         if usable or e.won then

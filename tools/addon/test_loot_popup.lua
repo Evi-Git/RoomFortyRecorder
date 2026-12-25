@@ -560,6 +560,18 @@ test_("6.2b popup: a fight doesn't lose a note not yet sent under Change", funct
   assertFalse(shown(c))
 end)
 
+test_("6.2b popup: /rf loot answer lists sessions up to a day old", function(w, lead, c)
+  local sid = drop(w, lead)
+  w.time = w.time + 23 * 3600
+  assertEqual(#popup(c).Collect(true).rows, 1)
+  w.time = w.time + 2 * 3600
+  assertEqual(#popup(c).Collect(true).rows, 0)
+  assertFalse(popup(c).Open())
+  lead.Loot.SetItemState(sid, 1, "again") -- asked again, it is current once more
+  W.advance(w, 1)
+  assertEqual(#popup(c).Collect(true).rows, 1)
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()
