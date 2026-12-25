@@ -6001,6 +6001,15 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       press(ed().saveBtn)
       assertEqual(bucket().overrides["cd:a"].ttsDisabled, false)
       assertEqual(line("cd:a").ttsDisabled, false)
+      -- The list of edits to lines the plan no longer has says so.
+      local a = _G.RoomForty_Data.plans[1].cds.a
+      _G.RoomForty_Data.plans[1].cds.a = nil
+      Window.Rebuild()
+      press(Edit.Frames().orphanBtn)
+      assertEqual(Edit.Frames().orphanRows[1].text:GetText(), "A cooldown: voice on")
+      Edit.CloseOrphans()
+      _G.RoomForty_Data.plans[1].cds.a = a
+      Window.Rebuild()
       -- Saved again with something else, it stays on.
       editLine("cd:a")
       typeIn("duration", "9")
