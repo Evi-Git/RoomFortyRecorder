@@ -664,6 +664,22 @@ test("6.2d award: after taking one back, an older award turned down meanwhile is
   assertEqual(winner(new, sid, 1, 1), key("Officer"))
 end)
 
+test("6.2d trades: an old or weaker copy of our own doesn't hush the WRONG PERSON warning", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  local low = "item:900001::::::::80::::1:1"
+  old.levels[low] = 600
+  give(old, 1, RING, 6000)
+  give(old, 2, RING, nil) -- soulbound long ago
+  give(old, 3, low, 5000)
+  show(w, old, "Officer")
+  old.slots[1] = old.bag[1]
+  fire(old, "TRADE_PLAYER_ITEM_CHANGED", 1)
+  complete(w, old)
+  assertEqual(said(old, "WRONG PERSON: Test Ring went to Officer, but Raider won it."), 1)
+end)
+
 test("6.2d ledger: never a test session; old and surplus rows are dropped", function()
   local w, old = raid()
   old.Loot.Command("test")

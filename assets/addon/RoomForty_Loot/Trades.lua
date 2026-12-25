@@ -304,14 +304,8 @@ local function bagCounts()
   return out
 end
 
---- Find the bag item behind every copy we owe. Identical drops are told apart by
---- bag and slot, and no slot is promised twice.
-function Trades.Scan()
-  bags, candidates = {}, {}
-  local owed = myRealEntries()
-  if #owed == 0 then return end
-  local wanted = {}
-  for _, e in ipairs(owed) do wanted[Setup.ItemId(e.l) or 0] = true end
+--- The bag items with a `wanted` id that could go into a trade, best first.
+local function tradeable(wanted)
   local items, now = {}, RF.ServerTime()
   for _, b in ipairs(bagItems()) do
     if wanted[b.id] then
@@ -330,12 +324,38 @@ function Trades.Scan()
       items[#items + 1] = b
     end
   end
+  -- "Bound and no timer" means not tradeable, but only once we know we can read
+  -- timers at all; until then the game gets to refuse it.
+  local seen = db().lootTimerSeen
+  for n = #items, 1, -1 do
+    if seen and items[n].rank == 4 then table.remove(items, n) end
+  end
   table.sort(items, function(a, b)
     if a.rank ~= b.rank then return a.rank < b.rank end
     if (a.deadline or 0) ~= (b.deadline or 0) then return (a.deadline or 0) < (b.deadline or 0) end
     if a.bag ~= b.bag then return a.bag < b.bag end
     return a.slot < b.slot
   end)
+  return items
+end
+
+local function wantedIds(owed)
+  local wanted = {}
+  for _, e in ipairs(owed) do wanted[Setup.ItemId(e.l) or 0] = true end
+  return wanted
+end
+
+local function sameLevel(a, b)
+  return not (a and b and a ~= b)
+end
+
+--- Find the bag item behind every copy we owe. Identical drops are told apart by
+--- bag and slot, and no slot is promised twice.
+function Trades.Scan()
+  bags, candidates = {}, {}
+  local owed = myRealEntries()
+  if #owed == 0 then return end
+  local items = tradeable(wantedIds(owed))
   -- Oldest drop first, so the promises don't swap about as timers are learned.
   table.sort(owed, function(a, b)
     if a.t ~= b.t then return a.t < b.t end
@@ -346,9 +366,7 @@ function Trades.Scan()
     local id, level = Setup.ItemId(e.l), Loot.Items.Describe(e.l).ilvl
     local list = {}
     for _, b in ipairs(items) do
-      -- "Bound and no timer" means not tradeable, but only once we know we can
-      -- read timers at all; until then the game gets to refuse it.
-      if b.id == id and not (level and b.level and level ~= b.level) and (b.rank < 4 or not db().lootTimerSeen) then
+      if b.id == id and sameLevel(level, b.level) then
         list[#list + 1] = b
       end
     end
@@ -471,7 +489,7 @@ local function finish(said)
     local others = {}
     for _, e in ipairs(owed) do
       local level = Loot.Items.Describe(e.l).ilvl
-      if Setup.ItemId(e.l) == id and not (level and slot.level and level ~= slot.level) then
+      if Setup.ItemId(e.l) == id and sameLevel(level, slot.level) then
         if e.winner == t.partner and n > 0 then
           if Loot.Given(e.sid, e.i, e.copy) then
             n = n - 1
@@ -483,7 +501,12 @@ local function finish(said)
       end
     end
     -- A spare copy given away is fine as long as the winners' ones are still here.
-    if n > 0 and (t.before[id] or 0) - slot.n < #others then
+    -- Only copies that could go to them count, not an old or weaker one we own.
+    local spare = -slot.n
+    for _, b in ipairs(t.offer) do
+      if b.id == id and sameLevel(slot.level, b.level) then spare = spare + 1 end
+    end
+    if n > 0 and spare < #others then
       RF.PrintError(string.format("WRONG PERSON: %s went to %s, but %s won it. Get it back; it stays on your trade list.",
         itemName(others[1].l), t.name, displayName(others[1].winner)))
     end
@@ -503,6 +526,8 @@ local function tradeShow()
   if not realm or realm == "" then realm = plain(GetNormalizedRealmName and GetNormalizedRealmName()) or "" end
   trade = { partner = RF.AddonKey(name, realm), name = name, before = bagCounts(), slots = slotLinks() }
   Trades.Fill()
+  -- What we could have given, while it is all still in the bags.
+  trade.offer = tradeable(wantedIds(myRealEntries()))
 end
 
 -- ---- Warnings and the chat offer -------------------------------------------
