@@ -199,53 +199,6 @@ const addSeason = async (view: ReturnType<typeof render>) => {
   await settle();
 };
 
-describe('a change the server did not get', () => {
-  const unsaved = "Can't reach the guild server · not saved yet, retrying";
-
-  test('is said on My wishlist', async () => {
-    const trinket = {
-      id: 900,
-      name: 'Trink',
-      quality: 'EPIC',
-      slot: 'TRINKET',
-      icon: null,
-      itemClass: 4,
-      subclass: 0,
-      mainStats: [],
-    };
-    const boss = {
-      journalId: 9,
-      encounterId: null,
-      name: 'Boss',
-      items: [trinket],
-    };
-    server.loot = async (path) =>
-      path.startsWith('/table')
-        ? {
-            ok: true,
-            data: {
-              ...emptyTable,
-              raids: [{ id: 1, name: 'Raid', bosses: [boss] }],
-            },
-          }
-        : { ok: true, data: { sims: {}, season: null, rows: [] } };
-    const view = await open('mine');
-    expect(view.queryByRole('status')).toBeNull();
-
-    server.failSaves = true;
-    fireEvent.click(view.getByLabelText('Best in Slot for Trink'));
-    await settle();
-    expect(view.container.textContent).toContain(unsaved);
-  });
-
-  test('is said on Loot settings', async () => {
-    const view = await open('settings');
-    server.failSaves = true;
-    await addSeason(view);
-    expect(view.container.textContent).toContain(unsaved);
-  });
-});
-
 describe('Loot settings', () => {
   test('shows no form until the settings loaded, so a save is never lost', async () => {
     server.up = false;
@@ -440,6 +393,40 @@ describe('the Updating screen', () => {
   });
 });
 
+describe('the loot table', () => {
+  let asked: string[];
+  let fail: boolean;
+  beforeEach(() => {
+    asked = [];
+    fail = false;
+    server.loot = async (path) => {
+      if (!path.startsWith('/table'))
+        return { ok: true, data: { sims: {}, season: null, rows: [] } };
+      asked.push(path);
+      return fail
+        ? { ok: false, status: 502, error: 'It could not be built' }
+        : { ok: true, data: emptyTable };
+    };
+  });
+
+  test('is asked for again after a season is saved', async () => {
+    const view = await open('settings');
+    expect(asked).toHaveLength(1);
+    await addSeason(view);
+    expect(asked).toHaveLength(2);
+  });
+
+  test('a failed refresh says so', async () => {
+    const view = await open('settings');
+    fail = true;
+    fireEvent.click(view.getByText('Refresh loot table'));
+    await settle();
+    expect(view.getByRole('alert').textContent).toBe(
+      "Couldn't refresh the loot table: It could not be built",
+    );
+  });
+});
+
 describe('Home "My loot"', () => {
   const props = (signInState: string) =>
     ({
@@ -478,5 +465,53 @@ describe('Home "My loot"', () => {
     fireEvent.click(view.getByText('Try again'));
     await settle();
     expect(view.container.textContent).toContain('Minechar');
+  });
+});
+
+// Last: an unsent change keeps retrying after its screen is gone.
+describe('a change the server did not get', () => {
+  const unsaved = "Can't reach the guild server · not saved yet, retrying";
+
+  test('is said on My wishlist', async () => {
+    const trinket = {
+      id: 900,
+      name: 'Trink',
+      quality: 'EPIC',
+      slot: 'TRINKET',
+      icon: null,
+      itemClass: 4,
+      subclass: 0,
+      mainStats: [],
+    };
+    const boss = {
+      journalId: 9,
+      encounterId: null,
+      name: 'Boss',
+      items: [trinket],
+    };
+    server.loot = async (path) =>
+      path.startsWith('/table')
+        ? {
+            ok: true,
+            data: {
+              ...emptyTable,
+              raids: [{ id: 1, name: 'Raid', bosses: [boss] }],
+            },
+          }
+        : { ok: true, data: { sims: {}, season: null, rows: [] } };
+    const view = await open('mine');
+    expect(view.queryByRole('status')).toBeNull();
+
+    server.failSaves = true;
+    fireEvent.click(view.getByLabelText('Best in Slot for Trink'));
+    await settle();
+    expect(view.container.textContent).toContain(unsaved);
+  });
+
+  test('is said on Loot settings', async () => {
+    const view = await open('settings');
+    server.failSaves = true;
+    await addSeason(view);
+    expect(view.container.textContent).toContain(unsaved);
   });
 });

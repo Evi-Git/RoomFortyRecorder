@@ -310,15 +310,25 @@ const LootSettingsTab = () => {
             ) : null
           }
         >
-          <Button
-            variant="outline"
-            size="sm"
-            className={settingsButtonClass}
-            onClick={() => table.reload(true)}
-          >
-            <RotateCcw size={13} className="mr-1.5" />
-            Refresh loot table
-          </Button>
+          <div className="flex flex-col items-end gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              className={settingsButtonClass}
+              onClick={() => table.reload(true)}
+            >
+              <RotateCcw size={13} className="mr-1.5" />
+              Refresh loot table
+            </Button>
+            {table.error && (
+              <p role="alert" className="m-0 text-xs text-error-text">
+                {table.table
+                  ? "Couldn't refresh the loot table"
+                  : "Couldn't load the loot table"}
+                : {table.error}
+              </p>
+            )}
+          </div>
         </SettingRow>
 
         {seasonsList.length > 0 && (
