@@ -274,4 +274,24 @@ describe('plan line settings', () => {
     expect(screen.getByRole('button', { name: /item's icon/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
   });
+
+  it("leaving a note's At field without typing moves nothing", () => {
+    const { send } = show(
+      <NoteSettings noteId="n1" onClose={() => undefined} />,
+      {
+        plan: { ...plan, notes: { n1: { t: 184.4, text: 'Stack' } } },
+      },
+    );
+    fireEvent.focus(box('At'));
+    fireEvent.blur(box('At'));
+    fireEvent.keyDown(box('At'), { key: 'Enter' });
+    expect(send).not.toHaveBeenCalled();
+
+    type('At', '3:10');
+    expect(send.mock.calls.flat(2)).toMatchObject([
+      { value: 190 },
+      { path: ['notes', 'n1', 'ph'] },
+      { path: ['notes', 'n1', 'pt'] },
+    ]);
+  });
 });
