@@ -12,22 +12,29 @@
 // the same data elsewhere (plans: planView, roster: rosterView, loot:
 // lootView). Loot is filtered here, on the server: lootEdit gets the whole
 // team, lootView only the caller's own characters. A raider's Data.lua must
-// never hold a teammate's sims, wishlist or ledger.
+// never hold a teammate's sims, wishlist or ledger. The one guild-wide part
+// is `loot.setup`: the answer buttons and the council's character keys.
 //
 // SSE: `addonBundle` `{ reason, reasons }` (ids-free) after plan, roster and
-// loot changes. Plan, roster and loot-settings changes go to everyone; one
-// person's wishlist, sims or ledger rows go to that person and lootEdit.
+// loot changes. Plan, roster, loot-settings and loot council changes go to
+// everyone; one person's wishlist, sims or ledger rows go to that person and
+// lootEdit.
 
 import crypto from 'node:crypto';
+import { mapLimit } from './permissions.mjs';
 import { PLAN_TYPE, parsePlanId, weekOf } from './plans.mjs';
 import { OVER_CAP_MESSAGE } from './personal.mjs';
-import { WISHLIST_TYPE, LOOT_TYPE, SETTINGS_ID } from './loot.mjs';
+import { WISHLIST_TYPE, LOOT_TYPE, SETTINGS_ID, lootAnswers, settingsWithDefaults } from './loot.mjs';
 
 export const SCHEMA_VERSION = 1;
 /** Boss casts shipped per timeline (a saved timeline keeps up to 5000). */
 export const MAX_BUNDLE_CASTS = 2000;
 /** Server-side coalescing of `addonBundle` hints. */
 export const HINT_DEBOUNCE_MS = 1000;
+/** How long one loot council list serves every bundle. */
+export const COUNCIL_TTL_MS = 30000;
+/** A bundle never waits longer than this for Discord to answer about the council. */
+const COUNCIL_LOOKUP_MS = 8000;
 
 const WEEK = 7 * 86400000;
 /** A PUT /addon/personal body: the 512 KB cap plus room for the envelope and escaping. */
@@ -168,6 +175,9 @@ const isTokenItem = (d) => (d?.itemClass === 15 && d?.subclass === 0) || (d?.ite
  * @param {object} [options.hub] the live hub: connections, sendTo, broadcast
  * @param {ReturnType<import('./personal.mjs').createPersonal>} [options.personal] per-user personal layer store
  * @param {(discordId: string, key: string) => Promise<boolean>} [options.canUser]
+ * @param {(discordId: string, key: string) => Promise<boolean | null>} [options.checkUser]
+ *   like canUser, null when Discord can't say (permissions.checkUser)
+ * @param {(discordIds: string[]) => Promise<void>} [options.warmMemberRoles]
  * @param {() => number} [options.now]
  * @param {number} [options.debounceMs]
  * @param {(line: string) => void} [options.log]
@@ -179,6 +189,9 @@ export const createAddonSync = ({
   hub = null,
   personal = null,
   canUser = async () => false,
+  checkUser = canUser,
+  warmMemberRoles = async () => {},
+  councilLookupMs = COUNCIL_LOOKUP_MS,
   now = Date.now,
   debounceMs = HINT_DEBOUNCE_MS,
   log = (line) => console.log(line),
@@ -253,6 +266,80 @@ export const createAddonSync = ({
       if (!Object.hasOwn(byCharacterKey, key)) byCharacterKey[key] = c.player;
     }
     return { players, chars, byCharacterKey };
+  };
+
+  // ---- The loot council ----------------------------------------------------------
+
+  // Who sits on the council is the same in every bundle, so one computation is
+  // shared. The last answer per person is kept (in memory) for when Discord
+  // can't be asked, so an outage never drops an officer from the list.
+  const lastAnswer = new Map(); // discordId -> boolean
+  let councilMemo = null; // { at, list: Promise<string[]> }
+  let councilEpoch = 0; // bumped on every change, so a slow old answer is ignored
+  let published = null; // the list apps were last known to have (JSON), null = unknown
+  let warnedUnknown = false;
+  const dropCouncil = () => {
+    councilEpoch += 1;
+    councilMemo = null;
+  };
+
+  const computeCouncil = async () => {
+    const epoch = councilEpoch;
+    const data = await team();
+    const keysOf = new Map(); // discordId -> character keys on their card(s)
+    for (const [, c] of entries(data.chars)) {
+      if (!isPlain(c) || !c.name) continue;
+      const discordId = own(own(data.players, c.player), 'discordId');
+      if (typeof discordId !== 'string' || !discordId) continue;
+      if (!keysOf.has(discordId)) keysOf.set(discordId, []);
+      keysOf.get(discordId).push(addonKey(c.name, c.realm));
+    }
+    const ids = [...keysOf.keys()];
+    await Promise.resolve(warmMemberRoles(ids)).catch(() => {});
+    const answers = await mapLimit(ids, 8, (id) => checkUser(id, 'lootEdit'), councilLookupMs);
+
+    const keys = new Set();
+    let unknown = 0;
+    ids.forEach((id, i) => {
+      let answer = answers[i]; // undefined: it threw or took too long
+      if (typeof answer === 'boolean') {
+        if (epoch === councilEpoch) lastAnswer.set(id, answer);
+      } else {
+        unknown += 1;
+        answer = lastAnswer.get(id) === true;
+      }
+      if (answer) for (const key of keysOf.get(id)) keys.add(key);
+    });
+    if (unknown && !warnedUnknown) {
+      log(`[addon-sync] Loot council: no answer from Discord for ${unknown} of ${ids.length} people; keeping the last known one`);
+    }
+    warnedUnknown = unknown > 0;
+
+    const list = [...keys].sort();
+    if (epoch === councilEpoch) {
+      const next = JSON.stringify(list);
+      // Also catches what nothing announces, such as a Discord role change.
+      if (published !== null && published !== next) queueHint('permissions');
+      published = next;
+    }
+    return list;
+  };
+
+  const council = () => {
+    if (!councilMemo || now() - councilMemo.at >= COUNCIL_TTL_MS) {
+      const memo = { at: now(), list: computeCouncil() };
+      memo.list.catch(() => {
+        if (councilMemo === memo) councilMemo = null;
+      });
+      councilMemo = memo;
+    }
+    return councilMemo.list;
+  };
+
+  /** RoomForty_Loot's guild-wide setup: the same for every caller with loot. */
+  const lootSetup = async () => {
+    const doc = await collab.peek?.(LOOT_TYPE, SETTINGS_ID);
+    return { v: 1, answers: lootAnswers(settingsWithDefaults(doc?.data).responses), council: await council() };
   };
 
   /** The loot part, filtered to `cids` (the caller's own characters for lootView). */
@@ -337,7 +424,7 @@ export const createAddonSync = ({
       };
     }
     const season = tableData?.season ? { id: tableData.season.id, label: tableData.season.label } : null;
-    return { scope: guild ? 'guild' : 'self', season, items, chars };
+    return { scope: guild ? 'guild' : 'self', season, items, chars, setup: await lootSetup() };
   };
 
   // ---- The bundle ----------------------------------------------------------------
@@ -469,7 +556,7 @@ export const createAddonSync = ({
     pending.clear();
   };
   /** Queue a hint. `to`: discord ids, or null for everyone connected. */
-  const invalidate = (reason, to = null) => {
+  const queueHint = (reason, to = null) => {
     const targets = to === null ? ['*'] : [...new Set(to.map(String))];
     if (!targets.length) return;
     for (const t of targets) {
@@ -480,6 +567,17 @@ export const createAddonSync = ({
       timer = setTimeout(flushHints, debounceMs);
       timer.unref?.();
     }
+  };
+
+  /** `queueHint`, plus what a change means for the loot council list. */
+  const invalidate = (reason, to = null) => {
+    queueHint(reason, to);
+    if (reason !== 'permissions' || !loot) return;
+    // One person's change can alter the list in everyone's bundle. Recompute
+    // now; everyone is told only if it differs from what they have.
+    dropCouncil();
+    if (published === null) queueHint('permissions');
+    else council().catch((error) => log(`[addon-sync] Loot council: ${error?.message || error}`));
   };
 
   /** Connected people with lootEdit, plus `owners` (discord ids). */
@@ -495,7 +593,12 @@ export const createAddonSync = ({
 
   const stopListening = collab?.onCommit?.((change) => {
     if (change.type === PLAN_TYPE) invalidate('plan');
-    else if (change.type === ROSTER_TYPE && change.id === TEAM_ID) invalidate('roster');
+    else if (change.type === ROSTER_TYPE && change.id === TEAM_ID) {
+      dropCouncil();
+      // Everyone is being told anyway: no second hint for the new list.
+      published = null;
+      invalidate('roster');
+    }
     else if (change.type === LOOT_TYPE && change.id === SETTINGS_ID) invalidate('loot');
     else if (change.type === WISHLIST_TYPE) {
       team()

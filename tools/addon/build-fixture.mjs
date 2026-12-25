@@ -49,7 +49,8 @@ const CAPS = {
     'lootView',
     'lootEdit',
   ],
-  alice: ['planView', 'rosterView', 'lootView'],
+  // lootEdit puts Alice on the loot council in `loot.setup`.
+  alice: ['planView', 'rosterView', 'lootView', 'lootEdit'],
   alexa: ['planView', 'rosterView', 'lootView'],
 };
 
