@@ -100,6 +100,7 @@ Object.defineProperty(window, 'electron', {
 // Imported here: the app modules read window.electron as they load.
 import MyLootCard from '../../../renderer/home/cards/MyLootCard';
 import LootPage from '../../../renderer/loot/LootPage';
+import UpdatingOverlay from '../../../renderer/components/Brand/UpdatingOverlay';
 import { local, PREF } from '../../../renderer/prefs';
 import { TabContext } from '../../../renderer/tabs/tabs';
 
@@ -375,6 +376,16 @@ describe('ledger season picker', () => {
     fireEvent.change(select, { target: { value: 'smid2' } });
     await settle();
     expect(select.options[0].textContent).toBe('Current season (Midnight S3)');
+  });
+});
+
+describe('the Updating screen', () => {
+  test('goes away when the installer fails to start', () => {
+    const view = render(<UpdatingOverlay />);
+    act(() => push('appUpdating', '1.9.199'));
+    expect(view.container.textContent).toContain('Updating Room Forty');
+    act(() => push('updateStatus', { state: 'error', message: 'Failed' }));
+    expect(view.container.textContent).toBe('');
   });
 });
 
