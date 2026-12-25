@@ -485,3 +485,17 @@ test('personal: bad body is 400, over cap is 413 with the message, bad method 40
   assert.deepEqual((await call('alice', 'GET')).body.personal.buckets, {});
   assert.equal((await call('alice', 'POST', {})).status, 405);
 });
+
+test('bundle: a styled cooldown and note arrive as stored', async () => {
+  const { full } = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/plan-look-contract.json'), 'utf8'));
+  const { post, get } = await setup();
+  await post('officer', 'plan', `3001-16-${WEEK}`, [
+    set(['cds', 'cfull001'], { row: 'rabc1234', ...full.cd }),
+    set(['cds', 'citem001'], { row: 'rabc1234', ...full.item }),
+    set(['notes', 'nfull001'], full.note),
+  ]);
+  const plan = (await get('officer')).body.plans[0];
+  assert.deepEqual(plan.cds.cfull001, { row: 'rabc1234', ...full.cd });
+  assert.deepEqual(plan.cds.citem001, { row: 'rabc1234', ...full.item });
+  assert.deepEqual(plan.notes.nfull001, full.note);
+});
