@@ -907,6 +907,11 @@ local function drawDetail(s, i, row)
   end
   shown(p.award, canAward and true or false)
   p.undo.copy = may and undo and undo.copy or nil
+  p.undo.key = p.undo.copy and undo.key or nil
+  if p.undo.key then
+    p.undo:SetLabel("Undo " .. View.Name(View.Context(), undo.key)
+      .. (copies > 1 and (" (copy " .. undo.copy .. ")") or ""))
+  end
   p.undo:ClearAllPoints()
   p.undo:SetPoint("BOTTOM", p.frame, "BOTTOM", 0, canAward and 92 or 14)
   shown(p.undo, p.undo.copy ~= nil)

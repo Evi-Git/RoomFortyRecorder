@@ -639,6 +639,25 @@ t.mocked(function(mock)
     assertFalse(ui(a).skip:IsShown())
   end)
 
+  test("6.2c council: Undo says whose award and which copy it takes back", function()
+    local w, a = raid()
+    local sid = boss(w, a)
+    a.Loot.Award(sid, 1, 1, key("Raider"), "tmog")
+    a.Loot.Award(sid, 1, 2, key("Newlead"), "tmog")
+    a.Loot.Award(sid, 2, 1, key("Raider"), "1p")
+    step(w)
+    pickTile(w, a, 1)
+    local undo = ui(a).side.undo
+    -- Nobody answered, so no row is picked: the last copy is offered.
+    assertEqual(undo.label:GetText(), "Undo Newlead (copy 2)")
+    click(undo)
+    step(w)
+    assertEqual(a.Loot.Session.Winner(a.Loot.Get(sid), 1, 2), nil)
+    assertEqual(a.Loot.Session.Winner(a.Loot.Get(sid), 1, 1), key("Raider"))
+    pickTile(w, a, 2)
+    assertEqual(undo.label:GetText(), "Undo Raider", "one copy needs no number")
+  end)
+
   _G.RoomFortyLootCouncil = nil
 end)
 
