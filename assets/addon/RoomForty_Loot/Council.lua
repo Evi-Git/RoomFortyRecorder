@@ -669,8 +669,18 @@ local function build()
   end, "accent")
   p.award:SetPoint("BOTTOM", side, "BOTTOM", 0, 14)
   p.undo = button(side, "Undo", SIDE - 32, 28, function()
-    local s = session()
-    if s and state.item and p.undo.copy and Loot.Undo(s.id, state.item, p.undo.copy) then schedule() end
+    local s, i, copy, key = session(), state.item, p.undo.copy, p.undo.key
+    if not (s and i and copy) then return end
+    local function go()
+      -- Not when another lead has moved this copy since the button was drawn.
+      if Session.Winner(s, i, copy) == key and Loot.Undo(s.id, i, copy) then schedule() end
+    end
+    local won = s.items[i].awards[copy]
+    if won and won.given then
+      ask(View.Name(View.Context(), key) .. " already has it. Undo anyway?", go)
+    else
+      go()
+    end
   end)
   p.frame = side
 

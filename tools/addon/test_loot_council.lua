@@ -658,6 +658,32 @@ t.mocked(function(mock)
     assertEqual(undo.label:GetText(), "Undo Raider", "one copy needs no number")
   end)
 
+  test("6.2c council: undoing an award already handed over asks first", function()
+    local w, a = raid()
+    w.assist = { Newlead = true }
+    local sid = boss(w, a)
+    a.Loot.Award(sid, 2, 1, key("Raider"), "tmog")
+    assertTrue(a.Loot.Given(sid, 2, 1))
+    step(w)
+    pickTile(w, a, 2)
+    local s = a.Loot.Get(sid)
+    click(ui(a).side.undo)
+    assertEqual(a.Loot.Session.Winner(s, 2, 1), key("Raider"), "not before Yes")
+    assertEqual(ui(a).ask.text:GetText(), "Raider already has it. Undo anyway?")
+    -- Another lead moves the copy while the question is up: Yes leaves that alone.
+    w.clients[2].Loot.Award(sid, 2, 1, key("Officer"), "tmog")
+    W.deliver(w)
+    click(ui(a).ask.yes)
+    assertEqual(a.Loot.Session.Winner(s, 2, 1), key("Officer"))
+    step(w)
+    a.Loot.Given(sid, 2, 1)
+    step(w)
+    click(ui(a).side.undo)
+    click(ui(a).ask.yes)
+    step(w)
+    assertEqual(a.Loot.Session.Winner(s, 2, 1), nil)
+  end)
+
   _G.RoomFortyLootCouncil = nil
 end)
 
