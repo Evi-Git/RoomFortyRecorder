@@ -563,7 +563,8 @@ export const authorizeCalendarOp = async (person, op, doc, ctx) => {
   if (op.op === 'set') {
     if (started) {
       if (op.value.from !== existing.from || op.value.to < addDays(open, -1)) {
-        return 'That time away has started: you can only change when it ends';
+        const earliest = new Date(`${addDays(open, -1)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+        return `That time away has started: you can only change when it ends, ${earliest} at the earliest`;
       }
     } else if (op.value.from < open) {
       return tonightStarted

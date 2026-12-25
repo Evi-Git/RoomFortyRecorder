@@ -603,9 +603,23 @@ test('mapping an unknown answer after the import changes its rows, but not a kin
   assert.equal(await kindNow(), 'tier');
 
   // An officer setting Other by hand wins for good.
+  assert.equal((await save({ note: 'still follows' })).status, 200);
+  assert.equal(await kindNow(), 'tier');
   assert.equal((await save({ kind: 'other' })).status, 200);
   assert.equal(await kindNow(), 'other');
   assert.equal((await save({ note: 'again' })).status, 200);
   assert.equal(await kindNow(), 'other');
+  await loot.close();
+});
+
+test('a row saved without the unmapped mark keeps its kind when its answer is mapped again', async () => {
+  const { loot, call, postDoc } = await makeHarness();
+  // Mapped to Other at import, so no mark: the same shape as rows saved before the mark.
+  await postDoc('loot', 'settings', [set(['responses', 'custom-guild-button'], 'other')]);
+  await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  const row = async () => (await loot.ledger.rowsOf('all')).find((r) => r.id === '1786392000-5');
+  await postDoc('loot', 'settings', [set(['responses', 'custom-guild-button'], 'tier')]);
+  assert.equal((await row()).kind, 'other');
+  assert.equal((await row()).unmapped, undefined);
   await loot.close();
 });

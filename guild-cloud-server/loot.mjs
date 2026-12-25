@@ -633,6 +633,10 @@ export const createLoot = ({
       }
       // eslint-disable-next-line no-await-in-loop
       const loots = await mapLimit(inst.encounters, 4, (e) => journal.encounterLoot(e.id, { refresh }), 8000);
+      // A Refresh that didn't come back keeps the saved drops (and stays pending).
+      const lost = refresh ? inst.encounters.filter((_, i) => loots[i] === undefined) : [];
+      // eslint-disable-next-line no-await-in-loop
+      const saved = await mapLimit(lost, 4, (e) => journal.encounterLoot(e.id), 3000);
       raids.push({
         id: inst.id,
         name: inst.name,
@@ -640,11 +644,12 @@ export const createLoot = ({
           const loot = loots[i];
           // null is "Blizzard has no drops for this boss"; undefined failed or timed out.
           if (loot === undefined || (!loot && journal.configured === false)) pending += 1;
+          const drops = loot ?? saved[lost.indexOf(e)];
           return {
             journalId: e.id,
             encounterId: combatByJournal.get(e.id) ?? combatByName.get(norm(e.name)) ?? null,
             name: e.name,
-            items: loot ? loot.items : null,
+            items: drops ? drops.items : null,
           };
         }),
       });

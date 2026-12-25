@@ -275,6 +275,8 @@ test('R1: raiders cannot add time away that starts before today, or remove one t
   now = T('2026-12-12T17:00:00Z'); // it has started
   assert.equal((await A('evi', [del(['away', 'aevi00001'])])).status, 403, 'removing would un-excuse past nights');
   assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-08', '2026-12-12'))])).status, 403, 'start moved earlier');
+  const early = await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-10'))]);
+  assert.match(JSON.stringify(early.body), /change when it ends, Dec 11 at the earliest/);
   assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-11'))])).status, 200, 'back early: ends yesterday');
   assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-10'))])).status, 403, 'not before yesterday');
   // Officers fix history.

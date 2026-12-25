@@ -515,3 +515,20 @@ test('loot table: a season edit answers the new season, also while a build is ru
   assert.deepEqual((await loot.table()).raids.map((r) => r.id), [1320]);
   await loot.close();
 });
+
+test('loot table: a Refresh that fails for a boss keeps its saved drops and stays pending', async () => {
+  const collab = await seeded();
+  await post(collab, 'officer', LOOT_TYPE, SETTINGS_ID, [set(['seasons', 'smid2'], { label: 'S2', startAt: 1000, raids: [1320] })]);
+  const journal = fakeJournal();
+  journal.items = async () => ({ items: {}, pending: 0 });
+  const saved = journal.encounterLoot;
+  journal.encounterLoot = async (id, { refresh } = {}) => {
+    if (refresh && id === 2896) throw new Error('timeout');
+    return saved(id);
+  };
+  const loot = createLoot({ storage: tmp(), collab, pullDesk: () => ({ lootJournal: { journal, season: { zone: async () => null }, journalIdOf: () => null } }) });
+  const t = await loot.table({ refresh: true });
+  assert.deepEqual(t.raids[0].bosses.map((b) => b.items?.length), [2, 1]);
+  assert.equal(t.pending, 1);
+  await loot.close();
+});
