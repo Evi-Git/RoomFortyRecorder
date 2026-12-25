@@ -182,9 +182,7 @@ describe('bossNote', () => {
     expect(
       all(at(['Stage One', 'Intermission 1', 'Intermission 2', 'Stage Two'])),
     ).toEqual([1, 1.5, 1.75, 2]);
-    expect(all(at(['P1', 'P2', 'Intermission']), 5)).toEqual([
-      1, 2, 2.5, 3, 4,
-    ]);
+    expect(all(at(['P1', 'P2', 'Intermission']), 5)).toEqual([1, 2, 2.5, 3, 4]);
     expect(
       all(at(['P1', 'The Void', 'Intermission?'], [false, true, false])),
     ).toEqual([1, 1.5, 2]);
