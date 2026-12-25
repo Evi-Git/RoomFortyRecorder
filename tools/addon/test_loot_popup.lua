@@ -513,6 +513,16 @@ test_("6.2b popup: a long list stays on the screen and scrolls", function(w, lea
   assertTrue(popup(c).ui.list.track:IsShown())
 end)
 
+test_("6.2b popup: closing early doesn't hide drops that arrive afterwards", function(w, lead, c)
+  assert(lead.Loot.Open({ b = 1, d = 15, items = { { l = RING }, { l = HELM } } }))
+  local late = table.remove(w.bus) -- the second drop is still on its way
+  W.advance(w, 1)
+  click(frame(c).closeBtn)
+  W.hear(c, late)
+  W.advance(w, 5)
+  assertTrue(shown(c))
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()

@@ -34,7 +34,7 @@ local schedule
 
 -- ---- What to list (no frames) ----------------------------------------------
 
---- Sessions the raider closed the popup on: sid -> { [i] = "ask again" stamp seen }.
+--- What the raider closed the popup on: sid -> { [i] = "ask again" stamp seen, or 0 }.
 local function hiddenStore()
   local d = RF.Profile.GetDB()
   d.lootPopupHidden = d.lootPopupHidden or {}
@@ -138,13 +138,13 @@ local function hasNews(view)
   for _, e in ipairs(view.rows) do
     if not e.answer and not e.won and now < e.deadline then
       local seen = hidden[e.sid]
-      if not seen or e.againQ > (seen[e.i] or 0) then return true end
+      if not seen or not seen[e.i] or e.againQ > seen[e.i] then return true end
     end
   end
   return false
 end
 
---- Closed by hand: stay closed for everything known now.
+--- Closed by hand: stay closed for every drop known now.
 local function dismiss()
   local hidden, store = hiddenStore(), Loot.Sessions()
   for sid in pairs(hidden) do
@@ -154,7 +154,7 @@ local function dismiss()
     if not s.closed then
       local seen = {}
       for i, item in pairs(s.items) do
-        if item.again then seen[i] = item.again.q end
+        if item.l then seen[i] = item.again and item.again.q or 0 end
       end
       hidden[sid] = seen
     end
