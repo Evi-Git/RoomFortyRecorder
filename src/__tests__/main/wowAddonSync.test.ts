@@ -1594,10 +1594,10 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
   /** Make the 30 s install retry fire after 20 ms. */
   const fastRetry = () => {
     const real = global.setTimeout;
-    return jest.spyOn(global, 'setTimeout').mockImplementation(((
-      fn: () => void,
-      ms?: number,
-    ) => real(fn, ms === 30_000 ? 20 : ms)) as typeof setTimeout);
+    return jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation(((fn: () => void, ms?: number) =>
+        real(fn, ms === 30_000 ? 20 : ms)) as typeof setTimeout);
   };
 
   const until = async (check: () => boolean) => {
@@ -1686,7 +1686,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     }
   }, 20000);
 
-
   test.each([
     ['WoW stayed open', false, true],
     ['WoW was closed in between', true, false],
@@ -1721,7 +1720,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     },
   );
 
-
   const gameEdits = `RoomFortyDB = { personalRemindersOwner = "aaaaaaaaaaaa", personalReminders = { ["1-16"] = { rev = 200, overrides = { ["cd:a"] = { muted = true } }, custom = {} } } }\n`;
 
   const personalBundle = (owner = 'aaaaaaaaaaaa') => ({
@@ -1754,10 +1752,10 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     mockAddonBundleRequest.mockResolvedValue(personalBundle());
     mockAddonPersonalRequest.mockResolvedValue({ status: 200, data: {} });
     const real = global.setInterval;
-    const timers = jest.spyOn(global, 'setInterval').mockImplementation(((
-      fn: () => void,
-      ms?: number,
-    ) => real(fn, ms === 15_000 ? 50 : ms)) as typeof setInterval);
+    const timers = jest
+      .spyOn(global, 'setInterval')
+      .mockImplementation(((fn: () => void, ms?: number) =>
+        real(fn, ms === 15_000 ? 50 : ms)) as typeof setInterval);
     try {
       const sync = WowAddonSync.getInstance();
       sync.start();
@@ -1778,7 +1776,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     }
   }, 30000);
 
-
   test('the plan list survives one failed sync followed by a 304', async () => {
     await writeBundledAddon(mockBundledRoot);
     const sync = WowAddonSync.getInstance();
@@ -1798,7 +1795,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       syncedPlanIds: ['3001-16-2026-12-15'],
     });
   });
-
 
   test('game edits stamped for another account are said, not silently skipped', async () => {
     await writeBundledAddon(mockBundledRoot);
@@ -1822,7 +1818,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await sync.scanSavedVariablesPersonal();
     expect(sync.getStatus().personal.error).toBeNull();
   });
-
 
   const signIn = (state: 'connected' | 'signedOut') => {
     mockSignInState = state;
@@ -1888,7 +1883,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(sync.getStatus().state).toBe('synced');
   }, 20000);
 
-
   test('setting the log folder after signing in syncs the addon', async () => {
     await writeBundledAddon(mockBundledRoot);
     mockConfig.retailLogPath = '';
@@ -1902,7 +1896,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await sync.reconfigure();
     expect(mockAddonBundleRequest).toHaveBeenCalledTimes(1);
   });
-
 
   test('a damaged Data.lua is written again, also on Sync now and Repair', async () => {
     await writeBundledAddon(mockBundledRoot);
@@ -1923,8 +1916,9 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
 
     // Older Toolkits read the whole hash file as the hash.
     expect(
-      (await fs.promises.readFile(path.join(dir, '.rf-bundle-hash'), 'utf8'))
-        .trim(),
+      (
+        await fs.promises.readFile(path.join(dir, '.rf-bundle-hash'), 'utf8')
+      ).trim(),
     ).toBe('hash0001');
 
     // No record yet (an older Toolkit wrote it): one rewrite, then quiet.
@@ -1944,7 +1938,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       rename.mockRestore();
     }
   });
-
 
   test('a sync still running at stop() leaves no folder watcher behind', async () => {
     const sync = WowAddonSync.getInstance();
