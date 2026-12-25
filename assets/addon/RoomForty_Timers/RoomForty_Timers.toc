@@ -7,3 +7,4 @@
 ## OptionalDeps: RoomForty_Data
 
 Core.lua
+Sealed.lua
