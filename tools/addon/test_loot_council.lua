@@ -737,6 +737,36 @@ t.mocked(function(mock)
     assertEqual(award.a, "major-upgrade")
   end)
 
+  test("6.2c council: a late Yes to Ask again keeps the answers once a copy is given", function()
+    local w, a, _, r = raid()
+    w.assist = { Newlead = true }
+    local sid = boss(w, a)
+    r.Loot.Answer(sid, 1, "tmog")
+    step(w)
+    click(ui(a).again)
+    w.clients[2].Loot.Award(sid, 1, 1, key("Raider"), "tmog")
+    W.deliver(w)
+    click(ui(a).ask.yes)
+    step(w)
+    local s = a.Loot.Get(sid)
+    assertTrue(a.Loot.Session.Answer(s, 1, key("Raider")) ~= nil)
+    assertEqual(a.Loot.Session.State(s, 1), "open")
+  end)
+
+  test("6.2c council: hiding the whole UI (Alt-Z) doesn't count as closing the window", function()
+    local w, a, _, _, o = raid()
+    boss(w, a)
+    ui(o).frame:Fire("OnHide") -- the game calls it while the window itself stays shown
+    local function fight(on)
+      o.fighting = on
+      o.Loot.Council.watcher:Fire("OnEvent", on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
+    end
+    fight(true)
+    assertFalse(isOpen(o))
+    fight(false)
+    assertTrue(isOpen(o), "still wanted")
+  end)
+
   _G.RoomFortyLootCouncil = nil
 end)
 
