@@ -110,9 +110,14 @@ const Typed = ({
   }, [text]);
   const itemId = text && text === settled ? Number(text) : 0;
   const lookup = useItem(itemId || undefined);
+  // The box is at the bottom of a scrolling list: keep its answer in view.
+  const shown = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    shown.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [itemId, lookup.state]);
   if (!itemId) return null;
   return (
-    <div data-typed="" aria-live="polite">
+    <div ref={shown} data-typed="" aria-live="polite">
       <Row
         itemId={itemId}
         listed={PLAN_ITEMS.find((i) => i.itemId === itemId)}

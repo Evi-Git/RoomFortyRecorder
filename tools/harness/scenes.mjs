@@ -3151,7 +3151,9 @@ scenes.push(
       await openPlans(t, boss, 'grid');
       await t.text('Coverage');
       await t.page.getByRole('button', { name: /^Healthstone for Puzzlebox/ }).waitFor({ timeout: 5000 });
+      await t.page.getByRole('complementary', { name: 'Spells to place' }).getByRole('button', { name: /^Puzzlebox/ }).click();
       await t.page.getByRole('group', { name: 'Items' }).scrollIntoViewIfNeeded();
+      await t.settle(400);
     },
   },
   {
