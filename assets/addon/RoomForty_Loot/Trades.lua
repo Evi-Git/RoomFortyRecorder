@@ -708,6 +708,8 @@ local function startTicker()
   if not (C_Timer and C_Timer.NewTicker) then return end
   local last = nil
   ticker = C_Timer.NewTicker(0.5, function()
+    -- Closed while the UI was already hidden: no second OnHide told us.
+    if not ui.frame:IsShown() then return stopTicker() end
     local roster, seen = Loot.Roster(), {}
     for _, g in ipairs(Trades.Owed()) do
       seen[#seen + 1] = g.winner .. Trades.Reach(g.winner, roster) .. timeText(g.deadline, g.about)
@@ -723,7 +725,9 @@ end
 local function build()
   local frame = RF.Widgets.CreateWindowShell({
     name = "RoomFortyTradesFrame", title = "Trades", width = 420, height = 312,
-    onClose = function()
+    onClose = function(self)
+      -- Alt-Z hides the whole UI without closing us: keep checking the range.
+      if self:IsShown() then return end
       stopTicker()
       done = nil
       Trades.Queue()

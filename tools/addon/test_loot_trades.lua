@@ -791,6 +791,17 @@ t.mocked(function(env)
     assertFalse(buttons[1]._enabled, "grayed")
     buttons[1]:Fire("OnClick")
     assertEqual(#started, 1)
+    made:Fire("OnHide") -- Alt-Z: `IsShown` stays true
+    assertEqual(cancelled, 0, "still checking the range when the UI comes back")
+    -- Closed while out of sight: WoW sends no second OnHide.
+    local onHide = made:GetScript("OnHide")
+    made:SetScript("OnHide", nil)
+    made:Hide()
+    made:SetScript("OnHide", onHide)
+    ticks[1].fn()
+    assertEqual(cancelled, 1, "the ticker stops itself")
+    Loot.Trades.Open()
+    cancelled, ticks[1] = 0, ticks[#ticks]
     Loot.Roster = function() return {} end
     ticks[1].fn()
     assertEqual(buttons[1].label:GetText(), "Not here")
