@@ -519,14 +519,44 @@ local function finish(said)
   Trades.Queue()
 end
 
+--- Say it when something lying in the open trade is no longer its partner's.
+local function watchTrade()
+  local t = trade
+  if not t or not t.partner or t.closed or not Loot.IsEnabled() then return end
+  local excess = {} -- item id -> how many more lie in the trade than are theirs
+  for slot = 1, TRADE_SLOTS do
+    local id = Setup.ItemId(slotLink(slot) or "")
+    if id then excess[id] = (excess[id] or 0) + 1 end
+  end
+  local owed = myRealEntries()
+  for _, e in ipairs(owed) do
+    local id = Setup.ItemId(e.l)
+    if e.winner == t.partner and excess[id] then excess[id] = excess[id] - 1 end
+  end
+  for k, e in pairs(t.theirs) do
+    local s, id = Loot.Get(e.sid), Setup.ItemId(e.l)
+    if s and Session.Winner(s, e.i, e.copy) ~= t.partner then
+      t.theirs[k] = nil
+      if (excess[id] or 0) > 0 then
+        excess[id] = excess[id] - 1
+        RF.PrintError(string.format("%s is no longer %s's: take it out of the trade.", itemName(e.l), t.name))
+      end
+    end
+  end
+  for _, e in ipairs(owed) do
+    if e.winner == t.partner then t.theirs[e.key] = e end
+  end
+end
+
 local function tradeShow()
   if trade then finish(false) end
   local name, realm = UnitName("npc")
   name, realm = plain(name), plain(realm)
   if not name then return end
   if not realm or realm == "" then realm = plain(GetNormalizedRealmName and GetNormalizedRealmName()) or "" end
-  trade = { partner = RF.AddonKey(name, realm), name = name, before = bagCounts(), slots = slotLinks() }
+  trade = { partner = RF.AddonKey(name, realm), name = name, before = bagCounts(), slots = slotLinks(), theirs = {} }
   Trades.Fill()
+  watchTrade()
   -- What we could have given, while it is all still in the bags.
   trade.offer = tradeable(wantedIds(myRealEntries()))
 end
@@ -882,6 +912,7 @@ RF.RegisterCallback("LOOT_AWARD_TAKEN_BACK", Trades, function(_, back)
 end)
 
 RF.RegisterCallback("LOOT_CHANGED", Trades, function(_, sid)
+  watchTrade()
   Trades.Reconcile(sid)
   Trades.Queue()
 end)
