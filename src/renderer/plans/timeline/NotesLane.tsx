@@ -1,6 +1,7 @@
 // [RoomFortyRecorder] Cooldown plans, Timeline view: general assignments (the
 // plan's notes) as dashed brass chips on one lane. Officers click empty lane
-// space to add one, click a note to edit it, drag to move it.
+// space to add one, click a note to select it and open its settings (Ctrl+click
+// adds it to the selection), drag to move it.
 import React from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { specializationById } from 'main/constants';
@@ -12,18 +13,15 @@ import {
   newId,
   NoteWho,
   PlanNote,
-  removeNote,
   setNoteField,
-  switchTimer,
   TimerMode,
 } from '../model';
 import { usePlanEditor } from '../editor';
-import { clock, hasPhases, phaseFieldsFor, timerPin } from '../layout';
+import { clock, hasPhases, phaseFieldsFor } from '../layout';
 import {
   classLabel,
   inWindow,
   packLines,
-  parseClock,
   pct,
   rowClass,
   specLabel,
@@ -34,14 +32,12 @@ import { useTl } from './context';
 import { NAME_COL } from './TimeHeader';
 
 type Anchor = { x: number; y: number };
-type Editing =
-  | { kind: 'new'; t: number; at: Anchor }
-  | { kind: 'edit'; id: string; at: Anchor };
+type Adding = { t: number; at: Anchor };
 
 const FIELD =
   'h-8 w-full rounded-md border border-input bg-walnut px-2 text-[13px] text-foreground-lighter';
 
-const WhoSelect = ({
+export const WhoSelect = ({
   value,
   onChange,
   id,
@@ -118,82 +114,48 @@ const WhoSelect = ({
   );
 };
 
+/** A new general assignment; an existing one is edited in the side panel. */
 const NotePopover = ({
-  editing,
+  adding,
   onClose,
+  onAdded,
 }: {
-  editing: Editing;
+  adding: Adding;
   onClose: () => void;
+  onAdded: (id: string) => void;
 }) => {
-  const { plan, doc } = usePlanEditor();
+  const { doc, lookSupported } = usePlanEditor();
   const { timeline } = useTl();
   const uid = React.useId();
-  const existing = editing.kind === 'edit' ? plan.notes[editing.id] : undefined;
   const [draft, setDraft] = React.useState<{
     text: string;
     who: NoteWho;
     timer: '' | TimerMode;
-    countdown: number;
-  }>({
-    text: existing?.text ?? '',
-    who: existing?.who ?? 'all',
-    timer: existing?.timer ?? '',
-    countdown: existing?.countdown ?? 0,
-  });
-  const [timeText, setTimeText] = React.useState<string | null>(null);
-  const t = editing.kind === 'new' ? editing.t : (existing?.t ?? 0);
+    countdown: number | '';
+  }>({ text: '', who: 'all', timer: '', countdown: '' });
+  const { t } = adding;
   const anchor = React.useMemo(
     () => ({
-      getBoundingClientRect: () =>
-        new DOMRect(editing.at.x, editing.at.y, 0, 0),
+      getBoundingClientRect: () => new DOMRect(adding.at.x, adding.at.y, 0, 0),
     }),
-    [editing.at.x, editing.at.y],
+    [adding.at.x, adding.at.y],
   );
   const virtualRef = React.useMemo(() => ({ current: anchor }), [anchor]);
-  if (editing.kind === 'edit' && !existing) return null;
 
-  const isNew = editing.kind === 'new';
-  const noteId = editing.kind === 'edit' ? editing.id : '';
   const add = () => {
     const text = draft.text.trim();
     if (!text) return;
     const note: PlanNote = { t, text, ...phaseFieldsFor(timeline, t) };
     if (draft.who !== 'all') note.who = draft.who;
     if (draft.timer) note.timer = draft.timer;
-    if (draft.countdown) note.countdown = draft.countdown;
-    doc.send(addNote(newId('n'), note));
+    if (draft.countdown !== '') note.countdown = draft.countdown;
+    const id = newId('n');
+    doc.send(addNote(id, note));
     onClose();
+    onAdded(id);
   };
   const patch = (next: Partial<typeof draft>) =>
     setDraft({ ...draft, ...next });
-  // The timer first (Versions describes it as a timer change), then only the
-  // fields that keep it where it's drawn now: 'pull' keeps the placed `t`,
-  // 'phase' the phase that time falls in (layout.ts `timerPin`). Default and
-  // the mode it defaults to change only the stored setting.
-  const timerOps = (v: '' | TimerMode) => {
-    const stored = Object.hasOwn(doc.plan.notes, noteId)
-      ? doc.plan.notes[noteId]
-      : existing;
-    if (!stored || (stored.timer ?? '') === v) return [];
-    const pin = timerPin(stored, v === '' ? undefined : v, timeline);
-    return switchTimer('notes', noteId, v === '' ? null : v, pin ?? {});
-  };
-  const commitText = () => {
-    const text = draft.text.trim();
-    if (!isNew && existing && text && text !== existing.text)
-      doc.send(setNoteField(noteId, 'text', text));
-  };
-  const commitTime = () => {
-    const v = timeText === null ? null : parseClock(timeText);
-    setTimeText(null);
-    if (isNew || !existing || v === null || v === existing.t) return;
-    const ph = phaseFieldsFor(timeline, v);
-    doc.send([
-      ...setNoteField(noteId, 't', v),
-      ...setNoteField(noteId, 'ph', ph ? ph.ph : null),
-      ...setNoteField(noteId, 'pt', ph ? ph.pt : null),
-    ]);
-  };
   return (
     <PopoverPrimitive.Root open onOpenChange={(o) => !o && onClose()}>
       <PopoverPrimitive.Anchor virtualRef={virtualRef} />
@@ -202,7 +164,7 @@ const NotePopover = ({
           side="bottom"
           align="start"
           sideOffset={6}
-          aria-label={isNew ? 'New general assignment' : 'General assignment'}
+          aria-label="New general assignment"
           data-testid="tl-note-popover"
           className="glass-overlay ag-pop z-50 flex w-72 flex-col gap-3 rounded-lg border border-panel-line p-3 text-[13px] text-foreground-lighter outline-none"
         >
@@ -214,13 +176,7 @@ const NotePopover = ({
               maxLength={200}
               placeholder="Stack in the middle"
               onChange={(e) => patch({ text: e.target.value })}
-              onBlur={commitText}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  if (isNew) add();
-                  else commitText();
-                }
-              }}
+              onKeyDown={(e) => e.key === 'Enter' && add()}
             />
           </label>
           <div className="grid grid-cols-2 gap-2">
@@ -232,11 +188,8 @@ const NotePopover = ({
               <input
                 id={`${uid}-t`}
                 className={FIELD}
-                disabled={isNew}
-                value={timeText ?? clock(t)}
-                onChange={(e) => setTimeText(e.target.value)}
-                onBlur={commitTime}
-                onKeyDown={(e) => e.key === 'Enter' && commitTime()}
+                disabled
+                value={clock(t)}
               />
             </label>
             <label
@@ -247,13 +200,7 @@ const NotePopover = ({
               <WhoSelect
                 id={`${uid}-w`}
                 value={draft.who}
-                onChange={(who) => {
-                  patch({ who });
-                  if (!isNew)
-                    doc.send(
-                      setNoteField(noteId, 'who', who === 'all' ? null : who),
-                    );
-                }}
+                onChange={(who) => patch({ who })}
               />
             </label>
             <label
@@ -271,8 +218,6 @@ const NotePopover = ({
                       ? e.target.value
                       : '';
                   patch({ timer: v });
-                  const ops = isNew ? [] : timerOps(v);
-                  if (ops.length) doc.send(ops);
                 }}
               >
                 <option value="">Default</option>
@@ -293,14 +238,15 @@ const NotePopover = ({
                 id={`${uid}-c`}
                 className={FIELD}
                 value={draft.countdown}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  patch({ countdown: v });
-                  if (!isNew)
-                    doc.send(setNoteField(noteId, 'countdown', v ? v : null));
-                }}
+                onChange={(e) =>
+                  patch({
+                    countdown:
+                      e.target.value === '' ? '' : Number(e.target.value),
+                  })
+                }
               >
-                <option value={0}>Off</option>
+                <option value="">Raider&apos;s setting</option>
+                {lookSupported && <option value={0}>Off</option>}
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
                   <option key={n} value={n}>
                     {n} s
@@ -310,25 +256,11 @@ const NotePopover = ({
             </label>
           </div>
           <div className="flex justify-between gap-2">
-            {isNew ? (
-              <Button size="xs" disabled={!draft.text.trim()} onClick={add}>
-                Add
-              </Button>
-            ) : (
-              <Button
-                size="xs"
-                variant="ghost"
-                className="text-error-text"
-                onClick={() => {
-                  doc.send(removeNote(noteId));
-                  onClose();
-                }}
-              >
-                Remove
-              </Button>
-            )}
+            <Button size="xs" disabled={!draft.text.trim()} onClick={add}>
+              Add
+            </Button>
             <Button size="xs" variant="ghost" onClick={onClose}>
-              {isNew ? 'Cancel' : 'Done'}
+              Cancel
             </Button>
           </div>
         </PopoverPrimitive.Content>
@@ -339,10 +271,10 @@ const NotePopover = ({
 
 const LINE_H = 28;
 
-const NotesLane = () => {
-  const { win, pxPerSec, timeline, timeAt } = useTl();
-  const { plan, mayEditAll, doc } = usePlanEditor();
-  const [editing, setEditing] = React.useState<Editing | null>(null);
+const NotesLane = ({ onAdded }: { onAdded: (id: string) => void }) => {
+  const { win, pxPerSec, timeline, timeAt, chipClick, chipContext } = useTl();
+  const { plan, mayEditAll, doc, selection } = usePlanEditor();
+  const [adding, setAdding] = React.useState<Adding | null>(null);
   const ref = React.useRef<HTMLDivElement>(null);
   const notes = React.useMemo(
     () =>
@@ -368,7 +300,8 @@ const NotesLane = () => {
   const lineCount = Math.max(1, ...lines.map((l) => l + 1));
 
   const startNoteDrag = (e: React.PointerEvent, id: string, t0: number) => {
-    if (e.button !== 0 || !mayEditAll) return;
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!mayEditAll) return;
     const el = e.currentTarget as HTMLElement;
     const x0 = e.clientX;
     let moved = false;
@@ -417,8 +350,7 @@ const NotesLane = () => {
           title={mayEditAll ? 'Click to add a general assignment' : undefined}
           onClick={(e) => {
             if (!mayEditAll || e.target !== e.currentTarget) return;
-            setEditing({
-              kind: 'new',
+            setAdding({
               t: Math.max(
                 0,
                 Math.min(timeline.duration, Math.round(timeAt(e.clientX))),
@@ -444,20 +376,21 @@ const NotesLane = () => {
               key={id}
               type="button"
               data-testid="tl-note"
+              data-chip={mayEditAll ? '' : undefined}
+              data-cd={mayEditAll ? id : undefined}
+              data-selected={selection.has(id) ? '1' : undefined}
+              aria-pressed={mayEditAll ? selection.has(id) : undefined}
               title={`${note.text} · ${clock(note.t)} · ${whoLabel(note.who, plan.rows)}`}
               onPointerDown={(e) => startNoteDrag(e, id, note.t)}
               onClick={(e) => {
                 if ((e.currentTarget as HTMLElement).dataset.dragged) return;
-                if (!mayEditAll) return;
-                setEditing({
-                  kind: 'edit',
-                  id,
-                  at: { x: e.clientX, y: e.clientY },
-                });
+                if (mayEditAll) chipClick(e, id);
               }}
+              onContextMenu={(e) => chipContext(e, id)}
               className={cn(
                 'absolute flex h-6 items-center gap-1.5 whitespace-nowrap rounded-md border border-dashed border-brand bg-panel-raised px-2 text-xs text-foreground-lighter',
                 mayEditAll ? 'cursor-grab' : 'cursor-default',
+                selection.has(id) && 'ring-2 ring-brand',
               )}
               style={{ left: pct(win, note.t), top: 4 + lines[i] * LINE_H }}
             >
@@ -474,11 +407,11 @@ const NotesLane = () => {
           ))}
         </div>
       </div>
-      {editing && (
+      {adding && (
         <NotePopover
-          key={editing.kind === 'edit' ? editing.id : 'new'}
-          editing={editing}
-          onClose={() => setEditing(null)}
+          adding={adding}
+          onClose={() => setAdding(null)}
+          onAdded={onAdded}
         />
       )}
     </section>

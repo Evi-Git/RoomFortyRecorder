@@ -11,8 +11,10 @@ import {
 import { hasModalDialog, isTyping, usePlanEditor } from '../editor';
 import { addCd, moveCd, newId, PlanCd, removeCd, setCdSetting } from '../model';
 import { clock, phaseFieldsFor } from '../layout';
-import { cdSettingsOf } from '../look';
+import { cdSettingsOf, isNoteId } from '../look';
 import CastSettings from '../CastSettings';
+import LinesSettings from '../LinesSettings';
+import NoteSettings from '../NoteSettings';
 import Toolbar, { PullMenu } from './Toolbar';
 import Footer from './Footer';
 import BossTrack from './BossTrack';
@@ -161,7 +163,8 @@ const TimelineBody = () => {
     };
     const move = (m: PointerEvent) => {
       if (!moved && Math.abs(m.clientX - x0) < 4) return;
-      if (!moved) setSelection(ids);
+      // A dragged selection stays whole: only its cooldowns move.
+      if (!moved && !selection.has(cdId)) setSelection(ids);
       moved = true;
       dt = clampGroupDelta(times, Math.round((m.clientX - x0) / pps), duration);
       if (ids.length === 1) {
@@ -228,6 +231,8 @@ const TimelineBody = () => {
       else next.add(cdId);
       setSelection(next);
       if (next.has(cdId)) setPanelCd(cdId);
+      // The panel stays open while the selection still has other lines.
+      else if (panelCd === cdId) setPanelCd([...next].pop() ?? null);
       return;
     }
     setSelection([cdId]);
@@ -245,15 +250,21 @@ const TimelineBody = () => {
     );
   };
 
+  const openLine = (id: string) => {
+    setSelection([id]);
+    setPanelCd(id);
+  };
+
   const chipContext = (e: React.MouseEvent, cdId: string) => {
     e.preventDefault();
     e.stopPropagation();
     const cd = plan.cds[cdId];
-    if (!cd) return;
+    // A note only opens (Alt+right-click); a plain right-click leaves it.
+    if (!cd && !(isNoteId(cdId) && ed.mayEditAll)) return;
     if (e.altKey) {
-      setSelection([cdId]);
-      setPanelCd(cdId);
-    } else if (mayEditCd(cd)) {
+      if (selection.has(cdId)) setPanelCd(cdId);
+      else openLine(cdId);
+    } else if (cd && mayEditCd(cd)) {
       doc.send(removeCd(cdId));
     }
   };
@@ -336,8 +347,7 @@ const TimelineBody = () => {
     if (itemId) cd.itemId = itemId;
     const id = newId('c');
     doc.send(addCd(id, cd));
-    setSelection([id]);
-    setPanelCd(id);
+    openLine(id);
   };
 
   // ---- Keyboard --------------------------------------------------------------------
@@ -494,8 +504,16 @@ const TimelineBody = () => {
     rowClick,
   };
   const onlyName = activeOnlyRow ? plan.rows[activeOnlyRow].name : null;
-  const panelOpen =
-    !!panelCd && selection.has(panelCd) && Object.hasOwn(plan.cds, panelCd);
+  const open = panelCd && selection.has(panelCd) ? panelCd : null;
+  const closePanel = () => setPanelCd(null);
+  const panel = () => {
+    if (!open) return null;
+    if (selection.size > 1)
+      return <LinesSettings ids={[...selection]} onClose={closePanel} />;
+    if (isNoteId(open))
+      return <NoteSettings key={open} noteId={open} onClose={closePanel} />;
+    return <CastSettings key={open} cdId={open} onClose={closePanel} />;
+  };
 
   return (
     <TlProvider value={ctx}>
@@ -557,23 +575,25 @@ const TimelineBody = () => {
                   )}
                 </div>
                 <BossTrack />
-                <NotesLane />
+                <NotesLane onAdded={openLine} />
               </section>
               <PlayerRows />
             </div>
           </div>
           <Footer canEdit={canEdit} notice={notice} />
         </div>
-        {panelOpen && (
+        {open && (
           <aside
             aria-label="Cast settings"
-            className="relative min-w-[280px] max-w-[350px] flex-[1_1_300px] border-l border-panel-line bg-panel p-5"
+            className="relative min-w-[280px] max-w-[350px] flex-[1_1_300px] border-l border-panel-line bg-panel"
           >
-            <CastSettings
-              cdId={panelCd!}
-              variant="panel"
-              onClose={() => setPanelCd(null)}
-            />
+            {/* The form is taller than the window: it stays in view and scrolls by itself. */}
+            <div
+              data-testid="tl-panel"
+              className="sticky top-0 max-h-[calc(100vh-7rem)] overflow-y-auto p-5"
+            >
+              {panel()}
+            </div>
           </aside>
         )}
       </div>
