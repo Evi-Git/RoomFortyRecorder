@@ -586,6 +586,36 @@ t.mocked(function(mock)
     assertEqual(ui(a).side.name:GetText(), "Raider")
   end)
 
+  test("6.2c council: a skipped item can't be awarded by a late Yes, and one already awarded never reads as only Skipped", function()
+    local w, a, _, r = raid()
+    w.assist = { Newlead = true }
+    local sid = boss(w, a)
+    r.Loot.Answer(sid, 1, "pass")
+    step(w)
+    click(ui(a).fold.passed)
+    step(w)
+    click(rowOf(a, "Raider"))
+    step(w)
+    click(ui(a).side.award)
+    assertTrue(ui(a).ask:IsShown())
+    w.clients[2].Loot.SetItemState(sid, 1, "skip")
+    W.deliver(w)
+    click(ui(a).ask.yes)
+    step(w)
+    local s = a.Loot.Get(sid)
+    assertEqual(a.Loot.Session.Winner(s, 1, 1), nil)
+
+    -- Two leads at once can still leave an item both awarded and skipped.
+    a.Loot.Award(sid, 1, 1, key("Raider"), nil)
+    step(w)
+    local View = a.Loot.Council.View
+    assertEqual(View.Status(s, 1, View.Context()), "Raider, rest skipped")
+    assertEqual(ui(a).tile[1].status:GetText(), "|cff" .. a.RF.Theme.GetClassHex("MAGE") .. "Raider|r, rest skipped")
+    assertTrue(string.find(ui(a).progress:GetText(), "1 of 2 awarded", 1, true) ~= nil)
+    pickTile(w, a, 1)
+    assertEqual(ui(a).side.message:GetText(), "Awarded to Raider, rest skipped")
+  end)
+
   _G.RoomFortyLootCouncil = nil
 end)
 

@@ -159,18 +159,18 @@ function View.Winners(s, i)
   return out
 end
 
---- The tile's second line: `text, tone, winners`.
+--- The tile's second line: `text, tone, winners, tail`; `tail` follows the names.
 function View.Status(s, i, ctx)
-  if Session.State(s, i) == "skip" then return "Skipped", "textMuted" end
+  local skipped = Session.State(s, i) == "skip"
   local winners = View.Winners(s, i)
   if #winners > 0 then
     local names = {}
     for n, w in ipairs(winners) do names[n] = View.Name(ctx, w.key) end
     local left = (s.items[i].c or 1) - #winners
-    local text = table.concat(names, ", ")
-    if left > 0 then text = text .. ", " .. left .. " left" end
-    return text, "statusGreen", winners
+    local tail = left <= 0 and "" or skipped and ", rest skipped" or (", " .. left .. " left")
+    return table.concat(names, ", ") .. tail, "statusGreen", winners, tail
   end
+  if skipped then return "Skipped", "textMuted" end
   local counts = View.Counts(s, i, ctx)
   if counts.ready then return "Ready to award", "statusGreen" end
   return string.format("%d of %d answered", counts.answered, counts.of), "textSecondary"
@@ -186,14 +186,13 @@ function View.Finished(s)
   return true
 end
 
---- Copies given and copies in all; skipped items count for neither.
+--- Copies given and copies in all; skipped copies count for neither.
 function View.Progress(s)
   local given, total = 0, 0
   for _, i in ipairs(View.Items(s)) do
-    if Session.State(s, i) ~= "skip" then
-      total = total + (s.items[i].c or 1)
-      given = given + #View.Winners(s, i)
-    end
+    local n = #View.Winners(s, i)
+    given = given + n
+    total = total + (Session.State(s, i) == "skip" and n or s.items[i].c or 1)
   end
   return given, total
 end
@@ -445,6 +444,7 @@ local function award(s, i, key)
   local answerId = a and a.a ~= "pass" and a.a or nil
   local function go()
     -- Another lead may have given this copy while we were being asked.
+    if Session.State(s, i) == "skip" then return end
     if Session.Winner(s, i, copy) or not Loot.Award(s.id, i, copy, key, answerId) then return end
     if not View.Free(s, i) then
       local nextItem = View.NextItem(s, i)
@@ -796,12 +796,11 @@ local function drawTile(s, n, i, ctx)
   t.name:SetText(d.name)
   local copies = s.items[i].c or 1
   t.copies:SetText(copies > 1 and (copies .. "x") or "")
-  local status, tone, winners = View.Status(s, i, ctx)
+  local status, tone, winners, tail = View.Status(s, i, ctx)
   if winners then
     local names = {}
     for k, w in ipairs(winners) do names[k] = colored(View.Name(ctx, w.key), View.Class(ctx, w.key)) end
-    local left = copies - #winners
-    status = table.concat(names, ", ") .. (left > 0 and (", " .. left .. " left") or "")
+    status = table.concat(names, ", ") .. tail
   end
   themed(t.status, tone)
   t.status:SetText(status)
@@ -891,7 +890,7 @@ local function drawDetail(s, i, row)
   if #winners > 0 then
     local ctx, names = View.Context(), {}
     for n, w in ipairs(winners) do names[n] = View.Name(ctx, w.key) end
-    message = "Awarded to " .. joined(names)
+    message = "Awarded to " .. joined(names) .. (skipped and free and ", rest skipped" or "")
   elseif skipped then
     message = "Skipped"
   end
