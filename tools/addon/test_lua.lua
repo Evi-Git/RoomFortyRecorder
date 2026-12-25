@@ -10819,11 +10819,43 @@ test("auto-invite: the sixth player is invited once the party has become a raid"
   fire("GROUP_ROSTER_UPDATE")
   fire("GROUP_ROSTER_UPDATE")
   assertEqual(table.concat(invited, ","), "Six-Area52,Seven-Area52")
-  -- A conversion that never happens is given up on.
-  raid, invited = false, {}
-  fire("CHAT_MSG_WHISPER", "inv", "Late-Area52")
+end)
+
+test("auto-invite: a conversion that doesn't happen is asked again, and the invite still goes out", function()
+  local grouped, invited, converts, timers = true, {}, 0, {}
+  local env, fire, clock = sandbox({ "RoomForty/Init", "RoomForty/Profile", "RoomForty_QoL/Core", "RoomForty_QoL/AutoInvite" }, {
+    IsInGroup = function(cat) return cat == nil and grouped end,
+    IsInRaid = function() return false end,
+    GetNumGroupMembers = function() return 5 end,
+    UnitIsGroupLeader = function() return true end,
+    C_PartyInfo = {
+      ConvertToRaid = function() converts = converts + 1 end,
+      InviteUnit = function(name) invited[#invited + 1] = name end,
+    },
+    C_Timer = { After = function(delay, fn) timers[#timers + 1] = { delay = delay, fn = fn } end },
+  })
+  env.RoomForty.Profile.SetOverride("qol.autoInviteEnabled", true)
+  env.RoomForty.Profile.SetOverride("qol.inviteGuildOnly", false)
+  local function runTimer(i)
+    clock.now = 1000 + timers[i].delay
+    timers[i].fn()
+  end
+  fire("CHAT_MSG_WHISPER", "inv", "One-Area52")
+  assertEqual(converts, 1)
+  runTimer(1) -- no roster event at all
+  assertEqual(table.concat(invited, ","), "One-Area52")
+  fire("CHAT_MSG_WHISPER", "inv", "Two-Area52")
+  assertEqual(converts, 2)
+  clock.now = clock.now + 3
+  fire("CHAT_MSG_WHISPER", "inv", "Three-Area52")
+  assertEqual(converts, 2) -- asked too recently
+  clock.now = clock.now + 3
+  fire("CHAT_MSG_WHISPER", "inv", "Four-Area52")
+  assertEqual(converts, 3)
+  assertEqual(table.concat(invited, ","), "One-Area52,Two-Area52")
+  -- Nobody is invited once we no longer lead a party.
+  grouped, invited = false, {}
   clock.now = clock.now + 6
-  raid = true
   fire("GROUP_ROSTER_UPDATE")
   assertEqual(#invited, 0)
 end)

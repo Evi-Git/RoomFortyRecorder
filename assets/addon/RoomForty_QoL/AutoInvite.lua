@@ -236,28 +236,43 @@ if RF.IsWoW then
   -- trip, and an invite sent before it still sees a full party.
   local CONVERT_WAIT = 5
   local waiting = {}
+  local askedAt
 
+  -- An invite that has waited CONVERT_WAIT goes out anyway while we still lead
+  -- the party: Blizzard then asks the leader to convert.
   local function sendWaitingInvites()
     if #waiting == 0 then return end
     local now, inRaid = RF.Now(), type(IsInRaid) == "function" and IsInRaid() == true
+    local leads = type(IsInGroup) == "function" and IsInGroup() == true
+      and type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader("player") == true
     local list, kept = waiting, {}
     waiting = kept
     for i = 1, #list do
       local w = list[i]
-      if now - w.at <= CONVERT_WAIT then
-        if inRaid then w.invite(w.arg) else kept[#kept + 1] = w end
+      local due = now - w.at >= CONVERT_WAIT
+      if inRaid or (due and leads) then
+        w.invite(w.arg)
+      elseif not due then
+        kept[#kept + 1] = w
       end
     end
   end
 
   local function inviteAfterConvert(inviteFn, arg)
+    sendWaitingInvites()
     local now = RF.Now()
-    while waiting[1] and now - waiting[1].at > CONVERT_WAIT do table.remove(waiting, 1) end
     for i = 1, #waiting do
       if waiting[i].arg == arg then return end
     end
     waiting[#waiting + 1] = { invite = inviteFn, arg = arg, at = now }
-    if #waiting == 1 then C_PartyInfo.ConvertToRaid() end
+    if not askedAt or now - askedAt >= CONVERT_WAIT then
+      askedAt = now
+      C_PartyInfo.ConvertToRaid()
+    end
+    -- No roster event follows a conversion that doesn't happen.
+    if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+      C_Timer.After(CONVERT_WAIT + 0.5, sendWaitingInvites)
+    end
   end
 
   local function tryConvertAndInvite(inviteFn, arg)
