@@ -1155,3 +1155,23 @@ test('a saved level-4 file gets lootView with rosterView and lootEdit with roste
   assert.equal(await perms2.canUser('2', 'lootEdit'), false);
   assert.equal(await perms2.canUser('1', 'lootEdit'), true);
 });
+
+test('checkUser says "unknown" (null) only when Discord could change the answer', async () => {
+  let roles = ['officer'];
+  const overrides = {};
+  const { perms } = await setup({}, { memberRoleNames: async () => roles, overridesOf: (id) => overrides[id] ?? {} });
+  assert.equal(await perms.checkUser('1', 'lootEdit'), true);
+  assert.equal(await perms.checkUser('1', 'nonsense'), false);
+  roles = [];
+  assert.equal(await perms.checkUser('1', 'lootEdit'), false, 'known to be gone: a sure no');
+
+  roles = null; // Discord can't say
+  assert.equal(await perms.checkUser('1', 'lootEdit'), null);
+  assert.equal(await perms.canUser('1', 'lootEdit'), false, 'canUser still answers no');
+  assert.equal(await perms.checkUser('99999', 'lootEdit'), true, 'the owner needs no roles');
+  assert.equal(await perms.checkUser('1', 'planView'), true, 'the member bucket grants it anyway');
+  overrides['1'] = { lootEdit: true, lootView: true, rosterView: true };
+  assert.equal(await perms.checkUser('1', 'lootEdit'), true, 'the override decides');
+  overrides['1'] = { lootEdit: false };
+  assert.equal(await perms.checkUser('1', 'lootEdit'), false, 'forbidden whatever the roles');
+});

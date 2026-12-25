@@ -47,7 +47,7 @@ Profile.DEFAULTS = {
   ["modules.Reminders.muted"] = false,
   ["modules.QoL.enabled"] = true,
   ["modules.QoL.muted"] = false,
-  ["modules.Loot.enabled"] = true,
+  ["modules.Loot.enabled"] = false, -- Off until the guild moves over from RCLootCouncil
   ["modules.Loot.muted"] = false,
   ["modules.Timers.enabled"] = true,
   ["modules.Timers.muted"] = false,
@@ -223,7 +223,7 @@ Profile.SCHEMA = {
   { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Independent toggle for RoomForty Boss Timers once installed." },
   { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timer bars visible while muting timer alert sounds." },
 
-  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Independent toggle for RoomForty Loot Council once installed." },
+  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
   { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade reminder chimes." },
 }
 
@@ -378,6 +378,8 @@ local function ensureDB()
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
   db.lootAwards = db.lootAwards or {}
+  db.lootSessions = db.lootSessions or {}
+  db.lootOutbox = db.lootOutbox or {}
   if type(db.trackedVersionAddons) ~= "table" then
     db.trackedVersionAddons = { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
   end
