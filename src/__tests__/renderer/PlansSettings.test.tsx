@@ -16,6 +16,10 @@ jest.mock('../../renderer/logs/SpellIcon', () => ({
   useSpell: () => null,
 }));
 jest.mock('../../renderer/AbilityCard', () => ({ GameIcon: () => null }));
+// Items aren't looked up here (PlansItems.test.tsx does that).
+jest.mock('../../renderer/plans/api', () => ({
+  getPlanItems: () => new Promise(() => {}),
+}));
 
 let glow: GlowGridProps | null = null;
 jest.mock('../../renderer/plans/GlowGrid', () => ({
