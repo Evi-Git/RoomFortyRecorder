@@ -730,6 +730,24 @@ export const createPermissions = ({
   };
 
   /**
+   * canUser, but says so when it doesn't know: null when Discord can't give
+   * this person's roles and the answer depends on them. canUser answers "no"
+   * there, which would silently drop officers from a list built from it.
+   */
+  const checkUser = async (discordId, key) => {
+    await ready();
+    if (!capKeys.has(key)) return false;
+    if (isOwner(discordId)) return true;
+    const roles = await memberRoleNames(discordId);
+    const overrides = overridesOf(discordId);
+    if (roles != null) return signInAllowed(roles) && evaluate(bucketsOf(roles), overrides)[key];
+    // Yes without roles is a yes. Otherwise it is only a sure no when no
+    // bucket could grant it (an override forbids it, or nothing has it).
+    if (evaluate(grantBucketIds(null), overrides)[key]) return true;
+    return evaluate([...bucketById.keys()], overrides)[key] ? null : false;
+  };
+
+  /**
    * What the server knows about a person's access: their roles (null when
    * Discord can't say), whether those let them in, and their buckets.
    */
@@ -1032,6 +1050,7 @@ export const createPermissions = ({
     ready,
     can,
     canUser,
+    checkUser,
     isOwner,
     handle,
     capabilities: caps,
