@@ -48,6 +48,8 @@ local CUE_LEAD = 0.15
 local TEST_SECONDS = 25
 -- Pull timers that end this close together are one and the same.
 local SAME_PULL_SECONDS = 1.5
+-- A phase that really starts this close to its saved time has had its first callouts.
+local SAME_START_SECONDS = 1.5
 -- A simulation runs on this long after the fight and its last reminder.
 local SIM_TAIL = 2
 
@@ -420,7 +422,8 @@ function Engine.SetPhase(phaseNum, now, source)
   local isBossMod = source == "bigwigs" or source == "dbm"
   runtime.phase = n
   -- Allow live boss mod (BigWigs/DBM) to replace an earlier static timeline phase start (C6).
-  if not runtime.phaseStartedAt[n] or isBossMod then
+  local guess = runtime.phaseStartedAt[n]
+  if not guess or isBossMod then
     runtime.phaseStartedAt[n] = t
   end
   if isBossMod then
@@ -428,6 +431,16 @@ function Engine.SetPhase(phaseNum, now, source)
     for stage in pairs(runtime.phaseStartedAt) do
       if stage > n then
         runtime.phaseStartedAt[stage] = nil
+      end
+    end
+    -- Nor were this phase's lines due yet that a saved time already played: they play
+    -- again, unless the guess was right to about a second.
+    for i = 1, (guess and math.abs(t - guess) <= SAME_START_SECONDS) and 0 or #runtime.reminders do
+      local rem = runtime.reminders[i]
+      if rem.timer == "phase" and (rem.stage or rem.ph) == n and (Engine.RemainingFor(rem, t) or -1) >= 0 then
+        runtime.firedCues[rem.id] = nil
+        runtime.firedCountdowns[rem.id] = nil
+        runtime.firedWarnings[rem.id] = nil
       end
     end
   end

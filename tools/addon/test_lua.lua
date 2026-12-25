@@ -11794,6 +11794,26 @@ test("A6-F9: one pull timer that arrives four times says each line once", functi
   end)
 end)
 
+test("A6-F11: a line said on the saved time is said again when the phase really starts", function()
+  local timeline = fightPhases({ "Stage One", "Stage Two" }, {})
+  local plan = fightPlan({ start = { 40, 2, 0 }, soon = { 45, 2, 5 }, p1 = { 70, 1, 70 } })
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(60)
+    g.stage(2)
+    g.run(20)
+    assertEqual(g.said(), "start@40 soon@45 start@60 soon@65 p1@70")
+  end)
+  -- The saved time was right to a second: nothing is said twice.
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(41)
+    g.stage(2)
+    g.run(10)
+    assertEqual(g.said(), "start@40 soon@46")
+  end)
+end)
+
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
   os.exit(1)
