@@ -157,7 +157,11 @@ export const groupByBoss = (
     const bossName = r.bossName.trim() || 'Unknown boss';
     // By name first: awards imported before the raid zone was set have no id.
     const norm = r.bossName.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const key = norm ? `name:${norm}` : `enc:${r.encounterId}`;
+    // A name with no a-z or 0-9 (another script) and no id keeps its own group.
+    const key =
+      !norm && r.encounterId !== null
+        ? `enc:${r.encounterId}`
+        : `name:${norm || r.bossName.trim().toLowerCase()}`;
     let entry = map.get(key);
     if (!entry) {
       entry = {
