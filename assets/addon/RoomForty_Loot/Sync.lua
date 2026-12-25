@@ -232,6 +232,22 @@ local function handOver()
   return nil
 end
 
+--- A boss's name as the game gave it at a pull, or nil.
+function Loot.BossName(encounterId)
+  local names = db().lootBossNames
+  return names and names[encounterId] or nil
+end
+
+RF.RegisterCallback("ENCOUNTER_STARTED", Loot, function(_, pull)
+  if not Loot.IsEnabled() or type(pull) ~= "table" then return end
+  local id, name = pull.encounterId, pull.encounterName
+  -- "Boss" is the bus's stand-in for a name it may not read.
+  if not id or id == 0 or not name or name == "Boss" then return end
+  local d = db()
+  d.lootBossNames = d.lootBossNames or {}
+  d.lootBossNames[id] = name
+end)
+
 --- Who leads loot and why: `key, reason`, or `nil, reason`. Worked out from the
 --- roster and the council list alone, so every client gets the same answer.
 function Loot.LootLeader()
