@@ -327,8 +327,8 @@ Nothing is sent for it beyond `L_GIVEN`.
 - Warnings at 30 and 10 minutes are chat lines on the holder's and the loot
   leader's own screens, never in combat.
 - A test session is listed (marked "test") with the estimate, without warnings.
-- Kept in `RoomFortyDB`: `lootWarned`, `lootOffered`, `lootBosses`
-  (encounter id → boss name), `lootTimerSeen`.
+- Kept in `RoomFortyDB`: `lootWarned`, `lootOffered`,
+  `lootTimerSeen`.
 
 ## In-game personal layer and interop
 

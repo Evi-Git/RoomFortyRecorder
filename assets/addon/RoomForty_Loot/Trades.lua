@@ -100,7 +100,7 @@ local function writeRow(s, i, copy, award)
   local answer = Session.Answer(s, i, award.c)
   row.itemId, row.itemName, row.ilvl = d.id, d.name, d.ilvl or row.ilvl
   row.encounterId, row.difficultyId = s.b, s.d
-  row.bossName = db().lootBosses and db().lootBosses[s.b] or row.bossName
+  row.bossName = Loot.BossName(s.b) or row.bossName
   -- Always the full label: the ledger knows those names, not the button's short one.
   row.response = button and button.label or award.a or "Awarded"
   row.responseId = award.a
@@ -843,14 +843,8 @@ RF.RegisterCallback("LOOT_CHANGED", Trades, function(_, sid)
   Trades.Reconcile(sid)
   Trades.Queue()
 end)
-RF.RegisterCallback("ENCOUNTER_STARTED", Trades, function(_, state)
+RF.RegisterCallback("ENCOUNTER_STARTED", Trades, function()
   inEncounter = true
-  local id, name = state and state.encounterId, state and state.encounterName
-  -- "Boss" is the bus's stand-in for a name it may not read.
-  if id and id ~= 0 and name and name ~= "Boss" then
-    db().lootBosses = db().lootBosses or {}
-    db().lootBosses[id] = name
-  end
   fightStarts()
 end)
 RF.RegisterCallback("ENCOUNTER_ENDED", Trades, function()
@@ -863,13 +857,9 @@ RF.RegisterCallback("MODULE_TOGGLED", Trades, function(_, name)
     Trades.Queue()
   end
 end)
+Loot.Words.trades = function() Trades.Open() end
+
 RF.RegisterCallback("CORE_READY", Trades, function()
-  -- `/rf loot trades`, added in front of Test.lua's words.
-  local command = Loot.Command
-  Loot.Command = function(rest)
-    if string.lower(RF.Trim(rest or "")) == "trades" then return Trades.Open() end
-    return command(rest)
-  end
   Trades.Reconcile()
   Trades.Queue()
 end)

@@ -583,8 +583,6 @@ end)
 
 -- ---- The window ------------------------------------------------------------
 
--- `mocked` runs the whole frame suite again first, which expects a fresh client.
-_G.RoomFortyTimelineFrame = nil
 t.mocked(function(env)
   local MRF = env.RF
   local saved = { _G.RoomForty_Data, _G.C_Timer.NewTicker, _G.CheckInteractDistance, _G.InitiateTrade }
