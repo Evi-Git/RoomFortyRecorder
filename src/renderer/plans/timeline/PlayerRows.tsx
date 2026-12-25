@@ -2,7 +2,7 @@
 // Healers / DPS, a class strip each, then one sunken sub-row per spell with
 // its casts (active bar, recharge bar, icon chip).
 import React from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { getWoWClassColor } from '../../rendererutils';
 import type { WoWCharacterClassType } from 'main/constants';
 import { cn } from '../../components/utils';
@@ -12,6 +12,7 @@ import {
   castWindows,
   clock,
   groupedRows,
+  itemOnLane,
   ROLE_LABEL,
   RoleGroup,
   RowEntry,
@@ -19,6 +20,9 @@ import {
   spellsOnRow,
 } from '../layout';
 import { planSpell } from '../spells';
+import ItemPicker from '../ItemPicker';
+import { useItems } from '../itemInfo';
+import { cdName, itemAbbr, shownItem, shownSpell } from '../planItems';
 import ChipIcon from './ChipIcon';
 import {
   rowClass,
@@ -41,6 +45,8 @@ type SubRowProps = {
   rowId: string;
   rowName: string;
   spellId: number;
+  /** The item this lane is about. */
+  itemId?: number;
   color: string;
   height: number;
   editable: boolean;
@@ -51,6 +57,7 @@ const SubRow = ({
   rowId,
   rowName,
   spellId,
+  itemId,
   color,
   height,
   editable,
@@ -70,7 +77,13 @@ const SubRow = ({
   } = useTl();
   const { plan, selection } = usePlanEditor();
   const spell = planSpell(spellId);
-  const name = spell?.name ?? `Spell ${spellId}`;
+  const items = useItems([
+    itemId,
+    ...Object.values(plan.cds).map((cd) => cd.itemId),
+  ]);
+  const nameOf = (cd: Parameters<typeof cdName>[0]) =>
+    cdName(cd, items.get(shownItem(cd)).info?.name);
+  const name = nameOf({ spellId, itemId });
   const windows = castWindows(plan, rowId, spellId);
   const chip = height >= 30 ? 22 : 18;
   return (
@@ -81,20 +94,36 @@ const SubRow = ({
       data-spell={spellId}
     >
       <div className="sticky left-0 z-10 flex min-w-0 items-center gap-1.5 bg-row-sub pl-[22px] pr-2">
-        <span
-          aria-hidden="true"
-          className="h-2 w-2 shrink-0 rounded-[2px]"
-          style={{
-            background: SPELL_CATEGORY_COLORS[spell?.category ?? 'utility'],
-          }}
-        />
+        {itemId === undefined ? (
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-[2px]"
+            style={{
+              background: SPELL_CATEGORY_COLORS[spell?.category ?? 'utility'],
+            }}
+          />
+        ) : (
+          <ChipIcon
+            spellId={spellId}
+            itemId={itemId}
+            size={16}
+            mark={itemAbbr(name)}
+            className="text-[8px]"
+          />
+        )}
         <span className="truncate text-xs text-foreground-lighter" title={name}>
           {name}
         </span>
-        {spell && spell.cd >= 60 && mode !== 'condensed' && (
-          <span className="shrink-0 text-xs text-foreground">
-            {Math.round(spell.cd / 60)} min
-          </span>
+        {itemId === undefined &&
+          spell &&
+          spell.cd >= 60 &&
+          mode !== 'condensed' && (
+            <span className="shrink-0 text-xs text-foreground">
+              {Math.round(spell.cd / 60)} min
+            </span>
+          )}
+        {itemId !== undefined && mode !== 'condensed' && (
+          <span className="shrink-0 text-xs text-foreground">Item</span>
         )}
       </div>
       <div
@@ -103,7 +132,7 @@ const SubRow = ({
         data-lane-spell={spellId}
         aria-label={editable ? `Place ${name} for ${rowName}` : undefined}
         onPointerDown={(e) => rowPointerDown(e, rowId)}
-        onClick={(e) => rowClick(e, rowId, spellId)}
+        onClick={(e) => rowClick(e, rowId, spellId, itemId)}
         className={cn(
           'relative',
           editable && 'cursor-copy hover:bg-panel-deep',
@@ -121,6 +150,7 @@ const SubRow = ({
           const here = inWindow(win, w.t);
           const selected = selection.has(w.cdId);
           const mayMove = editable;
+          const castName = nameOf(cd);
           return (
             <React.Fragment key={w.cdId}>
               {rech && (
@@ -161,11 +191,11 @@ const SubRow = ({
                   data-cd={w.cdId}
                   data-selected={selected ? '1' : undefined}
                   data-oncd={w.onCooldown ? '1' : undefined}
-                  aria-label={`${name} at ${clock(w.t)}${w.onCooldown ? ', still on cooldown' : ''}${cd.note ? `, ${cd.note}` : ''}`}
+                  aria-label={`${castName} at ${clock(w.t)}${w.onCooldown ? ', still on cooldown' : ''}${cd.note ? `, ${cd.note}` : ''}`}
                   title={
                     w.onCooldown
-                      ? `${name} at ${clock(w.t)}. Still on cooldown: ready at ${clock(w.readyFrom ?? w.t)}`
-                      : `${name} at ${clock(w.t)}${phaseLabel(cd, timeline) ? ` (${phaseLabel(cd, timeline)})` : ''}`
+                      ? `${castName} at ${clock(w.t)}. Still on cooldown: ready at ${clock(w.readyFrom ?? w.t)}`
+                      : `${castName} at ${clock(w.t)}${phaseLabel(cd, timeline) ? ` (${phaseLabel(cd, timeline)})` : ''}`
                   }
                   onPointerDown={(e) => chipPointerDown(e, w.cdId)}
                   onClick={(e) => chipClick(e, w.cdId)}
@@ -178,9 +208,14 @@ const SubRow = ({
                   style={{ left: pct(win, w.t), top: (height - chip) / 2 }}
                 >
                   <ChipIcon
-                    spellId={spellId}
+                    spellId={shownSpell(cd)}
+                    itemId={shownItem(cd)}
                     size={chip}
-                    mark={spell?.abbr}
+                    mark={
+                      shownItem(cd) === undefined
+                        ? planSpell(shownSpell(cd))?.abbr
+                        : itemAbbr(castName)
+                    }
                     className={cn(
                       faded && 'opacity-[0.55]',
                       selected && 'ring-2 ring-brand',
@@ -211,13 +246,18 @@ const SubRow = ({
 
 const PlayerCard = ({ entry }: { entry: RowEntry }) => {
   const { mode, onlyRow, setOnlyRow } = useTl();
-  const { plan, mayEditCd, hiddenCategories } = usePlanEditor();
+  const { plan, mayEditCd, hiddenCategories, lookSupported } = usePlanEditor();
   const { id, row } = entry;
   const token = rowClass(row);
   const color = classHex(token);
   const placed = spellsOnRow(plan, id);
   const count = Object.values(plan.cds).filter((c) => c.row === id).length;
   const [showAll, setShowAll] = React.useState(false);
+  // Items picked here: an empty lane each until it has a cast, and the item
+  // the lane's next click places.
+  const [added, setAdded] = React.useState<ReadonlyMap<number, number>>(
+    new Map(),
+  );
   const all = subRowsFor(placed, token, specIdOf(row), hiddenCategories);
   const basic =
     mode === 'default' && !showAll
@@ -232,6 +272,14 @@ const PlayerCard = ({ entry }: { entry: RowEntry }) => {
   );
   const height = mode === 'condensed' ? 24 : 32;
   const editable = mayEditCd(null, id);
+  const lanes = [
+    ...subs.map((s) => s.spellId),
+    ...[...added.keys()].filter(
+      (spellId) => !subs.some((s) => s.spellId === spellId),
+    ),
+  ];
+  const addItems = editable && lookSupported;
+  const toggles = more > 0 || (showAll && mode === 'default');
   const only = onlyRow === id;
   return (
     <div
@@ -278,27 +326,48 @@ const PlayerCard = ({ entry }: { entry: RowEntry }) => {
           )}
         </div>
       </div>
-      {subs.map((s) => (
+      {lanes.map((spellId) => (
         <SubRow
-          key={s.spellId}
+          key={spellId}
           rowId={id}
           rowName={row.name}
-          spellId={s.spellId}
+          spellId={spellId}
+          itemId={added.get(spellId) ?? itemOnLane(plan, id, spellId)}
           color={color}
           height={height}
           editable={editable}
           faded={row.inactive}
         />
       ))}
-      {(more > 0 || (showAll && mode === 'default')) && (
-        <button
-          type="button"
-          data-testid="tl-more"
-          onClick={() => setShowAll(!showAll)}
-          className="flex h-6 w-full items-center border-t border-panel-line bg-row-sub pl-[22px] text-xs text-foreground hover:text-foreground-lighter"
-        >
-          {showAll ? 'Show fewer' : `+${more} more`}
-        </button>
+      {(toggles || addItems) && (
+        <div className="flex h-6 w-full items-center gap-4 border-t border-panel-line bg-row-sub pl-[22px] text-xs">
+          {toggles && (
+            <button
+              type="button"
+              data-testid="tl-more"
+              onClick={() => setShowAll(!showAll)}
+              className="sticky left-[22px] h-full border-0 bg-transparent p-0 text-foreground hover:text-foreground-lighter"
+            >
+              {showAll ? 'Show fewer' : `+${more} more`}
+            </button>
+          )}
+          {addItems && (
+            <ItemPicker
+              onPick={({ itemId, spellId }) =>
+                setAdded((was) => new Map(was).set(spellId, itemId))
+              }
+            >
+              <button
+                type="button"
+                aria-label={`Add an item for ${row.name}`}
+                className="flex h-full items-center gap-1 border-0 bg-transparent p-0 text-foreground hover:text-foreground-lighter"
+              >
+                <Plus size={12} aria-hidden="true" />
+                Add an item
+              </button>
+            </ItemPicker>
+          )}
+        </div>
       )}
     </div>
   );

@@ -212,7 +212,8 @@ describe('PersonalEdits', () => {
       'Voice off',
       'Cue 1.5 s early',
       'One spec only',
-      'Item 5512',
+      // An item on the short list is named, not numbered.
+      'Healthstone',
       'Own style',
     ])
       expect(screen.getByText(text)).toBeTruthy();

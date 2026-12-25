@@ -19,12 +19,15 @@ import { cdSettingsOf } from '../look';
 import {
   clock,
   groupedRows,
+  itemsOnRow,
   onCooldownIds,
   phaseFieldsFor,
   ROLE_LABEL,
 } from '../layout';
 import { newId, PLAN_LIMITS, removeCd, PlanCd } from '../model';
 import { CATEGORY_LABEL, planSpell } from '../spells';
+import { useItems } from '../itemInfo';
+import { cdName, itemAbbr, shownItem, shownSpell } from '../planItems';
 import {
   buildCells,
   buildColumns,
@@ -47,7 +50,7 @@ const NAME_W = 170;
 const COL_W = 52;
 
 type Drag =
-  | { kind: 'spell'; spellId: number; rowId: string }
+  | { kind: 'spell'; spellId: number; itemId?: number; rowId: string }
   | { kind: 'cd'; cdId: string }
   | null;
 
@@ -76,7 +79,11 @@ const GridView = () => {
     active,
     pickTimelinePull,
     reloadTimeline,
+    lookSupported,
   } = usePlanEditor();
+  const items = useItems(Object.values(plan.cds).map((cd) => cd.itemId));
+  const nameOf = (cd: Parameters<typeof cdName>[0]) =>
+    cdName(cd, items.get(shownItem(cd)).info?.name);
   // Plans tabs stay mounted while hidden: keys do nothing unless this one shows.
   const activeRef = React.useRef(active);
   React.useEffect(() => {
@@ -88,6 +95,7 @@ const GridView = () => {
   const [stamp, setStamp] = React.useState<{
     rowId: string;
     spellId: number;
+    itemId?: number;
   } | null>(null);
   const [drag, setDrag] = React.useState<Drag>(null);
   const [open, setOpen] = React.useState<Open>(null);
@@ -118,12 +126,18 @@ const GridView = () => {
   };
 
   // ---- Changes ----------------------------------------------------------------
-  const place = (rowId: string, spellId: number, col: number) => {
+  const place = (
+    rowId: string,
+    spellId: number,
+    col: number,
+    itemId?: number,
+  ) => {
     const column = columns[col];
     if (!timeline || !column || full || !mayEditCd(null, rowId)) return;
     const here = map.cells.get(cellKey(rowId, col)) ?? [];
     if (here.some((id) => plan.cds[id]?.spellId === spellId)) return;
-    doc.send(placeOps(timeline, rowId, spellId, column, newId('c')));
+    const extra = itemId === undefined ? {} : { itemId };
+    doc.send(placeOps(timeline, rowId, spellId, column, newId('c'), extra));
   };
   const moveTo = (cdId: string, rowId: string, col: number) => {
     const cd = plan.cds[cdId];
@@ -342,17 +356,18 @@ const GridView = () => {
             setPicked(id);
             setStamp(null);
           }}
-          stampSpell={activeStamp?.spellId ?? null}
-          onStamp={(spellId) =>
+          stamp={activeStamp}
+          withItems={lookSupported}
+          onStamp={(spellId, itemId) =>
             who &&
             setStamp(
-              activeStamp?.spellId === spellId
+              activeStamp?.spellId === spellId && activeStamp.itemId === itemId
                 ? null
-                : { rowId: who.id, spellId },
+                : { rowId: who.id, spellId, itemId },
             )
           }
-          onDragSpell={(spellId) =>
-            who && setDrag({ kind: 'spell', spellId, rowId: who.id })
+          onDragSpell={(spellId, itemId) =>
+            who && setDrag({ kind: 'spell', spellId, itemId, rowId: who.id })
           }
           onDragEnd={() => setDrag(null)}
           cds={plan}
@@ -381,12 +396,16 @@ const GridView = () => {
             >
               <ChipFace
                 spellId={activeStamp.spellId}
-                abbr={planSpell(activeStamp.spellId)?.abbr ?? '?'}
+                itemId={activeStamp.itemId}
+                abbr={
+                  activeStamp.itemId === undefined
+                    ? (planSpell(activeStamp.spellId)?.abbr ?? '?')
+                    : itemAbbr(nameOf(activeStamp))
+                }
               />
             </span>
             <span className="font-medium">
-              Stamping {planSpell(activeStamp.spellId)?.name ?? 'spell'} for{' '}
-              {who.row.name}
+              Stamping {nameOf(activeStamp)} for {who.row.name}
             </span>
             <span className="text-[13px] text-foreground">
               Click cells in {who.row.name}&apos;s row · <Kbd>Esc</Kbd> or
@@ -546,7 +565,12 @@ const GridView = () => {
                             }}
                             onClick={() => {
                               if (canStamp && activeStamp)
-                                place(rowId, activeStamp.spellId, col);
+                                place(
+                                  rowId,
+                                  activeStamp.spellId,
+                                  col,
+                                  activeStamp.itemId,
+                                );
                             }}
                             onDragOver={(e) => {
                               if (!canDrop) return;
@@ -558,30 +582,41 @@ const GridView = () => {
                               if (!canDrop || !drag) return;
                               e.preventDefault();
                               if (drag.kind === 'spell')
-                                place(rowId, drag.spellId, col);
+                                place(rowId, drag.spellId, col, drag.itemId);
                               else moveTo(drag.cdId, rowId, col);
                               setDrag(null);
                             }}
                           >
                             {ids.map((cdId) => {
                               const cd = plan.cds[cdId];
-                              const spell = planSpell(cd.spellId);
+                              const spell = planSpell(shownSpell(cd));
+                              const itemId = shownItem(cd);
+                              const name = nameOf(cd);
                               const late = onCd.has(cdId);
                               const may = mayEditCd(cd);
-                              const label = `${spell?.name ?? `Spell ${cd.spellId}`} for ${row.name} at ${clock(cd.t)}${late ? ', still on cooldown' : ''}`;
+                              const label = `${name} for ${row.name} at ${clock(cd.t)}${late ? ', still on cooldown' : ''}`;
                               return (
                                 <SpellChip
                                   key={cdId}
-                                  spellId={cd.spellId}
-                                  abbr={spell?.abbr ?? '?'}
-                                  name={spell?.name}
+                                  spellId={shownSpell(cd)}
+                                  itemId={itemId}
+                                  abbr={
+                                    itemId === undefined
+                                      ? (spell?.abbr ?? '?')
+                                      : itemAbbr(name)
+                                  }
+                                  name={name}
                                   color={color}
                                   selected={selection.has(cdId)}
                                   onCooldown={late}
                                   muted={row.inactive}
                                   data-cd={cdId}
                                   aria-label={label}
-                                  title={spell ? undefined : label}
+                                  title={
+                                    spell && itemId === undefined
+                                      ? undefined
+                                      : label
+                                  }
                                   aria-pressed={selection.has(cdId)}
                                   draggable={may && !activeStamp}
                                   onMouseEnter={() => {
@@ -779,54 +814,72 @@ const GridView = () => {
             {columns[open.col].name}
           </p>
           <div className="flex flex-col gap-1">
-            {paletteSpells({ id: open.rowId, row: addRow }, plan)
+            {[
+              ...paletteSpells(
+                { id: open.rowId, row: addRow },
+                plan,
+                lookSupported,
+              ).map((s) => ({ ...s, itemId: undefined as number | undefined })),
+              ...(lookSupported ? itemsOnRow(plan, open.rowId) : []).map(
+                (i) => ({ ...i, spell: planSpell(i.spellId) }),
+              ),
+            ]
               .filter(
                 ({ spellId }) =>
                   !(map.cells.get(cellKey(open.rowId, open.col)) ?? []).some(
                     (id) => plan.cds[id]?.spellId === spellId,
                   ),
               )
-              .map(({ spellId, spell }) => (
-                <button
-                  key={spellId}
-                  type="button"
-                  className="flex items-center gap-2 rounded-md border-0 bg-transparent px-1.5 py-1 text-left text-foreground-lighter hover:bg-panel-raised"
-                  onClick={() => {
-                    place(open.rowId, spellId, open.col);
-                    setOpen(null);
-                  }}
-                >
-                  <span
-                    className="grid h-6 w-6 shrink-0 place-items-center rounded-[5px] text-primary-foreground"
-                    style={{ background: rowColor(addRow) }}
+              .map(({ spellId, spell, itemId }) => {
+                const name = nameOf({ spellId, itemId });
+                return (
+                  <button
+                    key={`${spellId}|${itemId ?? ''}`}
+                    type="button"
+                    className="flex items-center gap-2 rounded-md border-0 bg-transparent px-1.5 py-1 text-left text-foreground-lighter hover:bg-panel-raised"
+                    onClick={() => {
+                      place(open.rowId, spellId, open.col, itemId);
+                      setOpen(null);
+                    }}
                   >
-                    <ChipFace
-                      spellId={spellId}
-                      abbr={spell?.abbr ?? '?'}
-                      name={spell?.name}
-                    />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col leading-4">
-                    <span className="truncate text-[13px]">
-                      {spell?.name ?? `Spell ${spellId}`}
+                    <span
+                      className="grid h-6 w-6 shrink-0 place-items-center rounded-[5px] text-primary-foreground"
+                      style={{ background: rowColor(addRow) }}
+                    >
+                      <ChipFace
+                        spellId={spellId}
+                        itemId={itemId}
+                        abbr={
+                          itemId === undefined
+                            ? (spell?.abbr ?? '?')
+                            : itemAbbr(name)
+                        }
+                        name={name}
+                      />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col leading-4">
+                      <span className="truncate text-[13px]">{name}</span>
+                      {itemId !== undefined && (
+                        <span className="text-xs text-foreground">Item</span>
+                      )}
+                      {spell && itemId === undefined && (
+                        <span className="text-xs text-foreground">
+                          {CATEGORY_LABEL[spell.category]} · {cdText(spell.cd)}
+                        </span>
+                      )}
                     </span>
                     {spell && (
-                      <span className="text-xs text-foreground">
-                        {CATEGORY_LABEL[spell.category]} · {cdText(spell.cd)}
-                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-sm"
+                        style={{
+                          background: SPELL_CATEGORY_COLORS[spell.category],
+                        }}
+                      />
                     )}
-                  </span>
-                  {spell && (
-                    <span
-                      aria-hidden="true"
-                      className="h-2 w-2 shrink-0 rounded-sm"
-                      style={{
-                        background: SPELL_CATEGORY_COLORS[spell.category],
-                      }}
-                    />
-                  )}
-                </button>
-              ))}
+                  </button>
+                );
+              })}
           </div>
         </Floating>
       )}
