@@ -976,14 +976,15 @@ local function drawFooter(s)
   ui.footnote:SetText(s.x and "Test session: nothing is sent and nothing reaches the ledger."
     or "Nothing is lost on a /reload. Awards go to the ledger after the raid.")
   ui.hide:SetLabel(RF.Profile.Get("loot.hideVotes") == true and "Show votes" or "Hide votes")
-  ui.skip:SetLabel(Session.State(s, i) == "skip" and "Unskip item" or "Skip item")
   local nobody = #View.Winners(s, i) == 0
+  -- With some copies given, skipping means the rest of them.
+  ui.skip:SetLabel(Session.State(s, i) == "skip" and "Unskip item" or nobody and "Skip item" or "Skip the rest")
   -- Right to left; only what can be used takes room.
   local x = -10
   for _, entry in ipairs({
     { ui.trades, Loot.Trades and Loot.Trades.Open and true or false },
     { ui.close, may and not s.closed and View.Finished(s) },
-    { ui.skip, may and nobody },
+    { ui.skip, may and View.Free(s, i) ~= nil },
     { ui.again, may and nobody and Session.State(s, i) ~= "skip" },
     { ui.hide, true },
   }) do
