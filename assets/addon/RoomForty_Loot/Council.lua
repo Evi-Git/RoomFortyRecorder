@@ -712,8 +712,7 @@ end
 -- ---- Drawing -----------------------------------------------------------------
 
 local function sessionTitle(s)
-  local names = RF.Profile.GetDB().lootBossNames
-  local boss = names and names[s.b] or s.b == 0 and (s.x and "Test session" or "Added items") or "Boss"
+  local boss = Loot.BossName(s.b) or s.b == 0 and (s.x and "Test session" or "Added items") or "Boss"
   local difficulty = DIFFICULTY[s.d]
   return difficulty and (boss .. ", " .. difficulty) or boss
 end
@@ -1145,13 +1144,8 @@ RF.RegisterCallback("LOOT_CHANGED", Council, function(_, sid, i)
   if not autoOpen() then redraw(sid, i) end
 end)
 RF.RegisterCallback("MODULE_TOGGLED", Council, function() redraw() end)
-local function pullStarted(_, pull)
+local function pullStarted()
   encounter = true
-  if Loot.IsEnabled() and type(pull) == "table" and pull.encounterId and pull.encounterId > 0 then
-    local db = RF.Profile.GetDB()
-    db.lootBossNames = db.lootBossNames or {}
-    db.lootBossNames[pull.encounterId] = pull.encounterName
-  end
   Council.Apply()
 end
 RF.RegisterCallback("ENCOUNTER_STARTED", Council, pullStarted)
