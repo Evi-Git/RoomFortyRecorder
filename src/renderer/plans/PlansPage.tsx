@@ -12,11 +12,7 @@ import {
   LoadingState,
 } from '../components/States/States';
 import { Button } from '../components/Button/Button';
-import {
-  allows,
-  refreshPermissions,
-  usePermissions,
-} from '../usePermissions';
+import { allows, refreshPermissions, usePermissions } from '../usePermissions';
 import { useRosterMe } from '../roster/useRoster';
 import { usePageTarget } from '../nav/targets';
 import { local, PREF } from '../prefs';

@@ -86,7 +86,7 @@ jest.mock('../../../renderer/plans/PlanActions', () => ({
   copyNote: async () => true,
   timelineUsable: () => true,
 }));
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- window.electron must exist before the module loads
+
 const PlansPage = require('../../../renderer/plans/PlansPage').default;
 
 const settle = () =>

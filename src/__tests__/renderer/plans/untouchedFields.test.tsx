@@ -34,15 +34,11 @@ jest.mock('../../../renderer/logs/SpellIcon', () => ({
 }));
 jest.mock('../../../renderer/images', () => ({ specImages: {} }));
 
-/* eslint-disable @typescript-eslint/no-require-imports -- window.electron must exist before these modules load */
 const { PlanEditorProvider } = require('../../../renderer/plans/editor');
 const { TlProvider } = require('../../../renderer/plans/timeline/context');
 const CastSettings = require('../../../renderer/plans/CastSettings').default;
-const NotesLane =
-  require('../../../renderer/plans/timeline/NotesLane').default;
-const PlayerCard =
-  require('../../../renderer/roster/team/PlayerCard').default;
-/* eslint-enable @typescript-eslint/no-require-imports */
+const NotesLane = require('../../../renderer/plans/timeline/NotesLane').default;
+const PlayerCard = require('../../../renderer/roster/team/PlayerCard').default;
 
 const timeline = {
   v: 1,
@@ -169,7 +165,12 @@ test('an untouched assignment text leaves newer wording alone', () => {
   const view = (text: string) => (
     <PlanEditorProvider value={editor(planWith(text), send)}>
       <TlProvider
-        value={{ win: { a: 0, b: 400 }, pxPerSec: 2, timeline, timeAt: () => 0 }}
+        value={{
+          win: { a: 0, b: 400 },
+          pxPerSec: 2,
+          timeline,
+          timeAt: () => 0,
+        }}
       >
         <NotesLane />
       </TlProvider>

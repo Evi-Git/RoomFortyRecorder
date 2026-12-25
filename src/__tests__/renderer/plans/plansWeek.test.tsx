@@ -9,7 +9,10 @@ window.electron = {
     on: () => () => {},
     sendSync: () => undefined,
     sendMessage: () => {},
-    invoke: async (_channel: string, [req]: { action: string; id: string }[]) => {
+    invoke: async (
+      _channel: string,
+      [req]: { action: string; id: string }[],
+    ) => {
       if (req.action === 'planBosses')
         return {
           ok: true,
@@ -70,7 +73,7 @@ jest.mock('../../../renderer/plans/PlanActions', () => ({
   default: () => null,
   copyNote: async () => true,
 }));
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- window.electron must exist before the module loads
+
 const PlansPage = require('../../../renderer/plans/PlansPage').default;
 
 test('a Plans tab left open over the reset moves on to the new week', async () => {

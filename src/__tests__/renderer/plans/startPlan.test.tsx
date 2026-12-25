@@ -17,7 +17,7 @@ jest.mock('../../../renderer/plans/api', () => ({
   listPlans: () => mockList(),
   getPlanDoc: async () => ({ ok: false, error: 'not here' }),
 }));
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- window.electron must exist before the module loads
+
 const StartPlan = require('../../../renderer/plans/StartPlan').default;
 
 test('a failed list of earlier plans says so and can be tried again', async () => {

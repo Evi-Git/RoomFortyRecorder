@@ -18,7 +18,7 @@ const config = {
       days: [4],
       start: '20:00',
       end: '23:00',
-      difficultyId: 16,
+      difficultyId: 16 as const,
       title: '',
       from: '2026-12-01',
       until: null,

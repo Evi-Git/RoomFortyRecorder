@@ -96,7 +96,7 @@ jest.mock('../../../renderer/roster/useRoster', () => ({
     mode: 'live',
   }),
 }));
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- window.electron must exist before the module loads
+
 const SetupsTab = require('../../../renderer/roster/setups/SetupsTab').default;
 
 test('"Start this week" is sent as not undoable', async () => {

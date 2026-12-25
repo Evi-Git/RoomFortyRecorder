@@ -20,11 +20,11 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
 };
 
-/* eslint-disable @typescript-eslint/no-require-imports -- window.electron must exist before these modules load */
+jest.mock('../../../renderer/images', () => ({ specImages: {} }));
+
 const { CalendarContext } = require('../../../renderer/calendar/context');
 const ScheduleTab =
   require('../../../renderer/calendar/schedule/ScheduleTab').default;
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 const schedule = (start: string, until: string | null = null) => ({
   days: [2],

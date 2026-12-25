@@ -56,7 +56,7 @@ jest.mock('../../../renderer/plans/api', () => ({
   }),
   getTimeline: (...args: unknown[]) => mockTimeline(...args),
 }));
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- window.electron must exist before the module loads
+
 const PlanActions = require('../../../renderer/plans/PlanActions').default;
 
 const plan = {
