@@ -2533,9 +2533,9 @@ test("QoL Tooltips: ID extraction, formatting, FrameMeta dedupe & secret safety"
   _G.issecretvalue = nil
 end)
 
---- The frame tests. With `extraTests` only those run, on the same mock.
-local function runMockedWoWTests(extraTests)
-  local test = extraTests and function() end or test
+--- The frame tests, then `extraTests`. `only` skips ours and runs just those.
+local function runMockedWoWTests(extraTests, only)
+  local test = only and function() end or test
   local savedRF = _G.RoomForty
   local savedDB = _G.RoomFortyDB
   local savedData = _G.RoomForty_Data
@@ -11752,7 +11752,7 @@ end)()
 for _, part in ipairs({ "items", "rolls", "popup", "council", "trades" }) do
   assert(loadfile("tools/addon/test_loot_" .. part .. ".lua"))({
     test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
-    world = lootWorld, mocked = runMockedWoWTests,
+    world = lootWorld, mocked = function(tests) return runMockedWoWTests(tests, true) end,
   })
 end
 
