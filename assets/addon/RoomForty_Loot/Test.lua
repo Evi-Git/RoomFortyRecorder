@@ -9,7 +9,7 @@ local Session = Loot.Session
 
 local RAIDERS = { "testmage-nowhere", "testpriest-nowhere", "testrogue-nowhere" }
 local ITEMS = { "Test Band (ring)", "Test Token (tier)" }
-local USAGE = "/rf loot [on|off] · /rf loot test [show | award <item> <copy> <name> | undo <item> <copy> | again <item> | skip <item> | end]"
+local TEST_USAGE = "/rf loot test [show | award <item> <copy> <name> | undo <item> <copy> | again <item> | skip <item> | end]"
 
 local function shortName(key)
   local name = string.match(key, "^([^%-]+)") or key
@@ -104,7 +104,7 @@ local function runTest(rest)
     ok = Loot.Close(s.id)
   end
   if not ok then
-    return RF.PrintError("Nothing changed. " .. USAGE)
+    return RF.PrintError("Nothing changed. " .. TEST_USAGE)
   end
   summary(s)
 end
@@ -136,8 +136,13 @@ function Loot.Command(rest)
     RF.Print("Loot council is now " .. string.upper(cmd) .. ".")
   elseif cmd == "test" then
     runTest(tail)
+  elseif Loot.Words[cmd] then
+    Loot.Words[cmd](tail)
   else
-    RF.Print(USAGE)
+    local words = {}
+    for word in pairs(Loot.Words) do words[#words + 1] = " · /rf loot " .. word end
+    table.sort(words)
+    RF.Print("/rf loot [on|off]" .. table.concat(words) .. " · " .. TEST_USAGE)
   end
 end
 
