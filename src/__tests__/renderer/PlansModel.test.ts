@@ -117,9 +117,9 @@ describe('who may change a cooldown', () => {
   });
   it('ownRow matches both spellings of a hyphenated realm', () => {
     expect(ownRow(row('Evi', 'Azjol-Nerub'), ['evi-azjolnerub'])).toBe(true);
-    expect(
-      ownRow(row('Evi', 'AzjolNerub'), new Set(['evi-azjol-nerub'])),
-    ).toBe(true);
+    expect(ownRow(row('Evi', 'AzjolNerub'), new Set(['evi-azjol-nerub']))).toBe(
+      true,
+    );
     expect(ownRow(row('Ev', 'IAzjolNerub'), ['evi-azjolnerub'])).toBe(false);
   });
   it('officers may change anything', () => {
