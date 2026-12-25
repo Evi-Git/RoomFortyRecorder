@@ -22,6 +22,34 @@ local function stampInGameRev()
   return (RF.ServerTime() * 1000) * 1000 + 1
 end
 
+local function without(source, keys)
+  local out = {}
+  for k, v in pairs(source) do
+    if not keys[k] then
+      out[k] = v
+    end
+  end
+  return out
+end
+
+-- Only the Toolkit reads these, and a push has a packet budget.
+local UNREAD_PLAN = { abilities = true, updatedAt = true, timelinePullId = true }
+local UNREAD = { cds = { anchor = true }, rows = { order = true } }
+
+--- A copy to send: the loaded plan is never changed.
+local function pushCopy(plan)
+  local out = without(plan, UNREAD_PLAN)
+  for section, keys in pairs(UNREAD) do
+    if type(plan[section]) == "table" then
+      out[section] = {}
+      for id, item in pairs(plan[section]) do
+        out[section][id] = type(item) == "table" and without(item, keys) or item
+      end
+    end
+  end
+  return out
+end
+
 --- Broadcast the active boss plan over `RF40` (`PLAN_PUSH`).
 function LivePush.PushPlan(plan, silent)
   if type(plan) ~= "table" or not plan.encounterId or tonumber(plan.encounterId) <= 0 then
@@ -40,7 +68,7 @@ function LivePush.PushPlan(plan, silent)
     return false
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
-  local chunks, sent, bytes, err = RF.Comms.Send("PLAN_PUSH", plan)
+  local chunks, sent, bytes, err = RF.Comms.Send("PLAN_PUSH", pushCopy(plan))
   if err == "payload_too_large" then
     if not silent then
       RF.PrintError(string.format(

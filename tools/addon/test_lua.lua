@@ -104,7 +104,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "60f191cd80edc151cb3b29515a7c8618")
+  assertEqual(summary.bundleHash, "a2e5d8fd421a1e67a82b3f4a875b04fd")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -5992,6 +5992,59 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(customs()[1].glowUnits, "Mate")
     end)
 
+    editorTest("6.7: you can turn the voice back on when the plan has it off", function()
+      local _, ui = open()
+      _G.RoomForty_Data.plans[1].cds.a.ttsDisabled = true
+      Window.Rebuild()
+      editLine("cd:a")
+      press(ed().toggles.voice)
+      press(ed().saveBtn)
+      assertEqual(bucket().overrides["cd:a"].ttsDisabled, false)
+      assertEqual(line("cd:a").ttsDisabled, false)
+      -- Saved again with something else, it stays on.
+      editLine("cd:a")
+      typeIn("duration", "9")
+      press(ed().saveBtn)
+      assertEqual(line("cd:a").ttsDisabled, false)
+      editLine("cd:a")
+      press(ed().toggles.voice)
+      press(ed().saveBtn)
+      assertEqual(line("cd:a").ttsDisabled, true)
+      -- A plan with the voice on keeps nothing when it is ticked again.
+      editLine("cd:b")
+      press(ed().toggles.voice)
+      press(ed().saveBtn)
+      assertEqual(bucket().overrides["cd:b"].ttsDisabled, true)
+      editLine("cd:b")
+      press(ed().toggles.voice)
+      press(ed().saveBtn)
+      assertEqual(line("cd:b").ttsDisabled, false)
+      assertEqual(bucket().overrides["cd:b"], nil)
+    end)
+
+    editorTest("6.7: your override wins field by field, and Reset to plan brings the officer's back", function()
+      local _, ui = open()
+      local a = _G.RoomForty_Data.plans[1].cds.a
+      a.displayType, a.duration, a.soundName, a.colors = "bar", 12, "Raid Warning", { 1, 0, 0, 1 }
+      Window.Rebuild()
+      TM.SetFields(ui.model, line("cd:a"), { displayType = "icon", soundName = "Mine" })
+      Window.Rebuild()
+      local mine = line("cd:a")
+      assertEqual(mine.displayType, "icon")
+      assertEqual(mine.soundName, "Mine")
+      assertEqual(mine.duration, 12, "the plan's")
+      assertEqual(mine.colors[1], 1)
+      -- The officer changes the plan: your two fields stay, the rest follows.
+      a.duration, a.displayType = 20, "circle"
+      Window.Rebuild()
+      assertEqual(line("cd:a").duration, 20)
+      assertEqual(line("cd:a").displayType, "icon")
+      TM.ResetToPlan(ui.model, line("cd:a"))
+      Window.Rebuild()
+      assertEqual(line("cd:a").displayType, "circle")
+      assertEqual(line("cd:a").soundName, "Raid Warning")
+    end)
+
     editorTest("6.1b editor: \"Only on this spec\" tags the line for that spec alone", function()
       open()
       addAt(90)
@@ -11073,6 +11126,215 @@ test("6.1b: a plan line before the pull is marked so on the first compile", func
   assertEqual(byId(all, "cd:c1").prePull, true)
   assertEqual(byId(all, "note:n1").prePull, true)
   assertEqual(byId(all, "note:n2").prePull, false)
+end)
+
+-- ---- 6.7: how a plan line looks and sounds -----------------------------------
+
+local function withSpellsAndItems(itemName, fn)
+  local realSpell, realItem = _G.C_Spell, _G.C_Item
+  _G.C_Spell = { GetSpellName = function(id) return ({ [6262] = "Healthstone use", [642] = "Divine Shield", [31821] = "Aura Mastery" })[id] end,
+    GetSpellTexture = function(id) return "tex" .. id end }
+  _G.C_Item = { GetItemNameByID = function() return itemName end, RequestLoadItemDataByID = function() end,
+    GetItemIconByID = function(id) return "itex" .. id end }
+  Reminders.PlanMerge.awaitedItems = {}
+  local ok, err = pcall(fn)
+  _G.C_Spell, _G.C_Item = realSpell, realItem
+  Reminders.PlanMerge.awaitedItems = {}
+  if not ok then error(err, 0) end
+end
+
+local function compileAll(plan, db)
+  local _, all = Reminders.PlanMerge.CompilePlan(plan, nil, TESTER, { db = db or {}, includeShared = true })
+  return all
+end
+
+local LOOK = { "displayType", "colors", "duration", "ttsDisabled", "ttsText", "ttsTimer", "soundName", "glowUnits", "countdown" }
+
+local function sameLook(line, want, label)
+  for _, field in ipairs(LOOK) do
+    local a, b = line[field], want[field]
+    if type(b) == "table" then
+      assertEqual(table.concat(a or {}, " "), table.concat(b, " "), label .. " " .. field)
+    else
+      assertEqual(a, b, label .. " " .. field)
+    end
+  end
+end
+
+test("6.7: every look field of a synced plan line plays", function()
+  _G.RoomForty_Data = nil
+  dofile("tools/addon/fixture_data.lua")
+  local plan, _, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
+  local mine = Reminders.PlanMerge.CompilePlan(plan, timeline, TESTER, { db = {} })
+  local cd, note = byId(mine, "cd:cfull001"), byId(mine, "note:nfull001")
+  sameLook(cd, { displayType = "bar", colors = { 0.5, 0.25, 1, 1 }, duration = 12, ttsDisabled = false, ttsText = "aura",
+    ttsTimer = 1.5, soundName = "Raid Warning", glowUnits = { "Mate", "Bob-Area52" }, countdown = 3 }, "cooldown")
+  sameLook(note, { displayType = "circle", colors = { 1, 0.5, 0, 1 }, duration = 6, ttsDisabled = true, ttsText = "stack up",
+    ttsTimer = 2, soundName = "Ready Check", glowUnits = { "Mate" }, countdown = 0 }, "note")
+  assertEqual(cd.text, "Aura now")
+  assertEqual(note.spellId, 642)
+  local item = byId(mine, "cd:citem001")
+  assertEqual(item.itemId, 5512)
+  assertEqual(item.spellId, nil)
+  assertEqual(item.pressId, 6262)
+  _G.RoomForty_Data = nil
+end)
+
+test("6.7: an item line has the item's icon and name, and its use spell's name until the item loads", function()
+  local plan = guildPlan(5000)
+  plan.cds = { c1 = { row = "r1", spellId = 6262, itemId = 5512, t = 20 } }
+  plan.notes = { n1 = { who = "all", t = 30, text = "Stones", itemId = 5512 } }
+  withSpellsAndItems(nil, function()
+    local all = compileAll(plan)
+    local line = byId(all, "cd:c1")
+    assertEqual(line.text, "Healthstone use")
+    assertEqual(line.autoText, true)
+    assertEqual(line.itemId, 5512)
+    assertEqual(line.spellId, nil)
+    assertEqual(RF.Theme.ResolveReminderIcon(line.spellId, line.text, line.itemId), "itex5512")
+    assertEqual(byId(all, "note:n1").itemId, 5512)
+    assertEqual(Reminders.PlanMerge.awaitedItems[5512], true, "asked for, so the window can redraw")
+  end)
+  withSpellsAndItems("Healthstone", function()
+    assertEqual(byId(compileAll(plan), "cd:c1").text, "Healthstone")
+  end)
+  -- A note with both has the spell, as a raider's own line does.
+  plan.notes.n1.spellId = 642
+  local note = byId(compileAll(plan), "note:n1")
+  assertEqual(note.spellId, 642)
+  assertEqual(note.itemId, nil)
+end)
+
+test("6.7: showSpellId changes the icon and name, not a line's own text", function()
+  local plan = guildPlan(5000)
+  plan.cds = {
+    c1 = { row = "r1", spellId = 31821, showSpellId = 642, t = 20 },
+    c2 = { row = "r1", spellId = 6262, itemId = 5512, showSpellId = 642, t = 40, note = "Stone now" },
+  }
+  withSpellsAndItems("Healthstone", function()
+    local all = compileAll(plan)
+    local a, b = byId(all, "cd:c1"), byId(all, "cd:c2")
+    assertEqual(a.spellId, 642)
+    assertEqual(a.text, "Divine Shield")
+    assertEqual(a.pressId, 31821)
+    assertEqual(b.spellId, 642)
+    assertEqual(b.itemId, nil)
+    assertEqual(b.text, "Stone now")
+    assertEqual(b.autoText, nil)
+  end)
+end)
+
+test("6.7: junk in a pushed plan line is dropped, the line still plays", function()
+  local junk = { displayType = "Bar", colors = "red", duration = 999, ttsDisabled = "true", ttsText = 5, ttsTimer = -1,
+    soundName = {}, glowUnits = 3, countdown = "3", itemId = "stone", showSpellId = 1.5 }
+  local plan = guildPlan(5000)
+  local cd, note = { row = "r1", spellId = 31821, t = 20 }, { who = "all", t = 30, text = "Go", spellId = -1 }
+  for k, v in pairs(junk) do cd[k], note[k] = v, v end
+  note.spellId, note.itemId = -1, {}
+  plan.cds, plan.notes = { c1 = cd }, { n1 = note }
+  local all = compileAll(plan)
+  for _, id in ipairs({ "cd:c1", "note:n1" }) do
+    local line = byId(all, id)
+    sameLook(line, { ttsDisabled = false }, id)
+    assertEqual(line.itemId, nil, id)
+  end
+  assertEqual(byId(all, "cd:c1").spellId, 31821)
+  assertEqual(byId(all, "note:n1").spellId, nil)
+  -- Out of range or not a number, one at a time against a good neighbor.
+  plan.cds.c1 = { row = "r1", spellId = 31821, t = 20, duration = 0, ttsTimer = 31, countdown = 11, ttsText = "", soundName = "",
+    glowUnits = { 4, "" }, colors = { "a", "b", "c" } }
+  sameLook(byId(compileAll(plan), "cd:c1"), { ttsDisabled = false }, "ranges")
+end)
+
+test("6.7: a plan with no look fields compiles as before", function()
+  local plan = guildPlan(5000)
+  plan.cds.c2 = { row = "r1", spellId = 642, t = 30, dur = 9 }
+  local all = compileAll(plan)
+  local a = byId(all, "cd:c1")
+  sameLook(a, { ttsDisabled = false }, "plain")
+  assertEqual(a.text, "Aura Mastery")
+  assertEqual(a.spellId, 31821)
+  assertEqual(a.itemId, nil)
+  assertEqual(a.base.ttsDisabled, false)
+  assertEqual(byId(all, "cd:c2").duration, 9, "the old name still reads")
+end)
+
+test("6.7: a pasted copy of an item line does not cue twice", function()
+  local plan = guildPlan(5000)
+  plan.cds = { c1 = { row = "r1", spellId = 6262, itemId = 5512, t = 20 } }
+  local function count(override, t, spellId)
+    local db = { personalReminders = { ["3420-16"] = {
+      overrides = { ["cd:c1"] = override },
+      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = t or 20, pt = t or 20, ph = 1,
+        timer = "pull", spellId = spellId or 6262, text = "Stone", tag = "Aegispal" } },
+    } } }
+    return #Reminders.PlanMerge.CompilePlan(plan, nil, TESTER, { db = db })
+  end
+  withSpellsAndItems("Healthstone", function()
+    assertEqual(count(nil), 1)
+    assertEqual(count({ offset = 20 }, 40), 1, "moved onto the copy")
+    assertEqual(count(nil, 20, 642), 2, "another spell is another line")
+    -- Shown as another spell, what you press is still a repeat.
+    plan.cds.c1 = { row = "r1", spellId = 6262, showSpellId = 642, t = 20 }
+    assertEqual(count(nil), 1)
+    assertEqual(count(nil, 20, 642), 1)
+  end)
+end)
+
+test("6.7: a push leaves out what no addon reads and keeps the active plan", function()
+  local plan = guildPlan(5000)
+  plan.abilities, plan.updatedAt, plan.timelinePullId = { [444001] = { kind = "raid" } }, 123, "pull-1"
+  plan.rows.r1.order = 1
+  plan.cds.c1.anchor = { spellId = 444001, n = 1 }
+  plan.cds.c1.colors = { 1, 0, 0, 1 }
+  local realSend, realOfficer, sent = RF.Comms.Send, RF.IsOfficer, nil
+  RF.Comms.Send = function(_, payload) sent = payload return 1, 1, 10 end
+  RF.IsOfficer = function() return true end
+  local ok = Reminders.LivePush.PushPlan(plan, true)
+  RF.Comms.Send, RF.IsOfficer = realSend, realOfficer
+  assertTrue(ok)
+  assertEqual(sent.abilities, nil)
+  assertEqual(sent.updatedAt, nil)
+  assertEqual(sent.timelinePullId, nil)
+  assertEqual(sent.rows.r1.order, nil)
+  assertEqual(sent.cds.c1.anchor, nil)
+  assertEqual(sent.cds.c1.note, "Aura Mastery")
+  assertEqual(sent.cds.c1.colors[1], 1)
+  assertEqual(sent.rows.r1.name, "Aegispal")
+  assertEqual(sent.planRev, 5000)
+  assertEqual(plan.abilities[444001].kind, "raid")
+  assertEqual(plan.updatedAt, 123)
+  assertEqual(plan.timelinePullId, "pull-1")
+  assertEqual(plan.rows.r1.order, 1)
+  assertEqual(plan.cds.c1.anchor.n, 1)
+end)
+
+test("6.7: a sound is found by its name without color codes", function()
+  local realStub = _G.LibStub
+  local names, lists = { "|cFF4BAAC8Clear|r", "Bell" }, 0
+  local lsm = {
+    List = function() lists = lists + 1 return names end,
+    Fetch = function(_, _, name)
+      for _, known in ipairs(names) do
+        if known == name then return "Interface\\" .. name end
+      end
+    end,
+  }
+  _G.LibStub = function() return lsm end
+  local ok, err = pcall(function()
+    local clear = "Interface\\|cFF4BAAC8Clear|r"
+    assertEqual(RF.Theme.FetchSound("Clear"), clear)
+    assertEqual(RF.Theme.FetchSound("|cff000000CLEAR|r"), clear)
+    assertEqual(RF.Theme.FetchSound("bell"), "Interface\\Bell")
+    assertEqual(RF.Theme.FetchSound("Bell"), "Interface\\Bell")
+    assertEqual(lists, 1, "the lookup is built once")
+    assertEqual(RF.Theme.FetchSound("Horn"), nil)
+    assertEqual(lists, 2, "a miss only looks whether the list grew")
+    names[#names + 1] = "|cff112233Horn|r" -- another addon registers later
+    assertEqual(RF.Theme.FetchSound("Horn"), "Interface\\|cff112233Horn|r")
+  end)
+  _G.LibStub = realStub
+  if not ok then error(err, 0) end
 end)
 
 runMockedWoWTests(qolDisplayTests)

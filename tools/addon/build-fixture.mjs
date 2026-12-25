@@ -134,6 +134,11 @@ const buildGeneratedFixture = async () => {
       }),
     ]);
 
+    // Lines with every look field, and an item (tools/addon/plan-look-contract.json).
+    const { full } = JSON.parse(
+      fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'plan-look-contract.json'), 'utf8'),
+    );
+
     await post('officer', 'plan', `3420-16-${WEEK}`, [
       set(['rows', 'rabc1234'], {
         name: 'Aegispal',
@@ -163,6 +168,9 @@ const buildGeneratedFixture = async () => {
         t: 135,
         note: 'Fixture Barrier',
       }),
+      set(['cds', 'cfull001'], { row: 'rabc1234', ...full.cd }),
+      set(['cds', 'citem001'], { row: 'rabc1234', ...full.item }),
+      set(['notes', 'nfull001'], { who: 'row:rabc1234', ...full.note }),
       set(['abilities', '444001'], { kind: 'raid' }),
       set(['timeline'], { pullId: 'pull-fixture-1' }),
     ]);
