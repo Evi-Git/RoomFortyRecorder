@@ -618,6 +618,36 @@ const sanitizeAwardId = (
   return VALID_AWARD_ID.test(fb) ? fb : null;
 };
 
+/** `RoomFortyDB.lootAwards` entries as `[key, entry]` pairs. */
+const lootAwardEntries = (
+  db: Record<string, LuaValue> | null,
+): Array<[string | null, unknown]> => {
+  const raw = db?.lootAwards;
+  if (!raw || typeof raw !== 'object') return [];
+  return Array.isArray(raw)
+    ? raw.map((item) => [null, item])
+    : Object.entries(raw);
+};
+
+/**
+ * Ids of the awards the addon marked `undone` (undone, or given to someone
+ * else), made into ids the same way as `extractLootAwards` makes them.
+ */
+export const extractUndoneAwardIds = (
+  db: Record<string, LuaValue> | null,
+): string[] => {
+  const ids = new Set<string>();
+  for (const [key, entry] of lootAwardEntries(db)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const row = entry as Record<string, LuaValue>;
+    if (row.undone !== true) continue;
+    const explicitId = asStr(row.rfAwardId ?? row.id) ?? key?.trim();
+    const rfAwardId = explicitId ? sanitizeAwardId(explicitId, '') : null;
+    if (rfAwardId) ids.add(rfAwardId);
+  }
+  return [...ids];
+};
+
 /**
  * Extract validated loot awards from a parsed `RoomFortyDB` table in the exact
  * wire format accepted by `POST /api/guild/:guild/loot/ledger/import`
@@ -626,20 +656,14 @@ const sanitizeAwardId = (
 export const extractLootAwards = (
   db: Record<string, LuaValue> | null,
 ): SavedVariablesAward[] => {
-  if (!db) return [];
-  const raw = db.lootAwards;
-  if (!raw || typeof raw !== 'object') return [];
-
-  const entries: Array<[string | null, unknown]> = Array.isArray(raw)
-    ? raw.map((item) => [null, item])
-    : Object.entries(raw);
-
+  const entries = lootAwardEntries(db);
   const awards: SavedVariablesAward[] = [];
   const seen = new Set<string>();
 
   for (const [key, entry] of entries) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const row = entry as Record<string, LuaValue>;
+    if (row.undone === true) continue;
     const itemId = asNum(row.itemId ?? row.itemID);
     const player = asStr(row.player ?? row.winner);
     const response = asStr(row.response) ?? 'Awarded';
