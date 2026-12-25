@@ -538,6 +538,28 @@ test_("6.2b popup: it keeps trying while the game still says we are fighting", f
   assertTrue(shown(c))
 end)
 
+test_("6.2b popup: a fight doesn't lose a note not yet sent under Change", function(w, lead, c)
+  local sid = drop(w, lead)
+  press(card(c, sid), "BIS")
+  W.advance(w, 1)
+  click(card(c, sid).change)
+  W.advance(w, 1)
+  click(card(c, sid).note)
+  typeNote(card(c, sid), "actually main spec")
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  c.RF.FireCallback("ENCOUNTER_STARTED", {})
+  c.RF.FireCallback("ENCOUNTER_ENDED", {})
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 2)
+  assertTrue(shown(c))
+  assertEqual(card(c, sid).noteBox:GetText(), "actually main spec")
+  click(frame(c).closeBtn) -- closed by hand, the draft doesn't bring it back
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 2)
+  assertFalse(shown(c))
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()

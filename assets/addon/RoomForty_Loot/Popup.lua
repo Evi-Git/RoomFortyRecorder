@@ -27,6 +27,7 @@ local onScreen = false -- our own Show, so /rf unlock's or a fight's Hide isn't 
 local regen, encounter, resumeAt = false, false, 0
 local queued, ticking, asked = false, false, false -- asked: the command came mid-fight
 local retrying = false
+local comeBack = false -- a fight hid a note not yet sent
 local drafts, noteOpen, editing = {}, {}, {} -- by item key: typed text, box shown, card reopened
 local showOthers = false
 local ui = nil
@@ -253,6 +254,12 @@ local function answerNote(e)
   local draft = drafts[e.key]
   if draft ~= nil then return draft end
   return e.answer and e.answer.n or ""
+end
+
+--- A note typed under Change that the sent answer doesn't carry.
+local function unsent(e)
+  local draft = drafts[e.key]
+  return editing[e.key] and e.answer ~= nil and draft ~= nil and draft ~= (e.answer.n or "")
 end
 
 --- Send our answer with the typed note and what we wore at the pull.
@@ -622,7 +629,7 @@ local function render(view)
   ui.list.child:SetHeight(content)
   f:SetHeight(math.min(max, chrome + content))
   if not f:IsShown() then f:Show() end
-  onScreen = true
+  onScreen, comeBack = true, false
   ui.list.UpdateScrollRange()
 end
 
@@ -661,7 +668,11 @@ function Popup.Refresh()
   if asked then asked, manual, open = false, true, true end
   local view = Popup.Collect(manual)
   if not open then
-    if hasNews(view) or (manual and view.pending > 0) then
+    local back = false
+    if comeBack then
+      for _, e in ipairs(view.rows) do back = back or unsent(e) end
+    end
+    if back or hasNews(view) or (manual and view.pending > 0) then
       open = true
     else
       manual = false
@@ -706,6 +717,9 @@ function Popup.Open()
 end
 
 local function fightStarts()
+  if onScreen then
+    for _, card in pairs(ui.cards) do comeBack = comeBack or unsent(card.entry) end
+  end
   if onScreen or open then
     open = false
     hide()
