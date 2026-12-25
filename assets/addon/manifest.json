@@ -42,12 +42,13 @@
     "RoomForty_Reminders/TimelineSpellbook.lua": "6d3ebc42323ea1357798e91df37df85bd93dfd88c48dd5c5b5ca03f54e6f4485",
     "RoomForty_Reminders/TimelineWindow.lua": "3704caddb371ad14577352cc828f01b26bcb9a3f528a8af548a17a81b3232bae",
     "RoomForty_Timers/Choices.lua": "f647b203cb6cba509a13de112eb12e2bb4803e32bb49ee5c8c823e80e1d25842",
-    "RoomForty_Timers/Core.lua": "b8b6a161272a2f47c4bc71ac4ab73569c7eca9832a0c321b3756b7c52d9111dd",
-    "RoomForty_Timers/Engine.lua": "571e290cbd2fc8ec4ec4d0e4bc81ff632b1b28a827406d76f5b902a86de289e3",
+    "RoomForty_Timers/Core.lua": "97d559e6dd214464d1c892a13a220249828181e248e566676321c53e18583e40",
+    "RoomForty_Timers/Engine.lua": "b497571cfc56dc2b1df4b710aeefe72c5df6d161deeda1ffcf7eb9066e2c9112",
+    "RoomForty_Timers/Native.lua": "4bdfe5d806e182d280022b634fb636d523b4c905dcf7a5cedbe1d3b84019a593",
     "RoomForty_Timers/Results.lua": "aad7c6ecba768bf1c4592a0b9fc4db84a4975b390a78def46431babb68ad141e",
-    "RoomForty_Timers/RoomForty_Timers.toc": "2bbc372a518a01ac77f83130a90955d31a3d86f7df7e0ee38400e20f3812bbb3",
+    "RoomForty_Timers/RoomForty_Timers.toc": "6ca0d1841e152d5837db8232bfe067508e46c76fb562073bc7d54c13c58d1738",
     "RoomForty_Timers/Saved.lua": "33da6cacfe61f7acc730e341c01593651427ff4763c57e6855d94e296b6038c2",
     "RoomForty_Timers/Sealed.lua": "fd724fc055e9a3581f5475127b54d0b689410801a7ca0472e855abc57e0b033e",
-    "RoomForty_Timers/Test.lua": "2826f9da6ae7fff9b523dd8f62a1d5c976fe0cbb71204d1cf23b7a4a89ff4fee"
+    "RoomForty_Timers/Test.lua": "a99157a70cfac5b437139ce73e4e4d96bea30b035c8b3ade18cc49ec8b462e32"
   }
 }

@@ -286,7 +286,7 @@ estimates and never spoken; and the pull timer.
 | `modules.Timers.muted` | off | |
 | `timers.estimates` | on | Saved times when Blizzard sends nothing |
 | `timers.useGuesses` | off | Name a timer by comparing its length with the saved timeline |
-| `timers.hideBlizzard` | off | Not used yet |
+| `timers.hideBlizzard` | off | Make Blizzard's timeline and warnings invisible |
 | `timers.soonAt` | 5 | Seconds left at which a timer is "soon" |
 | `timers.pullCount` | off | Count the pull aloud (never with BigWigs or DBM) |
 | `timers.resultLines` | on | Kill and wipe lines (never with BigWigs or DBM) |
@@ -308,11 +308,18 @@ and color. They can only be handed to a widget, and only `Sealed.lua` does that.
 Time left, state, duration and a warning's severity are readable. So a choice for
 one ability works in one of two ways:
 
-- **Exact:** colors and sound files given to Blizzard before the pull, which the
-  game then applies. Not built yet: the choices are stored for it.
+- **Exact:** colors and sound files are given to Blizzard before the pull, and
+  the game applies them. "Don't show" is a transparent color.
 - **Guessed:** countdown and rename need the ability, so they work only with
   `timers.useGuesses`, and only when every timer that arrived together matches
   exactly one saved ability.
+
+With BigWigs or DBM loaded we leave Blizzard's colors, sounds, displays and
+settings alone. Otherwise colors and sounds change out of combat only, the game
+settings we raise (`combatWarningsEnabled`, and with hiding
+`encounterTimelineEnabled` and `encounterWarningsEnabled`) are remembered in
+`RoomFortyDB.timersCvars` and put back, and Blizzard's displays are made
+transparent, never removed.
 
 ### For the display code
 

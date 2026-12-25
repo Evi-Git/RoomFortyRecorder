@@ -14,8 +14,11 @@ local ESTIMATE_AFTER = 3
 -- Timers that arrive just before ENCOUNTER_START wait this long for it.
 local START_WAIT = 1
 local SAME_PULL = 1
+local WARNING_SOUND_GAP = 0.5
 -- EncounterTimelineEventState
 local STATE_ACTIVE, STATE_PAUSED, STATE_FINISHED, STATE_CANCELED = 0, 1, 2, 3
+-- EncounterEventSoundTrigger
+local SOUND_CAST, SOUND_SOON = 1, 2
 
 local records = {} -- key -> record
 local list = {} -- the same, soonest first
@@ -23,6 +26,7 @@ local batch = {} -- boss timers waiting to be guessed
 local ending = {} -- closed by Blizzard, announced on the next tick
 local soonNow, queuedNow, expired = {}, {}, {}
 local sequence = 0
+local lastWarningSound = nil
 local ticker = nil
 
 local fight = { sawBoss = false, guessStopped = false, estimating = false, estimateAt = nil }
@@ -112,15 +116,17 @@ local function playSound(name)
   if file then RF.Audio.PlayFile(file, "Timers", isKit) end
 end
 
--- Sounds of our own: the test's, and a guessed ability's.
-local function cue(rec, field)
+-- Blizzard plays what Native gave it; the rest is ours to play. Never both.
+local function cue(rec, field, trigger)
   if rec.kind == "test" then
     if field == "soundSoon" and rec.soonSound then playSound(rec.soonSound) end
     return
   end
   if rec.kind ~= "boss" or not rec.ability then return end
   local name = Timers.Choices.Get(fight.encounterId, rec.ability)[field]
-  if name then playSound(name) end
+  if name and not (Timers.Native and Timers.Native.IsBound(rec.ability, trigger)) then
+    playSound(name)
+  end
 end
 
 local function finishRecord(rec, reason)
@@ -137,7 +143,7 @@ local function finishRecord(rec, reason)
       fight.stats.canceled = fight.stats.canceled + 1
     end
   end
-  if reason == "cast" then cue(rec, "soundCast") end
+  if reason == "cast" then cue(rec, "soundCast", SOUND_CAST) end
   RF.FireCallback("TIMERS_ENDED", rec, reason)
 end
 
@@ -402,13 +408,22 @@ function Engine.ColorChanged(id)
 end
 
 function Engine.Warning(info)
-  local warning, _, notShown = Timers.Sealed.Warning(info)
+  local warning, wantsSound, notShown = Timers.Sealed.Warning(info)
   if not warning then return end
   if fight.stats then
     fight.stats.warnings = fight.stats.warnings + 1
     if notShown then fight.stats.notShown = fight.stats.notShown + 1 end
   end
   RF.FireCallback("TIMERS_WARNING", warning)
+  -- Blizzard's sound goes with its message, so hiding that leaves the sound to us.
+  if not (wantsSound and warning.severity and Timers.Native and Timers.Native.IsHidingWarnings()) then return end
+  local now = RF.Now()
+  if lastWarningSound and now - lastWarningSound < WARNING_SOUND_GAP then return end
+  local api = _G.C_EncounterWarnings
+  if RF.Audio.IsAudioAllowed("Timers") and type(api) == "table" and type(api.PlaySound) == "function" then
+    lastWarningSound = now
+    pcall(api.PlaySound, warning.severity)
+  end
 end
 
 -- ---- The fight and the pull timer -------------------------------------------
@@ -585,7 +600,7 @@ function Engine.Tick(now)
   while soonNow[1] do
     local rec = table.remove(soonNow, 1)
     if alive(rec) then
-      cue(rec, "soundSoon")
+      cue(rec, "soundSoon", SOUND_SOON)
       RF.FireCallback("TIMERS_SOON", rec)
     end
   end
@@ -616,7 +631,7 @@ end
 function Engine.ResetForTests()
   Engine.editMode = nil
   Engine.Clear()
-  lastPull = nil
+  lastPull, lastWarningSound = nil, nil
 end
 
 RF.RegisterCallback("ENCOUNTER_STARTED", Engine, Engine.EncounterStarted)

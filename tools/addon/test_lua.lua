@@ -1120,7 +1120,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
-  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Engine", "Results", "Test" }) do
+  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Results", "Test" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Timers/" .. n .. ".lua"
   end
   local bad = {}
