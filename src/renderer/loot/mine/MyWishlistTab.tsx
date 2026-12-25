@@ -53,6 +53,7 @@ import {
   SLOT_ORDER,
   unmappedSimItems,
 } from './derive';
+import SyncLine from '../SyncLine';
 import SimImportBox from './SimImportBox';
 import WishlistItemRow from './WishlistItemRow';
 
@@ -427,6 +428,8 @@ const MyWishlistTab = () => {
           </Button>
         </div>
       )}
+
+      <SyncLine doc={wishlist} />
 
       {/* Character, spec, content, target bucket & filter bar */}
       <div className="surface-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">

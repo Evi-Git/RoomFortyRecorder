@@ -15,6 +15,7 @@ import {
 import { ErrorState, LoadingState } from '../../components/States/States';
 import Switch from '../../components/Switch/Switch';
 import { useLootContext } from '../context';
+import SyncLine from '../SyncLine';
 import {
   CollabOp,
   CONTENT_LABEL,
@@ -275,6 +276,7 @@ const LootSettingsTab = () => {
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
+      <SyncLine doc={settings} />
       <SettingsSection title="Tracked sim contents">
         {CONTENTS.map((content) => (
           <SettingRow

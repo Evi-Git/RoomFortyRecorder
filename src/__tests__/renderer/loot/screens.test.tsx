@@ -25,6 +25,8 @@ const server = {
     body: unknown,
   ) => Promise<Answer>,
   posts: [] as unknown[],
+  /** Saves alone fail: the server can't be reached. */
+  failSaves: false,
 };
 
 const invoke = async (channel: string, args: unknown[]): Promise<unknown> => {
@@ -58,6 +60,7 @@ const invoke = async (channel: string, args: unknown[]): Promise<unknown> => {
       return { ok: true, data: doc ?? { data: null, version: 0 } };
     }
     case 'docOps':
+      if (server.failSaves) return { ok: false, error: 'connect ECONNREFUSED' };
       server.posts.push(req);
       return { ok: true, data: { version: 1 } };
     case 'docSince':
@@ -151,6 +154,7 @@ beforeEach(() => {
   server.discordId = '1';
   server.can = { ...ALL };
   server.posts.length = 0;
+  server.failSaves = false;
   server.docs = { 'roster/team': { data: team, version: 3 } };
   server.loot = async (path) => {
     if (path.startsWith('/table')) return { ok: true, data: emptyTable };
@@ -194,6 +198,53 @@ const addSeason = async (view: ReturnType<typeof render>) => {
   fireEvent.click(view.getByText('Save'));
   await settle();
 };
+
+describe('a change the server did not get', () => {
+  const unsaved = "Can't reach the guild server · not saved yet, retrying";
+
+  test('is said on My wishlist', async () => {
+    const trinket = {
+      id: 900,
+      name: 'Trink',
+      quality: 'EPIC',
+      slot: 'TRINKET',
+      icon: null,
+      itemClass: 4,
+      subclass: 0,
+      mainStats: [],
+    };
+    const boss = {
+      journalId: 9,
+      encounterId: null,
+      name: 'Boss',
+      items: [trinket],
+    };
+    server.loot = async (path) =>
+      path.startsWith('/table')
+        ? {
+            ok: true,
+            data: {
+              ...emptyTable,
+              raids: [{ id: 1, name: 'Raid', bosses: [boss] }],
+            },
+          }
+        : { ok: true, data: { sims: {}, season: null, rows: [] } };
+    const view = await open('mine');
+    expect(view.queryByRole('status')).toBeNull();
+
+    server.failSaves = true;
+    fireEvent.click(view.getByLabelText('Best in Slot for Trink'));
+    await settle();
+    expect(view.container.textContent).toContain(unsaved);
+  });
+
+  test('is said on Loot settings', async () => {
+    const view = await open('settings');
+    server.failSaves = true;
+    await addSeason(view);
+    expect(view.container.textContent).toContain(unsaved);
+  });
+});
 
 describe('Loot settings', () => {
   test('shows no form until the settings loaded, so a save is never lost', async () => {
