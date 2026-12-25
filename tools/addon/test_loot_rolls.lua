@@ -251,17 +251,89 @@ test("6.2 rolls: a window that closes because time ran out is not a roll that we
   assertEqual(#sessions(old), 0)
 end)
 
-test("6.2 rolls: only as many are passed as the leader confirmed", function()
+local function word(c, itemId, count)
+  c.RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = plain(itemId), count = count or 1, by = key("Oldlead") })
+end
+
+test("6.2 rolls: identical drops are passed only once the leader has rolled on as many as we saw", function()
   local _, _, _, raider = raid()
   drop({ raider }, 1, RING)
   drop({ raider }, 2, RING)
   drop({ raider }, 3, HELM)
-  raider.RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = plain(RING), count = 1, by = key("Oldlead") })
-  assertEqual(list(raider.rolls), "1:0")
-  raider.RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = plain(RING), count = 1, by = key("Oldlead") })
-  assertEqual(list(raider.rolls), "1:0 2:0")
-  raider.RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = plain(RING), count = 1, by = key("Oldlead") })
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "", "which of the two is the leader's?")
+  word(raider, RING)
   assertEqual(list(raider.rolls), "1:0 2:0", "the helm is another item")
+end)
+
+test("6.2 rolls: the leader on one of two identical drops passes neither", function()
+  local w, old, _, raider, _, all = raid()
+  for _, c in ipairs(all) do
+    for id = 1, 2 do c.items[id] = { link = link(RING), name = "x", quality = 4, need = true } end
+  end
+  old.env.RollOnLoot(1, 0) -- by hand, or another addon
+  for _, c in ipairs(all) do
+    c.fire("START_LOOT_ROLL", 1, 60000)
+    c.fire("START_LOOT_ROLL", 2, 60000)
+  end
+  W.advance(w, 10)
+  assertEqual(rollWords(w), 1)
+  assertEqual(list(raider.rolls), "")
+end)
+
+test("6.2 rolls: a word left over after a hand roll never covers a later drop", function()
+  local _, _, _, raider = raid()
+  drop({ raider }, 1, RING)
+  raider.env.RollOnLoot(1, 1)
+  raider.fire("CANCEL_LOOT_ROLL", 1)
+  word(raider, RING)
+  drop({ raider }, 2, RING)
+  assertEqual(list(raider.rolls), "1:1")
+end)
+
+test("6.2 rolls: after 60 s an item is forgotten, but windows still up are counted", function()
+  local w, _, _, raider = raid()
+  for id = 1, 2 do
+    raider.items[id] = { link = link(RING), name = "x", quality = 4, need = true }
+  end
+  local long = 210000
+  raider.fire("START_LOOT_ROLL", 1, long)
+  raider.fire("START_LOOT_ROLL", 2, long)
+  W.advance(w, 61)
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "", "one word, two windows up")
+end)
+
+test("6.2 rolls: a /reload does not forget what was seen of an item", function()
+  local w, _, _, raider = raid()
+  drop({ raider }, 1, RING)
+  raider.env.RollOnLoot(1, 1)
+  local back = reload(w, raider, true)
+  back.items[1].answered = true
+  W.advance(w, 3)
+  drop({ back }, 2, RING)
+  word(back, RING)
+  assertEqual(list(back.rolls), "", "the word may be for the drop from before")
+  -- And a window picked up again is the same window.
+  w, _, _, raider = raid()
+  drop({ raider }, 1, RING)
+  back = reload(w, raider, true)
+  W.advance(w, 3)
+  word(back, RING)
+  assertEqual(list(back.rolls), "1:0")
+end)
+
+test("6.2 rolls: the leader's word is not sent once it is 60 s old", function()
+  for _, case in ipairs({ { 30, 1 }, { 90, 0 } }) do
+    local w, old = raid()
+    local locked, real = true, old.RF.Comms.IsLockedDown
+    old.RF.Comms.IsLockedDown = function() return locked or real() end
+    assertTrue(old.Loot.PostRoll(plain(RING), 1))
+    W.advance(w, case[1])
+    locked = false
+    W.advance(w, 10)
+    assertEqual(rollWords(w), case[2], case[1])
+  end
 end)
 
 test("6.2 rolls: the leader's word can beat our roll window, but only for 60 s", function()
@@ -286,7 +358,9 @@ test("6.2 rolls: a drop rolled by hand is left alone", function()
   drop({ raider }, 1, RING)
   drop({ raider }, 2, RING)
   raider.env.RollOnLoot(1, 2)
-  raider.RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = plain(RING), count = 1, by = key("Oldlead") })
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "1:2", "it may be the one rolled by hand")
+  word(raider, RING)
   assertEqual(list(raider.rolls), "1:2 2:0")
 end)
 

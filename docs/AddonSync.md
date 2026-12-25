@@ -241,16 +241,23 @@ on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
   sends one `L_ROLL` per item and opens one session per boss. The boss is the
   last kill of the past 10 minutes, else 0. A later roll opens another session.
-- **Everyone else:** on `L_ROLL`, passes on at most `c` open rolls of `l` that
-  nobody rolled by hand. A word that beats the roll window is kept 60 s.
+- **Everyone else:** `L_ROLL` names an item and a count, not a roll, so per item
+  they count the windows seen (rolled by hand or not) and the drops the leader
+  has rolled on, and pass only when the leader's count is at least the windows'.
+  Both are forgotten 60 s after the last window or word for that item (windows
+  still up are counted again) and survive a `/reload`. `L_ROLL` still unsent
+  after 60 s is dropped.
+- A pass by hand (or by another addon) after our Need means the roll is not ours.
+  A window closing within 2 s of its end has timed out.
 - **Item strings** in `L_ROLL` and sessions have the link level and spec fields
   blank, as those differ per viewer. Match bag items with
   `Loot.Rolls.ItemString(link)`.
 - **`/reload`:** `RoomFortyDB.lootRolls` holds the last kill, won drops not in a
-  session yet and the roll ids dealt with; rolls still up are picked up again.
-  Lost: a roll the server registered but whose window had not closed before the
-  reload, the leader's word to a raider who reloads, and unsaved data after a
-  crash or disconnect. Those go by hand.
+  session yet, the roll ids dealt with and what was seen per item, one table per
+  character; rolls still up are picked up again. Saved drops wait up to 30 s for
+  the roster to say we lead again. Lost: a roll the server registered but whose
+  window had not closed before the reload, a word that was not heard, and unsaved
+  data after a crash or disconnect. Those go by hand.
 - Losing the lead or switching off stops rolling and posting at once; drops won
   and not in a session are reported in chat.
 - `/rf loot add [item link] [count]` (council with lead or assist) opens a
