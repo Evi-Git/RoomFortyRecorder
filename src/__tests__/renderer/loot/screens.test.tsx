@@ -344,6 +344,40 @@ describe('editing an award', () => {
   });
 });
 
+describe('ledger season picker', () => {
+  test('keeps naming the current season when an older one is shown', async () => {
+    const season = (label: string, days: number) => ({
+      label,
+      startAt: Date.now() - days * 86400000,
+      raids: [],
+    });
+    server.docs['loot/settings'] = {
+      version: 5,
+      data: {
+        v: 1,
+        contents: {},
+        responses: {},
+        seasons: {
+          smid2: season('Midnight S2', 100),
+          smid3: season('Midnight S3', 2),
+        },
+      },
+    };
+    server.loot = async (path) =>
+      path.startsWith('/table')
+        ? { ok: true, data: emptyTable }
+        : {
+            ok: true,
+            data: { season: path.split('season=')[1] ?? 'smid3', rows: [] },
+          };
+    const view = await open('ledger');
+    const select = view.getByLabelText('Season') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'smid2' } });
+    await settle();
+    expect(select.options[0].textContent).toBe('Current season (Midnight S3)');
+  });
+});
+
 describe('Home "My loot"', () => {
   const props = (signInState: string) =>
     ({

@@ -24,6 +24,7 @@ import {
   KINDS,
   LedgerRow,
   LootKind,
+  seasonAt,
 } from '../model';
 import {
   difficultyLabel,
@@ -69,6 +70,9 @@ const LedgerTab = () => {
         .sort((a, b) => b.startAt - a.startAt),
     [settings.data.seasons],
   );
+
+  const [openedAt] = React.useState(() => Date.now());
+  const current = seasonAt(settings.data, openedAt);
 
   // Empty string = let the server choose the current season.
   const [seasonPick, setSeasonPick] = React.useState<string>('');
@@ -239,9 +243,7 @@ const LedgerTab = () => {
             >
               <option value="">
                 Current season
-                {state.season && settings.data.seasons[state.season]
-                  ? ` (${settings.data.seasons[state.season].label})`
-                  : ''}
+                {current ? ` (${current.label})` : ''}
               </option>
               {seasons.map((s) => (
                 <option key={s.id} value={s.id}>
