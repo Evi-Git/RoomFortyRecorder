@@ -174,6 +174,9 @@ test("6.2 rolls: an item string has no viewer level or spec in it, and junk text
   assertEqual(s("hello"), nil)
   assertEqual(s("|Hspell:5|h[x]|h"), nil)
   assertEqual(s("item:1:" .. string.rep("2", 250)), nil, "over 200 bytes")
+  local secret = link(RING)
+  c.RF.IsSecret = function(v) return v == secret end
+  assertEqual(s(secret), nil, "a secret link is not read")
 end)
 
 test("6.2 rolls: the leader rolls Need, else Greed, else Transmog, and confirms only their own rolls", function()
@@ -186,10 +189,15 @@ test("6.2 rolls: the leader rolls Need, else Greed, else Transmog, and confirms 
   assertEqual(list(old.confirms), "1:1 2:2 3:4")
   assertTrue(said(old, "can't win") == 0)
   assertTrue(#old.hidden >= 3, "the game's own dialog is closed")
-  old.items[9] = { link = link(RING), name = "x", quality = 4 }
-  old.fire("CONFIRM_LOOT_ROLL", 9, 1)
-  old.fire("CONFIRM_LOOT_ROLL", 1, 2)
+  old.confirmNeeded = false
+  old.ack = false
+  drop({ old }, 8, 900020) -- junk: up, but not rolled by us
+  drop({ old }, 9, RING) -- ours, still waiting
+  old.fire("CONFIRM_LOOT_ROLL", 8, 1)
+  old.fire("CONFIRM_LOOT_ROLL", 9, 2)
   assertEqual(#old.confirms, 3, "a roll we didn't make, or another type, is left to the player")
+  old.fire("CONFIRM_LOOT_ROLL", 9, 1)
+  assertEqual(old.confirms[4], "9:1")
 end)
 
 test("6.2 rolls: nothing allowed leaves the window, says so once per item and tells nobody to pass", function()
@@ -421,6 +429,9 @@ test("6.2 rolls: losing the lead or switching off midway stops at once; what is 
       w.leader, w.assist = "Newlead", { Newlead = true }
     elseif stop == "run" then
       old.RF.Profile.SetOverride("loot.run", false)
+      assertEqual(said(old, "are in no loot session"), 1, "said at once")
+      old.RF.Profile.SetOverride("loot.run", true)
+      old.RF.Profile.SetOverride("loot.run", false)
     else
       old.RF.SetModuleEnabled("Loot", false)
     end
@@ -459,6 +470,25 @@ test("6.2 rolls: a /reload before the session opens keeps the drops won and roll
   assertEqual(contents(s[1]), "900001x1 900010x1")
   assertEqual(s[1].b, 3420)
   assertEqual(list(raider.rolls), "1:0 2:0")
+end)
+
+test("6.2 rolls: a /reload with every roll already in still opens the session", function()
+  local w, old, _, raider, _, all = raid()
+  drop(all, 1, RING)
+  W.advance(w, 2)
+  local back = reload(w, old, true)
+  W.advance(w, 12)
+  assertEqual(list(back.rolls), "")
+  assertEqual(contents(sessions(back)[1]), "900001x1")
+  assertEqual(list(raider.rolls), "1:0")
+end)
+
+test("6.2 rolls: switched off, nothing still waiting runs or leaves anything saved", function()
+  local w, _, _, raider = raid()
+  raider.items[1] = { link = link(RING), name = "x", quality = 4, need = true }
+  raider.RF.SetModuleEnabled("Loot", false)
+  W.advance(w, 10)
+  assertEqual(raider.env.RoomFortyDB.lootRolls, nil)
 end)
 
 test("6.2 rolls: a /reload after the session opened opens no second one", function()
@@ -510,6 +540,7 @@ end)
 
 test("6.2 rolls: a link that is not there yet is looked for again", function()
   local w, old = raid()
+  W.advance(w, 5) -- past the look for rolls after switching on
   old.items[1] = { name = "x", quality = 4, need = true }
   old.fire("START_LOOT_ROLL", 1, 60000)
   assertEqual(list(old.rolls), "")
@@ -546,7 +577,7 @@ end)
 test("6.2 add: refused without rights, when off, or with a bad line", function()
   local _, _, new, raider = raid()
   raider.Loot.Command("add " .. link(RING))
-  assertEqual(said(raider, "Only a council member with lead or assist"), 1)
+  assertEqual(said(raider, "lead or assist can add loot"), 1)
   assertEqual(#sessions(raider), 0)
   for _, bad in ipairs({ "", "ring", link(RING) .. " 0", link(RING) .. " 11", link(RING) .. " two",
     link(RING) .. " " .. link(HELM), "2 " .. link(RING) }) do
