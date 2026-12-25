@@ -3273,6 +3273,40 @@ const tlPlan = async (t, boss) => {
 
 const tlChip = (t, cd) => t.page.locator(`[data-chip][data-cd="${cd}"]`);
 
+// Looks on the seeded plan's lines, for the settings scenes.
+const LOOK_FIELDS = {
+  cds: {
+    cseed0001: { displayType: 'bar', colors: [0, 0.439, 0.867, 1], duration: 8, glowUnits: ['Evipaladin-Zuljin'] },
+    cseed0004: { displayType: 'circle', duration: 8, soundName: 'Alarm Clock' },
+    cseed0005: { displayType: 'bar', duration: 8 },
+  },
+  notes: {
+    nseed0001: { displayType: 'text', colors: [1, 0.486, 0.039, 1], countdown: 3, ttsText: 'Stack now', itemId: 5512 },
+  },
+};
+
+/**
+ * The Timeline on a server that knows the look fields. A guild server without
+ * them refuses the seed: then the fields are laid over its answers here.
+ */
+async function lookOpen(t) {
+  await t.page.route('**/ipc/pullDesk', async (route) => {
+    const body = route.request().postDataJSON();
+    const request = Array.isArray(body) ? body[0] : (body?.args?.[0] ?? body);
+    const response = await route.fetch();
+    const json = await response.json();
+    const data = json?.data;
+    if (request?.action === 'planBosses' && data) data.planLook = true;
+    if (request?.action === 'docGet' && request.type === 'plan' && data?.data) {
+      for (const [section, lines] of Object.entries(LOOK_FIELDS))
+        for (const [id, fields] of Object.entries(lines))
+          if (data.data[section]?.[id]) Object.assign(data.data[section][id], fields);
+    }
+    await route.fulfill({ response, json });
+  });
+  return tlOpen(t);
+}
+
 scenes.push(
   {
     name: 'plans-timeline',
@@ -3299,6 +3333,36 @@ scenes.push(
         .first()
         .waitFor({ timeout: 5000 });
       await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-batch-settings',
+    shows:
+      'Timeline: three cooldowns selected (Ctrl+click), two styles: the settings for all of them say Mixed',
+    init: tlInit(),
+    steps: async (t) => {
+      await lookOpen(t);
+      await tlChip(t, 'cseed0001').click();
+      await tlChip(t, 'cseed0004').click({ modifiers: ['Control'] });
+      await tlChip(t, 'cseed0005').click({ modifiers: ['Control'] });
+      await t.page.getByTestId('lines-settings').waitFor({ timeout: 5000 });
+      const style = await t.page.getByLabel('Style').inputValue();
+      if (style !== 'mixed') throw new Error(`batch: Style is ${style}, not mixed`);
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'plans-note-settings',
+    shows:
+      'Timeline: an existing general assignment selected, with the same settings a cooldown has',
+    init: tlInit(),
+    viewport: { width: 1440, height: 1500 },
+    steps: async (t) => {
+      await lookOpen(t);
+      await t.page.getByTestId('tl-note').first().click();
+      await t.page.getByTestId('note-settings').waitFor({ timeout: 5000 });
+      await t.page.getByLabel('Seconds on screen').waitFor({ timeout: 5000 });
+      await t.settle(400);
     },
   },
   {
@@ -3361,11 +3425,13 @@ scenes.push(
   },
   {
     name: 'plans-timeline-notes',
-    shows: 'Timeline: general assignments lane and the note popover',
+    shows: 'Timeline: general assignments lane and the new-note popover',
     init: tlInit(),
     steps: async (t) => {
       await tlOpen(t);
-      await t.page.getByTestId('tl-note').first().click();
+      await t.page
+        .locator('[data-lane="notes"]')
+        .click({ position: { x: 600, y: 4 } });
       await t.page.getByTestId('tl-note-popover').waitFor({ timeout: 5000 });
       await t.settle(300);
     },

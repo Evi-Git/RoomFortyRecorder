@@ -585,9 +585,15 @@ const TimelineBody = () => {
         {open && (
           <aside
             aria-label="Cast settings"
-            className="relative min-w-[280px] max-w-[350px] flex-[1_1_300px] border-l border-panel-line bg-panel p-5"
+            className="relative min-w-[280px] max-w-[350px] flex-[1_1_300px] border-l border-panel-line bg-panel"
           >
-            {panel()}
+            {/* The form is taller than the window: it stays in view and scrolls by itself. */}
+            <div
+              data-testid="tl-panel"
+              className="sticky top-0 max-h-[calc(100vh-7rem)] overflow-y-auto p-5"
+            >
+              {panel()}
+            </div>
           </aside>
         )}
       </div>

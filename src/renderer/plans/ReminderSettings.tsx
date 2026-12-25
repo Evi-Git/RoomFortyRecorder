@@ -380,7 +380,7 @@ const Fields = ({ ids }: ReminderSettingsProps) => {
               </Button>
             </ItemPicker>
             {hasNoteItem && (
-              <>
+              <span className="flex items-center gap-1">
                 <span>
                   {noteItem === undefined
                     ? 'Mixed'
@@ -407,7 +407,7 @@ const Fields = ({ ids }: ReminderSettingsProps) => {
                 >
                   Clear
                 </Button>
-              </>
+              </span>
             )}
           </div>
         )}
