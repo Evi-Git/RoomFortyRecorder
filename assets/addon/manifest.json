@@ -27,7 +27,7 @@
     "RoomForty_Loot/Setup.lua": "059b3bc5596b991a29fe05f9dd701aef70ec1577ca6333ca4d696fe2e128fd51",
     "RoomForty_Loot/Sync.lua": "b808b13b47c7f046956939a6ed64e5205738571617101cc8cb239b41e0c2a8bd",
     "RoomForty_Loot/Test.lua": "f14f354db7628dd34af7fc1dc450033804632410a32b341e5b6fb5b2f5f2953a",
-    "RoomForty_Loot/Trades.lua": "c9f67126ad03c107688db1f4d095a59b56a0ebd0d6ef59ace6bc1194516124da",
+    "RoomForty_Loot/Trades.lua": "fedc94d236cade04dad59ccfe6b59ef5973b292e09e0a660666548d2a1594a22",
     "RoomForty_QoL/AutoInvite.lua": "16cbe485d947534b310a0f0eb3d36c9c7514ac26573d6d46ffd500ec35a7e24d",
     "RoomForty_QoL/BattleRes.lua": "c776dc01aa7b2e2329b5fc11b9e7585012c2d6b9964768fdf62b5206bc257322",
     "RoomForty_QoL/CombatTimer.lua": "00a39d7fa864e49ed3370714578ec9fe80c63818dc337c899018e8322bb2106d",
