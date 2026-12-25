@@ -124,6 +124,7 @@ export const ROUTES = [
   { method: 'PUT', path: '/api/guild/:guild/members/:discordId/characters', access: 'charactersManage', note: 'Link or unlink characters for anyone (members.mjs checks charactersManage itself too).' },
   { method: 'GET', path: '/api/guild/:guild/plans', access: 'planView', note: 'Which cooldown plans exist (plans.mjs); ?encounterId=&difficultyId=. The plans themselves are shared documents (docs/plan/:id).' },
   { method: 'GET', path: '/api/guild/:guild/plans/bosses', access: 'planView', note: 'Bosses with pulls, by difficulty, for the planner (plan-info.mjs).' },
+  { method: 'POST', path: '/api/guild/:guild/plans/items', access: 'planView', note: 'Names, icons and use spells of the items on a plan, from the item cache (plan-items.mjs); { ids }, 50 at most.' },
   { method: 'GET', path: '/api/guild/:guild/plans/roster', access: 'planView', note: 'Raiders seen on a boss lately, with linked realms (plan-info.mjs); ?encounterId=&difficultyId=.' },
   { method: 'GET', path: '/api/guild/:guild/roster/report', access: 'rosterView', note: 'The team report: every roster character\'s gear, M+ and raid week (roster.mjs).' },
   { method: 'POST', path: '/api/guild/:guild/roster/refresh', access: 'rosterEdit', note: 'Fetch fresh armory and Raider.io data for the roster (roster.mjs); rate limited.' },

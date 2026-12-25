@@ -557,7 +557,12 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       // without `itemClass` is one from before they existed (see `items`).
       const stats = Array.isArray(item.preview_item?.stats) ? item.preview_item.stats : [];
       const mainStats = [...new Set(stats.map((st) => MAIN_STATS[st?.type?.type]).filter(Boolean))];
+      // Its "Use:" spell, for the cooldown planner (plan-items.mjs); 0 when
+      // it has none ("Equip:" effects aren't pressed).
+      const spells = Array.isArray(item.preview_item?.spells) ? item.preview_item.spells : [];
+      const use = spells.find((sp) => String(sp?.description ?? '').startsWith('Use:'));
       return {
+        useSpellId: Number(use?.spell?.id) || 0,
         name: item.name || '',
         quality: item.quality?.type || '',
         slot: item.inventory_type?.type || '',
@@ -600,7 +605,9 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       if (dirty) itemSave = itemSave.then(() => writeJson('items.json', itemCache)).catch(() => {});
     })().catch(() => {});
   };
-  const items = async (itemIds, budget = 30, waitMs = 5000) => {
+  // `withUse`: also wants `useSpellId`, so an item cached before there was one
+  // is fetched again first (and answered from the cache if that fails).
+  const items = async (itemIds, budget = 30, waitMs = 5000, { withUse = false } = {}) => {
     const ids = [...new Set(itemIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 400);
     itemCache ??= await readJson('items.json', {});
     const out = {};
@@ -608,6 +615,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
     const todo = ids.filter((id) => {
       const hit = itemCache[id];
       if (hit && !(hit.missing && Date.now() - (hit.checkedAt || 0) > ITEM_RETRY_MS)) {
+        if (withUse && configured && !hit.missing && hit.useSpellId === undefined) return true;
         if (!hit.missing) out[id] = hit;
         if (!hit.missing && hit.itemClass === undefined) stale.push(id);
         return false;
@@ -624,11 +632,12 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
           // eslint-disable-next-line no-await-in-loop
           const got = await Promise.all(batch.slice(i, i + 6).map((id) => fetchItemOnce(id).then((v) => [id, v])));
           got.forEach(([id, v]) => {
-            if (v) {
+            const kept = itemCache[id] && !itemCache[id].missing ? itemCache[id] : null;
+            if (v && !(v.missing && kept)) {
               itemCache[id] = v;
               dirty = true;
               if (!v.missing) out[id] = v;
-            }
+            } else if (kept) out[id] = kept;
             done += 1;
           });
         }
