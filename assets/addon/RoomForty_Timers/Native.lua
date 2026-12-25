@@ -1,0 +1,297 @@
+-- [RoomForty_Timers] What we hand to Blizzard before a fight: colors and sounds per
+-- ability, hiding its displays, and the game settings that needs. All of it is undone
+-- when switched off, and none of it happens with BigWigs or DBM, which own these.
+
+local RF = _G.RoomForty
+local Timers = RF.Timers
+local Native = {}
+Timers.Native = Native
+
+-- choice field -> trigger. Colors: warning text, bar, last seconds.
+local COLOR_FLAGS = { message = 0, bar = 1, emphasize = 2 }
+-- Sounds: warning shown, cast, last seconds.
+local SOUNDS = { soundWarn = 0, soundCast = 1, soundSoon = 2 }
+local HIDE_EVENTS = { "EDIT_MODE_LAYOUTS_UPDATED", "PLAYER_ENTERING_WORLD" }
+
+local colors, sounds = {}, {} -- what we set: eventId * 4 + trigger
+local bySpell, byName = nil, nil
+local hidden = nil -- what was there before we hid Blizzard's displays
+local pending = false
+local frame = nil
+
+local function call(api, name, ...)
+  local fn = type(api) == "table" and api[name]
+  if type(fn) ~= "function" then return false end
+  return pcall(fn, ...)
+end
+
+local function answer(api, name, ...)
+  local ok, value = call(api, name, ...)
+  if ok and not RF.IsSecret(value) then return value end
+  return nil
+end
+
+local function inFight()
+  if type(InCombatLockdown) == "function" and InCombatLockdown() then return true end
+  if type(IsEncounterInProgress) == "function" and IsEncounterInProgress() then return true end
+  return RF.EncounterBus ~= nil and RF.EncounterBus.GetState().inEncounter == true
+end
+
+-- ---- Which of Blizzard's events belong to a spell ---------------------------
+
+local function spellName(spellId)
+  local name = answer(_G.C_Spell, "GetSpellName", spellId)
+  return type(name) == "string" and name ~= "" and name or nil
+end
+
+local function buildMap()
+  if bySpell then return true end
+  local ids = answer(_G.C_EncounterEvents, "GetEventList")
+  if type(ids) ~= "table" or #ids == 0 then return false end
+  bySpell = {}
+  for i = 1, #ids do
+    local spellId = Timers.Sealed.EventSpell(ids[i])
+    if spellId then
+      bySpell[spellId] = bySpell[spellId] or {}
+      table.insert(bySpell[spellId], ids[i])
+    end
+  end
+  return true
+end
+
+--- Blizzard's event ids for a spell (by id, else by the same spell name), or nil.
+function Native.EventIds(spellId)
+  if not buildMap() then return nil end
+  if bySpell[spellId] then return bySpell[spellId] end
+  local name = spellName(spellId)
+  if not name then return nil end
+  if not byName then
+    byName = {}
+    for id, events in pairs(bySpell) do
+      local other = spellName(id)
+      if other then
+        byName[other] = byName[other] or {}
+        for i = 1, #events do table.insert(byName[other], events[i]) end
+      end
+    end
+  end
+  return byName[name]
+end
+
+-- ---- Colors and sounds -------------------------------------------------------
+
+local function colorOf(r, g, b, a)
+  if type(CreateColor) == "function" then return CreateColor(r, g, b, a) end
+  return { r = r, g = g, b = b, a = a }
+end
+
+local function wanted()
+  local wantColors, wantSounds = {}, {}
+  local muted = not RF.Audio.IsAudioAllowed("Timers")
+  Timers.Choices.Each(function(encounterId, spellId)
+    local events = Native.EventIds(spellId)
+    if not events then return end
+    local choice = Timers.Choices.Get(encounterId, spellId)
+    for i = 1, #events do
+      local base = events[i] * 4
+      for flag, trigger in pairs(COLOR_FLAGS) do
+        local color = choice.color
+        -- Transparent is how "don't show this one" reaches the game.
+        if color or choice[flag] == false then
+          wantColors[base + trigger] = colorOf(color and color.r or 1, color and color.g or 1,
+            color and color.b or 1, choice[flag] == false and 0 or 1)
+        end
+      end
+      for field, trigger in pairs(SOUNDS) do
+        if choice[field] and not muted then
+          local file, isKit = RF.Theme.FetchSound(choice[field])
+          if file and not isKit then
+            wantSounds[base + trigger] = { file = file, channel = RF.Audio.GetChannel(), volume = 1 }
+          end
+        end
+      end
+    end
+  end)
+  return wantColors, wantSounds
+end
+
+-- Make what Blizzard holds from us match `want`, touching only what we set.
+local function sync(set, want, method)
+  local api = _G.C_EncounterEvents
+  for key in pairs(set) do
+    if not want[key] then
+      call(api, method, math.floor(key / 4), key % 4, nil)
+      set[key] = nil
+    end
+  end
+  for key, value in pairs(want) do
+    if call(api, method, math.floor(key / 4), key % 4, value) then set[key] = true end
+  end
+end
+
+--- True when Blizzard plays our sound for this spell, so we must not.
+function Native.IsBound(spellId, trigger)
+  local events = next(sounds) and Native.EventIds(spellId)
+  for i = 1, events and #events or 0 do
+    if sounds[events[i] * 4 + trigger] then return true end
+  end
+  return false
+end
+
+-- ---- Game settings ----------------------------------------------------------
+
+local function getCvar(name)
+  if type(GetCVar) ~= "function" then return nil end
+  local ok, value = pcall(GetCVar, name)
+  return ok and value or nil
+end
+
+local function setCvar(name, value)
+  if type(SetCVar) == "function" then pcall(SetCVar, name, value) end
+end
+
+local function stored()
+  local db = RF.Profile.GetDB()
+  return type(db.timersCvars) == "table" and db.timersCvars or nil
+end
+
+-- Raised once: if the player turns it off again afterwards, that stays.
+local function raise(name)
+  local saved = stored()
+  if (saved and saved[name] ~= nil) or getCvar(name) ~= "0" then return end
+  local db = RF.Profile.GetDB()
+  db.timersCvars = saved or {}
+  db.timersCvars[name] = "0"
+  setCvar(name, "1")
+end
+
+local function restore(name)
+  local saved = stored()
+  if not saved or saved[name] == nil then return end
+  if getCvar(name) == "1" then setCvar(name, saved[name]) end
+  saved[name] = nil
+  if not next(saved) then RF.Profile.GetDB().timersCvars = nil end
+end
+
+-- ---- Hiding Blizzard's displays (by transparency, never by removing them) ----
+
+local function views()
+  local timeline = _G.EncounterTimeline
+  if not timeline then return nil end
+  return timeline.TrackView, timeline.TimerView
+end
+
+local function fade(view)
+  if not view or not view.SetAlpha then return end
+  if hidden.alpha[view] == nil then
+    local ok, alpha = pcall(view.GetAlpha, view)
+    hidden.alpha[view] = ok and alpha or 1
+  end
+  pcall(view.SetAlpha, view, 0)
+end
+
+local function applyHiding()
+  local track, timer = views()
+  fade(track)
+  fade(timer)
+  local api = _G.C_EncounterWarnings
+  call(api, "SetPlayCustomSoundsWhenHidden", true)
+  call(api, "SetWarningsShown", false)
+end
+
+local function restoreWarnings()
+  if not hidden then return end
+  local api = _G.C_EncounterWarnings
+  call(api, "SetPlayCustomSoundsWhenHidden", hidden.sounds == true)
+  call(api, "SetWarningsShown", hidden.shown ~= false)
+end
+
+local function show()
+  if not hidden then return end
+  for view, alpha in pairs(hidden.alpha) do pcall(view.SetAlpha, view, alpha) end
+  restoreWarnings()
+  hidden = nil
+end
+
+function Native.IsHidingWarnings()
+  return hidden ~= nil
+end
+
+-- ---- One path ----------------------------------------------------------------
+
+local function listen(event, on)
+  if not frame then
+    if not on or type(CreateFrame) ~= "function" then return end
+    frame = CreateFrame("Frame")
+    frame:SetScript("OnEvent", function(_, name)
+      if name == "PLAYER_REGEN_ENABLED" then
+        if pending then Native.Update() end
+      elseif hidden then
+        applyHiding()
+      end
+    end)
+  end
+  if on then
+    pcall(frame.RegisterEvent, frame, event)
+  else
+    pcall(frame.UnregisterEvent, frame, event)
+  end
+end
+
+local function hideEvents(on)
+  for i = 1, #HIDE_EVENTS do listen(HIDE_EVENTS[i], on) end
+end
+
+--- Bring Blizzard's side in line with the switch and the choices. In a fight it
+--- waits for the end.
+function Native.Update()
+  local active = Timers.IsOn() and not Timers.HasBossMod()
+  if not active and not (next(colors) or next(sounds) or hidden or stored()) then
+    pending = false
+    listen("PLAYER_REGEN_ENABLED", false)
+    return
+  end
+  if inFight() then
+    pending = true
+    listen("PLAYER_REGEN_ENABLED", true)
+    return
+  end
+  pending = false
+  listen("PLAYER_REGEN_ENABLED", false)
+
+  local wantColors, wantSounds = {}, {}
+  if active then wantColors, wantSounds = wanted() end
+  sync(colors, wantColors, "SetEventColor")
+  sync(sounds, wantSounds, "SetEventSound")
+
+  local hide = active and RF.Profile.Get("timers.hideBlizzard") == true
+  if active then raise("combatWarningsEnabled") else restore("combatWarningsEnabled") end
+  if hide then
+    raise("encounterTimelineEnabled")
+    raise("encounterWarningsEnabled")
+    if not hidden then
+      local api = _G.C_EncounterWarnings
+      hidden = { alpha = {}, sounds = answer(api, "GetPlayCustomSoundsWhenHidden"), shown = answer(api, "GetWarningsShown") }
+    end
+    applyHiding()
+  else
+    show()
+    restore("encounterTimelineEnabled")
+    restore("encounterWarningsEnabled")
+  end
+  hideEvents(hide)
+end
+
+--- Switched off. `Update` sees that and undoes everything of ours.
+function Native.Release()
+  Native.Update()
+end
+
+RF.RegisterCallback("ENCOUNTER_STARTED", Native, function()
+  if hidden then applyHiding() end
+end)
+RF.RegisterCallback("ENCOUNTER_ENDED", Native, function()
+  if pending then Native.Update() end
+end)
+-- The warning switches outlive a reload, so they go back before one.
+RF.RegisterCallback("CORE_LOGOUT", Native, restoreWarnings)
