@@ -11341,6 +11341,15 @@ test("6.7: a sound is found by its name without color codes", function()
     assertEqual(lists, 1, "the lookup is built once")
     assertEqual(RF.Theme.FetchSound("Horn"), nil)
     assertEqual(lists, 2, "a miss only looks whether the list grew")
+    -- A countdown asks for its clip on every frame, also when nobody has that clip.
+    local gsub, cleaned = string.gsub, 0
+    string.gsub = function(...) cleaned = cleaned + 1 return gsub(...) end
+    local asked = pcall(function()
+      for _ = 1, 50 do RF.Theme.FetchSound("Horn") end
+    end)
+    string.gsub = gsub
+    assertTrue(asked)
+    assertEqual(cleaned, 0, "a name is cleaned once, not on every ask")
     names[#names + 1] = "|cff112233Horn|r" -- another addon registers later
     assertEqual(RF.Theme.FetchSound("Horn"), "Interface\\|cff112233Horn|r")
   end)
