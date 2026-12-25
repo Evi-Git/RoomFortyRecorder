@@ -1,7 +1,12 @@
+// Item names are read live from a module-level cache (itemInfo.ts), so the
+// React Compiler must not memoize here.
+'use no memo';
+
 // [RoomFortyRecorder] Cooldown plans: one placed cooldown's details and
 // settings (design D's cast panel: at, covers, ready again, timer, countdown,
 // note, snap to a boss cast, remove). Used by the Timeline (side panel) and
-// the Grid (Alt+right-click, 'popover'). Every field change is one send.
+// the Grid (Alt+right-click, 'popover'). Every field change is one send. With
+// other lines selected too it shows their shared settings (LinesSettings).
 import React from 'react';
 import { X } from 'lucide-react';
 import { getWoWClassColor } from '../rendererutils';
@@ -9,6 +14,10 @@ import type { WoWCharacterClassType } from 'main/constants';
 import { Button } from '../components/Button/Button';
 import { cn } from '../components/utils';
 import { usePlanEditor } from './editor';
+import { useItem } from './itemInfo';
+import LinesSettings from './LinesSettings';
+import { cdName } from './planItems';
+import ReminderSettings, { FIELD, useDraft } from './ReminderSettings';
 import {
   castWindows,
   clock,
@@ -42,40 +51,18 @@ export type CastSettingsProps = {
   variant?: 'panel' | 'popover';
 };
 
-const FIELD =
-  'h-8 w-full rounded-md border border-input bg-walnut px-2 text-[13px] text-foreground-lighter disabled:opacity-100';
-
-/** A text field that applies on blur or Enter; remote changes replace the draft. */
-const useDraft = (stored: string) => {
-  const [draft, setDraft] = React.useState<{
-    base: string;
-    text: string;
-  } | null>(null);
-  const text = draft && draft.base === stored ? draft.text : stored;
-  return {
-    text,
-    edit: (v: string) => setDraft({ base: stored, text: v }),
-    done: () => setDraft(null),
-    dirty: text !== stored,
-  };
-};
-
-const CastSettings = ({
-  cdId,
-  onClose,
-  variant = 'panel',
-}: CastSettingsProps) => {
+const OneCast = ({ cdId, onClose, variant = 'panel' }: CastSettingsProps) => {
   const { plan, doc, timeline: tl, mayEditCd } = usePlanEditor();
   const uid = React.useId();
   const cd = Object.hasOwn(plan.cds, cdId) ? plan.cds[cdId] : null;
   const at = useDraft(cd ? clock(cd.t) : '');
-  const note = useDraft(cd?.note ?? '');
+  const item = useItem(cd?.itemId);
   const row = cd && Object.hasOwn(plan.rows, cd.row) ? plan.rows[cd.row] : null;
   if (!cd || !row) return null;
 
   const timeline = tl.timeline;
   const spell = planSpell(cd.spellId);
-  const name = spell?.name ?? `Spell ${cd.spellId}`;
+  const name = cdName(cd, item.info?.name);
   const color = getWoWClassColor(
     (rowClass(row) || 'UNKNOWN') as WoWCharacterClassType,
   );
@@ -121,13 +108,6 @@ const CastSettings = ({
     if (!pin) return;
     doc.send(switchTimer('cds', cdId, value, pin));
   };
-  const applyNote = () => {
-    const v = note.text.trim();
-    note.done();
-    if (v === (cd.note ?? '')) return;
-    doc.send(setCdSetting(cdId, 'note', v || null));
-  };
-
   const timerOption = (
     m: TimerMode,
     label: string,
@@ -166,7 +146,8 @@ const CastSettings = ({
     >
       <div className="flex items-center gap-2.5">
         <ChipIcon
-          spellId={cd.spellId}
+          spellId={cd.showSpellId ?? cd.spellId}
+          itemId={cd.showSpellId ? undefined : cd.itemId}
           size={36}
           mark={spell?.abbr}
           className="rounded-lg"
@@ -251,55 +232,22 @@ const CastSettings = ({
         {timerOption('pull', 'From pull', 'Counts from the pull, always.')}
       </fieldset>
 
-      <label
-        className="flex flex-col gap-1.5 text-foreground"
-        htmlFor={`${uid}-note`}
-      >
-        Reminder text
-        {may ? (
-          <input
-            id={`${uid}-note`}
-            className={FIELD}
-            maxLength={120}
-            placeholder="Shown with the icon in NSRT"
-            value={note.text}
-            onChange={(e) => note.edit(e.target.value)}
-            onBlur={applyNote}
-            onKeyDown={(e) => e.key === 'Enter' && applyNote()}
-          />
-        ) : (
-          <span className="text-foreground-lighter">{cd.note || 'None'}</span>
-        )}
-      </label>
-
-      <label
-        className="flex flex-col gap-1.5 text-foreground"
-        htmlFor={`${uid}-cd`}
-      >
-        Countdown
-        {may ? (
-          <select
-            id={`${uid}-cd`}
-            className={FIELD}
-            value={cd.countdown ?? 0}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              doc.send(setCdSetting(cdId, 'countdown', n ? n : null));
-            }}
-          >
-            <option value={0}>Off</option>
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-              <option key={n} value={n}>
-                {n} s before
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="text-foreground-lighter">
-            {cd.countdown ? `${cd.countdown} s before` : 'Off'}
+      {may ? (
+        <ReminderSettings ids={[cdId]} />
+      ) : (
+        <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+          <span className="text-foreground">Reminder text</span>
+          <span>{cd.note || 'None'}</span>
+          <span className="text-foreground">Countdown</span>
+          <span>
+            {cd.countdown === undefined
+              ? "Raider's setting"
+              : cd.countdown
+                ? `${cd.countdown} s before`
+                : 'Off'}
           </span>
-        )}
-      </label>
+        </div>
+      )}
 
       {may && (
         <div className="flex gap-2">
@@ -330,6 +278,19 @@ const CastSettings = ({
         Every change is in Versions.
       </p>
     </section>
+  );
+};
+
+const CastSettings = (props: CastSettingsProps) => {
+  const { selection } = usePlanEditor();
+  return selection.size > 1 && selection.has(props.cdId) ? (
+    <LinesSettings
+      ids={[...selection]}
+      onClose={props.onClose}
+      variant={props.variant}
+    />
+  ) : (
+    <OneCast {...props} />
   );
 };
 
