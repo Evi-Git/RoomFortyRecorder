@@ -241,16 +241,23 @@ on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
   sends one `L_ROLL` per item and opens one session per boss. The boss is the
   last kill of the past 10 minutes, else 0. A later roll opens another session.
-- **Everyone else:** on `L_ROLL`, passes on at most `c` open rolls of `l` that
-  nobody rolled by hand. A word that beats the roll window is kept 60 s.
+- **Everyone else:** `L_ROLL` names an item and a count, not a roll, so per item
+  they count the windows seen (rolled by hand or not) and the drops the leader
+  has rolled on, and pass only when the leader's count is at least the windows'.
+  Both are forgotten 60 s after the last window or word for that item (windows
+  still up are counted again) and survive a `/reload`. `L_ROLL` still unsent
+  after 60 s is dropped.
+- A pass by hand (or by another addon) after our Need means the roll is not ours.
+  A window closing within 2 s of its end has timed out.
 - **Item strings** in `L_ROLL` and sessions have the link level and spec fields
   blank, as those differ per viewer. Match bag items with
   `Loot.Rolls.ItemString(link)`.
 - **`/reload`:** `RoomFortyDB.lootRolls` holds the last kill, won drops not in a
-  session yet and the roll ids dealt with; rolls still up are picked up again.
-  Lost: a roll the server registered but whose window had not closed before the
-  reload, the leader's word to a raider who reloads, and unsaved data after a
-  crash or disconnect. Those go by hand.
+  session yet, the roll ids dealt with and what was seen per item, one table per
+  character; rolls still up are picked up again. Saved drops wait up to 30 s for
+  the roster to say we lead again. Lost: a roll the server registered but whose
+  window had not closed before the reload, a word that was not heard, and unsaved
+  data after a crash or disconnect. Those go by hand.
 - Losing the lead or switching off stops rolling and posting at once; drops won
   and not in a session are reported in chat.
 - `/rf loot add [item link] [count]` (council with lead or assist) opens a
@@ -454,16 +461,23 @@ writes through `Loot.Answer`.
 
 - **Opens by itself** for an item you can use, in an open session, that you
   haven't answered, for 5 minutes (`Popup.ANSWER_SECONDS`) from the session
-  opening, or from "ask again". `/rf loot answer` opens it any time until the
-  session is closed.
+  opening, or from "ask again". `/rf loot answer` opens it until the session is
+  closed, for up to a day (`Popup.OPEN_SECONDS`) from the opening or "ask again".
+  A stamp ahead of the raider's clock counts from when it was first seen.
 - **Lists** every such drop from all open sessions, newest boss first. Skipped and
   fully awarded ones leave; one awarded to you says so for 60 s. Drops for other
   classes are counted on one line and listed on request.
-- **Closed by hand** (X or Escape) it stays closed until a new session, an "ask
+- **Closed by hand** (X or Escape) it stays closed until a new drop, an "ask
   again" or the command. Saved in `RoomFortyDB.lootPopupHidden`.
 - **Fights:** hidden in combat and during an encounter, back 1 s later if there is
-  something to answer. A typed note and the scroll position are kept.
+  something to answer or a changed note is still unsent. While the game still
+  reports a fight it tries again every second. A typed note and the scroll
+  position are kept.
 - **Notes** are only sent with an answer, or on Enter once you have answered. A
-  change keeps the worn item levels first sent.
+  change keeps the worn item levels first sent. "Ask again" keeps the old note
+  as a draft.
+- **Not in a group:** an answer can't be sent, so it isn't saved; the raider is
+  told and the card stays open.
 - A test session works with the module off; its made-up items are open to every
   class.
+- With the module off nothing is saved except for a test session.

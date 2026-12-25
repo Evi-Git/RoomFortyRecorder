@@ -513,6 +513,151 @@ test_("6.2b popup: a long list stays on the screen and scrolls", function(w, lea
   assertTrue(popup(c).ui.list.track:IsShown())
 end)
 
+test_("6.2b popup: closing early doesn't hide drops that arrive afterwards", function(w, lead, c)
+  assert(lead.Loot.Open({ b = 1, d = 15, items = { { l = RING }, { l = HELM } } }))
+  local late = table.remove(w.bus) -- the second drop is still on its way
+  W.advance(w, 1)
+  click(frame(c).closeBtn)
+  W.hear(c, late)
+  W.advance(w, 5)
+  assertTrue(shown(c))
+end)
+
+test_("6.2b popup: it keeps trying while the game still says we are fighting", function(w, lead, c)
+  drop(w, lead)
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  c.env.IsEncounterInProgress = function() return true end
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 3)
+  for _ = 1, 20 do c.RF.FireCallback("LOOT_CHANGED", nil, nil) end
+  W.advance(w, 3)
+  assertFalse(shown(c))
+  assertEqual(#c.timers, 1, "one retry at a time")
+  c.env.IsEncounterInProgress = function() return false end
+  W.advance(w, 1)
+  assertTrue(shown(c))
+end)
+
+test_("6.2b popup: a fight doesn't lose a note not yet sent under Change", function(w, lead, c)
+  local sid = drop(w, lead)
+  press(card(c, sid), "BIS")
+  W.advance(w, 1)
+  click(card(c, sid).change)
+  W.advance(w, 1)
+  click(card(c, sid).note)
+  typeNote(card(c, sid), "actually main spec")
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  c.RF.FireCallback("ENCOUNTER_STARTED", {})
+  c.RF.FireCallback("ENCOUNTER_ENDED", {})
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 2)
+  assertTrue(shown(c))
+  assertEqual(card(c, sid).noteBox:GetText(), "actually main spec")
+  click(frame(c).closeBtn) -- closed by hand, the draft doesn't bring it back
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 2)
+  assertFalse(shown(c))
+end)
+
+test_("6.2b popup: /rf loot answer lists sessions up to a day old", function(w, lead, c)
+  local sid = drop(w, lead)
+  w.time = w.time + 23 * 3600
+  assertEqual(#popup(c).Collect(true).rows, 1)
+  w.time = w.time + 2 * 3600
+  assertEqual(#popup(c).Collect(true).rows, 0)
+  assertFalse(popup(c).Open())
+  lead.Loot.SetItemState(sid, 1, "again") -- asked again, it is current once more
+  W.advance(w, 1)
+  assertEqual(#popup(c).Collect(true).rows, 1)
+end)
+
+test_("6.2b popup: asked again, the old note is there as a draft", function(w, lead, c)
+  local sid = drop(w, lead)
+  click(card(c, sid).note)
+  typeNote(card(c, sid), "weak ring")
+  press(card(c, sid), "BIS")
+  W.advance(w, 1)
+  lead.Loot.SetItemState(sid, 1, "again")
+  W.advance(w, 1)
+  local crd = card(c, sid)
+  assertTrue(crd.noteBox:IsShown(), "seen before it is sent again")
+  assertEqual(crd.noteBox:GetText(), "weak ring")
+  assertFalse(crd.noteBox:HasFocus())
+  click(crd.note)
+  assertFalse(crd.noteBox:IsShown(), "it can still be put away")
+  press(crd, "Major")
+  assertEqual(mine(c, sid).n, "weak ring")
+end)
+
+test_("6.2b popup: an answer that can't be sent says so and is kept to try again", function(w, lead, c)
+  local sid = drop(w, lead, { RING, HELM })
+  press(card(c, sid, 2), "Pass")
+  W.advance(w, 1)
+  w.group = { "Oldlead", "Newlead", "Officer" }
+  c.Loot.OnRosterUpdate()
+  W.advance(w, 1)
+  click(card(c, sid).note)
+  typeNote(card(c, sid), "weak ring")
+  c.chat = {}
+  press(card(c, sid), "BIS")
+  W.advance(w, 1)
+  assertEqual(#c.chat, 1)
+  assertTrue(string.find(c.chat[1], "not in the raid", 1, true) ~= nil, c.chat[1])
+  assertEqual(mine(c, sid), nil)
+  assertTrue(string.find(labels(card(c, sid)), "BIS", 1, true) ~= nil, "the card stays open")
+  assertEqual(card(c, sid).noteBox:GetText(), "weak ring")
+  click(card(c, sid, 2).change)
+  W.advance(w, 1)
+  press(card(c, sid, 2), "Pass")
+  assertEqual(#c.chat, 1, "nothing changed, nothing to say")
+
+  w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+  c.Loot.OnRosterUpdate()
+  press(card(c, sid), "BIS")
+  W.advance(w, 3)
+  assertEqual(lead.Loot.Session.Answer(lead.Loot.Get(sid), 1, key("Raider")).n, "weak ring")
+end)
+
+test_("6.2b popup: a stamp from the future never stretches the clock", function(w, lead, c)
+  local sid = drop(w, lead)
+  lead.RF.Profile.GetDB().lootSeq = (w.time + 3600) * 1000
+  lead.Loot.SetItemState(sid, 1, "again")
+  W.advance(w, 1)
+  assertEqual(frame(c).time:GetText(), "5:00")
+  W.advance(w, 60)
+  assertEqual(frame(c).time:GetText(), "4:00", "and it counts down")
+  W.advance(w, 241)
+  assertFalse(shown(c))
+  local other = drop(w, lead)
+  lead.RF.Profile.GetDB().lootSeq = (w.time + 3600) * 1000
+  lead.Loot.Award(other, 1, 1, key("Raider"), "tmog")
+  W.advance(w, 1)
+  assertTrue(popup(c).Open())
+  W.advance(w, 61)
+  assertEqual(card(c, other), nil, "You won this still ends")
+end)
+
+test_("6.2b popup: with the module off nothing is saved, except for a test session", function(w, lead, c)
+  local real = drop(w, lead)
+  c.RF.SetModuleEnabled("Loot", false)
+  local db = c.RF.Profile.GetDB()
+  db.lootPopupHidden = nil
+  popup(c).OnEvent("PLAYER_REGEN_DISABLED")
+  popup(c).OnEvent("PLAYER_REGEN_ENABLED")
+  W.advance(w, 3)
+  assertEqual(db.lootPopupHidden, nil)
+  c.Loot.Command("test")
+  W.advance(w, 1)
+  click(frame(c).closeBtn)
+  local n = 0
+  for sid in pairs(db.lootPopupHidden) do
+    n = n + 1
+    assertTrue(sid ~= real and c.Loot.Get(sid).x ~= nil)
+  end
+  assertEqual(n, 1)
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()
