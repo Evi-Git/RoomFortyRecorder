@@ -11,6 +11,7 @@ import {
 import { hasModalDialog, isTyping, usePlanEditor } from '../editor';
 import { addCd, moveCd, newId, PlanCd, removeCd, setCdSetting } from '../model';
 import { clock, phaseFieldsFor } from '../layout';
+import { cdSettingsOf } from '../look';
 import CastSettings from '../CastSettings';
 import Toolbar, { PullMenu } from './Toolbar';
 import Footer from './Footer';
@@ -310,7 +311,12 @@ const TimelineBody = () => {
     window.addEventListener('pointerup', up);
   };
 
-  const rowClick = (e: React.MouseEvent, rowId: string, spellId: number) => {
+  const rowClick = (
+    e: React.MouseEvent,
+    rowId: string,
+    spellId: number,
+    itemId?: number,
+  ) => {
     if (justDragged.current || e.ctrlKey || e.metaKey || e.altKey) return;
     if ((e.target as HTMLElement).closest('[data-chip]')) return;
     if (!mayEditCd(null, rowId)) return;
@@ -327,6 +333,7 @@ const TimelineBody = () => {
       ...phaseFieldsFor(timeline, at),
     };
     if (anchor) cd.anchor = anchor;
+    if (itemId) cd.itemId = itemId;
     const id = newId('c');
     doc.send(addCd(id, cd));
     setSelection([id]);
@@ -351,11 +358,7 @@ const TimelineBody = () => {
           row: c.row,
           spellId: c.spellId,
           dt: tenth(c.t - t0),
-          settings: {
-            ...(c.note ? { note: c.note } : {}),
-            ...(c.timer ? { timer: c.timer } : {}),
-            ...(c.countdown ? { countdown: c.countdown } : {}),
-          },
+          settings: cdSettingsOf(c),
         })),
     });
     flash(

@@ -22,12 +22,14 @@ import {
   characterKey,
   planDocId,
   removeCd,
+  removeNote,
   setTimelinePull,
   weekOf,
 } from './model';
 import { getTimeline, listBosses, PlanBoss } from './api';
 import { usePlanDoc } from './usePlanDoc';
 import { onTimeline } from './layout';
+import { isNoteId, lineOf } from './look';
 import {
   Clipboard,
   hasModalDialog,
@@ -118,6 +120,7 @@ const PlansPage = () => {
 
   // ---- Which boss --------------------------------------------------------------
   const [bosses, setBosses] = React.useState<PlanBoss[] | null>(null);
+  const [lookSupported, setLookSupported] = React.useState(false);
   const [bossError, setBossError] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<{
     encounterId: number;
@@ -143,7 +146,10 @@ const PlansPage = () => {
     let live = true;
     listBosses().then((r) => {
       if (!live) return;
-      if (r.ok) setBosses(r.data.bosses);
+      if (r.ok) {
+        setBosses(r.data.bosses);
+        setLookSupported(r.data.planLook === true);
+      }
       // An older guild server has no planner routes yet.
       else if (r.status === 404)
         setBossError(
@@ -304,13 +310,11 @@ const PlansPage = () => {
     (ids: Iterable<string>) => setPicks({ docId, ids: [...ids] }),
     [docId],
   );
-  // Selected cooldowns that are gone (someone removed them) drop out.
+  // Selected cooldowns and notes that are gone (someone removed them) drop out.
   const selection: ReadonlySet<string> = React.useMemo(
     () =>
       new Set(
-        picks.docId === docId
-          ? picks.ids.filter((id) => Object.hasOwn(plan.cds, id))
-          : [],
+        picks.docId === docId ? picks.ids.filter((id) => lineOf(plan, id)) : [],
       ),
     [picks, docId, plan],
   );
@@ -355,12 +359,16 @@ const PlansPage = () => {
       } else if (e.key === 'Escape' && selection.size) {
         setSelection([]);
       } else if (e.key === 'Delete' && selection.size) {
-        const ids = [...selection].filter(
-          (id) => Object.hasOwn(plan.cds, id) && mayEditCd(plan.cds[id]),
+        const ids = [...selection].filter((id) =>
+          isNoteId(id)
+            ? grants.planEditAll
+            : Object.hasOwn(plan.cds, id) && mayEditCd(plan.cds[id]),
         );
         if (ids.length) {
           e.preventDefault();
-          doc.send(ids.flatMap((id) => removeCd(id)));
+          doc.send(
+            ids.flatMap((id) => (isNoteId(id) ? removeNote(id) : removeCd(id))),
+          );
           setSelection([]);
         }
       }
@@ -409,6 +417,7 @@ const PlansPage = () => {
           myKeys,
           mayEditCd,
           mayEditAll: grants.planEditAll,
+          lookSupported,
           selection,
           setSelection,
           clipboard,

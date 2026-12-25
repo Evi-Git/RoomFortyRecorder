@@ -5,6 +5,8 @@
 // Validation messages are not repeated in the app: when the server refuses a
 // batch, its message is shown as it is.
 
+import type { PlanLook } from './look';
+
 // ---- Data ---------------------------------------------------------------------
 
 export type PlanRow = {
@@ -65,9 +67,16 @@ export type PlanCd = {
   anchor?: PlanAnchor;
   /** Wave 2b. Left out: 'phase' when the plan's timeline has phases. */
   timer?: TimerMode;
-  /** Seconds of countdown before the cast in game (NSRT `countdown`), 1 to 10. */
+  /**
+   * Seconds of countdown before the cast in game (NSRT `countdown`), 0 to 10.
+   * 0 = none. Left out: each raider's own setting.
+   */
   countdown?: number;
-};
+  /** The item it is about (potion, healthstone, on-use gear); `spellId` is then its use spell. */
+  itemId?: number;
+  /** Show this spell's icon and name in game instead (WoWUtils' spell ID override). */
+  showSpellId?: number;
+} & PlanLook;
 
 export type PlanNote = {
   t: number;
@@ -77,8 +86,12 @@ export type PlanNote = {
   /** Wave 2b. Left out: everyone. */
   who?: NoteWho;
   timer?: TimerMode;
+  /** As on a cooldown. */
   countdown?: number;
-};
+  /** An icon for the note: a spell's or an item's (a spell wins). */
+  spellId?: number;
+  itemId?: number;
+} & PlanLook;
 
 export type PlanData = {
   v: 1;
