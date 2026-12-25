@@ -11795,6 +11795,41 @@ runMockedWoWTests(qolDisplayTests)
     assertEqual(raider.Loot.LootLeader(), key("Oldlead"), "it ended while we couldn't see them")
   end)
 
+  test("6.2a loot: a member with an older council list doesn't end a hand-over for the others", function()
+    local w, old, new, raider, officer = raid()
+    w.group[5], w.assist.Spare = "Spare", true
+    local spare = client(w, "Spare")
+    advance(w, 30)
+    new.env.RoomForty_Data.loot.setup.council = { key("Newlead"), key("Officer"), key("Oldlead") }
+    assertTrue(old.Loot.HandOver(key("Spare")))
+    advance(w, 70) -- Newlead gives up on it
+    local function regroup(...)
+      w.group = { ... }
+      for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+      advance(w, 30)
+    end
+    for _ = 1, 2 do -- the first newcomer tells Newlead, the second asks Newlead
+      without(w, raider)
+      regroup("Oldlead", "Newlead", "Officer", "Spare")
+      w.group[5] = "Raider"
+      raider = client(w, "Raider")
+      regroup("Oldlead", "Newlead", "Officer", "Spare", "Raider")
+    end
+    for _, c in ipairs({ old, officer, spare, raider }) do
+      assertEqual(c.Loot.LootLeader(), key("Spare"), c.name)
+    end
+  end)
+
+  test("6.2a loot: a hand-over that arrives before its target's promotion waits for it", function()
+    local w, old, new, raider = raid()
+    w.assist.Officer = nil
+    raider.Loot.OnRosterUpdate()
+    sendRaw(w, old, "L_LEAD", { c = key("Officer"), q = w.time * 1000 }, raider)
+    w.assist.Officer = true
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.Loot.LootLeader(), key("Officer"))
+  end)
+
   test("6.2a loot: someone who drops out and is back at once is still caught up", function()
     local w, old = raid()
     local sid = openBoss(w, old)

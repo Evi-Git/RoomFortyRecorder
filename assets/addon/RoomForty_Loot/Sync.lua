@@ -264,8 +264,10 @@ local function applyLead(target, q, by, fromState)
     local members, complete = roster()
     local m = members[target]
     if not (Setup.IsCouncil(target) and m and m.assist) then
-      -- One already taken up by others that can't hold any more has ended.
-      if not (fromState and complete and members[RF.GetPlayerKey()]) then return false end
+      -- One already taken up by others that can't hold any more has ended. Only the
+      -- roster decides that: our own council list may be older than theirs.
+      local lost = complete and members[RF.GetPlayerKey()] and not (m and m.assist)
+      if not (fromState and lost) then return false end
       target = nil
     end
   end
