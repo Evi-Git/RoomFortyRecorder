@@ -725,6 +725,43 @@ test("6.2d trades: the reagent bag is looked in too", function()
   assertFalse(old.Loot.Trades.Owed()[1].about, "found, with its timer")
 end)
 
+test("6.2d trades: what the closing trade window reports doesn't change what was traded", function()
+  for _, event in ipairs({ "TRADE_PLAYER_ITEM_CHANGED", "TRADE_ACCEPT_UPDATE" }) do
+    local w, old = raid()
+    local sid = open(w, old)
+    award(w, old, sid, 1, 1, "Raider")
+    give(old, 1, RING, 6000)
+    show(w, old, "Raider")
+    fire(old, "TRADE_PLAYER_ITEM_CHANGED", 1)
+    if event == "TRADE_ACCEPT_UPDATE" then fire(old, "TRADE_ACCEPT_UPDATE", 1, 1) end
+    fire(old, "TRADE_CLOSED")
+    old.slots = {} -- the game empties the window as it closes
+    fire(old, event, 1, 0)
+    fire(old, "UI_INFO_MESSAGE", 1, "Trade complete.")
+    assertFalse(owes(old, sid, 1, 1), event)
+  end
+end)
+
+test("6.2d trades: a locked bag slot is left alone for the next copy", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  give(old, 1, RING, 5000)
+  give(old, 2, RING, 6000)
+  old.bag[1].locked = true
+  show(w, old, "Raider")
+  assertEqual(old.slots[1], old.bag[2])
+end)
+
+test("6.2d ledger: another lead changing the answer changes our row", function()
+  local w, old, new = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  local r = old.Loot.Get(sid).items[1].awards[1].r
+  award(w, new, sid, 1, 1, "Raider", "os-m")
+  assertEqual(rows(old)[r].response, "OS/M+")
+end)
+
 test("6.2d ledger: never a test session; old and surplus rows are dropped", function()
   local w, old = raid()
   old.Loot.Command("test")
