@@ -326,7 +326,14 @@ local function remainingKey(rem, decThreshold)
   return math.ceil(rem)
 end
 
+-- Rows may be up. The engine clears on every tick with nothing to show.
+local rowsUp = false
+
 function Display.ClearReminders()
+  if not rowsUp then
+    return
+  end
+  rowsUp = false
   styleStale = true
   for i = 1, #itemPool do
     itemPool[i]:Hide()
@@ -355,6 +362,7 @@ function Display.RenderReminders(visibleList)
   end
 
   local st = refreshStyle()
+  rowsUp = true
   local defaultMode = st.defaultMode
   local barGrowth, barW, barH, barSpacing = st.barGrowth, st.barW, st.barH, st.barSpacing
   local barTwoLine, barFontSize, barTex = st.barTwoLine, st.barFontSize, st.barTex
@@ -535,7 +543,8 @@ function Display.RenderReminders(visibleList)
       if entryChanged then
         w._entry = rem
         -- Text-only reminders have no icon of their own.
-        w._prefix = withIcon and (rem.spellId or rem.itemId) and RF.Widgets.InlineIcon(resolveReminderIcon(rem)) or ""
+        w._prefix = (withIcon or effMode == "circle") and (rem.spellId or rem.itemId)
+          and RF.Widgets.InlineIcon(resolveReminderIcon(rem)) or ""
         if effMode == "bar" or effMode == "icon" then
           w.iconTex:SetTexture(resolveReminderIcon(rem))
           w.label:SetText(getFormattedText(rem))
@@ -550,8 +559,7 @@ function Display.RenderReminders(visibleList)
           local tHex = isUrgent and "f87171" or "38bdf8"
           w.label:SetText(w._prefix .. getFormattedText(rem) .. "  |cff" .. tHex .. "(" .. remStr .. ")|r")
         elseif effMode == "circle" then
-          local icon = (rem.spellId or rem.itemId) and resolveReminderIcon(rem) or nil
-          w.label:SetText(RF.Widgets.FormatRingLabel(icon, getFormattedText(rem), remStr))
+          w.label:SetText(RF.Widgets.FormatRingLabel(nil, w._prefix .. getFormattedText(rem), remStr))
         else
           w.timer:SetText(remStr)
         end
@@ -649,10 +657,28 @@ local function setNoteHeader(key, sourceTag, status)
   end
 end
 
+-- The note's size and what is shown change rarely: a tick leaves them alone.
+local function setShown(region, shown)
+  if region:IsShown() ~= shown then
+    region[shown and "Show" or "Hide"](region)
+  end
+end
+
+local function sizeNote(width, height)
+  if math.abs(noteAnchor:GetWidth() - width) > 0.5 or math.abs(noteAnchor:GetHeight() - height) > 0.5 then
+    noteAnchor:SetSize(width, height)
+  end
+end
+
 --- Draw the raid note. `isTick` marks the engine's 20 Hz calls: those redraw at most
 --- four times a second, every other caller redraws at once.
 function Display.RenderNote(runtime, elapsed, isTick)
   if not RF.IsWoW then
+    return
+  end
+  if not RF.IsModuleEnabled("Reminders") then
+    note.lastElapsed = nil
+    if noteAnchor then setShown(noteAnchor, false) end
     return
   end
   if isTick and note.lastElapsed and elapsed >= note.lastElapsed and (elapsed - note.lastElapsed) < NOTE_TICK_SECONDS then
@@ -667,11 +693,11 @@ function Display.RenderNote(runtime, elapsed, isTick)
   if not noteAnchor then
     return
   end
-  local enabled = RF.IsModuleEnabled("Reminders") and getSetting("note.enabled", true)
+  local enabled = getSetting("note.enabled", true)
   local showOutside = getSetting("note.showOutsideRaid", false)
   local inRaid = (type(IsInRaid) == "function" and IsInRaid()) or runtime.active
   if not enabled or (not inRaid and not showOutside and not (RF.Mover and RF.Mover.IsUnlocked())) then
-    noteAnchor:Hide()
+    setShown(noteAnchor, false)
     return
   end
 
@@ -761,8 +787,8 @@ function Display.RenderNote(runtime, elapsed, isTick)
   -- GQ-10 §2 / Q15 / C7: Collapse to a sleek 26px single-line pill when empty,
   -- distinguishing missing plan vs empty view/completed rows.
   if count == 0 then
-    noteAnchor:SetSize(noteW, 26)
-    noteAnchor.body:Hide()
+    sizeNote(noteW, 26)
+    setShown(noteAnchor.body, false)
     local data = RF.GetData()
     if data and data.status == "serverUnsupported" then
       setNoteHeader("server", "", "|cfffbbf24Server outdated, tell an officer|r")
@@ -779,14 +805,14 @@ function Display.RenderNote(runtime, elapsed, isTick)
       setNoteHeader("empty", sourceTag, "|cff64748bNo reminders in plan|r")
     end
   else
-    noteAnchor:SetSize(noteW, noteH)
+    sizeNote(noteW, noteH)
     setNoteHeader("lines", sourceTag)
     if changed then
       noteAnchor.body:SetText(table.concat(lines, "\n", 1, count))
     end
-    noteAnchor.body:Show()
+    setShown(noteAnchor.body, true)
   end
-  noteAnchor:Show()
+  setShown(noteAnchor, true)
 end
 
 function Display.HideAll()

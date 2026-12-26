@@ -1234,9 +1234,16 @@ local function sameAudience(tagA, tagB)
   return eachTokenIn(a, b) and eachTokenIn(b, a)
 end
 
+-- Copy note turns `;`, `:` and `|` into spaces (`cleanText` in `export.ts`: NSRT
+-- splits on them), so texts are compared that way.
+local function plainText(s)
+  return s and RF.Trim((string.gsub(string.gsub(s, "[;:|]", " "), "%s+", " ")))
+end
+
 local function samePress(planSpell, entry, planT, planText, t, text)
   return math.abs((planT or 0) - (t or 0)) <= SAME_REMINDER_SECONDS
-    and ((entry.spellId ~= nil and tonumber(planSpell) == tonumber(entry.spellId)) or planText == text)
+    and ((entry.spellId ~= nil and tonumber(planSpell) == tonumber(entry.spellId))
+      or plainText(planText) == plainText(text))
 end
 
 -- A pasted line repeats a plan line when they match before any override (`base`:
