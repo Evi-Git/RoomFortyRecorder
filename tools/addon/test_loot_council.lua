@@ -484,6 +484,23 @@ t.mocked(function(mock)
     assertFalse(isOpen(o))
   end)
 
+  test("6.2c council: a reset or a profile switch that turns the module off does so too", function()
+    for _, how in ipairs({ "reset", "profile" }) do
+      local w, a = raid()
+      boss(w, a)
+      assertTrue(isOpen(a))
+      if how == "reset" then
+        a.RF.Profile.SetOverride("modules.Loot.enabled", false)
+      else
+        a.RF.Profile.CreateProfile("Quiet")
+        a.RF.Profile.SelectProfile("Quiet")
+      end
+      assertFalse(a.Loot.IsEnabled(), how)
+      step(w)
+      assertFalse(isOpen(a), how)
+    end
+  end)
+
   test("6.2c council: many tiles wrap, and the window grows so nothing is squeezed", function()
     local w, a, _, _, o = raid()
     local items = {}

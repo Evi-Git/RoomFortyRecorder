@@ -733,10 +733,16 @@ test("6.2d award: after taking one back, an older award turned down meanwhile is
   assertTrue(new.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
   W.deliver(w)
   assertEqual(winner(new, sid, 1, 1), key("Raider"))
+  local r = old.Loot.Get(sid).items[1].awards[1].r
+  flush(w)
+  assertFalse(rows(new)[r] ~= nil and rows(new)[r].undone == true, "it may still stand")
   demote(w)
+  assertEqual(winner(new, sid, 1, 1), key("Officer"), "at once")
   held.on = false
   W.advance(w, 30)
   assertEqual(winner(new, sid, 1, 1), key("Officer"))
+  assertFalse(rows(new)[r] ~= nil and rows(new)[r].undone == true)
+  assertFalse(rows(old)[r].undone == true)
 end)
 
 test("6.2d trades: an old or weaker copy of our own doesn't hush the WRONG PERSON warning", function()
@@ -1024,4 +1030,88 @@ t.mocked(function(env)
   _G.RoomForty_Data, _G.C_Timer.NewTicker, _G.CheckInteractDistance, _G.InitiateTrade = unpack(saved, 1, 4)
   _G.C_Container = containers
   _G.UnitIsGroupLeader, _G.C_Timer.After = nil, after
+end)
+
+test("6.2d ledger: of two awards made at once, the one that lost is marked by who won, should its maker be gone", function()
+  local w, old, new, raider = raid()
+  local sid = open(w, old)
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  w.time = w.time + 1
+  local early = w.bus
+  w.bus = {}
+  assertTrue(new.Loot.Award(sid, 1, 1, key("Officer"), "tmog"))
+  w.bus = {} -- Oldlead logs off and never hears this
+  local lost = old.Loot.Get(sid).items[1].awards[1].r
+  for _, msg in ipairs(early) do W.hear(new, msg) end
+  flush(w)
+  assertEqual(winner(new, sid, 1, 1), key("Officer"))
+  assertTrue(rows(new)[lost] ~= nil and rows(new)[lost].undone)
+  assertEqual(count(rows(raider)), 0, "raiders write nothing")
+  -- Hearing our own standing award again is no loss.
+  local mine = new.Loot.Get(sid).items[1].awards[1]
+  W.sendRaw(w, old, "L_AWARD", { s = sid, i = 1, k = 1, c = mine.c, a = mine.a, r = mine.r, q = mine.q - 1 }, new)
+  assertFalse(rows(new)[mine.r].undone == true)
+end)
+
+test("6.2d ledger: an award that may still come back is never reported as gone", function()
+  for _, change in ipairs({ "undo", "new winner", "theirs" }) do
+    local w, old, new = raid()
+    local sid = open(w, old)
+    award(w, change == "theirs" and old or new, sid, 1, 1, "Raider")
+    W.advance(w, 3)
+    local r = new.Loot.Get(sid).items[1].awards[1].r
+    local held = hold(new)
+    if change == "undo" then
+      assertTrue(new.Loot.Undo(sid, 1, 1))
+    else
+      assertTrue(new.Loot.Award(sid, 1, 1, key("Officer"), "tmog"))
+    end
+    flush(w)
+    local row = rows(new)[r]
+    assertFalse(row ~= nil and row.undone == true, change .. ": a /reload now would delete it for good")
+    -- Once it is out, the old one is over.
+    held.on = false
+    W.advance(w, 5)
+    flush(w)
+    assertTrue(rows(new)[r] ~= nil and rows(new)[r].undone, change)
+  end
+end)
+
+test("6.2d trades: a copy promised to one winner is never put into another one's trade", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  give(old, 1, RING, 6000)
+  award(w, old, sid, 1, 1, "Raider")
+  award(w, old, sid, 1, 2, "Officer")
+  show(w, old, "Officer")
+  assertEqual(old.slots[1], nil, "Raider's")
+  show(w, old, "Raider")
+  assertTrue(old.slots[1] ~= nil)
+end)
+
+test("6.2d trades: with the loot council off and no loot saved, logging in writes nothing", function()
+  local w = W.newWorld()
+  local c = W.client(w, "Raider", nil, true, game, FILES)
+  c.RF.FireCallback("CORE_READY")
+  W.advance(w, 1)
+  local db = c.env.RoomFortyDB
+  assertEqual(db.lootWarned, nil)
+  assertEqual(db.lootOffered, nil)
+end)
+
+test("6.2d trades: a window waiting for the end of a fight stays away once the module is off", function()
+  local w, old = raid()
+  open(w, old)
+  old.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 3420, encounterName = "Test Boss" })
+  old.Loot.Trades.Open()
+  assertEqual(said(old, "Trades will open after the fight."), 1)
+  old.RF.Profile.SetOverride("modules.Loot.enabled", false)
+  local made, real = 0, old.env.CreateFrame
+  old.env.CreateFrame = function(...)
+    made = made + 1
+    return real(...)
+  end
+  old.RF.FireCallback("ENCOUNTER_ENDED", { encounterId = 3420 })
+  assertEqual(made, 0)
+  assertEqual(said(old, "Callback ENCOUNTER_ENDED failed"), 0, "and doesn't try to")
 end)

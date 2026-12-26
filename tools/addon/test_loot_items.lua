@@ -128,11 +128,10 @@ test("6.2 sessions: only the loot leader's roll is believed, and only with their
   W.deliver(w)
   assertEqual(#heard, 1)
   assertEqual(heard[1].itemString .. " " .. heard[1].count, RING .. " 2")
-  assertFalse(old.Loot.Running())
-  old.RF.Profile.SetOverride("loot.run", true)
-  new.RF.Profile.SetOverride("loot.run", true)
-  assertTrue(old.Loot.Running())
+  assertTrue(old.Loot.Running(), "no setup needed")
   assertFalse(new.Loot.Running())
+  old.RF.Profile.SetOverride("loot.run", false)
+  assertFalse(old.Loot.Running(), "their own switch")
 end)
 
 test("6.2 sessions: the roster knows unit, name and class", function()
@@ -142,4 +141,112 @@ test("6.2 sessions: the roster knows unit, name and class", function()
   assertEqual(m.name .. " " .. m.class .. " " .. m.unit, "Raider MAGE raid3")
 end)
 
+
+test("6.2 sessions: when group lead moves, the new leader runs loot with nothing set up", function()
+  local w, old, new = W.raid()
+  w.leader, w.assist = "Newlead", { Oldlead = true, Officer = true }
+  for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+  assertTrue(new.Loot.Running())
+  assertFalse(old.Loot.Running())
+end)
+
+test("6.2 sessions: /rf loot says whether your addon rolls for the guild", function()
+  local _, old, new = W.raid()
+  old.Loot.Command("")
+  assertTrue(string.find(table.concat(old.chat, "\n"), "Your addon rolls on every raid drop", 1, true) ~= nil)
+  old.RF.Profile.SetOverride("loot.run", false)
+  old.Loot.Command("")
+  assertTrue(string.find(table.concat(old.chat, "\n"), "NOT rolling for the guild", 1, true) ~= nil)
+  new.Loot.Command("")
+  assertEqual(string.find(table.concat(new.chat, "\n"), "olling for the guild", 1, true), nil, "only the loot leader")
+end)
+
+test("6.2 sessions: outside a group nobody can award, undo, skip or close", function()
+  local w, old, new = W.raid()
+  local sid = W.openBoss(w, old)
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  W.advance(w, 3)
+  w.group = { "Somebody", "Else" }
+  for _, c in ipairs({ old, new }) do
+    c.Loot.OnRosterUpdate()
+    assertFalse(c.Loot.AmLead())
+    assertFalse(c.Loot.Undo(sid, 1, 1))
+    assertFalse(c.Loot.Award(sid, 1, 2, key("Raider"), "tmog"))
+    assertFalse(c.Loot.SetItemState(sid, 2, "skip"))
+    assertFalse(c.Loot.Close(sid))
+    assertEqual(c.Loot.Open({ b = 1, d = 15, items = { { l = RING } } }), nil)
+    assertEqual(c.Loot.Session.Winner(c.Loot.Get(sid), 1, 1), key("Raider"))
+  end
+end)
+
+test("6.2 sessions: a message the game refused is sent again, not forgotten", function()
+  local w, old, new = W.raid()
+  local sid = W.openBoss(w, old)
+  local real, refuse = old.env.C_ChatInfo.SendAddonMessage, true
+  old.env.C_ChatInfo.SendAddonMessage = function(...)
+    if refuse then return 5 end -- not one Comms waits out: it drops the packet
+    return real(...)
+  end
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  W.deliver(w)
+  assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), nil)
+  refuse = false
+  W.advance(w, 3)
+  assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), key("Raider"))
+  assertEqual(next(old.env.RoomFortyDB.lootOutbox), nil, "and then forgotten")
+  -- One that never gets through doesn't hold up the rest for good.
+  refuse = true
+  assertTrue(old.Loot.Award(sid, 1, 2, key("Raider"), "tmog"))
+  W.advance(w, 10)
+  assertEqual(next(old.env.RoomFortyDB.lootOutbox), nil)
+end)
+
+test("6.2 sessions: who missed an award doesn't silence who has it when someone catches up", function()
+  local w, old, new, raider, officer = W.raid()
+  local sid = W.openBoss(w, old)
+  -- Newlead answers first (the lowest name on the council still here) but missed this one.
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  for _, msg in ipairs(w.bus) do
+    W.hear(officer, msg)
+    W.hear(raider, msg)
+  end
+  w.bus = {}
+  w.group = { "Newlead", "Raider", "Officer", "Spare" }
+  w.leader = "Newlead"
+  assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), nil)
+  local spare = W.client(w, "Spare")
+  W.advance(w, 30)
+  assertEqual(spare.Loot.Session.Winner(spare.Loot.Get(sid), 1, 1), key("Raider"))
+  assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), key("Raider"), "and Newlead hears it too")
+end)
+
+test("6.2 sessions: with the same session, only the first council member answers", function()
+  local w, old = W.raid()
+  W.openBoss(w, old)
+  W.advance(w, 3)
+  w.group[#w.group + 1] = "Spare"
+  w.log = {}
+  W.client(w, "Spare")
+  W.advance(w, 40)
+  local from = {}
+  for _, msg in ipairs(w.log) do
+    if string.find(msg.wire, "L_STATE", 1, true) then from[msg.from] = true end
+  end
+  local n = 0
+  for _ in pairs(from) do n = n + 1 end
+  assertEqual(n, 1)
+end)
+
+test("6.2 items: with the loot council off, a pull doesn't look at your gear", function()
+  local w = W.newWorld()
+  local looked = 0
+  local c = W.client(w, "Raider", nil, true, function(env)
+    env.GetInventoryItemLink = function() looked = looked + 1 end
+  end)
+  c.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 1, encounterName = "Test Boss" })
+  assertEqual(looked, 0)
+  c.RF.SetModuleEnabled("Loot", true)
+  c.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 1, encounterName = "Test Boss" })
+  assertTrue(looked > 0)
+end)
 return TOKEN
