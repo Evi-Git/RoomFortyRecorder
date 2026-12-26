@@ -19,6 +19,7 @@ import {
   DateField,
   DayPicker,
   DifficultyField,
+  StaleNotice,
   TimeField,
   TitleField,
 } from './fields';
@@ -49,12 +50,17 @@ export type ScheduleDialogProps = {
     from: string,
   ) => void;
   onClose: () => void;
+  /** Someone else changed `editing` since the dialog opened: no saving. */
+  stale: boolean;
+  onReload: () => void;
 };
 
 const ScheduleDialog = (props: ScheduleDialogProps) => (
   <Dialog open={props.open} onOpenChange={(next) => !next && props.onClose()}>
     <DialogContent className="max-w-lg">
-      {props.open && <Form {...props} />}
+      {props.open && (
+        <Form key={JSON.stringify(props.editing?.schedule)} {...props} />
+      )}
     </DialogContent>
   </Dialog>
 );
@@ -68,6 +74,8 @@ const Form = ({
   onAdd,
   onChange,
   onClose,
+  stale,
+  onReload,
 }: ScheduleDialogProps) => {
   const [form, setForm] = React.useState<ScheduleForm>(() =>
     editing
@@ -89,7 +97,7 @@ const Form = ({
     : '';
 
   const submit = () => {
-    if (problem || unchanged) return;
+    if (problem || unchanged || stale) return;
     if (editing) onChange(editing.sid, editing.schedule, body, form.from);
     else onAdd(body, form.from);
     onClose();
@@ -165,6 +173,8 @@ const Form = ({
         </p>
       )}
 
+      {stale && <StaleNotice onReload={onReload} />}
+
       <DialogFooter className="gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>
           Cancel
@@ -172,7 +182,7 @@ const Form = ({
         <Button
           type="submit"
           size="sm"
-          disabled={Boolean(problem) || unchanged}
+          disabled={Boolean(problem) || unchanged || stale}
         >
           {editing ? 'Save change' : 'Add schedule'}
         </Button>

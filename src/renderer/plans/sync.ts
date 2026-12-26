@@ -4,7 +4,7 @@
 // `base` is the server's document at `version`, as far as we know it.
 // `pending` are our own batches not yet seen back from the server, in the
 // order we made them; the first one may be on its way. What the page shows
-// is `viewOf(state)`: base with pending applied on top, so our own edits
+// is `viewOf(state, type)`: base with pending applied on top, so our own edits
 // show at once and someone else's edits land underneath them (last writer
 // wins per path, as on the server).
 import type { CollabOp, PlanData } from './model';
@@ -114,8 +114,57 @@ export const initialSync = <T = PlanData>(
   accepted: {},
 });
 
-export const viewOf = <T = PlanData>(state: SyncState<T>): T =>
-  state.pending.reduce((doc, batch) => applyOps(doc, batch.ops), state.base);
+/**
+ * Per document type, the things the server creates only whole (`*` is any id):
+ * it refuses a deeper path, such as one field, when the thing isn't there.
+ * A wishlist character and each of its items are two such levels. Everywhere
+ * else (marks, signup nights) setting a value may create its parents.
+ */
+const WHOLE_ITEMS: Record<string, readonly (readonly string[])[]> = {
+  plan: [
+    ['rows', '*'],
+    ['cds', '*'],
+    ['notes', '*'],
+    ['abilities', '*'],
+  ],
+  roster: [
+    ['players', '*'],
+    ['chars', '*'],
+  ],
+  setup: [
+    ['bosses', '*'],
+    ['seats', '*', '*'],
+  ],
+  calendar: [['schedules', '*']],
+  wishlist: [
+    ['chars', '*'],
+    ['chars', '*', 'items', '*'],
+  ],
+};
+
+/** Would `op` leave a half-made item (part of something that's gone)? */
+const isHalfMade = (doc: unknown, op: CollabOp, type: string) =>
+  op.op !== 'del' &&
+  Object.hasOwn(WHOLE_ITEMS, type) &&
+  WHOLE_ITEMS[type].some(
+    (pattern) =>
+      op.path.length > pattern.length &&
+      pattern.every((key, i) => key === '*' || key === op.path[i]) &&
+      valueAt(doc, op.path.slice(0, pattern.length)) === undefined,
+  );
+
+/**
+ * What the page shows. A waiting change to an item someone else has removed
+ * is left out (the server is about to refuse it): drawing an item with one
+ * field would crash the page.
+ */
+export const viewOf = <T = PlanData>(state: SyncState<T>, type: string): T =>
+  state.pending
+    .flatMap((batch) => batch.ops)
+    .reduce(
+      (doc, op) => (isHalfMade(doc, op, type) ? doc : applyOp(doc, op)),
+      state.base,
+    );
 
 /** Drop pending batches the base already holds (accepted at a version <= base's). */
 const settle = <T>(state: SyncState<T>): SyncState<T> => {
@@ -203,7 +252,7 @@ export const refuse = <T>(state: SyncState<T>, opId: string): SyncState<T> => {
   return { ...state, pending: state.pending.slice(0, i), accepted };
 };
 
-/** A fresh copy of the whole document (after a `reset` or a reload). */
+/** A fresh copy of the whole document (after a `reset` or a reload); an older one is ignored. */
 export const rebase = <T>(
   state: SyncState<T>,
   base: T,
@@ -212,3 +261,14 @@ export const rebase = <T>(
   if (version < state.version) return state;
   return settle({ ...state, base, version });
 };
+
+/**
+ * The server lost its newest changes (a crash, a restored backup) and is at
+ * an older version than ours: take its copy as it is. Batches we hadn't seen
+ * back go out again on top (their opIds make a repeat harmless).
+ */
+export const restart = <T>(
+  state: SyncState<T>,
+  base: T,
+  version: number,
+): SyncState<T> => ({ ...state, base, version, accepted: {} });

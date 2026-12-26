@@ -107,7 +107,27 @@ const chipsOf = (
     chips.push({
       text: f.countdown === 0 ? 'No countdown' : `Countdown ${f.countdown} s`,
     });
+  if (f.spellId != null)
+    chips.push({ text: `Spell: ${planSpell(f.spellId)?.name ?? f.spellId}` });
+  if (f.itemId != null) chips.push({ text: `Item ${f.itemId}` });
+  if (f.displayType)
+    chips.push({ text: STYLE_NAMES[f.displayType] ?? 'Own style' });
+  if (f.colored) chips.push({ text: 'Color' });
+  if (f.duration != null) chips.push({ text: `Shows ${f.duration} s before` });
+  if (f.ttsDisabled) chips.push({ text: 'Voice off' });
+  if (f.ttsTimer) chips.push({ text: `Cue ${f.ttsTimer} s early` });
+  if (f.glowUnits?.length)
+    chips.push({ text: 'Glow', title: f.glowUnits.join(', ') });
+  if (f.tag) chips.push({ text: 'One spec only' });
   return chips;
+};
+
+const STYLE_NAMES: Record<string, string> = {
+  icontext: 'Big Text + Icon',
+  text: 'Big Text',
+  icon: 'Icon',
+  bar: 'Bar',
+  circle: 'Circle',
 };
 
 /** A button that asks once more before it does something big. */

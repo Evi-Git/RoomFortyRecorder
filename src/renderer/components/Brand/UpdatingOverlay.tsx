@@ -15,8 +15,15 @@ const UpdatingOverlay = () => {
     const off = ipc.on('appUpdating', (v) =>
       setVersion(typeof v === 'string' ? v : null),
     );
+    // The installer didn't start: give the app back (the Updates page and the
+    // sidebar show the error).
+    const offStatus = ipc.on('updateStatus', (status) => {
+      if ((status as { state?: string } | null)?.state === 'error')
+        setVersion(undefined);
+    });
     return () => {
       if (off) off();
+      if (offStatus) offStatus();
     };
   }, []);
 

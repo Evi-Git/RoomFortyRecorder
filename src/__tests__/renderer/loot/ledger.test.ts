@@ -157,3 +157,24 @@ describe('Loot ledger derive helpers', () => {
     expect(bosses[1].bossName).toBe('Unknown boss');
   });
 });
+
+describe('by boss', () => {
+  it('keeps awards with and without a boss id in one group', () => {
+    const bosses = groupByBoss([
+      row({ id: '1', encounterId: null }),
+      row({ id: '2', encounterId: 6001 }),
+    ]);
+    expect(bosses).toHaveLength(1);
+    expect(bosses[0].encounterId).toBe(6001);
+    expect(bosses[0].rows).toHaveLength(2);
+  });
+
+  it('keeps boss names in other scripts apart when there is no boss id', () => {
+    const bosses = groupByBoss([
+      row({ id: '1', bossName: '여왕', encounterId: null }),
+      row({ id: '2', bossName: '군주', encounterId: null }),
+      row({ id: '3', bossName: ' 여왕 ', encounterId: null }),
+    ]);
+    expect(bosses.map((b) => b.rows.length).sort()).toEqual([1, 2]);
+  });
+});

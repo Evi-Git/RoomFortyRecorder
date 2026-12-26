@@ -17,10 +17,10 @@ import {
 } from '../../loot/model';
 import { useLootMe, useLootSettings } from '../../loot/useLoot';
 import { useRosterDoc } from '../../roster/useRoster';
-import { allows } from '../../usePermissions';
+import { allows, refreshPermissions } from '../../usePermissions';
 import { deriveMyLoot } from '../myLoot';
 import { LOOK_AHEAD_DAYS, pickNextNight } from '../nextRaid';
-import { Card, CardLoading, GoLink } from './Card';
+import { Card, CardError, CardLoading, GoLink } from './Card';
 import type { CardProps } from './types';
 
 const DAY = 86400000;
@@ -33,7 +33,12 @@ const ageLabel = (at: number | null, nowMs: number): string => {
   return `${Math.floor(hours / 24)}d ago`;
 };
 
-const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
+const MyLootCard = ({
+  active,
+  goTo,
+  permissions,
+  signInState = '',
+}: CardProps) => {
   const [nowMs, setNowMs] = React.useState(() => Date.now());
   const team = useRosterDoc(active);
   const me = useLootMe(team);
@@ -41,10 +46,12 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
   const calendarView = allows(permissions, 'calendarView');
   const calConfig = useCalendarConfig(active && calendarView);
 
-  const [sims, setSims] = React.useState<
-    Record<string, Record<string, SimRecord>>
-  >({});
+  const [sims, setSims] = React.useState<Record<
+    string,
+    Record<string, SimRecord>
+  > | null>(null);
   const [table, setTable] = React.useState<LootTable | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
   const [loaded, setLoaded] = React.useState(false);
 
   React.useEffect(() => {
@@ -58,6 +65,7 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
       .then(([sRes, tRes]) => {
         if (sRes.ok) setSims(sRes.data.sims ?? {});
         if (tRes.ok) setTable(tRes.data);
+        setError(!sRes.ok ? sRes.error : !tRes.ok ? tRes.error : null);
         setLoaded(true);
       })
       .catch(() => setLoaded(true));
@@ -70,6 +78,26 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
       if (event === 'lootSims' || event === 'resync') load();
     });
   }, [active, me.lootView, load]);
+
+  // Ask again for whatever failed, and for who I am (usePermissions).
+  const retry = () => {
+    [team, settings, calConfig].forEach((d) => {
+      if (d.status === 'failed') d.reload();
+    });
+    if (me.lootView) load();
+    refreshPermissions();
+  };
+  // Signed out at start-up: nothing answered. Ask again once sign-in connects.
+  const retryRef = React.useRef(retry);
+  React.useEffect(() => {
+    retryRef.current = retry;
+  });
+  const lastSignIn = React.useRef(signInState);
+  React.useEffect(() => {
+    const was = lastSignIn.current;
+    lastSignIn.current = signInState;
+    if (signInState === 'connected' && was !== 'connected') retryRef.current();
+  }, [signInState]);
 
   const nextNight = React.useMemo(() => {
     if (!calendarView) return null;
@@ -86,7 +114,7 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
       deriveMyLoot({
         cids: me.cids,
         team: team.data,
-        simsByCid: sims,
+        simsByCid: sims ?? {},
         table,
         nextDifficultyId: nextNight?.difficultyId ?? null,
       }),
@@ -96,6 +124,10 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
   const trackedContents = CONTENTS.filter(
     (c) => settings.data.contents[c] !== false,
   );
+
+  // A failed refresh keeps what already loaded.
+  const failed =
+    team.status === 'failed' || (error !== null && (!sims || !table));
 
   return (
     <Card
@@ -107,7 +139,15 @@ const MyLootCard = ({ active, goTo, permissions }: CardProps) => {
         </GoLink>
       }
     >
-      {!loaded || team.status === 'loading' ? (
+      {failed ? (
+        <CardError
+          error={team.error ?? error ?? ''}
+          what="Couldn't load your loot"
+          onRetry={retry}
+        />
+      ) : !loaded ||
+        team.status === 'loading' ||
+        (!summary.charName && !me.discordId) ? (
         <CardLoading />
       ) : !summary.charName ? (
         <p className="m-0 text-xs text-foreground">

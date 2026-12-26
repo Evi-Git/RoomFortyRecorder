@@ -61,6 +61,15 @@ export const useLootMe = (team: SharedDoc<RosterData>): LootMe => {
   };
 };
 
+/**
+ * Changes when the account or what it may see changes (sign-in, another
+ * account, lost rights, View As): rows already fetched are then stale.
+ */
+export const useViewerKey = (me: LootMe): string => {
+  const viewAs = usePermissions()?.viewAs ?? '';
+  return `${me.discordId}:${me.lootEdit}:${viewAs}`;
+};
+
 /** The team document for Loot (cards and characters). */
 export const useLootTeam = (enabled: boolean) => useRosterDoc(enabled);
 

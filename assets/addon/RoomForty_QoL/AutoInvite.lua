@@ -51,15 +51,39 @@ function AutoInvite.MatchesKeyword(msg, rawKeywords)
   return false
 end
 
+-- One part of the list, between commas. Spaces also separate names, except that
+-- after a single "-" they can belong to the realm ("Bob-Burning Legion"): in a
+-- list with commas, or when one word (or "of ...") follows. A realm ending in a
+-- digit (Area52) is already whole.
+local function splitNames(part, listed)
+  local words, dashed, first = {}, 0, nil
+  for word in string.gmatch(part, "%S+") do
+    words[#words + 1] = word
+    if string.find(word, "-", 1, true) then
+      dashed = dashed + 1
+      first = first or #words
+    end
+  end
+  if dashed == 1 and first < #words and not string.find(words[first], "%d$")
+    and (listed or first == #words - 1 or words[first + 1] == "of") then
+    words[first] = table.concat(words, " ", first)
+    for i = #words, first + 1, -1 do words[i] = nil end
+  end
+  return words
+end
+
 function AutoInvite.ParseNameSet(raw)
   local set = {}
   if RF.IsSecret(raw) or type(raw) ~= "string" then return set end
-  for token in string.gmatch(raw, "[^,%s;]+") do
-    local key = RF.AddonKey(token)
-    if key ~= "" then set[key] = true end
-    if not string.find(token, "-", 1, true) then
-      local short = string.lower(QoL.ShortName(token))
-      if short ~= "" then set[short] = true end
+  local listed = string.find(raw, "[,;]") ~= nil
+  for part in string.gmatch(raw, "[^,;]+") do
+    for _, token in ipairs(splitNames(part, listed)) do
+      local key = RF.AddonKey(token)
+      if key ~= "" then set[key] = true end
+      if not string.find(token, "-", 1, true) then
+        local short = string.lower(QoL.ShortName(token))
+        if short ~= "" then set[short] = true end
+      end
     end
   end
   return set
@@ -212,6 +236,49 @@ if RF.IsWoW then
     return AutoInvite.LookupGuildMember(name)
   end
 
+  -- Invites waiting for the party to become a raid; the conversion takes a round
+  -- trip, and an invite sent before it still sees a full party.
+  local CONVERT_WAIT = 5
+  local waiting = {}
+  local askedAt
+
+  -- An invite that has waited CONVERT_WAIT goes out anyway while we still lead
+  -- the party: Blizzard then asks the leader to convert.
+  local function sendWaitingInvites()
+    if #waiting == 0 then return end
+    local now, inRaid = RF.Now(), type(IsInRaid) == "function" and IsInRaid() == true
+    local leads = type(IsInGroup) == "function" and IsInGroup() == true
+      and type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader("player") == true
+    local list, kept = waiting, {}
+    waiting = kept
+    for i = 1, #list do
+      local w = list[i]
+      local due = now - w.at >= CONVERT_WAIT
+      if inRaid or (due and leads) then
+        w.invite(w.arg)
+      elseif not due then
+        kept[#kept + 1] = w
+      end
+    end
+  end
+
+  local function inviteAfterConvert(inviteFn, arg)
+    sendWaitingInvites()
+    local now = RF.Now()
+    for i = 1, #waiting do
+      if waiting[i].arg == arg then return end
+    end
+    waiting[#waiting + 1] = { invite = inviteFn, arg = arg, at = now }
+    if not askedAt or now - askedAt >= CONVERT_WAIT then
+      askedAt = now
+      C_PartyInfo.ConvertToRaid()
+    end
+    -- No roster event follows a conversion that doesn't happen.
+    if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+      C_Timer.After(CONVERT_WAIT + 0.5, sendWaitingInvites)
+    end
+  end
+
   local function tryConvertAndInvite(inviteFn, arg)
     local inGroup = type(IsInGroup) == "function" and IsInGroup() == true
     local inRaid = type(IsInRaid) == "function" and IsInRaid() == true
@@ -223,10 +290,12 @@ if RF.IsWoW then
       inGroup, inRaid, count, isLeader, isAssist, QoL.Get("qol.autoConvertRaid", true), inLfg
     )
     if not canInv then return end
+    if type(inviteFn) ~= "function" then return end
     if needsConvert and type(C_PartyInfo) == "table" and type(C_PartyInfo.ConvertToRaid) == "function" then
-      C_PartyInfo.ConvertToRaid()
+      inviteAfterConvert(inviteFn, arg)
+      return
     end
-    if type(inviteFn) == "function" then inviteFn(arg) end
+    inviteFn(arg)
   end
 
   local function handleWhisper(msg, sender)
@@ -263,7 +332,11 @@ if RF.IsWoW then
     tryConvertAndInvite(BNInviteFriend, ga.gameAccountID)
   end
 
+  -- Hiding Blizzard's invite popup before the group is joined declines the invite.
+  local hideInvitePopup = false
+
   local function handlePartyInviteRequest(sender, _, _, _, _, _, inviterGUID)
+    hideInvitePopup = false
     if not QoL.IsEnabled() or not QoL.Get("qol.autoAcceptGuildInvites", false) or RF.IsSecret(sender) then return end
     local isGuild
     if not RF.IsSecret(inviterGUID) and type(inviterGUID) == "string" and inviterGUID ~= ""
@@ -276,14 +349,20 @@ if RF.IsWoW then
     local inGroup = type(IsInGroup) == "function" and IsInGroup() == true
     local inLfg = type(IsInGroup) == "function" and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) == true
     if not AutoInvite.ShouldAcceptInvite(sender, isGuild, inCombat(), inGroup, inLfg) then return end
-    if type(AcceptGroup) == "function" then AcceptGroup() end
-    if type(StaticPopup_Hide) == "function" then
-      StaticPopup_Hide("PARTY_INVITE")
-      StaticPopup_Hide("PARTY_INVITE_XREALM")
+    if type(AcceptGroup) == "function" then
+      AcceptGroup()
+      hideInvitePopup = true
     end
   end
 
   local function handleGroupRosterUpdate()
+    if hideInvitePopup and type(IsInGroup) == "function" and IsInGroup() == true then
+      hideInvitePopup = false
+      if type(StaticPopup_Hide) == "function" then
+        StaticPopup_Hide("PARTY_INVITE")
+        StaticPopup_Hide("PARTY_INVITE_XREALM")
+      end
+    end
     if not QoL.IsEnabled() or inCombat() then return end
     if type(IsInRaid) ~= "function" or not IsInRaid() or type(UnitIsGroupLeader) ~= "function" or not UnitIsGroupLeader("player") then return end
     local officerEnabled = QoL.Get("qol.autoPromoteOfficers", false) == true
@@ -310,6 +389,7 @@ if RF.IsWoW then
   frame:RegisterEvent("CHAT_MSG_BN_WHISPER")
   frame:RegisterEvent("PARTY_INVITE_REQUEST")
   frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+  frame:RegisterEvent("PLAYER_REGEN_ENABLED")
   frame:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" or event == "GUILD_ROSTER_UPDATE" then
       AutoInvite.RefreshGuildCache()
@@ -321,7 +401,10 @@ if RF.IsWoW then
     elseif event == "PARTY_INVITE_REQUEST" then
       handlePartyInviteRequest(...)
     elseif event == "GROUP_ROSTER_UPDATE" then
+      sendWaitingInvites()
       handleGroupRosterUpdate()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+      handleGroupRosterUpdate() -- roster changes during combat were skipped
     end
   end)
 end

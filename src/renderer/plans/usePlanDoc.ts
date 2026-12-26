@@ -8,13 +8,17 @@
 // "catch up with GET .../ops?since=". The stream isn't there (older server,
 // signed out, the harness): poll every few seconds instead.
 import React from 'react';
+import { monthDay, nightDate } from '../clock';
+import { toast } from '../components/Toast/useToast';
 import { subscribeLive } from '../liveEvents';
 import { TabContext } from '../tabs/tabs';
+import { getConfigValue } from '../useSettings';
 import type { CollabOp, PlanData } from './model';
 import { EMPTY_PLAN, splitOps } from './model';
 import {
   docOpsSince,
   getDoc,
+  isSignedOut,
   isRefusal,
   PLAN_TYPE,
   postDocOps,
@@ -23,12 +27,14 @@ import {
 } from './api';
 import {
   accept,
+  Batch,
   initialSync,
   inverseOps,
   queue,
   rebase,
   receive,
   refuse,
+  restart,
   ServerBatch,
   SyncState,
   viewOf,
@@ -88,25 +94,80 @@ export type SharedDoc<T> = {
 
 type HistoryEntry = { undo: CollabOp[]; redo: CollabOp[] };
 
-const BG_MAX_RETRIES = 3;
+/** Changes left behind on a closed page are given up after this long. */
+export const BG_GIVE_UP_MS = 10 * 60000;
 
-// Drain unsent batches for a plan the user just switched away from so
-// multi-batch actions (like Carry forward) finish instead of leaving a
-// half-saved plan on the server. Each batch has an idempotent opId.
-const drainInBackground = async (
+/** The wait before the next try, after one of `ms` (0 = the first). */
+const nextRetryMs = (ms: number) => Math.min(RETRY_MAX_MS, ms ? ms * 2 : 2000);
+
+/** Who is signed in, from the saved settings ('' when unknown). */
+const accountName = () => {
+  try {
+    return getConfigValue<string>('cloudDiscordName') || '';
+  } catch {
+    return '';
+  }
+};
+
+const weekWords = (id: string) => {
+  const week = /\d{4}-\d{2}-\d{2}$/.exec(id)?.[0];
+  return week ? ` for the week of ${monthDay(nightDate(week))}` : '';
+};
+
+/** A document in the user's words. */
+const docWords = (type: string, id: string) => {
+  if (type === PLAN_TYPE) return `the cooldown plan${weekWords(id)}`;
+  if (type === 'setup') return `the setup${weekWords(id)}`;
+  if (type === 'signups') return `raid answers${weekWords(id)}`;
+  if (type === 'roster') return 'the raid team';
+  if (type === 'calendar')
+    return id === 'away' ? 'time away' : 'the raid calendar';
+  if (type === 'loot') return 'Loot settings';
+  if (type === 'wishlist') return 'a wishlist';
+  return 'a shared page';
+};
+
+const drain = async (
   type: string,
   docId: string,
   baseVersion: number,
-  batches: { opId: string; ops: CollabOp[] }[],
+  batches: Batch[],
+  account: string,
+  giveUpAt: number,
 ) => {
   let version = baseVersion;
-  for (const batch of batches) {
-    let sent = false;
-    for (let attempt = 0; attempt <= BG_MAX_RETRIES; attempt += 1) {
-      if (attempt > 0) {
-        await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+  let left = batches;
+  let retryMs = 0;
+  let signedOut = false;
+  let wake: () => void = () => {};
+  const stopListening = subscribeLive(({ event, data }) => {
+    const state =
+      event === 'liveStatus'
+        ? (data as { state?: string } | null)?.state
+        : undefined;
+    // The stream is 'off' only after a sign-out, an expired sign-in or a
+    // change of account; an outage is 'closed'.
+    if (event === 'signedOut' || state === 'off') signedOut = true;
+    else if (event !== 'resync' && state !== 'open') return;
+    retryMs = 0;
+    wake();
+  });
+  const gaveUp = (why: string) => {
+    const n = left.length;
+    toast({
+      title: `${n} ${n === 1 ? "change wasn't" : "changes weren't"} saved`,
+      description: `In ${docWords(type, docId)}: ${why}`,
+      duration: 15000,
+    });
+  };
+  try {
+    while (left.length) {
+      // Never send one person's changes as another.
+      if (signedOut || accountName() !== account) {
+        gaveUp('you were signed out before they could be sent.');
+        return;
       }
-
+      const [batch] = left;
       const answer = await postDocOps(
         type,
         docId,
@@ -116,13 +177,59 @@ const drainInBackground = async (
       );
       if (answer.ok) {
         version = answer.data.version;
-        sent = true;
-        break;
+        left = left.slice(1);
+        retryMs = 0;
+      } else if (answer.signedOut && (await isSignedOut())) {
+        signedOut = true; // the next round gives up and says so
+      } else if (isRefusal(answer)) {
+        gaveUp(answer.error);
+        return;
+      } else if (!signedOut) {
+        const waitMs = giveUpAt - Date.now();
+        if (waitMs <= 0) {
+          gaveUp("the guild server couldn't be reached for 10 minutes.");
+          return;
+        }
+        retryMs = nextRetryMs(retryMs);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, Math.min(retryMs, waitMs));
+          wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
       }
-      if (isRefusal(answer)) return;
     }
-    if (!sent) return;
+  } finally {
+    stopListening();
   }
+};
+
+// Documents still being drained, so changes left behind a second time go out
+// after the first ones.
+const draining = new Map<string, Promise<void>>();
+
+// Drain unsent batches for a document the user just switched away from, so
+// they aren't lost while the server is unreachable and multi-batch actions
+// (like Carry forward) finish instead of leaving a half-saved plan on the
+// server. Each batch has an idempotent opId. Batches that never make it are
+// told in a toast: the page that would show it is gone.
+const drainInBackground = (
+  type: string,
+  docId: string,
+  baseVersion: number,
+  batches: Batch[],
+) => {
+  const key = `${type}:${docId}`;
+  const account = accountName();
+  const giveUpAt = Date.now() + BG_GIVE_UP_MS;
+  const start = () =>
+    drain(type, docId, baseVersion, batches, account, giveUpAt);
+  const before = draining.get(key);
+  const run = (before ? before.then(start) : start()).finally(() => {
+    if (draining.get(key) === run) draining.delete(key);
+  });
+  draining.set(key, run);
 };
 
 // The guild server keeps one live subscription per plan for this app, so two
@@ -198,6 +305,11 @@ export const useSharedDoc = <T>(
     retryTimer: null as ReturnType<typeof setTimeout> | null,
     catchingUp: null as Promise<void> | null,
     missedDoc: false,
+    // The server went back to an older copy: take its copy, whatever ours says.
+    wentBack: false,
+    // The first load failed: 'retry' = ask again on the next look; 'denied' =
+    // not before the sign-in or the permissions change (403, 404).
+    loadFailed: null as 'retry' | 'denied' | null,
     alive: true,
     generation: 0,
   });
@@ -245,14 +357,20 @@ export const useSharedDoc = <T>(
     );
   }, []);
 
+  // pump calls itself (the next batch, a retry) through this ref.
+  const pumpRef = React.useRef<() => void>(() => {});
+
   const load = React.useCallback(async () => {
-    const { generation } = ref.current;
+    const { generation, wentBack } = ref.current;
     const id = ref.current.docId;
     if (!id) return;
     const answer = await getDoc<T>(type, id);
     if (generation !== ref.current.generation) return;
     if (!answer.ok) {
+      const denied = answer.status === 403 || answer.status === 404;
+      if (denied) ref.current.wentBack = false;
       if (!ref.current.sync) {
+        ref.current.loadFailed = denied ? 'denied' : 'retry';
         setStateDocId(`${type}:${id}`);
         setStatus('failed');
         setError(answer.error);
@@ -261,18 +379,27 @@ export const useSharedDoc = <T>(
     }
     const { data, version } = answer.data;
     const current = ref.current.sync;
-    const next = current
-      ? rebase(current, data ?? empty, version)
-      : initialSync(data ?? empty, version);
+    // Loads can overlap. Only the first answer for a went-back restarts: a
+    // later one rebases, which ignores a copy older than what we have.
+    const back = wentBack && ref.current.wentBack;
+    if (back) ref.current.wentBack = false;
+    ref.current.loadFailed = null;
+    const next = !current
+      ? initialSync(data ?? empty, version)
+      : back
+        ? restart(current, data ?? empty, version)
+        : rebase(current, data ?? empty, version);
     setStateDocId(`${type}:${id}`);
     put(next);
     clearOfflineIfDrained(next);
     setStatus('ready');
     setError(null);
-    if (ref.current.missedDoc) {
+    // Inside a catch-up, that one asks again itself when it is done.
+    if (ref.current.missedDoc && !ref.current.catchingUp) {
       ref.current.missedDoc = false;
       catchUpRef.current();
     }
+    if (back) pumpRef.current();
   }, [clearOfflineIfDrained, put, type, empty]);
 
   // Catch up from our version. One at a time; a second ask joins the first.
@@ -282,11 +409,17 @@ export const useSharedDoc = <T>(
       const { generation } = ref.current;
       const id = ref.current.docId;
       const state = ref.current.sync;
-      if (!id || !state) return;
+      if (!id) return;
+      if (state ? ref.current.wentBack : ref.current.loadFailed === 'retry') {
+        await load();
+        return;
+      }
+      if (!state) return;
       const answer = await docOpsSince(type, id, state.version);
       if (generation !== ref.current.generation) return;
       if (!answer.ok) return;
       if ('reset' in answer.data) {
+        if (answer.data.version < state.version) ref.current.wentBack = true;
         await load();
         return;
       }
@@ -305,14 +438,18 @@ export const useSharedDoc = <T>(
       put(next);
       clearOfflineIfDrained(next);
     })().finally(() => {
+      // Opening another document drops the lock; one for that document may
+      // be running by now.
+      if (ref.current.catchingUp !== run) return;
       ref.current.catchingUp = null;
+      if (ref.current.missedDoc && ref.current.sync && !ref.current.wentBack) {
+        ref.current.missedDoc = false;
+        catchUpRef.current();
+      }
     });
     ref.current.catchingUp = run;
     return run;
   }, [clearOfflineIfDrained, load, noteRemote, put, type]);
-
-  // pump calls itself (the next batch, a retry) through this ref.
-  const pumpRef = React.useRef<() => void>(() => {});
 
   React.useEffect(() => {
     catchUpRef.current = () => {
@@ -341,6 +478,18 @@ export const useSharedDoc = <T>(
     );
     // Another plan opened meanwhile: its own send state was reset then.
     if (generation !== r.generation) return;
+    if (
+      answer.ok &&
+      r.sync &&
+      answer.data.version <= r.sync.version &&
+      r.sync.pending.some((p) => p.opId === first.opId)
+    ) {
+      // A new change can't get a version we already have, unless the server
+      // went back and is counting again: its copy now holds this change.
+      r.wentBack = true;
+      await load();
+      if (generation !== r.generation) return;
+    }
     r.sending = false;
     if (!r.sync) return;
     if (answer.ok) {
@@ -364,12 +513,12 @@ export const useSharedDoc = <T>(
     // Lost connection or the server is busy: try the same batch again (the
     // opId makes a repeat harmless).
     setOffline(true);
-    r.retryMs = Math.min(RETRY_MAX_MS, r.retryMs ? r.retryMs * 2 : 2000);
+    r.retryMs = nextRetryMs(r.retryMs);
     r.retryTimer = setTimeout(() => {
       r.retryTimer = null;
       pumpRef.current();
     }, r.retryMs);
-  }, [catchUp, clearOfflineIfDrained, put, setHistory, type]);
+  }, [catchUp, clearOfflineIfDrained, load, put, setHistory, type]);
   React.useEffect(() => {
     pumpRef.current = () => {
       pump();
@@ -399,13 +548,16 @@ export const useSharedDoc = <T>(
       const flat = batches.flat();
       if (!flat.length) return;
       if (options?.undoable !== false) {
-        const entry = { undo: inverseOps(viewOf(state), flat), redo: flat };
+        const entry = {
+          undo: inverseOps(viewOf(state, type), flat),
+          redo: flat,
+        };
         const h = historyRef.current;
         setHistory({ undo: [...h.undo, entry].slice(-HISTORY_MAX), redo: [] });
       }
       enqueue(batches);
     },
-    [enqueue, setHistory],
+    [enqueue, setHistory, type],
   );
 
   const undo = React.useCallback(() => {
@@ -442,6 +594,8 @@ export const useSharedDoc = <T>(
     r.sending = false;
     r.retryMs = 0;
     r.missedDoc = false;
+    r.wentBack = false;
+    r.loadFailed = null;
     if (r.retryTimer) clearTimeout(r.retryTimer);
     r.retryTimer = null;
     r.catchingUp = null;
@@ -475,7 +629,7 @@ export const useSharedDoc = <T>(
             catchUp();
           reschedule();
         },
-        live ? SAFETY_POLL_MS : POLL_MS,
+        live && ref.current.sync ? SAFETY_POLL_MS : POLL_MS,
       );
     };
 
@@ -505,15 +659,30 @@ export const useSharedDoc = <T>(
       pumpRef.current();
     };
 
+    // Signed in, or allowed something else: a document that failed to load
+    // may work now, also one we were refused.
+    const loadIfFailed = () => {
+      if (!ref.current.loadFailed) return;
+      ref.current.loadFailed = 'retry';
+      catchUp();
+    };
+
     const unsubscribeLive = subscribeLive(({ event, data }) => {
       if (event === 'liveStatus') {
         const state = (data as { state?: string } | null)?.state;
         if (state === 'open') {
           trySubscribe();
+          loadIfFailed();
           wakePump();
         } else {
           setLive(false);
         }
+        return;
+      }
+      if (event === 'permissions') {
+        // Refused before: the live stream wouldn't follow it either.
+        if (ref.current.loadFailed) trySubscribe();
+        loadIfFailed();
         return;
       }
       if (event === 'resync') {
@@ -528,7 +697,7 @@ export const useSharedDoc = <T>(
         | null;
       if (!batch || batch.type !== type || batch.id !== docId) return;
       const state = ref.current.sync;
-      if (!state) {
+      if (!state || ref.current.wentBack) {
         ref.current.missedDoc = true;
         return;
       }
@@ -577,8 +746,8 @@ export const useSharedDoc = <T>(
   const stale = stateDocId !== key;
   const activeSync = stale ? null : sync;
   const view = React.useMemo(
-    () => (activeSync ? viewOf(activeSync) : empty),
-    [activeSync, empty],
+    () => (activeSync ? viewOf(activeSync, type) : empty),
+    [activeSync, empty, type],
   );
 
   return {
