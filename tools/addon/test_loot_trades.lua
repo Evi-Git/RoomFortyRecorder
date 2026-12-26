@@ -392,6 +392,26 @@ test("6.2d trades: an item handed to someone who didn't win it is said loudly an
   assertTrue(owes(old, sid, 1, 1))
 end)
 
+test("6.2d trades: the same item at two levels in one trade settles both awards", function()
+  for _, silent in ipairs({ false, true }) do
+    local w, old = raid()
+    local heroic = "item:900001::::::::80::::1:2"
+    old.levels[RING], old.levels[heroic] = 600, 613
+    local normalSid = open(w, old, { { l = RING } })
+    local heroicSid = open(w, old, { { l = heroic } })
+    award(w, old, normalSid, 1, 1, "Raider")
+    award(w, old, heroicSid, 1, 1, "Raider")
+    give(old, 1, heroic, 6000)
+    give(old, 2, RING, 6000)
+    show(w, old, "Raider")
+    assertEqual(count(old.slots), 2)
+    complete(w, old, silent)
+    assertFalse(owes(old, normalSid, 1, 1))
+    assertFalse(owes(old, heroicSid, 1, 1))
+    assertEqual(said(old, "WRONG PERSON"), 0)
+  end
+end)
+
 test("6.2d trades: warned at 30 and 10 minutes, once each, after a fight, and not again after a /reload", function()
   local w, old, new = raid()
   local sid = open(w, old)
@@ -653,6 +673,21 @@ test("6.2d award: taking back a change or an undo leaves what stood before, one 
   assertEqual(said(new, "Your award of Test Token"), 0)
 end)
 
+test("6.2d award: an award undone and taken back in one frame leaves no ledger row", function()
+  local w, old, new = raid()
+  local sid = open(w, old)
+  hold(new)
+  assertTrue(new.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  flush(w)
+  local r = new.Loot.Get(sid).items[1].awards[1].r
+  assertFalse(rows(new)[r].undone == true, "written while it waits")
+  assertTrue(new.Loot.Undo(sid, 1, 1))
+  demote(w)
+  flush(w)
+  assertEqual(new.Loot.Get(sid).items[1].awards[1], nil)
+  assertTrue(rows(new)[r].undone)
+end)
+
 test("6.2d award: after taking one back, an older award turned down meanwhile is asked for again", function()
   local w, old, new = raid()
   local sid = open(w, old)
@@ -805,6 +840,17 @@ test("6.2d ledger: never a test session; old and surplus rows are dropped", func
   assertEqual(rows(old)["ancient-1"], nil)
   assertEqual(rows(old)["seed-row-2"], nil)
   assertTrue(rows(old)["seed-row-3"] ~= nil)
+end)
+
+test("6.2d ledger: a damaged saved row is dropped, the others stay", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  rows(old).broken, rows(old).odd = true, { rfAwardId = "odd", at = "soon" }
+  old.Loot.Trades.Reconcile()
+  assertEqual(rows(old).broken, nil)
+  assertEqual(rows(old).odd, nil)
+  assertEqual(count(rows(old)), 1)
 end)
 
 test("6.2d trades: /rf loot trades is understood, and says so when loot is off", function()

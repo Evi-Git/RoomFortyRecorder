@@ -113,10 +113,11 @@ end
 local function trimRows()
   local rows, list, now = db().lootAwards, {}, RF.ServerTime()
   for id, row in pairs(rows) do
-    if type(row) ~= "table" or now - (row.at or 0) > ROW_KEEP then
+    local at = tonumber(row.at) or 0
+    if now - at > ROW_KEEP then
       rows[id] = nil
     else
-      list[#list + 1] = { id = id, at = row.at }
+      list[#list + 1] = { id = id, at = at }
     end
   end
   if #list <= ROW_MAX then return end
@@ -131,6 +132,9 @@ end
 --- we made, a tombstone for every row of ours that no longer holds.
 function Trades.Reconcile(sid)
   local me, sessions, rows = RF.GetPlayerKey(), Loot.Sessions(), db().lootAwards
+  for id, row in pairs(rows) do
+    if type(row) ~= "table" then rows[id] = nil end -- a damaged saved file
+  end
   local function one(s)
     if s.x then return end
     for i, item in pairs(s.items) do
@@ -476,26 +480,41 @@ local function finish(said)
   local t = trade
   trade = nil
   if not t or not t.partner or not Loot.IsEnabled() then return end
-  local inSlots = {}
+  -- The same item can be in there at two levels (a Normal and a Heroic drop).
+  -- Copies whose level we can't read come last: they fit any award that is left.
+  local inSlots, unread, byKey = {}, {}, {}
   for slot = 1, TRADE_SLOTS do
     local link = (t.accepted or t.slots)[slot]
     local id = link and Setup.ItemId(link)
     if id then
-      inSlots[id] = inSlots[id] or { n = 0, level = levelOf(link) }
-      inSlots[id].n = inSlots[id].n + 1
+      local level = levelOf(link)
+      local k = id .. ":" .. (level or "?")
+      if not byKey[k] then
+        byKey[k] = { id = id, level = level, n = 0 }
+        local list = level and inSlots or unread
+        list[#list + 1] = byKey[k]
+      end
+      byKey[k].n = byKey[k].n + 1
     end
   end
+  for _, slot in ipairs(unread) do inSlots[#inSlots + 1] = slot end
   local after = not said and bagCounts() or nil
-  local owed, given = myRealEntries(), {}
-  for id, slot in pairs(inSlots) do
-    local n = slot.n
-    if after then n = math.min(n, (t.before[id] or 0) - (after[id] or 0)) end
+  local left = {} -- item id -> copies gone from our bags that no slot accounts for yet
+  local owed, given, handed = myRealEntries(), {}, {}
+  for _, slot in ipairs(inSlots) do
+    local id, n = slot.id, slot.n
+    if after then
+      left[id] = left[id] or (t.before[id] or 0) - (after[id] or 0)
+      n = math.min(n, left[id])
+      left[id] = left[id] - n
+    end
     local others = {}
     for _, e in ipairs(owed) do
       local level = Loot.Items.Describe(e.l).ilvl
-      if Setup.ItemId(e.l) == id and sameLevel(level, slot.level) then
+      if not handed[e] and Setup.ItemId(e.l) == id and sameLevel(level, slot.level) then
         if e.winner == t.partner and n > 0 then
           if Loot.Given(e.sid, e.i, e.copy) then
+            handed[e] = true
             n = n - 1
             given[#given + 1] = itemName(e.l)
           end
@@ -506,11 +525,14 @@ local function finish(said)
     end
     -- A spare copy given away is fine as long as the winners' ones are still here.
     -- Only copies that could go to them count, not an old or weaker one we own.
-    local spare = -slot.n
+    local spare = 0
+    for _, other in ipairs(inSlots) do
+      if other.id == id and sameLevel(slot.level, other.level) then spare = spare - other.n end
+    end
     for _, b in ipairs(t.offer) do
       if b.id == id and sameLevel(slot.level, b.level) then spare = spare + 1 end
     end
-    if n > 0 and spare < #others then
+    if n > 0 and others[1] and spare < #others then
       RF.PrintError(string.format("WRONG PERSON: %s went to %s, but %s won it. Get it back; it stays on your trade list.",
         itemName(others[1].l), t.name, displayName(others[1].winner)))
     end
@@ -912,7 +934,9 @@ end
 RF.RegisterCallback("LOOT_AWARD_TAKEN_BACK", Trades, function(_, back)
   local prev = back.prev
   -- Tombstoned, not dropped: a /reload may have carried the row to the Toolkit.
-  if back.c and not (prev and prev.r == back.r) then tombstone(back.r) end
+  -- The same for an undo that also covered an award nobody was sent: nothing
+  -- stands now, but its row may have been written before the undo.
+  if (back.c or db().lootAwards[back.r]) and not (prev and prev.r == back.r) then tombstone(back.r) end
   -- Our own tombstone or row for what stood before must not overrule it.
   if prev and prev.c and db().lootAwards[prev.r] then writeRow(back.s, back.i, back.k, prev) end
 end)
