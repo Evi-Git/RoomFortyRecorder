@@ -1055,8 +1055,16 @@ local function inRange(v, lo, hi)
   return type(v) == "number" and v >= lo and v <= hi and v or nil
 end
 
-local function filled(v)
-  return type(v) == "string" and v ~= "" and v or nil
+-- Characters a plan line's words may have: the server's limits, for a push that
+-- never passed the server (tools/addon/plan-look-contract.json).
+local MAX_TTS_TEXT, MAX_SOUND_NAME = 200, 100
+
+local function filled(v, max)
+  if type(v) ~= "string" or v == "" or string.find(v, "%c") then
+    return nil
+  end
+  -- Four bytes a character at most, so an absurd text isn't even counted.
+  return #v <= max * 4 and Reminders.NoteParser.CharCount(v) <= max and v or nil
 end
 
 local function wholeId(v)
@@ -1073,9 +1081,9 @@ local function planLook(item)
     colors = NoteParser.ParseColors(item.colors),
     duration = inRange(item.duration, 1, 60) or inRange(item.dur, 1, 60),
     ttsDisabled = item.ttsDisabled == true, -- never nil: an override compares against it
-    ttsText = filled(item.ttsText),
+    ttsText = filled(item.ttsText, MAX_TTS_TEXT),
     ttsTimer = inRange(item.ttsTimer, 0, 30),
-    soundName = filled(item.soundName),
+    soundName = filled(item.soundName, MAX_SOUND_NAME),
     glowUnits = NoteParser.ParseGlowUnits(item.glowUnits),
     countdown = inRange(item.countdown, 0, 10),
   }

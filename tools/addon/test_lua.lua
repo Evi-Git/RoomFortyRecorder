@@ -11255,6 +11255,47 @@ test("6.7: junk in a pushed plan line is dropped, the line still plays", functio
   sameLook(byId(compileAll(plan), "cd:c1"), { ttsDisabled = false }, "ranges")
 end)
 
+test("6.7: spoken words and sound names over the server's limits are dropped, counted in characters", function()
+  local f = assert(io.open("tools/addon/plan-look-contract.json"))
+  local contract = f:read("*a")
+  f:close()
+  local maxText = tonumber(string.match(contract, '"ttsText": (%d+)'))
+  local maxSound = tonumber(string.match(contract, '"soundName": (%d+)'))
+  local plan = guildPlan(5000)
+  local function look(ttsText, soundName)
+    plan.cds.c1.ttsText, plan.cds.c1.soundName = ttsText, soundName
+    local line = byId(compileAll(plan), "cd:c1")
+    return line.ttsText, line.soundName
+  end
+  local text, sound = string.rep("ü", maxText), string.rep("é", maxSound)
+  local gotText, gotSound = look(text, sound)
+  assertEqual(gotText, text)
+  assertEqual(gotSound, sound)
+  gotText, gotSound = look(text .. "a", sound .. "a")
+  assertEqual(gotText, nil)
+  assertEqual(gotSound, nil)
+  gotText, gotSound = look("two\nlines", "a\tb")
+  assertEqual(gotText, nil)
+  assertEqual(gotSound, nil)
+end)
+
+test("6.7: a line shown as another spell or an item recharges as the spell that is pressed", function()
+  local plan = guildPlan(5000)
+  plan.cds = {
+    c1 = { row = "r1", spellId = 31821, showSpellId = 642, t = 20, timer = "pull" },
+    c2 = { row = "r1", spellId = 31821, itemId = 5512, t = 100, timer = "pull" },
+    c3 = { row = "r1", spellId = 642, t = 101, timer = "pull" },
+  }
+  local timeline = { duration = 330, phases = { { n = 1, t = 0, label = "P1" } } }
+  local model = Reminders.TimelineModel.Build(plan, timeline, TESTER, { db = {} })
+  local out = Reminders.TimelineCanvas.Cooldowns(model.mine, TESTER.key)
+  local a, b, c = out[byId(model.mine, "cd:c1")], out[byId(model.mine, "cd:c2")], out[byId(model.mine, "cd:c3")]
+  near(a.readyAt, 20 + Reminders.SpellCooldowns[31821].cd)
+  assertTrue(a.spentTooSoon)
+  assertTrue(b.onCooldown, "both press the same spell")
+  assertFalse(c.onCooldown == true, "the spell that is only shown was not pressed")
+end)
+
 test("6.7: a plan with no look fields compiles as before", function()
   local plan = guildPlan(5000)
   plan.cds.c2 = { row = "r1", spellId = 642, t = 30, dur = 9 }
