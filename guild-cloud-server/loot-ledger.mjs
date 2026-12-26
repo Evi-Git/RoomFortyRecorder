@@ -234,9 +234,8 @@ export const parseRclcExport = async (text, { existingIds, settings, team, seaso
     const sysKind = SYSTEM_KINDS[responseId.toUpperCase()];
     const rKey = responseKey(response);
     const kind = kindOf({ response, responseID: responseId }, responsesMap);
-    if (!sysKind && response && !own(responsesMap, rKey)) {
-      unknownResponses.add(response);
-    }
+    const unmapped = Boolean(!sysKind && response && !own(responsesMap, rKey));
+    if (unmapped) unknownResponses.add(response);
 
     const instance = cleanText(entry.instance, 120);
     const bossName = cleanText(entry.boss, 80);
@@ -263,6 +262,7 @@ export const parseRclcExport = async (text, { existingIds, settings, team, seaso
       response,
       responseId,
       kind,
+      ...(unmapped ? { unmapped } : {}),
       ...(note ? { note } : {}),
       source: 'rclc',
       by,
@@ -362,9 +362,8 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
     const response = cleanText(award.response, 80);
     const responseId = cleanText(award.responseId, 40);
     const kind = kindOf({ response, responseID: responseId }, responsesMap);
-    if (!SYSTEM_KINDS[responseId.toUpperCase()] && response && !own(responsesMap, responseKey(response))) {
-      unknownResponses.add(response);
-    }
+    const unmapped = Boolean(!SYSTEM_KINDS[responseId.toUpperCase()] && response && !own(responsesMap, responseKey(response)));
+    if (unmapped) unknownResponses.add(response);
     const bossName = cleanText(award.bossName, 80);
     const givenEncounter = Number(award.encounterId);
     const encounterId = Number.isInteger(givenEncounter) && givenEncounter > 0 ? givenEncounter : resolveBoss(bossName, itemId);
@@ -392,6 +391,7 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
       response,
       responseId,
       kind,
+      ...(unmapped ? { unmapped } : {}),
       ...(note ? { note } : {}),
       source: 'toolkit',
       by,
@@ -425,6 +425,13 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
   };
 };
 
+// A row imported with an answer that wasn't mapped yet (`unmapped`) follows that
+// answer's mapping once an officer adds one. Every other row stays as saved.
+const shownKind = (r, responses) =>
+  r.unmapped === true
+    ? kindOf({ response: r.response, responseID: r.responseId }, isPlain(responses) ? responses : {})
+    : r.kind;
+
 // ---- Hand entry validation -------------------------------------------------------------
 
 const validateManualEntry = (body, { existing, team, settings, now, by }) => {
@@ -449,6 +456,8 @@ const validateManualEntry = (body, { existing, team, settings, now, by }) => {
 
   let cid = body.cid === undefined ? (existing?.cid ?? null) : body.cid;
   if (cid === '') cid = null;
+  // The row's own character has left the roster: keep the row editable.
+  if (cid !== null && cid === existing?.cid && !own(team?.chars, cid)) cid = null;
   if (cid !== null && !charIdOk(cid)) {
     throw new LedgerError('Invalid character ID');
   }
@@ -500,6 +509,9 @@ const validateManualEntry = (body, { existing, team, settings, now, by }) => {
   const response = cleanText(body.response ?? existing?.response ?? '', 80);
   const responseId = cleanText(body.responseId ?? existing?.responseId ?? '', 40);
 
+  // A kind changed from what the officer was shown stays as set.
+  const unmapped = existing?.unmapped === true && (!body.kind || body.kind === shownKind(existing, settings.responses));
+
   let kind = body.kind ?? existing?.kind;
   if (!kind) {
     kind = kindOf({ response, responseID: responseId }, settings.responses);
@@ -534,6 +546,7 @@ const validateManualEntry = (body, { existing, team, settings, now, by }) => {
     response,
     responseId,
     kind,
+    ...(unmapped ? { unmapped } : {}),
     ...(note ? { note } : {}),
     source,
     by,
@@ -574,9 +587,11 @@ export const createLootLedger = (context) => {
     for (const r of Object.values(map)) {
       if (!isPlain(r)) continue;
       const liveSeason = seasonAt(settings, r.at)?.id ?? null;
-      const liveCid = r.cid ?? matchCid(r.name, r.realm);
-      if (liveSeason !== r.season || liveCid !== r.cid) {
-        resolved.push({ ...r, season: liveSeason, cid: liveCid });
+      // A row whose character left the roster is matched by name again.
+      const liveCid = r.cid && own(team?.chars, r.cid) ? r.cid : matchCid(r.name, r.realm);
+      const liveKind = shownKind(r, settings?.responses);
+      if (liveSeason !== r.season || liveCid !== r.cid || liveKind !== r.kind) {
+        resolved.push({ ...r, season: liveSeason, cid: liveCid, kind: liveKind });
       } else {
         resolved.push(r);
       }

@@ -662,6 +662,34 @@ test('player resolution: GUID -> unique roster char -> linked member char; ambig
   }
 });
 
+test('player resolution: a namesake with another GUID is not the raider', async () => {
+  const mon = recentMonday(Date.now());
+  const monStart = zonedToUtc(mon, '20:00', TZ);
+  const env = await makeEnv({ nowMs: monStart + 6 * HOUR });
+  try {
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, [
+      set(['players', P_ALICE], { name: 'Alice', role: 'healer', discordId: ALICE_ID, note: '', order: 1 }),
+      set(['chars', 'halice001'], { player: P_ALICE, name: 'Alicemain', realm: "Zul'jin", class: 'PRIEST', spec: 256, status: 'main' }),
+    ]);
+    await postDoc(env.collab, CALENDAR_TYPE, CONFIG_ID, [
+      set(['tz'], TZ),
+      set(['schedules', 'sres0001'], { days: [1], start: '20:00', end: '23:30', difficultyId: 16, from: mon, until: null }),
+    ]);
+    await env.members.reportCharacter(
+      { discordId: ALICE_ID, userName: 'Alice' },
+      { guid: 'Player-3674-0000A111', name: 'Alicemain', realm: "Zul'jin" },
+    );
+    await env.addPull(
+      { id: 'p-name-1', encounterId: 3182, encounterName: 'Boss', difficultyId: 16, startedAt: monStart + 15 * MINUTE, duration: 150, result: 'wipe', reset: false, source: 'app' },
+      [{ guid: 'Player-9-0000FFFF', name: 'Alicemain', specId: 256 }],
+    );
+    const res = await env.get(`?from=${monStart - HOUR}&to=${monStart + 5 * HOUR}`);
+    assert.equal(res.body.nights[0].players[P_ALICE].pulls, 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 // ---- Back-to-back nights, nearby boundary, & unscheduled 6 AM cut-off ------------
 
 test('overlapping nights prefer in-window/difficulty; unscheduled nights group by 6 AM cut-off and list attendees only', async () => {

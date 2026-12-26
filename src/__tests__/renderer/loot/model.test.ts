@@ -4,6 +4,7 @@ import {
   rankItem,
   responseKey,
   seasonAt,
+  seasonStartAt,
   setWant,
   simKey,
   slotGroup,
@@ -14,6 +15,7 @@ import {
 } from '../../../renderer/loot/model';
 
 import { LOOT_PATH } from '../../../main/lootPath';
+import { zonedDate } from '../../../renderer/calendar/model';
 
 describe('loot model', () => {
   it('keys sims and buckets targets like loot.mjs', () => {
@@ -142,5 +144,32 @@ describe('loot model', () => {
     ]) {
       expect(LOOT_PATH.test(bad)).toBe(false);
     }
+  });
+});
+
+describe('season start dates', () => {
+  it('round-trips in the guild time zone whatever the PC is set to', () => {
+    const guild = 'America/New_York';
+    const startAt = Date.parse('2027-02-16T05:00:00Z');
+    const before = process.env.TZ;
+    ['America/New_York', 'America/Los_Angeles', 'Europe/Berlin'].forEach(
+      (tz) => {
+        process.env.TZ = tz;
+        const date = zonedDate(startAt, guild);
+        expect(date).toBe('2027-02-16');
+        expect(seasonStartAt(date, guild)).toBe(startAt);
+      },
+    );
+    process.env.TZ = before;
+  });
+  it('keeps a start whose date was not changed', () => {
+    const startAt = Date.parse('2027-02-16T15:00:00Z');
+    expect(seasonStartAt('2027-02-16', 'America/New_York', startAt)).toBe(
+      startAt,
+    );
+    expect(seasonStartAt('2027-02-23', 'America/New_York', startAt)).toBe(
+      Date.parse('2027-02-23T05:00:00Z'),
+    );
+    expect(seasonStartAt('nope', 'America/New_York', startAt)).toBeNaN();
   });
 });
