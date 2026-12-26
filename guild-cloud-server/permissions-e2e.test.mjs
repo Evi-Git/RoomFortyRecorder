@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort, stopChild } from './test-helpers.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const harness = path.join(dir, '..', 'tools', 'harness');
@@ -30,16 +30,6 @@ const tokenFor = (discordId, userName) => {
   ).toString('base64url');
   return `${body}.${crypto.createHmac('sha256', SECRET).update(body).digest('base64url')}`;
 };
-
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
 
 // Discord's OAuth endpoints, which the shared stub doesn't answer: the "code"
 // is the Discord ID of whoever signs in.
@@ -152,9 +142,9 @@ const startServer = async () => {
     });
     return { status: res.status, body: await res.json().catch(() => null), location: res.headers.get('location') };
   };
-  const stop = () => {
+  const stop = async () => {
     child.removeAllListeners('exit');
-    child.kill();
+    await stopChild(child);
     fs.rmSync(storage, { recursive: true, force: true });
     fs.rmSync(fixtureFile, { force: true });
     fs.rmSync(oauthFile, { force: true });
@@ -246,7 +236,7 @@ test('the role map decides who signs in and which bucket they get, and a change 
     await call('PUT', `${G}/permissions`, { who: owner, body: { buckets: saved.body.buckets, roleMap: { raider: 'raider', trial: 'trial' } } });
     assert.equal((await call('GET', `${G}/permissions/me`, { who: carl })).status, 200);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -270,7 +260,7 @@ test('the sign-in callback uses the role map too', { timeout: 120000 }, async ()
     assert.match((await signIn(call, LOST)).location, /code=/);
     assert.match((await signIn(call, CARL)).location, /error=missing_room_forty_role/);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -386,7 +376,7 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
     );
     assert.equal(signOutLog.detail.targetName, 'Carl');
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -398,6 +388,6 @@ test('CORS lets the app send its version', { timeout: 60000 }, async () => {
     assert.match(options.headers.get('access-control-allow-headers'), /X-App-Version/);
     assert.match(options.headers.get('access-control-allow-headers'), /X-View-As-Role/);
   } finally {
-    stop();
+    await stop();
   }
 });

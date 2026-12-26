@@ -11,6 +11,7 @@ import zlib from 'node:zlib';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createPullDesk } from './pulldesk.mjs';
+import { freePort, until } from './test-helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const lines = fs.readFileSync(path.join(here, '../tests/logs/retail/beloren_boss_hp.txt'), 'utf8').split('\n');
@@ -131,7 +132,8 @@ test('a second PUT of the log while the pull is analysing is answered without a 
     assert.equal(a.status, 200);
     assert.equal(a.body.status, 'ready');
     assert.deepEqual(desk.activeWork(), { uploads: [], analyses: [] });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await until(() => discord.posts.length, 'the Discord post');
+    await settle();
     assert.equal(discord.posts.length, 1, 'one Discord post');
   } finally {
     release();
@@ -146,6 +148,8 @@ const postEnv = (discord) => ({
 });
 const PLAIN = zlib.gzipSync(slice); // a log without meters
 const readIndex = (storage) => JSON.parse(fs.readFileSync(path.join(storage, 'pulldesk', 'index.json'), 'utf8'));
+const postedAt = (storage) => readIndex(storage).pulls[0].postedAt;
+// Only for "nothing more happens"; what must happen is waited for with `until`.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 test('postedAt is saved, and a later log with meters for the same pull does not post again', async () => {
@@ -154,7 +158,7 @@ test('postedAt is saved, and a later log with meters for the same pull does not 
   try {
     const id = await newPull(call);
     assert.equal((await call('PUT', ['pulls', id, 'log'], PLAIN, '1')).body.status, 'ready');
-    await settle();
+    await until(() => discord.posts.length, 'the Discord post');
     assert.equal(discord.posts.length, 1);
     assert.ok(readIndex(storage).pulls[0].postedAt > 0, 'postedAt is saved with the index');
     // The repeat: the pull has a log but no meters, so this one is analysed again.
@@ -235,9 +239,10 @@ test('a Discord post answered with 429 waits and tries once more', async () => {
   try {
     const id = await newPull(call);
     await call('PUT', ['pulls', id, 'log'], LOG, '1');
+    await until(() => discord.posts.length >= 2, 'the second try');
     await settle();
     assert.equal(discord.posts.length, 2);
-    assert.ok(readIndex(storage).pulls[0].postedAt > 0);
+    assert.ok(postedAt(storage) > 0);
   } finally {
     discord.close();
   }
@@ -249,10 +254,11 @@ test('a Discord post that fails is not counted as posted, so a later upload post
   try {
     const id = await newPull(call);
     await call('PUT', ['pulls', id, 'log'], PLAIN, '1');
-    await settle();
+    // postedAt is saved before the post goes out, and taken back once it failed.
+    await until(() => discord.posts.length && postedAt(storage) === undefined, 'postedAt to be taken back');
     assert.equal(discord.posts.length, 1);
-    assert.equal(readIndex(storage).pulls[0].postedAt, undefined);
     await call('PUT', ['pulls', id, 'log'], LOG, '1');
+    await until(() => discord.posts.length >= 2, 'the later post');
     await settle();
     assert.equal(discord.posts.length, 2);
     assert.ok(readIndex(storage).pulls[0].postedAt > 0);
@@ -261,17 +267,16 @@ test('a Discord post that fails is not counted as posted, so a later upload post
   }
 });
 
-test('a Discord that refuses the connection does not count as posted', async () => {
-  // A port that was just closed: connections are refused.
-  const closed = await discordStub();
-  closed.close();
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  const dead = { url: closed.url, posts: [] };
+test('a Discord that refuses the connection does not count as posted', async (t) => {
+  // Nothing listens on a free port: connections are refused.
+  const dead = { url: `http://127.0.0.1:${await freePort()}` };
+  const warn = t.mock.method(console, 'warn', () => {});
   const { call, storage } = await setup(postEnv(dead), 'bot-token');
   const id = await newPull(call);
   await call('PUT', ['pulls', id, 'log'], LOG, '1');
-  await settle();
-  assert.equal(readIndex(storage).pulls[0].postedAt, undefined);
+  // Before the try postedAt is missing too, so wait for the failure first.
+  await until(() => warn.mock.calls.some((c) => c.arguments[0] === '[pulldesk] Discord post failed'), 'the failed post');
+  await until(() => postedAt(storage) === undefined, 'postedAt to be taken back');
 });
 
 test('the patched report is cached per pull and rebuilt when the stored report changes', async () => {

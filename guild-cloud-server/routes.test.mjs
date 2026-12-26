@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ACCESS_KINDS, ROUTES, createMatcher, deniedMessage, matchRoute } from './routes.mjs';
 import { capabilities } from './permissions.mjs';
+import { freePort, stopChild } from './test-helpers.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const harness = path.join(dir, '..', 'tools', 'harness');
@@ -311,16 +311,6 @@ const tokenFor = (discordId, userName) => {
   return `${body}.${crypto.createHmac('sha256', SECRET).update(body).digest('base64url')}`;
 };
 
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-
 const startServer = async ({ countFile } = {}) => {
   const port = await freePort();
   const fixtureFile = path.join(os.tmpdir(), `rf-discord-routes-${port}.json`);
@@ -400,9 +390,9 @@ const startServer = async ({ countFile } = {}) => {
     }
     return { status: res.status, body: await res.json().catch(() => null) };
   };
-  const stop = () => {
+  const stop = async () => {
     child.removeAllListeners('exit');
-    child.kill();
+    await stopChild(child);
     fs.rmSync(storage, { recursive: true, force: true });
     fs.rmSync(fixtureFile, { force: true });
   };
@@ -491,7 +481,7 @@ test('the gate: signed out, no grants, unknown paths and wrong methods, for ever
       assert.equal(r.body?.error, 'Method not allowed');
     }
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -587,7 +577,7 @@ test('the gate: owners, "view as", and the admin secret', { timeout: 120000 }, a
     assert.equal((await call('GET', '/api/admin/users', { who: owner })).status, 401);
     assert.equal((await call('POST', '/api/admin/revoke', admin)).status, 400);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -617,7 +607,7 @@ test('the gate: a caller with every capability reaches a handler on every route'
       assert.ok(!noSuchRoute(r), detail);
     }
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -659,7 +649,7 @@ crypto.createHmac = (...args) => { if (process.env.RF_COUNT_FILE) fs.appendFileS
       assert.equal(checks, options.who ? 1 : 0, `${name}: token checks`);
     }
   } finally {
-    stop();
+    await stop();
     fs.rmSync(countFile, { force: true });
     fs.rmSync(counter, { force: true });
   }

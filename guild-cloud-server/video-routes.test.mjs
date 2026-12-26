@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort, stopChild, until } from './test-helpers.mjs';
 
 // The real server with a seeded library. Discord and R2 are the harness
 // stubs (tools/harness): roles come from a fixture the test can rewrite.
@@ -47,16 +47,6 @@ const tokenFor = (discordId, userName, iat = Math.floor(Date.now() / 1000)) => {
   ).toString('base64url');
   return `${body}.${crypto.createHmac('sha256', SECRET).update(body).digest('base64url')}`;
 };
-
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
 
 // `bucket` (key -> { size, lastModified }) gives R2 objects of a chosen size
 // and age that a test can read and rewrite while the server runs; without it
@@ -157,11 +147,9 @@ const start = async ({ bucket, state: extraState, restored = false, env = {}, re
   };
   const stop = async (keep = false) => {
     child.removeAllListeners('exit');
-    child.kill();
-    if (keep) {
-      await new Promise((resolve) => (child.exitCode === null ? child.once('exit', resolve) : resolve()));
-      return;
-    }
+    // Gone first: it still saves on its way out, into the folder deleted here.
+    await stopChild(child);
+    if (keep) return;
     fs.rmSync(storage, { recursive: true, force: true });
     fs.rmSync(fixtureFile, { force: true });
     fs.rmSync(bucketFile, { force: true });
@@ -202,7 +190,7 @@ test('members whose Discord role is gone are turned away; a Discord outage is no
     assert.equal(r.status, 403);
     assert.equal(library().videos[1].protected, undefined);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -234,7 +222,7 @@ test('officers manage anyone\'s recordings, raiders only their own', async () =>
     // ...and officers moderate chat.
     assert.equal((await call(officer, 'DELETE', '/chat/3')).status, 200);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -271,7 +259,7 @@ test('the video routes stamp owners and refuse changes to other people\'s record
     assert.deepEqual(r.body, { refused: ['old', 'evi'] });
     assert.deepEqual(library().videos.map((v) => v.videoName).sort(), ['evi', 'old']);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -320,7 +308,7 @@ test('recordings and chat messages can only be changed by their owner or an offi
     assert.equal((await call(owner, 'DELETE', '/chat/1')).status, 200);
     assert.deepEqual(messages().map((m) => m.message), ['ghost', 'gg']);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -361,7 +349,7 @@ test('the owner signs a member out: old sessions stop, a later sign-in works', a
     r = await call(owner, 'POST', '/permissions/sign-out', { discordId: OWNER });
     assert.equal(r.status, 400);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -417,7 +405,7 @@ test('a new recording can only be registered by the member who asked for its upl
     assert.equal(library().uploadReservations['huge.mp4'], undefined);
     assert.equal((await call(evi, 'POST', '/upload', { key: 'huge.mp4', bytes: 5 * GIB })).status, 200);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -459,7 +447,7 @@ test('a file bigger than the size declared is deleted and refused; a smaller one
     assert.equal(library().uploadReservations['evi.mp4'], undefined);
     assert.ok(library().videos.some((v) => v.videoKey === 'bob.mp4')); // others untouched
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -484,7 +472,7 @@ test('replacing an existing recording works with or without an upload URL', asyn
     assert.equal((await call(bob, 'POST', '/video', meta('old.mp4'))).status, 403);
     assert.equal((await call(officer, 'POST', '/video', meta('old.mp4'))).status, 200);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -533,7 +521,7 @@ test('the housekeeper removes the file of an upload nobody registered, and nothi
     assert.deepEqual(Object.keys(library().uploadReservations).sort(), ['grace.mp4', 'live.mp4']);
     assert.equal(library().videos.length, 4);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -557,8 +545,7 @@ test('after a state restore the housekeeper deletes no files, even after a resta
     assert.equal((await second.call(bob, 'POST', '/housekeeper')).status, 200);
     assert.ok('abandoned.mp4' in second.objects());
   } finally {
-    second?.stop();
-    if (!second) first.stop();
+    await (second ?? first).stop();
   }
 });
 
@@ -580,7 +567,7 @@ test('a file that will not delete keeps its reservation and goes on the next run
     assert.equal('abandoned.mp4' in objects(), false);
     assert.deepEqual(library().uploadReservations, {});
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -611,7 +598,7 @@ test('the housekeeper route runs at most once per gap and answers with the last 
     assert.equal('abandoned.mp4' in objects(), false);
     assert.deepEqual(library().uploadReservations, {});
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -637,7 +624,7 @@ test('the housekeeper evicts by when a file reached R2, not by the start the cli
     assert.deepEqual(Object.keys(objects()).sort(), ['bob.mp4', 'evi.mp4']);
     assert.deepEqual(library().videos.map((v) => v.videoKey), ['evi.mp4', 'bob.mp4']);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -677,7 +664,7 @@ test('a failed R2 eviction keeps the video in the library and usage until R2 del
     assert.deepEqual(Object.keys(objects()).sort(), ['bob.mp4', 'evi.mp4']);
     assert.deepEqual(library().videos.map((v) => v.videoKey), ['evi.mp4', 'bob.mp4']);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -691,7 +678,7 @@ test('the upload URL is signed for the declared size, unless that is switched of
     // The stub shows the ContentLength the server asked the presigner to sign.
     assert.match(r.body.signed, /sized\.mp4\?signed-content-length=123456$/);
   } finally {
-    server.stop();
+    await server.stop();
   }
   server = await start({ bucket: {}, env: { GUILD_CLOUD_SIGN_UPLOAD_SIZE: 'off' } });
   try {
@@ -699,7 +686,7 @@ test('the upload URL is signed for the declared size, unless that is switched of
     assert.equal(r.status, 200);
     assert.match(r.body.signed, /sized\.mp4$/);
   } finally {
-    server.stop();
+    await server.stop();
   }
 });
 
@@ -764,7 +751,6 @@ test('a bad %-escape in the path is a quiet 400, not a logged error', async () =
 // ---- 1.9.160: per-address limits and likes (rate-limit.mjs) -------------------
 
 const from = (address) => (address ? { 'X-Forwarded-For': address } : {});
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test('likes count once per address per link and are saved together, not per press', async () => {
   const server = await start({
@@ -783,7 +769,7 @@ test('likes count once per address per link and are saved together, not per pres
     assert.deepEqual((await like('2001:db8:1:2::99')).body, { likes: 2, counted: false });
     assert.deepEqual((await like('198.51.100.4')).body, { likes: 3, counted: true });
     assert.equal(server.library().links[0].likes, 0); // not written yet
-    await sleep(4500);
+    await until(() => server.library().links[0].likes !== 0, 'the likes to be saved');
     assert.equal(server.library().links[0].likes, 3); // one save for the lot
     assert.equal((await fetch(`${server.base}/link/nope/like`, { method: 'POST' })).status, 404);
   } finally {
