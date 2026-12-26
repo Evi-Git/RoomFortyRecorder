@@ -3,6 +3,7 @@
 // PlansPage.tsx provides it; views read it with `usePlanEditor()`.
 import React from 'react';
 import type { PlanCd, PlanData, Timeline } from './model';
+import type { CdSettings } from './look';
 import { canEditCd, PlanGrants } from './model';
 import type { PlanDoc } from './usePlanDoc';
 import type { TimelinePull } from './api';
@@ -31,7 +32,7 @@ export type Clipboard = {
     row: string;
     spellId: number;
     dt: number;
-    settings: Partial<Pick<PlanCd, 'note' | 'timer' | 'countdown'>>;
+    settings: CdSettings;
   }[];
 };
 
@@ -65,9 +66,11 @@ export type PlanEditor = {
     cd: Pick<PlanCd, 'row'> | null,
     targetRowId?: string | null,
   ) => boolean;
+  /** The guild server knows the look fields (style, color, items...). False: don't offer them. */
+  lookSupported: boolean;
   /** Rows, notes, abilities, the timeline pull: officers. */
   mayEditAll: boolean;
-  /** Cooldown ids selected (timeline or grid). */
+  /** Cooldown and note ids selected (`isNoteId` tells them apart). */
   selection: ReadonlySet<string>;
   setSelection: (ids: Iterable<string>) => void;
   clipboard: Clipboard | null;

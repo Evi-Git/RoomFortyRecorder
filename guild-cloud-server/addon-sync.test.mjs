@@ -765,3 +765,17 @@ test('a document that cannot be read fails the bundle instead of emptying it', a
     await collab.close();
   }
 });
+
+test('bundle: a styled cooldown and note arrive as stored', async () => {
+  const { full } = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/plan-look-contract.json'), 'utf8'));
+  const { post, get } = await setup();
+  await post('officer', 'plan', `3001-16-${WEEK}`, [
+    set(['cds', 'cfull001'], { row: 'rabc1234', ...full.cd }),
+    set(['cds', 'citem001'], { row: 'rabc1234', ...full.item }),
+    set(['notes', 'nfull001'], full.note),
+  ]);
+  const plan = (await get('officer')).body.plans[0];
+  assert.deepEqual(plan.cds.cfull001, { row: 'rabc1234', ...full.cd });
+  assert.deepEqual(plan.cds.citem001, { row: 'rabc1234', ...full.item });
+  assert.deepEqual(plan.notes.nfull001, full.note);
+});

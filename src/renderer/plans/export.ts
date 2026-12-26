@@ -93,6 +93,34 @@ const cleanName = (s: string) => s.replace(/[;:|\s]/g, '');
 
 const seconds = (n: number) => Math.max(0, Math.round(n));
 
+/** NSRT's words for the styles; it has no "text with icon", so that is Text. */
+const NSRT_DISPLAY = {
+  icontext: 'Text',
+  text: 'Text',
+  icon: 'Icon',
+  bar: 'Bar',
+  circle: 'Circle',
+} as const;
+
+/** The keys NSRT has for how a line looks and sounds; none for a plain line. */
+const lookKeys = (item: PlanCd | PlanNote): string => {
+  const out: string[] = [];
+  if (item.displayType)
+    out.push(`DisplayType:${NSRT_DISPLAY[item.displayType]}`);
+  if (item.duration) out.push(`dur:${item.duration}`);
+  const words = item.ttsText && cleanText(item.ttsText);
+  if (item.ttsDisabled) out.push('TTS:false');
+  else if (words) out.push(`TTS:${words}`);
+  if (item.ttsTimer !== undefined) out.push(`TTSTimer:${item.ttsTimer}`);
+  // Sound names keep "|" (color codes) and ":" ("BigWigs: Alarm").
+  const sound = item.soundName?.replace(/[;\n\r]/g, ' ').trim();
+  if (sound) out.push(`sound:${sound}`);
+  if (item.colors) out.push(`colors:${item.colors.join(' ')}`);
+  const glow = item.glowUnits?.map(cleanName).filter(Boolean);
+  if (glow?.length) out.push(`glowunit:${glow.join(' ')}`);
+  return out.map((key) => `${key};`).join('');
+};
+
 /** The raider's class token: the row's own, else from the spec id. */
 export const classOfRow = (row: Pick<PlanRow, 'class' | 'spec'>) =>
   row.class || classOfSpec(specIdOf(row));
@@ -267,9 +295,9 @@ const build = (src: NoteSource, options: Options = {}): NsrtNote => {
     lines.push({
       t: cd.t,
       order: `1${name.toLowerCase()}|${String(cd.spellId).padStart(8, '0')}|${id}`,
-      text: `time:${time};ph:${ph};tag:${name};spellid:${cd.spellId};${countdown}${
-        text ? `text:${text};` : ''
-      }`,
+      text: `time:${time};ph:${ph};tag:${name};spellid:${
+        cd.showSpellId ?? cd.spellId
+      };${countdown}${text ? `text:${text};` : ''}${lookKeys(cd)}`,
     });
   });
 
@@ -287,7 +315,9 @@ const build = (src: NoteSource, options: Options = {}): NsrtNote => {
     lines.push({
       t: note.t,
       order: `0|${id}`,
-      text: `time:${time};ph:${ph};tag:${tag};${countdown}text:${text};`,
+      text: `time:${time};ph:${ph};tag:${tag};${
+        note.spellId ? `spellid:${note.spellId};` : ''
+      }${countdown}text:${text};${lookKeys(note)}`,
     });
   });
 

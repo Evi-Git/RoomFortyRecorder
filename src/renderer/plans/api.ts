@@ -52,8 +52,27 @@ export type PlanBoss = {
   hasTimeline: boolean;
 };
 
+/** `planLook`: this server knows the look fields (missing on an older one). */
 export const listBosses = () =>
-  call<{ bosses: PlanBoss[] }>({ action: 'planBosses' });
+  call<{ bosses: PlanBoss[]; planLook?: boolean }>({ action: 'planBosses' });
+
+/** An item from the server's cache (`POST /plans/items`). */
+export type PlanItemInfo = {
+  name: string;
+  /** Icon file name, null when Blizzard has none. */
+  icon: string | null;
+  /** 'COMMON', 'EPIC'... '' when unknown. */
+  quality: string;
+  /** Its "Use:" spell, 0 when it has none. */
+  useSpellId: number;
+};
+
+/** `pending`: ids still being fetched, ask again. An older server answers 404. */
+export const getPlanItems = (ids: number[]) =>
+  call<{ items: Record<string, PlanItemInfo>; pending: number }>({
+    action: 'planItems',
+    ids,
+  });
 
 /** A raider seen on the boss lately (`GET /plans/roster`). */
 export type RosterPlayer = {

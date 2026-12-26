@@ -57,6 +57,27 @@ has no plan this week. A pushed note has no `week`: it belongs to the week it wa
 sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
 
+Cooldowns and notes may carry how they look and sound in game
+([CooldownPlans.md](CooldownPlans.md), "How a line looks and sounds"). They
+reach `Data.lua` and `PLAN_PUSH` as stored; `schemaVersion` stays 1. A push
+leaves out what no addon reads (`abilities`, `updatedAt`, `timelinePullId`,
+each cooldown's `anchor`, each row's `order`).
+
+The addon cleans the values when it compiles a plan, so a bad one from a live
+push is dropped and the line still plays. The order is: the raider's `/rf`
+default (when a field is missing), the plan, then the raider's own override,
+field by field. "Reset to plan" drops the override. The voice can go both
+ways: ticking Voice on a line the plan has silent stores `ttsDisabled = false`.
+
+Older versions ignore what they don't know. Update the server first, then
+officers' Toolkits, then the addon; any other order only shows less.
+
+| Old | With these fields |
+| --- | --- |
+| Server | Refuses the batch; the app doesn't send them without `planLook`. |
+| Toolkit | Keeps them but doesn't show them; copy and paste drops them. |
+| Addon | Plays today's text, icon and voice; an item shows its use spell. |
+
 ### `bossTimelines`
 
 One per boss and difficulty that has a plan: the pull the current week's plan

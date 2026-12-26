@@ -148,8 +148,8 @@ local function orphanText(orphan)
   if f.displayType or f.colors or f.duration then
     say("another look")
   end
-  if f.ttsDisabled then
-    say("voice off")
+  if f.ttsDisabled ~= nil then
+    say(f.ttsDisabled and "voice off" or "voice on")
   end
   if f.ttsTimer then
     say("earlier cue")

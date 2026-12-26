@@ -14,6 +14,7 @@ import {
   weekOf,
   validatePlanOp,
   authorizePlanOp,
+  LOOK,
 } from './plans.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rf-plans-'));
@@ -398,12 +399,12 @@ test('validate: cd timer and countdown, note who/timer/countdown', () => {
     [set(['cds', 'cabcdef1'], cd({ timer: 'later' })), 'A timer must be pull or phase'],
     [set(['cds', 'cabcdef1', 'timer'], null), 'A timer must be pull or phase'],
     [set(['notes', 'nabcdef1', 'timer'], 1), 'A timer must be pull or phase'],
-    [set(['cds', 'cabcdef1', 'countdown'], 0), 'A countdown must be a whole number from 1 to 10'],
-    [set(['cds', 'cabcdef1', 'countdown'], 11), 'A countdown must be a whole number from 1 to 10'],
-    [set(['cds', 'cabcdef1', 'countdown'], 2.5), 'A countdown must be a whole number from 1 to 10'],
-    [set(['cds', 'cabcdef1', 'countdown'], '3'), 'A countdown must be a whole number from 1 to 10'],
-    [set(['notes', 'nabcdef1', 'countdown'], 0), 'A countdown must be a whole number from 1 to 10'],
-    [set(['notes', 'nabcdef1'], { t: 1, text: 'x', countdown: 11 }), 'A countdown must be a whole number from 1 to 10'],
+    [set(['cds', 'cabcdef1', 'countdown'], -1), 'A countdown must be a whole number from 0 to 10'],
+    [set(['cds', 'cabcdef1', 'countdown'], 11), 'A countdown must be a whole number from 0 to 10'],
+    [set(['cds', 'cabcdef1', 'countdown'], 2.5), 'A countdown must be a whole number from 0 to 10'],
+    [set(['cds', 'cabcdef1', 'countdown'], '3'), 'A countdown must be a whole number from 0 to 10'],
+    [set(['notes', 'nabcdef1', 'countdown'], -1), 'A countdown must be a whole number from 0 to 10'],
+    [set(['notes', 'nabcdef1'], { t: 1, text: 'x', countdown: 11 }), 'A countdown must be a whole number from 0 to 10'],
     [inc(['cds', 'cabcdef1', 'countdown'], 1), "That can't be changed by an amount"],
     [inc(['notes', 'nabcdef1', 'countdown'], 1), "That can't be changed by an amount"],
     [del(['cds', 'cabcdef1', 'spellId']), "That can't be removed on its own"],
@@ -729,4 +730,109 @@ test('collab: a week more than 4 weeks ahead is refused for everyone, past weeks
   assert.equal((await post(collab, 'officer', at(-30), op)).status, 200);
   assert.equal((await post(collab, 'officer', '3182-16-9999-12-28', op)).status, 403);
   await collab.close();
+});
+
+// ---- the look fields (6.7) --------------------------------------------------------
+
+const CONTRACT = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/plan-look-contract.json'), 'utf8'));
+const SECTION_LINES = {
+  cds: { id: 'cabcdef1', whole: (extra) => cd(extra) },
+  notes: { id: 'nabcdef1', whole: (extra) => ({ t: 1, text: 'x', ...extra }) },
+};
+// The contract file lists values for the fields both sections take, and itemId.
+const sectionsOf = (field) => Object.keys(SECTION_LINES).filter((s) => CONTRACT.fields[s].includes(field));
+
+test('plan look: limits match tools/addon/plan-look-contract.json', () => {
+  assert.deepEqual(LOOK, { displayTypes: CONTRACT.displayTypes, ...CONTRACT.limits });
+});
+
+test('validate: every look value in the contract file, on a field and in a whole line', () => {
+  for (const [kind, values] of [['valid', CONTRACT.valid], ['invalid', CONTRACT.invalid]]) {
+    for (const [field, value] of values) {
+      for (const section of sectionsOf(field)) {
+        const { id, whole } = SECTION_LINES[section];
+        for (const op of [set([section, id, field], value), set([section, id], whole({ [field]: value }))]) {
+          const got = validatePlanOp(op);
+          const where = `${kind} ${section}.${field} ${JSON.stringify(value)}`;
+          if (kind === 'valid') assert.equal(got, true, where);
+          else assert.ok(typeof got === 'string' && got.length > 10 && got !== NOT, `${where}: ${got}`);
+        }
+      }
+    }
+  }
+  // JSON can't spell these: a list with a hole, and one that isn't an array.
+  const hole = [1, 1, 1, 1];
+  delete hole[2];
+  assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'colors'], hole)), 'A color needs four numbers from 0 to 1');
+  const names = ['A', 'B'];
+  delete names[0];
+  assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], names)), true);
+  assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], { 0: 'A', length: 1 })), true);
+  assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['N'.repeat(64)])), true);
+  assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['N'.repeat(65)])), true);
+  assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'ttsText'], 'x'.repeat(200))), true);
+  assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'ttsText'], 'x'.repeat(201))), true);
+  assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'soundName'], 'x'.repeat(100))), true);
+  assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'soundName'], 'x'.repeat(101))), true);
+});
+
+test('validate: look fields each section takes, and what can be removed', () => {
+  const all = [...new Set([...CONTRACT.fields.cds, ...CONTRACT.fields.notes])];
+  const example = { showSpellId: 31884, spellId: 31884 };
+  for (const [field, value] of CONTRACT.valid) example[field] ??= value;
+  for (const section of Object.keys(SECTION_LINES)) {
+    const { id } = SECTION_LINES[section];
+    for (const field of all) {
+      const takes = CONTRACT.fields[section].includes(field) || (section === 'cds' && field === 'spellId');
+      assert.equal(validatePlanOp(set([section, id, field], example[field])) === true, takes, `set ${section}.${field}`);
+      // A cooldown always has its spell.
+      const removable = CONTRACT.fields[section].includes(field);
+      assert.equal(validatePlanOp(del([section, id, field])) === true, removable, `del ${section}.${field}`);
+      assert.notEqual(validatePlanOp(inc([section, id, field], 1)), true, `inc ${section}.${field}`);
+    }
+  }
+  assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'showSpellId'], 0)), 'A spell id must be a whole number from 1 to 9999999');
+  assert.equal(validatePlanOp(set(['notes', 'nabcdef1', 'spellId'], 1.5)), 'A spell id must be a whole number from 1 to 9999999');
+  // Rows and abilities don't take them.
+  assert.notEqual(validatePlanOp(set(['rows', 'rabcdef1', 'colors'], [1, 1, 1, 1])), true);
+  assert.notEqual(validatePlanOp(set(['abilities', '444001', 'soundName'], 'x')), true);
+});
+
+test("authorize: a raider styles their own cooldown, never a teammate's or a note", async () => {
+  const data = {
+    rows: { rrowevi1: row(), rrowbob1: row({ name: 'Bob' }) },
+    cds: { cevi0001: cd({ row: 'rrowevi1' }), cbob0001: cd({ row: 'rrowbob1' }) },
+    notes: { nnote001: { t: 1, text: 'x' } },
+  };
+  const as = (id, op) => auth(id, op, data);
+  const OWN = 'You can only change your own cooldowns';
+  for (const [field, value] of [['displayType', 'bar'], ['glowUnits', ['Mate']], ['itemId', 5512], ['showSpellId', 642]]) {
+    assert.equal(await as('evi', set(['cds', 'cevi0001', field], value)), true, field);
+    assert.equal(await as('evi', del(['cds', 'cevi0001', field])), true, field);
+    assert.equal(await as('evi', set(['cds', 'cbob0001', field], value)), OWN, field);
+    assert.equal(await as('evi', del(['cds', 'cbob0001', field])), OWN, field);
+  }
+  assert.equal(await as('evi', set(['notes', 'nnote001', 'displayType'], 'bar')), 'Only officers can change that');
+});
+
+test('collab: a styled line round-trips, and a bad value refuses the whole batch', async () => {
+  const collab = makeCollab(tmp());
+  const { full } = CONTRACT;
+  let r = await post(collab, 'officer', ID, [
+    set(['rows', 'rrowevi1'], row()),
+    set(['cds', 'cevi0001'], { row: 'rrowevi1', ...full.cd }),
+    set(['cds', 'cevi0002'], { row: 'rrowevi1', ...full.item }),
+    set(['notes', 'nnote0001'], full.note),
+  ]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  r = await post(collab, 'officer', ID, [del(['notes', 'nnote0001', 'spellId']), set(['cds', 'cevi0001', 'colors'], [0, 1, 0, 1])]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  r = await post(collab, 'officer', ID, [set(['cds', 'cevi0001', 'duration'], 5), set(['notes', 'nnote0001', 'colors'], [255, 0, 0, 1])]);
+  assert.equal(r.status, 400);
+  const doc = (await getDoc(collab, 'officer', ID)).body.data;
+  await collab.close();
+  assert.deepEqual(doc.cds.cevi0001, { row: 'rrowevi1', ...full.cd, colors: [0, 1, 0, 1] });
+  assert.deepEqual(doc.cds.cevi0002, { row: 'rrowevi1', ...full.item });
+  const { spellId, ...note } = full.note;
+  assert.deepEqual(doc.notes.nnote0001, note);
 });

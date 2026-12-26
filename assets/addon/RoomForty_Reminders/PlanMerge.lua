@@ -1120,6 +1120,53 @@ local function applyPersonalOverride(rem, override, identity, roster)
   return rem
 end
 
+local DISPLAY_TYPES = { icontext = true, text = true, icon = true, bar = true, circle = true }
+
+local function inRange(v, lo, hi)
+  return type(v) == "number" and v >= lo and v <= hi and v or nil
+end
+
+-- Characters a plan line's words may have: the server's limits, for a push that
+-- never passed the server (tools/addon/plan-look-contract.json).
+local MAX_TTS_TEXT, MAX_SOUND_NAME = 200, 100
+
+local function filled(v, max)
+  if type(v) ~= "string" or v == "" or string.find(v, "%c") then
+    return nil
+  end
+  -- Four bytes a character at most, so an absurd text isn't even counted.
+  return #v <= max * 4 and Reminders.NoteParser.CharCount(v) <= max and v or nil
+end
+
+local function wholeId(v)
+  v = inRange(tonumber(v), 1, 9999999)
+  return v and v == math.floor(v) and v or nil
+end
+
+-- How a plan line looks and sounds. A live push is another client's table, so
+-- nothing is taken on trust; a nil field is the raider's own default.
+local function planLook(item)
+  local NoteParser = Reminders.NoteParser
+  return {
+    displayType = DISPLAY_TYPES[item.displayType] and item.displayType or nil,
+    colors = NoteParser.ParseColors(item.colors),
+    duration = inRange(item.duration, 1, 60) or inRange(item.dur, 1, 60),
+    ttsDisabled = item.ttsDisabled == true, -- never nil: an override compares against it
+    ttsText = filled(item.ttsText, MAX_TTS_TEXT),
+    ttsTimer = inRange(item.ttsTimer, 0, 30),
+    soundName = filled(item.soundName, MAX_SOUND_NAME),
+    glowUnits = NoteParser.ParseGlowUnits(item.glowUnits),
+    countdown = inRange(item.countdown, 0, 10),
+  }
+end
+
+local function addFields(entry, fields)
+  for k, v in pairs(fields) do
+    entry[k] = v
+  end
+  return entry
+end
+
 -- A pasted reminder that repeats one already in the plan (the usual case: the
 -- raid note pasted on top of the synced plan) must not cue twice.
 local SAME_REMINDER_SECONDS = 1.5
@@ -1202,8 +1249,11 @@ local function planAlreadyHas(planLines, entry)
     -- are the same clock there, and `resolveTiming` gives "pull" lines phase 1.
     if p.isMine == entry.isMine
       and p.ph == entry.ph
+      -- `pressId`: what the raider presses, when the line shows an item or another spell.
       and (samePress(p.base.spellId, entry, p.base.t, p.base.text, entry.base.t, entry.base.text)
-        or (not p.hidden and samePress(p.spellId, entry, p.t, p.text, entry.t, entry.text)))
+        or samePress(p.pressId, entry, p.base.t, p.base.text, entry.base.t, entry.base.text)
+        or (not p.hidden and (samePress(p.spellId, entry, p.t, p.text, entry.t, entry.text)
+          or samePress(p.pressId, entry, p.t, p.text, entry.t, entry.text))))
       -- Two teammates can press the same spell together: those are two lines.
       and (entry.isMine or sameAudience(p.audience, entry.audience)) then
       return true
@@ -1320,12 +1370,21 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           if type(row) == "table" and row.inactive ~= true then
             local isMine = TagMatcher.MatchesRow(row, identity, roster)
             local timer, ph, pt, absT = resolveTiming(cd, timeline)
-            local spellId = tonumber(cd.spellId)
+            local pressId = tonumber(cd.spellId)
+            -- Shown: the officer's spell, else the item (its icon), else the cooldown itself.
+            local shown = wholeId(cd.showSpellId)
+            local itemId = not shown and wholeId(cd.itemId) or nil
+            local spellId = shown
+            if not spellId and not itemId then
+              spellId = pressId
+            end
             local noted = type(cd.note) == "string" and RF.Trim(cd.note) ~= ""
-            local label = noted and RF.Trim(cd.note)
-              or resolveSpellName(spellId)
-              or "Cooldown"
-            local entry = applyPersonalOverride({
+            local label = noted and RF.Trim(cd.note) or resolveSpellName(spellId)
+            if not label then
+              local name, known = PlanMerge.ItemName(itemId)
+              label = known and name or resolveSpellName(pressId) or name or "Cooldown"
+            end
+            local entry = applyPersonalOverride(addFields({
               id = "cd:" .. tostring(cdId),
               kind = "cd",
               isMine = isMine,
@@ -1339,11 +1398,11 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               t = (timer == "phase") and pt or absT,
               absT = absT,
               spellId = spellId,
+              itemId = itemId,
+              pressId = pressId,
               text = label,
-              autoText = not noted or nil, -- only its spell's name
-              countdown = tonumber(cd.countdown),
-              duration = tonumber(cd.dur),
-            }, overridesMap["cd:" .. tostring(cdId)], identity, roster)
+              autoText = not noted or nil, -- only its spell's or item's name
+            }, planLook(cd)), overridesMap["cd:" .. tostring(cdId)], identity, roster)
             planLines[#planLines + 1] = entry
             if includeHidden or not entry.hidden then
               allLines[#allLines + 1] = entry
@@ -1360,7 +1419,8 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           if type(note) == "table" and type(note.text) == "string" and RF.Trim(note.text) ~= "" then
             local isMine = TagMatcher.MatchesWho(note.who, identity, rows, roster)
             local timer, ph, pt, absT = resolveTiming(note, timeline)
-            local entry = applyPersonalOverride({
+            local spellId = wholeId(note.spellId)
+            local entry = applyPersonalOverride(addFields({
               id = "note:" .. tostring(noteId),
               kind = "note",
               isMine = isMine,
@@ -1373,11 +1433,10 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               pt = pt,
               t = (timer == "phase") and pt or absT,
               absT = absT,
-              spellId = tonumber(note.spellId),
+              spellId = spellId,
+              itemId = not spellId and wholeId(note.itemId) or nil,
               text = RF.Trim(note.text),
-              countdown = tonumber(note.countdown),
-              duration = tonumber(note.dur),
-            }, overridesMap["note:" .. tostring(noteId)], identity, roster)
+            }, planLook(note)), overridesMap["note:" .. tostring(noteId)], identity, roster)
             planLines[#planLines + 1] = entry
             if includeHidden or not entry.hidden then
               allLines[#allLines + 1] = entry

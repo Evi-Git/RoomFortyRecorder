@@ -342,7 +342,11 @@ local function fieldsOf()
   put("display", "displayType", c.display ~= "" and c.display or nil)
   put("color", "colors", rgbOf(c.color))
   put("spec", "tag", c.spec ~= "" and c.spec or nil)
-  put("voice", "ttsDisabled", (not c.voice) or nil)
+  local voiceOff = (not c.voice) or nil
+  if c.voice and draft.plan and fixed.base.ttsDisabled then
+    voiceOff = false -- the plan has it off: "the plan's" would leave it off
+  end
+  put("voice", "ttsDisabled", voiceOff)
   put("early", "ttsTimer", tonumber(RF.Trim(c.early)))
   put("glow", "glowUnits", glow and #glow > 0 and glow or nil)
   return out
