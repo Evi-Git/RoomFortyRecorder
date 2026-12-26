@@ -533,13 +533,15 @@ function Editor.Play()
   local mode, sound = RF.Audio.PlayCue({
     module = "Reminders",
     soundName = soundName,
+    noFallback = c.sound == NO_SOUND or nil,
     ttsText = speech,
     ttsDisabled = not c.voice,
     owner = SPEECH,
   })
   draft.speaking = mode == "tts"
   draft.sound, draft.soundEnds = sound, RF.Now() + SOUND_SECONDS
-  w.message:SetText(mode and "" or "Nothing played: sound is off in /rf settings.")
+  w.message:SetText(mode and "" or c.sound == NO_SOUND and "Nothing to play: no sound, no voice."
+    or "Nothing played: sound is off in /rf settings.")
   playLabel()
 end
 

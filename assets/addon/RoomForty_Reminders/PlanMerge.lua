@@ -1077,6 +1077,7 @@ local function applyPersonalOverride(rem, override, identity, roster)
   -- "" is no sound at all, not the plan's.
   if type(override.soundName) == "string" then
     rem.soundName = override.soundName ~= "" and override.soundName or nil
+    rem.noSound = override.soundName == "" or nil -- the default warning sound neither
     rem.edited = true
   end
   if type(override.ttsText) == "string" and override.ttsText ~= "" then

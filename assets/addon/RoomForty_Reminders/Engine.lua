@@ -727,6 +727,7 @@ function Engine.Evaluate(now)
             RF.Audio.PlayCue({
               module = "Reminders",
               soundName = rem.soundName,
+              noFallback = rem.noSound,
               ttsText = speech,
               ttsDisabled = rem.ttsDisabled == true,
             })

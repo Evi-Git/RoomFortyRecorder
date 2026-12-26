@@ -382,6 +382,8 @@ mocked(function(env)
 
       local cues, glows = s.pull()
       assertEqual(cues[40].soundName, nil)
+      assertTrue(cues[40].noFallback, "not the default warning sound either")
+      assertFalse(cues[80].noFallback == true)
       assertEqual(cues[80].soundName, "Horn")
       assertEqual(glows["cd:a"], nil)
       assertEqual(glows["cd:b"], "Anna Ben")
@@ -412,6 +414,19 @@ mocked(function(env)
       assertTrue(Rem.TimelineModel.ResetToPlan(s.ui.model, s.line("cd:a")) ~= nil)
       assertEqual(s.override("cd:a"), nil)
     end)
+  end)
+
+  test("Own line: no sound with the voice off is silent, where a plain line still warns", function()
+    local realFile = RF.Audio.PlayFile
+    local played = 0
+    RF.Audio.PlayFile = function() played = played + 1 return true, 1 end
+    local quiet = RF.Audio.PlayCue({ module = "Reminders", ttsDisabled = true, noFallback = true })
+    local before = played
+    local plain = RF.Audio.PlayCue({ module = "Reminders", ttsDisabled = true })
+    RF.Audio.PlayFile = realFile
+    assertEqual(quiet, nil)
+    assertEqual(before, 0)
+    assertEqual(plain, "sound")
   end)
 
   test("Own line: the glow toggle keeps typed names, typing ends it, and it needs a plan glow", function()
