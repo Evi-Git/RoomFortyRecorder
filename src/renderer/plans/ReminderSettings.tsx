@@ -157,7 +157,11 @@ const ColorWheel = ({
   React.useEffect(() => {
     const el = input.current;
     if (!el) return undefined;
-    const done = () => onPick(fromHex(el.value));
+    const done = () => {
+      // Sent: from here the shared color shows, so Clear and Undo do too.
+      setDraft(null);
+      onPick(fromHex(el.value));
+    };
     el.addEventListener('change', done);
     return () => el.removeEventListener('change', done);
   });

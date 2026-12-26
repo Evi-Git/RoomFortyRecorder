@@ -164,6 +164,18 @@ describe('plan line settings', () => {
     ]);
   });
 
+  it('the color wheel drops its draft once sent', () => {
+    show(<ReminderSettings ids={['c4']} />);
+    const wheel = box('Color');
+    fireEvent.input(wheel, { target: { value: '#ff0000' } });
+    act(() => {
+      wheel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    // The shared color is still the old one (as after Clear or Undo).
+    expect(wheel.parentElement!.textContent).toBe('Default');
+    expect(wheel.parentElement!.getAttribute('style')).toBeFalsy();
+  });
+
   it("a class swatch stores the game's own class color", () => {
     const { send } = show(<ReminderSettings ids={['c4']} />);
     fireEvent.click(screen.getByRole('button', { name: 'Priest color' }));
