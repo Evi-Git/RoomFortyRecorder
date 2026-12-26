@@ -13570,7 +13570,7 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
 end)()
 
 -- 6.2b to 6.2d: each part's tests are in a file of their own.
-for _, part in ipairs({ "items", "rolls", "popup", "council", "trades" }) do
+for _, part in ipairs({ "items", "rolls", "popup", "council", "trades", "check" }) do
   assert(loadfile("tools/addon/test_loot_" .. part .. ".lua"))({
     test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
     world = lootWorld, mocked = function(tests) return runMockedWoWTests(tests, true) end,
