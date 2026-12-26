@@ -707,7 +707,7 @@ local function inCombat()
   if type(InCombatLockdown) == "function" and InCombatLockdown() then
     return true
   end
-  if type(IsEncounterInProgress) == "function" and IsEncounterInProgress() then
+  if RF.EncounterInProgress() then
     return true
   end
   local bus = RF.EncounterBus and RF.EncounterBus.GetState()

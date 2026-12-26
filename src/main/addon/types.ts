@@ -184,6 +184,12 @@ export type SavedVariablesAward = {
   note?: string;
 };
 
+/** The parts of the `/loot/ledger/import` answer the Toolkit reads. */
+export type LootImportAnswer = {
+  /** Undone ids the server recorded; an older server leaves this out. */
+  undone?: string[];
+};
+
 export type AddonSyncRequest =
   | { action: 'status' }
   | { action: 'syncNow'; force?: boolean }

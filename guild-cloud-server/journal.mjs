@@ -12,14 +12,41 @@
 
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { CLASS_TOKEN_OF_ID } from './character-profiles.mjs';
 import { toPng } from './icon-pack.mjs';
 import { writeFileAtomic, writeJsonSafe } from './safe-json.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const JOURNAL_TTL = DAY;
 const NOT_FOUND_TTL = 6 * 60 * 60 * 1000;
+const SAVED_LOOT_WAIT_MS = 2000;
 // Blizzard's stat types that make an item a strength, agility or intellect item.
 const MAIN_STATS = { STRENGTH: 'str', AGILITY: 'agi', INTELLECT: 'int' };
+
+/** A tier token or context token (probe 12.1.7: Misc/Junk 15/0, Reagent/Context Token 5/2). */
+export const isTokenItem = (d) => (d?.itemClass === 15 && d?.subclass === 0) || (d?.itemClass === 5 && d?.subclass === 2);
+
+// "Use: Create a soulbound set leg item appropriate for your class."
+const TOKEN_SLOT_WORDS = {
+  head: 'HEAD', helm: 'HEAD', shoulder: 'SHOULDER', chest: 'CHEST', hand: 'HAND', glove: 'HAND', leg: 'LEGS',
+};
+const TOKEN_SLOT_TEXT = new RegExp(`\\bset (${Object.keys(TOKEN_SLOT_WORDS).join('|')})s? item`, 'i');
+
+/**
+ * What a token becomes: `classes` (class tokens that can use it, [] = no class
+ * limit given) and `tokenSlot` (HEAD, SHOULDER, CHEST, HAND, LEGS; 'ANY' for a
+ * context token whose text names no slot; null when unknown).
+ */
+const tokenFacts = (item, isContextToken) => {
+  const preview = item.preview_item;
+  const links = preview?.requirements?.playable_classes?.links;
+  const spells = Array.isArray(preview?.spells) ? preview.spells : [];
+  const word = spells.map((s) => TOKEN_SLOT_TEXT.exec(String(s?.description ?? ''))?.[1]).find(Boolean);
+  return {
+    classes: [...new Set((Array.isArray(links) ? links : []).map((c) => CLASS_TOKEN_OF_ID[c?.id]).filter(Boolean))].sort(),
+    tokenSlot: word ? TOKEN_SLOT_WORDS[word.toLowerCase()] : isContextToken ? 'ANY' : null,
+  };
+};
 
 export const norm = (value) =>
   String(value || '')
@@ -561,15 +588,18 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       // it has none ("Equip:" effects aren't pressed).
       const spells = Array.isArray(item.preview_item?.spells) ? item.preview_item.spells : [];
       const use = spells.find((sp) => String(sp?.description ?? '').startsWith('Use:'));
+      const itemClass = Number(item.item_class?.id) || 0;
+      const subclass = Number(item.item_subclass?.id) || 0;
       return {
         useSpellId: Number(use?.spell?.id) || 0,
         name: item.name || '',
         quality: item.quality?.type || '',
         slot: item.inventory_type?.type || '',
         icon,
-        itemClass: Number(item.item_class?.id) || 0,
-        subclass: Number(item.item_subclass?.id) || 0,
+        itemClass,
+        subclass,
         mainStats,
+        ...(isTokenItem({ itemClass, subclass }) ? tokenFacts(item, itemClass === 5) : {}),
       };
     } catch {
       // Transient network/429/5xx failure: do not poison the 24 h missing cache.
@@ -583,7 +613,8 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
     }
     return itemFlight.get(id);
   };
-  // Items cached before `itemClass` existed: answered as they are, and
+  // Items cached before `itemClass` existed, or tokens cached before
+  // `tokenSlot` did: answered as they are, and
   // fetched again once in the background (not counted as pending).
   const staleTried = new Set();
   const refreshStale = (ids) => {
@@ -596,6 +627,8 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
         // eslint-disable-next-line no-await-in-loop -- a few at a time, like `items`
         const got = await Promise.all(batch.slice(i, i + 6).map((id) => fetchItemOnce(id).then((v) => [id, v])));
         got.forEach(([id, v]) => {
+          // A failed fetch isn't a try: the next call asks again.
+          if (v === null) staleTried.delete(id);
           if (v && !v.missing) {
             itemCache[id] = v;
             dirty = true;
@@ -617,7 +650,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       if (hit && !(hit.missing && Date.now() - (hit.checkedAt || 0) > ITEM_RETRY_MS)) {
         if (withUse && configured && !hit.missing && hit.useSpellId === undefined) return true;
         if (!hit.missing) out[id] = hit;
-        if (!hit.missing && hit.itemClass === undefined) stale.push(id);
+        if (!hit.missing && (hit.itemClass === undefined || (isTokenItem(hit) && hit.tokenSlot === undefined))) stale.push(id);
         return false;
       }
       return true;
@@ -905,16 +938,23 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
 
   /**
    * A boss's drops from the journal: { journalId, name, instance: { id, name }
-   * | null, items: [{ id, name }] } or null. Uses the raw answer kept by
-   * `encounter`, fetching it when there is none yet.
+   * | null, items: [{ id, name }] } or null. Asks `encounter` (Blizzard at
+   * most once a day) so a new raid's drops fill in; the saved raw answer is
+   * used when Blizzard is down or slow.
    */
-  const encounterLoot = async (journalId) => {
+  const encounterLoot = async (journalId, { refresh = false } = {}) => {
     const id = Number(journalId);
     if (!Number.isInteger(id) || id <= 0) return null;
     let got = await raw(id);
-    if (!got && configured) {
-      await encounter({ name: '', journalId: id });
-      got = await raw(id);
+    if (configured) {
+      const asked = encounter({ name: '', journalId: id, refresh }).catch((error) => {
+        if (!got) throw error;
+      });
+      // With a saved copy, don't hold the loot table up for a slow Blizzard.
+      let timer;
+      await (got && !refresh ? Promise.race([asked, new Promise((r) => (timer = setTimeout(r, SAVED_LOOT_WAIT_MS)))]) : asked);
+      clearTimeout(timer);
+      got = (await raw(id)) ?? got;
     }
     if (!got) return null;
     const seen = new Set();

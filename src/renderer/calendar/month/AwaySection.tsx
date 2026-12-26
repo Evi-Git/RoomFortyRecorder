@@ -9,6 +9,8 @@ import { AwayRow, awayAction, awayAddError } from './logic';
 type Props = {
   rows: AwayRow[];
   today: string;
+  /** The first date a raider can still change (logic.ts `awayOpenDate`). */
+  open: string;
   /** Who it can be added for: me, or (officers) any card. */
   players: { pid: string; name: string }[];
   defaultPid: string | null;
@@ -35,6 +37,7 @@ const inputClass =
 const AwaySection = ({
   rows,
   today,
+  open,
   players,
   defaultPid,
   canPickPlayer,
@@ -59,14 +62,14 @@ const AwaySection = ({
     : (defaultPid ?? '');
   const problem =
     from || to
-      ? awayAddError(from, to, canPickPlayer, today, upcomingMine)
+      ? awayAddError(from, to, canPickPlayer, today, upcomingMine, open)
       : null;
   const ready =
     canAdd &&
     !!who &&
     !!from &&
     !!to &&
-    !awayAddError(from, to, canPickPlayer, today, upcomingMine);
+    !awayAddError(from, to, canPickPlayer, today, upcomingMine, open);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
@@ -95,30 +98,33 @@ const AwaySection = ({
         </p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-y-1 p-0">
-          {rows.map((r) => (
-            <li
-              key={r.id}
-              data-away={r.id}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-panel-line bg-panel-deep px-2.5 py-1.5 text-sm"
-            >
-              <span className="text-foreground-lighter">
-                {r.from === r.to
-                  ? dayText(r.from)
-                  : `${dayText(r.from)} – ${dayText(r.to)}`}
-              </span>
-              {(!r.mine || canPickPlayer) && (
-                <span className="text-foreground-lighter">{r.name}</span>
-              )}
-              {r.from <= today && today <= r.to && (
-                <span className="text-xs text-foreground">now</span>
-              )}
-              {r.note && (
-                <span className="min-w-0 truncate text-xs italic text-foreground">
-                  {r.note}
+          {rows.map((r) => {
+            const action = canRemove(r)
+              ? awayAction(r, canPickPlayer, open)
+              : 'none';
+            return (
+              <li
+                key={r.id}
+                data-away={r.id}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-panel-line bg-panel-deep px-2.5 py-1.5 text-sm"
+              >
+                <span className="text-foreground-lighter">
+                  {r.from === r.to
+                    ? dayText(r.from)
+                    : `${dayText(r.from)} – ${dayText(r.to)}`}
                 </span>
-              )}
-              {canRemove(r) &&
-                (awayAction(r, canPickPlayer, today) === 'end' ? (
+                {(!r.mine || canPickPlayer) && (
+                  <span className="text-foreground-lighter">{r.name}</span>
+                )}
+                {r.from <= today && today <= r.to && (
+                  <span className="text-xs text-foreground">now</span>
+                )}
+                {r.note && (
+                  <span className="min-w-0 truncate text-xs italic text-foreground">
+                    {r.note}
+                  </span>
+                )}
+                {action === 'end' && (
                   <Button
                     size="xs"
                     variant="ghost"
@@ -130,7 +136,8 @@ const AwaySection = ({
                   >
                     End early
                   </Button>
-                ) : (
+                )}
+                {action === 'remove' && (
                   <Button
                     size="xs"
                     variant="ghost"
@@ -141,9 +148,10 @@ const AwaySection = ({
                   >
                     Remove
                   </Button>
-                ))}
-            </li>
-          ))}
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <form
@@ -174,7 +182,7 @@ const AwaySection = ({
             type="date"
             aria-label="Away from"
             value={from}
-            min={canPickPlayer ? undefined : today}
+            min={canPickPlayer ? undefined : open}
             disabled={!canAdd}
             onChange={(e) => {
               setFrom(e.target.value);
@@ -189,7 +197,7 @@ const AwaySection = ({
             type="date"
             aria-label="Away to"
             value={to}
-            min={from || (canPickPlayer ? undefined : today)}
+            min={from || (canPickPlayer ? undefined : open)}
             disabled={!canAdd}
             onChange={(e) => setTo(e.target.value)}
             className={inputClass}

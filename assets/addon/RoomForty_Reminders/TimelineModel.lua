@@ -198,7 +198,7 @@ local function buildPhases(timeline, duration)
     for i = 1, #timeline.phases do
       local p = timeline.phases[i]
       if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
-        phases[#phases + 1] = { n = p.n, t = p.t, label = p.label }
+        phases[#phases + 1] = { n = p.n, t = p.t, label = p.label, stage = p.stage }
       end
     end
   end
@@ -474,7 +474,12 @@ end
 -- where the line is now.
 local function anchor(model, entry, T, drawn)
   local phases = model.phases
+  -- A pasted line stores its phase as notes number them.
+  local pasted = entry.source == "paste"
   local ph = tonumber(entry.ph) or 1
+  if pasted then
+    ph = Reminders.PlanMerge.PhaseOfNote(phases, ph)
+  end
   -- A phase the timeline doesn't have (not reached, or boss mod phases only) can't
   -- be placed by time: the line keeps it and moves as far as it was dragged.
   if ph > 1 and (#phases < 2 or not hasPhase(phases, ph)) then
@@ -487,7 +492,7 @@ local function anchor(model, entry, T, drawn)
     local n, start = 1, 0
     for i = 1, #phases do
       if phases[i].t <= T then
-        n, start = phases[i].n, phases[i].t
+        n, start = pasted and phases[i].stage or phases[i].n, phases[i].t
       end
     end
     entry.timer, entry.ph, entry.pt = "phase", n, round3(T - start)

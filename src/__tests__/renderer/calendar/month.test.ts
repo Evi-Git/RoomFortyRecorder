@@ -5,6 +5,7 @@ import {
   awayError,
   awayStarted,
   endAwayOps,
+  tonightStarted,
   RAIDER_AWAY_CAP,
   bulkOps,
   awayRows,
@@ -508,8 +509,18 @@ describe('time away rules for raiders', () => {
   it('a started entry can only be ended early', () => {
     expect(awayStarted(row, today)).toBe(true);
     expect(awayAction(row, false, today)).toBe('end');
-    expect(awayAction({ from: '2026-12-05' }, false, today)).toBe('remove');
-    expect(awayAction({ from: '2026-12-20' }, false, today)).toBe('remove');
+    const later = { from: '2026-12-05', to: '2026-12-10' };
+    expect(awayAction(later, false, today)).toBe('remove');
+    expect(awayAction({ ...later, from: '2026-12-20' }, false, today)).toBe(
+      'remove',
+    );
+  });
+  it('has nothing to end on a started entry that stops before the open date', () => {
+    expect(awayAction({ ...row, to: '2026-12-04' }, false, today)).toBe('none');
+    expect(awayAction({ ...row, to: today }, false, today)).toBe('end');
+    expect(awayAction({ ...row, to: '2026-12-04' }, true, today)).toBe(
+      'remove',
+    );
   });
   it('officers always remove', () => {
     expect(awayAction(row, true, today)).toBe('remove');
@@ -528,6 +539,26 @@ describe('time away rules for raiders', () => {
         },
       },
     ]);
+  });
+  it('ending early keeps tonight once a raid has started', () => {
+    const [op] = endAwayOps(row, today, 'd1', true);
+    expect((op as { value: { to: string } }).value.to).toBe(today);
+    const config = {
+      tz: 'America/New_York',
+      schedules: {},
+      extra: {
+        '2026-12-05-xraid0001': {
+          date: '2026-12-05',
+          start: '20:00',
+          end: '23:30',
+          difficultyId: 16 as const,
+        },
+      },
+      cancelled: {},
+    };
+    const at = (iso: string) => tonightStarted(config, Date.parse(iso));
+    expect(at('2026-12-06T00:30:00Z')).toBe(false); // 19:30 in New York
+    expect(at('2026-12-06T04:50:00Z')).toBe(true); // 23:50
   });
   it('ending early names the sender, not whoever added the entry', () => {
     // An officer (d9) added it; the raider (d1) ends it: the server needs by = d1.

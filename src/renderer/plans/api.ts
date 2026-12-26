@@ -196,6 +196,16 @@ export const subscribePlans = (ids: string[]) => subscribeDocs(PLAN_TYPE, ids);
 export const unsubscribePlans = (ids: string[]) =>
   unsubscribeDocs(PLAN_TYPE, ids);
 
+/**
+ * Is the sign-in really over? While it is only being checked again (a changed
+ * setting, an outage) requests are answered `signedOut` too, but the live
+ * stream is 'off' only after a sign-out, an expired or a refused sign-in.
+ */
+export const isSignedOut = async () => {
+  const answer = await call<{ state: string }>({ action: 'liveStatus' });
+  return answer.ok && answer.data.state === 'off';
+};
+
 /** A refusal (the server looked at the batch and said no), not a lost connection. */
 export const isRefusal = (answer: Answer<unknown>) =>
   !answer.ok &&

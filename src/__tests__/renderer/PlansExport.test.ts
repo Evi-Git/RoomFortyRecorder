@@ -3,6 +3,7 @@ import {
   bossNote,
   myNote,
   noteAppliesTo,
+  nsrtPhase,
   whoLabel,
   whoTag,
 } from '../../renderer/plans/export';
@@ -134,6 +135,58 @@ describe('bossNote', () => {
     expect(bossNote({ ...src, plan: p, timeline: { phases } }).text).toContain(
       'time:200;ph:1;tag:Puzzlebox;spellid:1;',
     );
+  });
+
+  it("writes NSRT's phase numbers: an intermission is a half", () => {
+    const coiled = [
+      { n: 1, t: 0, label: 'Stage One' },
+      { n: 2, t: 60, label: 'Stage Two' },
+      { n: 3, t: 120, label: 'Intermission: The Coil' },
+      { n: 4, t: 160, label: 'Stage Three' },
+    ];
+    const cd = (ph: number) => ({
+      row: 'rheal00001',
+      spellId: ph,
+      t: 0,
+      ph,
+      pt: 10,
+    });
+    const { text } = bossNote({
+      ...src,
+      timeline: { phases: coiled },
+      plan: {
+        ...plan,
+        cds: { a: cd(2), b: cd(3), c: cd(4) },
+        notes: { n: { t: 125, text: 'By its time' } },
+      },
+    });
+    expect(text.split('\n').slice(1)).toEqual([
+      'time:10;ph:2;tag:Puzzlebox;spellid:2;',
+      'time:5;ph:2.5;tag:everyone;text:By its time;',
+      'time:10;ph:2.5;tag:Puzzlebox;spellid:3;',
+      'time:10;ph:3;tag:Puzzlebox;spellid:4;',
+    ]);
+  });
+
+  it('numbers phases without a name, past the last one, and by the flag', () => {
+    const at = (labels: string[], flags: (boolean | undefined)[] = []) =>
+      labels.map((label, i) => ({
+        n: i + 1,
+        t: i * 40,
+        label,
+        ...(flags[i] === undefined ? {} : { intermission: flags[i] }),
+      }));
+    const all = (p: ReturnType<typeof at>, count = p.length) =>
+      Array.from({ length: count }, (_, i) => nsrtPhase(i + 1, p));
+    expect(all(at(['Phase 1', 'Phase 2', 'Phase 3']))).toEqual([1, 2, 3]);
+    expect(
+      all(at(['Stage One', 'Intermission 1', 'Intermission 2', 'Stage Two'])),
+    ).toEqual([1, 1.5, 1.75, 2]);
+    expect(all(at(['P1', 'P2', 'Intermission']), 5)).toEqual([1, 2, 2.5, 3, 4]);
+    expect(
+      all(at(['P1', 'The Void', 'Intermission?'], [false, true, false])),
+    ).toEqual([1, 1.5, 2]);
+    expect(nsrtPhase(3, [])).toBe(3);
   });
 
   it('leaves out inactive rows and notes for them', () => {

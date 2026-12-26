@@ -390,7 +390,13 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: 'characters.remove', label: 'Characters unlinked' },
   { value: 'characters.auto', label: 'Characters moved by recordings' },
   { value: 'characters.refused', label: 'Character claims refused' },
-  { value: 'doc.ops', label: 'Plan, setup and roster edits' },
+  { value: 'doc.ops', label: 'Plan, setup, roster and loot edits' },
+  { value: 'loot.ledger.import', label: 'Loot ledger imports' },
+  { value: 'loot.ledger.add', label: 'Loot ledger entries added' },
+  { value: 'loot.ledger.edit', label: 'Loot ledger entries changed' },
+  { value: 'loot.ledger.delete', label: 'Loot ledger entries deleted' },
+  { value: 'loot.sim.import', label: 'Sims imported' },
+  { value: 'loot.sim.delete', label: 'Sims removed' },
   { value: 'server.update', label: 'Server updates' },
 ];
 
@@ -508,6 +514,10 @@ const docTitle = (
     }
   }
   if (type === 'roster' && id === ROSTER_ID) return { kind: 'roster', on: '' };
+  // Wave 5: wishlist/<pid> and loot/settings.
+  if (type === 'wishlist') return { kind: 'wishlist', on: '' };
+  if (type === 'loot' && id === 'settings')
+    return { kind: 'Loot settings', on: '' };
   // Wave 4: the calendar (calendar/config, calendar/away, signups/<week>).
   if (type === 'calendar' && id === 'config')
     return { kind: 'calendar', on: '' };
@@ -585,6 +595,20 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       const { kind, on } = docTitle(entry.target, names);
       return `${who} made ${count || 'some'} ${kind} ${count === 1 ? 'edit' : 'edits'}${on}`;
     }
+    case 'loot.ledger.import': {
+      const n = Number(d.imported) || 0;
+      return `${who} imported ${n} loot ledger ${n === 1 ? 'entry' : 'entries'}`;
+    }
+    case 'loot.ledger.add':
+      return `${who} added a loot ledger entry`;
+    case 'loot.ledger.edit':
+      return `${who} changed a loot ledger entry`;
+    case 'loot.ledger.delete':
+      return `${who} deleted a loot ledger entry`;
+    case 'loot.sim.import':
+      return `${who} imported a sim`;
+    case 'loot.sim.delete':
+      return `${who} removed a sim`;
     case 'server.update': {
       // A press of "Update server" (server-update.mjs); `why` when refused.
       if (d.started === false) {
