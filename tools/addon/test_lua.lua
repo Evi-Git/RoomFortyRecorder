@@ -11294,6 +11294,24 @@ test("6.7: a line shown as another spell or an item recharges as the spell that 
   assertTrue(a.spentTooSoon)
   assertTrue(b.onCooldown, "both press the same spell")
   assertFalse(c.onCooldown == true, "the spell that is only shown was not pressed")
+
+  -- You made the second one something else: that is what you press then.
+  local function edited(override)
+    local mine = Reminders.TimelineModel.Build(plan, timeline, TESTER,
+      { db = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c2"] = override } } } } }).mine
+    local cds = Reminders.TimelineCanvas.Cooldowns(mine, TESTER.key)
+    return cds[byId(mine, "cd:c1")], cds[byId(mine, "cd:c2")]
+  end
+  plan.cds.c2, plan.cds.c3 = { row = "r1", spellId = 31821, t = 60, timer = "pull" }, nil
+  a, b = edited({})
+  assertTrue(a.spentTooSoon and b.onCooldown)
+  a, b = edited({ spellId = 642 })
+  assertFalse(a.spentTooSoon == true)
+  assertFalse(b.onCooldown == true)
+  near(b.readyAt, 60 + Reminders.SpellCooldowns[642].cd)
+  a, b = edited({ itemId = 5512 })
+  assertFalse(a.spentTooSoon == true)
+  assertEqual(b, nil, "an item's recharge isn't known")
 end)
 
 test("6.7: a plan with no look fields compiles as before", function()
