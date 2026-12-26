@@ -1777,6 +1777,27 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     }
   }, 20000);
 
+  test('Repair after an Install that failed halfway turns auto-sync on too', async () => {
+    mockSignInState = 'signedOut';
+    mockConfig.addonAutoSync = false;
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    const { lock, restore } = lockFile('Z.lua');
+    try {
+      await expect(sync.installAddons(false)).rejects.toThrow('EPERM');
+      lock.on = false;
+      await sync.installAddons(true);
+      expect(addonFile('Z.lua')).toBe('z1');
+      expect(mockConfig.addonAutoSync).toBe(true);
+      // A Repair of what is installed never touches the switch.
+      mockConfig.addonAutoSync = false;
+      await sync.installAddons(true);
+      expect(mockConfig.addonAutoSync).toBe(false);
+    } finally {
+      restore();
+    }
+  }, 20000);
+
   test('auto-sync turned off while an Install fails stays off when the retry succeeds', async () => {
     mockSignInState = 'signedOut';
     mockConfig.addonAutoSync = true;

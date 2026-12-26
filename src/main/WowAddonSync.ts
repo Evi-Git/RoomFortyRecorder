@@ -1411,10 +1411,10 @@ export default class WowAddonSync {
 
       // C4: Re-installing from a cleanly uninstalled/disabled state opts the
       // raider back into auto-sync so RoomForty_Data doesn't stay missing. Not
-      // when it was on at first: then they have just turned it off.
+      // when it was on at first: then they have just turned it off. A Repair
+      // counts too: that is what the button says once an Install failed halfway.
       if (
         !opts.automatic &&
-        !repair &&
         first.wasMissing &&
         !first.autoSync &&
         !env.autoSync
