@@ -32,6 +32,10 @@ jest.mock('../../../renderer/loot/context', () => ({
 }));
 jest.mock('../../../renderer/loot/useLoot', () => ({
   useWishlistDoc: () => ({ status: 'ready', data: { chars: {} } }),
+  useViewerKey: () => 'viewer',
+}));
+jest.mock('../../../renderer/usePermissions', () => ({
+  refreshPermissions: () => undefined,
 }));
 jest.mock('../../../renderer/roster/useRoster', () => ({
   useRosterReport: () => ({ report: null }),

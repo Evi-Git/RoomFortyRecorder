@@ -76,7 +76,14 @@ const LedgerEntryForm = ({
   const [initialDateStr] = React.useState(() =>
     toDateInput(editing?.at ?? Date.now()),
   );
-  const [cid, setCid] = React.useState(editing?.cid ?? '');
+  // A character since removed from the roster shows as Unlinked, so send that
+  // (the server refuses an unknown id). An unloaded team removes nothing.
+  const [cid, setCid] = React.useState(() => {
+    const was = editing?.cid ?? '';
+    const chars = team.chars ?? {};
+    const gone = Object.keys(chars).length > 0 && !Object.hasOwn(chars, was);
+    return gone ? '' : was;
+  });
   const [name, setName] = React.useState(editing?.name ?? '');
   const [realm, setRealm] = React.useState(editing?.realm ?? '');
   const [itemId, setItemId] = React.useState(

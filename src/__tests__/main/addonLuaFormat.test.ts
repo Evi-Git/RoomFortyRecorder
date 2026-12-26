@@ -13,6 +13,34 @@ import {
 import type { AddonBundle } from '../../main/addon/types';
 
 describe('luaFormat serializer', () => {
+  test('keeps loot.setup arrays in order: answers are the button order', () => {
+    const lua = formatDataLua({
+      schemaVersion: 1,
+      bundleHash: 'h',
+      generatedAt: 1,
+      loot: {
+        scope: 'self',
+        setup: {
+          v: 1,
+          answers: [
+            { id: 'zz-first' },
+            { id: 'aa-second' },
+            { id: 'mm-third' },
+          ],
+          council: ['zed-area52', 'amy-area52'],
+        },
+        chars: { habc1234: { name: 'Zed' } },
+      },
+    });
+    const at = (text: string) => {
+      expect(lua).toContain(text);
+      return lua.indexOf(text);
+    };
+    expect(at('"zz-first"')).toBeLessThan(at('"aa-second"'));
+    expect(at('"aa-second"')).toBeLessThan(at('"mm-third"'));
+    expect(at('"zed-area52"')).toBeLessThan(at('"amy-area52"'));
+  });
+
   test('escapes backslashes, quotes, newlines, tabs, and control chars safely', () => {
     expect(escapeLuaString('plain text')).toBe('"plain text"');
     expect(escapeLuaString('a\\b"c\nd\re\tf')).toBe('"a\\\\b\\"c\\nd\\re\\tf"');

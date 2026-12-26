@@ -33,6 +33,7 @@ import BulkPanel from './BulkPanel';
 import MonthGrid, { NightInfo } from './MonthGrid';
 import NightDetail from './NightDetail';
 import {
+  awayOpenDate,
   awayRows,
   bulkOps,
   countPosted,
@@ -413,6 +414,7 @@ const MonthTab = () => {
         <AwaySection
           rows={rows}
           today={today}
+          open={awayOpenDate(config.data, now)}
           players={awayPlayers}
           defaultPid={me.pid}
           canPickPlayer={me.calendarEdit}

@@ -324,7 +324,7 @@ const fakeJournal = ({ calls = [] } = {}) => ({
   },
   items: async (itemIds) => ({
     items: Object.fromEntries(
-      itemIds.filter((id) => id !== 268300).map((id) => [id, { name: `Item ${id}`, quality: 'EPIC', slot: 'TRINKET', icon: 'inv_x', itemClass: 4, subclass: 0, mainStats: ['int'] }]),
+      itemIds.filter((id) => id !== 268300).map((id) => [id, { name: `Item ${id}`, quality: 'EPIC', slot: 'TRINKET', icon: 'inv_x', itemClass: 4, subclass: 0, mainStats: ['int'], ...(id === 271465 ? { itemClass: 15, classes: ['MAGE'], tokenSlot: 'HEAD' } : {}) }]),
     ),
     pending: itemIds.includes(268300) ? 1 : 0,
   }),
@@ -349,6 +349,9 @@ test('loot table: the zone raid when no season is set, combat ids matched, item 
   ]);
   assert.equal(t.raids[0].bosses[0].items[0].slot, 'TRINKET');
   assert.deepEqual(t.raids[0].bosses[0].items[0].mainStats, ['int']);
+  assert.equal('tokenSlot' in t.raids[0].bosses[0].items[0], false, 'gear has no token fields');
+  const { classes, tokenSlot } = t.raids[0].bosses[0].items[1];
+  assert.deepEqual([classes, tokenSlot], [['MAGE'], 'HEAD']);
   assert.equal(t.raids[0].bosses[1].items[0].name, 'Ring', 'not fetched yet: the journal name');
   assert.equal(t.raids[0].bosses[1].items[0].slot, '');
   assert.equal(t.pending, 1);

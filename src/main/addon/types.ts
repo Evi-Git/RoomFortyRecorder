@@ -227,6 +227,20 @@ export type PersonalOverrideFields = {
   text?: string;
   soundName?: string;
   ttsText?: string;
+  spellId?: number;
+  itemId?: number;
+  /** `icontext`, `text`, `icon`, `bar` or `circle`. */
+  displayType?: string;
+  /** Has its own color. */
+  colored?: boolean;
+  /** Seconds it shows before its time. */
+  duration?: number;
+  ttsDisabled?: boolean;
+  /** Seconds the voice or sound comes early. */
+  ttsTimer?: number;
+  glowUnits?: string[];
+  /** Plays on this spec only (its ID). */
+  tag?: string;
 };
 
 /** One override, labelled from the boss's current plan in the last synced bundle. */

@@ -69,7 +69,7 @@ const CLASS_TOKEN_OF_NAME = {
 };
 
 // Blizzard's playable class ids -> our class tokens.
-const CLASS_TOKEN_OF_ID = {
+export const CLASS_TOKEN_OF_ID = {
   1: 'WARRIOR', 2: 'PALADIN', 3: 'HUNTER', 4: 'ROGUE', 5: 'PRIEST', 6: 'DEATHKNIGHT', 7: 'SHAMAN',
   8: 'MAGE', 9: 'WARLOCK', 10: 'MONK', 11: 'DRUID', 12: 'DEMONHUNTER', 13: 'EVOKER',
 };

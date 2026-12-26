@@ -28,7 +28,7 @@ elsewhere; a part the caller can't see is empty (`[]`, `{}`) or `null`.
   plans: Plan[],                           // planView
   bossTimelines: { "<encounterId>-<difficultyId>": Timeline },   // planView
   roster: { players, chars, byCharacterKey } | null,             // rosterView
-  loot: { scope, season, items, chars } | null,                  // lootView
+  loot: { scope, season, items, chars, setup } | null,           // lootView
   timerOverrides: {} }                     // reserved for RoomForty_Timers (PR 6)
 ```
 
@@ -48,9 +48,13 @@ and `abilities` are the plan document's sections ([CooldownPlans.md](CooldownPla
 each row also carries `key` (below). A cooldown whose row is missing is left out.
 
 **`planRev`** = `updatedAt (ms) * 1000 + version % 1000`: a later edit always
-compares higher, and it stays an exact Lua number. The addon keeps the higher
-of `Data.lua`'s `planRev` and an officer's live push (`RoomFortyDB.livePush`),
-so neither a stale `Data.lua` nor an older broadcast wins. An officer's
+compares higher, and it stays an exact Lua number. **Within one raid week** the
+addon keeps the higher of `Data.lua`'s `planRev` and an officer's live push
+(`RoomFortyDB.livePush`), so neither a stale `Data.lua` nor an older broadcast wins.
+Between weeks `planRev` doesn't count: this week's plan wins, and a push from an
+earlier raid week never plays (it is dropped at the next login), also when the boss
+has no plan this week. A pushed note has no `week`: it belongs to the week it was
+sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
 
 ### `bossTimelines`
@@ -64,6 +68,29 @@ truncated }`. A cast's third value `1` marks a cast start; the success that foll
 any, is its own entry without it.
 Abilities the plan hides are left out with their casts; `kind` comes from the
 plan. At most 2000 casts (`truncated: true` past that).
+
+### Phase numbers
+
+- **`n`** counts every phase of the saved timeline (1, 2, 3, 4), repeats and
+  intermissions too. Plans (`ph`) and your own added lines store it.
+- **The encounter clock and notes** count as Northern Sky Raid Tools does: an
+  intermission is a half (1, 2, 2.5, 3), a second one in a row 1.75, and a phase the
+  boss repeats gets a new number. Pasted and pushed notes store that number in `ph`,
+  and the Toolkit's note export writes it (`nsrtPhase` in `src/renderer/plans/export.ts`).
+- `EncounterBus.NumberPhases` gives each saved phase its clock number (`stage`) and
+  `CompilePlan` converts once, so every compiled line has both: `ph` to draw and edit
+  by, `stage` to play by. A phase is an intermission when it carries
+  `intermission: true` (optional, no server sends it yet), else when its label says
+  "Intermission".
+- **Boss mods** number phases their own way and may repeat them (1, 2, 1, 2). The first
+  one to report owns the fight, and each change of its number is the next phase. If a
+  later saved phase has that same whole number in its label ("Stage Three", "Phase 3",
+  "P3"), the clock goes there, so a skipped intermission shifts nothing. A phase never
+  starts twice; only a guess from the saved times is ever taken back.
+- With no saved timeline there is nothing to convert by: `ph` is compared with the boss
+  mod's number, counted on where it repeats.
+- **Not handled yet:** hand-written notes for Lost Explorers and Ula'tek, where Northern
+  Sky and the boss mods divide the fight differently. They need a table per boss.
 
 ### `roster`
 
@@ -89,15 +116,52 @@ The Wave 5 boundary, enforced here and not by the Toolkit or the addon:
   raider's `Data.lua`. No card: `chars: {}`.
 
 `season: { id, label } | null`;
-`items: { <itemId>: { name, slot, encounterId|null, token? } }` (the season's
+`items: { <itemId>: { name, slot, encounterId|null, token?, classes?, tokenSlot? } }` (the season's
 loot table, the same for everyone with lootView). `token: true` marks tier and
 context tokens, which the game reports as Miscellaneous/Junk (15/0) or
 Reagent/Context Token (5/2) (probe `12.1.7`): match tokens by item id, never
-by item type.
+by item type. Tokens also carry `classes` (class tokens that can use it, such
+as `MAGE`; left out when Blizzard names none) and `tokenSlot` (`HEAD`,
+`SHOULDER`, `CHEST`, `HAND`, `LEGS`, or `ANY` for a context token whose text
+names no slot; left out when unknown). A token cached by an older server gets
+both after one background refetch.
 `chars: { <cid>: { player, name, realm, key, spec, wishlist: { <itemId>: { rank,
 note?, spec? } }, got: [itemId], sims: { <specId>: { <raid-myth|raid-heroic>:
 { <st|2t|aoe>: { <itemId>: [gain, pct] } } }, ledger: { count, byKind } } }`.
 Ledger counts are the current season's rows (all kinds).
+
+#### `loot.setup`: the guild-wide loot setup (RoomForty_Loot)
+
+```text
+{ v: 1,
+  answers: [{ id, label, short, kind, on: 'gear'|'token'|'both' }],   // button order
+  council: [<key>, ...] }                                            // sorted
+```
+
+The same for every caller with `loot`, raider or officer. It exists because in
+RCLootCouncil the answer buttons belong to whoever is master looter and officers
+must be added to the council by hand; ours needs no setup from anyone.
+
+- **answers:** the fixed list in `loot.mjs` (`LOOT_ANSWERS`). `id` is the
+  response key of the label (`os-m`), `kind` comes from the Loot settings
+  response map, so an officer's change is followed. `Pass` is always `other`.
+- **council:** the `key` of every named character (mains and alts) on the roster
+  card of each person who has `lootEdit`. Real permissions, never the "view as"
+  role. No Discord ids or person names. A person with no card or no characters
+  is not on it.
+- **When Discord can't be asked,** the last known answer per person is kept, and
+  the log says so once. It is held in memory only: after a server restart during
+  a Discord outage, officers whose access comes from a Discord role are missing
+  until Discord answers. The owner and `lootEdit: true` overrides still count.
+  A change that rules `lootEdit` out whatever their roles are still applies.
+- **Cost:** one computation serves every bundle for 30 s. A roster or
+  permission change drops it. A bundle waits at most about 13 s for Discord
+  (5 s for the member list, 8 s for single lookups).
+- **Freshness:** when a recompute gives a different list, everyone is sent
+  `addonBundle` (`permissions`), also when the change was to one person. A
+  Discord role change is announced by nothing: it is picked up by the next
+  bundle build after the role cache (5 min) and this one have expired, such as a
+  Toolkit's safety poll.
 
 ## Live hint: `addonBundle`
 
@@ -113,6 +177,7 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 | A wishlist | its owner and connected lootEdit |
 | Sims or ledger rows | the same people `lootSims` / `lootLedger` go to (owners and lootEdit) |
 | A person's permissions (role, bucket or override) | that person; everyone for a guild-wide change |
+| The loot council list (or a permission change before the server has built one) | everyone connected |
 
 ## Loot awards back to the ledger
 
@@ -144,6 +209,58 @@ that was undone or given to someone else. The same call takes these as
 - The answer then also has `undone` (the ids recorded) and `removed`. An older
   server answers without `undone`: the Toolkit keeps those ids and sends them
   again at most once per bundle sync.
+
+## Loot sessions
+
+`RoomForty_Loot` holds our own loot council's sessions (no windows, rolling or
+trades yet). It is **off** by default (`modules.Loot.enabled`); while off it
+registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
+on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
+
+Answer buttons and the council list come from `Data.lua` `loot.setup`. Messages
+go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
+
+| Kind | Payload | Accepted from |
+| --- | --- | --- |
+| `L_OPEN` | `s, b, d, t, x, n, q` | council with lead or assist |
+| `L_ITEM` | `s, i, l, c, q` | council with lead or assist |
+| `L_ANS` | `s, i, a, n, w, q` | anyone in the group, for themselves |
+| `L_VOTE` | `s, i, c, v, q` | council |
+| `L_AWARD` | `s, i, k, c, a, r, q` | council with lead or assist |
+| `L_ITEMSTATE` | `s, i, o, q` | council with lead or assist |
+| `L_CLOSE` | `s, q` | council with lead or assist |
+| `L_LEAD` | `c, q` | the current loot leader |
+| `L_SYNC` | `s?` | anyone in the group (once per login or group join) |
+| `L_STATE` | see below | council |
+
+- The higher `q` wins, then the higher character key, so order and repeats don't
+  matter. Answers older than the latest "again" don't count.
+- Only council members answer `L_SYNC`, the lowest key first, and the same
+  asker at most once per 20 s.
+- `L_STATE` goes to the raid channel addressed with `to`, so other council
+  members hear it and stay quiet. One message is a session header `{ s, to,
+  m = { b, d, t, n, q, by }, cl? }`, the hand-over `{ to, ld = { c, q, by } }`,
+  or part of one item `{ s, to, i, it, st, ag, w, a, v }`.
+- Award id: `rf-<session>-<item>-<copy>-<base36 q>`. A new winner gets a new
+  id; the same winner with a changed answer keeps it; an undo carries the id it
+  takes back. Two leads awarding one copy at once settle on one winner and id.
+  6.2d must export only settled awards; how to handle an undo after export is
+  still open for 6.2d.
+- Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
+  them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
+  their session is gone, or when the module is switched off; never for tests.
+- A hand-over ends when you leave the group, are in none at login, or it is 12
+  hours old. A `/reload` mid-raid keeps it.
+- It also ends when its target leaves or loses assist. The ended one keeps the
+  stamp, as `ld` without `c`, and at that exact stamp ended beats active on every
+  client, in any order.
+- When members pass a hand-over on to a newcomer, a newer one (or its end) is
+  still sent after someone else has sent an older one.
+- On leaving the group, unsent `L_SYNC` and `L_STATE` and pending replies are
+  dropped. Unsent changes are kept.
+- `LOOT_CHANGED` with a nil session means the leader or roster may have changed:
+  windows should redraw what depends on it.
+- Sessions are saved in `RoomFortyDB.lootSessions` for 7 days, at most 40.
 
 ## In-game personal layer and interop
 
@@ -211,6 +328,9 @@ right-dragging moves, and hovering explains a line.
   one character count; notes, group tags, hidden lines and lines in a missing
   phase don't.
 
+- Under each raider every spell and item has its own lane, by name, with text-only
+  lines last. A click on the raider's name folds them into one lane.
+
 Editing (out of combat, `TimelineEdit.lua`):
 
 - Click a line for Hide, Mute and Reset to plan; drag your own to retime it
@@ -236,11 +356,24 @@ Reminder editor (`TimelineEditor.lua`):
   which is one model edit: one write, one undo step, one engine reload.
 - Your own and pasted lines change everything the engine plays, and only the
   fields you touched are written. "Only on this spec" stores `tag` = your spec ID
-  (not offered on pasted lines). Glow names are stored as a list, a colour as
-  `{ r, g, b, 1 }`.
-- A plan line changes only what an override stores (`offset` from the time,
-  `text`, `ttsText`, `soundName`, `countdown`); an emptied field goes back to the
-  plan's.
+  (not offered on pasted lines). Glow names are stored as a list, a color as
+  `{ r, g, b, 1 }`: from the game's color wheel or a class color, none = white.
+- A line of your own is about a spell (`spellId`) or an item (`itemId`), never
+  both. An item is picked from what you carry (usable consumables, on-use gear,
+  and always a healthstone); its name is saved as `text`, so the Toolkit and other
+  clients can show it. The server stores it like any other field. An addon from
+  before `itemId` shows the text with the note icon.
+- `displayType`: `icontext` (Big Text with the spell's or item's icon in front, the
+  default), `text`, `icon`, `bar`, `circle`. An addon that doesn't know `icontext`
+  uses its own default.
+- A plan line has the same form as a line of your own. What you change is an
+  override: `offset` from the time, and any of `text`, `spellId` or `itemId`,
+  `displayType`, `colors`, `duration`, `countdown`, `soundName`, `ttsText`,
+  `ttsDisabled`, `ttsTimer`, `glowUnits` and `tag` (your spec ID, for "This spec
+  only"). It is yours alone; the plan and the raid don't change. An emptied field
+  goes back to the plan's. A line without a note follows its new spell's name.
+  A guild server from before these fields drops them when it saves, so they stay
+  on this PC until it is updated: release the server before the addon.
 - Closing a changed draft yourself asks first, and so do the toolbar's boss and
   difficulty, the window's X, Simulate, another line, and deleting the line or
   undoing it away.

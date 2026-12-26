@@ -80,6 +80,7 @@ test('wowutils NSRT export: only tag: names are assigned', () => {
     // Text reminder for several raiders: nothing to check.
     'time:30;ph:1;tag:Alpha Bravo;text:pick up egg;colors:0.16 1 0.16 1;DisplayType:Text;',
     'time:40;ph:2;tag:Charlie;spellid:98008;',
+    'time:41;ph:2.5;tag:Charlie;spellid:98008;', // an intermission
     'time:50;ph:1;tag:Benched;spellid:97462;',
     '',
     'Pick up Egg',
@@ -92,7 +93,7 @@ test('wowutils NSRT export: only tag: names are assigned', () => {
     parsed.assignments.map((a) => `${a.t} ${a.name} ${a.spellId}`),
     ['22 Alpha 642', '69 Bravo 29166', '213 Alpha 204018'],
   );
-  assert.equal(parsed.phaseSkipped, 1);
+  assert.equal(parsed.phaseSkipped, 2);
   assert.equal(parsed.unmatched, 1);
   assert.deepEqual(parsed.missingNames, ['Benched']);
 });
