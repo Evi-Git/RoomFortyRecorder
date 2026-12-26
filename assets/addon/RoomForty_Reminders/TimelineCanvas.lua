@@ -280,12 +280,14 @@ function Canvas.Cooldowns(lines, myKey)
   local known, groups = Reminders.SpellCooldowns or {}, {}
   for i = 1, #lines do
     local line = lines[i]
-    local spell = line.spellId and known[line.spellId]
+    -- What is pressed recharges, whatever icon and name the officer gave the line.
+    local spellId = line.pressId or line.spellId
+    local spell = spellId and known[spellId]
     if spell and spell.cd > 0 and (line.kind == "cd" or line.kind == "personal")
       and not line.hidden and not line.phaseMissing and not line.otherSpec then
       local who = userOf(line, myKey or "")
       if who then
-        local key = who .. ":" .. line.spellId
+        local key = who .. ":" .. spellId
         groups[key] = groups[key] or { spell = spell, uses = {} }
         local uses = groups[key].uses
         uses[#uses + 1] = line
