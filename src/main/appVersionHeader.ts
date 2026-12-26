@@ -6,7 +6,7 @@ import type { AxiosInstance } from 'axios';
 
 export const APP_VERSION_HEADER = 'X-App-Version';
 export const ADDON_VERSION_HEADER = 'X-Addon-Version';
-/** The addon folders were looked at and no addon is installed. */
+/** WoW is on this PC and no addon is installed. */
 export const NO_ADDON = 'none';
 
 /** What the server accepts (guild-cloud-server): semver-ish, 32 chars at most. */

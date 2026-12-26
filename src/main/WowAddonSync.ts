@@ -408,8 +408,9 @@ export default class WowAddonSync {
 
   /** What X-Addon-Version says; null (nothing sent) while that isn't known. */
   private addonVersionToReport(): string | null {
-    const { inspected, installedVersion, addons } = this.status;
-    if (!inspected) return null;
+    const { inspected, addonsDir, installedVersion, addons } = this.status;
+    // A PC without WoW says nothing about the one they raid on.
+    if (!inspected || !addonsDir) return null;
     if (installedVersion) return installedVersion;
     // Files but no readable manifest (locked for a moment, a half-finished
     // first install, copied in by hand): there is an addon, so not "none".

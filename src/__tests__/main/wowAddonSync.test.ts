@@ -303,7 +303,8 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     mockConfig.retailLogPath = '';
     await sync.refreshEnvironment();
     expect(sync.getStatus().wowRetailPath).toBeNull();
-    expect(await sent()).toBe('none');
+    // A PC without WoW must not replace what the gaming PC reported.
+    expect(await sent()).toBeNull();
   });
 
   test('stays in standby without writing RoomForty_Data when no bundled manifest exists (C4)', async () => {
