@@ -26,7 +26,7 @@ import {
   sharedValue,
 } from './look';
 import type { CollabOp } from './model';
-import { cdName } from './planItems';
+import { cdName, planText } from './planItems';
 import { planSpell } from './spells';
 import { classLabel } from './timeline/geometry';
 
@@ -90,11 +90,6 @@ const toHex = (c: Color) =>
         .padStart(2, '0'),
     )
     .join('')}`;
-
-/** Typed or pasted text as the server takes it: a pasted tab is a space. */
-export const planText = (text: string) =>
-  // eslint-disable-next-line no-control-regex -- the server refuses control characters
-  text.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
 
 /**
  * A box over a shared value. Empty + "Mixed" when the lines differ. Leaving it

@@ -163,8 +163,7 @@ const twoNotes = async () => {
   render(<Page />);
   await waitFor(() => screen.getAllByTestId('tl-note'));
 };
-const saved = (version: number) =>
-  ({ ok: true, data: { version } }) as never;
+const saved = (version: number) => ({ ok: true, data: { version } }) as never;
 const theirs = (version: number) => ({
   version,
   opId: 'theirs',
@@ -231,9 +230,7 @@ it('a later split batch leaves out a line removed meanwhile', async () => {
       }) as never,
     )
     .mockResolvedValueOnce(saved(4));
-  await act(async () =>
-    doc.send([setNoteField(OTHER, 'text', 'Move'), both]),
-  );
+  await act(async () => doc.send([setNoteField(OTHER, 'text', 'Move'), both]));
   await theyRemove(2);
   await act(async () => answer(saved(3)));
   await waitFor(() => expect(doc.saving).toBe(false));

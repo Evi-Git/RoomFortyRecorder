@@ -17,7 +17,7 @@ import {
   TimerMode,
 } from '../model';
 import { usePlanEditor } from '../editor';
-import { planText } from '../ReminderSettings';
+import { planText } from '../planItems';
 import { clock, hasPhases, phaseFieldsFor } from '../layout';
 import {
   classLabel,

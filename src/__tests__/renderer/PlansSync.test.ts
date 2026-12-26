@@ -263,10 +263,7 @@ describe('dropGone', () => {
   it('keeps an entry set whole and the fields that follow it', () => {
     const s = queue(initialSync(withRow, 1), {
       opId: 'a',
-      ops: [
-        { op: 'set', path: ['cds', 'c9'], value: { ...row } },
-        field('c9'),
-      ],
+      ops: [{ op: 'set', path: ['cds', 'c9'], value: { ...row } }, field('c9')],
       skipGone: true,
     });
     expect(dropGone(s, 'plan', 'a')).toBe(s);
