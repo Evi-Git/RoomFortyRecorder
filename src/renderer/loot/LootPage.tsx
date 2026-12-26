@@ -36,6 +36,21 @@ const LootPage = () => {
   // A rank that can't see Loot loads none of it.
   const settings = useLootSettings(me.lootView);
   const table = useLootTable(me.lootView && active);
+  // The table follows the seasons: ask again once an edit to them is saved
+  // (mine or another officer's).
+  const seasons =
+    settings.status === 'ready' && !settings.saving
+      ? JSON.stringify(settings.data.seasons ?? {})
+      : null;
+  const tableSeasons = React.useRef<string | null>(null);
+  const reloadTable = table.reload;
+  React.useEffect(() => {
+    if (seasons === null) return;
+    if (tableSeasons.current !== null && tableSeasons.current !== seasons) {
+      reloadTable();
+    }
+    tableSeasons.current = seasons;
+  }, [seasons, reloadTable]);
   const [tab, setTabState] = React.useState<LootTab>(() => {
     const saved = local.getString(PREF.lootTab, 'mine');
     return isLootTab(saved) ? saved : 'mine';

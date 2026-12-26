@@ -12,10 +12,12 @@ import {
   settingsFieldClass,
   useScopedIds,
 } from '../../components/SettingsCard/SettingsCard';
+import { ErrorState, LoadingState } from '../../components/States/States';
 import Switch from '../../components/Switch/Switch';
 import { zonedDate, zoneOf } from '../../calendar/model';
 import { useCalendarConfig } from '../../calendar/useCalendar';
 import { useLootContext } from '../context';
+import SyncLine from '../SyncLine';
 import {
   CollabOp,
   CONTENT_LABEL,
@@ -249,8 +251,24 @@ const LootSettingsTab = () => {
     if (ops.length > 0) settings.send(ops);
   };
 
+  // Without the document these would be the built-in defaults, and a change
+  // would go nowhere.
+  if (settings.status === 'failed') {
+    return (
+      <ErrorState
+        error={settings.error ?? ''}
+        what="Couldn't load Loot settings"
+        onRetry={settings.reload}
+      />
+    );
+  }
+  if (settings.status === 'loading') {
+    return <LoadingState label="Loading Loot settings…" />;
+  }
+
   return (
     <div className="flex max-w-4xl flex-col gap-6">
+      <SyncLine doc={settings} />
       <SettingsSection title="Tracked sim contents">
         {CONTENTS.map((content) => (
           <SettingRow
@@ -284,15 +302,25 @@ const LootSettingsTab = () => {
             ) : null
           }
         >
-          <Button
-            variant="outline"
-            size="sm"
-            className={settingsButtonClass}
-            onClick={() => table.reload(true)}
-          >
-            <RotateCcw size={13} className="mr-1.5" />
-            Refresh loot table
-          </Button>
+          <div className="flex flex-col items-end gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              className={settingsButtonClass}
+              onClick={() => table.reload(true)}
+            >
+              <RotateCcw size={13} className="mr-1.5" />
+              Refresh loot table
+            </Button>
+            {table.error && (
+              <p role="alert" className="m-0 text-xs text-error-text">
+                {table.table
+                  ? "Couldn't refresh the loot table"
+                  : "Couldn't load the loot table"}
+                : {table.error}
+              </p>
+            )}
+          </div>
         </SettingRow>
 
         {seasonsList.length > 0 && (
