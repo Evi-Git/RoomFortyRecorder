@@ -232,7 +232,7 @@ export const parseNote = (noteText, rosterNames) => {
 
     const mrt = /\{time:(\d+)(?::(\d+))?(?:,\s*p(\d+))?[^}]*\}/i.exec(line);
     const nsrt = /(?:^|;)\s*time:(\d+(?:\.\d+)?)\s*;/i.exec(line);
-    const nsrtPhase = /(?:^|;)\s*ph(?:ase)?:(\d+)\s*;/i.exec(line);
+    const nsrtPhase = /(?:^|;)\s*ph(?:ase)?:(\d+(?:\.\d+)?)\s*;/i.exec(line);
 
     if (nsrt) {
       seconds = Number(nsrt[1]);

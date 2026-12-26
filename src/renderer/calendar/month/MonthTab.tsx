@@ -53,6 +53,7 @@ import {
   pruneSelection,
   sortedPlayers,
   toggleSelected,
+  tonightStarted,
   weeksOf,
 } from './logic';
 
@@ -436,7 +437,8 @@ const MonthTab = () => {
           onRemove={(id) => away.send(removeAway(id))}
           onEnd={(row) => {
             if (!me.discordId) return;
-            away.send(endAwayOps(row, today, me.discordId));
+            const started = tonightStarted(config.data, now);
+            away.send(endAwayOps(row, today, me.discordId, started));
           }}
           upcomingMine={rows.filter((r) => r.mine).length}
           guildZone={guildZone}

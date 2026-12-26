@@ -304,6 +304,16 @@ test('a raider changes only cooldowns on their own rows', async () => {
   assert.equal(await auth('denied', set(['cds', 'cnew00001'], cd({ row: 'rrowevi1' }))), OWN);
 });
 
+test('a hyphenated realm matches both spellings', async () => {
+  for (const [linked, realm] of [['evi-azjolnerub', 'Azjol-Nerub'], ['evi-azjol-nerub', 'AzjolNerub']]) {
+    const d = data();
+    d.rows.rrowevi1 = row({ name: 'Evi', realm });
+    const ctx = { ...makeCtx(), charactersOf: () => [{ key: linked }] };
+    assert.equal(await auth('evi', set(['cds', 'cevi0001', 't'], 5), d, ctx), true, realm);
+    assert.equal(await auth('evi', set(['cds', 'cbob0001', 't'], 5), d, ctx), 'You can only change your own cooldowns');
+  }
+});
+
 test('a raider with planEditOwn denied by an override cannot change cooldowns', async () => {
   const ctx = makeCtx(ID, { deny: ['evi:planEditOwn'] });
   assert.equal(await auth('evi', set(['cds', 'cevi0001', 't'], 5), data(), ctx), 'You can only change your own cooldowns');

@@ -5,6 +5,7 @@ import {
   awayError,
   awayStarted,
   endAwayOps,
+  tonightStarted,
   RAIDER_AWAY_CAP,
   bulkOps,
   awayRows,
@@ -528,6 +529,26 @@ describe('time away rules for raiders', () => {
         },
       },
     ]);
+  });
+  it('ending early keeps tonight once a raid has started', () => {
+    const [op] = endAwayOps(row, today, 'd1', true);
+    expect((op as { value: { to: string } }).value.to).toBe(today);
+    const config = {
+      tz: 'America/New_York',
+      schedules: {},
+      extra: {
+        '2026-12-05-xraid0001': {
+          date: '2026-12-05',
+          start: '20:00',
+          end: '23:30',
+          difficultyId: 16 as const,
+        },
+      },
+      cancelled: {},
+    };
+    const at = (iso: string) => tonightStarted(config, Date.parse(iso));
+    expect(at('2026-12-06T00:30:00Z')).toBe(false); // 19:30 in New York
+    expect(at('2026-12-06T04:50:00Z')).toBe(true); // 23:50
   });
   it('ending early names the sender, not whoever added the entry', () => {
     // An officer (d9) added it; the raider (d1) ends it: the server needs by = d1.

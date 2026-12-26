@@ -99,6 +99,25 @@ test('unknown override fields are dropped; an override with only unknown fields 
   assert.deepEqual((await p.read(ID)).buckets['1-1'].overrides, { 'cd:a': { muted: true } });
 });
 
+test('an edit to a plan line may hold everything a reminder has, each checked', async () => {
+  const { p } = make();
+  const full = {
+    spellId: 31884, displayType: 'icontext', colors: [0.5, 0.25, 1, 1], duration: 12, ttsDisabled: true, ttsTimer: 1.5,
+    glowUnits: ['Mate', 'Bob-Area52'], tag: '65', text: 'Mine', countdown: 0,
+  };
+  await p.merge(ID, { '1-1': { rev: 5, overrides: { 'cd:a': full, 'cd:b': { itemId: 5512 } }, custom: [] } });
+  assert.deepEqual((await p.read(ID)).buckets['1-1'].overrides, { 'cd:a': full, 'cd:b': { itemId: 5512 } });
+  const bad = [
+    { spellId: 1.5 }, { spellId: '642' }, { itemId: 0 }, { displayType: 1 }, { displayType: 'x'.repeat(501) }, { colors: [] },
+    { colors: [1, 1, 1, 1, 1] }, { colors: ['1', 1, 1] }, { colors: { a: 1 } }, { duration: 'x' }, { ttsDisabled: 'yes' },
+    { ttsTimer: null }, { glowUnits: [1] }, { glowUnits: [['x']] }, { glowUnits: Array.from({ length: 65 }, () => 'x') }, { tag: 65 },
+  ];
+  for (const o of bad) {
+    await assert.rejects(p.merge(ID, { '1-1': { rev: 6, overrides: { 'cd:a': o }, custom: [] } }), (e) => e.status === 400, JSON.stringify(o).slice(0, 60));
+  }
+  assert.deepEqual((await p.read(ID)).buckets['1-1'].overrides['cd:a'], full);
+});
+
 test('a pasted reminder with colors, glowUnits and booleans passes', async () => {
   const { p } = make();
   const entry = {
