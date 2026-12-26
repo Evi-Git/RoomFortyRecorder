@@ -4,6 +4,7 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 let online = false;
+let meDown = false;
 window.electron = {
   ipcRenderer: {
     on: () => () => {},
@@ -13,6 +14,8 @@ window.electron = {
       if (!online) return { ok: false, error: 'socket hang up' };
       if (req.action === 'permissionsMe')
         return { ok: true, data: { can: { planEditOwn: true } } };
+      if (req.action === 'membersMe' && meDown)
+        return { ok: false, error: 'socket hang up' };
       if (req.action === 'membersMe')
         return {
           ok: true,
@@ -105,5 +108,23 @@ test('Try again after a blip also asks for my characters again', async () => {
   fireEvent.click(screen.getByText('My assignments'));
   await settle();
   expect(container.textContent).not.toMatch(/isn't linked yet/);
+  expect(container.textContent).toMatch(/Aa/);
+});
+
+test('a failed "who am I" says so and can be tried again', async () => {
+  online = true;
+  meDown = true;
+  const { container } = render(<PlansPage />);
+  await settle();
+  fireEvent.click(screen.getByText('My assignments'));
+  await settle();
+  expect(container.textContent).not.toMatch(/isn't linked yet/);
+  expect(container.textContent).toMatch(
+    /Couldn't check which characters are yours/,
+  );
+  meDown = false;
+  fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
+  await settle();
+  expect(container.textContent).not.toMatch(/Couldn't check/);
   expect(container.textContent).toMatch(/Aa/);
 });

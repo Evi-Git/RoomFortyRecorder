@@ -425,12 +425,16 @@ export const awayStarted = (row: Pick<Away, 'from'>, today: string): boolean =>
 /**
  * What a viewer may do with an entry. Officers remove anything; raiders
  * remove time away that hasn't started and can only end a started one early.
+ * 'none': it ends before `today` (or `open`), so there is nothing left to end.
  */
 export const awayAction = (
-  row: Pick<Away, 'from'>,
+  row: Pick<Away, 'from' | 'to'>,
   officer: boolean,
   today: string,
-): 'remove' | 'end' => (officer || !awayStarted(row, today) ? 'remove' : 'end');
+): 'remove' | 'end' | 'none' => {
+  if (officer || !awayStarted(row, today)) return 'remove';
+  return row.to < today ? 'none' : 'end';
+};
 
 /**
  * Ops that end a started entry yesterday (same `from`, `to` = yesterday).

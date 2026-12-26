@@ -76,3 +76,26 @@ test('after the start the form offers no time away from today', () => {
   const add = screen.getByRole('button', { name: 'Add time away' });
   expect((add as HTMLButtonElement).disabled).toBe(true);
 });
+
+test('an entry ending today, once the raid has started, has no button', () => {
+  render(
+    <AwaySection
+      rows={[{ ...entry, from: '2026-12-22', to: '2026-12-24' }]}
+      today="2026-12-24"
+      open="2026-12-25"
+      players={[{ pid: 'p1', name: 'Aa' }]}
+      defaultPid="p1"
+      canPickPlayer={false}
+      canAdd
+      addReason=""
+      canChange
+      canRemove={() => true}
+      onAdd={() => {}}
+      onRemove={() => {}}
+      onEnd={() => {}}
+      upcomingMine={1}
+      guildZone=""
+    />,
+  );
+  expect(screen.queryByRole('button', { name: /^(End|Remove)/ })).toBeNull();
+});

@@ -83,7 +83,7 @@ const PlansPage = () => {
   };
   // My linked characters, asked again on sign-in, permission changes and the
   // server's live events, so one failed request doesn't stick.
-  const { characters } = useRosterMe();
+  const { characters, failed: meFailed, reload: reloadMe } = useRosterMe();
   const myKeys = React.useMemo(
     () => new Set(characters.map((c) => characterKey(c.name, c.realm))),
     [characters],
@@ -393,6 +393,8 @@ const PlansPage = () => {
           reloadTimeline: () => setTimelineTry((n) => n + 1),
           grants,
           myKeys,
+          meFailed,
+          reloadMe,
           mayEditCd,
           mayEditAll: grants.planEditAll,
           selection,
