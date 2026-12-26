@@ -9,4 +9,9 @@
 Setup.lua
 Session.lua
 Sync.lua
+Items.lua
+Rolls.lua
+Popup.lua
+Council.lua
+Trades.lua
 Test.lua

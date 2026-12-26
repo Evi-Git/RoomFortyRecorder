@@ -233,8 +233,8 @@ that was undone or given to someone else. The same call takes these as
 
 ## Loot sessions
 
-`RoomForty_Loot` holds our own loot council's sessions (no windows, rolling or
-trades yet). It is **off** by default (`modules.Loot.enabled`); while off it
+`RoomForty_Loot` holds our own loot council's sessions (no windows or trades
+yet). It is **off** by default (`modules.Loot.enabled`); while off it
 registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
 on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
 
@@ -279,9 +279,50 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
   still sent after someone else has sent an older one.
 - On leaving the group, unsent `L_SYNC` and `L_STATE` and pending replies are
   dropped. Unsent changes are kept.
+- `L_GIVEN { s, i, k, c, q }` (from whoever opened the session, or a loot lead):
+  copy `k` is in winner `c`'s hands. It rides along in `L_STATE` as `w[].g`, and a
+  new winner starts over. Whoever opened a session holds its drops.
+- `L_ROLL { l, c }` (loot leader only, never kept for later): the leader's own roll
+  on `c` drops of `l` is in, so the others may pass. `loot.run` is the leader's one
+  switch for rolling and asking; it counts only while they lead loot.
 - `LOOT_CHANGED` with a nil session means the leader or roster may have changed:
   windows should redraw what depends on it.
 - Sessions are saved in `RoomFortyDB.lootSessions` for 7 days, at most 40.
+
+### Rolls
+
+`RoomForty_Loot/Rolls.lua`. Only in Normal, Heroic and Mythic raid instances
+(difficulty 14, 15, 16). The only failure it must never have is everyone passing
+on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
+
+- **Loot leader** (`Loot.Running()`): rolls Need, else Greed, else Transmog on
+  tier and context tokens and on epic or better gear, and confirms the
+  bind-on-pickup question for those rolls only. A roll counts once its window
+  closes before its time is up. None allowed: one chat line, nobody is told.
+- **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
+  sends one `L_ROLL` per item and opens one session per boss. The boss is the
+  last kill of the past 10 minutes, else 0. A later roll opens another session.
+- **Everyone else:** `L_ROLL` names an item and a count, not a roll, so per item
+  they count the windows seen (rolled by hand or not) and the drops the leader
+  has rolled on, and pass only when the leader's count is at least the windows'.
+  Both are forgotten 60 s after the last window or word for that item (windows
+  still up are counted again) and survive a `/reload`. `L_ROLL` still unsent
+  after 60 s is dropped.
+- A pass by hand (or by another addon) after our Need means the roll is not ours.
+  A window closing within 2 s of its end has timed out.
+- **Item strings** in `L_ROLL` and sessions have the link level and spec fields
+  blank, as those differ per viewer. Match bag items with
+  `Loot.Rolls.ItemString(link)`.
+- **`/reload`:** `RoomFortyDB.lootRolls` holds the last kill, won drops not in a
+  session yet, the roll ids dealt with and what was seen per item, one table per
+  character; rolls still up are picked up again. Saved drops wait up to 30 s for
+  the roster to say we lead again. Lost: a roll the server registered but whose
+  window had not closed before the reload, a word that was not heard, and unsaved
+  data after a crash or disconnect. Those go by hand.
+- Losing the lead or switching off stops rolling and posting at once; drops won
+  and not in a session are reported in chat.
+- `/rf loot add [item link] [count]` (council with lead or assist) opens a
+  session for items they hold.
 
 ## In-game personal layer and interop
 

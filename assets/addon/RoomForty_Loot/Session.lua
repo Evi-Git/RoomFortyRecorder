@@ -116,9 +116,17 @@ function Session.ApplyAward(s, i, copy, winner, answerId, awardId, q, by)
   if not Newer(q, by, cur) then return false end
   item.awards[copy] = {
     c = winner, a = answerId, r = awardId, q = q, by = by,
-    -- 6.2d sets pendingTrade; re-sending the same winner must not clear it.
-    pendingTrade = cur and cur.c == winner and cur.pendingTrade or nil,
+    given = cur and cur.c == winner and cur.given or nil, -- a new winner still has to get it
   }
+  return true
+end
+
+--- The copy is in the winner's hands (`winner` = who was handed it).
+function Session.ApplyGiven(s, i, copy, winner, q, by)
+  local item = Session.Item(s, i)
+  local award = item.awards[copy]
+  if not award or award.c ~= winner or not Newer(q, by, award.given) then return false end
+  award.given = { q = q, by = by }
   return true
 end
 
@@ -168,22 +176,34 @@ function Session.State(s, i)
   return item and item.o or "open"
 end
 
+--- Who has the drops in their bags: whoever opened the session.
+function Session.Holder(s)
+  return s.open and s.open.by or nil
+end
+
+--- Is copy `copy` awarded to someone other than its holder, and not handed over yet?
+function Session.OwesTrade(s, i, copy)
+  local item = s.items[i]
+  local award = item and item.awards[copy]
+  return award ~= nil and award.c ~= nil and award.c ~= Session.Holder(s) and award.given == nil
+end
+
 local function hasOpenTrade(s)
-  for _, item in pairs(s.items) do
-    for _, award in pairs(item.awards) do
-      if award.c and award.pendingTrade then return true end
+  for i, item in pairs(s.items) do
+    for copy in pairs(item.awards) do
+      if Session.OwesTrade(s, i, copy) then return true end
     end
   end
   return false
 end
 
---- Drop week-old sessions (closed or abandoned), then the oldest past the cap,
---- closed ones first. One with a trade still owed, or `keep`, always stays.
+--- Drop week-old sessions, then the oldest past the cap, closed ones first. One
+--- with a trade still owed is never dropped for the cap; `keep` always stays.
 function Session.Prune(store, now, keep)
   local rest = {}
   local count = 0
   for id, s in pairs(store) do
-    if id ~= keep and not hasOpenTrade(s) and now - (s.t or 0) > Session.KEEP_SECONDS then
+    if id ~= keep and now - (s.t or 0) > Session.KEEP_SECONDS then
       store[id] = nil
     else
       count = count + 1
