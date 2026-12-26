@@ -194,7 +194,7 @@ Profile.SCHEMA = {
   { key = "qol.autoAcceptGuildInvites", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Accept Guild Invites", kind = "toggle", desc = "Automatically accepts party or raid invites from guildmates while out of combat." },
   { key = "qol.autoPromoteOfficers", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Promote Guild Officers", kind = "toggle", desc = "Automatically promotes qualifying guild officers to raid assistant when you lead a raid." },
   { key = "qol.officerRankIndex", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Officer Rank Threshold", kind = "slider", min = 1, max = 10, step = 1, desc = "Promotes guild members at or above this rank number (1 = Guild Master, 2 = rank 2, etc.)." },
-  { key = "qol.alwaysPromote", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Always Promote Names", kind = "text", placeholder = "Name1, Name2", desc = "Comma-separated character names always promoted to raid assistant when you lead a raid (add -Realm for cross-realm players)." },
+  { key = "qol.alwaysPromote", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Always Promote Names", kind = "text", placeholder = "Name1, Name2", desc = "Comma-separated character names always promoted to raid assistant when you lead a raid (add -Realm for cross-realm players, and keep the commas: a realm can have spaces)." },
 
   { key = "qol.consumablesEnabled", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Consumable Drop Notices", kind = "toggle", desc = "Shows an on-screen notice when a group member drops a Soulwell, Feast, Cauldron, or Repair Bot." },
   { key = "qol.consumableSoulwell", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Soulwell Notices", kind = "toggle", desc = "Announces Warlock Soulwells dropped by group members." },
@@ -356,6 +356,8 @@ function Profile.GetRevision()
   return revision
 end
 
+local ACCOUNT_KEY = "core.specProfileSync"
+
 local function ensureDB()
   if type(_G.RoomFortyDB) ~= "table" then
     _G.RoomFortyDB = {}
@@ -375,6 +377,16 @@ local function ensureDB()
     migrateProfileLegacyFields(prof)
   end
   db.specProfiles = db.specProfiles or {}
+  -- The spec switch is one per account: kept in a profile, switching profiles
+  -- turned it off. Older saves carry it in the profiles; on anywhere means on.
+  for _, prof in pairs(db.profiles) do
+    local saved = prof.overrides and prof.overrides[ACCOUNT_KEY]
+    if saved ~= nil then
+      if saved == true or db.specProfileSync == nil then db.specProfileSync = saved == true end
+      prof.overrides[ACCOUNT_KEY] = nil
+      if prof.guildSnapshot then prof.guildSnapshot[ACCOUNT_KEY] = nil end
+    end
+  end
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
   db.lootAwards = db.lootAwards or {}
@@ -521,13 +533,10 @@ function Profile.BindCurrentSpec(profileName)
   if not db.profiles[name] then
     db.profiles[name] = { overrides = {}, guildSnapshot = {}, anchors = {} }
   end
-  if type(GetSpecialization) == "function" and type(GetSpecializationInfo) == "function" then
-    local idx = GetSpecialization()
-    local specId = idx and GetSpecializationInfo(idx)
-    if specId and not RF.IsSecret(specId) then
-      db.specProfiles[specId] = name
-      return specId, name
-    end
+  local specId = RF.GetSpecInfo()
+  if specId and not RF.IsSecret(specId) then
+    db.specProfiles[specId] = name
+    return specId, name
   end
   return nil, name
 end
@@ -550,6 +559,11 @@ end
 
 --- Effective value: Personal Override when set, else Guild Default.
 function Profile.Get(key)
+  if key == ACCOUNT_KEY then
+    local saved = ensureDB().specProfileSync
+    if saved ~= nil then return saved end
+    return Profile.GetGuildDefault(key)
+  end
   local p = Profile.GetActiveProfile()
   if p.overrides[key] ~= nil then
     return p.overrides[key]
@@ -566,6 +580,9 @@ end
 ---   "override" -> personal override active, guild default unchanged since override
 ---   "updated"  -> personal override active AND guild default changed since override
 function Profile.GetProvenance(key)
+  if key == ACCOUNT_KEY then
+    return Profile.Get(key) == Profile.GetGuildDefault(key) and "guild" or "override"
+  end
   local p = Profile.GetActiveProfile()
   if p.overrides[key] == nil then
     return "guild"
@@ -580,6 +597,11 @@ end
 
 function Profile.SetOverride(key, value)
   revision = revision + 1
+  if key == ACCOUNT_KEY then
+    ensureDB().specProfileSync = value == true
+    RF.FireCallback("SETTING_CHANGED", key, value)
+    return
+  end
   local p = Profile.GetActiveProfile()
   local guildVal = Profile.GetGuildDefault(key)
   if valuesEqual(value, guildVal) then
@@ -597,6 +619,7 @@ function Profile.ResetToGuildDefault(key)
   local p = Profile.GetActiveProfile()
   p.overrides[key] = nil
   p.guildSnapshot[key] = nil
+  if key == ACCOUNT_KEY then ensureDB().specProfileSync = nil end
   local guildVal = Profile.GetGuildDefault(key)
   RF.FireCallback("SETTING_CHANGED", key, guildVal)
   return guildVal

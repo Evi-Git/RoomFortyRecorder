@@ -48,9 +48,13 @@ and `abilities` are the plan document's sections ([CooldownPlans.md](CooldownPla
 each row also carries `key` (below). A cooldown whose row is missing is left out.
 
 **`planRev`** = `updatedAt (ms) * 1000 + version % 1000`: a later edit always
-compares higher, and it stays an exact Lua number. The addon keeps the higher
-of `Data.lua`'s `planRev` and an officer's live push (`RoomFortyDB.livePush`),
-so neither a stale `Data.lua` nor an older broadcast wins. An officer's
+compares higher, and it stays an exact Lua number. **Within one raid week** the
+addon keeps the higher of `Data.lua`'s `planRev` and an officer's live push
+(`RoomFortyDB.livePush`), so neither a stale `Data.lua` nor an older broadcast wins.
+Between weeks `planRev` doesn't count: this week's plan wins, and a push from an
+earlier raid week never plays (it is dropped at the next login), also when the boss
+has no plan this week. A pushed note has no `week`: it belongs to the week it was
+sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
 
 Cooldowns and notes may carry how they look and sound in game
@@ -86,6 +90,29 @@ any, is its own entry without it.
 Abilities the plan hides are left out with their casts; `kind` comes from the
 plan. At most 2000 casts (`truncated: true` past that).
 
+### Phase numbers
+
+- **`n`** counts every phase of the saved timeline (1, 2, 3, 4), repeats and
+  intermissions too. Plans (`ph`) and your own added lines store it.
+- **The encounter clock and notes** count as Northern Sky Raid Tools does: an
+  intermission is a half (1, 2, 2.5, 3), a second one in a row 1.75, and a phase the
+  boss repeats gets a new number. Pasted and pushed notes store that number in `ph`,
+  and the Toolkit's note export writes it (`nsrtPhase` in `src/renderer/plans/export.ts`).
+- `EncounterBus.NumberPhases` gives each saved phase its clock number (`stage`) and
+  `CompilePlan` converts once, so every compiled line has both: `ph` to draw and edit
+  by, `stage` to play by. A phase is an intermission when it carries
+  `intermission: true` (optional, no server sends it yet), else when its label says
+  "Intermission".
+- **Boss mods** number phases their own way and may repeat them (1, 2, 1, 2). The first
+  one to report owns the fight, and each change of its number is the next phase. If a
+  later saved phase has that same whole number in its label ("Stage Three", "Phase 3",
+  "P3"), the clock goes there, so a skipped intermission shifts nothing. A phase never
+  starts twice; only a guess from the saved times is ever taken back.
+- With no saved timeline there is nothing to convert by: `ph` is compared with the boss
+  mod's number, counted on where it repeats.
+- **Not handled yet:** hand-written notes for Lost Explorers and Ula'tek, where Northern
+  Sky and the boss mods divide the fight differently. They need a table per boss.
+
 ### `roster`
 
 `players: { <pid>: { name, role } }` (no Discord ids or notes),
@@ -110,11 +137,15 @@ The Wave 5 boundary, enforced here and not by the Toolkit or the addon:
   raider's `Data.lua`. No card: `chars: {}`.
 
 `season: { id, label } | null`;
-`items: { <itemId>: { name, slot, encounterId|null, token? } }` (the season's
+`items: { <itemId>: { name, slot, encounterId|null, token?, classes?, tokenSlot? } }` (the season's
 loot table, the same for everyone with lootView). `token: true` marks tier and
 context tokens, which the game reports as Miscellaneous/Junk (15/0) or
 Reagent/Context Token (5/2) (probe `12.1.7`): match tokens by item id, never
-by item type.
+by item type. Tokens also carry `classes` (class tokens that can use it, such
+as `MAGE`; left out when Blizzard names none) and `tokenSlot` (`HEAD`,
+`SHOULDER`, `CHEST`, `HAND`, `LEGS`, or `ANY` for a context token whose text
+names no slot; left out when unknown). A token cached by an older server gets
+both after one background refetch.
 `chars: { <cid>: { player, name, realm, key, spec, wishlist: { <itemId>: { rank,
 note?, spec? } }, got: [itemId], sims: { <specId>: { <raid-myth|raid-heroic>:
 { <st|2t|aoe>: { <itemId>: [gain, pct] } } }, ledger: { count, byKind } } }`.
@@ -186,6 +217,19 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 - Same answer as an RCLC import: `{ imported, duplicates, total, warnings }`.
   Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
 - At most 2000 awards per call.
+
+### Undone awards
+
+The addon keeps `{ rfAwardId, undone = true, at }` in `lootAwards` for an award
+that was undone or given to someone else. The same call takes these as
+`undone: [rfAwardId, …]` (at most 500; `awards` may then be empty).
+
+- The server applies `undone` before `awards`, so it wins. It removes row
+  `rf-<rfAwardId>` and remembers the id even with no row yet, so another
+  officer's copy of the award is skipped. One audit entry counts removed rows.
+- The answer then also has `undone` (the ids recorded) and `removed`. An older
+  server answers without `undone`: the Toolkit keeps those ids and sends them
+  again at most once per bundle sync.
 
 ## Loot sessions
 

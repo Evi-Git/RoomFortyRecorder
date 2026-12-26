@@ -18,7 +18,12 @@ const TOOLTIP_API = 'https://nether.wowhead.com/tooltip/spell';
 const CONCURRENCY = 6;
 const TIMEOUT_MS = 6000;
 
-// Spells Wowhead has no icon for are remembered as '' so we don't ask again.
+/** A new spell can get its icon later, so "no icon" is only kept this long. */
+const NO_ICON_MS = 24 * 60 * 60 * 1000;
+
+// Spells Wowhead has no icon for are remembered as '', with the time to ask
+// again under `until:<id>` (a key older apps never read). A '' without one, as
+// older apps saved it, has run out.
 type Cache = Record<string, string>;
 
 export default class SpellIcons {
@@ -69,6 +74,19 @@ export default class SpellIcons {
     this.saveTimer.unref?.();
   }
 
+  /** Whether there is nothing to ask about this spell right now. */
+  private known(spellId: number) {
+    const icon = this.cache[spellId];
+    if (icon === undefined) return false;
+    return icon !== '' || Date.now() < Number(this.cache[`until:${spellId}`]);
+  }
+
+  private rememberNoIcon(spellId: number) {
+    this.cache[spellId] = '';
+    this.cache[`until:${spellId}`] = String(Date.now() + NO_ICON_MS);
+    this.scheduleSave();
+  }
+
   private async fetchOne(spellId: number) {
     try {
       const response = await fetch(`${TOOLTIP_API}/${spellId}`, {
@@ -76,10 +94,7 @@ export default class SpellIcons {
       });
 
       if (response.status === 404) {
-        if (this.cache[spellId] !== '') {
-          this.cache[spellId] = '';
-          this.scheduleSave();
-        }
+        this.rememberNoIcon(spellId);
         return;
       }
 
@@ -93,8 +108,11 @@ export default class SpellIcons {
       const body = (await response.json()) as { icon?: unknown };
       const icon = typeof body.icon === 'string' ? body.icon : '';
       const next = /^[a-z0-9_-]+$/i.test(icon) ? icon.toLowerCase() : '';
-      if (this.cache[spellId] !== next) {
+      if (!next) {
+        this.rememberNoIcon(spellId);
+      } else if (this.cache[spellId] !== next) {
         this.cache[spellId] = next;
+        delete this.cache[`until:${spellId}`];
         this.scheduleSave();
       }
     } catch (error) {
@@ -133,6 +151,7 @@ export default class SpellIcons {
           const lower = icon.toLowerCase();
           if (this.cache[id] !== lower) {
             this.cache[id] = lower;
+            delete this.cache[`until:${id}`];
             changed = true;
           }
         }
@@ -154,11 +173,11 @@ export default class SpellIcons {
     // The guild server first (quick once the guild has seen a spell), then
     // Wowhead directly for what it didn't have.
     const started = Date.now();
-    const uncached = ids.filter((id) => this.cache[id] === undefined);
+    const uncached = ids.filter((id) => !this.known(id));
     const unknown = uncached.length;
     await this.fromServer(uncached);
     const serverMs = Date.now() - started;
-    const missing = ids.filter((id) => this.cache[id] === undefined);
+    const missing = ids.filter((id) => !this.known(id));
 
     // A few at a time, so a long fight's spell list doesn't hammer Wowhead.
     let next = 0;

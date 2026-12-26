@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createCollab } from './collab.mjs';
@@ -323,7 +324,7 @@ const fakeJournal = ({ calls = [] } = {}) => ({
   },
   items: async (itemIds) => ({
     items: Object.fromEntries(
-      itemIds.filter((id) => id !== 268300).map((id) => [id, { name: `Item ${id}`, quality: 'EPIC', slot: 'TRINKET', icon: 'inv_x', itemClass: 4, subclass: 0, mainStats: ['int'] }]),
+      itemIds.filter((id) => id !== 268300).map((id) => [id, { name: `Item ${id}`, quality: 'EPIC', slot: 'TRINKET', icon: 'inv_x', itemClass: 4, subclass: 0, mainStats: ['int'], ...(id === 271465 ? { itemClass: 15, classes: ['MAGE'], tokenSlot: 'HEAD' } : {}) }]),
     ),
     pending: itemIds.includes(268300) ? 1 : 0,
   }),
@@ -348,6 +349,9 @@ test('loot table: the zone raid when no season is set, combat ids matched, item 
   ]);
   assert.equal(t.raids[0].bosses[0].items[0].slot, 'TRINKET');
   assert.deepEqual(t.raids[0].bosses[0].items[0].mainStats, ['int']);
+  assert.equal('tokenSlot' in t.raids[0].bosses[0].items[0], false, 'gear has no token fields');
+  const { classes, tokenSlot } = t.raids[0].bosses[0].items[1];
+  assert.deepEqual([classes, tokenSlot], [['MAGE'], 'HEAD']);
   assert.equal(t.raids[0].bosses[1].items[0].name, 'Ring', 'not fetched yet: the journal name');
   assert.equal(t.raids[0].bosses[1].items[0].slot, '');
   assert.equal(t.pending, 1);
@@ -439,4 +443,95 @@ test("the app's mirror (src/renderer/loot/model.ts) has the same limits, content
   };
   assert.deepEqual(list('CONTENTS'), CONTENTS);
   assert.deepEqual(list('KINDS'), KINDS);
+});
+
+test('createJsonStore: a file that cannot be read is never replaced by an empty value', async (t) => {
+  const file = path.join(tmp(), 'ledger.json');
+  fs.writeFileSync(file, JSON.stringify({ v: 1, rows: { a: 1 } }));
+  const real = fsp.readFile;
+  let busy = true;
+  t.mock.method(fsp, 'readFile', async (...args) => {
+    if (busy && args[0] === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return real(...args);
+  });
+  const logs = [];
+  const store = createJsonStore({ file, initial: () => ({ v: 1, rows: {} }), gapMs: 5, log: (m) => logs.push(m) });
+  await assert.rejects(store.read(), /EBUSY/);
+  await assert.rejects(store.update((v) => ({ ...v, rows: { b: 2 } })), /EBUSY/);
+  await store.flush();
+  assert.equal(logs.length, 1, 'logged once, not per request');
+  busy = false;
+  assert.deepEqual((await store.read()).rows, { a: 1 });
+  await store.flush();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rows, { a: 1 });
+});
+
+test('loot table: a raid or boss Blizzard does not know is not "still loading", a failed one is', async () => {
+  const collab = await seeded();
+  await post(collab, 'officer', LOOT_TYPE, SETTINGS_ID, [set(['seasons', 'smid2'], { label: 'S2', startAt: 1000, raids: [1317, 4242] })]);
+  const journal = fakeJournal();
+  journal.items = async () => ({ items: {}, pending: 0 });
+  journal.encounterLoot = async () => null;
+  const tableWith = async () => {
+    const loot = createLoot({ storage: tmp(), collab, pullDesk: () => ({ lootJournal: { journal, season: { zone: async () => null }, journalIdOf: () => null } }) });
+    const t = await loot.table();
+    await loot.close();
+    return t;
+  };
+  const known = await tableWith();
+  assert.equal(known.pending, 0);
+  assert.deepEqual(known.raids.map((r) => r.missing ?? false), [false, true]);
+  journal.instance = async () => {
+    throw new Error('Blizzard is down');
+  };
+  const down = await tableWith();
+  assert.equal(down.pending, 2);
+  assert.equal(down.raids.some((r) => r.missing), false);
+});
+
+test('loot table: a season edit answers the new season, also while a build is running', async () => {
+  const collab = await seeded();
+  const save = (id, raids) => post(collab, 'officer', LOOT_TYPE, SETTINGS_ID, [set(['seasons', id], { label: id, startAt: id === 'smid2' ? 1000 : 2000, raids })]);
+  await save('smid2', [1317]);
+  const journal = fakeJournal();
+  journal.items = async () => ({ items: {}, pending: 0 });
+  const loot = createLoot({ storage: tmp(), collab, pullDesk: () => ({ lootJournal: { journal, season: { zone: async () => null }, journalIdOf: () => null } }) });
+  assert.equal((await loot.table()).season.id, 'smid2');
+  await save('smid3', [1317]);
+  assert.equal((await loot.table()).season.id, 'smid3', 'same raids, new season');
+
+  const instance = journal.instance;
+  let release;
+  const held = new Promise((r) => (release = r));
+  journal.instance = async (id) => {
+    if (id === 1317) await held;
+    return instance(id);
+  };
+  const running = loot.table({ refresh: true });
+  await new Promise((r) => setTimeout(r, 20));
+  await save('smid3', [1320]);
+  const edited = loot.table({ refresh: true });
+  await new Promise((r) => setTimeout(r, 20));
+  release();
+  assert.deepEqual((await edited).raids.map((r) => r.id), [1320]);
+  await running;
+  assert.deepEqual((await loot.table()).raids.map((r) => r.id), [1320]);
+  await loot.close();
+});
+
+test('loot table: a Refresh that fails for a boss keeps its saved drops and stays pending', async () => {
+  const collab = await seeded();
+  await post(collab, 'officer', LOOT_TYPE, SETTINGS_ID, [set(['seasons', 'smid2'], { label: 'S2', startAt: 1000, raids: [1320] })]);
+  const journal = fakeJournal();
+  journal.items = async () => ({ items: {}, pending: 0 });
+  const saved = journal.encounterLoot;
+  journal.encounterLoot = async (id, { refresh } = {}) => {
+    if (refresh && id === 2896) throw new Error('timeout');
+    return saved(id);
+  };
+  const loot = createLoot({ storage: tmp(), collab, pullDesk: () => ({ lootJournal: { journal, season: { zone: async () => null }, journalIdOf: () => null } }) });
+  const t = await loot.table({ refresh: true });
+  assert.deepEqual(t.raids[0].bosses.map((b) => b.items?.length), [2, 1]);
+  assert.equal(t.pending, 1);
+  await loot.close();
 });

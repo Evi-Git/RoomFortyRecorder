@@ -58,6 +58,9 @@ export type PlanEditor = {
   grants: PlanGrants;
   /** characterKey()s of my linked characters. */
   myKeys: ReadonlySet<string>;
+  /** Couldn't ask who I am: an empty `myKeys` says nothing (useRosterMe). */
+  meFailed: boolean;
+  reloadMe: () => void;
   /** canEditCd with this person's grants (cd null = a new one). */
   mayEditCd: (
     cd: Pick<PlanCd, 'row'> | null,

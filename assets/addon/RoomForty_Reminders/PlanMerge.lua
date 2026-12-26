@@ -4,8 +4,9 @@
 -- Enforces Wave 6 Contract Invariant 2:
 --   Every boss plan in `RoomForty_Data.plans` and every live officer broadcast
 --   in `RoomFortyDB.livePush[bossKey]` carries a monotonic `planRev`.
---   `max(Data.lua.planRev, livePush.planRev)` ALWAYS wins so neither a stale
---   Data.lua nor an older raid push overwrites newer assignments.
+--   Within one raid week `max(Data.lua.planRev, livePush.planRev)` wins, so neither
+--   a stale Data.lua nor an older raid push overwrites newer assignments. A plan of
+--   this week beats another week's, and a push from an earlier week never plays.
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
@@ -38,6 +39,44 @@ function PlanMerge.CurrentRaidWeek(epochSeconds)
   local back = (t.wday - 3 + 7) % 7
   local tueEpoch = shifted - (back * ONE_DAY_SECONDS)
   return dateFn("!%Y-%m-%d", tueEpoch)
+end
+
+-- The raid week a plan is for. A pushed note doesn't say: the week it was sent in.
+local function planWeek(plan)
+  if type(plan.week) == "string" then
+    return plan.week
+  end
+  return PlanMerge.CurrentRaidWeek((tonumber(plan.planRev) or 0) / 1000000)
+end
+
+--- True for a live push from a raid week before `liveWeek` (nil: now).
+function PlanMerge.IsOldPush(plan, liveWeek)
+  local week = type(plan) == "table" and planWeek(plan) or nil
+  liveWeek = liveWeek or PlanMerge.CurrentRaidWeek()
+  return week ~= nil and liveWeek ~= nil and week < liveWeek
+end
+
+--- Forget last week's live pushes (at login).
+function PlanMerge.DropOldPushes(dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  for key, plan in pairs(type(db) == "table" and type(db.livePush) == "table" and db.livePush or {}) do
+    if PlanMerge.IsOldPush(plan) then
+      db.livePush[key] = nil
+    end
+  end
+end
+
+-- Whether plan `a` wins over `b`: this raid week's, then the later week's, then the
+-- higher `planRev`.
+local function planBeats(a, b, liveWeek)
+  local weekA, weekB = planWeek(a), planWeek(b)
+  if weekA and weekB and weekA ~= weekB then
+    if weekA == liveWeek or weekB == liveWeek then
+      return weekA == liveWeek
+    end
+    return weekA > weekB
+  end
+  return (tonumber(a.planRev) or 0) > (tonumber(b.planRev) or 0)
 end
 
 --- Lookup an ability/item in a table that may use canonical numeric keys `[12345]`
@@ -775,13 +814,13 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
   local bestPlan = nil
   local bestSource = nil
   local bestRev = -1
+  local liveWeek = PlanMerge.CurrentRaidWeek(nowEpochOverride)
 
   -- 1. Scan Data.lua plans matching encounterId + difficultyId.
   -- Prefer the current raid week so a next-week draft doesn't hijack tonight's
   -- raid, while advancing past a stale `data.week` if the real week rolled over.
   if type(data) == "table" and type(data.plans) == "table" then
     local currentWeek = type(data.week) == "string" and data.week or nil
-    local liveWeek = PlanMerge.CurrentRaidWeek(nowEpochOverride)
     if currentWeek and liveWeek and liveWeek > currentWeek then
       currentWeek = liveWeek
     end
@@ -807,19 +846,16 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
     if not bestPlan and fallbackPlan then
       bestPlan = fallbackPlan
       bestSource = "data"
-      bestRev = fallbackRev
     end
   end
 
-  -- 2. Compare against RoomFortyDB.livePush[bossKey] (monotonic planRev).
+  -- 2. Compare against RoomFortyDB.livePush[bossKey] (see `planBeats`).
   if type(db) == "table" and type(db.livePush) == "table" then
     local pushed = db.livePush[bossKey]
-    if type(pushed) == "table" then
-      local pushedRev = tonumber(pushed.planRev) or 0
-      if not bestPlan or pushedRev > bestRev then
-        bestPlan = pushed
-        bestSource = "livePush"
-      end
+    if type(pushed) == "table" and not PlanMerge.IsOldPush(pushed, liveWeek)
+      and (not bestPlan or planBeats(pushed, bestPlan, liveWeek)) then
+      bestPlan = pushed
+      bestSource = "livePush"
     end
   end
 
@@ -836,11 +872,15 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
 end
 
 --- Accept an incoming officer live push ONLY when valid, within clock skew,
---- and its `planRev` is strictly higher than the currently stored live push.
+--- and it wins over the currently stored live push (`planBeats`).
 function PlanMerge.AcceptLivePush(plan, dbOverride)
   local valid, err = PlanMerge.ValidatePlanPayload(plan)
   if not valid then
     return false, err
+  end
+  -- An officer whose addon has no plan for this week yet still sends last week's.
+  if PlanMerge.IsOldPush(plan) then
+    return false, "old_week"
   end
   local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
   if type(db) ~= "table" then
@@ -848,14 +888,45 @@ function PlanMerge.AcceptLivePush(plan, dbOverride)
   end
   db.livePush = db.livePush or {}
   local bossKey = PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
-  local incomingRev = tonumber(plan.planRev) or 0
   local existing = db.livePush[bossKey]
-  local existingRev = existing and (tonumber(existing.planRev) or 0) or -1
-  if existing and incomingRev <= existingRev then
+  if type(existing) == "table" and not planBeats(plan, existing, PlanMerge.CurrentRaidWeek()) then
     return false, "stale_rev"
   end
   db.livePush[bossKey] = plan
   return true, bossKey
+end
+
+-- Phase numbers. Plans and your own lines store `n`, the count of the saved
+-- timeline's phases; notes (pasted or pushed) store Northern Sky's number, which is
+-- also the encounter clock's: `stage` (see `EncounterBus.NumberPhases`). Everything
+-- compiled carries both: `ph` = `n` to draw and edit by, `stage` to play by.
+
+-- Past the last saved phase both go up by one a phase. Unchanged when there is
+-- nothing to tell them apart.
+local function convertPhase(order, value, from, to)
+  value = tonumber(value)
+  local last = order[#order]
+  if not value or not last then
+    return value
+  end
+  for i = 1, #order do
+    if order[i][from] == value then
+      return order[i][to]
+    end
+  end
+  if value > last[from] then
+    return math.floor(last[to]) + value - math.floor(last[from])
+  end
+  return value
+end
+
+--- The `n` for a note's phase number, and back.
+function PlanMerge.PhaseOfNote(order, stage)
+  return convertPhase(order, stage, "stage", "n")
+end
+
+function PlanMerge.StageOfPhase(order, n)
+  return convertPhase(order, n, "n", "stage")
 end
 
 --- Compute `(timer, ph, pt, absT)` matching `src/renderer/plans/layout.ts:90` (C16).
@@ -1210,6 +1281,14 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
   local personalBucket = (type(db) == "table" and type(db.personalReminders) == "table") and db.personalReminders[bossKey] or nil
   local overridesMap = (type(personalBucket) == "table" and type(personalBucket.overrides) == "table") and personalBucket.overrides or {}
 
+  local phaseOrder = RF.EncounterBus.NumberPhases(type(timeline) == "table" and timeline.phases or nil)
+  local function noteTiming(note)
+    return resolveTiming({
+      timer = note.timer, prePull = note.prePull, t = note.t, pt = note.pt,
+      ph = PlanMerge.PhaseOfNote(phaseOrder, note.ph),
+    }, timeline)
+  end
+
   local reminders = {}
   local allLines = {}
   local planLines = {} -- every plan line, hidden or not
@@ -1239,7 +1318,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
         local r = plan.reminders[i]
         if type(r) == "table" then
           local isMine = TagMatcher.MatchesTagString(r.tag, identity, roster)
-          local timer, ph, pt, absT = resolveTiming(r, timeline)
+          local timer, ph, pt, absT = noteTiming(r)
           local label = (type(r.text) == "string" and r.text ~= "") and r.text or resolveSpellName(r.spellId) or "Reminder"
           local entry = applyPersonalOverride({
             id = r.id or ("paste-" .. tostring(i)),
@@ -1392,7 +1471,12 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
         addAssignment(c)
       elseif type(c) == "table" then
         local pasted = c.source == "paste"
-        local timer, ph, pt, absT = resolveTiming(c, timeline)
+        local timer, ph, pt, absT
+        if pasted then
+          timer, ph, pt, absT = noteTiming(c)
+        else
+          timer, ph, pt, absT = resolveTiming(c, timeline)
+        end
         local label = (type(c.text) == "string" and c.text ~= "") and c.text
           or resolveSpellName(c.spellId) or PlanMerge.ItemName(c.itemId) or "Personal"
         local id = c.id or ("personal-" .. tostring(i))
@@ -1452,6 +1536,9 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
     return tostring(a.id) < tostring(b.id)
   end
 
+  for i = 1, #allLines do
+    allLines[i].stage = PlanMerge.StageOfPhase(phaseOrder, allLines[i].ph)
+  end
   table.sort(reminders, sortEntries)
   table.sort(allLines, sortEntries)
 

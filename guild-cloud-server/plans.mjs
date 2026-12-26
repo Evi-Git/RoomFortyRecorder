@@ -294,10 +294,13 @@ export const authorizePlanOp = async (person, op, doc, ctx) => {
 
   if (section === 'cds' && !all) {
     if (!(await ctx.can(person, 'planEditOwn'))) return ONLY_OWN;
-    const mine = new Set((await ctx.charactersOf(person.discordId)).map((c) => c.key));
+    // "Azjol-Nerub" (Blizzard) and "AzjolNerub" (combat log) are one realm.
+    // Names have no hyphen, so every hyphen after the first is the realm's.
+    const compact = (key) => key.replace(/(?<=-.*)-/g, '');
+    const mine = new Set((await ctx.charactersOf(person.discordId)).map((c) => compact(c.key)));
     const isMine = (rowId) => {
       const row = typeof rowId === 'string' ? own(rows, rowId) : undefined;
-      return Boolean(row) && typeof row.name === 'string' && mine.has(characterKey(row.name, row.realm));
+      return Boolean(row) && typeof row.name === 'string' && mine.has(compact(characterKey(row.name, row.realm)));
     };
     // The cd's current row (if it exists) and the row it would end up on.
     if (existing !== undefined && !isMine(existing.row)) return ONLY_OWN;

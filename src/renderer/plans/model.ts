@@ -278,10 +278,11 @@ export const ownRow = (
   myCharacterKeys: ReadonlySet<string> | readonly string[],
 ): boolean => {
   if (!row) return false;
-  const key = characterKey(row.name, row.realm);
-  return Array.isArray(myCharacterKeys)
-    ? myCharacterKeys.includes(key)
-    : (myCharacterKeys as ReadonlySet<string>).has(key);
+  // "Azjol-Nerub" and "AzjolNerub" are one realm; names have no hyphen, so
+  // every hyphen after the first is the realm's (same rule as plans.mjs).
+  const compact = (k: string) => k.replace(/(?<=-.*)-/g, '');
+  const key = compact(characterKey(row.name, row.realm));
+  return [...myCharacterKeys].some((mine) => compact(mine) === key);
 };
 
 export type PlanGrants = { planEditAll: boolean; planEditOwn: boolean };

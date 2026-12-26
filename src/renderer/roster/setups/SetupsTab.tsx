@@ -354,6 +354,9 @@ const SetupsTab = () => {
     signups: signups.status,
     away: awayDoc.status,
   });
+  const outsFailed = calendarView
+    ? [calendar, signups, awayDoc].filter((d) => d.status === 'failed')
+    : [];
   const nights = signupsReady
     ? setupNights(calendar.data, week, difficulty)
     : [];
@@ -479,6 +482,13 @@ const SetupsTab = () => {
           </ul>
         )}
       </div>
+    ) : outsFailed.length > 0 ? (
+      <ErrorState
+        compact
+        what="Couldn't load who's out"
+        error={outsFailed[0].error ?? 'Could not load'}
+        onRetry={() => outsFailed.forEach((d) => d.reload())}
+      />
     ) : null;
 
   const toolbar = (
@@ -698,8 +708,13 @@ const SetupsTab = () => {
           difficultyId={difficulty}
           week={week}
           canEdit={canEdit}
+          // Not undoable (as starting a plan): an undo much later would
+          // delete the bosses and seats others have filled in since.
           onStart={(picked: StartBoss[]) =>
-            setup.send(startOps(teamData, picked, targetsFor(difficulty).size))
+            setup.send(
+              startOps(teamData, picked, targetsFor(difficulty).size),
+              { undoable: false },
+            )
           }
           onCopyLast={copyLast}
         />

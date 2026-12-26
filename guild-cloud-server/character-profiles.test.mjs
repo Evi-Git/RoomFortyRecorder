@@ -791,3 +791,18 @@ test('guildMembers: close() while fetching ends the wait and changes nothing (N5
   assert.equal(a.status.error, null, 'nothing recorded after close');
   clearInterval(alive);
 });
+
+test('key counts from before the Tuesday reset do not count for this week', async () => {
+  let now = Date.UTC(2026, 11, 1, 13); // Tuesday, two hours before the reset
+  const { p } = make(fakeNet(), { now: () => now });
+  const list = chars('Evi');
+  await p.refreshNow(list);
+  assert.equal((await p.report(list)).characters[0].mplus.weekRuns, 4);
+  now = Date.UTC(2026, 11, 1, 18, 30);
+  const [evi] = (await p.report(list)).characters;
+  assert.equal(evi.mplus.weekRuns, 0);
+  assert.deepEqual(evi.mplus.weekBest, []);
+  assert.equal(evi.vault.dungeons, 0);
+  assert.equal(evi.mplus.rating, 2000);
+  await p.close();
+});

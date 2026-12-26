@@ -94,6 +94,8 @@ const CastSettings = ({
   const tag = phaseLabel(cd, timeline);
 
   const applyTime = () => {
+    // Untouched: the field rounds to whole seconds, the stored time doesn't.
+    if (!at.dirty) return at.done();
     const v = parseClock(at.text);
     at.done();
     if (v === null || v === cd.t) return;
