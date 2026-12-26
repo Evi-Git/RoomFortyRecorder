@@ -1263,6 +1263,107 @@ return function(env)
     noFailures()
   end)
 
+  -- ---- Audit fixes ----
+
+  test("Timers audit F4: the Edit Mode samples are cancelled after combat, not in it", function()
+    fresh()
+    SlashCmdList.ROOMFORTY("timers test blizzard")
+    _G.InCombatLockdown = function() return true end
+    fire("PLAYER_REGEN_DISABLED")
+    assertFalse(Timers.Test.IsRunning())
+    assertEqual(calls.editCancel, nil)
+    _G.InCombatLockdown = function() return false end
+    fire("PLAYER_REGEN_ENABLED")
+    fire("PLAYER_REGEN_ENABLED")
+    assertEqual(calls.editCancel, 1)
+    assertEqual(listening(), 0)
+  end)
+
+  local INTERMISSION = { { n = 1, t = 0, label = "P1" }, { n = 2, t = 60, label = "P2" },
+    { n = 3, t = 120, label = "Intermission" }, { n = 4, t = 160, label = "P3" } }
+
+  test("Timers audit F5: saved phases are keyed as the clock counts them", function()
+    local index = Saved.Index({ casts = { { 130, 1001 }, { 180, 1002 } }, phases = INTERMISSION })
+    assertEqual(index.phaseAt[2.5], 120)
+    assertEqual(index.phaseAt[3], 160)
+    assertEqual(index.byId[1001].casts[1].phase, 2.5)
+    assertEqual(index.byId[1002].casts[1].phase, 3)
+  end)
+
+  test("Timers audit F5: with Reminders off, Timers gives the bus the saved phases", function()
+    fresh()
+    RF.SetModuleEnabled("Reminders", false)
+    on()
+    timeline({ { 180, 1001 } }, NAMES, INTERMISSION)
+    startBoss()
+    local phases = RF.EncounterBus.GetState().savedPhases
+    endBoss(0)
+    RF.SetModuleEnabled("Reminders", true)
+    assertEqual(phases and #phases, 4)
+    assertEqual(phases[3].stage, 2.5)
+  end)
+
+  test("Timers audit F11: the warning switches are saved while hidden and restored after a crash", function()
+    fresh()
+    on()
+    set("timers.hideBlizzard", true)
+    assertEqual(_G.RoomFortyDB.timersWarnings.shown, true)
+    assertEqual(_G.RoomFortyDB.timersWarnings.sounds, false)
+    RF.SetModuleEnabled("Timers", false)
+    assertEqual(_G.RoomFortyDB.timersWarnings, nil)
+
+    -- A crash left the switches off and only the saved copy knows what was there.
+    local function crashed()
+      fresh()
+      _G.RoomFortyDB.timersWarnings = { shown = true, sounds = false }
+      world.warningsShown, world.customWhenHidden = false, true
+    end
+    crashed()
+    Timers.Refresh()
+    assertEqual(world.warningsShown, true)
+    assertEqual(world.customWhenHidden, false)
+    assertEqual(_G.RoomFortyDB.timersWarnings, nil)
+
+    crashed()
+    on()
+    set("timers.hideBlizzard", true)
+    set("timers.hideBlizzard", false)
+    assertEqual(world.warningsShown, true, "what we read while hidden was our own")
+    assertEqual(world.customWhenHidden, false)
+  end)
+
+  test("Timers audit F11: another addon's color and sound come back", function()
+    fresh()
+    encounterEvents()
+    lsm.Horn = "horn.ogg"
+    _G.C_EncounterEvents.GetEventSound = function(id, trigger) return world.sounds[id * 4 + trigger] end
+    local color, sound = { r = 0, g = 1, b = 0, a = 1 }, { file = "theirs.ogg" }
+    world.colors[11 * 4 + 1], world.sounds[11 * 4 + 0] = color, sound
+    Choices.Set(3420, 1001, "color", { r = 1, g = 0, b = 0 })
+    Choices.Set(3420, 1001, "soundWarn", "Horn")
+    on()
+    Timers.Refresh() -- a second pass must not take our own for theirs
+    assertEqual(world.colors[11 * 4 + 1].r, 1)
+    assertEqual(world.sounds[11 * 4 + 0].file, "horn.ogg")
+    RF.SetModuleEnabled("Timers", false)
+    assertTrue(world.colors[11 * 4 + 1] == color)
+    assertTrue(world.sounds[11 * 4 + 0] == sound)
+  end)
+
+  test("Timers audit F11: a reset the game refuses is tried again", function()
+    fresh()
+    encounterEvents()
+    Choices.Set(3420, 1001, "color", { r = 1, g = 0, b = 0 })
+    on()
+    local real = _G.C_EncounterEvents.SetEventColor
+    _G.C_EncounterEvents.SetEventColor = function() error("not now") end
+    RF.SetModuleEnabled("Timers", false)
+    assertEqual(world.colors[11 * 4 + 0].r, 1)
+    _G.C_EncounterEvents.SetEventColor = real
+    Timers.Refresh()
+    assertEqual(world.colors[11 * 4 + 0], nil)
+  end)
+
   -- Hand the game back as it was.
   for _, name in ipairs({ "STARTED", "UPDATED", "SOON", "ENDED", "WARNING", "RESULT" }) do
     RF.UnregisterCallback("TIMERS_" .. name, owner)
