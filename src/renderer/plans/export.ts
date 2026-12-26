@@ -185,11 +185,35 @@ export const myRows = (
 
 type Timing = { ph: number; time: number };
 
+/** `intermission`: only from a server that sends it; else the label decides. */
+type Phase = Timeline['phases'][number] & { intermission?: boolean };
+
+/**
+ * NSRT's number for our phase `n`, which counts every phase: NSRT counts 1, 2,
+ * 2.5 (an intermission), 3. The addon numbers the same way, so keep them alike
+ * (`NumberPhases` in EncounterBus.lua, `convertPhase` in PlanMerge.lua).
+ */
+export const nsrtPhase = (n: number, phases: readonly Phase[]): number => {
+  let stage = 0;
+  let lastN = 0;
+  for (const [i, p] of [...phases].sort((a, b) => a.t - b.t).entries()) {
+    const next = Math.floor(stage) + 1;
+    const half =
+      i > 0 && (p.intermission ?? /intermission/i.test(p.label ?? ''));
+    stage = half ? (stage + next) / 2 : next;
+    lastN = p.n;
+    if (p.n === n) return stage;
+  }
+  // A phase this pull never reached: one more for each phase after its last.
+  return n > lastN ? Math.floor(stage) + n - lastN : n;
+};
+
 /**
  * `time:` and `ph:` for a cooldown or note. Timer 'pull' (the default
  * without phases): seconds from the pull, phase 1. Timer 'phase': the stored
  * phase and seconds into it (they don't change when the plan's reference kill
  * does; layout.ts `placedAt`), else worked out from `t` and the timeline.
+ * `ph` is written as NSRT numbers phases.
  */
 export const timingOf = (
   item: Pick<PlanCd | PlanNote, 't' | 'ph' | 'pt' | 'timer'>,
@@ -198,11 +222,12 @@ export const timingOf = (
   if (timerOf(item, timeline) === 'pull') {
     return { ph: 1, time: seconds(item.t) };
   }
+  const phases = timeline?.phases ?? [];
   if (typeof item.ph === 'number' && typeof item.pt === 'number') {
-    return { ph: item.ph, time: seconds(item.pt) };
+    return { ph: nsrtPhase(item.ph, phases), time: seconds(item.pt) };
   }
-  const at = phaseAt(timeline?.phases ?? [], item.t);
-  return { ph: at.ph, time: seconds(at.pt) };
+  const at = phaseAt(phases, item.t);
+  return { ph: nsrtPhase(at.ph, phases), time: seconds(at.pt) };
 };
 
 // ---- Building --------------------------------------------------------------------

@@ -104,7 +104,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "264c48022e703a80d32ad0594f255e98")
+  assertEqual(summary.bundleHash, "4ea5fcddb0854082c5061923c985ceb3")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -623,7 +623,15 @@ test("C3/C6: DBM_SetStage reads arg 4 stage, drops DBM_Pull, and BossMods preven
   RF.EncounterBus.CheckTimelinePhases(phases, 260)
   assertEqual(RF.EncounterBus.GetState().phase, 1)
 
+  -- The first boss mod to report owns the fight: DBM's own stage 2 doesn't count here.
+  dbmCbs["DBM_SetStage"]("DBM_SetStage", {}, "2602", 2, 3420, 3)
+  assertEqual(RF.EncounterBus.GetState().phase, 1)
+  bwCbs["BigWigs_SetStage"]("BigWigs_SetStage", {}, 2)
+  assertEqual(RF.EncounterBus.GetState().phase, 2)
+  assertEqual(RF.EncounterBus.GetState().phaseSource, "bigwigs")
+
   -- DBM_SetStage fires (event, mod, modId="2602", stage=2, encounterId=3420, total=3) -> stage=2!
+  RF.EncounterBus.StartEncounter(3420, "Sszorak", 16, 20, 300)
   dbmCbs["DBM_SetStage"]("DBM_SetStage", {}, "2602", 2, 3420, 3)
   assertEqual(RF.EncounterBus.GetState().phase, 2)
   assertEqual(RF.EncounterBus.GetState().phaseSource, "dbm")
@@ -808,6 +816,10 @@ end)
 -- ---- 9. PlanMerge: monotonic planRev, C15 untagged paste, stale data.week --
 
 test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stale data.week rollover", function()
+  -- 2026-12-16T12:00:00Z, whatever day the tests run: an old week's push is refused.
+  local wedEpoch, realTime = 1797422400, RF.ServerTime
+  RF.ServerTime = function() return wedEpoch end
+  local passed, problem = pcall(function()
   local baseRev = RF.ServerTime() * 1000000 - 10000
   local data = {
     week = "2026-12-08",
@@ -844,7 +856,6 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   local db = { livePush = {} }
 
   -- On 2026-12-16 (after Tue 2026-12-15 15:00 UTC reset), stale data.week="2026-12-08" advances to "2026-12-15"!
-  local wedEpoch = 1797422400 -- 2026-12-16T12:00:00Z
   local rolled = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
   assertEqual(rolled.week, "2026-12-15")
 
@@ -863,7 +874,7 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
 
   -- Newer live push beats Data.lua; stale live push is rejected.
   local ok = Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = baseRev + 200,
+    encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = baseRev + 200,
     rows = data.plans[1].rows,
     cds = { c1 = { row = "r1", spellId = 31821, t = 25, timer = "pull", countdown = 3, note = "Live Push Win" } },
     notes = {},
@@ -874,11 +885,14 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   assertEqual(active2.cds.c1.note, "Live Push Win")
 
   local rejected, reason = Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = baseRev + 150,
+    encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = baseRev + 150,
     rows = {}, cds = {}, notes = {},
   }, db)
   assertFalse(rejected)
   assertEqual(reason, "stale_rev")
+  end)
+  RF.ServerTime = realTime
+  if not passed then error(problem, 0) end
 end)
 
 -- ---- 10. Engine: pull/phase/pre-pull, showShared visuals-only, C17, reload -
@@ -955,10 +969,10 @@ test("C17: LivePush.OnReadyCheck gates auto-push on raid instance and matching d
   RF.Profile.Init()
   RF.Comms.ResetForTests()
   _G.RoomForty_Data = {
-    week = "2026-12-15",
+    week = Reminders.PlanMerge.CurrentRaidWeek(),
     plans = {
-      { encounterId = 3420, difficultyId = 15, week = "2026-12-15", planRev = 5000, rows = {}, cds = {}, notes = {} },
-      { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 6000, rows = {}, cds = {}, notes = {} },
+      { encounterId = 3420, difficultyId = 15, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 5000, rows = {}, cds = {}, notes = {} },
+      { encounterId = 3420, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 6000, rows = {}, cds = {}, notes = {} },
     },
   }
   _G.UnitIsGroupLeader = function() return true end
@@ -1244,6 +1258,7 @@ test("Wave 6.1c Preview & Display: 5 anchors, looping countdown math, and group 
   assertEqual(Reminders.Display.ResolveGroupKey("bar"), "remindersBars")
   assertEqual(Reminders.Display.ResolveGroupKey("icon"), "remindersIcons")
   assertEqual(Reminders.Display.ResolveGroupKey("text"), "remindersText")
+  assertEqual(Reminders.Display.ResolveGroupKey("icontext"), "remindersText")
   assertEqual(Reminders.Display.ResolveGroupKey("circle"), "remindersCircles")
   assertEqual(Reminders.Display.ResolveGroupKey("unknown"), "remindersBars")
 
@@ -2961,6 +2976,33 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertEqual(noteFrame:GetTop(), topBeforeCollapse, "Collapsing Raid Note must not shift its top edge")
   end)
 
+  test("QA 12-24: a reminder with no style of its own is Big Text with its spell's or item's icon", function()
+    MRF.Profile.ResetActiveProfileOverrides()
+    local realSpell, realItem = _G.C_Spell, _G.C_Item
+    _G.C_Spell = { GetSpellTexture = function(id) return "tex" .. id end, GetSpellName = function() return "Spell" end }
+    _G.C_Item = { GetItemIconByID = function(id) return "itex" .. id end }
+    local ok, err = pcall(function()
+      local function row(entry) return { entry = entry, remaining = 5, progress = 0.5, urgent = false } end
+      MRem.Display.ClearReminders()
+      MRem.Display.RenderReminders({
+        row({ id = "q1", text = "Bubble", spellId = 642 }), row({ id = "q2", text = "Stone", itemId = 5512 }),
+        row({ id = "q3", text = "Spread" }), row({ id = "q4", text = "Plain", spellId = 642, displayType = "text" }),
+      })
+      local pool = MRem.Display.GetItemPool()
+      local function says(i) return pool[i].label:GetText() end
+      local crop = ":0:0:0:0:64:64:5:59:5:59|t "
+      assertEqual(says(1), "|Ttex642" .. crop .. "Bubble  |cff38bdf8(5)|r")
+      assertEqual(says(2), "|Titex5512" .. crop .. "Stone  |cff38bdf8(5)|r")
+      assertEqual(says(3), "Spread  |cff38bdf8(5)|r", "nothing to show an icon of")
+      assertEqual(says(4), "Plain  |cff38bdf8(5)|r", "Big Text alone still has none")
+      assertFalse(pool[1].iconFrame:IsShown())
+      assertTrue(pool[4]:GetTop() < pool[1]:GetTop(), "both stack in the Big Text group")
+    end)
+    _G.C_Spell, _G.C_Item = realSpell, realItem
+    MRem.Display.ClearReminders()
+    if not ok then error(err, 0) end
+  end)
+
   test("Mocked IsWoW C4/C5/C7/C16: Display overlay frame level, styleKey updates, empty note states & Big Text width", function()
     local vis = {
       { entry = { id = "b1", text = "Bar 1", displayType = "bar" }, remaining = 5, progress = 0.5, urgent = false },
@@ -4341,9 +4383,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     -- Tester's cooldowns: before the pull, around the phase 2 start at 0:30, and in it.
     local function fight()
       return {
-        week = "2026-12-15",
+        week = Reminders.PlanMerge.CurrentRaidWeek(),
         plans = {
-          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+          { encounterId = 3420, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 5,
             rows = {
               r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" },
               r2 = { name = "Mate", realm = "Area 52", key = "mate-area52", class = "PRIEST" },
@@ -4358,7 +4400,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
               mate = { row = "r2", spellId = 62618, t = 40, timer = "pull", note = "Theirs" },
             },
             notes = {} },
-          { encounterId = 3421, difficultyId = 16, week = "2026-12-15", planRev = 9,
+          { encounterId = 3421, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 9,
             rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" } },
             cds = { z = { row = "r1", spellId = 31821, t = 90, timer = "pull", note = "Other boss" } },
             notes = {} },
@@ -5839,10 +5881,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(Window.IsOpen())
     end)
 
-    local function swatchList(key)
-      local c = MRF.Theme.GetColor(key)
-      return { c[1], c[2], c[3], 1 }
+    -- A class color as it is stored: to the nearest 1/255.
+    local function classHex(token)
+      local c = MRF.Theme.CLASS_COLORS[token]
+      return string.format("%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
     end
+    local function classList(token)
+      local hex = classHex(token)
+      return { tonumber(string.sub(hex, 1, 2), 16) / 255, tonumber(string.sub(hex, 3, 4), 16) / 255, tonumber(string.sub(hex, 5, 6), 16) / 255, 1 }
+    end
+    local function classSwatch(token) return ed().swatches[classHex(token)] end
 
     editorTest("6.1b editor: Save adds one valid line, each field alone and all together, as one undo step", function()
       _G.GetSpecialization = function() return 1 end
@@ -5853,7 +5901,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         { name = "spell", set = function() typeIn("spell", "642") end, want = { spellId = 642 } },
         { name = "duration", set = function() typeIn("duration", "12") end, want = { duration = 12 } },
         { name = "display", set = function() ed().drops.display:SetValue("circle") end, want = { displayType = "circle" } },
-        { name = "colour", set = function() press(ed().swatches.statusRed) end, want = { colors = swatchList("statusRed") } },
+        { name = "color", set = function() press(classSwatch("MAGE")) end, want = { colors = classList("MAGE") } },
         { name = "spec", set = function() press(ed().toggles.spec) end, want = { tag = "65" } },
         { name = "voice off", set = function() press(ed().toggles.voice) end, want = { ttsDisabled = true } },
         { name = "words", set = function() typeIn("tts", "  drink now  ") end, want = { ttsText = "drink now" } },
@@ -5914,7 +5962,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       typeIn("spell", tostring(want.spellId))
       typeIn("duration", tostring(want.duration))
       ed().drops.display:SetValue(want.displayType)
-      press(ed().swatches.statusRed)
+      press(classSwatch("MAGE"))
       press(ed().toggles.spec)
       press(ed().toggles.voice)
       typeIn("tts", want.ttsText)
@@ -5927,14 +5975,17 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       for _, field in ipairs({ "id", "at", "baseRev" }) do -- the clock's and the plan's
         got[field], want[field] = nil, nil
       end
+      assertEqual(#want.colors, 4)
+      assertSame(got.colors, classList("MAGE"))
+      want.colors = got.colors -- its own color: any four numbers
       assertSame(got, want)
     end)
 
-    editorTest("6.1b editor: colour and glow names are stored the way the engine plays them", function()
+    editorTest("6.1b editor: color and glow names are stored the way the engine plays them", function()
       open()
       addAt(90)
       typeIn("text", "Soak {star}")
-      press(ed().swatches.statusGreen)
+      press(classSwatch("HUNTER"))
       typeIn("glow", "Mate Bob-Area52,  Zed")
       press(ed().saveBtn)
       local _, ui = Window.GetState()
@@ -5942,12 +5993,13 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       for _, entry in ipairs(PM.CompilePlan(ui.model.plan, ui.model.timeline, MRF.GetPlayerIdentity(), { db = _G.RoomFortyDB, bossKey = KEY })) do
         if entry.kind == "personal" then played = entry end
       end
-      assertSame(played.colors, swatchList("statusGreen"))
+      assertSame(played.colors, classList("HUNTER"))
       assertSame(played.glowUnits, { "Mate", "Bob-Area52", "Zed" })
-      -- Unchanged on the next save: a colour from a pasted note is kept as it was.
+      -- Unchanged on the next save: a color from a pasted note is kept as it was.
       local id = paste({ colors = "255 0 255", glowUnits = "Mate" })
       editLine(id)
-      assertTrue(ed().swatches.custom:IsShown())
+      assertTrue(ed().colorReset:IsShown())
+      assertSame(ed().colorFill._colorTex, { 1, 0, 1, 1 })
       typeIn("duration", "9")
       press(ed().saveBtn)
       assertEqual(customs()[1].colors, "255 0 255")
@@ -5989,11 +6041,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       open()
       local sound = MRF.Theme.ListSounds()[1]
       editLine("cd:a")
-      for _, name in ipairs({ "spellRow", "durationRow", "displayRow", "colorRow", "specRow", "voiceRow", "earlyRow" }) do
-        assertFalse(ed()[name]:IsShown(), name)
-      end
-      assertFalse(ed().sections.glow:IsShown())
       assertFalse(ed().deleteBtn:IsShown())
+      assertTrue(string.find(ed().note:GetText(), "only for you", 1, true) ~= nil)
       typeIn("time", "1:00")
       typeIn("text", "Mine")
       typeIn("tts", "say it")
@@ -6067,7 +6116,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       open()
       addAt(90)
       assertFalse(ed().saveBtn._enabled)
-      assertEqual(ed().message:GetText(), "Add a text or a spell")
+      assertEqual(ed().message:GetText(), "Add a text, a spell or an item")
       typeIn("text", "Stone")
       assertTrue(ed().saveBtn._enabled)
       local cases = {
@@ -6531,11 +6580,326 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(Edit.Frames().deleteBtn:IsShown(), "a plan line can't be deleted")
     end)
 
-    editorTest("6.1b editor: the preview follows the style and colour, loops, and stops with the editor", function()
+    -- Evi's in-game notes of 12-24.
+    local function withItems(fn)
+      local names = { [5512] = "Healthstone", [211880] = "Healing Potion", [300] = "On-use Trinket" }
+      local real = { _G.C_Item, _G.C_Container, _G.GetInventoryItemID, _G.NUM_BAG_SLOTS }
+      local asked = {}
+      _G.NUM_BAG_SLOTS = 1
+      _G.C_Item = {
+        GetItemNameByID = function(id) return names[id] end,
+        GetItemIconByID = function(id) return "itex" .. id end,
+        RequestLoadItemDataByID = function(id) asked[#asked + 1] = id end,
+        GetItemSpell = function(id) if id ~= 777 and id ~= 301 then return "Use", 1 end end,
+        GetItemInfoInstant = function(id) return id, "", "", "", "itex" .. id, id == 6948 and 15 or 0 end,
+      }
+      local bags = { [0] = { 211880, 777, 6948 }, [1] = { 211880 } } -- 777: no use, 6948: a hearthstone, not a consumable
+      _G.C_Container = {
+        GetContainerNumSlots = function(bag) return 4 end,
+        GetContainerItemInfo = function(bag, slot)
+          local id = bags[bag][slot]
+          return id and { itemID = id, iconFileID = "itex" .. id, itemName = names[id] } or nil
+        end,
+      }
+      _G.GetInventoryItemID = function(_, slot) return slot == 13 and 300 or slot == 14 and 301 or nil end
+      local ok, err = pcall(fn, names, asked)
+      _G.C_Item, _G.C_Container, _G.GetInventoryItemID, _G.NUM_BAG_SLOTS = real[1], real[2], real[3], real[4]
+      if not ok then error(err, 0) end
+    end
+
+    editorTest("QA 12-24: an item from your bags is a reminder with its own icon and name", function()
+      withItems(function(names)
+        open()
+        addAt(90)
+        assertEqual(ed().pickBtn.label:GetText(), "Spellbook")
+        typeIn("spell", "642")
+        press(ed().kindItem)
+        assertEqual(ed().boxes.spell:GetText(), "", "a spell's ID is no item's")
+        assertEqual(ed().pickBtn.label:GetText(), "Bags")
+        assertTrue(ed().pickBtn:IsShown())
+        press(ed().pickBtn)
+        local rows, got = MRem.TimelineSpellbook.Frames().spellRows, {}
+        for i = 1, #rows do if rows[i]:IsShown() then got[#got + 1] = rows[i].text:GetText() end end
+        assertEqual(table.concat(got, ", "), "Healing Potion, Healthstone, On-use Trinket", "once each, only what can be used")
+        rows[2]:Fire("OnClick")
+        assertEqual(ed().boxes.spell:GetText(), "5512")
+        assertEqual(ed().hints.spell:GetText(), "Healthstone")
+        assertTrue(string.find(ed().preview.big.label:GetText(), "|Titex5512:", 1, true) ~= nil, "the preview has the icon")
+        assertTrue(string.find(ed().preview.big.label:GetText(), "Healthstone  (8)", 1, true) ~= nil)
+        press(ed().saveBtn)
+        assertSame(extras(customs()[1]), { itemId = 5512, text = "Healthstone" })
+
+        -- On the timeline it has a lane of its own, and what plays carries the item.
+        local _, ui = Window.GetState()
+        local lane
+        for _, row in ipairs(ui.layout.rows) do if row.itemId == 5512 then lane = row end end
+        assertEqual(lane.label, "Healthstone")
+        assertEqual(ui.model.own[1].itemId, 5512)
+        assertEqual(MRF.Theme.ResolveReminderIcon(nil, "Healthstone", 5512), "itex5512")
+
+        -- Another item takes its own name along; back to a spell drops the item.
+        local id = customs()[1].id
+        editLine(id)
+        typeIn("spell", "211880")
+        assertEqual(ed().boxes.text:GetText(), "")
+        press(ed().saveBtn)
+        assertSame(extras(customs()[1]), { itemId = 211880, text = "Healing Potion" })
+        editLine(id)
+        press(ed().kindSpell)
+        typeIn("spell", "642")
+        press(ed().saveBtn)
+        assertSame(extras(customs()[1]), { spellId = 642 })
+        Edit.Undo()
+        assertSame(extras(customs()[1]), { itemId = 211880, text = "Healing Potion" })
+
+        -- Switching the kind with no ID is no change to ask about.
+        press(Edit.Frames().undoBtn or { Fire = function() end })
+        addAt(120)
+        press(ed().kindItem)
+        assertFalse(Editor.IsDirty())
+      end)
+    end)
+
+    -- Everything the editor can do, set on `id`; returns the values it should store.
+    local function setAll()
+      typeIn("text", "Mine")
+      typeIn("spell", "31884")
+      typeIn("duration", "12")
+      ed().drops.display:SetValue("circle")
+      press(classSwatch("MAGE"))
+      press(ed().toggles.spec)
+      press(ed().toggles.voice)
+      typeIn("tts", "say it")
+      typeIn("early", "1.5")
+      ed().drops.sound:SetValue(MRF.Theme.ListSounds()[1])
+      ed().drops.countdown:SetValue("3")
+      typeIn("glow", "Mate Bob-Area52")
+      return {
+        text = "Mine", spellId = 31884, duration = 12, displayType = "circle", colors = classList("MAGE"), tag = "65",
+        ttsDisabled = true, ttsText = "say it", ttsTimer = 1.5, soundName = MRF.Theme.ListSounds()[1], countdown = 3,
+        glowUnits = { "Mate", "Bob-Area52" },
+      }
+    end
+
+    editorTest("QA 12-24: a plan line has the whole form of a new reminder, and every field saves, plays and resets", function()
+      local spec = 65
+      _G.GetSpecialization = function() return 1 end
+      _G.GetSpecializationInfo = function() return spec, "Holy", nil, nil, "HEALER" end
+      open()
+      -- The same rows and sections as a new reminder's.
+      local function form()
+        local on = {}
+        for i, row in ipairs(ed().rows) do on[i] = tostring(row ~= ed().noteRow and row:IsShown()) end
+        return table.concat(on, " ")
+      end
+      addAt(150)
+      local new = form()
+      press(ed().cancelBtn)
+      editLine("cd:a")
+      assertEqual(form(), new)
+
+      local want = setAll()
+      press(ed().saveBtn)
+      assertEqual(writes, 1)
+      assertSame(bucket().overrides["cd:a"], want)
+      assertEqual(#customs(), 0, "still the plan's line")
+
+      -- What plays has all of it; the teammate's and the shared plan have none.
+      local function played()
+        local _, ui = Window.GetState()
+        local out = {}
+        for _, entry in ipairs((PM.CompilePlan(ui.model.plan, ui.model.timeline, MRF.GetPlayerIdentity(), { db = _G.RoomFortyDB, bossKey = KEY }))) do out[entry.id] = entry end
+        return out
+      end
+      local entry = played()["cd:a"]
+      for field, value in pairs(want) do
+        if field ~= "tag" then assertTrue(sameTable(entry[field], value), field) end
+      end
+      assertEqual(_G.RoomForty_Data.plans[1].cds.a.spellId, 31821)
+      spec = 66
+      assertEqual(played()["cd:a"], nil, "not on another spec")
+      assertTrue(played()["cd:b"] ~= nil)
+      Window.Rebuild()
+      local _, ui = Window.GetState()
+      local shownLine
+      for _, l in ipairs(ui.model.mine) do if l.id == "cd:a" then shownLine = l end end
+      assertTrue(shownLine.otherSpec, "but still there to change")
+      assertEqual(ui.model._cooldowns[shownLine], nil, "a cooldown not used now doesn't recharge")
+      spec = 65
+      Window.Rebuild()
+
+      -- It opens as it was saved, and emptied fields go back to the plan's.
+      writes = 0
+      editLine("cd:a")
+      assertFalse(Editor.IsDirty())
+      typeIn("spell", "")
+      assertEqual(ed().hints.spell:GetText(), "Aura Mastery", "the plan's spell")
+      typeIn("text", "")
+      typeIn("duration", "")
+      ed().drops.display:SetValue("")
+      press(ed().colorReset)
+      press(ed().toggles.spec)
+      press(ed().toggles.voice)
+      typeIn("tts", "")
+      typeIn("early", "")
+      ed().drops.sound:SetValue("")
+      ed().drops.countdown:SetValue("")
+      typeIn("glow", "")
+      press(ed().saveBtn)
+      assertEqual(writes, 1)
+      assertTrue(bucket().overrides["cd:a"] == nil, show(bucket().overrides))
+      Edit.Undo()
+      assertSame(bucket().overrides["cd:a"], want)
+    end)
+
+    editorTest("QA 12-24: a plan line named after its spell follows a new spell or item, a noted one keeps its note", function()
+      withItems(function()
+        open()
+        _G.RoomForty_Data.plans[1].cds.a.note = nil
+        MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+        editLine("cd:a")
+        assertEqual(ed().boxes.text:GetText(), "Aura Mastery")
+        typeIn("spell", "642")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:a"], { spellId = 642 })
+        local function line(id)
+          local _, ui = Window.GetState()
+          for _, l in ipairs(ui.model.mine) do if l.id == id then return l end end
+        end
+        assertEqual(line("cd:a").text, "Divine Shield")
+        editLine("cd:a")
+        assertFalse(Editor.IsDirty())
+        press(ed().kindItem)
+        typeIn("spell", "5512")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:a"], { itemId = 5512, text = "Healthstone" })
+        assertEqual(line("cd:a").itemId, 5512)
+        assertEqual(line("cd:a").spellId, nil)
+        editLine("cd:b") -- "Bravo"
+        press(ed().kindItem)
+        typeIn("spell", "5512")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:b"], { itemId = 5512 })
+        assertEqual(line("cd:b").text, "Bravo")
+        assertEqual(select(2, Canvas.Changes(line("cd:b"))), true, "marked as edited, as only its spell changed")
+      end)
+    end)
+
+    editorTest("QA 12-24: an item the client doesn't know yet is named once it loads", function()
+      withItems(function(names, asked)
+        open()
+        own({ itemId = 999 }, 90)
+        local _, ui = Window.GetState()
+        local function label()
+          for _, row in ipairs(ui.layout.rows) do if row.itemId == 999 then return row.label end end
+        end
+        assertEqual(label(), "Item #999")
+        assertEqual(table.concat(asked, " "), "999", "asked for once")
+        names[999] = "New Potion"
+        ui.frame:GetScript("OnEvent")(ui.frame, "ITEM_DATA_LOAD_RESULT", 999, true)
+        Window.Rebuild()
+        assertEqual(label(), "New Potion")
+        assertEqual(PM.awaitedItems[999], nil)
+      end)
+    end)
+
+    editorTest("QA 12-24: the color wheel colors the draft it was opened for, and Cancel puts it back", function()
+      local info, rgb, shown = nil, { 1, 0, 0 }, false
+      local wheel = {
+        SetupColorPickerAndShow = function(self, i) info, shown = i, true i.swatchFunc() end, -- the game calls it while it opens
+        GetColorRGB = function() return rgb[1], rgb[2], rgb[3] end,
+        IsShown = function() return shown end, Hide = function() shown = false end,
+        SetFrameStrata = function() end, Raise = function() end,
+      }
+      _G.ColorPickerFrame = wheel
+      local ok, err = pcall(function()
+        open()
+        addAt(90)
+        typeIn("text", "Soak")
+        assertFalse(ed().colorReset:IsShown(), "white is simply where it starts")
+        press(ed().colorBtn)
+        assertFalse(ed().colorReset:IsShown(), "opening it picks nothing")
+        rgb = { 0.5, 0.25, 1 }
+        info.swatchFunc()
+        assertTrue(ed().colorReset:IsShown())
+        info.cancelFunc()
+        assertFalse(ed().colorReset:IsShown())
+        info.swatchFunc()
+        press(ed().saveBtn)
+        assertFalse(shown, "it goes with the editor")
+        assertSame(customs()[1].colors, { 128 / 255, 64 / 255, 1, 1 })
+        info.swatchFunc()
+        addAt(120)
+        info.swatchFunc()
+        assertFalse(ed().colorReset:IsShown(), "an old wheel can't color another reminder")
+        press(ed().cancelBtn)
+        editLine(customs()[1].id)
+        press(ed().colorReset)
+        press(ed().saveBtn)
+        assertEqual(customs()[1].colors, nil)
+      end)
+      _G.ColorPickerFrame = nil
+      if not ok then error(err, 0) end
+    end)
+
+    editorTest("QA 12-24: a click on a raider's name folds their spells into one lane", function()
+      open()
+      local state, ui = Window.GetState()
+      local function caster()
+        for _, row in ipairs(ui.layout.rows) do if row.foldKey then return row end end
+      end
+      local before = #ui.layout.rows
+      local row = caster()
+      assertEqual(row.kind, "caster")
+      mouse(20, row.y - state.scrollY + 4)
+      ui.mouse:Fire("OnUpdate")
+      Window.Rebuild()
+      assertEqual(caster().kind, "lines")
+      assertTrue(#ui.layout.rows < before)
+      mouse(Canvas.NAMES_W + TM.TimeToX(state.view, 330), caster().y - state.scrollY + 4)
+      Window.Rebuild()
+      assertEqual(caster().kind, "lines", "a click on the lane doesn't fold")
+      mouse(20, caster().y - state.scrollY + 4)
+      Window.Rebuild()
+      assertEqual(#ui.layout.rows, before)
+      state.collapsed = { others = true }
+    end)
+
+    editorTest("QA 12-24: the start point's tag hides the ruler time under it", function()
+      local _, ui = open()
+      local function times()
+        local out = {}
+        for _, fs in ipairs(ui.renderer.surfaces[3].pools.text.items) do
+          if fs:IsShown() then out[fs:GetText() or ""] = true end
+        end
+        return out
+      end
+      local w = Edit.Frames()
+      local state = Window.GetState()
+      local function start(t)
+        pointAt(Canvas.NAMES_W + TM.TimeToX(state.view, t), -10)
+        held = true
+        w.ruler:Fire("OnMouseDown", "LeftButton")
+        held = false
+        w.ruler:Fire("OnMouseUp", "LeftButton")
+        Window.Rebuild()
+      end
+      start(0)
+      assertEqual(times()["0:00"], nil)
+      assertTrue(times()["1:00"])
+      start(60)
+      assertTrue(times()["0:00"])
+      assertEqual(times()["1:00"], nil)
+    end)
+
+    editorTest("6.1b editor: the preview follows the style and color, loops, and stops with the editor", function()
       open()
       addAt(90)
       typeIn("text", "Soak")
       local p = ed().preview
+      assertTrue(p.big:IsShown(), "Big Text + Icon is the default")
+      assertEqual(p.big.label:GetText(), "Soak  (8)")
+      ed().drops.display:SetValue("bar")
       assertTrue(p.bar:IsShown())
       assertEqual(p.bar.label:GetText(), "Soak")
       assertEqual(p.bar.timer:GetText(), "8")
@@ -6555,8 +6919,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       ed().drops.display:SetValue("circle")
       assertEqual(p.cell.label:GetText(), "Soak (8)")
       assertTrue(p.cell.ring._dur == 8)
-      press(ed().swatches.statusGreen)
-      assertSame(p.cell.ring._swipeColor, swatchList("statusGreen"))
+      press(classSwatch("HUNTER"))
+      assertSame(p.cell.ring._swipeColor, classList("HUNTER"))
       assertEqual(ed().caption:GetText(), "Countdown from 5")
       ed().drops.countdown:SetValue("0")
       assertEqual(ed().caption:GetText(), "No countdown")
@@ -6647,7 +7011,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         local rows = list.spellRows
         assertEqual(rows[1].text:GetText(), "Aura Mastery")
         assertEqual(rows[2].text:GetText(), "Divine Shield")
-        assertEqual(rows[3], nil)
+        assertFalse(rows[3] ~= nil and rows[3]:IsShown())
         list.filter:SetText("shie")
         list.filter:Fire("OnTextChanged", true)
         assertEqual(rows[1].text:GetText(), "Divine Shield")
@@ -6717,9 +7081,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       b.time:Fire("OnTabPressed")
       assertTrue(b.text:HasFocus())
       b.text:Fire("OnTabPressed")
-      assertTrue(b.time:HasFocus(), "the plan line's other boxes are closed away")
+      assertTrue(b.spell:HasFocus())
+      b.spell:Fire("OnTabPressed")
+      assertTrue(b.duration:HasFocus())
+      b.duration:Fire("OnTabPressed")
+      assertTrue(b.time:HasFocus(), "the boxes in folded sections are passed over")
       shift = true
       b.time:Fire("OnTabPressed")
+      assertTrue(b.duration:HasFocus())
+      b.duration:Fire("OnTabPressed")
+      b.spell:Fire("OnTabPressed")
       shift = false
       assertTrue(b.text:HasFocus())
       typeIn("text", "Entered")
@@ -7389,21 +7760,6 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       press(ed().saveBtn)
       assertEqual(customs()[1].tag, "65")
     end)
-
-    editorTest("6.1b editor: a plan line's Save hands over plan fields only", function()
-      open()
-      editLine("cd:a")
-      typeIn("text", "Mine")
-      typeIn("duration", "9") -- its row is hidden for a plan line
-      local given, real = nil, TM.SetFields
-      TM.SetFields = function(model, l, fields)
-        given = fields
-        return real(model, l, fields)
-      end
-      press(ed().saveBtn)
-      TM.SetFields = real
-      assertSame(given, { text = "Mine" })
-    end)
   end
 
   if extraTests then extraTests({ RF = MRF, Rem = MRem, frame = newMockFrame, parent = mockUIParent }) end
@@ -7602,7 +7958,7 @@ test("personal: /rf personal summary shows cleared tombstones and counts", funct
   assertTrue(string.find(lines[1], "untagged", 1, true) ~= nil)
   assertTrue(string.find(lines[2], "3 overrides, 0 added lines, 2 pasted lines", 1, true) ~= nil, lines[2])
   assertTrue(string.find(lines[3], "cleared", 1, true) ~= nil, lines[3])
-  assertTrue(string.find(lines[4], "0 overrides, 1 added line", 1, true) ~= nil, lines[4])
+  assertTrue(string.find(lines[4], "2 overrides, 1 added line", 1, true) ~= nil, lines[4])
 end)
 
 test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) reconciles into an empty DB", function()
@@ -7753,10 +8109,10 @@ end)
 test("Reminders: moving, renaming or hiding a plan line never brings its pasted copy back", function()
   local PM = Reminders.PlanMerge
   local plan = guildPlan(5000, 20)
-  local function play(override)
+  local function play(override, pasted)
     local db = { personalReminders = { ["3420-16"] = {
       overrides = { ["cd:c1"] = override },
-      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 21, pt = 21, ph = 1, timer = "pull", spellId = 31821, text = "Aura Mastery", tag = "Aegispal" } },
+      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 21, pt = 21, ph = 1, timer = "pull", spellId = 31821, text = pasted or "Aura Mastery", tag = "Aegispal" } },
     } } }
     return PM.CompilePlan(plan, nil, TESTER, { db = db })
   end
@@ -7766,6 +8122,9 @@ test("Reminders: moving, renaming or hiding a plan line never brings its pasted 
     assertEqual(mine[1].id, "cd:c1")
   end
   assertEqual(#play({ hidden = true }), 0)
+  local respelled = play({ spellId = 642 }, "Worded differently")
+  assertEqual(#respelled, 1, "the same spell before your change")
+  assertEqual(respelled[1].id, "cd:c1")
 end)
 
 local function added(id, t, fields)
@@ -8239,7 +8598,7 @@ test("6.1b: hide, mute, text and reset on a plan line, then undo and redo them a
   local TM = Reminders.TimelineModel
   local s = session(timelineData())
   local function ov() return (Reminders.PlanMerge.GetOverride("3420-16", "cd:c2", s.db)) end
-  s.edit("SetFields", "cd:c2", { text = "Mine", countdown = 5, soundName = "Raid Warning", ttsText = "go", glowUnits = "x" })
+  s.edit("SetFields", "cd:c2", { text = "Mine", countdown = 5, soundName = "Raid Warning", ttsText = "go" })
   s.edit("SetHidden", "cd:c2", true)
   s.edit("SetMuted", "cd:c2", true)
   assertEqual(s.line("cd:c2").hidden, true)
@@ -8265,7 +8624,8 @@ test("6.1b: hide, mute, text and reset on a plan line, then undo and redo them a
   assertEqual(ov().hidden, nil)
   s.edit("SetMuted", "cd:c2", true)
   s.edit("SetHidden", "cd:c2", true)
-  assertEqual(select(2, s.edit("SetFields", "cd:c2", { spellId = 1 })), "no_change")
+  assertEqual(select(2, s.edit("SetFields", "cd:c2", { spellId = 642 })), "no_change", "the plan's own spell")
+  assertEqual(select(2, s.edit("SetFields", "cd:c2", { time = s.line("cd:c2").absT, junk = 1 })), "no_change")
   s.edit("ResetToPlan", "cd:c2")
   assertEqual(ov(), nil)
   assertEqual(select(2, s.edit("ResetToPlan", "cd:c2")), "no_change")
@@ -10384,28 +10744,49 @@ test("6.1b canvas: sections and lanes top to bottom, chips stacked, others folde
   local Canvas = Reminders.TimelineCanvas
   local model = canvasModel()
   local layout = Canvas.Layout(model, { pps = 2, collapsed = { others = true }, playerName = "Aegispal" })
-  assertEqual(kinds(layout), "section:boss 8 9 7 section:mine lines:mine section:own lines:own section:others")
-  local mine, own = layout.rows[6], layout.rows[8]
+  -- A raider, then a lane for each spell by name, text-only lines last.
+  assertEqual(kinds(layout), "section:boss 8 9 7 section:mine caster:mine lines:mine lines:mine lines:mine section:own lines:own section:others")
+  local caster, own = layout.rows[6], layout.rows[11]
+  assertEqual(caster.label, "Aegispal")
+  assertEqual(caster.foldKey, "mine:Aegispal")
+  assertEqual(caster.y, 24 + 3 * 28 + 24)
+  local ids, spells = {}, {}
+  for i = 7, 9 do
+    local row = layout.rows[i]
+    assertEqual(row.h, 28, "nothing shares a lane, so nothing stacks")
+    assertTrue(row.source)
+    ids[#ids + 1], spells[#spells + 1] = row.subs[1][1].line.id, tostring(row.spellId)
+  end
+  assertEqual(table.concat(spells, " "), "31821 633 642", "Spell #31821, #633, #642: by name")
+  assertEqual(ids[1] .. " " .. ids[3], "cd:c1 cd:c2")
+  near(layout.rows[8].subs[1][1].x, -20)
+  near(layout.rows[7].subs[1][1].tail, 360)
+  assertEqual(own.count, 0)
+  assertEqual(own.empty, "None yet")
+  assertEqual(layout.height, caster.y + 24 + 3 * 28 + 24 + 28 + 24)
+
+  -- Folded, a raider is one lane with everything in it.
+  local folded = Canvas.Layout(model, { pps = 2, collapsed = { others = true, ["mine:Aegispal"] = true }, playerName = "Aegispal" })
+  assertEqual(kinds(folded), "section:boss 8 9 7 section:mine lines:mine section:own lines:own section:others")
+  local mine = folded.rows[6]
   assertEqual(mine.label, "Aegispal")
-  assertEqual(mine.y, 24 + 3 * 28 + 24)
+  assertTrue(mine.collapsed)
   assertEqual(mine.h, 56, "Bubble overlaps Aura Mastery and drops a row")
   assertEqual(mine.subs[1][2].line.id, "cd:c1")
   assertEqual(mine.subs[2][1].line.id, "cd:c2")
-  near(mine.subs[1][1].x, -20)
-  near(mine.subs[1][2].tail, 360)
-  assertEqual(own.count, 0)
-  assertEqual(own.empty, "None yet")
-  assertEqual(layout.height, mine.y + 56 + 24 + 28 + 24)
 
   local open = Canvas.Layout(model, { pps = 2, collapsed = {} })
-  assertEqual(open.rows[#open.rows].label, "Teammate")
-  assertEqual(open.rows[#open.rows].classToken, "PRIEST")
+  assertEqual(open.rows[#open.rows - 1].kind, "caster")
+  assertEqual(open.rows[#open.rows - 1].label, "Teammate")
+  assertEqual(open.rows[#open.rows - 1].classToken, "PRIEST")
+  assertEqual(open.rows[#open.rows].kind, "lines")
   assertEqual(kinds(Canvas.Layout(model, { pps = 2, collapsed = { boss = true, mine = true, own = true, others = true } })),
     "section:boss section:mine section:own section:others")
 
   local hidden = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c1"] = { hidden = true } } } } }
-  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2 }).rows[6].count, 2)
-  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2, showHidden = true }).rows[6].count, 3)
+  local fold = { ["mine:You"] = true }
+  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2, collapsed = fold }).rows[6].count, 2)
+  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2, collapsed = fold, showHidden = true }).rows[6].count, 3)
 
   local TM = Reminders.TimelineModel
   local bare = TM.Build(nil, nil, TESTER, { db = {}, bossKey = "3420-16" })
@@ -10417,7 +10798,7 @@ end)
 
 test("6.1b canvas: only what is in view is picked, and the pointer finds lane and item", function()
   local Canvas = Reminders.TimelineCanvas
-  local layout = Canvas.Layout(canvasModel(), { pps = 2, collapsed = { others = true } })
+  local layout = Canvas.Layout(canvasModel(), { pps = 2, collapsed = { others = true, ["mine:You"] = true } })
   local function range(...) return table.concat({ Canvas.VisibleRows(layout, ...) }, ",") end
   assertEqual(range(0, 40), "1,2")
   assertEqual(range(24, 28), "2,2")
@@ -10637,10 +11018,11 @@ test("6.1b canvas: note codes read as names, and one raider's note joins that ra
   for _, row in ipairs(layout.rows) do
     if row.key == "others" and row.kind == "lines" then lanes[#lanes + 1] = row end
   end
-  assertEqual(#lanes, 1)
-  assertEqual(lanes[1].label, "Bob")
-  assertEqual(lanes[1].classToken, "MAGE")
+  assertEqual(#lanes, 1, "neither has a spell")
+  assertEqual(lanes[1].label, "Notes")
   assertEqual(lanes[1].count, 2)
+  local bob = layout.rows[#layout.rows - 1]
+  assertEqual(bob.kind .. " " .. bob.label .. " " .. bob.classToken, "caster Bob MAGE")
 end)
 
 test("6.1b canvas: phase times come from the line, teammates are silent, empty lanes say why", function()
@@ -10708,6 +11090,2027 @@ test("6.1b: a plan line before the pull is marked so on the first compile", func
 end)
 
 runMockedWoWTests(qolDisplayTests)
+
+-- ---- 17. Whole pulls: the shipped files in a small game with one clock --------
+--
+-- `fightGame(opts, fn)` loads both addons as the game does and calls `fn(g)`; every
+-- global is put back afterwards. opts: `plans`, `timeline`, `bigwigs`, `epoch`,
+-- `db`, `now`, `inEncounter` (a login in the middle of a fight, see `afterReload`),
+-- `newNames` (without the globals Blizzard will remove).
+
+local FIGHT_EPOCH = 1798135200 -- 2026-12-24, raid week 2026-12-22
+
+local function fightGame(opts, fn)
+  local before = {}
+  for k, v in pairs(_G) do before[k] = v end
+  local g = { now = opts.now or 1000, inEncounter = opts.inEncounter, frames = {}, timers = {}, spoken = {}, chat = {}, pull = 0 }
+  local start, epoch = g.now, opts.epoch or FIGHT_EPOCH
+  local methods = {
+    IsShown = function(self) return self._shown end,
+    Show = function(self) self._shown = true end,
+    Hide = function(self) self._shown = false end,
+    SetScript = function(self, ev, f) self._scripts[ev] = f end,
+    GetScript = function(self, ev) return self._scripts[ev] end,
+    RegisterEvent = function(self, ev) self._events[ev] = true end,
+    GetText = function() return "" end,
+    GetFont = function() return "f", 12, "" end,
+    GetCenter = function() return 0, 0 end,
+    GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
+    HasFocus = function() return false end,
+  }
+  local function zero() return 0 end
+  local function nothing() end
+  local meta
+  local function region() return setmetatable({ _shown = true, _scripts = {}, _events = {} }, meta) end
+  meta = { __index = function(_, k)
+    if methods[k] then return methods[k] end
+    if type(k) ~= "string" or not string.match(k, "^%u") then return nil end
+    return string.match(k, "^Create") and region or string.match(k, "^Get") and zero or nothing
+  end }
+
+  _G.UIParent, _G.GameTooltip = region(), region()
+  _G.CreateFrame = function(_, name)
+    local f = region()
+    g.frames[#g.frames + 1] = f
+    if name then _G[name] = f end
+    return f
+  end
+  local function later(delay, f) g.timers[#g.timers + 1] = { at = g.now + delay, fn = f } end
+  g.later = later
+  _G.C_Timer = { After = later }
+  _G.GetTime = function() return g.now end
+  _G.GetServerTime = function() return math.floor(epoch + g.now - start) end
+  _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) g.chat[#g.chat + 1] = m end }
+  _G.UnitName = function(u)
+    if u == "player" or u == "raid1" then return "Tester" end
+    if u == "raid2" then return "Officer" end
+  end
+  _G.GetNormalizedRealmName = function() return "Area52" end
+  _G.UnitClass = function() return "Priest", "PRIEST", 5 end
+  _G.GetSpecialization = function() return 1 end
+  _G.GetSpecializationInfo = function() return 256, nil, nil, nil, "HEALER" end
+  _G.IsInRaid = function() return true end
+  _G.IsInGroup = function() return true end
+  _G.GetNumGroupMembers = function() return 2 end
+  _G.GetRaidRosterInfo = function(i) return i == 1 and "Tester" or "Officer", 2, 1 end
+  _G.UnitIsGroupLeader = function(u) return u == "player" or u == "raid1" end
+  _G.UnitIsGroupAssistant = function(u) return u == "raid2" end
+  _G.InCombatLockdown = function() return g.inEncounter == true end
+  _G.IsEncounterInProgress = function() return g.inEncounter == true end
+  _G.C_InstanceEncounter, _G.C_SpecializationInfo = nil, nil
+  if opts.newNames then
+    _G.C_InstanceEncounter = { IsEncounterInProgress = _G.IsEncounterInProgress }
+    _G.C_SpecializationInfo = { GetSpecialization = _G.GetSpecialization, GetSpecializationInfo = _G.GetSpecializationInfo }
+    _G.IsEncounterInProgress, _G.GetSpecialization, _G.GetSpecializationInfo = nil, nil, nil
+  end
+  _G.IsInInstance = function() return true, "raid" end
+  _G.GetInstanceInfo = function() return "Raid", "raid", 16 end
+  _G.C_Spell = { GetSpellName = function(id) return "Spell" .. id end, GetSpellTexture = function(id) return id end }
+  _G.C_VoiceChat = {
+    SpeakText = function(_, text)
+      g.spoken[#g.spoken + 1] = { at = g.now, text = text }
+      local id = #g.spoken
+      later(0.05, function() g.fire("VOICE_CHAT_TTS_PLAYBACK_STARTED", id) end)
+      later(0.5, function() g.fire("VOICE_CHAT_TTS_PLAYBACK_FINISHED", id) end)
+    end,
+    StopSpeakingText = nothing,
+  }
+  _G.PlaySound = function() return true, 1 end
+  _G.PlaySoundFile = _G.PlaySound
+  _G.C_ChatInfo = {
+    RegisterAddonMessagePrefix = nothing,
+    InChatMessagingLockdown = function() return false end,
+    SendAddonMessage = function(...) return g.send and g.send(...) or 0 end,
+  }
+  _G.UISpecialFrames, _G.SlashCmdList, _G.date = {}, {}, os.date
+  _G.CreateColor = function(r, gr, b, a) return { r = r, g = gr, b = b, a = a } end
+  _G.issecretvalue, _G.DBM, _G.BigWigsLoader, _G.RoomForty = nil, nil, nil, nil
+  local callbacks = {}
+  if opts.bigwigs then
+    _G.BigWigsLoader = { RegisterMessage = function(_, name, f) callbacks[name] = f end }
+    g.stage = function(n) callbacks.BigWigs_SetStage("BigWigs_SetStage", {}, n) end
+    g.bigWigsPull = function(sec) callbacks.BigWigs_StartPull("BigWigs_StartPull", {}, sec, "x") end
+  end
+  _G.RoomFortyDB = opts.db
+  _G.RoomForty_Data = {
+    week = opts.week or "2026-12-22", plans = opts.plans or {},
+    bossTimelines = { ["3429-16"] = opts.timeline },
+  }
+
+  function g.fire(ev, ...)
+    for i = 1, #g.frames do
+      local f = g.frames[i]
+      if f._events[ev] and f._scripts.OnEvent then f._scripts.OnEvent(f, ev, ...) end
+    end
+  end
+  function g.run(seconds)
+    for _ = 1, math.floor(seconds / 0.02 + 0.5) do
+      g.now = g.now + 0.02
+      for i = #g.timers, 1, -1 do
+        if g.timers[i].at <= g.now then table.remove(g.timers, i).fn() end
+      end
+      for i = 1, #g.frames do
+        local f = g.frames[i]
+        if f._shown and f._scripts.OnUpdate then f._scripts.OnUpdate(f, 0.02) end
+      end
+    end
+  end
+  function g.start()
+    g.inEncounter, g.pull = true, g.now
+    g.fire("ENCOUNTER_START", 3429, "Boss", 16, 20)
+  end
+  function g.finish()
+    g.inEncounter = false
+    g.fire("ENCOUNTER_END", 3429, "Boss", 16, 20, 0)
+  end
+  --- "P2@70 P3@180": what was said, in whole seconds from the pull.
+  function g.said()
+    local out = {}
+    for i, s in ipairs(g.spoken) do out[i] = s.text .. "@" .. math.floor(s.at - g.pull + 0.5) end
+    return table.concat(out, " ")
+  end
+
+  local ok, err = pcall(function()
+    for _, addon in ipairs({ "RoomForty", "RoomForty_Reminders" }) do
+      for line in io.lines("assets/addon/" .. addon .. "/" .. addon .. ".toc") do
+        local file = string.match(line, "^([%w_]+%.lua)%s*$")
+        if file then loadAddonFile("assets/addon/" .. addon .. "/" .. file) end
+      end
+      g.fire("ADDON_LOADED", addon)
+    end
+    g.fire("PLAYER_LOGIN")
+    g.fire("PLAYER_ENTERING_WORLD", opts.login == true, opts.login ~= true)
+    g.RF, g.Rem = _G.RoomForty, _G.RoomForty.GetModule("Reminders")
+    g.bus, g.rt = g.RF.EncounterBus.GetState(), g.Rem.Engine.GetRuntime()
+    fn(g)
+  end)
+  local after = {}
+  for k in pairs(_G) do after[#after + 1] = k end
+  for i = 1, #after do _G[after[i]] = before[after[i]] end
+  for k, v in pairs(before) do _G[k] = v end
+  if not ok then error(err, 0) end
+end
+
+--- A /reload in the middle of a pull: the same game, 5 s later, from what was saved.
+--- `change`: other opts, and `away` seconds (`login = true`: logged out and in again).
+local function afterReload(g, opts, fn, change)
+  local again = { away = 5 }
+  for k, v in pairs(opts) do again[k] = v end
+  for k, v in pairs(change or {}) do again[k] = v end
+  g.fire("PLAYER_LOGOUT")
+  again.db, again.now, again.inEncounter = _G.RoomFortyDB, g.now + again.away, true
+  again.epoch = (opts.epoch or FIGHT_EPOCH) + g.now + again.away - (opts.now or 1000)
+  fightGame(again, function(g2)
+    g2.pull = g.pull
+    fn(g2)
+  end)
+end
+
+local function fightPlan(cds, extra)
+  local plan = {
+    planId = "p", encounterId = 3429, difficultyId = 16, week = "2026-12-22", planRev = 1797400000000000,
+    rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PRIEST", spec = "256" } },
+    cds = {}, notes = {},
+  }
+  for id, cd in pairs(cds) do
+    plan.cds[id] = { row = "r1", spellId = 1, countdown = 0, note = id, t = cd[1], ph = cd[2], pt = cd[3], timer = cd[2] and "phase" or "pull" }
+  end
+  for k, v in pairs(extra or {}) do plan[k] = v end
+  return plan
+end
+
+-- Phases 40 s apart, and a line "sN" 10 s into each: in a plan by our count, in a
+-- note by `numbers` (Northern Sky's).
+local function fightPhases(labels, numbers)
+  local phases, cds, note = {}, {}, { "EncounterID:3429;Difficulty:Mythic;Name:X;" }
+  for i, label in ipairs(labels) do
+    local at = (i - 1) * 40
+    phases[i] = { n = i, t = at, label = label }
+    cds["s" .. i] = { at + 10, i, 10 }
+    note[i + 1] = string.format("time:10;ph:%s;tag:everyone;countdown:0;text:s%d;", tostring(numbers[i]), i)
+  end
+  local timeline = { encounterId = 3429, difficultyId = 16, duration = 400, abilities = {}, casts = {}, phases = phases }
+  return timeline, fightPlan(cds), table.concat(note, "\n")
+end
+
+local COILED = { "Stage One", "Stage Two", "Intermission", "Stage Three" }
+
+test("A6-F1: plan and note lines play in their own phase, with a boss mod, without, and with no saved timeline", function()
+  local bosses = {
+    { "Coiled Altar", { 1, 2, 2.5, 3 }, { 1, 2, 2.5, 3 }, COILED },
+    { "Nek'zali", { 1, 1.5, 2 }, { 1, 1.5, 2 }, { "Stage One", "Intermission", "Stage Two" } },
+    { "Sentinels", { 1, 2, 3, 4 }, { 1, 2, 3, 4 }, { "Phase 1", "Phase 2", "Phase 3", "Phase 4" } },
+    { "Chimaerus", { 1, 2, 1, 2 }, { 1, 2, 3, 4 }, { "Stage One", "Stage Two", "Stage One", "Stage Two" } },
+    { "1, x, 1, x", { 1, 3, 1, 2 }, { 1, 2, 3, 4 }, { "Cycle", "Beast", "Cycle", "Beast" } },
+  }
+  for _, boss in ipairs(bosses) do
+    local name, stages, numbers, labels = boss[1], boss[2], boss[3], boss[4]
+    local timeline, plan, note = fightPhases(labels, numbers)
+    for _, case in ipairs({ "plan", "note", "note, no timeline" }) do
+      for _, mod in ipairs({ "boss mod", "alone" }) do
+        local hasTimeline = case ~= "note, no timeline"
+        -- Without a timeline nothing knows the last boss's phases (docs/AddonSync.md).
+        if hasTimeline or (mod == "boss mod" and name ~= "1, x, 1, x") then
+          fightGame({ bigwigs = mod == "boss mod", plans = { case == "plan" and plan or nil }, timeline = hasTimeline and timeline or nil }, function(g)
+            if case ~= "plan" then g.Rem.LivePush.ApplyPastedNote(note, true) end
+            g.start()
+            local want = {}
+            for i = 1, #labels do
+              -- The boss mod's phases come 5 s later than the saved ones.
+              local lag = g.stage and i > 1 and 5 or 0
+              want[i] = "s" .. i .. "@" .. ((i - 1) * 40 + 10 + lag)
+              if g.stage then
+                g.stage(stages[i])
+                g.stage(stages[i])
+              end
+              g.run(i == 1 and 45 or 40)
+            end
+            assertEqual(g.said(), table.concat(want, " "), name .. ", " .. case .. ", " .. mod)
+          end)
+        end
+      end
+    end
+  end
+end)
+
+test("A6-F1: a skipped intermission shifts nothing; a phase never comes back", function()
+  local timeline, plan = fightPhases({ "Stage One", "Intermission", "Stage Two: Coil", "Intermission", "P3" }, {})
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    for _, n in ipairs({ 1, 2, 2.5, 3 }) do
+      g.stage(n)
+      assertEqual(g.bus.phase, n)
+      g.run(20)
+    end
+    assertEqual(g.said(), "s1@10 s3@30 s4@50 s5@70")
+    g.stage(1) -- a lower number is a new phase, not the first one again
+    g.run(20)
+    assertEqual(g.bus.phase, 4)
+    assertEqual(g.said(), "s1@10 s3@30 s4@50 s5@70")
+  end)
+  -- Straight from Stage One to Stage Three.
+  timeline, plan = fightPhases(COILED, {})
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.stage(1)
+    g.run(20)
+    g.stage(3)
+    g.run(20)
+    assertEqual(g.said(), "s1@10 s4@30")
+  end)
+end)
+
+test("A6-F1: phases the saved log never reached keep their own numbers", function()
+  local _, plan, note = fightPhases(COILED, { 1, 2, 2.5, 3 })
+  local wipe = fightPhases({ "Stage One", "Stage Two", "Intermission" }, {})
+  for _, case in ipairs({ "plan", "note" }) do
+    fightGame({ bigwigs = true, plans = { case == "plan" and plan or nil }, timeline = wipe }, function(g)
+      if case == "note" then g.Rem.LivePush.ApplyPastedNote(note, false) end
+      g.start()
+      for _, n in ipairs({ 1, 2, 2.5, 3 }) do
+        g.stage(n)
+        g.run(20)
+      end
+      assertEqual(g.said(), "s1@10 s2@30 s3@50 s4@70", case)
+    end)
+  end
+  -- With no timeline at all a plan's number is the boss mod's, as before.
+  fightGame({ bigwigs = true, plans = { fightPlan({ p1 = { 5, 1, 5 }, p3 = { 100, 3, 10 } }) } }, function(g)
+    g.start()
+    g.stage(1)
+    g.run(20)
+    g.stage(3)
+    g.run(20)
+    assertEqual(g.said(), "p1@5 p3@30")
+  end)
+end)
+
+test("A6-F1: a boss mod that reports late corrects phases the saved times started too early", function()
+  local timeline, plan = fightPhases(COILED, {})
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(85) -- by the saved times this is the intermission
+    assertEqual(g.bus.phase, 2.5)
+    g.stage(2)
+    assertEqual(g.bus.phase, 2)
+    g.run(20)
+    g.stage(2.5)
+    g.run(1)
+    g.stage(3)
+    g.run(15)
+    assertEqual(g.bus.phase, 3)
+    assertTrue(string.find(g.said(), "s4@116", 1, true) ~= nil, g.said())
+  end)
+end)
+
+test("A6-F1: the first boss mod to report owns the fight", function()
+  local Bus = RF.EncounterBus
+  Bus.ResetForTests()
+  Bus.StartEncounter(3429, "Boss", 16, 20, 100)
+  Bus.SetPhase(1, "bigwigs", 100)
+  assertTrue(Bus.SetPhase(2, "bigwigs", 150))
+  assertFalse(Bus.SetPhase(1, "dbm", 151))
+  assertFalse(Bus.SetPhase(2, "dbm", 152))
+  assertEqual(Bus.GetState().phase, 2)
+  assertEqual(Bus.GetState().phaseSource, "bigwigs")
+  -- The next pull is open again.
+  Bus.StartEncounter(3429, "Boss", 16, 20, 300)
+  assertTrue(Bus.SetPhase(2, "dbm", 350))
+  Bus.ResetForTests()
+end)
+
+test("A6-F1: saved phases are numbered 1, 2, 2.5, 3, by the server's flag when it sends one", function()
+  local function stages(list)
+    local phases = {}
+    for i, p in ipairs(list) do phases[i] = { n = i, t = i * 10, label = p[1], intermission = p[2] } end
+    local out = {}
+    for i, p in ipairs(RF.EncounterBus.NumberPhases(phases)) do out[i] = p.stage end
+    return table.concat(out, " ")
+  end
+  assertEqual(stages({ { "Stage One" }, { "Stage Two" }, { "Intermission: Coil" }, { "Stage Three" } }), "1 2 2.5 3")
+  assertEqual(stages({ { "P1" }, { "Intermission 1" }, { "Intermission 2" }, { "P2" } }), "1 1.5 1.75 2")
+  assertEqual(stages({ { "P1" }, { "The Void", true }, { "Intermission?", false } }), "1 1.5 2")
+  assertEqual(stages({ { nil }, { nil } }), "1 2")
+  assertEqual(#RF.EncounterBus.NumberPhases(nil), 0)
+end)
+
+test("A6-F1: dragging a pasted line stores the note's number, your own line our count", function()
+  local timeline = fightPhases(COILED, {})
+  local db = {}
+  Reminders.PlanMerge.StorePaste({
+    encounterId = 3429, difficultyId = 16,
+    reminders = { { t = 10, pt = 10, ph = 2.5, timer = "phase", tag = "everyone", text = "Pasted" } },
+  }, 1, 0, db)
+  local function build()
+    return Reminders.TimelineModel.Build(nil, timeline, TESTER, { db = db, bossKey = "3429-16" })
+  end
+  local model = build()
+  local line = model.own[1]
+  assertEqual(line.ph, 3) -- drawn in the third phase
+  assertEqual(line.absT, 90)
+  assertEqual(line.stage, 2.5)
+  assertEqual(line.phaseMissing, nil)
+  assertTrue(Reminders.TimelineModel.Retime(model, line, 125) ~= nil)
+  local custom = db.personalReminders["3429-16"].custom
+  assertEqual(custom[1].ph, 3) -- Stage Three
+  assertEqual(custom[1].pt, 5)
+  model = build()
+  assertEqual(model.own[1].ph, 4)
+  assertTrue(Reminders.TimelineModel.Add(model, { text = "Mine" }, 125) ~= nil)
+  assertEqual(custom[2].ph, 4)
+  for _, own in ipairs(build().own) do assertEqual(own.stage, 3) end
+end)
+
+test("A6-F2: after a /reload the later phases still play, on the saved times or a boss mod's", function()
+  local timeline = fightPhases(COILED, {})
+  local plan = fightPlan({ p1 = { 50, 1, 50 }, p2 = { 50, 2, 10 }, p3 = { 125, 4, 5 } })
+  local opts = { bigwigs = true, plans = { plan }, timeline = timeline }
+  for _, reported in ipairs({ true, false }) do
+    fightGame(opts, function(g)
+      g.start()
+      if reported then g.stage(1) end
+      g.run(30)
+      afterReload(g, opts, function(g2)
+        assertTrue(g2.rt.active)
+        g2.run(100)
+        assertEqual(g2.said(), "p1@50 p2@50 p3@125", tostring(reported))
+      end)
+    end)
+  end
+  -- One that does come back takes over, and saying where the fight is moves nothing.
+  fightGame(opts, function(g)
+    g.start()
+    g.stage(1)
+    g.run(20)
+    g.stage(2)
+    g.run(5)
+    afterReload(g, opts, function(g2)
+      g2.stage(2)
+      assertEqual(g2.bus.phase, 2)
+      assertTrue(g2.now - g2.bus.phaseStartedAt > 8, "phase 2 began before the /reload")
+      g2.run(20)
+      g2.stage(2.5)
+      g2.run(1)
+      g2.stage(3)
+      g2.run(10)
+      assertTrue(string.find(g2.said(), "p3@56", 1, true) ~= nil, g2.said())
+    end)
+  end)
+end)
+
+test("A7-F6: logging back in continues the pull only within a minute, else plays nothing", function()
+  local opts = { plans = { fightPlan({ late = { 100 } }) } }
+  for _, case in ipairs({ { 40, "late@100" }, { 60, "" }, { 180, "" } }) do
+    fightGame(opts, function(g)
+      g.start()
+      g.run(20)
+      afterReload(g, opts, function(g2)
+        g2.run(90)
+        assertEqual(g2.said(), case[2], case[1] .. " s away")
+        assertTrue(g2.bus.inEncounter)
+        assertEqual(g2.bus.encounterId, case[2] ~= "" and 3429 or nil)
+        if case[2] == "" then
+          -- A /reload later in that fight doesn't bring the old pull back.
+          afterReload(g2, { plans = opts.plans, now = g2.now }, function(g3)
+            assertEqual(g3.bus.encounterId, nil)
+          end)
+        end
+      end, { login = true, away = case[1] })
+    end)
+  end
+end)
+
+test("A7-F8: leaving a boss fight that never ended ends it at the loading screen", function()
+  fightGame({ plans = { fightPlan({ early = { 10 }, late = { 60 } }) } }, function(g)
+    g.start()
+    g.run(20)
+    -- A loading screen inside the fight changes nothing.
+    g.fire("PLAYER_ENTERING_WORLD", false, false)
+    assertTrue(g.rt.active)
+    g.inEncounter = false
+    g.fire("PLAYER_ENTERING_WORLD", false, false)
+    assertFalse(g.bus.inEncounter)
+    assertFalse(g.RF.Comms.IsLockedDown())
+    assertEqual(_G.RoomFortyDB.activeEncounter, nil)
+    g.run(60)
+    assertEqual(g.said(), "early@10")
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+  end)
+end)
+
+test("A6-F10: the clocks are exact after a /reload, and fall back to the server's time", function()
+  for _, part in ipairs({ 0.05, 0.5, 0.95 }) do
+    local opts = { bigwigs = true, plans = { fightPlan({ late = { 60 } }) }, epoch = FIGHT_EPOCH + part }
+    fightGame(opts, function(g)
+      g.start()
+      g.stage(1)
+      g.run(20.3)
+      g.stage(2)
+      g.run(10.6)
+      local phaseAt = g.bus.phaseStartedAt
+      afterReload(g, opts, function(g2)
+        assertTrue(math.abs(g2.bus.startedAt - g.pull) < 0.01, "pull off by " .. g2.bus.startedAt - g.pull)
+        assertTrue(math.abs(g2.bus.phaseStartedAt - phaseAt) < 0.01)
+      end)
+    end)
+  end
+  -- The PC was restarted: its own clock says nothing about the pull.
+  local opts = { plans = { fightPlan({ late = { 60 } }) } }
+  fightGame(opts, function(g)
+    g.start()
+    g.run(30)
+    _G.RoomFortyDB.activeEncounter.startedClock = 5
+    afterReload(g, opts, function(g2)
+      assertTrue(math.abs(g2.bus.startedAt - g.pull) <= 1)
+    end)
+  end)
+end)
+
+-- The game's addon message throttle: 10 at once, then one a second. Everything let
+-- through lands in `out` as `{ at, wire }`; `whole()` counts complete messages.
+local function throttled(g)
+  local left, last, out = 10, g.now, {}
+  g.send = function(_, wire)
+    left, last = math.min(10, left + g.now - last), g.now
+    if left < 1 then return 3 end
+    left = left - 1
+    out[#out + 1] = { at = g.now, wire = wire }
+    return 0
+  end
+  local function whole()
+    local parts, count = {}, 0
+    for _, o in ipairs(out) do
+      local id, idx, total = string.match(o.wire, "^RF1|([^|]+)|(%d+)/(%d+)|")
+      parts[id] = parts[id] or { left = tonumber(total) }
+      if not parts[id][idx] then
+        parts[id][idx], parts[id].left = true, parts[id].left - 1
+        if parts[id].left == 0 then count = count + 1 end
+      end
+    end
+    return count
+  end
+  return out, whole
+end
+
+-- A note for `bosses` bosses, `lines` each.
+local function bigNote(bosses, lines)
+  local note = {}
+  for b = 1, bosses do
+    note[#note + 1] = "EncounterID:" .. (3428 + b) .. ";Difficulty:Mythic;Name:Boss " .. b .. ";"
+    for i = 1, lines do note[#note + 1] = string.format("time:%d;ph:1;tag:healer;text:Line %d for boss %d;", i * 10, i, b) end
+  end
+  return table.concat(note, "\n")
+end
+
+test("A6-F3: last week's push never beats this week's plan, and ends at the reset", function()
+  local SUNDAY, MONDAY, WEDNESDAY = 1798394400, 1798498800, 1798671600 -- 12-27, 12-28, 12-30 (reset 12-29)
+  local PM = Reminders.PlanMerge
+  local function plan(week, rev, line) return fightPlan({ [line] = { 10 } }, { week = week, planRev = rev * 1000000 }) end
+  local last, this = plan("2026-12-22", MONDAY, "last"), plan("2026-12-29", SUNDAY, "this")
+  local function saysOn(epoch, week, plans, push)
+    local line
+    fightGame({ epoch = epoch, week = week, plans = plans, db = { livePush = { ["3429-16"] = push } } }, function(g)
+      g.start()
+      g.run(12)
+      line = g.said()
+    end)
+    return line
+  end
+  assertEqual(saysOn(WEDNESDAY, "2026-12-29", { this }, last), "this@10")
+  assertEqual(saysOn(WEDNESDAY, "2026-12-29", {}, last), "", "an old push plays for nobody")
+  -- Within the week the newer one wins, as always.
+  assertEqual(saysOn(MONDAY, "2026-12-22", { plan("2026-12-22", SUNDAY, "older"), this }, last), "last@10")
+  -- Next week's plan doesn't take over tonight, whatever its revision.
+  assertEqual(saysOn(SUNDAY, "2026-12-22", { plan("2026-12-22", SUNDAY - 9000, "tonight") }, this), "tonight@10")
+
+  -- A note has no week: it belongs to the one it was sent in.
+  local note = { encounterId = 3429, difficultyId = 16, planRev = MONDAY * 1000000, reminders = { { t = 5, text = "Note" } } }
+  local db = { livePush = { ["3429-16"] = note } }
+  local _, src = PM.SelectActivePlan(3429, 16, {}, db, MONDAY + 60)
+  assertEqual(src, "livePush")
+  assertEqual((PM.SelectActivePlan(3429, 16, {}, db, WEDNESDAY)), nil)
+
+  -- Still logged in after the reset: this week's push gets in, last week's is gone at login.
+  fightGame({ epoch = WEDNESDAY, db = { livePush = { ["3429-16"] = last, ["3420-16"] = last } } }, function(g)
+    assertEqual(next(_G.RoomFortyDB.livePush), nil)
+    assertEqual(#g.Rem.Engine.ListAvailableBosses(), 0)
+    _G.RoomFortyDB.livePush["3429-16"] = last
+    assertEqual(#g.Rem.Engine.ListAvailableBosses(), 0)
+    assertTrue(g.Rem.PlanMerge.AcceptLivePush(this))
+    assertFalse(g.Rem.PlanMerge.AcceptLivePush(last))
+    assertEqual(_G.RoomFortyDB.livePush["3429-16"], this)
+  end)
+
+  -- With nothing stored yet, an officer without this week's plan sends last week's:
+  -- it is not kept, not announced, and nobody's boss changes.
+  fightGame({ epoch = WEDNESDAY }, function(g)
+    local updates = 0
+    g.RF.RegisterCallback("PLAN_UPDATED", "old week test", function() updates = updates + 1 end)
+    local before = #g.chat
+    local ok, why = g.Rem.LivePush.HandleInboundPlanPush(last, "Officer-Area52")
+    assertFalse(ok)
+    assertEqual(why, "old_week")
+    assertEqual(#g.chat, before)
+    assertEqual(updates, 0)
+    assertEqual(next(_G.RoomFortyDB.livePush or {}), nil)
+    assertTrue(g.Rem.LivePush.HandleInboundPlanPush(this, "Officer-Area52"))
+    assertEqual(updates, 1)
+  end)
+
+  -- And that officer is told instead of "Pushed plan": once by ready checks, always by hand.
+  fightGame({ epoch = WEDNESDAY, week = "2026-12-22", plans = { last } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.rt.plan = last
+    local function told()
+      local n = 0
+      for _, m in ipairs(g.chat) do
+        assertEqual(string.find(m, "Pushed plan", 1, true), nil)
+        if string.find(m, "from an earlier raid week", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    assertEqual(told(), 1)
+    assertFalse((g.Rem.LivePush.PushPlan(last, false)))
+    assertEqual(told(), 2)
+    assertEqual(#out, 0)
+  end)
+end)
+
+test("A6-F4: a note for eight bosses reaches the raid whole through the game's throttle", function()
+  fightGame({}, function(g)
+    local _, whole = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(8, 12), true)
+    g.run(130)
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+    assertEqual(whole(), 8)
+  end)
+end)
+
+test("A7-F1: a pull timer goes ahead of a waiting plan, and never out after the fight", function()
+  -- What reached the raid as a pull timer, in seconds since it was started.
+  local function pullsSent(out, from)
+    local times = {}
+    for _, o in ipairs(out) do
+      if string.find(o.wire, "|PULL|", 1, true) then times[#times + 1] = o.at - from end
+    end
+    return times
+  end
+  fightGame({}, function(g)
+    local out, whole = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(1, 60), true)
+    assertTrue(g.RF.Comms.GetQueueLength() > 12, "the note must not fit at once")
+    g.run(3)
+    local at = g.now
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+    g.run(10)
+    local times = pullsSent(out, at)
+    assertEqual(#times, 1)
+    assertTrue(times[1] <= 1.1, "sent after " .. times[1])
+    g.start()
+    g.run(60)
+    g.finish()
+    g.run(60)
+    assertEqual(#pullsSent(out, at), 1)
+    assertEqual(whole(), 2, "the note and the pull timer")
+  end)
+  -- Pulled before it was out: it must not start a countdown after the wipe.
+  fightGame({}, function(g)
+    local out = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(1, 60), true)
+    local at = g.now
+    g.RF.EncounterBus.RequestPull("10")
+    g.start()
+    g.run(60)
+    g.finish()
+    g.run(60)
+    assertEqual(#pullsSent(out, at), 0)
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+  end)
+end)
+
+test("A7-F2/A6-F8: a push cut off by a pull arrives after the fight, and counts as sent only then", function()
+  local boss = fightPlan({ line = { 10 } }, { notes = {} })
+  for i = 1, 120 do boss.notes["n" .. i] = { t = i * 5, who = "all", text = "Line " .. i } end
+  local early, late = {}, {}
+  fightGame({ plans = { boss } }, function(g)
+    local out = throttled(g)
+    local LivePush = g.Rem.LivePush
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(LivePush.OnReadyCheck())
+    g.run(3)
+    local before, queued = #out, g.RF.Comms.GetQueueLength()
+    assertTrue(queued > 5)
+    assertFalse(LivePush.OnReadyCheck(), "it is still on its way")
+    g.start()
+    g.run(60)
+    assertEqual(#out, before)
+    g.finish()
+    g.run(60)
+    assertEqual(#out, before * 2 + queued, "the whole message again")
+    assertFalse(LivePush.OnReadyCheck(), "out by now")
+    for i, o in ipairs(out) do
+      local half = i <= before and early or late
+      half[#half + 1] = o.wire
+    end
+    -- Lost instead (not in a group any more): the next ready check sends it again.
+    local newer = fightPlan({}, { notes = boss.notes, planRev = boss.planRev + 1 })
+    g.rt.plan = newer
+    g.send = function() return 5 end
+    LivePush.OnReadyCheck()
+    g.send = nil
+    assertTrue(LivePush.OnReadyCheck())
+    assertFalse(LivePush.OnReadyCheck())
+  end)
+  local other = "RF1|zz-1|1/1|HELLO|P:B1"
+  local function arrives(rest, first)
+    local ok
+    fightGame({}, function(g)
+      local function get(wires) for _, w in ipairs(wires) do g.fire("CHAT_MSG_ADDON", "RF40", w, "RAID", "Officer-Area52") end end
+      get(early)
+      g.start()
+      g.run(60)
+      if first == "in the fight" then get({ other }) end
+      g.finish()
+      if first == "after it" then get({ other }) end
+      get(rest)
+      ok = _G.RoomFortyDB.livePush["3429-16"] ~= nil
+    end)
+    return ok
+  end
+  assertTrue(arrives(late, "after it"))
+  -- An older addon sends only the rest.
+  local rest = {}
+  for i = #early + 1, #late do rest[#rest + 1] = late[i] end
+  assertTrue(arrives(rest, "after it"))
+  assertTrue(arrives(rest, "in the fight"))
+end)
+
+test("#330 A2: a push that was lost goes out on the next ready check, whatever else is queued", function()
+  fightGame({ plans = { fightPlan({ line = { 10 } }) } }, function(g)
+    local LivePush = g.Rem.LivePush
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.send = function() return 5 end -- not in a group: dropped
+    LivePush.OnReadyCheck()
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+    g.send = function() return 3 end -- another message waits on the throttle
+    g.RF.Comms.Send("PLAN_PUSH", { other = true })
+    assertTrue(g.RF.Comms.GetQueueLength() > 0)
+    assertTrue(LivePush.OnReadyCheck(), "not held up by the other one")
+    assertFalse(LivePush.OnReadyCheck(), "now it is on its way itself")
+  end)
+end)
+
+test("#330 A3: a message cut in the middle of a flush starts over, however short the lockdown", function()
+  fightGame({}, function(g)
+    local out, locked = {}, false
+    _G.C_ChatInfo.InChatMessagingLockdown = function() return locked end
+    g.send = function(_, wire)
+      out[#out + 1] = wire
+      if #out == 2 then locked = true end
+      return 0
+    end
+    local packets = g.RF.Comms.Send("PLAN_PUSH", { blob = string.rep("abcdefgh", 150) })
+    assertTrue(packets > 3)
+    assertEqual(#out, 2)
+    locked = false
+    g.run(5)
+    assertEqual(#out, 2 + packets, "from its first packet")
+    assertEqual(out[3], out[1])
+  end)
+end)
+
+test("A6-F5: a note with the same boss twice keeps both parts", function()
+  local blocks = Reminders.NoteParser.Parse(table.concat({
+    "EncounterID:3429;Difficulty:Mythic;Name:Coiled Altar;",
+    "time:10;ph:1;tag:everyone;text:Raid one;",
+    "time:20;ph:1;tag:healer;text:Raid two;",
+    "EncounterID:3429;Difficulty:Heroic;Name:Coiled Altar;",
+    "time:15;ph:1;tag:everyone;text:Heroic;",
+    "EncounterID:3429;Difficulty:Mythic;Name:Coiled Altar;",
+    "time:30;ph:1;tag:healer;text:Healer note;",
+    "Bring flasks",
+  }, "\n"))
+  assertEqual(#blocks, 2)
+  assertEqual(#blocks[1].reminders, 3)
+  assertEqual(blocks[1].reminders[3].text, "Healer note")
+  assertEqual(blocks[1].staticLines[1], "Bring flasks")
+  assertEqual(#blocks[2].reminders, 1)
+end)
+
+test("A6-F9: one pull timer that arrives four times says each line once", function()
+  local plan = fightPlan({ Prepot = { -10 }, Bubble = { -5 } })
+  plan.cds.Bubble.countdown = 5
+  fightGame({ bigwigs = true, plans = { plan } }, function(g)
+    local sent = 0
+    _G.C_PartyInfo = { DoCountdown = function(sec)
+      g.later(0.1, function()
+        g.fire("START_PLAYER_COUNTDOWN", "guid", sec, sec)
+        g.bigWigsPull(sec)
+      end)
+    end }
+    g.send = function(prefix, wire, channel)
+      sent = sent + 1
+      g.later(0.6, function() g.fire("CHAT_MSG_ADDON", prefix, wire, channel, "Tester-Area52") end)
+      return 0
+    end
+    g.pull = g.now + 10
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+    g.run(9)
+    assertEqual(sent, 1)
+    local said = {}
+    for _, s in ipairs(g.spoken) do said[s.text] = (said[s.text] or 0) + 1 end
+    assertEqual(said.Prepot, 1)
+    assertEqual(said.Bubble, 1)
+    for n = 1, 5 do assertTrue((said[tostring(n)] or 0) <= 1, n .. " said twice") end
+    -- A new timer starts over.
+    g.run(5)
+    g.RF.EncounterBus.StartPull(10)
+    g.run(3)
+    g.RF.EncounterBus.StartPull(10)
+    g.run(1)
+    said = 0
+    for _, s in ipairs(g.spoken) do said = said + (s.text == "Prepot" and 1 or 0) end
+    assertEqual(said, 3)
+  end)
+end)
+
+test("A6-F11: a line said on the saved time is said again when the phase really starts", function()
+  local timeline = fightPhases({ "Stage One", "Stage Two" }, {})
+  local plan = fightPlan({ start = { 40, 2, 0 }, soon = { 45, 2, 5 }, p1 = { 70, 1, 70 } })
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(60)
+    g.stage(2)
+    g.run(20)
+    assertEqual(g.said(), "start@40 soon@45 start@60 soon@65 p1@70")
+  end)
+  -- The saved time was right to a second: nothing is said twice.
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(41)
+    g.stage(2)
+    g.run(10)
+    assertEqual(g.said(), "start@40 soon@46")
+  end)
+end)
+
+test("A6-F12: Reminders turned off and on during a pull go on", function()
+  local timeline = fightPhases({ "Stage One", "Stage Two" }, {})
+  local plan = fightPlan({ gone = { 3 }, off = { 6 }, p1 = { 20 }, p2 = { 45, 2, 5 } })
+  fightGame({ plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(5)
+    g.RF.SetModuleEnabled("Reminders", false)
+    g.run(5)
+    g.RF.SetModuleEnabled("Reminders", true)
+    assertTrue(g.rt.active)
+    g.run(45)
+    assertEqual(g.said(), "gone@3 p1@20 p2@45")
+    g.finish()
+    assertFalse(g.rt.active)
+  end)
+end)
+
+test("A6-F13: recovery and your role work without the global names Blizzard will remove", function()
+  local opts = { plans = { fightPlan({ late = { 60 } }) } }
+  fightGame(opts, function(g)
+    g.start()
+    g.run(20)
+    afterReload(g, opts, function(g2)
+      assertEqual(g2.bus.encounterId, 3429)
+      assertEqual(g2.RF.GetPlayerIdentity().role, "healer")
+      assertEqual(g2.RF.GetPlayerIdentity().specId, 256)
+      assertEqual((g2.RF.Profile.BindCurrentSpec()), 256)
+    end, { newNames = true })
+  end)
+end)
+-- ---- 6.2a: loot sessions (RoomForty_Loot) ----------------------------------
+-- Each simulated raider is its own copy of the addon in its own global table,
+-- joined by a fake raid channel, so the real Comms framing and checks run.
+
+;(function()
+  local REALM = "Testrealm"
+  local FILES = {
+    "RoomForty/Init.lua", "RoomForty/Profile.lua", "RoomForty/Comms.lua", "RoomForty_Loot/Setup.lua",
+    "RoomForty_Loot/Session.lua", "RoomForty_Loot/Sync.lua", "RoomForty_Loot/Test.lua",
+  }
+  local ISOLATED = { RoomForty = true, RoomForty_Data = true, RoomFortyDB = true, CreateFrame = true }
+  local RING, TOKEN = "item:900001::::::::80", "item:900002::::::::80"
+
+  local function key(name) return string.lower(name) .. "-testrealm" end
+
+  local function guildData()
+    local function a(id, label, short, kind, on) return { id = id, label = label, short = short, kind = kind, on = on } end
+    return { loot = {
+      scope = "guild",
+      items = { [900001] = { name = "Ring" }, [900002] = { name = "Token", token = true } },
+      setup = {
+        v = 1,
+        answers = {
+          a("absolute-bis", "Absolute BIS", "BIS", "bis", "gear"), a("major-upgrade", "Major Upgrade", "Major", "upgrade", "gear"),
+          a("minor-upgrade", "Minor Upgrade", "Minor", "upgrade", "gear"), a("1p", "1p", "1p", "tier", "token"),
+          a("2p", "2p", "2p", "tier", "token"), a("4p", "4p", "4p", "tier", "token"),
+          a("catalyze", "Catalyze", "Catalyze", "catalyst", "token"), a("os-m", "OS/M+", "OS/M+", "offspec", "both"),
+          a("tmog", "Tmog", "Tmog", "tmog", "both"), a("pass", "Pass", "Pass", "other", "both"),
+        },
+        council = { key("Newlead"), key("Officer"), key("Oldlead"), key("Spare") },
+      },
+    } }
+  end
+
+  local function newWorld()
+    return {
+      time = 1800000000, clock = 100, bus = {}, clients = {}, log = {},
+      group = { "Oldlead", "Newlead", "Raider", "Officer" },
+      leader = "Oldlead", assist = { Newlead = true, Officer = true }, offline = {},
+    }
+  end
+
+  local function member(w, name)
+    for _, n in ipairs(w.group) do
+      if n == name then return true end
+    end
+    return false
+  end
+
+  local function client(w, name, savedDB, keepOff)
+    local env = setmetatable({}, { __index = function(_, k)
+      if ISOLATED[k] then return nil end
+      return _G[k]
+    end })
+    env._G = env
+    local c = { name = name, env = env, timers = {}, chat = {}, maxQueue = 0, budget = nil }
+    local function unitName(unit)
+      if unit == "player" then return name end
+      local i = tonumber(string.match(unit, "^raid(%d+)$"))
+      return i and w.group[i] or nil
+    end
+    env.RoomForty_Data = guildData()
+    env.RoomFortyDB = savedDB
+    env.IsInGroup = function() return #w.group > 1 and member(w, name) end
+    env.IsInRaid = env.IsInGroup
+    env.GetNumGroupMembers = function() return #w.group end
+    env.UnitName = function(unit) return unitName(unit) end
+    env.UnitIsGroupLeader = function(unit) return unitName(unit) == w.leader end
+    env.UnitIsGroupAssistant = function(unit) return w.assist[unitName(unit) or ""] == true end
+    env.UnitIsConnected = function(unit) return not w.offline[unitName(unit) or ""] end
+    env.GetNormalizedRealmName = function() return REALM end
+    env.GetServerTime = function() return w.time end
+    env.GetTime = function() return w.clock end
+    env.C_Timer = { After = function(sec, fn) c.timers[#c.timers + 1] = { at = w.clock + sec, fn = fn } end }
+    env.C_ChatInfo = { SendAddonMessage = function(_, wire)
+      if c.budget then
+        if c.budget <= 0 then return 3 end -- AddonMessageThrottle
+        c.budget = c.budget - 1
+      end
+      local msg = { wire = wire, from = name, sender = name .. "-" .. REALM }
+      w.bus[#w.bus + 1] = msg
+      w.log[#w.log + 1] = msg
+      return 0
+    end }
+    env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) c.chat[#c.chat + 1] = m end }
+    for _, file in ipairs(FILES) do
+      local chunk = assert(loadfile("assets/addon/" .. file))
+      setfenv(chunk, env)
+      chunk("RoomForty", {})
+    end
+    c.RF = env.RoomForty
+    c.Loot = c.RF.Loot
+    c.RF.Profile.Init()
+    if not keepOff then c.RF.SetModuleEnabled("Loot", true) end
+    w.clients[#w.clients + 1] = c
+    return c
+  end
+
+  local function hear(c, msg)
+    c.RF.Comms.ReceiveRaw("RF40", msg.wire, "RAID", msg.sender)
+  end
+
+  local function deliver(w)
+    while w.bus[1] do
+      local msg = table.remove(w.bus, 1)
+      for _, c in ipairs(w.clients) do
+        if member(w, c.name) then hear(c, msg) end
+      end
+    end
+  end
+
+  local function advance(w, seconds)
+    deliver(w)
+    for _ = 1, seconds do
+      w.clock, w.time = w.clock + 1, w.time + 1
+      for _, c in ipairs(w.clients) do
+        if c.budget then c.budget = 10 end
+        local due, later = {}, {}
+        for _, t in ipairs(c.timers) do
+          if t.at <= w.clock then due[#due + 1] = t else later[#later + 1] = t end
+        end
+        c.timers = later
+        for _, t in ipairs(due) do t.fn() end
+        c.maxQueue = math.max(c.maxQueue, c.RF.Comms.GetQueueLength())
+      end
+      deliver(w)
+    end
+  end
+
+  --- Everything a client holds, as one comparable string.
+  local function dump(v)
+    if type(v) ~= "table" then return tostring(v) end
+    local keys = {}
+    for k in pairs(v) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    local out = {}
+    for _, k in ipairs(keys) do out[#out + 1] = tostring(k) .. "=" .. dump(v[k]) end
+    return "{" .. table.concat(out, ",") .. "}"
+  end
+
+  local function raid()
+    local w = newWorld()
+    local a, b, r, o = client(w, "Oldlead"), client(w, "Newlead"), client(w, "Raider"), client(w, "Officer")
+    deliver(w) -- their L_SYNC on joining: nobody has anything yet
+    w.log = {}
+    return w, a, b, r, o
+  end
+
+  local function openBoss(w, lead)
+    local sid = assert(lead.Loot.Open({ b = 3420, d = 15, items = { { l = RING }, { l = RING }, { l = TOKEN } } }))
+    deliver(w)
+    return sid
+  end
+
+  local function sendRaw(w, from, kind, data, to)
+    w.bus = {}
+    from.RF.Comms.Send(kind, data)
+    for _, msg in ipairs(w.bus) do hear(to, msg) end
+    w.bus = {}
+  end
+
+  test("6.2a loot: OFF by default, no handlers and nothing sent until switched on", function()
+    local w = newWorld()
+    local lead = client(w, "Oldlead")
+    local off = client(w, "Officer", nil, true)
+    assertFalse(off.RF.IsModuleEnabled("Loot"), "Loot must start off")
+    local sid = openBoss(w, lead)
+    assertEqual(off.Loot.Get(sid), nil, "a switched-off client stores nothing")
+    off.Loot.OnRosterUpdate()
+    assertEqual(off.Loot.Open({ b = 1, d = 15, items = { { l = RING } } }), nil)
+    assertFalse(off.Loot.Answer(sid, 1, "pass"))
+    assertEqual(#w.bus, 0, "a switched-off client sends nothing, not even L_SYNC")
+
+    off.Loot.Command("on")
+    assertTrue(off.RF.IsModuleEnabled("Loot"))
+    deliver(w)
+    advance(w, 15)
+    assertTrue(off.Loot.Get(sid) ~= nil, "switching on catches up")
+    off.Loot.Command("off")
+    local second = openBoss(w, lead)
+    assertEqual(off.Loot.Get(second), nil, "handlers are gone again")
+  end)
+
+  test("6.2a loot: buttons by item, and a built-in copy with a reason for an old server", function()
+    local c = client(newWorld(), "Raider")
+    local Setup = c.Loot.Setup
+    local function ids(list)
+      local out = {}
+      for i, a in ipairs(list) do out[i] = a.id end
+      return table.concat(out, " ")
+    end
+    local gear, token = "absolute-bis major-upgrade minor-upgrade os-m tmog pass", "1p 2p 4p catalyze os-m tmog pass"
+    assertEqual(ids(Setup.Answers(Setup.IsToken(900001))), gear)
+    assertEqual(ids(Setup.Answers(Setup.IsToken(900002))), token)
+    assertEqual(Setup.Reason(), nil)
+    assertTrue(Setup.IsCouncil(key("Officer")))
+    assertFalse(Setup.AmCouncil())
+    local served = dump(Setup.All())
+    c.env.RoomForty_Data.loot.setup = nil
+    assertEqual(Setup.Reason(), "The guild server needs an update")
+    assertEqual(dump(Setup.All()), served, "the built-in buttons are the contract's")
+    assertFalse(Setup.IsCouncil(key("Officer")))
+    assertEqual(c.Loot.LootLeader(), nil)
+  end)
+
+  test("6.2a loot: every client picks the same leader: group leader, else lowest key with assist", function()
+    local w, a, b, r, o = raid()
+    local function all(want, why)
+      for _, c in ipairs({ a, b, r, o }) do
+        local got, reason = c.Loot.LootLeader()
+        assertEqual(got, want, c.name)
+        assertEqual(reason, why)
+      end
+    end
+    all(key("Oldlead"), "group leader")
+    w.leader = "Raider" -- not on the council
+    w.assist = { Newlead = true, Officer = true }
+    all(key("Newlead"), "first council member with assist")
+    w.offline.Newlead = true
+    all(key("Officer"), "first council member with assist")
+    w.assist = {}
+    local got, reason = r.Loot.LootLeader()
+    assertEqual(got, nil)
+    assertEqual(reason, "Nobody on the loot council has lead or assist")
+  end)
+
+  test("6.2a loot: a hand-over wins until handed back, demoted or gone; only the leader may send it", function()
+    local w, a, b, r, o = raid()
+    assertFalse(b.Loot.HandOver(key("Officer")), "not the leader")
+    assertFalse(a.Loot.HandOver(key("Raider")), "not on the council")
+    sendRaw(w, b, "L_LEAD", { c = key("Officer"), q = w.time * 1000 }, r)
+    assertEqual(r.Loot.LootLeader(), key("Oldlead"), "an assist who isn't the loot leader is not heeded")
+
+    local function handTo(from, to)
+      assertTrue(from.Loot.HandOver(to and key(to) or nil))
+      deliver(w)
+    end
+    handTo(a, "Officer")
+    for _, c in ipairs({ a, b, r, o }) do assertEqual(c.Loot.LootLeader(), key("Officer"), c.name) end
+    handTo(o, nil)
+    assertEqual(r.Loot.LootLeader(), key("Oldlead"), "handed back")
+
+    for _, lose in ipairs({ "demoted", "left" }) do
+      handTo(a, "Officer")
+      if lose == "demoted" then w.assist.Officer = nil else w.group = { "Oldlead", "Newlead", "Raider" } end
+      for _, c in ipairs({ a, b, r }) do c.Loot.OnRosterUpdate() end
+      assertEqual(r.Loot.LootLeader(), key("Oldlead"), lose)
+      w.assist.Officer, w.group = true, { "Oldlead", "Newlead", "Raider", "Officer" }
+      assertEqual(r.Loot.LootLeader(), key("Oldlead"), "it does not come back after they were " .. lose)
+    end
+  end)
+
+  test("6.2a loot: two hand-overs arriving in the wrong order end at the last one", function()
+    local w, a, b, r, o = raid()
+    a.Loot.HandOver(key("Newlead"))
+    local first = table.remove(w.bus)
+    hear(b, first)
+    b.Loot.HandOver(key("Officer"))
+    local second = table.remove(w.bus)
+    hear(r, second)
+    assertEqual(r.Loot.LootLeader(), key("Oldlead"), "not yet: we haven't heard how Newlead got it")
+    hear(r, first)
+    assertEqual(r.Loot.LootLeader(), key("Officer"))
+  end)
+
+  test("6.2a loot: group lead changes mid-vote and nothing is lost or asked again", function()
+    local w, old, new, raider, officer = raid()
+    local fired = 0
+    raider.RF.RegisterCallback("LOOT_CHANGED", w, function() fired = fired + 1 end)
+    local sid = openBoss(w, old)
+    assertTrue(fired > 0, "LOOT_CHANGED fires")
+    assertEqual(raider.Loot.Get(sid).items[1].c, 2, "two identical drops are one item")
+    assertEqual(raider.Loot.Get(sid).items[2].l, TOKEN)
+    assertTrue(raider.Loot.Answer(sid, 1, "absolute-bis", "bis ring", { 600, 610 }))
+    assertFalse(raider.Loot.Answer(sid, 1, "absolute-bis", "bis ring", { 600, 610 }), "unchanged is not re-sent")
+    assertTrue(officer.Loot.Vote(sid, 1, key("Raider"), true))
+    assertTrue(officer.Loot.Vote(sid, 1, key("Officer"), true), "one voter may back several")
+    assertFalse(raider.Loot.Vote(sid, 1, key("Raider"), true), "not on the council")
+    deliver(w)
+
+    w.leader, w.assist = "Newlead", { Oldlead = true, Officer = true }
+    for _, c in ipairs({ old, new, raider, officer }) do c.Loot.OnRosterUpdate() end
+    deliver(w)
+    for _, c in ipairs({ old, new, raider, officer }) do
+      assertEqual(c.Loot.LootLeader(), key("Newlead"), c.name)
+      local S = c.Loot.Session
+      local s = c.Loot.Get(sid)
+      assertEqual(S.Answer(s, 1, key("Raider")).a, "absolute-bis")
+      assertEqual(S.Answer(s, 1, key("Raider")).w[2], 610)
+      assertEqual(S.Votes(s, 1, key("Raider")), 1)
+      assertFalse(s.closed ~= nil)
+    end
+    -- The new leader awards in the session somebody else opened.
+    assertTrue(new.Loot.Award(sid, 1, 1, key("Raider"), "absolute-bis"))
+    assertTrue(new.Loot.Award(sid, 1, 2, key("Officer"), "major-upgrade"))
+    assertFalse(new.Loot.Award(sid, 1, 3, key("Raider"), "pass"), "there are only two copies")
+    deliver(w)
+    local id = raider.Loot.Get(sid).items[1].awards[1].r
+    assertTrue(string.match(id, "^[%w_%-]+$") ~= nil and #id >= 8 and #id <= 61, id)
+    assertTrue(old.Loot.Undo(sid, 1, 2), "the old leader still has assist")
+    deliver(w)
+    for _, c in ipairs({ old, new, raider, officer }) do
+      local s = c.Loot.Get(sid)
+      assertEqual(c.Loot.Session.Winner(s, 1, 1), key("Raider"))
+      assertEqual(c.Loot.Session.Winner(s, 1, 2), nil, "one copy undone on its own")
+      assertEqual(s.items[1].awards[1].r, id)
+    end
+    assertTrue(new.Loot.Award(sid, 1, 2, key("Raider"), "tmog"))
+    deliver(w)
+    assertTrue(old.Loot.Get(sid).items[1].awards[2].r ~= raider.Loot.Get(sid).items[1].awards[1].r, "each copy its own ledger id")
+    assertEqual(#(raider.RF.Profile.GetDB().lootAwards), 0)
+  end)
+
+  test("6.2a loot: ask again clears answers, and a later state does not bring them back", function()
+    local w, old, _, raider, officer = raid()
+    local sid = openBoss(w, old)
+    raider.Loot.Answer(sid, 1, "tmog")
+    deliver(w)
+    assertTrue(old.Loot.SetItemState(sid, 1, "again"))
+    assertTrue(old.Loot.SetItemState(sid, 1, "done"))
+    assertFalse(raider.Loot.SetItemState(sid, 1, "skip"))
+    deliver(w)
+    local S, s = officer.Loot.Session, officer.Loot.Get(sid)
+    assertEqual(S.State(s, 1), "done")
+    assertEqual(S.Answer(s, 1, key("Raider")), nil)
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"), "the same answer counts as a new one now")
+    deliver(w)
+    assertEqual(S.Answer(s, 1, key("Raider")).a, "tmog")
+    assertTrue(old.Loot.Close(sid))
+    deliver(w)
+    assertTrue(s.closed ~= nil)
+  end)
+
+  test("6.2a loot: repeated, shuffled and early messages all end in the same state", function()
+    local w, old, new, raider, officer = raid()
+    local sid = openBoss(w, old)
+    local function step(fn) fn(); deliver(w) end
+    step(function() raider.Loot.Answer(sid, 1, "tmog") end)
+    step(function() raider.Loot.Answer(sid, 1, "minor-upgrade", "changed my mind") end)
+    step(function() officer.Loot.Vote(sid, 1, key("Raider"), true) end)
+    step(function() officer.Loot.Vote(sid, 1, key("Raider"), false) end)
+    step(function() old.Loot.SetItemState(sid, 2, "again") end)
+    step(function() raider.Loot.Answer(sid, 2, "4p") end)
+    step(function() old.Loot.Award(sid, 1, 1, key("Raider"), "minor-upgrade") end)
+    step(function() old.Loot.Undo(sid, 1, 1) end)
+    step(function() new.Loot.Award(sid, 1, 1, key("Officer"), "tmog") end)
+    step(function() old.Loot.SetItemState(sid, 2, "done") end)
+    step(function() old.Loot.Close(sid) end)
+    local want = dump(raider.Loot.Get(sid))
+    assertEqual(dump(officer.Loot.Get(sid)), want)
+
+    local log = w.log
+    math.randomseed(62)
+    for round = 1, 30 do
+      local order = {}
+      for _, m in ipairs(log) do
+        order[#order + 1] = m
+        order[#order + 1] = m
+      end
+      for i = #order, 2, -1 do
+        local j = math.random(i)
+        order[i], order[j] = order[j], order[i]
+      end
+      if round == 1 then -- the open and the items last
+        order = {}
+        for i = #log, 1, -1 do order[#order + 1] = log[i] end
+      end
+      local late = client(w, "Officer")
+      for _, m in ipairs(order) do hear(late, m) end
+      assertEqual(dump(late.Loot.Get(sid)), want, "round " .. round)
+      w.clients[#w.clients] = nil
+    end
+  end)
+
+  test("6.2a loot: two leads awarding one copy at once settle on the same winner", function()
+    local w, old, new, raider, officer = raid()
+    local sid = openBoss(w, old)
+    assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+    assertTrue(new.Loot.Award(sid, 1, 1, key("Officer"), "pass"))
+    -- Each hears its own echo and the other's in a different order.
+    local x, y = w.bus[1], w.bus[2]
+    w.bus = {}
+    hear(old, x); hear(old, y); hear(new, y); hear(new, x)
+    hear(raider, y); hear(raider, x); hear(officer, x); hear(officer, y)
+    local want = old.Loot.Session.Winner(old.Loot.Get(sid), 1, 1)
+    for _, c in ipairs({ new, raider, officer }) do
+      assertEqual(c.Loot.Session.Winner(c.Loot.Get(sid), 1, 1), want, c.name)
+    end
+    assertEqual(old.Loot.Get(sid).items[1].awards[1].r, new.Loot.Get(sid).items[1].awards[1].r)
+  end)
+
+  test("6.2a loot: every sender is checked, and junk is ignored", function()
+    local w, old, _, raider, officer = raid()
+    local sid = openBoss(w, old)
+    local q = w.time * 1000 + 500
+    local function count()
+      local n = 0
+      for _ in pairs(officer.Loot.Sessions()) do n = n + 1 end
+      return n
+    end
+    local before = dump(officer.Loot.Get(sid))
+    local function ignored(from, kind, data, why)
+      sendRaw(w, from, kind, data, officer)
+      assertEqual(dump(officer.Loot.Get(sid)), before, why)
+      assertEqual(count(), 1, why)
+    end
+    local open = { s = "other-1", b = 1, d = 15, t = w.time, n = 1, q = q }
+    ignored(raider, "L_OPEN", open, "a raider can't open")
+    ignored(raider, "L_ITEM", { s = sid, i = 1, l = TOKEN, c = 1, q = q }, "a raider can't change items")
+    ignored(raider, "L_AWARD", { s = sid, i = 1, k = 1, c = key("Raider"), r = "rf-made-up-id", q = q }, "a raider can't award")
+    ignored(raider, "L_VOTE", { s = sid, i = 1, c = key("Raider"), v = 1, q = q }, "a raider can't vote")
+    ignored(raider, "L_ITEMSTATE", { s = sid, i = 1, o = "skip", q = q }, "a raider can't skip")
+    ignored(raider, "L_CLOSE", { s = sid, q = q }, "a raider can't close")
+    ignored(raider, "L_STATE", { s = sid, to = key("Officer"), i = 1, st = { o = "skip", q = q, by = key("Oldlead") } }, "a raider can't send state")
+    local newlead = w.clients[2]
+    w.assist = { Officer = true }
+    ignored(newlead, "L_OPEN", open, "on the council, but no lead or assist")
+    ignored(newlead, "L_AWARD", { s = sid, i = 1, k = 1, c = key("Raider"), r = "rf-made-up-id", q = q }, "no assist, no award")
+    assertFalse(newlead.Loot.Award(sid, 1, 1, key("Raider"), "pass"))
+    w.assist = { Newlead = true, Officer = true }
+    open.x = 1
+    ignored(old, "L_OPEN", open, "a test session from the wire")
+    ignored(old, "L_AWARD", { s = sid, i = 1, k = 1, c = key("Raider"), r = "short", q = q }, "bad award id")
+    ignored(old, "L_AWARD", { s = sid, i = 99, k = 1, c = key("Raider"), r = "rf-made-up-id", q = q }, "bad index")
+    ignored(old, "L_ITEM", { s = sid, i = 4, l = "|cffff0000junk", c = 1, q = q }, "bad item string")
+    ignored(old, "L_ITEM", { s = sid, i = 4, l = RING, c = 5000, q = q }, "absurd copies")
+    ignored(old, "L_ITEMSTATE", { s = sid, i = 1, o = "exploded", q = q }, "unknown state")
+    ignored(old, "L_CLOSE", { s = sid, q = q * 10 }, "a number from the future")
+    ignored(raider, "L_ANS", { s = sid, i = 1, a = "give-me-it", q = q }, "unknown answer")
+    ignored(raider, "L_ANS", { s = sid, i = 1.5, a = "pass", q = q }, "fractional index")
+
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    ignored(raider, "L_ANS", { s = sid, i = 1, a = "pass", q = q }, "not in the group")
+    w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+
+    local secret = "secret-sender"
+    officer.env.issecretvalue = function(v) return v == secret end
+    officer.RF.Comms.ReceiveRaw("RF40", "RF1|a|1/1|L_CLOSE|" .. officer.RF.Comms.EncodePayload({ s = sid, q = q }), "RAID", secret)
+    officer.env.issecretvalue = nil
+    assertEqual(dump(officer.Loot.Get(sid)), before)
+
+    -- An answer is the sender's, and the note is cleaned and capped.
+    local long = "|cffff0000red|r |Hitem:1|h[Ring]|h " .. string.rep("\195\169", 100)
+    sendRaw(w, raider, "L_ANS", { s = sid, i = 1, a = "pass", k = key("Officer"), n = long, w = { 99999 }, q = q }, officer)
+    local S, s = officer.Loot.Session, officer.Loot.Get(sid)
+    assertEqual(S.Answer(s, 1, key("Officer")), nil)
+    local got = S.Answer(s, 1, key("Raider"))
+    assertEqual(got.n, "red [Ring] " .. string.rep("\195\169", 49))
+    assertEqual(got.w, nil, "absurd item level dropped")
+    assertEqual(officer.Loot.CleanNote("a|b\nc"), "abc")
+  end)
+
+  test("6.2a loot: messages heard before the session are kept a short while only", function()
+    local w, old, _, raider, officer = raid()
+    local sid = old.Loot.Open({ b = 1, d = 15, items = { { l = RING } } })
+    local openMsg = table.remove(w.bus, 1)
+    w.bus = {}
+    raider.Loot.Get(sid) -- the raider never heard it either
+    hear(raider, openMsg)
+    raider.Loot.Answer(sid, 1, "pass") -- no item yet
+    local ans = { s = sid, i = 1, a = "pass", q = w.time * 1000 + 5 }
+    sendRaw(w, raider, "L_ANS", ans, officer)
+    w.clock = w.clock + 61
+    hear(officer, openMsg)
+    assertEqual(officer.Loot.Session.Answer(officer.Loot.Get(sid), 1, key("Raider")), nil, "too old")
+  end)
+
+  test("6.2a loot: /reload keeps the session, and a newcomer is caught up by one member only", function()
+    local w, old, new, raider, officer = raid()
+    local sid = openBoss(w, old)
+    raider.Loot.Answer(sid, 1, "tmog", "hello")
+    officer.Loot.Vote(sid, 1, key("Raider"), true)
+    old.Loot.Award(sid, 1, 2, key("Raider"), "tmog")
+    old.Loot.SetItemState(sid, 2, "again")
+    old.Loot.SetItemState(sid, 2, "skip")
+    old.Loot.HandOver(key("Officer"))
+    deliver(w)
+
+    local reloaded = client(w, "Raider", raider.env.RoomFortyDB, true)
+    reloaded.Loot:OnEnable()
+    assertEqual(dump(reloaded.Loot.Get(sid)), dump(raider.Loot.Get(sid)), "saved whole")
+    w.clients[#w.clients] = nil
+
+    w.group[#w.group + 1] = "Spare"
+    w.log = {}
+    local spare = client(w, "Spare") -- on the council, saved nothing
+    advance(w, 20)
+    assertEqual(dump(spare.Loot.Get(sid)), dump(old.Loot.Get(sid)))
+    assertEqual(spare.Loot.LootLeader(), key("Officer"), "the hand-over came along")
+    local senders, asks = {}, 0
+    for _, m in ipairs(w.log) do
+      if string.find(m.wire, "|L_STATE|", 1, true) then senders[m.from] = true end
+      if string.find(m.wire, "|L_SYNC|", 1, true) then asks = asks + 1 end
+    end
+    assertEqual(asks, 1)
+    assertTrue(senders.Newlead, "the lowest key answers")
+    assertFalse(senders.Officer or senders.Oldlead, "the others stay quiet")
+    spare.Loot.OnRosterUpdate()
+    assertEqual(#w.bus, 0, "asks once")
+  end)
+
+  test("6.2a loot: a full boss through combat and throttling never overflows Comms", function()
+    local w, old, _, raider, officer = raid()
+    local drops = {}
+    for i = 1, 8 do drops[i] = { l = "item:" .. (910000 + i) .. "::::::::80" } end
+    for _, c in ipairs(w.clients) do c.RF.Comms.SetInEncounter(true) end
+    local sid = old.Loot.Open({ b = 1, d = 15, items = drops })
+    assertEqual(#w.bus, 0, "nothing goes out in combat")
+    for _, c in ipairs(w.clients) do c.RF.Comms.SetInEncounter(false) end
+    advance(w, 5)
+    for _, c in ipairs(w.clients) do c.RF.Comms.SetInEncounter(true) end
+    for round = 1, 30 do
+      for i = 1, 8 do raider.Loot.Answer(sid, i, "tmog", "round " .. round) end
+    end
+    assertTrue(raider.RF.Comms.GetQueueLength() == 0, "waits outside Comms, one per item")
+    w.log = {}
+    for _, c in ipairs(w.clients) do c.RF.Comms.SetInEncounter(false) end
+    advance(w, 5)
+    local sent = 0
+    for _, m in ipairs(w.log) do
+      if m.from == "Raider" then sent = sent + 1 end
+    end
+    assertTrue(sent <= 16, "one answer per item, not thirty: " .. sent)
+    assertEqual(officer.Loot.Session.Answer(officer.Loot.Get(sid), 8, key("Raider")).n, "round 30")
+
+    -- A newcomer asks for a big session while the game throttles us.
+    local s = old.Loot.Get(sid)
+    for _, c in ipairs({ old, officer }) do
+      local d = c.Loot.Get(sid)
+      for i = 1, 8 do
+        for n = 1, 30 do c.Loot.Session.ApplyAnswer(d, i, "p" .. n .. "-testrealm", "pass", string.rep("x", 60), { 600 }, s.open.q + n) end
+      end
+    end
+    local newlead = w.clients[2]
+    for i = 1, 8 do
+      for n = 1, 30 do newlead.Loot.Session.ApplyAnswer(newlead.Loot.Get(sid), i, "p" .. n .. "-testrealm", "pass", string.rep("x", 60), { 600 }, s.open.q + n) end
+    end
+    w.group[#w.group + 1] = "Spare"
+    local spare = client(w, "Spare")
+    for _, c in ipairs(w.clients) do c.budget = 10 end
+    advance(w, 200)
+    assertEqual(dump(spare.Loot.Get(sid)), dump(newlead.Loot.Get(sid)), "every packet arrived")
+    for _, c in ipairs(w.clients) do
+      assertTrue(c.maxQueue <= c.RF.Comms.MAX_OUTBOUND_QUEUE, c.name .. " queue " .. c.maxQueue)
+    end
+  end)
+
+  test("6.2a loot: old sessions are pruned, but never one with a trade still owed", function()
+    local S = client(newWorld(), "Raider").Loot.Session
+    local now, store = 1800000000, {}
+    local function add(id, age, closed)
+      store[id] = S.New(id, now - age)
+      if closed then S.ApplyClose(store[id], 1, "a") end
+    end
+    add("stale", 8 * 86400, true)
+    add("owed", 30 * 86400, true)
+    S.ApplyAward(store.owed, 1, 1, "x", "pass", "rf-owed-1-1", 1, "a")
+    store.owed.items[1].awards[1].pendingTrade = true
+    add("oldopen", 3600)
+    for i = 1, 45 do add("c" .. i, 1000 - i, true) end
+    S.Prune(store, now)
+    assertEqual(store.stale, nil)
+    assertTrue(store.owed ~= nil)
+    assertTrue(store.oldopen ~= nil, "closed ones go first")
+    local n = 0
+    for _ in pairs(store) do n = n + 1 end
+    assertEqual(n, S.MAX_SESSIONS)
+    assertEqual(store.c1, nil)
+    assertTrue(store.c45 ~= nil)
+  end)
+
+  test("6.2a loot: a new winner gets a new ledger id, a changed answer keeps it", function()
+    local w, old, new, raider = raid()
+    local sid = openBoss(w, old)
+    local function id(c) return c.Loot.Get(sid).items[1].awards[1].r end
+    local function give(who, answer)
+      assertTrue(old.Loot.Award(sid, 1, 1, key(who), answer))
+      deliver(w)
+      return id(raider)
+    end
+    local first = give("Raider", "tmog")
+    assertEqual(give("Raider", "pass"), first, "same winner")
+    assertTrue(old.Loot.Undo(sid, 1, 1))
+    deliver(w)
+    assertEqual(id(raider), first, "the undo names what it takes back")
+    local second = give("Officer", "tmog")
+    assertTrue(second ~= first)
+    local third = give("Raider", "tmog")
+    assertTrue(third ~= first and third ~= second)
+    assertTrue(string.match(third, "^[%w_%-]+$") ~= nil and #third >= 8 and #third <= 61, third)
+
+    -- Two leads at once: one winner and one id, whichever is heard first.
+    assertTrue(old.Loot.Award(sid, 1, 2, key("Raider"), "tmog"))
+    assertTrue(new.Loot.Award(sid, 1, 2, key("Officer"), "tmog"))
+    local x, y = w.bus[1], w.bus[2]
+    w.bus = {}
+    hear(old, y); hear(new, x); hear(raider, y); hear(raider, x)
+    local want = dump(raider.Loot.Get(sid).items[1].awards[2])
+    assertEqual(dump(old.Loot.Get(sid).items[1].awards[2]), want)
+    assertEqual(dump(new.Loot.Get(sid).items[1].awards[2]), want)
+  end)
+
+  local function without(w, c)
+    for i, other in ipairs(w.clients) do
+      if other == c then return table.remove(w.clients, i) end
+    end
+  end
+
+  local function saved(c)
+    local n = 0
+    for _ in pairs(c.RF.Profile.GetDB().lootOutbox) do n = n + 1 end
+    return n
+  end
+
+  --- A raider answers in combat, then /reloads before it can be sent.
+  local function answeredInCombat()
+    local w, old, _, raider = raid()
+    local sid = openBoss(w, old)
+    raider.RF.Comms.SetInEncounter(true)
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+    assertEqual(saved(raider), 1)
+    without(w, raider)
+    return w, old, raider.env.RoomFortyDB, sid
+  end
+
+  local function heard(c, sid)
+    return c.Loot.Session.Answer(c.Loot.Get(sid), 1, key("Raider"))
+  end
+
+  test("6.2a loot: an answer not yet sent survives /reload", function()
+    local w, old, db, sid = answeredInCombat()
+    local again = client(w, "Raider", db)
+    advance(w, 3)
+    assertEqual(heard(old, sid).a, "tmog")
+    assertEqual(saved(again), 0, "gone once it has left")
+
+    -- Still saved while it only sits in Comms' queue, which a /reload forgets.
+    again.budget = 0
+    again.Loot.Answer(sid, 1, "pass")
+    assertEqual(again.RF.Comms.GetQueueLength(), 1)
+    assertEqual(saved(again), 1)
+    without(w, again)
+    local third = client(w, "Raider", db)
+    advance(w, 3)
+    assertEqual(heard(old, sid).a, "pass")
+    assertEqual(saved(third), 0)
+  end)
+
+  test("6.2a loot: the saved outbox waits for a group and drops what is stale", function()
+    local w, old, db, sid = answeredInCombat()
+    w.log = {}
+    local function relog(change)
+      local copy = {}
+      for k, v in pairs(db) do copy[k] = v end
+      copy.lootOutbox = {}
+      for k, v in pairs(db.lootOutbox) do copy.lootOutbox[k] = v end
+      copy.lootSessions = {}
+      for k, v in pairs(db.lootSessions) do copy.lootSessions[k] = v end
+      if change then change(copy) end
+      return client(w, "Raider", copy)
+    end
+    local function answers()
+      local n = 0
+      for _, m in ipairs(w.log) do
+        if string.find(m.wire, "|L_ANS|", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+
+    local c = relog(function(d) d.lootSessions = {} end)
+    advance(w, 3)
+    assertEqual(answers(), 0, "its session is gone")
+    assertEqual(saved(c), 0)
+    without(w, c)
+
+    local inRaid = w.group
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    w.time = w.time + 25 * 3600
+    c = relog()
+    assertEqual(saved(c), 0, "over a day old at login")
+    without(w, c)
+    w.time = w.time - 25 * 3600
+
+    c = relog() -- still fresh, but a day passes before the group does
+    w.time = w.time + 25 * 3600
+    w.group = inRaid
+    c.Loot.OnRosterUpdate()
+    advance(w, 3)
+    assertEqual(answers(), 0, "over a day old when it could go")
+    assertEqual(saved(c), 0)
+    without(w, c)
+    w.time = w.time - 25 * 3600
+
+    local function join(client_)
+      w.group = { "Oldlead", "Newlead", "Officer", "Raider" }
+      client_.Loot.OnRosterUpdate()
+      advance(w, 3)
+    end
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    c = relog()
+    advance(w, 3)
+    assertEqual(answers(), 0, "not in a group yet")
+    c.Loot.Command("off")
+    assertEqual(saved(c), 0, "switching off empties it")
+    c.Loot.Command("on")
+    join(c)
+    assertEqual(answers(), 0, "and it does not fire later")
+    without(w, c)
+
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    c = relog()
+    assertEqual(answers(), 0)
+    join(c)
+    assertEqual(answers(), 1)
+    assertEqual(heard(old, sid).a, "tmog")
+  end)
+
+  test("6.2a loot: an alt on the same account does not send another character's answer", function()
+    local w, old, db, sid = answeredInCombat()
+    w.group[#w.group + 1] = "Spare"
+    local alt = client(w, "Spare", db)
+    advance(w, 10)
+    assertEqual(old.Loot.Session.Answer(old.Loot.Get(sid), 1, key("Spare")), nil)
+    assertEqual(heard(old, sid), nil)
+    assertEqual(saved(alt), 1, "kept for its owner")
+  end)
+
+  test("6.2a loot: the saved outbox is bounded, and a test session never enters it", function()
+    local w, _, _, raider, officer = raid()
+    raider.Loot.Command("test")
+    assertEqual(saved(raider), 0)
+    local sid = openBoss(w, w.clients[1])
+    officer.RF.Comms.SetInEncounter(true)
+    for n = 1, 320 do officer.Loot.Session.ApplyVote(officer.Loot.Get(sid), 1, "v" .. n, "x", 0, 1) end
+    for n = 1, 320 do assertTrue(officer.Loot.Vote(sid, 1, "c" .. n, true) or n > officer.Loot.Session.MAX_VOTES) end
+    for n = 1, 8 do
+      local other = openBoss(w, w.clients[1])
+      for c = 1, 40 do officer.Loot.Vote(other, 1, "c" .. c, true) end
+    end
+    assertEqual(saved(officer), 300)
+  end)
+
+  test("6.2a loot: a raider who missed the open gets the session and can answer", function()
+    local w, old, new, raider, officer = raid()
+    w.group = { "Oldlead", "Newlead", "Officer" } -- disconnected
+    without(w, raider)
+    local sid = openBoss(w, old)
+    officer.Loot.Vote(sid, 1, key("Officer"), true)
+    deliver(w)
+    w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+    w.log = {}
+    local back = client(w, "Raider")
+    advance(w, 15)
+    assertTrue(back.Loot.Get(sid) ~= nil, "caught up")
+    local headers = 0
+    for _, m in ipairs(w.log) do
+      if m.from ~= "Newlead" and string.find(m.wire, "|L_STATE|", 1, true) then headers = headers + 1 end
+    end
+    assertEqual(headers, 0, "one council member answers")
+    assertTrue(back.Loot.Answer(sid, 1, "tmog"))
+    advance(w, 2)
+    for _, c in ipairs({ old, new, officer, back }) do
+      assertEqual(heard(c, sid).a, "tmog", c.name)
+    end
+    w.log = {}
+    back.Loot.OnRosterUpdate()
+    assertEqual(#w.bus, 0, "asks once per join")
+
+    -- Asking over and over gets one answer per 20 s.
+    local function replies(wait)
+      w.log = {}
+      sendRaw(w, back, "L_SYNC", {}, new)
+      advance(w, wait)
+      local n = 0
+      for _, m in ipairs(w.log) do
+        if m.from == "Newlead" and string.find(m.wire, "|L_STATE|", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+    w.clock = w.clock + 30
+    assertTrue(replies(5) > 0)
+    assertEqual(replies(5), 0)
+    w.clock = w.clock + 20
+    assertTrue(replies(5) > 0)
+  end)
+
+  test("6.2a loot: a hand-over ends on leaving, at a solo login or after 12 hours, not on /reload", function()
+    local w, old, new, raider, officer = raid()
+    local function handTo()
+      assertTrue(old.Loot.HandOver(key("Officer")))
+      deliver(w)
+    end
+    handTo()
+    without(w, raider)
+    raider = client(w, "Raider", raider.env.RoomFortyDB)
+    assertEqual(raider.Loot.LootLeader(), key("Officer"), "/reload keeps it")
+
+    w.time = w.time + 12 * 3600 + 5
+    for _, c in ipairs({ old, new, raider, officer }) do
+      assertEqual(c.Loot.LootLeader(), key("Oldlead"), "12 hours on: " .. c.name)
+    end
+    local ld = { c = key("Officer"), q = (w.time - 13 * 3600) * 1000, by = key("Oldlead") }
+    raider.RF.Profile.GetDB().lootLead = nil
+    sendRaw(w, new, "L_STATE", { to = key("Raider"), ld = ld }, raider)
+    assertEqual(raider.RF.Profile.GetDB().lootLead, nil, "an old one is not taken back in")
+
+    -- Leaving the group, and coming back to a raid where it still stands.
+    handTo()
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.RF.Profile.GetDB().lootLead, nil)
+    w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+    raider.Loot.OnRosterUpdate()
+    advance(w, 15)
+    assertEqual(raider.Loot.LootLeader(), key("Officer"), "learned again")
+
+    -- Logging in outside a group.
+    without(w, raider)
+    local db = raider.env.RoomFortyDB
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    client(w, "Raider", db)
+    assertEqual(db.lootLead, nil)
+  end)
+
+  test("6.2a loot: a test session is not sent even in a raid", function()
+    local w, old = raid()
+    old.Loot.Command("test")
+    old.Loot.Command("test award 1 1 testmage")
+    old.Loot.Command("test again 2")
+    old.Loot.Command("test end")
+    local sid = next(old.Loot.Sessions())
+    assertEqual(old.Loot.Session.Winner(old.Loot.Get(sid), 1, 1), "testmage-nowhere")
+    assertTrue(old.Loot.Get(sid).closed ~= nil)
+    assertEqual(#w.log, 0)
+  end)
+
+  test("6.2a loot: /rf loot test runs alone, survives /reload, and never leaves the machine", function()
+    local w = newWorld()
+    w.group = { "Raider" }
+    local c = client(w, "Raider", nil, true)
+    local function said(text)
+      for _, line in ipairs(c.chat) do
+        if string.find(line, text, 1, true) then return true end
+      end
+      return false
+    end
+    c.Loot.Command("")
+    assertTrue(said("Loot council is OFF"))
+    assertTrue(said("You are not on the loot council."))
+    c.RF.FireCallback("LOOT_CMD", "test")
+    assertTrue(said("Test Band (ring) x2"))
+    assertTrue(said("Test Token (tier) x1"))
+    assertTrue(said("Testpriest: Major Upgrade (replaces a weak ring)"))
+    c.Loot.Command("test award 1 1 testmage")
+    c.Loot.Command("test award 1 2 Testpriest")
+    assertTrue(said("copy 1: Testmage"))
+    assertTrue(said("copy 2: Testpriest"))
+
+    c = client(w, "Raider", c.env.RoomFortyDB, true)
+    c.Loot.Command("test show")
+    assertTrue(said("copy 2: Testpriest"), "still there after /reload")
+    c.chat = {}
+    c.Loot.Command("test undo 1 2")
+    assertTrue(said("copy 2: not awarded"))
+    c.Loot.Command("test again 2")
+    assertTrue(said("Test Token (tier) x1, again"))
+    c.Loot.Command("test skip 1")
+    assertTrue(said("x2, skip"))
+    c.Loot.Command("test award 1 1 nobody")
+    assertTrue(said("Nothing changed."))
+    c.Loot.Command("test end")
+    assertTrue(said("(ended)"))
+    assertEqual(#w.log, 0, "never sent")
+    assertEqual(#c.RF.Profile.GetDB().lootAwards, 0, "never in the ledger")
+    c.Loot.Command("test")
+    local n = 0
+    for _ in pairs(c.Loot.Sessions()) do n = n + 1 end
+    assertEqual(n, 1, "one test session at a time")
+  end)
+
+  --- How many messages of `kind` `from` has sent since the log was emptied.
+  local function sentBy(w, from, kind)
+    local n = 0
+    for _, m in ipairs(w.log) do
+      if m.from == from and string.find(m.wire, "|" .. kind .. "|", 1, true) then n = n + 1 end
+    end
+    return n
+  end
+
+  test("6.2a loot: a reset to the guild default switches it off and on, once", function()
+    local w, old, _, _, officer = raid()
+    local registered = 0
+    local register = officer.RF.Comms.RegisterHandler
+    officer.RF.Comms.RegisterHandler = function(...)
+      registered = registered + 1
+      register(...)
+    end
+    officer.RF.Comms.SetInEncounter(true)
+    local first = openBoss(w, old)
+    officer.Loot.Vote(first, 1, key("Officer"), true)
+    officer.RF.Profile.ResetToGuildDefault("modules.Loot.enabled")
+    assertFalse(officer.Loot.IsEnabled())
+    assertEqual(saved(officer), 0, "nothing left to fire later")
+    officer.RF.Comms.SetInEncounter(false)
+    w.log = {}
+    local sid = openBoss(w, old)
+    officer.Loot.OnRosterUpdate()
+    advance(w, 5)
+    assertEqual(officer.Loot.Get(sid), nil, "handlers are gone")
+    assertEqual(sentBy(w, "Officer", "L_SYNC") + sentBy(w, "Officer", "L_VOTE"), 0)
+
+    -- The setting alone switches it on, and later callbacks change nothing.
+    officer.RF.Profile.SetOverride("modules.Loot.enabled", true)
+    officer.RF.SetModuleEnabled("Loot", true)
+    officer.RF.FireCallback("PROFILE_CHANGED", "Default")
+    advance(w, 5)
+    assertEqual(registered, 10, "each kind registered once")
+    assertEqual(sentBy(w, "Officer", "L_SYNC"), 1)
+  end)
+
+  --- A raid with one boss open, and the raider's L_SYNC heard by `who` only.
+  local function asked(who)
+    local w, old, new, raider, officer = raid()
+    openBoss(w, old)
+    local c = who == "Oldlead" and old or new
+    local function ask() sendRaw(w, raider, "L_SYNC", {}, c) end
+    w.log = {}
+    return w, c, ask, raider, officer
+  end
+
+  local function move(w, c, group)
+    w.group = group
+    c.Loot.OnRosterUpdate()
+  end
+  local EVERYONE = { "Oldlead", "Newlead", "Raider", "Officer" }
+
+  test("6.2a loot: catch-up still waiting when we leave never reaches the next group", function()
+    local w, new, ask = asked("Newlead")
+    new.RF.Comms.SetInEncounter(true)
+    ask()
+    advance(w, 3) -- the reply is in our outbox, held by the lockdown
+    move(w, new, { "Oldlead", "Raider", "Officer" })
+    move(w, new, { "Newlead", "Spare" })
+    new.RF.Comms.SetInEncounter(false)
+    advance(w, 10)
+    assertEqual(sentBy(w, "Newlead", "L_STATE"), 0)
+  end)
+
+  test("6.2a loot: a catch-up packet in flight when we leave is not sent again", function()
+    local w, new, ask = asked("Newlead")
+    local send = new.env.C_ChatInfo.SendAddonMessage
+    new.env.C_ChatInfo.SendAddonMessage = function() return 3 end -- throttled
+    ask()
+    advance(w, 1)
+    assertEqual(new.RF.Comms.GetQueueLength(), 1, "one handed to Comms")
+    move(w, new, { "Oldlead", "Raider", "Officer" })
+    new.env.C_ChatInfo.SendAddonMessage = function() return 5 end -- not in a group
+    advance(w, 3)
+    assertEqual(new.RF.Comms.GetQueueLength(), 0, "Comms gave up on it")
+    new.env.C_ChatInfo.SendAddonMessage = send
+    move(w, new, EVERYONE)
+    advance(w, 10)
+    assertEqual(sentBy(w, "Newlead", "L_STATE"), 0)
+  end)
+
+  test("6.2a loot: nothing is sent to an asker who has left", function()
+    local w, _, ask = asked("Newlead")
+    ask()
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    advance(w, 10)
+    assertEqual(sentBy(w, "Newlead", "L_STATE"), 0)
+  end)
+
+  test("6.2a loot: a reply timer from the last group does not hurry a new request", function()
+    local w, old, ask = asked("Oldlead")
+    ask() -- third in line: waits 7 s
+    advance(w, 4)
+    move(w, old, { "Newlead", "Raider", "Officer" })
+    move(w, old, EVERYONE)
+    ask()
+    advance(w, 4)
+    assertEqual(sentBy(w, "Oldlead", "L_STATE"), 0, "the old timer is void")
+    advance(w, 5)
+    assertTrue(sentBy(w, "Oldlead", "L_STATE") > 0, "and the new request is answered")
+  end)
+
+  test("6.2a loot: a hand-over in L_STATE waits for names to load", function()
+    local w, _, new, raider = raid()
+    local unitName = raider.env.UnitName
+    raider.env.UnitName = function(unit)
+      local name = unitName(unit)
+      if name == "Officer" then return nil end
+      return name
+    end
+    -- Passed on by someone who is not the loot leader now.
+    local ld = { c = key("Officer"), q = w.time * 1000, by = key("Newlead") }
+    sendRaw(w, new, "L_STATE", { to = key("Raider"), ld = ld }, raider)
+    raider.env.UnitName = unitName
+    assertEqual(raider.Loot.LootLeader(), key("Oldlead"))
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.Loot.LootLeader(), key("Officer"))
+  end)
+
+  test("6.2a loot: at one stamp an ended hand-over beats an active one, in either order", function()
+    local w, _, new, raider, officer = raid()
+    local q, by = w.time * 1000, key("Oldlead")
+    local function hearLd(c, target)
+      sendRaw(w, new, "L_STATE", { to = key(c.name), ld = { c = target, q = q, by = by } }, c)
+    end
+    hearLd(raider, key("Officer"))
+    assertEqual(raider.Loot.LootLeader(), key("Officer"))
+    hearLd(raider, nil)
+    assertEqual(raider.Loot.LootLeader(), key("Oldlead"), "ended after active")
+    hearLd(officer, nil)
+    hearLd(officer, key("Officer"))
+    assertEqual(officer.Loot.LootLeader(), key("Oldlead"), "active after ended")
+  end)
+
+  test("6.2a loot: a member who missed the end of a hand-over does not spread it", function()
+    local w, old, new, raider, officer = raid()
+    assertTrue(old.Loot.HandOver(key("Officer")))
+    deliver(w)
+    w.assist.Officer = nil
+    for _, c in ipairs({ old, officer }) do c.Loot.OnRosterUpdate() end
+    w.assist.Officer = true
+    assertEqual(new.Loot.LootLeader(), key("Officer"), "Newlead never saw the demotion")
+    without(w, raider)
+    local back = client(w, "Raider")
+    advance(w, 20)
+    for _, c in ipairs({ old, new, officer, back }) do
+      assertEqual(c.Loot.LootLeader(), key("Oldlead"), c.name)
+    end
+  end)
+
+  test("6.2a loot: a hand-over that ended before it was sent stays unsent", function()
+    local w, old, new, _, officer = raid()
+    old.RF.Comms.IsLockedDown = function() return true end
+    assertTrue(old.Loot.HandOver(key("Officer")))
+    deliver(w)
+    w.assist.Officer = nil
+    old.Loot.OnRosterUpdate()
+    w.assist.Officer = true
+    old.RF.Comms.IsLockedDown = function() return false end
+    advance(w, 20)
+    for _, c in ipairs({ old, new, officer }) do
+      assertEqual(c.Loot.LootLeader(), key("Oldlead"), c.name)
+    end
+  end)
+
+  test("6.2a loot: an older hand-over never silences a member who knows a newer one", function()
+    local w, old, new, raider, officer = raid()
+    assertTrue(old.Loot.HandOver(key("Officer")))
+    deliver(w)
+    -- Officer hands on to Newlead in combat; Newlead loses assist before it is sent.
+    officer.RF.Comms.SetInEncounter(true)
+    assertTrue(officer.Loot.HandOver(key("Newlead")))
+    w.assist.Newlead = nil
+    for _, c in ipairs({ old, new, raider, officer }) do c.Loot.OnRosterUpdate() end
+    officer.RF.Comms.SetInEncounter(false)
+    advance(w, 5)
+    w.group[#w.group + 1] = "Spare"
+    local spare = client(w, "Spare")
+    for _, c in ipairs({ old, new, raider, officer }) do c.Loot.OnRosterUpdate() end
+    advance(w, 30)
+    for _, c in ipairs({ old, new, officer, spare }) do
+      assertEqual(c.Loot.LootLeader(), key("Oldlead"), c.name)
+    end
+  end)
+
+  test("6.2a loot: a hand-over kept for names to load ends if its target lost assist meanwhile", function()
+    local w, _, new, raider = raid()
+    local unitName = raider.env.UnitName
+    raider.env.UnitName = function(unit)
+      local name = unitName(unit)
+      if name == "Officer" then return nil end
+      return name
+    end
+    sendRaw(w, new, "L_STATE", { to = key("Raider"), ld = { c = key("Officer"), q = w.time * 1000, by = key("Oldlead") } }, raider)
+    raider.env.UnitName = unitName
+    w.assist.Officer = nil
+    raider.Loot.OnRosterUpdate()
+    w.assist.Officer = true
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.Loot.LootLeader(), key("Oldlead"), "it ended while we couldn't see them")
+  end)
+
+  test("6.2a loot: a member with an older council list doesn't end a hand-over for the others", function()
+    local w, old, new, raider, officer = raid()
+    w.group[5], w.assist.Spare = "Spare", true
+    local spare = client(w, "Spare")
+    advance(w, 30)
+    new.env.RoomForty_Data.loot.setup.council = { key("Newlead"), key("Officer"), key("Oldlead") }
+    assertTrue(old.Loot.HandOver(key("Spare")))
+    advance(w, 70) -- Newlead gives up on it
+    local function regroup(...)
+      w.group = { ... }
+      for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+      advance(w, 30)
+    end
+    for _ = 1, 2 do -- the first newcomer tells Newlead, the second asks Newlead
+      without(w, raider)
+      regroup("Oldlead", "Newlead", "Officer", "Spare")
+      w.group[5] = "Raider"
+      raider = client(w, "Raider")
+      regroup("Oldlead", "Newlead", "Officer", "Spare", "Raider")
+    end
+    for _, c in ipairs({ old, officer, spare, raider }) do
+      assertEqual(c.Loot.LootLeader(), key("Spare"), c.name)
+    end
+  end)
+
+  test("6.2a loot: a hand-over that arrives before its target's promotion waits for it", function()
+    local w, old, new, raider = raid()
+    w.assist.Officer = nil
+    raider.Loot.OnRosterUpdate()
+    sendRaw(w, old, "L_LEAD", { c = key("Officer"), q = w.time * 1000 }, raider)
+    w.assist.Officer = true
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.Loot.LootLeader(), key("Officer"))
+  end)
+
+  test("6.2a loot: someone who drops out and is back at once is still caught up", function()
+    local w, old = raid()
+    local sid = openBoss(w, old)
+    w.group[#w.group + 1] = "Spare"
+    for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+    local spare = client(w, "Spare")
+    deliver(w) -- asked
+    table.remove(w.group)
+    for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+    advance(w, 12) -- every reply finds them gone
+    w.group[#w.group + 1] = "Spare"
+    for _, c in ipairs(w.clients) do c.Loot.OnRosterUpdate() end
+    advance(w, 12)
+    assertTrue(spare.Loot.Get(sid) ~= nil)
+  end)
+
+  test("6.2a loot: an answer in flight when we leave arrives after we are back", function()
+    local w, old, _, raider = raid()
+    local sid = openBoss(w, old)
+    local send = raider.env.C_ChatInfo.SendAddonMessage
+    raider.env.C_ChatInfo.SendAddonMessage = function() return 3 end -- throttled
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+    advance(w, 1)
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    raider.Loot.OnRosterUpdate()
+    advance(w, 10)
+    raider.env.C_ChatInfo.SendAddonMessage = send
+    w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+    raider.Loot.OnRosterUpdate()
+    advance(w, 10)
+    local a = old.Loot.Session.Answer(old.Loot.Get(sid), 1, key("Raider"))
+    assertTrue(a ~= nil and a.a == "tmog")
+  end)
+
+  test("6.2a loot: an empty roster behind a loading screen ends no hand-over", function()
+    local w, old, _, raider = raid()
+    assertTrue(old.Loot.HandOver(key("Officer")))
+    deliver(w)
+    local count, inGroup = raider.env.GetNumGroupMembers, raider.env.IsInGroup
+    raider.env.GetNumGroupMembers = function() return 0 end
+    raider.env.IsInGroup = function() return true end
+    raider.Loot.OnRosterUpdate()
+    raider.env.GetNumGroupMembers, raider.env.IsInGroup = count, inGroup
+    raider.Loot.OnRosterUpdate()
+    assertEqual(raider.Loot.LootLeader(), key("Officer"))
+  end)
+
+  test("6.2a loot: the test session is announced once it is fully seeded", function()
+    local w = newWorld()
+    w.group = { "Raider" }
+    local c = client(w, "Raider", nil, true)
+    local seeded = 0
+    c.RF.RegisterCallback("LOOT_CHANGED", {}, function(_, sid)
+      local s = c.Loot.Get(sid)
+      local S = c.Loot.Session
+      if s.items[2] and s.items[2].token and #S.Answered(s, 1) == 3 and #S.Answered(s, 2) == 3 then
+        seeded = seeded + 1
+      end
+    end)
+    c.Loot.Command("test")
+    assertEqual(seeded, 1)
+  end)
+end)()
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then

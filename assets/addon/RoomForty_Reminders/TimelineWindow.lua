@@ -453,8 +453,10 @@ local function onMouseDown(_, button)
     startTracking()
   elseif button == "LeftButton" then
     local row = Canvas.HitTest(ui.layout, 0, y + state.scrollY)
-    if row and row.kind == "section" then
-      state.collapsed[row.key] = not state.collapsed[row.key]
+    -- A section folds from anywhere on it, a raider from the name.
+    local key = row and (row.kind == "section" and row.key or x < Canvas.NAMES_W and row.foldKey)
+    if key then
+      state.collapsed[key] = not state.collapsed[key]
       ui.stale = true
       redraw()
     end
@@ -555,8 +557,15 @@ local function sameIdentity(a, b)
   return true
 end
 
-local function onEvent(_, event)
-  if event == "PLAYER_REGEN_DISABLED" or event == "ENCOUNTER_START" then
+local function onEvent(_, event, id)
+  if event == "ITEM_DATA_LOAD_RESULT" then
+    -- One we asked for by name: "Item #5512" becomes "Healthstone".
+    local awaited = Reminders.PlanMerge.awaitedItems
+    if awaited[id] then
+      awaited[id] = nil
+      refresh()
+    end
+  elseif event == "PLAYER_REGEN_DISABLED" or event == "ENCOUNTER_START" then
     Window.Close()
   elseif Window.IsOpen() and not sameIdentity(ui.identity, RF.GetPlayerIdentity()) then
     refresh()
@@ -688,6 +697,7 @@ local function build()
   f:RegisterEvent("ENCOUNTER_START")
   f:RegisterEvent("GROUP_ROSTER_UPDATE")
   f:RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+  f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
   f:SetScript("OnEvent", onEvent)
 end
 
@@ -697,7 +707,7 @@ local function inCombat()
   if type(InCombatLockdown) == "function" and InCombatLockdown() then
     return true
   end
-  if type(IsEncounterInProgress) == "function" and IsEncounterInProgress() then
+  if RF.EncounterInProgress() then
     return true
   end
   local bus = RF.EncounterBus and RF.EncounterBus.GetState()

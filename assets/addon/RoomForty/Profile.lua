@@ -47,13 +47,13 @@ Profile.DEFAULTS = {
   ["modules.Reminders.muted"] = false,
   ["modules.QoL.enabled"] = true,
   ["modules.QoL.muted"] = false,
-  ["modules.Loot.enabled"] = true,
+  ["modules.Loot.enabled"] = false, -- Off until the guild moves over from RCLootCouncil
   ["modules.Loot.muted"] = false,
   ["modules.Timers.enabled"] = true,
   ["modules.Timers.muted"] = false,
 
   -- Reminder display defaults + independent display groups (GQ-11 Preview Mode)
-  ["reminders.displayMode"] = "bar", -- Default group when a reminder omits displayType: "bar" | "icon" | "text" | "circle"
+  ["reminders.displayMode"] = "icontext", -- Default style when a reminder omits displayType: "icontext" | "text" (the Big Text group) | "bar" | "icon" | "circle"
   ["reminders.growth"] = "DOWN", -- Bars growth: "DOWN" | "UP"
   ["reminders.lookahead"] = 8,
   ["reminders.barWidth"] = 268,
@@ -160,7 +160,7 @@ Profile.SCHEMA = {
 
   { key = "modules.Reminders.enabled", pillar = "Reminders", page = "Combat Displays", label = "Enable Reminders Module", kind = "toggle", desc = "Turn on or off independently so you can safely dual-run alongside other raid addons." },
   { key = "modules.Reminders.muted", pillar = "Reminders", page = "Combat Displays", label = "Mute Reminders Audio", kind = "toggle", desc = "Keep on-screen visuals active while silencing reminder audio during dual-run." },
-  { key = "reminders.displayMode", pillar = "Reminders", page = "Combat Displays", label = "Default Display Style", kind = "select", options = { { "bar", "Bars" }, { "icon", "Icons" }, { "text", "Big Text" }, { "circle", "Circles" } }, desc = "Default display group used when a reminder does not pick its own style." },
+  { key = "reminders.displayMode", pillar = "Reminders", page = "Combat Displays", label = "Default Display Style", kind = "select", options = { { "icontext", "Big Text + Icon" }, { "text", "Big Text" }, { "bar", "Bars" }, { "icon", "Icons" }, { "circle", "Circles" } }, desc = "Style used when a reminder does not pick its own." },
   { key = "reminders.growth", pillar = "Reminders", page = "Combat Displays", label = "Bar Stack Direction", kind = "select", options = { { "DOWN", "Down" }, { "UP", "Up" } }, desc = "Direction reminder bars stack away from the Bars anchor." },
   { key = "reminders.lookahead", pillar = "Reminders", page = "Combat Displays", label = "Lookahead Window (sec)", kind = "slider", min = 3, max = 30, step = 1, desc = "How many seconds ahead upcoming reminders appear on screen." },
   { key = "reminders.barWidth", pillar = "Reminders", page = "Combat Displays", label = "Bar Width (px)", kind = "slider", min = 160, max = 420, step = 4, desc = "Width of reminder timer bars." },
@@ -223,7 +223,7 @@ Profile.SCHEMA = {
   { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Independent toggle for RoomForty Boss Timers once installed." },
   { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timer bars visible while muting timer alert sounds." },
 
-  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Independent toggle for RoomForty Loot Council once installed." },
+  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
   { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade reminder chimes." },
 }
 
@@ -378,6 +378,8 @@ local function ensureDB()
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
   db.lootAwards = db.lootAwards or {}
+  db.lootSessions = db.lootSessions or {}
+  db.lootOutbox = db.lootOutbox or {}
   if type(db.trackedVersionAddons) ~= "table" then
     db.trackedVersionAddons = { "BigWigs", "NorthernSkyRaidTools", "RCLootCouncil" }
   end
@@ -519,13 +521,10 @@ function Profile.BindCurrentSpec(profileName)
   if not db.profiles[name] then
     db.profiles[name] = { overrides = {}, guildSnapshot = {}, anchors = {} }
   end
-  if type(GetSpecialization) == "function" and type(GetSpecializationInfo) == "function" then
-    local idx = GetSpecialization()
-    local specId = idx and GetSpecializationInfo(idx)
-    if specId and not RF.IsSecret(specId) then
-      db.specProfiles[specId] = name
-      return specId, name
-    end
+  local specId = RF.GetSpecInfo()
+  if specId and not RF.IsSecret(specId) then
+    db.specProfiles[specId] = name
+    return specId, name
   end
   return nil, name
 end
