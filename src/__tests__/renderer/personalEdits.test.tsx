@@ -48,6 +48,7 @@ const fixture = (): PersonalEditsView => ({
           orphan: false,
           label: null,
           spellId: 31821,
+          itemId: null,
           who: 'Fixture-Aldra',
           audience: null,
           t: 80,
@@ -61,6 +62,7 @@ const fixture = (): PersonalEditsView => ({
           orphan: true,
           label: 'Old line',
           spellId: null,
+          itemId: null,
           who: null,
           audience: null,
           t: null,
@@ -544,4 +546,21 @@ describe('PersonalEdits', () => {
     expect(await screen.findByText(/Sign in to the guild server/)).toBeTruthy();
     expect(screen.queryByText('Fixture Boss')).toBeNull();
   });
+});
+
+test('an item line is named after its item, a shown spell after that spell', async () => {
+  const v = fixture();
+  Object.assign(v.bosses[0].overrides[0], { spellId: 6262, itemId: 5512 });
+  Object.assign(v.bosses[0].overrides[1], {
+    reminderId: 'cd:a2',
+    kind: 'cd',
+    orphan: false,
+    label: null,
+    spellId: 999999,
+  });
+  setup(v);
+  await renderView();
+  expect(await screen.findByText('Healthstone')).toBeTruthy();
+  expect(screen.getByText('Spell 999999')).toBeTruthy();
+  expect(screen.queryByText('cd:a1')).toBeNull();
 });
