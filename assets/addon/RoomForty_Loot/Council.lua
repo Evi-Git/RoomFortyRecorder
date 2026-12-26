@@ -327,7 +327,7 @@ local state = { sid = nil, item = nil, who = nil, unfolded = {} }
 local seen = setmetatable({}, { __mode = "k" }) -- sessions we already opened for
 local wanted, combat, encounter = false, false, false
 local pending, dirtyAll, dirtyItems = false, false, {}
-local watcher, closingForCombat
+local watcher, closingForCombat, retrying
 
 local schedule, render
 
@@ -364,8 +364,8 @@ local function colored(name, classToken)
   return "|cff" .. RF.Theme.GetClassHex(classToken) .. name .. "|r"
 end
 
-local function box(parent, bg, border)
-  local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+local function box(parent, bg, border, name)
+  local f = CreateFrame("Frame", name, parent, "BackdropTemplate")
   RF.Theme.ApplyBackdrop(f, bg, border)
   return f
 end
@@ -411,7 +411,8 @@ end
 
 local function ask(question, yes)
   if not ui.ask then
-    local f = box(ui.frame, "bgShell", "accentCyan")
+    -- Named: the game closes windows on Escape by their global name.
+    local f = box(ui.frame, "bgShell", "accentCyan", "RoomFortyLootCouncilAsk")
     f:SetSize(380, 130)
     f:SetPoint("CENTER", ui.frame, "CENTER", 0, 0)
     f:SetFrameLevel(ui.frame:GetFrameLevel() + 20)
@@ -477,7 +478,8 @@ local function askAgain()
   local s, i = session(), state.item
   if not s or not i then return end
   ask("Ask everyone again? The answers so far are thrown away.", function()
-    if #View.Winners(s, i) == 0 and Loot.SetItemState(s.id, i, "again") then
+    -- Another lead may have given or skipped it while we were being asked.
+    if #View.Winners(s, i) == 0 and Session.State(s, i) ~= "skip" and Loot.SetItemState(s.id, i, "again") then
       state.who = nil
       schedule()
     end
@@ -1046,9 +1048,13 @@ render = function()
     select_(View.NextItem(s, 0) or list[1])
     all = true
   end
+  -- Items arrive one by one, in any order: a new one moves the others' tiles and
+  -- may need another line.
+  local order = table.concat(list, ",")
   local ctx = View.Context()
   Council.draws = (Council.draws or 0) + 1
-  if all then
+  if all or ui.order ~= order then
+    ui.order = order
     drawHeader(s, sessions)
     drawLead(ctx)
     drawTiles(s, list, ctx)
@@ -1091,9 +1097,21 @@ end
 
 -- ---- Showing, hiding and opening by itself -----------------------------------
 
+local function fightOn()
+  return combat or encounter or (IsEncounterInProgress and IsEncounterInProgress() and true) or false
+end
+
 --- Show the window if it is wanted and there is no fight, else hide it.
 function Council.Apply()
-  local fighting = combat or encounter
+  local fighting = fightOn()
+  -- When only the game still says so, no event will tell us it stopped.
+  if wanted and fighting and not (combat or encounter or retrying) and C_Timer and C_Timer.After then
+    retrying = true
+    C_Timer.After(1, function()
+      retrying = false
+      Council.Apply()
+    end)
+  end
   if wanted and not fighting then
     if not ui then build() end
     if not ui.frame:IsShown() then
@@ -1115,8 +1133,15 @@ local function watchCombat()
   Council.watcher = watcher
   watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
   watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
+  watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
   watcher:SetScript("OnEvent", function(_, event)
-    combat = event == "PLAYER_REGEN_DISABLED"
+    if event == "PLAYER_ENTERING_WORLD" then
+      -- Zoning out in the middle of a pull: its end is never said.
+      encounter = false
+      combat = InCombatLockdown and InCombatLockdown() and true or false
+    else
+      combat = event == "PLAYER_REGEN_DISABLED"
+    end
     Council.Apply()
   end)
   -- We may be made in the middle of a fight, after a /reload.
@@ -1155,7 +1180,7 @@ function Council.Command()
   local newest = View.Sessions()[1]
   if newest then
     Council.Show(newest.id)
-    if combat or encounter then RF.Print("The council window opens after the fight.") end
+    if fightOn() then RF.Print("The council window opens after the fight.") end
   elseif Setup.Reason() then
     RF.PrintError(Setup.Reason())
   elseif not Setup.AmCouncil() then
@@ -1187,6 +1212,7 @@ Loot.Words.council = function() Council.Command() end
 
 -- A session still open from before a /reload.
 RF.RegisterCallback("CORE_READY", Council, function()
+  watchCombat()
   if C_Timer and C_Timer.After then C_Timer.After(1, autoOpen) end
 end)
 
