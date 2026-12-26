@@ -49,8 +49,16 @@ Profile.DEFAULTS = {
   ["modules.QoL.muted"] = false,
   ["modules.Loot.enabled"] = false, -- Off until the guild moves over from RCLootCouncil
   ["modules.Loot.muted"] = false,
-  ["modules.Timers.enabled"] = true,
+  ["modules.Timers.enabled"] = false,
   ["modules.Timers.muted"] = false,
+
+  -- Boss timers (RoomForty_Timers)
+  ["timers.estimates"] = true,
+  ["timers.useGuesses"] = false,
+  ["timers.hideBlizzard"] = false, -- turned on with our own bars; until then nothing would be left
+  ["timers.soonAt"] = 5,
+  ["timers.pullCount"] = false,
+  ["timers.resultLines"] = true,
 
   -- Reminder display defaults + independent display groups (GQ-11 Preview Mode)
   ["reminders.displayMode"] = "icontext", -- Default style when a reminder omits displayType: "icontext" | "text" (the Big Text group) | "bar" | "icon" | "circle"
@@ -220,8 +228,11 @@ Profile.SCHEMA = {
   { key = "qol.combatTimerFontSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Size", kind = "slider", min = 10, max = 32, step = 1, desc = "Size of the combat timer numbers." },
   { key = "qol.combatTimerTextSide", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Side", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }, desc = "Which side of the icon the time is on." },
 
-  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Independent toggle for RoomForty Boss Timers once installed." },
-  { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timer bars visible while muting timer alert sounds." },
+  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Sounds, countdowns and a line after each pull. No bars yet. Off by default, so BigWigs or DBM works as before." },
+  { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timers running but without sounds or spoken numbers." },
+  { key = "timers.estimates", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Estimate Timers", kind = "toggle", desc = "When Blizzard sends no boss timers, uses the times from a saved pull. Estimates are marked and silent." },
+  { key = "timers.pullCount", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Count the Pull Aloud", kind = "toggle", desc = "Speaks the last seconds of a pull timer. Stays quiet with BigWigs or DBM." },
+  { key = "timers.resultLines", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Kill and Wipe Lines", kind = "toggle", desc = "Says in your chat how a boss pull went. BigWigs and DBM print their own, so with them this stays quiet." },
 
   { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
   { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade reminder chimes." },
@@ -463,6 +474,7 @@ function Profile.CreateProfile(name, copyFromName)
       overrides = copyValue(src.overrides or {}),
       guildSnapshot = copyValue(src.guildSnapshot or {}),
       anchors = copyValue(src.anchors or {}),
+      timerChoices = copyValue(src.timerChoices),
       _migratedNoteViewMode = true,
       _migratedRemindersAnchor = true,
       _migratedNoteAnchor = true,

@@ -1134,6 +1134,9 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
+  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Engine", "Results", "Test" }) do
+    paths[#paths + 1] = "assets/addon/RoomForty_Timers/" .. n .. ".lua"
+  end
   local bad = {}
   for _, path in ipairs(paths) do
     local fh = assert(io.open(path, "r"))
@@ -11456,7 +11459,13 @@ test("6.7: a sound is found by its name without color codes", function()
   if not ok then error(err, 0) end
 end)
 
-runMockedWoWTests(qolDisplayTests)
+local timersTests = loadfile("tools/addon/test_timers.lua")({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+})
+runMockedWoWTests(function(env)
+  qolDisplayTests(env)
+  timersTests(env)
+end)
 
 -- ---- 17. Whole pulls: the shipped files in a small game with one clock --------
 --

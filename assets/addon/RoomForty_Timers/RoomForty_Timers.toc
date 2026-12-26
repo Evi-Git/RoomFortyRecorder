@@ -1,0 +1,15 @@
+## Interface: 120107, 120105, 120100
+## Title: Room Forty Timers
+## Notes: Room Forty boss timers: sounds, countdowns and a line after each pull, from Blizzard's encounter timeline.
+## Author: Room Forty
+## Version: 0.2.5
+## Dependencies: RoomForty
+## OptionalDeps: RoomForty_Data
+
+Core.lua
+Sealed.lua
+Choices.lua
+Saved.lua
+Engine.lua
+Results.lua
+Test.lua

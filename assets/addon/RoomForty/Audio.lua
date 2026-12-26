@@ -60,6 +60,9 @@ end
 local TTS_STALE_SECONDS = 4
 local PENDING_START_SECONDS = 1
 local COUNTDOWN_SPEECH_LEAD = 0.25
+-- Another module's numbers stay quiet this long after one of a reminder's.
+local REMINDER_COUNTDOWN_HOLD = 1.5
+local reminderCountedAt = nil
 
 -- Numbers whose STARTED event never came would otherwise pile up.
 local function dropExpiredStarts()
@@ -414,14 +417,22 @@ function Audio.PlayCountdownTick(sec, moduleName)
   if ttsSpeaking then
     return nil
   end
-  local packSound, packIsKit = countdownSound(n)
-  if packSound and Audio.PlayFile(packSound, moduleName, packIsKit) then
-    return "ogg"
-  end
-  if not getSetting("audio.ttsEnabled", true) then
+  -- Two countdowns never mix, and your own reminder wins.
+  local mine = moduleName == "Reminders"
+  if not mine and reminderCountedAt and RF.Now() - reminderCountedAt < REMINDER_COUNTDOWN_HOLD then
     return nil
   end
-  return speakNow(tostring(n), "countdown") and "tts" or nil
+  local packSound, packIsKit = countdownSound(n)
+  local mode = nil
+  if packSound and Audio.PlayFile(packSound, moduleName, packIsKit) then
+    mode = "ogg"
+  elseif getSetting("audio.ttsEnabled", true) then
+    mode = speakNow(tostring(n), "countdown") and "tts" or nil
+  end
+  if mine and mode then
+    reminderCountedAt = RF.Now()
+  end
+  return mode
 end
 
 --- Play the "Sound file" warning before a reminder (Warning Style = sound). Sound files
@@ -590,6 +601,7 @@ function Audio.ResetForTests()
   ttsWatchdogToken = 0
   savedCvars = nil
   mutedSoundFiles = nil
+  reminderCountedAt = nil
 end
 
 -- ---- Live WoW Event Registration -------------------------------------------
