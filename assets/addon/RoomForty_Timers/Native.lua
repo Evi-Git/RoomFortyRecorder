@@ -115,6 +115,18 @@ local function wanted()
   return wantColors, wantSounds
 end
 
+--- The same color or sound? Should the game keep ours over a /reload, it must not
+--- pass for somebody else's.
+local function same(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then return false end
+  if a.file or b.file then return not RF.IsSecret(a.file) and a.file == b.file end
+  for _, k in ipairs({ "r", "g", "b", "a" }) do
+    local x, y = RF.SafeNumber(a[k]), RF.SafeNumber(b[k])
+    if not x or not y or math.abs(x - y) > 0.01 then return false end
+  end
+  return true
+end
+
 -- Make what Blizzard holds from us match `want`, touching only what we set, and
 -- put back what was there. A key whose reset failed is kept, to be tried again.
 local function sync(set, want, what)
@@ -126,7 +138,11 @@ local function sync(set, want, what)
   end
   for key, value in pairs(want) do
     local id, trigger = math.floor(key / 4), key % 4
-    local mine = set[key] or { before = answer(api, "Get" .. what, id, trigger) }
+    local mine = set[key]
+    if not mine then
+      local before = answer(api, "Get" .. what, id, trigger)
+      mine = { before = not same(before, value) and before or nil }
+    end
     if call(api, "Set" .. what, id, trigger, value) then set[key] = mine end
   end
 end

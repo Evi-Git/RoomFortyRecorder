@@ -1350,6 +1350,21 @@ return function(env)
     assertTrue(world.sounds[11 * 4 + 0] == sound)
   end)
 
+  test("Timers audit F11: our own color and sound, should the game keep them over a /reload, are cleared", function()
+    fresh()
+    encounterEvents()
+    lsm.Horn = "horn.ogg"
+    _G.C_EncounterEvents.GetEventSound = function(id, trigger) return world.sounds[id * 4 + trigger] end
+    world.colors[11 * 4 + 1] = { r = 1, g = 0, b = 0, a = 1 }
+    world.sounds[11 * 4 + 0] = { file = "horn.ogg" }
+    Choices.Set(3420, 1001, "color", { r = 1, g = 0, b = 0 })
+    Choices.Set(3420, 1001, "soundWarn", "Horn")
+    on()
+    RF.SetModuleEnabled("Timers", false)
+    assertEqual(world.colors[11 * 4 + 1], nil)
+    assertEqual(world.sounds[11 * 4 + 0], nil)
+  end)
+
   test("Timers audit F11: a reset the game refuses is tried again", function()
     fresh()
     encounterEvents()
