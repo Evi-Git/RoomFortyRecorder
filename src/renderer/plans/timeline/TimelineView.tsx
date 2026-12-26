@@ -248,6 +248,7 @@ const TimelineBody = () => {
         .filter(([, c]) => c.row === cd.row && c.spellId === cd.spellId)
         .map(([id]) => id),
     );
+    setPanelCd(cdId);
   };
 
   const openLine = (id: string) => {
@@ -317,6 +318,7 @@ const TimelineBody = () => {
             hit.push(el.dataset.cd);
         });
       setSelection([...new Set([...selection, ...hit])]);
+      if (hit.length) setPanelCd(hit[hit.length - 1]);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -404,6 +406,7 @@ const TimelineBody = () => {
     });
     doc.send(ops);
     setSelection(ids);
+    setPanelCd(ids[0]);
   };
 
   React.useEffect(() => {

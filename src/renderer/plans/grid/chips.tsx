@@ -12,7 +12,7 @@ import { MECH_COLORS } from '../../brand';
 import type { AbilityKind } from '../model';
 import { tint } from './rowLook';
 
-const ICON_CLASS = 'w-[18px] h-[18px] rounded-[3px] border border-black/40';
+const ICON_CLASS = 'w-[18px] h-[18px] rounded-[3px] border border-panel-line';
 
 export const ChipFace = ({
   spellId,
