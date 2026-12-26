@@ -602,7 +602,13 @@ local function build()
       -- Alt-Z hides the whole UI without closing us; combat hides us to come back.
       if closingForCombat or self:IsShown() then return end
       wanted = false
-      if ui.ask then ui.ask:Hide() end
+      if ui.ask then
+        -- Already out of sight with us, so its own OnHide never comes: take it off
+        -- the Escape list, or the next Escape would close nothing.
+        ui.ask:Hide()
+        ui.ask.fn = nil
+        RF.Widgets.PopDialog(ui.ask)
+      end
     end,
   })
   ui = { frame = f, tile = {}, row = {}, fold = {} }

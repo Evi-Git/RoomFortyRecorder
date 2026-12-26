@@ -813,6 +813,23 @@ t.mocked(function(mock)
     assertFalse(isOpen(a))
   end)
 
+  test("6.2c council: closing the window with a question open leaves nothing for Escape to close", function()
+    local w, a, _, r = raid()
+    local sid = boss(w, a)
+    r.Loot.Answer(sid, 1, "tmog")
+    step(w)
+    click(ui(a).again)
+    assertEqual(a.RF.Widgets.GetTopDialogName(), "RoomFortyLootCouncilAsk")
+    -- In game the question goes out of sight with its window: it hears OnHide while
+    -- still "shown", and hiding it afterwards says nothing more.
+    local ask = ui(a).ask
+    ask:Fire("OnHide")
+    ask.Hide = function(self) self._shown = false end
+    ui(a).frame:Hide()
+    step(w)
+    assertEqual(a.RF.Widgets.GetTopDialogName(), nil)
+  end)
+
   test("6.2c council: items that arrive one by one, in any order, each get their tile and room", function()
     local w, a, _, _, o = raid()
     local list = {}
@@ -840,6 +857,7 @@ t.mocked(function(mock)
   test("6.2c council: zoning out of a pull doesn't keep the window away, and a pull only the game knows of does", function()
     local w, a, _, _, o = raid()
     o.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 3420, encounterName = "Made-up Boss" })
+    assertTrue(o.Loot.Council.watcher._events.PLAYER_ENTERING_WORLD)
     o.Loot.Council.watcher:Fire("OnEvent", "PLAYER_ENTERING_WORLD")
     boss(w, a)
     assertTrue(isOpen(o))
