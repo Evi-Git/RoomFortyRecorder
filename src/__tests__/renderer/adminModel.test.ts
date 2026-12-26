@@ -5,7 +5,9 @@ import {
   compareVersions,
   bossNameMap,
   describeAudit,
+  addonState,
   filterMembers,
+  newestAddonVersion,
   isOutOfDate,
   lastSeenLabel,
   missingNeeds,
@@ -256,6 +258,44 @@ describe('members list', () => {
     expect(
       filterMembers(rows, '', 'custom', null).map((r) => r.discordId),
     ).toEqual(['2']);
+  });
+});
+
+describe('addon versions', () => {
+  const row = (discordId: string, addonVersion?: string | null): MemberRow => ({
+    discordId,
+    userName: discordId,
+    lastLogin: 1,
+    signedOut: false,
+    appVersion: '1.9.177',
+    addonVersion,
+  });
+  const rows = [
+    row('new', '0.2.10'),
+    row('old', '0.2.9'),
+    row('none', 'none'),
+    row('unknown', null),
+    row('older server'),
+  ];
+
+  test('"none" is never compared as a version', () => {
+    expect(newestAddonVersion(rows)).toBe('0.2.10');
+    expect(newestAddonVersion([row('a', 'none')])).toBeNull();
+    expect(addonState('none', '0.2.10')).toEqual({ kind: 'missing' });
+    expect(addonState(null, '0.2.10')).toEqual({ kind: 'unknown' });
+    expect(addonState(undefined, null)).toEqual({ kind: 'unknown' });
+    expect(addonState('0.2.9', '0.2.10')).toEqual({
+      kind: 'installed',
+      version: '0.2.9',
+      outOfDate: true,
+    });
+    expect(addonState('0.2.10', '0.2.10')).toMatchObject({ outOfDate: false });
+  });
+
+  test('the outdated filter also finds an old or missing addon', () => {
+    expect(
+      filterMembers(rows, '', 'outdated', '1.9.177').map((r) => r.discordId),
+    ).toEqual(['old', 'none']);
   });
 });
 

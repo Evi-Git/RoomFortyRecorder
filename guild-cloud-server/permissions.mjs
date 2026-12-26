@@ -547,7 +547,7 @@ const validateModel = (body, caps, previous) => {
  * @param {(discordId: string) => Promise<boolean>} [options.signOutMember] false when unknown
  * @param {(discordId: string) => Record<string, boolean>} [options.overridesOf] one person's overrides (members.mjs)
  * @param {(discordId: string, patch: object) => Promise<Record<string, boolean>>} [options.setOverrides]
- * @param {(discordId: string) => {characters?: object[], appVersion?: string|null, lastSeenAt?: number|null}} [options.memberExtras]
+ * @param {(discordId: string) => {characters?: object[], appVersion?: string|null, addonVersion?: string|null, lastSeenAt?: number|null}} [options.memberExtras]
  * @param {(discordId: string) => boolean} [options.isOnline]
  * @param {(change: {kind: string, discordId?: string}) => void} [options.onChange]
  * @param {{append: (entry: object) => void}} [options.audit]
@@ -808,6 +808,7 @@ export const createPermissions = ({
       overrides: { ...(overridesOf(m.discordId) ?? {}) },
       characters: extras.characters ?? [],
       appVersion: extras.appVersion ?? null,
+      addonVersion: extras.addonVersion ?? null,
       lastSeenAt: extras.lastSeenAt ?? null,
       online: Boolean(isOnline(m.discordId)),
     };

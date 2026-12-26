@@ -122,6 +122,7 @@ jest.mock('../../main/util', () => ({
 }));
 
 import WowAddonSync from '../../main/WowAddonSync';
+import { installAppVersionHeader } from '../../main/appVersionHeader';
 import {
   ADDON_DOWNLOAD_PREFIX,
   ADDON_RELEASES_URL,
@@ -259,6 +260,50 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(sync.getStatus().inspected).toBe(false);
     const res = await sync.refreshEnvironment();
     expect(res.inspected).toBe(true);
+  });
+
+  test('tells X-Addon-Version what is installed, and nothing before looking', async () => {
+    const api = 'https://guild.example.com/api';
+    const http = axios.create({
+      adapter: async (config) => ({
+        data: config.headers.get('X-Addon-Version') ?? null,
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      }),
+    });
+    installAppVersionHeader(http, api, () => '1.9.200');
+    const sent = async () => (await http.get(`${api}/x`)).data;
+
+    await writeBundledAddon(mockBundledRoot);
+    mockSignInState = 'signedOut';
+    const sync = WowAddonSync.getInstance();
+    expect(await sent()).toBeNull();
+
+    await sync.refreshEnvironment();
+    expect(await sent()).toBe('none');
+
+    await sync.installAddons();
+    expect(await sent()).toBe('1.0.0');
+
+    await writeBundledAddon(mockBundledRoot, '1.0.1');
+    await sync.installAddons();
+    expect(await sent()).toBe('1.0.1');
+
+    // Installed, but the manifest can't be read: unknown, never "none".
+    const manifest = path.join(addonsDir, 'RoomForty', '.rf-manifest.json');
+    await fs.promises.writeFile(manifest, '{ half');
+    await sync.refreshEnvironment();
+    expect(await sent()).toBeNull();
+
+    await sync.uninstallAddons();
+    expect(await sent()).toBe('none');
+
+    mockConfig.retailLogPath = '';
+    await sync.refreshEnvironment();
+    expect(sync.getStatus().wowRetailPath).toBeNull();
+    expect(await sent()).toBe('none');
   });
 
   test('stays in standby without writing RoomForty_Data when no bundled manifest exists (C4)', async () => {

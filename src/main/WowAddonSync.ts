@@ -73,6 +73,7 @@ import {
   type AddonSource,
   type HttpGet,
 } from './addon/addonUpdater';
+import { NO_ADDON, setAddonVersionSource } from './appVersionHeader';
 import LiveEvents from './LiveEvents';
 import { send } from './main';
 import { getAssetPath } from './util';
@@ -402,6 +403,20 @@ export default class WowAddonSync {
 
   private constructor() {
     this.status = this.buildInitialStatus();
+    setAddonVersionSource(() => this.addonVersionToReport());
+  }
+
+  /** What X-Addon-Version says; null (nothing sent) while that isn't known. */
+  private addonVersionToReport(): string | null {
+    const { inspected, installedVersion, addons } = this.status;
+    if (!inspected) return null;
+    if (installedVersion) return installedVersion;
+    // Files but no readable manifest (locked for a moment, a half-finished
+    // first install, copied in by hand): there is an addon, so not "none".
+    const present = addons.some(
+      (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
+    );
+    return present ? null : NO_ADDON;
   }
 
   private resolveRetailDirCached(

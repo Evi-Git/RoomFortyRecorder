@@ -9,11 +9,13 @@ import {
   LoadingState,
 } from '../components/States/States';
 import {
+  addonState,
   characterLabel,
   filterMembers,
   hasOverrides,
   isOutOfDate,
   lastSeenLabel,
+  newestAddonVersion,
   newestVersion,
   sortBuckets,
   type MemberFilter,
@@ -36,14 +38,14 @@ import type { AdminData } from './useAdminData';
 
 /**
  * [RoomFortyRecorder] Admin > Members: who has signed in, which ranks they
- * have, their app version and presence, and a side panel per person for
+ * have, their app and addon versions and presence, and a side panel per person for
  * their own permissions, characters and sign-out.
  */
 
 const FILTERS: { value: MemberFilter; label: string }[] = [
   { value: 'all', label: 'Everyone' },
   { value: 'online', label: 'Online now' },
-  { value: 'outdated', label: 'Out of date' },
+  { value: 'outdated', label: 'Out of date or no addon' },
   { value: 'custom', label: 'Custom permissions' },
 ];
 
@@ -68,6 +70,24 @@ const Characters = ({ member }: { member: MemberRow }) => {
       {list.length > MAX_NAMES && (
         <span className="text-foreground"> +{list.length - MAX_NAMES}</span>
       )}
+    </span>
+  );
+};
+
+const AddonVersion = ({
+  version,
+  newest,
+}: {
+  version: MemberRow['addonVersion'];
+  newest: string | null;
+}) => {
+  const addon = addonState(version, newest);
+  if (addon.kind === 'unknown') return '—';
+  if (addon.kind === 'missing') return <WarnChip>Not installed</WarnChip>;
+  return (
+    <span className="inline-flex items-center gap-x-2">
+      {addon.version}
+      {addon.outOfDate && <WarnChip>Out of date</WarnChip>}
     </span>
   );
 };
@@ -103,6 +123,10 @@ const MembersTab = ({ data }: { data: AdminData }) => {
   const rows = members.rows;
   const newest = React.useMemo(
     () => newestVersion((rows ?? []).map((m) => m.appVersion)),
+    [rows],
+  );
+  const newestAddon = React.useMemo(
+    () => newestAddonVersion(rows ?? []),
     [rows],
   );
   const shown = React.useMemo(
@@ -186,6 +210,7 @@ const MembersTab = ({ data }: { data: AdminData }) => {
                     <th className={`${TH} text-left`}>Member</th>
                     <th className={`${TH} text-left`}>Ranks</th>
                     <th className={`${TH} text-left`}>App version</th>
+                    <th className={`${TH} text-left`}>Addon</th>
                     <th className={`${TH} text-left`}>Last seen</th>
                     <th className={`${TH} text-left`}>Characters</th>
                   </tr>
@@ -257,6 +282,12 @@ const MembersTab = ({ data }: { data: AdminData }) => {
                           ) : (
                             '—'
                           )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1.5 tabular-nums text-foreground">
+                          <AddonVersion
+                            version={m.addonVersion}
+                            newest={newestAddon}
+                          />
                         </td>
                         <td
                           className={`whitespace-nowrap px-3 py-1.5 ${m.online ? 'text-success' : 'text-foreground'}`}
