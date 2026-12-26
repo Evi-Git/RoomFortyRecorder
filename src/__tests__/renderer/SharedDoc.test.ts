@@ -86,6 +86,35 @@ describe('useSharedDoc', () => {
     );
   });
 
+  it("leaves the next document's catch-up alone when an old one ends", async () => {
+    const since = { ok: true, data: { version: 1, batches: [] } } as never;
+    const answers: ((a: never) => void)[] = [];
+    mocked.docOpsSince.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }) as never,
+    );
+    const { result, rerender } = renderHook(
+      ({ id }) => useSharedDoc('t', id, EMPTY),
+      { initialProps: { id: 'a' } },
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    await act(async () => emit('resync'));
+    rerender({ id: 'b' });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    await act(async () => emit('resync'));
+    expect(mocked.docOpsSince).toHaveBeenCalledTimes(2);
+    await act(async () => answers[0](since));
+    // b's catch-up is still out: another ask joins it.
+    await act(async () => emit('resync'));
+    expect(mocked.docOpsSince).toHaveBeenCalledTimes(2);
+    // And the lock goes when b's own one ends.
+    await act(async () => answers[1](since));
+    await act(async () => emit('resync'));
+    expect(mocked.docOpsSince).toHaveBeenCalledTimes(3);
+  });
+
   it('does not load or subscribe without a document id', () => {
     renderHook(() => useSharedDoc('roster', null, EMPTY));
     expect(mocked.getDoc).not.toHaveBeenCalled();
@@ -154,6 +183,27 @@ describe('a server that came back with an older copy', () => {
     expect(mocked.postDocOps).toHaveBeenCalledTimes(1);
     expect(result.current.data).toEqual({ a: 1, server: true });
     expect(result.current.saving).toBe(false);
+  });
+
+  it('does not go backwards when a second load answers late', async () => {
+    const { result } = await open();
+    const answers: ((a: never) => void)[] = [];
+    mocked.getDoc.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }) as never,
+    );
+    mocked.docOpsSince.mockResolvedValue(reset);
+    await act(async () => emit('resync'));
+    await act(async () => result.current.reload());
+    expect(answers).toHaveLength(2);
+    await act(async () => answers[1](copy({ a: 'server' }, 104)));
+    await act(async () => emit('doc', theirs));
+    expect(result.current.version).toBe(105);
+    await act(async () => answers[0](copy({ a: 'server' }, 104)));
+    expect(result.current.version).toBe(105);
+    expect(result.current.data).toEqual({ a: 'server', b: 'their edit' });
   });
 
   it('sends an unsent change on top of the older copy', async () => {
@@ -347,6 +397,26 @@ describe('changes left behind on another document', () => {
     act(leave);
     await wait(BG_GIVE_UP_MS);
     expect(sentTo(PLAN)).toBe(before);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringContaining('you were signed out'),
+      }),
+    );
+    hook.unmount();
+  });
+
+  it('gives up at once when a send answers that we are signed out', async () => {
+    const hook = await leaveTwoChanges();
+    mocked.postDocOps.mockResolvedValue({
+      ok: false,
+      status: 401,
+      signedOut: true,
+      error: 'Sign in again',
+    } as never);
+    const before = sentTo(PLAN);
+    await wait(60000);
+    expect(sentTo(PLAN)).toBe(before + 1);
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({

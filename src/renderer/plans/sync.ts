@@ -115,24 +115,43 @@ export const initialSync = <T = PlanData>(
 });
 
 /**
- * Per document type, the sections whose items the server creates only whole:
- * it refuses `<section>/<id>/<field>` when the item isn't there. Everywhere
- * else (seats, marks, signup nights) setting a value may create its parents.
+ * Per document type, the things the server creates only whole (`*` is any id):
+ * it refuses a deeper path, such as one field, when the thing isn't there.
+ * A wishlist character and each of its items are two such levels. Everywhere
+ * else (marks, signup nights) setting a value may create its parents.
  */
-const WHOLE_ITEMS: Record<string, readonly string[]> = {
-  plan: ['rows', 'cds', 'notes', 'abilities'],
-  roster: ['players', 'chars'],
-  setup: ['bosses'],
-  calendar: ['schedules'],
+const WHOLE_ITEMS: Record<string, readonly (readonly string[])[]> = {
+  plan: [
+    ['rows', '*'],
+    ['cds', '*'],
+    ['notes', '*'],
+    ['abilities', '*'],
+  ],
+  roster: [
+    ['players', '*'],
+    ['chars', '*'],
+  ],
+  setup: [
+    ['bosses', '*'],
+    ['seats', '*', '*'],
+  ],
+  calendar: [['schedules', '*']],
+  wishlist: [
+    ['chars', '*'],
+    ['chars', '*', 'items', '*'],
+  ],
 };
 
-/** Would `op` leave a half-made item (one field of something that's gone)? */
+/** Would `op` leave a half-made item (part of something that's gone)? */
 const isHalfMade = (doc: unknown, op: CollabOp, type: string) =>
   op.op !== 'del' &&
-  op.path.length === 3 &&
   Object.hasOwn(WHOLE_ITEMS, type) &&
-  WHOLE_ITEMS[type].includes(op.path[0]) &&
-  valueAt(doc, op.path.slice(0, 2)) === undefined;
+  WHOLE_ITEMS[type].some(
+    (pattern) =>
+      op.path.length > pattern.length &&
+      pattern.every((key, i) => key === '*' || key === op.path[i]) &&
+      valueAt(doc, op.path.slice(0, pattern.length)) === undefined,
+  );
 
 /**
  * What the page shows. A waiting change to an item someone else has removed

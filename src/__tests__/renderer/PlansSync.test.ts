@@ -191,6 +191,56 @@ describe('sync', () => {
     expect(viewOf(added, 'plan').notes).toEqual({ n1: { t: 6, text: 'x' } });
   });
 
+  const CHAR = { items: { '1': { rank: 1 } }, got: {}, want: {} };
+
+  it.each([
+    ['a removed character, its whole section', ['chars', 'c', 'items']],
+    ['a removed character, a new item', ['chars', 'c', 'items', '1']],
+    ['a removed character, a got time', ['chars', 'c', 'got', '1']],
+    [
+      'a removed character, an item field',
+      ['chars', 'c', 'items', '1', 'note'],
+    ],
+  ])('a waiting wishlist change to %s shows nothing', (_name, path) => {
+    expect(shown('wishlist', { chars: {} }, path, 1)).toEqual({ chars: {} });
+  });
+
+  it('leaves out a field of a removed wishlist item', () => {
+    const doc = { chars: { c: CHAR } };
+    expect(
+      shown('wishlist', doc, ['chars', 'c', 'items', '2', 'note'], 'x'),
+    ).toEqual(doc);
+    expect(
+      shown('wishlist', doc, ['chars', 'c', 'items', '1', 'note'], 'x'),
+    ).toEqual({
+      chars: { c: { ...CHAR, items: { '1': { rank: 1, note: 'x' } } } },
+    });
+  });
+
+  it('shows changes to a wishlist character added by an earlier one', () => {
+    const state = queue(initialSync<object>({ chars: {} }, 3), {
+      opId: 'a',
+      ops: [
+        { op: 'set', path: ['chars', 'c'], value: CHAR },
+        { op: 'set', path: ['chars', 'c', 'items', '1', 'rank'], value: 2 },
+        { op: 'set', path: ['chars', 'c', 'got', '1'], value: 5 },
+      ],
+    });
+    expect(viewOf(state, 'wishlist')).toEqual({
+      chars: { c: { items: { '1': { rank: 2 } }, got: { '1': 5 }, want: {} } },
+    });
+  });
+
+  it('leaves out a waiting change to a removed setup seat', () => {
+    const gone = { seats: { '1': {} } };
+    expect(shown('setup', gone, ['seats', '1', 'p', 'role'], 'x')).toEqual(
+      gone,
+    );
+    expect(shown('setup', gone, ['seats', '1', 'p'], { role: 'x' })).toEqual({
+      seats: { '1': { p: { role: 'x' } } },
+    });
+  });
+
   it.each([
     ['signups', 'nights'],
     ['calendar', 'marks'],

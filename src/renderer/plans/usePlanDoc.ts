@@ -178,6 +178,8 @@ const drain = async (
         version = answer.data.version;
         left = left.slice(1);
         retryMs = 0;
+      } else if (answer.signedOut) {
+        signedOut = true; // the next round gives up and says so
       } else if (isRefusal(answer)) {
         gaveUp(answer.error);
         return;
@@ -376,11 +378,14 @@ export const useSharedDoc = <T>(
     }
     const { data, version } = answer.data;
     const current = ref.current.sync;
-    if (wentBack) ref.current.wentBack = false;
+    // Loads can overlap. Only the first answer for a went-back restarts: a
+    // later one rebases, which ignores a copy older than what we have.
+    const back = wentBack && ref.current.wentBack;
+    if (back) ref.current.wentBack = false;
     ref.current.loadFailed = null;
     const next = !current
       ? initialSync(data ?? empty, version)
-      : wentBack
+      : back
         ? restart(current, data ?? empty, version)
         : rebase(current, data ?? empty, version);
     setStateDocId(`${type}:${id}`);
@@ -393,7 +398,7 @@ export const useSharedDoc = <T>(
       ref.current.missedDoc = false;
       catchUpRef.current();
     }
-    if (wentBack) pumpRef.current();
+    if (back) pumpRef.current();
   }, [clearOfflineIfDrained, put, type, empty]);
 
   // Catch up from our version. One at a time; a second ask joins the first.
@@ -432,6 +437,9 @@ export const useSharedDoc = <T>(
       put(next);
       clearOfflineIfDrained(next);
     })().finally(() => {
+      // Opening another document drops the lock; one for that document may
+      // be running by now.
+      if (ref.current.catchingUp !== run) return;
       ref.current.catchingUp = null;
       if (ref.current.missedDoc && ref.current.sync && !ref.current.wentBack) {
         ref.current.missedDoc = false;
