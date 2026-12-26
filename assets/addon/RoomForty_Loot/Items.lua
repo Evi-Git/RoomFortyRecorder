@@ -151,7 +151,10 @@ function Items.Reset()
   cache, worn = {}, nil
 end
 
-RF.RegisterCallback("ENCOUNTER_STARTED", Items, function() Items.Freeze() end)
+RF.RegisterCallback("ENCOUNTER_STARTED", Items, function()
+  worn = nil
+  if Loot.IsEnabled() then Items.Freeze() end
+end)
 if RF.IsWoW then
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("ITEM_DATA_LOAD_RESULT")

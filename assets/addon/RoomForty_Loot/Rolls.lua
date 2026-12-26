@@ -15,6 +15,7 @@ local DIFFICULTIES = { [14] = true, [15] = true, [16] = true } -- Normal, Heroic
 local EPIC = 4
 local GATHER_QUIET, GATHER_MAX = 3, 10 -- seconds
 local WORD_TTL = 60 -- how long windows and the leader's word about one item are remembered
+local WORD_AHEAD = 5 -- a word this much older than a window was about a drop we never saw
 local KILL_AGE = 600
 local EXPIRY_MARGIN = 2 -- a window closing this near its end has timed out
 local DEFAULT_ROLL_MS = 30000
@@ -27,6 +28,7 @@ local MAX_LINK = 200
 local open = {} -- rollID -> { l, expires, timed, done, mine, b, d } for every roll still up
 local unread = {} -- rollID -> until when a window whose item we can't read (yet) stops every pass
 local settledAt, passEra = 0, 0
+local retry = {} -- rollID -> the look we still have to take at it
 local rolled = {} -- rollID -> the type anyone (hand, us, another addon) rolled
 local cantWin = {} -- item string -> we told the leader already, since the last kill
 local first, last = nil, nil -- the gathering window
@@ -124,6 +126,17 @@ local function raidDifficulty()
   if RF.IsSecret(kind) or kind ~= "raid" then return nil end
   difficulty = int(difficulty)
   return difficulty and DIFFICULTIES[difficulty] and difficulty or nil
+end
+
+--- Surely not a raid boss's drop: a dungeon, LFR or the open world. A raid whose
+--- difficulty we can't read (yet) is not that.
+local function notOurs()
+  if type(IsInInstance) ~= "function" or type(GetInstanceInfo) ~= "function" then return false end
+  local _, kind = IsInInstance()
+  local _, _, difficulty = GetInstanceInfo()
+  if RF.IsSecret(kind) or kind == nil then return false end
+  difficulty = int(difficulty) or 0
+  return kind ~= "raid" or (difficulty ~= 0 and not DIFFICULTIES[difficulty])
 end
 
 local function recentKill()
@@ -268,7 +281,11 @@ end
 --- Count a window once, also when it is picked up again after a /reload.
 local function see(rollID, l)
   local t = tally(l)
-  if not t.ids[rollID] then t.n, t.ids[rollID] = t.n + 1, true end
+  if t.ids[rollID] then return end
+  -- The leader rolled on more than we saw, a while ago: someone who can't loot a
+  -- boss gets no window for it. That word must not pass this later drop.
+  if t.word > t.n and RF.ServerTime() - (t.wordAt or 0) > WORD_AHEAD then t.word = t.n end
+  t.n, t.ids[rollID] = t.n + 1, true
 end
 
 --- A window or a zone-in: more windows may be right behind it, so wait.
@@ -305,7 +322,7 @@ end
 local function leaderRolled(roll)
   if not active or roll.by == RF.GetPlayerKey() then return end
   local t = tally(roll.itemString)
-  t.word = t.word + roll.count
+  t.word, t.wordAt = t.word + roll.count, RF.ServerTime()
   passWhatWeMay()
 end
 
@@ -322,7 +339,7 @@ end
 
 local function startRoll(rollID, rollTime, tries)
   rollID = int(rollID)
-  if not rollID then return end
+  if not rollID or notOurs() then return end
   if open[rollID] then
     if RF.Now() < open[rollID].expires then return end
     forget(rollID)
@@ -340,7 +357,11 @@ local function startRoll(rollID, rollTime, tries)
   if not l then
     -- The client can lag behind the event; look again shortly.
     if (late or info and link == nil) and (tries or 1) < LINK_TRIES then
-      after(1, function() startRoll(rollID, rollTime and rollTime - 1000, (tries or 1) + 1) end)
+      local try = {}
+      retry[rollID] = try
+      after(1, function()
+        if retry[rollID] == try then startRoll(rollID, rollTime and rollTime - 1000, (tries or 1) + 1) end
+      end)
     elseif info and link ~= nil then
       unread[rollID] = nil -- read, and no item: no copy of one either
       if not Loot.Running() then passWhatWeMay() end
@@ -394,6 +415,9 @@ local function cancelRoll(rollID)
     end
   end
   forget(rollID)
+  retry[rollID] = nil
+  -- Closed before we could read it: only the leader's word on it still matters.
+  if unread[rollID] then unread[rollID] = math.min(unread[rollID], RF.Now() + WORD_TTL) end
 end
 
 --- Rolls still up after a /reload or a disconnect. The leader rolls on those not
@@ -495,7 +519,7 @@ local function stop()
   local db = RF.Profile.GetDB()
   db.lootRolls[RF.GetPlayerKey()] = nil
   if not next(db.lootRolls) then db.lootRolls = nil end
-  open, rolled, unread, cantWin = {}, {}, {}, {}
+  open, rolled, unread, retry, cantWin = {}, {}, {}, {}, {}
   settledAt = 0
 end
 

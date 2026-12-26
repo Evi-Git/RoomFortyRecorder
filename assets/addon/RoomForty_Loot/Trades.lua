@@ -140,7 +140,11 @@ function Trades.Reconcile(sid)
     for i, item in pairs(s.items) do
       for copy, award in pairs(item.awards) do
         if award.r and award.by == me and item.l then
-          if award.c then writeRow(s, i, copy, award) else tombstone(award.r) end
+          if award.c then
+            writeRow(s, i, copy, award)
+          elseif not Loot.MayComeBack(s.id, i, copy, award.r) then
+            tombstone(award.r)
+          end
         elseif award.r and award.c and rows[award.r] and not rows[award.r].undone and item.l then
           writeRow(s, i, copy, award) -- another lead changed the answer on ours
         end
@@ -157,22 +161,21 @@ function Trades.Reconcile(sid)
     local s = not row.undone and row.sid and sessions[row.sid]
     local item = s and s.items[row.i]
     local award = item and item.awards[row.k]
-    if award and (award.r ~= id or award.c == nil) then tombstone(id) end
+    if award and (award.r ~= id or award.c == nil) and not Loot.MayComeBack(row.sid, row.i, row.k, id) then
+      tombstone(id)
+    end
   end
   trimRows()
 end
 
--- A new winner over someone else's award: the old id is gone from the session
--- afterwards, and their Toolkit may already have sent it, so note it now.
-local plainAward = Loot.Award
-function Loot.Award(sid, i, copy, winner, answerId)
-  local s = Loot.Get(sid)
-  local cur = s and not s.x and s.items[i] and s.items[i].awards[copy]
-  local before = cur and cur.r
-  local ok = plainAward(sid, i, copy, winner, answerId)
-  if ok and before and s.items[i].awards[copy].r ~= before then tombstone(before) end
-  return ok
-end
+-- A new winner over an award, or an undo of one: the old id is gone from the session
+-- afterwards, and its maker's Toolkit may already have sent it, so note it. Only
+-- once ours is out: until then it can still be taken back.
+RF.RegisterCallback("LOOT_AWARD_SETTLED", Trades, function(_, award)
+  local prev = award.prev
+  if prev.c and (award.c == nil or prev.r ~= award.r) then tombstone(prev.r) end
+end)
+RF.RegisterCallback("LOOT_AWARD_LOST", Trades, function(_, r) tombstone(r) end)
 
 -- ---- What is owed ----------------------------------------------------------
 
@@ -436,7 +439,11 @@ function Trades.Fill()
     end
   end
   local used, placed, over = {}, 0, 0
-  for _, e in ipairs(myRealEntries()) do
+  local owed, others = myRealEntries(), {}
+  for _, e in ipairs(owed) do
+    if e.winner ~= trade.partner and bags[e.key] then others[bags[e.key]] = true end
+  end
+  for _, e in ipairs(owed) do
     local id = Setup.ItemId(e.l) or 0
     if e.winner ~= trade.partner then
       -- not theirs
@@ -448,7 +455,8 @@ function Trades.Fill()
       -- The promised one first; if the game refuses it, the next that fits.
       local list = { bags[e.key] }
       for _, b in ipairs(candidates[e.key] or {}) do
-        if b ~= bags[e.key] then list[#list + 1] = b end
+        -- Never the copy the window has promised to somebody else.
+        if b ~= bags[e.key] and not others[b] then list[#list + 1] = b end
       end
       for _, b in ipairs(list) do
         local id2 = b.bag .. ":" .. b.slot
@@ -955,15 +963,24 @@ RF.RegisterCallback("ENCOUNTER_ENDED", Trades, function()
   inEncounter = false
   fightEnds()
 end)
-RF.RegisterCallback("MODULE_TOGGLED", Trades, function(_, name)
-  if name == "Loot" then
-    trade = nil
-    Trades.Queue()
+local function followSwitch()
+  if not Loot.IsEnabled() then
+    trade, wantOpen = nil, false
+    if ui and ui.frame:IsShown() and #entries() == 0 then ui.frame:Hide() end
   end
+  Trades.Queue()
+end
+RF.RegisterCallback("MODULE_TOGGLED", Trades, function(_, name)
+  if name == "Loot" then followSwitch() end
+end)
+RF.RegisterCallback("PROFILE_CHANGED", Trades, followSwitch)
+RF.RegisterCallback("SETTING_CHANGED", Trades, function(_, key)
+  if key == "modules.Loot.enabled" then followSwitch() end
 end)
 Loot.Words.trades = function() Trades.Open() end
 
 RF.RegisterCallback("CORE_READY", Trades, function()
+  if not Loot.IsEnabled() and not next(Loot.Sessions()) then return end
   Trades.Reconcile()
   Trades.Queue()
 end)

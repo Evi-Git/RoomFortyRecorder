@@ -16,6 +16,7 @@ local OUTBOX_AGE = 24 * 3600
 local ROLL_AGE = 60
 local HAND_OVER_AGE = 12 * 3600 -- never into the next raid night
 local SYNC_AGAIN = 20 -- seconds before the same asker is answered again
+local SEND_TRIES = 3
 -- Changes others must hear: saved until they leave. L_SYNC and L_STATE are
 -- asked for afresh instead.
 local SAVED = {
@@ -218,9 +219,10 @@ local function leadSender(sender)
   return key and RF.Comms.IsAuthorizedOfficerSender(sender) and key or nil
 end
 
---- True when we may open, award and ask again: on the council, with assist.
+--- True when we may open, award and ask again: on the council, with assist. Never
+--- outside a group: nobody would hear of it, yet it would reach the ledger.
 function Loot.AmLead()
-  return leadSender(RF.GetPlayerNameRealm()) ~= nil
+  return inGroup() and leadSender(RF.GetPlayerNameRealm()) ~= nil
 end
 
 -- ---- Loot leader -----------------------------------------------------------
@@ -349,6 +351,30 @@ local function forget(key, entry)
   db().lootOutbox[key] = nil
 end
 
+--- An award has left, or never will: from here on it stands, so the one it took
+--- the place of is over for good.
+local function settle(entry)
+  if entry.kind == "L_AWARD" and entry.prev then
+    RF.FireCallback("LOOT_AWARD_SETTLED", { r = entry.data.r, c = entry.data.c, prev = entry.prev })
+  end
+end
+
+local function awardKey(sid, i, copy)
+  return "award" .. sid .. ":" .. i .. ":" .. copy
+end
+
+--- Would award `r` stand again if what replaced it is never sent? Until that is
+--- settled the ledger must not hear that it is gone: it never takes an id back.
+function Loot.MayComeBack(sid, i, copy, r)
+  local s = db().lootSessions[sid]
+  local award = s and s.items[i] and s.items[i].awards[copy]
+  local key = award and (award.by .. "|" .. awardKey(sid, i, copy))
+  local waiting = key and db().lootOutbox[key]
+  if waiting and waiting.prev and waiting.prev.c and waiting.prev.r == r then return true end
+  local prev = inflight and inflight.key == key and inflight.entry.prev
+  return prev and prev.c ~= nil and prev.r == r or false
+end
+
 local function stale(entry)
   return RF.ServerTime() - entry.at > OUTBOX_AGE
     or (entry.data.s ~= nil and not db().lootSessions[entry.data.s])
@@ -406,8 +432,9 @@ local function takeBackUnsent()
   if not why then return end
   if flying then
     inflight = nil
-    if RF.Comms.GetQueueLength() == 0 then -- it has left
+    if flying.sent then
       forget(flying.key, flying.entry)
+      settle(flying.entry)
       flying = nil
     end
   end
@@ -425,8 +452,8 @@ end
 
 --- Hand Comms one message at a time, and only when its queue is empty: past 128
 --- queued it drops the oldest, and each further send while the game throttles us
---- counts against the packet at the front. A message stays saved until that
---- queue has emptied again, as Comms forgets its queue on /reload.
+--- counts against the packet at the front. A message stays saved until Comms says
+--- it is out, as Comms forgets its queue on /reload and can drop from it.
 pump = function()
   if registered and inGroup() then takeBackUnsent() end
   while registered and inGroup() and (inflight or outOrder[1]) do
@@ -435,17 +462,30 @@ pump = function()
       return
     end
     if inflight then
-      forget(inflight.key, inflight.entry)
+      local was = inflight
       inflight = nil
+      -- Dropped, not sent: once more, unless a newer value waits under its key.
+      if not was.sent and was.tries < SEND_TRIES and outbox[was.key] == was.entry then
+        was.entry.tries = was.tries
+        queued[was.key] = true
+        table.insert(outOrder, 1, was.key)
+        schedulePump()
+        return
+      end
+      forget(was.key, was.entry)
+      settle(was.entry)
     else
       local key = table.remove(outOrder, 1)
       queued[key] = nil
       local entry = outbox[key]
       if entry and stale(entry) then
         forget(key, entry)
+        settle(entry)
       elseif entry then
-        inflight = { key = key, entry = entry }
-        RF.Comms.Send(entry.kind, entry.data)
+        local now = { key = key, entry = entry, tries = (entry.tries or 0) + 1 }
+        inflight = now
+        local _, _, _, failed = RF.Comms.Send(entry.kind, entry.data, nil, nil, function() now.sent = true end)
+        if failed then now.tries = SEND_TRIES end -- too long for Comms: it always will be
       end
     end
   end
@@ -460,8 +500,10 @@ local function trimSaved()
     if not oldest or entry.n < saved[oldest].n then oldest = key end
   end
   if count > MAX_OUTBOX then
+    local entry = saved[oldest]
     saved[oldest] = nil
     outbox[oldest] = nil
+    settle(entry)
   end
 end
 
@@ -493,6 +535,7 @@ local function loadOutbox()
   for key, entry in pairs(saved) do
     if RF.ServerTime() - entry.at > OUTBOX_AGE then
       saved[key] = nil
+      settle(entry)
     else
       outN = math.max(outN, entry.n)
       if entry.by == me then keys[#keys + 1] = key end
@@ -602,7 +645,23 @@ local function applyAwardData(sid, i, data, q, by)
   end
   if not k or not r then return end
   withSession(sid, function(s)
-    if Session.ApplyAward(s, i, k, winner, a, r, q, by) then changed(sid, i) end
+    if Session.ApplyAward(s, i, k, winner, a, r, q, by) then return changed(sid, i) end
+    -- Two leads awarded the same copy at once and this one lost. Its maker may be
+    -- gone before hearing so, with its row on the way to the ledger.
+    local cur = s.items[i].awards[k]
+    if not cur or cur.r == r then return end
+    -- Lost to one of ours that is still waiting to go out: then this is the one to
+    -- go back to if ours never does.
+    local mine = outbox[RF.GetPlayerKey() .. "|" .. awardKey(sid, i, k)]
+    if mine and mine.data.q == cur.q and mine.by == cur.by then
+      if not mine.prev or Session.Newer(q, by, mine.prev) then
+        mine.prev = { c = winner, a = a, r = r, q = q, by = by }
+        return
+      elseif mine.prev.r == r then
+        return
+      end
+    end
+    if Setup.AmCouncil() then RF.FireCallback("LOOT_AWARD_LOST", r) end
   end)
 end
 
@@ -727,6 +786,31 @@ local function syncable(only)
   return list
 end
 
+--- A number for everything a session holds, whatever the order: two council
+--- members with the same one have the same session.
+local function digest(s)
+  local sum = 0
+  local function add(v)
+    if v and v.q then sum = (sum + v.q % 2147483647) % 2147483647 end
+  end
+  add(s.open)
+  add(s.closed)
+  for _, item in pairs(s.items) do
+    add(item.stamp)
+    add(item.st)
+    add(item.again)
+    for _, a in pairs(item.awards) do
+      add(a)
+      add(a.given)
+    end
+    for _, a in pairs(item.answers) do add(a) end
+    for _, mine in pairs(item.votes) do
+      for _, v in pairs(mine) do add(v) end
+    end
+  end
+  return sum
+end
+
 local function postState(data)
   outSeq = outSeq + 1
   post("state" .. outSeq, "L_STATE", data)
@@ -785,7 +869,7 @@ local function sendReply(asker)
   for _, s in ipairs(list) do
     postState({
       s = s.id, to = asker,
-      m = { b = s.b, d = s.d, t = s.t, n = s.n, q = s.open.q, by = s.open.by },
+      m = { b = s.b, d = s.d, t = s.t, n = s.n, q = s.open.q, by = s.open.by, h = digest(s) },
       cl = s.closed and { q = s.closed.q, by = s.closed.by } or nil,
     })
   end
@@ -847,7 +931,9 @@ function handle.L_STATE(data, sender)
   if to ~= me then
     local reply = to and replies[to]
     if reply then
-      if data.s and data.m then reply.want[data.s] = nil end
+      -- They may have missed something we have: stay quiet only if we hold the same.
+      local s = type(data.m) == "table" and db().lootSessions[data.s]
+      if s and int(data.m.h, 0, 2147483647) == digest(s) then reply.want[data.s] = nil end
       if data.ld then
         -- Ours still matters when it is newer, or says that theirs has ended.
         local mine = handOver()
@@ -1082,7 +1168,7 @@ local function award(sid, i, copy, winner, a)
   local q = nextQ()
   -- What to go back to if this is never sent: an award still waiting here never
   -- stood for anyone else, so what stood before that one.
-  local key, prev = "award" .. sid .. ":" .. i .. ":" .. copy, cur
+  local key, prev = awardKey(sid, i, copy), cur
   local unsent = outbox[RF.GetPlayerKey() .. "|" .. key]
   if unsent and unsent ~= (inflight and inflight.entry) and cur and unsent.data.q == cur.q then prev = unsent.prev end
   -- The ledger skips ids it knows, so a new winner needs a new one. A changed
@@ -1193,7 +1279,9 @@ function Loot:OnEnable()
 end
 
 function Loot:OnDisable()
+  local unsent = db().lootOutbox
   db().lootOutbox = {} -- switched off means nothing fires later
+  for _, entry in pairs(unsent) do settle(entry) end
   if not registered then return end
   registered = false
   for _, kind in ipairs(KINDS) do
