@@ -11,6 +11,7 @@
 // Sims and the ledger are server-owned (HTTP only, see api.ts).
 import type { CollabOp } from '../plans/model';
 import type { RosterData } from '../roster/model';
+import { dateOk, zonedDate, zonedToUtc } from '../calendar/model';
 
 export type { CollabOp };
 
@@ -313,6 +314,20 @@ export const EMPTY_SETTINGS: LootSettings = {
   responses: DEFAULT_RESPONSES,
 };
 
+/**
+ * The start to save for a season's start date (yyyy-mm-dd, guild time): midnight
+ * there, or `previous` when its date is still the same. NaN for no date.
+ */
+export const seasonStartAt = (
+  date: string,
+  tz: string,
+  previous?: number,
+): number => {
+  if (previous !== undefined && zonedDate(previous, tz) === date)
+    return previous;
+  return dateOk(date) ? zonedToUtc(date, '00:00', tz) : NaN;
+};
+
 /** The season an instant falls in (latest `startAt <= at`), or null. */
 export const seasonAt = (
   settings: Pick<LootSettings, 'seasons'>,
@@ -363,6 +378,8 @@ export type LootTableRaid = {
   id: number;
   name: string;
   bosses: LootTableBoss[];
+  /** Blizzard's journal has no raid with this id. */
+  missing?: true;
 };
 
 export type LootTable = {

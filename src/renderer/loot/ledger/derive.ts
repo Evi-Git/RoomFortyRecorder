@@ -155,10 +155,13 @@ export const groupByBoss = (
   const map = new Map<string, BossLedgerSummary>();
   rows.forEach((r) => {
     const bossName = r.bossName.trim() || 'Unknown boss';
+    // By name first: awards imported before the raid zone was set have no id.
+    const norm = r.bossName.toLowerCase().replace(/[^a-z0-9]/g, '');
+    // A name with no a-z or 0-9 (another script) and no id keeps its own group.
     const key =
-      r.encounterId !== null
+      !norm && r.encounterId !== null
         ? `enc:${r.encounterId}`
-        : `name:${bossName.toLowerCase()}`;
+        : `name:${norm || r.bossName.trim().toLowerCase()}`;
     let entry = map.get(key);
     if (!entry) {
       entry = {
@@ -170,6 +173,7 @@ export const groupByBoss = (
       };
       map.set(key, entry);
     }
+    entry.encounterId ??= r.encounterId;
     entry.rows.push(r);
     if (isCouncilKind(r.kind)) entry.councilCount += 1;
   });

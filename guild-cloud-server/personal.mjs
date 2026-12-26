@@ -49,6 +49,9 @@ export class PersonalError extends Error {
 }
 const bad = (message) => new PersonalError(400, message);
 
+const isId = (v) => Number.isSafeInteger(v) && v > 0;
+const isList = (v, max, ok) => Array.isArray(v) && v.length > 0 && v.length <= max && v.every(ok);
+
 const OVERRIDE_FIELDS = {
   hidden: (v) => typeof v === 'boolean',
   muted: (v) => typeof v === 'boolean',
@@ -57,6 +60,16 @@ const OVERRIDE_FIELDS = {
   text: isText,
   soundName: isText,
   ttsText: isText,
+  // Everything else a reminder has, so a plan line can be changed like one's own.
+  spellId: isId,
+  itemId: isId,
+  displayType: isText,
+  colors: (v) => isList(v, 4, isFiniteNum),
+  duration: isFiniteNum,
+  ttsDisabled: (v) => typeof v === 'boolean',
+  ttsTimer: isFiniteNum,
+  glowUnits: (v) => isList(v, 64, isText),
+  tag: isText,
 };
 
 const isPrimitive = (v) =>
@@ -81,7 +94,7 @@ const cleanOverrides = (raw, where) => {
     for (const [field, ok] of Object.entries(OVERRIDE_FIELDS)) {
       if (!Object.hasOwn(value, field)) continue;
       if (!ok(value[field])) throw bad(`${where}: override "${id}" has a bad "${field}".`);
-      kept[field] = value[field];
+      kept[field] = Array.isArray(value[field]) ? [...value[field]] : value[field];
     }
     // Only unknown fields: nothing to keep.
     if (Object.keys(kept).length) out[id] = kept;

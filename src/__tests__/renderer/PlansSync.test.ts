@@ -7,6 +7,7 @@ import {
   rebase,
   receive,
   refuse,
+  restart,
   viewOf,
 } from '../../renderer/plans/sync';
 import { EMPTY_PLAN, PlanData } from '../../renderer/plans/model';
@@ -78,7 +79,7 @@ describe('sync', () => {
 
   it('shows our pending change on top of the server copy', () => {
     const s = queue(initialSync(withRow, 3), { opId: 'a', ops: setT(1) });
-    expect(viewOf(s).timeline.pullId).toBe('p1');
+    expect(viewOf(s, 'plan').timeline.pullId).toBe('p1');
     expect(s.base.timeline.pullId).toBeNull();
   });
 
@@ -99,7 +100,7 @@ describe('sync', () => {
     s = r.state;
     s = receive(s, { version: 4, ops: setT(9), opId: 'other' }).state;
     // Someone else's change lands under ours.
-    expect(viewOf(s).timeline.pullId).toBe('p1');
+    expect(viewOf(s, 'plan').timeline.pullId).toBe('p1');
     s = receive(s, { version: 5, ops: setT(1), opId: 'a' }).state;
     expect(s.pending).toEqual([]);
     expect(s.version).toBe(5);
@@ -131,5 +132,122 @@ describe('sync', () => {
   it('ignores an older copy', () => {
     const s = initialSync(withRow, 5);
     expect(rebase(s, EMPTY_PLAN, 4)).toBe(s);
+  });
+
+  it('takes an older copy when the server went back, keeping what is unsent', () => {
+    let s = queue(initialSync(withRow, 5), { opId: 'a', ops: setT(1) });
+    s = queue(accept(s, 'a', 7).state, { opId: 'b', ops: setT(2) });
+    s = restart(s, EMPTY_PLAN, 4);
+    expect(s.version).toBe(4);
+    expect(s.base).toBe(EMPTY_PLAN);
+    // 'a' was accepted by the server that lost it: it goes out again.
+    expect(s.accepted).toEqual({});
+    expect(s.pending.map((p) => p.opId)).toEqual(['a', 'b']);
+  });
+
+  // One waiting change on a document of `type`, on top of `base`.
+  const shown = (type: string, base: unknown, path: string[], value: unknown) =>
+    viewOf(
+      queue(initialSync(base, 3), {
+        opId: 'a',
+        ops: [{ op: 'set', path, value }],
+      }),
+      type,
+    );
+
+  it.each([
+    ['plan', 'rows', 'inactive'],
+    ['plan', 'cds', 't'],
+    ['plan', 'notes', 't'],
+    ['plan', 'abilities', 'hidden'],
+    ['roster', 'players', 'note'],
+    ['roster', 'chars', 'status'],
+    ['setup', 'bosses', 'off'],
+    ['calendar', 'schedules', 'until'],
+  ])(
+    'a waiting change to a removed %s %s item shows nothing',
+    (type, section, field) => {
+      const gone = { [section]: {} };
+      expect(shown(type, gone, [section, 'x', field], 1)).toEqual(gone);
+      expect(
+        shown(type, { [section]: { x: { a: 1 } } }, [section, 'x', field], 1),
+      ).toEqual({ [section]: { x: { a: 1, [field]: 1 } } });
+    },
+  );
+
+  it('leaves out a waiting increment too, but not on an item just added', () => {
+    const inc = { op: 'inc' as const, path: ['notes', 'n1', 't'], by: 5 };
+    const base = initialSync(EMPTY_PLAN, 3);
+    expect(
+      viewOf(queue(base, { opId: 'a', ops: [inc] }), 'plan').notes,
+    ).toEqual({});
+    const added = queue(base, {
+      opId: 'a',
+      ops: [
+        { op: 'set', path: ['notes', 'n1'], value: { t: 1, text: 'x' } },
+        inc,
+      ],
+    });
+    expect(viewOf(added, 'plan').notes).toEqual({ n1: { t: 6, text: 'x' } });
+  });
+
+  const CHAR = { items: { '1': { rank: 1 } }, got: {}, want: {} };
+
+  it.each([
+    ['a removed character, its whole section', ['chars', 'c', 'items']],
+    ['a removed character, a new item', ['chars', 'c', 'items', '1']],
+    ['a removed character, a got time', ['chars', 'c', 'got', '1']],
+    [
+      'a removed character, an item field',
+      ['chars', 'c', 'items', '1', 'note'],
+    ],
+  ])('a waiting wishlist change to %s shows nothing', (_name, path) => {
+    expect(shown('wishlist', { chars: {} }, path, 1)).toEqual({ chars: {} });
+  });
+
+  it('leaves out a field of a removed wishlist item', () => {
+    const doc = { chars: { c: CHAR } };
+    expect(
+      shown('wishlist', doc, ['chars', 'c', 'items', '2', 'note'], 'x'),
+    ).toEqual(doc);
+    expect(
+      shown('wishlist', doc, ['chars', 'c', 'items', '1', 'note'], 'x'),
+    ).toEqual({
+      chars: { c: { ...CHAR, items: { '1': { rank: 1, note: 'x' } } } },
+    });
+  });
+
+  it('shows changes to a wishlist character added by an earlier one', () => {
+    const state = queue(initialSync<object>({ chars: {} }, 3), {
+      opId: 'a',
+      ops: [
+        { op: 'set', path: ['chars', 'c'], value: CHAR },
+        { op: 'set', path: ['chars', 'c', 'items', '1', 'rank'], value: 2 },
+        { op: 'set', path: ['chars', 'c', 'got', '1'], value: 5 },
+      ],
+    });
+    expect(viewOf(state, 'wishlist')).toEqual({
+      chars: { c: { items: { '1': { rank: 2 } }, got: { '1': 5 }, want: {} } },
+    });
+  });
+
+  it('leaves out a waiting change to a removed setup seat', () => {
+    const gone = { seats: { '1': {} } };
+    expect(shown('setup', gone, ['seats', '1', 'p', 'role'], 'x')).toEqual(
+      gone,
+    );
+    expect(shown('setup', gone, ['seats', '1', 'p'], { role: 'x' })).toEqual({
+      seats: { '1': { p: { role: 'x' } } },
+    });
+  });
+
+  it.each([
+    ['signups', 'nights'],
+    ['calendar', 'marks'],
+    ['setup', 'seats'],
+  ])('%s %s still make their parents', (type, section) => {
+    expect(shown(type, {}, [section, 'n1', 'p1'], 'x')).toEqual({
+      [section]: { n1: { p1: 'x' } },
+    });
   });
 });

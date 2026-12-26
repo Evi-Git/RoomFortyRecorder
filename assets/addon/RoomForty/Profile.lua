@@ -50,11 +50,19 @@ Profile.DEFAULTS = {
   ["modules.Loot.enabled"] = false, -- Off until the guild moves over from RCLootCouncil
   ["modules.Loot.muted"] = false,
   ["loot.run"] = false, -- Loot leader only: roll on every drop and ask the raid
-  ["modules.Timers.enabled"] = true,
+  ["modules.Timers.enabled"] = false,
   ["modules.Timers.muted"] = false,
 
+  -- Boss timers (RoomForty_Timers)
+  ["timers.estimates"] = true,
+  ["timers.useGuesses"] = false,
+  ["timers.hideBlizzard"] = false, -- turned on with our own bars; until then nothing would be left
+  ["timers.soonAt"] = 5,
+  ["timers.pullCount"] = false,
+  ["timers.resultLines"] = true,
+
   -- Reminder display defaults + independent display groups (GQ-11 Preview Mode)
-  ["reminders.displayMode"] = "bar", -- Default group when a reminder omits displayType: "bar" | "icon" | "text" | "circle"
+  ["reminders.displayMode"] = "icontext", -- Default style when a reminder omits displayType: "icontext" | "text" (the Big Text group) | "bar" | "icon" | "circle"
   ["reminders.growth"] = "DOWN", -- Bars growth: "DOWN" | "UP"
   ["reminders.lookahead"] = 8,
   ["reminders.barWidth"] = 268,
@@ -161,7 +169,7 @@ Profile.SCHEMA = {
 
   { key = "modules.Reminders.enabled", pillar = "Reminders", page = "Combat Displays", label = "Enable Reminders Module", kind = "toggle", desc = "Turn on or off independently so you can safely dual-run alongside other raid addons." },
   { key = "modules.Reminders.muted", pillar = "Reminders", page = "Combat Displays", label = "Mute Reminders Audio", kind = "toggle", desc = "Keep on-screen visuals active while silencing reminder audio during dual-run." },
-  { key = "reminders.displayMode", pillar = "Reminders", page = "Combat Displays", label = "Default Display Style", kind = "select", options = { { "bar", "Bars" }, { "icon", "Icons" }, { "text", "Big Text" }, { "circle", "Circles" } }, desc = "Default display group used when a reminder does not pick its own style." },
+  { key = "reminders.displayMode", pillar = "Reminders", page = "Combat Displays", label = "Default Display Style", kind = "select", options = { { "icontext", "Big Text + Icon" }, { "text", "Big Text" }, { "bar", "Bars" }, { "icon", "Icons" }, { "circle", "Circles" } }, desc = "Style used when a reminder does not pick its own." },
   { key = "reminders.growth", pillar = "Reminders", page = "Combat Displays", label = "Bar Stack Direction", kind = "select", options = { { "DOWN", "Down" }, { "UP", "Up" } }, desc = "Direction reminder bars stack away from the Bars anchor." },
   { key = "reminders.lookahead", pillar = "Reminders", page = "Combat Displays", label = "Lookahead Window (sec)", kind = "slider", min = 3, max = 30, step = 1, desc = "How many seconds ahead upcoming reminders appear on screen." },
   { key = "reminders.barWidth", pillar = "Reminders", page = "Combat Displays", label = "Bar Width (px)", kind = "slider", min = 160, max = 420, step = 4, desc = "Width of reminder timer bars." },
@@ -195,7 +203,7 @@ Profile.SCHEMA = {
   { key = "qol.autoAcceptGuildInvites", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Accept Guild Invites", kind = "toggle", desc = "Automatically accepts party or raid invites from guildmates while out of combat." },
   { key = "qol.autoPromoteOfficers", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Promote Guild Officers", kind = "toggle", desc = "Automatically promotes qualifying guild officers to raid assistant when you lead a raid." },
   { key = "qol.officerRankIndex", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Officer Rank Threshold", kind = "slider", min = 1, max = 10, step = 1, desc = "Promotes guild members at or above this rank number (1 = Guild Master, 2 = rank 2, etc.)." },
-  { key = "qol.alwaysPromote", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Always Promote Names", kind = "text", placeholder = "Name1, Name2", desc = "Comma-separated character names always promoted to raid assistant when you lead a raid (add -Realm for cross-realm players)." },
+  { key = "qol.alwaysPromote", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Always Promote Names", kind = "text", placeholder = "Name1, Name2", desc = "Comma-separated character names always promoted to raid assistant when you lead a raid (add -Realm for cross-realm players, and keep the commas: a realm can have spaces)." },
 
   { key = "qol.consumablesEnabled", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Consumable Drop Notices", kind = "toggle", desc = "Shows an on-screen notice when a group member drops a Soulwell, Feast, Cauldron, or Repair Bot." },
   { key = "qol.consumableSoulwell", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Soulwell Notices", kind = "toggle", desc = "Announces Warlock Soulwells dropped by group members." },
@@ -221,8 +229,11 @@ Profile.SCHEMA = {
   { key = "qol.combatTimerFontSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Size", kind = "slider", min = 10, max = 32, step = 1, desc = "Size of the combat timer numbers." },
   { key = "qol.combatTimerTextSide", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Side", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }, desc = "Which side of the icon the time is on." },
 
-  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Independent toggle for RoomForty Boss Timers once installed." },
-  { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timer bars visible while muting timer alert sounds." },
+  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Sounds, countdowns and a line after each pull. No bars yet. Off by default, so BigWigs or DBM works as before." },
+  { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timers running but without sounds or spoken numbers." },
+  { key = "timers.estimates", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Estimate Timers", kind = "toggle", desc = "When Blizzard sends no boss timers, uses the times from a saved pull. Estimates are marked and silent." },
+  { key = "timers.pullCount", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Count the Pull Aloud", kind = "toggle", desc = "Speaks the last seconds of a pull timer. Stays quiet with BigWigs or DBM." },
+  { key = "timers.resultLines", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Kill and Wipe Lines", kind = "toggle", desc = "Says in your chat how a boss pull went. BigWigs and DBM print their own, so with them this stays quiet." },
 
   { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
   { key = "loot.run", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Run Loot Council When I Lead Loot", kind = "toggle", desc = "Your addon rolls on every raid drop for the guild and asks everyone what they want. Only counts while you are the loot leader." },
@@ -358,6 +369,8 @@ function Profile.GetRevision()
   return revision
 end
 
+local ACCOUNT_KEY = "core.specProfileSync"
+
 local function ensureDB()
   if type(_G.RoomFortyDB) ~= "table" then
     _G.RoomFortyDB = {}
@@ -377,6 +390,16 @@ local function ensureDB()
     migrateProfileLegacyFields(prof)
   end
   db.specProfiles = db.specProfiles or {}
+  -- The spec switch is one per account: kept in a profile, switching profiles
+  -- turned it off. Older saves carry it in the profiles; on anywhere means on.
+  for _, prof in pairs(db.profiles) do
+    local saved = prof.overrides and prof.overrides[ACCOUNT_KEY]
+    if saved ~= nil then
+      if saved == true or db.specProfileSync == nil then db.specProfileSync = saved == true end
+      prof.overrides[ACCOUNT_KEY] = nil
+      if prof.guildSnapshot then prof.guildSnapshot[ACCOUNT_KEY] = nil end
+    end
+  end
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
   db.lootAwards = db.lootAwards or {}
@@ -453,6 +476,7 @@ function Profile.CreateProfile(name, copyFromName)
       overrides = copyValue(src.overrides or {}),
       guildSnapshot = copyValue(src.guildSnapshot or {}),
       anchors = copyValue(src.anchors or {}),
+      timerChoices = copyValue(src.timerChoices),
       _migratedNoteViewMode = true,
       _migratedRemindersAnchor = true,
       _migratedNoteAnchor = true,
@@ -523,13 +547,10 @@ function Profile.BindCurrentSpec(profileName)
   if not db.profiles[name] then
     db.profiles[name] = { overrides = {}, guildSnapshot = {}, anchors = {} }
   end
-  if type(GetSpecialization) == "function" and type(GetSpecializationInfo) == "function" then
-    local idx = GetSpecialization()
-    local specId = idx and GetSpecializationInfo(idx)
-    if specId and not RF.IsSecret(specId) then
-      db.specProfiles[specId] = name
-      return specId, name
-    end
+  local specId = RF.GetSpecInfo()
+  if specId and not RF.IsSecret(specId) then
+    db.specProfiles[specId] = name
+    return specId, name
   end
   return nil, name
 end
@@ -552,6 +573,11 @@ end
 
 --- Effective value: Personal Override when set, else Guild Default.
 function Profile.Get(key)
+  if key == ACCOUNT_KEY then
+    local saved = ensureDB().specProfileSync
+    if saved ~= nil then return saved end
+    return Profile.GetGuildDefault(key)
+  end
   local p = Profile.GetActiveProfile()
   if p.overrides[key] ~= nil then
     return p.overrides[key]
@@ -568,6 +594,9 @@ end
 ---   "override" -> personal override active, guild default unchanged since override
 ---   "updated"  -> personal override active AND guild default changed since override
 function Profile.GetProvenance(key)
+  if key == ACCOUNT_KEY then
+    return Profile.Get(key) == Profile.GetGuildDefault(key) and "guild" or "override"
+  end
   local p = Profile.GetActiveProfile()
   if p.overrides[key] == nil then
     return "guild"
@@ -582,6 +611,11 @@ end
 
 function Profile.SetOverride(key, value)
   revision = revision + 1
+  if key == ACCOUNT_KEY then
+    ensureDB().specProfileSync = value == true
+    RF.FireCallback("SETTING_CHANGED", key, value)
+    return
+  end
   local p = Profile.GetActiveProfile()
   local guildVal = Profile.GetGuildDefault(key)
   if valuesEqual(value, guildVal) then
@@ -599,6 +633,7 @@ function Profile.ResetToGuildDefault(key)
   local p = Profile.GetActiveProfile()
   p.overrides[key] = nil
   p.guildSnapshot[key] = nil
+  if key == ACCOUNT_KEY then ensureDB().specProfileSync = nil end
   local guildVal = Profile.GetGuildDefault(key)
   RF.FireCallback("SETTING_CHANGED", key, guildVal)
   return guildVal
