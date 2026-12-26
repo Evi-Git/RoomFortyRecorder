@@ -262,6 +262,13 @@ export default class WowAddonSync {
   private installRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
   private installRetries = 0;
+  /**
+   * How things stood before the first try of an install that hasn't finished:
+   * half-installed files must not look like addons that were there before, to
+   * its retry or to the next click on Install. Null once one went through.
+   */
+  private unfinishedInstall: { wasMissing: boolean; autoSync: boolean } | null =
+    null;
 
   private safetyTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -819,6 +826,7 @@ export default class WowAddonSync {
         opts,
       );
       this.cancelInstallRetry();
+      this.unfinishedInstall = null;
       return res;
     } catch (error) {
       this.scheduleInstallRetry(again);
@@ -866,6 +874,7 @@ export default class WowAddonSync {
 
     if (addonsDir !== this.lastAddonsDir) {
       this.lastAddonsDir = addonsDir;
+      this.unfinishedInstall = null; // that was another WoW folder
       this.lastEtag = null;
     }
 
@@ -1356,7 +1365,7 @@ export default class WowAddonSync {
 
   private startInstall(
     repair: boolean,
-    opts: { automatic?: boolean; wasMissing?: boolean },
+    opts: { automatic?: boolean },
   ): Promise<AddonSyncStatus> {
     if (this.stopped) return Promise.resolve(this.getStatus());
     const run = async (): Promise<AddonSyncStatus> => {
@@ -1370,25 +1379,27 @@ export default class WowAddonSync {
         throw new Error('WoW _retail_ folder is not configured');
       }
 
-      // A retry keeps its first attempt's answer: a half-finished Install
-      // must not look like addons that were there before.
-      const wasMissing =
-        opts.wasMissing ??
-        (env.installedVersion === null &&
-          !env.addons.some(
-            (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
-          ));
+      const isMissing =
+        env.installedVersion === null &&
+        !env.addons.some(
+          (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
+        );
       // An automatic install (a downloaded update) only updates addons that
       // are installed with auto-sync on, and never turns auto-sync back on.
-      if (opts.automatic && (!env.autoSync || wasMissing)) {
+      if (opts.automatic && (!env.autoSync || isMissing)) {
         return env;
       }
+      const first = this.unfinishedInstall ?? {
+        wasMissing: isMissing,
+        autoSync: env.autoSync,
+      };
+      if (!opts.automatic) this.unfinishedInstall = first;
 
       const res = await this.installOrRetry(
         env.addonsDir,
         opts.automatic
           ? () => this.retrySync(false, true)
-          : () => this.startInstall(repair, { automatic: false, wasMissing }),
+          : () => this.startInstall(repair, { automatic: false }),
         { force: repair },
       );
       if (!res.bundledVersion) {
@@ -1399,8 +1410,15 @@ export default class WowAddonSync {
       this.noteAddonInstall(res);
 
       // C4: Re-installing from a cleanly uninstalled/disabled state opts the
-      // raider back into auto-sync so RoomForty_Data doesn't stay missing.
-      if (!repair && wasMissing && !env.autoSync) {
+      // raider back into auto-sync so RoomForty_Data doesn't stay missing. Not
+      // when it was on at first: then they have just turned it off.
+      if (
+        !opts.automatic &&
+        !repair &&
+        first.wasMissing &&
+        !first.autoSync &&
+        !env.autoSync
+      ) {
         this.cfg.set('addonAutoSync', true);
       }
 
@@ -1456,6 +1474,7 @@ export default class WowAddonSync {
         throw new Error('WoW _retail_ folder is not configured');
       }
 
+      this.unfinishedInstall = null;
       const res = await uninstallManagedAddons(
         this.bundledRoot(),
         env.addonsDir,

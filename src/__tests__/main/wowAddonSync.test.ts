@@ -1754,6 +1754,52 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     }
   }, 20000);
 
+  test('Install clicked again after it failed halfway turns auto-sync on too', async () => {
+    mockSignInState = 'signedOut';
+    mockConfig.addonAutoSync = false;
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    const { lock, restore } = lockFile('Z.lua');
+    try {
+      await expect(sync.installAddons(false)).rejects.toThrow('EPERM');
+      expect(addonFile('A.lua')).toBe('a1');
+      lock.on = false;
+      await sync.installAddons(false);
+      expect(addonFile('Z.lua')).toBe('z1');
+      expect(mockConfig.addonAutoSync).toBe(true);
+      // Done: a later update by hand leaves the switch alone.
+      mockConfig.addonAutoSync = false;
+      await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '2'));
+      await sync.installAddons(false);
+      expect(mockConfig.addonAutoSync).toBe(false);
+    } finally {
+      restore();
+    }
+  }, 20000);
+
+  test('auto-sync turned off while an Install fails stays off when the retry succeeds', async () => {
+    mockSignInState = 'signedOut';
+    mockConfig.addonAutoSync = true;
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    const { lock, restore } = lockFile('Z.lua');
+    const timers = fastRetry();
+    try {
+      await expect(sync.installAddons(false)).rejects.toThrow('EPERM');
+      mockConfig.addonAutoSync = false; // switched off mid-install
+      lock.on = false;
+      const last = path.join(addonsDir, 'RoomForty', 'Z.lua');
+      await until(() => fs.existsSync(last));
+      expect(addonFile('Z.lua')).toBe('z1');
+      // The switch is decided right after the last file.
+      await new Promise((r) => setTimeout(r, 300));
+      expect(mockConfig.addonAutoSync).toBe(false);
+    } finally {
+      timers.mockRestore();
+      restore();
+    }
+  }, 20000);
+
   test('a failed Repair is retried as a Repair', async () => {
     mockSignInState = 'signedOut';
     mockConfig.addonAutoSync = false;
