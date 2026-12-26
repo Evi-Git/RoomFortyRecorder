@@ -43,8 +43,9 @@ export type RosterMe = {
   /** Plans too: the setup's CD links open them. */
   planView: boolean;
   /**
-   * Asking who I am failed (not a sign-out) and no answer has come since the
-   * last sign-out: `characters` being empty says nothing.
+   * The last ask got no answer and we don't know who this is: `characters`
+   * being empty says nothing. "Signed out" counts too, as that is also the
+   * answer while the sign-in is only being checked again.
    */
   failed: boolean;
   /** Ask again. */
@@ -87,7 +88,7 @@ export const useRosterMe = (): RosterMe => {
             known.current = false;
             setMe({ discordId: null, userName: '', characters: [] });
           }
-          setFailed(!r.signedOut && !known.current);
+          setFailed(!known.current);
           return;
         }
         known.current = true;

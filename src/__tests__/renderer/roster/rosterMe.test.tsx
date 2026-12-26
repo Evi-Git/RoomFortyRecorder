@@ -53,13 +53,15 @@ it.each([
   expect(result.current.discordId).toBe('1');
 });
 
-it('forgets who it was after a sign-out', async () => {
+it('forgets who it was after a sign-out, and then does not claim to know', async () => {
   answer = () => Promise.resolve(ME);
   const { result } = renderHook(() => useRosterMe());
   await act(async () => {});
   await ask(result.current.reload, () => Promise.resolve(OUT));
-  expect(result.current.failed).toBe(false);
+  expect(result.current.failed).toBe(true);
   expect(result.current.discordId).toBeNull();
   await ask(result.current.reload, () => Promise.resolve(DOWN));
   expect(result.current.failed).toBe(true);
+  await ask(result.current.reload, () => Promise.resolve(ME));
+  expect(result.current.failed).toBe(false);
 });
