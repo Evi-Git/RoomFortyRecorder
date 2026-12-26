@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 // Undoing a change to something another officer has just removed: the page
-// keeps drawing what is there, and shows the server's refusal.
+// keeps drawing what is there, and leaves the removed line out of what it sends.
 import React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { LiveEvent } from '../../renderer/liveEvents';
@@ -74,7 +74,7 @@ const Page = () => {
   );
 };
 
-it('undo after someone else removed the note: no crash, and the refusal shows', async () => {
+it('undo after someone else removed the note: no crash, nothing sent', async () => {
   mocked.subscribeDocs.mockResolvedValue({
     ok: true,
     data: { docs: [{ type: 'plan', id: ID }], refused: [] },
@@ -120,21 +120,120 @@ it('undo after someone else removed the note: no crash, and the refusal shows', 
   expect(screen.queryByTestId('tl-note')).toBeNull();
   expect(doc.canUndo).toBe(true);
 
-  let answer: (a: unknown) => void = () => {};
-  mocked.postDocOps.mockReturnValueOnce(
-    new Promise((resolve) => {
-      answer = resolve;
-    }) as never,
-  );
+  mocked.postDocOps.mockClear();
   // Throws here (React re-throws a render error) when the note is half drawn.
   await act(async () => doc.undo());
   expect(screen.queryByTestId('tl-note')).toBeNull();
-  expect(doc.saving).toBe(true);
-
-  await act(async () =>
-    answer({ ok: false, status: 403, error: "That note isn't on this plan" }),
-  );
-  expect(doc.refusal).toBe("That note isn't on this plan");
+  // Nothing is left to send, so nothing is refused and the history stays.
+  expect(mocked.postDocOps).not.toHaveBeenCalled();
   expect(doc.saving).toBe(false);
+  expect(doc.refusal).toBeNull();
+  expect(doc.canRedo).toBe(true);
   expect(doc.plan.notes).toEqual({});
+});
+
+// Two notes, loaded; the other officer's removals arrive by `theyRemove`.
+const OTHER = 'nbbbbbbbbbb';
+const twoNotes = async () => {
+  mocked.postDocOps.mockReset();
+  mocked.subscribeDocs.mockResolvedValue({
+    ok: true,
+    data: { docs: [{ type: 'plan', id: ID }], refused: [] },
+  } as never);
+  mocked.docOpsSince.mockResolvedValue({
+    ok: true,
+    data: { version: 1, batches: [] },
+  } as never);
+  mocked.getDoc.mockResolvedValue({
+    ok: true,
+    data: {
+      version: 1,
+      data: {
+        v: 1,
+        timeline: { pullId: null },
+        rows: {},
+        cds: {},
+        notes: {
+          [NOTE]: { t: 10, text: 'Stack' },
+          [OTHER]: { t: 30, text: 'Spread' },
+        },
+      },
+    },
+  } as never);
+  render(<Page />);
+  await waitFor(() => screen.getAllByTestId('tl-note'));
+};
+const saved = (version: number) => ({ ok: true, data: { version } }) as never;
+const theirs = (version: number) => ({
+  version,
+  opId: 'theirs',
+  ops: removeNote(NOTE),
+});
+const theyRemove = (version: number) =>
+  act(async () =>
+    emit({
+      event: 'doc',
+      data: { type: 'plan', id: ID, ...theirs(version) },
+    }),
+  );
+const sent = (call: number) => mocked.postDocOps.mock.calls[call][4];
+const both = [...setNoteField(NOTE, 't', 20), ...setNoteField(OTHER, 't', 40)];
+
+it('undo and redo still change the lines that are left', async () => {
+  await twoNotes();
+  mocked.postDocOps.mockResolvedValueOnce(saved(2));
+  await act(async () => doc.send(both));
+  await theyRemove(3);
+
+  mocked.postDocOps.mockResolvedValueOnce(saved(4));
+  await act(async () => doc.undo());
+  expect(sent(1)).toEqual(setNoteField(OTHER, 't', 30));
+
+  mocked.postDocOps.mockResolvedValueOnce(saved(5));
+  await act(async () => doc.redo());
+  expect(sent(2)).toEqual(setNoteField(OTHER, 't', 40));
+  expect(doc.refusal).toBeNull();
+  expect(doc.canUndo).toBe(true);
+});
+
+it('a removal not heard of yet: the refused undo is sent again without it', async () => {
+  await twoNotes();
+  mocked.postDocOps.mockResolvedValueOnce(saved(2));
+  await act(async () => doc.send(both));
+
+  mocked.postDocOps
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      error: "That note isn't on this plan",
+    } as never)
+    .mockResolvedValueOnce(saved(4));
+  mocked.docOpsSince.mockResolvedValueOnce({
+    ok: true,
+    data: { version: 3, batches: [theirs(3)] },
+  } as never);
+  await act(async () => doc.undo());
+  await waitFor(() => expect(doc.saving).toBe(false));
+  expect(sent(2)).toEqual(setNoteField(OTHER, 't', 30));
+  expect(doc.refusal).toBeNull();
+  expect(doc.canRedo).toBe(true);
+  expect(doc.plan.notes[OTHER].t).toBe(30);
+});
+
+it('a later split batch leaves out a line removed meanwhile', async () => {
+  await twoNotes();
+  let answer: (a: unknown) => void = () => {};
+  mocked.postDocOps
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }) as never,
+    )
+    .mockResolvedValueOnce(saved(4));
+  await act(async () => doc.send([setNoteField(OTHER, 'text', 'Move'), both]));
+  await theyRemove(2);
+  await act(async () => answer(saved(3)));
+  await waitFor(() => expect(doc.saving).toBe(false));
+  expect(sent(1)).toEqual(setNoteField(OTHER, 't', 40));
+  expect(doc.refusal).toBeNull();
 });

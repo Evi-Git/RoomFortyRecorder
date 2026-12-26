@@ -128,6 +128,27 @@ describe('item picker', () => {
     await screen.findByText('No such item');
   });
 
+  it("a lookup that failed isn't 'No such item', and is asked again", async () => {
+    itemsAnswer = () => ({
+      ok: true,
+      data: { items: {}, pending: 0, failed: [12345] },
+    });
+    await picker();
+    typeId('12345');
+    await waitFor(() =>
+      expect(document.querySelector('[data-typed]')?.textContent).toContain(
+        "Couldn't get it from the guild server",
+      ),
+    );
+    expect(screen.queryByText('No such item')).toBeNull();
+
+    itemsAnswer = answerWith({ 12345: info('Late Potion', 77) });
+    fireEvent.click(screen.getByText('Add an item'));
+    fireEvent.click(screen.getByText('Add an item'));
+    typeId('12345');
+    await screen.findByText('Late Potion');
+  });
+
   it('an older server says so', async () => {
     itemsAnswer = () => ({
       ok: false,

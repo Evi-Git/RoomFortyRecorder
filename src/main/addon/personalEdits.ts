@@ -18,6 +18,7 @@ export type PlanLine = {
   kind: 'cd' | 'note';
   label: string | null;
   spellId: number | null;
+  itemId: number | null;
   who: string | null;
   audience: string | null;
   t: number | null;
@@ -105,7 +106,9 @@ export const buildPlanIndex = (bundle: AddonBundle): PlanIndex => {
         lines[`cd:${id}`] = {
           kind: 'cd',
           label: trimmed(cd.note),
-          spellId: num(cd.spellId),
+          // As the planner draws it: showSpellId, then itemId, then spellId.
+          spellId: num(cd.showSpellId) ?? num(cd.spellId),
+          itemId: num(cd.showSpellId) === null ? num(cd.itemId) : null,
           who: isRec(row) ? trimmed(row.name) : null,
           audience: null,
           ...timing(cd),
@@ -120,6 +123,7 @@ export const buildPlanIndex = (bundle: AddonBundle): PlanIndex => {
           kind: 'note',
           label: text,
           spellId: num(note.spellId),
+          itemId: num(note.spellId) === null ? num(note.itemId) : null,
           ...noteWho(note.who, rows),
           ...timing(note),
         };
@@ -183,6 +187,7 @@ const describeBoss = (
       orphan: !!lines && !line,
       label: line?.label ?? null,
       spellId: line?.spellId ?? null,
+      itemId: line?.itemId ?? null,
       who: line?.who ?? null,
       audience: line?.audience ?? null,
       t: line?.t ?? null,
