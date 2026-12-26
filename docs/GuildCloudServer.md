@@ -444,15 +444,16 @@ Who may sign in and what each person may do is set in the app's Admin page
 - **Lock-out guard:** a save that would leave the role map empty is refused
   ("At least one Discord role must be able to sign in"). The owner can always
   sign in, whatever the map says.
-- The Members list also shows each person's app version, when they were last
-  seen and whether they are online, and the WoW characters linked to them (the
-  app reports the character it recorded; an officer can link or unlink them
-  by hand with the "Link characters to people" capability).
+- The Members list also shows each person's app version and WoW addon version
+  (or "Not installed"), when they were last seen and whether they are online,
+  and the WoW characters linked to them (the app reports the character it
+  recorded; an officer can link or unlink them by hand with the "Link
+  characters to people" capability).
 
 **Files** (in the storage folder): `permissions.json` (buckets, role map; version
-2) and `members.json` (characters, overrides, last seen and app version).
+2) and `members.json` (characters, overrides, last seen, app and addon version).
 Both are backed up like the other files (see "Backups and maintenance").
-Last seen and app version are written at most once a minute, so stopping the
+Last seen and versions are written at most once a minute, so stopping the
 server can lose up to a minute of them; overrides and characters are written
 at once.
 

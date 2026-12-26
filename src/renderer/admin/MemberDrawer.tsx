@@ -16,10 +16,12 @@ import { cn } from '../components/utils';
 import { friendlyError } from '../friendlyError';
 import { call } from './api';
 import {
+  addonState,
   characterLabel,
   isOutOfDate,
   lastSeenLabel,
   needsFrom,
+  newestAddonVersion,
   overrideChange,
   personAccess,
   sortBuckets,
@@ -351,6 +353,24 @@ const Characters = ({
   );
 };
 
+const AddonLine = ({
+  version,
+  newest,
+}: {
+  version: MemberRow['addonVersion'];
+  newest: string | null;
+}) => {
+  const addon = addonState(version, newest);
+  if (addon.kind === 'unknown') return <span>Addon version unknown</span>;
+  if (addon.kind === 'missing') return <span>Addon not installed</span>;
+  return (
+    <>
+      <span>{`Addon ${addon.version}`}</span>
+      {addon.outOfDate && <WarnChip>Out of date</WarnChip>}
+    </>
+  );
+};
+
 export const MemberDrawer = ({
   data,
   member,
@@ -471,6 +491,10 @@ export const MemberDrawer = ({
                     {isOutOfDate(shown.appVersion, newest) && (
                       <WarnChip>Out of date</WarnChip>
                     )}
+                    <AddonLine
+                      version={shown.addonVersion}
+                      newest={newestAddonVersion(data.members.rows ?? [])}
+                    />
                     <span>{`Last seen: ${lastSeenLabel(shown, now)}`}</span>
                   </p>
                 </div>

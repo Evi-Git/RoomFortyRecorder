@@ -27,6 +27,9 @@ const FIELD_MAX = 40;
 const GUID = /^Player-(\d{1,6})-([0-9A-Fa-f]{1,16})$/;
 const DISCORD_ID = /^\d{1,25}$/;
 const VERSION = /^[0-9][0-9A-Za-z.+-]*$/;
+const isVersion = (v) => typeof v === 'string' && v.length <= 32 && VERSION.test(v);
+/** `none`: the Toolkit looked and no WoW addon is installed. */
+const isAddonVersion = (v) => v === 'none' || isVersion(v);
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const CAP_KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 
@@ -126,7 +129,7 @@ export const createMembers = ({
   flushMs = 60 * 1000,
 }) => {
   const file = path.join(storage, 'members.json');
-  /** @type {Map<string, {userName: string, appVersion: string|null, lastSeenAt: number|null, joinedAt: number|null, overrides: Record<string, boolean>, characters: object[]}>} */
+  /** @type {Map<string, {userName: string, appVersion: string|null, addonVersion: string|null, lastSeenAt: number|null, joinedAt: number|null, overrides: Record<string, boolean>, characters: object[]}>} */
   const people = new Map();
   // Since when first sign-ins are recorded, and who had signed in by then:
   // they were already here (`joinedAt` 0), also those who haven't opened the
@@ -149,7 +152,8 @@ export const createMembers = ({
           if (!DISCORD_ID.test(id) || !p || typeof p !== 'object') continue;
           people.set(id, {
             userName: typeof p.userName === 'string' ? p.userName.slice(0, 80) : '',
-            appVersion: typeof p.appVersion === 'string' && p.appVersion.length <= 32 && VERSION.test(p.appVersion) ? p.appVersion : null,
+            appVersion: isVersion(p.appVersion) ? p.appVersion : null,
+            addonVersion: isAddonVersion(p.addonVersion) ? p.addonVersion : null,
             lastSeenAt: Number.isFinite(p.lastSeenAt) ? p.lastSeenAt : null,
             joinedAt: Number.isFinite(p.joinedAt) && p.joinedAt >= 0 ? p.joinedAt : null,
             overrides: cleanOverrides(p.overrides),
@@ -173,7 +177,7 @@ export const createMembers = ({
   const personOf = (id, create = false) => {
     let p = people.get(id);
     if (!p && create && people.size < MAX_PEOPLE) {
-      p = { userName: '', appVersion: null, lastSeenAt: null, joinedAt: hereBefore.has(id) ? 0 : null, overrides: {}, characters: [] };
+      p = { userName: '', appVersion: null, addonVersion: null, lastSeenAt: null, joinedAt: hereBefore.has(id) ? 0 : null, overrides: {}, characters: [] };
       people.set(id, p);
     }
     return p;
@@ -252,13 +256,14 @@ export const createMembers = ({
     discordId: id,
     userName: p.userName,
     appVersion: p.appVersion,
+    addonVersion: p.addonVersion,
     lastSeenAt: p.lastSeenAt,
     online: Boolean(isOnline(id)),
     overrides: { ...p.overrides },
     characters: p.characters.map((c) => ({ ...c })),
   });
 
-  const touch = (discordId, userName, appVersion) => {
+  const touch = (discordId, userName, appVersion, addonVersion) => {
     if (!DISCORD_ID.test(String(discordId ?? ''))) return;
     const p = personOf(discordId, true);
     if (!p) return;
@@ -271,8 +276,13 @@ export const createMembers = ({
       p.userName = name;
       changed = true;
     }
-    if (typeof appVersion === 'string' && appVersion.length <= 32 && VERSION.test(appVersion) && appVersion !== p.appVersion) {
+    if (isVersion(appVersion) && appVersion !== p.appVersion) {
       p.appVersion = appVersion;
+      changed = true;
+    }
+    // No header (an older Toolkit, or one that hasn't looked yet) keeps the value.
+    if (isAddonVersion(addonVersion) && addonVersion !== p.addonVersion) {
+      p.addonVersion = addonVersion;
       changed = true;
     }
     dirty = true;

@@ -78,6 +78,32 @@ test('touch: last seen, app version (a bad header is ignored), name; events only
   assert.equal(members.get('nope'), null);
 });
 
+test('touch: addon version or "none"; a bad or missing one keeps the old value; survives a restart', async () => {
+  const { members, storage, changes } = await make();
+  members.touch(A, 'Anna', '1.9.178');
+  assert.equal(members.get(A).addonVersion, null);
+  members.touch(A, 'Anna', '1.9.178', '0.2.6');
+  assert.equal(members.get(A).addonVersion, '0.2.6');
+  assert.equal(changes.length, 2);
+  for (const bad of ['None', 'v1', '1.0 beta', `1.${'0'.repeat(40)}`, '', undefined, null, ['1.0'], 5]) {
+    members.touch(A, 'Anna', '1.9.178', bad);
+    assert.equal(members.get(A).addonVersion, '0.2.6', `ignored: ${JSON.stringify(bad)}`);
+  }
+  assert.equal(changes.length, 2);
+  members.touch(A, 'Anna', '1.9.178', 'none');
+  assert.equal(members.get(A).addonVersion, 'none');
+  assert.equal(changes.length, 3);
+  await members.close();
+  const again = await make({ storage });
+  assert.equal(again.members.get(A).addonVersion, 'none');
+  await again.members.close();
+  const file = path.join(storage, 'members.json');
+  const raw = JSON.parse(await fsp.readFile(file, 'utf8'));
+  raw.people[A].addonVersion = 'x y';
+  await fsp.writeFile(file, JSON.stringify(raw));
+  assert.equal((await make({ storage })).members.get(A).addonVersion, null);
+});
+
 test('joinedAt: the first sign-in, kept for good; 0 for whoever was here before it was recorded', async () => {
   const D = '100000000000000004';
   const E = '100000000000000005';

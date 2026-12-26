@@ -59,6 +59,8 @@ export type MemberRow = {
   overrides?: Overrides;
   characters?: Character[];
   appVersion?: string | null;
+  /** The WoW addon: a version, or "none" when none is installed. */
+  addonVersion?: string | null;
   /** Epoch milliseconds. */
   lastSeenAt?: number | null;
   online?: boolean;
@@ -229,6 +231,34 @@ export const isOutOfDate = (
   newest: string | null,
 ) => Boolean(version && newest && compareVersions(version, newest) < 0);
 
+// ---- Addon versions -----------------------------------------------------------
+
+export type AddonState =
+  | { kind: 'unknown' }
+  | { kind: 'missing' }
+  | { kind: 'installed'; version: string; outOfDate: boolean };
+
+/** The newest addon anyone has ("none" is not a version). */
+export const newestAddonVersion = (
+  members: Pick<MemberRow, 'addonVersion'>[],
+): string | null =>
+  newestVersion(
+    members.map((m) => (m.addonVersion === 'none' ? null : m.addonVersion)),
+  );
+
+export const addonState = (
+  addonVersion: string | null | undefined,
+  newest: string | null,
+): AddonState => {
+  if (!addonVersion) return { kind: 'unknown' };
+  if (addonVersion === 'none') return { kind: 'missing' };
+  return {
+    kind: 'installed',
+    version: addonVersion,
+    outOfDate: isOutOfDate(addonVersion, newest),
+  };
+};
+
 // ---- Members ------------------------------------------------------------------
 
 const DAY = 86400000;
@@ -266,10 +296,16 @@ export const filterMembers = (
   newest: string | null,
 ): MemberRow[] => {
   const q = query.trim().toLowerCase();
+  const newestAddon = newestAddonVersion(members);
   return members.filter((m) => {
     if (filter === 'online' && !m.online) return false;
-    if (filter === 'outdated' && !isOutOfDate(m.appVersion, newest))
-      return false;
+    if (filter === 'outdated') {
+      const addon = addonState(m.addonVersion, newestAddon);
+      const addonBehind =
+        addon.kind === 'missing' ||
+        (addon.kind === 'installed' && addon.outOfDate);
+      if (!addonBehind && !isOutOfDate(m.appVersion, newest)) return false;
+    }
     if (filter === 'custom' && !hasOverrides(m)) return false;
     if (!q) return true;
     return (
