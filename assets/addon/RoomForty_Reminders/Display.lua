@@ -59,7 +59,7 @@ end
 function Display.ResolveGroupKey(mode)
   if mode == "icon" then
     return "remindersIcons"
-  elseif mode == "text" then
+  elseif mode == "text" or mode == "icontext" then
     return "remindersText"
   elseif mode == "circle" then
     return "remindersCircles"
@@ -76,7 +76,7 @@ end
 
 local function resolveReminderIcon(rem)
   if RF.Theme and type(RF.Theme.ResolveReminderIcon) == "function" then
-    return RF.Theme.ResolveReminderIcon(rem.spellId, rem.rawText or rem.text)
+    return RF.Theme.ResolveReminderIcon(rem.spellId, rem.rawText or rem.text, rem.itemId)
   end
   return "Interface\\Icons\\INV_Misc_Note_01"
 end
@@ -280,7 +280,7 @@ local function refreshStyle()
   styleStale = false
   styleProfileRev = profileRev
 
-  style.defaultMode = getSetting("reminders.displayMode", "bar")
+  style.defaultMode = getSetting("reminders.displayMode", "icontext")
   style.barGrowth = getSetting("reminders.growth", "DOWN")
   style.barW = tonumber(getSetting("reminders.barWidth", 268)) or 268
   style.barH = tonumber(getSetting("reminders.barHeight", 26)) or 26
@@ -372,8 +372,13 @@ function Display.RenderReminders(visibleList)
     local item = visibleList[i]
     local rem = item.entry
     local effMode = rem.displayType or defaultMode
-    if effMode ~= "bar" and effMode ~= "icon" and effMode ~= "text" and effMode ~= "circle" then
+    if effMode ~= "bar" and effMode ~= "icon" and effMode ~= "text" and effMode ~= "icontext" and effMode ~= "circle" then
       effMode = defaultMode
+    end
+    -- The same rows in the same place; only the label starts with the icon.
+    local withIcon = effMode == "icontext"
+    if withIcon then
+      effMode = "text"
     end
 
     local enabledGroup = (effMode == "bar" and st.allowBars)
@@ -529,6 +534,8 @@ function Display.RenderReminders(visibleList)
       local remKey = remainingKey(item.remaining, st.decThresh)
       if entryChanged then
         w._entry = rem
+        -- Text-only reminders have no icon of their own.
+        w._prefix = withIcon and (rem.spellId or rem.itemId) and RF.Widgets.InlineIcon(resolveReminderIcon(rem)) or ""
         if effMode == "bar" or effMode == "icon" then
           w.iconTex:SetTexture(resolveReminderIcon(rem))
           w.label:SetText(getFormattedText(rem))
@@ -541,10 +548,9 @@ function Display.RenderReminders(visibleList)
         local remStr = formatRemaining(item.remaining, st.decThresh)
         if effMode == "text" then
           local tHex = isUrgent and "f87171" or "38bdf8"
-          w.label:SetText(getFormattedText(rem) .. "  |cff" .. tHex .. "(" .. remStr .. ")|r")
+          w.label:SetText(w._prefix .. getFormattedText(rem) .. "  |cff" .. tHex .. "(" .. remStr .. ")|r")
         elseif effMode == "circle" then
-          -- Text-only reminders have no icon of their own.
-          local icon = rem.spellId and resolveReminderIcon(rem) or nil
+          local icon = (rem.spellId or rem.itemId) and resolveReminderIcon(rem) or nil
           w.label:SetText(RF.Widgets.FormatRingLabel(icon, getFormattedText(rem), remStr))
         else
           w.timer:SetText(remStr)

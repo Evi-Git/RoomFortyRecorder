@@ -13,6 +13,8 @@ import {
   useScopedIds,
 } from '../../components/SettingsCard/SettingsCard';
 import Switch from '../../components/Switch/Switch';
+import { zonedDate, zoneOf } from '../../calendar/model';
+import { useCalendarConfig } from '../../calendar/useCalendar';
 import { useLootContext } from '../context';
 import {
   CollabOp,
@@ -27,34 +29,10 @@ import {
   LootSeason,
   responseKey,
   seasonAt,
+  seasonStartAt,
 } from '../model';
 
 const SEASON_ID_RE = /^s[a-z0-9]{2,20}$/;
-
-const toDateInput = (ms: number): string => {
-  const d = new Date(ms);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
-const fromLocalDateInput = (value: string): number => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!m) return NaN;
-  const y = Number(m[1]);
-  const mon = Number(m[2]);
-  const day = Number(m[3]);
-  const d = new Date(y, mon - 1, day);
-  if (
-    d.getFullYear() !== y ||
-    d.getMonth() !== mon - 1 ||
-    d.getDate() !== day
-  ) {
-    return NaN;
-  }
-  return d.getTime();
-};
 
 const parseRaidIds = (raw: string): { ids: number[]; error?: string } => {
   const tokens = raw
@@ -89,6 +67,8 @@ const parseRaidIds = (raw: string): { ids: number[]; error?: string } => {
 const LootSettingsTab = () => {
   const { settings, table } = useLootContext();
   const sid = useScopedIds();
+  // Season dates are read and written in the guild's time zone.
+  const tz = zoneOf(useCalendarConfig().data);
 
   // Raid name lookup from GET /loot/table.
   const raidNameById = React.useMemo(() => {
@@ -98,6 +78,14 @@ const LootSettingsTab = () => {
     });
     return map;
   }, [table.table]);
+
+  const missingRaids = React.useMemo(
+    () =>
+      new Set(
+        (table.table?.raids ?? []).filter((r) => r.missing).map((r) => r.id),
+      ),
+    [table.table],
+  );
 
   const [openedAt] = React.useState(() => Date.now());
   const currentSeason = React.useMemo(
@@ -120,7 +108,7 @@ const LootSettingsTab = () => {
   const [seasonId, setSeasonId] = React.useState('');
   const [seasonLabel, setSeasonLabel] = React.useState('');
   const [seasonDate, setSeasonDate] = React.useState(() =>
-    toDateInput(openedAt),
+    zonedDate(openedAt, tz),
   );
   const [seasonRaids, setSeasonRaids] = React.useState('');
   const [seasonError, setSeasonError] = React.useState<string | null>(null);
@@ -141,7 +129,7 @@ const LootSettingsTab = () => {
     setEditingSeasonId(null);
     setSeasonId('');
     setSeasonLabel('');
-    setSeasonDate(toDateInput(openedAt));
+    setSeasonDate(zonedDate(openedAt, tz));
     setSeasonRaids('');
     setSeasonError(null);
   };
@@ -150,7 +138,7 @@ const LootSettingsTab = () => {
     setEditingSeasonId(s.id);
     setSeasonId(s.id);
     setSeasonLabel(s.label);
-    setSeasonDate(toDateInput(s.startAt));
+    setSeasonDate(zonedDate(s.startAt, tz));
     setSeasonRaids(s.raids.join(', '));
     setSeasonError(null);
   };
@@ -169,7 +157,11 @@ const LootSettingsTab = () => {
       setSeasonError(`Label must be 1 to ${LOOT_LIMITS.label} characters`);
       return;
     }
-    const startAt = fromLocalDateInput(seasonDate);
+    const startAt = seasonStartAt(
+      seasonDate,
+      tz,
+      settings.data.seasons?.[id]?.startAt,
+    );
     if (!Number.isFinite(startAt) || startAt < 0) {
       setSeasonError('Pick a valid start date');
       return;
@@ -326,7 +318,7 @@ const LootSettingsTab = () => {
                         </span>
                       )}
                       <span className="text-xs text-foreground">
-                        Starts {toDateInput(s.startAt)}
+                        Starts {zonedDate(s.startAt, tz)}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs text-foreground">
@@ -341,6 +333,12 @@ const LootSettingsTab = () => {
                             {raidNameById.get(rid)
                               ? `${raidNameById.get(rid)} (${rid})`
                               : `Instance #${rid}`}
+                            {missingRaids.has(rid) && (
+                              <span className="text-error-text">
+                                {' '}
+                                not found in the journal
+                              </span>
+                            )}
                           </span>
                         ))
                       )}

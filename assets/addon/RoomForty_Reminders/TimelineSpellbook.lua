@@ -1,6 +1,7 @@
--- [RoomForty_Reminders] The reminder editor's spell list (6.1b part c): the
--- active spells you know, read from your spellbook, filtered as you type. A
--- click hands the spell's id back. Nothing is built before the first open.
+-- [RoomForty_Reminders] The reminder editor's pick list (6.1b part c): the active
+-- spells you know, read from your spellbook, or the potions, healthstones and
+-- on-use gear you carry, filtered as you type. A click hands the id back. Nothing
+-- is built before the first open.
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
@@ -50,6 +51,59 @@ function Spellbook.Read()
   end
   local ok, list = pcall(read)
   return ok and #list > 0 and list or nil
+end
+
+local HEALTHSTONE = 5512
+local CONSUMABLE = 0 -- the item class of potions, healthstones, food and flasks
+
+local function readItems()
+  local out, seen = {}, {}
+  local function add(id, icon, name)
+    if type(id) ~= "number" or RF.IsSecret(id) or seen[id] then
+      return
+    end
+    seen[id] = true
+    if type(name) ~= "string" or RF.IsSecret(name) or name == "" then
+      name = Reminders.PlanMerge.ItemName(id)
+    end
+    out[#out + 1] = { id = id, name = name, icon = icon and not RF.IsSecret(icon) and icon or RF.Theme.ItemIcon(id) }
+  end
+  -- Only what can be used: it has a spell.
+  local function usable(id)
+    return id and not RF.IsSecret(id) and C_Item.GetItemSpell(id) ~= nil
+  end
+  add(HEALTHSTONE) -- always: the warlock hands it out later
+  for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      local id = info and info.itemID
+      if usable(id) and select(6, C_Item.GetItemInfoInstant(id)) == CONSUMABLE then
+        add(id, info.iconFileID, info.itemName)
+      end
+    end
+  end
+  for slot = 1, 19 do
+    local id = GetInventoryItemID("player", slot)
+    if usable(id) then
+      add(id)
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.name ~= b.name then
+      return a.name < b.name
+    end
+    return a.id < b.id
+  end)
+  return out
+end
+
+--- What you carry that a reminder can be about. A healthstone at the least.
+function Spellbook.ReadItems()
+  local ok, list = pcall(readItems)
+  if ok then
+    return list
+  end
+  return { { id = HEALTHSTONE, name = (Reminders.PlanMerge.ItemName(HEALTHSTONE)), icon = RF.Theme.ItemIcon(HEALTHSTONE) } }
 end
 
 function Spellbook.IsShown()
@@ -128,7 +182,7 @@ local function fill()
   for i = n + 1, #w.spellRows do
     w.spellRows[i]:Hide()
   end
-  w.noSpells:SetText(n == 0 and "No spell matches." or "")
+  w.noSpells:SetText(n == 0 and "Nothing matches." or "")
   w.spellScroll.child:SetHeight(math.max(10, n * ROW_H))
   w.spellScroll.UpdateScrollRange()
   w.spellScroll.ScrollToTop()
@@ -160,8 +214,8 @@ local function build(parent, top)
 end
 
 --- Show `list` over `parent`, `top` down from its top right, or close it when it
---- is open. `pick(spellId)` gets the spell clicked.
-function Spellbook.Toggle(parent, top, list, pick)
+--- is open. `pick(id)` gets the one clicked; `placeholder` is the filter's.
+function Spellbook.Toggle(parent, top, list, pick, placeholder)
   if Spellbook.IsShown() then
     Spellbook.Hide()
     return
@@ -170,6 +224,7 @@ function Spellbook.Toggle(parent, top, list, pick)
     build(parent, top)
   end
   spells, onPick = list, pick
+  w.filter.placeholder:SetText(placeholder or "Filter")
   w.filter:SetText("")
   w.picker:Show()
   RF.Widgets.PushDialog(w.picker)
