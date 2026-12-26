@@ -623,7 +623,15 @@ test("C3/C6: DBM_SetStage reads arg 4 stage, drops DBM_Pull, and BossMods preven
   RF.EncounterBus.CheckTimelinePhases(phases, 260)
   assertEqual(RF.EncounterBus.GetState().phase, 1)
 
+  -- The first boss mod to report owns the fight: DBM's own stage 2 doesn't count here.
+  dbmCbs["DBM_SetStage"]("DBM_SetStage", {}, "2602", 2, 3420, 3)
+  assertEqual(RF.EncounterBus.GetState().phase, 1)
+  bwCbs["BigWigs_SetStage"]("BigWigs_SetStage", {}, 2)
+  assertEqual(RF.EncounterBus.GetState().phase, 2)
+  assertEqual(RF.EncounterBus.GetState().phaseSource, "bigwigs")
+
   -- DBM_SetStage fires (event, mod, modId="2602", stage=2, encounterId=3420, total=3) -> stage=2!
+  RF.EncounterBus.StartEncounter(3420, "Sszorak", 16, 20, 300)
   dbmCbs["DBM_SetStage"]("DBM_SetStage", {}, "2602", 2, 3420, 3)
   assertEqual(RF.EncounterBus.GetState().phase, 2)
   assertEqual(RF.EncounterBus.GetState().phaseSource, "dbm")
@@ -808,6 +816,10 @@ end)
 -- ---- 9. PlanMerge: monotonic planRev, C15 untagged paste, stale data.week --
 
 test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stale data.week rollover", function()
+  -- 2026-12-16T12:00:00Z, whatever day the tests run: an old week's push is refused.
+  local wedEpoch, realTime = 1797422400, RF.ServerTime
+  RF.ServerTime = function() return wedEpoch end
+  local passed, problem = pcall(function()
   local baseRev = RF.ServerTime() * 1000000 - 10000
   local data = {
     week = "2026-12-08",
@@ -844,7 +856,6 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   local db = { livePush = {} }
 
   -- On 2026-12-16 (after Tue 2026-12-15 15:00 UTC reset), stale data.week="2026-12-08" advances to "2026-12-15"!
-  local wedEpoch = 1797422400 -- 2026-12-16T12:00:00Z
   local rolled = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
   assertEqual(rolled.week, "2026-12-15")
 
@@ -863,7 +874,7 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
 
   -- Newer live push beats Data.lua; stale live push is rejected.
   local ok = Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = baseRev + 200,
+    encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = baseRev + 200,
     rows = data.plans[1].rows,
     cds = { c1 = { row = "r1", spellId = 31821, t = 25, timer = "pull", countdown = 3, note = "Live Push Win" } },
     notes = {},
@@ -874,11 +885,14 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   assertEqual(active2.cds.c1.note, "Live Push Win")
 
   local rejected, reason = Reminders.PlanMerge.AcceptLivePush({
-    encounterId = 3420, difficultyId = 16, planRev = baseRev + 150,
+    encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = baseRev + 150,
     rows = {}, cds = {}, notes = {},
   }, db)
   assertFalse(rejected)
   assertEqual(reason, "stale_rev")
+  end)
+  RF.ServerTime = realTime
+  if not passed then error(problem, 0) end
 end)
 
 -- ---- 10. Engine: pull/phase/pre-pull, showShared visuals-only, C17, reload -
@@ -955,10 +969,10 @@ test("C17: LivePush.OnReadyCheck gates auto-push on raid instance and matching d
   RF.Profile.Init()
   RF.Comms.ResetForTests()
   _G.RoomForty_Data = {
-    week = "2026-12-15",
+    week = Reminders.PlanMerge.CurrentRaidWeek(),
     plans = {
-      { encounterId = 3420, difficultyId = 15, week = "2026-12-15", planRev = 5000, rows = {}, cds = {}, notes = {} },
-      { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 6000, rows = {}, cds = {}, notes = {} },
+      { encounterId = 3420, difficultyId = 15, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 5000, rows = {}, cds = {}, notes = {} },
+      { encounterId = 3420, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 6000, rows = {}, cds = {}, notes = {} },
     },
   }
   _G.UnitIsGroupLeader = function() return true end
@@ -4369,9 +4383,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     -- Tester's cooldowns: before the pull, around the phase 2 start at 0:30, and in it.
     local function fight()
       return {
-        week = "2026-12-15",
+        week = Reminders.PlanMerge.CurrentRaidWeek(),
         plans = {
-          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+          { encounterId = 3420, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 5,
             rows = {
               r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" },
               r2 = { name = "Mate", realm = "Area 52", key = "mate-area52", class = "PRIEST" },
@@ -4386,7 +4400,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
               mate = { row = "r2", spellId = 62618, t = 40, timer = "pull", note = "Theirs" },
             },
             notes = {} },
-          { encounterId = 3421, difficultyId = 16, week = "2026-12-15", planRev = 9,
+          { encounterId = 3421, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 9,
             rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" } },
             cds = { z = { row = "r1", spellId = 31821, t = 90, timer = "pull", note = "Other boss" } },
             notes = {} },
@@ -11077,6 +11091,842 @@ end)
 
 runMockedWoWTests(qolDisplayTests)
 
+-- ---- 17. Whole pulls: the shipped files in a small game with one clock --------
+--
+-- `fightGame(opts, fn)` loads both addons as the game does and calls `fn(g)`; every
+-- global is put back afterwards. opts: `plans`, `timeline`, `bigwigs`, `epoch`,
+-- `db`, `now`, `inEncounter` (a login in the middle of a fight, see `afterReload`),
+-- `newNames` (without the globals Blizzard will remove).
+
+local FIGHT_EPOCH = 1798135200 -- 2026-12-24, raid week 2026-12-22
+
+local function fightGame(opts, fn)
+  local before = {}
+  for k, v in pairs(_G) do before[k] = v end
+  local g = { now = opts.now or 1000, inEncounter = opts.inEncounter, frames = {}, timers = {}, spoken = {}, chat = {}, pull = 0 }
+  local start, epoch = g.now, opts.epoch or FIGHT_EPOCH
+  local methods = {
+    IsShown = function(self) return self._shown end,
+    Show = function(self) self._shown = true end,
+    Hide = function(self) self._shown = false end,
+    SetScript = function(self, ev, f) self._scripts[ev] = f end,
+    GetScript = function(self, ev) return self._scripts[ev] end,
+    RegisterEvent = function(self, ev) self._events[ev] = true end,
+    GetText = function() return "" end,
+    GetFont = function() return "f", 12, "" end,
+    GetCenter = function() return 0, 0 end,
+    GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
+    HasFocus = function() return false end,
+  }
+  local function zero() return 0 end
+  local function nothing() end
+  local meta
+  local function region() return setmetatable({ _shown = true, _scripts = {}, _events = {} }, meta) end
+  meta = { __index = function(_, k)
+    if methods[k] then return methods[k] end
+    if type(k) ~= "string" or not string.match(k, "^%u") then return nil end
+    return string.match(k, "^Create") and region or string.match(k, "^Get") and zero or nothing
+  end }
+
+  _G.UIParent, _G.GameTooltip = region(), region()
+  _G.CreateFrame = function(_, name)
+    local f = region()
+    g.frames[#g.frames + 1] = f
+    if name then _G[name] = f end
+    return f
+  end
+  local function later(delay, f) g.timers[#g.timers + 1] = { at = g.now + delay, fn = f } end
+  g.later = later
+  _G.C_Timer = { After = later }
+  _G.GetTime = function() return g.now end
+  _G.GetServerTime = function() return math.floor(epoch + g.now - start) end
+  _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) g.chat[#g.chat + 1] = m end }
+  _G.UnitName = function(u)
+    if u == "player" or u == "raid1" then return "Tester" end
+    if u == "raid2" then return "Officer" end
+  end
+  _G.GetNormalizedRealmName = function() return "Area52" end
+  _G.UnitClass = function() return "Priest", "PRIEST", 5 end
+  _G.GetSpecialization = function() return 1 end
+  _G.GetSpecializationInfo = function() return 256, nil, nil, nil, "HEALER" end
+  _G.IsInRaid = function() return true end
+  _G.IsInGroup = function() return true end
+  _G.GetNumGroupMembers = function() return 2 end
+  _G.GetRaidRosterInfo = function(i) return i == 1 and "Tester" or "Officer", 2, 1 end
+  _G.UnitIsGroupLeader = function(u) return u == "player" or u == "raid1" end
+  _G.UnitIsGroupAssistant = function(u) return u == "raid2" end
+  _G.InCombatLockdown = function() return g.inEncounter == true end
+  _G.IsEncounterInProgress = function() return g.inEncounter == true end
+  _G.C_InstanceEncounter, _G.C_SpecializationInfo = nil, nil
+  if opts.newNames then
+    _G.C_InstanceEncounter = { IsEncounterInProgress = _G.IsEncounterInProgress }
+    _G.C_SpecializationInfo = { GetSpecialization = _G.GetSpecialization, GetSpecializationInfo = _G.GetSpecializationInfo }
+    _G.IsEncounterInProgress, _G.GetSpecialization, _G.GetSpecializationInfo = nil, nil, nil
+  end
+  _G.IsInInstance = function() return true, "raid" end
+  _G.GetInstanceInfo = function() return "Raid", "raid", 16 end
+  _G.C_Spell = { GetSpellName = function(id) return "Spell" .. id end, GetSpellTexture = function(id) return id end }
+  _G.C_VoiceChat = {
+    SpeakText = function(_, text)
+      g.spoken[#g.spoken + 1] = { at = g.now, text = text }
+      local id = #g.spoken
+      later(0.05, function() g.fire("VOICE_CHAT_TTS_PLAYBACK_STARTED", id) end)
+      later(0.5, function() g.fire("VOICE_CHAT_TTS_PLAYBACK_FINISHED", id) end)
+    end,
+    StopSpeakingText = nothing,
+  }
+  _G.PlaySound = function() return true, 1 end
+  _G.PlaySoundFile = _G.PlaySound
+  _G.C_ChatInfo = {
+    RegisterAddonMessagePrefix = nothing,
+    InChatMessagingLockdown = function() return false end,
+    SendAddonMessage = function(...) return g.send and g.send(...) or 0 end,
+  }
+  _G.UISpecialFrames, _G.SlashCmdList, _G.date = {}, {}, os.date
+  _G.CreateColor = function(r, gr, b, a) return { r = r, g = gr, b = b, a = a } end
+  _G.issecretvalue, _G.DBM, _G.BigWigsLoader, _G.RoomForty = nil, nil, nil, nil
+  local callbacks = {}
+  if opts.bigwigs then
+    _G.BigWigsLoader = { RegisterMessage = function(_, name, f) callbacks[name] = f end }
+    g.stage = function(n) callbacks.BigWigs_SetStage("BigWigs_SetStage", {}, n) end
+    g.bigWigsPull = function(sec) callbacks.BigWigs_StartPull("BigWigs_StartPull", {}, sec, "x") end
+  end
+  _G.RoomFortyDB = opts.db
+  _G.RoomForty_Data = {
+    week = opts.week or "2026-12-22", plans = opts.plans or {},
+    bossTimelines = { ["3429-16"] = opts.timeline },
+  }
+
+  function g.fire(ev, ...)
+    for i = 1, #g.frames do
+      local f = g.frames[i]
+      if f._events[ev] and f._scripts.OnEvent then f._scripts.OnEvent(f, ev, ...) end
+    end
+  end
+  function g.run(seconds)
+    for _ = 1, math.floor(seconds / 0.02 + 0.5) do
+      g.now = g.now + 0.02
+      for i = #g.timers, 1, -1 do
+        if g.timers[i].at <= g.now then table.remove(g.timers, i).fn() end
+      end
+      for i = 1, #g.frames do
+        local f = g.frames[i]
+        if f._shown and f._scripts.OnUpdate then f._scripts.OnUpdate(f, 0.02) end
+      end
+    end
+  end
+  function g.start()
+    g.inEncounter, g.pull = true, g.now
+    g.fire("ENCOUNTER_START", 3429, "Boss", 16, 20)
+  end
+  function g.finish()
+    g.inEncounter = false
+    g.fire("ENCOUNTER_END", 3429, "Boss", 16, 20, 0)
+  end
+  --- "P2@70 P3@180": what was said, in whole seconds from the pull.
+  function g.said()
+    local out = {}
+    for i, s in ipairs(g.spoken) do out[i] = s.text .. "@" .. math.floor(s.at - g.pull + 0.5) end
+    return table.concat(out, " ")
+  end
+
+  local ok, err = pcall(function()
+    for _, addon in ipairs({ "RoomForty", "RoomForty_Reminders" }) do
+      for line in io.lines("assets/addon/" .. addon .. "/" .. addon .. ".toc") do
+        local file = string.match(line, "^([%w_]+%.lua)%s*$")
+        if file then loadAddonFile("assets/addon/" .. addon .. "/" .. file) end
+      end
+      g.fire("ADDON_LOADED", addon)
+    end
+    g.fire("PLAYER_LOGIN")
+    g.fire("PLAYER_ENTERING_WORLD", opts.login == true, opts.login ~= true)
+    g.RF, g.Rem = _G.RoomForty, _G.RoomForty.GetModule("Reminders")
+    g.bus, g.rt = g.RF.EncounterBus.GetState(), g.Rem.Engine.GetRuntime()
+    fn(g)
+  end)
+  local after = {}
+  for k in pairs(_G) do after[#after + 1] = k end
+  for i = 1, #after do _G[after[i]] = before[after[i]] end
+  for k, v in pairs(before) do _G[k] = v end
+  if not ok then error(err, 0) end
+end
+
+--- A /reload in the middle of a pull: the same game, 5 s later, from what was saved.
+--- `change`: other opts, and `away` seconds (`login = true`: logged out and in again).
+local function afterReload(g, opts, fn, change)
+  local again = { away = 5 }
+  for k, v in pairs(opts) do again[k] = v end
+  for k, v in pairs(change or {}) do again[k] = v end
+  g.fire("PLAYER_LOGOUT")
+  again.db, again.now, again.inEncounter = _G.RoomFortyDB, g.now + again.away, true
+  again.epoch = (opts.epoch or FIGHT_EPOCH) + g.now + again.away - (opts.now or 1000)
+  fightGame(again, function(g2)
+    g2.pull = g.pull
+    fn(g2)
+  end)
+end
+
+local function fightPlan(cds, extra)
+  local plan = {
+    planId = "p", encounterId = 3429, difficultyId = 16, week = "2026-12-22", planRev = 1797400000000000,
+    rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PRIEST", spec = "256" } },
+    cds = {}, notes = {},
+  }
+  for id, cd in pairs(cds) do
+    plan.cds[id] = { row = "r1", spellId = 1, countdown = 0, note = id, t = cd[1], ph = cd[2], pt = cd[3], timer = cd[2] and "phase" or "pull" }
+  end
+  for k, v in pairs(extra or {}) do plan[k] = v end
+  return plan
+end
+
+-- Phases 40 s apart, and a line "sN" 10 s into each: in a plan by our count, in a
+-- note by `numbers` (Northern Sky's).
+local function fightPhases(labels, numbers)
+  local phases, cds, note = {}, {}, { "EncounterID:3429;Difficulty:Mythic;Name:X;" }
+  for i, label in ipairs(labels) do
+    local at = (i - 1) * 40
+    phases[i] = { n = i, t = at, label = label }
+    cds["s" .. i] = { at + 10, i, 10 }
+    note[i + 1] = string.format("time:10;ph:%s;tag:everyone;countdown:0;text:s%d;", tostring(numbers[i]), i)
+  end
+  local timeline = { encounterId = 3429, difficultyId = 16, duration = 400, abilities = {}, casts = {}, phases = phases }
+  return timeline, fightPlan(cds), table.concat(note, "\n")
+end
+
+local COILED = { "Stage One", "Stage Two", "Intermission", "Stage Three" }
+
+test("A6-F1: plan and note lines play in their own phase, with a boss mod, without, and with no saved timeline", function()
+  local bosses = {
+    { "Coiled Altar", { 1, 2, 2.5, 3 }, { 1, 2, 2.5, 3 }, COILED },
+    { "Nek'zali", { 1, 1.5, 2 }, { 1, 1.5, 2 }, { "Stage One", "Intermission", "Stage Two" } },
+    { "Sentinels", { 1, 2, 3, 4 }, { 1, 2, 3, 4 }, { "Phase 1", "Phase 2", "Phase 3", "Phase 4" } },
+    { "Chimaerus", { 1, 2, 1, 2 }, { 1, 2, 3, 4 }, { "Stage One", "Stage Two", "Stage One", "Stage Two" } },
+    { "1, x, 1, x", { 1, 3, 1, 2 }, { 1, 2, 3, 4 }, { "Cycle", "Beast", "Cycle", "Beast" } },
+  }
+  for _, boss in ipairs(bosses) do
+    local name, stages, numbers, labels = boss[1], boss[2], boss[3], boss[4]
+    local timeline, plan, note = fightPhases(labels, numbers)
+    for _, case in ipairs({ "plan", "note", "note, no timeline" }) do
+      for _, mod in ipairs({ "boss mod", "alone" }) do
+        local hasTimeline = case ~= "note, no timeline"
+        -- Without a timeline nothing knows the last boss's phases (docs/AddonSync.md).
+        if hasTimeline or (mod == "boss mod" and name ~= "1, x, 1, x") then
+          fightGame({ bigwigs = mod == "boss mod", plans = { case == "plan" and plan or nil }, timeline = hasTimeline and timeline or nil }, function(g)
+            if case ~= "plan" then g.Rem.LivePush.ApplyPastedNote(note, true) end
+            g.start()
+            local want = {}
+            for i = 1, #labels do
+              -- The boss mod's phases come 5 s later than the saved ones.
+              local lag = g.stage and i > 1 and 5 or 0
+              want[i] = "s" .. i .. "@" .. ((i - 1) * 40 + 10 + lag)
+              if g.stage then
+                g.stage(stages[i])
+                g.stage(stages[i])
+              end
+              g.run(i == 1 and 45 or 40)
+            end
+            assertEqual(g.said(), table.concat(want, " "), name .. ", " .. case .. ", " .. mod)
+          end)
+        end
+      end
+    end
+  end
+end)
+
+test("A6-F1: a skipped intermission shifts nothing; a phase never comes back", function()
+  local timeline, plan = fightPhases({ "Stage One", "Intermission", "Stage Two: Coil", "Intermission", "P3" }, {})
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    for _, n in ipairs({ 1, 2, 2.5, 3 }) do
+      g.stage(n)
+      assertEqual(g.bus.phase, n)
+      g.run(20)
+    end
+    assertEqual(g.said(), "s1@10 s3@30 s4@50 s5@70")
+    g.stage(1) -- a lower number is a new phase, not the first one again
+    g.run(20)
+    assertEqual(g.bus.phase, 4)
+    assertEqual(g.said(), "s1@10 s3@30 s4@50 s5@70")
+  end)
+  -- Straight from Stage One to Stage Three.
+  timeline, plan = fightPhases(COILED, {})
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.stage(1)
+    g.run(20)
+    g.stage(3)
+    g.run(20)
+    assertEqual(g.said(), "s1@10 s4@30")
+  end)
+end)
+
+test("A6-F1: phases the saved log never reached keep their own numbers", function()
+  local _, plan, note = fightPhases(COILED, { 1, 2, 2.5, 3 })
+  local wipe = fightPhases({ "Stage One", "Stage Two", "Intermission" }, {})
+  for _, case in ipairs({ "plan", "note" }) do
+    fightGame({ bigwigs = true, plans = { case == "plan" and plan or nil }, timeline = wipe }, function(g)
+      if case == "note" then g.Rem.LivePush.ApplyPastedNote(note, false) end
+      g.start()
+      for _, n in ipairs({ 1, 2, 2.5, 3 }) do
+        g.stage(n)
+        g.run(20)
+      end
+      assertEqual(g.said(), "s1@10 s2@30 s3@50 s4@70", case)
+    end)
+  end
+  -- With no timeline at all a plan's number is the boss mod's, as before.
+  fightGame({ bigwigs = true, plans = { fightPlan({ p1 = { 5, 1, 5 }, p3 = { 100, 3, 10 } }) } }, function(g)
+    g.start()
+    g.stage(1)
+    g.run(20)
+    g.stage(3)
+    g.run(20)
+    assertEqual(g.said(), "p1@5 p3@30")
+  end)
+end)
+
+test("A6-F1: a boss mod that reports late corrects phases the saved times started too early", function()
+  local timeline, plan = fightPhases(COILED, {})
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(85) -- by the saved times this is the intermission
+    assertEqual(g.bus.phase, 2.5)
+    g.stage(2)
+    assertEqual(g.bus.phase, 2)
+    g.run(20)
+    g.stage(2.5)
+    g.run(1)
+    g.stage(3)
+    g.run(15)
+    assertEqual(g.bus.phase, 3)
+    assertTrue(string.find(g.said(), "s4@116", 1, true) ~= nil, g.said())
+  end)
+end)
+
+test("A6-F1: the first boss mod to report owns the fight", function()
+  local Bus = RF.EncounterBus
+  Bus.ResetForTests()
+  Bus.StartEncounter(3429, "Boss", 16, 20, 100)
+  Bus.SetPhase(1, "bigwigs", 100)
+  assertTrue(Bus.SetPhase(2, "bigwigs", 150))
+  assertFalse(Bus.SetPhase(1, "dbm", 151))
+  assertFalse(Bus.SetPhase(2, "dbm", 152))
+  assertEqual(Bus.GetState().phase, 2)
+  assertEqual(Bus.GetState().phaseSource, "bigwigs")
+  -- The next pull is open again.
+  Bus.StartEncounter(3429, "Boss", 16, 20, 300)
+  assertTrue(Bus.SetPhase(2, "dbm", 350))
+  Bus.ResetForTests()
+end)
+
+test("A6-F1: saved phases are numbered 1, 2, 2.5, 3, by the server's flag when it sends one", function()
+  local function stages(list)
+    local phases = {}
+    for i, p in ipairs(list) do phases[i] = { n = i, t = i * 10, label = p[1], intermission = p[2] } end
+    local out = {}
+    for i, p in ipairs(RF.EncounterBus.NumberPhases(phases)) do out[i] = p.stage end
+    return table.concat(out, " ")
+  end
+  assertEqual(stages({ { "Stage One" }, { "Stage Two" }, { "Intermission: Coil" }, { "Stage Three" } }), "1 2 2.5 3")
+  assertEqual(stages({ { "P1" }, { "Intermission 1" }, { "Intermission 2" }, { "P2" } }), "1 1.5 1.75 2")
+  assertEqual(stages({ { "P1" }, { "The Void", true }, { "Intermission?", false } }), "1 1.5 2")
+  assertEqual(stages({ { nil }, { nil } }), "1 2")
+  assertEqual(#RF.EncounterBus.NumberPhases(nil), 0)
+end)
+
+test("A6-F1: dragging a pasted line stores the note's number, your own line our count", function()
+  local timeline = fightPhases(COILED, {})
+  local db = {}
+  Reminders.PlanMerge.StorePaste({
+    encounterId = 3429, difficultyId = 16,
+    reminders = { { t = 10, pt = 10, ph = 2.5, timer = "phase", tag = "everyone", text = "Pasted" } },
+  }, 1, 0, db)
+  local function build()
+    return Reminders.TimelineModel.Build(nil, timeline, TESTER, { db = db, bossKey = "3429-16" })
+  end
+  local model = build()
+  local line = model.own[1]
+  assertEqual(line.ph, 3) -- drawn in the third phase
+  assertEqual(line.absT, 90)
+  assertEqual(line.stage, 2.5)
+  assertEqual(line.phaseMissing, nil)
+  assertTrue(Reminders.TimelineModel.Retime(model, line, 125) ~= nil)
+  local custom = db.personalReminders["3429-16"].custom
+  assertEqual(custom[1].ph, 3) -- Stage Three
+  assertEqual(custom[1].pt, 5)
+  model = build()
+  assertEqual(model.own[1].ph, 4)
+  assertTrue(Reminders.TimelineModel.Add(model, { text = "Mine" }, 125) ~= nil)
+  assertEqual(custom[2].ph, 4)
+  for _, own in ipairs(build().own) do assertEqual(own.stage, 3) end
+end)
+
+test("A6-F2: after a /reload the later phases still play, on the saved times or a boss mod's", function()
+  local timeline = fightPhases(COILED, {})
+  local plan = fightPlan({ p1 = { 50, 1, 50 }, p2 = { 50, 2, 10 }, p3 = { 125, 4, 5 } })
+  local opts = { bigwigs = true, plans = { plan }, timeline = timeline }
+  for _, reported in ipairs({ true, false }) do
+    fightGame(opts, function(g)
+      g.start()
+      if reported then g.stage(1) end
+      g.run(30)
+      afterReload(g, opts, function(g2)
+        assertTrue(g2.rt.active)
+        g2.run(100)
+        assertEqual(g2.said(), "p1@50 p2@50 p3@125", tostring(reported))
+      end)
+    end)
+  end
+  -- One that does come back takes over, and saying where the fight is moves nothing.
+  fightGame(opts, function(g)
+    g.start()
+    g.stage(1)
+    g.run(20)
+    g.stage(2)
+    g.run(5)
+    afterReload(g, opts, function(g2)
+      g2.stage(2)
+      assertEqual(g2.bus.phase, 2)
+      assertTrue(g2.now - g2.bus.phaseStartedAt > 8, "phase 2 began before the /reload")
+      g2.run(20)
+      g2.stage(2.5)
+      g2.run(1)
+      g2.stage(3)
+      g2.run(10)
+      assertTrue(string.find(g2.said(), "p3@56", 1, true) ~= nil, g2.said())
+    end)
+  end)
+end)
+
+test("A7-F6: logging back in continues the pull only within a minute, else plays nothing", function()
+  local opts = { plans = { fightPlan({ late = { 100 } }) } }
+  for _, case in ipairs({ { 40, "late@100" }, { 60, "" }, { 180, "" } }) do
+    fightGame(opts, function(g)
+      g.start()
+      g.run(20)
+      afterReload(g, opts, function(g2)
+        g2.run(90)
+        assertEqual(g2.said(), case[2], case[1] .. " s away")
+        assertTrue(g2.bus.inEncounter)
+        assertEqual(g2.bus.encounterId, case[2] ~= "" and 3429 or nil)
+        if case[2] == "" then
+          -- A /reload later in that fight doesn't bring the old pull back.
+          afterReload(g2, { plans = opts.plans, now = g2.now }, function(g3)
+            assertEqual(g3.bus.encounterId, nil)
+          end)
+        end
+      end, { login = true, away = case[1] })
+    end)
+  end
+end)
+
+test("A7-F8: leaving a boss fight that never ended ends it at the loading screen", function()
+  fightGame({ plans = { fightPlan({ early = { 10 }, late = { 60 } }) } }, function(g)
+    g.start()
+    g.run(20)
+    -- A loading screen inside the fight changes nothing.
+    g.fire("PLAYER_ENTERING_WORLD", false, false)
+    assertTrue(g.rt.active)
+    g.inEncounter = false
+    g.fire("PLAYER_ENTERING_WORLD", false, false)
+    assertFalse(g.bus.inEncounter)
+    assertFalse(g.RF.Comms.IsLockedDown())
+    assertEqual(_G.RoomFortyDB.activeEncounter, nil)
+    g.run(60)
+    assertEqual(g.said(), "early@10")
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+  end)
+end)
+
+test("A6-F10: the clocks are exact after a /reload, and fall back to the server's time", function()
+  for _, part in ipairs({ 0.05, 0.5, 0.95 }) do
+    local opts = { bigwigs = true, plans = { fightPlan({ late = { 60 } }) }, epoch = FIGHT_EPOCH + part }
+    fightGame(opts, function(g)
+      g.start()
+      g.stage(1)
+      g.run(20.3)
+      g.stage(2)
+      g.run(10.6)
+      local phaseAt = g.bus.phaseStartedAt
+      afterReload(g, opts, function(g2)
+        assertTrue(math.abs(g2.bus.startedAt - g.pull) < 0.01, "pull off by " .. g2.bus.startedAt - g.pull)
+        assertTrue(math.abs(g2.bus.phaseStartedAt - phaseAt) < 0.01)
+      end)
+    end)
+  end
+  -- The PC was restarted: its own clock says nothing about the pull.
+  local opts = { plans = { fightPlan({ late = { 60 } }) } }
+  fightGame(opts, function(g)
+    g.start()
+    g.run(30)
+    _G.RoomFortyDB.activeEncounter.startedClock = 5
+    afterReload(g, opts, function(g2)
+      assertTrue(math.abs(g2.bus.startedAt - g.pull) <= 1)
+    end)
+  end)
+end)
+
+-- The game's addon message throttle: 10 at once, then one a second. Everything let
+-- through lands in `out` as `{ at, wire }`; `whole()` counts complete messages.
+local function throttled(g)
+  local left, last, out = 10, g.now, {}
+  g.send = function(_, wire)
+    left, last = math.min(10, left + g.now - last), g.now
+    if left < 1 then return 3 end
+    left = left - 1
+    out[#out + 1] = { at = g.now, wire = wire }
+    return 0
+  end
+  local function whole()
+    local parts, count = {}, 0
+    for _, o in ipairs(out) do
+      local id, idx, total = string.match(o.wire, "^RF1|([^|]+)|(%d+)/(%d+)|")
+      parts[id] = parts[id] or { left = tonumber(total) }
+      if not parts[id][idx] then
+        parts[id][idx], parts[id].left = true, parts[id].left - 1
+        if parts[id].left == 0 then count = count + 1 end
+      end
+    end
+    return count
+  end
+  return out, whole
+end
+
+-- A note for `bosses` bosses, `lines` each.
+local function bigNote(bosses, lines)
+  local note = {}
+  for b = 1, bosses do
+    note[#note + 1] = "EncounterID:" .. (3428 + b) .. ";Difficulty:Mythic;Name:Boss " .. b .. ";"
+    for i = 1, lines do note[#note + 1] = string.format("time:%d;ph:1;tag:healer;text:Line %d for boss %d;", i * 10, i, b) end
+  end
+  return table.concat(note, "\n")
+end
+
+test("A6-F3: last week's push never beats this week's plan, and ends at the reset", function()
+  local SUNDAY, MONDAY, WEDNESDAY = 1798394400, 1798498800, 1798671600 -- 12-27, 12-28, 12-30 (reset 12-29)
+  local PM = Reminders.PlanMerge
+  local function plan(week, rev, line) return fightPlan({ [line] = { 10 } }, { week = week, planRev = rev * 1000000 }) end
+  local last, this = plan("2026-12-22", MONDAY, "last"), plan("2026-12-29", SUNDAY, "this")
+  local function saysOn(epoch, week, plans, push)
+    local line
+    fightGame({ epoch = epoch, week = week, plans = plans, db = { livePush = { ["3429-16"] = push } } }, function(g)
+      g.start()
+      g.run(12)
+      line = g.said()
+    end)
+    return line
+  end
+  assertEqual(saysOn(WEDNESDAY, "2026-12-29", { this }, last), "this@10")
+  assertEqual(saysOn(WEDNESDAY, "2026-12-29", {}, last), "", "an old push plays for nobody")
+  -- Within the week the newer one wins, as always.
+  assertEqual(saysOn(MONDAY, "2026-12-22", { plan("2026-12-22", SUNDAY, "older"), this }, last), "last@10")
+  -- Next week's plan doesn't take over tonight, whatever its revision.
+  assertEqual(saysOn(SUNDAY, "2026-12-22", { plan("2026-12-22", SUNDAY - 9000, "tonight") }, this), "tonight@10")
+
+  -- A note has no week: it belongs to the one it was sent in.
+  local note = { encounterId = 3429, difficultyId = 16, planRev = MONDAY * 1000000, reminders = { { t = 5, text = "Note" } } }
+  local db = { livePush = { ["3429-16"] = note } }
+  local _, src = PM.SelectActivePlan(3429, 16, {}, db, MONDAY + 60)
+  assertEqual(src, "livePush")
+  assertEqual((PM.SelectActivePlan(3429, 16, {}, db, WEDNESDAY)), nil)
+
+  -- Still logged in after the reset: this week's push gets in, last week's is gone at login.
+  fightGame({ epoch = WEDNESDAY, db = { livePush = { ["3429-16"] = last, ["3420-16"] = last } } }, function(g)
+    assertEqual(next(_G.RoomFortyDB.livePush), nil)
+    assertEqual(#g.Rem.Engine.ListAvailableBosses(), 0)
+    _G.RoomFortyDB.livePush["3429-16"] = last
+    assertEqual(#g.Rem.Engine.ListAvailableBosses(), 0)
+    assertTrue(g.Rem.PlanMerge.AcceptLivePush(this))
+    assertFalse(g.Rem.PlanMerge.AcceptLivePush(last))
+    assertEqual(_G.RoomFortyDB.livePush["3429-16"], this)
+  end)
+
+  -- With nothing stored yet, an officer without this week's plan sends last week's:
+  -- it is not kept, not announced, and nobody's boss changes.
+  fightGame({ epoch = WEDNESDAY }, function(g)
+    local updates = 0
+    g.RF.RegisterCallback("PLAN_UPDATED", "old week test", function() updates = updates + 1 end)
+    local before = #g.chat
+    local ok, why = g.Rem.LivePush.HandleInboundPlanPush(last, "Officer-Area52")
+    assertFalse(ok)
+    assertEqual(why, "old_week")
+    assertEqual(#g.chat, before)
+    assertEqual(updates, 0)
+    assertEqual(next(_G.RoomFortyDB.livePush or {}), nil)
+    assertTrue(g.Rem.LivePush.HandleInboundPlanPush(this, "Officer-Area52"))
+    assertEqual(updates, 1)
+  end)
+
+  -- And that officer is told instead of "Pushed plan": once by ready checks, always by hand.
+  fightGame({ epoch = WEDNESDAY, week = "2026-12-22", plans = { last } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.rt.plan = last
+    local function told()
+      local n = 0
+      for _, m in ipairs(g.chat) do
+        assertEqual(string.find(m, "Pushed plan", 1, true), nil)
+        if string.find(m, "from an earlier raid week", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    assertEqual(told(), 1)
+    assertFalse((g.Rem.LivePush.PushPlan(last, false)))
+    assertEqual(told(), 2)
+    assertEqual(#out, 0)
+  end)
+end)
+
+test("A6-F4: a note for eight bosses reaches the raid whole through the game's throttle", function()
+  fightGame({}, function(g)
+    local _, whole = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(8, 12), true)
+    g.run(130)
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+    assertEqual(whole(), 8)
+  end)
+end)
+
+test("A7-F1: a pull timer goes ahead of a waiting plan, and never out after the fight", function()
+  -- What reached the raid as a pull timer, in seconds since it was started.
+  local function pullsSent(out, from)
+    local times = {}
+    for _, o in ipairs(out) do
+      if string.find(o.wire, "|PULL|", 1, true) then times[#times + 1] = o.at - from end
+    end
+    return times
+  end
+  fightGame({}, function(g)
+    local out, whole = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(1, 60), true)
+    assertTrue(g.RF.Comms.GetQueueLength() > 12, "the note must not fit at once")
+    g.run(3)
+    local at = g.now
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+    g.run(10)
+    local times = pullsSent(out, at)
+    assertEqual(#times, 1)
+    assertTrue(times[1] <= 1.1, "sent after " .. times[1])
+    g.start()
+    g.run(60)
+    g.finish()
+    g.run(60)
+    assertEqual(#pullsSent(out, at), 1)
+    assertEqual(whole(), 2, "the note and the pull timer")
+  end)
+  -- Pulled before it was out: it must not start a countdown after the wipe.
+  fightGame({}, function(g)
+    local out = throttled(g)
+    g.Rem.LivePush.ApplyPastedNote(bigNote(1, 60), true)
+    local at = g.now
+    g.RF.EncounterBus.RequestPull("10")
+    g.start()
+    g.run(60)
+    g.finish()
+    g.run(60)
+    assertEqual(#pullsSent(out, at), 0)
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+  end)
+end)
+
+test("A7-F2/A6-F8: a push cut off by a pull arrives after the fight, and counts as sent only then", function()
+  local boss = fightPlan({ line = { 10 } }, { notes = {} })
+  for i = 1, 120 do boss.notes["n" .. i] = { t = i * 5, who = "all", text = "Line " .. i } end
+  local early, late = {}, {}
+  fightGame({ plans = { boss } }, function(g)
+    local out = throttled(g)
+    local LivePush = g.Rem.LivePush
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(LivePush.OnReadyCheck())
+    g.run(3)
+    local before, queued = #out, g.RF.Comms.GetQueueLength()
+    assertTrue(queued > 5)
+    assertFalse(LivePush.OnReadyCheck(), "it is still on its way")
+    g.start()
+    g.run(60)
+    assertEqual(#out, before)
+    g.finish()
+    g.run(60)
+    assertEqual(#out, before * 2 + queued, "the whole message again")
+    assertFalse(LivePush.OnReadyCheck(), "out by now")
+    for i, o in ipairs(out) do
+      local half = i <= before and early or late
+      half[#half + 1] = o.wire
+    end
+    -- Lost instead (not in a group any more): the next ready check sends it again.
+    local newer = fightPlan({}, { notes = boss.notes, planRev = boss.planRev + 1 })
+    g.rt.plan = newer
+    g.send = function() return 5 end
+    LivePush.OnReadyCheck()
+    g.send = nil
+    assertTrue(LivePush.OnReadyCheck())
+    assertFalse(LivePush.OnReadyCheck())
+  end)
+  local other = "RF1|zz-1|1/1|HELLO|P:B1"
+  local function arrives(rest, first)
+    local ok
+    fightGame({}, function(g)
+      local function get(wires) for _, w in ipairs(wires) do g.fire("CHAT_MSG_ADDON", "RF40", w, "RAID", "Officer-Area52") end end
+      get(early)
+      g.start()
+      g.run(60)
+      if first == "in the fight" then get({ other }) end
+      g.finish()
+      if first == "after it" then get({ other }) end
+      get(rest)
+      ok = _G.RoomFortyDB.livePush["3429-16"] ~= nil
+    end)
+    return ok
+  end
+  assertTrue(arrives(late, "after it"))
+  -- An older addon sends only the rest.
+  local rest = {}
+  for i = #early + 1, #late do rest[#rest + 1] = late[i] end
+  assertTrue(arrives(rest, "after it"))
+  assertTrue(arrives(rest, "in the fight"))
+end)
+
+test("#330 A2: a push that was lost goes out on the next ready check, whatever else is queued", function()
+  fightGame({ plans = { fightPlan({ line = { 10 } }) } }, function(g)
+    local LivePush = g.Rem.LivePush
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.send = function() return 5 end -- not in a group: dropped
+    LivePush.OnReadyCheck()
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+    g.send = function() return 3 end -- another message waits on the throttle
+    g.RF.Comms.Send("PLAN_PUSH", { other = true })
+    assertTrue(g.RF.Comms.GetQueueLength() > 0)
+    assertTrue(LivePush.OnReadyCheck(), "not held up by the other one")
+    assertFalse(LivePush.OnReadyCheck(), "now it is on its way itself")
+  end)
+end)
+
+test("#330 A3: a message cut in the middle of a flush starts over, however short the lockdown", function()
+  fightGame({}, function(g)
+    local out, locked = {}, false
+    _G.C_ChatInfo.InChatMessagingLockdown = function() return locked end
+    g.send = function(_, wire)
+      out[#out + 1] = wire
+      if #out == 2 then locked = true end
+      return 0
+    end
+    local packets = g.RF.Comms.Send("PLAN_PUSH", { blob = string.rep("abcdefgh", 150) })
+    assertTrue(packets > 3)
+    assertEqual(#out, 2)
+    locked = false
+    g.run(5)
+    assertEqual(#out, 2 + packets, "from its first packet")
+    assertEqual(out[3], out[1])
+  end)
+end)
+
+test("A6-F5: a note with the same boss twice keeps both parts", function()
+  local blocks = Reminders.NoteParser.Parse(table.concat({
+    "EncounterID:3429;Difficulty:Mythic;Name:Coiled Altar;",
+    "time:10;ph:1;tag:everyone;text:Raid one;",
+    "time:20;ph:1;tag:healer;text:Raid two;",
+    "EncounterID:3429;Difficulty:Heroic;Name:Coiled Altar;",
+    "time:15;ph:1;tag:everyone;text:Heroic;",
+    "EncounterID:3429;Difficulty:Mythic;Name:Coiled Altar;",
+    "time:30;ph:1;tag:healer;text:Healer note;",
+    "Bring flasks",
+  }, "\n"))
+  assertEqual(#blocks, 2)
+  assertEqual(#blocks[1].reminders, 3)
+  assertEqual(blocks[1].reminders[3].text, "Healer note")
+  assertEqual(blocks[1].staticLines[1], "Bring flasks")
+  assertEqual(#blocks[2].reminders, 1)
+end)
+
+test("A6-F9: one pull timer that arrives four times says each line once", function()
+  local plan = fightPlan({ Prepot = { -10 }, Bubble = { -5 } })
+  plan.cds.Bubble.countdown = 5
+  fightGame({ bigwigs = true, plans = { plan } }, function(g)
+    local sent = 0
+    _G.C_PartyInfo = { DoCountdown = function(sec)
+      g.later(0.1, function()
+        g.fire("START_PLAYER_COUNTDOWN", "guid", sec, sec)
+        g.bigWigsPull(sec)
+      end)
+    end }
+    g.send = function(prefix, wire, channel)
+      sent = sent + 1
+      g.later(0.6, function() g.fire("CHAT_MSG_ADDON", prefix, wire, channel, "Tester-Area52") end)
+      return 0
+    end
+    g.pull = g.now + 10
+    assertTrue(g.RF.EncounterBus.RequestPull("10"))
+    g.run(9)
+    assertEqual(sent, 1)
+    local said = {}
+    for _, s in ipairs(g.spoken) do said[s.text] = (said[s.text] or 0) + 1 end
+    assertEqual(said.Prepot, 1)
+    assertEqual(said.Bubble, 1)
+    for n = 1, 5 do assertTrue((said[tostring(n)] or 0) <= 1, n .. " said twice") end
+    -- A new timer starts over.
+    g.run(5)
+    g.RF.EncounterBus.StartPull(10)
+    g.run(3)
+    g.RF.EncounterBus.StartPull(10)
+    g.run(1)
+    said = 0
+    for _, s in ipairs(g.spoken) do said = said + (s.text == "Prepot" and 1 or 0) end
+    assertEqual(said, 3)
+  end)
+end)
+
+test("A6-F11: a line said on the saved time is said again when the phase really starts", function()
+  local timeline = fightPhases({ "Stage One", "Stage Two" }, {})
+  local plan = fightPlan({ start = { 40, 2, 0 }, soon = { 45, 2, 5 }, p1 = { 70, 1, 70 } })
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(60)
+    g.stage(2)
+    g.run(20)
+    assertEqual(g.said(), "start@40 soon@45 start@60 soon@65 p1@70")
+  end)
+  -- The saved time was right to a second: nothing is said twice.
+  fightGame({ bigwigs = true, plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(41)
+    g.stage(2)
+    g.run(10)
+    assertEqual(g.said(), "start@40 soon@46")
+  end)
+end)
+
+test("A6-F12: Reminders turned off and on during a pull go on", function()
+  local timeline = fightPhases({ "Stage One", "Stage Two" }, {})
+  local plan = fightPlan({ gone = { 3 }, off = { 6 }, p1 = { 20 }, p2 = { 45, 2, 5 } })
+  fightGame({ plans = { plan }, timeline = timeline }, function(g)
+    g.start()
+    g.run(5)
+    g.RF.SetModuleEnabled("Reminders", false)
+    g.run(5)
+    g.RF.SetModuleEnabled("Reminders", true)
+    assertTrue(g.rt.active)
+    g.run(45)
+    assertEqual(g.said(), "gone@3 p1@20 p2@45")
+    g.finish()
+    assertFalse(g.rt.active)
+  end)
+end)
+
+test("A6-F13: recovery and your role work without the global names Blizzard will remove", function()
+  local opts = { plans = { fightPlan({ late = { 60 } }) } }
+  fightGame(opts, function(g)
+    g.start()
+    g.run(20)
+    afterReload(g, opts, function(g2)
+      assertEqual(g2.bus.encounterId, 3429)
+      assertEqual(g2.RF.GetPlayerIdentity().role, "healer")
+      assertEqual(g2.RF.GetPlayerIdentity().specId, 256)
+      assertEqual((g2.RF.Profile.BindCurrentSpec()), 256)
+    end, { newNames = true })
+  end)
+end)
 -- ---- 6.2a: loot sessions (RoomForty_Loot) ----------------------------------
 -- Each simulated raider is its own copy of the addon in its own global table,
 -- joined by a fake raid channel, so the real Comms framing and checks run.

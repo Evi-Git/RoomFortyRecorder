@@ -37,11 +37,22 @@ local BLOCKING_RESTRICTIONS = {
 }
 
 -- SendAddonMessageResult retryable codes (12.1.7 probe §6.2).
+local THROTTLE_RESULTS = {
+  [3] = true, -- AddonMessageThrottle
+  [8] = true, -- ChannelThrottle
+}
 local RETRY_RESULTS = {
   [3] = true,  -- AddonMessageThrottle
   [8] = true,  -- ChannelThrottle
   [11] = true, -- AddOnMessageLockdown
 }
+
+-- Timers go out ahead of a plan that is still being sent.
+local URGENT = { PULL = true, BREAK = true }
+
+-- Seconds after which a message says something untrue ("10 seconds to the pull")
+-- and isn't sent any more, for example after the fight that held it up.
+local LIFETIME = { PULL = 2, BREAK = 2, QOL_DROP = 2 }
 
 local handlers = {}
 local assemblies = {}
@@ -340,6 +351,9 @@ function Comms.SplitChunks(kind, payload, msgId)
 end
 
 function Comms.PruneAssemblies(now)
+  if inEncounter then
+    return -- the rest of a message can't come before the fight is over
+  end
   local t = now or RF.Now()
   for key, asm in pairs(assemblies) do
     if (t - (asm.updatedAt or 0)) > Comms.ASSEMBLY_TTL then
@@ -444,6 +458,11 @@ function Comms.OnRestrictionChanged(rType, state)
 end
 
 function Comms.SetInEncounter(flag)
+  if inEncounter and flag ~= true then
+    for _, asm in pairs(assemblies) do
+      asm.updatedAt = RF.Now()
+    end
+  end
   inEncounter = (flag == true)
   if not inEncounter and not Comms.IsLockedDown() and #outboundQueue > 0 then
     Comms.FlushQueue()
@@ -452,6 +471,16 @@ end
 
 function Comms.GetQueueLength()
   return #outboundQueue
+end
+
+--- Is any packet of `msg` (the fifth value `Send` returns) still to go out?
+function Comms.IsWaiting(msg)
+  for i = 1, #outboundQueue do
+    if outboundQueue[i].msg == msg then
+      return true
+    end
+  end
+  return false
 end
 
 function Comms.RegisterHandler(kind, owner, fn)
@@ -511,9 +540,31 @@ local function scheduleFlush(delay)
   end
 end
 
+-- A fight cut a message in two. Receivers may forget the first half before the rest
+-- comes, so it goes out again from its first packet; they ignore repeats.
+local function restartCutMessage()
+  for i = 1, #outboundQueue do
+    local msg = outboundQueue[i].msg
+    if msg.sent > 0 then
+      for k = #outboundQueue, i, -1 do
+        if outboundQueue[k].msg == msg then
+          table.remove(outboundQueue, k)
+        end
+      end
+      for k = 1, #msg.items do
+        msg.items[k].attempts = 0
+        table.insert(outboundQueue, i + k - 1, msg.items[k])
+      end
+      msg.sent = 0
+      return
+    end
+  end
+end
+
 --- Flush queued outbound wire frames when not locked down.
 function Comms.FlushQueue()
   if Comms.IsLockedDown() then
+    restartCutMessage()
     if #outboundQueue > 0 then
       scheduleFlush(1.0)
     end
@@ -523,16 +574,27 @@ function Comms.FlushQueue()
   local i = 1
   while i <= #outboundQueue do
     if Comms.IsLockedDown() then
+      restartCutMessage() -- now: the fight may be over before the next try
       scheduleFlush(1.0)
       break
     end
     local item = outboundQueue[i]
-    local res = transmitWire(item.wire, item.channel, item.target)
-    if res == 0 then
+    local expired = LIFETIME[item.kind] and RF.Now() - item.at > LIFETIME[item.kind]
+    local res = expired or transmitWire(item.wire, item.channel, item.target)
+    if expired then
+      table.remove(outboundQueue, i)
+    elseif res == 0 then
       table.remove(outboundQueue, i)
       sent = sent + 1
+      item.msg.sent = item.msg.sent + 1
+      if item.msg.sent == #item.msg.items and item.msg.onSent then
+        item.msg.onSent()
+      end
     elseif RETRY_RESULTS[res] then
-      item.attempts = (item.attempts or 0) + 1
+      -- A throttle always clears, so it never uses up a try.
+      if not THROTTLE_RESULTS[res] then
+        item.attempts = (item.attempts or 0) + 1
+      end
       if item.attempts >= 5 then
         table.remove(outboundQueue, i)
       else
@@ -550,7 +612,9 @@ end
 --- Send a structured message over `RF40`. Automatically chunks to <=255 bytes
 --- and queues during combat/encounter lockdown for post-pull flush.
 --- Refuses payloads exceeding `MAX_INBOUND_CHUNKS` so receivers never drop them.
-function Comms.Send(kind, data, channel, target)
+--- `onSent` is called once the last packet is out (maybe before this returns).
+--- Returns packets, packets sent, bytes, an error or nil, the message for `IsWaiting`.
+function Comms.Send(kind, data, channel, target, onSent)
   local ch = channel
   local tgt = target
   if not ch then
@@ -561,19 +625,35 @@ function Comms.Send(kind, data, channel, target)
   if #chunks > Comms.MAX_INBOUND_CHUNKS then
     return 0, 0, #encoded, "payload_too_large"
   end
+  local waiting = flushScheduled and #outboundQueue > 0
+  local at = #outboundQueue + 1
+  if URGENT[kind] then
+    waiting, at = false, 1
+    while outboundQueue[at] and URGENT[outboundQueue[at].kind] do
+      at = at + 1
+    end
+  end
+  local msg = { items = {}, sent = 0, onSent = onSent }
   for i = 1, #chunks do
     if #outboundQueue >= Comms.MAX_OUTBOUND_QUEUE then
       table.remove(outboundQueue, 1)
+      at = math.max(1, at - 1)
     end
-    outboundQueue[#outboundQueue + 1] = {
+    msg.items[i] = {
+      msg = msg,
       wire = chunks[i],
+      kind = kind,
+      at = RF.Now(),
       channel = ch,
       target = tgt,
       attempts = 0,
     }
+    table.insert(outboundQueue, at, msg.items[i])
+    at = at + 1
   end
-  local sent = Comms.FlushQueue()
-  return #chunks, sent, #encoded, nil
+  -- Behind packets that wait for a retry this one waits too.
+  local sent = waiting and 0 or Comms.FlushQueue()
+  return #chunks, sent, #encoded, nil, msg
 end
 
 --- Estimate wire packet count & bytes for officer UI packet-budget badges.
