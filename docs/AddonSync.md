@@ -324,6 +324,30 @@ on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
 - `/rf loot add [item link] [count]` (council with lead or assist) opens a
   session for items they hold.
 
+### Council window
+
+`RoomForty_Loot/Council.lua`. It sends nothing of its own: votes, awards,
+"Ask again", "Skip item", "Close loot" and "Hand over" go through the session
+actions above, so their sender checks apply.
+
+- Opens by itself for characters on the council list (assist or not) when a
+  session with drops appears, and for a session under 12 hours old still open
+  after a `/reload`. Never for anyone else; a test session opens for whoever
+  started it. `/rf loot council` opens it again.
+- Hides in combat and during a pull, then comes back.
+- Open sessions come first in the switcher, then those closed in the last 12
+  hours, marked "(closed)"; their awards can still be changed.
+- "Skip" stays while a copy is free; with some given it skips the rest. Undoing
+  an award already handed over asks first.
+- Rows: everyone whose answer isn't Pass, by the answer's place in
+  `loot.setup.answers`, then votes, then items won this season (fewer first:
+  `bis`, `upgrade`, `tier`, `catalyst`, `offspec` from `ledger.byKind`), then
+  name. While you hide votes, votes don't order the list.
+- "Waiting for": raid members whose class can use the drop, plus anyone who
+  answered. "Ready to award" once all of them who are online have.
+- Personal, never sent: `loot.hideVotes` (profile), and
+  `RoomFortyDB.lootBossNames[encounterId]`, remembered at the pull for titles.
+
 ## In-game personal layer and interop
 
 - **Pasted notes** (`/rf paste`) are the raider's own entries in
