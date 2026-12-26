@@ -1,6 +1,7 @@
 import {
   accept,
   applyOps,
+  dropGone,
   initialSync,
   inverseOps,
   queue,
@@ -249,5 +250,36 @@ describe('sync', () => {
     expect(shown(type, {}, [section, 'n1', 'p1'], 'x')).toEqual({
       [section]: { n1: { p1: 'x' } },
     });
+  });
+});
+
+describe('dropGone', () => {
+  const field = (id: string) => ({
+    op: 'set' as const,
+    path: ['cds', id, 't'],
+    value: 9,
+  });
+
+  it('keeps an entry set whole and the fields that follow it', () => {
+    const s = queue(initialSync(withRow, 1), {
+      opId: 'a',
+      ops: [
+        { op: 'set', path: ['cds', 'c9'], value: { ...row } },
+        field('c9'),
+      ],
+      skipGone: true,
+    });
+    expect(dropGone(s, 'plan', 'a')).toBe(s);
+  });
+
+  it('drops a batch with nothing left, and leaves other batches alone', () => {
+    const gone = { opId: 'a', ops: [field('gone')] };
+    const marked = queue(initialSync(withRow, 1), {
+      ...gone,
+      skipGone: true,
+    });
+    expect(dropGone(marked, 'plan', 'a').pending).toEqual([]);
+    const plain = queue(initialSync(withRow, 1), gone);
+    expect(dropGone(plain, 'plan', 'a')).toBe(plain);
   });
 });
