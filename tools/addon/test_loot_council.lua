@@ -767,6 +767,93 @@ t.mocked(function(mock)
     assertTrue(isOpen(o), "still wanted")
   end)
 
+  test("6.2c council: a late Yes to Ask again leaves an item another lead has skipped", function()
+    local w, a, _, r = raid()
+    w.assist = { Newlead = true }
+    local sid = boss(w, a)
+    r.Loot.Answer(sid, 1, "tmog")
+    step(w)
+    click(ui(a).again)
+    assertTrue(w.clients[2].Loot.SetItemState(sid, 1, "skip"))
+    W.deliver(w)
+    click(ui(a).ask.yes)
+    step(w)
+    local s = a.Loot.Get(sid)
+    assertEqual(a.Loot.Session.State(s, 1), "skip")
+    assertTrue(a.Loot.Session.Answer(s, 1, key("Raider")) ~= nil)
+  end)
+
+  test("6.2c council: the Escape key closes the question first, then the window", function()
+    local w, a, _, r = raid()
+    local sid = boss(w, a)
+    r.Loot.Answer(sid, 1, "tmog")
+    step(w)
+    -- What the game does: hide the shown frames whose global names are listed.
+    local function escape()
+      local names, hid = {}, false
+      for n, name in ipairs(a.env.UISpecialFrames) do names[n] = name end
+      for _, name in ipairs(names) do
+        local f = _G[name]
+        if f and f:IsShown() then
+          f:Hide()
+          hid = true
+        end
+      end
+      step(w)
+      return hid
+    end
+    -- The mock keeps one frame per name for all raiders: make it this one's.
+    _G.RoomFortyLootCouncil = ui(a).frame
+    click(ui(a).again)
+    assertTrue(ui(a).ask:IsShown())
+    assertTrue(escape())
+    assertFalse(ui(a).ask:IsShown())
+    assertTrue(isOpen(a))
+    assertTrue(escape())
+    assertFalse(isOpen(a))
+  end)
+
+  test("6.2c council: items that arrive one by one, in any order, each get their tile and room", function()
+    local w, a, _, _, o = raid()
+    local list = {}
+    for i = 1, 7 do list[i] = { l = "item:" .. (900100 + i) } end
+    assert(a.Loot.Open({ b = 3420, d = 15, items = list }))
+    local wires = {}
+    for n, msg in ipairs(w.bus) do wires[n] = msg end
+    w.bus = {}
+    assertTrue(#wires >= 7)
+    -- The session itself first, then its items back to front.
+    W.hear(o, wires[1])
+    for n = #wires, 2, -1 do
+      W.hear(o, wires[n])
+      step(w)
+    end
+    assertTrue(isOpen(o))
+    local tiles = {}
+    for _, tile in ipairs(ui(o).tile) do
+      if tile:IsShown() then tiles[#tiles + 1] = tile.i end
+    end
+    assertEqual(table.concat(tiles, " "), "1 2 3 4 5 6 7")
+    assertEqual(ui(o).tileStrip:GetHeight(), 132, "room for the second line")
+  end)
+
+  test("6.2c council: zoning out of a pull doesn't keep the window away, and a pull only the game knows of does", function()
+    local w, a, _, _, o = raid()
+    o.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 3420, encounterName = "Made-up Boss" })
+    o.Loot.Council.watcher:Fire("OnEvent", "PLAYER_ENTERING_WORLD")
+    boss(w, a)
+    assertTrue(isOpen(o))
+
+    w, a, _, _, o = raid()
+    local pull = true
+    o.env.IsEncounterInProgress = function() return pull end
+    boss(w, a)
+    assertFalse(isOpen(o), "back after a /reload in the middle of a pull")
+    pull = false
+    step(w)
+    assertTrue(isOpen(o), "no event says it ended")
+  end)
+
   _G.RoomFortyLootCouncil = nil
 end)
 
