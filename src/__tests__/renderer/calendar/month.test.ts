@@ -509,8 +509,18 @@ describe('time away rules for raiders', () => {
   it('a started entry can only be ended early', () => {
     expect(awayStarted(row, today)).toBe(true);
     expect(awayAction(row, false, today)).toBe('end');
-    expect(awayAction({ from: '2026-12-05' }, false, today)).toBe('remove');
-    expect(awayAction({ from: '2026-12-20' }, false, today)).toBe('remove');
+    const later = { from: '2026-12-05', to: '2026-12-10' };
+    expect(awayAction(later, false, today)).toBe('remove');
+    expect(awayAction({ ...later, from: '2026-12-20' }, false, today)).toBe(
+      'remove',
+    );
+  });
+  it('has nothing to end on a started entry that stops before the open date', () => {
+    expect(awayAction({ ...row, to: '2026-12-04' }, false, today)).toBe('none');
+    expect(awayAction({ ...row, to: today }, false, today)).toBe('end');
+    expect(awayAction({ ...row, to: '2026-12-04' }, true, today)).toBe(
+      'remove',
+    );
   });
   it('officers always remove', () => {
     expect(awayAction(row, true, today)).toBe('remove');

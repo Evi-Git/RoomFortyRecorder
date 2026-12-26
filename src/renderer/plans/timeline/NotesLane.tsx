@@ -141,6 +141,9 @@ const NotePopover = ({
     countdown: existing?.countdown ?? 0,
   });
   const [timeText, setTimeText] = React.useState<string | null>(null);
+  // The text the field holds as saved; only a change from it is written, so
+  // an untouched field never writes over someone else's.
+  const [savedText, setSavedText] = React.useState(existing?.text ?? '');
   const t = editing.kind === 'new' ? editing.t : (existing?.t ?? 0);
   const anchor = React.useMemo(
     () => ({
@@ -180,6 +183,8 @@ const NotePopover = ({
   };
   const commitText = () => {
     const text = draft.text.trim();
+    if (draft.text === savedText) return;
+    setSavedText(draft.text);
     if (!isNew && existing && text && text !== existing.text)
       doc.send(setNoteField(noteId, 'text', text));
   };
