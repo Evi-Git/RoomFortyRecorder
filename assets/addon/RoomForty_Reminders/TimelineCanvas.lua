@@ -280,8 +280,11 @@ function Canvas.Cooldowns(lines, myKey)
   local known, groups = Reminders.SpellCooldowns or {}, {}
   for i = 1, #lines do
     local line = lines[i]
-    -- What is pressed recharges, whatever icon and name the officer gave the line.
-    local spellId = line.pressId or line.spellId
+    -- What is pressed recharges, whatever icon and name the officer gave the line:
+    -- unless you made it another spell or item, which is then what you press.
+    local base = line.base
+    local asPlanned = base and line.spellId == base.spellId and line.itemId == base.itemId
+    local spellId = asPlanned and line.pressId or line.spellId
     local spell = spellId and known[spellId]
     if spell and spell.cd > 0 and (line.kind == "cd" or line.kind == "personal")
       and not line.hidden and not line.phaseMissing and not line.otherSpec then
