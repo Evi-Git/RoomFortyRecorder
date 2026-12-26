@@ -20,6 +20,7 @@ jest.mock('../../renderer/components/Toast/useToast', () => ({
 jest.mock('../../renderer/plans/api', () => ({
   PLAN_TYPE: 'plan',
   isRefusal: (a: { ok: boolean; status?: number }) => !a.ok && !!a.status,
+  isSignedOut: jest.fn(),
   getDoc: jest.fn(),
   postDocOps: jest.fn(),
   docOpsSince: jest.fn(),
@@ -414,6 +415,7 @@ describe('changes left behind on another document', () => {
       signedOut: true,
       error: 'Sign in again',
     } as never);
+    mocked.isSignedOut.mockResolvedValue(true);
     const before = sentTo(PLAN);
     await wait(60000);
     expect(sentTo(PLAN)).toBe(before + 1);
@@ -423,6 +425,25 @@ describe('changes left behind on another document', () => {
         description: expect.stringContaining('you were signed out'),
       }),
     );
+    hook.unmount();
+  });
+
+  it('keeps the changes while the sign-in is only being checked again', async () => {
+    const hook = await leaveTwoChanges();
+    mocked.isSignedOut.mockResolvedValue(false);
+    mocked.postDocOps.mockResolvedValueOnce({
+      ok: false,
+      signedOut: true,
+      error: 'Sign in with Discord in Cloud settings to use the pull desk.',
+    } as never);
+    mocked.postDocOps.mockResolvedValue({
+      ok: true,
+      data: { version: 2 },
+    } as never);
+    const before = sentTo(PLAN);
+    await wait(60000);
+    expect(sentTo(PLAN)).toBe(before + 3);
+    expect(toast).not.toHaveBeenCalled();
     hook.unmount();
   });
 

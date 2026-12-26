@@ -18,6 +18,7 @@ import { EMPTY_PLAN, splitOps } from './model';
 import {
   docOpsSince,
   getDoc,
+  isSignedOut,
   isRefusal,
   PLAN_TYPE,
   postDocOps,
@@ -178,7 +179,7 @@ const drain = async (
         version = answer.data.version;
         left = left.slice(1);
         retryMs = 0;
-      } else if (answer.signedOut) {
+      } else if (answer.signedOut && (await isSignedOut())) {
         signedOut = true; // the next round gives up and says so
       } else if (isRefusal(answer)) {
         gaveUp(answer.error);
