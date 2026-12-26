@@ -36,7 +36,7 @@ jobs:
         node-version: 24
 
     - name: Preflight unit tests
-      run: node --test .github/scripts/check-pr.test.mjs
+      run: node --test .github/scripts/check-pr.test.mjs .github/scripts/check-release.test.mjs
 
     - name: Check this PR
       env:

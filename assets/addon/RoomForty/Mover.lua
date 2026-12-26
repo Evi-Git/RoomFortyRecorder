@@ -521,6 +521,10 @@ function Mover.Unlock()
     RF.PrintError("Cannot unlock HUD anchors during combat.")
     return false
   end
+  -- Unlocking again would note every sample shown here as shown before the unlock.
+  if unlocked then
+    return true
+  end
   if RF.Preview and RF.Preview.IsActive and RF.Preview.IsActive() then
     RF.Preview.Exit(true)
   end
@@ -600,10 +604,11 @@ if RF.IsWoW then
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_REGEN_DISABLED")
   frame:RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+  frame:RegisterEvent("PLAYER_LOGIN")
   frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
       Mover.Lock()
-    elseif event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then
+    elseif event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" or event == "PLAYER_LOGIN" then
       if RF.Profile and RF.Profile.Get("core.specProfileSync") then
         local specId = RF.GetSpecInfo()
         local db = RF.Profile.GetDB()

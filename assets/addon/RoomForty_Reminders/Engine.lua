@@ -1143,6 +1143,8 @@ if RF.IsWoW then
     end
   end)
 
+  RF.RegisterCallback("PROFILE_CHANGED", Engine, function() Engine.Reload() end)
+
   RF.RegisterCallback("READY_CHECK_STARTED", Engine, function()
     Engine.CancelTest() -- `LivePush` does too: either may be called first
     Engine.ShowAssignments()
