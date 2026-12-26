@@ -281,7 +281,8 @@ export default class VideoFilter {
       const timed = getLocalePhrase(language, Phrase.Timed);
       const timedTag = new VideoTag(50, timed, '<ThumbsUp>', BRAND);
       suggestions.push(timedTag);
-    } else {
+    } else if (typeof video.upgradeLevel === 'number') {
+      // No level at all means the dungeon's timers aren't known.
       const localised = getLocalePhrase(language, Phrase.Depleted);
       const tag = new VideoTag(50, localised, '<DepleteIcon>', BRAND);
       suggestions.push(tag);

@@ -28,8 +28,18 @@ const LedgerImportDialog = ({ open, onOpenChange, onImported }: Props) => {
   const [busy, setBusy] = React.useState<'preview' | 'import' | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [preview, setPreview] = React.useState<LedgerPreview | null>(null);
+  const previewGenRef = React.useRef(0);
+
+  // The box changed or closed: a preview still on its way is for other text.
+  const dropPreview = () => {
+    previewGenRef.current += 1;
+    setBusy((b) => (b === 'preview' ? null : b));
+    setPreview(null);
+    setError(null);
+  };
 
   const reset = () => {
+    previewGenRef.current += 1;
     setText('');
     setBusy(null);
     setError(null);
@@ -49,8 +59,7 @@ const LedgerImportDialog = ({ open, onOpenChange, onImported }: Props) => {
       .text()
       .then((content) => {
         setText(content);
-        setPreview(null);
-        setError(null);
+        dropPreview();
       })
       .catch(() => setError('Could not read that file'));
   };
@@ -59,7 +68,10 @@ const LedgerImportDialog = ({ open, onOpenChange, onImported }: Props) => {
     setBusy('preview');
     setError(null);
     setPreview(null);
+    previewGenRef.current += 1;
+    const myGen = previewGenRef.current;
     const res = await previewLedger(text);
+    if (myGen !== previewGenRef.current) return;
     setBusy(null);
     if (!res.ok) {
       setError(res.error);
@@ -125,8 +137,7 @@ const LedgerImportDialog = ({ open, onOpenChange, onImported }: Props) => {
             value={text}
             onChange={(e) => {
               setText(e.target.value);
-              setPreview(null);
-              setError(null);
+              dropPreview();
             }}
             placeholder='[{"player":"Name-Realm","id":"1793158514-1","itemID":268202,...}]'
             className="w-full rounded-lg border border-panel-line bg-walnut px-3 py-2 font-mono text-xs text-foreground-lighter placeholder:text-foreground focus:border-brand focus:outline-none"

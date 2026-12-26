@@ -427,7 +427,10 @@ const isHomeNetworkIp = (ip = '') => {
 // one lookup queue that waits out Discord's rate limits, and one member-list
 // request when many people are needed at once). memberRoleNames returns null
 // if Discord can't be reached and nothing is cached.
+// GUILD_CLOUD_ROLE_CACHE_MS exists only for tests (default 5 minutes).
+const ROLE_CACHE_TEST = Number.parseInt(process.env.GUILD_CLOUD_ROLE_CACHE_MS ?? '', 10);
 const discordRoles = createDiscordRoles({
+  ...(Number.isInteger(ROLE_CACHE_TEST) && ROLE_CACHE_TEST > 0 ? { cacheMs: ROLE_CACHE_TEST } : {}),
   api: DISCORD_API,
   guildId: DISCORD_GUILD_ID,
   botToken: DISCORD_BOT_TOKEN,
@@ -556,12 +559,22 @@ const permissions = createPermissions({
 // the request, and live.mjs clears the socket timeout, so no server timeout
 // cuts it. Streams are re-checked against Discord roles every 5 minutes.
 const audit = createAudit({ storage: STORAGE });
-// GUILD_CLOUD_LIVE_HEARTBEAT_MS exists only for tests (default 20 s).
+// GUILD_CLOUD_LIVE_HEARTBEAT_MS (20 s) and GUILD_CLOUD_LIVE_RECHECK_MS (5 min)
+// exist only for tests.
 const LIVE_HEARTBEAT_TEST = Number.parseInt(process.env.GUILD_CLOUD_LIVE_HEARTBEAT_MS ?? '', 10);
+const LIVE_RECHECK_TEST = Number.parseInt(process.env.GUILD_CLOUD_LIVE_RECHECK_MS ?? '', 10);
 const hub = createLiveHub({
+  ...(Number.isInteger(LIVE_RECHECK_TEST) && LIVE_RECHECK_TEST > 0 ? { recheckMs: LIVE_RECHECK_TEST } : {}),
   ...(Number.isInteger(LIVE_HEARTBEAT_TEST) && LIVE_HEARTBEAT_TEST > 0 ? { heartbeatMs: LIVE_HEARTBEAT_TEST } : {}),
-  stillAllowed: async (discordId) =>
-    !sessionsRevoked(discordId, state.knownUsers[discordId]) && (await rolesStillAllowed(discordId)).ok,
+  stillAllowed: async (discordId) => {
+    if (sessionsRevoked(discordId, state.knownUsers[discordId]) || !(await rolesStillAllowed(discordId)).ok) return false;
+    // Still signed in, but maybe demoted: drop the documents they may no longer open.
+    if ((await collab.revalidate(discordId)) > 0) {
+      hub.sendTo(discordId, 'permissions', {});
+      addonSync.invalidate('permissions', [discordId]);
+    }
+    return true;
+  },
 });
 const collab = createCollab({
   storage: STORAGE,

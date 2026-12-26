@@ -808,3 +808,29 @@ describe('raw ids in Activity (N5, N6)', () => {
     ).toEqual({ 3182: "Belo'ren" });
   });
 });
+
+describe('loot activity', () => {
+  const names: AuditNames = { people: {}, capabilities: {} };
+  const say = (action: string, target: string, detail = {}) =>
+    describeAudit(
+      { at: 0, by: '1', byName: 'Evi', action, target, detail },
+      names,
+    );
+
+  test('reads as what it is, not as a plan edit or a raw key', () => {
+    expect(say('doc.ops', 'wishlist/pabc123', { ops: 3 })).toBe(
+      'Evi made 3 wishlist edits',
+    );
+    expect(say('doc.ops', 'loot/settings', { ops: 1 })).toBe(
+      'Evi made 1 Loot settings edit',
+    );
+    expect(say('loot.ledger.import', 'ledger', { imported: 2 })).toBe(
+      'Evi imported 2 loot ledger entries',
+    );
+    expect(say('loot.ledger.delete', 'a-1')).toBe(
+      'Evi deleted a loot ledger entry',
+    );
+    expect(say('loot.sim.import', 'haaaaaa1')).toBe('Evi imported a sim');
+    expect(AUDIT_ACTIONS.map((a) => a.value)).toContain('loot.ledger.delete');
+  });
+});

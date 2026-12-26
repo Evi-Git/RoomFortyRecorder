@@ -103,7 +103,8 @@ including nights added later, unless they answered that night themselves
 own, without rewriting the past: new time away starts today (guild date) or
 later, tomorrow once one of today's (not cancelled) raids has started; time
 away that has started can't be removed, only ended early (same `from`, `to`
-no earlier than yesterday); time away that has ended can't be changed; at
+no earlier than yesterday, or today once a raid of
+today's has started); time away that has ended can't be changed; at
 most 20 upcoming entries each.
 500 entries ending within the last year are kept for the guild.
 

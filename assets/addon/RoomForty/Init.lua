@@ -162,6 +162,29 @@ function RF.GetRangeForSpec(specId, classToken)
   return "ranged"
 end
 
+-- Blizzard will remove the old global names of these at some expansion; until then
+-- they stand in where the new ones are missing.
+
+function RF.EncounterInProgress()
+  local api = type(C_InstanceEncounter) == "table" and C_InstanceEncounter.IsEncounterInProgress or IsEncounterInProgress
+  return type(api) == "function" and api() == true
+end
+
+--- `GetSpecializationInfo` of the player's current spec: id, name, description, icon, role.
+function RF.GetSpecInfo()
+  local api = type(C_SpecializationInfo) == "table" and C_SpecializationInfo or {}
+  local getIndex = api.GetSpecialization or GetSpecialization
+  local getInfo = api.GetSpecializationInfo or GetSpecializationInfo
+  if type(getIndex) ~= "function" or type(getInfo) ~= "function" then
+    return nil
+  end
+  local index = getIndex()
+  if index then
+    return getInfo(index)
+  end
+  return nil
+end
+
 function RF.GetPlayerIdentity()
   local nameRealm = RF.GetPlayerNameRealm()
   local shortName = string.match(nameRealm, "^([^%-]+)") or nameRealm
@@ -173,19 +196,12 @@ function RF.GetPlayerIdentity()
   end
   local specId = 0
   local role = "damager"
-  if type(GetSpecialization) == "function" and type(GetSpecializationInfo) == "function" then
-    local idx = GetSpecialization()
-    if idx then
-      local id, _, _, _, specRole = GetSpecializationInfo(idx)
-      if id and not RF.IsSecret(id) then specId = id end
-      if specRole == "TANK" then
-        role = "tank"
-      elseif specRole == "HEALER" then
-        role = "healer"
-      else
-        role = "damager"
-      end
-    end
+  local id, _, _, _, specRole = RF.GetSpecInfo()
+  if id and not RF.IsSecret(id) then specId = id end
+  if specRole == "TANK" then
+    role = "tank"
+  elseif specRole == "HEALER" then
+    role = "healer"
   end
   local subgroup = nil
   if type(IsInRaid) == "function" and IsInRaid() and type(GetNumGroupMembers) == "function" then

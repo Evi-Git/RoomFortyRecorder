@@ -1040,6 +1040,8 @@ export const createCharacterProfiles = ({
       const entry = entryOf(c.key) ?? {};
       const armory = entry.armory?.data ?? null;
       const rio = entry.raiderio?.data ?? null;
+      // Key counts saved before this week's reset are last week's.
+      const weekKeys = rio && weekOf(entry.raiderio.at) === weekOf(now()) ? rio : null;
       const fromLog = logs.get(nameOf(c).toLowerCase()) ?? { week: [], seenAt: null, log: null };
       const useArmory = Boolean(armory && armory.gear.length);
       const gear = useArmory ? armory.gear : fromLog.log?.gear ?? [];
@@ -1058,10 +1060,10 @@ export const createCharacterProfiles = ({
         // null when unknown (gear read from the logs has no set information).
         tier: useArmory ? armory.tier : null,
         missing,
-        mplus: mplusRating === null || mplusRating === undefined ? null : { rating: mplusRating, weekRuns: rio?.weekRuns ?? 0, weekBest: rio?.weekBest ?? [] },
+        mplus: mplusRating === null || mplusRating === undefined ? null : { rating: mplusRating, weekRuns: weekKeys?.weekRuns ?? 0, weekBest: weekKeys?.weekBest ?? [] },
         raid: rio?.raid ?? null,
         week: fromLog.week,
-        vault: vaultOf(new Set(fromLog.week.map((w) => w.encounterId)).size, rio?.weekRuns ?? 0),
+        vault: vaultOf(new Set(fromLog.week.map((w) => w.encounterId)).size, weekKeys?.weekRuns ?? 0),
         lastLogin: armory?.lastLogin ?? null,
         sources: { armory: entry.armory?.at ?? null, raiderio: entry.raiderio?.at ?? null, log: fromLog.seenAt },
         errors: [...new Set(errors)],

@@ -2,6 +2,7 @@
 // the dialogs (wave 4): a day picker, a 24-hour time box with its 12-hour
 // hint, the difficulty select and a date box.
 import React from 'react';
+import { Button } from '../../components/Button/Button';
 import { cn } from '../../components/utils';
 import { SimpleSelect } from '../../components/Select/SimpleSelect';
 import { useScopedIds } from '../../components/SettingsCard/SettingsCard';
@@ -29,6 +30,19 @@ export const Field = ({
     {children}
     {hint ? <span className="text-[11px]">{hint}</span> : null}
   </label>
+);
+
+/** Shown when someone else changed the schedule an open dialog is about. */
+export const StaleNotice = ({ onReload }: { onReload: () => void }) => (
+  <div
+    role="status"
+    className="flex items-center justify-between gap-3 rounded-md border border-warning-border bg-panel px-3 py-1.5 text-sm text-warning"
+  >
+    This schedule was changed meanwhile
+    <Button type="button" size="xs" variant="outline" onClick={onReload}>
+      Reload
+    </Button>
+  </div>
 );
 
 export const DayPicker = ({

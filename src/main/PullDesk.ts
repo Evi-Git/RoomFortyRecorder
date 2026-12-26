@@ -263,6 +263,7 @@ export type PullDeskRequest =
   | { action: 'audit'; before?: number; limit?: number; actionFilter?: string }
   | { action: 'plansList'; encounterId?: number; difficultyId?: number }
   | { action: 'planBosses' }
+  | { action: 'planItems'; ids: number[] }
   | { action: 'planRoster'; encounterId: number; difficultyId: number }
   | { action: 'rosterReport' }
   | { action: 'rosterRefresh'; keys?: string[] }
@@ -1806,6 +1807,13 @@ export default class PullDesk {
         return client.pullDeskRequest('get', '/bosses', undefined, {
           area: 'plans',
         });
+      case 'planItems':
+        return client.pullDeskRequest(
+          'post',
+          '/items',
+          { ids: request.ids },
+          { area: 'plans' },
+        );
       case 'planRoster':
         return client.pullDeskRequest(
           'get',

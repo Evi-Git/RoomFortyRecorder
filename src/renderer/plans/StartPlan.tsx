@@ -46,7 +46,8 @@ export const carryForwardOps = (from: PlanData): CollabOp[] => {
 
 const StartPlan = ({ editor }: { editor: PlanEditor }) => {
   const { doc } = editor;
-  const weeks = useBossWeeks(editor.encounterId, editor.difficultyId);
+  const [attempt, setAttempt] = React.useState(0);
+  const weeks = useBossWeeks(editor.encounterId, editor.difficultyId, attempt);
   const earlier = weeks.plans.filter((p) => p.week < editor.week);
   const [picked, setPicked] = React.useState<string | null>(null);
   const source = earlier.find((p) => p.id === picked) ?? earlier[0] ?? null;
@@ -112,6 +113,25 @@ const StartPlan = ({ editor }: { editor: PlanEditor }) => {
   return (
     <div className="flex flex-col gap-y-3">
       <EmptyState>No plan for {editor.bossName} this week yet.</EmptyState>
+      {weeks.status === 'loading' && (
+        <p role="status" className="m-0 text-sm text-foreground">
+          Looking for earlier plans…
+        </p>
+      )}
+      {weeks.status === 'failed' && (
+        <div role="alert" className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-error-text">
+            Couldn&apos;t load the earlier plans: {friendlyError(weeks.error)}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setAttempt((n) => n + 1)}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {source && (
           <>
@@ -138,7 +158,8 @@ const StartPlan = ({ editor }: { editor: PlanEditor }) => {
         )}
         <Button
           size="sm"
-          variant={source ? 'outline' : 'default'}
+          // The main button only once we know there is nothing to carry over.
+          variant={weeks.status === 'ready' && !source ? 'default' : 'outline'}
           disabled={busy}
           onClick={() => doc.send(setTimelinePull(null), { undoable: false })}
         >

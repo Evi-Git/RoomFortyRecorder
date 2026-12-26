@@ -52,8 +52,27 @@ export type PlanBoss = {
   hasTimeline: boolean;
 };
 
+/** `planLook`: this server knows the look fields (missing on an older one). */
 export const listBosses = () =>
-  call<{ bosses: PlanBoss[] }>({ action: 'planBosses' });
+  call<{ bosses: PlanBoss[]; planLook?: boolean }>({ action: 'planBosses' });
+
+/** An item from the server's cache (`POST /plans/items`). */
+export type PlanItemInfo = {
+  name: string;
+  /** Icon file name, null when Blizzard has none. */
+  icon: string | null;
+  /** 'COMMON', 'EPIC'... '' when unknown. */
+  quality: string;
+  /** Its "Use:" spell, 0 when it has none. */
+  useSpellId: number;
+};
+
+/** `pending`: ids still being fetched, ask again. An older server answers 404. */
+export const getPlanItems = (ids: number[]) =>
+  call<{ items: Record<string, PlanItemInfo>; pending: number }>({
+    action: 'planItems',
+    ids,
+  });
 
 /** A raider seen on the boss lately (`GET /plans/roster`). */
 export type RosterPlayer = {
@@ -176,6 +195,16 @@ export const subscribePlans = (ids: string[]) => subscribeDocs(PLAN_TYPE, ids);
 
 export const unsubscribePlans = (ids: string[]) =>
   unsubscribeDocs(PLAN_TYPE, ids);
+
+/**
+ * Is the sign-in really over? While it is only being checked again (a changed
+ * setting, an outage) requests are answered `signedOut` too, but the live
+ * stream is 'off' only after a sign-out, an expired or a refused sign-in.
+ */
+export const isSignedOut = async () => {
+  const answer = await call<{ state: string }>({ action: 'liveStatus' });
+  return answer.ok && answer.data.state === 'off';
+};
 
 /** A refusal (the server looked at the batch and said no), not a lost connection. */
 export const isRefusal = (answer: Answer<unknown>) =>
