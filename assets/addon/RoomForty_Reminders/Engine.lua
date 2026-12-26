@@ -46,6 +46,10 @@ local runtime = {
 -- A callout comes this long before its line.
 local CUE_LEAD = 0.15
 local TEST_SECONDS = 25
+-- Pull timers that end this close together are one and the same.
+local SAME_PULL_SECONDS = 1.5
+-- A phase that really starts this close to its saved time has had its first callouts.
+local SAME_START_SECONDS = 1.5
 -- A simulation runs on this long after the fight and its last reminder.
 local SIM_TAIL = 2
 
@@ -133,6 +137,9 @@ function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit
   local bossKey = Reminders.PlanMerge.BossKey(encounterId, difficultyId)
   local compiled, allLines, staticLines, assignments =
     compilePlan(plan, timeline, bossKey, identityOverride or RF.GetPlayerIdentity())
+  if RF.EncounterBus then
+    RF.EncounterBus.SetSavedPhases(timeline and timeline.phases)
+  end
   runtime.reminders = compiled
   runtime.allLines = allLines
   runtime.staticLines = staticLines
@@ -214,7 +221,8 @@ function Engine.ListAvailableBosses()
   local db = RF.Profile and RF.Profile.GetDB()
   if type(db) == "table" and type(db.livePush) == "table" then
     for key, p in pairs(db.livePush) do
-      if type(p) == "table" and tonumber(p.encounterId) and not seen[key] then
+      if type(p) == "table" and tonumber(p.encounterId) and not seen[key]
+        and not Reminders.PlanMerge.IsOldPush(p, liveWeek) then
         seen[key] = true
         list[#list + 1] = {
           key = key,
@@ -411,10 +419,30 @@ function Engine.SetPhase(phaseNum, now, source)
     return
   end
   local t = now or RF.Now()
+  local isBossMod = source == "bigwigs" or source == "dbm"
   runtime.phase = n
   -- Allow live boss mod (BigWigs/DBM) to replace an earlier static timeline phase start (C6).
-  if not runtime.phaseStartedAt[n] or source == "bigwigs" or source == "dbm" then
+  local guess = runtime.phaseStartedAt[n]
+  if not guess or isBossMod then
     runtime.phaseStartedAt[n] = t
+  end
+  if isBossMod then
+    -- The saved times were ahead of the fight: those phases haven't started yet.
+    for stage in pairs(runtime.phaseStartedAt) do
+      if stage > n then
+        runtime.phaseStartedAt[stage] = nil
+      end
+    end
+    -- Nor were this phase's lines due yet that a saved time already played: they play
+    -- again, unless the guess was right to about a second.
+    for i = 1, (guess and math.abs(t - guess) <= SAME_START_SECONDS) and 0 or #runtime.reminders do
+      local rem = runtime.reminders[i]
+      if rem.timer == "phase" and (rem.stage or rem.ph) == n and (Engine.RemainingFor(rem, t) or -1) >= 0 then
+        runtime.firedCues[rem.id] = nil
+        runtime.firedCountdowns[rem.id] = nil
+        runtime.firedWarnings[rem.id] = nil
+      end
+    end
   end
 end
 
@@ -437,7 +465,13 @@ function Engine.StartPullCountdown(seconds, now)
     return
   end
   local t = now or RF.Now()
+  local running = runtime.pullCountdownEndAt
   runtime.pullCountdownEndAt = t + sec
+  -- One pull timer reaches us up to four times (our own call, the game's, the boss
+  -- mod's and the raid's): what was said stays said.
+  if running > t and math.abs(t + sec - running) <= SAME_PULL_SECONDS then
+    return
+  end
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
   runtime.firedWarnings = {}
@@ -506,7 +540,7 @@ function Engine.RemainingFor(rem, now)
     return nil
   end
   if rem.timer == "phase" and (rem.ph or 1) > 1 then
-    local pStart = runtime.phaseStartedAt[rem.ph]
+    local pStart = runtime.phaseStartedAt[rem.stage or rem.ph]
     if not pStart then
       return nil
     end
@@ -547,10 +581,12 @@ local function advanceSimPhases(t)
   local elapsed = t - runtime.startedAt
   for i = 1, #phases do
     local p = phases[i]
-    if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number"
-      and p.n > runtime.phase and elapsed >= p.t then
-      runtime.phase = p.n
-      runtime.phaseStartedAt[p.n] = runtime.startedAt + p.t
+    if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
+      local stage = p.stage or p.n
+      if stage > runtime.phase and elapsed >= p.t then
+        runtime.phase = stage
+        runtime.phaseStartedAt[stage] = runtime.startedAt + p.t
+      end
     end
   end
 end
@@ -854,7 +890,7 @@ local function simulationBlocked()
   end
   local bus = RF.EncounterBus and RF.EncounterBus.GetState()
   if (runtime.active and not runtime.testMode) or (bus and bus.inEncounter)
-    or (type(IsEncounterInProgress) == "function" and IsEncounterInProgress()) then
+    or RF.EncounterInProgress() then
     return "Not during a boss pull."
   end
   if type(InCombatLockdown) == "function" and InCombatLockdown() then
@@ -1014,6 +1050,11 @@ end
 -- ---- Live WoW Runtime Hooks ------------------------------------------------
 
 function Reminders:OnEnable()
+  -- Turned back on during a pull: go on where the fight is.
+  local bus = RF.EncounterBus and RF.EncounterBus.GetState()
+  if bus and bus.inEncounter and Engine.RecoverSession(bus) then
+    return
+  end
   Engine.LoadDefaultPreview()
 end
 

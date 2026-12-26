@@ -435,17 +435,23 @@ export const createJsonStore = ({ file, initial = () => ({}), gapMs = 1000, log 
   let dirty = false;
   let lock = Promise.resolve();
   let writing = Promise.resolve();
+  let unreadable = false;
 
+  // A file that exists but can't be read is never replaced by an empty value:
+  // the read fails (and so does every update), and the next one tries again.
   const read = async () => {
     if (value) return value;
     loading ??= readJsonSafe(file, { log, backupOnRead: false })
       .then(({ value: stored }) => {
+        unreadable = false;
         value ??= isPlain(stored) ? stored : initial();
         return value;
       })
-      .catch(() => {
-        value ??= initial();
-        return value;
+      .catch((error) => {
+        loading = null;
+        if (!unreadable) log(`[loot] Could not read ${path.basename(file)} (${error?.message || error})`);
+        unreadable = true;
+        throw error;
       });
     return loading;
   };
@@ -604,7 +610,7 @@ export const createLoot = ({
 
   // ---- The loot table -------------------------------------------------------------------
   let tableMemo = null; // { key, at, value }
-  let tableFlight = null;
+  let tableFlight = null; // { key, refresh, promise }
   let defaultRaids = null; // { at, raids }
 
   /**
@@ -632,10 +638,9 @@ export const createLoot = ({
    * { season, raids: [{ id, name, bosses: [{ journalId, encounterId, name,
    * items: [...] | null }] }], pending, builtAt }. See docs/Loot.md.
    */
-  const build = async () => {
+  const build = async ({ refresh, season }) => {
     const lj = lootJournal();
     const journal = lj?.journal;
-    const season = await currentSeason();
     const raidIds = season?.raids?.length ? season.raids : await raidsFromZone();
     // Combat-log id for each journal boss: an officer's match first, then the name.
     const zone = await lj?.season?.zone?.().catch(() => null);
@@ -650,25 +655,33 @@ export const createLoot = ({
     const raids = [];
     for (const raidId of raidIds) {
       // eslint-disable-next-line no-await-in-loop -- a season has 1 to 3 raids
-      const inst = journal ? await journal.instance(raidId).catch(() => null) : null;
+      const inst = journal ? await journal.instance(raidId, { refresh }).catch(() => undefined) : undefined;
       if (!inst) {
-        raids.push({ id: raidId, name: String(raidId), bosses: [] });
-        pending += 1;
+        // null with Blizzard keys set is "no such raid"; anything else may still load.
+        const missing = inst === null && journal.configured !== false;
+        raids.push({ id: raidId, name: String(raidId), bosses: [], ...(missing ? { missing: true } : {}) });
+        if (!missing) pending += 1;
         continue;
       }
       // eslint-disable-next-line no-await-in-loop
-      const loots = await mapLimit(inst.encounters, 4, (e) => journal.encounterLoot(e.id), 8000);
+      const loots = await mapLimit(inst.encounters, 4, (e) => journal.encounterLoot(e.id, { refresh }), 8000);
+      // A Refresh that didn't come back keeps the saved drops (and stays pending).
+      const lost = refresh ? inst.encounters.filter((_, i) => loots[i] === undefined) : [];
+      // eslint-disable-next-line no-await-in-loop
+      const saved = await mapLimit(lost, 4, (e) => journal.encounterLoot(e.id), 3000);
       raids.push({
         id: inst.id,
         name: inst.name,
         bosses: inst.encounters.map((e, i) => {
           const loot = loots[i];
-          if (!loot) pending += 1;
+          // null is "Blizzard has no drops for this boss"; undefined failed or timed out.
+          if (loot === undefined || (!loot && journal.configured === false)) pending += 1;
+          const drops = loot ?? saved[lost.indexOf(e)];
           return {
             journalId: e.id,
             encounterId: combatByJournal.get(e.id) ?? combatByName.get(norm(e.name)) ?? null,
             name: e.name,
-            items: loot ? loot.items : null,
+            items: drops ? drops.items : null,
           };
         }),
       });
@@ -707,18 +720,24 @@ export const createLoot = ({
 
   const table = async ({ refresh = false } = {}) => {
     const s = await currentSeason();
-    const key = JSON.stringify(s?.raids ?? null);
+    // Everything of the season the table carries: an edit makes a new one.
+    const key = JSON.stringify(s ? [s.id, s.label, s.startAt, s.raids] : null);
     const fresh = tableMemo && tableMemo.key === key && now() - tableMemo.at < TABLE_TTL && tableMemo.value.pending === 0;
     if (fresh && !refresh) return tableMemo.value;
-    tableFlight ??= build()
-      .then((value) => {
-        tableMemo = { key, at: now(), value };
-        return value;
-      })
-      .finally(() => {
-        tableFlight = null;
-      });
-    return tableFlight;
+    if (tableFlight?.key !== key || (refresh && !tableFlight.refresh)) {
+      const flight = { key, refresh };
+      tableFlight = flight;
+      flight.promise = build({ refresh, season: s })
+        .then((value) => {
+          // A newer build may have started meanwhile: its answer is the one to keep.
+          if (tableFlight === flight) tableMemo = { key, at: now(), value };
+          return value;
+        })
+        .finally(() => {
+          if (tableFlight === flight) tableFlight = null;
+        });
+    }
+    return tableFlight.promise;
   };
 
   const sims = createLootSims(context);

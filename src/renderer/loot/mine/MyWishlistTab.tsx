@@ -652,7 +652,9 @@ const MyWishlistTab = () => {
 
                   {boss.items === null ? (
                     <div className="px-4 py-3 text-xs text-foreground">
-                      Loading drops from Blizzard journal…
+                      {table.table?.pending
+                        ? 'Loading drops from Blizzard journal…'
+                        : 'No drops in the journal yet'}
                     </div>
                   ) : items.length === 0 ? (
                     <div className="px-4 py-3 text-xs text-foreground">

@@ -609,9 +609,8 @@ if RF.IsWoW then
     if event == "PLAYER_REGEN_DISABLED" then
       Mover.Lock()
     elseif event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" or event == "PLAYER_LOGIN" then
-      if RF.Profile and RF.Profile.Get("core.specProfileSync") and type(GetSpecialization) == "function" then
-        local idx = GetSpecialization()
-        local specId = idx and GetSpecializationInfo(idx)
+      if RF.Profile and RF.Profile.Get("core.specProfileSync") then
+        local specId = RF.GetSpecInfo()
         local db = RF.Profile.GetDB()
         local mapped = specId and db.specProfiles and db.specProfiles[specId]
         if mapped and mapped ~= RF.Profile.GetActiveProfileName() then

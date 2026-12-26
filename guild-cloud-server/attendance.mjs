@@ -222,6 +222,14 @@ const makeResolver = (rosterDoc, members) => {
     if (pid) addTo(pidsByMemberChar, lower(c?.name), pid);
   }
 
+  // A namesake: this card's member has a character of that name linked with
+  // another GUID, so an unlinked GUID of that name is someone else.
+  const otherGuid = (pid, key, guid) =>
+    Boolean(guid) &&
+    (members?.charactersOf?.(players[pid]?.discordId) ?? []).some(
+      (c) => lower(c?.name) === key && c.guid && c.guid.toLowerCase() !== guid.toLowerCase(),
+    );
+
   const cache = new Map();
   const compute = (guid, key) => {
     let knownOwner = null;
@@ -242,16 +250,16 @@ const makeResolver = (rosterDoc, members) => {
               const cardDiscord = players[pid]?.discordId;
               return !cardDiscord || cardDiscord === knownOwner;
             })
-          : [...rosterHits];
+          : [...rosterHits].filter((pid) => !otherGuid(pid, key, guid));
         if (candidates.length === 1) return { pid: candidates[0], ambiguous: false };
         if (candidates.length > 1) return { pid: null, ambiguous: true };
         // knownOwner ruled out all roster hits: do not fall through to another member's link.
         if (knownOwner) return { pid: null, ambiguous: false };
       }
       if (!knownOwner) {
-        const memberHits = pidsByMemberChar.get(key);
-        if (memberHits && memberHits.size === 1) return { pid: [...memberHits][0], ambiguous: false };
-        if (memberHits && memberHits.size > 1) return { pid: null, ambiguous: true };
+        const memberHits = new Set([...(pidsByMemberChar.get(key) ?? [])].filter((pid) => !otherGuid(pid, key, guid)));
+        if (memberHits.size === 1) return { pid: [...memberHits][0], ambiguous: false };
+        if (memberHits.size > 1) return { pid: null, ambiguous: true };
       }
     }
     return { pid: null, ambiguous: false };

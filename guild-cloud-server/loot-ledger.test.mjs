@@ -507,3 +507,54 @@ test('W6: toolkit import validates awards and stays officer-only', async () => {
   assert.equal(bad.body.rows[0].ilvl, null);
   assert.ok(bad.body.warnings.some((w) => w.startsWith('Skipped 6 malformed awards')));
 });
+
+test('a character removed and added again keeps its loot, and its old rows stay editable', async () => {
+  const { loot, call, postDoc } = await makeHarness();
+  await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  const before = (await call('alice', 'GET', ['ledger'])).body.rows.length;
+  await postDoc('roster', 'team', [{ op: 'del', path: ['chars', 'halice01'] }]);
+  // With the character gone, saving its row (with or without the old id) still works.
+  const edit = await call('officer', 'POST', ['ledger', 'entry'], { body: { id: '1793158514-1', cid: 'halice01', note: 'kept' } });
+  assert.equal(edit.status, 200, JSON.stringify(edit.body));
+  await postDoc('roster', 'team', [
+    set(['chars', 'halice02'], { player: 'palice01', name: 'Aegispal', realm: 'Area 52', class: 'PALADIN', spec: 66, status: 'main' }),
+  ]);
+  const after = (await call('alice', 'GET', ['ledger'])).body.rows;
+  assert.equal(after.length, before);
+  assert.ok(after.every((r) => r.cid === 'halice02'));
+  await loot.close();
+});
+
+test('mapping an unknown answer after the import changes its rows, but not a kind set by hand', async () => {
+  const { loot, call, postDoc } = await makeHarness();
+  await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  const id = '1786392000-5'; // "Custom Guild Button", saved as Other
+  const kindNow = async () => (await loot.ledger.rowsOf('all')).find((r) => r.id === id).kind;
+  const save = (body) => call('officer', 'POST', ['ledger', 'entry'], { body: { id, ...body } });
+
+  // Saving the row without touching its kind doesn't pin it.
+  assert.equal((await save({ kind: 'other', note: 'checked' })).status, 200);
+  await postDoc('loot', 'settings', [set(['responses', 'custom-guild-button'], 'tier')]);
+  assert.equal(await kindNow(), 'tier');
+
+  // An officer setting Other by hand wins for good.
+  assert.equal((await save({ note: 'still follows' })).status, 200);
+  assert.equal(await kindNow(), 'tier');
+  assert.equal((await save({ kind: 'other' })).status, 200);
+  assert.equal(await kindNow(), 'other');
+  assert.equal((await save({ note: 'again' })).status, 200);
+  assert.equal(await kindNow(), 'other');
+  await loot.close();
+});
+
+test('a row saved without the unmapped mark keeps its kind when its answer is mapped again', async () => {
+  const { loot, call, postDoc } = await makeHarness();
+  // Mapped to Other at import, so no mark: the same shape as rows saved before the mark.
+  await postDoc('loot', 'settings', [set(['responses', 'custom-guild-button'], 'other')]);
+  await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });
+  const row = async () => (await loot.ledger.rowsOf('all')).find((r) => r.id === '1786392000-5');
+  await postDoc('loot', 'settings', [set(['responses', 'custom-guild-button'], 'tier')]);
+  assert.equal((await row()).kind, 'other');
+  assert.equal((await row()).unmapped, undefined);
+  await loot.close();
+});

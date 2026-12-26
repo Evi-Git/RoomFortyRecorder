@@ -687,7 +687,7 @@ test('C1: QE Live preview/import returns 503 while loot table is pending; Raidbo
   };
   const pendingJournal = makeLootJournal();
   pendingJournal.journal.encounterLoot = async (journalId) =>
-    journalId === 5001 ? { instance: { id: 1320 }, items: [{ id: 900001, name: 'Synthetic Idol' }] } : null;
+    journalId === 5001 ? { instance: { id: 1320 }, items: [{ id: 900001, name: 'Synthetic Idol' }] } : undefined;
 
   const { loot, call } = await makeHarness({ fetchImpl, lootJournal: pendingJournal });
 
