@@ -371,6 +371,10 @@ end
 
 local ACCOUNT_KEY = "core.specProfileSync"
 
+-- The saved table whose profiles are up to date. Settings are read many times a
+-- second, so the walk over every profile is not repeated; nil asks for it again.
+local migratedDB = nil
+
 local function ensureDB()
   if type(_G.RoomFortyDB) ~= "table" then
     _G.RoomFortyDB = {}
@@ -385,20 +389,24 @@ local function ensureDB()
       guildSnapshot = {},
       anchors = {},
     }
-  end
-  for _, prof in pairs(db.profiles) do
-    migrateProfileLegacyFields(prof)
+    migratedDB = nil
   end
   db.specProfiles = db.specProfiles or {}
-  -- The spec switch is one per account: kept in a profile, switching profiles
-  -- turned it off. Older saves carry it in the profiles; on anywhere means on.
-  for _, prof in pairs(db.profiles) do
-    local saved = prof.overrides and prof.overrides[ACCOUNT_KEY]
-    if saved ~= nil then
-      if saved == true or db.specProfileSync == nil then db.specProfileSync = saved == true end
-      prof.overrides[ACCOUNT_KEY] = nil
-      if prof.guildSnapshot then prof.guildSnapshot[ACCOUNT_KEY] = nil end
+  if migratedDB ~= db then
+    for _, prof in pairs(db.profiles) do
+      migrateProfileLegacyFields(prof)
     end
+    -- The spec switch is one per account: kept in a profile, switching profiles
+    -- turned it off. Older saves carry it in the profiles; on anywhere means on.
+    for _, prof in pairs(db.profiles) do
+      local saved = prof.overrides and prof.overrides[ACCOUNT_KEY]
+      if saved ~= nil then
+        if saved == true or db.specProfileSync == nil then db.specProfileSync = saved == true end
+        prof.overrides[ACCOUNT_KEY] = nil
+        if prof.guildSnapshot then prof.guildSnapshot[ACCOUNT_KEY] = nil end
+      end
+    end
+    migratedDB = db
   end
   db.livePush = db.livePush or {}
   db.personalReminders = db.personalReminders or {}
@@ -412,6 +420,7 @@ local function ensureDB()
 end
 
 function Profile.Init()
+  migratedDB = nil
   ensureDB()
   Profile.SyncGuildDefaults()
 end
@@ -430,6 +439,7 @@ function Profile.GetActiveProfile()
   if not p then
     p = { overrides = {}, guildSnapshot = {}, anchors = {} }
     db.profiles[db.activeProfile] = p
+    migratedDB = nil
   end
   p.overrides = p.overrides or {}
   p.guildSnapshot = p.guildSnapshot or {}
@@ -454,6 +464,7 @@ function Profile.SelectProfile(name)
   local db = ensureDB()
   if not db.profiles[name] then
     db.profiles[name] = { overrides = {}, guildSnapshot = {}, anchors = {} }
+    migratedDB = nil
   end
   db.activeProfile = name
   Profile.SyncGuildDefaults()
@@ -492,6 +503,7 @@ function Profile.CreateProfile(name, copyFromName)
     }
   end
   db.activeProfile = trimmed
+  migratedDB = nil
   Profile.SyncGuildDefaults()
   RF.FireCallback("PROFILE_CHANGED", trimmed)
   return true, trimmed
@@ -538,6 +550,7 @@ function Profile.ResetActiveProfileOverrides()
   local p = Profile.GetActiveProfile()
   p.overrides = {}
   p.guildSnapshot = {}
+  migratedDB = nil
   RF.FireCallback("PROFILE_CHANGED", Profile.GetActiveProfileName())
 end
 
@@ -546,6 +559,7 @@ function Profile.BindCurrentSpec(profileName)
   local name = (type(profileName) == "string" and profileName ~= "") and profileName or db.activeProfile
   if not db.profiles[name] then
     db.profiles[name] = { overrides = {}, guildSnapshot = {}, anchors = {} }
+    migratedDB = nil
   end
   local specId = RF.GetSpecInfo()
   if specId and not RF.IsSecret(specId) then

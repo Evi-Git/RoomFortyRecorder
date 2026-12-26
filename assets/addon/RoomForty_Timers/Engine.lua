@@ -178,6 +178,10 @@ local function savedIndex(state)
     fight.indexKey = key
     fight.encounterId = state.encounterId
     fight.index = type(all) == "table" and Timers.Saved.Index(all[key]) or nil
+    -- With Reminders off, nobody else tells the bus how this boss's phases go.
+    if fight.index and not state.savedPhases then
+      RF.EncounterBus.SetSavedPhases(all[key].phases)
+    end
   end
   return fight.index
 end

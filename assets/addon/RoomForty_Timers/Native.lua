@@ -13,7 +13,7 @@ local COLOR_FLAGS = { message = 0, bar = 1, emphasize = 2 }
 local SOUNDS = { soundWarn = 0, soundCast = 1, soundSoon = 2 }
 local HIDE_EVENTS = { "EDIT_MODE_LAYOUTS_UPDATED", "PLAYER_ENTERING_WORLD" }
 
-local colors, sounds = {}, {} -- what we set: eventId * 4 + trigger
+local colors, sounds = {}, {} -- what we set, by eventId * 4 + trigger: `{ before }`
 local bySpell, byName = nil, nil
 local hidden = nil -- what was there before we hid Blizzard's displays
 local pending = false
@@ -115,17 +115,19 @@ local function wanted()
   return wantColors, wantSounds
 end
 
--- Make what Blizzard holds from us match `want`, touching only what we set.
-local function sync(set, want, method)
+-- Make what Blizzard holds from us match `want`, touching only what we set, and
+-- put back what was there. A key whose reset failed is kept, to be tried again.
+local function sync(set, want, what)
   local api = _G.C_EncounterEvents
-  for key in pairs(set) do
-    if not want[key] then
-      call(api, method, math.floor(key / 4), key % 4, nil)
+  for key, mine in pairs(set) do
+    if not want[key] and call(api, "Set" .. what, math.floor(key / 4), key % 4, mine.before) then
       set[key] = nil
     end
   end
   for key, value in pairs(want) do
-    if call(api, method, math.floor(key / 4), key % 4, value) then set[key] = true end
+    local id, trigger = math.floor(key / 4), key % 4
+    local mine = set[key] or { before = answer(api, "Get" .. what, id, trigger) }
+    if call(api, "Set" .. what, id, trigger, value) then set[key] = mine end
   end
 end
 
@@ -199,17 +201,21 @@ local function applyHiding()
   call(api, "SetWarningsShown", false)
 end
 
+-- What was there is also saved: after a crash nothing else remembers it.
 local function restoreWarnings()
-  if not hidden then return end
+  local db = RF.Profile.GetDB()
+  local was = hidden or db.timersWarnings
+  if type(was) ~= "table" then return end
   local api = _G.C_EncounterWarnings
-  call(api, "SetPlayCustomSoundsWhenHidden", hidden.sounds == true)
-  call(api, "SetWarningsShown", hidden.shown ~= false)
+  call(api, "SetPlayCustomSoundsWhenHidden", was.sounds == true)
+  call(api, "SetWarningsShown", was.shown ~= false)
+  db.timersWarnings = nil
 end
 
 local function show()
+  restoreWarnings()
   if not hidden then return end
   for view, alpha in pairs(hidden.alpha) do pcall(view.SetAlpha, view, alpha) end
-  restoreWarnings()
   hidden = nil
 end
 
@@ -224,10 +230,11 @@ local function listen(event, on)
     if not on or type(CreateFrame) ~= "function" then return end
     frame = CreateFrame("Frame")
     frame:SetScript("OnEvent", function(_, name)
+      -- Update hides again, and in a fight waits for its end.
       if name == "PLAYER_REGEN_ENABLED" then
         if pending then Native.Update() end
       elseif hidden then
-        applyHiding()
+        Native.Update()
       end
     end)
   end
@@ -246,7 +253,7 @@ end
 --- waits for the end.
 function Native.Update()
   local active = Timers.IsOn() and not Timers.HasBossMod()
-  if not active and not (next(colors) or next(sounds) or hidden or stored()) then
+  if not active and not (next(colors) or next(sounds) or hidden or stored() or RF.Profile.GetDB().timersWarnings) then
     pending = false
     listen("PLAYER_REGEN_ENABLED", false)
     return
@@ -261,18 +268,24 @@ function Native.Update()
 
   local wantColors, wantSounds = {}, {}
   if active then wantColors, wantSounds = wanted() end
-  sync(colors, wantColors, "SetEventColor")
-  sync(sounds, wantSounds, "SetEventSound")
+  sync(colors, wantColors, "EventColor")
+  sync(sounds, wantSounds, "EventSound")
 
   local hide = active and RF.Profile.Get("timers.hideBlizzard") == true
   if active then raise("combatWarningsEnabled") else restore("combatWarningsEnabled") end
   if hide then
     raise("encounterTimelineEnabled")
     raise("encounterWarningsEnabled")
+    local db = RF.Profile.GetDB()
     if not hidden then
-      local api = _G.C_EncounterWarnings
-      hidden = { alpha = {}, sounds = answer(api, "GetPlayCustomSoundsWhenHidden"), shown = answer(api, "GetWarningsShown") }
+      local api, was = _G.C_EncounterWarnings, db.timersWarnings
+      -- A saved copy means the switches still read as we left them.
+      if type(was) ~= "table" then
+        was = { sounds = answer(api, "GetPlayCustomSoundsWhenHidden"), shown = answer(api, "GetWarningsShown") }
+      end
+      hidden = { alpha = {}, sounds = was.sounds, shown = was.shown }
     end
+    db.timersWarnings = { sounds = hidden.sounds, shown = hidden.shown }
     applyHiding()
   else
     show()
@@ -292,7 +305,7 @@ function Native.Release()
 end
 
 RF.RegisterCallback("ENCOUNTER_STARTED", Native, function()
-  if hidden then applyHiding() end
+  if hidden then Native.Update() end -- marks it to be hidden again after the fight
 end)
 RF.RegisterCallback("ENCOUNTER_ENDED", Native, function()
   if pending then Native.Update() end

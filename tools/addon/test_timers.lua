@@ -1022,15 +1022,15 @@ return function(env)
 
     views.TrackView.alpha = 1
     startBoss()
-    assertEqual(views.TrackView.alpha, 0, "again at the pull")
-    views.TrackView.alpha = 1
+    assertEqual(views.TrackView.alpha, 1, "Blizzard's displays are left alone in a fight")
     fire("EDIT_MODE_LAYOUTS_UPDATED")
-    assertEqual(views.TrackView.alpha, 0)
+    assertEqual(views.TrackView.alpha, 1)
     fire("ENCOUNTER_WARNING", { duration = 3, severity = 2, shouldPlaySound = true })
     fire("ENCOUNTER_WARNING", { duration = 3, severity = 2, shouldPlaySound = true })
     assertEqual(calls.warningSound, 1, "at most one per half second")
     assertEqual(world.lastSeverity, 2)
     endBoss(0)
+    assertEqual(views.TrackView.alpha, 0, "hidden again after the fight")
 
     RF.FireCallback("CORE_LOGOUT")
     assertEqual(world.warningsShown, true)
