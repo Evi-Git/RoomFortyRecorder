@@ -48,6 +48,7 @@ collab.mjs
 audit.mjs
 plans.mjs
 plan-info.mjs
+plan-items.mjs
 roster.mjs
 character-profiles.mjs
 calendar.mjs

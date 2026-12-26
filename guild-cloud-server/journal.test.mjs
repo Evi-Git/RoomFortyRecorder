@@ -416,6 +416,7 @@ test('items: name, quality, slot and icon from Blizzard, kept', async () => {
     itemClass: 4,
     subclass: 4,
     mainStats: ['str', 'int'],
+    useSpellId: 0,
   });
   assert.equal(got.items[5], undefined);
   const before = calls.length;
@@ -721,4 +722,63 @@ test('encounterLoot: drops Blizzard adds later show up after a day, or on Refres
   items = [...items, { id: 2, item: { id: 271465, name: 'Helm' } }];
   clock += 2 * 24 * 60 * 60 * 1000;
   assert.equal((await createJournal({ storage, env, fetchImpl }).encounterLoot(2895)).items.length, 2);
+});
+
+// Item 1 has an "Equip:" and a "Use:" spell, 2 only an "Equip:", 3 none.
+const useItems = async () => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-use-'));
+  const spells = {
+    1: [
+      { spell: { id: 111 }, description: 'Equip: Sometimes sparks.' },
+      { spell: { id: 222 }, description: 'Use: Restores health.' },
+    ],
+    2: [{ spell: { id: 333 }, description: 'Equip: Sometimes sparks.' }],
+    3: undefined,
+  };
+  const state = { calls: [], down: false };
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (u.includes('oauth')) return ok({ access_token: 't', expires_in: 3600 });
+    state.calls.push(u);
+    if (state.down) return { ok: false, status: 500, json: async () => ({}) };
+    const id = Number(u.match(/item\/(\d+)/)?.[1]);
+    if (u.includes('/media/')) return ok({ assets: [] });
+    return ok({ name: `Item ${id}`, preview_item: { spells: spells[id] } });
+  };
+  const oldCache = async () => {
+    await fsp.mkdir(path.join(storage, 'journal'), { recursive: true });
+    await fsp.writeFile(
+      path.join(storage, 'journal', 'items.json'),
+      JSON.stringify({ 1: { name: 'Old copy', quality: '', slot: '', icon: null, itemClass: 0, subclass: 0, mainStats: [] } }),
+    );
+  };
+  return { state, oldCache, make: () => createJournal({ storage, env, fetchImpl }) };
+};
+
+test('items: keeps the "Use:" spell, 0 without one, never an "Equip:" one', async () => {
+  const { make } = await useItems();
+  const got = await make().items([1, 2, 3]);
+  assert.deepEqual([1, 2, 3].map((id) => got.items[id].useSpellId), [222, 0, 0]);
+});
+
+test('items: a cached item without a use spell is fetched again only when asked for', async () => {
+  const { state, oldCache, make } = await useItems();
+  await oldCache();
+  const journal = make();
+  const plain = await journal.items([1]);
+  assert.equal(plain.items[1].name, 'Old copy');
+  assert.equal(state.calls.length, 0);
+
+  state.down = true;
+  const failed = await journal.items([1], 30, 5000, { withUse: true });
+  assert.equal(failed.items[1].name, 'Old copy', 'the cached answer when the fetch fails');
+  assert.equal(failed.pending, 0);
+
+  state.down = false;
+  const fresh = await journal.items([1], 30, 5000, { withUse: true });
+  assert.equal(fresh.items[1].useSpellId, 222);
+  const before = state.calls.length;
+  await journal.items([1], 30, 5000, { withUse: true });
+  assert.equal(state.calls.length, before, 'kept');
 });

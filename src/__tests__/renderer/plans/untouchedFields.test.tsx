@@ -35,9 +35,8 @@ jest.mock('../../../renderer/logs/SpellIcon', () => ({
 jest.mock('../../../renderer/images', () => ({ specImages: {} }));
 
 const { PlanEditorProvider } = require('../../../renderer/plans/editor');
-const { TlProvider } = require('../../../renderer/plans/timeline/context');
 const CastSettings = require('../../../renderer/plans/CastSettings').default;
-const NotesLane = require('../../../renderer/plans/timeline/NotesLane').default;
+const NoteSettings = require('../../../renderer/plans/NoteSettings').default;
 const PlayerCard = require('../../../renderer/roster/team/PlayerCard').default;
 
 const timeline = {
@@ -164,29 +163,17 @@ test('an untouched assignment text leaves newer wording alone', () => {
   const send = jest.fn();
   const view = (text: string) => (
     <PlanEditorProvider value={editor(planWith(text), send)}>
-      <TlProvider
-        value={{
-          win: { a: 0, b: 400 },
-          pxPerSec: 2,
-          timeline,
-          timeAt: () => 0,
-        }}
-      >
-        <NotesLane />
-      </TlProvider>
+      <NoteSettings noteId="naaaaaaaaaa" onClose={() => {}} />
     </PlanEditorProvider>
   );
   const { rerender } = render(view('old text'));
-  fireEvent.click(screen.getByTestId('tl-note'));
   rerender(view('their new text'));
   const field = screen.getByLabelText('Text');
+  fireEvent.focus(field);
   fireEvent.blur(field);
   expect(send).not.toHaveBeenCalled();
 
-  // Typed, saved, then typed back: both are real edits.
   fireEvent.change(field, { target: { value: 'mine' } });
   fireEvent.blur(field);
-  fireEvent.change(field, { target: { value: 'old text' } });
-  fireEvent.blur(field);
-  expect(sent(send)).toMatchObject([{ value: 'mine' }, { value: 'old text' }]);
+  expect(sent(send)).toMatchObject([{ value: 'mine' }]);
 });

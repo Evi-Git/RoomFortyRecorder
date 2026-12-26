@@ -283,6 +283,26 @@ export const spellsOnRow = (plan: Pick<PlanData, 'cds'>, rowId: string) => {
   return [...seen.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
 };
 
+/** A row's placed items, in first-use order (one per spell and item). */
+export const itemsOnRow = (plan: Pick<PlanData, 'cds'>, rowId: string) => {
+  const out = new Map<string, { spellId: number; itemId: number }>();
+  Object.values(plan.cds)
+    .filter((cd) => cd.row === rowId && cd.itemId !== undefined)
+    .sort((a, b) => a.t - b.t)
+    .forEach(({ spellId, itemId }) =>
+      out.set(`${spellId}|${itemId}`, { spellId, itemId: itemId! }),
+    );
+  return [...out.values()];
+};
+
+/** The item a row's lane of `spellId` is about: its first cast's that has one. */
+export const itemOnLane = (
+  plan: Pick<PlanData, 'cds'>,
+  rowId: string,
+  spellId: number,
+): number | undefined =>
+  itemsOnRow(plan, rowId).find((i) => i.spellId === spellId)?.itemId;
+
 // ---- Boss casts ----------------------------------------------------------------
 
 /** Which cast of its spell (1-based) a boss cast is, for `anchor.n`. */

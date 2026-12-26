@@ -4,6 +4,8 @@
 // now; things that are gone (a removed raider) are "a raider".
 import type { AbilityKind, CollabOp, PlanData } from './model';
 import { clock } from './layout';
+import { LOOK_KEYS } from './look';
+import { cdName } from './planItems';
 import { planSpell } from './spells';
 
 export const ABILITY_KIND_LABEL: Record<AbilityKind, string> = {
@@ -34,7 +36,12 @@ type Change = {
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null;
 
+/** The fields that only change how a line shows and sounds in game. */
+const lookKinds = (kind: string, fields: readonly string[]) =>
+  Object.fromEntries([...LOOK_KEYS, ...fields].map((field) => [field, kind]));
+
 const CD_FIELD_KIND: Record<string, string> = {
+  ...lookKinds('cd-look', ['showSpellId', 'itemId']),
   t: 'cd-move',
   ph: 'cd-move',
   pt: 'cd-move',
@@ -46,6 +53,7 @@ const CD_FIELD_KIND: Record<string, string> = {
 };
 
 const NOTE_FIELD_KIND: Record<string, string> = {
+  ...lookKinds('note-look', ['spellId', 'itemId']),
   text: 'note-text',
   t: 'note-move',
   ph: 'note-move',
@@ -122,10 +130,15 @@ export const describeChange = (
   const who = by?.userName || 'Someone';
   const spellName = (spellId: number | undefined) =>
     (spellId !== undefined && planSpell(spellId)?.name) || 'a spell';
+  // A line about an item is called by the item's name.
+  const lineName = (line: { spellId?: unknown; itemId?: unknown }) => {
+    const spellId = typeof line.spellId === 'number' ? line.spellId : undefined;
+    return typeof line.itemId === 'number'
+      ? cdName({ spellId: spellId ?? 0, itemId: line.itemId })
+      : spellName(spellId);
+  };
   const cdSpell = (id: string) =>
-    Object.hasOwn(plan.cds, id)
-      ? spellName(plan.cds[id].spellId)
-      : 'a cooldown';
+    Object.hasOwn(plan.cds, id) ? lineName(plan.cds[id]) : 'a cooldown';
   const rowName = (id: string) =>
     Object.hasOwn(plan.rows, id) ? plan.rows[id].name : 'a raider';
   const abilityName = (id: string) =>
@@ -161,9 +174,7 @@ export const describeChange = (
       case 'cd-add': {
         if (n > 1) return `placed ${n} cooldowns`;
         const row = typeof value.row === 'string' ? value.row : '';
-        const spell = spellName(
-          typeof value.spellId === 'number' ? value.spellId : undefined,
-        );
+        const spell = lineName(value);
         const at = typeof value.t === 'number' ? ` at ${clock(value.t)}` : '';
         return `placed ${spell} for ${rowName(row)}${at}`;
       }
@@ -200,9 +211,17 @@ export const describeChange = (
           : `set ${cdSpell(first.id)}'s timer to ${first.value === 'pull' ? 'the pull' : 'the phase'}`;
       case 'cd-countdown':
         if (n > 1) return `changed the countdown on ${n} cooldowns`;
+        if (first.value === 0)
+          return `turned off ${cdSpell(first.id)}'s countdown`;
         return first.del
           ? `removed ${cdSpell(first.id)}'s countdown`
           : `set ${cdSpell(first.id)}'s countdown to ${String(first.value)} s`;
+      case 'cd-look':
+        return `changed how ${n === 1 ? `${cdSpell(first.id)} shows` : `${n} cooldowns show`} in game`;
+      case 'note-look':
+        return n === 1
+          ? 'changed how a general assignment shows in game'
+          : `changed how ${n} general assignments show in game`;
       case 'cd-edit':
         return n === 1
           ? `changed ${cdSpell(first.id)}`

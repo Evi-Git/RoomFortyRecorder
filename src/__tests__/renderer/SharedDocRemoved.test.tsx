@@ -53,7 +53,12 @@ const Page = () => {
     doc = live;
   });
   if (live.status !== 'ready') return <p>loading</p>;
-  const editor = { plan: live.plan, doc: live, mayEditAll: true };
+  const editor = {
+    plan: live.plan,
+    doc: live,
+    mayEditAll: true,
+    selection: new Set(),
+  };
   return (
     <PlanEditorProvider
       value={
@@ -63,7 +68,7 @@ const Page = () => {
       }
     >
       <TlProvider value={lane}>
-        <NotesLane />
+        <NotesLane onAdded={() => {}} />
       </TlProvider>
     </PlanEditorProvider>
   );

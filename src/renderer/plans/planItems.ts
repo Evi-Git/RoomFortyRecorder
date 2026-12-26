@@ -39,11 +39,33 @@ const BY_ID = new Map(PLAN_ITEMS.map((i) => [i.itemId, i]));
 export const planItem = (itemId: number | undefined): PlanItem | null =>
   (itemId !== undefined && BY_ID.get(itemId)) || null;
 
+type Shown = Pick<PlanCd, 'spellId' | 'itemId' | 'showSpellId'>;
+
+/** The item a cooldown shows, if any: `showSpellId` wins over it. */
+export const shownItem = (cd: Shown) =>
+  cd.showSpellId === undefined ? cd.itemId : undefined;
+
+/** The spell behind its icon when it shows no item (or until the item is known). */
+export const shownSpell = (cd: Shown) => cd.showSpellId ?? cd.spellId;
+
 /** A cooldown's name: its item's (`known`: from the server's cache), else its spell's. */
-export const cdName = (
-  cd: Pick<PlanCd, 'spellId' | 'itemId'>,
-  known?: string | null,
-): string =>
-  cd.itemId !== undefined
-    ? known || planItem(cd.itemId)?.name || `Item ${cd.itemId}`
-    : (planSpell(cd.spellId)?.name ?? `Spell ${cd.spellId}`);
+export const cdName = (cd: Shown, known?: string | null): string => {
+  const itemId = shownItem(cd);
+  if (itemId !== undefined)
+    return known || planItem(itemId)?.name || `Item ${itemId}`;
+  const spellId = shownSpell(cd);
+  return planSpell(spellId)?.name ?? `Spell ${spellId}`;
+};
+
+/** Two letters for an item's mark while there is no icon: "SH", "HE". */
+export const itemAbbr = (name: string) => {
+  const words = name
+    .replace(/['’]/g, '')
+    .split(/\s+/)
+    .filter((w) => !/^(of|the)$/i.test(w));
+  const letters =
+    words.length > 1
+      ? words[0][0] + words[words.length - 1][0]
+      : name.slice(0, 2);
+  return letters.toUpperCase();
+};

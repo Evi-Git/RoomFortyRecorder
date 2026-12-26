@@ -4,23 +4,39 @@
 import React from 'react';
 import SpellIcon, { useSpell } from '../../logs/SpellIcon';
 import { cn } from '../../components/utils';
+import { GameIcon } from '../../AbilityCard';
+import { useItem } from '../itemInfo';
+import { cdName, shownItem, shownSpell } from '../planItems';
+import type { PlanCd } from '../model';
 import { MECH_COLORS } from '../../brand';
 import type { AbilityKind } from '../model';
 import { tint } from './rowLook';
 
+const ICON_CLASS = 'w-[18px] h-[18px] rounded-[3px] border border-panel-line';
+
 export const ChipFace = ({
   spellId,
+  itemId,
   abbr,
   name,
   muted,
 }: {
   spellId: number;
+  /** Show this item's icon instead (the spell's until it is known). */
+  itemId?: number;
   abbr: string;
   name?: string;
   /** Absent raider: fade the icon (a graphic), never the text. */
   muted?: boolean;
 }) => {
   const icon = useSpell(spellId)?.icon;
+  const itemIcon = useItem(itemId).info?.icon;
+  if (itemIcon)
+    return (
+      <span className={cn('inline-flex', muted && 'opacity-60')}>
+        <GameIcon icon={itemIcon} className={ICON_CLASS} />
+      </span>
+    );
   if (icon)
     return (
       <span className={cn('inline-flex', muted && 'opacity-60')}>
@@ -40,8 +56,25 @@ export const ChipFace = ({
   );
 };
 
+/** A cooldown's icon outside the grid: its item's, else its spell's with the tooltip. */
+export const CdIcon = ({
+  cd,
+}: {
+  cd: Pick<PlanCd, 'spellId' | 'itemId' | 'showSpellId'>;
+}) => {
+  const item = useItem(shownItem(cd)).info;
+  if (item?.icon)
+    return (
+      <span className="inline-flex shrink-0 align-middle" title={item.name}>
+        <GameIcon icon={item.icon} className={ICON_CLASS} />
+      </span>
+    );
+  return <SpellIcon spellId={shownSpell(cd)} name={cdName(cd)} />;
+};
+
 type ChipProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   spellId: number;
+  itemId?: number;
   abbr: string;
   name?: string;
   /** Class colour of the raider. */
@@ -56,6 +89,7 @@ type ChipProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
 /** A placed cooldown (24 px). */
 export const SpellChip = ({
   spellId,
+  itemId,
   abbr,
   name,
   color,
@@ -77,7 +111,13 @@ export const SpellChip = ({
       className,
     )}
   >
-    <ChipFace spellId={spellId} abbr={abbr} name={name} muted={muted} />
+    <ChipFace
+      spellId={spellId}
+      itemId={itemId}
+      abbr={abbr}
+      name={name}
+      muted={muted}
+    />
   </button>
 );
 

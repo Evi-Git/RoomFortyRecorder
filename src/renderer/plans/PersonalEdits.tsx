@@ -29,6 +29,9 @@ import { clock } from './layout';
 import type { NoteWho } from './model';
 import type { PlanBoss } from './api';
 import { planSpell } from './spells';
+import { CdIcon } from './grid/chips';
+import { useItem } from './itemInfo';
+import { cdName } from './planItems';
 
 const NO_BOSS_KEY = '0-16';
 
@@ -88,11 +91,11 @@ const timeText = (x: {
     : signedClock(x.t);
 };
 
-const chipsOf = (
-  o: PersonalOverrideView,
-): { text: string; title?: string }[] => {
+type ChipData = { text: string; title?: string; itemId?: number };
+
+const chipsOf = (o: PersonalOverrideView): ChipData[] => {
   const f = o.fields;
-  const chips: { text: string; title?: string }[] = [];
+  const chips: ChipData[] = [];
   if (f.hidden) chips.push({ text: 'Hidden' });
   if (f.muted) chips.push({ text: 'Muted' });
   if (f.offset) {
@@ -109,7 +112,7 @@ const chipsOf = (
     });
   if (f.spellId != null)
     chips.push({ text: `Spell: ${planSpell(f.spellId)?.name ?? f.spellId}` });
-  if (f.itemId != null) chips.push({ text: `Item ${f.itemId}` });
+  if (f.itemId != null) chips.push({ text: 'Item', itemId: f.itemId });
   if (f.displayType)
     chips.push({ text: STYLE_NAMES[f.displayType] ?? 'Own style' });
   if (f.colored) chips.push({ text: 'Color' });
@@ -177,14 +180,29 @@ const ConfirmButton = ({
   );
 };
 
-const Chip = ({ text, title }: { text: string; title?: string }) => (
-  <span
-    title={title}
-    className="rounded border border-panel-line px-1.5 py-px text-xs text-foreground"
-  >
-    {text}
-  </span>
-);
+const CHIP =
+  'rounded border border-panel-line px-1.5 py-px text-xs text-foreground';
+
+/** An item's chip: its icon and name. */
+const ItemChip = ({ itemId }: { itemId: number }) => {
+  const item = useItem(itemId).info;
+  const cd = { spellId: 0, itemId };
+  return (
+    <span className={`${CHIP} inline-flex items-center gap-1`}>
+      {item?.icon && <CdIcon cd={cd} />}
+      {cdName(cd, item?.name)}
+    </span>
+  );
+};
+
+const Chip = ({ text, title, itemId }: ChipData) =>
+  itemId != null ? (
+    <ItemChip itemId={itemId} />
+  ) : (
+    <span title={title} className={CHIP}>
+      {text}
+    </span>
+  );
 
 const OverrideRow = ({
   o,

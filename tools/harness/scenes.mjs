@@ -3102,6 +3102,87 @@ scenes.push(
   },
 );
 
+// --- 6.7: items and the glow grid --------------------------------------------
+// The harness's server has no Blizzard keys, so item answers are made up
+// (icon null: icons are blank offline). The potion's use spell is a
+// placeholder number; the real one comes from Blizzard.
+const itemAnswer = (name, useSpellId) => ({ name, icon: null, quality: 'COMMON', useSpellId });
+const ITEM_ANSWERS = {
+  ...GRID_ANSWERS,
+  'pullDesk:planItems': { ok: true, data: { pending: 0, items: { 5512: itemAnswer('Healthstone', 6262), 241304: itemAnswer('Silvermoon Health Potion', 9000001) } } },
+  'pullDesk:planRoster': { ok: true, data: { players: [{ name: 'Fixturemage', realm: "Zul'jin", class: 'MAGE', specId: 64, pulls: 3, lastSeenAt: 1, member: null }] } },
+};
+const ITEM_OPS = [
+  ...GRID_PLAN_OPS,
+  { op: 'set', path: ['cds', 'citem0001'], value: { row: 'rheal0001', spellId: 6262, itemId: 5512, t: 65 } },
+  { op: 'set', path: ['cds', 'citem0002'], value: { row: 'rheal0002', spellId: 9000001, itemId: 241304, t: 140 } },
+];
+scenes.push(
+  {
+    name: 'plans-items',
+    shows: 'Timeline: a healthstone and a health potion placed, in their own item lanes, with "Add an item" under each raider',
+    init: { answers: ITEM_ANSWERS },
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await seedPlan(t, boss, ITEM_OPS);
+      await openPlans(t, boss, 'timeline');
+      await t.page.getByRole('button', { name: /^Healthstone at 1:05/ }).waitFor({ timeout: 20000 });
+      await t.page.locator('[data-row="rheal0002"]').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      await t.settle(600);
+    },
+  },
+  {
+    name: 'plans-items-picker',
+    continue: true,
+    shows: 'Timeline: the item picker open, a typed ID that Blizzard does not know',
+    steps: async (t) => {
+      await t.page.getByRole('button', { name: 'Add an item for Shadeaux' }).click();
+      await t.page.getByRole('group', { name: 'Healing' }).waitFor({ timeout: 5000 });
+      await t.page.getByLabel('Item ID').fill('123');
+      await t.text('No such item');
+    },
+  },
+  {
+    name: 'plans-items-grid',
+    continue: true,
+    shows: 'Grid: the same healthstone and potion as chips, and the palette\'s Items group',
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      await openPlans(t, boss, 'grid');
+      await t.text('Coverage');
+      await t.page.getByRole('button', { name: /^Healthstone for Puzzlebox/ }).waitFor({ timeout: 5000 });
+      await t.page.getByRole('complementary', { name: 'Spells to place' }).getByRole('button', { name: /^Puzzlebox/ }).click();
+      await t.page.getByRole('group', { name: 'Items' }).scrollIntoViewIfNeeded();
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'plans-glow-grid',
+    shows: 'Three lines selected: the raid by class color, Shadeaux on all of them, the tank (dashed) on some',
+    init: { answers: ITEM_ANSWERS },
+    steps: async (t) => {
+      const boss = await planBoss(t);
+      const glow = (id, names) => ({ op: 'set', path: ['cds', id, 'glowUnits'], value: names });
+      await seedPlan(t, boss, [
+        ...GRID_PLAN_OPS,
+        glow('cseed0001', ['Shadeaux-Zuljin', 'Evipaladin-Zuljin']),
+        glow('cseed0002', ['Shadeaux-Zuljin']),
+        glow('cseed0003', ['Shadeaux-Zuljin']),
+      ]);
+      await openPlans(t, boss, 'timeline');
+      const chip = (id) => t.page.locator(`[data-chip][data-cd="${id}"]`);
+      await chip('cseed0001').click();
+      for (const id of ['cseed0002', 'cseed0003']) await chip(id).click({ modifiers: ['Control'] });
+      const grid = t.page.getByRole('group', { name: 'Raid frames that glow' });
+      await grid.waitFor({ timeout: 10000 });
+      await grid.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      await t.settle(600);
+      const on = await grid.locator('[data-glow]').evaluateAll((els) => els.map((e) => e.getAttribute('data-on')));
+      if (on.filter((v) => v === 'all').length !== 1 || on.filter((v) => v === 'some').length !== 1) throw new Error(`glow grid: ${on.join()}`);
+    },
+  },
+);
+
 // --- wave 2b: timeline -------------------------------------------------------
 // A fuller plan for the Timeline view: tanks, healers, DPS, an absent raider,
 // casts (one placed while still on cooldown), two notes.
@@ -3273,6 +3354,40 @@ const tlPlan = async (t, boss) => {
 
 const tlChip = (t, cd) => t.page.locator(`[data-chip][data-cd="${cd}"]`);
 
+// Looks on the seeded plan's lines, for the settings scenes.
+const LOOK_FIELDS = {
+  cds: {
+    cseed0001: { displayType: 'bar', colors: [0, 0.439, 0.867, 1], duration: 8, glowUnits: ['Evipaladin-Zuljin'] },
+    cseed0004: { displayType: 'circle', duration: 8, soundName: 'Alarm Clock' },
+    cseed0005: { displayType: 'bar', duration: 8 },
+  },
+  notes: {
+    nseed0001: { displayType: 'text', colors: [1, 0.486, 0.039, 1], countdown: 3, ttsText: 'Stack now', itemId: 5512 },
+  },
+};
+
+/**
+ * The Timeline on a server that knows the look fields. A guild server without
+ * them refuses the seed: then the fields are laid over its answers here.
+ */
+async function lookOpen(t) {
+  await t.page.route('**/ipc/pullDesk', async (route) => {
+    const body = route.request().postDataJSON();
+    const request = Array.isArray(body) ? body[0] : (body?.args?.[0] ?? body);
+    const response = await route.fetch();
+    const json = await response.json();
+    const data = json?.data;
+    if (request?.action === 'planBosses' && data) data.planLook = true;
+    if (request?.action === 'docGet' && request.type === 'plan' && data?.data) {
+      for (const [section, lines] of Object.entries(LOOK_FIELDS))
+        for (const [id, fields] of Object.entries(lines))
+          if (data.data[section]?.[id]) Object.assign(data.data[section][id], fields);
+    }
+    await route.fulfill({ response, json });
+  });
+  return tlOpen(t);
+}
+
 scenes.push(
   {
     name: 'plans-timeline',
@@ -3299,6 +3414,36 @@ scenes.push(
         .first()
         .waitFor({ timeout: 5000 });
       await t.settle(300);
+    },
+  },
+  {
+    name: 'plans-batch-settings',
+    shows:
+      'Timeline: three cooldowns selected (Ctrl+click), two styles: the settings for all of them say Mixed',
+    init: tlInit(),
+    steps: async (t) => {
+      await lookOpen(t);
+      await tlChip(t, 'cseed0001').click();
+      await tlChip(t, 'cseed0004').click({ modifiers: ['Control'] });
+      await tlChip(t, 'cseed0005').click({ modifiers: ['Control'] });
+      await t.page.getByTestId('lines-settings').waitFor({ timeout: 5000 });
+      const style = await t.page.getByLabel('Style').inputValue();
+      if (style !== 'mixed') throw new Error(`batch: Style is ${style}, not mixed`);
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'plans-note-settings',
+    shows:
+      'Timeline: an existing general assignment selected, with the same settings a cooldown has',
+    init: tlInit(),
+    viewport: { width: 1440, height: 1500 },
+    steps: async (t) => {
+      await lookOpen(t);
+      await t.page.getByTestId('tl-note').first().click();
+      await t.page.getByTestId('note-settings').waitFor({ timeout: 5000 });
+      await t.page.getByLabel('Seconds on screen').waitFor({ timeout: 5000 });
+      await t.settle(400);
     },
   },
   {
@@ -3361,11 +3506,13 @@ scenes.push(
   },
   {
     name: 'plans-timeline-notes',
-    shows: 'Timeline: general assignments lane and the note popover',
+    shows: 'Timeline: general assignments lane and the new-note popover',
     init: tlInit(),
     steps: async (t) => {
       await tlOpen(t);
-      await t.page.getByTestId('tl-note').first().click();
+      await t.page
+        .locator('[data-lane="notes"]')
+        .click({ position: { x: 600, y: 4 } });
       await t.page.getByTestId('tl-note-popover').waitFor({ timeout: 5000 });
       await t.settle(300);
     },

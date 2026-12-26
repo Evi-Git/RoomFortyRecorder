@@ -7,7 +7,7 @@
  */
 import { Pages } from 'main/types';
 import { call } from '../../pulldesk/api';
-import SpellIcon from '../../logs/SpellIcon';
+import { CdIcon } from '../../plans/grid/chips';
 import { difficultyName } from '../../logs/nightCalendar';
 import { getPlanDoc, listBosses, listPlans } from '../../plans/api';
 import { clock } from '../../plans/layout';
@@ -18,7 +18,6 @@ import {
   weekOf,
 } from '../../plans/model';
 import type { PlanData } from '../../plans/model';
-import { planSpell } from '../../plans/spells';
 import { useCardData, type LoadResult } from '../useCardData';
 import { Card, CardError, FOCUS } from './Card';
 import type { CardProps } from './types';
@@ -29,7 +28,13 @@ type Mine = {
   difficultyId: number;
   week: string;
   boss: string;
-  cds: { id: string; spellId: number; t: number }[];
+  cds: {
+    id: string;
+    spellId: number;
+    itemId?: number;
+    showSpellId?: number;
+    t: number;
+  }[];
 };
 
 const load = async (): Promise<LoadResult<Mine[]>> => {
@@ -70,7 +75,13 @@ const load = async (): Promise<LoadResult<Mine[]>> => {
     );
     const cds = Object.entries(plan.cds)
       .filter(([, cd]) => rows.has(cd.row))
-      .map(([id, cd]) => ({ id, spellId: cd.spellId, t: cd.t }))
+      .map(([id, { spellId, itemId, showSpellId, t }]) => ({
+        id,
+        spellId,
+        itemId,
+        showSpellId,
+        t,
+      }))
       .sort((a, b) => a.t - b.t);
     if (cds.length === 0) continue;
     out.push({
@@ -153,10 +164,7 @@ const PlanCard = ({
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {p.cds.slice(0, SHOWN).map((cd) => (
                   <span key={cd.id} className="flex items-center gap-x-1.5">
-                    <SpellIcon
-                      spellId={cd.spellId}
-                      name={planSpell(cd.spellId)?.name}
-                    />
+                    <CdIcon cd={cd} />
                     <span className="text-xs tabular-nums text-foreground">
                       {clock(cd.t)}
                     </span>

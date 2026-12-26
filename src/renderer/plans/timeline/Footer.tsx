@@ -36,6 +36,9 @@ const Footer = ({ canEdit, notice }: { canEdit: boolean; notice: string }) => {
             for settings
           </span>
           <span>
+            <Key>Ctrl</Key> + click adds a line
+          </span>
+          <span>
             <Key>Ctrl</Key> + drag to box-select
           </span>
           <span>
