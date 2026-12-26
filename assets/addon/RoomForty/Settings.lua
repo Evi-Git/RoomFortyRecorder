@@ -1106,7 +1106,7 @@ local function ensureWindow()
     height = 26,
     variant = "secondary",
     tooltipTitle = "Raid Version Matrix (/rf ver)",
-    tooltip = "Check RoomForty and raid addon versions across everyone in your group.",
+    tooltip = "See who in your group has the addon, which version, the plans and loot, and their other raid addons.",
     onClick = function()
       if RF.ReadyCheck then
         RF.ReadyCheck.RunVersionCheck()
