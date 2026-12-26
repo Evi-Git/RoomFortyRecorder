@@ -48,10 +48,35 @@ and `abilities` are the plan document's sections ([CooldownPlans.md](CooldownPla
 each row also carries `key` (below). A cooldown whose row is missing is left out.
 
 **`planRev`** = `updatedAt (ms) * 1000 + version % 1000`: a later edit always
-compares higher, and it stays an exact Lua number. The addon keeps the higher
-of `Data.lua`'s `planRev` and an officer's live push (`RoomFortyDB.livePush`),
-so neither a stale `Data.lua` nor an older broadcast wins. An officer's
+compares higher, and it stays an exact Lua number. **Within one raid week** the
+addon keeps the higher of `Data.lua`'s `planRev` and an officer's live push
+(`RoomFortyDB.livePush`), so neither a stale `Data.lua` nor an older broadcast wins.
+Between weeks `planRev` doesn't count: this week's plan wins, and a push from an
+earlier raid week never plays (it is dropped at the next login), also when the boss
+has no plan this week. A pushed note has no `week`: it belongs to the week it was
+sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
+
+Cooldowns and notes may carry how they look and sound in game
+([CooldownPlans.md](CooldownPlans.md), "How a line looks and sounds"). They
+reach `Data.lua` and `PLAN_PUSH` as stored; `schemaVersion` stays 1. A push
+leaves out what no addon reads (`abilities`, `updatedAt`, `timelinePullId`,
+each cooldown's `anchor`, each row's `order`).
+
+The addon cleans the values when it compiles a plan, so a bad one from a live
+push is dropped and the line still plays. The order is: the raider's `/rf`
+default (when a field is missing), the plan, then the raider's own override,
+field by field. "Reset to plan" drops the override. The voice can go both
+ways: ticking Voice on a line the plan has silent stores `ttsDisabled = false`.
+
+Older versions ignore what they don't know. Update the server first, then
+officers' Toolkits, then the addon; any other order only shows less.
+
+| Old | With these fields |
+| --- | --- |
+| Server | Refuses the batch; the app doesn't send them without `planLook`. |
+| Toolkit | Keeps them but doesn't show them; copy and paste drops them. |
+| Addon | Plays today's text, icon and voice; an item shows its use spell. |
 
 ### `bossTimelines`
 
@@ -64,6 +89,29 @@ truncated }`. A cast's third value `1` marks a cast start; the success that foll
 any, is its own entry without it.
 Abilities the plan hides are left out with their casts; `kind` comes from the
 plan. At most 2000 casts (`truncated: true` past that).
+
+### Phase numbers
+
+- **`n`** counts every phase of the saved timeline (1, 2, 3, 4), repeats and
+  intermissions too. Plans (`ph`) and your own added lines store it.
+- **The encounter clock and notes** count as Northern Sky Raid Tools does: an
+  intermission is a half (1, 2, 2.5, 3), a second one in a row 1.75, and a phase the
+  boss repeats gets a new number. Pasted and pushed notes store that number in `ph`,
+  and the Toolkit's note export writes it (`nsrtPhase` in `src/renderer/plans/export.ts`).
+- `EncounterBus.NumberPhases` gives each saved phase its clock number (`stage`) and
+  `CompilePlan` converts once, so every compiled line has both: `ph` to draw and edit
+  by, `stage` to play by. A phase is an intermission when it carries
+  `intermission: true` (optional, no server sends it yet), else when its label says
+  "Intermission".
+- **Boss mods** number phases their own way and may repeat them (1, 2, 1, 2). The first
+  one to report owns the fight, and each change of its number is the next phase. If a
+  later saved phase has that same whole number in its label ("Stage Three", "Phase 3",
+  "P3"), the clock goes there, so a skipped intermission shifts nothing. A phase never
+  starts twice; only a guess from the saved times is ever taken back.
+- With no saved timeline there is nothing to convert by: `ph` is compared with the boss
+  mod's number, counted on where it repeats.
+- **Not handled yet:** hand-written notes for Lost Explorers and Ula'tek, where Northern
+  Sky and the boss mods divide the fight differently. They need a table per boss.
 
 ### `roster`
 
@@ -89,11 +137,15 @@ The Wave 5 boundary, enforced here and not by the Toolkit or the addon:
   raider's `Data.lua`. No card: `chars: {}`.
 
 `season: { id, label } | null`;
-`items: { <itemId>: { name, slot, encounterId|null, token? } }` (the season's
+`items: { <itemId>: { name, slot, encounterId|null, token?, classes?, tokenSlot? } }` (the season's
 loot table, the same for everyone with lootView). `token: true` marks tier and
 context tokens, which the game reports as Miscellaneous/Junk (15/0) or
 Reagent/Context Token (5/2) (probe `12.1.7`): match tokens by item id, never
-by item type.
+by item type. Tokens also carry `classes` (class tokens that can use it, such
+as `MAGE`; left out when Blizzard names none) and `tokenSlot` (`HEAD`,
+`SHOULDER`, `CHEST`, `HAND`, `LEGS`, or `ANY` for a context token whose text
+names no slot; left out when unknown). A token cached by an older server gets
+both after one background refetch.
 `chars: { <cid>: { player, name, realm, key, spec, wishlist: { <itemId>: { rank,
 note?, spec? } }, got: [itemId], sims: { <specId>: { <raid-myth|raid-heroic>:
 { <st|2t|aoe>: { <itemId>: [gain, pct] } } }, ledger: { count, byKind } } }`.
@@ -165,6 +217,19 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
 - Same answer as an RCLC import: `{ imported, duplicates, total, warnings }`.
   Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
 - At most 2000 awards per call.
+
+### Undone awards
+
+The addon keeps `{ rfAwardId, undone = true, at }` in `lootAwards` for an award
+that was undone or given to someone else. The same call takes these as
+`undone: [rfAwardId, …]` (at most 500; `awards` may then be empty).
+
+- The server applies `undone` before `awards`, so it wins. It removes row
+  `rf-<rfAwardId>` and remembers the id even with no row yet, so another
+  officer's copy of the award is skipped. One audit entry counts removed rows.
+- The answer then also has `undone` (the ids recorded) and `removed`. An older
+  server answers without `undone`: the Toolkit keeps those ids and sends them
+  again at most once per bundle sync.
 
 ## Loot sessions
 
@@ -284,6 +349,9 @@ right-dragging moves, and hovering explains a line.
   one character count; notes, group tags, hidden lines and lines in a missing
   phase don't.
 
+- Under each raider every spell and item has its own lane, by name, with text-only
+  lines last. A click on the raider's name folds them into one lane.
+
 Editing (out of combat, `TimelineEdit.lua`):
 
 - Click a line for Hide, Mute and Reset to plan; drag your own to retime it
@@ -309,11 +377,24 @@ Reminder editor (`TimelineEditor.lua`):
   which is one model edit: one write, one undo step, one engine reload.
 - Your own and pasted lines change everything the engine plays, and only the
   fields you touched are written. "Only on this spec" stores `tag` = your spec ID
-  (not offered on pasted lines). Glow names are stored as a list, a colour as
-  `{ r, g, b, 1 }`.
-- A plan line changes only what an override stores (`offset` from the time,
-  `text`, `ttsText`, `soundName`, `countdown`); an emptied field goes back to the
-  plan's.
+  (not offered on pasted lines). Glow names are stored as a list, a color as
+  `{ r, g, b, 1 }`: from the game's color wheel or a class color, none = white.
+- A line of your own is about a spell (`spellId`) or an item (`itemId`), never
+  both. An item is picked from what you carry (usable consumables, on-use gear,
+  and always a healthstone); its name is saved as `text`, so the Toolkit and other
+  clients can show it. The server stores it like any other field. An addon from
+  before `itemId` shows the text with the note icon.
+- `displayType`: `icontext` (Big Text with the spell's or item's icon in front, the
+  default), `text`, `icon`, `bar`, `circle`. An addon that doesn't know `icontext`
+  uses its own default.
+- A plan line has the same form as a line of your own. What you change is an
+  override: `offset` from the time, and any of `text`, `spellId` or `itemId`,
+  `displayType`, `colors`, `duration`, `countdown`, `soundName`, `ttsText`,
+  `ttsDisabled`, `ttsTimer`, `glowUnits` and `tag` (your spec ID, for "This spec
+  only"). It is yours alone; the plan and the raid don't change. An emptied field
+  goes back to the plan's. A line without a note follows its new spell's name.
+  A guild server from before these fields drops them when it saves, so they stay
+  on this PC until it is updated: release the server before the addon.
 - Closing a changed draft yourself asks first, and so do the toolbar's boss and
   difficulty, the window's X, Simulate, another line, and deleting the line or
   undoing it away.

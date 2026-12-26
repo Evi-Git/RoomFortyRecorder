@@ -315,6 +315,23 @@ describe('mutations', () => {
     expect(view.bosses[1].custom).toMatchObject([
       { kind: 'reminder', source: 'added', text: 'Healthstone', t: 90 },
     ]);
+    const full = view.bosses[1].overrides.find(
+      (o) => o.reminderId === 'cd:cfull00',
+    );
+    expect(full?.fields).toEqual({
+      text: 'Stone',
+      itemId: 5512,
+      displayType: 'icontext',
+      colored: true,
+      duration: 12,
+      ttsDisabled: true,
+      ttsText: 'stone',
+      ttsTimer: 1.5,
+      soundName: 'Raid Warning',
+      countdown: 3,
+      glowUnits: ['Mate', 'Bob-Area52'],
+      tag: '65',
+    });
     expect(view.pasteCount).toBe(2);
     const cleared = clearPastes(buckets, 1);
     expect(cleared?.['3009-16'].custom).toEqual([]);

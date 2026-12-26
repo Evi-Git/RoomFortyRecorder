@@ -17,6 +17,18 @@ export const PLAN_TYPE = 'plan';
 export const DIFFICULTIES = [14, 15, 16, 17];
 export const LIMITS = { rows: 40, cds: 600, notes: 200, abilities: 200, maxTime: 1800, listMax: 200 };
 
+/** How a line looks and sounds in game; same numbers as the app's `LOOK_LIMITS` (tools/addon/plan-look-contract.json). */
+export const LOOK = {
+  displayTypes: ['icontext', 'text', 'icon', 'bar', 'circle'],
+  duration: [1, 60],
+  ttsTimer: [0, 30],
+  countdown: [0, 10],
+  ttsText: 200,
+  soundName: 100,
+  glowUnits: 10,
+  glowName: 64,
+};
+
 const DAY = 86400000;
 const MAX_WEEKS_AHEAD = 4;
 const HOUR = 3600000;
@@ -67,7 +79,16 @@ const MSG = {
   phase: 'A phase must be a whole number from 1 to 9',
   cdNote: 'A cooldown note can be at most 120 characters',
   timer: 'A timer must be pull or phase',
-  countdown: 'A countdown must be a whole number from 1 to 10',
+  countdown: 'A countdown must be a whole number from 0 to 10',
+  displayType: "That isn't a reminder style",
+  colors: 'A color needs four numbers from 0 to 1',
+  duration: 'Seconds on screen must be 1 to 60',
+  ttsDisabled: 'Voice off must be true or false',
+  ttsText: 'Spoken words must be 1 to 200 characters',
+  ttsTimer: 'An early voice must be 0 to 30 seconds',
+  soundName: 'A sound name must be 1 to 100 characters',
+  glowUnits: 'A line can glow 1 to 10 raiders, each named without spaces',
+  itemId: 'An item id must be a whole number from 1 to 9999999',
   who: 'That is not a group a note can be for',
   kind: 'An ability kind must be raid, tank, soak, debuff, move or other',
   hidden: 'Hidden must be true or false',
@@ -104,7 +125,25 @@ const anchorOk = (v) =>
   int(v.spellId, 1, 9999999) &&
   int(v.n, 1, 999);
 
+// Every index is read, so a list with holes is refused.
+const listOk = (v, min, max, ok) => Array.isArray(v) && v.length >= min && v.length <= max && Array.from(v).every(ok);
+// The separators are NSRT's and the addon's: a name with one would be read as two.
+const GLOW_NAME = /^[^\s;:,|]+$/;
+const glowName = (v) => str(v, 1, LOOK.glowName) && GLOW_NAME.test(v);
+
 // field -> [validator for a `set` value, message]
+const LOOK_FIELDS = {
+  displayType: [(v) => LOOK.displayTypes.includes(v), MSG.displayType],
+  colors: [(v) => listOk(v, 4, 4, (n) => num(n, 0, 1)), MSG.colors],
+  duration: [(v) => num(v, ...LOOK.duration), MSG.duration],
+  ttsDisabled: [(v) => typeof v === 'boolean', MSG.ttsDisabled],
+  ttsText: [(v) => str(v, 1, LOOK.ttsText), MSG.ttsText],
+  ttsTimer: [(v) => num(v, ...LOOK.ttsTimer), MSG.ttsTimer],
+  soundName: [(v) => str(v, 1, LOOK.soundName), MSG.soundName],
+  glowUnits: [(v) => listOk(v, 1, LOOK.glowUnits, glowName), MSG.glowUnits],
+  countdown: [(v) => int(v, ...LOOK.countdown), MSG.countdown],
+  itemId: [(v) => int(v, 1, 9999999), MSG.itemId],
+};
 const ROW_FIELDS = {
   name: [(v) => str(v, 1, 24), MSG.name],
   realm: [(v) => str(v, 0, 40), MSG.realm],
@@ -122,7 +161,8 @@ const CD_FIELDS = {
   note: [(v) => str(v, 0, 120), MSG.cdNote],
   anchor: [anchorOk, MSG.anchor],
   timer: [(v) => v === 'pull' || v === 'phase', MSG.timer],
-  countdown: [(v) => int(v, 1, 10), MSG.countdown],
+  showSpellId: [(v) => int(v, 1, 9999999), MSG.spell],
+  ...LOOK_FIELDS,
 };
 const NOTE_FIELDS = {
   t: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
@@ -131,17 +171,19 @@ const NOTE_FIELDS = {
   pt: [(v) => num(v, 0, LIMITS.maxTime), MSG.time],
   who: [(v) => typeof v === 'string' && WHO.test(v), MSG.who],
   timer: [(v) => v === 'pull' || v === 'phase', MSG.timer],
-  countdown: [(v) => int(v, 1, 10), MSG.countdown],
+  spellId: [(v) => int(v, 1, 9999999), MSG.spell],
+  ...LOOK_FIELDS,
 };
 const ABILITY_FIELDS = {
   kind: [(v) => KINDS.includes(v), MSG.kind],
   hidden: [(v) => typeof v === 'boolean', MSG.hidden],
 };
 
+const LOOK_KEYS = Object.keys(LOOK_FIELDS);
 const SECTIONS = {
   rows: { id: ROW_ID, fields: ROW_FIELDS, required: ['name', 'realm', 'class', 'spec', 'order', 'inactive'], del: [], inc: ['order'] },
-  cds: { id: CD_ID, fields: CD_FIELDS, required: ['row', 'spellId', 't'], del: ['ph', 'pt', 'note', 'anchor', 'timer', 'countdown'], inc: ['t', 'pt'] },
-  notes: { id: NOTE_ID, fields: NOTE_FIELDS, required: ['t', 'text'], del: ['ph', 'pt', 'who', 'timer', 'countdown'], inc: ['t', 'pt'] },
+  cds: { id: CD_ID, fields: CD_FIELDS, required: ['row', 'spellId', 't'], del: ['ph', 'pt', 'note', 'anchor', 'timer', 'showSpellId', ...LOOK_KEYS], inc: ['t', 'pt'] },
+  notes: { id: NOTE_ID, fields: NOTE_FIELDS, required: ['t', 'text'], del: ['ph', 'pt', 'who', 'timer', 'spellId', ...LOOK_KEYS], inc: ['t', 'pt'] },
   abilities: { id: ABILITY_ID, fields: ABILITY_FIELDS, required: ['kind'], del: ['hidden'], inc: [] },
 };
 
@@ -252,10 +294,13 @@ export const authorizePlanOp = async (person, op, doc, ctx) => {
 
   if (section === 'cds' && !all) {
     if (!(await ctx.can(person, 'planEditOwn'))) return ONLY_OWN;
-    const mine = new Set((await ctx.charactersOf(person.discordId)).map((c) => c.key));
+    // "Azjol-Nerub" (Blizzard) and "AzjolNerub" (combat log) are one realm.
+    // Names have no hyphen, so every hyphen after the first is the realm's.
+    const compact = (key) => key.replace(/(?<=-.*)-/g, '');
+    const mine = new Set((await ctx.charactersOf(person.discordId)).map((c) => compact(c.key)));
     const isMine = (rowId) => {
       const row = typeof rowId === 'string' ? own(rows, rowId) : undefined;
-      return Boolean(row) && typeof row.name === 'string' && mine.has(characterKey(row.name, row.realm));
+      return Boolean(row) && typeof row.name === 'string' && mine.has(compact(characterKey(row.name, row.realm)));
     };
     // The cd's current row (if it exists) and the row it would end up on.
     if (existing !== undefined && !isMine(existing.row)) return ONLY_OWN;

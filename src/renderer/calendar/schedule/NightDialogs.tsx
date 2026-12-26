@@ -15,6 +15,7 @@ import {
   DateField,
   DifficultyField,
   Field,
+  StaleNotice,
   TimeField,
   TitleField,
 } from './fields';
@@ -45,11 +46,15 @@ const EndForm = ({
   today,
   onEnd,
   onClose,
+  stale,
+  onReload,
 }: {
   schedule: Schedule;
   today: string;
   onEnd: (until: string) => void;
   onClose: () => void;
+  stale: boolean;
+  onReload: () => void;
 }) => {
   const [until, setUntil] = React.useState(endDefault(schedule, today));
   const problem = endProblem(schedule, until, today);
@@ -58,7 +63,7 @@ const EndForm = ({
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (problem) return;
+        if (problem || stale) return;
         onEnd(until);
         onClose();
       }}
@@ -81,6 +86,7 @@ const EndForm = ({
           {problem}
         </p>
       )}
+      {stale && <StaleNotice onReload={onReload} />}
       <DialogFooter className="gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>
           Cancel
@@ -89,7 +95,7 @@ const EndForm = ({
           type="submit"
           variant="destructive"
           size="sm"
-          disabled={Boolean(problem)}
+          disabled={Boolean(problem) || stale}
         >
           End schedule
         </Button>
@@ -103,9 +109,18 @@ export const EndScheduleDialog = (props: {
   today: string;
   onEnd: (until: string) => void;
   onClose: () => void;
+  /** Someone else changed `schedule` since the dialog opened: no saving. */
+  stale: boolean;
+  onReload: () => void;
 }) => (
   <Shell open={Boolean(props.schedule)} onClose={props.onClose}>
-    {props.schedule && <EndForm {...props} schedule={props.schedule} />}
+    {props.schedule && (
+      <EndForm
+        key={JSON.stringify(props.schedule)}
+        {...props}
+        schedule={props.schedule}
+      />
+    )}
   </Shell>
 );
 

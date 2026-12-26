@@ -24,7 +24,13 @@ export type TlContext = {
   chipDoubleClick: (e: React.MouseEvent, cdId: string) => void;
   chipContext: (e: React.MouseEvent, cdId: string) => void;
   rowPointerDown: (e: React.PointerEvent, rowId: string) => void;
-  rowClick: (e: React.MouseEvent, rowId: string, spellId: number) => void;
+  /** Place `spellId` there; `itemId` when the lane is an item's. */
+  rowClick: (
+    e: React.MouseEvent,
+    rowId: string,
+    spellId: number,
+    itemId?: number,
+  ) => void;
 };
 
 const Ctx = React.createContext<TlContext | null>(null);

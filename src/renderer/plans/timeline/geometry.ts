@@ -2,14 +2,9 @@
 // (time <-> position, ruler ticks, snapping to boss casts, group moves,
 // paste, labels). Tested in PlansTimeline.test.ts. No React here.
 import { specializationById } from 'main/constants';
-import type {
-  NoteWho,
-  PlanAbility,
-  PlanCd,
-  PlanData,
-  Timeline,
-} from '../model';
+import type { NoteWho, PlanAbility, PlanData, Timeline } from '../model';
 import type { Clipboard } from '../editor';
+import type { CdSettings } from '../look';
 import { castNumber, clock, phaseOf, specIdOf } from '../layout';
 import { planSpell, spellsFor, SpellCategory } from '../spells';
 import { classOfSpec } from '../spells';
@@ -171,7 +166,7 @@ export type PasteItem = {
   row: string;
   spellId: number;
   t: number;
-  settings: Partial<Pick<PlanCd, 'note' | 'timer' | 'countdown'>>;
+  settings: CdSettings;
 };
 
 export type PastePlan = {

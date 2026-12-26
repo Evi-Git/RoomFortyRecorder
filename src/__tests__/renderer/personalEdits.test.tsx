@@ -189,6 +189,36 @@ describe('PersonalEdits', () => {
     expect(screen.queryByText('Countdown 0 s')).toBeNull();
   });
 
+  test('every kind of change to a plan line is named', async () => {
+    const v = fixture();
+    v.bosses[0].overrides[0].fields = {
+      spellId: 31821,
+      displayType: 'icontext',
+      colored: true,
+      duration: 12,
+      ttsDisabled: true,
+      ttsTimer: 1.5,
+      glowUnits: ['Mate', 'Bob'],
+      tag: '65',
+    };
+    v.bosses[0].overrides[1].fields = { itemId: 5512, displayType: 'new' };
+    setup(v);
+    await renderView();
+    expect(await screen.findByText('Spell: Aura Mastery')).toBeTruthy();
+    for (const text of [
+      'Big Text + Icon',
+      'Color',
+      'Shows 12 s before',
+      'Voice off',
+      'Cue 1.5 s early',
+      'One spec only',
+      'Item 5512',
+      'Own style',
+    ])
+      expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByText('Glow').title).toBe('Mate, Bob');
+  });
+
   test('Dismiss sends personalDismiss and shows the returned view', async () => {
     const after = fixture();
     after.bosses[0].overrides = [];
