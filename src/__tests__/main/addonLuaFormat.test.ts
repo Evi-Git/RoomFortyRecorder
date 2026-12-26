@@ -289,6 +289,32 @@ describe('parseSavedVariables & extractLootAwards', () => {
     expect(awards[0].responseId).toBe('0');
   });
 
+  test('reads a RoomForty_Loot award row and skips the tombstone of an undone one', () => {
+    const awards = extractLootAwards(
+      parseSavedVariables(
+        `RoomFortyDB = {
+          ["lootAwards"] = {
+            ["rf-abc-1-1-x1"] = { ["rfAwardId"] = "rf-abc-1-1-x1", ["at"] = 1800000000, ["player"] = "Cora-Zuljin",
+              ["winner"] = "cora-zuljin", ["sid"] = "abc", ["i"] = 1, ["k"] = 1, ["itemId"] = 1001,
+              ["response"] = "Major Upgrade", ["responseId"] = "major-upgrade" },
+            ["rf-abc-2-1-x2"] = { ["rfAwardId"] = "rf-abc-2-1-x2", ["undone"] = true, ["at"] = 1800000100 },
+          },
+        }`,
+        'RoomFortyDB',
+      ),
+    );
+    expect(awards).toEqual([
+      {
+        rfAwardId: 'rf-abc-1-1-x1',
+        at: 1800000000000,
+        player: 'Cora-Zuljin',
+        itemId: 1001,
+        response: 'Major Upgrade',
+        responseId: 'major-upgrade',
+      },
+    ]);
+  });
+
   test('undone entries are read apart from awards, with bad ids skipped', () => {
     const parsed = parseSavedVariables(
       `RoomFortyDB = {

@@ -49,6 +49,7 @@ Profile.DEFAULTS = {
   ["modules.QoL.muted"] = false,
   ["modules.Loot.enabled"] = false, -- Off until the guild moves over from RCLootCouncil
   ["modules.Loot.muted"] = false,
+  ["loot.run"] = false, -- Loot leader only: roll on every drop and ask the raid
   ["modules.Timers.enabled"] = false,
   ["modules.Timers.muted"] = false,
 
@@ -235,6 +236,7 @@ Profile.SCHEMA = {
   { key = "timers.resultLines", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Kill and Wipe Lines", kind = "toggle", desc = "Says in your chat how a boss pull went. BigWigs and DBM print their own, so with them this stays quiet." },
 
   { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
+  { key = "loot.run", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Run Loot Council When I Lead Loot", kind = "toggle", desc = "Your addon rolls on every raid drop for the guild and asks everyone what they want. Only counts while you are the loot leader." },
   { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade reminder chimes." },
 }
 

@@ -5,6 +5,7 @@
 local RF = _G.RoomForty
 local Loot = RF.RegisterModule("Loot", {})
 RF.Loot = Loot
+Loot.Words = {} -- /rf loot <word> -> function(rest), filled by the other files
 
 local Setup = {}
 Loot.Setup = Setup

@@ -218,6 +218,26 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
 - At most 2000 awards per call.
 
+### Awards to the ledger: what the addon writes
+
+`RoomFortyDB.lootAwards[rfAwardId]`, written by whoever made the award, never for
+a test session:
+
+- A row: `{ rfAwardId, at (epoch seconds), player "Name-Realm", itemId, itemName,
+  ilvl?, encounterId, difficultyId, bossName?, response (the answer's full
+  label; "Awarded" with no answer), responseId?, note? }`, plus `winner, sid, i,
+  k` for the addon's own bookkeeping.
+- A tombstone: `{ rfAwardId, undone = true, at }`. Written when an award is
+  undone or given to someone else, by whoever did it (their row for it may
+  already have been sent) and by whoever wrote the row, once they hear.
+- With two leads, each writes only what they awarded. An award id never has two
+  winners: a new winner gets a new id.
+- Both are kept 30 days, at most 500 in all.
+
+A row is written as soon as the award is made. Someone who logs out before
+hearing another lead's later change can export a row that is out of date; that
+lead's tombstone for the old id corrects it.
+
 ### Undone awards
 
 The addon keeps `{ rfAwardId, undone = true, at }` in `lootAwards` for an award
@@ -233,8 +253,8 @@ that was undone or given to someone else. The same call takes these as
 
 ## Loot sessions
 
-`RoomForty_Loot` holds our own loot council's sessions (no windows, rolling or
-trades yet). It is **off** by default (`modules.Loot.enabled`); while off it
+`RoomForty_Loot` holds our own loot council's sessions, its windows and the trade
+list. It is **off** by default (`modules.Loot.enabled`); while off it
 registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
 on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
 
@@ -262,14 +282,17 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
   members hear it and stay quiet. One message is a session header `{ s, to,
   m = { b, d, t, n, q, by }, cl? }`, the hand-over `{ to, ld = { c, q, by } }`,
   or part of one item `{ s, to, i, it, st, ag, w, a, v }`.
-- Award id: `rf-<session>-<item>-<copy>-<base36 q>`. A new winner gets a new
+- Award id: `rf-<session>-<item>-<copy>-<base36 q>-<writer hash>` (ids without the
+  hash, from earlier builds, stay valid). A new winner gets a new
   id; the same winner with a changed answer keeps it; an undo carries the id it
   takes back. Two leads awarding one copy at once settle on one winner and id.
-  6.2d must export only settled awards; how to handle an undo after export is
-  still open for 6.2d.
+  Ledger rows follow this (see "Awards to the ledger" below).
 - Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
   them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
   their session is gone, or when the module is switched off; never for tests.
+- An `L_AWARD` still unsent when its sender loses assist or leaves the council is
+  taken back on their screen (the ledger row is tombstoned), said in chat, and the
+  council is asked for the session again (`L_SYNC`).
 - A hand-over ends when you leave the group, are in none at login, or it is 12
   hours old. A `/reload` mid-raid keeps it.
 - It also ends when its target leaves or loses assist. The ended one keeps the
@@ -279,9 +302,94 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
   still sent after someone else has sent an older one.
 - On leaving the group, unsent `L_SYNC` and `L_STATE` and pending replies are
   dropped. Unsent changes are kept.
+- `L_GIVEN { s, i, k, c, q }` (from whoever opened the session, or a loot lead):
+  copy `k` is in winner `c`'s hands. It rides along in `L_STATE` as `w[].g`, and a
+  new winner starts over. Whoever opened a session holds its drops.
+- `L_ROLL { l, c }` (loot leader only, never kept for later): the leader's own roll
+  on `c` drops of `l` is in, so the others may pass. `loot.run` is the leader's one
+  switch for rolling and asking; it counts only while they lead loot.
 - `LOOT_CHANGED` with a nil session means the leader or roster may have changed:
   windows should redraw what depends on it.
 - Sessions are saved in `RoomFortyDB.lootSessions` for 7 days, at most 40.
+
+### Rolls
+
+`RoomForty_Loot/Rolls.lua`. Only in Normal, Heroic and Mythic raid instances
+(difficulty 14, 15, 16). The only failure it must never have is everyone passing
+on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
+
+- **Loot leader** (`Loot.Running()`): rolls Need, else Greed, else Transmog on
+  tier and context tokens and on epic or better gear, and confirms the
+  bind-on-pickup question for those rolls only. A roll counts once its window
+  closes before its time is up. None allowed: one chat line, nobody is told.
+- **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
+  sends one `L_ROLL` per item and opens one session per boss. The boss is the
+  last kill of the past 10 minutes, else 0. A later roll opens another session.
+- **Everyone else:** `L_ROLL` names an item and a count, not a roll, so per item
+  they count the windows seen (rolled by hand or not) and the drops the leader
+  has rolled on, and pass only when the leader's count is at least the windows'.
+  Both are forgotten 60 s after the last window or word for that item (windows
+  still up are counted again) and survive a `/reload`. `L_ROLL` still unsent
+  after 60 s is dropped.
+- A pass by hand (or by another addon) after our Need means the roll is not ours.
+  A window closing within 2 s of its end has timed out.
+- **Item strings** in `L_ROLL` and sessions have the link level and spec fields
+  blank, as those differ per viewer. Match bag items with
+  `Loot.Rolls.ItemString(link)`.
+- **`/reload`:** `RoomFortyDB.lootRolls` holds the last kill, won drops not in a
+  session yet, the roll ids dealt with and what was seen per item, one table per
+  character; rolls still up are picked up again. Saved drops wait up to 30 s for
+  the roster to say we lead again. Lost: a roll the server registered but whose
+  window had not closed before the reload, a word that was not heard, and unsaved
+  data after a crash or disconnect. Those go by hand.
+- Losing the lead or switching off stops rolling and posting at once; drops won
+  and not in a session are reported in chat.
+- `/rf loot add [item link] [count]` (council with lead or assist) opens a
+  session for items they hold.
+
+### Council window
+
+`RoomForty_Loot/Council.lua`. It sends nothing of its own: votes, awards,
+"Ask again", "Skip item", "Close loot" and "Hand over" go through the session
+actions above, so their sender checks apply.
+
+- Opens by itself for characters on the council list (assist or not) when a
+  session with drops appears, and for a session under 12 hours old still open
+  after a `/reload`. Never for anyone else; a test session opens for whoever
+  started it. `/rf loot council` opens it again.
+- Hides in combat and during a pull, then comes back.
+- Open sessions come first in the switcher, then those closed in the last 12
+  hours, marked "(closed)"; their awards can still be changed.
+- "Skip" stays while a copy is free; with some given it skips the rest. Undoing
+  an award already handed over asks first.
+- Rows: everyone whose answer isn't Pass, by the answer's place in
+  `loot.setup.answers`, then votes, then items won this season (fewer first:
+  `bis`, `upgrade`, `tier`, `catalyst`, `offspec` from `ledger.byKind`), then
+  name. While you hide votes, votes don't order the list.
+- "Waiting for": raid members whose class can use the drop, plus anyone who
+  answered. "Ready to award" once all of them who are online have.
+- Personal, never sent: `loot.hideVotes` (profile), and
+  `RoomFortyDB.lootBossNames[encounterId]`, remembered at the pull for titles.
+
+### Trades
+
+Whoever opened a session holds its drops and hands them over (`/rf loot trades`).
+Nothing is sent for it beyond `L_GIVEN`.
+
+- The holder's addon finds each owed copy by item id and item level in bags 0–5 (the reagent bag too),
+  one bag slot per copy, and reads the time left from the tooltip
+  (`BIND_TRADE_TIME_REMAINING`). Without a readable time it shows the session's
+  opening time + 2 h as "about".
+- The loot leader also sees, read-only, what others hold, always with that
+  estimate.
+- On `TRADE_SHOW` with a winner, up to 6 of their items go in; nobody's trade is
+  accepted for them. A copy counts as handed over on `ERR_TRADE_COMPLETE`, or,
+  without it, when it has left the bags after the trade closed.
+- Warnings at 30 and 10 minutes are chat lines on the holder's and the loot
+  leader's own screens, never in combat.
+- A test session is listed (marked "test") with the estimate, without warnings.
+- Kept in `RoomFortyDB`: `lootWarned`, `lootOffered`,
+  `lootTimerSeen`.
 
 ## In-game personal layer and interop
 
@@ -548,3 +656,31 @@ the "My personal edits" view from the server copy the Toolkit already holds.
   `Data.lua`. The Toolkit never writes SavedVariables.
 - Signed out, or a server without a personal layer: `available: false`, and the
   three change actions answer a readable error.
+
+### Popup
+
+`Popup.lua` is the raider's side of a session. It only reads the session and
+writes through `Loot.Answer`.
+
+- **Opens by itself** for an item you can use, in an open session, that you
+  haven't answered, for 5 minutes (`Popup.ANSWER_SECONDS`) from the session
+  opening, or from "ask again". `/rf loot answer` opens it until the session is
+  closed, for up to a day (`Popup.OPEN_SECONDS`) from the opening or "ask again".
+  A stamp ahead of the raider's clock counts from when it was first seen.
+- **Lists** every such drop from all open sessions, newest boss first. Skipped and
+  fully awarded ones leave; one awarded to you says so for 60 s. Drops for other
+  classes are counted on one line and listed on request.
+- **Closed by hand** (X or Escape) it stays closed until a new drop, an "ask
+  again" or the command. Saved in `RoomFortyDB.lootPopupHidden`.
+- **Fights:** hidden in combat and during an encounter, back 1 s later if there is
+  something to answer or a changed note is still unsent. While the game still
+  reports a fight it tries again every second. A typed note and the scroll
+  position are kept.
+- **Notes** are only sent with an answer, or on Enter once you have answered. A
+  change keeps the worn item levels first sent. "Ask again" keeps the old note
+  as a draft.
+- **Not in a group:** an answer can't be sent, so it isn't saved; the raider is
+  told and the card stays open.
+- A test session works with the module off; its made-up items are open to every
+  class.
+- With the module off nothing is saved except for a test session.
