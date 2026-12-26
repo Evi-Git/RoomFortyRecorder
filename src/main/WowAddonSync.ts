@@ -1927,6 +1927,8 @@ export default class WowAddonSync {
           if (!request.autoSync) {
             this.updateStatus({ autoSync: false });
             this.clearTransientTimers();
+            // Their choice from here on: finishing an install keeps it off.
+            if (this.unfinishedInstall) this.unfinishedInstall.autoSync = true;
             if (!this.pendingManual) {
               this.pendingResync = false;
               this.pendingForce = false;
