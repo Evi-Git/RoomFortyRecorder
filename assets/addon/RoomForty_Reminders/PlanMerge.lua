@@ -878,6 +878,10 @@ function PlanMerge.AcceptLivePush(plan, dbOverride)
   if not valid then
     return false, err
   end
+  -- An officer whose addon has no plan for this week yet still sends last week's.
+  if PlanMerge.IsOldPush(plan) then
+    return false, "old_week"
+  end
   local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
   if type(db) ~= "table" then
     return false, "no_db"

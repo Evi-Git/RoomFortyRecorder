@@ -473,6 +473,16 @@ function Comms.GetQueueLength()
   return #outboundQueue
 end
 
+--- Is any packet of `msg` (the fifth value `Send` returns) still to go out?
+function Comms.IsWaiting(msg)
+  for i = 1, #outboundQueue do
+    if outboundQueue[i].msg == msg then
+      return true
+    end
+  end
+  return false
+end
+
 function Comms.RegisterHandler(kind, owner, fn)
   if type(kind) ~= "string" or type(fn) ~= "function" then
     return
@@ -564,6 +574,7 @@ function Comms.FlushQueue()
   local i = 1
   while i <= #outboundQueue do
     if Comms.IsLockedDown() then
+      restartCutMessage() -- now: the fight may be over before the next try
       scheduleFlush(1.0)
       break
     end
@@ -602,6 +613,7 @@ end
 --- and queues during combat/encounter lockdown for post-pull flush.
 --- Refuses payloads exceeding `MAX_INBOUND_CHUNKS` so receivers never drop them.
 --- `onSent` is called once the last packet is out (maybe before this returns).
+--- Returns packets, packets sent, bytes, an error or nil, the message for `IsWaiting`.
 function Comms.Send(kind, data, channel, target, onSent)
   local ch = channel
   local tgt = target
@@ -641,7 +653,7 @@ function Comms.Send(kind, data, channel, target, onSent)
   end
   -- Behind packets that wait for a retry this one waits too.
   local sent = waiting and 0 or Comms.FlushQueue()
-  return #chunks, sent, #encoded, nil
+  return #chunks, sent, #encoded, nil, msg
 end
 
 --- Estimate wire packet count & bytes for officer UI packet-budget badges.

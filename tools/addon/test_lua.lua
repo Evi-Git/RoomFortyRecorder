@@ -816,6 +816,9 @@ end)
 -- ---- 9. PlanMerge: monotonic planRev, C15 untagged paste, stale data.week --
 
 test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stale data.week rollover", function()
+  -- 2026-12-16T12:00:00Z, whatever day the tests run: an old week's push is refused.
+  local wedEpoch, realTime = 1797422400, RF.ServerTime
+  RF.ServerTime = function() return wedEpoch end
   local baseRev = RF.ServerTime() * 1000000 - 10000
   local data = {
     week = "2026-12-08",
@@ -852,7 +855,6 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   local db = { livePush = {} }
 
   -- On 2026-12-16 (after Tue 2026-12-15 15:00 UTC reset), stale data.week="2026-12-08" advances to "2026-12-15"!
-  local wedEpoch = 1797422400 -- 2026-12-16T12:00:00Z
   local rolled = Reminders.PlanMerge.SelectActivePlan(3420, 16, data, db, wedEpoch)
   assertEqual(rolled.week, "2026-12-15")
 
@@ -885,6 +887,7 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
     encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = baseRev + 150,
     rows = {}, cds = {}, notes = {},
   }, db)
+  RF.ServerTime = realTime
   assertFalse(rejected)
   assertEqual(reason, "stale_rev")
 end)
@@ -11598,6 +11601,22 @@ test("A6-F3: last week's push never beats this week's plan, and ends at the rese
     assertFalse(g.Rem.PlanMerge.AcceptLivePush(last))
     assertEqual(_G.RoomFortyDB.livePush["3429-16"], this)
   end)
+
+  -- With nothing stored yet, an officer without this week's plan sends last week's:
+  -- it is not kept, not announced, and nobody's boss changes.
+  fightGame({ epoch = WEDNESDAY }, function(g)
+    local updates = 0
+    g.RF.RegisterCallback("PLAN_UPDATED", "old week test", function() updates = updates + 1 end)
+    local before = #g.chat
+    local ok, why = g.Rem.LivePush.HandleInboundPlanPush(last, "Officer-Area52")
+    assertFalse(ok)
+    assertEqual(why, "old_week")
+    assertEqual(#g.chat, before)
+    assertEqual(updates, 0)
+    assertEqual(next(_G.RoomFortyDB.livePush or {}), nil)
+    assertTrue(g.Rem.LivePush.HandleInboundPlanPush(this, "Officer-Area52"))
+    assertEqual(updates, 1)
+  end)
 end)
 
 -- The game's addon message throttle: 10 at once, then one a second. Everything let
@@ -11743,6 +11762,40 @@ test("A7-F2/A6-F8: a push cut off by a pull arrives after the fight, and counts 
   for i = #early + 1, #late do rest[#rest + 1] = late[i] end
   assertTrue(arrives(rest, "after it"))
   assertTrue(arrives(rest, "in the fight"))
+end)
+
+test("#330 A2: a push that was lost goes out on the next ready check, whatever else is queued", function()
+  fightGame({ plans = { fightPlan({ line = { 10 } }) } }, function(g)
+    local LivePush = g.Rem.LivePush
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.send = function() return 5 end -- not in a group: dropped
+    LivePush.OnReadyCheck()
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+    g.send = function() return 3 end -- another message waits on the throttle
+    g.RF.Comms.Send("PLAN_PUSH", { other = true })
+    assertTrue(g.RF.Comms.GetQueueLength() > 0)
+    assertTrue(LivePush.OnReadyCheck(), "not held up by the other one")
+    assertFalse(LivePush.OnReadyCheck(), "now it is on its way itself")
+  end)
+end)
+
+test("#330 A3: a message cut in the middle of a flush starts over, however short the lockdown", function()
+  fightGame({}, function(g)
+    local out, locked = {}, false
+    _G.C_ChatInfo.InChatMessagingLockdown = function() return locked end
+    g.send = function(_, wire)
+      out[#out + 1] = wire
+      if #out == 2 then locked = true end
+      return 0
+    end
+    local packets = g.RF.Comms.Send("PLAN_PUSH", { blob = string.rep("abcdefgh", 150) })
+    assertTrue(packets > 3)
+    assertEqual(#out, 2)
+    locked = false
+    g.run(5)
+    assertEqual(#out, 2 + packets, "from its first packet")
+    assertEqual(out[3], out[1])
+  end)
 end)
 
 test("A6-F5: a note with the same boss twice keeps both parts", function()

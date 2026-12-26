@@ -17,7 +17,7 @@ local LivePush = {}
 Reminders.LivePush = LivePush
 
 local lastPushedRev = {} -- by boss: what the raid was sent, down to the last packet
-local waitingRev = {} -- what is still in the send queue, or was lost there
+local waiting = {} -- by boss: { rev, msg } last handed to the send queue
 local pasteFrame = nil
 
 local function stampInGameRev()
@@ -43,7 +43,7 @@ function LivePush.PushPlan(plan, silent)
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
   local rev = tonumber(plan.planRev) or 0
-  local chunks, sent, bytes, err = RF.Comms.Send("PLAN_PUSH", plan, nil, nil, function()
+  local chunks, sent, bytes, err, msg = RF.Comms.Send("PLAN_PUSH", plan, nil, nil, function()
     lastPushedRev[bossKey] = math.max(rev, lastPushedRev[bossKey] or 0)
   end)
   if err == "payload_too_large" then
@@ -57,7 +57,7 @@ function LivePush.PushPlan(plan, silent)
     end
     return false, 0, bytes, err
   end
-  waitingRev[bossKey] = rev
+  waiting[bossKey] = { rev = rev, msg = msg }
   if not silent then
     RF.Print(string.format(
       "Pushed plan %s (rev %s) — %d packet(s), %d bytes%s.",
@@ -90,10 +90,10 @@ function LivePush.ClearLivePush(bossKey)
   local cleared = Reminders.PlanMerge.ClearLivePush(bossKey)
   local pastes = Reminders.PlanMerge.ClearPaste(bossKey)
   if type(bossKey) == "string" and bossKey ~= "" then
-    lastPushedRev[bossKey], waitingRev[bossKey] = nil, nil
+    lastPushedRev[bossKey], waiting[bossKey] = nil, nil
     RF.Print(string.format("Cleared %d live-push override(s) and %d pasted note(s) for %s.", cleared, pastes, bossKey))
   else
-    lastPushedRev, waitingRev = {}, {}
+    lastPushedRev, waiting = {}, {}
     RF.Print(string.format(
       "Cleared %d live-push override(s) and %d pasted note(s). Back to synced guild plans.",
       cleared,
@@ -357,7 +357,8 @@ function LivePush.OnReadyCheck()
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
   local rev = tonumber(plan.planRev) or 0
-  if rev <= (waitingRev[bossKey] or 0) and RF.Comms and RF.Comms.GetQueueLength() > 0 then
+  local last = waiting[bossKey]
+  if last and rev <= last.rev and RF.Comms and RF.Comms.IsWaiting(last.msg) then
     return false -- still on its way
   end
   if rev > (lastPushedRev[bossKey] or 0) then
