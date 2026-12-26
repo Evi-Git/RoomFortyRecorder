@@ -19,11 +19,14 @@ local KILL_AGE = 600
 local EXPIRY_MARGIN = 2 -- a window closing this near its end has timed out
 local DEFAULT_ROLL_MS = 30000
 local RECOVER_AFTER = 2 -- the roster and instance are not there right at login
+local SETTLE = 2 -- identical drops show up one event at a time: pass only once no new one came for this long
 local LINK_TRIES = 5
 local ROSTER_TRIES, ROSTER_WAIT = 6, 5 -- after a /reload, before saved drops are given up
 local MAX_LINK = 200
 
-local open = {} -- rollID -> { l, expires, done, mine, b, d } for every roll still up
+local open = {} -- rollID -> { l, expires, timed, done, mine, b, d } for every roll still up
+local unread = {} -- rollID -> until when a window whose item we can't read (yet) stops every pass
+local settledAt, passEra = 0, 0
 local rolled = {} -- rollID -> the type anyone (hand, us, another addon) rolled
 local cantWin = {} -- item string -> we told the leader already, since the last kill
 local first, last = nil, nil -- the gathering window
@@ -268,10 +271,27 @@ local function see(rollID, l)
   if not t.ids[rollID] then t.n, t.ids[rollID] = t.n + 1, true end
 end
 
+--- A window or a zone-in: more windows may be right behind it, so wait.
+local function settle(seconds)
+  settledAt = math.max(settledAt, RF.Now() + seconds)
+end
+
 --- Pass an item's windows only once the leader has rolled on as many as we saw:
---- with fewer we can't tell which of the identical drops they are on.
+--- with fewer we can't tell which of the identical drops they are on. So first be
+--- sure we saw them all: none came just now, and none is up that we can't read.
 local function passWhatWeMay()
   local now, seen = RF.Now(), saved().seen
+  passEra = passEra + 1
+  if now < settledAt then
+    local mine = passEra
+    return after(settledAt - now, function()
+      if mine == passEra then passWhatWeMay() end
+    end)
+  end
+  for id, till in pairs(unread) do
+    if now < till then return end
+    unread[id] = nil
+  end
   for id, r in pairs(open) do
     local t = seen[r.l]
     if not r.done and not r.mine and not rolled[id] and now < r.expires
@@ -291,35 +311,51 @@ end
 
 -- ---- Game events -----------------------------------------------------------
 
+--- A window is gone. Roll ids come round again, so nothing about this one is
+--- kept: under the same id, another drop of the same item is counted anew.
+local function forget(rollID)
+  local r = open[rollID]
+  local t = r and saved().seen[r.l]
+  if t then t.ids[rollID] = nil end
+  open[rollID], rolled[rollID] = nil, nil
+end
+
 local function startRoll(rollID, rollTime, tries)
   rollID = int(rollID)
   if not rollID then return end
   if open[rollID] then
     if RF.Now() < open[rollID].expires then return end
-    open[rollID], rolled[rollID] = nil, nil
+    forget(rollID)
   end
+  rollTime = int(rollTime)
+  -- Until its item is known it could be a second copy of anything.
+  unread[rollID] = RF.Now() + (rollTime and rollTime / 1000 + EXPIRY_MARGIN or WORD_TTL)
+  settle(SETTLE)
   local difficulty = raidDifficulty()
   if not difficulty then return end
   local info, late = rollInfo(rollID)
   local link = itemLink(rollID)
   if RF.IsSecret(link) then return end
-  local ms = int(rollTime) or DEFAULT_ROLL_MS
   local l = info and Rolls.ItemString(link)
   if not l then
     -- The client can lag behind the event; look again shortly.
     if (late or info and link == nil) and (tries or 1) < LINK_TRIES then
-      after(1, function() startRoll(rollID, ms - 1000, (tries or 1) + 1) end)
+      after(1, function() startRoll(rollID, rollTime and rollTime - 1000, (tries or 1) + 1) end)
+    elseif info and link ~= nil then
+      unread[rollID] = nil -- read, and no item: no copy of one either
+      if not Loot.Running() then passWhatWeMay() end
     end
     return
   end
   local now = RF.Now()
   for id, r in pairs(open) do
     -- Its close was never heard.
-    if now >= r.expires then open[id], rolled[id] = nil, nil end
+    if now >= r.expires then forget(id) end
   end
   saved().rolled[rollID] = nil -- a new window, whatever its id meant before
-  local r = { l = l, expires = now + ms / 1000 }
-  open[rollID] = r
+  -- `timed`: the game said when it ends, so we can tell a roll from a timeout.
+  local r = { l = l, expires = now + (rollTime or DEFAULT_ROLL_MS) / 1000, timed = rollTime ~= nil }
+  open[rollID], unread[rollID] = r, nil
   see(rollID, l)
   if Loot.Running() then
     leadRoll(rollID, r, info, link, difficulty)
@@ -344,22 +380,20 @@ local function confirmRoll(rollID, rollType)
 end
 
 --- The roll window closes. [VERIFY]: it does so as soon as the server has our
---- roll. Closing because time ran out, or after a pass, doesn't count. Roll ids
---- come round again, so nothing about this one is kept.
+--- roll. Closing because time ran out, or after a pass, doesn't count.
 local function cancelRoll(rollID)
   rollID = int(rollID)
   if not rollID then return end
   local r = open[rollID]
   -- Lead lost since? `flush` says so instead of posting.
-  if r and r.mine and not r.done and rolled[rollID] and rolled[rollID] ~= PASS
-    and RF.Now() < r.expires - EXPIRY_MARGIN then
-    confirmed(rollID, r)
+  if r and r.mine and not r.done and rolled[rollID] and rolled[rollID] ~= PASS then
+    if not r.timed then
+      RF.PrintError("Can't tell if your roll on a drop went through, so nobody will pass it. If you won it: /rf loot add [item link].")
+    elseif RF.Now() < r.expires - EXPIRY_MARGIN then
+      confirmed(rollID, r)
+    end
   end
-  if r then
-    local t = saved().seen[r.l]
-    if t then t.ids[rollID] = nil end -- the id may come back for another drop
-  end
-  open[rollID], rolled[rollID] = nil, nil
+  forget(rollID)
 end
 
 --- Rolls still up after a /reload or a disconnect. The leader rolls on those not
@@ -385,11 +419,17 @@ local function recover()
   end
 end
 
+--- Until we have looked, a word may be about windows we don't know of.
+local function lookAgain()
+  settle(RECOVER_AFTER + 1)
+  after(RECOVER_AFTER, recover)
+end
+
 local EVENTS = {
   START_LOOT_ROLL = startRoll,
   CONFIRM_LOOT_ROLL = confirmRoll,
   CANCEL_LOOT_ROLL = cancelRoll,
-  PLAYER_ENTERING_WORLD = function() after(RECOVER_AFTER, recover) end,
+  PLAYER_ENTERING_WORLD = lookAgain,
 }
 
 -- ---- /rf loot add ----------------------------------------------------------
@@ -441,7 +481,7 @@ local function start()
   if frame then
     for event in pairs(EVENTS) do frame:RegisterEvent(event) end
   end
-  after(RECOVER_AFTER, recover)
+  lookAgain()
 end
 
 local function stop()
@@ -455,7 +495,8 @@ local function stop()
   local db = RF.Profile.GetDB()
   db.lootRolls[RF.GetPlayerKey()] = nil
   if not next(db.lootRolls) then db.lootRolls = nil end
-  open, rolled, cantWin = {}, {}, {}
+  open, rolled, unread, cantWin = {}, {}, {}, {}
+  settledAt = 0
 end
 
 local function followSwitch()
