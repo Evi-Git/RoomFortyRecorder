@@ -66,12 +66,18 @@ const ask = async (ids: number[]) => {
     publish(ids.map((id) => [id, { state, info: null }]));
     return;
   }
-  const { items, pending } = answer.data;
+  // `failed`: the server couldn't look these up just now (older servers
+  // don't say).
+  const { items, pending, failed } = answer.data as typeof answer.data & {
+    failed?: number[];
+  };
   const done: [number, ItemLookup][] = [];
   const waiting: number[] = [];
   ids.forEach((id) => {
     const info = items?.[String(id)];
     if (info) done.push([id, { state: 'ready', info }]);
+    else if (failed?.includes(id))
+      done.push([id, { state: 'failed', info: null }]);
     else if (pending > 0) waiting.push(id);
     else done.push([id, { state: 'missing', info: null }]);
   });

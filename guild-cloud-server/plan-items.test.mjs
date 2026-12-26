@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { createPlanItems } from './plan-items.mjs';
 import { matchRoute } from './routes.mjs';
 
-const fakeJournal = ({ configured = true, items = {}, pending = 0 } = {}) => {
+const fakeJournal = ({ configured = true, items = {}, pending = 0, failed } = {}) => {
   const asked = [];
   return {
     asked,
     configured,
     items: async (...args) => {
       asked.push(args);
-      return { items, pending };
+      return { items, pending, ...(failed && { failed }) };
     },
   };
 };
@@ -62,10 +62,15 @@ test('plan items: needs planView, and bad ids are refused', async () => {
   assert.equal(journal.asked.length, 0);
 });
 
+test('plan items: says which ids could not be looked up', async () => {
+  const got = await ask(fakeJournal({ failed: [8] }), [8, 9]);
+  assert.deepEqual(got.data, { items: {}, pending: 0, failed: [8] });
+});
+
 test('plan items: no Blizzard keys answers an empty list', async () => {
   const off = fakeJournal({ configured: false });
   for (const journal of [off, null]) {
-    assert.deepEqual(await ask(journal, [5512]), { status: 200, data: { items: {}, pending: 0 } });
+    assert.deepEqual(await ask(journal, [5512]), { status: 200, data: { items: {}, pending: 0, failed: [5512] } });
   }
   assert.equal(off.asked.length, 0);
 });
