@@ -84,7 +84,7 @@ local SAMPLE_ICONS = {
 
 local SAMPLE_TEXTS = {
   { text = "Stack on |TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:16|t Star — Soak", offset = 0.5, dur = 8.0 },
-  { text = "Use Personal Defensive", offset = 4.5, dur = 8.0 },
+  { text = "Use Personal Defensive", icon = "Interface\\Icons\\Spell_Holy_DivineProtection", offset = 4.5, dur = 8.0 },
 }
 
 local SAMPLE_BARS = {
@@ -816,7 +816,8 @@ local function createPreviewAnchor(anchorDef)
         local rem = Preview.GetSampleCountdown(t, SAMPLE_TEXTS[i].offset, SAMPLE_TEXTS[i].dur)
         local urgent = glowOn and rem < 3.0
         local colHex = urgent and "f87171" or "38bdf8"
-        f.samples[i].label:SetText(string.format("%s  |cff%s(%s)|r", SAMPLE_TEXTS[i].text, colHex, Preview.FormatRemaining(rem, dec)))
+        local icon = getProfileVal("reminders.displayMode", "icontext") == "icontext" and SAMPLE_TEXTS[i].icon or nil
+        f.samples[i].label:SetText(string.format("%s%s  |cff%s(%s)|r", RF.Widgets.InlineIcon(icon), SAMPLE_TEXTS[i].text, colHex, Preview.FormatRemaining(rem, dec)))
       end
     elseif anchorDef.id == "bars" then
       for i = 1, #SAMPLE_BARS do

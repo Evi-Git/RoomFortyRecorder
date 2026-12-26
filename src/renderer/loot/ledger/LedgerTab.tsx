@@ -17,12 +17,14 @@ import { isClassToken } from '../../roster/classData';
 import { subscribeLive } from '../../liveEvents';
 import { deleteLedgerEntry, getLedger } from '../api';
 import { useLootContext } from '../context';
+import { useViewerKey } from '../useLoot';
 import {
   COUNCIL_KINDS,
   KIND_LABEL,
   KINDS,
   LedgerRow,
   LootKind,
+  seasonAt,
 } from '../model';
 import {
   difficultyLabel,
@@ -69,6 +71,9 @@ const LedgerTab = () => {
     [settings.data.seasons],
   );
 
+  const [openedAt] = React.useState(() => Date.now());
+  const current = seasonAt(settings.data, openedAt);
+
   // Empty string = let the server choose the current season.
   const [seasonPick, setSeasonPick] = React.useState<string>('');
   const [view, setView] = React.useState<LedgerView>('table');
@@ -93,6 +98,14 @@ const LedgerTab = () => {
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(
     null,
   );
+
+  // Someone else is looking: drop the rows before they're drawn again.
+  const viewer = useViewerKey(me);
+  const [rowsFor, setRowsFor] = React.useState(viewer);
+  if (rowsFor !== viewer) {
+    setRowsFor(viewer);
+    setState({ status: 'loading', season: null, rows: [], error: null });
+  }
 
   const generation = React.useRef(0);
   const load = React.useCallback((season: string) => {
@@ -130,7 +143,7 @@ const LedgerTab = () => {
 
   React.useEffect(() => {
     load(seasonPick);
-  }, [seasonPick, load]);
+  }, [seasonPick, load, viewer]);
 
   React.useEffect(
     () =>
@@ -230,9 +243,7 @@ const LedgerTab = () => {
             >
               <option value="">
                 Current season
-                {state.season && settings.data.seasons[state.season]
-                  ? ` (${settings.data.seasons[state.season].label})`
-                  : ''}
+                {current ? ` (${current.label})` : ''}
               </option>
               {seasons.map((s) => (
                 <option key={s.id} value={s.id}>

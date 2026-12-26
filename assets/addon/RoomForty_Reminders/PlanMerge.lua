@@ -4,8 +4,9 @@
 -- Enforces Wave 6 Contract Invariant 2:
 --   Every boss plan in `RoomForty_Data.plans` and every live officer broadcast
 --   in `RoomFortyDB.livePush[bossKey]` carries a monotonic `planRev`.
---   `max(Data.lua.planRev, livePush.planRev)` ALWAYS wins so neither a stale
---   Data.lua nor an older raid push overwrites newer assignments.
+--   Within one raid week `max(Data.lua.planRev, livePush.planRev)` wins, so neither
+--   a stale Data.lua nor an older raid push overwrites newer assignments. A plan of
+--   this week beats another week's, and a push from an earlier week never plays.
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {})
@@ -38,6 +39,44 @@ function PlanMerge.CurrentRaidWeek(epochSeconds)
   local back = (t.wday - 3 + 7) % 7
   local tueEpoch = shifted - (back * ONE_DAY_SECONDS)
   return dateFn("!%Y-%m-%d", tueEpoch)
+end
+
+-- The raid week a plan is for. A pushed note doesn't say: the week it was sent in.
+local function planWeek(plan)
+  if type(plan.week) == "string" then
+    return plan.week
+  end
+  return PlanMerge.CurrentRaidWeek((tonumber(plan.planRev) or 0) / 1000000)
+end
+
+--- True for a live push from a raid week before `liveWeek` (nil: now).
+function PlanMerge.IsOldPush(plan, liveWeek)
+  local week = type(plan) == "table" and planWeek(plan) or nil
+  liveWeek = liveWeek or PlanMerge.CurrentRaidWeek()
+  return week ~= nil and liveWeek ~= nil and week < liveWeek
+end
+
+--- Forget last week's live pushes (at login).
+function PlanMerge.DropOldPushes(dbOverride)
+  local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
+  for key, plan in pairs(type(db) == "table" and type(db.livePush) == "table" and db.livePush or {}) do
+    if PlanMerge.IsOldPush(plan) then
+      db.livePush[key] = nil
+    end
+  end
+end
+
+-- Whether plan `a` wins over `b`: this raid week's, then the later week's, then the
+-- higher `planRev`.
+local function planBeats(a, b, liveWeek)
+  local weekA, weekB = planWeek(a), planWeek(b)
+  if weekA and weekB and weekA ~= weekB then
+    if weekA == liveWeek or weekB == liveWeek then
+      return weekA == liveWeek
+    end
+    return weekA > weekB
+  end
+  return (tonumber(a.planRev) or 0) > (tonumber(b.planRev) or 0)
 end
 
 --- Lookup an ability/item in a table that may use canonical numeric keys `[12345]`
@@ -496,6 +535,9 @@ PlanMerge.REMOVE = {}
 local OVERRIDE_TYPES = {
   hidden = "boolean", muted = "boolean", offset = "number", countdown = "number",
   text = "string", soundName = "string", ttsText = "string",
+  -- The rest of what a reminder has: a server that doesn't know these yet drops them.
+  spellId = "number", itemId = "number", displayType = "string", colors = "table", duration = "number",
+  ttsDisabled = "boolean", ttsTimer = "number", glowUnits = "table", tag = "string",
 }
 local MAX_OVERRIDE_TEXT = 500
 local MAX_CUSTOM_TEXT = 4000
@@ -565,7 +607,10 @@ function PlanMerge.CleanOverride(fields)
   if type(fields) == "table" then
     for k, kind in pairs(OVERRIDE_TYPES) do
       local v = fields[k]
-      if type(v) == kind and isValue(v, MAX_OVERRIDE_TEXT) then
+      if type(v) == "table" and kind == "table" then
+        v = PlanMerge.Storable(v)
+        out[k] = next(v) ~= nil and v or nil
+      elseif type(v) == kind and isValue(v, MAX_OVERRIDE_TEXT) then
         out[k] = v
       end
     end
@@ -769,13 +814,13 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
   local bestPlan = nil
   local bestSource = nil
   local bestRev = -1
+  local liveWeek = PlanMerge.CurrentRaidWeek(nowEpochOverride)
 
   -- 1. Scan Data.lua plans matching encounterId + difficultyId.
   -- Prefer the current raid week so a next-week draft doesn't hijack tonight's
   -- raid, while advancing past a stale `data.week` if the real week rolled over.
   if type(data) == "table" and type(data.plans) == "table" then
     local currentWeek = type(data.week) == "string" and data.week or nil
-    local liveWeek = PlanMerge.CurrentRaidWeek(nowEpochOverride)
     if currentWeek and liveWeek and liveWeek > currentWeek then
       currentWeek = liveWeek
     end
@@ -801,19 +846,16 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
     if not bestPlan and fallbackPlan then
       bestPlan = fallbackPlan
       bestSource = "data"
-      bestRev = fallbackRev
     end
   end
 
-  -- 2. Compare against RoomFortyDB.livePush[bossKey] (monotonic planRev).
+  -- 2. Compare against RoomFortyDB.livePush[bossKey] (see `planBeats`).
   if type(db) == "table" and type(db.livePush) == "table" then
     local pushed = db.livePush[bossKey]
-    if type(pushed) == "table" then
-      local pushedRev = tonumber(pushed.planRev) or 0
-      if not bestPlan or pushedRev > bestRev then
-        bestPlan = pushed
-        bestSource = "livePush"
-      end
+    if type(pushed) == "table" and not PlanMerge.IsOldPush(pushed, liveWeek)
+      and (not bestPlan or planBeats(pushed, bestPlan, liveWeek)) then
+      bestPlan = pushed
+      bestSource = "livePush"
     end
   end
 
@@ -830,11 +872,15 @@ function PlanMerge.SelectActivePlan(encounterId, difficultyId, dataOverride, dbO
 end
 
 --- Accept an incoming officer live push ONLY when valid, within clock skew,
---- and its `planRev` is strictly higher than the currently stored live push.
+--- and it wins over the currently stored live push (`planBeats`).
 function PlanMerge.AcceptLivePush(plan, dbOverride)
   local valid, err = PlanMerge.ValidatePlanPayload(plan)
   if not valid then
     return false, err
+  end
+  -- An officer whose addon has no plan for this week yet still sends last week's.
+  if PlanMerge.IsOldPush(plan) then
+    return false, "old_week"
   end
   local db = dbOverride or (RF.Profile and RF.Profile.GetDB())
   if type(db) ~= "table" then
@@ -842,14 +888,45 @@ function PlanMerge.AcceptLivePush(plan, dbOverride)
   end
   db.livePush = db.livePush or {}
   local bossKey = PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
-  local incomingRev = tonumber(plan.planRev) or 0
   local existing = db.livePush[bossKey]
-  local existingRev = existing and (tonumber(existing.planRev) or 0) or -1
-  if existing and incomingRev <= existingRev then
+  if type(existing) == "table" and not planBeats(plan, existing, PlanMerge.CurrentRaidWeek()) then
     return false, "stale_rev"
   end
   db.livePush[bossKey] = plan
   return true, bossKey
+end
+
+-- Phase numbers. Plans and your own lines store `n`, the count of the saved
+-- timeline's phases; notes (pasted or pushed) store Northern Sky's number, which is
+-- also the encounter clock's: `stage` (see `EncounterBus.NumberPhases`). Everything
+-- compiled carries both: `ph` = `n` to draw and edit by, `stage` to play by.
+
+-- Past the last saved phase both go up by one a phase. Unchanged when there is
+-- nothing to tell them apart.
+local function convertPhase(order, value, from, to)
+  value = tonumber(value)
+  local last = order[#order]
+  if not value or not last then
+    return value
+  end
+  for i = 1, #order do
+    if order[i][from] == value then
+      return order[i][to]
+    end
+  end
+  if value > last[from] then
+    return math.floor(last[to]) + value - math.floor(last[from])
+  end
+  return value
+end
+
+--- The `n` for a note's phase number, and back.
+function PlanMerge.PhaseOfNote(order, stage)
+  return convertPhase(order, stage, "stage", "n")
+end
+
+function PlanMerge.StageOfPhase(order, n)
+  return convertPhase(order, n, "n", "stage")
 end
 
 --- Compute `(timer, ph, pt, absT)` matching `src/renderer/plans/layout.ts:90` (C16).
@@ -914,6 +991,28 @@ local function resolveSpellName(spellId)
 end
 PlanMerge.SpellName = resolveSpellName -- what a line without a text of its own says
 
+PlanMerge.awaitedItems = {} -- items asked for by `ItemName`, until they load
+
+--- An item's name; "Item #id" until the client has loaded it (this asks for it),
+--- nil with no id. The second value is false for that placeholder.
+function PlanMerge.ItemName(itemId)
+  itemId = tonumber(itemId)
+  if not itemId then
+    return nil
+  end
+  if type(C_Item) == "table" and type(C_Item.GetItemNameByID) == "function" then
+    local ok, name = pcall(C_Item.GetItemNameByID, itemId)
+    if ok and type(name) == "string" and not RF.IsSecret(name) and name ~= "" then
+      return name, true
+    end
+    if type(C_Item.RequestLoadItemDataByID) == "function" and not PlanMerge.awaitedItems[itemId] then
+      PlanMerge.awaitedItems[itemId] = true
+      pcall(C_Item.RequestLoadItemDataByID, itemId)
+    end
+  end
+  return "Item #" .. itemId, false
+end
+
 -- Plan times are 0.1 s steps: drop the float noise that adding an offset leaves.
 local function roundTime(t)
   return math.floor(t * 10000 + 0.5) / 10000
@@ -936,14 +1035,25 @@ local function shiftTime(rem, offset)
   rem.absT = roundTime(math.max(0, absT + newPt - pt))
 end
 
+--- What a reminder looks and sounds like: an override may change any of these.
+PlanMerge.CONTENT_FIELDS = {
+  "text", "soundName", "ttsText", "countdown", "spellId", "itemId", "displayType", "colors", "duration",
+  "ttsDisabled", "ttsTimer", "glowUnits",
+}
+
+-- Content that is taken as it is stored, when it has the right type.
+local PLAIN_CONTENT = { displayType = "string", duration = "number", ttsTimer = "number", ttsDisabled = "boolean" }
+
 --- Also keeps the values from before the override (`baseAbsT`, `base`) for the
---- timeline window. Compile time only, never per tick.
-local function applyPersonalOverride(rem, override)
+--- timeline window. Compile time only, never per tick. `identity` and `roster` are
+--- for an edit that plays on one spec only.
+local function applyPersonalOverride(rem, override, identity, roster)
   rem.baseAbsT = rem.absT
-  rem.base = {
-    t = rem.t, pt = rem.pt,
-    text = rem.text, soundName = rem.soundName, ttsText = rem.ttsText, countdown = rem.countdown,
-  }
+  rem.base = { t = rem.t, pt = rem.pt }
+  for i = 1, #PlanMerge.CONTENT_FIELDS do
+    local field = PlanMerge.CONTENT_FIELDS[i]
+    rem.base[field] = rem[field]
+  end
   if type(override) ~= "table" then
     return rem
   end
@@ -975,7 +1085,86 @@ local function applyPersonalOverride(rem, override)
     rem.countdown = override.countdown
     rem.edited = true
   end
+  local changed = false
+  -- A spell or an item, never both; a line named after its spell takes the new name.
+  local spellId, itemId = tonumber(override.spellId), tonumber(override.itemId)
+  if spellId or itemId then
+    rem.spellId, rem.itemId = spellId, not spellId and itemId or nil
+    if rem.autoText and not override.text then
+      rem.text = resolveSpellName(spellId) or PlanMerge.ItemName(itemId)
+    end
+    changed = true
+  end
+  for field, kind in pairs(PLAIN_CONTENT) do
+    if type(override[field]) == kind then
+      rem[field] = override[field]
+      changed = true
+    end
+  end
+  if type(override.colors) == "table" then
+    rem.colors = Reminders.NoteParser.ParseColors(override.colors) or rem.colors
+    changed = true
+  end
+  if type(override.glowUnits) == "table" then
+    rem.glowUnits = Reminders.NoteParser.ParseGlowUnits(override.glowUnits) or rem.glowUnits
+    changed = true
+  end
+  if type(override.tag) == "string" and override.tag ~= "" then
+    rem.onlyTag = override.tag
+    rem.otherSpec = not Reminders.TagMatcher.MatchesTagString(override.tag, identity, roster) or nil
+    changed = true
+  end
+  if changed then
+    rem.edited, rem.restyled = true, true
+  end
   return rem
+end
+
+local DISPLAY_TYPES = { icontext = true, text = true, icon = true, bar = true, circle = true }
+
+local function inRange(v, lo, hi)
+  return type(v) == "number" and v >= lo and v <= hi and v or nil
+end
+
+-- Characters a plan line's words may have: the server's limits, for a push that
+-- never passed the server (tools/addon/plan-look-contract.json).
+local MAX_TTS_TEXT, MAX_SOUND_NAME = 200, 100
+
+local function filled(v, max)
+  if type(v) ~= "string" or v == "" or string.find(v, "%c") then
+    return nil
+  end
+  -- Four bytes a character at most, so an absurd text isn't even counted.
+  return #v <= max * 4 and Reminders.NoteParser.CharCount(v) <= max and v or nil
+end
+
+local function wholeId(v)
+  v = inRange(tonumber(v), 1, 9999999)
+  return v and v == math.floor(v) and v or nil
+end
+
+-- How a plan line looks and sounds. A live push is another client's table, so
+-- nothing is taken on trust; a nil field is the raider's own default.
+local function planLook(item)
+  local NoteParser = Reminders.NoteParser
+  return {
+    displayType = DISPLAY_TYPES[item.displayType] and item.displayType or nil,
+    colors = NoteParser.ParseColors(item.colors),
+    duration = inRange(item.duration, 1, 60) or inRange(item.dur, 1, 60),
+    ttsDisabled = item.ttsDisabled == true, -- never nil: an override compares against it
+    ttsText = filled(item.ttsText, MAX_TTS_TEXT),
+    ttsTimer = inRange(item.ttsTimer, 0, 30),
+    soundName = filled(item.soundName, MAX_SOUND_NAME),
+    glowUnits = NoteParser.ParseGlowUnits(item.glowUnits),
+    countdown = inRange(item.countdown, 0, 10),
+  }
+end
+
+local function addFields(entry, fields)
+  for k, v in pairs(fields) do
+    entry[k] = v
+  end
+  return entry
 end
 
 -- A pasted reminder that repeats one already in the plan (the usual case: the
@@ -1045,9 +1234,9 @@ local function sameAudience(tagA, tagB)
   return eachTokenIn(a, b) and eachTokenIn(b, a)
 end
 
-local function samePress(p, entry, planT, planText, t, text)
+local function samePress(planSpell, entry, planT, planText, t, text)
   return math.abs((planT or 0) - (t or 0)) <= SAME_REMINDER_SECONDS
-    and ((entry.spellId ~= nil and tonumber(p.spellId) == tonumber(entry.spellId)) or planText == text)
+    and ((entry.spellId ~= nil and tonumber(planSpell) == tonumber(entry.spellId)) or planText == text)
 end
 
 -- A pasted line repeats a plan line when they match before any override (`base`:
@@ -1060,8 +1249,11 @@ local function planAlreadyHas(planLines, entry)
     -- are the same clock there, and `resolveTiming` gives "pull" lines phase 1.
     if p.isMine == entry.isMine
       and p.ph == entry.ph
-      and (samePress(p, entry, p.base.t, p.base.text, entry.base.t, entry.base.text)
-        or (not p.hidden and samePress(p, entry, p.t, p.text, entry.t, entry.text)))
+      -- `pressId`: what the raider presses, when the line shows an item or another spell.
+      and (samePress(p.base.spellId, entry, p.base.t, p.base.text, entry.base.t, entry.base.text)
+        or samePress(p.pressId, entry, p.base.t, p.base.text, entry.base.t, entry.base.text)
+        or (not p.hidden and (samePress(p.spellId, entry, p.t, p.text, entry.t, entry.text)
+          or samePress(p.pressId, entry, p.t, p.text, entry.t, entry.text))))
       -- Two teammates can press the same spell together: those are two lines.
       and (entry.isMine or sameAudience(p.audience, entry.audience)) then
       return true
@@ -1088,6 +1280,14 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
   local bossKey = opts.bossKey or (plan and PlanMerge.BossKey(plan.encounterId, plan.difficultyId)) or UNTAGGED_KEY
   local personalBucket = (type(db) == "table" and type(db.personalReminders) == "table") and db.personalReminders[bossKey] or nil
   local overridesMap = (type(personalBucket) == "table" and type(personalBucket.overrides) == "table") and personalBucket.overrides or {}
+
+  local phaseOrder = RF.EncounterBus.NumberPhases(type(timeline) == "table" and timeline.phases or nil)
+  local function noteTiming(note)
+    return resolveTiming({
+      timer = note.timer, prePull = note.prePull, t = note.t, pt = note.pt,
+      ph = PlanMerge.PhaseOfNote(phaseOrder, note.ph),
+    }, timeline)
+  end
 
   local reminders = {}
   local allLines = {}
@@ -1118,7 +1318,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
         local r = plan.reminders[i]
         if type(r) == "table" then
           local isMine = TagMatcher.MatchesTagString(r.tag, identity, roster)
-          local timer, ph, pt, absT = resolveTiming(r, timeline)
+          local timer, ph, pt, absT = noteTiming(r)
           local label = (type(r.text) == "string" and r.text ~= "") and r.text or resolveSpellName(r.spellId) or "Reminder"
           local entry = applyPersonalOverride({
             id = r.id or ("paste-" .. tostring(i)),
@@ -1144,11 +1344,11 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
             displayType = r.displayType,
             colors = Reminders.NoteParser.ParseColors(r.colors),
             glowUnits = Reminders.NoteParser.ParseGlowUnits(r.glowUnits),
-          }, overridesMap[r.id])
+          }, overridesMap[r.id], identity, roster)
           planLines[#planLines + 1] = entry
           if includeHidden or not entry.hidden then
             allLines[#allLines + 1] = entry
-            if isMine or includeShared then
+            if (isMine or includeShared) and (includeHidden or not entry.otherSpec) then
               reminders[#reminders + 1] = entry
             end
           end
@@ -1170,12 +1370,21 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           if type(row) == "table" and row.inactive ~= true then
             local isMine = TagMatcher.MatchesRow(row, identity, roster)
             local timer, ph, pt, absT = resolveTiming(cd, timeline)
-            local spellId = tonumber(cd.spellId)
-            local label = (type(cd.note) == "string" and RF.Trim(cd.note) ~= "")
-              and RF.Trim(cd.note)
-              or resolveSpellName(spellId)
-              or "Cooldown"
-            local entry = applyPersonalOverride({
+            local pressId = tonumber(cd.spellId)
+            -- Shown: the officer's spell, else the item (its icon), else the cooldown itself.
+            local shown = wholeId(cd.showSpellId)
+            local itemId = not shown and wholeId(cd.itemId) or nil
+            local spellId = shown
+            if not spellId and not itemId then
+              spellId = pressId
+            end
+            local noted = type(cd.note) == "string" and RF.Trim(cd.note) ~= ""
+            local label = noted and RF.Trim(cd.note) or resolveSpellName(spellId)
+            if not label then
+              local name, known = PlanMerge.ItemName(itemId)
+              label = known and name or resolveSpellName(pressId) or name or "Cooldown"
+            end
+            local entry = applyPersonalOverride(addFields({
               id = "cd:" .. tostring(cdId),
               kind = "cd",
               isMine = isMine,
@@ -1189,14 +1398,15 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               t = (timer == "phase") and pt or absT,
               absT = absT,
               spellId = spellId,
+              itemId = itemId,
+              pressId = pressId,
               text = label,
-              countdown = tonumber(cd.countdown),
-              duration = tonumber(cd.dur),
-            }, overridesMap["cd:" .. tostring(cdId)])
+              autoText = not noted or nil, -- only its spell's or item's name
+            }, planLook(cd)), overridesMap["cd:" .. tostring(cdId)], identity, roster)
             planLines[#planLines + 1] = entry
             if includeHidden or not entry.hidden then
               allLines[#allLines + 1] = entry
-              if isMine or includeShared then
+              if (isMine or includeShared) and (includeHidden or not entry.otherSpec) then
                 reminders[#reminders + 1] = entry
               end
             end
@@ -1209,7 +1419,8 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           if type(note) == "table" and type(note.text) == "string" and RF.Trim(note.text) ~= "" then
             local isMine = TagMatcher.MatchesWho(note.who, identity, rows, roster)
             local timer, ph, pt, absT = resolveTiming(note, timeline)
-            local entry = applyPersonalOverride({
+            local spellId = wholeId(note.spellId)
+            local entry = applyPersonalOverride(addFields({
               id = "note:" .. tostring(noteId),
               kind = "note",
               isMine = isMine,
@@ -1222,15 +1433,14 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
               pt = pt,
               t = (timer == "phase") and pt or absT,
               absT = absT,
-              spellId = tonumber(note.spellId),
+              spellId = spellId,
+              itemId = not spellId and wholeId(note.itemId) or nil,
               text = RF.Trim(note.text),
-              countdown = tonumber(note.countdown),
-              duration = tonumber(note.dur),
-            }, overridesMap["note:" .. tostring(noteId)])
+            }, planLook(note)), overridesMap["note:" .. tostring(noteId)], identity, roster)
             planLines[#planLines + 1] = entry
             if includeHidden or not entry.hidden then
               allLines[#allLines + 1] = entry
-              if isMine or includeShared then
+              if (isMine or includeShared) and (includeHidden or not entry.otherSpec) then
                 reminders[#reminders + 1] = entry
               end
             end
@@ -1261,8 +1471,14 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
         addAssignment(c)
       elseif type(c) == "table" then
         local pasted = c.source == "paste"
-        local timer, ph, pt, absT = resolveTiming(c, timeline)
-        local label = (type(c.text) == "string" and c.text ~= "") and c.text or resolveSpellName(c.spellId) or "Personal"
+        local timer, ph, pt, absT
+        if pasted then
+          timer, ph, pt, absT = noteTiming(c)
+        else
+          timer, ph, pt, absT = resolveTiming(c, timeline)
+        end
+        local label = (type(c.text) == "string" and c.text ~= "") and c.text
+          or resolveSpellName(c.spellId) or PlanMerge.ItemName(c.itemId) or "Personal"
         local id = c.id or ("personal-" .. tostring(i))
         local entry = applyPersonalOverride({
           id = id,
@@ -1284,6 +1500,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           muted = c.muted == true or nil,
           hidden = c.hidden == true or nil,
           spellId = tonumber(c.spellId),
+          itemId = not c.spellId and tonumber(c.itemId) or nil,
           text = label,
           countdown = tonumber(c.countdown),
           duration = tonumber(c.duration),
@@ -1294,7 +1511,7 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
           displayType = c.displayType,
           colors = Reminders.NoteParser.ParseColors(c.colors),
           glowUnits = Reminders.NoteParser.ParseGlowUnits(c.glowUnits),
-        }, overrides[id])
+        }, overrides[id], identity, roster)
         -- A pasted line the raider has since edited is theirs, never a repeat.
         local repeated = pasted and c.edited ~= true and planAlreadyHas(planLines, entry)
         if (includeHidden or not entry.hidden) and not repeated then
@@ -1319,6 +1536,9 @@ function PlanMerge.CompilePlan(plan, timeline, identity, opts)
     return tostring(a.id) < tostring(b.id)
   end
 
+  for i = 1, #allLines do
+    allLines[i].stage = PlanMerge.StageOfPhase(phaseOrder, allLines[i].ph)
+  end
   table.sort(reminders, sortEntries)
   table.sort(allLines, sortEntries)
 

@@ -47,10 +47,13 @@ const StartSetup = ({
   const list = startCandidates(bosses, difficultyId);
   const recent = list.filter((b) => now - b.lastPullAt < RECENT_MS);
   const [picked, setPicked] = React.useState<ReadonlySet<number> | null>(null);
+  // More than a setup holds: the most recently pulled win, so a new season's
+  // bosses aren't the ones cut.
   const ticked =
     picked ??
     new Set(
-      (recent.length ? recent : list)
+      [...(recent.length ? recent : list)]
+        .sort((a, b) => b.lastPullAt - a.lastPullAt)
         .slice(0, SETUP_LIMITS.bosses)
         .map((b) => b.encounterId),
     );

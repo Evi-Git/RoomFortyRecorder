@@ -5,7 +5,8 @@
 --   * Officers push active boss plans over `RF40` (`PLAN_PUSH`) manually via
 --     `/rf push` or automatically on Ready Check when their `planRev` is newer.
 --   * Strictly lockdown-gated through `RoomForty.Comms`.
---   * Receivers accept ONLY when `incoming.planRev > current.planRev` and
+--   * Receivers accept ONLY when `incoming.planRev > current.planRev` (within a
+--     raid week; an earlier week's push never plays) and
 --     immediately recompile active reminders & Static Raid Note without `/reload`.
 --   * `/rf paste` escape hatch parses NSRT / Viserio / Toolkit notes locally
 --     or broadcasts them to the raid with a live packet-budget preview.
@@ -15,11 +16,47 @@ local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {}
 local LivePush = {}
 Reminders.LivePush = LivePush
 
-local lastPushedRev = {}
+local lastPushedRev = {} -- by boss: what the raid was sent, down to the last packet
+local waiting = {} -- by boss: { rev, msg } last handed to the send queue
+local toldOld = {} -- by boss: a ready check said its plan is from an earlier week
 local pasteFrame = nil
+
+--- Is this a guild plan from an earlier raid week? Those all name their week, a note
+--- does not. Everyone would refuse it (`AcceptLivePush`).
+local function isLastWeeks(plan)
+  return plan.week ~= nil and Reminders.PlanMerge.IsOldPush(plan)
+end
 
 local function stampInGameRev()
   return (RF.ServerTime() * 1000) * 1000 + 1
+end
+
+local function without(source, keys)
+  local out = {}
+  for k, v in pairs(source) do
+    if not keys[k] then
+      out[k] = v
+    end
+  end
+  return out
+end
+
+-- Only the Toolkit reads these, and a push has a packet budget.
+local UNREAD_PLAN = { abilities = true, updatedAt = true, timelinePullId = true }
+local UNREAD = { cds = { anchor = true }, rows = { order = true } }
+
+--- A copy to send: the loaded plan is never changed.
+local function pushCopy(plan)
+  local out = without(plan, UNREAD_PLAN)
+  for section, keys in pairs(UNREAD) do
+    if type(plan[section]) == "table" then
+      out[section] = {}
+      for id, item in pairs(plan[section]) do
+        out[section][id] = type(item) == "table" and without(item, keys) or item
+      end
+    end
+  end
+  return out
 end
 
 --- Broadcast the active boss plan over `RF40` (`PLAN_PUSH`).
@@ -40,7 +77,19 @@ function LivePush.PushPlan(plan, silent)
     return false
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
-  local chunks, sent, bytes, err = RF.Comms.Send("PLAN_PUSH", plan)
+  if isLastWeeks(plan) then
+    if not silent then
+      RF.PrintError(string.format(
+        "Plan %s is from an earlier raid week, so it wasn't sent. Sync with the Toolkit and /reload to get this week's.",
+        bossKey
+      ))
+    end
+    return false, 0, 0, "old_week"
+  end
+  local rev = tonumber(plan.planRev) or 0
+  local chunks, sent, bytes, err, msg = RF.Comms.Send("PLAN_PUSH", pushCopy(plan), nil, nil, function()
+    lastPushedRev[bossKey] = math.max(rev, lastPushedRev[bossKey] or 0)
+  end)
   if err == "payload_too_large" then
     if not silent then
       RF.PrintError(string.format(
@@ -52,7 +101,7 @@ function LivePush.PushPlan(plan, silent)
     end
     return false, 0, bytes, err
   end
-  lastPushedRev[bossKey] = tonumber(plan.planRev) or 0
+  waiting[bossKey] = { rev = rev, msg = msg }
   if not silent then
     RF.Print(string.format(
       "Pushed plan %s (rev %s) — %d packet(s), %d bytes%s.",
@@ -60,7 +109,8 @@ function LivePush.PushPlan(plan, silent)
       tostring(plan.planRev or 0),
       chunks,
       bytes,
-      sent < chunks and " (queued until combat ends)" or ""
+      sent >= chunks and "" or RF.Comms.IsLockedDown() and " (queued until combat ends)"
+        or " (the rest follows at about one a second)"
     ))
   end
   return true, chunks, bytes
@@ -84,10 +134,10 @@ function LivePush.ClearLivePush(bossKey)
   local cleared = Reminders.PlanMerge.ClearLivePush(bossKey)
   local pastes = Reminders.PlanMerge.ClearPaste(bossKey)
   if type(bossKey) == "string" and bossKey ~= "" then
-    lastPushedRev[bossKey] = nil
+    lastPushedRev[bossKey], waiting[bossKey] = nil, nil
     RF.Print(string.format("Cleared %d live-push override(s) and %d pasted note(s) for %s.", cleared, pastes, bossKey))
   else
-    lastPushedRev = {}
+    lastPushedRev, waiting = {}, {}
     RF.Print(string.format(
       "Cleared %d live-push override(s) and %d pasted note(s). Back to synced guild plans.",
       cleared,
@@ -351,8 +401,14 @@ function LivePush.OnReadyCheck()
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
   local rev = tonumber(plan.planRev) or 0
+  local last = waiting[bossKey]
+  if last and rev <= last.rev and RF.Comms and RF.Comms.IsWaiting(last.msg) then
+    return false -- still on its way
+  end
   if rev > (lastPushedRev[bossKey] or 0) then
-    return LivePush.PushPlan(plan, false)
+    local again = isLastWeeks(plan) and toldOld[bossKey] == rev
+    toldOld[bossKey] = rev
+    return (LivePush.PushPlan(plan, again))
   end
   return false
 end
@@ -369,6 +425,7 @@ end
 if RF.IsWoW then
   RF.RegisterCallback("CORE_READY", LivePush, function()
     Reminders.PlanMerge.MigratePastedNotes()
+    Reminders.PlanMerge.DropOldPushes()
     -- Server copy of the personal layer (Data.lua) vs SavedVariables, newest bucket
     -- wins. Engine's own CORE_READY already loaded a boss (registered earlier), so
     -- reload it when a newer server bucket landed (not while the module is off).

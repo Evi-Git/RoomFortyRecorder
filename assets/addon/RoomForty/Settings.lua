@@ -1256,6 +1256,12 @@ local function handleSlash(msg)
     RF.FireCallback("PERSONAL_CMD", RF.Trim(rest or ""))
   elseif cmd == "timeline" then
     RF.FireCallback("OPEN_TIMELINE", RF.Trim(rest or ""))
+  elseif cmd == "timers" then
+    if RF.GetModule("Timers") then
+      RF.FireCallback("TIMERS_CMD", RF.Trim(rest or ""))
+    else
+      RF.Print("Boss timers need a full WoW restart after the update.")
+    end
   elseif cmd == "pull" then
     if RF.EncounterBus then RF.EncounterBus.RequestPull(rest) end
   elseif cmd == "break" then
@@ -1288,7 +1294,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [boss] [difficulty] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf loot [on|off|test] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [boss] [difficulty] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf timers [on|off|test|check|stats] · /rf loot [on|off|test] · /rf mute")
   end
 end
 

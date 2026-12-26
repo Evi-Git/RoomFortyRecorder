@@ -6,6 +6,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { retryOperation } from '../fullLogCache';
 import {
   DATA_STUB_MARKER,
   formatDataLua,
@@ -22,6 +23,13 @@ import type {
 const INSTALLED_MANIFEST_REL = path.join('RoomForty', '.rf-manifest.json');
 const DATA_ADDON_DIR = 'RoomForty_Data';
 const DATA_HASH_FILE = '.rf-bundle-hash';
+/**
+ * What this Toolkit wrote into `Data.lua`. A separate file: older Toolkits read
+ * the whole of `.rf-bundle-hash` as the hash.
+ */
+const DATA_RECORD_FILE = '.rf-data-record';
+/** Bump when `formatDataLua` changes, so every PC writes `Data.lua` again. */
+const DATA_FORMAT = 1;
 /** Developer-only API probe (never bundled); shouldn't stay on a raider's PC. */
 const PROBE_ADDON_DIR = 'RoomForty_Probe';
 const MANAGED_ADDON_FOLDER_RE = /^RoomForty(?:_[A-Za-z0-9]+)?$/;
@@ -72,7 +80,17 @@ export const atomicWriteFile = async (
   );
   try {
     await fs.promises.writeFile(tmpPath, content);
-    await fs.promises.rename(tmpPath, targetPath);
+    // Windows can refuse a rename for a moment (antivirus, WoW reading it).
+    let lastError: unknown;
+    const renamed = await retryOperation(async () => {
+      try {
+        await fs.promises.rename(tmpPath, targetPath);
+      } catch (error) {
+        lastError = error;
+        throw error;
+      }
+    });
+    if (!renamed) throw lastError;
   } catch (error) {
     await fs.promises.unlink(tmpPath).catch(() => {});
     throw error;
@@ -211,6 +229,9 @@ export const installBundledAddons = async (
   // A `.toc` whose load list, dependencies or Interface changed needs a game
   // restart; a `## Version:` bump alone does not (`#289 N1`).
   let tocLoadChanged = false;
+  // An earlier pass wrote a new `.toc` and then failed: what it replaced is no
+  // longer on disk to compare, so assume WoW needs the restart.
+  let tocFromFailedPass = false;
   for (const [rel, expectedHash] of Object.entries(bundled.files)) {
     const srcPath = assertInsideDir(bundledRoot, path.join(bundledRoot, rel));
     const dstPath = assertInsideDir(addonsDir, path.join(addonsDir, rel));
@@ -226,6 +247,15 @@ export const installBundledAddons = async (
     }
     const needsWrite =
       opts.force || !existing || sha256Hex(existing) !== expectedHash;
+    if (
+      isToc &&
+      existing &&
+      prevInstalled &&
+      prevInstalled.files[rel] !== expectedHash &&
+      sha256Hex(existing) === expectedHash
+    ) {
+      tocFromFailedPass = true;
+    }
 
     if (needsWrite) {
       const srcBytes = await fs.promises.readFile(srcPath);
@@ -281,11 +311,12 @@ export const installBundledAddons = async (
   const prevFiles = prevInstalled?.files ?? {};
   const newKeys = Object.keys(bundled.files);
   const needsGameRestart =
-    (updatedFiles > 0 || removedFiles > 0) &&
-    (!prevInstalled ||
-      tocLoadChanged ||
-      newKeys.length !== Object.keys(prevFiles).length ||
-      newKeys.some((rel) => !Object.hasOwn(prevFiles, rel)));
+    tocFromFailedPass ||
+    ((updatedFiles > 0 || removedFiles > 0) &&
+      (!prevInstalled ||
+        tocLoadChanged ||
+        newKeys.length !== Object.keys(prevFiles).length ||
+        newKeys.some((rel) => !Object.hasOwn(prevFiles, rel))));
 
   return {
     bundledVersion: bundled.version,
@@ -297,6 +328,23 @@ export const installBundledAddons = async (
     removedFiles,
     upToDate: true,
   };
+};
+
+const dataRecordOf = (content: Buffer | string): string =>
+  `${DATA_FORMAT} ${sha256Hex(content)}`;
+
+/** True while `Data.lua` is still exactly what this Toolkit's format wrote. */
+export const isDataIntact = async (addonsDir: string): Promise<boolean> => {
+  const dataDir = path.join(addonsDir, DATA_ADDON_DIR);
+  try {
+    const [data, record] = await Promise.all([
+      fs.promises.readFile(path.join(dataDir, 'Data.lua')),
+      fs.promises.readFile(path.join(dataDir, DATA_RECORD_FILE), 'utf8'),
+    ]);
+    return record.trim() === dataRecordOf(data);
+  } catch {
+    return false;
+  }
 };
 
 export type WriteDataResult = {
@@ -331,13 +379,21 @@ export const ensureDataToc = async (
 
 /**
  * Atomically write `Interface/AddOns/RoomForty_Data/RoomForty_Data.toc` and
- * `Data.lua`. Skips disk writes when `.rf-bundle-hash` matches, `Data.lua`
- * exists, and `RoomForty_Data.toc` matches the requested version/interface.
+ * `Data.lua`. Unless `rewrite` is set, skips disk writes when `.rf-bundle-hash`
+ * matches, `Data.lua` is intact, and `RoomForty_Data.toc` matches the requested
+ * version/interface.
  */
 export const writeDataAddon = async (
   addonsDir: string,
   bundle: AddonBundle,
-  opts: { version?: string; interfaceVersion?: string } = {},
+  opts: {
+    version?: string;
+    interfaceVersion?: string;
+    /** True once the bundle must no longer be written (signed out). */
+    stale?: () => boolean;
+    /** Sync now / Repair: write even when nothing seems to differ. */
+    rewrite?: boolean;
+  } = {},
 ): Promise<WriteDataResult> => {
   const dataDir = assertInsideDir(
     addonsDir,
@@ -351,7 +407,11 @@ export const writeDataAddon = async (
 
   try {
     const existingHash = (await fs.promises.readFile(hashPath, 'utf8')).trim();
-    if (existingHash === hash && fs.existsSync(dataPath)) {
+    if (
+      !opts.rewrite &&
+      existingHash === hash &&
+      (await isDataIntact(addonsDir))
+    ) {
       let existingToc = '';
       try {
         existingToc = await fs.promises.readFile(tocPath, 'utf8');
@@ -369,7 +429,15 @@ export const writeDataAddon = async (
   }
 
   await atomicWriteFile(tocPath, expectedToc);
-  await atomicWriteFile(dataPath, formatDataLua(bundle));
+  if (opts.stale?.()) {
+    return { written: false, bundleHash: hash, dataFile: dataPath };
+  }
+  const data = formatDataLua(bundle);
+  await atomicWriteFile(dataPath, data);
+  await atomicWriteFile(
+    path.join(dataDir, DATA_RECORD_FILE),
+    `${dataRecordOf(data)}\n`,
+  );
   await atomicWriteFile(hashPath, `${hash}\n`);
 
   return { written: true, bundleHash: hash, dataFile: dataPath };

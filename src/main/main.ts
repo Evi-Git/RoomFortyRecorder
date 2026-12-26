@@ -592,7 +592,7 @@ ipcMain.on('reconfigureBase', () => {
   console.info('[Main] Queue a reconfigure');
   reconfigureBaseQueue.add(() => manager.reconfigureBase());
   WowAddonSync.getInstance()
-    .refreshEnvironment()
+    .reconfigure()
     .catch((err) =>
       console.warn(
         '[WowAddonSync] Refresh on reconfigure failed:',

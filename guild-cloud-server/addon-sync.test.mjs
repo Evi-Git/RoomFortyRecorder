@@ -741,3 +741,41 @@ test('a slow answer from before a permission change does not overwrite the newer
   later();
   assert.deepEqual(await council(), [], 'last known is the newer "no"');
 });
+
+test('a document that cannot be read fails the bundle instead of emptying it', async () => {
+  const { weekOf } = await import('./plans.mjs');
+  const plan = `3001-16-${weekOf(NOW)}`;
+  // A folder where the file should be: a read error like a locked file.
+  for (const [type, id] of [['roster', 'team'], ['plan', plan], ['loot', 'settings']]) {
+    const storage = tmp();
+    fs.mkdirSync(path.join(storage, 'docs', type, `${id}.json`), { recursive: true });
+    const lines = [];
+    const collab = createCollab({ storage, can: collabCan, charactersOf: () => [], now: () => NOW, sweepMs: 3600000, log: (l) => lines.push(l) });
+    registerRosterTypes(collab);
+    registerPlanType(collab);
+    registerLootTypes(collab);
+    const loot = { table: async () => null };
+    const sync = createAddonSync({ collab, loot, now: () => NOW, log: (l) => lines.push(l) });
+    const res = { writeHead() {}, end() {} };
+    await sync.handle({ method: 'GET', headers: {} }, res, ['bundle'], { json, fail, person: who('officer'), can: () => true, guild: 'G' });
+    assert.equal(res.status, 500, `${type}: ${JSON.stringify(res.body)}`);
+    assert.ok(lines.some((l) => l.includes(`Could not read ${type}/${id}`)), lines.join('\n'));
+    // Other readers of peek still get "no document".
+    assert.equal(await collab.peek(type, id), null);
+    await collab.close();
+  }
+});
+
+test('bundle: a styled cooldown and note arrive as stored', async () => {
+  const { full } = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/plan-look-contract.json'), 'utf8'));
+  const { post, get } = await setup();
+  await post('officer', 'plan', `3001-16-${WEEK}`, [
+    set(['cds', 'cfull001'], { row: 'rabc1234', ...full.cd }),
+    set(['cds', 'citem001'], { row: 'rabc1234', ...full.item }),
+    set(['notes', 'nfull001'], full.note),
+  ]);
+  const plan = (await get('officer')).body.plans[0];
+  assert.deepEqual(plan.cds.cfull001, { row: 'rabc1234', ...full.cd });
+  assert.deepEqual(plan.cds.citem001, { row: 'rabc1234', ...full.item });
+  assert.deepEqual(plan.notes.nfull001, full.note);
+});

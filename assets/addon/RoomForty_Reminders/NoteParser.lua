@@ -216,15 +216,24 @@ function NoteParser.Parse(text)
         local encId = tonumber(fields.encounterid) or 0
         local diffWord = string.lower(fields.difficulty or "mythic")
         local diffId = DIFFICULTY_ID[diffWord] or tonumber(fields.difficulty) or 16
-        current = {
-          encounterId = encId,
-          difficultyId = diffId,
-          bossName = fields.name or ("Encounter " .. tostring(encId)),
-          reminders = {},
-          staticLines = {},
-          assignments = {},
-        }
-        blocks[#blocks + 1] = current
+        current = nil
+        for i = 1, #blocks do
+          -- Two notes pasted together may both have this boss: one block, not the last.
+          if blocks[i].encounterId == encId and blocks[i].difficultyId == diffId then
+            current = blocks[i]
+          end
+        end
+        if not current then
+          current = {
+            encounterId = encId,
+            difficultyId = diffId,
+            bossName = fields.name or ("Encounter " .. tostring(encId)),
+            reminders = {},
+            staticLines = {},
+            assignments = {},
+          }
+          blocks[#blocks + 1] = current
+        end
       elseif fields.time and (fields.text or fields.spellid) then
         local blk = ensureBlock()
         local t = parseSeconds(fields.time)

@@ -30,13 +30,18 @@ local TOAST_SECONDS = 6
 local SOUND_SECONDS = 5 -- Play reads "Stop" this long: the game doesn't say when a sound ends
 local SPEECH = "editor" -- whose speech Play's is, so stopping it leaves the rest alone
 local SECTION_HEAD = 30 -- from a fold-out's top to its first row
-local SWATCHES = { "accentCyan", "statusGreen", "statusAmber", "statusRed", "textPrimary" }
-local DISPLAYS = { { "", "Default" }, { "icon", "Icon" }, { "bar", "Bar" }, { "text", "Big Text" }, { "circle", "Circle" } }
+local CLASSES = { -- one click to a class color, in the game's order
+  "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "DEATHKNIGHT", "SHAMAN", "MAGE", "WARLOCK", "MONK",
+  "DRUID", "DEMONHUNTER", "EVOKER",
+}
+local STYLE_NAMES = { icontext = "Big Text + Icon", text = "Big Text", icon = "Icon", bar = "Bar", circle = "Circle" }
+local STYLES = { "icontext", "text", "icon", "bar", "circle" }
 -- What turns each style off in `/rf`, as Display reads it.
 local GROUPS = {
   bar = { "reminders.groupBarsEnabled", "Bars are" },
   icon = { "reminders.groupIconsEnabled", "Icons are" },
   text = { "reminders.groupTextEnabled", "Big Text is" },
+  icontext = { "reminders.groupTextEnabled", "Big Text is" },
   circle = { "reminders.groupCirclesEnabled", "Circles are" },
 }
 local REFUSED = {
@@ -133,23 +138,23 @@ function Editor.GlowList(s)
   return list
 end
 
-local function swatch(key)
-  local c = RF.Theme.GetColor(key)
-  return { c[1], c[2], c[3], 1 }
+-- A color is kept as "rrggbb", "" for none.
+local function rgbOf(hex)
+  local r, g, b = string.match(hex or "", "^(%x%x)(%x%x)(%x%x)$")
+  if not r then
+    return nil
+  end
+  return { tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255, 1 }
 end
 
--- The swatch a stored colour is, "custom" for any other, "" for none.
-local function colorKey(colors)
+local function hexOf(colors)
   if not colors then
     return ""
   end
-  for i = 1, #SWATCHES do
-    local c = RF.Theme.GetColor(SWATCHES[i])
-    if math.abs(c[1] - colors[1]) < 0.002 and math.abs(c[2] - colors[2]) < 0.002 and math.abs(c[3] - colors[3]) < 0.002 then
-      return SWATCHES[i]
-    end
+  local function byte(v)
+    return math.floor(math.max(0, math.min(1, tonumber(v) or 0)) * 255 + 0.5)
   end
-  return "custom"
+  return string.format("%02x%02x%02x", byte(colors[1]), byte(colors[2]), byte(colors[3]))
 end
 
 local function number(v)
@@ -160,7 +165,7 @@ end
 -- What the widgets show for a new reminder at `T`.
 local function blank(T)
   return {
-    time = Canvas.FormatTime(T, true), text = "", spell = "", duration = "", display = "", color = "",
+    time = Canvas.FormatTime(T, true), text = "", kind = "spell", spell = "", duration = "", display = "", color = "",
     spec = "", voice = true, tts = "", early = "", sound = "", countdown = "", glow = "",
   }
 end
@@ -174,25 +179,29 @@ local function valuesOf(line, model)
   if line.kind ~= "personal" then
     v.text = line.text or ""
     v.countdown = number(override.countdown)
-    return v
+    v.spec = override.tag or ""
+  else
+    local entry = PlanMerge.GetCustom(line.bucketKey, line.id, model.db) or {}
+    v.text = override.text or entry.text or ""
+    v.countdown = number(line.countdown)
+    v.spec = entry.tag and tostring(entry.tag) or ""
   end
-  local entry = PlanMerge.GetCustom(line.bucketKey, line.id, model.db) or {}
-  v.text = override.text or entry.text or ""
-  v.spell = number(line.spellId)
-  v.duration, v.countdown, v.early = number(line.duration), number(line.countdown), number(line.ttsTimer)
+  v.kind = line.itemId and "item" or "spell"
+  v.spell = number(line.spellId or line.itemId)
+  v.duration, v.early = number(line.duration), number(line.ttsTimer)
   v.display = line.displayType or ""
-  v.color = colorKey(line.colors)
-  v.spec = entry.tag and tostring(entry.tag) or ""
+  v.color = hexOf(line.colors)
   v.voice = not line.ttsDisabled
   v.glow = line.glowUnits and table.concat(line.glowUnits, " ") or ""
   return v
 end
 
--- What the preview takes from the line itself.
+-- What an emptied field of a plan line goes back to, and what isn't edited here.
 local function fixedOf(line)
   return {
-    spellId = line.spellId, display = line.displayType, duration = line.duration,
-    colors = line.colors, countdown = line.base.countdown, muted = line.muted, hidden = line.hidden,
+    base = line.kind ~= "personal" and line.base or nil,
+    text = line.kind ~= "personal" and not line.autoText and line.base.text or nil,
+    countdown = line.base.countdown, muted = line.muted, hidden = line.hidden,
   }
 end
 
@@ -219,7 +228,9 @@ local function dirty()
     return false
   end
   for k, v in pairs(draft.cur) do
-    if not sameValue(k, v, draft.orig[k]) then
+    -- Spell or item means nothing without an ID.
+    local moot = k == "kind" and draft.cur.spell == draft.orig.spell and RF.Trim(v and draft.cur.spell) == ""
+    if not moot and not sameValue(k, v, draft.orig[k]) then
       return true
     end
   end
@@ -262,12 +273,12 @@ local function validate()
   end
   local spell = RF.Trim(c.spell)
   if changed("spell") and spell ~= "" and not (string.match(spell, "^%d%d?%d?%d?%d?%d?%d?%d?%d?$") and tonumber(spell) > 0) then
-    errors.spell = "A spell ID is a number"
+    errors.spell = c.kind == "item" and "An item ID is a number" or "A spell ID is a number"
   end
   if changed("text") and chars(RF.Trim(c.text)) > cap then
     errors.text = "Max " .. cap .. " characters"
   elseif not draft.plan and (changed("text") or changed("spell")) and RF.Trim(c.text) == "" and spell == "" then
-    errors.text = "Add a text or a spell"
+    errors.text = "Add a text, a spell or an item"
   end
   if changed("tts") and chars(RF.Trim(c.tts)) > cap then
     errors.tts = "Max " .. cap .. " characters"
@@ -295,23 +306,47 @@ local function fieldsOf()
     end
   end
   local text, tts = RF.Trim(c.text), RF.Trim(c.tts)
+  local id = tonumber(RF.Trim(c.spell))
+  local fixed = draft.fixed
+  if draft.plan and not fixed.text and text == Canvas.SourceName(fixed.base.spellId, fixed.base.itemId) then
+    text = "" -- only its spell's name: not a text of yours
+  end
   put("text", "text", text ~= "" and text or nil)
+  if c.kind == "item" and id and text == "" and not fixed.text then
+    -- Kept with the line: a client that has never seen the item can't name it.
+    local name, known = Reminders.PlanMerge.ItemName(id)
+    out.text = known and name or out.text
+  end
   put("tts", "ttsText", tts ~= "" and tts or nil)
   put("sound", "soundName", c.sound ~= "" and c.sound or nil)
   put("countdown", "countdown", tonumber(c.countdown))
   if not draft.new and not sameValue("time", c.time, o.time) then
     out.time = Editor.ParseTime(c.time)
   end
-  if draft.plan then
-    return out
-  end
   local glow = Editor.GlowList(c.glow)
-  put("spell", "spellId", tonumber(RF.Trim(c.spell)))
+  if c.spell ~= o.spell or (c.kind ~= o.kind and id) then
+    local field, other = "spellId", "itemId"
+    if c.kind == "item" then
+      field, other = other, field
+    end
+    if id then
+      out[field] = id
+    elseif not draft.new then
+      out[field] = Reminders.PlanMerge.REMOVE
+    end
+    if c.kind ~= o.kind and not draft.new then
+      out[other] = Reminders.PlanMerge.REMOVE
+    end
+  end
   put("duration", "duration", tonumber(RF.Trim(c.duration)))
   put("display", "displayType", c.display ~= "" and c.display or nil)
-  put("color", "colors", c.color ~= "" and c.color ~= "custom" and swatch(c.color) or nil)
+  put("color", "colors", rgbOf(c.color))
   put("spec", "tag", c.spec ~= "" and c.spec or nil)
-  put("voice", "ttsDisabled", (not c.voice) or nil)
+  local voiceOff = (not c.voice) or nil
+  if c.voice and draft.plan and fixed.base.ttsDisabled then
+    voiceOff = false -- the plan has it off: "the plan's" would leave it off
+  end
+  put("voice", "ttsDisabled", voiceOff)
   put("early", "ttsTimer", tonumber(RF.Trim(c.early)))
   put("glow", "glowUnits", glow and #glow > 0 and glow or nil)
   return out
@@ -319,20 +354,23 @@ end
 
 -- ---- The preview ---------------------------------------------------------------
 
--- The spell and label the draft (or the plan line under it) shows.
+-- The spell or item, and the label, the draft (or the plan line under it) shows.
 local function shown()
-  local c = draft.cur
-  local spellId
-  if draft.plan then
-    spellId = draft.fixed.spellId
+  local c, fixed = draft.cur, draft.fixed
+  local spellId, itemId
+  local id = tonumber(RF.Trim(c.spell))
+  if not id and draft.plan then
+    spellId, itemId = fixed.base.spellId, fixed.base.itemId
+  elseif c.kind == "item" then
+    itemId = id
   else
-    spellId = tonumber(RF.Trim(c.spell))
+    spellId = id
   end
   local text = RF.Trim(c.text)
   if text == "" then
-    text = Canvas.SpellName(spellId) or "Reminder"
+    text = fixed.text or Canvas.SourceName(spellId, itemId) or "Reminder"
   end
-  return spellId, text
+  return spellId, text, itemId
 end
 
 local function paintPreview(rem)
@@ -356,8 +394,8 @@ local function paintPreview(rem)
     p.bar.timer:SetText(text)
   elseif p.mode == "icon" then
     p.icon.timer:SetText(text)
-  elseif p.mode == "text" then
-    p.big.label:SetText(p.label .. "  (" .. text .. ")")
+  elseif p.mode == "text" or p.mode == "icontext" then
+    p.big.label:SetText(p.prefix .. p.label .. "  (" .. text .. ")")
   else
     p.cell.ring:SetRemaining(math.max(rem, 0), p.lead)
     p.cell.label:SetText(RF.Widgets.FormatRingLabel(p.ringIcon, p.label, text))
@@ -384,37 +422,34 @@ end
 
 local function stylePreview()
   local c, fixed, p = draft.cur, draft.fixed, w.preview
-  local mode, duration, colors
-  if draft.plan then
-    mode, duration, colors = fixed.display, fixed.duration, fixed.colors
-  else
-    mode, duration = c.display, tonumber(RF.Trim(c.duration))
-    if c.color == "custom" then
-      colors = fixed.colors
-    elseif c.color ~= "" then
-      colors = swatch(c.color)
-    end
+  local base = fixed.base or {}
+  local mode, duration = c.display, tonumber(RF.Trim(c.duration)) or base.duration
+  local colors = rgbOf(c.color) or base.colors
+  if mode == "" then
+    mode = base.displayType
   end
-  if mode ~= "bar" and mode ~= "icon" and mode ~= "text" and mode ~= "circle" then
-    mode = setting("reminders.displayMode", "bar")
+  if not STYLE_NAMES[mode] then
+    mode = setting("reminders.displayMode", "icontext")
   end
   local lead = math.max(1, math.min(tonumber(duration) or tonumber(setting("reminders.lookahead", 8)) or 8, LOOP_MAX))
   if mode ~= p.mode or lead ~= p.lead then
     p.from = RF.Now()
   end
   p.mode, p.lead, p.colors, p.urgent = mode, lead, colors, nil
-  local spellId, text = shown()
+  local spellId, text, itemId = shown()
   p.label = Reminders.NoteParser.FormatText(text)
-  local icon = RF.Theme.ResolveReminderIcon(spellId, text)
-  p.ringIcon = spellId and icon or nil
+  local icon = RF.Theme.ResolveReminderIcon(spellId, text, itemId)
+  p.ringIcon = (spellId or itemId) and icon or nil
+  p.prefix = mode == "icontext" and RF.Widgets.InlineIcon(p.ringIcon) or ""
   p.bar.icon:SetTexture(icon)
   p.bar.label:SetText(p.label)
   p.icon.tex:SetTexture(icon)
   p.icon.label:SetText(p.label)
   p.bar[mode == "bar" and "Show" or "Hide"](p.bar)
   p.icon[mode == "icon" and "Show" or "Hide"](p.icon)
-  p.big[mode == "text" and "Show" or "Hide"](p.big)
-  p.cell[(mode ~= "bar" and mode ~= "icon" and mode ~= "text") and "Show" or "Hide"](p.cell)
+  local big = mode == "text" or mode == "icontext"
+  p.big[big and "Show" or "Hide"](p.big)
+  p.cell[(mode ~= "bar" and mode ~= "icon" and not big) and "Show" or "Hide"](p.cell)
   local countdown = tonumber(c.countdown) or (draft.plan and fixed.countdown) or setting("audio.countdownFrom", 5)
   countdown = tonumber(countdown) or 0
   local silent = not setting("audio.countdownEnabled", true) or not RF.Audio.IsAudioAllowed("Reminders")
@@ -462,7 +497,7 @@ function Editor.Play()
     module = "Reminders",
     soundName = c.sound ~= "" and c.sound or nil,
     ttsText = speech,
-    ttsDisabled = not draft.plan and not c.voice,
+    ttsDisabled = not c.voice,
     owner = SPEECH,
   })
   draft.speaking = mode == "tts"
@@ -542,17 +577,25 @@ local function refresh()
   mark("time", errors.time, T and phaseText(T, currentLine()) or "")
   mark("text", errors.text)
   count("text", c.text)
-  local spellId = tonumber(RF.Trim(c.spell))
-  mark("spell", errors.spell, spellId and Canvas.SpellName(spellId) or "Text only")
-  w.spellIcon[spellId and "Show" or "Hide"](w.spellIcon)
-  if spellId then
-    w.spellIcon:SetTexture(RF.Theme.ResolveReminderIcon(spellId))
+  local spellId, text, itemId = shown()
+  local used = spellId or itemId
+  mark("spell", errors.spell, Canvas.SourceName(spellId, itemId) or "Text only: no icon")
+  w.spellIcon[used and "Show" or "Hide"](w.spellIcon)
+  if used then
+    w.spellIcon:SetTexture(RF.Theme.ResolveReminderIcon(spellId, nil, itemId))
   end
+  local isItem = c.kind == "item"
+  w.kindSpell:SetActiveState(not isItem)
+  w.kindItem:SetActiveState(isItem)
+  w.pickBtn:SetLabel(isItem and "Bags" or "Spellbook")
+  w.pickBtn[(isItem or draft.spells) and "Show" or "Hide"](w.pickBtn)
   mark("duration", errors.duration, "seconds. Empty uses your setting (" .. setting("reminders.lookahead", 8) .. ")")
   mark("early", errors.early, "seconds early, for voice or sound")
   mark("tts", errors.tts)
   count("tts", c.tts)
-  local _, text = shown()
+  if draft.plan then
+    w.boxes.text.placeholder:SetText(text) -- what it says while the box is empty
+  end
   w.boxes.tts.placeholder:SetText(Reminders.NoteParser.ToSpeechText(text))
   local names = Editor.GlowList(c.glow)
   mark("glow", errors.glow, "Their raid frames glow. Up to " .. Reminders.NoteParser.MAX_GLOW_UNITS .. " names.")
@@ -569,14 +612,12 @@ local function refresh()
   end
   w.hints.spec:SetText(hint)
 
-  local custom, colors = w.swatches.custom, draft.fixed.colors
-  custom[draft.orig.color == "custom" and "Show" or "Hide"](custom)
-  if colors then
-    custom.fill:SetColorTexture(colors[1], colors[2], colors[3], 1)
-  end
-  w.defaultColor:SetActiveState(c.color == "")
-  for key, b in pairs(w.swatches) do
-    local col = RF.Theme.GetColor(c.color == key and "textPrimary" or "borderHairline")
+  local chosen = rgbOf(c.color)
+  local face = chosen or RF.Theme.GetColor("textPrimary")
+  w.colorFill:SetColorTexture(face[1], face[2], face[3], 1)
+  w.colorReset[chosen and "Show" or "Hide"](w.colorReset)
+  for hex, b in pairs(w.swatches) do
+    local col = RF.Theme.GetColor(c.color == hex and "textPrimary" or "borderHairline")
     b:SetBackdropBorderColor(col[1], col[2], col[3], col[4] or 1)
   end
 
@@ -598,17 +639,32 @@ local function refresh()
   relayout() -- the lines that come and go
 end
 
-local function typed(key, value)
-  if draft then
-    draft.cur[key] = value
-    refresh()
-  end
-end
-
 local function setText(box, text)
   if box:GetText() ~= text then
     box:SetText(text)
     box:SetCursorPosition(0) -- a long text shows from its start
+  end
+end
+
+-- A text that only names the spell or item goes when that does.
+local function dropSourceName()
+  local c = draft.cur
+  local id = tonumber(RF.Trim(c.spell))
+  local isItem = c.kind == "item"
+  if id and c.text ~= "" and c.text == Canvas.SourceName(not isItem and id or nil, isItem and id or nil) then
+    c.text = ""
+    setText(w.boxes.text, "")
+    w.boxes.text.placeholder:Show()
+  end
+end
+
+local function typed(key, value)
+  if draft then
+    if key == "spell" and value ~= draft.cur.spell then
+      dropSourceName()
+    end
+    draft.cur[key] = value
+    refresh()
   end
 end
 
@@ -644,7 +700,12 @@ local function fillOptions()
     counts[#counts + 1] = { tostring(i), "From " .. i }
   end
   w.drops.countdown:SetOptions(withValue(counts, c.countdown, "From " .. c.countdown))
-  w.drops.display:SetOptions(withValue(copy(DISPLAYS), c.display))
+  -- "Default" says which style that is now.
+  local styles = { { "", "Default (" .. (STYLE_NAMES[setting("reminders.displayMode", "icontext")] or "Bar") .. ")" } }
+  for i = 1, #STYLES do
+    styles[#styles + 1] = { STYLES[i], STYLE_NAMES[STYLES[i]] }
+  end
+  w.drops.display:SetOptions(withValue(styles, c.display))
 end
 
 local function fill()
@@ -669,6 +730,45 @@ local function hideAsk()
   w.ask:Hide()
 end
 
+-- The game's own color wheel. It belongs to the draft it was opened for.
+local wheelFor
+
+local function closeWheel()
+  if wheelFor and ColorPickerFrame and ColorPickerFrame:IsShown() then
+    ColorPickerFrame:Hide()
+  end
+  wheelFor = nil
+end
+
+local function openWheel()
+  local wheel = ColorPickerFrame
+  if not draft or not wheel or type(wheel.SetupColorPickerAndShow) ~= "function" then
+    return
+  end
+  RF.Widgets.CloseAllDropdowns()
+  Spellbook.Hide()
+  Editor.ClearFocus()
+  local mine, before = draft, draft.cur.color
+  local start = rgbOf(before) or RF.Theme.GetColor("textPrimary")
+  wheelFor = nil -- setting it up may call back at once: that is no pick
+  wheel:SetupColorPickerAndShow({
+    r = start[1], g = start[2], b = start[3], hasOpacity = false,
+    swatchFunc = function()
+      if wheelFor == mine and draft == mine then
+        typed("color", hexOf({ wheel:GetColorRGB() }))
+      end
+    end,
+    cancelFunc = function()
+      if wheelFor == mine and draft == mine then
+        typed("color", before)
+      end
+    end,
+  })
+  wheel:SetFrameStrata("FULLSCREEN_DIALOG") -- over our window
+  wheel:Raise()
+  wheelFor = mine
+end
+
 --- Take the cursor out of every box.
 function Editor.ClearFocus()
   for _, box in pairs(w.boxes or {}) do
@@ -684,6 +784,7 @@ function Editor.Close()
   end
   stopPlay()
   Spellbook.Hide()
+  closeWheel()
   hideAsk()
   RF.Widgets.CloseAllDropdowns()
   Editor.ClearFocus()
@@ -887,10 +988,32 @@ local function pickSpell(id)
 end
 
 local function togglePicker()
-  if draft and draft.spells then
-    RF.Widgets.CloseAllDropdowns()
-    Spellbook.Toggle(w.frame, HEADER_H + PREVIEW_H + 4, draft.spells, pickSpell)
+  if not draft then
+    return
   end
+  local isItem = draft.cur.kind == "item"
+  local list = isItem and Spellbook.ReadItems() or draft.spells
+  if list then
+    RF.Widgets.CloseAllDropdowns()
+    Spellbook.Toggle(w.frame, HEADER_H + PREVIEW_H + 4, list, pickSpell, isItem and "Filter your items" or "Filter your spells")
+  end
+end
+
+-- An ID is one or the other: the box empties, and switching back brings it back.
+local function setKind(kind)
+  if not draft or draft.cur.kind == kind then
+    return
+  end
+  local c = draft.cur
+  local ids = draft.ids or {}
+  draft.ids = ids
+  ids[c.kind] = c.spell
+  Spellbook.Hide()
+  dropSourceName()
+  c.kind, c.spell = kind, ids[kind] or ""
+  setText(w.boxes.spell, c.spell)
+  w.boxes.spell.placeholder[c.spell == "" and "Show" or "Hide"](w.boxes.spell.placeholder)
+  refresh()
 end
 
 -- ---- Frames -----------------------------------------------------------------------
@@ -1113,14 +1236,22 @@ local function buildForm()
   hintAt(row, "text", FIELD_X, -28, 240)
   w.counters.text = fontString(row, 10.5, "textMuted", FORM_W - 52, -28, 52)
 
-  row = newRow(26, "Spell ID")
+  row = newRow(50, "Spell or item")
   w.spellRow = row
-  input(row, "spell", FIELD_X, 72, nil, "none")
+  w.kindSpell = button(row, 48, "Spell", function()
+    setKind("spell")
+  end)
+  at(w.kindSpell, row, FIELD_X, 0)
+  w.kindItem = button(row, 48, "Item", function()
+    setKind("item")
+  end)
+  at(w.kindItem, row, FIELD_X + 50, 0)
+  input(row, "spell", FIELD_X + 106, 84, nil, "ID")
   w.spellIcon = row:CreateTexture(nil, "ARTWORK")
   w.spellIcon:SetSize(20, 20)
-  at(w.spellIcon, row, FIELD_X + 80, -2)
+  at(w.spellIcon, row, FIELD_X, -28)
   RF.Theme.ApplyIconCrop(w.spellIcon)
-  hintAt(row, "spell", FIELD_X + 106, -6, 112)
+  hintAt(row, "spell", FIELD_X + 26, -32, FORM_W - FIELD_X - 26)
   w.pickBtn = button(row, 84, "Spellbook", togglePicker)
   at(w.pickBtn, row, FORM_W - 84, 0)
 
@@ -1131,34 +1262,43 @@ local function buildForm()
 
   row = newRow(26, "Display")
   w.displayRow = row
-  drop(row, "display", FIELD_X, 140)
+  drop(row, "display", FIELD_X, 200)
   w.offRow = newRow(18)
   w.off = fontString(w.offRow, 11, "statusAmber", FIELD_X, -3, FORM_W - FIELD_X)
 
-  row = newRow(26, "Colour")
+  row = newRow(50, "Color")
   w.colorRow = row
-  w.defaultColor = button(row, 60, "Default", function()
+  local face = CreateFrame("Button", nil, row, "BackdropTemplate")
+  face:SetSize(24, 24)
+  at(face, row, FIELD_X, 0)
+  RF.Theme.ApplyBackdrop(face, "bgControl", "borderHairline")
+  w.colorFill = face:CreateTexture(nil, "ARTWORK")
+  w.colorFill:SetPoint("TOPLEFT", face, "TOPLEFT", 3, -3)
+  w.colorFill:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -3, 3)
+  face:SetScript("OnClick", openWheel)
+  w.colorBtn = button(row, 92, "Color wheel", openWheel)
+  at(w.colorBtn, row, FIELD_X + 30, 0)
+  w.colorReset = button(row, 56, "Reset", function()
+    closeWheel()
     typed("color", "")
   end)
-  at(w.defaultColor, row, FIELD_X, 0)
-  local x = FIELD_X + 66
-  for i = 1, #SWATCHES + 1 do
-    local key = SWATCHES[i] or "custom" -- the last shows a colour of another kind
+  at(w.colorReset, row, FIELD_X + 126, 0)
+  for i = 1, #CLASSES do
+    local c = RF.Theme.CLASS_COLORS[CLASSES[i]]
+    local hex = hexOf(c)
     local b = CreateFrame("Button", nil, row, "BackdropTemplate")
-    b:SetSize(22, 22)
-    at(b, row, x + (i - 1) * 26, -1)
+    b:SetSize(20, 20)
+    at(b, row, FIELD_X + (i - 1) * 24, -28)
     RF.Theme.ApplyBackdrop(b, "bgControl", "borderHairline")
     b.fill = b:CreateTexture(nil, "ARTWORK")
-    b.fill:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3)
-    b.fill:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3)
-    if key ~= "custom" then
-      local c = RF.Theme.GetColor(key)
-      b.fill:SetColorTexture(c[1], c[2], c[3], 1)
-    end
+    b.fill:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
+    b.fill:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
+    b.fill:SetColorTexture(c[1], c[2], c[3], 1)
     b:SetScript("OnClick", function()
-      typed("color", key)
+      closeWheel()
+      typed("color", hex)
     end)
-    w.swatches[key] = b
+    w.swatches[hex] = b
   end
 
   row = newRow(24, "This spec only")
@@ -1168,7 +1308,7 @@ local function buildForm()
   end)
   hintAt(row, "spec", FIELD_X + 82, -5, 220)
 
-  local voice = section("voice", "Voice", 100)
+  local voice = section("voice", "Voice", 98)
   local content = voice.content
   row = newRow(24, "Speak it", content, SECTION_W)
   place(row, content, 0)
@@ -1178,6 +1318,7 @@ local function buildForm()
   end)
   row = newRow(40, "Words", content, SECTION_W)
   w.ttsRow = row
+  place(row, content, 28)
   input(row, "tts", FIELD_X, SECTION_W - FIELD_X, voice)
   hintAt(row, "tts", FIELD_X, -28, 220)
   w.counters.tts = fontString(row, 10.5, "textMuted", SECTION_W - 52, -28, 52)
@@ -1311,34 +1452,25 @@ local function show(T, line)
   local own = not draft.plan
   w.title:SetText(draft.new and "New reminder" or draft.plan and "Edit plan line"
     or draft.pasted and "Edit pasted line" or "Edit reminder")
-  local note = draft.shared and "Pasted: applies to every boss without a plan."
+  local note = draft.plan and "Changes here are only for you. The raid's plan stays as it is."
+    or draft.shared and "Pasted: applies to every boss without a plan."
     or draft.pasted and "A new paste for this boss replaces this."
   w.note:SetText(note or "")
   local function visible(frame, on)
     frame[on and "Show" or "Hide"](frame)
   end
   visible(w.noteRow, note)
-  visible(w.spellRow, own)
-  visible(w.durationRow, own)
-  visible(w.displayRow, own)
-  visible(w.colorRow, own)
-  visible(w.specRow, own and not draft.pasted)
-  visible(w.voiceRow, own)
-  visible(w.earlyRow, own)
-  visible(w.sections.glow, own)
-  place(w.ttsRow, w.sections.voice.content, own and 28 or 0)
-  w.sections.voice:SetContentHeight(own and 98 or 40)
+  visible(w.specRow, not draft.pasted)
 
   local c = draft.cur
   w.sections.voice:SetExpanded(not c.voice or c.tts ~= "" or c.early ~= "", true)
   w.sections.sound:SetExpanded(c.sound ~= "", true)
   w.sections.countdown:SetExpanded(c.countdown ~= "", true)
   w.sections.glow:SetExpanded(c.glow ~= "", true)
-  w.boxes.text.placeholder:SetText(draft.plan and ((line and line.base.text) or "") or "What it says")
+  w.boxes.text.placeholder:SetText("What it says")
 
   -- Read once, out of combat. Any surprise leaves the ID box.
-  draft.spells = own and Spellbook.Read() or nil
-  visible(w.pickBtn, draft.spells)
+  draft.spells = Spellbook.Read()
   visible(w.deleteBtn, not draft.new and own)
 
   w.frame:Show()
