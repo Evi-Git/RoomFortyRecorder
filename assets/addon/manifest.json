@@ -33,7 +33,7 @@
     "RoomForty_QoL/Tooltips.lua": "fe79f21d548b686283cec85f08e6aa84c3503760b942528ad24673ce5e7871e4",
     "RoomForty_Reminders/Display.lua": "fd0ff455616a943be131b88af8d80c26a3f9dad4ab82b6484b07c8ccbdc60fba",
     "RoomForty_Reminders/Engine.lua": "7a2996f0ba2fa80fd6f515a54d35736ef5fcd1a51d9aa9e496701854daadf83b",
-    "RoomForty_Reminders/LivePush.lua": "bf3f368fc0a5c7bcf4e40004bb5113b93910b52fb4fceeebfedda5bbd6df47b7",
+    "RoomForty_Reminders/LivePush.lua": "d3eb3abb53193af4121bf7820e14f96154fa440898858e39542335d25a0f16c4",
     "RoomForty_Reminders/NoteParser.lua": "d967a7a294f7b22c05445a65dbc80e6ead936186f1191d62ae1213573cb53efb",
     "RoomForty_Reminders/Personal.lua": "2106da5947c0b790107fb426afdf108a04bdd4f0fa04607b31b87a141d52b310",
     "RoomForty_Reminders/PlanMerge.lua": "0dfb9c69f7adb03ce13c13644f40bc0d0b99c79073ef27a30d7706ee04885096",

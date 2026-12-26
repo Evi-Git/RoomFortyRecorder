@@ -819,6 +819,7 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
   -- 2026-12-16T12:00:00Z, whatever day the tests run: an old week's push is refused.
   local wedEpoch, realTime = 1797422400, RF.ServerTime
   RF.ServerTime = function() return wedEpoch end
+  local passed, problem = pcall(function()
   local baseRev = RF.ServerTime() * 1000000 - 10000
   local data = {
     week = "2026-12-08",
@@ -887,9 +888,11 @@ test("PlanMerge enforces monotonic planRev, C15 untagged 0-16 fallback, and stal
     encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = baseRev + 150,
     rows = {}, cds = {}, notes = {},
   }, db)
-  RF.ServerTime = realTime
   assertFalse(rejected)
   assertEqual(reason, "stale_rev")
+  end)
+  RF.ServerTime = realTime
+  if not passed then error(problem, 0) end
 end)
 
 -- ---- 10. Engine: pull/phase/pre-pull, showShared visuals-only, C17, reload -
@@ -966,10 +969,10 @@ test("C17: LivePush.OnReadyCheck gates auto-push on raid instance and matching d
   RF.Profile.Init()
   RF.Comms.ResetForTests()
   _G.RoomForty_Data = {
-    week = "2026-12-15",
+    week = Reminders.PlanMerge.CurrentRaidWeek(),
     plans = {
-      { encounterId = 3420, difficultyId = 15, week = "2026-12-15", planRev = 5000, rows = {}, cds = {}, notes = {} },
-      { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 6000, rows = {}, cds = {}, notes = {} },
+      { encounterId = 3420, difficultyId = 15, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 5000, rows = {}, cds = {}, notes = {} },
+      { encounterId = 3420, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 6000, rows = {}, cds = {}, notes = {} },
     },
   }
   _G.UnitIsGroupLeader = function() return true end
@@ -4380,9 +4383,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     -- Tester's cooldowns: before the pull, around the phase 2 start at 0:30, and in it.
     local function fight()
       return {
-        week = "2026-12-15",
+        week = Reminders.PlanMerge.CurrentRaidWeek(),
         plans = {
-          { encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 5,
+          { encounterId = 3420, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 5,
             rows = {
               r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" },
               r2 = { name = "Mate", realm = "Area 52", key = "mate-area52", class = "PRIEST" },
@@ -4397,7 +4400,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
               mate = { row = "r2", spellId = 62618, t = 40, timer = "pull", note = "Theirs" },
             },
             notes = {} },
-          { encounterId = 3421, difficultyId = 16, week = "2026-12-15", planRev = 9,
+          { encounterId = 3421, difficultyId = 16, week = Reminders.PlanMerge.CurrentRaidWeek(), planRev = 9,
             rows = { r1 = { name = "Tester", realm = "Area 52", key = "tester-area52", class = "PALADIN" } },
             cds = { z = { row = "r1", spellId = 31821, t = 90, timer = "pull", note = "Other boss" } },
             notes = {} },
@@ -11563,6 +11566,42 @@ test("A6-F10: the clocks are exact after a /reload, and fall back to the server'
   end)
 end)
 
+-- The game's addon message throttle: 10 at once, then one a second. Everything let
+-- through lands in `out` as `{ at, wire }`; `whole()` counts complete messages.
+local function throttled(g)
+  local left, last, out = 10, g.now, {}
+  g.send = function(_, wire)
+    left, last = math.min(10, left + g.now - last), g.now
+    if left < 1 then return 3 end
+    left = left - 1
+    out[#out + 1] = { at = g.now, wire = wire }
+    return 0
+  end
+  local function whole()
+    local parts, count = {}, 0
+    for _, o in ipairs(out) do
+      local id, idx, total = string.match(o.wire, "^RF1|([^|]+)|(%d+)/(%d+)|")
+      parts[id] = parts[id] or { left = tonumber(total) }
+      if not parts[id][idx] then
+        parts[id][idx], parts[id].left = true, parts[id].left - 1
+        if parts[id].left == 0 then count = count + 1 end
+      end
+    end
+    return count
+  end
+  return out, whole
+end
+
+-- A note for `bosses` bosses, `lines` each.
+local function bigNote(bosses, lines)
+  local note = {}
+  for b = 1, bosses do
+    note[#note + 1] = "EncounterID:" .. (3428 + b) .. ";Difficulty:Mythic;Name:Boss " .. b .. ";"
+    for i = 1, lines do note[#note + 1] = string.format("time:%d;ph:1;tag:healer;text:Line %d for boss %d;", i * 10, i, b) end
+  end
+  return table.concat(note, "\n")
+end
+
 test("A6-F3: last week's push never beats this week's plan, and ends at the reset", function()
   local SUNDAY, MONDAY, WEDNESDAY = 1798394400, 1798498800, 1798671600 -- 12-27, 12-28, 12-30 (reset 12-29)
   local PM = Reminders.PlanMerge
@@ -11617,43 +11656,28 @@ test("A6-F3: last week's push never beats this week's plan, and ends at the rese
     assertTrue(g.Rem.LivePush.HandleInboundPlanPush(this, "Officer-Area52"))
     assertEqual(updates, 1)
   end)
-end)
 
--- The game's addon message throttle: 10 at once, then one a second. Everything let
--- through lands in `out` as `{ at, wire }`; `whole()` counts complete messages.
-local function throttled(g)
-  local left, last, out = 10, g.now, {}
-  g.send = function(_, wire)
-    left, last = math.min(10, left + g.now - last), g.now
-    if left < 1 then return 3 end
-    left = left - 1
-    out[#out + 1] = { at = g.now, wire = wire }
-    return 0
-  end
-  local function whole()
-    local parts, count = {}, 0
-    for _, o in ipairs(out) do
-      local id, idx, total = string.match(o.wire, "^RF1|([^|]+)|(%d+)/(%d+)|")
-      parts[id] = parts[id] or { left = tonumber(total) }
-      if not parts[id][idx] then
-        parts[id][idx], parts[id].left = true, parts[id].left - 1
-        if parts[id].left == 0 then count = count + 1 end
+  -- And that officer is told instead of "Pushed plan": once by ready checks, always by hand.
+  fightGame({ epoch = WEDNESDAY, week = "2026-12-22", plans = { last } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.rt.plan = last
+    local function told()
+      local n = 0
+      for _, m in ipairs(g.chat) do
+        assertEqual(string.find(m, "Pushed plan", 1, true), nil)
+        if string.find(m, "from an earlier raid week", 1, true) then n = n + 1 end
       end
+      return n
     end
-    return count
-  end
-  return out, whole
-end
-
--- A note for `bosses` bosses, `lines` each.
-local function bigNote(bosses, lines)
-  local note = {}
-  for b = 1, bosses do
-    note[#note + 1] = "EncounterID:" .. (3428 + b) .. ";Difficulty:Mythic;Name:Boss " .. b .. ";"
-    for i = 1, lines do note[#note + 1] = string.format("time:%d;ph:1;tag:healer;text:Line %d for boss %d;", i * 10, i, b) end
-  end
-  return table.concat(note, "\n")
-end
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    assertEqual(told(), 1)
+    assertFalse((g.Rem.LivePush.PushPlan(last, false)))
+    assertEqual(told(), 2)
+    assertEqual(#out, 0)
+  end)
+end)
 
 test("A6-F4: a note for eight bosses reaches the raid whole through the game's throttle", function()
   fightGame({}, function(g)

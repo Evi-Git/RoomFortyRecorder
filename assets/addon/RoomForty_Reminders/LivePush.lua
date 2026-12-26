@@ -18,7 +18,14 @@ Reminders.LivePush = LivePush
 
 local lastPushedRev = {} -- by boss: what the raid was sent, down to the last packet
 local waiting = {} -- by boss: { rev, msg } last handed to the send queue
+local toldOld = {} -- by boss: a ready check said its plan is from an earlier week
 local pasteFrame = nil
+
+--- Is this a guild plan from an earlier raid week? Those all name their week, a note
+--- does not. Everyone would refuse it (`AcceptLivePush`).
+local function isLastWeeks(plan)
+  return plan.week ~= nil and Reminders.PlanMerge.IsOldPush(plan)
+end
 
 local function stampInGameRev()
   return (RF.ServerTime() * 1000) * 1000 + 1
@@ -42,6 +49,15 @@ function LivePush.PushPlan(plan, silent)
     return false
   end
   local bossKey = Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
+  if isLastWeeks(plan) then
+    if not silent then
+      RF.PrintError(string.format(
+        "Plan %s is from an earlier raid week, so it wasn't sent. Sync with the Toolkit and /reload to get this week's.",
+        bossKey
+      ))
+    end
+    return false, 0, 0, "old_week"
+  end
   local rev = tonumber(plan.planRev) or 0
   local chunks, sent, bytes, err, msg = RF.Comms.Send("PLAN_PUSH", plan, nil, nil, function()
     lastPushedRev[bossKey] = math.max(rev, lastPushedRev[bossKey] or 0)
@@ -362,7 +378,9 @@ function LivePush.OnReadyCheck()
     return false -- still on its way
   end
   if rev > (lastPushedRev[bossKey] or 0) then
-    return LivePush.PushPlan(plan, false)
+    local again = isLastWeeks(plan) and toldOld[bossKey] == rev
+    toldOld[bossKey] = rev
+    return (LivePush.PushPlan(plan, again))
   end
   return false
 end
