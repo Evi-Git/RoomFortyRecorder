@@ -300,9 +300,13 @@ function Widgets.CreateCountdownRing(parent)
 end
 
 --- "icon Name (7)". `icon` is optional.
+--- `icon` as part of a text, cropped like every other icon; "" with none.
+function Widgets.InlineIcon(icon)
+  return icon and string.format("|T%s:0:0:0:0:64:64:5:59:5:59|t ", tostring(icon)) or ""
+end
+
 function Widgets.FormatRingLabel(icon, text, remaining)
-  local prefix = icon and string.format("|T%s:0:0:0:0:64:64:5:59:5:59|t ", tostring(icon)) or ""
-  return prefix .. text .. " (" .. remaining .. ")"
+  return Widgets.InlineIcon(icon) .. text .. " (" .. remaining .. ")"
 end
 
 -- ---- Shared Tooltip Helper -------------------------------------------------

@@ -34,18 +34,19 @@ const freePort = () =>
     });
   });
 
-const start = async () => {
+const start = async (extraEnv = {}, permissions = null) => {
   const port = await freePort();
   const fixtureFile = path.join(os.tmpdir(), `rf-discord-live-${port}.json`);
   fs.writeFileSync(
     fixtureFile,
-    JSON.stringify({ roles: [{ id: '1', name: 'Raider' }, { id: '3', name: 'Trial' }], members: { [EVI]: ['1'], [FIRED]: ['3'], ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`2000000000000000${String(i).padStart(2, '0')}`, ['1']])) } }),
+    JSON.stringify({ roles: [{ id: '1', name: 'Raider' }, { id: '2', name: 'Officer' }, { id: '3', name: 'Trial' }], members: { [EVI]: ['1'], [FIRED]: ['3'], ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`2000000000000000${String(i).padStart(2, '0')}`, ['1']])) } }),
   );
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-live-'));
   fs.writeFileSync(
     path.join(storage, 'state.json'),
     JSON.stringify({ videos: [], chats: [], links: [], knownUsers: { [EVI]: { userName: 'Evi', lastLogin: Math.floor(Date.now() / 1000) - 60 }, '200000000000000001': { userName: 'Raider1', lastLogin: Math.floor(Date.now() / 1000) - 60 } }, nextMessageId: 1 }),
   );
+  if (permissions) fs.writeFileSync(path.join(storage, 'permissions.json'), JSON.stringify(permissions));
   const child = spawn(
     process.execPath,
     ['--import', path.join(harness, 'aws-stub.mjs'), '--import', path.join(harness, 'discord-stub.mjs'), path.join(dir, 'server.mjs')],
@@ -66,6 +67,7 @@ const start = async () => {
         GUILD_CLOUD_OWNER_IDS: OWNER,
         GUILD_CLOUD_LIVE_HEARTBEAT_MS: '150',
         GUILD_CLOUD_ADMIN_SECRET: 'live-server-admin-secret',
+        ...extraEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -122,7 +124,13 @@ const start = async () => {
       headers: { 'x-admin-secret': 'live-server-admin-secret', 'Content-Type': 'application/json' },
       body: JSON.stringify(body ?? {}),
     });
-  return { call, stream, stop, storage, admin };
+  // Change someone's Discord roles (the stub reads the file on every call).
+  const setRoles = (discordId, roleIds) => {
+    const fixture = JSON.parse(fs.readFileSync(fixtureFile, 'utf8'));
+    fixture.members[discordId] = roleIds;
+    fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
+  };
+  return { call, stream, stop, storage, admin, setRoles };
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -245,6 +253,62 @@ test('the admin revoke routes close the affected streams at once', { timeout: 60
     await sleep(300);
     assert.equal(b.ended, true);
     assert.match(b.text, /event: signedOut/);
+  } finally {
+    await stop();
+  }
+});
+
+test('a demotion in Discord drops the documents the person may no longer open', { timeout: 60000 }, async () => {
+  const caps = ['rosterView', 'lootView'];
+  const raiderId = '200000000000000001';
+  const { call, stream, stop, setRoles } = await start(
+    { GUILD_CLOUD_LIVE_RECHECK_MS: '200', GUILD_CLOUD_ROLE_CACHE_MS: '200' },
+    {
+      version: 2,
+      capsLevel: 5,
+      buckets: [
+        { id: 'officer', name: 'Officer', rank: 2, grants: [...caps, 'rosterEdit', 'lootEdit'] },
+        { id: 'raider', name: 'Raider', rank: 1, grants: caps },
+      ],
+      roleMap: { officer: 'officer', raider: 'raider' },
+      grantOnly: {},
+    },
+  );
+  const owner = [OWNER, 'Owner'];
+  const raider = [raiderId, 'Raider1'];
+  let n = 0;
+  const ops = async (who, doc, list) => {
+    n += 1;
+    const res = await call(who, `/docs/${doc}/ops`, { method: 'POST', body: { opId: `demote-${n}`, ops: list } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+  };
+  const set = (at, value) => ({ op: 'set', path: at, value });
+  try {
+    setRoles(EVI, ['2']);
+    await ops(owner, 'roster/team', [
+      set(['players', 'praid001'], { name: 'Raid', role: 'tank', discordId: raiderId, note: '', order: 1 }),
+      set(['chars', 'hraid001'], { player: 'praid001', name: 'Testone', realm: 'Area 52', class: 'PALADIN', spec: 66, status: 'main' }),
+    ]);
+    await ops(raider, 'wishlist/praid001', [set(['chars', 'hraid001'], { items: {}, got: {}, want: {} })]);
+    const s = await stream(evi);
+    await sleep(100);
+    const connectionId = /"connectionId":"([0-9a-f]+)"/.exec(s.text)[1];
+    const docs = [{ type: 'wishlist', id: 'praid001' }, { type: 'roster', id: 'team' }];
+    const sub = await call(evi, '/docs/subscribe', { method: 'POST', body: { connectionId, docs } });
+    assert.equal(sub.status, 200, JSON.stringify(sub.body));
+
+    setRoles(EVI, ['1']);
+    await sleep(1500);
+    assert.equal(s.ended, false, 'still signed in');
+    assert.ok(s.text.includes('event: permissions'), 'told to ask again');
+    const before = s.text.length;
+    await ops(raider, 'wishlist/praid001', [set(['chars', 'hraid001', 'items', '900002'], { rank: 1, note: 'after-demotion', at: 2 })]);
+    await ops(owner, 'roster/team', [set(['players', 'praid001', 'note'], 'roster-after-demotion')]);
+    await sleep(500);
+    const got = s.text.slice(before);
+    assert.ok(!got.includes('900002'), 'no more wishlist edits');
+    assert.ok(got.includes('roster-after-demotion'), 'the roster they may still see keeps coming');
+    s.abort.abort();
   } finally {
     await stop();
   }

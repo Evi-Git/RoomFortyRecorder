@@ -10,10 +10,13 @@ import fs from 'fs';
 import path from 'path';
 import ConfigService from 'config/ConfigService';
 import CloudClient from 'storage/CloudClient';
+import Poller from 'utils/Poller';
+import { WowProcessEvent } from './types';
 import {
   ensureDataToc,
   inspectManagedAddons,
   installBundledAddons,
+  isDataIntact,
   readBundledManifest,
   readInstalledDataHash,
   readInstalledManifest,
@@ -34,6 +37,7 @@ import {
 } from './addon/personalEdits';
 import {
   bucketsToUpload,
+  extractPersonal,
   mergeFiles,
   mergeNewest,
   normalizeBuckets,
@@ -75,6 +79,27 @@ const MAX_INGESTED_IDS = 5_000;
 /** Addon-only releases: first check shortly after start, then every 30 minutes. */
 const ADDON_CHECK_FIRST_MS = 20_000;
 const ADDON_CHECK_EVERY_MS = 30 * 60 * 1000;
+/** A failed addon install can leave a mix of two versions, so try again soon. */
+const INSTALL_RETRY_MS = 30_000;
+const MAX_INSTALL_RETRIES = 3;
+/** How often to look for new or re-created WoW account folders. */
+const ACCOUNT_CHECK_MS = 15_000;
+
+/** Changes when an account folder appears, goes, or is deleted and made again. */
+const accountsSignature = (locations: SavedVariablesLocation[]): string =>
+  locations
+    .map((loc) => {
+      try {
+        const stat = fs.statSync(loc.dir);
+        return `${loc.dir}:${stat.ino}:${stat.birthtimeMs}`;
+      } catch {
+        return `${loc.dir}:gone`;
+      }
+    })
+    .join('|');
+
+const OTHER_ACCOUNT_NOTE =
+  "This PC's WoW edits belong to another Discord account";
 
 const appVersionOrNull = (): string | null => {
   try {
@@ -223,6 +248,9 @@ export default class WowAddonSync {
 
   private started = false;
 
+  /** A sync still running at `stop()` must not arm the watchers again. */
+  private stopped = false;
+
   private unsubscribeLive: (() => void) | null = null;
 
   private unsubscribeLiveStatus: (() => void) | null = null;
@@ -231,7 +259,25 @@ export default class WowAddonSync {
 
   private svTimer: ReturnType<typeof setTimeout> | null = null;
 
+  private installRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private installRetries = 0;
+  /**
+   * How things stood before the first try of an install that hasn't finished:
+   * half-installed files must not look like addons that were there before, to
+   * its retry or to the next click on Install. Null once one went through.
+   */
+  private unfinishedInstall: { wasMissing: boolean; autoSync: boolean } | null =
+    null;
+
   private safetyTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** A "restart WoW" notice was raised and that WoW has not closed since. */
+  private restartOwed = false;
+
+  private readonly onWowStopped = () => {
+    this.restartOwed = false;
+  };
 
   private svWatchers: fs.FSWatcher[] = [];
 
@@ -240,6 +286,12 @@ export default class WowAddonSync {
   private watchersArmed = false;
 
   private watchedRetailDir: string | null = null;
+
+  private watchedSignature = '';
+
+  private watcherFailed = false;
+
+  private accountCheckTimer: ReturnType<typeof setInterval> | null = null;
 
   private lastAddonsDir: string | null = null;
 
@@ -251,6 +303,9 @@ export default class WowAddonSync {
   private lastResolvedResult: ResolvedWowDir | null = null;
 
   private lastEtag: string | null = null;
+
+  /** Plans in the bundle `lastEtag` names; a 304 shows them again. */
+  private lastPlans: { ids: string[]; count: number } = { ids: [], count: 0 };
 
   private hadLiveOpen = false;
 
@@ -281,6 +336,12 @@ export default class WowAddonSync {
 
   /** Bumped whenever the personal layer is invalidated (not on a normal bundle 200). */
   private personalSession = 0;
+
+  /**
+   * Bumped only on sign-in changes, so a sync can tell that its answer is for
+   * someone else. (`personalSession` also moves within one account.)
+   */
+  private signInSession = 0;
 
   private personalScanInFlight = false;
 
@@ -439,16 +500,22 @@ export default class WowAddonSync {
   private noteAddonInstall(res: InstallResult): void {
     if (
       !res.installedVersion ||
-      res.updatedFiles + res.removedFiles === 0 ||
+      (res.updatedFiles + res.removedFiles === 0 && !res.needsGameRestart) ||
       res.previousVersion === res.installedVersion
     ) {
       return;
     }
+    // WoW still has the file list from before the first of these updates, so
+    // a later small one must not turn "restart WoW" into "/reload".
+    const pending = this.restartOwed ? this.status.addonNotice : null;
+    const needsGameRestart = pending !== null || res.needsGameRestart;
+    this.restartOwed =
+      needsGameRestart && Poller.getInstance().isWowRunning() === true;
     this.updateStatus({
       addonNotice: {
-        from: res.previousVersion,
+        from: pending ? pending.from : res.previousVersion,
         to: res.installedVersion,
-        needsGameRestart: res.needsGameRestart,
+        needsGameRestart,
         at: Date.now(),
       },
     });
@@ -533,6 +600,9 @@ export default class WowAddonSync {
   public start(): void {
     if (this.started) return;
     this.started = true;
+    this.stopped = false;
+
+    Poller.getInstance().on(WowProcessEvent.STOPPED, this.onWowStopped);
 
     const client = CloudClient.getInstance();
     // A downloaded addon must be known before the first install, or the
@@ -562,6 +632,10 @@ export default class WowAddonSync {
 
     client.onSignInChange((next) => {
       if (next.state === 'connected') {
+        this.signInSession += 1;
+        // A scan still waiting would upload under the new account.
+        if (this.svTimer) clearTimeout(this.svTimer);
+        this.svTimer = null;
         this.canImportAwards = false;
         this.clearServerPersonal();
         // Both just cleared come only from a bundle 200: a 304 here would
@@ -581,6 +655,7 @@ export default class WowAddonSync {
         next.state === 'expired' ||
         next.state === 'refused'
       ) {
+        this.signInSession += 1;
         this.lastEtag = null;
         this.canImportAwards = false;
         this.clearServerPersonal();
@@ -636,6 +711,15 @@ export default class WowAddonSync {
     }, SAFETY_POLL_MS);
     this.safetyTimer.unref?.();
 
+    // Polled, not watched: a watch on a parent folder can stop Windows from
+    // renaming or deleting `WTF`.
+    this.accountCheckTimer = setInterval(() => {
+      if (this.watchersArmed && this.refreshWatchers(this.watchedRetailDir)) {
+        this.updateStatus({ accountsCount: this.svLocations.length });
+      }
+    }, ACCOUNT_CHECK_MS);
+    this.accountCheckTimer.unref?.();
+
     if (client.signInSnapshot().state === 'connected' && this.status.autoSync) {
       this.syncNow(false, true).catch(() => {});
     }
@@ -643,7 +727,11 @@ export default class WowAddonSync {
 
   /** Stop all timers and filesystem watchers cleanly on app shutdown. */
   public stop(): void {
+    if (this.started) {
+      Poller.getInstance().off(WowProcessEvent.STOPPED, this.onWowStopped);
+    }
     this.started = false;
+    this.stopped = true;
     this.personalSession += 1;
     this.pendingPersonalScan = false;
     this.clearTransientTimers();
@@ -658,6 +746,10 @@ export default class WowAddonSync {
     if (this.addonCheckInterval) {
       clearInterval(this.addonCheckInterval);
       this.addonCheckInterval = null;
+    }
+    if (this.accountCheckTimer) {
+      clearInterval(this.accountCheckTimer);
+      this.accountCheckTimer = null;
     }
     this.closeWatchers();
     this.watchersArmed = false;
@@ -679,6 +771,67 @@ export default class WowAddonSync {
       clearTimeout(this.svTimer);
       this.svTimer = null;
     }
+    this.cancelInstallRetry();
+  }
+
+  private cancelInstallRetry(): void {
+    if (this.installRetryTimer) {
+      clearTimeout(this.installRetryTimer);
+      this.installRetryTimer = null;
+    }
+    this.installRetries = 0;
+  }
+
+  /** `again` re-runs the operation that failed. */
+  private scheduleInstallRetry(again: () => Promise<unknown>): void {
+    if (
+      this.stopped ||
+      this.installRetryTimer ||
+      this.installRetries >= MAX_INSTALL_RETRIES
+    ) {
+      return;
+    }
+    this.installRetries += 1;
+    this.installRetryTimer = setTimeout(() => {
+      this.installRetryTimer = null;
+      again().catch(() => {});
+    }, INSTALL_RETRY_MS);
+    this.installRetryTimer.unref?.();
+  }
+
+  /**
+   * Run a sync again. Signed out, a sync never reaches the install, so install
+   * on its own. A sync asked for by hand stays one: the retry must not stop at
+   * auto-sync being off, or at a server without bundles.
+   */
+  private retrySync(
+    force: boolean,
+    automatic: boolean,
+  ): Promise<AddonSyncStatus> {
+    return CloudClient.getInstance().signInSnapshot().state === 'connected'
+      ? this.startSync(force, automatic)
+      : this.startInstall(false, { automatic });
+  }
+
+  /** `installBundledAddons`, with a retry on the way if it fails. */
+  private async installOrRetry(
+    addonsDir: string,
+    again: () => Promise<unknown>,
+    opts: { force?: boolean } = {},
+  ): Promise<InstallResult> {
+    try {
+      const res = await installBundledAddons(
+        this.bundledRoot(),
+        addonsDir,
+        opts,
+      );
+      this.cancelInstallRetry();
+      this.unfinishedInstall = null;
+      return res;
+    } catch (error) {
+      this.scheduleInstallRetry(again);
+      throw error;
+    }
   }
 
   private closeWatchers(): void {
@@ -690,6 +843,22 @@ export default class WowAddonSync {
       }
     }
     this.svWatchers = [];
+  }
+
+  /**
+   * A base setting changed. A WoW folder found just now, with the raider
+   * already signed in, gets its sync here rather than at the next plan change.
+   */
+  public async reconfigure(): Promise<void> {
+    const before = this.status.wowRetailPath;
+    const { wowRetailPath } = await this.refreshEnvironment();
+    if (
+      wowRetailPath &&
+      wowRetailPath !== before &&
+      CloudClient.getInstance().signInSnapshot().state === 'connected'
+    ) {
+      await this.syncNow(false, true);
+    }
   }
 
   /** Re-resolve WoW paths (e.g. after `retailLogPath` or override changes). */
@@ -705,12 +874,11 @@ export default class WowAddonSync {
 
     if (addonsDir !== this.lastAddonsDir) {
       this.lastAddonsDir = addonsDir;
+      this.unfinishedInstall = null; // that was another WoW folder
       this.lastEtag = null;
     }
 
-    if (!this.watchersArmed || resolved.dir !== this.watchedRetailDir) {
-      this.armSavedVariablesWatchers(resolved.dir);
-    }
+    this.refreshWatchers(resolved.dir);
 
     const [bundled, installed, dataHash] = await Promise.all([
       readBundledManifest(this.bundledRoot()).catch(() => null),
@@ -777,11 +945,35 @@ export default class WowAddonSync {
     });
   }
 
+  /**
+   * (Re-)arm the SavedVariables watchers when the WoW folder or its account
+   * folders changed, or a watcher failed. True when folders changed under us,
+   * in which case they are also scanned: a file may already be waiting.
+   */
+  private refreshWatchers(retailDir: string | null): boolean {
+    if (this.stopped) return false;
+    const sameDir = this.watchersArmed && retailDir === this.watchedRetailDir;
+    if (
+      sameDir &&
+      !this.watcherFailed &&
+      accountsSignature(
+        retailDir ? findSavedVariablesLocations(retailDir) : [],
+      ) === this.watchedSignature
+    ) {
+      return false;
+    }
+    this.armSavedVariablesWatchers(retailDir);
+    if (sameDir) this.scheduleSavedVariablesScan();
+    return sameDir;
+  }
+
   private armSavedVariablesWatchers(retailDir: string | null): void {
     this.closeWatchers();
+    this.watcherFailed = false;
     this.watchersArmed = true;
     this.watchedRetailDir = retailDir;
     this.svLocations = retailDir ? findSavedVariablesLocations(retailDir) : [];
+    this.watchedSignature = accountsSignature(this.svLocations);
 
     for (const loc of this.svLocations) {
       try {
@@ -791,6 +983,7 @@ export default class WowAddonSync {
           }
         });
         watcher.on('error', (err) => {
+          this.watcherFailed = true;
           console.warn(
             `[WowAddonSync] SavedVariables watcher error (${loc.account}):`,
             String(err),
@@ -848,6 +1041,16 @@ export default class WowAddonSync {
    * disk writes and network fetches never race.
    */
   public syncNow(force = false, automatic = false): Promise<AddonSyncStatus> {
+    // Any newer sync takes over from a pending install retry.
+    this.cancelInstallRetry();
+    return this.startSync(force, automatic);
+  }
+
+  private startSync(
+    force: boolean,
+    automatic: boolean,
+  ): Promise<AddonSyncStatus> {
+    if (this.stopped) return Promise.resolve(this.getStatus());
     if (automatic && (!this.status.autoSync || !this.serverSupportsBundle)) {
       return Promise.resolve(this.getStatus());
     }
@@ -880,7 +1083,11 @@ export default class WowAddonSync {
 
   private async performSync(
     force: boolean,
-    opts: { automatic?: boolean; installResult?: InstallResult } = {},
+    opts: {
+      automatic?: boolean;
+      installResult?: InstallResult;
+      repair?: boolean;
+    } = {},
   ): Promise<AddonSyncStatus> {
     await this.downloadedReady;
     await this.refreshEnvironment();
@@ -912,14 +1119,32 @@ export default class WowAddonSync {
       }
     }
 
+    // Checked before every write below: after a sign-out or account switch,
+    // whatever this sync still holds belongs to someone else.
+    const session = this.signInSession;
+    const stale = () => this.signInSession !== session;
+    const drop = () => {
+      // Still (or again) signed in: run again for the account that is now.
+      if (client.signInSnapshot().state === 'connected') {
+        this.pendingResync = true;
+        if (!opts.automatic) this.pendingManual = true;
+      }
+      return this.getStatus();
+    };
+
     this.updateStatus({ state: 'syncing', error: null });
 
     try {
       let installRes = opts.installResult;
       if (!installRes) {
-        installRes = await installBundledAddons(this.bundledRoot(), addonsDir);
+        const automatic = Boolean(opts.automatic);
+        // An automatic retry is never forced.
+        installRes = await this.installOrRetry(addonsDir, () =>
+          this.retrySync(!automatic && force, automatic),
+        );
         this.noteAddonInstall(installRes);
       }
+      if (stale()) return drop();
 
       // Do not create an orphan RoomForty_Data addon before the bundled RoomForty
       // addon exists (or is already installed).
@@ -945,6 +1170,10 @@ export default class WowAddonSync {
         interfaceVersion: installRes.interfaceVersion ?? undefined,
       };
 
+      // Repair asks for the whole bundle too: a 304 writes nothing.
+      const rewrite = force || Boolean(opts.repair);
+      if (opts.repair) this.lastEtag = null;
+
       if (force) {
         this.lastEtag = null;
         this.serverSupportsBundle = true;
@@ -954,12 +1183,18 @@ export default class WowAddonSync {
       if (this.lastEtag) {
         const diskHash = await readInstalledDataHash(addonsDir);
         const expected = unquoteEtag(this.lastEtag);
-        if (!diskHash || !expected || diskHash !== expected) {
+        if (
+          !diskHash ||
+          !expected ||
+          diskHash !== expected ||
+          !(await isDataIntact(addonsDir))
+        ) {
           this.lastEtag = null;
         }
       }
 
       let bundleRes = await client.addonBundleRequest(this.lastEtag);
+      if (stale()) return drop();
 
       if (bundleRes.status === 404) {
         this.serverSupportsBundle = false;
@@ -978,6 +1213,7 @@ export default class WowAddonSync {
           this.bundledRoot(),
           addonsDir,
         ).catch(() => this.status.addons);
+        if (stale()) return drop();
         return this.updateStatus({
           state: 'serverUnsupported',
           installedVersion: installRes.installedVersion,
@@ -993,8 +1229,10 @@ export default class WowAddonSync {
       if (bundleRes.status === 304) {
         const diskHash = await readInstalledDataHash(addonsDir);
         const expected = unquoteEtag(this.lastEtag);
+        if (stale()) return drop();
         if (diskHash && expected && diskHash === expected) {
           await ensureDataToc(addonsDir, tocOpts);
+          if (stale()) return drop();
           if (
             (this.canImportAwards || this.serverPersonal) &&
             this.svLocations.length > 0
@@ -1005,6 +1243,7 @@ export default class WowAddonSync {
             this.bundledRoot(),
             addonsDir,
           ).catch(() => this.status.addons);
+          if (stale()) return drop();
           return this.updateStatus({
             state: 'synced',
             installedVersion: installRes.installedVersion,
@@ -1013,12 +1252,15 @@ export default class WowAddonSync {
             addons,
             bundleHash: diskHash,
             lastSyncedAt: Date.now(),
+            planCount: this.lastPlans.count,
+            syncedPlanIds: this.lastPlans.ids,
             error: null,
           });
         }
         // Disk file disappeared or hash drifted while 304 was in flight: refetch full bundle.
         this.lastEtag = null;
         bundleRes = await client.addonBundleRequest(null);
+        if (stale()) return drop();
       }
 
       if (bundleRes.status !== 200 || !isBundlePayload(bundleRes.data)) {
@@ -1026,11 +1268,17 @@ export default class WowAddonSync {
       }
 
       const bundle = bundleRes.data;
-      const writeRes = await writeDataAddon(addonsDir, bundle, tocOpts);
+      const writeRes = await writeDataAddon(addonsDir, bundle, {
+        ...tocOpts,
+        stale,
+        rewrite,
+      });
+      if (stale()) return drop();
 
       this.lastEtag = bundleRes.etag ?? `"${writeRes.bundleHash}"`;
       const syncedPlanIds = extractPlanIds(bundle);
       const planCount = Array.isArray(bundle.plans) ? bundle.plans.length : 0;
+      this.lastPlans = { ids: syncedPlanIds, count: planCount };
 
       // Only officers/MLs (`loot.scope === 'guild'`) should scan and upload SavedVariables awards.
       const lootScope = extractLootScope(bundle);
@@ -1058,6 +1306,7 @@ export default class WowAddonSync {
         this.bundledRoot(),
         addonsDir,
       ).catch(() => this.status.addons);
+      if (stale()) return drop();
 
       return this.updateStatus({
         state: 'synced',
@@ -1074,6 +1323,7 @@ export default class WowAddonSync {
     } catch (error) {
       const msg = describeError(error);
       console.warn('[WowAddonSync] Sync failed:', msg);
+      if (stale()) return drop();
       return this.updateStatus({
         state: 'error',
         error: msg,
@@ -1109,6 +1359,15 @@ export default class WowAddonSync {
     repair = false,
     opts: { automatic?: boolean } = {},
   ): Promise<AddonSyncStatus> {
+    this.cancelInstallRetry();
+    return this.startInstall(repair, opts);
+  }
+
+  private startInstall(
+    repair: boolean,
+    opts: { automatic?: boolean },
+  ): Promise<AddonSyncStatus> {
+    if (this.stopped) return Promise.resolve(this.getStatus());
     const run = async (): Promise<AddonSyncStatus> => {
       while (this.inFlight) {
         await this.inFlight.catch(() => {});
@@ -1120,20 +1379,27 @@ export default class WowAddonSync {
         throw new Error('WoW _retail_ folder is not configured');
       }
 
-      const hadBundledInstalled =
-        env.installedVersion !== null ||
-        env.addons.some(
+      const isMissing =
+        env.installedVersion === null &&
+        !env.addons.some(
           (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
         );
       // An automatic install (a downloaded update) only updates addons that
       // are installed with auto-sync on, and never turns auto-sync back on.
-      if (opts.automatic && (!env.autoSync || !hadBundledInstalled)) {
+      if (opts.automatic && (!env.autoSync || isMissing)) {
         return env;
       }
+      const first = this.unfinishedInstall ?? {
+        wasMissing: isMissing,
+        autoSync: env.autoSync,
+      };
+      if (!opts.automatic) this.unfinishedInstall = first;
 
-      const res = await installBundledAddons(
-        this.bundledRoot(),
+      const res = await this.installOrRetry(
         env.addonsDir,
+        opts.automatic
+          ? () => this.retrySync(false, true)
+          : () => this.startInstall(repair, { automatic: false }),
         { force: repair },
       );
       if (!res.bundledVersion) {
@@ -1144,8 +1410,15 @@ export default class WowAddonSync {
       this.noteAddonInstall(res);
 
       // C4: Re-installing from a cleanly uninstalled/disabled state opts the
-      // raider back into auto-sync so RoomForty_Data doesn't stay missing.
-      if (!repair && !hadBundledInstalled && !env.autoSync) {
+      // raider back into auto-sync so RoomForty_Data doesn't stay missing. Not
+      // when it was on at first: then they have just turned it off. A Repair
+      // counts too: that is what the button says once an Install failed halfway.
+      if (
+        !opts.automatic &&
+        first.wasMissing &&
+        !first.autoSync &&
+        !env.autoSync
+      ) {
         this.cfg.set('addonAutoSync', true);
       }
 
@@ -1156,9 +1429,9 @@ export default class WowAddonSync {
       const refreshed = await this.refreshEnvironment();
       if (
         CloudClient.getInstance().signInSnapshot().state === 'connected' &&
-        (refreshed.autoSync || !refreshed.bundleHash)
+        (repair || refreshed.autoSync || !refreshed.bundleHash)
       ) {
-        return this.performSync(false, { installResult: res });
+        return this.performSync(false, { installResult: res, repair });
       }
       return refreshed;
     };
@@ -1201,6 +1474,7 @@ export default class WowAddonSync {
         throw new Error('WoW _retail_ folder is not configured');
       }
 
+      this.unfinishedInstall = null;
       const res = await uninstallManagedAddons(
         this.bundledRoot(),
         env.addonsDir,
@@ -1377,11 +1651,24 @@ export default class WowAddonSync {
           // unreadable file: skip
         }
       }
+      // Switched account (or signed out) during the read: these edits must not
+      // go up under whoever is signed in now.
+      if (this.personalSession !== session) return;
       const known = this.serverPersonal;
       if (!known) return;
       const local = mergeFiles(dbs, known.owner || null);
       const toSend = bucketsToUpload(local, known.buckets);
       const count = Object.keys(toSend).length;
+      // A file stamped for another account is skipped on purpose; say so.
+      const otherAccount = dbs.some((db) => {
+        const { owner } = extractPersonal(db);
+        return Boolean(owner && known.owner && owner !== known.owner);
+      });
+      const note = otherAccount ? OTHER_ACCOUNT_NOTE : null;
+      const shown = this.status.personal?.error ?? null;
+      if (note ? shown !== note : shown === OTHER_ACCOUNT_NOTE) {
+        this.setPersonalStatus({ error: note });
+      }
       if (count === 0) return;
 
       const res = await client.addonPersonalRequest('put', {
@@ -1413,7 +1700,7 @@ export default class WowAddonSync {
         this.setPersonalStatus({
           lastUploadAt: Date.now(),
           uploadedBuckets: (this.status.personal?.uploadedBuckets ?? 0) + count,
-          error: null,
+          error: note,
         });
         console.info(
           `[WowAddonSync] Uploaded ${count} personal reminder bucket(s)`,
@@ -1640,6 +1927,8 @@ export default class WowAddonSync {
           if (!request.autoSync) {
             this.updateStatus({ autoSync: false });
             this.clearTransientTimers();
+            // Their choice from here on: finishing an install keeps it off.
+            if (this.unfinishedInstall) this.unfinishedInstall.autoSync = true;
             if (!this.pendingManual) {
               this.pendingResync = false;
               this.pendingForce = false;

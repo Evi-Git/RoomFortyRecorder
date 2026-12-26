@@ -54,6 +54,7 @@ import {
   pruneSelection,
   sortedPlayers,
   toggleSelected,
+  tonightStarted,
   weeksOf,
 } from './logic';
 
@@ -438,10 +439,8 @@ const MonthTab = () => {
           onRemove={(id) => away.send(removeAway(id))}
           onEnd={(row) => {
             if (!me.discordId) return;
-            // Ends it the day before `open`: tonight stays away once its
-            // raid has started.
-            const open = awayOpenDate(config.data, Date.now());
-            away.send(endAwayOps(row, open, me.discordId));
+            const started = tonightStarted(config.data, now);
+            away.send(endAwayOps(row, today, me.discordId, started));
           }}
           upcomingMine={rows.filter((r) => r.mine).length}
           guildZone={guildZone}

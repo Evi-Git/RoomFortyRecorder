@@ -64,6 +64,7 @@ export const createDiscordRoles = ({
   now = Date.now,
   wait = sleep,
   warn = (line) => console.warn(line),
+  cacheMs = ROLE_CACHE_MS,
 }) => {
   const configured = Boolean(botToken && guildId);
   const guildPath = `${api}/guilds/${encodeURIComponent(guildId || '')}`;
@@ -74,7 +75,7 @@ export const createDiscordRoles = ({
   let roleLookup = null;
 
   const guildRoleNames = async () => {
-    if (roleCache.at > 0 && now() - roleCache.at < ROLE_CACHE_MS) return roleCache.names;
+    if (roleCache.at > 0 && now() - roleCache.at < cacheMs) return roleCache.names;
     // Requests arriving together share one lookup; if Discord fails, the last
     // list we had (even stale) is better than none.
     roleLookup ??= (async () => {
@@ -111,7 +112,7 @@ export const createDiscordRoles = ({
 
   const fresh = (discordId) => {
     const hit = cache.get(discordId);
-    return hit && now() - hit.at < ROLE_CACHE_MS ? hit : null;
+    return hit && now() - hit.at < cacheMs ? hit : null;
   };
   /** Fresh and not a failure: roles we actually know. */
   const known = (discordId) => {
@@ -192,7 +193,7 @@ export const createDiscordRoles = ({
       const meanwhile = known(discordId);
       if (meanwhile) return meanwhile.names;
       const names = before ? before.names : null;
-      cache.set(discordId, { at: now() - ROLE_CACHE_MS + ROLE_RETRY_MS, names, failed: true });
+      cache.set(discordId, { at: now() - cacheMs + ROLE_RETRY_MS, names, failed: true });
       return names;
     }
   };

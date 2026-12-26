@@ -21,7 +21,7 @@ local PAN_PIXELS = 500 -- a second, at the very edge
 local LEAD_IN = 5 -- the playhead starts this long before your first line
 local FOLLOW_AT, FOLLOW_TO = 0.8, 0.15 -- the view turns the page under the playhead
 local ORPHAN_ROWS, ORPHAN_ROW_H = 8, 30
-local HEAD_W = 46
+local HEAD_W = Canvas.HEAD_W
 
 local REFUSED = {
   empty = "Nothing to %s.",
@@ -141,6 +141,24 @@ local function orphanText(orphan)
   end
   if f.countdown then
     say(f.countdown == 0 and "no countdown" or "countdown " .. f.countdown)
+  end
+  if f.spellId or f.itemId then
+    say(f.spellId and "another spell" or "an item")
+  end
+  if f.displayType or f.colors or f.duration then
+    say("another look")
+  end
+  if f.ttsDisabled then
+    say("voice off")
+  end
+  if f.ttsTimer then
+    say("earlier cue")
+  end
+  if f.glowUnits then
+    say("glow")
+  end
+  if f.tag then
+    say("one spec only")
   end
   local kind = string.match(orphan.id, "^note:") and "A note" or "A cooldown"
   return kind .. ": " .. table.concat(parts, ", ")
@@ -461,6 +479,9 @@ local function setHead(x)
 end
 
 local function stopScrub()
+  if scrubbing and ui.frame:IsShown() then
+    host.redraw() -- the ruler leaves room for the start point
+  end
   scrubbing = false
   if w.ruler then
     w.ruler:SetScript("OnUpdate", nil)
@@ -945,6 +966,7 @@ end
 --- Before the canvas draws.
 function Edit.Decorate(scene)
   scene.selected, scene.dragging = selected, drag and not drag.copy and drag or nil -- a copy leaves the line
+  scene.head = not simulating and Edit.StartTime() or nil
 end
 
 --- After it drew.

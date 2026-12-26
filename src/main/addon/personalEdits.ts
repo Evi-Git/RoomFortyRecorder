@@ -142,6 +142,20 @@ const parseFields = (v: unknown): PersonalOverrideFields => {
   if (typeof v.text === 'string') out.text = v.text;
   if (typeof v.soundName === 'string') out.soundName = v.soundName;
   if (typeof v.ttsText === 'string') out.ttsText = v.ttsText;
+  const spellId = num(v.spellId);
+  if (spellId !== null) out.spellId = spellId;
+  const itemId = num(v.itemId);
+  if (itemId !== null) out.itemId = itemId;
+  if (typeof v.displayType === 'string') out.displayType = v.displayType;
+  if (Array.isArray(v.colors)) out.colored = true;
+  const duration = num(v.duration);
+  if (duration !== null) out.duration = duration;
+  if (typeof v.ttsDisabled === 'boolean') out.ttsDisabled = v.ttsDisabled;
+  const ttsTimer = num(v.ttsTimer);
+  if (ttsTimer !== null) out.ttsTimer = ttsTimer;
+  if (Array.isArray(v.glowUnits))
+    out.glowUnits = v.glowUnits.filter((n) => typeof n === 'string');
+  if (typeof v.tag === 'string') out.tag = v.tag;
   return out;
 };
 
