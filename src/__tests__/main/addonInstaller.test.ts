@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
+  atomicWriteFile,
   inspectManagedAddons,
   installBundledAddons,
   isSafeManifestPath,
@@ -703,6 +704,30 @@ describe('addonInstaller & SavedVariables locator', () => {
     );
     const tampered = await inspectManagedAddons(bundled, addons);
     expect(tampered.find((a) => a.id === 'RoomForty')?.state).toBe('modified');
+  });
+
+  test('a rename refused for a moment is retried in place', async () => {
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'rf-ren-'));
+    const real = fs.promises.rename;
+    let refused = 0;
+    const spy = jest
+      .spyOn(fs.promises, 'rename')
+      .mockImplementation(async (from, to) => {
+        if (refused < 2) {
+          refused += 1;
+          throw Object.assign(new Error('EBUSY: rename'), { code: 'EBUSY' });
+        }
+        return real(from, to);
+      });
+    try {
+      const target = path.join(dir, 'A.lua');
+      await atomicWriteFile(target, 'new');
+      expect(await fs.promises.readFile(target, 'utf8')).toBe('new');
+      expect(await fs.promises.readdir(dir)).toEqual(['A.lua']);
+    } finally {
+      spy.mockRestore();
+      await fs.promises.rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -567,7 +567,7 @@ end
 --- Called on PLAYER_LOGIN: if a prior session crashed mid-pull while CVars were
 --- muted, restore them whenever not currently in an encounter and still "0".
 function Audio.RestoreStaleCombatMute()
-  if type(IsEncounterInProgress) == "function" and IsEncounterInProgress() then
+  if RF.EncounterInProgress() then
     return false
   end
   local db = RF.Profile and RF.Profile.GetDB()

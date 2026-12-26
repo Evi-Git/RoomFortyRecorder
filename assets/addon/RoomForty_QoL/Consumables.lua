@@ -315,10 +315,11 @@ function Consumables.HandleSpellCast(unit, spellId, now)
   return false
 end
 
-function Consumables.HandleCommsDrop(payload, _, now)
+function Consumables.HandleCommsDrop(payload, sender, now)
   if not Consumables.ValidatePayload(payload) or not Consumables.IsTypeEnabled(payload.k) then return false end
   local label = Consumables.ResolveSpellLabel(payload.s)
-  local caster = Consumables.SanitizeText(QoL.ShortName(payload.c), 24)
+  -- Everyone reports only their own casts: the name is the sender's, not the payload's.
+  local caster = Consumables.SanitizeText(QoL.ShortName(sender), 24)
   if not label or caster == "" then return false end
   if Consumables.ShouldDedupe(RF.AddonKey(caster), payload.k, now) then return false end
   presentNotice({ k = payload.k, s = RF.SafeNumber(payload.s), n = label, c = caster })

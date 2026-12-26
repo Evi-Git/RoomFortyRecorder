@@ -33,6 +33,7 @@ import BulkPanel from './BulkPanel';
 import MonthGrid, { NightInfo } from './MonthGrid';
 import NightDetail from './NightDetail';
 import {
+  awayOpenDate,
   awayRows,
   bulkOps,
   countPosted,
@@ -53,6 +54,7 @@ import {
   pruneSelection,
   sortedPlayers,
   toggleSelected,
+  tonightStarted,
   weeksOf,
 } from './logic';
 
@@ -412,6 +414,7 @@ const MonthTab = () => {
         <AwaySection
           rows={rows}
           today={today}
+          open={awayOpenDate(config.data, now)}
           players={awayPlayers}
           defaultPid={me.pid}
           canPickPlayer={me.calendarEdit}
@@ -436,7 +439,8 @@ const MonthTab = () => {
           onRemove={(id) => away.send(removeAway(id))}
           onEnd={(row) => {
             if (!me.discordId) return;
-            away.send(endAwayOps(row, today, me.discordId));
+            const started = tonightStarted(config.data, now);
+            away.send(endAwayOps(row, today, me.discordId, started));
           }}
           upcomingMine={rows.filter((r) => r.mine).length}
           guildZone={guildZone}

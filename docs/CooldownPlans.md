@@ -30,13 +30,14 @@ rows:     raiders, one per character: name, realm, class, spec, order, inactive
 cds:      cooldowns: row (a row id), spellId, t (seconds from the pull start, 0 to 1800),
           optional ph/pt (phase and seconds from its start, for NSRT), note, anchor
           (the boss cast it covers: spellId and which cast), timer ('pull' or
-          'phase': which clock the time is shown and sent on), countdown (1 to 10
-          seconds, NSRT). Timer 'phase' (the default when the timeline has
+          'phase': which clock the time is shown and sent on), countdown (0 to 10
+          seconds, 0 = none), optional itemId, showSpellId and the look fields
+          (below). Timer 'phase' (the default when the timeline has
           phases) makes ph/pt the cast's real time: on another reference pull it
           sits at that pull's phase start plus pt, like WoWUtils' "Dynamic Timer
           from Phase"; t is where it was placed. Timer 'pull' keeps t.
 notes:    free notes on the timeline: t, text, optional ph/pt, who (who it is for),
-          timer, countdown
+          timer, countdown, spellId or itemId (its icon), and the look fields
 abilities: boss abilities by spell id: kind (raid, tank, soak, debuff, move or
           other, for colours and filters), optional hidden. Missing until an
           officer sets one.
@@ -47,8 +48,35 @@ abilities: boss abilities by spell id: kind (raid, tank, soak, debuff, move or
 means everyone (`WHO_PATTERN` in `model.ts` is the same pattern). Ability keys
 are decimal spell ids (`^[1-9][0-9]{0,6}$`); an ability is set whole or by
 `kind` / `hidden`, and removed whole or by `hidden`. `ph`, `pt`, `note`,
-`anchor`, `timer` and `countdown` can be removed from a cooldown, `ph`, `pt`,
-`who`, `timer` and `countdown` from a note. There is no increment for them.
+`anchor`, `timer`, `countdown`, `itemId`, `showSpellId` and every look field
+can be removed from a cooldown (its `spellId` can't), `ph`, `pt`, `who`,
+`timer`, `countdown`, `spellId`, `itemId` and every look field from a note.
+There is no increment for them.
+
+### How a line looks and sounds
+
+All optional, on a cooldown or a note, directly on the line. A missing field is
+the raider's own default. A list is always set whole. The limits and good and
+bad values are pinned in `tools/addon/plan-look-contract.json`.
+
+| Field | Value | In game |
+| --- | --- | --- |
+| `displayType` | `icontext`, `text`, `icon`, `bar`, `circle` | style |
+| `colors` | 4 numbers, each 0 to 1 | text, bar and glow color |
+| `duration` | 1 to 60 | seconds on screen before its time |
+| `ttsDisabled` | boolean | voice off |
+| `ttsText` | 1 to 200 characters | spoken instead of the shown text |
+| `ttsTimer` | 0 to 30 | voice or sound this many seconds early |
+| `soundName` | 1 to 100 characters | built-in or SharedMedia sound |
+| `glowUnits` | 1 to 10 names (1 to 64, no spaces, control characters or `; : , \|`) | raid frames that glow for the line's raider |
+| `countdown` | whole number 0 to 10 | 0 = no countdown |
+| `itemId` | 1 to 9999999 | the item it is about |
+| `showSpellId` | 1 to 9999999, cooldowns only | that spell's icon and name instead |
+| `spellId` | 1 to 9999999, on a note | its icon |
+
+A cooldown about an item has both `itemId` and `spellId`, the item's use spell:
+the lanes, coverage, recharge marks and the Dashboard check all read
+`spellId`. It shows `showSpellId`, else `itemId`, else `spellId`.
 
 Ids are a letter and lower-case letters or digits: `r...` rows, `c...`
 cooldowns, `n...` notes (`newId` makes them). Texts hold no control
@@ -93,6 +121,8 @@ pulled, for people who may see plans but not the Dashboard:
   imported pulls never count; flex Mythic counts as Mythic), newest
   `lastPullAt` (ms) first. `hasTimeline` is true when a kill has its full log,
   or a boss timeline saved from it (kept after the log is cleaned up).
+  The answer also has `planLook: true`: this server takes the look fields. The
+  app offers them only then, since an older server refuses the whole batch.
 - `GET /api/guild/:guild/plans/roster?encounterId=&difficultyId=` answers
   `{ players: [{ name, realm, class, specId, pulls, lastSeenAt, member }] }`:
   the raiders in that boss and difficulty's newest 10 pulls that have a report

@@ -11,6 +11,8 @@
 --   * Phase detection: hooks BigWigs (`BigWigs_SetStage`), DBM (`DBM_SetStage`),
 --     and falls back to Data.lua `bossTimelines[enc-diff].phases` timestamps so
 --     phase-relative reminders keep working with zero CLEU.
+--   * One clock: `state.phase` counts as Northern Sky notes do: 1, 2, 2.5 (an
+--     intermission), 3. It never repeats a number, also where a boss mod does.
 
 local RF = _G.RoomForty
 local Bus = {}
@@ -26,6 +28,11 @@ local state = {
   phase = 1,
   phaseStartedAt = 0,
   phaseSource = "pull",
+  -- The last phase that isn't a guess from the saved times, and who said so.
+  realPhase = 1,
+  bossMod = nil,
+  bossStage = nil, -- the boss mod's own number for it
+  savedPhases = nil,
   pullEndAt = 0,
   breakEndAt = 0,
   lastBossHealth = nil,
@@ -56,6 +63,101 @@ function Bus.HasBossMod()
   return hookedBigWigs or hookedDBM
 end
 
+-- ---- Phase numbers ---------------------------------------------------------
+
+local NUMBER_WORDS = { one = 1, two = 2, three = 3, four = 4, five = 5, six = 6, seven = 7, eight = 8, nine = 9, ten = 10 }
+
+-- 3 for "Stage Three: ...", "Phase 3" and "P3"; nil when the label has no whole number.
+local function labelNumber(label)
+  local text = string.lower(tostring(label or ""))
+  local word = string.match(text, "%f[%a]stage%s+([%w%.]+)") or string.match(text, "%f[%a]phase%s+([%w%.]+)")
+    or string.match(text, "%f[%w]p(%d[%d%.]*)")
+  local n = word and (NUMBER_WORDS[word] or tonumber(word))
+  return n and n % 1 == 0 and n or nil
+end
+
+local function isIntermission(phase)
+  if type(phase.intermission) == "boolean" then
+    return phase.intermission
+  end
+  return string.find(string.lower(tostring(phase.label or "")), "intermission", 1, true) ~= nil
+end
+
+-- A second intermission in a row goes halfway to the next whole number (1.5, 1.75).
+local function nextStage(last, half)
+  local whole = math.floor(last) + 1
+  return half and (last + whole) / 2 or whole
+end
+
+--- Number a saved timeline's phases as the clock does: writes `stage` next to `n`
+--- (`n` counts every phase and is what plans store). Returns them in time order.
+function Bus.NumberPhases(phases)
+  local order = {}
+  for i = 1, type(phases) == "table" and #phases or 0 do
+    local p = phases[i]
+    if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
+      order[#order + 1] = p
+    end
+  end
+  table.sort(order, function(a, b)
+    if a.t ~= b.t then
+      return a.t < b.t
+    end
+    return a.n < b.n
+  end)
+  local last = 0
+  for i = 1, #order do
+    last = nextStage(last, i > 1 and isIntermission(order[i]))
+    order[i].stage = last
+  end
+  return order
+end
+
+--- The saved phases of the boss being fought: their labels place a boss mod's stage.
+function Bus.SetSavedPhases(phases)
+  local order = Bus.NumberPhases(phases)
+  state.savedPhases = #order > 1 and order or nil
+end
+
+-- The phase a boss mod's `stage` starts. Its number is only a name: bosses repeat
+-- them (1, 2, 1, 2), so a change is the next phase, unless a later saved phase has
+-- that same number in its label (an intermission was skipped).
+local function phaseForStage(stage, isFirst)
+  local base, saved = state.realPhase, state.savedPhases
+  local here, later = nil, nil
+  for i = 1, #(saved or {}) do
+    local p = saved[i]
+    local number = p.stage % 1 == 0 and labelNumber(p.label) or nil
+    if p.stage == base then
+      here = number
+    elseif p.stage > base and number == stage and not later then
+      later = p.stage
+    end
+  end
+  if isFirst and stage == (here or base) then
+    return base
+  end
+  if later then
+    return later
+  end
+  -- With nothing saved to count along, the mod's own number is the best there is.
+  if stage > base and (not saved or (isFirst and stage == state.phase)) then
+    return stage
+  end
+  if isFirst and stage < base then
+    return base
+  end
+  return nextStage(base, stage % 1 > 0)
+end
+
+local function resetPhase(t)
+  state.phase = 1
+  state.phaseStartedAt = t
+  state.phaseSource = "pull"
+  state.realPhase = 1
+  state.bossMod, state.bossStage = nil, nil
+end
+
 local function persistActiveEncounter()
   local db = RF.Profile and RF.Profile.GetDB()
   if type(db) ~= "table" then
@@ -70,7 +172,11 @@ local function persistActiveEncounter()
       startedEpoch = RF.ServerTime() - math.max(0, RF.Now() - state.startedAt),
       phase = state.phase,
       phaseStartedEpoch = RF.ServerTime() - math.max(0, RF.Now() - state.phaseStartedAt),
+      -- `GetTime` runs on over a /reload and is exact; server time is whole seconds.
+      startedClock = state.startedAt,
+      phaseStartedClock = state.phaseStartedAt,
       phaseSource = state.phaseSource,
+      realPhase = state.realPhase,
     }
   else
     db.activeEncounter = nil
@@ -85,9 +191,8 @@ function Bus.StartEncounter(encounterId, encounterName, difficultyId, groupSize,
   state.difficultyId = RF.SafeNumber(difficultyId, 16)
   state.groupSize = RF.SafeNumber(groupSize, 20)
   state.startedAt = t
-  state.phase = 1
-  state.phaseStartedAt = t
-  state.phaseSource = "pull"
+  resetPhase(t)
+  state.savedPhases = nil -- `ENCOUNTER_STARTED` loads this boss's
   state.pullEndAt = 0
   state.lastBossHealth = nil
   if state.breakEndAt > 0 then
@@ -114,10 +219,22 @@ function Bus.EndEncounter(encounterId, encounterName, difficultyId, groupSize, s
   RF.FireCallback("ENCOUNTER_ENDED", info)
 end
 
---- Recover encounter clocks after a mid-pull `/reload` when WoW reports
---- `IsEncounterInProgress() == true`.
-function Bus.RecoverEncounterOnLogin(now)
-  if type(IsEncounterInProgress) ~= "function" or not IsEncounterInProgress() then
+-- Seconds since a saved moment, by `GetTime` when it agrees with the server's time.
+local function savedElapsed(epoch, clock, epochNow, now)
+  local byServer = math.max(0, epochNow - (tonumber(epoch) or epochNow))
+  local byClock = tonumber(clock) and now - clock
+  return byClock and math.abs(byClock - byServer) <= 2 and math.max(0, byClock) or byServer
+end
+
+-- After a real login the saved pull may be over and another one running: only a quick
+-- way back in still counts as the same pull.
+local RELOG_SECONDS = 60
+
+--- Recover encounter clocks after a mid-pull `/reload` (or a quick relog, `isRelog`)
+--- when WoW reports `IsEncounterInProgress() == true`. Otherwise we are in a fight
+--- that began at an unknown time, and play nothing.
+function Bus.RecoverEncounterOnLogin(now, isRelog)
+  if not RF.EncounterInProgress() then
     local db = RF.Profile and RF.Profile.GetDB()
     if type(db) == "table" then
       db.activeEncounter = nil
@@ -128,9 +245,12 @@ function Bus.RecoverEncounterOnLogin(now)
   local saved = type(db) == "table" and db.activeEncounter or nil
   local t = now or RF.Now()
   local epochNow = RF.ServerTime()
+  if isRelog and type(saved) == "table" and epochNow - (tonumber(saved.leftEpoch) or 0) >= RELOG_SECONDS then
+    saved = nil
+  end
   if type(saved) == "table" and tonumber(saved.encounterId) and (epochNow - (tonumber(saved.startedEpoch) or 0)) < 1800 then
-    local elapsed = math.max(0, epochNow - (tonumber(saved.startedEpoch) or epochNow))
-    local phaseElapsed = math.max(0, epochNow - (tonumber(saved.phaseStartedEpoch) or epochNow))
+    local elapsed = savedElapsed(saved.startedEpoch, saved.startedClock, epochNow, t)
+    local phaseElapsed = savedElapsed(saved.phaseStartedEpoch, saved.phaseStartedClock, epochNow, t)
     state.inEncounter = true
     state.encounterId = saved.encounterId
     state.encounterName = saved.encounterName or "Boss"
@@ -139,12 +259,19 @@ function Bus.RecoverEncounterOnLogin(now)
     state.startedAt = t - elapsed
     state.phase = tonumber(saved.phase) or 1
     state.phaseStartedAt = t - phaseElapsed
-    state.phaseSource = saved.phaseSource or "pull"
+    -- Never a boss mod: BigWigs doesn't engage again after a /reload, so the saved
+    -- times go on until one does report.
+    state.phaseSource = "recovered"
+    state.realPhase = tonumber(saved.realPhase) or state.phase
+    state.bossMod, state.bossStage = nil, nil
     if RF.Comms then
       RF.Comms.SetInEncounter(true)
     end
     RF.FireCallback("ENCOUNTER_RECOVERED", state)
     return true
+  end
+  if type(db) == "table" then
+    db.activeEncounter = nil -- or the next /reload would bring the old pull back
   end
   state.inEncounter = true
   state.encounterId = nil
@@ -152,9 +279,7 @@ function Bus.RecoverEncounterOnLogin(now)
   state.difficultyId = 0
   state.groupSize = 0
   state.startedAt = t
-  state.phase = 1
-  state.phaseStartedAt = t
-  state.phaseSource = "pull"
+  resetPhase(t)
   state.lastBossHealth = nil
   if RF.Comms then
     RF.Comms.SetInEncounter(true)
@@ -162,16 +287,36 @@ function Bus.RecoverEncounterOnLogin(now)
   return false
 end
 
+--- After a loading screen: end a fight we left that never sent `ENCOUNTER_END`.
+function Bus.EndLeftEncounter()
+  if not state.inEncounter or RF.EncounterInProgress() then
+    return
+  end
+  Bus.EndEncounter()
+  if RF.Comms then
+    RF.Comms.SetInEncounter(false)
+  end
+end
+
+--- `phaseNum`: a boss mod's own stage number, else a phase as the clock counts it.
 function Bus.SetPhase(phaseNum, source, now)
   local n = RF.SafeNumber(phaseNum, nil)
   if not n or n < 1 then
     return false
   end
-  n = math.floor(n)
   if not state.inEncounter then
     return false
   end
   local isBossMod = (source == "bigwigs" or source == "dbm")
+  if isBossMod then
+    -- The first boss mod to report owns the fight: two would count each phase twice.
+    if (state.bossMod and state.bossMod ~= source) or n == state.bossStage then
+      return false
+    end
+    local stage = n
+    n = phaseForStage(stage, state.bossMod == nil)
+    state.bossMod, state.bossStage = source, stage
+  end
   if source == "timeline" then
     -- Only yield to a boss mod that has actually reported for this encounter (F1).
     if state.phaseSource == "bigwigs" or state.phaseSource == "dbm" then
@@ -180,6 +325,9 @@ function Bus.SetPhase(phaseNum, source, now)
     if n == state.phase then
       return false
     end
+  end
+  if source ~= "timeline" then
+    state.realPhase = n
   end
   if n == state.phase then
     if isBossMod then
@@ -218,8 +366,9 @@ function Bus.CheckTimelinePhases(phases, now)
   for i = 1, #phases do
     local p = phases[i]
     if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
-      if p.n > targetPhase and elapsed >= p.t then
-        targetPhase = p.n
+      local stage = p.stage or p.n
+      if stage > targetPhase and elapsed >= p.t then
+        targetPhase = stage
       end
     end
   end
@@ -451,9 +600,8 @@ function Bus.ResetForTests()
   state.difficultyId = nil
   state.groupSize = nil
   state.startedAt = 0
-  state.phase = 1
-  state.phaseStartedAt = 0
-  state.phaseSource = "pull"
+  resetPhase(0)
+  state.savedPhases = nil
   state.pullEndAt = 0
   state.breakEndAt = 0
   state.lastBossHealth = nil
@@ -466,6 +614,8 @@ end
 if RF.IsWoW then
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_LOGIN")
+  frame:RegisterEvent("PLAYER_LOGOUT")
+  frame:RegisterEvent("PLAYER_ENTERING_WORLD")
   frame:RegisterEvent("ADDON_LOADED")
   frame:RegisterEvent("ENCOUNTER_START")
   frame:RegisterEvent("ENCOUNTER_END")
@@ -489,7 +639,6 @@ if RF.IsWoW then
       end
       Bus.HookBossMods()
       Bus.RestorePersistedBreak()
-      Bus.RecoverEncounterOnLogin()
       if RF.Comms then
         RF.Comms.RegisterHandler("PULL", Bus, function(_, payload, sender)
           if type(payload) == "table" and RF.Comms.IsAuthorizedOfficerSender(sender) then
@@ -501,6 +650,18 @@ if RF.IsWoW then
             Bus.StartBreak(payload.sec, sender)
           end
         end)
+      end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+      -- Comes right after PLAYER_LOGIN, and is what tells a login from a /reload.
+      if arg1 == true or arg2 == true then
+        Bus.RecoverEncounterOnLogin(nil, arg1 == true)
+      else
+        Bus.EndLeftEncounter()
+      end
+    elseif event == "PLAYER_LOGOUT" then
+      local db = RF.Profile and RF.Profile.GetDB()
+      if state.inEncounter and type(db) == "table" and type(db.activeEncounter) == "table" then
+        db.activeEncounter.leftEpoch = RF.ServerTime()
       end
     elseif event == "ADDON_LOADED" then
       if arg1 == "BigWigs" or arg1 == "BigWigs_Core" or arg1 == "DBM-Core" then

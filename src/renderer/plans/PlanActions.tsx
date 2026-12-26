@@ -62,6 +62,20 @@ const fail = (title: string, error: string) =>
     variant: 'destructive',
   });
 
+/**
+ * False, and says why, when the boss timeline couldn't be loaded: without it
+ * every default timer would be written as counted from the pull.
+ */
+export const timelineUsable = (status: PlanEditor['timeline']['status']) => {
+  if (status !== 'failed') return status !== 'loading';
+  toast({
+    title: "Couldn't load the boss timeline",
+    description: 'Nothing was copied. Try again from the Timeline view.',
+    variant: 'destructive',
+  });
+  return false;
+};
+
 const PlanActions = ({ editor }: { editor: PlanEditor }) => {
   const { plan, timeline } = editor;
   const goTo = useGoTo();
@@ -86,6 +100,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
     bossName: editor.bossName,
   };
   const hasMine = myRows(plan, editor.myKeys).length > 0;
+  const loadingTimeline = timeline.status === 'loading';
 
   const flash = () => {
     setDone(true);
@@ -94,11 +109,13 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
 
   const copyBoss = async () => {
     setOpen(false);
+    if (!timelineUsable(timeline.status)) return;
     if (await copyNote(bossNote(src), editor.bossName)) flash();
   };
 
   const copyMine = async () => {
     setOpen(false);
+    if (!timelineUsable(timeline.status)) return;
     await copyNote(myNote({ ...src, myKeys: editor.myKeys }), 'your note');
   };
 
@@ -145,6 +162,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
         const mine = entry.id === editor.docId;
         let data = plan;
         let tl = timeline.timeline;
+        if (mine && !timelineUsable(timeline.status)) return;
         if (!mine) {
           const doc = await getPlanDoc(entry.id);
           if (!doc.ok) {
@@ -160,6 +178,13 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
             ids.difficultyId,
             data.timeline?.pullId ?? null,
           );
+          // 404 = no kill to lay the plan on yet: that copies as it is.
+          if (!t.ok && t.status !== 404) {
+            return fail(
+              `Couldn't load the boss timeline for ${bossNameOf(bossList, ids.encounterId, ids.difficultyId)}`,
+              t.error,
+            );
+          }
           tl = t.ok ? t.data.timeline : null;
         }
         notes.push(
@@ -213,7 +238,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
         <Button
           size="xs"
           className="bg-brand text-primary-foreground hover:bg-brand/90"
-          disabled={busy}
+          disabled={busy || loadingTimeline}
           onClick={copyBoss}
         >
           {done ? (
@@ -253,6 +278,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
               variant="ghost"
               size="xs"
               className="justify-start"
+              disabled={loadingTimeline}
               onClick={copyBoss}
             >
               Copy boss note (NSRT)
@@ -263,6 +289,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
               variant="ghost"
               size="xs"
               className="justify-start"
+              disabled={loadingTimeline}
               onClick={copyMine}
             >
               Copy my note
@@ -272,6 +299,7 @@ const PlanActions = ({ editor }: { editor: PlanEditor }) => {
             variant="ghost"
             size="xs"
             className="justify-start"
+            disabled={loadingTimeline}
             onClick={copyAll}
           >
             {`Copy all ${difficulty} bosses`}

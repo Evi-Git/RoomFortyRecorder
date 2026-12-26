@@ -124,7 +124,7 @@ export const createPlanInfo = ({ pullDesk, members, savedIds } = {}) => {
 
   const handle = async (req, res, rest, { json, fail, url }) => {
     if (req.method !== 'GET' || rest.length !== 1) return fail(res, 404, 'Unknown API route');
-    if (rest[0] === 'bosses') return json(res, 200, { bosses: await bosses() });
+    if (rest[0] === 'bosses') return json(res, 200, { bosses: await bosses(), planLook: true }); // the app offers the look fields only then
     if (rest[0] === 'roster') {
       const q = url?.searchParams ?? new URL(req.url, 'http://x').searchParams;
       const rawE = q.get('encounterId') ?? '';

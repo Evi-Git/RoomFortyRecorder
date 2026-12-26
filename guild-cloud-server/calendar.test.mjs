@@ -275,6 +275,8 @@ test('R1: raiders cannot add time away that starts before today, or remove one t
   now = T('2026-12-12T17:00:00Z'); // it has started
   assert.equal((await A('evi', [del(['away', 'aevi00001'])])).status, 403, 'removing would un-excuse past nights');
   assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-08', '2026-12-12'))])).status, 403, 'start moved earlier');
+  const early = await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-10'))]);
+  assert.match(JSON.stringify(early.body), /change when it ends, Dec 11 at the earliest/);
   assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-11'))])).status, 200, 'back early: ends yesterday');
   assert.equal((await A('evi', [set(['away', 'aevi00001'], entry('2026-12-10', '2026-12-10'))])).status, 403, 'not before yesterday');
   // Officers fix history.
@@ -432,4 +434,14 @@ test('N15: peek gives frozen data from disk, and reads a doc once per batch', as
   assert.equal(seen.length, 3);
   assert.ok(seen[0] && seen[1] === seen[0] && seen[2] === seen[0], 'one read for the batch');
   assert.equal(frozen, true);
+});
+
+test('F8: ending time away after tonight\'s raid started keeps tonight away', async () => {
+  let now = T('2026-12-08T17:00:00Z'); // a raid day, noon ET
+  const collab = await seeded(() => now);
+  const A = (to) => post(collab, 'evi', CALENDAR_TYPE, 'away', [set(['away', 'aevi00001'], { pid: 'pevi0001', from: '2026-12-08', to, by: EVI })]);
+  assert.equal((await A('2026-12-20')).status, 200);
+  now = T('2026-12-10T04:50:00Z'); // Wednesday Dec 9, 23:50 ET, after the raid started
+  assert.equal((await A('2026-12-08')).status, 403);
+  assert.equal((await A('2026-12-09')).status, 200);
 });

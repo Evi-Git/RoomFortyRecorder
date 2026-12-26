@@ -3,6 +3,7 @@ import {
   bossNote,
   myNote,
   noteAppliesTo,
+  nsrtPhase,
   whoLabel,
   whoTag,
 } from '../../renderer/plans/export';
@@ -136,6 +137,58 @@ describe('bossNote', () => {
     );
   });
 
+  it("writes NSRT's phase numbers: an intermission is a half", () => {
+    const coiled = [
+      { n: 1, t: 0, label: 'Stage One' },
+      { n: 2, t: 60, label: 'Stage Two' },
+      { n: 3, t: 120, label: 'Intermission: The Coil' },
+      { n: 4, t: 160, label: 'Stage Three' },
+    ];
+    const cd = (ph: number) => ({
+      row: 'rheal00001',
+      spellId: ph,
+      t: 0,
+      ph,
+      pt: 10,
+    });
+    const { text } = bossNote({
+      ...src,
+      timeline: { phases: coiled },
+      plan: {
+        ...plan,
+        cds: { a: cd(2), b: cd(3), c: cd(4) },
+        notes: { n: { t: 125, text: 'By its time' } },
+      },
+    });
+    expect(text.split('\n').slice(1)).toEqual([
+      'time:10;ph:2;tag:Puzzlebox;spellid:2;',
+      'time:5;ph:2.5;tag:everyone;text:By its time;',
+      'time:10;ph:2.5;tag:Puzzlebox;spellid:3;',
+      'time:10;ph:3;tag:Puzzlebox;spellid:4;',
+    ]);
+  });
+
+  it('numbers phases without a name, past the last one, and by the flag', () => {
+    const at = (labels: string[], flags: (boolean | undefined)[] = []) =>
+      labels.map((label, i) => ({
+        n: i + 1,
+        t: i * 40,
+        label,
+        ...(flags[i] === undefined ? {} : { intermission: flags[i] }),
+      }));
+    const all = (p: ReturnType<typeof at>, count = p.length) =>
+      Array.from({ length: count }, (_, i) => nsrtPhase(i + 1, p));
+    expect(all(at(['Phase 1', 'Phase 2', 'Phase 3']))).toEqual([1, 2, 3]);
+    expect(
+      all(at(['Stage One', 'Intermission 1', 'Intermission 2', 'Stage Two'])),
+    ).toEqual([1, 1.5, 1.75, 2]);
+    expect(all(at(['P1', 'P2', 'Intermission']), 5)).toEqual([1, 2, 2.5, 3, 4]);
+    expect(
+      all(at(['P1', 'The Void', 'Intermission?'], [false, true, false])),
+    ).toEqual([1, 1.5, 2]);
+    expect(nsrtPhase(3, [])).toBe(3);
+  });
+
   it('leaves out inactive rows and notes for them', () => {
     const { text } = bossNote(src);
     expect(text).not.toContain('Shadeaux');
@@ -221,5 +274,74 @@ describe('class and spec labels (N13)', () => {
     expect(rowSpecText({ class: 'DEMONHUNTER', spec: '' })).toBe(
       'Demon Hunter',
     );
+  });
+});
+
+describe('how a line looks and sounds (6.7)', () => {
+  const of = (cds: PlanData['cds'], notes: PlanData['notes'] = {}) =>
+    bossNote({ ...src, plan: { ...plan, cds, notes } })
+      .text.split('\n')
+      .slice(1);
+  const cd = { row: 'rheal00001', spellId: 98008, t: 40 };
+
+  it('writes style, seconds, voice, sound, color and glow', () => {
+    const look = {
+      displayType: 'bar' as const,
+      duration: 12,
+      ttsText: 'aura; now\nplease',
+      ttsTimer: 0,
+      soundName: '|cFF4BAAC8BigWigs: Clear|r;\n',
+      colors: [0.5, 0.25, 1, 1] as [number, number, number, number],
+      glowUnits: ['Mate', 'Bob-Area52', 'Ba d;Name'],
+    };
+    const keys =
+      'DisplayType:Bar;dur:12;TTS:aura now please;TTSTimer:0;' +
+      'sound:|cFF4BAAC8BigWigs: Clear|r;colors:0.5 0.25 1 1;' +
+      'glowunit:Mate Bob-Area52 BadName;';
+    expect(of({ c1: { ...cd, countdown: 3, note: 'Aura', ...look } })).toEqual([
+      `time:40;ph:1;tag:Puzzlebox;spellid:98008;countdown:3;text:Aura;${keys}`,
+    ]);
+    expect(
+      of({}, { n1: { t: 30, text: 'Stack', spellId: 642, ...look } }),
+    ).toEqual([`time:30;ph:1;tag:everyone;spellid:642;text:Stack;${keys}`]);
+    expect(
+      of(
+        {},
+        {
+          n1: {
+            t: 30,
+            text: 'Stack',
+            displayType: 'icontext',
+            ttsDisabled: true,
+            ttsText: 'unused',
+            countdown: 0,
+            itemId: 5512,
+          },
+        },
+      ),
+    ).toEqual([
+      'time:30;ph:1;tag:everyone;text:Stack;DisplayType:Text;TTS:false;',
+    ]);
+  });
+
+  it('an item exports its use spell', () => {
+    expect(of({ c1: { ...cd, spellId: 6262, itemId: 5512 } })).toEqual([
+      'time:40;ph:1;tag:Puzzlebox;spellid:6262;',
+    ]);
+    expect(of({ c1: { ...cd, showSpellId: 642 } })).toEqual([
+      'time:40;ph:1;tag:Puzzlebox;spellid:642;',
+    ]);
+  });
+
+  it('a plain line is unchanged', () => {
+    expect(
+      of(
+        { c1: { ...cd, countdown: 0, note: 'Soak' } },
+        { n1: { t: 30, text: 'Stack', countdown: 5 } },
+      ),
+    ).toEqual([
+      'time:30;ph:1;tag:everyone;countdown:5;text:Stack;',
+      'time:40;ph:1;tag:Puzzlebox;spellid:98008;text:Soak;',
+    ]);
   });
 });
