@@ -412,6 +412,42 @@ test("6.2d trades: the same item at two levels in one trade settles both awards"
   end
 end)
 
+test("6.2d trades: copies whose level can't be read are matched last", function()
+  local w, old = raid()
+  local heroic, blank = "item:900001::::::::80::::1:2", "item:900001::::::::80::::1:3"
+  old.levels[RING], old.levels[heroic] = 600, 613
+  local real = old.env.C_Item.GetDetailedItemLevelInfo
+  old.env.C_Item.GetDetailedItemLevelInfo = function(item) return item ~= blank and real(item) or nil end
+  local normalSid = open(w, old, { { l = RING } })
+  local heroicSid = open(w, old, { { l = heroic } })
+  award(w, old, normalSid, 1, 1, "Raider")
+  award(w, old, heroicSid, 1, 1, "Raider")
+  give(old, 1, blank, 6000)
+  give(old, 2, RING, 6000)
+  show(w, old, "Raider")
+  old.slots[1], old.slots[2] = old.bag[1], old.bag[2]
+  fire(old, "TRADE_PLAYER_ITEM_CHANGED", 1)
+  complete(w, old)
+  assertFalse(owes(old, normalSid, 1, 1))
+  assertFalse(owes(old, heroicSid, 1, 1))
+end)
+
+test("6.2d trades: trading away something nobody won is no trouble while a drop is owed", function()
+  for _, silent in ipairs({ false, true }) do
+    local w, old = raid()
+    local sid = open(w, old)
+    award(w, old, sid, 1, 1, "Raider")
+    give(old, 1, RING, 6000)
+    give(old, 2, "item:900050::::::::80", nil, false)
+    show(w, old, "Officer")
+    old.slots[1] = old.bag[2]
+    fire(old, "TRADE_PLAYER_ITEM_CHANGED", 1)
+    complete(w, old, silent)
+    assertEqual(said(old, "WRONG PERSON"), 0)
+    assertTrue(owes(old, sid, 1, 1))
+  end
+end)
+
 test("6.2d trades: warned at 30 and 10 minutes, once each, after a fight, and not again after a /reload", function()
   local w, old, new = raid()
   local sid = open(w, old)
