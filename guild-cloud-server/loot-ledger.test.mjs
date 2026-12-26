@@ -508,6 +508,71 @@ test('W6: toolkit import validates awards and stays officer-only', async () => {
   assert.ok(bad.body.warnings.some((w) => w.startsWith('Skipped 6 malformed awards')));
 });
 
+const importCall = (call, body, user = 'officer') =>
+  call(user, 'POST', ['ledger', 'import'], { body: { source: 'toolkit', ...body } });
+const rowIds = async (loot) => (await loot.ledger.rowsOf('all')).map((r) => r.id).sort();
+
+test('undone: an imported award leaves the ledger, also when edited by hand, with one audit entry; repeating changes nothing', async () => {
+  const { loot, call, auditEvents, sent } = await makeHarness();
+  await importCall(call, { awards: [award(1), award(2), award(3)] });
+  assert.equal((await call('officer', 'POST', ['ledger', 'entry'], { body: { id: 'rf-rfaward-0001', note: 'fixed by hand' } })).status, 200);
+
+  auditEvents.length = 0;
+  sent.length = 0;
+  const undone = ['rfaward-0001', 'rfaward-0002'];
+  const res = await importCall(call, { awards: [], undone });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.undone, undone);
+  assert.equal(res.body.removed, 2);
+  assert.equal(res.body.imported, 0);
+  assert.deepEqual(await rowIds(loot), ['rf-rfaward-0003']);
+  assert.deepEqual(auditEvents, [{ by: ids.officer, byName: 'officer', action: 'loot.ledger.undone', target: 'ledger', detail: { removed: 2 } }]);
+  assert.ok(sent.some((s) => s.event === 'lootLedger' && s.discordId === ids.alice), 'the owner is told');
+
+  sent.length = 0;
+  const again = await importCall(call, { undone });
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.body.undone, undone);
+  assert.equal(again.body.removed, 0);
+  assert.equal(auditEvents.length, 1);
+  assert.equal(sent.length, 0);
+  await loot.close();
+});
+
+test('undone: an id with no row yet blocks a copy arriving later, and wins within one call', async () => {
+  const { loot, call, auditEvents } = await makeHarness();
+  const early = await importCall(call, { undone: ['rfaward-0001'] });
+  assert.equal(early.status, 200, JSON.stringify(early.body));
+  assert.equal(early.body.removed, 0);
+  assert.equal(auditEvents.length, 0, 'nothing was removed');
+  const late = await importCall(call, { awards: [award(1)] });
+  assert.equal(late.body.imported, 0);
+  assert.equal(late.body.duplicates, 1);
+  assert.equal(Object.hasOwn(late.body, 'undone'), false, 'the answer is unchanged without undone');
+
+  const both = await importCall(call, { awards: [award(2), award(3)], undone: ['rfaward-0002'] });
+  assert.equal(both.body.imported, 1);
+  assert.equal(both.body.removed, 0);
+  assert.deepEqual(await rowIds(loot), ['rf-rfaward-0003']);
+  await loot.close();
+});
+
+test('undone: bad ids are skipped, the list is capped at 500, and it needs lootEdit', async () => {
+  const { loot, call } = await makeHarness();
+  await importCall(call, { awards: [award(1)] });
+  const bad = await importCall(call, { undone: ['short', '../../etc/passwd', 7, null, 'x'.repeat(62)] });
+  assert.equal(bad.status, 200, JSON.stringify(bad.body));
+  assert.deepEqual(bad.body.undone, []);
+  assert.equal((await importCall(call, { awards: [award(2)], undone: 'rfaward-0001' })).status, 400);
+  const tooMany = Array.from({ length: 501 }, (_, i) => `rfaward-${String(i).padStart(4, '0')}`);
+  assert.equal((await importCall(call, { undone: tooMany })).status, 400);
+  assert.equal((await importCall(call, { undone: ['rfaward-0001'] }, 'alice')).status, 403);
+  assert.equal((await importCall(call, { awards: [], undone: [] })).status, 400);
+  assert.deepEqual(await rowIds(loot), ['rf-rfaward-0001']);
+  assert.equal((await importCall(call, { undone: tooMany.slice(0, 500) })).body.removed, 1);
+  await loot.close();
+});
+
 test('a character removed and added again keeps its loot, and its old rows stay editable', async () => {
   const { loot, call, postDoc } = await makeHarness();
   await call('officer', 'POST', ['ledger', 'import'], { body: { text: RCLC_RAW } });

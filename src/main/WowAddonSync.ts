@@ -26,7 +26,11 @@ import {
   writeDataStub,
   type InstallResult,
 } from './addon/addonInstaller';
-import { extractLootAwards, parseSavedVariables } from './addon/luaFormat';
+import {
+  extractLootAwards,
+  extractUndoneAwardIds,
+  parseSavedVariables,
+} from './addon/luaFormat';
 import {
   buildPlanIndex,
   clearBoss,
@@ -50,6 +54,7 @@ import type {
   AddonSyncStatus,
   PersonalEditsView,
   SavedVariablesAward,
+  LootImportAnswer,
 } from './addon/types';
 import {
   addonsDirOf,
@@ -76,6 +81,15 @@ const SSE_DEBOUNCE_MS = 2_500;
 const SV_DEBOUNCE_MS = 1_500;
 const SAFETY_POLL_MS = 30 * 60 * 1000;
 const MAX_INGESTED_IDS = 5_000;
+
+/** Add an id to a sent-list, dropping the oldest once it is full. */
+const rememberId = (ids: Set<string>, id: string): void => {
+  if (ids.size >= MAX_INGESTED_IDS) {
+    const oldest = ids.values().next().value;
+    if (oldest !== undefined) ids.delete(oldest);
+  }
+  ids.add(id);
+};
 /** Addon-only releases: first check shortly after start, then every 30 minutes. */
 const ADDON_CHECK_FIRST_MS = 20_000;
 const ADDON_CHECK_EVERY_MS = 30 * 60 * 1000;
@@ -354,6 +368,12 @@ export default class WowAddonSync {
   private serverSupportsBundle = true;
 
   private ingestedAwardIds = new Set<string>();
+
+  /** Undone ids the server has recorded; apart from the awards already sent. */
+  private sentUndoneIds = new Set<string>();
+
+  /** The server didn't take `undone` (older server): wait for the next bundle sync. */
+  private undoneDeferred = false;
 
   private status: AddonSyncStatus;
 
@@ -1225,6 +1245,8 @@ export default class WowAddonSync {
       }
 
       this.serverSupportsBundle = true;
+      // The server may have been updated since: offer undone awards again.
+      this.undoneDeferred = false;
 
       if (bundleRes.status === 304) {
         const diskHash = await readInstalledDataHash(addonsDir);
@@ -1527,7 +1549,8 @@ export default class WowAddonSync {
 
   /**
    * Read-only scan of all discovered `SavedVariables/RoomForty.lua` files for
-   * newly recorded loot awards, forwarding them to `POST /loot/ledger/import`.
+   * newly recorded loot awards and undone ids, forwarding them to
+   * `POST /loot/ledger/import`.
    */
   public async scanSavedVariablesAwards(): Promise<void> {
     if (!this.canImportAwards || !this.status.autoSync) return;
@@ -1536,6 +1559,7 @@ export default class WowAddonSync {
 
     const fresh: SavedVariablesAward[] = [];
     const batchSeen = new Set<string>();
+    const undoneSeen = new Set<string>();
 
     for (const loc of this.svLocations) {
       let raw: string;
@@ -1556,36 +1580,84 @@ export default class WowAddonSync {
         batchSeen.add(award.rfAwardId);
         fresh.push(award);
       }
+      for (const id of extractUndoneAwardIds(db)) {
+        if (!this.sentUndoneIds.has(id)) undoneSeen.add(id);
+      }
     }
 
-    if (fresh.length === 0) return;
+    const undone = this.undoneDeferred ? [] : [...undoneSeen];
+    if (fresh.length === 0 && undone.length === 0) return;
 
     const MAX_AWARDS_PER_POST = 2_000;
+    const MAX_UNDONE_PER_POST = 500;
+    const posts = Math.max(
+      Math.ceil(fresh.length / MAX_AWARDS_PER_POST),
+      Math.ceil(undone.length / MAX_UNDONE_PER_POST),
+    );
     let totalImported = 0;
+    let totalUndone = 0;
 
     try {
-      for (let i = 0; i < fresh.length; i += MAX_AWARDS_PER_POST) {
-        const batch = fresh.slice(i, i + MAX_AWARDS_PER_POST);
-        await client.pullDeskRequest(
-          'post',
-          '/ledger/import',
-          { source: 'toolkit', awards: batch },
-          { area: 'loot', viewAsRole: null, timeout: 30000 },
+      for (let i = 0; i < posts; i += 1) {
+        const batch = fresh.slice(
+          i * MAX_AWARDS_PER_POST,
+          (i + 1) * MAX_AWARDS_PER_POST,
         );
+        const undoneBatch = this.undoneDeferred
+          ? []
+          : undone.slice(
+              i * MAX_UNDONE_PER_POST,
+              (i + 1) * MAX_UNDONE_PER_POST,
+            );
+        if (batch.length === 0 && undoneBatch.length === 0) break;
+
+        let answer: LootImportAnswer | undefined;
+        try {
+          answer = await client.pullDeskRequest<LootImportAnswer>(
+            'post',
+            '/ledger/import',
+            {
+              source: 'toolkit',
+              awards: batch,
+              ...(undoneBatch.length > 0 ? { undone: undoneBatch } : {}),
+            },
+            { area: 'loot', viewAsRole: null, timeout: 30000 },
+          );
+        } catch (error) {
+          // An older server refuses a call without awards.
+          if (
+            batch.length === 0 &&
+            axios.isAxiosError(error) &&
+            error.response?.status === 400
+          ) {
+            this.undoneDeferred = true;
+            break;
+          }
+          throw error;
+        }
 
         for (const award of batch) {
-          if (this.ingestedAwardIds.size >= MAX_INGESTED_IDS) {
-            const oldest = this.ingestedAwardIds.values().next().value;
-            if (oldest !== undefined) this.ingestedAwardIds.delete(oldest);
-          }
-          this.ingestedAwardIds.add(award.rfAwardId);
+          rememberId(this.ingestedAwardIds, award.rfAwardId);
         }
         totalImported += batch.length;
+
+        if (undoneBatch.length === 0) continue;
+        if (Array.isArray(answer?.undone)) {
+          for (const id of answer.undone) {
+            rememberId(this.sentUndoneIds, id);
+          }
+          totalUndone += answer.undone.length;
+        } else {
+          // Ignored: keep them for after the server update.
+          this.undoneDeferred = true;
+        }
       }
 
+      if (totalImported === 0 && totalUndone === 0) return;
       console.info(
-        `[WowAddonSync] Auto-imported ${totalImported} loot award(s) from SavedVariables`,
+        `[WowAddonSync] Auto-imported ${totalImported} loot award(s) and sent ${totalUndone} undone from SavedVariables`,
       );
+      if (totalImported === 0) return;
       this.updateStatus({
         lastAwardImportAt: Date.now(),
         importedAwardsCount: this.status.importedAwardsCount + totalImported,

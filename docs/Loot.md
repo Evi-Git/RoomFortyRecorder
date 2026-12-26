@@ -184,6 +184,10 @@ Server-owned, `<storage>/loot/ledger.json`.
 | `POST /loot/ledger/entry` | lootEdit | Add a row by hand, or fix one (same `id`). |
 | `DELETE /loot/ledger/entry/:id` | lootEdit | |
 
+A toolkit import may also carry `undone: [rfAwardId, …]`: awards undone or given
+to someone else in game. Their rows are removed, even if edited by hand, and a
+later copy of the award is skipped. See [AddonSync.md](AddonSync.md).
+
 Row (`LedgerRow`): `id, at, season, cid|null, name, realm, itemId, itemName,
 ilvl|null, encounterId|null, bossName, instance, difficultyId|null, response,
 responseId, kind, note?, source (rclc|manual|toolkit), by`.

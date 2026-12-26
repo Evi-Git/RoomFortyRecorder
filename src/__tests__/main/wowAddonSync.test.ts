@@ -574,6 +574,128 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     jest.restoreAllMocks();
   });
 
+  describe('undone loot awards', () => {
+    const award = (id: string) =>
+      `["${id}"] = { rfAwardId = "${id}", itemId = 900001, player = "Aldra-Zuljin", at = 1765670400 },`;
+    const tombstone = (id: string) =>
+      `["${id}"] = { rfAwardId = "${id}", undone = true, at = 1765670400 },`;
+
+    const writeAwards = (entries: string[]) =>
+      fs.promises.writeFile(
+        path.join(
+          retailDir,
+          'WTF',
+          'Account',
+          '12345#1',
+          'SavedVariables',
+          'RoomForty.lua',
+        ),
+        `RoomFortyDB = { lootAwards = { ${entries.join(' ')} } }\n`,
+      );
+
+    const officerSync = async () => {
+      mockAddonBundleRequest.mockResolvedValueOnce({
+        status: 200,
+        data: makeBundle({
+          loot: { scope: 'guild', season: null, items: {}, chars: {} },
+        }),
+        etag: '"officer1"',
+      });
+      const sync = WowAddonSync.getInstance();
+      await sync.syncNow(true);
+      return sync;
+    };
+
+    const sent = () => mockPullDeskRequest.mock.calls.map((call) => call[2]);
+
+    test('are sent once, also for an award already sent and with no new awards', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      await writeAwards([award('rfaward-0001')]);
+      const sync = await officerSync();
+      mockPullDeskRequest.mockResolvedValue({ imported: 1 });
+      await sync.scanSavedVariablesAwards();
+      expect(sent()[0]).not.toHaveProperty('undone');
+
+      await writeAwards([tombstone('rfaward-0001')]);
+      mockPullDeskRequest.mockResolvedValue({ undone: ['rfaward-0001'] });
+      await sync.scanSavedVariablesAwards();
+      await sync.scanSavedVariablesAwards();
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1]).toEqual({
+        source: 'toolkit',
+        awards: [],
+        undone: ['rfaward-0001'],
+      });
+      expect(sync.getStatus().importedAwardsCount).toBe(1);
+    });
+
+    test('stay unsent with an older server and go again once per bundle sync', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      await writeAwards([award('rfaward-0002'), tombstone('rfaward-0001')]);
+      const sync = await officerSync();
+      // An older server imports the awards and ignores `undone`.
+      mockPullDeskRequest.mockResolvedValue({ imported: 1 });
+      await sync.scanSavedVariablesAwards();
+      await sync.scanSavedVariablesAwards();
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]).toMatchObject({ undone: ['rfaward-0001'] });
+
+      // Next sync: a call without awards, which the older server refuses.
+      jest
+        .spyOn(axios, 'isAxiosError')
+        .mockImplementation((e) =>
+          Boolean((e as { isAxiosError?: boolean })?.isAxiosError),
+        );
+      mockPullDeskRequest.mockRejectedValue(
+        Object.assign(new Error('There are no loot awards to import'), {
+          isAxiosError: true,
+          response: { status: 400 },
+        }),
+      );
+      await officerSync();
+      await sync.scanSavedVariablesAwards();
+      await sync.scanSavedVariablesAwards();
+      expect(sent()).toHaveLength(2);
+
+      // The server is updated.
+      mockPullDeskRequest.mockResolvedValue({ undone: ['rfaward-0001'] });
+      await officerSync();
+      await sync.scanSavedVariablesAwards();
+      await officerSync();
+      await sync.scanSavedVariablesAwards();
+      expect(sent()).toHaveLength(3);
+      expect(sent()[2]).toEqual({
+        source: 'toolkit',
+        awards: [],
+        undone: ['rfaward-0001'],
+      });
+      jest.restoreAllMocks();
+    });
+
+    test('go at most 500 to a call, in the same calls as the awards', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      const ids = Array.from(
+        { length: 501 },
+        (_, i) => `rfgone-${String(i).padStart(4, '0')}`,
+      );
+      await writeAwards([award('rfaward-0001'), ...ids.map(tombstone)]);
+      const sync = await officerSync();
+      mockPullDeskRequest.mockImplementation(async (...args: unknown[]) => ({
+        undone: (args[2] as { undone?: string[] }).undone,
+      }));
+      await sync.scanSavedVariablesAwards();
+      expect(
+        sent().map((body) => {
+          const b = body as { awards: unknown[]; undone: string[] };
+          return [b.awards.length, b.undone.length];
+        }),
+      ).toEqual([
+        [1, 500],
+        [0, 1],
+      ]);
+    });
+  });
+
   test('triggers catch-up sync on LiveEvents reconnect and 30-min safety poll (C2)', async () => {
     jest.useFakeTimers();
     try {
