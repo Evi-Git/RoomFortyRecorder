@@ -218,6 +218,26 @@ Coalesced on the server for 1 s; the Toolkit should still debounce.
   Re-sending awards is safe: known ids, and deleted ones (tombstoned), are skipped.
 - At most 2000 awards per call.
 
+### Awards to the ledger: what the addon writes
+
+`RoomFortyDB.lootAwards[rfAwardId]`, written by whoever made the award, never for
+a test session:
+
+- A row: `{ rfAwardId, at (epoch seconds), player "Name-Realm", itemId, itemName,
+  ilvl?, encounterId, difficultyId, bossName?, response (the answer's full
+  label; "Awarded" with no answer), responseId?, note? }`, plus `winner, sid, i,
+  k` for the addon's own bookkeeping.
+- A tombstone: `{ rfAwardId, undone = true, at }`. Written when an award is
+  undone or given to someone else, by whoever did it (their row for it may
+  already have been sent) and by whoever wrote the row, once they hear.
+- With two leads, each writes only what they awarded. An award id never has two
+  winners: a new winner gets a new id.
+- Both are kept 30 days, at most 500 in all.
+
+A row is written as soon as the award is made. Someone who logs out before
+hearing another lead's later change can export a row that is out of date; that
+lead's tombstone for the old id corrects it.
+
 ### Undone awards
 
 The addon keeps `{ rfAwardId, undone = true, at }` in `lootAwards` for an award
@@ -233,8 +253,8 @@ that was undone or given to someone else. The same call takes these as
 
 ## Loot sessions
 
-`RoomForty_Loot` holds our own loot council's sessions (no windows or trades
-yet). It is **off** by default (`modules.Loot.enabled`); while off it
+`RoomForty_Loot` holds our own loot council's sessions, its windows and the trade
+list. It is **off** by default (`modules.Loot.enabled`); while off it
 registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
 on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
 
@@ -262,14 +282,17 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
   members hear it and stay quiet. One message is a session header `{ s, to,
   m = { b, d, t, n, q, by }, cl? }`, the hand-over `{ to, ld = { c, q, by } }`,
   or part of one item `{ s, to, i, it, st, ag, w, a, v }`.
-- Award id: `rf-<session>-<item>-<copy>-<base36 q>`. A new winner gets a new
+- Award id: `rf-<session>-<item>-<copy>-<base36 q>-<writer hash>` (ids without the
+  hash, from earlier builds, stay valid). A new winner gets a new
   id; the same winner with a changed answer keeps it; an undo carries the id it
   takes back. Two leads awarding one copy at once settle on one winner and id.
-  6.2d must export only settled awards; how to handle an undo after export is
-  still open for 6.2d.
+  Ledger rows follow this (see "Awards to the ledger" below).
 - Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
   them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
   their session is gone, or when the module is switched off; never for tests.
+- An `L_AWARD` still unsent when its sender loses assist or leaves the council is
+  taken back on their screen (the ledger row is tombstoned), said in chat, and the
+  council is asked for the session again (`L_SYNC`).
 - A hand-over ends when you leave the group, are in none at login, or it is 12
   hours old. A `/reload` mid-raid keeps it.
 - It also ends when its target leaves or loses assist. The ended one keeps the
@@ -347,6 +370,26 @@ actions above, so their sender checks apply.
   answered. "Ready to award" once all of them who are online have.
 - Personal, never sent: `loot.hideVotes` (profile), and
   `RoomFortyDB.lootBossNames[encounterId]`, remembered at the pull for titles.
+
+### Trades
+
+Whoever opened a session holds its drops and hands them over (`/rf loot trades`).
+Nothing is sent for it beyond `L_GIVEN`.
+
+- The holder's addon finds each owed copy by item id and item level in bags 0–5 (the reagent bag too),
+  one bag slot per copy, and reads the time left from the tooltip
+  (`BIND_TRADE_TIME_REMAINING`). Without a readable time it shows the session's
+  opening time + 2 h as "about".
+- The loot leader also sees, read-only, what others hold, always with that
+  estimate.
+- On `TRADE_SHOW` with a winner, up to 6 of their items go in; nobody's trade is
+  accepted for them. A copy counts as handed over on `ERR_TRADE_COMPLETE`, or,
+  without it, when it has left the bags after the trade closed.
+- Warnings at 30 and 10 minutes are chat lines on the holder's and the loot
+  leader's own screens, never in combat.
+- A test session is listed (marked "test") with the estimate, without warnings.
+- Kept in `RoomFortyDB`: `lootWarned`, `lootOffered`,
+  `lootTimerSeen`.
 
 ## In-game personal layer and interop
 

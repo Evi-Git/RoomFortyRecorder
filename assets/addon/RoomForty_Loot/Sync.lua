@@ -325,7 +325,7 @@ end
 
 -- ---- Outgoing --------------------------------------------------------------
 
-local pump
+local pump, post
 
 local function schedulePump()
   if outScheduled then return end
@@ -359,11 +359,76 @@ local function stale(entry)
       and not (handOver() and handOver().q == entry.data.q and handOver().c == entry.data.c))
 end
 
+--- Why the others would no longer take an award from us, or nil. A roster without
+--- ourselves (a loading screen) says nothing.
+local function lostRight()
+  local me = RF.GetPlayerKey()
+  local m = roster()[me]
+  if not m then return nil end
+  if not m.assist then return "you no longer have assist" end
+  if not Setup.IsCouncil(me) then return "you are no longer on the loot council" end
+  return nil
+end
+
+--- Put back what stood before our unsent award, unless a newer one stands already.
+local function takeBack(entry, why)
+  local data = entry.data
+  local s = db().lootSessions[data.s]
+  local item = s and s.items[data.i]
+  local cur = item and item.awards[data.k]
+  if not cur or cur.q ~= data.q or cur.by ~= entry.by then return false end
+  local prev = entry.prev
+  -- Handed over in the meantime: that stays true.
+  if prev and cur.given and prev.c == cur.c then prev.given = prev.given or cur.given end
+  item.awards[data.k] = prev
+  local name = Loot.Items.Describe(item.l).name
+  local winner = data.c or (prev and prev.c)
+  local m = winner and roster()[winner]
+  winner = m and m.name or winner and string.match(winner, "^[^%-]+") or "?"
+  RF.PrintError(data.c and string.format("Your award of %s to %s wasn't sent: %s.", name, winner, why)
+    or string.format("Your undo of %s for %s wasn't sent: %s.", name, winner, why))
+  RF.FireCallback("LOOT_AWARD_TAKEN_BACK", { s = s, i = data.i, k = data.k, r = data.r, c = data.c, prev = prev })
+  changed(data.s, data.i)
+  return true
+end
+
+--- An award still waiting here when we lose the right to make it would stand on
+--- our screen alone: take it back.
+local function takeBackUnsent()
+  local waiting = {}
+  for _, key in ipairs(outOrder) do
+    local entry = outbox[key]
+    if entry and entry.kind == "L_AWARD" then waiting[#waiting + 1] = { key = key, entry = entry } end
+  end
+  local flying = inflight and inflight.entry.kind == "L_AWARD" and inflight or nil
+  if not (flying or waiting[1]) then return end
+  local why = lostRight()
+  if not why then return end
+  if flying then
+    inflight = nil
+    if RF.Comms.GetQueueLength() == 0 then -- it has left
+      forget(flying.key, flying.entry)
+      flying = nil
+    end
+  end
+  -- Newest first: a later change of the same copy goes back before an earlier one.
+  table.sort(waiting, function(a, b) return a.entry.data.q > b.entry.data.q end)
+  if flying then waiting[#waiting + 1] = flying end
+  local again = {}
+  for _, w in ipairs(waiting) do
+    forget(w.key, w.entry)
+    if takeBack(w.entry, why) then again[w.entry.data.s] = true end
+  end
+  -- We may have turned down somebody's older word while ours stood.
+  for sid in pairs(again) do post("sync" .. sid, "L_SYNC", { s = sid }) end
+end
+
 --- Hand Comms one message at a time, and only when its queue is empty: past 128
 --- queued it drops the oldest, and each further send while the game throttles us
 --- counts against the packet at the front. A message stays saved until that
 --- queue has emptied again, as Comms forgets its queue on /reload.
 pump = function()
+  if registered and inGroup() then takeBackUnsent() end
   while registered and inGroup() and (inflight or outOrder[1]) do
     if RF.Comms.IsLockedDown() or RF.Comms.GetQueueLength() > 0 then
       schedulePump()
@@ -400,7 +465,8 @@ local function trimSaved()
   end
 end
 
-local function post(key, kind, data)
+--- `prev` (L_AWARD only): the award it replaced, to go back to if it is never sent.
+post = function(key, kind, data, prev)
   if not inGroup() then return end
   -- The account's characters share one saved table: an answer must never go out
   -- from an alt, where it would count as the alt's.
@@ -408,7 +474,7 @@ local function post(key, kind, data)
   key = me .. "|" .. key
   outN = outN + 1
   local entry = {
-    kind = kind, data = data, by = me, at = RF.ServerTime(),
+    kind = kind, data = data, prev = prev, by = me, at = RF.ServerTime(),
     n = outbox[key] and outbox[key].n or outN,
   }
   outbox[key] = entry
@@ -440,8 +506,8 @@ local function loadOutbox()
 end
 
 --- Messages about a session never leave the machine if it is a test.
-local function postFor(s, key, kind, data)
-  if not s.x then post(key, kind, data) end
+local function postFor(s, key, kind, data, prev)
+  if not s.x then post(key, kind, data, prev) end
 end
 
 -- ---- Incoming --------------------------------------------------------------
@@ -909,11 +975,17 @@ local function base36(n)
   return out
 end
 
-local function newSessionId(t)
-  local hash = 5381
-  for i = 1, #RF.GetPlayerKey() do
-    hash = (hash * 33 + string.byte(RF.GetPlayerKey(), i)) % 2147483647
+--- A number from our character key, to tell our ids from another writer's.
+local function writerHash()
+  local me, hash = RF.GetPlayerKey(), 5381
+  for i = 1, #me do
+    hash = (hash * 33 + string.byte(me, i)) % 2147483647
   end
+  return hash
+end
+
+local function newSessionId(t)
+  local hash = writerHash()
   local sid, n = base36(t) .. "-" .. base36(hash), 1
   local store = db().lootSessions
   while store[sid] do
@@ -1008,14 +1080,19 @@ local function award(sid, i, copy, winner, a)
   local cur = s.items[i].awards[copy]
   if (cur and cur.c) == winner and (winner == nil or cur.a == a) then return false end
   local q = nextQ()
+  -- What to go back to if this is never sent: an award still waiting here never
+  -- stood for anyone else, so what stood before that one.
+  local key, prev = "award" .. sid .. ":" .. i .. ":" .. copy, cur
+  local unsent = outbox[RF.GetPlayerKey() .. "|" .. key]
+  if unsent and unsent ~= (inflight and inflight.entry) and cur and unsent.data.q == cur.q then prev = unsent.prev end
   -- The ledger skips ids it knows, so a new winner needs a new one. A changed
   -- answer keeps it, and an undo names the award it takes back. Two leads at
-  -- once make two ids; the winning stamp's is the one everyone keeps.
+  -- once make two ids (the writer is in it, as their `q` can be equal); the
+  -- winning stamp's is the one everyone keeps.
   local r = cur and (winner == nil or cur.c == winner) and cur.r
-    or "rf-" .. sid .. "-" .. i .. "-" .. copy .. "-" .. base36(q)
+    or "rf-" .. sid .. "-" .. i .. "-" .. copy .. "-" .. base36(q) .. "-" .. base36(writerHash() % 1679616)
   Session.ApplyAward(s, i, copy, winner, a, r, q, RF.GetPlayerKey())
-  postFor(s, "award" .. sid .. ":" .. i .. ":" .. copy, "L_AWARD",
-    { s = sid, i = i, k = copy, c = winner, a = a, r = r, q = q })
+  postFor(s, key, "L_AWARD", { s = sid, i = i, k = copy, c = winner, a = a, r = r, q = q }, prev)
   changed(sid, i)
   return true
 end
