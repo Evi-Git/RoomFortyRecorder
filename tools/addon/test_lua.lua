@@ -104,7 +104,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "a4e365d5b6c905f9cdedf270998997e0")
+  assertEqual(summary.bundleHash, "4ea5fcddb0854082c5061923c985ceb3")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -1244,6 +1244,7 @@ test("Wave 6.1c Preview & Display: 5 anchors, looping countdown math, and group 
   assertEqual(Reminders.Display.ResolveGroupKey("bar"), "remindersBars")
   assertEqual(Reminders.Display.ResolveGroupKey("icon"), "remindersIcons")
   assertEqual(Reminders.Display.ResolveGroupKey("text"), "remindersText")
+  assertEqual(Reminders.Display.ResolveGroupKey("icontext"), "remindersText")
   assertEqual(Reminders.Display.ResolveGroupKey("circle"), "remindersCircles")
   assertEqual(Reminders.Display.ResolveGroupKey("unknown"), "remindersBars")
 
@@ -2959,6 +2960,33 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRem.Display.RenderNote({ plan = nil, staticLines = {}, reminders = {}, allLines = {} }, 0)
     assertEqual(noteFrame:GetHeight(), 26)
     assertEqual(noteFrame:GetTop(), topBeforeCollapse, "Collapsing Raid Note must not shift its top edge")
+  end)
+
+  test("QA 12-24: a reminder with no style of its own is Big Text with its spell's or item's icon", function()
+    MRF.Profile.ResetActiveProfileOverrides()
+    local realSpell, realItem = _G.C_Spell, _G.C_Item
+    _G.C_Spell = { GetSpellTexture = function(id) return "tex" .. id end, GetSpellName = function() return "Spell" end }
+    _G.C_Item = { GetItemIconByID = function(id) return "itex" .. id end }
+    local ok, err = pcall(function()
+      local function row(entry) return { entry = entry, remaining = 5, progress = 0.5, urgent = false } end
+      MRem.Display.ClearReminders()
+      MRem.Display.RenderReminders({
+        row({ id = "q1", text = "Bubble", spellId = 642 }), row({ id = "q2", text = "Stone", itemId = 5512 }),
+        row({ id = "q3", text = "Spread" }), row({ id = "q4", text = "Plain", spellId = 642, displayType = "text" }),
+      })
+      local pool = MRem.Display.GetItemPool()
+      local function says(i) return pool[i].label:GetText() end
+      local crop = ":0:0:0:0:64:64:5:59:5:59|t "
+      assertEqual(says(1), "|Ttex642" .. crop .. "Bubble  |cff38bdf8(5)|r")
+      assertEqual(says(2), "|Titex5512" .. crop .. "Stone  |cff38bdf8(5)|r")
+      assertEqual(says(3), "Spread  |cff38bdf8(5)|r", "nothing to show an icon of")
+      assertEqual(says(4), "Plain  |cff38bdf8(5)|r", "Big Text alone still has none")
+      assertFalse(pool[1].iconFrame:IsShown())
+      assertTrue(pool[4]:GetTop() < pool[1]:GetTop(), "both stack in the Big Text group")
+    end)
+    _G.C_Spell, _G.C_Item = realSpell, realItem
+    MRem.Display.ClearReminders()
+    if not ok then error(err, 0) end
   end)
 
   test("Mocked IsWoW C4/C5/C7/C16: Display overlay frame level, styleKey updates, empty note states & Big Text width", function()
@@ -5839,10 +5867,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(Window.IsOpen())
     end)
 
-    local function swatchList(key)
-      local c = MRF.Theme.GetColor(key)
-      return { c[1], c[2], c[3], 1 }
+    -- A class color as it is stored: to the nearest 1/255.
+    local function classHex(token)
+      local c = MRF.Theme.CLASS_COLORS[token]
+      return string.format("%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
     end
+    local function classList(token)
+      local hex = classHex(token)
+      return { tonumber(string.sub(hex, 1, 2), 16) / 255, tonumber(string.sub(hex, 3, 4), 16) / 255, tonumber(string.sub(hex, 5, 6), 16) / 255, 1 }
+    end
+    local function classSwatch(token) return ed().swatches[classHex(token)] end
 
     editorTest("6.1b editor: Save adds one valid line, each field alone and all together, as one undo step", function()
       _G.GetSpecialization = function() return 1 end
@@ -5853,7 +5887,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         { name = "spell", set = function() typeIn("spell", "642") end, want = { spellId = 642 } },
         { name = "duration", set = function() typeIn("duration", "12") end, want = { duration = 12 } },
         { name = "display", set = function() ed().drops.display:SetValue("circle") end, want = { displayType = "circle" } },
-        { name = "colour", set = function() press(ed().swatches.statusRed) end, want = { colors = swatchList("statusRed") } },
+        { name = "color", set = function() press(classSwatch("MAGE")) end, want = { colors = classList("MAGE") } },
         { name = "spec", set = function() press(ed().toggles.spec) end, want = { tag = "65" } },
         { name = "voice off", set = function() press(ed().toggles.voice) end, want = { ttsDisabled = true } },
         { name = "words", set = function() typeIn("tts", "  drink now  ") end, want = { ttsText = "drink now" } },
@@ -5914,7 +5948,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       typeIn("spell", tostring(want.spellId))
       typeIn("duration", tostring(want.duration))
       ed().drops.display:SetValue(want.displayType)
-      press(ed().swatches.statusRed)
+      press(classSwatch("MAGE"))
       press(ed().toggles.spec)
       press(ed().toggles.voice)
       typeIn("tts", want.ttsText)
@@ -5927,14 +5961,17 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       for _, field in ipairs({ "id", "at", "baseRev" }) do -- the clock's and the plan's
         got[field], want[field] = nil, nil
       end
+      assertEqual(#want.colors, 4)
+      assertSame(got.colors, classList("MAGE"))
+      want.colors = got.colors -- its own color: any four numbers
       assertSame(got, want)
     end)
 
-    editorTest("6.1b editor: colour and glow names are stored the way the engine plays them", function()
+    editorTest("6.1b editor: color and glow names are stored the way the engine plays them", function()
       open()
       addAt(90)
       typeIn("text", "Soak {star}")
-      press(ed().swatches.statusGreen)
+      press(classSwatch("HUNTER"))
       typeIn("glow", "Mate Bob-Area52,  Zed")
       press(ed().saveBtn)
       local _, ui = Window.GetState()
@@ -5942,12 +5979,13 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       for _, entry in ipairs(PM.CompilePlan(ui.model.plan, ui.model.timeline, MRF.GetPlayerIdentity(), { db = _G.RoomFortyDB, bossKey = KEY })) do
         if entry.kind == "personal" then played = entry end
       end
-      assertSame(played.colors, swatchList("statusGreen"))
+      assertSame(played.colors, classList("HUNTER"))
       assertSame(played.glowUnits, { "Mate", "Bob-Area52", "Zed" })
-      -- Unchanged on the next save: a colour from a pasted note is kept as it was.
+      -- Unchanged on the next save: a color from a pasted note is kept as it was.
       local id = paste({ colors = "255 0 255", glowUnits = "Mate" })
       editLine(id)
-      assertTrue(ed().swatches.custom:IsShown())
+      assertTrue(ed().colorReset:IsShown())
+      assertSame(ed().colorFill._colorTex, { 1, 0, 1, 1 })
       typeIn("duration", "9")
       press(ed().saveBtn)
       assertEqual(customs()[1].colors, "255 0 255")
@@ -5989,11 +6027,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       open()
       local sound = MRF.Theme.ListSounds()[1]
       editLine("cd:a")
-      for _, name in ipairs({ "spellRow", "durationRow", "displayRow", "colorRow", "specRow", "voiceRow", "earlyRow" }) do
-        assertFalse(ed()[name]:IsShown(), name)
-      end
-      assertFalse(ed().sections.glow:IsShown())
       assertFalse(ed().deleteBtn:IsShown())
+      assertTrue(string.find(ed().note:GetText(), "only for you", 1, true) ~= nil)
       typeIn("time", "1:00")
       typeIn("text", "Mine")
       typeIn("tts", "say it")
@@ -6067,7 +6102,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       open()
       addAt(90)
       assertFalse(ed().saveBtn._enabled)
-      assertEqual(ed().message:GetText(), "Add a text or a spell")
+      assertEqual(ed().message:GetText(), "Add a text, a spell or an item")
       typeIn("text", "Stone")
       assertTrue(ed().saveBtn._enabled)
       local cases = {
@@ -6531,11 +6566,326 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(Edit.Frames().deleteBtn:IsShown(), "a plan line can't be deleted")
     end)
 
-    editorTest("6.1b editor: the preview follows the style and colour, loops, and stops with the editor", function()
+    -- Evi's in-game notes of 12-24.
+    local function withItems(fn)
+      local names = { [5512] = "Healthstone", [211880] = "Healing Potion", [300] = "On-use Trinket" }
+      local real = { _G.C_Item, _G.C_Container, _G.GetInventoryItemID, _G.NUM_BAG_SLOTS }
+      local asked = {}
+      _G.NUM_BAG_SLOTS = 1
+      _G.C_Item = {
+        GetItemNameByID = function(id) return names[id] end,
+        GetItemIconByID = function(id) return "itex" .. id end,
+        RequestLoadItemDataByID = function(id) asked[#asked + 1] = id end,
+        GetItemSpell = function(id) if id ~= 777 and id ~= 301 then return "Use", 1 end end,
+        GetItemInfoInstant = function(id) return id, "", "", "", "itex" .. id, id == 6948 and 15 or 0 end,
+      }
+      local bags = { [0] = { 211880, 777, 6948 }, [1] = { 211880 } } -- 777: no use, 6948: a hearthstone, not a consumable
+      _G.C_Container = {
+        GetContainerNumSlots = function(bag) return 4 end,
+        GetContainerItemInfo = function(bag, slot)
+          local id = bags[bag][slot]
+          return id and { itemID = id, iconFileID = "itex" .. id, itemName = names[id] } or nil
+        end,
+      }
+      _G.GetInventoryItemID = function(_, slot) return slot == 13 and 300 or slot == 14 and 301 or nil end
+      local ok, err = pcall(fn, names, asked)
+      _G.C_Item, _G.C_Container, _G.GetInventoryItemID, _G.NUM_BAG_SLOTS = real[1], real[2], real[3], real[4]
+      if not ok then error(err, 0) end
+    end
+
+    editorTest("QA 12-24: an item from your bags is a reminder with its own icon and name", function()
+      withItems(function(names)
+        open()
+        addAt(90)
+        assertEqual(ed().pickBtn.label:GetText(), "Spellbook")
+        typeIn("spell", "642")
+        press(ed().kindItem)
+        assertEqual(ed().boxes.spell:GetText(), "", "a spell's ID is no item's")
+        assertEqual(ed().pickBtn.label:GetText(), "Bags")
+        assertTrue(ed().pickBtn:IsShown())
+        press(ed().pickBtn)
+        local rows, got = MRem.TimelineSpellbook.Frames().spellRows, {}
+        for i = 1, #rows do if rows[i]:IsShown() then got[#got + 1] = rows[i].text:GetText() end end
+        assertEqual(table.concat(got, ", "), "Healing Potion, Healthstone, On-use Trinket", "once each, only what can be used")
+        rows[2]:Fire("OnClick")
+        assertEqual(ed().boxes.spell:GetText(), "5512")
+        assertEqual(ed().hints.spell:GetText(), "Healthstone")
+        assertTrue(string.find(ed().preview.big.label:GetText(), "|Titex5512:", 1, true) ~= nil, "the preview has the icon")
+        assertTrue(string.find(ed().preview.big.label:GetText(), "Healthstone  (8)", 1, true) ~= nil)
+        press(ed().saveBtn)
+        assertSame(extras(customs()[1]), { itemId = 5512, text = "Healthstone" })
+
+        -- On the timeline it has a lane of its own, and what plays carries the item.
+        local _, ui = Window.GetState()
+        local lane
+        for _, row in ipairs(ui.layout.rows) do if row.itemId == 5512 then lane = row end end
+        assertEqual(lane.label, "Healthstone")
+        assertEqual(ui.model.own[1].itemId, 5512)
+        assertEqual(MRF.Theme.ResolveReminderIcon(nil, "Healthstone", 5512), "itex5512")
+
+        -- Another item takes its own name along; back to a spell drops the item.
+        local id = customs()[1].id
+        editLine(id)
+        typeIn("spell", "211880")
+        assertEqual(ed().boxes.text:GetText(), "")
+        press(ed().saveBtn)
+        assertSame(extras(customs()[1]), { itemId = 211880, text = "Healing Potion" })
+        editLine(id)
+        press(ed().kindSpell)
+        typeIn("spell", "642")
+        press(ed().saveBtn)
+        assertSame(extras(customs()[1]), { spellId = 642 })
+        Edit.Undo()
+        assertSame(extras(customs()[1]), { itemId = 211880, text = "Healing Potion" })
+
+        -- Switching the kind with no ID is no change to ask about.
+        press(Edit.Frames().undoBtn or { Fire = function() end })
+        addAt(120)
+        press(ed().kindItem)
+        assertFalse(Editor.IsDirty())
+      end)
+    end)
+
+    -- Everything the editor can do, set on `id`; returns the values it should store.
+    local function setAll()
+      typeIn("text", "Mine")
+      typeIn("spell", "31884")
+      typeIn("duration", "12")
+      ed().drops.display:SetValue("circle")
+      press(classSwatch("MAGE"))
+      press(ed().toggles.spec)
+      press(ed().toggles.voice)
+      typeIn("tts", "say it")
+      typeIn("early", "1.5")
+      ed().drops.sound:SetValue(MRF.Theme.ListSounds()[1])
+      ed().drops.countdown:SetValue("3")
+      typeIn("glow", "Mate Bob-Area52")
+      return {
+        text = "Mine", spellId = 31884, duration = 12, displayType = "circle", colors = classList("MAGE"), tag = "65",
+        ttsDisabled = true, ttsText = "say it", ttsTimer = 1.5, soundName = MRF.Theme.ListSounds()[1], countdown = 3,
+        glowUnits = { "Mate", "Bob-Area52" },
+      }
+    end
+
+    editorTest("QA 12-24: a plan line has the whole form of a new reminder, and every field saves, plays and resets", function()
+      local spec = 65
+      _G.GetSpecialization = function() return 1 end
+      _G.GetSpecializationInfo = function() return spec, "Holy", nil, nil, "HEALER" end
+      open()
+      -- The same rows and sections as a new reminder's.
+      local function form()
+        local on = {}
+        for i, row in ipairs(ed().rows) do on[i] = tostring(row ~= ed().noteRow and row:IsShown()) end
+        return table.concat(on, " ")
+      end
+      addAt(150)
+      local new = form()
+      press(ed().cancelBtn)
+      editLine("cd:a")
+      assertEqual(form(), new)
+
+      local want = setAll()
+      press(ed().saveBtn)
+      assertEqual(writes, 1)
+      assertSame(bucket().overrides["cd:a"], want)
+      assertEqual(#customs(), 0, "still the plan's line")
+
+      -- What plays has all of it; the teammate's and the shared plan have none.
+      local function played()
+        local _, ui = Window.GetState()
+        local out = {}
+        for _, entry in ipairs((PM.CompilePlan(ui.model.plan, ui.model.timeline, MRF.GetPlayerIdentity(), { db = _G.RoomFortyDB, bossKey = KEY }))) do out[entry.id] = entry end
+        return out
+      end
+      local entry = played()["cd:a"]
+      for field, value in pairs(want) do
+        if field ~= "tag" then assertTrue(sameTable(entry[field], value), field) end
+      end
+      assertEqual(_G.RoomForty_Data.plans[1].cds.a.spellId, 31821)
+      spec = 66
+      assertEqual(played()["cd:a"], nil, "not on another spec")
+      assertTrue(played()["cd:b"] ~= nil)
+      Window.Rebuild()
+      local _, ui = Window.GetState()
+      local shownLine
+      for _, l in ipairs(ui.model.mine) do if l.id == "cd:a" then shownLine = l end end
+      assertTrue(shownLine.otherSpec, "but still there to change")
+      assertEqual(ui.model._cooldowns[shownLine], nil, "a cooldown not used now doesn't recharge")
+      spec = 65
+      Window.Rebuild()
+
+      -- It opens as it was saved, and emptied fields go back to the plan's.
+      writes = 0
+      editLine("cd:a")
+      assertFalse(Editor.IsDirty())
+      typeIn("spell", "")
+      assertEqual(ed().hints.spell:GetText(), "Aura Mastery", "the plan's spell")
+      typeIn("text", "")
+      typeIn("duration", "")
+      ed().drops.display:SetValue("")
+      press(ed().colorReset)
+      press(ed().toggles.spec)
+      press(ed().toggles.voice)
+      typeIn("tts", "")
+      typeIn("early", "")
+      ed().drops.sound:SetValue("")
+      ed().drops.countdown:SetValue("")
+      typeIn("glow", "")
+      press(ed().saveBtn)
+      assertEqual(writes, 1)
+      assertTrue(bucket().overrides["cd:a"] == nil, show(bucket().overrides))
+      Edit.Undo()
+      assertSame(bucket().overrides["cd:a"], want)
+    end)
+
+    editorTest("QA 12-24: a plan line named after its spell follows a new spell or item, a noted one keeps its note", function()
+      withItems(function()
+        open()
+        _G.RoomForty_Data.plans[1].cds.a.note = nil
+        MRF.FireCallback("PLAN_UPDATED", 3420, 16)
+        editLine("cd:a")
+        assertEqual(ed().boxes.text:GetText(), "Aura Mastery")
+        typeIn("spell", "642")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:a"], { spellId = 642 })
+        local function line(id)
+          local _, ui = Window.GetState()
+          for _, l in ipairs(ui.model.mine) do if l.id == id then return l end end
+        end
+        assertEqual(line("cd:a").text, "Divine Shield")
+        editLine("cd:a")
+        assertFalse(Editor.IsDirty())
+        press(ed().kindItem)
+        typeIn("spell", "5512")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:a"], { itemId = 5512, text = "Healthstone" })
+        assertEqual(line("cd:a").itemId, 5512)
+        assertEqual(line("cd:a").spellId, nil)
+        editLine("cd:b") -- "Bravo"
+        press(ed().kindItem)
+        typeIn("spell", "5512")
+        press(ed().saveBtn)
+        assertSame(bucket().overrides["cd:b"], { itemId = 5512 })
+        assertEqual(line("cd:b").text, "Bravo")
+        assertEqual(select(2, Canvas.Changes(line("cd:b"))), true, "marked as edited, as only its spell changed")
+      end)
+    end)
+
+    editorTest("QA 12-24: an item the client doesn't know yet is named once it loads", function()
+      withItems(function(names, asked)
+        open()
+        own({ itemId = 999 }, 90)
+        local _, ui = Window.GetState()
+        local function label()
+          for _, row in ipairs(ui.layout.rows) do if row.itemId == 999 then return row.label end end
+        end
+        assertEqual(label(), "Item #999")
+        assertEqual(table.concat(asked, " "), "999", "asked for once")
+        names[999] = "New Potion"
+        ui.frame:GetScript("OnEvent")(ui.frame, "ITEM_DATA_LOAD_RESULT", 999, true)
+        Window.Rebuild()
+        assertEqual(label(), "New Potion")
+        assertEqual(PM.awaitedItems[999], nil)
+      end)
+    end)
+
+    editorTest("QA 12-24: the color wheel colors the draft it was opened for, and Cancel puts it back", function()
+      local info, rgb, shown = nil, { 1, 0, 0 }, false
+      local wheel = {
+        SetupColorPickerAndShow = function(self, i) info, shown = i, true i.swatchFunc() end, -- the game calls it while it opens
+        GetColorRGB = function() return rgb[1], rgb[2], rgb[3] end,
+        IsShown = function() return shown end, Hide = function() shown = false end,
+        SetFrameStrata = function() end, Raise = function() end,
+      }
+      _G.ColorPickerFrame = wheel
+      local ok, err = pcall(function()
+        open()
+        addAt(90)
+        typeIn("text", "Soak")
+        assertFalse(ed().colorReset:IsShown(), "white is simply where it starts")
+        press(ed().colorBtn)
+        assertFalse(ed().colorReset:IsShown(), "opening it picks nothing")
+        rgb = { 0.5, 0.25, 1 }
+        info.swatchFunc()
+        assertTrue(ed().colorReset:IsShown())
+        info.cancelFunc()
+        assertFalse(ed().colorReset:IsShown())
+        info.swatchFunc()
+        press(ed().saveBtn)
+        assertFalse(shown, "it goes with the editor")
+        assertSame(customs()[1].colors, { 128 / 255, 64 / 255, 1, 1 })
+        info.swatchFunc()
+        addAt(120)
+        info.swatchFunc()
+        assertFalse(ed().colorReset:IsShown(), "an old wheel can't color another reminder")
+        press(ed().cancelBtn)
+        editLine(customs()[1].id)
+        press(ed().colorReset)
+        press(ed().saveBtn)
+        assertEqual(customs()[1].colors, nil)
+      end)
+      _G.ColorPickerFrame = nil
+      if not ok then error(err, 0) end
+    end)
+
+    editorTest("QA 12-24: a click on a raider's name folds their spells into one lane", function()
+      open()
+      local state, ui = Window.GetState()
+      local function caster()
+        for _, row in ipairs(ui.layout.rows) do if row.foldKey then return row end end
+      end
+      local before = #ui.layout.rows
+      local row = caster()
+      assertEqual(row.kind, "caster")
+      mouse(20, row.y - state.scrollY + 4)
+      ui.mouse:Fire("OnUpdate")
+      Window.Rebuild()
+      assertEqual(caster().kind, "lines")
+      assertTrue(#ui.layout.rows < before)
+      mouse(Canvas.NAMES_W + TM.TimeToX(state.view, 330), caster().y - state.scrollY + 4)
+      Window.Rebuild()
+      assertEqual(caster().kind, "lines", "a click on the lane doesn't fold")
+      mouse(20, caster().y - state.scrollY + 4)
+      Window.Rebuild()
+      assertEqual(#ui.layout.rows, before)
+      state.collapsed = { others = true }
+    end)
+
+    editorTest("QA 12-24: the start point's tag hides the ruler time under it", function()
+      local _, ui = open()
+      local function times()
+        local out = {}
+        for _, fs in ipairs(ui.renderer.surfaces[3].pools.text.items) do
+          if fs:IsShown() then out[fs:GetText() or ""] = true end
+        end
+        return out
+      end
+      local w = Edit.Frames()
+      local state = Window.GetState()
+      local function start(t)
+        pointAt(Canvas.NAMES_W + TM.TimeToX(state.view, t), -10)
+        held = true
+        w.ruler:Fire("OnMouseDown", "LeftButton")
+        held = false
+        w.ruler:Fire("OnMouseUp", "LeftButton")
+        Window.Rebuild()
+      end
+      start(0)
+      assertEqual(times()["0:00"], nil)
+      assertTrue(times()["1:00"])
+      start(60)
+      assertTrue(times()["0:00"])
+      assertEqual(times()["1:00"], nil)
+    end)
+
+    editorTest("6.1b editor: the preview follows the style and color, loops, and stops with the editor", function()
       open()
       addAt(90)
       typeIn("text", "Soak")
       local p = ed().preview
+      assertTrue(p.big:IsShown(), "Big Text + Icon is the default")
+      assertEqual(p.big.label:GetText(), "Soak  (8)")
+      ed().drops.display:SetValue("bar")
       assertTrue(p.bar:IsShown())
       assertEqual(p.bar.label:GetText(), "Soak")
       assertEqual(p.bar.timer:GetText(), "8")
@@ -6555,8 +6905,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       ed().drops.display:SetValue("circle")
       assertEqual(p.cell.label:GetText(), "Soak (8)")
       assertTrue(p.cell.ring._dur == 8)
-      press(ed().swatches.statusGreen)
-      assertSame(p.cell.ring._swipeColor, swatchList("statusGreen"))
+      press(classSwatch("HUNTER"))
+      assertSame(p.cell.ring._swipeColor, classList("HUNTER"))
       assertEqual(ed().caption:GetText(), "Countdown from 5")
       ed().drops.countdown:SetValue("0")
       assertEqual(ed().caption:GetText(), "No countdown")
@@ -6647,7 +6997,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         local rows = list.spellRows
         assertEqual(rows[1].text:GetText(), "Aura Mastery")
         assertEqual(rows[2].text:GetText(), "Divine Shield")
-        assertEqual(rows[3], nil)
+        assertFalse(rows[3] ~= nil and rows[3]:IsShown())
         list.filter:SetText("shie")
         list.filter:Fire("OnTextChanged", true)
         assertEqual(rows[1].text:GetText(), "Divine Shield")
@@ -6717,9 +7067,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       b.time:Fire("OnTabPressed")
       assertTrue(b.text:HasFocus())
       b.text:Fire("OnTabPressed")
-      assertTrue(b.time:HasFocus(), "the plan line's other boxes are closed away")
+      assertTrue(b.spell:HasFocus())
+      b.spell:Fire("OnTabPressed")
+      assertTrue(b.duration:HasFocus())
+      b.duration:Fire("OnTabPressed")
+      assertTrue(b.time:HasFocus(), "the boxes in folded sections are passed over")
       shift = true
       b.time:Fire("OnTabPressed")
+      assertTrue(b.duration:HasFocus())
+      b.duration:Fire("OnTabPressed")
+      b.spell:Fire("OnTabPressed")
       shift = false
       assertTrue(b.text:HasFocus())
       typeIn("text", "Entered")
@@ -7389,21 +7746,6 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       press(ed().saveBtn)
       assertEqual(customs()[1].tag, "65")
     end)
-
-    editorTest("6.1b editor: a plan line's Save hands over plan fields only", function()
-      open()
-      editLine("cd:a")
-      typeIn("text", "Mine")
-      typeIn("duration", "9") -- its row is hidden for a plan line
-      local given, real = nil, TM.SetFields
-      TM.SetFields = function(model, l, fields)
-        given = fields
-        return real(model, l, fields)
-      end
-      press(ed().saveBtn)
-      TM.SetFields = real
-      assertSame(given, { text = "Mine" })
-    end)
   end
 
   if extraTests then extraTests({ RF = MRF, Rem = MRem, frame = newMockFrame, parent = mockUIParent }) end
@@ -7602,7 +7944,7 @@ test("personal: /rf personal summary shows cleared tombstones and counts", funct
   assertTrue(string.find(lines[1], "untagged", 1, true) ~= nil)
   assertTrue(string.find(lines[2], "3 overrides, 0 added lines, 2 pasted lines", 1, true) ~= nil, lines[2])
   assertTrue(string.find(lines[3], "cleared", 1, true) ~= nil, lines[3])
-  assertTrue(string.find(lines[4], "0 overrides, 1 added line", 1, true) ~= nil, lines[4])
+  assertTrue(string.find(lines[4], "2 overrides, 1 added line", 1, true) ~= nil, lines[4])
 end)
 
 test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) reconciles into an empty DB", function()
@@ -7753,10 +8095,10 @@ end)
 test("Reminders: moving, renaming or hiding a plan line never brings its pasted copy back", function()
   local PM = Reminders.PlanMerge
   local plan = guildPlan(5000, 20)
-  local function play(override)
+  local function play(override, pasted)
     local db = { personalReminders = { ["3420-16"] = {
       overrides = { ["cd:c1"] = override },
-      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 21, pt = 21, ph = 1, timer = "pull", spellId = 31821, text = "Aura Mastery", tag = "Aegispal" } },
+      custom = { { id = "paste:1:1", kind = "reminder", source = "paste", at = 1, baseRev = 0, t = 21, pt = 21, ph = 1, timer = "pull", spellId = 31821, text = pasted or "Aura Mastery", tag = "Aegispal" } },
     } } }
     return PM.CompilePlan(plan, nil, TESTER, { db = db })
   end
@@ -7766,6 +8108,9 @@ test("Reminders: moving, renaming or hiding a plan line never brings its pasted 
     assertEqual(mine[1].id, "cd:c1")
   end
   assertEqual(#play({ hidden = true }), 0)
+  local respelled = play({ spellId = 642 }, "Worded differently")
+  assertEqual(#respelled, 1, "the same spell before your change")
+  assertEqual(respelled[1].id, "cd:c1")
 end)
 
 local function added(id, t, fields)
@@ -8239,7 +8584,7 @@ test("6.1b: hide, mute, text and reset on a plan line, then undo and redo them a
   local TM = Reminders.TimelineModel
   local s = session(timelineData())
   local function ov() return (Reminders.PlanMerge.GetOverride("3420-16", "cd:c2", s.db)) end
-  s.edit("SetFields", "cd:c2", { text = "Mine", countdown = 5, soundName = "Raid Warning", ttsText = "go", glowUnits = "x" })
+  s.edit("SetFields", "cd:c2", { text = "Mine", countdown = 5, soundName = "Raid Warning", ttsText = "go" })
   s.edit("SetHidden", "cd:c2", true)
   s.edit("SetMuted", "cd:c2", true)
   assertEqual(s.line("cd:c2").hidden, true)
@@ -8265,7 +8610,8 @@ test("6.1b: hide, mute, text and reset on a plan line, then undo and redo them a
   assertEqual(ov().hidden, nil)
   s.edit("SetMuted", "cd:c2", true)
   s.edit("SetHidden", "cd:c2", true)
-  assertEqual(select(2, s.edit("SetFields", "cd:c2", { spellId = 1 })), "no_change")
+  assertEqual(select(2, s.edit("SetFields", "cd:c2", { spellId = 642 })), "no_change", "the plan's own spell")
+  assertEqual(select(2, s.edit("SetFields", "cd:c2", { time = s.line("cd:c2").absT, junk = 1 })), "no_change")
   s.edit("ResetToPlan", "cd:c2")
   assertEqual(ov(), nil)
   assertEqual(select(2, s.edit("ResetToPlan", "cd:c2")), "no_change")
@@ -10384,28 +10730,49 @@ test("6.1b canvas: sections and lanes top to bottom, chips stacked, others folde
   local Canvas = Reminders.TimelineCanvas
   local model = canvasModel()
   local layout = Canvas.Layout(model, { pps = 2, collapsed = { others = true }, playerName = "Aegispal" })
-  assertEqual(kinds(layout), "section:boss 8 9 7 section:mine lines:mine section:own lines:own section:others")
-  local mine, own = layout.rows[6], layout.rows[8]
+  -- A raider, then a lane for each spell by name, text-only lines last.
+  assertEqual(kinds(layout), "section:boss 8 9 7 section:mine caster:mine lines:mine lines:mine lines:mine section:own lines:own section:others")
+  local caster, own = layout.rows[6], layout.rows[11]
+  assertEqual(caster.label, "Aegispal")
+  assertEqual(caster.foldKey, "mine:Aegispal")
+  assertEqual(caster.y, 24 + 3 * 28 + 24)
+  local ids, spells = {}, {}
+  for i = 7, 9 do
+    local row = layout.rows[i]
+    assertEqual(row.h, 28, "nothing shares a lane, so nothing stacks")
+    assertTrue(row.source)
+    ids[#ids + 1], spells[#spells + 1] = row.subs[1][1].line.id, tostring(row.spellId)
+  end
+  assertEqual(table.concat(spells, " "), "31821 633 642", "Spell #31821, #633, #642: by name")
+  assertEqual(ids[1] .. " " .. ids[3], "cd:c1 cd:c2")
+  near(layout.rows[8].subs[1][1].x, -20)
+  near(layout.rows[7].subs[1][1].tail, 360)
+  assertEqual(own.count, 0)
+  assertEqual(own.empty, "None yet")
+  assertEqual(layout.height, caster.y + 24 + 3 * 28 + 24 + 28 + 24)
+
+  -- Folded, a raider is one lane with everything in it.
+  local folded = Canvas.Layout(model, { pps = 2, collapsed = { others = true, ["mine:Aegispal"] = true }, playerName = "Aegispal" })
+  assertEqual(kinds(folded), "section:boss 8 9 7 section:mine lines:mine section:own lines:own section:others")
+  local mine = folded.rows[6]
   assertEqual(mine.label, "Aegispal")
-  assertEqual(mine.y, 24 + 3 * 28 + 24)
+  assertTrue(mine.collapsed)
   assertEqual(mine.h, 56, "Bubble overlaps Aura Mastery and drops a row")
   assertEqual(mine.subs[1][2].line.id, "cd:c1")
   assertEqual(mine.subs[2][1].line.id, "cd:c2")
-  near(mine.subs[1][1].x, -20)
-  near(mine.subs[1][2].tail, 360)
-  assertEqual(own.count, 0)
-  assertEqual(own.empty, "None yet")
-  assertEqual(layout.height, mine.y + 56 + 24 + 28 + 24)
 
   local open = Canvas.Layout(model, { pps = 2, collapsed = {} })
-  assertEqual(open.rows[#open.rows].label, "Teammate")
-  assertEqual(open.rows[#open.rows].classToken, "PRIEST")
+  assertEqual(open.rows[#open.rows - 1].kind, "caster")
+  assertEqual(open.rows[#open.rows - 1].label, "Teammate")
+  assertEqual(open.rows[#open.rows - 1].classToken, "PRIEST")
+  assertEqual(open.rows[#open.rows].kind, "lines")
   assertEqual(kinds(Canvas.Layout(model, { pps = 2, collapsed = { boss = true, mine = true, own = true, others = true } })),
     "section:boss section:mine section:own section:others")
 
   local hidden = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c1"] = { hidden = true } } } } }
-  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2 }).rows[6].count, 2)
-  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2, showHidden = true }).rows[6].count, 3)
+  local fold = { ["mine:You"] = true }
+  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2, collapsed = fold }).rows[6].count, 2)
+  assertEqual(Canvas.Layout(canvasModel(hidden), { pps = 2, collapsed = fold, showHidden = true }).rows[6].count, 3)
 
   local TM = Reminders.TimelineModel
   local bare = TM.Build(nil, nil, TESTER, { db = {}, bossKey = "3420-16" })
@@ -10417,7 +10784,7 @@ end)
 
 test("6.1b canvas: only what is in view is picked, and the pointer finds lane and item", function()
   local Canvas = Reminders.TimelineCanvas
-  local layout = Canvas.Layout(canvasModel(), { pps = 2, collapsed = { others = true } })
+  local layout = Canvas.Layout(canvasModel(), { pps = 2, collapsed = { others = true, ["mine:You"] = true } })
   local function range(...) return table.concat({ Canvas.VisibleRows(layout, ...) }, ",") end
   assertEqual(range(0, 40), "1,2")
   assertEqual(range(24, 28), "2,2")
@@ -10637,10 +11004,11 @@ test("6.1b canvas: note codes read as names, and one raider's note joins that ra
   for _, row in ipairs(layout.rows) do
     if row.key == "others" and row.kind == "lines" then lanes[#lanes + 1] = row end
   end
-  assertEqual(#lanes, 1)
-  assertEqual(lanes[1].label, "Bob")
-  assertEqual(lanes[1].classToken, "MAGE")
+  assertEqual(#lanes, 1, "neither has a spell")
+  assertEqual(lanes[1].label, "Notes")
   assertEqual(lanes[1].count, 2)
+  local bob = layout.rows[#layout.rows - 1]
+  assertEqual(bob.kind .. " " .. bob.label .. " " .. bob.classToken, "caster Bob MAGE")
 end)
 
 test("6.1b canvas: phase times come from the line, teammates are silent, empty lanes say why", function()

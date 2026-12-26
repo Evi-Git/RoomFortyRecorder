@@ -16,8 +16,9 @@ Canvas.LANES_W = 908 -- the window shell's body is 4 px narrower than the window
 Canvas.ROW_H = 28
 Canvas.SECTION_H = 24
 Canvas.RULER_H = 26
+Canvas.HEAD_W = 46 -- the start point's tag on the ruler
 
-local ROW_H, SECTION_H, NAMES_W = Canvas.ROW_H, Canvas.SECTION_H, Canvas.NAMES_W
+local ROW_H, SECTION_H, NAMES_W, HEAD_W = Canvas.ROW_H, Canvas.SECTION_H, Canvas.NAMES_W, Canvas.HEAD_W
 local MERGE_PX = 3
 local MAX_PPS = 40 -- the closest zoom (TimelineModel)
 local MIN_BAR_W = 2
@@ -63,6 +64,11 @@ function Canvas.SpellName(spellId)
   return "Spell #" .. spellId
 end
 
+--- The spell's or the item's name, nil with neither.
+function Canvas.SourceName(spellId, itemId)
+  return Canvas.SpellName(spellId) or (Reminders.PlanMerge.ItemName(itemId))
+end
+
 --- What a line says: its text with icons and spell names filled in, else the spell.
 function Canvas.LineText(line)
   local text = line.text
@@ -73,7 +79,7 @@ function Canvas.LineText(line)
     text = Reminders.NoteParser.FormatText(text)
   end
   if text == "" then
-    text = Canvas.SpellName(line.spellId) or "Reminder"
+    text = Canvas.SourceName(line.spellId, line.itemId) or "Reminder"
   end
   return text
 end
@@ -276,7 +282,7 @@ function Canvas.Cooldowns(lines, myKey)
     local line = lines[i]
     local spell = line.spellId and known[line.spellId]
     if spell and spell.cd > 0 and (line.kind == "cd" or line.kind == "personal")
-      and not line.hidden and not line.phaseMissing then
+      and not line.hidden and not line.phaseMissing and not line.otherSpec then
       local who = userOf(line, myKey or "")
       if who then
         local key = who .. ":" .. line.spellId
@@ -362,6 +368,52 @@ local function lineRow(key, label, lines, opts, cooldowns)
   return { kind = "lines", key = key, label = label, subs = subs, extents = extents, count = #items, h = ROW_H * #subs }
 end
 
+-- One raider's lines: a header with a lane for each spell or item under it (by name,
+-- text-only lines last), or everything in the header's own lane when it is folded.
+-- No `name`: the lanes alone.
+local function addCaster(add, key, name, classToken, lines, opts, cooldowns)
+  local foldKey = name and key .. ":" .. name
+  if foldKey and opts.collapsed and opts.collapsed[foldKey] then
+    local row = lineRow(key, name, lines, opts, cooldowns)
+    row.classToken, row.foldKey, row.collapsed = classToken, foldKey, true
+    add(row)
+    return
+  end
+  local groups, byId = {}, {}
+  for i = 1, #lines do
+    local line = lines[i]
+    if opts.showHidden or not line.hidden then
+      local id = line.spellId and "spell" .. line.spellId or line.itemId and "item" .. line.itemId or "text"
+      local group = byId[id]
+      if not group then
+        local source = Canvas.SourceName(line.spellId, line.itemId)
+        group = { label = source or "Notes", spellId = line.spellId, itemId = line.itemId, text = not source, lines = {} }
+        byId[id] = group
+        groups[#groups + 1] = group
+      end
+      group.lines[#group.lines + 1] = line
+    end
+  end
+  table.sort(groups, function(a, b)
+    if a.text ~= b.text then
+      return b.text
+    end
+    if a.label ~= b.label then
+      return a.label < b.label
+    end
+    return (a.spellId or a.itemId or 0) < (b.spellId or b.itemId or 0)
+  end)
+  if name then
+    add({ kind = "caster", key = key, label = name, classToken = classToken, foldKey = foldKey, h = SECTION_H })
+  end
+  for i = 1, #groups do
+    local group = groups[i]
+    local row = lineRow(key, group.label, group.lines, opts, cooldowns)
+    row.source, row.spellId, row.itemId = true, group.spellId, group.itemId
+    add(row)
+  end
+end
+
 local function shownCount(lines, showHidden)
   local n = 0
   for i = 1, #lines do
@@ -373,7 +425,7 @@ local function shownCount(lines, showHidden)
 end
 
 --- Rows from top to bottom for a `TimelineModel.Build` model. `opts`: `pps`,
---- `collapsed` (by section key), `showHidden`, `playerName`, `playerClass`, `playerKey`.
+--- `collapsed` (by section key, or a caster's `foldKey`), `showHidden`, `playerName`, `playerClass`, `playerKey`.
 --- Sections are `boss`, `mine`, `own` and `others`. No rows: nothing to show.
 function Canvas.Layout(model, opts)
   local collapsed = opts.collapsed or {}
@@ -402,16 +454,25 @@ function Canvas.Layout(model, opts)
   end
 
   if (model.plan or #model.mine > 0) and section("mine", "My cooldowns and notes", shownCount(model.mine, opts.showHidden)) then
-    local row = lineRow("mine", opts.playerName or "You", model.mine, opts, model._cooldowns)
-    row.classToken = opts.playerClass
-    row.empty = #model.mine > 0 and "All hidden: use Show hidden" or "Nothing for you in this plan"
-    add(row)
+    local name = opts.playerName or "You"
+    if shownCount(model.mine, opts.showHidden) > 0 then
+      addCaster(add, "mine", name, opts.playerClass, model.mine, opts, model._cooldowns)
+    else
+      local row = lineRow("mine", name, {}, opts, model._cooldowns)
+      row.classToken = opts.playerClass
+      row.empty = #model.mine > 0 and "All hidden: use Show hidden" or "Nothing for you in this plan"
+      add(row)
+    end
   end
 
   if section("own", "My own reminders", shownCount(model.own, opts.showHidden)) then
-    local row = lineRow("own", "Added or pasted", model.own, opts, model._cooldowns)
-    row.empty = #model.own > 0 and "All hidden: use Show hidden" or "None yet"
-    add(row)
+    if shownCount(model.own, opts.showHidden) > 0 then
+      addCaster(add, "own", nil, nil, model.own, opts, model._cooldowns)
+    else
+      local row = lineRow("own", "Added or pasted", {}, opts, model._cooldowns)
+      row.empty = #model.own > 0 and "All hidden: use Show hidden" or "None yet"
+      add(row)
+    end
   end
 
   local players, byName = {}, {}
@@ -434,9 +495,7 @@ function Canvas.Layout(model, opts)
   end)
   if #players > 0 and section("others", "Everyone else", #players) then
     for i = 1, #players do
-      local row = lineRow("others", players[i].name, players[i].lines, opts, model._cooldowns)
-      row.classToken = players[i].classToken
-      add(row)
+      addCaster(add, "others", players[i].name, players[i].classToken, players[i].lines, opts, model._cooldowns)
     end
   end
   return layout
@@ -548,7 +607,7 @@ function Canvas.Changes(line)
   local changed = own and line.source == "paste" and line.edited == true
   local base = line.base
   if base then
-    changed = changed or line.text ~= base.text or line.soundName ~= base.soundName
+    changed = changed or line.restyled == true or line.text ~= base.text or line.soundName ~= base.soundName
       or line.ttsText ~= base.ttsText or line.countdown ~= base.countdown
   end
   return moved, changed
@@ -604,9 +663,9 @@ function Canvas.Describe(model, row, hit)
   end
   say(phase and (when .. "  ·  " .. phase) or when, "textPrimary")
   local title = Canvas.LineText(line) -- the chip's label may start with "? "
-  local spell = Canvas.SpellName(line.spellId)
-  if spell and spell ~= title then
-    say("Spell: " .. spell)
+  local used = Canvas.SourceName(line.spellId, line.itemId)
+  if used and used ~= title then
+    say((line.spellId and "Spell: " or "Item: ") .. used)
   end
   say("For: " .. (line.isMine and "you" or (Canvas.Who(model, line))))
 
@@ -648,6 +707,9 @@ function Canvas.Describe(model, row, hit)
   end
   if line.hidden then
     say("Hidden: it won't show or play", "statusAmber")
+  end
+  if line.otherSpec then
+    say("Set for another spec: it won't show or play now", "statusAmber")
   end
   if info then
     if info.onCooldown then
@@ -825,7 +887,7 @@ local function drawChip(lanes, item, x, y)
   local b = style.border
   lanes.rect("chipEdge", "ARTWORK", 1, x, top, w, CHIP_H, style.edge, alpha)
   lanes.rect("chipFill", "ARTWORK", 2, x + b, top + b, w - 2 * b, CHIP_H - 2 * b, style.fill, alpha)
-  lanes.icon(x + 2, top + 2, 18, RF.Theme.ResolveReminderIcon(line.spellId, line.text), line.muted and 0.45 * alpha or alpha, line.muted)
+  lanes.icon(x + 2, top + 2, 18, RF.Theme.ResolveReminderIcon(line.spellId, line.text, line.itemId), line.muted and 0.45 * alpha or alpha, line.muted)
   local color = C.chipText
   if line.phaseMissing then
     color = C.shared
@@ -856,12 +918,16 @@ function Canvas.IsLine(ref, line)
   return ref ~= nil and line.id == ref.id and line.bucketKey == ref.bucketKey
 end
 
+local function foldIcon(collapsed)
+  return collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up"
+end
+
 local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
   local secondary = RF.Theme.GetColor("textSecondary")
   if row.kind == "section" then
     names.rect("section", "BACKGROUND", -5, 0, y, NAMES_W, SECTION_H - 1, C.section)
     lanes.rect("section", "BACKGROUND", -5, 0, y, width, SECTION_H - 1, C.section)
-    names.icon(8, y + 5, 14, row.collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
+    names.icon(8, y + 5, 14, foldIcon(row.collapsed))
     names.text(28, y + 6, NAMES_W - 34, string.format("%s (%d)", string.upper(row.title), row.count), 10.5, secondary)
     return
   end
@@ -882,7 +948,20 @@ local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
     return
   end
   local class = row.classToken and RF.Theme.CLASS_COLORS[row.classToken]
-  names.text(10, y + 8, NAMES_W - 16, row.label, 11.5, class or primary)
+  local left0, textY = 10, y + 8
+  if row.foldKey then
+    left0, textY = 28, y + (row.kind == "caster" and 6 or 8)
+    names.icon(8, textY - 1, 14, foldIcon(row.collapsed))
+  elseif row.source then
+    left0 = 42
+    if row.spellId or row.itemId then
+      names.icon(18, y + 5, 18, RF.Theme.ResolveReminderIcon(row.spellId, nil, row.itemId))
+    end
+  end
+  names.text(left0, textY, NAMES_W - left0 - 6, row.label, 11.5, class or (row.source and secondary) or primary)
+  if row.kind == "caster" then
+    return
+  end
   if row.count == 0 and row.empty then
     lanes.text(8, y + 8, width - 16, row.empty, 11, RF.Theme.GetColor("textMuted"))
   end
@@ -941,6 +1020,12 @@ local function drawBackground(lanes, ruler, scene, left, width)
     lanes.rect("phaseLine", "BORDER", 2, -left, 0, 1, height, C.pullLine)
   end
   local secondary = RF.Theme.GetColor("textSecondary")
+  -- Where Simulate starts has its own tag on the ruler: no time peeks out from under it.
+  if scene.head then
+    local x = scene.head * pps - left
+    x = math.max(0, math.min(x - HEAD_W / 2, width - HEAD_W))
+    badges[#badges + 1] = { x, x + HEAD_W }
+  end
   local ticks = Canvas.Ticks(view)
   for i = 1, #ticks do
     local x = ticks[i] * pps - left

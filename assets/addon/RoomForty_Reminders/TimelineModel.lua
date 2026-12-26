@@ -529,7 +529,12 @@ local function capText(s)
   return cut
 end
 
-local PLAN_FIELDS = { text = true, soundName = true, ttsText = true, countdown = true }
+-- What you can change on a plan line: all it looks and sounds like, and the one spec
+-- it is for. Yours alone: the plan stays as it is.
+local PLAN_FIELDS = { tag = true }
+for _, field in ipairs(Reminders.PlanMerge.CONTENT_FIELDS) do
+  PLAN_FIELDS[field] = true
+end
 local FLAGS = { hidden = true, muted = true }
 local FIXED = { id = true, source = true, at = true, kind = true, baseRev = true, t = true, pt = true, ph = true, timer = true, prePull = true, edited = true }
 
@@ -565,7 +570,7 @@ local function edit(model, line, label, fields)
       end
     elseif PLAN_FIELDS[k] then
       -- Back to what the plan says (or empty, which the plan's value covers).
-      if v == "" or v == line.base[k] then
+      if v == "" or same(v, line.base[k]) then
         v = nil
       elseif (k == "text" or k == "ttsText") and type(v) == "string" then
         v = capText(v)
@@ -624,9 +629,9 @@ function TimelineModel.Retime(model, line, targetT)
   return edit(model, line, "Move", { time = targetT })
 end
 
---- Change several things as one step. A plan line takes `text`, `soundName`,
---- `ttsText`, `countdown`; your own, everything a reminder has (`PlanMerge.REMOVE`
---- drops a field). Both take `time`, `hidden` and `muted`.
+--- Change several things as one step: everything a reminder has, plus `time`,
+--- `hidden` and `muted`. `PlanMerge.REMOVE` drops a field; on a plan line it goes
+--- back to the plan's.
 function TimelineModel.SetFields(model, line, fields)
   return edit(model, line, "Edit", fields)
 end
@@ -678,8 +683,6 @@ function TimelineModel.Add(model, fields, T)
   return addEntry(model, entry, T, "Add")
 end
 
-local COPIED = { "text", "spellId", "countdown", "duration", "soundName", "ttsText", "ttsTimer", "displayType", "colors", "glowUnits" }
-
 --- A new reminder of your own at `T`, copied from your plan line or own line.
 function TimelineModel.Duplicate(model, line, T)
   local before, own = editable(model, line)
@@ -694,7 +697,7 @@ function TimelineModel.Duplicate(model, line, T)
       end
     end
     for k in pairs(PLAN_FIELDS) do
-      if before.override and before.override[k] ~= nil then
+      if k ~= "tag" and before.override and before.override[k] ~= nil then
         entry[k] = before.override[k]
       end
     end
@@ -703,10 +706,11 @@ function TimelineModel.Duplicate(model, line, T)
       entry.tag = nil
     end
   else
-    for i = 1, #COPIED do
-      entry[COPIED[i]] = line[COPIED[i]]
+    for _, field in ipairs(Reminders.PlanMerge.CONTENT_FIELDS) do
+      entry[field] = line[field]
     end
     entry.ttsDisabled = line.ttsDisabled or nil
+    entry.tag = line.onlyTag
   end
   -- A text that is only the spell's name is left out, so the copy follows its spell.
   if entry.spellId and entry.text == Reminders.PlanMerge.SpellName(entry.spellId) then
