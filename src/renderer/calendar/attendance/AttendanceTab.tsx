@@ -101,6 +101,8 @@ const AttendanceTab = () => {
   const seenMarks = React.useRef<string | null>(null);
   const { saving } = config;
   const configReady = config.status === 'ready';
+  // Marks are saved in the calendar: no marking until it has loaded.
+  const canMark = me.calendarEdit && configReady;
   React.useEffect(() => {
     if (!configReady || saving) return;
     const before = seenMarks.current;
@@ -269,19 +271,27 @@ const AttendanceTab = () => {
           nights={nights}
           team={team.data}
           marks={config.data.marks}
-          canMark={me.calendarEdit}
+          canMark={canMark}
           now={now}
           from={state.report.from}
           starts={state.report.starts}
           onMark={onMark}
         />
-        {me.calendarEdit && (
+        {me.calendarEdit && config.status === 'failed' && (
+          <ErrorState
+            compact
+            what="Couldn't load the calendar, so marking is off"
+            error={config.error ?? 'Could not load'}
+            onRetry={config.reload}
+          />
+        )}
+        {canMark && (
           <p className="m-0 text-[12px] text-foreground">
             Officers: click a cell of a night that has started to mark it There,
             Out or No-show.
           </p>
         )}
-        {me.calendarEdit && (
+        {canMark && (
           <Unseen
             list={unseen(nights, team.data, config.data.marks)}
             onNoShow={(night, pid) => onMark(night, pid, 'noshow')}
