@@ -255,11 +255,15 @@ local function word(c, itemId, count)
   c.RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = plain(itemId), count = count or 1, by = key("Oldlead") })
 end
 
+--- Long enough that no more windows are expected.
+local function settle(w) W.advance(w, 3) end
+
 test("6.2 rolls: identical drops are passed only once the leader has rolled on as many as we saw", function()
-  local _, _, _, raider = raid()
+  local w, _, _, raider = raid()
   drop({ raider }, 1, RING)
   drop({ raider }, 2, RING)
   drop({ raider }, 3, HELM)
+  settle(w)
   word(raider, RING)
   assertEqual(list(raider.rolls), "", "which of the two is the leader's?")
   word(raider, RING)
@@ -282,12 +286,13 @@ test("6.2 rolls: the leader on one of two identical drops passes neither", funct
 end)
 
 test("6.2 rolls: a word left over after a hand roll never covers a later drop", function()
-  local _, _, _, raider = raid()
+  local w, _, _, raider = raid()
   drop({ raider }, 1, RING)
   raider.env.RollOnLoot(1, 1)
   raider.fire("CANCEL_LOOT_ROLL", 1)
   word(raider, RING)
   drop({ raider }, 2, RING)
+  settle(w)
   assertEqual(list(raider.rolls), "1:1")
 end)
 
@@ -313,12 +318,13 @@ test("6.2 rolls: a /reload does not forget what was seen of an item", function()
   W.advance(w, 3)
   drop({ back }, 2, RING)
   word(back, RING)
+  settle(w)
   assertEqual(list(back.rolls), "", "the word may be for the drop from before")
   -- And a window picked up again is the same window.
   w, _, _, raider = raid()
   drop({ raider }, 1, RING)
   back = reload(w, raider, true)
-  W.advance(w, 3)
+  W.advance(w, 5)
   word(back, RING)
   assertEqual(list(back.rolls), "1:0")
 end)
@@ -342,21 +348,25 @@ test("6.2 rolls: the leader's word can beat our roll window, but only for 60 s",
   word()
   W.advance(w, 59)
   drop({ raider }, 1, RING)
+  settle(w)
   assertEqual(list(raider.rolls), "1:0")
   drop({ raider }, 2, RING)
+  settle(w)
   assertEqual(list(raider.rolls), "1:0", "the word was for one drop")
   word()
   assertEqual(list(raider.rolls), "1:0 2:0")
   word()
   W.advance(w, 61)
   drop({ raider }, 3, RING)
+  settle(w)
   assertEqual(list(raider.rolls), "1:0 2:0", "too old")
 end)
 
 test("6.2 rolls: a drop rolled by hand is left alone", function()
-  local _, _, _, raider = raid()
+  local w, _, _, raider = raid()
   drop({ raider }, 1, RING)
   drop({ raider }, 2, RING)
+  settle(w)
   raider.env.RollOnLoot(1, 2)
   word(raider, RING)
   assertEqual(list(raider.rolls), "1:2", "it may be the one rolled by hand")
@@ -580,7 +590,7 @@ test("6.2 rolls: a raider who reloads can still pass on a later word", function(
   local w, _, _, raider = raid()
   raider.items[1] = { link = link(RING), name = "x", quality = 4, need = true }
   local back = reload(w, raider, true)
-  W.advance(w, 3)
+  W.advance(w, 5)
   back.RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = plain(RING), count = 1, by = key("Oldlead") })
   assertEqual(list(back.rolls), "1:0")
 end)
@@ -720,6 +730,135 @@ test("6.2 rolls: what is saved is per character; switching off clears only ours"
   old.RF.SetModuleEnabled("Loot", false)
   assertEqual(db.lootRolls[key("Oldlead")], nil)
   assertEqual(db.lootRolls["alt-testrealm"].pending[1], "kept")
+end)
+
+-- The leader rolled on one of two identical drops (the other they passed by hand,
+-- or couldn't confirm). However the word and our windows race, we pass neither.
+test("6.2 rolls: the word before both windows: neither identical drop is passed", function()
+  local w, _, _, raider = raid()
+  W.advance(w, 5)
+  word(raider, RING)
+  drop({ raider }, 1, RING)
+  drop({ raider }, 2, RING)
+  W.advance(w, 20)
+  assertEqual(list(raider.rolls), "")
+  -- A second apart, too, and with the word in between.
+  w, _, _, raider = raid()
+  W.advance(w, 5)
+  drop({ raider }, 1, RING)
+  word(raider, RING)
+  W.advance(w, 1)
+  drop({ raider }, 2, RING)
+  W.advance(w, 20)
+  assertEqual(list(raider.rolls), "")
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "1:0 2:0", "until the leader is on both")
+end)
+
+test("6.2 rolls: the word before we looked after a /reload or a zone-in: neither is passed", function()
+  for _, how in ipairs({ "reload", "zone" }) do
+    local w, _, _, raider = raid()
+    W.advance(w, 5)
+    for id = 1, 2 do raider.items[id] = { link = link(RING), name = "x", quality = 4, need = true } end
+    local c = raider
+    if how == "reload" then c = reload(w, raider, true) else c.fire("PLAYER_ENTERING_WORLD") end
+    word(c, RING)
+    W.advance(w, 20)
+    assertEqual(list(c.rolls), "", how)
+    word(c, RING)
+    assertEqual(list(c.rolls), "1:0 2:0", how)
+  end
+end)
+
+test("6.2 rolls: a new window right after a zone-in waits for the look at those already up", function()
+  local w, _, _, raider = raid()
+  W.advance(w, 5)
+  raider.fire("PLAYER_ENTERING_WORLD")
+  raider.items[1] = { link = link(RING), name = "x", quality = 4, need = true } -- up, not heard of yet
+  word(raider, RING)
+  drop({ raider }, 2, RING)
+  W.advance(w, 20)
+  assertEqual(list(raider.rolls), "")
+end)
+
+test("6.2 rolls: while a window can't be read, nothing is passed: it may be a second copy", function()
+  -- Its link comes late.
+  local w, _, _, raider = raid()
+  W.advance(w, 5)
+  drop({ raider }, 1, RING)
+  raider.items[2] = { name = "x", quality = 4, need = true }
+  raider.fire("START_LOOT_ROLL", 2, 60000)
+  W.advance(w, 3)
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "")
+  raider.items[2].link = link(RING)
+  W.advance(w, 10)
+  assertEqual(list(raider.rolls), "")
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "1:0 2:0")
+
+  -- It never comes, not even once that window has closed.
+  w, _, _, raider = raid()
+  W.advance(w, 5)
+  drop({ raider }, 1, RING)
+  raider.items[2] = { name = "x", quality = 4, need = true }
+  raider.fire("START_LOOT_ROLL", 2, 60000)
+  word(raider, RING)
+  W.advance(w, 10)
+  raider.fire("CANCEL_LOOT_ROLL", 2)
+  W.advance(w, 45)
+  assertEqual(list(raider.rolls), "")
+
+  -- It turns out to be another item, or no item at all.
+  for _, other in ipairs({ link(HELM), "|cffffffff|Hcurrency:5|h[Coins]|h|r" }) do
+    w, _, _, raider = raid()
+    W.advance(w, 5)
+    drop({ raider }, 1, RING)
+    raider.items[2] = { name = "x", quality = 4, need = true }
+    raider.fire("START_LOOT_ROLL", 2, 60000)
+    word(raider, RING)
+    W.advance(w, 3)
+    assertEqual(list(raider.rolls), "")
+    raider.items[2].link = other
+    W.advance(w, 4)
+    assertEqual(list(raider.rolls), "1:0")
+  end
+end)
+
+test("6.2 rolls: a new drop under an old id, whose close was never heard, needs its own word", function()
+  local w, _, _, raider = raid()
+  raider.ack = false -- the close never comes
+  W.advance(w, 5)
+  raider.items[1] = { link = link(RING), name = "x", quality = 4, need = true }
+  raider.fire("START_LOOT_ROLL", 1, 10000)
+  word(raider, RING)
+  W.advance(w, 5)
+  assertEqual(list(raider.rolls), "1:0")
+  W.advance(w, 10)
+  drop({ raider }, 1, RING)
+  W.advance(w, 5)
+  assertEqual(list(raider.rolls), "1:0", "no word for the new one yet")
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "1:0 1:0")
+end)
+
+test("6.2 rolls: with no end time from the game, a close is no proof that our roll went in", function()
+  local w, old, _, raider = raid()
+  W.advance(w, 5)
+  old.items[1] = { link = link(RING), name = "x", quality = 4, need = true }
+  raider.items[1] = { link = link(RING), name = "x", quality = 4, need = true }
+  old.env.GetLootRollTimeLeft = function() return nil end
+  old.ack = false
+  old.fire("PLAYER_ENTERING_WORLD")
+  raider.fire("PLAYER_ENTERING_WORLD")
+  W.advance(w, 10)
+  assertEqual(list(old.rolls), "1:1")
+  old.fire("CANCEL_LOOT_ROLL", 1) -- timed out, far sooner than our 30 s guess
+  W.advance(w, 15)
+  assertEqual(rollWords(w), 0)
+  assertEqual(#sessions(old), 0)
+  assertEqual(list(raider.rolls), "")
+  assertEqual(said(old, "Can't tell if your roll"), 1)
 end)
 
 test("6.2 rolls: a drop we can't win is said once per boss", function()
