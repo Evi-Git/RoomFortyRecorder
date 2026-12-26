@@ -536,7 +536,7 @@ end
 
 -- What you can change on a plan line: all it looks and sounds like, and the one spec
 -- it is for. Yours alone: the plan stays as it is.
-local PLAN_FIELDS = { tag = true }
+local PLAN_FIELDS = { tag = true, glowOff = true }
 for _, field in ipairs(Reminders.PlanMerge.CONTENT_FIELDS) do
   PLAN_FIELDS[field] = true
 end
@@ -575,7 +575,9 @@ local function edit(model, line, label, fields)
       end
     elseif PLAN_FIELDS[k] then
       -- Back to what the plan says (or empty, which the plan's value covers).
-      if v == "" or same(v, line.base[k]) then
+      -- An empty sound is kept when the plan has one: it says none.
+      local silent = k == "soundName" and v == "" and line.base.soundName ~= nil
+      if not silent and (v == "" or same(v, line.base[k])) then
         v = nil
       elseif (k == "text" or k == "ttsText") and type(v) == "string" then
         v = capText(v)

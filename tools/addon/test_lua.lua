@@ -104,7 +104,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "44bc389dcdc762563589521d6c64bace")
+  assertEqual(summary.bundleHash, "82d00bb8087cb27fdb0b4d462a3cf4a5")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -3569,6 +3569,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRem.LivePush.ApplyPastedNote("EncounterID:3420;Difficulty:Mythic;\ntime:20;tag:everyone;glowunit:Tester;text:PI;", false)
     local id = _G.RoomFortyDB.personalReminders["3420-16"].custom[1].id
     MRem.Engine.StartSession(3420, 16, 100)
+    -- The bus knows the pull, as in the game: switching back on picks it up from there.
+    local bus = MRF.EncounterBus.GetState()
+    bus.inEncounter, bus.encounterId, bus.difficultyId, bus.startedAt = true, 3420, 16, 100
     MRem.Engine.Evaluate(115)
     local row, noteFrame = MRem.Display.GetItemPool()[1], MRem.Display.GetNoteAnchor()
     assertTrue(MRF.Glow.IsActive(id) and row:IsShown() and noteFrame:IsShown())
@@ -3582,6 +3585,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.Profile.SelectProfile(before)
     MRem.Engine.Evaluate(116)
     assertTrue(MRF.Glow.IsActive(id), "back with the module")
+    MRF.EncounterBus.ResetForTests()
     MRem.Engine.StopSession()
     MRem.LivePush.ClearPastedNotes()
     MRF.Profile.DeleteProfile("Off")
@@ -8025,7 +8029,7 @@ test("personal: /rf personal summary shows cleared tombstones and counts", funct
   assertTrue(string.find(lines[1], "untagged", 1, true) ~= nil)
   assertTrue(string.find(lines[2], "3 overrides, 0 added lines, 2 pasted lines", 1, true) ~= nil, lines[2])
   assertTrue(string.find(lines[3], "cleared", 1, true) ~= nil, lines[3])
-  assertTrue(string.find(lines[4], "2 overrides, 1 added line", 1, true) ~= nil, lines[4])
+  assertTrue(string.find(lines[4], "3 overrides, 1 added line", 1, true) ~= nil, lines[4])
 end)
 
 test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) reconciles into an empty DB", function()
@@ -13576,6 +13580,11 @@ for _, part in ipairs({ "items", "rolls", "popup", "council", "trades" }) do
     world = lootWorld, mocked = function(tests) return runMockedWoWTests(tests, true) end,
   })
 end
+
+assert(loadfile("tools/addon/test_audit_reminders.lua"))({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  fight = fightGame, fightPlan = fightPlan, mocked = function(tests) return runMockedWoWTests(tests, true) end,
+})
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
 if failed > 0 then

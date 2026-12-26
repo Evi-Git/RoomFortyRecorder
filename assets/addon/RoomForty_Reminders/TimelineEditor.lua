@@ -36,6 +36,9 @@ local CLASSES = { -- one click to a class color, in the game's order
 }
 local STYLE_NAMES = { icontext = "Big Text + Icon", text = "Big Text", icon = "Icon", bar = "Bar", circle = "Circle" }
 local STYLES = { "icontext", "text", "icon", "bar", "circle" }
+-- The sound dropdown's "None" over a plan's sound: no sound's name, stored as "".
+local NO_SOUND = "\1none"
+Editor.NO_SOUND = NO_SOUND
 -- What turns each style off in `/rf`, as Display reads it.
 local GROUPS = {
   bar = { "reminders.groupBarsEnabled", "Bars are" },
@@ -166,7 +169,7 @@ end
 local function blank(T)
   return {
     time = Canvas.FormatTime(T, true), text = "", kind = "spell", spell = "", duration = "", display = "", color = "",
-    spec = "", voice = true, tts = "", early = "", sound = "", countdown = "", glow = "",
+    spec = "", voice = true, tts = "", early = "", sound = "", countdown = "", glow = "", glowOff = false,
   }
 end
 
@@ -180,6 +183,10 @@ local function valuesOf(line, model)
     v.text = line.text or ""
     v.countdown = number(override.countdown)
     v.spec = override.tag or ""
+    if override.soundName == "" and line.base.soundName then
+      v.sound = NO_SOUND
+    end
+    v.glowOff = override.glowOff == true
   else
     local entry = PlanMerge.GetCustom(line.bucketKey, line.id, model.db) or {}
     v.text = override.text or entry.text or ""
@@ -203,6 +210,26 @@ local function fixedOf(line)
     text = line.kind ~= "personal" and not line.autoText and line.base.text or nil,
     countdown = line.base.countdown, muted = line.muted, hidden = line.hidden,
   }
+end
+
+-- "Plan's (...)" for what an emptied field of a plan line goes back to, nil when the
+-- plan says nothing there and the raider's own default applies.
+local function plans(field)
+  local v
+  if draft.plan then
+    v = draft.fixed.base[field]
+  end
+  if v == nil then
+    return nil
+  end
+  if field == "countdown" and v == 0 then
+    v = "Off"
+  elseif field == "displayType" then
+    v = STYLE_NAMES[v] or v
+  elseif field == "glowUnits" then
+    v = table.concat(v, " ")
+  end
+  return "Plan's (" .. v .. ")"
 end
 
 -- The spec tag TagMatcher matches for you; "" with no spec to name.
@@ -318,7 +345,8 @@ local function fieldsOf()
     out.text = known and name or out.text
   end
   put("tts", "ttsText", tts ~= "" and tts or nil)
-  put("sound", "soundName", c.sound ~= "" and c.sound or nil)
+  local sound = c.sound ~= "" and c.sound or nil
+  put("sound", "soundName", sound == NO_SOUND and "" or sound)
   put("countdown", "countdown", tonumber(c.countdown))
   if not draft.new and not sameValue("time", c.time, o.time) then
     out.time = Editor.ParseTime(c.time)
@@ -349,6 +377,10 @@ local function fieldsOf()
   put("voice", "ttsDisabled", voiceOff)
   put("early", "ttsTimer", tonumber(RF.Trim(c.early)))
   put("glow", "glowUnits", glow and #glow > 0 and glow or nil)
+  put("glowOff", "glowOff", c.glowOff or nil)
+  if out.glowOff == true then
+    out.glowUnits = Reminders.PlanMerge.REMOVE -- names of your own go too
+  end
   return out
 end
 
@@ -489,20 +521,27 @@ function Editor.Play()
   end
   local c = draft.cur
   local _, text = shown()
+  local base = draft.fixed.base or {}
   local speech = RF.Trim(c.tts)
   if speech == "" then
-    speech = Reminders.NoteParser.ToSpeechText(text)
+    speech = base.ttsText or Reminders.NoteParser.ToSpeechText(text)
+  end
+  local soundName
+  if c.sound ~= NO_SOUND then
+    soundName = c.sound ~= "" and c.sound or base.soundName
   end
   local mode, sound = RF.Audio.PlayCue({
     module = "Reminders",
-    soundName = c.sound ~= "" and c.sound or nil,
+    soundName = soundName,
+    noFallback = c.sound == NO_SOUND or nil,
     ttsText = speech,
     ttsDisabled = not c.voice,
     owner = SPEECH,
   })
   draft.speaking = mode == "tts"
   draft.sound, draft.soundEnds = sound, RF.Now() + SOUND_SECONDS
-  w.message:SetText(mode and "" or "Nothing played: sound is off in /rf settings.")
+  w.message:SetText(mode and "" or c.sound == NO_SOUND and "Nothing to play: no sound, no voice."
+    or "Nothing played: sound is off in /rf settings.")
   playLabel()
 end
 
@@ -569,6 +608,13 @@ local function relayout()
   w.scroll.UpdateScrollRange()
 end
 
+-- A row `y` down a fold-out's content.
+local function place(row, content, y)
+  row:ClearAllPoints()
+  row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+  row.rfY = y
+end
+
 -- After any change: marks, counters, titles, the preview and whether Save can.
 local function refresh()
   local c = draft.cur
@@ -589,16 +635,26 @@ local function refresh()
   w.kindItem:SetActiveState(isItem)
   w.pickBtn:SetLabel(isItem and "Bags" or "Spellbook")
   w.pickBtn[(isItem or draft.spells) and "Show" or "Hide"](w.pickBtn)
-  mark("duration", errors.duration, "seconds. Empty uses your setting (" .. setting("reminders.lookahead", 8) .. ")")
-  mark("early", errors.early, "seconds early, for voice or sound")
+  mark("duration", errors.duration, "seconds. Empty uses "
+    .. (plans("duration") or "your setting (" .. setting("reminders.lookahead", 8) .. ")"))
+  mark("early", errors.early, plans("ttsTimer") and "seconds early. Empty uses " .. plans("ttsTimer")
+    or "seconds early, for voice or sound")
+  local base = draft.fixed.base or {}
+  w.boxes.early.placeholder:SetText(tostring(base.ttsTimer or "0"))
   mark("tts", errors.tts)
   count("tts", c.tts)
   if draft.plan then
     w.boxes.text.placeholder:SetText(text) -- what it says while the box is empty
   end
-  w.boxes.tts.placeholder:SetText(Reminders.NoteParser.ToSpeechText(text))
+  w.boxes.tts.placeholder:SetText(plans("ttsText") or Reminders.NoteParser.ToSpeechText(text))
   local names = Editor.GlowList(c.glow)
   mark("glow", errors.glow, "Their raid frames glow. Up to " .. Reminders.NoteParser.MAX_GLOW_UNITS .. " names.")
+  w.boxes.glow.placeholder:SetText(c.glowOff and "Nobody" or plans("glowUnits") or "Names, space separated")
+  local canMute = draft.plan and draft.fixed.base.glowUnits ~= nil
+  w.toggles.glowOff:SetValue(c.glowOff, true)
+  w.glowOffRow[canMute and "Show" or "Hide"](w.glowOffRow)
+  place(w.glowRow, w.sections.glow.content, canMute and 28 or 0)
+  w.sections.glow:SetContentHeight(canMute and 72 or 44)
 
   local mine = mySpec()
   w.toggles.voice:SetValue(c.voice, true)
@@ -613,19 +669,25 @@ local function refresh()
   w.hints.spec:SetText(hint)
 
   local chosen = rgbOf(c.color)
-  local face = chosen or RF.Theme.GetColor("textPrimary")
+  local face = chosen or base.colors or RF.Theme.GetColor("textPrimary")
   w.colorFill:SetColorTexture(face[1], face[2], face[3], 1)
+  w.colorReset:SetLabel(base.colors and "Plan's" or "Reset")
   w.colorReset[chosen and "Show" or "Hide"](w.colorReset)
   for hex, b in pairs(w.swatches) do
     local col = RF.Theme.GetColor(c.color == hex and "textPrimary" or "borderHairline")
     b:SetBackdropBorderColor(col[1], col[2], col[3], col[4] or 1)
   end
 
-  w.sections.voice.title:SetText("Voice: " .. ((not c.voice) and "off" or RF.Trim(c.tts) ~= "" and "your words" or "on"))
-  w.sections.sound.title:SetText("Sound: " .. (c.sound ~= "" and c.sound or "none"))
+  local words = RF.Trim(c.tts) ~= "" and "your words" or base.ttsText and "Plan's words" or "on"
+  w.sections.voice.title:SetText("Voice: " .. ((not c.voice) and "off" or words))
+  local sound = c.sound == NO_SOUND and "none" or c.sound ~= "" and c.sound or plans("soundName") or "none"
+  w.sections.sound.title:SetText("Sound: " .. sound)
   local cd = c.countdown
-  w.sections.countdown.title:SetText("Countdown: " .. (cd == "" and "default" or cd == "0" and "off" or "from " .. cd))
-  w.sections.glow.title:SetText("Glow: " .. ((names and #names > 0) and (#names .. " named") or (RF.Trim(c.glow) ~= "" and "check the names") or "nobody"))
+  w.sections.countdown.title:SetText("Countdown: "
+    .. (cd == "" and (plans("countdown") or "default") or cd == "0" and "off" or "from " .. cd))
+  local glowing = c.glowOff and "nobody" or (names and #names > 0) and (#names .. " named")
+    or (RF.Trim(c.glow) ~= "" and "check the names") or base.glowUnits and "Plan's (" .. #base.glowUnits .. " named)" or "nobody"
+  w.sections.glow.title:SetText("Glow: " .. glowing)
 
   local quiet = draft.fixed.hidden and "Hidden: it won't show or play."
     or draft.fixed.muted and "Muted: it shows, but makes no sound."
@@ -664,8 +726,29 @@ local function typed(key, value)
       dropSourceName()
     end
     draft.cur[key] = value
+    if key == "glow" and RF.Trim(value) ~= "" then
+      draft.cur.glowOff = false -- names of your own: someone glows
+    end
     refresh()
   end
+end
+
+-- On empties the names box; off puts back what was typed there.
+local function setGlowOff(on)
+  if not draft then
+    return
+  end
+  local c = draft.cur
+  if on then
+    draft.glowText = c.glow ~= draft.orig.glow and c.glow or nil
+    c.glow = ""
+  elseif c.glow == "" then
+    c.glow = draft.glowText or draft.orig.glow
+  end
+  c.glowOff = on
+  setText(w.boxes.glow, c.glow)
+  w.boxes.glow.placeholder[c.glow == "" and "Show" or "Hide"](w.boxes.glow.placeholder)
+  refresh()
 end
 
 local function withValue(options, value, label)
@@ -683,7 +766,10 @@ end
 
 local function fillOptions()
   local c = draft.cur
-  local sounds = { { "", "None" } }
+  local sounds = { { "", plans("soundName") or "None" } }
+  if plans("soundName") or c.sound == NO_SOUND then
+    sounds[2] = { NO_SOUND, "None" }
+  end
   local list = RF.Theme.ListSounds()
   for i = 1, #list do
     sounds[#sounds + 1] = { list[i], list[i] }
@@ -691,7 +777,7 @@ local function fillOptions()
   w.drops.sound:SetOptions(withValue(sounds, c.sound))
   local default
   if draft.plan then
-    default = "Plan's" .. (draft.fixed.countdown and " (" .. draft.fixed.countdown .. ")" or "")
+    default = plans("countdown") or "Plan's"
   else
     default = "Default (" .. setting("audio.countdownFrom", 5) .. ")"
   end
@@ -701,7 +787,8 @@ local function fillOptions()
   end
   w.drops.countdown:SetOptions(withValue(counts, c.countdown, "From " .. c.countdown))
   -- "Default" says which style that is now.
-  local styles = { { "", "Default (" .. (STYLE_NAMES[setting("reminders.displayMode", "icontext")] or "Bar") .. ")" } }
+  local styles = { { "", plans("displayType")
+    or "Default (" .. (STYLE_NAMES[setting("reminders.displayMode", "icontext")] or "Bar") .. ")" } }
   for i = 1, #STYLES do
     styles[#styles + 1] = { STYLES[i], STYLE_NAMES[STYLES[i]] }
   end
@@ -1132,13 +1219,6 @@ local function toggle(row, key, x, onChange)
   w.toggles[key] = t
 end
 
--- A row `y` down a fold-out's content.
-local function place(row, content, y)
-  row:ClearAllPoints()
-  at(row, content, 0, -y)
-  row.rfY = y
-end
-
 local function section(key, title, height)
   local sec = RF.Widgets.CreateCollapsibleEditorSection(w.scroll.child, {
     width = FORM_W, title = title, contentHeight = height, onToggle = relayout,
@@ -1343,7 +1423,13 @@ local function buildForm()
   drop(row, "countdown", 0, 160)
 
   local glow = section("glow", "Glow", 44)
+  row = newRow(24, nil, glow.content, SECTION_W)
+  w.glowOffRow = row
+  place(row, glow.content, 0)
+  fontString(row, 11.5, "textSecondary", 0, -6, 150):SetText("No glow on my screen")
+  toggle(row, "glowOff", 160, setGlowOff)
   row = newRow(44, nil, glow.content, SECTION_W)
+  w.glowRow = row
   place(row, glow.content, 0)
   input(row, "glow", 0, SECTION_W, glow, "Names, space separated")
   hintAt(row, "glow", 0, -28, SECTION_W)
@@ -1466,7 +1552,7 @@ local function show(T, line)
   w.sections.voice:SetExpanded(not c.voice or c.tts ~= "" or c.early ~= "", true)
   w.sections.sound:SetExpanded(c.sound ~= "", true)
   w.sections.countdown:SetExpanded(c.countdown ~= "", true)
-  w.sections.glow:SetExpanded(c.glow ~= "", true)
+  w.sections.glow:SetExpanded(c.glow ~= "" or c.glowOff, true)
   w.boxes.text.placeholder:SetText("What it says")
 
   -- Read once, out of combat. Any surprise leaves the ID box.
