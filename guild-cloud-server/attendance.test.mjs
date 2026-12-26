@@ -831,6 +831,50 @@ test('overlapping nights prefer in-window/difficulty; unscheduled nights group b
   }
 });
 
+test("a pickup group's Normal or Heroic pulls make nobody attend; a guild run, also in splits, does", async () => {
+  const mon = recentMonday(Date.now());
+  const env = await makeEnv({ nowMs: zonedToUtc(addDays(mon, 6), '12:00', TZ) });
+  const pid = (i) => `ppug${String(i).padStart(4, '0')}`;
+  const team = (from, to) =>
+    Array.from({ length: to - from }, (_, i) => ({ guid: null, name: `Raider${'abcdefghijklmnopqrstuvwxyz'[from + i]}`, specId: 73 }));
+  const stranger = { guid: null, name: 'Stranger', specId: 73 };
+  try {
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, team(0, 24).flatMap((c, i) => [
+      set(['players', pid(i)], { name: c.name, role: 'tank', discordId: null, note: '', order: i + 1 }),
+      set(['chars', `h${pid(i)}`], { player: pid(i), name: c.name, realm: "Zul'jin", class: 'WARRIOR', spec: 73, status: 'main' }),
+    ]));
+    await postDoc(env.collab, CALENDAR_TYPE, CONFIG_ID, [
+      set(['tz'], TZ),
+      set(['schedules', 'sheroic1'], { days: [1, 2, 3], start: '20:00', end: '23:00', difficultyId: 15, from: mon, until: null }),
+    ]);
+    const pull = (id, day, at, difficultyId, roster) =>
+      env.addPull(
+        { id, encounterId: 3182, encounterName: 'Boss', difficultyId, startedAt: zonedToUtc(addDays(mon, day), at, TZ), duration: 120, result: 'kill', reset: false, source: 'app' },
+        roster,
+      );
+    // Monday: no raid, two members pug at raid time. Tuesday: 9 of us is not
+    // a guild run. Wednesday: two splits of 5 are, together.
+    await pull('p1', 0, '20:30', 15, [...team(0, 2), stranger]);
+    await pull('p2', 1, '20:30', 14, team(0, 9));
+    await pull('p3', 2, '20:30', 15, [...team(0, 5), stranger]);
+    await pull('p4', 2, '20:40', 15, [...team(5, 10), stranger]);
+    // Off days: a Heroic pug is no raid night, a Mythic pull still is.
+    await pull('p5', 4, '15:00', 15, [...team(0, 1), stranger]);
+    await pull('p6', 5, '15:00', 16, [...team(0, 1), stranger]);
+
+    const res = await env.get(`?from=${zonedToUtc(mon, '00:00', TZ)}&to=${zonedToUtc(addDays(mon, 6), '10:00', TZ)}`);
+    assert.equal(res.status, 200);
+    const [m, t, w, off, ...rest] = res.body.nights;
+    assert.deepEqual([m.pulls, m.players[pid(0)].result, m.players[pid(20)].result], [0, 'unknown', 'unknown']);
+    assert.deepEqual([t.pulls, t.players[pid(0)].result], [0, 'unknown']);
+    assert.deepEqual([w.pulls, w.players[pid(0)].result, w.players[pid(20)].result], [2, 'attended', 'attended']);
+    assert.deepEqual([off.nightId, off.difficultyId, off.pulls], [null, 16, 1]);
+    assert.deepEqual(rest, []);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 // ---- Caching, disk persistence, corrupt cache recovery, & real pulldesk hook -----
 
 test('participation index persists across restarts without re-reading reports, and recovers if corrupt', async () => {

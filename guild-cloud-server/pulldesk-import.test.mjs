@@ -19,7 +19,7 @@ const wclReport = {
     { id: 1, encounterID: KITHIX, name: "Kith'ix", difficulty: 5, startTime: 0, endTime: 180000, kill: false, fightPercentage: 62.4, friendlyPlayers: [1, 2, 3, 4, 5, 6] },
     { id: 2, encounterID: KITHIX, name: "Kith'ix", difficulty: 5, startTime: 300000, endTime: 520000, kill: false, fightPercentage: 31.0, friendlyPlayers: [1, 2, 3, 4, 5, 6] },
     { id: 3, encounterID: KITHIX, name: "Kith'ix", difficulty: 5, startTime: 600000, endTime: 960000, kill: true, fightPercentage: 0, friendlyPlayers: [1, 2, 3, 4, 5, 6] },
-    { id: 4, encounterID: KITHIX, name: "Kith'ix", difficulty: 4, startTime: 1000000, endTime: 1100000, kill: true, friendlyPlayers: [1] },
+    { id: 4, encounterID: KITHIX, name: "Kith'ix", difficulty: 1, startTime: 1000000, endTime: 1100000, kill: true, friendlyPlayers: [1] },
     { id: 5, encounterID: 0, name: 'Trash', difficulty: 5, startTime: 1200000, endTime: 1210000, friendlyPlayers: [1] },
   ],
   masterData: {

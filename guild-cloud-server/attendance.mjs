@@ -41,6 +41,8 @@ export const MAX_RANGE_MS = MAX_RANGE_DAYS * DAY;
 export const WINDOW_BEFORE_MS = 60 * MINUTE;
 export const WINDOW_AFTER_MS = 90 * MINUTE;
 export const UNSCHEDULED_CUTOFF_HOUR = 6;
+/** Roster players that make a Normal or Heroic run a guild run (half of a small roster). */
+export const GUILD_RUN_PLAYERS = 10;
 
 const SAVE_DEBOUNCE_MS = 2000;
 const READ_CONCURRENCY = 16;
@@ -336,6 +338,23 @@ const summarizePulls = (pulls, resolve) => {
   };
 };
 
+/**
+ * A night's pulls without someone's pickup group. A Normal or Heroic run counts
+ * as ours only when enough of the roster was in that night's pulls together
+ * (splits add up). Mythic pulls always count.
+ */
+const guildPulls = (pulls, resolve, needed) => {
+  if (pulls.every((p) => mythicOf(p.difficultyId) === 16)) return pulls;
+  const seen = new Set();
+  for (const p of pulls) {
+    for (const part of p.participants || []) {
+      const { pid } = resolve(part);
+      if (pid) seen.add(pid);
+    }
+  }
+  return seen.size >= needed ? pulls : pulls.filter((p) => mythicOf(p.difficultyId) === 16);
+};
+
 const dominantDifficulty = (pulls) => {
   const counts = new Map();
   for (const p of pulls) {
@@ -579,6 +598,7 @@ export const createAttendance = ({
     const signupsByWeek = new Map(weeks.map((w, i) => [w, signupDocs[i]?.data ?? null]));
 
     const nights = [];
+    const needed = Math.min(GUILD_RUN_PLAYERS, Math.ceil(Object.keys(rosterPlayers).length / 2));
 
     for (const n of scheduled) {
       if (n.cancelled) {
@@ -598,7 +618,7 @@ export const createAttendance = ({
         continue;
       }
 
-      const nightPulls = pullsByNight.get(n.id) || [];
+      const nightPulls = guildPulls(pullsByNight.get(n.id) || [], resolve, needed);
       const summary = summarizePulls(nightPulls, resolve);
       const signups = signupsByWeek.get(n.week);
       const nightMarks = own(marks, n.id);
@@ -663,7 +683,9 @@ export const createAttendance = ({
     }
 
     // Unscheduled nights: list ONLY cards that were in at least one pull there.
-    for (const [date, list] of unscheduledByDate) {
+    for (const [date, all] of unscheduledByDate) {
+      const list = guildPulls(all, resolve, needed);
+      if (!list.length) continue;
       const summary = summarizePulls(list, resolve);
       let startAt = Infinity;
       let endAt = 0;

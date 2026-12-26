@@ -83,6 +83,22 @@ const MAX_BACKFILL_CHECK = 500;
 const MAX_ANALYSIS_TRIES = 3;
 const MAX_NOTE_CHARS = 100 * 1024;
 
+const DEFAULT_DIFFICULTIES = 'normal,heroic,mythic';
+/**
+ * The difficulties whose pulls we take (GUILD_CLOUD_PULLDESK_DIFFICULTIES).
+ * A bare `mythic` is what .env.example used to ship, so a .env that says it
+ * never chose it and gets today's default; `mythic-only` is that choice.
+ */
+export const parseDifficulties = (value) => {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (text === 'mythic-only') return new Set(['mythic']);
+  return new Set(
+    (text === '' || text === 'mythic' ? DEFAULT_DIFFICULTIES : text)
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean),
+  );
+};
 // 233 is flex Mythic (raids like Kith'ix whose Mythic takes 10-30 players):
 // tracked and labelled as Mythic.
 const DIFFICULTY_NAMES = { 14: 'normal', 15: 'heroic', 16: 'mythic', 17: 'lfr', 233: 'mythic' };
@@ -309,12 +325,7 @@ export const createPullDesk = (options) => {
   // The current raid's bosses in raid order (Logs page boss strip).
   const season = options.season || createSeason({ storage: options.storage, env, wcl });
 
-  const trackedDifficulties = new Set(
-    String(env.GUILD_CLOUD_PULLDESK_DIFFICULTIES ?? 'mythic')
-      .split(',')
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean),
-  );
+  const trackedDifficulties = parseDifficulties(env.GUILD_CLOUD_PULLDESK_DIFFICULTIES);
   // Who can edit notes, avoidable spells and channels. Defaults to the live
   // viewer roles, which already means "raider+ and officers" here.
   const editorRoles = String(
