@@ -9,7 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { createPullDesk } from './pulldesk.mjs';
+import { createPullDesk, parseDifficulties } from './pulldesk.mjs';
 import { at as testAt, night as testNight } from './test-dates.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -84,7 +84,7 @@ test('backfill a pull from a saved log, then skip it the second time', async () 
 
 test('backfill skips untracked difficulties and rejects bad input', async () => {
   const { call } = await setup();
-  assert.equal((await call('POST', ['backfill'], { encounterId: 1, difficultyId: 15, startedAt: Date.now() - 1e6, duration: 10 })).body.skip, true);
+  assert.equal((await call('POST', ['backfill'], { encounterId: 1, difficultyId: 17, startedAt: Date.now() - 1e6, duration: 10 })).body.skip, true);
   assert.equal((await call('POST', ['backfill'], { encounterId: 1, difficultyId: 16, startedAt: Date.now() + 3600e3, duration: 10 })).status, 400);
 });
 
@@ -94,7 +94,7 @@ test('automatic backfill: check finds only missing pulls; one raider at a time',
   const pulls = [
     { encounterId, difficultyId, startedAt: at },
     { encounterId, difficultyId, startedAt: at + 600000 },
-    { encounterId, difficultyId: 15, startedAt: at + 900000 }, // not tracked
+    { encounterId, difficultyId: 17, startedAt: at + 900000 }, // not tracked
   ];
   assert.deepEqual((await call('POST', ['backfill', 'check'], { pulls })).body.missing, [0, 1]);
 
@@ -222,4 +222,12 @@ test('trends count kills only: the first kill, then reclears', async () => {
       [testNight('2026-10-21'), 1, 1, 'kills'],
     ],
   );
+});
+
+test('Normal, Heroic and Mythic pulls are taken by default, also by a .env with the old default', () => {
+  const all = ['heroic', 'mythic', 'normal'];
+  for (const value of [undefined, '', ' ', 'mythic', ' Mythic ']) assert.deepEqual([...parseDifficulties(value)].sort(), all, `"${value}"`);
+  assert.deepEqual([...parseDifficulties('mythic-only')], ['mythic']);
+  assert.deepEqual([...parseDifficulties('Heroic, mythic')], ['heroic', 'mythic']);
+  assert.deepEqual([...parseDifficulties('lfr')], ['lfr']);
 });
