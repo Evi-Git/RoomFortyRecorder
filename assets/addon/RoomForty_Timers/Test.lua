@@ -24,17 +24,33 @@ local DIFFICULTY = { [14] = "Normal", [15] = "Heroic", [16] = "Mythic", [17] = "
 
 local run = nil -- `{ startedAt, step }`, or `{ blizzard = true, endsAt }`
 local frame = nil
+local editCancelWaits = false
 
 local function inFight()
   if type(InCombatLockdown) == "function" and InCombatLockdown() then return true end
   return RF.EncounterBus ~= nil and RF.EncounterBus.GetState().inEncounter == true
 end
 
+local function cancelEditMode()
+  local api = _G.C_EncounterTimeline
+  if type(api) == "table" and type(api.CancelEditModeEvents) == "function" then
+    pcall(api.CancelEditModeEvents)
+  end
+end
+
 local function watch(on)
   if not frame then
     if not on or type(CreateFrame) ~= "function" then return end
     frame = CreateFrame("Frame")
-    frame:SetScript("OnEvent", function() Test.Stop("Timer test stopped.") end)
+    frame:SetScript("OnEvent", function(self, event)
+      if event ~= "PLAYER_REGEN_ENABLED" then
+        Test.Stop("Timer test stopped.")
+      elseif editCancelWaits then
+        editCancelWaits = false
+        self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        cancelEditMode()
+      end
+    end)
   end
   for i = 1, #EVENTS do
     pcall(on and frame.RegisterEvent or frame.UnregisterEvent, frame, EVENTS[i])
@@ -51,9 +67,12 @@ function Test.Stop(message)
   run = nil -- first, so ending the timers says nothing
   watch(false)
   if was.blizzard then
-    local api = _G.C_EncounterTimeline
-    if type(api) == "table" and type(api.CancelEditModeEvents) == "function" then
-      pcall(api.CancelEditModeEvents)
+    -- Blizzard's Edit Mode is left alone in combat.
+    if frame and type(InCombatLockdown) == "function" and InCombatLockdown() then
+      editCancelWaits = true
+      frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    else
+      cancelEditMode()
     end
     Timers.Engine.editMode = nil
     Timers.ListenForTest(false)

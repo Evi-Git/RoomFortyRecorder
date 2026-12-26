@@ -9,7 +9,7 @@ local DEFAULT_LABEL_COLOR = { 0.220, 0.741, 0.973 }
 local DEFAULT_VALUE_COLOR = { 0.945, 0.961, 0.976 }
 
 function Tooltips.ExtractId(data)
-  if type(data) ~= "table" or RF.IsSecret(data.id) then return nil end
+  if RF.IsSecret(data) or type(data) ~= "table" or RF.IsSecret(data.id) then return nil end
   local id = RF.SafeNumber(data.id)
   if id and id > 0 and id == math.floor(id) then return id end
   return nil
@@ -48,6 +48,8 @@ local function attachClearHook(tooltip, meta)
 end
 
 function Tooltips.OnTooltipPostCall(tooltip, data, kind)
+  -- A forbidden tooltip errors on everything else we would do with it.
+  if tooltip and type(tooltip.IsForbidden) == "function" and tooltip:IsForbidden() then return false end
   if not QoL.IsEnabled() or QoL.Get("qol.tooltipIds", true) ~= true then return false end
   if not tooltip or type(tooltip.AddDoubleLine) ~= "function" then return false end
   local id = Tooltips.ExtractId(data)

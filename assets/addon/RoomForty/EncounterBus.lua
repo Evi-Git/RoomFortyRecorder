@@ -496,7 +496,7 @@ function Bus.HandleBossModMessage(message, channel, sender)
   if RF.IsSecret(message) or RF.IsSecret(sender) or type(message) ~= "string" then
     return false
   end
-  if channel ~= "RAID" and channel ~= "PARTY" and channel ~= "INSTANCE_CHAT" then
+  if RF.IsSecret(channel) or channel ~= "RAID" and channel ~= "PARTY" and channel ~= "INSTANCE_CHAT" then
     return false
   end
   local secText = string.match(message, "^[^\t]*\t%d+\tBT\t(%d+)")
@@ -623,14 +623,10 @@ if RF.IsWoW then
   frame:RegisterEvent("CHAT_MSG_ADDON")
   frame:RegisterEvent("START_PLAYER_COUNTDOWN")
   frame:RegisterEvent("CANCEL_PLAYER_COUNTDOWN")
-  -- Native 12.1.7 encounter timeline & warning relay for RoomForty_Timers (PR 6)
-  pcall(frame.RegisterEvent, frame, "ENCOUNTER_TIMELINE_EVENT_ADDED")
-  pcall(frame.RegisterEvent, frame, "ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED")
-  pcall(frame.RegisterEvent, frame, "ENCOUNTER_WARNING")
 
   frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5, arg6)
     if event == "CHAT_MSG_ADDON" then
-      if arg1 == DBM_PREFIX then
+      if not RF.IsSecret(arg1) and arg1 == DBM_PREFIX then
         Bus.HandleBossModMessage(arg2, arg3, arg4)
       end
     elseif event == "PLAYER_LOGIN" then
@@ -680,12 +676,6 @@ if RF.IsWoW then
       Bus.StartPull(arg2, "Blizzard")
     elseif event == "CANCEL_PLAYER_COUNTDOWN" then
       Bus.StartPull(0, "Blizzard")
-    elseif event == "ENCOUNTER_TIMELINE_EVENT_ADDED" then
-      RF.FireCallback("TIMELINE_EVENT_ADDED", arg1)
-    elseif event == "ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED" then
-      RF.FireCallback("TIMELINE_EVENT_STATE_CHANGED", arg1)
-    elseif event == "ENCOUNTER_WARNING" then
-      RF.FireCallback("ENCOUNTER_WARNING", arg1)
     end
   end)
 end

@@ -211,6 +211,14 @@ end
 
 if RF.IsWoW then
   local function inCombat() return type(InCombatLockdown) == "function" and InCombatLockdown() == true end
+  -- The roster changed while we could not read it.
+  local guildDirty = false
+
+  local function refreshGuild()
+    guildDirty = inCombat()
+    if not guildDirty then AutoInvite.RefreshGuildCache() end
+  end
+
   local function ensureGuildCache() if next(guildCache) == nil then AutoInvite.RefreshGuildCache() end end
 
   local function lookupRaidGuildRank(unit, name)
@@ -245,7 +253,7 @@ if RF.IsWoW then
   -- An invite that has waited CONVERT_WAIT goes out anyway while we still lead
   -- the party: Blizzard then asks the leader to convert.
   local function sendWaitingInvites()
-    if #waiting == 0 then return end
+    if #waiting == 0 or inCombat() then return end
     local now, inRaid = RF.Now(), type(IsInRaid) == "function" and IsInRaid() == true
     local leads = type(IsInGroup) == "function" and IsInGroup() == true
       and type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader("player") == true
@@ -383,16 +391,9 @@ if RF.IsWoW then
   end
 
   local frame = CreateFrame("Frame")
-  frame:RegisterEvent("PLAYER_LOGIN")
-  frame:RegisterEvent("GUILD_ROSTER_UPDATE")
-  frame:RegisterEvent("CHAT_MSG_WHISPER")
-  frame:RegisterEvent("CHAT_MSG_BN_WHISPER")
-  frame:RegisterEvent("PARTY_INVITE_REQUEST")
-  frame:RegisterEvent("GROUP_ROSTER_UPDATE")
-  frame:RegisterEvent("PLAYER_REGEN_ENABLED")
   frame:SetScript("OnEvent", function(_, event, ...)
-    if event == "PLAYER_LOGIN" or event == "GUILD_ROSTER_UPDATE" then
-      AutoInvite.RefreshGuildCache()
+    if event == "GUILD_ROSTER_UPDATE" then
+      refreshGuild()
     elseif event == "CHAT_MSG_WHISPER" then
       handleWhisper(...)
     elseif event == "CHAT_MSG_BN_WHISPER" then
@@ -404,8 +405,32 @@ if RF.IsWoW then
       sendWaitingInvites()
       handleGroupRosterUpdate()
     elseif event == "PLAYER_REGEN_ENABLED" then
-      handleGroupRosterUpdate() -- roster changes during combat were skipped
+      -- What combat held back.
+      if guildDirty then refreshGuild() end
+      sendWaitingInvites()
+      handleGroupRosterUpdate()
     end
+  end)
+
+  -- Nothing is heard while every feature here is off.
+  local EVENTS = { "GUILD_ROSTER_UPDATE", "CHAT_MSG_WHISPER", "CHAT_MSG_BN_WHISPER", "PARTY_INVITE_REQUEST",
+    "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED" }
+  local listening = {}
+  QoL.WatchSettings(AutoInvite, function()
+    local inviting = QoL.Get("qol.autoInviteEnabled", false) == true
+    local on = QoL.IsEnabled() and (inviting or QoL.Get("qol.autoAcceptGuildInvites", false) == true
+      or QoL.Get("qol.autoPromoteOfficers", false) == true
+      or RF.Trim(tostring(QoL.Get("qol.alwaysPromote", "") or "")) ~= "")
+    if not (on and inviting) then
+      for i = #waiting, 1, -1 do waiting[i] = nil end
+    end
+    local want = {}
+    if on then
+      for i = 1, #EVENTS do want[EVENTS[i]] = true end
+    end
+    local starting = on and not next(listening)
+    QoL.Listen(frame, listening, want)
+    if starting then refreshGuild() end
   end)
 end
 
