@@ -4,7 +4,7 @@
 import React from 'react';
 import { Clipboard } from 'lucide-react';
 import type { WoWCharacterClassType } from 'main/constants';
-import { EmptyState } from '../components/States/States';
+import { EmptyState, ErrorState } from '../components/States/States';
 import { Button } from '../components/Button/Button';
 import { StatusPill } from '../components/StatusPill/StatusPill';
 import { cn } from '../components/utils';
@@ -25,7 +25,7 @@ import {
 } from './layout';
 import type { PlanCd, PlanNote, PlanRow, TimerMode } from './model';
 import { planSpell } from './spells';
-import { copyNote } from './PlanActions';
+import { copyNote, timelineUsable } from './PlanActions';
 
 type Entry =
   | { kind: 'cd'; id: string; t: number; cd: PlanCd }
@@ -229,6 +229,7 @@ const MyAssignments = () => {
   const raiders = groupedRows(plan).flatMap((g) => g.rows);
 
   const copy = () =>
+    timelineUsable(editor.timeline.status) &&
     copyNote(
       myNote({
         plan,
@@ -266,6 +267,7 @@ const MyAssignments = () => {
           size="xs"
           variant="outline"
           className={cn('gap-1.5')}
+          disabled={editor.timeline.status === 'loading'}
           onClick={copy}
         >
           <Clipboard size={14} aria-hidden="true" />
@@ -288,11 +290,19 @@ const MyAssignments = () => {
     return (
       <div className="flex flex-col gap-y-3">
         {controls}
-        <EmptyState>
-          {editor.myKeys.size === 0
-            ? "Your character isn't linked yet. It is linked when you record a pull, or an officer can link it (Admin > Members)."
-            : `None of your characters are on this ${editor.bossName} plan.`}
-        </EmptyState>
+        {editor.myKeys.size === 0 && editor.meFailed ? (
+          <ErrorState
+            what="Couldn't check which characters are yours"
+            error="Try again in a moment."
+            onRetry={editor.reloadMe}
+          />
+        ) : (
+          <EmptyState>
+            {editor.myKeys.size === 0
+              ? "Your character isn't linked yet. It is linked when you record a pull, or an officer can link it (Admin > Members)."
+              : `None of your characters are on this ${editor.bossName} plan.`}
+          </EmptyState>
+        )}
       </div>
     );
   }

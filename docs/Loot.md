@@ -100,7 +100,8 @@ from Blizzard's journal, with item details from the journal item cache.
 
 - `pending > 0`: bosses or items still being fetched; ask again in a few
   seconds (`useLootTable` does, up to 15 times). Items not fetched yet have
-  `slot: ''` and nulls.
+  `slot: ''` and nulls. A raid id Blizzard doesn't know is not pending: it is
+  listed with no bosses and `missing: true`.
 - `mainStats` (`str`/`agi`/`int`, from Blizzard's preview stats) and
   `itemClass`/`subclass` drive an approximate "my spec can use" filter: it may
   show too much, never too little.
@@ -183,6 +184,10 @@ Server-owned, `<storage>/loot/ledger.json`.
 | `POST /loot/ledger/entry` | lootEdit | Add a row by hand, or fix one (same `id`). |
 | `DELETE /loot/ledger/entry/:id` | lootEdit | |
 
+A toolkit import may also carry `undone: [rfAwardId, …]`: awards undone or given
+to someone else in game. Their rows are removed, even if edited by hand, and a
+later copy of the award is skipped. See [AddonSync.md](AddonSync.md).
+
 Row (`LedgerRow`): `id, at, season, cid|null, name, realm, itemId, itemName,
 ilvl|null, encounterId|null, bossName, instance, difficultyId|null, response,
 responseId, kind, note?, source (rclc|manual|toolkit), by`.
@@ -191,7 +196,9 @@ RCLC rules: `isAwardReason` is the string `'false'`/`'true'`; `servertime` is a
 string of epoch seconds. `kind` = `kindOf(row, settings.responses)`: system
 ids first (`BONUSROLL` bonus, `PL` personal, `PASS`/`AUTOPASS`/`NOTHING`/`WAIT`
 other), then `responseKey(response)` through the map; unknown → `other` with a
-preview warning. `responseID` alone never decides (RM40 reuses ids across
+preview warning. Such a row is saved with `unmapped: true` and takes the kind its
+answer is mapped to later, until an officer changes its kind by hand. Rows
+without the mark stay as saved. `responseID` alone never decides (RM40 reuses ids across
 buttons). `instance` is `<raid>-<difficulty>` (maybe " - Flexible Raiding");
 difficulty may be empty (outdoor bonus roll → `difficultyId: null`). No item
 level in RCLC (`ilvl: null`). Match `Name-Realm` to roster characters; keep

@@ -15,6 +15,7 @@ import { cn } from '../../components/utils';
 import { MECH_COLORS, SPELL_CATEGORY_COLORS } from '../../brand';
 import { hasModalDialog, isTyping, usePlanEditor } from '../editor';
 import CastSettings from '../CastSettings';
+import { cdSettingsOf } from '../look';
 import {
   clock,
   groupedRows,
@@ -161,11 +162,7 @@ const GridView = () => {
             row: cd.row,
             spellId: cd.spellId,
             dt: Math.round((cd.t - first) * 10) / 10,
-            settings: {
-              ...(cd.note !== undefined && { note: cd.note }),
-              ...(cd.timer !== undefined && { timer: cd.timer }),
-              ...(cd.countdown !== undefined && { countdown: cd.countdown }),
-            },
+            settings: cdSettingsOf(cd),
           })),
         });
       } else if (ctrl && key === 'v') {

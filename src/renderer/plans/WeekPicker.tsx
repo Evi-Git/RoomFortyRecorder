@@ -13,14 +13,16 @@ const day = (week: string) => monthDay(nightDate(week));
 
 const WeekPicker = ({
   editor,
+  now: clock,
   onWeek,
 }: {
   editor: PlanEditor;
+  /** The page's clock, so the labels roll over at the weekly reset. */
+  now: number;
   onWeek: (week: string) => void;
 }) => {
-  const [opened] = React.useState(() => Date.now());
-  const now = weekOf(opened);
-  const next = weekOf(opened + 7 * DAY);
+  const now = weekOf(clock);
+  const next = weekOf(clock + 7 * DAY);
   const known = useBossWeeks(
     editor.encounterId,
     editor.difficultyId,

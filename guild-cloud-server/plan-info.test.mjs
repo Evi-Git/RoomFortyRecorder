@@ -162,3 +162,8 @@ test('spec -> class map matches the app (src/main/constants.ts specializationByI
   assert.ok(app.size >= 36, `found ${app.size} specs in constants.ts`);
   assert.deepEqual([...CLASS_OF_SPEC].sort((a, b) => a[0] - b[0]), [...app].sort((a, b) => a[0] - b[0]));
 });
+
+test('bosses answers planLook', async () => {
+  const r = await call(createPlanInfo({ pullDesk: () => fakeDesk([]) }), 'bosses');
+  assert.deepEqual(r.body, { bosses: [], planLook: true });
+});

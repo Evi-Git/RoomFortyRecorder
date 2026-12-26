@@ -93,6 +93,34 @@ const cleanName = (s: string) => s.replace(/[;:|\s]/g, '');
 
 const seconds = (n: number) => Math.max(0, Math.round(n));
 
+/** NSRT's words for the styles; it has no "text with icon", so that is Text. */
+const NSRT_DISPLAY = {
+  icontext: 'Text',
+  text: 'Text',
+  icon: 'Icon',
+  bar: 'Bar',
+  circle: 'Circle',
+} as const;
+
+/** The keys NSRT has for how a line looks and sounds; none for a plain line. */
+const lookKeys = (item: PlanCd | PlanNote): string => {
+  const out: string[] = [];
+  if (item.displayType)
+    out.push(`DisplayType:${NSRT_DISPLAY[item.displayType]}`);
+  if (item.duration) out.push(`dur:${item.duration}`);
+  const words = item.ttsText && cleanText(item.ttsText);
+  if (item.ttsDisabled) out.push('TTS:false');
+  else if (words) out.push(`TTS:${words}`);
+  if (item.ttsTimer !== undefined) out.push(`TTSTimer:${item.ttsTimer}`);
+  // Sound names keep "|" (color codes) and ":" ("BigWigs: Alarm").
+  const sound = item.soundName?.replace(/[;\n\r]/g, ' ').trim();
+  if (sound) out.push(`sound:${sound}`);
+  if (item.colors) out.push(`colors:${item.colors.join(' ')}`);
+  const glow = item.glowUnits?.map(cleanName).filter(Boolean);
+  if (glow?.length) out.push(`glowunit:${glow.join(' ')}`);
+  return out.map((key) => `${key};`).join('');
+};
+
 /** The raider's class token: the row's own, else from the spec id. */
 export const classOfRow = (row: Pick<PlanRow, 'class' | 'spec'>) =>
   row.class || classOfSpec(specIdOf(row));
@@ -185,11 +213,35 @@ export const myRows = (
 
 type Timing = { ph: number; time: number };
 
+/** `intermission`: only from a server that sends it; else the label decides. */
+type Phase = Timeline['phases'][number] & { intermission?: boolean };
+
+/**
+ * NSRT's number for our phase `n`, which counts every phase: NSRT counts 1, 2,
+ * 2.5 (an intermission), 3. The addon numbers the same way, so keep them alike
+ * (`NumberPhases` in EncounterBus.lua, `convertPhase` in PlanMerge.lua).
+ */
+export const nsrtPhase = (n: number, phases: readonly Phase[]): number => {
+  let stage = 0;
+  let lastN = 0;
+  for (const [i, p] of [...phases].sort((a, b) => a.t - b.t).entries()) {
+    const next = Math.floor(stage) + 1;
+    const half =
+      i > 0 && (p.intermission ?? /intermission/i.test(p.label ?? ''));
+    stage = half ? (stage + next) / 2 : next;
+    lastN = p.n;
+    if (p.n === n) return stage;
+  }
+  // A phase this pull never reached: one more for each phase after its last.
+  return n > lastN ? Math.floor(stage) + n - lastN : n;
+};
+
 /**
  * `time:` and `ph:` for a cooldown or note. Timer 'pull' (the default
  * without phases): seconds from the pull, phase 1. Timer 'phase': the stored
  * phase and seconds into it (they don't change when the plan's reference kill
  * does; layout.ts `placedAt`), else worked out from `t` and the timeline.
+ * `ph` is written as NSRT numbers phases.
  */
 export const timingOf = (
   item: Pick<PlanCd | PlanNote, 't' | 'ph' | 'pt' | 'timer'>,
@@ -198,11 +250,12 @@ export const timingOf = (
   if (timerOf(item, timeline) === 'pull') {
     return { ph: 1, time: seconds(item.t) };
   }
+  const phases = timeline?.phases ?? [];
   if (typeof item.ph === 'number' && typeof item.pt === 'number') {
-    return { ph: item.ph, time: seconds(item.pt) };
+    return { ph: nsrtPhase(item.ph, phases), time: seconds(item.pt) };
   }
-  const at = phaseAt(timeline?.phases ?? [], item.t);
-  return { ph: at.ph, time: seconds(at.pt) };
+  const at = phaseAt(phases, item.t);
+  return { ph: nsrtPhase(at.ph, phases), time: seconds(at.pt) };
 };
 
 // ---- Building --------------------------------------------------------------------
@@ -242,9 +295,9 @@ const build = (src: NoteSource, options: Options = {}): NsrtNote => {
     lines.push({
       t: cd.t,
       order: `1${name.toLowerCase()}|${String(cd.spellId).padStart(8, '0')}|${id}`,
-      text: `time:${time};ph:${ph};tag:${name};spellid:${cd.spellId};${countdown}${
-        text ? `text:${text};` : ''
-      }`,
+      text: `time:${time};ph:${ph};tag:${name};spellid:${
+        cd.showSpellId ?? cd.spellId
+      };${countdown}${text ? `text:${text};` : ''}${lookKeys(cd)}`,
     });
   });
 
@@ -262,7 +315,9 @@ const build = (src: NoteSource, options: Options = {}): NsrtNote => {
     lines.push({
       t: note.t,
       order: `0|${id}`,
-      text: `time:${time};ph:${ph};tag:${tag};${countdown}text:${text};`,
+      text: `time:${time};ph:${ph};tag:${tag};${
+        note.spellId ? `spellid:${note.spellId};` : ''
+      }${countdown}text:${text};${lookKeys(note)}`,
     });
   });
 

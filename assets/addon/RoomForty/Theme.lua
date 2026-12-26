@@ -185,6 +185,35 @@ local function builtinSound(soundName)
   return nil
 end
 
+-- SharedMedia names may carry color codes that a plan or a pasted note lost or kept.
+local function plainName(name)
+  return (string.lower((string.gsub(string.gsub(name, "|[cC]%x%x%x%x%x%x%x%x", ""), "|[rR]", ""))))
+end
+
+local plainSounds = { names = {}, count = 0 } -- plain name -> SharedMedia name
+local NO_SOUNDS = {}
+local plainKeys = {} -- asked name -> plain name; a countdown asks on every frame
+
+local function sharedSoundLike(lsm, soundName)
+  local key = plainKeys[soundName]
+  if not key then
+    key = plainName(soundName)
+    plainKeys[soundName] = key
+  end
+  local found = plainSounds.lsm == lsm and plainSounds.names[key]
+  if found then
+    return found
+  end
+  local list = type(lsm.List) == "function" and lsm:List("sound") or NO_SOUNDS
+  if plainSounds.lsm ~= lsm or #list > plainSounds.count then
+    plainSounds.lsm, plainSounds.count, plainSounds.names = lsm, #list, {}
+    for i = 1, #list do
+      plainSounds.names[plainName(list[i])] = list[i]
+    end
+  end
+  return plainSounds.names[key]
+end
+
 --- The sound for a name, and whether it is a SOUNDKIT ID: `id, true` for a built-in
 --- name, `pathOrFileId, false` for SharedMedia, or nil. SharedMedia gives file paths
 --- or numeric FileDataIDs, which only `PlaySoundFile` plays (`#288 N1`).
@@ -199,6 +228,10 @@ function Theme.FetchSound(soundName)
   local lsm = getLSM()
   if lsm and type(lsm.Fetch) == "function" then
     local path = lsm:Fetch("sound", soundName, true)
+    if not path then
+      local name = sharedSoundLike(lsm, soundName)
+      path = name and lsm:Fetch("sound", name, true)
+    end
     if path then
       return path, false
     end
@@ -253,10 +286,26 @@ function Theme.GetClassHex(classToken)
   return string.format("%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
 end
 
+--- An item's icon, or nil. The client knows it for every item, seen or not.
+function Theme.ItemIcon(itemId)
+  itemId = tonumber(itemId)
+  if itemId and itemId > 0 and type(C_Item) == "table" and type(C_Item.GetItemIconByID) == "function" then
+    local ok, tex = pcall(C_Item.GetItemIconByID, itemId)
+    if ok and tex and not RF.IsSecret(tex) then
+      return tex
+    end
+  end
+  return nil
+end
+
 --- Q10: Resolve an icon texture for a reminder.
---- Uses spell texture when `spellId` resolves; otherwise extracts `{rtN}` or named
---- raid-target marker from `rawText`; falls back to a neutral note icon (never `?`).
-function Theme.ResolveReminderIcon(spellId, rawText)
+--- Uses the item's or spell's texture when it resolves; otherwise extracts `{rtN}` or
+--- named raid-target marker from `rawText`; falls back to a neutral note icon (never `?`).
+function Theme.ResolveReminderIcon(spellId, rawText, itemId)
+  local itemIcon = Theme.ItemIcon(itemId)
+  if itemIcon then
+    return itemIcon
+  end
   if spellId and tonumber(spellId) and tonumber(spellId) > 0 then
     if type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function" then
       local ok, tex = pcall(C_Spell.GetSpellTexture, tonumber(spellId))

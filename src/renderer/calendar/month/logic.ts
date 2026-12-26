@@ -31,6 +31,10 @@ import {
   clearAnswer,
   CollabOp,
   setAnswer,
+  CalendarConfig,
+  nightsBetween,
+  zonedDate,
+  zoneOf,
 } from '../model';
 import { cleanNote } from '../format';
 
@@ -398,22 +402,54 @@ export const bulkOps = (
 /** The most upcoming time away entries a raider may keep (the server's cap). */
 export const RAIDER_AWAY_CAP = 20;
 
-/** Has this time away started (by guild date `today`)? */
+/**
+ * The first guild date a raider's time away can still cover: today, or
+ * tomorrow once one of today's raids that isn't cancelled has started. The
+ * server's rule (calendar.mjs `open`): keep the two in step.
+ */
+export const awayOpenDate = (
+  config: Partial<CalendarConfig>,
+  now: number,
+): string => {
+  const today = zonedDate(now, zoneOf(config));
+  const started = nightsBetween(config, now - 86400000, now + 1).some(
+    (n) => n.date === today && !n.cancelled && n.startAt <= now,
+  );
+  return started ? addDays(today, 1) : today;
+};
+
+/** Has this time away started (before the guild date `today`, or `open`)? */
 export const awayStarted = (row: Pick<Away, 'from'>, today: string): boolean =>
   row.from < today;
 
 /**
  * What a viewer may do with an entry. Officers remove anything; raiders
  * remove time away that hasn't started and can only end a started one early.
+ * 'none': it ends before `today` (or `open`), so there is nothing left to end.
  */
 export const awayAction = (
-  row: Pick<Away, 'from'>,
+  row: Pick<Away, 'from' | 'to'>,
   officer: boolean,
   today: string,
-): 'remove' | 'end' => (officer || !awayStarted(row, today) ? 'remove' : 'end');
+): 'remove' | 'end' | 'none' => {
+  if (officer || !awayStarted(row, today)) return 'remove';
+  return row.to < today ? 'none' : 'end';
+};
+
+/** Has a raid of today's (guild date) started? Its answers are locked. */
+export const tonightStarted = (
+  config: Partial<CalendarConfig>,
+  now: number,
+): boolean => {
+  const today = zonedDate(now, zoneOf(config));
+  return nightsBetween(config, now - 86400000, now + 1).some(
+    (n) => n.date === today && !n.cancelled && n.startAt <= now,
+  );
+};
 
 /**
- * Ops that end a started entry yesterday (same `from`, `to` = yesterday).
+ * Ops that end a started entry yesterday (same `from`, `to` = yesterday), or
+ * today once a raid of tonight's has started: the server keeps tonight away.
  * `by` is whoever sends the change (their Discord id): the server only takes
  * an entry that names its sender, so a raider ending time away an officer
  * added must not keep the officer's `by`.
@@ -422,11 +458,12 @@ export const endAwayOps = (
   row: AwayRow,
   today: string,
   by: string,
+  raidStarted = false,
 ): CollabOp[] => {
   return addAway(row.id, {
     pid: row.pid,
     from: row.from,
-    to: addDays(today, -1),
+    to: raidStarted ? today : addDays(today, -1),
     ...(row.note ? { note: row.note } : {}),
     by,
   });
@@ -439,11 +476,14 @@ export const awayAddError = (
   officer: boolean,
   today: string,
   upcomingMine: number,
+  open: string = today,
 ): string | null => {
   const dates = awayError(from, to);
   if (dates) return dates;
   if (officer) return null;
   if (from < today) return "Time away can't start before today.";
+  if (from < open)
+    return "Tonight's raid has started: time away can start tomorrow at the earliest.";
   if (upcomingMine >= RAIDER_AWAY_CAP)
     return `At most ${RAIDER_AWAY_CAP} upcoming time away entries. Remove one first.`;
   return null;

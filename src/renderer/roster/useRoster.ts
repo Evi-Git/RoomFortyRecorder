@@ -42,6 +42,14 @@ export type RosterMe = {
   rosterEdit: boolean;
   /** Plans too: the setup's CD links open them. */
   planView: boolean;
+  /**
+   * The last ask got no answer and we don't know who this is: `characters`
+   * being empty says nothing. "Signed out" counts too, as that is also the
+   * answer while the sign-in is only being checked again.
+   */
+  failed: boolean;
+  /** Ask again. */
+  reload: () => void;
 };
 
 type MeAnswer =
@@ -65,6 +73,9 @@ export const useRosterMe = (): RosterMe => {
     userName: string;
     characters: { name: string; realm: string }[];
   }>({ discordId: null, userName: '', characters: [] });
+  const [failed, setFailed] = React.useState(false);
+  // Has the server told us who this is, since the last sign-out?
+  const known = React.useRef(false);
   const generation = React.useRef(0);
   const load = React.useCallback(() => {
     generation.current += 1;
@@ -73,10 +84,15 @@ export const useRosterMe = (): RosterMe => {
       .then((r) => {
         if (mine !== generation.current) return;
         if (!r.ok) {
-          if (r.signedOut)
+          if (r.signedOut) {
+            known.current = false;
             setMe({ discordId: null, userName: '', characters: [] });
+          }
+          setFailed(!known.current);
           return;
         }
+        known.current = true;
+        setFailed(false);
         setMe({
           discordId: r.data.discordId ?? null,
           userName: r.data.userName ?? '',
@@ -86,7 +102,9 @@ export const useRosterMe = (): RosterMe => {
           })),
         });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (mine === generation.current) setFailed(!known.current);
+      });
   }, []);
   // Load now, whenever the permissions change (sign-in, another account, View
   // As) and on the server's live events that can change who I am.
@@ -110,6 +128,8 @@ export const useRosterMe = (): RosterMe => {
   );
   return {
     ...me,
+    failed,
+    reload: load,
     rosterView: allows(permissions, 'rosterView'),
     rosterEdit: allows(permissions, 'rosterEdit'),
     planView: allows(permissions, 'planView'),

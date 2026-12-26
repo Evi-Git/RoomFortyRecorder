@@ -4,6 +4,7 @@ import { spawnSync } from 'child_process';
 import {
   escapeLuaString,
   extractLootAwards,
+  extractUndoneAwardIds,
   formatDataLua,
   formatDataToc,
   parseSavedVariables,
@@ -286,6 +287,31 @@ describe('parseSavedVariables & extractLootAwards', () => {
     expect(awards).toHaveLength(1);
     expect(awards[0].rfAwardId).toBe('award_key_1');
     expect(awards[0].responseId).toBe('0');
+  });
+
+  test('undone entries are read apart from awards, with bad ids skipped', () => {
+    const parsed = parseSavedVariables(
+      `RoomFortyDB = {
+        lootAwards = {
+          ["award-kept-1"] = { rfAwardId = "award-kept-1", itemId = 1001, player = "Cora-Zuljin", at = 1765670400 },
+          ["award-gone-1"] = { rfAwardId = "award-gone-1", undone = true, at = 1765670400 },
+          ["award-gone-2"] = { undone = true, at = 1765670400 },
+          ["award-gone-3"] = { undone = true, itemId = 1001, player = "Cora-Zuljin", at = 1765670400 },
+          ["bad"] = { rfAwardId = "bad", undone = true, at = 1765670400 },
+          ["award-kept-2"] = { rfAwardId = "award-kept-2", undone = false, at = 1765670400 },
+        }
+      }`,
+      'RoomFortyDB',
+    );
+    expect(extractUndoneAwardIds(parsed).sort()).toEqual([
+      'award-gone-1',
+      'award-gone-2',
+      'award-gone-3',
+    ]);
+    expect(extractLootAwards(parsed).map((a) => a.rfAwardId)).toEqual([
+      'award-kept-1',
+    ]);
+    expect(extractUndoneAwardIds(null)).toEqual([]);
   });
 
   test('returns null on missing var, invalid syntax, or excessive nesting', () => {

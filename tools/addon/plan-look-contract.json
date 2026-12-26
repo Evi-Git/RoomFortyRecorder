@@ -1,0 +1,71 @@
+{
+  "_comment": "How a shared plan's lines look and sound in game (decisions/specs/w6-7-plan-look.md). Fields on `cds` and `notes` of a plan document, in the bundle and Data.lua as they are. Read by the server, app and addon-fixture tests; made-up names only.",
+  "displayTypes": ["icontext", "text", "icon", "bar", "circle"],
+  "limits": {
+    "duration": [1, 60],
+    "ttsTimer": [0, 30],
+    "countdown": [0, 10],
+    "ttsText": 200,
+    "soundName": 100,
+    "glowUnits": 10,
+    "glowName": 64
+  },
+  "fields": {
+    "cds": ["displayType", "colors", "duration", "ttsDisabled", "ttsText", "ttsTimer", "soundName", "glowUnits", "countdown", "itemId", "showSpellId"],
+    "notes": ["displayType", "colors", "duration", "ttsDisabled", "ttsText", "ttsTimer", "soundName", "glowUnits", "countdown", "itemId", "spellId"]
+  },
+  "valid": [
+    ["displayType", "icontext"],
+    ["displayType", "circle"],
+    ["colors", [0.5, 0.25, 1, 1]],
+    ["colors", [0, 0, 0, 1]],
+    ["duration", 1],
+    ["duration", 12.5],
+    ["duration", 60],
+    ["ttsDisabled", true],
+    ["ttsDisabled", false],
+    ["ttsText", "Use your stone"],
+    ["ttsTimer", 0],
+    ["ttsTimer", 30],
+    ["soundName", "Raid Warning"],
+    ["soundName", "|cFF4BAAC8Clear|r"],
+    ["glowUnits", ["Mate"]],
+    ["glowUnits", ["Mate", "Bob-Area52", "Ålexa"]],
+    ["countdown", 0],
+    ["countdown", 10],
+    ["itemId", 5512]
+  ],
+  "invalid": [
+    ["displayType", "Bar"],
+    ["displayType", ""],
+    ["colors", [1, 1, 1]],
+    ["colors", [1, 1, 1, 1, 1]],
+    ["colors", [255, 0, 0, 1]],
+    ["colors", ["1", "0", "0", "1"]],
+    ["colors", "1 0 0 1"],
+    ["duration", 0],
+    ["duration", 61],
+    ["duration", "8"],
+    ["ttsDisabled", 1],
+    ["ttsText", ""],
+    ["ttsText", "two\nlines"],
+    ["ttsTimer", -1],
+    ["ttsTimer", 31],
+    ["soundName", ""],
+    ["glowUnits", []],
+    ["glowUnits", "Mate"],
+    ["glowUnits", [""]],
+    ["glowUnits", ["Two Words"]],
+    ["glowUnits", ["Bob;Mate"]],
+    ["glowUnits", ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"]],
+    ["countdown", 11],
+    ["countdown", 2.5],
+    ["itemId", 0],
+    ["itemId", "5512"]
+  ],
+  "full": {
+    "cd": { "spellId": 31821, "t": 40, "note": "Aura now", "countdown": 3, "displayType": "bar", "colors": [0.5, 0.25, 1, 1], "duration": 12, "ttsText": "aura", "ttsTimer": 1.5, "soundName": "Raid Warning", "glowUnits": ["Mate", "Bob-Area52"] },
+    "note": { "t": 50, "text": "Stack", "spellId": 642, "countdown": 0, "displayType": "circle", "colors": [1, 0.5, 0, 1], "duration": 6, "ttsDisabled": true, "ttsText": "stack up", "ttsTimer": 2, "soundName": "Ready Check", "glowUnits": ["Mate"] },
+    "item": { "spellId": 6262, "itemId": 5512, "t": 60 }
+  }
+}

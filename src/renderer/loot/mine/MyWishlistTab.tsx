@@ -20,6 +20,7 @@ import { getWoWClassColor } from '../../rendererutils';
 import { isClassToken, specLabel, specsOfClass } from '../../roster/classData';
 import { characterKey } from '../../roster/model';
 import { useRosterReport } from '../../roster/useRoster';
+import { refreshPermissions } from '../../usePermissions';
 import { deleteSim, getLedger, getSims } from '../api';
 import { useLootContext } from '../context';
 import {
@@ -40,7 +41,7 @@ import {
   unrankItem,
   WishRank,
 } from '../model';
-import { useWishlistDoc } from '../useLoot';
+import { useViewerKey, useWishlistDoc } from '../useLoot';
 import {
   availableTargets,
   canSpecUseItem,
@@ -52,6 +53,7 @@ import {
   SLOT_ORDER,
   unmappedSimItems,
 } from './derive';
+import SyncLine from '../SyncLine';
 import SimImportBox from './SimImportBox';
 import WishlistItemRow from './WishlistItemRow';
 
@@ -94,9 +96,26 @@ const MyWishlistTab = () => {
     return () => window.clearInterval(id);
   }, []);
 
+  // Someone else is looking: drop the last account's sims and awards.
+  const viewer = useViewerKey(me);
+  const [rowsFor, setRowsFor] = React.useState(viewer);
+  if (rowsFor !== viewer) {
+    setRowsFor(viewer);
+    setSimsByCid({});
+    setSimsError(null);
+    setLedgerRows([]);
+  }
+
+  // Only the newest answer counts.
+  const simsAsked = React.useRef(0);
+  const ledgerAsked = React.useRef(0);
+
   const loadSims = React.useCallback(() => {
+    simsAsked.current += 1;
+    const mine = simsAsked.current;
     getSims()
       .then((res) => {
+        if (mine !== simsAsked.current) return;
         if (!res.ok) {
           if (res.status !== 501) setSimsError(res.error);
           return;
@@ -108,9 +127,11 @@ const MyWishlistTab = () => {
   }, []);
 
   const loadLedger = React.useCallback(() => {
+    ledgerAsked.current += 1;
+    const mine = ledgerAsked.current;
     getLedger()
       .then((res) => {
-        if (!res.ok) return;
+        if (mine !== ledgerAsked.current || !res.ok) return;
         setLedgerRows(res.data.rows ?? []);
       })
       .catch(() => {});
@@ -123,7 +144,7 @@ const MyWishlistTab = () => {
       if (event === 'lootSims' || event === 'resync') loadSims();
       if (event === 'lootLedger' || event === 'resync') loadLedger();
     });
-  }, [loadSims, loadLedger]);
+  }, [loadSims, loadLedger, viewer]);
 
   // Resolve active character (default to first on my card).
   const activeCid =
@@ -346,12 +367,30 @@ const MyWishlistTab = () => {
   }, [table.table, specFilterOnly, activeChar, activeSpec]);
 
   if (!me.pid || me.cids.length === 0) {
+    let notice = (
+      <EmptyState>
+        Claim a Roster card and add your character on the Roster page first to
+        build your wishlist and import sims.
+      </EmptyState>
+    );
+    // Only say that once the team and who I am are both known.
+    if (team.status === 'failed') {
+      notice = (
+        <ErrorState
+          error={team.error ?? ''}
+          what="Couldn't load the raid team"
+          onRetry={() => {
+            team.reload();
+            refreshPermissions(); // asks who I am again too
+          }}
+        />
+      );
+    } else if (team.status === 'loading' || !me.discordId) {
+      notice = <LoadingState label="Loading your characters…" />;
+    }
     return (
       <div className="flex flex-col gap-4">
-        <EmptyState>
-          Claim a Roster card and add your character on the Roster page first to
-          build your wishlist and import sims.
-        </EmptyState>
+        {notice}
         <SimImportBox
           selectedCid={null}
           onImported={() => {
@@ -389,6 +428,8 @@ const MyWishlistTab = () => {
           </Button>
         </div>
       )}
+
+      <SyncLine doc={wishlist} />
 
       {/* Character, spec, content, target bucket & filter bar */}
       <div className="surface-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -652,7 +693,9 @@ const MyWishlistTab = () => {
 
                   {boss.items === null ? (
                     <div className="px-4 py-3 text-xs text-foreground">
-                      Loading drops from Blizzard journal…
+                      {table.table?.pending
+                        ? 'Loading drops from Blizzard journal…'
+                        : 'No drops in the journal yet'}
                     </div>
                   ) : items.length === 0 ? (
                     <div className="px-4 py-3 text-xs text-foreground">
