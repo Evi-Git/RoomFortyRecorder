@@ -21,6 +21,7 @@
 // lootEdit.
 
 import crypto from 'node:crypto';
+import { isTokenItem } from './journal.mjs';
 import { mapLimit } from './permissions.mjs';
 import { PLAN_TYPE, parsePlanId, weekOf } from './plans.mjs';
 import { OVER_CAP_MESSAGE } from './personal.mjs';
@@ -163,9 +164,6 @@ const timelineOf = (found, plan) => {
     truncated,
   };
 };
-
-/** A tier token or context token (probe 12.1.7: Misc/Junk 15/0, Reagent/Context Token 5/2). */
-const isTokenItem = (d) => (d?.itemClass === 15 && d?.subclass === 0) || (d?.itemClass === 5 && d?.subclass === 2);
 
 /**
  * @param {object} options
@@ -358,6 +356,8 @@ export const createAddonSync = ({
             slot: String(it.slot ?? ''),
             encounterId: Number.isInteger(boss.encounterId) ? boss.encounterId : null,
             ...(isTokenItem(it) ? { token: true } : {}),
+            ...(isTokenItem(it) && Array.isArray(it.classes) && it.classes.length ? { classes: it.classes } : {}),
+            ...(isTokenItem(it) && it.tokenSlot ? { tokenSlot: it.tokenSlot } : {}),
           };
         }
       }

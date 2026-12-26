@@ -12,6 +12,7 @@
 
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { CLASS_TOKEN_OF_ID } from './character-profiles.mjs';
 import { toPng } from './icon-pack.mjs';
 import { writeFileAtomic, writeJsonSafe } from './safe-json.mjs';
 
@@ -21,6 +22,31 @@ const NOT_FOUND_TTL = 6 * 60 * 60 * 1000;
 const SAVED_LOOT_WAIT_MS = 2000;
 // Blizzard's stat types that make an item a strength, agility or intellect item.
 const MAIN_STATS = { STRENGTH: 'str', AGILITY: 'agi', INTELLECT: 'int' };
+
+/** A tier token or context token (probe 12.1.7: Misc/Junk 15/0, Reagent/Context Token 5/2). */
+export const isTokenItem = (d) => (d?.itemClass === 15 && d?.subclass === 0) || (d?.itemClass === 5 && d?.subclass === 2);
+
+// "Use: Create a soulbound set leg item appropriate for your class."
+const TOKEN_SLOT_WORDS = {
+  head: 'HEAD', helm: 'HEAD', shoulder: 'SHOULDER', chest: 'CHEST', hand: 'HAND', glove: 'HAND', leg: 'LEGS',
+};
+const TOKEN_SLOT_TEXT = new RegExp(`\\bset (${Object.keys(TOKEN_SLOT_WORDS).join('|')})s? item`, 'i');
+
+/**
+ * What a token becomes: `classes` (class tokens that can use it, [] = no class
+ * limit given) and `tokenSlot` (HEAD, SHOULDER, CHEST, HAND, LEGS; 'ANY' for a
+ * context token whose text names no slot; null when unknown).
+ */
+const tokenFacts = (item, isContextToken) => {
+  const preview = item.preview_item;
+  const links = preview?.requirements?.playable_classes?.links;
+  const spells = Array.isArray(preview?.spells) ? preview.spells : [];
+  const word = spells.map((s) => TOKEN_SLOT_TEXT.exec(String(s?.description ?? ''))?.[1]).find(Boolean);
+  return {
+    classes: [...new Set((Array.isArray(links) ? links : []).map((c) => CLASS_TOKEN_OF_ID[c?.id]).filter(Boolean))].sort(),
+    tokenSlot: word ? TOKEN_SLOT_WORDS[word.toLowerCase()] : isContextToken ? 'ANY' : null,
+  };
+};
 
 export const norm = (value) =>
   String(value || '')
@@ -558,14 +584,17 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       // without `itemClass` is one from before they existed (see `items`).
       const stats = Array.isArray(item.preview_item?.stats) ? item.preview_item.stats : [];
       const mainStats = [...new Set(stats.map((st) => MAIN_STATS[st?.type?.type]).filter(Boolean))];
+      const itemClass = Number(item.item_class?.id) || 0;
+      const subclass = Number(item.item_subclass?.id) || 0;
       return {
         name: item.name || '',
         quality: item.quality?.type || '',
         slot: item.inventory_type?.type || '',
         icon,
-        itemClass: Number(item.item_class?.id) || 0,
-        subclass: Number(item.item_subclass?.id) || 0,
+        itemClass,
+        subclass,
         mainStats,
+        ...(isTokenItem({ itemClass, subclass }) ? tokenFacts(item, itemClass === 5) : {}),
       };
     } catch {
       // Transient network/429/5xx failure: do not poison the 24 h missing cache.
@@ -579,7 +608,8 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
     }
     return itemFlight.get(id);
   };
-  // Items cached before `itemClass` existed: answered as they are, and
+  // Items cached before `itemClass` existed, or tokens cached before
+  // `tokenSlot` did: answered as they are, and
   // fetched again once in the background (not counted as pending).
   const staleTried = new Set();
   const refreshStale = (ids) => {
@@ -592,6 +622,8 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
         // eslint-disable-next-line no-await-in-loop -- a few at a time, like `items`
         const got = await Promise.all(batch.slice(i, i + 6).map((id) => fetchItemOnce(id).then((v) => [id, v])));
         got.forEach(([id, v]) => {
+          // A failed fetch isn't a try: the next call asks again.
+          if (v === null) staleTried.delete(id);
           if (v && !v.missing) {
             itemCache[id] = v;
             dirty = true;
@@ -610,7 +642,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       const hit = itemCache[id];
       if (hit && !(hit.missing && Date.now() - (hit.checkedAt || 0) > ITEM_RETRY_MS)) {
         if (!hit.missing) out[id] = hit;
-        if (!hit.missing && hit.itemClass === undefined) stale.push(id);
+        if (!hit.missing && (hit.itemClass === undefined || (isTokenItem(hit) && hit.tokenSlot === undefined))) stale.push(id);
         return false;
       }
       return true;

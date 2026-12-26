@@ -116,11 +116,15 @@ The Wave 5 boundary, enforced here and not by the Toolkit or the addon:
   raider's `Data.lua`. No card: `chars: {}`.
 
 `season: { id, label } | null`;
-`items: { <itemId>: { name, slot, encounterId|null, token? } }` (the season's
+`items: { <itemId>: { name, slot, encounterId|null, token?, classes?, tokenSlot? } }` (the season's
 loot table, the same for everyone with lootView). `token: true` marks tier and
 context tokens, which the game reports as Miscellaneous/Junk (15/0) or
 Reagent/Context Token (5/2) (probe `12.1.7`): match tokens by item id, never
-by item type.
+by item type. Tokens also carry `classes` (class tokens that can use it, such
+as `MAGE`; left out when Blizzard names none) and `tokenSlot` (`HEAD`,
+`SHOULDER`, `CHEST`, `HAND`, `LEGS`, or `ANY` for a context token whose text
+names no slot; left out when unknown). A token cached by an older server gets
+both after one background refetch.
 `chars: { <cid>: { player, name, realm, key, spec, wishlist: { <itemId>: { rank,
 note?, spec? } }, got: [itemId], sims: { <specId>: { <raid-myth|raid-heroic>:
 { <st|2t|aoe>: { <itemId>: [gain, pct] } } }, ledger: { count, byKind } } }`.
