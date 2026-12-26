@@ -17,6 +17,7 @@ import {
   TimerMode,
 } from '../model';
 import { usePlanEditor } from '../editor';
+import { planText } from '../ReminderSettings';
 import { clock, hasPhases, phaseFieldsFor } from '../layout';
 import {
   classLabel,
@@ -143,7 +144,7 @@ const NotePopover = ({
   const virtualRef = React.useMemo(() => ({ current: anchor }), [anchor]);
 
   const add = () => {
-    const text = draft.text.trim();
+    const text = planText(draft.text);
     if (!text) return;
     const note: PlanNote = { t, text, ...phaseFieldsFor(timeline, t) };
     if (draft.who !== 'all') note.who = draft.who;

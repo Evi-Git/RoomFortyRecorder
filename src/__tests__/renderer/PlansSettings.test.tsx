@@ -148,6 +148,14 @@ describe('plan line settings', () => {
     expect(send.mock.calls[0][0][0]).toMatchObject({ value: 60 });
   });
 
+  it('pasted tabs and control characters become spaces', () => {
+    const { send } = show(<ReminderSettings ids={['c4']} />);
+    type('Reminder text', '\tStack\tleft\u007f');
+    expect(send).toHaveBeenLastCalledWith([
+      { op: 'set', path: ['cds', 'c4', 'note'], value: 'Stack left' },
+    ]);
+  });
+
   it('the color wheel sends once', () => {
     const { send } = show(<ReminderSettings ids={['c1', 'n1']} />);
     const wheel = box('Color');

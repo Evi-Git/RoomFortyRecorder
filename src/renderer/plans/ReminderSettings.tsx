@@ -91,6 +91,11 @@ const toHex = (c: Color) =>
     )
     .join('')}`;
 
+/** Typed or pasted text as the server takes it: a pasted tab is a space. */
+export const planText = (text: string) =>
+  // eslint-disable-next-line no-control-regex -- the server refuses control characters
+  text.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+
 /**
  * A box over a shared value. Empty + "Mixed" when the lines differ. Leaving it
  * untouched sends nothing; emptying one shared value clears the field.
@@ -117,7 +122,7 @@ const TextBox = ({
   const stored = shared.mixed ? '' : String(shared.value ?? '');
   const draft = useDraft(stored, shared.mixed ? '\0mixed' : stored);
   const commit = () => {
-    const v = draft.text.trim();
+    const v = planText(draft.text);
     const changed = draft.dirty && v !== stored;
     draft.done();
     if (!changed) return;
