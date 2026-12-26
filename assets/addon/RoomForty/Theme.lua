@@ -253,10 +253,26 @@ function Theme.GetClassHex(classToken)
   return string.format("%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
 end
 
+--- An item's icon, or nil. The client knows it for every item, seen or not.
+function Theme.ItemIcon(itemId)
+  itemId = tonumber(itemId)
+  if itemId and itemId > 0 and type(C_Item) == "table" and type(C_Item.GetItemIconByID) == "function" then
+    local ok, tex = pcall(C_Item.GetItemIconByID, itemId)
+    if ok and tex and not RF.IsSecret(tex) then
+      return tex
+    end
+  end
+  return nil
+end
+
 --- Q10: Resolve an icon texture for a reminder.
---- Uses spell texture when `spellId` resolves; otherwise extracts `{rtN}` or named
---- raid-target marker from `rawText`; falls back to a neutral note icon (never `?`).
-function Theme.ResolveReminderIcon(spellId, rawText)
+--- Uses the item's or spell's texture when it resolves; otherwise extracts `{rtN}` or
+--- named raid-target marker from `rawText`; falls back to a neutral note icon (never `?`).
+function Theme.ResolveReminderIcon(spellId, rawText, itemId)
+  local itemIcon = Theme.ItemIcon(itemId)
+  if itemIcon then
+    return itemIcon
+  end
   if spellId and tonumber(spellId) and tonumber(spellId) > 0 then
     if type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function" then
       local ok, tex = pcall(C_Spell.GetSpellTexture, tonumber(spellId))

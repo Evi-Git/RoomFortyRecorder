@@ -634,9 +634,10 @@ export const createCollab = ({
   /**
    * A doc as `GET` would answer it ({ type, id, version, data, updatedAt,
    * updatedBy }) without loading it into memory, or null when it does not
-   * exist or cannot be read. Unsaved changes are included.
+   * exist or cannot be read. Unsaved changes are included. `strict`: a doc
+   * that cannot be read is logged and throws, so it never counts as missing.
    */
-  const peek = async (type, id) => {
+  const peek = async (type, id, { strict = false } = {}) => {
     if (!types.has(type) || !LIMITS.docId.test(id || '') || RESERVED.test(id)) return null;
     const key = `${type}/${id}`;
     const fromMemory = () => {
@@ -648,8 +649,10 @@ export const createCollab = ({
     let stored = null;
     try {
       stored = await readStored(type, id);
-    } catch {
-      return null;
+    } catch (error) {
+      if (!strict) return null;
+      log(`[collab] Could not read ${key}: ${error?.message || error}`);
+      throw error;
     }
     // Loaded while we were reading: memory is newer than the file.
     const newer = fromMemory();

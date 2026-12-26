@@ -12,7 +12,8 @@ import {
   LoadingState,
 } from '../components/States/States';
 import { Button } from '../components/Button/Button';
-import { allows, usePermissions } from '../usePermissions';
+import { allows, refreshPermissions, usePermissions } from '../usePermissions';
+import { useRosterMe } from '../roster/useRoster';
 import { usePageTarget } from '../nav/targets';
 import { local, PREF } from '../prefs';
 import { cn } from '../components/utils';
@@ -71,38 +72,6 @@ const isView = (v: unknown): v is PlanView =>
   v === 'personal' ||
   v === 'versions';
 
-const ipc = window.electron.ipcRenderer;
-
-/** My linked characters' keys (GET /members/me); empty when unknown. */
-const useMyKeys = () => {
-  const [keys, setKeys] = React.useState<ReadonlySet<string>>(new Set());
-  React.useEffect(() => {
-    let live = true;
-    (
-      ipc.invoke('pullDesk', [{ action: 'membersMe' }]) as Promise<
-        | {
-            ok: true;
-            data: { characters?: { name: string; realm?: string }[] };
-          }
-        | { ok: false }
-      >
-    )
-      .then((r) => {
-        if (!live || !r.ok) return;
-        setKeys(
-          new Set(
-            (r.data.characters ?? []).map((c) => characterKey(c.name, c.realm)),
-          ),
-        );
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  return keys;
-};
-
 const bossKey = (b: { encounterId: number; difficultyId: number }) =>
   `${b.encounterId}-${b.difficultyId}`;
 
@@ -112,7 +81,13 @@ const PlansPage = () => {
     planEditAll: allows(permissions, 'planEditAll'),
     planEditOwn: allows(permissions, 'planEditOwn'),
   };
-  const myKeys = useMyKeys();
+  // My linked characters, asked again on sign-in, permission changes and the
+  // server's live events, so one failed request doesn't stick.
+  const { characters, failed: meFailed, reload: reloadMe } = useRosterMe();
+  const myKeys = React.useMemo(
+    () => new Set(characters.map((c) => characterKey(c.name, c.realm))),
+    [characters],
+  );
   // Hidden tabs stay mounted: their shortcuts must stay quiet.
   const { active } = React.useContext(TabContext);
 
@@ -123,7 +98,17 @@ const PlansPage = () => {
     encounterId: number;
     difficultyId: number;
   } | null>(null);
-  const [week, setWeek] = React.useState(() => weekOf(Date.now()));
+  // Ticks once a minute so "This week" rolls over at reset with the tab open.
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const current = weekOf(now);
+  // null = follow the current week.
+  const [weekPick, setWeekPick] = React.useState<string | null>(null);
+  const week = weekPick ?? current;
+  const setWeek = (w: string) => setWeekPick(w === current ? null : w);
   const [view, setViewState] = React.useState<PlanView>(() => {
     const saved = local.getString(PREF.plansView, 'timeline');
     return isView(saved) ? saved : 'timeline';
@@ -137,6 +122,7 @@ const PlansPage = () => {
   const loadBosses = () => {
     setBossError(null);
     setBosses(null);
+    refreshPermissions(); // and with them, who I am
     setBossTry((n) => n + 1);
   };
   React.useEffect(() => {
@@ -407,6 +393,8 @@ const PlansPage = () => {
           reloadTimeline: () => setTimelineTry((n) => n + 1),
           grants,
           myKeys,
+          meFailed,
+          reloadMe,
           mayEditCd,
           mayEditAll: grants.planEditAll,
           selection,
@@ -485,7 +473,7 @@ const PlansPage = () => {
               </Button>
             </div>
           )}
-          {editor && <WeekPicker editor={editor} onWeek={setWeek} />}
+          {editor && <WeekPicker editor={editor} now={now} onWeek={setWeek} />}
           {syncLine && (
             <span
               className={cn(

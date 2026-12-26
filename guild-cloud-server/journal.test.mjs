@@ -611,3 +611,27 @@ test('instance and encounterLoot: a raid\'s bosses in order and a boss\'s drops,
   assert.equal(await journal.instance('x'), null);
   assert.equal(await journal.encounterLoot(0), null);
 });
+
+test('encounterLoot: drops Blizzard adds later show up after a day, or on Refresh', async (t) => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-loot-late-'));
+  let items = [];
+  let asked = 0;
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (u.includes('oauth')) return ok({ access_token: 't', expires_in: 3600 });
+    asked += 1;
+    return ok({ id: 2895, name: 'First Boss', items });
+  };
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const journal = createJournal({ storage, env, fetchImpl });
+  assert.equal((await journal.encounterLoot(2895)).items.length, 0);
+  items = [{ id: 1, item: { id: 268202, name: 'Blade' } }];
+  assert.equal((await journal.encounterLoot(2895)).items.length, 0, 'asked at most once a day');
+  assert.equal(asked, 1);
+  assert.equal((await journal.encounterLoot(2895, { refresh: true })).items.length, 1);
+  items = [...items, { id: 2, item: { id: 271465, name: 'Helm' } }];
+  clock += 2 * 24 * 60 * 60 * 1000;
+  assert.equal((await createJournal({ storage, env, fetchImpl }).encounterLoot(2895)).items.length, 2);
+});
