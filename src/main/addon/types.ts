@@ -225,6 +225,7 @@ export type PersonalOverrideFields = {
   offset?: number;
   countdown?: number;
   text?: string;
+  /** `''` is no sound, not the plan's. */
   soundName?: string;
   ttsText?: string;
   spellId?: number;
@@ -239,6 +240,8 @@ export type PersonalOverrideFields = {
   /** Seconds the voice or sound comes early. */
   ttsTimer?: number;
   glowUnits?: string[];
+  /** Nobody's raid frame glows, whatever the plan says. */
+  glowOff?: boolean;
   /** Plays on this spec only (its ID). */
   tag?: string;
 };

@@ -220,6 +220,17 @@ describe('PersonalEdits', () => {
     expect(screen.getByText('Glow').title).toBe('Mate, Bob');
   });
 
+  test('no sound and no glow have chips of their own', async () => {
+    const v = fixture();
+    v.bosses[0].overrides[0].fields = { soundName: '', glowOff: true };
+    setup(v);
+    await renderView();
+    expect(await screen.findByText('No sound')).toBeTruthy();
+    expect(screen.getByText('No glow')).toBeTruthy();
+    expect(screen.queryByText('Sound')).toBeNull();
+    expect(screen.queryByText('Glow')).toBeNull();
+  });
+
   test('Dismiss sends personalDismiss and shows the returned view', async () => {
     const after = fixture();
     after.bosses[0].overrides = [];

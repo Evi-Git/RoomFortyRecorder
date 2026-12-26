@@ -155,6 +155,7 @@ const parseFields = (v: unknown): PersonalOverrideFields => {
   if (ttsTimer !== null) out.ttsTimer = ttsTimer;
   if (Array.isArray(v.glowUnits))
     out.glowUnits = v.glowUnits.filter((n) => typeof n === 'string');
+  if (typeof v.glowOff === 'boolean') out.glowOff = v.glowOff;
   if (typeof v.tag === 'string') out.tag = v.tag;
   return out;
 };

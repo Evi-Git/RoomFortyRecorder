@@ -277,4 +277,180 @@ mocked(function(env)
     _G.RoomForty_Data, _G.RoomFortyDB, _G.C_Spell = realData, realDB, realSpell
     if not ok then error(err, 0) end
   end)
+
+  -- A window over two plan lines with a sound and a glow ("a", "b") and one with neither ("c").
+  local function quietWorld(fn)
+    local Window, Editor, Engine = Rem.TimelineWindow, Rem.TimelineEditor, Rem.Engine
+    local realData, realDB, realSpell = _G.RoomForty_Data, _G.RoomFortyDB, _G.C_Spell
+    local realCue, realStart = RF.Audio.PlayCue, RF.Glow.Start
+    _G.RoomFortyDB = nil
+    RF.Profile.Init()
+    _G.C_Spell = { GetSpellName = function(id) return "Spell" .. id end, GetSpellTexture = function(id) return id end }
+    local function cd(at, more)
+      local out = { row = "r1", spellId = 31821, t = at, timer = "pull" }
+      for k, v in pairs(more or {}) do out[k] = v end
+      return out
+    end
+    local loud = { soundName = "Horn", glowUnits = { "Anna", "Ben" } }
+    _G.RoomForty_Data = { week = "2026-12-15", plans = { {
+      encounterId = 3420, difficultyId = 16, week = "2026-12-15", planRev = 1,
+      rows = { r1 = { name = "Tester", realm = "Area 52", class = "PALADIN" } },
+      cds = { a = cd(40, loud), b = cd(80, loud), c = cd(120) },
+      notes = {},
+    } }, bossTimelines = {} }
+    local heard = {}
+    RF.Audio.PlayCue = function(opts) heard[#heard + 1] = opts end
+    local s = { Window = Window, Editor = Editor, heard = heard }
+    local ok, err = pcall(function()
+      assertTrue(Window.Open(3420, 16))
+      local _, ui = Window.GetState()
+      s.ui = ui
+      function s.line(id)
+        for _, line in ipairs(ui.model.mine) do
+          if line.id == id then return line end
+        end
+      end
+      function s.open(id)
+        Editor.Close()
+        Editor.OpenLine(s.line(id))
+        return Editor.Frames()
+      end
+      function s.type(key, value)
+        local box = Editor.Frames().boxes[key]
+        box:SetText(value)
+        box:GetScript("OnTextChanged")(box, true)
+      end
+      function s.override(id)
+        return Rem.PlanMerge.GetOverride("3420-16", id, ui.model.db)
+      end
+      -- A pull played past every line: what was heard and glowed, by time.
+      function s.pull()
+        local cues, glows = {}, {}
+        RF.Glow.Start = function(id, units) glows[id] = table.concat(units, " ") end
+        Engine.StartSession(3420, 16, 1000)
+        for _, at in ipairs({ 40, 80 }) do
+          heard[#heard + 1] = false
+          Engine.Evaluate(1000 + at - 0.1)
+          cues[at] = heard[#heard]
+          Engine.Evaluate(1000 + at + 5)
+        end
+        Engine.StopSession()
+        return cues, glows
+      end
+      fn(s)
+    end)
+    Editor.Close()
+    Window.Close()
+    Editor.ResetForTests()
+    RF.Audio.PlayCue, RF.Glow.Start = realCue, realStart
+    _G.RoomForty_Data, _G.RoomFortyDB, _G.C_Spell = realData, realDB, realSpell
+    if not ok then error(err, 0) end
+  end
+
+  test("Own line: no sound and no glow are saved, played and shown; the plan's brings both back", function()
+    quietWorld(function(s)
+      local Editor, none = s.Editor, s.Editor.NO_SOUND
+      local w = s.open("cd:a")
+      assertEqual(w.drops.sound._options[1][2], "Plan's (Horn)")
+      assertEqual(w.drops.sound._options[2][1], none)
+      assertEqual(w.drops.sound._options[2][2], "None")
+      assertTrue(w.glowOffRow:IsShown())
+      w.drops.sound._onChange(none)
+      w.toggles.glowOff:SetValue(true)
+      assertEqual(w.sections.sound.title:GetText(), "Sound: none")
+      assertEqual(w.sections.glow.title:GetText(), "Glow: nobody")
+      assertEqual(w.boxes.glow:GetText(), "")
+      assertEqual(w.boxes.glow.placeholder:GetText(), "Nobody")
+      Editor.Play()
+      assertEqual(s.heard[#s.heard].soundName, nil, "Play: the voice, not the plan's sound")
+      Editor.Save()
+      local ov = s.override("cd:a")
+      assertEqual(ov.soundName, "")
+      assertEqual(ov.glowOff, true)
+      assertEqual(ov.glowUnits, nil)
+
+      local line = s.line("cd:a")
+      assertEqual(line.soundName, nil)
+      assertEqual(line.glowUnits, nil)
+      assertEqual(line.base.soundName, "Horn")
+      assertEqual(#line.base.glowUnits, 2)
+      assertTrue(select(2, Rem.TimelineCanvas.Changes(line)))
+      assertEqual(s.line("cd:b").soundName, "Horn", "other lines keep theirs")
+      assertEqual(#s.line("cd:b").glowUnits, 2)
+      assertEqual(s.override("cd:b"), nil)
+      assertEqual(_G.RoomForty_Data.plans[1].cds.a.soundName, "Horn", "the raid's plan is as it was")
+
+      local cues, glows = s.pull()
+      assertEqual(cues[40].soundName, nil)
+      assertEqual(cues[80].soundName, "Horn")
+      assertEqual(glows["cd:a"], nil)
+      assertEqual(glows["cd:b"], "Anna Ben")
+
+      w = s.open("cd:a")
+      assertEqual(w.drops.sound:GetValue(), none)
+      assertTrue(w.toggles.glowOff:GetValue())
+      assertEqual(w.sections.sound.title:GetText(), "Sound: none")
+      assertEqual(w.sections.glow.title:GetText(), "Glow: nobody")
+      assertTrue(w.sections.glow:IsExpanded())
+      assertFalse(Editor.IsDirty())
+
+      w.drops.sound._onChange("")
+      w.toggles.glowOff:SetValue(false)
+      assertTrue(Editor.IsDirty())
+      assertEqual(w.sections.glow.title:GetText(), "Glow: Plan's (2 named)")
+      Editor.Save()
+      assertEqual(s.override("cd:a"), nil)
+      assertEqual(s.line("cd:a").soundName, "Horn")
+      assertEqual(#s.line("cd:a").glowUnits, 2)
+
+      Rem.TimelineEdit.Undo()
+      assertEqual(s.override("cd:a").soundName, "")
+      assertEqual(s.override("cd:a").glowOff, true)
+      Rem.TimelineEdit.Redo()
+      assertEqual(s.override("cd:a"), nil)
+      Rem.TimelineEdit.Undo()
+      assertTrue(Rem.TimelineModel.ResetToPlan(s.ui.model, s.line("cd:a")) ~= nil)
+      assertEqual(s.override("cd:a"), nil)
+    end)
+  end)
+
+  test("Own line: the glow toggle keeps typed names, typing ends it, and it needs a plan glow", function()
+    quietWorld(function(s)
+      local Editor = s.Editor
+      local w = s.open("cd:a")
+      s.type("glow", "Cora")
+      w.toggles.glowOff:SetValue(true)
+      w.toggles.glowOff:SetValue(false)
+      assertEqual(w.boxes.glow:GetText(), "Cora")
+      Editor.Save()
+      w = s.open("cd:a")
+      w.toggles.glowOff:SetValue(true)
+      Editor.Save()
+      assertEqual(s.override("cd:a").glowOff, true)
+      assertEqual(s.override("cd:a").glowUnits, nil, "names of your own go too")
+
+      w = s.open("cd:a")
+      s.type("glow", "Dana")
+      assertFalse(w.toggles.glowOff:GetValue())
+      Editor.Save()
+      assertEqual(s.override("cd:a").glowOff, nil)
+      assertEqual(table.concat(s.line("cd:a").glowUnits, " "), "Dana")
+
+      w = s.open("cd:c")
+      assertFalse(w.glowOffRow:IsShown())
+      assertEqual(w.drops.sound._options[1][2], "None")
+      assertTrue(w.drops.sound._options[2] == nil or w.drops.sound._options[2][1] ~= Editor.NO_SOUND)
+    end)
+  end)
+
+  test("Own line: an edit to a removed line says no sound and no glow", function()
+    quietWorld(function(s)
+      Rem.PlanMerge.ReplaceOverride("3420-16", "cd:gone", { soundName = "", glowOff = true }, s.ui.model.db)
+      s.Window.Close()
+      assertTrue(s.Window.Open(3420, 16))
+      local w = Rem.TimelineEdit.Frames()
+      w.orphanBtn:Fire("OnClick")
+      assertEqual(w.orphanRows[1].text:GetText(), "A cooldown: no sound, no glow")
+    end)
+  end)
 end)

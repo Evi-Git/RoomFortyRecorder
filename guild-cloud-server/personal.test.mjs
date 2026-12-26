@@ -16,6 +16,14 @@ const make = (opts = {}) => {
 const ID = '60000000001';
 const bucket = (rev, overrides = { 'cd:a': { muted: true } }, custom = []) => ({ rev, overrides, custom });
 
+test('no sound ("") and no glow (glowOff) survive a round trip', async () => {
+  const { p } = make();
+  const overrides = { 'cd:a': { soundName: '', glowOff: true } };
+  await p.merge(ID, { '3009-16': bucket(1000, overrides) });
+  assert.deepEqual((await p.read(ID)).buckets['3009-16'].overrides, overrides);
+  await assert.rejects(p.merge(ID, { '3009-16': bucket(2000, { 'cd:a': { glowOff: 'yes' } }) }), /bad "glowOff"/);
+});
+
 test('contract round-trip: PUT the fixture buckets, read them back equal', async () => {
   const { p } = make({ now: () => contract.rev + 1000 });
   const { doc, changed } = await p.merge(ID, contract.buckets);

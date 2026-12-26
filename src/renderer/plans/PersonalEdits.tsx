@@ -104,7 +104,8 @@ const chipsOf = (o: PersonalOverrideView): ChipData[] => {
   }
   if (f.text)
     chips.push({ text: `Text: “${truncate(f.text, 40)}”`, title: f.text });
-  if (f.soundName) chips.push({ text: 'Sound', title: f.soundName });
+  if (f.soundName === '') chips.push({ text: 'No sound' });
+  else if (f.soundName) chips.push({ text: 'Sound', title: f.soundName });
   if (f.ttsText) chips.push({ text: 'Spoken text', title: f.ttsText });
   if (f.countdown != null)
     chips.push({
@@ -119,7 +120,8 @@ const chipsOf = (o: PersonalOverrideView): ChipData[] => {
   if (f.duration != null) chips.push({ text: `Shows ${f.duration} s before` });
   if (f.ttsDisabled) chips.push({ text: 'Voice off' });
   if (f.ttsTimer) chips.push({ text: `Cue ${f.ttsTimer} s early` });
-  if (f.glowUnits?.length)
+  if (f.glowOff) chips.push({ text: 'No glow' });
+  else if (f.glowUnits?.length)
     chips.push({ text: 'Glow', title: f.glowUnits.join(', ') });
   if (f.tag) chips.push({ text: 'One spec only' });
   return chips;
