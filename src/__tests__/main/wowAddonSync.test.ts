@@ -1237,6 +1237,48 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         sync.stop();
       });
 
+      test("an account switch during the disk read never uploads A's edits as B", async () => {
+        const sync = await prep();
+        sync.start();
+        // Unstamped, so only the session check can hold it back.
+        await fs.promises.writeFile(svPath(), SV(null));
+        const { gate, release } = gated();
+        const real = fs.promises.readFile;
+        let held = false;
+        const read = jest
+          .spyOn(fs.promises, 'readFile')
+          .mockImplementation((async (file: string, options: 'utf8') => {
+            const text = await real(file, options);
+            if (!held && file === svPath()) {
+              held = true;
+              await gate;
+            }
+            return text;
+          }) as unknown as typeof fs.promises.readFile);
+        try {
+          mockAddonPersonalRequest.mockResolvedValue(putOk);
+          const scanning = sync.scanSavedVariablesPersonal();
+          await new Promise((r) => setTimeout(r, 20));
+          expect(held).toBe(true);
+          mockAddonBundleRequest.mockResolvedValueOnce({
+            status: 200,
+            data: bundleWith({ ...serverDoc, owner: 'bbbbbbbbbbbb' }),
+            etag: '"s2"',
+          });
+          mockSignInState = 'signedOut';
+          signInListeners.forEach((fn) => fn({ state: 'signedOut' }));
+          mockSignInState = 'connected';
+          signInListeners.forEach((fn) => fn({ state: 'connected' }));
+          await sync.syncNow(false);
+          release();
+          await scanning;
+          expect(mockAddonPersonalRequest).not.toHaveBeenCalled();
+        } finally {
+          read.mockRestore();
+          sync.stop();
+        }
+      });
+
       test('after stop() a pending re-scan does not PUT', async () => {
         const sync = await prep();
         sync.start();
@@ -1685,6 +1727,116 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       restore();
     }
   }, 20000);
+
+  /** Renames that went through onto `name`, once `lockFile` is in place. */
+  const writesOf = (name: string) =>
+    jest
+      .mocked(fs.promises.rename)
+      .mock.calls.filter((c) => String(c[1]).endsWith(name)).length;
+
+  test('a half-finished Install by hand is retried, and turns auto-sync on', async () => {
+    mockSignInState = 'signedOut';
+    mockConfig.addonAutoSync = false;
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    const { lock, restore } = lockFile('Z.lua');
+    const timers = fastRetry();
+    try {
+      await expect(sync.installAddons(false)).rejects.toThrow('EPERM');
+      expect(addonFile('A.lua')).toBe('a1');
+      lock.on = false;
+      await until(() => mockConfig.addonAutoSync === true);
+      expect(mockConfig.addonAutoSync).toBe(true);
+      expect(addonFile('Z.lua')).toBe('z1');
+    } finally {
+      timers.mockRestore();
+      restore();
+    }
+  }, 20000);
+
+  test('a failed Repair is retried as a Repair', async () => {
+    mockSignInState = 'signedOut';
+    mockConfig.addonAutoSync = false;
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    await sync.installAddons(false);
+    mockConfig.addonAutoSync = false;
+    const { lock, restore } = lockFile('Z.lua');
+    const timers = fastRetry();
+    try {
+      await expect(sync.installAddons(true)).rejects.toThrow('EPERM');
+      const before = writesOf('Z.lua');
+      lock.on = false;
+      // The files are unchanged: only a Repair writes them again.
+      await until(() => writesOf('Z.lua') > before);
+      expect(writesOf('Z.lua')).toBe(before + 1);
+      expect(mockConfig.addonAutoSync).toBe(false);
+    } finally {
+      timers.mockRestore();
+      restore();
+    }
+  }, 20000);
+
+  test.each([
+    ['auto-sync off', false, 200],
+    ['a server without bundles', true, 404],
+  ])(
+    'a failed Sync now is retried with %s',
+    async (_name, autoSync, status) => {
+      mockAddonBundleRequest.mockResolvedValue({
+        status,
+        data: status === 200 ? makeBundle() : null,
+        etag: null,
+      });
+      const sync = WowAddonSync.getInstance();
+      await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+      await sync.syncNow(false);
+      mockConfig.addonAutoSync = autoSync;
+      await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '2'));
+      const { lock, restore } = lockFile('Z.lua');
+      const timers = fastRetry();
+      try {
+        expect((await sync.syncNow(false)).state).toBe('error');
+        lock.on = false;
+        const settled = status === 200 ? 'synced' : 'serverUnsupported';
+        await until(() => sync.getStatus().state === settled);
+        expect(addonFile('Z.lua')).toBe('z2');
+      } finally {
+        timers.mockRestore();
+        restore();
+      }
+    },
+    20000,
+  );
+
+  test('an install failing after stop() schedules no retry', async () => {
+    mockSignInState = 'signedOut';
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    const { restore } = lockFile('Z.lua');
+    const timers = fastRetry();
+    try {
+      const running = sync.installAddons(false);
+      sync.stop();
+      await expect(running).rejects.toThrow('EPERM');
+      expect(retries(timers)).toBe(0);
+    } finally {
+      timers.mockRestore();
+      restore();
+    }
+  });
+
+  test.each([
+    ['Sync now', (sync: WowAddonSync) => sync.syncNow(false)],
+    ['Install', (sync: WowAddonSync) => sync.installAddons(false)],
+  ])('%s after stop() does nothing', async (_name, run) => {
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.1.0', twoFileAddon('0.1.0', '1'));
+    sync.stop();
+    await run(sync);
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty'))).toBe(false);
+    expect(mockAddonBundleRequest).not.toHaveBeenCalled();
+  });
 
   test.each([
     ['WoW stayed open', false, true],

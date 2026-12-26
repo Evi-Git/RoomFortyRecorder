@@ -775,26 +775,41 @@ export default class WowAddonSync {
     this.installRetries = 0;
   }
 
-  private scheduleInstallRetry(): void {
-    if (this.installRetryTimer || this.installRetries >= MAX_INSTALL_RETRIES) {
+  /** `again` re-runs the operation that failed. */
+  private scheduleInstallRetry(again: () => Promise<unknown>): void {
+    if (
+      this.stopped ||
+      this.installRetryTimer ||
+      this.installRetries >= MAX_INSTALL_RETRIES
+    ) {
       return;
     }
     this.installRetries += 1;
     this.installRetryTimer = setTimeout(() => {
       this.installRetryTimer = null;
-      // Signed out, the sync never reaches the install; install on its own.
-      const run =
-        CloudClient.getInstance().signInSnapshot().state === 'connected'
-          ? this.startSync(false, true)
-          : this.startInstall(false, { automatic: true });
-      run.catch(() => {});
+      again().catch(() => {});
     }, INSTALL_RETRY_MS);
     this.installRetryTimer.unref?.();
+  }
+
+  /**
+   * Run a sync again. Signed out, a sync never reaches the install, so install
+   * on its own. A sync asked for by hand stays one: the retry must not stop at
+   * auto-sync being off, or at a server without bundles.
+   */
+  private retrySync(
+    force: boolean,
+    automatic: boolean,
+  ): Promise<AddonSyncStatus> {
+    return CloudClient.getInstance().signInSnapshot().state === 'connected'
+      ? this.startSync(force, automatic)
+      : this.startInstall(false, { automatic });
   }
 
   /** `installBundledAddons`, with a retry on the way if it fails. */
   private async installOrRetry(
     addonsDir: string,
+    again: () => Promise<unknown>,
     opts: { force?: boolean } = {},
   ): Promise<InstallResult> {
     try {
@@ -806,7 +821,7 @@ export default class WowAddonSync {
       this.cancelInstallRetry();
       return res;
     } catch (error) {
-      this.scheduleInstallRetry();
+      this.scheduleInstallRetry(again);
       throw error;
     }
   }
@@ -1026,6 +1041,7 @@ export default class WowAddonSync {
     force: boolean,
     automatic: boolean,
   ): Promise<AddonSyncStatus> {
+    if (this.stopped) return Promise.resolve(this.getStatus());
     if (automatic && (!this.status.autoSync || !this.serverSupportsBundle)) {
       return Promise.resolve(this.getStatus());
     }
@@ -1112,7 +1128,11 @@ export default class WowAddonSync {
     try {
       let installRes = opts.installResult;
       if (!installRes) {
-        installRes = await this.installOrRetry(addonsDir);
+        const automatic = Boolean(opts.automatic);
+        // An automatic retry is never forced.
+        installRes = await this.installOrRetry(addonsDir, () =>
+          this.retrySync(!automatic && force, automatic),
+        );
         this.noteAddonInstall(installRes);
       }
       if (stale()) return drop();
@@ -1336,8 +1356,9 @@ export default class WowAddonSync {
 
   private startInstall(
     repair: boolean,
-    opts: { automatic?: boolean },
+    opts: { automatic?: boolean; wasMissing?: boolean },
   ): Promise<AddonSyncStatus> {
+    if (this.stopped) return Promise.resolve(this.getStatus());
     const run = async (): Promise<AddonSyncStatus> => {
       while (this.inFlight) {
         await this.inFlight.catch(() => {});
@@ -1349,18 +1370,27 @@ export default class WowAddonSync {
         throw new Error('WoW _retail_ folder is not configured');
       }
 
-      const hadBundledInstalled =
-        env.installedVersion !== null ||
-        env.addons.some(
-          (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
-        );
+      // A retry keeps its first attempt's answer: a half-finished Install
+      // must not look like addons that were there before.
+      const wasMissing =
+        opts.wasMissing ??
+        (env.installedVersion === null &&
+          !env.addons.some(
+            (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
+          ));
       // An automatic install (a downloaded update) only updates addons that
       // are installed with auto-sync on, and never turns auto-sync back on.
-      if (opts.automatic && (!env.autoSync || !hadBundledInstalled)) {
+      if (opts.automatic && (!env.autoSync || wasMissing)) {
         return env;
       }
 
-      const res = await this.installOrRetry(env.addonsDir, { force: repair });
+      const res = await this.installOrRetry(
+        env.addonsDir,
+        opts.automatic
+          ? () => this.retrySync(false, true)
+          : () => this.startInstall(repair, { automatic: false, wasMissing }),
+        { force: repair },
+      );
       if (!res.bundledVersion) {
         throw new Error(
           'No bundled Room Forty addons are available in this build',
@@ -1370,7 +1400,7 @@ export default class WowAddonSync {
 
       // C4: Re-installing from a cleanly uninstalled/disabled state opts the
       // raider back into auto-sync so RoomForty_Data doesn't stay missing.
-      if (!repair && !hadBundledInstalled && !env.autoSync) {
+      if (!repair && wasMissing && !env.autoSync) {
         this.cfg.set('addonAutoSync', true);
       }
 
@@ -1602,6 +1632,9 @@ export default class WowAddonSync {
           // unreadable file: skip
         }
       }
+      // Switched account (or signed out) during the read: these edits must not
+      // go up under whoever is signed in now.
+      if (this.personalSession !== session) return;
       const known = this.serverPersonal;
       if (!known) return;
       const local = mergeFiles(dbs, known.owner || null);

@@ -100,4 +100,29 @@ describe('SpellIcons', () => {
     await icons.get([111, 222]);
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['the guild server', { 111: { icon: 'inv_new_season' } }],
+    ['Wowhead', {}],
+  ])(
+    'drops the "ask again" time once %s has the icon',
+    async (_from, spells) => {
+      await fs.promises.writeFile(
+        path.join(userDataDir, 'spell-icons.json'),
+        JSON.stringify({ 111: '', 'until:111': String(Date.now() - 1) }),
+      );
+      mockPullDeskRequest.mockResolvedValue({ spells });
+      global.fetch = jest.fn().mockResolvedValue({
+        status: 200,
+        ok: true,
+        json: async () => ({ icon: 'inv_new_season' }),
+      });
+
+      const icons = new SpellIcons();
+      expect(await icons.get([111])).toEqual({ 111: 'inv_new_season' });
+      expect((icons as unknown as { cache: object }).cache).toEqual({
+        111: 'inv_new_season',
+      });
+    },
+  );
 });

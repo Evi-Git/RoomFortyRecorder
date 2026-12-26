@@ -112,6 +112,7 @@ export default class SpellIcons {
         this.rememberNoIcon(spellId);
       } else if (this.cache[spellId] !== next) {
         this.cache[spellId] = next;
+        delete this.cache[`until:${spellId}`];
         this.scheduleSave();
       }
     } catch (error) {
@@ -150,6 +151,7 @@ export default class SpellIcons {
           const lower = icon.toLowerCase();
           if (this.cache[id] !== lower) {
             this.cache[id] = lower;
+            delete this.cache[`until:${id}`];
             changed = true;
           }
         }
