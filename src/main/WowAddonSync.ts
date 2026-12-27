@@ -73,6 +73,7 @@ import {
   type AddonSource,
   type HttpGet,
 } from './addon/addonUpdater';
+import { NO_ADDON, setAddonVersionSource } from './appVersionHeader';
 import LiveEvents from './LiveEvents';
 import { send } from './main';
 import { getAssetPath } from './util';
@@ -402,6 +403,22 @@ export default class WowAddonSync {
 
   private constructor() {
     this.status = this.buildInitialStatus();
+    setAddonVersionSource(() => this.addonVersionToReport());
+  }
+
+  /** What X-Addon-Version says; null (nothing sent) while that isn't known. */
+  private addonVersionToReport(): string | null {
+    const { inspected, addonsDir, installedVersion, addons } = this.status;
+    // A PC without WoW says nothing about the one they raid on.
+    if (!inspected || !addonsDir) return null;
+    if (installedVersion) return installedVersion;
+    // Files but no readable manifest (locked for a moment, a half-finished
+    // first install, copied in by hand): there is an addon, so not "none".
+    // No rows at all: the folders couldn't be checked.
+    const rows = addons.filter((a) => a.kind === 'bundled');
+    const missing =
+      rows.length > 0 && rows.every((a) => a.state === 'notInstalled');
+    return missing ? NO_ADDON : null;
   }
 
   private resolveRetailDirCached(
@@ -1163,6 +1180,8 @@ export default class WowAddonSync {
           this.retrySync(!automatic && force, automatic),
         );
         this.noteAddonInstall(installRes);
+        // The requests below already say which addon this PC has.
+        this.updateStatus({ installedVersion: installRes.installedVersion });
       }
       if (stale()) return drop();
 

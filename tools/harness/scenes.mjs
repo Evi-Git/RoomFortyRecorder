@@ -1343,7 +1343,7 @@ export const scenes = [
   {
     name: 'admin',
     shows:
-      'Admin > Members: online dots, ranks, app versions (one out of date), last seen, characters, a Custom chip, live badge',
+      'Admin > Members: online dots, ranks, app and addon versions (out of date, not installed), last seen, characters, a Custom chip, live badge',
     steps: async (t) => {
       await t.nav('Admin');
       await t.page.getByRole('row', { name: /Puzzlebox/ }).waitFor();
@@ -1353,18 +1353,18 @@ export const scenes = [
   {
     name: 'admin-members-filter',
     shows:
-      'Admin > Members: filtered to Out of date, then searched by character name',
+      'Admin > Members: filtered to Out of date or no addon, then searched by character name',
     continue: true,
     steps: async (t) => {
       await t.page.getByRole('combobox', { name: 'Show members' }).click();
-      await t.page.getByRole('option', { name: 'Out of date' }).click();
+      await t.page.getByRole('option', { name: 'Out of date or no addon' }).click();
       await t.settle(300);
       const rows = await t.page
         .getByRole('row')
         .filter({ hasText: /\d+\.\d+\.\d+/ })
         .count();
-      if (rows !== 2)
-        throw new Error(`Out of date filter: expected 2 rows, saw ${rows}`);
+      if (rows !== 4)
+        throw new Error(`Out of date filter: expected 4 rows, saw ${rows}`);
       await t.page.getByRole('combobox', { name: 'Show members' }).click();
       await t.page.getByRole('option', { name: 'Custom permissions' }).click();
       await t.page
