@@ -69,6 +69,8 @@ const OVERRIDE_FIELDS = {
   ttsDisabled: (v) => typeof v === 'boolean',
   ttsTimer: isFiniteNum,
   glowUnits: (v) => isList(v, 64, isText),
+  // No glow on this line (an empty `glowUnits` is refused).
+  glowOff: (v) => typeof v === 'boolean',
   tag: isText,
 };
 

@@ -104,7 +104,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "44bc389dcdc762563589521d6c64bace")
+  assertEqual(summary.bundleHash, "82d00bb8087cb27fdb0b4d462a3cf4a5")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -8029,7 +8029,7 @@ test("personal: /rf personal summary shows cleared tombstones and counts", funct
   assertTrue(string.find(lines[1], "untagged", 1, true) ~= nil)
   assertTrue(string.find(lines[2], "3 overrides, 0 added lines, 2 pasted lines", 1, true) ~= nil, lines[2])
   assertTrue(string.find(lines[3], "cleared", 1, true) ~= nil, lines[3])
-  assertTrue(string.find(lines[4], "2 overrides, 1 added line", 1, true) ~= nil, lines[4])
+  assertTrue(string.find(lines[4], "3 overrides, 1 added line", 1, true) ~= nil, lines[4])
 end)
 
 test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) reconciles into an empty DB", function()
@@ -13573,8 +13573,13 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
   end)
 end)()
 
+assert(loadfile("tools/addon/test_audit_core.lua"))({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  world = lootWorld, mocked = function(tests) return runMockedWoWTests(tests, true) end,
+})
+
 -- 6.2b to 6.2d: each part's tests are in a file of their own.
-for _, part in ipairs({ "items", "rolls", "popup", "council", "trades" }) do
+for _, part in ipairs({ "items", "rolls", "popup", "council", "trades", "check" }) do
   assert(loadfile("tools/addon/test_loot_" .. part .. ".lua"))({
     test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
     world = lootWorld, mocked = function(tests) return runMockedWoWTests(tests, true) end,

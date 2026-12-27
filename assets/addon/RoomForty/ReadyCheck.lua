@@ -500,7 +500,7 @@ function RC.GetLocalAddonVersions(trackedList)
     local name = list[i]
     if type(getMeta) == "function" then
       local ok, ver = pcall(getMeta, name, "Version")
-      if ok and type(ver) == "string" and ver ~= "" and not RF.IsSecret(ver) then
+      if ok and type(ver) == "string" and not RF.IsSecret(ver) and ver ~= "" then
         out[name] = ver
       end
     end
@@ -537,16 +537,16 @@ end
 RC.CompareVersions = compareVersions
 
 local function normalizeRosterName(name, realm)
-  if type(name) ~= "string" or name == "" or RF.IsSecret(name) then
+  if RF.IsSecret(name) or type(name) ~= "string" or name == "" then
     return nil
   end
   if string.find(name, "-", 1, true) then
     return name
   end
-  local r = (type(realm) == "string" and realm ~= "" and not RF.IsSecret(realm)) and realm or nil
+  local r = (not RF.IsSecret(realm) and type(realm) == "string" and realm ~= "") and realm or nil
   if not r and type(GetNormalizedRealmName) == "function" then
     local norm = GetNormalizedRealmName()
-    if type(norm) == "string" and norm ~= "" and not RF.IsSecret(norm) then
+    if not RF.IsSecret(norm) and type(norm) == "string" and norm ~= "" then
       r = norm
     end
   end
@@ -577,7 +577,7 @@ local function collectCurrentRoster()
           key = key,
           name = full,
           classToken = (not RF.IsSecret(fileName)) and fileName or nil,
-          online = online ~= false,
+          online = RF.IsSecret(online) or online ~= false,
         }
       end
     end
@@ -597,7 +597,12 @@ local function collectCurrentRoster()
           local _, tok = UnitClass(unit)
           if not RF.IsSecret(tok) then cls = tok end
         end
-        local online = (type(UnitIsConnected) == "function") and UnitIsConnected(unit) ~= false or true
+        -- Online unless the game says otherwise in a form we may read.
+        local online = true
+        if type(UnitIsConnected) == "function" then
+          local connected = UnitIsConnected(unit)
+          online = RF.IsSecret(connected) or connected ~= false
+        end
         local key = RF.AddonKey(full)
         roster[key] = { key = key, name = full, classToken = cls, online = online }
       end
@@ -610,6 +615,38 @@ local function collectCurrentRoster()
 end
 
 RC.CollectCurrentRoster = collectCurrentRoster
+
+-- What a raider's reply says about loot: the cell, and why they can't pass by themselves.
+local LOOT_CELLS = {
+  on = { text = "On", status = "current" },
+  off = { text = "Off", status = "outdated", gap = "loot off" },
+  nodata = { text = "Not synced", status = "outdated", gap = "not synced" },
+  none = { text = "Not loaded", status = "missing", gap = "loot not loaded" },
+}
+local LOOT_OLD = { text = "Old version", status = "missing", gap = "old addon" }
+-- From an addon newer than ours: we can't tell, and it isn't an old one.
+local LOOT_UNKNOWN = { text = "?", status = "offline" }
+local LOOT_SILENT = { text = "—", status = "missing", gap = "no answer" }
+local LOOT_OFFLINE = { text = "—", status = "offline" }
+
+local function lootCell(info, online)
+  if info then
+    if info.loot == nil then return LOOT_OLD end
+    return LOOT_CELLS[info.loot] or LOOT_UNKNOWN
+  end
+  return online and LOOT_SILENT or LOOT_OFFLINE
+end
+
+-- Without the guild's data nobody can tell who leads loot, so they wouldn't pass.
+local function lootState()
+  local loot = RF.GetModule("Loot")
+  if not loot then
+    return "none"
+  elseif not RF.IsModuleEnabled("Loot") then
+    return "off"
+  end
+  return loot.Setup and loot.Setup.Reason() and "nodata" or "on"
+end
 
 --- Pure Lua matrix builder (tested in test_lua.lua): merges responses with the
 --- full group roster so non-responders and offline raiders are surfaced clearly.
@@ -717,11 +754,13 @@ function RC.BuildVersionMatrixRows(responses, roster, trackedAddons)
       fullName = displayName,
       classToken = member and member.classToken or (info and info.classToken) or nil,
       online = online,
+      inRoster = member ~= nil,
       responded = info ~= nil,
       rfText = rfText,
       rfStatus = rfStatus,
       planText = planText,
       planStatus = planStatus,
+      loot = lootCell(info, online),
       addonCells = addonCells,
     }
   end
@@ -765,6 +804,7 @@ local function buildLocalVersionInfo(trackedList)
     plans = summary.planCount,
     rev = activeRev,
     classToken = myClass,
+    loot = lootState(),
     addons = RC.GetLocalAddonVersions(trackedList),
   }
 end
@@ -901,7 +941,9 @@ local function refreshVerWindow()
   local nameW = 136
   local rfW = 94
   local planW = 104
-  local remW = math.max(120, 684 - nameW - rfW - planW)
+  local lootW = 76
+  local fixedW = nameW + rfW + planW + lootW
+  local remW = math.max(120, 684 - fixedW)
   local addonW = (#tracked > 0) and math.floor(remW / #tracked) or 0
 
   -- Render column headers (C20: tracked addon columns are clickable to untrack)
@@ -909,13 +951,14 @@ local function refreshVerWindow()
     { label = "Raider", x = 12, w = nameW },
     { label = "RoomForty", x = 12 + nameW, w = rfW },
     { label = "Plan Sync", x = 12 + nameW + rfW, w = planW },
+    { label = "Loot", x = 12 + nameW + rfW + planW, w = lootW },
   }
   for a = 1, #tracked do
     local name = tracked[a]
     colDefs[#colDefs + 1] = {
       label = (ADDON_SHORT_LABELS[name] or name) .. " ×",
       addonName = name,
-      x = 12 + nameW + rfW + planW + (a - 1) * addonW,
+      x = 12 + fixedW + (a - 1) * addonW,
       w = addonW,
     }
   end
@@ -1002,6 +1045,7 @@ local function refreshVerWindow()
       { text = r.classToken and ("|cff" .. RF.Theme.GetClassHex(r.classToken) .. r.name .. "|r") or r.name, color = "textPrimary" },
       { text = r.rfText, color = colorForStatus(r.rfStatus) },
       { text = r.planText, color = (r.planStatus == "missing" and not r.responded) and "textMuted" or colorForStatus(r.planStatus) },
+      { text = r.loot.text, color = r.responded and colorForStatus(r.loot.status) or "textMuted" },
     }
     for a = 1, #tracked do
       local ac = r.addonCells[a] or { text = "—", status = "missing" }
@@ -1097,7 +1141,8 @@ function RC.HandleVersionResponse(payload, sender)
   return true
 end
 
-function RC.RunVersionCheck()
+--- `quiet` asks without opening the window; `onSent` is called once the question is out.
+function RC.RunVersionCheck(quiet, onSent)
   versionResponses = {}
   local me = RF.GetPlayerNameRealm()
   verReqSeq = verReqSeq + 1
@@ -1109,10 +1154,12 @@ function RC.RunVersionCheck()
   versionResponses[RF.AddonKey(me)] = localInfo
 
   if RF.Comms then
-    RF.Comms.Send("VER_REQ", { ver = RF.VERSION, reqId = activeVerReqId, addons = tracked })
+    RF.Comms.Send("VER_REQ", { ver = RF.VERSION, reqId = activeVerReqId, addons = tracked }, nil, nil, onSent)
   end
 
-  if RF.IsWoW then
+  if quiet then
+    refreshVerWindow()
+  elseif RF.IsWoW then
     ensureVerMatrix()
     verFrame:Show()
     refreshVerWindow()
@@ -1122,6 +1169,15 @@ function RC.RunVersionCheck()
 end
 
 RF.VersionCheckerMatrix = RC.RunVersionCheck
+
+function RC.RegisterHandlers()
+  RF.Comms.RegisterHandler("VER_REQ", RC, function(_, payload)
+    RF.Comms.Send("VER_RES", RC.HandleVersionRequest(payload))
+  end)
+  RF.Comms.RegisterHandler("VER_RES", RC, function(_, payload, sender)
+    RC.HandleVersionResponse(payload, sender)
+  end)
+end
 
 if RF.IsWoW then
   RF.RegisterCallback("MOVER_LOCKED", RC, function()
@@ -1140,12 +1196,7 @@ if RF.IsWoW then
       -- Register Ready Check anchor at login so `/rf unlock` can position it right away.
       ensureAuditFrame()
       if RF.Comms then
-        RF.Comms.RegisterHandler("VER_REQ", RC, function(_, payload)
-          RF.Comms.Send("VER_RES", RC.HandleVersionRequest(payload))
-        end)
-        RF.Comms.RegisterHandler("VER_RES", RC, function(_, payload, sender)
-          RC.HandleVersionResponse(payload, sender)
-        end)
+        RC.RegisterHandlers()
       end
     elseif event == "READY_CHECK" then
       readyCheckActive = true

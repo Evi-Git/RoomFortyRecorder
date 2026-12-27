@@ -665,10 +665,21 @@ function Widgets.CreateWindowShell(opts)
 
   if opts.escapeClose ~= false then
     f:HookScript("OnShow", function(self)
+      -- Back from Alt-Z it keeps its place, under anything it had opened.
+      for i = 1, #dialogStack do
+        if dialogStack[i].frame == self then return end
+      end
       Widgets.PushDialog(self, frameName)
     end)
+    -- A window closed while the whole UI is hidden gets no second OnHide.
+    if type(hooksecurefunc) == "function" then
+      hooksecurefunc(f, "Hide", function(self)
+        if not self:IsShown() then Widgets.PopDialog(self, true) end
+      end)
+    end
     f:HookScript("OnHide", function(self)
-      Widgets.PopDialog(self, true)
+      -- Still "shown" means the whole UI was hidden: it keeps its place on Escape.
+      if not self:IsShown() then Widgets.PopDialog(self, true) end
       if type(opts.onClose) == "function" then
         opts.onClose(self)
       end

@@ -396,7 +396,9 @@ describe('formatDataLua personal section', () => {
         `assert(e.spellId == 6262 and e.duration == 8 and e.displayType == "circle" and e.tag == "65")\n` +
         `assert(e.colors[1] == 0.973 and e.colors[4] == 1 and e.glowUnits[2] == "Bob-Area52")\n` +
         `assert(e.ttsDisabled == true and e.ttsText == "Use your stone" and e.ttsTimer == 1.5)\n` +
-        `assert(e.soundName == "Raid Warning" and e.countdown == 3 and e.prePull == false)\n`,
+        `assert(e.soundName == "Raid Warning" and e.countdown == 3 and e.prePull == false)\n` +
+        `local q = RoomForty_Data.personal.buckets["3011-16"].overrides["cd:cquiet0"]\n` +
+        `assert(q.soundName == "" and q.glowOff == true)\n`,
     );
     const r = spawnSync('lua5.1', [file]);
     fs.rmSync(file, { force: true });

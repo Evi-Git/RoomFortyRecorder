@@ -362,10 +362,24 @@ if RF.IsWoW then
   end
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_LOGIN")
-  frame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
   frame:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     if event == "PLAYER_LOGIN" then Consumables.GetBanner()
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then Consumables.HandleSpellCast(arg1, arg3) end
+  end)
+  -- Casts are heard only while QoL is on. With our own notices off we still hear
+  -- ourselves, so that the others still learn what we dropped.
+  local hearing = nil
+  QoL.WatchSettings(frame, function()
+    local want = nil
+    if QoL.IsEnabled() then want = QoL.Get("qol.consumablesEnabled", true) == true and "all" or "player" end
+    if want == hearing then return end
+    hearing = want
+    frame:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+    if want == "all" then
+      frame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+    elseif want then
+      frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    end
   end)
   -- Preview draws its own sample; a test notice or a lingering one would sit on it.
   RF.RegisterCallback("PREVIEW_ENTERED", Consumables, function() Consumables.HideBanner() end)
