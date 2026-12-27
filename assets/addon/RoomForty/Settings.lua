@@ -1267,7 +1267,11 @@ local function handleSlash(msg)
   elseif cmd == "break" then
     if RF.EncounterBus then RF.EncounterBus.RequestBreak(rest) end
   elseif cmd == "loot" then
-    RF.FireCallback("LOOT_CMD", rest)
+    if RF.GetModule("Loot") then
+      RF.FireCallback("LOOT_CMD", rest)
+    else
+      RF.Print("The loot council needs a full WoW restart after the update.")
+    end
   elseif cmd == "qol" then
     local sub, arg = string.match(rest or "", "^(%S+)%s*(.*)$")
     if string.lower(sub or "") == "test" then

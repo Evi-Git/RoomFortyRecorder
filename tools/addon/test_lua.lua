@@ -13324,6 +13324,24 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
   end
   local EVERYONE = { "Oldlead", "Newlead", "Raider", "Officer" }
 
+  test("6.2a loot: two awards from the same thousandth by two writers are not the same session", function()
+    local w, old, new, raider, officer = raid()
+    local sid = openBoss(w, old)
+    local q = old.Loot.Get(sid).open.q + 1
+    local function hold(c, by) c.Loot.Session.ApplyAward(c.Loot.Get(sid), 1, 1, key("Raider"), "tmog", "rf-" .. by, q, key(by)) end
+    hold(new, "Newlead")
+    hold(officer, "Officer")
+    hold(old, "Officer")
+    w.group = { "Newlead", "Raider", "Officer" }
+    w.leader = "Newlead"
+    sendRaw(w, raider, "L_SYNC", {}, new)
+    sendRaw(w, raider, "L_SYNC", {}, officer)
+    w.log = {}
+    advance(w, 15)
+    assertTrue(sentBy(w, "Newlead", "L_STATE") > 0)
+    assertTrue(sentBy(w, "Officer", "L_STATE") > 0, "they hold another award, so they answer too")
+  end)
+
   test("6.2a loot: catch-up still waiting when we leave never reaches the next group", function()
     local w, new, ask = asked("Newlead")
     new.RF.Comms.SetInEncounter(true)

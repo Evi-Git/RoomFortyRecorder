@@ -16,6 +16,7 @@ local CLOSED_AGE = 12 * 3600 -- how long closed loot stays in the switcher
 local DIFFICULTY = { [14] = "Normal", [15] = "Heroic", [16] = "Mythic" }
 local SEASON_KINDS = {
   { "bis", "BiS" }, { "upgrade", "upgrade" }, { "tier", "tier" }, { "catalyst", "catalyst" }, { "offspec", "offspec" },
+  { "tmog", "tmog" },
 }
 
 -- ---- View logic --------------------------------------------------------------
@@ -1202,6 +1203,10 @@ RF.RegisterCallback("LOOT_CHANGED", Council, function(_, sid, i)
   if not autoOpen() then redraw(sid, i) end
 end)
 RF.RegisterCallback("MODULE_TOGGLED", Council, function() redraw() end)
+RF.RegisterCallback("PROFILE_CHANGED", Council, function() redraw() end)
+RF.RegisterCallback("SETTING_CHANGED", Council, function(_, key)
+  if key == "modules.Loot.enabled" or key == "loot.hideVotes" then redraw() end
+end)
 local function pullStarted()
   encounter = true
   Council.Apply()

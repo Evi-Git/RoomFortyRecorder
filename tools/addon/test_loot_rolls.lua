@@ -342,11 +342,11 @@ test("6.2 rolls: the leader's word is not sent once it is 60 s old", function()
   end
 end)
 
-test("6.2 rolls: the leader's word can beat our roll window, but only for 60 s", function()
+test("6.2 rolls: the leader's word can beat our roll window, but only just", function()
   local w, _, _, raider = raid()
   local function word() raider.RF.FireCallback("LOOT_LEADER_ROLLED", { itemString = plain(RING), count = 1, by = key("Oldlead") }) end
   word()
-  W.advance(w, 59)
+  W.advance(w, 4)
   drop({ raider }, 1, RING)
   settle(w)
   assertEqual(list(raider.rolls), "1:0")
@@ -355,11 +355,14 @@ test("6.2 rolls: the leader's word can beat our roll window, but only for 60 s",
   assertEqual(list(raider.rolls), "1:0", "the word was for one drop")
   word()
   assertEqual(list(raider.rolls), "1:0 2:0")
+  -- A word about a drop we got no window for, as when we are locked to that boss.
   word()
-  W.advance(w, 61)
+  W.advance(w, 10)
   drop({ raider }, 3, RING)
   settle(w)
-  assertEqual(list(raider.rolls), "1:0 2:0", "too old")
+  assertEqual(list(raider.rolls), "1:0 2:0", "it was about another drop")
+  word()
+  assertEqual(list(raider.rolls), "1:0 2:0 3:0", "and now about this one")
 end)
 
 test("6.2 rolls: a drop rolled by hand is left alone", function()
@@ -904,4 +907,44 @@ test("6.2 add: refused without rights, when off, or with a bad line", function()
   assertEqual(#sessions(new), 0)
   new.Loot.Command("nonsense")
   assertTrue(said(new, "/rf loot [on|off]") == 1, "other words still reach /rf loot")
+end)
+
+test("6.2 rolls: a dungeon or LFR roll doesn't stop the raid's drops from being passed", function()
+  for _, where in ipairs({ { "party", 8 }, { "none", 0 }, { "raid", 17 } }) do
+    local w, _, _, raider = raid()
+    W.advance(w, 5) -- past the look for windows at login
+    raider.instance, raider.difficulty = where[1], where[2]
+    drop({ raider }, 1, HELM)
+    raider.instance, raider.difficulty = "raid", 15
+    drop({ raider }, 2, RING)
+    settle(w)
+    word(raider, RING)
+    assertEqual(list(raider.rolls), "2:0", where[1])
+  end
+  -- A raid we can't read the difficulty of (yet) is no reason to be less careful.
+  local w, _, _, raider = raid()
+  W.advance(w, 5)
+  raider.difficulty = 0
+  drop({ raider }, 1, RING)
+  raider.difficulty = 15
+  drop({ raider }, 2, RING)
+  settle(w)
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "")
+end)
+
+test("6.2 rolls: a window that closes before we could read it holds things up for a minute, not for its whole time", function()
+  local w, _, _, raider = raid()
+  raider.fire("START_LOOT_ROLL", 1, 200000) -- the game knows nothing about it yet
+  W.advance(w, 1)
+  raider.fire("CANCEL_LOOT_ROLL", 1)
+  drop({ raider }, 2, RING)
+  settle(w)
+  word(raider, RING)
+  assertEqual(list(raider.rolls), "", "the word may be about the one we missed")
+  W.advance(w, 61)
+  drop({ raider }, 3, HELM)
+  settle(w)
+  word(raider, HELM)
+  assertEqual(list(raider.rolls), "3:0")
 end)
