@@ -354,9 +354,13 @@ end
 --- An award has left, or never will: from here on it stands, so the one it took
 --- the place of is over for good.
 local function settle(entry)
-  if entry.kind == "L_AWARD" and entry.prev then
-    RF.FireCallback("LOOT_AWARD_SETTLED", { r = entry.data.r, c = entry.data.c, prev = entry.prev })
-  end
+  local data, prev = entry.data, entry.prev
+  if entry.kind ~= "L_AWARD" or not prev then return end
+  -- Unless a newer word than ours kept it: a changed answer keeps the award's id.
+  local s = db().lootSessions[data.s]
+  local cur = s and s.items[data.i] and s.items[data.i].awards[data.k]
+  if cur and cur.c and cur.r == prev.r then prev = { c = nil } end
+  RF.FireCallback("LOOT_AWARD_SETTLED", { r = data.r, c = data.c, prev = prev })
 end
 
 local function awardKey(sid, i, copy)
@@ -654,10 +658,16 @@ local function applyAwardData(sid, i, data, q, by)
     -- go back to if ours never does.
     local mine = outbox[RF.GetPlayerKey() .. "|" .. awardKey(sid, i, k)]
     if mine and mine.data.q == cur.q and mine.by == cur.by then
-      if not mine.prev or Session.Newer(q, by, mine.prev) then
+      local prev = mine.prev
+      if not prev or Session.Newer(q, by, prev) then
+        -- Nothing goes back to the older one any more, and its maker may be gone.
+        -- Not when ours only changed its answer: then that id is the one that stands.
+        if prev and prev.c and prev.r ~= r and prev.r ~= cur.r and Setup.AmCouncil() then
+          RF.FireCallback("LOOT_AWARD_LOST", prev.r)
+        end
         mine.prev = { c = winner, a = a, r = r, q = q, by = by }
         return
-      elseif mine.prev.r == r then
+      elseif prev.r == r then
         return
       end
     end
@@ -786,12 +796,21 @@ local function syncable(only)
   return list
 end
 
+local function hashOf(text)
+  local hash = 5381
+  for i = 1, #text do
+    hash = (hash * 33 + string.byte(text, i)) % 2147483647
+  end
+  return hash
+end
+
 --- A number for everything a session holds, whatever the order: two council
---- members with the same one have the same session.
+--- members with the same one have the same session. The writer counts too: two
+--- can write in the same thousandth.
 local function digest(s)
   local sum = 0
   local function add(v)
-    if v and v.q then sum = (sum + v.q % 2147483647) % 2147483647 end
+    if v and v.q then sum = (sum + v.q % 2147483647 + (v.by and hashOf(v.by) or 0)) % 2147483647 end
   end
   add(s.open)
   add(s.closed)
@@ -1063,11 +1082,7 @@ end
 
 --- A number from our character key, to tell our ids from another writer's.
 local function writerHash()
-  local me, hash = RF.GetPlayerKey(), 5381
-  for i = 1, #me do
-    hash = (hash * 33 + string.byte(me, i)) % 2147483647
-  end
-  return hash
+  return hashOf(RF.GetPlayerKey())
 end
 
 local function newSessionId(t)

@@ -1077,6 +1077,68 @@ test("6.2d ledger: an award that may still come back is never reported as gone",
   end
 end)
 
+test("6.2d ledger: an award whose answer a newer word changed stays, though our older undo of it goes out", function()
+  for _, order in ipairs({ "theirs first", "ours first" }) do
+    for _, change in ipairs({ "undo", "new winner" }) do
+      for _, maker in ipairs({ "old", "new" }) do
+        local w, old, new = raid()
+        local name = order .. ", " .. change .. ", made by " .. maker
+        local sid = open(w, old)
+        award(w, maker == "old" and old or new, sid, 1, 1, "Raider", "minor-upgrade")
+        W.advance(w, 3)
+        local r = new.Loot.Get(sid).items[1].awards[1].r
+        local held, theirs = hold(new), hold(old)
+        if change == "undo" then
+          assertTrue(new.Loot.Undo(sid, 1, 1))
+        else
+          assertTrue(new.Loot.Award(sid, 1, 1, key("Officer"), "tmog"))
+        end
+        w.time = w.time + 1
+        assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "major-upgrade"))
+        assertEqual(old.Loot.Get(sid).items[1].awards[1].r, r, "a changed answer keeps the id")
+        local first, second = theirs, held
+        if order == "ours first" then first, second = held, theirs end
+        first.on = false
+        W.advance(w, 5)
+        second.on = false
+        W.advance(w, 5)
+        flush(w)
+        for _, c in ipairs({ old, new }) do
+          assertEqual(winner(c, sid, 1, 1), key("Raider"), name)
+          assertFalse(rows(c)[r] ~= nil and rows(c)[r].undone == true, name .. ": it stands, so " .. c.name .. " must not report it gone")
+        end
+        assertEqual(rows(old)[r].responseId, "major-upgrade", name)
+      end
+    end
+  end
+end)
+
+test("6.2d ledger: an award ours would have gone back to is marked once a newer lost one takes its place", function()
+  local w, old, new, _, officer = raid()
+  local sid = open(w, old)
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+  local r1 = old.Loot.Get(sid).items[1].awards[1].r
+  local first = w.bus
+  w.bus = {}
+  w.time = w.time + 1
+  assertTrue(officer.Loot.Award(sid, 1, 1, key("Officer"), "tmog")) -- without having heard the first
+  local r2 = officer.Loot.Get(sid).items[1].awards[1].r
+  local second = w.bus
+  w.bus = {}
+  w.time = w.time + 1
+  for _, msg in ipairs(first) do W.hear(new, msg) end
+  local held = hold(new)
+  assertTrue(new.Loot.Award(sid, 1, 1, key("Newlead"), "tmog"))
+  for _, msg in ipairs(second) do W.hear(new, msg) end
+  flush(w)
+  assertTrue(rows(new)[r1] ~= nil and rows(new)[r1].undone, "nothing goes back to it any more")
+  assertFalse(rows(new)[r2] ~= nil and rows(new)[r2].undone == true, "this one may still come back")
+  held.on = false
+  W.advance(w, 5)
+  assertEqual(winner(new, sid, 1, 1), key("Newlead"))
+  assertTrue(rows(new)[r1].undone and rows(new)[r2].undone)
+end)
+
 test("6.2d trades: a copy promised to one winner is never put into another one's trade", function()
   local w, old = raid()
   local sid = open(w, old)

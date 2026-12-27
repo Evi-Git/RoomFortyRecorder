@@ -145,8 +145,14 @@ function Trades.Reconcile(sid)
           elseif not Loot.MayComeBack(s.id, i, copy, award.r) then
             tombstone(award.r)
           end
-        elseif award.r and award.c and rows[award.r] and not rows[award.r].undone and item.l then
-          writeRow(s, i, copy, award) -- another lead changed the answer on ours
+        elseif award.r and award.c and rows[award.r] and item.l then
+          if rows[award.r].undone then
+            -- We took it back, and a newer word that kept it came after: it stands, and
+            -- the ledger would never take its id again. Its maker has the row.
+            rows[award.r] = nil
+          else
+            writeRow(s, i, copy, award) -- another lead changed the answer on ours
+          end
         end
       end
     end
