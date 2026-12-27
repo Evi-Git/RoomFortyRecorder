@@ -1105,7 +1105,7 @@ end
 -- ---- Showing, hiding and opening by itself -----------------------------------
 
 local function fightOn()
-  return combat or encounter or (IsEncounterInProgress and IsEncounterInProgress() and true) or false
+  return combat or encounter or RF.EncounterInProgress()
 end
 
 --- Show the window if it is wanted and there is no fight, else hide it.

@@ -658,6 +658,20 @@ test_("6.2b popup: with the module off nothing is saved, except for a test sessi
   assertEqual(n, 1)
 end)
 
+test_("6.2b popup: another profile's place is taken at once", function(w, lead, c)
+  drop(w, lead)
+  c.RF.Profile.SetAnchor("lootPopup", "TOPLEFT", "TOPLEFT", 40, -60)
+  c.RF.FireCallback("PROFILE_CHANGED", "Other")
+  local point, _, relPoint, x, y = frame(c):GetPoint(1)
+  assertEqual(table.concat({ point, relPoint, x, y }, " "), "TOPLEFT TOPLEFT 40 -60")
+end)
+
+test_("6.2b popup: the game's own word for a boss fight counts", function(w, lead, c)
+  c.env.C_InstanceEncounter = { IsEncounterInProgress = function() return true end }
+  drop(w, lead)
+  assertFalse(shown(c))
+end)
+
 -- The mocked game names frames in our globals and an earlier run's stay behind, which
 -- fails its own "nothing is built yet" check the second time.
 t.mocked(function()

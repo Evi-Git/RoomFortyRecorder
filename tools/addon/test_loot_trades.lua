@@ -1177,3 +1177,45 @@ test("6.2d trades: a window waiting for the end of a fight stays away once the m
   assertEqual(made, 0)
   assertEqual(said(old, "Callback ENCOUNTER_ENDED failed"), 0, "and doesn't try to")
 end)
+
+test("6.2d ledger: an undone award is marked once a newer lost one takes its place behind the undo", function()
+  local w, old, new, _, officer = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  W.advance(w, 3)
+  local r1 = new.Loot.Get(sid).items[1].awards[1].r
+  w.time = w.time + 1
+  assertTrue(officer.Loot.Award(sid, 1, 1, key("Officer"), "tmog")) -- newer than r1
+  local r2 = officer.Loot.Get(sid).items[1].awards[1].r
+  local second = w.bus
+  w.bus = {}
+  w.time = w.time + 1
+  local held = hold(new)
+  assertTrue(new.Loot.Undo(sid, 1, 1)) -- newer still, and not out yet
+  flush(w)
+  assertFalse(rows(new)[r1] ~= nil and rows(new)[r1].undone == true, "until then ours may go back to it")
+  for _, msg in ipairs(second) do W.hear(new, msg) end
+  flush(w)
+  assertTrue(rows(new)[r1] ~= nil and rows(new)[r1].undone, "nothing goes back to it any more")
+  assertFalse(rows(new)[r2] ~= nil and rows(new)[r2].undone == true, "this one may still come back")
+  held.on = false
+end)
+
+test("6.2d ledger: a tombstone whose award stands is dropped before the item has a link", function()
+  local w, old, new = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  local r = new.Loot.Get(sid).items[1].awards[1].r
+  rows(new)[r] = { rfAwardId = r, undone = true, at = new.RF.ServerTime() }
+  new.Loot.Get(sid).items[1].l = nil
+  new.Loot.Trades.Reconcile(sid)
+  assertEqual(rows(new)[r], nil)
+end)
+
+test("6.2d trades: a pull found again after a /reload holds the window back too", function()
+  local w, old = raid()
+  open(w, old)
+  old.RF.FireCallback("ENCOUNTER_RECOVERED", { encounterId = 3420 })
+  old.Loot.Trades.Open()
+  assertEqual(said(old, "Trades will open after the fight."), 1)
+end)

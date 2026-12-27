@@ -259,7 +259,8 @@ registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
 on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
 
 `/rf ver` shows who has the addon, which version, and whether they can pass by
-themselves (Loot: On, Off, Not synced, Not loaded, Old version). At a ready
+themselves (Loot: On, Off, Not synced, Not loaded, Old version, or "?" when a
+newer addon answered something this version doesn't know). At a ready
 check the loot leader's addon asks the same without a window (`Check.lua`) and
 names in chat, to them only, whoever has to press Pass by hand.
 
