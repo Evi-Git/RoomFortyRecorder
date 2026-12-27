@@ -1074,8 +1074,9 @@ local function applyPersonalOverride(rem, override, identity, roster)
     rem.text = override.text
     rem.edited = true
   end
-  -- "" is no sound at all, not the plan's.
-  if type(override.soundName) == "string" then
+  -- "" is no sound at all, not the plan's. Left over after the plan lost its sound,
+  -- it changes nothing; it stays stored for when the officer adds one again.
+  if type(override.soundName) == "string" and (override.soundName ~= "" or rem.base.soundName) then
     rem.soundName = override.soundName ~= "" and override.soundName or nil
     rem.noSound = override.soundName == "" or nil -- the default warning sound neither
     rem.edited = true
@@ -1109,8 +1110,10 @@ local function applyPersonalOverride(rem, override, identity, roster)
     changed = true
   end
   if override.glowOff == true then
-    rem.glowUnits = nil
-    changed = true
+    if rem.base.glowUnits then -- a leftover, as with the sound
+      rem.glowUnits = nil
+      changed = true
+    end
   elseif type(override.glowUnits) == "table" then
     rem.glowUnits = Reminders.NoteParser.ParseGlowUnits(override.glowUnits) or rem.glowUnits
     changed = true
@@ -1144,6 +1147,11 @@ local function filled(v, max)
   return #v <= max * 4 and Reminders.NoteParser.CharCount(v) <= max and v or nil
 end
 
+local function wholeCountdown(v)
+  v = inRange(v, 0, 10)
+  return v and v == math.floor(v) and v or nil
+end
+
 local function wholeId(v)
   v = inRange(tonumber(v), 1, 9999999)
   return v and v == math.floor(v) and v or nil
@@ -1162,7 +1170,7 @@ local function planLook(item)
     ttsTimer = inRange(item.ttsTimer, 0, 30),
     soundName = filled(item.soundName, MAX_SOUND_NAME),
     glowUnits = NoteParser.ParseGlowUnits(item.glowUnits),
-    countdown = inRange(item.countdown, 0, 10),
+    countdown = wholeCountdown(item.countdown),
   }
 end
 

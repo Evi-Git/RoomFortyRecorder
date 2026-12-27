@@ -435,7 +435,7 @@ function Display.RenderReminders(visibleList)
           w.iconFrame:ClearAllPoints()
           w.iconFrame:SetAllPoints(w)
           RF.Theme.ApplyBackdrop(w.iconFrame, "bgShell", borderKey)
-          if custom and not isUrgent then
+          if custom and not (isUrgent and st.urgentGlow) then
             w.iconFrame:SetBackdropBorderColor(custom[1], custom[2], custom[3], 1)
           end
           RF.Theme.ApplyIconCrop(w.iconTex)
@@ -686,7 +686,7 @@ function Display.RenderNote(runtime, elapsed, isTick)
   end
   note.lastElapsed = isTick and elapsed or nil
   if RF.Preview and RF.Preview.IsActive and RF.Preview.IsActive() then
-    if noteAnchor then noteAnchor:Hide() end
+    if noteAnchor then setShown(noteAnchor, false) end
     return
   end
   ensureAnchors()
@@ -818,7 +818,7 @@ end
 function Display.HideAll()
   Display.ClearReminders()
   if noteAnchor then
-    noteAnchor:Hide()
+    setShown(noteAnchor, false)
   end
 end
 

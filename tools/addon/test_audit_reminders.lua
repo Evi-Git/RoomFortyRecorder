@@ -468,4 +468,214 @@ mocked(function(env)
       assertEqual(w.orphanRows[1].text:GetText(), "A cooldown: no sound, no glow")
     end)
   end)
+
+  local function soundOptions(w)
+    local out = {}
+    for _, o in ipairs(w.drops.sound._options) do
+      if o[2] == "None" then out[#out + 1] = o[1] end
+    end
+    return out
+  end
+
+  test("#345 A1: a None and a No glow left over from a removed sound and glow change nothing", function()
+    quietWorld(function(s)
+      local Editor = s.Editor
+      Rem.PlanMerge.ReplaceOverride("3420-16", "cd:a", { soundName = "", glowOff = true }, s.ui.model.db)
+      local planned = _G.RoomForty_Data.plans[1].cds.a
+      planned.soundName, planned.glowUnits = nil, nil
+      s.Window.Rebuild()
+      local line = s.line("cd:a")
+      assertEqual(line.noSound, nil)
+      assertEqual(line.edited, nil)
+      assertEqual(line.restyled, nil)
+      local cues = s.pull()
+      assertFalse(cues[40].noFallback == true, "the default warning sound plays again")
+
+      local w = s.open("cd:a")
+      assertTrue(w.glowOffRow:IsShown(), "it can still be switched off")
+      assertEqual(#soundOptions(w), 1)
+      assertEqual(s.override("cd:a").soundName, "", "kept")
+      w.toggles.glowOff:SetValue(false)
+      assertTrue(w.glowOffRow:IsShown(), "and back on before saving")
+      Editor.Save()
+      assertEqual(s.override("cd:a").glowOff, nil)
+      assertEqual(s.override("cd:a").soundName, "")
+
+      planned.soundName = "Horn"
+      s.Window.Rebuild()
+      assertTrue(s.line("cd:a").noSound, "the officer added it again")
+    end)
+  end)
+
+  test("#345 A2: with the voice on, a silent Play blames the settings", function()
+    quietWorld(function(s)
+      local w = s.open("cd:a")
+      w.drops.sound._onChange(s.Editor.NO_SOUND)
+      s.Editor.Play()
+      assertEqual(w.message:GetText(), "Nothing played: sound is off in /rf settings.")
+      w.toggles.voice:SetValue(false)
+      s.Editor.Play()
+      assertEqual(w.message:GetText(), "Nothing to play: no sound, no voice.")
+    end)
+  end)
+
+  test("#345 A3: a picked None stays one entry when the plan loses its sound", function()
+    quietWorld(function(s)
+      local w = s.open("cd:a")
+      w.drops.sound._onChange(s.Editor.NO_SOUND)
+      _G.RoomForty_Data.plans[1].cds.a.soundName = nil
+      s.Window.Rebuild()
+      local none = soundOptions(w)
+      assertEqual(#none, 1)
+      assertEqual(none[1], w.drops.sound:GetValue())
+    end)
+  end)
+
+  test("Combat N4: the colour wheel is handed back as it was once it closes", function()
+    quietWorld(function(s)
+      local real = _G.ColorPickerFrame
+      local wheel = CreateFrame("Frame")
+      wheel:Hide()
+      wheel:SetFrameStrata("DIALOG")
+      function wheel:SetupColorPickerAndShow(info) self.info = info; self:Show() end
+      function wheel:GetColorRGB() return 0, 1, 0 end
+      _G.ColorPickerFrame = wheel
+      local ok, err = pcall(function()
+        local function openWheel(id)
+          local w = s.open(id)
+          w.colorBtn:GetScript("OnClick")(w.colorBtn)
+          assertEqual(wheel:GetFrameStrata(), "FULLSCREEN_DIALOG")
+          return w
+        end
+        local w = openWheel("cd:a")
+        w.colorBtn:GetScript("OnClick")(w.colorBtn) -- again, while it is up
+        wheel.info.swatchFunc()
+        assertTrue(w.colorReset:IsShown())
+        wheel:Hide() -- Cancel or Escape, hiding before it says so
+        assertEqual(wheel:GetFrameStrata(), "DIALOG")
+        wheel.info.cancelFunc()
+        assertFalse(w.colorReset:IsShown())
+        wheel:Show() -- another addon's now
+        s.Editor.Close()
+        assertTrue(wheel:IsShown(), "not ours to close")
+
+        openWheel("cd:a")
+        openWheel("cd:b") -- our own Hide, then up again for another line
+        s.Editor.Close()
+        assertFalse(wheel:IsShown())
+        assertEqual(wheel:GetFrameStrata(), "DIALOG")
+        wheel:SetFrameStrata("TOOLTIP")
+        wheel:Show()
+        wheel:Hide()
+        assertEqual(wheel:GetFrameStrata(), "TOOLTIP", "opened by someone else: left alone")
+      end)
+      _G.ColorPickerFrame = real
+      if not ok then error(err, 0) end
+    end)
+  end)
+
+  test("Plan-look N3: with the glow off, a line's own border stays in the last seconds", function()
+    _G.RoomFortyDB = nil
+    RF.Profile.Init()
+    local function border(glow)
+      RF.Profile.SetOverride("reminders.iconGlow", glow)
+      local list = row("n3", "icon", 2)
+      list[1].urgent, list[1].entry.colors = true, { 0, 1, 0, 1 }
+      Display.ClearReminders()
+      Display.RenderReminders(list)
+      local c = Display.GetItemPool()[1].iconFrame._bdColor
+      return c[1] .. " " .. c[2] .. " " .. c[3]
+    end
+    assertEqual(border(false), "0 1 0")
+    assertTrue(border(true) ~= "0 1 0", "the urgent red")
+    Display.ClearReminders()
+    RF.Profile.ResetActiveProfileOverrides()
+  end)
+
+  test("Plan-look N1: a glow name is limited to 64 characters, not bytes", function()
+    local parse = Rem.NoteParser.ParseGlowUnits
+    local long = string.rep("\195\169", 64) -- 64 characters in 128 bytes
+    assertEqual(parse({ long })[1], long)
+    assertEqual(parse({ long .. "a" }), nil)
+    assertEqual(parse({ string.rep("a", 65) }), nil)
+  end)
+
+  test("Plan-look N7: a colour that is not a number is refused", function()
+    local parse = Rem.NoteParser.ParseColors
+    for _, bad in ipairs({ 0 / 0, math.huge, -math.huge }) do
+      for i = 1, 4 do
+        local color = { 1, 1, 1, 1 }
+        color[i] = bad
+        assertEqual(parse(color), nil, tostring(bad) .. " at " .. i)
+      end
+    end
+  end)
+
+  test("Plan-look N7: a built-in sound is found whatever its case or colour codes", function()
+    local realStub = _G.LibStub
+    _G.LibStub = nil
+    local ok, err = pcall(function()
+      local id, kit = RF.Theme.FetchSound("Raid Warning")
+      for _, name in ipairs({ "raid warning", "|cff00ff00RAID Warning|r" }) do
+        local got, gotKit = RF.Theme.FetchSound(name)
+        assertEqual(got, id, name)
+        assertEqual(gotKit, kit, name)
+      end
+      local lsm = {
+        List = function() return { "raid warning" } end,
+        Fetch = function(_, _, name) return name == "raid warning" and "Interface\\own.ogg" or nil end,
+      }
+      _G.LibStub = function() return lsm end
+      assertEqual(RF.Theme.FetchSound("raid warning"), "Interface\\own.ogg", "their exact name is theirs")
+      assertEqual(RF.Theme.FetchSound("Raid Warning"), id)
+    end)
+    _G.LibStub = realStub
+    if not ok then error(err, 0) end
+  end)
+
+  test("#342 A1: a reset watches the sound library again", function()
+    local realStub, watched = _G.LibStub, 0
+    local lsm = {
+      Fetch = function() return nil end,
+      List = function() return {} end,
+      RegisterCallback = function() watched = watched + 1 end,
+    }
+    _G.LibStub = function() return lsm end
+    for _ = 1, 2 do
+      RF.Audio.ResetForTests()
+      RF.Audio.GetCountdownLead()
+    end
+    _G.LibStub = realStub
+    RF.Audio.ResetForTests()
+    assertEqual(watched, 2)
+  end)
+end)
+
+test("#288 C1: warnings a few ticks apart share one sound", function()
+  local plan = fightPlan({ a = { 10 }, b = { 10.1 }, c = { 10.9 } })
+  for _, cd in pairs(plan.cds) do cd.countdown, cd.ttsDisabled = 3, true end
+  fight({ plans = { plan } }, function(g)
+    g.RF.Profile.SetOverride("audio.warnStyle", "sound")
+    local played, real = 0, g.RF.Audio.PlayWarningSound
+    g.RF.Audio.PlayWarningSound = function() played = played + 1 end
+    g.start()
+    g.run(9)
+    assertEqual(played, 2, "a and b share one, c has its own")
+    g.rt.warnedAt = g.now + 100 -- as if the clock had jumped back
+    g.rt.firedWarnings = {}
+    g.Rem.Engine.Evaluate(g.now)
+    assertEqual(played, 3)
+    g.RF.Audio.PlayWarningSound = real
+  end)
+end)
+
+test("Plan-look N7: a countdown with a fraction from a pushed plan is dropped", function()
+  local plan = fightPlan({ a = { 10 }, b = { 20 } })
+  plan.cds.a.countdown, plan.cds.b.countdown = 2.5, 3
+  fight({ plans = { plan } }, function(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    local got = {}
+    for _, line in ipairs(g.rt.allLines) do got[line.id] = tostring(line.countdown) end
+    assertEqual(got["cd:a"] .. " " .. got["cd:b"], "nil 3")
+  end)
 end)
