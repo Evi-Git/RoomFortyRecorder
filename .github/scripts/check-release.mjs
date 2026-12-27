@@ -2,8 +2,9 @@
 // plain-English message, instead of producing an installer that updates from
 // the wrong place or overwrites an existing release.
 
-import { execFileSync, execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { MANIFEST, releasedAddons, sameFiles } from './addon-tags.mjs';
 
 const fail = (message) => {
   console.error(`\n::error::${message}\n`);
@@ -39,6 +40,15 @@ if (!/^\d+\.\d+\.\d+$/.test(version || '')) {
   fail(`release/app/package.json has an invalid version: "${version}". Use e.g. 1.4.1.`);
 }
 
+const lock = JSON.parse(fs.readFileSync('release/app/package-lock.json', 'utf8'));
+const lockVersions = [lock.version, lock.packages?.['']?.version];
+if (lockVersions.some((v) => v !== version)) {
+  fail(
+    `release/app/package-lock.json says ${lockVersions.join(' and ')}, but release/app/package.json ` +
+      `says ${version}. Set both "version" lines at the top of package-lock.json to ${version}.`,
+  );
+}
+
 const tag = `v${version}`;
 const existing = execSync(`git ls-remote --tags origin refs/tags/${tag}`, {
   encoding: 'utf8',
@@ -50,39 +60,32 @@ if (existing) {
   );
 }
 
+// Every raider's Toolkit checks the bundled addon against manifest.json before
+// installing it, so a stale manifest is an installer that can't install the
+// addon. This also checks that every .toc and Init.lua have the same version.
+const check = spawnSync(process.execPath, ['tools/addon/build-manifest.mjs', '--check'], { encoding: 'utf8' });
+if (check.status !== 0) {
+  fail(`The addon is not ready to ship. ${(check.stderr || check.error?.message || '').trim()}`);
+}
+
 // The addon must not change under a version that is already out: the Toolkit
 // then installs it without a word, and /rf ver shows two different addons as
 // one version. Compare with the newest Toolkit and addon release tags.
-const MANIFEST = 'assets/addon/manifest.json';
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-const files = (manifest) => JSON.stringify(Object.entries(manifest.files || {}).sort());
 const addon = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
+let released;
 try {
-  const newest = {};
-  for (const line of git('ls-remote', '--tags', '--refs', 'origin').split('\n')) {
-    const m = line.match(/refs\/tags\/((v|addon-v)(\d+)\.(\d+)\.(\d+))$/);
-    if (!m) continue;
-    const [, name, kind, ...parts] = m;
-    const order = parts.map((n) => n.padStart(8, '0')).join('.');
-    if (!newest[kind] || order > newest[kind].order) newest[kind] = { name, order };
-  }
-  // The workflow's checkout is shallow and has no tags: fetch each one by name.
-  const depth = git('rev-parse', '--is-shallow-repository').trim() === 'true' ? ['--depth=1'] : [];
-  for (const { name } of Object.values(newest)) {
-    git('fetch', '--quiet', '--no-tags', ...depth, 'origin', `refs/tags/${name}`);
-    // Releases from before the addon have no manifest.
-    if (!git('ls-tree', 'FETCH_HEAD', '--', MANIFEST).trim()) continue;
-    const released = JSON.parse(git('show', `FETCH_HEAD:${MANIFEST}`));
-    if (released.version === addon.version && files(released) !== files(addon)) {
-      fail(
-        `The addon files changed since ${name}, but the addon version is still ${addon.version}. ` +
-          'Bump the addon version first (every .toc and RoomForty/Init.lua, then ' +
-          'node tools/addon/build-manifest.mjs), then run the Release workflow again.',
-      );
-    }
-  }
+  released = releasedAddons();
 } catch (error) {
   fail(`Could not compare the addon with the released tags, so nothing was checked: ${error.message}`);
+}
+for (const { name, manifest } of released) {
+  if (manifest && manifest.version === addon.version && !sameFiles(manifest, addon)) {
+    fail(
+      `The addon files changed since ${name}, but the addon version is still ${addon.version}. ` +
+        'Bump the addon version first (every .toc and RoomForty/Init.lua, then ' +
+        'node tools/addon/build-manifest.mjs), then run the Release workflow again.',
+    );
+  }
 }
 
 console.log(`OK: building ${tag}, updates will be served from ${repoOwner}/${repoName}.`);
