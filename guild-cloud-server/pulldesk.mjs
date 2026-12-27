@@ -70,7 +70,7 @@ const NIGHT_CUTOFF_HOURS = 6; // pulls before 6am count as the night before
 // A claim with no log after this long never got one (nobody uploading): it
 // still counts in the summaries, from what the claim said.
 const STALE_CLAIM_MS = 10 * 60 * 1000;
-// Personal runs are asked again for this long, at most this often when someone looks.
+// Whose run a pull is gets asked again for this long, at most this often when someone looks.
 const RUN_RECHECK_MS = 30 * 24 * 60 * 60 * 1000;
 const RUN_LOOK_MS = 60 * 1000;
 // An imported pull within this of an existing one is the same pull.
@@ -540,17 +540,18 @@ export const createPullDesk = (options) => {
   // (attendance.mjs runsOf). 'guild' is for good: raiders who leave the roster
   // later don't take old nights with them. 'personal' is asked again, as a
   // second split group or a newly linked character can make it a guild run.
+  // Looks at the last 30 days, and at `fresh`, a pull whose log just came in.
   // One at a time; never rejects.
   let runsQueue = Promise.resolve();
   let runsAt = 0;
-  const refreshRuns = () => {
+  const refreshRuns = (fresh = null) => {
     if (!options.runsOf) return runsQueue;
     runsAt = Date.now();
     runsQueue = runsQueue
       .then(async () => {
         const at = (pull) => pull.startedAt ?? pull.createdAt;
         const recent = Date.now() - RUN_RECHECK_MS;
-        const open = index.pulls.filter((pull) => !pull.run || (isPersonal(pull) && at(pull) > recent));
+        const open = index.pulls.filter((pull) => pull.run !== 'guild' && (at(pull) > recent || pull === fresh));
         if (!open.length) return;
         // With the rest of their nights, which the split groups are in.
         const from = open.reduce((min, pull) => Math.min(min, at(pull)), Infinity) - 24 * 60 * 60 * 1000;
@@ -1026,7 +1027,7 @@ export const createPullDesk = (options) => {
     } catch (error) {
       console.warn('[pulldesk] onReport hook failed', error?.message || error);
     }
-    if (pull.run !== 'guild') await refreshRuns();
+    if (pull.run !== 'guild') await refreshRuns(pull);
     return report;
   };
 

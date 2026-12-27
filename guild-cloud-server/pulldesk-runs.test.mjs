@@ -20,16 +20,19 @@ import { at } from './test-dates.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const lines = fs.readFileSync(path.join(here, '../tests/logs/retail/beloren_boss_hp.txt'), 'utf8').split('\n');
-const slice = lines.slice(
+const whole = lines.slice(
   lines.findIndex((l) => l.includes('  ENCOUNTER_START,')),
   lines.findIndex((l) => l.includes('  ENCOUNTER_END,')) + 1,
 );
 const BOSS = { encounterId: 3182, encounterName: "Belo'ren, Child of Al'ar" };
 // The log's 20 raiders: those with a COMBATANT_INFO line, by GUID and name.
-const raiders = [...new Set(slice.filter((l) => l.includes('  COMBATANT_INFO,')).map((l) => l.split(',')[1]))].map((guid) => {
-  const [, full] = new RegExp(`${guid},"([^"]+)"`).exec(slice.join('\n'));
+const raiders = [...new Set(whole.filter((l) => l.includes('  COMBATANT_INFO,')).map((l) => l.split(',')[1]))].map((guid) => {
+  const [, full] = new RegExp(`${guid},"([^"]+)"`).exec(whole.find((l) => l.includes(`${guid},"`)));
   return { guid, full, name: full.split('-')[0] };
 });
+// Who was there is all these tests need: every 100th line keeps them quick.
+const named = new Set(raiders.map((r) => whole.findIndex((l) => l.includes(`${r.guid},"`))));
+const slice = whole.filter((l, i) => i % 100 === 0 || i === whole.length - 1 || named.has(i) || l.includes('  COMBATANT_INFO,'));
 
 /** The log as gz with only raiders [from, to) in it as themselves; the others are strangers. */
 const logWith = (from, to) => {
@@ -122,6 +125,7 @@ test('a pickup group is in no list, night, number or boss view; its report still
     const pug = await s.pull('2026-10-20T20:20:00', 15, 0, 2); // the same evening
     const ours2 = await s.pull('2026-10-20T20:30:00', 15, 0, 20);
     const alone = await s.pull('2026-10-21T15:00:00', 14, 3, 4); // a day without a raid
+    const old = await s.pull('2026-09-08T20:00:00', 15, 0, 2); // an old log, uploaded by hand
     const mythicPug = await s.pull('2026-10-21T16:00:00', 16, 3, 7);
     assert.deepEqual(await s.listed(), [ours1, ours2]);
     assert.equal((await s.nights()).length, 1);
@@ -131,8 +135,8 @@ test('a pickup group is in no list, night, number or boss view; its report still
     const second = (await s.call('GET', ['pulls'], undefined, '?days=120')).body.pulls[0];
     assert.deepEqual([second.pullNumber, second.totalPullNumber], [2, 2], 'the pickup pull between them takes no number');
     assert.deepEqual(s.desk.pullsFor().map((p) => p.id), [ours1, ours2], 'nor the planner and the roster');
-    for (const id of [pug, alone, mythicPug]) assert.equal((await s.call('GET', ['pulls', id])).status, 200);
-    assert.equal(s.desk.allPulls().length, 5, 'attendance judges them itself');
+    for (const id of [pug, alone, old, mythicPug]) assert.equal((await s.call('GET', ['pulls', id])).status, 200);
+    assert.equal(s.desk.allPulls().length, 6, 'attendance judges them itself');
   } finally {
     await s.close();
   }
@@ -161,6 +165,14 @@ test('a guild run stays one after raiders leave the roster and the server restar
     { op: 'del', path: ['players', pid(i)] },
   ]).flat();
   await s.roster(gone);
+  // New people take their places, so ten are still needed.
+  await s.roster(
+    Array.from({ length: 19 }, (_, i) => ({
+      op: 'set',
+      path: ['players', `precruit${String(i).padStart(2, '0')}`],
+      value: { name: `Recruit ${i}`, role: 'melee', discordId: null, note: '', order: i + 50 },
+    })),
+  );
   await s.close(true);
   const again = await setup({ storage: s.dir });
   try {
