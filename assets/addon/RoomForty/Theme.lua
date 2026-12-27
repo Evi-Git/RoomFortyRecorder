@@ -174,6 +174,27 @@ local BUILTIN_SOUNDS = {
   { name = "PvP Queue Ready", kit = "PVP_THROUGH_QUEUE" },
 }
 
+-- SharedMedia names may carry color codes that a plan or a pasted note lost or kept.
+local function plainName(name)
+  return (string.lower((string.gsub(string.gsub(name, "|[cC]%x%x%x%x%x%x%x%x", ""), "|[rR]", ""))))
+end
+
+local plainKeys = {} -- asked name -> plain name; a countdown asks on every frame
+
+local function plainKey(name)
+  local key = plainKeys[name]
+  if not key then
+    key = plainName(name)
+    plainKeys[name] = key
+  end
+  return key
+end
+
+local builtinNames = {} -- plain name -> built-in name
+for i = 1, #BUILTIN_SOUNDS do
+  builtinNames[plainName(BUILTIN_SOUNDS[i].name)] = BUILTIN_SOUNDS[i].name
+end
+
 local function builtinSound(soundName)
   for i = 1, #BUILTIN_SOUNDS do
     local b = BUILTIN_SOUNDS[i]
@@ -185,21 +206,11 @@ local function builtinSound(soundName)
   return nil
 end
 
--- SharedMedia names may carry color codes that a plan or a pasted note lost or kept.
-local function plainName(name)
-  return (string.lower((string.gsub(string.gsub(name, "|[cC]%x%x%x%x%x%x%x%x", ""), "|[rR]", ""))))
-end
-
 local plainSounds = { names = {}, count = 0 } -- plain name -> SharedMedia name
 local NO_SOUNDS = {}
-local plainKeys = {} -- asked name -> plain name; a countdown asks on every frame
 
 local function sharedSoundLike(lsm, soundName)
-  local key = plainKeys[soundName]
-  if not key then
-    key = plainName(soundName)
-    plainKeys[soundName] = key
-  end
+  local key = plainKey(soundName)
   local found = plainSounds.lsm == lsm and plainSounds.names[key]
   if found then
     return found
@@ -226,15 +237,21 @@ function Theme.FetchSound(soundName)
     return builtin, true
   end
   local lsm = getLSM()
-  if lsm and type(lsm.Fetch) == "function" then
-    local path = lsm:Fetch("sound", soundName, true)
-    if not path then
-      local name = sharedSoundLike(lsm, soundName)
-      path = name and lsm:Fetch("sound", name, true)
-    end
-    if path then
-      return path, false
-    end
+  if lsm and type(lsm.Fetch) ~= "function" then
+    lsm = nil
+  end
+  local path = lsm and lsm:Fetch("sound", soundName, true)
+  if path then
+    return path, false -- SharedMedia's own exact name beats a built-in spelled differently
+  end
+  builtin = builtinSound(builtinNames[plainKey(soundName)])
+  if builtin then
+    return builtin, true
+  end
+  local name = lsm and sharedSoundLike(lsm, soundName)
+  path = name and lsm:Fetch("sound", name, true)
+  if path then
+    return path, false
   end
   return nil
 end

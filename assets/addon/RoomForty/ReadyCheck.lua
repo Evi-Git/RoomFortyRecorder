@@ -59,7 +59,7 @@ local function getLocalizedSpellNames(ids)
   if type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" then
     for i = 1, #ids do
       local ok, name = pcall(C_Spell.GetSpellName, ids[i])
-      if ok and type(name) == "string" and name ~= "" and not RF.IsSecret(name) then
+      if ok and type(name) == "string" and not RF.IsSecret(name) and name ~= "" then
         names[name] = true
       end
     end
@@ -171,7 +171,7 @@ local function isGatewayShardBound()
     local itemName = nil
     if type(C_Item) == "table" and type(C_Item.GetItemNameByID) == "function" then
       local okN, n = pcall(C_Item.GetItemNameByID, GATEWAY_SHARD_ITEM_ID)
-      if okN and type(n) == "string" and n ~= "" and not RF.IsSecret(n) then
+      if okN and type(n) == "string" and not RF.IsSecret(n) and n ~= "" then
         itemName = n
       end
     end

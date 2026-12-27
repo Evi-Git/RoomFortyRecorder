@@ -630,6 +630,7 @@ function Audio.ResetForTests()
   mutedSoundFiles = nil
   reminderCountedAt = nil
   countdownLead = nil
+  watchedMedia = nil
 end
 
 -- ---- Live WoW Event Registration -------------------------------------------

@@ -346,6 +346,8 @@ if RF.IsWoW then
   local function handlePartyInviteRequest(sender, _, _, _, _, _, inviterGUID)
     hideInvitePopup = false
     if not QoL.IsEnabled() or not QoL.Get("qol.autoAcceptGuildInvites", false) or RF.IsSecret(sender) then return end
+    -- Never accepted in combat, so don't walk the guild roster for it.
+    if inCombat() then return end
     local isGuild
     if not RF.IsSecret(inviterGUID) and type(inviterGUID) == "string" and inviterGUID ~= ""
       and type(IsGuildMember) == "function" then

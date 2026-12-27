@@ -223,9 +223,10 @@ local function restoreWarnings()
   local was = hidden or db.timersWarnings
   if type(was) ~= "table" then return end
   local api = _G.C_EncounterWarnings
-  call(api, "SetPlayCustomSoundsWhenHidden", was.sounds == true)
-  call(api, "SetWarningsShown", was.shown ~= false)
-  db.timersWarnings = nil
+  local sounded = call(api, "SetPlayCustomSoundsWhenHidden", was.sounds == true)
+  local shown = call(api, "SetWarningsShown", was.shown ~= false)
+  -- A failed restore keeps the saved copy, to be tried again.
+  if sounded and shown then db.timersWarnings = nil end
 end
 
 local function show()

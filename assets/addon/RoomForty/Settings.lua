@@ -1027,10 +1027,11 @@ local function ensureWindow()
     tooltipTitle = "Preview & Position HUD",
     tooltip = "Hides Settings and shows all 5 HUD anchors looping with live sample alerts and inline gear panels.",
     onClick = function()
-      f:Hide()
       if RF.Preview and type(RF.Preview.Enter) == "function" then
-        RF.Preview.Enter()
+        -- Preview refuses in combat: then Settings stays.
+        if RF.Preview.Enter() then f:Hide() end
       elseif RF.Mover then
+        f:Hide()
         RF.Mover.Unlock()
       end
     end,
@@ -1298,7 +1299,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [boss] [difficulty] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf timers [on|off|test|check|stats] · /rf loot [on|off|test] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [boss] [difficulty] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf timers [on|off|test|check|stats] · /rf loot [on|off|test|answer|council|trades|add] · /rf mute")
   end
 end
 

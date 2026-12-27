@@ -65,6 +65,7 @@ Consumables.SPELLS = {
 
 local seenNotices, seenCount, banner, noticeGen = {}, 0, nil, 0
 local testActive = false
+local noticeLive = false -- a notice that has not timed out or been stopped
 
 function Consumables.RegisterSpell(spellId, kind, label)
   local sid = RF.SafeNumber(spellId)
@@ -252,6 +253,7 @@ end
 
 function Consumables.HideBanner()
   noticeGen = noticeGen + 1
+  noticeLive = false
   testEnded()
   if banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then banner:Hide() end
 end
@@ -265,11 +267,13 @@ local function showBannerNotice(spellId, text, timed)
   b.text:SetText(text)
   fitNotice(b)
   b:Show()
+  noticeLive = true
   noticeGen = noticeGen + 1
   local gen = noticeGen
   if timed and type(C_Timer) == "table" and type(C_Timer.After) == "function" then
     C_Timer.After(tonumber(QoL.Get("qol.consumableDuration", 5)) or 5, function()
       if noticeGen ~= gen then return end
+      noticeLive = false
       testEnded()
       if banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then
         banner:Hide()
@@ -351,7 +355,7 @@ function Consumables.HandleTestCommand(arg)
 end
 
 function Consumables.ResetForTests()
-  seenNotices, seenCount, noticeGen, testActive = {}, 0, 0, false
+  seenNotices, seenCount, noticeGen, testActive, noticeLive = {}, 0, 0, false, false
 end
 
 if RF.IsWoW then
@@ -383,6 +387,10 @@ if RF.IsWoW then
   end)
   -- Preview draws its own sample; a test notice or a lingering one would sit on it.
   RF.RegisterCallback("PREVIEW_ENTERED", Consumables, function() Consumables.HideBanner() end)
+  -- A notice that ran out while unlocked was left up for the Mover.
+  RF.RegisterCallback("MOVER_LOCKED", Consumables, function()
+    if banner and not noticeLive then banner:Hide() end
+  end)
   RF.Preview.RegisterGroup({
     id = "notice", anchorKey = "qolNotice", label = "Consumable Notice", shortLabel = "Notice",
     width = 360, height = BANNER_HEIGHT, savePoint = "TOP", default = BANNER_ANCHOR,

@@ -42,14 +42,14 @@ function RF.CanAccess(value)
 end
 
 function RF.SafeString(value, fallback)
-  if value == nil or RF.IsSecret(value) then
+  if RF.IsSecret(value) or value == nil then
     return fallback or ""
   end
   return tostring(value)
 end
 
 function RF.SafeNumber(value, fallback)
-  if value == nil or RF.IsSecret(value) then
+  if RF.IsSecret(value) or value == nil then
     return fallback
   end
   local n = tonumber(value)

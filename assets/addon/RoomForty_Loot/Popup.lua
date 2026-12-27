@@ -511,11 +511,15 @@ local function fillCard(card, e, view)
   return height
 end
 
-local function savePosition(f)
-  RF.Mover.SaveFramePosition("lootPopup", f, "TOPLEFT")
+local function moveToAnchor(f)
   local p = RF.Profile.GetAnchor("lootPopup", ANCHOR)
   f:ClearAllPoints()
   f:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
+end
+
+local function savePosition(f)
+  RF.Mover.SaveFramePosition("lootPopup", f, "TOPLEFT")
+  moveToAnchor(f)
 end
 
 local function build()
@@ -531,9 +535,7 @@ local function build()
       dismiss()
     end,
   })
-  local p = RF.Profile.GetAnchor("lootPopup", ANCHOR)
-  f:ClearAllPoints()
-  f:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
+  moveToAnchor(f)
 
   -- The header moves it.
   f:SetMovable(true)
@@ -659,7 +661,7 @@ end
 local function fighting()
   return regen or encounter or RF.Now() < resumeAt
     or (InCombatLockdown and InCombatLockdown() and true)
-    or (IsEncounterInProgress and IsEncounterInProgress() and true) or false
+    or RF.EncounterInProgress()
 end
 
 local function tick()
@@ -784,9 +786,14 @@ RF.RegisterCallback("ENCOUNTER_ENDED", Popup, function()
   encounter = false
   fightEnds()
 end)
-for _, name in ipairs({ "LOOT_CHANGED", "MODULE_TOGGLED", "PROFILE_CHANGED", "SETTING_CHANGED" }) do
+for _, name in ipairs({ "LOOT_CHANGED", "MODULE_TOGGLED", "SETTING_CHANGED" }) do
   RF.RegisterCallback(name, Popup, function() schedule() end)
 end
+-- Not a Mover anchor, so the new profile's place is ours to apply.
+RF.RegisterCallback("PROFILE_CHANGED", Popup, function()
+  if ui then moveToAnchor(ui.frame) end
+  schedule()
+end)
 Loot.Words.answer = function() Popup.Open() end
 
 if RF.IsWoW then

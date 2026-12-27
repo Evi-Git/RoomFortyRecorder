@@ -139,6 +139,12 @@ function NoteParser.ParseColors(raw)
   if not (n[1] and n[2] and n[3]) then
     return nil
   end
+  for i = 1, 4 do
+    local v = n[i]
+    if v and (v ~= v or v == math.huge or v == -math.huge) then
+      return nil
+    end
+  end
   local scale = (n[1] > 1 or n[2] > 1 or n[3] > 1) and 255 or 1
   local function unit(v, div)
     return math.max(0, math.min(1, v / div))
@@ -153,7 +159,8 @@ function NoteParser.ParseGlowUnits(raw)
   local function add(name)
     if type(name) == "string" and #out < MAX_GLOW_UNITS then
       local trimmed = RF.Trim(name)
-      if trimmed ~= "" and #trimmed <= 64 then
+      -- 64 characters, the server's limit; four bytes each at most.
+      if trimmed ~= "" and #trimmed <= 64 * 4 and NoteParser.CharCount(trimmed) <= 64 then
         out[#out + 1] = trimmed
       end
     end

@@ -1332,6 +1332,24 @@ return function(env)
     assertEqual(world.customWhenHidden, false)
   end)
 
+  test("Timers: a warning switch that could not be put back is tried again", function()
+    for _, broken in ipairs({ "SetPlayCustomSoundsWhenHidden", "SetWarningsShown" }) do
+      fresh()
+      on()
+      set("timers.hideBlizzard", true)
+      local api = _G.C_EncounterWarnings
+      local real = api[broken]
+      api[broken] = function() error("blocked in combat") end
+      RF.FireCallback("CORE_LOGOUT")
+      assertTrue(_G.RoomFortyDB.timersWarnings ~= nil, broken)
+      api[broken] = real
+      RF.SetModuleEnabled("Timers", false)
+      assertEqual(world.warningsShown, true, broken)
+      assertEqual(world.customWhenHidden, false, broken)
+      assertEqual(_G.RoomFortyDB.timersWarnings, nil, broken)
+    end
+  end)
+
   test("Timers audit F11: another addon's color and sound come back", function()
     fresh()
     encounterEvents()

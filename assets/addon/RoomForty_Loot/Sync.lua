@@ -662,7 +662,8 @@ local function applyAwardData(sid, i, data, q, by)
       if not prev or Session.Newer(q, by, prev) then
         -- Nothing goes back to the older one any more, and its maker may be gone.
         -- Not when ours only changed its answer: then that id is the one that stands.
-        if prev and prev.c and prev.r ~= r and prev.r ~= cur.r and Setup.AmCouncil() then
+        -- An undo keeps the id too, but nothing stands after it.
+        if prev and prev.c and prev.r ~= r and (not cur.c or prev.r ~= cur.r) and Setup.AmCouncil() then
           RF.FireCallback("LOOT_AWARD_LOST", prev.r)
         end
         mine.prev = { c = winner, a = a, r = r, q = q, by = by }

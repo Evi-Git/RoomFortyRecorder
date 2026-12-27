@@ -250,24 +250,23 @@ local function unitMatchesSenderKey(unit, targetKey)
   if RF.IsSecret(name) or not name then
     return false
   end
-  if RF.IsSecret(realm) or realm == nil or realm == "" then
-    if type(GetNormalizedRealmName) == "function" then
-      local norm = GetNormalizedRealmName()
-      if norm and not RF.IsSecret(norm) then
-        realm = norm
-      else
-        realm = ""
-      end
-    else
-      realm = ""
+  local own = ""
+  if type(GetNormalizedRealmName) == "function" then
+    local norm = GetNormalizedRealmName()
+    if not RF.IsSecret(norm) and norm then
+      own = norm
     end
+  end
+  if RF.IsSecret(realm) or realm == nil or realm == "" then
+    realm = own
   end
   if RF.AddonKey(name, realm) == targetKey then
     return true
   end
-  -- Also allow bare-name sender strings (same-realm WoW sends without "-Realm").
+  -- Also allow bare-name sender strings (same-realm WoW sends without "-Realm"),
+  -- but only for a unit of our realm: a namesake from another realm is someone else.
   if not string.find(targetKey, "-", 1, true) and RF.AddonKey(name, "") == targetKey then
-    return true
+    return realm == "" or RF.AddonKey(name, realm) == RF.AddonKey(name, own)
   end
   return false
 end

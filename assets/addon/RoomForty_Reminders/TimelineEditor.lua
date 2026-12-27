@@ -121,7 +121,7 @@ end
 local function badName(token)
   local name, realm = string.match(token, "^([^%-]+)%-(.+)$")
   name = name or token
-  return #token > 64 or string.find(name, "[%c%d%p]") ~= nil
+  return #token > 64 * 4 or Reminders.NoteParser.CharCount(token) > 64 or string.find(name, "[%c%d%p]") ~= nil
     or (realm ~= nil and string.find((string.gsub(realm, "['%-]", "")), "[%c%p]") ~= nil)
 end
 
@@ -540,7 +540,7 @@ function Editor.Play()
   })
   draft.speaking = mode == "tts"
   draft.sound, draft.soundEnds = sound, RF.Now() + SOUND_SECONDS
-  w.message:SetText(mode and "" or c.sound == NO_SOUND and "Nothing to play: no sound, no voice."
+  w.message:SetText(mode and "" or c.sound == NO_SOUND and not c.voice and "Nothing to play: no sound, no voice."
     or "Nothing played: sound is off in /rf settings.")
   playLabel()
 end
@@ -650,7 +650,8 @@ local function refresh()
   local names = Editor.GlowList(c.glow)
   mark("glow", errors.glow, "Their raid frames glow. Up to " .. Reminders.NoteParser.MAX_GLOW_UNITS .. " names.")
   w.boxes.glow.placeholder:SetText(c.glowOff and "Nobody" or plans("glowUnits") or "Names, space separated")
-  local canMute = draft.plan and draft.fixed.base.glowUnits ~= nil
+  -- Also a "No glow" left over from a glow the plan has since lost: it can go off.
+  local canMute = draft.plan and (draft.fixed.base.glowUnits ~= nil or c.glowOff or draft.orig.glowOff)
   w.toggles.glowOff:SetValue(c.glowOff, true)
   w.glowOffRow[canMute and "Show" or "Hide"](w.glowOffRow)
   place(w.glowRow, w.sections.glow.content, canMute and 28 or 0)
@@ -766,8 +767,10 @@ end
 
 local function fillOptions()
   local c = draft.cur
-  local sounds = { { "", plans("soundName") or "None" } }
-  if plans("soundName") or c.sound == NO_SOUND then
+  local planned = plans("soundName")
+  -- One "None" only: with no sound in the plan it is whichever the draft holds.
+  local sounds = { { not planned and c.sound == NO_SOUND and NO_SOUND or "", planned or "None" } }
+  if planned then
     sounds[2] = { NO_SOUND, "None" }
   end
   local list = RF.Theme.ListSounds()
@@ -818,11 +821,31 @@ local function hideAsk()
 end
 
 -- The game's own color wheel. It belongs to the draft it was opened for.
-local wheelFor
+local wheelFor, wheelStrata, hookedWheel
+
+-- It is the game's and other addons' too: give it back as it was.
+local function releaseWheel(wheel)
+  if wheelStrata then
+    wheel:SetFrameStrata(wheelStrata)
+  end
+  wheelFor, wheelStrata = nil, nil
+end
+
+-- Okay, Cancel, Escape and our own Hide. Still shown means only the whole
+-- interface is hidden.
+local function wheelHidden(wheel)
+  if wheelFor and not wheel:IsShown() then
+    releaseWheel(wheel)
+  end
+end
 
 local function closeWheel()
-  if wheelFor and ColorPickerFrame and ColorPickerFrame:IsShown() then
-    ColorPickerFrame:Hide()
+  local wheel = ColorPickerFrame
+  if wheelFor and wheel then
+    if wheel:IsShown() then
+      wheel:Hide()
+    end
+    releaseWheel(wheel) -- a hidden interface sends no OnHide
   end
   wheelFor = nil
 end
@@ -846,11 +869,17 @@ local function openWheel()
       end
     end,
     cancelFunc = function()
-      if wheelFor == mine and draft == mine then
+      -- Also just after the wheel closed, whichever the game does first.
+      if (wheelFor == mine or not wheelFor) and draft == mine then
         typed("color", before)
       end
     end,
   })
+  if hookedWheel ~= wheel and wheel.HookScript then
+    hookedWheel = wheel
+    wheel:HookScript("OnHide", wheelHidden)
+  end
+  wheelStrata = wheelStrata or (wheel.GetFrameStrata and wheel:GetFrameStrata())
   wheel:SetFrameStrata("FULLSCREEN_DIALOG") -- over our window
   wheel:Raise()
   wheelFor = mine

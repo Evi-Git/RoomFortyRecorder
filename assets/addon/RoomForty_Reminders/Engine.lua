@@ -36,6 +36,7 @@ local runtime = {
   firedCountdowns = {},
   -- Reminders whose "Sound file" warning has played (Warning Style = sound).
   firedWarnings = {},
+  warnedAt = nil, -- when the shared warning sound last played
   activeVisible = {},
   activeGlows = {},
   -- A `/rf timeline` simulation: `{ endAt }` in seconds from its pull, else nil.
@@ -45,6 +46,8 @@ local runtime = {
 
 -- A callout comes this long before its line.
 local CUE_LEAD = 0.15
+-- Warnings this close together share the one warning sound.
+local WARN_SHARE_SECONDS = 0.5
 local TEST_SECONDS = 25
 -- Pull timers that end this close together are one and the same.
 local SAME_PULL_SECONDS = 1.5
@@ -378,6 +381,7 @@ function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
   runtime.firedWarnings = {}
+  runtime.warnedAt = nil
   runtime.activeVisible = {}
 end
 
@@ -402,6 +406,7 @@ function Engine.RecoverSession(encState, now, identityOverride)
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
   runtime.firedWarnings = {}
+  runtime.warnedAt = nil
   runtime.activeVisible = {}
   for i = 1, #runtime.reminders do
     local rem = runtime.reminders[i]
@@ -475,6 +480,7 @@ function Engine.StartPullCountdown(seconds, now)
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
   runtime.firedWarnings = {}
+  runtime.warnedAt = nil
 end
 
 -- One step of putting things back: an error is reported and the rest still runs.
@@ -640,7 +646,6 @@ function Engine.Evaluate(now)
   local glowEnabled = RF.Glow ~= nil and getSetting("reminders.glowUnits", true) ~= false
   local countdownLead = RF.Audio and RF.Audio.GetCountdownLead() or 0
   local warnWithSound = getSetting("audio.warnStyle", "countdown") == "sound"
-  local warnedThisTick = false
   local warnEnabled = getSetting("audio.countdownEnabled", true) ~= false
   -- Only the soonest reminder counts down aloud; two at once would mix their numbers.
   local soonest, soonestLeft, soonestSec = nil, nil, nil
@@ -694,9 +699,11 @@ function Engine.Evaluate(now)
           if warnEnabled and cdFrom and cdFrom >= 1 and remaining <= cdFrom and remaining > cueAt
             and not runtime.firedWarnings[rem.id] then
             runtime.firedWarnings[rem.id] = true
-            -- Reminders warning on the same tick share one sound (`#288 N2`).
-            if RF.Audio and not warnedThisTick then
-              warnedThisTick = true
+            -- Reminders warning together share one sound (`#288 N2`), also a few
+            -- ticks apart. A clock that jumped back starts over.
+            local last = runtime.warnedAt
+            if RF.Audio and not (last and t >= last and t - last < WARN_SHARE_SECONDS) then
+              runtime.warnedAt = t
               RF.Audio.PlayWarningSound("Reminders")
             end
             events[#events + 1] = { kind = "warn", id = rem.id }
@@ -845,6 +852,7 @@ local function takeOver(startedAt, difficultyId, reminders)
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
   runtime.firedWarnings = {}
+  runtime.warnedAt = nil
   runtime.activeVisible = {}
   stopGlows()
 end
