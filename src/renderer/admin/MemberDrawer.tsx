@@ -21,7 +21,6 @@ import {
   isOutOfDate,
   lastSeenLabel,
   needsFrom,
-  newestAddonVersion,
   overrideChange,
   personAccess,
   sortBuckets,
@@ -362,7 +361,7 @@ const AddonLine = ({
 }) => {
   const addon = addonState(version, newest);
   if (addon.kind === 'unknown') return <span>Addon version unknown</span>;
-  if (addon.kind === 'missing') return <span>Addon not installed</span>;
+  if (addon.kind === 'missing') return <WarnChip>Addon not installed</WarnChip>;
   return (
     <>
       <span>{`Addon ${addon.version}`}</span>
@@ -375,6 +374,7 @@ export const MemberDrawer = ({
   data,
   member,
   newest,
+  newestAddon,
   now,
   onClose,
   onReturnFocus,
@@ -382,6 +382,7 @@ export const MemberDrawer = ({
   data: AdminData;
   member: MemberRow | null;
   newest: string | null;
+  newestAddon: string | null;
   now: number;
   onClose: () => void;
   /** Radix only refocuses a Trigger; this panel has none, so the opener does it. */
@@ -482,7 +483,7 @@ export const MemberDrawer = ({
                       </span>
                     )}
                   </div>
-                  <p className="m-0 flex flex-wrap items-center gap-x-3 text-xs text-foreground">
+                  <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground">
                     <span>
                       {shown.appVersion
                         ? `App ${shown.appVersion}`
@@ -493,7 +494,7 @@ export const MemberDrawer = ({
                     )}
                     <AddonLine
                       version={shown.addonVersion}
-                      newest={newestAddonVersion(data.members.rows ?? [])}
+                      newest={newestAddon}
                     />
                     <span>{`Last seen: ${lastSeenLabel(shown, now)}`}</span>
                   </p>

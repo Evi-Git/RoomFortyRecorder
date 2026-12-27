@@ -262,7 +262,8 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(res.inspected).toBe(true);
   });
 
-  test('tells X-Addon-Version what is installed, and nothing before looking', async () => {
+  /** What a request to the guild server says about the addon right now. */
+  const addonHeader = () => {
     const api = 'https://guild.example.com/api';
     const http = axios.create({
       adapter: async (config) => ({
@@ -274,7 +275,11 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       }),
     });
     installAppVersionHeader(http, api, () => '1.9.200');
-    const sent = async () => (await http.get(`${api}/x`)).data;
+    return async () => (await http.get(`${api}/x`)).data;
+  };
+
+  test('tells X-Addon-Version what is installed, and nothing before looking', async () => {
+    const sent = addonHeader();
 
     await writeBundledAddon(mockBundledRoot);
     mockSignInState = 'signedOut';
@@ -304,6 +309,39 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await sync.refreshEnvironment();
     expect(sync.getStatus().wowRetailPath).toBeNull();
     // A PC without WoW must not replace what the gaming PC reported.
+    expect(await sent()).toBeNull();
+  });
+
+  test('a sync that updates the addon says so in its own request, also when that fails', async () => {
+    const sent = addonHeader();
+    const during: unknown[] = [];
+    mockAddonBundleRequest.mockImplementation(async () => {
+      during.push(await sent());
+      throw new Error('server down');
+    });
+    const sync = WowAddonSync.getInstance();
+    for (const version of ['1.0.0', '1.0.1']) {
+      await writeBundledAddon(mockBundledRoot, version);
+      const res = await sync.syncNow(false);
+      expect(res.state).toBe('error');
+      expect(during.pop()).toBe(version);
+      expect(await sent()).toBe(version);
+    }
+  });
+
+  test('says nothing about the addon when its folders could not be checked', async () => {
+    const sent = addonHeader();
+    // Files are there, but neither manifest can be read.
+    await fs.promises.mkdir(path.join(addonsDir, 'RoomForty'), {
+      recursive: true,
+    });
+    await fs.promises.writeFile(
+      path.join(addonsDir, 'RoomForty', '.rf-manifest.json'),
+      '{ half',
+    );
+    const sync = WowAddonSync.getInstance();
+    await sync.refreshEnvironment();
+    expect(sync.getStatus().inspected).toBe(true);
     expect(await sent()).toBeNull();
   });
 

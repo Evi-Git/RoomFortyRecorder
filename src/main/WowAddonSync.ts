@@ -414,10 +414,11 @@ export default class WowAddonSync {
     if (installedVersion) return installedVersion;
     // Files but no readable manifest (locked for a moment, a half-finished
     // first install, copied in by hand): there is an addon, so not "none".
-    const present = addons.some(
-      (a) => a.kind === 'bundled' && a.state !== 'notInstalled',
-    );
-    return present ? null : NO_ADDON;
+    // No rows at all: the folders couldn't be checked.
+    const rows = addons.filter((a) => a.kind === 'bundled');
+    const missing =
+      rows.length > 0 && rows.every((a) => a.state === 'notInstalled');
+    return missing ? NO_ADDON : null;
   }
 
   private resolveRetailDirCached(
@@ -1179,6 +1180,8 @@ export default class WowAddonSync {
           this.retrySync(!automatic && force, automatic),
         );
         this.noteAddonInstall(installRes);
+        // The requests below already say which addon this PC has.
+        this.updateStatus({ installedVersion: installRes.installedVersion });
       }
       if (stale()) return drop();
 

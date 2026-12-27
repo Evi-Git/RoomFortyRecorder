@@ -185,7 +185,7 @@ const MembersTab = ({ data }: { data: AdminData }) => {
               />
             </label>
             <SimpleSelect
-              className="w-52"
+              className="w-56"
               aria-label="Show members"
               value={filter}
               onChange={(v) => setFilter(v as MemberFilter)}
@@ -312,6 +312,7 @@ const MembersTab = ({ data }: { data: AdminData }) => {
         data={data}
         member={open}
         newest={newest}
+        newestAddon={newestAddon}
         now={now}
         onClose={() => setOpenId(null)}
         onReturnFocus={() => opener.current?.focus()}
