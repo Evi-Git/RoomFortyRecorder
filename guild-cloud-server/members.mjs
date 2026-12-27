@@ -249,7 +249,15 @@ export const createMembers = ({
   const mustSave = async () => {
     if (unreadable) throw new Refused('members.json could not be read, so changes are not saved. See the server log.', 503);
     dirty = true;
-    if (!(await flush())) throw new Refused('Could not save members.json. See the server log.', 500);
+    if (await flush()) return;
+    // The caller now puts the old values back. Another write (a first sign-in)
+    // may have saved the refused ones in between, so write once more after that.
+    setImmediate(() => {
+      dirty = true;
+      schedule();
+      write().catch(() => {});
+    });
+    throw new Refused('Could not save members.json. See the server log.', 500);
   };
 
   const rowOf = (id, p) => ({

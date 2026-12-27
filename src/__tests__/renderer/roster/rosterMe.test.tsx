@@ -53,6 +53,31 @@ it.each([
   expect(result.current.discordId).toBe('1');
 });
 
+it('is "loading" only until the first answer, good or bad', async () => {
+  for (const [next, failed] of [
+    [ME, false],
+    [DOWN, true],
+  ] as const) {
+    let reply: (v: unknown) => void = () => {};
+    answer = () =>
+      new Promise((r) => {
+        reply = r;
+      });
+    const { result, unmount } = renderHook(() => useRosterMe());
+    expect([result.current.loading, result.current.failed]).toEqual([
+      true,
+      false,
+    ]);
+
+    await act(async () => reply(next));
+    expect([result.current.loading, result.current.failed]).toEqual([
+      false,
+      failed,
+    ]);
+    unmount();
+  }
+});
+
 it('forgets who it was after a sign-out, and then does not claim to know', async () => {
   answer = () => Promise.resolve(ME);
   const { result } = renderHook(() => useRosterMe());

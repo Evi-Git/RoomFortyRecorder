@@ -10,6 +10,8 @@ export type AddonSyncState =
   | 'disabled'
   | 'noWowPath'
   | 'signedOut'
+  /** Signed in, but the guild server hasn't answered yet (or can't be reached). */
+  | 'waiting'
   | 'standby'
   | 'syncing'
   | 'synced'
@@ -186,6 +188,8 @@ export type SavedVariablesAward = {
 
 /** The parts of the `/loot/ledger/import` answer the Toolkit reads. */
 export type LootImportAnswer = {
+  /** Awards that were new to the ledger. */
+  imported?: number;
   /** Undone ids the server recorded; an older server leaves this out. */
   undone?: string[];
 };
