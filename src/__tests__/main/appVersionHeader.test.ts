@@ -3,6 +3,7 @@ import {
   installAppVersionHeader,
   isGuildApiUrl,
   isSendableVersion,
+  setAddonVersionSource,
 } from '../../main/appVersionHeader';
 
 const API = 'https://guild.example.com/api';
@@ -60,5 +61,45 @@ describe('X-App-Version', () => {
     expect(isGuildApiUrl(API, API)).toBe(true);
     expect(isGuildApiUrl(`${API}/x`, `${API}/`)).toBe(true);
     expect(isGuildApiUrl(undefined, API)).toBe(false);
+  });
+});
+
+describe('X-Addon-Version', () => {
+  afterEach(() => setAddonVersionSource(null));
+
+  const addonOf = async (source: () => unknown, url = `${API}/x`) => {
+    setAddonVersionSource(source);
+    return (await run(url)).get('X-Addon-Version');
+  };
+
+  it('is sent to the guild API only: a version, or "none"', async () => {
+    expect(await addonOf(() => '0.2.6')).toBe('0.2.6');
+    expect(await addonOf(() => 'none')).toBe('none');
+    expect(
+      await addonOf(() => '0.2.6', 'https://www.wowhead.com/spell=1'),
+    ).toBeFalsy();
+  });
+
+  it('is left off while unknown, unusable or throwing', async () => {
+    for (const bad of [null, undefined, '', 'v1', 'None', 5]) {
+      expect(await addonOf(() => bad)).toBeFalsy();
+    }
+    expect(
+      await addonOf(() => {
+        throw new Error('not looked yet');
+      }),
+    ).toBeFalsy();
+  });
+
+  it("does not depend on the app version, nor the app's on it", async () => {
+    setAddonVersionSource(() => '0.2.6');
+    const noApp = await run(`${API}/x`, () => {
+      throw new Error('no app');
+    });
+    expect(noApp.get('X-Addon-Version')).toBe('0.2.6');
+    setAddonVersionSource(() => {
+      throw new Error('no addon');
+    });
+    expect((await run(`${API}/x`)).get('X-App-Version')).toBe('1.9.178');
   });
 });

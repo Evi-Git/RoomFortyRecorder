@@ -104,7 +104,8 @@ const chipsOf = (o: PersonalOverrideView): ChipData[] => {
   }
   if (f.text)
     chips.push({ text: `Text: “${truncate(f.text, 40)}”`, title: f.text });
-  if (f.soundName) chips.push({ text: 'Sound', title: f.soundName });
+  if (f.soundName === '') chips.push({ text: 'No sound' });
+  else if (f.soundName) chips.push({ text: 'Sound', title: f.soundName });
   if (f.ttsText) chips.push({ text: 'Spoken text', title: f.ttsText });
   if (f.countdown != null)
     chips.push({
@@ -119,7 +120,8 @@ const chipsOf = (o: PersonalOverrideView): ChipData[] => {
   if (f.duration != null) chips.push({ text: `Shows ${f.duration} s before` });
   if (f.ttsDisabled) chips.push({ text: 'Voice off' });
   if (f.ttsTimer) chips.push({ text: `Cue ${f.ttsTimer} s early` });
-  if (f.glowUnits?.length)
+  if (f.glowOff) chips.push({ text: 'No glow' });
+  else if (f.glowUnits?.length)
     chips.push({ text: 'Glow', title: f.glowUnits.join(', ') });
   if (f.tag) chips.push({ text: 'One spec only' });
   return chips;
@@ -214,12 +216,24 @@ const OverrideRow = ({
   onDismiss: () => void;
 }) => {
   const spell = o.spellId != null ? planSpell(o.spellId) : null;
-  const name = o.label ?? spell?.name ?? o.reminderId;
+  const item = useItem(o.itemId ?? undefined).info;
+  // The plan line's item or shown spell, named and drawn as the planner does.
+  const shown =
+    o.itemId != null
+      ? { spellId: o.spellId ?? 0, itemId: o.itemId }
+      : o.spellId != null
+        ? { spellId: o.spellId }
+        : null;
+  const name =
+    o.label ?? (shown ? cdName(shown, item?.name) : null) ?? o.reminderId;
   const time = timeText(o);
   const who = whoText(o);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-      {o.spellId != null && (
+      {o.itemId != null && (item?.icon || o.spellId != null) && (
+        <CdIcon cd={shown!} />
+      )}
+      {o.itemId == null && o.spellId != null && (
         <SpellIcon spellId={o.spellId} name={spell?.name} />
       )}
       <span className="min-w-0 text-sm text-foreground-lighter">{name}</span>

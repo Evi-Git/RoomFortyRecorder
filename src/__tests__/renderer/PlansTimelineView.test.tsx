@@ -210,3 +210,28 @@ describe('item icons', () => {
     expect(className).not.toContain('black');
   });
 });
+
+describe('new general assignment', () => {
+  it('saves pasted tabs as spaces', () => {
+    window.structuredClone ??= <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+    window.ResizeObserver ??= class {
+      observe() {}
+
+      unobserve() {}
+
+      disconnect() {}
+    };
+    // The popover anchors on a DOMRect, which jsdom lacks.
+    window.DOMRect ??= class {} as unknown as typeof DOMRect;
+    render(<Harness />);
+    fireEvent.click(
+      screen.getByTestId('tl-notes').querySelector('[data-lane="notes"]')!,
+    );
+    fireEvent.change(screen.getByPlaceholderText('Stack in the middle'), {
+      target: { value: 'Soak\tleft' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const texts = screen.getAllByTestId('tl-note').map((n) => n.textContent);
+    expect(texts.join('|')).toContain('Soak left');
+  });
+});

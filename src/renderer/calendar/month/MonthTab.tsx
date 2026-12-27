@@ -52,6 +52,7 @@ import {
   peopleFor,
   PersonRow,
   pruneSelection,
+  retryFailed,
   sortedPlayers,
   toggleSelected,
   tonightStarted,
@@ -386,13 +387,10 @@ const MonthTab = () => {
               cancelNote={config.data.cancelled[selectedNight.id]?.note ?? ''}
               canSend={canSend}
               signupsProblem={problemOf(selectedNight)}
-              onRetry={
-                statusOf(selectedNight) === 'failed'
-                  ? weeks.reload
-                  : away.status === 'failed'
-                    ? away.reload
-                    : undefined
-              }
+              onRetry={retryFailed(
+                { status: statusOf(selectedNight), reload: weeks.reload },
+                away,
+              )}
               onPost={(person, posted, reason) =>
                 post(selectedNight, person, posted, reason)
               }

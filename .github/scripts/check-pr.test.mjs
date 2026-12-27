@@ -74,6 +74,13 @@ test('server files: notice on feature PRs, SERVER_CHANGED_IN enforced on release
   assert.match(needless.warnings[0], /for nothing/);
 });
 
+test('release PR: package-lock.json must carry the new version in both places', () => {
+  const release = { newVersion: '1.9.195', serverChangedIn: '1.9.192', lastTag: 'v1.9.194', changedSinceLastRelease: [] };
+  const check = (lockVersions) => checkPr(pr({ title: 'Release 1.9.195', files: [], release: { ...release, lockVersions } })).errors;
+  assert.deepEqual(check(['1.9.195', '1.9.195']), []);
+  assert.match(check(['1.9.195', '1.9.194'])[0], /package-lock\.json says 1\.9\.195 and 1\.9\.194/);
+});
+
 test('Prettier churn in guild-cloud-server/*.mjs is refused; real edits are not', () => {
   const rows = Array.from({ length: 30 }, (_, i) => i);
   const reformat = [

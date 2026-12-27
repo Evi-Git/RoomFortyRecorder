@@ -252,7 +252,8 @@ server is updated, whichever of the two was updated first.
 
 Raiders can turn **Send my Logs** off in Settings → Game → Game Settings. Pulls are
 only captured on retail raid difficulties, and the server only reports on
-the difficulties in `GUILD_CLOUD_PULLDESK_DIFFICULTIES` (Mythic by default).
+the difficulties in `GUILD_CLOUD_PULLDESK_DIFFICULTIES` (Normal, Heroic and
+Mythic by default; `mythic-only` for just Mythic).
 
 ## Boss timelines (for cooldown plans)
 
@@ -396,8 +397,7 @@ assignments").
 
 Do steps 1-4 before a raid night; 5-8 happen during it.
 
-1. **Server.** Run `update-server.cmd`. For a first test on
-   Heroic, set `GUILD_CLOUD_PULLDESK_DIFFICULTIES=heroic,mythic`.
+1. **Server.** Run `update-server.cmd`. Normal, Heroic and Mythic pulls all count.
 2. **App.** Install the build on your PC and at least one raider's PC, and
    sign in with Discord.
 3. **Pull desk page.** Open it from the sidebar. It should say "No pulls

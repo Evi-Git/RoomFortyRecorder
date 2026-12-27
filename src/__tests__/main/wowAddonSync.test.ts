@@ -21,7 +21,8 @@ const mockConfig: Record<string, unknown> = {
   retailLogPath: '',
 };
 
-let mockSignInState: 'connected' | 'signedOut' = 'connected';
+let mockSignInState: 'connected' | 'signedOut' | 'connecting' | 'offline' =
+  'connected';
 const signInListeners: Array<(s: { state: string }) => void> = [];
 const liveEventListeners: Array<
   (ev: { event: string; data: unknown }) => void
@@ -122,6 +123,7 @@ jest.mock('../../main/util', () => ({
 }));
 
 import WowAddonSync from '../../main/WowAddonSync';
+import { installAppVersionHeader } from '../../main/appVersionHeader';
 import {
   ADDON_DOWNLOAD_PREFIX,
   ADDON_RELEASES_URL,
@@ -261,6 +263,89 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(res.inspected).toBe(true);
   });
 
+  /** What a request to the guild server says about the addon right now. */
+  const addonHeader = () => {
+    const api = 'https://guild.example.com/api';
+    const http = axios.create({
+      adapter: async (config) => ({
+        data: config.headers.get('X-Addon-Version') ?? null,
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      }),
+    });
+    installAppVersionHeader(http, api, () => '1.9.200');
+    return async () => (await http.get(`${api}/x`)).data;
+  };
+
+  test('tells X-Addon-Version what is installed, and nothing before looking', async () => {
+    const sent = addonHeader();
+
+    await writeBundledAddon(mockBundledRoot);
+    mockSignInState = 'signedOut';
+    const sync = WowAddonSync.getInstance();
+    expect(await sent()).toBeNull();
+
+    await sync.refreshEnvironment();
+    expect(await sent()).toBe('none');
+
+    await sync.installAddons();
+    expect(await sent()).toBe('1.0.0');
+
+    await writeBundledAddon(mockBundledRoot, '1.0.1');
+    await sync.installAddons();
+    expect(await sent()).toBe('1.0.1');
+
+    // Installed, but the manifest can't be read: unknown, never "none".
+    const manifest = path.join(addonsDir, 'RoomForty', '.rf-manifest.json');
+    await fs.promises.writeFile(manifest, '{ half');
+    await sync.refreshEnvironment();
+    expect(await sent()).toBeNull();
+
+    await sync.uninstallAddons();
+    expect(await sent()).toBe('none');
+
+    mockConfig.retailLogPath = '';
+    await sync.refreshEnvironment();
+    expect(sync.getStatus().wowRetailPath).toBeNull();
+    // A PC without WoW must not replace what the gaming PC reported.
+    expect(await sent()).toBeNull();
+  });
+
+  test('a sync that updates the addon says so in its own request, also when that fails', async () => {
+    const sent = addonHeader();
+    const during: unknown[] = [];
+    mockAddonBundleRequest.mockImplementation(async () => {
+      during.push(await sent());
+      throw new Error('server down');
+    });
+    const sync = WowAddonSync.getInstance();
+    for (const version of ['1.0.0', '1.0.1']) {
+      await writeBundledAddon(mockBundledRoot, version);
+      const res = await sync.syncNow(false);
+      expect(res.state).toBe('error');
+      expect(during.pop()).toBe(version);
+      expect(await sent()).toBe(version);
+    }
+  });
+
+  test('says nothing about the addon when its folders could not be checked', async () => {
+    const sent = addonHeader();
+    // Files are there, but neither manifest can be read.
+    await fs.promises.mkdir(path.join(addonsDir, 'RoomForty'), {
+      recursive: true,
+    });
+    await fs.promises.writeFile(
+      path.join(addonsDir, 'RoomForty', '.rf-manifest.json'),
+      '{ half',
+    );
+    const sync = WowAddonSync.getInstance();
+    await sync.refreshEnvironment();
+    expect(sync.getStatus().inspected).toBe(true);
+    expect(await sent()).toBeNull();
+  });
+
   test('stays in standby without writing RoomForty_Data when no bundled manifest exists (C4)', async () => {
     const sync = WowAddonSync.getInstance();
     const res = await sync.syncNow(false);
@@ -390,6 +475,27 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(recovered.bundleHash).toBe('cccc3333');
     expect(fs.readFileSync(dataLua, 'utf8')).not.toContain('serverUnsupported');
   });
+
+  test.each(['connecting', 'offline'] as const)(
+    'says "waiting", not "signed out", while the sign-in is %s',
+    async (state) => {
+      await writeBundledAddon(mockBundledRoot);
+      mockSignInState = state;
+      const sync = WowAddonSync.getInstance();
+      expect(sync.getStatus().state).toBe('waiting');
+      expect((await sync.refreshEnvironment()).state).toBe('waiting');
+      expect((await sync.syncNow(false)).state).toBe('waiting');
+      mockSignInState = 'signedOut';
+      expect((await sync.refreshEnvironment()).state).toBe('signedOut');
+      mockSignInState = 'connected';
+      mockAddonBundleRequest.mockResolvedValueOnce({
+        status: 200,
+        data: makeBundle(),
+        etag: '"w1"',
+      });
+      expect((await sync.syncNow(false)).state).toBe('synced');
+    },
+  );
 
   test('removeProbe deletes only the leftover RoomForty_Probe folder (Q18)', async () => {
     for (const name of ['RoomForty_Probe', 'RoomForty']) {
@@ -670,6 +776,94 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         undone: ['rfaward-0001'],
       });
       jest.restoreAllMocks();
+    });
+
+    test('one scan at a time: a second one does not send the same awards', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      await writeAwards([award('rfaward-0001')]);
+      const sync = await officerSync();
+      let release: () => void = () => {};
+      mockPullDeskRequest.mockImplementation(async () => {
+        await new Promise<void>((r) => {
+          release = r;
+        });
+        return { imported: 1 };
+      });
+      const first = sync.scanSavedVariablesAwards();
+      const second = sync.scanSavedVariablesAwards();
+      await new Promise((r) => {
+        setTimeout(r, 50);
+      });
+      expect(sent()).toHaveLength(1);
+      release();
+      await Promise.all([first, second]);
+      expect(sent()).toHaveLength(1);
+      expect(sync.getStatus().importedAwardsCount).toBe(1);
+    });
+
+    test('another account sends them again; awards the ledger had are not counted', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      await writeAwards([award('rfaward-0001'), tombstone('rfaward-0002')]);
+      const sync = await officerSync();
+      sync.start(); // registers the sign-in listener
+      mockPullDeskRequest.mockResolvedValue({
+        imported: 1,
+        undone: ['rfaward-0002'],
+      });
+      await sync.scanSavedVariablesAwards();
+
+      const bundle = {
+        status: 200,
+        data: makeBundle({
+          loot: { scope: 'guild', season: null, items: {}, chars: {} },
+        }),
+        etag: '"officer2"',
+      };
+      mockAddonBundleRequest.mockResolvedValue(bundle);
+      mockPullDeskRequest.mockResolvedValue({
+        imported: 0,
+        undone: ['rfaward-0002'],
+      });
+      (['signedOut', 'connected'] as const).forEach((state) => {
+        mockSignInState = state;
+        signInListeners.forEach((fn) => fn({ state }));
+      });
+      await sync.syncNow(false);
+      await sync.scanSavedVariablesAwards();
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1]).toMatchObject({
+        awards: [{ rfAwardId: 'rfaward-0001' }],
+        undone: ['rfaward-0002'],
+      });
+      expect(sync.getStatus().importedAwardsCount).toBe(1);
+      // The syncs the sign-in started finish before the folder goes.
+      await new Promise((r) => {
+        setTimeout(r, 200);
+      });
+      expect(sync.getStatus().state).toBe('synced');
+    });
+
+    test('an answer that comes after a sign-out is not remembered', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      await writeAwards([award('rfaward-0001')]);
+      const sync = await officerSync();
+      sync.start();
+      let release: () => void = () => {};
+      mockPullDeskRequest.mockImplementationOnce(async () => {
+        await new Promise<void>((r) => {
+          release = r;
+        });
+        return { imported: 1 };
+      });
+      const scanning = sync.scanSavedVariablesAwards();
+      await new Promise((r) => {
+        setTimeout(r, 50);
+      });
+      mockSignInState = 'signedOut';
+      signInListeners.forEach((fn) => fn({ state: 'signedOut' }));
+      release();
+      await scanning;
+      expect(sync.getStatus().importedAwardsCount).toBe(0);
     });
 
     test('go at most 500 to a call, in the same calls as the awards', async () => {
@@ -1120,6 +1314,31 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       await sync.scanSavedVariablesPersonal();
       expect(mockAddonPersonalRequest).not.toHaveBeenCalled();
     });
+
+    test.each([403, 404])(
+      'a PUT refused with %i asks for the whole bundle next time',
+      async (status) => {
+        await writeBundledAddon(mockBundledRoot);
+        await fs.promises.writeFile(svPath(), SV(null));
+        // Both requests get the bundle whose hash is on disk.
+        const data = bundleWith(serverDoc);
+        const answer = { status: 200, data, etag: `"${data.bundleHash}"` };
+        mockAddonBundleRequest.mockResolvedValue(answer);
+        mockAddonPersonalRequest.mockResolvedValue({ status, data: {} });
+        const sync = WowAddonSync.getInstance();
+        const personal = async () => {
+          const res = await sync.handle({ action: 'personalEdits' });
+          return res.ok && (res.data as PersonalEditsView).available;
+        };
+        await sync.syncNow(false);
+        expect(await personal()).toBe(true);
+        await sync.scanSavedVariablesPersonal();
+        expect(await personal()).toBe(false);
+        await sync.syncNow(false);
+        expect(mockAddonBundleRequest).toHaveBeenLastCalledWith(null);
+        expect(await personal()).toBe(true);
+      },
+    );
 
     test('records the 413 message without changing the sync state', async () => {
       await writeBundledAddon(mockBundledRoot);

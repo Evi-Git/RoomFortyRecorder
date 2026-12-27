@@ -67,9 +67,16 @@ export type PlanItemInfo = {
   useSpellId: number;
 };
 
-/** `pending`: ids still being fetched, ask again. An older server answers 404. */
+/**
+ * `pending`: ids still being fetched, ask again. `failed`: ids it couldn't look
+ * up just now (a server before this field doesn't say). An older server answers 404.
+ */
 export const getPlanItems = (ids: number[]) =>
-  call<{ items: Record<string, PlanItemInfo>; pending: number }>({
+  call<{
+    items: Record<string, PlanItemInfo>;
+    pending: number;
+    failed?: number[];
+  }>({
     action: 'planItems',
     ids,
   });

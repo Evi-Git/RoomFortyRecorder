@@ -16,6 +16,7 @@ import { cn } from '../components/utils';
 import { friendlyError } from '../friendlyError';
 import { call } from './api';
 import {
+  addonState,
   characterLabel,
   isOutOfDate,
   lastSeenLabel,
@@ -351,10 +352,29 @@ const Characters = ({
   );
 };
 
+const AddonLine = ({
+  version,
+  newest,
+}: {
+  version: MemberRow['addonVersion'];
+  newest: string | null;
+}) => {
+  const addon = addonState(version, newest);
+  if (addon.kind === 'unknown') return <span>Addon version unknown</span>;
+  if (addon.kind === 'missing') return <WarnChip>Addon not installed</WarnChip>;
+  return (
+    <>
+      <span>{`Addon ${addon.version}`}</span>
+      {addon.outOfDate && <WarnChip>Out of date</WarnChip>}
+    </>
+  );
+};
+
 export const MemberDrawer = ({
   data,
   member,
   newest,
+  newestAddon,
   now,
   onClose,
   onReturnFocus,
@@ -362,6 +382,7 @@ export const MemberDrawer = ({
   data: AdminData;
   member: MemberRow | null;
   newest: string | null;
+  newestAddon: string | null;
   now: number;
   onClose: () => void;
   /** Radix only refocuses a Trigger; this panel has none, so the opener does it. */
@@ -462,7 +483,7 @@ export const MemberDrawer = ({
                       </span>
                     )}
                   </div>
-                  <p className="m-0 flex flex-wrap items-center gap-x-3 text-xs text-foreground">
+                  <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground">
                     <span>
                       {shown.appVersion
                         ? `App ${shown.appVersion}`
@@ -471,6 +492,10 @@ export const MemberDrawer = ({
                     {isOutOfDate(shown.appVersion, newest) && (
                       <WarnChip>Out of date</WarnChip>
                     )}
+                    <AddonLine
+                      version={shown.addonVersion}
+                      newest={newestAddon}
+                    />
                     <span>{`Last seen: ${lastSeenLabel(shown, now)}`}</span>
                   </p>
                 </div>

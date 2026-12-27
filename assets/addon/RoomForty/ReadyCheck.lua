@@ -500,7 +500,7 @@ function RC.GetLocalAddonVersions(trackedList)
     local name = list[i]
     if type(getMeta) == "function" then
       local ok, ver = pcall(getMeta, name, "Version")
-      if ok and type(ver) == "string" and ver ~= "" and not RF.IsSecret(ver) then
+      if ok and type(ver) == "string" and not RF.IsSecret(ver) and ver ~= "" then
         out[name] = ver
       end
     end
@@ -537,16 +537,16 @@ end
 RC.CompareVersions = compareVersions
 
 local function normalizeRosterName(name, realm)
-  if type(name) ~= "string" or name == "" or RF.IsSecret(name) then
+  if RF.IsSecret(name) or type(name) ~= "string" or name == "" then
     return nil
   end
   if string.find(name, "-", 1, true) then
     return name
   end
-  local r = (type(realm) == "string" and realm ~= "" and not RF.IsSecret(realm)) and realm or nil
+  local r = (not RF.IsSecret(realm) and type(realm) == "string" and realm ~= "") and realm or nil
   if not r and type(GetNormalizedRealmName) == "function" then
     local norm = GetNormalizedRealmName()
-    if type(norm) == "string" and norm ~= "" and not RF.IsSecret(norm) then
+    if not RF.IsSecret(norm) and type(norm) == "string" and norm ~= "" then
       r = norm
     end
   end
@@ -577,7 +577,7 @@ local function collectCurrentRoster()
           key = key,
           name = full,
           classToken = (not RF.IsSecret(fileName)) and fileName or nil,
-          online = online ~= false,
+          online = RF.IsSecret(online) or online ~= false,
         }
       end
     end
@@ -597,7 +597,12 @@ local function collectCurrentRoster()
           local _, tok = UnitClass(unit)
           if not RF.IsSecret(tok) then cls = tok end
         end
-        local online = (type(UnitIsConnected) == "function") and UnitIsConnected(unit) ~= false or true
+        -- Online unless the game says otherwise in a form we may read.
+        local online = true
+        if type(UnitIsConnected) == "function" then
+          local connected = UnitIsConnected(unit)
+          online = RF.IsSecret(connected) or connected ~= false
+        end
         local key = RF.AddonKey(full)
         roster[key] = { key = key, name = full, classToken = cls, online = online }
       end

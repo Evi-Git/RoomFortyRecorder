@@ -549,6 +549,8 @@ function Mover.Unlock()
     end
     highlightSelected()
     updateInspector()
+    -- Windows shown as anchors joined the Escape list above us: Escape locks first.
+    if inspectorFrame then RF.Widgets.PushDialog(inspectorFrame) end
   end
   RF.FireCallback("MOVER_UNLOCKED")
   return true
