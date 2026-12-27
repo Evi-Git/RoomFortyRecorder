@@ -63,12 +63,10 @@ describe('recording test', () => {
   let handler: RetailLogHandler;
 
   const startTest = (endTest = true, category = VideoCategory.Raids) =>
-    runRetailRecordingTest(
-      category,
-      handler.combatLogWatcher,
-      endTest,
-      () => LogHandler.activity?.startDate,
-    );
+    runRetailRecordingTest(category, handler.combatLogWatcher, endTest, {
+      busy: () => LogHandler.busy,
+      start: () => LogHandler.activity?.startDate,
+    });
   const pullRealBoss = () =>
     handler.combatLogWatcher.handleLogLine(
       `${stamp()}  ENCOUNTER_START,3009,"Real Boss",16,20,2769`,
@@ -135,6 +133,23 @@ describe('recording test', () => {
     startTest();
     await seconds(1);
     expect(recording()).toBe(9999);
+  });
+
+  test('a test asked for while the last recording is wrapped up does not start', async () => {
+    startTest();
+    await seconds(3);
+    const stopped = LogHandler.forceEndActivity();
+    // The recorder is still stopping: a test now would lose its end line.
+    startTest();
+    expect(recording()).toBeUndefined();
+    await seconds(1);
+    await stopped;
+    expect(recording()).toBeUndefined();
+    startTest();
+    await seconds(1);
+    expect(recording()).toBe(9999);
+    await seconds(20);
+    expect(recording()).toBeUndefined();
   });
 
   test('a test that was never recorded leaves a real key alone', async () => {

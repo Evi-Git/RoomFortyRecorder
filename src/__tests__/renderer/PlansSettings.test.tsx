@@ -148,6 +148,14 @@ describe('plan line settings', () => {
     expect(send.mock.calls[0][0][0]).toMatchObject({ value: 60 });
   });
 
+  it('pasted tabs and control characters become spaces', () => {
+    const { send } = show(<ReminderSettings ids={['c4']} />);
+    type('Reminder text', '\tStack\tleft\u007f');
+    expect(send).toHaveBeenLastCalledWith([
+      { op: 'set', path: ['cds', 'c4', 'note'], value: 'Stack left' },
+    ]);
+  });
+
   it('the color wheel sends once', () => {
     const { send } = show(<ReminderSettings ids={['c1', 'n1']} />);
     const wheel = box('Color');
@@ -162,6 +170,18 @@ describe('plan line settings', () => {
       { op: 'set', path: ['cds', 'c1', 'colors'], value: [1, 0.502, 0, 1] },
       { op: 'set', path: ['notes', 'n1', 'colors'], value: [1, 0.502, 0, 1] },
     ]);
+  });
+
+  it('the color wheel drops its draft once sent', () => {
+    show(<ReminderSettings ids={['c4']} />);
+    const wheel = box('Color');
+    fireEvent.input(wheel, { target: { value: '#ff0000' } });
+    act(() => {
+      wheel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    // The shared color is still the old one (as after Clear or Undo).
+    expect(wheel.parentElement!.textContent).toBe('Default');
+    expect(wheel.parentElement!.getAttribute('style')).toBeFalsy();
   });
 
   it("a class swatch stores the game's own class color", () => {

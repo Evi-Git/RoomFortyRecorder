@@ -31,6 +31,8 @@ type Member = {
   overrides: Record<string, boolean>;
   characters: Character[];
   appVersion: string | null;
+  /** `none`: no addon on their PC; null: their app hasn't said. */
+  addonVersion: string | null;
   lastSeenAt: number | null;
   online: boolean;
 };
@@ -213,6 +215,7 @@ const seedMembers = (): Member[] => [
     overrides: {},
     characters: [ch('Evithra', "Zul'jin", 'auto', 40 * DAY)],
     appVersion: '1.9.177',
+    addonVersion: '0.2.6',
     lastSeenAt: now - 10000,
     online: true,
   },
@@ -229,6 +232,7 @@ const seedMembers = (): Member[] => [
       ch('Puzzlepal', "Zul'jin", 'manual', 8 * DAY),
     ],
     appVersion: '1.9.177',
+    addonVersion: '0.2.6',
     lastSeenAt: now - 20000,
     online: true,
   },
@@ -247,6 +251,7 @@ const seedMembers = (): Member[] => [
       ch('Brindleboo', 'Area 52', 'auto', 1 * DAY),
     ],
     appVersion: '1.9.177',
+    addonVersion: '0.2.5',
     lastSeenAt: now - 5 * MIN,
     online: false,
   },
@@ -260,6 +265,7 @@ const seedMembers = (): Member[] => [
     overrides: {},
     characters: [ch('Wafflehound', 'Stormrage', 'auto', 50 * DAY)],
     appVersion: '1.9.160',
+    addonVersion: null,
     lastSeenAt: now - 27 * HOUR,
     online: false,
   },
@@ -273,6 +279,7 @@ const seedMembers = (): Member[] => [
     overrides: {},
     characters: [ch('Tessaly', 'Illidan', 'auto', 6 * DAY)],
     appVersion: '1.9.177',
+    addonVersion: 'none',
     lastSeenAt: now - 3 * DAY,
     online: false,
   },
@@ -286,6 +293,7 @@ const seedMembers = (): Member[] => [
     overrides: {},
     characters: [],
     appVersion: '1.9.171',
+    addonVersion: null,
     lastSeenAt: now - 9 * DAY,
     online: false,
   },
@@ -299,6 +307,7 @@ const seedMembers = (): Member[] => [
     overrides: {},
     characters: [ch('Mossback', 'Sargeras', 'auto', 15 * DAY)],
     appVersion: '1.9.177',
+    addonVersion: '0.2.6',
     lastSeenAt: now - 70 * MIN,
     online: false,
   },
@@ -313,6 +322,7 @@ const seedMembers = (): Member[] => [
     overrides: {},
     characters: [],
     appVersion: null,
+    addonVersion: null,
     lastSeenAt: null,
     online: false,
   },

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './test-helpers.mjs';
 
 // The real server (aws + discord stubs): POST /internal/flush writes what the
 // server holds for later (presence, likes) and only answers this PC.
@@ -23,16 +23,6 @@ const tokenFor = (discordId, userName) => {
   const body = Buffer.from(JSON.stringify({ action: 'session', guild: GUILD, discordId, userName, iat: now, exp: now + 3600 })).toString('base64url');
   return `${body}.${crypto.createHmac('sha256', SECRET).update(body).digest('base64url')}`;
 };
-
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
 
 const start = async () => {
   const port = await freePort();

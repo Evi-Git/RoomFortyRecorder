@@ -180,6 +180,7 @@ describe('Wave C High-fix regressions (C6)', () => {
         member={member}
         data={data}
         newest="1.9.183"
+        newestAddon="0.2.6"
         now={Math.floor(Date.now() / 1000)}
         onClose={() => {}}
         onReturnFocus={() => {}}

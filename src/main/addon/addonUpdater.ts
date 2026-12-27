@@ -101,7 +101,10 @@ export const pickNewestAddonRelease = (
  */
 const plainVersion = (text: string): string | null => {
   const m = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(text);
-  return m ? `${m[1]}.${m[2] ?? 0}.${m[3] ?? 0}` : null;
+  if (!m) return null;
+  // Through Number: semver throws on "1.09" and on numbers past 2^53.
+  const parts = [m[1], m[2] ?? '0', m[3] ?? '0'].map(Number);
+  return parts.every(Number.isSafeInteger) ? parts.join('.') : null;
 };
 
 /** Whether this Toolkit is new enough for an addon manifest. */

@@ -9,7 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { createPullDesk } from './pulldesk.mjs';
+import { createPullDesk, parseDifficulties } from './pulldesk.mjs';
 import { at as testAt, night as testNight } from './test-dates.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -21,7 +21,7 @@ const encounterId = 3182;
 const encounterName = "Belo'ren, Child of Al'ar";
 const difficultyId = 16;
 
-const setup = async () => {
+const setup = async (env = {}) => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'pd-backfill-'));
   const desk = createPullDesk({
     storage,
@@ -32,7 +32,7 @@ const setup = async () => {
     botToken: '',
     // The pulls below have fixed dates (Oct 2026); keep their logs however
     // old they get, or the 30-day default prunes them and the tests fail.
-    env: { GUILD_CLOUD_PULLDESK_LOG_DAYS: '36500' },
+    env: { GUILD_CLOUD_PULLDESK_LOG_DAYS: '36500', ...env },
     wcl: { configured: false },
   });
   await desk.ready();
@@ -84,7 +84,7 @@ test('backfill a pull from a saved log, then skip it the second time', async () 
 
 test('backfill skips untracked difficulties and rejects bad input', async () => {
   const { call } = await setup();
-  assert.equal((await call('POST', ['backfill'], { encounterId: 1, difficultyId: 15, startedAt: Date.now() - 1e6, duration: 10 })).body.skip, true);
+  assert.equal((await call('POST', ['backfill'], { encounterId: 1, difficultyId: 17, startedAt: Date.now() - 1e6, duration: 10 })).body.skip, true);
   assert.equal((await call('POST', ['backfill'], { encounterId: 1, difficultyId: 16, startedAt: Date.now() + 3600e3, duration: 10 })).status, 400);
 });
 
@@ -94,7 +94,7 @@ test('automatic backfill: check finds only missing pulls; one raider at a time',
   const pulls = [
     { encounterId, difficultyId, startedAt: at },
     { encounterId, difficultyId, startedAt: at + 600000 },
-    { encounterId, difficultyId: 15, startedAt: at + 900000 }, // not tracked
+    { encounterId, difficultyId: 17, startedAt: at + 900000 }, // not tracked
   ];
   assert.deepEqual((await call('POST', ['backfill', 'check'], { pulls })).body.missing, [0, 1]);
 
@@ -222,4 +222,27 @@ test('trends count kills only: the first kill, then reclears', async () => {
       [testNight('2026-10-21'), 1, 1, 'kills'],
     ],
   );
+});
+
+test('Normal, Heroic and Mythic pulls are taken by default, also by a .env with the old default', () => {
+  const all = ['heroic', 'mythic', 'normal'];
+  for (const value of [undefined, '', ' ', 'mythic', ' Mythic ']) assert.deepEqual([...parseDifficulties(value)].sort(), all, `"${value}"`);
+  assert.deepEqual([...parseDifficulties('mythic-only')], ['mythic']);
+  assert.deepEqual([...parseDifficulties('Heroic, mythic')], ['heroic', 'mythic']);
+  assert.deepEqual([...parseDifficulties('lfr')], ['lfr']);
+});
+
+test('the desk takes Normal and Heroic pulls by default, and only Mythic ones with mythic-only', async () => {
+  const offer = async (env) => {
+    const { call } = await setup(env);
+    const taken = [];
+    for (const [i, id] of [14, 15, 16, 17].entries()) {
+      const startedAt = testAt(`2026-10-21T20:${10 + i * 10}:00`);
+      const res = await call('POST', ['backfill'], { encounterId, encounterName, difficultyId: id, startedAt, duration: 172, result: false });
+      if (res.body.upload) taken.push(id);
+    }
+    return taken;
+  };
+  assert.deepEqual(await offer({}), [14, 15, 16]);
+  assert.deepEqual(await offer({ GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic-only' }), [16]);
 });

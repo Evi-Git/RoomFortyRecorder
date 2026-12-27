@@ -782,3 +782,14 @@ test('items: a cached item without a use spell is fetched again only when asked 
   await journal.items([1], 30, 5000, { withUse: true });
   assert.equal(state.calls.length, before, 'kept');
 });
+
+test('items: a passing failure is told apart from "no such item"', async () => {
+  const { state, make } = await useItems();
+  const journal = make();
+  state.down = true;
+  assert.deepEqual(await journal.items([1]), { items: {}, pending: 0, failed: [1] });
+  state.down = false;
+  const got = await journal.items([1]);
+  assert.equal(got.items[1].name, 'Item 1', 'not kept as missing');
+  assert.equal(got.failed, undefined);
+});

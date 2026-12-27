@@ -6,24 +6,14 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort, stopChild } from './test-helpers.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const harness = path.join(dir, '..', 'tools', 'harness');
 const SECRET = 'k3Jq-mediamtx-auth-test-secret-0123456789';
-
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
 
 const sessionToken = (discordId, userName) => {
   const now = Math.floor(Date.now() / 1000);
@@ -91,8 +81,8 @@ const startServer = async (extraEnv = {}) => {
   return {
     ask,
     output: () => out,
-    stop: () => {
-      child.kill();
+    stop: async () => {
+      await stopChild(child);
       fs.rmSync(tmp, { recursive: true, force: true });
     },
   };
@@ -139,7 +129,7 @@ test('loopback and LAN viewers, sessions and the viewer password', async () => {
     assert.ok(!server.output().includes('viewer-pass-for-test'));
     assert.ok(!server.output().includes(sessionToken('42', 'Viewer').split('.')[0].slice(20)));
   } finally {
-    server.stop();
+    await server.stop();
   }
 });
 
@@ -151,6 +141,6 @@ test('GUILD_CLOUD_LIVE_HOME_NETWORK=off turns the LAN shortcut off', async () =>
     assert.equal(await server.ask(read('192.168.1.5', { token: sessionToken('42', 'Viewer') })), 200);
     assert.equal(await server.ask(read('192.168.1.5', { user: 'viewer', password: 'viewer-pass-for-test' })), 200);
   } finally {
-    server.stop();
+    await server.stop();
   }
 });

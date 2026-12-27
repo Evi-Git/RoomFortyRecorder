@@ -28,6 +28,7 @@ import {
 import {
   accept,
   Batch,
+  dropGone,
   initialSync,
   inverseOps,
   queue,
@@ -462,7 +463,16 @@ export const useSharedDoc = <T>(
     const r = ref.current;
     if (r.sending || r.retryTimer) return;
     const id = r.docId;
-    const first = r.sync?.pending.find((p) => !(p.opId in r.sync!.accepted));
+    const next = () =>
+      r.sync?.pending.find((p) => !(p.opId in r.sync!.accepted));
+    let first = next();
+    // Undo, redo and split batches leave out what someone else has removed.
+    while (r.sync && first?.skipGone) {
+      const trimmed = dropGone(r.sync, type, first.opId);
+      if (trimmed === r.sync) break;
+      put(trimmed);
+      first = next();
+    }
     if (!id || !r.sync || !first) {
       clearOfflineIfDrained(r.sync);
       return;
@@ -502,6 +512,17 @@ export const useSharedDoc = <T>(
       return;
     }
     if (isRefusal(answer)) {
+      if (first.skipGone) {
+        // It may have been removed before we heard: look, then send the rest.
+        r.sending = true;
+        await catchUp();
+        if (generation !== r.generation || !r.sync) return;
+        r.sending = false;
+        if (dropGone(r.sync, type, first.opId) !== r.sync) {
+          pumpRef.current();
+          return;
+        }
+      }
       put(refuse(r.sync, first.opId));
       setRefusal(answer.error);
       // Our history may point at things that no longer happened.
@@ -525,12 +546,15 @@ export const useSharedDoc = <T>(
     };
   }, [pump]);
 
+  /** `skipFrom`: from this batch on, edits to removed items are left out. */
   const enqueue = React.useCallback(
-    (batches: CollabOp[][]) => {
+    (batches: CollabOp[][], skipFrom: number) => {
       let state = ref.current.sync;
       if (!state) return;
-      for (const ops of batches) {
-        if (ops.length) state = queue(state, { opId: newOpId(), ops });
+      for (const [i, ops] of batches.entries()) {
+        const skipGone = i >= skipFrom;
+        if (ops.length)
+          state = queue(state, { opId: newOpId(), ops, skipGone });
       }
       put(state);
       pump();
@@ -555,7 +579,7 @@ export const useSharedDoc = <T>(
         const h = historyRef.current;
         setHistory({ undo: [...h.undo, entry].slice(-HISTORY_MAX), redo: [] });
       }
-      enqueue(batches);
+      enqueue(batches, 1);
     },
     [enqueue, setHistory, type],
   );
@@ -565,7 +589,7 @@ export const useSharedDoc = <T>(
     const entry = h.undo[h.undo.length - 1];
     if (!entry || !ref.current.sync) return;
     setHistory({ undo: h.undo.slice(0, -1), redo: [...h.redo, entry] });
-    enqueue(splitOps(entry.undo));
+    enqueue(splitOps(entry.undo), 0);
   }, [enqueue, setHistory]);
 
   const redo = React.useCallback(() => {
@@ -573,7 +597,7 @@ export const useSharedDoc = <T>(
     const entry = h.redo[h.redo.length - 1];
     if (!entry || !ref.current.sync) return;
     setHistory({ undo: [...h.undo, entry], redo: h.redo.slice(0, -1) });
-    enqueue(splitOps(entry.redo));
+    enqueue(splitOps(entry.redo), 0);
   }, [enqueue, setHistory]);
 
   // A new plan: flush any unsent batches from the previous plan in the

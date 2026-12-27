@@ -10,6 +10,8 @@ export type AddonSyncState =
   | 'disabled'
   | 'noWowPath'
   | 'signedOut'
+  /** Signed in, but the guild server hasn't answered yet (or can't be reached). */
+  | 'waiting'
   | 'standby'
   | 'syncing'
   | 'synced'
@@ -186,6 +188,8 @@ export type SavedVariablesAward = {
 
 /** The parts of the `/loot/ledger/import` answer the Toolkit reads. */
 export type LootImportAnswer = {
+  /** Awards that were new to the ledger. */
+  imported?: number;
   /** Undone ids the server recorded; an older server leaves this out. */
   undone?: string[];
 };
@@ -258,7 +262,10 @@ export type PersonalOverrideView = {
   orphan: boolean;
   /** The plan line's own text (`cd.note` or `note.text`), else null (renderer falls back to the spell name). */
   label: string | null;
+  /** The spell the line shows (a cooldown's `showSpellId` wins over its own). */
   spellId: number | null;
+  /** The item the line shows instead of that spell. */
+  itemId: number | null;
   /** A player's name: a cooldown's owner, or the row a note targets (`row:<id>`). Else null. */
   who: string | null;
   /**

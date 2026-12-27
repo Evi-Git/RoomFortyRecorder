@@ -209,6 +209,11 @@ export const checkPr = (pr) => {
     }
   } else if (pr.release) {
     const r = pr.release;
+    if ((r.lockVersions || []).some((v) => v !== r.newVersion)) {
+      errors.push(
+        `release/app/package-lock.json says ${r.lockVersions.join(' and ')}, but release/app/package.json says ${r.newVersion}. Set both "version" lines at its top (lines 3 and 9).`,
+      );
+    }
     const sinceServer = (r.changedSinceLastRelease || []).filter((n) =>
       serverSet.has(n),
     );
@@ -360,6 +365,7 @@ const main = async () => {
   let release;
   if (isReleaseTitle(p.title)) {
     const newVersion = JSON.parse(readFromCheckout('release/app/package.json')).version;
+    const lock = JSON.parse(readFromCheckout('release/app/package-lock.json'));
     const serverChangedIn = (readFromCheckout('src/renderer/serverVersion.ts').match(
       /SERVER_CHANGED_IN\s*=\s*['"]([^'"]+)['"]/,
     ) || [])[1];
@@ -371,6 +377,7 @@ const main = async () => {
     }
     release = {
       newVersion,
+      lockVersions: [lock.version, lock.packages?.['']?.version],
       serverChangedIn,
       lastTag,
       changedSinceLastRelease: changedSince(lastTag),

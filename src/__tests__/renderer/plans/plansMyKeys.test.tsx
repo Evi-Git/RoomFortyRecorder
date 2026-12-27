@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 let online = false;
 let meDown = false;
+let meGate: Promise<void> | null = null;
 window.electron = {
   ipcRenderer: {
     on: () => () => {},
@@ -14,6 +15,7 @@ window.electron = {
       if (!online) return { ok: false, error: 'socket hang up' };
       if (req.action === 'permissionsMe')
         return { ok: true, data: { can: { planEditOwn: true } } };
+      if (req.action === 'membersMe' && meGate) await meGate;
       if (req.action === 'membersMe' && meDown)
         return { ok: false, error: 'socket hang up' };
       if (req.action === 'membersMe')
@@ -126,5 +128,24 @@ test('a failed "who am I" says so and can be tried again', async () => {
   fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
   await settle();
   expect(container.textContent).not.toMatch(/Couldn't check/);
+  expect(container.textContent).toMatch(/Aa/);
+});
+
+test('before the first answer it says it is checking, not "not linked"', async () => {
+  online = true;
+  let open: () => void = () => {};
+  meGate = new Promise((r) => {
+    open = r;
+  });
+  const { container } = render(<PlansPage />);
+  await settle();
+  fireEvent.click(screen.getByText('My assignments'));
+  await settle();
+  expect(container.textContent).not.toMatch(/isn.t linked yet/);
+  expect(container.textContent).toMatch(/Checking which characters are yours/);
+  meGate = null;
+  open();
+  await settle();
+  expect(container.textContent).not.toMatch(/Checking which/);
   expect(container.textContent).toMatch(/Aa/);
 });

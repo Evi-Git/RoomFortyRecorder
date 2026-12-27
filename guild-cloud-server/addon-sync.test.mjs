@@ -8,6 +8,7 @@ import { registerRosterTypes } from './roster.mjs';
 import { registerLootTypes } from './loot.mjs';
 import { registerPlanType } from './plans.mjs';
 import { addonKey, COUNCIL_TTL_MS, createAddonSync, MAX_BUNDLE_CASTS, planRevOf } from './addon-sync.mjs';
+import { until } from './test-helpers.mjs';
 
 // Synthetic fixtures only: no real raiders, logs or reports.
 const NOW = Date.UTC(2026, 11, 16, 12); // Wednesday: raid week 2026-12-15
@@ -349,17 +350,20 @@ const fakeHub = () => {
     broadcast: (event, data) => sent.push({ to: '*', event, data }),
   };
 };
+// Only for "nothing more is sent"; what must be sent is waited for with `until`.
 const settle = () => new Promise((r) => setTimeout(r, 30));
+const hintTo = (hub, to) => until(() => hub.sent.some((s) => s.to === to), `a hint to ${to}`);
 
 test('plan and roster changes broadcast one coalesced hint with no data', async () => {
   const hub = fakeHub();
-  const { post } = await setup({ hub });
-  await settle();
+  // Sent by hand: three edits can take longer than a short batching time.
+  const { sync, post } = await setup({ hub, extra: { debounceMs: 60000 } });
+  sync.flushHints();
   hub.sent.length = 0;
   await post('officer', 'plan', `3001-16-${WEEK}`, [set(['notes', 'nabc1234', 'text'], 'A')]);
   await post('officer', 'plan', `3001-16-${WEEK}`, [set(['notes', 'nabc1234', 'text'], 'B')]);
   await post('officer', 'roster', 'team', [set(['players', 'pbob0001', 'order'], 3)]);
-  await settle();
+  sync.flushHints();
   assert.deepEqual(hub.sent, [{ to: '*', event: 'addonBundle', data: { reason: 'plan', reasons: ['plan', 'roster'] } }]);
 });
 
@@ -369,7 +373,7 @@ test('a wishlist change tells its owner and lootEdit only', async () => {
   await settle();
   hub.sent.length = 0;
   await post('bob', 'wishlist', 'pbob0001', [set(['chars', 'hbob0001', 'items', '900002'], { rank: 1, note: '', at: NOW })]);
-  await settle();
+  await hintTo(hub, ids.bob);
   assert.deepEqual(hub.sent.map((s) => s.to).sort(), [ids.bob, ids.officer].sort());
   assert.ok(hub.sent.every((s) => s.event === 'addonBundle' && s.data.reason === 'loot'));
   assert.ok(!JSON.stringify(hub.sent).includes('pbob0001'), 'no ids in the hint');
@@ -382,6 +386,7 @@ test('loot sims/ledger notifications reuse their recipients', async () => {
   hub.sent.length = 0;
   sync.onLootNotify('lootSims', [ids.alice, ids.officer]);
   sync.onLootNotify('lootWishlists', [ids.bob]); // not an addon change on its own
+  await hintTo(hub, ids.alice);
   await settle();
   assert.deepEqual(hub.sent.map((s) => s.to).sort(), [ids.alice, ids.officer].sort());
   sync.close();
@@ -468,11 +473,12 @@ test('personal: hint goes to the caller only, once, and not on a no-op PUT', asy
   const hub = fakeHub();
   const { call } = await personalSetup({ hub });
   await call('alice', 'PUT', { buckets: pb(NOW - 1000) });
-  await new Promise((r) => setTimeout(r, 40));
+  await hintTo(hub, ids.alice);
+  await settle();
   assert.deepEqual(hub.sent.map((s) => [s.to, s.event, s.data.reason]), [[ids.alice, 'addonBundle', 'personal']]);
   hub.sent.length = 0;
   await call('alice', 'PUT', { buckets: pb(NOW - 5000) });
-  await new Promise((r) => setTimeout(r, 40));
+  await settle();
   assert.deepEqual(hub.sent, []);
 });
 
@@ -607,7 +613,7 @@ test('loot.setup follows the Loot settings mapping; Pass stays "other"', async (
   await settle();
   hub.sent.length = 0;
   await post('officer', 'loot', 'settings', [set(['responses', 'minor-upgrade'], 'offspec'), set(['responses', 'pass'], 'bis')]);
-  await settle();
+  await hintTo(hub, '*');
   const after = (await get('alice')).body;
   const kinds = Object.fromEntries(after.loot.setup.answers.map((a) => [a.id, a.kind]));
   assert.equal(kinds['minor-upgrade'], 'offspec');
@@ -682,12 +688,14 @@ test('a permission change that alters the council reaches everyone; one that doe
 
   // Nothing about the council changed: the person alone, and no broadcast.
   sync.invalidate('permissions', [ids.bob]);
+  await hintTo(hub, ids.bob);
   await settle();
   assert.deepEqual(hub.sent.map((s) => s.to), [ids.bob]);
 
   hub.sent.length = 0;
   answers.set(ids.alice, true);
   sync.invalidate('permissions', [ids.alice]); // well inside the cache time
+  await hintTo(hub, '*');
   await settle();
   assert.deepEqual(hub.sent.filter((s) => s.to === '*'), [
     { to: '*', event: 'addonBundle', data: { reason: 'permissions', reasons: ['permissions'] } },
@@ -710,6 +718,7 @@ test('a role change nothing announced is broadcast by the next recompute', async
   answers.set(ids.officer, false);
   later();
   assert.deepEqual(await council(), []);
+  await hintTo(hub, '*');
   await settle();
   assert.deepEqual(hub.sent.map((s) => [s.to, s.data.reason]), [['*', 'permissions']]);
 });
@@ -720,7 +729,7 @@ test('a permission change before any known council tells everyone', async () => 
   await settle();
   hub.sent.length = 0;
   sync.invalidate('permissions', [ids.alice]);
-  await settle();
+  await hintTo(hub, '*');
   assert.ok(hub.sent.some((s) => s.to === '*' && s.data.reason === 'permissions'));
 });
 
@@ -731,7 +740,7 @@ test('a slow answer from before a permission change does not overwrite the newer
   let release;
   answers.set(ids.officer, () => new Promise((resolve) => { release = resolve; }));
   const stale = council();
-  await settle();
+  await until(() => release, 'the slow lookup to start');
   answers.set(ids.officer, false);
   sync.invalidate('permissions', [ids.officer]);
   assert.deepEqual(await council(), []);
