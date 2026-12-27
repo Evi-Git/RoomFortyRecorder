@@ -26,7 +26,7 @@ import {
   sharedValue,
 } from './look';
 import type { CollabOp } from './model';
-import { cdName } from './planItems';
+import { cdName, planText } from './planItems';
 import { planSpell } from './spells';
 import { classLabel } from './timeline/geometry';
 
@@ -117,7 +117,7 @@ const TextBox = ({
   const stored = shared.mixed ? '' : String(shared.value ?? '');
   const draft = useDraft(stored, shared.mixed ? '\0mixed' : stored);
   const commit = () => {
-    const v = draft.text.trim();
+    const v = planText(draft.text);
     const changed = draft.dirty && v !== stored;
     draft.done();
     if (!changed) return;
@@ -157,7 +157,11 @@ const ColorWheel = ({
   React.useEffect(() => {
     const el = input.current;
     if (!el) return undefined;
-    const done = () => onPick(fromHex(el.value));
+    const done = () => {
+      // Sent: from here the shared color shows, so Clear and Undo do too.
+      setDraft(null);
+      onPick(fromHex(el.value));
+    };
     el.addEventListener('change', done);
     return () => el.removeEventListener('change', done);
   });

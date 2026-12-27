@@ -255,7 +255,10 @@ export type PersonalOverrideView = {
   orphan: boolean;
   /** The plan line's own text (`cd.note` or `note.text`), else null (renderer falls back to the spell name). */
   label: string | null;
+  /** The spell the line shows (a cooldown's `showSpellId` wins over its own). */
   spellId: number | null;
+  /** The item the line shows instead of that spell. */
+  itemId: number | null;
   /** A player's name: a cooldown's owner, or the row a note targets (`row:<id>`). Else null. */
   who: string | null;
   /**

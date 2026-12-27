@@ -66,12 +66,14 @@ const ask = async (ids: number[]) => {
     publish(ids.map((id) => [id, { state, info: null }]));
     return;
   }
-  const { items, pending } = answer.data;
+  const { items, pending, failed } = answer.data;
   const done: [number, ItemLookup][] = [];
   const waiting: number[] = [];
   ids.forEach((id) => {
     const info = items?.[String(id)];
     if (info) done.push([id, { state: 'ready', info }]);
+    else if (failed?.includes(id))
+      done.push([id, { state: 'failed', info: null }]);
     else if (pending > 0) waiting.push(id);
     else done.push([id, { state: 'missing', info: null }]);
   });

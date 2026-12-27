@@ -41,6 +41,7 @@ import {
   removeRow,
   setRowField,
 } from '../model';
+import { planText } from '../planItems';
 import { classOfSpec } from '../spells';
 import { classColorOf, rowColor, rowSpecText } from '../grid/rowLook';
 import {
@@ -114,7 +115,7 @@ const RosterRow = ({
   const specId = specIdOf(row);
   const commitRealm = () => {
     if (!edit) return;
-    const next = edit.text.trim().slice(0, REALM_MAX);
+    const next = planText(edit.text).slice(0, REALM_MAX);
     setEdit(null);
     if (next !== edit.from.trim()) doc.send(setRowField(rowId, 'realm', next));
   };
@@ -369,15 +370,16 @@ const AddByHand = ({ room }: { room: number }) => {
   const [error, setError] = React.useState<string | null>(null);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !classToken) return;
-    if (inPlan({ name: name.trim(), realm: realm.trim() }, plan.rows)) {
-      setError(`${name.trim()} is already in the plan.`);
+    const raider = { name: planText(name), realm: planText(realm) };
+    if (!raider.name || !classToken) return;
+    if (inPlan(raider, plan.rows)) {
+      setError(`${raider.name} is already in the plan.`);
       return;
     }
     doc.send(
       addRow(
         newId('r'),
-        newRow(plan, { name, realm, class: classToken, specId }),
+        newRow(plan, { ...raider, class: classToken, specId }),
       ),
     );
     setName('');
