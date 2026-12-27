@@ -622,15 +622,8 @@ function Engine.Evaluate(now)
     return NOTHING, NOTHING
   end
   if not RF.IsModuleEnabled("Reminders") then
-    -- A profile switch turns the module off without `OnDisable`: leave nothing on screen.
-    if Engine.StopSimulation() then
-      return NOTHING, NOTHING
-    end
-    stopGlows()
-    if Reminders.Display and Reminders.Display.ClearReminders then
-      Reminders.Display.ClearReminders()
-      Reminders.Display.RenderNote(runtime, t - runtime.startedAt, true)
-    end
+    -- Turned off without `OnDisable` (guild defaults can): the session ends here.
+    Reminders:OnDisable()
     return NOTHING, NOTHING
   end
 
@@ -708,7 +701,9 @@ function Engine.Evaluate(now)
             end
             events[#events + 1] = { kind = "warn", id = rem.id }
           end
-        elseif cdFrom and cdFrom >= 1 and untilTick > 0 and untilTick <= cdFrom then
+        elseif cdFrom and cdFrom >= 1 and untilTick > 0 and untilTick <= cdFrom
+          -- No numbers once the callout is due or said (`ttsTimer` can put it first).
+          and remaining > cueAt and not runtime.firedCues[rem.id] then
           local sec = math.ceil(untilTick)
           if sec >= 1 and sec <= cdFrom then
             -- Lowest second already counted for this reminder: each one fires once.
@@ -865,6 +860,14 @@ function Engine.RunLiveTest(now)
   Engine.StopSimulation()
   if runtime.active and not runtime.testMode then
     RF.PrintError("Reminder test is not available during a boss pull.")
+    return false
+  end
+  if not RF.IsModuleEnabled("Reminders") then
+    RF.PrintError("Reminders are turned off in /rf settings.")
+    return false
+  end
+  if type(InCombatLockdown) == "function" and InCombatLockdown() then
+    RF.PrintError("Not in combat.")
     return false
   end
   local t = now or RF.Now()
@@ -1037,10 +1040,10 @@ function Engine.Tick(now)
   end
 end
 
---- Zone changes pick a new default boss; combat or a pull ends a simulation.
+--- Zone changes pick a new default boss; combat or a pull ends a test or simulation.
 function Engine.OnGameEvent(event)
   if event == "PLAYER_REGEN_DISABLED" or event == "ENCOUNTER_START" then
-    Engine.StopSimulation()
+    Engine.CancelTest()
   elseif event == "ZONE_CHANGED_NEW_AREA" and not runtime.active and not runtime.testMode
     and not runtime.bossExplicit and RF.IsModuleEnabled("Reminders") then
     Engine.LoadDefaultPreview()
@@ -1064,6 +1067,20 @@ function Reminders:OnDisable()
   if Reminders.Display and Reminders.Display.HideAll then
     Reminders.Display.HideAll()
   end
+end
+
+-- A profile switch or a settings reset turns the module off and on without
+-- `OnDisable` and `OnEnable`.
+local function followModuleSwitch()
+  if not RF.IsModuleEnabled("Reminders") then
+    Reminders:OnDisable()
+    return
+  end
+  local bus = RF.EncounterBus and RF.EncounterBus.GetState()
+  if not runtime.active and bus and bus.inEncounter and Engine.RecoverSession(bus) then
+    return
+  end
+  Engine.Reload()
 end
 
 if RF.IsWoW then
@@ -1122,6 +1139,9 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("PLAN_UPDATED", Engine, function(_, encId, diffId)
+    if not RF.IsModuleEnabled("Reminders") then
+      return
+    end
     if runtime.testMode then
       -- The test owns the runtime: the pushed boss is the one to put back.
       if encId and encId > 0 then
@@ -1138,12 +1158,15 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("SETTING_CHANGED", Engine, function(_, key)
-    if string.sub(tostring(key or ""), 1, 10) == "reminders." or string.sub(tostring(key or ""), 1, 5) == "note." or string.sub(tostring(key or ""), 1, 5) == "core." then
+    if key == "modules.Reminders.enabled" then
+      followModuleSwitch()
+    elseif RF.IsModuleEnabled("Reminders") and (string.sub(tostring(key or ""), 1, 10) == "reminders."
+      or string.sub(tostring(key or ""), 1, 5) == "note." or string.sub(tostring(key or ""), 1, 5) == "core.") then
       Engine.Reload()
     end
   end)
 
-  RF.RegisterCallback("PROFILE_CHANGED", Engine, function() Engine.Reload() end)
+  RF.RegisterCallback("PROFILE_CHANGED", Engine, followModuleSwitch)
 
   RF.RegisterCallback("READY_CHECK_STARTED", Engine, function()
     Engine.CancelTest() -- `LivePush` does too: either may be called first
