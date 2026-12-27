@@ -9,7 +9,8 @@ local Loot = RF.Loot
 local Check = {}
 Loot.Check = Check
 
-local ANSWER_TIME = 6 -- seconds for the raid's answers, once we have asked
+local ANSWER_TIME = 6 -- seconds for the raid's answers, once our question is out
+local SEND_TIME = 12 -- seconds for the question to get out (the game may throttle us)
 local SAY_AGAIN = 30 * 60 -- the same names again only after this long
 
 local waiting = nil -- the check whose answers we wait for
@@ -19,7 +20,8 @@ local said, saidAt = nil, 0
 function Check.Describe(rows)
   local names, order = {}, {}
   for _, r in ipairs(rows) do
-    local gap = r.online and r.loot.gap
+    -- Someone who answered and left the raid can't roll any more.
+    local gap = r.inRoster and r.online and r.loot.gap
     if gap then
       if not names[gap] then
         names[gap], order[#order + 1] = {}, gap
@@ -53,14 +55,22 @@ local function report(id)
 end
 
 function Check.Run()
-  if waiting or not (type(IsInRaid) == "function" and IsInRaid()) then return end
+  if waiting or not (C_Timer and C_Timer.After) then return end
+  if not (type(IsInRaid) == "function" and IsInRaid()) then return end
   if not Loot.Running() or RF.Comms.IsLockedDown() then return end
-  local sent
-  RF.ReadyCheck.RunVersionCheck(true, function() sent = true end)
-  local id = RF.ReadyCheck.GetActiveVersionReqId()
+  local id, sent = nil, false
+  local function listen()
+    C_Timer.After(ANSWER_TIME, function() report(id) end)
+  end
+  RF.ReadyCheck.RunVersionCheck(true, function()
+    sent = true
+    if id then listen() end -- it had to wait; else it left at once, see below
+  end)
+  id = RF.ReadyCheck.GetActiveVersionReqId()
   waiting = id
-  C_Timer.After(ANSWER_TIME, function()
-    if sent then report(id) elseif waiting == id then waiting = nil end
+  if sent then listen() end
+  C_Timer.After(SEND_TIME, function()
+    if not sent and waiting == id then waiting = nil end
   end)
 end
 

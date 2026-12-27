@@ -134,3 +134,60 @@ test("6.2 check: the question goes out ahead of a plan, and a pull timer ahead o
   assertTrue(string.find(w.log[2].wire, "|VER_REQ|", 1, true) ~= nil, w.log[2].wire)
   assertTrue(string.find(w.log[#w.log].wire, "|PLAN_PUSH|", 1, true) ~= nil)
 end)
+
+test("6.2 check: the raid's time to answer starts when the question is out, however late", function()
+  local w, lead, _, raider = raid()
+  raider.RF.SetModuleEnabled("Loot", false)
+  w.group[#w.group + 1] = "Silent"
+  local throttled = true
+  local send = lead.env.C_ChatInfo.SendAddonMessage
+  lead.env.C_ChatInfo.SendAddonMessage = function(...) return throttled and 3 or send(...) end
+  readyCheck(w, 5)
+  assertEqual(sentCount(w, "VER_REQ"), 0)
+  throttled = false
+  W.advance(w, 4)
+  assertEqual(sentCount(w, "VER_REQ"), 1)
+  assertEqual(said(lead), 0, "the raid has had no time to answer yet")
+  W.advance(w, 6)
+  local n, text = said(lead)
+  assertEqual(n, 1)
+  assertTrue(string.find(text, "loot off: Raider · no answer: Silent. /rf ver", 1, true) ~= nil, text)
+end)
+
+test("6.2 check: a question that never gets out names nobody and doesn't block the next check", function()
+  local w, lead = raid()
+  w.group[#w.group + 1] = "Silent"
+  local send = lead.env.C_ChatInfo.SendAddonMessage
+  lead.env.C_ChatInfo.SendAddonMessage = function() return 5 end -- refused for good
+  readyCheck(w, 20)
+  assertEqual(said(lead), 0)
+  lead.env.C_ChatInfo.SendAddonMessage = send
+  readyCheck(w)
+  assertEqual(said(lead), 1)
+end)
+
+test("6.2 check: someone who answers and leaves the raid isn't named", function()
+  local w, lead, _, raider = raid()
+  raider.RF.SetModuleEnabled("Loot", false)
+  readyCheck(w, 2)
+  for i, name in ipairs(w.group) do
+    if name == "Raider" then table.remove(w.group, i) end
+  end
+  W.advance(w, 6)
+  assertEqual(said(lead), 0)
+end)
+
+test("6.2 check: an answer only a later addon knows is not called an old version", function()
+  local _, lead = raid()
+  local RC = lead.RF.ReadyCheck
+  local function row(loot)
+    local rows = RC.BuildVersionMatrixRows({ x = { ver = "9.9.9", loot = loot } }, { x = { key = "x", name = "Later", online = true } }, {})
+    return rows[1].loot.text, lead.Loot.Check.Describe(rows)
+  end
+  local text, gap = row("paused")
+  assertEqual(text, "?")
+  assertEqual(gap, nil)
+  text, gap = row(nil)
+  assertEqual(text, "Old version")
+  assertEqual(gap, "old addon: Later")
+end)

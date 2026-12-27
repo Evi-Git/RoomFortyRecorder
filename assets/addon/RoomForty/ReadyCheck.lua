@@ -619,12 +619,15 @@ local LOOT_CELLS = {
   none = { text = "Not loaded", status = "missing", gap = "loot not loaded" },
 }
 local LOOT_OLD = { text = "Old version", status = "missing", gap = "old addon" }
+-- From an addon newer than ours: we can't tell, and it isn't an old one.
+local LOOT_UNKNOWN = { text = "?", status = "offline" }
 local LOOT_SILENT = { text = "—", status = "missing", gap = "no answer" }
 local LOOT_OFFLINE = { text = "—", status = "offline" }
 
 local function lootCell(info, online)
   if info then
-    return type(info.loot) == "string" and LOOT_CELLS[info.loot] or LOOT_OLD
+    if info.loot == nil then return LOOT_OLD end
+    return LOOT_CELLS[info.loot] or LOOT_UNKNOWN
   end
   return online and LOOT_SILENT or LOOT_OFFLINE
 end
@@ -746,6 +749,7 @@ function RC.BuildVersionMatrixRows(responses, roster, trackedAddons)
       fullName = displayName,
       classToken = member and member.classToken or (info and info.classToken) or nil,
       online = online,
+      inRoster = member ~= nil,
       responded = info ~= nil,
       rfText = rfText,
       rfStatus = rfStatus,
