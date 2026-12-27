@@ -238,11 +238,6 @@ local function usualCountdown(off)
   return from >= 1 and "from " .. from or off
 end
 
--- What comes in the last seconds: numbers aloud, or the sound picked in `/rf`.
-local function warningName()
-  return setting("audio.warnStyle", "countdown") == "sound" and "Warning sound" or "Spoken countdown"
-end
-
 -- The spec tag TagMatcher matches for you; "" with no spec to name.
 local function mySpec()
   local id = ui.identity and tonumber(ui.identity.specId) or 0
@@ -496,8 +491,8 @@ local function stylePreview()
   local countdown = tonumber(c.countdown) or (draft.plan and fixed.countdown) or Reminders.Engine.DefaultCountdown()
   countdown = tonumber(countdown) or 0
   local silent = not setting("audio.countdownEnabled", true) or not RF.Audio.IsAudioAllowed("Reminders")
-  w.caption:SetText(countdown < 1 and "No " .. string.lower(warningName())
-    or (warningName() .. " from " .. countdown .. (silent and ": off in /rf" or "")))
+  w.caption:SetText(countdown < 1 and "No " .. string.lower(Reminders.Engine.WarningName())
+    or (Reminders.Engine.WarningName() .. " from " .. countdown .. (silent and ": off in /rf" or "")))
   local group = GROUPS[mode]
   local off = group ~= nil and setting(group[1], true) == false
   w.offRow[off and "Show" or "Hide"](w.offRow)
@@ -695,7 +690,7 @@ local function refresh()
   local sound = c.sound == NO_SOUND and "none" or c.sound ~= "" and c.sound or plans("soundName") or "none"
   w.sections.sound.title:SetText("Sound: " .. sound)
   local cd = c.countdown
-  w.sections.countdown.title:SetText(warningName() .. ": "
+  w.sections.countdown.title:SetText(Reminders.Engine.WarningName() .. ": "
     .. (cd == "" and (plans("countdown") or usualCountdown("off")) or cd == "0" and "off" or "from " .. cd))
   local glowing = c.glowOff and "nobody" or (names and #names > 0) and (#names .. " named")
     or (RF.Trim(c.glow) ~= "" and "check the names") or base.glowUnits and "Plan's (" .. #base.glowUnits .. " named)" or "nobody"

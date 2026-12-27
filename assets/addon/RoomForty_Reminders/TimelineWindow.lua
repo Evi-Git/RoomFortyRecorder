@@ -623,12 +623,14 @@ local function buildGrip(f)
       GameTooltip:Show()
     end
   end)
-  grip:SetScript("OnLeave", function()
+  local function leave()
     tex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-    if type(GameTooltip) == "table" then
+    if type(GameTooltip) == "table" and GameTooltip:IsOwned(grip) then
       GameTooltip:Hide()
     end
-  end)
+  end
+  grip:SetScript("OnLeave", leave)
+  grip:SetScript("OnHide", leave) -- combat closes the window under the pointer
   grip:SetScript("OnMouseDown", function(_, mouseButton)
     if mouseButton == "LeftButton" then
       RF.Widgets.CloseAllDropdowns() -- they hang where the toolbar was

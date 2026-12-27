@@ -689,9 +689,9 @@ function Canvas.Describe(model, row, hit)
       say("Voice: reads the text")
     end
     if line.countdown == 0 then
-      say("No spoken countdown")
+      say("No " .. string.lower(Reminders.Engine.WarningName()))
     elseif (line.countdown or 0) >= 1 then
-      say("Spoken countdown from " .. line.countdown)
+      say(Reminders.Engine.WarningName() .. " from " .. line.countdown)
     end
   end
   local moved, changed = Canvas.Changes(line)

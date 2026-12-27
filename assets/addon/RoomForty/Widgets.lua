@@ -1185,6 +1185,11 @@ function Widgets.CreateDropdown(parent, opts)
         end,
         onEscape = Widgets.CloseAllDropdowns,
       })
+      -- `/rf` stays open in combat, and the box would keep the movement keys.
+      menu.search:RegisterEvent("PLAYER_REGEN_DISABLED")
+      menu.search:SetScript("OnEvent", function(self)
+        self:ClearFocus()
+      end)
       menu.search:SetPoint("TOPLEFT", menu, "TOPLEFT", 5, -5)
       menu.search:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -5, -5)
       menu.none = menu:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

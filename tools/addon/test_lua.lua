@@ -4457,6 +4457,21 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(Window.IsOpen())
       assertEqual(_G.RoomFortyDB.timelineWindow.w, 1200)
       assertFalse(ui.sizing)
+      -- The corner's tooltip goes with the window, someone else's doesn't.
+      local realTip, owner, hidden = _G.GameTooltip, nil, 0
+      _G.GameTooltip = { SetOwner = function(_, o) owner = o end, AddLine = function() end, Show = function() end,
+        Hide = function() hidden = hidden + 1 end, IsOwned = function(_, o) return owner == o end }
+      ui.grip:Fire("OnEnter"); ui.grip:Fire("OnHide")
+      owner = "other"; ui.grip:Fire("OnHide")
+      _G.GameTooltip = realTip
+      assertEqual(hidden, 1)
+      -- The leftover edits' list ends where its button does, inside the smallest window.
+      local w = MRem.TimelineEdit.Frames()
+      local at, btn = w.orphans._points[1], w.orphanBtn
+      assertEqual(at.point .. " " .. at.relPoint, "TOPRIGHT BOTTOMRIGHT")
+      assertTrue(at.relTo == btn)
+      assertTrue(btn._points[1].x + btn:GetWidth() <= 1066 - 4)
+      assertTrue(btn._points[1].x + btn:GetWidth() - w.orphans:GetWidth() >= 0)
     end)
 
     test("timeline: /rf timeline test shows a made-up fight with every kind of line", function()
@@ -6143,6 +6158,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertTrue(menu:IsShown(), "nothing to take")
       search("raid")
       assertFalse(menu.none:IsShown())
+      assertTrue(menu.search._events.PLAYER_REGEN_DISABLED)
+      menu.search:Fire("OnEvent", "PLAYER_REGEN_DISABLED")
+      assertFalse(menu.search:HasFocus(), "combat takes the keys back")
       menu.search:Fire("OnEnterPressed")
       assertFalse(menu:IsShown())
       assertFalse(menu.search:HasFocus())
@@ -11441,6 +11459,13 @@ test("6.1b canvas: phase times come from the line, teammates are silent, empty l
   assertEqual(string.find(theirs, "Voice", 1, true), nil, theirs)
   assertEqual(string.find(theirs, "countdown", 1, true), nil, theirs)
   assertTrue(string.find(said({ kind = "cd", absT = 1, isMine = true, countdown = 5 }), "Spoken countdown from 5", 1, true) ~= nil)
+  RF.Profile.SetOverride("audio.warnStyle", "sound")
+  local ok, sound, none = pcall(function()
+    return said({ kind = "cd", absT = 1, isMine = true, countdown = 5 }), said({ kind = "cd", absT = 1, isMine = true, countdown = 0 })
+  end)
+  RF.Profile.SetOverride("audio.warnStyle", "countdown")
+  assertTrue(ok and string.find(sound, "Warning sound from 5", 1, true) ~= nil, sound)
+  assertTrue(string.find(none, "No warning sound", 1, true) ~= nil, none)
 
   local layout = Canvas.Layout(model, { pps = 4 })
   local empties = {}

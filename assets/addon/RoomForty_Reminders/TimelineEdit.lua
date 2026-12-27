@@ -1051,10 +1051,10 @@ local function buildStrip(footer)
   end)
 end
 
-local function buildOrphans(toolbar)
+local function buildOrphans()
   local pop = CreateFrame("Frame", "RoomFortyTimelineOrphans", ui.frame.body, "BackdropTemplate")
   pop:SetSize(520, 200)
-  pop:SetPoint("TOPLEFT", toolbar, "BOTTOMLEFT", 628, -2)
+  pop:SetPoint("TOPRIGHT", w.orphanBtn, "BOTTOMRIGHT", 0, -7) -- inside the smallest window
   pop:SetFrameLevel(ui.mouse:GetFrameLevel() + 80) -- over the editor (+30) and its spell list (+60)
   pop:EnableMouse(true)
   RF.Theme.ApplyGlassFrame(pop, "bgShell", { hairlineKey = "accentCyan" })
@@ -1130,7 +1130,7 @@ function Edit.Build(windowHost)
   w.simBtn:SetPoint("RIGHT", toolbar, "RIGHT", -8, 0)
 
   buildStrip(footer)
-  buildOrphans(toolbar)
+  buildOrphans()
 
   local ghostHost = CreateFrame("Frame", nil, ui.cursorHost)
   ghostHost:SetAllPoints(ui.cursorHost)

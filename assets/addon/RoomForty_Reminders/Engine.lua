@@ -541,6 +541,11 @@ function Engine.DefaultCountdown()
   return tonumber(getSetting("audio.countdownFrom", 5)) or 5
 end
 
+--- What comes in those last seconds: numbers aloud, or the sound picked in `/rf`.
+function Engine.WarningName()
+  return getSetting("audio.warnStyle", "countdown") == "sound" and "Warning sound" or "Spoken countdown"
+end
+
 --- Compute remaining seconds for a reminder entry given current runtime clocks.
 --- Returns `remaining` (number) or `nil` if the reminder's phase hasn't started yet.
 function Engine.RemainingFor(rem, now)
