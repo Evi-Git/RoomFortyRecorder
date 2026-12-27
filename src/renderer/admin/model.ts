@@ -395,6 +395,7 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: 'loot.ledger.add', label: 'Loot ledger entries added' },
   { value: 'loot.ledger.edit', label: 'Loot ledger entries changed' },
   { value: 'loot.ledger.delete', label: 'Loot ledger entries deleted' },
+  { value: 'loot.ledger.undone', label: 'Loot awards undone in game' },
   { value: 'loot.sim.import', label: 'Sims imported' },
   { value: 'loot.sim.delete', label: 'Sims removed' },
   { value: 'server.update', label: 'Server updates' },
@@ -605,6 +606,10 @@ export const describeAudit = (entry: AuditEntry, names: AuditNames): string => {
       return `${who} changed a loot ledger entry`;
     case 'loot.ledger.delete':
       return `${who} deleted a loot ledger entry`;
+    case 'loot.ledger.undone': {
+      const n = Number(d.removed) || 0;
+      return `${who} undid ${n || 'some'} loot ${n === 1 ? 'award' : 'awards'} in game`;
+    }
     case 'loot.sim.import':
       return `${who} imported a sim`;
     case 'loot.sim.delete':

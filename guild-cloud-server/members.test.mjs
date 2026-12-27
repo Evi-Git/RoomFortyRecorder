@@ -513,6 +513,36 @@ test('a failed save puts back only the people that change touched', async () => 
   await fsp.rm(storage, { force: true });
 });
 
+test('a refused override never stays on disk when a first sign-in is saved at the same moment', async () => {
+  const { members, storage } = await make({ flushMs: 60_000 });
+  const D = '100000000000000004';
+  const file = path.join(storage, 'members.json');
+  // The first write fails, the ones after it work: a folder is in the way.
+  const real = fsp.rename;
+  let failures = 1;
+  fsp.rename = async (...args) => {
+    if (failures > 0 && String(args[1]) === file) {
+      failures -= 1;
+      throw Object.assign(new Error('EBUSY'), { code: 'EIO' });
+    }
+    return real(...args);
+  };
+  try {
+    const refused = assert.rejects(members.setOverrides(A, { planEditAll: true }));
+    // Queued behind the failing write, with the override still in memory.
+    await new Promise((r) => { setImmediate(r); });
+    members.touch(D, 'Dee', '1.9.198');
+    await refused;
+    assert.deepEqual(members.overridesOf(A), {});
+    await new Promise((r) => { setTimeout(r, 100); });
+    const saved = JSON.parse(await fsp.readFile(file, 'utf8'));
+    assert.ok(saved.people[D], 'the first sign-in is saved');
+    assert.deepEqual(saved.people[A]?.overrides ?? {}, {}, 'the refused override is not');
+  } finally {
+    fsp.rename = real;
+  }
+});
+
 test('a renamed guid never leaves two entries with one key on a person', async () => {
   const { members } = await make();
   await members.reportCharacter(me(A), { guid: G1, name: 'Evi', realm: 'Area 52' });

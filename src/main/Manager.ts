@@ -231,18 +231,10 @@ export default class Manager {
 
     if (!retail) return;
 
-    if (LogHandler.activity) {
-      console.info('[Manager] Already recording, not running a test');
-      return;
-    }
-
-    console.info('[Manager] Running retail test');
-    runRetailRecordingTest(
-      category,
-      retail.combatLogWatcher,
-      endTest,
-      () => LogHandler.activity?.startDate,
-    );
+    runRetailRecordingTest(category, retail.combatLogWatcher, endTest, {
+      busy: () => LogHandler.busy,
+      start: () => LogHandler.activity?.startDate,
+    });
   }
 
   /**

@@ -251,6 +251,11 @@ describe('addon-only updates (addonUpdater)', () => {
     expect(toolkitCanRun({ minToolkit: '1.9.194' }, '1.9.194')).toBe(true);
     expect(toolkitCanRun({ minToolkit: '1.9.195' }, '1.9.194')).toBe(false);
     expect(toolkitCanRun({ minToolkit: '1.10.0' }, '1.9.200')).toBe(false);
+    // Odd versions are read, or ignored; they never throw.
+    expect(toolkitCanRun({ minToolkit: '1.09.194' }, '1.9.193')).toBe(false);
+    expect(
+      toolkitCanRun({ minToolkit: '1.9.99999999999999999' }, '1.9.1'),
+    ).toBe(true);
     expect(toolkitCanRun({ minToolkit: '1.10' }, 'v1.9.200')).toBe(false);
     expect(toolkitCanRun({ minToolkit: '1.9' }, '1.9.0')).toBe(true);
     expect(toolkitCanRun({ minToolkit: 'soon' }, '1.9.194')).toBe(true);

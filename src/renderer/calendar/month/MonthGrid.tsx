@@ -54,8 +54,9 @@ const WhosOut = ({ info }: { info: NightInfo }) => (
         : 'Everyone is in'
     }
   >
-    {info.out.names.map((name) => (
-      <span key={name} className="flex min-w-0 items-center gap-x-1">
+    {info.out.names.map((name, i) => (
+      // Two raiders can share a name.
+      <span key={`${name}-${i}`} className="flex min-w-0 items-center gap-x-1">
         <span
           className={cn('h-1.5 w-1.5 shrink-0 rounded-full', POSTED_DOT.out)}
         />

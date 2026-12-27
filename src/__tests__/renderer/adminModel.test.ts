@@ -830,6 +830,13 @@ describe('loot activity', () => {
     expect(say('loot.ledger.delete', 'a-1')).toBe(
       'Evi deleted a loot ledger entry',
     );
+    expect(say('loot.ledger.undone', 'ledger', { removed: 2 })).toBe(
+      'Evi undid 2 loot awards in game',
+    );
+    expect(say('loot.ledger.undone', 'ledger', { removed: 1 })).toBe(
+      'Evi undid 1 loot award in game',
+    );
+    expect(AUDIT_ACTIONS.map((a) => a.value)).toContain('loot.ledger.undone');
     expect(say('loot.sim.import', 'haaaaaa1')).toBe('Evi imported a sim');
     expect(AUDIT_ACTIONS.map((a) => a.value)).toContain('loot.ledger.delete');
   });

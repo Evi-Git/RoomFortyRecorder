@@ -367,6 +367,12 @@ export default class WowAddonSync {
 
   private serverSupportsBundle = true;
 
+  /** One award scan at a time: two would send the same awards twice. */
+  private awardScanInFlight = false;
+
+  /** A SavedVariables change arrived while an award scan was running. */
+  private pendingAwardScan = false;
+
   private ingestedAwardIds = new Set<string>();
 
   /** Undone ids the server has recorded; apart from the awards already sent. */
@@ -424,6 +430,18 @@ export default class WowAddonSync {
     return resolved;
   }
 
+  /**
+   * What to say while not connected. "Signed out" only when that is known: at
+   * launch the sign-in is still being checked, and an unreachable server says
+   * nothing about it.
+   */
+  private notConnectedState(): 'signedOut' | 'waiting' {
+    const { state } = CloudClient.getInstance().signInSnapshot();
+    return state === 'connecting' || state === 'offline'
+      ? 'waiting'
+      : 'signedOut';
+  }
+
   private buildInitialStatus(): AddonSyncStatus {
     const autoSync = Boolean(this.cfg.get<boolean>('addonAutoSync'));
     const override = String(this.cfg.get<string>('wowRetailPath') ?? '');
@@ -435,7 +453,7 @@ export default class WowAddonSync {
       ? findSavedVariablesLocations(resolved.dir)
       : [];
 
-    let state: AddonSyncStatus['state'] = 'signedOut';
+    let state: AddonSyncStatus['state'] = this.notConnectedState();
     if (!resolved.dir) state = 'noWowPath';
     else if (!autoSync) state = 'disabled';
 
@@ -657,6 +675,7 @@ export default class WowAddonSync {
         if (this.svTimer) clearTimeout(this.svTimer);
         this.svTimer = null;
         this.canImportAwards = false;
+        this.forgetSentAwards();
         this.clearServerPersonal();
         // Both just cleared come only from a bundle 200: a 304 here would
         // leave the personal copy (and award scope) empty until the guild's
@@ -678,6 +697,7 @@ export default class WowAddonSync {
         this.signInSession += 1;
         this.lastEtag = null;
         this.canImportAwards = false;
+        this.forgetSentAwards();
         this.clearServerPersonal();
         this.pendingPersonalScan = false;
         this.hadLiveOpen = false;
@@ -927,7 +947,7 @@ export default class WowAddonSync {
     } else if (!autoSync && this.status.state !== 'synced') {
       nextState = 'disabled';
     } else if (!connected) {
-      nextState = 'signedOut';
+      nextState = this.notConnectedState();
     } else if (!hasAddon) {
       nextState = 'standby';
     } else if (
@@ -1123,7 +1143,10 @@ export default class WowAddonSync {
 
     const client = CloudClient.getInstance();
     if (client.signInSnapshot().state !== 'connected') {
-      return this.updateStatus({ state: 'signedOut', error: null });
+      return this.updateStatus({
+        state: this.notConnectedState(),
+        error: null,
+      });
     }
 
     // C5: Never silently reinstall bundled addons when auto-sync is off and
@@ -1553,9 +1576,35 @@ export default class WowAddonSync {
    * `POST /loot/ledger/import`.
    */
   public async scanSavedVariablesAwards(): Promise<void> {
+    if (this.awardScanInFlight) {
+      this.pendingAwardScan = true;
+      return;
+    }
+    this.awardScanInFlight = true;
+    try {
+      do {
+        this.pendingAwardScan = false;
+        await this.runAwardScan();
+      } while (this.pendingAwardScan && this.started);
+    } finally {
+      this.awardScanInFlight = false;
+    }
+  }
+
+  /** What was sent belongs to the account and server it was sent to. */
+  private forgetSentAwards(): void {
+    this.ingestedAwardIds.clear();
+    this.sentUndoneIds.clear();
+    this.undoneDeferred = false;
+  }
+
+  private async runAwardScan(): Promise<void> {
     if (!this.canImportAwards || !this.status.autoSync) return;
     const client = CloudClient.getInstance();
     if (client.signInSnapshot().state !== 'connected') return;
+    // Signed out or switched account meanwhile: stop, and remember nothing.
+    const session = this.signInSession;
+    const stale = () => this.signInSession !== session;
 
     const fresh: SavedVariablesAward[] = [];
     const batchSeen = new Set<string>();
@@ -1585,6 +1634,7 @@ export default class WowAddonSync {
       }
     }
 
+    if (stale()) return;
     const undone = this.undoneDeferred ? [] : [...undoneSeen];
     if (fresh.length === 0 && undone.length === 0) return;
 
@@ -1595,6 +1645,7 @@ export default class WowAddonSync {
       Math.ceil(undone.length / MAX_UNDONE_PER_POST),
     );
     let totalImported = 0;
+    let totalNew = 0;
     let totalUndone = 0;
 
     try {
@@ -1623,7 +1674,9 @@ export default class WowAddonSync {
             },
             { area: 'loot', viewAsRole: null, timeout: 30000 },
           );
+          if (stale()) return;
         } catch (error) {
+          if (stale()) return;
           // An older server refuses a call without awards.
           if (
             batch.length === 0 &&
@@ -1640,6 +1693,8 @@ export default class WowAddonSync {
           rememberId(this.ingestedAwardIds, award.rfAwardId);
         }
         totalImported += batch.length;
+        // Awards sent again (another account, an app restart) are not new.
+        totalNew += answer?.imported ?? batch.length;
 
         if (undoneBatch.length === 0) continue;
         if (Array.isArray(answer?.undone)) {
@@ -1657,10 +1712,10 @@ export default class WowAddonSync {
       console.info(
         `[WowAddonSync] Auto-imported ${totalImported} loot award(s) and sent ${totalUndone} undone from SavedVariables`,
       );
-      if (totalImported === 0) return;
+      if (totalNew === 0) return;
       this.updateStatus({
         lastAwardImportAt: Date.now(),
-        importedAwardsCount: this.status.importedAwardsCount + totalImported,
+        importedAwardsCount: this.status.importedAwardsCount + totalNew,
       });
     } catch (error) {
       if (axios.isAxiosError(error)) {
@@ -1755,7 +1810,9 @@ export default class WowAddonSync {
       };
       if (res.status === 403 || res.status === 404) {
         // No Discord identity (403) or older server (404): stop until the next
-        // bundle shows `personal` again.
+        // bundle shows `personal` again. Ask for that bundle in full: a 304
+        // would say nothing about it.
+        this.lastEtag = null;
         this.clearServerPersonal();
         return;
       }
@@ -1890,10 +1947,11 @@ export default class WowAddonSync {
         };
       }
       if (res.status === 403 || res.status === 404) {
+        this.lastEtag = null;
         this.clearServerPersonal();
         return {
           ok: false,
-          error: "This guild server doesn't keep personal edits yet.",
+          error: "This guild server isn't sending personal edits yet.",
         };
       }
       if (res.status < 200 || res.status >= 300) {
