@@ -47,8 +47,9 @@ local RETRY_RESULTS = {
   [11] = true, -- AddOnMessageLockdown
 }
 
--- Timers go out ahead of a plan that is still being sent.
-local URGENT = { PULL = true, BREAK = true }
+-- What goes out ahead of a plan that is still being sent: timers first, then the
+-- version check, as a ready check starts both and the pull is soon after.
+local URGENT = { PULL = 1, BREAK = 1, VER_REQ = 2, VER_RES = 2 }
 
 -- Seconds after which a message says something untrue ("10 seconds to the pull")
 -- and isn't sent any more, for example after the fight that held it up.
@@ -633,7 +634,7 @@ function Comms.Send(kind, data, channel, target, onSent)
   local at = #outboundQueue + 1
   if URGENT[kind] then
     waiting, at = false, 1
-    while outboundQueue[at] and URGENT[outboundQueue[at].kind] do
+    while outboundQueue[at] and (URGENT[outboundQueue[at].kind] or 3) <= URGENT[kind] do
       at = at + 1
     end
   end
