@@ -232,6 +232,17 @@ local function plans(field)
   return "Plan's (" .. v .. ")"
 end
 
+-- What a line without a countdown of its own does, or `off` when it stays silent.
+local function usualCountdown(off)
+  local from = Reminders.Engine.DefaultCountdown()
+  return from >= 1 and "from " .. from or off
+end
+
+-- What comes in the last seconds: numbers aloud, or the sound picked in `/rf`.
+local function warningName()
+  return setting("audio.warnStyle", "countdown") == "sound" and "Warning sound" or "Spoken countdown"
+end
+
 -- The spec tag TagMatcher matches for you; "" with no spec to name.
 local function mySpec()
   local id = ui.identity and tonumber(ui.identity.specId) or 0
@@ -482,11 +493,11 @@ local function stylePreview()
   local big = mode == "text" or mode == "icontext"
   p.big[big and "Show" or "Hide"](p.big)
   p.cell[(mode ~= "bar" and mode ~= "icon" and not big) and "Show" or "Hide"](p.cell)
-  local countdown = tonumber(c.countdown) or (draft.plan and fixed.countdown) or setting("audio.countdownFrom", 5)
+  local countdown = tonumber(c.countdown) or (draft.plan and fixed.countdown) or Reminders.Engine.DefaultCountdown()
   countdown = tonumber(countdown) or 0
   local silent = not setting("audio.countdownEnabled", true) or not RF.Audio.IsAudioAllowed("Reminders")
-  w.caption:SetText(countdown < 1 and "No countdown"
-    or ("Countdown from " .. countdown .. (silent and ": off in /rf" or "")))
+  w.caption:SetText(countdown < 1 and "No " .. string.lower(warningName())
+    or (warningName() .. " from " .. countdown .. (silent and ": off in /rf" or "")))
   local group = GROUPS[mode]
   local off = group ~= nil and setting(group[1], true) == false
   w.offRow[off and "Show" or "Hide"](w.offRow)
@@ -684,8 +695,8 @@ local function refresh()
   local sound = c.sound == NO_SOUND and "none" or c.sound ~= "" and c.sound or plans("soundName") or "none"
   w.sections.sound.title:SetText("Sound: " .. sound)
   local cd = c.countdown
-  w.sections.countdown.title:SetText("Countdown: "
-    .. (cd == "" and (plans("countdown") or "default") or cd == "0" and "off" or "from " .. cd))
+  w.sections.countdown.title:SetText(warningName() .. ": "
+    .. (cd == "" and (plans("countdown") or usualCountdown("off")) or cd == "0" and "off" or "from " .. cd))
   local glowing = c.glowOff and "nobody" or (names and #names > 0) and (#names .. " named")
     or (RF.Trim(c.glow) ~= "" and "check the names") or base.glowUnits and "Plan's (" .. #base.glowUnits .. " named)" or "nobody"
   w.sections.glow.title:SetText("Glow: " .. glowing)
@@ -778,12 +789,7 @@ local function fillOptions()
     sounds[#sounds + 1] = { list[i], list[i] }
   end
   w.drops.sound:SetOptions(withValue(sounds, c.sound))
-  local default
-  if draft.plan then
-    default = plans("countdown") or "Plan's"
-  else
-    default = "Default (" .. setting("audio.countdownFrom", 5) .. ")"
-  end
+  local default = plans("countdown") or "Default (" .. usualCountdown("Off") .. ")"
   local counts = { { "", default }, { "0", "Off" } }
   for i = 1, 10 do
     counts[#counts + 1] = { tostring(i), "From " .. i }
@@ -1446,7 +1452,7 @@ local function buildForm()
   info:SetText('A chosen sound replaces the voice, unless "Prefer Spoken Voice Over Sound Pack" is on in /rf. '
     .. "With the voice off and no sound, the raid warning sound plays.")
 
-  local countdown = section("countdown", "Countdown", 28)
+  local countdown = section("countdown", "Spoken countdown", 28)
   row = newRow(26, nil, countdown.content, SECTION_W)
   place(row, countdown.content, 0)
   drop(row, "countdown", 0, 160)
@@ -1544,14 +1550,28 @@ end
 
 -- ---- Opening ------------------------------------------------------------------------
 
-local function show(T, line)
-  build()
-  Edit().CloseOrphans() -- it would cover us
-  local view = state.view
+-- From under the toolbar down to the footer; returns the offset of its top.
+local function fitHeight()
   local top = -(host.above - Canvas.RULER_H)
   local height = ui.frame:GetHeight() + top - host.below
   w.frame:SetHeight(height)
   w.viewH = height - (HEADER_H + PREVIEW_H + 6) - (FOOT_H + 2) -- of the scrolled form
+  return top
+end
+
+--- The window has another size.
+function Editor.Resized()
+  if w.frame and draft then
+    fitHeight()
+    w.scroll.UpdateScrollRange()
+  end
+end
+
+local function show(T, line)
+  build()
+  Edit().CloseOrphans() -- it would cover us
+  local view = state.view
+  local top = fitHeight()
   w.frame:ClearAllPoints()
   -- Beside the line: on the left when it is in the right half.
   if Canvas.NAMES_W + (T - view.from) * view.pps > ui.frame:GetWidth() / 2 then

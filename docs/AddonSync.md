@@ -445,7 +445,7 @@ Nothing is sent for it beyond `L_GIVEN`.
 
 ## `/rf timeline`
 
-`/rf timeline [boss id] [14|15|16|17]` shows one boss: a lane per boss ability,
+`/rf timeline [test|boss id [14|15|16|17]]` shows one boss: a lane per boss ability,
 your cooldowns and notes, your own reminders, and everyone else (folded). The
 mouse wheel zooms, the wheel over the names (or with Shift) scrolls,
 right-dragging moves, and hovering explains a line.
@@ -457,6 +457,13 @@ right-dragging moves, and hovering explains a line.
   moment and puts yours back; an open journal is left alone.
 - It doesn't open in combat or during an encounter, and closes when either
   starts. Boss, zoom and scroll are kept until you log out or `/reload`.
+- Drag the bottom-right corner to resize it (`RoomFortyDB.timelineWindow`, one size
+  per account, kept inside the screen); double-click the corner for the usual
+  1160 x 660. A fitted view stays fitted, a zoomed one keeps its time and zoom.
+- `/rf timeline test`, also last in the boss list, is a practice fight
+  (`TimelinePractice.lua`): a made-up boss with a plan for whoever looks, some
+  changes already made to it, and Simulate. Its lines and every edit are in a table
+  of their own, gone on `/reload`: never in `RoomFortyDB`, never sent.
 - The recharge tail and the red "still recharging" mark use the planner's rule
   and `SpellCooldowns.lua` (generated from `tools/plan-spells/catalog.tsv` by
   `tools/addon/build-spell-cooldowns.mjs`). Only your own lines and plan rows of
@@ -526,6 +533,14 @@ Reminder editor (`TimelineEditor.lua`):
   start) and says so instead of moving what you typed.
 - It doesn't open while a pull timer runs. It says when the chosen style is turned
   off in `/rf`, when the countdown is silent and when the line is muted or hidden.
+- A dropdown with more than 12 choices (sounds, the boss list, the sound, font and
+  bar pickers in `/rf`) has a search box: every word typed must be in the name, in
+  any order and case. Enter takes the first match, Escape closes the list.
+- Spoken countdowns are off unless a line has a `countdown` of its own (yours or
+  the plan's), or `audio.countdownEvery` ("Count Down Every Reminder") is on.
+  `audio.countdownEnabled` off still silences them all, and Warning Style "Sound
+  file" still plays before every line. The numbers on screen don't depend on any
+  of these.
 - The spell list (`TimelineSpellbook.lua`) is read from your spellbook when the
   editor opens. If that fails, type the spell ID.
 

@@ -1299,7 +1299,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [boss] [difficulty] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf timers [on|off|test|check|stats] · /rf loot [on|off|test|answer|council|trades|add] · /rf mute")
+    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [test|boss [difficulty]] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf timers [on|off|test|check|stats] · /rf loot [on|off|test|answer|council|trades|add] · /rf mute")
   end
 end
 
