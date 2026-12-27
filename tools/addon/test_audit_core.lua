@@ -268,6 +268,106 @@ test("audit F9: the bus no longer takes Blizzard's timeline and warning events",
   end
 end)
 
+test("audit F7: an invite in combat doesn't walk the guild roster", function()
+  local reads = 0
+  local env, fire = client(AUTOINVITE, {
+    InCombatLockdown = function() return true end,
+    GetNumGuildMembers = function() return 1 end,
+    GetGuildRosterInfo = function() reads = reads + 1; return "Friend-Area52", "Raider", 3 end,
+  })
+  env.RoomForty.Profile.SetOverride("qol.autoAcceptGuildInvites", true)
+  fire("PARTY_INVITE_REQUEST", "Friend-Area52")
+  assertEqual(reads, 0)
+end)
+
+test("audit F2: hidden spell and item names at a ready check are not compared", function()
+  local env = client({ "RoomForty/Init", "RoomForty/Profile", "RoomForty/ReadyCheck" }, {
+    C_Spell = { GetSpellName = function() return SECRET end },
+    C_Item = { GetItemCount = function() return 1 end, GetItemNameByID = function() return SECRET end },
+    GetActionInfo = function() end,
+  }, { strict = true })
+  assertTrue(pcall(env.RoomForty.ReadyCheck.BuildAuditChips))
+end)
+
+test("audit loot: Hide votes on and off again leaves no override", function()
+  local env = client({ "RoomForty/Init", "RoomForty/Profile" })
+  local P = env.RoomForty.Profile
+  P.Init()
+  P.SetOverride("loot.hideVotes", true)
+  P.SetOverride("loot.hideVotes", false)
+  assertEqual(P.GetActiveProfile().overrides["loot.hideVotes"], nil)
+end)
+
+test("audit loot: a bare sender name is only a player of our own realm", function()
+  for _, raid in ipairs({ true, false }) do
+    local group, leader = {}, nil
+    local env = client({ "RoomForty/Init", "RoomForty/Profile", "RoomForty/Comms" }, {
+      IsInGroup = function() return true end,
+      IsInRaid = function() return raid end,
+      GetNumGroupMembers = function() return #group end,
+      UnitIsGroupLeader = function(unit) return unit == leader end,
+    })
+    local prefix = raid and "raid" or "party"
+    env.UnitName = function(unit)
+      if unit == "player" then return "Tester" end
+      local m = group[tonumber(string.match(unit, "%d+$"))]
+      if m then return m[1], m[2] end
+    end
+    local allowed = env.RoomForty.Comms.IsAuthorizedOfficerSender
+
+    group, leader = { { "Bob", "OtherRealm" } }, prefix .. "1"
+    assertFalse(allowed("Bob"), prefix)
+    assertTrue(allowed("Bob-OtherRealm"), prefix)
+    for _, realm in ipairs({ false, "", "Area52" }) do
+      group = { { "Bob", realm or nil } }
+      assertTrue(allowed("Bob"), prefix)
+      assertTrue(allowed("Bob-Area52"), prefix)
+    end
+    -- A namesake from elsewhere listed first doesn't stand in the way.
+    group, leader = { { "Bob", "OtherRealm" }, { "Bob" } }, prefix .. "2"
+    assertTrue(allowed("Bob"), prefix)
+    leader = prefix .. "1"
+    assertFalse(allowed("Bob"), prefix)
+  end
+end)
+
+t.mocked(function(mock)
+  test("audit combat: Preview's button leaves Settings open in combat", function()
+    local real = _G.InCombatLockdown
+    mock.RF.Settings.Open()
+    local frame = _G.RoomFortySettingsFrame
+    _G.InCombatLockdown = function() return true end
+    frame.previewBtn:Fire("OnClick", "LeftButton")
+    local stayed = frame:IsShown()
+    _G.InCombatLockdown = real
+    assertTrue(stayed)
+    frame.previewBtn:Fire("OnClick", "LeftButton")
+    assertFalse(frame:IsShown())
+    mock.RF.Preview.Exit(false)
+  end)
+
+  test("audit qol: a test notice that ran out while unlocked goes on lock", function()
+    local after, expire = _G.C_Timer.After, nil
+    _G.C_Timer.After = function(delay, fn) if delay == 0 then fn() else expire = fn end end
+    mock.RF.QoL.Consumables.HandleTestCommand("")
+    local banner = _G.RoomFortyQoLNoticeBanner
+    assertTrue(mock.RF.Mover.Unlock())
+    expire()
+    local upForTheMover = banner:IsShown()
+    mock.RF.Mover.Lock()
+    assertTrue(upForTheMover)
+    assertFalse(banner:IsShown())
+    -- One still running stays through a lock.
+    mock.RF.QoL.Consumables.HandleTestCommand("")
+    mock.RF.Mover.Unlock()
+    mock.RF.Mover.Lock()
+    assertTrue(banner:IsShown())
+    mock.RF.QoL.Consumables.HideBanner()
+    mock.RF.QoL.Consumables.ResetForTests()
+    _G.C_Timer.After = after
+  end)
+end)
+
 -- ---- The Escape stack -------------------------------------------------------
 
 t.mocked(function(mock)

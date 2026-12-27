@@ -50,6 +50,7 @@ Profile.DEFAULTS = {
   ["modules.Loot.enabled"] = false, -- Off until the guild moves over from RCLootCouncil
   ["modules.Loot.muted"] = false,
   ["loot.run"] = true, -- Loot leader only: roll on every drop and ask the raid. On, so a new leader sets nothing up
+  ["loot.hideVotes"] = false, -- the council window's Hide votes button
   ["modules.Timers.enabled"] = false,
   ["modules.Timers.muted"] = false,
 
