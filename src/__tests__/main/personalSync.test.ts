@@ -30,6 +30,13 @@ describe('personalSync', () => {
     expect(sv.buckets['3011-16']).toEqual(wire['3011-16']);
   });
 
+  test('no sound ("") and no glow are read from SavedVariables as written', () => {
+    expect(sv.buckets['3011-16'].overrides['cd:cquiet0']).toEqual({
+      soundName: '',
+      glowOff: true,
+    });
+  });
+
   test('tombstone bucket is kept with empty overrides and custom', () => {
     expect(sv.buckets['3010-15']).toEqual({
       rev: 1766260000003,

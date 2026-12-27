@@ -19,7 +19,8 @@
       "rev": 1766260000002,
       "overrides": {
         "cd:cfull00": { "text": "Stone", "itemId": 5512, "displayType": "icontext", "colors": [0.5, 0.25, 1, 1], "duration": 12, "ttsDisabled": true, "ttsText": "stone", "ttsTimer": 1.5, "soundName": "Raid Warning", "countdown": 3, "glowUnits": ["Mate", "Bob-Area52"], "tag": "65" },
-        "cd:cspell0": { "spellId": 31884 }
+        "cd:cspell0": { "spellId": 31884 },
+        "cd:cquiet0": { "soundName": "", "glowOff": true }
       },
       "custom": [
         { "id": "own:1766260000:1", "kind": "reminder", "source": "added", "at": 1766260000, "baseRev": 1766250000000, "timer": "pull", "t": 90, "ph": 1, "pt": 90, "prePull": false, "text": "Healthstone", "spellId": 6262, "duration": 8, "displayType": "circle", "colors": [0.973, 0.443, 0.443, 1], "tag": "65", "ttsDisabled": true, "ttsText": "Use your stone", "ttsTimer": 1.5, "soundName": "Raid Warning", "countdown": 3, "glowUnits": ["Mate", "Bob-Area52"] }

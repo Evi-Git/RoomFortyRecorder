@@ -332,6 +332,10 @@ describe('mutations', () => {
       glowUnits: ['Mate', 'Bob-Area52'],
       tag: '65',
     });
+    expect(
+      view.bosses[1].overrides.find((o) => o.reminderId === 'cd:cquiet0')
+        ?.fields,
+    ).toEqual({ soundName: '', glowOff: true });
     expect(view.pasteCount).toBe(2);
     const cleared = clearPastes(buckets, 1);
     expect(cleared?.['3009-16'].custom).toEqual([]);

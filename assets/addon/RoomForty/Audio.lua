@@ -371,6 +371,9 @@ function Audio.PlayCue(opts)
   end
 
   local function tryFallbackSound()
+    if opts.noFallback == true then
+      return nil -- the raider chose no sound
+    end
     local fallbackId = opts.fallbackSoundId or (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
     return tryFile(fallbackId, nil, "sound")
   end
