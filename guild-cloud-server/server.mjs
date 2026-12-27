@@ -309,7 +309,7 @@ const fail = (res, status, message) => json(res, status, { error: message });
 
 const withCors = (headers = {}) => ({
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-View-As-Role, X-App-Version',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-View-As-Role, X-App-Version, X-Addon-Version',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   ...headers,
 });
@@ -390,7 +390,8 @@ const authorized = async (req, res) => {
   req.cloudUserName = session.userName;
   req.cloudUserId = session.discordId;
   const appVersion = req.headers['x-app-version'];
-  members.touch(session.discordId, session.userName, typeof appVersion === 'string' ? appVersion : null);
+  const addonVersion = req.headers['x-addon-version'];
+  members.touch(session.discordId, session.userName, typeof appVersion === 'string' ? appVersion : null, typeof addonVersion === 'string' ? addonVersion : null);
   return true;
 };
 

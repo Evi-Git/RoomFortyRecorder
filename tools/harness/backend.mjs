@@ -32,8 +32,8 @@ export const SECRET = 'harness-secret';
 // - LOG_DAYS=0 (every run): the default 30-day clean-up deleted the full log
 //   right after upload for any pull whose log date is older than that.
 // - DIFFICULTIES (only with --shift-dates, i.e. the repo test logs): the
-//   default is Mythic only, so the Heroic test logs were "skipped". Real-log
-//   runs keep the server default so their seed is unchanged.
+//   default leaves out LFR. Real-log runs keep the server default so their
+//   seed is unchanged.
 export const serverEnv = (shiftDates = false) => ({
   GUILD_CLOUD_PULLDESK_LOG_DAYS: '0',
   ...(shiftDates ? { GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic,heroic,normal,lfr' } : {}),

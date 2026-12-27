@@ -60,6 +60,8 @@ export type PlanEditor = {
   myKeys: ReadonlySet<string>;
   /** Couldn't ask who I am: an empty `myKeys` says nothing (useRosterMe). */
   meFailed: boolean;
+  /** Not answered yet: an empty `myKeys` says nothing either. */
+  meLoading: boolean;
   reloadMe: () => void;
   /** canEditCd with this person's grants (cd null = a new one). */
   mayEditCd: (

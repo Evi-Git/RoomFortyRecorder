@@ -53,6 +53,11 @@ export default abstract class LogHandler {
    */
   public static finishing = 0;
 
+  /** Recording, or still wrapping up the last one: no moment for a test. */
+  public static get busy(): boolean {
+    return Boolean(LogHandler.activity) || LogHandler.finishing > 0;
+  }
+
   public combatLogWatcher: CombatLogWatcher;
 
   protected player: Combatant | undefined;

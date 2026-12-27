@@ -69,3 +69,8 @@ export const itemAbbr = (name: string) => {
       : name.slice(0, 2);
   return letters.toUpperCase();
 };
+
+/** Typed or pasted plan text as the server takes it: a pasted tab is a space. */
+export const planText = (text: string) =>
+  // eslint-disable-next-line no-control-regex -- the server refuses control characters
+  text.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();

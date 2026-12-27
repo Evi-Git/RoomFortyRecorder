@@ -6,6 +6,9 @@
  * Usage:
  *   node tools/addon/build-manifest.mjs          # regenerate assets/addon/manifest.json
  *   node tools/addon/build-manifest.mjs --check  # exit 1 if manifest.json is stale
+ *
+ * Both refuse when a .toc or RoomForty/Init.lua has another version than
+ * RoomForty.toc: the suite has one version.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -62,8 +65,28 @@ const buildManifest = () => {
   return minToolkit ? { version, interfaceVersion, minToolkit, files } : { version, interfaceVersion, files };
 };
 
+/** Every file whose version isn't the suite's, as one line each. */
+const versionProblems = ({ version, files }) => {
+  const found = Object.keys(files)
+    .filter((rel) => rel.toLowerCase().endsWith('.toc'))
+    .map((rel) => [rel, /^##\s*Version:\s*(\S+)/m]);
+  found.push(['RoomForty/Init.lua', /^\s*RF\.VERSION\s*=\s*"([^"]+)"/m]);
+  return found.flatMap(([rel, pattern]) => {
+    const full = path.join(ADDON_ROOT, rel);
+    const theirs = fs.existsSync(full) ? fs.readFileSync(full, 'utf8').match(pattern)?.[1] : undefined;
+    return theirs === version ? [] : [`assets/addon/${rel} has ${theirs ? `version ${theirs}` : 'no version'}`];
+  });
+};
+
 const checkOnly = process.argv.includes('--check');
-const expected = `${JSON.stringify(buildManifest(), null, 2)}\n`;
+const manifest = buildManifest();
+const expected = `${JSON.stringify(manifest, null, 2)}\n`;
+
+const problems = versionProblems(manifest);
+if (problems.length > 0) {
+  console.error(`RoomForty.toc says ${manifest.version}, but ${problems.join('; ')}. Use one version everywhere.`);
+  process.exit(1);
+}
 
 if (checkOnly) {
   let actual = '';

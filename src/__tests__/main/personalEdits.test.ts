@@ -338,3 +338,35 @@ describe('mutations', () => {
     expect(cleared?.['3009-16'].rev).toBe(1766260000002);
   });
 });
+
+test('a line shows showSpellId, then its item, then spellId, as the planner does', () => {
+  const index = buildPlanIndex(
+    bundle([
+      plan({
+        cds: {
+          a: { row: 'r1', t: 1, spellId: 6262, itemId: 5512 },
+          b: { row: 'r1', t: 2, spellId: 6262, itemId: 5512, showSpellId: 9 },
+        },
+        notes: {
+          n1: { t: 3, text: 'Pot', itemId: 5512 },
+          n2: { t: 4, text: 'Kick', itemId: 5512, spellId: 9 },
+        },
+      }),
+    ]),
+  );
+  const shown = (id: string) => [
+    index['1-16'][id].spellId,
+    index['1-16'][id].itemId,
+  ];
+  expect(shown('cd:a')).toEqual([6262, 5512]);
+  expect(shown('cd:b')).toEqual([9, null]);
+  expect(shown('note:n1')).toEqual([null, 5512]);
+  expect(shown('note:n2')).toEqual([9, null]);
+
+  const view = describePersonal(
+    { '1-16': { rev: 1, overrides: { 'cd:a': { muted: true } }, custom: [] } },
+    index,
+    null,
+  );
+  expect(view.bosses[0].overrides[0].itemId).toBe(5512);
+});

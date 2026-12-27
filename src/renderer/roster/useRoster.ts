@@ -48,6 +48,8 @@ export type RosterMe = {
    * answer while the sign-in is only being checked again.
    */
   failed: boolean;
+  /** No answer yet: nothing to say about who this is, not even a failure. */
+  loading: boolean;
   /** Ask again. */
   reload: () => void;
 };
@@ -74,6 +76,7 @@ export const useRosterMe = (): RosterMe => {
     characters: { name: string; realm: string }[];
   }>({ discordId: null, userName: '', characters: [] });
   const [failed, setFailed] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
   // Has the server told us who this is, since the last sign-out?
   const known = React.useRef(false);
   const generation = React.useRef(0);
@@ -83,6 +86,7 @@ export const useRosterMe = (): RosterMe => {
     (ipc.invoke('pullDesk', [{ action: 'membersMe' }]) as Promise<MeAnswer>)
       .then((r) => {
         if (mine !== generation.current) return;
+        setLoading(false);
         if (!r.ok) {
           if (r.signedOut) {
             known.current = false;
@@ -103,7 +107,9 @@ export const useRosterMe = (): RosterMe => {
         });
       })
       .catch(() => {
-        if (mine === generation.current) setFailed(!known.current);
+        if (mine !== generation.current) return;
+        setLoading(false);
+        setFailed(!known.current);
       });
   }, []);
   // Load now, whenever the permissions change (sign-in, another account, View
@@ -129,6 +135,7 @@ export const useRosterMe = (): RosterMe => {
   return {
     ...me,
     failed,
+    loading,
     reload: load,
     rosterView: allows(permissions, 'rosterView'),
     rosterEdit: allows(permissions, 'rosterEdit'),

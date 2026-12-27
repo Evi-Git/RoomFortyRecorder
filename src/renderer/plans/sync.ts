@@ -9,7 +9,12 @@
 // wins per path, as on the server).
 import type { CollabOp, PlanData } from './model';
 
-export type Batch = { opId: string; ops: CollabOp[] };
+export type Batch = {
+  opId: string;
+  ops: CollabOp[];
+  /** Undo, redo, a later split batch: edits to removed items are left out. */
+  skipGone?: boolean;
+};
 
 /** One accepted batch, as `GET .../ops?since=` and the live `doc` event carry it. */
 export type ServerBatch = {
@@ -153,18 +158,52 @@ const isHalfMade = (doc: unknown, op: CollabOp, type: string) =>
       valueAt(doc, op.path.slice(0, pattern.length)) === undefined,
   );
 
+const applyWhole = <T>(root: T, ops: readonly CollabOp[], type: string): T =>
+  ops.reduce(
+    (doc, op) => (isHalfMade(doc, op, type) ? doc : applyOp(doc, op)),
+    root,
+  );
+
 /**
  * What the page shows. A waiting change to an item someone else has removed
  * is left out (the server is about to refuse it): drawing an item with one
  * field would crash the page.
  */
 export const viewOf = <T = PlanData>(state: SyncState<T>, type: string): T =>
-  state.pending
-    .flatMap((batch) => batch.ops)
-    .reduce(
-      (doc, op) => (isHalfMade(doc, op, type) ? doc : applyOp(doc, op)),
-      state.base,
-    );
+  applyWhole(
+    state.base,
+    state.pending.flatMap((batch) => batch.ops),
+    type,
+  );
+
+/**
+ * A `skipGone` batch about to be sent, without its edits to items someone else
+ * has removed, so the server doesn't refuse the rest with them. Dropped when
+ * nothing is left; the same state when there is nothing to leave out.
+ */
+export const dropGone = <T>(
+  state: SyncState<T>,
+  type: string,
+  opId: string,
+): SyncState<T> => {
+  const i = state.pending.findIndex((p) => p.opId === opId);
+  const batch = state.pending[i];
+  if (!batch?.skipGone) return state;
+  let doc = applyWhole(
+    state.base,
+    state.pending.slice(0, i).flatMap((p) => p.ops),
+    type,
+  );
+  const ops = batch.ops.filter((op) => {
+    if (isHalfMade(doc, op, type)) return false;
+    doc = applyOp(doc, op);
+    return true;
+  });
+  if (ops.length === batch.ops.length) return state;
+  const pending = [...state.pending];
+  pending.splice(i, 1, ...(ops.length ? [{ ...batch, ops }] : []));
+  return { ...state, pending };
+};
 
 /** Drop pending batches the base already holds (accepted at a version <= base's). */
 const settle = <T>(state: SyncState<T>): SyncState<T> => {

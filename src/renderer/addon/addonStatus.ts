@@ -228,6 +228,17 @@ export const describeAddonSync = (
       };
     }
 
+    case 'waiting':
+      return {
+        tone: 'neutral',
+        label: 'Waiting for the guild server',
+        shortLabel: 'Addon waiting',
+        detail:
+          'Raid plans sync to WoW as soon as the guild server answers. The plans already in the game keep working.',
+        planPillLabel: 'Waiting for the server',
+        planPillTone: 'neutral',
+      };
+
     case 'error': {
       const msg = friendlyError(status.error || 'Sync failed');
       return {

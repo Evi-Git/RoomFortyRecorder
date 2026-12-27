@@ -640,6 +640,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
   };
   // `withUse`: also wants `useSpellId`, so an item cached before there was one
   // is fetched again first (and answered from the cache if that fails).
+  // `failed`: ids Blizzard couldn't be asked about just now (not "no such item").
   const items = async (itemIds, budget = 30, waitMs = 5000, { withUse = false } = {}) => {
     const ids = [...new Set(itemIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 400);
     itemCache ??= await readJson('items.json', {});
@@ -660,12 +661,14 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       const batch = todo.slice(0, budget);
       let done = 0;
       let dirty = false;
+      const failed = [];
       const jobs = (async () => {
         for (let i = 0; i < batch.length; i += 6) {
           // eslint-disable-next-line no-await-in-loop
           const got = await Promise.all(batch.slice(i, i + 6).map((id) => fetchItemOnce(id).then((v) => [id, v])));
           got.forEach(([id, v]) => {
             const kept = itemCache[id] && !itemCache[id].missing ? itemCache[id] : null;
+            if (v === null && !kept) failed.push(id);
             if (v && !(v.missing && kept)) {
               itemCache[id] = v;
               dirty = true;
@@ -679,7 +682,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       let timer;
       await Promise.race([jobs, new Promise((resolve) => (timer = setTimeout(resolve, waitMs)))]);
       clearTimeout(timer);
-      return { items: { ...out }, pending: todo.length - done };
+      return { items: { ...out }, pending: todo.length - done, ...(failed.length ? { failed: [...failed] } : {}) };
     }
     return { items: out, pending: configured ? 0 : todo.length };
   };
