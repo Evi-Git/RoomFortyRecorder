@@ -121,7 +121,7 @@ end
 local function badName(token)
   local name, realm = string.match(token, "^([^%-]+)%-(.+)$")
   name = name or token
-  return #token > 64 or string.find(name, "[%c%d%p]") ~= nil
+  return #token > 64 * 4 or Reminders.NoteParser.CharCount(token) > 64 or string.find(name, "[%c%d%p]") ~= nil
     or (realm ~= nil and string.find((string.gsub(realm, "['%-]", "")), "[%c%p]") ~= nil)
 end
 

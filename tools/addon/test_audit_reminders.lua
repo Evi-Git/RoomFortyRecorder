@@ -598,6 +598,9 @@ mocked(function(env)
     assertEqual(parse({ long })[1], long)
     assertEqual(parse({ long .. "a" }), nil)
     assertEqual(parse({ string.rep("a", 65) }), nil)
+    local typed = Rem.TimelineEditor and Rem.TimelineEditor.GlowList -- the editor's own check
+    assertEqual(typed(long)[1], long)
+    assertEqual(typed(long .. "a"), nil)
   end)
 
   test("Plan-look N7: a colour that is not a number is refused", function()
