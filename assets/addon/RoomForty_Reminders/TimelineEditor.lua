@@ -205,6 +205,26 @@ local function fixedOf(line)
   }
 end
 
+-- "Plan's (...)" for what an emptied field of a plan line goes back to, nil when the
+-- plan says nothing there and the raider's own default applies.
+local function plans(field)
+  local v
+  if draft.plan then
+    v = draft.fixed.base[field]
+  end
+  if v == nil then
+    return nil
+  end
+  if field == "countdown" and v == 0 then
+    v = "Off"
+  elseif field == "displayType" then
+    v = STYLE_NAMES[v] or v
+  elseif field == "glowUnits" then
+    v = table.concat(v, " ")
+  end
+  return "Plan's (" .. v .. ")"
+end
+
 -- The spec tag TagMatcher matches for you; "" with no spec to name.
 local function mySpec()
   local id = ui.identity and tonumber(ui.identity.specId) or 0
@@ -489,13 +509,14 @@ function Editor.Play()
   end
   local c = draft.cur
   local _, text = shown()
+  local base = draft.fixed.base or {}
   local speech = RF.Trim(c.tts)
   if speech == "" then
-    speech = Reminders.NoteParser.ToSpeechText(text)
+    speech = base.ttsText or Reminders.NoteParser.ToSpeechText(text)
   end
   local mode, sound = RF.Audio.PlayCue({
     module = "Reminders",
-    soundName = c.sound ~= "" and c.sound or nil,
+    soundName = c.sound ~= "" and c.sound or base.soundName,
     ttsText = speech,
     ttsDisabled = not c.voice,
     owner = SPEECH,
@@ -589,16 +610,21 @@ local function refresh()
   w.kindItem:SetActiveState(isItem)
   w.pickBtn:SetLabel(isItem and "Bags" or "Spellbook")
   w.pickBtn[(isItem or draft.spells) and "Show" or "Hide"](w.pickBtn)
-  mark("duration", errors.duration, "seconds. Empty uses your setting (" .. setting("reminders.lookahead", 8) .. ")")
-  mark("early", errors.early, "seconds early, for voice or sound")
+  mark("duration", errors.duration, "seconds. Empty uses "
+    .. (plans("duration") or "your setting (" .. setting("reminders.lookahead", 8) .. ")"))
+  mark("early", errors.early, plans("ttsTimer") and "seconds early. Empty uses " .. plans("ttsTimer")
+    or "seconds early, for voice or sound")
+  local base = draft.fixed.base or {}
+  w.boxes.early.placeholder:SetText(tostring(base.ttsTimer or "0"))
   mark("tts", errors.tts)
   count("tts", c.tts)
   if draft.plan then
     w.boxes.text.placeholder:SetText(text) -- what it says while the box is empty
   end
-  w.boxes.tts.placeholder:SetText(Reminders.NoteParser.ToSpeechText(text))
+  w.boxes.tts.placeholder:SetText(plans("ttsText") or Reminders.NoteParser.ToSpeechText(text))
   local names = Editor.GlowList(c.glow)
   mark("glow", errors.glow, "Their raid frames glow. Up to " .. Reminders.NoteParser.MAX_GLOW_UNITS .. " names.")
+  w.boxes.glow.placeholder:SetText(plans("glowUnits") or "Names, space separated")
 
   local mine = mySpec()
   w.toggles.voice:SetValue(c.voice, true)
@@ -613,19 +639,24 @@ local function refresh()
   w.hints.spec:SetText(hint)
 
   local chosen = rgbOf(c.color)
-  local face = chosen or RF.Theme.GetColor("textPrimary")
+  local face = chosen or base.colors or RF.Theme.GetColor("textPrimary")
   w.colorFill:SetColorTexture(face[1], face[2], face[3], 1)
+  w.colorReset:SetLabel(base.colors and "Plan's" or "Reset")
   w.colorReset[chosen and "Show" or "Hide"](w.colorReset)
   for hex, b in pairs(w.swatches) do
     local col = RF.Theme.GetColor(c.color == hex and "textPrimary" or "borderHairline")
     b:SetBackdropBorderColor(col[1], col[2], col[3], col[4] or 1)
   end
 
-  w.sections.voice.title:SetText("Voice: " .. ((not c.voice) and "off" or RF.Trim(c.tts) ~= "" and "your words" or "on"))
-  w.sections.sound.title:SetText("Sound: " .. (c.sound ~= "" and c.sound or "none"))
+  local words = RF.Trim(c.tts) ~= "" and "your words" or base.ttsText and "Plan's words" or "on"
+  w.sections.voice.title:SetText("Voice: " .. ((not c.voice) and "off" or words))
+  w.sections.sound.title:SetText("Sound: " .. (c.sound ~= "" and c.sound or plans("soundName") or "none"))
   local cd = c.countdown
-  w.sections.countdown.title:SetText("Countdown: " .. (cd == "" and "default" or cd == "0" and "off" or "from " .. cd))
-  w.sections.glow.title:SetText("Glow: " .. ((names and #names > 0) and (#names .. " named") or (RF.Trim(c.glow) ~= "" and "check the names") or "nobody"))
+  w.sections.countdown.title:SetText("Countdown: "
+    .. (cd == "" and (plans("countdown") or "default") or cd == "0" and "off" or "from " .. cd))
+  local glowing = (names and #names > 0) and (#names .. " named") or (RF.Trim(c.glow) ~= "" and "check the names")
+    or base.glowUnits and "Plan's (" .. #base.glowUnits .. " named)" or "nobody"
+  w.sections.glow.title:SetText("Glow: " .. glowing)
 
   local quiet = draft.fixed.hidden and "Hidden: it won't show or play."
     or draft.fixed.muted and "Muted: it shows, but makes no sound."
@@ -683,7 +714,7 @@ end
 
 local function fillOptions()
   local c = draft.cur
-  local sounds = { { "", "None" } }
+  local sounds = { { "", plans("soundName") or "None" } }
   local list = RF.Theme.ListSounds()
   for i = 1, #list do
     sounds[#sounds + 1] = { list[i], list[i] }
@@ -691,7 +722,7 @@ local function fillOptions()
   w.drops.sound:SetOptions(withValue(sounds, c.sound))
   local default
   if draft.plan then
-    default = "Plan's" .. (draft.fixed.countdown and " (" .. draft.fixed.countdown .. ")" or "")
+    default = plans("countdown") or "Plan's"
   else
     default = "Default (" .. setting("audio.countdownFrom", 5) .. ")"
   end
@@ -701,7 +732,8 @@ local function fillOptions()
   end
   w.drops.countdown:SetOptions(withValue(counts, c.countdown, "From " .. c.countdown))
   -- "Default" says which style that is now.
-  local styles = { { "", "Default (" .. (STYLE_NAMES[setting("reminders.displayMode", "icontext")] or "Bar") .. ")" } }
+  local styles = { { "", plans("displayType")
+    or "Default (" .. (STYLE_NAMES[setting("reminders.displayMode", "icontext")] or "Bar") .. ")" } }
   for i = 1, #STYLES do
     styles[#styles + 1] = { STYLES[i], STYLE_NAMES[STYLES[i]] }
   end
