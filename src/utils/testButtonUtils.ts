@@ -45,7 +45,11 @@ export const cancelRetailRecordingTest = () => {
  * Function to invoke if the user clicks the "run a test" button
  * in the GUI. Uses sample retail raid and Mythic+ log lines.
  *
- * `recordingStart` returns when the current recording's activity started. The
+ * `recording.busy` is true during a recording and until it is wrapped up: a
+ * test started then would be cancelled with it (cancelRetailRecordingTest) and
+ * never end by itself.
+ *
+ * `recording.start` returns when the current recording's activity started. The
  * end line is only sent while that is the test itself: the test may never have
  * been recorded (e.g. its key is below the minimum level), and a real pull may
  * be running by then.
@@ -54,7 +58,7 @@ export const runRetailRecordingTest = (
   category: VideoCategory,
   watcher: CombatLogWatcher,
   endTest: boolean,
-  recordingStart: () => Date | undefined,
+  recording: { busy: () => boolean; start: () => Date | undefined },
 ) => {
   console.info('[test] User pressed the test button!');
 
@@ -66,6 +70,11 @@ export const runRetailRecordingTest = (
 
   if (testRunning) {
     console.info('[test] Test already running, not starting test.');
+    return;
+  }
+
+  if (recording.busy()) {
+    console.info('[test] Still recording, not starting test.');
     return;
   }
 
@@ -112,7 +121,7 @@ export const runRetailRecordingTest = (
   endTimer = setTimeout(() => {
     testRunning = false;
 
-    if (recordingStart()?.getTime() === testStart) {
+    if (recording.start()?.getTime() === testStart) {
       sendTestCombatLogLine(watcher, testEndLine);
     }
   }, testDuration * 1000);

@@ -137,7 +137,7 @@ local function orphanText(orphan)
     say('voice "' .. f.ttsText .. '"')
   end
   if f.soundName then
-    say("sound " .. f.soundName)
+    say(f.soundName == "" and "no sound" or "sound " .. f.soundName)
   end
   if f.countdown then
     say(f.countdown == 0 and "no countdown" or "countdown " .. f.countdown)
@@ -154,7 +154,9 @@ local function orphanText(orphan)
   if f.ttsTimer then
     say("earlier cue")
   end
-  if f.glowUnits then
+  if f.glowOff then
+    say("no glow")
+  elseif f.glowUnits then
     say("glow")
   end
   if f.tag then

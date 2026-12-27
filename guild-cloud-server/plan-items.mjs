@@ -4,6 +4,8 @@
 // Answers { items: { "<id>": { name, icon, quality, useSpellId } }, pending }.
 // `useSpellId` is 0 when the item has no "Use:" effect; `pending` counts ids
 // still being fetched (ask again). Only these four fields leave the item cache.
+// `failed` (only when there are any): ids that couldn't be looked up just now,
+// as opposed to ids with no such item.
 
 const MAX_IDS = 50;
 const MAX_ITEM = 9999999;
@@ -22,7 +24,7 @@ export const createPlanItems = ({ journal }) => {
     if (!Array.isArray(ids) || ids.length > MAX_IDS) return fail(res, 400, BAD_IDS);
     if (!ids.every((id) => Number.isInteger(id) && id >= 1 && id <= MAX_ITEM)) return fail(res, 400, BAD_IDS);
     const source = journal();
-    if (!source?.configured) return json(res, 200, { items: {}, pending: 0 });
+    if (!source?.configured) return json(res, 200, { items: {}, pending: 0, ...(ids.length ? { failed: ids } : {}) });
     const got = await source.items(ids, MAX_IDS, 5000, { withUse: true });
     const items = {};
     for (const [id, item] of Object.entries(got.items)) {
@@ -33,7 +35,7 @@ export const createPlanItems = ({ journal }) => {
         useSpellId: Number(item.useSpellId) || 0,
       };
     }
-    return json(res, 200, { items, pending: got.pending });
+    return json(res, 200, { items, pending: got.pending, ...(got.failed ? { failed: got.failed } : {}) });
   };
   return { handle };
 };

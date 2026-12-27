@@ -371,6 +371,9 @@ function Audio.PlayCue(opts)
   end
 
   local function tryFallbackSound()
+    if opts.noFallback == true then
+      return nil -- the raider chose no sound
+    end
     local fallbackId = opts.fallbackSoundId or (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
     return tryFile(fallbackId, nil, "sound")
   end
@@ -395,10 +398,34 @@ local function countdownSound(n)
   return RF.Theme.FetchSound("RF Countdown " .. tostring(n))
 end
 
+-- The engine asks for the lead 20 times a second, and looking for the sound isn't free.
+local countdownLead = nil
+local watchedMedia = nil
+
+local function forgetCountdownLead()
+  countdownLead = nil
+end
+
+RF.RegisterCallback("SETTING_CHANGED", Audio, forgetCountdownLead)
+RF.RegisterCallback("PROFILE_CHANGED", Audio, forgetCountdownLead)
+
+-- A sound pack may register its numbers after the lead was first asked for.
+local function watchNewSounds()
+  local ok, lsm = pcall(_G.LibStub, "LibSharedMedia-3.0", true)
+  if ok and lsm and lsm ~= watchedMedia and type(lsm.RegisterCallback) == "function" then
+    watchedMedia = lsm
+    pcall(lsm.RegisterCallback, Audio, "LibSharedMedia_Registered", forgetCountdownLead)
+  end
+end
+
 --- Seconds to ask for a number early, so its speech starts on the second.
 --- Sound files start at once and need none.
 function Audio.GetCountdownLead()
-  return countdownSound(1) and 0 or COUNTDOWN_SPEECH_LEAD
+  if not countdownLead then
+    watchNewSounds()
+    countdownLead = countdownSound(1) and 0 or COUNTDOWN_SPEECH_LEAD
+  end
+  return countdownLead
 end
 
 --- Play one countdown number now. It never waits: a late number is wrong, so it is
@@ -602,11 +629,17 @@ function Audio.ResetForTests()
   savedCvars = nil
   mutedSoundFiles = nil
   reminderCountedAt = nil
+  countdownLead = nil
 end
 
 -- ---- Live WoW Event Registration -------------------------------------------
 
 if RF.IsWoW then
+  -- Also a fight left early, which sends no `ENCOUNTER_END`: the mutes must not follow the raider out.
+  RF.RegisterCallback("ENCOUNTER_ENDED", Audio, function()
+    Audio.RestoreCombatMute()
+  end)
+
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_LOGIN")
   frame:RegisterEvent("VOICE_CHAT_TTS_PLAYBACK_STARTED")
@@ -625,6 +658,7 @@ if RF.IsWoW then
     elseif event == "VOICE_CHAT_TTS_PLAYBACK_FAILED" then
       Audio.OnTTSFailed()
     elseif event == "ENCOUNTER_START" then
+      forgetCountdownLead() -- also picks up a sound library loaded since it was asked
       Audio.ApplyCombatMute()
     elseif event == "ENCOUNTER_END" or event == "PLAYER_LOGOUT" then
       Audio.RestoreCombatMute()

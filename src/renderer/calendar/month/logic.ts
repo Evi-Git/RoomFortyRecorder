@@ -488,3 +488,12 @@ export const awayAddError = (
     return `At most ${RAIDER_AWAY_CAP} upcoming time away entries. Remove one first.`;
   return null;
 };
+
+/** One "Try again" for everything that failed to load; none when nothing did. */
+export const retryFailed = (
+  ...parts: { status: string | undefined; reload: () => void }[]
+): (() => void) | undefined => {
+  const failed = parts.filter((p) => p.status === 'failed');
+  if (failed.length === 0) return undefined;
+  return () => failed.forEach((p) => p.reload());
+};

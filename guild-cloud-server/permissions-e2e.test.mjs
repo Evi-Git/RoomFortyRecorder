@@ -278,9 +278,10 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
       },
     });
     assert.equal((await call('GET', `${PD}/season`, { who: carl })).status, 403);
-    const v = { 'X-App-Version': '1.9.178' };
+    const v = { 'X-App-Version': '1.9.178', 'X-Addon-Version': '0.2.6' };
     await call('GET', `${G}/permissions/me`, { who: alice, headers: v });
-    await call('GET', `${G}/permissions/me`, { who: carl, headers: { 'X-App-Version': 'not a version' } });
+    await call('GET', `${G}/permissions/me`, { who: carl, headers: { 'X-App-Version': 'not a version', 'X-Addon-Version': 'none' } });
+    await call('GET', `${G}/permissions/me`, { who: alice, headers: { 'X-Addon-Version': 'not one' } });
 
     // Allow for Carl, deny for Alice.
     let r = await call('PUT', `${G}/permissions/members/${CARL}/overrides`, { who: owner, body: { overrides: { analysisView: true } } });
@@ -314,6 +315,7 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
     assert.equal(list.body.members.find((m) => m.discordId === ALICE).characters[0].name, 'Evi');
     assert.equal('guid' in list.body.members.find((m) => m.discordId === ALICE).characters[0], false, 'public member list omits guids');
     assert.ok(!JSON.stringify(list.body).includes('overrides') && !JSON.stringify(list.body).includes('1.9.178'));
+    assert.ok(!JSON.stringify(list.body).includes('addonVersion') && !JSON.stringify(list.body).includes('0.2.6'));
 
     // Owner view.
     const full = await call('GET', `${G}/permissions/members`, { who: owner });
@@ -326,6 +328,8 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
     assert.equal(typeof row(ALICE).lastSeenAt, 'number');
     assert.equal(row(ALICE).online, false);
     assert.equal(row(CARL).appVersion, null, 'a bad X-App-Version is ignored');
+    // Alice's later requests carried a bad header or none: the value stays.
+    assert.deepEqual([row(ALICE).addonVersion, row(CARL).addonVersion], ['0.2.6', 'none']);
     assert.deepEqual(row(LOST).roles, ['alumni']);
     assert.deepEqual(row(LOST).buckets, []);
     assert.equal(full.body.members[0].discordId === ALICE || full.body.members[0].discordId === CARL, true, 'seen most recently first');
@@ -386,6 +390,7 @@ test('CORS lets the app send its version', { timeout: 60000 }, async () => {
     const options = await fetch(`${base}${G}/members`, { method: 'OPTIONS' });
     assert.equal(options.status, 204);
     assert.match(options.headers.get('access-control-allow-headers'), /X-App-Version/);
+    assert.match(options.headers.get('access-control-allow-headers'), /X-Addon-Version/);
     assert.match(options.headers.get('access-control-allow-headers'), /X-View-As-Role/);
   } finally {
     await stop();

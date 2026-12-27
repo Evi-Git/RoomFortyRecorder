@@ -538,6 +538,7 @@ local OVERRIDE_TYPES = {
   -- The rest of what a reminder has: a server that doesn't know these yet drops them.
   spellId = "number", itemId = "number", displayType = "string", colors = "table", duration = "number",
   ttsDisabled = "boolean", ttsTimer = "number", glowUnits = "table", tag = "string",
+  glowOff = "boolean", -- nobody glows, whatever the plan says
 }
 local MAX_OVERRIDE_TEXT = 500
 local MAX_CUSTOM_TEXT = 4000
@@ -1073,8 +1074,10 @@ local function applyPersonalOverride(rem, override, identity, roster)
     rem.text = override.text
     rem.edited = true
   end
-  if type(override.soundName) == "string" and override.soundName ~= "" then
-    rem.soundName = override.soundName
+  -- "" is no sound at all, not the plan's.
+  if type(override.soundName) == "string" then
+    rem.soundName = override.soundName ~= "" and override.soundName or nil
+    rem.noSound = override.soundName == "" or nil -- the default warning sound neither
     rem.edited = true
   end
   if type(override.ttsText) == "string" and override.ttsText ~= "" then
@@ -1105,7 +1108,10 @@ local function applyPersonalOverride(rem, override, identity, roster)
     rem.colors = Reminders.NoteParser.ParseColors(override.colors) or rem.colors
     changed = true
   end
-  if type(override.glowUnits) == "table" then
+  if override.glowOff == true then
+    rem.glowUnits = nil
+    changed = true
+  elseif type(override.glowUnits) == "table" then
     rem.glowUnits = Reminders.NoteParser.ParseGlowUnits(override.glowUnits) or rem.glowUnits
     changed = true
   end
@@ -1234,9 +1240,16 @@ local function sameAudience(tagA, tagB)
   return eachTokenIn(a, b) and eachTokenIn(b, a)
 end
 
+-- Copy note turns `;`, `:` and `|` into spaces (`cleanText` in `export.ts`: NSRT
+-- splits on them), so texts are compared that way.
+local function plainText(s)
+  return s and RF.Trim((string.gsub(string.gsub(s, "[;:|]", " "), "%s+", " ")))
+end
+
 local function samePress(planSpell, entry, planT, planText, t, text)
   return math.abs((planT or 0) - (t or 0)) <= SAME_REMINDER_SECONDS
-    and ((entry.spellId ~= nil and tonumber(planSpell) == tonumber(entry.spellId)) or planText == text)
+    and ((entry.spellId ~= nil and tonumber(planSpell) == tonumber(entry.spellId))
+      or plainText(planText) == plainText(text))
 end
 
 -- A pasted line repeats a plan line when they match before any override (`base`:

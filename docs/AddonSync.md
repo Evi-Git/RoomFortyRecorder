@@ -258,6 +258,11 @@ list. It is **off** by default (`modules.Loot.enabled`); while off it
 registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
 on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
 
+`/rf ver` shows who has the addon, which version, and whether they can pass by
+themselves (Loot: On, Off, Not synced, Not loaded, Old version). At a ready
+check the loot leader's addon asks the same without a window (`Check.lua`) and
+names in chat, to them only, whoever has to press Pass by hand.
+
 Answer buttons and the council list come from `Data.lua` `loot.setup`. Messages
 go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 
