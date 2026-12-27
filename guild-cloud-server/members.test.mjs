@@ -78,6 +78,32 @@ test('touch: last seen, app version (a bad header is ignored), name; events only
   assert.equal(members.get('nope'), null);
 });
 
+test('touch: addon version or "none"; a bad or missing one keeps the old value; survives a restart', async () => {
+  const { members, storage, changes } = await make();
+  members.touch(A, 'Anna', '1.9.178');
+  assert.equal(members.get(A).addonVersion, null);
+  members.touch(A, 'Anna', '1.9.178', '0.2.6');
+  assert.equal(members.get(A).addonVersion, '0.2.6');
+  assert.equal(changes.length, 2);
+  for (const bad of ['None', 'v1', '1.0 beta', `1.${'0'.repeat(40)}`, '', undefined, null, ['1.0'], 5]) {
+    members.touch(A, 'Anna', '1.9.178', bad);
+    assert.equal(members.get(A).addonVersion, '0.2.6', `ignored: ${JSON.stringify(bad)}`);
+  }
+  assert.equal(changes.length, 2);
+  members.touch(A, 'Anna', '1.9.178', 'none');
+  assert.equal(members.get(A).addonVersion, 'none');
+  assert.equal(changes.length, 3);
+  await members.close();
+  const again = await make({ storage });
+  assert.equal(again.members.get(A).addonVersion, 'none');
+  await again.members.close();
+  const file = path.join(storage, 'members.json');
+  const raw = JSON.parse(await fsp.readFile(file, 'utf8'));
+  raw.people[A].addonVersion = 'x y';
+  await fsp.writeFile(file, JSON.stringify(raw));
+  assert.equal((await make({ storage })).members.get(A).addonVersion, null);
+});
+
 test('joinedAt: the first sign-in, kept for good; 0 for whoever was here before it was recorded', async () => {
   const D = '100000000000000004';
   const E = '100000000000000005';
@@ -511,6 +537,36 @@ test('a failed save puts back only the people that change touched', async () => 
   assert.equal(members.charactersOf(B).length, 0);
   assert.equal(members.ownerOf(G2), C);
   await fsp.rm(storage, { force: true });
+});
+
+test('a refused override never stays on disk when a first sign-in is saved at the same moment', async () => {
+  const { members, storage } = await make({ flushMs: 60_000 });
+  const D = '100000000000000004';
+  const file = path.join(storage, 'members.json');
+  // The first write fails, the ones after it work: a folder is in the way.
+  const real = fsp.rename;
+  let failures = 1;
+  fsp.rename = async (...args) => {
+    if (failures > 0 && String(args[1]) === file) {
+      failures -= 1;
+      throw Object.assign(new Error('EBUSY'), { code: 'EIO' });
+    }
+    return real(...args);
+  };
+  try {
+    const refused = assert.rejects(members.setOverrides(A, { planEditAll: true }));
+    // Queued behind the failing write, with the override still in memory.
+    await new Promise((r) => { setImmediate(r); });
+    members.touch(D, 'Dee', '1.9.198');
+    await refused;
+    assert.deepEqual(members.overridesOf(A), {});
+    await new Promise((r) => { setTimeout(r, 100); });
+    const saved = JSON.parse(await fsp.readFile(file, 'utf8'));
+    assert.ok(saved.people[D], 'the first sign-in is saved');
+    assert.deepEqual(saved.people[A]?.overrides ?? {}, {}, 'the refused override is not');
+  } finally {
+    fsp.rename = real;
+  }
 });
 
 test('a renamed guid never leaves two entries with one key on a person', async () => {

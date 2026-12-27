@@ -5,8 +5,8 @@
 // Writes the release notes (the version's section of docs/ADDON_CHANGELOG.md)
 // to the path given as the first argument.
 
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
+import { compareVersions, releasedAddons, sameFiles } from './addon-tags.mjs';
 
 const fail = (message) => {
   console.error(`\n::error::${message}\n`);
@@ -43,18 +43,28 @@ const initVersion = (fs.readFileSync('assets/addon/RoomForty/Init.lua', 'utf8').
 if (initVersion !== version) fail(`RoomForty/Init.lua has RF.VERSION "${initVersion}", but the manifest says ${version}.`);
 
 const tag = `addon-v${version}`;
-const tags = execSync('git ls-remote --tags origin "refs/tags/addon-v*"', { encoding: 'utf8' })
-  .split('\n')
-  .map((line) => (line.match(/refs\/tags\/addon-v(\d+)\.(\d+)\.(\d+)$/) || []).slice(1).map(Number))
-  .filter((parts) => parts.length === 3);
-const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-const mine = version.split('.').map(Number);
-if (tags.some((t) => cmp(t, mine) === 0)) {
-  fail(`${tag} is already released. Bump the addon version (every .toc and Init.lua) first.`);
+let released;
+try {
+  released = releasedAddons();
+} catch (error) {
+  fail(`Could not compare the addon with the released tags, so nothing was checked: ${error.message}`);
 }
-const newest = tags.sort(cmp).at(-1);
-if (newest && cmp(mine, newest) < 0) {
-  fail(`${tag} is older than the newest addon release addon-v${newest.join('.')}. Toolkits only move up.`);
+for (const { name, kind, version: tagged, manifest: out } of released) {
+  const theirs = kind === 'addon-v' ? tagged : out?.version;
+  if (!theirs) continue;
+  const order = compareVersions(version, theirs);
+  if (order === 0 && kind === 'addon-v') {
+    fail(`${tag} is already released. Bump the addon version (every .toc and Init.lua) first.`);
+  }
+  // Releasing the very addon a Toolkit release carries is fine: it reaches
+  // raiders who haven't updated the Toolkit yet.
+  if (order === 0 && !sameFiles(out, manifest)) {
+    fail(
+      `Toolkit ${name} already carries addon ${version} with different files. ` +
+        'Bump the addon version (every .toc and Init.lua) first.',
+    );
+  }
+  if (order < 0) fail(`${tag} is older than addon ${theirs} in ${name}. Toolkits only move up.`);
 }
 
 const changelog = fs.readFileSync('docs/ADDON_CHANGELOG.md', 'utf8');

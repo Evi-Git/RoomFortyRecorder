@@ -1,9 +1,13 @@
-// [RoomFortyRecorder] Tells the guild server which app version is calling
-// (the Members list shows it). Sent only to the guild server's own API, never
-// to R2 presigned URLs or any other host. Pure: no Electron, no network.
+// [RoomFortyRecorder] Tells the guild server which app and WoW addon versions
+// are calling (the Members list shows them). Sent only to the guild server's
+// own API, never to R2 presigned URLs or any other host. Pure: no Electron, no
+// network.
 import type { AxiosInstance } from 'axios';
 
 export const APP_VERSION_HEADER = 'X-App-Version';
+export const ADDON_VERSION_HEADER = 'X-Addon-Version';
+/** WoW is on this PC and no addon is installed. */
+export const NO_ADDON = 'none';
 
 /** What the server accepts (guild-cloud-server): semver-ish, 32 chars at most. */
 export const isSendableVersion = (version: unknown): version is string =>
@@ -20,10 +24,25 @@ export const isGuildApiUrl = (url: string | undefined, apiBase: string) => {
   );
 };
 
+/** Null until something can answer (WowAddonSync registers itself). */
+let addonVersionSource: (() => unknown) | null = null;
+
+export const setAddonVersionSource = (source: (() => unknown) | null) => {
+  addonVersionSource = source;
+};
+
+const readSafely = (read: (() => unknown) | null): unknown => {
+  try {
+    return read?.();
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Make every request this axios instance sends to the guild API carry
- * X-App-Version. `getVersion` is read per request (cheap) so it can't throw
- * at start-up; an unusable version sends nothing.
+ * X-App-Version and X-Addon-Version. Both are read per request (cheap) so they
+ * can't throw at start-up; an unusable one sends nothing.
  */
 export const installAppVersionHeader = (
   instance: AxiosInstance,
@@ -32,14 +51,13 @@ export const installAppVersionHeader = (
 ) => {
   instance.interceptors.request.use((config) => {
     if (!isGuildApiUrl(config.url, apiBase)) return config;
-    let version: unknown;
-    try {
-      version = getVersion();
-    } catch {
-      return config;
-    }
+    const version = readSafely(getVersion);
     if (isSendableVersion(version)) {
       config.headers.set(APP_VERSION_HEADER, version);
+    }
+    const addon = readSafely(addonVersionSource);
+    if (addon === NO_ADDON || isSendableVersion(addon)) {
+      config.headers.set(ADDON_VERSION_HEADER, addon);
     }
     return config;
   });

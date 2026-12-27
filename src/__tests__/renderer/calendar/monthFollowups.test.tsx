@@ -1,0 +1,60 @@
+/** @jest-environment jsdom */
+// Two raiders with one name in the grid; one Try again for two failed loads.
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import MonthGrid from '../../../renderer/calendar/month/MonthGrid';
+import {
+  localDateOf,
+  monthView,
+  retryFailed,
+} from '../../../renderer/calendar/month/logic';
+
+test('Try again reloads everything that failed, and is not there otherwise', () => {
+  const week = jest.fn();
+  const away = jest.fn();
+  const retry = (a: string | undefined, b: string) =>
+    retryFailed({ status: a, reload: week }, { status: b, reload: away });
+  retry('failed', 'failed')?.();
+  expect([week, away].map((f) => f.mock.calls.length)).toEqual([1, 1]);
+  retry('ready', 'failed')?.();
+  expect([week, away].map((f) => f.mock.calls.length)).toEqual([1, 2]);
+  expect(retry('ready', 'loading')).toBeUndefined();
+  expect(retry(undefined, 'ready')).toBeUndefined();
+});
+
+test('two raiders with the same name are both listed, without a key warning', () => {
+  const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const startAt = Date.parse('2026-12-24T20:00:00-05:00');
+  const night = {
+    id: '2026-12-24-sabcdef',
+    startAt,
+    endAt: startAt + 3 * 3600_000,
+    difficultyId: 16,
+    title: '',
+  } as unknown as React.ComponentProps<
+    typeof MonthGrid
+  >['byDate'][string][number];
+  render(
+    <MonthGrid
+      monthKey="2026-12-01"
+      weeks={monthView('2026-12-01').weeks}
+      byDate={{ [localDateOf(startAt)]: [night] }}
+      tz="America/New_York"
+      today="2026-12-20"
+      now={startAt - 86_400_000}
+      selectedId={null}
+      picked={null}
+      pickReason={() => ''}
+      info={() => ({
+        mine: null,
+        counts: { in: 18, out: 2, late: 0 } as never,
+        out: { names: ['Aldra', 'Aldra'], more: 0 },
+      })}
+      onSelect={() => {}}
+      onMonth={() => {}}
+    />,
+  );
+  expect(screen.getAllByText('Aldra')).toHaveLength(2);
+  expect(error).not.toHaveBeenCalled();
+  error.mockRestore();
+});

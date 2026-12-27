@@ -4,23 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort, stopChild } from './test-helpers.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const harness = path.join(dir, '..', 'tools', 'harness');
-
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
 
 // Starts server.mjs against the Discord stub and resolves with its output once
 // `until` matches (or rejects after 20 s).
@@ -68,7 +58,7 @@ const runServer = async (fixture, until) => {
     });
   } finally {
     child.removeAllListeners('exit');
-    child.kill();
+    await stopChild(child);
     fs.rmSync(storage, { recursive: true, force: true });
     fs.rmSync(fixtureFile, { force: true });
   }

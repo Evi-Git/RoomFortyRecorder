@@ -4,12 +4,12 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROUTES } from './routes.mjs';
 import { LOCK_MS, RESULT_MAX_AGE_MS, RESULT_MAX_BYTES, TASK_NAME, createServerUpdate } from './server-update.mjs';
+import { freePort, stopChild } from './test-helpers.mjs';
 
 // The owner's "Update server" button. Windows is a fake `execFile`; the real
 // schtasks call and the task itself can only be checked on the server PC.
@@ -354,13 +354,7 @@ const tokenFor = (discordId) => {
 };
 
 test('the real server: only the owner gets through, and /health is what it was', { timeout: 60000 }, async () => {
-  const port = await new Promise((resolve) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const { port: p } = s.address();
-      s.close(() => resolve(p));
-    });
-  });
+  const port = await freePort();
   // MediaMTX with one stream; `broken` makes it answer 500.
   let broken = false;
   const media = http.createServer((req, res) => {
@@ -456,7 +450,7 @@ test('the real server: only the owner gets through, and /health is what it was',
     assert.deepEqual(Object.keys(health.body).sort(), ['checks', 'ok', 'uptimeSec', 'version']);
   } finally {
     child.removeAllListeners('exit');
-    child.kill();
+    await stopChild(child);
     media.close();
     fs.rmSync(storage, { recursive: true, force: true });
   }

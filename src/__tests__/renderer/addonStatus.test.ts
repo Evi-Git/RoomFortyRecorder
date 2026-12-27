@@ -422,3 +422,10 @@ describe('addonProblem (sidebar strip and Home)', () => {
     ).toBeNull();
   });
 });
+
+test('an unanswered sign-in never asks to sign in', () => {
+  const waiting = describeAddonSync(baseStatus({ state: 'waiting' }));
+  expect(waiting.planPillLabel).toBe('Waiting for the server');
+  expect(JSON.stringify(waiting)).not.toMatch(/sign(ed)? (in|out)/i);
+  expect(addonProblem(baseStatus({ state: 'waiting' }))).toBeNull();
+});

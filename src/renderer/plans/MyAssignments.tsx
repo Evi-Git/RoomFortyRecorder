@@ -4,7 +4,11 @@
 import React from 'react';
 import { Clipboard } from 'lucide-react';
 import type { WoWCharacterClassType } from 'main/constants';
-import { EmptyState, ErrorState } from '../components/States/States';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../components/States/States';
 import { Button } from '../components/Button/Button';
 import { StatusPill } from '../components/StatusPill/StatusPill';
 import { cn } from '../components/utils';
@@ -288,22 +292,35 @@ const MyAssignments = () => {
   );
 
   if (mine.length === 0) {
-    return (
-      <div className="flex flex-col gap-y-3">
-        {controls}
-        {editor.myKeys.size === 0 && editor.meFailed ? (
+    let empty = (
+      <EmptyState>
+        {`None of your characters are on this ${editor.bossName} plan.`}
+      </EmptyState>
+    );
+    if (editor.myKeys.size === 0) {
+      if (editor.meLoading) {
+        empty = <LoadingState label="Checking which characters are yours…" />;
+      } else if (editor.meFailed) {
+        empty = (
           <ErrorState
             what="Couldn't check which characters are yours"
             error="Try again in a moment."
             onRetry={editor.reloadMe}
           />
-        ) : (
+        );
+      } else {
+        empty = (
           <EmptyState>
-            {editor.myKeys.size === 0
-              ? "Your character isn't linked yet. It is linked when you record a pull, or an officer can link it (Admin > Members)."
-              : `None of your characters are on this ${editor.bossName} plan.`}
+            Your character isn&apos;t linked yet. It is linked when you record a
+            pull, or an officer can link it (Admin &gt; Members).
           </EmptyState>
-        )}
+        );
+      }
+    }
+    return (
+      <div className="flex flex-col gap-y-3">
+        {controls}
+        {empty}
       </div>
     );
   }
