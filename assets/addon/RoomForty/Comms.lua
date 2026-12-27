@@ -246,10 +246,10 @@ local function unitMatchesSenderKey(unit, targetKey)
     return false
   end
   local name, realm = UnitName(unit)
-  if not name or RF.IsSecret(name) then
+  if RF.IsSecret(name) or not name then
     return false
   end
-  if realm == nil or realm == "" or RF.IsSecret(realm) then
+  if RF.IsSecret(realm) or realm == nil or realm == "" then
     if type(GetNormalizedRealmName) == "function" then
       local norm = GetNormalizedRealmName()
       if norm and not RF.IsSecret(norm) then
@@ -363,7 +363,7 @@ function Comms.PruneAssemblies(now)
 end
 
 function Comms.ReceiveRaw(prefix, message, channel, sender)
-  if prefix ~= Comms.PREFIX then
+  if RF.IsSecret(prefix) or RF.IsSecret(channel) or prefix ~= Comms.PREFIX then
     return false
   end
   if RF.IsSecret(message) or RF.IsSecret(sender) or type(message) ~= "string" then

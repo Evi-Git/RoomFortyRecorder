@@ -32,10 +32,12 @@ function Saved.Index(timeline)
   local index = { ids = {}, byId = {}, phaseAt = { [1] = 0 } }
   local phases = {}
   if type(timeline.phases) == "table" then
+    -- Keyed as the clock counts (an intermission is 2.5), not by `n`.
+    if RF.EncounterBus then RF.EncounterBus.NumberPhases(timeline.phases) end
     for _, p in ipairs(timeline.phases) do
       if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
         phases[#phases + 1] = p
-        index.phaseAt[p.n] = p.t
+        index.phaseAt[p.stage or p.n] = p.t
       end
     end
   end
@@ -55,7 +57,7 @@ function Saved.Index(timeline)
       end
       local phase, latest = 1, -1
       for _, p in ipairs(phases) do
-        if p.t <= c.t and p.t > latest then phase, latest = p.n, p.t end
+        if p.t <= c.t and p.t > latest then phase, latest = p.stage or p.n, p.t end
       end
       ability.casts[#ability.casts + 1] = { t = c.t, phase = phase }
     end
