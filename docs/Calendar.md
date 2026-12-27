@@ -136,8 +136,8 @@ Access `calendarView` (everyone with it sees the whole team). App action
   `endAt + 90 min` (never by `pull.night`). Pulls in no window are grouped
   into unscheduled nights by guild-time date (6 AM cut-off).
 - Pickup groups don't count: a night's Normal and Heroic pulls are left out
-  unless at least 10 roster players (half of a roster under 20) were in that
-  night's pulls. Mythic pulls always count.
+  unless at least 10 roster players (half of a roster under 20) were in those
+  pulls. Mythic pulls always count, but don't make the others count.
 - Players are matched by GUID → member → roster card, else by a character
   name unique on the roster, else by a member's linked characters. Names that
   match two cards are listed as `ambiguous`, never guessed.

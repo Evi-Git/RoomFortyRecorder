@@ -10,7 +10,7 @@ const T0 = Date.parse('2026-10-20T00:30:00Z');
 const KITHIX = 3500;
 
 // A Warcraft Logs report: three Mythic pulls on one boss (wipe, mass-death
-// wipe, kill) plus a Heroic pull that isn't tracked.
+// wipe, kill) plus an LFR pull that isn't tracked.
 const wclReport = {
   code: 'aBcD1234EfGh5678',
   startTime: T0,

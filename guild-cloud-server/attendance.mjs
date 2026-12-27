@@ -340,13 +340,15 @@ const summarizePulls = (pulls, resolve) => {
 
 /**
  * A night's pulls without someone's pickup group. A Normal or Heroic run counts
- * as ours only when enough of the roster was in that night's pulls together
- * (splits add up). Mythic pulls always count.
+ * as ours only when enough of the roster was in that night's Normal and Heroic
+ * pulls together (splits add up). Mythic pulls always count, but say nothing
+ * about the others: someone who sat out can pug in the same hours.
  */
 const guildPulls = (pulls, resolve, needed) => {
   if (pulls.every((p) => mythicOf(p.difficultyId) === 16)) return pulls;
   const seen = new Set();
   for (const p of pulls) {
+    if (mythicOf(p.difficultyId) === 16) continue;
     for (const part of p.participants || []) {
       const { pid } = resolve(part);
       if (pid) seen.add(pid);
@@ -598,7 +600,7 @@ export const createAttendance = ({
     const signupsByWeek = new Map(weeks.map((w, i) => [w, signupDocs[i]?.data ?? null]));
 
     const nights = [];
-    const needed = Math.min(GUILD_RUN_PLAYERS, Math.ceil(Object.keys(rosterPlayers).length / 2));
+    const needed = Math.max(1, Math.min(GUILD_RUN_PLAYERS, Math.ceil(Object.keys(rosterPlayers).length / 2)));
 
     for (const n of scheduled) {
       if (n.cancelled) {

@@ -875,6 +875,83 @@ test("a pickup group's Normal or Heroic pulls make nobody attend; a guild run, a
   }
 });
 
+test("a guild Mythic night doesn't make a pickup Heroic run in the same hours count", async () => {
+  const mon = recentMonday(Date.now());
+  const env = await makeEnv({ nowMs: zonedToUtc(addDays(mon, 6), '12:00', TZ) });
+  const pid = (i) => `ppug${String(i).padStart(4, '0')}`;
+  const team = (from, to) =>
+    Array.from({ length: to - from }, (_, i) => ({ guid: null, name: `Raider${'abcdefghijklmnopqrstuvwxyz'[from + i]}`, specId: 73 }));
+  const stranger = { guid: null, name: 'Stranger', specId: 73 };
+  try {
+    await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, team(0, 24).flatMap((c, i) => [
+      set(['players', pid(i)], { name: c.name, role: 'tank', discordId: null, note: '', order: i + 1 }),
+      set(['chars', `h${pid(i)}`], { player: pid(i), name: c.name, realm: "Zul'jin", class: 'WARRIOR', spec: 73, status: 'main' }),
+    ]));
+    await postDoc(env.collab, CALENDAR_TYPE, CONFIG_ID, [
+      set(['tz'], TZ),
+      set(['schedules', 'smythic1'], { days: [1], start: '20:00', end: '23:00', difficultyId: 16, from: mon, until: null }),
+    ]);
+    const pull = (id, day, at, difficultyId, roster) =>
+      env.addPull(
+        { id, encounterId: 3182, encounterName: 'Boss', difficultyId, startedAt: zonedToUtc(addDays(mon, day), at, TZ), duration: 120, result: 'kill', reset: false, source: 'app' },
+        roster,
+      );
+    // Monday: 20 raid Mythic while the 21st, who posted out, pugs Heroic.
+    const start = zonedToUtc(mon, '20:00', TZ);
+    await postDoc(env.collab, SIGNUPS_TYPE, weekOf(start), [
+      set(['nights', `${mon}-smythic1`, pid(20)], { status: 'absent', note: '', by: OFFICER, at: start - DAY }),
+    ]);
+    await pull('m1', 0, '20:30', 16, team(0, 20));
+    await pull('m2', 0, '20:45', 15, [...team(20, 21), stranger]);
+    // Friday, nothing scheduled: the same.
+    await pull('m3', 4, '20:30', 16, team(0, 20));
+    await pull('m4', 4, '20:45', 15, [...team(20, 21), stranger]);
+    // Saturday: Mythic, then 10 of us on Heroic. Both are ours.
+    await pull('m5', 5, '20:30', 16, team(0, 20));
+    await pull('m6', 5, '21:30', 15, team(10, 20));
+
+    const res = await env.get(`?from=${zonedToUtc(mon, '00:00', TZ)}&to=${zonedToUtc(addDays(mon, 6), '10:00', TZ)}`);
+    assert.equal(res.status, 200);
+    const [m, f, s, ...rest] = res.body.nights;
+    assert.deepEqual([m.pulls, m.unmatched, m.players[pid(0)].result], [1, [], 'attended']);
+    assert.deepEqual([m.players[pid(20)].result, m.players[pid(20)].pulls], ['excused', 0]);
+    assert.deepEqual([f.nightId, f.pulls, f.unmatched, Object.hasOwn(f.players, pid(20))], [null, 1, [], false]);
+    assert.deepEqual([s.pulls, s.players[pid(0)].pulls, s.players[pid(10)].pulls], [2, 1, 2]);
+    assert.deepEqual(rest, []);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('how many of us make a guild run: half of a small roster, and an empty one makes none', async () => {
+  const mon = recentMonday(Date.now());
+  const pid = (i) => `ppug${String(i).padStart(4, '0')}`;
+  const names = ['Raidera', 'Raiderb', 'Raiderc', 'Raiderd', 'Raidere', 'Raiderf'];
+  const run = async (rosterSize, here) => {
+    const env = await makeEnv({ nowMs: zonedToUtc(addDays(mon, 6), '12:00', TZ) });
+    try {
+      if (rosterSize) {
+        await postDoc(env.collab, ROSTER_TYPE, ROSTER_ID, names.slice(0, rosterSize).flatMap((name, i) => [
+          set(['players', pid(i)], { name, role: 'tank', discordId: null, note: '', order: i + 1 }),
+          set(['chars', `h${pid(i)}`], { player: pid(i), name, realm: "Zul'jin", class: 'WARRIOR', spec: 73, status: 'main' }),
+        ]));
+      }
+      await env.addPull(
+        { id: 'n1', encounterId: 3182, encounterName: 'Boss', difficultyId: 15, startedAt: zonedToUtc(addDays(mon, 2), '20:30', TZ), duration: 120, result: 'kill', reset: false, source: 'app' },
+        [...names.slice(0, here), 'Stranger'].map((name) => ({ guid: null, name, specId: 73 })),
+      );
+      const res = await env.get(`?from=${zonedToUtc(mon, '00:00', TZ)}&to=${zonedToUtc(addDays(mon, 6), '10:00', TZ)}`);
+      assert.equal(res.status, 200);
+      return res.body.nights.length;
+    } finally {
+      await env.cleanup();
+    }
+  };
+  assert.equal(await run(6, 3), 1, 'three of six');
+  assert.equal(await run(6, 2), 0, 'two of six');
+  assert.equal(await run(0, 0), 0, 'nobody on the roster yet');
+});
+
 // ---- Caching, disk persistence, corrupt cache recovery, & real pulldesk hook -----
 
 test('participation index persists across restarts without re-reading reports, and recovers if corrupt', async () => {

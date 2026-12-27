@@ -21,7 +21,7 @@ const encounterId = 3182;
 const encounterName = "Belo'ren, Child of Al'ar";
 const difficultyId = 16;
 
-const setup = async () => {
+const setup = async (env = {}) => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'pd-backfill-'));
   const desk = createPullDesk({
     storage,
@@ -32,7 +32,7 @@ const setup = async () => {
     botToken: '',
     // The pulls below have fixed dates (Oct 2026); keep their logs however
     // old they get, or the 30-day default prunes them and the tests fail.
-    env: { GUILD_CLOUD_PULLDESK_LOG_DAYS: '36500' },
+    env: { GUILD_CLOUD_PULLDESK_LOG_DAYS: '36500', ...env },
     wcl: { configured: false },
   });
   await desk.ready();
@@ -230,4 +230,19 @@ test('Normal, Heroic and Mythic pulls are taken by default, also by a .env with 
   assert.deepEqual([...parseDifficulties('mythic-only')], ['mythic']);
   assert.deepEqual([...parseDifficulties('Heroic, mythic')], ['heroic', 'mythic']);
   assert.deepEqual([...parseDifficulties('lfr')], ['lfr']);
+});
+
+test('the desk takes Normal and Heroic pulls by default, and only Mythic ones with mythic-only', async () => {
+  const offer = async (env) => {
+    const { call } = await setup(env);
+    const taken = [];
+    for (const [i, id] of [14, 15, 16, 17].entries()) {
+      const startedAt = testAt(`2026-10-21T20:${10 + i * 10}:00`);
+      const res = await call('POST', ['backfill'], { encounterId, encounterName, difficultyId: id, startedAt, duration: 172, result: false });
+      if (res.body.upload) taken.push(id);
+    }
+    return taken;
+  };
+  assert.deepEqual(await offer({}), [14, 15, 16]);
+  assert.deepEqual(await offer({ GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic-only' }), [16]);
 });
