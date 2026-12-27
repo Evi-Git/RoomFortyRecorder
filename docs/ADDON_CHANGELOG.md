@@ -3,10 +3,27 @@
 Addon-only releases (`addon-v<version>`, built by **Actions › Addon Release**). Toolkit releases include the newest addon too; their notes are in `CHANGELOG.md`.
 
 To release the addon on its own:
-1. One PR bumps the version in `RoomForty/RoomForty.toc`, `RoomForty_Reminders/RoomForty_Reminders.toc` and `RF.VERSION` in `RoomForty/Init.lua`, runs `node tools/addon/build-manifest.mjs`, and adds a section below. Raise `## X-RoomForty-MinToolkit` in `RoomForty.toc` when the addon needs a newer Toolkit (for example a new `Data.lua` field).
+1. One PR bumps the version in all five `.toc` files (`RoomForty`, `RoomForty_Loot`, `RoomForty_QoL`, `RoomForty_Reminders`, `RoomForty_Timers`) and `RF.VERSION` in `RoomForty/Init.lua`, runs `node tools/addon/build-manifest.mjs`, and adds a section below. Raise `## X-RoomForty-MinToolkit` in `RoomForty.toc` when the addon needs a newer Toolkit (for example a new `Data.lua` field).
 2. Merge it, then run **Actions › Addon Release** on `main`. It goes live at once: Toolkits 1.9.194+ check at startup and every 30 minutes, install it, and tell the raider to `/reload` (or restart WoW when files were added or removed).
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
+
+## [0.2.6] - 2026-12-27
+Comes with Toolkit 1.9.199 and needs it. **Restart WoW once:** there are new folders.
+### Added
+- **`/rf timeline`:** view, edit and simulate the plan and your own reminders. Undo with Ctrl+Z, hide or mute a line, reset it to the plan, pick spells from your spellbook and items from your bags, choose color, style, voice, countdown, sound and glow.
+- **Big Text + Icon** is a new reminder style and the new default.
+- **Raid-wide settings:** plan lines play with the look and sound an officer gave them. You can turn off a sound or a glow for yourself.
+- **Loot council, off by default:** `/rf loot test` to look at it alone, `/rf loot on` to use it. `/rf ver` shows who can pass by themselves.
+- **Boss timers, off by default:** groundwork without bars yet. Keep BigWigs or DBM.
+- **Auto-repair, battle res tracker, combat timer** in `/rf`, off by default.
+### Fixed
+- Reminders after an intermission play in the right phase, and go on after a `/reload` in the middle of a fight.
+- Plan pushes arrive whole, and a pull timer goes ahead of them. A push from last week no longer beats this week's plan.
+- Auto-accept no longer declines the invite it accepted. Whispered addon messages from strangers are ignored, and a leader's message is only taken from the real leader.
+- Muted boss dialogue comes back when you leave a fight early. `/rf test` stops when combat starts.
+- Two warnings at almost the same moment play the warning sound once.
+- Less work in combat for features that are switched off.
 
 ## [0.2.5] - 2026-12-22
 A `/reload` is enough.

@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.199] - 2026-12-27
+**Guild server update needed:** right after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. Do it before anyone edits reminders with the new version: the old server drops some of the new settings.
+
+**Addon users:** restart WoW once after this update (addon `v0.2.6`). A `/reload` is not enough, because there are new addon folders.
+### Added
+- **`/rf timeline`:** the boss, your cooldowns and your reminders on one timeline in the game. Drag a line to move it, add your own reminders with the game's color wheel, a spell or an item, and press **Simulate** to see and hear it before the pull. Your edits are yours only and sync to the Toolkit.
+- **Cooldown plans, for officers:** set how a line looks and sounds for the whole raid: style, text, icon, color, voice, countdown, sound and whose raid frame glows. Select several lines and change them together. Potions, healthstones and on-use items can be planned too. A raider's own edit of a line still wins.
+- **Normal and Heroic raids count.** They show on the Dashboard and in Logs and count for attendance, like Mythic. A run counts as the guild's when at least 10 people of our roster are in it; split groups add up. **Members' own pickup runs stay out.**
+- **Loot council in the game (off for now):** our replacement for RCLootCouncil. `/rf loot test` shows the windows with made-up loot, to you only. Keep using RCLootCouncil until we say otherwise.
+- **Quality of life** in `/rf`, each off until you switch it on: auto-repair, a battle res tracker and a combat timer.
+- **Admin › Members** shows which addon version each person has, and who has none.
+### Changed
+- **Big Text + Icon** is the new default look for reminders. If you picked another style, it stays.
+- An award undone in the game also leaves the loot ledger.
+### Fixed
+- **Reminders after an intermission** played in the wrong phase, or not at all, with BigWigs or DBM running. They also go on after a `/reload` in the middle of a fight.
+- **Apply & Push** arrives whole, also with six bosses at once or when a pull interrupts it.
+- **Editing together:** changing something another officer just removed no longer ends in an error page, and edits made while the server is away are kept and tried again.
+- **Cooldown plans** follow the new week when a tab stays open over the reset, and clicking into a field no longer changes its time.
+- **Setups:** "Start this week" can't be undone much later, which wiped everyone's work since.
+- **Loot:** a damaged or locked file can no longer empty the ledger. A new raid's drops are filled in as Blizzard adds them.
+- **Addon updates** no longer leave old and new files mixed when a file is locked, and "restart WoW" stays until you did.
+- **"Sign in to sync"** and "add your character" no longer show while the app is still connecting.
+- **Server updates:** when an update has to be undone, the server is always started again.
+
 ## [1.9.198] - 2026-12-23
 **Guild server update needed:** after publishing, run `update-server.cmd` on the server PC **twice**. The first run installs the new updater, the second adds the task behind the new button. After that, updates can be started from the app.
 
