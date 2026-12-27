@@ -34,6 +34,27 @@ Each report has:
 The report is split into tabs (Deaths, Defensives, Cooldown plan, Avoidable
 hits), and long sections are grouped per raider in rows you can open.
 
+## Personal runs are left out
+
+A member's pickup group is not on the Dashboard, in Logs, in the pull numbers,
+in the cooldown planner's boss list or on Discord. The combat log doesn't name
+the guild, so the server goes by who was there:
+
+- A guild run needs 10 different roster players (half of a roster under 20) in
+  that day's Normal and Heroic pulls, or in its Mythic pulls. Split groups add
+  up. A pull with fewer than half that many of ours is always somebody's own.
+- Raiders are matched to the roster the way attendance does it (Calendar.md):
+  by linked character, else by a name that is on the roster once.
+- Once a pull is a guild run it stays one, whoever leaves the roster later.
+  Pulls from before this existed all stay. With an empty roster nothing is hidden.
+- A hidden pull is kept like any other. It comes back by itself, within a minute
+  or two of someone looking, when the missing characters are linked or added to
+  the roster (pulls of the last 30 days), or when an editor imports that night's
+  Warcraft Logs report.
+
+The rule is in `guild-cloud-server/attendance.mjs` (`guildRuns`, `runsOf`); the
+answer is stored on the pull (`run`).
+
 ## Consumables & buffs
 
 From each raider's COMBATANT_INFO line at the pull (advanced combat

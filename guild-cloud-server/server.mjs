@@ -1599,6 +1599,7 @@ const pullDesk = createPullDesk({
   plans: createPlanLookup(collab),
   onFullLog: (pull, info) => bossTimelines.onFullLog(pull, info),
   onReport: (pull, report) => attendance.onReport(pull, report),
+  runsOf: (pulls) => attendance.runsOf(pulls),
   onHousekeep: () => bossTimelines.backfill(),
   // Boss settings name the default Discord channel (coach is set up below).
   channelName: (id) => coach.channelName(id),

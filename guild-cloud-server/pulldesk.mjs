@@ -70,6 +70,9 @@ const NIGHT_CUTOFF_HOURS = 6; // pulls before 6am count as the night before
 // A claim with no log after this long never got one (nobody uploading): it
 // still counts in the summaries, from what the claim said.
 const STALE_CLAIM_MS = 10 * 60 * 1000;
+// Personal runs are asked again for this long, at most this often when someone looks.
+const RUN_RECHECK_MS = 30 * 24 * 60 * 60 * 1000;
+const RUN_LOOK_MS = 60 * 1000;
 // An imported pull within this of an existing one is the same pull.
 const IMPORT_MATCH_MS = 60 * 1000;
 const MAX_IMPORT_REPORTS = 10;
@@ -162,6 +165,8 @@ export const splitAtFirstKill = (pulls, killedBefore) => {
  * @param {Function} options.fail         server.mjs error responder
  * @param {(discordId: string) => Promise<string[]|null>} options.memberRoleNames
  * @param {string} options.botToken       Discord bot token, for channel posts
+ * @param {(pulls: object[]) => Promise<Map<string, 'guild'|'personal'>|null>} [options.runsOf]
+ *   whose run each pull is (attendance.mjs); without it every pull is ours
  * @param {object} options.env            process.env
  */
 // Analyze widgets (the app's WidgetSpec): only known fields, sane sizes.
@@ -357,7 +362,8 @@ export const createPullDesk = (options) => {
     'Alluring Nostrum',
   ];
   const DEFAULT_SETTINGS = { combatPotions: COMBAT_POTIONS };
-  let index = { pulls: [], bosses: {}, settings: { ...DEFAULT_SETTINGS } };
+  // `runs`: from here on each pull says whose run it is (see refreshRuns).
+  let index = { pulls: [], bosses: {}, settings: { ...DEFAULT_SETTINGS }, runs: 1 };
   let saveQueue = Promise.resolve();
   let loaded = null;
 
@@ -373,7 +379,11 @@ export const createPullDesk = (options) => {
         pulls: Array.isArray(parsed.pulls) ? parsed.pulls : [],
         bosses: parsed.bosses && typeof parsed.bosses === 'object' ? parsed.bosses : {},
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}) },
+        runs: 1,
       };
+      // Pulls from before runs were told apart stay: today's roster can't
+      // judge a night from when other people were on it.
+      if (!parsed.runs) for (const pull of index.pulls) pull.run ??= 'guild';
       renumberAll();
       for (const pull of index.pulls) {
         // Cut off between the status and the log being saved: nothing to resume.
@@ -504,19 +514,66 @@ export const createPullDesk = (options) => {
     metersApp: pull.appMeters ? pull.metersApp || null : null,
   });
 
-  // Pulls the summaries count: analyzed ones, imported ones, and claims that
-  // never got a log (from what the claim said).
-  const countedPulls = () => {
+  // Somebody's own run (a pickup group): stored, but in no list, count, number
+  // or Discord post.
+  const isPersonal = (pull) => pull.run === 'personal';
+
+  // Analyzed pulls, imported ones, and claims that never got a log (from what
+  // the claim said). `countedPulls`: those the summaries count.
+  const settledPulls = () => {
     const now = Date.now();
     return index.pulls.filter(
       (pull) => pull.status !== 'claimed' || now - pull.createdAt > STALE_CLAIM_MS,
     );
   };
+  const countedPulls = () => settledPulls().filter((pull) => !isPersonal(pull));
 
   // Pull numbers in time order for one boss and difficulty, per night and
   // overall. Needed after an import fills in earlier pulls.
   const renumber = (encounterId, difficultyId) => {
-    numberPulls(index.pulls.filter((p) => p.encounterId === encounterId && p.difficultyId === difficultyId));
+    const pulls = index.pulls.filter((p) => p.encounterId === encounterId && p.difficultyId === difficultyId);
+    numberPulls(pulls.filter((p) => !isPersonal(p)));
+    for (const p of pulls) if (isPersonal(p)) Object.assign(p, { pullNumber: 0, totalPullNumber: 0 });
+  };
+
+  // Whose run each pull is (`pull.run`), by who of the roster was in it
+  // (attendance.mjs runsOf). 'guild' is for good: raiders who leave the roster
+  // later don't take old nights with them. 'personal' is asked again, as a
+  // second split group or a newly linked character can make it a guild run.
+  // One at a time; never rejects.
+  let runsQueue = Promise.resolve();
+  let runsAt = 0;
+  const refreshRuns = () => {
+    if (!options.runsOf) return runsQueue;
+    runsAt = Date.now();
+    runsQueue = runsQueue
+      .then(async () => {
+        const at = (pull) => pull.startedAt ?? pull.createdAt;
+        const recent = Date.now() - RUN_RECHECK_MS;
+        const open = index.pulls.filter((pull) => !pull.run || (isPersonal(pull) && at(pull) > recent));
+        if (!open.length) return;
+        // With the rest of their nights, which the split groups are in.
+        const from = open.reduce((min, pull) => Math.min(min, at(pull)), Infinity) - 24 * 60 * 60 * 1000;
+        const runs = await options.runsOf(
+          index.pulls
+            .filter((pull) => at(pull) >= from)
+            .map((pull) => ({ id: pull.id, startedAt: at(pull), difficultyId: pull.difficultyId })),
+        );
+        if (!runs) return;
+        const touched = new Map();
+        for (const pull of open) {
+          const run = runs.get(pull.id);
+          if (pull.run === 'guild' || pull.run === run) continue;
+          if (run) pull.run = run;
+          else delete pull.run;
+          touched.set(`${pull.encounterId}:${pull.difficultyId}`, pull);
+        }
+        if (!touched.size) return;
+        for (const pull of touched.values()) renumber(pull.encounterId, pull.difficultyId);
+        await persist();
+      })
+      .catch((error) => console.warn('[pulldesk] Could not tell guild runs from personal ones', error?.message || error));
+    return runsQueue;
   };
 
   // Numbers come from the pulls' durations (resets get none), so they are
@@ -675,6 +732,11 @@ export const createPullDesk = (options) => {
         );
         // Already here with a report (from the app, or imported before).
         if (same && same.status !== 'claimed') {
+          // Somebody chose to import it, so it is ours after all.
+          if (isPersonal(same)) {
+            same.run = 'guild';
+            touched.add(`${same.encounterId}:${same.difficultyId}`);
+          }
           skipped += 1;
           continue;
         }
@@ -699,6 +761,7 @@ export const createPullDesk = (options) => {
           wipeText: null,
           status: 'ready',
           source: 'wcl',
+          run: 'guild',
           uploadedBy: 'Warcraft Logs',
           error: null,
         });
@@ -963,6 +1026,7 @@ export const createPullDesk = (options) => {
     } catch (error) {
       console.warn('[pulldesk] onReport hook failed', error?.message || error);
     }
+    if (pull.run !== 'guild') await refreshRuns();
     return report;
   };
 
@@ -1318,7 +1382,7 @@ export const createPullDesk = (options) => {
     bossSettings(encounterId).channelId || envChannels[String(encounterId)] || defaultChannel;
 
   const discordPost = async (pull, report) => {
-    if (isReset(pull)) return; // resets aren't pulls: no post
+    if (isReset(pull) || isPersonal(pull)) return; // not a pull of ours: no post
     const channelId = channelFor(pull.encounterId);
     if (!channelId || !botToken) return;
     // One post per pull, even if the log is analysed again or uploaded twice.
@@ -1982,6 +2046,8 @@ export const createPullDesk = (options) => {
   const handle = async (req, res, rest, url) => {
     await ready();
     const [first, second, third] = rest;
+    // Not waited for: a character linked since shows on the next look.
+    if (req.method === 'GET' && (first === 'pulls' || first === 'summary') && Date.now() - runsAt > RUN_LOOK_MS) refreshRuns();
 
     if (first === 'config' && req.method === 'GET') {
       return json(res, 200, {
@@ -2035,7 +2101,7 @@ export const createPullDesk = (options) => {
       const zone = await season.zone().catch(() => null);
       return json(res, 200, {
         zone: zone ? { id: zone.id, name: zone.name } : null,
-        bosses: seasonBosses(zone?.encounters || null, index.pulls),
+        bosses: seasonBosses(zone?.encounters || null, index.pulls.filter((pull) => !isPersonal(pull))),
       });
     }
 
@@ -2206,7 +2272,7 @@ export const createPullDesk = (options) => {
       const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
       const pulls = index.pulls
         // Imported pulls have no app report; they show in the summaries.
-        .filter((pull) => pull.createdAt >= cutoff && pull.status !== 'claimed' && pull.source !== 'wcl')
+        .filter((pull) => pull.createdAt >= cutoff && pull.status !== 'claimed' && pull.source !== 'wcl' && !isPersonal(pull))
         .map(summaryOf)
         .reverse();
       return json(res, 200, { pulls });
@@ -2504,9 +2570,10 @@ export const createPullDesk = (options) => {
         hasFull: Boolean(p.hasFull),
         reset: isReset(p),
       }));
-  // Every ready pull (including Warcraft Logs imports), for attendance.mjs.
+  // Every ready pull (including Warcraft Logs imports and personal runs), for
+  // attendance.mjs, which tells those apart itself.
   const allPulls = () =>
-    countedPulls()
+    settledPulls()
       .filter((p) => p.status === 'ready')
       .map((p) => ({
         id: p.id,

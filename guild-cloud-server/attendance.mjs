@@ -338,23 +338,34 @@ const summarizePulls = (pulls, resolve) => {
   };
 };
 
+/** Roster players that make a guild run, for this many cards on the roster. */
+const neededFor = (cards) => Math.max(1, Math.min(GUILD_RUN_PLAYERS, Math.ceil(cards / 2)));
+
 /**
- * A night's pulls without someone's pickup group. A Normal or Heroic run counts
- * as ours only when enough of the roster was in that night's Normal and Heroic
- * pulls together (splits add up). Mythic pulls always count, but say nothing
- * about the others: someone who sat out can pug in the same hours.
+ * The guild runs among one night's pulls: `needed` different roster players over
+ * the night, so splits add up. A pull with fewer than half of that is somebody's
+ * own run, also in the hours of a guild run, and adds nothing.
+ */
+const guildRuns = (pulls, resolve, needed) => {
+  const least = Math.ceil(needed / 2);
+  const seen = new Set();
+  const runs = pulls.filter((p) => {
+    const pids = new Set((p.participants || []).map((part) => resolve(part).pid).filter(Boolean));
+    if (pids.size < least) return false;
+    for (const pid of pids) seen.add(pid);
+    return true;
+  });
+  return new Set(seen.size >= needed ? runs : []);
+};
+
+/**
+ * A night's pulls without someone's pickup group. Mythic pulls always count, but
+ * say nothing about the others: someone who sat out can pug in the same hours.
  */
 const guildPulls = (pulls, resolve, needed) => {
-  if (pulls.every((p) => mythicOf(p.difficultyId) === 16)) return pulls;
-  const seen = new Set();
-  for (const p of pulls) {
-    if (mythicOf(p.difficultyId) === 16) continue;
-    for (const part of p.participants || []) {
-      const { pid } = resolve(part);
-      if (pid) seen.add(pid);
-    }
-  }
-  return seen.size >= needed ? pulls : pulls.filter((p) => mythicOf(p.difficultyId) === 16);
+  const mythic = (p) => mythicOf(p.difficultyId) === 16;
+  const runs = guildRuns(pulls.filter((p) => !mythic(p)), resolve, needed);
+  return pulls.filter((p) => mythic(p) || runs.has(p));
 };
 
 const dominantDifficulty = (pulls) => {
@@ -529,6 +540,41 @@ export const createAttendance = ({
       log(`Initial index warm-up failed: ${error?.message || error}`);
     });
 
+  /**
+   * Which pulls are a guild run and which somebody's own: Map(id -> 'guild' |
+   * 'personal'), for pulldesk.mjs. Mythic is judged by the same rule, apart from
+   * Normal and Heroic. A pull whose raiders aren't known (no log yet) goes with
+   * its night when that has only personal runs, and is otherwise left out of the
+   * map. Null when there is no roster to judge by.
+   * @param {{ id: string, startedAt: number, difficultyId: number }[]} pulls
+   */
+  const runsOf = async (pulls) => {
+    await syncPulls();
+    await members?.ready?.();
+    const [configDoc, rosterDoc] = await Promise.all([
+      collab.peek(CALENDAR_TYPE, CONFIG_ID),
+      collab.peek(ROSTER_TYPE, ROSTER_ID),
+    ]);
+    const cards = Object.keys(isPlain(rosterDoc?.data?.players) ? rosterDoc.data.players : {}).length;
+    if (!cards) return null;
+    const tz = zoneOf(configDoc?.data ?? {});
+    const resolve = makeResolver(rosterDoc.data, members);
+    const nights = new Map();
+    for (const p of pulls) {
+      const key = `${raidDateOf(p.startedAt, tz)}:${mythicOf(p.difficultyId) === 16}`;
+      if (!nights.has(key)) nights.set(key, []);
+      nights.get(key).push({ id: p.id, participants: index.get(p.id)?.participants ?? [] });
+    }
+    const out = new Map();
+    for (const list of nights.values()) {
+      const known = list.filter((p) => p.participants.length > 0);
+      const runs = guildRuns(known, resolve, neededFor(cards));
+      for (const p of known) out.set(p.id, runs.has(p) ? 'guild' : 'personal');
+      if (known.length && !runs.size) for (const p of list) out.set(p.id, 'personal');
+    }
+    return out;
+  };
+
   /** Compute the AttendanceReport for [from, to) (epoch ms). */
   const report = async (from, to) => {
     await syncPulls();
@@ -600,7 +646,7 @@ export const createAttendance = ({
     const signupsByWeek = new Map(weeks.map((w, i) => [w, signupDocs[i]?.data ?? null]));
 
     const nights = [];
-    const needed = Math.max(1, Math.min(GUILD_RUN_PLAYERS, Math.ceil(Object.keys(rosterPlayers).length / 2)));
+    const needed = neededFor(Object.keys(rosterPlayers).length);
 
     for (const n of scheduled) {
       if (n.cancelled) {
@@ -751,6 +797,7 @@ export const createAttendance = ({
   return {
     handle,
     report,
+    runsOf,
     onReport,
     warm,
     ready,

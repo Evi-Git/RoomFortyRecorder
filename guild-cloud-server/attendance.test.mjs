@@ -858,6 +858,8 @@ test("a pickup group's Normal or Heroic pulls make nobody attend; a guild run, a
     await pull('p2', 1, '20:30', 14, team(0, 9));
     await pull('p3', 2, '20:30', 15, [...team(0, 5), stranger]);
     await pull('p4', 2, '20:40', 15, [...team(5, 10), stranger]);
+    // One of us who sat out pugs in the same hours: not part of it.
+    await pull('p7', 2, '20:50', 15, [...team(11, 12), stranger]);
     // Off days: a Heroic pug is no raid night, a Mythic pull still is.
     await pull('p5', 4, '15:00', 15, [...team(0, 1), stranger]);
     await pull('p6', 5, '15:00', 16, [...team(0, 1), stranger]);
