@@ -176,6 +176,19 @@ describe('sound pack installer', () => {
     expect((await row())?.state).toBe('installed');
   });
 
+  test('an update that fails halfway still removes the old clips in the end', async () => {
+    await install();
+    const next = { [TOC]: BASE[TOC], [B]: 'clip-c' };
+    await ship({ ...next, 'RoomForty_Sounds/Voice/Z.ogg': 'z' }, '1.1.0');
+    const last = path.join(packRoot, 'RoomForty_Sounds/Voice/Z.ogg');
+    await fs.promises.writeFile(last, 'broken');
+    await expect(install()).rejects.toThrow('checksum');
+    expect(read(B)).toBe('clip-c');
+    await fs.promises.writeFile(last, 'z');
+    expect(await install()).toMatchObject({ changed: true, removedFiles: 1 });
+    expect(fs.existsSync(onDisk(A))).toBe(false);
+  });
+
   test('uninstall leaves the sounds for last: WoW may hold one of them', async () => {
     await install();
     await fs.promises.mkdir(onDisk('RoomForty'), { recursive: true });

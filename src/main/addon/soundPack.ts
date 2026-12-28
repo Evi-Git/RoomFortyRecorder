@@ -130,8 +130,9 @@ export const installSoundPack = async (
     if (sha256Hex(bytes) !== expectedHash) {
       throw new Error(`Sound pack checksum mismatch for ${rel}`);
     }
-    // Until this pass is through, nothing may say that the pack is installed.
-    if (result.updatedFiles === 0)
+    // Until this pass is through, nothing may say that the pack is installed. A
+    // record of another pack doesn't, and it lists the files to remove below.
+    if (recorded && result.updatedFiles === 0)
       await fs.promises.rm(recordPath, { force: true });
     await atomicWriteFile(dstPath, bytes);
     result.updatedFiles += 1;
