@@ -8,6 +8,21 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.8] - 2026-12-27
+**Restart WoW once:** the fonts are new files. Needs Toolkit 1.9.199, like 0.2.7.
+### Added
+- **The addon is called Toolkit now, and `/tk` opens it.** `/rf` still works, and your settings stay.
+- **Sixteen fonts,** with two settings instead of one: On-Screen Font for reminders and Window Font for the windows. The list shows each name in its own font. A font you had picked stays on both.
+- **Simulate at 1x, 2x, 5x or 10x** in `/tk timeline`, also while it runs. The voice speaks up to 2x and countdown numbers only at 1x; sound files always play.
+### Changed
+- **Loot windows stay open on trash,** and your answer reaches the council right away. They hide during a boss pull and come back after it.
+- **One Audio section** in the reminder editor: sound, voice, words, how early it plays and the countdown, with a sentence that says what you will hear.
+- **One "My reminders" section** in the timeline, for your lines from the plan and the ones you added.
+- **Windows can be dragged off the screen:** settings, timeline, version check and paste. Opening them again or a `/reload` brings them back.
+- When combat starts while you type in one of our text boxes, your keys go back to the game.
+### Fixed
+- A loot test left open no longer pops up after a `/reload`.
+
 ## [0.2.7] - 2026-12-27
 **Restart WoW once:** there is a new file. Needs Toolkit 1.9.199, like 0.2.6.
 ### Added

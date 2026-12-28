@@ -2,7 +2,7 @@
 ## Title: Toolkit - Reminders
 ## Notes: Timed raid cooldown reminders, static raid note, OGG/TTS audio pipeline & Ready Check live push.
 ## Author: Room Forty
-## Version: 0.2.7
+## Version: 0.2.8
 ## Dependencies: RoomForty
 ## OptionalDeps: RoomForty_Data
 
