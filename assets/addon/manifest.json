@@ -29,10 +29,10 @@
     "RoomForty/Media/Ring.tga": "8c36770dcbcdb5f51a2243a717a80d03e81a3a14ecbc95f0f175bf42dd134563",
     "RoomForty/Mover.lua": "6e88139d322cac4a36e187b70e5d456f270c90a2ab4778b1df6fb4480b143edf",
     "RoomForty/Preview.lua": "726b154aab73959acad5429fe4b76e7443352041c09626e9bbde28cbafb63ab7",
-    "RoomForty/Profile.lua": "10563e36cdcd950ba0eeed35b15dcc06f0dddb36eeceb3fde3ced018fdba371b",
+    "RoomForty/Profile.lua": "e4f16282ad62868d5fb6b2dafa5c368e3a2d98ddc538328020d38b94c3bfd6a8",
     "RoomForty/ReadyCheck.lua": "6f385cc34d0c37194b9dce7895389c0e0b3e532493a7ca45c093bb5dbc1da247",
     "RoomForty/RoomForty.toc": "2ef7c3d9163e4ff7123f43dd502e68f8d0309b57190ffaf908fbdb82200f06aa",
-    "RoomForty/Settings.lua": "050062ddafb028686ec7ca18f6b0c78054f1c16ec5966fc357a3ebd2730bc7f1",
+    "RoomForty/Settings.lua": "115cd745c65018bae5c96fa5bae117c42de241eea7ff06c99da2926fb933b954",
     "RoomForty/Theme.lua": "64318dfec3cbcb2c6d67be21120b915f9fb24642daa84904927df5a5fc2ffb4d",
     "RoomForty/Widgets.lua": "12154cb63ce3f4479815af80e5716d12e00c9edf6127cf97dfa0ae66d17d8827",
     "RoomForty_Loot/Check.lua": "4e13dcd0dd5ba521e12d97d8246e0b26326b37106df6868f943ffac1c06bad44",
@@ -70,14 +70,16 @@
     "RoomForty_Reminders/TimelinePractice.lua": "e9c774f7843c9a45af71df9c80e9e99a02badf1d657146be4725f2671d0ba732",
     "RoomForty_Reminders/TimelineSpellbook.lua": "8836c175fe8d84c1c32345b34e12a868892d48182e2f7dfea354ac20151427c8",
     "RoomForty_Reminders/TimelineWindow.lua": "f468422c6fff95fd57827f801c8096a6597663dd8de71fd39e2f20af86cdc07a",
+    "RoomForty_Timers/Abilities.lua": "7e5def1540cc26f092aa0baf63bfc735e70ecd99c48c139fa907e43f93e4f7b6",
     "RoomForty_Timers/Choices.lua": "f647b203cb6cba509a13de112eb12e2bb4803e32bb49ee5c8c823e80e1d25842",
+    "RoomForty_Timers/ChoicesWindow.lua": "03265238ead5456a6b2a8ce25bf907e4489fb1ec00b73739ee4470ad006c647b",
     "RoomForty_Timers/Core.lua": "1e445dcbcd79427d153262ebb17e597a3b72a836bcdb86d1120f73cc6cb1ef29",
     "RoomForty_Timers/Engine.lua": "c6b3b2f7a18b9a0184414d59f911d7bc959470e69ab0ccae87244a0228319b6a",
     "RoomForty_Timers/Native.lua": "bac29b60ae3f6be39b4b895e2629182eb9742ceeca7a9f300724a244a46ea395",
     "RoomForty_Timers/Results.lua": "aad7c6ecba768bf1c4592a0b9fc4db84a4975b390a78def46431babb68ad141e",
-    "RoomForty_Timers/RoomForty_Timers.toc": "44a8dca8a87b85bee43e46040e8f1c92422f4700185cc1523b6f91f920a9b8fd",
+    "RoomForty_Timers/RoomForty_Timers.toc": "b072a6a28b20251b15a9f647752bbc56f70b9aa6410c9da76b40dfaa2407a342",
     "RoomForty_Timers/Saved.lua": "2e0f4f1b94fc015d0a477f0e2b5725aa8dc4ddeda29f26ceabcddbc0ce7b59e7",
     "RoomForty_Timers/Sealed.lua": "fd724fc055e9a3581f5475127b54d0b689410801a7ca0472e855abc57e0b033e",
-    "RoomForty_Timers/Test.lua": "7dcca5e3d3b36077143526535592fe4da95b3922d96b058abacf0f48fdbbf076"
+    "RoomForty_Timers/Test.lua": "bc7c61650a2ce332bcffb3b18db1cb9420f849a9ecd1c01beb8fddca6d44f860"
   }
 }

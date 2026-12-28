@@ -12174,9 +12174,13 @@ end)
 local timersTests = loadfile("tools/addon/test_timers.lua")({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
 })
+local choicesTests = loadfile("tools/addon/test_timer_choices.lua")({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+})
 runMockedWoWTests(function(env)
   qolDisplayTests(env)
   timersTests(env)
+  choicesTests(env)
 end)
 
 -- ---- 17. Whole pulls: the shipped files in a small game with one clock --------

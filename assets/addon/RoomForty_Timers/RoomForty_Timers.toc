@@ -13,4 +13,6 @@ Saved.lua
 Engine.lua
 Native.lua
 Results.lua
+Abilities.lua
+ChoicesWindow.lua
 Test.lua
