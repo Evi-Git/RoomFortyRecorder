@@ -33,6 +33,7 @@ local function db()
   return RF.Profile.GetDB()
 end
 
+-- In any combat: the game allows no trade then.
 local function busy()
   return inEncounter or (type(InCombatLockdown) == "function" and InCombatLockdown()) and true or false
 end
@@ -400,11 +401,12 @@ end
 
 -- ---- Trading ---------------------------------------------------------------
 
---- "ok", "far" or "gone". Only asked out of combat: the range check is protected.
+--- "ok", "far", "gone" or, in combat, "busy" (the range check is protected then).
 function Trades.Reach(key, roster)
   local m = (roster or Loot.Roster())[key]
   if not m or not m.online then return "gone" end
-  if type(CheckInteractDistance) == "function" and not busy() then
+  if busy() then return "busy" end
+  if type(CheckInteractDistance) == "function" then
     local ok, near = pcall(CheckInteractDistance, m.unit, 2)
     if ok and not RF.IsSecret(near) and not near then return "far" end
   end
@@ -413,7 +415,7 @@ end
 
 --- Open the trade with a winner. Must come from a real click.
 function Trades.Start(key)
-  if busy() or type(InitiateTrade) ~= "function" or Trades.Reach(key) ~= "ok" then return false end
+  if type(InitiateTrade) ~= "function" or Trades.Reach(key) ~= "ok" then return false end
   InitiateTrade(Loot.Roster()[key].unit)
   return true
 end
@@ -730,7 +732,7 @@ local function fillCard(card, g, roster)
   tint(card.time, amber and pal.statusAmber or pal.textSecondary)
   if g.mine and here then
     local reach = Trades.Reach(g.winner, roster)
-    card.button:SetLabel(reach == "ok" and "Trade" or reach == "far" and "Too far" or "Not here")
+    card.button:SetLabel(reach == "ok" and "Trade" or reach == "far" and "Too far" or reach == "busy" and "In combat" or "Not here")
     card.button:SetEnabledState(reach == "ok")
     card.button:Show()
     card.holder:Hide()
@@ -829,9 +831,9 @@ function Trades.Open()
     RF.Print("Loot council is OFF (/rf loot on).")
     return
   end
-  if busy() then
+  if inEncounter then
     wantOpen = true
-    RF.Print("Trades will open after the fight.")
+    RF.Print("Trades will open after the pull.")
   else
     show()
     Trades.Queue()
@@ -902,8 +904,7 @@ local function fightStarts()
 end
 
 local function fightEnds()
-  if busy() then return end
-  if wantOpen then
+  if wantOpen and not inEncounter then
     wantOpen = false
     show()
   end
@@ -937,10 +938,8 @@ function Trades.OnEvent(event, a, b)
         end)
       end
     end
-  elseif event == "PLAYER_REGEN_DISABLED" then
-    fightStarts()
-  elseif event == "PLAYER_REGEN_ENABLED" then
-    fightEnds()
+  elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+    Trades.Queue() -- the Trade buttons, and what waited to be said
   end
 end
 
