@@ -25,7 +25,7 @@ local ANCHOR = { point = "TOPLEFT", relPoint = "CENTER", x = 260, y = 320 }
 local open = false -- we mean to be on screen
 local manual = false -- opened by /rf loot answer: the clock doesn't close it
 local onScreen = false -- our own Show, so /rf unlock's or a fight's Hide isn't read as the raider's
-local regen, encounter, resumeAt = false, false, 0
+local encounter, resumeAt = false, 0
 local queued, ticking, asked = false, false, false -- asked: the command came mid-fight
 local retrying = false
 local comeBack = false -- a fight hid a note not yet sent
@@ -658,10 +658,10 @@ end
 
 -- ---- When to show ----------------------------------------------------------
 
+-- A boss pull, when no answer could be sent. Loot is decided on the way to the next
+-- boss, so trash doesn't count.
 local function fighting()
-  return regen or encounter or RF.Now() < resumeAt
-    or (InCombatLockdown and InCombatLockdown() and true)
-    or RF.EncounterInProgress()
+  return encounter or RF.Now() < resumeAt or RF.EncounterInProgress()
 end
 
 local function tick()
@@ -679,7 +679,7 @@ function Popup.Refresh()
     open = false
     hide()
     -- When only the game still says so, no event will tell us it stopped.
-    if not (regen or encounter or retrying) and RF.Now() >= resumeAt and C_Timer and C_Timer.After then
+    if not (encounter or retrying) and RF.Now() >= resumeAt and C_Timer and C_Timer.After then
       retrying = true
       C_Timer.After(1, function()
         retrying = false
@@ -731,7 +731,7 @@ function Popup.Open()
   end
   if fighting() then
     asked = true
-    RF.Print("Your loot opens after the fight.")
+    RF.Print("Your loot opens after the pull.")
     return true
   end
   manual, open = true, true
@@ -761,17 +761,9 @@ local function fightEnds()
   end
 end
 
-function Popup.OnEvent(event)
-  if event == "PLAYER_REGEN_DISABLED" then
-    regen = true
-    fightStarts()
-  elseif event == "PLAYER_REGEN_ENABLED" then
-    regen = false
-    fightEnds()
-  else -- entering the world
-    regen, encounter = false, false
-    schedule()
-  end
+function Popup.OnEvent() -- entering the world
+  encounter = false
+  schedule()
 end
 
 RF.RegisterCallback("ENCOUNTER_STARTED", Popup, function()
@@ -798,8 +790,6 @@ Loot.Words.answer = function() Popup.Open() end
 
 if RF.IsWoW then
   local events = CreateFrame("Frame")
-  events:RegisterEvent("PLAYER_REGEN_DISABLED")
-  events:RegisterEvent("PLAYER_REGEN_ENABLED")
   events:RegisterEvent("PLAYER_ENTERING_WORLD")
   events:SetScript("OnEvent", function(_, event) Popup.OnEvent(event) end)
 end

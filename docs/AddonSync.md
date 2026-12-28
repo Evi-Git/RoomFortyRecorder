@@ -363,7 +363,8 @@ actions above, so their sender checks apply.
   session with drops appears, and for a session under 12 hours old still open
   after a `/reload`. Never for anyone else; a test session opens for whoever
   started it. `/rf loot council` opens it again.
-- Hides in combat and during a pull, then comes back.
+- Hides during a boss pull, when nothing can be sent, then comes back. It stays
+  open on trash: that is when loot is decided.
 - Open sessions come first in the switcher, then those closed in the last 12
   hours, marked "(closed)"; their awards can still be changed.
 - "Skip" stays while a copy is free; with some given it skips the rest. Undoing
@@ -693,9 +694,10 @@ writes through `Loot.Answer`.
   classes are counted on one line and listed on request.
 - **Closed by hand** (X or Escape) it stays closed until a new drop, an "ask
   again" or the command. Saved in `RoomFortyDB.lootPopupHidden`.
-- **Fights:** hidden in combat and during an encounter, back 1 s later if there is
-  something to answer or a changed note is still unsent. While the game still
-  reports a fight it tries again every second. A typed note and the scroll
+- **Fights:** open on trash, where answers go out as usual; combat only takes the
+  keyboard back from a note being typed. Hidden during a boss pull, back 1 s later if
+  there is something to answer or a changed note is still unsent. While the game still
+  reports a pull it tries again every second. A typed note and the scroll
   position are kept.
 - **Notes** are only sent with an answer, or on Enter once you have answered. A
   change keeps the worn item levels first sent. "Ask again" keeps the old note

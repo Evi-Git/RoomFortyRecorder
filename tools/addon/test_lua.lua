@@ -368,6 +368,52 @@ test("Comms queues during combat/encounter lockdown (types 0/1/5) and ignores ty
   _G.C_ChatInfo = nil
 end)
 
+test("Comms: combat alone (trash) doesn't hold messages back, unless the game refuses or doesn't say", function()
+  local realTimer = _G.C_Timer
+  local timers = {}
+  _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+  local function run()
+    local due = timers
+    timers = {}
+    for _, fn in ipairs(due) do fn() end
+  end
+  RF.Comms.ResetForTests()
+  local sent, result = 0, 0
+  _G.C_ChatInfo = {
+    InChatMessagingLockdown = function() return false end,
+    SendAddonMessage = function() sent = sent + 1; return result end,
+  }
+  local ok, err = pcall(function()
+    RF.Comms.OnRestrictionChanged(0, 1)
+    assertFalse(RF.Comms.IsLockedDown())
+    RF.Comms.Send("L_ANS", { a = 1 }, "RAID")
+    assertEqual(sent, 1)
+    RF.Comms.OnRestrictionChanged(5, 1)
+    assertTrue(RF.Comms.IsLockedDown(), "a pull does, whatever else is said")
+    RF.Comms.OnRestrictionChanged(5, 0)
+
+    -- Refused all the same: kept however long the fight takes, not dropped after five tries.
+    result = 11
+    RF.Comms.Send("L_ANS", { a = 2 }, "RAID")
+    for _ = 1, 12 do run() end
+    assertEqual(RF.Comms.GetQueueLength(), 1)
+    result = 0
+    run()
+    assertEqual(RF.Comms.GetQueueLength(), 0)
+
+    -- A game that doesn't say: better late than lost.
+    _G.C_ChatInfo.InChatMessagingLockdown = function() error("changed") end
+    assertTrue(RF.Comms.IsLockedDown())
+    _G.C_ChatInfo.InChatMessagingLockdown = nil
+    assertTrue(RF.Comms.IsLockedDown())
+    RF.Comms.OnRestrictionChanged(0, 0)
+    assertFalse(RF.Comms.IsLockedDown())
+  end)
+  _G.C_ChatInfo, _G.C_Timer = nil, realTimer
+  RF.Comms.ResetForTests()
+  if not ok then error(err, 0) end
+end)
+
 test("Comms retries on SendAddonMessageResult AddonMessageThrottle (3) and Lockdown (11)", function()
   RF.Comms.ResetForTests()
   local attempts = 0
@@ -6158,7 +6204,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertTrue(menu:IsShown(), "nothing to take")
       search("raid")
       assertFalse(menu.none:IsShown())
-      assertTrue(menu.search._events.PLAYER_REGEN_DISABLED)
+      assertTrue(menu.search._events.PLAYER_REGEN_DISABLED, "as every text box of ours")
       menu.search:Fire("OnEvent", "PLAYER_REGEN_DISABLED")
       assertFalse(menu.search:HasFocus(), "combat takes the keys back")
       menu.search:Fire("OnEnterPressed")

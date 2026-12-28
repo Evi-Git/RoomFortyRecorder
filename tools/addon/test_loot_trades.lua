@@ -940,7 +940,7 @@ t.mocked(function(env)
   local Loot = MRF.Loot
   MRF.SetModuleEnabled("Loot", true)
 
-  test("6.2d window: a card a person with a Trade button, grayed when too far, hidden in a fight", function()
+  test("6.2d window: a card a person with a Trade button, grayed when too far, hidden in a pull", function()
     local now = MRF.ServerTime()
     local Session = Loot.Session
     local s = Session.New("win-1", now - 7200 + 840)
@@ -997,6 +997,20 @@ t.mocked(function(env)
     Loot.Roster = function() return {} end
     ticks[1].fn()
     assertEqual(buttons[1].label:GetText(), "Not here")
+    -- On trash the window stays, and says why there is no trading.
+    Loot.Roster = function()
+      return { ["tester-nowhere"] = { unit = "raid2", name = "Winner", class = "MAGE", online = true } }
+    end
+    local realLockdown = _G.InCombatLockdown
+    _G.InCombatLockdown = function() return true end
+    Loot.Trades.OnEvent("PLAYER_REGEN_DISABLED")
+    Loot.Trades.Refresh()
+    assertTrue(made:IsShown())
+    assertEqual(buttons[1].label:GetText(), "In combat")
+    assertFalse(Loot.Trades.Start("tester-nowhere"))
+    _G.InCombatLockdown = realLockdown
+    Loot.Trades.Refresh()
+    assertTrue(buttons[1].label:GetText() ~= "In combat")
     MRF.FireCallback("ENCOUNTER_STARTED", {})
     assertFalse(made:IsShown())
     assertEqual(cancelled, 1, "no range checks while hidden")
@@ -1166,7 +1180,7 @@ test("6.2d trades: a window waiting for the end of a fight stays away once the m
   open(w, old)
   old.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 3420, encounterName = "Test Boss" })
   old.Loot.Trades.Open()
-  assertEqual(said(old, "Trades will open after the fight."), 1)
+  assertEqual(said(old, "Trades will open after the pull."), 1)
   old.RF.Profile.SetOverride("modules.Loot.enabled", false)
   local made, real = 0, old.env.CreateFrame
   old.env.CreateFrame = function(...)
@@ -1217,5 +1231,5 @@ test("6.2d trades: a pull found again after a /reload holds the window back too"
   open(w, old)
   old.RF.FireCallback("ENCOUNTER_RECOVERED", { encounterId = 3420 })
   old.Loot.Trades.Open()
-  assertEqual(said(old, "Trades will open after the fight."), 1)
+  assertEqual(said(old, "Trades will open after the pull."), 1)
 end)
