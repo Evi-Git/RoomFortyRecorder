@@ -1186,7 +1186,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
-  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Results", "Test" }) do
+  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Display", "Warnings", "Results", "Test" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Timers/" .. n .. ".lua"
   end
   local bad = {}
@@ -2697,7 +2697,11 @@ local function runMockedWoWTests(extraTests, only)
       if self._kind == "FontString" and not self._fontSet then
         error("FontString:SetText(): Font not set", 2)
       end
-      self._text = tostring(t or "")
+      -- Userdata stands for a value the game hides: kept as it is.
+      self._text = type(t) == "userdata" and t or tostring(t or "")
+    end
+    function r:SetFormattedText(fmt, ...)
+      self:SetText(type(fmt) == "userdata" and fmt or string.format(fmt, ...))
     end
     function r:GetText() return self._text end
     function r:SetFont(path, sz, flags) self._fontPath = path; self._fontSize = sz; self._fontFlags = flags; self._fontSet = true end
@@ -2716,6 +2720,7 @@ local function runMockedWoWTests(extraTests, only)
     function r:SetTexture(tex) self._tex = tex end
     function r:SetAtlas(a) self._atlas = a; return true end
     function r:SetAlpha(a) self._alpha = a end
+    function r:GetAlpha() return self._alpha or 1 end
     function r:SetDesaturated(v) self._desaturated = v end
     function r:GetAtlas() return self._atlas end
     function r:SetTexCoord(a, b, c, d) self._texCoord = { a, b, c, d } end
@@ -12173,6 +12178,9 @@ end)
 
 local timersTests = loadfile("tools/addon/test_timers.lua")({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  more = assert(loadfile("tools/addon/test_timer_bars.lua"))({
+    test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  }),
 })
 runMockedWoWTests(function(env)
   qolDisplayTests(env)

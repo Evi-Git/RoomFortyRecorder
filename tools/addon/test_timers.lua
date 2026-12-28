@@ -6,7 +6,7 @@ local h = ...
 local test, assertEqual, assertTrue, assertFalse = h.test, h.assertEqual, h.assertTrue, h.assertFalse
 
 local FOLDER = "assets/addon/RoomForty_Timers/"
-local FILES = { "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Results", "Test" }
+local FILES = { "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Display", "Warnings", "Results", "Test" }
 
 -- A value like the ones the game hides: every operation on it raises.
 local hiddenBase = newproxy(true)
@@ -158,6 +158,8 @@ return function(env)
     if Timers.Test.IsRunning() then Timers.Test.Stop() end
     Engine.ResetForTests()
     Timers.Native.ResetForTests()
+    Timers.Display.ResetForTests()
+    Timers.Warnings.Clear()
     RF.EncounterBus.ResetForTests()
     world = {
       now = 1000, events = {}, colors = {}, sounds = {}, customWhenHidden = false, warningsShown = true,
@@ -870,7 +872,7 @@ return function(env)
   test("Timers 19: choices are sparse and safe", function()
     fresh()
     local c = Choices.Get(3420, 1001)
-    assertTrue(c.bar and c.emphasize and c.message and c.countdown == false and c.color == nil and c.name == nil)
+    assertTrue(c.bar and c.emphasize == nil and c.message and c.countdown == false and c.color == nil and c.name == nil)
     assertTrue(Choices.Set(3420, 1001, "bar", true))
     assertEqual(RF.Profile.GetActiveProfile().timerChoices, nil, "a default is not stored")
     assertTrue(Choices.Set(3420, 1001, "bar", false))
@@ -1008,6 +1010,7 @@ return function(env)
     cvars = { combatWarningsEnabled = "0", encounterTimelineEnabled = "0", encounterWarningsEnabled = "0" }
     local views = _G.EncounterTimeline
     views.TimerView.alpha = 0.8
+    set("timers.hideBlizzard", false)
     on()
     assertEqual(cvars.combatWarningsEnabled, "1")
     assertEqual(cvars.encounterTimelineEnabled, "0", "not hiding")
@@ -1396,6 +1399,16 @@ return function(env)
     Timers.Refresh()
     assertEqual(world.colors[11 * 4 + 0], nil)
   end)
+
+  -- The bars and texts are tested in a file of their own, against the same fake game.
+  if h.more then
+    h.more({
+      RF = RF, fresh = fresh, addTimer = addTimer, state = state, startBoss = startBoss, endBoss = endBoss,
+      advance = advance, on = on, set = set, fire = fire, said = said, noFailures = noFailures, ticking = ticking,
+      listening = listening, hidden = hidden, isHidden = isHidden, timeline = timeline, names = NAMES,
+      world = function() return world end, calls = function() return calls end,
+    })
+  end
 
   -- Hand the game back as it was.
   for _, name in ipairs({ "STARTED", "UPDATED", "SOON", "ENDED", "WARNING", "RESULT" }) do

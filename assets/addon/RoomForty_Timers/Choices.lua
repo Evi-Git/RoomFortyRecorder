@@ -10,7 +10,8 @@ local FIELDS = {
   color = "color", bar = "flag", emphasize = "flag", message = "flag", countdown = "flag",
   name = "name", soundWarn = "sound", soundCast = "sound", soundSoon = "sound",
 }
-local DEFAULTS = { bar = true, emphasize = true, message = true, countdown = false }
+-- `emphasize` (big text) has no default: unset follows Blizzard's own level.
+local DEFAULTS = { bar = true, message = true, countdown = false }
 local NAME_MAX = 60
 
 local out, outColor = {}, {}
@@ -126,4 +127,5 @@ end
 
 function Timers.ChoicesChanged()
   if Timers.IsOn() then Timers.Refresh() end
+  if Timers.Display then Timers.Display.Refresh() end
 end
