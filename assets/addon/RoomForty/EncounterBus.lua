@@ -10,7 +10,8 @@
 --     and duration are plain; spellID/spellName/iconFileID are SECRET.
 --   * Phase detection: hooks BigWigs (`BigWigs_SetStage`), DBM (`DBM_SetStage`),
 --     and falls back to Data.lua `bossTimelines[enc-diff].phases` timestamps so
---     phase-relative reminders keep working with zero CLEU.
+--     phase-relative reminders keep working with zero CLEU. Between the two ranks
+--     "timers": a phase start learned from Blizzard's timers (RoomForty_Timers).
 --   * One clock: `state.phase` counts as Northern Sky notes do: 1, 2, 2.5 (an
 --     intermission), 3. It never repeats a number, also where a boss mod does.
 
@@ -33,6 +34,9 @@ local state = {
   bossMod = nil,
   bossStage = nil, -- the boss mod's own number for it
   savedPhases = nil,
+  -- The last phase Blizzard's timers started, and when.
+  timersStage = nil,
+  timersStartedAt = nil,
   pullEndAt = 0,
   breakEndAt = 0,
   lastBossHealth = nil,
@@ -156,6 +160,7 @@ local function resetPhase(t)
   state.phaseSource = "pull"
   state.realPhase = 1
   state.bossMod, state.bossStage = nil, nil
+  state.timersStage, state.timersStartedAt = nil, nil
 end
 
 local function persistActiveEncounter()
@@ -177,6 +182,9 @@ local function persistActiveEncounter()
       phaseStartedClock = state.phaseStartedAt,
       phaseSource = state.phaseSource,
       realPhase = state.realPhase,
+      timersStage = state.timersStage,
+      timersStartedEpoch = state.timersStartedAt and RF.ServerTime() - math.max(0, RF.Now() - state.timersStartedAt),
+      timersStartedClock = state.timersStartedAt,
     }
   else
     db.activeEncounter = nil
@@ -264,6 +272,10 @@ function Bus.RecoverEncounterOnLogin(now, isRelog)
     state.phaseSource = "recovered"
     state.realPhase = tonumber(saved.realPhase) or state.phase
     state.bossMod, state.bossStage = nil, nil
+    state.timersStage, state.timersStartedAt = tonumber(saved.timersStage), nil
+    if state.timersStage then
+      state.timersStartedAt = t - savedElapsed(saved.timersStartedEpoch, saved.timersStartedClock, epochNow, t)
+    end
     if RF.Comms then
       RF.Comms.SetInEncounter(true)
     end
@@ -317,6 +329,13 @@ function Bus.SetPhase(phaseNum, source, now)
     n = phaseForStage(stage, state.bossMod == nil)
     state.bossMod, state.bossStage = source, stage
   end
+  if source == "timers" then
+    -- A boss mod that has reported knows better.
+    if state.bossMod then
+      return false
+    end
+    state.timersStage, state.timersStartedAt = n, now or RF.Now()
+  end
   if source == "timeline" then
     -- Only yield to a boss mod that has actually reported for this encounter (F1).
     if state.phaseSource == "bigwigs" or state.phaseSource == "dbm" then
@@ -330,6 +349,19 @@ function Bus.SetPhase(phaseNum, source, now)
     state.realPhase = n
   end
   if n == state.phase then
+    if source == "timers" then
+      local guessed = state.phaseSource == "timeline"
+      state.phaseSource = source
+      if guessed then
+        -- The real start replaces the saved time's.
+        state.phaseStartedAt = now or RF.Now()
+      end
+      persistActiveEncounter()
+      if guessed then
+        RF.FireCallback("PHASE_CHANGED", n, state.phaseStartedAt, source)
+      end
+      return guessed
+    end
     if isBossMod then
       if state.phaseSource == "timeline" then
         -- Boss mod replaces an earlier static timeline phase estimate (C6).
@@ -362,12 +394,25 @@ function Bus.CheckTimelinePhases(phases, now)
     return
   end
   local elapsed = Bus.GetElapsed(now)
+  local limit = nil
+  if state.timersStage then
+    -- A learned start is waited for, not guessed. Phases before it count on from
+    -- the last learned one.
+    local learned = RF.Timers and RF.Timers.Learned
+    limit = learned and learned.NextPhase(state.encounterId, state.difficultyId, state.realPhase)
+    for i = 1, #phases do
+      local p = phases[i]
+      if type(p) == "table" and type(p.t) == "number" and (p.stage or p.n) == state.timersStage then
+        elapsed = (now or RF.Now()) - state.timersStartedAt + p.t
+      end
+    end
+  end
   local targetPhase = state.phase
   for i = 1, #phases do
     local p = phases[i]
     if type(p) == "table" and type(p.n) == "number" and type(p.t) == "number" then
       local stage = p.stage or p.n
-      if stage > targetPhase and elapsed >= p.t then
+      if stage > targetPhase and elapsed >= p.t and not (limit and stage >= limit) then
         targetPhase = stage
       end
     end

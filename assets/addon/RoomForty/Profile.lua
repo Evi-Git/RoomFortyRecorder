@@ -59,6 +59,8 @@ Profile.DEFAULTS = {
   -- Boss timers (RoomForty_Timers)
   ["timers.estimates"] = true,
   ["timers.useGuesses"] = false,
+  ["timers.collect"] = true,
+  ["timers.useLearned"] = true,
   ["timers.hideBlizzard"] = false, -- turned on with our own bars; until then nothing would be left
   ["timers.soonAt"] = 5,
   ["timers.pullCount"] = false,
@@ -237,6 +239,8 @@ Profile.SCHEMA = {
   { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Sounds, countdowns and a line after each pull. No bars yet. Off by default, so BigWigs or DBM works as before." },
   { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timers running but without sounds or spoken numbers." },
   { key = "timers.estimates", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Estimate Timers", kind = "toggle", desc = "When Blizzard sends no boss timers, uses the times from a saved pull. Estimates are marked and silent." },
+  { key = "timers.collect", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Collect Timer Lengths", kind = "toggle", desc = "Silent. Saves only how long boss timers were, no names, so the Toolkit can learn boss timers. Works beside BigWigs or DBM, also with Boss Timers off." },
+  { key = "timers.useLearned", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Use Learned Timers", kind = "toggle", desc = "Names timers and follows phase starts from what the Toolkit learned in past pulls, when it is sure." },
   { key = "timers.pullCount", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Count the Pull Aloud", kind = "toggle", desc = "Speaks the last seconds of a pull timer. Stays quiet with BigWigs or DBM." },
   { key = "timers.resultLines", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Kill and Wipe Lines", kind = "toggle", desc = "Says in your chat how a boss pull went. BigWigs and DBM print their own, so with them this stays quiet." },
 
