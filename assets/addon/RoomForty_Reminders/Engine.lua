@@ -606,6 +606,8 @@ end
 -- A countdown number is skipped when a callout is due sooner than this after it. A
 -- reminder's own "1" comes 0.85s before its callout; the rest is room for slow frames.
 local NUMBER_CLEARANCE = 0.6
+-- A callout earlier than this takes the place of the "1" (a tick can be late, too).
+local ZERO_CUE_MAX = 0.3
 
 local NOTHING = {}
 local rowPool = {}
@@ -782,7 +784,7 @@ function Engine.Evaluate(now)
         -- to take the "1" cut the countdown short, and then it has no 0.
         if runtime.countedAloud[rem.id] and remaining <= CUE_LEAD then
           runtime.countedAloud[rem.id] = nil
-          countdownEnds = countdownEnds or (remaining >= -0.5 and cueAt <= 1 - NUMBER_CLEARANCE)
+          countdownEnds = countdownEnds or (remaining >= -0.5 and cueAt <= ZERO_CUE_MAX)
         end
 
         -- On-time main audio cue (supports `TTSTimer` lead-time override and `time == 0` phase-start).

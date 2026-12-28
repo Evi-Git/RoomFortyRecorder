@@ -115,7 +115,7 @@ test("6.8 sound at 0: none after an early callout, or long after the line", func
     assertEqual(g.said(), "a@7")
   end)
   -- Early enough to take the "1", or not.
-  for early, want in pairs({ [0.8] = "5 4 3 2", [0.3] = "5 4 3 2 1 target-low" }) do
+  for early, want in pairs({ [0.8] = "5 4 3 2", [0.35] = "5 4 3 2", [0.3] = "5 4 3 2 1 target-low" }) do
     withPack({ plans = cue(10, 5, { ttsTimer = early }) }, function(g)
       g.start(); g.run(14)
       assertEqual(g.files(), want, early .. " s early")
