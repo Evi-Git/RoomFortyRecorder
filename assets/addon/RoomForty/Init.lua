@@ -8,7 +8,7 @@ local RF = _G.RoomForty or {}
 _G.RoomForty = RF
 
 RF.ADDON_NAME = ADDON_NAME or "RoomForty"
-RF.VERSION = "0.2.8"
+RF.VERSION = "0.2.9"
 RF.INTERFACE = 120107
 RF.SCHEMA_VERSION = 1
 RF.IsWoW = (type(CreateFrame) == "function")

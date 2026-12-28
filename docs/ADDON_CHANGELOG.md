@@ -8,6 +8,11 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.9] - 2026-12-28
+Comes with Toolkit 1.9.200. A `/reload` is enough after 0.2.8.
+### Added
+- **`/tk timeline` shows how long a boss ability lasts:** a lighter bar after the cast, a line for each tick when you zoom in, and the length in the tooltip. Real bosses need the guild server on 1.9.200; `/tk timeline test` shows it right away (Shard Storm).
+
 ## [0.2.8] - 2026-12-27
 **Restart WoW once:** the fonts are new files. Needs Toolkit 1.9.199, like 0.2.7.
 ### Added
