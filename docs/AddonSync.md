@@ -591,11 +591,10 @@ Simulate:
 that comes with the Toolkit app, not with addon releases. `RoomForty/Sounds.lua`
 reads its index. Without the folder everything sounds as it did before.
 
-- **Countdowns** always use our recorded numbers. The one exception: "Prefer Voice
-  Over Sounds" on, with Windows speech as the callout voice.
+- **Countdowns** always use our recorded numbers, whatever the voice settings.
 - **Sound at Zero** (`audio.countdownEnd`, default "Toolkit: Target (low)", or None)
   plays 0.15 s before the line, together with its callout, and only after a
-  countdown that was heard.
+  countdown that was heard down to 1 (a callout set to come early ends it before).
 - **Callout Voice** (`audio.voice`): Windows speech (default), or the Toolkit voice:
   then a callout one of our clips says word for word plays that clip, and Windows
   speech reads the rest.

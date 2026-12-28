@@ -557,6 +557,7 @@ end
 
 -- The sound at 0 comes this early, as a reminder's callout does.
 local ZERO_LEAD = 0.15
+local tickedAt = nil
 
 -- Only the soonest counts, so two countdowns never mix.
 local function countdown()
@@ -584,7 +585,8 @@ function Engine.Tick(now)
   if fight.estimateAt and now >= fight.estimateAt then startEstimates(now) end
 
   local soonAt = tonumber(setting("timers.soonAt")) or 5
-  local zeroNow = false
+  local zeroNow, gap = false, now - (tickedAt or now)
+  tickedAt = now
   for i = 1, #list do
     local rec = list[i]
     if rec.state == "paused" then
@@ -594,7 +596,8 @@ function Engine.Tick(now)
       left = math.max(0, left)
       rec.remaining, rec.endsAt = left, now + left
       if rec.countedAloud and left <= ZERO_LEAD then
-        rec.countedAloud, zeroNow = nil, true
+        rec.countedAloud = nil
+        zeroNow = zeroNow or gap <= 0.5 -- after a freeze it would be late
       end
       if left <= 0 and rec.state == "active" then
         rec.state, rec.queuedAt = "queued", now

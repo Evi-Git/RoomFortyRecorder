@@ -2172,7 +2172,9 @@ test("Q6: /tk test puts back what was loaded, refuses mid-pull, and survives a s
   assertEqual(E.GetRuntime().planSource, "test")
   E.Reload() -- what SETTING_CHANGED runs
   assertEqual(#E.GetRuntime().reminders, 3, "changing a setting must not wipe the running test")
-  E.Evaluate(126)
+  E.Evaluate(127)
+  assertTrue(E.GetRuntime().active, "the last line, at 25 s, is seen out")
+  E.Evaluate(131)
   assertFalse(E.GetRuntime().active)
   assertEqual(E.GetRuntime().planSource, nil)
   assertEqual(#E.GetRuntime().reminders, 0)
@@ -2183,7 +2185,7 @@ test("Q6: /tk test puts back what was loaded, refuses mid-pull, and survives a s
   E.LoadBoss(3420, 16, TESTER, true)
   E.RunLiveTest(200)
   E.RunLiveTest(205)
-  E.Evaluate(231)
+  E.Evaluate(236)
   assertEqual(E.GetRuntime().encounterId, 3420)
   assertEqual(E.GetRuntime().planSource, "data")
   assertTrue(E.IsExplicitBoss())
@@ -2767,8 +2769,9 @@ local function runMockedWoWTests(extraTests, only)
     function f:SetStatusBarColor(r, g, b, a) self._barColor = { r, g, b, a } end
     function f:SetMinMaxValues(lo, hi) self._minVal, self._maxVal = lo, hi end
     function f:SetValue(v)
+      local changed = v ~= self._val -- as the game does
       self._val = v
-      if self._scripts.OnValueChanged then self._scripts.OnValueChanged(self, v, true) end
+      if changed and self._scripts.OnValueChanged then self._scripts.OnValueChanged(self, v, true) end
     end
     function f:GetValue() return self._val end
     function f:SetValueStep() end
@@ -6447,6 +6450,18 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       Edit.Undo(); Edit.Undo()
       assertEqual(#ui.model.own, own)
       assertEqual(next(_G.RoomFortyDB.personalReminders), nil)
+    end)
+
+    editorTest("6.8 sound list: our alerts with their kind, our voice clips at the end", function()
+      _G.RoomForty_SoundPack = { format = 1, voice = { { "Rally", 0.5, "Voice\\Rally.ogg", "rally" } },
+        alerts = { { "Siren", "Warning", "Alerts\\siren.ogg" } } }
+      open()
+      addAt(90)
+      local options, labels = ed().drops.sound._options, {}
+      for _, o in ipairs(options) do labels[o[1]] = o[2] end
+      _G.RoomForty_SoundPack = nil
+      assertEqual(labels["Toolkit: Siren"], "Toolkit: Warning \194\183 Siren")
+      assertEqual(options[#options][1], "Toolkit voice: Rally")
     end)
 
     editorTest("sound list: type to find a sound, Enter takes the first, Escape closes only the list", function()

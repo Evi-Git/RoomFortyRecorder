@@ -49,7 +49,7 @@ local runtime = {
 local CUE_LEAD = 0.15
 -- Warnings this close together share the one warning sound.
 local WARN_SHARE_SECONDS = 0.5
-local TEST_SECONDS = 25
+local TEST_SECONDS = 30
 -- Pull timers that end this close together are one and the same.
 local SAME_PULL_SECONDS = 1.5
 -- A phase that really starts this close to its saved time has had its first callouts.
@@ -778,10 +778,11 @@ function Engine.Evaluate(now)
           end
         end
 
-        -- The 0 comes with the callout, at the same moment before the line.
+        -- The 0 comes as long before the line as a callout does. A callout that was
+        -- early cut the countdown short, and then it has no 0.
         if runtime.countedAloud[rem.id] and remaining <= CUE_LEAD then
           runtime.countedAloud[rem.id] = nil
-          countdownEnds = countdownEnds or remaining >= -0.5
+          countdownEnds = countdownEnds or (remaining >= -0.5 and cueAt < 1)
         end
 
         -- On-time main audio cue (supports `TTSTimer` lead-time override and `time == 0` phase-start).
@@ -790,10 +791,11 @@ function Engine.Evaluate(now)
           runtime.firedCues[rem.id] = true
           local speech = rem.ttsText or (Reminders.NoteParser and Reminders.NoteParser.ToSpeechText(rem.text)) or rem.text
           if RF.Audio then
+            local clip = mute and RF.Sounds and RF.Sounds.VoiceClip(rem.soundName) or nil
             RF.Audio.PlayCue({
               module = "Reminders",
-              soundName = rem.soundName,
-              noFallback = rem.noSound or (mute and not rem.ttsDisabled) or nil,
+              soundName = not clip and rem.soundName or nil,
+              noFallback = rem.noSound or (mute and (clip ~= nil or not rem.ttsDisabled)) or nil,
               ttsText = speech,
               ttsDisabled = rem.ttsDisabled == true or mute,
             })

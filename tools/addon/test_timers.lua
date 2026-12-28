@@ -810,14 +810,23 @@ return function(env)
       alerts = { { "Target (low)", "On you", "Alerts\\target-low.ogg" } } }
     local real, played = _G.PlaySoundFile, {}
     _G.PlaySoundFile = function(path) played[#played + 1] = string.match(path, "([^\\]+)%.ogg$"); return true, #played end
-    timeline({ { 8, 1001 } }, NAMES)
+    timeline({ { 8, 1001 }, { 20, 1002 } }, NAMES)
     set("timers.useGuesses", true)
     Choices.Set(3420, 1001, "countdown", true)
+    Choices.Set(3420, 1002, "soundSoon", "Toolkit voice: Rally")
     startBoss()
     addTimer(1, 8)
     advance(9)
     assertEqual(words(), "5 4 3 2 1", "spoken: this pack has no numbers")
     assertEqual(table.concat(played, " "), "target-low")
+
+    local speak, queued = RF.Audio.Speak, {}
+    RF.Audio.Speak = function(text, opts) queued[#queued + 1] = text .. "/" .. opts.module .. "/" .. opts.clip.text end
+    addTimer(2, 11)
+    advance(7)
+    RF.Audio.Speak = speak
+    assertEqual(table.concat(queued, " "), "Rally/Timers/Rally", "through the queue callouts wait in")
+    assertEqual(table.concat(played, " "), "target-low", "and not past it")
     _G.PlaySoundFile, _G.RoomForty_SoundPack = real, nil
   end)
 

@@ -30,6 +30,7 @@ local ttsWatchdogToken = 0
 local pendingStarts = {}
 -- Our recorded numbers last this long, and a callout that comes in between waits.
 local numberEndsAt = 0
+local numberHandle = nil
 local waitingForNumber = false
 local savedCvars = nil
 local mutedSoundFiles = nil
@@ -191,14 +192,14 @@ function pumpTTS()
     return true
   end
   -- A picked clip that won't play is read out, unless callouts are off.
-  local spoken = getSetting("audio.ttsEnabled", true) and speakNow(item.text, "callout")
-  if not spoken then
+  local readOut = getSetting("audio.ttsEnabled", true)
+  if not (readOut and speakNow(item.text, "callout")) then
     -- Fallback in headless/no-TTS environments: mark finished cleanly.
     ttsSpeaking = false
     ttsActiveUtterance = nil
     ttsActiveUtteranceId = nil
     ttsAwaitingStart = false
-    return false
+    return not readOut and pumpTTS()
   end
 
   -- Safety watchdog so a missed playback-finished event can never wedge the queue.
@@ -322,6 +323,10 @@ function Audio.ClearTTSQueue()
   ttsActiveUtteranceId = nil
   ttsAwaitingStart = false
   stopActive(active)
+  if numberHandle and numberEndsAt > RF.Now() and type(StopSound) == "function" then
+    pcall(StopSound, numberHandle)
+  end
+  numberEndsAt, numberHandle = 0, nil
 end
 
 --- True while something spoken with `opts.owner` is being said or waits its turn.
@@ -458,7 +463,7 @@ function Audio.PlayCue(opts)
   end
 
   local mode
-  if ttsFirst then
+  if ttsFirst and not clip then -- a clip is a voice already
     mode = tryTTS() or tryOgg() or tryFallbackSound()
   else
     mode = tryOgg() or tryTTS() or tryFallbackSound()
@@ -468,8 +473,12 @@ end
 
 --- Sound pack file for a number, or nil when it should be spoken.
 local function countdownSound(n)
-  if getSetting("audio.ttsOverSound", false) and getSetting("audio.ttsEnabled", true)
-    and getSetting("audio.voice", "windows") ~= "toolkit" then
+  -- Ours always count; the setting is about another addon's numbers.
+  local clip = RF.Sounds and RF.Sounds.Number(n)
+  if clip then
+    return clip.path, false
+  end
+  if getSetting("audio.ttsOverSound", false) and getSetting("audio.ttsEnabled", true) then
     return nil
   end
   if not RF.Theme then
@@ -511,7 +520,7 @@ end
 --- Seconds our recorded number lasts, or 0 when something else says it.
 function Audio.CountdownLength(n)
   local clip = RF.Sounds and RF.Sounds.Number(n)
-  return clip and countdownSound(n) == clip.path and clip.seconds or 0
+  return clip and clip.seconds or 0
 end
 
 --- The 0 of a countdown that was heard: a sound, never a word. It plays with the callout
@@ -544,8 +553,8 @@ function Audio.PlayCountdownTick(sec, moduleName)
   if not Audio.IsAudioAllowed(moduleName) then
     return nil
   end
-  if ttsSpeaking then
-    return nil
+  if ttsSpeaking or waitingForNumber then
+    return nil -- also when a callout is next, right after the number playing now
   end
   -- Two countdowns never mix, and your own reminder wins.
   local mine = moduleName == "Reminders"
@@ -562,7 +571,7 @@ function Audio.PlayCountdownTick(sec, moduleName)
   -- Ours without a handle isn't heard (see `playClip`): then the number is spoken.
   if played and (handle or length == 0) then
     mode = "ogg"
-    numberEndsAt = RF.Now() + length
+    numberEndsAt, numberHandle = RF.Now() + length, length > 0 and handle or nil
   elseif getSetting("audio.ttsEnabled", true) then
     mode = speakNow(tostring(n), "countdown") and "tts" or nil
   end
@@ -741,7 +750,7 @@ function Audio.ResetForTests()
   reminderCountedAt = nil
   countdownLead = nil
   watchedMedia = nil
-  numberEndsAt = 0
+  numberEndsAt, numberHandle = 0, nil
   waitingForNumber = false
 end
 

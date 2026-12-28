@@ -603,7 +603,8 @@ end
 local function heard()
   local c, base = draft.cur, draft.fixed.base or {}
   local sound = c.sound ~= NO_SOUND and (c.sound ~= "" and c.sound or base.soundName) or nil
-  local voice = c.voice and (not sound or setting("audio.ttsOverSound", false))
+  local clip = sound and RF.Sounds and RF.Sounds.VoiceClip(sound)
+  local voice = c.voice and (not sound or (not clip and setting("audio.ttsOverSound", false)))
   local what = voice and "voice" or sound or c.sound == NO_SOUND and "off" or "raid warning sound"
   local early = tonumber(RF.Trim(c.early)) or tonumber(base.ttsTimer) or 0
   local from = tonumber(c.countdown) or (draft.plan and draft.fixed.countdown) or Reminders.Engine.DefaultCountdown()

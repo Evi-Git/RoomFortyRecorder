@@ -101,6 +101,48 @@ test("6.8 sound at 0: a pull that ends during the countdown has none, nor does t
     assertEqual(g.files(), "5 4 3 2")
     g.start(); g.run(4)
     assertEqual(g.files(), "5 4 3 2")
+    -- The next pull's callout is due with no number heard in it.
+    g.RF.Audio.PlayCountdownTick = function() return nil end
+    g.run(8)
+    assertEqual(g.files(), "5 4 3 2")
+  end)
+end)
+
+test("6.8 sound at 0: none after an early callout, or long after the line", function()
+  withPack({ plans = cue(10, 5, { ttsTimer = 3 }) }, function(g)
+    g.start(); g.run(14)
+    assertEqual(g.files(), "5 4")
+    assertEqual(g.said(), "a@7")
+  end)
+  withPack({ plans = cue(10, 5) }, function(g)
+    g.start(); g.run(9.5)
+    g.now = g.now + 1.2 -- the game froze
+    g.run(1)
+    assertEqual(g.files(), "5 4 3 2 1")
+  end)
+end)
+
+test("6.8 sound at 0: a phase the boss mod corrects starts its countdown over", function()
+  withPack({ plans = cue(10, 5) }, function(g)
+    g.start(); g.run(6)
+    assertTrue(next(g.rt.countedAloud) ~= nil)
+    local rem = g.rt.reminders[1]
+    rem.timer, rem.ph, rem.stage = "phase", 2, nil
+    g.rt.phaseStartedAt[2] = g.now - 6
+    rem.pt = 10
+    g.Rem.Engine.SetPhase(2, g.now, "bigwigs")
+    assertEqual(next(g.rt.countedAloud), nil)
+  end)
+end)
+
+test("6.8 sound at 0: a reminder's countdown silences the timers' one", function()
+  withPack({ plans = {} }, function(g, A)
+    A.PlayCountdownTick(1, "Reminders")
+    g.now = g.now + 0.9
+    assertEqual(A.PlayCountdownEnd("Timers"), nil)
+    assertEqual(A.PlayCountdownEnd("Reminders"), "ogg")
+    g.now = g.now + 1
+    assertEqual(A.PlayCountdownEnd("Timers"), "ogg")
   end)
 end)
 
@@ -126,7 +168,7 @@ test("6.8 voice: Windows speech unless the raider chooses ours", function()
 end)
 
 test("6.8 voice: a clip picked for a line plays with either voice, and with callouts off", function()
-  for _, set in ipairs({ {}, { "audio.voice", "toolkit" }, { "audio.ttsEnabled", false } }) do
+  for _, set in ipairs({ {}, { "audio.voice", "toolkit" }, { "audio.ttsEnabled", false }, { "audio.ttsOverSound", true } }) do
     withPack({ plans = cue(10, nil, { soundName = "Toolkit voice: Rally" }) }, function(g)
       if set[1] then g.RF.Profile.SetOverride(set[1], set[2]) end
       g.start(); g.run(14)
@@ -145,6 +187,11 @@ test("6.8 voice: a clip picked for a line plays with either voice, and with call
     g.run(1)
     assertEqual(#g.spoken, 1)
     assertEqual(g.files(), "AOE")
+    -- One that waits behind the missing file isn't stuck there.
+    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally" })
+    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: AOE" })
+    g.run(2)
+    assertEqual(g.files(), "AOE AOE")
   end)
 end)
 
@@ -173,6 +220,14 @@ test("6.8 voice: clips, speech and numbers never talk over each other", function
     g.run(3)
     assertEqual(g.files(), "Rally AOE 6 Rally AOE")
     assertTrue(g.played[4].at - from >= 0.7 and g.played[4].at - from < 0.75)
+
+    -- While it waits no other number starts.
+    A.PlayCountdownTick(6, "Timers")
+    A.Speak("Rally", { module = "Reminders" })
+    g.run(0.3)
+    assertEqual(A.PlayCountdownTick(5, "Reminders"), nil)
+    g.run(3)
+    assertEqual(g.files(), "Rally AOE 6 Rally AOE 6 Rally")
   end)
 end)
 
@@ -198,15 +253,37 @@ test("6.8 voice: Stop and the end of a fight stop a clip, not somebody else's sp
     assertEqual(table.concat(g.stopped, ","), "1")
     assertEqual(stops, 0)
     assertEqual(g.files(), "Rally AOE", "what waited behind it comes now")
-    g.run(0.58) -- the first clip would have ended here
+    g.run(0.66) -- the first clip would have ended here
     assertTrue(A.GetTTSState().speaking, "the second one still plays")
     A.ClearTTSQueue()
     assertEqual(table.concat(g.stopped, ","), "1,2")
     assertFalse(A.GetTTSState().speaking)
+    A.PlayCountdownTick(6, "Reminders")
+    A.ClearTTSQueue()
+    assertEqual(table.concat(g.stopped, ","), "1,2,3", "a number too")
+    -- Stop in the editor finds a picked clip by its owner.
+    g.run(1)
+    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally", owner = "me" })
+    assertTrue(A.HasSpeech("me"))
   end)
 end)
 
-test("6.8 countdown: ours beats a SharedMedia pack; speech only for who asked for it", function()
+test("6.8 simulate: past the voice's speed picked clips are quiet, sounds play", function()
+  local E
+  for _, case in ipairs({ { 1, "Rally" }, { 10, "" } }) do
+    withPack({ plans = cue(5, nil, { soundName = "Toolkit voice: Rally", ttsDisabled = true }) }, function(g)
+      E = g.Rem.Engine
+      g.inEncounter = false
+      E.SetSimSpeed(case[1])
+      assertTrue(E.StartSimulation(3429, 16, 0))
+      g.run(7)
+      E.SetSimSpeed(1)
+      assertEqual(g.files(), case[2], "at " .. case[1] .. "x")
+    end)
+  end
+end)
+
+test("6.8 countdown: always ours, whatever another pack or the voice settings say", function()
   withPack({ plans = {} }, function(g, A)
     _G.LibStub = function()
       return { Fetch = function() return "Interface\\other.ogg" end, List = function() return {} end }
@@ -215,10 +292,11 @@ test("6.8 countdown: ours beats a SharedMedia pack; speech only for who asked fo
     A.PlayCountdownTick(4, "Reminders")
     assertEqual(g.files(), "4")
     g.RF.Profile.SetOverride("audio.ttsOverSound", true)
-    assertEqual(A.GetCountdownLead(), 0.25)
-    assertEqual(A.PlayCountdownTick(3, "Reminders"), "tts")
-    g.RF.Profile.SetOverride("audio.voice", "toolkit")
-    assertEqual(A.PlayCountdownTick(2, "Reminders"), "ogg", "our voice has the numbers")
+    assertEqual(A.GetCountdownLead(), 0)
+    assertEqual(A.PlayCountdownTick(3, "Reminders"), "ogg")
+    g.RF.Profile.SetOverride("audio.ttsEnabled", false)
+    assertEqual(A.PlayCountdownTick(2, "Reminders"), "ogg")
+    assertEqual(g.files(), "4 3 2")
   end)
 end)
 
@@ -254,7 +332,7 @@ test("6.8 lists: alerts by kind, voice clips only where a line's sound is picked
       Fetch = function() return nil end,
     }
     _G.LibStub = function() return lsm end
-    assertTrue(g.RF.Sounds.RegisterMedia())
+    g.fire("PLAYER_LOGIN")
     assertEqual(#registered, 3, "alerts only")
     assertEqual(registered[1], "sound:Toolkit: Glass tap=Interface\\AddOns\\RoomForty_Sounds\\Alerts\\glass-tap.ogg")
     local function names(withVoice)
