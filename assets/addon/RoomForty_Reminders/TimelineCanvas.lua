@@ -23,6 +23,7 @@ local MERGE_PX = 3
 local MAX_PPS = 40 -- the closest zoom (TimelineModel)
 local MIN_BAR_W = 2
 local PAIR_SECONDS = 20 -- a longer wait means the cast was stopped
+local TICK_PX = 6 -- ticks closer together than this aren't drawn
 local HIT_SLOP = 2
 local CHIP_GAP = 2
 local CHIP_H = 22
@@ -183,9 +184,24 @@ end
 
 -- ---- Boss casts -------------------------------------------------------------
 
---- Each ability's casts as bars `{ t, e, n }` by spell id, sorted by `t`. A start
---- entry (third value 1) and the success that follows it are one bar; anything
---- else is a point.
+-- How long a cast lasts after it lands: the end, and when it ticks. Nil for a hit.
+local function lasting(cast, t)
+  local long = type(cast[4]) == "table" and cast[4] or nil
+  local e = long and tonumber(long.e) or nil
+  if not e or e <= t then
+    return nil
+  end
+  local ticks = {}
+  for i = 1, type(long.ticks) == "table" and #long.ticks or 0 do
+    ticks[#ticks + 1] = tonumber(long.ticks[i])
+  end
+  return e, #ticks > 0 and ticks or nil
+end
+
+--- Each ability's casts as bars `{ t, c, e, n, ticks }` by spell id, sorted by `t`. A
+--- start entry (third value 1) and the success that follows it are one bar; anything
+--- else is a point. It lands at `c`; `e` is later only when it lasts (a channel, a
+--- ground effect), and `ticks` are the times it hits until then.
 function Canvas.CastSpans(timeline)
   local casts = type(timeline) == "table" and type(timeline.casts) == "table" and timeline.casts or {}
   local list = {}
@@ -194,7 +210,12 @@ function Canvas.CastSpans(timeline)
     local t = type(c) == "table" and tonumber(c[1]) or nil
     local spellId = t and tonumber(c[2]) or nil
     if spellId then
-      list[#list + 1] = { t = t, spellId = spellId, start = c[3] == 1 }
+      local start = c[3] == 1
+      local e, ticks
+      if not start then
+        e, ticks = lasting(c, t)
+      end
+      list[#list + 1] = { t = t, spellId = spellId, start = start, e = e, ticks = ticks }
     end
   end
   table.sort(list, function(a, b)
@@ -218,9 +239,9 @@ function Canvas.CastSpans(timeline)
       end
     end
     if begun then
-      begun.e = cast.t
+      begun.c, begun.e, begun.ticks = cast.t, cast.e or cast.t, cast.ticks
     else
-      local span = { t = cast.t, e = cast.t, n = 1 }
+      local span = { t = cast.t, c = cast.t, e = cast.e or cast.t, n = 1, ticks = cast.ticks }
       spans[#spans + 1] = span
       if cast.start then
         waiting[#waiting + 1] = span
@@ -230,18 +251,19 @@ function Canvas.CastSpans(timeline)
   return bySpell
 end
 
---- Bars less than `MERGE_PX` pixels apart at `pps` become one. Returns the bars and
---- the longest one in seconds.
+--- Bars less than `MERGE_PX` pixels apart at `pps` become one. What a cast lasts
+--- doesn't count: one that starts during it is still its own. Returns the bars and the
+--- longest one in seconds.
 function Canvas.MergeSpans(spans, pps)
   local out, longest, last = {}, 0, nil
   for i = 1, #spans do
     local s = spans[i]
-    if last and (s.t - last.e) * pps < MERGE_PX then
+    if last and (s.t - last.c) * pps < MERGE_PX then
       -- A gap this wide opens up again before the closest zoom.
-      last.splits = last.splits or (s.t - last.e) * MAX_PPS >= MERGE_PX
-      last.e, last.n = math.max(last.e, s.e), last.n + s.n
+      last.splits = last.splits or (s.t - last.c) * MAX_PPS >= MERGE_PX
+      last.c, last.e, last.n, last.ticks = math.max(last.c, s.c), math.max(last.e, s.e), last.n + s.n, nil
     else
-      last = { t = s.t, e = s.e, n = s.n }
+      last = { t = s.t, c = s.c, e = s.e, n = s.n, ticks = s.ticks }
       out[#out + 1] = last
     end
     longest = math.max(longest, last.e - last.t)
@@ -573,6 +595,22 @@ function Canvas.VisibleBars(row, pps, left, right)
   return out
 end
 
+--- The ticks of a bar inside `left`..`right` (content x), none when they are too close
+--- together to tell apart at `pps`.
+function Canvas.VisibleTicks(bar, pps, left, right)
+  local out, ticks = {}, bar.ticks
+  if not ticks or (ticks[#ticks] - bar.c) / #ticks * pps < TICK_PX then
+    return out
+  end
+  for i = 1, #ticks do
+    local x = ticks[i] * pps
+    if x >= left and x <= right then
+      out[#out + 1] = x
+    end
+  end
+  return out
+end
+
 --- The row at content `y`, and the bar or chip at content `x` in it (each may be nil).
 function Canvas.HitTest(layout, x, y)
   if y < 0 or y >= layout.height then
@@ -642,10 +680,21 @@ function Canvas.Describe(model, row, hit)
   end
   if row.kind == "ability" then
     local when = Canvas.FormatTime(hit.t, true)
-    if hit.e > hit.t then
-      when = when .. " to " .. Canvas.FormatTime(hit.e, true)
+    -- Several in one bar: from the first to the end of the last.
+    local to = hit.n > 1 and hit.e or hit.c
+    if to > hit.t then
+      when = when .. " to " .. Canvas.FormatTime(to, true)
     end
     say(when, "textPrimary")
+    if hit.n == 1 and hit.e > hit.c then
+      local text = string.format("Lasts %g s", math.floor((hit.e - hit.c) * 10 + 0.5) / 10)
+      if hit.ticks then
+        -- The server sends the first 100.
+        local more = hit.ticks[#hit.ticks] < hit.e and "more than " or ""
+        text = string.format("%s, %s%d ticks", text, more, #hit.ticks)
+      end
+      say(text)
+    end
     say(phaseText(model, hit.t))
     say(KIND_LABEL[row.abilityKind] or KIND_LABEL.other)
     if hit.n > 1 then
@@ -954,7 +1003,17 @@ local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
     local bars = Canvas.VisibleBars(row, pps, left, left + width)
     for i = 1, #bars do
       local bar = bars[i]
-      lanes.rect("bar", "ARTWORK", 0, bar.t * pps - left, y + 6, math.max(MIN_BAR_W, (bar.e - bar.t) * pps), 16, color, 0.9)
+      local x, w = bar.t * pps - left, math.max(MIN_BAR_W, (bar.c - bar.t) * pps)
+      lanes.rect("bar", "ARTWORK", 0, x, y + 6, w, 16, color, 0.9)
+      -- What it lasts after it lands is lighter, with a line for each tick.
+      local rest = (bar.e - bar.t) * pps - w
+      if rest > 0 then
+        lanes.rect("bar", "ARTWORK", 0, x + w, y + 6, rest, 16, color, 0.32)
+        local ticks = Canvas.VisibleTicks(bar, pps, left, left + width)
+        for j = 1, #ticks do
+          lanes.rect("hit", "ARTWORK", 1, ticks[j] - left, y + 6, 1, 16, color, 0.9)
+        end
+      end
     end
     return
   end
