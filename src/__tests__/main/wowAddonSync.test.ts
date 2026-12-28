@@ -32,6 +32,8 @@ const liveStatusListeners: Array<
 > = [];
 const sentStatuses: AddonSyncStatus[] = [];
 let mockBundledRoot = '';
+/** The app's own sound pack; empty (no pack) unless a test writes one. */
+let mockSoundsRoot = '';
 
 const mockAddonBundleRequest = jest.fn();
 const mockPullDeskRequest = jest.fn();
@@ -119,7 +121,8 @@ jest.mock('../../main/main', () => ({
 }));
 
 jest.mock('../../main/util', () => ({
-  getAssetPath: () => mockBundledRoot,
+  getAssetPath: (name: string) =>
+    name === 'addon-sounds' ? mockSoundsRoot : mockBundledRoot,
 }));
 
 import WowAddonSync from '../../main/WowAddonSync';
@@ -229,6 +232,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       path.join(os.tmpdir(), 'rf-sync-orch-'),
     );
     mockBundledRoot = path.join(tmpRoot, 'bundled');
+    mockSoundsRoot = path.join(tmpRoot, 'sounds');
     retailDir = path.join(tmpRoot, 'WoW', '_retail_');
     addonsDir = path.join(retailDir, 'Interface', 'AddOns');
     await fs.promises.mkdir(path.join(retailDir, 'Logs'), { recursive: true });
@@ -2529,5 +2533,134 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     } finally {
       watch.mockRestore();
     }
+  });
+
+  /** A sound pack in the app: one clip, plus its .toc. */
+  const writeSoundPack = async (clip = 'ogg-1') => {
+    const files: Record<string, string> = {
+      'RoomForty_Sounds/RoomForty_Sounds.toc':
+        '## Interface: 120107\n## Title: Toolkit - Sounds\n',
+      'RoomForty_Sounds/Voice/A.ogg': clip,
+    };
+    for (const [rel, text] of Object.entries(files)) {
+      const file = path.join(mockSoundsRoot, rel);
+      await fs.promises.mkdir(path.dirname(file), { recursive: true });
+      await fs.promises.writeFile(file, text);
+    }
+    await fs.promises.writeFile(
+      path.join(mockSoundsRoot, 'manifest.json'),
+      JSON.stringify({
+        version: '1.0.0',
+        files: Object.fromEntries(
+          Object.entries(files).map(([rel, t]) => [rel, sha256Hex(t)]),
+        ),
+      }),
+    );
+  };
+
+  const soundRow = (status: AddonSyncStatus) =>
+    status.addons.find((a) => a.id === 'RoomForty_Sounds');
+
+  const installedClip = () =>
+    path.join(addonsDir, 'RoomForty_Sounds', 'Voice', 'A.ogg');
+
+  test('new sounds beside the same addon version: a restart notice', async () => {
+    mockSignInState = 'signedOut';
+    await writeBundledAddon(mockBundledRoot);
+    const sync = WowAddonSync.getInstance();
+    await sync.installAddons(false);
+
+    // The Toolkit update that brings the sounds.
+    await writeSoundPack();
+    const waiting = await sync.refreshEnvironment();
+    expect(soundRow(waiting)?.state).toBe('updateAvailable');
+    expect(waiting.addonUpToDate).toBe(false);
+
+    const after = await sync.installAddons(false);
+    expect(after.addonNotice).toMatchObject({
+      from: '1.0.0',
+      to: '1.0.0',
+      needsGameRestart: true,
+    });
+    expect(soundRow(after)?.state).toBe('installed');
+    expect(after.addonUpToDate).toBe(true);
+
+    // A Repair that finds nothing wrong has no news.
+    const repaired = await sync.installAddons(true);
+    expect(repaired.addonNotice?.at).toBe(after.addonNotice?.at);
+  });
+
+  test('a sound pack that fails keeps the addon installed, and is retried', async () => {
+    mockSignInState = 'signedOut';
+    await writeBundledAddon(mockBundledRoot);
+    await writeSoundPack();
+    const clip = path.join(mockSoundsRoot, 'RoomForty_Sounds/Voice/A.ogg');
+    await fs.promises.writeFile(clip, 'damaged');
+    const sync = WowAddonSync.getInstance();
+    const real = global.setTimeout;
+    const timers = jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation(((fn: () => void, ms?: number) =>
+        real(fn, ms === 30_000 ? 20 : ms)) as typeof setTimeout);
+    const tries = () => timers.mock.calls.filter((c) => c[1] === 30_000).length;
+    try {
+      const first = await sync.installAddons(false);
+      expect(first.installedVersion).toBe('1.0.0');
+      expect(first.addonNotice).toMatchObject({ from: null, to: '1.0.0' });
+      expect(soundRow(first)?.state).toBe('updateAvailable');
+
+      // Three retries, then left alone: the addon's success resets nothing.
+      await new Promise((r) => real(r, 500));
+      expect(tries()).toBe(3);
+
+      await fs.promises.writeFile(clip, 'ogg-1');
+      const fixed = await sync.installAddons(false);
+      expect(soundRow(fixed)?.state).toBe('installed');
+      expect(fs.readFileSync(installedClip(), 'utf8')).toBe('ogg-1');
+    } finally {
+      timers.mockRestore();
+    }
+  });
+
+  test('the sounds come from the app, whichever addon is installed', async () => {
+    mockSignInState = 'signedOut';
+    await writeBundledAddon(mockBundledRoot);
+    await writeSoundPack();
+    const sync = WowAddonSync.getInstance();
+    sync.setAddonUpdateDepsForTests({
+      cacheDir: () => path.join(tmpRoot, 'userData', 'addon-updates'),
+      appVersion: () => '1.9.194',
+      get: fakeAddonGitHub('1.0.1', {
+        'RoomForty/Core.lua': '-- RoomForty Core 1.0.1\n',
+      }).get,
+    });
+    await sync.checkAddonUpdate();
+    const res = await sync.installAddons(false);
+    expect(res.addonUpdate.source).toBe('download');
+    expect(res.installedVersion).toBe('1.0.1');
+    expect(fs.existsSync(installedClip())).toBe(true);
+    expect(soundRow(res)?.state).toBe('installed');
+
+    await sync.uninstallAddons();
+    expect(fs.existsSync(path.join(addonsDir, 'RoomForty_Sounds'))).toBe(false);
+  });
+
+  test('a leftover sounds folder alone still counts as no addon', async () => {
+    mockSignInState = 'signedOut';
+    await writeBundledAddon(mockBundledRoot);
+    await writeSoundPack();
+    const sync = WowAddonSync.getInstance();
+    await sync.installAddons(false);
+    await fs.promises.rm(path.join(addonsDir, 'RoomForty'), {
+      recursive: true,
+    });
+
+    const res = await sync.refreshEnvironment();
+    expect(soundRow(res)?.state).toBe('notInstalled');
+    expect(
+      res.addons
+        .filter((a) => a.kind === 'bundled')
+        .every((a) => a.state === 'notInstalled'),
+    ).toBe(true);
   });
 });

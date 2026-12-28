@@ -22,6 +22,8 @@ import type {
 
 const INSTALLED_MANIFEST_REL = path.join('RoomForty', '.rf-manifest.json');
 const DATA_ADDON_DIR = 'RoomForty_Data';
+/** The sound pack (`soundPack.ts`); in no addon manifest. */
+export const SOUND_PACK_DIR = 'RoomForty_Sounds';
 const DATA_HASH_FILE = '.rf-bundle-hash';
 /**
  * What this Toolkit wrote into `Data.lua`. A separate file: older Toolkits read
@@ -53,7 +55,10 @@ export const isSafeManifestPath = (relPath: string): boolean => {
   return true;
 };
 
-const assertInsideDir = (baseDir: string, targetPath: string): string => {
+export const assertInsideDir = (
+  baseDir: string,
+  targetPath: string,
+): string => {
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(targetPath);
   const rel = path.relative(resolvedBase, resolvedTarget);
@@ -97,7 +102,7 @@ export const atomicWriteFile = async (
   }
 };
 
-const readManifestJson = async (
+export const readManifestJson = async (
   filePath: string,
 ): Promise<AddonManifest | null> => {
   try {
@@ -165,6 +170,8 @@ export type InstallResult = {
   updatedFiles: number;
   removedFiles: number;
   upToDate: boolean;
+  /** The sound pack changed with this install (its counts are included). */
+  soundsChanged?: boolean;
 };
 
 /**
@@ -499,7 +506,7 @@ const stripWowColorCodes = (text: string): string =>
     .replace(/\|r/g, '')
     .trim();
 
-const readTocMeta = async (
+export const readTocMeta = async (
   dir: string,
   addonId: string,
 ): Promise<{ title: string; notes: string }> => {
@@ -731,6 +738,7 @@ export const uninstallManagedAddons = async (
     'RoomForty',
     DATA_ADDON_DIR,
     PROBE_ADDON_DIR,
+    SOUND_PACK_DIR,
   ]);
   for (const manifest of [bundled, installed]) {
     if (!manifest) continue;
