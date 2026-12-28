@@ -53,6 +53,14 @@ local function say(result, health)
   end
 end
 
+-- BigWigs and DBM play their own.
+local function sound(kill)
+  local name = RF.Profile.Get(kill and "timers.victorySound" or "timers.wipeSound")
+  if type(name) ~= "string" or name == "None" or Timers.HasBossMod() then return end
+  local file, isKit = RF.Theme.FetchSound(name)
+  if file then RF.Audio.PlayFile(file, "Timers", isKit) end
+end
+
 function Results.Ended(info)
   local trusted = sawStart
   sawStart = false
@@ -90,6 +98,7 @@ function Results.Ended(info)
   end
   result.best = stats.best
   say(result, not result.kill and healthLeft(info.bossHealthInfo) or nil)
+  sound(result.kill)
   RF.FireCallback("TIMERS_RESULT", result)
 end
 

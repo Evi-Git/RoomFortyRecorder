@@ -839,16 +839,16 @@ return function(env)
     assertEqual(Engine.Get("pull"), nil)
     endBoss(0)
 
-    for _, bossMod in ipairs({ true, false }) do
+    -- Counted by default; quiet with a boss mod or when switched off.
+    for _, case in ipairs({ { words = "5 4 3 2 1" }, { words = "", bossMod = true }, { words = "", off = true } }) do
       fresh()
+      spoken = {}
       on()
-      if bossMod then
-        set("timers.pullCount", true)
-        _G.BigWigsLoader = { RegisterMessage = function() end }
-      end
+      if case.off then set("timers.pullCount", false) end
+      if case.bossMod then _G.BigWigsLoader = { RegisterMessage = function() end } end
       RF.EncounterBus.StartPull(6)
       advance(7)
-      assertEqual(#spoken, 0)
+      assertEqual(words(), case.words)
     end
   end)
 
