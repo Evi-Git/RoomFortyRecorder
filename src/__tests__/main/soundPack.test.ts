@@ -61,6 +61,13 @@ describe('sound pack installer', () => {
     await fs.promises.rm(tmp, { recursive: true, force: true });
   });
 
+  test('a first pass that failed at the very end still asks for a restart', async () => {
+    await install();
+    await fs.promises.unlink(onDisk('RoomForty_Sounds/.rf-sounds.json'));
+    expect(await install()).toMatchObject({ updatedFiles: 0, changed: true });
+    expect(await install()).toMatchObject({ updatedFiles: 0, changed: false });
+  });
+
   test('a build without a pack does nothing', async () => {
     await fs.promises.rm(packRoot, { recursive: true });
     expect(await install()).toEqual({

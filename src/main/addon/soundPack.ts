@@ -113,6 +113,9 @@ export const installSoundPack = async (
     return result;
   }
 
+  // No matching record: an earlier pass may have copied everything and failed
+  // at the end, before anybody was told to restart WoW.
+  result.changed = !recorded;
   for (const [rel, expectedHash] of Object.entries(shipped.files)) {
     const dstPath = assertInsideDir(addonsDir, path.join(addonsDir, rel));
     const existing = await fs.promises.readFile(dstPath).catch(() => null);

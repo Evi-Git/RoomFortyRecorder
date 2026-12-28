@@ -610,6 +610,20 @@ describe('update arrow', () => {
     emit(
       'addonSyncState',
       addon({
+        addonNotice: {
+          from: '1.1.0',
+          to: '1.1.0',
+          at: 9002,
+          needsGameRestart: true,
+        },
+      }),
+    );
+    expect(arrow().getAttribute('aria-label')).toBe(
+      'Sounds updated: restart WoW',
+    );
+    emit(
+      'addonSyncState',
+      addon({
         bundledVersion: '1.2.0',
         addons: [{ kind: 'bundled', state: 'updateAvailable' } as never],
       }),
