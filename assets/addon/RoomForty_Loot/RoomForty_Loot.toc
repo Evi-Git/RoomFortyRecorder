@@ -2,7 +2,7 @@
 ## Title: Toolkit - Loot Council
 ## Notes: Loot sessions, answers, votes and awards for the guild's loot council. Off until you turn it on (/tk loot on).
 ## Author: Room Forty
-## Version: 0.2.8
+## Version: 0.2.9
 ## Dependencies: RoomForty
 ## OptionalDeps: RoomForty_Data
 

@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.200] - 2026-12-28
+**Guild server update needed:** after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. The rest of this update works without it.
+
+**Addon users:** a `/reload` is enough after this update (addon `v0.2.9`). If you haven't restarted WoW since addon `v0.2.8`, restart it once.
+### Added
+- **`/tk timeline` shows how long a boss ability lasts.** A channel or an effect on the ground is a lighter bar after the cast, with a line for each tick when you zoom in. Hover it to read the length and the number of ticks. It shows once the guild server is updated and has read the fight's log again. Older fights whose full log is gone stay as they were.
+### Changed
+- **The app is called Toolkit now** (by Room Forty): in the window, the tray, the installer and the shortcut. Your settings, recordings and sign-in stay, and the old shortcut is replaced. In the game the commands are `/tk`; `/rf` still works.
+
 ## [1.9.199] - 2026-12-27
 **Guild server update needed:** right after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. Do it before anyone edits reminders with the new version: the old server drops some of the new settings.
 
