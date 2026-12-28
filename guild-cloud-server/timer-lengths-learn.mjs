@@ -93,9 +93,9 @@ const candidatesAt = (casts, at) => {
   }
   const out = new Map();
   for (let i = lo; i < casts.length && casts[i].t <= at + CAST_WINDOW + EPS; i += 1) {
-    const { spellId, kind, t } = casts[i];
+    const { spellId, name, kind, t } = casts[i];
     const key = `${spellId}|${kind}`;
-    if (!out.has(key)) out.set(key, { spellId, offsets: [] });
+    if (!out.has(key)) out.set(key, { spellId, name, offsets: [] });
     out.get(key).offsets.push(t - at);
   }
   for (const c of out.values()) c.offsets.sort((a, b) => Math.abs(a) - Math.abs(b));
@@ -131,21 +131,24 @@ const prepare = (pull, lengthOf) => {
 
 /** The spell that explains these timers best; null when none, or on a tie. */
 const winnerOf = (occurrences) => {
-  const offsets = new Map(); // `spell|kind` -> { spellId, list: nearest offset per timer }
+  const offsets = new Map(); // `spell|kind` -> { spellId, name, list: nearest offset per timer }
   for (const o of occurrences) {
     for (const [key, c] of o.candidates) {
-      if (!offsets.has(key)) offsets.set(key, { spellId: c.spellId, list: [] });
+      if (!offsets.has(key)) offsets.set(key, { spellId: c.spellId, name: c.name, list: [] });
       offsets.get(key).list.push(c.offsets[0]);
     }
   }
-  // A spell's starts and its casts are one spell: the steadier of the two counts.
+  // One ability can be logged as a start and a cast, and under two spell ids of
+  // one name: the steadiest of those counts, then the closest, then the lower id.
   const spells = new Map();
-  for (const [key, { spellId, list }] of offsets) {
+  for (const [key, { spellId, name, list }] of offsets) {
+    const ability = name ? name.toLowerCase() : spellId;
     const usual = median(list);
     const hits = occurrences.filter((o) => explains(o, key, usual)).length;
-    const best = spells.get(spellId);
-    if (!best || hits > best.hits || (hits === best.hits && Math.abs(usual) < Math.abs(best.usual))) {
-      spells.set(spellId, { spellId, key, usual, hits });
+    const best = spells.get(ability);
+    const closer = best ? Math.abs(best.usual) - Math.abs(usual) : 0;
+    if (!best || hits > best.hits || (hits === best.hits && (closer > EPS || (closer > -EPS && spellId < best.spellId)))) {
+      spells.set(ability, { ability, spellId, key, usual, hits });
     }
   }
   const [first, second] = [...spells.values()].sort((a, b) => b.hits - a.hits);
@@ -164,7 +167,7 @@ const rowOf = (length, stage, occurrences, winner) => {
   for (const pull of from) {
     // Checked against a winner that never saw this pull.
     const other = winnerOf(occurrences.filter((o) => o.pull !== pull));
-    if (other?.spellId !== winner.spellId) continue;
+    if (other?.ability !== winner.ability) continue;
     right += occurrences.filter((o) => o.pull === pull && explains(o, other.key, other.usual)).length;
   }
   return [length, winner.spellId, stage, seen, right, seen >= 3 && right / seen >= 0.9 - EPS ? 1 : 0];
@@ -185,8 +188,10 @@ const learnLengths = (pulls) => {
       const occurrences = all.filter((o) => o.stage === stage);
       return { stage, occurrences, winner: winnerOf(occurrences) };
     });
-    const whole = stages[0].winner && stages.every((s) => s.winner?.spellId === stages[0].winner.spellId) ? winnerOf(all) : null;
-    if (whole && whole.spellId === stages[0].winner.spellId) rows.push(rowOf(length, 0, all, whole));
+    // Any phase (0) only once two phases agree: in one never seen, the same
+    // length may be another spell.
+    const whole = stages.length > 1 && stages[0].winner && stages.every((s) => s.winner?.ability === stages[0].winner.ability) ? winnerOf(all) : null;
+    if (whole && whole.ability === stages[0].winner.ability) rows.push(rowOf(length, 0, all, whole));
     else for (const s of stages) if (s.winner) rows.push(rowOf(length, s.stage, s.occurrences, s.winner));
   }
   return rows.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
@@ -222,7 +227,8 @@ const learnPhases = (pulls) => {
 /**
  * What the pulls of one boss and difficulty teach.
  * @param {Array<{ seconds: number, timers: number[][], casts: object[], phases: object[] }>} pulls
- *   timers: [at, duration, ended, how]; casts and phases: the saved timeline's
+ *   timers: [at, duration, ended, how]; casts (with their ability's name) and
+ *   phases: the saved timeline's
  * @returns {{ pulls: number, lengths: Array, phases: Array }}
  */
 export const learnTimers = (pulls) => {

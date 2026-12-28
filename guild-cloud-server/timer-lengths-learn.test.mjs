@@ -121,9 +121,9 @@ test('two spells that fit equally well are no answer', () => {
 test('a winner is checked against pulls it did not learn from', () => {
   // Each pull's cast at the timer's end is a different spell: nothing carries over.
   const one = (spellId) => ({ seconds: 60, phases: [PHASES[0]], timers: [timer(0, 10), timer(10, 10), timer(20, 10)], casts: [cast(10, spellId), cast(20, spellId), cast(30, spellId)] });
-  assert.deepEqual(learnTimers([one(A), one(A), one(A), one(B)]).lengths, [[10, A, 0, 12, 9, 0]]);
+  assert.deepEqual(learnTimers([one(A), one(A), one(A), one(B)]).lengths, [[10, A, 1, 12, 9, 0]]);
   // Left out, one of two A pulls leaves a tie: no winner to check it against.
-  assert.deepEqual(learnTimers([one(A), one(A), one(B)]).lengths, [[10, A, 0, 9, 0, 0]]);
+  assert.deepEqual(learnTimers([one(A), one(A), one(B)]).lengths, [[10, A, 1, 9, 0, 0]]);
 });
 
 test('a set that also arrives at another time is not a sure phase start', () => {
@@ -172,4 +172,22 @@ test('the contract bundle passes the row check', () => {
   const contract = JSON.parse(fs.readFileSync(new URL('../tools/addon/timer-lengths.contract.json', import.meta.url), 'utf8'));
   for (const entry of Object.values(contract.bundle)) assert.ok(validEntry(entry));
   assert.ok(!validEntry({ pulls: 1, lengths: [[20, A, 0, 1, 2, 0]], phases: [] }));
+});
+
+test('one ability under two spell ids of one name is that ability; two names that always come together are nobody', () => {
+  const D = 1100020;
+  const pair = (hitName) =>
+    // Without the first pull the first id is the closer one, with it the second.
+    [[0.2, 0], [0, 0.15], [0.2, 0.15]].map(([one, two]) => ({
+      seconds: 120,
+      phases: [PHASES[0]],
+      timers: [timer(0, 33), timer(40, 33)],
+      casts: [33, 73].flatMap((t) => [
+        { ...cast(t + one, D), name: 'Guillotine' },
+        { ...cast(t + two, D + 1), name: hitName },
+      ]),
+    }));
+  const [found] = learnTimers(pair('guillotine')).lengths;
+  assert.deepEqual(found, [33, D + 1, 1, 6, 6, 1]);
+  assert.deepEqual(learnTimers(pair('Grim Harvest')).lengths, []);
 });

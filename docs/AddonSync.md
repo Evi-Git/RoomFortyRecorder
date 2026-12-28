@@ -767,8 +767,10 @@ cast, the first one on a tie.
   with a full log and no timeline gets one built in the background.
 - A timer that ended in a cast may be any boss cast or cast start within 1.5 s.
   Per length and phase, the winner is the spell that explains the most timers at
-  a steady offset (within 0.5 s of its median). A tie gives no row. The same
-  winner in every phase gives one row with stage `0`.
+  a steady offset (within 0.5 s of its median). Two spell ids of one name are one
+  ability; a tie between two names gives no row. The same winner in two or more
+  phases, with no other winner, gives one row with stage `0` (any phase); a
+  length seen in one phase counts only there.
 - `seen` counts the timers, `right` those explained by a winner learned without
   that pull. `sure` needs 2 or more pulls, `seen` of 3 or more and `right`/`seen`
   of 0.9. From one pull `right` is the winner's hits and `sure` is `0`.

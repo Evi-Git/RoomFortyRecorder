@@ -53,7 +53,9 @@ const fakeTimelines = (have = {}) => {
 };
 const timeline = () => ({
   phases: [{ n: 1, t: 0, label: 'Phase 1' }],
-  casts: [20.1, 40, 60.2].map((t) => ({ t, spellId: SPELL, kind: 'cast', npcId: 1 })),
+  // The same ability under a second id: known by its name.
+  casts: [20.1, 40, 60.2].flatMap((t) => [SPELL, SPELL + 1].map((spellId) => ({ t, spellId, kind: 'cast', npcId: 1 }))),
+  abilities: { [SPELL]: { name: 'Smash' }, [SPELL + 1]: { name: 'Smash' } },
 });
 
 const setup = async (t, { pulls = [], timelines = fakeTimelines(), now = () => NOW } = {}) => {
@@ -173,7 +175,7 @@ test('learns from recorded pulls, asks for missing timelines, and notices them',
   const { post, store, changes } = await setup(t, { pulls, timelines, now: () => clock });
   await post({ v: 1, pulls: [pull(), pull(START + 500)] });
   const first = (await store.bundlePart())['3010-15'];
-  assert.deepEqual(first, { pulls: 1, lengths: [[20, SPELL, 0, 3, 3, 0]], phases: [] });
+  assert.deepEqual(first, { pulls: 1, lengths: [[20, SPELL, 1, 3, 3, 0]], phases: [] });
   assert.ok(timelines.wanted.includes('p2'));
   // Asked again, nothing is read again.
   const peeks = timelines.peeks.length;
@@ -184,7 +186,7 @@ test('learns from recorded pulls, asks for missing timelines, and notices them',
   timelines.save('p2', timeline());
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(changes(), before + 1);
-  assert.deepEqual((await store.bundlePart())['3010-15'], { pulls: 2, lengths: [[20, SPELL, 0, 6, 6, 1]], phases: [] });
+  assert.deepEqual((await store.bundlePart())['3010-15'], { pulls: 2, lengths: [[20, SPELL, 1, 6, 6, 1]], phases: [] });
   // A pull whose log turns up later is found after a while.
   await post({ v: 1, pulls: [pull(START + 1000)] });
   await store.bundlePart();
@@ -221,7 +223,7 @@ test('a wipe gets its timeline built from the full log, and bosses are learned f
     readFullLog: async () => 'log',
     buildTimeline: async (loader) => {
       await loader();
-      return { duration: 90, ...timeline(), abilities: {}, npcs: {}, enemy: {} };
+      return { duration: 90, ...timeline(), npcs: {}, enemy: {} };
     },
   };
   const bossTimelines = createBossTimelines({ storage, pullDesk: () => desk, backfillDelayMs: -1, log: () => {} });

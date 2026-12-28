@@ -173,7 +173,7 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
     if (!found) return null;
     const small = {
       rev: timelines.revisionOf(pull.id),
-      casts: found.casts.map((c) => ({ t: c.t, spellId: c.spellId, kind: c.kind })),
+      casts: found.casts.map((c) => ({ t: c.t, spellId: c.spellId, kind: c.kind, name: found.abilities?.[c.spellId]?.name })),
       phases: found.phases,
     };
     read.delete(pull.id);
