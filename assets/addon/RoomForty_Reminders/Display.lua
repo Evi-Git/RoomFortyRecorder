@@ -716,7 +716,7 @@ function Display.RenderNote(runtime, elapsed, isTick)
   local textOnly = (viewMode == "text")
   local dynamicCd = getSetting("note.dynamicCountdown", true)
   local hidePassed = getSetting("note.hidePassed", true)
-  local now = isTick and (runtime.startedAt + elapsed) or RF.Now()
+  local now = isTick and (runtime.startedAt + elapsed) or Reminders.Engine.Clock()
 
   local changed = not isTick
   if note.staticSrc ~= runtime.staticLines or not isTick then

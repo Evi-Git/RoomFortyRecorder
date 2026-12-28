@@ -881,6 +881,7 @@ function Window.Open(encounterId, difficultyId)
   setSize(savedSize())
   ui.bossDrop.menu:SetScale(scale)
   ui.diffDrop.menu:SetScale(scale)
+  Edit.Frames().speedDrop.menu:SetScale(scale)
   ui.frame:Show()
   ui.frame:Raise() -- over `/rf` when opened from there
   Window.Rebuild()
