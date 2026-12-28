@@ -383,26 +383,20 @@ t.mocked(function(mock)
     assertEqual(ui(later), nil)
   end)
 
-  test("6.2c council: hidden in a fight, back after it, and a drop mid-fight waits", function()
+  test("6.2c council: hidden in a pull but not on trash, back after it, and a drop mid-pull waits", function()
     local w, a, _, _, o = raid()
     boss(w, a)
-    local function fight(on)
-      o.fighting = on
-      o.Loot.Council.watcher:Fire("OnEvent", on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
-    end
-    fight(true)
-    assertFalse(isOpen(o))
-    fight(false)
+    o.fighting = true -- trash on the way to the next boss
+    step(w)
+    o.Loot.Council.Apply()
     assertTrue(isOpen(o))
+    o.fighting = false
     o.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 3420, encounterName = "Made-up Boss" })
-    assertFalse(isOpen(o))
-    fight(true)
-    fight(false) -- we died, the pull goes on
     assertFalse(isOpen(o))
     boss(w, a)
     assertFalse(isOpen(o))
     o.Loot.Command("council")
-    assertTrue(string.find(o.chat[#o.chat], "after the fight", 1, true) ~= nil)
+    assertTrue(string.find(o.chat[#o.chat], "after the pull", 1, true) ~= nil)
     o.RF.FireCallback("ENCOUNTER_ENDED", {})
     assertTrue(isOpen(o))
     step(w)
@@ -413,8 +407,8 @@ t.mocked(function(mock)
     o.RF.FireCallback("ENCOUNTER_ENDED", {})
     -- Closed by hand, a fight does not bring it back.
     ui(o).frame:Hide()
-    fight(true)
-    fight(false)
+    o.RF.FireCallback("ENCOUNTER_STARTED", {})
+    o.RF.FireCallback("ENCOUNTER_ENDED", {})
     assertFalse(isOpen(o))
   end)
 
@@ -774,13 +768,9 @@ t.mocked(function(mock)
     local w, a, _, _, o = raid()
     boss(w, a)
     ui(o).frame:Fire("OnHide") -- the game calls it while the window itself stays shown
-    local function fight(on)
-      o.fighting = on
-      o.Loot.Council.watcher:Fire("OnEvent", on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
-    end
-    fight(true)
+    o.RF.FireCallback("ENCOUNTER_STARTED", {})
     assertFalse(isOpen(o))
-    fight(false)
+    o.RF.FireCallback("ENCOUNTER_ENDED", {})
     assertTrue(isOpen(o), "still wanted")
   end)
 

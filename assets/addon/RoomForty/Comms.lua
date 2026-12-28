@@ -10,7 +10,7 @@
 --     and rely on InChatMessagingLockdown() + active restriction types 0/1/5
 --     + explicit SendAddonMessage return codes.
 --   * ADDON_RESTRICTION_STATE_CHANGED(type, state):
---     0 = Combat, 1 = Encounter, 5 = Encounter Secret/Comms Lock,
+--     0 = Combat (trash too, where messages go through), 1 = Encounter, 5 = Encounter Secret/Comms Lock,
 --     4 = Instance/Map (stays 1 for the entire raid — NEVER wait for type 4!).
 --   * Wire format: "RF1|<msgId>|<idx>/<total>|<kind>|<chunk>" <= 255 bytes.
 --   * Payload encoding: C_EncodingUtil (SerializeCBOR -> CompressString ->
@@ -30,8 +30,9 @@ Comms.MAX_OUTBOUND_QUEUE = 128
 
 -- Restriction types from live 12.1.7 LFR probe (§7.4).
 -- Type 4 (Instance) stays 1 inside the entire raid and MUST NOT block sends.
+local COMBAT = 0
 local BLOCKING_RESTRICTIONS = {
-  [0] = true, -- Combat
+  [COMBAT] = true, -- only while the game doesn't say whether messages are locked
   [1] = true, -- Encounter
   [5] = true, -- Encounter comms/secret lock
 }
@@ -432,14 +433,17 @@ function Comms.IsLockedDown()
   if inEncounter then
     return true
   end
+  local told = false -- by the game itself
   if type(C_ChatInfo) == "table" and type(C_ChatInfo.InChatMessagingLockdown) == "function" then
     local ok, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
     if ok and locked == true then
       return true
     end
+    told = ok and locked == false
   end
   for rType, state in pairs(activeRestrictions) do
-    if BLOCKING_RESTRICTIONS[rType] and state == 1 then
+    -- Combat alone (trash) doesn't stop messages, a pull, a key or PvP does.
+    if BLOCKING_RESTRICTIONS[rType] and state == 1 and not (rType == COMBAT and told) then
       return true
     end
   end
@@ -596,7 +600,8 @@ function Comms.FlushQueue()
       end
     elseif RETRY_RESULTS[res] then
       -- A throttle always clears, so it never uses up a try.
-      if not THROTTLE_RESULTS[res] then
+      -- Nor does a refusal in combat: it ends with the fight, however long that is.
+      if not THROTTLE_RESULTS[res] and activeRestrictions[COMBAT] ~= 1 then
         item.attempts = (item.attempts or 0) + 1
       end
       if item.attempts >= 5 then

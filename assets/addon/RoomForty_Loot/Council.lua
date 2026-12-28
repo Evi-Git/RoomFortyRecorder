@@ -326,9 +326,9 @@ local EPIC = { 0.847, 0.706, 0.996 }
 local ui -- the window's parts, once built
 local state = { sid = nil, item = nil, who = nil, unfolded = {} }
 local seen = setmetatable({}, { __mode = "k" }) -- sessions we already opened for
-local wanted, combat, encounter = false, false, false
+local wanted, encounter = false, false
 local pending, dirtyAll, dirtyItems = false, false, {}
-local watcher, closingForCombat, retrying
+local watcher, closingForPull, retrying
 
 local schedule, render
 
@@ -600,8 +600,8 @@ local function build()
   local f = RF.Widgets.CreateWindowShell({
     name = "RoomFortyLootCouncil", title = "Loot council", width = W, height = H,
     onClose = function(self)
-      -- Alt-Z hides the whole UI without closing us; combat hides us to come back.
-      if closingForCombat or self:IsShown() then return end
+      -- Alt-Z hides the whole UI without closing us; a boss pull hides us to come back.
+      if closingForPull or self:IsShown() then return end
       wanted = false
       if ui.ask then
         -- Already out of sight with us, so its own OnHide never comes: take it off
@@ -1104,15 +1104,17 @@ end
 
 -- ---- Showing, hiding and opening by itself -----------------------------------
 
+-- A boss pull: nothing can be sent then. Trash between bosses doesn't count, that is
+-- when loot is decided.
 local function fightOn()
-  return combat or encounter or RF.EncounterInProgress()
+  return encounter or RF.EncounterInProgress()
 end
 
---- Show the window if it is wanted and there is no fight, else hide it.
+--- Show the window if it is wanted and there is no boss pull, else hide it.
 function Council.Apply()
   local fighting = fightOn()
   -- When only the game still says so, no event will tell us it stopped.
-  if wanted and fighting and not (combat or encounter or retrying) and C_Timer and C_Timer.After then
+  if wanted and fighting and not (encounter or retrying) and C_Timer and C_Timer.After then
     retrying = true
     C_Timer.After(1, function()
       retrying = false
@@ -1127,32 +1129,22 @@ function Council.Apply()
       render()
     end
   elseif ui and ui.frame:IsShown() then
-    closingForCombat = fighting
+    closingForPull = fighting
     if ui.ask then ui.ask:Hide() end
     ui.frame:Hide()
-    closingForCombat = false
+    closingForPull = false
   end
 end
 
-local function watchCombat()
+local function watchZone()
   if watcher then return end
   watcher = CreateFrame("Frame")
   Council.watcher = watcher
-  watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
-  watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
   watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
-  watcher:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_ENTERING_WORLD" then
-      -- Zoning out in the middle of a pull: its end is never said.
-      encounter = false
-      combat = InCombatLockdown and InCombatLockdown() and true or false
-    else
-      combat = event == "PLAYER_REGEN_DISABLED"
-    end
+  watcher:SetScript("OnEvent", function()
+    encounter = false -- zoning out in the middle of a pull: its end is never said
     Council.Apply()
   end)
-  -- We may be made in the middle of a fight, after a /reload.
-  combat = InCombatLockdown and InCombatLockdown() and true or false
 end
 
 --- Open the window on session `sid`, or stay on the one being worked on.
@@ -1162,7 +1154,7 @@ function Council.Show(sid)
     selectSession(sid)
   end
   wanted = true
-  watchCombat()
+  watchZone()
   Council.Apply()
   dirtyAll = true
   schedule()
@@ -1187,7 +1179,7 @@ function Council.Command()
   local newest = View.Sessions()[1]
   if newest then
     Council.Show(newest.id)
-    if fightOn() then RF.Print("The council window opens after the fight.") end
+    if fightOn() then RF.Print("The council window opens after the pull.") end
   elseif Setup.Reason() then
     RF.PrintError(Setup.Reason())
   elseif not Setup.AmCouncil() then
@@ -1223,7 +1215,7 @@ Loot.Words.council = function() Council.Command() end
 
 -- A session still open from before a /reload.
 RF.RegisterCallback("CORE_READY", Council, function()
-  watchCombat()
+  watchZone()
   if C_Timer and C_Timer.After then C_Timer.After(1, autoOpen) end
 end)
 
