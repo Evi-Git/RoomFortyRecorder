@@ -253,6 +253,27 @@ return function(game)
     assertEqual(highlight(11), nil)
   end)
 
+  test("Timer big text: colors the game refuses are not tried again every frame", function()
+    fresh()
+    local levels = {}
+    for i = 1, 180 do levels[i] = 1 end
+    events(levels)
+    local real, tries = _G.C_EncounterEvents.SetEventColor, 0
+    _G.C_EncounterEvents.SetEventColor = function() tries = tries + 1; error("not now") end
+    on()
+    advance(3)
+    local before = tries
+    assertTrue(before >= 180, "each one tried")
+    advance(3)
+    assertEqual(tries, before)
+    assertEqual(game.ticking(), 0)
+    -- The next change tries them again.
+    _G.C_EncounterEvents.SetEventColor = real
+    set("timers.soonAt", 4)
+    advance(1)
+    assertEqual(highlight(190), 0)
+  end)
+
   test("Timer big text: the last seconds, and with a boss mod only what you picked", function()
     fresh()
     on()

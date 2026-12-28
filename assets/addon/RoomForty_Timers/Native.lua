@@ -20,6 +20,7 @@ local HIGHLIGHT = 2 -- the last-seconds color, which also says whether big text 
 local colors, sounds = {}, {} -- what we set, by eventId * 4 + trigger: `{ before, value }`
 local mild = {} -- eventId -> below Blizzard's highest level (read once a session)
 local slicer, clear = nil, nil
+local refused = {} -- keys the game wouldn't take, left alone until the next change
 local bySpell, byName = nil, nil
 local hidden = nil -- what was there before we hid Blizzard's displays
 local pending = false
@@ -177,15 +178,19 @@ end
 local function sync(set, want, what, budget)
   local api = _G.C_EncounterEvents
   for key, mine in pairs(set) do
-    if not want[key] then
+    if not want[key] and not refused[mine] then
       budget = budget - 1
       if budget < 0 then return budget end
-      if call(api, "Set" .. what, math.floor(key / 4), key % 4, mine.before) then set[key] = nil end
+      if call(api, "Set" .. what, math.floor(key / 4), key % 4, mine.before) then
+        set[key] = nil
+      else
+        refused[mine] = true
+      end
     end
   end
   for key, value in pairs(want) do
     local mine = set[key]
-    if not (mine and unchanged(mine.value, value)) then
+    if not (mine and unchanged(mine.value, value)) and not refused[what .. key] then
       budget = budget - 1
       if budget < 0 then return budget end
       local id, trigger = math.floor(key / 4), key % 4
@@ -196,6 +201,8 @@ local function sync(set, want, what, budget)
       if call(api, "Set" .. what, id, trigger, value) then
         mine.value = value
         set[key] = mine
+      else
+        refused[what .. key] = true
       end
     end
   end
@@ -207,7 +214,7 @@ local function later()
   if not slicer then
     if type(CreateFrame) ~= "function" then return end
     slicer = CreateFrame("Frame")
-    slicer:SetScript("OnUpdate", function() Native.Update() end)
+    slicer:SetScript("OnUpdate", function() Native.Update(true) end)
   end
   slicer:Show()
 end
@@ -332,9 +339,10 @@ local function hideEvents(on)
 end
 
 --- Bring Blizzard's side in line with the switch and the choices. In a fight it
---- waits for the end.
-function Native.Update()
+--- waits for the end. `more`: the next slice of the same change.
+function Native.Update(more)
   if slicer then slicer:Hide() end
+  if more ~= true then refused = {} end
   local active = Timers.IsOn() and not Timers.HasBossMod()
   if not active and not (next(colors) or next(sounds) or hidden or stored() or RF.Profile.GetDB().timersWarnings) then
     pending = false
