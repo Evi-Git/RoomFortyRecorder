@@ -104,13 +104,19 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "82d00bb8087cb27fdb0b4d462a3cf4a5")
+  assertEqual(summary.bundleHash, "319b71938b05ede622741bc4a12afe21")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
   assertTrue(plan ~= nil and timeline ~= nil)
   assertEqual(plan.planRev, 1797422400000001)
   assertEqual(Reminders.PlanMerge.LookupById(timeline.abilities, 444001).name, "Void Eruption")
+  -- 6.1c: a cast that lasts has a fourth value; the first three read as before.
+  local spans = Reminders.TimelineCanvas.CastSpans(timeline)[444001]
+  assertEqual(#spans, 1)
+  assertEqual(spans[1].t, 12)
+  assertEqual(timeline.casts[2][4].e, 18)
+  assertEqual(table.concat(timeline.casts[2][4].ticks, " "), "16 17 18")
 
   -- F2: Real server plan passes LivePush payload validation and %.17g planRev round-trips through Comms codec.
   _G.GetServerTime = function() return 1797422400 end

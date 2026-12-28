@@ -7,7 +7,7 @@ import { createCollab } from './collab.mjs';
 import { registerRosterTypes } from './roster.mjs';
 import { registerLootTypes } from './loot.mjs';
 import { registerPlanType } from './plans.mjs';
-import { addonKey, COUNCIL_TTL_MS, createAddonSync, MAX_BUNDLE_CASTS, planRevOf } from './addon-sync.mjs';
+import { addonKey, COUNCIL_TTL_MS, createAddonSync, MAX_BUNDLE_CASTS, MAX_BUNDLE_TICKS, planRevOf } from './addon-sync.mjs';
 import { until } from './test-helpers.mjs';
 
 // Synthetic fixtures only: no real raiders, logs or reports.
@@ -308,6 +308,41 @@ test('casts are capped per timeline', async () => {
   const tl = (await get('officer')).body.bossTimelines['3001-16'];
   assert.equal(tl.casts.length, MAX_BUNDLE_CASTS);
   assert.equal(tl.truncated, true);
+});
+
+test('a cast that lasts carries its end and ticks as a fourth value', async () => {
+  const cast = (t, extra = {}) => ({ t, spellId: 444001, kind: 'cast', npcId: 1, ...extra });
+  const send = async (casts) => {
+    const { get } = await setup({ timelines: { savedFor: async () => ({ pullId: 'p1', timeline: { duration: 9999, phases: [], casts, abilities: {} } }) } });
+    return (await get('officer')).body.bossTimelines['3001-16'].casts;
+  };
+  assert.deepEqual(
+    await send([
+      cast(5, { e: 8, ticks: [6, 7, 8] }),
+      { ...cast(20), kind: 'begin' },
+      cast(22),
+      // A damaged length is no length.
+      cast(30, { e: 'x', ticks: [31] }),
+      cast(40, { e: 40, ticks: [40] }),
+      cast(50, { e: 53 }),
+      // Hidden by the fixture plan, ticks and all.
+      { t: 60, spellId: 444002, kind: 'cast', npcId: 1, e: 65, ticks: [61, 63, 65] },
+    ]),
+    [
+      [5, 444001, 0, { e: 8, ticks: [6, 7, 8] }],
+      [20, 444001, 1],
+      [22, 444001],
+      [30, 444001],
+      [40, 444001],
+      [50, 444001, 0, { e: 53 }],
+    ],
+  );
+  // Past the cap a cast keeps its length; a shorter one after it still fits.
+  const ticks = (from, n) => Array.from({ length: n }, (_, i) => from + i);
+  const full = await send([cast(0, { e: MAX_BUNDLE_TICKS - 5, ticks: ticks(0, MAX_BUNDLE_TICKS - 5) }), cast(3000, { e: 3010, ticks: ticks(3001, 10) }), cast(4000, { e: 4005, ticks: ticks(4001, 5) })]);
+  assert.equal(full[0][3].ticks.length, MAX_BUNDLE_TICKS - 5);
+  assert.deepEqual(full[1], [3000, 444001, 0, { e: 3010 }]);
+  assert.equal(full[2][3].ticks.length, 5);
 });
 
 test('hidden casts past the cap do not mark a timeline truncated', async () => {

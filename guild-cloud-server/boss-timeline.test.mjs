@@ -13,8 +13,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { ALWAYS_CASTS, extractBossTimeline, MAX_CASTS, NOT_CAST_NAMES, NOT_CASTS, SAME_CAST_WINDOW } from './boss-timeline-extract.mjs';
-import { createBossTimelines } from './boss-timeline.mjs';
+import { ALWAYS_CASTS, extractBossTimeline, MAX_CASTS, MAX_TICKS, NOT_CAST_NAMES, NOT_CASTS, SAME_CAST_WINDOW } from './boss-timeline-extract.mjs';
+import { createBossTimelines, SAVED_V } from './boss-timeline.mjs';
 import { createAnalysisPool } from './analysis-pool.mjs';
 import { createPullDesk } from './pulldesk.mjs';
 
@@ -185,6 +185,136 @@ test('procs are not casts and repeats within 1.5 s are one mark (cast and begin 
   assert.equal(out.abilities[777].count, 2);
 });
 
+// ---- How long a cast lasts --------------------------------------------------------
+
+test('coiled altar: the channel lasts 8 s with 8 ticks, and instant hits stay points', () => {
+  const out = extractBossTimeline(ALTAR, { encounterId: 3429 });
+  const lasting = (id) => out.casts.filter((c) => c.spellId === id && c.kind === 'cast').map((c) => [c.t, c.e, c.ticks?.length]);
+  // Fangs of the Coiled Altar: its damage is another spell ID with the same name.
+  assert.deepEqual(lasting(1282487), [
+    [0, 8, 8],
+    [85.1, 93.1, 8],
+  ]);
+  assert.deepEqual(out.casts.find((c) => c.spellId === 1282487).ticks, [1, 2, 3, 4, 5, 6, 7, 8]);
+  // Dread Bolt: one hit each, cast every 2 s. Sever: a cast, then one hit.
+  for (const id of [1307184, 1299684]) assert.ok(lasting(id).every(([, e]) => e === undefined), String(id));
+  // A cast start never lasts by itself.
+  assert.ok(out.casts.every((c) => c.kind === 'cast' || (c.e === undefined && c.ticks === undefined)));
+  for (const c of out.casts.filter((x) => x.e !== undefined)) {
+    assert.ok(c.ticks.length >= 3 && c.ticks[0] >= c.t && c.ticks.at(-1) === c.e, JSON.stringify(c));
+  }
+});
+
+// Lines of a made-up fight. Times are seconds with up to three decimals.
+const BOSS = 'Creature-0-1631-3004-15747-259854-00000F39DE';
+const TOTEM = 'Creature-0-1631-3004-15747-111111-00000F39DF';
+const STRANGER = 'Creature-0-1631-3004-15747-222222-00000F39E0';
+const RAIDERS = ['Player-3676-0EA4ACAC', 'Player-3676-0EA4ACAD'];
+const fight = (...lines) => {
+  const at = (s) => {
+    const ms = Math.round(s * 1000);
+    return `10/21/2026 23:${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}-4`;
+  };
+  const adv = (id) => `${id},0000000000000000,5000000,5000000,0,0,0,-1,0,0,0,100.0,200.0,1,0.0,80`;
+  const none = '0000000000000000,nil,0x80000000,0x80000000';
+  const kinds = {
+    cast: (t, id, name, who = BOSS) => `${at(t)}  SPELL_CAST_SUCCESS,${who},"Boss",0xa48,0x0,${none},${id},"${name}",0x1,${adv(who)}`,
+    begin: (t, id, name) => `${at(t)}  SPELL_CAST_START,${BOSS},"Boss",0xa48,0x0,${none},${id},"${name}",0x1`,
+    hit: (t, id, name, who = BOSS, whom = RAIDERS[0], flags = '0x514') =>
+      `${at(t)}  SPELL_DAMAGE,${who},"X",0xa48,0x0,${whom},"Y",${flags},0x0,${id},"${name}",0x1,${adv(whom)},1000,1000,-1,1,0,0,0,nil,nil,nil`,
+    miss: (t, id, name) => `${at(t)}  SPELL_PERIODIC_MISSED,${BOSS},"X",0xa48,0x0,${RAIDERS[0]},"Y",0x514,0x0,${id},"${name}",0x1,ABSORB,nil,500,500`,
+    summon: (t, who) => `${at(t)}  SPELL_SUMMON,${BOSS},"Boss",0xa48,0x0,${who},"Totem",0xa48,0x0,5,"Summon",0x1`,
+  };
+  return [
+    `${at(0)}  ENCOUNTER_START,3429,"Test",15,20,3004`,
+    `${at(0)}  SPELL_DAMAGE,${RAIDERS[0]},"Evi-Realm",0x511,0x0,${BOSS},"Boss",0xa48,0x0,1,"Hit",0x1,${adv(BOSS)},9000,9000,-1,1,0,0,0,nil,nil,nil`,
+    ...lines.sort((a, b) => a[1] - b[1]).map(([kind, ...rest]) => kinds[kind](...rest)),
+  ];
+};
+const lengths = (...lines) =>
+  extractBossTimeline(fight(...lines), { encounterId: 3429 })
+    .casts.filter((c) => c.kind === 'cast')
+    .map((c) => (c.e === undefined ? [c.t, c.spellId] : [c.t, c.spellId, c.e, c.ticks]));
+
+test('ticks: raiders hit together are one, absorbed ones count, a long wait ends it, two are not enough', () => {
+  assert.deepEqual(
+    lengths(
+      ['cast', 10, 700, 'Beam'],
+      ['hit', 11, 700, 'Beam'],
+      ['hit', 11.3, 700, 'Beam', BOSS, RAIDERS[1]],
+      ['miss', 12, 700, 'Beam'],
+      ['hit', 13, 700, 'Beam'],
+      // 3.6 s later: something else (a leftover, another raider walking in).
+      ['hit', 16.6, 700, 'Beam'],
+      ['cast', 30, 700, 'Beam'],
+      ['hit', 31, 700, 'Beam'],
+      ['hit', 32, 700, 'Beam'],
+      // The first tick may not be further away than that either.
+      ['cast', 40, 700, 'Beam'],
+      ...[43.6, 44.6, 45.6].map((t) => ['hit', t, 700, 'Beam']),
+    ),
+    [[10, 700, 13, [11, 12, 13]], [30, 700], [40, 700]],
+  );
+});
+
+test('ticks belong to the latest cast: the next one of the ability ends it, its cast start too', () => {
+  const every = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ['hit', from + i, 700, 'Beam']);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 15, 700, 'Beam'], ...every(11, 18)), [
+    [10, 700, 14, [11, 12, 13, 14]],
+    // Logged in the same instant as the cast: its first tick.
+    [15, 700, 18, [15, 16, 17, 18]],
+  ]);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['begin', 14.5, 700, 'Beam'], ['cast', 16.5, 700, 'Beam'], ...every(11, 19)), [
+    [10, 700, 14, [11, 12, 13, 14]],
+    [16.5, 700, 19, [17, 18, 19]],
+  ]);
+});
+
+test('damage while it is still being cast gives the cast start no length', () => {
+  const lines = fight(['begin', 10, 700, 'Beam'], ['cast', 14, 700, 'Beam'], ...[11, 12, 13].map((t) => ['hit', t, 700, 'Beam']));
+  assert.deepEqual(
+    extractBossTimeline(lines, { encounterId: 3429 }).casts.map((c) => [c.t, c.kind, c.e]),
+    [
+      [10, 'begin', undefined],
+      [14, 'cast', undefined],
+    ],
+  );
+});
+
+test('ticks under another spell ID count by name, unless that ID is an ability of its own', () => {
+  const hits = (id, name, who) => [11, 12, 13].map((t) => ['hit', t, id, name, who]);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ...hits(701, 'Beam')), [[10, 700, 13, [11, 12, 13]]]);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ...hits(701, 'Ray')), [[10, 700]]);
+  // 701 is cast by itself: its damage is never 700's.
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 30, 701, 'Beam'], ...hits(701, 'Beam')), [[10, 700], [30, 701]]);
+  // Its own ID is a series: the name isn't asked.
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ...hits(700, 'Beam'), ['hit', 14, 701, 'Beam']), [[10, 700, 13, [11, 12, 13]]]);
+});
+
+test('only the same enemy or its summons tick, and only on our side', () => {
+  const hits = (who, whom, flags) => [11, 12, 13].map((t) => ['hit', t, 700, 'Beam', who, whom, flags]);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ...hits(STRANGER)), [[10, 700]]);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['summon', 5, TOTEM], ...hits(TOTEM)), [[10, 700, 13, [11, 12, 13]]]);
+  // Two bosses: each one's damage is its own.
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 30, 800, 'Other', STRANGER], ...hits(STRANGER)), [[10, 700], [30, 800]]);
+  // ...and a namesake cast by the other one ends nothing, by the same one it does.
+  const beam = [11, 12, 13, 14, 15].map((t) => ['hit', t, 701, 'Beam']);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 13.5, 800, 'Beam', STRANGER], ...beam)[0], [10, 700, 15, [11, 12, 13, 14, 15]]);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 13.5, 800, 'Beam'], ...beam)[0], [10, 700, 13, [11, 12, 13]]);
+  // The same spell by the other one is the same lane: it does end it.
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 13.5, 700, 'Beam', STRANGER], ...beam)[0], [10, 700, 13, [11, 12, 13]]);
+  // An enemy standing in it is no tick; a raider's pet is.
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ...hits(BOSS, STRANGER, '0xa48')), [[10, 700]]);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ...hits(BOSS, STRANGER, '0x2114')), [[10, 700, 13, [11, 12, 13]]]);
+});
+
+test('a very long one keeps its real end and the first ticks', () => {
+  const [[, , e, ticks]] = lengths(['cast', 10, 700, 'Aura'], ...Array.from({ length: MAX_TICKS + 20 }, (_, i) => ['hit', 11 + i, 700, 'Aura']));
+  assert.equal(e, 10 + MAX_TICKS + 20);
+  assert.equal(ticks.length, MAX_TICKS);
+  assert.equal(ticks[0], 11);
+});
+
 test('the counting rules match the app (src/parsing/MeterRules.ts)', () => {
   const source = fs.readFileSync(path.join(here, '../src/parsing/MeterRules.ts'), 'utf8');
   const setOf = (name) => {
@@ -346,7 +476,8 @@ test('without a pullId the newest kill is chosen, and the pulls list has kills a
   assert.equal(onDisk.phaseSource, 'none');
   assert.ok(Object.keys(onDisk._enemy).length > 0);
   const { _enemy, phaseSource, ...contract } = onDisk;
-  assert.deepEqual(contract, t, 'private keys are never sent');
+  assert.equal(contract.v, SAVED_V, 'the file has its own version');
+  assert.deepEqual({ ...contract, v: 1 }, t, 'private keys are never sent');
   assert.equal(_enemy === undefined || phaseSource === undefined, false);
 });
 
@@ -657,7 +788,7 @@ test('the start-up pass builds the missing timelines of kills with a full log, o
   });
   // b already has its timeline.
   fs.mkdirSync(path.join(storage, 'pulldesk', 'timelines'), { recursive: true });
-  fs.writeFileSync(path.join(storage, 'pulldesk', 'timelines', 'b.json'), JSON.stringify({ v: 1, pullId: 'b', casts: [] }));
+  fs.writeFileSync(path.join(storage, 'pulldesk', 'timelines', 'b.json'), JSON.stringify({ v: SAVED_V, pullId: 'b', casts: [] }));
   const timelines = createBossTimelines({ storage, pullDesk: () => desk, backfillDelayMs: 20, log: (line) => lines.push(line) });
   await new Promise((resolve) => setTimeout(resolve, 60));
   await timelines.idle();
@@ -668,6 +799,142 @@ test('the start-up pass builds the missing timelines of kills with a full log, o
   assert.ok(fs.existsSync(path.join(storage, 'pulldesk', 'timelines', 'e.json')));
   assert.ok(!fs.existsSync(path.join(storage, 'pulldesk', 'timelines', 'c.json')));
   timelines.close();
+});
+
+test('the start-up pass reads an older saved timeline again once while its log exists, and keeps its phases', async () => {
+  const { get, timelines, desk, storage, file } = await fixture(
+    [pull('kill', 5), pull('wipe', 4, { result: 'wipe' }), pull('no-log', 3, { hasFull: false }), pull('new', 2), pull('other-wipe', 1, { result: 'wipe' })],
+    { logs: { kill: zlib.gzipSync(ALTAR), wipe: SMALL, new: SMALL, 'other-wipe': SMALL } },
+  );
+  const phases = [
+    { n: 1, t: 0, label: 'Stage One' },
+    { n: 2, t: 99, label: 'Pinned here' },
+  ];
+  const old = (pullId, extra = {}) =>
+    JSON.stringify({ v: 1, pullId, encounterId: 3429, difficultyId: 16, duration: 1, phases: [{ n: 1, t: 0, label: 'Phase 1' }], casts: [{ t: 1, spellId: 5, kind: 'cast', npcId: 1 }], abilities: {}, npcs: {}, _enemy: { 5: [1] }, phaseSource: 'none', ...extra });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  fs.writeFileSync(file('kill'), old('kill', { phases, phaseSource: 'reference' }));
+  fs.writeFileSync(file('wipe'), old('wipe'));
+  fs.writeFileSync(file('no-log'), old('no-log'));
+  writeReference(storage);
+
+  // Until then an older file answers, and a request reads no log for it.
+  assert.deepEqual((await get('encounterId=3429&difficultyId=16&pullId=kill')).body.timeline.casts, [{ t: 1, spellId: 5, kind: 'cast', npcId: 1 }]);
+  assert.equal(desk.builds.length, 0);
+
+  assert.equal(await timelines.backfill(), 3, 'both old ones with a log, and the kill without a timeline');
+  const read = (id) => JSON.parse(fs.readFileSync(file(id), 'utf8'));
+  assert.equal(read('kill').v, SAVED_V);
+  assert.ok(read('kill').casts.some((c) => c.e === 8));
+  // Cooldowns are stored by phase: a phase start found before doesn't move.
+  assert.deepEqual(read('kill').phases, phases);
+  assert.equal(read('kill').phaseSource, 'reference');
+  assert.equal(read('wipe').v, SAVED_V);
+  assert.equal(read('new').v, SAVED_V);
+  // Its log is gone: the old one is all there is, and still good.
+  assert.equal(read('no-log').v, 1);
+  assert.equal((await get('encounterId=3429&difficultyId=16&pullId=no-log')).status, 200);
+  assert.ok(!fs.existsSync(file('other-wipe')));
+
+  assert.equal(await timelines.backfill(), 0, 'once');
+});
+
+test('an older saved timeline survives a log that cannot be read', async () => {
+  const { timelines, file } = await fixture([pull('kill', 5)], { logs: { kill: Buffer.from('not gzip') } });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  const body = JSON.stringify({ v: 1, pullId: 'kill', encounterId: 3429, difficultyId: 16, duration: 1, phases: [], casts: [], abilities: {}, npcs: {}, _enemy: {}, phaseSource: 'none' });
+  fs.writeFileSync(file('kill'), body);
+  assert.equal(await timelines.backfill(), 0);
+  assert.equal(fs.readFileSync(file('kill'), 'utf8'), body);
+  assert.equal((await timelines.savedFor(3429, 16)).pullId, 'kill');
+});
+
+// A request that finds phases for an old file while the start-up pass reads the
+// same pull's log again. `slow(file, body)` says which step of the request waits.
+const WHOLE = zlib.gzipSync(ALTAR);
+const race = async (t, slow) => {
+  // What a server before version 2 saved: no phases yet, no lengths.
+  const first = await fixture([pull('kill', 5)], { logs: { kill: WHOLE } });
+  await first.get('encounterId=3429&difficultyId=16');
+  const saved = JSON.parse(fs.readFileSync(first.file('kill'), 'utf8'));
+  assert.equal(saved.phaseSource, 'none');
+  const old = JSON.stringify({ ...saved, v: 1, casts: saved.casts.map(({ e, ticks, ...cast }) => (void e, void ticks, cast)) });
+
+  const { get, timelines, desk, storage, file } = await fixture([pull('kill', 5)], { logs: { kill: WHOLE } });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  fs.writeFileSync(file('kill'), old);
+  writeReference(storage);
+  let asking = null;
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 250));
+  const { rename, readFile } = fsp;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (asking && to === file('kill') && slow === 'write' && JSON.parse(fs.readFileSync(from, 'utf8')).v === 1) await wait();
+    return rename(from, to);
+  });
+  t.mock.method(fsp, 'readFile', async (name, ...rest) => {
+    const body = await readFile(name, ...rest);
+    if (asking && slow === 'reference' && String(name).includes('tracks')) await wait();
+    return body;
+  });
+  // The log has been read; now someone opens the boss, and the rebuild is saved.
+  const build = desk.buildTimeline;
+  desk.buildTimeline = async (...args) => {
+    const out = await build(...args);
+    asking = get('encounterId=3429&difficultyId=16&pullId=kill');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return out;
+  };
+  await timelines.backfill();
+  const answer = await asking;
+  return { answer, onDisk: JSON.parse(fs.readFileSync(file('kill'), 'utf8')), after: await get('encounterId=3429&difficultyId=16&pullId=kill') };
+};
+
+for (const slow of ['write', 'reference']) {
+  test(`a request during the re-read never puts the older timeline back (its ${slow} is slow)`, async (t) => {
+    const { answer, onDisk, after } = await race(t, slow);
+    assert.equal(answer.status, 200);
+    assert.equal(onDisk.v, SAVED_V);
+    assert.ok(onDisk.casts.some((c) => c.e !== undefined), 'lengths on disk');
+    assert.ok(after.body.timeline.casts.some((c) => c.e !== undefined), 'and in memory');
+    // The phases someone was shown are the ones that stay.
+    assert.ok(onDisk.phases.length >= 2);
+    assert.deepEqual(onDisk.phases, answer.body.timeline.phases);
+  });
+}
+
+test('an old file still being read when the rebuild is saved does not come back from memory', async (t) => {
+  const { get, timelines, file } = await fixture([pull('kill', 5)], { logs: { kill: SMALL } });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  fs.writeFileSync(file('kill'), JSON.stringify({ v: 1, pullId: 'kill', encounterId: 3429, difficultyId: 16, duration: 1, phases: [{ n: 1, t: 0, label: 'Phase 1' }], casts: [], abilities: {}, npcs: {}, _enemy: {}, phaseSource: 'none' }));
+  const { readFile } = fsp;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let held = false;
+  t.mock.method(fsp, 'readFile', async (name, ...rest) => {
+    const body = await readFile(name, ...rest);
+    if (!held && name === file('kill')) {
+      held = true;
+      await gate;
+    }
+    return body;
+  });
+  const asking = get('encounterId=3429&difficultyId=16&pullId=kill');
+  while (!held) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(await timelines.backfill(), 1);
+  release();
+  await asking;
+  assert.ok((await get('encounterId=3429&difficultyId=16&pullId=kill')).body.timeline.casts.length > 10);
+});
+
+test('the pass counts only what it built: a log that is gone after all is none', async () => {
+  const { timelines, file } = await fixture([pull('kill', 5)], { logs: {} });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  const body = JSON.stringify({ v: 1, pullId: 'kill', encounterId: 3429, difficultyId: 16, duration: 1, phases: [], casts: [], abilities: {}, npcs: {}, _enemy: {}, phaseSource: 'none' });
+  fs.writeFileSync(file('kill'), body);
+  assert.equal(await timelines.backfill(), 0);
+  assert.equal(fs.readFileSync(file('kill'), 'utf8'), body);
 });
 
 // ---- With the real pull desk -------------------------------------------------------------
