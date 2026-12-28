@@ -332,7 +332,7 @@ end
 
 function Consumables.ShowTestNotice()
   testActive = true
-  -- Before the notice speaks: taking the bar stops a running /rf test, which clears the voice.
+  -- Before the notice speaks: taking the bar stops a running /tk test, which clears the voice.
   if RF.Widgets then RF.Widgets.ShowTestBar("qol", "NOTICE TEST RUNNING", Consumables.CancelTest) end
   return presentNotice({ k = "feast", s = TEST_SPELL_ID, n = TEST_SPELL_LABEL, c = "Room Forty" }, true)
 end
@@ -345,7 +345,7 @@ function Consumables.CancelTest()
   return true
 end
 
---- `/rf qol test [cancel]`: show the sample, or stop it when it is already up.
+--- `/tk qol test [cancel]`: show the sample, or stop it when it is already up.
 function Consumables.HandleTestCommand(arg)
   if RF.IsCancelWord(arg) then
     if not Consumables.CancelTest() then RF.Print("No notice test is running.") end

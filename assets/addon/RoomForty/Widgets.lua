@@ -1,7 +1,7 @@
 -- [RoomForty] Shared Atmospheric Glass Lua Widget Kit (Wave 6.1c — Midnight 12.1.7).
 --
 -- Reusable, taint-free UI primitives designed for Settings, Preview Mode,
--- Version Matrix, Paste Modal, and upcoming PR 4 `/rf timeline`, `_Timers`,
+-- Version Matrix, Paste Modal, and upcoming PR 4 `/tk timeline`, `_Timers`,
 -- `_QoL`, and `_Auras` pages:
 --   * Independent Escape sub-dialog stack (PopDialog / PushDialog — Esc closes
 --     only the topmost dialog without closing parents or tainting combat keys).
@@ -579,8 +579,28 @@ function Widgets.CreateWindowShell(opts)
   if opts.frameLevel then
     f:SetFrameLevel(opts.frameLevel)
   end
-  if opts.clamped ~= false and type(f.SetClampedToScreen) == "function" then
-    f:SetClampedToScreen(true)
+  -- Free to go off the screen, out of the way of what is behind: opening it again
+  -- brings it home. One that remembers its place (`clamped`) must stay in reach.
+  if type(f.SetClampedToScreen) == "function" then
+    f:SetClampedToScreen(opts.clamped == true)
+  end
+  local moved = false
+  function f:GoHome()
+    local was = moved
+    moved = false
+    self:ClearAllPoints()
+    self:SetPoint(opts.point or "CENTER", opts.relTo or UIParent, opts.relPoint or opts.point or "CENTER", opts.x or 0, opts.y or 0)
+    return was
+  end
+  function f:Drag()
+    moved = true
+    self:StartMoving()
+  end
+  function f:Drop()
+    self:StopMovingOrSizing()
+    if type(self.SetUserPlaced) == "function" then
+      self:SetUserPlaced(false) -- or the game puts it back there after a /reload
+    end
   end
   f:EnableMouse(true)
   RF.Theme.ApplyGlassFrame(f, "bgShell", { specular = true })
@@ -592,10 +612,10 @@ function Widgets.CreateWindowShell(opts)
       if type(InCombatLockdown) == "function" and InCombatLockdown() and opts.lockInCombat then
         return
       end
-      self:StartMoving()
+      self:Drag()
     end)
     f:SetScript("OnDragStop", function(self)
-      self:StopMovingOrSizing()
+      self:Drop()
     end)
   end
 
@@ -629,7 +649,7 @@ function Widgets.CreateWindowShell(opts)
   local titleText = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   titleText:SetPoint("LEFT", accentDot, "RIGHT", 8, 0)
   RF.Theme.StyleFontString(titleText, opts.titleSize or 15, "textPrimary", "window")
-  titleText:SetText(opts.title or "Room Forty")
+  titleText:SetText(opts.title or "Toolkit")
   f.titleText = titleText
 
   local subtitleText = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -1163,7 +1183,7 @@ function Widgets.CreateDropdown(parent, opts)
 
   local function optionOf(opt)
     if type(opt) == "table" then
-      return opt[1], opt[2] or tostring(opt[1])
+      return opt[1], opt[2] or tostring(opt[1]), opt[3]
     end
     return opt, tostring(opt)
   end
@@ -1233,7 +1253,7 @@ function Widgets.CreateDropdown(parent, opts)
 
     local pal = RF.Theme.GetPalette()
     for i = 1, count do
-      local ov, ol = optionOf(options[i])
+      local ov, ol, font = optionOf(options[i])
       local row = menu._rows[i]
       if not row then
         row = CreateFrame("Button", nil, child)
@@ -1261,7 +1281,13 @@ function Widgets.CreateDropdown(parent, opts)
       row:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -((i - 1) * rowH))
 
       local isSelected = (ov == btn._value)
-      RF.Theme.StyleFontString(row.text, 11.5, isSelected and "textPrimary" or "textSecondary", "window")
+      local function style(colorKey)
+        RF.Theme.StyleFontString(row.text, 11.5, colorKey, "window")
+        if font then
+          row.text:SetFont(font, 13, "")
+        end
+      end
+      style(isSelected and "textPrimary" or "textSecondary")
       row.text:SetText(ol)
       if isSelected then
         row.bg:SetColorTexture(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], 0.65)
@@ -1273,14 +1299,14 @@ function Widgets.CreateDropdown(parent, opts)
 
       row:SetScript("OnEnter", function(self)
         self.bg:SetColorTexture(pal.bgCardHover[1], pal.bgCardHover[2], pal.bgCardHover[3], 0.95)
-        RF.Theme.StyleFontString(self.text, 11.5, "textPrimary", "window")
+        style("textPrimary")
       end)
       row:SetScript("OnLeave", function(self)
         if ov == btn._value then
           self.bg:SetColorTexture(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], 0.65)
         else
           self.bg:SetColorTexture(0, 0, 0, 0)
-          RF.Theme.StyleFontString(self.text, 11.5, "textSecondary", "window")
+          style("textSecondary")
         end
       end)
       row:SetScript("OnClick", function()

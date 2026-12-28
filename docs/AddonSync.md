@@ -64,7 +64,7 @@ leaves out what no addon reads (`abilities`, `updatedAt`, `timelinePullId`,
 each cooldown's `anchor`, each row's `order`).
 
 The addon cleans the values when it compiles a plan, so a bad one from a live
-push is dropped and the line still plays. The order is: the raider's `/rf`
+push is dropped and the line still plays. The order is: the raider's `/tk`
 default (when a field is missing), the plan, then the raider's own override,
 field by field. "Reset to plan" drops the override. The voice can go both
 ways: ticking Voice on a line the plan has silent stores `ttsDisabled = false`.
@@ -255,10 +255,10 @@ that was undone or given to someone else. The same call takes these as
 
 `RoomForty_Loot` holds our own loot council's sessions, its windows and the trade
 list. It is **off** by default (`modules.Loot.enabled`); while off it
-registers no handlers and sends nothing. `/rf loot` shows the state, `/rf loot
-on|off` flips it, `/rf loot test` plays a made-up session that is never sent.
+registers no handlers and sends nothing. `/tk loot` shows the state, `/tk loot
+on|off` flips it, `/tk loot test` plays a made-up session that is never sent.
 
-`/rf ver` shows who has the addon, which version, and whether they can pass by
+`/tk ver` shows who has the addon, which version, and whether they can pass by
 themselves (Loot: On, Off, Not synced, Not loaded, Old version, or "?" when a
 newer addon answered something this version doesn't know). At a ready
 check the loot leader's addon asks the same without a window (`Check.lua`) and
@@ -350,7 +350,7 @@ on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
   data after a crash or disconnect. Those go by hand.
 - Losing the lead or switching off stops rolling and posting at once; drops won
   and not in a session are reported in chat.
-- `/rf loot add [item link] [count]` (council with lead or assist) opens a
+- `/tk loot add [item link] [count]` (council with lead or assist) opens a
   session for items they hold.
 
 ### Council window
@@ -362,7 +362,7 @@ actions above, so their sender checks apply.
 - Opens by itself for characters on the council list (assist or not) when a
   session with drops appears, and for a session under 12 hours old still open
   after a `/reload`. Never for anyone else; a test session opens for whoever
-  started it. `/rf loot council` opens it again.
+  started it. `/tk loot council` opens it again.
 - Hides during a boss pull, when nothing can be sent, then comes back. It stays
   open on trash: that is when loot is decided.
 - Open sessions come first in the switcher, then those closed in the last 12
@@ -380,7 +380,7 @@ actions above, so their sender checks apply.
 
 ### Trades
 
-Whoever opened a session holds its drops and hands them over (`/rf loot trades`).
+Whoever opened a session holds its drops and hands them over (`/tk loot trades`).
 Nothing is sent for it beyond `L_GIVEN`.
 
 - The holder's addon finds each owed copy by item id and item level in bags 0–5 (the reagent bag too),
@@ -400,7 +400,7 @@ Nothing is sent for it beyond `L_GIVEN`.
 
 ## In-game personal layer and interop
 
-- **Pasted notes** (`/rf paste`) are the raider's own entries in
+- **Pasted notes** (`/tk paste`) are the raider's own entries in
   `RoomFortyDB.personalReminders["<encounterId>-<difficultyId>"].custom[]`:
   `{ id, source: "paste", kind: "reminder" | "line" | "assign", at, baseRev, … }`.
   They add to the guild plan and never replace it; a pasted reminder that repeats
@@ -408,7 +408,7 @@ Nothing is sent for it beyond `L_GIVEN`.
   the same target) is dropped. It is compared with the plan's own values, so moving,
   renaming or hiding a plan line never brings the pasted copy back, and with what a
   shown line plays now, so moving a line onto the copy gives one cue. A new paste replaces
-  the last one for that boss. `/rf paste clear` removes them; `/rf push clear`
+  the last one for that boss. `/tk paste clear` removes them; `/tk push clear`
   removes them and live pushes. 0.1.0's `pastedNotes` are moved over at login.
 - **Note fields** on top of the timed ones: `glowunit:<names>` glows those raid
   frames while the reminder is up, `colors:r g b a` (0–1 or 0–255) colors it, and
@@ -416,7 +416,7 @@ Nothing is sent for it beyond `L_GIVEN`.
 - **Untagged paste** (`0-16`, a note with no `EncounterID` header): on a boss with
   no guild plan and no paste of its own, its pasted lines play beside your own
   lines for that boss.
-- **Your own entries** may carry `hidden` / `muted`. `/rf boss` lists every boss
+- **Your own entries** may carry `hidden` / `muted`. `/tk boss` lists every boss
   that holds lines of your own, plan or not.
 - **Retimes before the pull:** an `offset` on a line the plan has before the pull
   (`t < 0`) is not clamped. The line may move to 0:00 or later and then plays
@@ -424,7 +424,7 @@ Nothing is sent for it beyond `L_GIVEN`.
   its phase start).
 - **Missing phase:** a line whose phase the boss timeline doesn't have is placed at
   its stored `t`; it still fires on `ph` / `pt`.
-- **Added lines** (the `/rf timeline` model) sit in the same `custom[]` with
+- **Added lines** (the `/tk timeline` model) sit in the same `custom[]` with
   `source: "added"`, `kind: "reminder"` and ids `own:<epoch s>:<n>`. Hiding or
   muting an added or pasted line sets `hidden` / `muted` on the entry itself;
   `overrides` are for plan lines. An edited pasted line gets `edited: true` and is
@@ -435,18 +435,33 @@ Nothing is sent for it beyond `L_GIVEN`.
   (a wipe lists only the phases it reached), and an untagged pasted line edited
   from another boss keeps its `timer` / `ph`; both move by the distance dragged and
   stop at the phase start.
-- **Breaks:** `/rf break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
+- **Breaks:** `/tk break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.
 - **Quality of life** (`RoomForty_QoL`, settings `qol.*`): auto-repair, the battle
   res tracker and the combat timer are off by default. Battle res reads the shared
   charges of spell 20484; secret values only ever reach widgets. A module adds a
-  `/rf preview` group with `RF.Preview.RegisterGroup` (see its comment for the
+  `/tk preview` group with `RF.Preview.RegisterGroup` (see its comment for the
   fields), not with a case in `Preview.lua`.
 
-## `/rf timeline`
+## Fonts and windows
 
-`/rf timeline [test|boss id [14|15|16|17]]` shows one boss: a lane per boss ability
+- `core.hudFont` ("On-Screen Font", default Montserrat Narrow) is for what shows in a
+  fight, `core.font` ("Window Font", default PT Sans Narrow) for our windows. A font
+  picked before there were two stays on both.
+- Sixteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
+  what was changed). `Theme.ListFonts` offers ours, the game's, then SharedMedia's; a
+  file the game can't find falls back to Friz Quadrata. Never add a commercial font.
+- Settings, the timeline, the version check and the paste window can be dragged off
+  the screen. Opening them again, or a `/reload`, brings them home; `/tk` on moved
+  settings brings them back before it closes them. The loot windows remember their
+  place, so they stay on the screen.
+- A loot test left open doesn't open windows by itself after a `/reload`
+  (`Loot.MayPopUp`); `/tk loot test`, `answer` and `council` still find it.
+
+## `/tk timeline`
+
+`/tk timeline [test|boss id [14|15|16|17]]` shows one boss: a lane per boss ability
 (a cast with a cast time is a bar), your reminders, and everyone else (folded).
 "My reminders" holds the plan's lines for you and the ones you added or pasted, in
 the same lanes: green is added, beige pasted, the rest is the plan's. The
@@ -463,7 +478,7 @@ right-dragging moves, and hovering explains a line.
 - Drag the bottom-right corner to resize it (`RoomFortyDB.timelineWindow`, one size
   per account, kept inside the screen); double-click the corner for the usual
   1160 x 660. A fitted view stays fitted, a zoomed one keeps its time and zoom.
-- `/rf timeline test`, also last in the boss list, is a practice fight
+- `/tk timeline test`, also last in the boss list, is a practice fight
   (`TimelinePractice.lua`): a made-up boss with a plan for whoever looks, some
   changes already made to it, and Simulate. Its lines and every edit are in a table
   of their own, gone on `/reload`: never in `RoomFortyDB`, never sent.
@@ -523,7 +538,7 @@ Reminder editor (`TimelineEditor.lua`):
   difficulty, the window's X, Simulate, another line, and deleting the line or
   undoing it away.
 - A close you didn't choose loses nothing: combat, an encounter, a pull timer or
-  `/rf timeline` on another boss keep one changed draft in memory (never in saved
+  `/tk timeline` on another boss keep one changed draft in memory (never in saved
   variables, gone on `/reload`). It reopens with its boss and difficulty, or when
   the pull timer is called off, and fields you hadn't touched follow the line. It
   is dropped if the line is gone, or for a newer draft put away the same way (said
@@ -535,9 +550,9 @@ Reminder editor (`TimelineEditor.lua`):
 - The time field stops where a drag does (-1:00, the pull or the line's phase
   start) and says so instead of moving what you typed.
 - It doesn't open while a pull timer runs. It says when the chosen style is turned
-  off in `/rf`, when the countdown is silent and when the line is muted or hidden.
+  off in `/tk`, when the countdown is silent and when the line is muted or hidden.
 - A dropdown with more than 12 choices (sounds, the boss list, the sound, font and
-  bar pickers in `/rf`) has a search box: every word typed must be in the name, in
+  bar pickers in `/tk`) has a search box: every word typed must be in the name, in
   any order and case. Enter takes the first match, Escape closes the list.
 - Everything you hear is in one Audio section: sound, voice, words, how early it
   plays ("Play it 5 seconds before it's due", `ttsTimer`, for a sound as much as
@@ -575,13 +590,13 @@ estimates and never spoken; and the pull timer.
 
 ### Commands
 
-- `/rf timers` (status), `/rf timers on`, `/rf timers off`
-- `/rf timers test` (25 s of made-up timers; works while off), `test blizzard`
+- `/tk timers` (status), `/tk timers on`, `/tk timers off`
+- `/tk timers test` (25 s of made-up timers; works while off), `test blizzard`
   (Blizzard's Edit Mode samples), `test cancel` (or Escape, or the Stop bar)
-- `/rf timers check` (what works here, and the last boss pull), `check guesses`
+- `/tk timers check` (what works here, and the last boss pull), `check guesses`
   (the guesses of that pull; the game never says whether one was right, so compare
   them with the pull's log in the Toolkit)
-- `/rf timers stats [boss id]`
+- `/tk timers stats [boss id]`
 
 ### Settings
 
@@ -694,7 +709,7 @@ writes through `Loot.Answer`.
 
 - **Opens by itself** for an item you can use, in an open session, that you
   haven't answered, for 5 minutes (`Popup.ANSWER_SECONDS`) from the session
-  opening, or from "ask again". `/rf loot answer` opens it until the session is
+  opening, or from "ask again". `/tk loot answer` opens it until the session is
   closed, for up to a day (`Popup.OPEN_SECONDS`) from the opening or "ask again".
   A stamp ahead of the raider's clock counts from when it was first seen.
 - **Lists** every such drop from all open sessions, newest boss first. Skipped and

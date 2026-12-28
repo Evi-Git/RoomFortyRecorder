@@ -1,4 +1,4 @@
--- [RoomForty_Loot] `/rf loot`: status, the on/off switch, and a made-up session
+-- [RoomForty_Loot] `/tk loot`: status, the on/off switch, and a made-up session
 -- to check the whole flow alone before there are windows. A test session is
 -- never sent to anyone and never reaches the ledger.
 
@@ -9,7 +9,7 @@ local Session = Loot.Session
 
 local RAIDERS = { "testmage-nowhere", "testpriest-nowhere", "testrogue-nowhere" }
 local ITEMS = { "Test Band (ring)", "Test Token (tier)" }
-local TEST_USAGE = "/rf loot test [show | award <item> <copy> <name> | undo <item> <copy> | again <item> | skip <item> | end]"
+local TEST_USAGE = "/tk loot test [show | award <item> <copy> <name> | undo <item> <copy> | again <item> | skip <item> | end]"
 
 local function shortName(key)
   local name = string.match(key, "^([^%-]+)") or key
@@ -86,8 +86,9 @@ local function runTest(rest)
   if sub == "" then return summary(start()) end
   local s = current()
   if not s then
-    return RF.PrintError("No test session. Start one with /rf loot test.")
+    return RF.PrintError("No test session. Start one with /tk loot test.")
   end
+  Loot.TouchTest(s.id)
   local i, k = tonumber(a1), tonumber(a2)
   local ok = false
   if sub == "show" then
@@ -111,12 +112,12 @@ end
 
 local function status()
   local key, why = Loot.LootLeader()
-  RF.Print("Loot council is " .. (Loot.IsEnabled() and "ON" or "OFF (/rf loot on)"))
+  RF.Print("Loot council is " .. (Loot.IsEnabled() and "ON" or "OFF (/tk loot on)"))
   if Setup.Reason() then RF.Print(Setup.Reason()) end
   RF.Print(key and string.format("Loot leader: %s (%s)", shortName(key), why) or ("No loot leader: " .. why))
   if Loot.IsEnabled() and key == RF.GetPlayerKey() then
     RF.Print(Loot.Running() and "Your addon rolls on every raid drop for the guild."
-      or "NOT rolling for the guild: turn on Run Loot Council When I Lead Loot in /rf, Loot.")
+      or "NOT rolling for the guild: turn on Run Loot Council When I Lead Loot in /tk, Loot.")
   end
   RF.Print(Setup.AmCouncil() and "You are on the loot council." or "You are not on the loot council.")
   local open = {}
@@ -144,9 +145,9 @@ function Loot.Command(rest)
     Loot.Words[cmd](tail)
   else
     local words = {}
-    for word in pairs(Loot.Words) do words[#words + 1] = " · /rf loot " .. word end
+    for word in pairs(Loot.Words) do words[#words + 1] = " · /tk loot " .. word end
     table.sort(words)
-    RF.Print("/rf loot [on|off]" .. table.concat(words) .. " · " .. TEST_USAGE)
+    RF.Print("/tk loot [on|off]" .. table.concat(words) .. " · " .. TEST_USAGE)
   end
 end
 

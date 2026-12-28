@@ -1152,7 +1152,7 @@ return function(env)
     assertTrue(grown < 4, string.format("100 ticks allocated %.1f KB (budget 4 KB)", grown))
   end)
 
-  test("Timers 24: /rf timers test and cancel", function()
+  test("Timers 24: /tk timers test and cancel", function()
     fresh()
     cvars.combatWarningsEnabled = "0"
     SlashCmdList.ROOMFORTY("timers test")
@@ -1220,7 +1220,7 @@ return function(env)
     assertFalse(Timers.IsOn())
   end)
 
-  test("Timers 25: /rf timers check", function()
+  test("Timers 25: /tk timers check", function()
     fresh()
     _G.C_EncounterTimeline, _G.C_EncounterEvents, _G.C_EncounterWarnings = nil, nil, nil
     _G.C_Spell, _G.EncounterTimeline, _G.GetCVar, _G.SetCVar = nil, nil, nil, nil

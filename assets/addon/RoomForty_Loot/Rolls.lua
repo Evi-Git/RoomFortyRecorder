@@ -153,7 +153,7 @@ local function dropPending()
   first, last = nil, nil
   if n > 0 then
     RF.PrintError(string.format(
-      "%d drop(s) you rolled on are in no loot session. If you won them: /rf loot add [item link].", n))
+      "%d drop(s) you rolled on are in no loot session. If you won them: /tk loot add [item link].", n))
   end
 end
 
@@ -241,7 +241,7 @@ local function leadRoll(rollID, r, info, link, difficulty)
   if not want then
     if not cantWin[r.l] then
       cantWin[r.l] = true
-      RF.Print("You can't win " .. link .. ", so nobody will pass it for you. Someone has to take it by hand, then /rf loot add.")
+      RF.Print("You can't win " .. link .. ", so nobody will pass it for you. Someone has to take it by hand, then /tk loot add.")
     end
     return
   end
@@ -409,7 +409,7 @@ local function cancelRoll(rollID)
   -- Lead lost since? `flush` says so instead of posting.
   if r and r.mine and not r.done and rolled[rollID] and rolled[rollID] ~= PASS then
     if not r.timed then
-      RF.PrintError("Can't tell if your roll on a drop went through, so nobody will pass it. If you won it: /rf loot add [item link].")
+      RF.PrintError("Can't tell if your roll on a drop went through, so nobody will pass it. If you won it: /tk loot add [item link].")
     elseif RF.Now() < r.expires - EXPIRY_MARGIN then
       confirmed(rollID, r)
     end
@@ -456,13 +456,13 @@ local EVENTS = {
   PLAYER_ENTERING_WORLD = lookAgain,
 }
 
--- ---- /rf loot add ----------------------------------------------------------
+-- ---- /tk loot add ----------------------------------------------------------
 
-local ADD_USAGE = "Shift-click one item into the line: /rf loot add [item link] [count]"
+local ADD_USAGE = "Shift-click one item into the line: /tk loot add [item link] [count]"
 
 --- Open a session for items we hold, such as one a raider without the addon passed on.
 function Rolls.Add(text)
-  if not Loot.IsEnabled() then return RF.PrintError("The loot council is off. Turn it on with /rf loot on.") end
+  if not Loot.IsEnabled() then return RF.PrintError("The loot council is off. Turn it on with /tk loot on.") end
   if not Loot.AmLead() then
     return RF.PrintError("Only a council member with lead or assist can add loot. Trade the item to one of them.")
   end

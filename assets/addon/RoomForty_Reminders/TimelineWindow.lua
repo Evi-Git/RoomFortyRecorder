@@ -1,4 +1,4 @@
--- [RoomForty_Reminders] `/rf timeline` (Wave 6.1b): the window. What changes
+-- [RoomForty_Reminders] `/tk timeline` (Wave 6.1b): the window. What changes
 -- anything is in TimelineEdit.lua.
 --
 -- It picks a plan the way the engine does but never loads a boss into the engine:
@@ -599,7 +599,7 @@ end
 local function stopSizing()
   if ui.sizing then
     ui.sizing = false
-    ui.frame:StopMovingOrSizing()
+    ui.frame:Drop()
     RF.Profile.GetDB().timelineWindow = {
       w = math.floor(ui.frame:GetWidth() + 0.5), h = math.floor(ui.frame:GetHeight() + 0.5),
     }
@@ -706,7 +706,7 @@ local function build()
   end
   local f = RF.Widgets.CreateWindowShell({
     name = "RoomFortyTimelineFrame", width = WIDTH, height = HEIGHT, headerHeight = HEADER_H,
-    title = "Room Forty Timeline", movable = false, onClose = onClose,
+    title = "Toolkit Timeline", movable = false, onClose = onClose,
   })
   ui = { frame = f }
   -- The X asks too before changes in the editor go. Combat closes without asking.
@@ -722,10 +722,10 @@ local function build()
   f.header:EnableMouse(true)
   f.header:RegisterForDrag("LeftButton")
   f.header:SetScript("OnDragStart", function()
-    f:StartMoving()
+    f:Drag()
   end)
   f.header:SetScript("OnDragStop", function()
-    f:StopMovingOrSizing()
+    f:Drop()
   end)
 
   local toolbar = box(f.body, 0, 0, BODY_W, TOOLBAR_H)
@@ -879,11 +879,12 @@ function Window.Open(encounterId, difficultyId)
   ui.maxW, ui.maxH = Window.MaxSize(screenW, screenH, scale)
   ui.frame:SetResizeBounds(MIN_W, MIN_H, ui.maxW, ui.maxH)
   setSize(savedSize())
+  ui.frame:GoHome()
   ui.bossDrop.menu:SetScale(scale)
   ui.diffDrop.menu:SetScale(scale)
   Edit.Frames().speedDrop.menu:SetScale(scale)
   ui.frame:Show()
-  ui.frame:Raise() -- over `/rf` when opened from there
+  ui.frame:Raise() -- over `/tk` when opened from there
   Window.Rebuild()
   Reminders.TimelineEditor.Restore() -- what a forced close put away on this boss
   return true
@@ -907,7 +908,7 @@ function Window.SetBoss(encounterId, difficultyId)
   Reminders.TimelineEditor.Restore()
 end
 
---- `/rf timeline [boss id] [difficulty id]`, or `/rf timeline test` for the practice fight.
+--- `/tk timeline [boss id] [difficulty id]`, or `/tk timeline test` for the practice fight.
 function Window.Command(rest)
   rest = RF.Trim(rest or "")
   if string.lower(rest) == "test" then
@@ -919,7 +920,7 @@ function Window.Command(rest)
   end
   local encounterId, difficultyId = string.match(rest, "^(%d+)%s*(%d*)$")
   if rest ~= "" and not bossId(encounterId) then
-    RF.Print("Use /rf timeline, /rf timeline test, or /rf timeline <boss id> <14, 15, 16 or 17>.")
+    RF.Print("Use /tk timeline, /tk timeline test, or /tk timeline <boss id> <14, 15, 16 or 17>.")
     return false
   end
   return Window.Open(tonumber(encounterId), tonumber(difficultyId))

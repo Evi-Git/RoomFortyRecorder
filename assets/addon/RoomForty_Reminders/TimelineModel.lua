@@ -1,4 +1,4 @@
--- [RoomForty_Reminders] The model behind `/rf timeline` (Wave 6.1b — Pure Lua 5.1).
+-- [RoomForty_Reminders] The model behind `/tk timeline` (Wave 6.1b — Pure Lua 5.1).
 --
 -- Lanes, time <-> pixels, snapping, row stacking, edits and undo. No frames here:
 -- the window draws what `Build` returns and calls the edit functions, then builds
@@ -14,7 +14,7 @@ Reminders.TimelineModel = TimelineModel
 
 local FIRST_TIME = -20
 local END_MARGIN = 15
--- As early as a line can be dragged: the longest pull timer (`/rf pull`), before
+-- As early as a line can be dragged: the longest pull timer (`/tk pull`), before
 -- which it could never play.
 local EARLIEST_TIME = -60
 TimelineModel.EARLIEST_TIME = EARLIEST_TIME

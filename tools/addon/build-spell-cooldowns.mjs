@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * [RoomFortyRecorder] Writes the addon's spell cooldown table from the
- * planner's catalog (`tools/plan-spells/catalog.tsv`), so `/rf timeline` marks
+ * planner's catalog (`tools/plan-spells/catalog.tsv`), so `/tk timeline` marks
  * recharges by the same numbers as the Toolkit.
  *
  * Usage:
@@ -52,7 +52,7 @@ const rows = [...spells.entries()]
   });
 
 const lua = `-- [RoomForty_Reminders] Cooldowns for the recharge tail and the "still recharging"
--- warning in \`/rf timeline\`.
+-- warning in \`/tk timeline\`.
 --
 -- GENERATED from tools/plan-spells/catalog.tsv by tools/addon/build-spell-cooldowns.mjs.
 -- Edit the .tsv, not this file.

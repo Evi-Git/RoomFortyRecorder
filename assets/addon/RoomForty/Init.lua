@@ -371,14 +371,14 @@ end
 -- ---- Chat logging ----------------------------------------------------------
 
 function RF.Print(msg)
-  local prefix = "|cff38bdf8Room Forty|r: "
+  local prefix = "|cff38bdf8Toolkit|r: "
   if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
     DEFAULT_CHAT_FRAME:AddMessage(prefix .. tostring(msg))
   end
 end
 
 function RF.PrintError(msg)
-  local prefix = "|cfff87171Room Forty|r: "
+  local prefix = "|cfff87171Toolkit|r: "
   if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
     DEFAULT_CHAT_FRAME:AddMessage(prefix .. tostring(msg))
   end
@@ -403,7 +403,7 @@ end
 
 local CANCEL_WORDS = { cancel = true, stop = true, off = true, ["0"] = true }
 
---- True for the words that stop something after a slash command (`/rf test cancel`).
+--- True for the words that stop something after a slash command (`/tk test cancel`).
 function RF.IsCancelWord(text)
   return CANCEL_WORDS[string.lower(RF.Trim(tostring(text or "")))] == true
 end

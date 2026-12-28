@@ -1,4 +1,4 @@
--- [RoomForty_Reminders] The reminder editor in `/rf timeline` (6.1b part c): a
+-- [RoomForty_Reminders] The reminder editor in `/tk timeline` (6.1b part c): a
 -- panel over the timeline that adds a reminder of your own or changes one line,
 -- with a live preview, and saves it as one undoable step. TimelineEdit opens it
 -- and does a saved edit's bookkeeping (history, rebuild, engine reload).
@@ -39,7 +39,7 @@ local STYLES = { "icontext", "text", "icon", "bar", "circle" }
 -- The sound dropdown's "None" over a plan's sound: no sound's name, stored as "".
 local NO_SOUND = "\1none"
 Editor.NO_SOUND = NO_SOUND
--- What turns each style off in `/rf`, as Display reads it.
+-- What turns each style off in `/tk`, as Display reads it.
 local GROUPS = {
   bar = { "reminders.groupBarsEnabled", "Bars are" },
   icon = { "reminders.groupIconsEnabled", "Icons are" },
@@ -492,11 +492,11 @@ local function stylePreview()
   countdown = tonumber(countdown) or 0
   local silent = not setting("audio.countdownEnabled", true) or not RF.Audio.IsAudioAllowed("Reminders")
   w.caption:SetText(countdown < 1 and "No " .. string.lower(Reminders.Engine.WarningName())
-    or (Reminders.Engine.WarningName() .. " from " .. countdown .. (silent and ": off in /rf" or "")))
+    or (Reminders.Engine.WarningName() .. " from " .. countdown .. (silent and ": off in /tk" or "")))
   local group = GROUPS[mode]
   local off = group ~= nil and setting(group[1], true) == false
   w.offRow[off and "Show" or "Hide"](w.offRow)
-  w.off:SetText(off and (group[2] .. " turned off in /rf, so this won't show.") or "")
+  w.off:SetText(off and (group[2] .. " turned off in /tk, so this won't show.") or "")
   tickPreview()
 end
 
@@ -547,7 +547,7 @@ function Editor.Play()
   draft.speaking = mode == "tts"
   draft.sound, draft.soundEnds = sound, RF.Now() + SOUND_SECONDS
   w.message:SetText(mode and "" or c.sound == NO_SOUND and not c.voice and "Nothing to play: no sound, no voice."
-    or "Nothing played: sound is off in /rf settings.")
+    or "Nothing played: sound is off in /tk settings.")
   playLabel()
 end
 
@@ -947,7 +947,7 @@ function Editor.PutAway(withUI)
   -- Also a draft that left with the interface and won't come back by itself now.
   if kept and kept.away and not withUI then
     kept.away = nil
-    RF.Print("Your unsaved reminder is kept: it comes back in /rf timeline.")
+    RF.Print("Your unsaved reminder is kept: it comes back in /tk timeline.")
   end
 end
 

@@ -1,7 +1,7 @@
 -- The personal layer as the addon saves it in WTF/.../SavedVariables/RoomForty.lua.
 -- Same buckets as personal-contract.json (decisions/specs/w6-personal-layer.md).
 -- "3010-15" is a tombstone (cleared in game); "3011-16" is a line, and an
--- edit to a plan line, with every field the `/rf timeline` editor saves; "0-16" has no rev (written before 0.2.3) and
+-- edit to a plan line, with every field the `/tk timeline` editor saves; "0-16" has no rev (written before 0.2.3) and
 -- counts as rev = max(op.at) * 1000, or 1 when it has no ops.
 RoomFortyDB = {
   ["personalRemindersOwner"] = "f00dfacecafe",

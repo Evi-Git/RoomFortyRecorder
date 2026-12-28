@@ -95,7 +95,7 @@ end)
 
 -- ---- Hidden values are asked about before they are compared -----------------
 
-test("audit F2: /rf ver never compares a hidden version, name, realm or online state", function()
+test("audit F2: /tk ver never compares a hidden version, name, realm or online state", function()
   local unit, realm, connected = "Friend", "Area52", true
   local raid = false
   local rosterName, rosterOnline = "Friend", true
@@ -424,7 +424,7 @@ t.mocked(function(mock)
     end)
   end)
 
-  test("audit loot F10: after /rf unlock, Escape locks the HUD before it closes a window", function()
+  test("audit loot F10: after /tk unlock, Escape locks the HUD before it closes a window", function()
     withHooks(function()
       W.ResetDialogStack()
       local win = W.CreateWindowShell({ name = "AuditShell3" })

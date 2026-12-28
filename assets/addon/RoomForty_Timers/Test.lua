@@ -1,4 +1,4 @@
--- [RoomForty_Timers] `/rf timers`: on and off, a test with made-up timers, a test
+-- [RoomForty_Timers] `/tk timers`: on and off, a test with made-up timers, a test
 -- with Blizzard's Edit Mode samples, a check of what works here, and statistics.
 
 local RF = _G.RoomForty
@@ -6,7 +6,7 @@ local Timers = RF.Timers
 local Test = {}
 Timers.Test = Test
 
-local USAGE = "Use /rf timers [on|off|test [cancel|blizzard]|check [guesses]|stats [boss id]]."
+local USAGE = "Use /tk timers [on|off|test [cancel|blizzard]|check [guesses]|stats [boss id]]."
 local MADE_UP = {
   { key = "test:smash", label = "Test Smash", duration = 8, counts = true },
   { key = "test:soak", label = "Test Soak", duration = 12, soonSound = "Raid Warning" },
@@ -94,7 +94,7 @@ local function begin(label)
     return false
   end
   Test.Stop()
-  -- Before anything speaks: taking the bar stops a running /rf test, voice included.
+  -- Before anything speaks: taking the bar stops a running /tk test, voice included.
   if RF.Widgets then RF.Widgets.ShowTestBar("timers", label, cancel) end
   watch(true)
   return true
@@ -103,7 +103,7 @@ end
 function Test.Start()
   if not begin("BOSS TIMER TEST RUNNING") then return false end
   run = { startedAt = RF.Now(), step = 1 }
-  RF.Print("Running a 25s boss timer test. Esc or /rf timers test cancel stops it.")
+  RF.Print("Running a 25s boss timer test. Esc or /tk timers test cancel stops it.")
   for i = 1, #MADE_UP do Timers.Engine.AddMadeUp(MADE_UP[i]) end
   return true
 end
@@ -287,7 +287,7 @@ end
 
 local function status()
   if not Timers.IsOn() then
-    RF.Print("Boss timers are off. /rf timers on turns them on.")
+    RF.Print("Boss timers are off. /tk timers on turns them on.")
   elseif Timers.HasBossMod() then
     RF.Print("Boss timers are on. BigWigs or DBM keeps its bars; no bars of ours yet.")
   else

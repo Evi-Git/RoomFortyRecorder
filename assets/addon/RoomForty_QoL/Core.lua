@@ -28,7 +28,7 @@ end
 
 -- The look every display shares (the General page).
 local LOOK_KEYS = {
-  ["core.font"] = true, ["core.fontOutline"] = true, ["core.fontShadow"] = true,
+  ["core.hudFont"] = true, ["core.fontOutline"] = true, ["core.fontShadow"] = true,
   ["core.iconBorder"] = true, ["core.iconZoom"] = true,
 }
 
@@ -113,7 +113,7 @@ function QoL.LayoutIconText(d, prefix, chars)
   return font
 end
 
---- Wire a movable display: its anchor, the samples for /rf unlock and Preview,
+--- Wire a movable display: its anchor, the samples for /tk unlock and Preview,
 --- and the Preview gear. `display` gives id, label, buttonWidth, prefix (settings
 --- keys), anchorKey, frameName, anchor (default position), create(name, parent),
 --- style(frame), sample(frame, t), refresh(fromSetting) and animate. It must not

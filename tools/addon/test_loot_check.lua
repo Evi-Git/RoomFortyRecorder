@@ -75,7 +75,7 @@ test("6.2 check: at a ready check the loot leader hears who can't pass, nobody e
   readyCheck(w)
   local n, text = said(lead)
   assertEqual(n, 1)
-  assertTrue(string.find(text, "loot off: Raider · no answer: Silent. /rf ver", 1, true) ~= nil, text)
+  assertTrue(string.find(text, "loot off: Raider · no answer: Silent. /tk ver", 1, true) ~= nil, text)
   assertEqual(said(new) + said(raider) + said(officer), 0)
   assertEqual(sentCount(w, "VER_REQ"), 1)
 end)
@@ -151,7 +151,7 @@ test("6.2 check: the raid's time to answer starts when the question is out, howe
   W.advance(w, 6)
   local n, text = said(lead)
   assertEqual(n, 1)
-  assertTrue(string.find(text, "loot off: Raider · no answer: Silent. /rf ver", 1, true) ~= nil, text)
+  assertTrue(string.find(text, "loot off: Raider · no answer: Silent. /tk ver", 1, true) ~= nil, text)
 end)
 
 test("6.2 check: a question that never gets out names nobody and doesn't block the next check", function()

@@ -598,7 +598,7 @@ end
 
 local function build()
   local f = RF.Widgets.CreateWindowShell({
-    name = "RoomFortyLootCouncil", title = "Loot council", width = W, height = H,
+    name = "RoomFortyLootCouncil", title = "Loot council", width = W, height = H, clamped = true,
     onClose = function(self)
       -- Alt-Z hides the whole UI without closing us; a boss pull hides us to come back.
       if closingForPull or self:IsShown() then return end
@@ -1164,7 +1164,7 @@ end
 local function autoOpen()
   local best
   for _, s in pairs(Loot.Sessions()) do
-    if not seen[s] and not s.closed and View.Visible(s) and #View.Items(s) > 0
+    if not seen[s] and not s.closed and Loot.MayPopUp(s) and View.Visible(s) and #View.Items(s) > 0
       and RF.ServerTime() - (s.t or 0) < AUTO_OPEN_AGE then
       seen[s] = true
       if not best or s.t > best.t then best = s end
@@ -1174,7 +1174,7 @@ local function autoOpen()
   return best
 end
 
---- `/rf loot council`
+--- `/tk loot council`
 function Council.Command()
   local newest = View.Sessions()[1]
   if newest then
@@ -1185,7 +1185,7 @@ function Council.Command()
   elseif not Setup.AmCouncil() then
     RF.PrintError("The council window is for the loot council.")
   elseif not Loot.IsEnabled() then
-    RF.PrintError("The loot council is off (/rf loot on).")
+    RF.PrintError("The loot council is off (/tk loot on).")
   else
     RF.Print("No loot session yet.")
   end

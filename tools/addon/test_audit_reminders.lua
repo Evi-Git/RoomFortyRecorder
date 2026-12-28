@@ -120,7 +120,7 @@ test("Audit F9: with Reminders off nothing draws the raid note", function()
   end)
 end)
 
-test("Audit F10: /rf test ends when combat or a pull starts, and won't start in combat", function()
+test("Audit F10: /tk test ends when combat or a pull starts, and won't start in combat", function()
   fight({}, function(g)
     local E = g.Rem.Engine
     for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "ENCOUNTER_START" }) do
@@ -510,7 +510,7 @@ mocked(function(env)
       local w = s.open("cd:a")
       w.drops.sound._onChange(s.Editor.NO_SOUND)
       s.Editor.Play()
-      assertEqual(w.message:GetText(), "Nothing played: sound is off in /rf settings.")
+      assertEqual(w.message:GetText(), "Nothing played: sound is off in /tk settings.")
       w.toggles.voice:SetValue(false)
       s.Editor.Play()
       assertEqual(w.message:GetText(), "Nothing to play: no sound, no voice.")

@@ -1069,7 +1069,7 @@ function Loot.OnRosterUpdate()
   changed(nil, nil)
 end
 
--- ---- Actions (the windows and /rf loot test call these) --------------------
+-- ---- Actions (the windows and /tk loot test call these) --------------------
 
 local function base36(n)
   local digits, out = "0123456789abcdefghijklmnopqrstuvwxyz", ""
@@ -1129,6 +1129,7 @@ function Loot.Open(spec)
   local store = db().lootSessions
   local s = Session.New(sid, t)
   store[sid] = s
+  if spec.x then Loot.TouchTest(sid) end
   local open = { b = spec.b or 0, d = spec.d or 0, t = t, n = #items, x = spec.x and 1 or nil }
   local q = nextQ()
   Session.ApplyOpen(s, open, q, me)
@@ -1141,6 +1142,19 @@ function Loot.Open(spec)
   end
   changed(sid, nil)
   return sid
+end
+
+local touched = {} -- test sessions used since the interface loaded
+
+--- A test session was started or changed by command.
+function Loot.TouchTest(sid)
+  touched[sid] = true
+end
+
+--- May this session open windows by itself? A test from before a /reload may not: it
+--- is still there for the commands, but nobody is waiting for it.
+function Loot.MayPopUp(s)
+  return not s.x or touched[s.id] == true
 end
 
 --- Our answer. Goes out only when something changed.

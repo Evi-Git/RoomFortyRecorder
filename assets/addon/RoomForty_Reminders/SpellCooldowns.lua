@@ -1,5 +1,5 @@
 -- [RoomForty_Reminders] Cooldowns for the recharge tail and the "still recharging"
--- warning in `/rf timeline`.
+-- warning in `/tk timeline`.
 --
 -- GENERATED from tools/plan-spells/catalog.tsv by tools/addon/build-spell-cooldowns.mjs.
 -- Edit the .tsv, not this file.

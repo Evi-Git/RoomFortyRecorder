@@ -260,7 +260,7 @@ test_("6.2b popup: closed sessions, old ones and the module being off list nothi
   assertEqual(#popup(c).Collect(true).rows, 0)
 end)
 
-test_("6.2b popup: it closes when the time is up, unanswered, and /rf loot answer opens it until the session closes", function(w, lead, c)
+test_("6.2b popup: it closes when the time is up, unanswered, and /tk loot answer opens it until the session closes", function(w, lead, c)
   local sid = drop(w, lead)
   W.advance(w, 290)
   assertTrue(shown(c))
@@ -501,6 +501,18 @@ test_("6.2b popup: the test session works with the module off and sends nothing"
   assertEqual(#w.log, 0)
 end)
 
+test_("popup: drops of a loot test from before a /reload are listed on request only", function(w, _, c)
+  c.env.known = {}
+  c.Loot.Command("test")
+  W.advance(w, 1)
+  assertTrue(#popup(c).Collect(false).rows > 0)
+  local may = c.Loot.MayPopUp
+  c.Loot.MayPopUp = function() return false end -- as after a /reload
+  assertEqual(#popup(c).Collect(false).rows, 0)
+  assertTrue(#popup(c).Collect(true).rows > 0)
+  c.Loot.MayPopUp = may
+end)
+
 test_("6.2b popup: the header moves it and the place is remembered", function(w, lead, c)
   drop(w, lead)
   local f = frame(c)
@@ -568,7 +580,7 @@ test_("6.2b popup: a fight doesn't lose a note not yet sent under Change", funct
   assertFalse(shown(c))
 end)
 
-test_("6.2b popup: /rf loot answer lists sessions up to a day old", function(w, lead, c)
+test_("6.2b popup: /tk loot answer lists sessions up to a day old", function(w, lead, c)
   local sid = drop(w, lead)
   w.time = w.time + 23 * 3600
   assertEqual(#popup(c).Collect(true).rows, 1)

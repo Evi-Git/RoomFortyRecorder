@@ -714,7 +714,7 @@ end
 
 --- Merge `fields` into the raider's own entry `id` (added or pasted). `REMOVE` drops
 --- a field. `id`, `kind`, `source` and `at` never change: an edited paste stays a paste, so
---- the next paste or `/rf paste clear` still replaces it (decided here only).
+--- the next paste or `/tk paste clear` still replaces it (decided here only).
 function PlanMerge.UpdateCustom(bossKey, id, fields, dbOverride)
   local bucket = getBucket(dbOverride or (RF.Profile and RF.Profile.GetDB()), bossKey)
   local index, entry = findCustom(bucket, id)

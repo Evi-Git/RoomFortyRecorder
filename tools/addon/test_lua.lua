@@ -273,7 +273,7 @@ test("C14: Comms.Send refuses >64 chunks and SplitChunks respects 255-byte wire 
   assertEqual(err, "payload_too_large")
 end)
 
-test("C5: Sender authorization, planRev ceiling, payload validation, and /rf push clear", function()
+test("C5: Sender authorization, planRev ceiling, payload validation, and /tk push clear", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.Comms.ResetForTests()
@@ -318,7 +318,7 @@ test("C5: Sender authorization, planRev ceiling, payload validation, and /rf pus
   assertFalse(okBad)
   assertEqual(errBad, "invalid_reminder_entry")
 
-  -- Valid officer push accepted, then cleared by ClearLivePush (/rf push clear)
+  -- Valid officer push accepted, then cleared by ClearLivePush (/tk push clear)
   local okGood, bossKey = Reminders.LivePush.HandleInboundPlanPush(
     { encounterId = 3420, difficultyId = 16, planRev = nowRev, reminders = {} },
     "Officer-Area52"
@@ -1527,7 +1527,7 @@ test("PR #284 C6/C12/C14/C15: Profile defaults on grid, legacy migrations, specP
   assertEqual(_G.RoomFortyDB.specProfiles[256], nil)
 end)
 
-test("PR #284 C22: Overlapping /rf ver checks filter by reqId while accepting legacy 1.9.192 replies", function()
+test("PR #284 C22: Overlapping /tk ver checks filter by reqId while accepting legacy 1.9.192 replies", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.ReadyCheck.RunVersionCheck()
@@ -1656,7 +1656,7 @@ test("N3: A pasted line is only a repeat for the same teammate, however the note
     "time:80;tag:Bubbles;text:Bait;", "time:90;tag:damager;text:Burn;"), 5, "exported notes are repeats")
 end)
 
-test("N2: /rf break cancels on cancel/stop/off and never starts a break from a typo", function()
+test("N2: /tk break cancels on cancel/stop/off and never starts a break from a typo", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.Comms.ResetForTests()
@@ -1720,7 +1720,7 @@ local function assertNumbersClearOfCallouts(spoken)
   end
 end
 
-test("Speech sync: /rf test says every number on its second and every callout at zero", function()
+test("Speech sync: /tk test says every number on its second and every callout at zero", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.Audio.ResetForTests()
@@ -1760,7 +1760,7 @@ test("Speech sync: crossing countdowns never mix numbers, talk over a callout, o
     local E = Reminders.Engine
     E.LoadDefaultPreview()
     E.RunLiveTest(1000)
-    -- The old /rf test: the third countdown starts before the second callout.
+    -- The old /tk test: the third countdown starts before the second callout.
     local rows = E.GetRuntime().reminders
     for i, t in ipairs({ 4, 8, 12 }) do rows[i].t, rows[i].absT, rows[i].pt = t, t, t end
     while voice.clock < 1016 do
@@ -1876,7 +1876,7 @@ test("Warning Style 'Sound file': one sound at each reminder's warning time, no 
       E.Evaluate(voice.clock)
     end
     E.StopSession()
-    -- /rf test: callouts at 4s (countdown 3), 12s (3) and 21s (5).
+    -- /tk test: callouts at 4s (countdown 3), 12s (3) and 21s (5).
     assertEqual(#played, 3, "one warning per reminder")
     local want = { 1, 9, 16 }
     for i = 1, 3 do
@@ -2046,7 +2046,7 @@ test("Speech sync: countdown events never advance the callout queue, and stale c
   end)
 end)
 
-test("/rf pull cancels on cancel/stop/off and never starts a timer from a typo", function()
+test("/tk pull cancels on cancel/stop/off and never starts a timer from a typo", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   RF.Comms.ResetForTests()
@@ -2099,7 +2099,7 @@ test("Q2: Re-pasting replaces the last paste; clearing keeps the raider's own re
   assertEqual(#custom, 1)
   assertEqual(custom[1], own)
 
-  -- /rf push clear clears both kinds.
+  -- /tk push clear clears both kinds.
   Reminders.LivePush.ApplyPastedNote(header .. "time:10;text:Third;", false)
   _G.RoomFortyDB.livePush["3420-16"] = guildPlan(6000)
   local pushes, pastes = Reminders.LivePush.ClearLivePush("")
@@ -2155,7 +2155,7 @@ test("Q2: Apply & Push keeps one copy for the officer, and falls back to a local
   _G.UnitIsGroupLeader = nil
 end)
 
-test("Q6: /rf test puts back what was loaded, refuses mid-pull, and survives a setting change", function()
+test("Q6: /tk test puts back what was loaded, refuses mid-pull, and survives a setting change", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   _G.RoomForty_Data = nil
@@ -2171,7 +2171,7 @@ test("Q6: /rf test puts back what was loaded, refuses mid-pull, and survives a s
   assertEqual(#E.GetRuntime().reminders, 0)
   assertEqual(#E.GetRuntime().staticLines, 0)
 
-  -- A boss picked with /rf boss comes back, still explicit; running the test twice keeps it.
+  -- A boss picked with /tk boss comes back, still explicit; running the test twice keeps it.
   _G.RoomForty_Data = { plans = { guildPlan(5000) } }
   E.LoadBoss(3420, 16, TESTER, true)
   E.RunLiveTest(200)
@@ -2739,7 +2739,8 @@ local function runMockedWoWTests(extraTests, only)
     function f:SetFrameStrata(s) self._strata = s end
     function f:GetFrameStrata() return self._strata or "MEDIUM" end
     function f:SetMovable() end
-    function f:SetClampedToScreen() end
+    function f:SetClampedToScreen(v) self._clamped = v end
+    function f:SetUserPlaced(v) self._userPlaced = v end
     function f:EnableMouse() end
     function f:EnableMouseWheel() end
     function f:EnableKeyboard(on) self._keyboard = on == true end
@@ -3344,7 +3345,110 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     return closed
   end
 
-  test("/rf test stops on cancel, on a second /rf test, on Escape and on the Stop button", function()
+  test("windows can leave the screen, and opening them again brings them home", function()
+    local toggle, open = MRF.Settings.Toggle, MRF.Settings.Open
+    open()
+    local f = _G.RoomFortySettingsFrame
+    assertFalse(f._clamped)
+    local function drag()
+      f:Fire("OnDragStart")
+      assertTrue(f._moving)
+      f:ClearAllPoints(); f:SetPoint("CENTER", _G.UIParent, "CENTER", 4000, -900)
+      f:Fire("OnDragStop")
+      assertFalse(f._userPlaced, "the game must not put it back there after a /reload")
+    end
+    local function home() return #f._points == 1 and f._points[1].x == 0 and f._points[1].y == 0 end
+    assertTrue(home())
+    drag()
+    assertFalse(home())
+    toggle()
+    assertTrue(f:IsShown() and home(), "the first /tk brings it back")
+    toggle()
+    assertFalse(f:IsShown(), "the next one closes it")
+    toggle(); drag(); f:Hide(); toggle()
+    assertTrue(f:IsShown() and home(), "closed out there, it opens at home")
+    drag(); open()
+    assertTrue(home())
+    f:Hide()
+    assertTrue(MRF.Widgets.CreateWindowShell({ name = "RFClampTest", clamped = true })._clamped, "one that remembers its place stays in reach")
+  end)
+
+  test("fonts: one for windows and one for the fight, ours listed first, each in its own look", function()
+    local Theme, P = MRF.Theme, MRF.Profile
+    local fs = { SetTextColor = function() end, SetShadowOffset = function() end, SetShadowColor = function() end }
+    local set, missing = {}, false
+    function fs:SetFont(path) set[#set + 1] = path; return not (missing and string.find(path, "Media", 1, true)) end
+    local function used(context)
+      set = {}
+      Theme.StyleFontString(fs, 12, "textPrimary", context)
+      return set[#set]
+    end
+    assertEqual(used("window"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\PTSansNarrow.ttf")
+    assertEqual(used("hud"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\MontserratNarrow.ttf")
+    P.SetOverride("core.hudFont", "Friz Quadrata TT")
+    assertEqual(used("hud"), "Fonts\\FRIZQT__.TTF")
+    assertTrue(string.find(used("window"), "PTSansNarrow", 1, true) ~= nil)
+    P.SetOverride("core.hudFont", nil)
+    missing = true -- a /reload where a restart was needed
+    assertEqual(used("hud"), "Fonts\\FRIZQT__.TTF")
+    assertEqual(#set, 2)
+
+    local realStub = _G.LibStub
+    _G.LibStub = function() return { List = function() return { "Barlow", "Naowh" } end,
+      Fetch = function(_, _, name) return name == "Naowh" and "Interface\\Naowh.ttf" or nil end } end
+    local list, n = Theme.ListMedia("font"), {}
+    for i, name in ipairs(list) do
+      assertEqual(n[name], nil, name .. " twice")
+      n[name] = i
+    end
+    assertTrue(n["Montserrat Narrow"] == 1 and n["Friz Quadrata TT"] and n.Naowh == #list)
+    assertEqual(Theme.GetFont("Naowh"), "Interface\\Naowh.ttf")
+    _G.LibStub = realStub
+    -- Every one of ours is really there, with its license.
+    local ours = 0
+    for _, name in ipairs(list) do
+      local file = string.match(Theme.GetFont(name), "Media\\Fonts\\(.+)$")
+      if file then
+        ours = ours + 1
+        local handle = io.open("assets/addon/RoomForty/Media/Fonts/" .. file, "rb")
+        assertTrue(handle ~= nil, file)
+        handle:close()
+      end
+    end
+    assertEqual(ours, 16)
+    local handle = io.open("assets/addon/RoomForty/Media/Fonts/OFL.txt", "rb")
+    local license = handle:read("*a")
+    handle:close()
+    for name in pairs(n) do
+      if string.find(Theme.GetFont(name), "Media", 1, true) then
+        assertTrue(string.find(license, name .. " (", 1, true) ~= nil, name .. " in OFL.txt")
+      end
+    end
+
+    local drop = MRF.Widgets.CreateDropdown(_G.UIParent, { options = { { "a", "A", "x.ttf" }, { "b", "B" } } })
+    drop:Fire("OnClick")
+    assertEqual(drop.menu._rows[1].text._fontPath, "x.ttf")
+    drop.menu._rows[1]:Fire("OnEnter")
+    assertEqual(drop.menu._rows[1].text._fontPath, "x.ttf")
+    assertTrue(drop.menu._rows[2].text._fontPath ~= "x.ttf")
+    MRF.Widgets.CloseAllDropdowns()
+  end)
+
+  test("fonts: a font picked for everything before the split stays on both, once", function()
+    local before = _G.RoomFortyDB
+    _G.RoomFortyDB = { profiles = { Default = { overrides = { ["core.font"] = "Skurri" } }, Alt = { overrides = {} } } }
+    MRF.Profile.Init()
+    local profiles = _G.RoomFortyDB.profiles
+    assertEqual(profiles.Default.overrides["core.hudFont"], "Skurri")
+    assertEqual(profiles.Alt.overrides["core.hudFont"], nil)
+    profiles.Alt.overrides["core.font"] = "Morpheus" -- picked for windows, after the split
+    MRF.Profile.Init()
+    assertEqual(profiles.Alt.overrides["core.hudFont"], nil)
+    _G.RoomFortyDB = before
+    MRF.Profile.Init()
+  end)
+
+  test("/tk test stops on cancel, on a second /tk test, on Escape and on the Stop button", function()
     local slash = _G.SlashCmdList.ROOMFORTY
     local E = MRem.Engine
     while pressEscape() do end
@@ -3362,7 +3466,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     end
     start(); slash("test cancel"); assertStopped("cancel")
     start(); slash("test stop"); assertStopped("stop")
-    start(); slash("test"); assertStopped("second /rf test")
+    start(); slash("test"); assertStopped("second /tk test")
     start(); assertTrue(pressEscape()); assertStopped("Escape")
     start(); _G.RoomFortyTestBar.stopBtn:Fire("OnClick"); assertStopped("Stop button")
     assertEqual(cleared, 5, "each stop silences the voice")
@@ -3383,7 +3487,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.Audio.ClearTTSQueue = realClear
   end)
 
-  test("/rf test stops on a pull timer, which then counts down as if no test had run", function()
+  test("/tk test stops on a pull timer, which then counts down as if no test had run", function()
     local E = MRem.Engine
     local runtime = E.GetRuntime()
     _G.SlashCmdList.ROOMFORTY("test")
@@ -3408,7 +3512,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     E.StopSession()
   end)
 
-  test("/rf preview and /rf unlock close on Escape, one layer at a time", function()
+  test("/tk preview and /tk unlock close on Escape, one layer at a time", function()
     local slash = _G.SlashCmdList.ROOMFORTY
     slash("preview")
     MRF.Preview.GetAnchorFrame("circles").gearBtn:Fire("OnClick")
@@ -3430,7 +3534,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertFalse(pressEscape())
   end)
 
-  test("/rf qol test stops on cancel and Escape, leaves real notices alone, and long names fit", function()
+  test("/tk qol test stops on cancel and Escape, leaves real notices alone, and long names fit", function()
     local slash = _G.SlashCmdList.ROOMFORTY
     local timerAfter = _G.C_Timer.After
     _G.C_Timer.After = function(delay, fn) if delay == 0 then fn() end end
@@ -3454,7 +3558,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.QoL.Consumables.ResetForTests()
   end)
 
-  test("/rf qol test during /rf test stops that test first, then speaks its own notice", function()
+  test("/tk qol test during /tk test stops that test first, then speaks its own notice", function()
     local slash = _G.SlashCmdList.ROOMFORTY
     local realAfter, realSpeak, realClear = _G.C_Timer.After, MRF.Audio.Speak, MRF.Audio.ClearTTSQueue
     local calls = {}
@@ -3654,7 +3758,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.ReadyCheck.HideAssignments()
   end)
 
-  test("the /rf pull command passes what was typed", function()
+  test("the /tk pull command passes what was typed", function()
     local real, got = MRF.EncounterBus.RequestPull, nil
     MRF.EncounterBus.RequestPull = function(v) got = v end
     _G.SlashCmdList.ROOMFORTY("pull cancel")
@@ -3662,7 +3766,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.EncounterBus.RequestPull = real
   end)
 
-  test("N2: the /rf break command passes what was typed", function()
+  test("N2: the /tk break command passes what was typed", function()
     local real, got = MRF.EncounterBus.RequestBreak, nil
     MRF.EncounterBus.RequestBreak = function(v) got = v end
     _G.SlashCmdList.ROOMFORTY("break cancel")
@@ -3742,7 +3846,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     _G.RoomForty_Data = nil
   end)
 
-  test("QoL Mocked IsWoW: Settings text EditBox, /rf qol test banner, and Preview toggle", function()
+  test("QoL Mocked IsWoW: Settings text EditBox, /tk qol test banner, and Preview toggle", function()
     MRF.Profile.ResetActiveProfileOverrides()
     MRF.Settings.Open("QoL", "Raid Group Tools")
     local sf = _G.RoomFortySettingsFrame
@@ -3769,7 +3873,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     _G.C_Timer.After = function(_, fn) pendingHide = fn end
     _G.SlashCmdList.ROOMFORTY("qol test")
     local banner = _G.RoomFortyQoLNoticeBanner
-    assertTrue(banner ~= nil and banner:IsShown(), "/rf qol test should display RoomFortyQoLNoticeBanner")
+    assertTrue(banner ~= nil and banner:IsShown(), "/tk qol test should display RoomFortyQoLNoticeBanner")
     assertTrue(MRF.Mover.GetAnchorEntry("qolNotice") ~= nil, "qolNotice anchor must be registered")
     assertTrue(string.find(banner.text:GetText(), "Silvermoon Parade", 1, true) ~= nil)
     if pendingHide then pendingHide() end
@@ -3787,7 +3891,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.Profile.ResetActiveProfileOverrides()
   end)
 
-  -- ---- 6.1b part b: the /rf timeline window ----------------------------------
+  -- ---- 6.1b part b: the /tk timeline window ----------------------------------
   do
     local Window, Canvas, E = MRem.TimelineWindow, MRem.TimelineCanvas, MRem.Engine
     local TM = MRem.TimelineModel
@@ -4477,6 +4581,13 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(ui.frame:GetWidth() .. "x" .. ui.frame:GetHeight(), "1200x600")
       assertEqual(ui.viewH, Window.VIEW_H - 60)
       -- A double-click brings the usual size back.
+      -- Dragged out of the way, `/tk timeline` brings it back.
+      ui.frame.header:Fire("OnDragStart")
+      ui.frame:ClearAllPoints(); ui.frame:SetPoint("CENTER", _G.UIParent, "CENTER", 3000, 0)
+      ui.frame.header:Fire("OnDragStop")
+      Window.Open()
+      assertEqual(#ui.frame._points, 1)
+      assertEqual(ui.frame._points[1].x, 0)
       ui.grip:Fire("OnDoubleClick")
       assertEqual(ui.frame:GetWidth() .. "x" .. ui.frame:GetHeight(), "1160x660")
       assertEqual(ui.viewH, Window.VIEW_H)
@@ -4527,7 +4638,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertTrue(btn._points[1].x + btn:GetWidth() - w.orphans:GetWidth() >= 0)
     end)
 
-    test("timeline: /rf timeline test shows a made-up fight with every kind of line", function()
+    test("timeline: /tk timeline test shows a made-up fight with every kind of line", function()
       setUp(nil) -- also with nothing synced
       _G.SlashCmdList.ROOMFORTY("timeline test")
       local state, ui = Window.GetState()
@@ -4910,7 +5021,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       local reasons = {
         { "CancelTest", function() E.CancelTest() end },
         { "stop button", function() _G.RoomFortyTestBar.stopBtn:Fire("OnClick") end },
-        { "/rf test", function() MRF.FireCallback("RUN_LIVE_TEST") end },
+        { "/tk test", function() MRF.FireCallback("RUN_LIVE_TEST") end },
         { "preview", function() MRF.FireCallback("PREVIEW_ENTERED") end },
         { "unlock", function() MRF.FireCallback("MOVER_UNLOCKED") end },
         { "combat", function() E.OnGameEvent("PLAYER_REGEN_DISABLED") end },
@@ -4941,7 +5052,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       end
     end)
 
-    test("6.1b simulate: a module switched off mid-way, /rf boss and a failed start leave nothing behind", function()
+    test("6.1b simulate: a module switched off mid-way, /tk boss and a failed start leave nothing behind", function()
       setUp()
       simulate(8, 9)
       MRF.Profile.SetOverride("modules.Reminders.enabled", false)
@@ -5163,7 +5274,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       E.CancelTest()
     end)
 
-    -- `/rf test` or a simulation, whichever `kind` says.
+    -- `/tk test` or a simulation, whichever `kind` says.
     local function begin(kind)
       if kind == "sim" then
         clock = P + 8
@@ -5174,7 +5285,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertTrue(E.IsTestRunning(), kind)
     end
 
-    test("6.1b review C1: a boss pushed over /rf test or a simulation is the one put back", function()
+    test("6.1b review C1: a boss pushed over /tk test or a simulation is the one put back", function()
       for _, kind in ipairs({ "test", "sim" }) do
         setUp()
         begin(kind)
@@ -5209,7 +5320,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       end
     end)
 
-    test("6.1b review C1: /rf boss over /rf test or a simulation ends it, and the pick stays", function()
+    test("6.1b review C1: /tk boss over /tk test or a simulation ends it, and the pick stays", function()
       for _, kind in ipairs({ "test", "sim" }) do
         setUp()
         begin(kind)
@@ -5270,7 +5381,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(E.GetRuntime().active)
     end)
 
-    test("6.1b review C5: a ready check or a pull with no timer ends /rf test and drops its speech", function()
+    test("6.1b review C5: a ready check or a pull with no timer ends /tk test and drops its speech", function()
       setUp()
       _G.UnitIsGroupLeader = function() return true end
       _G.IsInInstance = function() return true, "raid" end
@@ -6729,7 +6840,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       end
     end)
 
-    local KEPT = "Your unsaved reminder is kept: it comes back in /rf timeline."
+    local KEPT = "Your unsaved reminder is kept: it comes back in /tk timeline."
     local DISCARDED = "Your unsaved reminder changes were discarded."
 
     local function windowEvent(event)
@@ -6793,7 +6904,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       open()
       addAt(90)
       typeIn("text", "Waits")
-      Window.SetBoss(3421, 16) -- as `/rf timeline <boss>` does
+      Window.SetBoss(3421, 16) -- as `/tk timeline <boss>` does
       assertEqual(said[1], KEPT)
       assertFalse(Editor.IsOpen(), "another boss")
       Window.Close()
@@ -7501,7 +7612,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         assertEqual(ed().playBtn.label:GetText(), "Play", "back once it has spoken")
         Audio.PlayCue = function() return nil end
         press(ed().playBtn)
-        assertEqual(ed().message:GetText(), "Nothing played: sound is off in /rf settings.")
+        assertEqual(ed().message:GetText(), "Nothing played: sound is off in /tk settings.")
         Audio.PlayCue = function() return "tts" end
         speaking, stops = true, 0
         press(ed().playBtn)
@@ -7665,7 +7776,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(customs()[1].duration, 9)
     end)
 
-    editorTest("6.1b editor: a style turned off in /rf is flagged under Display", function()
+    editorTest("6.1b editor: a style turned off in /tk is flagged under Display", function()
       open()
       addAt(90)
       typeIn("text", "x")
@@ -7673,7 +7784,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       MRF.Profile.SetOverride("reminders.groupCirclesEnabled", false)
       ed().drops.display:SetValue("circle")
       assertTrue(ed().offRow:IsShown())
-      assertEqual(ed().off:GetText(), "Circles are turned off in /rf, so this won't show.")
+      assertEqual(ed().off:GetText(), "Circles are turned off in /tk, so this won't show.")
       ed().drops.display:SetValue("bar")
       assertFalse(ed().offRow:IsShown())
       for key, case in pairs({
@@ -7682,7 +7793,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       }) do
         MRF.Profile.SetOverride(case[1], false)
         ed().drops.display:SetValue(key)
-        assertEqual(ed().off:GetText(), case[2] .. " turned off in /rf, so this won't show.")
+        assertEqual(ed().off:GetText(), case[2] .. " turned off in /tk, so this won't show.")
         MRF.Profile.SetOverride(case[1], true)
       end
       -- The default resolves to one that is off, on a plan line too.
@@ -7860,7 +7971,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         local quiet = key == "modules.Reminders.muted"
         MRF.Profile.SetOverride(key, quiet)
         typeIn("text", key)
-        assertEqual(ed().caption:GetText(), "Spoken countdown from 5: off in /rf", key)
+        assertEqual(ed().caption:GetText(), "Spoken countdown from 5: off in /tk", key)
         MRF.Profile.SetOverride(key, not quiet)
       end
       press(ed().cancelBtn)
@@ -8056,7 +8167,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(ed().boxes.text:GetText(), "Mine")
       assertEqual(ed().boxes.time:GetText(), "0:55.0")
       assertEqual(#said, 0)
-      -- `/rf timeline` from a macro brings it back while still hidden.
+      -- `/tk timeline` from a macro brings it back while still hidden.
       hideUI()
       assertTrue(Window.Open(3420, 16))
       assertTrue(Editor.IsOpen())
@@ -8506,7 +8617,7 @@ test("personal: CompilePlan treats a tombstone bucket like no bucket", function(
   assertTrue(PM.GetPasteInfo("3010-15", db) == nil)
 end)
 
-test("personal: /rf personal summary shows cleared tombstones and counts", function()
+test("personal: /tk personal summary shows cleared tombstones and counts", function()
   local db = personalFixture()
   local lines = Reminders.Personal.Summary(db)
   assertEqual(#lines, 4)
@@ -8541,7 +8652,7 @@ test("personal: generated fixture (real server PUT -> bundle -> formatDataLua) r
   _G.RoomForty_Data = nil
 end)
 
-test("/rf personal test cancel undoes only what the test changed, also after a reload", function()
+test("/tk personal test cancel undoes only what the test changed, also after a reload", function()
   local realDB = _G.RoomFortyDB
   _G.RoomFortyDB = nil
   RF.Profile.Init()
@@ -8731,7 +8842,7 @@ test("Reminders: your own lines add to the untagged paste on a planless boss; a 
   Reminders.Engine.LoadDefaultPreview()
 end)
 
-test("Reminders: /rf boss lists a planless boss holding your own lines, not a cleared one", function()
+test("Reminders: /tk boss lists a planless boss holding your own lines, not a cleared one", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   _G.RoomForty_Data = nil
@@ -8796,7 +8907,7 @@ test("Reminders: only pasted lines of the untagged bucket reach another boss", f
   assertEqual(ids("0-16"), "paste:1:1,untaggedOwn")
 end)
 
-test("Reminders: /rf boss puts bosses with only your own lines after the planned ones", function()
+test("Reminders: /tk boss puts bosses with only your own lines after the planned ones", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
   -- Last week's plan, so only the own-lines rule separates the two.
@@ -10464,7 +10575,7 @@ local function qolDisplayTests(env)
     w.encounter, w.charges = true, 0
     Res.OnEvent("ENCOUNTER_START")
     local d = resDisplay()
-    for key, value in pairs({ ["core.font"] = "Arial Narrow", ["core.fontShadow"] = false, ["core.iconBorder"] = false,
+    for key, value in pairs({ ["core.hudFont"] = "Arial Narrow", ["core.fontShadow"] = false, ["core.iconBorder"] = false,
       ["core.iconZoom"] = 0.1, ["core.fontOutline"] = "THICKOUTLINE" }) do
       d.count._fontSet = nil
       MRF.Profile.SetOverride(key, value)
@@ -10992,7 +11103,7 @@ local function qolDisplayTests(env)
     timerDone(w)
   end)
 
-  test("6.4b: /rf unlock shows samples even when off, and Preview leaves nothing running", function()
+  test("6.4b: /tk unlock shows samples even when off, and Preview leaves nothing running", function()
     local w = timerWorld()
     MRF.Profile.SetOverride("qol.combatTimer", false)
     local res, timer = resDisplay(), timerDisplay()
@@ -11275,7 +11386,7 @@ local function qolDisplayTests(env)
     MRF.Profile.DeleteProfile("Quiet")
   end)
 
-  test("/rf unlock twice, then lock, hides what was hidden before", function()
+  test("/tk unlock twice, then lock, hides what was hidden before", function()
     local frame = CreateFrame("Frame", nil, UIParent)
     frame:Hide()
     MRF.Mover.RegisterAnchor("qolNotice2", frame, { x = 0, y = 0 })
@@ -11286,7 +11397,7 @@ local function qolDisplayTests(env)
   end)
 end
 
--- ---- 6.1b part b: the /rf timeline canvas ----------------------------------
+-- ---- 6.1b part b: the /tk timeline canvas ----------------------------------
 
 test("6.1b canvas: a cast's start and success are one bar, a stopped cast isn't, near ones merge", function()
   local Canvas = Reminders.TimelineCanvas
@@ -13724,7 +13835,7 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
     assertEqual(#w.log, 0)
   end)
 
-  test("6.2a loot: /rf loot test runs alone, survives /reload, and never leaves the machine", function()
+  test("6.2a loot: /tk loot test runs alone, survives /reload, and never leaves the machine", function()
     local w = newWorld()
     w.group = { "Raider" }
     local c = client(w, "Raider", nil, true)
