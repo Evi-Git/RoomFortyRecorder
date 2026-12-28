@@ -106,7 +106,9 @@ function Popup.Collect(everything)
   local enabled = Loot.IsEnabled()
   local sessions = {}
   for _, s in pairs(Loot.Sessions()) do
-    if (s.x or enabled) and s.t and not s.closed then sessions[#sessions + 1] = s end
+    local wanted = enabled
+    if s.x then wanted = everything or Loot.MayPopUp(s) end
+    if wanted and s.t and not s.closed then sessions[#sessions + 1] = s end
   end
   table.sort(sessions, function(a, b)
     if a.t ~= b.t then return a.t > b.t end
@@ -525,7 +527,7 @@ end
 local function build()
   local f = RF.Widgets.CreateWindowShell({
     name = "RoomFortyLootPopup", title = "Your loot", width = WIDTH, height = 300, headerHeight = HEADER_H,
-    movable = false,
+    movable = false, clamped = true,
     onClose = function(self)
       -- Still "shown" means the whole UI was hidden, not this window.
       if self:IsShown() or not onScreen then return end

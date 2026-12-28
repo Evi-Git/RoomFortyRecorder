@@ -88,6 +88,7 @@ local function runTest(rest)
   if not s then
     return RF.PrintError("No test session. Start one with /rf loot test.")
   end
+  Loot.TouchTest(s.id)
   local i, k = tonumber(a1), tonumber(a2)
   local ok = false
   if sub == "show" then

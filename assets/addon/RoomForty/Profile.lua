@@ -16,7 +16,8 @@ RF.Profile = Profile
 -- Built-in baseline defaults (overridden by Data.lua guildDefaults when present).
 Profile.DEFAULTS = {
   ["core.theme"] = "glass", -- Single skin: Atmospheric Glass (kept in DEFAULTS for legacy compatibility)
-  ["core.font"] = "Friz Quadrata TT",
+  ["core.font"] = "PT Sans Narrow",
+  ["core.hudFont"] = "Montserrat Narrow",
   ["core.fontOutline"] = "OUTLINE",
   ["core.fontShadow"] = true,
   ["core.barTexture"] = "Flat",
@@ -144,7 +145,8 @@ Profile.DEFAULTS = {
 -- Q11: plain-English labels (no internal wave numbers), `requiresModule` disables
 -- uninstalled modules cleanly. Q14: plain-English descriptions throughout.
 Profile.SCHEMA = {
-  { key = "core.font", pillar = "Core", page = "Appearance & Media", label = "Global Font", kind = "lsm_font", desc = "Font used across Reminders, Raid Notes, and future modules (supports SharedMedia fonts)." },
+  { key = "core.hudFont", pillar = "Core", page = "Appearance & Media", label = "On-Screen Font", kind = "lsm_font", desc = "Font of what shows in a fight: reminders, the raid note, timers and notices. Ours, the game's, and those of your SharedMedia addons." },
+  { key = "core.font", pillar = "Core", page = "Appearance & Media", label = "Window Font", kind = "lsm_font", desc = "Font of our windows: settings, the timeline and loot." },
   { key = "core.fontOutline", pillar = "Core", page = "Appearance & Media", label = "Combat HUD Outline", kind = "select", options = { { "NONE", "None" }, { "OUTLINE", "Outline" }, { "THICKOUTLINE", "Thick Outline" } }, desc = "Edge outline applied to in-combat HUD bars and raid notes for legibility." },
   { key = "core.barTexture", pillar = "Core", page = "Appearance & Media", label = "Bar Texture", kind = "lsm_statusbar", desc = "Status bar fill texture used by reminder and timer bars." },
   { key = "core.iconBorder", pillar = "Core", page = "Appearance & Media", label = "Crisp 1px Icon Crop", kind = "toggle", desc = "Trims Blizzard icon bevels and adds a sharp 1px dark border." },
@@ -407,6 +409,16 @@ local function ensureDB()
         if saved == true or db.specProfileSync == nil then db.specProfileSync = saved == true end
         prof.overrides[ACCOUNT_KEY] = nil
         if prof.guildSnapshot then prof.guildSnapshot[ACCOUNT_KEY] = nil end
+      end
+    end
+    -- One font became two: what was picked for everything stays on both.
+    if not db.fontsSplit then
+      db.fontsSplit = true
+      for _, prof in pairs(db.profiles) do
+        local picked = prof.overrides and prof.overrides["core.font"]
+        if picked and prof.overrides["core.hudFont"] == nil then
+          prof.overrides["core.hudFont"] = picked
+        end
       end
     end
     migratedDB = db

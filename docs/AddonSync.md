@@ -444,6 +444,21 @@ Nothing is sent for it beyond `L_GIVEN`.
   `/rf preview` group with `RF.Preview.RegisterGroup` (see its comment for the
   fields), not with a case in `Preview.lua`.
 
+## Fonts and windows
+
+- `core.hudFont` ("On-Screen Font", default Montserrat Narrow) is for what shows in a
+  fight, `core.font` ("Window Font", default PT Sans Narrow) for our windows. A font
+  picked before there were two stays on both.
+- Sixteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
+  what was changed). `Theme.ListFonts` offers ours, the game's, then SharedMedia's; a
+  file the game can't find falls back to Friz Quadrata. Never add a commercial font.
+- Settings, the timeline, the version check and the paste window can be dragged off
+  the screen. Opening them again, or a `/reload`, brings them home; `/rf` on moved
+  settings brings them back before it closes them. The loot windows remember their
+  place, so they stay on the screen.
+- A loot test left open doesn't open windows by itself after a `/reload`
+  (`Loot.MayPopUp`); `/rf loot test`, `answer` and `council` still find it.
+
 ## `/rf timeline`
 
 `/rf timeline [test|boss id [14|15|16|17]]` shows one boss: a lane per boss ability

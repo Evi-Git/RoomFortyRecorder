@@ -383,6 +383,27 @@ t.mocked(function(mock)
     assertEqual(ui(later), nil)
   end)
 
+  test("council and popup: a loot test left open stays away after a /reload, until it is asked for", function()
+    local w, _, _, _, o = raid()
+    o.Loot.Command("test")
+    step(w)
+    assertTrue(isOpen(o))
+    for n = #w.clients, 1, -1 do
+      if w.clients[n] == o then table.remove(w.clients, n) end
+    end
+    local again = W.client(w, "Officer", o.env.RoomFortyDB, nil, setup, FILES)
+    again.RF.FireCallback("CORE_READY")
+    step(w)
+    assertEqual(ui(again), nil, "nobody is waiting for it")
+    local old
+    for _, s in pairs(again.Loot.Sessions()) do old = s end
+    assertFalse(again.Loot.MayPopUp(old))
+    again.Loot.Command("test again 1")
+    step(w)
+    assertTrue(again.Loot.MayPopUp(old))
+    assertTrue(isOpen(again))
+  end)
+
   test("6.2c council: hidden in a pull but not on trash, back after it, and a drop mid-pull waits", function()
     local w, a, _, _, o = raid()
     boss(w, a)

@@ -599,7 +599,7 @@ end
 local function stopSizing()
   if ui.sizing then
     ui.sizing = false
-    ui.frame:StopMovingOrSizing()
+    ui.frame:Drop()
     RF.Profile.GetDB().timelineWindow = {
       w = math.floor(ui.frame:GetWidth() + 0.5), h = math.floor(ui.frame:GetHeight() + 0.5),
     }
@@ -722,10 +722,10 @@ local function build()
   f.header:EnableMouse(true)
   f.header:RegisterForDrag("LeftButton")
   f.header:SetScript("OnDragStart", function()
-    f:StartMoving()
+    f:Drag()
   end)
   f.header:SetScript("OnDragStop", function()
-    f:StopMovingOrSizing()
+    f:Drop()
   end)
 
   local toolbar = box(f.body, 0, 0, BODY_W, TOOLBAR_H)
@@ -879,6 +879,7 @@ function Window.Open(encounterId, difficultyId)
   ui.maxW, ui.maxH = Window.MaxSize(screenW, screenH, scale)
   ui.frame:SetResizeBounds(MIN_W, MIN_H, ui.maxW, ui.maxH)
   setSize(savedSize())
+  ui.frame:GoHome()
   ui.bossDrop.menu:SetScale(scale)
   ui.diffDrop.menu:SetScale(scale)
   Edit.Frames().speedDrop.menu:SetScale(scale)

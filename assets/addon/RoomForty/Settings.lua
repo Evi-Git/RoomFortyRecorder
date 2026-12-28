@@ -732,7 +732,8 @@ local function renderRows()
         local rawList = RF.Theme.ListMedia(mediaType)
         optsList = {}
         for m = 1, #rawList do
-          optsList[#optsList + 1] = { rawList[m], rawList[m] }
+          -- Each font's name is written in it.
+          optsList[#optsList + 1] = { rawList[m], rawList[m], mediaType == "font" and RF.Theme.GetFont(rawList[m]) or nil }
         end
       end
       row.dropdown:ClearAllPoints()
@@ -1178,6 +1179,7 @@ function Settings.Open(pillar, page)
   if page then ui.page = page end
   ensureWindow()
   if ui.frame then
+    ui.frame:GoHome()
     ui.frame:Show()
     Settings.Refresh()
   end
@@ -1188,10 +1190,11 @@ function Settings.Toggle()
   if not ui.frame then
     return
   end
-  if ui.frame:IsShown() then
+  local moved = ui.frame:GoHome()
+  if ui.frame:IsShown() and not moved then
     ui.frame:Hide()
   else
-    ui.frame:Show()
+    ui.frame:Show() -- moved away, it comes back instead of closing
     Settings.Refresh()
   end
 end

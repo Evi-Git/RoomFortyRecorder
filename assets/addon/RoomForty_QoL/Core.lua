@@ -28,7 +28,7 @@ end
 
 -- The look every display shares (the General page).
 local LOOK_KEYS = {
-  ["core.font"] = true, ["core.fontOutline"] = true, ["core.fontShadow"] = true,
+  ["core.hudFont"] = true, ["core.fontOutline"] = true, ["core.fontShadow"] = true,
   ["core.iconBorder"] = true, ["core.iconZoom"] = true,
 }
 

@@ -285,6 +285,7 @@ local function openGearPopover(anchorDef, anchorFrame)
       height = 340,
       headerHeight = 36,
       title = "Anchor Settings",
+      clamped = true,
       titleSize = 13,
       strata = "FULLSCREEN_DIALOG",
       movable = true,

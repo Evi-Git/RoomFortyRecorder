@@ -1161,6 +1161,7 @@ function RC.RunVersionCheck(quiet, onSent)
     refreshVerWindow()
   elseif RF.IsWoW then
     ensureVerMatrix()
+    verFrame:GoHome()
     verFrame:Show()
     refreshVerWindow()
   else

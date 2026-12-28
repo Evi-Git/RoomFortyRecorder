@@ -795,7 +795,7 @@ end
 
 local function build()
   local frame = RF.Widgets.CreateWindowShell({
-    name = "RoomFortyTradesFrame", title = "Trades", width = 420, height = 312,
+    name = "RoomFortyTradesFrame", title = "Trades", width = 420, height = 312, clamped = true,
     onClose = function(self)
       -- Alt-Z hides the whole UI without closing us: keep checking the range.
       if self:IsShown() then return end

@@ -124,8 +124,25 @@ function Theme.GetColor(key, fallbackKey)
   return GLASS_PALETTE[fallbackKey or "textPrimary"]
 end
 
-function Theme.GetFont(overrideName)
-  local name = overrideName or (RF.Profile and RF.Profile.Get("core.font")) or "Friz Quadrata TT"
+-- Our own, in Media/Fonts (free to ship: OFL.txt there). By name, without spaces.
+local OUR_FONTS = {
+  "Montserrat Narrow", "PT Sans Narrow", "Archivo Semi Condensed", "Atkinson Hyperlegible", "Barlow",
+  "Barlow Condensed", "Exo 2", "Figtree", "Fira Sans Condensed", "League Spartan", "Montserrat", "Oswald",
+  "Poppins", "Rajdhani", "Roboto Condensed", "Sofia Sans Semi Condensed",
+}
+local ourPaths = {}
+for i = 1, #OUR_FONTS do
+  ourPaths[OUR_FONTS[i]] = "Interface\\AddOns\\RoomForty\\Media\\Fonts\\"
+    .. string.gsub(OUR_FONTS[i], " ", "") .. ".ttf"
+end
+
+--- The file of a font by name, else of the one chosen for windows, or with `isHud`
+--- for what shows in a fight.
+function Theme.GetFont(overrideName, isHud)
+  local name = overrideName or (RF.Profile and RF.Profile.Get(isHud and "core.hudFont" or "core.font")) or "Friz Quadrata TT"
+  if ourPaths[name] then
+    return ourPaths[name]
+  end
   local lsm = getLSM()
   if lsm and type(lsm.Fetch) == "function" then
     local path = lsm:Fetch("font", name, true)
@@ -256,7 +273,28 @@ function Theme.FetchSound(soundName)
   return nil
 end
 
+--- Our fonts, the game's, then what SharedMedia has from other addons.
+function Theme.ListFonts()
+  local out, seen = {}, {}
+  local function add(list)
+    for i = 1, #(type(list) == "table" and list or {}) do
+      if not seen[list[i]] then
+        seen[list[i]] = true
+        out[#out + 1] = list[i]
+      end
+    end
+  end
+  add(OUR_FONTS)
+  add({ "Friz Quadrata TT", "Arial Narrow", "Skurri", "Morpheus" })
+  local lsm = getLSM()
+  add(lsm and type(lsm.List) == "function" and lsm:List("font"))
+  return out
+end
+
 function Theme.ListMedia(mediaType)
+  if mediaType == "font" then
+    return Theme.ListFonts()
+  end
   local lsm = getLSM()
   if lsm and type(lsm.List) == "function" then
     local list = lsm:List(mediaType)
@@ -264,9 +302,7 @@ function Theme.ListMedia(mediaType)
       return list
     end
   end
-  if mediaType == "font" then
-    return { "Friz Quadrata TT", "Arial Narrow", "Skurri", "Morpheus" }
-  elseif mediaType == "sound" then
+  if mediaType == "sound" then
     return {}
   elseif mediaType == "statusbar" then
     return { "Flat", "Blizzard" }
@@ -480,7 +516,11 @@ function Theme.StyleFontString(fs, size, colorKey, context)
   end
   local isHud = (context == "hud" or context == true)
   local flags = isHud and Theme.GetFontFlags() or ""
-  fs:SetFont(Theme.GetFont(), size or 12, flags)
+  -- The game can't find a font file added since it started, or one from an addon that
+  -- is gone: its own font then.
+  if fs:SetFont(Theme.GetFont(nil, isHud), size or 12, flags) == false then
+    fs:SetFont(DEFAULT_FONT, size or 12, flags)
+  end
   local c = Theme.GetColor(colorKey or "textPrimary", "textPrimary")
   fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
 

@@ -501,6 +501,18 @@ test_("6.2b popup: the test session works with the module off and sends nothing"
   assertEqual(#w.log, 0)
 end)
 
+test_("popup: drops of a loot test from before a /reload are listed on request only", function(w, _, c)
+  c.env.known = {}
+  c.Loot.Command("test")
+  W.advance(w, 1)
+  assertTrue(#popup(c).Collect(false).rows > 0)
+  local may = c.Loot.MayPopUp
+  c.Loot.MayPopUp = function() return false end -- as after a /reload
+  assertEqual(#popup(c).Collect(false).rows, 0)
+  assertTrue(#popup(c).Collect(true).rows > 0)
+  c.Loot.MayPopUp = may
+end)
+
 test_("6.2b popup: the header moves it and the place is remembered", function(w, lead, c)
   drop(w, lead)
   local f = frame(c)

@@ -598,7 +598,7 @@ end
 
 local function build()
   local f = RF.Widgets.CreateWindowShell({
-    name = "RoomFortyLootCouncil", title = "Loot council", width = W, height = H,
+    name = "RoomFortyLootCouncil", title = "Loot council", width = W, height = H, clamped = true,
     onClose = function(self)
       -- Alt-Z hides the whole UI without closing us; a boss pull hides us to come back.
       if closingForPull or self:IsShown() then return end
@@ -1164,7 +1164,7 @@ end
 local function autoOpen()
   local best
   for _, s in pairs(Loot.Sessions()) do
-    if not seen[s] and not s.closed and View.Visible(s) and #View.Items(s) > 0
+    if not seen[s] and not s.closed and Loot.MayPopUp(s) and View.Visible(s) and #View.Items(s) > 0
       and RF.ServerTime() - (s.t or 0) < AUTO_OPEN_AGE then
       seen[s] = true
       if not best or s.t > best.t then best = s end

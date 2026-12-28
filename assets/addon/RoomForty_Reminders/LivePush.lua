@@ -347,6 +347,7 @@ local function openPasteModal()
   if pasteFrame.btnPush then
     pasteFrame.btnPush:SetEnabledState(RF.IsOfficer())
   end
+  pasteFrame:GoHome()
   pasteFrame:Show()
   pasteFrame.edit:SetFocus()
 end

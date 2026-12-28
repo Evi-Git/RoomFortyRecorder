@@ -2739,7 +2739,8 @@ local function runMockedWoWTests(extraTests, only)
     function f:SetFrameStrata(s) self._strata = s end
     function f:GetFrameStrata() return self._strata or "MEDIUM" end
     function f:SetMovable() end
-    function f:SetClampedToScreen() end
+    function f:SetClampedToScreen(v) self._clamped = v end
+    function f:SetUserPlaced(v) self._userPlaced = v end
     function f:EnableMouse() end
     function f:EnableMouseWheel() end
     function f:EnableKeyboard(on) self._keyboard = on == true end
@@ -3343,6 +3344,109 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     end
     return closed
   end
+
+  test("windows can leave the screen, and opening them again brings them home", function()
+    local toggle, open = MRF.Settings.Toggle, MRF.Settings.Open
+    open()
+    local f = _G.RoomFortySettingsFrame
+    assertFalse(f._clamped)
+    local function drag()
+      f:Fire("OnDragStart")
+      assertTrue(f._moving)
+      f:ClearAllPoints(); f:SetPoint("CENTER", _G.UIParent, "CENTER", 4000, -900)
+      f:Fire("OnDragStop")
+      assertFalse(f._userPlaced, "the game must not put it back there after a /reload")
+    end
+    local function home() return #f._points == 1 and f._points[1].x == 0 and f._points[1].y == 0 end
+    assertTrue(home())
+    drag()
+    assertFalse(home())
+    toggle()
+    assertTrue(f:IsShown() and home(), "the first /rf brings it back")
+    toggle()
+    assertFalse(f:IsShown(), "the next one closes it")
+    toggle(); drag(); f:Hide(); toggle()
+    assertTrue(f:IsShown() and home(), "closed out there, it opens at home")
+    drag(); open()
+    assertTrue(home())
+    f:Hide()
+    assertTrue(MRF.Widgets.CreateWindowShell({ name = "RFClampTest", clamped = true })._clamped, "one that remembers its place stays in reach")
+  end)
+
+  test("fonts: one for windows and one for the fight, ours listed first, each in its own look", function()
+    local Theme, P = MRF.Theme, MRF.Profile
+    local fs = { SetTextColor = function() end, SetShadowOffset = function() end, SetShadowColor = function() end }
+    local set, missing = {}, false
+    function fs:SetFont(path) set[#set + 1] = path; return not (missing and string.find(path, "Media", 1, true)) end
+    local function used(context)
+      set = {}
+      Theme.StyleFontString(fs, 12, "textPrimary", context)
+      return set[#set]
+    end
+    assertEqual(used("window"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\PTSansNarrow.ttf")
+    assertEqual(used("hud"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\MontserratNarrow.ttf")
+    P.SetOverride("core.hudFont", "Friz Quadrata TT")
+    assertEqual(used("hud"), "Fonts\\FRIZQT__.TTF")
+    assertTrue(string.find(used("window"), "PTSansNarrow", 1, true) ~= nil)
+    P.SetOverride("core.hudFont", nil)
+    missing = true -- a /reload where a restart was needed
+    assertEqual(used("hud"), "Fonts\\FRIZQT__.TTF")
+    assertEqual(#set, 2)
+
+    local realStub = _G.LibStub
+    _G.LibStub = function() return { List = function() return { "Barlow", "Naowh" } end,
+      Fetch = function(_, _, name) return name == "Naowh" and "Interface\\Naowh.ttf" or nil end } end
+    local list, n = Theme.ListMedia("font"), {}
+    for i, name in ipairs(list) do
+      assertEqual(n[name], nil, name .. " twice")
+      n[name] = i
+    end
+    assertTrue(n["Montserrat Narrow"] == 1 and n["Friz Quadrata TT"] and n.Naowh == #list)
+    assertEqual(Theme.GetFont("Naowh"), "Interface\\Naowh.ttf")
+    _G.LibStub = realStub
+    -- Every one of ours is really there, with its license.
+    local ours = 0
+    for _, name in ipairs(list) do
+      local file = string.match(Theme.GetFont(name), "Media\\Fonts\\(.+)$")
+      if file then
+        ours = ours + 1
+        local handle = io.open("assets/addon/RoomForty/Media/Fonts/" .. file, "rb")
+        assertTrue(handle ~= nil, file)
+        handle:close()
+      end
+    end
+    assertEqual(ours, 16)
+    local handle = io.open("assets/addon/RoomForty/Media/Fonts/OFL.txt", "rb")
+    local license = handle:read("*a")
+    handle:close()
+    for name in pairs(n) do
+      if string.find(Theme.GetFont(name), "Media", 1, true) then
+        assertTrue(string.find(license, name .. " (", 1, true) ~= nil, name .. " in OFL.txt")
+      end
+    end
+
+    local drop = MRF.Widgets.CreateDropdown(_G.UIParent, { options = { { "a", "A", "x.ttf" }, { "b", "B" } } })
+    drop:Fire("OnClick")
+    assertEqual(drop.menu._rows[1].text._fontPath, "x.ttf")
+    drop.menu._rows[1]:Fire("OnEnter")
+    assertEqual(drop.menu._rows[1].text._fontPath, "x.ttf")
+    assertTrue(drop.menu._rows[2].text._fontPath ~= "x.ttf")
+    MRF.Widgets.CloseAllDropdowns()
+  end)
+
+  test("fonts: a font picked for everything before the split stays on both, once", function()
+    local before = _G.RoomFortyDB
+    _G.RoomFortyDB = { profiles = { Default = { overrides = { ["core.font"] = "Skurri" } }, Alt = { overrides = {} } } }
+    MRF.Profile.Init()
+    local profiles = _G.RoomFortyDB.profiles
+    assertEqual(profiles.Default.overrides["core.hudFont"], "Skurri")
+    assertEqual(profiles.Alt.overrides["core.hudFont"], nil)
+    profiles.Alt.overrides["core.font"] = "Morpheus" -- picked for windows, after the split
+    MRF.Profile.Init()
+    assertEqual(profiles.Alt.overrides["core.hudFont"], nil)
+    _G.RoomFortyDB = before
+    MRF.Profile.Init()
+  end)
 
   test("/rf test stops on cancel, on a second /rf test, on Escape and on the Stop button", function()
     local slash = _G.SlashCmdList.ROOMFORTY
@@ -4477,6 +4581,13 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(ui.frame:GetWidth() .. "x" .. ui.frame:GetHeight(), "1200x600")
       assertEqual(ui.viewH, Window.VIEW_H - 60)
       -- A double-click brings the usual size back.
+      -- Dragged out of the way, `/rf timeline` brings it back.
+      ui.frame.header:Fire("OnDragStart")
+      ui.frame:ClearAllPoints(); ui.frame:SetPoint("CENTER", _G.UIParent, "CENTER", 3000, 0)
+      ui.frame.header:Fire("OnDragStop")
+      Window.Open()
+      assertEqual(#ui.frame._points, 1)
+      assertEqual(ui.frame._points[1].x, 0)
       ui.grip:Fire("OnDoubleClick")
       assertEqual(ui.frame:GetWidth() .. "x" .. ui.frame:GetHeight(), "1160x660")
       assertEqual(ui.viewH, Window.VIEW_H)
@@ -10464,7 +10575,7 @@ local function qolDisplayTests(env)
     w.encounter, w.charges = true, 0
     Res.OnEvent("ENCOUNTER_START")
     local d = resDisplay()
-    for key, value in pairs({ ["core.font"] = "Arial Narrow", ["core.fontShadow"] = false, ["core.iconBorder"] = false,
+    for key, value in pairs({ ["core.hudFont"] = "Arial Narrow", ["core.fontShadow"] = false, ["core.iconBorder"] = false,
       ["core.iconZoom"] = 0.1, ["core.fontOutline"] = "THICKOUTLINE" }) do
       d.count._fontSet = nil
       MRF.Profile.SetOverride(key, value)
