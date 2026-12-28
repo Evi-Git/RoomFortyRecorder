@@ -797,9 +797,9 @@ local function fillOptions()
   if planned then
     sounds[2] = { NO_SOUND, "None" }
   end
-  local list = RF.Theme.ListSounds()
+  local list = RF.Theme.SoundOptions(true)
   for i = 1, #list do
-    sounds[#sounds + 1] = { list[i], list[i] }
+    sounds[#sounds + 1] = list[i]
   end
   w.drops.sound:SetOptions(withValue(sounds, c.sound))
   local default = plans("countdown") or "Default (" .. usualCountdown("Off") .. ")"

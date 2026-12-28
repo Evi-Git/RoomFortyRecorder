@@ -112,6 +112,11 @@ local function alive(rec)
 end
 
 local function playSound(name)
+  local clip = RF.Sounds and RF.Sounds.VoiceClip(name)
+  if clip then
+    RF.Audio.Speak(clip.text, { module = "Timers", clip = clip })
+    return
+  end
   local file, isKit = RF.Theme.FetchSound(name)
   if file then RF.Audio.PlayFile(file, "Timers", isKit) end
 end
@@ -550,6 +555,9 @@ local function wantsCount(rec)
   return rec.kind == "boss" and rec.ability ~= nil and Timers.Choices.Get(fight.encounterId, rec.ability).countdown
 end
 
+-- The sound at 0 comes this early, as a reminder's callout does.
+local ZERO_LEAD = 0.15
+
 -- Only the soonest counts, so two countdowns never mix.
 local function countdown()
   for i = 1, #list do
@@ -559,7 +567,7 @@ local function countdown()
       local second = math.ceil(rec.remaining - RF.Audio.GetCountdownLead())
       if second >= 1 and second <= from and (not rec.counted or second < rec.counted) then
         rec.counted = second
-        RF.Audio.PlayCountdownTick(second, "Timers")
+        if RF.Audio.PlayCountdownTick(second, "Timers") then rec.countedAloud = true end
       end
       return
     end
@@ -576,6 +584,7 @@ function Engine.Tick(now)
   if fight.estimateAt and now >= fight.estimateAt then startEstimates(now) end
 
   local soonAt = tonumber(setting("timers.soonAt")) or 5
+  local zeroNow = false
   for i = 1, #list do
     local rec = list[i]
     if rec.state == "paused" then
@@ -584,6 +593,9 @@ function Engine.Tick(now)
       local left = rec.id and tonumber(query("GetEventTimeRemaining", rec.id)) or (rec.endsAt - now)
       left = math.max(0, left)
       rec.remaining, rec.endsAt = left, now + left
+      if rec.countedAloud and left <= ZERO_LEAD then
+        rec.countedAloud, zeroNow = nil, true
+      end
       if left <= 0 and rec.state == "active" then
         rec.state, rec.queuedAt = "queued", now
         -- Blizzard says when its own is cast; ours end by themselves.
@@ -622,6 +634,7 @@ function Engine.Tick(now)
     end
   end
 
+  if zeroNow then RF.Audio.PlayCountdownEnd("Timers") end
   countdown()
   if Timers.Test then Timers.Test.OnTick(now) end
   sleepIfIdle()

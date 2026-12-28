@@ -34,6 +34,7 @@ local runtime = {
   phaseStartedAt = {},
   firedCues = {},
   firedCountdowns = {},
+  countedAloud = {}, -- lines whose countdown was heard, until its 0
   -- Reminders whose "Sound file" warning has played (Warning Style = sound).
   firedWarnings = {},
   warnedAt = nil, -- when the shared warning sound last played
@@ -381,6 +382,7 @@ function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
   runtime.phaseStartedAt = { [1] = t }
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
+  runtime.countedAloud = {}
   runtime.firedWarnings = {}
   runtime.warnedAt = nil
   runtime.activeVisible = {}
@@ -406,6 +408,7 @@ function Engine.RecoverSession(encState, now, identityOverride)
   end
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
+  runtime.countedAloud = {}
   runtime.firedWarnings = {}
   runtime.warnedAt = nil
   runtime.activeVisible = {}
@@ -446,6 +449,7 @@ function Engine.SetPhase(phaseNum, now, source)
       if rem.timer == "phase" and (rem.stage or rem.ph) == n and (Engine.RemainingFor(rem, t) or -1) >= 0 then
         runtime.firedCues[rem.id] = nil
         runtime.firedCountdowns[rem.id] = nil
+        runtime.countedAloud[rem.id] = nil
         runtime.firedWarnings[rem.id] = nil
       end
     end
@@ -480,6 +484,7 @@ function Engine.StartPullCountdown(seconds, now)
   end
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
+  runtime.countedAloud = {}
   runtime.firedWarnings = {}
   runtime.warnedAt = nil
 end
@@ -697,6 +702,7 @@ function Engine.Evaluate(now)
   -- Only the soonest reminder counts down aloud; two at once would mix their numbers.
   local soonest, soonestLeft, soonestSec = nil, nil, nil
   local nextCueIn = math.huge
+  local countdownEnds = false
   local visibleCount = 0
   truncate(events, 0)
 
@@ -772,6 +778,12 @@ function Engine.Evaluate(now)
           end
         end
 
+        -- The 0 comes with the callout, at the same moment before the line.
+        if runtime.countedAloud[rem.id] and remaining <= CUE_LEAD then
+          runtime.countedAloud[rem.id] = nil
+          countdownEnds = countdownEnds or remaining >= -0.5
+        end
+
         -- On-time main audio cue (supports `TTSTimer` lead-time override and `time == 0` phase-start).
         local cueThreshold = tonumber(rem.ttsTimer) or CUE_LEAD
         if remaining <= cueThreshold and remaining >= -1.0 and not runtime.firedCues[rem.id] then
@@ -795,11 +807,20 @@ function Engine.Evaluate(now)
   end
 
   -- Numbers are requested `countdownLead` early, so look that much further ahead.
-  if soonestSec and not uncounted and nextCueIn >= NUMBER_CLEARANCE + countdownLead then
-    if RF.Audio then
-      RF.Audio.PlayCountdownTick(soonestSec, "Reminders")
+  local clearance = NUMBER_CLEARANCE
+  if soonestSec and RF.Audio then
+    clearance = math.max(clearance, RF.Audio.CountdownLength(soonestSec))
+  end
+  if soonestSec and not uncounted and nextCueIn >= clearance + countdownLead then
+    if RF.Audio and RF.Audio.PlayCountdownTick(soonestSec, "Reminders") then
+      runtime.countedAloud[soonest.id] = true
     end
     events[#events + 1] = { kind = "countdown", id = soonest.id, sec = soonestSec }
+  end
+
+  if countdownEnds and RF.Audio then
+    RF.Audio.PlayCountdownEnd("Reminders")
+    events[#events + 1] = { kind = "zero" }
   end
 
   truncate(visible, visibleCount)
@@ -898,6 +919,7 @@ local function takeOver(startedAt, difficultyId, reminders)
   runtime.phaseStartedAt = { [1] = startedAt }
   runtime.firedCues = {}
   runtime.firedCountdowns = {}
+  runtime.countedAloud = {}
   runtime.firedWarnings = {}
   runtime.warnedAt = nil
   runtime.activeVisible = {}
@@ -911,7 +933,7 @@ local function announceTest(barLabel)
   RF.FireCallback("LIVE_TEST_CHANGED", true)
 end
 
---- Run `/tk test` 25-second synthetic reminder simulation out of raid.
+--- Run `/tk test` 30-second synthetic reminder simulation out of raid.
 function Engine.RunLiveTest(now)
   Engine.StopSimulation()
   if runtime.active and not runtime.testMode then
@@ -931,11 +953,11 @@ function Engine.RunLiveTest(now)
   local sample = {
     { id = "test-1", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 4, t = 4, absT = 4, spellId = 62618, text = "Power Word: Barrier", countdown = 3, duration = 8 },
     { id = "test-2", kind = "note", isMine = true, ownerName = "Everyone", timer = "pull", ph = 1, pt = 12, t = 12, absT = 12, text = "Stack on {rt1} for Soak", countdown = 3, duration = 8 },
-    { id = "test-3", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 21, t = 21, absT = 21, spellId = 31821, text = "Aura Mastery + Healthstone", countdown = 5, duration = 10 },
+    { id = "test-3", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 25, t = 25, absT = 25, spellId = 31821, text = "Aura Mastery + Healthstone", countdown = 10, duration = 10 },
   }
   takeOver(t, 16, sample)
   runtime.staticLines = { "Live Test Mode — drag frames with /tk unlock" }
-  RF.Print("Running 25s live reminder test. Esc or /tk test stops it.")
+  RF.Print("Running 30s live reminder test. Esc or /tk test stops it.")
   announceTest("REMINDER TEST RUNNING")
   Engine.Evaluate(t)
   return true
