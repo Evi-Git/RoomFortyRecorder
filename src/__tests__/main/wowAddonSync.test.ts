@@ -283,6 +283,29 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     return async () => (await http.get(`${api}/x`)).data;
   };
 
+  /** A sound pack in the app: one clip, plus its .toc. */
+  const writeSoundPack = async (clip = 'ogg-1') => {
+    const files: Record<string, string> = {
+      'RoomForty_Sounds/RoomForty_Sounds.toc':
+        '## Interface: 120107\n## Title: Toolkit - Sounds\n',
+      'RoomForty_Sounds/Voice/A.ogg': clip,
+    };
+    for (const [rel, text] of Object.entries(files)) {
+      const file = path.join(mockSoundsRoot, rel);
+      await fs.promises.mkdir(path.dirname(file), { recursive: true });
+      await fs.promises.writeFile(file, text);
+    }
+    await fs.promises.writeFile(
+      path.join(mockSoundsRoot, 'manifest.json'),
+      JSON.stringify({
+        version: '1.0.0',
+        files: Object.fromEntries(
+          Object.entries(files).map(([rel, t]) => [rel, sha256Hex(t)]),
+        ),
+      }),
+    );
+  };
+
   test('tells X-Addon-Version what is installed, and nothing before looking', async () => {
     const sent = addonHeader();
 
@@ -306,6 +329,17 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await fs.promises.writeFile(manifest, '{ half');
     await sync.refreshEnvironment();
     expect(await sent()).toBeNull();
+    // Nor does the app's own manifest open: only the sounds have a row.
+    await writeSoundPack();
+    const own = path.join(mockBundledRoot, 'manifest.json');
+    const good = await fs.promises.readFile(own);
+    await fs.promises.writeFile(own, '{ half');
+    await sync.refreshEnvironment();
+    expect(sync.getStatus().addons.map((a) => a.id)).toEqual([
+      'RoomForty_Sounds',
+    ]);
+    expect(await sent()).toBeNull();
+    await fs.promises.writeFile(own, good);
 
     await sync.uninstallAddons();
     expect(await sent()).toBe('none');
@@ -2535,29 +2569,6 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     }
   });
 
-  /** A sound pack in the app: one clip, plus its .toc. */
-  const writeSoundPack = async (clip = 'ogg-1') => {
-    const files: Record<string, string> = {
-      'RoomForty_Sounds/RoomForty_Sounds.toc':
-        '## Interface: 120107\n## Title: Toolkit - Sounds\n',
-      'RoomForty_Sounds/Voice/A.ogg': clip,
-    };
-    for (const [rel, text] of Object.entries(files)) {
-      const file = path.join(mockSoundsRoot, rel);
-      await fs.promises.mkdir(path.dirname(file), { recursive: true });
-      await fs.promises.writeFile(file, text);
-    }
-    await fs.promises.writeFile(
-      path.join(mockSoundsRoot, 'manifest.json'),
-      JSON.stringify({
-        version: '1.0.0',
-        files: Object.fromEntries(
-          Object.entries(files).map(([rel, t]) => [rel, sha256Hex(t)]),
-        ),
-      }),
-    );
-  };
-
   const soundRow = (status: AddonSyncStatus) =>
     status.addons.find((a) => a.id === 'RoomForty_Sounds');
 
@@ -2588,6 +2599,25 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     // A Repair that finds nothing wrong has no news.
     const repaired = await sync.installAddons(true);
     expect(repaired.addonNotice?.at).toBe(after.addonNotice?.at);
+
+    // One that does: only a Repair looks inside a clip of the right size.
+    await fs.promises.writeFile(installedClip(), 'ogg-x');
+    await sync.installAddons(false);
+    expect(fs.readFileSync(installedClip(), 'utf8')).toBe('ogg-x');
+    await sync.installAddons(true);
+    expect(fs.readFileSync(installedClip(), 'utf8')).toBe('ogg-1');
+  });
+
+  test('sounds installed by a sync that then fails are not still waiting', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    const sync = WowAddonSync.getInstance();
+    await sync.installAddons(false);
+    await writeSoundPack();
+    mockAddonBundleRequest.mockRejectedValue(new Error('server down'));
+    const res = await sync.syncNow(false);
+    expect(res.state).toBe('error');
+    expect(res.addonNotice?.needsGameRestart).toBe(true);
+    expect(soundRow(res)?.state).toBe('installed');
   });
 
   test('a sound pack that fails keeps the addon installed, and is retried', async () => {

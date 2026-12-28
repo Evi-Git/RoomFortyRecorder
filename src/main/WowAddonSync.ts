@@ -13,6 +13,7 @@ import CloudClient from 'storage/CloudClient';
 import Poller from 'utils/Poller';
 import { WowProcessEvent } from './types';
 import {
+  SOUND_PACK_DIR,
   ensureDataToc,
   inspectManagedAddons,
   installBundledAddons,
@@ -422,7 +423,9 @@ export default class WowAddonSync {
     // Files but no readable manifest (locked for a moment, a half-finished
     // first install, copied in by hand): there is an addon, so not "none".
     // No rows at all: the folders couldn't be checked.
-    const rows = addons.filter((a) => a.kind === 'bundled');
+    const rows = addons.filter(
+      (a) => a.kind === 'bundled' && a.id !== SOUND_PACK_DIR,
+    );
     const missing =
       rows.length > 0 && rows.every((a) => a.state === 'notInstalled');
     return missing ? NO_ADDON : null;
@@ -1442,9 +1445,14 @@ export default class WowAddonSync {
     } catch (error) {
       const msg = describeError(error);
       console.warn('[WowAddonSync] Sync failed:', msg);
+      // The addon or its sounds may be installed by now all the same.
+      const addons = await this.inspectAddons(addonsDir).catch(
+        () => this.status.addons,
+      );
       if (stale()) return drop();
       return this.updateStatus({
         state: 'error',
+        addons,
         error: msg,
       });
     }

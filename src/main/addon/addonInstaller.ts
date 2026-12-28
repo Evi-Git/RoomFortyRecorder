@@ -738,7 +738,6 @@ export const uninstallManagedAddons = async (
     'RoomForty',
     DATA_ADDON_DIR,
     PROBE_ADDON_DIR,
-    SOUND_PACK_DIR,
   ]);
   for (const manifest of [bundled, installed]) {
     if (!manifest) continue;
@@ -749,6 +748,10 @@ export const uninstallManagedAddons = async (
       }
     }
   }
+
+  // Last: WoW may be playing one of its files, and the rest must still go.
+  candidates.delete(SOUND_PACK_DIR);
+  candidates.add(SOUND_PACK_DIR);
 
   const removedDirs: string[] = [];
   for (const folder of candidates) {

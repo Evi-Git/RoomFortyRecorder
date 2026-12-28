@@ -76,7 +76,6 @@ const countDrifted = async (
 };
 
 export type SoundPackResult = {
-  /** Files written; all of them on a Repair. */
   updatedFiles: number;
   removedFiles: number;
   version: string | null;
@@ -85,8 +84,9 @@ export type SoundPackResult = {
 };
 
 /**
- * Install or update the pack. Writes only the files that differ (`force`
- * writes all of them) and removes those an older pack had.
+ * Install or update the pack. Writes only the files that differ and removes
+ * those an older pack had. `force` (Repair) compares every file's content even
+ * when all looks installed.
  */
 export const installSoundPack = async (
   packRoot: string,
@@ -116,20 +116,26 @@ export const installSoundPack = async (
   // No matching record: an earlier pass may have copied everything and failed
   // at the end, before anybody was told to restart WoW.
   result.changed = !recorded;
+  const recordPath = assertInsideDir(
+    addonsDir,
+    path.join(addonsDir, RECORD_REL),
+  );
   for (const [rel, expectedHash] of Object.entries(shipped.files)) {
     const dstPath = assertInsideDir(addonsDir, path.join(addonsDir, rel));
     const existing = await fs.promises.readFile(dstPath).catch(() => null);
-    const differs = !existing || sha256Hex(existing) !== expectedHash;
-    if (!differs && !opts.force) continue;
+    if (existing && sha256Hex(existing) === expectedHash) continue;
 
     const srcPath = assertInsideDir(packRoot, path.join(packRoot, rel));
     const bytes = await fs.promises.readFile(srcPath);
     if (sha256Hex(bytes) !== expectedHash) {
       throw new Error(`Sound pack checksum mismatch for ${rel}`);
     }
+    // Until this pass is through, nothing may say that the pack is installed.
+    if (result.updatedFiles === 0)
+      await fs.promises.rm(recordPath, { force: true });
     await atomicWriteFile(dstPath, bytes);
     result.updatedFiles += 1;
-    if (differs) result.changed = true;
+    result.changed = true;
   }
 
   for (const rel of Object.keys(record?.files ?? {})) {
@@ -145,10 +151,7 @@ export const installSoundPack = async (
   }
 
   if (!recorded || result.updatedFiles > 0) {
-    await atomicWriteFile(
-      assertInsideDir(addonsDir, path.join(addonsDir, RECORD_REL)),
-      `${JSON.stringify(shipped, null, 2)}\n`,
-    );
+    await atomicWriteFile(recordPath, `${JSON.stringify(shipped, null, 2)}\n`);
   }
   return result;
 };

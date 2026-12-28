@@ -146,16 +146,53 @@ describe('sound pack installer', () => {
     expect(await row()).toMatchObject({ state: 'installed' });
   });
 
-  test('force rewrites everything, and reports a change only if one', async () => {
+  test('force compares every file and writes only what is damaged', async () => {
     await install();
     expect(await install(true)).toMatchObject({
-      updatedFiles: 3,
+      updatedFiles: 0,
       changed: false,
     });
     // Same size: only a Repair finds it.
     await fs.promises.writeFile(onDisk(A), 'clip-x');
-    expect(await install(true)).toMatchObject({ changed: true });
+    expect(await install(true)).toMatchObject({
+      updatedFiles: 1,
+      changed: true,
+    });
     expect(read(A)).toBe('clip-a');
+  });
+
+  test('a Repair that fails halfway leaves an update waiting, and the next one says restart', async () => {
+    await install();
+    await fs.promises.writeFile(onDisk(A), 'clip-x');
+    await fs.promises.writeFile(onDisk(B), 'clip-y');
+    const good = await fs.promises.readFile(path.join(packRoot, B));
+    await fs.promises.writeFile(path.join(packRoot, B), 'broken');
+    await expect(install(true)).rejects.toThrow('checksum');
+    expect((await row())?.state).toBe('updateAvailable');
+
+    await fs.promises.writeFile(path.join(packRoot, B), good);
+    expect(await install()).toMatchObject({ changed: true });
+    expect(read(A) + read(B)).toBe('clip-aclip-b');
+    expect((await row())?.state).toBe('installed');
+  });
+
+  test('uninstall leaves the sounds for last: WoW may hold one of them', async () => {
+    await install();
+    await fs.promises.mkdir(onDisk('RoomForty'), { recursive: true });
+    await fs.promises.writeFile(
+      onDisk('RoomForty/.rf-manifest.json'),
+      JSON.stringify({
+        version: '1.0.0',
+        files: { 'RoomForty/a.lua': 'x', 'RoomForty_Timers/b.lua': 'x' },
+      }),
+    );
+    await fs.promises.mkdir(onDisk('RoomForty_Timers'));
+    const { removedDirs } = await uninstallManagedAddons(packRoot, addonsDir);
+    expect(removedDirs).toEqual([
+      'RoomForty',
+      'RoomForty_Timers',
+      'RoomForty_Sounds',
+    ]);
   });
 
   test('a damaged source file is refused and nothing is recorded', async () => {
