@@ -724,7 +724,7 @@ local function renderRows()
       elseif item.kind == "lsm_sound" then
         local names = RF.Theme.ListSounds()
         optsList = {}
-        if item.allowNone then optsList[1] = { "None", "None" } end
+        if item.none then optsList[1] = { "None", "None" } end
         for m = 1, #names do
           optsList[#optsList + 1] = { names[m], names[m] }
         end

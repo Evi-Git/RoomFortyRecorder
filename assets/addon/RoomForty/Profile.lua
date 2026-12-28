@@ -244,8 +244,8 @@ Profile.SCHEMA = {
   { key = "timers.pullCount", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Count the Pull Aloud", kind = "toggle", desc = "Speaks the last seconds of a pull timer. Stays quiet with BigWigs or DBM." },
   { key = "timers.resultLines", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Kill and Wipe Lines", kind = "toggle", desc = "Says in your chat how a boss pull went. BigWigs and DBM print their own, so with them this stays quiet." },
 
-  { key = "timers.victorySound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Victory Sound", kind = "lsm_sound", allowNone = true, desc = "Played when your raid kills a boss. Stays quiet with BigWigs or DBM." },
-  { key = "timers.wipeSound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Wipe Sound", kind = "lsm_sound", allowNone = true, desc = "Played when your raid wipes on a boss. Stays quiet with BigWigs or DBM." },
+  { key = "timers.victorySound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Victory Sound", kind = "lsm_sound", none = true, desc = "Played when your raid kills a boss. Stays quiet with BigWigs or DBM." },
+  { key = "timers.wipeSound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Wipe Sound", kind = "lsm_sound", none = true, desc = "Played when your raid wipes on a boss. Stays quiet with BigWigs or DBM." },
 
   { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
   { key = "loot.run", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Run Loot Council When I Lead Loot", kind = "toggle", desc = "While you are the loot leader, your addon rolls on every raid drop for the guild and asks everyone what they want. Leave it on, so loot carries on when group lead changes." },
