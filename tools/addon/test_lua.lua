@@ -6405,7 +6405,20 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       MRF.Profile.SetOverride("audio.ttsOverSound", true)
       typeIn("early", "")
       says("voice", "You hear the voice when it's due.")
+      -- A voice clip is a voice already: it is what plays.
+      _G.RoomForty_SoundPack = { format = 1, voice = { { "Rally", 0.5, "Voice\\Rally.ogg", "rally" } }, alerts = {} }
+      local ok, err = pcall(function()
+        d.sound:SetValue("Toolkit voice: Rally")
+        says("Toolkit voice: Rally", "You hear the sound Toolkit voice: Rally instead of the voice when it's due.")
+        local _, lines = Canvas.Describe({ phases = {} }, { kind = "mine" },
+          { line = { isMine = true, text = "Move", absT = 90, soundName = "Toolkit voice: Rally" }, label = "Move" })
+        local all = {}
+        for i, l in ipairs(lines) do all[i] = l.text end
+        assertTrue(string.find(table.concat(all, "|"), "Sound: Toolkit voice: Rally", 1, true) ~= nil, table.concat(all, "|"))
+      end)
+      _G.RoomForty_SoundPack = nil
       MRF.Profile.SetOverride("audio.ttsOverSound", false)
+      if not ok then error(err, 0) end
       d.sound:SetValue("")
       ed().toggles.voice:SetValue(false)
       says("raid warning sound", "You hear the raid warning sound when it's due.")

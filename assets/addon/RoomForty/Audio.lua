@@ -32,6 +32,7 @@ local pendingStarts = {}
 local numberEndsAt = 0
 local numberHandle = nil
 local waitingForNumber = false
+local numberWaitToken = 0 -- a stop makes the wait that ran then a stale one
 local savedCvars = nil
 local mutedSoundFiles = nil
 
@@ -170,7 +171,12 @@ function pumpTTS()
   local wait = numberEndsAt - RF.Now()
   if wait > 0 and wait < 2 and type(C_Timer) == "table" and type(C_Timer.After) == "function" then
     waitingForNumber = true
+    numberWaitToken = numberWaitToken + 1
+    local token = numberWaitToken
     C_Timer.After(wait, function()
+      if token ~= numberWaitToken then
+        return
+      end
       waitingForNumber = false
       numberEndsAt = 0
       pumpTTS()
@@ -327,6 +333,8 @@ function Audio.ClearTTSQueue()
     pcall(StopSound, numberHandle)
   end
   numberEndsAt, numberHandle = 0, nil
+  waitingForNumber = false
+  numberWaitToken = numberWaitToken + 1
 end
 
 --- True while something spoken with `opts.owner` is being said or waits its turn.

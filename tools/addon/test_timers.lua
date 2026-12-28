@@ -827,6 +827,20 @@ return function(env)
     RF.Audio.Speak = speak
     assertEqual(table.concat(queued, " "), "Rally/Timers/Rally", "through the queue callouts wait in")
     assertEqual(table.concat(played, " "), "target-low", "and not past it")
+
+    fresh()
+    _G.PlaySoundFile = function(path) played[#played + 1] = string.match(path, "([^\\]+)%.ogg$"); return true, #played end
+    on()
+    set("timers.useGuesses", true)
+    timeline({ { 8, 1001 } }, NAMES)
+    Choices.Set(3420, 1001, "countdown", true)
+    startBoss()
+    addTimer(1, 8)
+    advance(7.6)
+    world.now = world.now + 1.2 -- the game froze
+    advance(1)
+    assertEqual(words(), "5 4 3 2 1")
+    assertEqual(table.concat(played, " "), "target-low", "no late one")
     _G.PlaySoundFile, _G.RoomForty_SoundPack = real, nil
   end)
 

@@ -778,11 +778,11 @@ function Engine.Evaluate(now)
           end
         end
 
-        -- The 0 comes as long before the line as a callout does. A callout that was
-        -- early cut the countdown short, and then it has no 0.
+        -- The 0 comes as long before the line as a callout does. A callout early enough
+        -- to take the "1" cut the countdown short, and then it has no 0.
         if runtime.countedAloud[rem.id] and remaining <= CUE_LEAD then
           runtime.countedAloud[rem.id] = nil
-          countdownEnds = countdownEnds or (remaining >= -0.5 and cueAt < 1)
+          countdownEnds = countdownEnds or (remaining >= -0.5 and cueAt <= 1 - NUMBER_CLEARANCE)
         end
 
         -- On-time main audio cue (supports `TTSTimer` lead-time override and `time == 0` phase-start).

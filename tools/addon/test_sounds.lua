@@ -114,6 +114,13 @@ test("6.8 sound at 0: none after an early callout, or long after the line", func
     assertEqual(g.files(), "5 4")
     assertEqual(g.said(), "a@7")
   end)
+  -- Early enough to take the "1", or not.
+  for early, want in pairs({ [0.8] = "5 4 3 2", [0.3] = "5 4 3 2 1 target-low" }) do
+    withPack({ plans = cue(10, 5, { ttsTimer = early }) }, function(g)
+      g.start(); g.run(14)
+      assertEqual(g.files(), want, early .. " s early")
+    end)
+  end
   withPack({ plans = cue(10, 5) }, function(g)
     g.start(); g.run(9.5)
     g.now = g.now + 1.2 -- the game froze
@@ -132,6 +139,25 @@ test("6.8 sound at 0: a phase the boss mod corrects starts its countdown over", 
     rem.pt = 10
     g.Rem.Engine.SetPhase(2, g.now, "bigwigs")
     assertEqual(next(g.rt.countedAloud), nil)
+  end)
+end)
+
+test("6.8 sound at 0: a reload, a new pull timer and a test forget what was counted", function()
+  withPack({ plans = cue(10, 5) }, function(g)
+    local E = g.Rem.Engine
+    local function leftOver() g.rt.countedAloud = { x = true } end
+    leftOver()
+    E.RecoverSession({ encounterId = 3429, difficultyId = 16, startedAt = g.now }, g.now)
+    assertEqual(next(g.rt.countedAloud), nil, "reload")
+    E.StopSession()
+    leftOver()
+    E.StartPullCountdown(10, g.now)
+    assertEqual(next(g.rt.countedAloud), nil, "pull timer")
+    E.StopSession()
+    leftOver()
+    g.inEncounter = false
+    E.RunLiveTest(g.now)
+    assertEqual(next(g.rt.countedAloud), nil, "test")
   end)
 end)
 
@@ -188,10 +214,11 @@ test("6.8 voice: a clip picked for a line plays with either voice, and with call
     assertEqual(#g.spoken, 1)
     assertEqual(g.files(), "AOE")
     -- One that waits behind the missing file isn't stuck there.
+    A.PlayCountdownTick(6, "Timers") -- so that both wait
     A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally" })
     A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: AOE" })
     g.run(2)
-    assertEqual(g.files(), "AOE AOE")
+    assertEqual(g.files(), "AOE 6 AOE")
   end)
 end)
 
@@ -261,6 +288,18 @@ test("6.8 voice: Stop and the end of a fight stop a clip, not somebody else's sp
     A.PlayCountdownTick(6, "Reminders")
     A.ClearTTSQueue()
     assertEqual(table.concat(g.stopped, ","), "1,2,3", "a number too")
+    -- A stop while a callout waits for a number: nothing of it is left.
+    A.PlayCountdownTick(6, "Reminders")
+    A.Speak("Rally", { module = "Reminders" })
+    A.ClearTTSQueue()
+    assertEqual(A.PlayCountdownTick(6, "Reminders"), "ogg")
+    A.Speak("AOE", { module = "Reminders" })
+    local from, before = g.now, #g.played
+    g.run(0.68) -- the old wait ends in here
+    assertEqual(#g.played, before)
+    g.run(0.1)
+    assertEqual(g.played[#g.played].name, "AOE")
+    assertTrue(g.played[#g.played].at - from >= 0.7)
     -- Stop in the editor finds a picked clip by its owner.
     g.run(1)
     A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally", owner = "me" })
@@ -276,8 +315,11 @@ test("6.8 simulate: past the voice's speed picked clips are quiet, sounds play",
       g.inEncounter = false
       E.SetSimSpeed(case[1])
       assertTrue(E.StartSimulation(3429, 16, 0))
+      local warned = 0
+      _G.PlaySound = function() warned = warned + 1; return true, 1 end
       g.run(7)
       E.SetSimSpeed(1)
+      assertEqual(warned, 0, "no raid warning in its place")
       assertEqual(g.files(), case[2], "at " .. case[1] .. "x")
     end)
   end
