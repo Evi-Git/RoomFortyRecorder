@@ -30,6 +30,8 @@ import { WISHLIST_TYPE, LOOT_TYPE, SETTINGS_ID, lootAnswers, settingsWithDefault
 export const SCHEMA_VERSION = 1;
 /** Boss casts shipped per timeline (a saved timeline keeps up to 5000). */
 export const MAX_BUNDLE_CASTS = 2000;
+/** Ticks shipped per timeline; casts past that keep their end without ticks. */
+export const MAX_BUNDLE_TICKS = 1500;
 /** Server-side coalescing of `addonBundle` hints. */
 export const HINT_DEBOUNCE_MS = 1000;
 /** How long one loot council list serves every bundle. */
@@ -130,6 +132,7 @@ const timelineOf = (found, plan) => {
   );
   const casts = [];
   let truncated = false;
+  let ticksLeft = MAX_BUNDLE_TICKS;
   for (const c of Array.isArray(t.casts) ? t.casts : []) {
     if (!isPlain(c) || !Number.isFinite(c.t) || !Number.isInteger(c.spellId) || hidden.has(c.spellId)) continue;
     // Only a visible cast past the cap counts as cut off.
@@ -137,8 +140,15 @@ const timelineOf = (found, plan) => {
       truncated = true;
       break;
     }
-    // [time s, spell id, 1 when only the cast start was seen]
-    casts.push(c.kind === 'begin' ? [c.t, c.spellId, 1] : [c.t, c.spellId]);
+    // [time s, spell id, 1 for a cast start, { e, ticks } when it lasts]
+    if (c.kind === 'begin') casts.push([c.t, c.spellId, 1]);
+    else if (Number.isFinite(c.e) && c.e > c.t) {
+      const ticks = Array.isArray(c.ticks) ? c.ticks.filter(Number.isFinite) : [];
+      const fits = ticks.length > 0 && ticks.length <= ticksLeft;
+      if (fits) ticksLeft -= ticks.length;
+      // 0, not null: a nil in the middle of a Lua table is best avoided.
+      casts.push([c.t, c.spellId, 0, fits ? { e: c.e, ticks } : { e: c.e }]);
+    } else casts.push([c.t, c.spellId]);
   }
   const abilities = {};
   for (const [spellId, a] of entries(t.abilities)) {

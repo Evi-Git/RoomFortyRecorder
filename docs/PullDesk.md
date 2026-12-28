@@ -293,7 +293,8 @@ and cannot be asked for by `pullId`. The contract's 400/404 messages apply.
   log is still there.
 - **When it is built.** On first request, or in the background: when a kill's
   full log is stored (`onFullLog`), and once after start-up (30 s later) for
-  every kill that has a full log and no timeline, newest first, one at a time
+  every kill that has a full log and no timeline (or an older one, see "File
+  versions"), newest first, one at a time
   (`[pulldesk] Built N boss timelines`). Builds run in the analysis worker
   thread (`pool.run('timeline', ...)`, `GUILD_CLOUD_ANALYSIS_WORKER=off` runs
   them inline). Requests for one pull share one build; a request's build goes
@@ -310,6 +311,17 @@ and cannot be asked for by `pullId`. The contract's 400/404 messages apply.
   from ENCOUNTER_START in 0.1 s steps, the same float rounding the Logs page
   uses. `BossTimelineParity.test.ts` and `boss-timeline.test.mjs` hold the same
   numbers from two real logs; change them together.
+- **How long a cast lasts.** A channel or a ground effect logs its success at the
+  start and then only damage, so a `cast` gets its length from the damage that
+  follows: `e` (the last tick) and `ticks` (each one, the first 100). A tick is a
+  spell hit on our side (raiders, pets; absorbed and immune ones too) from the
+  same enemy or its summons, and hits within 0.3 s are one. Damage with the cast's
+  own spell ID is tried first, then damage with the same spell name, because the
+  ticking spell often has its own ID (one that is cast by itself never counts for
+  another). It ends at the ability's next entry or after 3.5 s without a tick.
+  Under three ticks it is a hit and gets neither. Two limits: a debuff that ticks
+  counts too, for as long as anyone has it, and an ability that does no damage has
+  no length (auras are not in our logs).
 - **Phases.** A log has no phase markers; Time trial finds ours from Warcraft
   Logs' phase transitions of a top kill plus the enemy casts that mark each
   start (`ourPhases`). The timeline does the same with a reference kill read
@@ -322,6 +334,12 @@ and cannot be asked for by `pullId`. The contract's 400/404 messages apply.
   exists, phases are found from `_enemy` once and written to the file, and stay
   (cooldowns use phase numbers, so a newer reference never moves them). A file
   saved without `_enemy` is built again once while its full log exists.
+- **File versions.** `v` in the file is `SAVED_V` (2 since casts have lengths);
+  the route always answers `v: 1`, because the new keys only add. The start-up
+  pass and the daily clean-up read the log of an older file again (wipes too),
+  while there is one. Phases found from a reference kill are kept as they were.
+  Without a log the old file stays and is served as it is. A server from before
+  version 2 can't read the newer files and builds them again from the log.
 - **Failures and bigger logs.** A build that failed is not tried again for 10
   minutes (a request for that pull answers 500; the newest-kill search skips
   it and tries at most two builds per request, then 404). When a bigger full

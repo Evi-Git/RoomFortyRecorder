@@ -27,6 +27,9 @@
 //    Nth begin and the Nth cast of a spell line up. No proc filter (it is a
 //    rule about successful casts).
 //  - At most MAX_CASTS entries, the earliest ones.
+//  - How long a cast lasts (`e`, `ticks`; not in the app): a channel or a
+//    ground effect logs its success at the start and then only damage, so the
+//    length is read from the damage that follows. See `lastsOf`.
 //  - Not ported: the Logs page's re-crediting of "_SUPPORT" damage to the
 //    supporting raider (it moves damage between raiders, which cannot change
 //    which enemy was hit hardest).
@@ -40,6 +43,17 @@
 export const MAX_CASTS = 5000;
 /** Enemy cast times kept in the result (for finding phases later). */
 export const MAX_ENEMY_TIMES = 20000;
+
+/** A cast this many ticks long "lasts"; fewer is a hit. */
+export const MIN_TICKS = 3;
+/** Ticks kept per cast, the first ones (`e` is still the real end). */
+export const MAX_TICKS = 100;
+/** Several raiders hit within this many seconds are one tick. */
+const TICK_WINDOW = 0.3;
+/** A longer wait for the next tick means it was over. */
+const TICK_GAP = 3.5;
+/** The first tick may be logged just before the cast that makes it. */
+const TICK_EARLY = 0.1;
 
 const NO_GUID = '0000000000000000';
 
@@ -144,6 +158,8 @@ const DAMAGE = new Set([
   'ENVIRONMENTAL_DAMAGE',
 ]);
 const MISSED = new Set(['SPELL_MISSED', 'SPELL_PERIODIC_MISSED', 'RANGE_MISSED', 'SWING_MISSED']);
+/** What a tick looks like: a hit by a spell, absorbed or immune ones too. */
+const TICKS = new Set(['SPELL_DAMAGE', 'SPELL_PERIODIC_DAMAGE', 'RANGE_DAMAGE', 'SPELL_MISSED', 'SPELL_PERIODIC_MISSED', 'RANGE_MISSED']);
 const WANTED = new Set([
   ...DAMAGE,
   ...MISSED,
@@ -343,6 +359,81 @@ export const ourPhases = (reference, ours, duration) => {
   }));
 };
 
+const round1 = (value) => Math.round(value * 10) / 10;
+
+// ---- How long a cast lasts ------------------------------------------------------
+
+/** Hits as ticks: sorted, and those within TICK_WINDOW of a tick's first are it. */
+const ticksOf = (times) => {
+  const out = [];
+  [...times]
+    .sort((a, b) => a - b)
+    .forEach((t) => {
+      // In whole ms: 67.5 - 67.2 must not depend on float rounding.
+      if (!out.length || Math.round((t - out[out.length - 1]) * 1000) > TICK_WINDOW * 1000) out.push(t);
+    });
+  return out;
+};
+
+/**
+ * Gives every cast that lasts its end `e` and its `ticks`: the damage after it
+ * from the same enemy (or its summons), until the ability's next entry or a
+ * wait over TICK_GAP. Damage with the cast's own spell ID counts first; when
+ * that is no series, damage with the same spell name does too (the ticking
+ * spell often has its own ID), unless that ID is an ability with casts of its
+ * own. MIN_TICKS ticks or more last; anything less stays a point.
+ * @param marks `{ at, spellId, kind, npcId }` in time order (`at`: exact seconds)
+ * @param hits `{ npcIds, spellId, times }`, one per source and spell
+ * @param nameOf spell ID -> name
+ */
+const lastsOf = (marks, hits, nameOf) => {
+  const castIds = new Set(marks.map((m) => m.spellId));
+  const starts = new Map(); // spell ID or name -> when each of its entries is
+  const note = (key, at) => {
+    const list = starts.get(key) ?? [];
+    list.push(at);
+    starts.set(key, list);
+  };
+  marks.forEach((m) => {
+    note(m.spellId, m.at);
+    if (nameOf(m.spellId)) note(nameOf(m.spellId), m.at);
+  });
+  const series = new Map();
+  const seriesFor = (npcId, spellId, byName) => {
+    const key = `${npcId}|${spellId}|${byName}`;
+    if (!series.has(key)) {
+      const name = byName ? nameOf(spellId) : '';
+      const mine = hits.filter(
+        (h) => h.npcIds.includes(npcId) && (h.spellId === spellId || (name && !castIds.has(h.spellId) && nameOf(h.spellId) === name)),
+      );
+      series.set(key, ticksOf(mine.flatMap((h) => h.times)));
+    }
+    return series.get(key);
+  };
+  const run = (mark, byName) => {
+    const from = mark.at - TICK_EARLY;
+    const next = starts.get((byName && nameOf(mark.spellId)) || mark.spellId).find((at) => at > mark.at);
+    const to = next === undefined ? Infinity : next - TICK_EARLY;
+    const out = [];
+    let last = mark.at;
+    for (const t of seriesFor(mark.npcId, mark.spellId, byName)) {
+      if (t < from) continue;
+      if (t >= to || t - last > TICK_GAP) break;
+      out.push(t);
+      last = t;
+    }
+    return out;
+  };
+  marks.forEach((mark) => {
+    if (mark.kind !== 'cast') return;
+    let ticks = run(mark, false);
+    if (ticks.length < MIN_TICKS) ticks = run(mark, true);
+    if (ticks.length < MIN_TICKS) return;
+    mark.e = round1(ticks[ticks.length - 1]);
+    mark.ticks = ticks.slice(0, MAX_TICKS).map((t) => Math.max(mark.t, round1(t)));
+  });
+};
+
 // ---- The log -------------------------------------------------------------------
 
 /** Lines of a text without making a giant array. */
@@ -356,8 +447,6 @@ function* linesOf(text) {
   }
 }
 
-const round1 = (value) => Math.round(value * 10) / 10;
-
 /**
  * The boss timeline of one pull.
  * @param {string | Iterable<string>} source the log text, or its lines
@@ -365,7 +454,8 @@ const round1 = (value) => Math.round(value * 10) / 10;
  *   encounterId: read only the ENCOUNTER_START with this ID (default: the first);
  *   reference: see "Phases" above.
  * @returns the contract's Timeline without pullId and difficultyId:
- *   { v, encounterId, duration, phases, casts, abilities, npcs }
+ *   { v, encounterId, duration, phases, casts, abilities, npcs }; a cast that
+ *   lasts also has `e` (its last tick) and `ticks`
  */
 export const extractBossTimeline = (source, { encounterId = 0, reference = null } = {}) => {
   const lineSeconds = makeLineSeconds();
@@ -411,6 +501,8 @@ export const extractBossTimeline = (source, { encounterId = 0, reference = null 
   const hits = new Map();
   // Non-player sources' casts and cast starts, in log order.
   const events = [];
+  // When each non-player source hit our side with each spell, as ticks.
+  const struck = new Map();
 
   let start = -1;
   let begun = false; // the wanted encounter has started
@@ -499,6 +591,14 @@ export const extractBossTimeline = (source, { encounterId = 0, reference = null 
     }
     const { type } = e;
     noteSpell(e.spellId, e.spellName);
+    // Our side by the line's own flags: a pet may be known before its owner is.
+    if (TICKS.has(type) && e.spellId > 0 && src >= 0 && !units[src].player && (isPlayerGuid(e.dst) || isFriendlyFlags(e.dstFlags))) {
+      const key = `${src}|${e.spellId}`;
+      const known = struck.get(key) ?? { src, spellId: e.spellId, times: [] };
+      // The whole raid hit at once is one time (ticksOf does the rest).
+      if (known.times[known.times.length - 1] !== t) known.times.push(t);
+      struck.set(key, known);
+    }
     if (DAMAGE.has(type) || (MISSED.has(type) && e.missType === 'ABSORB')) {
       if (dst >= 0 && src >= 0) {
         const key = src * 4194304 + dst;
@@ -605,11 +705,21 @@ export const extractBossTimeline = (source, { encounterId = 0, reference = null 
     const seen = ev.cast ? lastMark.cast : lastMark.begin;
     if (ev.t - (seen.get(ev.spellId) ?? -9) < REPEAT_WINDOW) return;
     seen.set(ev.spellId, ev.t);
-    out.push({ t: round1(ev.t), spellId: ev.spellId, kind: ev.cast ? 'cast' : 'begin', npcId: u.npcId });
+    out.push({ t: round1(ev.t), at: ev.t, spellId: ev.spellId, kind: ev.cast ? 'cast' : 'begin', npcId: u.npcId });
   });
   // Log order is time order, but a line we couldn't date could break that.
   out.sort((a, b) => a.t - b.t);
-  const casts = out.slice(0, MAX_CASTS);
+  const marks = out.slice(0, MAX_CASTS);
+  // A summon's hits count as its owner's too.
+  const bossHits = [...struck.values()]
+    .filter((h) => !units[h.src].friendly && !units[units[h.src].root].player)
+    .map((h) => ({ npcIds: [units[h.src].npcId, units[units[h.src].root].npcId], spellId: h.spellId, times: h.times }))
+    .filter((h) => h.npcIds.some((id) => bosses.has(id)));
+  lastsOf(marks, bossHits, (id) => spellNames.get(id) ?? '');
+  const casts = marks.map(({ at, ...cast }) => {
+    void at;
+    return cast;
+  });
 
   const abilities = {};
   const counts = new Map();

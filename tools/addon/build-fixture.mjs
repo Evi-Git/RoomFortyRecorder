@@ -216,7 +216,11 @@ const buildGeneratedFixture = async () => {
             { n: 1, t: 0, label: 'P1' },
             { n: 2, t: 120, label: 'P2' },
           ],
-          casts: [{ t: 15, spellId: 444001, kind: 'cast', npcId: 1 }],
+          casts: [
+            { t: 12, spellId: 444001, kind: 'begin', npcId: 1 },
+            // A channel: it lands at 15, then ticks to 18.
+            { t: 15, spellId: 444001, kind: 'cast', npcId: 1, e: 18, ticks: [16, 17, 18] },
+          ],
           abilities: {
             444001: { name: 'Void Eruption', npcId: 1, count: 5 },
           },

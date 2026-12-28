@@ -20,6 +20,11 @@ import { writeJsonSafe } from './safe-json.mjs';
 import { ourPhases } from './boss-timeline-extract.mjs';
 import { wclDifficulty } from './toplogs.mjs';
 
+/**
+ * The saved file's own version. 2 (12-27): casts that last carry `e` and
+ * `ticks`. An older file is still good, and all there is once its log is gone.
+ */
+export const SAVED_V = 2;
 /** At most this many pulls are offered for a boss. */
 export const MAX_PULLS = 50;
 /** Timelines kept in memory (each is a few KB to ~300 KB). */
@@ -86,9 +91,17 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
       return null;
     }
     // A damaged or foreign file is built again from the log, if it is still there.
-    if (!timeline || timeline.v !== 1 || timeline.pullId !== pullId || !Array.isArray(timeline.casts)) return null;
+    if (!timeline || !(timeline.v >= 1 && timeline.v <= SAVED_V) || timeline.pullId !== pullId || !Array.isArray(timeline.casts)) return null;
     remember(pullId, timeline);
     return timeline;
+  };
+
+  // Versions of saved files, so the daily pass doesn't read them all again.
+  const versions = new Map();
+  /** The saved file's version; 0 when it can't be used. */
+  const savedVersion = async (pullId) => {
+    if (versions.get(pullId) !== SAVED_V) versions.set(pullId, (await readSaved(pullId))?.v ?? 0);
+    return versions.get(pullId);
   };
 
   // ---- The reference kill (where phases start) --------------------------------
@@ -149,12 +162,15 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
   // never sends: `_enemy` (every hostile cast time by spell, to find phases
   // when a reference kill turns up later) and `phaseSource` ('none': one
   // phase, no reference yet; 'reference': found from one and pinned).
+  // Readers get `v: 1` whatever the file's version: `e` and `ticks` only add.
   const publicOf = (saved) => {
     const { _enemy, phaseSource, ...timeline } = saved;
     void _enemy;
     void phaseSource;
-    return timeline;
+    return { ...timeline, v: 1 };
   };
+  /** Nothing to gain from reading the log again. */
+  const upToDate = (timeline) => Boolean(timeline?._enemy) && timeline.v === SAVED_V;
   const building = new Map(); // pullId -> { job: Promise<timeline>, priority }
   const failedAt = new Map(); // pullId -> time of a failed build (not retried for a while)
   const RETRY_AFTER_MS = 10 * 60 * 1000;
@@ -172,7 +188,7 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
       // the same pull saved it meanwhile, the log is not read at all.
       timeline = await desk.buildTimeline(
         async () => {
-          if (!force && (await readSaved(pull.id))?._enemy) throw Object.assign(new Error('Already built'), { code: 'BUILT' });
+          if (!force && upToDate(await readSaved(pull.id))) throw Object.assign(new Error('Already built'), { code: 'BUILT' });
           return desk.readFullLog(pull.id);
         },
         { encounterId: pull.encounterId, reference },
@@ -186,19 +202,23 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
       throw error;
     }
     const { enemy, ...rest } = timeline;
+    // The same log read again by newer rules: phases found before stay where
+    // they are, because cooldowns are stored by phase number and offset.
+    const before = force ? null : await readSaved(pull.id);
+    const pinned = before?.phaseSource === 'reference' && Array.isArray(before.phases) ? before.phases : null;
     // The contract's shape and key order, then the private keys.
     const body = {
-      v: 1,
+      v: SAVED_V,
       pullId: pull.id,
       encounterId: pull.encounterId,
       difficultyId: pull.difficultyId,
       duration: rest.duration,
-      phases: rest.phases,
+      phases: pinned ?? rest.phases,
       casts: rest.casts,
       abilities: rest.abilities,
       npcs: rest.npcs,
       _enemy: enemy || {},
-      phaseSource: reference && rest.phases.length >= 2 ? 'reference' : 'none',
+      phaseSource: pinned || (reference && rest.phases.length >= 2) ? 'reference' : 'none',
     };
     await writeJsonSafe(fileOf(pull.id), body);
     (await saved()).add(pull.id);
@@ -258,10 +278,12 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
    * The pull's timeline (with its private keys): saved, or built from its
    * full log (one build per pull at a time, shared by everyone asking).
    * Rejects when there is neither, or when a build failed lately.
+   * A request takes an older file as it is; the background pass reads its log again.
    */
   const timelineOf = async (pull, priority = 'high', force = false) => {
     const have = force ? null : await readSaved(pull.id);
-    if (have && (have._enemy || !pull.hasFull)) return withPhases(pull, have);
+    const enough = priority === 'background' ? upToDate(have) : Boolean(have?._enemy);
+    if (have && (enough || !pull.hasFull)) return withPhases(pull, have);
     // A file from before `_enemy` is built again once, while the log exists.
     if (!pull.hasFull && !force) throw Object.assign(new Error('No full log'), { code: 'ENOENT' });
     if (failedRecently(pull.id) && !building.has(pull.id)) {
@@ -288,7 +310,7 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
         try {
           // eslint-disable-next-line no-await-in-loop
           const have = pull.replaced ? null : await readSaved(pull.id);
-          if (have?._enemy) continue;
+          if (upToDate(have)) continue;
           // eslint-disable-next-line no-await-in-loop
           await timelineOf(pull, 'background', Boolean(pull.replaced));
           builtInRun += 1;
@@ -330,15 +352,21 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
     });
   };
 
-  /** Kills with a full log and no timeline, newest first, one at a time. */
+  /**
+   * With a full log, newest first, one at a time: kills that have no timeline,
+   * and pulls (wipes too) whose saved one is from an older version.
+   */
   const backfill = async () => {
     const desk = pullDesk();
     await desk.ready?.();
     const have = await saved();
-    const todo = desk
-      .pullsFor()
-      .filter((p) => isKill(p) && p.hasFull && !have.has(p.id) && PULL_ID.test(p.id))
-      .sort((a, b) => b.startedAt - a.startedAt);
+    const todo = [];
+    for (const p of desk.pullsFor()) {
+      if (!p.hasFull || !PULL_ID.test(p.id)) continue;
+      // eslint-disable-next-line no-await-in-loop -- one small file at a time
+      if (have.has(p.id) ? (await savedVersion(p.id)) < SAVED_V : isKill(p)) todo.push(p);
+    }
+    todo.sort((a, b) => b.startedAt - a.startedAt);
     builtInRun = 0;
     todo.forEach(enqueue);
     await (running || pump());

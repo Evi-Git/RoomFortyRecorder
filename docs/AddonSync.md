@@ -84,9 +84,15 @@ One per boss and difficulty that has a plan: the pull the current week's plan
 picked (`timeline.pullId`), else the newest kill with a saved timeline. The
 bundle never builds a timeline (that is the Cooldown plans page's job).
 `{ encounterId, difficultyId, pullId, duration, phases: [{ n, t, label }],
-abilities: { <spellId>: { name, npcId, count, kind? } }, casts: [[t, spellId, 1?]],
+abilities: { <spellId>: { name, npcId, count, kind? } }, casts: [[t, spellId, 1?, long?]],
 truncated }`. A cast's third value `1` marks a cast start; the success that follows, if
 any, is its own entry without it.
+A cast that lasts (a channel, a ground effect) has `0` there and a fourth value
+`{ e, ticks? }`: when its last tick hit and when each one did, in seconds from the pull
+([PullDesk.md](PullDesk.md), "How long a cast lasts"). `ticks` has the first 100; when
+the last of them is before `e`, there were more. At most 1500 ticks go out per timeline;
+a cast past that has only `e`. Addons up to 0.2.8 read the first three values, so for
+them nothing changes.
 Abilities the plan hides are left out with their casts; `kind` comes from the
 plan. At most 2000 casts (`truncated: true` past that).
 
