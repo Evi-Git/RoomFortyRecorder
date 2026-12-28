@@ -78,6 +78,7 @@ loadAddonFile("assets/addon/RoomForty_QoL/Tooltips.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/BattleRes.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/CombatTimer.lua")
+loadAddonFile("assets/addon/RoomForty_QoL/CombatLog.lua")
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders")
@@ -1183,10 +1184,10 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineSpellbook", "TimelineEditor", "TimelineEdit", "TimelineWindow" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
-  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
+  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer", "CombatLog" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
-  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Learned", "Recorder", "Engine", "Native", "Results", "Test" }) do
+  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Learned", "Recorder", "Engine", "Native", "Display", "Warnings", "Results", "Test" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Timers/" .. n .. ".lua"
   end
   local bad = {}
@@ -2697,7 +2698,11 @@ local function runMockedWoWTests(extraTests, only)
       if self._kind == "FontString" and not self._fontSet then
         error("FontString:SetText(): Font not set", 2)
       end
-      self._text = tostring(t or "")
+      -- Userdata stands for a value the game hides: kept as it is.
+      self._text = type(t) == "userdata" and t or tostring(t or "")
+    end
+    function r:SetFormattedText(fmt, ...)
+      self:SetText(type(fmt) == "userdata" and fmt or string.format(fmt, ...))
     end
     function r:GetText() return self._text end
     function r:SetFont(path, sz, flags) self._fontPath = path; self._fontSize = sz; self._fontFlags = flags; self._fontSet = true end
@@ -2716,6 +2721,7 @@ local function runMockedWoWTests(extraTests, only)
     function r:SetTexture(tex) self._tex = tex end
     function r:SetAtlas(a) self._atlas = a; return true end
     function r:SetAlpha(a) self._alpha = a end
+    function r:GetAlpha() return self._alpha or 1 end
     function r:SetDesaturated(v) self._desaturated = v end
     function r:GetAtlas() return self._atlas end
     function r:SetTexCoord(a, b, c, d) self._texCoord = { a, b, c, d } end
@@ -2941,6 +2947,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/BattleRes.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/CombatTimer.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/CombatLog.lua")
 
   local MRF = _G.RoomForty
   local MRem = MRF.GetModule("Reminders")
@@ -12173,6 +12180,9 @@ end)
 
 local timersTests = loadfile("tools/addon/test_timers.lua")({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  more = assert(loadfile("tools/addon/test_timer_bars.lua"))({
+    test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  }),
 })
 runMockedWoWTests(function(env)
   qolDisplayTests(env)
@@ -14319,6 +14329,10 @@ assert(loadfile("tools/addon/test_audit_reminders.lua"))({
 
 assert(loadfile("tools/addon/test_timer_log.lua"))({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse, fight = fightGame,
+})
+
+assert(loadfile("tools/addon/test_bossmod_jobs.lua"))({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
 })
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
