@@ -59,7 +59,7 @@ describe('AddonUpdateNotice', () => {
     act(() => push?.(makeStatus(notice)));
     expect(mockToast).toHaveBeenCalledTimes(1);
     expect(mockToast).toHaveBeenLastCalledWith({
-      title: 'Room Forty addon updated to v0.2.1',
+      title: 'Toolkit addon updated to v0.2.1',
       description: 'Type /reload in WoW to load it.',
     });
 
@@ -81,7 +81,7 @@ describe('AddonUpdateNotice', () => {
     );
     expect(mockToast).toHaveBeenCalledTimes(2);
     expect(mockToast).toHaveBeenLastCalledWith({
-      title: 'Room Forty addon updated to v0.3.0',
+      title: 'Toolkit addon updated to v0.3.0',
       description: 'Restart WoW to load it. /reload is not enough this time.',
     });
   });

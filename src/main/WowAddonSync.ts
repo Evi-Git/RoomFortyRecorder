@@ -1468,7 +1468,7 @@ export default class WowAddonSync {
       );
       if (!res.bundledVersion) {
         throw new Error(
-          'No bundled Room Forty addons are available in this build',
+          'No bundled Toolkit addons are available in this build',
         );
       }
       this.noteAddonInstall(res);

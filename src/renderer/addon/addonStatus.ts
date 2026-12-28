@@ -173,8 +173,8 @@ export const describeAddonSync = (
         label: 'Server update needed',
         shortLabel,
         detail: summary.needsRepair
-          ? 'Some Room Forty addon files were modified on disk. Open Settings → Game to repair them.'
-          : 'The guild server does not have addon sync enabled yet. You can still install or update the bundled Room Forty addons locally.',
+          ? 'Some Toolkit addon files were modified on disk. Open Settings → Game to repair them.'
+          : 'The guild server does not have addon sync enabled yet. You can still install or update the bundled Toolkit addons locally.',
         planPillLabel: 'Copy NSRT (server update needed)',
         planPillTone: 'neutral',
       };
@@ -195,9 +195,9 @@ export const describeAddonSync = (
             ? 'Repair addon'
             : 'Addon sync off',
         detail: updateWaiting
-          ? `Room Forty v${status.bundledVersion} is bundled and ready to install in Settings → Game.`
+          ? `The Toolkit addon v${status.bundledVersion} is bundled and ready to install in Settings → Game.`
           : repairWaiting
-            ? 'Some Room Forty addon files were modified on disk. Open Settings → Game to repair them.'
+            ? 'Some Toolkit addon files were modified on disk. Open Settings → Game to repair them.'
             : 'Turn on Auto-sync in Settings → Game to keep RoomForty_Data up to date automatically.',
         planPillLabel: 'Addon sync off',
         planPillTone: 'neutral',
@@ -219,9 +219,9 @@ export const describeAddonSync = (
             ? 'Repair addon'
             : 'Addon signed out',
         detail: updateWaiting
-          ? `Room Forty v${status.bundledVersion} is ready to install in Settings → Game. Sign in with Discord to sync raid plans.`
+          ? `The Toolkit addon v${status.bundledVersion} is ready to install in Settings → Game. Sign in with Discord to sync raid plans.`
           : repairWaiting
-            ? 'Some Room Forty addon files were modified on disk. Repair them in Settings → Game and sign in with Discord to sync raid plans.'
+            ? 'Some Toolkit addon files were modified on disk. Repair them in Settings → Game and sign in with Discord to sync raid plans.'
             : 'Sign in with Discord to sync raid plans and data to WoW.',
         planPillLabel: 'Sign in to sync',
         planPillTone: 'neutral',
@@ -423,7 +423,7 @@ export const addonProblem = (
     return {
       tone: 'warn',
       text: 'Repair addon',
-      title: 'Some Room Forty addon files were changed on disk.',
+      title: 'Some Toolkit addon files were changed on disk.',
       fix: 'updates',
     };
   }

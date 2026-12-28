@@ -84,7 +84,7 @@ const stopPolling = () => {
   if (timer) clearInterval(timer);
   timer = null;
   deferred.cancel();
-  setTooltip('Room Forty Toolkit');
+  setTooltip('Toolkit');
 };
 
 const fire = (kind: DeferredKind) => {
@@ -141,7 +141,7 @@ export const confirmWhenBusy = async (
   const { labels, choices } = busyDialogButtons(kind, waiting);
   const options = {
     type: 'warning' as const,
-    title: 'Room Forty Toolkit',
+    title: 'Toolkit',
     message: reason,
     detail:
       kind === 'quit' ? 'Quitting now loses it.' : 'Installing now loses it.',

@@ -35,7 +35,7 @@ const UpdatingOverlay = () => {
         <KeyholeMark size={64} />
       </div>
       <div className="font-display text-2xl font-bold tracking-[-0.02em] text-foreground-lighter">
-        Updating Room Forty Toolkit{version ? ` to ${version}` : ''}
+        Updating Toolkit{version ? ` to ${version}` : ''}
       </div>
       <div className="w-64">
         <GlideBar label="Installing update" className="h-1.5" />

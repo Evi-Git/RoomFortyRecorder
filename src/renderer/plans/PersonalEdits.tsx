@@ -64,7 +64,7 @@ const unavailableText = (state: AddonSyncState | null): string => {
     case 'signedOut':
       return 'Sign in to the guild server to see your personal edits.';
     case 'standby':
-      return "The Room Forty addon isn't installed. Install it in Settings → Game to see your personal edits.";
+      return "The Toolkit addon isn't installed. Install it in Settings → Game to see your personal edits.";
     case 'error':
       return "Couldn't sync with the guild server. Your personal edits show after the next sync that works.";
     default:
@@ -429,7 +429,7 @@ const PersonalEdits = ({
   const header = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <p className="max-w-3xl text-sm text-foreground">
-        Edits you make in game (<code>/rf timeline</code>) show here after a{' '}
+        Edits you make in game (<code>/tk timeline</code>) show here after a{' '}
         <code>/reload</code>. Changes you make here reach the game after your
         next <code>/reload</code>.
       </p>

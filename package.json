@@ -80,8 +80,8 @@
     ],
     "nsis": {
       "oneClick": true,
-      "shortcutName": "Room Forty Toolkit",
-      "uninstallDisplayName": "Room Forty Toolkit",
+      "shortcutName": "Toolkit by Room Forty",
+      "uninstallDisplayName": "Toolkit by Room Forty",
       "include": "installer.nsh",
       "deleteAppDataOnUninstall": true
     },

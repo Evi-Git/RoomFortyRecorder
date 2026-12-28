@@ -423,11 +423,13 @@ const SideMenu = (props: IProps) => {
             <KeyholeMark size={17} />
           </span>
           {!rail && (
-            <div className="min-w-0 flex-1 truncate whitespace-nowrap text-[13px] tracking-[-0.01em]">
-              <span className="font-display font-semibold text-foreground-lighter">
-                Room Forty
-              </span>{' '}
-              <span className="font-sans text-foreground">Toolkit</span>
+            <div className="min-w-0 flex-1 truncate whitespace-nowrap leading-tight tracking-[-0.01em]">
+              <div className="font-display text-[13px] font-semibold text-foreground-lighter">
+                Toolkit
+              </div>
+              <div className="font-sans text-[11px] text-foreground">
+                by Room Forty
+              </div>
             </div>
           )}
           <Tooltip

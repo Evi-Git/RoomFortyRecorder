@@ -13,8 +13,8 @@ let lastShownAt = 0;
 
 export const addonNoticeText = (notice: Notice) => ({
   title: notice.from
-    ? `Room Forty addon updated to v${notice.to}`
-    : `Room Forty addon v${notice.to} installed`,
+    ? `Toolkit addon updated to v${notice.to}`
+    : `Toolkit addon v${notice.to} installed`,
   description: notice.needsGameRestart
     ? 'Restart WoW to load it. /reload is not enough this time.'
     : 'Type /reload in WoW to load it.',

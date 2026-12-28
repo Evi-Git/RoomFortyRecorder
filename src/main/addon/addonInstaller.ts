@@ -661,7 +661,7 @@ export const inspectManagedAddons = async (
   if (bundled || installed || dataHash) {
     out.push({
       id: DATA_ADDON_DIR,
-      title: 'Room Forty Data',
+      title: 'Toolkit - Data',
       description: 'Auto-synced guild raid plans, timelines, roster & loot.',
       kind: 'data',
       state: dataHash ? 'installed' : 'notInstalled',
@@ -677,7 +677,7 @@ export const inspectManagedAddons = async (
   if (addonsDir && (await isProbeInstalled(addonsDir))) {
     out.push({
       id: PROBE_ADDON_DIR,
-      title: 'Room Forty Probe',
+      title: 'Toolkit Probe',
       description:
         'Developer test addon. Raiders don\u2019t need it: remove it to free up memory in WoW.',
       kind: 'probe',

@@ -65,8 +65,8 @@ export const installAddonsAndReport = async (
           : 'Run /reload in WoW if the game is already open.';
   toast({
     title: repair
-      ? `Repaired Room Forty addons${ver}`
-      : `Installed Room Forty addons${ver}`,
+      ? `Repaired Toolkit addons${ver}`
+      : `Installed Toolkit addons${ver}`,
     description,
   });
 };

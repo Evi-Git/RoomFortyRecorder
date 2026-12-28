@@ -1036,10 +1036,10 @@ const isFolderOwned = async (dir: string) => {
  */
 const takeOwnershipStorageDir = async (dir: string) => {
   const helptext =
-    'If you are setting up Room Forty Toolkit for the first time, this folder should be empty.';
+    'If you are setting up Toolkit for the first time, this folder should be empty.';
 
   const content =
-    'This folder is managed by Room Forty Toolkit, files in it may be automatically created, modified or deleted.';
+    'This folder is managed by Toolkit, files in it may be automatically created, modified or deleted.';
 
   const files = await fs.promises.readdir(dir);
 
@@ -1098,10 +1098,10 @@ const takeOwnershipStorageDir = async (dir: string) => {
  */
 const takeOwnershipBufferDir = async (dir: string) => {
   const helptext =
-    'If you are setting up Room Forty Toolkit for the first time, this folder should be empty.';
+    'If you are setting up Toolkit for the first time, this folder should be empty.';
 
   const content =
-    'This folder is managed by Room Forty Toolkit, files in it may be automatically created, modified or deleted.';
+    'This folder is managed by Toolkit, files in it may be automatically created, modified or deleted.';
 
   const files = await fs.promises.readdir(dir);
 

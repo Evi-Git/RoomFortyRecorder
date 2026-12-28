@@ -180,7 +180,7 @@ describe('App card', () => {
   test('shows the version, progress while downloading, then restart', async () => {
     const { view, card } = await open();
     act(() => {
-      push('updateVersionDisplay', 'Room Forty Toolkit v1.9.196');
+      push('updateVersionDisplay', 'Toolkit v1.9.196');
       push('updateStatus', {
         state: 'downloading',
         version: '1.9.197',
@@ -297,7 +297,7 @@ describe('Addon card', () => {
       },
     });
     const { card } = await open();
-    expect(card('addon')).toContain('Room Forty addon updated to v1.0.0');
+    expect(card('addon')).toContain('Toolkit addon updated to v1.0.0');
     expect(card('addon')).toContain(text);
   });
 
@@ -352,7 +352,7 @@ describe('Addon card', () => {
       },
     });
     const { view, card } = await open();
-    expect(card('addon')).toContain('Room Forty addon updated to v1.1.0');
+    expect(card('addon')).toContain('Toolkit addon updated to v1.1.0');
     expect(card('addon')).not.toContain('ready to install');
     expect(card('addon')).not.toContain('Update available');
     expect(view.queryByText(/^Update (to|addons)/)).toBeNull();
@@ -398,7 +398,7 @@ describe('Addon card', () => {
       fireEvent.click(view.getByText('Check now'));
     });
     expect(mockToast).toHaveBeenCalledWith({
-      title: 'Room Forty addon v1.0.0 is the newest',
+      title: 'Toolkit addon v1.0.0 is the newest',
     });
   });
 });

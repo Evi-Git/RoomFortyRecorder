@@ -177,7 +177,7 @@ describe('PersonalEdits', () => {
     expect(await screen.findByText('-0:10')).toBeTruthy();
     expect(screen.getAllByText('Hidden')).toHaveLength(2);
     expect(screen.getAllByText('Muted')).toHaveLength(2);
-    expect(screen.getByText('/rf timeline')).toBeTruthy();
+    expect(screen.getByText('/tk timeline')).toBeTruthy();
   });
 
   test('a countdown of 0 reads "No countdown"', async () => {
@@ -297,7 +297,7 @@ describe('PersonalEdits', () => {
     ['noWowPath', /World of Warcraft wasn't found/],
     ['disabled', /Addon sync is off/],
     ['serverUnsupported', /isn't sending personal edits yet/],
-    ['standby', /Room Forty addon isn't installed/],
+    ['standby', /Toolkit addon isn't installed/],
     ['error', /Couldn't sync with the guild server/],
   ] as const)(
     'unavailable while %s says why (#296 A5)',
