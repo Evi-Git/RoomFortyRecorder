@@ -1,0 +1,7 @@
+## Interface: 120107, 120105, 120100
+## Title: Toolkit - Sounds
+## Notes: Voice clips and alert sounds for the Toolkit addon.
+## Author: Room Forty
+## Version: 1.0.0
+
+Index.lua
