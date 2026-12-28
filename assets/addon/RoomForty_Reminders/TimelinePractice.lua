@@ -23,6 +23,24 @@ local HEALTHSTONE = 5512
 -- The ids only lend their icons.
 local FLAME, BLOW, RIFT, MARK, STORM = 2948, 12294, 48018, 589, 190356
 
+-- `{ cast time, when each cast lands... }` by ability, as the server lists casts: the
+-- start (third value 1), then the success. An instant one has no start.
+local function casts(byAbility)
+  local out = {}
+  for spellId, list in pairs(byAbility) do
+    for i = 2, #list do
+      if list[1] > 0 then
+        out[#out + 1] = { list[i] - list[1], spellId, 1 }
+      end
+      out[#out + 1] = { list[i], spellId }
+    end
+  end
+  table.sort(out, function(a, b)
+    return a[1] < b[1]
+  end)
+  return out
+end
+
 local function timeline()
   return {
     duration = 150,
@@ -35,11 +53,10 @@ local function timeline()
       [RIFT] = { name = "Rift Soak", kind = "soak" }, [MARK] = { name = "Shadow Mark", kind = "debuff" },
       [STORM] = { name = "Shard Storm", kind = "move" },
     },
-    casts = {
-      { 8, BLOW }, { 15, FLAME }, { 20, MARK }, { 24, BLOW }, { 30, RIFT }, { 40, BLOW }, { 45, FLAME }, { 50, MARK },
-      { 56, BLOW }, { 62, STORM }, { 72, STORM }, { 92, BLOW }, { 100, FLAME }, { 105, MARK }, { 108, BLOW },
-      { 116, RIFT }, { 124, BLOW }, { 130, FLAME }, { 140, BLOW },
-    },
+    casts = casts({
+      [BLOW] = { 1.5, 8, 24, 40, 56, 92, 108, 124, 140 }, [FLAME] = { 3, 15, 45, 100, 130 },
+      [MARK] = { 0, 20, 50, 105 }, [RIFT] = { 5, 30, 116 }, [STORM] = { 8, 70, 82 },
+    }),
   }
 end
 

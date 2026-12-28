@@ -458,24 +458,27 @@ function Canvas.Layout(model, opts)
     end
   end
 
-  if (model.plan or #model.mine > 0) and section("mine", "My cooldowns and notes", shownCount(model.mine, opts.showHidden)) then
+  -- What plays for you, wherever it came from: the chips' colors tell which is which.
+  local yours, pasted = {}, false
+  for i = 1, #model.mine do
+    yours[i] = model.mine[i]
+  end
+  for i = 1, #model.own do
+    yours[#yours + 1] = model.own[i]
+    pasted = pasted or model.own[i].source == "paste"
+  end
+  local shown = shownCount(yours, opts.showHidden)
+  if section("mine", "My reminders", shown) then
+    layout.rows[#layout.rows].note = #model.own > 0
+      and "Green: added by you" .. (pasted and "  ·  Beige: pasted" or "") .. "  ·  Others: from the plan" or nil
     local name = opts.playerName or "You"
-    if shownCount(model.mine, opts.showHidden) > 0 then
-      addCaster(add, "mine", name, opts.playerClass, model.mine, opts, model._cooldowns)
+    if shown > 0 then
+      addCaster(add, "mine", name, opts.playerClass, yours, opts, model._cooldowns)
     else
       local row = lineRow("mine", name, {}, opts, model._cooldowns)
       row.classToken = opts.playerClass
-      row.empty = #model.mine > 0 and "All hidden: use Show hidden" or "Nothing for you in this plan"
-      add(row)
-    end
-  end
-
-  if section("own", "My own reminders", shownCount(model.own, opts.showHidden)) then
-    if shownCount(model.own, opts.showHidden) > 0 then
-      addCaster(add, "own", nil, nil, model.own, opts, model._cooldowns)
-    else
-      local row = lineRow("own", "Added or pasted", {}, opts, model._cooldowns)
-      row.empty = #model.own > 0 and "All hidden: use Show hidden" or "None yet"
+      row.empty = #yours > 0 and "All hidden: use Show hidden"
+        or (model.plan and "Nothing for you in this plan. " or "") .. "Double-click a lane to add a reminder."
       add(row)
     end
   end
@@ -934,6 +937,9 @@ local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
     lanes.rect("section", "BACKGROUND", -5, 0, y, width, SECTION_H - 1, C.section)
     names.icon(8, y + 5, 14, foldIcon(row.collapsed))
     names.text(28, y + 6, NAMES_W - 34, string.format("%s (%d)", string.upper(row.title), row.count), 10.5, secondary)
+    if row.note then
+      lanes.text(8, y + 6, width - 16, row.note, 10.5, RF.Theme.GetColor("textMuted"))
+    end
     return
   end
   names.rect("row", "BACKGROUND", -8, 0, y, NAMES_W, row.h - 1, C.row)

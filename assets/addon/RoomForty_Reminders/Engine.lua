@@ -541,6 +541,33 @@ function Engine.DefaultCountdown()
   return tonumber(getSetting("audio.countdownFrom", 5)) or 5
 end
 
+-- How fast a simulation runs; kept until the interface reloads.
+Engine.SIM_SPEEDS = { 1, 2, 5, 10 }
+local VOICE_SPEED = 2 -- faster than this the voice would fall behind
+local simSpeed = 1
+
+--- `now` on the clock reminders run on: the game's, or a simulation's own.
+function Engine.Clock(now)
+  local t, sim = now or RF.Now(), runtime.sim
+  if not sim then
+    return t
+  end
+  return sim.at + (t - sim.real) * simSpeed
+end
+
+function Engine.GetSimSpeed()
+  return simSpeed
+end
+
+--- Also while one runs: it goes on from where it is.
+function Engine.SetSimSpeed(speed, now)
+  local sim = runtime.sim
+  if sim then
+    sim.at, sim.real = Engine.Clock(now), now or RF.Now()
+  end
+  simSpeed = tonumber(speed) or 1
+end
+
 --- What comes in those last seconds: numbers aloud, or the sound picked in `/rf`.
 function Engine.WarningName()
   return getSetting("audio.warnStyle", "countdown") == "sound" and "Warning sound" or "Spoken countdown"
@@ -663,6 +690,10 @@ function Engine.Evaluate(now)
   local countdownLead = RF.Audio and RF.Audio.GetCountdownLead() or 0
   local warnWithSound = getSetting("audio.warnStyle", "countdown") == "sound"
   local warnEnabled = getSetting("audio.countdownEnabled", true) ~= false
+  -- A faster simulation keeps what still makes sense: the voice up to 2x, numbers
+  -- (one a second) only at normal speed, sound files always.
+  local mute = sim ~= nil and simSpeed > VOICE_SPEED
+  local uncounted = sim ~= nil and simSpeed > 1
   -- Only the soonest reminder counts down aloud; two at once would mix their numbers.
   local soonest, soonestLeft, soonestSec = nil, nil, nil
   local nextCueIn = math.huge
@@ -750,9 +781,9 @@ function Engine.Evaluate(now)
             RF.Audio.PlayCue({
               module = "Reminders",
               soundName = rem.soundName,
-              noFallback = rem.noSound,
+              noFallback = rem.noSound or (mute and not rem.ttsDisabled) or nil,
               ttsText = speech,
-              ttsDisabled = rem.ttsDisabled == true,
+              ttsDisabled = rem.ttsDisabled == true or mute,
             })
           end
           events[#events + 1] = { kind = "cue", id = rem.id, text = speech }
@@ -764,7 +795,7 @@ function Engine.Evaluate(now)
   end
 
   -- Numbers are requested `countdownLead` early, so look that much further ahead.
-  if soonestSec and nextCueIn >= NUMBER_CLEARANCE + countdownLead then
+  if soonestSec and not uncounted and nextCueIn >= NUMBER_CLEARANCE + countdownLead then
     if RF.Audio then
       RF.Audio.PlayCountdownTick(soonestSec, "Reminders")
     end
@@ -1027,7 +1058,7 @@ function Engine.StartSimulation(encounterId, difficultyId, from, now)
   local t = now or RF.Now()
   local ok, err = pcall(function()
     takeOver(t - from, difficultyId, lines)
-    runtime.sim = { endAt = from + SIM_TAIL }
+    runtime.sim = { endAt = from + SIM_TAIL, at = t, real = t }
     runtime.allLines, runtime.staticLines, runtime.timeline = allLines, staticLines, timeline
     runtime.sim.endAt = math.max(simulationEnd(lines, timeline), from + SIM_TAIL)
     if from < 0 then
@@ -1064,7 +1095,7 @@ function Engine.Tick(now)
     Engine.Evaluate(now)
     return
   end
-  local ok, err = pcall(Engine.Evaluate, now)
+  local ok, err = pcall(Engine.Evaluate, Engine.Clock(now))
   if not ok then
     Engine.CancelTest()
     RF.PrintError("Simulation failed: " .. tostring(err))

@@ -599,6 +599,29 @@ local function phaseText(T, line)
   return "From the pull"
 end
 
+-- What the audio settings come to: what plays, how early, and both in a sentence.
+local function heard()
+  local c, base = draft.cur, draft.fixed.base or {}
+  local sound = c.sound ~= NO_SOUND and (c.sound ~= "" and c.sound or base.soundName) or nil
+  local voice = c.voice and (not sound or setting("audio.ttsOverSound", false))
+  local what = voice and "voice" or sound or c.sound == NO_SOUND and "off" or "raid warning sound"
+  local early = tonumber(RF.Trim(c.early)) or tonumber(base.ttsTimer) or 0
+  local from = tonumber(c.countdown) or (draft.plan and draft.fixed.countdown) or Reminders.Engine.DefaultCountdown()
+  local when = what ~= "off" and early > 0 and (", " .. early .. " s early") or ""
+  local whole
+  if what == "off" then
+    whole = "You hear nothing when it's due."
+  else
+    whole = "You hear the " .. (voice and "voice" or sound and "sound " .. sound or what)
+      .. (sound and c.voice and not voice and " instead of the voice" or "")
+      .. (early > 0 and " " .. early .. " s before it's due." or " when it's due.")
+  end
+  if from >= 1 and early >= from then
+    whole = whole .. " No countdown: it would come after that."
+  end
+  return what, when, whole
+end
+
 local function relayout()
   local y = 0
   for i = 1, #w.rows do
@@ -643,8 +666,7 @@ local function refresh()
   w.pickBtn[(isItem or draft.spells) and "Show" or "Hide"](w.pickBtn)
   mark("duration", errors.duration, "seconds. Empty uses "
     .. (plans("duration") or "your setting (" .. setting("reminders.lookahead", 8) .. ")"))
-  mark("early", errors.early, plans("ttsTimer") and "seconds early. Empty uses " .. plans("ttsTimer")
-    or "seconds early, for voice or sound")
+  mark("early", errors.early, "seconds before it's due" .. (plans("ttsTimer") and ". Empty: " .. plans("ttsTimer") or ""))
   local base = draft.fixed.base or {}
   w.boxes.early.placeholder:SetText(tostring(base.ttsTimer or "0"))
   mark("tts", errors.tts)
@@ -685,13 +707,9 @@ local function refresh()
     b:SetBackdropBorderColor(col[1], col[2], col[3], col[4] or 1)
   end
 
-  local words = RF.Trim(c.tts) ~= "" and "your words" or base.ttsText and "Plan's words" or "on"
-  w.sections.voice.title:SetText("Voice: " .. ((not c.voice) and "off" or words))
-  local sound = c.sound == NO_SOUND and "none" or c.sound ~= "" and c.sound or plans("soundName") or "none"
-  w.sections.sound.title:SetText("Sound: " .. sound)
-  local cd = c.countdown
-  w.sections.countdown.title:SetText(Reminders.Engine.WarningName() .. ": "
-    .. (cd == "" and (plans("countdown") or usualCountdown("off")) or cd == "0" and "off" or "from " .. cd))
+  local what, when, whole = heard()
+  w.sections.audio.title:SetText("Audio: " .. what .. when)
+  w.heard:SetText(whole)
   local glowing = c.glowOff and "nobody" or (names and #names > 0) and (#names .. " named")
     or (RF.Trim(c.glow) ~= "" and "check the names") or base.glowUnits and "Plan's (" .. #base.glowUnits .. " named)" or "nobody"
   w.sections.glow.title:SetText("Glow: " .. glowing)
@@ -1418,39 +1436,35 @@ local function buildForm()
   end)
   hintAt(row, "spec", FIELD_X + 82, -5, 220)
 
-  local voice = section("voice", "Voice", 98)
-  local content = voice.content
-  row = newRow(24, "Speak it", content, SECTION_W)
+  -- Everything you hear, in the order it is decided: what, when, and the numbers before.
+  local audio = section("audio", "Audio", 196)
+  local content = audio.content
+  row = newRow(26, "Sound", content, SECTION_W)
   place(row, content, 0)
+  drop(row, "sound", FIELD_X, 240)
+  row = newRow(24, "Voice", content, SECTION_W)
+  place(row, content, 30)
   w.voiceRow = row
   toggle(row, "voice", FIELD_X, function(on)
     typed("voice", on)
   end)
   row = newRow(40, "Words", content, SECTION_W)
   w.ttsRow = row
-  place(row, content, 28)
-  input(row, "tts", FIELD_X, SECTION_W - FIELD_X, voice)
+  place(row, content, 58)
+  input(row, "tts", FIELD_X, SECTION_W - FIELD_X, audio)
   hintAt(row, "tts", FIELD_X, -28, 220)
   w.counters.tts = fontString(row, 10.5, "textMuted", SECTION_W - 52, -28, 52)
-  row = newRow(26, "Early by", content, SECTION_W)
+  row = newRow(26, "Play it", content, SECTION_W)
   w.earlyRow = row
-  place(row, content, 72)
-  input(row, "early", FIELD_X, 56, voice, "0")
+  place(row, content, 102)
+  input(row, "early", FIELD_X, 56, audio, "0")
   hintAt(row, "early", FIELD_X + 64, -6, SECTION_W - FIELD_X - 64)
-
-  local sound = section("sound", "Sound", 74)
-  row = newRow(26, nil, sound.content, SECTION_W)
-  place(row, sound.content, 0)
-  drop(row, "sound", 0, 240)
-  local info = fontString(sound.content, 10.5, "textMuted", 0, -32, SECTION_W)
-  info:SetWordWrap(true)
-  info:SetText('A chosen sound replaces the voice, unless "Prefer Spoken Voice Over Sound Pack" is on in /rf. '
-    .. "With the voice off and no sound, the raid warning sound plays.")
-
-  local countdown = section("countdown", "Spoken countdown", 28)
-  row = newRow(26, nil, countdown.content, SECTION_W)
-  place(row, countdown.content, 0)
-  drop(row, "countdown", 0, 160)
+  row = newRow(26, "Countdown", content, SECTION_W)
+  place(row, content, 132)
+  drop(row, "countdown", FIELD_X, 160)
+  w.heard = fontString(content, 10.5, "accentText", 0, -166, SECTION_W)
+  w.heard:SetWordWrap(true)
+  w.heard:SetMaxLines(2)
 
   local glow = section("glow", "Glow", 44)
   row = newRow(24, nil, glow.content, SECTION_W)
@@ -1593,9 +1607,7 @@ local function show(T, line)
   visible(w.specRow, not draft.pasted)
 
   local c = draft.cur
-  w.sections.voice:SetExpanded(not c.voice or c.tts ~= "" or c.early ~= "", true)
-  w.sections.sound:SetExpanded(c.sound ~= "", true)
-  w.sections.countdown:SetExpanded(c.countdown ~= "", true)
+  w.sections.audio:SetExpanded(true, true)
   w.sections.glow:SetExpanded(c.glow ~= "" or c.glowOff, true)
   w.boxes.text.placeholder:SetText("What it says")
 

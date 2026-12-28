@@ -446,8 +446,10 @@ Nothing is sent for it beyond `L_GIVEN`.
 
 ## `/rf timeline`
 
-`/rf timeline [test|boss id [14|15|16|17]]` shows one boss: a lane per boss ability,
-your cooldowns and notes, your own reminders, and everyone else (folded). The
+`/rf timeline [test|boss id [14|15|16|17]]` shows one boss: a lane per boss ability
+(a cast with a cast time is a bar), your reminders, and everyone else (folded).
+"My reminders" holds the plan's lines for you and the ones you added or pasted, in
+the same lanes: green is added, beige pasted, the rest is the plan's. The
 mouse wheel zooms, the wheel over the names (or with Shift) scrolls,
 right-dragging moves, and hovering explains a line.
 
@@ -537,6 +539,9 @@ Reminder editor (`TimelineEditor.lua`):
 - A dropdown with more than 12 choices (sounds, the boss list, the sound, font and
   bar pickers in `/rf`) has a search box: every word typed must be in the name, in
   any order and case. Enter takes the first match, Escape closes the list.
+- Everything you hear is in one Audio section: sound, voice, words, how early it
+  plays ("Play it 5 seconds before it's due", `ttsTimer`, for a sound as much as
+  for the voice) and the countdown, with a sentence that says what it comes to.
 - Spoken countdowns are off unless a line has a `countdown` of its own (yours or
   the plan's), or `audio.countdownEvery` ("Count Down Every Reminder") is on.
   `audio.countdownEnabled` off still silences them all, and Warning Style "Sound
@@ -550,6 +555,9 @@ Simulate:
 - Click the time ruler to set a start point (by default just before your first
   line), then Simulate plays your compiled lines of the shown boss with the real
   on-screen reminders, drawn above the window.
+- Speed 1x, 2x, 5x or 10x, also while it runs (`Engine.Clock` is the clock reminders
+  run on). The voice speaks up to 2x and countdown numbers only at 1x, because they
+  would fall behind; sound files always play.
 - It never counts as the loaded plan, so nothing is pushed while it runs. Stop,
   a pull timer, a ready check, combat, an encounter, closing the window,
   switching boss and Preview / Unlock all end it and restore the loaded boss.

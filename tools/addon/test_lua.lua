@@ -4055,7 +4055,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       Window.Open(3499, 16)
       _, ui = Window.GetState()
       assertEqual(ui.stateCode, "noPlan")
-      assertEqual(#ui.layout.rows, 2)
+      assertEqual(#ui.layout.rows, 3)
       assertTrue(ui.marks > 10)
     end)
 
@@ -4503,6 +4503,13 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertFalse(Window.IsOpen())
       assertEqual(_G.RoomFortyDB.timelineWindow.w, 1200)
       assertFalse(ui.sizing)
+      -- The smallest window still has room for the speed beside Simulate.
+      local parts = MRem.TimelineEdit.Frames()
+      assertTrue(1066 - 4 - 8 - parts.simBtn:GetWidth() - 4 - parts.speedDrop:GetWidth()
+        >= parts.orphanBtn._points[1].x + parts.orphanBtn:GetWidth())
+      parts.speedDrop:SetValue(5)
+      assertEqual(E.GetSimSpeed(), 5)
+      parts.speedDrop:SetValue(1)
       -- The corner's tooltip goes with the window, someone else's doesn't.
       local realTip, owner, hidden = _G.GameTooltip, nil, 0
       _G.GameTooltip = { SetOwner = function(_, o) owner = o end, AddLine = function() end, Show = function() end,
@@ -4537,6 +4544,11 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         assertTrue(styles[name], name)
       end
       assertTrue(moved, "one line you moved")
+      local longest = 0
+      for _, spans in pairs(ui.model._spans) do
+        for _, span in ipairs(spans) do longest = math.max(longest, span.e - span.t) end
+      end
+      assertEqual(longest, 8, "casts with a cast time are bars")
       assertEqual(hidden, 1)
       assertEqual(#ui.model.own, 1, "one line of your own")
       assertEqual(#ui.model.orphans, 1, "one edit whose line is gone")
@@ -4749,6 +4761,73 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         simulate(27, 31)
         assertEqual(table.concat(heard, "\n"), expected)
       end
+    end)
+
+    test("simulate: a sound set to play early does, on the dot", function()
+      setUp(3420)
+      _G.RoomForty_Data.plans[1].cds = { a = { row = "r1", spellId = 31821, t = 20, timer = "pull", note = "Early", ttsTimer = 5 } }
+      simulate(0, 22)
+      assertEqual(table.concat(heard, "\n"), "15.00 cue Early")
+      E.CancelTest()
+    end)
+
+    test("simulate: 2x, 5x and 10x run the fight that much faster, and can change on the way", function()
+      for _, speed in ipairs(E.SIM_SPEEDS) do
+        setUp(3420)
+        E.SetSimSpeed(speed)
+        assertEqual(E.GetSimSpeed(), speed)
+        assertTrue(E.StartSimulation(3420, 16, 0))
+        ticks(0, 6)
+        assertTrue(math.abs(E.Clock() - E.GetRuntime().startedAt - 6 * speed) < 1e-6, "at " .. speed .. "x")
+        E.CancelTest()
+      end
+      -- Changing it doesn't jump.
+      setUp(3420)
+      E.SetSimSpeed(1)
+      assertTrue(E.StartSimulation(3420, 16, 0))
+      ticks(0, 4)
+      E.SetSimSpeed(10)
+      assertTrue(math.abs(E.Clock() - E.GetRuntime().startedAt - 4) < 1e-6)
+      ticks(4, 5)
+      assertTrue(math.abs(E.Clock() - E.GetRuntime().startedAt - 14) < 1e-6)
+      E.SetSimSpeed(2)
+      ticks(5, 6)
+      assertTrue(math.abs(E.Clock() - E.GetRuntime().startedAt - 16) < 1e-6)
+      -- It ends by itself, that much sooner, and the real clock is back.
+      E.SetSimSpeed(10)
+      ticks(6, 16)
+      assertFalse(E.IsSimulating())
+      assertEqual(E.Clock(123), 123)
+      E.SetSimSpeed(1)
+    end)
+
+    test("simulate: numbers only at 1x, the voice up to 2x, sound files always", function()
+      setUp(3420)
+      _G.RoomForty_Data.plans[1].cds = {
+        voice = { row = "r1", spellId = 31821, t = 20, timer = "pull", countdown = 3, note = "Voice" },
+        sound = { row = "r1", spellId = 31821, t = 40, timer = "pull", note = "Sound", soundName = "Raid Warning" },
+        quiet = { row = "r1", spellId = 31821, t = 50, timer = "pull", note = "Quiet", ttsDisabled = true },
+      }
+      local function run(speed)
+        E.SetSimSpeed(speed)
+        local counts, voiced, fell = 0, 0, 0
+        MRF.Audio.PlayCountdownTick = function() counts = counts + 1 end
+        MRF.Audio.PlayCue = function(opts)
+          if opts.soundName then assertEqual(opts.soundName, "Raid Warning") end
+          if not opts.ttsDisabled then voiced = voiced + 1 end
+          if not opts.soundName and opts.ttsDisabled and not opts.noFallback then fell = fell + 1 end
+        end
+        clock = P
+        assertTrue(E.StartSimulation(3420, 16, 0))
+        ticks(0, 52 / speed)
+        E.CancelTest()
+        return counts .. " " .. voiced .. " " .. fell
+      end
+      assertEqual(run(1), "3 2 1")
+      assertEqual(run(2), "0 2 1")
+      assertEqual(run(5), "0 0 1", "a voice line is silent, not a raid warning")
+      assertEqual(run(10), "0 0 1")
+      E.SetSimSpeed(1)
     end)
 
     test("timeline: Simulate plays the practice fight, with the changes made to it", function()
@@ -5690,7 +5769,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       _G.RoomForty_Data.plans[1].planRev = 6
       MRF.FireCallback("PLAN_UPDATED", 3420, 16)
       assertTrue(w.orphanBtn:IsShown())
-      assertEqual(w.orphanBtn.label:GetText(), "Your edits to removed lines (1)")
+      assertEqual(w.orphanBtn.label:GetText(), "Removed lines (1)")
       w.orphanBtn:Fire("OnClick")
       assertTrue(w.orphans:IsShown())
       assertEqual(w.orphanRows[1].text:GetText(), "A cooldown: moved 10 s earlier")
@@ -6135,6 +6214,42 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(writes, 0)
       assertEqual(#customs(), 0)
       assertEqual(#said, 0, "you chose to discard: no chat line")
+    end)
+
+    editorTest("editor: one Audio section says in a sentence what you hear and when", function()
+      open()
+      addAt(90)
+      local d, sec = ed().drops, ed().sections.audio
+      assertTrue(sec:IsExpanded(), "open from the start")
+      local function says(title, whole)
+        assertEqual(sec.title:GetText(), "Audio: " .. title)
+        assertEqual(ed().heard:GetText(), whole)
+      end
+      says("voice", "You hear the voice when it's due.")
+      d.sound:SetValue("Raid Warning")
+      says("Raid Warning", "You hear the sound Raid Warning instead of the voice when it's due.")
+      ed().toggles.voice:SetValue(false)
+      typeIn("early", "5")
+      says("Raid Warning, 5 s early", "You hear the sound Raid Warning 5 s before it's due.")
+      d.countdown:SetValue("5")
+      says("Raid Warning, 5 s early", "You hear the sound Raid Warning 5 s before it's due. No countdown: it would come after that.")
+      d.countdown:SetValue("8")
+      says("Raid Warning, 5 s early", "You hear the sound Raid Warning 5 s before it's due.")
+      ed().toggles.voice:SetValue(true)
+      MRF.Profile.SetOverride("audio.ttsOverSound", true)
+      typeIn("early", "")
+      says("voice", "You hear the voice when it's due.")
+      MRF.Profile.SetOverride("audio.ttsOverSound", false)
+      d.sound:SetValue("")
+      ed().toggles.voice:SetValue(false)
+      says("raid warning sound", "You hear the raid warning sound when it's due.")
+      -- What it says is what is saved.
+      d.sound:SetValue("Raid Warning")
+      typeIn("early", "5")
+      typeIn("text", "Potion")
+      press(ed().saveBtn)
+      assertEqual(customs()[1].ttsTimer, 5)
+      assertEqual(customs()[1].soundName, "Raid Warning")
     end)
 
     editorTest("timeline: an open editor follows the window's size", function()
@@ -7347,7 +7462,6 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       press(classSwatch("HUNTER"))
       assertSame(p.cell.ring._swipeColor, classList("HUNTER"))
       assertEqual(ed().caption:GetText(), "No spoken countdown", "off until you ask for it")
-      assertEqual(ed().sections.countdown.title:GetText(), "Spoken countdown: off")
       MRF.Profile.SetOverride("audio.warnStyle", "sound")
       typeIn("text", "Potion")
       assertEqual(ed().caption:GetText(), "Warning sound from 5", "the sound still comes before every line")
@@ -7515,9 +7629,15 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       b.spell:Fire("OnTabPressed")
       assertTrue(b.duration:HasFocus())
       b.duration:Fire("OnTabPressed")
-      assertTrue(b.time:HasFocus(), "the boxes in folded sections are passed over")
+      assertTrue(b.tts:HasFocus())
+      b.tts:Fire("OnTabPressed")
+      assertTrue(b.early:HasFocus())
+      b.early:Fire("OnTabPressed")
+      assertTrue(b.time:HasFocus(), "the box in the folded Glow section is passed over")
       shift = true
       b.time:Fire("OnTabPressed")
+      b.early:Fire("OnTabPressed")
+      b.tts:Fire("OnTabPressed")
       assertTrue(b.duration:HasFocus())
       b.duration:Fire("OnTabPressed")
       b.spell:Fire("OnTabPressed")
@@ -7788,7 +7908,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       ed().boxes.text:Fire("OnTextChanged", false)
       assertFalse(Editor.IsDirty())
       assertEqual(ed().hints.duration:GetText(), "seconds. Empty uses your setting (8)")
-      assertEqual(ed().hints.early:GetText(), "seconds early, for voice or sound")
+      assertEqual(ed().hints.early:GetText(), "seconds before it's due")
     end)
 
     editorTest("6.1b editor: Tab scrolls the box it lands on into view", function()
@@ -11206,8 +11326,8 @@ test("6.1b canvas: sections and lanes top to bottom, chips stacked, others folde
   local model = canvasModel()
   local layout = Canvas.Layout(model, { pps = 2, collapsed = { others = true }, playerName = "Aegispal" })
   -- A raider, then a lane for each spell by name, text-only lines last.
-  assertEqual(kinds(layout), "section:boss 8 9 7 section:mine caster:mine lines:mine lines:mine lines:mine section:own lines:own section:others")
-  local caster, own = layout.rows[6], layout.rows[11]
+  assertEqual(kinds(layout), "section:boss 8 9 7 section:mine caster:mine lines:mine lines:mine lines:mine section:others")
+  local caster = layout.rows[6]
   assertEqual(caster.label, "Aegispal")
   assertEqual(caster.foldKey, "mine:Aegispal")
   assertEqual(caster.y, 24 + 3 * 28 + 24)
@@ -11222,13 +11342,24 @@ test("6.1b canvas: sections and lanes top to bottom, chips stacked, others folde
   assertEqual(ids[1] .. " " .. ids[3], "cd:c1 cd:c2")
   near(layout.rows[8].subs[1][1].x, -20)
   near(layout.rows[7].subs[1][1].tail, 360)
-  assertEqual(own.count, 0)
-  assertEqual(own.empty, "None yet")
-  assertEqual(layout.height, caster.y + 24 + 3 * 28 + 24 + 28 + 24)
+  assertEqual(layout.rows[5].note, nil, "nothing of your own to explain")
+  assertEqual(layout.height, caster.y + 24 + 3 * 28 + 24)
+
+  -- Your own lines share those lanes; the section says what the colors mean.
+  local added = canvasModel({ personalReminders = { ["3420-16"] = { custom = {
+    ownEntry("own:1:1", { t = 90, spellId = 642 }), ownEntry("own:1:2", { t = 5 }),
+  } } } })
+  local together = Canvas.Layout(added, { pps = 2, collapsed = { others = true }, playerName = "Aegispal" })
+  assertEqual(kinds(together), "section:boss 8 9 7 section:mine caster:mine lines:mine lines:mine lines:mine lines:mine section:others")
+  assertEqual(together.rows[9].spellId, 642)
+  assertEqual(together.rows[9].count, 2, "the plan's Divine Shield and yours")
+  assertEqual(together.rows[5].count, layout.rows[5].count + 2)
+  assertTrue(string.find(together.rows[5].note, "Green: added by you", 1, true) ~= nil)
+  assertEqual(string.find(together.rows[5].note, "pasted", 1, true), nil)
 
   -- Folded, a raider is one lane with everything in it.
   local folded = Canvas.Layout(model, { pps = 2, collapsed = { others = true, ["mine:Aegispal"] = true }, playerName = "Aegispal" })
-  assertEqual(kinds(folded), "section:boss 8 9 7 section:mine lines:mine section:own lines:own section:others")
+  assertEqual(kinds(folded), "section:boss 8 9 7 section:mine lines:mine section:others")
   local mine = folded.rows[6]
   assertEqual(mine.label, "Aegispal")
   assertTrue(mine.collapsed)
@@ -11241,8 +11372,8 @@ test("6.1b canvas: sections and lanes top to bottom, chips stacked, others folde
   assertEqual(open.rows[#open.rows - 1].label, "Teammate")
   assertEqual(open.rows[#open.rows - 1].classToken, "PRIEST")
   assertEqual(open.rows[#open.rows].kind, "lines")
-  assertEqual(kinds(Canvas.Layout(model, { pps = 2, collapsed = { boss = true, mine = true, own = true, others = true } })),
-    "section:boss section:mine section:own section:others")
+  assertEqual(kinds(Canvas.Layout(model, { pps = 2, collapsed = { boss = true, mine = true, others = true } })),
+    "section:boss section:mine section:others")
 
   local hidden = { personalReminders = { ["3420-16"] = { overrides = { ["cd:c1"] = { hidden = true } } } } }
   local fold = { ["mine:You"] = true }
@@ -11254,7 +11385,7 @@ test("6.1b canvas: sections and lanes top to bottom, chips stacked, others folde
   assertEqual(#Canvas.Layout(bare, { pps = 2 }).rows, 0)
   local ownOnly = { personalReminders = { ["3420-16"] = { custom = { ownEntry("own:1:1", { t = 5 }) } } } }
   local lines = TM.Build(nil, nil, TESTER, { db = ownOnly, bossKey = "3420-16" })
-  assertEqual(kinds(Canvas.Layout(lines, { pps = 2 })), "section:own lines:own")
+  assertEqual(kinds(Canvas.Layout(lines, { pps = 2 })), "section:mine caster:mine lines:mine")
 end)
 
 test("6.1b canvas: only what is in view is picked, and the pointer finds lane and item", function()
@@ -11263,7 +11394,7 @@ test("6.1b canvas: only what is in view is picked, and the pointer finds lane an
   local function range(...) return table.concat({ Canvas.VisibleRows(layout, ...) }, ",") end
   assertEqual(range(0, 40), "1,2")
   assertEqual(range(24, 28), "2,2")
-  assertEqual(range(layout.height - 1, 100), "9,9")
+  assertEqual(range(layout.height - 1, 100), "7,7")
 
   local items = { { x = 0, w = 20, tail = 360 }, { x = 100, w = 20, tail = 0 }, { x = 500, w = 20, tail = 0 } }
   local seen = Canvas.VisibleItems(items, 360, 200, 400)
@@ -11519,13 +11650,11 @@ test("6.1b canvas: phase times come from the line, teammates are silent, empty l
     if row.kind == "lines" then empties[row.key] = row.empty end
   end
   assertEqual(empties.mine, "All hidden: use Show hidden")
-  assertEqual(empties.own, "All hidden: use Show hidden")
   model.mine, model.own = {}, {}
   for _, row in ipairs(Canvas.Layout(model, { pps = 4 }).rows) do
     if row.kind == "lines" then empties[row.key] = row.empty end
   end
-  assertEqual(empties.mine, "Nothing for you in this plan")
-  assertEqual(empties.own, "None yet")
+  assertEqual(empties.mine, "Nothing for you in this plan. Double-click a lane to add a reminder.")
 end)
 
 test("6.1b canvas: zooming in is only offered for casts that a closer zoom would part", function()

@@ -241,7 +241,7 @@ local function refreshToolbar()
   w.redoBtn:SetEnabledState(not simulating and history:CanRedo(key) ~= nil)
   local orphans = #ui.model.orphans
   w.orphanBtn[orphans > 0 and "Show" or "Hide"](w.orphanBtn)
-  w.orphanBtn:SetLabel("Your edits to removed lines (" .. orphans .. ")")
+  w.orphanBtn:SetLabel("Removed lines (" .. orphans .. ")")
   w.simBtn:SetLabel(simulating and "Stop" or "Simulate")
   w.simBtn:SetActiveState(simulating)
 end
@@ -464,7 +464,7 @@ end
 local function placeHead()
   if simulating then
     local runtime = Reminders.Engine.GetRuntime()
-    showHead(RF.Now() - runtime.startedAt)
+    showHead(Reminders.Engine.Clock() - runtime.startedAt)
   else
     showHead(Edit.StartTime())
   end
@@ -519,7 +519,7 @@ local function onPlay()
     simulationEnded()
     return
   end
-  local t = RF.Now() - runtime.startedAt
+  local t = Reminders.Engine.Clock() - runtime.startedAt
   local view = state.view
   local x = (t - view.from) * view.pps
   if (x > view.width * FOLLOW_AT or x < 0) and not ui.panX then
@@ -1123,11 +1123,22 @@ function Edit.Build(windowHost)
   w.redoBtn = button(toolbar, 668, 52, "Redo", Edit.Redo, function()
     return history:CanRedo(ui.model.bossKey) or ""
   end, "Redo (Ctrl+Y)")
-  w.orphanBtn = button(toolbar, 728, 224, "", toggleOrphans)
+  w.orphanBtn = button(toolbar, 728, 140, "", toggleOrphans, "Your edits to lines the plan no longer has")
   w.simBtn = button(toolbar, 0, 100, "Simulate", Edit.ToggleSimulate,
     "Play your reminders from the marker on the time ruler")
   w.simBtn:ClearAllPoints()
   w.simBtn:SetPoint("RIGHT", toolbar, "RIGHT", -8, 0)
+  local speeds = {}
+  for i, speed in ipairs(Reminders.Engine.SIM_SPEEDS) do
+    speeds[i] = { speed, speed .. "x" }
+  end
+  w.speedDrop = RF.Widgets.CreateDropdown(toolbar, {
+    width = 66, options = speeds, onChange = Reminders.Engine.SetSimSpeed,
+  })
+  w.speedDrop:SetPoint("RIGHT", w.simBtn, "LEFT", -4, 0)
+  w.speedDrop:SetValue(Reminders.Engine.GetSimSpeed(), true)
+  RF.Widgets.AttachTooltip(w.speedDrop, "Speed of Simulate",
+    "The voice speaks up to 2x, countdown numbers only at 1x. Sound files always play.")
 
   buildStrip(footer)
   buildOrphans()
