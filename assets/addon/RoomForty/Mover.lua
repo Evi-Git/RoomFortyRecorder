@@ -1,4 +1,4 @@
--- [RoomForty] Taint-free custom `/rf unlock` HUD Mover & Mover Inspector
+-- [RoomForty] Taint-free custom `/tk unlock` HUD Mover & Mover Inspector
 -- (Wave 6.1c — Atmospheric Glass GQ-10, Q8 arrow textures + editable X/Y).
 --
 -- Features:

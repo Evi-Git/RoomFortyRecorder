@@ -16,7 +16,7 @@ local EVENTS = {
 local frame = nil
 local registered = {}
 local running = false -- switched on and listening
-local forTest = false -- `/rf timers test blizzard` listens while switched off
+local forTest = false -- `/tk timers test blizzard` listens while switched off
 
 function Timers.IsOn()
   return RF.IsModuleEnabled("Timers") == true

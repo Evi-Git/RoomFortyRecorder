@@ -141,7 +141,7 @@ Profile.DEFAULTS = {
   ["qol.combatTimerTextSide"] = "RIGHT",
 }
 
--- Setting catalog metadata for `/rf` Search and `Overrides Only (N)` filter.
+-- Setting catalog metadata for `/tk` Search and `Overrides Only (N)` filter.
 -- Q11: plain-English labels (no internal wave numbers), `requiresModule` disables
 -- uninstalled modules cleanly. Q14: plain-English descriptions throughout.
 Profile.SCHEMA = {
@@ -153,7 +153,7 @@ Profile.SCHEMA = {
   { key = "core.snapGrid", pillar = "Core", page = "Appearance & Media", label = "Snap HUD Anchors to Grid", kind = "toggle", desc = "Aligns dragged HUD frames to the snap grid while positioning anchors." },
   { key = "core.snapSize", pillar = "Core", page = "Appearance & Media", label = "Grid Snap Step (px)", kind = "slider", min = 2, max = 20, step = 2, desc = "Pixel increment used when dragging HUD anchors with snap enabled." },
 
-  { key = "audio.enabled", pillar = "Core", page = "Audio & Muter", label = "Master Addon Audio", kind = "toggle", desc = "Turns all Room Forty sound alerts, countdowns, and spoken cues on or off." },
+  { key = "audio.enabled", pillar = "Core", page = "Audio & Muter", label = "Master Addon Audio", kind = "toggle", desc = "Turns all Toolkit sound alerts, countdowns, and spoken cues on or off." },
   { key = "audio.channel", pillar = "Core", page = "Audio & Muter", label = "Audio Channel", kind = "select", options = { { "Master", "Master" }, { "SFX", "Sound Effects" }, { "Dialog", "Dialog" } }, desc = "WoW sound channel used for alert sounds and voice pack files." },
   { key = "audio.ttsEnabled", pillar = "Core", page = "Audio & Muter", label = "Enable Spoken Voice Callouts", kind = "toggle", desc = "Speaks reminder cues one at a time in order so callouts never talk over each other." },
   { key = "audio.ttsOverSound", pillar = "Core", page = "Audio & Muter", label = "Prefer Spoken Voice Over Sound Pack", kind = "toggle", desc = "By default, recorded voice packs play first. Turn on to always use OS text-to-speech." },
@@ -222,11 +222,11 @@ Profile.SCHEMA = {
 
   { key = "qol.autoRepair", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Repair Gear at Vendors", kind = "toggle", desc = "Repairs your gear when you open a vendor who can. Chat says what it cost and, when it's certain, who paid. Hold Shift while opening the vendor to skip it." },
   { key = "qol.repairGuildBank", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Use Guild Bank for Repairs", kind = "toggle", desc = "Pays with guild bank money when your rank allows it and it covers the cost, otherwise with your own." },
-  { key = "qol.battleRes", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Tracker", kind = "toggle", desc = "Shows the battle resses left and the time to the next one, in raid boss fights and Mythic+. Move it with /rf unlock." },
+  { key = "qol.battleRes", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Tracker", kind = "toggle", desc = "Shows the battle resses left and the time to the next one, in raid boss fights and Mythic+. Move it with /tk unlock." },
   { key = "qol.battleResSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Icon Size", kind = "slider", min = 20, max = 72, step = 2, desc = "Size of the battle res icon." },
   { key = "qol.battleResFontSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Text Size", kind = "slider", min = 10, max = 32, step = 1, desc = "Size of the charge count and the time to the next res." },
   { key = "qol.battleResTextSide", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Text Side", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }, desc = "Which side of the icon the time to the next res is on." },
-  { key = "qol.combatTimer", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Combat Timer", kind = "toggle", desc = "Shows how long this fight has lasted. Move it with /rf unlock." },
+  { key = "qol.combatTimer", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Combat Timer", kind = "toggle", desc = "Shows how long this fight has lasted. Move it with /tk unlock." },
   { key = "qol.combatTimerBossOnly", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Boss Fights Only", kind = "toggle", desc = "Shows the timer in boss fights only, not for trash or a target dummy." },
   { key = "qol.combatTimerTenths", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Show Tenths", kind = "toggle", desc = "Shows tenths of a second." },
   { key = "qol.combatTimerHold", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Keep the Last Time", kind = "toggle", desc = "Leaves the final time up for 5 seconds after the fight." },
@@ -713,7 +713,7 @@ function Profile.CountGuildUpdated()
   return count
 end
 
---- Search & filter schema rows for the `/rf` Settings window.
+--- Search & filter schema rows for the `/tk` Settings window.
 function Profile.QuerySchema(opts)
   opts = opts or {}
   local query = string.lower(RF.Trim(opts.search or ""))
@@ -746,7 +746,7 @@ function Profile.QuerySchema(opts)
   return out
 end
 
--- Anchor storage helpers for `/rf unlock` Mover & Preview Mode.
+-- Anchor storage helpers for `/tk unlock` Mover & Preview Mode.
 function Profile.GetAnchor(anchorKey, defaultAnchor)
   local p = Profile.GetActiveProfile()
   local saved = p.anchors[anchorKey]

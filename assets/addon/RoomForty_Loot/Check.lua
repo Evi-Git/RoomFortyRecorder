@@ -50,7 +50,7 @@ local function report(id)
     said = nil
   elseif text ~= said or RF.ServerTime() - saidAt >= SAY_AGAIN then
     said, saidAt = text, RF.ServerTime()
-    RF.Print("Loot: these raiders must press Pass themselves. " .. text .. ". /rf ver shows everyone.")
+    RF.Print("Loot: these raiders must press Pass themselves. " .. text .. ". /tk ver shows everyone.")
   end
 end
 

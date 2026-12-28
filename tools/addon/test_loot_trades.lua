@@ -512,7 +512,7 @@ test("6.2d trades: a closed session is offered in chat once, out of combat", fun
   old.combat = false
   fire(old, "PLAYER_REGEN_ENABLED")
   W.advance(w, 1)
-  assertEqual(said(old, "1 to hand over. Type /rf loot trades."), 1)
+  assertEqual(said(old, "1 to hand over. Type /tk loot trades."), 1)
   fire(old, "BAG_UPDATE_DELAYED")
   W.advance(w, 1)
   assertEqual(said(old, "1 to hand over"), 1)
@@ -895,7 +895,7 @@ test("6.2d ledger: a damaged saved row is dropped, the others stay", function()
   assertEqual(count(rows(old)), 1)
 end)
 
-test("6.2d trades: /rf loot trades is understood, and says so when loot is off", function()
+test("6.2d trades: /tk loot trades is understood, and says so when loot is off", function()
   local w, old = raid()
   local opened = 0
   old.RF.FireCallback("CORE_READY")
@@ -908,7 +908,7 @@ test("6.2d trades: /rf loot trades is understood, and says so when loot is off",
   old.Loot.Trades.Open = real
   old.RF.SetModuleEnabled("Loot", false)
   old.Loot.Trades.Open()
-  assertEqual(said(old, "Loot council is OFF (/rf loot on)."), 1)
+  assertEqual(said(old, "Loot council is OFF (/tk loot on)."), 1)
 end)
 
 -- ---- The window ------------------------------------------------------------

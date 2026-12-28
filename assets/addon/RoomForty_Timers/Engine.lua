@@ -30,7 +30,7 @@ local lastWarningSound = nil
 local ticker = nil
 
 local fight = { sawBoss = false, guessStopped = false, estimating = false, estimateAt = nil }
-local lastPull = nil -- what `/rf timers check` tells about the last boss pull
+local lastPull = nil -- what `/tk timers check` tells about the last boss pull
 
 local function setting(key)
   return RF.Profile.Get(key)
@@ -509,7 +509,7 @@ end
 
 -- ---- Test records -----------------------------------------------------------
 
---- A made-up timer for `/rf timers test`. `spec`: key, label, duration, and
+--- A made-up timer for `/tk timers test`. `spec`: key, label, duration, and
 --- optionally counts, soonSound, hold (seconds it waits at 0 for its "cast").
 function Engine.AddMadeUp(spec)
   local now = RF.Now()
@@ -627,7 +627,7 @@ function Engine.Tick(now)
   sleepIfIdle()
 end
 
---- The last boss pull's numbers, for `/rf timers check`. Memory only.
+--- The last boss pull's numbers, for `/tk timers check`. Memory only.
 function Engine.LastPull()
   return lastPull
 end

@@ -1,4 +1,4 @@
--- [RoomForty] `/rf` 4-Pillar Settings Window & Slash Command Router
+-- [RoomForty] `/tk` 4-Pillar Settings Window & Slash Command Router
 -- (Wave 6.1c — Atmospheric Glass GQ-10 / GQ-11 widget kit).
 --
 -- Addresses QA findings:
@@ -172,7 +172,7 @@ local function ensureContextCards(parent)
     height = 26,
     variant = "secondary",
     tooltipTitle = "Paste Raid Note",
-    tooltip = "Open the note paste window (/rf paste) to apply a raid note locally or share it with the raid.",
+    tooltip = "Open the note paste window (/tk paste) to apply a raid note locally or share it with the raid.",
     onClick = function()
       RF.FireCallback("OPEN_PASTE_DIALOG")
     end,
@@ -185,7 +185,7 @@ local function ensureContextCards(parent)
     height = 26,
     variant = "accent",
     tooltipTitle = "Push Plan to Raid",
-    tooltip = "Sends your active boss plan to the raid immediately (/rf push). Raid Leader or Assistant required.",
+    tooltip = "Sends your active boss plan to the raid immediately (/tk push). Raid Leader or Assistant required.",
     onClick = function()
       RF.FireCallback("PUSH_LIVE_PLAN")
       Settings.Refresh()
@@ -199,7 +199,7 @@ local function ensureContextCards(parent)
     height = 26,
     variant = "secondary",
     tooltipTitle = "Clear Live Push & Pasted Notes",
-    tooltip = "Removes live-pushed raid overrides and pasted notes, so only your synced guild plans are left (/rf push clear).",
+    tooltip = "Removes live-pushed raid overrides and pasted notes, so only your synced guild plans are left (/tk push clear).",
     onClick = function()
       RF.FireCallback("CLEAR_LIVE_PUSH", "")
       Settings.Refresh()
@@ -213,7 +213,7 @@ local function ensureContextCards(parent)
     height = 26,
     variant = "secondary",
     tooltipTitle = "Clear Pasted Notes",
-    tooltip = "Removes only the notes you pasted (/rf paste clear). Live pushes and synced guild plans stay.",
+    tooltip = "Removes only the notes you pasted (/tk paste clear). Live pushes and synced guild plans stay.",
     onClick = function()
       RF.FireCallback("CLEAR_PASTED_NOTES")
       Settings.Refresh()
@@ -535,7 +535,7 @@ local function renderRows()
       mb:SetPoint("TOPLEFT", child, "TOPLEFT", 10, y)
       mb:SetPoint("TOPRIGHT", child, "TOPRIGHT", -10, y)
       mb.title:SetText("RoomForty " .. activePillarDef.id .. " — Not Installed Yet")
-      mb.desc:SetText("Not installed yet — arrives with a later Room Forty Toolkit update. These controls will unlock automatically once the module is installed.")
+      mb.desc:SetText("Not installed yet — arrives with a later Toolkit update. These controls will unlock automatically once the module is installed.")
       mb:Show()
       y = y - 74
     elseif ui.pillar == "Reminders" and ui.page == "Live Push & Paste" then
@@ -991,8 +991,8 @@ local function ensureWindow()
     width = 940,
     height = 620,
     headerHeight = 44,
-    title = "Room Forty",
-    subtitle = "v" .. RF.VERSION,
+    title = "Toolkit",
+    subtitle = "by Room Forty · v" .. RF.VERSION,
   })
   ui.frame = f
 
@@ -1013,7 +1013,7 @@ local function ensureWindow()
           tostring(s.week or "?"), s.planCount, string.sub(tostring(s.bundleHash or ""), 1, 8)
         ))
       else
-        RF.Print("Not synced yet. Run Room Forty Toolkit and type /reload in game.")
+        RF.Print("Not synced yet. Run the Toolkit app and type /reload in game.")
       end
     end,
   })
@@ -1107,7 +1107,7 @@ local function ensureWindow()
     width = 188,
     height = 26,
     variant = "secondary",
-    tooltipTitle = "Raid Version Matrix (/rf ver)",
+    tooltipTitle = "Raid Version Matrix (/tk ver)",
     tooltip = "See who in your group has the addon, which version, the plans and loot, and their other raid addons.",
     onClick = function()
       if RF.ReadyCheck then
@@ -1122,7 +1122,7 @@ local function ensureWindow()
     width = 188,
     height = 26,
     variant = "secondary",
-    tooltipTitle = "HUD Mover (/rf unlock)",
+    tooltipTitle = "HUD Mover (/tk unlock)",
     tooltip = "Open the pixel-nudge Mover Inspector for all registered HUD anchors.",
     onClick = function()
       if RF.Mover then
@@ -1138,7 +1138,7 @@ local function ensureWindow()
     height = 24,
     fontSize = 11,
     variant = "ghost",
-    tooltipTitle = "Live Test (/rf test)",
+    tooltipTitle = "Live Test (/tk test)",
     tooltip = "Runs a 25-second live reminder & voice test. Click again or press Esc to stop it.",
     onClick = function()
       RF.FireCallback("RUN_LIVE_TEST")
@@ -1199,7 +1199,7 @@ function Settings.Toggle()
   end
 end
 
--- ---- Slash Command Router (`/rf`) ------------------------------------------
+-- ---- Slash Command Router (`/tk`) ------------------------------------------
 
 local function handleSlash(msg)
   local trimmed = RF.Trim(msg or "")
@@ -1302,13 +1302,15 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /rf (settings) · /rf preview · /rf unlock · /rf lock · /rf test [cancel] · /rf qol [test [cancel]] · /rf ver · /rf status · /rf boss [id|next] · /rf timeline [test|boss [difficulty]] · /rf profile [name|spec <name>] · /rf push [clear] · /rf paste [clear] · /rf personal [test [cancel]|clear] · /rf pull [s|cancel] · /rf break [m|cancel] · /rf timers [on|off|test|check|stats] · /rf loot [on|off|test|answer|council|trades|add] · /rf mute")
+    RF.Print("Commands: /tk (settings) · /tk preview · /tk unlock · /tk lock · /tk test [cancel] · /tk qol [test [cancel]] · /tk ver · /tk status · /tk boss [id|next] · /tk timeline [test|boss [difficulty]] · /tk profile [name|spec <name>] · /tk push [clear] · /tk paste [clear] · /tk personal [test [cancel]|clear] · /tk pull [s|cancel] · /tk break [m|cancel] · /tk timers [on|off|test|check|stats] · /tk loot [on|off|test|answer|council|trades|add] · /tk mute")
   end
 end
 
 if RF.IsWoW then
-  _G.SLASH_ROOMFORTY1 = "/rf"
-  _G.SLASH_ROOMFORTY2 = "/roomforty"
+  _G.SLASH_ROOMFORTY1 = "/tk"
+  _G.SLASH_ROOMFORTY2 = "/toolkit"
+  _G.SLASH_ROOMFORTY3 = "/rf" -- what it was before 0.2.8
+  _G.SLASH_ROOMFORTY4 = "/roomforty"
   _G.SlashCmdList.ROOMFORTY = handleSlash
   RF.RegisterCallback("SETTING_CHANGED", Settings, function()
     Settings.Refresh()

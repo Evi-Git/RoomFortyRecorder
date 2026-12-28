@@ -1174,7 +1174,7 @@ local function autoOpen()
   return best
 end
 
---- `/rf loot council`
+--- `/tk loot council`
 function Council.Command()
   local newest = View.Sessions()[1]
   if newest then
@@ -1185,7 +1185,7 @@ function Council.Command()
   elseif not Setup.AmCouncil() then
     RF.PrintError("The council window is for the loot council.")
   elseif not Loot.IsEnabled() then
-    RF.PrintError("The loot council is off (/rf loot on).")
+    RF.PrintError("The loot council is off (/tk loot on).")
   else
     RF.Print("No loot session yet.")
   end

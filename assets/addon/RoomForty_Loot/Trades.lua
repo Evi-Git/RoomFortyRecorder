@@ -626,7 +626,7 @@ local function warn(list)
         local who = e.holder == me and "" or (displayName(e.holder, roster) .. " has it. ")
         RF.PrintError(string.format("%s%s for %s: %s%d min left to trade. %s", who, itemName(e.l),
           displayName(e.winner, roster), e.about and "about " or "", math.max(1, math.floor(left / 60)),
-          e.holder == me and "/rf loot trades" or ""))
+          e.holder == me and "/tk loot trades" or ""))
       end
     end
   end
@@ -655,7 +655,7 @@ local function offer(list)
     end
   end
   for _, sid in ipairs(fresh) do d.lootOffered[sid] = true end
-  if fresh[1] then RF.Print(string.format("%d to hand over. Type /rf loot trades.", n)) end
+  if fresh[1] then RF.Print(string.format("%d to hand over. Type /tk loot trades.", n)) end
   for sid in pairs(d.lootOffered) do
     if not Loot.Sessions()[sid] then d.lootOffered[sid] = nil end
   end
@@ -825,10 +825,10 @@ local function show()
   redraw()
 end
 
---- `/rf loot trades` and the council window's Trades button.
+--- `/tk loot trades` and the council window's Trades button.
 function Trades.Open()
   if not Loot.IsEnabled() and #entries() == 0 then
-    RF.Print("Loot council is OFF (/rf loot on).")
+    RF.Print("Loot council is OFF (/tk loot on).")
     return
   end
   if inEncounter then

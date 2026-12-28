@@ -1,4 +1,4 @@
--- [RoomForty] `/rf ver` Version/PlanRev Audit + Personal Ready Check Bar
+-- [RoomForty] `/tk ver` Version/PlanRev Audit + Personal Ready Check Bar
 -- (Wave 6.1a — Midnight 12.1.7).
 --
 -- Checks on READY_CHECK (100% personal, zero combat taint):
@@ -6,7 +6,7 @@
 --   * Well Fed aura active
 --   * Raid Buffs present for classes in the current group
 --   * Gateway Control Shard (item 188152) bound on an action bar
---   * Broadcasts version + active planRev when queried via `/rf ver`
+--   * Broadcasts version + active planRev when queried via `/tk ver`
 
 local RF = _G.RoomForty
 local RC = {}
@@ -389,7 +389,7 @@ function RC.HideAssignmentsSoon()
   end)
 end
 
--- ---- `/rf ver` Raid Version & Sync Matrix (Q17 + GQ-12 RF.VersionCheckerMatrix) ----
+-- ---- `/tk ver` Raid Version & Sync Matrix (Q17 + GQ-12 RF.VersionCheckerMatrix) ----
 
 local ADDON_SHORT_LABELS = {
   BigWigs = "BigWigs",
@@ -1194,7 +1194,7 @@ if RF.IsWoW then
   frame:RegisterEvent("PLAYER_REGEN_DISABLED")
   frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-      -- Register Ready Check anchor at login so `/rf unlock` can position it right away.
+      -- Register Ready Check anchor at login so `/tk unlock` can position it right away.
       ensureAuditFrame()
       if RF.Comms then
         RC.RegisterHandlers()

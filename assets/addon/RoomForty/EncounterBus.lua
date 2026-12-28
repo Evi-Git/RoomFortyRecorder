@@ -392,7 +392,7 @@ end
 
 local PULL_MAX_SECONDS = 60
 
--- Number typed after `/rf pull` or `/rf break`: nothing = the default, a cancel word = 0,
+-- Number typed after `/tk pull` or `/tk break`: nothing = the default, a cancel word = 0,
 -- and nil for anything else, so a typo never starts a timer for the whole raid.
 local function parseTimerArg(input, default)
   local text = string.lower(RF.Trim(tostring(input or "")))
@@ -405,13 +405,13 @@ local function parseTimerArg(input, default)
   return string.match(text, "^%d+%.?%d*$") and tonumber(text) or nil
 end
 
---- `/rf pull [seconds]` (0, cancel, stop or off cancels). Returns true when the pull
+--- `/tk pull [seconds]` (0, cancel, stop or off cancels). Returns true when the pull
 --- timer was sent.
 function Bus.RequestPull(input)
   local typed = parseTimerArg(input, 10)
   local sec = typed and math.floor(typed)
   if not sec or sec > PULL_MAX_SECONDS or (typed > 0 and sec < 1) then
-    RF.PrintError("Use /rf pull <1-60 seconds>, or /rf pull cancel.")
+    RF.PrintError("Use /tk pull <1-60 seconds>, or /tk pull cancel.")
     return false
   end
   if type(IsInRaid) == "function" and IsInRaid() and not RF.IsOfficer() then
@@ -474,7 +474,7 @@ function Bus.StartBreak(seconds, sender)
   return true
 end
 
---- Tell BigWigs and DBM users about a break started with `/rf break`.
+--- Tell BigWigs and DBM users about a break started with `/tk break`.
 local function sendBossModBreak(sec)
   if type(IsInGroup) ~= "function" or not IsInGroup() then
     return false
@@ -510,13 +510,13 @@ function Bus.HandleBossModMessage(message, channel, sender)
   return Bus.StartBreak(sec, sender)
 end
 
---- `/rf break [minutes]` (0, cancel, stop or off cancels). Returns true when the
+--- `/tk break [minutes]` (0, cancel, stop or off cancels). Returns true when the
 --- break was sent.
 function Bus.RequestBreak(input)
   local minutes = parseTimerArg(input, 5)
   local sec = minutes and math.floor(minutes * 60)
   if not sec or sec > BREAK_MAX_SECONDS or (minutes > 0 and sec < BREAK_MIN_SECONDS) then
-    RF.PrintError("Use /rf break <1-60 minutes>, or /rf break cancel.")
+    RF.PrintError("Use /tk break <1-60 minutes>, or /tk break cancel.")
     return false
   end
   local inGroup = type(IsInGroup) == "function" and IsInGroup()

@@ -1069,7 +1069,7 @@ function Loot.OnRosterUpdate()
   changed(nil, nil)
 end
 
--- ---- Actions (the windows and /rf loot test call these) --------------------
+-- ---- Actions (the windows and /tk loot test call these) --------------------
 
 local function base36(n)
   local digits, out = "0123456789abcdefghijklmnopqrstuvwxyz", ""

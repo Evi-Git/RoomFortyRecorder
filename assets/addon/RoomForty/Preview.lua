@@ -2,7 +2,7 @@
 -- (Wave 6.1c — GQ-11 + TimelineReminders tr-26 / tr-27 layout).
 --
 -- Features:
---   * One-click Preview Mode (`/rf preview` or Settings header button) hides
+--   * One-click Preview Mode (`/tk preview` or Settings header button) hides
 --     the settings shell and shows 5 draggable Atmospheric Glass anchors:
 --       1. Icons         (`remindersIcons`)
 --       2. Big Text      (`remindersText`)

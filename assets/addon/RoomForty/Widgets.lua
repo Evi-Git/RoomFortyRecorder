@@ -1,7 +1,7 @@
 -- [RoomForty] Shared Atmospheric Glass Lua Widget Kit (Wave 6.1c — Midnight 12.1.7).
 --
 -- Reusable, taint-free UI primitives designed for Settings, Preview Mode,
--- Version Matrix, Paste Modal, and upcoming PR 4 `/rf timeline`, `_Timers`,
+-- Version Matrix, Paste Modal, and upcoming PR 4 `/tk timeline`, `_Timers`,
 -- `_QoL`, and `_Auras` pages:
 --   * Independent Escape sub-dialog stack (PopDialog / PushDialog — Esc closes
 --     only the topmost dialog without closing parents or tainting combat keys).
@@ -649,7 +649,7 @@ function Widgets.CreateWindowShell(opts)
   local titleText = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   titleText:SetPoint("LEFT", accentDot, "RIGHT", 8, 0)
   RF.Theme.StyleFontString(titleText, opts.titleSize or 15, "textPrimary", "window")
-  titleText:SetText(opts.title or "Room Forty")
+  titleText:SetText(opts.title or "Toolkit")
   f.titleText = titleText
 
   local subtitleText = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

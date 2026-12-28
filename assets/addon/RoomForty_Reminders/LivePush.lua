@@ -1,14 +1,14 @@
--- [RoomForty_Reminders] Officer Live Push (zero /reload) & `/rf paste` Modal
+-- [RoomForty_Reminders] Officer Live Push (zero /reload) & `/tk paste` Modal
 -- (Wave 6.1a — Midnight 12.1.7).
 --
 -- Features (Wave 6 Contract Invariants 2 & 3):
 --   * Officers push active boss plans over `RF40` (`PLAN_PUSH`) manually via
---     `/rf push` or automatically on Ready Check when their `planRev` is newer.
+--     `/tk push` or automatically on Ready Check when their `planRev` is newer.
 --   * Strictly lockdown-gated through `RoomForty.Comms`.
 --   * Receivers accept ONLY when `incoming.planRev > current.planRev` (within a
 --     raid week; an earlier week's push never plays) and
 --     immediately recompile active reminders & Static Raid Note without `/reload`.
---   * `/rf paste` escape hatch parses NSRT / Viserio / Toolkit notes locally
+--   * `/tk paste` escape hatch parses NSRT / Viserio / Toolkit notes locally
 --     or broadcasts them to the raid with a live packet-budget preview.
 
 local RF = _G.RoomForty
@@ -128,7 +128,7 @@ function LivePush.PushActive(silent)
 end
 
 --- Clear live-push overrides AND pasted notes for one bossKey or all bosses
---- (`/rf push clear [bossKey]`; C5, Q2): afterwards only synced guild plans and the
+--- (`/tk push clear [bossKey]`; C5, Q2): afterwards only synced guild plans and the
 --- raider's own custom reminders are left.
 function LivePush.ClearLivePush(bossKey)
   local cleared = Reminders.PlanMerge.ClearLivePush(bossKey)
@@ -150,7 +150,7 @@ function LivePush.ClearLivePush(bossKey)
   return cleared, pastes
 end
 
---- Clear only pasted notes (`/rf paste clear`, Settings button).
+--- Clear only pasted notes (`/tk paste clear`, Settings button).
 function LivePush.ClearPastedNotes()
   local cleared = Reminders.PlanMerge.ClearPaste(nil)
   RF.Print(string.format("Cleared %d pasted note%s.", cleared, cleared == 1 and "" or "s"))
@@ -335,7 +335,7 @@ local function openPasteModal()
       height = 26,
       variant = "secondary",
       tooltipTitle = "Apply Locally Only",
-      tooltip = "Adds this note to your own reminders, on top of the guild plan. Remove it with /rf paste clear.",
+      tooltip = "Adds this note to your own reminders, on top of the guild plan. Remove it with /tk paste clear.",
       onClick = function()
         LivePush.ApplyPastedNote(f.edit:GetText() or "", false)
         f:Hide()

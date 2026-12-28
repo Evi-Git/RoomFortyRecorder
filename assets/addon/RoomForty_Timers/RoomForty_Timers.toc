@@ -1,6 +1,6 @@
 ## Interface: 120107, 120105, 120100
-## Title: Room Forty Timers
-## Notes: Room Forty boss timers: sounds, countdowns and a line after each pull, from Blizzard's encounter timeline.
+## Title: Toolkit - Timers
+## Notes: Boss timers: sounds, countdowns and a line after each pull, from Blizzard's encounter timeline.
 ## Author: Room Forty
 ## Version: 0.2.7
 ## Dependencies: RoomForty

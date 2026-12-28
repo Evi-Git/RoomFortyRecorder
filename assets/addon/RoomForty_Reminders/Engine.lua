@@ -1,7 +1,7 @@
 -- [RoomForty_Reminders] Encounter & Test Reminder Scheduler (Wave 6.1a).
 --
 -- Pure-logic scheduler (`Engine.Evaluate`) paired with WoW `OnUpdate` ticker
--- (0.05s cadence during encounters or `/rf test`). Fires `OGG > TTS > Sound`
+-- (0.05s cadence during encounters or `/tk test`). Fires `OGG > TTS > Sound`
 -- cues and `5-4-3-2-1` countdowns via `RoomForty.Audio`.
 --
 -- `Evaluate` runs 20 times a second for a whole pull, so it must not create
@@ -39,7 +39,7 @@ local runtime = {
   warnedAt = nil, -- when the shared warning sound last played
   activeVisible = {},
   activeGlows = {},
-  -- A `/rf timeline` simulation: `{ endAt }` in seconds from its pull, else nil.
+  -- A `/tk timeline` simulation: `{ endAt }` in seconds from its pull, else nil.
   -- It is also `testMode`, so everything that leaves a test alone leaves it alone.
   sim = nil,
 }
@@ -124,7 +124,7 @@ local function compilePlan(plan, timeline, bossKey, identity, db)
   })
 end
 
---- Load a boss plan (e.g. on zone-in, boss preview, `/rf boss`, or encounter start).
+--- Load a boss plan (e.g. on zone-in, boss preview, `/tk boss`, or encounter start).
 function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit)
   -- Loading a boss takes the runtime back, so a simulation ends first.
   Engine.StopSimulation()
@@ -178,7 +178,7 @@ function Engine.ShowAssignments()
   RF.ReadyCheck.ShowAssignments(lines)
 end
 
---- Recompile what is loaded after a setting, push or paste changed. `/rf test`
+--- Recompile what is loaded after a setting, push or paste changed. `/tk test`
 --- owns the runtime while it plays, so it only gets redrawn.
 function Engine.Reload()
   if runtime.testMode then
@@ -268,7 +268,7 @@ function Engine.ListAvailableBosses()
   return list
 end
 
---- Switch active boss plan manually via `/rf boss [id|next]` (C17).
+--- Switch active boss plan manually via `/tk boss [id|next]` (C17).
 function Engine.SelectBoss(arg)
   local bosses = Engine.ListAvailableBosses()
   if #bosses == 0 then
@@ -277,7 +277,7 @@ function Engine.SelectBoss(arg)
   end
   local trimmed = RF.Trim(tostring(arg or ""))
   if trimmed ~= "" then
-    -- Picking a boss ends `/rf test` or a simulation, so the pick is what stays.
+    -- Picking a boss ends `/tk test` or a simulation, so the pick is what stays.
     Engine.CancelTest()
   end
   if trimmed == "" then
@@ -287,7 +287,7 @@ function Engine.SelectBoss(arg)
       local mark = (b.encounterId == runtime.encounterId and b.difficultyId == runtime.difficultyId) and "*" or ""
       parts[#parts + 1] = mark .. b.key
     end
-    RF.Print("Loaded bosses: " .. table.concat(parts, ", ") .. " (use /rf boss <id> or /rf boss next)")
+    RF.Print("Loaded bosses: " .. table.concat(parts, ", ") .. " (use /tk boss <id> or /tk boss next)")
     return true
   end
   if string.lower(trimmed) == "next" then
@@ -521,7 +521,7 @@ function Engine.StopSession()
   if RF.Widgets then
     safely(RF.Widgets.HideTestBar, "live")
   end
-  -- Q6: `/rf test` loads sample rows into the runtime; put back what was there.
+  -- Q6: `/tk test` loads sample rows into the runtime; put back what was there.
   if preTest then
     safely(Engine.LoadBoss, preTest.encounterId, preTest.difficultyId, nil, true)
   else
@@ -568,7 +568,7 @@ function Engine.SetSimSpeed(speed, now)
   simSpeed = tonumber(speed) or 1
 end
 
---- What comes in those last seconds: numbers aloud, or the sound picked in `/rf`.
+--- What comes in those last seconds: numbers aloud, or the sound picked in `/tk`.
 function Engine.WarningName()
   return getSetting("audio.warnStyle", "countdown") == "sound" and "Warning sound" or "Spoken countdown"
 end
@@ -830,7 +830,7 @@ function Engine.IsTestRunning()
   return runtime.testMode == true
 end
 
---- Stop a running `/rf test` at once, voice included. False when none is running.
+--- Stop a running `/tk test` at once, voice included. False when none is running.
 function Engine.CancelTest()
   if not runtime.testMode then
     return false
@@ -848,12 +848,12 @@ function Engine.IsSimulating()
   return runtime.sim ~= nil
 end
 
---- `CancelTest` for a simulation only: a running `/rf test` is left alone.
+--- `CancelTest` for a simulation only: a running `/tk test` is left alone.
 function Engine.StopSimulation()
   return runtime.sim ~= nil and Engine.CancelTest()
 end
 
---- `/rf test` and the Settings button: start, or stop when one is already running.
+--- `/tk test` and the Settings button: start, or stop when one is already running.
 function Engine.HandleTestCommand(arg)
   if RF.IsCancelWord(arg) then
     if not Engine.CancelTest() then
@@ -870,7 +870,7 @@ function Engine.HandleTestCommand(arg)
   Engine.RunLiveTest()
 end
 
--- What `/rf test` and a simulation share: they take the runtime over until
+-- What `/tk test` and a simulation share: they take the runtime over until
 -- `StopSession` loads the boss that was there again. The plan is a stand-in for
 -- encounter 0, so a ready check has nothing to push.
 local function takeOver(startedAt, difficultyId, reminders)
@@ -911,7 +911,7 @@ local function announceTest(barLabel)
   RF.FireCallback("LIVE_TEST_CHANGED", true)
 end
 
---- Run `/rf test` 25-second synthetic reminder simulation out of raid.
+--- Run `/tk test` 25-second synthetic reminder simulation out of raid.
 function Engine.RunLiveTest(now)
   Engine.StopSimulation()
   if runtime.active and not runtime.testMode then
@@ -919,7 +919,7 @@ function Engine.RunLiveTest(now)
     return false
   end
   if not RF.IsModuleEnabled("Reminders") then
-    RF.PrintError("Reminders are turned off in /rf settings.")
+    RF.PrintError("Reminders are turned off in /tk settings.")
     return false
   end
   if type(InCombatLockdown) == "function" and InCombatLockdown() then
@@ -934,18 +934,18 @@ function Engine.RunLiveTest(now)
     { id = "test-3", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 21, t = 21, absT = 21, spellId = 31821, text = "Aura Mastery + Healthstone", countdown = 5, duration = 10 },
   }
   takeOver(t, 16, sample)
-  runtime.staticLines = { "Live Test Mode — drag frames with /rf unlock" }
-  RF.Print("Running 25s live reminder test. Esc or /rf test stops it.")
+  runtime.staticLines = { "Live Test Mode — drag frames with /tk unlock" }
+  RF.Print("Running 25s live reminder test. Esc or /tk test stops it.")
   announceTest("REMINDER TEST RUNNING")
   Engine.Evaluate(t)
   return true
 end
 
--- ---- Simulate (`/rf timeline`) ---------------------------------------------
+-- ---- Simulate (`/tk timeline`) ---------------------------------------------
 
 local function simulationBlocked()
   if not RF.IsModuleEnabled("Reminders") then
-    return "Reminders are turned off in /rf settings."
+    return "Reminders are turned off in /tk settings."
   end
   local bus = RF.EncounterBus and RF.EncounterBus.GetState()
   if (runtime.active and not runtime.testMode) or (bus and bus.inEncounter)
@@ -1124,7 +1124,7 @@ function Reminders:OnEnable()
 end
 
 function Reminders:OnDisable()
-  Engine.CancelTest() -- `/rf test` or a simulation, queued speech included
+  Engine.CancelTest() -- `/tk test` or a simulation, queued speech included
   Engine.StopSession()
   if Reminders.Display and Reminders.Display.HideAll then
     Reminders.Display.HideAll()
@@ -1173,7 +1173,7 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("PULL_STARTED", Engine, function(_, sec)
-    Engine.CancelTest() -- `/rf test` or a simulation
+    Engine.CancelTest() -- `/tk test` or a simulation
     if RF.IsModuleEnabled("Reminders") and not runtime.active then
       Engine.StartPullCountdown(sec)
     end

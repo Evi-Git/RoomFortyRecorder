@@ -1,9 +1,9 @@
--- [RoomForty_Reminders] `/rf personal` helper for the personal layer (Wave 6).
+-- [RoomForty_Reminders] `/tk personal` helper for the personal layer (Wave 6).
 --
---   /rf personal                                  per boss: overrides, added lines, pasted lines
---   /rf personal test [encounterId] [difficultyId] mute + retime two of your cooldowns (for a /reload check)
---   /rf personal test cancel                      undo exactly what the test changed (also after a /reload)
---   /rf personal clear <encounterId> [difficultyId] clear the personal layer of one boss
+--   /tk personal                                  per boss: overrides, added lines, pasted lines
+--   /tk personal test [encounterId] [difficultyId] mute + retime two of your cooldowns (for a /reload check)
+--   /tk personal test cancel                      undo exactly what the test changed (also after a /reload)
+--   /tk personal clear <encounterId> [difficultyId] clear the personal layer of one boss
 --
 -- Storage and the server reconcile live in PlanMerge.lua; this file is only the
 -- chat front end until the in-game editor (6.1b) exists.
@@ -69,8 +69,8 @@ function Personal.Summary(dbOverride)
   return lines
 end
 
---- Boss for `/rf personal test` without ids: the one the Reminders module has loaded
---- (what `/rf boss` / zone-in picked), else the first plan in Data.lua.
+--- Boss for `/tk personal test` without ids: the one the Reminders module has loaded
+--- (what `/tk boss` / zone-in picked), else the first plan in Data.lua.
 function Personal.DefaultBoss()
   local Engine = Reminders.Engine
   if Engine and Engine.GetActivePlan then
@@ -181,7 +181,7 @@ function Personal.RunTest(encId, diffId)
   else
     RF.Print("Only one cooldown of yours here, so nothing to retime.")
   end
-  RF.Print("Now /reload so the Toolkit picks it up. /rf personal test cancel undoes it.")
+  RF.Print("Now /reload so the Toolkit picks it up. /tk personal test cancel undoes it.")
   if Reminders.Engine and Reminders.Engine.Reload then
     Reminders.Engine.Reload()
   end
@@ -195,7 +195,7 @@ function Personal.Run(rest)
   if sub == "" then
     local lines = Personal.Summary()
     if #lines == 0 then
-      RF.Print("Nothing personal yet. Open /rf timeline to see and change your lines.")
+      RF.Print("Nothing personal yet. Open /tk timeline to see and change your lines.")
     end
     for i = 1, #lines do
       RF.Print(lines[i])
@@ -206,7 +206,7 @@ function Personal.Run(rest)
     Personal.RunTest(tonumber(a), tonumber(b))
   elseif sub == "clear" then
     if not a then
-      RF.PrintError("Usage: /rf personal clear <encounterId> [difficultyId]")
+      RF.PrintError("Usage: /tk personal clear <encounterId> [difficultyId]")
       return
     end
     local key = Reminders.PlanMerge.BossKey(tonumber(a), tonumber(b) or 16)
@@ -216,7 +216,7 @@ function Personal.Run(rest)
       Reminders.Engine.Reload()
     end
   else
-    RF.Print("Usage: /rf personal · /rf personal test [encounterId] [difficultyId] · /rf personal test cancel · /rf personal clear <encounterId> [difficultyId]")
+    RF.Print("Usage: /tk personal · /tk personal test [encounterId] [difficultyId] · /tk personal test cancel · /tk personal clear <encounterId> [difficultyId]")
   end
 end
 

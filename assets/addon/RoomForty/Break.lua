@@ -1,6 +1,6 @@
 -- [RoomForty] Raid break bar + chat lines (QA Q7; Wave 6.1c).
 --
--- Only shows what `RoomForty.EncounterBus` says: breaks can come from `/rf break`
+-- Only shows what `RoomForty.EncounterBus` says: breaks can come from `/tk break`
 -- (here or on another client), or from a BigWigs/DBM break in the same raid.
 
 local RF = _G.RoomForty
@@ -168,7 +168,7 @@ if RF.IsWoW then
   local driver = CreateFrame("Frame")
   driver:RegisterEvent("PLAYER_LOGIN")
   driver:SetScript("OnEvent", function()
-    -- Register and style the bar at login so `/rf unlock` can place it before any break.
+    -- Register and style the bar at login so `/tk unlock` can place it before any break.
     Break.Refresh()
   end)
   local accum = 0

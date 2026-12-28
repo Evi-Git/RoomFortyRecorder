@@ -1,4 +1,4 @@
--- [RoomForty_Reminders] Editing and Simulate in the `/rf timeline` window (6.1b
+-- [RoomForty_Reminders] Editing and Simulate in the `/tk timeline` window (6.1b
 -- part b2): selecting a line and its actions, dragging, undo and redo and their
 -- keys, edits to removed lines, and the playhead.
 --

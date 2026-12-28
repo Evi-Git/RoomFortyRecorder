@@ -23,8 +23,8 @@ local MAX_HEIGHT = 668
 local ANCHOR = { point = "TOPLEFT", relPoint = "CENTER", x = 260, y = 320 }
 
 local open = false -- we mean to be on screen
-local manual = false -- opened by /rf loot answer: the clock doesn't close it
-local onScreen = false -- our own Show, so /rf unlock's or a fight's Hide isn't read as the raider's
+local manual = false -- opened by /tk loot answer: the clock doesn't close it
+local onScreen = false -- our own Show, so /tk unlock's or a fight's Hide isn't read as the raider's
 local encounter, resumeAt = false, 0
 local queued, ticking, asked = false, false, false -- asked: the command came mid-fight
 local retrying = false
@@ -724,7 +724,7 @@ schedule = function()
   end)
 end
 
---- `/rf loot answer`: open it, also after the answer time.
+--- `/tk loot answer`: open it, also after the answer time.
 function Popup.Open()
   local view = Popup.Collect(true)
   if #view.rows == 0 and #view.others == 0 then

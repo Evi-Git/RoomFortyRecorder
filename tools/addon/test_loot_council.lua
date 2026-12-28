@@ -456,7 +456,7 @@ t.mocked(function(mock)
     w.group = { "Raider" }
     local c = W.client(w, "Raider", nil, true, setup, FILES)
     c.RF.FireCallback("CORE_READY")
-    c.RF.FireCallback("LOOT_CMD", "council") -- as `/rf loot council` arrives
+    c.RF.FireCallback("LOOT_CMD", "council") -- as `/tk loot council` arrives
     assertTrue(string.find(c.chat[#c.chat], "for the loot council", 1, true) ~= nil)
     c.env.RoomForty_Data.loot.setup = nil
     c.Loot.Command("council")

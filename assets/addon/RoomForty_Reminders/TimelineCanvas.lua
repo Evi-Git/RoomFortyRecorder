@@ -1,4 +1,4 @@
--- [RoomForty_Reminders] The `/rf timeline` canvas (Wave 6.1b part b1): where
+-- [RoomForty_Reminders] The `/tk timeline` canvas (Wave 6.1b part b1): where
 -- everything goes, and how it is drawn.
 --
 -- The first half is pure (no frames, tested headlessly); the renderer at the end
@@ -738,7 +738,7 @@ end
 --- (one is picked), `plan`, `source`, `timeline`, `lines` (how many of the raider's).
 function Canvas.State(s)
   if type(s.data) ~= "table" then
-    return "noData", "No synced data yet. Run Room Forty Toolkit, then /reload."
+    return "noData", "No synced data yet. Run the Toolkit app, then /reload."
   elseif s.data.status == "serverUnsupported" then
     return "serverOld", "The guild server needs an update before plans can sync. Tell an officer."
   elseif not s.boss then

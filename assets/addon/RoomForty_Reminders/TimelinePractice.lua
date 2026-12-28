@@ -1,4 +1,4 @@
--- [RoomForty_Reminders] The practice fight of `/rf timeline test`: a made-up boss with
+-- [RoomForty_Reminders] The practice fight of `/tk timeline test`: a made-up boss with
 -- a plan for whoever is looking, to try the timeline, its editor and Simulate on.
 --
 -- Its lines, and every change made to them, live in a table of their own that is
