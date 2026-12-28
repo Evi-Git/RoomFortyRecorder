@@ -116,10 +116,11 @@ function Reminders:GetHighestPlanRev()
   return highest
 end
 
-local function compilePlan(plan, timeline, bossKey, identity)
+local function compilePlan(plan, timeline, bossKey, identity, db)
   return Reminders.PlanMerge.CompilePlan(plan, timeline, identity, {
     includeShared = getSetting("reminders.showShared", false),
     bossKey = bossKey,
+    db = db,
   })
 end
 
@@ -530,6 +531,21 @@ function Engine.StopSession()
   RF.FireCallback("LIVE_TEST_CHANGED", false)
 end
 
+--- Seconds a reminder without a countdown of its own is warned before; 0 is not at
+--- all. The spoken numbers are asked for (`audio.countdownEvery`); whoever picked the
+--- warning sound gets it before every reminder.
+function Engine.DefaultCountdown()
+  if getSetting("audio.warnStyle", "countdown") ~= "sound" and getSetting("audio.countdownEvery", false) ~= true then
+    return 0
+  end
+  return tonumber(getSetting("audio.countdownFrom", 5)) or 5
+end
+
+--- What comes in those last seconds: numbers aloud, or the sound picked in `/rf`.
+function Engine.WarningName()
+  return getSetting("audio.warnStyle", "countdown") == "sound" and "Warning sound" or "Spoken countdown"
+end
+
 --- Compute remaining seconds for a reminder entry given current runtime clocks.
 --- Returns `remaining` (number) or `nil` if the reminder's phase hasn't started yet.
 function Engine.RemainingFor(rem, now)
@@ -642,7 +658,7 @@ function Engine.Evaluate(now)
 
   local defaultLookahead = tonumber(getSetting("reminders.lookahead", 8)) or 8
   local maxVisible = tonumber(getSetting("reminders.maxVisible", 6)) or 6
-  local defaultCountdown = tonumber(getSetting("audio.countdownFrom", 5)) or 5
+  local defaultCountdown = Engine.DefaultCountdown()
   local glowEnabled = RF.Glow ~= nil and getSetting("reminders.glowUnits", true) ~= false
   local countdownLead = RF.Audio and RF.Audio.GetCountdownLead() or 0
   local warnWithSound = getSetting("audio.warnStyle", "countdown") == "sound"
@@ -950,7 +966,7 @@ end
 -- What a pull from 0:00 would have played before `t` counts as played: callouts,
 -- countdown numbers and warning sounds. A line right at `t` still plays.
 local function markPlayed(t)
-  local countdownFrom = tonumber(getSetting("audio.countdownFrom", 5)) or 5
+  local countdownFrom = Engine.DefaultCountdown()
   local lead = RF.Audio and RF.Audio.GetCountdownLead() or 0
   for i = 1, #runtime.reminders do
     local rem = runtime.reminders[i]
@@ -981,9 +997,15 @@ function Engine.StartSimulation(encounterId, difficultyId, from, now)
   if (tonumber(encounterId) or 0) <= 0 then
     return false, "No boss to play yet."
   end
-  local plan, _, timeline = Reminders.PlanMerge.SelectActivePlan(encounterId, difficultyId)
+  local Practice = Reminders.TimelinePractice
+  local plan, _, timeline, db
+  if Practice and Practice.Is(encounterId) then
+    plan, timeline, db = Practice.Get(difficultyId)
+  else
+    plan, _, timeline = Reminders.PlanMerge.SelectActivePlan(encounterId, difficultyId)
+  end
   local bossKey = Reminders.PlanMerge.BossKey(encounterId, difficultyId)
-  local lines, allLines, staticLines = compilePlan(plan, timeline, bossKey, RF.GetPlayerIdentity())
+  local lines, allLines, staticLines = compilePlan(plan, timeline, bossKey, RF.GetPlayerIdentity(), db)
   if #lines == 0 then
     return false, "No reminders of yours to play on this boss."
   end

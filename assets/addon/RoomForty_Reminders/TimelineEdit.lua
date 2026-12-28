@@ -1025,9 +1025,9 @@ local function tagLayer(above)
   return f
 end
 
-local function buildStrip(footer, width)
+local function buildStrip(footer)
   local strip = CreateFrame("Frame", "RoomFortyTimelineSelection", footer)
-  strip:SetSize(width, footer:GetHeight())
+  strip:SetHeight(footer:GetHeight())
   strip:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
   strip:Hide()
   w.strip = strip
@@ -1038,7 +1038,7 @@ local function buildStrip(footer, width)
   w.resetBtn = button(strip, 472, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
   -- Yours can be deleted, a plan line only reset: they share the place.
   w.deleteBtn = button(strip, 472, 104, "Delete", Edit.DeleteSelected, "Delete your line (Undo brings it back)")
-  w.info = label(strip, 11, "statusAmber", 584, width - 592)
+  w.info = label(strip, 11, "statusAmber", 584, 1)
   w.info:SetWordWrap(true) -- the longest explanations take the footer's second line
   w.info:SetMaxLines(2)
   -- Escape hides the strip (the top dialog): that deselects. Hidden with the
@@ -1051,10 +1051,10 @@ local function buildStrip(footer, width)
   end)
 end
 
-local function buildOrphans(toolbar)
+local function buildOrphans()
   local pop = CreateFrame("Frame", "RoomFortyTimelineOrphans", ui.frame.body, "BackdropTemplate")
   pop:SetSize(520, 200)
-  pop:SetPoint("TOPLEFT", toolbar, "BOTTOMLEFT", 628, -2)
+  pop:SetPoint("TOPRIGHT", w.orphanBtn, "BOTTOMRIGHT", 0, -7) -- inside the smallest window
   pop:SetFrameLevel(ui.mouse:GetFrameLevel() + 80) -- over the editor (+30) and its spell list (+60)
   pop:EnableMouse(true)
   RF.Theme.ApplyGlassFrame(pop, "bgShell", { hairlineKey = "accentCyan" })
@@ -1095,6 +1095,16 @@ local function toggleOrphans()
   end
 end
 
+--- The window has another size: our parts follow it.
+function Edit.Resized()
+  local stripW = host.footer:GetWidth() - 216
+  w.strip:SetWidth(stripW)
+  w.info:SetWidth(stripW - 592)
+  w.guide:SetHeight(ui.mouse:GetHeight())
+  w.headLine:SetHeight(ui.mouse:GetHeight())
+  Editor.Resized()
+end
+
 --- Add our parts to the window the first time it is built. `windowHost`: `ui`,
 --- `state`, `toolbar`, `footer`, `ruler` (a mouse frame), `above` and `below` (how
 --- far the window reaches past the lanes), `pointer`, `redraw`, `rebuild`, `buildModel`.
@@ -1114,17 +1124,19 @@ function Edit.Build(windowHost)
     return history:CanRedo(ui.model.bossKey) or ""
   end, "Redo (Ctrl+Y)")
   w.orphanBtn = button(toolbar, 728, 224, "", toggleOrphans)
-  w.simBtn = button(toolbar, toolbar:GetWidth() - 108, 100, "Simulate", Edit.ToggleSimulate,
+  w.simBtn = button(toolbar, 0, 100, "Simulate", Edit.ToggleSimulate,
     "Play your reminders from the marker on the time ruler")
+  w.simBtn:ClearAllPoints()
+  w.simBtn:SetPoint("RIGHT", toolbar, "RIGHT", -8, 0)
 
-  buildStrip(footer, footer:GetWidth() - 216)
-  buildOrphans(toolbar)
+  buildStrip(footer)
+  buildOrphans()
 
   local ghostHost = CreateFrame("Frame", nil, ui.cursorHost)
   ghostHost:SetAllPoints(ui.cursorHost)
   w.ghost = Canvas.NewGhost(ghostHost)
-  w.guide = mark(ui.cursorHost, 1, ui.mouse:GetHeight(), 0.22, 0.74, 0.97, 1)
-  w.headLine = mark(ui.cursorHost, 2, ui.mouse:GetHeight(), 0.98, 0.75, 0.14, 1)
+  w.guide = mark(ui.cursorHost, 1, 1, 0.22, 0.74, 0.97, 1)
+  w.headLine = mark(ui.cursorHost, 2, 1, 0.98, 0.75, 0.14, 1)
   -- One frame per tag, so a tag's text can't show through the box over it: the
   -- cursor's time at the bottom, then the marker's, then the drag's.
   w.headHost, w.badgeHost = tagLayer(1), tagLayer(2)
@@ -1132,6 +1144,8 @@ function Edit.Build(windowHost)
   w.headText = darkText(w.headHost, w.headTag)
   w.badge = mark(w.badgeHost, 60, 18, 0.22, 0.74, 0.97, 1)
   w.badgeText = darkText(w.badgeHost, w.badge)
+
+  Edit.Resized()
 
   local ruler = host.ruler
   w.ruler = ruler

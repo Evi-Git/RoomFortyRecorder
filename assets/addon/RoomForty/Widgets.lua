@@ -1060,6 +1060,22 @@ local function ensureDropdownCatcher()
   return c
 end
 
+-- A list longer than this gets a search box on top.
+local SEARCH_FROM = 12
+local SEARCH_H = 28
+
+--- Whether every word typed is somewhere in `label`, whatever the case. Color codes
+--- in a SharedMedia name don't count.
+function Widgets.MatchesSearch(label, typed)
+  label = string.lower((string.gsub(string.gsub(label, "|[cC]%x%x%x%x%x%x%x%x", ""), "|[rR]", "")))
+  for word in string.gmatch(string.lower(typed or ""), "%S+") do
+    if not string.find(label, word, 1, true) then
+      return false
+    end
+  end
+  return true
+end
+
 function Widgets.CreateDropdown(parent, opts)
   opts = opts or {}
   dropdownCounter = dropdownCounter + 1
@@ -1100,6 +1116,9 @@ function Widgets.CreateDropdown(parent, opts)
     Widgets.PushDialog(self, menuName)
   end)
   menu:HookScript("OnHide", function(self)
+    if self.search then
+      self.search:ClearFocus()
+    end
     Widgets.PopDialog(self, true)
     if activeDropdownCatcher then
       activeDropdownCatcher:Hide()
@@ -1135,27 +1154,91 @@ function Widgets.CreateDropdown(parent, opts)
     btn.label:SetText(findLabel(btn._value))
   end
 
-  local function populateMenu()
+  local populateMenu
+
+  local function choose(value)
+    btn:SetValue(value, false)
+    Widgets.CloseAllDropdowns()
+  end
+
+  local function optionOf(opt)
+    if type(opt) == "table" then
+      return opt[1], opt[2] or tostring(opt[1])
+    end
+    return opt, tostring(opt)
+  end
+
+  -- Made for the first long list; a short one later hides it.
+  local function searchBox()
+    if not menu.search then
+      menu.search = Widgets.CreateEditBox(menu, {
+        height = 22, placeholder = "Search", showClear = true,
+        onTextChanged = function()
+          if menu:IsShown() then
+            populateMenu()
+          end
+        end,
+        onEnter = function()
+          if menu._matches and menu._matches[1] ~= nil then
+            choose(optionOf(menu._matches[1]))
+          end
+        end,
+        onEscape = Widgets.CloseAllDropdowns,
+      })
+      -- `/rf` stays open in combat, and the box would keep the movement keys.
+      menu.search:RegisterEvent("PLAYER_REGEN_DISABLED")
+      menu.search:SetScript("OnEvent", function(self)
+        self:ClearFocus()
+      end)
+      menu.search:SetPoint("TOPLEFT", menu, "TOPLEFT", 5, -5)
+      menu.search:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -5, -5)
+      menu.none = menu:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      menu.none:SetPoint("TOPLEFT", menu, "TOPLEFT", 12, -(SEARCH_H + 10))
+      RF.Theme.StyleFontString(menu.none, 11.5, "textMuted", "window")
+      menu.none:SetText("Nothing found")
+    end
+    return menu.search
+  end
+
+  function populateMenu()
     for i = 1, #menu._rows do
       menu._rows[i]:Hide()
     end
-    local count = #btn._options
+    local options, searching = btn._options, #btn._options > SEARCH_FROM
+    if searching then
+      local typed = searchBox():GetText() or ""
+      if typed ~= "" then
+        options = {}
+        for i = 1, #btn._options do
+          local _, name = optionOf(btn._options[i])
+          if Widgets.MatchesSearch(name, typed) then
+            options[#options + 1] = btn._options[i]
+          end
+        end
+      end
+    end
+    if menu.search then
+      menu.search[searching and "Show" or "Hide"](menu.search)
+      menu.none[searching and #options == 0 and "Show" or "Hide"](menu.none)
+    end
+    menu._matches = options
+    local count = #options
     local rowH = 24
+    local above = searching and SEARCH_H or 0
     local maxVisible = math.min(count, 10)
     local menuW = math.max(btn:GetWidth() or width, opts.menuWidth or width)
-    menu:SetSize(menuW, math.max(rowH + 8, maxVisible * rowH + 8))
+    menu:SetSize(menuW, above + math.max(rowH + 8, maxVisible * rowH + 8))
 
     if not menu.scrollWrap then
       menu.scrollWrap = Widgets.CreateScrollContainer(menu, { top = 4, bottom = 4, left = 4, right = 4 })
     end
+    menu.scrollWrap.container:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -(above + 4))
     local child = menu.scrollWrap.child
     child:SetWidth(menuW - 14)
 
     local pal = RF.Theme.GetPalette()
     for i = 1, count do
-      local opt = btn._options[i]
-      local ov = type(opt) == "table" and opt[1] or opt
-      local ol = type(opt) == "table" and (opt[2] or tostring(opt[1])) or tostring(opt)
+      local ov, ol = optionOf(options[i])
       local row = menu._rows[i]
       if not row then
         row = CreateFrame("Button", nil, child)
@@ -1206,8 +1289,7 @@ function Widgets.CreateDropdown(parent, opts)
         end
       end)
       row:SetScript("OnClick", function()
-        btn:SetValue(ov, false)
-        Widgets.CloseAllDropdowns()
+        choose(ov)
       end)
       row:Show()
     end
@@ -1258,6 +1340,9 @@ function Widgets.CreateDropdown(parent, opts)
       return
     end
     Widgets.CloseAllDropdowns()
+    if menu.search then
+      menu.search:SetText("")
+    end
     populateMenu()
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -1)
@@ -1267,6 +1352,10 @@ function Widgets.CreateDropdown(parent, opts)
     end
     activeDropdownMenu = menu
     menu:Show()
+    -- Type at once. Not in combat: the box would take the movement keys.
+    if menu.search and menu.search:IsShown() and not (type(InCombatLockdown) == "function" and InCombatLockdown()) then
+      menu.search:SetFocus()
+    end
   end)
 
   btn:SetScript("OnEnter", function(self)

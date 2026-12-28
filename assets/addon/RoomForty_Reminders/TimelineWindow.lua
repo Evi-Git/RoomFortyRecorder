@@ -20,8 +20,14 @@ local VIEW_H = BODY_H - TOOLBAR_H - Canvas.RULER_H - FOOTER_H
 local ZOOM_STEP = 1.25
 local SCROLL_STEP = Canvas.ROW_H * 2
 local DIFFICULTIES = { { 17, "LFR" }, { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" } }
-local SOURCES = { data = "Synced plan", livePush = "Pushed by an officer", paste = "Pasted note" }
-Window.VIEW_H = VIEW_H
+local SOURCES = {
+  data = "Synced plan", livePush = "Pushed by an officer", paste = "Pasted note",
+  practice = "Made up, to try things out: your changes here are gone after /reload",
+}
+-- No smaller: the toolbar and the reminder editor have to fit.
+local MIN_W, MIN_H = 1066, 500
+local GRIP = 16
+Window.VIEW_H = VIEW_H -- at the usual size
 
 -- Kept while the window is closed, so it opens where it was.
 local state = {
@@ -33,6 +39,20 @@ local journal = nil
 
 function Window.FitScale(screenWidth, screenHeight)
   return math.min(1, screenWidth * 0.96 / WIDTH, screenHeight * 0.94 / HEIGHT)
+end
+
+--- The largest size that fits the screen at `scale`.
+function Window.MaxSize(screenWidth, screenHeight, scale)
+  return math.max(WIDTH, math.floor(screenWidth * 0.98 / scale)), math.max(HEIGHT, math.floor(screenHeight * 0.96 / scale))
+end
+
+-- The practice fight, when this session has loaded its file (new ones need a restart).
+local function practice()
+  return Reminders.TimelinePractice
+end
+
+local function isPractice(encounterId)
+  return practice() ~= nil and practice().Is(encounterId)
 end
 
 function Window.GetState()
@@ -113,6 +133,9 @@ local function planName(encounterId)
 end
 
 function Window.BossName(encounterId)
+  if isPractice(encounterId) then
+    return practice().NAME
+  end
   return planName(encounterId) or readJournal().names[encounterId] or ("Boss " .. encounterId)
 end
 
@@ -215,8 +238,8 @@ local function draw()
   if ui.stale or ui.layout.pps ~= view.pps then
     relayout()
   end
-  state.scrollY = math.max(0, math.min(state.scrollY, ui.layout.height - VIEW_H))
-  local scene = { layout = ui.layout, model = ui.model, view = view, scrollY = state.scrollY, height = VIEW_H }
+  state.scrollY = math.max(0, math.min(state.scrollY, ui.layout.height - ui.viewH))
+  local scene = { layout = ui.layout, model = ui.model, view = view, scrollY = state.scrollY, height = ui.viewH }
   Edit.Decorate(scene)
   ui.marks = ui.renderer.Draw(scene)
   ui.range:SetText(Canvas.FormatTime(view.from) .. " to " .. Canvas.FormatTime(view.from + view.width / view.pps))
@@ -245,7 +268,7 @@ end
 
 -- A fitted view stays fitted, a zoomed one stays where it was.
 local function keepView(old, model)
-  local view = Reminders.TimelineModel.NewView({ width = Canvas.LANES_W, minT = model.minT, maxT = model.maxT })
+  local view = Reminders.TimelineModel.NewView({ width = ui.lanesW, minT = model.minT, maxT = model.maxT })
   if old and old.pps > old.width / (old.maxT - old.minT) + 1e-9 then
     view.from, view.pps = old.from, old.pps
     Reminders.TimelineModel.Pan(view, 0) -- back inside the new range
@@ -264,8 +287,11 @@ local function refreshToolbar(bosses, source)
     options[#options + 1] = { b.encounterId, label }
     listed = listed or b.encounterId == state.encounterId
   end
-  if state.encounterId and not listed then
+  if state.encounterId and not listed and not isPractice(state.encounterId) then
     options[#options + 1] = { state.encounterId, Window.BossName(state.encounterId) }
+  end
+  if practice() then
+    options[#options + 1] = { practice().ENCOUNTER_ID, practice().NAME }
   end
   ui.bossDrop:SetOptions(options)
   ui.bossDrop:SetValue(state.encounterId, true)
@@ -280,13 +306,17 @@ function Window.BuildModel()
   local PlanMerge = Reminders.PlanMerge
   local encounterId, difficultyId = state.encounterId, state.difficultyId
   local plan, source, timeline
-  if encounterId then
+  local db = not encounterId and {} or nil -- no boss: nothing of yours to show or change
+  if isPractice(encounterId) then
+    plan, timeline, db = practice().Get(difficultyId)
+    source = "practice"
+  elseif encounterId then
     plan, source, timeline = PlanMerge.SelectActivePlan(encounterId, difficultyId)
   end
   local identity = RF.GetPlayerIdentity()
   local model = Reminders.TimelineModel.Build(plan, timeline, identity, {
     bossKey = encounterId and PlanMerge.BossKey(encounterId, difficultyId) or "none",
-    db = not encounterId and {} or nil, -- no boss: nothing of yours to show or change
+    db = db,
   })
   return model, plan, source, timeline, identity
 end
@@ -300,7 +330,7 @@ function Window.Rebuild()
   ui.identity, ui.model, ui.stale = identity, model, true
   state.view = keepView(state.view, model)
   ui.stateCode, ui.message = Canvas.State({
-    data = RF.GetData(), boss = state.encounterId ~= nil, plan = plan, source = source,
+    data = source == "practice" and {} or RF.GetData(), boss = state.encounterId ~= nil, plan = plan, source = source,
     timeline = timeline, lines = #model.mine + #model.own,
   })
   refreshToolbar(Window.Bosses(), source)
@@ -362,7 +392,7 @@ end
 local function hover(x, y)
   local view = state.view
   local laneX = x and x - Canvas.NAMES_W
-  local inside = ui.hovering and not Edit.IsDragging() and laneX and laneX >= 0 and laneX <= view.width and y >= 0 and y <= VIEW_H
+  local inside = ui.hovering and not Edit.IsDragging() and laneX and laneX >= 0 and laneX <= view.width and y >= 0 and y <= ui.viewH
   if inside then
     ui.cursor:ClearAllPoints()
     ui.cursor:SetPoint("TOPLEFT", ui.cursorHost, "TOPLEFT", laneX, 0)
@@ -520,6 +550,103 @@ local function button(parent, x, width, text, onClick, tooltip)
   return b
 end
 
+-- Give every part its place for the size the window has now.
+local function arrange()
+  local width, height = ui.frame:GetWidth(), ui.frame:GetHeight()
+  local bodyW, bodyH = width - (WIDTH - BODY_W), height - (HEIGHT - BODY_H)
+  ui.viewH = bodyH - (BODY_H - VIEW_H)
+  ui.lanesW = bodyW - Canvas.NAMES_W
+  local p = ui.parts
+  p.toolbar:SetWidth(bodyW)
+  p.footer:SetWidth(bodyW)
+  p.footer:ClearAllPoints()
+  p.footer:SetPoint("TOPLEFT", ui.frame.body, "TOPLEFT", 0, -(bodyH - FOOTER_H))
+  p.rulerClip:SetWidth(ui.lanesW)
+  p.ruler:SetWidth(ui.lanesW)
+  p.namesClip:SetHeight(ui.viewH)
+  p.lanesClip:SetSize(ui.lanesW, ui.viewH)
+  ui.mouse:SetSize(bodyW, ui.viewH)
+  ui.cursor:SetHeight(ui.viewH)
+  ui.empty:SetWidth(ui.lanesW - 80)
+  ui.help:SetWidth(bodyW - 230 - GRIP)
+end
+
+local function savedSize()
+  local saved = RF.Profile.GetDB().timelineWindow
+  if type(saved) == "table" then
+    return tonumber(saved.w), tonumber(saved.h)
+  end
+end
+
+-- The frame has another size: from the grip (every frame while it is held) or from us.
+local function onSizeChanged()
+  arrange()
+  Edit.Resized()
+  if ui.model then
+    state.view = keepView(state.view, ui.model)
+    ui.stale = true
+    redraw()
+  end
+end
+
+-- `nil` is the usual size.
+local function setSize(width, height)
+  ui.frame:SetSize(
+    math.max(MIN_W, math.min(width or WIDTH, ui.maxW)), math.max(MIN_H, math.min(height or HEIGHT, ui.maxH)))
+  onSizeChanged() -- the game may only say so on the next frame
+end
+
+local function stopSizing()
+  if ui.sizing then
+    ui.sizing = false
+    ui.frame:StopMovingOrSizing()
+    RF.Profile.GetDB().timelineWindow = {
+      w = math.floor(ui.frame:GetWidth() + 0.5), h = math.floor(ui.frame:GetHeight() + 0.5),
+    }
+  end
+end
+
+local function buildGrip(f)
+  local grip = CreateFrame("Button", nil, f)
+  grip:SetSize(GRIP, GRIP)
+  grip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 3)
+  grip:SetFrameLevel(ui.mouse:GetFrameLevel() + 20)
+  local tex = grip:CreateTexture(nil, "OVERLAY")
+  tex:SetAllPoints(grip)
+  tex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  grip:SetScript("OnEnter", function()
+    tex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    if type(GameTooltip) == "table" then
+      GameTooltip:SetOwner(grip, "ANCHOR_TOPLEFT")
+      GameTooltip:AddLine("Drag to resize")
+      GameTooltip:AddLine("Double-click: back to the usual size", 1, 1, 1)
+      GameTooltip:Show()
+    end
+  end)
+  local function leave()
+    tex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    if type(GameTooltip) == "table" and GameTooltip:IsOwned(grip) then
+      GameTooltip:Hide()
+    end
+  end
+  grip:SetScript("OnLeave", leave)
+  grip:SetScript("OnHide", leave) -- combat closes the window under the pointer
+  grip:SetScript("OnMouseDown", function(_, mouseButton)
+    if mouseButton == "LeftButton" then
+      RF.Widgets.CloseAllDropdowns() -- they hang where the toolbar was
+      ui.sizing = true
+      f:StartSizing("BOTTOMRIGHT")
+    end
+  end)
+  grip:SetScript("OnMouseUp", stopSizing)
+  grip:SetScript("OnDoubleClick", function()
+    stopSizing()
+    setSize()
+    RF.Profile.GetDB().timelineWindow = nil
+  end)
+  ui.grip = grip
+end
+
 -- Another boss or difficulty picked from the toolbar: changes in the editor are
 -- asked about first, with the shown boss still named while it asks.
 local function pick(encounterId, difficultyId)
@@ -535,6 +662,7 @@ local function pick(encounterId, difficultyId)
 end
 
 local function onClose()
+  stopSizing()
   ui.frame:StopMovingOrSizing()
   Edit.Close()
   ui.hovering, ui.panX = false, nil
@@ -589,6 +717,7 @@ local function build()
   end)
   -- The header is the only drag handle: a right-drag on the lanes pans them.
   f:SetMovable(true)
+  f:SetResizable(true)
   f:SetToplevel(true)
   f.header:EnableMouse(true)
   f.header:RegisterForDrag("LeftButton")
@@ -638,7 +767,7 @@ local function build()
   label(corner, 10.5, "textMuted", "LEFT", 10, Canvas.NAMES_W - 20):SetText("Time from the pull")
   local rulerInner, rulerClip = clipped(f.body, Canvas.NAMES_W, TOOLBAR_H, Canvas.LANES_W, Canvas.RULER_H)
   local top = TOOLBAR_H + Canvas.RULER_H
-  local namesInner = clipped(f.body, 0, top, Canvas.NAMES_W, VIEW_H)
+  local namesInner, namesClip = clipped(f.body, 0, top, Canvas.NAMES_W, VIEW_H)
   local lanesInner, lanesClip = clipped(f.body, Canvas.NAMES_W, top, Canvas.LANES_W, VIEW_H)
   ui.renderer = Canvas.NewRenderer(namesInner, lanesInner, rulerInner)
 
@@ -664,7 +793,7 @@ local function build()
   ui.help = label(footer, 11, "textSecondary", "LEFT", 10, BODY_W - 230)
   ui.helpText = "Drag: retime (Shift: fine)  ·  Click: options  ·  Wheel: zoom  ·  Right-drag: move  ·  Time ruler: start point"
   ui.help:SetText(ui.helpText)
-  ui.range = label(footer, 11, "textSecondary", "RIGHT", -10, 200)
+  ui.range = label(footer, 11, "textSecondary", "RIGHT", -(GRIP + 6), 190)
 
   local mouse = box(f.body, 0, top, BODY_W, VIEW_H)
   mouse:SetFrameLevel(lanesInner:GetFrameLevel() + 20)
@@ -687,11 +816,19 @@ local function build()
 
   local ruler = box(f.body, Canvas.NAMES_W, TOOLBAR_H, Canvas.LANES_W, Canvas.RULER_H)
   ruler:SetFrameLevel(mouse:GetFrameLevel())
+  ui.parts = {
+    toolbar = toolbar, footer = footer, ruler = ruler,
+    rulerClip = rulerClip, namesClip = namesClip, lanesClip = lanesClip,
+  }
+  arrange()
   Edit.Build({
     ui = ui, state = state, toolbar = toolbar, footer = footer, ruler = ruler,
     above = HEADER_H + TOOLBAR_H + Canvas.RULER_H + 4, below = FOOTER_H + 4,
     pointer = pointer, redraw = redraw, rebuild = Window.Rebuild, buildModel = Window.BuildModel,
   })
+
+  buildGrip(f)
+  f:SetScript("OnSizeChanged", onSizeChanged)
 
   f:RegisterEvent("PLAYER_REGEN_DISABLED")
   f:RegisterEvent("ENCOUNTER_START")
@@ -736,8 +873,12 @@ function Window.Open(encounterId, difficultyId)
   if encounterId then
     choose(encounterId, tonumber(difficultyId))
   end
-  local scale = Window.FitScale(UIParent:GetWidth(), UIParent:GetHeight())
+  local screenW, screenH = UIParent:GetWidth(), UIParent:GetHeight()
+  local scale = Window.FitScale(screenW, screenH)
   ui.frame:SetScale(scale)
+  ui.maxW, ui.maxH = Window.MaxSize(screenW, screenH, scale)
+  ui.frame:SetResizeBounds(MIN_W, MIN_H, ui.maxW, ui.maxH)
+  setSize(savedSize())
   ui.bossDrop.menu:SetScale(scale)
   ui.diffDrop.menu:SetScale(scale)
   ui.frame:Show()
@@ -765,12 +906,19 @@ function Window.SetBoss(encounterId, difficultyId)
   Reminders.TimelineEditor.Restore()
 end
 
---- `/rf timeline [boss id] [difficulty id]`.
+--- `/rf timeline [boss id] [difficulty id]`, or `/rf timeline test` for the practice fight.
 function Window.Command(rest)
   rest = RF.Trim(rest or "")
+  if string.lower(rest) == "test" then
+    if not practice() then
+      RF.Print("The practice fight is new: restart WoW once to load it.")
+      return false
+    end
+    return Window.Open(practice().ENCOUNTER_ID)
+  end
   local encounterId, difficultyId = string.match(rest, "^(%d+)%s*(%d*)$")
   if rest ~= "" and not bossId(encounterId) then
-    RF.Print("Use /rf timeline, or /rf timeline <boss id> <14, 15, 16 or 17>.")
+    RF.Print("Use /rf timeline, /rf timeline test, or /rf timeline <boss id> <14, 15, 16 or 17>.")
     return false
   end
   return Window.Open(tonumber(encounterId), tonumber(difficultyId))

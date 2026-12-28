@@ -2749,6 +2749,9 @@ local function runMockedWoWTests(extraTests, only)
     end
     function f:HasFocus() return self._focused == true end
     function f:StartMoving() self._moving = true end
+    function f:SetResizable(v) self._resizable = v end
+    function f:SetResizeBounds(...) self._bounds = { ... } end
+    function f:StartSizing(point) self._sizing = point end
     function f:StopMovingOrSizing() self._moving = false end
     function f:SetScript(ev, fn) self._scripts[ev] = fn end
     function f:HookScript(ev, fn)
@@ -2852,6 +2855,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/NoteParser.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/PlanMerge.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TimelineModel.lua")
+  loadAddonFile("assets/addon/RoomForty_Reminders/TimelinePractice.lua")
   local engineTicker
   do
     local create = _G.CreateFrame
@@ -3871,7 +3875,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       local state, ui = Window.GetState()
       local labels = {}
       for _, option in ipairs(ui.bossDrop._options) do labels[#labels + 1] = option[2] end
-      assertEqual(table.concat(labels, ", "), "Journal Second, Named By Plan, Boss 3400 (your lines), Journal Boss (no plan)")
+      assertEqual(table.concat(labels, ", "), "Journal Second, Named By Plan, Boss 3400 (your lines), Journal Boss (no plan), "
+        .. "Practice fight (test plan)")
       assertEqual(state.encounterId, 3420, "the first planned boss")
       assertEqual(state.difficultyId, 16)
       assertEqual(ui.frame.subtitleText:GetText(), "Synced plan")
@@ -4372,6 +4377,158 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       _G.GameTooltip = realTooltip
     end)
 
+    -- Drag the corner until the window is `w` by `h`, as the game does it.
+    local function resize(ui, w, h)
+      ui.grip:Fire("OnMouseDown", "LeftButton")
+      assertEqual(ui.frame._sizing, "BOTTOMRIGHT")
+      ui.frame:SetSize(w, h)
+      ui.frame:Fire("OnSizeChanged", w, h)
+      ui.grip:Fire("OnMouseUp", "LeftButton")
+    end
+
+    test("timeline: dragging the corner resizes every part, and the size is kept", function()
+      setUp(bigRaid())
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      local w = MRem.TimelineEdit.Frames()
+      assertEqual(ui.frame:GetWidth() .. "x" .. ui.frame:GetHeight(), "1160x660")
+      assertEqual(state.view.width, Canvas.LANES_W)
+      assertEqual(ui.viewH, Window.VIEW_H)
+      assertEqual(table.concat(ui.frame._bounds, ","), "1066,500," .. ui.maxW .. "," .. ui.maxH)
+      state.collapsed = { others = false }
+      Window.Rebuild()
+      state.scrollY = 99999
+      Window.Rebuild()
+      assertTrue(state.scrollY > 0)
+      resize(ui, 1360, 760)
+      assertEqual(state.view.width, Canvas.LANES_W + 200)
+      near(state.view.pps, state.view.width / (state.view.maxT - state.view.minT), "a fitted view fills the new width")
+      assertEqual(ui.viewH, Window.VIEW_H + 100)
+      assertEqual(state.scrollY, ui.layout.height - ui.viewH, "no gap under the last row")
+      local p = ui.parts
+      assertEqual(p.lanesClip:GetWidth() .. "x" .. p.lanesClip:GetHeight(), Canvas.LANES_W + 200 .. "x" .. ui.viewH)
+      assertEqual(p.namesClip:GetHeight(), ui.viewH)
+      assertEqual(p.rulerClip:GetWidth(), Canvas.LANES_W + 200)
+      assertEqual(p.ruler:GetWidth(), Canvas.LANES_W + 200)
+      assertEqual(p.toolbar:GetWidth(), 1356)
+      assertEqual(p.footer:GetWidth(), 1356)
+      assertEqual(p.footer._points[1].y, -(760 - 38 - 4 - 36), "the footer stays at the bottom")
+      assertEqual(ui.mouse:GetWidth() .. "x" .. ui.mouse:GetHeight(), "1356x" .. ui.viewH)
+      assertEqual(ui.cursor:GetHeight(), ui.viewH)
+      assertEqual(w.guide:GetHeight(), ui.viewH)
+      assertEqual(w.headLine:GetHeight(), ui.viewH)
+      assertEqual(w.strip:GetWidth(), 1356 - 216)
+      -- Zoomed in, the times on the left stay put.
+      ui.zoomInBtn:Fire("OnClick"); ui.zoomInBtn:Fire("OnClick")
+      local pps, from = state.view.pps, state.view.from
+      resize(ui, 1200, 600)
+      near(state.view.pps, pps); near(state.view.from, from)
+      -- Kept for the next time, also after a /reload.
+      assertEqual(_G.RoomFortyDB.timelineWindow.w .. "x" .. _G.RoomFortyDB.timelineWindow.h, "1200x600")
+      Window.Close()
+      ui.frame:SetSize(1160, 660)
+      Window.Open()
+      assertEqual(ui.frame:GetWidth() .. "x" .. ui.frame:GetHeight(), "1200x600")
+      assertEqual(ui.viewH, Window.VIEW_H - 60)
+      -- A double-click brings the usual size back.
+      ui.grip:Fire("OnDoubleClick")
+      assertEqual(ui.frame:GetWidth() .. "x" .. ui.frame:GetHeight(), "1160x660")
+      assertEqual(ui.viewH, Window.VIEW_H)
+      assertEqual(_G.RoomFortyDB.timelineWindow, nil)
+    end)
+
+    test("timeline: a saved size never leaves the screen or gets too small, and closing ends a resize", function()
+      setUp(raid())
+      Window.Open(3420, 16)
+      local _, ui = Window.GetState()
+      for _, case in ipairs({ { w = 99999, h = 99999 }, { w = 5, h = 5 }, { w = "x" }, "broken" }) do
+        _G.RoomFortyDB.timelineWindow = case
+        Window.Close(); Window.Open()
+        local w, h = ui.frame:GetWidth(), ui.frame:GetHeight()
+        assertTrue(w >= 1066 and w <= ui.maxW and h >= 500 and h <= ui.maxH, w .. "x" .. h)
+      end
+      assertEqual(table.concat({ Window.MaxSize(1920, 1080, 1) }, "x"), "1881x1036")
+      assertEqual(table.concat({ Window.MaxSize(800, 600, 0.5) }, "x"), "1568x1152")
+      _G.RoomFortyDB.timelineWindow = nil
+      ui.grip:Fire("OnMouseDown", "LeftButton")
+      ui.frame:SetSize(1200, 700)
+      ui.frame:Fire("OnSizeChanged", 1200, 700)
+      ui.frame:Fire("OnEvent", "PLAYER_REGEN_DISABLED")
+      assertFalse(Window.IsOpen())
+      assertEqual(_G.RoomFortyDB.timelineWindow.w, 1200)
+      assertFalse(ui.sizing)
+      -- The corner's tooltip goes with the window, someone else's doesn't.
+      local realTip, owner, hidden = _G.GameTooltip, nil, 0
+      _G.GameTooltip = { SetOwner = function(_, o) owner = o end, AddLine = function() end, Show = function() end,
+        Hide = function() hidden = hidden + 1 end, IsOwned = function(_, o) return owner == o end }
+      ui.grip:Fire("OnEnter"); ui.grip:Fire("OnHide")
+      owner = "other"; ui.grip:Fire("OnHide")
+      _G.GameTooltip = realTip
+      assertEqual(hidden, 1)
+      -- The leftover edits' list ends where its button does, inside the smallest window.
+      local w = MRem.TimelineEdit.Frames()
+      local at, btn = w.orphans._points[1], w.orphanBtn
+      assertEqual(at.point .. " " .. at.relPoint, "TOPRIGHT BOTTOMRIGHT")
+      assertTrue(at.relTo == btn)
+      assertTrue(btn._points[1].x + btn:GetWidth() <= 1066 - 4)
+      assertTrue(btn._points[1].x + btn:GetWidth() - w.orphans:GetWidth() >= 0)
+    end)
+
+    test("timeline: /rf timeline test shows a made-up fight with every kind of line", function()
+      setUp(nil) -- also with nothing synced
+      _G.SlashCmdList.ROOMFORTY("timeline test")
+      local state, ui = Window.GetState()
+      assertTrue(MRem.TimelinePractice.Is(state.encounterId))
+      assertEqual(ui.message, nil)
+      assertEqual(ui.bossDrop.label:GetText(), "Practice fight (test plan)")
+      local styles, clash, moved, hidden = {}, false, false, 0
+      for _, line in ipairs(ui.model.mine) do
+        styles[line.displayType or "default"] = true
+        moved = moved or line.edited == true and not line.hidden
+        hidden = hidden + (line.hidden and 1 or 0)
+      end
+      for _, name in ipairs({ "default", "bar", "icon", "text", "circle", "icontext" }) do
+        assertTrue(styles[name], name)
+      end
+      assertTrue(moved, "one line you moved")
+      assertEqual(hidden, 1)
+      assertEqual(#ui.model.own, 1, "one line of your own")
+      assertEqual(#ui.model.orphans, 1, "one edit whose line is gone")
+      assertEqual(#ui.model.phases, 3)
+      local mine = 0
+      for _ in pairs(MRem.TimelinePractice.Get(16).cds) do mine = mine + 1 end
+      assertEqual(#ui.model.mine + 3, mine + 9, "the rest are teammates' lines")
+      assertEqual(next(_G.RoomFortyDB.personalReminders), nil)
+      assertEqual(next(_G.RoomFortyDB.livePush), nil)
+      -- Another boss from the list, and back.
+      ui.bossDrop:SetValue(3420)
+      assertEqual(state.encounterId, 3420)
+      ui.bossDrop:SetValue(MRem.TimelinePractice.ENCOUNTER_ID)
+      assertEqual(#ui.model.own, 1, "its lines are not added twice")
+      for _, boss in ipairs(Window.Bosses()) do
+        assertFalse(MRem.TimelinePractice.Is(boss.encounterId), "never the boss it opens on by itself")
+      end
+      for id = 14, 17 do
+        Window.SetBoss(MRem.TimelinePractice.ENCOUNTER_ID, id)
+        assertEqual(#ui.model.own, 1)
+      end
+    end)
+
+    test("timeline: without its file (a /reload instead of a restart) the test fight says so", function()
+      setUp(raid())
+      local real, printed, realPrint = MRem.TimelinePractice, nil, MRF.Print
+      MRem.TimelinePractice, MRF.Print = nil, function(msg) printed = msg end
+      local ok, err = pcall(function()
+        assertFalse(Window.Command("test"))
+        assertTrue(string.find(printed, "restart WoW", 1, true) ~= nil)
+        assertTrue(Window.Open(3420, 16))
+        assertTrue(E.StartSimulation(3420, 16, 0))
+        E.CancelTest()
+      end)
+      MRem.TimelinePractice, MRF.Print = real, realPrint
+      if not ok then error(err, 0) end
+    end)
+
     test("6.1b window: it shrinks to fit a small screen", function()
       assertEqual(Window.FitScale(1920, 1080), 1)
       near(Window.FitScale(1024, 768), 1024 * 0.96 / 1160)
@@ -4501,6 +4658,70 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       table.sort(out)
       return table.concat(out, ",")
     end
+
+    test("countdown: spoken numbers only for lines that ask for them, unless you want them for all", function()
+      local function heardFor(settings)
+        setUp(3420)
+        _G.RoomForty_Data.plans[1].cds = {
+          own = { row = "r1", spellId = 31821, t = 10, timer = "pull", countdown = 3, note = "Asks" },
+          plain = { row = "r1", spellId = 31821, t = 30, timer = "pull", note = "Plain" },
+        }
+        for key, value in pairs(settings) do MRF.Profile.SetOverride(key, value) end
+        E.LoadBoss(3420, 16, nil, true)
+        pull(nil, 32)
+        local counts, warns, cues = {}, 0, 0
+        for _, entry in ipairs(heard) do
+          local sec = string.match(entry, "count (%d+)")
+          if sec then counts[#counts + 1] = sec end
+          if string.find(entry, "warn", 1, true) then warns = warns + 1 end
+          if string.find(entry, "cue", 1, true) then cues = cues + 1 end
+        end
+        E.StopSession()
+        assertEqual(cues, 2, "the callouts stay")
+        return table.concat(counts, ","), warns
+      end
+      assertEqual((heardFor({})), "3,2,1", "off by default: the line's own countdown only")
+      assertEqual((heardFor({ ["audio.countdownEvery"] = true })), "3,2,1,5,4,3,2,1")
+      assertEqual((heardFor({ ["audio.countdownEvery"] = true, ["audio.countdownFrom"] = 4 })), "3,2,1,4,3,2,1")
+      -- Whoever picked the warning sound still gets it before every line.
+      local counts, warns = heardFor({ ["audio.warnStyle"] = "sound" })
+      assertEqual(counts, "")
+      assertEqual(warns, 2)
+    end)
+
+    test("countdown: a simulation started inside the warning time plays the default warning like a pull", function()
+      for _, settings in ipairs({ { ["audio.countdownEvery"] = true }, { ["audio.warnStyle"] = "sound" }, {} }) do
+        setUp(3420)
+        _G.RoomForty_Data.plans[1].cds = { plain = { row = "r1", spellId = 31821, t = 30, timer = "pull", note = "Plain" } }
+        for key, value in pairs(settings) do MRF.Profile.SetOverride(key, value) end
+        E.LoadBoss(3420, 16, nil, true)
+        pull(nil, 31)
+        local expected = table.concat(since(heard, 27), "\n")
+        E.StopSession()
+        Bus.ResetForTests()
+        clock, heard = P, {}
+        simulate(27, 31)
+        assertEqual(table.concat(heard, "\n"), expected)
+      end
+    end)
+
+    test("timeline: Simulate plays the practice fight, with the changes made to it", function()
+      setUp(3420)
+      local Practice = MRem.TimelinePractice
+      clock = P
+      local ok, why = E.StartSimulation(Practice.ENCOUNTER_ID, 16, 0)
+      assertTrue(ok, tostring(why))
+      ticks(0, 135)
+      local all = table.concat(heard, "\n")
+      for _, text in ipairs({ "Spread for marks", "Soak left", "Stack now", "Your own line", "Move out" }) do
+        assertTrue(string.find(all, "cue " .. text, 1, true) ~= nil, text .. " in " .. all)
+      end
+      assertTrue(string.find(all, "count 3", 1, true) ~= nil, "Soak left counts down")
+      assertEqual(string.find(all, "You hid this one", 1, true), nil)
+      E.CancelTest()
+      assertEqual(E.GetRuntime().encounterId, 3420, "your boss is back")
+      assertEqual(next(_G.RoomFortyDB.personalReminders), nil)
+    end)
 
     test("6.1b simulate: from any point it gives the cues of a real pull, and none from before", function()
       for _, style in ipairs({ "countdown", "sound" }) do
@@ -5870,6 +6091,93 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(#said, 0, "you chose to discard: no chat line")
     end)
 
+    editorTest("timeline: an open editor follows the window's size", function()
+      local _, ui = open()
+      addAt(90)
+      local before = ed().frame:GetHeight()
+      ui.frame:SetSize(1160, 800)
+      ui.frame:Fire("OnSizeChanged", 1160, 800)
+      assertEqual(ed().frame:GetHeight(), before + 140)
+      assertEqual(ed().viewH, before + 140 - 148 - 46)
+      assertTrue(Editor.IsOpen())
+      ui.grip:Fire("OnDoubleClick")
+      assertEqual(ed().frame:GetHeight(), before)
+    end)
+
+    editorTest("timeline: changes to the practice fight never reach your saved data", function()
+      local _, ui = open()
+      Window.SetBoss(MRem.TimelinePractice.ENCOUNTER_ID, 15)
+      local own = #ui.model.own
+      local x, y = emptySpot(110)
+      mouse(x, y); mouse(x, y)
+      assertTrue(Editor.IsOpen())
+      typeIn("text", "Only here")
+      press(ed().saveBtn)
+      assertEqual(#ui.model.own, own + 1)
+      click("note:soak")
+      Edit.ToggleMuted()
+      assertTrue(line("note:soak").muted, "a plan line changes too")
+      Window.SetBoss(3420, 16)
+      Window.SetBoss(MRem.TimelinePractice.ENCOUNTER_ID, 15)
+      assertEqual(#ui.model.own, own + 1, "kept until /reload")
+      Edit.Undo(); Edit.Undo()
+      assertEqual(#ui.model.own, own)
+      assertEqual(next(_G.RoomFortyDB.personalReminders), nil)
+    end)
+
+    editorTest("sound list: type to find a sound, Enter takes the first, Escape closes only the list", function()
+      open()
+      addAt(90)
+      local drop = ed().drops.sound
+      local options = { { "", "None" } }
+      for i = 1, 30 do options[#options + 1] = { "Sound " .. i, "Sound " .. i } end
+      options[#options + 1] = { "air", "BigWigs: |cffff0000Air|r Horn" }
+      options[#options + 1] = { "raid", "Raid Airhorn" }
+      drop:SetOptions(options)
+      drop:Fire("OnClick")
+      local menu = drop.menu
+      local function rows()
+        local out = {}
+        for _, row in ipairs(menu._rows) do
+          if row:IsShown() then out[#out + 1] = row.text:GetText() end
+        end
+        return out
+      end
+      local function search(text)
+        menu.search:SetText(text)
+        menu.search:Fire("OnTextChanged", true)
+      end
+      assertTrue(menu.search:IsShown() and menu.search:HasFocus(), "ready to type")
+      assertEqual(#rows(), 33)
+      search("HORN air")
+      assertEqual(#rows(), 2, "every word, any order and case, colors ignored")
+      search("ff0000")
+      assertEqual(#rows(), 0)
+      assertTrue(menu.none:IsShown())
+      menu.search:Fire("OnEnterPressed")
+      assertTrue(menu:IsShown(), "nothing to take")
+      search("raid")
+      assertFalse(menu.none:IsShown())
+      assertTrue(menu.search._events.PLAYER_REGEN_DISABLED)
+      menu.search:Fire("OnEvent", "PLAYER_REGEN_DISABLED")
+      assertFalse(menu.search:HasFocus(), "combat takes the keys back")
+      menu.search:Fire("OnEnterPressed")
+      assertFalse(menu:IsShown())
+      assertFalse(menu.search:HasFocus())
+      assertEqual(drop:GetValue(), "raid")
+      drop:Fire("OnClick")
+      assertEqual(menu.search:GetText(), "", "a new search each time")
+      assertEqual(#rows(), 33)
+      menu.search:Fire("OnEscapePressed")
+      assertFalse(menu:IsShown())
+      assertTrue(Editor.IsOpen())
+      drop:SetOptions({ { "a", "A" }, { "b", "B" } })
+      drop:Fire("OnClick")
+      assertFalse(menu.search:IsShown(), "a short list needs none")
+      assertFalse(menu.search:HasFocus())
+      assertEqual(#rows(), 2)
+    end)
+
     editorTest("6.1b editor: Escape closes the dropdown, then the editor, then the selection, then the window", function()
       open()
       click("cd:a")
@@ -6992,9 +7300,14 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertTrue(p.cell.ring._dur == 8)
       press(classSwatch("HUNTER"))
       assertSame(p.cell.ring._swipeColor, classList("HUNTER"))
-      assertEqual(ed().caption:GetText(), "Countdown from 5")
-      ed().drops.countdown:SetValue("0")
-      assertEqual(ed().caption:GetText(), "No countdown")
+      assertEqual(ed().caption:GetText(), "No spoken countdown", "off until you ask for it")
+      assertEqual(ed().sections.countdown.title:GetText(), "Spoken countdown: off")
+      MRF.Profile.SetOverride("audio.warnStyle", "sound")
+      typeIn("text", "Potion")
+      assertEqual(ed().caption:GetText(), "Warning sound from 5", "the sound still comes before every line")
+      MRF.Profile.SetOverride("audio.warnStyle", "countdown")
+      ed().drops.countdown:SetValue("5")
+      assertEqual(ed().caption:GetText(), "Spoken countdown from 5")
       typeIn("text", "Soak now")
       press(ed().saveBtn)
       assertEqual(p:GetScript("OnUpdate"), nil)
@@ -7374,13 +7687,14 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     editorTest("6.1b editor: it says when the countdown is silent and the line muted or hidden", function()
       local state = open()
       addAt(90)
-      assertEqual(ed().caption:GetText(), "Countdown from 5")
+      ed().drops.countdown:SetValue("5")
+      assertEqual(ed().caption:GetText(), "Spoken countdown from 5")
       assertFalse(ed().stateRow:IsShown())
       for _, key in ipairs({ "audio.countdownEnabled", "audio.enabled", "modules.Reminders.muted" }) do
         local quiet = key == "modules.Reminders.muted"
         MRF.Profile.SetOverride(key, quiet)
         typeIn("text", key)
-        assertEqual(ed().caption:GetText(), "Countdown from 5: off in /rf", key)
+        assertEqual(ed().caption:GetText(), "Spoken countdown from 5: off in /rf", key)
         MRF.Profile.SetOverride(key, not quiet)
       end
       press(ed().cancelBtn)
@@ -7402,7 +7716,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(ed().preview.icon.label:GetWidth(), 96)
     end)
 
-    editorTest("6.1b editor: countdown 0 reads \"No countdown\"", function()
+    editorTest("6.1b editor: countdown 0 reads \"No spoken countdown\"", function()
       open()
       editLine("cd:a")
       ed().drops.countdown:SetValue("0")
@@ -7411,8 +7725,8 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       local _, lines = Canvas.Describe(ui.model, { kind = "mine" }, { line = line("cd:a"), label = "Alpha" })
       local said0 = false
       for _, l in ipairs(lines) do
-        said0 = said0 or l.text == "No countdown"
-        assertTrue(string.find(l.text, "Countdown from", 1, true) == nil)
+        said0 = said0 or l.text == "No spoken countdown"
+        assertTrue(string.find(l.text, "countdown from", 1, true) == nil)
       end
       assertTrue(said0)
       _G.RoomForty_Data.plans[1].cds.a = nil
@@ -11143,8 +11457,15 @@ test("6.1b canvas: phase times come from the line, teammates are silent, empty l
   local theirs = said({ kind = "note", absT = 50, ownerName = "g2", soundName = "Bell", countdown = 5, ttsText = "Go" })
   assertEqual(string.find(theirs, "Sound", 1, true), nil, theirs)
   assertEqual(string.find(theirs, "Voice", 1, true), nil, theirs)
-  assertEqual(string.find(theirs, "Countdown", 1, true), nil, theirs)
-  assertTrue(string.find(said({ kind = "cd", absT = 1, isMine = true, countdown = 5 }), "Countdown from 5", 1, true) ~= nil)
+  assertEqual(string.find(theirs, "countdown", 1, true), nil, theirs)
+  assertTrue(string.find(said({ kind = "cd", absT = 1, isMine = true, countdown = 5 }), "Spoken countdown from 5", 1, true) ~= nil)
+  RF.Profile.SetOverride("audio.warnStyle", "sound")
+  local ok, sound, none = pcall(function()
+    return said({ kind = "cd", absT = 1, isMine = true, countdown = 5 }), said({ kind = "cd", absT = 1, isMine = true, countdown = 0 })
+  end)
+  RF.Profile.SetOverride("audio.warnStyle", "countdown")
+  assertTrue(ok and string.find(sound, "Warning sound from 5", 1, true) ~= nil, sound)
+  assertTrue(string.find(none, "No warning sound", 1, true) ~= nil, none)
 
   local layout = Canvas.Layout(model, { pps = 4 })
   local empties = {}
