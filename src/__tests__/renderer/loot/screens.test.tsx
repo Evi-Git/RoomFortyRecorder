@@ -387,7 +387,7 @@ describe('the Updating screen', () => {
   test('goes away when the installer fails to start', () => {
     const view = render(<UpdatingOverlay />);
     act(() => push('appUpdating', '1.9.199'));
-    expect(view.container.textContent).toContain('Updating Room Forty');
+    expect(view.container.textContent).toContain('Updating Toolkit');
     act(() => push('updateStatus', { state: 'error', message: 'Failed' }));
     expect(view.container.textContent).toBe('');
   });

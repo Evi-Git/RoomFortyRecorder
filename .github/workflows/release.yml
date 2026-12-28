@@ -97,7 +97,7 @@ jobs:
           else
             gh release create "$tag" "$exe" "$exe.blockmap" release/build/latest.yml "$sums" \
               --draft --title "$version" --target "${{ github.sha }}" \
-              --notes "Room Forty Toolkit $version. See CHANGELOG.md." -R "${{ github.repository }}"
+              --notes "Toolkit $version. See CHANGELOG.md." -R "${{ github.repository }}"
           fi
           echo "Draft $tag is ready with the installer, blockmap, latest.yml and the server checksum list."
 

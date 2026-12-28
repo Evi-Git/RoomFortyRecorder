@@ -133,7 +133,7 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
         setConfig((prev) => ({ ...prev, addonAutoSync: false }));
         setConfirmUninstall(false);
         toast({
-          title: 'Room Forty addons removed',
+          title: 'Toolkit addons removed',
           description:
             'Auto-sync was paused. Your SavedVariables settings were kept.',
         });
@@ -150,7 +150,7 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
       toast(
         res.ok
           ? {
-              title: 'Removed the Room Forty Probe addon',
+              title: 'Removed the Toolkit Probe addon',
               description: 'Run /reload in WoW if the game is already open.',
             }
           : {
@@ -324,7 +324,7 @@ const AddonSyncSettings: React.FC<Props> = ({ config, setConfig }) => {
                         className={`${settingsButtonClass} gap-1.5`}
                         disabled={busy}
                         data-testid="addon-remove-probe-btn"
-                        aria-label="Remove the Room Forty Probe addon"
+                        aria-label="Remove the Toolkit Probe addon"
                         onClick={handleRemoveProbe}
                       >
                         <Trash2 size={13} aria-hidden="true" />

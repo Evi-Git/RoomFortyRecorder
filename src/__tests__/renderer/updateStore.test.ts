@@ -48,7 +48,7 @@ describe('app update store', () => {
     startAppUpdateStore();
     expect(listeners.get('updateVersionDisplay')).toHaveLength(1);
     expect(invoke).toHaveBeenCalledTimes(1);
-    push('updateVersionDisplay', 'Room Forty Toolkit v1.9.196');
+    push('updateVersionDisplay', 'Toolkit v1.9.196');
 
     const { result } = renderHook(() => useAppUpdate());
     await act(async () => {});

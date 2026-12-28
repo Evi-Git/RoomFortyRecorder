@@ -138,7 +138,7 @@ const sameSecret = (given: string | null, expected: string) => {
 };
 
 const page = (heading: string, line: string) =>
-  '<!doctype html><meta charset="utf-8"><title>Room Forty Toolkit</title>' +
+  '<!doctype html><meta charset="utf-8"><title>Toolkit</title>' +
   '<body style="font-family:system-ui,sans-serif;background:#1b1612;color:#e6ded1;' +
   'display:flex;align-items:center;justify-content:center;height:100vh;margin:0">' +
   `<div style="max-width:28rem"><h1 style="font-size:1.25rem">${heading}</h1>` +
@@ -260,7 +260,7 @@ export function runDiscordSignIn<T>(
         reply(
           200,
           name ? `Signed in as ${escapeHtml(name)}` : 'Signed in',
-          'You can close this tab and go back to Room Forty Toolkit.',
+          'You can close this tab and go back to Toolkit.',
         );
         finish(null, result);
       } catch (err) {
@@ -286,7 +286,7 @@ export function runDiscordSignIn<T>(
         res.end(
           page(
             'This sign-in was already used',
-            'You can close this tab. Room Forty Toolkit shows how it went.',
+            'You can close this tab. Toolkit shows how it went.',
           ),
         );
         return;
@@ -301,7 +301,7 @@ export function runDiscordSignIn<T>(
         res.end(
           page(
             'This sign-in link is not valid',
-            'Start the sign-in again from Room Forty Toolkit.',
+            'Start the sign-in again from Toolkit.',
           ),
         );
         return;

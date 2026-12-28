@@ -163,7 +163,7 @@ describe('addonStatus display formatter', () => {
     expect(
       describeManagedAddon({
         id: 'RoomForty_Data',
-        title: 'Room Forty Data',
+        title: 'Toolkit - Data',
         description: '',
         kind: 'data',
         state: 'installed',
@@ -321,7 +321,7 @@ describe('addonStatus display formatter', () => {
   it('flags a leftover dev probe without counting it as an installed addon (Q18)', () => {
     const probe: AddonSyncStatus['addons'][number] = {
       id: 'RoomForty_Probe',
-      title: 'Room Forty Probe',
+      title: 'Toolkit Probe',
       description: '',
       kind: 'probe',
       state: 'installed',

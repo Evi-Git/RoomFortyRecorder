@@ -49,7 +49,7 @@ const AppCard = () => {
     <SettingsSection title="App">
       <div data-testid="updates-app">
         <SettingRow
-          label="Room Forty Toolkit"
+          label="Toolkit"
           aside={
             version && (
               <span className="text-[13px] text-foreground num">{`v${version}`}</span>

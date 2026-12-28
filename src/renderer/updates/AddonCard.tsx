@@ -81,7 +81,7 @@ const AddonCard = ({
     return (
       <SettingsSection title="Addon">
         <div data-testid="updates-addon">
-          <SettingRow label="Room Forty addon" help="Checking…">
+          <SettingRow label="Toolkit addon" help="Checking…">
             <Spinner size={14} label="Checking the addon" />
           </SettingRow>
         </div>
@@ -138,7 +138,7 @@ const AddonCard = ({
       // Downloaded but not installed (auto-sync off or addons removed); an
       // installed update gets the app-wide toast instead (`#289 N8`).
       toast({
-        title: `Downloaded Room Forty addon v${res.data.bundledVersion}`,
+        title: `Downloaded Toolkit addon v${res.data.bundledVersion}`,
         description: `Click ${getAddonInstallSummary(res.data).primaryLabel} to install it.`,
       });
       return;
@@ -146,7 +146,7 @@ const AddonCard = ({
     if (res.data.bundledVersion === before) {
       toast({
         title: before
-          ? `Room Forty addon v${before} is the newest`
+          ? `Toolkit addon v${before} is the newest`
           : 'No addon update found',
       });
     }
@@ -160,7 +160,7 @@ const AddonCard = ({
       >
         {noFolder ? (
           <SettingRow
-            label="Room Forty addon"
+            label="Toolkit addon"
             help="Your World of Warcraft folder wasn't found. Pick its _retail_ folder in Settings › Game."
           >
             <StatusPill tone="warning" dot>
@@ -169,7 +169,7 @@ const AddonCard = ({
           </SettingRow>
         ) : (
           <SettingRow
-            label="Room Forty addon"
+            label="Toolkit addon"
             aside={
               <span className="text-[13px] text-foreground num">
                 {installedVersion ? `v${installedVersion}` : 'Not installed'}

@@ -232,8 +232,8 @@ export const formatDataToc = (
     interfaceVersion.replace(/[\r\n]/g, '').trim() || '120107, 120105, 120100';
   return [
     `## Interface: ${safeIface}`,
-    '## Title: Room Forty Data',
-    '## Notes: Auto-synced raid plans, roster, and loot data written by Room Forty Toolkit.',
+    '## Title: Toolkit - Data',
+    '## Notes: Auto-synced raid plans, roster, and loot data written by Toolkit.',
     '## Author: Room Forty',
     `## Version: ${safeVer}`,
     '## LoadOnDemand: 0',

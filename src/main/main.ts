@@ -223,7 +223,7 @@ const setupTray = () => {
     },
   ]);
 
-  tray.setToolTip('Room Forty Toolkit');
+  tray.setToolTip('Toolkit');
   tray.setContextMenu(contextMenu);
 
   tray.on('double-click', () => {
@@ -254,7 +254,7 @@ const createWindow = async () => {
     minHeight: Math.min(640, work.height),
     icon: getAssetPath('./icon/small-icon.png'),
     frame: false,
-    title: `Room Forty Toolkit v${appVersion}`,
+    title: `Toolkit v${appVersion}`,
     webPreferences: {
       sandbox: true, // Good security practice.
       preload: app.isPackaged
@@ -314,7 +314,7 @@ const createWindow = async () => {
     }
 
     // This shows the correct version on a release build, not during development.
-    send('updateVersionDisplay', `Room Forty Toolkit v${appVersion}`);
+    send('updateVersionDisplay', `Toolkit v${appVersion}`);
 
     const startMinimized = cfg.get<boolean>('startMinimized');
     if (!startMinimized) window.show();
