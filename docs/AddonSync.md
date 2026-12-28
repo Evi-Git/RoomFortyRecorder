@@ -29,7 +29,8 @@ elsewhere; a part the caller can't see is empty (`[]`, `{}`) or `null`.
   bossTimelines: { "<encounterId>-<difficultyId>": Timeline },   // planView
   roster: { players, chars, byCharacterKey } | null,             // rosterView
   loot: { scope, season, items, chars, setup } | null,           // lootView
-  timerOverrides: {} }                     // reserved for RoomForty_Timers (PR 6)
+  timerOverrides: {},                      // reserved for RoomForty_Timers (PR 6)
+  timerLengths: { "<encounterId>-<difficultyId>": Learned } }    // planView
 ```
 
 - **Caching:** `ETag: "<bundleHash>"`, `Cache-Control: private, no-cache`.
@@ -737,3 +738,48 @@ writes through `Loot.Answer`.
 - A test session works with the module off; its made-up items are open to every
   class.
 - With the module off nothing is saved except for a test session.
+
+## Timer lengths: server
+
+The game hides which ability a boss timer belongs to, but not its length. Shapes:
+[`timer-lengths.contract.json`](../tools/addon/timer-lengths.contract.json) and
+[`.sv.lua`](../tools/addon/timer-lengths.contract.sv.lua). Older servers have no
+route and no `timerLengths`; both sides carry on without it.
+
+**Toolkit** (`src/main/addon/timerLog.ts`): when SavedVariables change, any
+signed-in member with auto-sync on sends the pulls of `RoomFortyDB.timerLog` not
+yet sent this session, 20 to a post. Broken pulls are left out. After a `404` it
+waits for the next sign-in.
+
+**`POST /api/guild/:guild/timers/lengths`** (member), `{ v: 1, pulls }` with at
+most 20 pulls and 1 MB, answers `{ saved, known, skipped }`. A pull that fails
+validation is skipped. Stored per boss and difficulty at
+`<storage>/addon/timer-lengths/<enc>-<diff>.json`, the 80 newest pulls, with no
+names or Discord ids. The same pull from several raiders (start within 5 s,
+length within 3 s) is kept once: the record with the most timers that ended in a
+cast, the first one on a tie.
+
+**Learning** (`timer-lengths-learn.mjs`):
+
+- A stored pull is matched to one of the guild's recorded pulls: same boss and
+  difficulty, length within 2 s, start within 120 s, closest first; two about
+  equally close (5 s) match neither. Its boss timeline gives the casts. A wipe
+  with a full log and no timeline gets one built in the background.
+- A timer that ended in a cast may be any boss cast or cast start within 1.5 s.
+  Per length and phase, the winner is the spell that explains the most timers at
+  a steady offset (within 0.5 s of its median). A tie gives no row. The same
+  winner in every phase gives one row with stage `0`.
+- `seen` counts the timers, `right` those explained by a winner learned without
+  that pull. `sure` needs 2 or more pulls, `seen` of 3 or more and `right`/`seen`
+  of 0.9. From one pull `right` is the winner's hits and `sure` is `0`.
+- A phase's signature is the lengths common to the batches that arrived with its
+  start (within 4 s of the timeline's). Those timers count as the new phase.
+  `sure` needs 2 or more pulls, 9 of 10 that got there, and the same set never
+  arriving earlier in any pull.
+
+**Bundle:** `timerLengths` (needs `planView`, else `{}`) covers every boss with
+something learned, planned or not: the 40 raided last, at most 200 rows each,
+`lengths: [[duration, spellId, stage, seen, right, sure]]` and
+`phases: [[stage, [durations], seen, sure]]`. A change sends the `addonBundle`
+hint (`reason: "timers"`).
+
