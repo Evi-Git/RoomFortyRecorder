@@ -291,6 +291,7 @@ test("6.8 voice: Stop and the end of a fight stop a clip, not somebody else's sp
     -- A stop while a callout waits for a number: nothing of it is left.
     A.PlayCountdownTick(6, "Reminders")
     A.Speak("Rally", { module = "Reminders" })
+    g.run(0.3)
     A.ClearTTSQueue()
     assertEqual(A.PlayCountdownTick(6, "Reminders"), "ogg")
     A.Speak("AOE", { module = "Reminders" })
