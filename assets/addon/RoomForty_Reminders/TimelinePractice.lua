@@ -24,8 +24,9 @@ local HEALTHSTONE = 5512
 local FLAME, BLOW, RIFT, MARK, STORM = 2948, 12294, 48018, 589, 190356
 
 -- `{ cast time, when each cast lands... }` by ability, as the server lists casts: the
--- start (third value 1), then the success. An instant one has no start.
-local function casts(byAbility)
+-- start (third value 1), then the success. An instant one has no start. `channels`:
+-- `{ cast time, how long it lasts, when each cast lands... }`.
+local function casts(byAbility, channels)
   local out = {}
   for spellId, list in pairs(byAbility) do
     for i = 2, #list do
@@ -33,6 +34,17 @@ local function casts(byAbility)
         out[#out + 1] = { list[i] - list[1], spellId, 1 }
       end
       out[#out + 1] = { list[i], spellId }
+    end
+  end
+  -- One that lasts: it ticks every second until the end (fourth value).
+  for spellId, list in pairs(channels) do
+    for i = 3, #list do
+      local at, ticks = list[i], {}
+      for s = 1, list[2] do
+        ticks[s] = at + s
+      end
+      out[#out + 1] = { at - list[1], spellId, 1 }
+      out[#out + 1] = { at, spellId, 0, { e = at + list[2], ticks = ticks } }
     end
   end
   table.sort(out, function(a, b)
@@ -55,7 +67,9 @@ local function timeline()
     },
     casts = casts({
       [BLOW] = { 1.5, 8, 24, 40, 56, 92, 108, 124, 140 }, [FLAME] = { 3, 15, 45, 100, 130 },
-      [MARK] = { 0, 20, 50, 105 }, [RIFT] = { 5, 30, 116 }, [STORM] = { 8, 70, 82 },
+      [MARK] = { 0, 20, 50, 105 }, [RIFT] = { 5, 30, 116 },
+    }, {
+      [STORM] = { 2, 8, 62, 74 },
     }),
   }
 end

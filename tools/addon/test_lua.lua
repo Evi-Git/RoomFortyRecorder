@@ -4308,6 +4308,45 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       error(string.format("no %s at %s, %s", pool, x, y))
     end
 
+    test("6.1c window: what a cast lasts is a lighter bar after it, its ticks only zoomed in", function()
+      local data = bigRaid()
+      local ticks = { 21, 22, 23, 24, 25, 26 }
+      data.bossTimelines["3420-16"].casts = {
+        { 18, 444001, 1 }, { 20, 444001, 0, { e = 26, ticks = ticks } }, { 40, 444001, 0, { e = 43 } }, { 60, 444001 },
+      }
+      data.bossTimelines["3420-16"].abilities = { [444001] = { name = "Void Eruption", kind = "raid" } }
+      setUp(data)
+      Window.Open(3420, 16)
+      local state, ui = Window.GetState()
+      state.view.pps, state.view.from, state.scrollY = 10, 10, 0
+      Window.Rebuild()
+      local y
+      for _, row in ipairs(ui.layout.rows) do
+        if row.kind == "ability" then y = row.y + 6 end
+      end
+      local cast, rest = regionAt(LANES, "bar", 80, y), regionAt(LANES, "bar", 100, y)
+      assertEqual(cast._w, 20)
+      assertEqual(rest._w, 60)
+      assertTrue(rest._alpha < cast._alpha / 2, "lighter than the cast")
+      -- No cast time: a mark where it lands, the rest behind it.
+      assertEqual(regionAt(LANES, "bar", 300, y)._w, 2)
+      assertEqual(regionAt(LANES, "bar", 302, y)._w, 28)
+      assertEqual(regionAt(LANES, "bar", 500, y)._w, 2)
+      assertEqual(#regions(LANES, "bar"), 5, "a hit has nothing behind it")
+      assertEqual(#regions(LANES, "hit"), 6)
+      for _, t in ipairs(ticks) do regionAt(LANES, "hit", (t - 10) * 10, y) end
+
+      -- Ticks 5 px apart are a smear: the bar alone. And only the ones in view.
+      state.view.pps = 5
+      Window.Rebuild()
+      assertEqual(#regions(LANES, "hit"), 0)
+      assertEqual(#regions(LANES, "bar"), 5)
+      state.view.pps, state.view.from = 40, 23.5
+      Window.Rebuild()
+      assertEqual(#regions(LANES, "hit"), 3)
+      Window.Close()
+    end)
+
     test("6.1b window: zoomed, panned and scrolled, everything lands where the maths says", function()
       local data = bigRaid()
       data.bossTimelines["3420-16"].casts = { { 15, 444001, 1 }, { 18, 444001 }, { 130, 444001 } }
@@ -4661,11 +4700,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         assertTrue(styles[name], name)
       end
       assertTrue(moved, "one line you moved")
-      local longest = 0
+      local castTime, lasts, ticks = 0, 0, 0
       for _, spans in pairs(ui.model._spans) do
-        for _, span in ipairs(spans) do longest = math.max(longest, span.e - span.t) end
+        for _, span in ipairs(spans) do
+          castTime = math.max(castTime, span.c - span.t)
+          if span.e - span.c > lasts then lasts, ticks = span.e - span.c, #span.ticks end
+        end
       end
-      assertEqual(longest, 8, "casts with a cast time are bars")
+      assertEqual(castTime, 5, "casts with a cast time are bars")
+      assertEqual(lasts, 8, "one that lasts after it lands")
+      assertEqual(ticks, 8)
       assertEqual(hidden, 1)
       assertEqual(#ui.model.own, 1, "one line of your own")
       assertEqual(#ui.model.orphans, 1, "one edit whose line is gone")
@@ -11425,6 +11469,51 @@ test("6.1b canvas: a cast's start and success are one bar, a stopped cast isn't,
   assertEqual(#spans[7], 5, "merging leaves the casts alone")
 end)
 
+test("6.1c canvas: a cast that lasts runs to its end, and the next one keeps its own bar", function()
+  local Canvas = Reminders.TimelineCanvas
+  local function spansOf(casts) return Canvas.CastSpans({ casts = casts })[7] end
+  local function text(spans)
+    local out = {}
+    for i, s in ipairs(spans) do
+      out[i] = table.concat({ s.t, s.c, s.e }, "-") .. (s.ticks and "/" .. #s.ticks or "") .. (s.n > 1 and "x" .. s.n or "")
+    end
+    return table.concat(out, " ")
+  end
+  local long = { e = 18, ticks = { 11, 14, 18 } }
+  assertEqual(text(spansOf({ { 8, 7, 1 }, { 10, 7, 0, long }, { 18.5, 7, 0, { e = 25 } }, { 30, 7 } })), "8-10-18/3 18.5-18.5-25 30-30-30")
+  -- Data this addon doesn't know, or a damaged one: the cast as it always was.
+  for _, odd in ipairs({ 5, "x", {}, { e = "x" }, { e = 10 }, { e = 4, ticks = { 11 } } }) do
+    assertEqual(text(spansOf({ { 10, 7, 0, odd } })), "10-10-10")
+  end
+  assertEqual(text(spansOf({ { 10, 7, 0, { e = 18, ticks = "x" } } })), "10-10-18")
+  assertEqual(text(spansOf({ { 10, 7, 1, long } })), "10-10-10", "a cast start never lasts")
+
+  -- Back to back: only starts this close become one, not a start near the last end.
+  local spans = spansOf({ { 10, 7, 0, long }, { 18.1, 7, 0, { e = 26 } } })
+  local bars, longest = Canvas.MergeSpans(spans, 2)
+  assertEqual(text(bars), "10-10-18/3 18.1-18.1-26")
+  near(longest, 8)
+  assertEqual(text((Canvas.MergeSpans(spans, 0.3))), "10-18.1-26x2")
+  assertEqual(#spans[1].ticks, 3, "merging leaves the casts alone")
+
+  local function about(bar)
+    local _, lines = Canvas.Describe({ phases = {} }, { kind = "ability", name = "A" }, bar)
+    return lines[1].text .. " | " .. lines[2].text
+  end
+  assertEqual(about(spans[1]), "0:10.0 | Lasts 8 s, 3 ticks")
+  assertEqual(about(spansOf({ { 8, 7, 1 }, { 10, 7, 0, { e = 25.5, ticks = { 11, 12 } } } })[1]), "0:08.0 to 0:10.0 | Lasts 15.5 s, more than 2 ticks")
+  assertEqual(about(spans[2]), "0:18.1 | Lasts 7.9 s")
+  assertEqual(about(spansOf({ { 10, 7 } })[1]), "0:10.0 | Other")
+  assertEqual(about(Canvas.MergeSpans(spans, 0.3)[1]), "0:10.0 to 0:26.0 | Other", "two in one bar: no length to give")
+
+  -- The whole length can be hovered.
+  local layout = Canvas.Layout({ abilities = { { spellId = 7, name = "A", casts = { 10 } } }, _spans = { [7] = spans }, _cooldowns = {},
+    phases = {}, mine = {}, own = {}, others = {}, orphans = {} }, { pps = 10, playerKey = "x" })
+  local row = layout.rows[2]
+  local _, hit = Canvas.HitTest(layout, 150, row.y + 5)
+  assertEqual(hit and hit.t, 10)
+end)
+
 local function canvasModel(db)
   local plan, timeline = timelineData()
   return Reminders.TimelineModel.Build(plan, timeline, TESTER, { db = db or {} })
@@ -11777,7 +11866,7 @@ end)
 test("6.1b canvas: zooming in is only offered for casts that a closer zoom would part", function()
   local Canvas = Reminders.TimelineCanvas
   local function about(t2, pps)
-    local bars = Canvas.MergeSpans({ { t = 10, e = 10, n = 1 }, { t = t2, e = t2, n = 1 } }, pps)
+    local bars = Canvas.MergeSpans({ { t = 10, c = 10, e = 10, n = 1 }, { t = t2, c = t2, e = t2, n = 1 } }, pps)
     assertEqual(#bars, 1)
     local _, lines = Canvas.Describe({ phases = {} }, { kind = "ability", name = "A", abilityKind = "tank" }, bars[1])
     local text = {}

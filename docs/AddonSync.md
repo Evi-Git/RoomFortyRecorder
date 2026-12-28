@@ -468,7 +468,8 @@ Nothing is sent for it beyond `L_GIVEN`.
 ## `/tk timeline`
 
 `/tk timeline [test|boss id [14|15|16|17]]` shows one boss: a lane per boss ability
-(a cast with a cast time is a bar), your reminders, and everyone else (folded).
+(a cast with a cast time is a bar; what it lasts after it lands is a lighter part, with
+a line for each tick once they are 6 px apart), your reminders, and everyone else (folded).
 "My reminders" holds the plan's lines for you and the ones you added or pasted, in
 the same lanes: green is added, beige pasted, the rest is the plan's. The
 mouse wheel zooms, the wheel over the names (or with Shift) scrolls,
