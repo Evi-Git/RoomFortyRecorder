@@ -8,6 +8,15 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.7] - 2026-12-27
+**Restart WoW once:** there is a new file. Needs Toolkit 1.9.199, like 0.2.6.
+### Added
+- **`/rf timeline` can be resized:** drag the bottom-right corner. The size is remembered; double-click the corner for the usual one.
+- **Search in long lists:** type part of a name to find a sound, in the timeline's editor and in `/rf`. Enter takes the first match.
+- **`/rf timeline test`:** a made-up fight to try the timeline, its editor and Simulate on. Changes there are gone after `/reload` and never touch your real reminders.
+### Changed
+- **Spoken countdowns are off** unless a line has a countdown of its own. "Count Down Every Reminder" in `/rf` turns them on for all. The numbers on screen and the warning sound (if you picked one) stay as they were.
+
 ## [0.2.6] - 2026-12-27
 Comes with Toolkit 1.9.199 and needs it. **Restart WoW once:** there are new folders.
 ### Added
