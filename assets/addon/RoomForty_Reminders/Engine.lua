@@ -425,14 +425,15 @@ function Engine.SetPhase(phaseNum, now, source)
     return
   end
   local t = now or RF.Now()
-  local isBossMod = source == "bigwigs" or source == "dbm"
+  -- A start a boss mod or Blizzard's own timers told us, not a saved time's guess.
+  local isReal = source == "bigwigs" or source == "dbm" or source == "timers"
   runtime.phase = n
-  -- Allow live boss mod (BigWigs/DBM) to replace an earlier static timeline phase start (C6).
+  -- A real start replaces an earlier static timeline phase start (C6).
   local guess = runtime.phaseStartedAt[n]
-  if not guess or isBossMod then
+  if not guess or isReal then
     runtime.phaseStartedAt[n] = t
   end
-  if isBossMod then
+  if isReal then
     -- The saved times were ahead of the fight: those phases haven't started yet.
     for stage in pairs(runtime.phaseStartedAt) do
       if stage > n then

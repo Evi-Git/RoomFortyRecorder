@@ -530,7 +530,7 @@ test("Phases: without a learned next phase the saved times count on from the lea
 end)
 
 test("Phases: a learned start replaces an earlier saved-time guess", function()
-  game({ timerLengths = contractBundle() }, function(g)
+  game({ timeline = SAVED, timerLengths = contractBundle() }, function(g)
     local seen = changes(g)
     savedPhases(g)
     g.pullStart()
@@ -541,6 +541,7 @@ test("Phases: a learned start replaces an earlier saved-time guess", function()
     local at = g.now
     batch(g, 8, 40)
     assertEqual(g.bus.phaseStartedAt, at)
+    assertEqual(g.rt.phaseStartedAt[2], at, "reminders count from the real start")
     assertEqual(#seen, 2)
     assertEqual(seen[2].source, "timers")
   end)
