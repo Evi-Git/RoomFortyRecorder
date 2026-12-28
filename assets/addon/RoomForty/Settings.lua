@@ -20,7 +20,7 @@ local PILLARS = {
   { id = "Core", pages = { "Appearance & Media", "Audio & Muter", "Profiles & Ready Check" } },
   { id = "Reminders", pages = { "Combat Displays", "Static Raid Note", "Live Push & Paste" } },
   { id = "QoL", requiresModule = "QoL", pages = { "Raid Group Tools", "Consumables & Tooltips", "Repair & Fight Tools" } },
-  { id = "Timers", requiresModule = "Timers", pages = { "Module Status" } },
+  { id = "Timers", requiresModule = "Timers", pages = { "Module Status", "Bars and text" } },
   { id = "Loot", requiresModule = "Loot", pages = { "Module Status" } },
 }
 
@@ -740,6 +740,7 @@ local function renderRows()
       elseif item.kind == "lsm_sound" then
         local names = RF.Theme.ListSounds()
         optsList = {}
+        if item.none then optsList[1] = { "None", "None" } end
         for m = 1, #names do
           optsList[#optsList + 1] = { names[m], names[m] }
         end
@@ -1322,7 +1323,61 @@ local function handleSlash(msg)
   end
 end
 
+-- ---- `/pull` and `/break` --------------------------------------------------
+-- The words boss mods use, ours only while nobody else has them.
+
+local SHORT_WORDS = {
+  { word = "/pull", list = "ROOMFORTYPULL", request = "RequestPull" },
+  { word = "/break", list = "ROOMFORTYBREAK", request = "RequestBreak" },
+}
+
+-- Whether another addon registered `word`, and its handler when it can be found.
+local function otherOwner(word, ourList)
+  local taken = false
+  for key, value in pairs(_G) do
+    if type(key) == "string" and type(value) == "string" and string.sub(key, 1, 6) == "SLASH_"
+      and string.lower(value) == word then
+      local name = string.sub(key, 7)
+      while string.find(name, "%d$") do
+        name = string.sub(name, 1, -2)
+        if name == ourList then break end
+        taken = true
+        local handler = SlashCmdList[name]
+        if type(handler) == "function" then return true, handler end
+      end
+    end
+  end
+  return taken
+end
+
+function Settings.ClaimShortWords()
+  local bus = RF.EncounterBus
+  if not bus or type(SlashCmdList) ~= "table" then return end
+  bus.HookBossMods()
+  if bus.HasBossMod() then return end
+  for _, short in ipairs(SHORT_WORDS) do
+    local hashed = type(hash_SlashCmdList) == "table" and hash_SlashCmdList[string.upper(short.word)]
+    if not hashed and not otherOwner(short.word, short.list) then
+      _G["SLASH_" .. short.list .. "1"] = short.word
+      SlashCmdList[short.list] = function(msg, editBox)
+        -- A boss mod that registered the word after us wins.
+        local _, theirs = otherOwner(short.word, short.list)
+        if theirs then return theirs(msg, editBox) end
+        bus[short.request](msg)
+      end
+    end
+  end
+end
+
 if RF.IsWoW then
+  -- A moment after login, so other addons have registered theirs.
+  RF.RegisterCallback("CORE_READY", Settings, function()
+    if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+      C_Timer.After(0, Settings.ClaimShortWords)
+    else
+      Settings.ClaimShortWords()
+    end
+  end)
   _G.SLASH_ROOMFORTY1 = "/tk"
   _G.SLASH_ROOMFORTY2 = "/toolkit"
   _G.SLASH_ROOMFORTY3 = "/rf" -- what it was before 0.2.8

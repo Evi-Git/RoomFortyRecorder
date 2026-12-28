@@ -194,7 +194,7 @@ end
 local function applyGuess(rec)
   if rec.kind ~= "boss" then return false end
   local ability, label = nil, nil
-  if rec.guess and setting("timers.useGuesses") then
+  if rec.guess and setting(rec.learned and "timers.useLearned" or "timers.useGuesses") then
     ability, label = rec.guess, abilityName(rec.guess)
   end
   if rec.ability == ability and rec.label == label then return false end
@@ -202,8 +202,26 @@ local function applyGuess(rec)
   return true
 end
 
+-- What the server learned about a timer of this length, in the phase we are in.
+local function learn(rec)
+  local state = encounter()
+  if not state or not state.encounterId then return false end
+  savedIndex(state) -- names and our own choices go by this boss
+  local spellId = setting("timers.useLearned")
+    and Timers.Learned.Find(state.encounterId, state.difficultyId, state.phase, rec.duration) or nil
+  if not spellId and not rec.learned then return false end
+  local known = (spellId and 1 or 0) - (rec.learned and 1 or 0)
+  if fight.stats then fight.stats.known = fight.stats.known + known end
+  rec.guess, rec.learned = spellId, spellId and true or nil
+  return applyGuess(rec)
+end
+
 local function dropBatch(counted)
-  if counted and fight.stats then fight.stats.unguessed = fight.stats.unguessed + #batch end
+  if counted and fight.stats then
+    for i = 1, #batch do
+      if not batch[i].learned then fight.stats.unguessed = fight.stats.unguessed + 1 end
+    end
+  end
   for i = #batch, 1, -1 do batch[i] = nil end
 end
 
@@ -229,8 +247,8 @@ local function guessBatch(now)
   end
   for i = 1, #batch do
     local rec = batch[i]
-    rec.guess = ids[i]
-    if fight.stats then
+    if not rec.learned then rec.guess = ids[i] end
+    if fight.stats and not rec.learned then
       fight.stats.guessed = fight.stats.guessed + 1
       fight.stats.guesses[#fight.stats.guesses + 1] = {
         at = math.max(0, rec.addedAt - state.startedAt) + rec.duration,
@@ -321,7 +339,11 @@ function Engine.Added(info)
     stopEstimates()
     if fight.stats then fight.stats.seen = fight.stats.seen + 1 end
     -- Only a fresh timer's duration says when its cast comes.
-    if duration - remaining < 0.5 then batch[#batch + 1] = rec end
+    if duration - remaining < 0.5 then
+      rec.fresh = true
+      learn(rec)
+      batch[#batch + 1] = rec
+    end
   end
   add(rec)
 end
@@ -440,7 +462,7 @@ end
 local function newStats(state)
   return {
     encounterId = state.encounterId, seen = 0, finished = 0, canceled = 0, lateMax = 0,
-    guessed = 0, unguessed = 0, warnings = 0, notShown = 0, guesses = {},
+    known = 0, guessed = 0, unguessed = 0, warnings = 0, notShown = 0, guesses = {},
   }
 end
 
@@ -462,6 +484,9 @@ function Engine.EncounterStarted()
     if rec.kind == "boss" and now - rec.addedAt < START_WAIT then
       fight.sawBoss = true
       fight.stats.seen = fight.stats.seen + 1
+      -- Counted before the fight had a name: look it up now.
+      rec.learned = nil
+      if rec.fresh and learn(rec) then RF.FireCallback("TIMERS_UPDATED", rec) end
     end
   end
   Engine.Resync()
@@ -480,8 +505,15 @@ function Engine.EncounterEnded()
   sleepIfIdle()
 end
 
-function Engine.PhaseChanged()
+function Engine.PhaseChanged(_, _, startedAt)
   fight.guessStopped = false
+  -- The timers that started this phase were looked up in the one before.
+  for i = 1, #list do
+    local rec = list[i]
+    if rec.fresh and startedAt and rec.addedAt >= startedAt - 0.05 and learn(rec) then
+      RF.FireCallback("TIMERS_UPDATED", rec)
+    end
+  end
   if fight.estimating then estimateAll(RF.Now()) end
 end
 
@@ -517,6 +549,7 @@ function Engine.AddMadeUp(spec)
     key = spec.key, kind = "test", label = spec.label, duration = spec.duration, queue = spec.hold or 0,
     endsAt = now + spec.duration, remaining = spec.duration, state = "active", blocked = false, soon = false,
     counts = spec.counts, soonSound = spec.soonSound, hold = spec.hold or 0,
+    big = spec.big, icon = spec.icon,
   })
 end
 

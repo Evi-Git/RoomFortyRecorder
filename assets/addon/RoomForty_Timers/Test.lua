@@ -8,10 +8,13 @@ Timers.Test = Test
 
 local USAGE = "Use /tk timers [on|off|bosses|test [cancel|blizzard]|check [guesses]|stats [boss id]]."
 local MADE_UP = {
-  { key = "test:smash", label = "Test Smash", duration = 8, counts = true },
-  { key = "test:soak", label = "Test Soak", duration = 12, soonSound = "Raid Warning" },
-  { key = "test:dodge", label = "Test Dodge", duration = 20 },
-  { key = "test:adds", label = "Test Adds", duration = 23, hold = 2 },
+  { key = "test:smash", label = "Test Smash", duration = 8, counts = true, big = true,
+    icon = "Interface\\Icons\\Ability_Warrior_SavageBlow" },
+  { key = "test:soak", label = "Test Soak", duration = 12, soonSound = "Raid Warning",
+    icon = "Interface\\Icons\\Spell_Shadow_ShadowBolt" },
+  { key = "test:dodge", label = "Test Dodge", duration = 20, icon = "Interface\\Icons\\Spell_Fire_SelfDestruct" },
+  { key = "test:adds", label = "Test Adds", duration = 23, hold = 2,
+    icon = "Interface\\Icons\\Ability_Creature_Cursed_02" },
 }
 -- Seconds into the test: what happens to which timer.
 local STEPS = {
@@ -78,6 +81,7 @@ function Test.Stop(message)
     Timers.ListenForTest(false)
   end
   Timers.Engine.EndKind("test", "canceled")
+  if Timers.Warnings then Timers.Warnings.Clear() end
   if RF.Widgets then RF.Widgets.HideTestBar("timers") end
   if message then RF.Print(message) end
   return true
@@ -105,6 +109,7 @@ function Test.Start()
   run = { startedAt = RF.Now(), step = 1 }
   RF.Print("Running a 25s boss timer test. Esc or /tk timers test cancel stops it.")
   for i = 1, #MADE_UP do Timers.Engine.AddMadeUp(MADE_UP[i]) end
+  RF.FireCallback("TIMERS_WARNING", Timers.Sealed.MadeUpWarning("Test warning: move out of the fire", 5))
   return true
 end
 
@@ -232,13 +237,20 @@ local function savedBosses()
 end
 
 local function lastPull()
-  local pull = Timers.Engine.LastPull()
-  if not pull then
+  -- Switched off, only the recorder saw the pull.
+  local recorded = not Timers.IsOn() and Timers.Recorder.LastPull()
+  local pull = not recorded and Timers.Engine.LastPull()
+  RF.Print(string.format("%d boss pulls saved for the Toolkit.", Timers.Recorder.Count()))
+  if recorded then
+    RF.Print(string.format("Last boss pull: %d timers, %d known for sure.", recorded.seen, recorded.known))
+    return
+  elseif not pull then
     RF.Print("No boss pull since you logged in.")
     return
   end
   RF.Print(string.format("Last boss pull: %d timers seen, %d finished, %d canceled, late by at most %.1f s.",
     pull.seen, pull.finished, pull.canceled, pull.lateMax))
+  RF.Print(string.format("Last boss pull: %d timers, %d known for sure.", pull.seen, pull.known))
   RF.Print(string.format("Guessed %d, not guessed %d. %d warnings, %d marked by the game as not to be shown.",
     pull.guessed, pull.unguessed, pull.warnings, pull.notShown))
 end
@@ -250,6 +262,9 @@ function Test.Check()
   RF.Print(Timers.HasBossMod() and "BigWigs or DBM is loaded, so Blizzard's colors, sounds and displays are left to it."
     or "No BigWigs or DBM found.")
   savedBosses()
+  for _, boss in ipairs(Timers.Learned.Summary()) do
+    RF.Print(string.format("Boss %s: %d timer lengths and %d phase starts known for sure.", boss.key, boss.lengths, boss.phases))
+  end
   RF.Print("Transparent color test: " .. colorTest() .. ".")
   lastPull()
 end
@@ -289,9 +304,9 @@ local function status()
   if not Timers.IsOn() then
     RF.Print("Boss timers are off. /tk timers on turns them on.")
   elseif Timers.HasBossMod() then
-    RF.Print("Boss timers are on. BigWigs or DBM keeps its bars; no bars of ours yet.")
+    RF.Print("Boss timers are on: bars and warnings. BigWigs or DBM is loaded, so Blizzard's displays are left to it.")
   else
-    RF.Print("Boss timers are on: sounds, countdowns and pull results. No bars yet.")
+    RF.Print("Boss timers are on: bars, big text, warnings, sounds and pull results.")
   end
 end
 

@@ -444,6 +444,13 @@ Nothing is sent for it beyond `L_GIVEN`.
 - **Breaks:** `/tk break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.
+- **`/pull` and `/break`** do what `/tk pull` and `/tk break` do. They are ours only
+  when no boss mod is loaded and no other addon has the word (checked just after
+  login); a boss mod that registers it later still gets it.
+- **Combat log** (`qol.autoCombatLog`, on by default): turned on on entering a raid
+  and off 5 s after leaving it, with `advancedCombatLogging` set to 1 out of combat.
+  A log the player or another addon started is never turned off. If something turns
+  it off inside the raid, it comes back at the next pull timer or boss pull.
 - **Quality of life** (`RoomForty_QoL`, settings `qol.*`): auto-repair, the battle
   res tracker and the combat timer are off by default. Battle res reads the shared
   charges of spell 20484; secret values only ever reach widgets. A module adds a
@@ -588,8 +595,9 @@ Simulate:
 
 `RoomForty_Timers` (its own folder, so installing it needs a full WoW restart) is
 off by default (`modules.Timers.enabled`). On, it follows Blizzard's encounter
-timeline, plays sounds and countdowns and says how a pull went. It draws no bars,
-texts or windows yet. Off, it registers nothing and changes no game setting.
+timeline, draws boss bars, big text and boss warnings, plays sounds and countdowns
+and says how a pull went. Off, it changes no game setting and shows and plays
+nothing; it still listens for "Timer lengths" below.
 
 Timers come from, in this order: Blizzard's timeline; our saved boss timeline
 (`bossTimelines`), only if Blizzard has sent nothing 3 s into a pull, marked as
@@ -598,7 +606,7 @@ estimates and never spoken; and the pull timer.
 ### Commands
 
 - `/tk timers` (status), `/tk timers on`, `/tk timers off`
-- `/tk timers test` (25 s of made-up timers; works while off), `test blizzard`
+- `/tk timers test` (25 s of made-up timers, big text and a warning; works while off), `test blizzard`
   (Blizzard's Edit Mode samples), `test cancel` (or Escape, or the Stop bar)
 - `/tk timers check` (what works here, and the last boss pull), `check guesses`
   (the guesses of that pull; the game never says whether one was right, so compare
@@ -613,16 +621,43 @@ estimates and never spoken; and the pull timer.
 | `modules.Timers.muted` | off | |
 | `timers.estimates` | on | Saved times when Blizzard sends nothing |
 | `timers.useGuesses` | off | Name a timer by comparing its length with the saved timeline |
-| `timers.hideBlizzard` | off | Make Blizzard's timeline and warnings invisible |
+| `timers.collect` | on | Save how long boss timers were |
+| `timers.useLearned` | on | Names and phase starts from `timerLengths` |
+| `timers.hideBlizzard` | on | Make Blizzard's timeline and warnings invisible |
 | `timers.soonAt` | 5 | Seconds left at which a timer is "soon" |
-| `timers.pullCount` | off | Count the pull aloud (never with BigWigs or DBM) |
+| `timers.pullCount` | on | Count the pull aloud (never with BigWigs or DBM) |
 | `timers.resultLines` | on | Kill and wipe lines (never with BigWigs or DBM) |
+| `timers.barWidth`, `barHeight`, `barSpacing`, `barFontSize` | 260, 22, 4, 12 | |
+| `timers.barGrowth` | `UP` | `UP`: soonest at the bottom; `DOWN`: at the top |
+| `timers.maxBars` | 8 | |
+| `timers.decimalsThreshold` | 3 | Tenths below this |
+| `timers.roleIcons` | on | Blizzard's role and effect marks |
+| `timers.big`, `timers.bigFontSize` | on, 26 | |
+| `timers.warnings`, `timers.warningFontSize` | on, 24 | |
+
+### On screen
+
+Anchors `timersBars`, `timersBig` and `timersWarnings` (`/tk unlock`, `/tk preview`).
+
+- **Bars:** every timer, soonest first. Estimates are dimmer with `~`, a paused
+  one is held, one waiting for its cast shows "now" and pulses. The pull bar is
+  left out with BigWigs or DBM, which draw their own.
+- **Big text:** the last `soonAt` seconds. By default only abilities Blizzard
+  marks at its highest level, plus your `emphasize = true` ones; unreadable
+  levels show. The level is applied by making the last-seconds color of the
+  others transparent, so it only happens while Blizzard's displays are hidden.
+  With BigWigs or DBM: only picked abilities that we can name.
+- **Warnings:** Blizzard's text, three at most, for the warning's own duration.
+
+A bar or line Blizzard hides (a transparent color) still takes its place: the
+addon can't read that it is hidden. So there are six places for big text.
+| `timers.victorySound`, `timers.wipeSound` | None | Played after a kill or a wipe (never with BigWigs or DBM) |
 
 Choices per ability are per profile and the same on all difficulties:
 `profile.timerChoices["<encounterId>"][spellId] = { color={r,g,b}, bar,
 emphasize, message, countdown, name, soundWarn, soundCast, soundSoon }`. Only
-changed fields are stored. `bar`, `emphasize` and `message` default to on,
-`countdown` to off. Sounds must be SharedMedia files: the built-in names are
+changed fields are stored. `bar` and `message` default to on, `countdown` to off,
+and `emphasize` (big text) to unset, which follows Blizzard's level. Sounds must be SharedMedia files: the built-in names are
 sound kits, which Blizzard can't play for a timer. Statistics are per account:
 `RoomFortyDB.bossStats["<encounterId>-<difficultyId>"] = { name, kills, wipes,
 best, bestAt, firstKillAt, lastAt }`.
@@ -666,6 +701,27 @@ Callbacks (`RF.RegisterCallback`): `TIMERS_STARTED(rec)`, `TIMERS_UPDATED(rec)`
 record is dead after it), `TIMERS_WARNING({ duration, severity, sealed })` and
 `TIMERS_RESULT(result)` with `{ encounterId, difficultyId, name, kill, seconds,
 best, previousBest, newBest }`.
+
+## Timer lengths
+
+Shapes: `tools/addon/timer-lengths.contract.{sv.lua,json}`.
+
+**Recorder** (`Recorder.lua`, `timers.collect`, also with the module off and beside
+BigWigs or DBM). Saves `RoomFortyDB.timerLog = { v = 1, pulls }`, a pull being
+`{ id, encounterId, difficultyId, startedAt, seconds, kill, build, bossMod, timers }`
+and a timer `{ at, duration, ended, how }`: seconds from the pull; `how` 1 cast,
+2 canceled or removed, 3 still running at the end (also what Blizzard closes on that
+frame). Boss timers of raid difficulties 14 to 17 only, from up to 1 s before the
+pull. Not kept: pulls under 20 s or with no timers, and a pull joined by a
+`/reload`. At most 300 timers a pull and the 40 newest pulls.
+
+**Learned** (`Learned.lua`, `timers.useLearned`) reads `timerLengths`, `sure` rows
+only, length within 0.06 s. A length names a timer if one spell has it (the
+phase's rows before the any-phase ones). Timers that arrive within 0.3 s and hold
+every length of a `phases` row start that phase (`EncounterBus` source `"timers"`,
+also with the module off). Order of trust: BigWigs or DBM once one has reported,
+then `"timers"`, then the saved pull's times. After a learned start, the saved times
+count on from it and stop before the next phase that was learned.
 
 ## Personal layer (server)
 

@@ -59,10 +59,26 @@ Profile.DEFAULTS = {
   -- Boss timers (RoomForty_Timers)
   ["timers.estimates"] = true,
   ["timers.useGuesses"] = false,
-  ["timers.hideBlizzard"] = false, -- turned on with our own bars; until then nothing would be left
+  ["timers.collect"] = true,
+  ["timers.useLearned"] = true,
+  ["timers.hideBlizzard"] = true,
+  ["timers.barWidth"] = 260,
+  ["timers.barHeight"] = 22,
+  ["timers.barSpacing"] = 4,
+  ["timers.barFontSize"] = 12,
+  ["timers.barGrowth"] = "UP", -- "UP": soonest at the bottom | "DOWN": soonest at the top
+  ["timers.maxBars"] = 8,
+  ["timers.decimalsThreshold"] = 3,
+  ["timers.roleIcons"] = true,
+  ["timers.big"] = true,
+  ["timers.bigFontSize"] = 26,
+  ["timers.warnings"] = true,
+  ["timers.warningFontSize"] = 24,
   ["timers.soonAt"] = 5,
-  ["timers.pullCount"] = false,
+  ["timers.pullCount"] = true,
   ["timers.resultLines"] = true,
+  ["timers.victorySound"] = "None",
+  ["timers.wipeSound"] = "None",
 
   -- Reminder display defaults + independent display groups (GQ-11 Preview Mode)
   ["reminders.displayMode"] = "icontext", -- Default style when a reminder omits displayType: "icontext" | "text" (the Big Text group) | "bar" | "icon" | "circle"
@@ -139,6 +155,7 @@ Profile.DEFAULTS = {
   ["qol.combatTimerSize"] = 28,
   ["qol.combatTimerFontSize"] = 20,
   ["qol.combatTimerTextSide"] = "RIGHT",
+  ["qol.autoCombatLog"] = true,
 }
 
 -- Setting catalog metadata for `/tk` Search and `Overrides Only (N)` filter.
@@ -220,6 +237,7 @@ Profile.SCHEMA = {
   { key = "qol.consumableFontSize", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Font Size", kind = "slider", min = 14, max = 40, step = 2, desc = "Text size for on-screen consumable drop notices." },
   { key = "qol.tooltipIds", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Show IDs in Tooltips", kind = "toggle", desc = "Appends Spell ID on spells/auras and Item ID on items in tooltips (combat-safe)." },
 
+  { key = "qol.autoCombatLog", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Record the Combat Log in Raids", kind = "toggle", desc = "Turns the game's combat log on when you enter a raid and off when you leave. The Toolkit needs it for logs and recordings." },
   { key = "qol.autoRepair", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Repair Gear at Vendors", kind = "toggle", desc = "Repairs your gear when you open a vendor who can. Chat says what it cost and, when it's certain, who paid. Hold Shift while opening the vendor to skip it." },
   { key = "qol.repairGuildBank", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Use Guild Bank for Repairs", kind = "toggle", desc = "Pays with guild bank money when your rank allows it and it covers the cost, otherwise with your own." },
   { key = "qol.battleRes", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Tracker", kind = "toggle", desc = "Shows the battle resses left and the time to the next one, in raid boss fights and Mythic+. Move it with /tk unlock." },
@@ -234,13 +252,31 @@ Profile.SCHEMA = {
   { key = "qol.combatTimerFontSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Size", kind = "slider", min = 10, max = 32, step = 1, desc = "Size of the combat timer numbers." },
   { key = "qol.combatTimerTextSide", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Side", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }, desc = "Which side of the icon the time is on." },
 
-  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Sounds, countdowns and a line after each pull. No bars yet. Off by default, so BigWigs or DBM works as before." },
+  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Boss bars, big text and warnings, with sounds, countdowns and a line after each pull. Off by default, so BigWigs or DBM works as before." },
   { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timers running but without sounds or spoken numbers." },
   { key = "timers.estimates", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Estimate Timers", kind = "toggle", desc = "When Blizzard sends no boss timers, uses the times from a saved pull. Estimates are marked and silent." },
+  { key = "timers.collect", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Collect Timer Lengths", kind = "toggle", desc = "Silent. Saves only how long boss timers were, no names, so the Toolkit can learn boss timers. Works beside BigWigs or DBM, also with Boss Timers off." },
+  { key = "timers.useLearned", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Use Learned Timers", kind = "toggle", desc = "Names timers and follows phase starts from what the Toolkit learned in past pulls, when it is sure." },
   { key = "timers.pullCount", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Count the Pull Aloud", kind = "toggle", desc = "Speaks the last seconds of a pull timer. Stays quiet with BigWigs or DBM." },
   { key = "timers.resultLines", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Kill and Wipe Lines", kind = "toggle", desc = "Says in your chat how a boss pull went. BigWigs and DBM print their own, so with them this stays quiet." },
 
   { key = "timers.bosses", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Boss Abilities", kind = "button", button = "Bosses and abilities", event = "TIMERS_CHOICES", desc = "Choose what each boss ability does: bar, big text, message, color and sounds." },
+  { key = "timers.hideBlizzard", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Hide Blizzard's Boss Displays", kind = "toggle", desc = "Makes Blizzard's boss timeline and warnings invisible, since ours show them. Stays off with BigWigs or DBM." },
+  { key = "timers.barGrowth", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Bar Order", kind = "select", options = { { "UP", "Soonest at the bottom" }, { "DOWN", "Soonest at the top" } }, desc = "Which end of the boss bars the next ability is on." },
+  { key = "timers.barWidth", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Bar Width (px)", kind = "slider", min = 160, max = 420, step = 4, desc = "Width of the boss bars." },
+  { key = "timers.barHeight", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Bar Height (px)", kind = "slider", min = 16, max = 40, step = 2, desc = "Height of the boss bars." },
+  { key = "timers.barSpacing", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Bar Spacing (px)", kind = "slider", min = 0, max = 16, step = 2, desc = "Gap between boss bars." },
+  { key = "timers.barFontSize", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Bar Font Size", kind = "slider", min = 9, max = 22, step = 1, desc = "Text size on the boss bars." },
+  { key = "timers.maxBars", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Max Boss Bars", kind = "slider", min = 2, max = 15, step = 1, desc = "Only the soonest abilities get a bar." },
+  { key = "timers.decimalsThreshold", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Tenths Below (sec)", kind = "slider", min = 0, max = 10, step = 1, desc = "Shows tenths of a second when a boss timer drops below this." },
+  { key = "timers.roleIcons", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Role Marks on Bars", kind = "toggle", desc = "Shows Blizzard's tank, healer, damage and effect marks next to the ability name." },
+  { key = "timers.big", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Big Text", kind = "toggle", desc = "Big text for the last seconds of the worst abilities and the ones you pick. It shows every ability if Blizzard's displays are not hidden. With BigWigs or DBM, only picked abilities that Toolkit can name." },
+  { key = "timers.bigFontSize", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Big Text Size", kind = "slider", min = 16, max = 48, step = 2, desc = "Text size of the boss big text." },
+  { key = "timers.soonAt", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Big Text Starts At (sec)", kind = "slider", min = 2, max = 10, step = 1, desc = "How many seconds before the ability the big text shows." },
+  { key = "timers.warnings", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Warnings", kind = "toggle", desc = "Shows Blizzard's boss warnings as Toolkit text." },
+  { key = "timers.warningFontSize", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Warning Text Size", kind = "slider", min = 14, max = 44, step = 2, desc = "Text size of the boss warnings." },
+  { key = "timers.victorySound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Victory Sound", kind = "lsm_sound", none = true, desc = "Played when your raid kills a boss. Stays quiet with BigWigs or DBM." },
+  { key = "timers.wipeSound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Wipe Sound", kind = "lsm_sound", none = true, desc = "Played when your raid wipes on a boss. Stays quiet with BigWigs or DBM." },
 
   { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
   { key = "loot.run", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Run Loot Council When I Lead Loot", kind = "toggle", desc = "While you are the loot leader, your addon rolls on every raid drop for the guild and asks everyone what they want. Leave it on, so loot carries on when group lead changes." },
