@@ -339,7 +339,9 @@ and cannot be asked for by `pullId`. The contract's 400/404 messages apply.
   pass and the daily clean-up read the log of an older file again (wipes too),
   while there is one. Phases found from a reference kill are kept as they were.
   Without a log the old file stays and is served as it is. A server from before
-  version 2 can't read the newer files and builds them again from the log.
+  version 2 can't read the newer files: it builds one again from the log when
+  someone opens that boss in Cooldown plans, and until then the addon gets no
+  timeline for it.
 - **Failures and bigger logs.** A build that failed is not tried again for 10
   minutes (a request for that pull answers 500; the newest-kill search skips
   it and tries at most two builds per request, then 404). When a bigger full

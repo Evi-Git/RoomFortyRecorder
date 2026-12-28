@@ -388,7 +388,7 @@ const ticksOf = (times) => {
  */
 const lastsOf = (marks, hits, nameOf) => {
   const castIds = new Set(marks.map((m) => m.spellId));
-  const starts = new Map(); // spell ID or name -> when each of its entries is
+  const starts = new Map(); // spell ID, or enemy and name -> when each of its entries is
   const note = (key, at) => {
     const list = starts.get(key) ?? [];
     list.push(at);
@@ -396,7 +396,8 @@ const lastsOf = (marks, hits, nameOf) => {
   };
   marks.forEach((m) => {
     note(m.spellId, m.at);
-    if (nameOf(m.spellId)) note(nameOf(m.spellId), m.at);
+    // Another boss's spell of that name ends nothing here.
+    if (nameOf(m.spellId)) note(`${m.npcId}|${nameOf(m.spellId)}`, m.at);
   });
   const series = new Map();
   const seriesFor = (npcId, spellId, byName) => {
@@ -412,8 +413,8 @@ const lastsOf = (marks, hits, nameOf) => {
   };
   const run = (mark, byName) => {
     const from = mark.at - TICK_EARLY;
-    const next = starts.get((byName && nameOf(mark.spellId)) || mark.spellId).find((at) => at > mark.at);
-    const to = next === undefined ? Infinity : next - TICK_EARLY;
+    const nextOf = (key) => starts.get(key)?.find((at) => at > mark.at) ?? Infinity;
+    const to = Math.min(nextOf(mark.spellId), byName ? nextOf(`${mark.npcId}|${nameOf(mark.spellId)}`) : Infinity) - TICK_EARLY;
     const out = [];
     let last = mark.at;
     for (const t of seriesFor(mark.npcId, mark.spellId, byName)) {

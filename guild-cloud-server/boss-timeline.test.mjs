@@ -297,6 +297,12 @@ test('only the same enemy or its summons tick, and only on our side', () => {
   assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['summon', 5, TOTEM], ...hits(TOTEM)), [[10, 700, 13, [11, 12, 13]]]);
   // Two bosses: each one's damage is its own.
   assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 30, 800, 'Other', STRANGER], ...hits(STRANGER)), [[10, 700], [30, 800]]);
+  // ...and a namesake cast by the other one ends nothing, by the same one it does.
+  const beam = [11, 12, 13, 14, 15].map((t) => ['hit', t, 701, 'Beam']);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 13.5, 800, 'Beam', STRANGER], ...beam)[0], [10, 700, 15, [11, 12, 13, 14, 15]]);
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 13.5, 800, 'Beam'], ...beam)[0], [10, 700, 13, [11, 12, 13]]);
+  // The same spell by the other one is the same lane: it does end it.
+  assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ['cast', 13.5, 700, 'Beam', STRANGER], ...beam)[0], [10, 700, 13, [11, 12, 13]]);
   // An enemy standing in it is no tick; a raider's pet is.
   assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ...hits(BOSS, STRANGER, '0xa48')), [[10, 700]]);
   assert.deepEqual(lengths(['cast', 10, 700, 'Beam'], ...hits(BOSS, STRANGER, '0x2114')), [[10, 700, 13, [11, 12, 13]]]);
@@ -841,6 +847,94 @@ test('an older saved timeline survives a log that cannot be read', async () => {
   assert.equal(await timelines.backfill(), 0);
   assert.equal(fs.readFileSync(file('kill'), 'utf8'), body);
   assert.equal((await timelines.savedFor(3429, 16)).pullId, 'kill');
+});
+
+// A request that finds phases for an old file while the start-up pass reads the
+// same pull's log again. `slow(file, body)` says which step of the request waits.
+const WHOLE = zlib.gzipSync(ALTAR);
+const race = async (t, slow) => {
+  // What a server before version 2 saved: no phases yet, no lengths.
+  const first = await fixture([pull('kill', 5)], { logs: { kill: WHOLE } });
+  await first.get('encounterId=3429&difficultyId=16');
+  const saved = JSON.parse(fs.readFileSync(first.file('kill'), 'utf8'));
+  assert.equal(saved.phaseSource, 'none');
+  const old = JSON.stringify({ ...saved, v: 1, casts: saved.casts.map(({ e, ticks, ...cast }) => (void e, void ticks, cast)) });
+
+  const { get, timelines, desk, storage, file } = await fixture([pull('kill', 5)], { logs: { kill: WHOLE } });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  fs.writeFileSync(file('kill'), old);
+  writeReference(storage);
+  let asking = null;
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 250));
+  const { rename, readFile } = fsp;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (asking && to === file('kill') && slow === 'write' && JSON.parse(fs.readFileSync(from, 'utf8')).v === 1) await wait();
+    return rename(from, to);
+  });
+  t.mock.method(fsp, 'readFile', async (name, ...rest) => {
+    const body = await readFile(name, ...rest);
+    if (asking && slow === 'reference' && String(name).includes('tracks')) await wait();
+    return body;
+  });
+  // The log has been read; now someone opens the boss, and the rebuild is saved.
+  const build = desk.buildTimeline;
+  desk.buildTimeline = async (...args) => {
+    const out = await build(...args);
+    asking = get('encounterId=3429&difficultyId=16&pullId=kill');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return out;
+  };
+  await timelines.backfill();
+  const answer = await asking;
+  return { answer, onDisk: JSON.parse(fs.readFileSync(file('kill'), 'utf8')), after: await get('encounterId=3429&difficultyId=16&pullId=kill') };
+};
+
+for (const slow of ['write', 'reference']) {
+  test(`a request during the re-read never puts the older timeline back (its ${slow} is slow)`, async (t) => {
+    const { answer, onDisk, after } = await race(t, slow);
+    assert.equal(answer.status, 200);
+    assert.equal(onDisk.v, SAVED_V);
+    assert.ok(onDisk.casts.some((c) => c.e !== undefined), 'lengths on disk');
+    assert.ok(after.body.timeline.casts.some((c) => c.e !== undefined), 'and in memory');
+    // The phases someone was shown are the ones that stay.
+    assert.ok(onDisk.phases.length >= 2);
+    assert.deepEqual(onDisk.phases, answer.body.timeline.phases);
+  });
+}
+
+test('an old file still being read when the rebuild is saved does not come back from memory', async (t) => {
+  const { get, timelines, file } = await fixture([pull('kill', 5)], { logs: { kill: SMALL } });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  fs.writeFileSync(file('kill'), JSON.stringify({ v: 1, pullId: 'kill', encounterId: 3429, difficultyId: 16, duration: 1, phases: [{ n: 1, t: 0, label: 'Phase 1' }], casts: [], abilities: {}, npcs: {}, _enemy: {}, phaseSource: 'none' }));
+  const { readFile } = fsp;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let held = false;
+  t.mock.method(fsp, 'readFile', async (name, ...rest) => {
+    const body = await readFile(name, ...rest);
+    if (!held && name === file('kill')) {
+      held = true;
+      await gate;
+    }
+    return body;
+  });
+  const asking = get('encounterId=3429&difficultyId=16&pullId=kill');
+  while (!held) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(await timelines.backfill(), 1);
+  release();
+  await asking;
+  assert.ok((await get('encounterId=3429&difficultyId=16&pullId=kill')).body.timeline.casts.length > 10);
+});
+
+test('the pass counts only what it built: a log that is gone after all is none', async () => {
+  const { timelines, file } = await fixture([pull('kill', 5)], { logs: {} });
+  fs.mkdirSync(path.dirname(file('kill')), { recursive: true });
+  const body = JSON.stringify({ v: 1, pullId: 'kill', encounterId: 3429, difficultyId: 16, duration: 1, phases: [], casts: [], abilities: {}, npcs: {}, _enemy: {}, phaseSource: 'none' });
+  fs.writeFileSync(file('kill'), body);
+  assert.equal(await timelines.backfill(), 0);
+  assert.equal(fs.readFileSync(file('kill'), 'utf8'), body);
 });
 
 // ---- With the real pull desk -------------------------------------------------------------

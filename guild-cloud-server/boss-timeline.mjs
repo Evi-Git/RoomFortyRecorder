@@ -90,10 +90,26 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
     } catch {
       return null;
     }
+    // Saved while the old file was being read: that one is newer.
+    if (memory.has(pullId)) return memory.get(pullId);
     // A damaged or foreign file is built again from the log, if it is still there.
     if (!timeline || !(timeline.v >= 1 && timeline.v <= SAVED_V) || timeline.pullId !== pullId || !Array.isArray(timeline.casts)) return null;
     remember(pullId, timeline);
     return timeline;
+  };
+
+  // One writer per pull: a request that adds phases and a rebuild of the same
+  // pull each read the file again and write it before the other may.
+  const writing = new Map(); // pullId -> the last writer's promise
+  const alone = async (pullId, work) => {
+    const mine = (writing.get(pullId) ?? Promise.resolve()).then(work);
+    const settled = mine.catch(() => {});
+    writing.set(pullId, settled);
+    try {
+      return await mine;
+    } finally {
+      if (writing.get(pullId) === settled) writing.delete(pullId);
+    }
   };
 
   // Versions of saved files, so the daily pass doesn't read them all again.
@@ -202,28 +218,30 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
       throw error;
     }
     const { enemy, ...rest } = timeline;
-    // The same log read again by newer rules: phases found before stay where
-    // they are, because cooldowns are stored by phase number and offset.
-    const before = force ? null : await readSaved(pull.id);
-    const pinned = before?.phaseSource === 'reference' && Array.isArray(before.phases) ? before.phases : null;
-    // The contract's shape and key order, then the private keys.
-    const body = {
-      v: SAVED_V,
-      pullId: pull.id,
-      encounterId: pull.encounterId,
-      difficultyId: pull.difficultyId,
-      duration: rest.duration,
-      phases: pinned ?? rest.phases,
-      casts: rest.casts,
-      abilities: rest.abilities,
-      npcs: rest.npcs,
-      _enemy: enemy || {},
-      phaseSource: pinned || (reference && rest.phases.length >= 2) ? 'reference' : 'none',
-    };
-    await writeJsonSafe(fileOf(pull.id), body);
-    (await saved()).add(pull.id);
-    remember(pull.id, body);
-    return body;
+    return alone(pull.id, async () => {
+      // The same log read again by newer rules: phases found before stay where
+      // they are, because cooldowns are stored by phase number and offset.
+      const before = force ? null : await readSaved(pull.id);
+      const pinned = before?.phaseSource === 'reference' && Array.isArray(before.phases) ? before.phases : null;
+      // The contract's shape and key order, then the private keys.
+      const body = {
+        v: SAVED_V,
+        pullId: pull.id,
+        encounterId: pull.encounterId,
+        difficultyId: pull.difficultyId,
+        duration: rest.duration,
+        phases: pinned ?? rest.phases,
+        casts: rest.casts,
+        abilities: rest.abilities,
+        npcs: rest.npcs,
+        _enemy: enemy || {},
+        phaseSource: pinned || (reference && rest.phases.length >= 2) ? 'reference' : 'none',
+      };
+      await writeJsonSafe(fileOf(pull.id), body);
+      (await saved()).add(pull.id);
+      remember(pull.id, body);
+      return body;
+    });
   };
 
   /** Starts (or joins) the pull's build. A faster request does not wait behind a background one. */
@@ -265,13 +283,18 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
     }
     if (found.length < 2) return have;
     const next = { ...have, phases: found.map((p, i) => ({ n: i + 1, t: p.from, label: p.name })), phaseSource: 'reference' };
-    try {
-      await writeJsonSafe(fileOf(pull.id), next);
-    } catch {
-      return have;
-    }
-    remember(pull.id, next);
-    return next;
+    return alone(pull.id, async () => {
+      // Written by someone else meanwhile (a rebuild): theirs is the newer one.
+      const current = await readSaved(pull.id);
+      if (current && current !== have) return current;
+      try {
+        await writeJsonSafe(fileOf(pull.id), next);
+      } catch {
+        return have;
+      }
+      remember(pull.id, next);
+      return next;
+    });
   };
 
   /**
@@ -312,8 +335,9 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
           const have = pull.replaced ? null : await readSaved(pull.id);
           if (upToDate(have)) continue;
           // eslint-disable-next-line no-await-in-loop
-          await timelineOf(pull, 'background', Boolean(pull.replaced));
-          builtInRun += 1;
+          const out = await timelineOf(pull, 'background', Boolean(pull.replaced));
+          // With the log gone, or a build that failed lately, the older one comes back.
+          if (upToDate(out)) builtInRun += 1;
         } catch (error) {
           if (error?.code !== 'ENOENT' && error?.code !== 'FAILED_RECENTLY') log(`[pulldesk] Boss timeline for ${pull.id} failed: ${error?.message || error}`);
         }
