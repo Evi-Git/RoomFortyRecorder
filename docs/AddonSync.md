@@ -616,7 +616,8 @@ reads its index. Without the folder everything sounds as it did before.
 `RoomForty_Timers` (its own folder, so installing it needs a full WoW restart) is
 off by default (`modules.Timers.enabled`). On, it follows Blizzard's encounter
 timeline, draws boss bars, big text and boss warnings, plays sounds and countdowns
-and says how a pull went. Off, it registers nothing and changes no game setting.
+and says how a pull went. Off, it changes no game setting and shows and plays
+nothing; it still listens for "Timer lengths" below.
 
 Timers come from, in this order: Blizzard's timeline; our saved boss timeline
 (`bossTimelines`), only if Blizzard has sent nothing 3 s into a pull, marked as
@@ -640,6 +641,8 @@ estimates and never spoken; and the pull timer.
 | `modules.Timers.muted` | off | |
 | `timers.estimates` | on | Saved times when Blizzard sends nothing |
 | `timers.useGuesses` | off | Name a timer by comparing its length with the saved timeline |
+| `timers.collect` | on | Save how long boss timers were |
+| `timers.useLearned` | on | Names and phase starts from `timerLengths` |
 | `timers.hideBlizzard` | on | Make Blizzard's timeline and warnings invisible |
 | `timers.soonAt` | 5 | Seconds left at which a timer is "soon" |
 | `timers.pullCount` | on | Count the pull aloud (never with BigWigs or DBM) |
@@ -720,6 +723,28 @@ Callbacks (`RF.RegisterCallback`): `TIMERS_STARTED(rec)`, `TIMERS_UPDATED(rec)`
 record is dead after it), `TIMERS_WARNING({ duration, severity, sealed })` and
 `TIMERS_RESULT(result)` with `{ encounterId, difficultyId, name, kill, seconds,
 best, previousBest, newBest }`.
+
+## Timer lengths
+
+Shapes: `tools/addon/timer-lengths.contract.{sv.lua,json}`.
+
+**Recorder** (`Recorder.lua`, `timers.collect`, also with the module off and beside
+BigWigs or DBM). Saves `RoomFortyDB.timerLog = { v = 1, pulls }`, a pull being
+`{ id, encounterId, difficultyId, startedAt, seconds, kill, build, bossMod, timers }`
+and a timer `{ at, duration, ended, how }`: seconds from the pull; `how` 1 cast,
+2 canceled or removed, 3 still running at the end (also what Blizzard closes on that
+frame). Boss timers of raid difficulties 14 to 17 only, from up to 1 s before the
+pull. Not kept: pulls under 20 s or with no timers, a pull joined by a `/reload`,
+and single timers outside what the server accepts (over 900 s, or begun more than
+5 s before the pull). At most 300 timers a pull and the 40 newest pulls.
+
+**Learned** (`Learned.lua`, `timers.useLearned`) reads `timerLengths`, `sure` rows
+only, length within 0.06 s. A length names a timer if one spell has it (the
+phase's rows before the any-phase ones). Timers that arrive within 0.3 s and hold
+every length of a `phases` row start that phase (`EncounterBus` source `"timers"`,
+also with the module off). Never with BigWigs or DBM loaded: phases then come from
+it, or from the saved pull's times until it reports, as before. After a learned start, the saved times
+count on from it and stop before the next phase that was learned.
 
 ## Personal layer (server)
 

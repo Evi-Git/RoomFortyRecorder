@@ -1188,7 +1188,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer", "CombatLog" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
-  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Display", "Warnings", "Results", "Test" }) do
+  for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Learned", "Recorder", "Engine", "Native", "Display", "Warnings", "Results", "Test" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Timers/" .. n .. ".lua"
   end
   local bad = {}
@@ -12248,6 +12248,7 @@ local function fightGame(opts, fn)
     SetScript = function(self, ev, f) self._scripts[ev] = f end,
     GetScript = function(self, ev) return self._scripts[ev] end,
     RegisterEvent = function(self, ev) self._events[ev] = true end,
+    UnregisterEvent = function(self, ev) self._events[ev] = nil end,
     GetText = function() return "" end,
     GetFont = function() return "f", 12, "" end,
     GetCenter = function() return 0, 0 end,
@@ -12330,7 +12331,8 @@ local function fightGame(opts, fn)
   _G.RoomFortyDB = opts.db
   _G.RoomForty_Data = {
     week = opts.week or "2026-12-22", plans = opts.plans or {},
-    bossTimelines = { ["3429-16"] = opts.timeline },
+    bossTimelines = { ["3429-16"] = opts.timeline, ["3010-15"] = opts.timeline },
+    timerLengths = opts.timerLengths,
   }
 
   function g.fire(ev, ...)
@@ -12367,7 +12369,7 @@ local function fightGame(opts, fn)
   end
 
   local ok, err = pcall(function()
-    for _, addon in ipairs({ "RoomForty", "RoomForty_Reminders" }) do
+    for _, addon in ipairs({ "RoomForty", "RoomForty_Reminders", opts.timers and "RoomForty_Timers" or nil }) do
       for line in io.lines("assets/addon/" .. addon .. "/" .. addon .. ".toc") do
         local file = string.match(line, "^([%w_]+%.lua)%s*$")
         if file then loadAddonFile("assets/addon/" .. addon .. "/" .. file) end
@@ -14366,6 +14368,10 @@ assert(loadfile("tools/addon/test_sounds.lua"))({
 assert(loadfile("tools/addon/test_audit_reminders.lua"))({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
   fight = fightGame, fightPlan = fightPlan, mocked = function(tests) return runMockedWoWTests(tests, true) end,
+})
+
+assert(loadfile("tools/addon/test_timer_log.lua"))({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse, fight = fightGame,
 })
 
 assert(loadfile("tools/addon/test_bossmod_jobs.lua"))({

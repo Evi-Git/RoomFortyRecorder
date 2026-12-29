@@ -6,7 +6,7 @@ local h = ...
 local test, assertEqual, assertTrue, assertFalse = h.test, h.assertEqual, h.assertTrue, h.assertFalse
 
 local FOLDER = "assets/addon/RoomForty_Timers/"
-local FILES = { "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Display", "Warnings", "Results", "Test" }
+local FILES = { "Core", "Sealed", "Choices", "Saved", "Learned", "Recorder", "Engine", "Native", "Display", "Warnings", "Results", "Test" }
 
 -- A value like the ones the game hides: every operation on it raises.
 local hiddenBase = newproxy(true)
@@ -184,6 +184,9 @@ return function(env)
     _G.SetCVar = function(name, value) count("setCvar"); cvars[name] = value end
     RF.Profile.Init()
     RF.Audio.ResetForTests()
+    -- Collecting listens while off (test_timer_log.lua); here off means silent.
+    RF.Profile.SetOverride("timers.collect", false)
+    Timers.Recorder.ResetForTests()
     Timers.Refresh()
     calls = {}
   end

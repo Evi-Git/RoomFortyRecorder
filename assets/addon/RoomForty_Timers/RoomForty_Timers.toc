@@ -10,6 +10,8 @@ Core.lua
 Sealed.lua
 Choices.lua
 Saved.lua
+Learned.lua
+Recorder.lua
 Engine.lua
 Native.lua
 Display.lua

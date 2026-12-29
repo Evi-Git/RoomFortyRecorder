@@ -6,7 +6,7 @@ local test, assertEqual, assertTrue, assertFalse = h.test, h.assertEqual, h.asse
 
 local FILES = {
   "RoomForty/Init", "RoomForty/Profile", "RoomForty/Theme", "RoomForty/Audio", "RoomForty/EncounterBus",
-  "RoomForty/Settings", "RoomForty_QoL/Core", "RoomForty_QoL/CombatLog", "RoomForty_Timers/Core",
+  "RoomForty/Settings", "RoomForty_QoL/Core", "RoomForty_QoL/CombatLog", "RoomForty_Timers/Core", "RoomForty_Timers/Learned", "RoomForty_Timers/Recorder",
   "RoomForty_Timers/Results",
 }
 
