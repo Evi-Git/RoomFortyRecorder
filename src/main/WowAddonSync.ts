@@ -13,6 +13,7 @@ import CloudClient from 'storage/CloudClient';
 import Poller from 'utils/Poller';
 import { WowProcessEvent } from './types';
 import {
+  SOUND_PACK_DIR,
   ensureDataToc,
   inspectManagedAddons,
   installBundledAddons,
@@ -47,6 +48,7 @@ import {
   normalizeBuckets,
   type PersonalBuckets,
 } from './addon/personalSync';
+import { inspectSoundPack, installSoundPack } from './addon/soundPack';
 import type {
   AddonBundle,
   AddonSyncRequest,
@@ -421,7 +423,9 @@ export default class WowAddonSync {
     // Files but no readable manifest (locked for a moment, a half-finished
     // first install, copied in by hand): there is an addon, so not "none".
     // No rows at all: the folders couldn't be checked.
-    const rows = addons.filter((a) => a.kind === 'bundled');
+    const rows = addons.filter(
+      (a) => a.kind === 'bundled' && a.id !== SOUND_PACK_DIR,
+    );
     const missing =
       rows.length > 0 && rows.every((a) => a.state === 'notInstalled');
     return missing ? NO_ADDON : null;
@@ -551,13 +555,15 @@ export default class WowAddonSync {
     await this.adoptDownloadedAddon(cached);
   }
 
-  /** Remember an install that changed the addon version, for the /reload notice. */
+  /**
+   * Remember an install that changed the addon version or the sounds, for the
+   * /reload-or-restart notice.
+   */
   private noteAddonInstall(res: InstallResult): void {
-    if (
-      !res.installedVersion ||
+    const addonUnchanged =
       (res.updatedFiles + res.removedFiles === 0 && !res.needsGameRestart) ||
-      res.previousVersion === res.installedVersion
-    ) {
+      res.previousVersion === res.installedVersion;
+    if (!res.installedVersion || (addonUnchanged && !res.soundsChanged)) {
       return;
     }
     // WoW still has the file list from before the first of these updates, so
@@ -870,25 +876,80 @@ export default class WowAddonSync {
       : this.startInstall(false, { automatic });
   }
 
-  /** `installBundledAddons`, with a retry on the way if it fails. */
+  /**
+   * The bundled addons' rows plus the sound pack's. The pack is always the
+   * app's own, whichever folder the addon comes from.
+   */
+  private async inspectAddons(
+    addonsDir: string | null,
+    preloaded?: Parameters<typeof inspectManagedAddons>[2],
+  ): Promise<AddonSyncStatus['addons']> {
+    const rows = await inspectManagedAddons(
+      this.bundledRoot(),
+      addonsDir,
+      preloaded,
+    );
+    const installed =
+      Boolean(addonsDir && (await readInstalledManifest(addonsDir))) ||
+      rows.some((a) => a.kind === 'bundled' && a.state !== 'notInstalled');
+    const sounds = await inspectSoundPack(
+      getAssetPath('addon-sounds'),
+      addonsDir,
+      installed,
+    ).catch((error) => {
+      console.warn('[WowAddonSync] Sound pack check failed:', String(error));
+      return null;
+    });
+    if (!sounds) return rows;
+    // With the other addons, ahead of the data and probe rows.
+    const at = rows.filter((a) => a.kind === 'bundled').length;
+    return [...rows.slice(0, at), sounds, ...rows.slice(at)];
+  }
+
+  /**
+   * `installBundledAddons` and then the sound pack, with a retry on the way if
+   * either fails. A failed pack keeps the addon's result.
+   */
   private async installOrRetry(
     addonsDir: string,
     again: () => Promise<unknown>,
     opts: { force?: boolean } = {},
   ): Promise<InstallResult> {
+    let res: InstallResult;
     try {
-      const res = await installBundledAddons(
-        this.bundledRoot(),
-        addonsDir,
-        opts,
-      );
-      this.cancelInstallRetry();
+      res = await installBundledAddons(this.bundledRoot(), addonsDir, opts);
       this.unfinishedInstall = null;
-      return res;
     } catch (error) {
       this.scheduleInstallRetry(again);
       throw error;
     }
+
+    if (res.installedVersion) {
+      try {
+        const sounds = await installSoundPack(
+          getAssetPath('addon-sounds'),
+          addonsDir,
+          opts,
+        );
+        res = {
+          ...res,
+          updatedFiles: res.updatedFiles + sounds.updatedFiles,
+          removedFiles: res.removedFiles + sounds.removedFiles,
+          needsGameRestart: res.needsGameRestart || sounds.changed,
+          soundsChanged: sounds.changed,
+        };
+      } catch (error) {
+        console.warn(
+          '[WowAddonSync] Sound pack install failed:',
+          String(error),
+        );
+        this.scheduleInstallRetry(again);
+        return res;
+      }
+    }
+    // Only now: cancelling also resets the count of tries.
+    this.cancelInstallRetry();
+    return res;
   }
 
   private closeWatchers(): void {
@@ -942,7 +1003,7 @@ export default class WowAddonSync {
       addonsDir ? readInstalledManifest(addonsDir) : Promise.resolve(null),
       addonsDir ? readInstalledDataHash(addonsDir) : Promise.resolve(null),
     ]);
-    const addons = await inspectManagedAddons(this.bundledRoot(), addonsDir, {
+    const addons = await this.inspectAddons(addonsDir, {
       bundled,
       installed,
       dataHash,
@@ -1271,10 +1332,9 @@ export default class WowAddonSync {
             );
           },
         );
-        const addons = await inspectManagedAddons(
-          this.bundledRoot(),
-          addonsDir,
-        ).catch(() => this.status.addons);
+        const addons = await this.inspectAddons(addonsDir).catch(
+          () => this.status.addons,
+        );
         if (stale()) return drop();
         return this.updateStatus({
           state: 'serverUnsupported',
@@ -1303,10 +1363,9 @@ export default class WowAddonSync {
           ) {
             this.scheduleSavedVariablesScan();
           }
-          const addons = await inspectManagedAddons(
-            this.bundledRoot(),
-            addonsDir,
-          ).catch(() => this.status.addons);
+          const addons = await this.inspectAddons(addonsDir).catch(
+            () => this.status.addons,
+          );
           if (stale()) return drop();
           return this.updateStatus({
             state: 'synced',
@@ -1366,10 +1425,9 @@ export default class WowAddonSync {
         );
       }
 
-      const addons = await inspectManagedAddons(
-        this.bundledRoot(),
-        addonsDir,
-      ).catch(() => this.status.addons);
+      const addons = await this.inspectAddons(addonsDir).catch(
+        () => this.status.addons,
+      );
       if (stale()) return drop();
 
       return this.updateStatus({
@@ -1387,9 +1445,14 @@ export default class WowAddonSync {
     } catch (error) {
       const msg = describeError(error);
       console.warn('[WowAddonSync] Sync failed:', msg);
+      // The addon or its sounds may be installed by now all the same.
+      const addons = await this.inspectAddons(addonsDir).catch(
+        () => this.status.addons,
+      );
       if (stale()) return drop();
       return this.updateStatus({
         state: 'error',
+        addons,
         error: msg,
       });
     }
@@ -1584,7 +1647,7 @@ export default class WowAddonSync {
       }
       // Only the addon list changed: a full environment refresh would turn an
       // error or "server outdated" state into "disabled" when auto-sync is off.
-      const addons = await inspectManagedAddons(this.bundledRoot(), addonsDir);
+      const addons = await this.inspectAddons(addonsDir);
       return this.updateStatus({ addons });
     });
   }

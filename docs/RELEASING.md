@@ -35,6 +35,19 @@ The Room Forty addon (`assets/addon/`) can ship without a Toolkit build. Toolkit
 
 A bad addon release can't be pulled back: release a higher version with the fix (or the previous code). A Toolkit release still carries the newest addon too, and a raider's Toolkit uses whichever of the two is newer.
 
+## The sound pack
+
+`assets/addon-sounds/RoomForty_Sounds/` is a second addon with the voice clips and alert sounds. It is too large for an addon release, so it **ships only with a Toolkit release**; the app installs it next to the addon, and only when it changed.
+
+To change it:
+
+1. Add, replace or remove `.ogg` files in `Voice/` or `Alerts/`.
+2. Update `tools/addon/sounds/voice.json` or `alerts.json` to match (every file has one entry).
+3. Bump `PACK_VERSION` in `tools/addon/build-sounds.mjs`.
+4. Run `node tools/addon/build-sounds.mjs` and commit what it wrote.
+
+Raiders must **restart WoW** to hear new files; `/reload` isn't enough. A new WoW `## Interface` number in the addon makes `build-sounds.mjs --check` fail until the pack is rebuilt, and raiders only get the rebuilt pack with a Toolkit release.
+
 ## If a release is bad
 
 Publish a new version with the fix (or the previous code) and a higher
