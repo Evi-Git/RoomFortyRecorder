@@ -395,6 +395,11 @@ test("6.8 lists: alerts by kind, voice clips only where a line's sound is picked
     assertEqual(g.RF.Theme.FetchSound("siren -toolkit"), siren)
     assertEqual(g.RF.Theme.FetchSound("|cffe8b450Siren -Toolkit|r"), siren, "as SharedMedia names it")
     assertEqual(g.RF.Sounds.Label("Zed"), "Zed")
+    -- Plans made with Toolkit 1.9.201 have the names of then.
+    assertEqual(g.RF.Theme.FetchSound("Toolkit: Siren"), siren)
+    assertEqual(g.RF.Sounds.Label("Toolkit: Siren"), "|cffe8b450Siren -Toolkit|r")
+    assertEqual(g.RF.Sounds.VoiceClip("Toolkit voice: Rally").text, "Rally")
+    assertFalse(string.find(names(true), "Toolkit: ", 1, true) ~= nil, "not listed")
   end)
 end)
 

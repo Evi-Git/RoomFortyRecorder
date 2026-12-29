@@ -803,7 +803,7 @@ local function fillOptions()
   for i = 1, #list do
     sounds[#sounds + 1] = list[i]
   end
-  w.drops.sound:SetOptions(withValue(sounds, c.sound))
+  w.drops.sound:SetOptions(withValue(sounds, c.sound, RF.Sounds and RF.Sounds.Label(c.sound)))
   local default = plans("countdown") or "Default (" .. usualCountdown("Off") .. ")"
   local counts = { { "", default }, { "0", "Off" } }
   for i = 1, 10 do

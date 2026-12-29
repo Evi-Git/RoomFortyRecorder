@@ -8,6 +8,12 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.11] - 2026-12-29
+A `/reload` is enough after 0.2.10.
+### Changed
+- **Our sounds have short names:** the sound first, then `-Toolkit`, in gold in every list, so nothing is cut off. Typing "toolkit" shows only ours. Sounds you or a plan picked under the old names keep playing.
+- **Sound lists open wider.**
+
 ## [0.2.10] - 2026-12-29
 Comes with Toolkit 1.9.201. **Restart WoW once:** there are new files, and the new sounds come from the Toolkit.
 ### Added

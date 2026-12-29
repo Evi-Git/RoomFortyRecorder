@@ -11,6 +11,8 @@ local ROOT = "Interface\\AddOns\\RoomForty_Sounds\\"
 -- The sound first and who it is from after it, as other media packs name theirs.
 local ALERT_SUFFIX = " -Toolkit"
 local VOICE_SUFFIX = " -Toolkit voice"
+-- As 0.2.10 and the planner of Toolkit 1.9.201 name them: still found, never listed.
+local OLD_ALERT, OLD_VOICE = "toolkit: ", "toolkit voice: "
 local COLOR = "|cffe8b450"
 local COUNTDOWN_PREFIX = "RF Countdown "
 
@@ -40,21 +42,22 @@ end
 
 local function build(pack)
   local out = { byName = {}, byText = {}, numbers = {}, alerts = {}, voices = {} }
-  local function add(name, suffix, entry)
+  local function add(name, suffix, old, entry)
     entry.name = name .. suffix
     entry.label = COLOR .. entry.name .. "|r"
     out.byName[string.lower(entry.name)] = entry
+    out.byName[old .. string.lower(name)] = entry
   end
   for i = 1, #pack.alerts do
     local row = pack.alerts[i]
     local alert = { path = ROOT .. row[3] }
-    add(row[1], ALERT_SUFFIX, alert)
+    add(row[1], ALERT_SUFFIX, OLD_ALERT, alert)
     out.alerts[#out.alerts + 1] = alert
   end
   for i = 1, #pack.voice do
     local row = pack.voice[i]
     local clip = { path = ROOT .. row[3], seconds = row[2], text = row[1] }
-    add(row[1], VOICE_SUFFIX, clip)
+    add(row[1], VOICE_SUFFIX, OLD_VOICE, clip)
     out.voices[#out.voices + 1] = clip
     for k = 4, #row do
       out.byText[row[k]] = clip
