@@ -144,6 +144,7 @@ export const ROUTES = [
   { method: 'GET', path: '/api/guild/:guild/addon/personal', access: 'member', note: 'Your own personal layer (muted / hidden / retimed reminders, pasted notes) for the in-game addon (personal.mjs); always the caller\'s, never a teammate\'s.' },
   { method: 'PUT', path: '/api/guild/:guild/addon/personal', access: 'member', note: 'Merge your personal layer, newest bucket wins; over 512 KB answers 413 and saves nothing (personal.mjs).' },
   { method: 'GET', path: '/api/guild/:guild/loot/overview', access: 'lootEdit', note: 'Officers\' Team view: everyone\'s ranks, sims and loot (loot-overview.mjs).' },
+  { method: 'POST', path: '/api/guild/:guild/timers/lengths', access: 'member', note: 'Boss timer lengths the addon saved per pull, to learn which spell each timer is (timer-lengths.mjs). No names or ids are stored.' },
   { method: 'GET', path: '/api/guild/:guild/plans/timeline', access: 'planView', note: 'A boss timeline from one pull (boss-timeline.mjs); ?encounterId=&difficultyId=[&pullId=], newest kill by default.' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/claim', access: 'member' },

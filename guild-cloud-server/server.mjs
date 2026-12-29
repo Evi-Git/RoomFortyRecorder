@@ -36,6 +36,7 @@ import { registerLootTypes, createLoot } from './loot.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import { createAddonSync } from './addon-sync.mjs';
 import { createPersonal } from './personal.mjs';
+import { createTimerLengths } from './timer-lengths.mjs';
 import {
   logUnhandledRejections,
   secretProblem,
@@ -1625,6 +1626,13 @@ const loot = createLoot({
   members,
   onNotify: (event, recipients) => addonSync.onLootNotify(event, recipients),
 });
+// Boss timer lengths the addon saw, and which spell each one is (timer-lengths.mjs).
+const timerLengths = createTimerLengths({
+  storage: STORAGE,
+  pullDesk: () => pullDesk,
+  timelines: bossTimelines,
+  onChange: () => addonSync.invalidate('timers'),
+});
 // The in-game addon's data (addon-sync.mjs): one bundle per caller and the
 // `addonBundle` hint that tells Toolkits to rewrite RoomForty_Data/Data.lua.
 const addonSync = createAddonSync({
@@ -1633,6 +1641,7 @@ const addonSync = createAddonSync({
   bossTimelines,
   hub,
   personal: createPersonal({ storage: STORAGE }),
+  timerLengths,
   canUser: (discordId, key) => permissions.canUser(discordId, key),
   // For the loot council list: "no" and "Discord can't say" are told apart.
   checkUser: (discordId, key) => permissions.checkUser(discordId, key),
@@ -2053,6 +2062,10 @@ const handleApi = async (req, res, url, parts) => {
       person: personOf(req),
       can: (key) => permissions.can(req, key),
     });
+  }
+
+  if (parts[3] === 'timers') {
+    return timerLengths.handle(req, res, parts.slice(4), { readBody, json, fail });
   }
 
   if (parts[3] === 'plans') {
@@ -2834,6 +2847,7 @@ const main = async () => {
     // After the server is up, and never awaited: a Discord problem can't
     // hold up or stop start-up.
     warnUnmatchedRoles();
+    timerLengths.warm();
   });
 };
 
