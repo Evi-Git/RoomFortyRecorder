@@ -496,6 +496,8 @@ until a role map is saved, and what a reset goes back to.
   `pulldesk\index.json` (every pull), `coach.json` (flags) and
   `permissions.json` (the Admin buckets and role map). `members.json`
   (characters, overrides) is saved and copied the same way.
+  `addon\timer-lengths` holds the boss timer lengths raiders' addons saw (no
+  names); it isn't backed up, because new pulls fill it again.
 - The server copies each of those four into a `backups` folder next to it:
   when it starts (so also right before an update takes effect) and at most
   once an hour while it changes. It keeps the newest 24 copies, then the last

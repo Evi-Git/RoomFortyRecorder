@@ -1,0 +1,58 @@
+{
+  "_about": "Boss timer lengths, the shapes all three sides build to (docs/AddonSync.md, 'Timer lengths'). `request` is what the Toolkit posts for timer-lengths.contract.sv.lua; `bundle` is the addon bundle's `timerLengths`.",
+  "request": {
+    "v": 1,
+    "pulls": [
+      {
+        "id": "3010-15-1767657600",
+        "encounterId": 3010,
+        "difficultyId": 15,
+        "startedAt": 1767657600,
+        "seconds": 95.4,
+        "kill": false,
+        "build": "12.1.7.71586",
+        "bossMod": true,
+        "timers": [
+          [0.02, 12.5, 12.61, 1],
+          [0.02, 30, 30.04, 1],
+          [12.61, 25, 37.7, 1],
+          [37.7, 25, 60.1, 2],
+          [60.1, 8, 68.15, 1],
+          [60.1, 40, 95.4, 3]
+        ]
+      },
+      {
+        "id": "3010-15-1767658000",
+        "encounterId": 3010,
+        "difficultyId": 15,
+        "startedAt": 1767658000,
+        "seconds": 301,
+        "kill": true,
+        "build": "12.1.7.71586",
+        "bossMod": false,
+        "timers": [[-0.4, 12.5, 12.2, 1]]
+      }
+    ]
+  },
+  "answer": {
+    "saved": 2,
+    "known": 0,
+    "skipped": 0
+  },
+  "bundle": {
+    "3010-15": {
+      "pulls": 4,
+      "lengths": [
+        [12.5, 1100001, 0, 8, 8, 1],
+        [25, 1100001, 1, 11, 11, 1],
+        [25, 1100003, 2, 6, 6, 1],
+        [30, 1100002, 0, 4, 4, 1],
+        [41.3, 1100004, 2, 2, 1, 0]
+      ],
+      "phases": [
+        [2, [8, 40], 4, 1],
+        [2.5, [17], 1, 0]
+      ]
+    }
+  }
+}

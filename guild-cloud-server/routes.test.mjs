@@ -269,6 +269,8 @@ const APP_CALLS = [
   ['GET', `${G}/addon/bundle`],
   ['GET', `${G}/addon/personal`],
   ['PUT', `${G}/addon/personal`],
+  // src/main/addon/timerLog.ts
+  ['POST', `${G}/timers/lengths`],
   // src/main/PullBackfill.ts, PullDesk.ts (uploads)
   ['POST', `${PD}/backfill/check`],
   ['PUT', `${PD}/pulls/p1/log`],
