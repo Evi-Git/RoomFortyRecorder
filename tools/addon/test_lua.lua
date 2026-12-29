@@ -11400,6 +11400,57 @@ local function qolDisplayTests(env)
     end
   end)
 
+  test("Combat Log page: ticking places in the list saves them, and the menu stays open", function()
+    MRF.Settings.Open("QoL", "Combat Log")
+    local rows = {}
+    for _, row in ipairs(_G.RoomFortySettingsFrame.rowPool) do
+      if row:IsShown() then rows[row.label:GetText()] = row end
+    end
+    assertTrue(rows["Record the Combat Log"] ~= nil and rows["Say It in Chat"] ~= nil)
+    local row = rows["Record In"]
+    local drop = row.dropdown
+    assertEqual(drop.label:GetText(), "Mythic Raid, Heroic Raid")
+    drop:GetScript("OnClick")(drop)
+    assertTrue(drop.menu:IsShown())
+    assertFalse(drop.menu.search ~= nil and drop.menu.search:IsShown(), "no search box over the ticks")
+    local function line(name)
+      for _, r in ipairs(drop.menu._rows) do
+        if r:IsShown() and r.text:GetText() == name then return r end
+      end
+    end
+    local function click(name)
+      local r = line(name)
+      r:GetScript("OnClick")(r)
+    end
+    assertTrue(line("Mythic Raid").tick:IsShown())
+    assertFalse(line("LFR").tick:IsShown())
+    click("LFR")
+    assertTrue(drop.menu:IsShown(), "still open")
+    assertTrue(line("LFR").tick:IsShown())
+    click("Mythic Raid")
+    assertFalse(line("Mythic Raid").tick:IsShown())
+    assertEqual(MRF.Profile.Get("qol.combatLogIn"), "raidHeroic,raidFinder")
+    assertEqual(drop.label:GetText(), "Heroic Raid, LFR")
+    assertTrue(row.resetBtn:IsShown())
+    click("Heroic Raid")
+    click("LFR")
+    assertEqual(MRF.Profile.Get("qol.combatLogIn"), "")
+    assertEqual(drop.label:GetText(), "Nowhere")
+    row.resetBtn:GetScript("OnClick")(row.resetBtn)
+    assertEqual(MRF.Profile.Get("qol.combatLogIn"), "raidMythic,raidHeroic")
+    -- The same row on another page is a list with one choice again.
+    MRF.Settings.Open("Core", "Appearance & Media")
+    for _, r in ipairs(_G.RoomFortySettingsFrame.rowPool) do
+      if r:IsShown() and r.label:GetText() == "Combat HUD Outline" then
+        r.dropdown:GetScript("OnClick")(r.dropdown)
+        assertFalse(r.dropdown.menu._rows[1].box:IsShown())
+        r.dropdown.menu._rows[1]:GetScript("OnClick")(r.dropdown.menu._rows[1])
+        assertFalse(r.dropdown.menu:IsShown())
+        MRF.Profile.ResetToGuildDefault("core.fontOutline")
+      end
+    end
+  end)
+
   test("6.4b: a group that errors reports once and leaves the rest of Preview working", function()
     local errors, realError = {}, MRF.PrintError
     MRF.PrintError = function(msg) errors[#errors + 1] = msg end

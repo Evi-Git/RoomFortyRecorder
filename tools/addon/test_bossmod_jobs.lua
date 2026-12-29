@@ -36,6 +36,14 @@ local function game(opts, fn)
   _G.GetServerTime = function() return 1800000000 + math.floor(g.now) end
   _G.C_Timer = { After = function(s, f) g.timers[#g.timers + 1] = { at = g.now + s, fn = f } end }
   _G.IsInInstance = function() return g.where ~= "none", g.where end
+  _G.GetInstanceInfo = function()
+    if g.where == "none" then return "Azeroth", "none", 0, "", 0, 0, false, 0 end
+    return "Somewhere", g.where, g.difficulty or 0, "", 30, 0, true, g.map or 2900
+  end
+  _G.C_PvP = {
+    IsRatedBattleground = function() return g.match == "rated" end,
+    IsSoloRBG = function() return g.match == "blitz" end,
+  }
   _G.InCombatLockdown = function() return g.combat end
   _G.UnitIsDeadOrGhost = function() return g.ghost end
   _G.LoggingCombat = function(set)
@@ -104,8 +112,9 @@ local function game(opts, fn)
     g.timers = {}
     g.login(false)
   end
-  function g.go(where)
+  function g.go(where, difficulty)
     g.where = where
+    g.difficulty = difficulty or (where == "raid" and 16) or (where == "party" and 2) or 0
     g.fire("PLAYER_ENTERING_WORLD", false, false)
   end
   function g.slash(word, msg)
@@ -215,7 +224,7 @@ test("Jobs: the log goes on in a raid and off a few seconds after", function()
     assertEqual(#g.sets, 0)
     g.go("raid")
     assertTrue(g.log)
-    assertEqual(g.said("Combat log on for this raid."), 1)
+    assertEqual(g.said("Combat log on: Mythic Raid."), 1)
     g.go("raid")
     g.fire("ZONE_CHANGED_NEW_AREA")
     assertEqual(#g.sets, 1)
@@ -312,16 +321,148 @@ test("Jobs: the setting and the module off", function()
       assertEqual(#g.sets, 0, key)
       RF.Profile.SetOverride(key, true)
       assertTrue(g.log, key .. " on again inside")
-      -- Off mid-raid: the log runs on, and what we started still ends with the raid.
+      -- Off mid-raid: what we started ends, unless it is switched on again at once.
       RF.Profile.SetOverride(key, false)
-      assertTrue(g.log, key)
-      g.go("none")
+      g.run(3)
+      RF.Profile.SetOverride(key, true)
+      g.run(10)
+      assertTrue(g.log, key .. " a second thought")
+      assertEqual(#g.sets, 1)
+      RF.Profile.SetOverride(key, false)
       g.run(6)
       assertFalse(g.log, key)
+      g.go("none")
       g.go("raid")
       assertFalse(g.log, key)
     end)
   end
+end)
+
+local function choose(g, list) g.RF.Profile.SetOverride("qol.combatLogIn", list) end
+
+test("Jobs: by default the log is for Heroic and Mythic raids only", function()
+  for _, case in ipairs({ { "raid", 16, true }, { "raid", 15, true }, { "raid", 14 }, { "raid", 17 }, { "raid", 33 },
+    { "party", 8 }, { "party", 23 }, { "party", 2 }, { "party", 1 }, { "scenario", 208 }, { "scenario", 12 }, { "arena" }, { "pvp" } }) do
+    game({}, function(g)
+      g.go(case[1], case[2])
+      g.fire("PVP_MATCH_ACTIVE")
+      g.run(10)
+      assertEqual(g.log, case[3] == true, case[1] .. " " .. tostring(case[2]))
+    end)
+  end
+end)
+
+test("Jobs: each choice records its own kind of place and nothing else", function()
+  local places = {
+    raidMythic = { "raid", 16 }, raidHeroic = { "raid", 15 }, raidNormal = { "raid", 14 }, raidFinder = { "raid", 17 },
+    keystone = { "party", 8 }, dungeonMythic = { "party", 23 }, dungeonHeroic = { "party", 2 }, dungeonNormal = { "party", 1 },
+    delve = { "scenario", 208 }, scenario = { "scenario", 12 },
+    arena = { "arena" }, bgRated = { "pvp", nil, "rated" }, bgBlitz = { "pvp", nil, "blitz" }, bg = { "pvp" },
+  }
+  game({}, function(g, RF)
+    local options
+    for _, item in ipairs(RF.Profile.SCHEMA) do
+      if item.key == "qol.combatLogIn" then options = item.options end
+    end
+    assertEqual(#options, 14)
+    for _, option in ipairs(options) do
+      choose(g, option[1])
+      for id, where in pairs(places) do
+        g.match = where[3]
+        g.go(where[1], where[2])
+        local expect = id == option[1] or (option[1] == "keystone" and id == "dungeonMythic")
+        assertEqual(g.log, expect, option[1] .. " in " .. id)
+        g.go("none")
+        g.run(6)
+        assertFalse(g.log)
+      end
+      assertTrue(g.said("Combat log on: " .. option[2] .. ".") > 0, option[2])
+    end
+  end)
+end)
+
+test("Jobs: the log is on before a key starts and stays on through it", function()
+  game({}, function(g)
+    choose(g, "keystone")
+    g.go("party", 23)
+    assertTrue(g.log)
+    assertEqual(g.said("Combat log on: Mythic+ Dungeons."), 1)
+    g.difficulty = 8
+    g.fire("CHALLENGE_MODE_START", 500)
+    g.run(10)
+    assertEqual(#g.sets, 1)
+  end)
+end)
+
+test("Jobs: a difficulty changed inside, or known a moment late", function()
+  game({}, function(g)
+    g.go("raid", 14)
+    assertFalse(g.log)
+    g.difficulty = 15
+    g.fire("PLAYER_DIFFICULTY_CHANGED")
+    assertTrue(g.log)
+    assertEqual(g.said("Combat log on: Heroic Raid."), 1)
+    g.difficulty = 16
+    g.fire("PLAYER_DIFFICULTY_CHANGED")
+    g.run(10)
+    assertEqual(#g.sets, 1, "one log for both")
+    g.difficulty = 14
+    g.fire("PLAYER_DIFFICULTY_CHANGED")
+    g.run(6)
+    assertFalse(g.log)
+  end)
+  game({}, function(g)
+    g.go("raid", 0)
+    assertFalse(g.log)
+    g.difficulty = 16
+    g.run(3)
+    assertTrue(g.log)
+  end)
+  -- The kind of a match is known once it runs.
+  game({}, function(g)
+    choose(g, "bgRated")
+    g.go("pvp")
+    assertFalse(g.log)
+    g.match = "rated"
+    g.fire("PVP_MATCH_ACTIVE")
+    assertTrue(g.log)
+  end)
+end)
+
+test("Jobs: from one chosen place straight into another is a new visit", function()
+  game({}, function(g)
+    choose(g, "raidHeroic,keystone")
+    g.go("raid", 15)
+    g.log = false
+    g.go("raid", 15)
+    assertFalse(g.log, "turned off by hand on this visit")
+    g.map = 2901
+    g.go("party", 23)
+    assertTrue(g.log)
+  end)
+end)
+
+test("Jobs: a choice taken away inside ends the log, no choice records nothing", function()
+  game({}, function(g)
+    g.go("raid", 15)
+    choose(g, "raidMythic")
+    assertTrue(g.log)
+    g.run(6)
+    assertFalse(g.log)
+    choose(g, "")
+    g.go("raid", 16)
+    g.RF.EncounterBus.StartPull(10)
+    assertFalse(g.log)
+  end)
+end)
+
+test("Jobs: the chat line can be switched off", function()
+  game({ before = function(g) g.cvar = "0" end }, function(g, RF)
+    RF.Profile.SetOverride("qol.combatLogChat", false)
+    g.go("raid")
+    assertTrue(g.log)
+    assertEqual(g.said("Combat log"), 0)
+  end)
 end)
 
 test("Jobs: a game that won't say or refuses gives no error and no claim", function()
@@ -351,7 +492,7 @@ test("Jobs: advanced logging is turned on with the log, never in combat", functi
     g.go("raid")
     assertEqual(g.cvar, "1")
     assertEqual(g.logAtCvar, false, "set before the log starts")
-    assertEqual(g.said("Combat log and Advanced Combat Logging on for this raid."), 1)
+    assertEqual(g.said("Combat log and Advanced Combat Logging on: Mythic Raid."), 1)
   end)
   game({ before = function(g) g.cvar, g.combat = "0", true end }, function(g)
     g.go("raid")

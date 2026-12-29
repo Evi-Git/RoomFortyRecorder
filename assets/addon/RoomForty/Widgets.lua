@@ -1085,7 +1085,7 @@ local SEARCH_FROM = 12
 local SEARCH_H = 28
 -- Rows in view. A list has frames for these and one more, whatever its length: frames
 -- are never freed, and the sound list has hundreds of names.
-local MENU_ROWS = 10
+local MENU_ROWS, MENU_TICK_ROWS = 10, 14
 local MENU_ROW_H = 24
 
 --- Whether every word typed is somewhere in `label`, whatever the case. Color codes
@@ -1131,6 +1131,9 @@ function Widgets.CreateDropdown(parent, opts)
   menu:SetFrameStrata("TOOLTIP")
   menu:SetFrameLevel(120)
   menu:EnableMouse(true)
+  if type(menu.SetClampedToScreen) == "function" then
+    menu:SetClampedToScreen(true)
+  end
   RF.Theme.ApplyGlassFrame(menu, "bgShell", { hairlineKey = "accentCyan", specular = false })
   menu:Hide()
   menu._rows = {}
@@ -1153,6 +1156,9 @@ function Widgets.CreateDropdown(parent, opts)
   end)
 
   local function findLabel(val)
+    if btn._multi then
+      return RF.Profile.ChoiceNames(val, btn._options) or btn._none
+    end
     for i = 1, #btn._options do
       local opt = btn._options[i]
       local ov = type(opt) == "table" and opt[1] or opt
@@ -1180,7 +1186,24 @@ function Widgets.CreateDropdown(parent, opts)
 
   local populateMenu, paintRows
 
+  -- With several choices a click ticks one, and the menu stays open.
+  local function isChosen(value)
+    if btn._multi then
+      return RF.Profile.HasChoice(btn._value, value)
+    end
+    return value == btn._value
+  end
+
+  -- A list to tick shows all of its choices at once, if it can.
+  local function visibleRows()
+    return btn._multi and MENU_TICK_ROWS or MENU_ROWS
+  end
+
   local function choose(value)
+    if btn._multi then
+      btn:SetValue(RF.Profile.ToggleChoice(btn._value, value, btn._options), false)
+      return
+    end
     btn:SetValue(value, false)
     Widgets.CloseAllDropdowns()
   end
@@ -1223,7 +1246,7 @@ function Widgets.CreateDropdown(parent, opts)
     for i = 1, #menu._rows do
       menu._rows[i]:Hide()
     end
-    local options, searching = btn._options, #btn._options > SEARCH_FROM
+    local options, searching = btn._options, not btn._multi and #btn._options > SEARCH_FROM
     if searching then
       local typed = searchBox():GetText() or ""
       if typed ~= "" then
@@ -1244,7 +1267,7 @@ function Widgets.CreateDropdown(parent, opts)
     local count = #options
     local rowH = MENU_ROW_H
     local above = searching and SEARCH_H or 0
-    local maxVisible = math.min(count, MENU_ROWS)
+    local maxVisible = math.min(count, visibleRows())
     local menuW = math.max(btn:GetWidth() or width, opts.menuWidth or width)
     menu:SetSize(menuW, above + math.max(rowH + 8, maxVisible * rowH + 8))
 
@@ -1267,7 +1290,7 @@ function Widgets.CreateDropdown(parent, opts)
     local options, child, rowH = menu._matches or {}, menu.scrollWrap.child, MENU_ROW_H
     local first = math.floor((menu.scrollWrap.scroll:GetVerticalScroll() or 0) / rowH)
     local pal = RF.Theme.GetPalette()
-    for i = 1, math.max(#menu._rows, math.min(#options, MENU_ROWS + 1)) do
+    for i = 1, math.max(#menu._rows, math.min(#options, visibleRows() + 1)) do
       local at = first + i
       if options[at] == nil then
         if menu._rows[i] then
@@ -1289,49 +1312,60 @@ function Widgets.CreateDropdown(parent, opts)
           stripe:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
           row.stripe = stripe
           local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-          fs:SetPoint("LEFT", row, "LEFT", 8, 0)
           fs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
           fs:SetJustifyH("LEFT")
           fs:SetWordWrap(false)
           row.text = fs
+          local box = row:CreateTexture(nil, "ARTWORK")
+          box:SetSize(12, 12)
+          box:SetPoint("LEFT", row, "LEFT", 8, 0)
+          box:SetColorTexture(pal.borderHairline[1], pal.borderHairline[2], pal.borderHairline[3], 1)
+          row.box = box
+          local tick = row:CreateTexture(nil, "OVERLAY")
+          tick:SetSize(8, 8)
+          tick:SetPoint("CENTER", box, "CENTER", 0, 0)
+          tick:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
+          row.tick = tick
           menu._rows[i] = row
         end
+        row.text:SetPoint("LEFT", row, "LEFT", btn._multi and 28 or 8, 0)
+        row.box[btn._multi and "Show" or "Hide"](row.box)
 
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -((at - 1) * rowH))
         row:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -((at - 1) * rowH))
 
-        local isSelected = (ov == btn._value)
         local function style(colorKey)
           RF.Theme.StyleFontString(row.text, 11.5, colorKey, "window")
           if font then
             row.text:SetFont(font, 13, "")
           end
         end
-        style(isSelected and "textPrimary" or "textSecondary")
-        row.text:SetText(ol)
-        if isSelected then
-          row.bg:SetColorTexture(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], 0.65)
-          row.stripe:Show()
-        else
-          row.bg:SetColorTexture(0, 0, 0, 0)
-          row.stripe:Hide()
+        local function atRest()
+          local chosen = isChosen(ov)
+          style(chosen and "textPrimary" or "textSecondary")
+          if chosen and not btn._multi then
+            row.bg:SetColorTexture(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], 0.65)
+            row.stripe:Show()
+          else
+            row.bg:SetColorTexture(0, 0, 0, 0)
+            row.stripe:Hide()
+          end
+          row.tick[chosen and btn._multi and "Show" or "Hide"](row.tick)
         end
+        row.text:SetText(ol)
+        atRest()
 
         row:SetScript("OnEnter", function(self)
           self.bg:SetColorTexture(pal.bgCardHover[1], pal.bgCardHover[2], pal.bgCardHover[3], 0.95)
           style("textPrimary")
         end)
-        row:SetScript("OnLeave", function(self)
-          if ov == btn._value then
-            self.bg:SetColorTexture(pal.bgAccentBtn[1], pal.bgAccentBtn[2], pal.bgAccentBtn[3], 0.65)
-          else
-            self.bg:SetColorTexture(0, 0, 0, 0)
-            style("textSecondary")
-          end
-        end)
+        row:SetScript("OnLeave", atRest)
         row:SetScript("OnClick", function()
           choose(ov)
+          if btn._multi then
+            row.tick[isChosen(ov) and "Show" or "Hide"](row.tick)
+          end
         end)
         row:Show()
       end
@@ -1341,6 +1375,11 @@ function Widgets.CreateDropdown(parent, opts)
   function btn:SetOptions(options)
     self._options = options or {}
     refreshBtn()
+  end
+
+  --- Several choices, as Profile.ToggleChoice saves them; `none` shows for no choice.
+  function btn:SetMulti(multi, none)
+    self._multi, self._none = multi == true, none or "None"
   end
 
   function btn:SetValue(val, silent)

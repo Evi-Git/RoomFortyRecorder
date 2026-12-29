@@ -158,6 +158,8 @@ Profile.DEFAULTS = {
   ["qol.combatTimerFontSize"] = 20,
   ["qol.combatTimerTextSide"] = "RIGHT",
   ["qol.autoCombatLog"] = true,
+  ["qol.combatLogIn"] = "raidMythic,raidHeroic",
+  ["qol.combatLogChat"] = true,
 }
 
 -- Setting catalog metadata for `/tk` Search and `Overrides Only (N)` filter.
@@ -241,7 +243,15 @@ Profile.SCHEMA = {
   { key = "qol.consumableFontSize", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Font Size", kind = "slider", min = 14, max = 40, step = 2, desc = "Text size for on-screen consumable drop notices." },
   { key = "qol.tooltipIds", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Show IDs in Tooltips", kind = "toggle", desc = "Appends Spell ID on spells/auras and Item ID on items in tooltips (combat-safe)." },
 
-  { key = "qol.autoCombatLog", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Record the Combat Log in Raids", kind = "toggle", desc = "Turns the game's combat log on when you enter a raid and off when you leave. The Toolkit needs it for logs and recordings." },
+  { key = "qol.autoCombatLog", pillar = "QoL", page = "Combat Log", requiresModule = "QoL", label = "Record the Combat Log", kind = "toggle", desc = "Turns the game's combat log on by itself where you choose below, and off when you leave. The Toolkit needs it for logs and recordings." },
+  { key = "qol.combatLogIn", pillar = "QoL", page = "Combat Log", requiresModule = "QoL", label = "Record In", kind = "multi", none = "Nowhere", options = {
+    { "raidMythic", "Mythic Raid" }, { "raidHeroic", "Heroic Raid" }, { "raidNormal", "Normal Raid" }, { "raidFinder", "LFR" },
+    { "keystone", "Mythic+ Dungeons" }, { "dungeonMythic", "Mythic Dungeons" }, { "dungeonHeroic", "Heroic Dungeons" }, { "dungeonNormal", "Normal Dungeons" },
+    { "delve", "Delves" }, { "scenario", "Scenarios" },
+    { "arena", "Arena" }, { "bgRated", "Rated Battlegrounds" }, { "bgBlitz", "Battleground Blitz" }, { "bg", "Other Battlegrounds" },
+  }, desc = "Tick every place to record. Mythic+ begins as you enter the dungeon, so the log has the start of the key." },
+  { key = "qol.combatLogChat", pillar = "QoL", page = "Combat Log", requiresModule = "QoL", label = "Say It in Chat", kind = "toggle", desc = "A line in your chat, only for you, when the log goes on." },
+
   { key = "qol.autoRepair", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Repair Gear at Vendors", kind = "toggle", desc = "Repairs your gear when you open a vendor who can. Chat says what it cost and, when it's certain, who paid. Hold Shift while opening the vendor to skip it." },
   { key = "qol.repairGuildBank", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Use Guild Bank for Repairs", kind = "toggle", desc = "Pays with guild bank money when your rank allows it and it covers the cost, otherwise with your own." },
   { key = "qol.battleRes", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Tracker", kind = "toggle", desc = "Shows the battle resses left and the time to the next one, in raid boss fights and Mythic+. Move it with /tk unlock." },
@@ -697,6 +707,32 @@ function Profile.SetOverride(key, value)
     p.guildSnapshot[key] = copyValue(guildVal)
   end
   RF.FireCallback("SETTING_CHANGED", key, value)
+end
+
+-- ---- Settings with several choices (kind "multi") ----------------------------
+-- Saved as the chosen ids with commas between: "raidMythic,raidHeroic".
+
+function Profile.HasChoice(list, id)
+  return type(list) == "string" and string.find("," .. list .. ",", "," .. id .. ",", 1, true) ~= nil
+end
+
+--- `list` with `id` switched, in the order of `options`.
+function Profile.ToggleChoice(list, id, options)
+  local out = {}
+  for i = 1, #options do
+    local one = options[i][1]
+    if Profile.HasChoice(list, one) ~= (one == id) then out[#out + 1] = one end
+  end
+  return table.concat(out, ",")
+end
+
+--- The names of the chosen ones, or nil.
+function Profile.ChoiceNames(list, options)
+  local out = {}
+  for i = 1, #options do
+    if Profile.HasChoice(list, options[i][1]) then out[#out + 1] = options[i][2] end
+  end
+  return #out > 0 and table.concat(out, ", ") or nil
 end
 
 function Profile.ResetToGuildDefault(key)

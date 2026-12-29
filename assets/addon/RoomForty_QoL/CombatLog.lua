@@ -1,5 +1,6 @@
--- [RoomForty_QoL] Records the combat log in raids: on when you enter one, off a
--- few seconds after you leave. Only what we turned on is turned off again.
+-- [RoomForty_QoL] Records the combat log in the kinds of places the player chose: on
+-- when you enter one, off a few seconds after you leave. Only what we turned on is
+-- turned off again.
 
 local RF = _G.RoomForty
 local QoL = RF.QoL
@@ -7,10 +8,12 @@ local CombatLog = {}
 QoL.CombatLog = CombatLog
 
 local LEAVE_SECONDS = 5
+local LOOK_AGAIN_SECONDS = 2 -- when the game doesn't know the difficulty yet
 local ADVANCED = "advancedCombatLogging"
 
 local frame, listening = nil, {}
-local seen = false -- logging was seen to on this raid visit
+local seen = nil -- the visit on which logging was seen to
+local lookingAgain = false
 local stopId = 0
 local stopping = false
 local advancedLater = false -- turn advanced logging on after combat
@@ -19,10 +22,59 @@ local function isOn()
   return QoL.IsEnabled() and QoL.Get("qol.autoCombatLog", true) == true
 end
 
-local function inRaidInstance()
-  if type(IsInInstance) ~= "function" then return false end
-  local _, kind = IsInInstance()
-  return kind == "raid"
+-- By difficulty id: the ids of the "Record In" setting.
+local BY_DIFFICULTY = {
+  raid = { [16] = "raidMythic", [15] = "raidHeroic", [14] = "raidNormal", [17] = "raidFinder" },
+  party = { [8] = "keystone", [23] = "dungeonMythic", [2] = "dungeonHeroic", [1] = "dungeonNormal" },
+  scenario = { [208] = "delve" },
+}
+
+local function pvp(name)
+  local fn = type(C_PvP) == "table" and C_PvP[name]
+  if type(fn) ~= "function" then return false end
+  local ok, yes = pcall(fn)
+  return ok and not RF.IsSecret(yes) and yes == true
+end
+
+-- What kind of place this is (nil: none we know) and which visit. `unsure` when the
+-- game hasn't said the difficulty yet.
+local function place()
+  if type(IsInInstance) ~= "function" or type(GetInstanceInfo) ~= "function" then return nil end
+  local inside, instance = IsInInstance()
+  if not inside or RF.IsSecret(instance) then return nil end
+  if instance == "arena" then return "arena", instance end
+  if instance == "pvp" then
+    if pvp("IsRatedSoloRBG") or pvp("IsSoloRBG") then return "bgBlitz", instance end
+    return pvp("IsRatedBattleground") and "bgRated" or "bg", instance
+  end
+  local list = BY_DIFFICULTY[instance]
+  if not list then return nil end
+  local _, _, difficulty, _, _, _, _, map = GetInstanceInfo()
+  difficulty = RF.SafeNumber(difficulty)
+  if not difficulty or difficulty == 0 then return nil, nil, true end
+  return list[difficulty] or (instance == "scenario" and "scenario") or nil, instance .. tostring(RF.SafeNumber(map))
+end
+
+-- The kind and the visit when this place is one to record.
+local function wanted()
+  if not isOn() then return nil end
+  local kind, visit = place()
+  if not kind then return nil end
+  local list = QoL.Get("qol.combatLogIn")
+  if RF.Profile.HasChoice(list, kind) then return kind, visit end
+  -- A key starts in a Mythic dungeon; the log should be on before it does.
+  if kind == "dungeonMythic" and RF.Profile.HasChoice(list, "keystone") then return "keystone", visit end
+  return nil
+end
+
+local function say(text)
+  if QoL.Get("qol.combatLogChat", true) == true then RF.Print(text) end
+end
+
+local function nameOf(kind)
+  for _, item in ipairs(RF.Profile.SCHEMA) do
+    if item.key == "qol.combatLogIn" then return RF.Profile.ChoiceNames(kind, item.options) end
+  end
 end
 
 -- "We turned it on" is saved, so it holds over a /reload.
@@ -63,17 +115,23 @@ end
 local function relisten()
   if not frame then return end
   local want = { PLAYER_ENTERING_WORLD = true }
-  if isOn() or ours() then want.ZONE_CHANGED_NEW_AREA = true end
+  if isOn() or ours() then
+    want.ZONE_CHANGED_NEW_AREA = true
+    want.PLAYER_DIFFICULTY_CHANGED = true
+    want.CHALLENGE_MODE_START = true
+    want.PVP_MATCH_ACTIVE = true -- by now the game knows which kind of match it is
+  end
   if advancedLater then want.PLAYER_REGEN_ENABLED = true end
   QoL.Listen(frame, listening, want)
 end
 
 local function start()
-  if not isOn() or not inRaidInstance() then return end
+  local kind, visit = wanted()
+  if not kind then return end
   local now = logging()
   if now == nil then return end
   if now then
-    seen = true
+    seen = visit
     return
   end
   setOurs(false)
@@ -87,9 +145,9 @@ local function start()
     end
   end
   if turn(true) then
-    seen = true
+    seen = visit
     setOurs(true)
-    RF.Print(advanced and "Combat log and Advanced Combat Logging on for this raid." or "Combat log on for this raid.")
+    say((advanced and "Combat log and Advanced Combat Logging on: " or "Combat log on: ") .. nameOf(kind) .. ".")
   end
   relisten()
 end
@@ -99,7 +157,7 @@ local stopSoon
 local function stop(id)
   if id ~= stopId then return end
   stopping = false
-  if inRaidInstance() or not ours() then return end
+  if wanted() or not ours() then return end
   -- A ghost running back is not leaving.
   if type(UnitIsDeadOrGhost) == "function" and UnitIsDeadOrGhost("player") then
     stopSoon()
@@ -120,12 +178,13 @@ end
 --- Look at where we are and what the log is doing.
 function CombatLog.Check()
   if ours() and logging() == false then setOurs(false) end
-  if inRaidInstance() then
+  local kind, visit = wanted()
+  if kind then
     stopId, stopping = stopId + 1, false
     -- Once per visit: someone who turns it off inside keeps it off until a pull.
-    if not seen then start() end
+    if seen ~= visit then start() end
   else
-    seen = false
+    seen = nil
     if ours() then stopSoon() end
   end
   relisten()
@@ -135,7 +194,7 @@ function CombatLog.OnEvent(event, isInitialLogin)
   if event == "PLAYER_REGEN_ENABLED" then
     advancedLater = false
     if isOn() and advancedOff() and turnAdvancedOn() then
-      RF.Print("Advanced Combat Logging is on.")
+      say("Advanced Combat Logging is on.")
     end
     relisten()
     return
@@ -143,6 +202,14 @@ function CombatLog.OnEvent(event, isInitialLogin)
   -- A new game session: whatever logs now was not started by us.
   if event == "PLAYER_ENTERING_WORLD" and isInitialLogin == true then setOurs(false) end
   CombatLog.Check()
+  local _, _, unsure = place()
+  if unsure and not lookingAgain then
+    lookingAgain = true
+    C_Timer.After(LOOK_AGAIN_SECONDS, function()
+      lookingAgain = false
+      CombatLog.Check()
+    end)
+  end
 end
 
 function CombatLog.Refresh(fromSetting)
@@ -151,11 +218,11 @@ function CombatLog.Refresh(fromSetting)
     frame:SetScript("OnEvent", function(_, event, arg1) CombatLog.OnEvent(event, arg1) end)
   end
   if not isOn() then
-    seen, advancedLater = false, false
+    seen, advancedLater = nil, false
   end
   relisten()
   -- At login PLAYER_ENTERING_WORLD follows and does the looking.
-  if fromSetting and isOn() then CombatLog.Check() end
+  if fromSetting and (isOn() or ours()) then CombatLog.Check() end
 end
 
 QoL.WatchSettings(CombatLog, CombatLog.Refresh)
