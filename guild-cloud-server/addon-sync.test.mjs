@@ -823,3 +823,21 @@ test('bundle: a styled cooldown and note arrive as stored', async () => {
   assert.deepEqual(plan.cds.citem001, { row: 'rabc1234', ...full.item });
   assert.deepEqual(plan.notes.nfull001, full.note);
 });
+
+test('bundle: timer lengths go with planView, for bosses without a plan too', async () => {
+  const learned = { '3999-15': { pulls: 2, lengths: [[20, 1100001, 0, 6, 6, 1]], phases: [] } };
+  const { get } = await setup({ extra: { timerLengths: { bundlePart: async () => learned } } });
+  const before = await get('officer');
+  assert.deepEqual(before.body.timerLengths, learned);
+  // Without planView it is empty, and a failing store leaves it empty too.
+  const none = await setup({ extra: { canUser: async () => false, timerLengths: { bundlePart: async () => learned } } });
+  const res = {};
+  await none.sync.handle({ method: 'GET', headers: {} }, res, ['bundle'], { json, fail, person: who('alice'), can: async () => false });
+  assert.deepEqual(res.body.timerLengths, {});
+  const broken = await setup({ extra: { timerLengths: { bundlePart: async () => { throw new Error('disk'); } } } });
+  const kept = await broken.get('officer');
+  assert.equal(kept.status, 200);
+  assert.deepEqual(kept.body.timerLengths, {});
+  learned['3999-15'].pulls = 3;
+  assert.notEqual((await get('officer')).body.bundleHash, before.body.bundleHash);
+});

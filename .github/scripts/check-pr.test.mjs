@@ -207,6 +207,10 @@ test('size: soft cap warns only, and skips lockfiles, generated files, fixtures 
     { filename: 'package-lock.json', additions: 5000, deletions: 0 },
     { filename: 'assets/addon/manifest.json', additions: 40, deletions: 40 },
     { filename: 'tools/addon/fixture_data.lua', additions: 800, deletions: 0 },
+    { filename: 'assets/addon-sounds/manifest.json', additions: 800, deletions: 0 },
+    { filename: 'assets/addon-sounds/RoomForty_Sounds/Index.lua', additions: 800, deletions: 0 },
+    { filename: 'tools/addon/sounds/voice.json', additions: 4000, deletions: 0 },
+    { filename: 'src/renderer/plans/toolkitSounds.ts', additions: 200, deletions: 0 },
     { filename: 'src/__tests__/fixtures/pull.json', additions: 3000, deletions: 0 },
     { filename: 'docs/PersonalLayer.md', additions: 300, deletions: 0 },
   ];

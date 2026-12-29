@@ -29,7 +29,8 @@ elsewhere; a part the caller can't see is empty (`[]`, `{}`) or `null`.
   bossTimelines: { "<encounterId>-<difficultyId>": Timeline },   // planView
   roster: { players, chars, byCharacterKey } | null,             // rosterView
   loot: { scope, season, items, chars, setup } | null,           // lootView
-  timerOverrides: {} }                     // reserved for RoomForty_Timers (PR 6)
+  timerOverrides: {},                      // reserved for RoomForty_Timers (PR 6)
+  timerLengths: { "<encounterId>-<difficultyId>": Learned } }    // planView
 ```
 
 - **Caching:** `ETag: "<bundleHash>"`, `Cache-Control: private, no-cache`.
@@ -576,6 +577,7 @@ Reminder editor (`TimelineEditor.lua`):
   `audio.countdownEnabled` off still silences them all, and Warning Style "Sound
   file" still plays before every line. The numbers on screen don't depend on any
   of these.
+- Our voice clips are at the end of the editor's sound list ("Toolkit voice: Rally").
 - The spell list (`TimelineSpellbook.lua`) is read from your spellbook when the
   editor opens. If that fails, type the spell ID.
 
@@ -590,6 +592,24 @@ Simulate:
 - It never counts as the loaded plan, so nothing is pushed while it runs. Stop,
   a pull timer, a ready check, combat, an encounter, closing the window,
   switching boss and Preview / Unlock all end it and restore the loaded boss.
+
+## Our sounds
+
+`RoomForty_Sounds` is a folder of its own (voice clips, alert sounds and an index)
+that comes with the Toolkit app, not with addon releases. `RoomForty/Sounds.lua`
+reads its index. Without the folder everything sounds as it did before.
+
+- **Countdowns** always use our recorded numbers, whatever the voice settings.
+- **Sound at Zero** (`audio.countdownEnd`, default "Toolkit: Target (low)", or None)
+  plays 0.15 s before the line, together with its callout, and only after a
+  countdown that was heard (a callout more than 0.3 s early ends it without a 0).
+- **Callout Voice** (`audio.voice`): Windows speech (default), or the Toolkit voice:
+  then a callout one of our clips says word for word plays that clip, and Windows
+  speech reads the rest.
+- A voice clip can also be picked as the sound of one line. A clip waits its turn
+  like speech, so callouts and numbers don't talk over each other.
+- The alert sounds are in every sound list, by kind from quiet to loud, and in
+  SharedMedia for other addons. The voice clips are not.
 
 ## Boss timers
 
@@ -796,3 +816,54 @@ writes through `Loot.Answer`.
 - A test session works with the module off; its made-up items are open to every
   class.
 - With the module off nothing is saved except for a test session.
+
+## Timer lengths: server
+
+The game hides which ability a boss timer belongs to, but not its length. Shapes:
+[`timer-lengths.contract.json`](../tools/addon/timer-lengths.contract.json) and
+[`.sv.lua`](../tools/addon/timer-lengths.contract.sv.lua). Older servers have no
+route and no `timerLengths`; both sides carry on without it.
+
+**Toolkit** (`src/main/addon/timerLog.ts`): when SavedVariables change, any
+signed-in member with auto-sync on sends the pulls of `RoomFortyDB.timerLog` not
+yet sent this session, 20 to a post. Broken pulls are left out. After a `404` it
+waits for the next bundle sync.
+
+**`POST /api/guild/:guild/timers/lengths`** (member), `{ v: 1, pulls }` with at
+most 20 pulls and 1 MB, answers `{ saved, known, skipped }`. A pull that fails
+validation is skipped. Stored per boss and difficulty at
+`<storage>/addon/timer-lengths/<enc>-<diff>.json`, the 80 newest pulls, with no
+names or Discord ids. The same pull from several raiders (start within 5 s,
+length within 3 s) is kept once: the record with the most timers that ended in a
+cast, the first one on a tie.
+
+**Learning** (`timer-lengths-learn.mjs`):
+
+- A stored pull is matched to one of the guild's recorded pulls: same boss and
+  difficulty, both a kill or both a wipe, length within 2 s, start within 120 s;
+  where two fit, on either side, none match. Its boss timeline gives the casts. A
+  wipe with a full log and no timeline gets one built in the background. A pull
+  with no recording or no full log yet is looked for again for a day. The server learns at start, so the
+  first bundle doesn't wait for it.
+- A timer that ended in a cast may be any boss cast or cast start within 1.5 s.
+  Per length and phase, the winner is the spell that explains the most timers at
+  a steady offset (within 0.5 s of its median). Two spell ids of one name are one
+  ability; a tie between two names gives no row. Two or more phases that are each
+  `sure` of the same winner, with no phase that has another one or explains fewer
+  than 9 of 10 timers, give one row with stage `0` (any phase) if that row is
+  `sure` as well; otherwise each
+  phase has its own row and counts only there.
+- `seen` counts the timers, `right` those explained by a winner learned without
+  that pull. `sure` needs 2 or more pulls, `seen` of 3 or more and `right`/`seen`
+  of 0.9. From one pull `right` is the winner's hits and `sure` is `0`.
+- A phase's signature is the lengths common to the batches that arrived with its
+  start (within 4 s of the timeline's). Those timers count as the new phase.
+  `sure` needs 2 or more pulls, 9 of 10 that got there, and the same set never
+  arriving earlier in any pull.
+
+**Bundle:** `timerLengths` (needs `planView`, else `{}`) covers every boss with
+something learned, planned or not: the 40 raided last, at most 200 rows each,
+`lengths: [[duration, spellId, stage, seen, right, sure]]` and
+`phases: [[stage, [durations], seen, sure]]`. A change sends the `addonBundle`
+hint (`reason: "timers"`).
+

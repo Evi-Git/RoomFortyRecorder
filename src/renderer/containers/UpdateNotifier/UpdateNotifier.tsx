@@ -34,8 +34,12 @@ const UpdateNotifier = ({
         seenAt: notice?.at ?? null,
       }) === 'addon';
     if (waiting) label = 'Addon update waiting';
-    else if (notice?.needsGameRestart) label = 'Addon updated: restart WoW';
-    else label = 'Addon updated: /reload in WoW';
+    else if (notice?.needsGameRestart) {
+      label =
+        notice.from === notice.to
+          ? 'Sounds updated: restart WoW'
+          : 'Addon updated: restart WoW';
+    } else label = 'Addon updated: /reload in WoW';
   }
 
   return (

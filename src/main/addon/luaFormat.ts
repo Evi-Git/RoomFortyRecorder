@@ -162,7 +162,10 @@ export const formatDataLua = (bundle: AddonBundle): string => {
     const val = bundle[key];
     const target = `RoomForty_Data${formatLuaAccess(key)}`;
 
-    if (key === 'bossTimelines' && isPlainRecord(val)) {
+    if (
+      (key === 'bossTimelines' || key === 'timerLengths') &&
+      isPlainRecord(val)
+    ) {
       lines.push(`${target} = {}`);
       const bossKeys = Object.keys(val)
         .filter((k) => val[k] !== undefined && typeof val[k] !== 'function')
