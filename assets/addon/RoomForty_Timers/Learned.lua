@@ -105,8 +105,16 @@ function Learned.PhaseFor(encounterId, difficultyId, currentStage, durations)
   return best
 end
 
---- The lowest phase after `stage` whose start we know, or nil.
+-- Phases come from here only with the setting on and no BigWigs or DBM loaded. One of
+-- those may report a moment after us, and its first stage is counted from the phase
+-- we would have set.
+local function setsPhases()
+  return RF.Profile.Get("timers.useLearned") == true and not Timers.HasBossMod()
+end
+
+--- The lowest phase after `stage` whose start we know and would follow, or nil.
 function Learned.NextPhase(encounterId, difficultyId, stage)
+  if not setsPhases() then return nil end
   local list = rows(encounterId, difficultyId, "phases")
   local best = nil
   for i = 1, list and #list or 0 do
@@ -118,7 +126,7 @@ end
 
 --- True when phase starts were learned for any boss: then we listen, module off or not.
 function Learned.ListensForPhases()
-  local bosses = RF.Profile.Get("timers.useLearned") and all()
+  local bosses = setsPhases() and all()
   if not bosses then return false end
   for _, boss in pairs(bosses) do
     local list = type(boss) == "table" and boss.phases
@@ -161,7 +169,7 @@ end
 
 local function resolve()
   local state = RF.EncounterBus.GetState()
-  local stage = state.inEncounter and state.encounterId
+  local stage = state.inEncounter and state.encounterId and setsPhases()
     and Learned.PhaseFor(state.encounterId, state.difficultyId, state.realPhase, batch)
   drop()
   if stage then RF.EncounterBus.SetPhase(stage, "timers", came) end
@@ -173,7 +181,7 @@ end
 
 --- A timer arrived. Only reads its source and length.
 function Learned.Arrived(info)
-  if not RF.Profile.Get("timers.useLearned") or RF.IsSecret(info) or type(info) ~= "table" then return end
+  if RF.IsSecret(info) or type(info) ~= "table" then return end
   local state = RF.EncounterBus and RF.EncounterBus.GetState()
   if not (state and state.inEncounter and state.encounterId) then return end
   local id, duration = RF.SafeNumber(info.id), RF.SafeNumber(info.duration)

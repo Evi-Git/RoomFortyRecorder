@@ -714,15 +714,16 @@ BigWigs or DBM). Saves `RoomFortyDB.timerLog = { v = 1, pulls }`, a pull being
 and a timer `{ at, duration, ended, how }`: seconds from the pull; `how` 1 cast,
 2 canceled or removed, 3 still running at the end (also what Blizzard closes on that
 frame). Boss timers of raid difficulties 14 to 17 only, from up to 1 s before the
-pull. Not kept: pulls under 20 s or with no timers, and a pull joined by a
-`/reload`. At most 300 timers a pull and the 40 newest pulls.
+pull. Not kept: pulls under 20 s or with no timers, a pull joined by a `/reload`,
+and single timers outside what the server accepts (over 900 s, or begun more than
+5 s before the pull). At most 300 timers a pull and the 40 newest pulls.
 
 **Learned** (`Learned.lua`, `timers.useLearned`) reads `timerLengths`, `sure` rows
 only, length within 0.06 s. A length names a timer if one spell has it (the
 phase's rows before the any-phase ones). Timers that arrive within 0.3 s and hold
 every length of a `phases` row start that phase (`EncounterBus` source `"timers"`,
-also with the module off). Order of trust: BigWigs or DBM once one has reported,
-then `"timers"`, then the saved pull's times. After a learned start, the saved times
+also with the module off). Never with BigWigs or DBM loaded: phases then come from
+it, or from the saved pull's times until it reports, as before. After a learned start, the saved times
 count on from it and stop before the next phase that was learned.
 
 ## Personal layer (server)
