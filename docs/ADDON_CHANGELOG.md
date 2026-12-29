@@ -11,7 +11,7 @@ A bad release can't be pulled back: release a higher version with the fix or the
 ## [0.2.11] - 2026-12-29
 A `/reload` is enough after 0.2.10.
 ### Changed
-- **Our sounds have short names:** the sound first, then `-Toolkit`, in gold in every list, so nothing is cut off. Typing "toolkit" shows only ours. Sounds you or a plan picked under the old names keep playing.
+- **Our sounds have short names:** the sound first, then `-Toolkit`, in gold in every list, so nothing is cut off. Typing "toolkit" shows only ours. Sounds picked under the old names keep playing in our addon; in other addons (WeakAuras, for example) pick them again.
 - **Sound lists open wider.**
 
 ## [0.2.10] - 2026-12-29

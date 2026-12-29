@@ -326,6 +326,17 @@ return function(env)
     assertEqual(played[1], "horn.ogg")
     warn.drop:SetValue("")
     assertEqual(Choices.Get(800, 101).soundWarn, nil)
+    if RF.Sounds then -- saved by 0.2.10
+      _G.RoomForty_SoundPack = { format = 1, voice = {}, alerts = { { "Siren", "Warning", "Alerts\\siren.ogg" } } }
+      Choices.Set(800, 101, "soundWarn", "Toolkit: Siren")
+      click(row("Smash"))
+      click(row("Smash"))
+      local shown, count = warn.drop.label:GetText(), #warn.drop._options
+      _G.RoomForty_SoundPack = nil
+      Choices.Set(800, 101, "soundWarn", nil)
+      assertEqual(shown, "|cffe8b450Siren -Toolkit|r")
+      assertEqual(count, 3, "None, ours and the file sound")
+    end
 
     click(panel.countdown)
     assertEqual(Choices.Get(800, 101).countdown, true)

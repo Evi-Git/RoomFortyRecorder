@@ -228,6 +228,8 @@ local function plans(field)
     v = STYLE_NAMES[v] or v
   elseif field == "glowUnits" then
     v = table.concat(v, " ")
+  elseif field == "soundName" and RF.Sounds then
+    v = RF.Sounds.Label(v)
   end
   return "Plan's (" .. v .. ")"
 end
@@ -803,7 +805,7 @@ local function fillOptions()
   for i = 1, #list do
     sounds[#sounds + 1] = list[i]
   end
-  w.drops.sound:SetOptions(withValue(sounds, c.sound, RF.Sounds and RF.Sounds.Label(c.sound)))
+  w.drops.sound:SetOptions(withValue(sounds, RF.Sounds and RF.Sounds.Listed(c.sound) or c.sound))
   local default = plans("countdown") or "Default (" .. usualCountdown("Off") .. ")"
   local counts = { { "", default }, { "0", "Off" } }
   for i = 1, 10 do
@@ -827,7 +829,7 @@ local function fill()
   end
   fillOptions()
   w.drops.display:SetValue(c.display, true)
-  w.drops.sound:SetValue(c.sound, true)
+  w.drops.sound:SetValue(RF.Sounds and RF.Sounds.Listed(c.sound) or c.sound, true)
   w.drops.countdown:SetValue(c.countdown, true)
   refresh()
 end

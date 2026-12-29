@@ -100,6 +100,12 @@ function Sounds.Label(name)
   return entry and entry.label or name
 end
 
+--- A saved sound's name as the lists have it: an old name of ours becomes today's.
+function Sounds.Listed(name)
+  local entry = find(name)
+  return entry and entry.name or name
+end
+
 --- The voice clip behind a name picked from a list, or nil for any other sound.
 function Sounds.VoiceClip(name)
   local entry = find(name)

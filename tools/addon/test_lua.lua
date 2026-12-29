@@ -6478,10 +6478,20 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       _G.RoomForty_SoundPack = { format = 1, voice = { { "Rally", 0.5, "Voice\\Rally.ogg", "rally" } },
         alerts = { { "Siren", "Warning", "Alerts\\siren.ogg" } } }
       open()
-      addAt(90)
-      local options, labels = ed().drops.sound._options, {}
-      for _, o in ipairs(options) do labels[o[1]] = o[2] end
+      -- A line saved with a name from before: shown as today's, once in the list, and left as it is.
+      local id = own({ text = "Old", soundName = "Toolkit: Siren" }, 90)
+      editLine(id)
+      local options, labels, sirens = ed().drops.sound._options, {}, 0
+      for _, o in ipairs(options) do
+        labels[o[1]] = o[2]
+        if string.find(o[2], "Siren", 1, true) then sirens = sirens + 1 end
+      end
+      local value, shown, dirty = ed().drops.sound:GetValue(), ed().drops.sound.label:GetText(), Editor.IsDirty and Editor.IsDirty()
       _G.RoomForty_SoundPack = nil
+      assertEqual(value, "Siren -Toolkit")
+      assertEqual(shown, "|cffe8b450Siren -Toolkit|r")
+      assertEqual(sirens, 1)
+      assertFalse(dirty == true)
       assertEqual(labels["Siren -Toolkit"], "|cffe8b450Siren -Toolkit|r")
       assertEqual(labels["Raid Warning"], "Raid Warning")
       assertTrue(MRF.Widgets.MatchesSearch(labels["Siren -Toolkit"], "toolkit sir"))
@@ -11454,6 +11464,17 @@ local function qolDisplayTests(env)
     end
     assertEqual(widths["Warning Sound"], 300)
     assertEqual(widths["Audio Channel"], 186)
+    -- A choice saved under an old name shows today's.
+    _G.RoomForty_SoundPack = { format = 1, voice = {}, alerts = { { "Siren", "Warning", "Alerts\\siren.ogg" } } }
+    MRF.Profile.SetOverride("audio.warnSound", "Toolkit: Siren")
+    MRF.Settings.Open("Core", "Audio & Muter")
+    local shown
+    for _, r in ipairs(_G.RoomFortySettingsFrame.rowPool) do
+      if r:IsShown() and r.label:GetText() == "Warning Sound" then shown = r.dropdown.label:GetText() end
+    end
+    _G.RoomForty_SoundPack = nil
+    MRF.Profile.ResetToGuildDefault("audio.warnSound")
+    assertEqual(shown, "|cffe8b450Siren -Toolkit|r")
     -- The same row on another page is a list with one choice again.
     MRF.Settings.Open("Core", "Appearance & Media")
     for _, r in ipairs(_G.RoomFortySettingsFrame.rowPool) do

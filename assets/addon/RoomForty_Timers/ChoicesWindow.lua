@@ -216,6 +216,7 @@ local function fillPanel(ability)
   panel.color:SetValue(color, true)
   for field, sound in pairs(panel.sounds) do
     local value = A.Value(boss, ability, field) or ""
+    if RF.Sounds then value = RF.Sounds.Listed(value) end
     sound.drop:SetOptions(soundOptions(value))
     sound.drop:SetValue(value, true)
     sound.play:SetEnabledState(value ~= "")
