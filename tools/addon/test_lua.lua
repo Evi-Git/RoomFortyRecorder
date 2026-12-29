@@ -2665,6 +2665,7 @@ local function runMockedWoWTests(extraTests, only)
     return { l = l, t = t, w = w, h = h }
   end
 
+  local focusBox
   local function newMockRegion(parent, kind)
     local r = {
       _parent = parent,
@@ -2803,6 +2804,7 @@ local function runMockedWoWTests(extraTests, only)
     function f:HighlightText() end
     function f:SetFocus()
       self._focused = true
+      focusBox = self
       if self._scripts.OnEditFocusGained then self._scripts.OnEditFocusGained(self) end
     end
     function f:ClearFocus()
@@ -2837,6 +2839,10 @@ local function runMockedWoWTests(extraTests, only)
     function f:Hide()
       local was = self._shown
       self._shown = false
+      -- Like WoW: a box that is hidden, also with a parent, loses the keyboard at once.
+      local up = focusBox and focusBox._focused and focusBox
+      while up and up ~= self do up = up._parent end
+      if up then focusBox:ClearFocus() end
       if was and self._scripts.OnHide then self._scripts.OnHide(self) end
     end
     if frameType == "Cooldown" then

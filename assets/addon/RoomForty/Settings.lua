@@ -135,6 +135,7 @@ local function clearFilter()
   ui.search = ""
   ui.overridesOnly = false
   ui.frame.searchBox:SetText("")
+  ui.frame.searchBox:ClearFocus() -- a click on a button doesn't, and the next key press would search
 end
 
 -- ---- One setting: its value, where it comes from, its control --------------
@@ -160,7 +161,6 @@ local function setToggle(item, value)
   else
     RF.Profile.SetOverride(item.key, value)
   end
-  Settings.Refresh()
 end
 
 -- "Reset" on what you changed, "Guild updated" with Keep and Accept on what the guild
@@ -178,6 +178,7 @@ local function addProvenance(holder, parent)
 
   holder.prov = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   holder.prov:SetWordWrap(false)
+  holder.prov:SetJustifyH("LEFT")
   RF.Theme.StyleFontString(holder.prov, 13, "statusAmber", "window")
   local function small(label, width)
     return RF.Widgets.CreateButton(parent, { label = label, width = width, height = 21, fontSize = 13 })
@@ -187,21 +188,28 @@ local function addProvenance(holder, parent)
   holder.acceptBtn:SetPoint("LEFT", holder.keepBtn, "RIGHT", 6, 0)
 end
 
+local PROV_W = CONTENT_W - CONTROL_W - 44 - 122 -- beside Keep and Accept
+
 local function paintProvenance(holder, item, locked)
   local prov = (locked or item.kind == "button") and "guild" or RF.Profile.GetProvenance(item.key)
   local updated = prov == "updated"
   local function reset()
+    -- What is half typed must not come back after the reset.
+    for _, box in ipairs({ holder.textInput or false, holder.slider and holder.slider.editBox or false }) do
+      if box and box:HasFocus() then box:GetScript("OnEscapePressed")(box) end
+    end
     RF.Profile.ResetToGuildDefault(item.key)
-    Settings.Refresh()
   end
   holder.resetBtn:SetShown(prov == "override")
   holder.resetBtn:SetScript("OnClick", reset)
+  RF.Theme.StyleFontString(holder.prov, 13, "statusAmber", "window")
+  holder.prov:SetWidth(0)
   holder.prov:SetText(updated and ("Guild updated: now " .. formatValue(RF.Profile.GetGuildDefault(item.key), item)) or "")
+  if holder.prov:GetStringWidth() > PROV_W then holder.prov:SetWidth(PROV_W) end
   holder.prov:SetShown(updated)
   holder.keepBtn:SetShown(updated)
   holder.keepBtn:SetScript("OnClick", function()
     RF.Profile.AcknowledgeGuildUpdate(item.key)
-    Settings.Refresh()
   end)
   holder.acceptBtn:SetShown(updated)
   holder.acceptBtn:SetScript("OnClick", reset)
@@ -303,7 +311,6 @@ local function paintText(row, item, value, locked)
     if typed ~= saved then
       saved = typed
       RF.Profile.SetOverride(item.key, typed)
-      Settings.Refresh()
     end
   end
   box:SetScript("OnEnterPressed", function(self)
@@ -340,7 +347,13 @@ local function paintControl(row, item, locked)
     ui.suppressFullRefresh = false
     refreshSyncPill()
     refreshMineButton()
-    paintProvenance(row, item, locked)
+    local wasUpdated = row.prov:IsShown()
+    if not paintProvenance(row, item, locked) and wasUpdated then
+      -- The row keeps its height until the page is drawn again, so the line says what happened.
+      RF.Theme.StyleFontString(row.prov, 13, "textSecondary", "window")
+      row.prov:SetText("Kept yours.")
+      row.prov:Show()
+    end
   end
 
   if kind == "toggle" then
@@ -373,7 +386,6 @@ local function paintControl(row, item, locked)
         local sound, isKit = RF.Theme.FetchSound(picked)
         if sound then RF.Audio.PlayFile(sound, nil, isKit) end
       end
-      Settings.Refresh()
     end)
   end
 end
@@ -444,7 +456,6 @@ local function ensureProfileCard(parent)
     fontSize = 13.5,
     onChange = function(name)
       RF.Profile.SelectProfile(name)
-      Settings.Refresh()
     end,
   })
   card.picker:SetPoint("TOPRIGHT", card, "TOPRIGHT", -14, -13)
@@ -486,7 +497,6 @@ local function ensureProfileCard(parent)
       card.nameBox:SetText("")
       card.nameBox:ClearFocus()
       RF.Print("Switched to profile: " .. tostring(res))
-      Settings.Refresh()
     else
       RF.PrintError(res or "Could not create profile.")
     end
@@ -507,7 +517,6 @@ local function ensureProfileCard(parent)
     twice(self, function()
       RF.Profile.ResetActiveProfileOverrides()
       RF.Print("Reset everything you changed in profile '" .. RF.Profile.GetActiveProfileName() .. "'.")
-      Settings.Refresh()
     end)
   end)
   card.resetAllBtn:SetPoint("LEFT", card.bindBtn, "RIGHT", 8, 0)
@@ -517,7 +526,6 @@ local function ensureProfileCard(parent)
       local ok, err = RF.Profile.DeleteProfile(name)
       if ok then
         RF.Print("Deleted profile '" .. tostring(name) .. "'.")
-        Settings.Refresh()
       else
         RF.PrintError(err or "Could not delete profile.")
       end
@@ -559,9 +567,9 @@ end
 -- What the page shows: named groups of settings.
 local function pageGroups(page)
   local out = {}
-  for _, group in ipairs(page.groups) do
+  for g, group in ipairs(page.groups) do
     local items = {}
-    for _, key in ipairs(page.shows or {}) do
+    for _, key in ipairs(g == 1 and page.shows or {}) do
       items[#items + 1] = RF.Profile.GetItem(key)
     end
     for _, item in ipairs(group[2]) do
@@ -939,10 +947,19 @@ local function ensureWindow()
   f.note:SetWordWrap(true)
 end
 
+--- Draws the page again. Every change of a setting or profile does this by itself
+--- (SETTING_CHANGED, PROFILE_CHANGED).
 function Settings.Refresh()
   if ui.suppressFullRefresh or not ui.frame or not ui.frame:IsShown() then
     return
   end
+  -- Drawing hides the rows, and a hidden box saves what was typed: that comes first.
+  ui.suppressFullRefresh = true
+  for _, row in ipairs(ui.rowPool) do
+    row.textInput:ClearFocus()
+    row.slider.editBox:ClearFocus()
+  end
+  ui.suppressFullRefresh = false
   refreshSyncPill()
   refreshMineButton()
   for _, btn in ipairs(ui.frame.navButtons) do

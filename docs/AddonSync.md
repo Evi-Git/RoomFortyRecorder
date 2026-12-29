@@ -474,7 +474,7 @@ Nothing is sent for it beyond `L_GIVEN`.
   A row, or a page's header, offers Reset, or Keep and Accept after a guild change.
 - `Settings.Open("timers")` opens a page by its `id`.
 - The icons are our own: `Media/Icons.tga`, drawn by `tools/addon/build-icons.mjs`. The
-  game sees a new file only after a full restart; until then icons are left blank.
+  game sees a new file only after a full restart; until then icons are green or blank.
 
 ## Fonts and windows
 

@@ -169,6 +169,104 @@ t.mocked(function(env)
     assertEqual(window().pageHead.intro:GetText(), "You use the guild's settings everywhere.")
   end)
 
+  test("/tk window: Reset and Accept throw away what is half typed (#374 A1)", function()
+    reset()
+    P.SetOverride("qol.inviteKeywords", "raid")
+    S.Open("invites")
+    local r = row("Words that count")
+    r.textInput:SetFocus()
+    r.textInput:SetText("raid, half")
+    r.resetBtn:Fire("OnClick")
+    assertEqual(P.GetProvenance("qol.inviteKeywords"), "guild")
+    assertEqual(row("Words that count").textInput:GetText(), P.Get("qol.inviteKeywords"))
+    P.SetOverride("reminders.lookahead", 12)
+    S.Open("reminders")
+    r = row("Show ahead (seconds)")
+    r.slider.editBox:SetFocus()
+    r.slider.editBox:SetText("20")
+    r.resetBtn:Fire("OnClick")
+    assertEqual(P.Get("reminders.lookahead"), 8)
+    assertEqual(row("Show ahead (seconds)").slider.editBox:GetText(), "8")
+  end)
+
+  test("/tk window: what is typed is saved when you go to another page, once and to its own setting", function()
+    reset()
+    S.Open("invites")
+    local r, saves = row("Words that count"), {}
+    local real = P.SetOverride
+    P.SetOverride = function(key, value) saves[#saves + 1] = key .. "=" .. tostring(value); return real(key, value) end
+    r.textInput:SetFocus()
+    r.textInput:SetText("raid")
+    navButton("reminders"):Fire("OnClick")
+    r = row("Show ahead (seconds)")
+    r.slider.editBox:SetFocus()
+    r.slider.editBox:SetText("20")
+    navButton("note"):Fire("OnClick")
+    P.SetOverride = real
+    assertEqual(table.concat(saves, " "), "qol.inviteKeywords=raid reminders.lookahead=20")
+    assertEqual(#rows(), 5)
+    reset()
+  end)
+
+  test("/tk window: leaving the search gives the keys back to the game (#374 A2)", function()
+    S.Open("overview")
+    local box = window().searchBox
+    for _, leave in ipairs({ navButton("note"), window().pageHead.clearBtn, window().overridesBtn }) do
+      box:SetFocus()
+      search("size")
+      leave:Fire("OnClick")
+      assertFalse(box:HasFocus())
+      assertEqual(box:GetText(), "")
+    end
+    window().pageHead.clearBtn:Fire("OnClick")
+  end)
+
+  test("/tk window: a change on a row the guild updated says so in place, and a long update fits (#374 A4)", function()
+    reset()
+    _G.RoomForty_Data = { schemaVersion = 1, guildDefaults = {
+      ["reminders.barWidth"] = 300, ["qol.combatLogIn"] = "raidMythic",
+    } }
+    P.SyncGuildDefaults()
+    P.SetOverride("reminders.barWidth", 200)
+    P.SetOverride("qol.combatLogIn", "arena")
+    _G.RoomForty_Data.guildDefaults["reminders.barWidth"] = 320
+    _G.RoomForty_Data.guildDefaults["qol.combatLogIn"] = "raidMythic,raidHeroic,raidNormal,raidFinder,keystone,delve"
+    S.Open("combatlog")
+    local r = row("Record in")
+    assertTrue(r.prov:IsShown() and r.prov:GetWidth() > 0)
+    assertTrue(14 + r.prov:GetWidth() + 10 + 48 + 6 + 58 <= 726 - 218 - 14, "Keep and Accept stay left of the control")
+    S.Open("reminders")
+    r = row("Bar width")
+    r.slider.editBox:SetText("240")
+    r.slider.editBox:Fire("OnEnterPressed")
+    assertEqual(P.Get("reminders.barWidth"), 240)
+    assertEqual(r.prov:GetText(), "Kept yours.")
+    assertTrue(r.prov:IsShown() and r.resetBtn:IsShown())
+    assertFalse(r.keepBtn:IsShown() or r.acceptBtn:IsShown())
+    S.Refresh()
+    assertFalse(row("Bar width").prov:IsShown())
+    reset()
+  end)
+
+  test("/tk window: a click draws the page once", function()
+    reset()
+    S.Open("note")
+    local real, drawn = P.CountOverrides, 0
+    P.CountOverrides = function(...) drawn = drawn + 1; return real(...) end
+    row("Hide lines that are done").toggle:Fire("OnClick")
+    local first = drawn
+    S.Open("invites")
+    local box = row("Words that count").textInput
+    box:SetFocus()
+    box:SetText("raid")
+    drawn = 0
+    navButton("note"):Fire("OnClick")
+    P.CountOverrides = real
+    assertEqual(first, 1)
+    assertEqual(drawn, 1, "leaving a page while typing")
+    reset()
+  end)
+
   test("/tk window: a page's own switch is in its header, and the menu says Off", function()
     reset()
     S.Open("note")
