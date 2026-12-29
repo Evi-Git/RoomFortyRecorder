@@ -8,10 +8,13 @@ Timers.Test = Test
 
 local USAGE = "Use /tk timers [on|off|test [cancel|blizzard]|check [guesses]|stats [boss id]]."
 local MADE_UP = {
-  { key = "test:smash", label = "Test Smash", duration = 8, counts = true },
-  { key = "test:soak", label = "Test Soak", duration = 12, soonSound = "Raid Warning" },
-  { key = "test:dodge", label = "Test Dodge", duration = 20 },
-  { key = "test:adds", label = "Test Adds", duration = 23, hold = 2 },
+  { key = "test:smash", label = "Test Smash", duration = 8, counts = true, big = true,
+    icon = "Interface\\Icons\\Ability_Warrior_SavageBlow" },
+  { key = "test:soak", label = "Test Soak", duration = 12, soonSound = "Raid Warning",
+    icon = "Interface\\Icons\\Spell_Shadow_ShadowBolt" },
+  { key = "test:dodge", label = "Test Dodge", duration = 20, icon = "Interface\\Icons\\Spell_Fire_SelfDestruct" },
+  { key = "test:adds", label = "Test Adds", duration = 23, hold = 2,
+    icon = "Interface\\Icons\\Ability_Creature_Cursed_02" },
 }
 -- Seconds into the test: what happens to which timer.
 local STEPS = {
@@ -78,6 +81,7 @@ function Test.Stop(message)
     Timers.ListenForTest(false)
   end
   Timers.Engine.EndKind("test", "canceled")
+  if Timers.Warnings then Timers.Warnings.Clear() end
   if RF.Widgets then RF.Widgets.HideTestBar("timers") end
   if message then RF.Print(message) end
   return true
@@ -105,6 +109,7 @@ function Test.Start()
   run = { startedAt = RF.Now(), step = 1 }
   RF.Print("Running a 25s boss timer test. Esc or /tk timers test cancel stops it.")
   for i = 1, #MADE_UP do Timers.Engine.AddMadeUp(MADE_UP[i]) end
+  RF.FireCallback("TIMERS_WARNING", Timers.Sealed.MadeUpWarning("Test warning: move out of the fire", 5))
   return true
 end
 
@@ -289,9 +294,9 @@ local function status()
   if not Timers.IsOn() then
     RF.Print("Boss timers are off. /tk timers on turns them on.")
   elseif Timers.HasBossMod() then
-    RF.Print("Boss timers are on. BigWigs or DBM keeps its bars; no bars of ours yet.")
+    RF.Print("Boss timers are on: bars and warnings. BigWigs or DBM is loaded, so Blizzard's displays are left to it.")
   else
-    RF.Print("Boss timers are on: sounds, countdowns and pull results. No bars yet.")
+    RF.Print("Boss timers are on: bars, big text, warnings, sounds and pull results.")
   end
 end
 

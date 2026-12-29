@@ -20,7 +20,7 @@ local PILLARS = {
   { id = "Core", pages = { "Appearance & Media", "Audio & Muter", "Profiles & Ready Check" } },
   { id = "Reminders", pages = { "Combat Displays", "Static Raid Note", "Live Push & Paste" } },
   { id = "QoL", requiresModule = "QoL", pages = { "Raid Group Tools", "Consumables & Tooltips", "Repair & Fight Tools" } },
-  { id = "Timers", requiresModule = "Timers", pages = { "Module Status" } },
+  { id = "Timers", requiresModule = "Timers", pages = { "Module Status", "Bars and text" } },
   { id = "Loot", requiresModule = "Loot", pages = { "Module Status" } },
 }
 

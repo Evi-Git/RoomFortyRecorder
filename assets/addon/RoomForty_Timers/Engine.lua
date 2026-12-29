@@ -522,6 +522,7 @@ function Engine.AddMadeUp(spec)
     key = spec.key, kind = "test", label = spec.label, duration = spec.duration, queue = spec.hold or 0,
     endsAt = now + spec.duration, remaining = spec.duration, state = "active", blocked = false, soon = false,
     counts = spec.counts, soonSound = spec.soonSound, hold = spec.hold or 0,
+    big = spec.big, icon = spec.icon,
   })
 end
 

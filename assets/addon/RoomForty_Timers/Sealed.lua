@@ -61,8 +61,9 @@ local function timerInto(statusBar, rec)
   return true
 end
 
+--- True when the game moves the bar itself; else the caller sets the value as time passes.
 function Sealed.PutBar(statusBar, rec)
-  if fromBlizzard(rec) and handed(timerInto, statusBar, rec) then return end
+  if fromBlizzard(rec) and handed(timerInto, statusBar, rec) then return true end
   pcall(statusBar.SetMinMaxValues, statusBar, 0, rec.duration)
   pcall(statusBar.SetValue, statusBar, rec.remaining)
 end
@@ -94,6 +95,21 @@ function Sealed.PutShown(region, rec, which)
   pcall(region.SetAlpha, region, 1)
 end
 
+-- Blizzard's own marks for who a timer is about. Slots it doesn't fill stay clear.
+local function roleInto(textures, rec, mask)
+  local masks = type(Constants) == "table" and Constants.EncounterTimelineIconMasks
+  for i = 1, #textures do textures[i]:Show() end
+  C_EncounterTimeline.SetEventIconTextures(rec.id,
+    masks and masks["EncounterTimeline" .. mask .. "Icons"] or (mask == "Role" and 896 or 127), textures)
+  return true
+end
+
+function Sealed.PutRole(role, other, rec)
+  if fromBlizzard(rec) and handed(roleInto, role, rec, "Role") and handed(roleInto, other, rec, "Other") then return end
+  for i = 1, #role do role[i]:Hide() end
+  for i = 1, #other do other[i]:Hide() end
+end
+
 local function warningInto(fontString, warning)
   local info = warning.sealed
   local text = info.text
@@ -108,6 +124,24 @@ function Sealed.PutWarning(fontString, warning)
   end
 end
 
+local function warningColorInto(fontString, warning)
+  local color = warning.sealed.color
+  if missing(color) then return false end
+  fontString:SetTextColor(color:GetRGB())
+  -- "No message" for an ability arrives as a see-through color.
+  fontString:SetAlpha(color.a)
+  return true
+end
+
+function Sealed.PutWarningColor(fontString, warning)
+  handed(warningColorInto, fontString, warning)
+end
+
+--- A warning of our own, for the test.
+function Sealed.MadeUpWarning(text, duration)
+  return { duration = duration, severity = 2, sealed = { text = text } }
+end
+
 --- A warning as the rest of the addon sees it, plus whether Blizzard would play its
 --- sound and whether it was told not to show it.
 function Sealed.Warning(info)
@@ -119,6 +153,19 @@ function Sealed.Warning(info)
   }
   local play, show = info.shouldPlaySound, info.shouldShowWarning
   return warning, not RF.IsSecret(play) and play == true, not RF.IsSecret(show) and show == false
+end
+
+--- True when Blizzard marks the event below its highest level, false when at it,
+--- nil when we can't read it. Out of a fight only.
+function Sealed.EventIsMild(eventId)
+  local api = _G.C_EncounterEvents
+  if type(api) ~= "table" or type(api.GetEventInfo) ~= "function" then return nil end
+  local ok, info = pcall(api.GetEventInfo, eventId)
+  if not ok or RF.IsSecret(info) or type(info) ~= "table" then return nil end
+  local level = RF.SafeNumber(info.severity)
+  if not level then return nil end
+  local levels = type(Enum) == "table" and Enum.EncounterEventSeverity
+  return level < (levels and levels.High or 2)
 end
 
 --- Spell of one of Blizzard's encounter events, or nil.

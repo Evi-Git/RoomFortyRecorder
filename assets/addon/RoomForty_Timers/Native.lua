@@ -13,7 +13,16 @@ local COLOR_FLAGS = { message = 0, bar = 1, emphasize = 2 }
 local SOUNDS = { soundWarn = 0, soundCast = 1, soundSoon = 2 }
 local HIDE_EVENTS = { "EDIT_MODE_LAYOUTS_UPDATED", "PLAYER_ENTERING_WORLD" }
 
-local colors, sounds = {}, {} -- what we set, by eventId * 4 + trigger: `{ before }`
+-- Changes handed to Blizzard in one frame; the rest follow in the next ones.
+local PER_FRAME = 50
+local HIGHLIGHT = 2 -- the last-seconds color, which also says whether big text shows
+
+-- What we set, by eventId * 4 + trigger: `{ before, value }`. No value: set before a
+-- /reload in a fight, and still to be set again or put back.
+local colors, sounds = {}, {}
+local mild = {} -- eventId -> below Blizzard's highest level (read once a session)
+local slicer, clear = nil, nil
+local refused = {} -- keys the game wouldn't take, left alone until the next change
 local bySpell, byName = nil, nil
 local hidden = nil -- what was there before we hid Blizzard's displays
 local pending = false
@@ -78,6 +87,26 @@ function Native.EventIds(spellId)
   return byName[name]
 end
 
+local function isMild(eventId)
+  local known = mild[eventId]
+  if known == nil then
+    known = Timers.Sealed.EventIsMild(eventId)
+    mild[eventId] = known
+  end
+  return known == true
+end
+
+--- True when Blizzard marks none of a spell's events at its highest level. What we
+--- can't read counts as the highest, so it shows.
+function Native.IsMild(spellId)
+  local events = Native.EventIds(spellId)
+  if not events then return false end
+  for i = 1, #events do
+    if not isMild(events[i]) then return false end
+  end
+  return true
+end
+
 -- ---- Colors and sounds -------------------------------------------------------
 
 local function colorOf(r, g, b, a)
@@ -85,9 +114,18 @@ local function colorOf(r, g, b, a)
   return { r = r, g = g, b = b, a = a }
 end
 
-local function wanted()
+local function wanted(hide)
   local wantColors, wantSounds = {}, {}
   local muted = not RF.Audio.IsAudioAllowed("Timers")
+  -- Big text is for the worst only, unless you say otherwise. Changing this color
+  -- would also change Blizzard's own bars, so only while those are hidden.
+  if hide and RF.Profile.Get("timers.big") ~= false then
+    local ids = answer(_G.C_EncounterEvents, "GetEventList")
+    clear = clear or colorOf(1, 1, 1, 0)
+    for i = 1, type(ids) == "table" and #ids or 0 do
+      if isMild(ids[i]) then wantColors[ids[i] * 4 + HIGHLIGHT] = clear end
+    end
+  end
   Timers.Choices.Each(function(encounterId, spellId)
     local events = Native.EventIds(spellId)
     if not events then return end
@@ -95,11 +133,14 @@ local function wanted()
     for i = 1, #events do
       local base = events[i] * 4
       for flag, trigger in pairs(COLOR_FLAGS) do
-        local color = choice.color
+        local color, on = choice.color, choice[flag]
+        -- Unset big text keeps what the level said above.
+        if on == nil and wantColors[base + trigger] then on = false end
+        if on == true and flag == "emphasize" then wantColors[base + trigger] = nil end
         -- Transparent is how "don't show this one" reaches the game.
-        if color or choice[flag] == false then
+        if color or on == false then
           wantColors[base + trigger] = colorOf(color and color.r or 1, color and color.g or 1,
-            color and color.b or 1, choice[flag] == false and 0 or 1)
+            color and color.b or 1, on == false and 0 or 1)
         end
       end
       for field, trigger in pairs(SOUNDS) do
@@ -127,31 +168,65 @@ local function same(a, b)
   return true
 end
 
+local function unchanged(a, b)
+  if a == nil then return false end
+  if b.file then return a.file == b.file and a.channel == b.channel end
+  return a == b or same(a, b)
+end
+
 -- Make what Blizzard holds from us match `want`, touching only what we set, and
 -- put back what was there. A key whose reset failed is kept, to be tried again.
-local function sync(set, want, what)
+-- Returns what is left of `budget`, below zero when there is more to do.
+local function sync(set, want, what, budget)
   local api = _G.C_EncounterEvents
   for key, mine in pairs(set) do
-    if not want[key] and call(api, "Set" .. what, math.floor(key / 4), key % 4, mine.before) then
-      set[key] = nil
+    if not want[key] and not refused[mine] then
+      budget = budget - 1
+      if budget < 0 then return budget end
+      if call(api, "Set" .. what, math.floor(key / 4), key % 4, mine.before) then
+        set[key] = nil
+      else
+        refused[mine] = true
+      end
     end
   end
   for key, value in pairs(want) do
-    local id, trigger = math.floor(key / 4), key % 4
     local mine = set[key]
-    if not mine then
-      local before = answer(api, "Get" .. what, id, trigger)
-      mine = { before = not same(before, value) and before or nil }
+    if not (mine and unchanged(mine.value, value)) and not refused[what .. key] then
+      budget = budget - 1
+      if budget < 0 then return budget end
+      local id, trigger = math.floor(key / 4), key % 4
+      if not mine then
+        local before = answer(api, "Get" .. what, id, trigger)
+        mine = { before = not same(before, value) and before or nil }
+      end
+      if call(api, "Set" .. what, id, trigger, value) then
+        mine.value = value
+        set[key] = mine
+      else
+        refused[what .. key] = true
+      end
     end
-    if call(api, "Set" .. what, id, trigger, value) then set[key] = mine end
   end
+  return budget
+end
+
+-- The rest of a long change, one slice a frame.
+local function later()
+  if not slicer then
+    if type(CreateFrame) ~= "function" then return end
+    slicer = CreateFrame("Frame")
+    slicer:SetScript("OnUpdate", function() Native.Update(true) end)
+  end
+  slicer:Show()
 end
 
 --- True when Blizzard plays our sound for this spell, so we must not.
 function Native.IsBound(spellId, trigger)
   local events = next(sounds) and Native.EventIds(spellId)
   for i = 1, events and #events or 0 do
-    if sounds[events[i] * 4 + trigger] then return true end
+    local mine = sounds[events[i] * 4 + trigger]
+    if mine and mine.value then return true end
   end
   return false
 end
@@ -240,6 +315,60 @@ function Native.IsHidingWarnings()
   return hidden ~= nil
 end
 
+-- ---- Leaving the game --------------------------------------------------------
+
+-- The parts of a color or sound that SavedVariables can hold, or false.
+local function plain(before)
+  if type(before) ~= "table" then return false end
+  if before.file then
+    if RF.IsSecret(before.file) or RF.IsSecret(before.channel) or RF.IsSecret(before.volume) then return false end
+    return { file = before.file, channel = before.channel, volume = before.volume }
+  end
+  local r, g, b = RF.SafeNumber(before.r), RF.SafeNumber(before.g), RF.SafeNumber(before.b)
+  return r and g and b and { r = r, g = g, b = b, a = RF.SafeNumber(before.a, 1) } or false
+end
+
+--- Blizzard may keep what we set over a /reload, and after it BigWigs may be on or
+--- we may be gone, so it all goes back now. What can't, as in a fight, is saved for
+--- the next time we run.
+local function leave()
+  restoreWarnings()
+  local calm, left = not inFight(), nil
+  for what, set in pairs({ EventColor = colors, EventSound = sounds }) do
+    for key, mine in pairs(set) do
+      if calm and call(_G.C_EncounterEvents, "Set" .. what, math.floor(key / 4), key % 4, mine.before) then
+        set[key] = nil
+      else
+        left = left or {}
+        left[what] = left[what] or {}
+        left[what][key] = plain(mine.before)
+      end
+    end
+  end
+  RF.Profile.GetDB().timersEvents = left
+end
+
+-- Take over what the last session could not put back.
+local function adopt()
+  local db = RF.Profile.GetDB()
+  local left = db.timersEvents
+  if left == nil then return end
+  db.timersEvents = nil
+  for what, set in pairs({ EventColor = colors, EventSound = sounds }) do
+    local list = type(left) == "table" and left[what]
+    for key, before in pairs(type(list) == "table" and list or {}) do
+      if type(key) == "number" and not set[key] then
+        if type(before) ~= "table" then
+          before = nil
+        elseif not before.file then
+          before = colorOf(before.r, before.g, before.b, before.a)
+        end
+        set[key] = { before = before }
+      end
+    end
+  end
+end
+
 -- ---- One path ----------------------------------------------------------------
 
 local function listen(event, on)
@@ -267,8 +396,11 @@ local function hideEvents(on)
 end
 
 --- Bring Blizzard's side in line with the switch and the choices. In a fight it
---- waits for the end.
-function Native.Update()
+--- waits for the end. `more`: the next slice of the same change.
+function Native.Update(more)
+  if slicer then slicer:Hide() end
+  if more ~= true then refused = {} end
+  adopt()
   local active = Timers.IsOn() and not Timers.HasBossMod()
   if not active and not (next(colors) or next(sounds) or hidden or stored() or RF.Profile.GetDB().timersWarnings) then
     pending = false
@@ -283,12 +415,13 @@ function Native.Update()
   pending = false
   listen("PLAYER_REGEN_ENABLED", false)
 
-  local wantColors, wantSounds = {}, {}
-  if active then wantColors, wantSounds = wanted() end
-  sync(colors, wantColors, "EventColor")
-  sync(sounds, wantSounds, "EventSound")
-
   local hide = active and RF.Profile.Get("timers.hideBlizzard") == true
+  local wantColors, wantSounds = {}, {}
+  if active then wantColors, wantSounds = wanted(hide) end
+  local budget = sync(colors, wantColors, "EventColor", PER_FRAME)
+  if budget >= 0 then budget = sync(sounds, wantSounds, "EventSound", budget) end
+  if budget < 0 then later() end
+
   if active then raise("combatWarningsEnabled") else restore("combatWarningsEnabled") end
   if hide then
     raise("encounterTimelineEnabled")
@@ -314,6 +447,8 @@ end
 
 function Native.ResetForTests()
   bySpell, byName, pending = nil, nil, false
+  mild, colors, sounds = {}, {}, {}
+  if slicer then slicer:Hide() end
 end
 
 --- Switched off. `Update` sees that and undoes everything of ours.
@@ -327,5 +462,4 @@ end)
 RF.RegisterCallback("ENCOUNTER_ENDED", Native, function()
   if pending then Native.Update() end
 end)
--- The warning switches outlive a reload, so they go back before one.
-RF.RegisterCallback("CORE_LOGOUT", Native, restoreWarnings)
+RF.RegisterCallback("CORE_LOGOUT", Native, leave)
