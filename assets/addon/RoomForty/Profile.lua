@@ -51,7 +51,7 @@ Profile.DEFAULTS = {
   ["modules.Reminders.muted"] = false,
   ["modules.QoL.enabled"] = true,
   ["modules.QoL.muted"] = false,
-  ["modules.Loot.enabled"] = false, -- Off until the guild moves over from RCLootCouncil
+  ["modules.Loot.enabled"] = true, -- Since 0.2.12: the guild moved over from RCLootCouncil
   ["modules.Loot.muted"] = false,
   ["loot.run"] = true, -- Loot leader only: roll on every drop and ask the raid. On, so a new leader sets nothing up
   ["loot.hideVotes"] = false, -- the council window's Hide votes button
@@ -292,7 +292,7 @@ Profile.SCHEMA = {
   { key = "timers.victorySound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Victory Sound", kind = "lsm_sound", none = true, desc = "Played when your raid kills a boss. Stays quiet with BigWigs or DBM." },
   { key = "timers.wipeSound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Wipe Sound", kind = "lsm_sound", none = true, desc = "Played when your raid wipes on a boss. Stays quiet with BigWigs or DBM." },
 
-  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
+  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Use this or RCLootCouncil, not both." },
   { key = "loot.run", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Run Loot Council When I Lead Loot", kind = "toggle", desc = "While you are the loot leader, your addon rolls on every raid drop for the guild and asks everyone what they want. Leave it on, so loot carries on when group lead changes." },
   { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade reminder chimes." },
 }
@@ -388,6 +388,11 @@ local function migrateProfileLegacyFields(p)
   -- 0.2.10 called this default by its old name: the same sound, not a new guild choice.
   if p.guildSnapshot["audio.countdownEnd"] == "Toolkit: Target (low)" then
     p.guildSnapshot["audio.countdownEnd"] = Profile.DEFAULTS["audio.countdownEnd"]
+  end
+
+  -- Loot is on for everyone since 0.2.12: having it on is no longer a choice of your own.
+  if p.overrides["modules.Loot.enabled"] == true then
+    p.overrides["modules.Loot.enabled"], p.guildSnapshot["modules.Loot.enabled"] = nil, nil
   end
 
   if not p._migratedNoteViewMode then

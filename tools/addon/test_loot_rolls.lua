@@ -200,6 +200,54 @@ test("6.2 rolls: the leader rolls Need, else Greed, else Transmog, and confirms 
   assertEqual(old.confirms[4], "9:1")
 end)
 
+test("6.2 rolls: a pug's loot is left alone, whoever leads it, and a mostly-guild raid's is not", function()
+  local w, old, _, raider = raid()
+  w.strangers = { Raider = true, Officer = true } -- half is not more than half
+  drop({ old, raider }, 1, RING)
+  drop({ old, raider }, 2, HELM)
+  drop({ old, raider }, 3, 900020) -- junk is no reason to say anything
+  W.advance(w, 15)
+  assertEqual(#old.rolls + #raider.rolls, 0)
+  assertEqual(rollWords(w), 0)
+  assertEqual(#sessions(old), 0)
+  assertEqual(said(old, "isn't in your guild"), 1, "said once, not per drop")
+  w.strangers = { Raider = true }
+  drop({ old, raider }, 4, TOKEN)
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "4:1")
+  assertEqual(list(raider.rolls), "4:0", "a guest with the addon passes too")
+  assertEqual(#sessions(old), 1)
+end)
+
+test("6.2 rolls: a raid that turns into a pug midway still gets what was rolled on", function()
+  local w, old, _, raider = raid()
+  drop({ old, raider }, 1, RING)
+  W.advance(w, 1)
+  w.strangers = { Raider = true, Officer = true, Newlead = true }
+  W.advance(w, 15)
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+end)
+
+test("6.2 rolls: a guild the game doesn't tell counts as a stranger's, and either way of asking will do", function()
+  local w, old = raid()
+  old.env.UnitIsInMyGuild = nil
+  drop({ old }, 1, RING)
+  assertEqual(#old.rolls, 0)
+  old.env.UnitGUID = function(unit) return "Player-" .. unit end
+  old.env.C_PlayerInfo = { IsPlayerInGuildFromGUID = function() return true end }
+  drop({ old }, 2, RING)
+  assertEqual(list(old.rolls), "2:1")
+  local hidden = {}
+  old.RF.IsSecret = function(v) return v == hidden end
+  old.env.C_PlayerInfo = { IsPlayerInGuildFromGUID = function() return hidden end }
+  drop({ old }, 3, HELM)
+  assertEqual(#old.rolls, 1)
+  old.env.C_PlayerInfo = { IsPlayerInGuildFromGUID = function() error("no") end }
+  drop({ old }, 4, HELM)
+  assertEqual(#old.rolls, 1)
+end)
+
 test("6.2 rolls: nothing allowed leaves the window, says so once per item and tells nobody to pass", function()
   local w, old, _, raider = raid()
   drop({ old, raider }, 1, RING, { need = false })

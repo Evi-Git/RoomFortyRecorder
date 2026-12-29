@@ -1247,6 +1247,27 @@ function Loot.Running()
   return registered and RF.Profile.Get("loot.run") == true and Loot.LootLeader() == RF.GetPlayerKey()
 end
 
+local function isGuildmate(unit)
+  local function yes(fn, arg)
+    if type(fn) ~= "function" or arg == nil or RF.IsSecret(arg) then return false end
+    local ok, v = pcall(fn, arg)
+    return ok and not RF.IsSecret(v) and v == true
+  end
+  return yes(UnitIsInMyGuild, unit)
+    or yes(C_PlayerInfo and C_PlayerInfo.IsPlayerInGuildFromGUID, UnitGUID and UnitGUID(unit))
+end
+
+--- Is more than half of the group in our guild? A pug's loot is not ours to roll
+--- on, whoever leads it. Who we can't tell counts as a stranger.
+function Loot.IsGuildRaid()
+  local ours, all = 0, 0
+  for _, m in pairs((roster())) do
+    all = all + 1
+    if isGuildmate(m.unit) then ours = ours + 1 end
+  end
+  return ours * 2 > all, ours, all
+end
+
 --- Everyone in the raid by character key: `{ [key] = { unit, name, class, online, leader, assist } }`.
 function Loot.Roster()
   return (roster())

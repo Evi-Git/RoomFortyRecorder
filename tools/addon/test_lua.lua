@@ -13400,11 +13400,29 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
   local raid, openBoss, sendRaw = W.raid, W.openBoss, W.sendRaw
   local RING, TOKEN = W.RING, W.TOKEN
 
-  test("6.2a loot: OFF by default, no handlers and nothing sent until switched on", function()
+  test("6.2a loot: on by default since 0.2.12, and nobody's own On stays behind as a change", function()
+    local w = newWorld()
+    local fresh = client(w, "Raider", {}, true)
+    assertTrue(fresh.Loot.IsEnabled())
+    -- Turned on by hand while it was off by default.
+    local function saved(on, guild)
+      return { profiles = { Default = { overrides = { ["modules.Loot.enabled"] = on }, guildSnapshot = { ["modules.Loot.enabled"] = guild } } }, activeProfile = "Default" }
+    end
+    local early = client(w, "Officer", saved(true, false), true)
+    assertTrue(early.Loot.IsEnabled())
+    assertEqual(early.RF.Profile.GetProvenance("modules.Loot.enabled"), "guild")
+    -- Turned off since: that stays, also after the next login.
+    early.RF.SetModuleEnabled("Loot", false)
+    local again = client(w, "Officer", early.env.RoomFortyDB, true)
+    assertFalse(again.Loot.IsEnabled())
+    assertEqual(again.RF.Profile.GetProvenance("modules.Loot.enabled"), "override")
+  end)
+
+  test("6.2a loot: while off, no handlers and nothing sent until switched on", function()
     local w = newWorld()
     local lead = client(w, "Oldlead")
     local off = client(w, "Officer", nil, true)
-    assertFalse(off.RF.IsModuleEnabled("Loot"), "Loot must start off")
+    assertFalse(off.RF.IsModuleEnabled("Loot"), "Loot is off")
     local sid = openBoss(w, lead)
     assertEqual(off.Loot.Get(sid), nil, "a switched-off client stores nothing")
     off.Loot.OnRosterUpdate()
@@ -14139,6 +14157,7 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
     officer.RF.Comms.SetInEncounter(true)
     local first = openBoss(w, old)
     officer.Loot.Vote(first, 1, key("Officer"), true)
+    officer.RF.Profile.DEFAULTS["modules.Loot.enabled"] = false
     officer.RF.Profile.ResetToGuildDefault("modules.Loot.enabled")
     assertFalse(officer.Loot.IsEnabled())
     assertEqual(saved(officer), 0, "nothing left to fire later")

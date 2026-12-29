@@ -151,9 +151,13 @@ test("6.2 sessions: when group lead moves, the new leader runs loot with nothing
 end)
 
 test("6.2 sessions: /tk loot says whether your addon rolls for the guild", function()
-  local _, old, new = W.raid()
+  local w, old, new = W.raid()
   old.Loot.Command("")
   assertTrue(string.find(table.concat(old.chat, "\n"), "Your addon rolls on every raid drop", 1, true) ~= nil)
+  w.strangers = { Raider = true, Officer = true }
+  old.Loot.Command("")
+  assertTrue(string.find(table.concat(old.chat, "\n"), "only 2 of 4 here are in it", 1, true) ~= nil)
+  w.strangers = {}
   old.RF.Profile.SetOverride("loot.run", false)
   old.Loot.Command("")
   assertTrue(string.find(table.concat(old.chat, "\n"), "NOT rolling for the guild", 1, true) ~= nil)

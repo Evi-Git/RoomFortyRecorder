@@ -93,6 +93,14 @@ test("6.2 check: says nothing when all is well, and the same names once in half 
   assertEqual(said(lead), 2)
 end)
 
+test("6.2 check: a pug is asked nothing", function()
+  local w = raid()
+  w.strangers = { Newlead = true, Raider = true, Officer = true }
+  w.log = {}
+  readyCheck(w)
+  assertEqual(sentCount(w, "VER_REQ"), 0)
+end)
+
 test("6.2 check: with loot off, or for a leader who doesn't run it, nothing is asked", function()
   local w, lead = raid()
   lead.RF.Profile.SetOverride("loot.run", false)

@@ -34,6 +34,7 @@ local cantWin = {} -- item string -> we told the leader already, since the last 
 local first, last = nil, nil -- the gathering window
 local rosterTries = 0 -- left, for drops saved before a /reload
 local flushEra, era = 0, 0
+local saidPug = false -- once per raid is enough
 local active = false
 local hooked = false
 local frame = nil
@@ -237,6 +238,14 @@ end
 
 local function leadRoll(rollID, r, info, link, difficulty)
   if not forCouncil(r.l, info.quality) then return end
+  if not Loot.IsGuildRaid() then
+    if not saidPug then
+      saidPug = true
+      RF.Print("Most of this raid isn't in your guild, so your addon doesn't roll on its loot. Roll by hand.")
+    end
+    return
+  end
+  saidPug = false
   local want = info.need and NEED or info.greed and GREED or info.transmog and TRANSMOG or nil
   if not want then
     if not cantWin[r.l] then
