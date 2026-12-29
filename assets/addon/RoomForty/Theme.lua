@@ -8,6 +8,7 @@ local Theme = {}
 RF.Theme = Theme
 
 local WHITE_TEX = "Interface\\Buttons\\WHITE8x8"
+local ICON_SHEET = "Interface\\AddOns\\RoomForty\\Media\\Icons.tga"
 local DEFAULT_FONT = "Fonts\\FRIZQT__.TTF"
 local DEFAULT_BAR = "Interface\\TargetingFrame\\UI-StatusBar"
 local FALLBACK_NOTE_ICON = "Interface\\Icons\\INV_Misc_Note_01"
@@ -47,7 +48,8 @@ local GLASS_PALETTE = {
   bgAccentBtn = { 0.071, 0.204, 0.290, 0.96 },   -- #12344A
   bgAccentBtnHover = { 0.102, 0.275, 0.388, 0.98 },
   bgDisabled = { 0.055, 0.075, 0.106, 0.72 },    -- #0E131B
-  bgToggleOff = { 0.031, 0.047, 0.071, 0.98 },   -- #080C12
+  bgToggleOff = { 0.165, 0.212, 0.275, 0.98 },   -- #2A3646
+  bgToggleOn = { 0.122, 0.561, 0.769, 1.00 },    -- #1F8FC4
   bgDangerBtn = { 0.240, 0.082, 0.098, 0.96 },
   bgDangerBtnHover = { 0.330, 0.110, 0.125, 0.98 },
 
@@ -60,6 +62,7 @@ local GLASS_PALETTE = {
   statusRed = { 0.973, 0.443, 0.443, 1.00 },      -- #F87171
   textPrimary = { 0.945, 0.961, 0.976, 1.00 },    -- #F1F5F9
   textSecondary = { 0.580, 0.639, 0.722, 1.00 },  -- #94A3B8
+  textSoft = { 0.714, 0.761, 0.824, 1.00 },       -- #B6C2D2
   textMuted = { 0.392, 0.455, 0.545, 1.00 },      -- #64748B
   scrollTrack = { 0.031, 0.047, 0.071, 0.92 },    -- #080C12
   scrollThumb = { 0.173, 0.243, 0.333, 0.95 },    -- #2C3E55
@@ -560,6 +563,29 @@ function Theme.StyleFontString(fs, size, colorKey, context)
   else
     fs:SetShadowOffset(0, 0)
   end
+end
+
+-- The cells of Media/Icons.tga in order (tools/addon/build-icons.mjs draws and checks it).
+local ICONS = {
+  "home", "bell", "note", "timeline", "clock", "chest", "check", "share",
+  "invite", "feast", "shield", "heart", "wrench", "log", "sound", "font",
+  "person", "search", "logo",
+}
+local iconCells = {}
+for i = 1, #ICONS do
+  iconCells[ICONS[i]] = i - 1
+end
+
+--- One of our line icons, white: the caller tints it.
+function Theme.SetIcon(tex, name)
+  local cell = iconCells[name]
+  if not cell then
+    tex:SetTexture(nil)
+    return
+  end
+  local col, row = cell % 8, math.floor(cell / 8)
+  tex:SetTexture(ICON_SHEET)
+  tex:SetTexCoord(col / 8, (col + 1) / 8, row / 4, (row + 1) / 4)
 end
 
 function Theme.ApplyIconCrop(tex, customZoom)
