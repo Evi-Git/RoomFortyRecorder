@@ -349,7 +349,7 @@ return function(game)
     assertEqual(lines[1].text:GetAlpha(), 1)
 
     set("timers.warnings", false)
-    Warnings.Clear()
+    assertEqual(#lines, 0, "switched off, the ones on screen go too")
     warn(2)
     assertEqual(#lines, 0)
     set("timers.warnings", true)

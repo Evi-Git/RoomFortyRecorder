@@ -678,7 +678,9 @@ settings alone. Otherwise colors and sounds change out of combat only, the game
 settings we raise (`combatWarningsEnabled`, and with hiding
 `encounterTimelineEnabled` and `encounterWarningsEnabled`) are remembered in
 `RoomFortyDB.timersCvars` and put back, and Blizzard's displays are made
-transparent, never removed.
+transparent, never removed. Colors and sounds go back at logout and `/reload`
+too, since Blizzard may keep them; what can't, as in a fight, waits in
+`RoomFortyDB.timersEvents` for the next session.
 
 ### For the display code
 

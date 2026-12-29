@@ -1400,6 +1400,93 @@ return function(env)
     assertEqual(world.colors[11 * 4 + 0], nil)
   end)
 
+  -- A new session: our tables are gone, what the game and SavedVariables hold stays.
+  local function reload()
+    RF.FireCallback("CORE_LOGOUT")
+    Timers.Native.ResetForTests()
+  end
+
+  test("Timers #367 A1: colors and sounds go back before a /reload, so BigWigs never meets them", function()
+    fresh()
+    encounterEvents()
+    lsm.Horn = "horn.ogg"
+    _G.C_EncounterEvents.GetEventSound = function(id, trigger) return world.sounds[id * 4 + trigger] end
+    local color = { r = 0, g = 1, b = 0, a = 1 }
+    world.colors[11 * 4 + 1] = color
+    Choices.Set(3420, 1001, "color", { r = 1, g = 0, b = 0 })
+    Choices.Set(3420, 1001, "soundWarn", "Horn")
+    on()
+    assertEqual(world.colors[11 * 4 + 0].r, 1)
+    reload()
+    assertTrue(world.colors[11 * 4 + 1] == color)
+    assertEqual(world.colors[11 * 4 + 0], nil)
+    assertEqual(world.sounds[11 * 4 + 0], nil)
+    assertEqual(_G.RoomFortyDB.timersEvents, nil)
+    -- Still on: set again.
+    Timers.Refresh()
+    assertEqual(world.colors[11 * 4 + 0].r, 1)
+    assertEqual(world.sounds[11 * 4 + 0].file, "horn.ogg")
+  end)
+
+  test("Timers #367 A1: a /reload in a fight leaves them, and the next session puts them back", function()
+    for _, bigWigs in ipairs({ true, false }) do
+      fresh()
+      encounterEvents()
+      lsm.Horn = "horn.ogg"
+      _G.C_EncounterEvents.GetEventSound = function(id, trigger) return world.sounds[id * 4 + trigger] end
+      world.colors[11 * 4 + 1] = { r = 0, g = 1, b = 0, a = 1 }
+      world.sounds[11 * 4 + 0] = { file = "theirs.ogg", channel = "Master", volume = 1 }
+      Choices.Set(3420, 1001, "color", { r = 1, g = 0, b = 0 })
+      Choices.Set(3420, 1001, "soundWarn", "Horn")
+      on()
+      _G.InCombatLockdown = function() return true end
+      reload()
+      assertEqual(world.colors[11 * 4 + 1].r, 1, "still ours")
+      assertEqual(_G.RoomFortyDB.timersEvents.EventColor[11 * 4 + 0], false)
+      if bigWigs then _G.BigWigsLoader = { RegisterMessage = function() end } end
+      Timers.Refresh()
+      assertEqual(world.colors[11 * 4 + 1].r, 1, "waits for the end of the fight")
+      assertFalse(Timers.Native.IsBound(1001, 0), "nobody knows whether the game still plays it")
+      -- Another one in the same fight forgets nothing.
+      reload()
+      Timers.Refresh()
+      _G.InCombatLockdown = function() return false end
+      fire("PLAYER_REGEN_ENABLED")
+      assertEqual(world.sounds[11 * 4 + 0].file, bigWigs and "theirs.ogg" or "horn.ogg")
+      if not bigWigs then
+        assertTrue(Timers.Native.IsBound(1001, 0))
+        assertEqual(world.colors[11 * 4 + 0].r, 1)
+        RF.SetModuleEnabled("Timers", false)
+      end
+      assertEqual(world.colors[11 * 4 + 1].r, 0)
+      assertEqual(world.colors[11 * 4 + 1].g, 1)
+      assertEqual(world.colors[11 * 4 + 0], nil)
+      assertEqual(world.sounds[11 * 4 + 0].file, "theirs.ogg")
+      assertEqual(_G.RoomFortyDB.timersEvents, nil)
+      noFailures()
+    end
+  end)
+
+  test("Timers #367 A1: a color that can't be put back at logout is saved; a broken list is ignored", function()
+    fresh()
+    encounterEvents()
+    Choices.Set(3420, 1001, "color", { r = 1, g = 0, b = 0 })
+    on()
+    local real = _G.C_EncounterEvents.SetEventColor
+    _G.C_EncounterEvents.SetEventColor = function() error("not now") end
+    reload()
+    _G.C_EncounterEvents.SetEventColor = real
+    assertTrue(_G.RoomFortyDB.timersEvents ~= nil)
+    RF.SetModuleEnabled("Timers", false)
+    assertEqual(world.colors[11 * 4 + 0], nil)
+    for _, broken in ipairs({ "x", { EventColor = 3 }, { EventSound = { x = 1 } } }) do
+      _G.RoomFortyDB.timersEvents = broken
+      Timers.Refresh()
+      assertEqual(_G.RoomFortyDB.timersEvents, nil)
+    end
+    noFailures()
+  end)
+
   -- The bars and texts are tested in a file of their own, against the same fake game.
   if h.more then
     h.more({
