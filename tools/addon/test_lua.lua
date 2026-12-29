@@ -79,6 +79,7 @@ loadAddonFile("assets/addon/RoomForty_QoL/Tooltips.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/BattleRes.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/CombatTimer.lua")
+loadAddonFile("assets/addon/RoomForty_QoL/CombatLog.lua")
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders")
@@ -1184,7 +1185,7 @@ test("Every FontString is created with a font template, so SetText can never hit
   for _, n in ipairs({ "Display", "Engine", "LivePush", "NoteParser", "PlanMerge", "TagMatcher", "TimelineModel", "TimelineCanvas", "TimelineSpellbook", "TimelineEditor", "TimelineEdit", "TimelineWindow" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_Reminders/" .. n .. ".lua"
   end
-  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer" }) do
+  for _, n in ipairs({ "Core", "AutoInvite", "Consumables", "Tooltips", "Repair", "BattleRes", "CombatTimer", "CombatLog" }) do
     paths[#paths + 1] = "assets/addon/RoomForty_QoL/" .. n .. ".lua"
   end
   for _, n in ipairs({ "Core", "Sealed", "Choices", "Saved", "Engine", "Native", "Results", "Test" }) do
@@ -2946,6 +2947,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/BattleRes.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/CombatTimer.lua")
+  loadAddonFile("assets/addon/RoomForty_QoL/CombatLog.lua")
 
   local MRF = _G.RoomForty
   local MRem = MRF.GetModule("Reminders")
@@ -14356,6 +14358,10 @@ assert(loadfile("tools/addon/test_sounds.lua"))({
 assert(loadfile("tools/addon/test_audit_reminders.lua"))({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
   fight = fightGame, fightPlan = fightPlan, mocked = function(tests) return runMockedWoWTests(tests, true) end,
+})
+
+assert(loadfile("tools/addon/test_bossmod_jobs.lua"))({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
 })
 
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))

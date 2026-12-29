@@ -444,6 +444,13 @@ Nothing is sent for it beyond `L_GIVEN`.
 - **Breaks:** `/tk break <minutes>` (`cancel` ends it) goes out over `RF40` and as the break message
   BigWigs and DBM share (prefix `D5`, `\t1\tBT\t<seconds>`, 0 = cancel), and the
   same message from a leader or assistant starts our bar.
+- **`/pull` and `/break`** do what `/tk pull` and `/tk break` do. They are ours only
+  when no boss mod is loaded and no other addon has the word (checked just after
+  login); a boss mod that registers it later still gets it.
+- **Combat log** (`qol.autoCombatLog`, on by default): turned on on entering a raid
+  and off 5 s after leaving it, with `advancedCombatLogging` set to 1 out of combat.
+  A log the player or another addon started is never turned off. If something turns
+  it off inside the raid, it comes back at the next pull timer or boss pull.
 - **Quality of life** (`RoomForty_QoL`, settings `qol.*`): auto-repair, the battle
   res tracker and the combat timer are off by default. Battle res reads the shared
   charges of spell 20484; secret values only ever reach widgets. A module adds a
@@ -634,8 +641,9 @@ estimates and never spoken; and the pull timer.
 | `timers.useGuesses` | off | Name a timer by comparing its length with the saved timeline |
 | `timers.hideBlizzard` | off | Make Blizzard's timeline and warnings invisible |
 | `timers.soonAt` | 5 | Seconds left at which a timer is "soon" |
-| `timers.pullCount` | off | Count the pull aloud (never with BigWigs or DBM) |
+| `timers.pullCount` | on | Count the pull aloud (never with BigWigs or DBM) |
 | `timers.resultLines` | on | Kill and wipe lines (never with BigWigs or DBM) |
+| `timers.victorySound`, `timers.wipeSound` | None | Played after a kill or a wipe (never with BigWigs or DBM) |
 
 Choices per ability are per profile and the same on all difficulties:
 `profile.timerChoices["<encounterId>"][spellId] = { color={r,g,b}, bar,

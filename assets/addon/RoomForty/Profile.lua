@@ -63,8 +63,10 @@ Profile.DEFAULTS = {
   ["timers.useGuesses"] = false,
   ["timers.hideBlizzard"] = false, -- turned on with our own bars; until then nothing would be left
   ["timers.soonAt"] = 5,
-  ["timers.pullCount"] = false,
+  ["timers.pullCount"] = true,
   ["timers.resultLines"] = true,
+  ["timers.victorySound"] = "None",
+  ["timers.wipeSound"] = "None",
 
   -- Reminder display defaults + independent display groups (GQ-11 Preview Mode)
   ["reminders.displayMode"] = "icontext", -- Default style when a reminder omits displayType: "icontext" | "text" (the Big Text group) | "bar" | "icon" | "circle"
@@ -141,6 +143,7 @@ Profile.DEFAULTS = {
   ["qol.combatTimerSize"] = 28,
   ["qol.combatTimerFontSize"] = 20,
   ["qol.combatTimerTextSide"] = "RIGHT",
+  ["qol.autoCombatLog"] = true,
 }
 
 -- Setting catalog metadata for `/tk` Search and `Overrides Only (N)` filter.
@@ -224,6 +227,7 @@ Profile.SCHEMA = {
   { key = "qol.consumableFontSize", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Font Size", kind = "slider", min = 14, max = 40, step = 2, desc = "Text size for on-screen consumable drop notices." },
   { key = "qol.tooltipIds", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Show IDs in Tooltips", kind = "toggle", desc = "Appends Spell ID on spells/auras and Item ID on items in tooltips (combat-safe)." },
 
+  { key = "qol.autoCombatLog", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Record the Combat Log in Raids", kind = "toggle", desc = "Turns the game's combat log on when you enter a raid and off when you leave. The Toolkit needs it for logs and recordings." },
   { key = "qol.autoRepair", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Repair Gear at Vendors", kind = "toggle", desc = "Repairs your gear when you open a vendor who can. Chat says what it cost and, when it's certain, who paid. Hold Shift while opening the vendor to skip it." },
   { key = "qol.repairGuildBank", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Use Guild Bank for Repairs", kind = "toggle", desc = "Pays with guild bank money when your rank allows it and it covers the cost, otherwise with your own." },
   { key = "qol.battleRes", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Tracker", kind = "toggle", desc = "Shows the battle resses left and the time to the next one, in raid boss fights and Mythic+. Move it with /tk unlock." },
@@ -243,6 +247,9 @@ Profile.SCHEMA = {
   { key = "timers.estimates", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Estimate Timers", kind = "toggle", desc = "When Blizzard sends no boss timers, uses the times from a saved pull. Estimates are marked and silent." },
   { key = "timers.pullCount", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Count the Pull Aloud", kind = "toggle", desc = "Speaks the last seconds of a pull timer. Stays quiet with BigWigs or DBM." },
   { key = "timers.resultLines", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Kill and Wipe Lines", kind = "toggle", desc = "Says in your chat how a boss pull went. BigWigs and DBM print their own, so with them this stays quiet." },
+
+  { key = "timers.victorySound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Victory Sound", kind = "lsm_sound", none = true, desc = "Played when your raid kills a boss. Stays quiet with BigWigs or DBM." },
+  { key = "timers.wipeSound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Wipe Sound", kind = "lsm_sound", none = true, desc = "Played when your raid wipes on a boss. Stays quiet with BigWigs or DBM." },
 
   { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Off by default, so RCLootCouncil works as before." },
   { key = "loot.run", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Run Loot Council When I Lead Loot", kind = "toggle", desc = "While you are the loot leader, your addon rolls on every raid drop for the guild and asks everyone what they want. Leave it on, so loot carries on when group lead changes." },
