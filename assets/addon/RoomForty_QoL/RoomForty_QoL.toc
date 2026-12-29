@@ -2,7 +2,7 @@
 ## Title: Toolkit - Quality of Life
 ## Notes: Auto-invite and auto-promote, consumable notices, tooltip IDs, auto-repair, battle res, combat timer and automatic combat logging.
 ## Author: Room Forty
-## Version: 0.2.9
+## Version: 0.2.10
 ## Dependencies: RoomForty
 
 Core.lua
