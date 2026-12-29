@@ -749,7 +749,7 @@ route and no `timerLengths`; both sides carry on without it.
 **Toolkit** (`src/main/addon/timerLog.ts`): when SavedVariables change, any
 signed-in member with auto-sync on sends the pulls of `RoomFortyDB.timerLog` not
 yet sent this session, 20 to a post. Broken pulls are left out. After a `404` it
-waits for the next sign-in.
+waits for the next bundle sync.
 
 **`POST /api/guild/:guild/timers/lengths`** (member), `{ v: 1, pulls }` with at
 most 20 pulls and 1 MB, answers `{ saved, known, skipped }`. A pull that fails
@@ -762,15 +762,18 @@ cast, the first one on a tie.
 **Learning** (`timer-lengths-learn.mjs`):
 
 - A stored pull is matched to one of the guild's recorded pulls: same boss and
-  difficulty, length within 2 s, start within 120 s, closest first; two about
-  equally close (5 s) match neither. Its boss timeline gives the casts. A wipe
-  with a full log and no timeline gets one built in the background.
+  difficulty, both a kill or both a wipe, length within 2 s, start within 120 s;
+  two that fit match neither. Its boss timeline gives the casts. A wipe with a
+  full log and no timeline gets one built in the background. A pull nobody
+  recorded is looked for again for a day. The server learns at start, so the
+  first bundle doesn't wait for it.
 - A timer that ended in a cast may be any boss cast or cast start within 1.5 s.
   Per length and phase, the winner is the spell that explains the most timers at
   a steady offset (within 0.5 s of its median). Two spell ids of one name are one
-  ability; a tie between two names gives no row. The same winner in two or more
-  phases, with no other winner, gives one row with stage `0` (any phase); a
-  length seen in one phase counts only there.
+  ability; a tie between two names gives no row. Two or more phases that are each
+  `sure` of the same winner, with no phase that has another one or explains fewer
+  than 9 of 10 timers, give one row with stage `0` (any phase); otherwise each
+  phase has its own row and counts only there.
 - `seen` counts the timers, `right` those explained by a winner learned without
   that pull. `sure` needs 2 or more pulls, `seen` of 3 or more and `right`/`seen`
   of 0.9. From one pull `right` is the winner's hits and `sure` is `0`.

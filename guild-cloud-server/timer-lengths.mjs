@@ -30,10 +30,12 @@ const SAME_LENGTH = 3;
 // A raider's record and the guild's recorded pull (the log uses the PC clock).
 const MATCH_START = 120;
 const MATCH_LENGTH = 2;
-/** Two recorded pulls about as close as each other: which one is a guess. */
-const MATCH_MARGIN = 5;
-/** A pull still without a log is looked for again this much later. */
+/** A pull still without a log is looked for again this much later... */
 const RECHECK_MS = 5 * 60 * 1000;
+/** ...until it is this old: a pull nobody recorded never gets one. */
+const RECHECK_SECONDS = 24 * 60 * 60;
+/** Boss files one bundle looks at, whether they taught anything or not. */
+const MAX_BUNDLE_READ = MAX_BUNDLE_KEYS * 2;
 const MAX_CACHED_TIMELINES = 600;
 
 const FILE = /^(\d{1,7})-(1[4-7])\.json$/;
@@ -79,14 +81,19 @@ const merge = (pulls, pull) => {
   return pulls.includes(pull);
 };
 
-/** The recorded pull (pulldesk pullsFor) a stored pull is, or null. */
+/**
+ * The recorded pull (pulldesk pullsFor) a stored pull is, or null. With two that
+ * fit, none: how far off the recorder's clock was isn't known, so the closest
+ * may be the pull before.
+ */
 export const matchPull = (pull, recorded) => {
-  const near = recorded
-    .map((p) => ({ p, off: Math.abs(p.startedAt / 1000 - pull.startedAt) }))
-    .filter(({ p, off }) => off <= MATCH_START && Math.abs(p.duration - pull.seconds) <= MATCH_LENGTH)
-    .sort((a, b) => a.off - b.off);
-  if (!near.length || (near.length > 1 && near[1].off - near[0].off < MATCH_MARGIN)) return null;
-  return near[0].p;
+  const near = recorded.filter(
+    (p) =>
+      (p.result === 'kill') === pull.kill &&
+      Math.abs(p.startedAt / 1000 - pull.startedAt) <= MATCH_START &&
+      Math.abs(p.duration - pull.seconds) <= MATCH_LENGTH,
+  );
+  return near.length === 1 ? near[0] : null;
 };
 
 /**
@@ -193,7 +200,7 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
     for (const stored of file.pulls) {
       const match = matchPull(stored, recorded);
       if (!match || used.has(match.id)) {
-        missing ||= !match;
+        missing ||= !match && now() / 1000 - stored.startedAt < RECHECK_SECONDS;
         continue;
       }
       used.set(match.id, timelines.revisionOf(match.id));
@@ -202,10 +209,12 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
       if (timeline) {
         used.set(match.id, timeline.rev);
         learnFrom.push({ seconds: stored.seconds, timers: stored.timers, casts: timeline.casts, phases: timeline.phases });
-      } else {
+      } else if (match.hasFull) {
+        // Wipes have no timeline until someone asks: build it while the log is
+        // there. Without a log there is nothing to wait for: should a timeline
+        // turn up all the same, its revision tells.
         missing = true;
-        // Wipes have no timeline until someone asks: build it while the log is there.
-        if (match.hasFull) timelines.want(match);
+        timelines.want(match);
       }
     }
     return { entry: learnTimers(learnFrom), used, missing };
@@ -248,7 +257,7 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
     }
     newest.sort((a, b) => b[1] - a[1]);
     const found = [];
-    for (const [key] of newest) {
+    for (const [key] of newest.slice(0, MAX_BUNDLE_READ)) {
       if (found.length >= MAX_BUNDLE_KEYS) break;
       try {
         // eslint-disable-next-line no-await-in-loop -- cached, computed one boss at a time
@@ -259,6 +268,15 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
       }
     }
     return Object.fromEntries(found.sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  };
+
+  /** At server start: reads and learns now, so the first bundle doesn't wait for it. */
+  const warm = async () => {
+    try {
+      await bundlePart();
+    } catch (error) {
+      log(`[timer-lengths] ${error?.message || error}`);
+    }
   };
 
   /** Stores posted pulls. Returns { saved, known, skipped }. */
@@ -303,5 +321,5 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
     }
   };
 
-  return { handle, add, bundlePart, learned, close: () => stopListening?.() };
+  return { handle, add, bundlePart, warm, learned, close: () => stopListening?.() };
 };

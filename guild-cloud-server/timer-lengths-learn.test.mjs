@@ -95,7 +95,8 @@ test('nearly equal lengths are one length', () => {
 
 test('one pull is never sure', () => {
   const entry = learnTimers([boss()]);
-  assert.deepEqual(row(entry, 20, 0), [20, A, 0, 4, 4, 0]);
+  assert.deepEqual(row(entry, 20, 1), [20, A, 1, 3, 3, 0]);
+  assert.deepEqual(row(entry, 20, 2), [20, A, 2, 1, 1, 0]);
   assert.deepEqual(entry.phases, [[2, [8, 40], 1, 0]]);
 });
 
@@ -103,14 +104,43 @@ test('delayed casts count against being sure', () => {
   const list = pulls();
   // In one pull every A comes 4 s late: no cast near the timer's end.
   list[0].casts = list[0].casts.map((c) => (c.spellId === A ? cast(c.t + 4, A) : c));
-  const [, spellId, , seen, right, sure] = row(learnTimers(list), 20, 0);
-  assert.deepEqual([spellId, seen, right, sure], [A, 12, 8, 0]);
+  const entry = learnTimers(list);
+  assert.deepEqual(row(entry, 20, 1), [20, A, 1, 9, 6, 0]);
+  assert.deepEqual(row(entry, 20, 2), [20, A, 2, 3, 2, 0]);
+  assert.equal(row(entry, 20, 0), undefined);
 });
 
 test('a cast far from the usual offset is not counted as explained', () => {
   const list = pulls();
   list[0].casts = list[0].casts.map((c) => (c.spellId === A && c.t === 20.2 ? cast(21.4, A) : c));
-  assert.equal(row(learnTimers(list), 20, 0)[4], 11);
+  // Eight of nine in phase 1 is not sure there; phase 2 is, for itself only.
+  const entry = learnTimers(list);
+  assert.deepEqual(row(entry, 20, 1), [20, A, 1, 9, 8, 0]);
+  assert.deepEqual(row(entry, 20, 2), [20, A, 2, 3, 3, 1]);
+  assert.equal(row(entry, 20, 0), undefined);
+});
+
+test('a chance hit in a phase hardly seen does not make a length sure in every phase', () => {
+  const late = (casts) => ({
+    seconds: 200,
+    phases: PHASES,
+    timers: [0, 20, 40, 60].map((t) => timer(t, 20)).concat(casts.map(([at]) => timer(at, 20))),
+    casts: [20, 40, 60, 80].map((t) => cast(t, A)).concat(casts.flatMap(([at, spellId]) => (spellId ? [cast(at + 20, spellId)] : []))),
+  });
+  const early = () => late([]);
+  // Phase 2 seen once, with A there: phase 1 stays sure, phase 2 is not.
+  const once = learnTimers([early(), early(), early(), late([[120, A]])]);
+  assert.deepEqual(once.lengths, [[20, A, 1, 16, 16, 1], [20, A, 2, 1, 1, 0]]);
+  // Phase 2's own timers are something the log doesn't show, A was near one.
+  const half = learnTimers([early(), early(), early(), late([[120, A], [150, null]])]);
+  assert.deepEqual(half.lengths, [[20, A, 1, 16, 16, 1], [20, A, 2, 2, 1, 0]]);
+  // Two phases sure of it, and one seen little that agrees: any phase.
+  const more = learnTimers([late([[110, A], [130, A]]), late([[110, A]]), early()]);
+  assert.deepEqual(more.lengths, [[20, A, 0, 15, 15, 1]]);
+  // The same, with a third phase that speaks against it half of the time.
+  const third = [...PHASES, { n: 3, t: 160, label: 'Phase 3' }];
+  const list = [late([[110, A], [130, A], [165, A], [170, null]]), late([[110, A]]), early()].map((p) => ({ ...p, phases: third }));
+  assert.deepEqual(learnTimers(list).lengths, [[20, A, 1, 12, 12, 1], [20, A, 2, 3, 3, 1], [20, A, 3, 2, 1, 0]]);
 });
 
 test('two spells that fit equally well are no answer', () => {

@@ -103,7 +103,7 @@ export type TimerLogIo = {
 export class TimerLogSender {
   private sent = new Set<string>();
 
-  /** The server has no such route (older server): wait for the next sign-in. */
+  /** The server has no such route (older server): wait for the next bundle sync. */
   private unsupported = false;
 
   private running = false;
@@ -114,6 +114,11 @@ export class TimerLogSender {
     this.sent.clear();
     this.unsupported = false;
     this.again = null;
+  }
+
+  /** The server answered a bundle sync and may have been updated: try again. */
+  retry(): void {
+    this.unsupported = false;
   }
 
   /** Sends the pulls not sent yet. Never throws. */

@@ -843,6 +843,45 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       expect(sync.getStatus().state).toBe('synced');
     });
 
+    test('timer lengths an older server refused are offered again after the next bundle sync', async () => {
+      await writeBundledAddon(mockBundledRoot);
+      await writeAwards([]);
+      const sync = await officerSync();
+      await fs.promises.writeFile(
+        path.join(
+          retailDir,
+          'WTF',
+          'Account',
+          '12345#1',
+          'SavedVariables',
+          'RoomForty.lua',
+        ),
+        'RoomFortyDB = { timerLog = { v = 1, pulls = { { id = "3010-15-1767657600", encounterId = 3010, difficultyId = 15, startedAt = 1767657600, seconds = 90, timers = { { 0, 20, 20, 1 } } } } } }\n',
+      );
+      const { sendTimerLogs } = sync as unknown as {
+        sendTimerLogs: () => Promise<void>;
+      };
+      const lengths = () =>
+        mockPullDeskRequest.mock.calls.filter((call) => call[1] === '/lengths');
+      const { AxiosError } = jest.requireActual('axios');
+      const missing = new AxiosError('no');
+      missing.response = { status: 404 } as never;
+      mockPullDeskRequest.mockRejectedValue(missing);
+      await sendTimerLogs.call(sync);
+      await sendTimerLogs.call(sync);
+      expect(lengths()).toHaveLength(1);
+
+      mockPullDeskRequest.mockResolvedValue({ saved: 1 });
+      mockAddonBundleRequest.mockResolvedValueOnce({
+        status: 200,
+        data: makeBundle({}),
+        etag: '"officer3"',
+      });
+      await sync.syncNow(false);
+      await sendTimerLogs.call(sync);
+      expect(lengths()).toHaveLength(2);
+    });
+
     test('an answer that comes after a sign-out is not remembered', async () => {
       await writeBundledAddon(mockBundledRoot);
       await writeAwards([award('rfaward-0001')]);

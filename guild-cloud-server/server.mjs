@@ -2847,6 +2847,7 @@ const main = async () => {
     // After the server is up, and never awaited: a Discord problem can't
     // hold up or stop start-up.
     warnUnmatchedRoles();
+    timerLengths.warm();
   });
 };
 

@@ -17,6 +17,8 @@ const BATCH = 0.3;
 const PHASE_REACH = 4;
 /** `how` of a timer that ended in a cast. */
 const CAST = 1;
+/** Right at least this often. */
+const SURE = 0.9;
 const EPS = 1e-6;
 
 export const MAX_ROWS = 200;
@@ -170,7 +172,7 @@ const rowOf = (length, stage, occurrences, winner) => {
     if (other?.ability !== winner.ability) continue;
     right += occurrences.filter((o) => o.pull === pull && explains(o, other.key, other.usual)).length;
   }
-  return [length, winner.spellId, stage, seen, right, seen >= 3 && right / seen >= 0.9 - EPS ? 1 : 0];
+  return [length, winner.spellId, stage, seen, right, seen >= 3 && right / seen >= SURE - EPS ? 1 : 0];
 };
 
 const learnLengths = (pulls) => {
@@ -186,13 +188,17 @@ const learnLengths = (pulls) => {
   for (const [length, all] of groups) {
     const stages = [...new Set(all.map((o) => o.stage))].map((stage) => {
       const occurrences = all.filter((o) => o.stage === stage);
-      return { stage, occurrences, winner: winnerOf(occurrences) };
+      const winner = winnerOf(occurrences);
+      return { winner, hits: winner ? winner.hits / occurrences.length : 0, row: winner && rowOf(length, stage, occurrences, winner) };
     });
-    // Any phase (0) only once two phases agree: in one never seen, the same
-    // length may be another spell.
-    const whole = stages.length > 1 && stages[0].winner && stages.every((s) => s.winner?.ability === stages[0].winner.ability) ? winnerOf(all) : null;
-    if (whole && whole.ability === stages[0].winner.ability) rows.push(rowOf(length, 0, all, whole));
-    else for (const s of stages) if (s.winner) rows.push(rowOf(length, s.stage, s.occurrences, s.winner));
+    // Any phase (0) only once two phases are sure of the same spell by
+    // themselves and no phase speaks against it: a chance hit in a phase hardly
+    // seen must not make that phase, or one never seen, sure.
+    const { ability } = stages[0].winner ?? {};
+    const agreed = stages.filter((s) => s.row?.[5] === 1).length >= 2 && stages.every((s) => s.winner?.ability === ability && s.hits >= SURE - EPS);
+    const whole = agreed ? winnerOf(all) : null;
+    if (whole && whole.ability === ability) rows.push(rowOf(length, 0, all, whole));
+    else for (const s of stages) if (s.row) rows.push(s.row);
   }
   return rows.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
 };
@@ -218,7 +224,7 @@ const learnPhases = (pulls) => {
       const before = own?.at ?? (start === undefined ? Infinity : start - PHASE_REACH);
       return p.batches.some((b) => b.at < before && holds(b, lengths));
     });
-    const sure = batches.length >= 2 && batches.length / reached >= 0.9 - EPS && !elsewhere;
+    const sure = batches.length >= 2 && batches.length / reached >= SURE - EPS && !elsewhere;
     rows.push([stage, lengths, batches.length, sure ? 1 : 0]);
   }
   return rows;

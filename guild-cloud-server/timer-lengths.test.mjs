@@ -58,11 +58,11 @@ const timeline = () => ({
   abilities: { [SPELL]: { name: 'Smash' }, [SPELL + 1]: { name: 'Smash' } },
 });
 
-const setup = async (t, { pulls = [], timelines = fakeTimelines(), now = () => NOW } = {}) => {
+const setup = async (t, { pulls = [], timelines = fakeTimelines(), now = () => NOW, onLook = () => {} } = {}) => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'rf-timers-'));
   let changes = 0;
   const make = () =>
-    createTimerLengths({ storage, pullDesk: () => ({ pullsFor: () => pulls }), timelines, now, onChange: () => (changes += 1), log: () => {} });
+    createTimerLengths({ storage, pullDesk: () => ({ pullsFor: () => (onLook(), pulls) }), timelines, now, onChange: () => (changes += 1), log: () => {} });
   const store = make();
   t.after(() => fsp.rm(storage, { recursive: true, force: true }));
   const post = async (body) => {
@@ -159,13 +159,15 @@ test('a damaged file starts over', async (t) => {
   assert.equal((await saved()).length, 1);
 });
 
-test('matching: close in start and length, the closest, never a guess', () => {
+test('matching: close in start and length, with the same end, never a guess', () => {
   const mine = pull();
   assert.equal(matchPull(mine, [recorded('a', START, 119)])?.id, 'a');
   assert.equal(matchPull(mine, [recorded('a', START, -121)]), null);
   assert.equal(matchPull(mine, [recorded('a', START, 0, { duration: 92.5 })]), null);
-  assert.equal(matchPull(mine, [recorded('far', START, 60), recorded('near', START, 10)])?.id, 'near');
-  assert.equal(matchPull(mine, [recorded('a', START, 40), recorded('b', START, -42)]), null);
+  // The recorder's clock may be 90 s off: the closest can be the pull before.
+  assert.equal(matchPull(mine, [recorded('before', START, 0), recorded('mine', START, 90)]), null);
+  assert.equal(matchPull(mine, [recorded('kill', START, 0, { result: 'kill' }), recorded('mine', START, 90)])?.id, 'mine');
+  assert.equal(matchPull(pull(START, { kill: true }), [recorded('a', START)]), null);
 });
 
 test('learns from recorded pulls, asks for missing timelines, and notices them', async (t) => {
@@ -188,13 +190,63 @@ test('learns from recorded pulls, asks for missing timelines, and notices them',
   assert.equal(changes(), before + 1);
   assert.deepEqual((await store.bundlePart())['3010-15'], { pulls: 2, lengths: [[20, SPELL, 1, 6, 6, 1]], phases: [] });
   // A pull whose log turns up later is found after a while.
-  await post({ v: 1, pulls: [pull(START + 1000)] });
+  const lately = NOW / 1000 - 3600;
+  await post({ v: 1, pulls: [pull(lately)] });
   await store.bundlePart();
-  pulls.push(recorded('p3', START + 1000, 30));
+  pulls.push(recorded('p3', lately, 30));
   timelines.save('p3', timeline());
   assert.equal((await store.bundlePart())['3010-15'].pulls, 2);
   clock += 6 * 60 * 1000;
   assert.equal((await store.bundlePart())['3010-15'].pulls, 3);
+});
+
+test('pulls that can never be learned from are not looked at again and again', async (t) => {
+  let clock = NOW;
+  let looks = 0;
+  const lately = NOW / 1000 - 3600;
+  // Recorded, but with neither a timeline nor a log; and one nobody recorded.
+  const pulls = [recorded('gone', START, 0, { hasFull: false })];
+  const timelines = fakeTimelines();
+  const { store, post } = await setup(t, { pulls, timelines, now: () => clock, onLook: () => (looks += 1) });
+  await post({ v: 1, pulls: [pull(), pull(START + 5000)] });
+  await store.bundlePart();
+  const first = looks;
+  clock += 60 * 60 * 1000;
+  await store.bundlePart();
+  assert.equal(looks, first);
+  assert.deepEqual(timelines.wanted, []);
+  // Its timeline turns up after all.
+  timelines.save('gone', timeline());
+  assert.equal((await store.bundlePart())['3010-15'].pulls, 1);
+  // One from today is looked for again, until it is a day old.
+  await post({ v: 1, pulls: [pull(lately)] });
+  await store.bundlePart();
+  const second = looks;
+  clock += 6 * 60 * 1000;
+  await store.bundlePart();
+  assert.equal(looks, second + 1);
+  clock += 24 * 60 * 60 * 1000;
+  await store.bundlePart(); // the last look
+  const last = looks;
+  clock += 60 * 60 * 1000;
+  await store.bundlePart();
+  assert.equal(looks, last);
+});
+
+test('one bundle looks at a limited number of bosses, and warming does its work ahead', async (t) => {
+  let looks = 0;
+  // Nothing recorded: no boss teaches anything.
+  const { store, make, post } = await setup(t, { onLook: () => (looks += 1) });
+  for (let i = 0; i < 100; i += 20) {
+    await post({ v: 1, pulls: Array.from({ length: 20 }, (_, j) => pull(START + (i + j) * 1000, { encounterId: 3000 + i + j })) });
+  }
+  await store.bundlePart();
+  looks = 0;
+  const fresh = make();
+  await fresh.warm();
+  assert.equal(looks, 80);
+  assert.deepEqual(await fresh.bundlePart(), {});
+  assert.equal(looks, 80);
 });
 
 test('the bundle holds the bosses raided last, after a restart too', async (t) => {

@@ -1291,8 +1291,10 @@ export default class WowAddonSync {
       }
 
       this.serverSupportsBundle = true;
-      // The server may have been updated since: offer undone awards again.
+      // The server may have been updated since: offer undone awards and timer
+      // lengths again.
       this.undoneDeferred = false;
+      this.timerLog.retry();
 
       if (bundleRes.status === 304) {
         const diskHash = await readInstalledDataHash(addonsDir);

@@ -114,7 +114,7 @@ describe('timer lengths, Toolkit side', () => {
     expect(posted.slice(4)).toEqual([20, 20, 6]);
   });
 
-  it('tries again after a failure, but not after a 404 until reset', async () => {
+  it('tries again after a failure, but after a 404 only when told to', async () => {
     fs.writeFileSync(file, luaOf(pulls(1)));
     const sender = new TimerLogSender();
     let status = 500;
@@ -136,7 +136,16 @@ describe('timer lengths, Toolkit side', () => {
     await sender.send([file], io);
     expect(calls).toBe(3);
     expect(posted).toEqual([]);
+    sender.retry();
+    await sender.send([file], failing);
+    expect(calls).toBe(4);
+    await sender.send([file], io);
+    expect(posted).toEqual([]);
     sender.reset();
+    await sender.send([file], io);
+    expect(posted).toEqual([1]);
+    // What was sent stays sent.
+    sender.retry();
     await sender.send([file], io);
     expect(posted).toEqual([1]);
   });
