@@ -385,6 +385,11 @@ local function migrateProfileLegacyFields(p)
   p.guildSnapshot = p.guildSnapshot or {}
   p.anchors = p.anchors or {}
 
+  -- 0.2.10 called this default by its old name: the same sound, not a new guild choice.
+  if p.guildSnapshot["audio.countdownEnd"] == "Toolkit: Target (low)" then
+    p.guildSnapshot["audio.countdownEnd"] = Profile.DEFAULTS["audio.countdownEnd"]
+  end
+
   if not p._migratedNoteViewMode then
     if p.overrides["note.personalOnly"] ~= nil and p.overrides["note.viewMode"] == nil then
       if p.overrides["note.personalOnly"] == false then

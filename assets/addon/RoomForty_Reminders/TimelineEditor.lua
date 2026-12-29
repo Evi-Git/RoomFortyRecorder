@@ -751,6 +751,9 @@ end
 
 local function typed(key, value)
   if draft then
+    if key == "sound" and RF.Sounds and value == RF.Sounds.Listed(draft.orig.sound) then
+      value = draft.orig.sound -- picked again: no change, also when it was saved under an old name
+    end
     if key == "spell" and value ~= draft.cur.spell then
       dropSourceName()
     end

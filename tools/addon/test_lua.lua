@@ -6486,12 +6486,15 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         labels[o[1]] = o[2]
         if string.find(o[2], "Siren", 1, true) then sirens = sirens + 1 end
       end
-      local value, shown, dirty = ed().drops.sound:GetValue(), ed().drops.sound.label:GetText(), Editor.IsDirty and Editor.IsDirty()
+      local value, shown, dirty = ed().drops.sound:GetValue(), ed().drops.sound.label:GetText(), Editor.IsDirty()
+      ed().drops.sound:SetValue("Siren -Toolkit")
+      local again = Editor.IsDirty()
       _G.RoomForty_SoundPack = nil
       assertEqual(value, "Siren -Toolkit")
       assertEqual(shown, "|cffe8b450Siren -Toolkit|r")
       assertEqual(sirens, 1)
-      assertFalse(dirty == true)
+      assertFalse(dirty)
+      assertFalse(again, "the same sound picked again")
       assertEqual(labels["Siren -Toolkit"], "|cffe8b450Siren -Toolkit|r")
       assertEqual(labels["Raid Warning"], "Raid Warning")
       assertTrue(MRF.Widgets.MatchesSearch(labels["Siren -Toolkit"], "toolkit sir"))
