@@ -1,0 +1,4379 @@
+[
+{
+"file": "Berserk",
+"said": "Berserk",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.531
+},
+{
+"file": "AOE",
+"said": "A O E",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.741
+},
+{
+"file": "AMZ",
+"said": "A M Z",
+"also": [
+"Anti-Magic Zone"
+],
+"group": "Healing and defensives",
+"seconds": 0.776
+},
+{
+"file": "AMS",
+"said": "A M S",
+"also": [
+"Anti-Magic Shell"
+],
+"group": "Healing and defensives",
+"seconds": 0.736
+},
+{
+"file": "FaceTheBoss",
+"said": "Face boss",
+"also": [
+"Face the boss"
+],
+"group": "Movement",
+"seconds": 0.911
+},
+{
+"file": "InThenOut",
+"said": "In, then out",
+"also": [],
+"group": "Movement",
+"seconds": 1.106
+},
+{
+"file": "OutThenIn",
+"said": "Out, then in",
+"also": [],
+"group": "Movement",
+"seconds": 1.096
+},
+{
+"file": "Melee",
+"said": "Melee",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.591
+},
+{
+"file": "MeleeIn",
+"said": "Melee in",
+"also": [],
+"group": "Assignments",
+"seconds": 0.891
+},
+{
+"file": "Bait",
+"said": "Bait",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.386
+},
+{
+"file": "MindControl",
+"said": "M C",
+"also": [
+"Mind control"
+],
+"group": "Mechanics",
+"seconds": 0.601
+},
+{
+"file": "DebuffOnYou",
+"said": "Debuff on you",
+"also": [],
+"group": "Mechanics",
+"seconds": 1.026
+},
+{
+"file": "Eggs",
+"said": "Eggs",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.531
+},
+{
+"file": "Tranq",
+"said": "Tranq",
+"also": [
+"Tranquility"
+],
+"group": "Healing and defensives",
+"seconds": 0.531
+},
+{
+"file": "Hymn",
+"said": "Divine hymn",
+"also": [
+"Hymn"
+],
+"group": "Healing and defensives",
+"seconds": 0.771
+},
+{
+"file": "Spellward",
+"said": "Spell ward",
+"also": [
+"Blessing of Spellwarding"
+],
+"group": "Healing and defensives",
+"seconds": 0.896
+},
+{
+"file": "Flight",
+"said": "Dream flight",
+"also": [
+"Flight"
+],
+"group": "Cooldowns",
+"seconds": 0.721
+},
+{
+"file": "DemoShout",
+"said": "Demo shout",
+"also": [
+"Demoralizing Shout"
+],
+"group": "Cooldowns",
+"seconds": 0.831
+},
+{
+"file": "Embrace",
+"said": "V E",
+"also": [
+"Vampiric Embrace",
+"Embrace"
+],
+"group": "Cooldowns",
+"seconds": 0.721
+},
+{
+"file": "Penitence",
+"said": "Ultimate penitence",
+"also": [
+"Penitence"
+],
+"group": "Cooldowns",
+"seconds": 1.176
+},
+{
+"file": "Renewing",
+"said": "Renewing blaze",
+"also": [
+"Renewing"
+],
+"group": "Cooldowns",
+"seconds": 1.091
+},
+{
+"file": "10",
+"said": "Ten",
+"also": [],
+"group": "Countdown",
+"seconds": 0.461
+},
+{
+"file": "9",
+"said": "Nine",
+"also": [],
+"group": "Countdown",
+"seconds": 0.531
+},
+{
+"file": "8",
+"said": "Eight",
+"also": [],
+"group": "Countdown",
+"seconds": 0.381
+},
+{
+"file": "7",
+"said": "Seven",
+"also": [],
+"group": "Countdown",
+"seconds": 0.631
+},
+{
+"file": "6",
+"said": "Six",
+"also": [],
+"group": "Countdown",
+"seconds": 0.701
+},
+{
+"file": "5",
+"said": "Five",
+"also": [],
+"group": "Countdown",
+"seconds": 0.546
+},
+{
+"file": "4",
+"said": "Four",
+"also": [],
+"group": "Countdown",
+"seconds": 0.481
+},
+{
+"file": "3",
+"said": "Three",
+"also": [],
+"group": "Countdown",
+"seconds": 0.491
+},
+{
+"file": "2",
+"said": "Two",
+"also": [],
+"group": "Countdown",
+"seconds": 0.376
+},
+{
+"file": "1",
+"said": "One",
+"also": [],
+"group": "Countdown",
+"seconds": 0.451
+},
+{
+"file": "Move",
+"said": "Move",
+"also": [],
+"group": "Movement",
+"seconds": 0.497
+},
+{
+"file": "MoveNow",
+"said": "Move now",
+"also": [],
+"group": "Movement",
+"seconds": 0.751
+},
+{
+"file": "MoveOut",
+"said": "Move out",
+"also": [],
+"group": "Movement",
+"seconds": 0.636
+},
+{
+"file": "MoveIn",
+"said": "Move in",
+"also": [],
+"group": "Movement",
+"seconds": 0.656
+},
+{
+"file": "KeepMoving",
+"said": "Keep moving",
+"also": [],
+"group": "Movement",
+"seconds": 0.811
+},
+{
+"file": "StopMoving",
+"said": "Stop moving",
+"also": [],
+"group": "Movement",
+"seconds": 0.856
+},
+{
+"file": "StandStill",
+"said": "Stand still",
+"also": [],
+"group": "Movement",
+"seconds": 0.936
+},
+{
+"file": "Run",
+"said": "Run",
+"also": [],
+"group": "Movement",
+"seconds": 0.431
+},
+{
+"file": "RunOut",
+"said": "Run out",
+"also": [],
+"group": "Movement",
+"seconds": 0.576
+},
+{
+"file": "RunIn",
+"said": "Run in",
+"also": [],
+"group": "Movement",
+"seconds": 0.586
+},
+{
+"file": "RunAway",
+"said": "Run away",
+"also": [],
+"group": "Movement",
+"seconds": 0.706
+},
+{
+"file": "Dodge",
+"said": "Dodge",
+"also": [],
+"group": "Movement",
+"seconds": 0.541
+},
+{
+"file": "DodgeSoon",
+"said": "Dodge soon",
+"also": [],
+"group": "Movement",
+"seconds": 0.871
+},
+{
+"file": "DodgeIncoming",
+"said": "Dodge incoming",
+"also": [],
+"group": "Movement",
+"seconds": 0.966
+},
+{
+"file": "Avoid",
+"said": "Avoid",
+"also": [],
+"group": "Movement",
+"seconds": 0.536
+},
+{
+"file": "Leap",
+"said": "Leap",
+"also": [],
+"group": "Movement",
+"seconds": 0.401
+},
+{
+"file": "Jump",
+"said": "Jump",
+"also": [],
+"group": "Movement",
+"seconds": 0.461
+},
+{
+"file": "JumpNow",
+"said": "Jump now",
+"also": [],
+"group": "Movement",
+"seconds": 0.706
+},
+{
+"file": "Dash",
+"said": "Dash",
+"also": [],
+"group": "Movement",
+"seconds": 0.506
+},
+{
+"file": "Sprint",
+"said": "Sprint",
+"also": [],
+"group": "Movement",
+"seconds": 0.626
+},
+{
+"file": "Spread",
+"said": "Spread",
+"also": [],
+"group": "Movement",
+"seconds": 0.581
+},
+{
+"file": "SpreadSoon",
+"said": "Spread soon",
+"also": [],
+"group": "Movement",
+"seconds": 0.926
+},
+{
+"file": "LooseSpread",
+"said": "Loose spread",
+"also": [],
+"group": "Movement",
+"seconds": 0.786
+},
+{
+"file": "Stack",
+"said": "Stack",
+"also": [],
+"group": "Movement",
+"seconds": 0.588
+},
+{
+"file": "StackUp",
+"said": "Stack up",
+"also": [],
+"group": "Movement",
+"seconds": 0.716
+},
+{
+"file": "StackOnBoss",
+"said": "Stack on boss",
+"also": [],
+"group": "Movement",
+"seconds": 1.081
+},
+{
+"file": "StackOnTank",
+"said": "Stack on tank",
+"also": [],
+"group": "Movement",
+"seconds": 1.006
+},
+{
+"file": "StackOnMarker",
+"said": "Stack on marker",
+"also": [],
+"group": "Movement",
+"seconds": 1.051
+},
+{
+"file": "GroupUp",
+"said": "Group up",
+"also": [],
+"group": "Movement",
+"seconds": 0.581
+},
+{
+"file": "Split",
+"said": "Split",
+"also": [],
+"group": "Movement",
+"seconds": 0.531
+},
+{
+"file": "SplitUp",
+"said": "Split up",
+"also": [],
+"group": "Movement",
+"seconds": 0.676
+},
+{
+"file": "Pairs",
+"said": "Pairs",
+"also": [],
+"group": "Movement",
+"seconds": 0.591
+},
+{
+"file": "Clump",
+"said": "Clump",
+"also": [],
+"group": "Movement",
+"seconds": 0.436
+},
+{
+"file": "ResetPosition",
+"said": "Reset position",
+"also": [],
+"group": "Movement",
+"seconds": 1.116
+},
+{
+"file": "Rotate",
+"said": "Rotate",
+"also": [],
+"group": "Movement",
+"seconds": 0.621
+},
+{
+"file": "RotateLeft",
+"said": "Rotate left",
+"also": [],
+"group": "Movement",
+"seconds": 0.916
+},
+{
+"file": "RotateRight",
+"said": "Rotate right",
+"also": [],
+"group": "Movement",
+"seconds": 1.036
+},
+{
+"file": "Clockwise",
+"said": "Clockwise",
+"also": [],
+"group": "Movement",
+"seconds": 0.761
+},
+{
+"file": "Counterclockwise",
+"said": "Counterclockwise",
+"also": [],
+"group": "Movement",
+"seconds": 1.116
+},
+{
+"file": "Turn",
+"said": "Turn",
+"also": [],
+"group": "Movement",
+"seconds": 0.496
+},
+{
+"file": "TurnAway",
+"said": "Turn away",
+"also": [],
+"group": "Movement",
+"seconds": 0.686
+},
+{
+"file": "TurnBoss",
+"said": "Turn boss",
+"also": [],
+"group": "Movement",
+"seconds": 0.851
+},
+{
+"file": "FaceAway",
+"said": "Face away",
+"also": [],
+"group": "Movement",
+"seconds": 0.791
+},
+{
+"file": "LookAway",
+"said": "Look away",
+"also": [],
+"group": "Movement",
+"seconds": 0.736
+},
+{
+"file": "Behind",
+"said": "Behind",
+"also": [],
+"group": "Movement",
+"seconds": 0.546
+},
+{
+"file": "GetBehind",
+"said": "Get behind",
+"also": [],
+"group": "Movement",
+"seconds": 0.721
+},
+{
+"file": "InFront",
+"said": "In front",
+"also": [],
+"group": "Movement",
+"seconds": 0.626
+},
+{
+"file": "Forward",
+"said": "Forward",
+"also": [],
+"group": "Movement",
+"seconds": 0.596
+},
+{
+"file": "BackUp",
+"said": "Back up",
+"also": [],
+"group": "Movement",
+"seconds": 0.556
+},
+{
+"file": "Follow",
+"said": "Follow",
+"also": [],
+"group": "Movement",
+"seconds": 0.596
+},
+{
+"file": "FollowTheTank",
+"said": "Follow the tank",
+"also": [],
+"group": "Movement",
+"seconds": 0.856
+},
+{
+"file": "Hold",
+"said": "Hold",
+"also": [],
+"group": "Movement",
+"seconds": 0.436
+},
+{
+"file": "HoldPosition",
+"said": "Hold position",
+"also": [],
+"group": "Movement",
+"seconds": 0.986
+},
+{
+"file": "Wait",
+"said": "Wait",
+"also": [],
+"group": "Movement",
+"seconds": 0.476
+},
+{
+"file": "Go",
+"said": "Go",
+"also": [],
+"group": "Movement",
+"seconds": 0.391
+},
+{
+"file": "GoNow",
+"said": "Go now",
+"also": [],
+"group": "Movement",
+"seconds": 0.651
+},
+{
+"file": "GetOut",
+"said": "Get out",
+"also": [],
+"group": "Movement",
+"seconds": 0.641
+},
+{
+"file": "GetIn",
+"said": "Get in",
+"also": [],
+"group": "Movement",
+"seconds": 0.546
+},
+{
+"file": "In",
+"said": "In",
+"also": [],
+"group": "Movement",
+"seconds": 0.381
+},
+{
+"file": "Out",
+"said": "Out",
+"also": [],
+"group": "Movement",
+"seconds": 0.456
+},
+{
+"file": "OutOfRange",
+"said": "Out of range",
+"also": [],
+"group": "Movement",
+"seconds": 0.886
+},
+{
+"file": "Kite",
+"said": "Kite",
+"also": [],
+"group": "Movement",
+"seconds": 0.451
+},
+{
+"file": "Position",
+"said": "Position",
+"also": [],
+"group": "Movement",
+"seconds": 0.691
+},
+{
+"file": "Left",
+"said": "Left",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.581
+},
+{
+"file": "Right",
+"said": "Right",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.466
+},
+{
+"file": "Middle",
+"said": "Middle",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.471
+},
+{
+"file": "Center",
+"said": "Center",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.646
+},
+{
+"file": "Edge",
+"said": "Edge",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.506
+},
+{
+"file": "Wall",
+"said": "Wall",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.501
+},
+{
+"file": "Corner",
+"said": "Corner",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.521
+},
+{
+"file": "North",
+"said": "North",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.541
+},
+{
+"file": "South",
+"said": "South",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.576
+},
+{
+"file": "East",
+"said": "East",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.501
+},
+{
+"file": "West",
+"said": "West",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.556
+},
+{
+"file": "Up",
+"said": "Up",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.346
+},
+{
+"file": "Down",
+"said": "Down",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.501
+},
+{
+"file": "Inside",
+"said": "Inside",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.686
+},
+{
+"file": "Outside",
+"said": "Outside",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.676
+},
+{
+"file": "Near",
+"said": "Near",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.481
+},
+{
+"file": "Far",
+"said": "Far",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.531
+},
+{
+"file": "Ranged",
+"said": "Ranged",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.631
+},
+{
+"file": "Front",
+"said": "Front",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.551
+},
+{
+"file": "Side",
+"said": "Side",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.541
+},
+{
+"file": "OtherSide",
+"said": "Other side",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.701
+},
+{
+"file": "Platform",
+"said": "Platform",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.736
+},
+{
+"file": "NextPlatform",
+"said": "Next platform",
+"also": [],
+"group": "Directions and places",
+"seconds": 1.006
+},
+{
+"file": "Portal",
+"said": "Portal",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.556
+},
+{
+"file": "Door",
+"said": "Door",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.356
+},
+{
+"file": "Gate",
+"said": "Gate",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.441
+},
+{
+"file": "Bridge",
+"said": "Bridge",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.516
+},
+{
+"file": "Stairs",
+"said": "Stairs",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.716
+},
+{
+"file": "SafeSpot",
+"said": "Safe spot",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.781
+},
+{
+"file": "SafeSide",
+"said": "Safe side",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.796
+},
+{
+"file": "InnerRing",
+"said": "Inner ring",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.671
+},
+{
+"file": "OuterRing",
+"said": "Outer ring",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.731
+},
+{
+"file": "HighGround",
+"said": "High ground",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.791
+},
+{
+"file": "LineOfSight",
+"said": "Line of sight",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.871
+},
+{
+"file": "LOS",
+"said": "L O S",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.771
+},
+{
+"file": "Hide",
+"said": "Hide",
+"also": [],
+"group": "Directions and places",
+"seconds": 0.491
+},
+{
+"file": "Soak",
+"said": "Soak",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.546
+},
+{
+"file": "SoakNow",
+"said": "Soak now",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.776
+},
+{
+"file": "SoakSoon",
+"said": "Soak soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.891
+},
+{
+"file": "SoakLeft",
+"said": "Soak left",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.846
+},
+{
+"file": "SoakRight",
+"said": "Soak right",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.916
+},
+{
+"file": "BigSoak",
+"said": "Big soak",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.771
+},
+{
+"file": "SmallSoak",
+"said": "Small soak",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.906
+},
+{
+"file": "BaitNow",
+"said": "Bait now",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "BaitOut",
+"said": "Bait out",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.496
+},
+{
+"file": "Beam",
+"said": "Beam",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.431
+},
+{
+"file": "Beams",
+"said": "Beams",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.511
+},
+{
+"file": "Laser",
+"said": "Laser",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.586
+},
+{
+"file": "Breath",
+"said": "Breath",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.426
+},
+{
+"file": "Frontal",
+"said": "Frontal",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "Cone",
+"said": "Cone",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.456
+},
+{
+"file": "Charge",
+"said": "Charge",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.581
+},
+{
+"file": "Bomb",
+"said": "Bomb",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.436
+},
+{
+"file": "Bombs",
+"said": "Bombs",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.521
+},
+{
+"file": "Orb",
+"said": "Orb",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.386
+},
+{
+"file": "Orbs",
+"said": "Orbs",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.551
+},
+{
+"file": "Arrow",
+"said": "Arrow",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.546
+},
+{
+"file": "Arrows",
+"said": "Arrows",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.651
+},
+{
+"file": "Chains",
+"said": "Chains",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "BreakChains",
+"said": "Break chains",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.931
+},
+{
+"file": "Link",
+"said": "Link",
+"also": [
+"Spirit Link Totem"
+],
+"group": "Mechanics",
+"seconds": 0.486
+},
+{
+"file": "Linked",
+"said": "Linked",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.506
+},
+{
+"file": "BreakLink",
+"said": "Break link",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.711
+},
+{
+"file": "Tether",
+"said": "Tether",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.486
+},
+{
+"file": "Web",
+"said": "Web",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.476
+},
+{
+"file": "Webs",
+"said": "Webs",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "Roots",
+"said": "Roots",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.561
+},
+{
+"file": "Root",
+"said": "Root",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.449
+},
+{
+"file": "Trap",
+"said": "Trap",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.506
+},
+{
+"file": "Traps",
+"said": "Traps",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.606
+},
+{
+"file": "Mines",
+"said": "Mines",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.626
+},
+{
+"file": "Pool",
+"said": "Pool",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.471
+},
+{
+"file": "Pools",
+"said": "Pools",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.551
+},
+{
+"file": "Puddle",
+"said": "Puddle",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.486
+},
+{
+"file": "DropPuddle",
+"said": "Drop puddle",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.836
+},
+{
+"file": "Drop",
+"said": "Drop",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.426
+},
+{
+"file": "DropIt",
+"said": "Drop it",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.466
+},
+{
+"file": "DropNow",
+"said": "Drop now",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.686
+},
+{
+"file": "PickUp",
+"said": "Pick up",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.531
+},
+{
+"file": "Collect",
+"said": "Collect",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "Carry",
+"said": "Carry",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.526
+},
+{
+"file": "Throw",
+"said": "Throw",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.571
+},
+{
+"file": "PassIt",
+"said": "Pass it",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.516
+},
+{
+"file": "Clear",
+"said": "Clear",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.486
+},
+{
+"file": "ClearSoon",
+"said": "Clear soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.816
+},
+{
+"file": "ClearIn",
+"said": "Clear in",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.711
+},
+{
+"file": "ClearDebuffs",
+"said": "Clear debuffs",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.946
+},
+{
+"file": "Spike",
+"said": "Spike",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "Spikes",
+"said": "Spikes",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.771
+},
+{
+"file": "Wave",
+"said": "Wave",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.501
+},
+{
+"file": "Waves",
+"said": "Waves",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.676
+},
+{
+"file": "Tornado",
+"said": "Tornado",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.666
+},
+{
+"file": "Meteor",
+"said": "Meteor",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.641
+},
+{
+"file": "Fire",
+"said": "Fire",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "Frost",
+"said": "Frost",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.681
+},
+{
+"file": "Shadow",
+"said": "Shadow",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.626
+},
+{
+"file": "Nature",
+"said": "Nature",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.591
+},
+{
+"file": "Arcane",
+"said": "Arcane",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.621
+},
+{
+"file": "Holy",
+"said": "Holy",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.506
+},
+{
+"file": "Void",
+"said": "Void",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.541
+},
+{
+"file": "Blood",
+"said": "Blood",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.471
+},
+{
+"file": "Poison",
+"said": "Poison",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "Lightning",
+"said": "Lightning",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.591
+},
+{
+"file": "Ice",
+"said": "Ice",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.451
+},
+{
+"file": "Lava",
+"said": "Lava",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.506
+},
+{
+"file": "Water",
+"said": "Water",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.506
+},
+{
+"file": "Knock",
+"said": "Knock",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.516
+},
+{
+"file": "Knockback",
+"said": "Knockback",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.706
+},
+{
+"file": "KnockUp",
+"said": "Knock up",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.611
+},
+{
+"file": "PullIn",
+"said": "Pull in",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.586
+},
+{
+"file": "Grip",
+"said": "Grip",
+"also": [
+"Gorefiend's Grasp"
+],
+"group": "Mechanics",
+"seconds": 0.406
+},
+{
+"file": "Push",
+"said": "Push",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.516
+},
+{
+"file": "PushSoon",
+"said": "Push soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.751
+},
+{
+"file": "Zone",
+"said": "Zone",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.576
+},
+{
+"file": "Ring",
+"said": "Ring",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.436
+},
+{
+"file": "Rings",
+"said": "Rings",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.586
+},
+{
+"file": "Circle",
+"said": "Circle",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.661
+},
+{
+"file": "Circles",
+"said": "Circles",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.725
+},
+{
+"file": "Lines",
+"said": "Lines",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.661
+},
+{
+"file": "Swirls",
+"said": "Swirls",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.741
+},
+{
+"file": "Dance",
+"said": "Dance",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.556
+},
+{
+"file": "DanceSoon",
+"said": "Dance soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.807
+},
+{
+"file": "Intermission",
+"said": "Intermission",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.786
+},
+{
+"file": "IntermissionSoon",
+"said": "Intermission soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 1.081
+},
+{
+"file": "Phase",
+"said": "Phase",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.656
+},
+{
+"file": "NextPhase",
+"said": "Next phase",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.886
+},
+{
+"file": "PhaseSoon",
+"said": "Phase soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.941
+},
+{
+"file": "PhaseOne",
+"said": "Phase one",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.821
+},
+{
+"file": "PhaseTwo",
+"said": "Phase two",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.831
+},
+{
+"file": "PhaseThree",
+"said": "Phase three",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.846
+},
+{
+"file": "PhaseFour",
+"said": "Phase four",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.886
+},
+{
+"file": "BurnPhase",
+"said": "Burn phase",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.791
+},
+{
+"file": "Transition",
+"said": "Transition",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.846
+},
+{
+"file": "Enrage",
+"said": "Enrage",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.676
+},
+{
+"file": "EnrageSoon",
+"said": "Enrage soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.971
+},
+{
+"file": "Fear",
+"said": "Fear",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.526
+},
+{
+"file": "FearSoon",
+"said": "Fear soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.816
+},
+{
+"file": "Silence",
+"said": "Silence",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.745
+},
+{
+"file": "Stun",
+"said": "Stun",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.601
+},
+{
+"file": "Sleep",
+"said": "Sleep",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.566
+},
+{
+"file": "Pacify",
+"said": "Pacify",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.731
+},
+{
+"file": "Disorient",
+"said": "Disorient",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.761
+},
+{
+"file": "Fixate",
+"said": "Fixate",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.671
+},
+{
+"file": "FixateOnYou",
+"said": "Fixate on you",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.996
+},
+{
+"file": "Targeted",
+"said": "Targeted",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.606
+},
+{
+"file": "YouAreTargeted",
+"said": "You are targeted",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.846
+},
+{
+"file": "Marked",
+"said": "Marked",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.571
+},
+{
+"file": "Debuff",
+"said": "Debuff",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.556
+},
+{
+"file": "DebuffSoon",
+"said": "Debuff soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.901
+},
+{
+"file": "Buff",
+"said": "Buff",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.421
+},
+{
+"file": "BuffSoon",
+"said": "Buff soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.751
+},
+{
+"file": "Stacks",
+"said": "Stacks",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.761
+},
+{
+"file": "HighStacks",
+"said": "High stacks",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.936
+},
+{
+"file": "LowStacks",
+"said": "Low stacks",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.961
+},
+{
+"file": "DropStacks",
+"said": "Drop stacks",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.991
+},
+{
+"file": "ResetStacks",
+"said": "Reset stacks",
+"also": [],
+"group": "Mechanics",
+"seconds": 1.151
+},
+{
+"file": "Absorb",
+"said": "Absorb",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.641
+},
+{
+"file": "HealAbsorb",
+"said": "Heal absorb",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.841
+},
+{
+"file": "Shield",
+"said": "Shield",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.551
+},
+{
+"file": "BreakShield",
+"said": "Break shield",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.791
+},
+{
+"file": "Immune",
+"said": "Immune",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.526
+},
+{
+"file": "Reflect",
+"said": "Reflect",
+"also": [
+"Spell Reflection"
+],
+"group": "Mechanics",
+"seconds": 0.676
+},
+{
+"file": "Mirror",
+"said": "Mirror",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.586
+},
+{
+"file": "Clone",
+"said": "Clone",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.521
+},
+{
+"file": "Images",
+"said": "Images",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.766
+},
+{
+"file": "Egg",
+"said": "Egg",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.396
+},
+{
+"file": "Crystal",
+"said": "Crystal",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.616
+},
+{
+"file": "Totem",
+"said": "Totem",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.496
+},
+{
+"file": "Pylon",
+"said": "Pylon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.606
+},
+{
+"file": "Statue",
+"said": "Statue",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.786
+},
+{
+"file": "Mount",
+"said": "Mount",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.516
+},
+{
+"file": "Dismount",
+"said": "Dismount",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.636
+},
+{
+"file": "Ghost",
+"said": "Ghost",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.506
+},
+{
+"file": "Seed",
+"said": "Seed",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.531
+},
+{
+"file": "Seeds",
+"said": "Seeds",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.676
+},
+{
+"file": "Mushroom",
+"said": "Mushroom",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.701
+},
+{
+"file": "Tentacle",
+"said": "Tentacle",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.666
+},
+{
+"file": "Hook",
+"said": "Hook",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.416
+},
+{
+"file": "Cage",
+"said": "Cage",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.571
+},
+{
+"file": "Prison",
+"said": "Prison",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.541
+},
+{
+"file": "TankBuster",
+"said": "Tank buster",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.856
+},
+{
+"file": "RaidDamage",
+"said": "Raid damage",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.936
+},
+{
+"file": "BigDamage",
+"said": "Big damage",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.821
+},
+{
+"file": "PartyDamage",
+"said": "Party damage",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.976
+},
+{
+"file": "RotDamage",
+"said": "Rot damage",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.891
+},
+{
+"file": "Dot",
+"said": "Dot",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.466
+},
+{
+"file": "Bleed",
+"said": "Bleed",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.426
+},
+{
+"file": "HeavyHit",
+"said": "Heavy hit",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.686
+},
+{
+"file": "Incoming",
+"said": "Incoming",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.691
+},
+{
+"file": "Ready",
+"said": "Ready",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.456
+},
+{
+"file": "GetReady",
+"said": "Get ready",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.606
+},
+{
+"file": "Next",
+"said": "Next",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.606
+},
+{
+"file": "Now",
+"said": "Now",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.466
+},
+{
+"file": "Soon",
+"said": "Soon",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.576
+},
+{
+"file": "Again",
+"said": "Again",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.526
+},
+{
+"file": "LastOne",
+"said": "Last one",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.771
+},
+{
+"file": "First",
+"said": "First",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.601
+},
+{
+"file": "Second",
+"said": "Second",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.651
+},
+{
+"file": "Third",
+"said": "Third",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.496
+},
+{
+"file": "Fourth",
+"said": "Fourth",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.571
+},
+{
+"file": "Fifth",
+"said": "Fifth",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.531
+},
+{
+"file": "Sixth",
+"said": "Sixth",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.671
+},
+{
+"file": "Safe",
+"said": "Safe",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.526
+},
+{
+"file": "Danger",
+"said": "Danger",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.521
+},
+{
+"file": "Careful",
+"said": "Careful",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.611
+},
+{
+"file": "Help",
+"said": "Help",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.441
+},
+{
+"file": "SwapSides",
+"said": "Swap sides",
+"also": [],
+"group": "Mechanics",
+"seconds": 1.011
+},
+{
+"file": "YourTurn",
+"said": "Your turn",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.696
+},
+{
+"file": "NotYet",
+"said": "Not yet",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.741
+},
+{
+"file": "Done",
+"said": "Done",
+"also": [],
+"group": "Mechanics",
+"seconds": 0.411
+},
+{
+"file": "Add",
+"said": "Add",
+"also": [],
+"group": "Adds",
+"seconds": 0.456
+},
+{
+"file": "Adds",
+"said": "Adds",
+"also": [],
+"group": "Adds",
+"seconds": 0.536
+},
+{
+"file": "AddsSoon",
+"said": "Adds soon",
+"also": [],
+"group": "Adds",
+"seconds": 0.821
+},
+{
+"file": "BigAdd",
+"said": "Big add",
+"also": [],
+"group": "Adds",
+"seconds": 0.561
+},
+{
+"file": "SmallAdds",
+"said": "Small adds",
+"also": [],
+"group": "Adds",
+"seconds": 0.996
+},
+{
+"file": "KillAdds",
+"said": "Kill adds",
+"also": [],
+"group": "Adds",
+"seconds": 0.861
+},
+{
+"file": "KillAdd",
+"said": "Kill add",
+"also": [],
+"group": "Adds",
+"seconds": 0.621
+},
+{
+"file": "IgnoreAdds",
+"said": "Ignore adds",
+"also": [],
+"group": "Adds",
+"seconds": 1.011
+},
+{
+"file": "Switch",
+"said": "Switch",
+"also": [],
+"group": "Adds",
+"seconds": 0.671
+},
+{
+"file": "SwitchTarget",
+"said": "Switch target",
+"also": [],
+"group": "Adds",
+"seconds": 0.871
+},
+{
+"file": "Swap",
+"said": "Swap",
+"also": [],
+"group": "Adds",
+"seconds": 0.566
+},
+{
+"file": "Focus",
+"said": "Focus",
+"also": [],
+"group": "Adds",
+"seconds": 0.661
+},
+{
+"file": "FocusTarget",
+"said": "Focus target",
+"also": [],
+"group": "Adds",
+"seconds": 0.901
+},
+{
+"file": "PriorityTarget",
+"said": "Priority target",
+"also": [],
+"group": "Adds",
+"seconds": 1.016
+},
+{
+"file": "Boss",
+"said": "Boss",
+"also": [],
+"group": "Adds",
+"seconds": 0.561
+},
+{
+"file": "BackToBoss",
+"said": "Back to boss",
+"also": [],
+"group": "Adds",
+"seconds": 0.886
+},
+{
+"file": "HitBoss",
+"said": "Hit boss",
+"also": [],
+"group": "Adds",
+"seconds": 0.766
+},
+{
+"file": "StopDamage",
+"said": "Stop damage",
+"also": [],
+"group": "Adds",
+"seconds": 1.021
+},
+{
+"file": "SlowDamage",
+"said": "Slow damage",
+"also": [],
+"group": "Adds",
+"seconds": 1.071
+},
+{
+"file": "HoldDamage",
+"said": "Hold damage",
+"also": [],
+"group": "Adds",
+"seconds": 0.966
+},
+{
+"file": "HoldCooldowns",
+"said": "Hold cooldowns",
+"also": [],
+"group": "Adds",
+"seconds": 1.141
+},
+{
+"file": "UseCooldowns",
+"said": "Use cooldowns",
+"also": [],
+"group": "Adds",
+"seconds": 1.101
+},
+{
+"file": "Burst",
+"said": "Burst",
+"also": [],
+"group": "Adds",
+"seconds": 0.516
+},
+{
+"file": "BurstSoon",
+"said": "Burst soon",
+"also": [],
+"group": "Adds",
+"seconds": 0.821
+},
+{
+"file": "Nuke",
+"said": "Nuke",
+"also": [],
+"group": "Adds",
+"seconds": 0.486
+},
+{
+"file": "Execute",
+"said": "Execute",
+"also": [],
+"group": "Adds",
+"seconds": 0.791
+},
+{
+"file": "Cleave",
+"said": "Cleave",
+"also": [],
+"group": "Adds",
+"seconds": 0.551
+},
+{
+"file": "Funnel",
+"said": "Funnel",
+"also": [],
+"group": "Adds",
+"seconds": 0.546
+},
+{
+"file": "SpreadDots",
+"said": "Spread dots",
+"also": [],
+"group": "Adds",
+"seconds": 0.991
+},
+{
+"file": "Destroy",
+"said": "Destroy",
+"also": [],
+"group": "Adds",
+"seconds": 0.741
+},
+{
+"file": "DamageAmp",
+"said": "Damage amp",
+"also": [],
+"group": "Adds",
+"seconds": 0.701
+},
+{
+"file": "MoreDamage",
+"said": "More damage",
+"also": [],
+"group": "Adds",
+"seconds": 0.891
+},
+{
+"file": "PlusDamage",
+"said": "Plus damage",
+"also": [],
+"group": "Adds",
+"seconds": 0.986
+},
+{
+"file": "Pull",
+"said": "Pull",
+"also": [],
+"group": "Adds",
+"seconds": 0.426
+},
+{
+"file": "PullSoon",
+"said": "Pull soon",
+"also": [],
+"group": "Adds",
+"seconds": 0.716
+},
+{
+"file": "PullTimer",
+"said": "Pull timer",
+"also": [],
+"group": "Adds",
+"seconds": 0.776
+},
+{
+"file": "Wipe",
+"said": "Wipe",
+"also": [],
+"group": "Adds",
+"seconds": 0.486
+},
+{
+"file": "Reset",
+"said": "Reset",
+"also": [],
+"group": "Adds",
+"seconds": 0.556
+},
+{
+"file": "Release",
+"said": "Release",
+"also": [],
+"group": "Adds",
+"seconds": 0.636
+},
+{
+"file": "Combat",
+"said": "Combat",
+"also": [],
+"group": "Adds",
+"seconds": 0.676
+},
+{
+"file": "Apex",
+"said": "Apex",
+"also": [],
+"group": "Adds",
+"seconds": 0.676
+},
+{
+"file": "Proc",
+"said": "Proc",
+"also": [],
+"group": "Adds",
+"seconds": 0.421
+},
+{
+"file": "Kick",
+"said": "Kick",
+"also": [],
+"group": "Casts",
+"seconds": 0.411
+},
+{
+"file": "KickNow",
+"said": "Kick now",
+"also": [],
+"group": "Casts",
+"seconds": 0.656
+},
+{
+"file": "KickSoon",
+"said": "Kick soon",
+"also": [],
+"group": "Casts",
+"seconds": 0.706
+},
+{
+"file": "KickNext",
+"said": "Kick next",
+"also": [],
+"group": "Casts",
+"seconds": 0.811
+},
+{
+"file": "YourKick",
+"said": "Your kick",
+"also": [],
+"group": "Casts",
+"seconds": 0.636
+},
+{
+"file": "FirstKick",
+"said": "First kick",
+"also": [],
+"group": "Casts",
+"seconds": 0.836
+},
+{
+"file": "SecondKick",
+"said": "Second kick",
+"also": [],
+"group": "Casts",
+"seconds": 0.936
+},
+{
+"file": "ThirdKick",
+"said": "Third kick",
+"also": [],
+"group": "Casts",
+"seconds": 0.821
+},
+{
+"file": "Interrupt",
+"said": "Interrupt",
+"also": [],
+"group": "Casts",
+"seconds": 0.636
+},
+{
+"file": "StopCast",
+"said": "Stop cast",
+"also": [],
+"group": "Casts",
+"seconds": 0.941
+},
+{
+"file": "StopCasting",
+"said": "Stop casting",
+"also": [],
+"group": "Casts",
+"seconds": 1.001
+},
+{
+"file": "CastNow",
+"said": "Cast now",
+"also": [],
+"group": "Casts",
+"seconds": 0.836
+},
+{
+"file": "CC",
+"said": "C C",
+"also": [],
+"group": "Casts",
+"seconds": 0.626
+},
+{
+"file": "CCNow",
+"said": "C C now",
+"also": [],
+"group": "Casts",
+"seconds": 1.021
+},
+{
+"file": "Stop",
+"said": "Stop",
+"also": [],
+"group": "Casts",
+"seconds": 0.586
+},
+{
+"file": "Slow",
+"said": "Slow",
+"also": [],
+"group": "Casts",
+"seconds": 0.576
+},
+{
+"file": "SlowAdds",
+"said": "Slow adds",
+"also": [],
+"group": "Casts",
+"seconds": 0.931
+},
+{
+"file": "Snare",
+"said": "Snare",
+"also": [],
+"group": "Casts",
+"seconds": 0.611
+},
+{
+"file": "Dispel",
+"said": "Dispel",
+"also": [],
+"group": "Casts",
+"seconds": 0.581
+},
+{
+"file": "DispelNow",
+"said": "Dispel now",
+"also": [],
+"group": "Casts",
+"seconds": 0.836
+},
+{
+"file": "DispelSoon",
+"said": "Dispel soon",
+"also": [],
+"group": "Casts",
+"seconds": 0.926
+},
+{
+"file": "DontDispel",
+"said": "Don't dispel",
+"also": [],
+"group": "Casts",
+"seconds": 0.776
+},
+{
+"file": "MassDispel",
+"said": "Mass dispel",
+"also": [],
+"group": "Casts",
+"seconds": 1.046
+},
+{
+"file": "Purge",
+"said": "Purge",
+"also": [],
+"group": "Casts",
+"seconds": 0.591
+},
+{
+"file": "Soothe",
+"said": "Soothe",
+"also": [],
+"group": "Casts",
+"seconds": 0.576
+},
+{
+"file": "Decurse",
+"said": "Decurse",
+"also": [],
+"group": "Casts",
+"seconds": 0.661
+},
+{
+"file": "Spellsteal",
+"said": "Spellsteal",
+"also": [],
+"group": "Casts",
+"seconds": 0.791
+},
+{
+"file": "Decoy",
+"said": "Decoy",
+"also": [],
+"group": "Casts",
+"seconds": 0.566
+},
+{
+"file": "BattleRes",
+"said": "Battle res",
+"also": [
+"Rebirth",
+"Raise Ally",
+"Intercession"
+],
+"group": "Casts",
+"seconds": 0.811
+},
+{
+"file": "CombatRes",
+"said": "Combat res",
+"also": [],
+"group": "Casts",
+"seconds": 0.961
+},
+{
+"file": "Res",
+"said": "Res",
+"also": [],
+"group": "Casts",
+"seconds": 0.591
+},
+{
+"file": "Soulstone",
+"said": "Soulstone",
+"also": [],
+"group": "Casts",
+"seconds": 0.816
+},
+{
+"file": "Healthstone",
+"said": "Healthstone",
+"also": [],
+"group": "Casts",
+"seconds": 0.761
+},
+{
+"file": "HealingPotion",
+"said": "Healing potion",
+"also": [],
+"group": "Casts",
+"seconds": 0.946
+},
+{
+"file": "ManaPotion",
+"said": "Mana potion",
+"also": [],
+"group": "Casts",
+"seconds": 0.951
+},
+{
+"file": "Potion",
+"said": "Potion",
+"also": [],
+"group": "Casts",
+"seconds": 0.611
+},
+{
+"file": "Pot",
+"said": "Pot",
+"also": [],
+"group": "Casts",
+"seconds": 0.466
+},
+{
+"file": "PotionSoon",
+"said": "Potion soon",
+"also": [],
+"group": "Casts",
+"seconds": 0.906
+},
+{
+"file": "PrePot",
+"said": "Pre pot",
+"also": [],
+"group": "Casts",
+"seconds": 0.686
+},
+{
+"file": "Drink",
+"said": "Drink",
+"also": [],
+"group": "Casts",
+"seconds": 0.406
+},
+{
+"file": "Food",
+"said": "Food",
+"also": [],
+"group": "Casts",
+"seconds": 0.466
+},
+{
+"file": "Flask",
+"said": "Flask",
+"also": [],
+"group": "Casts",
+"seconds": 0.676
+},
+{
+"file": "Rebuff",
+"said": "Rebuff",
+"also": [],
+"group": "Casts",
+"seconds": 0.671
+},
+{
+"file": "Repair",
+"said": "Repair",
+"also": [],
+"group": "Casts",
+"seconds": 0.546
+},
+{
+"file": "WeaponOil",
+"said": "Weapon oil",
+"also": [],
+"group": "Casts",
+"seconds": 0.921
+},
+{
+"file": "AugmentRune",
+"said": "Augment rune",
+"also": [],
+"group": "Casts",
+"seconds": 0.816
+},
+{
+"file": "Feast",
+"said": "Feast",
+"also": [],
+"group": "Casts",
+"seconds": 0.576
+},
+{
+"file": "Cauldron",
+"said": "Cauldron",
+"also": [],
+"group": "Casts",
+"seconds": 0.646
+},
+{
+"file": "Summon",
+"said": "Summon",
+"also": [],
+"group": "Casts",
+"seconds": 0.591
+},
+{
+"file": "Trinket",
+"said": "Trinket",
+"also": [],
+"group": "Casts",
+"seconds": 0.526
+},
+{
+"file": "Racial",
+"said": "Racial",
+"also": [],
+"group": "Casts",
+"seconds": 0.646
+},
+{
+"file": "Bloodlust",
+"said": "Bloodlust",
+"also": [],
+"group": "Casts",
+"seconds": 0.741
+},
+{
+"file": "Lust",
+"said": "Lust",
+"also": [
+"Heroism",
+"Time Warp",
+"Primal Rage",
+"Harrier's Cry"
+],
+"group": "Casts",
+"seconds": 0.566
+},
+{
+"file": "LustNow",
+"said": "Lust now",
+"also": [],
+"group": "Casts",
+"seconds": 0.796
+},
+{
+"file": "LustSoon",
+"said": "Lust soon",
+"also": [],
+"group": "Casts",
+"seconds": 0.901
+},
+{
+"file": "NoLust",
+"said": "No lust",
+"also": [],
+"group": "Casts",
+"seconds": 0.826
+},
+{
+"file": "Hero",
+"said": "Hero",
+"also": [],
+"group": "Casts",
+"seconds": 0.561
+},
+{
+"file": "Freedom",
+"said": "Freedom",
+"also": [
+"Blessing of Freedom"
+],
+"group": "Casts",
+"seconds": 0.641
+},
+{
+"file": "Rescue",
+"said": "Rescue",
+"also": [],
+"group": "Casts",
+"seconds": 0.686
+},
+{
+"file": "LifeGrip",
+"said": "Life grip",
+"also": [
+"Leap of Faith"
+],
+"group": "Casts",
+"seconds": 0.706
+},
+{
+"file": "Gateway",
+"said": "Gateway",
+"also": [],
+"group": "Casts",
+"seconds": 0.616
+},
+{
+"file": "TakeGateway",
+"said": "Take gateway",
+"also": [],
+"group": "Casts",
+"seconds": 0.801
+},
+{
+"file": "SpeedBoost",
+"said": "Speed boost",
+"also": [],
+"group": "Casts",
+"seconds": 0.941
+},
+{
+"file": "Stealth",
+"said": "Stealth",
+"also": [],
+"group": "Casts",
+"seconds": 0.616
+},
+{
+"file": "Shroud",
+"said": "Shroud",
+"also": [
+"Shroud of Concealment"
+],
+"group": "Casts",
+"seconds": 0.631
+},
+{
+"file": "Vanish",
+"said": "Vanish",
+"also": [],
+"group": "Casts",
+"seconds": 0.661
+},
+{
+"file": "Misdirect",
+"said": "Misdirect",
+"also": [
+"Misdirection"
+],
+"group": "Casts",
+"seconds": 0.751
+},
+{
+"file": "Taunt",
+"said": "Taunt",
+"also": [],
+"group": "Tanks",
+"seconds": 0.476
+},
+{
+"file": "TauntNow",
+"said": "Taunt now",
+"also": [],
+"group": "Tanks",
+"seconds": 0.716
+},
+{
+"file": "TauntSoon",
+"said": "Taunt soon",
+"also": [],
+"group": "Tanks",
+"seconds": 0.806
+},
+{
+"file": "TankSwap",
+"said": "Tank swap",
+"also": [],
+"group": "Tanks",
+"seconds": 0.836
+},
+{
+"file": "TankSwapSoon",
+"said": "Tank swap soon",
+"also": [],
+"group": "Tanks",
+"seconds": 1.116
+},
+{
+"file": "SwapTanks",
+"said": "Swap tanks",
+"also": [],
+"group": "Tanks",
+"seconds": 1.006
+},
+{
+"file": "TankHit",
+"said": "Tank hit",
+"also": [],
+"group": "Tanks",
+"seconds": 0.591
+},
+{
+"file": "TankHitSoon",
+"said": "Tank hit soon",
+"also": [],
+"group": "Tanks",
+"seconds": 0.946
+},
+{
+"file": "TankFrontal",
+"said": "Tank frontal",
+"also": [],
+"group": "Tanks",
+"seconds": 0.806
+},
+{
+"file": "TankCombo",
+"said": "Tank combo",
+"also": [],
+"group": "Tanks",
+"seconds": 0.856
+},
+{
+"file": "TankOut",
+"said": "Tank out",
+"also": [],
+"group": "Tanks",
+"seconds": 0.681
+},
+{
+"file": "PickUpAdds",
+"said": "Pick up adds",
+"also": [],
+"group": "Tanks",
+"seconds": 0.831
+},
+{
+"file": "PickUpBoss",
+"said": "Pick up boss",
+"also": [],
+"group": "Tanks",
+"seconds": 0.931
+},
+{
+"file": "MoveBoss",
+"said": "Move boss",
+"also": [],
+"group": "Tanks",
+"seconds": 0.881
+},
+{
+"file": "MoveBossLeft",
+"said": "Move boss left",
+"also": [],
+"group": "Tanks",
+"seconds": 1.031
+},
+{
+"file": "MoveBossRight",
+"said": "Move boss right",
+"also": [],
+"group": "Tanks",
+"seconds": 1.031
+},
+{
+"file": "DragBoss",
+"said": "Drag boss",
+"also": [],
+"group": "Tanks",
+"seconds": 0.916
+},
+{
+"file": "ActiveMitigation",
+"said": "Active mitigation",
+"also": [],
+"group": "Tanks",
+"seconds": 1.191
+},
+{
+"file": "Mitigate",
+"said": "Mitigate",
+"also": [],
+"group": "Tanks",
+"seconds": 0.651
+},
+{
+"file": "DefensiveOnTank",
+"said": "Defensive on tank",
+"also": [],
+"group": "Tanks",
+"seconds": 1.116
+},
+{
+"file": "ExternalOnTank",
+"said": "External on tank",
+"also": [],
+"group": "Tanks",
+"seconds": 1.186
+},
+{
+"file": "TankDying",
+"said": "Tank dying",
+"also": [],
+"group": "Tanks",
+"seconds": 0.941
+},
+{
+"file": "Defensive",
+"said": "Defensive",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.727
+},
+{
+"file": "DefensiveNow",
+"said": "Defensive now",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.976
+},
+{
+"file": "DefensiveSoon",
+"said": "Defensive soon",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 1.006
+},
+{
+"file": "BigDefensive",
+"said": "Big defensive",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.891
+},
+{
+"file": "Personal",
+"said": "Personal",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.646
+},
+{
+"file": "PersonalNow",
+"said": "Personal now",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.901
+},
+{
+"file": "PersonalSoon",
+"said": "Personal soon",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.936
+},
+{
+"file": "External",
+"said": "External",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.701
+},
+{
+"file": "ExternalNow",
+"said": "External now",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.971
+},
+{
+"file": "ExternalSoon",
+"said": "External soon",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 1.076
+},
+{
+"file": "ExternalOnYou",
+"said": "External on you",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 1.136
+},
+{
+"file": "Immunity",
+"said": "Immunity",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.691
+},
+{
+"file": "ImmunityNow",
+"said": "Immunity now",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.911
+},
+{
+"file": "UseImmunity",
+"said": "Use immunity",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.876
+},
+{
+"file": "RaidCooldown",
+"said": "Raid cooldown",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.931
+},
+{
+"file": "HealingCooldown",
+"said": "Healing cooldown",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 1.046
+},
+{
+"file": "HealerCooldown",
+"said": "Healer cooldown",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 1.021
+},
+{
+"file": "Ramp",
+"said": "Ramp",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.471
+},
+{
+"file": "RampNow",
+"said": "Ramp now",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.791
+},
+{
+"file": "RampSoon",
+"said": "Ramp soon",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.876
+},
+{
+"file": "TopTheRaid",
+"said": "Top the raid",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.771
+},
+{
+"file": "Heal",
+"said": "Heal",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.481
+},
+{
+"file": "HealNow",
+"said": "Heal now",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.731
+},
+{
+"file": "HealTarget",
+"said": "Heal target",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.806
+},
+{
+"file": "HealTank",
+"said": "Heal tank",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.736
+},
+{
+"file": "SpotHeal",
+"said": "Spot heal",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.951
+},
+{
+"file": "LowHealth",
+"said": "Low health",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.736
+},
+{
+"file": "YouAreLow",
+"said": "You are low",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.716
+},
+{
+"file": "Mana",
+"said": "Mana",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.501
+},
+{
+"file": "LowMana",
+"said": "Low mana",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.706
+},
+{
+"file": "Barrier",
+"said": "Barrier",
+"also": [
+"Power Word: Barrier"
+],
+"group": "Healing and defensives",
+"seconds": 0.546
+},
+{
+"file": "Darkness",
+"said": "Darkness",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.701
+},
+{
+"file": "Zephyr",
+"said": "Zephyr",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.516
+},
+{
+"file": "TotemDown",
+"said": "Totem down",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.826
+},
+{
+"file": "Rewind",
+"said": "Rewind",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.651
+},
+{
+"file": "Cocoon",
+"said": "Cocoon",
+"also": [
+"Life Cocoon"
+],
+"group": "Healing and defensives",
+"seconds": 0.596
+},
+{
+"file": "Sac",
+"said": "Sac",
+"also": [
+"Blessing of Sacrifice",
+"Roar of Sacrifice"
+],
+"group": "Healing and defensives",
+"seconds": 0.596
+},
+{
+"file": "SacNow",
+"said": "Sac now",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.886
+},
+{
+"file": "Bop",
+"said": "Bop",
+"also": [
+"Blessing of Protection"
+],
+"group": "Healing and defensives",
+"seconds": 0.351
+},
+{
+"file": "LayOnHands",
+"said": "Lay on hands",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.981
+},
+{
+"file": "Painsup",
+"said": "Pain sup",
+"also": [
+"Pain Suppression"
+],
+"group": "Healing and defensives",
+"seconds": 0.657
+},
+{
+"file": "GuardianSpirit",
+"said": "Guardian spirit",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.906
+},
+{
+"file": "Ironbark",
+"said": "Ironbark",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.671
+},
+{
+"file": "PI",
+"said": "P I",
+"also": [
+"Power Infusion"
+],
+"group": "Healing and defensives",
+"seconds": 0.611
+},
+{
+"file": "PINow",
+"said": "P I now",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.951
+},
+{
+"file": "TimeDilation",
+"said": "Time dilation",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.991
+},
+{
+"file": "Vigilance",
+"said": "Vigilance",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.771
+},
+{
+"file": "AuraMastery",
+"said": "Aura mastery",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.946
+},
+{
+"file": "Stasis",
+"said": "Stasis",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.821
+},
+{
+"file": "Bubble",
+"said": "Bubble",
+"also": [
+"Divine Shield"
+],
+"group": "Healing and defensives",
+"seconds": 0.431
+},
+{
+"file": "IceBlock",
+"said": "Ice block",
+"also": [],
+"group": "Healing and defensives",
+"seconds": 0.701
+},
+{
+"file": "Turtle",
+"said": "Turtle",
+"also": [
+"Aspect of the Turtle"
+],
+"group": "Healing and defensives",
+"seconds": 0.491
+},
+{
+"file": "Cloak",
+"said": "Cloak",
+"also": [
+"Cloak of Shadows"
+],
+"group": "Healing and defensives",
+"seconds": 0.501
+},
+{
+"file": "WindRush",
+"said": "Wind rush",
+"also": [
+"Wind Rush Totem"
+],
+"group": "Healing and defensives",
+"seconds": 0.826
+},
+{
+"file": "Roar",
+"said": "Roar",
+"also": [
+"Stampeding Roar"
+],
+"group": "Healing and defensives",
+"seconds": 0.481
+},
+{
+"file": "GroupOne",
+"said": "Group one",
+"also": [],
+"group": "Assignments",
+"seconds": 0.826
+},
+{
+"file": "GroupTwo",
+"said": "Group two",
+"also": [],
+"group": "Assignments",
+"seconds": 0.731
+},
+{
+"file": "GroupThree",
+"said": "Group three",
+"also": [],
+"group": "Assignments",
+"seconds": 0.776
+},
+{
+"file": "GroupFour",
+"said": "Group four",
+"also": [],
+"group": "Assignments",
+"seconds": 0.746
+},
+{
+"file": "GroupFive",
+"said": "Group five",
+"also": [],
+"group": "Assignments",
+"seconds": 0.881
+},
+{
+"file": "GroupSix",
+"said": "Group six",
+"also": [],
+"group": "Assignments",
+"seconds": 0.921
+},
+{
+"file": "GroupSeven",
+"said": "Group seven",
+"also": [],
+"group": "Assignments",
+"seconds": 0.836
+},
+{
+"file": "GroupEight",
+"said": "Group eight",
+"also": [],
+"group": "Assignments",
+"seconds": 0.676
+},
+{
+"file": "OddGroups",
+"said": "Odd groups",
+"also": [],
+"group": "Assignments",
+"seconds": 0.856
+},
+{
+"file": "EvenGroups",
+"said": "Even groups",
+"also": [],
+"group": "Assignments",
+"seconds": 0.846
+},
+{
+"file": "TeamOne",
+"said": "Team one",
+"also": [],
+"group": "Assignments",
+"seconds": 0.661
+},
+{
+"file": "TeamTwo",
+"said": "Team two",
+"also": [],
+"group": "Assignments",
+"seconds": 0.711
+},
+{
+"file": "TeamA",
+"said": "Team A",
+"also": [],
+"group": "Assignments",
+"seconds": 0.611
+},
+{
+"file": "TeamB",
+"said": "Team B",
+"also": [],
+"group": "Assignments",
+"seconds": 0.636
+},
+{
+"file": "FirstSet",
+"said": "First set",
+"also": [],
+"group": "Assignments",
+"seconds": 0.721
+},
+{
+"file": "SecondSet",
+"said": "Second set",
+"also": [],
+"group": "Assignments",
+"seconds": 0.871
+},
+{
+"file": "ThirdSet",
+"said": "Third set",
+"also": [],
+"group": "Assignments",
+"seconds": 0.686
+},
+{
+"file": "FourthSet",
+"said": "Fourth set",
+"also": [],
+"group": "Assignments",
+"seconds": 0.836
+},
+{
+"file": "FirstSoak",
+"said": "First soak",
+"also": [],
+"group": "Assignments",
+"seconds": 0.881
+},
+{
+"file": "SecondSoak",
+"said": "Second soak",
+"also": [],
+"group": "Assignments",
+"seconds": 0.901
+},
+{
+"file": "ThirdSoak",
+"said": "Third soak",
+"also": [],
+"group": "Assignments",
+"seconds": 0.826
+},
+{
+"file": "FourthSoak",
+"said": "Fourth soak",
+"also": [],
+"group": "Assignments",
+"seconds": 0.866
+},
+{
+"file": "SetOne",
+"said": "Set one",
+"also": [],
+"group": "Assignments",
+"seconds": 0.806
+},
+{
+"file": "SetTwo",
+"said": "Set two",
+"also": [],
+"group": "Assignments",
+"seconds": 0.771
+},
+{
+"file": "SetThree",
+"said": "Set three",
+"also": [],
+"group": "Assignments",
+"seconds": 0.761
+},
+{
+"file": "SetFour",
+"said": "Set four",
+"also": [],
+"group": "Assignments",
+"seconds": 0.776
+},
+{
+"file": "Tanks",
+"said": "Tanks",
+"also": [],
+"group": "Assignments",
+"seconds": 0.566
+},
+{
+"file": "Healers",
+"said": "Healers",
+"also": [],
+"group": "Assignments",
+"seconds": 0.726
+},
+{
+"file": "DPS",
+"said": "D P S",
+"also": [],
+"group": "Assignments",
+"seconds": 0.82
+},
+{
+"file": "MeleeOut",
+"said": "Melee out",
+"also": [],
+"group": "Assignments",
+"seconds": 0.681
+},
+{
+"file": "RangedOut",
+"said": "Ranged out",
+"also": [],
+"group": "Assignments",
+"seconds": 0.786
+},
+{
+"file": "RangedIn",
+"said": "Ranged in",
+"also": [],
+"group": "Assignments",
+"seconds": 0.766
+},
+{
+"file": "RangedMove",
+"said": "Ranged move",
+"also": [],
+"group": "Assignments",
+"seconds": 0.891
+},
+{
+"file": "Everyone",
+"said": "Everyone",
+"also": [],
+"group": "Assignments",
+"seconds": 0.656
+},
+{
+"file": "EveryoneIn",
+"said": "Everyone in",
+"also": [],
+"group": "Assignments",
+"seconds": 0.796
+},
+{
+"file": "EveryoneOut",
+"said": "Everyone out",
+"also": [],
+"group": "Assignments",
+"seconds": 0.831
+},
+{
+"file": "Star",
+"said": "Star",
+"also": [],
+"group": "Assignments",
+"seconds": 0.556
+},
+{
+"file": "Diamond",
+"said": "Diamond",
+"also": [],
+"group": "Assignments",
+"seconds": 0.526
+},
+{
+"file": "Triangle",
+"said": "Triangle",
+"also": [],
+"group": "Assignments",
+"seconds": 0.701
+},
+{
+"file": "Moon",
+"said": "Moon",
+"also": [],
+"group": "Assignments",
+"seconds": 0.476
+},
+{
+"file": "Square",
+"said": "Square",
+"also": [],
+"group": "Assignments",
+"seconds": 0.611
+},
+{
+"file": "Cross",
+"said": "Cross",
+"also": [],
+"group": "Assignments",
+"seconds": 0.591
+},
+{
+"file": "Skull",
+"said": "Skull",
+"also": [],
+"group": "Assignments",
+"seconds": 0.596
+},
+{
+"file": "GoToStar",
+"said": "Go to star",
+"also": [],
+"group": "Assignments",
+"seconds": 0.791
+},
+{
+"file": "GoToCircle",
+"said": "Go to circle",
+"also": [],
+"group": "Assignments",
+"seconds": 0.836
+},
+{
+"file": "GoToDiamond",
+"said": "Go to diamond",
+"also": [],
+"group": "Assignments",
+"seconds": 0.876
+},
+{
+"file": "GoToTriangle",
+"said": "Go to triangle",
+"also": [],
+"group": "Assignments",
+"seconds": 1.071
+},
+{
+"file": "GoToMoon",
+"said": "Go to moon",
+"also": [],
+"group": "Assignments",
+"seconds": 0.776
+},
+{
+"file": "GoToSquare",
+"said": "Go to square",
+"also": [],
+"group": "Assignments",
+"seconds": 0.921
+},
+{
+"file": "GoToCross",
+"said": "Go to cross",
+"also": [],
+"group": "Assignments",
+"seconds": 0.916
+},
+{
+"file": "GoToSkull",
+"said": "Go to skull",
+"also": [],
+"group": "Assignments",
+"seconds": 0.746
+},
+{
+"file": "Red",
+"said": "Red",
+"also": [],
+"group": "Assignments",
+"seconds": 0.491
+},
+{
+"file": "Blue",
+"said": "Blue",
+"also": [],
+"group": "Assignments",
+"seconds": 0.456
+},
+{
+"file": "Green",
+"said": "Green",
+"also": [],
+"group": "Assignments",
+"seconds": 0.506
+},
+{
+"file": "Yellow",
+"said": "Yellow",
+"also": [],
+"group": "Assignments",
+"seconds": 0.546
+},
+{
+"file": "Purple",
+"said": "Purple",
+"also": [],
+"group": "Assignments",
+"seconds": 0.521
+},
+{
+"file": "Orange",
+"said": "Orange",
+"also": [],
+"group": "Assignments",
+"seconds": 0.641
+},
+{
+"file": "White",
+"said": "White",
+"also": [],
+"group": "Assignments",
+"seconds": 0.591
+},
+{
+"file": "Black",
+"said": "Black",
+"also": [],
+"group": "Assignments",
+"seconds": 0.516
+},
+{
+"file": "Pink",
+"said": "Pink",
+"also": [],
+"group": "Assignments",
+"seconds": 0.456
+},
+{
+"file": "PositionOne",
+"said": "Position one",
+"also": [],
+"group": "Assignments",
+"seconds": 0.911
+},
+{
+"file": "PositionTwo",
+"said": "Position two",
+"also": [],
+"group": "Assignments",
+"seconds": 0.876
+},
+{
+"file": "PositionThree",
+"said": "Position three",
+"also": [],
+"group": "Assignments",
+"seconds": 0.926
+},
+{
+"file": "PositionFour",
+"said": "Position four",
+"also": [],
+"group": "Assignments",
+"seconds": 0.916
+},
+{
+"file": "PositionFive",
+"said": "Position five",
+"also": [],
+"group": "Assignments",
+"seconds": 0.996
+},
+{
+"file": "PositionSix",
+"said": "Position six",
+"also": [],
+"group": "Assignments",
+"seconds": 1.111
+},
+{
+"file": "Convoke",
+"said": "Convoke",
+"also": [
+"Convoke the Spirits"
+],
+"group": "Cooldowns",
+"seconds": 0.656
+},
+{
+"file": "Tree",
+"said": "Tree",
+"also": [
+"Tree of Life",
+"Incarnation: Tree of Life"
+],
+"group": "Cooldowns",
+"seconds": 0.431
+},
+{
+"file": "Survival",
+"said": "Survival",
+"also": [
+"Survival Instincts"
+],
+"group": "Cooldowns",
+"seconds": 0.713
+},
+{
+"file": "Scales",
+"said": "Scales",
+"also": [
+"Obsidian Scales"
+],
+"group": "Cooldowns",
+"seconds": 0.731
+},
+{
+"file": "Fury",
+"said": "Fury",
+"also": [
+"Fury of the Aspects"
+],
+"group": "Cooldowns",
+"seconds": 0.556
+},
+{
+"file": "Invis",
+"said": "Invis",
+"also": [
+"Greater Invisibility"
+],
+"group": "Cooldowns",
+"seconds": 0.681
+},
+{
+"file": "InvokeYulon",
+"said": "Yulon",
+"also": [
+"Invoke Yu'lon, the Jade Serpent"
+],
+"group": "Cooldowns",
+"seconds": 0.636
+},
+{
+"file": "InvokeChiJi",
+"said": "Chee Jee",
+"also": [
+"Invoke Chi-Ji, the Red Crane"
+],
+"group": "Cooldowns",
+"seconds": 0.631
+},
+{
+"file": "Conduit",
+"said": "Conduit",
+"also": [
+"Celestial Conduit"
+],
+"group": "Cooldowns",
+"seconds": 0.576
+},
+{
+"file": "FortBrew",
+"said": "Fort brew",
+"also": [
+"Fortifying Brew"
+],
+"group": "Cooldowns",
+"seconds": 0.686
+},
+{
+"file": "Karma",
+"said": "Karma",
+"also": [
+"Touch of Karma"
+],
+"group": "Cooldowns",
+"seconds": 0.536
+},
+{
+"file": "Wings",
+"said": "Wings",
+"also": [
+"Avenging Wrath"
+],
+"group": "Cooldowns",
+"seconds": 0.636
+},
+{
+"file": "Crusader",
+"said": "Crusader",
+"also": [
+"Avenging Crusader"
+],
+"group": "Cooldowns",
+"seconds": 0.656
+},
+{
+"file": "Toll",
+"said": "Toll",
+"also": [
+"Divine Toll"
+],
+"group": "Cooldowns",
+"seconds": 0.466
+},
+{
+"file": "Deliverance",
+"said": "Deliverance",
+"also": [
+"Tyr's Deliverance"
+],
+"group": "Cooldowns",
+"seconds": 0.796
+},
+{
+"file": "Guardian",
+"said": "Guardian",
+"also": [
+"Guardian of Ancient Kings"
+],
+"group": "Cooldowns",
+"seconds": 0.591
+},
+{
+"file": "Feather",
+"said": "Feather",
+"also": [
+"Angelic Feather"
+],
+"group": "Cooldowns",
+"seconds": 0.526
+},
+{
+"file": "HealingTide",
+"said": "Healing tide",
+"also": [
+"Healing Tide Totem"
+],
+"group": "Cooldowns",
+"seconds": 0.791
+},
+{
+"file": "Tremor",
+"said": "Tremor",
+"also": [
+"Tremor Totem"
+],
+"group": "Cooldowns",
+"seconds": 0.556
+},
+{
+"file": "DieByTheSword",
+"said": "Die by the sword",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.026
+},
+{
+"file": "Rally",
+"said": "Rally",
+"also": [
+"Rallying Cry"
+],
+"group": "Cooldowns",
+"seconds": 0.571
+},
+{
+"file": "FieryBrand",
+"said": "Fiery brand",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.001
+},
+{
+"file": "Paradox",
+"said": "Paradox",
+"also": [
+"Spatial Paradox"
+],
+"group": "Cooldowns",
+"seconds": 0.846
+},
+{
+"file": "Ascendance",
+"said": "Ascendance",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.896
+},
+{
+"file": "IceboundFortitude",
+"said": "Icebound Fortitude",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.226
+},
+{
+"file": "VampiricBlood",
+"said": "Vampiric Blood",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.971
+},
+{
+"file": "DancingRuneWeapon",
+"said": "Dancing Rune Weapon",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.111
+},
+{
+"file": "DeathPact",
+"said": "Death Pact",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.736
+},
+{
+"file": "Blur",
+"said": "Blur",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.436
+},
+{
+"file": "Metamorphosis",
+"said": "Metamorphosis",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.061
+},
+{
+"file": "Innervate",
+"said": "Innervate",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.596
+},
+{
+"file": "Barkskin",
+"said": "Barkskin",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.736
+},
+{
+"file": "TimeSpiral",
+"said": "Time Spiral",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.881
+},
+{
+"file": "Exhilaration",
+"said": "Exhilaration",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.946
+},
+{
+"file": "SurvivalOfTheFittest",
+"said": "Survival of the Fittest",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.451
+},
+{
+"file": "IceCold",
+"said": "Ice Cold",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.851
+},
+{
+"file": "AlterTime",
+"said": "Alter Time",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.781
+},
+{
+"file": "Revival",
+"said": "Revival",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.706
+},
+{
+"file": "Restoral",
+"said": "Restoral",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.751
+},
+{
+"file": "DivineProtection",
+"said": "Divine Protection",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.136
+},
+{
+"file": "ArdentDefender",
+"said": "Ardent Defender",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.961
+},
+{
+"file": "ShieldOfVengeance",
+"said": "Shield of Vengeance",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.076
+},
+{
+"file": "Apotheosis",
+"said": "Apotheosis",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.031
+},
+{
+"file": "Evangelism",
+"said": "Evangelism",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.906
+},
+{
+"file": "Dispersion",
+"said": "Dispersion",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.786
+},
+{
+"file": "DesperatePrayer",
+"said": "Desperate Prayer",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.946
+},
+{
+"file": "Evasion",
+"said": "Evasion",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.671
+},
+{
+"file": "AstralShift",
+"said": "Astral Shift",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.951
+},
+{
+"file": "UnendingResolve",
+"said": "Unending Resolve",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.041
+},
+{
+"file": "DarkPact",
+"said": "Dark Pact",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.781
+},
+{
+"file": "ShieldWall",
+"said": "Shield Wall",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.886
+},
+{
+"file": "LastStand",
+"said": "Last Stand",
+"also": [],
+"group": "Cooldowns",
+"seconds": 0.976
+},
+{
+"file": "EnragedRegeneration",
+"said": "Enraged Regeneration",
+"also": [],
+"group": "Cooldowns",
+"seconds": 1.471
+}
+]

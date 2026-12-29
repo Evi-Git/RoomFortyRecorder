@@ -97,6 +97,21 @@ const controls = (root: Element) =>
     .sort();
 
 describe('plan line settings', () => {
+  it('suggests the pack’s alert sounds once, after the built-in ones', () => {
+    const cds = { c1: { ...plan.cds.c1, soundName: 'Toolkit: Glass tap' } };
+    const { view } = show(<ReminderSettings ids={['c1']} />, {
+      plan: { ...plan, cds },
+      doc: { plan: { ...plan, cds }, send: jest.fn() },
+    } as unknown as Partial<PlanEditor>);
+    const offered = [...view.container.querySelectorAll('datalist option')].map(
+      (o) => o.getAttribute('value'),
+    );
+    expect(offered.indexOf('Toolkit: Glass tap')).toBe(
+      offered.indexOf('PvP Queue Ready') + 1,
+    );
+    expect(offered.filter((n) => n === 'Toolkit: Glass tap')).toHaveLength(1);
+  });
+
   it('one change on five lines is one send', () => {
     const { send } = show(<ReminderSettings ids={FIVE} />);
     fireEvent.change(box('Style'), { target: { value: 'icon' } });

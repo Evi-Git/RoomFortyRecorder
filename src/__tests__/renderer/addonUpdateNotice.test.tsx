@@ -85,4 +85,21 @@ describe('AddonUpdateNotice', () => {
       description: 'Restart WoW to load it. /reload is not enough this time.',
     });
   });
+
+  test('the same addon version again means only the sounds changed', async () => {
+    const { addonNoticeText } = await import(
+      '../../renderer/addon/AddonUpdateNotice'
+    );
+    expect(
+      addonNoticeText({
+        from: '0.2.10',
+        to: '0.2.10',
+        needsGameRestart: true,
+        at: 1,
+      }),
+    ).toEqual({
+      title: 'Toolkit sounds updated',
+      description: 'Restart WoW to load it. /reload is not enough this time.',
+    });
+  });
 });

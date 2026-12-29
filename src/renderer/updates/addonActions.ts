@@ -38,6 +38,16 @@ export const installAddonsAndReport = async (
     return;
   }
   setConfig((prev) => ({ ...prev, addonAutoSync: res.data.autoSync }));
+  const sounds = res.data.addons.find((a) => a.id === 'RoomForty_Sounds');
+  if (sounds && sounds.state !== 'installed') {
+    toast({
+      title: "Some of the addon's sounds weren't installed",
+      description:
+        'The app tries again by itself. If it stays like this, close WoW and install again.',
+      variant: 'destructive',
+    });
+    return;
+  }
   const ver = res.data.installedVersion ? ` v${res.data.installedVersion}` : '';
   // A version change already got the app-wide toast with the right
   // /reload-or-restart advice (`AddonUpdateNotice`); only add what it

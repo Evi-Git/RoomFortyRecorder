@@ -570,6 +570,7 @@ Reminder editor (`TimelineEditor.lua`):
   `audio.countdownEnabled` off still silences them all, and Warning Style "Sound
   file" still plays before every line. The numbers on screen don't depend on any
   of these.
+- Our voice clips are at the end of the editor's sound list ("Toolkit voice: Rally").
 - The spell list (`TimelineSpellbook.lua`) is read from your spellbook when the
   editor opens. If that fails, type the spell ID.
 
@@ -584,6 +585,24 @@ Simulate:
 - It never counts as the loaded plan, so nothing is pushed while it runs. Stop,
   a pull timer, a ready check, combat, an encounter, closing the window,
   switching boss and Preview / Unlock all end it and restore the loaded boss.
+
+## Our sounds
+
+`RoomForty_Sounds` is a folder of its own (voice clips, alert sounds and an index)
+that comes with the Toolkit app, not with addon releases. `RoomForty/Sounds.lua`
+reads its index. Without the folder everything sounds as it did before.
+
+- **Countdowns** always use our recorded numbers, whatever the voice settings.
+- **Sound at Zero** (`audio.countdownEnd`, default "Toolkit: Target (low)", or None)
+  plays 0.15 s before the line, together with its callout, and only after a
+  countdown that was heard (a callout more than 0.3 s early ends it without a 0).
+- **Callout Voice** (`audio.voice`): Windows speech (default), or the Toolkit voice:
+  then a callout one of our clips says word for word plays that clip, and Windows
+  speech reads the rest.
+- A voice clip can also be picked as the sound of one line. A clip waits its turn
+  like speech, so callouts and numbers don't talk over each other.
+- The alert sounds are in every sound list, by kind from quiet to loud, and in
+  SharedMedia for other addons. The voice clips are not.
 
 ## Boss timers
 

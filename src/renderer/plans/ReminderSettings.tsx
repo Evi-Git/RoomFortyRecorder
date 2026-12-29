@@ -29,6 +29,7 @@ import type { CollabOp } from './model';
 import { cdName, planText } from './planItems';
 import { planSpell } from './spells';
 import { classLabel } from './timeline/geometry';
+import { TOOLKIT_SOUNDS } from './toolkitSounds';
 
 export type ReminderSettingsProps = {
   /** The cooldowns and notes to change: only ones this person may edit. */
@@ -235,7 +236,12 @@ const Fields = ({ ids }: ReminderSettingsProps) => {
         .filter((n): n is string => !!n),
     ),
   ]
-    .filter((n) => n !== NO_SOUND && !BUILTIN_SOUNDS.includes(n))
+    .filter(
+      (n) =>
+        n !== NO_SOUND &&
+        !BUILTIN_SOUNDS.includes(n) &&
+        !TOOLKIT_SOUNDS.includes(n),
+    )
     .sort((a, b) => a.localeCompare(b));
 
   const resets = resetLines(doc.plan, ids);
@@ -514,9 +520,11 @@ const Fields = ({ ids }: ReminderSettingsProps) => {
           />
         </label>
         <datalist id={`${uid}-sounds`}>
-          {[NO_SOUND, ...BUILTIN_SOUNDS, ...soundNames].map((n) => (
-            <option key={n} value={n} />
-          ))}
+          {[NO_SOUND, ...BUILTIN_SOUNDS, ...TOOLKIT_SOUNDS, ...soundNames].map(
+            (n) => (
+              <option key={n} value={n} />
+            ),
+          )}
         </datalist>
         <p className={help}>
           A sound replaces the voice. The name from the raider&apos;s sound
