@@ -227,6 +227,28 @@ test("Timer log: only boss timers of this pull, and how each one ended", functio
   end)
 end)
 
+test("Timer log: a timer the server would refuse is left out, not the whole pull (#368 A3)", function()
+  game(nil, function(g)
+    g.pullStart()
+    g.add(20)
+    g.add(900)
+    g.add(900.4) -- a long berserk
+    g.add(0.004) -- 0 once rounded
+    local odd = g.add(30, { elapsed = 30 }) -- says it has no time left as it arrives
+    g.state(odd, 2)
+    g.at(30)
+    g.pullEnd(0)
+    same(g.pulls()[1].timers, { { 0, 20, 30, 3 }, { 0, 900, 30, 3 } }, "timers")
+    g.zero = g.now + 10
+    g.at(0)
+    g.pullStart()
+    g.add(1000)
+    g.at(30)
+    g.pullEnd(0)
+    assertEqual(#g.pulls(), 1, "nothing left to send")
+  end)
+end)
+
 test("Timer log: 300 timers a pull and the 40 newest pulls", function()
   game({ db = { timerLog = { v = 2, pulls = "x" } } }, function(g)
     for n = 1, 42 do
@@ -468,14 +490,33 @@ test("Phases: an intermission is 2.5", function()
   end)
 end)
 
-test("Phases: a boss mod that has reported wins; a loaded one that hasn't, doesn't", function()
-  game({ timerLengths = contractBundle(), bigwigs = true }, function(g)
+test("Phases: with a boss mod loaded learned starts change nothing (#368 A1)", function()
+  -- Phase 1, an intermission, phase 2; the mod says nothing until its stage 2.
+  local bundle = contractBundle()
+  bundle["3010-15"].phases = { { 1.5, { 8, 40 }, 4, 1 }, { 2, { 17, 33 }, 4, 1 } }
+  local saved = { casts = {}, abilities = {}, phases = {
+    { n = 1, t = 0, label = "Phase 1" }, { n = 2, t = 60, label = "Intermission" }, { n = 3, t = 90, label = "Phase 2" },
+  } }
+  game({ timerLengths = bundle, timeline = saved, bigwigs = true }, function(g)
+    local seen = changes(g)
+    g.RF.EncounterBus.NumberPhases(saved.phases)
     g.pullStart()
     batch(g, 8, 40)
-    assertEqual(g.bus.phaseSource, "timers")
-    g.stage(2) -- the boss mod's word for the phase we are in
-    assertEqual(g.bus.phase, 2)
-    assertEqual(g.bus.phaseSource, "bigwigs")
+    assertEqual(#seen, 0)
+    assertEqual(g.bus.phaseSource, "pull")
+    assertEqual(g.bus.realPhase, 1)
+    assertFalse(g.RF.Timers.Learned.ListensForPhases())
+    -- The saved times go on as if nothing was learned.
+    g.at(61)
+    g.RF.EncounterBus.CheckTimelinePhases(saved.phases, g.now)
+    assertEqual(g.bus.phase, 1.5)
+    assertEqual(g.bus.phaseSource, "timeline")
+  end)
+  -- Without one the same timers do move the clock.
+  game({ timerLengths = bundle, timeline = saved }, function(g)
+    g.pullStart()
+    batch(g, 8, 40)
+    assertEqual(g.bus.phase, 1.5)
   end)
   game({ timerLengths = contractBundle(), bigwigs = true }, function(g)
     g.pullStart()
@@ -509,6 +550,21 @@ test("Phases: the saved times don't overtake a learned start", function()
     g.at(400)
     check(g)
     assertEqual(g.bus.phase, 2, "phase 3 is learned: wait for it")
+  end)
+end)
+
+test("Phases: switched off after a learned start, the saved times go on (#368 A2)", function()
+  local bundle = contractBundle()
+  bundle["3010-15"].phases = { { 2, { 8, 40 }, 4, 1 }, { 3, { 17 }, 3, 1 } }
+  game({ timerLengths = bundle }, function(g)
+    savedPhases(g)
+    g.pullStart()
+    g.at(50)
+    batch(g, 8, 40)
+    g.RF.Profile.SetOverride("timers.useLearned", false)
+    g.at(400)
+    check(g)
+    assertEqual(g.bus.phase, 3)
   end)
 end)
 

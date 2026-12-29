@@ -11,6 +11,8 @@ local MIN_SECONDS = 20
 -- A timer this long before ENCOUNTER_START belongs to the pull.
 local EARLY = 1
 local MAX_PULLS, MAX_TIMERS = 40, 300
+-- What the Toolkit and the server accept; they drop a whole pull for one timer outside.
+local EARLIEST, LATEST, LONGEST = -5, 3700, 900
 local DIFFICULTIES = { [14] = true, [15] = true, [16] = true, [17] = true }
 local CAST, CANCELED, RUNNING = 1, 2, 3
 -- EncounterTimelineEventState
@@ -111,6 +113,19 @@ local function round(value, scale)
   return math.floor(value * scale + 0.5) / scale
 end
 
+-- `{ at, duration, ended, how }` as it is saved, or nil for one nobody would accept.
+local function entry(timer, clock, now)
+  local how, ended = timer.how, timer.closed
+  -- What Blizzard closes on the frame the fight ends was still running.
+  if not how or ended >= now then how, ended = RUNNING, now end
+  local at, duration = round(timer.began - clock, 100), round(timer.duration, 100)
+  ended = round(ended - clock, 100)
+  if at < EARLIEST or at > LATEST or ended < EARLIEST or ended > LATEST or duration <= 0 or duration > LONGEST then
+    return nil
+  end
+  return { at, duration, ended, how }
+end
+
 local function build()
   if type(GetBuildInfo) ~= "function" then return "" end
   local version, number = GetBuildInfo()
@@ -153,16 +168,15 @@ function Recorder.Ended(info)
   local timers, known = {}, 0
   for i = 1, #done.timers do
     local timer = done.timers[i]
-    local how, ended = timer.how, timer.closed
-    -- What Blizzard closes on the frame the fight ends was still running.
-    if not how or ended >= now then how, ended = RUNNING, now end
-    timers[i] = { round(timer.began - done.clock, 100), round(timer.duration, 100), round(ended - done.clock, 100), how }
+    local row = entry(timer, done.clock, now)
+    timers[#timers + 1] = row
     local learned = Timers.Learned
-    if RF.Profile.Get("timers.useLearned")
+    if row and RF.Profile.Get("timers.useLearned")
       and learned.Find(done.encounterId, done.difficultyId, timer.stage, timer.duration) then
       known = known + 1
     end
   end
+  if #timers == 0 then return end
   last = { seen = #timers, known = known }
   local pulls = saved()
   pulls[#pulls + 1] = {
