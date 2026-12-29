@@ -580,7 +580,7 @@ Reminder editor (`TimelineEditor.lua`):
   `audio.countdownEnabled` off still silences them all, and Warning Style "Sound
   file" still plays before every line. The numbers on screen don't depend on any
   of these.
-- Our voice clips are at the end of the editor's sound list ("Toolkit voice: Rally").
+- Our voice clips are at the end of the editor's sound list ("Rally -Toolkit voice").
 - The spell list (`TimelineSpellbook.lua`) is read from your spellbook when the
   editor opens. If that fails, type the spell ID.
 

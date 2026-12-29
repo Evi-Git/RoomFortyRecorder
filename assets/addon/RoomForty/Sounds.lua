@@ -16,9 +16,16 @@ local COUNTDOWN_PREFIX = "RF Countdown "
 
 local index, indexedPack = nil, nil
 
+local plainNames = {} -- by name: a sound list asks for thousands at a time
+
 -- SharedMedia has our names in color, plans and settings have them plain.
 local function lookup(name)
-  return string.lower((string.gsub(string.gsub(name, "|[cC]%x%x%x%x%x%x%x%x", ""), "|[rR]", "")))
+  local plain = plainNames[name]
+  if not plain then
+    plain = string.lower((string.gsub(string.gsub(name, "|[cC]%x%x%x%x%x%x%x%x", ""), "|[rR]", "")))
+    plainNames[name] = plain
+  end
+  return plain
 end
 
 --- A callout text as the index has it: lower case, letters and digits only. Nil for a text

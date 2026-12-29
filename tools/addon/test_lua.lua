@@ -11442,6 +11442,18 @@ local function qolDisplayTests(env)
     assertEqual(drop.label:GetText(), "Nowhere")
     row.resetBtn:GetScript("OnClick")(row.resetBtn)
     assertEqual(MRF.Profile.Get("qol.combatLogIn"), "raidMythic,raidHeroic")
+    -- Sound lists open wider than their button; the rows are shared with other kinds.
+    MRF.Settings.Open("Core", "Audio & Muter")
+    local widths = {}
+    for _, r in ipairs(_G.RoomFortySettingsFrame.rowPool) do
+      if r:IsShown() and r.dropdown:IsShown() then
+        r.dropdown:GetScript("OnClick")(r.dropdown)
+        widths[r.label:GetText()] = r.dropdown.menu:GetWidth()
+        MRF.Widgets.CloseAllDropdowns()
+      end
+    end
+    assertEqual(widths["Warning Sound"], 300)
+    assertEqual(widths["Audio Channel"], 186)
     -- The same row on another page is a list with one choice again.
     MRF.Settings.Open("Core", "Appearance & Media")
     for _, r in ipairs(_G.RoomFortySettingsFrame.rowPool) do
