@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.201] - 2026-12-29
+**Guild server update needed:** after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. The rest of this update works without it.
+
+**Addon users:** restart WoW once after this update (addon `v0.2.10` and the new sounds). A `/reload` is not enough, because there are new files.
+### Added
+- **Our own sounds:** countdowns use a recorded voice, with a short sound at zero, and 175 new alert sounds are in every sound list. Callouts still use Windows speech unless you pick the Toolkit voice in `/tk`. The Toolkit installs the sounds with the addon.
+- **Boss timers in the game (off until you switch them on):** bars, big text and warnings, in place of BigWigs or DBM. `/tk timers on` starts them, `/tk timers test` shows them and `/tk timers bosses` sets what each ability does. Keep BigWigs or DBM installed for now; while one of them runs, reminders and Blizzard's own timers work as before.
+- **The combat log starts by itself** in Heroic and Mythic raids and stops when you leave. In `/tk`, under QoL > Combat Log, you choose where: other raids, dungeons, delves or PvP. A log you started yourself is never stopped.
+- **`/pull` and `/break`** work without BigWigs or DBM.
+- **Boss timers learn from our raids.** The game hides which ability a timer is, but not how long it is. The addon notes the lengths, and the server compares them with the combat log. No names are saved.
+
 ## [1.9.200] - 2026-12-28
 **Guild server update needed:** after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. The rest of this update works without it.
 

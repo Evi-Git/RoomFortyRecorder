@@ -8,6 +8,18 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.10] - 2026-12-29
+Comes with Toolkit 1.9.201. **Restart WoW once:** there are new files, and the new sounds come from the Toolkit.
+### Added
+- **Recorded countdown** with a sound at zero (**Sound at Zero** changes it or turns it off), **Callout Voice** to use the Toolkit voice for callouts, and 175 alert sounds in every sound list. Without the sound files everything sounds as before.
+- **Boss timers, off until `/tk timers on`:** bars, big text for the last seconds and boss warnings. Move them with `/tk unlock`. `/tk timers bosses` sets bar, big text, message, color, sounds, countdown and name for each ability, also for a boss we never pulled. With BigWigs or DBM loaded, Blizzard's own timers stay as they are.
+- **Timer lengths are noted** in raid boss pulls, so the server can learn which ability a timer is. Numbers only, no names. `/tk timers check` shows how many timers were known.
+- **Phases without BigWigs or DBM:** reminders can follow a phase the server has learned.
+- **Combat Log page** (`/tk`, QoL): on by itself in Heroic and Mythic raids, with a list to tick other raids, dungeons, delves and PvP.
+- **`/pull` and `/break`**, unless BigWigs, DBM or another addon has them, and optional victory and wipe sounds.
+### Changed
+- Settings with several choices are a list you tick, and it stays open while you do.
+
 ## [0.2.9] - 2026-12-28
 Comes with Toolkit 1.9.200. A `/reload` is enough after 0.2.8.
 ### Added
