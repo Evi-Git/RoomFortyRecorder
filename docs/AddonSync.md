@@ -763,16 +763,17 @@ cast, the first one on a tie.
 
 - A stored pull is matched to one of the guild's recorded pulls: same boss and
   difficulty, both a kill or both a wipe, length within 2 s, start within 120 s;
-  two that fit match neither. Its boss timeline gives the casts. A wipe with a
-  full log and no timeline gets one built in the background. A pull nobody
-  recorded is looked for again for a day. The server learns at start, so the
+  where two fit, on either side, none match. Its boss timeline gives the casts. A
+  wipe with a full log and no timeline gets one built in the background. A pull
+  with no recording or no full log yet is looked for again for a day. The server learns at start, so the
   first bundle doesn't wait for it.
 - A timer that ended in a cast may be any boss cast or cast start within 1.5 s.
   Per length and phase, the winner is the spell that explains the most timers at
   a steady offset (within 0.5 s of its median). Two spell ids of one name are one
   ability; a tie between two names gives no row. Two or more phases that are each
   `sure` of the same winner, with no phase that has another one or explains fewer
-  than 9 of 10 timers, give one row with stage `0` (any phase); otherwise each
+  than 9 of 10 timers, give one row with stage `0` (any phase) if that row is
+  `sure` as well; otherwise each
   phase has its own row and counts only there.
 - `seen` counts the timers, `right` those explained by a winner learned without
   that pull. `sure` needs 2 or more pulls, `seen` of 3 or more and `right`/`seen`

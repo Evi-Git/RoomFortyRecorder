@@ -197,10 +197,15 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
     const used = new Map(); // recorded pull id -> its timeline's revision
     const learnFrom = [];
     let missing = false;
-    for (const stored of file.pulls) {
-      const match = matchPull(stored, recorded);
-      if (!match || used.has(match.id)) {
-        missing ||= !match && now() / 1000 - stored.startedAt < RECHECK_SECONDS;
+    const matches = file.pulls.map((stored) => matchPull(stored, recorded));
+    const fits = new Map(); // recorded pull id -> how many stored pulls fit it
+    for (const match of matches) if (match) fits.set(match.id, (fits.get(match.id) ?? 0) + 1);
+    for (const [i, stored] of file.pulls.entries()) {
+      const match = matches[i];
+      const recent = now() / 1000 - stored.startedAt < RECHECK_SECONDS;
+      // Two that fit one recorded pull: the other one's recording isn't here yet.
+      if (!match || fits.get(match.id) > 1) {
+        missing ||= recent;
         continue;
       }
       used.set(match.id, timelines.revisionOf(match.id));
@@ -210,11 +215,12 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
         used.set(match.id, timeline.rev);
         learnFrom.push({ seconds: stored.seconds, timers: stored.timers, casts: timeline.casts, phases: timeline.phases });
       } else if (match.hasFull) {
-        // Wipes have no timeline until someone asks: build it while the log is
-        // there. Without a log there is nothing to wait for: should a timeline
-        // turn up all the same, its revision tells.
+        // Wipes have no timeline until someone asks: build it while the log is there.
         missing = true;
         timelines.want(match);
+      } else {
+        // The full log comes after the pull itself; an old pull's is gone.
+        missing ||= recent;
       }
     }
     return { entry: learnTimers(learnFrom), used, missing };

@@ -197,7 +197,9 @@ const learnLengths = (pulls) => {
     const { ability } = stages[0].winner ?? {};
     const agreed = stages.filter((s) => s.row?.[5] === 1).length >= 2 && stages.every((s) => s.winner?.ability === ability && s.hits >= SURE - EPS);
     const whole = agreed ? winnerOf(all) : null;
-    if (whole && whole.ability === ability) rows.push(rowOf(length, 0, all, whole));
+    const any = whole && whole.ability === ability ? rowOf(length, 0, all, whole) : null;
+    // Its casts may come at another moment in each phase: then both rows stay.
+    if (any?.[5] === 1) rows.push(any);
     else for (const s of stages) if (s.row) rows.push(s.row);
   }
   return rows.sort((a, b) => a[0] - b[0] || a[2] - b[2]);

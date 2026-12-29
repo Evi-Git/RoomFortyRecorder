@@ -233,6 +233,37 @@ test('pulls that can never be learned from are not looked at again and again', a
   assert.equal(looks, last);
 });
 
+test('a wipe whose full log comes later still gets its timeline', async (t) => {
+  let clock = NOW;
+  const lately = NOW / 1000 - 600;
+  const wipe = recorded('p1', lately, 0, { hasFull: false });
+  const timelines = fakeTimelines();
+  const { store, post } = await setup(t, { pulls: [wipe], timelines, now: () => clock });
+  await post({ v: 1, pulls: [pull(lately)] });
+  await store.bundlePart();
+  assert.deepEqual(timelines.wanted, []);
+  wipe.hasFull = true;
+  clock += 6 * 60 * 1000;
+  await store.bundlePart();
+  assert.deepEqual(timelines.wanted, ['p1']);
+});
+
+test('two pulls that fit one recorded pull both wait', async (t) => {
+  let clock = NOW;
+  const lately = NOW / 1000 - 3600;
+  const pulls = [recorded('first', lately)];
+  const timelines = fakeTimelines({ first: timeline(), third: timeline() });
+  const { store, post } = await setup(t, { pulls, timelines, now: () => clock });
+  // The same length, 90 s apart; the second one's recording isn't here yet.
+  await post({ v: 1, pulls: [pull(lately), pull(lately + 90)] });
+  assert.deepEqual(await store.bundlePart(), {});
+  // Others of that boss teach as before.
+  await post({ v: 1, pulls: [pull(lately + 1000)] });
+  pulls.push(recorded('third', lately + 1000));
+  clock += 6 * 60 * 1000;
+  assert.equal((await store.bundlePart())['3010-15'].pulls, 1);
+});
+
 test('one bundle looks at a limited number of bosses, and warming does its work ahead', async (t) => {
   let looks = 0;
   // Nothing recorded: no boss teaches anything.

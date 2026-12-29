@@ -141,6 +141,19 @@ test('a chance hit in a phase hardly seen does not make a length sure in every p
   const third = [...PHASES, { n: 3, t: 160, label: 'Phase 3' }];
   const list = [late([[110, A], [130, A], [165, A], [170, null]]), late([[110, A]]), early()].map((p) => ({ ...p, phases: third }));
   assert.deepEqual(learnTimers(list).lengths, [[20, A, 1, 12, 12, 1], [20, A, 2, 3, 3, 1], [20, A, 3, 2, 1, 0]]);
+  // And with a third phase where it is another spell.
+  const other = [late([[110, A], [130, A], [165, B]]), late([[110, A]]), early()].map((p) => ({ ...p, phases: third }));
+  assert.deepEqual(learnTimers(other).lengths, [[20, A, 1, 12, 12, 1], [20, A, 2, 3, 3, 1], [20, B, 3, 1, 1, 0]]);
+});
+
+test('sure in two phases but at another moment after the timer: each phase keeps its own row', () => {
+  const list = [0, 1, 2].map(() => ({
+    seconds: 200,
+    phases: PHASES,
+    timers: [0, 20, 40, 60, 110].map((t) => timer(t, 20)),
+    casts: [20, 40, 60, 80, 130.7].map((t) => cast(t, A)),
+  }));
+  assert.deepEqual(learnTimers(list).lengths, [[20, A, 1, 12, 12, 1], [20, A, 2, 3, 3, 1]]);
 });
 
 test('two spells that fit equally well are no answer', () => {
