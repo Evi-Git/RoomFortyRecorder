@@ -272,6 +272,30 @@ describe('Addon card', () => {
     );
   });
 
+  test('an install whose sounds failed is no success', async () => {
+    addonMock.status = addon({ addons: [row('modified')] });
+    addonMock.installAddons.mockResolvedValue({
+      ok: true,
+      data: addon({
+        addons: [
+          row('installed'),
+          { ...row('updateAvailable'), id: 'RoomForty_Sounds' },
+        ],
+      }),
+    });
+    const { view } = await open();
+    await act(async () => {
+      fireEvent.click(view.getByText('Repair addons'));
+    });
+    expect(mockToast).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Some of the addon's sounds weren't installed",
+        variant: 'destructive',
+      }),
+    );
+  });
+
   test('a failed install says so', async () => {
     addonMock.status = addon({ addons: [row('modified')] });
     addonMock.installAddons.mockResolvedValue({ ok: false, error: 'locked' });
