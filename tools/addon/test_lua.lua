@@ -6415,13 +6415,15 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       -- A voice clip is a voice already: it is what plays.
       _G.RoomForty_SoundPack = { format = 1, voice = { { "Rally", 0.5, "Voice\\Rally.ogg", "rally" } }, alerts = {} }
       local ok, err = pcall(function()
-        d.sound:SetValue("Toolkit voice: Rally")
-        says("Toolkit voice: Rally", "You hear the sound Toolkit voice: Rally instead of the voice when it's due.")
+        d.sound:SetValue("Rally -Toolkit voice")
+        local gold = "|cffe8b450Rally -Toolkit voice|r"
+        says(gold, "You hear the sound " .. gold .. " instead of the voice when it's due.")
+        assertEqual(d.sound:GetValue(), "Rally -Toolkit voice", "saved without the color")
         local _, lines = Canvas.Describe({ phases = {} }, { kind = "mine" },
-          { line = { isMine = true, text = "Move", absT = 90, soundName = "Toolkit voice: Rally" }, label = "Move" })
+          { line = { isMine = true, text = "Move", absT = 90, soundName = "Rally -Toolkit voice" }, label = "Move" })
         local all = {}
         for i, l in ipairs(lines) do all[i] = l.text end
-        assertTrue(string.find(table.concat(all, "|"), "Sound: Toolkit voice: Rally", 1, true) ~= nil, table.concat(all, "|"))
+        assertTrue(string.find(table.concat(all, "|"), "Sound: " .. gold, 1, true) ~= nil, table.concat(all, "|"))
       end)
       _G.RoomForty_SoundPack = nil
       MRF.Profile.SetOverride("audio.ttsOverSound", false)
@@ -6472,7 +6474,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(next(_G.RoomFortyDB.personalReminders), nil)
     end)
 
-    editorTest("6.8 sound list: our alerts with their kind, our voice clips at the end", function()
+    editorTest("6.8 sound list: ours in color with the sound first, our voice clips at the end, found by typing toolkit", function()
       _G.RoomForty_SoundPack = { format = 1, voice = { { "Rally", 0.5, "Voice\\Rally.ogg", "rally" } },
         alerts = { { "Siren", "Warning", "Alerts\\siren.ogg" } } }
       open()
@@ -6480,8 +6482,10 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       local options, labels = ed().drops.sound._options, {}
       for _, o in ipairs(options) do labels[o[1]] = o[2] end
       _G.RoomForty_SoundPack = nil
-      assertEqual(labels["Toolkit: Siren"], "Toolkit: Warning \194\183 Siren")
-      assertEqual(options[#options][1], "Toolkit voice: Rally")
+      assertEqual(labels["Siren -Toolkit"], "|cffe8b450Siren -Toolkit|r")
+      assertEqual(labels["Raid Warning"], "Raid Warning")
+      assertTrue(MRF.Widgets.MatchesSearch(labels["Siren -Toolkit"], "toolkit sir"))
+      assertEqual(options[#options][1], "Rally -Toolkit voice")
     end)
 
     editorTest("sound list: type to find a sound, Enter takes the first, Escape closes only the list", function()

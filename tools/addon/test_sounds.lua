@@ -77,7 +77,7 @@ test("6.8 sound at 0: only after a countdown that was heard; None and another so
     assertEqual(g.files(), "3 2 1")
   end)
   withPack({ plans = cue(10, 3) }, function(g)
-    g.RF.Profile.SetOverride("audio.countdownEnd", "Toolkit: Siren")
+    g.RF.Profile.SetOverride("audio.countdownEnd", "Siren -Toolkit")
     g.start(); g.run(14)
     assertEqual(g.files(), "3 2 1 siren")
   end)
@@ -88,7 +88,7 @@ test("6.8 sound at 0: only after a countdown that was heard; None and another so
       assertEqual(g.files(), "", off)
     end)
   end
-  withPack({ plans = cue(10, 3, { ttsDisabled = true, soundName = "Toolkit: Siren" }) }, function(g)
+  withPack({ plans = cue(10, 3, { ttsDisabled = true, soundName = "Siren -Toolkit" }) }, function(g)
     g.start(); g.run(14)
     assertEqual(g.files(), "3 2 1 siren target-low", "with the line's own sound too")
   end)
@@ -195,7 +195,7 @@ end)
 
 test("6.8 voice: a clip picked for a line plays with either voice, and with callouts off", function()
   for _, set in ipairs({ {}, { "audio.voice", "toolkit" }, { "audio.ttsEnabled", false }, { "audio.ttsOverSound", true } }) do
-    withPack({ plans = cue(10, nil, { soundName = "Toolkit voice: Rally" }) }, function(g)
+    withPack({ plans = cue(10, nil, { soundName = "Rally -Toolkit voice" }) }, function(g)
       if set[1] then g.RF.Profile.SetOverride(set[1], set[2]) end
       g.start(); g.run(14)
       assertEqual(g.files(), "Rally")
@@ -204,19 +204,19 @@ test("6.8 voice: a clip picked for a line plays with either voice, and with call
   end
   -- The file is gone: read out, or silent with callouts off, and the next one still comes.
   withPack({ plans = {}, missing = "Rally" }, function(g, A)
-    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally" })
+    A.PlayCue({ module = "Reminders", soundName = "Rally -Toolkit voice" })
     g.run(1)
     assertEqual(g.spoken[1].text, "Rally")
     g.RF.Profile.SetOverride("audio.ttsEnabled", false)
-    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally" })
-    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: AOE" })
+    A.PlayCue({ module = "Reminders", soundName = "Rally -Toolkit voice" })
+    A.PlayCue({ module = "Reminders", soundName = "AOE -Toolkit voice" })
     g.run(1)
     assertEqual(#g.spoken, 1)
     assertEqual(g.files(), "AOE")
     -- One that waits behind the missing file isn't stuck there.
     A.PlayCountdownTick(6, "Timers") -- so that both wait
-    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally" })
-    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: AOE" })
+    A.PlayCue({ module = "Reminders", soundName = "Rally -Toolkit voice" })
+    A.PlayCue({ module = "Reminders", soundName = "AOE -Toolkit voice" })
     g.run(2)
     assertEqual(g.files(), "AOE 6 AOE")
   end)
@@ -303,7 +303,7 @@ test("6.8 voice: Stop and the end of a fight stop a clip, not somebody else's sp
     assertTrue(g.played[#g.played].at - from >= 0.7)
     -- Stop in the editor finds a picked clip by its owner.
     g.run(1)
-    A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally", owner = "me" })
+    A.PlayCue({ module = "Reminders", soundName = "Rally -Toolkit voice", owner = "me" })
     assertTrue(A.HasSpeech("me"))
   end)
 end)
@@ -311,7 +311,7 @@ end)
 test("6.8 simulate: past the voice's speed picked clips are quiet, sounds play", function()
   local E
   for _, case in ipairs({ { 1, "Rally" }, { 10, "" } }) do
-    withPack({ plans = cue(5, nil, { soundName = "Toolkit voice: Rally", ttsDisabled = true }) }, function(g)
+    withPack({ plans = cue(5, nil, { soundName = "Rally -Toolkit voice", ttsDisabled = true }) }, function(g)
       E = g.Rem.Engine
       g.inEncounter = false
       E.SetSimSpeed(case[1])
@@ -354,7 +354,7 @@ test("6.8 without the folder, or with one from a later Toolkit, all is as before
       assertEqual(#g.spoken, 4, "3 2 1 and the callout")
       assertEqual(#g.RF.Sounds.Alerts() + #g.RF.Sounds.Voices(), 0)
       assertFalse(g.RF.Sounds.RegisterMedia())
-      assertEqual(A.PlayCue({ module = "Reminders", soundName = "Toolkit voice: Rally", ttsText = "Fallback" }), "tts")
+      assertEqual(A.PlayCue({ module = "Reminders", soundName = "Rally -Toolkit voice", ttsText = "Fallback" }), "tts")
     end)
   end
 end)
@@ -371,27 +371,30 @@ test("6.8 lists: alerts by kind, voice clips only where a line's sound is picked
     local registered = {}
     local lsm = {
       Register = function(_, kind, name, path) registered[#registered + 1] = kind .. ":" .. name .. "=" .. path end,
-      List = function() return { "None", "Toolkit: Siren", "Zed" } end,
+      List = function() return { "None", "Zed", "|cffe8b450Siren -Toolkit|r" } end,
       Fetch = function() return nil end,
     }
     _G.LibStub = function() return lsm end
     g.fire("PLAYER_LOGIN")
     assertEqual(#registered, 3, "alerts only")
-    assertEqual(registered[1], "sound:Toolkit: Glass tap=Interface\\AddOns\\RoomForty_Sounds\\Alerts\\glass-tap.ogg")
+    assertEqual(registered[1], "sound:|cffe8b450Glass tap -Toolkit|r=Interface\\AddOns\\RoomForty_Sounds\\Alerts\\glass-tap.ogg")
     local function names(withVoice)
       local out = {}
       for i, o in ipairs(g.RF.Theme.SoundOptions(withVoice)) do out[i] = o[1] end
       return table.concat(out, ",")
     end
     local plain = names()
-    assertTrue(string.find(plain, "Toolkit: Glass tap,Toolkit: Siren,Toolkit: Target (low),Zed", 1, true) ~= nil, plain)
+    assertTrue(string.find(plain, "Glass tap -Toolkit,Siren -Toolkit,Target (low) -Toolkit,Zed", 1, true) ~= nil, plain)
     assertFalse(string.find(plain, "voice", 1, true) ~= nil)
-    assertTrue(string.find(names(true), "Zed,Toolkit voice: Rally,Toolkit voice: AOE", 1, true) ~= nil)
+    assertTrue(string.find(names(true), "Zed,Rally -Toolkit voice,AOE -Toolkit voice", 1, true) ~= nil)
     for _, o in ipairs(g.RF.Theme.SoundOptions(true)) do
-      if o[1] == "Toolkit: Siren" then assertEqual(o[2], "Toolkit: Warning \194\183 Siren") end
+      if o[1] == "Siren -Toolkit" then assertEqual(o[2], "|cffe8b450Siren -Toolkit|r") end
     end
     -- Plans and pasted notes may lose the case.
-    assertEqual(g.RF.Theme.FetchSound("toolkit: siren"), "Interface\\AddOns\\RoomForty_Sounds\\Alerts\\siren.ogg")
+    local siren = "Interface\\AddOns\\RoomForty_Sounds\\Alerts\\siren.ogg"
+    assertEqual(g.RF.Theme.FetchSound("siren -toolkit"), siren)
+    assertEqual(g.RF.Theme.FetchSound("|cffe8b450Siren -Toolkit|r"), siren, "as SharedMedia names it")
+    assertEqual(g.RF.Sounds.Label("Zed"), "Zed")
   end)
 end)
 
@@ -414,7 +417,7 @@ test("6.8 the shipped pack: every number, the default 0, and the texts plans use
     assertEqual(S.Path(g.RF.Profile.Get("audio.countdownEnd")), "Interface\\AddOns\\RoomForty_Sounds\\" .. TARGET)
     for text, name in pairs({ ["Rallying Cry"] = "Rally", ["Power Word: Barrier"] = "Barrier", ["A.O.E"] = "AOE" }) do
       local clip = S.ClipFor(text)
-      assertEqual(clip and clip.name, "Toolkit voice: " .. name)
+      assertEqual(clip and clip.name, name .. " -Toolkit voice")
     end
     assertEqual(#S.Alerts(), 175)
     assertEqual(#S.Voices(), 609)

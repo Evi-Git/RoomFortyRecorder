@@ -603,7 +603,7 @@ that comes with the Toolkit app, not with addon releases. `RoomForty/Sounds.lua`
 reads its index. Without the folder everything sounds as it did before.
 
 - **Countdowns** always use our recorded numbers, whatever the voice settings.
-- **Sound at Zero** (`audio.countdownEnd`, default "Toolkit: Target (low)", or None)
+- **Sound at Zero** (`audio.countdownEnd`, default "Target (low) -Toolkit", or None)
   plays 0.15 s before the line, together with its callout, and only after a
   countdown that was heard (a callout more than 0.3 s early ends it without a 0).
 - **Callout Voice** (`audio.voice`): Windows speech (default), or the Toolkit voice:
@@ -612,7 +612,9 @@ reads its index. Without the folder everything sounds as it did before.
 - A voice clip can also be picked as the sound of one line. A clip waits its turn
   like speech, so callouts and numbers don't talk over each other.
 - The alert sounds are in every sound list, by kind from quiet to loud, and in
-  SharedMedia for other addons. The voice clips are not.
+  SharedMedia for other addons. The voice clips are not. A name is the sound, then
+  `-Toolkit` or `-Toolkit voice`; lists show ours in gold, plans and settings save
+  the plain name.
 
 ## Boss timers
 

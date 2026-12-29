@@ -8,11 +8,18 @@ local Sounds = {}
 RF.Sounds = Sounds
 
 local ROOT = "Interface\\AddOns\\RoomForty_Sounds\\"
-local ALERT_PREFIX = "Toolkit: "
-local VOICE_PREFIX = "Toolkit voice: "
+-- The sound first and who it is from after it, as other media packs name theirs.
+local ALERT_SUFFIX = " -Toolkit"
+local VOICE_SUFFIX = " -Toolkit voice"
+local COLOR = "|cffe8b450"
 local COUNTDOWN_PREFIX = "RF Countdown "
 
 local index, indexedPack = nil, nil
+
+-- SharedMedia has our names in color, plans and settings have them plain.
+local function lookup(name)
+  return string.lower((string.gsub(string.gsub(name, "|[cC]%x%x%x%x%x%x%x%x", ""), "|[rR]", "")))
+end
 
 --- A callout text as the index has it: lower case, letters and digits only. Nil for a text
 --- with other alphabets in it, since what is left could read as another callout.
@@ -26,21 +33,21 @@ end
 
 local function build(pack)
   local out = { byName = {}, byText = {}, numbers = {}, alerts = {}, voices = {} }
-  local function add(name, entry)
-    entry.name = name
-    out.byName[string.lower(name)] = entry
+  local function add(name, suffix, entry)
+    entry.name = name .. suffix
+    entry.label = COLOR .. entry.name .. "|r"
+    out.byName[string.lower(entry.name)] = entry
   end
   for i = 1, #pack.alerts do
     local row = pack.alerts[i]
-    local alert = { path = ROOT .. row[3], label = ALERT_PREFIX .. row[2] .. " \194\183 " .. row[1] }
-    add(ALERT_PREFIX .. row[1], alert)
+    local alert = { path = ROOT .. row[3] }
+    add(row[1], ALERT_SUFFIX, alert)
     out.alerts[#out.alerts + 1] = alert
   end
   for i = 1, #pack.voice do
     local row = pack.voice[i]
     local clip = { path = ROOT .. row[3], seconds = row[2], text = row[1] }
-    add(VOICE_PREFIX .. row[1], clip)
-    clip.label = clip.name
+    add(row[1], VOICE_SUFFIX, clip)
     out.voices[#out.voices + 1] = clip
     for k = 4, #row do
       out.byText[row[k]] = clip
@@ -66,17 +73,26 @@ local function get()
   return index
 end
 
+local function find(name)
+  local all = get()
+  return all and type(name) == "string" and not RF.IsSecret(name) and all.byName[lookup(name)] or nil
+end
+
 --- The file of one of our sounds by the name lists and plans use, or nil.
 function Sounds.Path(name)
-  local all = get()
-  local entry = all and type(name) == "string" and all.byName[string.lower(name)]
+  local entry = find(name)
   return entry and entry.path or nil
+end
+
+--- A sound's name as it shows: ours in our color, any other as it is.
+function Sounds.Label(name)
+  local entry = find(name)
+  return entry and entry.label or name
 end
 
 --- The voice clip behind a name picked from a list, or nil for any other sound.
 function Sounds.VoiceClip(name)
-  local all = get()
-  local entry = all and type(name) == "string" and all.byName[string.lower(name)]
+  local entry = find(name)
   return entry and entry.text and entry or nil
 end
 
@@ -105,8 +121,8 @@ function Sounds.Voices()
   return all and all.voices or {}
 end
 
---- Offer the alert sounds to other addons. Voice clips stay out: 609 names would bury
---- everyone's lists.
+--- Offer the alert sounds to other addons, in color: lists sort by name, so that also
+--- keeps ours together. Voice clips stay out: 609 names would bury everyone's lists.
 function Sounds.RegisterMedia()
   local ok, lsm = pcall(_G.LibStub, "LibSharedMedia-3.0", true)
   if not ok or not lsm or type(lsm.Register) ~= "function" then
@@ -114,7 +130,7 @@ function Sounds.RegisterMedia()
   end
   local alerts = Sounds.Alerts()
   for i = 1, #alerts do
-    pcall(lsm.Register, lsm, "sound", alerts[i].name, alerts[i].path)
+    pcall(lsm.Register, lsm, "sound", alerts[i].label, alerts[i].path)
   end
   return #alerts > 0
 end

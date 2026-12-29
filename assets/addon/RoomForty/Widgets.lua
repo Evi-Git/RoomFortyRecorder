@@ -1268,7 +1268,7 @@ function Widgets.CreateDropdown(parent, opts)
     local rowH = MENU_ROW_H
     local above = searching and SEARCH_H or 0
     local maxVisible = math.min(count, visibleRows())
-    local menuW = math.max(btn:GetWidth() or width, opts.menuWidth or width)
+    local menuW = math.max(btn:GetWidth() or width, btn._menuWidth or opts.menuWidth or width)
     menu:SetSize(menuW, above + math.max(rowH + 8, maxVisible * rowH + 8))
 
     if not menu.scrollWrap then
@@ -1375,6 +1375,11 @@ function Widgets.CreateDropdown(parent, opts)
   function btn:SetOptions(options)
     self._options = options or {}
     refreshBtn()
+  end
+
+  --- The least width of the menu, or nil for the usual one.
+  function btn:SetMenuWidth(least)
+    self._menuWidth = least
   end
 
   --- Several choices, as Profile.ToggleChoice saves them; `none` shows for no choice.

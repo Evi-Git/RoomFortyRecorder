@@ -75,7 +75,7 @@ describe('Sound pack manifest', () => {
     const alerts = index.slice(index.indexOf('  alerts = {'));
     expect(
       [...alerts.matchAll(/^ {4}\{ "([^"]+)"/gm)].map(
-        (m) => `Toolkit: ${m[1]}`,
+        (m) => `${m[1]} -Toolkit`,
       ),
     ).toEqual(TOOLKIT_SOUNDS);
   });

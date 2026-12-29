@@ -605,7 +605,8 @@ local function heard()
   local sound = c.sound ~= NO_SOUND and (c.sound ~= "" and c.sound or base.soundName) or nil
   local clip = sound and RF.Sounds and RF.Sounds.VoiceClip(sound)
   local voice = c.voice and (not sound or (not clip and setting("audio.ttsOverSound", false)))
-  local what = voice and "voice" or sound or c.sound == NO_SOUND and "off" or "raid warning sound"
+  local label = sound and (RF.Sounds and RF.Sounds.Label(sound) or sound)
+  local what = voice and "voice" or label or c.sound == NO_SOUND and "off" or "raid warning sound"
   local early = tonumber(RF.Trim(c.early)) or tonumber(base.ttsTimer) or 0
   local from = tonumber(c.countdown) or (draft.plan and draft.fixed.countdown) or Reminders.Engine.DefaultCountdown()
   local when = what ~= "off" and early > 0 and (", " .. early .. " s early") or ""
@@ -613,7 +614,7 @@ local function heard()
   if what == "off" then
     whole = "You hear nothing when it's due."
   else
-    whole = "You hear the " .. (voice and "voice" or sound and "sound " .. sound or what)
+    whole = "You hear the " .. (voice and "voice" or label and "sound " .. label or what)
       .. (sound and c.voice and not voice and " instead of the voice" or "")
       .. (early > 0 and " " .. early .. " s before it's due." or " when it's due.")
   end
@@ -1254,6 +1255,7 @@ end
 local function drop(row, key, x, width)
   local d = RF.Widgets.CreateDropdown(row, {
     width = width,
+    menuWidth = key == "sound" and 340 or nil, -- the longest names whole
     onChange = function(value)
       typed(key, value)
     end,

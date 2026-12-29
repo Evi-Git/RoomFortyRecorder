@@ -11,7 +11,7 @@ A bad release can't be pulled back: release a higher version with the fix or the
 ## [0.2.10] - 2026-12-29
 Comes with Toolkit 1.9.201. **Restart WoW once:** there are new files, and the new sounds come from the Toolkit.
 ### Added
-- **Recorded countdown** with a sound at zero (**Sound at Zero** changes it or turns it off), **Callout Voice** to use the Toolkit voice for callouts, and 175 alert sounds in every sound list. Without the sound files everything sounds as before.
+- **Recorded countdown** with a sound at zero (**Sound at Zero** changes it or turns it off), **Callout Voice** to use the Toolkit voice for callouts, and 175 alert sounds in every sound list. Ours are in gold and end in `-Toolkit`, so typing "toolkit" finds them. Without the sound files everything sounds as before.
 - **Boss timers, off until `/tk timers on`:** bars, big text for the last seconds and boss warnings. Move them with `/tk unlock`. `/tk timers bosses` sets bar, big text, message, color, sounds, countdown and name for each ability, also for a boss we never pulled. With BigWigs or DBM loaded, Blizzard's own timers stay as they are.
 - **Timer lengths are noted** in raid boss pulls, so the server can learn which ability a timer is. Numbers only, no names. `/tk timers check` shows how many timers were known.
 - **Phases without BigWigs or DBM:** reminders can follow a phase the server has learned.

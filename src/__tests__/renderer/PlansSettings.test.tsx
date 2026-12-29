@@ -98,7 +98,7 @@ const controls = (root: Element) =>
 
 describe('plan line settings', () => {
   it('suggests the pack’s alert sounds once, after the built-in ones', () => {
-    const cds = { c1: { ...plan.cds.c1, soundName: 'Toolkit: Glass tap' } };
+    const cds = { c1: { ...plan.cds.c1, soundName: 'Glass tap -Toolkit' } };
     const { view } = show(<ReminderSettings ids={['c1']} />, {
       plan: { ...plan, cds },
       doc: { plan: { ...plan, cds }, send: jest.fn() },
@@ -106,10 +106,10 @@ describe('plan line settings', () => {
     const offered = [...view.container.querySelectorAll('datalist option')].map(
       (o) => o.getAttribute('value'),
     );
-    expect(offered.indexOf('Toolkit: Glass tap')).toBe(
+    expect(offered.indexOf('Glass tap -Toolkit')).toBe(
       offered.indexOf('PvP Queue Ready') + 1,
     );
-    expect(offered.filter((n) => n === 'Toolkit: Glass tap')).toHaveLength(1);
+    expect(offered.filter((n) => n === 'Glass tap -Toolkit')).toHaveLength(1);
   });
 
   it('one change on five lines is one send', () => {

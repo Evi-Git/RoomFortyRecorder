@@ -77,11 +77,11 @@ end
 -- File sounds only: Blizzard can't play the game's built-in ones for a timer.
 local function soundOptions(current)
   local out, found = { { "", "None" } }, current == ""
-  for _, name in ipairs(RF.Theme.ListSounds()) do
-    local file, isKit = RF.Theme.FetchSound(name)
+  for _, option in ipairs(RF.Theme.SoundOptions()) do
+    local file, isKit = RF.Theme.FetchSound(option[1])
     if file and not isKit then
-      out[#out + 1] = { name, name }
-      found = found or name == current
+      out[#out + 1] = option
+      found = found or option[1] == current
     end
   end
   if not found then out[#out + 1] = { current, current .. " (missing)" } end
@@ -161,7 +161,7 @@ local function buildPanel(parent)
   for i, sound in ipairs(SOUNDS) do
     local field, y = sound[1], 66 + i * 30
     label(panel, y, sound[2])
-    local drop = RF.Widgets.CreateDropdown(panel, { width = 220, onChange = function(v)
+    local drop = RF.Widgets.CreateDropdown(panel, { width = 220, menuWidth = 300, onChange = function(v)
       change(field, v ~= "" and v or nil)
     end })
     at(drop, panel, 170, y + 2)
