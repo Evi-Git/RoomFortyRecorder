@@ -447,10 +447,13 @@ Nothing is sent for it beyond `L_GIVEN`.
 - **`/pull` and `/break`** do what `/tk pull` and `/tk break` do. They are ours only
   when no boss mod is loaded and no other addon has the word (checked just after
   login); a boss mod that registers it later still gets it.
-- **Combat log** (`qol.autoCombatLog`, on by default): turned on on entering a raid
-  and off 5 s after leaving it, with `advancedCombatLogging` set to 1 out of combat.
-  A log the player or another addon started is never turned off. If something turns
-  it off inside the raid, it comes back at the next pull timer or boss pull.
+- **Combat log** (`qol.autoCombatLog`, on by default): turned on on entering a kind
+  of place chosen in `qol.combatLogIn` (ids with commas between; Heroic and Mythic
+  raids by default) and off 5 s after leaving it, or after the choice is taken away.
+  `advancedCombatLogging` is set to 1 out of combat. Only a log we started is
+  stopped; a corpse run is not leaving. A log turned off by hand inside stays off
+  until the next pull. "Mythic+ Dungeons" starts in the Mythic dungeon, before the
+  key does. `qol.combatLogChat`: the line in chat.
 - **Quality of life** (`RoomForty_QoL`, settings `qol.*`): auto-repair, the battle
   res tracker and the combat timer are off by default. Battle res reads the shared
   charges of spell 20484; secret values only ever reach widgets. A module adds a

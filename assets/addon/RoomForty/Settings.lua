@@ -19,7 +19,7 @@ RF.Settings = Settings
 local PILLARS = {
   { id = "Core", pages = { "Appearance & Media", "Audio & Muter", "Profiles & Ready Check" } },
   { id = "Reminders", pages = { "Combat Displays", "Static Raid Note", "Live Push & Paste" } },
-  { id = "QoL", requiresModule = "QoL", pages = { "Raid Group Tools", "Consumables & Tooltips", "Repair & Fight Tools" } },
+  { id = "QoL", requiresModule = "QoL", pages = { "Raid Group Tools", "Consumables & Tooltips", "Combat Log", "Repair & Fight Tools" } },
   { id = "Timers", requiresModule = "Timers", pages = { "Module Status", "Bars and text" } },
   { id = "Loot", requiresModule = "Loot", pages = { "Module Status" } },
 }
@@ -39,7 +39,10 @@ local function liveTestLabel()
   return ui.liveTestRunning and "Stop Test" or "Run 25s Audio Test"
 end
 
-local function formatValue(v)
+local function formatValue(v, item)
+  if item.kind == "multi" then
+    return RF.Profile.ChoiceNames(v, item.options) or item.none
+  end
   if type(v) == "boolean" then
     return v and "On" or "Off"
   end
@@ -645,7 +648,7 @@ local function renderRows()
       row.resetBtn:Show()
       hasProvActions = true
     else
-      row.prov:SetText(string.format("|cfffbbf24Guild Updated:|r now %s%s", formatValue(guildVal), crumb))
+      row.prov:SetText(string.format("|cfffbbf24Guild Updated:|r now %s%s", formatValue(guildVal, item), crumb))
       row.keepBtn:SetLabel("Keep")
       row.keepBtn:SetScript("OnClick", function()
         RF.Profile.AcknowledgeGuildUpdate(item.key)
@@ -662,12 +665,40 @@ local function renderRows()
     end
 
     -- Control positioning: lift slightly when provenance buttons sit underneath
-    local ctrlY = hasProvActions and 10 or 0
+    local ctrlY = (hasProvActions or item.kind == "multi") and 10 or 0
     row.toggle:Hide()
     row.slider:Hide()
     row.dropdown:Hide()
     row.textInput:Hide()
     row.action:Hide()
+
+    -- Saves without drawing the page again, which would end a drag or close a menu.
+    local function saveInPlace(val)
+      ui.suppressFullRefresh = true
+      RF.Profile.SetOverride(item.key, val)
+      ui.suppressFullRefresh = false
+      refreshSyncPill()
+      refreshOverridesBtn()
+      local nextProv = RF.Profile.GetProvenance(item.key)
+      if nextProv == "override" then
+        row.prov:SetText("|cff38bdf8Personal Override|r" .. crumb)
+        row.stripe:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
+        row.stripe:Show()
+        row.resetBtn:SetLabel("Reset")
+        row.resetBtn:SetScript("OnClick", function()
+          RF.Profile.ResetToGuildDefault(item.key)
+          Settings.Refresh()
+        end)
+        row.resetBtn:Show()
+        row.keepBtn:Hide()
+      elseif nextProv == "guild" then
+        local dTag = (RF.Profile.IsGuildSupplied and RF.Profile.IsGuildSupplied(item.key)) and "Guild Default" or "Addon Default"
+        row.prov:SetText("|cff64748b" .. dTag .. "|r" .. crumb)
+        row.stripe:Hide()
+        row.resetBtn:Hide()
+        row.keepBtn:Hide()
+      end
+    end
 
     if item.kind == "button" then
       row.action:SetLabel(item.button)
@@ -705,32 +736,7 @@ local function renderRows()
         step = item.step or 1,
         value = curVal,
         disabled = locked,
-        onChange = function(val)
-          ui.suppressFullRefresh = true
-          RF.Profile.SetOverride(item.key, val)
-          ui.suppressFullRefresh = false
-          refreshSyncPill()
-          refreshOverridesBtn()
-          local nextProv = RF.Profile.GetProvenance(item.key)
-          if nextProv == "override" then
-            row.prov:SetText("|cff38bdf8Personal Override|r" .. crumb)
-            row.stripe:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
-            row.stripe:Show()
-            row.resetBtn:SetLabel("Reset")
-            row.resetBtn:SetScript("OnClick", function()
-              RF.Profile.ResetToGuildDefault(item.key)
-              Settings.Refresh()
-            end)
-            row.resetBtn:Show()
-            row.keepBtn:Hide()
-          elseif nextProv == "guild" then
-            local dTag = (RF.Profile.IsGuildSupplied and RF.Profile.IsGuildSupplied(item.key)) and "Guild Default" or "Addon Default"
-            row.prov:SetText("|cff64748b" .. dTag .. "|r" .. crumb)
-            row.stripe:Hide()
-            row.resetBtn:Hide()
-            row.keepBtn:Hide()
-          end
-        end,
+        onChange = saveInPlace,
       })
       row.slider:Show()
     elseif item.kind == "select" or item.kind == "lsm_font" or item.kind == "lsm_statusbar" or item.kind == "lsm_sound" then
@@ -755,6 +761,7 @@ local function renderRows()
       end
       row.dropdown:ClearAllPoints()
       row.dropdown:SetPoint("RIGHT", row.ctrlCol, "RIGHT", 0, ctrlY)
+      row.dropdown:SetMulti(false)
       row.dropdown:SetOptions(optsList)
       row.dropdown:SetValue(curVal, true)
       row.dropdown:SetEnabledState(not locked)
@@ -768,6 +775,15 @@ local function renderRows()
         end
         Settings.Refresh()
       end)
+      row.dropdown:Show()
+    elseif item.kind == "multi" then
+      row.dropdown:ClearAllPoints()
+      row.dropdown:SetPoint("RIGHT", row.ctrlCol, "RIGHT", 0, ctrlY)
+      row.dropdown:SetMulti(true, item.none)
+      row.dropdown:SetOptions(item.options)
+      row.dropdown:SetValue(curVal, true)
+      row.dropdown:SetEnabledState(not locked)
+      row.dropdown:SetOnChange(saveInPlace)
       row.dropdown:Show()
     elseif item.kind == "text" then
       row.textInput:ClearAllPoints()
@@ -825,7 +841,7 @@ local function renderRows()
     local labelH = (type(row.label.GetStringHeight) == "function" and row.label:GetStringHeight()) or 15
     local descH = (type(row.desc.GetStringHeight) == "function" and row.desc:GetStringHeight()) or 16
     local provH = (type(row.prov.GetStringHeight) == "function" and row.prov:GetStringHeight()) or 12
-    local minH = (item.kind == "slider" or hasProvActions) and 74 or 62
+    local minH = (item.kind == "slider" or item.kind == "multi" or hasProvActions) and 74 or 62
     local rowH = math.max(minH, math.ceil(10 + labelH + 4 + math.min(descH, 32) + 5 + provH + 10))
     row:SetHeight(rowH)
 
