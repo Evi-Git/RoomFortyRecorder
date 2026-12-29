@@ -6,7 +6,7 @@ local Timers = RF.Timers
 local Test = {}
 Timers.Test = Test
 
-local USAGE = "Use /tk timers [on|off|test [cancel|blizzard]|check [guesses]|stats [boss id]]."
+local USAGE = "Use /tk timers [on|off|bosses|test [cancel|blizzard]|check [guesses]|stats [boss id]]."
 local MADE_UP = {
   { key = "test:smash", label = "Test Smash", duration = 8, counts = true, big = true,
     icon = "Interface\\Icons\\Ability_Warrior_SavageBlow" },
@@ -329,6 +329,8 @@ function Test.Command(input)
     end
   elseif command == "check" then
     if rest == "guesses" then Test.CheckGuesses() else Test.Check() end
+  elseif command == "bosses" then
+    RF.FireCallback("TIMERS_CHOICES", tonumber(rest))
   elseif command == "stats" then
     Test.Stats(tonumber(rest))
   else

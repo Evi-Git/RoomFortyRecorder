@@ -432,6 +432,9 @@ local function acquireRow(parent, idx)
   row.textInput = RF.Widgets.CreateEditBox(ctrlCol, { width = 186, height = 26 })
   row.textInput:SetPoint("RIGHT", ctrlCol, "RIGHT", 0, 0)
 
+  row.action = RF.Widgets.CreateButton(ctrlCol, { width = 186, height = 26, variant = "accent" })
+  row.action:SetPoint("RIGHT", ctrlCol, "RIGHT", 0, 0)
+
   -- Provenance action buttons (top-right / bottom-right inside control column or inline left of toggle)
   row.resetBtn = RF.Widgets.CreateButton(ctrlCol, {
     label = "Reset",
@@ -618,7 +621,11 @@ local function renderRows()
     local crumb = isFiltered and string.format("  |cff64748b·  %s > %s|r", item.pillar, item.page) or ""
     local hasProvActions = false
 
-    if locked then
+    if item.kind == "button" and not locked then
+      row.prov:SetText(crumb)
+      row.keepBtn:Hide()
+      row.resetBtn:Hide()
+    elseif locked then
       row.prov:SetText("|cff64748bModule not installed|r" .. crumb)
       row.keepBtn:Hide()
       row.resetBtn:Hide()
@@ -660,8 +667,17 @@ local function renderRows()
     row.slider:Hide()
     row.dropdown:Hide()
     row.textInput:Hide()
+    row.action:Hide()
 
-    if item.kind == "toggle" then
+    if item.kind == "button" then
+      row.action:SetLabel(item.button)
+      row.action:SetEnabledState(not locked)
+      row.action:SetScript("OnClick", function()
+        ui.frame:Hide() -- two windows on top of each other are hard to read
+        RF.FireCallback(item.event)
+      end)
+      row.action:Show()
+    elseif item.kind == "toggle" then
       row.toggle:ClearAllPoints()
       row.toggle:SetPoint("RIGHT", row.ctrlCol, "RIGHT", 0, ctrlY)
       row.toggle:SetEnabledState(not locked)

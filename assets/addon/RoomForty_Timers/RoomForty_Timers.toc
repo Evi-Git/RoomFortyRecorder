@@ -17,4 +17,6 @@ Native.lua
 Display.lua
 Warnings.lua
 Results.lua
+Abilities.lua
+ChoicesWindow.lua
 Test.lua
