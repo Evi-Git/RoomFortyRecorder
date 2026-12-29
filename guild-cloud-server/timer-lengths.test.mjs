@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createTimerLengths, matchPull, cleanPull, KEEP_PULLS } from './timer-lengths.mjs';
+import { createTimerLengths, matchPulls, cleanPull, KEEP_PULLS } from './timer-lengths.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 
+const matchPull = (one, recordings) => matchPulls([one], recordings)[0];
 const contract = JSON.parse(fs.readFileSync(new URL('../tools/addon/timer-lengths.contract.json', import.meta.url), 'utf8'));
 const NOW = Date.UTC(2027, 0, 6);
 const START = 1767657600;
@@ -257,11 +258,46 @@ test('two pulls that fit one recorded pull both wait', async (t) => {
   // The same length, 90 s apart; the second one's recording isn't here yet.
   await post({ v: 1, pulls: [pull(lately), pull(lately + 90)] });
   assert.deepEqual(await store.bundlePart(), {});
+  // It comes, for a recorder whose clock is right 100 s apart: still no guess.
+  pulls.push(recorded('second', lately + 100));
+  clock += 6 * 60 * 1000;
+  assert.deepEqual(await store.bundlePart(), {});
   // Others of that boss teach as before.
   await post({ v: 1, pulls: [pull(lately + 1000)] });
   pulls.push(recorded('third', lately + 1000));
   clock += 6 * 60 * 1000;
   assert.equal((await store.bundlePart())['3010-15'].pulls, 1);
+});
+
+test('matching: a recording two stored pulls fit is nobody\'s, also when one of them fits another too', () => {
+  // Three equal wipes 110 s apart, a recorder 90 s ahead, the last not recorded.
+  const mine = [pull(START), pull(START + 110), pull(START + 220)];
+  const have = [recorded('one', START, 90), recorded('two', START + 110, 90)];
+  assert.deepEqual(matchPulls(mine, have), [null, null, null]);
+  // Far enough apart, each finds its own.
+  const apart = [pull(START), pull(START + 300)];
+  assert.deepEqual(matchPulls(apart, [recorded('one', START, 90), recorded('two', START + 300, 90)]).map((p) => p?.id), ['one', 'two']);
+});
+
+test('a pull that waits is found without another post, and nothing new is not learned again', async (t) => {
+  let clock = NOW;
+  const lately = NOW / 1000 - 3600;
+  const pulls = [recorded('p1', lately)];
+  const timelines = fakeTimelines({ p1: timeline(), p2: timeline() });
+  const { store, post } = await setup(t, { pulls, timelines, now: () => clock });
+  await post({ v: 1, pulls: [pull(lately), pull(lately + 500)] });
+  const first = await store.learned('3010-15');
+  assert.equal(first.entry.pulls, 1);
+  clock += 6 * 60 * 1000;
+  const again = await store.learned('3010-15');
+  assert.notEqual(again, first); // looked again
+  assert.equal(again.entry, first.entry); // and kept what it knew
+  pulls.push(recorded('p2', lately + 500));
+  clock += 6 * 60 * 1000;
+  assert.equal((await store.learned('3010-15')).entry.pulls, 2);
+  // A new version of a timeline is learned from.
+  timelines.save('p2', { ...timeline(), casts: [] });
+  assert.equal((await store.learned('3010-15')).entry.lengths[0][5], 0);
 });
 
 test('one bundle looks at a limited number of bosses, and warming does its work ahead', async (t) => {

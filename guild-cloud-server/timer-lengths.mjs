@@ -81,19 +81,21 @@ const merge = (pulls, pull) => {
   return pulls.includes(pull);
 };
 
+const fits = (pull, p) =>
+  (p.result === 'kill') === pull.kill &&
+  Math.abs(p.startedAt / 1000 - pull.startedAt) <= MATCH_START &&
+  Math.abs(p.duration - pull.seconds) <= MATCH_LENGTH;
+
 /**
- * The recorded pull (pulldesk pullsFor) a stored pull is, or null. With two that
- * fit, none: how far off the recorder's clock was isn't known, so the closest
- * may be the pull before.
+ * For each stored pull the recorded pull (pulldesk pullsFor) it is, or null. Only
+ * where nothing else fits, on either side: how far off the recorder's clock was
+ * isn't known, so with two the closest may be the pull before.
  */
-export const matchPull = (pull, recorded) => {
-  const near = recorded.filter(
-    (p) =>
-      (p.result === 'kill') === pull.kill &&
-      Math.abs(p.startedAt / 1000 - pull.startedAt) <= MATCH_START &&
-      Math.abs(p.duration - pull.seconds) <= MATCH_LENGTH,
-  );
-  return near.length === 1 ? near[0] : null;
+export const matchPulls = (pulls, recorded) => {
+  const found = pulls.map((pull) => recorded.filter((p) => fits(pull, p)));
+  const claims = new Map(); // recorded pull id -> how many stored pulls fit it
+  for (const p of found.flat()) claims.set(p.id, (claims.get(p.id) ?? 0) + 1);
+  return found.map((near) => (near.length === 1 && claims.get(near[0].id) === 1 ? near[0] : null));
 };
 
 /**
@@ -189,7 +191,8 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
     return small;
   };
 
-  const compute = async (key, file) => {
+  /** `before`: the last result for the same stored pulls, or null. */
+  const compute = async (key, file, before) => {
     const [encounterId, difficultyId] = key.split('-').map(Number);
     const desk = pullDesk();
     await desk.ready?.();
@@ -197,14 +200,12 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
     const used = new Map(); // recorded pull id -> its timeline's revision
     const learnFrom = [];
     let missing = false;
-    const matches = file.pulls.map((stored) => matchPull(stored, recorded));
-    const fits = new Map(); // recorded pull id -> how many stored pulls fit it
-    for (const match of matches) if (match) fits.set(match.id, (fits.get(match.id) ?? 0) + 1);
+    const matches = matchPulls(file.pulls, recorded);
+    const from = []; // what is learned from, as text
     for (const [i, stored] of file.pulls.entries()) {
       const match = matches[i];
       const recent = now() / 1000 - stored.startedAt < RECHECK_SECONDS;
-      // Two that fit one recorded pull: the other one's recording isn't here yet.
-      if (!match || fits.get(match.id) > 1) {
+      if (!match) {
         missing ||= recent;
         continue;
       }
@@ -213,6 +214,7 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
       const timeline = await timelineFor(match);
       if (timeline) {
         used.set(match.id, timeline.rev);
+        from.push(`${i}:${match.id}:${timeline.rev}`);
         learnFrom.push({ seconds: stored.seconds, timers: stored.timers, casts: timeline.casts, phases: timeline.phases });
       } else if (match.hasFull) {
         // Wipes have no timeline until someone asks: build it while the log is there.
@@ -223,21 +225,25 @@ export const createTimerLengths = ({ storage, pullDesk, timelines, onChange = ()
         missing ||= recent;
       }
     }
-    return { entry: learnTimers(learnFrom), used, missing };
+    // Learning takes a while with many pulls: only when there is something new.
+    const basis = from.join(' ');
+    return { entry: before?.basis === basis ? before.entry : learnTimers(learnFrom), basis, used, missing };
   };
 
   const cache = new Map(); // key -> { rev, at, result: Promise }
   const learned = async (key) => {
     const file = await load(key);
     const have = cache.get(key);
+    let before = null;
     if (have && have.rev === file.rev) {
       const result = await have.result;
       const stale = (result.missing && now() - have.at >= RECHECK_MS) || [...result.used].some(([id, rev]) => timelines.revisionOf(id) !== rev);
       if (!stale) return result;
       // Someone else started the new computation while this one waited.
       if (cache.get(key) !== have) return cache.get(key).result;
+      before = result;
     }
-    const next = { rev: file.rev, at: now(), result: compute(key, file) };
+    const next = { rev: file.rev, at: now(), result: compute(key, file, before) };
     next.result.catch(() => {
       if (cache.get(key) === next) cache.delete(key);
     });
