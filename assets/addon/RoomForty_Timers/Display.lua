@@ -459,7 +459,7 @@ function Display.Update(elapsed)
     renderBars(list, st, elapsed or 0, beat < 0.5 and beat * 2 or 2 - beat * 2)
     renderBig(list, st)
   end
-  if #list == 0 and not warnings and not anyLeaving() then driver:Hide() end
+  if driver and #list == 0 and not warnings and not anyLeaving() then driver:Hide() end
 end
 
 function Display.Wake()
@@ -481,11 +481,12 @@ function Display.Refresh()
   for rec in pairs(barWanted) do barWanted[rec] = nil end
   for rec in pairs(bigWanted) do bigWanted[rec] = nil end
   local testing = Timers.Test and Timers.Test.IsRunning()
-  if not Timers.IsOn() and not testing then
+  local off = not Timers.IsOn() and not testing
+  if off then
     releaseAll(bars, barOf)
     releaseAll(lines, lineOf)
-    if Timers.Warnings then Timers.Warnings.Clear() end
   end
+  if Timers.Warnings and (off or not Display.Style().warnings) then Timers.Warnings.Clear() end
   if #Timers.Engine.List() > 0 then Display.Wake() end
 end
 

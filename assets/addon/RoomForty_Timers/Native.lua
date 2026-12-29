@@ -17,7 +17,9 @@ local HIDE_EVENTS = { "EDIT_MODE_LAYOUTS_UPDATED", "PLAYER_ENTERING_WORLD" }
 local PER_FRAME = 50
 local HIGHLIGHT = 2 -- the last-seconds color, which also says whether big text shows
 
-local colors, sounds = {}, {} -- what we set, by eventId * 4 + trigger: `{ before, value }`
+-- What we set, by eventId * 4 + trigger: `{ before, value }`. No value: set before a
+-- /reload in a fight, and still to be set again or put back.
+local colors, sounds = {}, {}
 local mild = {} -- eventId -> below Blizzard's highest level (read once a session)
 local slicer, clear = nil, nil
 local refused = {} -- keys the game wouldn't take, left alone until the next change
@@ -223,7 +225,8 @@ end
 function Native.IsBound(spellId, trigger)
   local events = next(sounds) and Native.EventIds(spellId)
   for i = 1, events and #events or 0 do
-    if sounds[events[i] * 4 + trigger] then return true end
+    local mine = sounds[events[i] * 4 + trigger]
+    if mine and mine.value then return true end
   end
   return false
 end
@@ -312,6 +315,60 @@ function Native.IsHidingWarnings()
   return hidden ~= nil
 end
 
+-- ---- Leaving the game --------------------------------------------------------
+
+-- The parts of a color or sound that SavedVariables can hold, or false.
+local function plain(before)
+  if type(before) ~= "table" then return false end
+  if before.file then
+    if RF.IsSecret(before.file) or RF.IsSecret(before.channel) or RF.IsSecret(before.volume) then return false end
+    return { file = before.file, channel = before.channel, volume = before.volume }
+  end
+  local r, g, b = RF.SafeNumber(before.r), RF.SafeNumber(before.g), RF.SafeNumber(before.b)
+  return r and g and b and { r = r, g = g, b = b, a = RF.SafeNumber(before.a, 1) } or false
+end
+
+--- Blizzard may keep what we set over a /reload, and after it BigWigs may be on or
+--- we may be gone, so it all goes back now. What can't, as in a fight, is saved for
+--- the next time we run.
+local function leave()
+  restoreWarnings()
+  local calm, left = not inFight(), nil
+  for what, set in pairs({ EventColor = colors, EventSound = sounds }) do
+    for key, mine in pairs(set) do
+      if calm and call(_G.C_EncounterEvents, "Set" .. what, math.floor(key / 4), key % 4, mine.before) then
+        set[key] = nil
+      else
+        left = left or {}
+        left[what] = left[what] or {}
+        left[what][key] = plain(mine.before)
+      end
+    end
+  end
+  RF.Profile.GetDB().timersEvents = left
+end
+
+-- Take over what the last session could not put back.
+local function adopt()
+  local db = RF.Profile.GetDB()
+  local left = db.timersEvents
+  if left == nil then return end
+  db.timersEvents = nil
+  for what, set in pairs({ EventColor = colors, EventSound = sounds }) do
+    local list = type(left) == "table" and left[what]
+    for key, before in pairs(type(list) == "table" and list or {}) do
+      if type(key) == "number" and not set[key] then
+        if type(before) ~= "table" then
+          before = nil
+        elseif not before.file then
+          before = colorOf(before.r, before.g, before.b, before.a)
+        end
+        set[key] = { before = before }
+      end
+    end
+  end
+end
+
 -- ---- One path ----------------------------------------------------------------
 
 local function listen(event, on)
@@ -343,6 +400,7 @@ end
 function Native.Update(more)
   if slicer then slicer:Hide() end
   if more ~= true then refused = {} end
+  adopt()
   local active = Timers.IsOn() and not Timers.HasBossMod()
   if not active and not (next(colors) or next(sounds) or hidden or stored() or RF.Profile.GetDB().timersWarnings) then
     pending = false
@@ -389,7 +447,7 @@ end
 
 function Native.ResetForTests()
   bySpell, byName, pending = nil, nil, false
-  mild = {}
+  mild, colors, sounds = {}, {}, {}
   if slicer then slicer:Hide() end
 end
 
@@ -404,5 +462,4 @@ end)
 RF.RegisterCallback("ENCOUNTER_ENDED", Native, function()
   if pending then Native.Update() end
 end)
--- The warning switches outlive a reload, so they go back before one.
-RF.RegisterCallback("CORE_LOGOUT", Native, restoreWarnings)
+RF.RegisterCallback("CORE_LOGOUT", Native, leave)
