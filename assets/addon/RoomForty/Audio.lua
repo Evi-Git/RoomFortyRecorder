@@ -7,8 +7,9 @@
 --     with a safety timeout fallback.
 --   * Speech starts ~0.25s after SpeakText and a four-word callout lasts ~2s, so
 --     countdown numbers can't share that queue: they are spoken on time or not at all.
---   * Audio resolution order: LSM static .ogg pack > Native TTS > Sound fallback
---     (flippable via `audio.ttsOverSound` setting).
+--   * Audio resolution order: the line's own sound > its callout > Sound fallback
+--     (flippable via `audio.ttsOverSound` setting). A callout is Windows speech, or our
+--     voice clip where the raider chose the Toolkit voice (`audio.voice`).
 --   * Combat Dialogue / SFX muter cleanly restores original CVar state on
 --     encounter end or logout.
 
@@ -27,6 +28,11 @@ local ttsWatchdogToken = 0
 -- SpeakText calls whose STARTED event hasn't arrived yet, oldest first (STARTED events
 -- arrive in call order). Tells a countdown number's events from a callout's.
 local pendingStarts = {}
+-- Our recorded numbers last this long, and a callout that comes in between waits.
+local numberEndsAt = 0
+local numberHandle = nil
+local waitingForNumber = false
+local numberWaitToken = 0 -- a stop makes the wait that ran then a stale one
 local savedCvars = nil
 local mutedSoundFiles = nil
 
@@ -103,12 +109,79 @@ local function takePendingStart()
   return pending and pending.kind
 end
 
-local function pumpTTS()
+-- Silence between a clip and what waits behind it.
+local CLIP_GAP = 0.05
+
+--- The recorded clip for a queued callout: the one picked for it, or with the Toolkit
+--- voice on, the one that says the same.
+local function clipFor(item)
+  if item.clip then
+    return item.clip
+  end
+  if getSetting("audio.voice", "windows") == "toolkit" and RF.Sounds then
+    return RF.Sounds.ClipFor(item.text)
+  end
+  return nil
+end
+
+local function stopActive(active)
+  if active and active.playing then
+    if active.handle and type(StopSound) == "function" then
+      pcall(StopSound, active.handle)
+    end
+  elseif type(C_VoiceChat) == "table" and type(C_VoiceChat.StopSpeakingText) == "function" then
+    pcall(C_VoiceChat.StopSpeakingText)
+  end
+end
+
+local advanceTTSQueue, pumpTTS
+
+--- Play the active callout from its clip. A clip has no events of its own, so its length
+--- says when the next callout may start.
+local function playClip(item, token)
+  local clip = clipFor(item)
+  if not clip or type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then
+    return false
+  end
+  -- No handle: the file is missing, or the game's sound is off while speech still works.
+  local played, handle = Audio.PlayFile(clip.path, item.module, false)
+  if not played or not handle then
+    return false
+  end
+  item.playing, item.handle = true, handle
+  ttsAwaitingStart = false
+  C_Timer.After(clip.seconds + CLIP_GAP, function()
+    if ttsSpeaking and ttsWatchdogToken == token then
+      advanceTTSQueue()
+    end
+  end)
+  return true
+end
+
+function pumpTTS()
   if ttsSpeaking then
     return false
   end
   if #ttsQueue == 0 then
     return false
+  end
+  if waitingForNumber then
+    return true
+  end
+  local wait = numberEndsAt - RF.Now()
+  if wait > 0 and wait < 2 and type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+    waitingForNumber = true
+    numberWaitToken = numberWaitToken + 1
+    local token = numberWaitToken
+    C_Timer.After(wait, function()
+      if token ~= numberWaitToken then
+        return
+      end
+      waitingForNumber = false
+      numberEndsAt = 0
+      pumpTTS()
+    end)
+    return true
   end
   local item = table.remove(ttsQueue, 1)
   if not item or type(item.text) ~= "string" or item.text == "" or RF.Now() - item.at > TTS_STALE_SECONDS then
@@ -121,13 +194,18 @@ local function pumpTTS()
   ttsWatchdogToken = ttsWatchdogToken + 1
   local token = ttsWatchdogToken
 
-  if not speakNow(item.text, "callout") then
+  if playClip(item, token) then
+    return true
+  end
+  -- A picked clip that won't play is read out, unless callouts are off.
+  local readOut = getSetting("audio.ttsEnabled", true)
+  if not (readOut and speakNow(item.text, "callout")) then
     -- Fallback in headless/no-TTS environments: mark finished cleanly.
     ttsSpeaking = false
     ttsActiveUtterance = nil
     ttsActiveUtteranceId = nil
     ttsAwaitingStart = false
-    return false
+    return not readOut and pumpTTS()
   end
 
   -- Safety watchdog so a missed playback-finished event can never wedge the queue.
@@ -141,12 +219,14 @@ local function pumpTTS()
   return true
 end
 
+--- Say a callout, or wait for its turn. `opts.clip` is a clip the raider picked as the
+--- line's sound: it plays with spoken callouts turned off too.
 function Audio.Speak(text, opts)
   opts = opts or {}
   if not Audio.IsAudioAllowed(opts.module) then
     return false
   end
-  if not getSetting("audio.ttsEnabled", true) then
+  if not opts.clip and not getSetting("audio.ttsEnabled", true) then
     return false
   end
   local clean = RF.Trim(tostring(text or ""))
@@ -157,7 +237,7 @@ function Audio.Speak(text, opts)
   if #ttsQueue >= 8 then
     table.remove(ttsQueue, 1)
   end
-  local entry = { text = clean, module = opts.module, priority = opts.priority == true, owner = opts.owner, at = RF.Now() }
+  local entry = { text = clean, module = opts.module, priority = opts.priority == true, owner = opts.owner, clip = opts.clip, at = RF.Now() }
   if entry.priority then
     -- Maintain FIFO order within the priority lane (ahead of normal callouts).
     local insertAt = 1
@@ -201,7 +281,7 @@ local function forgetActive()
   end
 end
 
-local function advanceTTSQueue()
+function advanceTTSQueue()
   forgetActive()
   if #ttsQueue > 0 then
     pumpTTS()
@@ -209,7 +289,8 @@ local function advanceTTSQueue()
 end
 
 function Audio.OnTTSFinished(utteranceId)
-  if not ttsSpeaking then
+  -- Speech events say nothing about a clip: they are another addon's.
+  if not ttsSpeaking or ttsActiveUtterance.playing then
     return
   end
   -- Ignore another addon's FINISHED event that fires before our own STARTED arrives (F5).
@@ -231,7 +312,7 @@ function Audio.OnTTSFailed()
   if takePendingStart() == "countdown" then
     return
   end
-  if not ttsSpeaking then
+  if not ttsSpeaking or ttsActiveUtterance.playing then
     return
   end
   -- VOICE_CHAT_TTS_PLAYBACK_FAILED fires without a prior STARTED event (and its
@@ -240,15 +321,20 @@ function Audio.OnTTSFailed()
 end
 
 function Audio.ClearTTSQueue()
+  local active = ttsActiveUtterance
   ttsQueue = {}
   pendingStarts = {}
   ttsSpeaking = false
   ttsActiveUtterance = nil
   ttsActiveUtteranceId = nil
   ttsAwaitingStart = false
-  if type(C_VoiceChat) == "table" and type(C_VoiceChat.StopSpeakingText) == "function" then
-    pcall(C_VoiceChat.StopSpeakingText)
+  stopActive(active)
+  if numberHandle and numberEndsAt > RF.Now() and type(StopSound) == "function" then
+    pcall(StopSound, numberHandle)
   end
+  numberEndsAt, numberHandle = 0, nil
+  waitingForNumber = false
+  numberWaitToken = numberWaitToken + 1
 end
 
 --- True while something spoken with `opts.owner` is being said or waits its turn.
@@ -278,10 +364,9 @@ function Audio.StopSpeech(owner)
   if ttsSpeaking and ttsActiveUtterance and ttsActiveUtterance.owner == owner then
     -- Forget it first: its FINISHED or FAILED may come from inside the stop call, and
     -- must not advance the queue a second time.
+    local stopped = ttsActiveUtterance
     forgetActive()
-    if type(C_VoiceChat) == "table" and type(C_VoiceChat.StopSpeakingText) == "function" then
-      pcall(C_VoiceChat.StopSpeakingText)
-    end
+    stopActive(stopped)
     pumpTTS()
   end
 end
@@ -329,7 +414,8 @@ end
 
 --- Resolve and play a reminder cue using `OGG > TTS > Sound` (or `TTS > OGG`
 --- when `audio.ttsOverSound` is enabled). Returns the chosen mode:
---- `"ogg"`, `"tts"`, `"sound"`, or `nil`, and the sound handle when a sound plays.
+--- `"ogg"`, `"tts"` (speech, or one of our voice clips), `"sound"`, or `nil`, and the
+--- sound handle when a sound plays.
 function Audio.PlayCue(opts)
   opts = opts or {}
   if not Audio.IsAudioAllowed(opts.module) then
@@ -337,6 +423,8 @@ function Audio.PlayCue(opts)
   end
   local ttsFirst = getSetting("audio.ttsOverSound", false)
   local oggPath, oggIsKit = nil, nil
+  -- A voice clip is something said: it waits its turn with the other callouts.
+  local clip = RF.Sounds and not opts.soundPath and RF.Sounds.VoiceClip(opts.soundName)
   if type(opts.soundPath) == "string" and opts.soundPath ~= "" then
     oggPath = opts.soundPath
   elseif type(opts.soundName) == "string" and opts.soundName ~= "" and RF.Theme then
@@ -355,6 +443,10 @@ function Audio.PlayCue(opts)
   end
 
   local function tryOgg()
+    if clip then
+      return Audio.Speak(clip.text, { module = opts.module, priority = opts.priority, owner = opts.owner, clip = clip })
+        and "tts" or nil
+    end
     return oggPath and tryFile(oggPath, oggIsKit, "ogg") or nil
   end
 
@@ -379,7 +471,7 @@ function Audio.PlayCue(opts)
   end
 
   local mode
-  if ttsFirst then
+  if ttsFirst and not clip then -- a clip is a voice already
     mode = tryTTS() or tryOgg() or tryFallbackSound()
   else
     mode = tryOgg() or tryTTS() or tryFallbackSound()
@@ -389,6 +481,11 @@ end
 
 --- Sound pack file for a number, or nil when it should be spoken.
 local function countdownSound(n)
+  -- Ours always count; the setting is about another addon's numbers.
+  local clip = RF.Sounds and RF.Sounds.Number(n)
+  if clip then
+    return clip.path, false
+  end
   if getSetting("audio.ttsOverSound", false) and getSetting("audio.ttsEnabled", true) then
     return nil
   end
@@ -428,6 +525,29 @@ function Audio.GetCountdownLead()
   return countdownLead
 end
 
+--- Seconds our recorded number lasts, or 0 when something else says it.
+function Audio.CountdownLength(n)
+  local clip = RF.Sounds and RF.Sounds.Number(n)
+  return clip and clip.seconds or 0
+end
+
+--- The 0 of a countdown that was heard: a sound, never a word. It plays with the callout
+--- that is due then, so it doesn't wait for speech.
+function Audio.PlayCountdownEnd(moduleName)
+  if not getSetting("audio.countdownEnabled", true) or not Audio.IsAudioAllowed(moduleName) then
+    return nil
+  end
+  if moduleName ~= "Reminders" and reminderCountedAt and RF.Now() - reminderCountedAt < REMINDER_COUNTDOWN_HOLD then
+    return nil
+  end
+  local name = getSetting("audio.countdownEnd", "None")
+  local path, isKit = nil, nil
+  if RF.Theme and name ~= "None" then
+    path, isKit = RF.Theme.FetchSound(name)
+  end
+  return path and Audio.PlayFile(path, moduleName, isKit) and "ogg" or nil
+end
+
 --- Play one countdown number now. It never waits: a late number is wrong, so it is
 --- skipped while a callout is being spoken.
 function Audio.PlayCountdownTick(sec, moduleName)
@@ -441,8 +561,8 @@ function Audio.PlayCountdownTick(sec, moduleName)
   if not Audio.IsAudioAllowed(moduleName) then
     return nil
   end
-  if ttsSpeaking then
-    return nil
+  if ttsSpeaking or waitingForNumber then
+    return nil -- also when a callout is next, right after the number playing now
   end
   -- Two countdowns never mix, and your own reminder wins.
   local mine = moduleName == "Reminders"
@@ -451,8 +571,15 @@ function Audio.PlayCountdownTick(sec, moduleName)
   end
   local packSound, packIsKit = countdownSound(n)
   local mode = nil
-  if packSound and Audio.PlayFile(packSound, moduleName, packIsKit) then
+  local length = Audio.CountdownLength(n)
+  local played, handle = false, nil
+  if packSound then
+    played, handle = Audio.PlayFile(packSound, moduleName, packIsKit)
+  end
+  -- Ours without a handle isn't heard (see `playClip`): then the number is spoken.
+  if played and (handle or length == 0) then
     mode = "ogg"
+    numberEndsAt, numberHandle = RF.Now() + length, length > 0 and handle or nil
   elseif getSetting("audio.ttsEnabled", true) then
     mode = speakNow(tostring(n), "countdown") and "tts" or nil
   end
@@ -631,6 +758,8 @@ function Audio.ResetForTests()
   reminderCountedAt = nil
   countdownLead = nil
   watchedMedia = nil
+  numberEndsAt, numberHandle = 0, nil
+  waitingForNumber = false
 end
 
 -- ---- Live WoW Event Registration -------------------------------------------

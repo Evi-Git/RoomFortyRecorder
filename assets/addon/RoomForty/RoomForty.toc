@@ -5,11 +5,12 @@
 ## Version: 0.2.9
 ## X-RoomForty-MinToolkit: 1.9.199
 ## SavedVariables: RoomFortyDB
-## OptionalDeps: RoomForty_Data, BigWigs, DBM-Core, LibSharedMedia-3.0
+## OptionalDeps: RoomForty_Data, RoomForty_Sounds, BigWigs, DBM-Core, LibSharedMedia-3.0
 
 Init.lua
 Profile.lua
 Theme.lua
+Sounds.lua
 Widgets.lua
 Comms.lua
 Audio.lua
