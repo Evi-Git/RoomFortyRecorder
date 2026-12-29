@@ -4,6 +4,7 @@ import {
   describeAddonSync,
   describeManagedAddon,
   getAddonInstallSummary,
+  getPendingAddonSummary,
   isAddonActive,
   wowPathSourceLabel,
 } from '../../renderer/addon/addonStatus';
@@ -428,4 +429,34 @@ test('an unanswered sign-in never asks to sign in', () => {
   expect(waiting.planPillLabel).toBe('Waiting for the server');
   expect(JSON.stringify(waiting)).not.toMatch(/sign(ed)? (in|out)/i);
   expect(addonProblem(baseStatus({ state: 'waiting' }))).toBeNull();
+});
+
+describe('sounds behind an installed addon', () => {
+  test('still count as an update waiting', () => {
+    const status = baseStatus({
+      addonNotice: {
+        from: null,
+        to: '1.0.0',
+        needsGameRestart: true,
+        at: 1,
+      },
+      addons: [
+        {
+          id: 'RoomForty_Sounds',
+          title: 'Toolkit - Sounds',
+          description: '',
+          kind: 'bundled',
+          state: 'updateAvailable',
+          bundledVersion: '1.0.0',
+          installedVersion: null,
+          fileCount: 1,
+          driftedFiles: 1,
+        },
+      ],
+    });
+    expect(getPendingAddonSummary(status)).toMatchObject({
+      needsUpdate: true,
+      actionRequired: true,
+    });
+  });
 });

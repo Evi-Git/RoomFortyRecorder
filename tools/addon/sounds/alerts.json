@@ -1,0 +1,1052 @@
+[
+{
+"file": "glass-tap",
+"name": "Glass tap",
+"kind": "Info",
+"what": "One light glockenspiel note"
+},
+{
+"file": "glass-tap-low",
+"name": "Glass tap (low)",
+"kind": "Info",
+"what": "One light glockenspiel note"
+},
+{
+"file": "glass-tap-high",
+"name": "Glass tap (high)",
+"kind": "Info",
+"what": "One light glockenspiel note"
+},
+{
+"file": "soft-chime",
+"name": "Soft chime",
+"kind": "Info",
+"what": "Two vibraphone notes together"
+},
+{
+"file": "soft-chime-low",
+"name": "Soft chime (low)",
+"kind": "Info",
+"what": "Two vibraphone notes together"
+},
+{
+"file": "soft-chime-high",
+"name": "Soft chime (high)",
+"kind": "Info",
+"what": "Two vibraphone notes together"
+},
+{
+"file": "music-box",
+"name": "Music box",
+"kind": "Info",
+"what": "Two notes, going up"
+},
+{
+"file": "music-box-low",
+"name": "Music box (low)",
+"kind": "Info",
+"what": "Two notes, going up"
+},
+{
+"file": "music-box-high",
+"name": "Music box (high)",
+"kind": "Info",
+"what": "Two notes, going up"
+},
+{
+"file": "kalimba",
+"name": "Kalimba pair",
+"kind": "Info",
+"what": "Warm, plucked, two notes"
+},
+{
+"file": "kalimba-low",
+"name": "Kalimba pair (low)",
+"kind": "Info",
+"what": "Warm, plucked, two notes"
+},
+{
+"file": "kalimba-high",
+"name": "Kalimba pair (high)",
+"kind": "Info",
+"what": "Warm, plucked, two notes"
+},
+{
+"file": "marimba-tap",
+"name": "Marimba tap",
+"kind": "Info",
+"what": "One round wooden note"
+},
+{
+"file": "marimba-tap-low",
+"name": "Marimba tap (low)",
+"kind": "Info",
+"what": "One round wooden note"
+},
+{
+"file": "marimba-tap-high",
+"name": "Marimba tap (high)",
+"kind": "Info",
+"what": "One round wooden note"
+},
+{
+"file": "harp",
+"name": "Harp pluck",
+"kind": "Info",
+"what": "A quick two-note roll"
+},
+{
+"file": "harp-low",
+"name": "Harp pluck (low)",
+"kind": "Info",
+"what": "A quick two-note roll"
+},
+{
+"file": "harp-high",
+"name": "Harp pluck (high)",
+"kind": "Info",
+"what": "A quick two-note roll"
+},
+{
+"file": "celesta",
+"name": "Celesta",
+"kind": "Info",
+"what": "Small and sweet, a third apart"
+},
+{
+"file": "celesta-low",
+"name": "Celesta (low)",
+"kind": "Info",
+"what": "Small and sweet, a third apart"
+},
+{
+"file": "celesta-high",
+"name": "Celesta (high)",
+"kind": "Info",
+"what": "Small and sweet, a third apart"
+},
+{
+"file": "doorbell",
+"name": "Doorbell",
+"kind": "Notice",
+"what": "Two vibraphone notes, going down"
+},
+{
+"file": "doorbell-low",
+"name": "Doorbell (low)",
+"kind": "Notice",
+"what": "Two vibraphone notes, going down"
+},
+{
+"file": "doorbell-high",
+"name": "Doorbell (high)",
+"kind": "Notice",
+"what": "Two vibraphone notes, going down"
+},
+{
+"file": "marimba-rise",
+"name": "Marimba rise",
+"kind": "Notice",
+"what": "Three quick notes up"
+},
+{
+"file": "marimba-rise-low",
+"name": "Marimba rise (low)",
+"kind": "Notice",
+"what": "Three quick notes up"
+},
+{
+"file": "marimba-rise-high",
+"name": "Marimba rise (high)",
+"kind": "Notice",
+"what": "Three quick notes up"
+},
+{
+"file": "pizzicato",
+"name": "Pizzicato",
+"kind": "Notice",
+"what": "Two plucked string notes"
+},
+{
+"file": "pizzicato-low",
+"name": "Pizzicato (low)",
+"kind": "Notice",
+"what": "Two plucked string notes"
+},
+{
+"file": "pizzicato-high",
+"name": "Pizzicato (high)",
+"kind": "Notice",
+"what": "Two plucked string notes"
+},
+{
+"file": "steel-drum",
+"name": "Steel drum",
+"kind": "Notice",
+"what": "Two bright island notes"
+},
+{
+"file": "steel-drum-low",
+"name": "Steel drum (low)",
+"kind": "Notice",
+"what": "Two bright island notes"
+},
+{
+"file": "steel-drum-high",
+"name": "Steel drum (high)",
+"kind": "Notice",
+"what": "Two bright island notes"
+},
+{
+"file": "crystal",
+"name": "Crystal",
+"kind": "Notice",
+"what": "Glassy, with a soft tail"
+},
+{
+"file": "crystal-low",
+"name": "Crystal (low)",
+"kind": "Notice",
+"what": "Glassy, with a soft tail"
+},
+{
+"file": "crystal-high",
+"name": "Crystal (high)",
+"kind": "Notice",
+"what": "Glassy, with a soft tail"
+},
+{
+"file": "kalimba-three",
+"name": "Kalimba three",
+"kind": "Notice",
+"what": "Low, high, middle"
+},
+{
+"file": "kalimba-three-low",
+"name": "Kalimba three (low)",
+"kind": "Notice",
+"what": "Low, high, middle"
+},
+{
+"file": "kalimba-three-high",
+"name": "Kalimba three (high)",
+"kind": "Notice",
+"what": "Low, high, middle"
+},
+{
+"file": "soft-horn",
+"name": "Soft horn",
+"kind": "Notice",
+"what": "One short French horn note"
+},
+{
+"file": "soft-horn-low",
+"name": "Soft horn (low)",
+"kind": "Notice",
+"what": "One short French horn note"
+},
+{
+"file": "soft-horn-high",
+"name": "Soft horn (high)",
+"kind": "Notice",
+"what": "One short French horn note"
+},
+{
+"file": "wood-double",
+"name": "Wood double",
+"kind": "Notice",
+"what": "Two dry wood knocks"
+},
+{
+"file": "wood-double-low",
+"name": "Wood double (low)",
+"kind": "Notice",
+"what": "Two dry wood knocks"
+},
+{
+"file": "wood-double-high",
+"name": "Wood double (high)",
+"kind": "Notice",
+"what": "Two dry wood knocks"
+},
+{
+"file": "bell-double",
+"name": "Bell double",
+"kind": "Alert",
+"what": "The same bright bell twice"
+},
+{
+"file": "bell-double-low",
+"name": "Bell double (low)",
+"kind": "Alert",
+"what": "The same bright bell twice"
+},
+{
+"file": "bell-double-high",
+"name": "Bell double (high)",
+"kind": "Alert",
+"what": "The same bright bell twice"
+},
+{
+"file": "xylophone",
+"name": "Xylophone run",
+"kind": "Alert",
+"what": "Three fast, dry notes"
+},
+{
+"file": "xylophone-low",
+"name": "Xylophone run (low)",
+"kind": "Alert",
+"what": "Three fast, dry notes"
+},
+{
+"file": "xylophone-high",
+"name": "Xylophone run (high)",
+"kind": "Alert",
+"what": "Three fast, dry notes"
+},
+{
+"file": "agogo",
+"name": "Agogo",
+"kind": "Alert",
+"what": "Two metal bells, high then low"
+},
+{
+"file": "agogo-low",
+"name": "Agogo (low)",
+"kind": "Alert",
+"what": "Two metal bells, high then low"
+},
+{
+"file": "agogo-high",
+"name": "Agogo (high)",
+"kind": "Alert",
+"what": "Two metal bells, high then low"
+},
+{
+"file": "trumpet",
+"name": "Trumpet stab",
+"kind": "Alert",
+"what": "One short, clean note"
+},
+{
+"file": "trumpet-low",
+"name": "Trumpet stab (low)",
+"kind": "Alert",
+"what": "One short, clean note"
+},
+{
+"file": "trumpet-high",
+"name": "Trumpet stab (high)",
+"kind": "Alert",
+"what": "One short, clean note"
+},
+{
+"file": "church-bell",
+"name": "Church bell",
+"kind": "Alert",
+"what": "One tubular bell strike"
+},
+{
+"file": "church-bell-low",
+"name": "Church bell (low)",
+"kind": "Alert",
+"what": "One tubular bell strike"
+},
+{
+"file": "church-bell-high",
+"name": "Church bell (high)",
+"kind": "Alert",
+"what": "One tubular bell strike"
+},
+{
+"file": "dulcimer",
+"name": "Dulcimer",
+"kind": "Alert",
+"what": "A struck string chord"
+},
+{
+"file": "dulcimer-low",
+"name": "Dulcimer (low)",
+"kind": "Alert",
+"what": "A struck string chord"
+},
+{
+"file": "dulcimer-high",
+"name": "Dulcimer (high)",
+"kind": "Alert",
+"what": "A struck string chord"
+},
+{
+"file": "ping",
+"name": "Ping",
+"kind": "Alert",
+"what": "A clean modern ping"
+},
+{
+"file": "ping-low",
+"name": "Ping (low)",
+"kind": "Alert",
+"what": "A clean modern ping"
+},
+{
+"file": "ping-high",
+"name": "Ping (high)",
+"kind": "Alert",
+"what": "A clean modern ping"
+},
+{
+"file": "piano-hit",
+"name": "Piano hit",
+"kind": "Alert",
+"what": "Octaves with a little shine"
+},
+{
+"file": "piano-hit-low",
+"name": "Piano hit (low)",
+"kind": "Alert",
+"what": "Octaves with a little shine"
+},
+{
+"file": "piano-hit-high",
+"name": "Piano hit (high)",
+"kind": "Alert",
+"what": "Octaves with a little shine"
+},
+{
+"file": "brass-stab",
+"name": "Brass stab",
+"kind": "Alarm",
+"what": "Two tense brass hits"
+},
+{
+"file": "brass-stab-low",
+"name": "Brass stab (low)",
+"kind": "Alarm",
+"what": "Two tense brass hits"
+},
+{
+"file": "brass-stab-high",
+"name": "Brass stab (high)",
+"kind": "Alarm",
+"what": "Two tense brass hits"
+},
+{
+"file": "taiko-three",
+"name": "Taiko three",
+"kind": "Alarm",
+"what": "Three big drums, the last one hardest"
+},
+{
+"file": "taiko-three-low",
+"name": "Taiko three (low)",
+"kind": "Alarm",
+"what": "Three big drums, the last one hardest"
+},
+{
+"file": "taiko-three-high",
+"name": "Taiko three (high)",
+"kind": "Alarm",
+"what": "Three big drums, the last one hardest"
+},
+{
+"file": "orchestra",
+"name": "Orchestra hit",
+"kind": "Alarm",
+"what": "The whole orchestra, once"
+},
+{
+"file": "orchestra-low",
+"name": "Orchestra hit (low)",
+"kind": "Alarm",
+"what": "The whole orchestra, once"
+},
+{
+"file": "orchestra-high",
+"name": "Orchestra hit (high)",
+"kind": "Alarm",
+"what": "The whole orchestra, once"
+},
+{
+"file": "timpani",
+"name": "Timpani roll",
+"kind": "Alarm",
+"what": "A short roll into a hit"
+},
+{
+"file": "timpani-low",
+"name": "Timpani roll (low)",
+"kind": "Alarm",
+"what": "A short roll into a hit"
+},
+{
+"file": "timpani-high",
+"name": "Timpani roll (high)",
+"kind": "Alarm",
+"what": "A short roll into a hit"
+},
+{
+"file": "horn-call",
+"name": "Horn call",
+"kind": "Alarm",
+"what": "Two notes, a fifth up"
+},
+{
+"file": "horn-call-low",
+"name": "Horn call (low)",
+"kind": "Alarm",
+"what": "Two notes, a fifth up"
+},
+{
+"file": "horn-call-high",
+"name": "Horn call (high)",
+"kind": "Alarm",
+"what": "Two notes, a fifth up"
+},
+{
+"file": "dark-bells",
+"name": "Dark bells",
+"kind": "Alarm",
+"what": "Two bells that clash"
+},
+{
+"file": "dark-bells-low",
+"name": "Dark bells (low)",
+"kind": "Alarm",
+"what": "Two bells that clash"
+},
+{
+"file": "dark-bells-high",
+"name": "Dark bells (high)",
+"kind": "Alarm",
+"what": "Two bells that clash"
+},
+{
+"file": "pulse-three",
+"name": "Pulse three",
+"kind": "Alarm",
+"what": "Three synth brass pulses"
+},
+{
+"file": "pulse-three-low",
+"name": "Pulse three (low)",
+"kind": "Alarm",
+"what": "Three synth brass pulses"
+},
+{
+"file": "pulse-three-high",
+"name": "Pulse three (high)",
+"kind": "Alarm",
+"what": "Three synth brass pulses"
+},
+{
+"file": "metal-rattle",
+"name": "Metal rattle",
+"kind": "Alarm",
+"what": "Four quick cymbal bells over strings"
+},
+{
+"file": "metal-rattle-low",
+"name": "Metal rattle (low)",
+"kind": "Alarm",
+"what": "Four quick cymbal bells over strings"
+},
+{
+"file": "metal-rattle-high",
+"name": "Metal rattle (high)",
+"kind": "Alarm",
+"what": "Four quick cymbal bells over strings"
+},
+{
+"file": "war-horn",
+"name": "War horn",
+"kind": "Warning",
+"what": "A long, low horn with a drum"
+},
+{
+"file": "war-horn-low",
+"name": "War horn (low)",
+"kind": "Warning",
+"what": "A long, low horn with a drum"
+},
+{
+"file": "war-horn-high",
+"name": "War horn (high)",
+"kind": "Warning",
+"what": "A long, low horn with a drum"
+},
+{
+"file": "siren",
+"name": "Siren",
+"kind": "Warning",
+"what": "Two brass tones, back and forth"
+},
+{
+"file": "siren-low",
+"name": "Siren (low)",
+"kind": "Warning",
+"what": "Two brass tones, back and forth"
+},
+{
+"file": "siren-high",
+"name": "Siren (high)",
+"kind": "Warning",
+"what": "Two brass tones, back and forth"
+},
+{
+"file": "gong",
+"name": "Great gong",
+"kind": "Warning",
+"what": "Low bell, drum and cymbal"
+},
+{
+"file": "gong-low",
+"name": "Great gong (low)",
+"kind": "Warning",
+"what": "Low bell, drum and cymbal"
+},
+{
+"file": "gong-high",
+"name": "Great gong (high)",
+"kind": "Warning",
+"what": "Low bell, drum and cymbal"
+},
+{
+"file": "klaxon",
+"name": "Klaxon",
+"kind": "Warning",
+"what": "Three harsh buzzes"
+},
+{
+"file": "klaxon-low",
+"name": "Klaxon (low)",
+"kind": "Warning",
+"what": "Three harsh buzzes"
+},
+{
+"file": "klaxon-high",
+"name": "Klaxon (high)",
+"kind": "Warning",
+"what": "Three harsh buzzes"
+},
+{
+"file": "double-impact",
+"name": "Double impact",
+"kind": "Warning",
+"what": "Two orchestra hits with drums"
+},
+{
+"file": "double-impact-low",
+"name": "Double impact (low)",
+"kind": "Warning",
+"what": "Two orchestra hits with drums"
+},
+{
+"file": "double-impact-high",
+"name": "Double impact (high)",
+"kind": "Warning",
+"what": "Two orchestra hits with drums"
+},
+{
+"file": "rapid-bell",
+"name": "Rapid bell",
+"kind": "Warning",
+"what": "Six fast alarm bells"
+},
+{
+"file": "rapid-bell-low",
+"name": "Rapid bell (low)",
+"kind": "Warning",
+"what": "Six fast alarm bells"
+},
+{
+"file": "rapid-bell-high",
+"name": "Rapid bell (high)",
+"kind": "Warning",
+"what": "Six fast alarm bells"
+},
+{
+"file": "drop",
+"name": "Drop",
+"kind": "Warning",
+"what": "A deep boom that falls away"
+},
+{
+"file": "drop-low",
+"name": "Drop (low)",
+"kind": "Warning",
+"what": "A deep boom that falls away"
+},
+{
+"file": "drop-high",
+"name": "Drop (high)",
+"kind": "Warning",
+"what": "A deep boom that falls away"
+},
+{
+"file": "dark-choir",
+"name": "Dark choir",
+"kind": "Warning",
+"what": "Voices, timpani and low brass"
+},
+{
+"file": "dark-choir-low",
+"name": "Dark choir (low)",
+"kind": "Warning",
+"what": "Voices, timpani and low brass"
+},
+{
+"file": "dark-choir-high",
+"name": "Dark choir (high)",
+"kind": "Warning",
+"what": "Voices, timpani and low brass"
+},
+{
+"file": "zip-up",
+"name": "Zip up",
+"kind": "On you",
+"what": "Four very fast notes up"
+},
+{
+"file": "zip-up-low",
+"name": "Zip up (low)",
+"kind": "On you",
+"what": "Four very fast notes up"
+},
+{
+"file": "zip-up-high",
+"name": "Zip up (high)",
+"kind": "On you",
+"what": "Four very fast notes up"
+},
+{
+"file": "tap-tap-tap",
+"name": "Tap tap tap",
+"kind": "On you",
+"what": "The same small bell, three times"
+},
+{
+"file": "tap-tap-tap-low",
+"name": "Tap tap tap (low)",
+"kind": "On you",
+"what": "The same small bell, three times"
+},
+{
+"file": "tap-tap-tap-high",
+"name": "Tap tap tap (high)",
+"kind": "On you",
+"what": "The same small bell, three times"
+},
+{
+"file": "reverse-hit",
+"name": "Reverse hit",
+"kind": "On you",
+"what": "Sucks in, then hits"
+},
+{
+"file": "reverse-hit-low",
+"name": "Reverse hit (low)",
+"kind": "On you",
+"what": "Sucks in, then hits"
+},
+{
+"file": "reverse-hit-high",
+"name": "Reverse hit (high)",
+"kind": "On you",
+"what": "Sucks in, then hits"
+},
+{
+"file": "string-zip",
+"name": "String zip",
+"kind": "On you",
+"what": "A fast dulcimer run"
+},
+{
+"file": "string-zip-low",
+"name": "String zip (low)",
+"kind": "On you",
+"what": "A fast dulcimer run"
+},
+{
+"file": "string-zip-high",
+"name": "String zip (high)",
+"kind": "On you",
+"what": "A fast dulcimer run"
+},
+{
+"file": "kalimba-trill",
+"name": "Kalimba trill",
+"kind": "On you",
+"what": "Two notes, back and forth"
+},
+{
+"file": "kalimba-trill-low",
+"name": "Kalimba trill (low)",
+"kind": "On you",
+"what": "Two notes, back and forth"
+},
+{
+"file": "kalimba-trill-high",
+"name": "Kalimba trill (high)",
+"kind": "On you",
+"what": "Two notes, back and forth"
+},
+{
+"file": "target",
+"name": "Target",
+"kind": "On you",
+"what": "Two clean pings, low to high"
+},
+{
+"file": "target-low",
+"name": "Target (low)",
+"kind": "On you",
+"what": "Two clean pings, low to high"
+},
+{
+"file": "target-high",
+"name": "Target (high)",
+"kind": "On you",
+"what": "Two clean pings, low to high"
+},
+{
+"file": "resolve",
+"name": "Resolve",
+"kind": "All clear",
+"what": "Three notes that settle"
+},
+{
+"file": "resolve-low",
+"name": "Resolve (low)",
+"kind": "All clear",
+"what": "Three notes that settle"
+},
+{
+"file": "resolve-high",
+"name": "Resolve (high)",
+"kind": "All clear",
+"what": "Three notes that settle"
+},
+{
+"file": "harp-up",
+"name": "Harp up",
+"kind": "All clear",
+"what": "A quick run up the harp"
+},
+{
+"file": "harp-up-low",
+"name": "Harp up (low)",
+"kind": "All clear",
+"what": "A quick run up the harp"
+},
+{
+"file": "harp-up-high",
+"name": "Harp up (high)",
+"kind": "All clear",
+"what": "A quick run up the harp"
+},
+{
+"file": "sparkle",
+"name": "Sparkle",
+"kind": "All clear",
+"what": "Celesta, high and light"
+},
+{
+"file": "sparkle-low",
+"name": "Sparkle (low)",
+"kind": "All clear",
+"what": "Celesta, high and light"
+},
+{
+"file": "sparkle-high",
+"name": "Sparkle (high)",
+"kind": "All clear",
+"what": "Celesta, high and light"
+},
+{
+"file": "warm-horns",
+"name": "Warm horns",
+"kind": "All clear",
+"what": "A soft, full chord"
+},
+{
+"file": "warm-horns-low",
+"name": "Warm horns (low)",
+"kind": "All clear",
+"what": "A soft, full chord"
+},
+{
+"file": "warm-horns-high",
+"name": "Warm horns (high)",
+"kind": "All clear",
+"what": "A soft, full chord"
+},
+{
+"file": "marimba-home",
+"name": "Marimba home",
+"kind": "All clear",
+"what": "Down and back home"
+},
+{
+"file": "marimba-home-low",
+"name": "Marimba home (low)",
+"kind": "All clear",
+"what": "Down and back home"
+},
+{
+"file": "marimba-home-high",
+"name": "Marimba home (high)",
+"kind": "All clear",
+"what": "Down and back home"
+},
+{
+"file": "music-box-up",
+"name": "Music box up",
+"kind": "All clear",
+"what": "Four gentle notes"
+},
+{
+"file": "music-box-up-low",
+"name": "Music box up (low)",
+"kind": "All clear",
+"what": "Four gentle notes"
+},
+{
+"file": "music-box-up-high",
+"name": "Music box up (high)",
+"kind": "All clear",
+"what": "Four gentle notes"
+},
+{
+"file": "one-drum",
+"name": "One drum",
+"kind": "Countdown end",
+"what": "A single dry taiko"
+},
+{
+"file": "one-drum-low",
+"name": "One drum (low)",
+"kind": "Countdown end",
+"what": "A single dry taiko"
+},
+{
+"file": "one-drum-high",
+"name": "One drum (high)",
+"kind": "Countdown end",
+"what": "A single dry taiko"
+},
+{
+"file": "claves",
+"name": "Claves",
+"kind": "Countdown end",
+"what": "One sharp wooden click"
+},
+{
+"file": "claves-low",
+"name": "Claves (low)",
+"kind": "Countdown end",
+"what": "One sharp wooden click"
+},
+{
+"file": "claves-high",
+"name": "Claves (high)",
+"kind": "Countdown end",
+"what": "One sharp wooden click"
+},
+{
+"file": "horn-go",
+"name": "Horn go",
+"kind": "Countdown end",
+"what": "A very short horn note, up high"
+},
+{
+"file": "horn-go-low",
+"name": "Horn go (low)",
+"kind": "Countdown end",
+"what": "A very short horn note, up high"
+},
+{
+"file": "horn-go-high",
+"name": "Horn go (high)",
+"kind": "Countdown end",
+"what": "A very short horn note, up high"
+},
+{
+"file": "kick-bell",
+"name": "Kick and bell",
+"kind": "Countdown end",
+"what": "A low thud with a bright top"
+},
+{
+"file": "kick-bell-low",
+"name": "Kick and bell (low)",
+"kind": "Countdown end",
+"what": "A low thud with a bright top"
+},
+{
+"file": "kick-bell-high",
+"name": "Kick and bell (high)",
+"kind": "Countdown end",
+"what": "A low thud with a bright top"
+},
+{
+"file": "choke",
+"name": "Cymbal choke",
+"kind": "Countdown end",
+"what": "A cymbal, cut short"
+},
+{
+"file": "octave-bell",
+"name": "Octave bell",
+"kind": "Countdown end",
+"what": "One bell, two octaves"
+},
+{
+"file": "octave-bell-low",
+"name": "Octave bell (low)",
+"kind": "Countdown end",
+"what": "One bell, two octaves"
+},
+{
+"file": "octave-bell-high",
+"name": "Octave bell (high)",
+"kind": "Countdown end",
+"what": "One bell, two octaves"
+},
+{
+"file": "whoosh-hit",
+"name": "Whoosh into hit",
+"kind": "Countdown end",
+"what": "Air, then a drum"
+},
+{
+"file": "whoosh-hit-low",
+"name": "Whoosh into hit (low)",
+"kind": "Countdown end",
+"what": "Air, then a drum"
+},
+{
+"file": "whoosh-hit-high",
+"name": "Whoosh into hit (high)",
+"kind": "Countdown end",
+"what": "Air, then a drum"
+},
+{
+"file": "timpani-one",
+"name": "Timpani",
+"kind": "Countdown end",
+"what": "One round, low hit"
+},
+{
+"file": "timpani-one-low",
+"name": "Timpani (low)",
+"kind": "Countdown end",
+"what": "One round, low hit"
+},
+{
+"file": "timpani-one-high",
+"name": "Timpani (high)",
+"kind": "Countdown end",
+"what": "One round, low hit"
+}
+]

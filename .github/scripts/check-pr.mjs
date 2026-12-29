@@ -37,6 +37,10 @@ const SIZE_EXCLUDED = [
   /\.lock$/,
   /^assets\/addon\/manifest\.json$/,
   /^tools\/addon\/fixture_data\.lua$/,
+  // The sound pack: its generated files and the two lists it is built from.
+  /^assets\/addon-sounds\//,
+  /^tools\/addon\/sounds\/.+\.json$/,
+  /^src\/renderer\/plans\/toolkitSounds\.ts$/,
   /(^|\/)(__fixtures__|fixtures|__snapshots__)\//,
   /\.md$/,
   /^docs\//,

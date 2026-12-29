@@ -33,8 +33,9 @@ export type ManagedAddonInfo = {
   /** Short description parsed from `## Notes` (or fallback). */
   description: string;
   /**
-   * `bundled` = shipped in `assets/addon/`; `data` = generated `RoomForty_Data`
-   * bridge; `probe` = leftover developer probe, listed only so it can be removed.
+   * `bundled` = shipped in `assets/addon/` (or the sound pack); `data` =
+   * generated `RoomForty_Data` bridge; `probe` = leftover developer probe,
+   * listed only so it can be removed.
    */
   kind: 'bundled' | 'data' | 'probe';
   state: ManagedAddonState;
