@@ -314,17 +314,13 @@ function Theme.ListMedia(mediaType)
   return {}
 end
 
---- `{ name, label }` for a dropdown: `ListSounds`, with the kind of each of our alerts.
+--- `{ name, label }` for a dropdown: `ListSounds`, with ours in color.
 --- `withVoice` adds our voice clips at the end.
 function Theme.SoundOptions(withVoice)
-  local out, labels = {}, {}
-  local alerts = RF.Sounds and RF.Sounds.Alerts() or {}
-  for i = 1, #alerts do
-    labels[alerts[i].name] = alerts[i].label
-  end
+  local out = {}
   local names = Theme.ListSounds()
   for i = 1, #names do
-    out[i] = { names[i], labels[names[i]] or names[i] }
+    out[i] = { names[i], RF.Sounds and RF.Sounds.Label(names[i]) or names[i] }
   end
   local voices = withVoice and RF.Sounds and RF.Sounds.Voices() or {}
   for i = 1, #voices do
@@ -352,7 +348,7 @@ function Theme.ListSounds()
   local lsmList = Theme.ListMedia("sound")
   for i = 1, #lsmList do
     local name = lsmList[i]
-    if not seen[name] and name ~= "None" then
+    if not seen[name] and name ~= "None" and not (RF.Sounds and RF.Sounds.Path(name)) then
       out[#out + 1] = name
       seen[name] = true
     end

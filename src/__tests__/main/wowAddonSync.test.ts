@@ -257,7 +257,13 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
 
   afterEach(async () => {
     WowAddonSync.resetForTests();
-    await fs.promises.rm(tmpRoot, { recursive: true, force: true });
+    // A sync may still be writing its last file (ENOTEMPTY): try again.
+    await fs.promises.rm(tmpRoot, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 50,
+    });
   });
 
   test('says whether the addon folders have been looked at yet', async () => {

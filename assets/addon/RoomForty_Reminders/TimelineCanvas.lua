@@ -732,7 +732,8 @@ function Canvas.Describe(model, row, hit)
     say("Muted: no sound", "statusAmber")
   elseif line.isMine then
     if line.soundName and (not ttsFirst or (RF.Sounds and RF.Sounds.VoiceClip(line.soundName))) then
-      say("Sound: " .. RF.SafeString(line.soundName))
+      local name = RF.SafeString(line.soundName)
+      say("Sound: " .. (RF.Sounds and RF.Sounds.Label(name) or name))
     elseif line.ttsDisabled then
       say("Voice off")
     elseif line.ttsText then

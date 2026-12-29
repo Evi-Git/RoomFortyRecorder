@@ -137,7 +137,7 @@ local function orphanText(orphan)
     say('voice "' .. f.ttsText .. '"')
   end
   if f.soundName then
-    say(f.soundName == "" and "no sound" or "sound " .. f.soundName)
+    say(f.soundName == "" and "no sound" or "sound " .. (RF.Sounds and RF.Sounds.Label(f.soundName) or f.soundName))
   end
   if f.countdown then
     say(f.countdown == 0 and "no countdown" or "countdown " .. f.countdown)
