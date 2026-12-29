@@ -33,6 +33,7 @@ Profile.DEFAULTS = {
   ["audio.enabled"] = true,
   ["audio.channel"] = "Master", -- "Master" | "SFX" | "Dialog"
   ["audio.ttsEnabled"] = true,
+  ["audio.voice"] = "windows", -- "windows" (text-to-speech) | "toolkit" (our voice clips where one says the same)
   ["audio.ttsOverSound"] = false, -- Default: OGG > TTS > Sound
   ["audio.ttsVoiceId"] = 0,
   ["audio.ttsRate"] = 0,
@@ -41,6 +42,7 @@ Profile.DEFAULTS = {
   ["audio.muteSfxInCombat"] = false,
   ["audio.countdownEnabled"] = true,
   ["audio.countdownFrom"] = 5,
+  ["audio.countdownEnd"] = "Toolkit: Target (low)", -- the 0 of a countdown heard aloud, or "None"
   ["audio.countdownEvery"] = false, -- off: only lines with a countdown of their own are counted aloud
   ["audio.warnStyle"] = "countdown", -- "countdown" (spoken numbers) | "sound" (one sound file)
   ["audio.warnSound"] = "Raid Warning",
@@ -175,7 +177,8 @@ Profile.SCHEMA = {
   { key = "audio.enabled", pillar = "Core", page = "Audio & Muter", label = "Master Addon Audio", kind = "toggle", desc = "Turns all Toolkit sound alerts, countdowns, and spoken cues on or off." },
   { key = "audio.channel", pillar = "Core", page = "Audio & Muter", label = "Audio Channel", kind = "select", options = { { "Master", "Master" }, { "SFX", "Sound Effects" }, { "Dialog", "Dialog" } }, desc = "WoW sound channel used for alert sounds and voice pack files." },
   { key = "audio.ttsEnabled", pillar = "Core", page = "Audio & Muter", label = "Enable Spoken Voice Callouts", kind = "toggle", desc = "Speaks reminder cues one at a time in order so callouts never talk over each other." },
-  { key = "audio.ttsOverSound", pillar = "Core", page = "Audio & Muter", label = "Prefer Spoken Voice Over Sound Pack", kind = "toggle", desc = "By default, recorded voice packs play first. Turn on to always use OS text-to-speech." },
+  { key = "audio.voice", pillar = "Core", page = "Audio & Muter", label = "Callout Voice", kind = "select", options = { { "windows", "Windows speech" }, { "toolkit", "Toolkit voice" } }, desc = "Who says your callouts. Toolkit voice plays our recorded clip when one says the same thing, and Windows speech reads the rest. Countdowns always use the recorded numbers." },
+  { key = "audio.ttsOverSound", pillar = "Core", page = "Audio & Muter", label = "Prefer Voice Over Sounds", kind = "toggle", desc = "Off: a line with a sound of its own plays that sound. On: its callout is spoken instead, unless the sound is one of our voice clips." },
   { key = "audio.ttsRate", pillar = "Core", page = "Audio & Muter", label = "Voice Callout Speed", kind = "slider", min = -10, max = 10, step = 1, desc = "Adjusts spoken voice speed from -10 (slower) to +10 (faster)." },
   { key = "audio.ttsVolume", pillar = "Core", page = "Audio & Muter", label = "Voice Callout Volume", kind = "slider", min = 0, max = 100, step = 5, desc = "Output volume for spoken voice callouts (0 to 100)." },
   { key = "audio.muteDialogueInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Boss Dialogue in Combat", kind = "toggle", desc = "Silences boss dialogue during encounters (note: WoW's dialogue channel mute also quiets OS voice callouts)." },
@@ -183,6 +186,7 @@ Profile.SCHEMA = {
   { key = "audio.countdownEnabled", pillar = "Core", page = "Audio & Muter", label = "Warn Before Reminders", kind = "toggle", desc = "Lets reminders warn you in the seconds before they are due, with a spoken countdown or a sound (see Warning Style). Off silences both. The numbers on screen always show." },
   { key = "audio.warnStyle", pillar = "Core", page = "Audio & Muter", label = "Warning Style", kind = "select", options = { { "countdown", "Spoken countdown" }, { "sound", "Sound file" } }, desc = "Spoken countdown counts the last seconds aloud. Sound file plays one sound at the warning time instead." },
   { key = "audio.countdownEvery", pillar = "Core", page = "Audio & Muter", label = "Count Down Every Reminder", kind = "toggle", desc = "Spoken countdown before every one of your reminders. Off: only before a line that has a countdown of its own." },
+  { key = "audio.countdownEnd", pillar = "Core", page = "Audio & Muter", label = "Sound at Zero", kind = "lsm_sound", none = true, desc = "Sound that ends a spoken countdown, in place of a zero. Picking one plays it." },
   { key = "audio.countdownFrom", pillar = "Core", page = "Audio & Muter", label = "Warning Time (sec)", kind = "slider", min = 1, max = 10, step = 1, desc = "Seconds before a reminder that the countdown starts or the warning sound plays. A note line's own countdown time wins." },
   { key = "audio.warnSound", pillar = "Core", page = "Audio & Muter", label = "Warning Sound", kind = "lsm_sound", desc = "Sound played at the warning time when Warning Style is Sound file. Lists SharedMedia sounds (from BigWigs, DBM or media packs) and a few built-in WoW sounds. Picking one plays it." },
 

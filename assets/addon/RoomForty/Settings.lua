@@ -36,7 +36,7 @@ local ui = {
 }
 
 local function liveTestLabel()
-  return ui.liveTestRunning and "Stop Test" or "Run 25s Audio Test"
+  return ui.liveTestRunning and "Stop Test" or "Run 30s Audio Test"
 end
 
 local function formatValue(v, item)
@@ -744,11 +744,9 @@ local function renderRows()
       if item.kind == "select" then
         optsList = item.options or {}
       elseif item.kind == "lsm_sound" then
-        local names = RF.Theme.ListSounds()
-        optsList = {}
-        if item.none then optsList[1] = { "None", "None" } end
-        for m = 1, #names do
-          optsList[#optsList + 1] = { names[m], names[m] }
+        optsList = RF.Theme.SoundOptions()
+        if item.none then
+          table.insert(optsList, 1, { "None", "None" })
         end
       else
         local mediaType = (item.kind == "lsm_font") and "font" or "statusbar"
@@ -1172,7 +1170,7 @@ local function ensureWindow()
     fontSize = 11,
     variant = "ghost",
     tooltipTitle = "Live Test (/tk test)",
-    tooltip = "Runs a 25-second live reminder & voice test. Click again or press Esc to stop it.",
+    tooltip = "Runs a 30-second live reminder & voice test. Click again or press Esc to stop it.",
     onClick = function()
       RF.FireCallback("RUN_LIVE_TEST")
     end,

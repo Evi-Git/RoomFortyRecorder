@@ -253,6 +253,10 @@ function Theme.FetchSound(soundName)
   if builtin then
     return builtin, true
   end
+  local ours = RF.Sounds and RF.Sounds.Path(soundName)
+  if ours then
+    return ours, false
+  end
   local lsm = getLSM()
   if lsm and type(lsm.Fetch) ~= "function" then
     lsm = nil
@@ -310,7 +314,27 @@ function Theme.ListMedia(mediaType)
   return {}
 end
 
---- Built-in sounds that resolve on this client, then SharedMedia sounds (no duplicates).
+--- `{ name, label }` for a dropdown: `ListSounds`, with the kind of each of our alerts.
+--- `withVoice` adds our voice clips at the end.
+function Theme.SoundOptions(withVoice)
+  local out, labels = {}, {}
+  local alerts = RF.Sounds and RF.Sounds.Alerts() or {}
+  for i = 1, #alerts do
+    labels[alerts[i].name] = alerts[i].label
+  end
+  local names = Theme.ListSounds()
+  for i = 1, #names do
+    out[i] = { names[i], labels[names[i]] or names[i] }
+  end
+  local voices = withVoice and RF.Sounds and RF.Sounds.Voices() or {}
+  for i = 1, #voices do
+    out[#out + 1] = { voices[i].name, voices[i].label }
+  end
+  return out
+end
+
+--- Built-in sounds that resolve on this client, our alerts by kind, then SharedMedia
+--- sounds (no duplicates).
 function Theme.ListSounds()
   local out, seen = {}, {}
   for i = 1, #BUILTIN_SOUNDS do
@@ -319,6 +343,11 @@ function Theme.ListSounds()
       out[#out + 1] = name
       seen[name] = true
     end
+  end
+  local alerts = RF.Sounds and RF.Sounds.Alerts() or {}
+  for i = 1, #alerts do
+    out[#out + 1] = alerts[i].name
+    seen[alerts[i].name] = true
   end
   local lsmList = Theme.ListMedia("sound")
   for i = 1, #lsmList do
