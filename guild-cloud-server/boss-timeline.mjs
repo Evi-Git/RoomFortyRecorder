@@ -70,6 +70,15 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
     return savedIds;
   };
 
+  // Counts each write of a pull's timeline, for readers that keep what they
+  // made of it (timer-lengths.mjs).
+  const revisions = new Map();
+  const listeners = new Set();
+  const wrote = (pullId) => {
+    revisions.set(pullId, (revisions.get(pullId) ?? 0) + 1);
+    listeners.forEach((listener) => listener(pullId));
+  };
+
   // A few recent timelines in memory (Map keeps insertion order).
   const memory = new Map();
   const remember = (pullId, timeline) => {
@@ -240,6 +249,7 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
       await writeJsonSafe(fileOf(pull.id), body);
       (await saved()).add(pull.id);
       remember(pull.id, body);
+      wrote(pull.id);
       return body;
     });
   };
@@ -293,6 +303,7 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
         return have;
       }
       remember(pull.id, next);
+      wrote(pull.id);
       return next;
     });
   };
@@ -508,6 +519,13 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
     return null;
   };
 
+  /** A pull's saved timeline (public shape, phases added when known), or null. Never reads a log. */
+  const peek = async (pull) => {
+    if (!PULL_ID.test(pull?.id || '')) return null;
+    const have = await readSaved(pull.id);
+    return have ? publicOf(await withPhases(pull, have)) : null;
+  };
+
   const close = () => {
     clearTimeout(backfillTimer);
     queue.length = 0;
@@ -516,6 +534,17 @@ export const createBossTimelines = ({ storage, pullDesk, backfillDelayMs = BACKF
   return {
     handle,
     savedFor,
+    peek,
+    /** Builds this pull's timeline in the background, from its full log. */
+    want: (pull) => {
+      if (pull?.hasFull && PULL_ID.test(pull.id || '')) enqueue(pull);
+    },
+    revisionOf: (pullId) => revisions.get(pullId) ?? 0,
+    /** Calls `listener(pullId)` after each write; returns the unsubscribe. */
+    onSaved: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     onFullLog,
     backfill,
     close,

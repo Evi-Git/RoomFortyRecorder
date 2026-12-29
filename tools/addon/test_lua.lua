@@ -45,6 +45,7 @@ end
 loadAddonFile("assets/addon/RoomForty/Init.lua")
 loadAddonFile("assets/addon/RoomForty/Profile.lua")
 loadAddonFile("assets/addon/RoomForty/Theme.lua")
+loadAddonFile("assets/addon/RoomForty/Sounds.lua")
 loadAddonFile("assets/addon/RoomForty/Widgets.lua")
 loadAddonFile("assets/addon/RoomForty/Comms.lua")
 loadAddonFile("assets/addon/RoomForty/Audio.lua")
@@ -105,7 +106,7 @@ test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, val
   local summary = RF.GetDataSummary()
   assertTrue(summary.loaded, "RF.GetDataSummary must read _G.RoomForty_Data")
   assertEqual(summary.planCount, 1)
-  assertEqual(summary.bundleHash, "319b71938b05ede622741bc4a12afe21")
+  assertEqual(summary.bundleHash, "3f9a2a605a2fb6d0575215db750f042d")
 
   local plan, src, timeline = Reminders.PlanMerge.SelectActivePlan(3420, 16, nil, {}, 1797422400)
   assertEqual(src, "data")
@@ -1177,7 +1178,7 @@ end)
 
 test("Every FontString is created with a font template, so SetText can never hit 'Font not set'", function()
   local files = {
-    "Audio", "Break", "Comms", "EncounterBus", "Glow", "Init", "Mover", "Preview", "Profile", "ReadyCheck", "Settings", "Theme", "Widgets",
+    "Audio", "Break", "Comms", "EncounterBus", "Glow", "Init", "Mover", "Preview", "Profile", "ReadyCheck", "Settings", "Sounds", "Theme", "Widgets",
   }
   local paths = {}
   for i = 1, #files do paths[#paths + 1] = "assets/addon/RoomForty/" .. files[i] .. ".lua" end
@@ -1742,7 +1743,7 @@ test("Speech sync: /tk test says every number on its second and every callout at
       end
       due[#due + 1] = { text = Reminders.NoteParser.ToSpeechText(rem.text), at = 1000 + rem.t }
     end
-    while voice.clock < 1027 do
+    while voice.clock < 1031 do
       voice.step(0.05)
       E.Evaluate(voice.clock)
     end
@@ -1878,14 +1879,14 @@ test("Warning Style 'Sound file': one sound at each reminder's warning time, no 
     RF.Profile.SetOverride("audio.warnStyle", "sound")
     E.LoadDefaultPreview()
     E.RunLiveTest(1000)
-    while voice.clock < 1023 do
+    while voice.clock < 1027 do
       voice.step(0.05)
       E.Evaluate(voice.clock)
     end
     E.StopSession()
-    -- /tk test: callouts at 4s (countdown 3), 12s (3) and 21s (5).
+    -- /tk test: callouts at 4s (countdown 3), 12s (3) and 25s (10).
     assertEqual(#played, 3, "one warning per reminder")
-    local want = { 1, 9, 16 }
+    local want = { 1, 9, 15 }
     for i = 1, 3 do
       assertEqual(played[i].id, 8959, "default warning sound is Raid Warning")
       assertTrue(math.abs(played[i].at - want[i]) <= 0.06, string.format("warning %d at %.2fs, want %ds", i, played[i].at, want[i]))
@@ -1903,7 +1904,7 @@ test("Warning Style 'Sound file': one sound at each reminder's warning time, no 
     RF.Profile.SetOverride("audio.countdownEnabled", false)
     E.LoadDefaultPreview()
     E.RunLiveTest(voice.clock)
-    local stopAt = voice.clock + 23
+    local stopAt = voice.clock + 27
     while voice.clock < stopAt do
       voice.step(0.05)
       E.Evaluate(voice.clock)
@@ -2172,7 +2173,9 @@ test("Q6: /tk test puts back what was loaded, refuses mid-pull, and survives a s
   assertEqual(E.GetRuntime().planSource, "test")
   E.Reload() -- what SETTING_CHANGED runs
   assertEqual(#E.GetRuntime().reminders, 3, "changing a setting must not wipe the running test")
-  E.Evaluate(126)
+  E.Evaluate(127)
+  assertTrue(E.GetRuntime().active, "the last line, at 25 s, is seen out")
+  E.Evaluate(131)
   assertFalse(E.GetRuntime().active)
   assertEqual(E.GetRuntime().planSource, nil)
   assertEqual(#E.GetRuntime().reminders, 0)
@@ -2183,7 +2186,7 @@ test("Q6: /tk test puts back what was loaded, refuses mid-pull, and survives a s
   E.LoadBoss(3420, 16, TESTER, true)
   E.RunLiveTest(200)
   E.RunLiveTest(205)
-  E.Evaluate(231)
+  E.Evaluate(236)
   assertEqual(E.GetRuntime().encounterId, 3420)
   assertEqual(E.GetRuntime().planSource, "data")
   assertTrue(E.IsExplicitBoss())
@@ -2772,8 +2775,9 @@ local function runMockedWoWTests(extraTests, only)
     function f:SetStatusBarColor(r, g, b, a) self._barColor = { r, g, b, a } end
     function f:SetMinMaxValues(lo, hi) self._minVal, self._maxVal = lo, hi end
     function f:SetValue(v)
+      local changed = v ~= self._val -- as the game does
       self._val = v
-      if self._scripts.OnValueChanged then self._scripts.OnValueChanged(self, v, true) end
+      if changed and self._scripts.OnValueChanged then self._scripts.OnValueChanged(self, v, true) end
     end
     function f:GetValue() return self._val end
     function f:SetValueStep() end
@@ -2900,6 +2904,7 @@ local function runMockedWoWTests(extraTests, only)
   loadAddonFile("assets/addon/RoomForty/Init.lua")
   loadAddonFile("assets/addon/RoomForty/Profile.lua")
   loadAddonFile("assets/addon/RoomForty/Theme.lua")
+  loadAddonFile("assets/addon/RoomForty/Sounds.lua")
   loadAddonFile("assets/addon/RoomForty/Widgets.lua")
   loadAddonFile("assets/addon/RoomForty/Comms.lua")
   loadAddonFile("assets/addon/RoomForty/Audio.lua")
@@ -3602,7 +3607,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertEqual(btn.label:GetText(), "Stop Test")
     btn:Fire("OnClick")
     assertFalse(MRem.Engine.IsTestRunning())
-    assertEqual(btn.label:GetText(), "Run 25s Audio Test")
+    assertEqual(btn.label:GetText(), "Run 30s Audio Test")
     _G.RoomFortySettingsFrame:Hide()
     for _, event in ipairs({ "SETTING_CHANGED", "PROFILE_CHANGED", "LIVE_TEST_CHANGED" }) do
       MRF.UnregisterCallback(event, MRF.Settings)
@@ -6407,7 +6412,20 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       MRF.Profile.SetOverride("audio.ttsOverSound", true)
       typeIn("early", "")
       says("voice", "You hear the voice when it's due.")
+      -- A voice clip is a voice already: it is what plays.
+      _G.RoomForty_SoundPack = { format = 1, voice = { { "Rally", 0.5, "Voice\\Rally.ogg", "rally" } }, alerts = {} }
+      local ok, err = pcall(function()
+        d.sound:SetValue("Toolkit voice: Rally")
+        says("Toolkit voice: Rally", "You hear the sound Toolkit voice: Rally instead of the voice when it's due.")
+        local _, lines = Canvas.Describe({ phases = {} }, { kind = "mine" },
+          { line = { isMine = true, text = "Move", absT = 90, soundName = "Toolkit voice: Rally" }, label = "Move" })
+        local all = {}
+        for i, l in ipairs(lines) do all[i] = l.text end
+        assertTrue(string.find(table.concat(all, "|"), "Sound: Toolkit voice: Rally", 1, true) ~= nil, table.concat(all, "|"))
+      end)
+      _G.RoomForty_SoundPack = nil
       MRF.Profile.SetOverride("audio.ttsOverSound", false)
+      if not ok then error(err, 0) end
       d.sound:SetValue("")
       ed().toggles.voice:SetValue(false)
       says("raid warning sound", "You hear the raid warning sound when it's due.")
@@ -6454,6 +6472,18 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(next(_G.RoomFortyDB.personalReminders), nil)
     end)
 
+    editorTest("6.8 sound list: our alerts with their kind, our voice clips at the end", function()
+      _G.RoomForty_SoundPack = { format = 1, voice = { { "Rally", 0.5, "Voice\\Rally.ogg", "rally" } },
+        alerts = { { "Siren", "Warning", "Alerts\\siren.ogg" } } }
+      open()
+      addAt(90)
+      local options, labels = ed().drops.sound._options, {}
+      for _, o in ipairs(options) do labels[o[1]] = o[2] end
+      _G.RoomForty_SoundPack = nil
+      assertEqual(labels["Toolkit: Siren"], "Toolkit: Warning \194\183 Siren")
+      assertEqual(options[#options][1], "Toolkit voice: Rally")
+    end)
+
     editorTest("sound list: type to find a sound, Enter takes the first, Escape closes only the list", function()
       open()
       addAt(90)
@@ -6477,7 +6507,15 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         menu.search:Fire("OnTextChanged", true)
       end
       assertTrue(menu.search:IsShown() and menu.search:HasFocus(), "ready to type")
-      assertEqual(#rows(), 33)
+      assertEqual(#menu._matches, 33)
+      assertEqual(table.concat({ #rows(), rows()[1], rows()[11] }, " "), "11 None Sound 10", "frames for those in view")
+      menu.scrollWrap.scrollbar:SetValue(33 * 24)
+      menu.scrollWrap.scroll:SetVerticalScroll(23 * 24) -- the end
+      menu.scrollWrap.scrollbar:GetScript("OnValueChanged")(menu.scrollWrap.scrollbar, 23 * 24)
+      assertEqual(table.concat({ #rows(), #menu._rows, rows()[1], rows()[10] }, " "), "10 11 Sound 23 Raid Airhorn")
+      menu._rows[1]:Fire("OnEnter")
+      search("")
+      assertEqual(rows()[1], "None", "back to the top")
       search("HORN air")
       assertEqual(#rows(), 2, "every word, any order and case, colors ignored")
       search("ff0000")
@@ -6496,7 +6534,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       assertEqual(drop:GetValue(), "raid")
       drop:Fire("OnClick")
       assertEqual(menu.search:GetText(), "", "a new search each time")
-      assertEqual(#rows(), 33)
+      assertEqual(#menu._matches, 33)
       menu.search:Fire("OnEscapePressed")
       assertFalse(menu:IsShown())
       assertTrue(Editor.IsOpen())
@@ -14321,6 +14359,11 @@ for _, part in ipairs({ "items", "rolls", "popup", "council", "trades", "check" 
     world = lootWorld, mocked = function(tests) return runMockedWoWTests(tests, true) end,
   })
 end
+
+assert(loadfile("tools/addon/test_sounds.lua"))({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  fight = fightGame, fightPlan = fightPlan,
+})
 
 assert(loadfile("tools/addon/test_audit_reminders.lua"))({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,

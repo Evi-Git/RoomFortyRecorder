@@ -378,10 +378,14 @@ export const getPendingAddonSummary = (
   status: AddonSyncStatus,
 ): AddonInstallSummary => {
   const summary = getAddonInstallSummary(status);
+  // The sounds can be behind the addon (their install failed): still waiting.
+  const soundsBehind = status.addons.some(
+    (a) => a.id === 'RoomForty_Sounds' && a.state === 'updateAvailable',
+  );
   const stale =
     summary.needsUpdate &&
     (status.state === 'syncing' ||
-      status.addonNotice?.to === status.bundledVersion);
+      (status.addonNotice?.to === status.bundledVersion && !soundsBehind));
   if (!stale) return summary;
   return {
     ...summary,
