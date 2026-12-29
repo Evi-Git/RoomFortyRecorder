@@ -180,6 +180,7 @@ const timelineOf = (found, plan) => {
  * @param {ReturnType<import('./collab.mjs').createCollab>} options.collab
  * @param {object} [options.loot] createLoot(): table, sims.simsOf, ledger.rowsOf, context.playerOf
  * @param {object} [options.bossTimelines] createBossTimelines(): savedFor
+ * @param {ReturnType<import('./timer-lengths.mjs').createTimerLengths>} [options.timerLengths] bundlePart
  * @param {object} [options.hub] the live hub: connections, sendTo, broadcast
  * @param {ReturnType<import('./personal.mjs').createPersonal>} [options.personal] per-user personal layer store
  * @param {(discordId: string, key: string) => Promise<boolean>} [options.canUser]
@@ -196,6 +197,7 @@ export const createAddonSync = ({
   bossTimelines = null,
   hub = null,
   personal = null,
+  timerLengths = null,
   canUser = async () => false,
   checkUser = canUser,
   warmMemberRoles = async () => {},
@@ -248,6 +250,16 @@ export const createAddonSync = ({
       }
     }
     return out;
+  };
+
+  /** Learned boss timer lengths (timer-lengths.mjs): all bosses, planned or not. */
+  const timerLengthsPart = async () => {
+    try {
+      return (await timerLengths?.bundlePart()) ?? {};
+    } catch (error) {
+      log(`[addon-sync] Timer lengths: ${error?.message || error}`);
+      return {};
+    }
   };
 
   const rosterPart = (data) => {
@@ -459,6 +471,7 @@ export const createAddonSync = ({
       roster: rosterView ? rosterPart(data) : null,
       loot: null,
       timerOverrides: {},
+      timerLengths: planView ? await timerLengthsPart() : {},
     };
     if (lootView && loot) {
       // Privacy boundary: no caller id, no card (never match an empty discordId).

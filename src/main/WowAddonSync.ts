@@ -48,6 +48,7 @@ import {
   normalizeBuckets,
   type PersonalBuckets,
 } from './addon/personalSync';
+import { TimerLogSender } from './addon/timerLog';
 import { inspectSoundPack, installSoundPack } from './addon/soundPack';
 import type {
   AddonBundle,
@@ -383,6 +384,8 @@ export default class WowAddonSync {
 
   /** The server didn't take `undone` (older server): wait for the next bundle sync. */
   private undoneDeferred = false;
+
+  private readonly timerLog = new TimerLogSender();
 
   private status: AddonSyncStatus;
 
@@ -1133,6 +1136,7 @@ export default class WowAddonSync {
     if (this.svTimer) clearTimeout(this.svTimer);
     this.svTimer = setTimeout(() => {
       this.svTimer = null;
+      this.sendTimerLogs().catch(() => {});
       this.scanSavedVariablesAwards().catch((err) => {
         console.warn('[WowAddonSync] SavedVariables scan failed:', String(err));
       });
@@ -1347,8 +1351,10 @@ export default class WowAddonSync {
       }
 
       this.serverSupportsBundle = true;
-      // The server may have been updated since: offer undone awards again.
+      // The server may have been updated since: offer undone awards and timer
+      // lengths again.
       this.undoneDeferred = false;
+      this.timerLog.retry();
 
       if (bundleRes.status === 304) {
         const diskHash = await readInstalledDataHash(addonsDir);
@@ -1673,11 +1679,35 @@ export default class WowAddonSync {
     }
   }
 
+  /** Boss timer lengths from SavedVariables, for any signed-in member. */
+  private async sendTimerLogs(): Promise<void> {
+    const client = CloudClient.getInstance();
+    if (
+      !this.status.autoSync ||
+      client.signInSnapshot().state !== 'connected'
+    ) {
+      return;
+    }
+    const session = this.signInSession;
+    await this.timerLog.send(
+      this.svLocations.map((loc) => loc.file),
+      {
+        stale: () => this.signInSession !== session,
+        post: (body) =>
+          client.pullDeskRequest('post', '/lengths', body, {
+            area: 'timers',
+            viewAsRole: null,
+          }),
+      },
+    );
+  }
+
   /** What was sent belongs to the account and server it was sent to. */
   private forgetSentAwards(): void {
     this.ingestedAwardIds.clear();
     this.sentUndoneIds.clear();
     this.undoneDeferred = false;
+    this.timerLog.reset();
   }
 
   private async runAwardScan(): Promise<void> {
