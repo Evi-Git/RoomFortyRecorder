@@ -2,7 +2,7 @@
 ## Title: Toolkit - Timers
 ## Notes: Boss timers: bars, big text, warnings and sounds from Blizzard's encounter timeline.
 ## Author: Room Forty
-## Version: 0.2.10
+## Version: 0.2.11
 ## Dependencies: RoomForty
 ## OptionalDeps: RoomForty_Data
 

@@ -395,6 +395,17 @@ test("6.8 lists: alerts by kind, voice clips only where a line's sound is picked
     assertEqual(g.RF.Theme.FetchSound("siren -toolkit"), siren)
     assertEqual(g.RF.Theme.FetchSound("|cffe8b450Siren -Toolkit|r"), siren, "as SharedMedia names it")
     assertEqual(g.RF.Sounds.Label("Zed"), "Zed")
+    -- Plans made with Toolkit 1.9.201 have the names of then.
+    assertEqual(g.RF.Theme.FetchSound("Toolkit: Siren"), siren)
+    assertEqual(g.RF.Sounds.Label("Toolkit: Siren"), "|cffe8b450Siren -Toolkit|r")
+    assertEqual(g.RF.Sounds.VoiceClip("Toolkit voice: Rally").text, "Rally")
+    local P = g.RF.Profile
+    P.SetOverride("audio.countdownEnd", "None")
+    P.GetActiveProfile().guildSnapshot["audio.countdownEnd"] = "Toolkit: Target (low)"
+    assertEqual(P.GetProvenance("audio.countdownEnd"), "updated")
+    P.Init()
+    assertEqual(P.GetProvenance("audio.countdownEnd"), "override", "the old name of the default is no news")
+    assertFalse(string.find(names(true), "Toolkit: ", 1, true) ~= nil, "not listed")
   end)
 end)
 
