@@ -231,7 +231,9 @@ t.mocked(function(env)
     P.SetOverride("qol.combatLogIn", "arena")
     _G.RoomForty_Data.guildDefaults["reminders.barWidth"] = 320
     _G.RoomForty_Data.guildDefaults["qol.combatLogIn"] = "raidMythic,raidHeroic,raidNormal,raidFinder,keystone,delve"
+    _G.HIDDEN_TEXT_HAS_NO_SIZE = true
     S.Open("combatlog")
+    _G.HIDDEN_TEXT_HAS_NO_SIZE = nil
     local r = row("Record in")
     assertTrue(r.prov:IsShown() and r.prov:GetWidth() > 0)
     assertTrue(14 + r.prov:GetWidth() + 10 + 48 + 6 + 58 <= 726 - 218 - 14, "Keep and Accept stay left of the control")
@@ -243,6 +245,12 @@ t.mocked(function(env)
     assertEqual(r.prov:GetText(), "Kept yours.")
     assertTrue(r.prov:IsShown() and r.resetBtn:IsShown())
     assertFalse(r.keepBtn:IsShown() or r.acceptBtn:IsShown())
+    _G.RoomForty_Data.guildDefaults["reminders.barWidth"] = 340
+    S.Refresh()
+    r.slider.editBox:SetText("340")
+    r.slider.editBox:Fire("OnEnterPressed")
+    assertEqual(r.prov:GetText(), "Same as the guild's.")
+    assertFalse(r.resetBtn:IsShown())
     S.Refresh()
     assertFalse(row("Bar width").prov:IsShown())
     reset()

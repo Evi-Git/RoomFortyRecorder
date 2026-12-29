@@ -205,8 +205,8 @@ local function paintProvenance(holder, item, locked)
   RF.Theme.StyleFontString(holder.prov, 13, "statusAmber", "window")
   holder.prov:SetWidth(0)
   holder.prov:SetText(updated and ("Guild updated: now " .. formatValue(RF.Profile.GetGuildDefault(item.key), item)) or "")
-  if holder.prov:GetStringWidth() > PROV_W then holder.prov:SetWidth(PROV_W) end
   holder.prov:SetShown(updated)
+  if holder.prov:GetStringWidth() > PROV_W then holder.prov:SetWidth(PROV_W) end
   holder.keepBtn:SetShown(updated)
   holder.keepBtn:SetScript("OnClick", function()
     RF.Profile.AcknowledgeGuildUpdate(item.key)
@@ -351,7 +351,7 @@ local function paintControl(row, item, locked)
     if not paintProvenance(row, item, locked) and wasUpdated then
       -- The row keeps its height until the page is drawn again, so the line says what happened.
       RF.Theme.StyleFontString(row.prov, 13, "textSecondary", "window")
-      row.prov:SetText("Kept yours.")
+      row.prov:SetText(RF.Profile.GetProvenance(item.key) == "override" and "Kept yours." or "Same as the guild's.")
       row.prov:Show()
     end
   end
@@ -394,6 +394,7 @@ end
 local function paintRow(row, item, first)
   local locked = not isModuleInstalled(item.requiresModule)
   row._isLocked = locked
+  row:Show() -- a hidden text may have no size yet
   row.line:SetShown(not first)
 
   RF.Theme.StyleFontString(row.label, 14.5, locked and "textMuted" or "textPrimary", "window")
@@ -403,7 +404,6 @@ local function paintRow(row, item, first)
   local updated = paintProvenance(row, item, locked)
   paintControl(row, item, locked)
 
-  row:Show() -- a hidden text has no height yet
   local textH = row.label:GetStringHeight()
   if item.desc ~= "" then
     textH = textH + 2 + row.desc:GetStringHeight()

@@ -2721,7 +2721,14 @@ local function runMockedWoWTests(extraTests, only)
     function r:SetWordWrap() end
     function r:SetNonSpaceWrap() end
     function r:SetMaxLines() end
-    function r:GetStringWidth() return #self._text * 6 end
+    function r:GetStringWidth()
+      local up = _G.HIDDEN_TEXT_HAS_NO_SIZE and self -- the careful reading of the game
+      while up do
+        if up._shown == false then return 0 end
+        up = up._parent
+      end
+      return #self._text * 6
+    end
     function r:GetStringHeight() return self._fontSize + 4 end
     function r:SetTexture(tex) self._tex = tex end
     function r:SetAtlas(a) self._atlas = a; return true end
