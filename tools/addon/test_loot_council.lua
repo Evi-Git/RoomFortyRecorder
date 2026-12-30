@@ -22,7 +22,10 @@ t.mocked(function(mock)
       local name = env.UnitName(unit)
       return name, CLASS[name]
     end
-    env.C_Item = { GetDetailedItemLevelInfo = function() return 344 end }
+    env.C_Item = {
+      GetDetailedItemLevelInfo = function() return 344 end,
+      GetItemInfoInstant = function(item) return nil, nil, nil, item == RING and "INVTYPE_FINGER" or "" end,
+    }
     env.RoomForty_Data.loot.chars = {
       a = { key = key("Raider"), name = "Raider", spec = "Frost",
         wishlist = { [900001] = { rank = 1, note = "best one" } },
@@ -136,6 +139,43 @@ t.mocked(function(mock)
     assertEqual(View.Counts(s, 2, View.Context()).of, 2)
   end)
 
+  test("6.2c council: whoever can't wear it isn't waited for, and can still be awarded it (12-30)", function()
+    local w, a, _, r = raid()
+    local sid = boss(w, a)
+    local real = a.Loot.Items.CanUse
+    a.Loot.Items.CanUse = function(l, class) return l ~= a.Loot.Get(sid).items[1].l and real(l, class) end
+    a.Loot.OnRosterUpdate()
+    step(w)
+    local fold = ui(a).fold.cant
+    assertTrue(fold:IsShown())
+    assertEqual(fold.label:GetText(), "Hide 4 who can't use it", "a ring has no look to wear (#379 A2)")
+    a.Loot.Items.HasLook = function() return true end
+    a.Loot.OnRosterUpdate()
+    step(w)
+    assertEqual(fold.label:GetText(), "Hide 4 who can't wear it")
+    assertEqual(ui(a).counts:GetText(), "Nobody here can use it")
+    assertEqual(ui(a).tile[1].status:GetText(), "Nobody can use it")
+    local line
+    for _, row in ipairs(ui(a).row) do
+      if row:IsShown() and row.key == key("Raider") then line = row end
+    end
+    assertTrue(line ~= nil, "open at once, as there is nobody else")
+    click(line)
+    step(w)
+    assertEqual(ui(a).side.award.label:GetText(), "Award copy 1 of 2 to Raider")
+    click(ui(a).side.award)
+    assertTrue(ui(a).ask:IsShown())
+    click(ui(a).ask.yes)
+    step(w)
+    assertEqual(a.Loot.Session.Winner(a.Loot.Get(sid), 1, 1), key("Raider"))
+    assertEqual(r.Loot.Session.Winner(r.Loot.Get(sid), 1, 1), key("Raider"))
+    -- An answer for its looks counts as any other.
+    r.Loot.Answer(sid, 1, "tmog")
+    W.deliver(w)
+    local counts = a.Loot.Council.View.Counts(a.Loot.Get(sid), 1, a.Loot.Council.View.Context())
+    assertEqual(counts.of .. " " .. counts.answered .. " " .. #counts.cant, "1 1 3")
+  end)
+
   test("6.2c council: opens by itself for a council member without assist, never for a raider with it", function()
     local w, a, _, r, o = raid()
     w.assist = { Newlead = true, Raider = true }
@@ -148,14 +188,29 @@ t.mocked(function(mock)
     assertEqual(ui(o).tile[1].status:GetText(), "0 of 4 answered")
     assertFalse(ui(o).side.award:IsShown())
     r.Loot.Command("council")
+    r.Loot.Popup = { Open = function() r.asked = true end }
+    r.Loot.Command("open")
+    assertTrue(r.asked, "a raider gets the window to answer in")
     assertTrue(string.find(r.chat[#r.chat], "for the loot council", 1, true) ~= nil)
     assertEqual(ui(r), nil)
+    -- A test of their own from earlier isn't in the way of real loot (#381 A4).
+    r.Loot.Command("test")
+    local test_
+    for id, s in pairs(r.Loot.Sessions()) do test_ = s.x and id or test_ end
+    local view = { rows = { { sid = test_ } }, others = {} }
+    r.Loot.Popup.Collect = function() return view end
+    r.asked = false
+    r.Loot.Command("open")
+    assertFalse(r.asked, "only the test: its council window")
+    view.others[1] = { sid = next(o.Loot.Sessions()) }
+    r.Loot.Command("open")
+    assertTrue(r.asked)
     -- Closed by hand it stays closed, until the next boss or the command.
     ui(o).frame:Hide()
     o.RF.FireCallback("LOOT_CHANGED", nil, nil)
     step(w)
     assertFalse(isOpen(o))
-    o.Loot.Command("council")
+    o.Loot.Command("open")
     assertTrue(isOpen(o))
     ui(o).frame:Hide()
     boss(w, a)

@@ -8,10 +8,15 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
-## [0.2.12] - 2027-01-03
+## [0.2.12] - 2026-12-30
 A `/reload` is enough after 0.2.10. **Turn RCLootCouncil off:** both at once would roll on the same drops.
 ### Changed
-- **Our loot council is on for everyone.** On a raid drop in Normal, Heroic or Mythic, the loot leader's addon rolls for the guild, yours passes by itself, and a window asks what you want. `/tk loot off` turns it off for you; then you press Pass yourself. `/tk loot test` shows it with made-up loot.
+- **Our loot council is on for everyone.** On a raid drop in Normal, Heroic or Mythic, the loot leader's addon rolls for the guild, yours passes at once so there is nothing to click, and a window asks what you want. `/tk loot off` turns it off for you; then you press Pass yourself. `/tk loot test` shows it with made-up loot.
+- **Leading loot?** Don't do it on a character already saved to the boss: you may get no roll, while everyone else passes. Hand over loot first.
+- **You're asked about armor you can't wear too,** with Tmog and Pass. The council can award a drop to anyone in the raid.
+- **Awards are said in raid chat:** who gets what, never your answer or note. Whoever awards can turn it off with **Say Awards in Raid Chat** (`/tk`, Loot).
+- **Trading:** everything a raider won goes into one trade, up to 6 items, also what they win while it is open.
+- **`/tk loot open`** brings back the loot window: the council's, or yours to answer in.
 - **Pugs are left alone:** the leader's addon only rolls when more than half of the raid is in the guild. `/tk loot` says whether it does.
 - The loot leader is told at a ready check, and by `/tk loot`, while RCLootCouncil is still on.
 

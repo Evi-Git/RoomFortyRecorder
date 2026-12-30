@@ -34,6 +34,7 @@ local SLOT_NAME = {
   INVTYPE_WEAPONMAINHAND = "Main hand", INVTYPE_WEAPONOFFHAND = "Off hand", INVTYPE_HOLDABLE = "Off hand",
   INVTYPE_SHIELD = "Shield", INVTYPE_RANGED = "Ranged weapon", INVTYPE_RANGEDRIGHT = "Ranged weapon",
 }
+local NO_LOOK = { INVTYPE_NECK = true, INVTYPE_FINGER = true, INVTYPE_TRINKET = true }
 local TOKEN_SLOT = { HEAD = 1, SHOULDER = 3, CHEST = 5, HAND = 10, LEGS = 7 }
 local TOKEN_NAME = {
   HEAD = "Head token", SHOULDER = "Shoulder token", CHEST = "Chest token", HAND = "Hand token",
@@ -63,6 +64,13 @@ local function guildItem(id)
   return type(item) == "table" and item or {}
 end
 
+-- Epic, and what the game files a tier token under: Miscellaneous/Junk, or Reagent/Context
+-- Token (as `isTokenItem` in journal.mjs). The guild data only has this season's.
+local function isToken(id, quality, classId, subclassId)
+  if Setup.IsToken(id) then return true end
+  return (quality or 4) >= 4 and (classId == 15 and subclassId == 0 or classId == 5 and subclassId == 2)
+end
+
 --- What `itemString` is: `{ id, name, icon, quality, link, ilvl, equipLoc, slots,
 --- slotName, classId, subclassId, token, tokenSlot, classes, loaded }`. Until the
 --- client has loaded the item, `loaded` is false and the name comes from the guild
@@ -80,7 +88,7 @@ function Items.Describe(itemString)
     id = id, loaded = clean(name) ~= nil, name = clean(name) or guild.name or ("Item " .. tostring(id)),
     link = clean(link), quality = clean(quality), icon = clean(icon) or "Interface\\Icons\\INV_Misc_QuestionMark",
     ilvl = clean(ilvl), equipLoc = clean(equipLoc) or "", classId = clean(classId), subclassId = clean(subclassId),
-    token = Setup.IsToken(id) or nil,
+    token = isToken(id, clean(quality), clean(classId), clean(subclassId)) or nil,
   }
   if d.token then
     d.tokenSlot, d.classes = guild.tokenSlot, guild.classes
@@ -115,6 +123,12 @@ function Items.CanUse(itemString, classToken)
   end
   local has = call(C_Item and C_Item.DoesItemContainSpec, itemString, class)
   return has ~= false or RF.IsSecret(has)
+end
+
+--- Is there a look to collect? Trinkets, rings and necks have none, nor does what isn't worn.
+function Items.HasLook(itemString)
+  local d = Items.Describe(itemString)
+  return not d.token and #d.slots > 0 and not NO_LOOK[d.equipLoc]
 end
 
 local function levelIn(slot)
