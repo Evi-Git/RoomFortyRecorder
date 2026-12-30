@@ -155,6 +155,26 @@ local function inGroup()
   return type(IsInGroup) == "function" and IsInGroup() and true or false
 end
 
+-- Our raid, not a party and not one the game put together (LFR): the only place
+-- where the guild's loot is anybody's business.
+local function inRaid()
+  if not inGroup() or type(IsInRaid) ~= "function" or not IsInRaid() then return false end
+  return not (LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE))
+end
+
+-- Every place in the group, also of someone whose name hasn't loaded.
+local function units()
+  if not inGroup() then return { "player" } end
+  local list, n = {}, GetNumGroupMembers()
+  if type(IsInRaid) == "function" and IsInRaid() then
+    for i = 1, n do list[i] = "raid" .. i end
+  else
+    list[1] = "player"
+    for i = 1, n - 1 do list[i + 1] = "party" .. i end
+  end
+  return list
+end
+
 --- Members by character key, and whether every name has loaded.
 local function roster()
   local members, complete = {}, true
@@ -178,17 +198,7 @@ local function roster()
       online = not UnitIsConnected or UnitIsConnected(unit) and true or false,
     }
   end
-  if not inGroup() then
-    add("player")
-  else
-    local n = GetNumGroupMembers()
-    if raid then
-      for i = 1, n do add("raid" .. i) end
-    else
-      add("player")
-      for i = 1, n - 1 do add("party" .. i) end
-    end
-  end
+  for _, unit in ipairs(units()) do add(unit) end
   return members, complete
 end
 
@@ -873,8 +883,9 @@ local function sendReply(asker)
   local reply = replies[asker]
   replies[asker] = nil
   if not reply or not Loot.IsEnabled() then return end
-  if not roster()[asker] then
-    lastReply[asker] = nil -- back in a moment, they may ask again
+  -- A pug has no business with our items, answers and votes.
+  if not roster()[asker] or not inRaid() or not Loot.IsGuildRaid() then
+    lastReply[asker] = nil -- they may ask again: back in a moment, or once it is our raid
     return
   end
   local lead = reply.lead and handOver() or nil
@@ -902,6 +913,7 @@ function handle.L_SYNC(data, sender)
   local asker = inOurGroup(sender)
   local me = RF.GetPlayerKey()
   if not asker or asker == me or not Setup.AmCouncil() then return end
+  if not inRaid() then return end
   local only = sessionId(data.s)
   local reply = { want = {}, lead = handOver() ~= nil, only = only }
   local any = reply.lead
@@ -1012,15 +1024,18 @@ function handle.L_STATE(data, sender)
   end
 end
 
---- Ask the council for what we missed, once per login or group join.
+--- Ask the council for what we missed, once per login or raid join, and once more when
+--- a raid that wasn't (or didn't look) ours becomes it: nobody answered in the first.
 function Loot.MaybeSync()
   if not registered then return end
   if not inGroup() then
     asked = false
     return
   end
-  if asked then return end
-  asked = true
+  if asked == true or not inRaid() then return end
+  local guild = Loot.IsGuildRaid()
+  if asked and not guild then return end
+  asked = guild or "early"
   post("sync", "L_SYNC", {})
 end
 
@@ -1245,6 +1260,43 @@ end
 --- Is the loot council to run now, led by us? The one switch is the leader's own.
 function Loot.Running()
   return registered and RF.Profile.Get("loot.run") == true and Loot.LootLeader() == RF.GetPlayerKey()
+end
+
+-- What the game answers, or nil when it doesn't or hides it.
+local function ask(fn, arg)
+  if type(fn) ~= "function" or arg == nil then return nil end
+  local ok, v = pcall(fn, arg)
+  if ok and not RF.IsSecret(v) then return v end
+  return nil
+end
+
+-- By unit it says no for someone offline or far away, by id it doesn't. Not
+-- `IsPlayerInGuildFromGUID`: that is true for a member of any guild.
+local function isGuildmate(unit)
+  return ask(UnitIsInMyGuild, unit) == true or ask(IsGuildMember, ask(UnitGUID, unit)) == true
+end
+
+--- Is more than half of the group in our guild? A pug's loot is not ours to roll
+--- on, whoever leads it. Who we can't tell counts as a stranger. Also returns how
+--- many are ours, of how many, and how many have no name yet (still loading).
+function Loot.IsGuildRaid()
+  local ours, loading, list = 0, 0, units()
+  for _, unit in ipairs(list) do
+    if isGuildmate(unit) then ours = ours + 1 end
+    local name = ask(UnitName, unit)
+    if name == nil or name == UNKNOWNOBJECT then loading = loading + 1 end
+  end
+  return ours * 2 > #list, ours, #list, loading
+end
+
+--- Are we in a raid of our own making, so not in a party or in LFR?
+Loot.InRaid = inRaid
+
+--- What to say while RCLootCouncil is on beside ours, else nil.
+function Loot.OtherCouncil()
+  if ask(C_AddOns and C_AddOns.IsAddOnLoaded, "RCLootCouncil") then
+    return "RCLootCouncil is on too, and both would run every drop. Turn it off in the game's addon list and /reload, or ours with /tk loot off."
+  end
 end
 
 --- Everyone in the raid by character key: `{ [key] = { unit, name, class, online, leader, assist } }`.

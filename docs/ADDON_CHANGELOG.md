@@ -8,6 +8,13 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.12] - 2027-01-03
+A `/reload` is enough after 0.2.10. **Turn RCLootCouncil off:** both at once would roll on the same drops.
+### Changed
+- **Our loot council is on for everyone.** On a raid drop in Normal, Heroic or Mythic, the loot leader's addon rolls for the guild, yours passes by itself, and a window asks what you want. `/tk loot off` turns it off for you; then you press Pass yourself. `/tk loot test` shows it with made-up loot.
+- **Pugs are left alone:** the leader's addon only rolls when more than half of the raid is in the guild. `/tk loot` says whether it does.
+- The loot leader is told at a ready check, and by `/tk loot`, while RCLootCouncil is still on.
+
 ## [0.2.11] - 2026-12-29
 A `/reload` is enough after 0.2.10.
 ### Changed

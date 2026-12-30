@@ -200,6 +200,257 @@ test("6.2 rolls: the leader rolls Need, else Greed, else Transmog, and confirms 
   assertEqual(old.confirms[4], "9:1")
 end)
 
+test("6.2 rolls: a pug's loot is left alone, whoever leads it, and a mostly-guild raid's is not", function()
+  local w, old, _, raider = raid()
+  w.strangers = { Raider = true, Officer = true } -- half is not more than half
+  drop({ old, raider }, 1, RING)
+  drop({ old, raider }, 2, HELM)
+  drop({ old, raider }, 3, 900020) -- junk is no reason to say anything
+  W.advance(w, 15)
+  assertEqual(#old.rolls + #raider.rolls, 0)
+  assertEqual(rollWords(w), 0)
+  assertEqual(#sessions(old), 0)
+  assertEqual(said(old, "isn't in your guild"), 1, "said once, not per drop")
+  w.strangers = { Raider = true }
+  drop({ old, raider }, 4, TOKEN)
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "4:1")
+  assertEqual(list(raider.rolls), "4:0", "a guest with the addon passes too")
+  assertEqual(#sessions(old), 1)
+end)
+
+test("6.2 rolls: a raid that turns into a pug midway still gets what was rolled on", function()
+  local w, old, _, raider = raid()
+  drop({ old, raider }, 1, RING)
+  W.advance(w, 1)
+  w.strangers = { Raider = true, Officer = true, Newlead = true }
+  W.advance(w, 15)
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+end)
+
+test("6.2 rolls: a guild the game doesn't tell counts as a stranger's, and either way of asking will do", function()
+  local w, old = raid()
+  old.env.UnitIsInMyGuild = nil
+  drop({ old }, 1, RING)
+  assertEqual(#old.rolls, 0)
+  old.env.UnitGUID = function(unit) return "Player-" .. unit end
+  -- True for anyone in any guild, so it must not count (#375 A1).
+  old.env.IsPlayerInGuildFromGUID = function() return true end
+  drop({ old }, 2, RING)
+  assertEqual(#old.rolls, 0)
+  -- By unit the game says no for a guildmate who is offline or far away.
+  old.env.UnitIsInMyGuild = function(unit) return unit == "raid1" end
+  old.env.IsGuildMember = function(guid) return guid == "Player-raid1" or guid == "Player-raid2" or guid == "Player-raid3" end
+  drop({ old }, 3, RING)
+  assertEqual(list(old.rolls), "3:1")
+  local hidden = {}
+  old.RF.IsSecret = function(v) return v == hidden end
+  old.env.UnitIsInMyGuild = nil
+  old.env.IsGuildMember = function() return hidden end
+  drop({ old }, 4, HELM)
+  assertEqual(#old.rolls, 1)
+  old.env.IsGuildMember = function() error("no") end
+  drop({ old }, 5, HELM)
+  assertEqual(#old.rolls, 1)
+  old.env.IsGuildMember = function() return true end
+  old.env.UnitGUID = function() error("no") end
+  drop({ old }, 6, HELM)
+  assertEqual(#old.rolls, 1)
+end)
+
+test("6.2 rolls: after a /reload, people who haven't loaded yet count as strangers, and are looked at again (#375 A1)", function()
+  local w, old = raid()
+  local names, mine = old.env.UnitName, old.env.UnitIsInMyGuild
+  local loaded = false
+  old.env.UNKNOWNOBJECT = "Unknown"
+  old.env.UnitName = function(unit)
+    if loaded or unit == "player" or unit == "raid1" then return names(unit) end
+    return "Unknown"
+  end
+  old.env.UnitIsInMyGuild = function(unit) return (loaded or unit == "raid1") and mine(unit) end
+  local guild, ours, all, loading = old.Loot.IsGuildRaid()
+  assertFalse(guild)
+  assertEqual(ours .. "/" .. all .. "/" .. loading, "1/4/3")
+  drop({ old }, 1, RING)
+  assertEqual(#old.rolls + said(old, "isn't in your guild"), 0, "can't tell yet")
+  loaded = true
+  W.advance(w, 1)
+  assertEqual(list(old.rolls), "1:1", "ours after all")
+  -- A pug: it says so once they have loaded, and never rolls.
+  loaded, w.strangers = false, { Newlead = true, Raider = true, Officer = true }
+  drop({ old }, 2, HELM)
+  loaded = true
+  W.advance(w, 5)
+  assertEqual(#old.rolls, 1)
+  assertEqual(said(old, "isn't in your guild"), 1)
+  drop({ old }, 3, HELM)
+  W.advance(w, 5)
+  assertEqual(said(old, "isn't in your guild"), 1, "once")
+  -- They never load: a pug too, after a few looks. And the next raid is told again.
+  loaded = false
+  old.fire("GROUP_LEFT") -- (#375 A4)
+  drop({ old }, 4, HELM)
+  W.advance(w, 10)
+  assertEqual(#old.rolls, 1)
+  assertEqual(said(old, "isn't in your guild"), 2)
+  old.RF.SetModuleEnabled("Loot", false)
+  old.RF.SetModuleEnabled("Loot", true)
+  drop({ old }, 5, HELM)
+  W.advance(w, 5)
+  assertEqual(said(old, "isn't in your guild"), 3, "also after switching off and on")
+end)
+
+--- The guild the game doesn't know yet, as after a relog; `late.known = true` ends it.
+local function lateGuild(c)
+  local late, real = {}, c.env.UnitIsInMyGuild
+  c.env.UnitIsInMyGuild = function(unit) return late.known == true and real(unit) end
+  return late
+end
+
+test("6.2 rolls: our raid isn't called a pug while the game doesn't know the guild yet (#375 C1)", function()
+  local w, old, _, raider = raid()
+  local late, asked = lateGuild(old), 0
+  old.env.C_GuildInfo = { GuildRoster = function() asked = asked + 1 end }
+  drop({ old, raider }, 1, RING)
+  W.advance(w, 2)
+  assertEqual(#old.rolls, 0)
+  assertEqual(asked, 1)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+  assertEqual(said(old, "isn't in your guild"), 0)
+end)
+
+test("6.2 rolls: a Need by hand while we still look at the group isn't lost (#375 C2)", function()
+  local w, old, _, raider = raid()
+  local late = lateGuild(old)
+  drop({ old, raider }, 1, RING)
+  old.env.RollOnLoot(1, 1)
+  W.advance(w, 1) -- its window closes
+  assertEqual(#old.confirms, 0, "their own click, their own answer")
+  old.env.ConfirmLootRoll(1, 1)
+  W.advance(w, 1)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1", "nothing is rolled a second time")
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+  assertEqual(contents(sessions(old)[1]), RING .. "x1")
+
+  -- In a pug the same click is theirs alone, and a pass by hand stays a pass.
+  w, old, _, raider = raid()
+  lateGuild(old)
+  drop({ old, raider }, 1, RING)
+  old.env.RollOnLoot(1, 1)
+  old.env.ConfirmLootRoll(1, 1)
+  W.advance(w, 15)
+  assertEqual(rollWords(w) + #sessions(old) + #raider.rolls, 0)
+  w, old = raid()
+  late = lateGuild(old)
+  drop({ old }, 1, RING)
+  old.env.RollOnLoot(1, 0)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:0")
+  assertEqual(rollWords(w) + #sessions(old), 0)
+end)
+
+test("6.2 rolls: an officer who hasn't loaded the raid leader's name yet doesn't roll for the guild (#375 C3)", function()
+  local w, old, new, raider = raid()
+  new.RF.Profile.SetOverride("loot.run", true)
+  local names, loaded = new.env.UnitName, false
+  new.env.UnitName = function(unit)
+    if unit == "raid1" and not loaded then return nil end
+    return names(unit)
+  end
+  assertTrue(new.Loot.Running(), "they think they lead")
+  drop({ old, new, raider }, 1, RING)
+  assertEqual(#new.rolls, 0)
+  W.advance(w, 1)
+  loaded = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(new.rolls), "1:0")
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(said(new, "no loot session"), 0)
+
+  -- The other way round: the leader's own name comes late, and they still lead.
+  w, old, new, raider = raid()
+  names, loaded = old.env.UnitName, false
+  old.env.UnitName = function(unit)
+    if unit == "raid1" and not loaded then return nil end
+    return names(unit)
+  end
+  assertFalse(old.Loot.Running())
+  drop({ old, raider }, 1, RING)
+  loaded = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
+end)
+
+test("6.2 rolls: while we look at the group, a new drop under the same id and a change of lead are safe (#375 C5)", function()
+  local w, old, new, raider = raid()
+  local late = lateGuild(old)
+  drop({ old }, 1, RING)
+  old.fire("CANCEL_LOOT_ROLL", 1)
+  drop({ old }, 1, HELM)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1", "once, for the new one")
+  assertEqual(contents(sessions(old)[1]), HELM .. "x1")
+
+  w, old, new, raider = raid()
+  late = lateGuild(old)
+  new.RF.Profile.SetOverride("loot.run", true)
+  drop({ old }, 1, RING)
+  w.leader, w.assist = "Newlead", { Oldlead = true, Officer = true }
+  late.known = true
+  drop({ new, raider }, 1, RING)
+  W.advance(w, 15)
+  assertEqual(list(new.rolls), "1:1")
+  assertEqual(list(old.rolls), "1:0", "passes on the new leader's word")
+
+  -- The id comes round as something that isn't for the council: no Need on it.
+  w, old = raid()
+  late = lateGuild(old)
+  drop({ old }, 1, RING)
+  old.fire("CANCEL_LOOT_ROLL", 1)
+  drop({ old }, 1, 900020)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(#old.rolls, 0)
+
+  -- Lead goes to someone who doesn't run it: nobody rolls for the guild.
+  w, old, new = raid()
+  new.RF.Profile.SetOverride("loot.run", false)
+  late = lateGuild(old)
+  drop({ old }, 1, RING)
+  w.leader, w.assist = "Newlead", { Oldlead = true }
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(#old.rolls, 0)
+end)
+
+test("6.2 rolls: a drop we still look at keeps its boss's session waiting, so there is one (#375 C7)", function()
+  local w, old, _, raider, officer = raid()
+  drop({ old, raider, officer }, 1, RING)
+  W.advance(w, 1)
+  local names, loaded = old.env.UnitName, false
+  old.env.UnitName = function(unit)
+    if unit == "raid3" and not loaded then return nil end -- just joined
+    return names(unit)
+  end
+  drop({ old, raider, officer }, 2, HELM)
+  W.advance(w, 20)
+  assertEqual(list(old.rolls), "1:1 2:1")
+  assertEqual(#sessions(officer), 1)
+  assertEqual(contents(sessions(officer)[1]), RING .. "x1 " .. HELM .. "x1")
+end)
+
 test("6.2 rolls: nothing allowed leaves the window, says so once per item and tells nobody to pass", function()
   local w, old, _, raider = raid()
   drop({ old, raider }, 1, RING, { need = false })
