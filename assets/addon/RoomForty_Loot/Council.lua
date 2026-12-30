@@ -1225,6 +1225,24 @@ end)
 
 Loot.Words.council = function() Council.Command() end
 
+--- Is there raid loot in the raider's window, not just a test of their own?
+local function raidLoot()
+  local view = Loot.Popup.Collect(true)
+  for _, list in ipairs({ view.rows, view.others }) do
+    for _, e in ipairs(list) do
+      local s = Loot.Get(e.sid)
+      if s and not s.x then return true end
+    end
+  end
+  return false
+end
+
+--- The loot that is up: the council's window, or for a raider the one to answer in.
+Loot.Words.open = function()
+  if Loot.Popup and not Setup.AmCouncil() and (#View.Sessions() == 0 or raidLoot()) then return Loot.Popup.Open() end
+  Council.Command()
+end
+
 -- A session still open from before a /reload.
 RF.RegisterCallback("CORE_READY", Council, function()
   watchZone()

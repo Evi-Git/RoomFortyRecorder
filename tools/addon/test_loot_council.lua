@@ -188,14 +188,29 @@ t.mocked(function(mock)
     assertEqual(ui(o).tile[1].status:GetText(), "0 of 4 answered")
     assertFalse(ui(o).side.award:IsShown())
     r.Loot.Command("council")
+    r.Loot.Popup = { Open = function() r.asked = true end }
+    r.Loot.Command("open")
+    assertTrue(r.asked, "a raider gets the window to answer in")
     assertTrue(string.find(r.chat[#r.chat], "for the loot council", 1, true) ~= nil)
     assertEqual(ui(r), nil)
+    -- A test of their own from earlier isn't in the way of real loot (#381 A4).
+    r.Loot.Command("test")
+    local test_
+    for id, s in pairs(r.Loot.Sessions()) do test_ = s.x and id or test_ end
+    local view = { rows = { { sid = test_ } }, others = {} }
+    r.Loot.Popup.Collect = function() return view end
+    r.asked = false
+    r.Loot.Command("open")
+    assertFalse(r.asked, "only the test: its council window")
+    view.others[1] = { sid = next(o.Loot.Sessions()) }
+    r.Loot.Command("open")
+    assertTrue(r.asked)
     -- Closed by hand it stays closed, until the next boss or the command.
     ui(o).frame:Hide()
     o.RF.FireCallback("LOOT_CHANGED", nil, nil)
     step(w)
     assertFalse(isOpen(o))
-    o.Loot.Command("council")
+    o.Loot.Command("open")
     assertTrue(isOpen(o))
     ui(o).frame:Hide()
     boss(w, a)
