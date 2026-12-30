@@ -136,6 +136,38 @@ t.mocked(function(mock)
     assertEqual(View.Counts(s, 2, View.Context()).of, 2)
   end)
 
+  test("6.2c council: whoever can't wear it isn't waited for, and can still be awarded it (12-30)", function()
+    local w, a, _, r = raid()
+    local sid = boss(w, a)
+    local real = a.Loot.Items.CanUse
+    a.Loot.Items.CanUse = function(l, class) return l ~= a.Loot.Get(sid).items[1].l and real(l, class) end
+    a.Loot.OnRosterUpdate()
+    step(w)
+    local fold = ui(a).fold.cant
+    assertTrue(fold:IsShown())
+    assertEqual(ui(a).counts:GetText(), "Nobody here can use it")
+    assertEqual(ui(a).tile[1].status:GetText(), "Nobody can use it")
+    local line
+    for _, row in ipairs(ui(a).row) do
+      if row:IsShown() and row.key == key("Raider") then line = row end
+    end
+    assertTrue(line ~= nil, "open at once, as there is nobody else")
+    click(line)
+    step(w)
+    assertEqual(ui(a).side.award.label:GetText(), "Award copy 1 of 2 to Raider")
+    click(ui(a).side.award)
+    assertTrue(ui(a).ask:IsShown())
+    click(ui(a).ask.yes)
+    step(w)
+    assertEqual(a.Loot.Session.Winner(a.Loot.Get(sid), 1, 1), key("Raider"))
+    assertEqual(r.Loot.Session.Winner(r.Loot.Get(sid), 1, 1), key("Raider"))
+    -- An answer for its looks counts as any other.
+    r.Loot.Answer(sid, 1, "tmog")
+    W.deliver(w)
+    local counts = a.Loot.Council.View.Counts(a.Loot.Get(sid), 1, a.Loot.Council.View.Context())
+    assertEqual(counts.of .. " " .. counts.answered .. " " .. #counts.cant, "1 1 3")
+  end)
+
   test("6.2c council: opens by itself for a council member without assist, never for a raider with it", function()
     local w, a, _, r, o = raid()
     w.assist = { Newlead = true, Raider = true }

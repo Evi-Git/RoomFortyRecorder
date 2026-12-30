@@ -129,6 +129,24 @@ test_("6.2b popup: gear and token buttons are the server's, short and in its ord
   assertFalse(colors[1].edge[1] == colors[2].edge[1])
 end, function(env) env.class = "MAGE" end)
 
+test_("6.2b popup: gear your class can't wear opens it too, for Tmog or Pass, below what you can (12-30)", function(w, lead, c)
+  local sid = drop(w, lead, { HELM, RING })
+  assertTrue(shown(c))
+  assertEqual(frame(c).subtitleText:GetText(), "2 to answer")
+  assertEqual(popup(c).Collect().rows[1].i, 2)
+  assertEqual(labels(card(c, sid, 1)), "Tmog,Pass")
+  assertTrue(string.find(card(c, sid, 1).sub:GetText(), "Your class can't wear it", 1, true) ~= nil)
+  press(card(c, sid, 1), "Tmog")
+  W.advance(w, 3)
+  local got = lead.Loot.Session.Answer(lead.Loot.Get(sid), 1, key("Raider"))
+  assertEqual(got.a, "tmog")
+  assertEqual(got.w, nil, "nothing worn to compare")
+  -- And when that is all that dropped.
+  popup(c).ui.frame:Hide()
+  drop(w, lead, { HELM })
+  assertTrue(shown(c))
+end, function(env) env.class = "MAGE" end)
+
 test_("6.2b popup: one click sends one answer with worn levels, then the card folds with Change", function(w, lead, c)
   local sid = drop(w, lead)
   w.log = {}

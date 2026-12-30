@@ -115,6 +115,7 @@ function Popup.Collect(everything)
     return a.id > b.id
   end)
   local view = { rows = {}, others = {}, pending = 0, otherCopies = 0 }
+  local looks = {} -- gear we can't wear, asked for its looks only: below what we can
   local soonest, latest
   for _, s in ipairs(sessions) do
     for i = 1, Session.MAX_ITEMS do
@@ -124,8 +125,10 @@ function Popup.Collect(everything)
       if e and (e.won or now < e.deadline or (everything and recent)) then
         local d, token, name, usable = describe(s, i, class)
         e.info, e.token, e.name = d, token, name
-        if usable or e.won then
-          view.rows[#view.rows + 1] = e
+        e.looks = not usable and not token and Setup.LooksAnswers() or nil
+        if usable or e.won or e.looks then
+          local list = e.looks and not e.won and looks or view.rows
+          list[#list + 1] = e
           if not e.answer and not e.won then
             view.pending = view.pending + 1
             if e.deadline > now then soonest = math.min(soonest or e.deadline, e.deadline) end
@@ -138,6 +141,7 @@ function Popup.Collect(everything)
       end
     end
   end
+  for _, e in ipairs(looks) do view.rows[#view.rows + 1] = e end
   -- The soonest thing still waiting on us, so nothing leaves without warning.
   view.deadline = soonest or latest
   view.wishlist = function(e) return wishlistRank(me, e.info.id) end
@@ -285,7 +289,7 @@ local function send(e, answerId)
     return false
   end
   -- A later edit keeps the levels first sent: after a /reload we may wear the drop.
-  local worn = e.answer and e.answer.w or Items.Worn(e.l)
+  local worn = e.answer and e.answer.w or not e.looks and Items.Worn(e.l) or nil
   Loot.Answer(e.sid, e.i, answerId, note, worn)
   if Session.Answer(e.s, e.i, RF.GetPlayerKey()) then drafts[e.key] = nil end
   return true
@@ -423,7 +427,8 @@ local function fillCard(card, e, view)
   local slot = e.token and d.slotName == "Item" and "Tier token" or d.slotName
   card.name:SetText(e.name)
   card.name:SetTextColor(r, g, b, 1)
-  card.sub:SetText(Popup.WornText(slot, e.answer and e.answer.w or Items.Worn(e.l)))
+  card.sub:SetText(e.looks and slot .. ". Your class can't wear it"
+    or Popup.WornText(slot, e.answer and e.answer.w or Items.Worn(e.l)))
 
   local top, color, wish, right = "", "textPrimary", "", CARD_PAD
   if e.won then
@@ -437,7 +442,7 @@ local function fillCard(card, e, view)
     local rank = view.wishlist(e)
     if rank then
       wish = "Wishlist #" .. rank
-    elseif rank == false then
+    elseif rank == false and not e.looks then
       wish = "Not on your wishlist"
     end
   end
@@ -462,7 +467,7 @@ local function fillCard(card, e, view)
   if e.oldNote and not folded and noteOpen[e.key] == nil then noteOpen[e.key] = true end
 
   local height = CARD_PAD + 38
-  local answers = folded and {} or Setup.Answers(e.token)
+  local answers = folded and {} or e.looks or Setup.Answers(e.token)
   local colors, sizes = Popup.Colors(answers), {}
   for n, a in ipairs(answers) do
     local button = answerButton(card, n)
