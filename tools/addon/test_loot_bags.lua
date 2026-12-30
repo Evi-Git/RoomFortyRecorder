@@ -273,6 +273,101 @@ test_("6.2e bags: hidden in a pull and back after it; says when the game doesn't
   assertEqual(ui.rows[1].name:GetText(), "Item 900001")
 end)
 
+test_("6.2e bags: a new copy isn't hidden by an older one we kept or that ran out (#380 A1)", function(w, lead)
+  local l = lead.Loot.Rolls.ItemString(link(TOKEN, HEROIC))
+  local now = w.time
+  local function opened(ago, items)
+    w.time = now - ago * 60
+    local sid = assert(lead.Loot.Open({ b = 3002, d = 15, items = items or { { l = l } } }))
+    w.time = now
+    return sid
+  end
+  give(lead, 1, link(TOKEN, HEROIC), 115) -- just dropped
+  local kept = opened(30)
+  lead.Loot.Award(kept, 1, 1, key("Oldlead"), "4p") -- ours, and used at once
+  assertEqual(names(lead), "900002+")
+  lead.Loot.SetItemState(opened(180), 1, "skip")
+  assertEqual(names(lead), "900002+", "nor unticked by one nobody got hours ago")
+  give(lead, 2, link(TOKEN, HEROIC), 91) -- the tooltip rounds: still the one in the session
+  assertEqual(names(lead), "900002+")
+  assertEqual(math.floor((lead.Loot.Bags.List()[1].deadline - now) / 60), 115)
+end)
+
+test_("6.2e bags: a Heroic copy in a session doesn't hide a Normal one, whatever the level says (#380 A1)", function(_, lead)
+  lead.env.C_Item.GetDetailedItemLevelInfo = function() return nil end
+  give(lead, 1, link(TOKEN, NORMAL), 118)
+  assert(lead.Loot.Open({ b = 3002, d = 15, items = { { l = lead.Loot.Rolls.ItemString(link(TOKEN, HEROIC)) } } }))
+  assertEqual(names(lead), "900002+")
+end)
+
+test_("6.2e bags: a pull stops it all, also while Alt-Z hides the whole UI (#380 A2)", function(_, lead)
+  give(lead, 1, link(RING, HEROIC), 90)
+  for _, how in ipairs({ "pull", "closed" }) do
+    lead.Loot.Command("bags")
+    local f, ticker = lead.Loot.Bags.ui.frame, lead.tickers[#lead.tickers]
+    f:Fire("OnHide") -- Alt-Z: `IsShown` stays true
+    assertFalse(ticker.cancelled == true, how)
+    -- From here WoW sends no second OnHide.
+    local onHide = f:GetScript("OnHide")
+    f:SetScript("OnHide", nil)
+    if how == "pull" then
+      lead.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 1, encounterName = "One" })
+    else
+      f:Hide()
+      ticker.fn()
+    end
+    f:SetScript("OnHide", onHide)
+    assertTrue(ticker.cancelled, how)
+    assertEqual(lead.listening.BAG_UPDATE_DELAYED, nil, how)
+    if how == "pull" then
+      lead.RF.FireCallback("ENCOUNTER_ENDED", { encounterId = 1 })
+      assertTrue(f:IsShown())
+      assertTrue(lead.listening.BAG_UPDATE_DELAYED, "running again")
+      f:Hide()
+    end
+  end
+end)
+
+test_("6.2e bags: a raid's later bosses have numbers of their own in the link (#380 A3)", function(_, lead)
+  local got = {}
+  for _, made in ipairs({ 82, 89, 93, 84, 91, 95, 85, 92, 96, 83 }) do
+    got[#got + 1] = tostring(lead.Loot.Bags.Difficulty(lead.Loot.Rolls.ItemString(link(RING, made))))
+  end
+  assertEqual(table.concat(got, " "), "14 14 14 15 15 15 16 16 16 nil")
+end)
+
+test_("6.2e bags: loot off closes it; the command brings it back on the screen (#380 A4)", function(_, lead)
+  give(lead, 1, link(RING, HEROIC), 90)
+  lead.Loot.Command("bags")
+  local f, home = lead.Loot.Bags.ui.frame, 0
+  local goHome = f.GoHome
+  f.GoHome = function(self)
+    home = home + 1
+    return goHome(self)
+  end
+  lead.Loot.Command("bags")
+  assertEqual(home, 1)
+  lead.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 1, encounterName = "One" })
+  lead.RF.FireCallback("ENCOUNTER_ENDED", { encounterId = 1 })
+  assertEqual(home, 1, "after a pull it's where you put it")
+  lead.RF.SetModuleEnabled("Loot", false)
+  assertFalse(f:IsShown())
+  assertEqual(lead.listening.BAG_UPDATE_DELAYED, nil)
+  assertTrue(lead.tickers[#lead.tickers].cancelled)
+end)
+
+test_("6.2e bags: closing it forgets what you unticked, a pull doesn't (#380 A5)", function(_, lead)
+  give(lead, 1, link(RING, HEROIC), 90)
+  lead.Loot.Command("bags")
+  click(lead.Loot.Bags.ui.rows[1])
+  assertEqual(names(lead), "900001-")
+  lead.RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 1, encounterName = "One" })
+  lead.RF.FireCallback("ENCOUNTER_ENDED", { encounterId = 1 })
+  assertEqual(names(lead), "900001-")
+  lead.Loot.Bags.ui.frame:Hide()
+  assertEqual(names(lead), "900001+")
+end)
+
 t.mocked(function()
   for _, s in ipairs(scenes) do
     test(s.name, function()

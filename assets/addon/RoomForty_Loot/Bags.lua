@@ -12,13 +12,19 @@ Loot.Bags = Bags
 
 local EPIC = 4
 local TRADE_WINDOW = 2 * 3600
--- A session opened from the bags is newer than its drops, by up to the trade window.
-local SESSION_AGE = 2 * TRADE_WINDOW
+-- A drop is older than the session it is in. So it runs out by then, give or take what the
+-- tooltip rounds, and an older session has nothing left that could still be traded.
+local SESSION_AGE = TRADE_WINDOW + 300
 local SOON = 30 * 60
 local ROW_H, ROW_W = 36, 412
--- Where an item link says it was made -> difficulty. The numbers in the guild's own loot
--- history; one that isn't here falls back to the raid we are in.
-local MADE_IN = { [3] = 14, [150] = 14, [5] = 15, [95] = 15, [151] = 15, [6] = 16, [96] = 16, [152] = 16 }
+-- Where an item link says it was made -> difficulty: `Enum.ItemCreationContext`, where 82 to
+-- 96 are a raid's later bosses, and 150 to 152 from the guild's own loot history. One that
+-- isn't here falls back to the raid we are in.
+local MADE_IN = {
+  [3] = 14, [82] = 14, [89] = 14, [93] = 14, [150] = 14,
+  [5] = 15, [84] = 15, [91] = 15, [95] = 15, [151] = 15,
+  [6] = 16, [85] = 16, [92] = 16, [96] = 16, [152] = 16,
+}
 
 local ticked = {} -- row key -> the raider's own choice; without one, `row.on` counts
 local wantOpen = false
@@ -39,7 +45,9 @@ end
 
 local function sameItem(a, b)
   if Loot.Setup.ItemId(a) ~= Loot.Setup.ItemId(b) then return false end
-  local x, y = Loot.Items.Describe(a).ilvl, Loot.Items.Describe(b).ilvl
+  local x, y = Bags.Difficulty(a), Bags.Difficulty(b)
+  if x and y and x ~= y then return false end
+  x, y = Loot.Items.Describe(a).ilvl, Loot.Items.Describe(b).ilvl
   return not (x and y and x ~= y)
 end
 
@@ -56,7 +64,7 @@ local function inSessions()
           local award = item.awards[copy]
           if not (award and award.c and award.given) then -- handed over: not in our bags
             local list = (over and not (award and award.c)) and asked or taken
-            list[#list + 1] = { l = item.l, deadline = s.e or (s.t + TRADE_WINDOW) }
+            list[#list + 1] = { l = item.l, deadline = s.e or (s.t + TRADE_WINDOW), latest = s.t + SESSION_AGE }
           end
         end
       end
@@ -65,11 +73,12 @@ local function inSessions()
   return taken, asked
 end
 
---- The row a session's copy most likely is: same item and level, closest in time.
+--- The row a session's copy most likely is: same item and level, closest in time, and not
+--- one that dropped after that session was opened.
 local function closest(rows, copy)
   local best, gap = nil, nil
   for n, row in ipairs(rows) do
-    if not row.asked and sameItem(row.l, copy.l) then
+    if not row.asked and sameItem(row.l, copy.l) and not (row.deadline and row.deadline > copy.latest) then
       local d = row.deadline and math.abs(row.deadline - copy.deadline) or 0
       if not best or d < gap then best, gap = n, d end
     end
@@ -209,6 +218,8 @@ local function makeRow(parent)
   f.name:SetWordWrap(false)
   f.about = font(f, 10.5, "textSecondary")
   f.about:SetPoint("TOPLEFT", f, "TOPLEFT", 70, -20)
+  f.about:SetWidth(252)
+  f.about:SetWordWrap(false)
   f.time = font(f, 11.5, "textSecondary")
   f.time:SetPoint("RIGHT", f, "RIGHT", -10, 0)
   f:SetScript("OnClick", function(self)
@@ -278,6 +289,19 @@ local function stop()
   if ticker then ticker:Cancel() end
   ticker = nil
   if events then events:UnregisterEvent("BAG_UPDATE_DELAYED") end
+  -- The next time is about other drops. A pull only hides us.
+  if not inEncounter then ticked = {} end
+end
+
+--- By the clock or the bags. Closed while Alt-Z hid the whole UI, no OnHide told us.
+local function look()
+  if not ui.frame:IsShown() then return stop() end
+  redraw()
+end
+
+local function hide()
+  ui.frame:Hide()
+  stop()
 end
 
 local function build()
@@ -301,7 +325,7 @@ local function build()
   ui.ask = RF.Widgets.CreateButton(frame.body, {
     label = "Ask the raid", width = 150, height = 30, variant = "accent",
     onClick = function()
-      if Bags.Ask() > 0 and #Bags.List() == 0 then ui.frame:Hide() else redraw() end
+      if Bags.Ask() > 0 and #Bags.List() == 0 then hide() else redraw() end
     end,
   })
   ui.ask:SetPoint("BOTTOMRIGHT", frame.body, "BOTTOMRIGHT", -12, 10)
@@ -313,10 +337,10 @@ local function show()
   ui.frame:Show()
   if not events then
     events = CreateFrame("Frame")
-    events:SetScript("OnEvent", function() redraw() end)
+    events:SetScript("OnEvent", look)
   end
   events:RegisterEvent("BAG_UPDATE_DELAYED")
-  if not ticker and C_Timer and C_Timer.NewTicker then ticker = C_Timer.NewTicker(20, function() redraw() end) end
+  if not ticker and C_Timer and C_Timer.NewTicker then ticker = C_Timer.NewTicker(20, look) end
   redraw()
 end
 
@@ -330,6 +354,7 @@ function Bags.Open()
     wantOpen = true
     return RF.Print("Your loot will open after the pull.")
   end
+  if ui then ui.frame:GoHome() end -- it may have been dragged off the screen
   show()
 end
 
@@ -337,7 +362,7 @@ local function pullStarted()
   inEncounter = true
   if ui and ui.frame:IsShown() then
     wantOpen = true
-    ui.frame:Hide()
+    hide()
   end
 end
 RF.RegisterCallback("ENCOUNTER_STARTED", Bags, pullStarted)
@@ -350,6 +375,17 @@ RF.RegisterCallback("ENCOUNTER_ENDED", Bags, function()
   end
 end)
 RF.RegisterCallback("LOOT_CHANGED", Bags, function() redraw() end)
+
+local function followSwitch()
+  if Loot.IsEnabled() then return end
+  wantOpen = false
+  if ui and ui.frame:IsShown() then hide() end
+end
+RF.RegisterCallback("MODULE_TOGGLED", Bags, followSwitch)
+RF.RegisterCallback("PROFILE_CHANGED", Bags, followSwitch)
+RF.RegisterCallback("SETTING_CHANGED", Bags, function(_, key)
+  if key == "modules.Loot.enabled" then followSwitch() end
+end)
 
 Loot.Words.bags = function() Bags.Open() end
 

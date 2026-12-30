@@ -381,9 +381,11 @@ the bags; the sessions it opens are like any other.
 - Lists every bound epic with a trade time in its tooltip, one row a copy, the least time
   first. All are ticked, except what isn't council loot (a recipe) or was put up before
   and nobody got.
-- Copies in one of our own sessions of the last 4 hours aren't listed while they wait for
-  an award or a trade: same item and level, closest in time. Closed or skipped without a
-  winner, they are listed again.
+- Copies in one of our own sessions of the last 2 hours aren't listed while they wait for
+  an award or a trade: same item, level and difficulty, closest in time, and dropped before
+  that session was opened (5 minutes of slack). Closed or skipped without a winner, they are
+  listed again. [VERIFY] whether the trade time stands still while logged out: then a drop
+  we already asked about is listed again after a longer break.
 - One click opens a session per boss (`loot.items[id].encounterId`, else 0) and difficulty
   (from the item link, else the raid's), so the ledger has them as they dropped.
 - `t` is when the raid was asked, so everyone gets the full time to answer. `e` is when the
