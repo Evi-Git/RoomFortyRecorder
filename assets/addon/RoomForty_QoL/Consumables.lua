@@ -258,6 +258,7 @@ end
 
 local function showBannerNotice(spellId, text, timed)
   if not RF.IsWoW then return end
+  if RF.Preview and RF.Preview.IsActive() then return end -- its sample stands there
   local b = Consumables.GetBanner()
   if not b then return end
   styleNotice(b)
@@ -325,6 +326,7 @@ function Consumables.HandleCommsDrop(payload, sender, now)
 end
 
 function Consumables.ShowTestNotice()
+  if RF.Preview and RF.Preview.IsActive() then RF.Preview.Exit() end
   testActive = true
   -- Before the notice speaks: taking the bar stops a running /tk test, which clears the voice.
   if RF.Widgets then RF.Widgets.ShowTestBar("qol", "NOTICE TEST RUNNING", Consumables.CancelTest) end

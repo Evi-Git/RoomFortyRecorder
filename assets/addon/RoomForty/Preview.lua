@@ -100,7 +100,8 @@ local function isUrgent(rem)
 end
 
 local icons = {
-  id = "icons", label = "Reminder icons", anchorKey = "remindersIcons", page = "reminders", needs = { "modules.Reminders.enabled" },
+  id = "icons", label = "Reminder icons", anchorKey = "remindersIcons", page = "reminders",
+  needs = { "modules.Reminders.enabled", "reminders.groupIconsEnabled" },
   items = {
     { name = "Barrier", icon = BARRIER, offset = 0.0, dur = 8.0 },
     { name = "Spirit Link", icon = SPIRIT_LINK, offset = 3.2, dur = 8.0 },
@@ -113,6 +114,7 @@ local icons = {
     TENTHS,
     { kind = "dropdown", key = "reminders.iconGrowth", label = "New ones go", options = GROW_4 },
     HIGHLIGHT,
+    { kind = "toggle", key = "reminders.groupIconsEnabled", label = "Show reminder icons" },
   },
 }
 
@@ -162,7 +164,8 @@ function icons.draw(item, _, rem)
 end
 
 local text = {
-  id = "text", label = "Reminders", anchorKey = "remindersText", page = "reminders", needs = { "modules.Reminders.enabled" },
+  id = "text", label = "Reminders", anchorKey = "remindersText", page = "reminders",
+  needs = { "modules.Reminders.enabled", "reminders.groupTextEnabled" },
   items = {
     { name = "Barrier", icon = BARRIER, offset = 0.5, dur = 8.0 },
     { name = "Stack on |TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:16|t Star", offset = 4.5, dur = 8.0 },
@@ -172,6 +175,7 @@ local text = {
     { kind = "slider", key = "reminders.textSpacing", label = "Space between", min = 2, max = 24, step = 2 },
     TENTHS,
     { kind = "dropdown", key = "reminders.textGrowth", label = "New ones go", options = GROW_2 },
+    { kind = "toggle", key = "reminders.groupTextEnabled", label = "Show big text reminders" },
   },
 }
 
@@ -205,7 +209,8 @@ function text.draw(row, sample, rem)
 end
 
 local bars = {
-  id = "bars", label = "Reminder bars", anchorKey = "remindersBars", page = "reminders", needs = { "modules.Reminders.enabled" },
+  id = "bars", label = "Reminder bars", anchorKey = "remindersBars", page = "reminders",
+  needs = { "modules.Reminders.enabled", "reminders.groupBarsEnabled" },
   items = {
     { name = "Power Word: Barrier", icon = BARRIER, offset = 0.0, dur = 9.0 },
     { name = "Spirit Link Totem", icon = SPIRIT_LINK, offset = 2.8, dur = 9.0 },
@@ -219,6 +224,7 @@ local bars = {
     TENTHS,
     { kind = "dropdown", key = "reminders.growth", label = "New ones go", options = GROW_2 },
     { kind = "toggle", key = "reminders.barTwoLine", label = "Two lines for long names" },
+    { kind = "toggle", key = "reminders.groupBarsEnabled", label = "Show reminder bars" },
   },
 }
 
@@ -279,7 +285,8 @@ function bars.draw(row, _, rem, progress)
 end
 
 local circles = {
-  id = "circles", label = "Reminder circles", anchorKey = "remindersCircles", page = "reminders", needs = { "modules.Reminders.enabled" },
+  id = "circles", label = "Reminder circles", anchorKey = "remindersCircles", page = "reminders",
+  needs = { "modules.Reminders.enabled", "reminders.groupCirclesEnabled" },
   items = {
     { name = "Barrier", icon = BARRIER, offset = 1.0, dur = 8.0 },
     { name = "Healthstone", icon = "Interface\\Icons\\INV_Stone_04", offset = 4.2, dur = 8.0 },
@@ -291,6 +298,7 @@ local circles = {
     TENTHS,
     { kind = "dropdown", key = "reminders.circleGrowth", label = "New ones go", options = GROW_4 },
     HIGHLIGHT,
+    { kind = "toggle", key = "reminders.groupCirclesEnabled", label = "Show reminder circles" },
   },
 }
 
@@ -500,6 +508,7 @@ end
 -- ---- "Size and look": the picked group's settings next to it ---------------
 
 local function closeSizes()
+  RF.Widgets.CloseAllDropdowns()
   if sizes then sizes:Hide() end
 end
 
@@ -555,6 +564,7 @@ local function openSizes(def)
     })
     sizes.rows = {}
   end
+  RF.Widgets.CloseAllDropdowns() -- the rows are shared: a menu left open would be another group's
   sizes.def = def
   sizes.titleText:SetText(def.label)
   local y = -12
@@ -613,13 +623,17 @@ local function dockBar()
   bar:SetPoint(under and "TOP" or "BOTTOM", UIParent, under and "TOP" or "BOTTOM", 0, under and -BAR_EDGE or BAR_EDGE)
 end
 
+local function whole(v)
+  return math.floor((v or 0) + 0.5)
+end
+
 local function paintBar()
   if not bar or not selected then return end
   local at = savedAnchor(selected)
   bar.name:SetText(selected.label)
   bar.updating = true
-  bar.xBox:SetText(tostring(math.floor((at.x or 0) + 0.5)))
-  bar.yBox:SetText(tostring(math.floor((at.y or 0) + 0.5)))
+  bar.xBox:SetText(tostring(whole(at.x)))
+  bar.yBox:SetText(tostring(whole(at.y)))
   bar.updating = false
   bar.snapBtn:SetLabel(string.format("Snap to %d px", num("core.snapSize", 10)))
   bar.snapBtn:SetActiveState(RF.Profile.Get("core.snapGrid") == true)
@@ -652,11 +666,17 @@ local function applyPosition(def)
   paintBar()
 end
 
---- Moves the picked group to `x`, `y`; nil leaves one as it is.
+--- Moves the picked group to `x`, `y`; nil leaves one as it is. The place it has already
+--- saves nothing, so one that never moved keeps following the default.
 function Preview.SetPosition(x, y)
   if not selected then return end
   local at = savedAnchor(selected)
-  RF.Profile.SetAnchor(selected.anchorKey, at.point, at.relPoint, tonumber(x) or at.x, tonumber(y) or at.y)
+  local newX, newY = whole(tonumber(x) or at.x), whole(tonumber(y) or at.y)
+  if newX == whole(at.x) and newY == whole(at.y) then
+    paintBar() -- what was typed may not be a number
+    return
+  end
+  RF.Profile.SetAnchor(selected.anchorKey, at.point, at.relPoint, newX, newY)
   applyPosition(selected)
 end
 
@@ -695,7 +715,7 @@ local function coordinate(name, axis)
   box:HookScript("OnEditFocusLost", function(self)
     if cancel then
       cancel = false
-    elseif not bar.updating then
+    elseif active and not bar.updating then -- not when a fight took the bar away
       Preview.SetPosition(axis == "x" and self:GetText() or nil, axis == "y" and self:GetText() or nil)
     end
   end)
@@ -983,6 +1003,10 @@ end
 
 --- Ends it and brings `/tk` back, if that was open before.
 function Preview.Done()
+  if active and bar then -- a number still being typed counts
+    bar.xBox:ClearFocus()
+    bar.yBox:ClearFocus()
+  end
   local back = active and cameFrom ~= nil
   Preview.Exit()
   if back then RF.Settings.ComeBack() end
@@ -1000,11 +1024,15 @@ if RF.IsWoW then
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_REGEN_DISABLED")
   ev:SetScript("OnEvent", Preview.Exit)
-  for _, event in ipairs({ "PROFILE_CHANGED", "SETTING_CHANGED" }) do
-    RF.RegisterCallback(event, Preview, function()
-      if active then refreshAll() end
-    end)
-  end
+  RF.RegisterCallback("SETTING_CHANGED", Preview, function()
+    if active then refreshAll() end
+  end)
+  RF.RegisterCallback("PROFILE_CHANGED", Preview, function()
+    if not active then return end
+    refreshAll()
+    -- Filled again too, also a box being typed in: that number was for the profile before.
+    if Preview.GetOpenSizesId() then openSizes(sizes.def) end
+  end)
 end
 
 return Preview

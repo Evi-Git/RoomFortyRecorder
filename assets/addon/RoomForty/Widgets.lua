@@ -161,12 +161,27 @@ function Widgets.CloseTopDialog()
   return true
 end
 
+-- Puts `frame` on the Escape stack while it is open. Hiding the whole UI (Alt-Z) isn't
+-- closing: it keeps its place, under anything it had opened.
+local function stackWhileOpen(frame, name)
+  frame:HookScript("OnShow", function(self)
+    for i = 1, #dialogStack do
+      if dialogStack[i].frame == self then return end
+    end
+    Widgets.PushDialog(self, name)
+  end)
+  -- One closed while the whole UI is hidden gets no second OnHide.
+  if type(hooksecurefunc) == "function" then
+    hooksecurefunc(frame, "Hide", function(self)
+      if not self:IsShown() then Widgets.PopDialog(self, true) end
+    end)
+  end
+end
+
 --- Let Escape close `frame` one layer at a time, then call `onClose`. For frames that
 --- aren't a window shell. Hiding the whole UI (Alt-Z) doesn't count as closing.
 function Widgets.CloseOnEscape(frame, onClose)
-  frame:HookScript("OnShow", function(self)
-    Widgets.PushDialog(self)
-  end)
+  stackWhileOpen(frame)
   frame:HookScript("OnHide", function(self)
     if self:IsShown() then
       return
@@ -684,19 +699,7 @@ function Widgets.CreateWindowShell(opts)
   f:Hide()
 
   if opts.escapeClose ~= false then
-    f:HookScript("OnShow", function(self)
-      -- Back from Alt-Z it keeps its place, under anything it had opened.
-      for i = 1, #dialogStack do
-        if dialogStack[i].frame == self then return end
-      end
-      Widgets.PushDialog(self, frameName)
-    end)
-    -- A window closed while the whole UI is hidden gets no second OnHide.
-    if type(hooksecurefunc) == "function" then
-      hooksecurefunc(f, "Hide", function(self)
-        if not self:IsShown() then Widgets.PopDialog(self, true) end
-      end)
-    end
+    stackWhileOpen(f, frameName)
     f:HookScript("OnHide", function(self)
       -- Still "shown" means the whole UI was hidden: it keeps its place on Escape.
       if not self:IsShown() then Widgets.PopDialog(self, true) end

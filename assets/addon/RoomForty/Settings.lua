@@ -1151,10 +1151,10 @@ function Settings.StepAside()
 end
 
 --- Back after `StepAside`, as it was. A moment later: the Escape that ended Move on
---- screen would close it too.
+--- screen would close it too. Not when a fight started in between.
 function Settings.ComeBack()
   C_Timer.After(0, function()
-    if RF.Preview.IsActive() then return end
+    if RF.Preview.IsActive() or (type(InCombatLockdown) == "function" and InCombatLockdown()) then return end
     pageOpened()
     ui.frame:Show()
     Settings.Refresh()

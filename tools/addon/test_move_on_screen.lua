@@ -232,10 +232,139 @@ t.mocked(function(env)
       for _, row in ipairs(def.rows) do there[row.key] = true end
     end
     for _, key in ipairs({ "barSpacing", "iconGrowth", "iconSpacing", "iconFontSize", "iconTimerSize", "textFontSize",
-      "textGrowth", "textSpacing", "circleGrowth", "circleSpacing", "circleFontSize" }) do
+      "textGrowth", "textSpacing", "circleGrowth", "circleSpacing", "circleFontSize",
+      "groupIconsEnabled", "groupTextEnabled", "groupBarsEnabled", "groupCirclesEnabled" }) do
       assertTrue(there["reminders." .. key], key)
     end
     assertTrue(there["note.width"])
+    reset()
+  end)
+
+  test("Move on screen: each reminder style has its switch in Size and look, and says when it is off (#377 A1)", function()
+    for _, c in ipairs({ { "icons", "Icons" }, { "text", "Text" }, { "bars", "Bars" }, { "circles", "Circles" } }) do
+      local id, key = c[1], "reminders.group" .. c[2] .. "Enabled"
+      reset()
+      M.Enter()
+      M.Select(id)
+      bar().sizesBtn:Fire("OnClick")
+      local toggle = nil
+      for i, spec in ipairs(_G.RoomFortyMoveSizes.def.rows) do
+        if spec.key == key then toggle = _G.RoomFortyMoveSizes.rows[i].toggle end
+      end
+      assertTrue(toggle ~= nil and toggle:IsShown(), key)
+      toggle:Fire("OnClick")
+      assertEqual(P.Get(key), false)
+      assertTrue(shown(id) and string.find(stage(id).tag.label:GetText(), "(off)", 1, true) ~= nil, id .. " says it is off")
+      M.Exit()
+      M.Enter()
+      M.Select("note")
+      assertEqual(shown(id), id == "text", "off, so it isn't there, unless it is your style")
+      M.Exit()
+      S.Open("reminders")
+      window().moveBtn:Fire("OnClick")
+      assertTrue(shown(id), "from its page it is, to switch it on again")
+    end
+    reset()
+  end)
+
+  test("Move on screen: another profile fills Size and look again, and gets nothing typed for the one before (#377 A2)", function()
+    reset()
+    local before = P.GetActiveProfileName()
+    P.SetOverride("reminders.barWidth", 400)
+    M.Enter()
+    M.Select("bars")
+    bar().sizesBtn:Fire("OnClick")
+    local slider = _G.RoomFortyMoveSizes.rows[1].slider
+    assertEqual(slider:GetValue(), 400)
+    slider.editBox:SetFocus()
+    slider.editBox:SetText("350")
+    P.SelectProfile("Move test")
+    assertEqual(M.GetOpenSizesId(), "bars")
+    assertEqual(slider:GetValue(), P.Get("reminders.barWidth"))
+    slider.editBox:ClearFocus()
+    assertEqual(P.GetActiveProfile().overrides["reminders.barWidth"], nil)
+    M.Exit()
+    P.SelectProfile(before)
+    assertEqual(P.Get("reminders.barWidth"), 400)
+    P.DeleteProfile("Move test")
+    reset()
+  end)
+
+  test("Move on screen: X and Y save a number that changed, with Done too, but not when a fight cuts in (#377 A3)", function()
+    reset()
+    M.Enter()
+    M.Select("text") -- 0, 225
+    local x = bar().xBox
+    x:SetFocus()
+    x:ClearFocus()
+    assertEqual(P.GetAnchor("remindersText", nil), nil, "only looked at")
+    assertFalse(bar().backBtn._enabled)
+    x:SetFocus()
+    x:SetText("abc")
+    x:ClearFocus()
+    assertEqual(x:GetText(), "0")
+    assertEqual(P.GetAnchor("remindersText", nil), nil)
+    x:SetFocus()
+    x:SetText("4")
+    M.Exit() -- PLAYER_REGEN_DISABLED
+    assertEqual(P.GetAnchor("remindersText", nil), nil, "half a number")
+    M.Enter()
+    M.Select("text")
+    assertEqual(x:GetText(), "0")
+    x:SetFocus()
+    x:SetText("40")
+    bar().doneBtn:Fire("OnClick")
+    assertEqual(P.GetAnchor("remindersText", nil).x, 40, "Done keeps it")
+    reset()
+  end)
+
+  test("Move on screen: a notice meanwhile doesn't cover the sample, and its test ends the mode (#377 A4)", function()
+    reset()
+    local notices = RF.QoL.Consumables
+    local live = notices.GetBanner()
+    local real = _G.C_Timer
+    _G.C_Timer = { After = function() end } -- its seconds don't run out here
+    M.Enter()
+    assertTrue(notices.HandleCommsDrop({ k = "feast", s = 1259659, n = "x", c = "x" }, "Sender-Area52", 5000))
+    assertFalse(live:IsShown())
+    assertTrue(shown("notice"))
+    notices.HandleTestCommand("")
+    assertFalse(M.IsActive())
+    assertTrue(live:IsShown())
+    notices.HandleTestCommand("cancel")
+    _G.C_Timer = real
+    notices.ResetForTests()
+    reset()
+  end)
+
+  test("Move on screen: a menu left open goes with its group, and a fight right after Done opens nothing (#377 A6)", function()
+    reset()
+    M.Enter()
+    M.Select("bars")
+    bar().sizesBtn:Fire("OnClick")
+    local function openMenu()
+      for i, spec in ipairs(_G.RoomFortyMoveSizes.def.rows) do
+        if spec.kind == "dropdown" then _G.RoomFortyMoveSizes.rows[i].dropdown:Fire("OnClick") end
+      end
+      assertTrue(_G.RoomFortyDropdownCatcher:IsShown())
+    end
+    openMenu()
+    M.Select("icons") -- its dropdown is the same frame
+    assertFalse(_G.RoomFortyDropdownCatcher:IsShown())
+    openMenu()
+    M.Exit()
+    assertFalse(_G.RoomFortyDropdownCatcher:IsShown())
+
+    S.Open("note")
+    window().moveBtn:Fire("OnClick")
+    local real, later = _G.C_Timer, {}
+    _G.C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+    M.Done()
+    _G.C_Timer = real
+    inCombat(function()
+      for _, fn in ipairs(later) do fn() end
+    end)
+    assertFalse(window():IsShown())
     reset()
   end)
 
