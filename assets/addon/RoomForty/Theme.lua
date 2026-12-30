@@ -59,6 +59,7 @@ local GLASS_PALETTE = {
   accentCyan = { 0.220, 0.741, 0.973, 1.00 },     -- #38BDF8
   statusGreen = { 0.204, 0.827, 0.600, 1.00 },    -- #34D399
   statusAmber = { 0.984, 0.749, 0.141, 1.00 },    -- #FBBF24
+  brandGold = { 0.886, 0.780, 0.600, 1.00 },      -- #E2C799, the app icon's
   statusRed = { 0.973, 0.443, 0.443, 1.00 },      -- #F87171
   textPrimary = { 0.945, 0.961, 0.976, 1.00 },    -- #F1F5F9
   textSecondary = { 0.580, 0.639, 0.722, 1.00 },  -- #94A3B8
