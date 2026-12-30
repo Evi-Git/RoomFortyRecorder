@@ -162,7 +162,7 @@ end
 local function unconfirmed()
   local now = RF.Now()
   for _, r in pairs(open) do
-    if r.mine and not r.done and now < r.expires then return true end
+    if (r.mine or r.waits) and not r.done and now < r.expires then return true end
   end
   return false
 end

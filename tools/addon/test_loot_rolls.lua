@@ -435,6 +435,22 @@ test("6.2 rolls: while we look at the group, a new drop under the same id and a 
   assertEqual(#old.rolls, 0)
 end)
 
+test("6.2 rolls: a drop we still look at keeps its boss's session waiting, so there is one (#375 C7)", function()
+  local w, old, _, raider, officer = raid()
+  drop({ old, raider, officer }, 1, RING)
+  W.advance(w, 1)
+  local names, loaded = old.env.UnitName, false
+  old.env.UnitName = function(unit)
+    if unit == "raid3" and not loaded then return nil end -- just joined
+    return names(unit)
+  end
+  drop({ old, raider, officer }, 2, HELM)
+  W.advance(w, 20)
+  assertEqual(list(old.rolls), "1:1 2:1")
+  assertEqual(#sessions(officer), 1)
+  assertEqual(contents(sessions(officer)[1]), RING .. "x1 " .. HELM .. "x1")
+end)
+
 test("6.2 rolls: nothing allowed leaves the window, says so once per item and tells nobody to pass", function()
   local w, old, _, raider = raid()
   drop({ old, raider }, 1, RING, { need = false })
