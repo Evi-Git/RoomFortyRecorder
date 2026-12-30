@@ -51,7 +51,7 @@ Profile.DEFAULTS = {
   ["modules.Reminders.muted"] = false,
   ["modules.QoL.enabled"] = true,
   ["modules.QoL.muted"] = false,
-  ["modules.Loot.enabled"] = false, -- Off until the guild moves over from RCLootCouncil
+  ["modules.Loot.enabled"] = true, -- Since 0.2.12: the guild moved over from RCLootCouncil
   ["modules.Loot.muted"] = false,
   ["loot.run"] = true, -- Loot leader only: roll on every drop and ask the raid. On, so a new leader sets nothing up
   ["loot.hideVotes"] = false, -- the council window's Hide votes button
@@ -168,14 +168,14 @@ Profile.DEFAULTS = {
 --   master   the feature's own switch: in the page's header, and "Off" in the menu
 --   cards    Overview only: the main switches it draws as cards
 --   actions  buttons on top: a callback to fire, or a command of `Settings.ACTIONS`
---   old      names from before 0.2.12, for the search
+--   old      names from before 0.2.13, for the search
 Profile.PAGES = {
   { id = "overview", label = "Overview", icon = "home", intro = "What is on, and what you need before a raid.",
     cards = { -- `off`: who does it instead
       { "modules.Reminders.enabled", icon = "bell", text = "Your calls from the plan" },
       { "note.enabled", icon = "note", text = "Assignments as a list" },
       { "modules.Timers.enabled", icon = "clock", text = "Bars, big text and warnings", off = "Off: BigWigs or DBM does this" },
-      { "modules.Loot.enabled", icon = "chest", text = "Answers, votes and awards", off = "Off: RCLootCouncil does this" },
+      { "modules.Loot.enabled", icon = "chest", text = "Answers, votes and awards", off = "Off: you press Pass yourself" },
       { "audio.enabled", icon = "sound", text = "Everything you hear from us" },
       { "modules.QoL.enabled", icon = "wrench", text = "Invites, notices, repairs, counters" },
     },
@@ -269,7 +269,7 @@ Profile.PAGES = {
     } },
 
   { id = "loot", section = "In the fight", label = "Loot council", icon = "chest", old = "Module Status", requiresModule = "Loot", intro = "Answers, votes and awards in the game. Use it or RCLootCouncil, not both.",
-    master = { key = "modules.Loot.enabled", kind = "toggle", old = "Enable Loot Council Module", desc = "Answers, votes and awards in the game. Off, RCLootCouncil does this." },
+    master = { key = "modules.Loot.enabled", kind = "toggle", old = "Enable Loot Council Module", desc = "Answers, votes and awards in the game. Use this or RCLootCouncil, not both." },
     actions = { { "lootTest", main = true }, { "lootTrades" } },
     groups = {
       { "Loot council", {
@@ -556,6 +556,14 @@ local function migrateProfileLegacyFields(p)
     p.guildSnapshot["audio.countdownEnd"] = Profile.DEFAULTS["audio.countdownEnd"]
   end
 
+  -- Loot is on for everyone since 0.2.12: having it on is no longer a choice of your own.
+  if not p._migratedLootOn then
+    if p.overrides["modules.Loot.enabled"] == true then
+      p.overrides["modules.Loot.enabled"], p.guildSnapshot["modules.Loot.enabled"] = nil, nil
+    end
+    p._migratedLootOn = true
+  end
+
   if not p._migratedNoteViewMode then
     if p.overrides["note.personalOnly"] ~= nil and p.overrides["note.viewMode"] == nil then
       if p.overrides["note.personalOnly"] == false then
@@ -729,6 +737,7 @@ function Profile.CreateProfile(name, copyFromName)
       _migratedNoteViewMode = true,
       _migratedRemindersAnchor = true,
       _migratedNoteAnchor = true,
+      _migratedLootOn = true,
     }
   else
     db.profiles[trimmed] = {
@@ -738,6 +747,7 @@ function Profile.CreateProfile(name, copyFromName)
       _migratedNoteViewMode = true,
       _migratedRemindersAnchor = true,
       _migratedNoteAnchor = true,
+      _migratedLootOn = true,
     }
   end
   db.activeProfile = trimmed

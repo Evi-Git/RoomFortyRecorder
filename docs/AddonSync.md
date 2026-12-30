@@ -261,8 +261,11 @@ that was undone or given to someone else. The same call takes these as
 ## Loot sessions
 
 `RoomForty_Loot` holds our own loot council's sessions, its windows and the trade
-list. It is **off** by default (`modules.Loot.enabled`); while off it
-registers no handlers and sends nothing. `/tk loot` shows the state, `/tk loot
+list. It is on by default since 0.2.12 (`modules.Loot.enabled`); while off it
+registers no handlers and sends nothing. The leader's addon rolls only when more than
+half of the raid is in your guild (`Loot.IsGuildRaid`), so a pug's loot is left alone.
+What was missed (`L_SYNC`) is asked for in raids only, never in a party or LFR, and the
+council answers only in a guild raid. `/tk loot` shows the state, `/tk loot
 on|off` flips it, `/tk loot test` plays a made-up session that is never sent.
 
 `/tk ver` (the Version check page) shows who has the addon, which version, how new

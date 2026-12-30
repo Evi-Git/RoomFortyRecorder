@@ -508,6 +508,9 @@ t.mocked(function(mock)
         a.RF.Profile.SetOverride("modules.Loot.enabled", false)
       else
         a.RF.Profile.CreateProfile("Quiet")
+        a.RF.Profile.SetOverride("modules.Loot.enabled", false)
+        a.RF.Profile.SelectProfile("Default")
+        assertTrue(a.Loot.IsEnabled())
         a.RF.Profile.SelectProfile("Quiet")
       end
       assertFalse(a.Loot.IsEnabled(), how)
