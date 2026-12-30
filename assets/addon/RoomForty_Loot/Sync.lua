@@ -883,8 +883,9 @@ local function sendReply(asker)
   local reply = replies[asker]
   replies[asker] = nil
   if not reply or not Loot.IsEnabled() then return end
-  if not roster()[asker] then
-    lastReply[asker] = nil -- back in a moment, they may ask again
+  -- A pug has no business with our items, answers and votes.
+  if not roster()[asker] or not inRaid() or not Loot.IsGuildRaid() then
+    lastReply[asker] = nil -- they may ask again: back in a moment, or once it is our raid
     return
   end
   local lead = reply.lead and handOver() or nil
@@ -912,8 +913,7 @@ function handle.L_SYNC(data, sender)
   local asker = inOurGroup(sender)
   local me = RF.GetPlayerKey()
   if not asker or asker == me or not Setup.AmCouncil() then return end
-  -- A pug has no business with our items, answers and votes.
-  if not inRaid() or not Loot.IsGuildRaid() then return end
+  if not inRaid() then return end
   local only = sessionId(data.s)
   local reply = { want = {}, lead = handOver() ~= nil, only = only }
   local any = reply.lead
@@ -1024,15 +1024,18 @@ function handle.L_STATE(data, sender)
   end
 end
 
---- Ask the council for what we missed, once per login or raid join.
+--- Ask the council for what we missed, once per login or raid join, and once more when
+--- a raid that wasn't (or didn't look) ours becomes it: nobody answered in the first.
 function Loot.MaybeSync()
   if not registered then return end
   if not inGroup() then
     asked = false
     return
   end
-  if asked or not inRaid() then return end
-  asked = true
+  if asked == true or not inRaid() then return end
+  local guild = Loot.IsGuildRaid()
+  if asked and not guild then return end
+  asked = guild or "early"
   post("sync", "L_SYNC", {})
 end
 
@@ -1275,16 +1278,13 @@ end
 
 --- Is more than half of the group in our guild? A pug's loot is not ours to roll
 --- on, whoever leads it. Who we can't tell counts as a stranger. Also returns how
---- many are ours, of how many, and how many of the strangers haven't loaded yet.
+--- many are ours, of how many, and how many have no name yet (still loading).
 function Loot.IsGuildRaid()
   local ours, loading, list = 0, 0, units()
   for _, unit in ipairs(list) do
-    if isGuildmate(unit) then
-      ours = ours + 1
-    else
-      local name = ask(UnitName, unit)
-      if name == nil or name == UNKNOWNOBJECT then loading = loading + 1 end
-    end
+    if isGuildmate(unit) then ours = ours + 1 end
+    local name = ask(UnitName, unit)
+    if name == nil or name == UNKNOWNOBJECT then loading = loading + 1 end
   end
   return ours * 2 > #list, ours, #list, loading
 end

@@ -22,6 +22,7 @@ local DEFAULT_ROLL_MS = 30000
 local RECOVER_AFTER = 2 -- the roster and instance are not there right at login
 local SETTLE = 2 -- identical drops show up one event at a time: pass only once no new one came for this long
 local LINK_TRIES = 5
+local GROUP_TRIES = 5 -- looks, a second apart, at a group that hasn't loaded yet
 local ROSTER_TRIES, ROSTER_WAIT = 6, 5 -- after a /reload, before saved drops are given up
 local MAX_LINK = 200
 
@@ -236,25 +237,20 @@ local function confirmed(rollID, r)
   scheduleFlush()
 end
 
-local function leadRoll(rollID, r, info, link, difficulty, tries)
-  if not forCouncil(r.l, info.quality) then return end
-  local guild, ours, all, loading = Loot.IsGuildRaid()
-  if not guild then
-    tries = tries or 1
-    -- Names load late after a /reload: look again before we call it a pug.
-    if (ours + loading) * 2 > all and tries < LINK_TRIES then
-      after(1, function()
-        if open[rollID] == r and Loot.Running() then leadRoll(rollID, r, info, link, difficulty, tries + 1) end
-      end)
-      return
-    end
-    if not saidPug then
-      saidPug = true
-      RF.Print("Most of this raid isn't in your guild, so your addon doesn't roll on its loot. Roll by hand.")
-    end
+local UNSURE = "Can't tell if your roll on a drop went through, so nobody will pass it. If you won it: /tk loot add [item link]."
+
+--- We lead and it is our raid: roll, or take over a roll made by hand and `landed`
+--- while we were still looking at the group.
+local function leadRoll(rollID, r, info, link, difficulty)
+  if r.landed then
+    if r.landed == "unsure" then return RF.PrintError(UNSURE) end
+    local kill = recentKill()
+    r.b, r.d = kill and kill.id or 0, difficulty
+    confirmed(rollID, r)
+    -- The id may be another drop's by now.
+    if open[rollID] then saved().rolled[rollID] = nil end
     return
   end
-  saidPug = false
   local want = info.need and NEED or info.greed and GREED or info.transmog and TRANSMOG or nil
   if not want then
     if not cantWin[r.l] then
@@ -344,6 +340,31 @@ local function leaderRolled(roll)
   passWhatWeMay()
 end
 
+--- Roll for the guild, or leave the drop to the leader's word? Names and the guild
+--- load late after a /reload or relog, and until then an officer may think they lead,
+--- or our own raid look like a pug. So look a few times before rolling or giving up.
+local function decide(rollID, r, info, link, difficulty, tries)
+  local up = open[rollID] == r
+  if r.done or not (up or r.landed) then return end
+  local lead = Loot.Running()
+  if up and not lead then passWhatWeMay() end
+  local guild, _, _, loading = Loot.IsGuildRaid()
+  if not (lead and guild and loading == 0) and tries < GROUP_TRIES then
+    if tries == 1 and not guild and C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
+    r.waits = true
+    return after(1, function() decide(rollID, r, info, link, difficulty, tries + 1) end)
+  end
+  r.waits = nil
+  if not lead or not forCouncil(r.l, info.quality) then return end
+  if guild then
+    saidPug = false
+    leadRoll(rollID, r, info, link, difficulty)
+  elseif not saidPug then
+    saidPug = true
+    RF.Print("Most of this raid isn't in your guild, so your addon doesn't roll on its loot. Roll by hand.")
+  end
+end
+
 -- ---- Game events -----------------------------------------------------------
 
 --- A window is gone. Roll ids come round again, so nothing about this one is
@@ -396,8 +417,10 @@ local function startRoll(rollID, rollTime, tries)
   local r = { l = l, expires = now + (rollTime or DEFAULT_ROLL_MS) / 1000, timed = rollTime ~= nil }
   open[rollID], unread[rollID] = r, nil
   see(rollID, l)
-  if Loot.Running() then
-    leadRoll(rollID, r, info, link, difficulty)
+  -- With everyone loaded, whoever doesn't lead has nothing to decide.
+  local _, _, _, loading = Loot.IsGuildRaid()
+  if Loot.Running() or loading > 0 then
+    decide(rollID, r, info, link, difficulty, 1)
   else
     passWhatWeMay()
   end
@@ -425,10 +448,13 @@ local function cancelRoll(rollID)
   if not rollID then return end
   local r = open[rollID]
   -- Lead lost since? `flush` says so instead of posting.
-  if r and r.mine and not r.done and rolled[rollID] and rolled[rollID] ~= PASS then
-    if not r.timed then
-      RF.PrintError("Can't tell if your roll on a drop went through, so nobody will pass it. If you won it: /tk loot add [item link].")
-    elseif RF.Now() < r.expires - EXPIRY_MARGIN then
+  if r and (r.mine or r.waits) and not r.done and rolled[rollID] and rolled[rollID] ~= PASS then
+    local intime = RF.Now() < r.expires - EXPIRY_MARGIN
+    if r.waits then
+      r.landed = not r.timed and "unsure" or intime and "sure" or nil -- `decide` goes on with it
+    elseif not r.timed then
+      RF.PrintError(UNSURE)
+    elseif intime then
       confirmed(rollID, r)
     end
   end

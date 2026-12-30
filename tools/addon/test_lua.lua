@@ -13460,11 +13460,28 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
     rejoin()
     assertEqual(count("L_SYNC"), 0)
     raider.env.LE_PARTY_CATEGORY_INSTANCE = nil
-    -- A pug: somebody may ask, the council doesn't answer.
+    -- A raid that isn't ours yet: somebody may ask, the council doesn't answer. Once
+    -- it is, they ask again (#375 C4).
     advance(w, 60)
     w.strangers = { Newlead = true, Raider = true, Officer = true }
     rejoin()
     assertEqual(count("L_SYNC"), 1)
+    assertEqual(count("L_STATE"), 0)
+    raider.Loot.OnRosterUpdate()
+    advance(w, 5)
+    assertEqual(count("L_SYNC"), 1, "still not ours: not asked again")
+    w.strangers = {}
+    raider.Loot.OnRosterUpdate()
+    raider.Loot.OnRosterUpdate()
+    advance(w, 20)
+    assertEqual(count("L_SYNC"), 2)
+    assertTrue(count("L_STATE") > 0)
+    -- A council member never answers in a party or LFR, however much guild is in it.
+    advance(w, 60)
+    w.log = {}
+    for _, c in ipairs(w.clients) do c.env.LE_PARTY_CATEGORY_INSTANCE = 2 end
+    raider.RF.Comms.Send("L_SYNC", {})
+    advance(w, 20)
     assertEqual(count("L_STATE"), 0)
   end)
 

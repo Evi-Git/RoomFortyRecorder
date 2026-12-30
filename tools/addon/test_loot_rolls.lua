@@ -277,21 +277,162 @@ test("6.2 rolls: after a /reload, people who haven't loaded yet count as strange
   loaded = true
   W.advance(w, 1)
   assertEqual(list(old.rolls), "1:1", "ours after all")
-  -- A pug: once they have loaded it says so and never rolls.
+  -- A pug: it says so once they have loaded, and never rolls.
   loaded, w.strangers = false, { Newlead = true, Raider = true, Officer = true }
   drop({ old }, 2, HELM)
   loaded = true
-  W.advance(w, 1)
+  W.advance(w, 5)
   assertEqual(#old.rolls, 1)
   assertEqual(said(old, "isn't in your guild"), 1)
-  -- They never load: a pug too, after a few looks.
-  loaded = false
-  old.chat = {}
-  old.fire("GROUP_LEFT") -- the next raid is told again (#375 A4)
   drop({ old }, 3, HELM)
+  W.advance(w, 5)
+  assertEqual(said(old, "isn't in your guild"), 1, "once")
+  -- They never load: a pug too, after a few looks. And the next raid is told again.
+  loaded = false
+  old.fire("GROUP_LEFT") -- (#375 A4)
+  drop({ old }, 4, HELM)
   W.advance(w, 10)
   assertEqual(#old.rolls, 1)
-  assertEqual(said(old, "isn't in your guild"), 1)
+  assertEqual(said(old, "isn't in your guild"), 2)
+  old.RF.SetModuleEnabled("Loot", false)
+  old.RF.SetModuleEnabled("Loot", true)
+  drop({ old }, 5, HELM)
+  W.advance(w, 5)
+  assertEqual(said(old, "isn't in your guild"), 3, "also after switching off and on")
+end)
+
+--- The guild the game doesn't know yet, as after a relog; `late.known = true` ends it.
+local function lateGuild(c)
+  local late, real = {}, c.env.UnitIsInMyGuild
+  c.env.UnitIsInMyGuild = function(unit) return late.known == true and real(unit) end
+  return late
+end
+
+test("6.2 rolls: our raid isn't called a pug while the game doesn't know the guild yet (#375 C1)", function()
+  local w, old, _, raider = raid()
+  local late, asked = lateGuild(old), 0
+  old.env.C_GuildInfo = { GuildRoster = function() asked = asked + 1 end }
+  drop({ old, raider }, 1, RING)
+  W.advance(w, 2)
+  assertEqual(#old.rolls, 0)
+  assertEqual(asked, 1)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+  assertEqual(said(old, "isn't in your guild"), 0)
+end)
+
+test("6.2 rolls: a Need by hand while we still look at the group isn't lost (#375 C2)", function()
+  local w, old, _, raider = raid()
+  local late = lateGuild(old)
+  drop({ old, raider }, 1, RING)
+  old.env.RollOnLoot(1, 1)
+  W.advance(w, 1) -- its window closes
+  assertEqual(#old.confirms, 0, "their own click, their own answer")
+  old.env.ConfirmLootRoll(1, 1)
+  W.advance(w, 1)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1", "nothing is rolled a second time")
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+  assertEqual(contents(sessions(old)[1]), RING .. "x1")
+
+  -- In a pug the same click is theirs alone, and a pass by hand stays a pass.
+  w, old, _, raider = raid()
+  lateGuild(old)
+  drop({ old, raider }, 1, RING)
+  old.env.RollOnLoot(1, 1)
+  old.env.ConfirmLootRoll(1, 1)
+  W.advance(w, 15)
+  assertEqual(rollWords(w) + #sessions(old) + #raider.rolls, 0)
+  w, old = raid()
+  late = lateGuild(old)
+  drop({ old }, 1, RING)
+  old.env.RollOnLoot(1, 0)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:0")
+  assertEqual(rollWords(w) + #sessions(old), 0)
+end)
+
+test("6.2 rolls: an officer who hasn't loaded the raid leader's name yet doesn't roll for the guild (#375 C3)", function()
+  local w, old, new, raider = raid()
+  new.RF.Profile.SetOverride("loot.run", true)
+  local names, loaded = new.env.UnitName, false
+  new.env.UnitName = function(unit)
+    if unit == "raid1" and not loaded then return nil end
+    return names(unit)
+  end
+  assertTrue(new.Loot.Running(), "they think they lead")
+  drop({ old, new, raider }, 1, RING)
+  assertEqual(#new.rolls, 0)
+  W.advance(w, 1)
+  loaded = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(new.rolls), "1:0")
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(said(new, "no loot session"), 0)
+
+  -- The other way round: the leader's own name comes late, and they still lead.
+  w, old, new, raider = raid()
+  names, loaded = old.env.UnitName, false
+  old.env.UnitName = function(unit)
+    if unit == "raid1" and not loaded then return nil end
+    return names(unit)
+  end
+  assertFalse(old.Loot.Running())
+  drop({ old, raider }, 1, RING)
+  loaded = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
+end)
+
+test("6.2 rolls: while we look at the group, a new drop under the same id and a change of lead are safe (#375 C5)", function()
+  local w, old, new, raider = raid()
+  local late = lateGuild(old)
+  drop({ old }, 1, RING)
+  old.fire("CANCEL_LOOT_ROLL", 1)
+  drop({ old }, 1, HELM)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1", "once, for the new one")
+  assertEqual(contents(sessions(old)[1]), HELM .. "x1")
+
+  w, old, new, raider = raid()
+  late = lateGuild(old)
+  new.RF.Profile.SetOverride("loot.run", true)
+  drop({ old }, 1, RING)
+  w.leader, w.assist = "Newlead", { Oldlead = true, Officer = true }
+  late.known = true
+  drop({ new, raider }, 1, RING)
+  W.advance(w, 15)
+  assertEqual(list(new.rolls), "1:1")
+  assertEqual(list(old.rolls), "1:0", "passes on the new leader's word")
+
+  -- The id comes round as something that isn't for the council: no Need on it.
+  w, old = raid()
+  late = lateGuild(old)
+  drop({ old }, 1, RING)
+  old.fire("CANCEL_LOOT_ROLL", 1)
+  drop({ old }, 1, 900020)
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(#old.rolls, 0)
+
+  -- Lead goes to someone who doesn't run it: nobody rolls for the guild.
+  w, old, new = raid()
+  new.RF.Profile.SetOverride("loot.run", false)
+  late = lateGuild(old)
+  drop({ old }, 1, RING)
+  w.leader, w.assist = "Newlead", { Oldlead = true }
+  late.known = true
+  W.advance(w, 15)
+  assertEqual(#old.rolls, 0)
 end)
 
 test("6.2 rolls: nothing allowed leaves the window, says so once per item and tells nobody to pass", function()
