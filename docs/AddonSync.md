@@ -341,12 +341,14 @@ a drop that everyone passes and nobody rolled for is gone.
   bind-on-pickup question for those rolls only. A roll counts once the
   game's own loot history has it (`C_LootHistory`, `playerRollState`), and is told to the
   raid then. The window events prove nothing: a Need closes its window without
-  `CANCEL_LOOT_ROLL`, others close while `RollOnLoot` still runs. None allowed: one chat
-  line, nobody is told.
+  `CANCEL_LOOT_ROLL`, others close while `RollOnLoot` still runs. Not in the history 5 s
+  after its window closed or ran out: one chat line, nobody is told. The same when no roll is allowed.
 - **Passing at once** (Evi, 12-30): a leader whose addon rolls for the raid says so with
   `L_RUN` (`on`), on a change, at a ready check and when someone joins. Raiders then pass
-  the same drops as soon as they show, unless the leader is offline or not near. Without
-  `L_RUN` (an older addon) they wait for the word of each roll, as below.
+  the same drops as soon as they show, unless the leader is offline or not surely near.
+  Without `L_RUN` (an older addon) they wait for the word of each roll, as below. A ready
+  check forgets what was said before: a leader who took the addon off the game's list and
+  did a `/reload` never says so. `L_RUN` skips the outbox and goes ahead of a plan in `RF.Comms`.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
   opens one session per boss, and sends `L_ROLL` for drops not told yet. The boss is the
   last kill of the past 10 minutes, else 0. A later roll opens another session.
@@ -361,9 +363,9 @@ a drop that everyone passes and nobody rolled for is gone.
   blank, as those differ per viewer. Match bag items with
   `Loot.Rolls.ItemString(link)`.
 - **`/reload`:** `RoomFortyDB.lootRolls` holds the last kill, won drops not in a
-  session yet, the roll ids dealt with and what was seen per item, one table per
-  character; rolls still up are picked up again. Saved drops wait up to 30 s for
-  the roster to say we lead again. Lost: a roll the server registered but we
+  session yet, the roll ids dealt with, what was seen per item and which drops in the
+  loot history already stood for one of our rolls, one table per character; rolls still
+  up are picked up again. Saved drops wait up to 30 s for the roster to say we lead again. Lost: a roll the server registered but we
   had not found in the history before the reload, a word that was not heard, and unsaved
   data after a crash or disconnect. Those go by hand.
 - Losing the lead or switching off stops rolling and posting at once; drops won
@@ -410,7 +412,7 @@ actions above, so their sender checks apply.
   name. While you hide votes, votes don't order the list.
 - "Waiting for": raid members whose class can use the drop, plus anyone who
   answered. "Ready to award" once all of them who are online have. Whoever can't use
-  it is listed apart ("who can't wear it"): nobody waits for them, but they can be
+  it is listed apart ("who can't wear it", or "use it" for tokens, trinkets, rings and necks): nobody waits for them, but they can be
   awarded it like anyone else, after a question.
 - Personal, never sent: `loot.hideVotes` (profile), and
   `RoomFortyDB.lootBossNames[encounterId]`, remembered at the pull for titles.
@@ -428,8 +430,9 @@ Nothing is sent for it beyond `L_GIVEN`.
   estimate.
 - On `TRADE_SHOW` with a winner, up to 6 of their items go in, looked at again after 0.5
   and 1.5 s for one the game refused, and so does one they win while it is open. Nothing
-  is added once someone has accepted, except a new award; nobody's trade is
-  accepted for them. A copy counts as handed over on `ERR_TRADE_COMPLETE`, or,
+  is added while someone has accepted: a new award then waits for the next trade. An item
+  shows in its trade slot only once the server has it; until then its locked bag item counts
+  as put in. Nobody's trade is accepted for them. A copy counts as handed over on `ERR_TRADE_COMPLETE`, or,
   without it, when it has left the bags after the trade closed.
 - Warnings at 30 and 10 minutes are chat lines on the holder's and the loot
   leader's own screens, never in combat.
@@ -842,7 +845,8 @@ writes through `Loot.Answer`.
 - **Lists** every such drop from all open sessions, newest boss first. Skipped and
   fully awarded ones leave; one awarded to you says so for 60 s. Gear your class can't
   wear stands below the rest with Tmog and Pass only, and opens the popup too. Tokens
-  for other classes are counted on one line and listed on request.
+  for other classes, and trinkets for other specs (no look to collect), are counted on
+  one line and listed on request.
 - **Closed by hand** (X or Escape) it stays closed until a new drop, an "ask
   again" or the command. Saved in `RoomFortyDB.lootPopupHidden`.
 - **Fights:** open on trash, where answers go out as usual; combat only takes the
