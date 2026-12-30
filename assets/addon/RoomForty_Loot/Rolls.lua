@@ -1,7 +1,8 @@
 -- [RoomForty_Loot] Rolls. The loot leader's addon rolls on every raid drop and
--- opens the session; everyone else's passes, but only on the drops the leader has
--- said they rolled on. Every doubt leaves the game's own roll window alone: a
--- drop that everyone passes and nobody won is gone for good.
+-- opens the session; everyone else's passes. At once, when the leader's addon said it
+-- rolls for this raid and the leader is there (Evi, 12-30: raiders get no window to roll
+-- in). Else only on the drops the leader has said they rolled on, as a drop that
+-- everyone passes and nobody won is gone for good.
 
 local RF = _G.RoomForty
 local Loot = RF.Loot
@@ -11,26 +12,31 @@ local Rolls = {}
 Loot.Rolls = Rolls
 
 local PASS, NEED, GREED, TRANSMOG = 0, 1, 2, 4
+local NO_ROLL = 4 -- `Enum.EncounterLootDropRollState`: below it a roll that can win, 5 is a pass
 local DIFFICULTIES = { [14] = true, [15] = true, [16] = true } -- Normal, Heroic, Mythic
 local EPIC = 4
 local GATHER_QUIET, GATHER_MAX = 3, 10 -- seconds
 local WORD_TTL = 60 -- how long windows and the leader's word about one item are remembered
 local WORD_AHEAD = 5 -- a word this much older than a window was about a drop we never saw
 local KILL_AGE = 600
-local EXPIRY_MARGIN = 2 -- a window closing this near its end has timed out
+local EXPIRY_MARGIN = 2
 local DEFAULT_ROLL_MS = 30000
 local RECOVER_AFTER = 2 -- the roster and instance are not there right at login
 local SETTLE = 2 -- identical drops show up one event at a time: pass only once no new one came for this long
+local PROOF_LOOKS = { 0.3, 1, 2, 4 } -- seconds after a roll to look for it, if no event says so
+local PROOF_WAIT = 5 -- how long after its window closed a roll may still turn up in the game's loot history
 local LINK_TRIES = 5
 local GROUP_TRIES = 5 -- looks, a second apart, at a group that hasn't loaded yet
 local ROSTER_TRIES, ROSTER_WAIT = 6, 5 -- after a /reload, before saved drops are given up
 local MAX_LINK = 200
 
-local open = {} -- rollID -> { l, expires, timed, done, mine, b, d } for every roll still up
+local open = {} -- rollID -> { id, l, expires, done, mine, b, d } for every roll still up
 local unread = {} -- rollID -> until when a window whose item we can't read (yet) stops every pass
 local settledAt, passEra = 0, 0
 local retry = {} -- rollID -> the look we still have to take at it
 local rolled = {} -- rollID -> the type anyone (hand, us, another addon) rolled
+local shut = {} -- rollID -> { r }: its window closed while the roll on it was still being made
+local unproven = {} -- windows we lead, as in `open` -> true until the game has our roll on them
 local cantWin = {} -- item string -> we told the leader already, since the last kill
 local first, last = nil, nil -- the gathering window
 local rosterTries = 0 -- left, for drops saved before a /reload
@@ -51,8 +57,9 @@ end
 
 --- Saved, so a /reload between winning a drop and opening its session loses
 --- nothing: the last boss kill, confirmed drops not in a session yet, the roll
---- ids already dealt with and what was seen per item. One table per character,
---- as the saved data is the whole account's.
+--- ids already dealt with, what was seen per item and which drops in the game's loot
+--- history already stood for a roll of ours. One table per character, as the saved data
+--- is the whole account's.
 local function saved()
   local db, me = RF.Profile.GetDB(), RF.GetPlayerKey()
   db.lootRolls = db.lootRolls or {}
@@ -61,6 +68,7 @@ local function saved()
     t = { pending = {}, rolled = {}, seen = {} }
     db.lootRolls[me] = t
   end
+  t.proven = t.proven or {}
   return t
 end
 
@@ -118,7 +126,7 @@ local function forCouncil(itemString, quality)
   if Setup.IsToken(Setup.ItemId(itemString)) then return true end
   local d = Loot.Items.Describe(itemString)
   quality = quality or d.quality
-  return quality ~= nil and quality >= EPIC and #d.slots > 0
+  return quality ~= nil and quality >= EPIC and (d.token == true or #d.slots > 0)
 end
 
 local function raidDifficulty()
@@ -161,8 +169,8 @@ end
 
 local function unconfirmed()
   local now = RF.Now()
-  for _, r in pairs(open) do
-    if (r.mine or r.waits) and not r.done and now < r.expires then return true end
+  for r in pairs(unproven) do
+    if (r.mine or r.waits) and now < r.expires then return true end
   end
   return false
 end
@@ -199,14 +207,17 @@ local function flush()
     if item then
       item.c = item.c + 1
     else
-      item = { l = drop.l, c = 1 }
+      item = { l = drop.l, c = 1, unsaid = 0 }
       boss.byItem[drop.l] = item
       boss.items[#boss.items + 1] = item
     end
+    if not drop.said then item.unsaid = item.unsaid + 1 end
   end
   -- The word first: roll timers are running, the session can wait a second.
   for _, boss in ipairs(order) do
-    for _, item in ipairs(boss.items) do Loot.PostRoll(item.l, item.c) end
+    for _, item in ipairs(boss.items) do
+      if item.unsaid > 0 then Loot.PostRoll(item.l, item.unsaid) end
+    end
   end
   for _, boss in ipairs(order) do
     local sid, why = Loot.Open(boss)
@@ -227,46 +238,131 @@ scheduleFlush = function()
   flushIn(math.max(0, math.min(last + GATHER_QUIET, first + GATHER_MAX) - RF.Now()))
 end
 
---- Our roll is registered: only now is the drop ours to talk about.
+--- Our roll is registered: only now is the drop ours to talk about. The raid hears of
+--- it at once, as until they pass they can still roll against us.
 local function confirmed(rollID, r)
-  r.done = true
+  r.done, r.won, unproven[r] = true, true, nil
   local store = saved()
-  store.rolled[rollID] = RF.ServerTime()
-  store.pending[#store.pending + 1] = { l = r.l, b = r.b, d = r.d }
+  -- The id may be another drop's by now.
+  if not open[rollID] or open[rollID] == r then store.rolled[rollID] = RF.ServerTime() end
+  store.pending[#store.pending + 1] = {
+    l = r.l, b = r.b, d = r.d, said = Loot.Running() and Loot.PostRoll(r.l, 1) or nil,
+  }
   if not first then first, last = RF.Now(), RF.Now() end
   scheduleFlush()
 end
 
-local UNSURE = "Can't tell if your roll on a drop went through, so nobody will pass it. If you won it: /tk loot add [item link]."
+-- ---- Proof that the game has our roll ---------------------------------------
+
+local UNSURE = "Can't tell if your roll on a drop went through. If you won it: /tk loot add [item link]."
+
+local function history(name, ...)
+  local fn = type(C_LootHistory) == "table" and C_LootHistory[name]
+  if type(fn) ~= "function" then return nil end
+  local ok, v = pcall(fn, ...)
+  if ok and not RF.IsSecret(v) then return v end
+  return nil
+end
+
+--- The drop as in our roll window, if it is still being rolled on and the game has a
+--- roll of ours on it that can win.
+local function rolledDrop(encounter, drop, now)
+  if RF.IsSecret(drop) or type(drop) ~= "table" then return nil end
+  local state, at, long, id = int(drop.playerRollState), int(drop.startTime), int(drop.duration), int(drop.lootListKey)
+  if not state or state >= NO_ROLL or not at or not long or not id then return nil end
+  -- One from an earlier kill is no proof for this one.
+  if now < at or now - at > long then return nil end
+  local mark = encounter .. ":" .. id .. ":" .. at
+  if saved().proven[mark] then return nil end
+  return Rolls.ItemString(drop.itemHyperlink), mark
+end
+
+local function ourWindow(l)
+  local id, found, foundId = Setup.ItemId(l), nil, nil
+  for r in pairs(unproven) do
+    if (r.mine or r.waits and not r.landed) and (not found or r.id < found.id) and r.l == l then found = r end
+    if (r.mine or r.waits and not r.landed) and (not foundId or r.id < foundId.id) and Setup.ItemId(r.l) == id then foundId = r end
+  end
+  return found or foundId
+end
+
+--- Look in the game's own loot history for our rolls. Its window events can't tell: a
+--- Need closes its window without one, and others close while we are still rolling.
+local function findProof()
+  if not next(unproven) then return end
+  local now, kills = int(history("GetLootHistoryTime")), history("GetAllEncounterInfos")
+  if not now or type(kills) ~= "table" then return end
+  for _, kill in ipairs(kills) do
+    local encounter = type(kill) == "table" and int(kill.encounterID)
+    local drops = encounter and history("GetSortedDropsForEncounter", encounter)
+    for _, drop in ipairs(type(drops) == "table" and drops or {}) do
+      local l, mark = rolledDrop(encounter, drop, now)
+      local r = l and ourWindow(l)
+      if r then
+        saved().proven[mark] = RF.ServerTime()
+        if r.waits then
+          r.landed = true -- `decide` goes on with it
+        else
+          confirmed(r.id, r)
+        end
+      end
+    end
+  end
+end
+
+--- No event may come, so look a few times by ourselves.
+local function lookForProof()
+  for _, seconds in ipairs(PROOF_LOOKS) do after(seconds, findProof) end
+end
+
+--- Its window is gone and the game may not have our roll yet. A window that timed out or
+--- was passed by hand says nothing.
+local function giveUpLater(r, rollType)
+  r.rollType = rollType or r.rollType
+  if r.closed then return end
+  r.closed = true
+  r.expires = math.min(r.expires, RF.Now() + PROOF_WAIT)
+  after(PROOF_WAIT, function()
+    findProof()
+    if not unproven[r] then return end
+    unproven[r] = nil
+    if (r.mine or Loot.Running()) and r.rollType and r.rollType ~= PASS then RF.PrintError(UNSURE) end
+  end)
+end
 
 --- We lead and it is our raid: roll, or take over a roll made by hand and `landed`
 --- while we were still looking at the group.
 local function leadRoll(rollID, r, info, link, difficulty)
   if r.landed then
-    if r.landed == "unsure" then return RF.PrintError(UNSURE) end
     local kill = recentKill()
     r.b, r.d = kill and kill.id or 0, difficulty
-    confirmed(rollID, r)
-    -- The id may be another drop's by now.
-    if open[rollID] then saved().rolled[rollID] = nil end
-    return
+    return confirmed(rollID, r)
   end
   local want = info.need and NEED or info.greed and GREED or info.transmog and TRANSMOG or nil
   if not want then
+    unproven[r] = nil
     if not cantWin[r.l] then
       cantWin[r.l] = true
-      RF.Print("You can't win " .. link .. ", so nobody will pass it for you. Someone has to take it by hand, then /tk loot add.")
+      RF.Print("You can't win " .. link .. ", and raiders with the addon pass by themselves. Someone who still can has to take it by hand, then /tk loot add.")
     end
     return
   end
   -- Another addon got there first: we can't change it, and a pass is not a win.
-  if rolled[rollID] == PASS then return end
-  if type(RollOnLoot) ~= "function" then return end
+  if rolled[rollID] == PASS or type(RollOnLoot) ~= "function" then
+    unproven[r] = nil
+    return
+  end
   local kill = recentKill()
   r.mine, r.b, r.d = rolled[rollID] or want, kill and kill.id or 0, difficulty
   first, last = first or RF.Now(), RF.Now()
   scheduleFlush()
   if not rolled[rollID] then pcall(RollOnLoot, rollID, want) end
+  findProof()
+  lookForProof()
+  -- A Need the game never took closes without a word, so its time running out has to do.
+  after(r.expires - RF.Now(), function()
+    if unproven[r] then giveUpLater(r, open[rollID] == r and rolled[rollID] or nil) end
+  end)
 end
 
 -- ---- Everyone else: pass only on the leader's word -------------------------
@@ -333,6 +429,18 @@ local function passWhatWeMay()
   end
 end
 
+--- The leader's addon takes care of this one: pass it without waiting for word. A frame
+--- later, so the game's own window has opened and closes with it.
+local function passAtOnce(rollID, r, info)
+  if not forCouncil(r.l, info.quality) or not Loot.LeaderRuns() then return false end
+  after(0, function()
+    if open[rollID] ~= r or r.done or rolled[rollID] or Loot.Running() then return end
+    r.done = true
+    if type(RollOnLoot) == "function" then pcall(RollOnLoot, rollID, PASS) end
+  end)
+  return true
+end
+
 local function leaderRolled(roll)
   if not active or roll.by == RF.GetPlayerKey() then return end
   local t = tally(roll.itemString)
@@ -345,9 +453,25 @@ end
 --- or our own raid look like a pug. So look a few times before rolling or giving up.
 local function decide(rollID, r, info, link, difficulty, tries)
   local up = open[rollID] == r
-  if r.done or not (up or r.landed) then return end
+  if r.done then return end
+  -- Rolled by hand and closed: is it in the history by now?
+  if not (up or r.landed) then findProof() end
+  if not (up or r.landed) then
+    if unproven[r] and tries < GROUP_TRIES then
+      after(1, function() decide(rollID, r, info, link, difficulty, tries + 1) end)
+    else
+      unproven[r] = nil
+    end
+    return
+  end
   local lead = Loot.Running()
-  if up and not lead then passWhatWeMay() end
+  if up and not lead then
+    if passAtOnce(rollID, r, info) then
+      unproven[r] = nil
+      return
+    end
+    passWhatWeMay()
+  end
   local guild, _, _, loading = Loot.IsGuildRaid()
   if not (lead and guild and loading == 0) and tries < GROUP_TRIES then
     if tries == 1 and not guild and C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
@@ -355,6 +479,7 @@ local function decide(rollID, r, info, link, difficulty, tries)
     return after(1, function() decide(rollID, r, info, link, difficulty, tries + 1) end)
   end
   r.waits = nil
+  if not lead or not guild or not forCouncil(r.l, info.quality) then unproven[r] = nil end
   if not lead or not forCouncil(r.l, info.quality) then return end
   if guild then
     saidPug = false
@@ -376,11 +501,14 @@ local function forget(rollID)
   open[rollID], rolled[rollID] = nil, nil
 end
 
+--- `tries`: not the game's event but another look of ours, at a window we may know already.
 local function startRoll(rollID, rollTime, tries)
   rollID = int(rollID)
   if not rollID or notOurs() then return end
+  retry[rollID], shut[rollID] = nil, nil
   if open[rollID] then
-    if RF.Now() < open[rollID].expires then return end
+    if tries and RF.Now() < open[rollID].expires and not open[rollID].won then return end
+    -- A Need closes its window without a word, so the one we know may be long gone.
     forget(rollID)
   end
   rollTime = int(rollTime)
@@ -413,15 +541,15 @@ local function startRoll(rollID, rollTime, tries)
     if now >= r.expires then forget(id) end
   end
   saved().rolled[rollID] = nil -- a new window, whatever its id meant before
-  -- `timed`: the game said when it ends, so we can tell a roll from a timeout.
-  local r = { l = l, expires = now + (rollTime or DEFAULT_ROLL_MS) / 1000, timed = rollTime ~= nil }
+  local r = { id = rollID, l = l, expires = now + (rollTime or DEFAULT_ROLL_MS) / 1000 }
   open[rollID], unread[rollID] = r, nil
   see(rollID, l)
   -- With everyone loaded, whoever doesn't lead has nothing to decide.
   local _, _, _, loading = Loot.IsGuildRaid()
   if Loot.Running() or loading > 0 then
+    unproven[r] = true
     decide(rollID, r, info, link, difficulty, 1)
-  else
+  elseif not passAtOnce(rollID, r, info) then
     passWhatWeMay()
   end
 end
@@ -441,27 +569,43 @@ local function confirmRoll(rollID, rollType)
   after(0, hide)
 end
 
---- The roll window closes. [VERIFY]: it does so as soon as the server has our
---- roll. Closing because time ran out, or after a pass, doesn't count.
+--- A roll window closes, when we rolled or its time ran out. That alone proves nothing.
 local function cancelRoll(rollID)
   rollID = int(rollID)
   if not rollID then return end
-  local r = open[rollID]
-  -- Lead lost since? `flush` says so instead of posting.
-  if r and (r.mine or r.waits) and not r.done and rolled[rollID] and rolled[rollID] ~= PASS then
-    local intime = RF.Now() < r.expires - EXPIRY_MARGIN
-    if r.waits then
-      r.landed = not r.timed and "unsure" or intime and "sure" or nil -- `decide` goes on with it
-    elseif not r.timed then
-      RF.PrintError(UNSURE)
-    elseif intime then
-      confirmed(rollID, r)
-    end
-  end
+  local r, rollType = open[rollID], rolled[rollID]
   forget(rollID)
   retry[rollID] = nil
+  if not rollType then
+    -- Maybe from inside the roll itself: then the hook on it still has to run.
+    local mark = { r = r }
+    shut[rollID] = mark
+    after(0, function()
+      if shut[rollID] == mark then shut[rollID] = nil end
+    end)
+  end
+  if r and unproven[r] then
+    giveUpLater(r, rollType)
+    findProof()
+  end
   -- Closed before we could read it: only the leader's word on it still matters.
   if unread[rollID] then unread[rollID] = math.min(unread[rollID], RF.Now() + WORD_TTL) end
+end
+
+--- Anyone's roll, by hand, ours or another addon's. Always the latest: a pass by hand
+--- takes back the Need we tried first.
+local function sawRoll(rollID, rollType)
+  rollID = int(rollID)
+  -- One in LFR or a dungeon is never cleared, and its id may come round again here.
+  if not rollID or notOurs() then return end
+  rollType = int(rollType) or PASS
+  local mark = shut[rollID]
+  shut[rollID] = nil
+  if not mark then
+    rolled[rollID] = rollType
+  elseif mark.r and unproven[mark.r] then
+    giveUpLater(mark.r, rollType)
+  end
 end
 
 --- Rolls still up after a /reload or a disconnect. The leader rolls on those not
@@ -471,6 +615,9 @@ local function recover()
   local store = saved()
   for id, at in pairs(store.rolled) do
     if RF.ServerTime() - at > KILL_AGE then store.rolled[id] = nil end
+  end
+  for mark, at in pairs(store.proven) do
+    if RF.ServerTime() - at > KILL_AGE then store.proven[mark] = nil end
   end
   if #store.pending > 0 and not first then
     first, last = RF.Now(), RF.Now()
@@ -482,7 +629,7 @@ local function recover()
   for _, id in ipairs(ids) do
     if int(id) and not store.rolled[id] then
       local left = type(GetLootRollTimeLeft) == "function" and int(GetLootRollTimeLeft(id)) or nil
-      startRoll(id, left)
+      startRoll(id, left, 1)
     end
   end
 end
@@ -497,6 +644,8 @@ local EVENTS = {
   START_LOOT_ROLL = startRoll,
   CONFIRM_LOOT_ROLL = confirmRoll,
   CANCEL_LOOT_ROLL = cancelRoll,
+  LOOT_HISTORY_UPDATE_DROP = findProof,
+  MAIN_SPEC_NEED_ROLL = findProof,
   PLAYER_ENTERING_WORLD = lookAgain,
   GROUP_LEFT = function() saidPug = false end, -- the next raid is another one
 }
@@ -543,8 +692,7 @@ local function start()
     hooked = true
     -- Sees hand rolls without touching them.
     hooksecurefunc("RollOnLoot", function(rollID, rollType)
-      -- Always the latest: a pass by hand takes back the Need we tried first.
-      if active and int(rollID) then rolled[rollID] = int(rollType) or PASS end
+      if active then sawRoll(rollID, rollType) end
     end)
   end
   if frame then
@@ -565,6 +713,7 @@ local function stop()
   db.lootRolls[RF.GetPlayerKey()] = nil
   if not next(db.lootRolls) then db.lootRolls = nil end
   open, rolled, unread, retry, cantWin = {}, {}, {}, {}, {}
+  shut, unproven = {}, {}
   settledAt, saidPug = 0, false
 end
 

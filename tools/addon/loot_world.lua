@@ -93,6 +93,7 @@ local function client(w, name, savedDB, keepOff, extra, files)
     chunk("RoomForty", {})
   end
   c.RF = env.RoomForty
+  c.world = w
   c.Loot = c.RF.Loot
   c.RF.Profile.Init()
   if keepOff and not savedDB then

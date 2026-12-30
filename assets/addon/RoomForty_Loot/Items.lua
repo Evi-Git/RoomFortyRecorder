@@ -63,6 +63,13 @@ local function guildItem(id)
   return type(item) == "table" and item or {}
 end
 
+-- Epic, and what the game files a tier token under: Miscellaneous/Junk, or Reagent/Context
+-- Token (as `isTokenItem` in journal.mjs). The guild data only has this season's.
+local function isToken(id, quality, classId, subclassId)
+  if Setup.IsToken(id) then return true end
+  return (quality or 4) >= 4 and (classId == 15 and subclassId == 0 or classId == 5 and subclassId == 2)
+end
+
 --- What `itemString` is: `{ id, name, icon, quality, link, ilvl, equipLoc, slots,
 --- slotName, classId, subclassId, token, tokenSlot, classes, loaded }`. Until the
 --- client has loaded the item, `loaded` is false and the name comes from the guild
@@ -80,7 +87,7 @@ function Items.Describe(itemString)
     id = id, loaded = clean(name) ~= nil, name = clean(name) or guild.name or ("Item " .. tostring(id)),
     link = clean(link), quality = clean(quality), icon = clean(icon) or "Interface\\Icons\\INV_Misc_QuestionMark",
     ilvl = clean(ilvl), equipLoc = clean(equipLoc) or "", classId = clean(classId), subclassId = clean(subclassId),
-    token = Setup.IsToken(id) or nil,
+    token = isToken(id, clean(quality), clean(classId), clean(subclassId)) or nil,
   }
   if d.token then
     d.tokenSlot, d.classes = guild.tokenSlot, guild.classes
