@@ -371,7 +371,14 @@ t.mocked(function(env)
     P.SetOverride("note.enabled", false)
     P.GetActiveProfile().guildSnapshot["note.enabled"] = false
     S.Refresh()
-    assertEqual(c.prov:GetText(), "Guild updated: now On")
+    assertEqual(c.prov:GetText(), "Guild: now On")
+    -- In a wide font too, Accept ends before the switch (which is 40 wide, 14 from the edge).
+    local measure = c.prov.GetStringWidth
+    c.prov.GetStringWidth = function() return 142 end
+    S.Refresh()
+    c.prov.GetStringWidth = measure
+    local provW = c.prov:GetWidth()
+    assertTrue(provW > 0 and 64 + provW + 8 + c.keepBtn:GetWidth() + 6 + c.acceptBtn:GetWidth() < c:GetWidth() - 54, provW)
     assertTrue(c.keepBtn:IsShown() and c.acceptBtn:IsShown())
     assertFalse(c.desc:IsShown(), "the guild's line takes its place")
     c.acceptBtn:Fire("OnClick")
@@ -422,6 +429,18 @@ t.mocked(function(env)
     PM.ClearOverride("3002-16", "cd:c1")
     data.plans = { plan(3001, 16, "2026-12-15", 200) }
     assertEqual(line(), "No plan for this week yet. Until there is one, the last one plays.")
+    -- An officer pushes this week's over it, or an older one, which doesn't play.
+    local db = P.GetDB()
+    db.livePush = { ["3001-16"] = plan(3001, 16, week, 2) }
+    assertEqual(line(), "1 boss, changed 2 hours ago. 1 reminder for you.")
+    db.livePush = { ["3001-16"] = plan(3001, 16, "2026-12-15", 1) }
+    assertEqual(line(), "No plan for this week yet. Until there is one, the last one plays.")
+    db.livePush = nil
+    -- Synced on Monday, read after the reset: the Toolkit sent both weeks, last week's first.
+    data.week = "2026-12-15"
+    data.plans = { plan(3001, 16, "2026-12-15", 200), plan(3001, 16, week, 60) }
+    assertEqual(line(), "1 boss, changed 2 days ago. 1 reminder for you.")
+    data.week = week
     data.plans = {}
     assertEqual(line(), "No plan for this week yet.")
     data.status = "serverUnsupported"

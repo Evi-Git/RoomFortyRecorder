@@ -715,8 +715,12 @@ local SEND_TIME = 12 -- seconds until we say that it isn't out yet
 local ASK_AGAIN = 30 -- coming back to the page asks again only after this long
 
 -- The last question: `state` is nil (never asked), "asking", "held" (the game keeps it
--- back) or "done". `blocked`: we wanted to ask and a fight was on.
+-- back) or "done". `blocked`: we wanted to ask in a fight, and haven't asked since.
 local check = { state = nil, askedAt = nil, blocked = false }
+
+local function inFight()
+  return RF.Comms ~= nil and RF.Comms.IsLockedDown()
+end
 
 local function checkChanged()
   RF.FireCallback("VERSION_CHECK_CHANGED")
@@ -802,6 +806,9 @@ local function askGroup(onSent)
   local sent = false
   RF.Comms.Send("VER_REQ", { ver = RF.VERSION, reqId = id, addons = {} }, nil, nil, function()
     sent = true
+    if activeVerReqId == id then -- held back until after a fight, it asks only now
+      check.blocked, check.askedAt = false, RF.ServerTime()
+    end
     setCheckState(id, "asking")
     after(ANSWER_TIME, function() setCheckState(id, "done") end)
     if onSent then onSent() end
@@ -815,7 +822,7 @@ end
 --- the question is out. In a fight nothing is asked, not even later: the answers so
 --- far stay.
 function RC.RunVersionCheck(quiet, onSent)
-  check.blocked = RF.Comms ~= nil and RF.Comms.IsLockedDown()
+  check.blocked = inFight()
   if not check.blocked then
     askGroup(onSent)
   end
@@ -841,11 +848,20 @@ local STATUS_COLOR = { current = "textSoft", outdated = "statusAmber", missing =
 local pageFrame = nil
 local onlyNeeds = false
 
---- Coming to the page asks, unless we just did.
+--- Coming to the page asks, unless we just did. My own row is always from now.
 function RC.OnPageOpened()
   onlyNeeds = false
   if not check.askedAt or RF.ServerTime() - check.askedAt >= ASK_AGAIN then
     RC.RunVersionCheck(true)
+  elseif not inFight() then
+    check.blocked = false
+  end
+  local key = RF.AddonKey(RF.GetPlayerNameRealm())
+  local mine = versionResponses[key]
+  if mine then
+    local info = buildLocalVersionInfo({})
+    info.sender, info.reqId = mine.sender, mine.reqId
+    versionResponses[key] = info
   end
 end
 
@@ -885,9 +901,10 @@ function RC.DescribeCheck()
   end
 
   local good, rest, warn = "", nil, false
-  if check.blocked then
-    warn = true
-    rest = "In a fight the game doesn't let addons ask."
+  local asking = check.state == "asking" or check.state == "held"
+  if check.blocked and (inFight() or not asking) then
+    warn = inFight()
+    rest = warn and "In a fight the game doesn't let addons ask." or "The fight is over, so you can check again."
     if check.askedAt then
       rest = rest .. " This is from " .. RF.AgoText(RF.ServerTime() - check.askedAt) .. "."
     end
@@ -1037,6 +1054,11 @@ function RC.RegisterHandlers()
     RC.HandleVersionResponse(payload, sender)
   end)
 end
+
+-- The page may still say that a fight is on. A moment later, once we may ask again.
+RF.RegisterCallback("ENCOUNTER_ENDED", RC, function()
+  if check.blocked then after(1, checkChanged) end
+end)
 
 if RF.IsWoW then
   RF.RegisterCallback("MOVER_LOCKED", RC, function()

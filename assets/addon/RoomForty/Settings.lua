@@ -192,6 +192,7 @@ end
 
 local PROV_W = CONTENT_W - CONTROL_W - 44 - 122 -- beside Keep and Accept
 
+-- A holder with less room has its own `provWidth` and a shorter `provText`.
 local function paintProvenance(holder, item, locked)
   local prov = (locked or item.kind == "button") and "guild" or RF.Profile.GetProvenance(item.key)
   local updated = prov == "updated"
@@ -206,9 +207,10 @@ local function paintProvenance(holder, item, locked)
   holder.resetBtn:SetScript("OnClick", reset)
   RF.Theme.StyleFontString(holder.prov, 13, "statusAmber", "window")
   holder.prov:SetWidth(0)
-  holder.prov:SetText(updated and ("Guild updated: now " .. formatValue(RF.Profile.GetGuildDefault(item.key), item)) or "")
+  holder.prov:SetText(updated and ((holder.provText or "Guild updated: now ") .. formatValue(RF.Profile.GetGuildDefault(item.key), item)) or "")
   holder.prov:SetShown(updated)
-  if holder.prov:GetStringWidth() > PROV_W then holder.prov:SetWidth(PROV_W) end
+  local room = holder.provWidth or PROV_W
+  if holder.prov:GetStringWidth() > room then holder.prov:SetWidth(room) end
   holder.keepBtn:SetShown(updated)
   holder.keepBtn:SetScript("OnClick", function()
     RF.Profile.AcknowledgeGuildUpdate(item.key)
@@ -470,6 +472,7 @@ local function createSwitchCard(parent, entry)
   card.toggle = RF.Widgets.CreateToggleSwitch(card, { showLabel = false })
   card.toggle:SetPoint("RIGHT", card, "RIGHT", -14, 0)
   addProvenance(card, card)
+  card.provText, card.provWidth = "Guild: now ", CARD_TEXT_W - 122
   card.resetBtn:SetPoint("LEFT", card.label, "RIGHT", 10, 0)
   card.prov:SetPoint("TOPLEFT", card, "LEFT", 64, -5)
   card.keepBtn:SetPoint("LEFT", card.prov, "RIGHT", 8, 0)

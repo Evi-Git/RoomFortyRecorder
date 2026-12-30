@@ -195,6 +195,7 @@ end
 
 --- Collect unique `(encounterId, difficultyId)` boss plans available in Data.lua,
 --- livePush, and (last) bosses that only have lines of the raider's own.
+--- `isCurrentWeek`: the plan that plays there is one for this raid week.
 function Engine.ListAvailableBosses()
   local seen = {}
   local list = {}
@@ -211,14 +212,13 @@ function Engine.ListAvailableBosses()
         local enc = tonumber(p.encounterId)
         local diff = tonumber(p.difficultyId) or 16
         local key = Reminders.PlanMerge.BossKey(enc, diff)
+        local current = currentWeek == nil or p.week == currentWeek
         if not seen[key] then
-          seen[key] = true
-          list[#list + 1] = {
-            key = key,
-            encounterId = enc,
-            difficultyId = diff,
-            isCurrentWeek = (currentWeek == nil or p.week == currentWeek),
-          }
+          seen[key] = { key = key, encounterId = enc, difficultyId = diff, isCurrentWeek = current }
+          list[#list + 1] = seen[key]
+        elseif current then
+          -- The Toolkit sends two weeks, the earlier one first.
+          seen[key].isCurrentWeek = true
         end
       end
     end
@@ -226,15 +226,17 @@ function Engine.ListAvailableBosses()
   local db = RF.Profile and RF.Profile.GetDB()
   if type(db) == "table" and type(db.livePush) == "table" then
     for key, p in pairs(db.livePush) do
-      if type(p) == "table" and tonumber(p.encounterId) and not seen[key]
-        and not Reminders.PlanMerge.IsOldPush(p, liveWeek) then
-        seen[key] = true
-        list[#list + 1] = {
-          key = key,
-          encounterId = tonumber(p.encounterId),
-          difficultyId = tonumber(p.difficultyId) or 16,
-          isCurrentWeek = true,
-        }
+      if type(p) == "table" and tonumber(p.encounterId) and not Reminders.PlanMerge.IsOldPush(p, liveWeek) then
+        local enc, diff = tonumber(p.encounterId), tonumber(p.difficultyId) or 16
+        local known = seen[key]
+        if not known then
+          seen[key] = { key = key, encounterId = enc, difficultyId = diff, isCurrentWeek = true }
+          list[#list + 1] = seen[key]
+        elseif not known.isCurrentWeek then
+          -- Pushed over last week's synced plan.
+          local _, source = Reminders.PlanMerge.SelectActivePlan(enc, diff)
+          known.isCurrentWeek = source == "livePush"
+        end
       end
     end
   end

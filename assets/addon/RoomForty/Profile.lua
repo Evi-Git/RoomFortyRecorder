@@ -166,7 +166,7 @@ Profile.DEFAULTS = {
 -- them, so it is found in one place only.
 --   section  the menu heading a page stands under
 --   master   the feature's own switch: in the page's header, and "Off" in the menu
---   shows    switches of other pages this one shows as well
+--   cards    Overview only: the main switches it draws as cards
 --   actions  buttons on top: a callback to fire, or a command of `Settings.ACTIONS`
 --   old      names from before 0.2.12, for the search
 Profile.PAGES = {

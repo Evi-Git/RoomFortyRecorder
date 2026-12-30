@@ -90,6 +90,71 @@ test("6.9 check: in a fight nothing is asked, then or later, and the answers so 
   assertEqual(sentCount(w, "VER_REQ"), 0)
 end)
 
+test("6.9 check: once the fight is over the page no longer says that one is on (#376 A2)", function()
+  local w, lead = raid()
+  local RC = lead.RF.ReadyCheck
+  RC.RunVersionCheck(true)
+  W.deliver(w)
+  W.advance(w, 7)
+  lead.RF.Comms.SetInEncounter(true)
+  RC.RunVersionCheck(true)
+  assertTrue(RC.DescribeCheck().warn)
+  -- The page stayed open: it says from when its answers are.
+  local drawn = 0
+  lead.RF.RegisterCallback("VERSION_CHECK_CHANGED", {}, function() drawn = drawn + 1 end)
+  lead.RF.FireCallback("ENCOUNTER_ENDED", {})
+  lead.RF.Comms.SetInEncounter(false)
+  W.advance(w, 2)
+  assertEqual(drawn, 1)
+  local view = RC.DescribeCheck()
+  assertFalse(view.warn)
+  assertEqual(view.rest, "The fight is over, so you can check again. This is from just now.")
+  -- Coming back to it within 30 seconds of the question: the answers are fresh.
+  RC.OnPageOpened()
+  assertEqual(RC.DescribeCheck().good, "Everyone is ready.")
+end)
+
+test("6.9 check: a question held back until after a fight counts from when it went out (#376 A2)", function()
+  local w, lead = raid()
+  local RC = lead.RF.ReadyCheck
+  local throttled = true
+  local send = lead.env.C_ChatInfo.SendAddonMessage
+  lead.env.C_ChatInfo.SendAddonMessage = function(...) return throttled and 3 or send(...) end
+  RC.RunVersionCheck(true)
+  lead.RF.Comms.SetInEncounter(true)
+  RC.RunVersionCheck(true)
+  W.advance(w, 240)
+  assertTrue(RC.DescribeCheck().warn)
+  throttled = false
+  lead.RF.Comms.SetInEncounter(false)
+  W.advance(w, 9)
+  local view = RC.DescribeCheck()
+  assertFalse(view.warn)
+  assertEqual(view.good, "Everyone is ready.", view.rest)
+  w.log = {}
+  RC.OnPageOpened()
+  assertEqual(sentCount(w, "VER_REQ"), 0, "it was asked a moment ago")
+end)
+
+test("6.9 check: my own row is from now, also when the raid isn't asked again (#376 A3)", function()
+  local w, lead = raid()
+  local RC = lead.RF.ReadyCheck
+  lead.RF.SetModuleEnabled("Loot", false)
+  RC.OnPageOpened()
+  W.deliver(w)
+  local function mine()
+    for _, r in ipairs(RC.DescribeCheck().rows) do
+      if r.name == "Oldlead" then return r.loot.text end
+    end
+  end
+  assertEqual(mine(), "No, loot council is off")
+  lead.RF.SetModuleEnabled("Loot", true)
+  w.log = {}
+  RC.OnPageOpened()
+  assertEqual(sentCount(w, "VER_REQ"), 0)
+  assertEqual(mine(), "Yes")
+end)
+
 test("6.9 check: the page counts who is ready once the raid had time to answer", function()
   local w, lead, new = raid()
   local RC = lead.RF.ReadyCheck
