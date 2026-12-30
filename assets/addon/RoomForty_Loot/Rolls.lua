@@ -35,9 +35,8 @@ local unread = {} -- rollID -> until when a window whose item we can't read (yet
 local settledAt, passEra = 0, 0
 local retry = {} -- rollID -> the look we still have to take at it
 local rolled = {} -- rollID -> the type anyone (hand, us, another addon) rolled
-local shut = {} -- rollID -> its window closed while the roll on it was still being made
+local shut = {} -- rollID -> { r }: its window closed while the roll on it was still being made
 local unproven = {} -- windows we lead, as in `open` -> true until the game has our roll on them
-local proven = {} -- drops in the game's loot history that already stood for one of ours
 local cantWin = {} -- item string -> we told the leader already, since the last kill
 local first, last = nil, nil -- the gathering window
 local rosterTries = 0 -- left, for drops saved before a /reload
@@ -58,8 +57,9 @@ end
 
 --- Saved, so a /reload between winning a drop and opening its session loses
 --- nothing: the last boss kill, confirmed drops not in a session yet, the roll
---- ids already dealt with and what was seen per item. One table per character,
---- as the saved data is the whole account's.
+--- ids already dealt with, what was seen per item and which drops in the game's loot
+--- history already stood for a roll of ours. One table per character, as the saved data
+--- is the whole account's.
 local function saved()
   local db, me = RF.Profile.GetDB(), RF.GetPlayerKey()
   db.lootRolls = db.lootRolls or {}
@@ -68,6 +68,7 @@ local function saved()
     t = { pending = {}, rolled = {}, seen = {} }
     db.lootRolls[me] = t
   end
+  t.proven = t.proven or {}
   return t
 end
 
@@ -253,7 +254,7 @@ end
 
 -- ---- Proof that the game has our roll ---------------------------------------
 
-local UNSURE = "Can't tell if your roll on a drop went through, so nobody will pass it. If you won it: /tk loot add [item link]."
+local UNSURE = "Can't tell if your roll on a drop went through. If you won it: /tk loot add [item link]."
 
 local function history(name, ...)
   local fn = type(C_LootHistory) == "table" and C_LootHistory[name]
@@ -272,7 +273,7 @@ local function rolledDrop(encounter, drop, now)
   -- One from an earlier kill is no proof for this one.
   if now < at or now - at > long then return nil end
   local mark = encounter .. ":" .. id .. ":" .. at
-  if proven[mark] then return nil end
+  if saved().proven[mark] then return nil end
   return Rolls.ItemString(drop.itemHyperlink), mark
 end
 
@@ -298,7 +299,7 @@ local function findProof()
       local l, mark = rolledDrop(encounter, drop, now)
       local r = l and ourWindow(l)
       if r then
-        proven[mark] = true
+        saved().proven[mark] = RF.ServerTime()
         if r.waits then
           r.landed = true -- `decide` goes on with it
         else
@@ -358,6 +359,10 @@ local function leadRoll(rollID, r, info, link, difficulty)
   if not rolled[rollID] then pcall(RollOnLoot, rollID, want) end
   findProof()
   lookForProof()
+  -- A Need the game never took closes without a word, so its time running out has to do.
+  after(r.expires - RF.Now(), function()
+    if unproven[r] then giveUpLater(r, open[rollID] == r and rolled[rollID] or nil) end
+  end)
 end
 
 -- ---- Everyone else: pass only on the leader's word -------------------------
@@ -496,12 +501,14 @@ local function forget(rollID)
   open[rollID], rolled[rollID] = nil, nil
 end
 
+--- `tries`: not the game's event but another look of ours, at a window we may know already.
 local function startRoll(rollID, rollTime, tries)
   rollID = int(rollID)
   if not rollID or notOurs() then return end
+  retry[rollID], shut[rollID] = nil, nil
   if open[rollID] then
-    -- A Need of ours closes its window without a word, so that one may be long gone.
-    if RF.Now() < open[rollID].expires and not open[rollID].won then return end
+    if tries and RF.Now() < open[rollID].expires and not open[rollID].won then return end
+    -- A Need closes its window without a word, so the one we know may be long gone.
     forget(rollID)
   end
   rollTime = int(rollTime)
@@ -571,8 +578,11 @@ local function cancelRoll(rollID)
   retry[rollID] = nil
   if not rollType then
     -- Maybe from inside the roll itself: then the hook on it still has to run.
-    shut[rollID] = r or true
-    after(0, function() shut[rollID] = nil end)
+    local mark = { r = r }
+    shut[rollID] = mark
+    after(0, function()
+      if shut[rollID] == mark then shut[rollID] = nil end
+    end)
   end
   if r and unproven[r] then
     giveUpLater(r, rollType)
@@ -589,11 +599,12 @@ local function sawRoll(rollID, rollType)
   -- One in LFR or a dungeon is never cleared, and its id may come round again here.
   if not rollID or notOurs() then return end
   rollType = int(rollType) or PASS
-  local r = shut[rollID]
-  if not r then
+  local mark = shut[rollID]
+  shut[rollID] = nil
+  if not mark then
     rolled[rollID] = rollType
-  elseif r ~= true and unproven[r] then
-    giveUpLater(r, rollType)
+  elseif mark.r and unproven[mark.r] then
+    giveUpLater(mark.r, rollType)
   end
 end
 
@@ -605,6 +616,9 @@ local function recover()
   for id, at in pairs(store.rolled) do
     if RF.ServerTime() - at > KILL_AGE then store.rolled[id] = nil end
   end
+  for mark, at in pairs(store.proven) do
+    if RF.ServerTime() - at > KILL_AGE then store.proven[mark] = nil end
+  end
   if #store.pending > 0 and not first then
     first, last = RF.Now(), RF.Now()
     scheduleFlush()
@@ -615,7 +629,7 @@ local function recover()
   for _, id in ipairs(ids) do
     if int(id) and not store.rolled[id] then
       local left = type(GetLootRollTimeLeft) == "function" and int(GetLootRollTimeLeft(id)) or nil
-      startRoll(id, left)
+      startRoll(id, left, 1)
     end
   end
 end
@@ -699,7 +713,7 @@ local function stop()
   db.lootRolls[RF.GetPlayerKey()] = nil
   if not next(db.lootRolls) then db.lootRolls = nil end
   open, rolled, unread, retry, cantWin = {}, {}, {}, {}, {}
-  shut, unproven, proven = {}, {}, {}
+  shut, unproven = {}, {}
   settledAt, saidPug = 0, false
 end
 

@@ -38,6 +38,8 @@ local asked = false
 local registered = false
 local runs = {} -- council key -> their addon said it rolls for the raid (L_RUN)
 local saidRun = false -- the same about ours, as this group last heard it
+local runMsg = nil -- our last L_RUN, while Comms may still hold it
+local runSoon = false
 
 local function db()
   return RF.Profile.GetDB()
@@ -501,7 +503,11 @@ pump = function()
       elseif entry then
         local now = { key = key, entry = entry, tries = (entry.tries or 0) + 1 }
         inflight = now
-        local _, _, _, failed = RF.Comms.Send(entry.kind, entry.data, nil, nil, function() now.sent = true end)
+        local _, _, _, failed = RF.Comms.Send(entry.kind, entry.data, nil, nil, function()
+          now.sent = true
+          -- The raid forgets what we said about our addon when it hears this one.
+          if entry.kind == "L_SYNC" and entry.data.s == nil then Loot.TellRunSoon() end
+        end)
         if failed then now.tries = SEND_TRIES end -- too long for Comms: it always will be
       end
     end
@@ -925,7 +931,7 @@ function handle.L_SYNC(data, sender)
   if asker and data.s == nil then runs[asker] = nil end
   if not asker or asker == me or not Setup.AmCouncil() then return end
   if not inRaid() then return end
-  after(1, function() Loot.TellRun(true) end) -- they are new here
+  Loot.TellRunSoon() -- they are new here
   local only = sessionId(data.s)
   local reply = { want = {}, lead = handOver() ~= nil, only = only }
   local any = reply.lead
@@ -1319,9 +1325,21 @@ Loot.InRaid = inRaid
 function Loot.TellRun(again)
   if not registered or not inRaid() then return end
   local on = Loot.Running() and (Loot.IsGuildRaid())
-  if on == saidRun and not (on and again) then return end
+  if on == saidRun and not (on and again and not RF.Comms.IsWaiting(runMsg)) then return end
   saidRun = on
-  post("run", "L_RUN", { on = on and 1 or 0 })
+  -- Not through the outbox: that waits for the plan a ready check sends, and is gone when
+  -- loot is switched off. Comms lets this one go first and keeps it through a fight.
+  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = on and 1 or 0 })
+  runMsg = msg
+end
+
+--- The same again in a second, once, however many ask.
+function Loot.TellRunSoon()
+  if runSoon then return end
+  runSoon = after(1, function()
+    runSoon = false
+    Loot.TellRun(true)
+  end)
 end
 
 --- Is the loot leader there, with an addon that said it rolls for the raid? Not for the
@@ -1330,7 +1348,9 @@ function Loot.LeaderRuns()
   local key = Loot.LootLeader()
   if not registered or not key or key == RF.GetPlayerKey() or not runs[key] then return false end
   local m = roster()[key]
-  if not m or not m.online or ask(UnitIsVisible, m.unit) == false then return false end
+  if not m or not m.online then return false end
+  -- No answer, or a hidden one, is no yes: then we wait for word of each roll.
+  if type(UnitIsVisible) == "function" and not ask(UnitIsVisible, m.unit) then return false end
   return (Loot.IsGuildRaid())
 end
 
@@ -1441,7 +1461,12 @@ end)
 if RF.IsWoW then
   eventFrame = CreateFrame("Frame")
   eventFrame:SetScript("OnEvent", function(_, event)
-    if event == "READY_CHECK" then return Loot.TellRun(true) end
+    if event == "READY_CHECK" then
+      -- Everyone says it anew: a leader who took the addon off the game's list and did a
+      -- /reload never told us. A moment later, so it can't come before we forget.
+      runs = {}
+      return Loot.TellRunSoon()
+    end
     Loot.OnRosterUpdate()
   end)
 end
