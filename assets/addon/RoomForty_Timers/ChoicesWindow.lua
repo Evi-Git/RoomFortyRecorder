@@ -528,6 +528,7 @@ function Window.Open(encounterId)
   if not ui then build() end
   ui.frame:GoHome()
   ui.frame:Show()
+  ui.frame:Raise() -- over `/tk` when opened from there
   if encounterId then
     Window.Select(encounterId)
   else

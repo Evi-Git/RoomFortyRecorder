@@ -922,6 +922,7 @@ end
 local function show()
   if not ui then build() end
   ui.frame:Show()
+  ui.frame:Raise() -- over `/tk` when opened from there in a fight
   startTicker()
   Trades.Scan()
   redraw()

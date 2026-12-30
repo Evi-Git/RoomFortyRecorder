@@ -461,20 +461,26 @@ t.mocked(function(env)
     reset()
   end)
 
-  test("/tk window: Loot in your bags is there for the loot council only", function()
+  test("/tk window: Loot in your bags is there for who may ask the raid, and /tk makes room (#382 C1)", function()
     local loot, asked, getModule = RF.Loot, nil, RF.GetModule
-    local council = false
+    local lead = false
     RF.GetModule = function(name) return name == "Loot" and {} or getModule(name) end
-    RF.Loot = { Setup = { AmCouncil = function() return council end } }
+    RF.Loot = { IsEnabled = function() return true end, AmLead = function() return lead end }
     RF.RegisterCallback("LOOT_CMD", "test-bags", function(_, word) asked = word end)
     S.Open("loot")
     local btn = window().actions.lootBags
     assertFalse(btn._enabled)
-    council = true
+    lead = true
     S.Refresh()
     assertTrue(btn._enabled)
     btn:Fire("OnClick")
     assertEqual(asked, "bags")
+    assertFalse(window():IsShown())
+    S.Open("loot")
+    window().actions.lootTrades:Fire("OnClick")
+    assertEqual(asked, "trades")
+    assertFalse(window():IsShown())
+    S.Open("loot")
     RF.UnregisterCallback("LOOT_CMD", "test-bags")
     RF.Loot, RF.GetModule = loot, getModule
     S.Refresh()

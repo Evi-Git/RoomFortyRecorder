@@ -1175,6 +1175,7 @@ t.mocked(function(env)
     Loot.Trades.Open()
     MRF.Widgets.CreateWindowShell, MRF.Widgets.CreateButton = shell, button
     assertTrue(made:IsShown())
+    assertTrue((made._raised or 0) > 0, "in front of /tk")
     assertEqual(made.subtitleText:GetText(), "1 to hand over")
     local card = buttons[1]:GetParent()
     assertEqual(card.name:GetText(), "Winner")

@@ -349,6 +349,7 @@ local function openPasteModal()
   end
   pasteFrame:GoHome()
   pasteFrame:Show()
+  pasteFrame:Raise() -- over `/tk` when opened from there
   pasteFrame.edit:SetFocus()
 end
 
