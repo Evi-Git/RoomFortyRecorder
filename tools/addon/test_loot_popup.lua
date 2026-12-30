@@ -5,7 +5,7 @@ local W = t.world
 local key = W.key
 
 local FILES = { "RoomForty/Theme.lua", "RoomForty/Widgets.lua", "RoomForty/Mover.lua", "RoomForty_Loot/Popup.lua" }
--- A ring anyone can use, a plate helm, a mage's token and a trinket no spec here wants.
+-- A ring anyone can use, a plate helm, a mage's token and a trinket no class here can use.
 local RING, HELM, TOKEN = "item:900001::::::::80", "item:800001::::::::80", "item:800004::::::::80"
 local TRINKET = "item:800005::::::::80"
 
@@ -149,7 +149,7 @@ test_("6.2b popup: gear your class can't wear opens it too, for Tmog or Pass, be
   assertTrue(shown(c))
 end, function(env) env.class = "MAGE" end)
 
-test_("6.2b popup: a trinket for other specs has no look to ask for: it's with the other loot (#379 A1)", function(w, lead, c)
+test_("6.2b popup: a trinket your class can't use has no look to ask for: it's with the other loot (#379 A1)", function(w, lead, c)
   drop(w, lead, { TRINKET })
   assertFalse(shown(c), "no reason to open")
   drop(w, lead, { TRINKET, RING })
