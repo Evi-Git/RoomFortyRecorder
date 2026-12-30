@@ -3,7 +3,7 @@
 -- The window draws `Profile.PAGES` (Profile.lua): a menu where every page is always
 -- in the same place, a page header with the feature's own switch, and its settings
 -- as rows in named groups. The search and "Changed by me" use the same rows. Overview,
--- Version check and Profiles draw something of their own first (`CONTENT`).
+-- Reminders, Version check and Profiles draw something of their own first (`CONTENT`).
 
 local RF = _G.RoomForty
 local Settings = {}
@@ -351,6 +351,7 @@ local function paintControl(row, item, locked)
     ui.suppressFullRefresh = false
     refreshSyncPill()
     refreshMineButton()
+    if ui.content.reminders and ui.content.reminders:IsShown() then ui.content.reminders.Paint() end
     local wasUpdated = row.prov:IsShown()
     if not paintProvenance(row, item, locked) and wasUpdated then
       -- The row keeps its height until the page is drawn again, so the line says what happened.
@@ -575,6 +576,35 @@ local function paintOverview(child)
   return f
 end
 
+-- Reminders: how they look with these settings. Drawn on a change only.
+local function paintLook()
+  local f = ui.content.reminders
+  local def = RF.Preview.GroupForStyle(RF.Profile.Get("reminders.displayMode"))
+  f:SetAlpha(RF.Profile.Get("modules.Reminders.enabled") == true and 1 or 0.6)
+  RF.Preview.PaintStill(f.stage, def)
+end
+
+local function paintReminders(child)
+  local f = ui.content.reminders
+  if not f then
+    f = CreateFrame("Frame", nil, child, "BackdropTemplate")
+    f:SetSize(CONTENT_W, 118)
+    RF.Theme.ApplyBackdrop(f, "bgCard", "borderHairline")
+    f:SetBackdropColor(0.13, 0.18, 0.21, 1) -- as bright as a raid: on black everything is readable
+    f.title = cardText(f, 13, "textSoft")
+    f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -8)
+    f.title:SetText("How it looks in a fight")
+    f.stage = CreateFrame("Frame", nil, f)
+    f.stage:SetSize(CONTENT_W, 118)
+    f.stage:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    f.Paint = paintLook
+    ui.content.reminders = f
+  end
+  f:Show() -- a hidden text may have no size yet
+  paintLook()
+  return f
+end
+
 -- Profiles: which one is in use, and what to do with it.
 local function ensureProfileCard(parent)
   if ui.frame.profCard then return ui.frame.profCard end
@@ -696,6 +726,7 @@ end
 -- `opened` runs when you come to the page.
 local CONTENT = {
   overview = { paint = paintOverview },
+  reminders = { paint = paintReminders },
   version = {
     paint = function(child) return RF.ReadyCheck.PaintPage(child, CONTENT_W) end,
     opened = function() RF.ReadyCheck.OnPageOpened() end,
@@ -1028,30 +1059,22 @@ local function ensureWindow()
   f.sidebar = sidebar
   f.navButtons = buildMenu(sidebar)
 
-  f.previewBtn = W.CreateButton(sidebar, {
-    label = "Preview",
-    width = 92,
+  f.moveBtn = W.CreateButton(sidebar, {
+    label = "Move on screen",
+    width = MENU_W - 16,
     height = 32,
     fontSize = 14,
     variant = "accent",
     tooltip = "Shows everything on your screen with samples, to move and size it.",
-    onClick = function()
-      -- Preview refuses in combat: then this window stays.
-      if RF.Preview and RF.Preview.Enter() then f:Hide() end
-    end,
+    onClick = function() RF.Preview.Enter() end, -- in a fight it refuses, and this window stays
   })
-  f.previewBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 8)
-  f.unlockBtn = W.CreateButton(sidebar, {
-    label = "Unlock",
-    width = 92,
-    height = 32,
-    fontSize = 14,
-    tooltip = "Move things by exact pixels.",
-    onClick = function()
-      if RF.Mover then RF.Mover.Toggle() end
-    end,
-  })
-  f.unlockBtn:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", -8, 8)
+  f.moveBtn:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 8, 8)
+  local arrows = f.moveBtn:CreateTexture(nil, "OVERLAY")
+  arrows:SetSize(16, 16)
+  arrows:SetPoint("RIGHT", f.moveBtn.label, "LEFT", -8, 0)
+  RF.Theme.SetIcon(arrows, "move")
+  local tint = RF.Theme.GetColor("accentText")
+  arrows:SetVertexColor(tint[1], tint[2], tint[3], 1)
 
   local head = CreateFrame("Frame", nil, f.body, "BackdropTemplate")
   head:SetHeight(PAGE_HEAD_H)
@@ -1119,10 +1142,30 @@ function Settings.Refresh()
   renderContent()
 end
 
+--- Makes room for Move on screen: hides the window and returns its page, or nil when it
+--- wasn't open.
+function Settings.StepAside()
+  if not ui.frame or not ui.frame:IsShown() then return nil end
+  ui.frame:Hide()
+  return ui.page
+end
+
+--- Back after `StepAside`, as it was. A moment later: the Escape that ended Move on
+--- screen would close it too.
+function Settings.ComeBack()
+  C_Timer.After(0, function()
+    if RF.Preview.IsActive() then return end
+    pageOpened()
+    ui.frame:Show()
+    Settings.Refresh()
+  end)
+end
+
 --- Opens the window, on a page of `Profile.PAGES` if one is named.
 function Settings.Open(page)
   ensureWindow()
   if not ui.frame then return end
+  RF.Preview.Exit()
   ui.frame:GoHome()
   ui.frame:Show()
   if RF.Profile.GetPage(page) then
@@ -1137,6 +1180,7 @@ function Settings.Toggle()
   if not ui.frame then
     return
   end
+  RF.Preview.Exit()
   local moved = ui.frame:GoHome()
   if ui.frame:IsShown() and not moved then
     ui.frame:Hide()
@@ -1156,19 +1200,12 @@ local function handleSlash(msg)
 
   if cmd == "" or cmd == "config" or cmd == "settings" then
     Settings.Toggle()
-  elseif cmd == "preview" then
-    if RF.Preview then
-      if RF.IsCancelWord(rest) then
-        RF.Preview.Exit(false)
-      else
-        RF.Preview.Toggle()
-      end
-    end
+  elseif cmd == "lock" or ((cmd == "move" or cmd == "preview") and RF.IsCancelWord(rest)) then
+    RF.Preview.Done()
+  elseif cmd == "move" or cmd == "preview" then
+    RF.Preview.Toggle()
   elseif cmd == "unlock" then
-    if RF.Mover then RF.Mover.Unlock() end
-  elseif cmd == "lock" then
-    if RF.Preview and RF.Preview.IsActive() then RF.Preview.Exit() end
-    if RF.Mover then RF.Mover.Lock() end
+    RF.Preview.Enter()
   elseif cmd == "test" then
     RF.FireCallback("RUN_LIVE_TEST", rest)
   elseif cmd == "ver" or cmd == "version" then
@@ -1250,7 +1287,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /tk (settings) · /tk preview · /tk unlock · /tk lock · /tk test [cancel] · /tk qol [test [cancel]] · /tk ver · /tk status · /tk boss [id|next] · /tk timeline [test|boss [difficulty]] · /tk profile [name|spec <name>] · /tk push [clear] · /tk paste [clear] · /tk personal [test [cancel]|clear] · /tk pull [s|cancel] · /tk break [m|cancel] · /tk timers [on|off|test|check|stats] · /tk loot [on|off|test|answer|council|trades|add] · /tk mute")
+    RF.Print("Commands: /tk (settings) · /tk move · /tk test [cancel] · /tk qol [test [cancel]] · /tk ver · /tk status · /tk boss [id|next] · /tk timeline [test|boss [difficulty]] · /tk profile [name|spec <name>] · /tk push [clear] · /tk paste [clear] · /tk personal [test [cancel]|clear] · /tk pull [s|cancel] · /tk break [m|cancel] · /tk timers [on|off|test|check|stats] · /tk loot [on|off|test|answer|council|trades|add] · /tk mute")
   end
 end
 

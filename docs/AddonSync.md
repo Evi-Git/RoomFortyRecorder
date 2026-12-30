@@ -464,8 +464,8 @@ Nothing is sent for it beyond `L_GIVEN`.
   key does. `qol.combatLogChat`: the line in chat.
 - **Quality of life** (`RoomForty_QoL`, settings `qol.*`): auto-repair, the battle
   res tracker and the combat timer are off by default. Battle res reads the shared
-  charges of spell 20484; secret values only ever reach widgets. A module adds a
-  `/tk preview` group with `RF.Preview.RegisterGroup` (see its comment for the
+  charges of spell 20484; secret values only ever reach widgets. A module adds its
+  display to Move on screen with `RF.Preview.RegisterGroup` (see its comment for the
   fields), not with a case in `Preview.lua`.
 
 ## The `/tk` window
@@ -477,9 +477,17 @@ Nothing is sent for it beyond `L_GIVEN`.
 - The menu always shows every page, in the same place. "Off" beside a page means its
   feature is off.
 - Rename a label freely, but keep the name it had in `old`: the search finds both.
-- Overview, Version check and Profiles draw content of their own above the settings:
-  `CONTENT` in `Settings.lua`, by page id. Overview's cards are its page's `cards`; the
+- Overview, Reminders, Version check and Profiles draw content of their own above the
+  settings: `CONTENT` in `Settings.lua`, by page id. Reminders has a still picture of the
+  picked style (`Preview.PaintStill`), drawn again on a change only. Overview's cards are its page's `cards`; the
   version check draws itself in `ReadyCheck.lua` and again on `VERSION_CHECK_CHANGED`.
+- **Move on screen** (`Preview.lua`; the button, `/tk move`, and still `/tk preview` and
+  `/tk unlock`): everything we show in a fight, as a sample in a box to drag, with one bar
+  for the picked one: arrows, X and Y, snap, Size and look, Put it back, Done. The window
+  steps aside and comes back on its page with Done or Escape; a fight ends it and opens
+  nothing. What is switched off shows only when you come from its page. Live displays hide
+  between `PREVIEW_ENTERED` and `PREVIEW_EXITED`, so nothing is drawn twice.
+  `Mover.lua` keeps the positions. The loot windows are not in it: drag them by the title.
 - "Changed by me" lists what differs from the guild (typing "overrides" finds it too).
   A row, or a page's header, offers Reset, or Keep and Accept after a guild change.
 - `Settings.Open("timers")` opens a page by its `id`.
@@ -619,7 +627,7 @@ Simulate:
   would fall behind; sound files always play.
 - It never counts as the loaded plan, so nothing is pushed while it runs. Stop,
   a pull timer, a ready check, combat, an encounter, closing the window,
-  switching boss and Preview / Unlock all end it and restore the loaded boss.
+  switching boss and Move on screen all end it and restore the loaded boss.
 
 ## Our sounds
 
@@ -687,7 +695,7 @@ estimates and never spoken; and the pull timer.
 
 ### On screen
 
-Anchors `timersBars`, `timersBig` and `timersWarnings` (`/tk unlock`, `/tk preview`).
+Anchors `timersBars`, `timersBig` and `timersWarnings` (`/tk move`).
 
 - **Bars:** every timer, soonest first. Estimates are dimmer with `~`, a paused
   one is held, one waiting for its cast shows "now" and pulses. The pull bar is

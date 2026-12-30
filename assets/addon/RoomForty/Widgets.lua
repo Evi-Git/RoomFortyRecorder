@@ -1,6 +1,6 @@
 -- [RoomForty] Shared Atmospheric Glass Lua Widget Kit (Wave 6.1c — Midnight 12.1.7).
 --
--- Reusable, taint-free UI primitives designed for Settings, Preview Mode,
+-- Reusable, taint-free UI primitives designed for Settings, Move on screen,
 -- Version Matrix, Paste Modal, and upcoming PR 4 `/tk timeline`, `_Timers`,
 -- `_QoL`, and `_Auras` pages:
 --   * Independent Escape sub-dialog stack (PopDialog / PushDialog — Esc closes
@@ -238,7 +238,7 @@ end
 
 -- ---- Countdown Ring --------------------------------------------------------
 -- Circle reminders: a hollow ring that empties clockwise from the top, with
--- "icon Name (7)" above it. Preview Mode and the live HUD both use this.
+-- "icon Name (7)" above it. Move on screen and the live HUD both use this.
 
 local RING_TEXTURE = "Interface\\AddOns\\RoomForty\\Media\\Ring.tga"
 

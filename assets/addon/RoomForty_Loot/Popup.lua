@@ -24,7 +24,7 @@ local ANCHOR = { point = "TOPLEFT", relPoint = "CENTER", x = 260, y = 320 }
 
 local open = false -- we mean to be on screen
 local manual = false -- opened by /tk loot answer: the clock doesn't close it
-local onScreen = false -- our own Show, so /tk unlock's or a fight's Hide isn't read as the raider's
+local onScreen = false -- our own Show, so a fight's Hide isn't read as the raider's
 local encounter, resumeAt = false, 0
 local queued, ticking, asked = false, false, false -- asked: the command came mid-fight
 local retrying = false

@@ -112,7 +112,6 @@ test("Audit F9: with Reminders off nothing draws the raid note", function()
   local db = { profiles = { Default = { overrides = { ["modules.Reminders.enabled"] = false }, guildSnapshot = {}, anchors = {} } },
     activeProfile = "Default" }
   fight({ db = db }, function(g)
-    g.RF.FireCallback("MOVER_LOCKED")
     g.RF.FireCallback("PREVIEW_EXITED")
     g.RF.Profile.SetOverride("note.width", 300)
     g.Rem.Display.RenderNote(g.rt, 0)

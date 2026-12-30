@@ -82,7 +82,7 @@ Profile.DEFAULTS = {
   ["timers.victorySound"] = "None",
   ["timers.wipeSound"] = "None",
 
-  -- Reminder display defaults + independent display groups (GQ-11 Preview Mode)
+  -- Reminder display defaults + independent display groups (Move on screen)
   ["reminders.displayMode"] = "icontext", -- Default style when a reminder omits displayType: "icontext" | "text" (the Big Text group) | "bar" | "icon" | "circle"
   ["reminders.growth"] = "DOWN", -- Bars growth: "DOWN" | "UP"
   ["reminders.lookahead"] = 8,
@@ -980,7 +980,7 @@ function Profile.QuerySchema(opts)
   return out
 end
 
--- Anchor storage helpers for `/tk unlock` Mover & Preview Mode.
+-- Where things stand on the screen (Mover.lua, and Preview.lua for Move on screen).
 function Profile.GetAnchor(anchorKey, defaultAnchor)
   local p = Profile.GetActiveProfile()
   local saved = p.anchors[anchorKey]

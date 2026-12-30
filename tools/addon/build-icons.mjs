@@ -47,6 +47,7 @@ const ICONS = {
     'M36 24a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z',
     'M40 29L52 29L56 53L36 53Z',
   ],
+  move: 'M10 2v16M2 10h16M10 2L7.5 4.5M10 2l2.5 2.5M10 18l-2.5-2.5M10 18l2.5-2.5M2 10l2.5-2.5M2 10l2.5 2.5M18 10l-2.5-2.5M18 10l-2.5 2.5',
 };
 // The mark is about 50 x 39 on a 64 grid: as wide as the cell, in its middle.
 const MARK_SCALE = 19 / 50.15;

@@ -65,7 +65,6 @@ Consumables.SPELLS = {
 
 local seenNotices, seenCount, banner, noticeGen = {}, 0, nil, 0
 local testActive = false
-local noticeLive = false -- a notice that has not timed out or been stopped
 
 function Consumables.RegisterSpell(spellId, kind, label)
   local sid = RF.SafeNumber(spellId)
@@ -231,7 +230,7 @@ function Consumables.GetBanner()
   styleNotice(banner)
   if RF.Mover and type(RF.Mover.RegisterAnchor) == "function" then
     RF.Mover.RegisterAnchor("qolNotice", banner, {
-      label = "Consumable Notice", savePoint = "TOP",
+      savePoint = "TOP",
       point = BANNER_ANCHOR.point, relPoint = BANNER_ANCHOR.relPoint, x = BANNER_ANCHOR.x, y = BANNER_ANCHOR.y,
     })
   end
@@ -253,9 +252,8 @@ end
 
 function Consumables.HideBanner()
   noticeGen = noticeGen + 1
-  noticeLive = false
   testEnded()
-  if banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then banner:Hide() end
+  if banner then banner:Hide() end
 end
 
 local function showBannerNotice(spellId, text, timed)
@@ -267,17 +265,13 @@ local function showBannerNotice(spellId, text, timed)
   b.text:SetText(text)
   fitNotice(b)
   b:Show()
-  noticeLive = true
   noticeGen = noticeGen + 1
   local gen = noticeGen
   if timed and type(C_Timer) == "table" and type(C_Timer.After) == "function" then
     C_Timer.After(tonumber(QoL.Get("qol.consumableDuration", 5)) or 5, function()
       if noticeGen ~= gen then return end
-      noticeLive = false
       testEnded()
-      if banner and not (RF.Mover and RF.Mover.IsUnlocked and RF.Mover.IsUnlocked()) then
-        banner:Hide()
-      end
+      banner:Hide()
     end)
   end
 end
@@ -355,7 +349,7 @@ function Consumables.HandleTestCommand(arg)
 end
 
 function Consumables.ResetForTests()
-  seenNotices, seenCount, noticeGen, testActive, noticeLive = {}, 0, 0, false, false
+  seenNotices, seenCount, noticeGen, testActive = {}, 0, 0, false
 end
 
 if RF.IsWoW then
@@ -385,19 +379,16 @@ if RF.IsWoW then
       frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     end
   end)
-  -- Preview draws its own sample; a test notice or a lingering one would sit on it.
+  -- Move on screen shows its own sample; a test notice or a lingering one would sit on it.
   RF.RegisterCallback("PREVIEW_ENTERED", Consumables, function() Consumables.HideBanner() end)
-  -- A notice that ran out while unlocked was left up for the Mover.
-  RF.RegisterCallback("MOVER_LOCKED", Consumables, function()
-    if banner and not noticeLive then banner:Hide() end
-  end)
   RF.Preview.RegisterGroup({
-    id = "notice", anchorKey = "qolNotice", label = "Consumable Notice", shortLabel = "Notice",
+    id = "notice", anchorKey = "qolNotice", label = "Group notices", page = "drops",
+    needs = { "modules.QoL.enabled", "qol.consumablesEnabled" },
     width = 360, height = BANNER_HEIGHT, savePoint = "TOP", default = BANNER_ANCHOR,
     rows = {
-      { kind = "slider", key = "qol.consumableFontSize", label = "Font Size", min = 14, max = 40, step = 2 },
-      { kind = "slider", key = "qol.consumableDuration", label = "Seconds on Screen", min = 2, max = 15, step = 1 },
-      { kind = "toggle", key = "qol.consumableTts", label = "Speak Notices" },
+      { kind = "slider", key = "qol.consumableFontSize", label = "Text size", min = 14, max = 40, step = 2 },
+      { kind = "slider", key = "qol.consumableDuration", label = "Stays for (seconds)", min = 2, max = 15, step = 1 },
+      { kind = "toggle", key = "qol.consumableTts", label = "Say it aloud" },
     },
     build = function(stage, samples)
       samples[1] = createNotice(nil, stage)
@@ -410,7 +401,6 @@ if RF.IsWoW then
       notice.text:SetText(Consumables.FormatNoticeText("Room Forty", TEST_SPELL_LABEL))
       local width = fitNotice(notice)
       stage:SetSize(width, BANNER_HEIGHT)
-      return false, nil, width
     end,
   })
   RF.RegisterCallback("QOL_TEST_NOTICE", Consumables, function(_, arg) Consumables.HandleTestCommand(arg) end)
