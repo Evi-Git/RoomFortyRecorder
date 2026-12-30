@@ -1246,6 +1246,7 @@ local function award(sid, i, copy, winner, a)
     or "rf-" .. sid .. "-" .. i .. "-" .. copy .. "-" .. base36(q) .. "-" .. base36(writerHash() % 1679616)
   Session.ApplyAward(s, i, copy, winner, a, r, q, RF.GetPlayerKey())
   postFor(s, key, "L_AWARD", { s = sid, i = i, k = copy, c = winner, a = a, r = r, q = q }, prev)
+  if not s.x then RF.FireCallback("LOOT_AWARDED", { sid = sid, i = i, k = copy, was = cur and cur.c }) end
   changed(sid, i)
   return true
 end
