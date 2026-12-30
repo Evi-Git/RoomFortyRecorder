@@ -279,7 +279,7 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 
 | Kind | Payload | Accepted from |
 | --- | --- | --- |
-| `L_OPEN` | `s, b, d, t, x, n, q` | council with lead or assist |
+| `L_OPEN` | `s, b, d, t, x, n, e?, q` | council with lead or assist |
 | `L_ITEM` | `s, i, l, c, q` | council with lead or assist |
 | `L_ANS` | `s, i, a, n, w, q` | anyone in the group, for themselves |
 | `L_VOTE` | `s, i, c, v, q` | council |
@@ -297,7 +297,7 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
   asker at most once per 20 s.
 - `L_STATE` goes to the raid channel addressed with `to`, so other council
   members hear it and stay quiet. One message is a session header `{ s, to,
-  m = { b, d, t, n, q, by }, cl? }`, the hand-over `{ to, ld = { c, q, by } }`,
+  m = { b, d, t, n, e?, q, by }, cl? }`, the hand-over `{ to, ld = { c, q, by } }`,
   or part of one item `{ s, to, i, it, st, ag, w, a, v }`.
 - Award id: `rf-<session>-<item>-<copy>-<base36 q>-<writer hash>` (ids without the
   hash, from earlier builds, stay valid). A new winner gets a new
@@ -371,6 +371,22 @@ a drop that everyone passes and nobody rolled for is gone.
 - `/tk loot add [item link] [count]` (council with lead or assist) opens a
   session for items they hold.
 
+### Loot from the bags
+
+`RoomForty_Loot/Bags.lua`, `/tk loot bags` (council with lead or assist). It only reads
+the bags; the sessions it opens are like any other.
+
+- Lists every bound epic with a trade time in its tooltip, one row a copy, the least time
+  first. All are ticked, except what isn't council loot (a recipe) or was put up before
+  and nobody got.
+- Copies in one of our own sessions of the last 4 hours aren't listed while they wait for
+  an award or a trade: same item and level, closest in time. Closed or skipped without a
+  winner, they are listed again.
+- One click opens a session per boss (`loot.items[id].encounterId`, else 0) and difficulty
+  (from the item link, else the raid's), so the ledger has them as they dropped.
+- `t` is when the raid was asked, so everyone gets the full time to answer. `e` is when the
+  first of the session's drops can no longer be traded; without it that is `t` + 2 h.
+
 ### Council window
 
 `RoomForty_Loot/Council.lua`. It sends nothing of its own: votes, awards,
@@ -406,7 +422,7 @@ Nothing is sent for it beyond `L_GIVEN`.
 - The holder's addon finds each owed copy by item id and item level in bags 0–5 (the reagent bag too),
   one bag slot per copy, and reads the time left from the tooltip
   (`BIND_TRADE_TIME_REMAINING`). Without a readable time it shows the session's
-  opening time + 2 h as "about".
+  `e`, or its opening time + 2 h, as "about".
 - The loot leader also sees, read-only, what others hold, always with that
   estimate.
 - On `TRADE_SHOW` with a winner, up to 6 of their items go in; nobody's trade is

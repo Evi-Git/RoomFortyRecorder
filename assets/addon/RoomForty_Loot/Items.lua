@@ -71,7 +71,7 @@ local function isToken(id, quality, classId, subclassId)
 end
 
 --- What `itemString` is: `{ id, name, icon, quality, link, ilvl, equipLoc, slots,
---- slotName, classId, subclassId, token, tokenSlot, classes, loaded }`. Until the
+--- slotName, boss, classId, subclassId, token, tokenSlot, classes, loaded }`. Until the
 --- client has loaded the item, `loaded` is false and the name comes from the guild
 --- data; `LOOT_CHANGED` fires with no session when it is there.
 function Items.Describe(itemString)
@@ -86,6 +86,7 @@ function Items.Describe(itemString)
   local d = {
     id = id, loaded = clean(name) ~= nil, name = clean(name) or guild.name or ("Item " .. tostring(id)),
     link = clean(link), quality = clean(quality), icon = clean(icon) or "Interface\\Icons\\INV_Misc_QuestionMark",
+    boss = type(guild.encounterId) == "number" and guild.encounterId or nil,
     ilvl = clean(ilvl), equipLoc = clean(equipLoc) or "", classId = clean(classId), subclassId = clean(subclassId),
     token = isToken(id, clean(quality), clean(classId), clean(subclassId)) or nil,
   }

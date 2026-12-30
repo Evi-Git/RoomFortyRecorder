@@ -128,6 +128,8 @@ local function forCouncil(itemString, quality)
   return quality ~= nil and quality >= EPIC and (d.token == true or #d.slots > 0)
 end
 
+Rolls.ForCouncil = forCouncil
+
 local function raidDifficulty()
   if type(IsInInstance) ~= "function" or type(GetInstanceInfo) ~= "function" then return nil end
   local _, kind = IsInInstance()
@@ -147,6 +149,8 @@ local function notOurs()
   difficulty = int(difficulty) or 0
   return kind ~= "raid" or (difficulty ~= 0 and not DIFFICULTIES[difficulty])
 end
+
+Rolls.Difficulty = raidDifficulty
 
 local function recentKill()
   local kill = saved().kill
