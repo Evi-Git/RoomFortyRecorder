@@ -5,15 +5,17 @@ local W = t.world
 local key = W.key
 
 local FILES = { "RoomForty/Theme.lua", "RoomForty/Widgets.lua", "RoomForty/Mover.lua", "RoomForty_Loot/Popup.lua" }
--- A ring anyone can use, a plate helm and a mage's token.
+-- A ring anyone can use, a plate helm, a mage's token and a trinket no class here can use.
 local RING, HELM, TOKEN = "item:900001::::::::80", "item:800001::::::::80", "item:800004::::::::80"
+local TRINKET = "item:800005::::::::80"
 
 local function game(env)
   local instant = {
     [900001] = { "INVTYPE_FINGER", 4, 0 }, [800001] = { "INVTYPE_HEAD", 4, 4 }, [800004] = { "", 15, 0 },
+    [800005] = { "INVTYPE_TRINKET", 4, 0 },
   }
   local function id(item) return tonumber(string.match(tostring(item), "item:(%d+)")) end
-  env.known = { [900001] = "Band", [800001] = "Great Helm", [800004] = "Leg Sigil" }
+  env.known = { [900001] = "Band", [800001] = "Great Helm", [800004] = "Leg Sigil", [800005] = "Idol" }
   env.frames, env.class = 0, "PALADIN"
   env.CreateFrame = function(...)
     env.frames = env.frames + 1
@@ -30,7 +32,7 @@ local function game(env)
     GetDetailedItemLevelInfo = function(item)
       return ({ worn1 = 300, worn7 = 305, worn11 = 331, worn12 = 334 })[item] or 640
     end,
-    DoesItemContainSpec = function() return true end,
+    DoesItemContainSpec = function(item) return id(item) ~= 800005 end,
     RequestLoadItemDataByID = function() end,
   }
   local data = env.RoomForty_Data.loot
@@ -128,6 +130,52 @@ test_("6.2b popup: gear and token buttons are the server's, short and in its ord
   assertTrue(colors[1].edge[3] > 0.9 and colors[2].edge[3] > 0.9, "2p blue, 1p indigo")
   assertFalse(colors[1].edge[1] == colors[2].edge[1])
 end, function(env) env.class = "MAGE" end)
+
+test_("6.2b popup: gear your class can't wear opens it too, for Tmog or Pass, below what you can (12-30)", function(w, lead, c)
+  local sid = drop(w, lead, { HELM, RING })
+  assertTrue(shown(c))
+  assertEqual(frame(c).subtitleText:GetText(), "2 to answer")
+  assertEqual(popup(c).Collect().rows[1].i, 2)
+  assertEqual(labels(card(c, sid, 1)), "Tmog,Pass")
+  assertTrue(string.find(card(c, sid, 1).sub:GetText(), "Your class can't wear it", 1, true) ~= nil)
+  press(card(c, sid, 1), "Tmog")
+  W.advance(w, 3)
+  local got = lead.Loot.Session.Answer(lead.Loot.Get(sid), 1, key("Raider"))
+  assertEqual(got.a, "tmog")
+  assertEqual(got.w, nil, "nothing worn to compare")
+  -- And when that is all that dropped.
+  popup(c).ui.frame:Hide()
+  drop(w, lead, { HELM })
+  assertTrue(shown(c))
+end, function(env) env.class = "MAGE" end)
+
+test_("6.2b popup: a trinket your class can't use has no look to ask for: it's with the other loot (#379 A1)", function(w, lead, c)
+  drop(w, lead, { TRINKET })
+  assertFalse(shown(c), "no reason to open")
+  drop(w, lead, { TRINKET, RING })
+  assertTrue(shown(c))
+  local view = popup(c).Collect()
+  assertEqual(#view.rows, 1)
+  assertEqual(view.pending, 1)
+  assertEqual(view.otherCopies, 2)
+  local has = c.Loot.Items.HasLook
+  assertTrue(has(HELM))
+  assertFalse(has(TRINKET) or has(RING) or has(TOKEN))
+end)
+
+test_("6.2b popup: without a Tmog button, gear your class can't wear stays with the other loot (#379 A3)", function(w, lead, c)
+  assertEqual(c.Loot.Setup.LooksAnswers(), nil)
+  drop(w, lead, { HELM })
+  assertFalse(shown(c))
+  local view = popup(c).Collect()
+  assertEqual(#view.rows .. " " .. view.pending .. " " .. #view.others, "0 0 1")
+end, function(env)
+  env.class = "MAGE"
+  local answers = env.RoomForty_Data.loot.setup.answers
+  for n = #answers, 1, -1 do
+    if answers[n].kind == "tmog" then table.remove(answers, n) end
+  end
+end)
 
 test_("6.2b popup: one click sends one answer with worn levels, then the card folds with Change", function(w, lead, c)
   local sid = drop(w, lead)

@@ -99,25 +99,32 @@ function View.Item(s, i)
 end
 
 --- Who should answer item `i`: raid members whose class can use it, and anyone
---- who answered anyway. `ready` when nobody who is online still has to.
+--- who answered anyway. `ready` when nobody who is online still has to. `cant`: whose
+--- class can't use it. They may answer for its looks and can be awarded it, but nobody
+--- waits for them.
 function View.Counts(s, i, ctx)
   local l = s.items[i].l
-  local out = { of = 0, answered = 0, passed = {}, missing = {}, offline = {} }
+  local out = { of = 0, answered = 0, passed = {}, missing = {}, offline = {}, cant = {} }
   for _, key in ipairs(Session.Answered(s, i)) do
     out.of, out.answered = out.of + 1, out.answered + 1
     if Session.Answer(s, i, key).a == "pass" then out.passed[#out.passed + 1] = key end
   end
   for key, m in pairs(ctx.roster) do
-    if not Session.Answer(s, i, key) and Loot.Items.CanUse(l, m.class) then
+    if Session.Answer(s, i, key) then
+      -- counted above
+    elseif Loot.Items.CanUse(l, m.class) then
       out.of = out.of + 1
       local list = m.online and out.missing or out.offline
       list[#list + 1] = key
+    else
+      out.cant[#out.cant + 1] = key
     end
   end
   local function byName(a, b) return View.Name(ctx, a) < View.Name(ctx, b) end
   table.sort(out.passed, byName)
   table.sort(out.missing, byName)
   table.sort(out.offline, byName)
+  table.sort(out.cant, byName)
   out.ready = #out.missing == 0
   return out
 end
@@ -132,6 +139,7 @@ end
 
 --- "18 of 20 answered, 13 passed, waiting for Merek and Nyx"
 function View.CountText(counts, ctx)
+  if counts.of == 0 then return "Nobody here can use it" end
   local text = string.format("%d of %d answered", counts.answered, counts.of)
   if #counts.passed > 0 then text = text .. ", " .. #counts.passed .. " passed" end
   if #counts.missing > 0 then
@@ -174,6 +182,7 @@ function View.Status(s, i, ctx)
   end
   if skipped then return "Skipped", "textMuted" end
   local counts = View.Counts(s, i, ctx)
+  if counts.of == 0 then return "Nobody can use it", "textSecondary" end
   if counts.ready then return "Ready to award", "statusGreen" end
   return string.format("%d of %d answered", counts.answered, counts.of), "textSecondary"
 end
@@ -974,7 +983,10 @@ local function drawItem(s, ctx)
   local missing = {}
   for _, key in ipairs(counts.missing) do missing[#missing + 1] = key end
   for _, key in ipairs(counts.offline) do missing[#missing + 1] = key end
-  for _, fold in ipairs({ { "passed", counts.passed, "passed" }, { "missing", missing, "not answered" } }) do
+  -- With nobody to wait for, whom you can still give it to is all there is to see.
+  if state.unfolded.cant == nil and counts.of == 0 then state.unfolded.cant = true end
+  for _, fold in ipairs({ { "passed", counts.passed, "passed" }, { "missing", missing, "not answered" },
+    { "cant", counts.cant, token or not Loot.Items.HasLook(s.items[i].l) and "who can't use it" or "who can't wear it" } }) do
     local kind, keys = fold[1], fold[2]
     local f = ui.fold[kind] or createFold(kind)
     shown(f, #keys > 0)

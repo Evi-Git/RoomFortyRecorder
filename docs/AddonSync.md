@@ -394,7 +394,9 @@ actions above, so their sender checks apply.
   `bis`, `upgrade`, `tier`, `catalyst`, `offspec` from `ledger.byKind`), then
   name. While you hide votes, votes don't order the list.
 - "Waiting for": raid members whose class can use the drop, plus anyone who
-  answered. "Ready to award" once all of them who are online have.
+  answered. "Ready to award" once all of them who are online have. Whoever can't use
+  it is listed apart ("who can't wear it", or "use it" for tokens, trinkets, rings and necks): nobody waits for them, but they can be
+  awarded it like anyone else, after a question.
 - Personal, never sent: `loot.hideVotes` (profile), and
   `RoomFortyDB.lootBossNames[encounterId]`, remembered at the pull for titles.
 
@@ -811,14 +813,16 @@ the "My personal edits" view from the server copy the Toolkit already holds.
 `Popup.lua` is the raider's side of a session. It only reads the session and
 writes through `Loot.Answer`.
 
-- **Opens by itself** for an item you can use, in an open session, that you
+- **Opens by itself** for an item you can answer, in an open session, that you
   haven't answered, for 5 minutes (`Popup.ANSWER_SECONDS`) from the session
   opening, or from "ask again". `/tk loot answer` opens it until the session is
   closed, for up to a day (`Popup.OPEN_SECONDS`) from the opening or "ask again".
   A stamp ahead of the raider's clock counts from when it was first seen.
 - **Lists** every such drop from all open sessions, newest boss first. Skipped and
-  fully awarded ones leave; one awarded to you says so for 60 s. Drops for other
-  classes are counted on one line and listed on request.
+  fully awarded ones leave; one awarded to you says so for 60 s. Gear your class can't
+  wear stands below the rest with Tmog and Pass only, and opens the popup too. Tokens
+  for other classes, and trinkets, rings and necks no spec of your class can use (no look
+  to collect), are counted on one line and listed on request.
 - **Closed by hand** (X or Escape) it stays closed until a new drop, an "ask
   again" or the command. Saved in `RoomFortyDB.lootPopupHidden`.
 - **Fights:** open on trash, where answers go out as usual; combat only takes the
