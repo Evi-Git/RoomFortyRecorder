@@ -34,7 +34,7 @@ local function newWorld()
   return {
     time = 1800000000, clock = 100, bus = {}, clients = {}, log = {},
     group = { "Oldlead", "Newlead", "Raider", "Officer" },
-    leader = "Oldlead", assist = { Newlead = true, Officer = true }, offline = {},
+    leader = "Oldlead", assist = { Newlead = true, Officer = true }, offline = {}, strangers = {},
   }
 end
 
@@ -45,7 +45,7 @@ local function member(w, name)
   return false
 end
 
--- `extra(env, c)` may set more globals before the files load; `files` are loaded last.
+-- `keepOff`: loot is off, or with `savedDB` as it was saved. `extra(env, c)` may set more globals before the files load; `files` are loaded last.
 local function client(w, name, savedDB, keepOff, extra, files)
   local env = setmetatable({}, { __index = function(_, k)
     if ISOLATED[k] then return nil end
@@ -67,6 +67,7 @@ local function client(w, name, savedDB, keepOff, extra, files)
   env.UnitIsGroupLeader = function(unit) return unitName(unit) == w.leader end
   env.UnitIsGroupAssistant = function(unit) return w.assist[unitName(unit) or ""] == true end
   env.UnitIsConnected = function(unit) return not w.offline[unitName(unit) or ""] end
+  env.UnitIsInMyGuild = function(unit) return unitName(unit) ~= nil and not w.strangers[unitName(unit)] end
   env.GetNormalizedRealmName = function() return REALM end
   env.GetServerTime = function() return w.time end
   env.GetTime = function() return w.clock end
@@ -94,7 +95,11 @@ local function client(w, name, savedDB, keepOff, extra, files)
   c.RF = env.RoomForty
   c.Loot = c.RF.Loot
   c.RF.Profile.Init()
-  if not keepOff then c.RF.SetModuleEnabled("Loot", true) end
+  if keepOff and not savedDB then
+    c.RF.SetModuleEnabled("Loot", false)
+  elseif not keepOff then
+    c.RF.SetModuleEnabled("Loot", true)
+  end
   w.clients[#w.clients + 1] = c
   return c
 end

@@ -1,8 +1,8 @@
 ## Interface: 120107, 120105, 120100
 ## Title: Toolkit - Loot Council
-## Notes: Loot sessions, answers, votes and awards for the guild's loot council. Off until you turn it on (/tk loot on).
+## Notes: Loot sessions, answers, votes and awards for the guild's loot council. /tk loot off turns it off for you.
 ## Author: Room Forty
-## Version: 0.2.11
+## Version: 0.2.12
 ## Dependencies: RoomForty
 ## OptionalDeps: RoomForty_Data
 

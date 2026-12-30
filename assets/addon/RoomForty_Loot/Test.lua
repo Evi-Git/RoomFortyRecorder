@@ -116,9 +116,12 @@ local function status()
   if Setup.Reason() then RF.Print(Setup.Reason()) end
   RF.Print(key and string.format("Loot leader: %s (%s)", shortName(key), why) or ("No loot leader: " .. why))
   if Loot.IsEnabled() and key == RF.GetPlayerKey() then
-    RF.Print(Loot.Running() and "Your addon rolls on every raid drop for the guild."
+    local guild, ours, all = Loot.IsGuildRaid()
+    RF.Print(Loot.Running() and (guild and "Your addon rolls on every raid drop for the guild."
+        or string.format("NOT rolling for the guild: only %d of %d here are in it, and it takes more than half.", ours, all))
       or "NOT rolling for the guild: turn on \"Run it when I lead loot\" in /tk, Loot council.")
   end
+  if Loot.IsEnabled() and Loot.OtherCouncil() then RF.PrintError(Loot.OtherCouncil()) end
   RF.Print(Setup.AmCouncil() and "You are on the loot council." or "You are not on the loot council.")
   local open = {}
   for _, s in pairs(Loot.Sessions()) do

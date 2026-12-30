@@ -13402,11 +13402,96 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
   local raid, openBoss, sendRaw = W.raid, W.openBoss, W.sendRaw
   local RING, TOKEN = W.RING, W.TOKEN
 
-  test("6.2a loot: OFF by default, no handlers and nothing sent until switched on", function()
+  test("6.2a loot: on by default since 0.2.12, and nobody's own On stays behind as a change", function()
+    local w = newWorld()
+    local fresh = client(w, "Raider", {}, true)
+    assertTrue(fresh.Loot.IsEnabled())
+    -- Turned on by hand while it was off by default.
+    local function saved(on, guild)
+      return { profiles = { Default = { overrides = { ["modules.Loot.enabled"] = on }, guildSnapshot = { ["modules.Loot.enabled"] = guild } } }, activeProfile = "Default" }
+    end
+    local early = client(w, "Officer", saved(true, false), true)
+    assertTrue(early.Loot.IsEnabled())
+    assertEqual(early.RF.Profile.GetProvenance("modules.Loot.enabled"), "guild")
+    -- Turned off since: that stays, also after the next login.
+    early.RF.SetModuleEnabled("Loot", false)
+    local again = client(w, "Officer", early.env.RoomFortyDB, true)
+    assertFalse(again.Loot.IsEnabled())
+    assertEqual(again.RF.Profile.GetProvenance("modules.Loot.enabled"), "override")
+    -- Only once: with the guild's default off, an On of your own stays (#375 A4).
+    again.env.RoomForty_Data.guildDefaults = { ["modules.Loot.enabled"] = false }
+    again.RF.SetModuleEnabled("Loot", true)
+    again.RF.Profile.Init()
+    assertTrue(again.Loot.IsEnabled())
+    assertEqual(again.RF.Profile.GetProvenance("modules.Loot.enabled"), "override")
+  end)
+
+  test("6.2a loot: only a raid of ours is asked for, or told, what was missed (#375 A2)", function()
+    local w, old, _, raider = raid()
+    openBoss(w, old)
+    advance(w, 60)
+    local function count(kind)
+      local n = 0
+      for _, m in ipairs(w.log) do
+        if string.find(m.wire, "|" .. kind .. "|", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+    local function rejoin()
+      w.log = {}
+      local group = w.group
+      w.group = { "Oldlead", "Newlead", "Officer" }
+      raider.Loot.OnRosterUpdate()
+      w.group = group
+      raider.Loot.OnRosterUpdate()
+      advance(w, 20)
+    end
+    rejoin()
+    assertEqual(count("L_SYNC"), 1)
+    assertTrue(count("L_STATE") > 0)
+    -- A dungeon group, then LFR: quiet, and a party that becomes a raid asks after all.
+    local isRaid = raider.env.IsInRaid
+    raider.env.IsInRaid = function() return false end
+    rejoin()
+    assertEqual(count("L_SYNC"), 0)
+    raider.env.IsInRaid = isRaid
+    raider.Loot.OnRosterUpdate()
+    advance(w, 1)
+    assertEqual(count("L_SYNC"), 1)
+    raider.env.LE_PARTY_CATEGORY_INSTANCE = 2
+    rejoin()
+    assertEqual(count("L_SYNC"), 0)
+    raider.env.LE_PARTY_CATEGORY_INSTANCE = nil
+    -- A raid that isn't ours yet: somebody may ask, the council doesn't answer. Once
+    -- it is, they ask again (#375 C4).
+    advance(w, 60)
+    w.strangers = { Newlead = true, Raider = true, Officer = true }
+    rejoin()
+    assertEqual(count("L_SYNC"), 1)
+    assertEqual(count("L_STATE"), 0)
+    raider.Loot.OnRosterUpdate()
+    advance(w, 5)
+    assertEqual(count("L_SYNC"), 1, "still not ours: not asked again")
+    w.strangers = {}
+    raider.Loot.OnRosterUpdate()
+    raider.Loot.OnRosterUpdate()
+    advance(w, 20)
+    assertEqual(count("L_SYNC"), 2)
+    assertTrue(count("L_STATE") > 0)
+    -- A council member never answers in a party or LFR, however much guild is in it.
+    advance(w, 60)
+    w.log = {}
+    for _, c in ipairs(w.clients) do c.env.LE_PARTY_CATEGORY_INSTANCE = 2 end
+    raider.RF.Comms.Send("L_SYNC", {})
+    advance(w, 20)
+    assertEqual(count("L_STATE"), 0)
+  end)
+
+  test("6.2a loot: while off, no handlers and nothing sent until switched on", function()
     local w = newWorld()
     local lead = client(w, "Oldlead")
     local off = client(w, "Officer", nil, true)
-    assertFalse(off.RF.IsModuleEnabled("Loot"), "Loot must start off")
+    assertFalse(off.RF.IsModuleEnabled("Loot"), "Loot is off")
     local sid = openBoss(w, lead)
     assertEqual(off.Loot.Get(sid), nil, "a switched-off client stores nothing")
     off.Loot.OnRosterUpdate()
@@ -14141,6 +14226,7 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
     officer.RF.Comms.SetInEncounter(true)
     local first = openBoss(w, old)
     officer.Loot.Vote(first, 1, key("Officer"), true)
+    officer.RF.Profile.DEFAULTS["modules.Loot.enabled"] = false
     officer.RF.Profile.ResetToGuildDefault("modules.Loot.enabled")
     assertFalse(officer.Loot.IsEnabled())
     assertEqual(saved(officer), 0, "nothing left to fire later")

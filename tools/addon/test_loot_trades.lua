@@ -1167,7 +1167,9 @@ end)
 
 test("6.2d trades: with the loot council off and no loot saved, logging in writes nothing", function()
   local w = W.newWorld()
-  local c = W.client(w, "Raider", nil, true, game, FILES)
+  local off = { activeProfile = "Default", profiles = { Default = { overrides = { ["modules.Loot.enabled"] = false } } } }
+  local c = W.client(w, "Raider", off, true, game, FILES)
+  assertFalse(c.Loot.IsEnabled())
   c.RF.FireCallback("CORE_READY")
   W.advance(w, 1)
   local db = c.env.RoomFortyDB
