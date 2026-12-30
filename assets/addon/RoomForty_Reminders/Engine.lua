@@ -228,11 +228,13 @@ function Engine.ListAvailableBosses()
     for key, p in pairs(db.livePush) do
       if type(p) == "table" and tonumber(p.encounterId) and not Reminders.PlanMerge.IsOldPush(p, liveWeek) then
         local enc, diff = tonumber(p.encounterId), tonumber(p.difficultyId) or 16
+        -- Next week's draft can be pushed too. A pushed note has no week: it is for now.
+        local current = currentWeek == nil or p.week == nil or p.week == currentWeek
         local known = seen[key]
         if not known then
-          seen[key] = { key = key, encounterId = enc, difficultyId = diff, isCurrentWeek = true }
+          seen[key] = { key = key, encounterId = enc, difficultyId = diff, isCurrentWeek = current }
           list[#list + 1] = seen[key]
-        elseif not known.isCurrentWeek then
+        elseif current and not known.isCurrentWeek then
           -- Pushed over last week's synced plan.
           local _, source = Reminders.PlanMerge.SelectActivePlan(enc, diff)
           known.isCurrentWeek = source == "livePush"
