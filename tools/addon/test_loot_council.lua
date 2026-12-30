@@ -22,7 +22,10 @@ t.mocked(function(mock)
       local name = env.UnitName(unit)
       return name, CLASS[name]
     end
-    env.C_Item = { GetDetailedItemLevelInfo = function() return 344 end }
+    env.C_Item = {
+      GetDetailedItemLevelInfo = function() return 344 end,
+      GetItemInfoInstant = function(item) return nil, nil, nil, item == RING and "INVTYPE_FINGER" or "" end,
+    }
     env.RoomForty_Data.loot.chars = {
       a = { key = key("Raider"), name = "Raider", spec = "Frost",
         wishlist = { [900001] = { rank = 1, note = "best one" } },
