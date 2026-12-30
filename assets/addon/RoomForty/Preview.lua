@@ -866,6 +866,7 @@ local function createStage(def)
     box:SetPoint("TOPLEFT", f, "TOPLEFT", l - BOX_PAD, t + BOX_PAD)
     box:SetSize(w + 2 * BOX_PAD, h + 2 * BOX_PAD)
     paintBox(def)
+    f.UpdateSamples(elapsedCycle) -- at once, or the numbers would jump at every change
   end
 
   function f.UpdateSamples(t)
@@ -881,7 +882,6 @@ local function showGroup(def)
   f.SyncPosition()
   f:Show() -- a hidden text may have no size yet
   f.ApplyLayout()
-  f.UpdateSamples(elapsedCycle)
   f:SetShown(isWanted(def))
   return true
 end
