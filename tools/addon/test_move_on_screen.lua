@@ -355,6 +355,18 @@ t.mocked(function(env)
     M.Exit()
     M.Enter()
     assertFalse(shown("icons"))
+    -- A number that is saved by picking another group is still this one's (C3).
+    reset()
+    P.SetOverride("reminders.displayMode", "bar")
+    P.SetOverride("reminders.groupBarsEnabled", false)
+    M.Enter()
+    bar().sizesBtn:Fire("OnClick")
+    local box = rows[1].slider.editBox
+    box:SetFocus()
+    box:SetText("352")
+    M.Select("note") -- its first row is a dropdown
+    assertEqual(P.Get("reminders.barWidth"), 352)
+    assertTrue(shown("bars"))
     reset()
   end)
 

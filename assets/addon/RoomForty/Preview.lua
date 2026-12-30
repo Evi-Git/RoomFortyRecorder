@@ -533,9 +533,10 @@ local function createSizesRow(parent)
 end
 
 local function paintSizesRow(row, spec)
+  local def = sizes.def -- the row may be another group's by the time a box saves
   local function save(v)
     if not active then return end -- a number half typed when a fight began
-    changed[sizes.def] = true
+    changed[def] = true
     RF.Profile.SetOverride(spec.key, v)
   end
   row.lbl:SetText(spec.label)
