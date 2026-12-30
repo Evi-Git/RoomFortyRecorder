@@ -125,7 +125,7 @@ local function forCouncil(itemString, quality)
   if Setup.IsToken(Setup.ItemId(itemString)) then return true end
   local d = Loot.Items.Describe(itemString)
   quality = quality or d.quality
-  return quality ~= nil and quality >= EPIC and #d.slots > 0
+  return quality ~= nil and quality >= EPIC and (d.token == true or #d.slots > 0)
 end
 
 local function raidDifficulty()

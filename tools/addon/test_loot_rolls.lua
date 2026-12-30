@@ -21,6 +21,8 @@ local RING, TOKEN, HELM = 900001, 900002, 900010
 local ITEMS = { -- id -> quality, equipLoc
   [RING] = { 4, "INVTYPE_FINGER" }, [TOKEN] = { 4, "" }, [HELM] = { 4, "INVTYPE_HEAD" },
   [900020] = { 3, "INVTYPE_HEAD" }, [900021] = { 4, "" }, [900022] = { 4, "INVTYPE_NON_EQUIP_IGNORE" },
+  [900030] = { 4, "", 15, 0 }, [900031] = { 4, "", 5, 2 }, -- tokens the guild data doesn't have
+  [900032] = { 4, "", 15, 5 }, [900033] = { 3, "", 15, 0 }, -- a mount, rare junk
 }
 
 local function game(env, c)
@@ -49,7 +51,7 @@ local function game(env, c)
     end,
     GetItemInfoInstant = function(item)
       local id = tonumber(string.match(item, "item:(%d+)"))
-      return id, "", "", ITEMS[id] and ITEMS[id][2] or "", 1, 4, 0
+      return id, "", "", ITEMS[id] and ITEMS[id][2] or "", 1, ITEMS[id] and ITEMS[id][3] or 4, ITEMS[id] and ITEMS[id][4] or 0
     end,
   }
   env.GetLootRollItemLink = function(id) return c.items[id] and c.items[id].link end
@@ -254,6 +256,16 @@ test("6.2 rolls: with the leader's addon running, raiders pass at once and witho
   assertEqual(list(raider.rolls), "1:0 2:0 3:0", "once")
   assertEqual(#sessions(old), 1)
   assertEqual(contents(sessions(old)[1]), "900001x2 900002x1")
+end)
+
+test("6.2 rolls: a tier token of an older raid is the council's too, mounts and junk aren't (12-30)", function()
+  local w, old, _, raider, _, all = raid(true)
+  for i = 0, 3 do drop(all, 1 + i, 900030 + i, { need = false, greed = true }) end
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:2 2:2")
+  assertEqual(list(raider.rolls), "1:0 2:0")
+  assertEqual(contents(sessions(raider)[1]), "900030x1 900031x1")
+  assertTrue(raider.Loot.Items.Describe(plain(900030)).token)
 end)
 
 test("6.2 rolls: raiders don't pass at once for a leader who can't roll for them", function()
