@@ -158,6 +158,10 @@ test("6.2 sessions: /tk loot says whether your addon rolls for the guild", funct
   old.Loot.Command("")
   assertTrue(string.find(table.concat(old.chat, "\n"), "only 2 of 4 here are in it", 1, true) ~= nil)
   w.strangers = {}
+  assertTrue(string.find(table.concat(old.chat, "\n"), "RCLootCouncil is on too", 1, true) == nil)
+  old.env.C_AddOns = { IsAddOnLoaded = function(name) return name == "RCLootCouncil" end }
+  old.Loot.Command("")
+  assertTrue(string.find(table.concat(old.chat, "\n"), "RCLootCouncil is on too", 1, true) ~= nil)
   old.RF.Profile.SetOverride("loot.run", false)
   old.Loot.Command("")
   assertTrue(string.find(table.concat(old.chat, "\n"), "NOT rolling for the guild", 1, true) ~= nil)

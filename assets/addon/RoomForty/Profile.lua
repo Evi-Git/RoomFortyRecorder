@@ -391,8 +391,11 @@ local function migrateProfileLegacyFields(p)
   end
 
   -- Loot is on for everyone since 0.2.12: having it on is no longer a choice of your own.
-  if p.overrides["modules.Loot.enabled"] == true then
-    p.overrides["modules.Loot.enabled"], p.guildSnapshot["modules.Loot.enabled"] = nil, nil
+  if not p._migratedLootOn then
+    if p.overrides["modules.Loot.enabled"] == true then
+      p.overrides["modules.Loot.enabled"], p.guildSnapshot["modules.Loot.enabled"] = nil, nil
+    end
+    p._migratedLootOn = true
   end
 
   if not p._migratedNoteViewMode then
@@ -568,6 +571,7 @@ function Profile.CreateProfile(name, copyFromName)
       _migratedNoteViewMode = true,
       _migratedRemindersAnchor = true,
       _migratedNoteAnchor = true,
+      _migratedLootOn = true,
     }
   else
     db.profiles[trimmed] = {
@@ -577,6 +581,7 @@ function Profile.CreateProfile(name, copyFromName)
       _migratedNoteViewMode = true,
       _migratedRemindersAnchor = true,
       _migratedNoteAnchor = true,
+      _migratedLootOn = true,
     }
   end
   db.activeProfile = trimmed

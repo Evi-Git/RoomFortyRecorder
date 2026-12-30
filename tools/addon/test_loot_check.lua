@@ -101,6 +101,34 @@ test("6.2 check: a pug is asked nothing", function()
   assertEqual(sentCount(w, "VER_REQ"), 0)
 end)
 
+test("6.2 check: nothing is asked in LFR, also when most of it is the guild (#375 A4)", function()
+  local w, lead = raid()
+  lead.env.LE_PARTY_CATEGORY_INSTANCE = 2
+  w.log = {}
+  readyCheck(w)
+  assertEqual(sentCount(w, "VER_REQ"), 0)
+end)
+
+test("6.2 check: the loot leader hears that RCLootCouncil is still on (#375 A3)", function()
+  local w, lead, new = raid()
+  local loaded = true
+  local function addons(name) return loaded and name == "RCLootCouncil" end
+  lead.env.C_AddOns, new.env.C_AddOns = { IsAddOnLoaded = addons }, { IsAddOnLoaded = addons }
+  local function warned(c)
+    local n = 0
+    for _, line in ipairs(c.chat) do
+      if string.find(line, "RCLootCouncil is on too", 1, true) then n = n + 1 end
+    end
+    return n
+  end
+  readyCheck(w)
+  assertEqual(warned(lead), 1)
+  assertEqual(warned(new), 0, "it does no harm on a raider")
+  loaded = false
+  readyCheck(w)
+  assertEqual(warned(lead), 1)
+end)
+
 test("6.2 check: with loot off, or for a leader who doesn't run it, nothing is asked", function()
   local w, lead = raid()
   lead.RF.Profile.SetOverride("loot.run", false)

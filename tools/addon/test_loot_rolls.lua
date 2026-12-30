@@ -235,17 +235,63 @@ test("6.2 rolls: a guild the game doesn't tell counts as a stranger's, and eithe
   drop({ old }, 1, RING)
   assertEqual(#old.rolls, 0)
   old.env.UnitGUID = function(unit) return "Player-" .. unit end
-  old.env.C_PlayerInfo = { IsPlayerInGuildFromGUID = function() return true end }
+  -- True for anyone in any guild, so it must not count (#375 A1).
+  old.env.IsPlayerInGuildFromGUID = function() return true end
   drop({ old }, 2, RING)
-  assertEqual(list(old.rolls), "2:1")
+  assertEqual(#old.rolls, 0)
+  -- By unit the game says no for a guildmate who is offline or far away.
+  old.env.UnitIsInMyGuild = function(unit) return unit == "raid1" end
+  old.env.IsGuildMember = function(guid) return guid == "Player-raid1" or guid == "Player-raid2" or guid == "Player-raid3" end
+  drop({ old }, 3, RING)
+  assertEqual(list(old.rolls), "3:1")
   local hidden = {}
   old.RF.IsSecret = function(v) return v == hidden end
-  old.env.C_PlayerInfo = { IsPlayerInGuildFromGUID = function() return hidden end }
-  drop({ old }, 3, HELM)
-  assertEqual(#old.rolls, 1)
-  old.env.C_PlayerInfo = { IsPlayerInGuildFromGUID = function() error("no") end }
+  old.env.UnitIsInMyGuild = nil
+  old.env.IsGuildMember = function() return hidden end
   drop({ old }, 4, HELM)
   assertEqual(#old.rolls, 1)
+  old.env.IsGuildMember = function() error("no") end
+  drop({ old }, 5, HELM)
+  assertEqual(#old.rolls, 1)
+  old.env.IsGuildMember = function() return true end
+  old.env.UnitGUID = function() error("no") end
+  drop({ old }, 6, HELM)
+  assertEqual(#old.rolls, 1)
+end)
+
+test("6.2 rolls: after a /reload, people who haven't loaded yet count as strangers, and are looked at again (#375 A1)", function()
+  local w, old = raid()
+  local names, mine = old.env.UnitName, old.env.UnitIsInMyGuild
+  local loaded = false
+  old.env.UNKNOWNOBJECT = "Unknown"
+  old.env.UnitName = function(unit)
+    if loaded or unit == "player" or unit == "raid1" then return names(unit) end
+    return "Unknown"
+  end
+  old.env.UnitIsInMyGuild = function(unit) return (loaded or unit == "raid1") and mine(unit) end
+  local guild, ours, all, loading = old.Loot.IsGuildRaid()
+  assertFalse(guild)
+  assertEqual(ours .. "/" .. all .. "/" .. loading, "1/4/3")
+  drop({ old }, 1, RING)
+  assertEqual(#old.rolls + said(old, "isn't in your guild"), 0, "can't tell yet")
+  loaded = true
+  W.advance(w, 1)
+  assertEqual(list(old.rolls), "1:1", "ours after all")
+  -- A pug: once they have loaded it says so and never rolls.
+  loaded, w.strangers = false, { Newlead = true, Raider = true, Officer = true }
+  drop({ old }, 2, HELM)
+  loaded = true
+  W.advance(w, 1)
+  assertEqual(#old.rolls, 1)
+  assertEqual(said(old, "isn't in your guild"), 1)
+  -- They never load: a pug too, after a few looks.
+  loaded = false
+  old.chat = {}
+  old.fire("GROUP_LEFT") -- the next raid is told again (#375 A4)
+  drop({ old }, 3, HELM)
+  W.advance(w, 10)
+  assertEqual(#old.rolls, 1)
+  assertEqual(said(old, "isn't in your guild"), 1)
 end)
 
 test("6.2 rolls: nothing allowed leaves the window, says so once per item and tells nobody to pass", function()

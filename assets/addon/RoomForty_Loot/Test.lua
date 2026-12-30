@@ -121,6 +121,7 @@ local function status()
         or string.format("NOT rolling for the guild: only %d of %d here are in it, and it takes more than half.", ours, all))
       or "NOT rolling for the guild: turn on Run Loot Council When I Lead Loot in /tk, Loot.")
   end
+  if Loot.IsEnabled() and Loot.OtherCouncil() then RF.PrintError(Loot.OtherCouncil()) end
   RF.Print(Setup.AmCouncil() and "You are on the loot council." or "You are not on the loot council.")
   local open = {}
   for _, s in pairs(Loot.Sessions()) do

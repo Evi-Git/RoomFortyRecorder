@@ -236,9 +236,18 @@ local function confirmed(rollID, r)
   scheduleFlush()
 end
 
-local function leadRoll(rollID, r, info, link, difficulty)
+local function leadRoll(rollID, r, info, link, difficulty, tries)
   if not forCouncil(r.l, info.quality) then return end
-  if not Loot.IsGuildRaid() then
+  local guild, ours, all, loading = Loot.IsGuildRaid()
+  if not guild then
+    tries = tries or 1
+    -- Names load late after a /reload: look again before we call it a pug.
+    if (ours + loading) * 2 > all and tries < LINK_TRIES then
+      after(1, function()
+        if open[rollID] == r and Loot.Running() then leadRoll(rollID, r, info, link, difficulty, tries + 1) end
+      end)
+      return
+    end
     if not saidPug then
       saidPug = true
       RF.Print("Most of this raid isn't in your guild, so your addon doesn't roll on its loot. Roll by hand.")
@@ -463,6 +472,7 @@ local EVENTS = {
   CONFIRM_LOOT_ROLL = confirmRoll,
   CANCEL_LOOT_ROLL = cancelRoll,
   PLAYER_ENTERING_WORLD = lookAgain,
+  GROUP_LEFT = function() saidPug = false end, -- the next raid is another one
 }
 
 -- ---- /tk loot add ----------------------------------------------------------
@@ -529,7 +539,7 @@ local function stop()
   db.lootRolls[RF.GetPlayerKey()] = nil
   if not next(db.lootRolls) then db.lootRolls = nil end
   open, rolled, unread, retry, cantWin = {}, {}, {}, {}, {}
-  settledAt = 0
+  settledAt, saidPug = 0, false
 end
 
 local function followSwitch()

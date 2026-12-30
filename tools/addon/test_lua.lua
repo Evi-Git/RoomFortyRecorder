@@ -13416,6 +13416,56 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
     local again = client(w, "Officer", early.env.RoomFortyDB, true)
     assertFalse(again.Loot.IsEnabled())
     assertEqual(again.RF.Profile.GetProvenance("modules.Loot.enabled"), "override")
+    -- Only once: with the guild's default off, an On of your own stays (#375 A4).
+    again.env.RoomForty_Data.guildDefaults = { ["modules.Loot.enabled"] = false }
+    again.RF.SetModuleEnabled("Loot", true)
+    again.RF.Profile.Init()
+    assertTrue(again.Loot.IsEnabled())
+    assertEqual(again.RF.Profile.GetProvenance("modules.Loot.enabled"), "override")
+  end)
+
+  test("6.2a loot: only a raid of ours is asked for, or told, what was missed (#375 A2)", function()
+    local w, old, _, raider = raid()
+    openBoss(w, old)
+    advance(w, 60)
+    local function count(kind)
+      local n = 0
+      for _, m in ipairs(w.log) do
+        if string.find(m.wire, "|" .. kind .. "|", 1, true) then n = n + 1 end
+      end
+      return n
+    end
+    local function rejoin()
+      w.log = {}
+      local group = w.group
+      w.group = { "Oldlead", "Newlead", "Officer" }
+      raider.Loot.OnRosterUpdate()
+      w.group = group
+      raider.Loot.OnRosterUpdate()
+      advance(w, 20)
+    end
+    rejoin()
+    assertEqual(count("L_SYNC"), 1)
+    assertTrue(count("L_STATE") > 0)
+    -- A dungeon group, then LFR: quiet, and a party that becomes a raid asks after all.
+    local isRaid = raider.env.IsInRaid
+    raider.env.IsInRaid = function() return false end
+    rejoin()
+    assertEqual(count("L_SYNC"), 0)
+    raider.env.IsInRaid = isRaid
+    raider.Loot.OnRosterUpdate()
+    advance(w, 1)
+    assertEqual(count("L_SYNC"), 1)
+    raider.env.LE_PARTY_CATEGORY_INSTANCE = 2
+    rejoin()
+    assertEqual(count("L_SYNC"), 0)
+    raider.env.LE_PARTY_CATEGORY_INSTANCE = nil
+    -- A pug: somebody may ask, the council doesn't answer.
+    advance(w, 60)
+    w.strangers = { Newlead = true, Raider = true, Officer = true }
+    rejoin()
+    assertEqual(count("L_SYNC"), 1)
+    assertEqual(count("L_STATE"), 0)
   end)
 
   test("6.2a loot: while off, no handlers and nothing sent until switched on", function()

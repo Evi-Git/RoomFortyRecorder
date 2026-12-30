@@ -56,8 +56,10 @@ end
 
 function Check.Run()
   if waiting or not (C_Timer and C_Timer.After) then return end
-  if not (type(IsInRaid) == "function" and IsInRaid()) then return end
-  if not Loot.Running() or not Loot.IsGuildRaid() or RF.Comms.IsLockedDown() then return end
+  if not Loot.InRaid() or not Loot.Running() or not Loot.IsGuildRaid() then return end
+  local other = Loot.OtherCouncil()
+  if other then RF.PrintError(other) end
+  if RF.Comms.IsLockedDown() then return end
   local id, sent = nil, false
   local function listen()
     C_Timer.After(ANSWER_TIME, function() report(id) end)
