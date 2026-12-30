@@ -145,6 +145,11 @@ t.mocked(function(mock)
     step(w)
     local fold = ui(a).fold.cant
     assertTrue(fold:IsShown())
+    assertEqual(fold.label:GetText(), "Hide 4 who can't use it", "a ring has no look to wear (#379 A2)")
+    a.Loot.Items.HasLook = function() return true end
+    a.Loot.OnRosterUpdate()
+    step(w)
+    assertEqual(fold.label:GetText(), "Hide 4 who can't wear it")
     assertEqual(ui(a).counts:GetText(), "Nobody here can use it")
     assertEqual(ui(a).tile[1].status:GetText(), "Nobody can use it")
     local line

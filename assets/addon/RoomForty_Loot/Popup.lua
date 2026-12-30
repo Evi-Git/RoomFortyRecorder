@@ -125,7 +125,7 @@ function Popup.Collect(everything)
       if e and (e.won or now < e.deadline or (everything and recent)) then
         local d, token, name, usable = describe(s, i, class)
         e.info, e.token, e.name = d, token, name
-        e.looks = not usable and not token and Setup.LooksAnswers() or nil
+        e.looks = not usable and not token and Items.HasLook(e.l) and Setup.LooksAnswers() or nil
         if usable or e.won or e.looks then
           local list = e.looks and not e.won and looks or view.rows
           list[#list + 1] = e

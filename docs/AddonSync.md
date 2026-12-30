@@ -395,7 +395,7 @@ actions above, so their sender checks apply.
   name. While you hide votes, votes don't order the list.
 - "Waiting for": raid members whose class can use the drop, plus anyone who
   answered. "Ready to award" once all of them who are online have. Whoever can't use
-  it is listed apart ("who can't wear it"): nobody waits for them, but they can be
+  it is listed apart ("who can't wear it", or "use it" for tokens, trinkets, rings and necks): nobody waits for them, but they can be
   awarded it like anyone else, after a question.
 - Personal, never sent: `loot.hideVotes` (profile), and
   `RoomFortyDB.lootBossNames[encounterId]`, remembered at the pull for titles.
@@ -821,7 +821,8 @@ writes through `Loot.Answer`.
 - **Lists** every such drop from all open sessions, newest boss first. Skipped and
   fully awarded ones leave; one awarded to you says so for 60 s. Gear your class can't
   wear stands below the rest with Tmog and Pass only, and opens the popup too. Tokens
-  for other classes are counted on one line and listed on request.
+  for other classes, and trinkets for other specs (no look to collect), are counted on
+  one line and listed on request.
 - **Closed by hand** (X or Escape) it stays closed until a new drop, an "ask
   again" or the command. Saved in `RoomFortyDB.lootPopupHidden`.
 - **Fights:** open on trash, where answers go out as usual; combat only takes the

@@ -986,7 +986,7 @@ local function drawItem(s, ctx)
   -- With nobody to wait for, whom you can still give it to is all there is to see.
   if state.unfolded.cant == nil and counts.of == 0 then state.unfolded.cant = true end
   for _, fold in ipairs({ { "passed", counts.passed, "passed" }, { "missing", missing, "not answered" },
-    { "cant", counts.cant, token and "who can't use it" or "who can't wear it" } }) do
+    { "cant", counts.cant, token or not Loot.Items.HasLook(s.items[i].l) and "who can't use it" or "who can't wear it" } }) do
     local kind, keys = fold[1], fold[2]
     local f = ui.fold[kind] or createFold(kind)
     shown(f, #keys > 0)
