@@ -1,7 +1,8 @@
 -- 6.2 loot: tests for RoomForty_Loot/Rolls.lua. Loaded by test_lua.lua.
 -- Each simulated raider has a made-up copy of the game's roll API: rolls show
--- up, a bind-on-pickup roll asks to be confirmed, and the window closes once the
--- "server" has the roll.
+-- up, a bind-on-pickup roll asks to be confirmed, and once the "server" has the roll
+-- the window closes: for a Need without CANCEL_LOOT_ROLL, else maybe before RollOnLoot
+-- returns. What was rolled is in the game's loot history.
 local t = ...
 local test, assertEqual, assertTrue, assertFalse = t.test, t.assertEqual, t.assertTrue, t.assertFalse
 local W = t.world
@@ -20,6 +21,8 @@ local RING, TOKEN, HELM = 900001, 900002, 900010
 local ITEMS = { -- id -> quality, equipLoc
   [RING] = { 4, "INVTYPE_FINGER" }, [TOKEN] = { 4, "" }, [HELM] = { 4, "INVTYPE_HEAD" },
   [900020] = { 3, "INVTYPE_HEAD" }, [900021] = { 4, "" }, [900022] = { 4, "INVTYPE_NON_EQUIP_IGNORE" },
+  [900030] = { 4, "", 15, 0 }, [900031] = { 4, "", 5, 2 }, -- tokens the guild data doesn't have
+  [900032] = { 4, "", 15, 5 }, [900033] = { 3, "", 15, 0 }, -- a mount, rare junk
 }
 
 local function game(env, c)
@@ -48,7 +51,7 @@ local function game(env, c)
     end,
     GetItemInfoInstant = function(item)
       local id = tonumber(string.match(item, "item:(%d+)"))
-      return id, "", "", ITEMS[id] and ITEMS[id][2] or "", 1, 4, 0
+      return id, "", "", ITEMS[id] and ITEMS[id][2] or "", 1, ITEMS[id] and ITEMS[id][3] or 4, ITEMS[id] and ITEMS[id][4] or 0
     end,
   }
   env.GetLootRollItemLink = function(id) return c.items[id] and c.items[id].link end
@@ -66,9 +69,33 @@ local function game(env, c)
     return ids
   end
   env.GetLootRollTimeLeft = function() return 60000 end
-  local function registered(id)
+  local STATE = { [0] = 5, [1] = 0, [2] = 3, [4] = 2 } -- roll type -> EncounterLootDropRollState
+  function c.land(id, rollType) -- the server has it
+    c.items[id].state = STATE[rollType]
+    c.fire("LOOT_HISTORY_UPDATE_DROP", 3420, id)
+  end
+  env.C_LootHistory = {
+    GetLootHistoryTime = function() return math.floor(c.world.clock * 1000) end,
+    GetAllEncounterInfos = function() return { { encounterID = 3420 } } end,
+    GetSortedDropsForEncounter = function()
+      local drops = {}
+      for id, r in pairs(c.items) do
+        drops[#drops + 1] = { lootListKey = r.key or id, itemHyperlink = r.link, playerRollState = r.state or 4,
+          startTime = r.at or c.world.clock * 1000, duration = 60000 }
+      end
+      return drops
+    end,
+  }
+  local function registered(id, rollType)
     c.items[id].answered = true
-    env.C_Timer.After(0, function() c.fire("CANCEL_LOOT_ROLL", id) end)
+    if rollType == 1 and not c.offspec then
+      env.C_Timer.After(0.1, function() c.fire("MAIN_SPEC_NEED_ROLL", id, 55, true) end)
+    elseif c.syncClose then
+      c.fire("CANCEL_LOOT_ROLL", id)
+    else
+      env.C_Timer.After(0, function() c.fire("CANCEL_LOOT_ROLL", id) end)
+    end
+    if not c.lost then env.C_Timer.After(0.1, function() if c.items[id] then c.land(id, rollType) end end) end
   end
   env.RollOnLoot = function(id, rollType)
     c.rolls[#c.rolls + 1] = id .. ":" .. rollType
@@ -77,12 +104,12 @@ local function game(env, c)
     if rollType ~= 0 and c.confirmNeeded then
       env.C_Timer.After(0, function() c.fire("CONFIRM_LOOT_ROLL", id, rollType) end)
     else
-      registered(id)
+      registered(id, rollType)
     end
   end
   env.ConfirmLootRoll = function(id, rollType)
     c.confirms[#c.confirms + 1] = id .. ":" .. rollType
-    registered(id)
+    registered(id, rollType)
   end
   env.StaticPopup_Hide = function(which, id) c.hidden[#c.hidden + 1] = which .. ":" .. id end
   env.hooksecurefunc = function(name, fn)
@@ -107,7 +134,10 @@ local function drop(who, id, itemId, o)
       need = need, greed = o.greed or false, transmog = o.transmog or false,
     }
   end
-  for _, c in ipairs(who) do c.fire("START_LOOT_ROLL", id, 60000) end
+  for _, c in ipairs(who) do
+    c.items[id].at = c.world.clock * 1000
+    c.fire("START_LOOT_ROLL", id, 60000)
+  end
 end
 
 local function kill(who, encounter)
@@ -116,8 +146,16 @@ local function kill(who, encounter)
   end
 end
 
-local function raid()
+--- `trust`: the raid knows that the leader's addon rolls for it, and passes at once.
+--- Without, as with a leader on an older addon: it waits for word of each roll.
+local function raid(trust)
   local w, old, new, raider, officer = W.raid(game, { ROLLS })
+  if trust then
+    W.advance(w, 3)
+    w.log = {}
+  else
+    for _, c in ipairs(w.clients) do c.Loot.LeaderRuns = function() return false end end
+  end
   old.RF.Profile.SetOverride("loot.run", true)
   return w, old, new, raider, officer, { old, new, raider, officer }
 end
@@ -160,6 +198,7 @@ local function reload(w, c, keep)
   end
   local back = W.client(w, c.name, c.env.RoomFortyDB, true, game, { ROLLS })
   back.items = keep and c.items or {}
+  back.Loot.LeaderRuns = function() return false end
   back.Loot:OnEnable()
   back.RF.FireCallback("CORE_READY")
   return back
@@ -198,6 +237,274 @@ test("6.2 rolls: the leader rolls Need, else Greed, else Transmog, and confirms 
   assertEqual(#old.confirms, 3, "a roll we didn't make, or another type, is left to the player")
   old.fire("CONFIRM_LOOT_ROLL", 9, 1)
   assertEqual(old.confirms[4], "9:1")
+end)
+
+test("6.2 rolls: with the leader's addon running, raiders pass at once and without word of each roll", function()
+  local w, old, new, raider, officer, all = raid(true)
+  drop(all, 1, RING)
+  drop(all, 2, RING)
+  drop(all, 3, TOKEN)
+  drop(all, 4, 900020) -- junk: nobody rolls on it for the guild
+  W.advance(w, 0)
+  for _, c in ipairs({ new, raider, officer }) do
+    assertEqual(#c.rolls, 0, "the game's window opens first")
+    for _, timer in ipairs(c.timers) do if timer.at <= w.clock then timer.fn() end end
+    assertEqual(list(c.rolls), "1:0 2:0 3:0", c.name)
+  end
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1 2:1 3:1")
+  assertEqual(list(raider.rolls), "1:0 2:0 3:0", "once")
+  assertEqual(#sessions(old), 1)
+  assertEqual(contents(sessions(old)[1]), "900001x2 900002x1")
+end)
+
+test("6.2 rolls: a tier token of an older raid is the council's too, mounts and junk aren't (12-30)", function()
+  local w, old, _, raider, _, all = raid(true)
+  for i = 0, 3 do drop(all, 1 + i, 900030 + i, { need = false, greed = true }) end
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:2 2:2")
+  assertEqual(list(raider.rolls), "1:0 2:0")
+  assertEqual(contents(sessions(raider)[1]), "900030x1 900031x1")
+  assertTrue(raider.Loot.Items.Describe(plain(900030)).token)
+end)
+
+test("6.2 rolls: raiders don't pass at once for a leader who can't roll for them", function()
+  local cases = {
+    off = function(_, old) old.RF.SetModuleEnabled("Loot", false) end,
+    switch = function(_, old) old.RF.Profile.SetOverride("loot.run", false) end,
+    offline = function(w) w.offline.Oldlead = true end,
+    far = function(_, _, raider) raider.env.UnitIsVisible = function() return false end end,
+    pug = function(w) w.strangers = { Raider = true, Officer = true } end,
+  }
+  for name, change in pairs(cases) do
+    local w, old, _, raider = raid(true)
+    assertTrue(raider.Loot.LeaderRuns(), name)
+    change(w, old, raider)
+    W.advance(w, 3)
+    assertFalse(raider.Loot.LeaderRuns(), name)
+    old.ack = false
+    drop({ raider }, 1, RING)
+    W.advance(w, 15)
+    assertEqual(list(raider.rolls), "", name)
+  end
+  -- Nor for a new leader who hasn't said so yet, and then they do.
+  local w, _, new, raider = raid(true)
+  w.leader, w.assist = "Newlead", { Oldlead = true }
+  assertFalse(raider.Loot.LeaderRuns())
+  new.Loot.OnRosterUpdate()
+  W.advance(w, 2)
+  assertTrue(raider.Loot.LeaderRuns())
+end)
+
+test("6.2 rolls: a leader who comes back with their addon off isn't trusted any more (#378 C1)", function()
+  for _, how in ipairs({ "reload", "rejoin", "offline" }) do
+    local w, old, _, raider = raid(true)
+    assertTrue(raider.Loot.LeaderRuns(), how)
+    if how == "reload" then
+      -- Switched off in a fight: the word of it was never sent.
+      old.RF.Profile.GetDB().profiles[old.RF.Profile.GetActiveProfileName()].overrides["loot.run"] = false
+      reload(w, old)
+    elseif how == "rejoin" then
+      w.group = { "Newlead", "Raider", "Officer" }
+      raider.Loot.OnRosterUpdate()
+      w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+    else
+      w.offline.Oldlead = true
+      raider.Loot.OnRosterUpdate()
+      w.offline.Oldlead = nil
+    end
+    W.advance(w, 3)
+    assertFalse(raider.Loot.LeaderRuns(), how)
+  end
+end)
+
+test("6.2 rolls: rolling switched off in a fight, then loot: the raid still hears it (#378 A1)", function()
+  local w, old, _, raider = raid(true)
+  old.RF.Comms.SetInEncounter(true)
+  old.RF.Profile.SetOverride("loot.run", false)
+  old.RF.SetModuleEnabled("Loot", false)
+  W.advance(w, 3)
+  assertTrue(raider.Loot.LeaderRuns(), "nothing leaves in a fight")
+  old.RF.Comms.SetInEncounter(false)
+  W.advance(w, 3)
+  assertFalse(raider.Loot.LeaderRuns())
+end)
+
+test("6.2 rolls: a ready check asks anew whether the leader's addon rolls (#378 A1)", function()
+  local w, old, _, raider = raid(true)
+  local function readyCheck()
+    for _, c in ipairs(w.clients) do c.fire("READY_CHECK") end
+  end
+  -- A plan is still going out, one packet at a time: the word goes first.
+  old.budget = 0
+  for i = 1, 40 do old.RF.Comms.Send("PLAN_PUSH", { i = i }) end
+  local throttled = old.env.C_ChatInfo.SendAddonMessage
+  old.env.C_ChatInfo.SendAddonMessage = function(...)
+    old.budget = math.min(old.budget, 1)
+    return throttled(...)
+  end
+  readyCheck()
+  assertFalse(raider.Loot.LeaderRuns())
+  W.advance(w, 4)
+  assertTrue(old.RF.Comms.GetQueueLength() > 20, "the plan is not out yet")
+  assertTrue(raider.Loot.LeaderRuns())
+  -- Taken off the game's addon list, then a /reload: still in the raid, and silent.
+  for i, c in ipairs(w.clients) do
+    if c == old then table.remove(w.clients, i) break end
+  end
+  readyCheck()
+  W.advance(w, 4)
+  assertFalse(raider.Loot.LeaderRuns())
+end)
+
+test("6.2 rolls: a leader who reloads with the addon on is trusted again by themselves", function()
+  local w, old, _, raider = raid(true)
+  local back = W.client(w, old.name, old.env.RoomFortyDB, true, game, { ROLLS })
+  table.remove(w.clients, 1)
+  back.budget = 0 -- the game holds everything back at first, so our word overtakes L_SYNC
+  back.Loot:OnEnable()
+  back.RF.FireCallback("CORE_READY")
+  W.advance(w, 6)
+  assertTrue(raider.Loot.LeaderRuns())
+end)
+
+test("6.2 rolls: a leader the game can't say is near isn't trusted (#378 A6)", function()
+  local _, _, _, raider = raid(true)
+  assertTrue(raider.Loot.LeaderRuns())
+  raider.env.UnitIsVisible = function() return nil end
+  assertFalse(raider.Loot.LeaderRuns())
+  raider.env.UnitIsVisible = function() return true end
+  assertTrue(raider.Loot.LeaderRuns())
+end)
+
+test("6.2 rolls: a Need the game never took doesn't stand in for a later copy (#378 A2)", function()
+  local w, old = raid()
+  kill({ old }, 3420)
+  old.lost = true
+  drop({ old }, 1, RING)
+  W.advance(w, 66)
+  assertEqual(said(old, "Can't tell if your roll"), 1, "said, though no window event came")
+  old.lost = false
+  kill({ old }, 3421)
+  drop({ old }, 2, RING)
+  W.advance(w, 5)
+  assertEqual(#sessions(old), 1, "and nothing waits for the old one")
+  assertEqual(sessions(old)[1].b, 3421)
+  W.advance(w, 70)
+  assertEqual(said(old, "Can't tell if your roll"), 1)
+end)
+
+test("6.2 rolls: a Need by hand on a mount doesn't hide a drop under the same id (#378 A3)", function()
+  local w, old, _, raider, _, all = raid()
+  drop(all, 1, 900032)
+  old.env.RollOnLoot(1, 1) -- closes without a word
+  W.advance(w, 5)
+  old.rolls = {}
+  drop(all, 1, RING)
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(#sessions(old), 1)
+  assertEqual(list(raider.rolls), "1:0")
+end)
+
+test("6.2 rolls: after a /reload a drop we already won is no proof for a new copy (#378 A4)", function()
+  local w, old = raid()
+  drop({ old }, 1, RING)
+  W.advance(w, 8)
+  assertEqual(#sessions(old), 1)
+  local back = reload(w, old, true)
+  W.advance(w, 5)
+  back.lost = true
+  drop({ back }, 2, RING)
+  W.advance(w, 15)
+  assertEqual(list(back.rolls), "2:1")
+  assertEqual(#sessions(back), 1)
+end)
+
+test("6.2 rolls: after a hand-over the new loot leader is trusted without a ready check", function()
+  local w, old, _, raider = raid(true)
+  assertTrue(old.Loot.HandOver(key("Newlead")))
+  W.advance(w, 4)
+  assertEqual(raider.Loot.LootLeader(), key("Newlead"))
+  assertTrue(raider.Loot.LeaderRuns())
+end)
+
+test("6.2 rolls: a roll by hand in LFR doesn't stop the leader's roll under the same id (#378 C2)", function()
+  local w, old = raid()
+  old.difficulty = 17
+  drop({ old }, 1, RING)
+  old.env.RollOnLoot(1, 1)
+  W.advance(w, 5)
+  old.difficulty, old.rolls = 15, {}
+  drop({ old }, 1, HELM)
+  assertEqual(list(old.rolls), "1:1")
+end)
+
+test("6.2 rolls: who reloads or joins late hears that the leader's addon runs", function()
+  local w, _, _, raider = raid(true)
+  local back = W.client(w, "Raider", raider.env.RoomFortyDB, true, game, { ROLLS })
+  back.Loot:OnEnable()
+  back.RF.FireCallback("CORE_READY")
+  assertFalse(back.Loot.LeaderRuns())
+  W.advance(w, 4)
+  assertTrue(back.Loot.LeaderRuns())
+end)
+
+test("6.2 rolls: a window that closes while we are still rolling loses nothing (Transmog, 12-30)", function()
+  local w, old, _, raider, _, all = raid()
+  old.confirmNeeded, old.syncClose = false, true
+  drop(all, 1, RING, { need = false, transmog = true })
+  W.advance(w, 1)
+  assertEqual(list(old.rolls), "1:4")
+  W.advance(w, 15)
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+  -- And the next drop under that id is rolled on anew.
+  drop(all, 1, HELM, { need = false, transmog = true })
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:4 1:4")
+  assertEqual(#sessions(old), 2)
+end)
+
+test("6.2 rolls: a closed window without our roll in the loot history tells nobody", function()
+  local w, old, _, raider, _, all = raid()
+  old.lost, old.offspec = true, true
+  -- The same item from an earlier kill, which we won, is no proof for this one.
+  old.items[50] = { link = link(RING), state = 0, at = w.clock * 1000 - 70000, answered = true }
+  drop(all, 1, RING)
+  W.advance(w, 20)
+  assertEqual(list(raider.rolls), "")
+  assertEqual(rollWords(w), 0)
+  assertEqual(#sessions(old), 0)
+  assertEqual(said(old, "Can't tell if your roll"), 1)
+end)
+
+test("6.2 rolls: the raid passes as soon as the game has the leader's roll, whichever way it says so", function()
+  for _, how in ipairs({ "need", "offspec", "greed", "both" }) do
+    local w, old, _, raider, _, all = raid()
+    old.offspec = how == "offspec"
+    drop(all, 1, RING, how == "greed" and { need = false, greed = true } or nil)
+    W.advance(w, 1)
+    if how == "both" then old.fire("CANCEL_LOOT_ROLL", 1) end
+    W.advance(w, 15)
+    assertEqual(list(raider.rolls), "1:0", how)
+    assertEqual(rollWords(w), 1, how .. ": said once")
+    assertEqual(#sessions(old), 1, how)
+    assertEqual(contents(sessions(old)[1]), "900001x1", how)
+  end
+end)
+
+test("6.2 rolls: with no end time from the game, a Need it confirms is still sure", function()
+  local w, old, _, raider = raid()
+  W.advance(w, 5)
+  for _, c in ipairs({ old, raider }) do c.items[1] = { link = link(RING), name = "x", quality = 4, need = true } end
+  old.env.GetLootRollTimeLeft = function() return nil end
+  old.fire("PLAYER_ENTERING_WORLD")
+  raider.fire("PLAYER_ENTERING_WORLD")
+  W.advance(w, 15)
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+  assertEqual(said(old, "Can't tell if your roll"), 0)
 end)
 
 test("6.2 rolls: a pug's loot is left alone, whoever leads it, and a mostly-guild raid's is not", function()
@@ -671,13 +978,13 @@ test("6.2 rolls: off, not leading, LFR, dungeon and open world: nothing happens"
   quiet(w, { old, raider }, "module off")
 end)
 
-test("6.2 rolls: two identical drops are one item with 2 copies, told in one message", function()
+test("6.2 rolls: two identical drops are one item with 2 copies, each told as its roll is in", function()
   local w, old, _, raider, _, all = raid()
   drop(all, 1, RING)
   drop(all, 2, RING)
   W.advance(w, 8)
   assertEqual(contents(sessions(old)[1]), "900001x2")
-  assertEqual(rollWords(w), 1)
+  assertEqual(rollWords(w), 2)
   assertEqual(list(raider.rolls), "1:0 2:0")
 end)
 
@@ -708,7 +1015,7 @@ test("6.2 rolls: a slow confirmation is waited for, up to 10 s", function()
   drop({ old }, 2, HELM)
   W.advance(w, 6)
   assertEqual(#sessions(old), 0)
-  old.fire("CANCEL_LOOT_ROLL", 2)
+  old.land(2, 1)
   W.advance(w, 2)
   assertEqual(#sessions(old), 1)
   assertEqual(contents(sessions(old)[1]), "900001x1 900010x1")
@@ -776,7 +1083,7 @@ test("6.2 rolls: losing the lead or switching off midway stops at once; what is 
     W.advance(w, 15)
     assertEqual(rollWords(w), 0, stop)
     assertEqual(#sessions(old), 1, stop)
-    assertEqual(list(raider.rolls), "1:0", stop)
+    assertEqual(list(raider.rolls), "1:0 2:0", stop .. ": told while we still led, and the leader has it")
     assertEqual(said(old, "are in no loot session"), 1, stop)
     local before = #old.rolls
     drop({ old }, 3, RING)
@@ -932,6 +1239,20 @@ test("6.2 rolls: a roll id that comes round again does not look rolled", functio
   drop({ old }, 2, HELM)
   W.advance(w, 8)
   assertEqual(#sessions(old), 2)
+end)
+
+test("6.2 rolls: a roll on a new window counts, also right after its id closed (#378 A5)", function()
+  local w, _, _, raider = raid()
+  W.advance(w, 5)
+  raider.ack = false
+  drop({ raider }, 1, HELM)
+  raider.fire("CANCEL_LOOT_ROLL", 1)
+  drop({ raider }, 1, RING) -- in the same frame
+  raider.env.RollOnLoot(1, 1)
+  W.advance(w, 5)
+  word(raider, RING)
+  W.advance(w, 5)
+  assertEqual(list(raider.rolls), "1:1", "ours by hand: not passed")
 end)
 
 test("6.2 rolls: a window closing a second before its time is up has timed out", function()

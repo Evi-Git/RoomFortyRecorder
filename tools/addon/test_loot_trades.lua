@@ -17,9 +17,11 @@ local function duration(s)
   return s .. " sec"
 end
 
--- A character's bags, cursor, trade window and event registrations.
+-- A character's bags, cursor, trade window and event registrations. As in the real game, an
+-- item put in the trade locks its bag slot at once, but is only there `c.lag` seconds later.
 local function game(env, c)
   c.bag, c.slots, c.listening, c.started, c.far, c.levels = {}, {}, {}, {}, {}, {}
+  c.lag, c.flying = 0.1, {}
   env.CreateFrame = function()
     return {
       SetScript = function() end,
@@ -54,15 +56,28 @@ local function game(env, c)
   env.CursorHasItem = function() return c.cursor ~= nil end
   env.ClearCursor = function() c.cursor = nil end
   env.ClickTradeButton = function(slot)
-    if c.cursor and not c.cursor.refused then
-      c.cursor.locked = true
-      c.slots[slot], c.cursor = c.cursor, nil
-    end
+    local item = c.cursor
+    if not item or item.refused then return end
+    assertTrue(c.slots[slot] == nil and c.flying[slot] == nil, "two items for one trade slot")
+    item.locked, c.flying[slot], c.cursor = true, item, nil
+    env.C_Timer.After(c.lag, function()
+      if c.flying[slot] ~= item then return end
+      c.flying[slot] = nil
+      if item.bounced then
+        item.locked = nil
+      else
+        c.slots[slot] = item
+        env.RoomForty.Loot.Trades.OnEvent("TRADE_PLAYER_ITEM_CHANGED", slot)
+      end
+    end)
   end
   env.GetTradePlayerItemLink = function(slot) return c.slots[slot] and c.slots[slot].link end
   env.CheckInteractDistance = function(unit) return not c.far[env.UnitName(unit)] end
   env.InitiateTrade = function(unit) c.started[#c.started + 1] = env.UnitName(unit) end
   env.InCombatLockdown = function() return c.combat == true end
+  c.spoken = {}
+  env.C_ChatInfo.SendChatMessage = function(text, channel) c.spoken[#c.spoken + 1] = channel .. ": " .. text end
+  env.C_ChatInfo.InChatMessagingLockdown = function() return c.locked == true end
   local unitName = env.UnitName
   env.UnitName = function(unit)
     if unit == "npc" then return c.partner end
@@ -203,6 +218,8 @@ test("6.2d trades: with no timer ever read, the game is left to refuse a soulbou
   show(w, old, "Raider")
   assertEqual(old.slots[1], old.bag[2])
   assertEqual(old.cursor, nil, "nothing left on the cursor")
+  fire(old, "TRADE_CLOSED")
+  fire(old, "UI_INFO_MESSAGE", 1, "Trade cancelled.")
   old.slots, old.bag[2] = {}, nil
   show(w, old, "Raider")
   assertEqual(old.cursor, nil, "not even when nothing else fits")
@@ -909,6 +926,196 @@ test("6.2d trades: /tk loot trades is understood, and says so when loot is off",
   old.RF.SetModuleEnabled("Loot", false)
   old.Loot.Trades.Open()
   assertEqual(said(old, "Loot council is OFF (/tk loot on)."), 1)
+end)
+
+test("6.2f trades: what the game didn't take at first goes in a moment later, all in one trade", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  award(w, old, sid, 2, 1, "Raider", "4p")
+  give(old, 1, RING, 6000)
+  give(old, 2, TOKEN, 5000)
+  old.bag[1].refused = true
+  old.partner, old.lag = "Raider", 0
+  fire(old, "TRADE_SHOW")
+  flush(w)
+  assertEqual(count(old.slots), 1)
+  old.bag[1].refused = nil
+  W.advance(w, 3)
+  assertEqual(count(old.slots), 2)
+  complete(w, old)
+  assertEqual(#old.Loot.Trades.Owed(), 0, "one trade was enough")
+end)
+
+test("6.2f trades: nothing is added after somebody accepted, nor to a later trade", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  give(old, 1, RING, 6000)
+  old.bag[1].refused = true
+  old.partner = "Raider"
+  fire(old, "TRADE_SHOW")
+  fire(old, "TRADE_ACCEPT_UPDATE", 0, 1)
+  old.bag[1].refused = nil
+  W.advance(w, 3)
+  assertEqual(count(old.slots), 0)
+  fire(old, "TRADE_CLOSED")
+  fire(old, "UI_INFO_MESSAGE", 1, "Trade cancelled.")
+  assertTrue(owes(old, sid, 1, 1))
+end)
+
+test("6.2f trades: a drop awarded while the trade is open goes in too, someone else's doesn't", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  give(old, 1, RING, 6000)
+  give(old, 2, TOKEN, 5000)
+  give(old, 3, RING, 6100)
+  show(w, old, "Raider")
+  W.advance(w, 3)
+  assertEqual(count(old.slots), 1)
+  award(w, old, sid, 1, 2, "Officer")
+  assertEqual(count(old.slots), 1)
+  award(w, old, sid, 2, 1, "Raider", "4p")
+  W.advance(w, 1)
+  assertEqual(count(old.slots), 2)
+  complete(w, old)
+  assertFalse(owes(old, sid, 2, 1))
+  assertTrue(owes(old, sid, 1, 2))
+end)
+
+test("6.2f trades: with lag, a second copy of the same drop stays in the bag (#381 A1)", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  give(old, 1, RING, 5000)
+  give(old, 2, RING, 6000) -- nobody's yet
+  give(old, 3, TOKEN, 6000)
+  old.partner, old.lag = "Raider", 4
+  fire(old, "TRADE_SHOW")
+  old.bag[1].locked = nil -- not locked yet, or for a blink
+  award(w, old, sid, 2, 1, "Raider", "4p") -- while the ring is on its way; the mock minds a shared slot
+  old.bag[1].locked = true
+  assertEqual(count(old.flying), 2)
+  W.advance(w, 3) -- past both looks for what was refused
+  assertEqual(count(old.flying), 2)
+  assertEqual(old.bag[2].locked, nil)
+  W.advance(w, 3)
+  assertEqual(count(old.slots), 2)
+  complete(w, old)
+  assertEqual(#old.Loot.Trades.Owed(), 0)
+end)
+
+test("6.2f trades: what the server sends back goes in again", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  give(old, 1, RING, 5000)
+  old.bag[1].bounced = true
+  old.partner = "Raider"
+  fire(old, "TRADE_SHOW")
+  W.advance(w, 1)
+  assertEqual(count(old.slots), 0)
+  old.bag[1].bounced = nil
+  W.advance(w, 3)
+  assertEqual(old.slots[1], old.bag[1])
+end)
+
+test("6.2f trades: a drop won once somebody has accepted waits for the next trade (#381 A2)", function()
+  for _, back in ipairs({ false, true }) do
+    local w, old = raid()
+    local sid = open(w, old)
+    award(w, old, sid, 1, 1, "Raider")
+    give(old, 1, RING, 6000)
+    give(old, 2, TOKEN, 5000)
+    show(w, old, "Raider")
+    fire(old, "TRADE_ACCEPT_UPDATE", 0, 1)
+    if back then fire(old, "TRADE_ACCEPT_UPDATE", 0, 0) end -- they took it back
+    award(w, old, sid, 2, 1, "Raider", "4p")
+    W.advance(w, 1)
+    assertEqual(count(old.slots), back and 2 or 1)
+    complete(w, old)
+    assertFalse(owes(old, sid, 1, 1))
+    assertEqual(owes(old, sid, 2, 1), not back)
+  end
+end)
+
+test("6.2f chat: an award is said once in raid chat, by whoever made it", function()
+  local w, old, new, raider = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider", "tmog")
+  assertEqual(#old.spoken, 0, "a moment to undo it")
+  W.advance(w, 3)
+  assertEqual(table.concat(old.spoken, "|"), "RAID: Loot: link goes to Raider.")
+  award(w, old, sid, 1, 1, "Raider", "major-upgrade")
+  W.advance(w, 3)
+  assertEqual(#old.spoken, 1, "same person, other answer: nothing new")
+  award(w, new, sid, 1, 1, "Officer")
+  W.advance(w, 3)
+  assertEqual(table.concat(new.spoken, "|"), "RAID: Loot: link goes to Officer instead of Raider.")
+  assertTrue(new.Loot.Undo(sid, 1, 1))
+  W.advance(w, 3)
+  assertEqual(new.spoken[2], "RAID: Loot: link is no longer Officer's.")
+  assertEqual(#old.spoken, 1)
+  assertEqual(#raider.spoken, 0)
+  -- Another lead changes it before we said it: theirs is the word that stands.
+  award(w, old, sid, 1, 2, "Raider")
+  award(w, new, sid, 1, 2, "Officer")
+  W.advance(w, 3)
+  assertEqual(#old.spoken, 1)
+  assertEqual(#new.spoken, 3)
+end)
+
+test("6.2f chat: a wrong click put right at once isn't said, nor a test, nor with the setting off", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  award(w, old, sid, 1, 1, "Raider")
+  assertTrue(old.Loot.Undo(sid, 1, 1))
+  award(w, old, sid, 1, 2, "Raider")
+  award(w, old, sid, 1, 2, "Officer")
+  W.advance(w, 5)
+  assertEqual(table.concat(old.spoken, "|"), "RAID: Loot: link goes to Officer.")
+  old.Loot.Command("test")
+  for _, s in pairs(old.Loot.Sessions()) do
+    if s.x then assertTrue(old.Loot.Award(s.id, 1, 1, "testmage-nowhere", "tmog")) end
+  end
+  W.advance(w, 5)
+  assertEqual(#old.spoken, 1, "a test stays here")
+  old.RF.Profile.SetOverride("loot.announce", false)
+  award(w, old, sid, 2, 1, "Raider", "4p")
+  W.advance(w, 5)
+  assertEqual(#old.spoken, 1)
+end)
+
+test("6.2f chat: in a pull it waits; an instance group has its own chat", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  old.locked = true
+  award(w, old, sid, 1, 1, "Raider")
+  W.advance(w, 20)
+  assertEqual(#old.spoken, 0)
+  old.locked = false
+  W.advance(w, 6)
+  assertEqual(#old.spoken, 1)
+  old.env.LE_PARTY_CATEGORY_INSTANCE = 2
+  award(w, old, sid, 1, 2, "Raider")
+  W.advance(w, 3)
+  assertEqual(old.spoken[2], "INSTANCE_CHAT: Loot: link goes to Raider.")
+end)
+
+test("6.2f chat: changed right after a pull, the new award still has its moment to be undone (#381 A3)", function()
+  local w, old = raid()
+  local sid = open(w, old)
+  old.locked = true
+  award(w, old, sid, 1, 1, "Raider")
+  W.advance(w, 6) -- waits; the next try is at 7
+  old.locked = false
+  award(w, old, sid, 1, 1, "Officer")
+  W.advance(w, 1)
+  assertEqual(#old.spoken, 0)
+  award(w, old, sid, 1, 1, "Raider")
+  W.advance(w, 10)
+  assertEqual(table.concat(old.spoken, "|"), "RAID: Loot: link goes to Raider.")
 end)
 
 -- ---- The window ------------------------------------------------------------

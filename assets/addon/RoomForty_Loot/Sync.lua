@@ -25,7 +25,7 @@ local SAVED = {
 }
 local STATES = { open = true, again = true, skip = true, done = true }
 local KINDS = { "L_OPEN", "L_ITEM", "L_ANS", "L_VOTE", "L_AWARD", "L_ITEMSTATE", "L_CLOSE", "L_LEAD", "L_GIVEN", "L_ROLL",
-  "L_SYNC", "L_STATE" }
+  "L_RUN", "L_SYNC", "L_STATE" }
 
 local early = {} -- { at, sid, fn }
 local earlyLead = {} -- hand-overs we can't accept yet
@@ -36,6 +36,10 @@ local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
 local replyEra = 0 -- bumped when `replies` is forgotten: older timers are void
 local asked = false
 local registered = false
+local runs = {} -- council key -> their addon said it rolls for the raid (L_RUN)
+local saidRun = false -- the same about ours, as this group last heard it
+local runMsg = nil -- our last L_RUN, while Comms may still hold it
+local runSoon = false
 
 local function db()
   return RF.Profile.GetDB()
@@ -305,6 +309,7 @@ local function applyLead(target, q, by, fromState)
     end
   end
   d.lootLead = { c = target, q = q, by = by }
+  after(1, function() Loot.TellRun() end) -- it may be us now
   changed(nil, nil)
   return true
 end
@@ -498,7 +503,11 @@ pump = function()
       elseif entry then
         local now = { key = key, entry = entry, tries = (entry.tries or 0) + 1 }
         inflight = now
-        local _, _, _, failed = RF.Comms.Send(entry.kind, entry.data, nil, nil, function() now.sent = true end)
+        local _, _, _, failed = RF.Comms.Send(entry.kind, entry.data, nil, nil, function()
+          now.sent = true
+          -- The raid forgets what we said about our addon when it hears this one.
+          if entry.kind == "L_SYNC" and entry.data.s == nil then Loot.TellRunSoon() end
+        end)
         if failed then now.tries = SEND_TRIES end -- too long for Comms: it always will be
       end
     end
@@ -792,6 +801,12 @@ function handle.L_LEAD(data, sender)
   takeLead(target, q, by)
 end
 
+--- A council member's addon rolls for the raid from now on, or doesn't any more.
+function handle.L_RUN(data, sender)
+  local by = inOurGroup(sender)
+  if by and Setup.IsCouncil(by) then runs[by] = data.on == 1 or nil end
+end
+
 -- ---- Catching up: L_SYNC and L_STATE ---------------------------------------
 
 --- Sessions worth sending to someone who just arrived, newest first.
@@ -912,8 +927,11 @@ end
 function handle.L_SYNC(data, sender)
   local asker = inOurGroup(sender)
   local me = RF.GetPlayerKey()
+  -- They just loaded: whether their addon rolls, they say again if it still does.
+  if asker and data.s == nil then runs[asker] = nil end
   if not asker or asker == me or not Setup.AmCouncil() then return end
   if not inRaid() then return end
+  Loot.TellRunSoon() -- they are new here
   local only = sessionId(data.s)
   local reply = { want = {}, lead = handOver() ~= nil, only = only }
   local any = reply.lead
@@ -1043,6 +1061,7 @@ end
 --- L_SYNC and L_STATE would only reach strangers.
 local function forgetGroup()
   replies, lastReply, early, earlyLead = {}, {}, {}, {}
+  runs, saidRun = {}, false
   replyEra = replyEra + 1
   for key, entry in pairs(outbox) do
     if not SAVED[entry.kind] then outbox[key] = nil end
@@ -1063,6 +1082,14 @@ end
 
 function Loot.OnRosterUpdate()
   if not registered then return end
+  if inGroup() and next(runs) then
+    -- Who left or went offline may come back with their addon off.
+    local members, complete = roster()
+    for key in pairs(runs) do
+      local m = members[key]
+      if m and not m.online or not m and complete then runs[key] = nil end
+    end
+  end
   local d = db()
   local hand = d.lootLead
   if not inGroup() then
@@ -1081,6 +1108,7 @@ function Loot.OnRosterUpdate()
   retryLead()
   pump()
   Loot.MaybeSync()
+  Loot.TellRun()
   changed(nil, nil)
 end
 
@@ -1224,6 +1252,7 @@ local function award(sid, i, copy, winner, a)
     or "rf-" .. sid .. "-" .. i .. "-" .. copy .. "-" .. base36(q) .. "-" .. base36(writerHash() % 1679616)
   Session.ApplyAward(s, i, copy, winner, a, r, q, RF.GetPlayerKey())
   postFor(s, key, "L_AWARD", { s = sid, i = i, k = copy, c = winner, a = a, r = r, q = q }, prev)
+  if not s.x then RF.FireCallback("LOOT_AWARDED", { sid = sid, i = i, k = copy, was = cur and cur.c }) end
   changed(sid, i)
   return true
 end
@@ -1292,6 +1321,40 @@ end
 --- Are we in a raid of our own making, so not in a party or in LFR?
 Loot.InRaid = inRaid
 
+--- Tell the raid whether our addon rolls for it, when that changed or `again`. Raiders
+--- then pass the moment a drop shows (Evi, 12-30), without waiting for each roll.
+function Loot.TellRun(again)
+  if not registered or not inRaid() then return end
+  local on = Loot.Running() and (Loot.IsGuildRaid())
+  if on == saidRun and not (on and again and not RF.Comms.IsWaiting(runMsg)) then return end
+  saidRun = on
+  -- Not through the outbox: that waits for the plan a ready check sends, and is gone when
+  -- loot is switched off. Comms lets this one go first and keeps it through a fight.
+  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = on and 1 or 0 })
+  runMsg = msg
+end
+
+--- The same again in a second, once, however many ask.
+function Loot.TellRunSoon()
+  if runSoon then return end
+  runSoon = after(1, function()
+    runSoon = false
+    Loot.TellRun(true)
+  end)
+end
+
+--- Is the loot leader there, with an addon that said it rolls for the raid? Not for the
+--- leader. Offline or far from the boss, they get no roll of their own.
+function Loot.LeaderRuns()
+  local key = Loot.LootLeader()
+  if not registered or not key or key == RF.GetPlayerKey() or not runs[key] then return false end
+  local m = roster()[key]
+  if not m or not m.online then return false end
+  -- No answer, or a hidden one, is no yes: then we wait for word of each roll.
+  if type(UnitIsVisible) == "function" and not ask(UnitIsVisible, m.unit) then return false end
+  return (Loot.IsGuildRaid())
+end
+
 --- What to say while RCLootCouncil is on beside ours, else nil.
 function Loot.OtherCouncil()
   if ask(C_AddOns and C_AddOns.IsAddOnLoaded, "RCLootCouncil") then
@@ -1336,6 +1399,7 @@ function Loot.HandOver(key)
   local q = nextQ()
   db().lootLead = { c = key, q = q, by = me }
   post("lead" .. q, "L_LEAD", { c = key, q = q })
+  after(1, function() Loot.TellRun() end)
   changed(nil, nil)
   return true
 end
@@ -1352,12 +1416,16 @@ function Loot:OnEnable()
       if type(data) == "table" and not RF.IsSecret(data) then handle[kind](data, sender) end
     end)
   end
-  if eventFrame then eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE") end
+  if eventFrame then
+    eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+    eventFrame:RegisterEvent("READY_CHECK")
+  end
   Session.Prune(db().lootSessions, RF.ServerTime())
   if not inGroup() then db().lootLead = nil end
   loadOutbox()
   pump()
   Loot.MaybeSync()
+  Loot.TellRun()
 end
 
 function Loot:OnDisable()
@@ -1365,11 +1433,16 @@ function Loot:OnDisable()
   db().lootOutbox = {} -- switched off means nothing fires later
   for _, entry in pairs(unsent) do settle(entry) end
   if not registered then return end
+  if saidRun and inRaid() then RF.Comms.Send("L_RUN", { on = 0 }) end
   registered = false
+  runs, saidRun = {}, false
   for _, kind in ipairs(KINDS) do
     RF.Comms.UnregisterHandler(kind, Loot)
   end
-  if eventFrame then eventFrame:UnregisterEvent("GROUP_ROSTER_UPDATE") end
+  if eventFrame then
+    eventFrame:UnregisterEvent("GROUP_ROSTER_UPDATE")
+    eventFrame:UnregisterEvent("READY_CHECK")
+  end
   early, earlyLead, replies, lastReply, asked = {}, {}, {}, {}, false
   replyEra = replyEra + 1
   outbox, outOrder, queued, inflight = {}, {}, {}, nil
@@ -1383,11 +1456,20 @@ end
 RF.RegisterCallback("PROFILE_CHANGED", Loot, followSwitch)
 RF.RegisterCallback("SETTING_CHANGED", Loot, function(_, key)
   if key == "modules.Loot.enabled" then followSwitch() end
+  if key == "loot.run" then Loot.TellRun() end
 end)
 
 if RF.IsWoW then
   eventFrame = CreateFrame("Frame")
-  eventFrame:SetScript("OnEvent", function() Loot.OnRosterUpdate() end)
+  eventFrame:SetScript("OnEvent", function(_, event)
+    if event == "READY_CHECK" then
+      -- Everyone says it anew: a leader who took the addon off the game's list and did a
+      -- /reload never told us. A moment later, so it can't come before we forget.
+      runs = {}
+      return Loot.TellRunSoon()
+    end
+    Loot.OnRosterUpdate()
+  end)
 end
 
 return Loot

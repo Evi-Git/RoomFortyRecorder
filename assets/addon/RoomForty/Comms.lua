@@ -48,9 +48,10 @@ local RETRY_RESULTS = {
   [11] = true, -- AddOnMessageLockdown
 }
 
--- What goes out ahead of a plan that is still being sent: timers first, then the
--- version check, as a ready check starts both and the pull is soon after.
-local URGENT = { PULL = 1, BREAK = 1, VER_REQ = 2, VER_RES = 2 }
+-- What goes out ahead of a plan that is still being sent: timers first, then the version
+-- check and whether the leader's addon rolls, as a ready check starts all of it and the
+-- pull is soon after.
+local URGENT = { PULL = 1, BREAK = 1, VER_REQ = 2, VER_RES = 2, L_RUN = 2 }
 
 -- Seconds after which a message says something untrue ("10 seconds to the pull")
 -- and isn't sent any more, for example after the fight that held it up.

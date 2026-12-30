@@ -54,6 +54,7 @@ Profile.DEFAULTS = {
   ["modules.Loot.enabled"] = true, -- Since 0.2.12: the guild moved over from RCLootCouncil
   ["modules.Loot.muted"] = false,
   ["loot.run"] = true, -- Loot leader only: roll on every drop and ask the raid. On, so a new leader sets nothing up
+  ["loot.announce"] = true, -- whoever awards a drop: say it in raid chat
   ["loot.hideVotes"] = false, -- the council window's Hide votes button
   ["modules.Timers.enabled"] = false,
   ["modules.Timers.muted"] = false,
@@ -268,6 +269,7 @@ Profile.PAGES = {
     groups = {
       { "Loot council", {
         { key = "loot.run", label = "Run it when I lead loot", kind = "toggle", old = "Run Loot Council When I Lead Loot", desc = "Your addon rolls on every raid drop for the guild and asks everyone what they want. Leave it on, so loot carries on when the lead changes." },
+        { key = "loot.announce", label = "Say awards in raid chat", kind = "toggle", old = "Say Awards in Raid Chat", desc = "When you award a drop, everyone in the raid sees who gets it, also without the addon." },
         { key = "modules.Loot.muted", label = "No sound for loot", kind = "toggle", old = "Mute Loot Chimes", desc = "For the loot popup and the trade reminder." },
       } },
     } },

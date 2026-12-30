@@ -14243,7 +14243,7 @@ local lootWorld = assert(loadfile("tools/addon/loot_world.lua"))()
     officer.RF.SetModuleEnabled("Loot", true)
     officer.RF.FireCallback("PROFILE_CHANGED", "Default")
     advance(w, 5)
-    assertEqual(registered, 12, "each kind registered once")
+    assertEqual(registered, 13, "each kind registered once")
     assertEqual(sentBy(w, "Officer", "L_SYNC"), 1)
   end)
 

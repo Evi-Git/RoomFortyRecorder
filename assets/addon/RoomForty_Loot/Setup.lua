@@ -66,6 +66,16 @@ function Setup.Answers(isToken)
   return out
 end
 
+--- The buttons for gear your class can't wear: its looks, or pass. Nil without a Tmog button.
+function Setup.LooksAnswers()
+  local out, looks = {}, false
+  for _, a in ipairs(Setup.Answers(false)) do
+    if a.kind == "tmog" or a.id == "pass" then out[#out + 1] = a end
+    looks = looks or a.kind == "tmog"
+  end
+  return looks and out or nil
+end
+
 function Setup.Answer(id)
   for _, a in ipairs(Setup.All()) do
     if a.id == id then return a end
