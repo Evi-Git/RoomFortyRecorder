@@ -397,6 +397,7 @@ local active = false
 local cameFrom = nil -- the page `/tk` was on; nil when it wasn't open
 local frames = {} -- by group id: its stage on the screen
 local selected = nil -- the picked group
+local changed = {} -- groups with something changed in Size and look, until the next Enter
 local bar, sizes, grid, tickFrame = nil, nil, nil, nil
 local elapsedCycle = 0
 
@@ -443,9 +444,10 @@ local function isOn(def)
   return true
 end
 
--- What you would see in a fight, and what you came to place.
+-- What you would see in a fight, and what you came to place. One switched off in Size and
+-- look stays, to switch it on again.
 local function isWanted(def)
-  return isOn(def) or def == selected or (cameFrom ~= nil and def.page == cameFrom)
+  return isOn(def) or def == selected or changed[def] or (cameFrom ~= nil and def.page == cameFrom)
 end
 
 function Preview.IsActive()
@@ -531,7 +533,11 @@ local function createSizesRow(parent)
 end
 
 local function paintSizesRow(row, spec)
-  local function save(v) RF.Profile.SetOverride(spec.key, v) end
+  local function save(v)
+    if not active then return end -- a number half typed when a fight began
+    changed[sizes.def] = true
+    RF.Profile.SetOverride(spec.key, v)
+  end
   row.lbl:SetText(spec.label)
   row.lbl:ClearAllPoints()
   row.slider:SetShown(spec.kind == "slider")
@@ -957,7 +963,7 @@ function Preview.Enter()
     return true
   end
   cameFrom = RF.Settings and RF.Settings.StepAside() or nil
-  selected = nil
+  selected, changed = nil, {}
   active = true
   elapsedCycle = 0
   if RF.IsWoW then
@@ -1006,6 +1012,7 @@ function Preview.Done()
   if active and bar then -- a number still being typed counts
     bar.xBox:ClearFocus()
     bar.yBox:ClearFocus()
+    for _, row in ipairs(sizes and sizes.rows or {}) do row.slider.editBox:ClearFocus() end
   end
   local back = active and cameFrom ~= nil
   Preview.Exit()

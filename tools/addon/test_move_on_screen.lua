@@ -318,6 +318,46 @@ t.mocked(function(env)
     reset()
   end)
 
+  test("Move on screen: a size half typed when a fight begins isn't saved, and with Done it is (#377 C1)", function()
+    reset()
+    local function typeWidth(text)
+      M.Enter()
+      M.Select("bars")
+      bar().sizesBtn:Fire("OnClick")
+      local box = _G.RoomFortyMoveSizes.rows[1].slider.editBox
+      box:SetFocus()
+      box:SetText(text)
+    end
+    typeWidth("3")
+    M.Exit() -- PLAYER_REGEN_DISABLED
+    assertEqual(P.GetActiveProfile().overrides["reminders.barWidth"], nil)
+    typeWidth("352")
+    bar().doneBtn:Fire("OnClick")
+    assertEqual(P.Get("reminders.barWidth"), 352)
+    typeWidth("360")
+    _G.RoomFortyMoveSizes:Hide()
+    assertEqual(P.Get("reminders.barWidth"), 360, "closing only the panel keeps it")
+    reset()
+  end)
+
+  test("Move on screen: a style switched off there stays until you leave, to switch it on again (#377 C2)", function()
+    reset()
+    M.Enter()
+    M.Select("icons")
+    bar().sizesBtn:Fire("OnClick")
+    local rows = _G.RoomFortyMoveSizes.rows
+    rows[#_G.RoomFortyMoveSizes.def.rows].toggle:Fire("OnClick")
+    assertFalse(P.Get("reminders.groupIconsEnabled"))
+    M.Select("bars")
+    P.SetOverride("reminders.barWidth", 300) -- draws everything again
+    assertTrue(shown("icons"))
+    assertEqual(stage("icons").tag.label:GetText(), "Reminder icons (off)")
+    M.Exit()
+    M.Enter()
+    assertFalse(shown("icons"))
+    reset()
+  end)
+
   test("Move on screen: a notice meanwhile doesn't cover the sample, and its test ends the mode (#377 A4)", function()
     reset()
     local notices = RF.QoL.Consumables
