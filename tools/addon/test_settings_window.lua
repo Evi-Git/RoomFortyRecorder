@@ -461,6 +461,25 @@ t.mocked(function(env)
     reset()
   end)
 
+  test("/tk window: Loot in your bags is there for the loot council only", function()
+    local loot, asked, getModule = RF.Loot, nil, RF.GetModule
+    local council = false
+    RF.GetModule = function(name) return name == "Loot" and {} or getModule(name) end
+    RF.Loot = { Setup = { AmCouncil = function() return council end } }
+    RF.RegisterCallback("LOOT_CMD", "test-bags", function(_, word) asked = word end)
+    S.Open("loot")
+    local btn = window().actions.lootBags
+    assertFalse(btn._enabled)
+    council = true
+    S.Refresh()
+    assertTrue(btn._enabled)
+    btn:Fire("OnClick")
+    assertEqual(asked, "bags")
+    RF.UnregisterCallback("LOOT_CMD", "test-bags")
+    RF.Loot, RF.GetModule = loot, getModule
+    S.Refresh()
+  end)
+
   test("/tk window: Overview's buttons are its own, and gone on the next page", function()
     reset()
     S.Open("overview")
