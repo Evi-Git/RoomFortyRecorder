@@ -1329,63 +1329,50 @@ test("Wave 6.1c Preview & Display: 5 anchors, looping countdown math, and group 
   assertEqual(Reminders.Display.GetSourceLabel("serverUnsupported"), "Server Update Needed")
 end)
 
-test("Wave 6.1c ReadyCheck Q17: VersionCheckerMatrix merges full roster, flags outdated & non-responders", function()
-  _G.RoomFortyDB = nil
-  RF.Profile.Init()
-  assertTrue(RF.ReadyCheck.AddTrackedAddon("Details"))
-  assertFalse(RF.ReadyCheck.AddTrackedAddon("details")) -- case-insensitive dedupe
-
-  local tracked = { "BigWigs", "NorthernSkyRaidTools" }
-  local roster = {
-    ["aegis-area52"] = { key = "aegis-area52", name = "Aegis-Area 52", classToken = "PALADIN", online = true },
-    ["healer-area52"] = { key = "healer-area52", name = "Healer-Area 52", classToken = "PRIEST", online = true },
-    ["silent-area52"] = { key = "silent-area52", name = "Silent-Area 52", classToken = "MAGE", online = true },
-    ["offline-area52"] = { key = "offline-area52", name = "Offline-Area 52", classToken = "WARRIOR", online = false },
-  }
+test("Version check: every raider has a row, and whoever needs something is on top, by addon, plan and loot", function()
+  local now, V = 1798500000 * 1000000, RF.VERSION
+  local function answer(ver, rev, loot)
+    return { ver = ver, plans = rev and 4 or 0, rev = rev or 0, hash = rev and "abc12345" or "none", loot = loot or "on" }
+  end
   local responses = {
-    ["aegis-area52"] = {
-      sender = "Aegis-Area 52", ver = RF.VERSION, plans = 4, rev = 2000, hash = "abc12345",
-      addons = { BigWigs = "431.0.0", NorthernSkyRaidTools = "12.1.33" },
-    },
-    ["healer-area52"] = {
-      sender = "Healer-Area 52", ver = "0.1.0", plans = 4, rev = 1500, hash = "def67890",
-      addons = { BigWigs = "430.0.0", NorthernSkyRaidTools = "12.1.33" },
-    },
+    fine = answer(V, now), lootoff = answer(V, now, "off"), lastweek = answer(V, now - 7), noplan = answer(V, nil),
+    old = answer("0.1.0", now), later = answer(V, now, "paused"), left = answer(V, now), gone = answer(V, now),
   }
-
-  local rows, stats = RF.ReadyCheck.BuildVersionMatrixRows(responses, roster, tracked)
-  assertEqual(stats.total, 4)
-  assertEqual(stats.responded, 2)
+  local roster = {}
+  for _, name in ipairs({ "Silent", "Old", "Noplan", "Lootoff", "Later", "Lastweek", "Gone", "Fine", "Away" }) do
+    roster[string.lower(name)] = { name = name .. "-Area52", online = name ~= "Away" and name ~= "Gone" }
+  end
+  local rows, stats = RF.ReadyCheck.BuildVersionMatrixRows(responses, roster)
+  local said = {}
+  for i, r in ipairs(rows) do
+    said[i] = table.concat({ r.name, r.state, r.rfText, r.planText, r.loot.text }, "|")
+  end
+  assertEqual(table.concat(said, "\n"), table.concat({
+    "Old|needs|0.1.0, out of date|Up to date|Yes",
+    "Silent|needs|No answer|—|No",
+    "Lastweek|needs|" .. V .. "|Out of date|Yes",
+    "Noplan|needs|" .. V .. "|Never synced|Yes",
+    "Lootoff|needs|" .. V .. "|Up to date|No, loot council is off",
+    "Fine|ready|" .. V .. "|Up to date|Yes",
+    "left|ready|" .. V .. "|Up to date|Yes",
+    "Later|ready|" .. V .. "|Up to date|Can't tell",
+    "Gone|offline|" .. V .. "|Up to date|Yes",
+    "Away|offline|Offline|—|—",
+  }, "\n"))
+  assertEqual(stats.total, 10)
+  assertEqual(stats.responded, 8)
   assertEqual(stats.outdated, 1)
-  assertEqual(stats.highestVer, RF.VERSION) -- the current addon, whatever its version
+  assertEqual(stats.highestVer, V) -- the current addon, whatever its version
 
-  -- Order: outdated first, then missing (online no response), then current, then offline
-  assertEqual(rows[1].name, "Healer")
-  assertEqual(rows[1].rfStatus, "outdated")
-  assertEqual(rows[1].planStatus, "outdated")
-  assertEqual(rows[1].addonCells[1].status, "outdated")
-
-  assertEqual(rows[2].name, "Silent")
-  assertEqual(rows[2].rfStatus, "missing")
-  assertEqual(rows[2].rfText, "No response")
-
-  assertEqual(rows[3].name, "Aegis")
-  assertEqual(rows[3].rfStatus, "current")
-  assertEqual(rows[3].planStatus, "current")
-  assertEqual(rows[3].addonCells[1].status, "current")
-
-  assertEqual(rows[4].name, "Offline")
-  assertEqual(rows[4].rfStatus, "offline")
-  assertEqual(rows[4].rfText, "Offline")
-
-  -- Q12 LivePush.GetStatusSummary returns plain-English count
-  local sum = Reminders.LivePush.GetStatusSummary()
-  assertTrue(string.find(sum, "Live overrides:", 1, true) ~= nil)
+  -- Nobody has a plan: then nobody lacks one.
+  rows = RF.ReadyCheck.BuildVersionMatrixRows({ a = { ver = V, plans = 0, rev = 0, hash = "abc", loot = "on" } }, { a = { name = "A" } })
+  assertEqual(rows[1].planText, "No plan yet")
+  assertEqual(rows[1].state, "ready")
 end)
 
 -- ---- 15. PR #284 Review Fixes (C1–C20): Pure Lua + Mocked-Frame IsWoW UI ---
 
-test("PR #284 C1/C2/C11/C20: ReadyCheck roster realm normalization, numeric versions, VER_REQ addons & remove", function()
+test("PR #284 C1/C2/C11/C20: ReadyCheck roster realm normalization, numeric versions & VER_REQ addons", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
 
@@ -1460,16 +1447,6 @@ test("PR #284 C1/C2/C11/C20: ReadyCheck roster realm normalization, numeric vers
   assertEqual(res.addons.WeakAuras, "5.19.0")
   assertEqual(res.addons.BigWigs, nil, "7th requested addon must be capped at 6")
   _G.C_AddOns = nil
-
-  -- C20: RemoveTrackedAddon + explicit error reason on cap of 6
-  assertTrue(RF.ReadyCheck.AddTrackedAddon("Details"))
-  assertTrue(RF.ReadyCheck.AddTrackedAddon("Plater"))
-  assertTrue(RF.ReadyCheck.AddTrackedAddon("OmniCD"))
-  local ok7, err7 = RF.ReadyCheck.AddTrackedAddon("Cell")
-  assertFalse(ok7)
-  assertTrue(type(err7) == "string" and string.find(err7, "Maximum of 6", 1, true) ~= nil)
-  assertTrue(RF.ReadyCheck.RemoveTrackedAddon("Plater"))
-  assertTrue(RF.ReadyCheck.AddTrackedAddon("Cell"))
 end)
 
 test("PR #284 C6/C12/C14/C15: Profile defaults on grid, legacy migrations, specProfiles prune & no barRoleGlyphs", function()
@@ -1538,6 +1515,7 @@ end)
 test("PR #284 C22: Overlapping /tk ver checks filter by reqId while accepting legacy 1.9.192 replies", function()
   _G.RoomFortyDB = nil
   RF.Profile.Init()
+  RF.Comms.SetInEncounter(false) -- an earlier test left a fight on
   RF.ReadyCheck.RunVersionCheck()
   local myReqId = RF.ReadyCheck.GetActiveVersionReqId()
   assertTrue(type(myReqId) == "string" and #myReqId > 0)
@@ -2972,7 +2950,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
   local MRem = MRF.GetModule("Reminders")
   MRF.Profile.Init()
 
-  test("Mocked IsWoW C2/C13: Track addon Enter works & CreateWindowShell hides before hooking OnHide", function()
+  test("Mocked IsWoW C13: CreateWindowShell hides before hooking OnHide", function()
     -- C13: onClose must NOT fire during CreateWindowShell construction
     local closedCount = 0
     local win = MRF.Widgets.CreateWindowShell({
@@ -2983,22 +2961,6 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     win:Show()
     win:Hide()
     assertEqual(closedCount, 1)
-
-    -- C2: pressing Enter in Version Matrix trackBox adds addon, clears text, clears focus without nil-global error
-    MRF.ReadyCheck.RunVersionCheck()
-    local vf = _G.RoomFortyVerFrame
-    assertTrue(vf ~= nil and vf.trackBox ~= nil)
-    vf.trackBox:SetFocus()
-    vf.trackBox:SetText("Details")
-    vf.trackBox:Fire("OnEnterPressed")
-    assertEqual(vf.trackBox:GetText(), "")
-    assertFalse(vf.trackBox:HasFocus())
-    local found = false
-    local tracked = MRF.ReadyCheck.GetTrackedAddons()
-    for i = 1, #tracked do
-      if tracked[i] == "Details" then found = true end
-    end
-    assertTrue(found, "Details should be added on Enter")
   end)
 
   test("Mocked IsWoW C3/C13/C18: Preview vs live HUD positions match pixel-for-pixel & respect core.snapSize", function()
@@ -3620,7 +3582,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertEqual(btn.label:GetText(), "Stop the test")
     btn:Fire("OnClick")
     assertFalse(MRem.Engine.IsTestRunning())
-    assertEqual(btn.label:GetText(), "Play a 30-second test")
+    assertEqual(btn.label:GetText(), "Play a test")
     _G.RoomFortySettingsFrame:Hide()
     for _, event in ipairs({ "SETTING_CHANGED", "PROFILE_CHANGED", "LIVE_TEST_CHANGED" }) do
       MRF.UnregisterCallback(event, MRF.Settings)

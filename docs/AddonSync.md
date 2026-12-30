@@ -265,11 +265,18 @@ list. It is **off** by default (`modules.Loot.enabled`); while off it
 registers no handlers and sends nothing. `/tk loot` shows the state, `/tk loot
 on|off` flips it, `/tk loot test` plays a made-up session that is never sent.
 
-`/tk ver` shows who has the addon, which version, and whether they can pass by
-themselves (Loot: On, Off, Not synced, Not loaded, Old version, or "?" when a
-newer addon answered something this version doesn't know). At a ready
-check the loot leader's addon asks the same without a window (`Check.lua`) and
-names in chat, to them only, whoever has to press Pass by hand.
+`/tk ver` (the Version check page) shows who has the addon, which version, how new
+their plan is, and whether they pass on loot by themselves, or why not ("Can't tell"
+when a newer addon answered something this version doesn't know). Whoever needs
+something is on top. At a ready check the loot leader's addon asks the same without
+the page (`Check.lua`) and names in chat, to them only, whoever has to press Pass by
+hand.
+
+`VER_REQ` is never sent or queued while the game holds messages back (a fight): the
+page says so and keeps the answers it has. Coming back to the page within 30 seconds
+doesn't ask again. Our request sends `addons = {}`; a request from an addon before
+0.2.13 that names addons still gets their versions, and one that names none gets those
+in `RoomFortyDB.trackedVersionAddons`.
 
 Answer buttons and the council list come from `Data.lua` `loot.setup`. Messages
 go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
@@ -470,6 +477,9 @@ Nothing is sent for it beyond `L_GIVEN`.
 - The menu always shows every page, in the same place. "Off" beside a page means its
   feature is off.
 - Rename a label freely, but keep the name it had in `old`: the search finds both.
+- Overview, Version check and Profiles draw content of their own above the settings:
+  `CONTENT` in `Settings.lua`, by page id. Overview's cards are its page's `cards`; the
+  version check draws itself in `ReadyCheck.lua` and again on `VERSION_CHECK_CHANGED`.
 - "Changed by me" lists what differs from the guild (typing "overrides" finds it too).
   A row, or a page's header, offers Reset, or Keep and Accept after a guild change.
 - `Settings.Open("timers")` opens a page by its `id`.
@@ -484,7 +494,7 @@ Nothing is sent for it beyond `L_GIVEN`.
 - Sixteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
   what was changed). `Theme.ListFonts` offers ours, the game's, then SharedMedia's; a
   file the game can't find falls back to Friz Quadrata. Never add a commercial font.
-- Settings, the timeline, the version check and the paste window can be dragged off
+- Settings, the timeline and the paste window can be dragged off
   the screen. Opening them again, or a `/reload`, brings them home; `/tk` on moved
   settings brings them back before it closes them. The loot windows remember their
   place, so they stay on the screen.

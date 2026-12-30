@@ -23,7 +23,10 @@ local function raid()
     end
   end, FILES)
   w = world
-  for _, c in ipairs(w.clients) do c.RF.ReadyCheck.RegisterHandlers() end
+  for _, c in ipairs(w.clients) do
+    c.RF.ReadyCheck.RegisterHandlers()
+    if c.env.RoomForty_Data then c.env.RoomForty_Data.bundleHash = "abcd1234" end
+  end
   lead.RF.Profile.SetOverride("loot.run", true)
   return w, lead, new, raider, officer
 end
@@ -57,13 +60,93 @@ test("6.2 check: the version check says who has loot on, off, without guild data
   for _, r in ipairs((RC.BuildVersionMatrixRows(RC.GetVersionResponses(), RC.CollectCurrentRoster(), {}))) do
     cells[r.name] = r.loot.text
   end
-  assertEqual(cells.Oldlead, "On")
-  assertEqual(cells.Newlead, "Off")
-  assertEqual(cells.Raider, "Not synced")
-  assertEqual(cells.Officer, "Not loaded")
-  assertEqual(cells.Older, "Old version")
-  assertEqual(cells.Silent, "—")
+  assertEqual(cells.Oldlead, "Yes")
+  assertEqual(cells.Newlead, "No, loot council is off")
+  assertEqual(cells.Raider, "No, never synced")
+  assertEqual(cells.Officer, "No, loot isn't loaded")
+  assertEqual(cells.Older, "No, addon too old")
+  assertEqual(cells.Silent, "No")
   assertEqual(cells.Gone, "—")
+end)
+
+test("6.9 check: in a fight nothing is asked, then or later, and the answers so far stay", function()
+  local w, lead = raid()
+  local RC = lead.RF.ReadyCheck
+  RC.RunVersionCheck(true)
+  W.deliver(w)
+  local id = RC.GetActiveVersionReqId()
+  w.log = {}
+  lead.RF.Comms.SetInEncounter(true)
+  RC.RunVersionCheck(true)
+  RC.OnPageOpened()
+  assertEqual(lead.RF.Comms.GetQueueLength(), 0)
+  assertEqual(RC.GetActiveVersionReqId(), id)
+  local view = RC.DescribeCheck()
+  assertTrue(view.warn and view.rest == "In a fight the game doesn't let addons ask. This is from just now.", view.rest)
+  assertEqual(#view.rows, #w.group)
+  assertTrue(view.rows[1].responded and view.rows[#view.rows].responded)
+  lead.RF.Comms.SetInEncounter(false)
+  W.advance(w, 30)
+  assertEqual(sentCount(w, "VER_REQ"), 0)
+end)
+
+test("6.9 check: the page counts who is ready once the raid had time to answer", function()
+  local w, lead, new = raid()
+  local RC = lead.RF.ReadyCheck
+  w.group[#w.group + 1] = "Silent"
+  new.RF.SetModuleEnabled("Loot", false)
+  RC.OnPageOpened()
+  W.deliver(w)
+  local view = RC.DescribeCheck()
+  assertEqual(view.rest, string.format("Asking. %d of %d have answered.", #w.group - 1, #w.group))
+  local waiting = nil
+  for _, r in ipairs(view.rows) do
+    if r.name == "Silent" then waiting = r.rfText .. r.loot.text end
+  end
+  assertEqual(waiting, "Waiting—")
+  W.advance(w, 7)
+  view = RC.DescribeCheck()
+  assertEqual(view.good, string.format("%d of %d are ready.", #w.group - 2, #w.group))
+  assertEqual(view.rest, "2 need something.")
+  w.offline.Silent = true
+  assertEqual(RC.DescribeCheck().rest, "1 needs something, 1 is offline.")
+  new.RF.SetModuleEnabled("Loot", true)
+  table.remove(w.group)
+  RC.RunVersionCheck(true)
+  W.deliver(w)
+  view = RC.DescribeCheck()
+  assertEqual(view.good .. view.rest, "Everyone is ready.", "nobody is silent, so there is nothing to wait for")
+end)
+
+test("6.9 check: coming back to the page soon doesn't ask the raid again", function()
+  local w, lead = raid()
+  local RC = lead.RF.ReadyCheck
+  w.log = {}
+  RC.OnPageOpened()
+  RC.OnPageOpened()
+  assertEqual(sentCount(w, "VER_REQ"), 1)
+  W.advance(w, 31)
+  RC.OnPageOpened()
+  assertEqual(sentCount(w, "VER_REQ"), 2)
+  RC.RunVersionCheck(true) -- Check again always asks
+  assertEqual(sentCount(w, "VER_REQ"), 3)
+end)
+
+test("6.9 check: a question the game holds back says so, and counts from when it is out", function()
+  local w, lead = raid()
+  local RC = lead.RF.ReadyCheck
+  w.group[#w.group + 1] = "Silent"
+  local throttled = true
+  local send = lead.env.C_ChatInfo.SendAddonMessage
+  lead.env.C_ChatInfo.SendAddonMessage = function(...) return throttled and 3 or send(...) end
+  RC.RunVersionCheck(true)
+  W.advance(w, 13)
+  assertTrue(string.find(RC.DescribeCheck().rest, "holding our question back", 1, true) ~= nil)
+  throttled = false
+  W.advance(w, 3)
+  assertTrue(string.find(RC.DescribeCheck().rest, "Asking.", 1, true) ~= nil, RC.DescribeCheck().rest)
+  W.advance(w, 7)
+  assertEqual(RC.DescribeCheck().rest, "1 needs something.")
 end)
 
 test("6.2 check: at a ready check the loot leader hears who can't pass, nobody else does", function()
@@ -185,9 +268,9 @@ test("6.2 check: an answer only a later addon knows is not called an old version
     return rows[1].loot.text, lead.Loot.Check.Describe(rows)
   end
   local text, gap = row("paused")
-  assertEqual(text, "?")
+  assertEqual(text, "Can't tell")
   assertEqual(gap, nil)
   text, gap = row(nil)
-  assertEqual(text, "Old version")
+  assertEqual(text, "No, addon too old")
   assertEqual(gap, "old addon: Later")
 end)

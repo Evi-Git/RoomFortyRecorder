@@ -269,6 +269,31 @@ function Engine.ListAvailableBosses()
   return list
 end
 
+--- This raid week's plan in numbers, for Overview: `bosses`, `mine` (reminders this
+--- raider gets, over all of them) and `changedAt` (its last edit, server time).
+--- `older`: with no plan for this week, an earlier one plays.
+function Engine.WeekSummary()
+  local PlanMerge = Reminders.PlanMerge
+  local identity = RF.GetPlayerIdentity()
+  local out = { bosses = 0, mine = 0, changedAt = nil, older = false }
+  local liveWeek, counted = PlanMerge.CurrentRaidWeek(), {}
+  for _, boss in ipairs(Engine.ListAvailableBosses()) do
+    local plan, _, timeline = PlanMerge.SelectActivePlan(boss.encounterId, boss.difficultyId)
+    if plan and boss.isCurrentWeek then
+      if not counted[boss.encounterId] then -- once for Heroic and Mythic
+        counted[boss.encounterId] = true
+        out.bosses = out.bosses + 1
+      end
+      out.mine = out.mine + #PlanMerge.CompilePlan(plan, timeline, identity, { bossKey = boss.key })
+      local changedAt = (tonumber(plan.planRev) or 0) / 1000000
+      if changedAt > (out.changedAt or 0) then out.changedAt = changedAt end
+    elseif plan and type(plan.week) == "string" and liveWeek and plan.week < liveWeek then
+      out.older = true
+    end
+  end
+  return out
+end
+
 --- Switch active boss plan manually via `/tk boss [id|next]` (C17).
 function Engine.SelectBoss(arg)
   local bosses = Engine.ListAvailableBosses()

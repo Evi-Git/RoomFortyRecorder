@@ -36,6 +36,11 @@ t.mocked(function(env)
       if r.label:GetText() == label then return r end
     end
   end
+  local function card(label)
+    for _, c in ipairs(window().content.overview.cards) do
+      if c.label:GetText() == label then return c end
+    end
+  end
   local function search(text)
     local box = window().searchBox
     box:SetText(text)
@@ -73,7 +78,7 @@ t.mocked(function(env)
     for _, page in ipairs(P.PAGES) do
       S.Open(page.id)
       assertEqual(window().pageHead.title:GetText(), page.label)
-      local want = #P.QuerySchema({ page = page.id }) - (page.master and 1 or 0) + #(page.shows or {})
+      local want = page.cards and 0 or #P.QuerySchema({ page = page.id }) - (page.master and 1 or 0)
       assertEqual(#rows(), want, page.id)
       local bottom = 0
       for _, r in ipairs(rows()) do
@@ -102,6 +107,7 @@ t.mocked(function(env)
       end
       return table.concat(out, " ")
     end
+    for _, btn in ipairs(window().navButtons) do btn:Fire("OnClick") end
     local before, made, real = places(), 0, _G.CreateFrame
     _G.CreateFrame = function(...) made = made + 1; return real(...) end
     for _, btn in ipairs(window().navButtons) do
@@ -292,7 +298,7 @@ t.mocked(function(env)
     assertFalse(head.toggle:IsShown() or head.resetBtn:IsShown())
     -- One switch for all of these is on another page, so the page says so.
     S.Open("overview")
-    row("Group and comfort tools").toggle:Fire("OnClick")
+    card("Group and comfort tools").toggle:Fire("OnClick")
     assertFalse(P.Get("modules.QoL.enabled"))
     for _, id in ipairs({ "invites", "drops", "fight", "repair", "combatlog" }) do
       assertEqual(navButton(id).tag:GetText(), "Off", id)
@@ -342,6 +348,171 @@ t.mocked(function(env)
     assertFalse(window():IsShown())
     local timeline = _G.RoomFortyTimelineFrame
     if timeline then timeline:Hide() end
+  end)
+
+  test("/tk window: Overview has a card for each main switch, with Reset, Keep and Accept", function()
+    reset()
+    S.Open("overview")
+    local cards = window().content.overview.cards
+    assertEqual(#cards, 6)
+    for _, c in ipairs(cards) do assertTrue(P.GetItem(c.entry[1]).kind == "toggle" and c.icon ~= nil) end
+    local c = card("Raid note")
+    assertEqual(c.desc:GetText(), "Assignments as a list")
+    assertFalse(c.resetBtn:IsShown())
+    c.toggle:Fire("OnClick")
+    assertFalse(P.Get("note.enabled"))
+    assertEqual(navButton("note").tag:GetText(), "Off")
+    assertTrue(c.resetBtn:IsShown())
+    c.resetBtn:Fire("OnClick")
+    assertTrue(P.Get("note.enabled") and c.toggle:GetValue())
+
+    _G.RoomForty_Data = { schemaVersion = 1, guildDefaults = { ["note.enabled"] = true } }
+    P.SyncGuildDefaults()
+    P.SetOverride("note.enabled", false)
+    P.GetActiveProfile().guildSnapshot["note.enabled"] = false
+    S.Refresh()
+    assertEqual(c.prov:GetText(), "Guild updated: now On")
+    assertTrue(c.keepBtn:IsShown() and c.acceptBtn:IsShown())
+    assertFalse(c.desc:IsShown(), "the guild's line takes its place")
+    c.acceptBtn:Fire("OnClick")
+    assertTrue(P.Get("note.enabled") and c.desc:IsShown())
+    -- The search still finds the one switch that is only here, as a row.
+    search("comfort tools")
+    assertTrue(row("Group and comfort tools") ~= nil)
+    assertFalse(window().content.overview:IsShown())
+    reset()
+  end)
+
+  test("/tk window: Overview says what this week's plan has, how old it is and how much is mine", function()
+    reset()
+    local Engine = RF.GetModule("Reminders").Engine
+    local PM = RF.GetModule("Reminders").PlanMerge
+    local realNow, realId = RF.ServerTime, RF.GetPlayerIdentity
+    local now = 1798545600 -- Tue 2026-12-29, 12:00 UTC: still the week of the 22nd
+    RF.ServerTime = function() return now end
+    RF.GetPlayerIdentity = function()
+      return { name = "Aegis", nameRealm = "Aegis-Area52", key = "aegis-area52", classToken = "PALADIN", classId = 2, specId = 65, role = "healer", range = "melee", subgroup = 1 }
+    end
+    local function line()
+      S.Open("overview")
+      return window().content.overview.plan.line:GetText()
+    end
+    assertEqual(line(), "Not synced yet. Run the Toolkit app, then type /reload.")
+    local week = PM.CurrentRaidWeek(now)
+    assertEqual(week, "2026-12-22")
+    local function plan(enc, diff, ofWeek, hoursAgo)
+      return {
+        encounterId = enc, difficultyId = diff, week = ofWeek, planRev = (now - hoursAgo * 3600 - 60) * 1000000 + 1,
+        rows = {
+          a = { name = "Aegis", realm = "Area 52", key = "aegis-area52", class = "PALADIN" },
+          b = { name = "Other", realm = "Area 52", key = "other-area52", class = "MAGE" },
+        },
+        cds = { c1 = { row = "a", spellId = 31821, t = 20, timer = "pull" }, c2 = { row = "b", spellId = 45438, t = 30, timer = "pull" } },
+        notes = {},
+      }
+    end
+    local data = { schemaVersion = 1, week = week, plans = {
+      plan(3001, 15, week, 50), plan(3001, 16, week, 3), plan(3002, 16, week, 30), plan(3003, 16, "2026-12-29", 1),
+    } }
+    _G.RoomForty_Data = data
+    assertEqual(line(), "2 bosses, changed 3 hours ago. 3 reminders for you.")
+    -- Hiding one of mine takes it out of the count.
+    PM.SetOverride("3002-16", "cd:c1", { hidden = true })
+    assertEqual(line(), "2 bosses, changed 3 hours ago. 2 reminders for you.")
+    PM.ClearOverride("3002-16", "cd:c1")
+    data.plans = { plan(3001, 16, "2026-12-15", 200) }
+    assertEqual(line(), "No plan for this week yet. Until there is one, the last one plays.")
+    data.plans = {}
+    assertEqual(line(), "No plan for this week yet.")
+    data.status = "serverUnsupported"
+    assertEqual(line(), "The guild server needs an update. Tell an officer.")
+    RF.ServerTime, RF.GetPlayerIdentity = realNow, realId
+    assertTrue(type(Engine.WeekSummary().bosses) == "number")
+    reset()
+  end)
+
+  test("/tk window: Overview's buttons are its own, and gone on the next page", function()
+    reset()
+    S.Open("overview")
+    local actions = window().actions
+    for _, id in ipairs({ "timeline", "test", "version" }) do assertTrue(actions[id]:IsShown(), id) end
+    actions.version:Fire("OnClick")
+    assertEqual(window().pageHead.title:GetText(), "Version check")
+    for _, id in ipairs({ "timeline", "test", "version" }) do assertFalse(actions[id]:IsShown(), id) end
+    S.Open("timeline")
+    assertTrue(actions.timeline:IsShown())
+    assertFalse(actions.test:IsShown())
+  end)
+
+  test("/tk ver opens the page and asks once; Only show those, Check again", function()
+    reset()
+    local RC, C = RF.ReadyCheck, RF.Comms
+    local old = {}
+    for _, g in ipairs({ "IsInRaid", "IsInGroup", "GetNumGroupMembers", "GetRaidRosterInfo", "C_Timer" }) do old[g] = _G[g] end
+    local names = { "Tester", "Bravo", "Charlie", "Delta" }
+    _G.IsInRaid = function() return true end
+    _G.IsInGroup = _G.IsInRaid
+    _G.GetNumGroupMembers = function() return #names end
+    _G.GetRaidRosterInfo = function(i) return names[i] .. "-Area52", 0, 1, 90, "Mage", "MAGE", nil, true end
+    local timers, asked, realSend = {}, 0, C.Send
+    _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+    C.Send = function(kind, _, _, _, onSent)
+      if kind == "VER_REQ" then asked = asked + 1; onSent() end
+      return 1, 1, 1
+    end
+    C.SetInEncounter(false)
+    window():Hide()
+    _G.SlashCmdList.ROOMFORTY("ver")
+    assertTrue(window():IsShown())
+    assertEqual(_G.RoomFortyVerFrame, nil, "the old window is gone")
+    assertEqual(asked, 1)
+    local page = window().content.version
+    local function shown()
+      local out = {}
+      for _, r in ipairs(page.rows) do
+        if r:IsShown() then out[#out + 1] = r.cells[1]:GetText() end
+      end
+      return table.concat(out, " ")
+    end
+    local V = RF.VERSION
+    local function answer(name, ver, loot)
+      RC.HandleVersionResponse({ ver = ver, plans = 1, rev = 0, hash = "x", loot = loot, reqId = RC.GetActiveVersionReqId() }, name .. "-Area52")
+    end
+    answer("Tester", V, "on")
+    answer("Bravo", V, "on")
+    answer("Charlie", V, "off")
+    assertEqual(page.rest:GetText(), "Asking. 3 of 4 have answered.")
+    assertFalse(page.onlyBtn:IsShown(), "nobody can tell yet")
+    assertEqual(shown(), "Charlie Delta Bravo Tester", "a known problem, then whoever we wait for")
+    for _, fn in ipairs(timers) do fn() end
+    assertEqual(page.good:GetText() .. " " .. page.rest:GetText(), "2 of 4 are ready. 2 need something.")
+    assertEqual(shown(), "Delta Charlie Bravo Tester")
+    assertEqual(page.onlyBtn.label:GetText(), "Only show those 2")
+    page.onlyBtn:Fire("OnClick")
+    assertEqual(shown(), "Delta Charlie")
+    assertTrue(window().scrollWrap.child:GetHeight() >= page:GetHeight())
+    page.againBtn:Fire("OnClick")
+    assertEqual(asked, 2)
+    assertTrue(page.onlyBtn:IsShown(), "the filter stays while the raid answers")
+    page.onlyBtn:Fire("OnClick")
+    -- In a fight: no question, a line that says why, and the rows stay.
+    C.SetInEncounter(true)
+    local before = shown()
+    page.againBtn:Fire("OnClick")
+    assertEqual(asked, 2)
+    assertEqual(shown(), before)
+    assertTrue(string.find(page.rest:GetText(), "In a fight", 1, true) ~= nil)
+    C.SetInEncounter(false)
+    -- An answer that comes in on another page draws nothing there.
+    S.Open("note")
+    answer("Delta", V, "on")
+    assertFalse(page:IsShown())
+    C.Send = realSend
+    for g, v in pairs(old) do _G[g] = v end
+    for _, g in ipairs({ "IsInRaid", "IsInGroup", "GetNumGroupMembers", "GetRaidRosterInfo" }) do
+      if old[g] == nil then _G[g] = nil end
+    end
+    reset()
   end)
 
   test("/tk window: the profile picker is on Profiles", function()
