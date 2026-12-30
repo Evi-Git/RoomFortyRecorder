@@ -441,18 +441,18 @@ local function confirmRoll(rollID, rollType)
   after(0, hide)
 end
 
---- The roll window closes. [VERIFY]: it does so as soon as the server has our
---- roll. Closing because time ran out, or after a pass, doesn't count.
-local function cancelRoll(rollID)
+--- A roll is over for us. `sure`: the game said that it has our Need.
+local function rollOver(rollID, sure)
   rollID = int(rollID)
   if not rollID then return end
   local r = open[rollID]
   -- Lead lost since? `flush` says so instead of posting.
-  if r and (r.mine or r.waits) and not r.done and rolled[rollID] and rolled[rollID] ~= PASS then
-    local intime = RF.Now() < r.expires - EXPIRY_MARGIN
+  if r and (r.mine or r.waits) and not r.done and (sure or rolled[rollID] and rolled[rollID] ~= PASS) then
+    local timed = sure or r.timed
+    local intime = sure or RF.Now() < r.expires - EXPIRY_MARGIN
     if r.waits then
-      r.landed = not r.timed and "unsure" or intime and "sure" or nil -- `decide` goes on with it
-    elseif not r.timed then
+      r.landed = not timed and "unsure" or intime and "sure" or nil -- `decide` goes on with it
+    elseif not timed then
       RF.PrintError(UNSURE)
     elseif intime then
       confirmed(rollID, r)
@@ -462,6 +462,18 @@ local function cancelRoll(rollID)
   retry[rollID] = nil
   -- Closed before we could read it: only the leader's word on it still matters.
   if unread[rollID] then unread[rollID] = math.min(unread[rollID], RF.Now() + WORD_TTL) end
+end
+
+--- The roll window closes: the server has our roll. Closing because time ran out, or
+--- after a pass, doesn't count.
+local function cancelRoll(rollID)
+  rollOver(rollID, false)
+end
+
+--- The server has our Need. The game's window then shows the number for 5 seconds and
+--- closes by itself, without CANCEL_LOOT_ROLL: waiting for that, nobody ever passed.
+local function needRoll(rollID)
+  rollOver(rollID, true)
 end
 
 --- Rolls still up after a /reload or a disconnect. The leader rolls on those not
@@ -497,6 +509,7 @@ local EVENTS = {
   START_LOOT_ROLL = startRoll,
   CONFIRM_LOOT_ROLL = confirmRoll,
   CANCEL_LOOT_ROLL = cancelRoll,
+  MAIN_SPEC_NEED_ROLL = needRoll,
   PLAYER_ENTERING_WORLD = lookAgain,
   GROUP_LEFT = function() saidPug = false end, -- the next raid is another one
 }

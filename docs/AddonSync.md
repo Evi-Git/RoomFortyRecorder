@@ -336,8 +336,10 @@ on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
 
 - **Loot leader** (`Loot.Running()`): rolls Need, else Greed, else Transmog on
   tier and context tokens and on epic or better gear, and confirms the
-  bind-on-pickup question for those rolls only. A roll counts once its window
-  closes before its time is up. None allowed: one chat line, nobody is told.
+  bind-on-pickup question for those rolls only. A roll counts once the game
+  has it: `MAIN_SPEC_NEED_ROLL` for a Need (its window then closes by itself, without
+  `CANCEL_LOOT_ROLL`), else its window closing before its time is up. None allowed: one
+  chat line, nobody is told.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
   sends one `L_ROLL` per item and opens one session per boss. The boss is the
   last kill of the past 10 minutes, else 0. A later roll opens another session.

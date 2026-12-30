@@ -1,7 +1,8 @@
 -- 6.2 loot: tests for RoomForty_Loot/Rolls.lua. Loaded by test_lua.lua.
 -- Each simulated raider has a made-up copy of the game's roll API: rolls show
--- up, a bind-on-pickup roll asks to be confirmed, and the window closes once the
--- "server" has the roll.
+-- up, a bind-on-pickup roll asks to be confirmed, and once the "server" has the roll
+-- the window closes. For a Need the game says so with MAIN_SPEC_NEED_ROLL and closes its
+-- window by itself, without CANCEL_LOOT_ROLL (Blizzard's GroupLootFrame.lua).
 local t = ...
 local test, assertEqual, assertTrue, assertFalse = t.test, t.assertEqual, t.assertTrue, t.assertFalse
 local W = t.world
@@ -66,9 +67,15 @@ local function game(env, c)
     return ids
   end
   env.GetLootRollTimeLeft = function() return 60000 end
-  local function registered(id)
+  local function registered(id, rollType)
     c.items[id].answered = true
-    env.C_Timer.After(0, function() c.fire("CANCEL_LOOT_ROLL", id) end)
+    env.C_Timer.After(0, function()
+      if rollType == 1 and not c.offspec then
+        c.fire("MAIN_SPEC_NEED_ROLL", id, 55, true)
+      else
+        c.fire("CANCEL_LOOT_ROLL", id)
+      end
+    end)
   end
   env.RollOnLoot = function(id, rollType)
     c.rolls[#c.rolls + 1] = id .. ":" .. rollType
@@ -77,12 +84,12 @@ local function game(env, c)
     if rollType ~= 0 and c.confirmNeeded then
       env.C_Timer.After(0, function() c.fire("CONFIRM_LOOT_ROLL", id, rollType) end)
     else
-      registered(id)
+      registered(id, rollType)
     end
   end
   env.ConfirmLootRoll = function(id, rollType)
     c.confirms[#c.confirms + 1] = id .. ":" .. rollType
-    registered(id)
+    registered(id, rollType)
   end
   env.StaticPopup_Hide = function(which, id) c.hidden[#c.hidden + 1] = which .. ":" .. id end
   env.hooksecurefunc = function(name, fn)
@@ -198,6 +205,34 @@ test("6.2 rolls: the leader rolls Need, else Greed, else Transmog, and confirms 
   assertEqual(#old.confirms, 3, "a roll we didn't make, or another type, is left to the player")
   old.fire("CONFIRM_LOOT_ROLL", 9, 1)
   assertEqual(old.confirms[4], "9:1")
+end)
+
+test("6.2 rolls: the raid passes as soon as the game has the leader's roll, whichever way it says so", function()
+  for _, how in ipairs({ "need", "offspec", "greed", "both" }) do
+    local w, old, _, raider, _, all = raid()
+    old.offspec = how == "offspec"
+    drop(all, 1, RING, how == "greed" and { need = false, greed = true } or nil)
+    W.advance(w, 1)
+    if how == "both" then old.fire("CANCEL_LOOT_ROLL", 1) end
+    W.advance(w, 15)
+    assertEqual(list(raider.rolls), "1:0", how)
+    assertEqual(rollWords(w), 1, how .. ": said once")
+    assertEqual(#sessions(old), 1, how)
+    assertEqual(contents(sessions(old)[1]), "900001x1", how)
+  end
+end)
+
+test("6.2 rolls: with no end time from the game, a Need it confirms is still sure", function()
+  local w, old, _, raider = raid()
+  W.advance(w, 5)
+  for _, c in ipairs({ old, raider }) do c.items[1] = { link = link(RING), name = "x", quality = 4, need = true } end
+  old.env.GetLootRollTimeLeft = function() return nil end
+  old.fire("PLAYER_ENTERING_WORLD")
+  raider.fire("PLAYER_ENTERING_WORLD")
+  W.advance(w, 15)
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(#sessions(old), 1)
+  assertEqual(said(old, "Can't tell if your roll"), 0)
 end)
 
 test("6.2 rolls: a pug's loot is left alone, whoever leads it, and a mostly-guild raid's is not", function()
