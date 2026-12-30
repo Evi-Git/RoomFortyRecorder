@@ -414,8 +414,9 @@ Nothing is sent for it beyond `L_GIVEN`.
   estimate.
 - On `TRADE_SHOW` with a winner, up to 6 of their items go in, looked at again after 0.5
   and 1.5 s for one the game refused, and so does one they win while it is open. Nothing
-  is added once someone has accepted, except a new award; nobody's trade is
-  accepted for them. A copy counts as handed over on `ERR_TRADE_COMPLETE`, or,
+  is added while someone has accepted: a new award then waits for the next trade. An item
+  shows in its trade slot only once the server has it; until then its locked bag item counts
+  as put in. Nobody's trade is accepted for them. A copy counts as handed over on `ERR_TRADE_COMPLETE`, or,
   without it, when it has left the bags after the trade closed.
 - Warnings at 30 and 10 minutes are chat lines on the holder's and the loot
   leader's own screens, never in combat.

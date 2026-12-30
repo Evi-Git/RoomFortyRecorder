@@ -16,6 +16,7 @@ local STALE = 4 * 3600 -- this long past the deadline it leaves the list
 local ROW_KEEP, ROW_MAX = 30 * 24 * 3600, 500
 local TRADE_SLOTS = 6
 local REFILL = { 0.5, 1.5 } -- seconds after a trade opened to look for what the game didn't take
+local MOVING = 0.4 -- an item just put in may not look locked yet; below the first REFILL
 local TELL_AFTER, TELL_AGAIN = 2, 5 -- time to undo a wrong click; between tries while chat is locked
 local LAST_BAG = 5 -- the five bags and the reagent bag
 
@@ -433,23 +434,44 @@ local function slotLinks()
   return out
 end
 
+--- What we put in that the game hasn't shown in its slot yet, by trade slot. Its bag item
+--- stays locked until then; unlocked again, the game refused it.
+local function stillMoving()
+  local moving, locked = trade.moving, nil
+  for slot, m in pairs(moving) do
+    if slotLink(slot) then
+      moving[slot] = nil
+    elseif RF.Now() - m.at >= MOVING then
+      if not locked then
+        locked = {}
+        for _, b in ipairs(bagItems()) do
+          if b.locked then locked[b.bag .. ":" .. b.slot] = b.id end
+        end
+      end
+      if locked[m.from] ~= m.id then moving[slot] = nil end
+    end
+  end
+  return moving
+end
+
 --- Put into the open trade what its partner won, as far as six slots go.
 function Trades.Fill(quiet)
   if not trade or not trade.partner or busy() or not Loot.IsEnabled() then return 0 end
   if type(CursorHasItem) ~= "function" or CursorHasItem() then return 0 end
   if not (C_Container and C_Container.PickupContainerItem and ClickTradeButton) then return 0 end
   Trades.Scan()
-  local free, already = {}, {}
+  local free, already, used, moving = {}, {}, {}, stillMoving()
   for slot = 1, TRADE_SLOTS do
-    local link = slotLink(slot)
-    if link then
-      local id = Setup.ItemId(link) or 0
+    local link, m = slotLink(slot), moving[slot]
+    if link or m then
+      local id = m and m.id or Setup.ItemId(link) or 0
       already[id] = (already[id] or 0) + 1
+      if m then used[m.from] = true end
     else
       free[#free + 1] = slot
     end
   end
-  local used, placed, over = {}, 0, 0
+  local placed, over = 0, 0
   local owed, others = myRealEntries(), {}
   for _, e in ipairs(owed) do
     if e.winner ~= trade.partner and bags[e.key] then others[bags[e.key]] = true end
@@ -480,6 +502,7 @@ function Trades.Fill(quiet)
             else
               used[id2] = true
               placed = placed + 1
+              moving[free[placed]] = { id = b.id, from = id2, at = RF.Now() }
               break
             end
           end
@@ -598,7 +621,8 @@ local function tradeShow()
   name, realm = plain(name), plain(realm)
   if not name then return end
   if not realm or realm == "" then realm = plain(GetNormalizedRealmName and GetNormalizedRealmName()) or "" end
-  trade = { partner = RF.AddonKey(name, realm), name = name, before = bagCounts(), slots = slotLinks(), theirs = {} }
+  trade = { partner = RF.AddonKey(name, realm), name = name, before = bagCounts(), slots = slotLinks(), theirs = {},
+    moving = {} }
   Trades.Fill()
   watchTrade()
   -- What we could have given, while it is all still in the bags.
@@ -608,15 +632,16 @@ local function tradeShow()
   local t = trade
   for _, wait in ipairs(C_Timer and C_Timer.After and REFILL or {}) do
     C_Timer.After(wait, function()
-      if trade == t and not t.closed and not t.accepted then Trades.Fill(true) end
+      if trade == t and not t.closed and not t.agreed then Trades.Fill(true) end
     end)
   end
 end
 
---- Did the open trade's partner just win another one of ours? Then it goes in too.
+--- Did the open trade's partner just win another one of ours? Then it goes in too, unless
+--- somebody has accepted: then it's for the next trade.
 local function wonMore()
   local t = trade
-  if not t or not t.partner or t.closed or not Loot.IsEnabled() then return false end
+  if not t or not t.partner or t.closed or t.agreed or not Loot.IsEnabled() then return false end
   for _, e in ipairs(myRealEntries()) do
     if e.winner == t.partner and not t.theirs[e.key] then return true end
   end
@@ -645,7 +670,11 @@ local function sayAward(k)
     return
   end
   -- The game allows no chat from addons in a pull.
-  if RF.Comms.IsLockedDown() then return C_Timer.After(TELL_AGAIN, function() sayAward(k) end) end
+  if RF.Comms.IsLockedDown() then
+    return C_Timer.After(TELL_AGAIN, function()
+      if telling[k] == w then sayAward(k) end -- else a newer award has its own moment
+    end)
+  end
   telling[k] = nil
   local d, roster = Loot.Items.Describe(s.items[w.i].l), Loot.Roster()
   local text
@@ -988,7 +1017,11 @@ function Trades.OnEvent(event, a, b)
   elseif event == "TRADE_PLAYER_ITEM_CHANGED" then
     if trade and not trade.closed and plain(a) then trade.slots[a] = slotLink(a) end
   elseif event == "TRADE_ACCEPT_UPDATE" then
-    if trade and not trade.closed and (plain(a) == 1 or plain(b) == 1) then trade.accepted = slotLinks() end
+    if trade and not trade.closed then
+      trade.agreed = plain(a) == 1 or plain(b) == 1
+      -- Kept when it is taken back: a trade only goes through on the latest one.
+      if trade.agreed then trade.accepted = slotLinks() end
+    end
   elseif event == "UI_INFO_MESSAGE" then
     local message = plain(b)
     if message and message == _G.ERR_TRADE_COMPLETE then
