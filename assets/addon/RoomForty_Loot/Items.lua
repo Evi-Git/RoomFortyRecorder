@@ -34,6 +34,7 @@ local SLOT_NAME = {
   INVTYPE_WEAPONMAINHAND = "Main hand", INVTYPE_WEAPONOFFHAND = "Off hand", INVTYPE_HOLDABLE = "Off hand",
   INVTYPE_SHIELD = "Shield", INVTYPE_RANGED = "Ranged weapon", INVTYPE_RANGEDRIGHT = "Ranged weapon",
 }
+local NO_LOOK = { INVTYPE_NECK = true, INVTYPE_FINGER = true, INVTYPE_TRINKET = true }
 local TOKEN_SLOT = { HEAD = 1, SHOULDER = 3, CHEST = 5, HAND = 10, LEGS = 7 }
 local TOKEN_NAME = {
   HEAD = "Head token", SHOULDER = "Shoulder token", CHEST = "Chest token", HAND = "Hand token",
@@ -122,6 +123,12 @@ function Items.CanUse(itemString, classToken)
   end
   local has = call(C_Item and C_Item.DoesItemContainSpec, itemString, class)
   return has ~= false or RF.IsSecret(has)
+end
+
+--- Is there a look to collect? Trinkets, rings and necks have none, nor does what isn't worn.
+function Items.HasLook(itemString)
+  local d = Items.Describe(itemString)
+  return not d.token and #d.slots > 0 and not NO_LOOK[d.equipLoc]
 end
 
 local function levelIn(slot)
