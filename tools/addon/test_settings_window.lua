@@ -440,6 +440,9 @@ t.mocked(function(env)
     assertEqual(line(), "No plan for this week yet.")
     data.plans = {}
     assertEqual(line(), "No plan for this week yet.")
+    _G.RoomForty_Data = nil
+    assertEqual(line(), "Not synced yet. Run the Toolkit app, then type /reload.")
+    _G.RoomForty_Data = data
     -- A pushed note says no week: it is for now.
     db.livePush["3001-16"].week = nil
     assertEqual(line(), "1 boss, changed 1 hour ago. 1 reminder for you.")
