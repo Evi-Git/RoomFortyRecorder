@@ -287,6 +287,7 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 | `L_ITEMSTATE` | `s, i, o, q` | council with lead or assist |
 | `L_CLOSE` | `s, q` | council with lead or assist |
 | `L_LEAD` | `c, q` | the current loot leader |
+| `L_RUN` | `on` | council: their addon rolls for the raid, or stopped |
 | `L_SYNC` | `s?` | anyone in the group (once per login or group join) |
 | `L_STATE` | see below | council |
 
@@ -331,17 +332,23 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 ### Rolls
 
 `RoomForty_Loot/Rolls.lua`. Only in Normal, Heroic and Mythic raid instances
-(difficulty 14, 15, 16). The only failure it must never have is everyone passing
-on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
+(difficulty 14, 15, 16). Raiders get no window to roll in: they trust the loot
+leader's addon and pass at once. Not trusted: a leader who may not be able to roll, as
+a drop that everyone passes and nobody rolled for is gone.
 
 - **Loot leader** (`Loot.Running()`): rolls Need, else Greed, else Transmog on
   tier and context tokens and on epic or better gear, and confirms the
-  bind-on-pickup question for those rolls only. A roll counts once the game
-  has it: `MAIN_SPEC_NEED_ROLL` for a Need (its window then closes by itself, without
-  `CANCEL_LOOT_ROLL`), else its window closing before its time is up. None allowed: one
-  chat line, nobody is told.
+  bind-on-pickup question for those rolls only. A roll counts once the
+  game's own loot history has it (`C_LootHistory`, `playerRollState`), and is told to the
+  raid then. The window events prove nothing: a Need closes its window without
+  `CANCEL_LOOT_ROLL`, others close while `RollOnLoot` still runs. None allowed: one chat
+  line, nobody is told.
+- **Passing at once** (Evi, 12-30): a leader whose addon rolls for the raid says so with
+  `L_RUN` (`on`), on a change, at a ready check and when someone joins. Raiders then pass
+  the same drops as soon as they show, unless the leader is offline or not near. Without
+  `L_RUN` (an older addon) they wait for the word of each roll, as below.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
-  sends one `L_ROLL` per item and opens one session per boss. The boss is the
+  opens one session per boss, and sends `L_ROLL` for drops not told yet. The boss is the
   last kill of the past 10 minutes, else 0. A later roll opens another session.
 - **Everyone else:** `L_ROLL` names an item and a count, not a roll, so per item
   they count the windows seen (rolled by hand or not) and the drops the leader
@@ -350,15 +357,14 @@ on a drop nobody rolled for, so every doubt leaves the game's roll window alone.
   still up are counted again) and survive a `/reload`. `L_ROLL` still unsent
   after 60 s is dropped.
 - A pass by hand (or by another addon) after our Need means the roll is not ours.
-  A window closing within 2 s of its end has timed out.
 - **Item strings** in `L_ROLL` and sessions have the link level and spec fields
   blank, as those differ per viewer. Match bag items with
   `Loot.Rolls.ItemString(link)`.
 - **`/reload`:** `RoomFortyDB.lootRolls` holds the last kill, won drops not in a
   session yet, the roll ids dealt with and what was seen per item, one table per
   character; rolls still up are picked up again. Saved drops wait up to 30 s for
-  the roster to say we lead again. Lost: a roll the server registered but whose
-  window had not closed before the reload, a word that was not heard, and unsaved
+  the roster to say we lead again. Lost: a roll the server registered but we
+  had not found in the history before the reload, a word that was not heard, and unsaved
   data after a crash or disconnect. Those go by hand.
 - Losing the lead or switching off stops rolling and posting at once; drops won
   and not in a session are reported in chat.

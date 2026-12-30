@@ -485,6 +485,7 @@ test_("6.2b popup: the test session works with the module off and sends nothing"
   c.env.known = {} -- the test session's items don't exist in the game
   c.env.C_Item.DoesItemContainSpec = function() return false end -- as for an item it can't load
   c.RF.SetModuleEnabled("Loot", false)
+  W.advance(w, 3) -- what was said on joining
   w.log = {}
   c.Loot.Command("test")
   W.advance(w, 1)
