@@ -396,7 +396,8 @@ actions above, so their sender checks apply.
 - Opens by itself for characters on the council list (assist or not) when a
   session with drops appears, and for a session under 12 hours old still open
   after a `/reload`. Never for anyone else; a test session opens for whoever
-  started it. `/tk loot council` opens it again.
+  started it. `/tk loot open` or `/tk loot council` opens it again; for a raider `open`
+  brings back the window to answer in.
 - Hides during a boss pull, when nothing can be sent, then comes back. It stays
   open on trash: that is when loot is decided.
 - Open sessions come first in the switcher, then those closed in the last 12
@@ -425,11 +426,17 @@ Nothing is sent for it beyond `L_GIVEN`.
   `e`, or its opening time + 2 h, as "about".
 - The loot leader also sees, read-only, what others hold, always with that
   estimate.
-- On `TRADE_SHOW` with a winner, up to 6 of their items go in; nobody's trade is
+- On `TRADE_SHOW` with a winner, up to 6 of their items go in, looked at again after 0.5
+  and 1.5 s for one the game refused, and so does one they win while it is open. Nothing
+  is added once someone has accepted, except a new award; nobody's trade is
   accepted for them. A copy counts as handed over on `ERR_TRADE_COMPLETE`, or,
   without it, when it has left the bags after the trade closed.
 - Warnings at 30 and 10 minutes are chat lines on the holder's and the loot
   leader's own screens, never in combat.
+- **Raid chat** (`loot.announce`, on): whoever makes an award says "Loot: [item] goes to
+  Name." 2 s later, once it stands, and again when it changes hands or is taken back.
+  Never the answer or a note, never a test. Instance groups use instance chat. While the
+  game locks addon chat (a pull) it waits; a `/reload` meanwhile drops it.
 - A test session is listed (marked "test") with the estimate, without warnings.
 - Kept in `RoomFortyDB`: `lootWarned`, `lootOffered`,
   `lootTimerSeen`.

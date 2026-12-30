@@ -1224,6 +1224,11 @@ RF.RegisterCallback("ENCOUNTER_ENDED", Council, function()
 end)
 
 Loot.Words.council = function() Council.Command() end
+--- The loot that is up: the council's window, or for a raider the one to answer in.
+Loot.Words.open = function()
+  if Loot.Popup and not Setup.AmCouncil() and #View.Sessions() == 0 then return Loot.Popup.Open() end
+  Council.Command()
+end
 
 -- A session still open from before a /reload.
 RF.RegisterCallback("CORE_READY", Council, function()

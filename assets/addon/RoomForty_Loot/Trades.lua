@@ -15,6 +15,8 @@ local AMBER, LAST_CALL = 30 * 60, 10 * 60
 local STALE = 4 * 3600 -- this long past the deadline it leaves the list
 local ROW_KEEP, ROW_MAX = 30 * 24 * 3600, 500
 local TRADE_SLOTS = 6
+local REFILL = { 0.5, 1.5 } -- seconds after a trade opened to look for what the game didn't take
+local TELL_AFTER, TELL_AGAIN = 2, 5 -- time to undo a wrong click; between tries while chat is locked
 local LAST_BAG = 5 -- the five bags and the reagent bag
 
 local bags = {} -- entry key -> the bag item promised to it
@@ -26,6 +28,7 @@ local queued = false
 local unreconciled = nil -- the one session changed since the last refresh, or true for several
 local warnGen = 0
 local done = nil -- the last "Trade done" line
+local telling = {} -- entry key -> the award to say in raid chat
 local ui, ticker = nil, nil
 local events, listening = nil, {}
 
@@ -433,7 +436,7 @@ local function slotLinks()
 end
 
 --- Put into the open trade what its partner won, as far as six slots go.
-function Trades.Fill()
+function Trades.Fill(quiet)
   if not trade or not trade.partner or busy() or not Loot.IsEnabled() then return 0 end
   if type(CursorHasItem) ~= "function" or CursorHasItem() then return 0 end
   if not (C_Container and C_Container.PickupContainerItem and ClickTradeButton) then return 0 end
@@ -486,7 +489,7 @@ function Trades.Fill()
       end
     end
   end
-  if over > 0 then
+  if over > 0 and not quiet then
     RF.Print(string.format("%s: %d more for the next trade.", displayName(trade.partner), over))
   end
   return placed
@@ -602,7 +605,73 @@ local function tradeShow()
   watchTrade()
   -- What we could have given, while it is all still in the bags.
   trade.offer = tradeable(wantedIds(myRealEntries()))
+  -- With several items the game may refuse one while it still moves another. Not once
+  -- anybody has accepted: a change then would undo that.
+  local t = trade
+  for _, wait in ipairs(C_Timer and C_Timer.After and REFILL or {}) do
+    C_Timer.After(wait, function()
+      if trade == t and not t.closed and not t.accepted then Trades.Fill(true) end
+    end)
+  end
 end
+
+--- Did the open trade's partner just win another one of ours? Then it goes in too.
+local function wonMore()
+  local t = trade
+  if not t or not t.partner or t.closed or not Loot.IsEnabled() then return false end
+  for _, e in ipairs(myRealEntries()) do
+    if e.winner == t.partner and not t.theirs[e.key] then return true end
+  end
+  return false
+end
+
+-- ---- Telling the raid ------------------------------------------------------
+
+--- An instance group's chat, the raid's, or the party's.
+local function chatChannel()
+  if not (IsInGroup and IsInGroup()) then return nil end
+  if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
+  return IsInRaid and IsInRaid() and "RAID" or "PARTY"
+end
+
+local function sayAward(k)
+  local w = telling[k]
+  local s = w and Loot.Get(w.sid)
+  local award = s and s.items[w.i] and s.items[w.i].awards[w.k]
+  local channel = chatChannel()
+  local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+  -- Changed by another lead meanwhile: their addon says it.
+  if not award or award.by ~= RF.GetPlayerKey() or award.c == w.was or not channel or type(send) ~= "function"
+    or not Loot.IsEnabled() or RF.Profile.Get("loot.announce") ~= true then
+    telling[k] = nil
+    return
+  end
+  -- The game allows no chat from addons in a pull.
+  if RF.Comms.IsLockedDown() then return C_Timer.After(TELL_AGAIN, function() sayAward(k) end) end
+  telling[k] = nil
+  local d, roster = Loot.Items.Describe(s.items[w.i].l), Loot.Roster()
+  local text
+  if award.c then
+    text = " goes to " .. displayName(award.c, roster) .. (w.was and (" instead of " .. displayName(w.was, roster)) or "") .. "."
+  else
+    text = " is no longer " .. displayName(w.was, roster) .. "'s."
+  end
+  local line = "Loot: " .. (d.link or d.name) .. text
+  pcall(send, #line <= 255 and line or ("Loot: " .. d.name .. text), channel)
+end
+
+--- We awarded, changed or undid one. Said once it has stood for a moment, against what
+--- the raid heard last, so a wrong click put right at once is never said.
+RF.RegisterCallback("LOOT_AWARDED", Trades, function(_, a)
+  if not (C_Timer and C_Timer.After) then return end
+  local k = entryKey(a.sid, a.i, a.k)
+  local w = { sid = a.sid, i = a.i, k = a.k, was = a.was }
+  if telling[k] then w.was = telling[k].was end
+  telling[k] = w
+  C_Timer.After(TELL_AFTER, function()
+    if telling[k] == w then sayAward(k) end
+  end)
+end)
 
 -- ---- Warnings and the chat offer -------------------------------------------
 
@@ -959,6 +1028,10 @@ RF.RegisterCallback("LOOT_AWARD_TAKEN_BACK", Trades, function(_, back)
 end)
 
 RF.RegisterCallback("LOOT_CHANGED", Trades, function(_, sid)
+  if wonMore() then
+    Trades.Fill()
+    trade.offer = tradeable(wantedIds(myRealEntries()))
+  end
   watchTrade()
   -- The ledger rows once a frame, however many changes arrive.
   unreconciled = sid and (unreconciled == nil or unreconciled == sid) and sid or true
