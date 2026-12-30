@@ -586,7 +586,8 @@ end
 --- takes back the Need we tried first.
 local function sawRoll(rollID, rollType)
   rollID = int(rollID)
-  if not rollID then return end
+  -- One in LFR or a dungeon is never cleared, and its id may come round again here.
+  if not rollID or notOurs() then return end
   rollType = int(rollType) or PASS
   local r = shut[rollID]
   if not r then

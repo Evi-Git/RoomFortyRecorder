@@ -284,6 +284,47 @@ test("6.2 rolls: raiders don't pass at once for a leader who can't roll for them
   assertTrue(raider.Loot.LeaderRuns())
 end)
 
+test("6.2 rolls: a leader who comes back with their addon off isn't trusted any more (#378 C1)", function()
+  for _, how in ipairs({ "reload", "rejoin", "offline" }) do
+    local w, old, _, raider = raid(true)
+    assertTrue(raider.Loot.LeaderRuns(), how)
+    if how == "reload" then
+      -- Switched off in a fight: the word of it was never sent.
+      old.RF.Profile.GetDB().profiles[old.RF.Profile.GetActiveProfileName()].overrides["loot.run"] = false
+      reload(w, old)
+    elseif how == "rejoin" then
+      w.group = { "Newlead", "Raider", "Officer" }
+      raider.Loot.OnRosterUpdate()
+      w.group = { "Oldlead", "Newlead", "Raider", "Officer" }
+    else
+      w.offline.Oldlead = true
+      raider.Loot.OnRosterUpdate()
+      w.offline.Oldlead = nil
+    end
+    W.advance(w, 3)
+    assertFalse(raider.Loot.LeaderRuns(), how)
+  end
+end)
+
+test("6.2 rolls: after a hand-over the new loot leader is trusted without a ready check", function()
+  local w, old, _, raider = raid(true)
+  assertTrue(old.Loot.HandOver(key("Newlead")))
+  W.advance(w, 4)
+  assertEqual(raider.Loot.LootLeader(), key("Newlead"))
+  assertTrue(raider.Loot.LeaderRuns())
+end)
+
+test("6.2 rolls: a roll by hand in LFR doesn't stop the leader's roll under the same id (#378 C2)", function()
+  local w, old = raid()
+  old.difficulty = 17
+  drop({ old }, 1, RING)
+  old.env.RollOnLoot(1, 1)
+  W.advance(w, 5)
+  old.difficulty, old.rolls = 15, {}
+  drop({ old }, 1, HELM)
+  assertEqual(list(old.rolls), "1:1")
+end)
+
 test("6.2 rolls: who reloads or joins late hears that the leader's addon runs", function()
   local w, _, _, raider = raid(true)
   local back = W.client(w, "Raider", raider.env.RoomFortyDB, true, game, { ROLLS })

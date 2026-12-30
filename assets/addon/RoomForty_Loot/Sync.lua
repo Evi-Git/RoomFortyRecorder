@@ -307,6 +307,7 @@ local function applyLead(target, q, by, fromState)
     end
   end
   d.lootLead = { c = target, q = q, by = by }
+  after(1, function() Loot.TellRun() end) -- it may be us now
   changed(nil, nil)
   return true
 end
@@ -920,6 +921,8 @@ end
 function handle.L_SYNC(data, sender)
   local asker = inOurGroup(sender)
   local me = RF.GetPlayerKey()
+  -- They just loaded: whether their addon rolls, they say again if it still does.
+  if asker and data.s == nil then runs[asker] = nil end
   if not asker or asker == me or not Setup.AmCouncil() then return end
   if not inRaid() then return end
   after(1, function() Loot.TellRun(true) end) -- they are new here
@@ -1073,6 +1076,14 @@ end
 
 function Loot.OnRosterUpdate()
   if not registered then return end
+  if inGroup() and next(runs) then
+    -- Who left or went offline may come back with their addon off.
+    local members, complete = roster()
+    for key in pairs(runs) do
+      local m = members[key]
+      if m and not m.online or not m and complete then runs[key] = nil end
+    end
+  end
   local d = db()
   local hand = d.lootLead
   if not inGroup() then
@@ -1367,6 +1378,7 @@ function Loot.HandOver(key)
   local q = nextQ()
   db().lootLead = { c = key, q = q, by = me }
   post("lead" .. q, "L_LEAD", { c = key, q = q })
+  after(1, function() Loot.TellRun() end)
   changed(nil, nil)
   return true
 end
