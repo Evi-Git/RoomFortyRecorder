@@ -1,6 +1,6 @@
 -- [RoomForty] Shared Atmospheric Glass Lua Widget Kit (Wave 6.1c — Midnight 12.1.7).
 --
--- Reusable, taint-free UI primitives designed for Settings, Preview Mode,
+-- Reusable, taint-free UI primitives designed for Settings, Move on screen,
 -- Version Matrix, Paste Modal, and upcoming PR 4 `/tk timeline`, `_Timers`,
 -- `_QoL`, and `_Auras` pages:
 --   * Independent Escape sub-dialog stack (PopDialog / PushDialog — Esc closes
@@ -161,12 +161,27 @@ function Widgets.CloseTopDialog()
   return true
 end
 
+-- Puts `frame` on the Escape stack while it is open. Hiding the whole UI (Alt-Z) isn't
+-- closing: it keeps its place, under anything it had opened.
+local function stackWhileOpen(frame, name)
+  frame:HookScript("OnShow", function(self)
+    for i = 1, #dialogStack do
+      if dialogStack[i].frame == self then return end
+    end
+    Widgets.PushDialog(self, name)
+  end)
+  -- One closed while the whole UI is hidden gets no second OnHide.
+  if type(hooksecurefunc) == "function" then
+    hooksecurefunc(frame, "Hide", function(self)
+      if not self:IsShown() then Widgets.PopDialog(self, true) end
+    end)
+  end
+end
+
 --- Let Escape close `frame` one layer at a time, then call `onClose`. For frames that
 --- aren't a window shell. Hiding the whole UI (Alt-Z) doesn't count as closing.
 function Widgets.CloseOnEscape(frame, onClose)
-  frame:HookScript("OnShow", function(self)
-    Widgets.PushDialog(self)
-  end)
+  stackWhileOpen(frame)
   frame:HookScript("OnHide", function(self)
     if self:IsShown() then
       return
@@ -238,7 +253,7 @@ end
 
 -- ---- Countdown Ring --------------------------------------------------------
 -- Circle reminders: a hollow ring that empties clockwise from the top, with
--- "icon Name (7)" above it. Preview Mode and the live HUD both use this.
+-- "icon Name (7)" above it. Move on screen and the live HUD both use this.
 
 local RING_TEXTURE = "Interface\\AddOns\\RoomForty\\Media\\Ring.tga"
 
@@ -684,19 +699,7 @@ function Widgets.CreateWindowShell(opts)
   f:Hide()
 
   if opts.escapeClose ~= false then
-    f:HookScript("OnShow", function(self)
-      -- Back from Alt-Z it keeps its place, under anything it had opened.
-      for i = 1, #dialogStack do
-        if dialogStack[i].frame == self then return end
-      end
-      Widgets.PushDialog(self, frameName)
-    end)
-    -- A window closed while the whole UI is hidden gets no second OnHide.
-    if type(hooksecurefunc) == "function" then
-      hooksecurefunc(f, "Hide", function(self)
-        if not self:IsShown() then Widgets.PopDialog(self, true) end
-      end)
-    end
+    stackWhileOpen(f, frameName)
     f:HookScript("OnHide", function(self)
       -- Still "shown" means the whole UI was hidden: it keeps its place on Escape.
       if not self:IsShown() then Widgets.PopDialog(self, true) end
@@ -722,6 +725,7 @@ function Widgets.CreateToggleSwitch(parent, opts)
   local trackH = opts.height or (compact and 18 or 20)
   local knobSz = compact and 12 or 14
   local showText = opts.showLabel ~= false
+  local fontSize = opts.fontSize or 11.5
   local totalW = showText and (trackW + 34) or trackW
 
   local holder = CreateFrame("Button", nil, parent)
@@ -743,7 +747,7 @@ function Widgets.CreateToggleSwitch(parent, opts)
   if showText then
     local st = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     st:SetPoint("LEFT", track, "RIGHT", 8, 0)
-    RF.Theme.StyleFontString(st, 11.5, "textSecondary", "window")
+    RF.Theme.StyleFontString(st, fontSize, "textSecondary", "window")
     holder.stateLabel = st
   end
 
@@ -758,25 +762,25 @@ function Widgets.CreateToggleSwitch(parent, opts)
       knob:SetPoint("LEFT", track, "LEFT", on and (trackW - knobSz - 2) or 2, 0)
       knob:SetVertexColor(pal.textMuted[1], pal.textMuted[2], pal.textMuted[3], 0.55)
       if holder.stateLabel then
-        RF.Theme.StyleFontString(holder.stateLabel, 11.5, "textMuted", "window")
+        RF.Theme.StyleFontString(holder.stateLabel, fontSize, "textMuted", "window")
         holder.stateLabel:SetText(on and "On" or "Off")
       end
       return
     end
     if on then
-      RF.Theme.ApplyBackdrop(track, "bgAccentBtn", "accentCyan")
+      RF.Theme.ApplyBackdrop(track, "bgToggleOn", "bgToggleOn")
       knob:SetPoint("LEFT", track, "LEFT", trackW - knobSz - 2, 0)
-      knob:SetVertexColor(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1.0)
+      knob:SetVertexColor(pal.textPrimary[1], pal.textPrimary[2], pal.textPrimary[3], 1.0)
       if holder.stateLabel then
-        RF.Theme.StyleFontString(holder.stateLabel, 11.5, "textPrimary", "window")
+        RF.Theme.StyleFontString(holder.stateLabel, fontSize, "textPrimary", "window")
         holder.stateLabel:SetText("On")
       end
     else
       RF.Theme.ApplyBackdrop(track, "bgToggleOff", "borderHairline")
       knob:SetPoint("LEFT", track, "LEFT", 2, 0)
-      knob:SetVertexColor(pal.textSecondary[1], pal.textSecondary[2], pal.textSecondary[3], 0.90)
+      knob:SetVertexColor(pal.textPrimary[1], pal.textPrimary[2], pal.textPrimary[3], 0.90)
       if holder.stateLabel then
-        RF.Theme.StyleFontString(holder.stateLabel, 11.5, "textMuted", "window")
+        RF.Theme.StyleFontString(holder.stateLabel, fontSize, "textMuted", "window")
         holder.stateLabel:SetText("Off")
       end
     end
@@ -832,6 +836,7 @@ end
 function Widgets.CreateSliderWithInput(parent, opts)
   opts = opts or {}
   local width = opts.width or 224
+  local fontSize = opts.fontSize or 11.5
   local boxW = opts.boxWidth or (opts.compact and 52 or 62)
   local boxH = opts.compact and 22 or 24
   local height = opts.showMinMax and 34 or (boxH + 4)
@@ -859,7 +864,7 @@ function Widgets.CreateSliderWithInput(parent, opts)
   edit:SetJustifyH("CENTER")
   edit:SetTextInsets(4, 4, 0, 0)
   RF.Theme.ApplyBackdrop(edit, "bgControl", "borderHairline")
-  RF.Theme.StyleFontString(edit, 11.5, "textPrimary", "window")
+  RF.Theme.StyleFontString(edit, fontSize, "textPrimary", "window")
   container.editBox = edit
 
   -- Custom Slider on the left
@@ -968,11 +973,11 @@ function Widgets.CreateSliderWithInput(parent, opts)
     local pal = RF.Theme.GetPalette()
     if state.enabled then
       RF.Theme.ApplyBackdrop(edit, "bgControl", "borderHairline")
-      RF.Theme.StyleFontString(edit, 11.5, "textPrimary", "window")
+      RF.Theme.StyleFontString(edit, fontSize, "textPrimary", "window")
       thumb:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1.0)
     else
       RF.Theme.ApplyBackdrop(edit, "bgDisabled", "borderHairline")
-      RF.Theme.StyleFontString(edit, 11.5, "textMuted", "window")
+      RF.Theme.StyleFontString(edit, fontSize, "textMuted", "window")
       thumb:SetColorTexture(pal.textMuted[1], pal.textMuted[2], pal.textMuted[3], 0.6)
     end
   end
@@ -1105,6 +1110,7 @@ function Widgets.CreateDropdown(parent, opts)
   dropdownCounter = dropdownCounter + 1
   local width = opts.width or 168
   local height = opts.height or 26
+  local fontSize = opts.fontSize or 11.5
   local menuName = "RoomFortyDropdownMenu" .. tostring(dropdownCounter)
 
   local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
@@ -1120,7 +1126,7 @@ function Widgets.CreateDropdown(parent, opts)
   text:SetPoint("RIGHT", btn, "RIGHT", -24, 0)
   text:SetJustifyH("LEFT")
   text:SetWordWrap(false)
-  RF.Theme.StyleFontString(text, 11.5, "textPrimary", "window")
+  RF.Theme.StyleFontString(text, fontSize, "textPrimary", "window")
   btn.label = text
 
   local arrow = Widgets.CreateArrowTexture(btn, "down", 10)
@@ -1174,11 +1180,11 @@ function Widgets.CreateDropdown(parent, opts)
     local pal = RF.Theme.GetPalette()
     if btn._enabled then
       RF.Theme.ApplyBackdrop(btn, "bgControl", "borderHairline")
-      RF.Theme.StyleFontString(btn.label, 11.5, "textPrimary", "window")
+      RF.Theme.StyleFontString(btn.label, fontSize, "textPrimary", "window")
       btn.arrow:SetVertexColor(pal.textSecondary[1], pal.textSecondary[2], pal.textSecondary[3], 1)
     else
       RF.Theme.ApplyBackdrop(btn, "bgDisabled", "borderHairline")
-      RF.Theme.StyleFontString(btn.label, 11.5, "textMuted", "window")
+      RF.Theme.StyleFontString(btn.label, fontSize, "textMuted", "window")
       btn.arrow:SetVertexColor(pal.textMuted[1], pal.textMuted[2], pal.textMuted[3], 0.5)
     end
     btn.label:SetText(findLabel(btn._value))

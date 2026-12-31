@@ -18,15 +18,15 @@ local PULL_ICON = "Interface\\Icons\\Ability_Warrior_BattleShout"
 
 Display.ANCHORS = {
   timersBars = {
-    label = "Boss Bars", name = "RoomFortyTimersBarsAnchor", width = 260, height = 22, savePoint = "TOPLEFT",
+    label = "Boss bars", name = "RoomFortyTimersBarsAnchor", width = 260, height = 22, savePoint = "TOPLEFT",
     default = { point = "TOPLEFT", relPoint = "CENTER", x = 390, y = -40 },
   },
   timersBig = {
-    label = "Boss Big Text", name = "RoomFortyTimersBigAnchor", width = 360, height = 32, savePoint = "TOP",
+    label = "Boss big text", name = "RoomFortyTimersBigAnchor", width = 360, height = 32, savePoint = "TOP",
     default = { point = "TOP", relPoint = "CENTER", x = 0, y = 264 },
   },
   timersWarnings = {
-    label = "Boss Warnings", name = "RoomFortyTimersWarningsAnchor", width = 420, height = 30, savePoint = "TOP",
+    label = "Boss warnings", name = "RoomFortyTimersWarningsAnchor", width = 420, height = 30, savePoint = "TOP",
     default = { point = "TOP", relPoint = "CENTER", x = 0, y = -150 },
   },
 }
@@ -84,7 +84,7 @@ function Display.EnsureAnchors()
     f:SetFrameStrata("MEDIUM")
     anchors[key] = f
     RF.Mover.RegisterAnchor(key, f, {
-      label = def.label, savePoint = def.savePoint, point = def.default.point,
+      savePoint = def.savePoint, point = def.default.point,
       relPoint = def.default.relPoint, x = def.default.x, y = def.default.y,
     })
   end
@@ -549,13 +549,13 @@ local SAMPLE_BARS = {
 if RF.IsWoW and RF.Preview then
   local barsDef, bigDef = Display.ANCHORS.timersBars, Display.ANCHORS.timersBig
   RF.Preview.RegisterGroup({
-    id = "timerBars", anchorKey = "timersBars", label = barsDef.label, buttonWidth = 80,
+    id = "timerBars", anchorKey = "timersBars", label = barsDef.label, page = "timers", needs = { "modules.Timers.enabled" },
     width = barsDef.width, height = barsDef.height, savePoint = barsDef.savePoint, default = barsDef.default,
     rows = {
-      { kind = "slider", key = "timers.barWidth", label = "Bar Width", min = 160, max = 420, step = 4 },
-      { kind = "slider", key = "timers.barHeight", label = "Bar Height", min = 16, max = 40, step = 2 },
-      { kind = "slider", key = "timers.barSpacing", label = "Bar Spacing", min = 0, max = 16, step = 2 },
-      { kind = "slider", key = "timers.barFontSize", label = "Font Size", min = 9, max = 22, step = 1 },
+      { kind = "slider", key = "timers.barWidth", label = "Bar width", min = 160, max = 420, step = 4 },
+      { kind = "slider", key = "timers.barHeight", label = "Bar height", min = 16, max = 40, step = 2 },
+      { kind = "slider", key = "timers.barSpacing", label = "Space between", min = 0, max = 16, step = 2 },
+      { kind = "slider", key = "timers.barFontSize", label = "Text size", min = 9, max = 22, step = 1 },
       { kind = "dropdown", key = "timers.barGrowth", label = "Order", options = { { "UP", "Soonest at the bottom" }, { "DOWN", "Soonest at the top" } } },
     },
     build = function(stage, samples)
@@ -578,15 +578,15 @@ if RF.IsWoW and RF.Preview then
         row.bar:SetValue(sample.left)
         stateLook(row, false, false)
       end
-      return st.up, 6, st.barW
+      return RF.Preview.StackRect(stage, #samples, st.barW, st.barH, st.gap, st.up and "UP" or "DOWN")
     end,
   })
   RF.Preview.RegisterGroup({
-    id = "timerBig", anchorKey = "timersBig", label = bigDef.label, buttonWidth = 96,
+    id = "timerBig", anchorKey = "timersBig", label = bigDef.label, page = "timers", needs = { "modules.Timers.enabled", "timers.big" },
     width = bigDef.width, height = bigDef.height, savePoint = bigDef.savePoint, default = bigDef.default,
     rows = {
-      { kind = "slider", key = "timers.bigFontSize", label = "Font Size", min = 16, max = 48, step = 2 },
-      { kind = "toggle", key = "timers.big", label = "Show Big Text" },
+      { kind = "slider", key = "timers.bigFontSize", label = "Text size", min = 16, max = 48, step = 2 },
+      { kind = "toggle", key = "timers.big", label = "Show big text" },
     },
     build = function(stage, samples)
       samples[1] = newLine(stage)
@@ -600,7 +600,7 @@ if RF.IsWoW and RF.Preview then
       line.name:SetText(SAMPLE_BARS[1].name)
       line.iconTex:SetTexture(SAMPLE_BARS[1].icon)
       line.time:SetText(timeText(SAMPLE_BARS[1].left, false))
-      return true, 6
+      return 0, line:GetHeight() - stage:GetHeight(), stage:GetWidth(), line:GetHeight()
     end,
   })
 end

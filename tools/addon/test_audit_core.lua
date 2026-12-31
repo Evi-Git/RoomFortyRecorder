@@ -332,39 +332,29 @@ test("audit loot: a bare sender name is only a player of our own realm", functio
 end)
 
 t.mocked(function(mock)
-  test("audit combat: Preview's button leaves Settings open in combat", function()
+  test("audit combat: Move on screen leaves the window open in combat", function()
     local real = _G.InCombatLockdown
     mock.RF.Settings.Open()
     local frame = _G.RoomFortySettingsFrame
     _G.InCombatLockdown = function() return true end
-    frame.previewBtn:Fire("OnClick", "LeftButton")
+    frame.moveBtn:Fire("OnClick", "LeftButton")
     local stayed = frame:IsShown()
     _G.InCombatLockdown = real
     assertTrue(stayed)
-    frame.previewBtn:Fire("OnClick", "LeftButton")
+    frame.moveBtn:Fire("OnClick", "LeftButton")
     assertFalse(frame:IsShown())
-    mock.RF.Preview.Exit(false)
+    mock.RF.Preview.Exit()
   end)
 
-  test("audit qol: a test notice that ran out while unlocked goes on lock", function()
-    local after, expire = _G.C_Timer.After, nil
-    _G.C_Timer.After = function(delay, fn) if delay == 0 then fn() else expire = fn end end
+  test("audit qol: a test notice makes room for its sample in Move on screen", function()
     mock.RF.QoL.Consumables.HandleTestCommand("")
     local banner = _G.RoomFortyQoLNoticeBanner
-    assertTrue(mock.RF.Mover.Unlock())
-    expire()
-    local upForTheMover = banner:IsShown()
-    mock.RF.Mover.Lock()
-    assertTrue(upForTheMover)
+    assertTrue(mock.RF.Preview.Enter())
     assertFalse(banner:IsShown())
-    -- One still running stays through a lock.
-    mock.RF.QoL.Consumables.HandleTestCommand("")
-    mock.RF.Mover.Unlock()
-    mock.RF.Mover.Lock()
-    assertTrue(banner:IsShown())
-    mock.RF.QoL.Consumables.HideBanner()
+    assertTrue(mock.RF.Preview.GetAnchorFrame("notice"):IsShown())
+    mock.RF.Preview.Exit()
+    assertFalse(banner:IsShown())
     mock.RF.QoL.Consumables.ResetForTests()
-    _G.C_Timer.After = after
   end)
 end)
 
@@ -424,15 +414,39 @@ t.mocked(function(mock)
     end)
   end)
 
-  test("audit loot F10: after /tk unlock, Escape locks the HUD before it closes a window", function()
+  test("Escape stack: a frame that isn't a window keeps its place through Alt-Z, and leaves when closed meanwhile (#377 A5)", function()
+    withHooks(function()
+      W.ResetDialogStack()
+      local closed = 0
+      local strip = mock.frame("Frame", "AuditStrip", mock.parent)
+      strip:Hide()
+      W.CloseOnEscape(strip, function() closed = closed + 1 end)
+      local win = W.CreateWindowShell({ name = "AuditShell4" })
+      strip:Show()
+      win:Show()
+      win:Fire("OnHide") -- Alt-Z
+      strip:Fire("OnHide")
+      win:Fire("OnShow")
+      strip:Fire("OnShow")
+      assertEqual(W.GetTopDialogName(), "AuditShell4", "what it opened closes first")
+      win:Hide()
+      strip:Fire("OnHide")
+      strip:SetScript("OnHide", nil) -- already out of sight: no second OnHide
+      strip:Hide()
+      assertEqual(W.GetDialogStackDepth(), 0)
+      assertEqual(closed, 0)
+    end)
+  end)
+
+  test("audit loot F10: in Move on screen, Escape ends that before it closes a window", function()
     withHooks(function()
       W.ResetDialogStack()
       local win = W.CreateWindowShell({ name = "AuditShell3" })
-      mock.RF.Mover.RegisterAnchor("auditShell", win, { label = "Audit", x = 0, y = 0 })
-      assertTrue(mock.RF.Mover.Unlock())
+      win:Show()
+      assertTrue(mock.RF.Preview.Enter())
       local top = W.GetTopDialogName()
-      mock.RF.Mover.Lock()
-      assertEqual(top, "RoomFortyMoverInspector")
+      mock.RF.Preview.Exit()
+      assertEqual(top, "RoomFortyMoveBar")
     end)
   end)
 end)

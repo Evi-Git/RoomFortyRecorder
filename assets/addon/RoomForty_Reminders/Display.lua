@@ -91,10 +91,10 @@ local function ensureAnchors()
   end
 
   local defs = {
-    { key = "remindersBars", name = "RoomFortyRemindersBarsAnchor", label = "Reminders — Bars", w = 268, h = 28, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = -414, y = 54 },
-    { key = "remindersIcons", name = "RoomFortyRemindersIconsAnchor", label = "Reminders — Icons", w = 180, h = 48, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = -370, y = 194 },
-    { key = "remindersText", name = "RoomFortyRemindersTextAnchor", label = "Reminders — Big Text", w = TEXT_ANCHOR_WIDTH, h = 30, savePoint = "TOP", point = "TOP", relPoint = "CENTER", x = 0, y = 225 },
-    { key = "remindersCircles", name = "RoomFortyRemindersCirclesAnchor", label = "Reminders — Circles", w = 180, h = 56, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = 190, y = 178 },
+    { key = "remindersBars", name = "RoomFortyRemindersBarsAnchor", w = 268, h = 28, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = -414, y = 54 },
+    { key = "remindersIcons", name = "RoomFortyRemindersIconsAnchor", w = 180, h = 48, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = -370, y = 194 },
+    { key = "remindersText", name = "RoomFortyRemindersTextAnchor", w = TEXT_ANCHOR_WIDTH, h = 30, savePoint = "TOP", point = "TOP", relPoint = "CENTER", x = 0, y = 225 },
+    { key = "remindersCircles", name = "RoomFortyRemindersCirclesAnchor", w = 180, h = 56, savePoint = "TOPLEFT", point = "TOPLEFT", relPoint = "CENTER", x = 190, y = 178 },
   }
 
   for i = 1, #defs do
@@ -111,7 +111,6 @@ local function ensureAnchors()
       groupAnchors[d.key] = anchor
       if RF.Mover then
         RF.Mover.RegisterAnchor(d.key, anchor, {
-          label = d.label,
           savePoint = sp,
           point = defPt.point,
           relPoint = defPt.relPoint,
@@ -149,7 +148,6 @@ local function ensureAnchors()
 
     if RF.Mover then
       RF.Mover.RegisterAnchor("raidNote", noteAnchor, {
-        label = "On-Screen Raid Note",
         savePoint = (noteRect and noteRect.savePoint) or "TOPLEFT",
         point = noteDef.point,
         relPoint = noteDef.relPoint,
@@ -696,7 +694,7 @@ function Display.RenderNote(runtime, elapsed, isTick)
   local enabled = getSetting("note.enabled", true)
   local showOutside = getSetting("note.showOutsideRaid", false)
   local inRaid = (type(IsInRaid) == "function" and IsInRaid()) or runtime.active
-  if not enabled or (not inRaid and not showOutside and not (RF.Mover and RF.Mover.IsUnlocked())) then
+  if not enabled or (not inRaid and not showOutside) then
     setShown(noteAnchor, false)
     return
   end
@@ -823,11 +821,6 @@ function Display.HideAll()
 end
 
 if RF.IsWoW then
-  RF.RegisterCallback("MOVER_LOCKED", Display, function()
-    if Reminders.Engine and Reminders.Engine.GetRuntime then
-      Display.RenderNote(Reminders.Engine.GetRuntime(), 0)
-    end
-  end)
   RF.RegisterCallback("PREVIEW_ENTERED", Display, function()
     Display.HideAll()
   end)

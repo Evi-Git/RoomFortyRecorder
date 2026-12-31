@@ -268,11 +268,18 @@ What was missed (`L_SYNC`) is asked for in raids only, never in a party or LFR, 
 council answers only in a guild raid. `/tk loot` shows the state, `/tk loot
 on|off` flips it, `/tk loot test` plays a made-up session that is never sent.
 
-`/tk ver` shows who has the addon, which version, and whether they can pass by
-themselves (Loot: On, Off, Not synced, Not loaded, Old version, or "?" when a
-newer addon answered something this version doesn't know). At a ready
-check the loot leader's addon asks the same without a window (`Check.lua`) and
-names in chat, to them only, whoever has to press Pass by hand.
+`/tk ver` (the Version check page) shows who has the addon, which version, how new
+their plan is, and whether they pass on loot by themselves, or why not ("Can't tell"
+when a newer addon answered something this version doesn't know). Whoever needs
+something is on top. At a ready check the loot leader's addon asks the same without
+the page (`Check.lua`) and names in chat, to them only, whoever has to press Pass by
+hand.
+
+`VER_REQ` is never sent or queued while the game holds messages back (a fight): the
+page says so and keeps the answers it has. Coming back to the page within 30 seconds
+doesn't ask again. Our request sends `addons = {}`; a request from an addon before
+0.2.13 that names addons still gets their versions, and one that names none gets those
+in `RoomFortyDB.trackedVersionAddons`.
 
 Answer buttons and the council list come from `Data.lua` `loot.setup`. Messages
 go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
@@ -498,19 +505,45 @@ Nothing is sent for it beyond `L_GIVEN`.
   key does. `qol.combatLogChat`: the line in chat.
 - **Quality of life** (`RoomForty_QoL`, settings `qol.*`): auto-repair, the battle
   res tracker and the combat timer are off by default. Battle res reads the shared
-  charges of spell 20484; secret values only ever reach widgets. A module adds a
-  `/tk preview` group with `RF.Preview.RegisterGroup` (see its comment for the
+  charges of spell 20484; secret values only ever reach widgets. A module adds its
+  display to Move on screen with `RF.Preview.RegisterGroup` (see its comment for the
   fields), not with a case in `Preview.lua`.
+
+## The `/tk` window
+
+- `Profile.PAGES` (`Profile.lua`) is the whole window: the menu, each page's groups and
+  settings, its buttons and the feature's own switch (`master`, shown in the header).
+  `Settings.lua` only draws it. Add a setting there, on exactly one page; a test fails
+  for one that has none, or two.
+- The menu always shows every page, in the same place. "Off" beside a page means its
+  feature is off.
+- Rename a label freely, but keep the name it had in `old`: the search finds both.
+- Overview, Reminders, Version check and Profiles draw content of their own above the
+  settings: `CONTENT` in `Settings.lua`, by page id. Reminders has a still picture of the
+  picked style (`Preview.PaintStill`), drawn again on a change only. Overview's cards are its page's `cards`; the
+  version check draws itself in `ReadyCheck.lua` and again on `VERSION_CHECK_CHANGED`.
+- **Move on screen** (`Preview.lua`; the button, `/tk move`, and still `/tk preview` and
+  `/tk unlock`): everything we show in a fight, as a sample in a box to drag, with one bar
+  for the picked one: arrows, X and Y, snap, Size and look, Put it back, Done. The window
+  steps aside and comes back on its page with Done or Escape; a fight ends it and opens
+  nothing. What is switched off shows only when you come from its page. Live displays hide
+  between `PREVIEW_ENTERED` and `PREVIEW_EXITED`, so nothing is drawn twice.
+  `Mover.lua` keeps the positions. The loot windows are not in it: drag them by the title.
+- "Changed by me" lists what differs from the guild (typing "overrides" finds it too).
+  A row, or a page's header, offers Reset, or Keep and Accept after a guild change.
+- `Settings.Open("timers")` opens a page by its `id`.
+- The icons are our own: `Media/Icons.tga`, drawn by `tools/addon/build-icons.mjs`. The
+  game sees a new file only after a full restart; until then icons are green or blank.
 
 ## Fonts and windows
 
-- `core.hudFont` ("On-Screen Font", default Montserrat Narrow) is for what shows in a
-  fight, `core.font` ("Window Font", default PT Sans Narrow) for our windows. A font
+- `core.hudFont` ("On screen", default Montserrat Narrow) is for what shows in a
+  fight, `core.font` ("In windows", default PT Sans Narrow) for our windows. A font
   picked before there were two stays on both.
 - Sixteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
   what was changed). `Theme.ListFonts` offers ours, the game's, then SharedMedia's; a
   file the game can't find falls back to Friz Quadrata. Never add a commercial font.
-- Settings, the timeline, the version check and the paste window can be dragged off
+- Settings, the timeline and the paste window can be dragged off
   the screen. Opening them again, or a `/reload`, brings them home; `/tk` on moved
   settings brings them back before it closes them. The loot windows remember their
   place, so they stay on the screen.
@@ -617,9 +650,9 @@ Reminder editor (`TimelineEditor.lua`):
   plays ("Play it 5 seconds before it's due", `ttsTimer`, for a sound as much as
   for the voice) and the countdown, with a sentence that says what it comes to.
 - Spoken countdowns are off unless a line has a `countdown` of its own (yours or
-  the plan's), or `audio.countdownEvery` ("Count Down Every Reminder") is on.
-  `audio.countdownEnabled` off still silences them all, and Warning Style "Sound
-  file" still plays before every line. The numbers on screen don't depend on any
+  the plan's), or `audio.countdownEvery` ("Count down every reminder") is on.
+  `audio.countdownEnabled` off still silences them all, and warning with "One
+  sound" still plays before every line. The numbers on screen don't depend on any
   of these.
 - Our voice clips are at the end of the editor's sound list ("Rally -Toolkit voice").
 - The spell list (`TimelineSpellbook.lua`) is read from your spellbook when the
@@ -635,7 +668,7 @@ Simulate:
   would fall behind; sound files always play.
 - It never counts as the loaded plan, so nothing is pushed while it runs. Stop,
   a pull timer, a ready check, combat, an encounter, closing the window,
-  switching boss and Preview / Unlock all end it and restore the loaded boss.
+  switching boss and Move on screen all end it and restore the loaded boss.
 
 ## Our sounds
 
@@ -644,10 +677,10 @@ that comes with the Toolkit app, not with addon releases. `RoomForty/Sounds.lua`
 reads its index. Without the folder everything sounds as it did before.
 
 - **Countdowns** always use our recorded numbers, whatever the voice settings.
-- **Sound at Zero** (`audio.countdownEnd`, default "Target (low) -Toolkit", or None)
+- **Sound at zero** (`audio.countdownEnd`, default "Target (low) -Toolkit", or None)
   plays 0.15 s before the line, together with its callout, and only after a
   countdown that was heard (a callout more than 0.3 s early ends it without a 0).
-- **Callout Voice** (`audio.voice`): Windows speech (default), or the Toolkit voice:
+- **Callout voice** (`audio.voice`): Windows speech (default), or the Toolkit voice:
   then a callout one of our clips says word for word plays that clip, and Windows
   speech reads the rest.
 - A voice clip can also be picked as the sound of one line. A clip waits its turn
@@ -703,7 +736,7 @@ estimates and never spoken; and the pull timer.
 
 ### On screen
 
-Anchors `timersBars`, `timersBig` and `timersWarnings` (`/tk unlock`, `/tk preview`).
+Anchors `timersBars`, `timersBig` and `timersWarnings` (`/tk move`).
 
 - **Bars:** every timer, soonest first. Estimates are dimmer with `~`, a paused
   one is held, one waiting for its cast shows "now" and pulses. The pull bar is

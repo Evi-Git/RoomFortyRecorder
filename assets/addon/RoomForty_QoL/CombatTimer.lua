@@ -75,7 +75,7 @@ end
 local function show()
   local d = display.frame
   if not d then return end
-  if display.unlocked or display.previewing then
+  if display.previewing then
     d:SetScript("OnUpdate", nil)
     return
   end
@@ -221,9 +221,9 @@ local function sample(d, t)
 end
 
 display = {
-  id = "combatTimer", label = "Combat Timer", buttonWidth = 92, prefix = "qol.combatTimer",
+  id = "combatTimer", label = "Fight timer", prefix = "qol.combatTimer",
   anchorKey = "qolCombatTimer", frameName = "RoomFortyQoLCombatTimer",
-  anchor = { label = "Combat Timer", point = "TOPLEFT", relPoint = "CENTER", savePoint = "TOPLEFT", x = 380, y = 60 },
+  anchor = { point = "TOPLEFT", relPoint = "CENTER", savePoint = "TOPLEFT", x = 380, y = 60 },
   create = create, style = style, sample = sample, refresh = CombatTimer.Refresh, animate = true,
 }
 if RF.IsWoW then QoL.RegisterDisplay(display) end

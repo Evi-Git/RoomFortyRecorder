@@ -16,8 +16,8 @@ Comms.lua
 Audio.lua
 EncounterBus.lua
 Mover.lua
+Preview.lua
 Glow.lua
 Break.lua
-Preview.lua
 ReadyCheck.lua
 Settings.lua

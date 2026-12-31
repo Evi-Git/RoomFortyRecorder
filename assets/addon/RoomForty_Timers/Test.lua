@@ -97,6 +97,7 @@ local function begin(label)
     RF.PrintError("Can't run the boss timer test in combat or a boss fight.")
     return false
   end
+  if RF.Preview and RF.Preview.IsActive() then RF.Preview.Exit() end
   Test.Stop()
   -- Before anything speaks: taking the bar stops a running /tk test, voice included.
   if RF.Widgets then RF.Widgets.ShowTestBar("timers", label, cancel) end
@@ -177,6 +178,8 @@ RF.RegisterCallback("TIMERS_ENDED", Test, function(_, rec, reason)
 end)
 RF.RegisterCallback("PULL_STARTED", Test, function() Test.Stop("Timer test stopped.") end)
 RF.RegisterCallback("ENCOUNTER_STARTED", Test, function() Test.Stop("Timer test stopped.") end)
+-- Move on screen hides the live timers, so the test would go on as sound only.
+RF.RegisterCallback("PREVIEW_ENTERED", Test, function() Test.Stop("Timer test stopped.") end)
 
 -- ---- Check -------------------------------------------------------------------
 

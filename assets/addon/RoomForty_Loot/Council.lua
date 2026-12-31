@@ -624,7 +624,7 @@ local function build()
   ui = { frame = f, tile = {}, row = {}, fold = {} }
   Council.ui = ui
   if RF.Mover then
-    RF.Mover.RegisterAnchor("lootCouncil", f, { label = "Loot council", x = 0, y = 0 })
+    RF.Mover.RegisterAnchor("lootCouncil", f, { x = 0, y = 0 })
     f:HookScript("OnDragStop", function(self) RF.Mover.SaveFramePosition("lootCouncil", self) end)
   end
   local body = f.body
