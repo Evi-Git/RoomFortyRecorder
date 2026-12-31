@@ -1,7 +1,10 @@
 import LogHandler from '../../parsing/LogHandler';
 import RetailLogHandler from '../../parsing/RetailLogHandler';
 import { VideoCategory } from '../../types/VideoCategory';
-import { runRetailRecordingTest } from '../../utils/testButtonUtils';
+import {
+  isTestStart,
+  runRetailRecordingTest,
+} from '../../utils/testButtonUtils';
 
 // Stopping the recorder takes a moment, like OBS.
 const STOP_MS = 300;
@@ -99,6 +102,16 @@ describe('recording test', () => {
     expect(recording()).toBe(9999);
     await seconds(20);
     expect(recording()).toBeUndefined();
+  });
+
+  test('only the recording a test started is called a test', async () => {
+    const isTest = () => isTestStart(LogHandler.activity!.startDate.getTime());
+    startTest();
+    await seconds(1);
+    expect(isTest()).toBe(true);
+    pullRealBoss();
+    await seconds(1);
+    expect(isTest()).toBe(false);
   });
 
   test('a boss pulled during the test is recorded to its own end', async () => {
