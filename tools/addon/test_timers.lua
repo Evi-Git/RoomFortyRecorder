@@ -336,6 +336,34 @@ return function(env)
     assertEqual(w.got.SetText[1], "Pull")
   end)
 
+  test("Timers 1: from 12.2 the icon comes from the hidden spell, else from the timeline", function()
+    fresh()
+    local spell, icon, marked = hidden(), hidden(), hidden()
+    local realSpell, realCaps, asked = _G.C_Spell, Enum.SecretCapability, nil
+    _G.C_Spell = { GetSpellTexture = function(id) asked = id; return marked end }
+    -- As 12.2 does it: a hidden icon without the game's mark is refused.
+    local strict = widget()
+    strict.SetTexture = function(self, value) assert(not rawequal(value, icon), "no"); self.got.SetTexture = { value } end
+    local rec = { id = 5, sealed = { iconFileID = icon, spellID = spell } }
+
+    Enum.SecretCapability = { Asset = 64 }
+    Sealed.PutIcon(strict, rec)
+    assertTrue(rawequal(asked, spell) and rawequal(strict.got.SetTexture[1], marked))
+    _G.C_Spell.GetSpellTexture = function() end
+    Sealed.PutIcon(strict, rec)
+    assertEqual(strict.got.SetTexture[1], "Interface\\Icons\\INV_Misc_QuestionMark")
+    local own = widget()
+    Sealed.PutIcon(own, { icon = 1234 })
+    assertEqual(own.got.SetTexture[1], 1234, "a timer of our own keeps its icon")
+
+    Enum.SecretCapability, asked = nil, nil
+    _G.C_Spell.GetSpellTexture = function(id) asked = id; return marked end
+    local today = widget()
+    Sealed.PutIcon(today, rec)
+    assertTrue(rawequal(today.got.SetTexture[1], icon) and asked == nil, "12.1.7 as before")
+    _G.C_Spell, Enum.SecretCapability = realSpell, realCaps
+  end)
+
   test("Timers 2: only Sealed.lua names the fields the game hides", function()
     local words = { "spellID", "spellName", "iconFileID", "icons", "isApproximate", "casterName", "targetName",
       "casterGUID", "targetGUID", "tooltipSpellID", "isDeadly", "severity" }

@@ -183,6 +183,15 @@ const raidEncountersById: NumberKeyToStringValueMapType = {
  * and retail at the same time. Eventually the older tiers should be removed.
  */
 const currentRetailEncounters = [
+  // Midnight - The Worldcore (12.2; from the test realm, Xal'atath's isn't known yet)
+  3540, // Azhemoth
+  3541, // Keth'rezar, Oblivion's Grasp
+  3542, // Forgewatcher Eccutus
+  3543, // Vixilath
+  3545, // Gemellus Prime
+  3544, // The Oracle
+  3546, // Echo of Archaedas
+
   // Midnight - The Venomous Abyss
   3470, // Nek'zali the Soulcoiler
   3445, // Entombed Sentinels

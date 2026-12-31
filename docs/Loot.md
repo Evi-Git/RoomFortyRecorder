@@ -85,7 +85,7 @@ Read by `lootView`, changed by `lootEdit`. Defaults until first saved.
 ## `GET /loot/table` (lootView)
 
 The current season's raids (from Loot settings; with no season, the journal
-raid of `GUILD_CLOUD_RAID_ZONE`), their bosses in order and each boss's drops
+of the current raid, `season.mjs`), their bosses in order and each boss's drops
 from Blizzard's journal, with item details from the journal item cache.
 `?refresh=1` rebuilds it (lootEdit only; otherwise ignored). Kept 10 minutes.
 

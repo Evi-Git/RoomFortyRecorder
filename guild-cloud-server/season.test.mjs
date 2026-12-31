@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
-import { createSeason, seasonBosses } from './season.mjs';
+import { createSeason, raidZoneAt, seasonBosses } from './season.mjs';
 
 test('season bosses: zone order, then other pulled bosses newest first', () => {
   const bosses = seasonBosses(
@@ -66,4 +66,37 @@ test('season zone: fetched from Warcraft Logs once, then read from disk', async 
   // Without Warcraft Logs set up: null, so pulls fill in.
   const empty = await fsp.mkdtemp(path.join(os.tmpdir(), 'season-'));
   assert.equal(await createSeason({ storage: empty, env: {}, wcl: { configured: false } }).zone(), null);
+});
+
+test('season zone: the new raid takes over on its opening day, once Warcraft Logs lists it', async () => {
+  const opens = Date.parse('2027-02-23T15:00:00Z');
+  const HOUR = 60 * 60 * 1000;
+  assert.equal(raidZoneAt(opens - 1), 'The Venomous Abyss');
+  assert.equal(raidZoneAt(opens), 'The Worldcore');
+
+  const zones = [{ id: 53, name: 'The Venomous Abyss', encounters: [{ id: 3429, name: 'The Coiled Altar' }] }];
+  const wcl = { configured: true, query: async () => ({ worldData: { zones } }) };
+  let at = opens - HOUR;
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'season-'));
+  const make = (env = {}) => createSeason({ storage, env, wcl, now: () => at });
+  const season = make();
+  assert.equal((await season.zone()).id, 53);
+
+  // Open, but not on Warcraft Logs yet: the old raid stays, also after a restart.
+  at = opens + 2 * HOUR;
+  assert.equal((await season.zone()).id, 53);
+  assert.equal((await make().zone()).id, 53);
+  assert.equal((await season.zone()).id, 53, 'and while it waits to ask again');
+
+  // The name on Warcraft Logs may leave out "The".
+  zones.push({ id: 60, name: 'Worldcore', encounters: [{ id: 3540, name: 'Azhemoth' }] });
+  at += 2 * HOUR;
+  assert.equal((await season.zone()).id, 60);
+  assert.equal((await make().zone()).id, 60);
+
+  // A name in .env always wins, and never falls back to another raid.
+  assert.equal((await make({ GUILD_CLOUD_RAID_ZONE: 'The Venomous Abyss' }).zone()).id, 53);
+  const typo = await fsp.mkdtemp(path.join(os.tmpdir(), 'season-'));
+  await fsp.cp(storage, typo, { recursive: true });
+  assert.equal(await createSeason({ storage: typo, env: { GUILD_CLOUD_RAID_ZONE: 'Nowhere' }, wcl, now: () => at }).zone(), null);
 });

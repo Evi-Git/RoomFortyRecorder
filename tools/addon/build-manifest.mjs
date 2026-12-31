@@ -25,7 +25,9 @@ const sha256Hex = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 const parseCoreTocMeta = () => {
   const raw = fs.readFileSync(CORE_TOC, 'utf8');
   const verMatch = raw.match(/^##\s*Version:\s*(.+)$/m);
-  const ifaceMatch = raw.match(/^##\s*Interface:\s*(\d+)/m);
+  // The whole list: the Toolkit writes it into RoomForty_Data.toc, and WoW calls an
+  // addon out of date on a game version it doesn't name.
+  const ifaceMatch = raw.match(/^##\s*Interface:\s*(\d+(?:\s*,\s*\d+)*)/m);
   // Oldest Toolkit that can run this addon (it reads Data.lua the Toolkit writes).
   // Toolkits older than this skip a downloaded addon release.
   const minToolkitMatch = raw.match(/^##\s*X-RoomForty-MinToolkit:\s*(\S+)/m);
