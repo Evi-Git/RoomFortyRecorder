@@ -228,6 +228,7 @@ test_("6.2e bags: the window ticks, asks and closes itself", function(w, lead)
   lead.Loot.Command("bags")
   local ui = lead.Loot.Bags.ui
   assertTrue(ui.frame:IsShown())
+  assertTrue((ui.frame._raised or 0) > 0, "in front of /tk")
   assertEqual(ui.frame.subtitleText:GetText(), "2 you can still trade")
   assertEqual(ui.rows[1].time:GetText(), "20m left")
   assertEqual(ui.ask.label:GetText(), "Ask the raid (2)")

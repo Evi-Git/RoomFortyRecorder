@@ -8,6 +8,16 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.13] - 2026-12-30
+**Restart WoW once:** there are new files. Until then the icons in `/tk` are blank or green and `/tk loot bags` isn't known.
+### Added
+- **A new `/tk` window.** Every page is in the menu all the time and nothing folds or jumps, with an icon, a plain name and "Off" beside what is off. Your settings stay as they are; search also finds them by their old names.
+- **Overview:** the main switches, this week's plan with your number of reminders, a test and the timeline.
+- **Version check is a page** (`/tk ver`): whoever needs something is on top, and it says what.
+- **Move on screen** (`/tk move`) replaces Preview and Unlock: everything we show in a fight, as a sample you can drag, with its size and look. Done or Escape brings you back to `/tk` if you came from there.
+- **The Reminders page shows a preview** that changes with your settings.
+- **`/tk loot bags`** (loot council, with lead or assist): lists the drops in your bags you can still trade, and one click asks the raid about them. For a split night, or a drop that was missed. Also a button on the Loot council page.
+
 ## [0.2.12] - 2026-12-30
 A `/reload` is enough after 0.2.10. **Turn RCLootCouncil off:** both at once would roll on the same drops.
 ### Changed

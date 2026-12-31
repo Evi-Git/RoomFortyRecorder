@@ -50,7 +50,9 @@ Settings.ACTIONS = {
     if RF.ReadyCheck then RF.ReadyCheck.RunVersionCheck() end
   end },
   lootTest = { label = "See it with made-up loot", width = 170, closes = true, module = "Loot", run = function() RF.FireCallback("LOOT_CMD", "test") end },
-  lootTrades = { label = "Items to hand over", width = 140, module = "Loot", run = function() RF.FireCallback("LOOT_CMD", "trades") end },
+  lootTrades = { label = "Items to hand over", width = 140, closes = true, module = "Loot", run = function() RF.FireCallback("LOOT_CMD", "trades") end },
+  lootBags = { label = "Loot in your bags", width = 130, closes = true, module = "Loot", tip = "Drops you can still trade: ask the raid who wants them. For the loot council, with lead or assist.",
+    enabled = function() return RF.Loot ~= nil and RF.Loot.IsEnabled() and RF.Loot.AmLead() end, run = function() RF.FireCallback("LOOT_CMD", "bags") end },
   push = { label = "Send the plan now", width = 140, tip = "Raid leader or assistant only.", enabled = function() return RF.IsOfficer() end, run = function() RF.FireCallback("PUSH_LIVE_PLAN") end },
   paste = { label = "Paste a note", width = 108, tip = "For yourself, or to share with the raid.", run = function() RF.FireCallback("OPEN_PASTE_DIALOG") end },
   clearPush = { label = "Remove what was sent", width = 156, tip = "Sent plans and pasted notes. The synced plan stays.", run = function() RF.FireCallback("CLEAR_LIVE_PUSH", "") end },
@@ -1287,7 +1289,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /tk (settings) · /tk move · /tk test [cancel] · /tk qol [test [cancel]] · /tk ver · /tk status · /tk boss [id|next] · /tk timeline [test|boss [difficulty]] · /tk profile [name|spec <name>] · /tk push [clear] · /tk paste [clear] · /tk personal [test [cancel]|clear] · /tk pull [s|cancel] · /tk break [m|cancel] · /tk timers [on|off|test|check|stats] · /tk loot [on|off|test|answer|council|trades|add] · /tk mute")
+    RF.Print("Commands: /tk (settings) · /tk move · /tk test [cancel] · /tk qol [test [cancel]] · /tk ver · /tk status · /tk boss [id|next] · /tk timeline [test|boss [difficulty]] · /tk profile [name|spec <name>] · /tk push [clear] · /tk paste [clear] · /tk personal [test [cancel]|clear] · /tk pull [s|cancel] · /tk break [m|cancel] · /tk timers [on|off|test|check|stats] · /tk loot [on|off|test|open|answer|council|trades|bags|add] · /tk mute")
   end
 end
 

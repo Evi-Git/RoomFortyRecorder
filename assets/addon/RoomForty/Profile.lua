@@ -271,7 +271,7 @@ Profile.PAGES = {
 
   { id = "loot", section = "In the fight", label = "Loot council", icon = "chest", old = "Module Status", requiresModule = "Loot", intro = "Answers, votes and awards in the game. Use it or RCLootCouncil, not both.",
     master = { key = "modules.Loot.enabled", kind = "toggle", old = "Enable Loot Council Module", desc = "Answers, votes and awards in the game. Use this or RCLootCouncil, not both." },
-    actions = { { "lootTest", main = true }, { "lootTrades" } },
+    actions = { { "lootTest", main = true }, { "lootTrades" }, { "lootBags" } },
     groups = {
       { "Loot council", {
         { key = "loot.run", label = "Run it when I lead loot", kind = "toggle", old = "Run Loot Council When I Lead Loot", desc = "Your addon rolls on every raid drop for the guild and asks everyone what they want. Leave it on, so loot carries on when the lead changes." },
