@@ -262,3 +262,46 @@ test('C3: overview uses wishSpec ST sim when ranked for off-spec and never silen
 
   await loot.close();
 });
+
+test('a new season: old sims give no gains, and "ranked" counts this table only', async () => {
+  const collab = await makeCollab(); // Alice ranks 900001 and 900002
+  const sim = (extra) => ({
+    content: 'raid-myth',
+    specId: 66,
+    targets: 'st',
+    simmedAt: 1790000000000,
+    items: { '900001': { gain: 1500, pct: 1.5 } },
+    ...extra,
+  });
+  let record = sim({ old: true });
+  let table = null;
+  const overview = createLootOverview({
+    team: async () => (await collab.peek('roster', 'team')).data,
+    currentSeason: async () => ({ id: 'smid3', label: 'S3', startAt: 1, raids: [1] }),
+    table: async () => table,
+    sims: { simsOf: async () => ({ halice01: { 'raid-myth.66.st': record } }) },
+    collab,
+  });
+  const tableOf = (items, pending = 0) => ({
+    pending,
+    raids: [{ id: 1, name: 'R', bosses: [{ journalId: 1, encounterId: 1, name: 'B', items }] }],
+  });
+  const aliceOf = (body) => body.players[0].chars[0];
+
+  // 900001 is in the table, 900002 is not; the only sim is last season's.
+  table = tableOf([{ id: 900001, name: 'Idol' }, { id: 900003, name: 'Cowl' }]);
+  let body = await overview.build();
+  assert.equal(aliceOf(body).rankedCount, 1);
+  assert.equal(aliceOf(body).simAge['raid-myth'], 1790000000000, 'the age still shows');
+  assert.equal(body.bosses[0].items[0].entries[0].gains['raid-myth'], null);
+
+  record = sim();
+  body = await overview.build();
+  assert.equal(body.bosses[0].items[0].entries[0].gains['raid-myth'].pct, 1.5);
+
+  // A table still being built, or an empty one, can't say what is old.
+  table = tableOf([{ id: 900001, name: 'Idol' }], 2);
+  assert.equal(aliceOf(await overview.build()).rankedCount, 2);
+  table = { pending: 0, raids: [] };
+  assert.equal(aliceOf(await overview.build()).rankedCount, 2);
+});

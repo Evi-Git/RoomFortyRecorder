@@ -13,6 +13,7 @@ import {
   charIdOk,
   contentOfDifficulty,
   parseSimKey,
+  seasonAt,
   simKey,
   targetsOf,
 } from './loot.mjs';
@@ -1047,6 +1048,24 @@ const createWindowLimiter = ({ limit, windowMs, now }) => {
   return { take };
 };
 
+// ---- Seasons ---------------------------------------------------------------------------
+
+/**
+ * One character's sims, each with the season it ran in (`simmedAt`, not the one
+ * stored at import) and `old: true` when that season is before the current one.
+ * No season found counts as current.
+ */
+const withSeasons = (charSims, settings, at) => {
+  const current = seasonAt(settings, at);
+  return Object.fromEntries(
+    Object.entries(charSims).map(([key, sim]) => {
+      const ran = Number.isFinite(sim?.simmedAt) ? seasonAt(settings, sim.simmedAt) : null;
+      const old = ran && current && ran.id !== current.id;
+      return [key, { ...sim, season: ran?.id ?? null, ...(old ? { old: true } : {}) }];
+    }),
+  );
+};
+
 // ---- Module factory --------------------------------------------------------------------
 
 const STATUS_ORDER = { main: 0, alt: 1, inactive: 2 };
@@ -1178,22 +1197,15 @@ export const createLootSims = (context) => {
     try {
       // GET /loot/sims
       if (rest.length === 0 && req.method === 'GET') {
-        const stored = await store.read();
-        const all = isPlain(stored?.sims) ? stored.sims : {};
         if (isOfficer) {
-          return io.json(res, 200, { sims: all });
+          return io.json(res, 200, { sims: await simsOf() });
         }
         const team = await context.team();
         const callerPid = context.playerOf(team, String(io.person.discordId ?? ''));
-        const ownSims = {};
-        if (callerPid && isPlain(team?.chars)) {
-          for (const [cid, c] of Object.entries(team.chars)) {
-            if (isPlain(c) && c.player === callerPid && Object.hasOwn(all, cid)) {
-              ownSims[cid] = all[cid];
-            }
-          }
-        }
-        return io.json(res, 200, { sims: ownSims });
+        const mine = Object.entries(isPlain(team?.chars) ? team.chars : {})
+          .filter(([, c]) => callerPid && isPlain(c) && c.player === callerPid)
+          .map(([cid]) => cid);
+        return io.json(res, 200, { sims: await simsOf(mine) });
       }
 
       // POST /loot/sims/preview
@@ -1355,23 +1367,17 @@ export const createLootSims = (context) => {
 
   /**
    * `{ [cid]: { [simKey]: SimRecord } }` for the requested roster character ids
-   * (or all characters if `cids` is null/undefined). No permission check inside;
-   * callers (loot-overview.mjs, Setups) enforce access.
+   * (or all characters if `cids` is null/undefined), with their seasons (see
+   * `withSeasons`). No permission check inside; callers enforce access.
    */
   const simsOf = async (cids = null) => {
-    const stored = await store.read();
+    const [stored, settings] = await Promise.all([store.read(), context.settings()]);
     const all = isPlain(stored?.sims) ? stored.sims : {};
-    if (cids == null) {
-      const copy = {};
-      for (const [cid, map] of Object.entries(all)) {
-        if (isPlain(map)) copy[cid] = { ...map };
-      }
-      return copy;
-    }
+    const at = now();
     const out = {};
-    for (const cid of cids) {
+    for (const cid of cids ?? Object.keys(all)) {
       if (Object.hasOwn(all, cid) && isPlain(all[cid])) {
-        out[cid] = { ...all[cid] };
+        out[cid] = withSeasons(all[cid], settings, at);
       }
     }
     return out;

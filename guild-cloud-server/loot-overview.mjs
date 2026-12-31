@@ -42,6 +42,14 @@ const pickRaidSim = (charSims, content, specId) => {
   return isPlain(exact) ? exact : null;
 };
 
+/** Every item of the loot table, or null while it isn't complete (then nothing is left out). */
+const tableItemIds = (table) => {
+  const raids = table?.raids ?? [];
+  if (table?.pending !== 0 || raids.some((r) => r.missing)) return null;
+  const ids = new Set(raids.flatMap((r) => (r.bosses ?? []).flatMap((b) => (b.items ?? []).map((it) => String(it.id)))));
+  return ids.size ? ids : null;
+};
+
 export const createLootOverview = (context) => {
   const now = context.now ?? Date.now;
 
@@ -70,6 +78,7 @@ export const createLootOverview = (context) => {
     ]);
 
     const wishByPid = new Map(wishDocs);
+    const inTable = tableItemIds(tableData);
 
     // Index ledger counts per character for the current season.
     const ledgerByCid = new Map(); // cid -> { lootCount, lootByKind, bonusCount, personalCount }
@@ -125,7 +134,7 @@ export const createLootOverview = (context) => {
               spec: Number(c.spec || 0),
               status: String(c.status || 'main'),
               simAge: simAgesFor(simsByCid[c.cid]),
-              rankedCount: Object.keys(itemsObj).length,
+              rankedCount: Object.keys(itemsObj).filter((id) => !inTable || inTable.has(id)).length,
               gotCount: Object.keys(gotObj).length,
               lootCount: led.lootCount,
               lootByKind: led.lootByKind,
@@ -154,7 +163,8 @@ export const createLootOverview = (context) => {
         const wChar = own(wishData?.chars, ch.cid);
         const itemsObj = isPlain(wChar?.items) ? wChar.items : {};
         const gotObj = isPlain(wChar?.got) ? wChar.got : {};
-        const charSims = simsByCid[ch.cid];
+        // Gains come from this season's sims only; `simAge` shows the old ones too.
+        const charSims = Object.fromEntries(Object.entries(simsByCid[ch.cid] ?? {}).filter(([, sim]) => !sim?.old));
         const raidSims = {};
         for (const content of RAID_CONTENTS) {
           raidSims[content] = pickRaidSim(charSims, content, ch.spec);
