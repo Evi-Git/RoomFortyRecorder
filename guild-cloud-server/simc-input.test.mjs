@@ -24,12 +24,19 @@ test('the text: a nameless actor, the worn gear and one profileset per row', () 
   const lines = out.text.split('\n');
   for (const line of [
     'paladin="Baseline"', 'level=90', 'race=human', 'spec=protection', `talents=${c.talents}`,
-    'head=,id=10,bonus_id=1/2,enchant_id=3,gem_id=4/5,gem_bonus_id=0/6:7,crafted_stats=32/36,drop_level=80,stats=100str_200sta_50crit,ilevel=690',
+    'head=,id=10,bonus_id=1/2,enchant_id=3,gem_id=4/5,gem_bonus_id=0/6:7,crafted_stats=32/36,drop_level=80,stats=100str_200sta_50crit',
     'threads=3', 'process_priority=low', 'target_error=0.1',
     'profileset."1320/500/raid-myth/20/700/0/neck////"=neck=,id=20,ilevel=700',
   ]) assert.ok(lines.includes(line), line);
   assert.deepEqual(out.rows, [{ key: '1320/500/raid-myth/20/700/0/neck////', itemId: 20, slot: 'neck', ilvl: 700, journalEncounterId: 500, instanceId: 1320 }]);
   assert.deepEqual(out.warnings, []);
+});
+
+test('worn stats and ilevel= never go together', () => {
+  // SimC scales stats= up when ilevel= is beside it.
+  assert.equal(itemText({ itemId: 1, ilvl: 690, bonusIds: [2], stats: { str: 9 } }), ',id=1,bonus_id=2,stats=9str');
+  // Without bonus ids nothing else gives the level, so the level wins.
+  assert.equal(itemText({ itemId: 1, ilvl: 690, stats: { str: 9 } }), ',id=1,ilevel=690');
 });
 
 test('a two-hander row empties the off hand', () => {

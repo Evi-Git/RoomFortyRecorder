@@ -42,8 +42,14 @@ export const itemText = (item) => {
   add('crafted_stats', ints(item.craftedStats, 2).join('/'));
   add('drop_level', int(item.dropLevel, 999));
   add('redirected_base_stats', int(item.redirectId));
-  add('stats', STATS.filter((k) => int(item.stats?.[k])).map((k) => `${item.stats[k]}${k}`).join('_'));
-  add('ilevel', int(item.ilvl, 9999));
+  // The armory's own stats, as SimC's armory import uses them (catalyst pieces need
+  // it). Never beside ilevel=: SimC would scale them up again. The bonus ids give
+  // the level then.
+  const stats = parts.some((p) => p.startsWith('bonus_id='))
+    ? STATS.filter((k) => int(item.stats?.[k])).map((k) => `${item.stats[k]}${k}`).join('_')
+    : '';
+  add('stats', stats);
+  if (!stats) add('ilevel', int(item.ilvl, 9999));
   return `,${parts.join(',')}`;
 };
 

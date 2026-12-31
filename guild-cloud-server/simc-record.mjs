@@ -15,6 +15,21 @@ const equippedIlvl = ({ gear, specId }) => {
   return Math.round((sum / (worn.length + (both ? 1 : 0))) * 10) / 10;
 };
 
+// Our slot names that SimC's report spells differently.
+const REPORT_SLOT = { shoulder: 'shoulders', wrist: 'wrists' };
+
+/** Worn items SimC read at another item level than the armory shows (its data is older, or a bonus id is new). */
+const levelWarnings = (gear, seen) => {
+  const off = (gear ?? [])
+    .map((g) => [simcSlot(g.slot), g.ilvl])
+    .filter(([slot, ilvl]) => {
+      const read = seen?.[REPORT_SLOT[slot] ?? slot]?.ilevel;
+      return ilvl > 0 && read > 0 && read !== ilvl;
+    })
+    .map(([slot]) => slot.replace('_', ' '));
+  return off.length ? [`SimC reads another item level than the armory for: ${off.join(', ')}`] : [];
+};
+
 /** Journal boss -> combat-log id, from the loot table. */
 const lookupOf = (table) => {
   const ids = new Map();
@@ -79,6 +94,7 @@ export const toSimRecord = ({ json, rows, character, table, jobId, season = null
     warnings: [
       ...record.warnings,
       ...warnings,
+      ...levelWarnings(character.gear, json.sim.players[0].gear),
       ...(missing ? [`SimC could not sim ${missing} item row${missing === 1 ? '' : 's'}`] : []),
     ],
   };

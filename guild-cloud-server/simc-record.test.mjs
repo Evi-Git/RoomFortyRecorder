@@ -52,6 +52,13 @@ test('the same record an import makes', () => {
   assert.deepEqual(rec.warnings, ['SimC could not sim 1 item row']);
 });
 
+test('a worn item SimC reads at another level is said', () => {
+  const { rows, json } = run();
+  json.sim.players[0].gear = { main_hand: { ilevel: 690 }, off_hand: { ilevel: 48 } };
+  const rec = toSimRecord({ json, rows, character: CHARACTER, table: TABLE, jobId: 'j' });
+  assert.ok(rec.warnings.includes('SimC reads another item level than the armory for: off hand'));
+});
+
 test('a result from an earlier stage is measured against that stage', () => {
   const { rows, json } = run();
   json.sim.profilesets.results = [{ name: rows[0].key, mean: 550, gainBase: 500, mean_error: 1 }];
