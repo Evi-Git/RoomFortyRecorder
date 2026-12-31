@@ -34,6 +34,7 @@ import { registerCalendarTypes } from './calendar.mjs';
 import { createAttendance } from './attendance.mjs';
 import { registerLootTypes, createLoot } from './loot.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
+import { createBossDebuffs } from './boss-debuffs.mjs';
 import { createAddonSync } from './addon-sync.mjs';
 import { createPersonal } from './personal.mjs';
 import { createTimerLengths } from './timer-lengths.mjs';
@@ -1598,15 +1599,30 @@ const pullDesk = createPullDesk({
   can: permissions.can,
   isOwner: permissions.isOwner,
   plans: createPlanLookup(collab),
-  onFullLog: (pull, info) => bossTimelines.onFullLog(pull, info),
+  onFullLog: (pull, info) => {
+    // One failing must not keep the other from hearing of the log.
+    for (const reader of [bossTimelines, bossDebuffs]) {
+      try {
+        reader.onFullLog(pull, info);
+      } catch (error) {
+        console.warn(`[pulldesk] Full log hook for ${pull.id} failed: ${error?.message || error}`);
+      }
+    }
+  },
   onReport: (pull, report) => attendance.onReport(pull, report),
   runsOf: (pulls) => attendance.runsOf(pulls),
-  onHousekeep: () => bossTimelines.backfill(),
+  // Both are waited for, so no log is deleted while one still reads it.
+  onHousekeep: async () => {
+    const done = await Promise.allSettled([bossTimelines.backfill(), bossDebuffs.backfill()]);
+    for (const { reason } of done) if (reason) console.warn(`[pulldesk] Clean-up hook failed: ${reason?.message || reason}`);
+  },
   // Boss settings name the default Discord channel (coach is set up below).
   channelName: (id) => coach.channelName(id),
 });
 // Boss timelines for cooldown plans (boss-timeline.mjs), kept per pull.
 const bossTimelines = createBossTimelines({ storage: STORAGE, pullDesk: () => pullDesk });
+// The debuffs each boss put on raiders (boss-debuffs.mjs), read from full logs.
+const bossDebuffs = createBossDebuffs({ storage: STORAGE, pullDesk: () => pullDesk });
 // What the planner knows of bosses and raiders (plan-info.mjs).
 const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members, savedIds: () => bossTimelines.savedIds() });
 // Item names, icons and use spells for plan lines (plan-items.mjs).
@@ -2071,6 +2087,7 @@ const handleApi = async (req, res, url, parts) => {
   if (parts[3] === 'plans') {
     const tools = { readBody, json, fail, person: personOf(req), url };
     if (parts[4] === 'timeline') return bossTimelines.handle(req, res, parts.slice(5), tools);
+    if (parts[4] === 'debuffs') return bossDebuffs.handle(req, res, parts.slice(5), tools);
     if (parts[4] === 'bosses' || parts[4] === 'roster') return planInfo.handle(req, res, parts.slice(4), tools);
     if (parts[4] === 'items') return planItems.handle(req, res, parts.slice(5), { ...tools, can: (key) => permissions.can(req, key) });
     return plans.handle(req, res, parts.slice(4), tools);

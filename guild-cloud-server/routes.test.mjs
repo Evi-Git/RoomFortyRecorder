@@ -246,6 +246,7 @@ const APP_CALLS = [
   ['PUT', `${G}/members/100000000000000003/characters`],
   ['GET', `${G}/plans?encounterId=3182&difficultyId=16`],
   ['GET', `${G}/plans/timeline?encounterId=3182&difficultyId=16&pullId=p1`],
+  ['GET', `${G}/plans/debuffs?encounterId=3182&difficultyId=16`],
   ['GET', `${G}/plans/bosses`],
   ['GET', `${G}/plans/roster?encounterId=3182&difficultyId=16`],
   ['POST', `${G}/plans/items`],
