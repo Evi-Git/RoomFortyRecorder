@@ -568,6 +568,8 @@ export const createPullDesk = (options) => {
         for (const pull of open) {
           const run = runs.get(pull.id);
           if (pull.run === 'guild' || pull.run === run) continue;
+          // Older nights can't be judged by today's roster: never hide one.
+          if (pull !== fresh && at(pull) <= recent && run !== 'guild') continue;
           if (run) pull.run = run;
           else delete pull.run;
           touched.set(`${pull.encounterId}:${pull.difficultyId}`, pull);

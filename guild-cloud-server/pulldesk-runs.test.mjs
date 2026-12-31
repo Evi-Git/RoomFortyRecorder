@@ -169,6 +169,19 @@ test('an old split night uploaded by hand: the first group comes back with the s
   }
 });
 
+test('a late upload never hides older pulls from before there was a roster', async () => {
+  const s = await setup({ cards: 0 });
+  try {
+    const one = await s.pull('2026-09-08T20:10:00', 15, 0, 2);
+    const two = await s.pull('2026-09-08T20:20:00', 15, 0, 2);
+    await s.roster(Array.from({ length: 20 }, (_, i) => card(i)).flat());
+    await s.pull('2026-09-08T20:30:00', 15, 0, 2);
+    assert.deepEqual(await s.listed(), [one, two]);
+  } finally {
+    await s.close();
+  }
+});
+
 test('a guild run stays one after raiders leave the roster and the server restarts', async () => {
   const s = await setup();
   const id = await s.pull('2026-10-20T20:10:00', 15, 0, 20);
