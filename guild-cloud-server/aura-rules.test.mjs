@@ -149,7 +149,7 @@ test('list: always first, then bosses, with how many rules each has', async () =
 });
 
 test('a sound of "None" is refused, whole or as one field', () => {
-  for (const sound of ['None', 'none', 'NONE']) {
+  for (const sound of ['None', 'none', 'NONE', ' None ', '  ']) {
     for (const op of [set(['rules', 'uabc1234'], { ...RULE, sound }), set(['rules', 'uabc1234', 'sound'], sound)]) {
       assert.equal(validateAuraOp(op), 'Pick a sound: a rule can\'t play "None"');
     }
