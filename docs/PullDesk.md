@@ -350,6 +350,43 @@ and cannot be asked for by `pullId`. The contract's 400/404 messages apply.
   then deletes old logs. A request that finds a background build queued starts
   its own high-priority one.
 
+## Boss debuffs
+
+`GET /api/guild/:guild/plans/debuffs?encounterId=&difficultyId=` (`planView`)
+lists the debuffs a boss put on our raiders, merged over the recent pulls:
+`{ encounterId, difficultyId, pulls, debuffs }`, each debuff with `id`, `name`,
+`pulls` (how many it was in), `people` (most in one pull), `tanks` / `healers` /
+`dps` (people, summed over pulls), `hits` (times put on someone, average per
+pull), `seconds` (longest), `typical`, `stacks`, `refreshed` and `sources`. With
+nothing read yet it answers 200 with an empty list. Nothing in the app uses it
+yet.
+
+- **Read from the full log**, on the server, so the app sends nothing new. Kills
+  and wipes of 30 s or more; not imported pulls or personal runs; flex Mythic
+  counts as Mythic. It happens when a full log arrives, in a start-up pass (45 s
+  after the start, so pulls already on the server are covered) and in the daily
+  clean-up before old logs are deleted. A bigger log that replaces one is read
+  again.
+- **What counts** (`boss-debuffs-extract.mjs`): a debuff on a raider from
+  something that is not a player, a pet or under a player's control, or from no
+  unit. A spell that our side casts or applies anywhere in the log is left out
+  (reflected, mind controlled, or a guardian's); the copy of a raider's boss
+  debuff on their own pet doesn't count for that. So a boss debuff that raiders
+  pass to each other is missing.
+- **Times.** `seconds` and `typical` leave out debuffs cut short by a death or
+  the end of the pull, and ones already on at the pull. Both are 0 when nothing
+  else was seen. With `refreshed`, the time may be longer than the debuff's own
+  length.
+- **Where it lives.** `<storage>/pulldesk/debuffs/<encounterId>-<difficultyId>.json`,
+  the newest 60 pulls (150 spells each) plus the ids of older ones already read.
+  No raider names or ids. Each write keeps a backup in `debuffs/backups` (at most
+  one an hour). A damaged file is moved aside as `.damaged-<time>` and the newest
+  backup put back; with none it is built again from the logs still there. To
+  rebuild a list from the logs yourself, delete its file and its copies in
+  `debuffs/backups`.
+  When the disk won't give the file (locked, no access), it is left alone and
+  the route answers 500.
+
 ## Server setup (one time)
 
 1. Update the server code with `update-server.cmd` (see "Updating the

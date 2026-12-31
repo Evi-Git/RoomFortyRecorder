@@ -285,7 +285,13 @@ describe('addonInstaller & SavedVariables locator', () => {
       path.join(bundled, 'manifest.json'),
       JSON.stringify(manifestV1),
     );
-    await installBundledAddons(bundled, addons);
+    // Going back a version takes the raider's own click.
+    expect(await installBundledAddons(bundled, addons)).toMatchObject({
+      installedVersion: '1.0.1',
+      updatedFiles: 0,
+      keptNewer: true,
+    });
+    await installBundledAddons(bundled, addons, { allowOlder: true });
 
     // Upgrade v1 -> v2: Core.lua unchanged, Old.lua removed, New.lua added, interfaceVersion bumped.
     const newContent = '-- New module v2\n';

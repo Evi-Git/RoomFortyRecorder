@@ -59,6 +59,19 @@ has no plan this week. A pushed note has no `week`: it belongs to the week it wa
 sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
 
+At a ready check in a raid the raid leader's or an assistant's addon sends the
+loaded boss's plan if it is newer than what was sent this raid week, or again
+when someone online missed it. The leader's addon then does the same for this
+week's other plans of the instance's difficulty, one at a time and behind every
+other message. These carry `extra = true`: a receiver keeps its loaded boss and
+prints nothing unless it is that boss. What was sent, and who was online then, is
+kept in `RoomFortyDB.sentPlans` for the week, so a /reload sends nothing again.
+Who was online counts for eight hours: the next raid night's ready check sends the
+plans again, to reach anyone who reloaded or dropped out while they went out. A
+plan still going out at `/tk push clear` isn't kept.
+A plan whose lines were all removed is sent to take them back; one of another
+boss that was never sent stays where it is.
+
 Cooldowns and notes may carry how they look and sound in game
 ([CooldownPlans.md](CooldownPlans.md), "How a line looks and sounds"). They
 reach `Data.lua` and `PLAN_PUSH` as stored; `schemaVersion` stays 1. A push
@@ -803,6 +816,15 @@ Callbacks (`RF.RegisterCallback`): `TIMERS_STARTED(rec)`, `TIMERS_UPDATED(rec)`
 record is dead after it), `TIMERS_WARNING({ duration, severity, sealed })` and
 `TIMERS_RESULT(result)` with `{ encounterId, difficultyId, name, kill, seconds,
 best, previousBest, newBest }`.
+
+## Auras
+
+`RoomForty_Auras` (its own folder, so installing it needs a full WoW restart) is off
+by default (`modules.Auras.enabled`). It shows debuffs on me, debuffs on my co-tank
+(while I tank in a raid with another tank) and defensives on me, in raids unless
+`auras.where` says otherwise. Blizzard's `AuraContainer` frames read and draw the
+auras; the addon reads none. Their buttons are locked while auras are secret, so a
+changed look is applied when the lock lifts.
 
 ## Timer lengths
 

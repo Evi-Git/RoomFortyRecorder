@@ -80,6 +80,10 @@ loadAddonFile("assets/addon/RoomForty_QoL/Repair.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/BattleRes.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/CombatTimer.lua")
 loadAddonFile("assets/addon/RoomForty_QoL/CombatLog.lua")
+loadAddonFile("assets/addon/RoomForty_Auras/Core.lua")
+loadAddonFile("assets/addon/RoomForty_Auras/Units.lua")
+loadAddonFile("assets/addon/RoomForty_Auras/Display.lua")
+loadAddonFile("assets/addon/RoomForty_Auras/Sample.lua")
 
 local RF = _G.RoomForty
 local Reminders = RF.GetModule("Reminders")
@@ -455,6 +459,7 @@ function t.mocked(fn)
     if frameType == "Cooldown" then
       function f:SetHideCountdownNumbers(v) self._hideNumbers = v end
       function f:SetDrawBling() end
+      function f:SetReverse() end
       function f:SetDrawEdge() end
       function f:SetSwipeTexture(tex) self._swipeTex = tex end
       function f:SetSwipeColor(r, g, b, a) self._swipeColor = { r, g, b, a } end
@@ -567,6 +572,10 @@ function t.mocked(fn)
   loadAddonFile("assets/addon/RoomForty_QoL/BattleRes.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/CombatTimer.lua")
   loadAddonFile("assets/addon/RoomForty_QoL/CombatLog.lua")
+  loadAddonFile("assets/addon/RoomForty_Auras/Core.lua")
+  loadAddonFile("assets/addon/RoomForty_Auras/Units.lua")
+  loadAddonFile("assets/addon/RoomForty_Auras/Display.lua")
+  loadAddonFile("assets/addon/RoomForty_Auras/Sample.lua")
 
   local MRF = _G.RoomForty
   local MRem = MRF.GetModule("Reminders")
@@ -656,7 +665,7 @@ local function fightGame(opts, fn)
   _G.IsInRaid = function() return true end
   _G.IsInGroup = function() return true end
   _G.GetNumGroupMembers = function() return 2 end
-  _G.GetRaidRosterInfo = function(i) return i == 1 and "Tester" or "Officer", 2, 1 end
+  _G.GetRaidRosterInfo = function(i) return i == 1 and "Tester" or "Officer", 2, 1, 80, "Priest", "PRIEST", nil, true end
   _G.UnitIsGroupLeader = function(u) return u == "player" or u == "raid1" end
   _G.UnitIsGroupAssistant = function(u) return u == "raid2" end
   _G.InCombatLockdown = function() return g.inEncounter == true end

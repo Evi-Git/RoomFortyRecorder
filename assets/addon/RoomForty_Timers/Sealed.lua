@@ -48,7 +48,21 @@ local function iconInto(texture, rec)
   return true
 end
 
+-- From 12.2 a texture only takes a hidden icon that the game has marked as one. The
+-- timeline's own isn't marked; what the game answers for the hidden spell is.
+local function spellIconInto(texture, rec)
+  if rec.icon ~= nil or not fromBlizzard(rec) then return false end
+  local spellId = rec.sealed.spellID
+  if missing(spellId) then return false end
+  local icon = C_Spell.GetSpellTexture(spellId)
+  if missing(icon) then return false end
+  texture:SetTexture(icon)
+  return true
+end
+
 function Sealed.PutIcon(texture, rec)
+  local marked = type(Enum) == "table" and Enum.SecretCapability ~= nil
+  if marked and handed(spellIconInto, texture, rec) then return end
   if not handed(iconInto, texture, rec) then
     pcall(texture.SetTexture, texture, ICON_FALLBACK)
   end

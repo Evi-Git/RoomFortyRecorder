@@ -147,6 +147,7 @@ export const ROUTES = [
   { method: 'GET', path: '/api/guild/:guild/loot/overview', access: 'lootEdit', note: 'Officers\' Team view: everyone\'s ranks, sims and loot (loot-overview.mjs).' },
   { method: 'POST', path: '/api/guild/:guild/timers/lengths', access: 'member', note: 'Boss timer lengths the addon saved per pull, to learn which spell each timer is (timer-lengths.mjs). No names or ids are stored.' },
   { method: 'GET', path: '/api/guild/:guild/plans/timeline', access: 'planView', note: 'A boss timeline from one pull (boss-timeline.mjs); ?encounterId=&difficultyId=[&pullId=], newest kill by default.' },
+  { method: 'GET', path: '/api/guild/:guild/plans/debuffs', access: 'planView', note: 'The debuffs a boss put on raiders, merged over recent pulls (boss-debuffs.mjs); ?encounterId=&difficultyId=.' },
   { method: 'GET', path: '/api/guild/:guild/pulldesk/config', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/claim', access: 'member' },
   { method: 'POST', path: '/api/guild/:guild/pulldesk/backfill', access: 'member' },

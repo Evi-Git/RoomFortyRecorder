@@ -24,6 +24,7 @@ import {
 import { toast } from '../components/Toast/useToast';
 import { friendlyError } from '../friendlyError';
 import { useGoTo } from '../nav/goTo';
+import { compareVersions, parseVersion } from '../serverVersion';
 import { installAddonsAndReport, syncAddonAndReport } from './addonActions';
 
 type Summary = ReturnType<typeof getPendingAddonSummary>;
@@ -61,9 +62,19 @@ const describe = (
   if (status.addonUpdate.needsToolkit) {
     return { text: 'A newer addon is waiting for a newer app.' };
   }
-  return status.installedVersion
-    ? { text: 'Installed in WoW.', tone: 'success', pill: 'Up to date' }
-    : { text: 'This build of the app has no addon to install.' };
+  if (!status.installedVersion) {
+    return { text: 'This build of the app has no addon to install.' };
+  }
+  const have = parseVersion(status.installedVersion);
+  const ours = parseVersion(status.bundledVersion);
+  return {
+    text:
+      have && ours && compareVersions(have, ours) > 0
+        ? `Newer than the Toolkit's (${status.bundledVersion}).`
+        : 'Installed in WoW.',
+    tone: 'success',
+    pill: 'Up to date',
+  };
 };
 
 /** [RoomFortyRecorder] Updates page: the Room Forty WoW addon. */

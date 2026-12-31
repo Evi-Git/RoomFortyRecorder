@@ -13,16 +13,38 @@
 // A second kind of job shares the worker: `pool.run('timeline', gz, options,
 // { priority })` reads a boss timeline out of a full log (boss-timeline-
 // extract.mjs) and resolves { timeline, unzipMs, analyzeMs, chars, waitMs }.
+// 'debuffs' reads the boss's debuffs out of one (boss-debuffs-extract.mjs) and
+// resolves { debuffs, ... }.
 import { Worker } from 'node:worker_threads';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { analyzePull, MAX_LOG_TEXT_BYTES } from './pulldesk-analyze.mjs';
 import { extractBossTimeline } from './boss-timeline-extract.mjs';
+import { extractBossDebuffs } from './boss-debuffs-extract.mjs';
 
 const gunzipAsync = promisify(zlib.gunzip);
 const DEFAULT_WORKER_FILE = fileURLToPath(new URL('./analysis-worker.mjs', import.meta.url));
 const DEFAULT_TIMEOUT_MS = 120 * 1000;
+
+/** Lines straight from the bytes, so a big log is never also one giant string. */
+function* linesOfBytes(bytes) {
+  let at = 0;
+  while (at < bytes.length) {
+    let next = bytes.indexOf(10, at);
+    if (next < 0) next = bytes.length;
+    yield bytes.toString('utf8', at, next);
+    at = next + 1;
+  }
+}
+
+/** One job's answer from the unzipped log, in the worker and inline alike. */
+export const runJob = (kind, bytes, options) => {
+  if (kind === 'debuffs') return { debuffs: extractBossDebuffs(linesOfBytes(bytes), options), chars: bytes.length };
+  const text = bytes.toString('utf8');
+  const answer = kind === 'timeline' ? { timeline: extractBossTimeline(text, options) } : { report: analyzePull(text, options) };
+  return { ...answer, chars: text.length };
+};
 
 export const createAnalysisPool = ({
   env = {},
@@ -44,10 +66,10 @@ export const createAnalysisPool = ({
 
   const runInline = async (gz, options, kind) => {
     const startedAt = performance.now();
-    const text = (await gunzipAsync(gz, { maxOutputLength: maxLogTextBytes })).toString('utf8');
+    const bytes = await gunzipAsync(gz, { maxOutputLength: maxLogTextBytes });
     const unzipMs = performance.now() - startedAt;
-    const answer = kind === 'timeline' ? { timeline: extractBossTimeline(text, options) } : { report: analyzePull(text, options) };
-    return { ...answer, unzipMs, analyzeMs: performance.now() - startedAt - unzipMs, chars: text.length };
+    const answer = runJob(kind, bytes, options);
+    return { ...answer, unzipMs, analyzeMs: performance.now() - startedAt - unzipMs };
   };
 
   const dropWorker = () => {
