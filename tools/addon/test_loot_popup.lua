@@ -42,7 +42,7 @@ local function game(env)
   }
 end
 
--- One run of the mocked game for all of them: each run repeats the whole mocked suite.
+-- One run of the mocked game for all of them: each run loads the whole addon again.
 local scenes = {}
 local function test_(name, fn, setup)
   scenes[#scenes + 1] = { name = name, fn = fn, setup = setup }

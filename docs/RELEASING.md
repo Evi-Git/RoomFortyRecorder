@@ -11,15 +11,16 @@ raider clicks that prompt. Draft releases are invisible to the app.
 Fixes and audit work ship in **waves** (several PRs, one version): the updater only installs a higher version and drafts cannot be partly published. Risky changes (settings migrations, the server updater, anything you'd want to roll back alone) still get a release of their own.
 
 - **Feature / fix PRs:** branch from `origin/main` and merge **without** bumping the version or editing `CHANGELOG.md`, so parallel PRs don't conflict and can squash-merge in any order. They leave `assets/addon/manifest.json` alone too: only release PRs write it, so it may be out of date on `main`.
-- **Running a dev build from `main`:** run `node tools/addon/build-manifest.mjs` first, or the app refuses to install the addon, and don't commit the result.
+- **Running a dev build from `main`:** `npm start` and `npm run package` run `node tools/addon/build-manifest.mjs` first (with an out-of-date manifest the app keeps the addon you already have and says it is installed). Don't commit the `manifest.json` they rewrite.
 - **Wave closing PR:** once the wave's PRs are merged, open one small PR that bumps the version, adds one `CHANGELOG.md` entry with a line per change, and bumps `SERVER_CHANGED_IN` if needed (below).
 
-1. **Bump the version** and run `node tools/addon/build-manifest.mjs` (commit `manifest.json` if it changed; the PR preflight refuses a stale one). Update `"version"` in `release/app/package.json` (line 3, not the root `package.json`) and `release/app/package-lock.json` (lines 3 and 9) to the next number, e.g. `1.4.0` -> `1.4.1`.
+1. **Bump the version** and run `node tools/addon/build-manifest.mjs`; the PR preflight refuses a stale `manifest.json`. If it changed, addon files changed since the last release: bump the addon version too (see the addon release below), run it again and commit it. Update `"version"` in `release/app/package.json` (line 3, not the root `package.json`) and `release/app/package-lock.json` (lines 3 and 9) to the next number, e.g. `1.4.0` -> `1.4.1`.
    - If any PR in the wave changed a file listed in `guild-cloud-server/server-files.txt`, also bump `SERVER_CHANGED_IN` in `src/renderer/serverVersion.ts` to this release's version so apps show "The guild server needs an update" until `update-server.cmd` runs. (Every new server module must be listed in `server-files.txt`; a test checks.)
 2. **Add a changelog entry** at the top of `CHANGELOG.md`.
 3. **Build it.** Squash-merge the closing PR, then on GitHub go to **Actions -> Release -> Run workflow** on `main`. It takes roughly 10-20 minutes. At the very end it creates a **draft** release called `v<version>` with four files attached: the installer, its `.blockmap`, `latest.yml` and `server-files.sha256`. Publish only a draft that shows all four; without `latest.yml` installed apps can't update, and without `server-files.sha256` the guild server updater refuses the release. Don't upload or replace files on a release by hand: the server updater only trusts a checksum list that the workflow uploaded.
    - If the addon changed since the last `v*` or `addon-v*` release, bump the addon version too (see the addon release below); the pre-flight check refuses otherwise, because WoW players would never be told to restart. It also refuses a stale `manifest.json`, addon files that disagree on the version, and a `package-lock.json` that still has the old one.
    - If the run fails at "Pre-flight checks", the error message says what to fix (usually the version wasn't bumped).
+   - If an addon PR merged after the closing PR's checks ran, the manifest is stale: open a small PR titled "Release X: refresh the addon manifest" with the rebuilt `manifest.json`.
 4. **Test the draft.** On the **Releases** page, open the draft and download `RoomFortyRecorder-Setup<version>.exe`. Install it over your current copy (don't uninstall first) and check sign-in, playback and one upload.
 5. **Publish & update the server.** Edit the draft and click **Publish release**. Raiders get the prompt the next time their app starts, or within 24 hours. Don't change the draft's target branch in the form: the tag is made at publish, at the commit the draft was built from, and the guild server updater refuses the release if the tag points anywhere else (its `server-files.sha256` names that commit). When server files changed, press **Update server** on the Updates page (owner only; [one-time setup](GuildCloudServer.md#updating-the-server)) or run `update-server.cmd` on the server PC; it installs only the files in `server-files.txt` and rolls back if `/health` doesn't answer.
 
@@ -31,7 +32,7 @@ lands right before raid.
 The Room Forty addon (`assets/addon/`) can ship without a Toolkit build. Toolkits 1.9.194+ check GitHub at startup and every 30 minutes (**Check now** in the Addon card of the **Updates** page does it at once), download the newest `addon-v<version>` release, check every file against its checksums, install it, and tell the raider to `/reload` (or to restart WoW when files were added or removed, or a `.toc` changed).
 
 1. **Addon release PR:** bump `## Version` in **every** `.toc` (`RoomForty`, `RoomForty_Loot`, `RoomForty_QoL`, `RoomForty_Reminders`, `RoomForty_Timers`) and `RF.VERSION` in `RoomForty/Init.lua`, run `node tools/addon/build-manifest.mjs` (it names any file you missed), and add a section to `docs/ADDON_CHANGELOG.md`. If the addon needs something only a newer Toolkit writes (for example a new `Data.lua` field), raise `## X-RoomForty-MinToolkit` in `RoomForty.toc`: older Toolkits then skip the release and say the Toolkit needs updating.
-2. **Merge it, then run Actions > Addon Release** on `main` (about 2 minutes). Its pre-flight refuses to run unless the version is new, higher than the last addon release and not older than the addon in the last Toolkit release, every version spot agrees, the changelog has notes for it, and every addon check passes.
+2. **Merge it, then run Actions > Addon Release** on `main` (about 2 minutes). If another addon PR merged in between and the manifest is stale, fix it in a small PR titled "Addon release X: refresh the addon manifest". Its pre-flight refuses to run unless the version is new, higher than the last addon release and not older than the addon in the last Toolkit release, every version spot agrees, the changelog has notes for it, and every addon check passes.
 3. **It is live at once.** There is no draft or Publish step. The release is a **pre-release** and never "latest", so the app updater and `update-server.cmd` (which both read the latest release) keep seeing Toolkit releases only. Don't untick "pre-release" or mark an addon release as latest.
 
 A bad addon release can't be pulled back: release a higher version with the fix (or the previous code). A Toolkit release still carries the newest addon too, and a raider's Toolkit uses whichever of the two is newer.
@@ -64,6 +65,8 @@ cd RoomFortyRecorder
 npm install
 npm run package
 ```
+
+`npm run package` rewrites `assets/addon/manifest.json` to match your files; don't commit it.
 
 The installer lands in `release\build`. Production builds point at
 `https://roomfortyrecorder.com` automatically (see

@@ -198,7 +198,7 @@ export const checkPr = (pr) => {
   // 2. The addon manifest: left alone by other PRs, fresh in release PRs.
   if (!addonRelease && names.includes(ADDON_MANIFEST)) {
     errors.push(
-      `${ADDON_MANIFEST} changed outside a release PR. Leave it to the release PR: git checkout origin/main -- ${ADDON_MANIFEST}`,
+      `${ADDON_MANIFEST} changed outside a release PR. Leave it to the release PR: merge origin/main, then git checkout origin/main -- ${ADDON_MANIFEST}. (To fix a manifest that went stale after a release PR, title the PR "Release X: refresh the addon manifest" or "Addon release X: …".)`,
     );
   }
   if (addonRelease && pr.manifestError) {
