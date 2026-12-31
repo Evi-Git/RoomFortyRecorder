@@ -26,20 +26,34 @@ const tries = new Map<number, number>();
 const listeners = new Set<() => void>();
 let scheduled = false;
 
-/** How long after a failed lookup it is asked again. */
+/** How long after a failed lookup it is asked again, doubling each time. */
 const FAILED_MS = 60000;
+const FAILED_MAX_MS = 15 * 60000;
+let failedWait = FAILED_MS;
 let again: ReturnType<typeof setTimeout> | null = null;
+
+/** Offline or a busy server passes: ask again while something shows items. */
+const armRetry = () => {
+  if (again || !listeners.size) return;
+  if (![...cache.values()].some((v) => v.state === 'failed')) return;
+  again = setTimeout(() => {
+    again = null;
+    failedWait = Math.min(failedWait * 2, FAILED_MAX_MS);
+    retryItems(['failed']);
+  }, failedWait);
+};
+
+const stopRetry = () => {
+  if (again) clearTimeout(again);
+  again = null;
+};
 
 const publish = (entries: [number, ItemLookup][]) => {
   if (!entries.length) return;
-  // Offline or a busy server passes: nobody should have to reload for it.
-  if (!again && entries.some(([, v]) => v.state === 'failed'))
-    again = setTimeout(() => {
-      again = null;
-      retryItems(['failed']);
-    }, FAILED_MS);
+  if (entries.some(([, v]) => v.state === 'ready')) failedWait = FAILED_MS;
   cache = new Map([...cache, ...entries]);
   listeners.forEach((fn) => fn());
+  armRetry();
 };
 
 const schedule = () => {
@@ -124,8 +138,8 @@ export const retryItems = (states = ['failed', 'old']) => {
 
 /** Forget every answer (tests). */
 export const forgetItems = () => {
-  if (again) clearTimeout(again);
-  again = null;
+  stopRetry();
+  failedWait = FAILED_MS;
   cache = new Map();
   asked.clear();
   wanted.clear();
@@ -135,8 +149,10 @@ export const forgetItems = () => {
 
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
+  armRetry();
   return () => {
     listeners.delete(fn);
+    if (!listeners.size) stopRetry();
   };
 };
 const snapshot = () => cache;

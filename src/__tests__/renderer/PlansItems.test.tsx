@@ -164,6 +164,33 @@ describe('item picker', () => {
     }
   });
 
+  it('asks less and less often, and not at all when nothing shows items', async () => {
+    jest.useFakeTimers();
+    try {
+      let asks = 0;
+      itemsAnswer = () => {
+        asks += 1;
+        return { ok: false, error: 'offline' };
+      };
+      const Name = () => <p>{useItem(12345).state}</p>;
+      const view = render(<Name />);
+      const pass = (ms: number) =>
+        act(async () => jest.advanceTimersByTimeAsync(ms));
+      await pass(10);
+      await pass(61000);
+      expect(asks).toBe(2);
+      await pass(61000);
+      expect(asks).toBe(2);
+      await pass(61000);
+      expect(asks).toBe(3);
+      view.unmount();
+      await pass(60 * 60000);
+      expect(asks).toBe(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('an older server says so', async () => {
     itemsAnswer = () => ({
       ok: false,
