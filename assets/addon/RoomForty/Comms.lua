@@ -695,7 +695,8 @@ end
 --- Estimate wire packet count & bytes for officer UI packet-budget badges.
 function Comms.EstimateBudget(kind, data)
   local encoded = Comms.EncodePayload(data)
-  local chunks = Comms.SplitChunks(kind, encoded, "0")
+  -- An id as long as a real one gets: it takes room in every packet.
+  local chunks = Comms.SplitChunks(kind, encoded, sessionSalt .. "-999999")
   return #chunks, #encoded
 end
 

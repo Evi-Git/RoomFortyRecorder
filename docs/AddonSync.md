@@ -65,6 +65,9 @@ week's other plans of the instance's difficulty, one at a time and behind every
 other message. These carry `extra = true`: a receiver keeps its loaded boss and
 prints nothing unless it is that boss. What was sent, and who was online then, is
 kept in `RoomFortyDB.sentPlans` for the week, so a /reload sends nothing again.
+Who was online counts for eight hours: the next raid night's ready check sends the
+plans again, to reach anyone who reloaded or dropped out while they went out. A
+plan still going out at `/tk push clear` isn't kept.
 A plan whose lines were all removed is sent to take them back; one of another
 boss that was never sent stays where it is.
 

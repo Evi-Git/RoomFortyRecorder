@@ -22,6 +22,8 @@ local waiting = {} -- by boss: { rev, msg } last handed to the send queue
 local toldOld = {} -- by boss: a ready check said its plan is from an earlier week
 local toldBig = {} -- by boss: the leader heard its plan is too large to send
 local others = {} -- other bosses still to send after a ready check, in order
+local clears = {} -- by boss, and "" for all: how often `/tk push clear` took it back
+local EVENING = 8 * 3600 -- how long "who had it" counts
 local pasteFrame = nil
 
 --- Is this a guild plan from an earlier raid week? Those all name their week, a note
@@ -73,7 +75,8 @@ local function raidNames()
   return names
 end
 
---- By boss: `{ rev, who }`, what went out this raid week and who was online then.
+--- By boss: `{ rev, who, at }`, what went out this raid week, who was online then
+--- and when.
 --- Saved, as new plans only arrive with a /reload.
 local function sentPlans()
   local db = RF.Profile.GetDB()
@@ -85,16 +88,26 @@ local function sentPlans()
   return db.sentPlans.bosses
 end
 
+--- Who has it, as far as that still counts: someone who reloaded or dropped out
+--- while it went out gets it the next raid night.
+local function whoHad(sent)
+  return RF.ServerTime() - (sent.at or 0) < EVENING and sent.who or nil
+end
+
 local function markSent(bossKey, rev, names)
   local bosses = sentPlans()
-  local old = bosses[bossKey]
+  local old, at = bosses[bossKey], RF.ServerTime()
   if old and old.rev >= rev then
-    for name in pairs(names) do
-      old.who[name] = true
+    rev = old.rev
+    local had = whoHad(old)
+    if had then
+      at = old.at
+      for name in pairs(had) do
+        names[name] = true
+      end
     end
-  else
-    bosses[bossKey] = { rev = rev, who = names }
   end
+  bosses[bossKey] = { rev = rev, who = names, at = at }
 end
 
 --- Is there a newer revision than what went out, or someone online who missed it?
@@ -103,8 +116,9 @@ local function isDue(bossKey, rev)
   if rev > (sent and sent.rev or 0) then
     return true
   end
+  local had = sent and whoHad(sent) or {}
   for name in pairs(sent and raidNames() or {}) do
-    if not sent.who[name] then
+    if not had[name] then
       return true
     end
   end
@@ -155,8 +169,14 @@ function LivePush.PushPlan(plan, silent, extra)
   local copy = pushCopy(plan)
   copy.extra = extra or nil
   local names = raidNames()
+  local function cleared()
+    return (clears[bossKey] or 0) + (clears[""] or 0)
+  end
+  local before = cleared()
   local chunks, sent, bytes, err, msg = RF.Comms.Send("PLAN_PUSH", copy, nil, nil, function()
-    markSent(bossKey, rev, names)
+    if cleared() == before then
+      markSent(bossKey, rev, names)
+    end
     sendNextSoon()
   end, extra)
   if err == "payload_too_large" then
@@ -202,7 +222,9 @@ end
 function LivePush.ClearLivePush(bossKey)
   local cleared = Reminders.PlanMerge.ClearLivePush(bossKey)
   local pastes = Reminders.PlanMerge.ClearPaste(bossKey)
-  if type(bossKey) == "string" and bossKey ~= "" then
+  local one = type(bossKey) == "string" and bossKey ~= "" and bossKey or ""
+  clears[one] = (clears[one] or 0) + 1
+  if one ~= "" then
     sentPlans()[bossKey], waiting[bossKey], toldBig[bossKey] = nil, nil, nil
     RF.Print(string.format("Cleared %d live-push override(s) and %d pasted note(s) for %s.", cleared, pastes, bossKey))
   else

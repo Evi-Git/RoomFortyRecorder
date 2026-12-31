@@ -983,6 +983,72 @@ test("A6-F7: a plan too large to send is named once and not announced", function
   end)
 end)
 
+test("A6-F7: a plan just over the limit with a real id is named, not announced", function()
+  local plan = bossPlan(3430, 1, { notes = { pad = { t = 1, who = "all", text = "" } } })
+  fightGame({ plans = { bossPlan(3429), plan } }, function(g)
+    local out = throttled(g)
+    local Comms = g.RF.Comms
+    local function packets(id)
+      local copy = { extra = true }
+      for k, v in pairs(plan) do copy[k] = v end
+      return #Comms.SplitChunks("PLAN_PUSH", Comms.EncodePayload(copy), id)
+    end
+    -- Fits with a one-letter id, not with the one a real send has.
+    local n = 14000
+    repeat
+      n = n + 1
+      plan.notes.pad.text = string.rep("x", n)
+    until packets(nil) > Comms.MAX_INBOUND_CHUNKS or n > 17000
+    assertTrue(packets("0") <= Comms.MAX_INBOUND_CHUNKS and packets(nil) > Comms.MAX_INBOUND_CHUNKS, "a plan on the edge")
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    assertEqual(said(g, "too large to send in game"), 1)
+    assertEqual(said(g, "Sending the plans of"), 0)
+    assertEqual(bosses(g, out), "3429")
+  end)
+end)
+
+test("A6-F7: who had a plan counts for one evening", function()
+  local plans = { bossPlan(3429), bossPlan(3430) }
+  local saved
+  local function night(hours, expected)
+    fightGame({ plans = plans, db = saved, epoch = 1798041600 + hours * 3600 }, function(g)
+      local out = throttled(g)
+      g.Rem.Engine.LoadBoss(3429, 16)
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(20)
+      assertEqual(bosses(g, out), expected, hours .. " h")
+      saved = _G.RoomFortyDB
+    end)
+  end
+  night(0, "3429 3430")
+  night(7, "")
+  night(9, "3429 3430")
+  -- An emptied plan is still taken back another night.
+  plans[2].cds, plans[2].planRev = {}, plans[2].planRev + 1
+  night(33, "3429 3430")
+end)
+
+test("A6-F7: a plan going out at `/tk push clear` isn't recorded", function()
+  for _, one in ipairs({ false, true }) do
+    fightGame({ plans = eightPlans() }, function(g)
+      local out = throttled(g)
+      g.Rem.Engine.LoadBoss(3429, 16)
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(15) -- 3430 is half out
+      g.Rem.LivePush.ClearLivePush(one and "3430-16" or nil)
+      g.run(400)
+      local record = _G.RoomFortyDB.sentPlans
+      assertEqual(record and record.bosses["3430-16"], nil)
+      local before = #out
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(400)
+      assertTrue(string.find(bosses(g, out, before + 1), "3430", 1, true) ~= nil)
+    end)
+  end
+end)
+
 test("A6-F7: only plans of the instance's difficulty and of this week are lined up", function()
   -- 3430 is planned for Heroic only; a Mythic push of it is stored.
   local heroic = bossPlan(3430, 1, { difficultyId = 15 })
