@@ -128,8 +128,8 @@ const wrapIife = (value: unknown): string =>
 
 /**
  * Generate the complete contents of `RoomForty_Data/Data.lua`.
- * Each top-level section — and each plan / boss timeline / loot character — is
- * wrapped in its own Lua function closure so every chunk gets its own Lua 5.1
+ * Each top-level section — and each plan, boss timeline, aura sound list and
+ * loot character — is wrapped in its own Lua function closure so every chunk gets its own Lua 5.1
  * constant table (262,143 limit per function prototype).
  */
 export const formatDataLua = (bundle: AddonBundle): string => {
@@ -163,7 +163,9 @@ export const formatDataLua = (bundle: AddonBundle): string => {
     const target = `RoomForty_Data${formatLuaAccess(key)}`;
 
     if (
-      (key === 'bossTimelines' || key === 'timerLengths') &&
+      (key === 'bossTimelines' ||
+        key === 'timerLengths' ||
+        key === 'auraRules') &&
       isPlainRecord(val)
     ) {
       lines.push(`${target} = {}`);

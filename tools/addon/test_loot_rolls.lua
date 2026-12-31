@@ -1520,3 +1520,52 @@ test("6.2 rolls: a window that closes before we could read it holds things up fo
   word(raider, HELM)
   assertEqual(list(raider.rolls), "3:0")
 end)
+
+test("6.2 rolls: flex Mythic (233) is rolled on and filed as Mythic", function()
+  local w, old = raid()
+  old.difficulty = 233
+  drop({ old }, 1, RING)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(old.Loot.Rolls.Difficulty(), 16)
+  W.advance(w, 30)
+  assertEqual(sessions(old)[1].d, 16)
+end)
+
+--- `c`'s addon as 0.2.13 says `L_RUN`: without `f`.
+local function oldRun(w, c)
+  local send = c.RF.Comms.Send
+  c.RF.Comms.Send = function(kind, data, ...)
+    if kind == "L_RUN" then data = { on = data.on } end
+    return send(kind, data, ...)
+  end
+  c.Loot.TellRun(true)
+  W.advance(w, 2)
+end
+
+test("6.2 rolls: in flex Mythic, raiders pass at once only for a leader whose addon rolls there", function()
+  local w, old, new, raider, officer, all = raid(true)
+  for _, c in ipairs(all) do c.difficulty = 233 end
+  assertTrue(raider.Loot.LeaderRuns(), "a leader on this version")
+  drop(all, 1, RING)
+  W.advance(w, 15)
+  assertEqual(list(raider.rolls), "1:0")
+
+  -- On 0.2.13: it says it rolls, and ignores 233.
+  oldRun(w, old)
+  old.difficulty = 1
+  assertFalse(raider.Loot.LeaderRuns())
+  drop(all, 2, TOKEN)
+  W.advance(w, 15)
+  assertEqual(list(raider.rolls), "1:0", "nobody rolled, so no pass")
+  raider.difficulty = 15
+  assertTrue(raider.Loot.LeaderRuns(), "trusted as before outside flex Mythic")
+  raider.difficulty = 233
+
+  -- The lead moves to a council member on this version, then to one on 0.2.13.
+  w.leader, w.assist = "Newlead", { Oldlead = true }
+  new.Loot.OnRosterUpdate()
+  W.advance(w, 2)
+  assertTrue(raider.Loot.LeaderRuns())
+  oldRun(w, new)
+  assertFalse(raider.Loot.LeaderRuns())
+end)

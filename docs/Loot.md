@@ -184,6 +184,28 @@ Setups chips (app, lootEdit): per seat, the **sum of positive `pct`** from
 that boss's drops for the setup's difficulty content, the seat's character,
 main spec, `st`; boss total = sum over seats. Tooltip lists the items.
 
+## Our own sims (in progress)
+
+SimulationCraft run by the server, stored as a `SimRecord` with
+`source: 'simc'` and `simcVersion`. So far only the pure parts exist; nothing
+runs and nothing is reachable.
+
+- `simc-items.mjs` `itemRows({ character, table, content })`: which drops the
+  spec can use and what to wear to try each. `content` is `{ difficulty, ilvl,
+  bossIlvl?, tierSets? }`: item levels and tier pieces are passed in. Without
+  `tierSets`, tokens and catalyst versions are skipped with a warning. A new
+  item gets the worn item's gems, and its enchant where that fits.
+- `simc-input.mjs` `buildSimcInput(...)`: the SimC text, one profileset per
+  row. Every value is checked; no pasted line and no character name goes in.
+- `simc-record.mjs` `toSimRecord(...)`: SimC's json2 report, read by the
+  Raidbots parser. `sameIlvl(record, character)` there compares a saved sim's
+  `charIlvl` with the armory gear. Imports are saved with `ilvlRule: 2`; only
+  older ones also match the earlier two-hander count.
+- Gear, race, level and talents come from the armory and are kept only when
+  `GUILD_CLOUD_SIMC_PATH` is set.
+- Not simmed: healers, a one-hand or off-hand drop while wearing a two-hander,
+  crafted gear. The armory is not known to give the Omnium talents.
+
 ## Ledger (`loot-ledger.mjs`, W3)
 
 Server-owned, `<storage>/loot/ledger.json`.
