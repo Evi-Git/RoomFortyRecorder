@@ -410,10 +410,7 @@ describe('formatDataLua personal section', () => {
 describe('formatDataLua aura sounds', () => {
   const { sample } = JSON.parse(
     fs.readFileSync(
-      path.resolve(
-        __dirname,
-        '../../../tools/addon/aura-rules-contract.json',
-      ),
+      path.resolve(__dirname, '../../../tools/addon/aura-rules-contract.json'),
       'utf8',
     ),
   );
