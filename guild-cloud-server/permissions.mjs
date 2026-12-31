@@ -598,9 +598,28 @@ export const createPermissions = ({
   const derive = (discordRoles = []) =>
     deriveV2({ caps, savedV1: legacy, env, discordRoles });
 
+  // A file that is there but can't be read stops the start, as state.json does:
+  // on the .env setup people would get the wrong access, and the next save
+  // would write it over the owner's ranks. Antivirus or a backup tool can hold
+  // a file for a moment, so try a few times first.
+  const readSaved = async () => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await readJsonSafe(file);
+      } catch (error) {
+        // Damaged with no backup that reads: the message says what to do.
+        if (error.code === 'DAMAGED_JSON') throw error;
+        if (attempt >= 4) {
+          throw new Error(`${file} can't be read (${error.message}). Close whatever is using it, then start the server again.`, { cause: error });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+      }
+    }
+  };
+
   let loaded = null;
   const ready = () => {
-    loaded ??= readJsonSafe(file)
+    loaded ??= readSaved()
       .then(({ value }) => {
         if (value && typeof value === 'object' && !Array.isArray(value)) {
           if (value.version === 2 && value.reset === true) {
@@ -627,12 +646,6 @@ export const createPermissions = ({
             fileMeta = { updatedAt: value.updatedAt ?? null, updatedBy: value.updatedBy ?? null };
           }
         }
-        useModel(derive());
-      })
-      .catch((error) => {
-        console.warn('[permissions] Could not read', error.message);
-        onDisk = null;
-        legacy = null;
         useModel(derive());
       });
     return loaded;

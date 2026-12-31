@@ -143,3 +143,16 @@ test('the server exits when the secret is the example value', async () => {
   assert.equal(code, 1);
   assert.match(out, /still the example value/);
 });
+
+test('the server does not start on a permissions.json it cannot read', async () => {
+  const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-startup-'));
+  fs.mkdirSync(path.join(storage, 'permissions.json')); // reading a folder fails
+  const { code, out } = await startServer({
+    GUILD_CLOUD_STORAGE_PATH: storage,
+    GUILD_CLOUD_SECRET: 'k3Jq-a-long-test-value-that-is-not-guessable',
+  });
+  fs.rmSync(storage, { recursive: true, force: true });
+  assert.equal(code, 1);
+  assert.match(out, /Failed to start .*permissions\.json can't be read/);
+  assert.doesNotMatch(out, /Listening on/);
+});

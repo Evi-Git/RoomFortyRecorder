@@ -710,6 +710,41 @@ test('a version 2 file that cannot work (an empty role map) falls back to the .e
   assert.equal(await perms.canUser('5', 'analysisView'), true);
 });
 
+// A saved version 2 file in a storage folder of its own, and permissions on it.
+const savedRanks = async () => {
+  const { storage, call } = await setup();
+  assert.equal((await saveWith(call, () => {})).status, 200);
+  const perms = createPermissions({ storage, env: {}, memberRoleNames: async () => [] });
+  return { storage, file: path.join(storage, 'permissions.json'), perms };
+};
+
+test('a permissions.json that cannot be read is never replaced by the .env setup', async () => {
+  const { file, perms } = await savedRanks();
+  await fsp.rm(file);
+  await fsp.mkdir(file); // reading a folder fails
+  await assert.rejects(perms.ready(), /permissions\.json can't be read/);
+});
+
+test('a permissions.json held for a moment is read on a later try', async (t) => {
+  const { file, perms } = await savedRanks();
+  const real = fsp.readFile;
+  let held = 2;
+  t.mock.method(fsp, 'readFile', async (name, ...rest) => {
+    if (name === file && held-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return real(name, ...rest);
+  });
+  await perms.ready();
+  assert.ok(held < 0);
+  assert.equal(perms.signInAllowed(['raider']), true);
+});
+
+test('a damaged permissions.json with no backup that reads stops too', async () => {
+  const { storage, file, perms } = await savedRanks();
+  await fsp.rm(path.join(storage, 'backups'), { recursive: true, force: true });
+  await fsp.writeFile(file, '{ "version": 2,');
+  await assert.rejects(perms.ready(), /is damaged .* no backup/);
+});
+
 test('derived buckets: ids are unique and valid, ranks follow Discord, names come from Discord', () => {
   const caps = capabilities({});
   const saved = {
