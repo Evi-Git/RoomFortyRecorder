@@ -79,7 +79,8 @@ end
 local function currentInstanceDifficulty()
   if type(GetInstanceInfo) == "function" then
     local ok, _, instType, diffId = pcall(GetInstanceInfo)
-    if ok and instType == "raid" and type(diffId) == "number" and diffId >= 14 and diffId <= 17 then
+    diffId = ok and RF.RaidDifficulty(diffId)
+    if instType == "raid" and type(diffId) == "number" and diffId >= 14 and diffId <= 17 then
       return diffId
     end
   end

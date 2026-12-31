@@ -134,7 +134,8 @@ describe('luaFormat serializer', () => {
 
     const lua = formatDataLua(bundle);
     expect(lua).toContain('RoomForty_Data = {');
-    expect(lua).toContain('RoomForty_Data.plans = (function()');
+    expect(lua).toContain('RoomForty_Data.plans = {}');
+    expect(lua).toContain('RoomForty_Data.plans[1] = (function()');
     expect(lua).toContain('RoomForty_Data.bossTimelines = {}');
     expect(lua).toContain(
       'RoomForty_Data.bossTimelines["3513-16"] = (function()',
@@ -409,6 +410,48 @@ describe('formatDataLua personal section', () => {
         `assert(e.soundName == "Raid Warning" and e.countdown == 3 and e.prePull == false)\n` +
         `local q = RoomForty_Data.personal.buckets["3011-16"].overrides["cd:cquiet0"]\n` +
         `assert(q.soundName == "" and q.glowOff == true)\n`,
+    );
+    const r = spawnSync('lua5.1', [file]);
+    fs.rmSync(file, { force: true });
+    expect(r.stderr.toString()).toBe('');
+    expect(r.status).toBe(0);
+  });
+});
+
+describe('formatDataLua aura sounds', () => {
+  const { sample } = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, '../../../tools/addon/aura-rules-contract.json'),
+      'utf8',
+    ),
+  );
+  const bundle: AddonBundle = {
+    schemaVersion: 1,
+    bundleHash: 'abc',
+    generatedAt: 1,
+    auraRules: sample.auraRules,
+  };
+
+  test('writes one chunk per list, encounter ids as number keys', () => {
+    const lua = formatDataLua(bundle);
+    expect(lua).toContain('RoomForty_Data.auraRules = {}\n');
+    expect(lua).toContain('RoomForty_Data.auraRules[3009] = (function()');
+    expect(lua).toContain('RoomForty_Data.auraRules.always = (function()');
+  });
+
+  const lua51 = spawnSync('lua5.1', ['-v']);
+  (lua51.error ? test.skip : test)('output executes under lua5.1', () => {
+    const file = path.join(
+      require('os').tmpdir(),
+      `rf-auras-${process.pid}.lua`,
+    );
+    fs.writeFileSync(
+      file,
+      `${formatDataLua(bundle)}\n` +
+        `local r = RoomForty_Data.auraRules[3009][1]\n` +
+        `assert(r.id == "uaaa000001" and r.spellId == 900101 and r.on == "stack")\n` +
+        `assert(r.who[1] == "tank" and r.diffs[2] == 16 and r.every == 2)\n` +
+        `assert(RoomForty_Data.auraRules.always[1].sound == "Clear")\n`,
     );
     const r = spawnSync('lua5.1', [file]);
     fs.rmSync(file, { force: true });

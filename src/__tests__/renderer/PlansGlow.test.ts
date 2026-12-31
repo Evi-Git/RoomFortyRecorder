@@ -83,6 +83,14 @@ describe('raid frame glow grid', () => {
     expect(click()).toEqual({ c1: [], c2: [], c3: ['X'] });
   });
 
+  it('a name nobody has is one cell, however it is written', () => {
+    const groups = glowCells(rows, [], { c1: ['Stranger'], c2: ['stranger'] });
+    const gone = groups.find((g) => g.key === 'gone')!;
+    expect(gone.cells.map((c) => [c.name, c.on, c.stored])).toEqual([
+      ['Stranger', 'all', ['Stranger', 'stranger']],
+    ]);
+  });
+
   it('a full line is left alone and counted', () => {
     const ten = Array.from({ length: 10 }, (_, i) => `P${i}`);
     expect(toggleGlow({ c1: ten, c2: [] }, 'Aldra')).toEqual({

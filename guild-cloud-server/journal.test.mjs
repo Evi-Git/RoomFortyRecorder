@@ -432,6 +432,38 @@ test('items: name, quality, slot and icon from Blizzard, kept', async () => {
   assert.equal(calls.length, before);
 });
 
+test('items: a slow second read at a cold start loses nothing, and icon names are lower case', async (t) => {
+  const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-items-'));
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (u.includes('oauth')) return ok({ access_token: 't', expires_in: 3600 });
+    if (u.includes('/media/item/')) return ok({ assets: [{ key: 'icon', value: 'https://render.example/icons/56/INV_Misc_Coin.jpg' }] });
+    return ok({ name: 'Coin' });
+  };
+  const readFile = fsp.readFile;
+  let reads = 0;
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  t.mock.method(fsp, 'readFile', async (file, ...rest) => {
+    if (String(file).endsWith('items.json') && (reads += 1) > 1) await held;
+    return readFile(file, ...rest);
+  });
+  const journal = createJournal({ storage, env, fetchImpl });
+  const first = journal.items([1]);
+  const second = journal.items([2]);
+  assert.equal((await first).items[1].icon, 'inv_misc_coin');
+  release();
+  await second;
+  const before = calls.length;
+  await journal.items([1, 2]);
+  assert.equal(calls.length, before, 'both are still cached');
+});
+
 test('boss icons: Warcraft Logs boss icon first, else the journal creature portrait', async () => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'journal-'));
   const JPG = Buffer.from([0xff, 0xd8, 0xff, 7, 8, 9]);

@@ -436,7 +436,7 @@ const AddByHand = ({ room }: { room: number }) => {
       <Button
         type="submit"
         size="xs"
-        disabled={!name.trim() || !classToken || room < 1}
+        disabled={!planText(name) || !classToken || room < 1}
       >
         Add
       </Button>

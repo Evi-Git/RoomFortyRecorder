@@ -462,3 +462,50 @@ test("Reminders: /tk boss puts bosses with only your own lines after the planned
   RF.Profile.Init()
   Reminders.Engine.LoadDefaultPreview()
 end)
+
+test("personal: what was saved for flex Mythic (233) moves to Mythic once", function()
+  local saved = _G.RoomFortyDB
+  local mine, other, stale = { rev = 7 }, { rev = 2 }, { rev = 3 }
+  _G.RoomFortyDB = {
+    personalReminders = { ["3513-233"] = mine, ["3010-233"] = stale, ["3010-16"] = other },
+    bossStats = {
+      ["3513-233"] = { kills = 1, wipes = 2 },
+      ["3010-233"] = { kills = 2, wipes = 3, best = 200, bestAt = 5, firstKillAt = 4, lastAt = 9 },
+      ["3010-16"] = { kills = 1, wipes = 1, best = 300, bestAt = 8, firstKillAt = 6, lastAt = 8 },
+    },
+  }
+  RF.Profile.Init()
+  local db = RF.Profile.GetDB()
+  assertEqual(db.personalReminders["3513-16"], mine)
+  assertEqual(db.personalReminders["3513-233"], nil)
+  assertEqual(db.personalReminders["3010-16"], other, "never over what is there")
+  assertEqual(db.personalReminders["3010-233"], stale)
+  assertEqual(db.personalReminders["3513-16"].rev, 1, "a server copy of 16 beats it")
+  assertEqual(db.bossStats["3513-16"].wipes, 2)
+  local s = db.bossStats["3010-16"]
+  assertEqual(db.bossStats["3010-233"], nil)
+  assertEqual(table.concat({ s.kills, s.wipes, s.best, s.bestAt, s.firstKillAt, s.lastAt }, " "), "3 4 200 5 4 9")
+  _G.RoomFortyDB = saved
+  RF.Profile.Init()
+end)
+
+test("personal: the server's 233 buckets only fill a gap in Mythic", function()
+  local function bucket(rev, text)
+    return { rev = rev, overrides = { ["cd:a"] = { text = text } }, custom = {} }
+  end
+  local db = { personalReminders = { ["2-16"] = bucket(5, "here"), ["3-16"] = bucket(1, "moved") } }
+  local data = { personal = { owner = "f00dfacecafe", buckets = {
+    ["1-233"] = bucket(900, "old"), ["2-233"] = bucket(900, "old"),
+    ["6-233"] = {}, ["5-233"] = "broken",
+    ["3-233"] = bucket(900, "old"), ["3-16"] = bucket(10, "server"),
+    ["4-233"] = bucket(900, "old"), ["4-16"] = bucket(10, "server"),
+  } } }
+  Reminders.PlanMerge.ReconcilePersonal(data, db)
+  local function text(key) return db.personalReminders[key].overrides["cd:a"].text end
+  assertEqual(text("1-16"), "old")
+  assertEqual(db.personalReminders["1-16"].rev, 1)
+  assertEqual(text("2-16"), "here")
+  assertEqual(text("3-16"), "server")
+  assertEqual(text("4-16"), "server")
+  for i = 1, 4 do assertEqual(db.personalReminders[i .. "-233"], nil) end
+end)

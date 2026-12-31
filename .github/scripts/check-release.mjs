@@ -44,7 +44,7 @@ const lock = JSON.parse(fs.readFileSync('release/app/package-lock.json', 'utf8')
 const lockVersions = [lock.version, lock.packages?.['']?.version];
 if (lockVersions.some((v) => v !== version)) {
   fail(
-    `release/app/package-lock.json says ${lockVersions.join(' and ')}, but release/app/package.json ` +
+    `release/app/package-lock.json says ${lockVersions.map((v) => v ?? 'missing').join(' and ')}, but release/app/package.json ` +
       `says ${version}. Set both "version" lines at the top of package-lock.json to ${version}.`,
   );
 }

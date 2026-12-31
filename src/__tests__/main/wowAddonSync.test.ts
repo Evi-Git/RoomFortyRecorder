@@ -21,6 +21,7 @@ const mockConfig: Record<string, unknown> = {
   retailLogPath: '',
 };
 
+let mockUser = 'Aldra';
 let mockSignInState: 'connected' | 'signedOut' | 'connecting' | 'offline' =
   'connected';
 const signInListeners: Array<(s: { state: string }) => void> = [];
@@ -60,6 +61,9 @@ jest.mock('../../storage/CloudClient', () => ({
   default: {
     getInstance: () => ({
       signInSnapshot: () => ({ state: mockSignInState }),
+      get currentUser() {
+        return mockUser;
+      },
       onSignInChange: (fn: (s: { state: string }) => void) => {
         signInListeners.push(fn);
       },
@@ -527,6 +531,61 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(recovered.bundleHash).toBe('cccc3333');
     expect(fs.readFileSync(dataLua, 'utf8')).not.toContain('serverUnsupported');
   });
+
+  test('a refresh after the sign-in came back leaves "waiting" behind', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: makeBundle(),
+      etag: '"w1"',
+    });
+    const sync = WowAddonSync.getInstance();
+    await sync.syncNow(false);
+    mockSignInState = 'offline';
+    expect((await sync.refreshEnvironment()).state).toBe('waiting');
+    mockSignInState = 'connected';
+    expect(await sync.refreshEnvironment()).toMatchObject({
+      state: 'synced',
+      planCount: 1,
+      syncedPlanIds: ['3001-16-2026-12-15'],
+    });
+  });
+
+  test.each([
+    ['the same account', 'Aldra', 1],
+    ['another account', 'Borin', 0],
+  ])(
+    'signing out and in as %s: %s has %i plans until the sync',
+    async (_as, user, count) => {
+      await writeBundledAddon(mockBundledRoot);
+      const answer = { status: 200, data: makeBundle(), etag: '"w2"' };
+      mockAddonBundleRequest.mockResolvedValue(answer);
+      const sync = WowAddonSync.getInstance();
+      const signIn = (state: typeof mockSignInState) => {
+        mockSignInState = state;
+        signInListeners.forEach((fn) => fn({ state }));
+      };
+      await sync.start();
+      await sync.syncNow(false);
+      signIn('signedOut');
+      expect(sync.getStatus().planCount).toBe(0);
+      // The sync after signing in is held up.
+      let finish: () => void = () => {};
+      mockAddonBundleRequest.mockReturnValue(
+        new Promise((resolve) => {
+          finish = () => resolve(answer);
+        }),
+      );
+      const asked = mockAddonBundleRequest.mock.calls.length;
+      mockUser = user;
+      signIn('connected');
+      await until(() => mockAddonBundleRequest.mock.calls.length > asked);
+      expect(sync.getStatus().planCount).toBe(count);
+      finish();
+      await sync.syncNow(false);
+      mockUser = 'Aldra';
+    },
+  );
 
   test.each(['connecting', 'offline'] as const)(
     'says "waiting", not "signed out", while the sign-in is %s',
@@ -1821,6 +1880,27 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
           ['cd:gone', true, null],
         ]);
       });
+
+      test.each([403, 404])(
+        'a change the server answers %i to is said, and the copy dropped',
+        async (status) => {
+          const sync = await setup();
+          await sync.syncNow(false);
+          mockAddonPersonalRequest.mockResolvedValueOnce({ status, data: {} });
+          const res = await sync.handle({
+            action: 'personalDismiss',
+            key: '1-16',
+            reminderId: 'cd:gone',
+          });
+          expect(res).toEqual({
+            ok: false,
+            error: "This guild server isn't sending personal edits yet.",
+          });
+          expect(await sync.handle({ action: 'personalEdits' })).toMatchObject({
+            data: { available: false },
+          });
+        },
+      );
 
       test('dismiss PUTs one higher-rev bucket, updates the view and forces a sync', async () => {
         const sync = await setup();

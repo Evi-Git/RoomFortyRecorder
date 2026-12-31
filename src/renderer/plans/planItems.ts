@@ -70,6 +70,20 @@ export const itemAbbr = (name: string) => {
   return letters.toUpperCase();
 };
 
+/**
+ * The line a settings panel is for. When someone else removes it while two or
+ * more selected lines are left, the panel moves to one of those.
+ */
+export const panelLine = (
+  id: string | null,
+  selection: ReadonlySet<string>,
+  plan: { cds: object; notes: object },
+): string | null => {
+  if (id === null || Object.hasOwn(plan.cds, id)) return id;
+  if (Object.hasOwn(plan.notes, id)) return id;
+  return selection.size > 1 ? [...selection][0] : null;
+};
+
 /** Typed or pasted plan text as the server takes it: a pasted tab is a space. */
 export const planText = (text: string) =>
   // eslint-disable-next-line no-control-regex -- the server refuses control characters

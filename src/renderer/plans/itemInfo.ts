@@ -26,10 +26,34 @@ const tries = new Map<number, number>();
 const listeners = new Set<() => void>();
 let scheduled = false;
 
+/** How long after a failed lookup it is asked again, doubling each time. */
+const FAILED_MS = 60000;
+const FAILED_MAX_MS = 15 * 60000;
+let failedWait = FAILED_MS;
+let again: ReturnType<typeof setTimeout> | null = null;
+
+/** Offline or a busy server passes: ask again while something shows items. */
+const armRetry = () => {
+  if (again || !listeners.size) return;
+  if (![...cache.values()].some((v) => v.state === 'failed')) return;
+  again = setTimeout(() => {
+    again = null;
+    failedWait = Math.min(failedWait * 2, FAILED_MAX_MS);
+    retryItems(['failed']);
+  }, failedWait);
+};
+
+const stopRetry = () => {
+  if (again) clearTimeout(again);
+  again = null;
+};
+
 const publish = (entries: [number, ItemLookup][]) => {
   if (!entries.length) return;
+  if (entries.some(([, v]) => v.state === 'ready')) failedWait = FAILED_MS;
   cache = new Map([...cache, ...entries]);
   listeners.forEach((fn) => fn());
+  armRetry();
 };
 
 const schedule = () => {
@@ -96,9 +120,9 @@ const want = (id: number) => {
 };
 
 /** Ask again for the ones that couldn't be fetched (the picker opening). */
-export const retryItems = () => {
+export const retryItems = (states = ['failed', 'old']) => {
   const stale = [...cache]
-    .filter(([, v]) => v.state === 'failed' || v.state === 'old')
+    .filter(([, v]) => states.includes(v.state))
     .map(([id]) => id);
   if (!stale.length) return;
   const next = new Map(cache);
@@ -114,6 +138,8 @@ export const retryItems = () => {
 
 /** Forget every answer (tests). */
 export const forgetItems = () => {
+  stopRetry();
+  failedWait = FAILED_MS;
   cache = new Map();
   asked.clear();
   wanted.clear();
@@ -123,8 +149,10 @@ export const forgetItems = () => {
 
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
+  armRetry();
   return () => {
     listeners.delete(fn);
+    if (!listeners.size) stopRetry();
   };
 };
 const snapshot = () => cache;

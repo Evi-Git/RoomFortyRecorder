@@ -128,6 +128,22 @@ export type AddonUpdateNotice = {
   at: number;
 };
 
+/** One guild aura sound as the bundle sends it (`docs/AuraRules.md`). */
+export type AuraRule = {
+  id: string;
+  spellId: number;
+  name: string;
+  on: 'gain' | 'stack' | 'fade';
+  unit: 'me' | 'cotank' | 'raid' | 'boss';
+  sound: string;
+  /** Absent: everyone hears it. */
+  who?: string[];
+  /** Difficulty ids; absent: all. */
+  diffs?: number[];
+  /** Seconds between two plays. */
+  every?: number;
+};
+
 /**
  * Payload returned by `GET /api/guild/:guild/addon/bundle` (PR 1).
  * Extra keys are preserved verbatim into `RoomForty_Data/Data.lua` so minor
@@ -146,6 +162,8 @@ export type AddonBundle = {
   timerOverrides?: Record<string, unknown>;
   /** Learned boss timer lengths, by `encounterId-difficultyId` (newer servers). */
   timerLengths?: Record<string, unknown>;
+  /** Guild aura sounds, by `always` or encounter id (newer servers). */
+  auraRules?: Record<string, AuraRule[]>;
   /** The caller's personal layer (absent on older servers). */
   personal?: { rev: number; owner: string; buckets: Record<string, unknown> };
   [extra: string]: unknown;

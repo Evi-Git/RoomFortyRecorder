@@ -67,5 +67,6 @@ simc-queue.mjs
 loot-ledger.mjs
 loot-overview.mjs
 addon-sync.mjs
+aura-rules.mjs
 timer-lengths.mjs
 timer-lengths-learn.mjs
