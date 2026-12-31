@@ -53,6 +53,9 @@ end
 function Units.ReadRaid()
   local group, me = {}, nil
   if not ask(IsInRaid, false) then return group, me end
+  -- Not a tank: nothing more to read. A hidden role (false) reads on.
+  local mine = ask(UnitGroupRolesAssigned, false, "player")
+  if mine and mine ~= "TANK" then return group, me end
   for i = 1, ask(GetNumGroupMembers, 0) do
     local unit = "raid" .. i
     local name, realm

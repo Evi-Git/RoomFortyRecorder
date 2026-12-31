@@ -13,7 +13,7 @@ local RETRY_EVENTS = { "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_REGEN_ENABLED"
 
 local frame = nil
 local registered = {}
-local toldBossMod = false
+local wasOn = nil -- nil until the login's first look
 
 function Auras.IsOn()
   return RF.IsModuleEnabled("Auras") == true
@@ -25,7 +25,7 @@ local function inPlace()
   if type(IsInInstance) ~= "function" then return false end
   local ok, inside, kind = pcall(IsInInstance)
   if not ok or RF.IsSecret(inside) or RF.IsSecret(kind) then return false end
-  if where == "instances" then return inside == true end
+  if where == "instances" then return kind == "party" or kind == "raid" end -- no delves, arenas or battlegrounds
   return kind == "raid"
 end
 
@@ -51,11 +51,9 @@ local function watchPending()
 end
 
 local function tellAboutOthers()
-  if toldBossMod then return end
   local nsrt = type(C_AddOns) == "table" and type(C_AddOns.IsAddOnLoaded) == "function"
     and C_AddOns.IsAddOnLoaded("NorthernSkyRaidTools")
   if not _G.BigWigsLoader and not nsrt then return end
-  toldBossMod = true
   RF.Print("BigWigs or NSRT can show the same debuffs. Switch one of them off.")
 end
 
@@ -65,7 +63,8 @@ function Auras.Refresh()
   local on = Auras.IsOn()
   listen({ WORLD_EVENT }, on)
   listen(ROSTER_EVENTS, on and RF.Profile.Get("auras.cotank") == true)
-  if on then tellAboutOthers() end
+  if on and wasOn == false then tellAboutOthers() end -- switched on, not logged in with it on
+  wasOn = on
   Auras.Display.Update(on and inPlace())
   watchPending()
 end

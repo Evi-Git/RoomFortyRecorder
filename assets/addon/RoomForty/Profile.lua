@@ -312,7 +312,7 @@ Profile.PAGES = {
       } },
       { "Debuffs on me", {
         { key = "auras.mine", label = "Show debuffs on me", kind = "toggle", desc = "" },
-        { key = "auras.mineWhich", label = "Which debuffs on me", kind = "select", options = { { "all", "All" }, { "boss", "Boss and role ones" }, { "dispel", "Ones the raid can dispel" } }, desc = "" },
+        { key = "auras.mineWhich", label = "Which debuffs on me", kind = "select", options = { { "all", "All" }, { "boss", "Boss and role ones" }, { "dispel", "Ones the raid can dispel" } }, desc = "Debuffs that players or their pets put on you are left out, also with All." },
         { key = "auras.mineStyle", label = "Debuffs on me: style", kind = "select", options = { { "icons", "Icons" }, { "bars", "Bars" } }, desc = "" },
         { key = "auras.mineGrow", label = "Debuffs on me: new ones go", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "DOWN", "Down" }, { "UP", "Up" } }, desc = "" },
         { key = "auras.mineSize", label = "Debuffs on me: size", kind = "slider", min = 16, max = 72, step = 2, desc = "The icon, or the height of a bar." },
@@ -323,7 +323,7 @@ Profile.PAGES = {
       } },
       { "Debuffs on my co-tank", {
         { key = "auras.cotank", label = "Show debuffs on my co-tank", kind = "toggle", desc = "Only while you tank in a raid with another tank." },
-        { key = "auras.cotankWhich", label = "Which debuffs on my co-tank", kind = "select", options = { { "all", "All" }, { "boss", "Boss and role ones" }, { "dispel", "Ones the raid can dispel" } }, desc = "" },
+        { key = "auras.cotankWhich", label = "Which debuffs on my co-tank", kind = "select", options = { { "all", "All" }, { "boss", "Boss and role ones" }, { "dispel", "Ones the raid can dispel" } }, desc = "Debuffs that players or their pets put on your co-tank are left out, also with All." },
         { key = "auras.cotankStyle", label = "Co-tank: style", kind = "select", options = { { "icons", "Icons" }, { "bars", "Bars" } }, desc = "" },
         { key = "auras.cotankGrow", label = "Co-tank: new ones go", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "DOWN", "Down" }, { "UP", "Up" } }, desc = "" },
         { key = "auras.cotankSize", label = "Co-tank: size", kind = "slider", min = 16, max = 72, step = 2, desc = "The icon, or the height of a bar." },

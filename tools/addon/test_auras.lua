@@ -31,12 +31,15 @@ local function part(G, kind, button, parent)
   function api.Show(self) self.shown = true end
   function api.Hide(self) self.shown = false end
   function api.SetShown(self, on) self.shown = on == true end
-  function api.SetFont(self, _, size) self.font = size; return true end
+  function api.SetFont(self, path, size) self.fontPath, self.font = path, size; return true end
   function api.SetText(self, text) self.text = text end
   function api.SetTexture(self, tex) self.texture = tex end
   function api.SetVertexColor(self, r, g, b) self.color = { r, g, b } end
   function api.SetDrawSwipe(self, on) self.swipe = on end
   function api.SetFrameLevel(self, level) self.level = level end
+  function api.SetStatusBarColor(self, r, g, b) self.barColor = table.concat({ r, g, b }, " ") end
+  function api.SetDrawBling(self, on) self.bling = on end
+  function api.SetDrawEdge(self, on) self.edge = on end
   function api.GetFrameLevel(self) return self.level or 1 end
   function api.GetWidth() return hidden end
   function api.GetHeight() return hidden end
@@ -45,7 +48,7 @@ local function part(G, kind, button, parent)
   function api.SetBackdrop() error("no backdrop under an aura button") end
   function api.SetScript() error("no scripts under an aura button") end
   for _, name in ipairs({ "SetTexCoord", "SetColorTexture", "SetTextColor", "SetShadowOffset", "SetShadowColor",
-    "SetJustifyH", "SetWordWrap", "SetStatusBarTexture", "SetStatusBarColor", "SetHideCountdownNumbers", "SetReverse",
+    "SetJustifyH", "SetWordWrap", "SetStatusBarTexture", "SetHideCountdownNumbers", "SetReverse",
     "Clear" }) do
     api[name] = function() end
   end
@@ -62,6 +65,9 @@ local function part(G, kind, button, parent)
         while up and up ~= self do up = up.parent end
         assert(up == self, name .. " must be a child of the button")
         assert(piece.kind == want, name .. " must be a " .. want)
+        if name == "DurationBar" then
+          assert(options.direction == 0 or options.direction == 1, "bad timer direction")
+        end
         self.wired[name], self.wired[name .. "Options"] = piece, options
       end
       api["Clear" .. name] = function(self) self.wired[name] = nil end
@@ -75,6 +81,12 @@ local function part(G, kind, button, parent)
     function api.AddDispelTypeTexture(self, texture, options)
       assert(texture.button == self, "dispel texture must be a child of the button")
       for _, have in ipairs(self.dispel) do assert(have[1] ~= texture, "dispel texture added twice") end
+      assert(options.style >= 0 and options.style <= 4 and options.style % 1 == 0, "bad dispel style")
+      assert(type(options.showWithoutDispelType) == "boolean", "showWithoutDispelType must be a boolean")
+      for _, color in pairs(options.customDispelColorMap) do
+        assert(type(color.r) == "number" and type(color.GetRGBA) == "function", "dispel colors need a ColorMixin")
+      end
+      texture.shown = false -- no aura on the button yet
       self.dispel[#self.dispel + 1] = { texture, options }
     end
     function api.ClearDispelTypeTextures(self) self.dispel = {} end
@@ -122,7 +134,8 @@ local function checkMax(max)
 end
 
 local function newContainer(G, parent)
-  local c = { parent = parent, groups = {}, order = {}, enabled = true, unit = "none", updates = 0, layouts = 0 }
+  local c = { parent = parent, groups = {}, order = {}, enabled = true, unit = "none", updates = 0, layouts = 0,
+    editMode = true, touched = 0 }
   local function group(key) return assert(c.groups[key], "no aura group " .. key) end
   function c:SetEditModePreviewEnabled(on) self.editMode = on end
   function c:SetEnabled(on) assert(type(on) == "boolean"); self.enabled = on end
@@ -135,10 +148,8 @@ local function newContainer(G, parent)
       made[i] = part(G, "AuraButton")
       local ok, err = pcall(g.options.initializeFrame, made[i])
       if not ok then G.errors[#G.errors + 1] = err end
-    end
-    for _, b in ipairs(made) do
-      b.locked = true
-      g.buttons[#g.buttons + 1] = b
+      made[i].locked = true
+      g.buttons[#g.buttons + 1] = made[i]
     end
   end
   function c:AddAuraGroup(key, filter, options)
@@ -164,11 +175,19 @@ local function newContainer(G, parent)
   function c:SetFlowLayoutGrowthDirection(h, v) assert(math.abs(h) == 1 and math.abs(v) == 1); self.h, self.v = h, v end
   function c:ClearAllPoints() self.point = nil end
   function c:SetPoint(point, rel, relPoint) self.point = { point, rel, relPoint } end
+  for name, fn in pairs(c) do
+    if type(fn) == "function" then
+      c[name] = function(self, ...)
+        self.touched = self.touched + 1
+        return fn(self, ...)
+      end
+    end
+  end
   return c
 end
 
 local GLOBALS = { "IsInInstance", "UnitGroupRolesAssigned", "UnitIsUnit", "UnitExists", "UnitIsDeadOrGhost",
-  "DEFAULT_CHAT_FRAME", "BigWigsLoader", "IsInRaid", "GetNumGroupMembers", "UnitName", "InCombatLockdown", "CreateFrame" }
+  "DEFAULT_CHAT_FRAME", "BigWigsLoader", "CreateColor", "IsInRaid", "GetNumGroupMembers", "UnitName", "InCombatLockdown", "CreateFrame" }
 
 -- A mocked WoW with the stand-in. `G.roster` is the raid: { name, role, dead }, the
 -- first one is me.
@@ -211,6 +230,9 @@ local function game(fn)
     _G.UnitIsUnit = function(a, b) return member(a) == member(b) end
     _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) G.chat[#G.chat + 1] = m end }
     _G.BigWigsLoader = nil
+    _G.CreateColor = function(r, g, b, a)
+      return { r = r, g = g, b = b, a = a or 1, GetRGBA = function() return r, g, b, a or 1 end }
+    end
 
     function G.on() G.RF.SetModuleEnabled("Auras", true) end
     function G.set(key, value) G.RF.Profile.SetOverride(key, value) end
@@ -225,6 +247,13 @@ local function game(fn)
       end
     end
     function G.container(id) return G.display(id).container end
+    function G.parts(id, button) return G.display(id).parts[button] end
+    function G.registered(event)
+      for _, f in ipairs(G.made) do
+        if f._events and f._events[event] then return true end
+      end
+      return false
+    end
 
     local ok, err = pcall(fn, G, env)
     for _, name in ipairs(GLOBALS) do _G[name] = saved[name] end
@@ -284,7 +313,9 @@ test("auras: each display has its unit, filters and candidate filters", function
     assertEqual(mine.groups.debuffs.options.sortMethod, 5)
     assertEqual(mine.groups.debuffs.candidates.isFromPlayerOrPlayerPet, false)
     assertEqual(mine.groups.debuffs.candidates.isBossOrRoleAura, nil)
-    assertTrue(mine.groups.debuffs.candidates.excludeSpellIDs[57724])
+    for _, id in ipairs({ 57724, 206151, 71041, 1313593 }) do
+      assertTrue(mine.groups.debuffs.candidates.excludeSpellIDs[id], tostring(id))
+    end
     assertEqual(cotank.groups.debuffs.candidates.isBossOrRoleAura, true)
     assertEqual(def.groups.external.filter, "HELPFUL|EXTERNAL_DEFENSIVE")
     assertEqual(def.groups.big.filter, "HELPFUL|BIG_DEFENSIVE|!EXTERNAL_DEFENSIVE")
@@ -297,10 +328,21 @@ test("auras: each display has its unit, filters and candidate filters", function
         assertEqual(g.candidates.isBossOrRoleAura == true, which == "boss", id .. " " .. which)
       end
     end
+    G.secret = false
     local b = firstButton(mine)
     assertEqual(b.mouse, false)
     assertEqual(b.w, 36)
     assertEqual(#b.dispel, 4)
+    local options = b.dispel[1][2]
+    assertEqual(options.style, 3) -- PreserveAsset
+    assertEqual(options.showWithoutDispelType, true)
+    local edge = G.RF.Theme.GetColor("borderOuter")
+    assertEqual(options.customDispelColorMap.None.r, edge[1])
+    assertEqual(options.customDispelColorMap.None.b, edge[3])
+    local parts = G.parts("mine", b)
+    assertTrue(parts.time.parent.level > b:GetFrameLevel(), "text and border above the swipe")
+    assertEqual(parts.cooldown.bling, false)
+    assertEqual(parts.cooldown.edge, false)
     assertEqual(#firstButton(def).dispel, 0)
     assertEqual(#G.chat, 0)
   end)
@@ -388,10 +430,20 @@ test("auras: icons to bars and back leaves nothing of the other look", function(
     assertFalse(bar.shown or name.shown)
     G.set("auras.swipe", false)
     assertEqual(b.wired.DurationCooldown, nil)
+    local parts = G.parts("mine", b)
+    for _, line in ipairs(parts.border) do assertFalse(line.shown) end -- Blizzard shows them with an aura
+    G.set("auras.mineStyle", "bars")
+    local color = parts.bar.barColor
     G.set("auras.dispelColors", false)
     assertEqual(#b.dispel, 0)
+    for _, line in ipairs(parts.border) do assertTrue(line.shown) end
+    assertEqual(parts.bar.barColor, color, "a debuff bar keeps its color")
+    G.set("auras.defensivesStyle", "bars")
+    local def = G.container("defensives")
+    assertFalse(G.parts("defensives", firstButton(def)).bar.barColor == color)
     G.set("auras.dispelColors", true)
     G.set("core.hudFont", "Arial Narrow")
+    assertEqual(parts.time.fontPath, "Fonts\\ARIALN.TTF")
     assertEqual(#b.dispel, 4)
     assertEqual(#G.chat, 0)
   end)
@@ -471,6 +523,10 @@ test("auras: one display that fails is said once, and the others live", function
     assertFalse(G.container("defensives").enabled)
     assertTrue(G.container("mine").enabled and G.container("cotank").enabled)
     assertEqual(#G.containers, 3)
+    local touched = G.container("defensives").touched
+    G.set("auras.where", "everywhere")
+    G.fire("PLAYER_ENTERING_WORLD")
+    assertEqual(G.container("defensives").touched, touched, "a half made one is left alone")
   end)
 end)
 
@@ -485,13 +541,82 @@ test("auras: without the container template, one line and quiet", function()
   end)
 end)
 
-test("auras: one line about BigWigs when it is switched on", function()
+test("auras: the BigWigs line comes when it is switched on, never at login", function()
   game(function(G)
     _G.BigWigsLoader = {}
+    G.RF.Profile.GetActiveProfile().overrides["modules.Auras.enabled"] = true
+    G.RF.FireCallback("CORE_READY")
+    G.RF.Auras.OnEnable()
+    G.fire("PLAYER_ENTERING_WORLD")
+    assertEqual(#G.chat, 0)
+    G.RF.SetModuleEnabled("Auras", false)
     G.on()
     G.set("auras.mineSize", 40)
     assertEqual(#G.chat, 1)
     assertTrue(string.find(G.chat[1], "BigWigs or NSRT", 1, true))
+    G.RF.SetModuleEnabled("Auras", false)
+    G.RF.Profile.GetActiveProfile().overrides["modules.Auras.enabled"] = true
+    G.RF.FireCallback("PROFILE_CHANGED")
+    assertEqual(#G.chat, 2)
+  end)
+end)
+
+test("auras: dungeons and raids means those, not delves or arenas", function()
+  game(function(G)
+    G.set("auras.where", "instances")
+    G.instance = "scenario"
+    G.on()
+    for _, case in ipairs({ { "party", true }, { "scenario", false }, { "raid", true }, { "arena", false }, { "pvp", false } }) do
+      G.instance = case[1]
+      G.fire("PLAYER_ENTERING_WORLD")
+      assertEqual(G.container("mine") ~= nil and G.container("mine").enabled, case[2], case[1])
+    end
+  end)
+end)
+
+test("auras: a new profile's look is applied", function()
+  game(function(G)
+    G.on()
+    local b = firstButton(G.container("mine"))
+    G.RF.Profile.GetActiveProfile().overrides["auras.mineSize"] = 50
+    G.RF.FireCallback("PROFILE_CHANGED")
+    assertEqual(b.w, 50)
+  end)
+end)
+
+test("auras: the live frame stands where it was saved, and hides when made during Move on screen", function()
+  game(function(G)
+    G.RF.Profile.SetAnchor("aurasMine", "TOPLEFT", "CENTER", 11, 22)
+    G.RF.Preview.Enter()
+    G.on()
+    for _, d in ipairs(G.RF.Auras.Display.LIST) do assertFalse(d.frame:IsShown(), d.id) end
+    local _, _, _, x, y = G.display("mine").frame:GetPoint()
+    assertEqual(x, 11)
+    assertEqual(y, 22)
+    G.RF.Preview.Exit()
+  end)
+end)
+
+test("auras: switched off while a new look waits, it stops waiting", function()
+  game(function(G)
+    G.on()
+    G.secret = true
+    G.set("auras.mineSize", 50)
+    assertTrue(G.registered("PLAYER_REGEN_ENABLED"))
+    G.RF.SetModuleEnabled("Auras", false)
+    assertFalse(G.registered("PLAYER_REGEN_ENABLED"))
+    assertFalse(G.registered("ADDON_RESTRICTION_STATE_CHANGED"))
+  end)
+end)
+
+test("auras: who isn't a tank reads nobody else at a roster change", function()
+  game(function(G)
+    G.roster[1][2] = "HEALER"
+    G.on()
+    local asked, role = {}, _G.UnitGroupRolesAssigned
+    _G.UnitGroupRolesAssigned = function(unit) asked[#asked + 1] = unit; return role(unit) end
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(table.concat(asked, " "), "player")
   end)
 end)
 

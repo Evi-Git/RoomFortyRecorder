@@ -56,8 +56,8 @@ local function group(d)
         parts.count:SetText(i == 2 and "3" or "")
         parts.bar:SetMinMaxValues(0, 1)
         parts.bar:SetValue(math.max(0.1, 1 - i * 0.15))
-        if look.dispel then
-          local color = RF.Theme.GetColor(i % 2 == 1 and "accentCyan" or "statusRed")
+        if look.dispel and i % 2 == 1 then -- the ones that could be dispelled
+          local color = RF.Theme.GetColor("accentCyan")
           for _, line in ipairs(parts.border) do line:SetVertexColor(color[1], color[2], color[3], 1) end
         end
       end

@@ -18,7 +18,8 @@ local PRESERVE_ASSET = 3 -- Enum.CustomAuraButtonDispelTypeTextureStyle.Preserve
 local SKIP = {}
 for _, id in ipairs({
   57723, 57724, 80354, 95809, 160455, 264689, 390435, -- Sated, Exhaustion and their like
-  26013, 71041, -- deserter
+  26013, 71041, 1313593, -- deserter
+  206151, -- Challenger's Burden
 }) do
   SKIP[id] = true
 end
@@ -53,6 +54,7 @@ function Display.Look(d)
     spacing = number(key .. "Spacing", 4, 0, 20),
     text = number(key .. "TextSize", 14, 8, 32),
     grow = grow,
+    harmful = d.harmful,
     dispel = d.harmful and RF.Profile.Get("auras.dispelColors") ~= false,
     swipe = RF.Profile.Get("auras.swipe") ~= false,
     barTex = RF.Theme.GetBarTexture(),
@@ -78,6 +80,8 @@ function Display.MakeParts(button)
   parts.cooldown:SetAllPoints(parts.icon)
   parts.cooldown:SetHideCountdownNumbers(true) -- we have our own time text
   parts.cooldown:SetReverse(true)
+  parts.cooldown:SetDrawBling(false)
+  parts.cooldown:SetDrawEdge(false)
   parts.bar = CreateFrame("StatusBar", nil, button)
   local back = parts.bar:CreateTexture(nil, "BACKGROUND")
   back:SetAllPoints(parts.bar)
@@ -134,7 +138,7 @@ function Display.Style(button, parts, look)
     parts.bar:SetPoint("TOPLEFT", button, "TOPLEFT", look.size, -1)
     parts.bar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 1)
     parts.bar:SetStatusBarTexture(look.barTex)
-    local color = RF.Theme.GetColor(look.dispel and "bgToggleOn" or "bgAccentBtnHover")
+    local color = RF.Theme.GetColor(look.harmful and "bgToggleOn" or "bgAccentBtnHover")
     parts.bar:SetStatusBarColor(color[1], color[2], color[3], color[4])
     parts.bar:Show()
     parts.time:SetPoint("RIGHT", button, "RIGHT", -5, 0)
@@ -177,9 +181,11 @@ local function dress(button, parts, look)
     button:SetSpellName(parts.name)
   end
   if look.dispel then
-    for _, line in ipairs(parts.border) do
-      button:AddDispelTypeTexture(line, { style = PRESERVE_ASSET, showWithoutDispelType = true })
-    end
+    -- "None" keeps our own edge: only a debuff that can be dispelled stands out.
+    local edge = RF.Theme.GetColor("borderOuter")
+    local options = { style = PRESERVE_ASSET, showWithoutDispelType = true,
+      customDispelColorMap = { None = CreateColor(edge[1], edge[2], edge[3]) } }
+    for _, line in ipairs(parts.border) do button:AddDispelTypeTexture(line, options) end
   end
 end
 
