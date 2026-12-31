@@ -109,7 +109,8 @@ export const simContent = ({ table, sims, settings, content }) => {
   for (const raid of table?.raids ?? []) {
     const set = own(settings?.simLevels, String(raid.id));
     const bosses = (raid.bosses ?? []).filter((boss) => {
-      bossIlvl[boss.journalId] ||= own(set?.bosses, String(boss.journalId)) ?? set?.ilvl;
+      // An officer's level for the boss, then what pasted sims show, then the raid's.
+      bossIlvl[boss.journalId] = own(set?.bosses, String(boss.journalId)) ?? bossIlvl[boss.journalId] ?? set?.ilvl;
       if (bossIlvl[boss.journalId]) return true;
       missing.push(boss.name);
       return false;
@@ -129,7 +130,7 @@ export const simContent = ({ table, sims, settings, content }) => {
   };
 };
 
-/** Raid time around `at`: { why, until } or null. */
+/** Raid time around `at`: { kind, why, until } or null. */
 export const raidBlock = (config, at) => {
   const nights = nightsBetween(config, at - 2 * 24 * HOUR, at + 2 * 24 * HOUR).filter((n) => !n.cancelled);
   let until = null;
@@ -140,7 +141,7 @@ export const raidBlock = (config, at) => {
       until = Math.max(until ?? 0, night.endAt + RAID_PAD_MS);
     }
   }
-  return until === null ? null : { why: 'Sims wait until raid is over', until };
+  return until === null ? null : { kind: 'raid', why: 'Sims wait until raid is over', until };
 };
 
 /** What decides whether the weekly run sims someone again. */
@@ -237,22 +238,22 @@ export const createSimQueue = ({
     for (const [key, pull] of pulls) if (now() - pull.at >= PULL_MS) pulls.delete(key);
     if (!pulls.size) return null;
     const latest = [...pulls.values()].reduce((a, b) => (b.at > a.at ? b : a));
-    return { why: `A pull is running (${latest.boss})`, until: latest.at + PULL_MS };
+    return { kind: 'pull', why: `A pull is running (${latest.boss})`, until: latest.at + PULL_MS };
   };
 
   /** Why nothing may run now: { why, until: ms | null }, or null. */
   const blocked = async () => {
-    if (now() < heldUntil) return { why: 'The server is about to restart', until: heldUntil };
+    if (now() < heldUntil) return { kind: 'restart', why: 'The server is about to restart', until: heldUntil };
     const pull = pullBlock();
     if (pull) return pull;
     const busy = pullDesk()?.busy?.();
-    if (busy) return { why: busy, until: null };
+    if (busy) return { kind: 'busy', why: busy, until: null };
     try {
       // strict: a calendar that can't be read is not an empty one.
       return raidBlock((await collab.peek(CALENDAR_TYPE, CONFIG_ID, { strict: true }))?.data, now());
     } catch (error) {
       log(`[simc] Could not read the calendar: ${error?.message || error}`);
-      return { why: "The raid calendar can't be read", until: null };
+      return { kind: 'calendar', why: "The raid calendar can't be read", until: null };
     }
   };
 
