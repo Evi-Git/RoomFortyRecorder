@@ -711,30 +711,37 @@ test('a version 2 file that cannot work (an empty role map) falls back to the .e
 });
 
 // A saved version 2 file in a storage folder of its own, and permissions on it.
+// Its waits are only noted, not sat out.
 const savedRanks = async () => {
   const { storage, call } = await setup();
   assert.equal((await saveWith(call, () => {})).status, 200);
-  const perms = createPermissions({ storage, env: {}, memberRoleNames: async () => [] });
-  return { storage, file: path.join(storage, 'permissions.json'), perms };
+  const waits = [];
+  const perms = createPermissions({ storage, env: {}, memberRoleNames: async () => [], wait: async (ms) => waits.push(ms) });
+  return { storage, file: path.join(storage, 'permissions.json'), perms, waits };
 };
 
-test('a permissions.json that cannot be read is never replaced by the .env setup', async () => {
-  const { file, perms } = await savedRanks();
+const total = (waits) => waits.reduce((sum, ms) => sum + ms, 0);
+
+test('a permissions.json that cannot be read is never replaced by the .env setup', async (t) => {
+  const { file, perms, waits } = await savedRanks();
+  const warn = t.mock.method(console, 'warn', () => {});
   await fsp.rm(file);
   await fsp.mkdir(file); // reading a folder fails
   await assert.rejects(perms.ready(), /permissions\.json can't be read/);
+  assert.ok(total(waits) >= 12000 && total(waits) < 15000, `waited ${total(waits)} ms`);
+  assert.equal(warn.mock.callCount(), 1);
 });
 
-test('a permissions.json held for a moment is read on a later try', async (t) => {
-  const { file, perms } = await savedRanks();
+test('a permissions.json held for a couple of seconds is read in the end', async (t) => {
+  const { file, perms, waits } = await savedRanks();
+  t.mock.method(console, 'warn', () => {});
   const real = fsp.readFile;
-  let held = 2;
   t.mock.method(fsp, 'readFile', async (name, ...rest) => {
-    if (name === file && held-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    if (name === file && total(waits) < 2000) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
     return real(name, ...rest);
   });
   await perms.ready();
-  assert.ok(held < 0);
+  assert.ok(total(waits) >= 2000);
   assert.equal(perms.signInAllowed(['raider']), true);
 });
 

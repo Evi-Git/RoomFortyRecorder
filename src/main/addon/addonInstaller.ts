@@ -22,6 +22,11 @@ import type {
 } from './types';
 
 const INSTALLED_MANIFEST_REL = path.join('RoomForty', '.rf-manifest.json');
+/**
+ * There while an install is under way, and left behind by one that failed: the
+ * versions on disk then describe a mix, not a newer addon.
+ */
+const INSTALLING_REL = path.join('RoomForty', '.rf-installing');
 const CORE_TOC_REL = path.join('RoomForty', 'RoomForty.toc');
 const DATA_ADDON_DIR = 'RoomForty_Data';
 /** The sound pack (`soundPack.ts`); in no addon manifest. */
@@ -186,13 +191,15 @@ export type NewerInstalled = {
 /**
  * The addon on disk when its version is higher than `bundledVersion`, else
  * null. A build copied in by hand changes only the `.toc`, not the manifest, so
- * the higher of the two counts.
+ * the higher of the two counts. Null after an unfinished install, so the next
+ * one puts the mix right.
  */
 export const readNewerInstalled = async (
   addonsDir: string,
   bundledVersion: string,
   installed: AddonManifest | null,
 ): Promise<NewerInstalled | null> => {
+  if (fs.existsSync(path.join(addonsDir, INSTALLING_REL))) return null;
   const toc = await fs.promises
     .readFile(path.join(addonsDir, CORE_TOC_REL), 'utf8')
     .catch(() => '');
@@ -296,6 +303,17 @@ export const installBundledAddons = async (
 
   await fs.promises.mkdir(addonsDir, { recursive: true });
 
+  const marker = assertInsideDir(
+    addonsDir,
+    path.join(addonsDir, INSTALLING_REL),
+  );
+  let marked = false;
+  const markInstalling = async () => {
+    if (marked) return;
+    await atomicWriteFile(marker, `${bundled.version}\n`);
+    marked = true;
+  };
+
   let updatedFiles = 0;
   // A `.toc` whose load list, dependencies or Interface changed needs a game
   // restart; a `## Version:` bump alone does not (`#289 N1`).
@@ -344,6 +362,7 @@ export const installBundledAddons = async (
       ) {
         tocLoadChanged = true;
       }
+      await markInstalling();
       await atomicWriteFile(dstPath, srcBytes);
       updatedFiles += 1;
     }
@@ -357,6 +376,7 @@ export const installBundledAddons = async (
       if (Object.hasOwn(bundled.files, oldRel)) continue;
       if (!isSafeManifestPath(oldRel)) continue;
       const oldPath = assertInsideDir(addonsDir, path.join(addonsDir, oldRel));
+      await markInstalling();
       try {
         await fs.promises.unlink(oldPath);
         removedFiles += 1;
@@ -378,6 +398,8 @@ export const installBundledAddons = async (
   ) {
     await atomicWriteFile(manifestDst, `${JSON.stringify(bundled, null, 2)}\n`);
   }
+  // Also one left by an earlier try: everything is in place now.
+  await fs.promises.rm(marker, { force: true });
 
   const prevFiles = prevInstalled?.files ?? {};
   const newKeys = Object.keys(bundled.files);
@@ -643,15 +665,28 @@ export const inspectManagedAddons = async (
 
   if (bundled) {
     const grouped = groupManifestFilesByAddon(bundled.files);
-    const folderIds = Array.from(grouped.keys()).sort((a, b) => {
+    // A newer install is checked against its own manifest. When only the
+    // `.toc` is newer (a build copied in by hand) there is nothing to check by.
+    const installedSemver = semver.valid(installed?.version);
+    const ownFiles =
+      newer &&
+      installed &&
+      installedSemver &&
+      semver.gt(installedSemver, bundled.version)
+        ? groupManifestFilesByAddon(installed.files)
+        : null;
+    const ids = new Set([...grouped.keys(), ...(ownFiles?.keys() ?? [])]);
+    const folderIds = Array.from(ids).sort((a, b) => {
       if (a === 'RoomForty') return -1;
       if (b === 'RoomForty') return 1;
       return a.localeCompare(b);
     });
 
     for (const id of folderIds) {
-      const entries = grouped.get(id) ?? [];
-      const meta = await readTocMeta(path.join(bundledRoot, id), id);
+      const entries = ownFiles?.get(id) ?? grouped.get(id) ?? [];
+      // A folder only the newer version has: its title is on disk.
+      const metaRoot = grouped.has(id) || !addonsDir ? bundledRoot : addonsDir;
+      const meta = await readTocMeta(path.join(metaRoot, id), id);
       let presentCount = 0;
       let matchingCount = 0;
       let bundleUpdatedCount = 0;
@@ -699,6 +734,9 @@ export const inspectManagedAddons = async (
 
       if (!addonsDir) {
         state = 'notInstalled';
+      } else if (ownFiles?.has(id)) {
+        state = matchingCount < entries.length ? 'modified' : 'installed';
+        installedVersion = newer?.version ?? null;
       } else if (newer) {
         // The Toolkit's files say nothing about a newer version's.
         if (presentCount === 0 && isNewAddonInBundle) continue;
@@ -733,7 +771,7 @@ export const inspectManagedAddons = async (
         bundledVersion: bundled.version,
         installedVersion,
         fileCount,
-        driftedFiles: newer ? 0 : driftedFiles,
+        driftedFiles: newer && !ownFiles?.has(id) ? 0 : driftedFiles,
       });
     }
   }

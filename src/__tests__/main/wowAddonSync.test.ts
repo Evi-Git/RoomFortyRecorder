@@ -2790,4 +2790,103 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(addonFile('A.lua')).toBe('a1');
     expect(repaired.installedVersion).toBe('0.2.13');
   }, 20000);
+
+  const marker = () => path.join(addonsDir, 'RoomForty', '.rf-installing');
+
+  test.each([
+    ['a Repair to an older version', true],
+    ['an upgrade whose download is then lost', false],
+  ])(
+    'a half-finished install is finished by the next sync: %s',
+    async (_name, repair) => {
+      mockAddonBundleRequest.mockResolvedValue({
+        status: 200,
+        data: makeBundle(),
+        etag: '"hash0001"',
+      });
+      const sync = WowAddonSync.getInstance();
+      const first = repair ? '0.3.0' : '0.2.0';
+      await writeAddonFiles(first, twoFileAddon(first, '1'));
+      await sync.syncNow(false);
+      expect(fs.existsSync(marker())).toBe(false);
+
+      // Down for the Repair; up, to a download, for the upgrade.
+      const next = repair ? '0.2.0' : '0.3.0';
+      await writeAddonFiles(next, twoFileAddon(next, '2'));
+      const { restore } = lockFile('Z.lua');
+      try {
+        if (repair) {
+          await expect(sync.installAddons(true)).rejects.toThrow('EPERM');
+        } else {
+          expect((await sync.syncNow(false)).state).toBe('error');
+        }
+      } finally {
+        restore();
+      }
+      expect([addonFile('A.lua'), addonFile('Z.lua')]).toEqual(['a2', 'z1']);
+      expect(fs.existsSync(marker())).toBe(true);
+      // The download is gone: the app is back on its built-in 0.2.0.
+      if (!repair) {
+        await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '1'));
+      }
+
+      const res = await sync.syncNow(false, true);
+      const n = repair ? '2' : '1';
+      expect([addonFile('A.lua'), addonFile('Z.lua')]).toEqual([
+        `a${n}`,
+        `z${n}`,
+      ]);
+      expect(res.installedVersion).toBe('0.2.0');
+      expect(res.addons.find((a) => a.id === 'RoomForty')).toMatchObject({
+        state: 'installed',
+        driftedFiles: 0,
+      });
+      expect(fs.existsSync(marker())).toBe(false);
+    },
+    20000,
+  );
+
+  test.each([
+    ['a file changed', 'RoomForty/A.lua'],
+    ['a file missing', 'RoomForty/Z.lua'],
+    ['a file of an addon only the newer version has', 'RoomForty_New/N.lua'],
+  ])('a damaged newer addon needs repair: %s', async (name, rel) => {
+    const sync = WowAddonSync.getInstance();
+    mockSignInState = 'signedOut';
+    await writeAddonFiles('0.3.0', {
+      ...twoFileAddon('0.3.0', '3'),
+      'RoomForty_New/N.lua': 'n3',
+    });
+    await sync.installAddons(false);
+    await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '2'));
+    const whole = await sync.refreshEnvironment();
+    expect(whole.addons.map((a) => a.state)).not.toContain('modified');
+
+    const file = path.join(addonsDir, rel);
+    if (name === 'a file missing') await fs.promises.rm(file);
+    else await fs.promises.writeFile(file, 'damaged');
+
+    const res = await sync.refreshEnvironment();
+    expect(res.addons.find((a) => a.id === rel.split('/')[0])).toMatchObject({
+      state: 'modified',
+      installedVersion: '0.3.0',
+      driftedFiles: 1,
+    });
+    expect(res.addonUpToDate).toBe(false);
+  });
+
+  test('uninstall removes what a half-finished install left', async () => {
+    const sync = WowAddonSync.getInstance();
+    mockSignInState = 'signedOut';
+    await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '1'));
+    const { restore } = lockFile('Z.lua');
+    try {
+      await expect(sync.installAddons(false)).rejects.toThrow('EPERM');
+    } finally {
+      restore();
+    }
+    expect(fs.existsSync(marker())).toBe(true);
+    await sync.uninstallAddons();
+    expect(fs.existsSync(marker())).toBe(false);
+  }, 20000);
 });

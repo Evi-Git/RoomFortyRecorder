@@ -570,6 +570,8 @@ export const createPermissions = ({
   isOnline = () => false,
   onChange = () => {},
   audit = { append: () => {} },
+  // Only tests change this.
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) => {
   const file = path.join(storage, 'permissions.json');
   const caps = capabilities(env);
@@ -601,18 +603,22 @@ export const createPermissions = ({
   // A file that is there but can't be read stops the start, as state.json does:
   // on the .env setup people would get the wrong access, and the next save
   // would write it over the owner's ranks. Antivirus or a backup tool can hold
-  // a file for a moment, so try a few times first.
+  // a file for a few seconds when the PC starts, so keep trying for about 12 s
+  // (the updater waits 45 s for the server).
   const readSaved = async () => {
-    for (let attempt = 0; ; attempt += 1) {
+    let waited = 0;
+    for (let ms = 100; ; ms = Math.min(ms * 2, 1000)) {
       try {
         return await readJsonSafe(file);
       } catch (error) {
         // Damaged with no backup that reads: the message says what to do.
         if (error.code === 'DAMAGED_JSON') throw error;
-        if (attempt >= 4) {
+        if (waited >= 12000) {
           throw new Error(`${file} can't be read (${error.message}). Close whatever is using it, then start the server again.`, { cause: error });
         }
-        await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+        if (!waited) console.warn(`[permissions] ${file} can't be read (${error.message}); trying again for a few seconds`);
+        await wait(ms);
+        waited += ms;
       }
     }
   };

@@ -81,7 +81,8 @@ export type SharedDoc<T> = {
    * Make a change. `ops` is one list (cut into batches of 200 as needed) or
    * batches to send in order (`removeRow`). Undoable unless told otherwise.
    * `replace` puts something else in the document's place: not undoable, and
-   * our older steps are dropped, as they would change what took its place.
+   * this tab's undo history is dropped, as those steps would change what took
+   * its place (someone else's history stays).
    */
   send: (
     ops: CollabOp[] | CollabOp[][],
