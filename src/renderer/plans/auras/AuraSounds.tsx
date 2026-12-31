@@ -38,7 +38,13 @@ const OLD =
 type Listed =
   | { status: 'loading' }
   | { status: 'old' }
-  | { status: 'ready'; counts: Map<string, number>; broken: string[] };
+  | {
+      status: 'ready';
+      counts: Map<string, number>;
+      broken: string[];
+      /** The list of docs itself couldn't be loaded. */
+      failed: boolean;
+    };
 
 const AuraSounds = ({
   bosses,
@@ -70,6 +76,7 @@ const AuraSounds = ({
           broken: r.ok
             ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
             : [],
+          failed: !r.ok,
         });
     });
     return () => {
@@ -78,24 +85,29 @@ const AuraSounds = ({
   }, [docId]);
 
   // The other lists' rules, for the count of the game's sound places.
-  const [others, setOthers] = React.useState<[string, AuraData['rules']][]>([]);
+  // `missing`: the ones that couldn't be read.
+  const [others, setOthers] = React.useState<{
+    lists: [string, AuraData['rules']][];
+    missing: string[];
+  }>({ lists: [], missing: [] });
   React.useEffect(() => {
     if (listed.status !== 'ready') return undefined;
     let live = true;
-    const ids = [...listed.counts.keys()].filter(
-      (id) => !listed.broken.includes(id),
-    );
-    Promise.all(ids.map((id) => getDoc<AuraData>(AURA_TYPE, id))).then(
-      (answers) => {
-        if (!live) return;
-        setOthers(
-          answers.map((r, i) => [
-            ids[i],
-            (r.ok && r.data.data?.rules) || EMPTY_AURAS.rules,
-          ]),
-        );
-      },
-    );
+    const ids = [...listed.counts.keys()];
+    Promise.all(
+      ids.map((id) =>
+        listed.broken.includes(id) ? null : getDoc<AuraData>(AURA_TYPE, id),
+      ),
+    ).then((answers) => {
+      if (!live) return;
+      setOthers({
+        lists: answers.map((r, i) => [
+          ids[i],
+          (r?.ok && r.data.data?.rules) || EMPTY_AURAS.rules,
+        ]),
+        missing: ids.filter((_, i) => !answers[i]?.ok),
+      });
+    });
     return () => {
       live = false;
     };
@@ -167,10 +179,13 @@ const AuraSounds = ({
   const list = sortedRules(rules);
   const everyBoss = listed.counts.get(ALWAYS);
   const places = placesNeeded(
-    [...others.filter(([id]) => id !== docId), [docId, rules] as const].flatMap(
-      ([, r]) => Object.values(r),
-    ),
+    [
+      ...others.lists.filter(([id]) => id !== docId),
+      [docId, rules] as const,
+    ].flatMap(([, r]) => Object.values(r)),
   );
+  // The one shown is counted from the live document.
+  const incomplete = listed.failed || others.missing.some((id) => id !== docId);
   const inUse = list.map(([, r]) => String(r.sound));
   const broken = listed.broken.map((id) =>
     id === ALWAYS ? 'Every boss' : (names.get(Number(id)) ?? `Boss ${id}`),
@@ -235,11 +250,12 @@ const AuraSounds = ({
         {!canEdit && ' Only officers can change them.'}
       </p>
 
-      {places > SOUND_PLACES && (
+      {(places > SOUND_PLACES || incomplete) && (
         <p role="status" className="m-0 text-[13px] text-warning">
-          Together the guild&apos;s rules can need {places} sound places for a
-          raider and the game has {SOUND_PLACES}, so some won&apos;t play. Use
-          fewer &quot;anyone in the raid&quot; rules.
+          {places > SOUND_PLACES &&
+            `Together the guild's rules can need ${incomplete ? 'at least ' : ''}${places} sound places for a raider and the game has ${SOUND_PLACES}, so some may not play. Use fewer "anyone in the raid" rules. `}
+          {incomplete &&
+            "Not every list loaded, so the count of the game's sound places is incomplete."}
         </p>
       )}
 

@@ -13,6 +13,7 @@ const ROOT = path.resolve(__dirname, '../../../..');
 let can = { planView: true, planEditAll: true };
 let oldServer = false;
 let noDebuffs = false;
+let failing: string[] = [];
 let held: ((encounterId: number) => Promise<void>) | null = null;
 let listed: unknown[] = [];
 let docs: Record<string, { version: number; data: unknown }> = {};
@@ -86,6 +87,8 @@ window.electron = {
             : [debuff(900102, 'Synthetic Brand', { pulls: 7, stacks: 3 })];
         return { ok: true, data: { pulls: 9, debuffs } };
       }
+      if (req.action === 'docGet' && failing.includes(req.id as string))
+        return { ok: false, error: 'Server error', status: 500 };
       if (req.action === 'docGet' && req.type === 'auras') {
         const doc = docs[req.id as string] ?? {
           version: 0,
@@ -205,6 +208,7 @@ beforeEach(() => {
   can = { planView: true, planEditAll: true };
   oldServer = false;
   noDebuffs = false;
+  failing = [];
   held = null;
   docs = {};
   sent.length = 0;
@@ -321,7 +325,7 @@ test('each control sends one small op the server accepts, and unknown fields sta
     value: 'stack',
   });
   expect(card().getByText('Plays on every stack added.')).toBeTruthy();
-  await step(() => pickSound('berserk', 'Berserk'), {
+  await step(() => pickSound('berserk', 'Berserk -Toolkit voice'), {
     op: 'set',
     path: at('sound'),
     value: 'Berserk -Toolkit voice',
@@ -596,6 +600,7 @@ test('no second rule the same as a default one, but one for another when', async
     expect(row().textContent).toContain(label);
     fireEvent.click(row());
     await settle();
+    await settle();
   }
   expect(row().disabled).toBe(true);
   expect(row().textContent).toContain('Added');
@@ -610,7 +615,7 @@ test("the page says when the guild's rules need more than the game has", async (
     Object.fromEntries(
       Array.from({ length: n }, (_, i) => [
         `ubbb00000${i}`,
-        { ...raid, ...extra },
+        { ...raid, spellId: 800000 + i, ...extra },
       ]),
     );
   listed = [{ id: '3999', rules: 6 }];
@@ -633,6 +638,17 @@ test("the page says when the guild's rules need more than the game has", async (
       { ...RULE, unit: 'boss' },
     ]),
   ).toBe(35);
+  // 20 raiders in Mythic.
+  expect(model.placesNeeded([{ ...raid, diffs: [16] }])).toBe(20);
+  // The same moment, unit, spell and sound is one registration.
+  expect(model.placesNeeded([raid, { ...raid, who: ['tank'] }])).toBe(30);
+  expect(model.placesNeeded([raid, { ...raid, sound: 'Raid Warning' }])).toBe(
+    60,
+  );
+  expect(model.ruleWarnings({ ...raid, diffs: [16] })[0]).toMatch(
+    /20 in Mythic/,
+  );
+  expect(screen.getByText(/some may not play/)).toBeTruthy();
 });
 
 test("the only difficulty picked can't be taken away", async () => {
@@ -685,4 +701,124 @@ test("a late debuff list of the boss you left doesn't show", async () => {
   await answer(3183);
   expect(listOf(/^Berserk/)).toBeTruthy();
   expect(listOf(/^Other Boss/)).toBeNull();
+});
+
+test('a boss with sounds but no pulls can be picked and gets the new rules', async () => {
+  listed = [{ id: '3999', rules: 1 }];
+  docs['3999'] = {
+    version: 1,
+    data: { rules: { uccc000001: { ...RULE, name: 'Old Mark' } } },
+  };
+  await open();
+  const box = () => screen.getByLabelText('Boss') as HTMLSelectElement;
+  fireEvent.change(box(), { target: { value: '3999' } });
+  await settle();
+  expect(box().value).toBe('3999');
+  expect(card('Old Mark')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Another spell by ID'), {
+    target: { value: '900999' },
+  });
+  await settle();
+  got.length = 0;
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await settle();
+  expect(got.filter((r) => r.action === 'docOps').map((r) => r.id)).toEqual([
+    '3999',
+  ]);
+  // Back to a boss the planner has.
+  fireEvent.change(box(), { target: { value: '3182' } });
+  await settle();
+  expect(box().value).toBe('3182');
+});
+
+test('two quick clicks on a debuff make one rule', async () => {
+  await open();
+  const row = () => screen.getByRole('button', { name: /^Berserk/ });
+  fireEvent.click(row());
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(150);
+  });
+  fireEvent.click(row());
+  await settle();
+  expect(sent.flat()).toHaveLength(1);
+});
+
+test('Enter in the picker: nothing without a search, a whole name first', async () => {
+  stored();
+  await open();
+  const enter = async (value: string) => {
+    openPicker();
+    const search = screen.getByLabelText('Search sounds');
+    fireEvent.change(search, { target: { value } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await settle();
+  };
+  const sounds = () => sent.flat().map((o) => (o as { value: string }).value);
+  await enter('');
+  expect(sounds()).toEqual([]);
+  expect(screen.getByRole('dialog', { name: 'Pick a sound' })).toBeTruthy();
+  openPicker();
+  await enter('left');
+  await enter('In');
+  await enter('raid warning');
+  expect(sounds()).toEqual([
+    'Left -Toolkit voice',
+    'In -Toolkit voice',
+    'Raid Warning',
+  ]);
+});
+
+test('the arrows move from a Play button to the next row', async () => {
+  stored();
+  await open();
+  openPicker();
+  const play = () => screen.getByLabelText('Hear Glass tap (low) -Toolkit');
+  play().focus();
+  fireEvent.keyDown(play(), { key: 'ArrowDown' });
+  expect(document.activeElement?.textContent).toBe('Glass tap (high)');
+  play().focus();
+  fireEvent.keyDown(play(), { key: 'ArrowUp' });
+  expect(document.activeElement?.textContent).toBe('Glass tap');
+});
+
+test("a list that didn't load: the count says it is incomplete", async () => {
+  const rules = (n: number) =>
+    Object.fromEntries(
+      Array.from({ length: n }, (_, i) => [
+        `uddd00000${i}`,
+        { ...RULE, unit: 'raid', spellId: 800000 + i },
+      ]),
+    );
+  listed = [
+    { id: '3998', rules: 1 },
+    { id: '3999', rules: 7 },
+  ];
+  failing = ['3998'];
+  docs['3999'] = { version: 1, data: { rules: rules(1) } };
+  stored();
+  await open();
+  expect(screen.getByText(/count .* is incomplete/)).toBeTruthy();
+  expect(screen.queryByText(/may not play/)).toBeNull();
+});
+
+test('known to be over with a list missing: it says at least', async () => {
+  listed = [
+    { id: '3998', rules: 1 },
+    { id: '3999', rules: 7 },
+  ];
+  failing = ['3998'];
+  docs['3999'] = {
+    version: 1,
+    data: {
+      rules: Object.fromEntries(
+        Array.from({ length: 7 }, (_, i) => [
+          `uddd00000${i}`,
+          { ...RULE, unit: 'raid', spellId: 800000 + i },
+        ]),
+      ),
+    },
+  };
+  await open();
+  expect(screen.getByText(/at least 210 sound places/)).toBeTruthy();
+  expect(screen.getByText(/incomplete/)).toBeTruthy();
 });

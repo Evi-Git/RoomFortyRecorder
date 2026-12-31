@@ -32,6 +32,8 @@ const ADD_WHEN: Record<string, string> = {
   stack: 'Add: when it gains a stack',
 };
 
+const DOUBLE_CLICK_MS = 600;
+
 /** Every difficulty's debuffs of one boss, merged. */
 const Seen = ({
   encounterId,
@@ -47,6 +49,15 @@ const Seen = ({
   full: boolean;
   onAdd: (spellId: number, name: string) => void;
 }) => {
+  // Rows that added just now. A row's button turns into the next "when", so
+  // the second click of a double click would add that too.
+  const justAdded = React.useRef(new Set<number>());
+  const addOnce = (spellId: number, name: string) => {
+    if (justAdded.current.has(spellId)) return;
+    justAdded.current.add(spellId);
+    setTimeout(() => justAdded.current.delete(spellId), DOUBLE_CLICK_MS);
+    onAdd(spellId, name);
+  };
   const [found, setFound] = React.useState<Found>({ status: 'loading' });
   const [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
@@ -115,7 +126,7 @@ const Seen = ({
             <button
               type="button"
               disabled={full || !next}
-              onClick={() => onAdd(d.id, d.name)}
+              onClick={() => addOnce(d.id, d.name)}
               className="flex w-full items-center gap-2 rounded-md border-0 bg-transparent px-1.5 py-1 text-left text-foreground-lighter enabled:hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
             >
               <SpellIcon spellId={d.id} name={d.name} />

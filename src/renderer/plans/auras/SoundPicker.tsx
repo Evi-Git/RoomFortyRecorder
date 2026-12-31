@@ -67,16 +67,23 @@ const PickerBody = ({
   const typed = planText(search).slice(0, LIMITS.sound);
   const wanted = typed.toLowerCase();
   const all = soundGroups(inUse);
-  const groups = all
-    .map((g) => ({
+  // A whole name, with or without the pack's ending, comes first: "In" is
+  // also inside "Raid Warning".
+  const isWanted = (n: string) =>
+    n.toLowerCase() === wanted || shortSound(n).toLowerCase() === wanted;
+  const exact = all.flatMap((g) => g.names).filter(isWanted);
+  const groups = [
+    // Under "Match" the ending stays: an alert and a clip can share a name.
+    { label: 'Match', names: exact },
+    ...all.map((g) => ({
       ...g,
-      names: g.names.filter((n) => n.toLowerCase().includes(wanted)),
-    }))
-    .filter((g) => g.names.length);
+      names: g.names.filter(
+        (n) => n.toLowerCase().includes(wanted) && !exact.includes(n),
+      ),
+    })),
+  ].filter((g) => g.names.length);
   // A SharedMedia sound is picked by typing its whole name.
-  const custom =
-    !!typed &&
-    !all.some((g) => g.names.some((n) => n.toLowerCase() === wanted));
+  const custom = !!typed && !exact.length;
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const rows = [...box.current!.querySelectorAll<HTMLElement>('[data-pick]')];
@@ -84,12 +91,14 @@ const PickerBody = ({
       // A button clicks itself; the search box picks the first one.
       if ((e.target as HTMLElement).tagName !== 'INPUT') return;
       e.preventDefault();
-      rows[0]?.click();
+      if (typed) rows[0]?.click();
       return;
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    const at = rows.indexOf(document.activeElement as HTMLElement);
+    // From a Play button too: its row's place.
+    const row = (document.activeElement as HTMLElement).closest('li');
+    const at = rows.findIndex((r) => r.closest('li') === row);
     const step = e.key === 'ArrowDown' ? 1 : -1;
     const next = at < 0 && step < 0 ? rows.length - 1 : at + step;
     rows[(next + rows.length) % rows.length]?.focus();
@@ -119,7 +128,7 @@ const PickerBody = ({
                 <Entry
                   key={n}
                   name={n}
-                  text={shortSound(n)}
+                  text={g.label === 'Match' ? n : shortSound(n)}
                   current={n === value}
                   onPick={onPick}
                 />

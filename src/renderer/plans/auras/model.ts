@@ -50,19 +50,38 @@ export const ON_LABEL: Record<string, string> = {
 /** The game's own sounds that work for an aura, as in the addon's Rules.lua. */
 const GAME_SOUNDS = ['Raid Warning', 'Ready Check'];
 
+const plain = (name: string) =>
+  name.replace(/\|c[0-9a-f]{8}|\|r/gi, '').toLowerCase();
+
 /** The game takes this many sounds in all (the addon's Sounds.MAX). */
 export const SOUND_PLACES = 200;
-/** How many of them one rule takes: one for each unit it watches. */
-const PLACES: Record<string, number> = { me: 1, cotank: 1, boss: 5, raid: 30 };
+/**
+ * How many of them one rule takes on a difficulty: one for each unit it
+ * watches. A Mythic raid is 20, the others up to 30.
+ */
+const placesOf = (unit: string, difficulty: number) => {
+  if (unit === 'raid') return difficulty === 16 ? 20 : 30;
+  return unit === 'boss' ? 5 : 1;
+};
 
-/** The most places the rules need together, on any one difficulty. */
+/**
+ * The most places the rules need together, on any one difficulty. Rules for
+ * the same moment, unit, spell and sound are registered once.
+ */
 export const placesNeeded = (rules: AuraRule[]) =>
   Math.max(
-    ...DIFFS.map((d) =>
+    ...DIFFS.map((d) => {
+      const places = new Map<string, number>();
       rules
         .filter((r) => !r.off && (!r.diffs || r.diffs.includes(d)))
-        .reduce((sum, r) => sum + (PLACES[r.unit] ?? 1), 0),
-    ),
+        .forEach((r) =>
+          places.set(
+            [r.on, r.unit, r.spellId, plain(String(r.sound))].join('|'),
+            placesOf(r.unit, d),
+          ),
+        );
+      return [...places.values()].reduce((sum, n) => sum + n, 0);
+    }),
   );
 
 /** What may not work as people think (docs/AuraRules.md). */
@@ -82,7 +101,11 @@ export const ruleWarnings = (rule: AuraRule): string[] => {
   if (rule.on === 'stack') out.push('Plays on every stack added.');
   if (rule.unit === 'raid')
     out.push(
-      `Anyone in the raid: this can play often. It takes one of the game's ${SOUND_PLACES} sound places for each raider (${PLACES.raid} in a full raid).`,
+      `Anyone in the raid: this can play often. It takes one of the game's ${SOUND_PLACES} sound places for each raider (${
+        rule.diffs?.every((d) => d === 16)
+          ? '20 in Mythic'
+          : '30 in a full raid'
+      }).`,
     );
   if (rule.unit === 'cotank') out.push('Only tanks have a co-tank to hear it.');
   return out;
@@ -98,9 +121,6 @@ export const VOICE_SOUNDS: readonly string[] = VOICE_CLIPS.map(
 
 /** A sound of the guild's own pick that needs no voice clip. */
 export const DEFAULT_SOUND = 'Target -Toolkit';
-
-const plain = (name: string) =>
-  name.replace(/\|c[0-9a-f]{8}|\|r/gi, '').toLowerCase();
 
 const FILES = new Map<string, string>([
   ...TOOLKIT_SOUNDS.map((n, i) => [plain(n), ALERT_FILES[i]] as const),

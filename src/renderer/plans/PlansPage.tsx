@@ -156,8 +156,9 @@ const PlansPage = () => {
     };
   }, [bossTry]);
 
-  // Aura sounds: a boss (the planner's), or the list for every boss.
-  const [aurasForAll, setAurasForAll] = React.useState(false);
+  // Aura sounds: the planner's boss (undefined), the list for every boss
+  // (null), or a boss the planner doesn't have (sounds but no pulls).
+  const [aurasPick, setAurasPick] = React.useState<number | null>();
 
   usePageTarget(Pages.Plans, (target) => {
     if (target.encounterId && target.difficultyId) {
@@ -166,7 +167,7 @@ const PlansPage = () => {
         difficultyId: target.difficultyId,
       });
       // A link to a boss's plan shows that boss, not the sounds.
-      setAurasForAll(false);
+      setAurasPick(undefined);
       if (!target.view && view === 'auras') setView('timeline');
     }
     if (target.week) setWeek(target.week);
@@ -189,6 +190,7 @@ const PlansPage = () => {
   const pickBoss = (b: { encounterId: number; difficultyId: number }) => {
     setPicked({ encounterId: b.encounterId, difficultyId: b.difficultyId });
     local.setString(PREF.plansBoss, bossKey(b));
+    setAurasPick((pick) => (pick === null ? null : undefined));
   };
   const bossInfo = boss
     ? bosses?.find(
@@ -547,9 +549,10 @@ const PlansPage = () => {
     body = (
       <AuraSounds
         bosses={bosses}
-        encounterId={aurasForAll || !boss ? null : boss.encounterId}
+        encounterId={
+          aurasPick === undefined ? (boss?.encounterId ?? null) : aurasPick
+        }
         onPick={(encounterId) => {
-          setAurasForAll(encounterId === null);
           // The planner follows, at the same difficulty when it has it.
           const same = sortedBosses.filter(
             (b) => b.encounterId === encounterId,
@@ -557,6 +560,7 @@ const PlansPage = () => {
           const next =
             same.find((b) => b.difficultyId === boss?.difficultyId) ?? same[0];
           if (next) pickBoss(next);
+          setAurasPick(next ? undefined : encounterId);
         }}
       />
     );
