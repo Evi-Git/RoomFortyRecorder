@@ -612,6 +612,7 @@ export const createPullDesk = (options) => {
     ) {
       return fail(res, 400, 'Invalid pull');
     }
+    if (DIFFICULTY_NAMES[difficultyId]) options.onClaim?.(String(req.cloudUserId || req.cloudUserName));
     if (!trackedDifficulties.has(DIFFICULTY_NAMES[difficultyId])) {
       return json(res, 200, { skip: true });
     }
@@ -1553,6 +1554,8 @@ export const createPullDesk = (options) => {
       return fail(res, 400, 'Invalid pull');
     }
 
+    // Any raid pull that reaches us, tracked or not (simc-queue.mjs).
+    if (DIFFICULTY_NAMES[difficultyId]) options.onClaim?.(String(req.cloudUserId || req.cloudUserName));
     if (!trackedDifficulties.has(DIFFICULTY_NAMES[difficultyId])) {
       return json(res, 200, { skip: true });
     }
@@ -2643,6 +2646,15 @@ export const createPullDesk = (options) => {
       analyses: index.pulls.filter((pull) => analysing.has(pull.id)).map(label),
     };
   };
+  // Why our own sims should wait (simc-queue.mjs), or null.
+  const busy = () => {
+    const pool = analysisPool.stats();
+    if (pool.running || pool.queued || analysing.size) return 'A pull is being analyzed';
+    if (receiving.size) return 'A pull log is being uploaded';
+    const now = Date.now();
+    if (index.pulls.some((p) => p.status === 'claimed' && now - p.createdAt < STALE_CLAIM_MS)) return 'Waiting for a pull log';
+    return null;
+  };
   const readFullLog = (id) => fsp.readFile(fullFile(id));
   const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
     (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
@@ -2667,6 +2679,7 @@ export const createPullDesk = (options) => {
     itemInfo,
     lootJournal,
     activeWork,
+    busy,
     readFullLog,
     buildTimeline,
     readDebuffs,

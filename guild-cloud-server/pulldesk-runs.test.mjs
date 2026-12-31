@@ -414,3 +414,14 @@ test('a personal run is never posted to Discord', async () => {
     await new Promise((resolve) => discord.close(resolve));
   }
 });
+
+test('our own sims wait while a claimed pull waits for its log', async () => {
+  const s = await setup({ cards: 0 });
+  try {
+    assert.equal(s.desk.busy(), null);
+    await s.call('POST', ['claim'], { ...BOSS, difficultyId: 16, duration: 172, result: false });
+    assert.equal(s.desk.busy(), 'Waiting for a pull log');
+  } finally {
+    await s.close();
+  }
+});

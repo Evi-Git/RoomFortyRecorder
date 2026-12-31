@@ -25,8 +25,9 @@ const METERS = { v: 4, source: 'app', bucketSeconds: 5, duration: 172, damage: [
 const LOG = zlib.gzipSync(`${slice}ROOMFORTY_METERS ${JSON.stringify(METERS)}\n`);
 const FULL = zlib.gzipSync(slice);
 
-const setup = async () => {
+const setup = async (env = {}) => {
   const storage = await fsp.mkdtemp(path.join(os.tmpdir(), 'pd-access-'));
+  const claims = [];
   const desk = createPullDesk({
     storage,
     readBody: async (req) => req.body || {},
@@ -36,8 +37,9 @@ const setup = async () => {
     // No journal lookups: the full-log warm-up would fetch hundreds of spells.
     journal: { configured: false, talents: async () => null, spells: async () => ({ spells: {} }) },
     botToken: '',
-    env: {},
+    env,
     wcl: { configured: false },
+    onClaim: (member) => claims.push(member),
   });
   await desk.ready();
   const call = async (method, rest, body, who = '1') => {
@@ -47,7 +49,7 @@ const setup = async () => {
     await desk.handle(req, res, rest, new URL('http://x/'));
     return res;
   };
-  return { call, storage };
+  return { call, storage, claims };
 };
 
 // Moves the server's clock (claim window, stale chosen raider) without waiting.
@@ -128,6 +130,19 @@ test('live: only the picked raider may send the logs; a standby raider after tak
     assert.equal(ok.body.status, 'ready');
     assert.equal((await put(call, id, 'full', FULL, '1')).body.status, 'stored');
   });
+});
+
+test('only a claim that is taken counts for the pull signal (simc-queue.mjs)', async () => {
+  const { call, claims } = await setup({ GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic-only' });
+  await call('POST', ['claim'], { encounterId, difficultyId: 'x', duration: 1 }, '1');
+  await call('POST', ['claim'], { ...claimBody(1), difficultyId: 1 }, '1');
+  assert.deepEqual(claims, []);
+  await call('POST', ['claim'], claimBody(1), '2');
+  // A raid difficulty the desk doesn't keep still counts, and so does a backfill.
+  assert.equal((await call('POST', ['claim'], { ...claimBody(1), difficultyId: 14 }, '3')).body.skip, true);
+  await call('POST', ['backfill'], { ...claimBody(1), startedAt: Date.now() - 100000 }, '4');
+  assert.equal((await call('POST', ['backfill'], { ...claimBody(1), difficultyId: 14, startedAt: Date.now() - 100000 }, '5')).body.skip, true);
+  assert.deepEqual(claims, ['2', '3', '4', '5']);
 });
 
 test('live: the uploader is stored by id next to the name', async () => {

@@ -290,6 +290,13 @@ export type LootSettings = {
   seasons: Record<string, LootSeason>;
   /** responseKey(text) -> kind. */
   responses: Record<string, LootKind>;
+  /** Our own sims: the weekly run, off until turned on. */
+  sims?: { weekly?: boolean };
+  /** Mythic item levels for our own sims, by journal instance id. */
+  simLevels?: Record<
+    string,
+    { ilvl?: number; bosses?: Record<string, number> }
+  >;
 };
 
 export const DEFAULT_RESPONSES: Record<string, LootKind> = {

@@ -196,6 +196,9 @@ export const settingsWithDefaults = (data) => {
     contents,
     seasons: isPlain(d.seasons) ? d.seasons : {},
     responses: isPlain(d.responses) ? d.responses : DEFAULT_RESPONSES,
+    // Our own sims: the weekly run (off until turned on) and Mythic item levels.
+    simWeekly: own(d.sims, 'weekly') === true,
+    simLevels: isPlain(d.simLevels) ? d.simLevels : {},
   };
 };
 
@@ -360,7 +363,17 @@ const SETTINGS_MSG = {
   season: 'A season needs a label (1 to 40 characters), a start date and at most 6 raids',
   kind: `A kind must be one of ${KINDS.join(', ')}`,
   full: 'Too many entries',
+  level: 'An item level needs a whole number from 1 to 2000, for the raid and for any boss',
 };
+const levelOk = (v) => int(v, 1, 2000);
+/** `{ ilvl?, bosses?: { <journalEncounterId>: ilvl } }`, at least one of them. */
+const checkLevels = (v) =>
+  isPlain(v) &&
+  countOf(v) > 0 &&
+  Object.keys(v).every((k) => k === 'ilvl' || k === 'bosses') &&
+  (v.ilvl === undefined || levelOk(v.ilvl)) &&
+  (v.bosses === undefined ||
+    (isPlain(v.bosses) && countOf(v.bosses) <= 20 && Object.entries(v.bosses).every(([k, x]) => ENCOUNTER_ID.test(k) && levelOk(x))));
 const checkSeason = (v) =>
   isPlain(v) &&
   Object.keys(v).every((k) => ['label', 'startAt', 'raids'].includes(k)) &&
@@ -374,7 +387,8 @@ const checkSeason = (v) =>
 
 /**
  * Paths: contents/<content> (bool), seasons/<sid> (set | del),
- * responses/<responseKey> (kind | del).
+ * responses/<responseKey> (kind | del), sims/weekly (bool),
+ * simLevels/<journalInstanceId> (set | del).
  */
 export const validateSettingsOp = (op) => {
   if (!isPlain(op) || !Array.isArray(op.path) || op.path.length !== 2) return SETTINGS_MSG.notSettings;
@@ -383,6 +397,14 @@ export const validateSettingsOp = (op) => {
   if (section === 'contents') {
     if (!CONTENTS.includes(key) || op.op !== 'set') return SETTINGS_MSG.notSettings;
     return typeof op.value === 'boolean' ? true : SETTINGS_MSG.bool;
+  }
+  if (section === 'sims') {
+    if (key !== 'weekly' || op.op !== 'set') return SETTINGS_MSG.notSettings;
+    return typeof op.value === 'boolean' ? true : SETTINGS_MSG.bool;
+  }
+  if (section === 'simLevels') {
+    if (!ENCOUNTER_ID.test(key)) return SETTINGS_MSG.notSettings;
+    return op.op === 'del' || checkLevels(op.value) ? true : SETTINGS_MSG.level;
   }
   if (section === 'seasons') {
     if (typeof key !== 'string' || !SEASON_ID.test(key)) return SETTINGS_MSG.notSettings;
@@ -401,6 +423,9 @@ export const authorizeSettingsOp = async (person, op, doc, ctx) => {
   const data = doc?.data ?? {};
   const [section, key] = op.path;
   if (op.op === 'set' && section === 'seasons' && own(data.seasons, key) === undefined && countOf(data.seasons) + 1 > LIMITS.seasons) {
+    return SETTINGS_MSG.full;
+  }
+  if (op.op === 'set' && section === 'simLevels' && own(data.simLevels, key) === undefined && countOf(data.simLevels) + 1 > LIMITS.seasons * LIMITS.raidsPerSeason) {
     return SETTINGS_MSG.full;
   }
   if (op.op === 'set' && section === 'responses' && own(data.responses, key) === undefined && countOf(data.responses) + 1 > LIMITS.responses) {
