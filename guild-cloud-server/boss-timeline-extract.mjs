@@ -100,7 +100,8 @@ const RENAMED = { 370537: 'Stasis (Store)', 370564: 'Stasis (Release)' };
 
 const DECIMAL = /^-?\d+\.\d+$/;
 
-const splitFields = (body) => {
+/** The comma separated fields of a line's body; with `max`, only the first ones. */
+export const splitFields = (body, max = Infinity) => {
   const out = [];
   let value = '';
   let quoted = false;
@@ -112,6 +113,7 @@ const splitFields = (body) => {
     } else if (c === '"') quoted = true;
     else if (c === ',') {
       out.push(value);
+      if (out.length >= max) return out;
       value = '';
     } else value += c;
   }
@@ -264,12 +266,12 @@ const parseEvent = (line) => {
 };
 
 const isFriendlyFlags = (flags) => (flags & 0x10) !== 0;
-const isPlayerGuid = (guid) => Boolean(guid && guid.startsWith('Player-'));
-const shortName = (name) => name.split('-')[0];
+export const isPlayerGuid = (guid) => Boolean(guid && guid.startsWith('Player-'));
+export const shortName = (name) => name.split('-')[0];
 
 // "M/D/YYYY HH:MM:SS.ffff" -> seconds (store.ts lineSeconds).
 const STAMP = /^\s*(\d+)\/(\d+)(?:\/(\d+))?\s+(\d+):(\d+):(\d+(?:\.\d+)?)/;
-const makeLineSeconds = () => {
+export const makeLineSeconds = () => {
   const day = { key: '', base: 0 };
   return (line) => {
     const m = STAMP.exec(line);
@@ -438,7 +440,7 @@ const lastsOf = (marks, hits, nameOf) => {
 // ---- The log -------------------------------------------------------------------
 
 /** Lines of a text without making a giant array. */
-function* linesOf(text) {
+export function* linesOf(text) {
   let at = 0;
   while (at < text.length) {
     let next = text.indexOf('\n', at);
