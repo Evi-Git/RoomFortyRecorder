@@ -508,14 +508,22 @@ function PlanMerge.ReconcilePersonal(data, dbOverride)
   end
   local applied = 0
   if type(personal.buckets) == "table" then
-    for key, incoming in pairs(personal.buckets) do
-      if type(key) == "string" and string.match(key, "^%d+%-%d+$") and type(incoming) == "table" and type(incoming.rev) == "number" then
+    for serverKey, incoming in pairs(personal.buckets) do
+      local key, rev = serverKey, type(incoming) == "table" and incoming.rev
+      local flex = type(key) == "string" and string.match(key, "^(%d+)%-233$")
+      if flex then
+        -- Saved by an older version: it only fills a gap, a real Mythic bucket wins.
+        key, rev = flex .. "-16", 1
+        if personal.buckets[key] then rev = nil end
+      end
+      if type(key) == "string" and string.match(key, "^%d+%-%d+$") and type(rev) == "number" then
         local localBucket = type(db.personalReminders) == "table" and db.personalReminders[key] or nil
-        if type(localBucket) ~= "table" or math.floor(incoming.rev) > PlanMerge.BucketRev(localBucket) then
+        if type(localBucket) ~= "table" or math.floor(rev) > PlanMerge.BucketRev(localBucket) then
           if type(db.personalReminders) ~= "table" then
             db.personalReminders = {}
           end
           db.personalReminders[key] = copyIncomingBucket(incoming)
+          if flex then db.personalReminders[key].rev = 1 end
           applied = applied + 1
         end
       end

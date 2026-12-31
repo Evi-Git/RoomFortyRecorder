@@ -684,8 +684,9 @@ end
 
 local ACCOUNT_KEY = "core.specProfileSync"
 
--- Older versions saved flex Mythic under its own difficulty, "<boss>-233".
-local function moveFlexKeys(t)
+-- Older versions saved flex Mythic under its own difficulty, "<boss>-233". Moves
+-- each to "<boss>-16"; `both(mythic, flex)` when that is taken, else both stay.
+local function moveFlexKeys(t, moved, both)
   if type(t) ~= "table" then return end
   local flex = {}
   for key in pairs(t) do
@@ -695,8 +696,31 @@ local function moveFlexKeys(t)
   for old, new in pairs(flex) do
     if t[new] == nil then
       t[new], t[old] = t[old], nil
+      if moved then moved(t[new]) end
+    elseif both then
+      both(t[new], t[old])
+      t[old] = nil
     end
   end
+end
+
+-- Any Mythic copy on the server is newer than what was saved under 233.
+local function yieldToServer(bucket)
+  if type(bucket) == "table" then bucket.rev = 1 end
+end
+
+local function addStats(into, from)
+  if type(into) ~= "table" or type(from) ~= "table" then return end
+  into.kills = (into.kills or 0) + (from.kills or 0)
+  into.wipes = (into.wipes or 0) + (from.wipes or 0)
+  if from.best and (not into.best or from.best < into.best) then
+    into.best, into.bestAt = from.best, from.bestAt
+  end
+  if from.firstKillAt and (not into.firstKillAt or from.firstKillAt < into.firstKillAt) then
+    into.firstKillAt = from.firstKillAt
+  end
+  if (from.lastAt or 0) > (into.lastAt or 0) then into.lastAt = from.lastAt end
+  into.name = into.name or from.name
 end
 
 -- The saved table whose profiles are up to date. Settings are read many times a
@@ -744,8 +768,8 @@ local function ensureDB()
         end
       end
     end
-    moveFlexKeys(db.personalReminders)
-    moveFlexKeys(db.bossStats)
+    moveFlexKeys(db.personalReminders, yieldToServer)
+    moveFlexKeys(db.bossStats, nil, addStats)
     migratedDB = db
   end
   db.livePush = db.livePush or {}

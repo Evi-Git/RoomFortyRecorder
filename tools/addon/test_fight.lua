@@ -1140,9 +1140,20 @@ test("flex Mythic: a ready check sends the Mythic plan, and /tk boss picks it", 
   local heroic = fightPlan({ h = { 5 } }, { difficultyId = 15, encounterId = 3429 })
   fightGame({ plans = { heroic, fightPlan({ a = { 5 } }) } }, function(g)
     _G.GetInstanceInfo = function() return "Raid", "raid", 233 end
+    local sent = {}
+    g.Rem.LivePush.PushPlan = function(plan)
+      sent[#sent + 1] = plan.difficultyId
+      return true
+    end
+    -- A Heroic plan loaded, then none at all.
+    for _, loaded in ipairs({ { 3429, 15 }, { 999, 16 } }) do
+      sent = {}
+      g.Rem.Engine.LoadBoss(loaded[1], loaded[2])
+      assertTrue(g.Rem.LivePush.OnReadyCheck())
+      assertEqual(table.concat(sent, " "), "16")
+    end
     g.Rem.Engine.LoadDefaultPreview()
     assertEqual(g.rt.difficultyId, 16)
-    assertTrue(g.Rem.LivePush.OnReadyCheck())
     g.Rem.Engine.LoadBoss(3429, 15)
     assertTrue(g.Rem.Engine.SelectBoss("3429"))
     assertEqual(g.rt.difficultyId, 16)
