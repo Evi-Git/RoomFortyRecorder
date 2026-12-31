@@ -1,7 +1,8 @@
 // PR preflight (agent system v2, NP1). Checks what the test jobs don't:
-// wave hygiene, the addon manifest (release PRs only), the server-files -> SERVER_CHANGED_IN rule, Prettier churn in
-// guild-cloud-server/*.mjs, the PR template's Contract/Tier fields, commit
-// trailers and session links, and the ~1,000-line soft size cap.
+// wave hygiene, the addon manifest (release PRs only), the server-files ->
+// SERVER_CHANGED_IN rule, Prettier churn in guild-cloud-server/*.mjs, the PR
+// template's Contract/Tier fields, commit trailers and session links, and the
+// ~1,000-line soft size cap.
 //
 // `checkPr()` is pure (unit tests: check-pr.test.mjs). Run directly in the
 // pr-preflight workflow, it reads the pull_request event and the REST API.
@@ -197,7 +198,7 @@ export const checkPr = (pr) => {
   // 2. The addon manifest: left alone by other PRs, fresh in release PRs.
   if (!addonRelease && names.includes(ADDON_MANIFEST)) {
     errors.push(
-      `${ADDON_MANIFEST} changed outside a release PR. Leave it to the release PR: git checkout origin/main -- ${ADDON_MANIFEST}`,
+      `${ADDON_MANIFEST} changed outside a release PR. Leave it to the release PR: merge origin/main, then git checkout origin/main -- ${ADDON_MANIFEST}. (To fix a manifest that went stale after a release PR, title the PR "Release X: refresh the addon manifest" or "Addon release X: …".)`,
     );
   }
   if (addonRelease && pr.manifestError) {

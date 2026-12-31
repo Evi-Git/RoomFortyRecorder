@@ -56,7 +56,7 @@ test('wave hygiene: version files, CHANGELOG and addon version only in release P
 
 test('manifest.json: refused in a normal PR, must be fresh in a release PR', () => {
   const files = [{ filename: 'assets/addon/manifest.json', additions: 2, deletions: 2, patch: '+x' }];
-  assert.match(checkPr(pr({ files })).errors[0], /manifest\.json changed outside a release PR.*git checkout origin\/main/);
+  assert.match(checkPr(pr({ files })).errors[0], /manifest\.json changed outside a release PR.*merge origin\/main, then git checkout.*Release X: refresh/);
 
   const release = { newVersion: '1.9.195', serverChangedIn: '1.9.192', lastTag: 'v1.9.194', changedSinceLastRelease: [] };
   const stale = 'assets/addon/manifest.json is out of date. Run: node tools/addon/build-manifest.mjs';

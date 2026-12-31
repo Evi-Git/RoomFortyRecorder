@@ -1,4 +1,4 @@
--- [RoomForty_Timers] Tests, loaded by the last lines of test_lua.lua (which passes
+-- [RoomForty_Timers] Tests, loaded by test_lua.lua (which passes
 -- `test` and the asserts, and calls what this returns inside its mocked WoW).
 -- Blizzard's timeline is faked here; no real boss data.
 
